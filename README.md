@@ -1,0 +1,86 @@
+# ScreenMemory
+
+A local, private, searchable memory of everything shown on your screen (Windows).
+
+Every few seconds ScreenMemory takes a screenshot, skips it if nothing changed,
+reads the text with the OCR engine built into Windows, and adds it to a
+full-text index. Later you can search for a container number, a name, or a
+phrase and jump back to the exact screen where you saw it.
+
+> **Status:** early prototype (week 1 of 5): capture, change detection, OCR,
+> and command-line search work. Privacy controls, encryption, and a web UI
+> are next. See the [roadmap](#roadmap).
+
+## Privacy first
+
+A tool that records your screen is sensitive software, so privacy is part of
+the design, not an add-on:
+
+- **Everything stays on your computer.** No network calls, no cloud, no telemetry.
+- Data is stored in `%LOCALAPPDATA%\ScreenMemory`, outside the code folder and
+  outside OneDrive/Dropbox sync.
+- **Delete everything** at any time: close ScreenMemory and delete that folder.
+- Planned: per-app exclusions, skipping private/incognito windows and password
+  fields, redacting card numbers and secrets before indexing, encrypted storage
+  (SQLCipher + Windows DPAPI), and automatic deletion after 7 days.
+
+Until encryption lands (week 4), screenshots and text are stored **unencrypted**.
+
+## How it works
+
+```
+screenshot (mss) ─► changed? (dHash) ─► save JPEG ─► OCR (Windows.Media.Ocr) ─► SQLite FTS5
+                         │ no
+                         └─► skip
+```
+
+- **Change detection:** a 256-bit perceptual hash (dHash). If it differs from
+  the last kept frame by only a few bits, the frame is skipped.
+- **Search:** SQLite FTS5 with the `trigram` tokenizer, so substring search
+  works for both IDs like `CMAU1234567` and Chinese text with no spaces.
+
+## Quick start
+
+Requires Windows 10/11 and Python 3.10+.
+
+```powershell
+git clone https://github.com/<your-username>/screenmemory.git
+cd screenmemory
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+
+python -m screenmemory record --minutes 10   # Ctrl+C to stop early
+python -m screenmemory search CMAU1234567
+python -m screenmemory show 42               # open the screenshot for result #42
+python -m screenmemory stats
+```
+
+### OCR languages
+
+Windows OCR uses the language packs installed on your system. To check and add
+Chinese (run PowerShell as Administrator):
+
+```powershell
+Get-WindowsCapability -Online | Where-Object Name -like 'Language.OCR*'
+Add-WindowsCapability -Online -Name 'Language.OCR~~~zh-CN~0.0.1.0'
+```
+
+## Tests
+
+```powershell
+python -m pytest
+```
+
+## Roadmap
+
+- [x] Week 1: capture, dHash de-duplication, Windows OCR, FTS5 search (CLI)
+- [ ] Week 2: local web UI (127.0.0.1 only): results, screenshots, highlights, timeline
+- [ ] Week 3: privacy layer: app exclusions, private windows, redaction of secrets
+- [ ] Week 4: encryption (SQLCipher + DPAPI), auto-expiry, tray icon with pause
+- [ ] Week 5: measurements, demo video
+- [ ] Later: semantic search, natural-language questions
+
+## License
+
+MIT

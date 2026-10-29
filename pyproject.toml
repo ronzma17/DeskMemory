@@ -1,0 +1,9 @@
+[project]
+name = "screenmemory"
+version = "0.1.0"
+description = "A local, private, searchable memory of your screen (Windows)."
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

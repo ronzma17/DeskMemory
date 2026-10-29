@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# Captured data must NEVER be committed.
+# (It lives in %LOCALAPPDATA%\ScreenMemory by default; these are a safety net.)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+shots/
+data/
+
+# Secrets / local settings
+.env
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
