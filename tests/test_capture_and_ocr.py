@@ -35,5 +35,14 @@ def test_dhash_only_sees_edges():
 
 
 def test_clean_text_joins_chinese_only():
-    assert clean_text("海 运 提 单 CMAU 123") == "海运提单 CMAU 123"
+    assert clean_text("海 运 提 单 CMAU 123") == "海运提单CMAU 123"
     assert clean_text("hello world") == "hello world"
+
+
+def test_normalize_real_ocr_output():
+    # Lines copied from a real OCR result (2026-11-06, capture #16).
+    assert clean_text("材质：木 + 铁（的比例占 5 ％") == "材质:木+铁(的比例占5%"
+    assert clean_text("中文品名 : 床英文品名 : lron bed") == "中文品名:床英文品名:lron bed"
+    assert clean_text("562 - 951 - 6018") == "562-951-6018"
+    assert clean_text("Wood  bed") == "Wood bed"
+    assert clean_text("line one\nline two") == "line one\nline two"  # keeps lines

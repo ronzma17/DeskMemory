@@ -2,8 +2,10 @@
 
 Usage (from the repo root, venv active):
     python tools/ocr_compare.py Calibri Insert Adobe CMAU1234567
+    python tools/ocr_compare.py --id 16 铁床 玻璃       # re-test a saved screenshot
+    python tools/ocr_compare.py --image D:\\some.png 铁床
 
-It tries: Chinese vs English engine x original vs 2x upscaled,
+It tries each engine x original / 2x / 3x upscaled,
 prints the time for each, and which of your probe words were found.
 Full text goes to %LOCALAPPDATA%\\ScreenMemory\\ocr_compare\\ (NOT the repo,
 because it contains whatever was on your screen).
@@ -24,15 +26,32 @@ from screenmemory.config import Config  # noqa: E402
 from screenmemory.ocr import MultiOcr, WindowsOcr  # noqa: E402
 
 
-def main() -> None:
-    probes = sys.argv[1:]
-    out_dir = Config().data_dir / "ocr_compare"
-    out_dir.mkdir(parents=True, exist_ok=True)
-
+def load_image(args: list[str]) -> tuple[Image.Image, list[str]]:
+    """Return (image, probe words) based on --id / --image / live screen."""
+    cfg = Config()
+    if args[:1] == ["--id"]:
+        from screenmemory.store import Store
+        store = Store(cfg.db_path)
+        row = store.get(int(args[1]))
+        store.close()
+        if not row:
+            sys.exit(f"No capture with id {args[1]}")
+        path = cfg.data_dir / row[1]
+        print(f"Using saved screenshot #{args[1]}: {path}")
+        return Image.open(path).convert("RGB"), args[2:]
+    if args[:1] == ["--image"]:
+        print(f"Using image file: {args[1]}")
+        return Image.open(args[1]).convert("RGB"), args[2:]
     print("Taking a screenshot in 3 seconds... (switch to the window you want)")
     time.sleep(3)
-    img = grab(1)
-    print(f"Screenshot size: {img.size[0]}x{img.size[1]}\n")
+    return grab(1), args
+
+
+def main() -> None:
+    img, probes = load_image(sys.argv[1:])
+    out_dir = Config().data_dir / "ocr_compare"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    print(f"Image size: {img.size[0]}x{img.size[1]}\n")
 
     for lang in ("en-US", "zh-Hans-CN", "zh-Hant-TW"):
         engine = WindowsOcr(lang)
@@ -40,7 +59,7 @@ def main() -> None:
             print(f"[{lang}] not installed (got {engine.language}), skipping")
             continue
         engine.recognize(Image.new("RGB", (64, 64), "white"))  # warm-up, not timed
-        for scale in (1, 2):
+        for scale in (1, 2, 3):
             im = img if scale == 1 else img.resize(
                 (img.width * scale, img.height * scale), Image.LANCZOS)
             t0 = time.perf_counter()

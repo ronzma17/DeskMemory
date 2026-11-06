@@ -11,6 +11,8 @@ import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
+from .textnorm import normalize
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS captures (
     id           INTEGER PRIMARY KEY,
@@ -62,12 +64,14 @@ class Store:
             # Same id in both tables, so we can JOIN them later.
             self.conn.execute(
                 "INSERT INTO captures_fts (rowid, text, window_title) VALUES (?, ?, ?)",
-                (capture_id, text, window_title),
+                # Index the normalized form; the raw title stays in `captures`.
+                (capture_id, normalize(text), normalize(window_title or "")),
             )
         return capture_id
 
     def search(self, query: str, limit: int = 20) -> list[Hit]:
-        query = query.strip()
+        # Same rules as the stored OCR text, so "铁+玻璃" matches "铁 + 玻璃".
+        query = normalize(query).strip()
         if not query:
             return []
         if len(query) >= 3:

@@ -7,18 +7,13 @@ from __future__ import annotations
 
 import asyncio
 import io
-import re
 
 from PIL import Image
 
-# Windows OCR returns Chinese with a space between every character
-# ("海 运 提 单"). Remove whitespace that sits between two CJK characters.
-_CJK = r"　-〿一-鿿＀-￯"
-_CJK_GAP = re.compile(rf"(?<=[{_CJK}])\s+(?=[{_CJK}])")
+from .textnorm import normalize
 
-
-def clean_text(text: str) -> str:
-    return _CJK_GAP.sub("", text)
+# Kept as a name so older code/tests still work; see textnorm.py for the rules.
+clean_text = normalize
 
 
 class WindowsOcr:

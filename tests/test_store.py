@@ -48,3 +48,13 @@ def test_quotes_do_not_break_query(tmp_path):
 
 def test_make_snippet():
     assert make_snippet("abc hello xyz", "hello", width=3) == "…bc [hello] xy…"
+
+
+def test_query_is_normalized_like_stored_text(tmp_path):
+    from screenmemory.ocr import clean_text
+    s = Store(tmp_path / "n.db")
+    s.add(ts=1, image_path="c.jpg", dhash="0", app="", window_title="", size=(1, 1),
+          text=clean_text("材质：铁 + 玻璃"))
+    assert len(s.search("铁+玻璃")) == 1
+    assert len(s.search("铁 + 玻璃")) == 1
+    assert len(s.search("材质：铁")) == 1  # full-width colon in the query
