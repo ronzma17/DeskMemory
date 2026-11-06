@@ -8,7 +8,7 @@ from PIL import Image
 
 from .capture import ChangeDetector, grab
 from .config import Config
-from .ocr import WindowsOcr
+from .ocr import MultiOcr
 from .store import Store
 from .window import active_window
 
@@ -26,8 +26,8 @@ def save_image(img: Image.Image, cfg: Config, ts: float) -> str:
 def record(cfg: Config, minutes: float | None = None) -> None:
     store = Store(cfg.db_path)
     detector = ChangeDetector(cfg.hash_size, cfg.hash_threshold)
-    ocr = WindowsOcr(cfg.ocr_language)
-    print(f"Recording every {cfg.interval_sec}s | OCR language: {ocr.language}")
+    ocr = MultiOcr(cfg.ocr_languages)
+    print(f"Recording every {cfg.interval_sec}s | OCR engines: {', '.join(ocr.languages)}")
     print(f"Data folder: {cfg.data_dir}")
     print("Press Ctrl+C to stop.\n")
 

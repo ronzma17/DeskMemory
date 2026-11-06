@@ -41,13 +41,13 @@ class WindowsOcr:
         self.max_dim = OcrEngine.max_image_dimension
 
     def recognize(self, img: Image.Image) -> str:
+        return asyncio.run(self.recognize_async(img))
+
+    async def recognize_async(self, img: Image.Image) -> str:
         # Windows OCR refuses images bigger than max_dim on either side.
         if max(img.size) > self.max_dim:
             img = img.copy()
             img.thumbnail((self.max_dim, self.max_dim))
-        return asyncio.run(self._recognize(img))
-
-    async def _recognize(self, img: Image.Image) -> str:
         from winrt.windows.graphics.imaging import BitmapDecoder
         from winrt.windows.storage.streams import DataWriter, InMemoryRandomAccessStream
 
@@ -71,3 +71,31 @@ class WindowsOcr:
         result = await self.engine.recognize_async(bitmap)
         # One line of screen text per line of output (result.text joins with spaces).
         return clean_text("\n".join(line.text for line in result.lines))
+
+
+class MultiOcr:
+    """Run several OCR engines on the same image and join their text.
+
+    Each engine is good at a different script (English engine for Latin
+    letters and IDs, Chinese engine for Chinese), so indexing both means a
+    search can match whichever engine read that word correctly.
+    """
+
+    def __init__(self, languages: tuple[str, ...] = ("en-US", "zh-Hans-CN", "zh-Hant-TW")) -> None:
+        self.engines: list[WindowsOcr] = []
+        for lang in languages:
+            engine = WindowsOcr(lang)
+            # If a language pack is missing, WindowsOcr falls back to the
+            # profile language; don't run the same engine twice.
+            if engine.language not in [e.language for e in self.engines]:
+                self.engines.append(engine)
+        self.languages = [e.language for e in self.engines]
+
+    def recognize(self, img: Image.Image) -> str:
+        return asyncio.run(self._recognize_all(img))
+
+    async def _recognize_all(self, img: Image.Image) -> str:
+        # gather() starts all engines at once; Windows runs them on its own
+        # thread pool, so total time is close to the SLOWEST engine, not the sum.
+        texts = await asyncio.gather(*(e.recognize_async(img) for e in self.engines))
+        return "\n".join(texts)

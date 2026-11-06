@@ -31,7 +31,11 @@ class Config:
     monitor: int = 1               # mss numbering: 1 = primary, 0 = all monitors combined
     hash_size: int = 16            # dHash grid size; 16 -> 256-bit hash (8 is too coarse for text)
     hash_threshold: int = 6        # max Hamming distance still treated as "unchanged"
-    ocr_language: str = "zh-Hans-CN"  # falls back to your Windows profile languages
+    # Measured 2026-11-06 (tools/ocr_compare.py, 9 probe words on a WeChat +
+    # Gmail screen): English engine reads Latin text/IDs far better; Simplified
+    # and Traditional engines each miss words the other gets. All three at
+    # original size together found 9/9. We run all three and index every result.
+    ocr_languages: tuple[str, ...] = ("en-US", "zh-Hans-CN", "zh-Hant-TW")
     jpeg_quality: int = 70
 
     @property
