@@ -1,9 +1,11 @@
 """The main loop: screenshot -> skip if unchanged -> save -> OCR -> index."""
 from __future__ import annotations
 
+import sys
 import time
 from datetime import datetime
 
+import psutil
 from PIL import Image
 
 from .capture import ChangeDetector, grab
@@ -30,6 +32,15 @@ def record(cfg: Config, minutes: float | None = None) -> None:
     print(f"Recording every {cfg.interval_sec}s | OCR engines: {', '.join(ocr.languages)}")
     print(f"Data folder: {cfg.data_dir}")
     print("Press Ctrl+C to stop.\n")
+
+    # Run at "below normal" priority: when you're using the computer, Windows
+    # gives your apps the CPU first and OCR only uses what's left over.
+    me = psutil.Process()
+    if sys.platform == "win32":
+        me.nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
+    cpu_start = me.cpu_times()
+    wall_start = time.monotonic()
+    peak_rss = 0
 
     seen = kept = 0
     deadline = time.monotonic() + minutes * 60 if minutes else None
@@ -59,6 +70,7 @@ def record(cfg: Config, minutes: float | None = None) -> None:
                 print(f"#{cid} {datetime.fromtimestamp(ts):%H:%M:%S} {app} | "
                       f"{title[:50]} | {len(text)} chars, OCR {ocr_ms:.0f} ms")
 
+            peak_rss = max(peak_rss, me.memory_info().rss)
             # Sleep only what's left of the interval (OCR time counts toward it).
             time.sleep(max(0.0, cfg.interval_sec - (time.monotonic() - started)))
     except KeyboardInterrupt:
@@ -69,3 +81,13 @@ def record(cfg: Config, minutes: float | None = None) -> None:
         pct = 100 * skipped / seen if seen else 0
         print(f"\nFrames seen: {seen}, kept: {kept}, skipped as unchanged: "
               f"{skipped} ({pct:.1f}%)")
+        # CPU% = CPU seconds we used / wall seconds / number of cores.
+        # 100% would mean we kept EVERY core busy the whole time.
+        cpu_end = me.cpu_times()
+        cpu_s = (cpu_end.user - cpu_start.user) + (cpu_end.system - cpu_start.system)
+        wall_s = time.monotonic() - wall_start
+        cores = psutil.cpu_count() or 1
+        print(f"Ran {wall_s / 3600:.2f} h | avg CPU {100 * cpu_s / wall_s / cores:.1f}% "
+              f"of {cores} cores | peak memory {peak_rss / 1e6:.0f} MB")
+        print("Note: Windows runs OCR in a system thread pool, so part of the OCR")
+        print("CPU may not be counted here. Task Manager gives the full picture.")

@@ -57,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
             for h in hits:
                 when = datetime.fromtimestamp(h.ts).strftime("%m-%d %H:%M:%S")
                 print(f"#{h.id:<6} {when}  {h.app}  {h.window_title[:40]}")
-                print(f"         {h.snippet}")
+                print(f"         {h.snippet.replace(chr(10), ' ')}")
             print(f"\n{len(hits)} result(s) in {ms:.1f} ms")
         elif args.cmd == "show":
             row = store.get(args.id)

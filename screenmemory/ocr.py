@@ -38,18 +38,19 @@ class WindowsOcr:
     def recognize(self, img: Image.Image) -> str:
         return asyncio.run(self.recognize_async(img))
 
-    async def recognize_async(self, img: Image.Image) -> str:
-        # Windows OCR refuses images bigger than max_dim on either side.
+    def fit(self, img: Image.Image) -> Image.Image:
+        """Windows OCR refuses images bigger than max_dim on either side."""
         if max(img.size) > self.max_dim:
             img = img.copy()
             img.thumbnail((self.max_dim, self.max_dim))
+        return img
+
+    async def recognize_async(self, img: Image.Image) -> str:
+        return await self.recognize_bytes_async(encode_for_ocr(self.fit(img)))
+
+    async def recognize_bytes_async(self, data: bytes) -> str:
         from winrt.windows.graphics.imaging import BitmapDecoder
         from winrt.windows.storage.streams import DataWriter, InMemoryRandomAccessStream
-
-        # Hand the image to Windows as PNG bytes in an in-memory stream.
-        buf = io.BytesIO()
-        img.save(buf, format="PNG")
-        data = buf.getvalue()
 
         stream = InMemoryRandomAccessStream()
         writer = DataWriter(stream)
@@ -66,6 +67,18 @@ class WindowsOcr:
         result = await self.engine.recognize_async(bitmap)
         # One line of screen text per line of output (result.text joins with spaces).
         return clean_text("\n".join(line.text for line in result.lines))
+
+
+def encode_for_ocr(img: Image.Image) -> bytes:
+    """Image -> bytes Windows can decode.
+
+    BMP, not PNG: PNG spends CPU compressing (~0.1-0.3 s for a 1080p screen),
+    which is wasted because Windows decompresses it again a moment later.
+    BMP is just the raw pixels with a small header, so it's almost free.
+    """
+    buf = io.BytesIO()
+    img.save(buf, format="BMP")
+    return buf.getvalue()
 
 
 class MultiOcr:
@@ -90,7 +103,10 @@ class MultiOcr:
         return asyncio.run(self._recognize_all(img))
 
     async def _recognize_all(self, img: Image.Image) -> str:
+        # Encode ONCE and share the bytes (previously each engine encoded its own copy).
+        img = min(self.engines, key=lambda e: e.max_dim).fit(img)
+        data = encode_for_ocr(img)
         # gather() starts all engines at once; Windows runs them on its own
         # thread pool, so total time is close to the SLOWEST engine, not the sum.
-        texts = await asyncio.gather(*(e.recognize_async(img) for e in self.engines))
+        texts = await asyncio.gather(*(e.recognize_bytes_async(data) for e in self.engines))
         return "\n".join(texts)
