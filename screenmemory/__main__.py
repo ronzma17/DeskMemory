@@ -48,6 +48,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     store = Store(cfg.db_path)
+    if store.has_legacy_table():
+        print("Note: this database still uses the old format. "
+              "Run `python tools/migrate_v2.py` once (stop `record` first).\n")
     try:
         if args.cmd == "search":
             query = " ".join(args.query)
@@ -55,10 +58,16 @@ def main(argv: list[str] | None = None) -> int:
             hits = store.search(query, args.limit)
             ms = (time.perf_counter() - t0) * 1000
             for h in hits:
-                when = datetime.fromtimestamp(h.ts).strftime("%m-%d %H:%M:%S")
+                start = datetime.fromtimestamp(h.ts)
+                when = f"{start:%m-%d %H:%M}"
+                if h.frames > 1:  # one sighting spread over several screenshots
+                    end = datetime.fromtimestamp(h.last_ts)
+                    if f"{end:%H:%M}" != f"{start:%H:%M}":  # skip "16:15-16:15"
+                        when += f"-{end:%H:%M}"
+                    when += f" ({h.frames} shots)"
                 print(f"#{h.id:<6} {when}  {h.app}  {h.window_title[:40]}")
                 print(f"         {h.snippet.replace(chr(10), ' ')}")
-            print(f"\n{len(hits)} result(s) in {ms:.1f} ms")
+            print(f"\n{len(hits)} sighting(s) in {ms:.1f} ms")
         elif args.cmd == "show":
             row = store.get(args.id)
             if not row:
@@ -78,6 +87,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"From:         {datetime.fromtimestamp(s['first_ts'])}")
                 print(f"To:           {datetime.fromtimestamp(s['last_ts'])}")
                 print(f"Avg OCR time: {s['avg_ocr_ms']:.0f} ms")
+            print(f"Unique lines: {s['unique_lines']} ({s['unique_chars'] / 1e6:.2f} M chars), "
+                  f"{s['links']} line-to-screenshot links")
             print(f"Database:     {size_mb:.1f} MB")
             print(f"Screenshots:  {shots_mb:.1f} MB")
     finally:

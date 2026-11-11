@@ -1,17 +1,22 @@
+from screenmemory.ocr import clean_text
 from screenmemory.store import Store, make_snippet
+
+MIN = 60
+
+
+def add(s, ts, text, title="", path=None, app="chrome.exe"):
+    return s.add(ts=ts, image_path=path or f"{ts}.jpg", dhash="0", app=app,
+                 window_title=title, size=(100, 100), text=text)
 
 
 def make_store(tmp_path):
     s = Store(tmp_path / "t.db")
-    s.add(ts=1, image_path="a.jpg", dhash="0", app="outlook.exe",
-          window_title="Inbox - Outlook", size=(100, 100),
-          text="Container CMAU1234567 arrived at LA port")
-    s.add(ts=2, image_path="b.jpg", dhash="1", app="chrome.exe",
-          window_title="GoFreight", size=(100, 100),
-          text="海运提单号 OOLU8812345 已放行")
+    add(s, 1, "Container CMAU1234567 arrived at LA port", "Inbox - Outlook", "a.jpg", "outlook.exe")
+    add(s, 2 * 3600, "海运提单号 OOLU8812345 已放行", "GoFreight", "b.jpg")
     return s
 
 
+# ---- search basics (same behaviour as v1) -----------------------------------
 def test_english_id(tmp_path):
     s = make_store(tmp_path)
     hits = s.search("CMAU1234567")
@@ -20,30 +25,32 @@ def test_english_id(tmp_path):
 
 
 def test_partial_id_and_case(tmp_path):
-    s = make_store(tmp_path)
-    assert len(s.search("cmau123")) == 1  # trigram is case-insensitive
+    assert len(make_store(tmp_path).search("cmau123")) == 1
 
 
 def test_chinese_substring(tmp_path):
-    s = make_store(tmp_path)
-    assert [h.image_path for h in s.search("提单号")] == ["b.jpg"]
+    assert [h.image_path for h in make_store(tmp_path).search("提单号")] == ["b.jpg"]
 
 
 def test_short_query_falls_back_to_like(tmp_path):
-    s = make_store(tmp_path)
-    hits = s.search("提单")  # only 2 characters
+    hits = make_store(tmp_path).search("提单")
     assert [h.image_path for h in hits] == ["b.jpg"]
     assert "[提单]" in hits[0].snippet
 
 
+def test_short_query_with_percent_is_literal(tmp_path):
+    s = Store(tmp_path / "p.db")
+    add(s, 1, "占5%")
+    add(s, 2 * 3600, "占59")
+    assert len(s.search("5%")) == 1  # % is a LIKE wildcard; must be escaped
+
+
 def test_window_title_searchable(tmp_path):
-    s = make_store(tmp_path)
-    assert [h.image_path for h in s.search("GoFreight")] == ["b.jpg"]
+    assert [h.image_path for h in make_store(tmp_path).search("GoFreight")] == ["b.jpg"]
 
 
 def test_quotes_do_not_break_query(tmp_path):
-    s = make_store(tmp_path)
-    assert s.search('say "hi"') == []
+    assert make_store(tmp_path).search('say "hi"') == []
 
 
 def test_make_snippet():
@@ -51,10 +58,84 @@ def test_make_snippet():
 
 
 def test_query_is_normalized_like_stored_text(tmp_path):
-    from screenmemory.ocr import clean_text
     s = Store(tmp_path / "n.db")
-    s.add(ts=1, image_path="c.jpg", dhash="0", app="", window_title="", size=(1, 1),
-          text=clean_text("材质：铁 + 玻璃"))
+    add(s, 1, clean_text("材质：铁 + 玻璃"))
     assert len(s.search("铁+玻璃")) == 1
     assert len(s.search("铁 + 玻璃")) == 1
-    assert len(s.search("材质：铁")) == 1  # full-width colon in the query
+    assert len(s.search("材质：铁")) == 1
+
+
+# ---- v2: Traditional / Simplified --------------------------------------------
+def test_traditional_and_simplified_find_each_other(tmp_path):
+    s = Store(tmp_path / "z.db")
+    add(s, 1, "Michelle Hon-AWELL國際物流公司")
+    add(s, 2 * 3600, "确认几件事")
+    assert len(s.search("国际物流")) == 1   # simplified query, traditional screen
+    assert len(s.search("國際物流")) == 1   # traditional query
+    assert len(s.search("確認幾件事")) == 1  # traditional query, simplified screen
+
+
+# ---- v2: de-duplication --------------------------------------------------------
+def test_repeated_lines_are_stored_once(tmp_path):
+    s = Store(tmp_path / "d.db")
+    inbox = "Inbox 5\nStarred\nSnoozed\nSent"
+    for i in range(10):
+        add(s, i * 5, f"{inbox}\nemail number {i}")
+    st = s.stats()
+    assert st["captures"] == 10
+    # 4 inbox lines stored ONCE + 10 different email lines (empty title = no line)
+    assert st["unique_lines"] == 4 + 10
+    assert st["links"] == 10 * 5  # but every screenshot still links to its 5 lines
+
+
+def test_capture_text_round_trip(tmp_path):
+    s = Store(tmp_path / "r.db")
+    cid = add(s, 1, "line A\nline B\nline A")
+    assert s.capture_text(cid).splitlines() == ["line A", "line B"]
+
+
+# ---- v2: sightings ---------------------------------------------------------------
+def test_close_screenshots_merge_into_one_sighting(tmp_path):
+    s = Store(tmp_path / "e.db")
+    for i in range(6):  # same email visible for 30 seconds
+        add(s, 1000 + i * 5, "PORT LFD NOTICE HLCUSHA2608GMAN5")
+    add(s, 1000 + 3 * 3600, "reply about HLCUSHA2608GMAN5")  # 3 hours later
+    hits = s.search("HLCUSHA2608GMAN5")
+    assert len(hits) == 2
+    newest, first = hits
+    assert newest.frames == 1
+    assert first.frames == 6 and first.last_ts - first.ts == 25
+
+
+def test_long_gap_starts_new_sighting(tmp_path):
+    s = Store(tmp_path / "g.db")
+    add(s, 0, "CMAU1234567")
+    add(s, 11 * MIN, "CMAU1234567")
+    assert len(s.search("CMAU1234567")) == 2
+
+
+# ---- v2: migration from v1 -----------------------------------------------------
+def test_migrate_legacy_table(tmp_path):
+    s = Store(tmp_path / "m.db")
+    s.conn.execute("INSERT INTO captures (id, ts, image_path, dhash) VALUES (7, 1, 'x.jpg', '0')")
+    s.conn.execute("CREATE VIRTUAL TABLE captures_fts USING fts5(text, window_title, tokenize='trigram')")
+    s.conn.execute("INSERT INTO captures_fts (rowid, text, window_title)"
+                   " VALUES (7, '中文品名:木床\n國際物流', 'Inbox (6)')")
+    s.conn.commit()
+    assert s.has_legacy_table()
+    assert s.migrate_legacy() == 1
+    assert not s.has_legacy_table()
+    assert [h.id for h in s.search("国际物流")] == [7]
+    assert [h.id for h in s.search("Inbox(6)")] == [7]
+
+
+def test_rebuild_text_merges_lines_that_became_equal(tmp_path):
+    s = Store(tmp_path / "b.db")
+    add(s, 1, "x")
+    # Simulate a line stored under OLD rules (traditional, spaced).
+    s.conn.execute("INSERT INTO lines (id, h, text) VALUES (99, 0, '國際 物流')")
+    s.conn.execute("INSERT INTO lines_fts (rowid, text) VALUES (99, '國際 物流')")
+    s.conn.execute("INSERT INTO capture_lines VALUES (99, 1)")
+    s.conn.commit()
+    s.rebuild_text()
+    assert [h.id for h in s.search("国际物流")] == [1]

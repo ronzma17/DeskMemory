@@ -31,11 +31,12 @@ def main() -> None:
     cfg = Config()
     day = sys.argv[1] if len(sys.argv) > 1 else None
     store = Store(cfg.db_path)
-    rows = store.conn.execute(
-        """SELECT c.id, c.ts, c.image_path, c.app, c.ocr_ms, f.text
-           FROM captures c JOIN captures_fts f ON f.rowid = c.id
-           ORDER BY c.ts"""
-    ).fetchall()
+    if store.has_legacy_table():
+        sys.exit("Old database format. Run `python tools/migrate_v2.py` first.")
+    caps = store.conn.execute(
+        "SELECT id, ts, image_path, app, ocr_ms FROM captures ORDER BY ts").fetchall()
+    rows = [(*c, store.capture_text(c[0])) for c in caps]
+    st = store.stats()
     store.close()
     if day:
         rows = [r for r in rows if datetime.fromtimestamp(r[1]).strftime("%Y-%m-%d") == day]
@@ -86,7 +87,10 @@ def main() -> None:
                 repeat_ever += 1
         seen_ever.update(lines)
         recent.append(set(lines))
-    print(f"OCR text:         {total_chars / 1e6:.2f} M chars ({total_chars / len(rows):.0f} per capture)")
+    print(f"OCR text:         {total_chars / 1e6:.2f} M chars if stored per screenshot "
+          f"({total_chars / len(rows):.0f} each)")
+    print(f"Stored (all days): {st['unique_chars'] / 1e6:.2f} M chars in {st['unique_lines']} unique lines"
+          f" + {st['links']} links")
     print(f"Repeated lines:   {pct(repeat_recent, all_lines)} already seen in last "
           f"{RECENT_FRAMES} captures ({pct(chars_repeat_recent, chars_lines)} of chars); "
           f"{pct(repeat_ever, all_lines)} seen at any earlier time")
