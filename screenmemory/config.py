@@ -37,6 +37,9 @@ class Config:
     # original size together found 9/9. We run all three and index every result.
     ocr_languages: tuple[str, ...] = ("en-US", "zh-Hans-CN", "zh-Hant-TW")
     jpeg_quality: int = 70
+    # File activity (week 2): watch Desktop/Documents/Downloads unless you list folders here.
+    watch_files: bool = True
+    watch_roots: tuple[str, ...] = ()
 
     @property
     def db_path(self) -> Path:

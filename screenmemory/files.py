@@ -1,0 +1,329 @@
+"""File activity collector: remembers files being created, renamed, moved, deleted.
+
+Only METADATA is recorded (name, path, time, size). File contents are never read.
+
+Pipeline:
+    watchdog (OS notifications) -> queue -> Coalescer (filter, pair, debounce) -> SQLite
+
+Why a Coalescer? What the OS reports is noisy and awkward:
+  * Moving a file to another folder is reported as "deleted here" + "created
+    there", two separate events. We pair them back into one "moved".
+  * Saving one document can fire "modified" 5-10 times in a second.
+  * Apps write temp files all the time (~$report.docx, *.tmp, *.crdownload).
+"""
+from __future__ import annotations
+
+import fnmatch
+import os
+import queue
+import sys
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+# Folder names that are never interesting (anywhere in the path).
+IGNORE_DIRS = {
+    ".git", "__pycache__", "node_modules", ".venv", "venv", ".pytest_cache",
+    ".idea", ".vscode", "$RECYCLE.BIN", "System Volume Information",
+}
+# File-name patterns for temp / system files.
+IGNORE_NAMES = [
+    "~$*", "~*.tmp", "*.tmp", "*.temp", ".~lock.*", "*.swp",
+    "*.crdownload", "*.part", "*.partial", "*.download",
+    "desktop.ini", "Thumbs.db", ".DS_Store", "*.lnk",
+]
+# A rename FROM one of these means "download finished", not "edited".
+DOWNLOAD_SUFFIXES = (".crdownload", ".part", ".partial", ".download")
+
+PAIR_WINDOW_SEC = 2.0        # delete + create of the same name within this = a move
+MODIFIED_DEBOUNCE_SEC = 60   # at most one "modified" per file per minute
+
+
+def is_ignored(path: str) -> bool:
+    p = Path(path)
+    if any(part in IGNORE_DIRS for part in p.parts):
+        return True
+    name = p.name
+    return any(fnmatch.fnmatch(name.lower(), pat.lower()) for pat in IGNORE_NAMES)
+
+
+def _size(path: str) -> int | None:
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return None
+
+
+@dataclass
+class FileEvent:
+    ts: float
+    kind: str                  # created / modified / moved / deleted / snapshot
+    path: str                  # where it is now (for moved: the NEW location)
+    src_path: str | None = None  # moved only: where it came from
+    is_dir: bool = False
+    size: int | None = None
+    mtime: float | None = None
+
+
+class Coalescer:
+    """Turns raw OS events into clean FileEvents. Pure logic, no threads, easy to test.
+
+    feed() takes one raw event and returns events that are ready to save.
+    flush() releases events that waited long enough to know they have no partner.
+    """
+
+    def __init__(self, pair_window: float = PAIR_WINDOW_SEC,
+                 debounce: float = MODIFIED_DEBOUNCE_SEC, size_of=_size) -> None:
+        self.pair_window = pair_window
+        self.debounce = debounce
+        self.size_of = size_of
+        # basename -> list of waiting events (a name can be deleted twice in a burst)
+        self.pending_deletes: dict[str, list[FileEvent]] = {}
+        self.pending_creates: dict[str, list[FileEvent]] = {}
+        # "Ghosts": a file created and deleted again within seconds. Usually a temp
+        # file (drop it), but on Windows it can also be the first half of a move:
+        # create Downloads\a.pdf, then moving it is reported as
+        # "deleted Downloads\a.pdf" + "created Booking\a.pdf". So we wait a moment.
+        # basename -> list of (the delete, the original create)
+        self.pending_ghosts: dict[str, list[tuple[FileEvent, FileEvent]]] = {}
+        self.last_touch: dict[str, float] = {}  # path -> last created/modified we emitted
+
+    def feed(self, ts: float, etype: str, src: str, dest: str | None = None,
+             is_dir: bool = False) -> list[FileEvent]:
+        if etype == "moved" and dest:
+            return self._moved(ts, src, dest, is_dir)
+        if is_ignored(src):
+            return []
+        if is_dir:
+            # Folder created/modified is noise; a deleted folder is worth noting.
+            return [FileEvent(ts, "deleted", src, is_dir=True)] if etype == "deleted" else []
+        if etype == "created":
+            return self._created(ts, src)
+        if etype == "deleted":
+            return self._deleted(ts, src)
+        if etype == "modified":
+            return self._modified(ts, src)
+        return []  # "opened", "closed", ... (Linux only) are not interesting
+
+    def _moved(self, ts, src, dest, is_dir) -> list[FileEvent]:
+        src_ign, dest_ign = is_ignored(src), is_ignored(dest)
+        if dest_ign:
+            # e.g. Word renames report.docx -> ~WRL0001.tmp while saving; it comes back.
+            return []
+        if src_ign:
+            # A temp file became a real file.
+            if src.lower().endswith(DOWNLOAD_SUFFIXES):
+                return self._created(ts, dest)  # download finished
+            return self._modified(ts, dest)    # app saved via a temp file
+        if not is_dir:
+            # Windows often sends a "modified" right after a move; that's part of the move.
+            self.last_touch[dest] = ts
+        return [FileEvent(ts, "moved", dest, src_path=src, is_dir=is_dir,
+                          size=None if is_dir else self.size_of(dest))]
+
+    def _created(self, ts, path) -> list[FileEvent]:
+        name = os.path.basename(path).lower()
+        waiting = self.pending_deletes.get(name)
+        if waiting:  # same name was just deleted somewhere else -> it moved here
+            old = waiting.pop(0)
+            if not waiting:
+                del self.pending_deletes[name]
+            self.last_touch[path] = ts
+            return [FileEvent(ts, "moved", path, src_path=old.path, size=self.size_of(path))]
+        ghosts = self.pending_ghosts.get(name)
+        if ghosts:  # brand-new file that moved here right away: keep both steps
+            gone, born = ghosts.pop(0)
+            if not ghosts:
+                del self.pending_ghosts[name]
+            self.last_touch[path] = ts
+            return [born, FileEvent(ts, "moved", path, src_path=gone.path,
+                                    size=self.size_of(path))]
+        # Hold it briefly: a cross-drive move is "create there" THEN "delete here".
+        self.pending_creates.setdefault(name, []).append(
+            FileEvent(ts, "created", path, size=self.size_of(path)))
+        self.last_touch[path] = ts
+        return []
+
+    def _deleted(self, ts, path) -> list[FileEvent]:
+        name = os.path.basename(path).lower()
+        waiting = self.pending_creates.get(name)
+        if waiting:
+            new = waiting.pop(0)
+            if not waiting:
+                del self.pending_creates[name]
+            if new.path != path:  # created elsewhere, deleted here -> moved
+                return [FileEvent(ts, "moved", new.path, src_path=path, size=new.size)]
+            # Created and deleted again: temp file OR first half of a move. Wait and see.
+            self.pending_ghosts.setdefault(name, []).append(
+                (FileEvent(ts, "deleted", path), new))
+            return []
+        self.pending_deletes.setdefault(name, []).append(FileEvent(ts, "deleted", path))
+        return []
+
+    def _modified(self, ts, path) -> list[FileEvent]:
+        last = self.last_touch.get(path)
+        if last is not None and ts - last < self.debounce:
+            return []
+        if any(e.path == path for evs in self.pending_creates.values() for e in evs):
+            return []  # still inside its "created" moment
+        self.last_touch[path] = ts
+        return [FileEvent(ts, "modified", path, size=self.size_of(path))]
+
+    def flush(self, now: float) -> list[FileEvent]:
+        """Release waiting events older than the pairing window."""
+        out: list[FileEvent] = []
+        for pending in (self.pending_deletes, self.pending_creates):
+            for name in list(pending):
+                keep = []
+                for ev in pending[name]:
+                    (out if now - ev.ts >= self.pair_window else keep).append(ev)
+                if keep:
+                    pending[name] = keep
+                else:
+                    del pending[name]
+        # Ghosts with no partner were temp files: drop them silently.
+        for name in list(self.pending_ghosts):
+            keep_g = [g for g in self.pending_ghosts[name] if now - g[0].ts < self.pair_window]
+            if keep_g:
+                self.pending_ghosts[name] = keep_g
+            else:
+                del self.pending_ghosts[name]
+        # Forget old debounce entries so the dict doesn't grow forever.
+        cutoff = now - self.debounce
+        self.last_touch = {p: t for p, t in self.last_touch.items() if t >= cutoff}
+        return sorted(out, key=lambda e: e.ts)
+
+
+def default_watch_roots() -> list[Path]:
+    """Desktop, Documents, Downloads, wherever Windows actually keeps them.
+
+    With OneDrive, "Desktop" may live in D:\\Users\\you\\OneDrive\\Desktop, so we
+    ask Windows (SHGetKnownFolderPath) instead of guessing C:\\Users\\you\\Desktop.
+    """
+    if sys.platform != "win32":
+        home = Path.home()
+        return [p for p in (home / "Desktop", home / "Documents", home / "Downloads") if p.is_dir()]
+
+    import ctypes
+    import uuid
+
+    known = {
+        "Desktop": "{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}",
+        "Documents": "{FDD39AD0-238F-46AF-ADB4-6C85480369C7}",
+        "Downloads": "{374DE290-123F-4565-9164-39C4925E467B}",
+    }
+
+    class GUID(ctypes.Structure):
+        _fields_ = [("data", ctypes.c_byte * 16)]
+
+    roots: list[Path] = []
+    for guid_str in known.values():
+        guid = GUID()
+        ctypes.memmove(guid.data, uuid.UUID(guid_str).bytes_le, 16)
+        out = ctypes.c_wchar_p()
+        hr = ctypes.windll.shell32.SHGetKnownFolderPath(
+            ctypes.byref(guid), 0, None, ctypes.byref(out))
+        if hr == 0 and out.value:
+            roots.append(Path(out.value))
+            ctypes.windll.ole32.CoTaskMemFree(out)
+    # Drop duplicates and folders nested inside another root (watching recursively anyway).
+    roots = sorted({r.resolve() for r in roots if r.is_dir()}, key=lambda p: len(p.parts))
+    unique: list[Path] = []
+    for r in roots:
+        if not any(r.is_relative_to(u) for u in unique):
+            unique.append(r)
+    return unique
+
+
+def snapshot(roots: list[Path]):
+    """Yield one 'snapshot' event per existing file, so pre-existing files are findable."""
+    now = time.time()
+    for root in roots:
+        for dirpath, dirnames, filenames in os.walk(root):
+            # Editing dirnames in place tells os.walk not to go into those folders.
+            dirnames[:] = [d for d in dirnames if d not in IGNORE_DIRS]
+            for name in filenames:
+                path = os.path.join(dirpath, name)
+                if is_ignored(path):
+                    continue
+                try:
+                    st = os.stat(path)
+                except OSError:
+                    continue
+                yield FileEvent(now, "snapshot", path, size=st.st_size, mtime=st.st_mtime)
+
+
+class FileWatcher:
+    """Runs watchdog + a writer thread. The writer owns its own DB connection,
+    because a SQLite connection must not be shared between threads."""
+
+    def __init__(self, db_path: Path, roots: list[Path], take_snapshot: bool = True,
+                 keep_raw: bool = False) -> None:
+        self.db_path = db_path
+        # keep_raw: also remember the raw OS events (for debugging / tests).
+        # Setting SCREENMEMORY_DEBUG_FILES=1 prints them as they arrive.
+        self.keep_raw = keep_raw
+        self.debug = os.environ.get("SCREENMEMORY_DEBUG_FILES") == "1"
+        self.raw: list[tuple] = []
+        self.roots = roots
+        self.take_snapshot = take_snapshot
+        self.q: queue.Queue = queue.Queue()
+        self._stop = threading.Event()
+        self._observer = None
+        self._writer = threading.Thread(target=self._run_writer, name="file-writer", daemon=True)
+        self.saved = 0
+
+    def start(self) -> None:
+        from watchdog.events import FileSystemEventHandler
+        from watchdog.observers import Observer
+
+        q = self.q
+
+        class Handler(FileSystemEventHandler):
+            def on_any_event(self, event):  # runs on watchdog's thread: just enqueue
+                q.put((time.time(), event.event_type, os.fsdecode(event.src_path),
+                       os.fsdecode(event.dest_path) if getattr(event, "dest_path", "") else None,
+                       event.is_directory))
+
+        self._observer = Observer()
+        for root in self.roots:
+            self._observer.schedule(Handler(), str(root), recursive=True)
+        self._observer.start()
+        self._writer.start()
+
+    def stop(self) -> None:
+        if self._observer:
+            self._observer.stop()
+            self._observer.join(timeout=5)
+        self._stop.set()
+        self._writer.join(timeout=10)
+
+    def _run_writer(self) -> None:
+        from .store import Store
+
+        store = Store(self.db_path)
+        co = Coalescer()
+        try:
+            if self.take_snapshot and not store.get_meta("snapshot_done"):
+                n = store.add_file_events(snapshot(self.roots))
+                store.set_meta("snapshot_done", str(time.time()))
+                print(f"[files] first-run snapshot: {n} existing files indexed")
+            while not (self._stop.is_set() and self.q.empty()):
+                try:
+                    raw = self.q.get(timeout=0.5)
+                    if self.keep_raw:
+                        self.raw.append(raw)
+                    if self.debug:
+                        print("[files raw]", raw[1], raw[2], "->" if raw[3] else "", raw[3] or "")
+                    ready = co.feed(*raw)
+                except queue.Empty:
+                    ready = []
+                ready += co.flush(time.time())
+                if ready:
+                    self.saved += store.add_file_events(ready)
+            leftover = co.flush(float("inf"))
+            if leftover:
+                self.saved += store.add_file_events(leftover)
+        finally:
+            store.close()

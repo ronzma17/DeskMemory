@@ -15,9 +15,11 @@ Queries shorter than 3 characters fall back to a LIKE scan.
 from __future__ import annotations
 
 import hashlib
+import os
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Iterable
 
 from .textnorm import normalize
 
@@ -57,6 +59,27 @@ CREATE INDEX IF NOT EXISTS idx_capture_lines_capture ON capture_lines(capture_id
 -- content='lines': the index reads text from `lines` instead of keeping its own copy.
 CREATE VIRTUAL TABLE IF NOT EXISTS lines_fts
     USING fts5(text, content = 'lines', content_rowid = 'id', tokenize = 'trigram');
+
+-- File activity (week 2). Metadata only, never file contents.
+CREATE TABLE IF NOT EXISTS file_events (
+    id          INTEGER PRIMARY KEY,
+    ts          REAL    NOT NULL,     -- when it happened (snapshot: when we scanned)
+    kind        TEXT    NOT NULL,     -- created / modified / moved / deleted / snapshot
+    path        TEXT    NOT NULL,     -- where it is (moved: the NEW location)
+    src_path    TEXT,                 -- moved: where it came from
+    is_dir      INTEGER NOT NULL DEFAULT 0,
+    size        INTEGER,
+    mtime       REAL,                 -- snapshot: file's last-modified time
+    search_text TEXT    NOT NULL      -- normalized names, for full-text search
+);
+CREATE INDEX IF NOT EXISTS idx_file_events_ts   ON file_events(ts);
+CREATE INDEX IF NOT EXISTS idx_file_events_path ON file_events(path);
+CREATE INDEX IF NOT EXISTS idx_file_events_src  ON file_events(src_path);
+CREATE VIRTUAL TABLE IF NOT EXISTS file_events_fts
+    USING fts5(search_text, content = 'file_events', content_rowid = 'id', tokenize = 'trigram');
+
+-- Small key/value settings, e.g. "has the first-run snapshot been done?"
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """
 
 EPISODE_GAP_SEC = 10 * 60  # sightings closer than this are merged into one
@@ -91,11 +114,39 @@ def split_lines(text: str) -> list[str]:
     return list(seen)
 
 
+@dataclass
+class FileTrail:
+    """Everything we know about one file, following it through renames and moves."""
+    name: str
+    events: list[tuple] = field(default_factory=list)  # (ts, kind, path, src_path, size)
+    current_path: str | None = None  # where it should be now (None: deleted / unknown)
+    exists: bool = False             # is it really there right now?
+    note: str = ""
+
+
+def _search_text(path: str, src_path: str | None = None) -> str:
+    """What we index for a file: its name and its folder's name (and old name if renamed)."""
+    p = Path(path)
+    parts = [p.name, p.parent.name]
+    if src_path and Path(src_path).name != p.name:
+        parts.append(Path(src_path).name)
+    return normalize(" / ".join(parts))
+
+
+def _under(path: str, folder: str) -> bool:
+    folder = folder.rstrip("\\/")
+    return path.startswith(folder) and path[len(folder):len(folder) + 1] in ("\\", "/")
+
+
 class Store:
     def __init__(self, db_path: Path | str) -> None:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(self.db_path)
+        # timeout: if another connection is writing, wait up to 10 s instead of failing.
+        self.conn = sqlite3.connect(self.db_path, timeout=10)
+        # WAL lets the screen recorder and the file watcher (two threads, two
+        # connections) write to the same database without "database is locked".
+        self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.executescript(SCHEMA)
 
     def close(self) -> None:
@@ -205,6 +256,118 @@ class Store:
         (n_links,) = self.conn.execute("SELECT COUNT(*) FROM capture_lines").fetchone()
         return {"captures": n, "first_ts": first, "last_ts": last, "avg_ocr_ms": avg_ocr,
                 "unique_lines": n_lines, "unique_chars": line_chars, "links": n_links}
+
+    # ------------------------------------------------------------ file events
+    def add_file_events(self, events: Iterable, batch: int = 1000) -> int:
+        """Save FileEvents (see files.py). Returns how many were saved."""
+        n = 0
+        self.conn.execute("BEGIN")
+        try:
+            for ev in events:
+                row_id = self.conn.execute(
+                    "INSERT INTO file_events (ts, kind, path, src_path, is_dir, size, mtime,"
+                    " search_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (ev.ts, ev.kind, ev.path, ev.src_path, int(ev.is_dir), ev.size, ev.mtime,
+                     _search_text(ev.path, ev.src_path)),
+                ).lastrowid
+                self.conn.execute(
+                    "INSERT INTO file_events_fts (rowid, search_text)"
+                    " SELECT id, search_text FROM file_events WHERE id = ?", (row_id,))
+                n += 1
+                if n % batch == 0:  # commit in chunks so a huge snapshot doesn't hold the lock
+                    self.conn.execute("COMMIT")
+                    self.conn.execute("BEGIN")
+            self.conn.execute("COMMIT")
+        except BaseException:
+            self.conn.execute("ROLLBACK")
+            raise
+        return n
+
+    def find_files(self, query: str, limit: int = 10) -> list[FileTrail]:
+        """Answer "where did that file go?" for files whose name matches `query`."""
+        query = normalize(query).strip()
+        if not query:
+            return []
+        if len(query) >= 3:
+            phrase = '"' + query.replace('"', '""') + '"'
+            ids = [r for (r,) in self.conn.execute(
+                "SELECT rowid FROM file_events_fts WHERE file_events_fts MATCH ?", (phrase,))]
+        else:
+            like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            ids = [r for (r,) in self.conn.execute(
+                "SELECT id FROM file_events WHERE search_text LIKE ? ESCAPE '\\'", (like,))]
+        if not ids:
+            return []
+
+        # Start points: files (not folders) that matched, most recently active first.
+        seeds: list[str] = []
+        for (path,) in self.conn.execute(
+                f"SELECT path FROM file_events WHERE id IN ({','.join('?' * len(ids))})"
+                " AND is_dir = 0 GROUP BY path ORDER BY MAX(ts) DESC", ids):
+            seeds.append(path)
+
+        trails: list[FileTrail] = []
+        covered: set[str] = set()
+        for seed in seeds:
+            if seed in covered:
+                continue
+            paths = self._connected_paths(seed)
+            covered |= paths
+            trails.append(self._build_trail(paths))
+            if len(trails) >= limit:
+                break
+        return trails
+
+    def _connected_paths(self, seed: str, cap: int = 100) -> set[str]:
+        """All paths linked to `seed` by moves/renames, in both directions."""
+        seen, todo = {seed}, [seed]
+        while todo and len(seen) < cap:
+            p = todo.pop()
+            for path, src in self.conn.execute(
+                    "SELECT path, src_path FROM file_events WHERE kind = 'moved' AND is_dir = 0"
+                    " AND (path = ? OR src_path = ?)", (p, p)):
+                for q in (path, src):
+                    if q and q not in seen:
+                        seen.add(q)
+                        todo.append(q)
+        return seen
+
+    def _build_trail(self, paths: set[str]) -> FileTrail:
+        marks = ",".join("?" * len(paths))
+        events = self.conn.execute(
+            f"SELECT ts, kind, path, src_path, size FROM file_events WHERE is_dir = 0"
+            f" AND (path IN ({marks}) OR src_path IN ({marks})) ORDER BY ts, id",
+            [*paths, *paths]).fetchall()
+        last_ts, last_kind, last_path = events[-1][0], events[-1][1], events[-1][2]
+        trail = FileTrail(name=Path(last_path).name, events=events)
+        current = None if last_kind == "deleted" else last_path
+
+        # A whole FOLDER may have been moved/renamed/deleted afterwards.
+        for kind, folder, new_folder in self.conn.execute(
+                "SELECT kind, src_path, path FROM file_events WHERE is_dir = 1 AND ts > ?"
+                " ORDER BY ts", (last_ts,)):
+            if current is None:
+                break
+            if kind == "moved" and folder and _under(current, folder):
+                current = new_folder + current[len(folder.rstrip("\\/")):]
+                trail.note = "its folder was moved or renamed"
+            elif kind == "deleted" and _under(current, new_folder):
+                current = None
+                trail.note = "its folder was deleted (or moved outside the watched folders)"
+
+        trail.current_path = current
+        trail.exists = bool(current) and os.path.exists(current)
+        if current and not trail.exists and not trail.note:
+            trail.note = "not found there now (moved while ScreenMemory wasn't running?)"
+        return trail
+
+    def get_meta(self, key: str) -> str | None:
+        row = self.conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        return row[0] if row else None
+
+    def set_meta(self, key: str, value: str) -> None:
+        with self.conn:
+            self.conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, value))
 
     # ------------------------------------------------------------ maintenance
     def has_legacy_table(self) -> bool:

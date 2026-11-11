@@ -19,6 +19,8 @@ the design, not an add-on:
 - **Everything stays on your computer.** No network calls, no cloud, no telemetry.
 - Data is stored in `%LOCALAPPDATA%\ScreenMemory`, outside the code folder and
   outside OneDrive/Dropbox sync.
+- **File activity is metadata only**: names, folders, times and sizes of files in
+  Desktop, Documents and Downloads. File contents are never opened or read.
 - **Delete everything** at any time: close ScreenMemory and delete that folder.
 - Planned: per-app exclusions, skipping private/incognito windows and password
   fields, redacting card numbers and secrets before indexing, encrypted storage
@@ -53,6 +55,7 @@ pip install -r requirements.txt
 python -m screenmemory record --minutes 10   # Ctrl+C to stop early
 python -m screenmemory search CMAU1234567
 python -m screenmemory show 42               # open the screenshot for result #42
+python -m screenmemory where Booking         # where did a file go? (renames, moves)
 python -m screenmemory stats
 ```
 

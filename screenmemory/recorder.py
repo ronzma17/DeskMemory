@@ -4,12 +4,14 @@ from __future__ import annotations
 import sys
 import time
 from datetime import datetime
+from pathlib import Path
 
 import psutil
 from PIL import Image
 
 from .capture import ChangeDetector, grab
 from .config import Config
+from .files import FileWatcher, default_watch_roots
 from .ocr import MultiOcr
 from .store import Store
 from .window import active_window
@@ -31,6 +33,13 @@ def record(cfg: Config, minutes: float | None = None) -> None:
     ocr = MultiOcr(cfg.ocr_languages)
     print(f"Recording every {cfg.interval_sec}s | OCR engines: {', '.join(ocr.languages)}")
     print(f"Data folder: {cfg.data_dir}")
+
+    watcher = None
+    if cfg.watch_files:
+        roots = [Path(r) for r in cfg.watch_roots] or default_watch_roots()
+        watcher = FileWatcher(cfg.db_path, roots)
+        watcher.start()
+        print("Watching files in: " + " | ".join(str(r) for r in roots))
     print("Press Ctrl+C to stop.\n")
 
     # Run at "below normal" priority: when you're using the computer, Windows
@@ -76,6 +85,9 @@ def record(cfg: Config, minutes: float | None = None) -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        if watcher:
+            watcher.stop()
+            print(f"File events saved: {watcher.saved}")
         store.close()
         skipped = seen - kept
         pct = 100 * skipped / seen if seen else 0
