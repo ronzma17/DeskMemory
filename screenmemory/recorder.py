@@ -11,6 +11,7 @@ from PIL import Image
 
 from .capture import ChangeDetector, grab
 from .config import Config
+from .browser import BrowserWatcher, find_profiles
 from .files import FileWatcher, default_watch_roots
 from .ocr import MultiOcr
 from .store import Store
@@ -40,6 +41,13 @@ def record(cfg: Config, minutes: float | None = None) -> None:
         watcher = FileWatcher(cfg.db_path, roots)
         watcher.start()
         print("Watching files in: " + " | ".join(str(r) for r in roots))
+    browser = None
+    if cfg.browser_history:
+        profiles = find_profiles()
+        if profiles:
+            browser = BrowserWatcher(cfg.db_path)
+            browser.start()
+            print("Browser history from: " + ", ".join(f"{b}/{p}" for b, p, _ in profiles))
     print("Press Ctrl+C to stop.\n")
 
     # Run at "below normal" priority: when you're using the computer, Windows
@@ -85,6 +93,9 @@ def record(cfg: Config, minutes: float | None = None) -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        if browser:
+            browser.stop()
+            print(f"Browser visits imported: {browser.visits}, downloads: {browser.downloads}")
         if watcher:
             watcher.stop()
             print(f"File events saved: {watcher.saved}")

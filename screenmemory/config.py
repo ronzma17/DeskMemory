@@ -40,6 +40,8 @@ class Config:
     # File activity (week 2): watch Desktop/Documents/Downloads unless you list folders here.
     watch_files: bool = True
     watch_roots: tuple[str, ...] = ()
+    # Browser history (week 2): import Chrome/Edge history every 5 minutes.
+    browser_history: bool = True
 
     @property
     def db_path(self) -> Path:

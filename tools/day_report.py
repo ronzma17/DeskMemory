@@ -37,6 +37,7 @@ def main() -> None:
         "SELECT id, ts, image_path, app, ocr_ms FROM captures ORDER BY ts").fetchall()
     rows = [(*c, store.capture_text(c[0])) for c in caps]
     st = store.stats()
+    fev = store.conn.execute("SELECT ts, kind FROM file_events").fetchall()
     store.close()
     if day:
         rows = [r for r in rows if datetime.fromtimestamp(r[1]).strftime("%Y-%m-%d") == day]
@@ -114,6 +115,13 @@ def main() -> None:
     for a, b in gaps[:15]:
         print(f"  {datetime.fromtimestamp(a):%H:%M} -> {datetime.fromtimestamp(b):%H:%M}"
               f"  ({(b - a) / 60:.0f} min)")
+
+    # --- file activity (counts only, no names) ----------------------------------
+    if day:
+        fev = [f for f in fev if datetime.fromtimestamp(f[0]).strftime("%Y-%m-%d") == day]
+    by_kind = Counter(k for _, k in fev)
+    print(f"\nFile events: {len(fev)}  " +
+          "  ".join(f"{k} {n}" for k, n in sorted(by_kind.items())))
 
 
 if __name__ == "__main__":

@@ -78,6 +78,33 @@ CREATE INDEX IF NOT EXISTS idx_file_events_src  ON file_events(src_path);
 CREATE VIRTUAL TABLE IF NOT EXISTS file_events_fts
     USING fts5(search_text, content = 'file_events', content_rowid = 'id', tokenize = 'trigram');
 
+-- Browser history (week 2). URLs are stored WITHOUT query strings (see browser.py).
+CREATE TABLE IF NOT EXISTS web_visits (
+    id          INTEGER PRIMARY KEY,
+    ts          REAL    NOT NULL,
+    browser     TEXT    NOT NULL,
+    url         TEXT    NOT NULL,
+    title       TEXT,
+    domain      TEXT,
+    duration    REAL,
+    search_text TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_web_visits_ts  ON web_visits(ts);
+CREATE INDEX IF NOT EXISTS idx_web_visits_url ON web_visits(url);
+CREATE VIRTUAL TABLE IF NOT EXISTS web_visits_fts
+    USING fts5(search_text, content = 'web_visits', content_rowid = 'id', tokenize = 'trigram');
+
+CREATE TABLE IF NOT EXISTS web_downloads (
+    id          INTEGER PRIMARY KEY,
+    ts          REAL    NOT NULL,
+    browser     TEXT    NOT NULL,
+    target_path TEXT    NOT NULL,     -- where the file was saved
+    url         TEXT,                 -- where it came from
+    page_url    TEXT,                 -- the page you were on
+    size        INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_web_downloads_path ON web_downloads(target_path);
+
 -- Small key/value settings, e.g. "has the first-run snapshot been done?"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """
@@ -122,6 +149,20 @@ class FileTrail:
     current_path: str | None = None  # where it should be now (None: deleted / unknown)
     exists: bool = False             # is it really there right now?
     note: str = ""
+    downloaded_from: tuple | None = None  # (ts, url, page_url) if a browser download
+
+
+@dataclass
+class WebHit:
+    """One web page (same URL), with how often and when it was visited."""
+    url: str
+    title: str
+    domain: str
+    browser: str
+    first_ts: float
+    last_ts: float
+    visits: int
+    total_sec: float
 
 
 def _search_text(path: str, src_path: str | None = None) -> str:
@@ -131,6 +172,13 @@ def _search_text(path: str, src_path: str | None = None) -> str:
     if src_path and Path(src_path).name != p.name:
         parts.append(Path(src_path).name)
     return normalize(" / ".join(parts))
+
+
+def norm_path(path: str | None) -> str | None:
+    """Same spelling for the same file: Chrome writes 'd:\\...', Windows events 'D:\\...'."""
+    if path and len(path) > 1 and path[1] == ":":
+        return path[0].upper() + path[1:]
+    return path
 
 
 def _under(path: str, folder: str) -> bool:
@@ -267,8 +315,8 @@ class Store:
                 row_id = self.conn.execute(
                     "INSERT INTO file_events (ts, kind, path, src_path, is_dir, size, mtime,"
                     " search_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (ev.ts, ev.kind, ev.path, ev.src_path, int(ev.is_dir), ev.size, ev.mtime,
-                     _search_text(ev.path, ev.src_path)),
+                    (ev.ts, ev.kind, norm_path(ev.path), norm_path(ev.src_path), int(ev.is_dir),
+                     ev.size, ev.mtime, _search_text(ev.path, ev.src_path)),
                 ).lastrowid
                 self.conn.execute(
                     "INSERT INTO file_events_fts (rowid, search_text)"
@@ -284,7 +332,11 @@ class Store:
         return n
 
     def find_files(self, query: str, limit: int = 10) -> list[FileTrail]:
-        """Answer "where did that file go?" for files whose name matches `query`."""
+        """Answer "where did that file go?" for files whose name matches `query`.
+
+        Looks in file events AND browser downloads (a file downloaded while the
+        recorder wasn't running still has a download record).
+        """
         query = normalize(query).strip()
         if not query:
             return []
@@ -296,19 +348,31 @@ class Store:
             like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
             ids = [r for (r,) in self.conn.execute(
                 "SELECT id FROM file_events WHERE search_text LIKE ? ESCAPE '\\'", (like,))]
-        if not ids:
+
+        # path -> (time of the latest REAL event, or None if we only saw it in the
+        #          snapshot; time of the latest event of any kind)
+        seeds: dict[str, tuple[float | None, float]] = {}
+        if ids:
+            for path, real_ts, any_ts in self.conn.execute(
+                    f"SELECT path, MAX(CASE WHEN kind != 'snapshot' THEN ts END), MAX(ts)"
+                    f" FROM file_events WHERE id IN ({','.join('?' * len(ids))}) AND is_dir = 0"
+                    f" GROUP BY path", ids):
+                seeds[path] = (real_ts, any_ts)
+        q = query.lower()
+        for ts, target in self.conn.execute("SELECT ts, target_path FROM web_downloads"):
+            if q in normalize(Path(target.replace("\\", "/")).name).lower():
+                real, latest = seeds.get(target, (None, 0.0))
+                seeds[target] = (max(real or 0.0, ts), max(latest, ts))
+        if not seeds:
             return []
 
-        # Start points: files (not folders) that matched, most recently active first.
-        seeds: list[str] = []
-        for (path,) in self.conn.execute(
-                f"SELECT path FROM file_events WHERE id IN ({','.join('?' * len(ids))})"
-                " AND is_dir = 0 GROUP BY path ORDER BY MAX(ts) DESC", ids):
-            seeds.append(path)
-
+        # Files with real activity (download, rename, move...) first, newest first;
+        # files we only know from the first-run snapshot after them.
+        order = sorted(seeds, key=lambda p: (seeds[p][0] is None,
+                                             -(seeds[p][0] or 0.0), -seeds[p][1]))
         trails: list[FileTrail] = []
         covered: set[str] = set()
-        for seed in seeds:
+        for seed in order:
             if seed in covered:
                 continue
             paths = self._connected_paths(seed)
@@ -338,6 +402,14 @@ class Store:
             f"SELECT ts, kind, path, src_path, size FROM file_events WHERE is_dir = 0"
             f" AND (path IN ({marks}) OR src_path IN ({marks})) ORDER BY ts, id",
             [*paths, *paths]).fetchall()
+        # Browser downloads become a "downloaded" step (the URL goes in the src slot).
+        downloads = self.conn.execute(
+            f"SELECT ts, 'downloaded', target_path, url, size FROM web_downloads"
+            f" WHERE target_path IN ({marks})", list(paths)).fetchall()
+        # A download and the file watcher's "created" describe the same moment: keep one.
+        dl_paths = {d[2] for d in downloads}
+        events = [e for e in events if not (e[1] == "created" and e[2] in dl_paths)]
+        events = sorted(events + downloads, key=lambda e: e[0])
         last_ts, last_kind, last_path = events[-1][0], events[-1][1], events[-1][2]
         trail = FileTrail(name=Path(last_path).name, events=events)
         current = None if last_kind == "deleted" else last_path
@@ -356,10 +428,90 @@ class Store:
                 trail.note = "its folder was deleted (or moved outside the watched folders)"
 
         trail.current_path = current
+        # Was this file a browser download? Match on any path in its history.
+        trail.downloaded_from = self.conn.execute(
+            f"SELECT ts, url, page_url FROM web_downloads WHERE target_path IN ({marks})"
+            " ORDER BY ts LIMIT 1", list(paths)).fetchone()
         trail.exists = bool(current) and os.path.exists(current)
         if current and not trail.exists and not trail.note:
             trail.note = "not found there now (moved while ScreenMemory wasn't running?)"
         return trail
+
+    # ---------------------------------------------------------- browser history
+    def add_web_visits(self, visits: Iterable) -> int:
+        from .browser import page_text_for_search
+        n = 0
+        with self.conn:
+            for v in visits:
+                row_id = self.conn.execute(
+                    "INSERT INTO web_visits (ts, browser, url, title, domain, duration, search_text)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (v.ts, v.browser, v.url, v.title, v.domain, v.duration,
+                     normalize(page_text_for_search(v.title, v.url)))).lastrowid
+                self.conn.execute(
+                    "INSERT INTO web_visits_fts (rowid, search_text)"
+                    " SELECT id, search_text FROM web_visits WHERE id = ?", (row_id,))
+                n += 1
+        return n
+
+    def add_web_downloads(self, downloads: Iterable) -> int:
+        n = 0
+        with self.conn:
+            for d in downloads:
+                self.conn.execute(
+                    "INSERT INTO web_downloads (ts, browser, target_path, url, page_url, size)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    (d.ts, d.browser, norm_path(d.target_path), d.url, d.page_url, d.size))
+                n += 1
+        return n
+
+    def search_web(self, query: str, limit: int = 15) -> list[WebHit]:
+        """Pages whose title / site / path match, one row per URL, latest first."""
+        from .browser import url_to_query
+        query = normalize(url_to_query(query)).strip()
+        if not query:
+            return []
+        if len(query) >= 3:
+            phrase = '"' + query.replace('"', '""') + '"'
+            where, arg = ("id IN (SELECT rowid FROM web_visits_fts WHERE web_visits_fts MATCH ?)",
+                          phrase)
+        else:
+            like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            where, arg = "search_text LIKE ? ESCAPE '\\'", like
+        rows = self.conn.execute(
+            f"""SELECT url, MAX(title), MAX(domain), MAX(browser), MIN(ts), MAX(ts),
+                       COUNT(*), COALESCE(SUM(duration), 0)
+                FROM web_visits WHERE {where}
+                GROUP BY url ORDER BY MAX(ts) DESC LIMIT ?""", (arg, limit)).fetchall()
+        return [WebHit(*r) for r in rows]
+
+    def delete_noise_web_visits(self) -> int:
+        """Remove login-redirect pages imported before the noise filter existed."""
+        from .browser import is_noise_page
+        rows = self.conn.execute("SELECT id, url, title, search_text FROM web_visits").fetchall()
+        bad = [(i, st) for i, url, title, st in rows if is_noise_page(url, title or "")]
+        with self.conn:
+            for row_id, st in bad:
+                # External-content FTS: tell the index the row is going away.
+                self.conn.execute("INSERT INTO web_visits_fts (web_visits_fts, rowid, search_text)"
+                                  " VALUES ('delete', ?, ?)", (row_id, st))
+                self.conn.execute("DELETE FROM web_visits WHERE id = ?", (row_id,))
+        return len(bad)
+
+    def clean_web_downloads(self) -> int:
+        """Fix rows saved by older versions: strip file contents from data: URLs,
+        and spell drive letters the same way. Returns how many rows changed."""
+        from .browser import clean_url
+        changed = 0
+        with self.conn:
+            for row_id, target, url, page in self.conn.execute(
+                    "SELECT id, target_path, url, page_url FROM web_downloads").fetchall():
+                new = (norm_path(target), clean_url(url or ""), clean_url(page or ""))
+                if new != (target, url or "", page or ""):
+                    self.conn.execute("UPDATE web_downloads SET target_path = ?, url = ?,"
+                                      " page_url = ? WHERE id = ?", (*new, row_id))
+                    changed += 1
+        return changed
 
     def get_meta(self, key: str) -> str | None:
         row = self.conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
