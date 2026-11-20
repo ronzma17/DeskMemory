@@ -14,6 +14,7 @@ from .config import Config
 from .browser import BrowserWatcher, find_profiles
 from .files import FileWatcher, default_watch_roots
 from .ocr import MultiOcr
+from .privacy import is_blank, load_settings, settings_path, skip_reason
 from .store import Store
 from .window import active_window
 
@@ -28,24 +29,37 @@ def save_image(img: Image.Image, cfg: Config, ts: float) -> str:
     return str(path.relative_to(cfg.data_dir))
 
 
+STATS_EVERY_SEC = 60
+
+
+def describe(s) -> str:
+    parts = [f"{len(s.exclude_apps)} apps", f"{len(s.exclude_title_words)} title words",
+             f"{len(s.exclude_domains)} sites", f"{len(s.exclude_folders)} folders"]
+    return ", ".join(parts)
+
+
 def record(cfg: Config, minutes: float | None = None) -> None:
     store = Store(cfg.db_path)
+    settings = load_settings(cfg.data_dir)
     detector = ChangeDetector(cfg.hash_size, cfg.hash_threshold)
     ocr = MultiOcr(cfg.ocr_languages)
     print(f"Recording every {cfg.interval_sec}s | OCR engines: {', '.join(ocr.languages)}")
     print(f"Data folder: {cfg.data_dir}")
+    print("Built-in: lock screen, private browser windows, password managers are never captured")
+    print(f"Your exclusions: {describe(settings)}  (change: python -m screenmemory exclude ...)")
 
     watcher = None
     if cfg.watch_files:
-        roots = [Path(r) for r in cfg.watch_roots] or default_watch_roots()
-        watcher = FileWatcher(cfg.db_path, roots)
+        roots = ([Path(r) for r in settings.watch_folders] or [Path(r) for r in cfg.watch_roots]
+                 or default_watch_roots())
+        watcher = FileWatcher(cfg.db_path, roots, exclude_folders=settings.exclude_folders)
         watcher.start()
         print("Watching files in: " + " | ".join(str(r) for r in roots))
     browser = None
     if cfg.browser_history:
         profiles = find_profiles()
         if profiles:
-            browser = BrowserWatcher(cfg.db_path)
+            browser = BrowserWatcher(cfg.db_path, settings=settings)
             browser.start()
             print("Browser history from: " + ", ".join(f"{b}/{p}" for b, p, _ in profiles))
     print("Press Ctrl+C to stop.\n")
@@ -57,37 +71,80 @@ def record(cfg: Config, minutes: float | None = None) -> None:
         me.nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
     cpu_start = me.cpu_times()
     wall_start = time.monotonic()
-    peak_rss = 0
 
-    seen = kept = 0
+    st = {"seen": 0, "kept": 0, "skipped_same": 0, "skipped_blank": 0,
+          "skipped_privacy": 0, "peak_rss": 0}
+    run_id = store.start_run(time.time())
+    last_saved = time.monotonic()
+    last_reason = None
+    settings_file = settings_path(cfg.data_dir)
+    settings_mtime = settings_file.stat().st_mtime
+
+    def save_stats() -> dict:
+        cpu = me.cpu_times()
+        fields = dict(st, updated=time.time(), wall_sec=time.monotonic() - wall_start,
+                      cpu_sec=(cpu.user - cpu_start.user) + (cpu.system - cpu_start.system))
+        store.update_run(run_id, **fields)
+        return fields
+
     deadline = time.monotonic() + minutes * 60 if minutes else None
     try:
         while deadline is None or time.monotonic() < deadline:
             started = time.monotonic()
             app, title = active_window()  # read BEFORE the grab so they match
-            try:
-                img = grab(cfg.monitor)
-            except Exception as e:  # e.g. locked screen / UAC prompt
-                print(f"[skip] capture failed: {e}")
-                time.sleep(cfg.interval_sec)
-                continue
 
-            seen += 1
-            is_new, h = detector.check(img)
-            if is_new:
-                ts = time.time()
-                rel_path = save_image(img, cfg, ts)
-                t0 = time.perf_counter()
-                text = ocr.recognize(img)
-                ocr_ms = (time.perf_counter() - t0) * 1000
-                cid = store.add(ts=ts, image_path=rel_path, dhash=str(h), app=app,
-                                window_title=title, size=img.size, text=text,
-                                ocr_ms=ocr_ms)
-                kept += 1
-                print(f"#{cid} {datetime.fromtimestamp(ts):%H:%M:%S} {app} | "
-                      f"{title[:50]} | {len(text)} chars, OCR {ocr_ms:.0f} ms")
+            # Privacy first: decide BEFORE taking the screenshot, so an excluded
+            # window never exists as pixels anywhere, not even for a moment.
+            reason = skip_reason(app, title, settings)
+            if reason != last_reason:  # print only when the state changes
+                print(f"[privacy] paused: {reason}" if reason else "[privacy] resumed")
+                last_reason = reason
+            if reason:
+                st["skipped_privacy"] += 1
+            else:
+                try:
+                    img = grab(cfg.monitor)
+                except Exception as e:  # e.g. UAC prompt
+                    print(f"[skip] capture failed: {e}")
+                    img = None
+                if img is not None:
+                    st["seen"] += 1
+                    if is_blank(img):
+                        st["skipped_blank"] += 1
+                    else:
+                        is_new, h = detector.check(img)
+                        if not is_new:
+                            st["skipped_same"] += 1
+                        else:
+                            ts = time.time()
+                            rel_path = save_image(img, cfg, ts)
+                            t0 = time.perf_counter()
+                            text = ocr.recognize(img)
+                            ocr_ms = (time.perf_counter() - t0) * 1000
+                            cid = store.add(ts=ts, image_path=rel_path, dhash=str(h), app=app,
+                                            window_title=title, size=img.size, text=text,
+                                            ocr_ms=ocr_ms)
+                            st["kept"] += 1
+                            print(f"#{cid} {datetime.fromtimestamp(ts):%H:%M:%S} {app} | "
+                                  f"{title[:50]} | {len(text)} chars, OCR {ocr_ms:.0f} ms")
 
-            peak_rss = max(peak_rss, me.memory_info().rss)
+            st["peak_rss"] = max(st["peak_rss"], me.memory_info().rss)
+            if time.monotonic() - last_saved >= STATS_EVERY_SEC:
+                save_stats()
+                last_saved = time.monotonic()
+                # Settings changed (e.g. `exclude app Code.exe` in another window)? Re-read.
+                try:
+                    mtime = settings_file.stat().st_mtime
+                except OSError:
+                    mtime = settings_mtime
+                if mtime != settings_mtime:
+                    settings_mtime = mtime
+                    settings = load_settings(cfg.data_dir)
+                    if watcher:
+                        watcher.exclude_folders = list(settings.exclude_folders)
+                    if browser:
+                        browser.settings = settings
+                    print(f"[settings] reloaded: {describe(settings)}")
             # Sleep only what's left of the interval (OCR time counts toward it).
             time.sleep(max(0.0, cfg.interval_sec - (time.monotonic() - started)))
     except KeyboardInterrupt:
@@ -99,18 +156,16 @@ def record(cfg: Config, minutes: float | None = None) -> None:
         if watcher:
             watcher.stop()
             print(f"File events saved: {watcher.saved}")
+        f = save_stats()
         store.close()
-        skipped = seen - kept
-        pct = 100 * skipped / seen if seen else 0
-        print(f"\nFrames seen: {seen}, kept: {kept}, skipped as unchanged: "
-              f"{skipped} ({pct:.1f}%)")
+        seen = f["seen"]
+        print(f"\nFrames seen: {seen}, kept: {f['kept']}, skipped as unchanged: "
+              f"{f['skipped_same']} ({100 * f['skipped_same'] / seen if seen else 0:.1f}%), "
+              f"blank: {f['skipped_blank']}")
+        print(f"Not captured for privacy: {f['skipped_privacy']} times")
         # CPU% = CPU seconds we used / wall seconds / number of cores.
-        # 100% would mean we kept EVERY core busy the whole time.
-        cpu_end = me.cpu_times()
-        cpu_s = (cpu_end.user - cpu_start.user) + (cpu_end.system - cpu_start.system)
-        wall_s = time.monotonic() - wall_start
         cores = psutil.cpu_count() or 1
-        print(f"Ran {wall_s / 3600:.2f} h | avg CPU {100 * cpu_s / wall_s / cores:.1f}% "
-              f"of {cores} cores | peak memory {peak_rss / 1e6:.0f} MB")
-        print("Note: Windows runs OCR in a system thread pool, so part of the OCR")
-        print("CPU may not be counted here. Task Manager gives the full picture.")
+        print(f"Ran {f['wall_sec'] / 3600:.2f} h | avg CPU "
+              f"{100 * f['cpu_sec'] / f['wall_sec'] / cores:.1f}% of {cores} cores | "
+              f"peak memory {f['peak_rss'] / 1e6:.0f} MB")
+        print("(These numbers are also saved in the database every minute.)")

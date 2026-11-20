@@ -46,6 +46,24 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("import-browser", help="import Chrome/Edge history now")
 
+    p_forget = sub.add_parser("forget", help="permanently delete what was recorded")
+    g = p_forget.add_mutually_exclusive_group(required=True)
+    g.add_argument("--app", help="every screenshot taken while this program was in front")
+    g.add_argument("--domain", help="browser history for this site and its sub-domains")
+    p_forget.add_argument("--yes", action="store_true", help="don't ask for confirmation")
+
+    sub.add_parser("settings", help="show (and open) the settings file")
+
+    p_ex = sub.add_parser("exclude", help="never record an app / title word / site / folder")
+    p_ex.add_argument("kind", nargs="?", choices=["app", "title", "site", "folder"])
+    p_ex.add_argument("value", nargs="?")
+    p_ex.add_argument("--remove", action="store_true", help="take it off the list again")
+    p_ex.add_argument("--yes", action="store_true", help="also delete past records, no question")
+
+    p_fo = sub.add_parser("folders", help="which folders to watch for file activity")
+    p_fo.add_argument("action", nargs="?", choices=["add", "remove", "reset"])
+    p_fo.add_argument("path", nargs="?")
+
     sub.add_parser("stats", help="how much has been recorded")
 
     args = parser.parse_args(argv)
@@ -88,10 +106,12 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "where":
             print_where(store, " ".join(args.query), args.limit)
         elif args.cmd == "snapshot":
-            from .files import default_watch_roots, snapshot
-            roots = [Path(r) for r in cfg.watch_roots] or default_watch_roots()
+            from .files import snapshot
+            from .privacy import load_settings
+            settings = load_settings(cfg.data_dir)
+            roots = watched_folders(cfg, settings)
             t0 = time.perf_counter()
-            n = store.add_file_events(snapshot(roots))
+            n = store.add_file_events(snapshot(roots, settings.exclude_folders))
             store.set_meta("snapshot_done", str(time.time()))
             print(f"Indexed {n} files in {time.perf_counter() - t0:.1f} s from:")
             for r in roots:
@@ -106,8 +126,13 @@ def main(argv: list[str] | None = None) -> int:
             for b, p, h in find_profiles():
                 print(f"  {b}/{p}: {h}")
             t0 = time.perf_counter()
-            v, d = import_all(store)
+            from .privacy import load_settings
+            settings = load_settings(cfg.data_dir)
+            v, d = import_all(store, settings=settings)
             print(f"Imported {v} visits and {d} downloads in {time.perf_counter() - t0:.1f} s")
+            excluded = store.delete_web_by_domains(settings.exclude_domains)
+            if excluded:
+                print(f"Removed {excluded} visits/downloads from excluded sites")
             # Clean up rows saved by older versions of this code.
             removed = store.delete_noise_web_visits()
             if removed:
@@ -115,12 +140,24 @@ def main(argv: list[str] | None = None) -> int:
             fixed = store.clean_web_downloads()
             if fixed:
                 print(f"Cleaned {fixed} download records (file contents in data: URLs, drive letters)")
-            if removed or fixed:
+            if removed or fixed or excluded:
                 # Deleted/overwritten data stays in free pages of the file until VACUUM.
-                store.conn.execute("VACUUM")
-                # WAL mode: push everything from the -wal file into the main file and empty it.
-                store.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                store.compact()
                 print("Compacted the database (old data physically removed)")
+        elif args.cmd == "exclude":
+            return exclude_cmd(store, cfg, args)
+        elif args.cmd == "folders":
+            return folders_cmd(cfg, args)
+        elif args.cmd == "forget":
+            return forget(store, cfg, args)
+        elif args.cmd == "settings":
+            from .privacy import load_settings
+            load_settings(cfg.data_dir)  # creates the file with defaults if missing
+            path = cfg.data_dir / "settings.json"
+            print(path)
+            print(path.read_text(encoding="utf-8"))
+            if sys.platform == "win32":
+                os.startfile(path)  # opens in Notepad (or your default .json editor)
         elif args.cmd == "show":
             row = store.get(args.id)
             if not row:
@@ -162,6 +199,153 @@ def print_web(hits) -> None:
             when += f"  ({w.visits} visits since {first:%m-%d})"
         print(f"  {when}  {w.domain}  {w.title[:60]}")
         print(f"         {w.url[:110]}")
+
+
+def watched_folders(cfg: Config, settings) -> list[Path]:
+    from .files import default_watch_roots
+    return ([Path(r) for r in settings.watch_folders] or [Path(r) for r in cfg.watch_roots]
+            or default_watch_roots())
+
+
+def exclude_cmd(store: Store, cfg: Config, args) -> int:
+    """Show / add / remove your exclusions. Adding one also offers to delete the past."""
+    from .privacy import KINDS, load_settings, save_settings
+    s = load_settings(cfg.data_dir)
+    if not args.kind:
+        print("Built-in (always on): lock screen, private browser windows, password managers\n")
+        for kind, attr in KINDS.items():
+            items = getattr(s, attr)
+            print(f"{kind:<7} {', '.join(items) if items else '(none)'}")
+        print("\nAdd:    python -m screenmemory exclude app Code.exe")
+        print("Remove: python -m screenmemory exclude app Code.exe --remove")
+        return 0
+    if not args.value:
+        print(f"Which {args.kind}? e.g. python -m screenmemory exclude {args.kind} <value>")
+        return 1
+    value = args.value.strip()
+    if args.kind == "site":
+        from .browser import url_to_query
+        value = url_to_query(value).split("/")[0]  # "https://www.chase.com/x" -> "chase.com"
+    if args.kind == "folder":
+        value = str(Path(value).resolve())
+        if not args.remove and not Path(value).is_dir():
+            print(f"Not a folder: {value}")
+            return 1
+    items = getattr(s, KINDS[args.kind])
+    lowered = [x.lower() for x in items]
+    if args.remove:
+        if value.lower() not in lowered:
+            print(f"{value} is not on the {args.kind} list.")
+            return 1
+        del items[lowered.index(value.lower())]
+        save_settings(cfg.data_dir, s)
+        print(f"Removed {args.kind} {value}. It will be recorded again from now on.")
+        return 0
+    if value.lower() not in lowered:
+        items.append(value)
+        save_settings(cfg.data_dir, s)
+    print(f"Excluded {args.kind} {value}. A running `record` picks this up within a minute.")
+
+    # The past: what was already recorded under this rule?
+    if args.kind == "app":
+        ids = store.captures_of_app(value)
+        what, delete = f"{len(ids)} screenshot(s) of {value}", (lambda: _delete_shots(store, cfg, ids))
+    elif args.kind == "title":
+        ids = store.captures_with_title_word(value)
+        what, delete = (f"{len(ids)} screenshot(s) whose window title has '{value}'",
+                        lambda: _delete_shots(store, cfg, ids))
+    elif args.kind == "site":
+        ids = [1]  # counted while deleting
+        what = f"browser history for {value}"
+        delete = lambda: print(f"Deleted {store.delete_web_by_domains([value])} visits/downloads.")
+    else:
+        ids = [1]
+        what = f"file activity recorded inside {value}"
+        delete = lambda: print(f"Deleted {store.delete_file_events_under(value)} file events.")
+    if not ids:
+        return 0
+    if args.yes or input(f"Also delete {what} recorded before? Type yes: ").strip().lower() == "yes":
+        delete()
+        store.compact()
+        print("Compacted the database (deleted data physically removed).")
+    return 0
+
+
+def _delete_shots(store: Store, cfg: Config, ids: list[int]) -> None:
+    gone = 0
+    for rel in store.delete_captures(ids):
+        try:
+            (cfg.data_dir / rel).unlink()
+            gone += 1
+        except FileNotFoundError:
+            pass
+    print(f"Deleted {len(ids)} screenshot records and {gone} image files.")
+
+
+def folders_cmd(cfg: Config, args) -> int:
+    """Choose which folders are watched for file activity."""
+    from .privacy import load_settings, save_settings
+    s = load_settings(cfg.data_dir)
+    if args.action == "reset":
+        s.watch_folders = []
+        save_settings(cfg.data_dir, s)
+        print("Back to the defaults (Desktop, Documents, Downloads).")
+    elif args.action in ("add", "remove"):
+        if not args.path:
+            print(f"Which folder? e.g. python -m screenmemory folders {args.action} \"D:\\Work\"")
+            return 1
+        path = str(Path(args.path).resolve())
+        current = s.watch_folders or [str(p) for p in watched_folders(cfg, s)]
+        if args.action == "add":
+            if not Path(path).is_dir():
+                print(f"Not a folder: {path}")
+                return 1
+            if path.lower() not in [c.lower() for c in current]:
+                current.append(path)
+        else:
+            current = [c for c in current if c.lower() != path.lower()]
+        s.watch_folders = current
+        save_settings(cfg.data_dir, s)
+        print("Restart `record` for this to take effect.")
+    print("Watched folders:")
+    for f in watched_folders(cfg, s):
+        print(f"  {f}")
+    if s.exclude_folders:
+        print("Excluded inside them:")
+        for f in s.exclude_folders:
+            print(f"  {f}")
+    return 0
+
+
+def forget(store: Store, cfg: Config, args) -> int:
+    """Delete recorded data for good: database rows, index entries, image files."""
+    if args.app:
+        ids = store.captures_of_app(args.app)
+        what = f"{len(ids)} screenshot(s) taken while {args.app} was in front"
+        if not ids:
+            print(f"Nothing recorded for {args.app}.")
+            return 0
+    else:
+        what = f"browser history for {args.domain} (and its sub-domains)"
+    if not args.yes and input(f"Permanently delete {what}? Type yes: ").strip().lower() != "yes":
+        print("Cancelled.")
+        return 1
+    if args.app:
+        paths = store.delete_captures(ids)
+        gone = 0
+        for rel in paths:
+            try:
+                (cfg.data_dir / rel).unlink()
+                gone += 1
+            except FileNotFoundError:
+                pass  # already removed (e.g. old screenshots deleted by hand)
+        print(f"Deleted {len(ids)} screenshot records and {gone} image files.")
+    else:
+        n = store.delete_web_by_domains([args.domain])
+        print(f"Deleted {n} visits/downloads.")
+    store.compact()
+    print("Compacted the database (deleted data physically removed).")
+    return 0
 
 
 KIND_LABEL = {"created": "created ", "modified": "modified", "moved": "moved   ",

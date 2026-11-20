@@ -205,8 +205,12 @@ def read_history(history: Path, browser: str, after_visit: int = 0, after_downlo
             conn.close()
 
 
-def import_all(store, local_appdata: str | None = None) -> tuple[int, int]:
-    """Import everything new from every browser profile. Returns (visits, downloads)."""
+def import_all(store, local_appdata: str | None = None, settings=None) -> tuple[int, int]:
+    """Import everything new from every browser profile. Returns (visits, downloads).
+
+    `settings` (privacy.Settings): visits/downloads from excluded sites are skipped.
+    """
+    from .privacy import domain_excluded
     n_visits = n_downloads = 0
     for browser, profile, hist in find_profiles(local_appdata):
         key = f"browser:{browser}:{profile}"
@@ -220,6 +224,11 @@ def import_all(store, local_appdata: str | None = None) -> tuple[int, int]:
         if last_v < after_v or last_d < after_d:
             # History was cleared (ids restarted). Start over for this profile.
             visits, downloads, last_v, last_d = read_history(hist, browser, 0, 0)
+        if settings is not None:
+            visits = [v for v in visits if not domain_excluded(v.domain, settings)]
+            downloads = [d for d in downloads
+                         if not domain_excluded(domain_of(d.url), settings)
+                         and not domain_excluded(domain_of(d.page_url), settings)]
         n_visits += store.add_web_visits(visits)
         n_downloads += store.add_web_downloads(downloads)
         store.set_meta(key + ":visit", str(last_v))
@@ -230,8 +239,9 @@ def import_all(store, local_appdata: str | None = None) -> tuple[int, int]:
 class BrowserWatcher:
     """Imports browser history now, then every few minutes, on its own thread."""
 
-    def __init__(self, db_path: Path, every: float = IMPORT_EVERY_SEC) -> None:
+    def __init__(self, db_path: Path, every: float = IMPORT_EVERY_SEC, settings=None) -> None:
         self.db_path = db_path
+        self.settings = settings
         self.every = every
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="browser-import", daemon=True)
@@ -251,7 +261,7 @@ class BrowserWatcher:
         try:
             first = True
             while True:
-                v, d = import_all(store)
+                v, d = import_all(store, settings=self.settings)
                 self.visits += v
                 self.downloads += d
                 if first and (v or d):

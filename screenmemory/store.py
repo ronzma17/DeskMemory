@@ -105,6 +105,21 @@ CREATE TABLE IF NOT EXISTS web_downloads (
 );
 CREATE INDEX IF NOT EXISTS idx_web_downloads_path ON web_downloads(target_path);
 
+-- One row per `record` run, updated every minute, so the numbers survive a hard shutdown.
+CREATE TABLE IF NOT EXISTS runs (
+    id              INTEGER PRIMARY KEY,
+    started         REAL NOT NULL,
+    updated         REAL NOT NULL,
+    seen            INTEGER DEFAULT 0,   -- screenshots taken
+    kept            INTEGER DEFAULT 0,   -- saved + OCR'd
+    skipped_same    INTEGER DEFAULT 0,   -- dHash: looked the same as the last kept one
+    skipped_blank   INTEGER DEFAULT 0,   -- almost one solid color
+    skipped_privacy INTEGER DEFAULT 0,   -- excluded app / title / private window / lock screen
+    cpu_sec         REAL DEFAULT 0,
+    wall_sec        REAL DEFAULT 0,
+    peak_rss        INTEGER DEFAULT 0
+);
+
 -- Small key/value settings, e.g. "has the first-run snapshot been done?"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """
@@ -512,6 +527,93 @@ class Store:
                                       " page_url = ? WHERE id = ?", (*new, row_id))
                     changed += 1
         return changed
+
+    # ------------------------------------------------------------- run stats
+    def start_run(self, ts: float) -> int:
+        with self.conn:
+            return self.conn.execute(
+                "INSERT INTO runs (started, updated) VALUES (?, ?)", (ts, ts)).lastrowid
+
+    def update_run(self, run_id: int, **fields) -> None:
+        cols = ", ".join(f"{k} = ?" for k in fields)
+        with self.conn:
+            self.conn.execute(f"UPDATE runs SET {cols} WHERE id = ?", (*fields.values(), run_id))
+
+    # ------------------------------------------------------- forgetting things
+    def delete_captures(self, capture_ids: list[int]) -> list[str]:
+        """Delete screenshots completely: their rows, their links, and any line of text
+        that no other screenshot uses. Returns image paths (relative) to delete from disk."""
+        if not capture_ids:
+            return []
+        with self.conn:
+            self.conn.execute("CREATE TEMP TABLE IF NOT EXISTS _del (id INTEGER PRIMARY KEY)")
+            self.conn.execute("DELETE FROM _del")
+            self.conn.executemany("INSERT OR IGNORE INTO _del VALUES (?)", [(i,) for i in capture_ids])
+            paths = [p for (p,) in self.conn.execute(
+                "SELECT image_path FROM captures WHERE id IN (SELECT id FROM _del)")]
+            touched = [l for (l,) in self.conn.execute(
+                "SELECT DISTINCT line_id FROM capture_lines WHERE capture_id IN (SELECT id FROM _del)")]
+            self.conn.execute("DELETE FROM capture_lines WHERE capture_id IN (SELECT id FROM _del)")
+            self.conn.execute("DELETE FROM captures WHERE id IN (SELECT id FROM _del)")
+            # Lines that now belong to no screenshot at all are removed too
+            # (otherwise their text would still be searchable).
+            for line_id in touched:
+                if self.conn.execute("SELECT 1 FROM capture_lines WHERE line_id = ? LIMIT 1",
+                                     (line_id,)).fetchone():
+                    continue
+                (text,) = self.conn.execute("SELECT text FROM lines WHERE id = ?", (line_id,)).fetchone()
+                self.conn.execute("INSERT INTO lines_fts (lines_fts, rowid, text) VALUES ('delete', ?, ?)",
+                                  (line_id, text))
+                self.conn.execute("DELETE FROM lines WHERE id = ?", (line_id,))
+        return paths
+
+    def captures_of_app(self, app: str) -> list[int]:
+        return [i for (i,) in self.conn.execute(
+            "SELECT id FROM captures WHERE LOWER(app) = LOWER(?)", (app,))]
+
+    def captures_with_title_word(self, word: str) -> list[int]:
+        from .privacy import contains_word
+        return [i for i, t in self.conn.execute("SELECT id, window_title FROM captures")
+                if t and contains_word(t, word)]
+
+    def delete_file_events_under(self, folder: str) -> int:
+        """Forget file activity inside `folder` (the folder itself included)."""
+        from .privacy import in_folder
+        rows = [(i, st) for i, path, src, st in self.conn.execute(
+            "SELECT id, path, src_path, search_text FROM file_events")
+            if in_folder(path, [folder]) or (src and in_folder(src, [folder]))]
+        with self.conn:
+            for row_id, st in rows:
+                self.conn.execute("INSERT INTO file_events_fts (file_events_fts, rowid, search_text)"
+                                  " VALUES ('delete', ?, ?)", (row_id, st))
+                self.conn.execute("DELETE FROM file_events WHERE id = ?", (row_id,))
+        return len(rows)
+
+    def delete_web_by_domains(self, domains: list[str]) -> int:
+        """Forget visits and downloads for these sites (and their sub-domains)."""
+        from .browser import domain_of
+
+        def hit(d: str) -> bool:
+            d = (d or "").lower()
+            return any(d == x.lower() or d.endswith("." + x.lower()) for x in domains)
+
+        visits = [(i, st) for i, dom, st in self.conn.execute(
+            "SELECT id, domain, search_text FROM web_visits") if hit(dom)]
+        downloads = [i for i, url, page in self.conn.execute(
+            "SELECT id, url, page_url FROM web_downloads")
+            if hit(domain_of(url or "")) or hit(domain_of(page or ""))]
+        with self.conn:
+            for row_id, st in visits:
+                self.conn.execute("INSERT INTO web_visits_fts (web_visits_fts, rowid, search_text)"
+                                  " VALUES ('delete', ?, ?)", (row_id, st))
+                self.conn.execute("DELETE FROM web_visits WHERE id = ?", (row_id,))
+            self.conn.executemany("DELETE FROM web_downloads WHERE id = ?", [(i,) for i in downloads])
+        return len(visits) + len(downloads)
+
+    def compact(self) -> None:
+        """Physically remove deleted data from the file (see the data: URL bug, 11-12)."""
+        self.conn.execute("VACUUM")
+        self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
     def get_meta(self, key: str) -> str | None:
         row = self.conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()

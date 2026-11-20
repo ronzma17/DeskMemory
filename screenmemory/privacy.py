@@ -1,0 +1,147 @@
+"""Privacy rules: what is never recorded.
+
+Two kinds of rules (decided 2026-11-19):
+
+1. BUILT-IN, always on, no lists to maintain - they work by CATEGORY:
+   * the lock screen / sign-in screen
+   * private browsing windows (InPrivate / Incognito)
+   * password managers
+
+2. ADVANCED, chosen by you, empty by default. A block-list of "every bad
+   website" can never be complete, so the main protection is elsewhere
+   (redacting sensitive CONTENT, encryption). These lists are for things YOU
+   specifically don't want remembered:
+   * exclude_apps         e.g. Code.exe -> VS Code is never captured
+   * exclude_title_words  e.g. "Bank of America"
+   * exclude_domains      e.g. chase.com -> not imported from browser history
+   * exclude_folders      file activity inside these folders is ignored
+   * watch_folders        which folders to watch at all (empty = Desktop,
+                          Documents, Downloads)
+
+They live in %LOCALAPPDATA%\\ScreenMemory\\settings.json (personal, not on
+GitHub). Change them with `python -m screenmemory exclude ...` / `folders ...`.
+"""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+from PIL import Image, ImageStat
+
+SETTINGS_VERSION = 2
+
+# ---- built-in rules (not settings) ------------------------------------------------
+LOCK_APPS = {"lockapp.exe", "logonui.exe"}
+PRIVATE_WINDOW_MARKERS = ["InPrivate", "Incognito", "无痕", "隐身"]
+PASSWORD_MANAGERS = {"1password.exe", "keepass.exe", "keepassxc.exe", "bitwarden.exe",
+                     "dashlane.exe", "lastpass.exe"}
+
+
+@dataclass
+class Settings:
+    exclude_apps: list[str] = field(default_factory=list)
+    exclude_title_words: list[str] = field(default_factory=list)
+    exclude_domains: list[str] = field(default_factory=list)
+    exclude_folders: list[str] = field(default_factory=list)
+    watch_folders: list[str] = field(default_factory=list)
+
+
+# What `exclude <kind>` maps to.
+KINDS = {"app": "exclude_apps", "title": "exclude_title_words",
+         "site": "exclude_domains", "folder": "exclude_folders"}
+
+HELP = {
+    "_help": "ScreenMemory settings. Easiest to change with `python -m screenmemory exclude ...`"
+             " and `python -m screenmemory folders ...`. A running `record` re-reads this file"
+             " every minute.",
+    "_built_in": "Always on, not configurable: lock screen, private browser windows,"
+                 " password managers.",
+}
+
+
+def settings_path(data_dir: Path) -> Path:
+    return Path(data_dir) / "settings.json"
+
+
+def save_settings(data_dir: Path, s: Settings) -> None:
+    path = settings_path(data_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = {**HELP, "version": SETTINGS_VERSION, **asdict(s)}
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)  # write-then-rename: a crash never leaves a half-written file
+
+
+def load_settings(data_dir: Path) -> Settings:
+    """Read settings.json; create it (all lists empty) if it doesn't exist yet."""
+    path = settings_path(data_dir)
+    if not path.exists():
+        s = Settings()
+        save_settings(data_dir, s)
+        return s
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("version") != SETTINGS_VERSION:
+        # A file from the first version of week 3 was full of MY default guesses.
+        # Keep a copy, start from empty lists (the user decides now).
+        path.replace(path.with_name("settings.v1-backup.json"))
+        s = Settings()
+        save_settings(data_dir, s)
+        return s
+    defaults = asdict(Settings())
+    known = {k: [str(x) for x in data[k]] for k in defaults if isinstance(data.get(k), list)}
+    return Settings(**{**defaults, **known})
+
+
+def skip_reason(app: str, title: str, s: Settings) -> str | None:
+    """Why this window must not be captured, or None if it's fine."""
+    a, t = (app or "").lower(), (title or "").lower()
+    # Built-in
+    if not app and not title:
+        return "no window (locked or switching)"
+    if a in LOCK_APPS:
+        return "lock screen"
+    if any(m.lower() in t for m in PRIVATE_WINDOW_MARKERS):
+        return "private browser window"
+    if a in PASSWORD_MANAGERS:
+        return "password manager"
+    # Advanced (yours)
+    if a in {x.lower() for x in s.exclude_apps}:
+        return f"excluded app {app}"
+    for w in s.exclude_title_words:
+        if contains_word(t, w):
+            return f"excluded title word '{w}'"
+    return None
+
+
+def contains_word(text: str, word: str) -> bool:
+    """Whole-word match for English ("Chase" must not match "Purchase Order");
+    plain substring for Chinese (no spaces between words to anchor on)."""
+    w = word.lower()
+    if w.isascii():
+        return re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", text.lower()) is not None
+    return w in text.lower()
+
+
+def is_blank(img: Image.Image, max_stddev: float = 4.0) -> bool:
+    """Almost one solid color (black lock screen, white loading page): nothing to read."""
+    small = img.convert("L")
+    small.thumbnail((200, 200))
+    return ImageStat.Stat(small).stddev[0] < max_stddev
+
+
+def domain_excluded(domain: str, s: Settings) -> bool:
+    """'online.bankofamerica.com' is excluded by 'bankofamerica.com'."""
+    d = (domain or "").lower()
+    return any(d == x.lower() or d.endswith("." + x.lower()) for x in s.exclude_domains)
+
+
+def in_folder(path: str, folders: list[str]) -> bool:
+    """Is `path` inside one of `folders`? (Windows paths: case-insensitive.)"""
+    p = path.replace("/", "\\").lower().rstrip("\\")
+    for f in folders:
+        f = f.replace("/", "\\").lower().rstrip("\\")
+        if p == f or p.startswith(f + "\\"):
+            return True
+    return False

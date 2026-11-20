@@ -236,13 +236,44 @@ def default_watch_roots() -> list[Path]:
     return unique
 
 
-def snapshot(roots: list[Path]):
+def apply_folder_exclusion(events: list[FileEvent], folders: list[str]) -> list[FileEvent]:
+    """Drop activity inside folders the user excluded.
+
+    A file moved OUT of an excluded folder shows up as "created" where it lands;
+    a file moved INTO one is recorded only as "deleted" where it was (we note that
+    it left, never where it went).
+    """
+    if not folders:
+        return events
+    from .privacy import in_folder
+    out = []
+    for e in events:
+        here = in_folder(e.path, folders)
+        there = bool(e.src_path) and in_folder(e.src_path, folders)
+        if e.kind == "moved":
+            if here and there:
+                continue
+            if here:
+                out.append(FileEvent(e.ts, "deleted", e.src_path, is_dir=e.is_dir))
+                continue
+            if there:
+                out.append(FileEvent(e.ts, "created", e.path, is_dir=e.is_dir, size=e.size))
+                continue
+        elif here:
+            continue
+        out.append(e)
+    return out
+
+
+def snapshot(roots: list[Path], exclude_folders: list[str] = ()):
     """Yield one 'snapshot' event per existing file, so pre-existing files are findable."""
+    from .privacy import in_folder
     now = time.time()
     for root in roots:
         for dirpath, dirnames, filenames in os.walk(root):
             # Editing dirnames in place tells os.walk not to go into those folders.
-            dirnames[:] = [d for d in dirnames if d not in IGNORE_DIRS]
+            dirnames[:] = [d for d in dirnames if d not in IGNORE_DIRS
+                           and not in_folder(os.path.join(dirpath, d), list(exclude_folders))]
             for name in filenames:
                 path = os.path.join(dirpath, name)
                 if is_ignored(path):
@@ -259,7 +290,9 @@ class FileWatcher:
     because a SQLite connection must not be shared between threads."""
 
     def __init__(self, db_path: Path, roots: list[Path], take_snapshot: bool = True,
-                 keep_raw: bool = False) -> None:
+                 keep_raw: bool = False, exclude_folders: list[str] | None = None) -> None:
+        # Can be replaced while running (the recorder re-reads settings every minute).
+        self.exclude_folders = list(exclude_folders or [])
         self.db_path = db_path
         # keep_raw: also remember the raw OS events (for debugging / tests).
         # Setting SCREENMEMORY_DEBUG_FILES=1 prints them as they arrive.
@@ -306,7 +339,7 @@ class FileWatcher:
         co = Coalescer()
         try:
             if self.take_snapshot and not store.get_meta("snapshot_done"):
-                n = store.add_file_events(snapshot(self.roots))
+                n = store.add_file_events(snapshot(self.roots, self.exclude_folders))
                 store.set_meta("snapshot_done", str(time.time()))
                 print(f"[files] first-run snapshot: {n} existing files indexed")
             while not (self._stop.is_set() and self.q.empty()):
@@ -320,9 +353,10 @@ class FileWatcher:
                 except queue.Empty:
                     ready = []
                 ready += co.flush(time.time())
+                ready = apply_folder_exclusion(ready, self.exclude_folders)
                 if ready:
                     self.saved += store.add_file_events(ready)
-            leftover = co.flush(float("inf"))
+            leftover = apply_folder_exclusion(co.flush(float("inf")), self.exclude_folders)
             if leftover:
                 self.saved += store.add_file_events(leftover)
         finally:

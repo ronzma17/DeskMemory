@@ -8,6 +8,7 @@ app names, never OCR text or window titles.
 """
 from __future__ import annotations
 
+import os
 import statistics
 import sys
 from collections import Counter, deque
@@ -38,6 +39,9 @@ def main() -> None:
     rows = [(*c, store.capture_text(c[0])) for c in caps]
     st = store.stats()
     fev = store.conn.execute("SELECT ts, kind FROM file_events").fetchall()
+    runs = store.conn.execute(
+        "SELECT started, seen, kept, skipped_same, skipped_blank, skipped_privacy,"
+        " cpu_sec, wall_sec, peak_rss FROM runs").fetchall()
     store.close()
     if day:
         rows = [r for r in rows if datetime.fromtimestamp(r[1]).strftime("%Y-%m-%d") == day]
@@ -115,6 +119,20 @@ def main() -> None:
     for a, b in gaps[:15]:
         print(f"  {datetime.fromtimestamp(a):%H:%M} -> {datetime.fromtimestamp(b):%H:%M}"
               f"  ({(b - a) / 60:.0f} min)")
+
+    # --- recorder runs (saved every minute since week 3) --------------------------
+    if day:
+        runs = [r for r in runs if datetime.fromtimestamp(r[0]).strftime("%Y-%m-%d") == day]
+    if runs:
+        seen, kept, same, blank, priv = (sum(r[i] for r in runs) for i in range(1, 6))
+        cpu, wall = sum(r[6] for r in runs), sum(r[7] for r in runs)
+        cores = os.cpu_count() or 1
+        print(f"\nRecorder runs: {len(runs)}, {wall / 3600:.1f} h")
+        print(f"  frames seen {seen}, kept {kept}, same as before {same} ({pct(same, seen)}),"
+              f" blank {blank}")
+        print(f"  not captured for privacy: {priv} checks")
+        print(f"  avg CPU {100 * cpu / wall / cores if wall else 0:.1f}% of {cores} cores,"
+              f" peak memory {max(r[8] for r in runs) / 1e6:.0f} MB")
 
     # --- file activity (counts only, no names) ----------------------------------
     if day:

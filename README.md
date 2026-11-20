@@ -26,8 +26,27 @@ the design, not an add-on:
   before saving (they can contain login tokens or reset links); only search
   words like `?q=` are kept.
 - **Delete everything** at any time: close ScreenMemory and delete that folder.
-- Planned: per-app exclusions, skipping private/incognito windows and password
-  fields, redacting card numbers and secrets before indexing, encrypted storage
+- **Never captured (built-in, always on)**: the lock screen, private/InPrivate
+  browser windows, and password managers. The check happens *before* the
+  screenshot, so these never exist as pixels anywhere. Blank frames are not OCR'd.
+- **Your exclusions (optional, empty by default)**: no block-list of "bad sites"
+  can ever be complete, so the main protection is redacting sensitive *content*
+  and encryption. On top of that you choose what you never want remembered:
+
+  ```powershell
+  python -m screenmemory exclude app Code.exe        # VS Code is never captured
+  python -m screenmemory exclude title "Bank of America"
+  python -m screenmemory exclude site chase.com      # not imported from browser history
+  python -m screenmemory exclude folder "D:\Private" # file activity there is ignored
+  python -m screenmemory folders add "D:\Work"       # choose which folders are watched
+  ```
+
+  Adding an exclusion offers to delete what was already recorded. The lists live
+  in `%LOCALAPPDATA%\ScreenMemory\settings.json` (not in this repo).
+- **Forget**: `python -m screenmemory forget --app X` / `--domain Y` deletes rows,
+  index entries and image files, then compacts the database so the data is
+  physically gone.
+- Planned: redacting card numbers and secrets before indexing, encrypted storage
   (SQLCipher + Windows DPAPI), and automatic deletion after 7 days.
 
 Until encryption lands (week 4), screenshots and text are stored **unencrypted**.

@@ -1,0 +1,154 @@
+import json
+import os
+
+from PIL import Image, ImageDraw
+
+from screenmemory.browser import Download, Visit
+from screenmemory.files import FileEvent, apply_folder_exclusion, snapshot
+from screenmemory.privacy import (Settings, contains_word, domain_excluded, in_folder, is_blank,
+                                  load_settings, save_settings, skip_reason)
+from screenmemory.store import Store
+
+EMPTY = Settings()
+
+
+# ---- built-in rules: always on, even with no settings at all -------------------------
+def test_defaults_exclude_nothing_of_yours():
+    assert skip_reason("claude.exe", "Claude", EMPTY) is None
+    assert skip_reason("Code.exe", "app.py - Visual Studio Code", EMPTY) is None
+    assert skip_reason("chrome.exe", "Chase Online - Google Chrome", EMPTY) is None
+
+
+def test_built_in_rules():
+    assert skip_reason("LockApp.exe", "", EMPTY) == "lock screen"
+    assert skip_reason("", "", EMPTY) == "no window (locked or switching)"
+    assert skip_reason("msedge.exe", "New tab - [InPrivate] - Microsoft Edge", EMPTY) == \
+        "private browser window"
+    assert skip_reason("1Password.exe", "1Password", EMPTY) == "password manager"
+
+
+# ---- your rules ---------------------------------------------------------------------
+def test_your_app_and_title_rules():
+    s = Settings(exclude_apps=["Code.exe"], exclude_title_words=["Chase", "密码"])
+    assert skip_reason("code.exe", "x", s) == "excluded app code.exe"   # any letter case
+    assert skip_reason("chrome.exe", "Chase Online", s)
+    assert skip_reason("chrome.exe", "Purchase Order PO-1234", s) is None  # whole words only
+    assert skip_reason("chrome.exe", "修改密码", s)                     # Chinese: substring
+    assert contains_word("reset your password", "Password")
+    assert not contains_word("passwordless login", "Password")
+
+
+def test_domains_and_folders():
+    s = Settings(exclude_domains=["bankofamerica.com"])
+    assert domain_excluded("secure.bankofamerica.com", s)
+    assert not domain_excluded("notbankofamerica.com", s)
+    assert in_folder(r"D:\Users\ron\Private\a.pdf", [r"d:\users\ron\private"])
+    assert in_folder(r"D:\Users\ron\Private", [r"D:\Users\ron\Private\\"])
+    assert not in_folder(r"D:\Users\ron\Private2\a.pdf", [r"D:\Users\ron\Private"])
+
+
+def test_blank_frames():
+    assert is_blank(Image.new("RGB", (1920, 1080), "black"))
+    img = Image.new("RGB", (1920, 1080), "white")
+    d = ImageDraw.Draw(img)
+    for y in range(0, 1080, 20):
+        d.text((10, y), "CMAU1234567 中文品名 " * 20, fill="black")
+    assert not is_blank(img)
+
+
+# ---- settings file ---------------------------------------------------------------------
+def test_settings_round_trip(tmp_path):
+    s = load_settings(tmp_path)  # created empty
+    assert s == Settings()
+    s.exclude_apps.append("Code.exe")
+    save_settings(tmp_path, s)
+    assert load_settings(tmp_path).exclude_apps == ["Code.exe"]
+
+
+def test_old_settings_file_is_replaced_by_empty_lists(tmp_path):
+    # The first week-3 version wrote MY guesses as defaults, without a version number.
+    (tmp_path / "settings.json").write_text(json.dumps({"exclude_apps": ["claude.exe"]}))
+    assert load_settings(tmp_path) == Settings()
+    assert (tmp_path / "settings.v1-backup.json").exists()
+
+
+# ---- folder exclusion for file activity ----------------------------------------------------
+def test_folder_exclusion_rules():
+    priv, work = os.path.join("D:", "Private"), os.path.join("D:", "Work")
+    a, b = os.path.join(priv, "a.pdf"), os.path.join(work, "a.pdf")
+    out = apply_folder_exclusion([
+        FileEvent(1, "created", a),                      # inside: dropped
+        FileEvent(2, "moved", b, src_path=a),            # out of it: "created" at b
+        FileEvent(3, "moved", a, src_path=b),            # into it: only "deleted" at b
+    ], [priv])
+    assert [(e.kind, e.path) for e in out] == [("created", b), ("deleted", b)]
+
+
+def test_snapshot_skips_excluded_folder(tmp_path):
+    (tmp_path / "keep").mkdir()
+    (tmp_path / "keep" / "a.pdf").write_bytes(b"1")
+    (tmp_path / "secret").mkdir()
+    (tmp_path / "secret" / "b.pdf").write_bytes(b"1")
+    names = [os.path.basename(e.path) for e in snapshot([tmp_path], [str(tmp_path / "secret")])]
+    assert names == ["a.pdf"]
+
+
+# ---- forgetting the past ------------------------------------------------------------------
+def add(s, ts, app, text, title=""):
+    return s.add(ts=ts, image_path=f"{ts}.jpg", dhash="0", app=app, window_title=title,
+                 size=(1, 1), text=text)
+
+
+def test_forget_app_removes_text_but_keeps_shared_lines(tmp_path):
+    s = Store(tmp_path / "f.db")
+    add(s, 1, "chrome.exe", "Inbox 5\nCMAU1234567 arrived")
+    add(s, 2 * 3600, "Code.exe", "Inbox 5\nAPI_KEY=abc OOLU8812345")
+    assert s.delete_captures(s.captures_of_app("CODE.EXE")) == [f"{2 * 3600}.jpg"]
+    assert s.search("OOLU8812345") == []
+    assert len(s.search("Inbox 5")) == 1   # still used by chrome's screenshot
+    assert s.stats()["unique_lines"] == 2
+
+
+def test_forget_by_title_word(tmp_path):
+    s = Store(tmp_path / "t.db")
+    add(s, 1, "chrome.exe", "balance 1,234", "Chase Online - Google Chrome")
+    add(s, 2, "chrome.exe", "PO 55", "Purchase Order - Google Chrome")
+    assert len(s.captures_with_title_word("Chase")) == 1
+
+
+def test_forget_domain_and_folder(tmp_path):
+    s = Store(tmp_path / "w.db")
+    s.add_web_visits([Visit(1, "Chrome", "https://secure.chase.com/x", "Chase", "secure.chase.com", 0),
+                      Visit(2, "Chrome", "https://www.beamjobs.com/x", "BeamJobs", "beamjobs.com", 0)])
+    s.add_web_downloads([Download(3, "Chrome", r"D:\Downloads\stmt.pdf",
+                                  "https://secure.chase.com/stmt.pdf", "", 1)])
+    assert s.delete_web_by_domains(["chase.com"]) == 2
+    assert not s.search_web("chase") and s.search_web("beamjobs")
+    s.add_file_events([FileEvent(1, "created", r"D:\Private\tax.pdf"),
+                       FileEvent(2, "created", r"D:\Work\po.pdf")])
+    assert s.delete_file_events_under(r"D:\Private") == 1
+    assert not s.find_files("tax.pdf") and s.find_files("po.pdf")
+
+
+# ---- the command line -----------------------------------------------------------------
+def test_exclude_command_adds_and_deletes_past(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("SCREENMEMORY_HOME", str(tmp_path))
+    from screenmemory.__main__ import main
+    from screenmemory.config import Config
+    s = Store(Config().db_path)
+    add(s, 1, "Code.exe", "SECRET_TOKEN line")
+    s.close()
+    assert main(["exclude", "app", "Code.exe", "--yes"]) == 0
+    assert load_settings(tmp_path).exclude_apps == ["Code.exe"]
+    assert Store(Config().db_path).search("SECRET_TOKEN") == []
+    assert main(["exclude", "app", "Code.exe", "--remove"]) == 0
+    assert load_settings(tmp_path).exclude_apps == []
+    assert main(["exclude", "site", "https://www.chase.com/login", "--yes"]) == 0
+    assert load_settings(tmp_path).exclude_domains == ["chase.com"]
+
+
+def test_run_stats_saved(tmp_path):
+    s = Store(tmp_path / "r.db")
+    run = s.start_run(100)
+    s.update_run(run, seen=10, kept=3, skipped_privacy=4, updated=160)
+    assert s.conn.execute("SELECT seen, kept, skipped_privacy FROM runs").fetchone() == (10, 3, 4)
