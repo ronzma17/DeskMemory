@@ -58,10 +58,12 @@ def main() -> None:
     print("Largest image side OCR accepts:", OcrEngine.max_image_dimension, "px\n")
 
     if args[:1] == ["--id"]:
+        from screenmemory.crypto import open_image
         from screenmemory.store import Store
         cfg = Config()
-        row = Store(cfg.db_path).get(int(args[1]))
-        img = Image.open(cfg.data_dir / row[1]).convert("RGB")
+        store = Store(cfg.db_path)
+        row = store.get(int(args[1]))
+        img = open_image(store.key, cfg.data_dir / row[1]).convert("RGB")
         print(f"Using saved screenshot #{args[1]}")
     else:
         print("Taking a screenshot in 3 seconds...")

@@ -15,9 +15,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from PIL import Image  # noqa: E402
-
 from screenmemory.config import Config  # noqa: E402
+from screenmemory.crypto import open_image  # noqa: E402
 from screenmemory.ocr import WindowsOcr, encode_for_ocr  # noqa: E402
 from screenmemory.redact import find_sensitive, join_words  # noqa: E402
 from screenmemory.store import Store  # noqa: E402
@@ -33,7 +32,7 @@ def main() -> int:
     if not row:
         print("No such id.")
         return 1
-    img = Image.open(cfg.data_dir / row[1]).convert("RGB")
+    img = open_image(store.key, cfg.data_dir / row[1]).convert("RGB")
 
     for lang in ("en-US", "zh-Hans-CN", "zh-Hant-TW"):
         engine = WindowsOcr(lang)

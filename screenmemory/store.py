@@ -16,11 +16,13 @@ from __future__ import annotations
 
 import hashlib
 import os
-import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable
 
+import sqlcipher3  # SQLite with encryption built in; same API as the sqlite3 module
+
+from .crypto import db_key_pragma, is_plain_sqlite, load_key
 from .redact import redact
 from .textnorm import normalize
 
@@ -205,14 +207,25 @@ def _under(path: str, folder: str) -> bool:
 
 
 class Store:
-    def __init__(self, db_path: Path | str) -> None:
+    def __init__(self, db_path: Path | str, key: bytes | None = None, *,
+                 allow_plain: bool = False) -> None:
         # Safe mode on? The recorder / browser watcher set this from settings.json.
         # True by default so tools that clean OLD data (redact_existing) always redact.
         self.redact_enabled = True
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        plain = is_plain_sqlite(self.db_path)
+        if plain and not allow_plain:  # allow_plain: only tools/encrypt_existing.py
+            raise RuntimeError(
+                f"{self.db_path} is not encrypted yet (made before week 3, step 3).\n"
+                "Stop `record`, then run once:  python tools/encrypt_existing.py")
+        # The master key (also used for screenshots). key.dpapi sits next to the database.
+        self.key = key if key is not None else load_key(self.db_path.parent)
         # timeout: if another connection is writing, wait up to 10 s instead of failing.
-        self.conn = sqlite3.connect(self.db_path, timeout=10)
+        self.conn = sqlcipher3.connect(str(self.db_path), timeout=10)
+        # The key MUST be the first thing said to the database, before any read.
+        if not plain:
+            self.conn.execute(db_key_pragma(self.key))
         # WAL lets the screen recorder and the file watcher (two threads, two
         # connections) write to the same database without "database is locked".
         self.conn.execute("PRAGMA journal_mode=WAL")

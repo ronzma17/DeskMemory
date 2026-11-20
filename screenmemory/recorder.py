@@ -1,6 +1,7 @@
 """The main loop: screenshot -> skip if unchanged -> save -> OCR -> index."""
 from __future__ import annotations
 
+import io
 import sys
 import time
 from datetime import datetime
@@ -17,17 +18,24 @@ from .ocr import MultiOcr
 from .privacy import (apply_mask, is_blank, load_settings, privacy_mask, settings_path,
                       skip_reason)
 from .redact import redact, sensitive_boxes
+from .crypto import write_encrypted
 from .store import Store
 from .window import active_window, visible_windows
 
 
-def save_image(img: Image.Image, cfg: Config, ts: float) -> str:
-    """Save as JPEG under shots/YYYY-MM-DD/ and return the path relative to data_dir."""
+def save_image(img: Image.Image, cfg: Config, ts: float, key: bytes) -> str:
+    """Encrypted JPEG under shots/YYYY-MM-DD/; returns the path relative to data_dir.
+
+    The JPEG is made in memory and encrypted BEFORE it touches the disk, so a
+    plain copy never exists as a file, not even for a moment.
+    """
     dt = datetime.fromtimestamp(ts)
     folder = cfg.shots_dir / dt.strftime("%Y-%m-%d")
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / (dt.strftime("%H%M%S_") + f"{int(ts * 1000) % 1000:03d}.jpg")
-    img.save(path, "JPEG", quality=cfg.jpeg_quality)
+    path = folder / (dt.strftime("%H%M%S_") + f"{int(ts * 1000) % 1000:03d}.jpg.enc")
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=cfg.jpeg_quality)
+    write_encrypted(key, path, buf.getvalue())
     return str(path.relative_to(cfg.data_dir))
 
 
@@ -151,7 +159,7 @@ def record(cfg: Config, minutes: float | None = None) -> None:
                             if found:
                                 print("[privacy] redacted " + ", ".join(
                                     f"{n} {kind}" for kind, n in found.items()))
-                            rel_path = save_image(img, cfg, ts)
+                            rel_path = save_image(img, cfg, ts, store.key)
                             cid = store.add(ts=ts, image_path=rel_path, dhash=str(h), app=app,
                                             window_title=title, size=img.size, text=text,
                                             ocr_ms=ocr_ms)

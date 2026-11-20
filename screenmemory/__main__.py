@@ -190,14 +190,11 @@ def main(argv: list[str] | None = None) -> int:
             if not row:
                 print("No such id.")
                 return 1
-            path = cfg.data_dir / row[1]
-            print(path)
-            if sys.platform == "win32":
-                os.startfile(path)  # opens with the default image viewer
+            return show_cmd(cfg, store, args.id, row[1])
         elif args.cmd == "stats":
             s = store.stats()
             size_mb = cfg.db_path.stat().st_size / 1e6 if cfg.db_path.exists() else 0
-            shots_mb = sum(f.stat().st_size for f in cfg.shots_dir.rglob("*.jpg")) / 1e6 \
+            shots_mb = sum(f.stat().st_size for f in cfg.shots_dir.rglob("*.jpg*")) / 1e6 \
                 if cfg.shots_dir.exists() else 0
             print(f"Captures:     {s['captures']}")
             if s["first_ts"]:
@@ -307,6 +304,40 @@ def _delete_shots(store: Store, cfg: Config, ids: list[int]) -> None:
         except FileNotFoundError:
             pass
     print(f"Deleted {len(ids)} screenshot records and {gone} image files.")
+
+
+VIEW_SECONDS = 15
+
+
+def show_cmd(cfg: Config, store, capture_id: int, rel_path: str) -> int:
+    """Open a screenshot. Encrypted ones are decrypted into a temporary copy that
+    is deleted again after VIEW_SECONDS (the viewer has loaded it by then)."""
+    import tempfile
+    from .crypto import decrypt_bytes
+    path = cfg.data_dir / rel_path
+    if path.suffix != ".enc":
+        print(path)
+        if sys.platform == "win32":
+            os.startfile(path)
+        return 0
+    view_dir = Path(tempfile.gettempdir()) / "ScreenMemory-view"
+    view_dir.mkdir(exist_ok=True)
+    for old in view_dir.glob("*.jpg"):  # left over if a previous `show` was killed
+        old.unlink(missing_ok=True)
+    tmp = view_dir / f"{capture_id}.jpg"
+    tmp.write_bytes(decrypt_bytes(store.key, path.read_bytes()))
+    if sys.platform != "win32":
+        print(tmp)
+        return 0
+    os.startfile(tmp)
+    print(f"Opened #{capture_id}. The decrypted temporary copy is deleted in {VIEW_SECONDS} s"
+          " (the picture stays open in the viewer).")
+    time.sleep(VIEW_SECONDS)
+    try:
+        tmp.unlink()
+    except PermissionError:  # some viewers lock the file while open; next `show` cleans up
+        print("Viewer still has the file open; it will be removed by the next `show`.")
+    return 0
 
 
 def safe_cmd(cfg: Config, args) -> int:

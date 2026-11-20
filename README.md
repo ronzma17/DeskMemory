@@ -7,9 +7,10 @@ reads the text with the OCR engine built into Windows, and adds it to a
 full-text index. Later you can search for a container number, a name, or a
 phrase and jump back to the exact screen where you saw it.
 
-> **Status:** early prototype (week 1 of 5): capture, change detection, OCR,
-> and command-line search work. Privacy controls, encryption, and a web UI
-> are next. See the [roadmap](#roadmap).
+> **Status:** prototype (weeks 1-3 of 6): screen text, file activity and browser
+> history are recorded and searchable from the command line, with normal/safe
+> modes and encrypted storage. Retention, a tray icon and a web UI are next.
+> See the [roadmap](#roadmap).
 
 ## Privacy first
 
@@ -76,15 +77,21 @@ the design, not an add-on:
   New Incognito Tab page, so once a site is open, Chrome Incognito windows are NOT
   recognised (Edge InPrivate windows always are). Chrome never writes Incognito
   browsing into its history file, so browser history is unaffected.
-- Planned: encrypted storage
-  (SQLCipher + Windows DPAPI), and automatic deletion after 7 days.
-
-Until encryption lands (week 4), screenshots and text are stored **unencrypted**.
+- **Encrypted at rest (both modes)**: the database is a SQLCipher file (AES-256,
+  full-text search still works) and every screenshot is AES-256-GCM encrypted
+  (`.jpg.enc`) before it touches the disk. The random key is wrapped with Windows
+  DPAPI, so only your Windows account on this PC can unlock it; there is no
+  password to type. This protects a lost disk, a copied folder or a backup; it
+  does not protect against a program running as you while you are logged in.
+  `show` decrypts into a temporary copy that is deleted again after 15 seconds.
+  Upgrading from an older version: stop `record`, then run
+  `python tools/encrypt_existing.py` once.
+- Planned: automatic deletion after N days, and a key backup.
 
 ## How it works
 
 ```
-screenshot (mss) ─► changed? (dHash) ─► save JPEG ─► OCR (Windows.Media.Ocr) ─► SQLite FTS5
+screenshot (mss) ─► changed? (dHash) ─► OCR (Windows.Media.Ocr) ─► encrypted JPEG + SQLCipher FTS5
                          │ no
                          └─► skip
 ```
@@ -132,10 +139,12 @@ python -m pytest
 ## Roadmap
 
 - [x] Week 1: capture, dHash de-duplication, Windows OCR, FTS5 search (CLI)
-- [ ] Week 2: local web UI (127.0.0.1 only): results, screenshots, highlights, timeline
-- [ ] Week 3: privacy layer: app exclusions, private windows, redaction of secrets
-- [ ] Week 4: encryption (SQLCipher + DPAPI), auto-expiry, tray icon with pause
-- [ ] Week 5: measurements, demo video
+- [x] Week 2: line de-duplication, file activity (`where`), browser history (`web`)
+- [x] Week 3: privacy layer: normal/safe mode, exclusions, redaction of secrets,
+      encryption (SQLCipher + DPAPI)
+- [ ] Week 4: auto-expiry, tray icon with pause
+- [ ] Week 5: local web UI (127.0.0.1 only) and questions with sources
+- [ ] Week 6: measurements, demo video
 - [ ] Later: semantic search, natural-language questions
 
 ## License

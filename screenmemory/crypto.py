@@ -1,0 +1,115 @@
+"""Encryption at rest (week 3, step 3): the database AND the screenshots.
+
+    master key   32 random bytes, made once. Saved in key.dpapi, wrapped with
+                 Windows DPAPI: only YOUR Windows account on THIS computer can
+                 unwrap it (Windows ties it to your login). No password to type.
+    database     SQLCipher: the whole SQLite file is AES-256 encrypted, page by
+                 page, and full-text search still works (it's the same SQLite).
+    screenshots  AES-256-GCM, one file each: <name>.jpg.enc
+
+What this protects against: the disk / a backup / a copied folder ending up in
+someone else's hands, other Windows accounts on the same PC.
+What it does NOT protect against: a program running as YOU while you're logged
+in (it can ask DPAPI just like ScreenMemory does). Nothing at this level can.
+
+Lose key.dpapi (or your Windows account) and the data can't be read: that is
+the point, and also why a key backup is planned.
+"""
+from __future__ import annotations
+
+import hashlib
+import io
+import os
+import sys
+from pathlib import Path
+
+KEY_FILE = "key.dpapi"
+_MAGIC = b"SMe1"          # file starts with this: "ScreenMemory encrypted, version 1"
+_NONCE = 12               # AES-GCM nonce size (bytes)
+
+
+# ---- master key ----------------------------------------------------------------------
+def _protect(data: bytes) -> bytes:
+    if sys.platform == "win32":
+        import win32crypt
+        return win32crypt.CryptProtectData(data, "ScreenMemory key", None, None, None, 0)
+    return data  # dev/test machines without DPAPI: plain file (warned below)
+
+
+def _unprotect(blob: bytes) -> bytes:
+    if sys.platform == "win32":
+        import win32crypt
+        return win32crypt.CryptUnprotectData(blob, None, None, None, 0)[1]
+    return blob
+
+
+def load_key(data_dir: Path | str, create: bool = True) -> bytes:
+    """The master key. Made on first use; afterwards always the same one."""
+    path = Path(data_dir) / KEY_FILE
+    if path.exists():
+        return _unprotect(path.read_bytes())
+    if not create:
+        raise FileNotFoundError(path)
+    key = os.urandom(32)  # the operating system's cryptographic random generator
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_bytes(_protect(key))
+    tmp.replace(path)
+    if sys.platform != "win32":
+        print(f"[crypto] no DPAPI on this OS: key saved UNPROTECTED in {path}")
+    return key
+
+
+def subkey(master: bytes, purpose: str) -> bytes:
+    """A separate key per use ('db', 'images') derived from the master key.
+
+    Good practice ("key separation"): the same key is never used for two
+    different ciphers, and one can't be worked out from the other.
+    """
+    return hashlib.blake2b(master, digest_size=32, person=purpose.encode()[:16]).digest()
+
+
+def db_key_pragma(master: bytes) -> str:
+    """SQLCipher's raw-key form x'...': the key is already random, so SQLCipher
+    skips its slow password-stretching step (that's only needed for passwords)."""
+    return f"PRAGMA key = \"x'{subkey(master, 'db').hex()}'\""
+
+
+# ---- files ---------------------------------------------------------------------------
+def encrypt_bytes(master: bytes, data: bytes) -> bytes:
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    nonce = os.urandom(_NONCE)  # never reuse a nonce with the same key; random 96 bits is safe
+    return _MAGIC + nonce + AESGCM(subkey(master, "images")).encrypt(nonce, data, _MAGIC)
+
+
+def decrypt_bytes(master: bytes, blob: bytes) -> bytes:
+    """Raises if the file was changed or the key is wrong (GCM checks a tag)."""
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    if not blob.startswith(_MAGIC):
+        raise ValueError("not a ScreenMemory encrypted file")
+    nonce = blob[len(_MAGIC):len(_MAGIC) + _NONCE]
+    return AESGCM(subkey(master, "images")).decrypt(nonce, blob[len(_MAGIC) + _NONCE:], _MAGIC)
+
+
+def write_encrypted(master: bytes, path: Path, data: bytes) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(encrypt_bytes(master, data))
+    tmp.replace(path)  # never leaves a half-written file behind
+
+
+def open_image(master: bytes, path: Path | str):
+    """A screenshot as a PIL image, decrypted in memory (never written out plain)."""
+    from PIL import Image
+    path = Path(path)
+    if path.suffix == ".enc":
+        return Image.open(io.BytesIO(decrypt_bytes(master, path.read_bytes())))
+    return Image.open(path)  # older, not yet encrypted screenshot
+
+
+def is_plain_sqlite(path: Path | str) -> bool:
+    """An unencrypted SQLite file starts with this text; an encrypted one is random bytes."""
+    try:
+        with open(path, "rb") as f:
+            return f.read(16) == b"SQLite format 3\x00"
+    except FileNotFoundError:
+        return False
