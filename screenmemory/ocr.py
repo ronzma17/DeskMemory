@@ -49,6 +49,10 @@ class WindowsOcr:
         return await self.recognize_bytes_async(encode_for_ocr(self.fit(img)))
 
     async def recognize_bytes_async(self, data: bytes) -> str:
+        return (await self.read_bytes_async(data))[0]
+
+    async def read_bytes_async(self, data: bytes) -> tuple[str, list]:
+        """Text AND where each word is: (text, [[(word, (x, y, w, h)), ...] per line])."""
         from winrt.windows.graphics.imaging import BitmapDecoder
         from winrt.windows.storage.streams import DataWriter, InMemoryRandomAccessStream
 
@@ -65,8 +69,11 @@ class WindowsOcr:
         decoder = await BitmapDecoder.create_async(stream)
         bitmap = await decoder.get_software_bitmap_async()
         result = await self.engine.recognize_async(bitmap)
+        lines = [[(w.text, (w.bounding_rect.x, w.bounding_rect.y,
+                            w.bounding_rect.width, w.bounding_rect.height))
+                  for w in line.words] for line in result.lines]
         # One line of screen text per line of output (result.text joins with spaces).
-        return clean_text("\n".join(line.text for line in result.lines))
+        return clean_text("\n".join(line.text for line in result.lines)), lines
 
 
 def encode_for_ocr(img: Image.Image) -> bytes:
@@ -100,13 +107,21 @@ class MultiOcr:
         self.languages = [e.language for e in self.engines]
 
     def recognize(self, img: Image.Image) -> str:
+        return self.recognize_full(img)[0]
+
+    def recognize_full(self, img: Image.Image) -> tuple[str, list]:
+        """(all engines' text, all engines' words with positions in `img` pixels)."""
         return asyncio.run(self._recognize_all(img))
 
-    async def _recognize_all(self, img: Image.Image) -> str:
+    async def _recognize_all(self, img: Image.Image) -> tuple[str, list]:
         # Encode ONCE and share the bytes (previously each engine encoded its own copy).
-        img = min(self.engines, key=lambda e: e.max_dim).fit(img)
-        data = encode_for_ocr(img)
+        fitted = min(self.engines, key=lambda e: e.max_dim).fit(img)
+        scale = img.width / fitted.width  # if we had to shrink it, positions scale back
+        data = encode_for_ocr(fitted)
         # gather() starts all engines at once; Windows runs them on its own
         # thread pool, so total time is close to the SLOWEST engine, not the sum.
-        texts = await asyncio.gather(*(e.recognize_bytes_async(data) for e in self.engines))
-        return "\n".join(texts)
+        results = await asyncio.gather(*(e.read_bytes_async(data) for e in self.engines))
+        text = "\n".join(r[0] for r in results)
+        lines = [[(t, (x * scale, y * scale, w * scale, h * scale)) for t, (x, y, w, h) in line]
+                 for r in results for line in r[1]]
+        return text, lines

@@ -19,12 +19,31 @@ def test_defaults_exclude_nothing_of_yours():
     assert skip_reason("chrome.exe", "Chase Online - Google Chrome", EMPTY) is None
 
 
-def test_built_in_rules():
+def test_normal_mode_records_everything_but_the_lock_screen():
     assert skip_reason("LockApp.exe", "", EMPTY) == "lock screen"
     assert skip_reason("", "", EMPTY) == "no window (locked or switching)"
-    assert skip_reason("msedge.exe", "New tab - [InPrivate] - Microsoft Edge", EMPTY) == \
+    assert skip_reason("msedge.exe", "New tab - [InPrivate] - Microsoft Edge", EMPTY) is None
+    assert skip_reason("1Password.exe", "1Password", EMPTY) is None
+
+
+def test_safe_mode_rules():
+    safe = Settings(safe_mode=True)
+    assert skip_reason("msedge.exe", "New tab - [InPrivate] - Microsoft Edge", safe) == \
         "private browser window"
-    assert skip_reason("1Password.exe", "1Password", EMPTY) == "password manager"
+    assert skip_reason("1Password.exe", "1Password", safe) == "password manager"
+
+
+def test_safe_mode_saved_and_loaded(tmp_path):
+    save_settings(tmp_path, Settings(safe_mode=True))
+    assert load_settings(tmp_path).safe_mode is True
+    save_settings(tmp_path, Settings())
+    assert load_settings(tmp_path).safe_mode is False
+
+
+def test_your_exclusions_apply_in_both_modes():
+    for safe in (False, True):
+        s = Settings(exclude_apps=["Code.exe"], safe_mode=safe)
+        assert skip_reason("Code.exe", "app.py", s)
 
 
 # ---- your rules ---------------------------------------------------------------------
@@ -195,7 +214,8 @@ def test_second_monitor_offset():
 def test_private_window_in_background_is_blacked_out_too():
     wins = [("chrome.exe", "Inbox", (0, 0, 500, 800)),
             ("msedge.exe", "Bank - [InPrivate] - Microsoft Edge", (500, 0, 1000, 800))]
-    m = privacy_mask(wins, EMPTY, (0, 0), SCREEN)
+    assert privacy_mask(wins, EMPTY, (0, 0), SCREEN) is None          # normal mode
+    m = privacy_mask(wins, Settings(safe_mode=True), (0, 0), SCREEN)  # safe mode
     assert m.getpixel((800, 400)) == 255
 
 
@@ -207,3 +227,4 @@ def test_apply_mask_really_removes_text():
     crop = out.crop((800, 600, 1000, 800))
     assert crop.getextrema() == ((0, 0), (0, 0), (0, 0))   # all black
     assert out.getpixel((10, 10)) == (255, 255, 255)        # rest untouched
+

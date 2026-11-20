@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 
 import psutil
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from .capture import ChangeDetector, grab_screen
 from .config import Config
@@ -16,6 +16,7 @@ from .files import FileWatcher, default_watch_roots
 from .ocr import MultiOcr
 from .privacy import (apply_mask, is_blank, load_settings, privacy_mask, settings_path,
                       skip_reason)
+from .redact import redact, sensitive_boxes
 from .store import Store
 from .window import active_window, visible_windows
 
@@ -33,6 +34,13 @@ def save_image(img: Image.Image, cfg: Config, ts: float) -> str:
 STATS_EVERY_SEC = 60
 
 
+def mode_line(s) -> str:
+    if s.safe_mode:
+        return ("SAFE mode: private windows and password managers are skipped; card numbers,"
+                " keys and codes are hidden  (normal: python -m screenmemory safe off)")
+    return "NORMAL mode: everything is recorded as is  (safe mode: python -m screenmemory safe on)"
+
+
 def describe(s) -> str:
     parts = [f"{len(s.exclude_apps)} apps", f"{len(s.exclude_title_words)} title words",
              f"{len(s.exclude_domains)} sites", f"{len(s.exclude_folders)} folders"]
@@ -46,7 +54,8 @@ def record(cfg: Config, minutes: float | None = None) -> None:
     ocr = MultiOcr(cfg.ocr_languages)
     print(f"Recording every {cfg.interval_sec}s | OCR engines: {', '.join(ocr.languages)}")
     print(f"Data folder: {cfg.data_dir}")
-    print("Built-in: lock screen, private browser windows, password managers are never captured")
+    print(mode_line(settings))
+    store.redact_enabled = settings.safe_mode
     print(f"Your exclusions: {describe(settings)}  (change: python -m screenmemory exclude ...)")
 
     watcher = None
@@ -74,7 +83,7 @@ def record(cfg: Config, minutes: float | None = None) -> None:
     wall_start = time.monotonic()
 
     st = {"seen": 0, "kept": 0, "skipped_same": 0, "skipped_blank": 0,
-          "skipped_privacy": 0, "masked": 0, "peak_rss": 0}
+          "skipped_privacy": 0, "masked": 0, "redacted": 0, "peak_rss": 0}
     run_id = store.start_run(time.time())
     last_saved = time.monotonic()
     last_reason = None
@@ -125,10 +134,24 @@ def record(cfg: Config, minutes: float | None = None) -> None:
                             st["skipped_same"] += 1
                         else:
                             ts = time.time()
-                            rel_path = save_image(img, cfg, ts)
                             t0 = time.perf_counter()
-                            text = ocr.recognize(img)
+                            text, lines = ocr.recognize_full(img)
                             ocr_ms = (time.perf_counter() - t0) * 1000
+                            # Safe mode: black out sensitive content on the image BEFORE
+                            # saving, and replace it in the text (the store does this too).
+                            found = {}
+                            if settings.safe_mode:
+                                boxes = sensitive_boxes(lines)
+                                if boxes:
+                                    draw = ImageDraw.Draw(img)
+                                    for box in boxes:
+                                        draw.rectangle(box, fill=(0, 0, 0))
+                                text, found = redact(text)
+                            st["redacted"] += sum(found.values())
+                            if found:
+                                print("[privacy] redacted " + ", ".join(
+                                    f"{n} {kind}" for kind, n in found.items()))
+                            rel_path = save_image(img, cfg, ts)
                             cid = store.add(ts=ts, image_path=rel_path, dhash=str(h), app=app,
                                             window_title=title, size=img.size, text=text,
                                             ocr_ms=ocr_ms)
@@ -140,19 +163,24 @@ def record(cfg: Config, minutes: float | None = None) -> None:
             if time.monotonic() - last_saved >= STATS_EVERY_SEC:
                 save_stats()
                 last_saved = time.monotonic()
-                # Settings changed (e.g. `exclude app Code.exe` in another window)? Re-read.
-                try:
-                    mtime = settings_file.stat().st_mtime
-                except OSError:
-                    mtime = settings_mtime
-                if mtime != settings_mtime:
-                    settings_mtime = mtime
-                    settings = load_settings(cfg.data_dir)
-                    if watcher:
-                        watcher.exclude_folders = list(settings.exclude_folders)
-                    if browser:
-                        browser.settings = settings
-                    print(f"[settings] reloaded: {describe(settings)}")
+            # Settings changed (`safe on`, `exclude app ...` in another window)? Re-read
+            # right away: one file-time check per frame costs nothing.
+            try:
+                mtime = settings_file.stat().st_mtime
+            except OSError:
+                mtime = settings_mtime
+            if mtime != settings_mtime:
+                settings_mtime = mtime
+                was_safe = settings.safe_mode
+                settings = load_settings(cfg.data_dir)
+                store.redact_enabled = settings.safe_mode
+                if watcher:
+                    watcher.exclude_folders = list(settings.exclude_folders)
+                if browser:
+                    browser.settings = settings
+                if settings.safe_mode != was_safe:
+                    print(f"[mode] {mode_line(settings)}")
+                print(f"[settings] reloaded: {describe(settings)}")
             # Sleep only what's left of the interval (OCR time counts toward it).
             time.sleep(max(0.0, cfg.interval_sec - (time.monotonic() - started)))
     except KeyboardInterrupt:
@@ -171,7 +199,8 @@ def record(cfg: Config, minutes: float | None = None) -> None:
               f"{f['skipped_same']} ({100 * f['skipped_same'] / seen if seen else 0:.1f}%), "
               f"blank: {f['skipped_blank']}")
         print(f"Not captured for privacy: {f['skipped_privacy']} times; "
-              f"partly blacked out: {f['masked']} screenshots")
+              f"partly blacked out: {f['masked']} screenshots; "
+              f"sensitive items redacted: {f['redacted']}")
         # CPU% = CPU seconds we used / wall seconds / number of cores.
         cores = psutil.cpu_count() or 1
         print(f"Ran {f['wall_sec'] / 3600:.2f} h | avg CPU "

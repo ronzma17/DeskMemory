@@ -54,6 +54,8 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("settings", help="show (and open) the settings file")
 
+    sub.add_parser("windows", help="list the windows on screen now, with their .exe names")
+
     p_ex = sub.add_parser("exclude", help="never record an app / title word / site / folder")
     p_ex.add_argument("kind", nargs="?", choices=["app", "title", "site", "folder"])
     p_ex.add_argument("value", nargs="?")
@@ -63,6 +65,9 @@ def main(argv: list[str] | None = None) -> int:
     p_fo = sub.add_parser("folders", help="which folders to watch for file activity")
     p_fo.add_argument("action", nargs="?", choices=["add", "remove", "reset"])
     p_fo.add_argument("path", nargs="?")
+
+    p_safe = sub.add_parser("safe", help="safe mode on/off (hide private windows, cards, keys, codes)")
+    p_safe.add_argument("state", nargs="?", choices=["on", "off"])
 
     sub.add_parser("stats", help="how much has been recorded")
 
@@ -128,6 +133,7 @@ def main(argv: list[str] | None = None) -> int:
             t0 = time.perf_counter()
             from .privacy import load_settings
             settings = load_settings(cfg.data_dir)
+            store.redact_enabled = settings.safe_mode
             v, d = import_all(store, settings=settings)
             print(f"Imported {v} visits and {d} downloads in {time.perf_counter() - t0:.1f} s")
             excluded = store.delete_web_by_domains(settings.exclude_domains)
@@ -144,10 +150,31 @@ def main(argv: list[str] | None = None) -> int:
                 # Deleted/overwritten data stays in free pages of the file until VACUUM.
                 store.compact()
                 print("Compacted the database (old data physically removed)")
+        elif args.cmd == "windows":
+            from .capture import new_mss
+            from .privacy import load_settings, skip_reason
+            from .window import active_window, visible_windows
+            settings = load_settings(cfg.data_dir)
+            new_mss().close()  # sets "DPI aware" like `record` does, so positions are real pixels
+            front = active_window()
+            windows = visible_windows()
+            print(f"In front now: {front[0]}  |  {front[1][:60]}\n")
+            print(f"{'program (.exe)':<26} {'position (left,top,right,bottom)':<28} title")
+            seen = set()
+            for app, title, rect, hwnd in windows:  # top-most first
+                if not title:
+                    continue  # nameless helper windows
+                reason = skip_reason(app, title, settings)
+                mark = f"   <- {reason}" if reason else ""
+                print(f"{app:<26} {str(rect):<28} {title[:45]}{mark}")
+                seen.add(app)
+            print(f"\n{len(seen)} programs. Exclude one: python -m screenmemory exclude app <name>")
         elif args.cmd == "exclude":
             return exclude_cmd(store, cfg, args)
         elif args.cmd == "folders":
             return folders_cmd(cfg, args)
+        elif args.cmd == "safe":
+            return safe_cmd(cfg, args)
         elif args.cmd == "forget":
             return forget(store, cfg, args)
         elif args.cmd == "settings":
@@ -212,7 +239,7 @@ def exclude_cmd(store: Store, cfg: Config, args) -> int:
     from .privacy import KINDS, load_settings, save_settings
     s = load_settings(cfg.data_dir)
     if not args.kind:
-        print("Built-in (always on): lock screen, private browser windows, password managers\n")
+        print(("Safe mode ON" if s.safe_mode else "Safe mode off") + "  (python -m screenmemory safe)\n")
         for kind, attr in KINDS.items():
             items = getattr(s, attr)
             print(f"{kind:<7} {', '.join(items) if items else '(none)'}")
@@ -280,6 +307,28 @@ def _delete_shots(store: Store, cfg: Config, ids: list[int]) -> None:
         except FileNotFoundError:
             pass
     print(f"Deleted {len(ids)} screenshot records and {gone} image files.")
+
+
+def safe_cmd(cfg: Config, args) -> int:
+    """Switch safe mode. A running `record` notices within one frame."""
+    from .privacy import load_settings, save_settings
+    s = load_settings(cfg.data_dir)
+    if args.state:
+        s.safe_mode = args.state == "on"
+        save_settings(cfg.data_dir, s)
+    if s.safe_mode:
+        print("Safe mode is ON:")
+        print("  - private browser windows and password managers are not captured")
+        print("  - card numbers, keys/passwords and verification codes are replaced in the text")
+        print("    and blacked out on screenshots (best effort: OCR can misread small text)")
+        print("Only NEW recordings change. To clean what's already recorded:"
+              " python tools/redact_existing.py")
+        print("Turn off: python -m screenmemory safe off")
+    else:
+        print("Safe mode is OFF (normal): everything on screen is recorded as is.")
+        print("Your own exclusions (python -m screenmemory exclude) still apply.")
+        print("Turn on:  python -m screenmemory safe on")
+    return 0
 
 
 def folders_cmd(cfg: Config, args) -> int:

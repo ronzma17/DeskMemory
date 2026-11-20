@@ -1,13 +1,18 @@
 """Privacy rules: what is never recorded.
 
-Two kinds of rules (decided 2026-11-19):
+Two MODES (decided 2026-11-20), switched with `python -m screenmemory safe on|off`:
 
-1. BUILT-IN, always on, no lists to maintain - they work by CATEGORY:
-   * the lock screen / sign-in screen
-   * private browsing windows (InPrivate / Incognito)
-   * password managers
+* NORMAL (default): record everything as it is. Nothing is skipped or hidden
+  automatically (only the lock screen, which has nothing on it anyway).
+* SAFE: best effort to keep sensitive things out:
+   * private browsing windows (InPrivate / Incognito) and password managers
+     are never captured
+   * card numbers, keys/passwords and verification codes are replaced in the
+     text and blacked out on the screenshot (see redact.py)
 
-2. ADVANCED, chosen by you, empty by default. A block-list of "every bad
+Plus, in BOTH modes, your own exclusions (you added them on purpose):
+
+ADVANCED, chosen by you, empty by default. A block-list of "every bad
    website" can never be complete, so the main protection is elsewhere
    (redacting sensitive CONTENT, encryption). These lists are for things YOU
    specifically don't want remembered:
@@ -46,6 +51,7 @@ class Settings:
     exclude_domains: list[str] = field(default_factory=list)
     exclude_folders: list[str] = field(default_factory=list)
     watch_folders: list[str] = field(default_factory=list)
+    safe_mode: bool = False  # see the top of this file
 
 
 # What `exclude <kind>` maps to.
@@ -54,10 +60,10 @@ KINDS = {"app": "exclude_apps", "title": "exclude_title_words",
 
 HELP = {
     "_help": "ScreenMemory settings. Easiest to change with `python -m screenmemory exclude ...`"
-             " and `python -m screenmemory folders ...`. A running `record` re-reads this file"
-             " every minute.",
-    "_built_in": "Always on, not configurable: lock screen, private browser windows,"
-                 " password managers.",
+             " and `python -m screenmemory folders ...`. A running `record` notices changes"
+             " right away.",
+    "_safe_mode": "true = safe mode: skip private browser windows and password managers,"
+                  " hide card numbers / keys / codes. Switch: python -m screenmemory safe on|off",
 }
 
 
@@ -91,22 +97,26 @@ def load_settings(data_dir: Path) -> Settings:
         return s
     defaults = asdict(Settings())
     known = {k: [str(x) for x in data[k]] for k in defaults if isinstance(data.get(k), list)}
+    if isinstance(data.get("safe_mode"), bool):
+        known["safe_mode"] = data["safe_mode"]
     return Settings(**{**defaults, **known})
 
 
 def skip_reason(app: str, title: str, s: Settings) -> str | None:
     """Why this window must not be captured, or None if it's fine."""
     a, t = (app or "").lower(), (title or "").lower()
-    # Built-in
+    # Always: there's nothing to remember on the lock screen.
     if not app and not title:
         return "no window (locked or switching)"
     if a in LOCK_APPS:
         return "lock screen"
-    if any(m.lower() in t for m in PRIVATE_WINDOW_MARKERS):
-        return "private browser window"
-    if a in PASSWORD_MANAGERS:
-        return "password manager"
-    # Advanced (yours)
+    # Safe mode only
+    if s.safe_mode:
+        if any(m.lower() in t for m in PRIVATE_WINDOW_MARKERS):
+            return "private browser window"
+        if a in PASSWORD_MANAGERS:
+            return "password manager"
+    # Yours (both modes)
     if a in {x.lower() for x in s.exclude_apps}:
         return f"excluded app {app}"
     for w in s.exclude_title_words:
@@ -162,7 +172,8 @@ def privacy_mask(windows, s: Settings, origin: tuple[int, int],
     mask = Image.new("L", size, 0)
     draw = ImageDraw.Draw(mask)
     any_hidden = False
-    for app, title, (l, t, r, b) in reversed(windows):
+    for w in reversed(windows):
+        app, title, (l, t, r, b) = w[0], w[1], w[2]
         if not app and not title:
             continue  # invisible helper windows without a name
         hide = skip_reason(app, title, s) is not None
@@ -181,3 +192,4 @@ def apply_mask(img: Image.Image, mask: Image.Image) -> Image.Image:
     out = img.copy()
     out.paste((0, 0, 0), (0, 0), mask)
     return out
+

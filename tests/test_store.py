@@ -139,3 +139,13 @@ def test_rebuild_text_merges_lines_that_became_equal(tmp_path):
     s.conn.commit()
     s.rebuild_text()
     assert [h.id for h in s.search("国际物流")] == [1]
+
+
+def test_store_redacts_only_when_enabled(tmp_path):
+    s = Store(tmp_path / "t.db")
+    s.redact_enabled = False                              # normal mode
+    a = add(s, 1, "Card 4111 1111 1111 1111")
+    s.redact_enabled = True                               # safe mode
+    b = add(s, 2, "Card 4111 1111 1111 1111 again")
+    assert "4111 1111 1111 1111" in s.capture_text(a)
+    assert "[CARD]" in s.capture_text(b) and "4111" not in s.capture_text(b)

@@ -6,9 +6,14 @@ import mss
 from PIL import Image
 
 
+def new_mss():
+    """mss 10 renamed `mss.mss()` to `mss.MSS()` (the old name prints a warning)."""
+    return mss.MSS() if hasattr(mss, "MSS") else mss.mss()
+
+
 def grab(monitor_index: int = 1) -> Image.Image:
     """Take one screenshot and return it as a Pillow RGB image."""
-    with mss.mss() as sct:
+    with new_mss() as sct:
         monitor = sct.monitors[monitor_index]
         raw = sct.grab(monitor)
         # mss gives raw BGRA bytes; "BGRX" tells Pillow to ignore the alpha byte.
@@ -21,7 +26,7 @@ def grab_screen(monitor_index: int = 1) -> tuple[Image.Image, int, int]:
     Window positions from Windows are in desktop coordinates; with two screens
     the primary one may not start at (0, 0), so we need the offset to line them up.
     """
-    with mss.mss() as sct:
+    with new_mss() as sct:
         monitor = sct.monitors[monitor_index]
         raw = sct.grab(monitor)
         img = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")

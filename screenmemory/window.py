@@ -23,8 +23,10 @@ def active_window() -> tuple[str, str]:
     return app, title
 
 
-def visible_windows() -> list[tuple[str, str, tuple[int, int, int, int]]]:
-    """All windows you can see, TOP-MOST FIRST: [(process_name, title, (l, t, r, b)), ...].
+def visible_windows() -> list[tuple[str, str, tuple[int, int, int, int], int]]:
+    """All windows you can see, TOP-MOST FIRST: [(process_name, title, (l, t, r, b), hwnd), ...].
+
+    hwnd is Windows' id number for the window; it stays the same until it is closed.
 
     EnumWindows lists top-level windows in Z-order (what's on top comes first).
     We skip windows that are hidden, minimized, "cloaked" (Windows keeps some
@@ -60,7 +62,7 @@ def visible_windows() -> list[tuple[str, str, tuple[int, int, int, int]]]:
                 names[pid] = psutil.Process(pid).name()
             except (psutil.Error, ValueError):
                 names[pid] = ""
-        found.append((names[pid], win32gui.GetWindowText(hwnd), (l, t, r, b)))
+        found.append((names[pid], win32gui.GetWindowText(hwnd), (l, t, r, b), hwnd))
         return True  # keep going
 
     win32gui.EnumWindows(callback, None)

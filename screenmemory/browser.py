@@ -66,7 +66,10 @@ def clean_url(url: str) -> str:
         return url
     kept = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=False)
             if k.lower() in KEEP_PARAMS]
-    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(kept), ""))
+    # One-time ids hidden in the PATH (auth.cma-cgm.com/as/GnxXdv0BnY/...) -> ":id".
+    from .redact import redact_path_segment
+    path = "/".join(redact_path_segment(seg) for seg in parts.path.split("/"))
+    return urlunsplit((parts.scheme, parts.netloc, path, urlencode(kept), ""))
 
 
 # Login / single-sign-on redirect pages: not memories, and their paths often
@@ -261,6 +264,7 @@ class BrowserWatcher:
         try:
             first = True
             while True:
+                store.redact_enabled = bool(self.settings and self.settings.safe_mode)
                 v, d = import_all(store, settings=self.settings)
                 self.visits += v
                 self.downloads += d

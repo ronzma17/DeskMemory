@@ -24,11 +24,26 @@ the design, not an add-on:
 - **Browser history** (Chrome/Edge) is read from the browser's own local history
   file. Private/Incognito windows are never in it. URL query strings are dropped
   before saving (they can contain login tokens or reset links); only search
-  words like `?q=` are kept.
+  words like `?q=` are kept, and one-time ids in URL paths become `:id` (both modes).
 - **Delete everything** at any time: close ScreenMemory and delete that folder.
-- **Never captured (built-in, always on)**: the lock screen, private/InPrivate
-  browser windows, and password managers. The check happens *before* the
-  screenshot, so these never exist as pixels anywhere. Blank frames are not OCR'd.
+- **Two modes.** People want different things, so you choose:
+
+  | | Normal (default) | Safe |
+  |---|---|---|
+  | What's on screen | recorded as is | recorded, minus the items below |
+  | Private / InPrivate browser windows, password managers | recorded | never captured (checked *before* the screenshot) |
+  | Card numbers, keys and passwords, verification codes | recorded | replaced in the text, blacked out on the screenshot |
+  | Your own exclusions (below) | apply | apply |
+
+  ```powershell
+  python -m screenmemory safe on     # a running `record` switches within one frame
+  python -m screenmemory safe off
+  python -m screenmemory safe        # which mode am I in?
+  ```
+
+  The lock screen and blank frames are skipped in both modes (nothing to read).
+  Safe mode is best effort: it works from OCR text, and very small text can be
+  misread (e.g. Chinese "验证码" in a tiny font), so a code next to it is then missed.
 - **Your exclusions (optional, empty by default)**: no block-list of "bad sites"
   can ever be complete, so the main protection is redacting sensitive *content*
   and encryption. On top of that you choose what you never want remembered:
@@ -49,7 +64,19 @@ the design, not an add-on:
 - **Forget**: `python -m screenmemory forget --app X` / `--domain Y` deletes rows,
   index entries and image files, then compacts the database so the data is
   physically gone.
-- Planned: redacting card numbers and secrets before indexing, encrypted storage
+- **Safe mode: sensitive content is redacted on any site or app**, before indexing, and blacked
+  out on the screenshot before it is saved: card numbers (network prefix + Luhn
+  checksum), API keys and tokens (known formats, `password: ...` labels, and
+  high-entropy random strings), and verification codes. Measured on fake data (`python tools/redact_eval.py`, 2,400 secrets and 3,200
+  look-alikes): 99.5% caught, 0.1% false alarms (all from random 16-digit numbers
+  that happen to pass the card checks). The look-alikes include shapes found on real
+  recordings: Gmail ids in the address bar, words joined by dashes, sentences whose spaces OCR lost,
+  and calendar rows.
+- **Known limitation**: Chrome only puts "Incognito" in the window title on the
+  New Incognito Tab page, so once a site is open, Chrome Incognito windows are NOT
+  recognised (Edge InPrivate windows always are). Chrome never writes Incognito
+  browsing into its history file, so browser history is unaffected.
+- Planned: encrypted storage
   (SQLCipher + Windows DPAPI), and automatic deletion after 7 days.
 
 Until encryption lands (week 4), screenshots and text are stored **unencrypted**.

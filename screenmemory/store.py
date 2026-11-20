@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable
 
+from .redact import redact
 from .textnorm import normalize
 
 SCHEMA = """
@@ -116,6 +117,7 @@ CREATE TABLE IF NOT EXISTS runs (
     skipped_blank   INTEGER DEFAULT 0,   -- almost one solid color
     skipped_privacy INTEGER DEFAULT 0,   -- excluded app / title / private window / lock screen
     masked          INTEGER DEFAULT 0,   -- saved, but an excluded window was blacked out
+    redacted        INTEGER DEFAULT 0,   -- card numbers / secrets / codes replaced
     cpu_sec         REAL DEFAULT 0,
     wall_sec        REAL DEFAULT 0,
     peak_rss        INTEGER DEFAULT 0
@@ -204,6 +206,9 @@ def _under(path: str, folder: str) -> bool:
 
 class Store:
     def __init__(self, db_path: Path | str) -> None:
+        # Safe mode on? The recorder / browser watcher set this from settings.json.
+        # True by default so tools that clean OLD data (redact_existing) always redact.
+        self.redact_enabled = True
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         # timeout: if another connection is writing, wait up to 10 s instead of failing.
@@ -214,8 +219,10 @@ class Store:
         self.conn.executescript(SCHEMA)
         # Columns added after a table already existed: CREATE TABLE IF NOT EXISTS
         # won't add them to an old table, so add them by hand.
-        if "masked" not in {r[1] for r in self.conn.execute("PRAGMA table_info(runs)")}:
-            self.conn.execute("ALTER TABLE runs ADD COLUMN masked INTEGER DEFAULT 0")
+        run_cols = {r[1] for r in self.conn.execute("PRAGMA table_info(runs)")}
+        for col in ("masked", "redacted"):
+            if col not in run_cols:
+                self.conn.execute(f"ALTER TABLE runs ADD COLUMN {col} INTEGER DEFAULT 0")
 
     def close(self) -> None:
         self.conn.close()
@@ -235,8 +242,13 @@ class Store:
         return capture_id
 
     def _index_text(self, capture_id: int, text: str, window_title: str | None) -> None:
+        # Safe mode: sensitive content (card numbers, keys, codes) is replaced HERE, at
+        # the only door into the text index, so nothing slips past if a caller forgets.
         # The window title is treated as one more line, so it's searchable too.
-        for line in split_lines(f"{window_title or ''}\n{text}"):
+        raw = f"{window_title or ''}\n{text}"
+        if self.redact_enabled:
+            raw = redact(raw)[0]
+        for line in split_lines(raw):
             self.conn.execute(
                 "INSERT OR IGNORE INTO capture_lines (line_id, capture_id) VALUES (?, ?)",
                 (self._line_id(line), capture_id),
@@ -463,6 +475,8 @@ class Store:
         n = 0
         with self.conn:
             for v in visits:
+                if self.redact_enabled:
+                    v.title = redact(v.title or "")[0]
                 row_id = self.conn.execute(
                     "INSERT INTO web_visits (ts, browser, url, title, domain, duration, search_text)"
                     " VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -614,6 +628,26 @@ class Store:
                 self.conn.execute("DELETE FROM web_visits WHERE id = ?", (row_id,))
             self.conn.executemany("DELETE FROM web_downloads WHERE id = ?", [(i,) for i in downloads])
         return len(visits) + len(downloads)
+
+    def reredact_web(self) -> int:
+        """Apply today's URL/title cleaning to browser history saved earlier."""
+        from .browser import clean_url, page_text_for_search
+        changed = 0
+        rows = self.conn.execute("SELECT id, url, title, search_text FROM web_visits").fetchall()
+        with self.conn:
+            for row_id, url, title, st in rows:
+                new_url, new_title = clean_url(url), redact(title or "")[0]
+                if (new_url, new_title) == (url, title or ""):
+                    continue
+                new_st = normalize(page_text_for_search(new_title, new_url))
+                self.conn.execute("INSERT INTO web_visits_fts (web_visits_fts, rowid, search_text)"
+                                  " VALUES ('delete', ?, ?)", (row_id, st))
+                self.conn.execute("UPDATE web_visits SET url = ?, title = ?, search_text = ?"
+                                  " WHERE id = ?", (new_url, new_title, new_st, row_id))
+                self.conn.execute("INSERT INTO web_visits_fts (rowid, search_text) VALUES (?, ?)",
+                                  (row_id, new_st))
+                changed += 1
+        return changed
 
     def compact(self) -> None:
         """Physically remove deleted data from the file (see the data: URL bug, 11-12)."""
