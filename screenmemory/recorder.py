@@ -9,14 +9,15 @@ from pathlib import Path
 import psutil
 from PIL import Image
 
-from .capture import ChangeDetector, grab
+from .capture import ChangeDetector, grab_screen
 from .config import Config
 from .browser import BrowserWatcher, find_profiles
 from .files import FileWatcher, default_watch_roots
 from .ocr import MultiOcr
-from .privacy import is_blank, load_settings, settings_path, skip_reason
+from .privacy import (apply_mask, is_blank, load_settings, privacy_mask, settings_path,
+                      skip_reason)
 from .store import Store
-from .window import active_window
+from .window import active_window, visible_windows
 
 
 def save_image(img: Image.Image, cfg: Config, ts: float) -> str:
@@ -73,7 +74,7 @@ def record(cfg: Config, minutes: float | None = None) -> None:
     wall_start = time.monotonic()
 
     st = {"seen": 0, "kept": 0, "skipped_same": 0, "skipped_blank": 0,
-          "skipped_privacy": 0, "peak_rss": 0}
+          "skipped_privacy": 0, "masked": 0, "peak_rss": 0}
     run_id = store.start_run(time.time())
     last_saved = time.monotonic()
     last_reason = None
@@ -103,12 +104,19 @@ def record(cfg: Config, minutes: float | None = None) -> None:
                 st["skipped_privacy"] += 1
             else:
                 try:
-                    img = grab(cfg.monitor)
+                    img, ox, oy = grab_screen(cfg.monitor)
                 except Exception as e:  # e.g. UAC prompt
                     print(f"[skip] capture failed: {e}")
                     img = None
                 if img is not None:
                     st["seen"] += 1
+                    # An excluded window may still be VISIBLE behind / beside the one
+                    # in front. Black out exactly the part you can see, BEFORE OCR,
+                    # dHash and saving, so its content never reaches disk or the index.
+                    mask = privacy_mask(visible_windows(), settings, (ox, oy), img.size)
+                    if mask is not None:
+                        img = apply_mask(img, mask)
+                        st["masked"] += 1
                     if is_blank(img):
                         st["skipped_blank"] += 1
                     else:
@@ -162,7 +170,8 @@ def record(cfg: Config, minutes: float | None = None) -> None:
         print(f"\nFrames seen: {seen}, kept: {f['kept']}, skipped as unchanged: "
               f"{f['skipped_same']} ({100 * f['skipped_same'] / seen if seen else 0:.1f}%), "
               f"blank: {f['skipped_blank']}")
-        print(f"Not captured for privacy: {f['skipped_privacy']} times")
+        print(f"Not captured for privacy: {f['skipped_privacy']} times; "
+              f"partly blacked out: {f['masked']} screenshots")
         # CPU% = CPU seconds we used / wall seconds / number of cores.
         cores = psutil.cpu_count() or 1
         print(f"Ran {f['wall_sec'] / 3600:.2f} h | avg CPU "

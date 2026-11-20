@@ -41,6 +41,9 @@ the design, not an add-on:
   python -m screenmemory folders add "D:\Work"       # choose which folders are watched
   ```
 
+  When an excluded window is in front, nothing is captured. When it is only
+  *visible* (in a corner, behind another window), exactly the visible part is
+  blacked out before OCR and saving, so its content never reaches disk.
   Adding an exclusion offers to delete what was already recorded. The lists live
   in `%LOCALAPPDATA%\ScreenMemory\settings.json` (not in this repo).
 - **Forget**: `python -m screenmemory forget --app X` / `--domain Y` deletes rows,

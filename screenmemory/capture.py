@@ -15,6 +15,19 @@ def grab(monitor_index: int = 1) -> Image.Image:
         return Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
 
 
+def grab_screen(monitor_index: int = 1) -> tuple[Image.Image, int, int]:
+    """Screenshot + the monitor's top-left corner on the desktop.
+
+    Window positions from Windows are in desktop coordinates; with two screens
+    the primary one may not start at (0, 0), so we need the offset to line them up.
+    """
+    with mss.mss() as sct:
+        monitor = sct.monitors[monitor_index]
+        raw = sct.grab(monitor)
+        img = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
+        return img, monitor["left"], monitor["top"]
+
+
 class ChangeDetector:
     """Skip frames that look the same as the last frame we KEPT.
 

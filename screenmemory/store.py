@@ -115,6 +115,7 @@ CREATE TABLE IF NOT EXISTS runs (
     skipped_same    INTEGER DEFAULT 0,   -- dHash: looked the same as the last kept one
     skipped_blank   INTEGER DEFAULT 0,   -- almost one solid color
     skipped_privacy INTEGER DEFAULT 0,   -- excluded app / title / private window / lock screen
+    masked          INTEGER DEFAULT 0,   -- saved, but an excluded window was blacked out
     cpu_sec         REAL DEFAULT 0,
     wall_sec        REAL DEFAULT 0,
     peak_rss        INTEGER DEFAULT 0
@@ -211,6 +212,10 @@ class Store:
         # connections) write to the same database without "database is locked".
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.executescript(SCHEMA)
+        # Columns added after a table already existed: CREATE TABLE IF NOT EXISTS
+        # won't add them to an old table, so add them by hand.
+        if "masked" not in {r[1] for r in self.conn.execute("PRAGMA table_info(runs)")}:
+            self.conn.execute("ALTER TABLE runs ADD COLUMN masked INTEGER DEFAULT 0")
 
     def close(self) -> None:
         self.conn.close()

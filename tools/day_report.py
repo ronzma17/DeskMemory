@@ -41,7 +41,7 @@ def main() -> None:
     fev = store.conn.execute("SELECT ts, kind FROM file_events").fetchall()
     runs = store.conn.execute(
         "SELECT started, seen, kept, skipped_same, skipped_blank, skipped_privacy,"
-        " cpu_sec, wall_sec, peak_rss FROM runs").fetchall()
+        " cpu_sec, wall_sec, peak_rss, masked FROM runs").fetchall()
     store.close()
     if day:
         rows = [r for r in rows if datetime.fromtimestamp(r[1]).strftime("%Y-%m-%d") == day]
@@ -130,7 +130,8 @@ def main() -> None:
         print(f"\nRecorder runs: {len(runs)}, {wall / 3600:.1f} h")
         print(f"  frames seen {seen}, kept {kept}, same as before {same} ({pct(same, seen)}),"
               f" blank {blank}")
-        print(f"  not captured for privacy: {priv} checks")
+        print(f"  not captured for privacy: {priv} checks; partly blacked out:"
+              f" {sum(r[9] or 0 for r in runs)} screenshots")
         print(f"  avg CPU {100 * cpu / wall / cores if wall else 0:.1f}% of {cores} cores,"
               f" peak memory {max(r[8] for r in runs) / 1e6:.0f} MB")
 

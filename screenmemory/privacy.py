@@ -28,7 +28,7 @@ import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from PIL import Image, ImageStat
+from PIL import Image, ImageDraw, ImageStat
 
 SETTINGS_VERSION = 2
 
@@ -145,3 +145,39 @@ def in_folder(path: str, folders: list[str]) -> bool:
         if p == f or p.startswith(f + "\\"):
             return True
     return False
+
+
+def privacy_mask(windows, s: Settings, origin: tuple[int, int],
+                 size: tuple[int, int]) -> Image.Image | None:
+    """Which pixels of the screenshot show an excluded window? None if none do.
+
+    `windows` is top-most first (as visible_windows() returns). We paint from the
+    BOTTOM window up: each window covers what's below it, so at the end every
+    pixel belongs to the top-most window there. Pixels whose top window is
+    excluded become white (255) in the mask = "black this out".
+    If an excluded window is half hidden behind Chrome, only the visible half
+    is masked; Chrome's pixels are left alone.
+    """
+    ox, oy = origin
+    mask = Image.new("L", size, 0)
+    draw = ImageDraw.Draw(mask)
+    any_hidden = False
+    for app, title, (l, t, r, b) in reversed(windows):
+        if not app and not title:
+            continue  # invisible helper windows without a name
+        hide = skip_reason(app, title, s) is not None
+        box = (l - ox, t - oy, r - ox - 1, b - oy - 1)  # desktop -> screenshot coordinates
+        if box[2] < 0 or box[3] < 0 or box[0] >= size[0] or box[1] >= size[1]:
+            continue  # on another monitor
+        draw.rectangle(box, fill=255 if hide else 0)
+        any_hidden |= hide
+    if not any_hidden or mask.getbbox() is None:
+        return None
+    return mask
+
+
+def apply_mask(img: Image.Image, mask: Image.Image) -> Image.Image:
+    """Black out the masked pixels (returns a new image)."""
+    out = img.copy()
+    out.paste((0, 0, 0), (0, 0), mask)
+    return out

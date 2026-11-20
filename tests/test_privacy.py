@@ -152,3 +152,58 @@ def test_run_stats_saved(tmp_path):
     run = s.start_run(100)
     s.update_run(run, seen=10, kept=3, skipped_privacy=4, updated=160)
     assert s.conn.execute("SELECT seen, kept, skipped_privacy FROM runs").fetchone() == (10, 3, 4)
+
+
+# ---- blacking out excluded windows that are visible in the background ------------------
+from screenmemory.privacy import apply_mask, privacy_mask  # noqa: E402
+
+CODE = Settings(exclude_apps=["Code.exe"])
+SCREEN = (1000, 800)
+
+
+def test_no_excluded_window_no_mask():
+    wins = [("chrome.exe", "Inbox", (0, 0, 1000, 800))]
+    assert privacy_mask(wins, CODE, (0, 0), SCREEN) is None
+
+
+def test_corner_window_is_blacked_out_rest_untouched():
+    # Chrome in front (left part), VS Code peeking out at the bottom-right corner.
+    wins = [("chrome.exe", "Inbox", (0, 0, 700, 800)),        # top-most first
+            ("Code.exe", "app.py", (600, 500, 1000, 800))]
+    m = privacy_mask(wins, CODE, (0, 0), SCREEN)
+    assert m.getpixel((900, 700)) == 255   # visible part of VS Code -> black out
+    assert m.getpixel((650, 700)) == 0     # VS Code is BEHIND Chrome here -> keep Chrome
+    assert m.getpixel((100, 100)) == 0     # Chrome
+
+
+def test_excluded_window_on_top_of_others():
+    wins = [("Code.exe", "app.py", (100, 100, 300, 300)),
+            ("chrome.exe", "Inbox", (0, 0, 1000, 800))]
+    m = privacy_mask(wins, CODE, (0, 0), SCREEN)
+    assert m.getpixel((200, 200)) == 255 and m.getpixel((50, 50)) == 0
+
+
+def test_second_monitor_offset():
+    # Primary monitor starts at x=1920 on the desktop (a second screen is on its left).
+    wins = [("Code.exe", "app.py", (1920 + 10, 10, 1920 + 110, 110))]
+    m = privacy_mask(wins, CODE, (1920, 0), SCREEN)
+    assert m.getpixel((50, 50)) == 255
+    # A window that's entirely on the OTHER monitor doesn't affect this screenshot.
+    assert privacy_mask([("Code.exe", "x", (0, 0, 500, 500))], CODE, (1920, 0), SCREEN) is None
+
+
+def test_private_window_in_background_is_blacked_out_too():
+    wins = [("chrome.exe", "Inbox", (0, 0, 500, 800)),
+            ("msedge.exe", "Bank - [InPrivate] - Microsoft Edge", (500, 0, 1000, 800))]
+    m = privacy_mask(wins, EMPTY, (0, 0), SCREEN)
+    assert m.getpixel((800, 400)) == 255
+
+
+def test_apply_mask_really_removes_text():
+    img = Image.new("RGB", SCREEN, "white")
+    ImageDraw.Draw(img).text((900, 700), "SECRET", fill="black")
+    wins = [("Code.exe", "app.py", (800, 600, 1000, 800))]
+    out = apply_mask(img, privacy_mask(wins, CODE, (0, 0), SCREEN))
+    crop = out.crop((800, 600, 1000, 800))
+    assert crop.getextrema() == ((0, 0), (0, 0), (0, 0))   # all black
+    assert out.getpixel((10, 10)) == (255, 255, 255)        # rest untouched

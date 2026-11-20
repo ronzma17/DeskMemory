@@ -21,3 +21,47 @@ def active_window() -> tuple[str, str]:
     except (psutil.Error, ValueError):
         app = ""
     return app, title
+
+
+def visible_windows() -> list[tuple[str, str, tuple[int, int, int, int]]]:
+    """All windows you can see, TOP-MOST FIRST: [(process_name, title, (l, t, r, b)), ...].
+
+    EnumWindows lists top-level windows in Z-order (what's on top comes first).
+    We skip windows that are hidden, minimized, "cloaked" (Windows keeps some
+    app windows alive but invisible, e.g. on another virtual desktop), or empty.
+    """
+    try:
+        import ctypes
+        import psutil
+        import win32gui
+        import win32process
+    except ImportError:
+        return []
+
+    DWMWA_CLOAKED = 14
+    dwm = ctypes.windll.dwmapi
+    found: list = []
+    names: dict[int, str] = {}
+
+    def is_cloaked(hwnd) -> bool:
+        value = ctypes.c_int(0)
+        dwm.DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, ctypes.byref(value), ctypes.sizeof(value))
+        return value.value != 0
+
+    def callback(hwnd, _):
+        if not win32gui.IsWindowVisible(hwnd) or win32gui.IsIconic(hwnd) or is_cloaked(hwnd):
+            return True
+        l, t, r, b = win32gui.GetWindowRect(hwnd)
+        if r - l <= 0 or b - t <= 0:
+            return True
+        _, pid = win32process.GetWindowThreadProcessId(hwnd)
+        if pid not in names:
+            try:
+                names[pid] = psutil.Process(pid).name()
+            except (psutil.Error, ValueError):
+                names[pid] = ""
+        found.append((names[pid], win32gui.GetWindowText(hwnd), (l, t, r, b)))
+        return True  # keep going
+
+    win32gui.EnumWindows(callback, None)
+    return found
