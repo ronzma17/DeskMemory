@@ -206,6 +206,9 @@ def _under(path: str, folder: str) -> bool:
     return path.startswith(folder) and path[len(folder):len(folder) + 1] in ("\\", "/")
 
 
+CACHE_MB = 64  # see Store.__init__
+
+
 class Store:
     def __init__(self, db_path: Path | str, key: bytes | None = None, *,
                  allow_plain: bool = False) -> None:
@@ -226,6 +229,12 @@ class Store:
         # The key MUST be the first thing said to the database, before any read.
         if not plain:
             self.conn.execute(db_key_pragma(self.key))
+        # Keep up to 64 MB of (decrypted) pages in memory. SQLCipher's default (~8 MB)
+        # was too small: pages fell out and were decrypted again and again.
+        # Measured 2026-11-24 on a 113 MB database (tools/bench_search.py):
+        #   default 121 ms, 16 MB 77 ms, 64 MB 73 ms, 256 MB 72 ms; memory +13 MB.
+        # It's an upper limit, not a reservation: memory is only used as pages are read.
+        self.conn.execute(f"PRAGMA cache_size = -{CACHE_MB * 1024}")  # negative = KB
         # WAL lets the screen recorder and the file watcher (two threads, two
         # connections) write to the same database without "database is locked".
         self.conn.execute("PRAGMA journal_mode=WAL")
