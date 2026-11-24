@@ -69,6 +69,13 @@ def main(argv: list[str] | None = None) -> int:
     p_safe = sub.add_parser("safe", help="safe mode on/off (hide private windows, cards, keys, codes)")
     p_safe.add_argument("state", nargs="?", choices=["on", "off"])
 
+    p_clean = sub.add_parser("cleanup", help="apply the keep-for-N-days rules now (shows a preview)")
+    p_clean.add_argument("--yes", action="store_true", help="don't ask")
+
+    p_keep = sub.add_parser("keep", help="how long to keep screenshots / key screenshots / text")
+    p_keep.add_argument("what", nargs="?", choices=["screenshots", "keyframes", "text"])
+    p_keep.add_argument("days", nargs="?", type=int, help="number of days, 0 = forever")
+
     sub.add_parser("stats", help="how much has been recorded")
 
     args = parser.parse_args(argv)
@@ -175,6 +182,10 @@ def main(argv: list[str] | None = None) -> int:
             return folders_cmd(cfg, args)
         elif args.cmd == "safe":
             return safe_cmd(cfg, args)
+        elif args.cmd == "keep":
+            return keep_cmd(cfg, args)
+        elif args.cmd == "cleanup":
+            return cleanup_cmd(cfg, store, args)
         elif args.cmd == "forget":
             return forget(store, cfg, args)
         elif args.cmd == "settings":
@@ -209,7 +220,11 @@ def main(argv: list[str] | None = None) -> int:
             (n_web,) = store.conn.execute("SELECT COUNT(*) FROM web_visits").fetchone()
             print(f"Web visits:   {n_web}")
             print(f"Database:     {size_mb:.1f} MB")
-            print(f"Screenshots:  {shots_mb:.1f} MB")
+            full, key, gone = store.conn.execute(
+                "SELECT SUM(image_path LIKE '%.enc' AND image_path NOT LIKE '%.thumb.%'),"
+                " SUM(image_path LIKE '%.thumb.%'), SUM(image_path = '') FROM captures").fetchone()
+            print(f"Screenshots:  {shots_mb:.1f} MB  ({full or 0} full, {key or 0} key,"
+                  f" {gone or 0} text only)")
     finally:
         store.close()
     return 0
@@ -298,6 +313,8 @@ def exclude_cmd(store: Store, cfg: Config, args) -> int:
 def _delete_shots(store: Store, cfg: Config, ids: list[int]) -> None:
     gone = 0
     for rel in store.delete_captures(ids):
+        if not rel:  # screenshot already removed by the keep rules
+            continue
         try:
             (cfg.data_dir / rel).unlink()
             gone += 1
@@ -314,7 +331,13 @@ def show_cmd(cfg: Config, store, capture_id: int, rel_path: str) -> int:
     is deleted again after VIEW_SECONDS (the viewer has loaded it by then)."""
     import tempfile
     from .crypto import decrypt_bytes
+    if not rel_path:
+        print(f"#{capture_id}: the screenshot was deleted by the keep rules"
+              " (python -m screenmemory keep); its text is still searchable.")
+        return 0
     path = cfg.data_dir / rel_path
+    if ".thumb." in rel_path:
+        print("(a key screenshot: smaller copy kept after the full one expired)")
     if path.suffix != ".enc":
         print(path)
         if sys.platform == "win32":
@@ -337,6 +360,75 @@ def show_cmd(cfg: Config, store, capture_id: int, rel_path: str) -> int:
         tmp.unlink()
     except PermissionError:  # some viewers lock the file while open; next `show` cleans up
         print("Viewer still has the file open; it will be removed by the next `show`.")
+    return 0
+
+
+KEEP_FIELDS = {"screenshots": "keep_screenshots_days", "keyframes": "keep_keyframes_days",
+               "text": "keep_text_days"}
+
+
+def _days(n: int) -> str:
+    return "forever" if n == 0 else f"{n} days" + (f" (~{n / 365:.0f} years)" if n >= 730 else "")
+
+
+def keep_cmd(cfg: Config, args) -> int:
+    from .privacy import load_settings, save_settings
+    s = load_settings(cfg.data_dir)
+    if args.what:
+        if args.days is None or args.days < 0:
+            print("Give a number of days, 0 = forever. E.g.: python -m screenmemory keep screenshots 30")
+            return 1
+        setattr(s, KEEP_FIELDS[args.what], args.days)
+        save_settings(cfg.data_dir, s)
+    print(f"Full screenshots: {_days(s.keep_screenshots_days)}")
+    print(f"Key screenshots:  {_days(s.keep_keyframes_days)}  (at most one per window"
+          " per 10 min, 640 px wide)")
+    print(f"Text and events:  {_days(s.keep_text_days)}  (what search uses)")
+    print("Change: python -m screenmemory keep screenshots|keyframes|text DAYS")
+    return 0
+
+
+def cleanup_cmd(cfg: Config, store, args) -> int:
+    """Preview what the keep rules would delete, ask, then do it."""
+    from . import retention
+    from .privacy import load_settings
+    s = load_settings(cfg.data_dir)
+    plan = retention.make_plan(store, cfg.data_dir, s)
+    print(f"Rules: full screenshots {_days(s.keep_screenshots_days)}, key screenshots"
+          f" {_days(s.keep_keyframes_days)}, text {_days(s.keep_text_days)}\n")
+    full_old = len(plan.to_keyframe) + sum(1 for _, r in plan.to_drop if ".thumb." not in r)
+    key_old = sum(1 for _, r in plan.to_drop if ".thumb." in r)
+    print(f"Full screenshots past their time: {full_old:,}")
+    print(f"  -> kept as key screenshots:     {len(plan.to_keyframe):,}")
+    print(f"  -> deleted (text stays):        {full_old - len(plan.to_keyframe):,}")
+    print(f"Key screenshots past their time:  {key_old:,}  (deleted)")
+    print(f"Screenshots past the text limit:  {len(plan.old_captures):,}"
+          "  (deleted with their text)")
+    print(f"File / web rows past the limit:   {plan.old_events:,}")
+    after = len(plan.to_keyframe) * retention.THUMB_ESTIMATE
+    print(f"Images affected: {plan.bytes_now / 1e6:,.0f} MB -> about {after / 1e6:,.0f} MB"
+          " (estimate)")
+    if plan.empty():
+        print("\nNothing to do.")
+        store.set_meta(retention.CONFIRMED, "1")
+        return 0
+    if not args.yes:
+        print("\nThis can't be undone. Type yes to go ahead: ", end="")
+        if input().strip().lower() != "yes":
+            print("Nothing deleted.")
+            return 0
+    t0 = time.perf_counter()
+    r = retention.apply_plan(store, cfg.data_dir, plan)
+    r["events_deleted"] = retention.delete_old_events(store, s)
+    if r["captures_deleted"] or r["events_deleted"]:
+        store.compact()
+    store.set_meta(retention.CONFIRMED, "1")  # from now on `record` does this every hour
+    print(f"\nDone in {time.perf_counter() - t0:.1f} s: {r['keyframes']:,} key screenshots made"
+          f" ({r['bytes_after'] / 1e6:,.1f} MB), {r['dropped']:,} images deleted,"
+          f" {r['captures_deleted']:,} old screenshots and {r['events_deleted']:,} old rows"
+          " deleted with their text.")
+    print(f"Images: {plan.bytes_now / 1e6:,.0f} MB -> {r['bytes_after'] / 1e6:,.1f} MB")
+    print("From now on, `record` applies these rules by itself once an hour.")
     return 0
 
 

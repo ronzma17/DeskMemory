@@ -91,7 +91,8 @@ def encrypt_images(store: Store, data_dir: Path, batch: int = 200) -> tuple[int,
     A crash at any moment leaves every screenshot readable one way or the other.
     """
     rows = store.conn.execute(
-        "SELECT id, image_path FROM captures WHERE image_path NOT LIKE '%.enc'").fetchall()
+        "SELECT id, image_path FROM captures WHERE image_path NOT LIKE '%.enc'"
+        " AND image_path != ''").fetchall()
     done = missing = size = 0
     for start in range(0, len(rows), batch):
         to_delete = []

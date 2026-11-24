@@ -1,0 +1,78 @@
+import io
+
+from PIL import Image
+
+from screenmemory import retention
+from screenmemory.crypto import open_image, write_encrypted
+from screenmemory.privacy import Settings, load_settings, save_settings
+from screenmemory.store import Store
+
+KEY = bytes(range(32))
+DAY = 86400
+NOW = 1_800_000_000.0
+
+
+def shot(tmp_path, s, ts, app="excel.exe", title="Book1", text="Container CMAU1234567"):
+    rel = f"shots/d/{int(ts)}.jpg.enc"
+    (tmp_path / "shots" / "d").mkdir(parents=True, exist_ok=True)
+    buf = io.BytesIO()
+    Image.new("RGB", (1920, 1080), "white").save(buf, "JPEG")
+    write_encrypted(KEY, tmp_path / rel, buf.getvalue())
+    return s.add(ts=ts, image_path=rel, dhash="0", app=app, window_title=title,
+                 size=(1920, 1080), text=text)
+
+
+def paths(s):
+    return dict(s.conn.execute("SELECT id, image_path FROM captures"))
+
+
+def test_recent_screenshots_are_untouched(tmp_path):
+    s = Store(tmp_path / "t.db", KEY)
+    a = shot(tmp_path, s, NOW - 1 * DAY)
+    retention.run(s, tmp_path, Settings(), now=NOW)
+    assert paths(s)[a].endswith(".jpg.enc") and ".thumb." not in paths(s)[a]
+
+
+def test_old_screenshots_become_key_or_text_only(tmp_path):
+    s = Store(tmp_path / "t.db", KEY)
+    t = NOW - 10 * DAY
+    first = shot(tmp_path, s, t)                         # new window -> key screenshot
+    same = shot(tmp_path, s, t + 60)                     # same window, 1 min later -> dropped
+    later = shot(tmp_path, s, t + 11 * 60)               # same window, 11 min later -> key
+    other = shot(tmp_path, s, t + 12 * 60, app="chrome.exe", title="Gmail")  # new window -> key
+    back = shot(tmp_path, s, t + 13 * 60)                # switched back, 2 min after -> dropped
+    r = retention.run(s, tmp_path, Settings(), now=NOW)
+    p = paths(s)
+    assert ".thumb." in p[first] and ".thumb." in p[later] and ".thumb." in p[other]
+    assert p[same] == "" and p[back] == ""
+    assert r["keyframes"] == 3 and r["dropped"] == 2
+    assert open_image(KEY, tmp_path / p[first]).width == retention.THUMB_WIDTH
+    assert len(list((tmp_path / "shots").rglob("*.jpg.enc"))) == 3   # only the 3 small ones
+    assert s.search("CMAU1234567")                       # text is still searchable
+
+
+def test_key_screenshots_and_text_expire_too(tmp_path):
+    s = Store(tmp_path / "t.db", KEY)
+    old_key = shot(tmp_path, s, NOW - 400 * DAY)
+    ancient = shot(tmp_path, s, NOW - 2000 * DAY, text="Ancient invoice AIC0001")
+    retention.run(s, tmp_path, Settings(), now=NOW)           # first pass: become key shots
+    retention.run(s, tmp_path, Settings(), now=NOW)           # (old_key is > 365 days)
+    p = paths(s)
+    assert p[old_key] == ""
+    assert ancient not in p and not s.search("AIC0001")       # past 5 years: gone entirely
+    assert not list((tmp_path / "shots").rglob("*.enc"))
+
+
+def test_zero_means_forever(tmp_path):
+    s = Store(tmp_path / "t.db", KEY)
+    a = shot(tmp_path, s, NOW - 3000 * DAY)
+    keep_all = Settings(keep_screenshots_days=0, keep_keyframes_days=0, keep_text_days=0)
+    assert retention.make_plan(s, tmp_path, keep_all, now=NOW).empty()
+    retention.run(s, tmp_path, keep_all, now=NOW)
+    assert paths(s)[a].endswith(".jpg.enc")
+
+
+def test_keep_settings_saved(tmp_path):
+    save_settings(tmp_path, Settings(keep_screenshots_days=30, keep_text_days=0))
+    s = load_settings(tmp_path)
+    assert (s.keep_screenshots_days, s.keep_keyframes_days, s.keep_text_days) == (30, 365, 0)

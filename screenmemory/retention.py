@@ -1,0 +1,181 @@
+"""Forget on a schedule (week 4, step 2). Three layers, decided 11-06:
+
+    full screenshots   keep_screenshots_days  (default 7)    ~230 KB each
+    key screenshots    keep_keyframes_days    (default 365)  ~25 KB each, smaller picture
+    text and events    keep_text_days         (default 5 y)  search keeps working
+
+When a full screenshot gets old, it becomes ONE of two things:
+* a KEY screenshot (shrunk to 640 px wide) if that window (program + title) has
+  no key screenshot in the 10 minutes before it - so the first one of every
+  window, then at most one per 10 minutes, however often you switch back;
+* nothing (image deleted, image_path = '') otherwise. Its text stays searchable.
+
+So years later you still see roughly what each window looked like, for about a
+tenth of the disk. Older than keep_text_days, everything about it is deleted.
+
+Deletion can't be undone, so the recorder only cleans up automatically after
+you've run `python -m screenmemory cleanup` once yourself (it shows a preview).
+"""
+from __future__ import annotations
+
+import io
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .crypto import decrypt_bytes, write_encrypted
+
+DAY = 86400
+KEYFRAME_EVERY = 10 * 60     # seconds: at most one key screenshot per window per 10 min
+THUMB_WIDTH = 640
+THUMB_QUALITY = 60
+THUMB_ESTIMATE = 30_000     # bytes, rough size of one key screenshot (for the preview)
+CONFIRMED = "retention_confirmed"  # meta key: the user ran `cleanup` once
+
+
+@dataclass
+class Plan:
+    to_keyframe: list[tuple[int, str]] = field(default_factory=list)   # (id, path)
+    to_drop: list[tuple[int, str]] = field(default_factory=list)       # full or key image
+    old_captures: list[int] = field(default_factory=list)              # text too old
+    old_events: int = 0                                                # file + web rows
+    bytes_now: int = 0                                                 # images affected
+
+    def empty(self) -> bool:
+        return not (self.to_keyframe or self.to_drop or self.old_captures or self.old_events)
+
+
+def is_keyframe_path(rel: str) -> bool:
+    return ".thumb." in rel
+
+
+def make_plan(store, data_dir: Path, s, now: float | None = None) -> Plan:
+    now = now or time.time()
+    plan = Plan()
+
+    def size(rel: str) -> int:
+        try:
+            return (data_dir / rel).stat().st_size
+        except OSError:
+            return 0
+
+    # 1. Full screenshots past their time: key screenshot or nothing.
+    if s.keep_screenshots_days:
+        cutoff = now - s.keep_screenshots_days * DAY
+        last_key: dict[tuple, float] = {}   # (app, title) -> ts of its last key screenshot
+        for cid, ts, rel, app, title in store.conn.execute(
+                "SELECT id, ts, image_path, app, window_title FROM captures "
+                "WHERE ts < ? AND image_path != '' ORDER BY ts", (cutoff,)):
+            win = (app, title)
+            if is_keyframe_path(rel):
+                last_key[win] = ts
+                continue
+            # One per window per 10 minutes. A window seen for the first time has none
+            # yet, so it always gets one. Switching back and forth (Outlook <-> Excel)
+            # does NOT make new ones: the first rule did, and kept 54% (real data, 11-24).
+            if ts - last_key.get(win, -1e18) >= KEYFRAME_EVERY:
+                plan.to_keyframe.append((cid, rel))
+                last_key[win] = ts
+            else:
+                plan.to_drop.append((cid, rel))
+            plan.bytes_now += size(rel)
+
+    # 2. Key screenshots past their time: gone.
+    if s.keep_keyframes_days:
+        cutoff = now - s.keep_keyframes_days * DAY
+        for cid, rel in store.conn.execute(
+                "SELECT id, image_path FROM captures WHERE ts < ? AND image_path LIKE '%.thumb.%'",
+                (cutoff,)):
+            plan.to_drop.append((cid, rel))
+            plan.bytes_now += size(rel)
+
+    # 3. Text and events past their time: everything about them.
+    if s.keep_text_days:
+        cutoff = now - s.keep_text_days * DAY
+        plan.old_captures = [i for (i,) in store.conn.execute(
+            "SELECT id FROM captures WHERE ts < ?", (cutoff,))]
+        for table in ("file_events", "web_visits", "web_downloads"):
+            plan.old_events += store.conn.execute(
+                f"SELECT COUNT(*) FROM {table} WHERE ts < ?", (cutoff,)).fetchone()[0]
+    return plan
+
+
+def make_keyframe(key: bytes, src: Path) -> tuple[Path, int]:
+    """Shrink an encrypted screenshot into an encrypted key screenshot. (new path, bytes)"""
+    from PIL import Image
+    img = Image.open(io.BytesIO(decrypt_bytes(key, src.read_bytes())))
+    if img.width > THUMB_WIDTH:
+        img = img.resize((THUMB_WIDTH, round(img.height * THUMB_WIDTH / img.width)),
+                         Image.LANCZOS)
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, "JPEG", quality=THUMB_QUALITY)
+    dst = src.with_name(src.name.replace(".jpg", ".thumb.jpg", 1))
+    write_encrypted(key, dst, buf.getvalue())
+    return dst, dst.stat().st_size
+
+
+def apply_plan(store, data_dir: Path, plan: Plan) -> dict:
+    """Carry out a plan. Same crash-safe order as encrypt_existing: new file first,
+    then the database points at it, THEN the old file is deleted."""
+    made = freed_files = 0
+    bytes_after = 0
+    for cid, rel in plan.to_keyframe:
+        src = data_dir / rel
+        if not src.exists():
+            store.conn.execute("UPDATE captures SET image_path = '' WHERE id = ?", (cid,))
+            continue
+        if rel.endswith(".enc"):
+            dst, n = make_keyframe(store.key, src)
+            store.conn.execute("UPDATE captures SET image_path = ? WHERE id = ?",
+                               (str(dst.relative_to(data_dir)), cid))
+            store.conn.commit()
+            bytes_after += n
+            made += 1
+        else:  # an old unencrypted .jpg (shouldn't exist after encrypt_existing): just drop
+            store.conn.execute("UPDATE captures SET image_path = '' WHERE id = ?", (cid,))
+            store.conn.commit()
+        src.unlink(missing_ok=True)
+    for cid, rel in plan.to_drop:
+        store.conn.execute("UPDATE captures SET image_path = '' WHERE id = ?", (cid,))
+        store.conn.commit()
+        (data_dir / rel).unlink(missing_ok=True)
+        freed_files += 1
+    texts = 0
+    if plan.old_captures:
+        for rel in store.delete_captures(plan.old_captures):
+            if rel:
+                (data_dir / rel).unlink(missing_ok=True)
+        texts = len(plan.old_captures)
+    store.conn.commit()
+    _remove_empty_day_folders(data_dir / "shots")
+    return {"keyframes": made, "dropped": freed_files, "captures_deleted": texts,
+            "bytes_before": plan.bytes_now, "bytes_after": bytes_after}
+
+
+def delete_old_events(store, s, now: float | None = None) -> int:
+    if not s.keep_text_days:
+        return 0
+    cutoff = (now or time.time()) - s.keep_text_days * DAY
+    n = 0
+    with store.conn:
+        for table in ("file_events", "web_visits", "web_downloads"):
+            n += store.conn.execute(f"DELETE FROM {table} WHERE ts < ?", (cutoff,)).rowcount
+    return n
+
+
+def _remove_empty_day_folders(shots: Path) -> None:
+    if not shots.exists():
+        return
+    for d in shots.iterdir():
+        if d.is_dir() and not any(d.iterdir()):
+            d.rmdir()
+
+
+def run(store, data_dir: Path, s, now: float | None = None) -> dict:
+    """Plan + apply + old events, and compact if text was deleted."""
+    plan = make_plan(store, data_dir, s, now)
+    result = apply_plan(store, data_dir, plan)
+    result["events_deleted"] = delete_old_events(store, s, now)
+    if result["captures_deleted"] or result["events_deleted"]:
+        store.compact()  # deleted text must really leave the file (see the 11-12 bug)
+    return result

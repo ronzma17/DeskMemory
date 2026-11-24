@@ -52,6 +52,10 @@ class Settings:
     exclude_folders: list[str] = field(default_factory=list)
     watch_folders: list[str] = field(default_factory=list)
     safe_mode: bool = False  # see the top of this file
+    # How long to keep things (days; 0 = forever). See retention.py. Decided 11-06:
+    keep_screenshots_days: int = 7     # full screenshots
+    keep_keyframes_days: int = 365     # small "key" screenshots after that
+    keep_text_days: int = 1825         # text, file activity, browser history (5 years)
 
 
 # What `exclude <kind>` maps to.
@@ -62,6 +66,8 @@ HELP = {
     "_help": "ScreenMemory settings. Easiest to change with `python -m screenmemory exclude ...`"
              " and `python -m screenmemory folders ...`. A running `record` notices changes"
              " right away.",
+    "_keep": "keep_*_days: how long screenshots / key screenshots / text are kept (0 = forever)."
+             " Change with: python -m screenmemory keep",
     "_safe_mode": "true = safe mode: skip private browser windows and password managers,"
                   " hide card numbers / keys / codes. Switch: python -m screenmemory safe on|off",
 }
@@ -99,6 +105,9 @@ def load_settings(data_dir: Path) -> Settings:
     known = {k: [str(x) for x in data[k]] for k in defaults if isinstance(data.get(k), list)}
     if isinstance(data.get("safe_mode"), bool):
         known["safe_mode"] = data["safe_mode"]
+    for k in ("keep_screenshots_days", "keep_keyframes_days", "keep_text_days"):
+        if isinstance(data.get(k), int) and not isinstance(data.get(k), bool) and data[k] >= 0:
+            known[k] = data[k]
     return Settings(**{**defaults, **known})
 
 

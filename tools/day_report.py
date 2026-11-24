@@ -58,7 +58,7 @@ def main() -> None:
     img_bytes = 0
     for r in rows:
         p = cfg.data_dir / r[2]
-        if p.exists():
+        if r[2] and p.exists():  # '' = screenshot removed by the keep rules
             img_bytes += p.stat().st_size
     db_bytes = cfg.db_path.stat().st_size if cfg.db_path.exists() else 0
     print(f"Screenshots:      {img_bytes / 1e6:.0f} MB  ({img_bytes / len(rows) / 1e3:.0f} KB each)")

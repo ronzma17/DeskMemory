@@ -86,7 +86,23 @@ the design, not an add-on:
   `show` decrypts into a temporary copy that is deleted again after 15 seconds.
   Upgrading from an older version: stop `record`, then run
   `python tools/encrypt_existing.py` once.
-- Planned: automatic deletion after N days, and a key backup.
+- **Forgets on a schedule** (you choose; 0 = forever):
+
+  | | default |
+  |---|---|
+  | full screenshots | 7 days |
+  | key screenshots (first of each window, then one per 10 min, 640 px wide) | 1 year |
+  | text, file activity, browser history (what search uses) | 5 years |
+
+  ```powershell
+  python -m screenmemory keep                     # show the rules
+  python -m screenmemory keep screenshots 30      # change one
+  python -m screenmemory cleanup                  # preview, then apply now
+  ```
+
+  Nothing is deleted automatically until you have run `cleanup` once yourself;
+  after that `record` applies the rules every hour.
+- Planned: a key backup.
 
 ## How it works
 
@@ -142,7 +158,8 @@ python -m pytest
 - [x] Week 2: line de-duplication, file activity (`where`), browser history (`web`)
 - [x] Week 3: privacy layer: normal/safe mode, exclusions, redaction of secrets,
       encryption (SQLCipher + DPAPI)
-- [ ] Week 4: auto-expiry, tray icon with pause
+- [ ] Week 4: faster encrypted search (page cache), auto-expiry with key screenshots,
+      tray icon with pause, key backup
 - [ ] Week 5: local web UI (127.0.0.1 only) and questions with sources
 - [ ] Week 6: measurements, demo video
 - [ ] Later: semantic search, natural-language questions

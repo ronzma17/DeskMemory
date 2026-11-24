@@ -18,6 +18,7 @@ from .ocr import MultiOcr
 from .privacy import (apply_mask, is_blank, load_settings, privacy_mask, settings_path,
                       skip_reason)
 from .redact import redact, sensitive_boxes
+from . import retention
 from .crypto import write_encrypted
 from .store import Store
 from .window import active_window, visible_windows
@@ -40,6 +41,7 @@ def save_image(img: Image.Image, cfg: Config, ts: float, key: bytes) -> str:
 
 
 STATS_EVERY_SEC = 60
+CLEANUP_EVERY_SEC = 3600
 
 
 def mode_line(s) -> str:
@@ -97,6 +99,10 @@ def record(cfg: Config, minutes: float | None = None) -> None:
     last_reason = None
     settings_file = settings_path(cfg.data_dir)
     settings_mtime = settings_file.stat().st_mtime
+    next_cleanup = time.monotonic()  # keep rules: right away, then once an hour
+    if store.get_meta(retention.CONFIRMED) != "1":
+        print("Keep rules are OFF until you run `python -m screenmemory cleanup` once"
+              " (it shows what it would delete first).")
 
     def save_stats() -> dict:
         cpu = me.cpu_times()
@@ -171,6 +177,17 @@ def record(cfg: Config, minutes: float | None = None) -> None:
             if time.monotonic() - last_saved >= STATS_EVERY_SEC:
                 save_stats()
                 last_saved = time.monotonic()
+            if time.monotonic() >= next_cleanup:
+                next_cleanup = time.monotonic() + CLEANUP_EVERY_SEC
+                if store.get_meta(retention.CONFIRMED) == "1":
+                    try:
+                        r = retention.run(store, cfg.data_dir, settings)
+                        if r["keyframes"] or r["dropped"] or r["captures_deleted"]:
+                            print(f"[keep] {r['keyframes']} key screenshots made,"
+                                  f" {r['dropped']} images and {r['captures_deleted']}"
+                                  " old screenshots removed")
+                    except Exception as e:  # never stop recording because of cleanup
+                        print(f"[keep] cleanup failed, will retry in an hour: {e}")
             # Settings changed (`safe on`, `exclude app ...` in another window)? Re-read
             # right away: one file-time check per frame costs nothing.
             try:
