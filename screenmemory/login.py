@@ -1,0 +1,146 @@
+"""Sign in with Google, to use the ScreenMemory relay without any key (week 5, step 4).
+
+    python -m screenmemory ai login https://relay.example.com
+
+What happens (the standard way for desktop apps, "OAuth for installed apps"):
+
+ 1. Ask the relay for its Google client id (GET /v1/config).
+ 2. Start a tiny web server on 127.0.0.1:<random port> and open the browser at
+    Google's sign-in page. Google sends the browser back to that local address
+    with a one-time CODE.
+ 3. Swap the code for an ID TOKEN at Google: a signed statement "this is
+    someone@gmail.com, signed by Google, meant for this app".
+ 4. Give the ID token to the relay. The relay checks it with Google and hands back
+    its own token (the one `ai relay` used to need pasting).
+
+Two protections from the standard:
+* PKCE: we make a random secret (verifier) and send Google only its hash. When
+  swapping the code we show the secret itself. Another program that catches the
+  code can't use it without the secret.
+* state: a random value we check on the way back, so a page can't feed us a
+  code we never asked for.
+We only ask for "openid email": your email address, nothing from Gmail or Drive.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import secrets
+import threading
+import urllib.parse
+import urllib.request
+import webbrowser
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+TOKEN_URL = "https://oauth2.googleapis.com/token"
+
+
+class LoginError(RuntimeError):
+    pass
+
+
+def _b64(b: bytes) -> str:
+    return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+
+def pkce_pair() -> tuple[str, str]:
+    verifier = _b64(secrets.token_bytes(32))
+    challenge = _b64(hashlib.sha256(verifier.encode()).digest())
+    return verifier, challenge
+
+
+def _json(url: str, data: dict | None = None, timeout: float = 30) -> dict:
+    body = urllib.parse.urlencode(data).encode() if data is not None else None
+    req = urllib.request.Request(url, data=body)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        raise LoginError(f"{url.split('/')[2]} said {e.code}: {e.read().decode(errors='replace')[:200]}") from None
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        raise LoginError(f"can't reach {url.split('/')[2]}: {e}") from None
+
+
+def wait_for_code(port_holder: list, state: str, timeout: float = 180) -> str:
+    """Serve ONE request on 127.0.0.1: the browser coming back from Google."""
+    result: dict = {}
+
+    class Back(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):  # noqa: N802
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            ok = q.get("state", [""])[0] == state and "code" in q
+            result.update(code=q.get("code", [""])[0] if ok else "",
+                          error=q.get("error", [""])[0] or ("" if ok else "state mismatch"))
+            page = ("<h2>Signed in. You can close this tab.</h2>" if ok
+                    else "<h2>Sign-in failed. Go back to ScreenMemory.</h2>")
+            body = f"<!doctype html><meta charset=utf-8><body style='font-family:sans-serif'>{page}".encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = HTTPServer(("127.0.0.1", 0), Back)   # port 0 = any free port
+    port_holder.append(server.server_address[1])
+    server.timeout = timeout
+    server.handle_request()                       # exactly one request, then stop
+    server.server_close()
+    if not result.get("code"):
+        raise LoginError(f"sign-in didn't finish ({result.get('error') or 'timed out'})")
+    return result["code"]
+
+
+def google_id_token(client_id: str, client_secret: str, open_browser=webbrowser.open) -> str:
+    verifier, challenge = pkce_pair()
+    state = secrets.token_urlsafe(16)
+    port: list = []
+    code_box: dict = {}
+
+    def waiter():
+        try:
+            code_box["code"] = wait_for_code(port, state)
+        except LoginError as e:
+            code_box["error"] = str(e)
+    t = threading.Thread(target=waiter, daemon=True)
+    t.start()
+    while not port:   # wait until the local server has its port
+        threading.Event().wait(0.01)
+    redirect = f"http://127.0.0.1:{port[0]}"
+    url = AUTH_URL + "?" + urllib.parse.urlencode({
+        "client_id": client_id, "redirect_uri": redirect, "response_type": "code",
+        "scope": "openid email", "code_challenge": challenge,
+        "code_challenge_method": "S256", "state": state, "prompt": "select_account"})
+    open_browser(url)
+    t.join()
+    if "error" in code_box:
+        raise LoginError(code_box["error"])
+    tok = _json(TOKEN_URL, {"code": code_box["code"], "client_id": client_id,
+                            "client_secret": client_secret, "redirect_uri": redirect,
+                            "grant_type": "authorization_code", "code_verifier": verifier})
+    if "id_token" not in tok:
+        raise LoginError("Google returned no ID token")
+    return tok["id_token"]
+
+
+def login_to_relay(relay_url: str, open_browser=webbrowser.open) -> dict:
+    """The whole sign-in. Returns {"token": ..., "user": ...} from the relay."""
+    relay_url = relay_url.rstrip("/")
+    cfg = _json(f"{relay_url}/v1/config")
+    if not cfg.get("google_client_id"):
+        raise LoginError("this server doesn't offer Google sign-in")
+    id_token = google_id_token(cfg["google_client_id"], cfg.get("google_client_secret", ""),
+                               open_browser)
+    req = urllib.request.Request(f"{relay_url}/v1/login/google",
+                                 data=json.dumps({"id_token": id_token}).encode(),
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        raise LoginError(f"server refused the sign-in ({e.code}): "
+                         f"{e.read().decode(errors='replace')[:200]}") from None

@@ -1,0 +1,4 @@
+# Only for the relay SERVER (not needed on users' PCs)
+fastapi>=0.110
+uvicorn>=0.29
+google-cloud-firestore>=2.16   # usage counts on Cloud Run (USAGE_BACKEND=firestore)

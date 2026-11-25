@@ -92,6 +92,13 @@ def main(argv: list[str] | None = None) -> int:
     p_imp = sub.add_parser("import", help="restore a backup file on this PC (needs the recovery code)")
     p_imp.add_argument("path")
 
+    p_ai = sub.add_parser("ai", help="set up questions to an AI: setup / on / off / model NAME")
+    p_ai.add_argument("action", nargs="?", choices=["setup", "on", "off", "model", "login", "relay", "direct"])
+    p_ai.add_argument("name", nargs="?")
+
+    p_ask = sub.add_parser("ask", help='ask a question, e.g. ask "which booking was the big cargo?"')
+    p_ask.add_argument("question", nargs="+")
+
     p_ui = sub.add_parser("ui", help="search and browse in your web browser (local only)")
     p_ui.add_argument("--no-browser", action="store_true", help="just print the link")
 
@@ -101,6 +108,9 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     cfg = Config()
+
+    if args.cmd == "ai":
+        return ai_cmd(cfg, args)
 
     if args.cmd == "ui":
         from .web import run_ui
@@ -220,6 +230,8 @@ def main(argv: list[str] | None = None) -> int:
             return safe_cmd(cfg, args)
         elif args.cmd == "keep":
             return keep_cmd(cfg, args)
+        elif args.cmd == "ask":
+            return ask_cmd(cfg, store, " ".join(args.question))
         elif args.cmd == "cleanup":
             return cleanup_cmd(cfg, store, args)
         elif args.cmd == "forget":
@@ -529,6 +541,181 @@ def autobackup_cmd(cfg: Config, args) -> int:
     print("Last one: " + (f"{datetime.fromtimestamp(float(last)):%Y-%m-%d %H:%M}" if last
                           else "not yet (record / the tray makes one within the hour)"))
     print("Done by `record` / the tray while running. Now: python -m screenmemory autobackup now")
+    return 0
+
+
+AI_NOTICE = """Questions to an AI - please read:
+  When you ask a question, the question and the lines of text our LOCAL search finds
+  for it (a few dozen lines, sometimes the full text of a few screens) are sent to
+  {who}. Screenshots are not sent. Card numbers, keys/passwords and verification
+  codes are replaced before anything leaves. After each answer you can see exactly
+  what was sent.
+  {terms}
+  Your screens can include other people's information (customers, colleagues).
+  Turn this on only if that's OK for you - and for them."""
+
+GEMINI_TERMS = ("With Gemini's FREE tier, Google may use what you send to improve its"
+                " products, and human reviewers may read it. With billing enabled it doesn't.")
+
+
+def ai_cmd(cfg: Config, args) -> int:
+    from . import ask
+    from .privacy import load_settings, save_settings
+    s = load_settings(cfg.data_dir)
+    if args.action == "setup":
+        import getpass
+        key = getpass.getpass("Paste your Gemini API key (hidden while you type): ").strip()
+        if not key:
+            print("Nothing pasted.")
+            return 1
+        prov = ask.GeminiProvider(key, "")
+        try:
+            models = prov.list_models()
+        except ask.ProviderError as e:
+            print(e)
+            return 1
+        cands = (ask.flash_candidates(models) or ["gemini-flash-latest"])[:8]
+        print(f"Your key can use {len(models)} models. Trying the newest Flash models,"
+              " the first that answers within 25 s wins:")
+        prov.timeout = 25
+        for m in cands:
+            prov.model = m
+            t0 = time.perf_counter()
+            try:
+                prov.step("Reply with the single word OK.",
+                          [{"role": "user", "parts": [{"text": "ping"}]}], None, retries=0)
+            except ask.ProviderError as e:
+                print(f"  {m}: no - {str(e)[:110]}")
+                continue
+            print(f"  {m}: works ({time.perf_counter() - t0:.1f} s)")
+            ask.save_ai_key(cfg.data_dir, key)
+            s.ai_model = m
+            save_settings(cfg.data_dir, s)
+            print("Key saved (encrypted with your Windows account). Turn questions on with:"
+                  "  python -m screenmemory ai on")
+            return 0
+        print("None of them answered. Try again in a minute (free tier limits), or"
+              " pick one: python -m screenmemory ai model NAME")
+        ask.save_ai_key(cfg.data_dir, key)
+        return 1
+    if args.action == "login":
+        # Sign in with Google: the browser opens, you pick your account, done.
+        from .login import LoginError, login_to_relay
+        url = (args.name or s.ai_relay_url or "").rstrip("/")
+        if not url:
+            print("Which server? e.g. python -m screenmemory ai login http://127.0.0.1:8080")
+            return 1
+        print("Opening Google sign-in in your browser (only your email address is shared)...")
+        try:
+            r = login_to_relay(url)
+        except LoginError as e:
+            print(e)
+            return 1
+        ask.save_relay_token(cfg.data_dir, r["token"])
+        info = ask.RelayProvider(url, r["token"]).me()
+        s.ai_provider, s.ai_relay_url = "relay", url
+        s.ai_model = (info.get("models") or [""])[0]
+        save_settings(cfg.data_dir, s)
+        print(f"Signed in as {r['user']}: {info['used_today']}/{info['daily_limit']} used today.")
+    elif args.action == "relay":
+        # Use OUR server instead of your own key (server/relay.py).
+        import getpass
+        url = (args.name or s.ai_relay_url or "").rstrip("/")
+        if not url:
+            print("Which server? e.g. python -m screenmemory ai relay http://127.0.0.1:8080")
+            return 1
+        token = getpass.getpass("Paste your sign-in token (hidden while you type): ").strip()
+        prov = ask.RelayProvider(url, token)
+        try:
+            info = prov.me()
+        except ask.ProviderError as e:
+            print(e)
+            return 1
+        ask.save_relay_token(cfg.data_dir, token)
+        s.ai_provider, s.ai_relay_url = "relay", url
+        s.ai_model = (info.get("models") or [""])[0]
+        save_settings(cfg.data_dir, s)
+        print(f"Signed in as {info['user']}: {info['used_today']}/{info['daily_limit']} used today,"
+              f" model {s.ai_model}")
+    elif args.action == "direct":
+        s.ai_provider = "gemini"
+        save_settings(cfg.data_dir, s)
+    elif args.action == "model":
+        if not args.name:
+            print("Which? e.g. python -m screenmemory ai model gemini-3.5-flash-lite")
+            return 1
+        s.ai_model = args.name
+        save_settings(cfg.data_dir, s)
+    elif args.action == "on":
+        if s.ai_provider == "relay":
+            print(AI_NOTICE.format(
+                who=f"the ScreenMemory server ({s.ai_relay_url}), which passes it to Google"
+                    f" Gemini ({s.ai_model or 'model not set'})",
+                terms="The server keeps no copy: it only counts how many requests you made."))
+        else:
+            print(AI_NOTICE.format(who=f"Google Gemini ({s.ai_model or 'model not set'})",
+                                   terms=GEMINI_TERMS))
+        if input("\nType yes to turn questions on: ").strip().lower() != "yes":
+            print("Still off.")
+            return 0
+        s.ai_enabled = True
+        save_settings(cfg.data_dir, s)
+    elif args.action == "off":
+        s.ai_enabled = False
+        save_settings(cfg.data_dir, s)
+    relay = s.ai_provider == "relay"
+    has_key = ask.load_ai_key(cfg.data_dir, ask.RELAY_TOKEN_FILE if relay else ask.AI_KEY_FILE) is not None
+    via = f"server {s.ai_relay_url}" if relay else "your own Gemini key"
+    print(f"Questions: {'ON' if s.ai_enabled else 'OFF'} | via {via} |"
+          f" {'signed in' if relay and has_key else ('key saved' if has_key else 'not set up')}"
+          f" | model: {s.ai_model or '-'}")
+    if not has_key:
+        print("Set up: python -m screenmemory ai setup")
+    elif not s.ai_enabled:
+        print("Turn on: python -m screenmemory ai on")
+    return 0
+
+
+def make_asker(cfg: Config, store, on_progress=None):
+    """An Asker ready to use, or a message saying what's missing."""
+    from . import ask
+    from .privacy import load_settings
+    s = load_settings(cfg.data_dir)
+    if s.ai_provider == "relay":
+        token = ask.load_ai_key(cfg.data_dir, ask.RELAY_TOKEN_FILE)
+        if s.ai_enabled and token and s.ai_relay_url:
+            return ask.Asker(store, ask.RelayProvider(s.ai_relay_url, token, s.ai_model),
+                             on_progress), ""
+    else:
+        key = ask.load_ai_key(cfg.data_dir)
+        if s.ai_enabled and key and s.ai_model:
+            return ask.Asker(store, ask.GeminiProvider(key, s.ai_model), on_progress), ""
+    return None, ("Questions are off. Set up with `python -m screenmemory ai setup` (your key)"
+                  " or `ai relay URL` (our server), then `python -m screenmemory ai on`.")
+
+
+def ask_cmd(cfg: Config, store, question: str) -> int:
+    from .ask import ProviderError
+    asker, why = make_asker(cfg, store, on_progress=lambda t: print(t, flush=True))
+    if not asker:
+        print(why)
+        return 1
+    print(f"Model: {asker.provider.model}  (Ctrl+C to stop)")
+    t0 = time.perf_counter()
+    try:
+        a = asker.ask(question)
+    except ProviderError as e:
+        print(e)
+        return 1
+    print("\n" + (a.text or "(no answer)"))
+    if a.sources:
+        print("\nSources: " + ", ".join(f"#{i}" for i in a.sources)
+              + "   (python -m screenmemory show ID, or open them in the ui)")
+    sent = sum(len(x["text"]) for x in a.sent)
+    print(f"\n{time.perf_counter() - t0:.1f} s, {a.steps} step(s); sent {sent:,} characters"
+          f" in {len(a.sent)} piece(s):")
+    for x in a.sent:
+        print(f"  - {x['what'][:80]}  ({len(x['text']):,} chars)")
     return 0
 
 

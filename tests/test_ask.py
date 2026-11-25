@@ -1,0 +1,161 @@
+import json
+
+from screenmemory.ask import Asker, flash_candidates
+from screenmemory.store import Store
+
+KEY = bytes(range(32))
+
+
+class FakeGemini:
+    """Plays the AI: first searches, then reads a screen, then answers with a citation."""
+
+    def __init__(self):
+        self.seen = []
+
+    def step(self, system, contents, tools, **kw):
+        self.seen.append(json.loads(json.dumps(contents)))
+        n = sum(1 for c in contents if c["role"] == "model")
+        if n == 0:
+            return {"role": "model", "parts": [
+                {"functionCall": {"name": "search_screen", "args": {"query": "flat rack"}},
+                 "thoughtSignature": "SIG-A"},
+                {"functionCall": {"name": "search_screen", "args": {"query": "大件"}}}]}
+        if n == 1:
+            last = contents[-1]["parts"][0]["functionResponse"]["response"]["result"]
+            cid = json.loads(last)["results"][0]["id"]
+            return {"role": "model", "parts": [
+                {"functionCall": {"name": "read_screen", "args": {"id": cid}}, "thoughtSignature": "SIG-B"}]}
+        cid = json.loads(contents[-1]["parts"][0]["functionResponse"]["response"]["result"])["id"]
+        return {"role": "model", "parts": [{"text": f"It's TGHU8841230, a flat rack of 28,500 KG [#{cid}]."}]}
+
+
+def test_ask_loop_tools_citations_and_what_was_sent(tmp_path):
+    s = Store(tmp_path / "t.db", KEY)
+    s.add(ts=1.0, image_path="", dhash="0", app="excel.exe", window_title="Open shipments",
+          size=(1, 1), text="NB2611-027 TGHU8841230 40FR 28,500")
+    big = s.add(ts=2.0, image_path="", dhash="1", app="outlook.exe", window_title="RE: Machine",
+                size=(1, 1), text="must go on a FLAT RACK, over-width\ncard 4111 1111 1111 1111")
+    fake = FakeGemini()
+    a = Asker(s, fake).ask("有一单好像是很大件的？")
+    assert a.sources == [big] and "TGHU8841230" in a.text and a.steps == 3
+    # the model's turns go back exactly as received, signatures included
+    assert fake.seen[2][1]["parts"][0]["thoughtSignature"] == "SIG-A"
+    # what left the computer is listed, and it was redacted
+    whats = [x["what"] for x in a.sent]
+    assert whats[0] == "question" and any(w.startswith("read_screen") for w in whats)
+    blob = json.dumps(a.sent)
+    assert "4111 1111 1111 1111" not in blob and "[CARD]" in blob
+
+
+def test_picks_newest_plain_flash_first():
+    models = ["gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.1-flash-image",
+              "gemini-3.6-flash", "gemini-2.5-pro", "gemini-3.1-flash-live-preview", "text-embedding-004"]
+    assert flash_candidates(models)[:3] == ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]
+
+
+def test_timeouts_and_busy_models_become_clear_errors(monkeypatch):
+    import urllib.request
+
+    import pytest
+
+    from screenmemory import ask
+    calls = []
+
+    def slow(*a, **k):
+        calls.append(1)
+        raise TimeoutError("The read operation timed out")
+    monkeypatch.setattr(urllib.request, "urlopen", slow)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    p = ask.GeminiProvider("k", "gemini-3.7-flash", timeout=1)
+    p.fallbacks = []                # no other model to switch to in this test
+    with pytest.raises(ask.ProviderError) as e:
+        p.step("s", [{"role": "user", "parts": [{"text": "hi"}]}], None)
+    assert e.value.code == 504 and "didn't answer" in str(e.value)
+    assert len(calls) == 3          # tried, then retried twice before giving up
+
+
+def test_busy_model_switches_to_another(monkeypatch):
+    import io
+    import urllib.error
+    import urllib.request
+
+    from screenmemory import ask
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    used = []
+
+    def fake(req, timeout=0):
+        url = req.full_url
+        if url.endswith("/models?pageSize=200"):
+            body = {"models": [{"name": f"models/{m}", "supportedGenerationMethods": ["generateContent"]}
+                               for m in ("gemini-3.8-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash-lite", "gemini-3.6-flash")]}
+            return io.BytesIO(json.dumps(body).encode())
+        model = url.split("/models/")[1].split(":")[0]
+        used.append(model)
+        if model == "gemini-3.8-flash":
+            raise urllib.error.HTTPError(url, 503, "busy", {}, io.BytesIO(b'{"error":{"message":"high demand"}}'))
+        return io.BytesIO(json.dumps({"candidates": [{"content": {"role": "model",
+                                      "parts": [{"text": "ok"}]}}]}).encode())
+
+    class Ctx(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=0: Ctx(fake(req, timeout).getvalue()))
+    p = ask.GeminiProvider("k", "gemini-3.8-flash")
+    switched = []
+    p.on_switch = lambda a, b: switched.append((a, b))
+    r = p.step("s", [{"role": "user", "parts": [{"text": "hi"}]}], None, retries=1)
+    assert r["parts"][0]["text"] == "ok"
+    assert switched == [("gemini-3.8-flash", "gemini-3.5-flash-lite")] and p.model == "gemini-3.5-flash-lite"
+
+
+def test_search_results_carry_nearby_lines_and_a_hint_when_empty(tmp_path):
+    s = Store(tmp_path / "t.db", KEY)
+    s.add(ts=1.0, image_path="", dhash="0", app="outlook.exe", window_title="RE: Machine",
+          size=(1, 1), text="Our ref NB2611-027, container TGHU8841230\nlashing\nGross weight 28,500 KG")
+    a = Asker(s, None)
+    r = a._run_tool("search_screen", {"query": "28,500"})
+    assert "TGHU8841230" in r["results"][0]["context"]
+    assert a._run_tool("search_screen", {"query": "大件"})["hint"]
+
+
+def test_citations_in_any_bracket_style():
+    from screenmemory.ask import cited_ids
+    assert cited_ids("箱号为 TGHU8841230 [#9, #13]。延误 [#26]") == [9, 13, 26]
+    assert cited_ids("no sources, #5 alone doesn't count") == []
+
+
+def test_login_flow_pkce_state_and_code_exchange(monkeypatch):
+    """The browser part is simulated: 'opening' the URL immediately calls our local
+    server back, the way Google would after you pick your account."""
+    import io
+    import urllib.parse
+    import urllib.request
+    from screenmemory import login
+    seen = {}
+
+    def fake_browser(url):
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        seen.update(q)
+        back = q["redirect_uri"][0] + "/?" + urllib.parse.urlencode({"state": q["state"][0], "code": "CODE1"})
+        import threading
+        threading.Thread(target=lambda: urllib.request.urlopen(back).read(), daemon=True).start()
+
+    real = urllib.request.urlopen
+
+    class Resp(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def fake_urlopen(req, *a, **k):
+        url = req if isinstance(req, str) else req.full_url
+        if url.startswith("http://127.0.0.1"):
+            return real(req, *a, **k)
+        form = urllib.parse.parse_qs(req.data.decode())
+        import hashlib
+        import base64
+        chal = base64.urlsafe_b64encode(hashlib.sha256(form["code_verifier"][0].encode()).digest()).rstrip(b"=").decode()
+        assert form["code"] == ["CODE1"] and chal == seen["code_challenge"][0]   # PKCE matches
+        return Resp(json.dumps({"id_token": "ID-TOKEN"}).encode())
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    assert login.google_id_token("cid", "secret", open_browser=fake_browser) == "ID-TOKEN"
+    assert seen["scope"] == ["openid email"] and seen["code_challenge_method"] == ["S256"]

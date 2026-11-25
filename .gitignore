@@ -25,3 +25,6 @@ data/
 .idea/
 Thumbs.db
 desktop.ini
+
+# Relay server secrets (see server/env.example.yaml)
+server/env.yaml

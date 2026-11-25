@@ -1,0 +1,5 @@
+# What `gcloud run deploy --source .` must NOT upload
+env.yaml
+*.db
+tests/
+__pycache__/

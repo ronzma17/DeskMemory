@@ -9,6 +9,7 @@ package. One HTML page (web/index.html) talks to a few JSON endpoints:
     GET /api/capture/<id>        one screenshot's text, and the ones before / after it
     GET /api/image/<id>          the screenshot itself, decrypted IN MEMORY
     GET /api/day?d=YYYY-MM-DD    a day as a timeline of window sessions
+    GET /api/ask?q=...           a question to the AI (only if you turned it on)
     GET /api/stats
 
 Security, because "a local server" is still a server:
@@ -130,6 +131,30 @@ class Api:
                                  "title": title, "cover": cid if rel else None})
         return {"day": d, "days": days, "sessions": sessions}
 
+    def ask(self, question: str) -> dict:
+        from .__main__ import make_asker
+        from .ask import ProviderError
+        from .config import Config
+        asker, why = make_asker(Config(), self.store)
+        if not asker:
+            return {"error": why}
+        t0 = time.perf_counter()
+        try:
+            a = asker.ask(question)
+        except ProviderError as e:
+            return {"error": str(e)}
+        with self.store.lock:
+            src = []
+            for cid in a.sources:
+                row = self.store.conn.execute(
+                    "SELECT id, ts, image_path, app, window_title FROM captures WHERE id = ?",
+                    (cid,)).fetchone()
+                if row:
+                    src.append({"id": row[0], "ts": row[1], "image": _kind(row[2]),
+                                "app": row[3], "title": row[4]})
+        return {"answer": a.text, "sources": src, "sent": a.sent, "steps": a.steps,
+                "s": round(time.perf_counter() - t0, 1)}
+
     def stats(self) -> dict:
         with self.store.lock:
             s = self.store.stats()
@@ -188,6 +213,8 @@ def make_handler(api: Api, token: str, port: int):
                 if url.path == "/api/day":
                     d = qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0]
                     return self._json(api.day(d))
+                if url.path == "/api/ask":
+                    return self._json(api.ask(qs.get("q", [""])[0]))
                 if url.path == "/api/stats":
                     return self._json(api.stats())
                 return self._send(404, b"not found", "text/plain")

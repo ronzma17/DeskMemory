@@ -1,0 +1,411 @@
+"""Ask questions about your memory (week 5, step 2).
+
+How it works (RAG with tools, decided 11-24):
+
+    you:  "有一单好像是很大件的，找一找"
+     │
+     ▼
+    AI  ──► search_screen("flat rack")     ┐
+        ──► search_screen("超重")           │  our LOCAL search: ~70 ms each,
+        ──► search_screen("OOG")            │  only the best matching lines
+        ──► read_screen(4153)               ┘  go back to the AI
+     │
+     ▼
+    answer with sources: "... [#4153]"  -> click to open that screenshot
+
+The AI never sees your whole memory: only what its searches return, and every
+piece of text is redacted (card numbers, keys, codes) before it leaves. Each
+answer comes with the exact list of what was sent.
+
+The AI behind it is a Provider: Gemini today; our own server (no key for users)
+or a local model later. Swapping one doesn't change anything else here.
+"""
+from __future__ import annotations
+
+import json
+import re
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+from .crypto import _protect, _unprotect
+from .redact import redact
+
+AI_KEY_FILE = "ai_key.dpapi"
+MAX_STEPS = 8            # tool rounds before we stop the AI from searching forever
+MAX_SECONDS = 120        # a whole question: give up (with what we have) after 2 minutes
+MAX_RESULT_CHARS = 6000  # per tool result: keeps each question cheap and small
+
+SYSTEM = """You answer questions about what the user saw on their own computer screen,
+which files they handled and which web pages they visited. You can only know what the
+tools return: never guess or invent.
+
+How to search well:
+- The search is exact substring search. Screens are often in ENGLISH even when the
+  question is in Chinese, so search English terms too.
+- Make SEVERAL searches at once in one turn (call search_screen several times in
+  parallel): synonyms, abbreviations, both languages, parts of IDs (e.g. "CMAU123").
+  Example: a "very large shipment" might appear as OOG, flat rack, out of gauge,
+  over-width, overweight, heavy lift, 超重, 超限, 大件, or a big weight like "28,500 KG".
+- Avoid one-character or very common searches (e.g. "柜", "the"): they match everything.
+- Each result has the matching line and nearby lines ("context"). If the answer still
+  isn't clear, read_screen the best results before answering.
+- Stop when you can answer; say clearly if you found nothing.
+
+How to answer:
+- Answer in the language of the question. Be brief and concrete. Always include the
+  identifiers the question is about (container / booking / file numbers, company,
+  date, weight...), not just "a shipment".
+- After each fact, cite the screen it came from as [#ID] (the id from search_screen /
+  read_screen). Cite web pages by their title and files by their name.
+- Today is {today}."""
+
+TOOLS = [
+    {"name": "search_screen",
+     "description": "Find text the user saw on screen. Returns sightings: id, time, "
+                    "program, window title, and the matching line with [brackets] around the match.",
+     "parameters": {"type": "object", "properties": {
+         "query": {"type": "string", "description": "words or part of an ID to look for"}},
+         "required": ["query"]}},
+    {"name": "read_screen",
+     "description": "All text read from one screen (by id from search_screen), plus its time and window.",
+     "parameters": {"type": "object", "properties": {"id": {"type": "integer"}},
+                    "required": ["id"]}},
+    {"name": "search_web",
+     "description": "Find pages in the user's browser history by title, site or address.",
+     "parameters": {"type": "object", "properties": {"query": {"type": "string"}},
+                    "required": ["query"]}},
+    {"name": "search_files",
+     "description": "Find files by name: where they came from, renames, moves, where they are now.",
+     "parameters": {"type": "object", "properties": {"query": {"type": "string"}},
+                    "required": ["query"]}},
+]
+
+
+# ---- the key: stored like the database key (DPAPI), never in a file you'd commit ------------
+def save_ai_key(data_dir: Path, key: str) -> None:
+    path = Path(data_dir) / AI_KEY_FILE
+    tmp = path.with_suffix(".tmp")
+    tmp.write_bytes(_protect(key.strip().encode()))
+    tmp.replace(path)
+
+
+def load_ai_key(data_dir: Path, name: str = AI_KEY_FILE) -> str | None:
+    path = Path(data_dir) / name
+    return _unprotect(path.read_bytes()).decode() if path.exists() else None
+
+
+RELAY_TOKEN_FILE = "ai_relay_token.dpapi"
+
+
+def save_relay_token(data_dir: Path, token: str) -> None:
+    path = Path(data_dir) / RELAY_TOKEN_FILE
+    tmp = path.with_suffix(".tmp")
+    tmp.write_bytes(_protect(token.strip().encode()))
+    tmp.replace(path)
+
+
+# ---- providers ----------------------------------------------------------------------------
+class ProviderError(RuntimeError):
+    def __init__(self, msg: str, code: int = 0):
+        super().__init__(msg)
+        self.code = code
+
+
+RETRY_CODES = {429, 500, 503, 504}   # busy / overloaded: worth one more try after a pause
+
+
+class GeminiProvider:
+    """Google's Gemini over plain HTTPS (no SDK to install).
+
+    Conversation format: a list of `contents`, each {"role": "user"|"model", "parts": [...]}.
+    A part is {"text": ...}, or {"functionCall": {...}} from the model, or
+    {"functionResponse": {...}} from us. Newer Gemini models also attach a
+    "thoughtSignature" to their function calls; it must be sent back unchanged,
+    so we always append the model's content exactly as we received it.
+    """
+
+    BASE = "https://generativelanguage.googleapis.com/v1beta"
+
+    def __init__(self, key: str, model: str, timeout: float = 45):
+        self.key, self.model, self.timeout = key, model, timeout
+        # How long the model "thinks" before answering. Gemini 3 models think a LOT by
+        # default (a question sat for 3+ minutes on 11-25); "low" is plenty for picking
+        # search words. Older models don't know this setting: then we drop it.
+        self.thinking: str | None = "low"
+        # Busy model (503) or no answer (504) even after retrying: switch to the next
+        # Flash model for the rest of the question instead of giving up (11-25: the
+        # newest models were "experiencing high demand" on the free tier).
+        self.fallbacks: list[str] | None = None   # filled on first need
+        self.on_switch = lambda old, new: None
+
+    def _post(self, url: str, body: dict | None = None) -> dict:
+        req = urllib.request.Request(
+            url, data=json.dumps(body).encode() if body is not None else None,
+            headers={"x-goog-api-key": self.key, "Content-Type": "application/json"},
+            method="POST" if body is not None else "GET")
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                return json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode(errors="replace")
+            try:  # Google puts a readable sentence in error.message
+                detail = json.loads(detail)["error"]["message"]
+            except (ValueError, KeyError, TypeError):
+                pass
+            hint = {429: "rate limit / free quota used up", 403: "key not allowed",
+                    400: "request rejected", 404: "no such model",
+                    503: "model overloaded right now"}.get(e.code, "")
+            raise ProviderError(f"Gemini {e.code} ({hint}): {detail[:200]}", e.code) from None
+        except urllib.error.URLError as e:
+            raise ProviderError(f"can't reach Gemini: {e.reason}") from None
+        except (TimeoutError, OSError) as e:
+            # The server took the request but didn't answer in time (seen 11-24 on
+            # gemini-3.7-flash). urllib raises this one directly, not as URLError.
+            raise ProviderError(f"Gemini didn't answer within {self.timeout:.0f} s ({e})",
+                                504) from None
+
+    def _switch_model(self) -> bool:
+        if self.fallbacks is None:
+            try:
+                self.fallbacks = [m for m in flash_candidates(self.list_models()) if m != self.model]
+            except ProviderError:
+                self.fallbacks = []
+            # Lite first (less busy, faster), and within that the NEWEST: old versions
+            # get retired (11-25: gemini-2.5-flash-lite "no longer available").
+            self.fallbacks.sort(key=lambda m: ("lite" not in m, -_version(m)))
+        if not self.fallbacks:
+            return False
+        old, self.model = self.model, self.fallbacks.pop(0)
+        self.thinking = "low"
+        self.on_switch(old, self.model)
+        return True
+
+    def _generate(self, body: dict) -> dict:
+        return self._post(f"{self.BASE}/models/{self.model}:generateContent", body)
+
+    def list_models(self) -> list[str]:
+        r = self._post(f"{self.BASE}/models?pageSize=200")
+        return [m["name"].split("/", 1)[1] for m in r.get("models", [])
+                if "generateContent" in m.get("supportedGenerationMethods", [])]
+
+    def step(self, system: str, contents: list, tools: list | None, retries: int = 2) -> dict:
+        """One round: send the conversation, get the model's next content back.
+        Busy / overloaded answers are retried after 2 s, then 6 s."""
+        import time
+        for attempt in range(retries + 2):
+            body = {"systemInstruction": {"parts": [{"text": system}]}, "contents": contents}
+            if tools:
+                body["tools"] = [{"functionDeclarations": tools}]
+            if self.thinking:
+                body["generationConfig"] = {"thinkingConfig": {"thinkingLevel": self.thinking}}
+            try:
+                r = self._generate(body)
+                break
+            except ProviderError as e:
+                if e.code == 400 and self.thinking and "think" in str(e).lower():
+                    self.thinking = None          # this model doesn't take thinkingLevel
+                    continue
+                if e.code not in RETRY_CODES or attempt >= retries:
+                    # 404: Google retired the model ("no longer available to new users")
+                    if e.code in (404, 503, 504) and self._switch_model():
+                        return self.step(system, contents, tools, retries)
+                    raise
+                time.sleep(2 if attempt == 0 else 6)
+        try:
+            return r["candidates"][0]["content"]
+        except (KeyError, IndexError):
+            raise ProviderError(f"empty answer from Gemini: {json.dumps(r)[:300]}") from None
+
+
+class RelayProvider(GeminiProvider):
+    """The same conversation, but through OUR relay server (server/relay.py), so the
+    user needs no AI key of their own: just a sign-in token. Everything else (tools,
+    retries, model switching, signatures) is inherited unchanged."""
+
+    def __init__(self, url: str, token: str, model: str = "", timeout: float = 45):
+        super().__init__(token, model, timeout)
+        self.url = url.rstrip("/")
+
+    def _post(self, url: str, body: dict | None = None) -> dict:
+        req = urllib.request.Request(
+            url, data=json.dumps(body).encode() if body is not None else None,
+            headers={"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"},
+            method="POST" if body is not None else "GET")
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                return json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            try:
+                d = json.loads(e.read())
+                msg = d.get("detail") or (d.get("error") or {}).get("message") or ""
+            except ValueError:
+                msg = ""
+            hint = {401: "sign in again", 429: "today's free questions are used up",
+                    413: "question too large"}.get(e.code, "")
+            raise ProviderError(f"Relay {e.code} ({hint}): {str(msg)[:200]}", e.code) from None
+        except urllib.error.URLError as e:
+            raise ProviderError(f"can't reach the ScreenMemory server: {e.reason}") from None
+        except (TimeoutError, OSError) as e:
+            raise ProviderError(f"the server didn't answer within {self.timeout:.0f} s ({e})",
+                                504) from None
+
+    def _generate(self, body: dict) -> dict:
+        r = self._post(f"{self.url}/v1/step", dict(body, model=self.model))
+        self.model = r.get("model", self.model)
+        self.usage = (r.get("used_today"), r.get("daily_limit"))
+        return r["response"]
+
+    def list_models(self) -> list[str]:
+        return self._post(f"{self.url}/v1/me").get("models", [])
+
+    def me(self) -> dict:
+        return self._post(f"{self.url}/v1/me")
+
+
+def _version(name: str) -> float:
+    m = re.search(r"gemini-(\d+(?:\.\d+)?)-flash", name)
+    return float(m.group(1)) if m else 0.0
+
+
+def flash_candidates(models: list[str]) -> list[str]:
+    """Best-first list of plain 'flash' models (not image / audio / tts / live variants)."""
+    version = _version
+    bad = ("image", "tts", "audio", "live", "embedding", "preview", "exp", "thinking")
+    flash = [m for m in models if re.fullmatch(r"gemini-\d+(\.\d+)?-flash(-lite)?", m)
+             and not any(b in m for b in bad)]
+    # newest first; at the same version full Flash before Flash-Lite (better at multi-step)
+    return sorted(flash, key=lambda m: (version(m), "lite" not in m), reverse=True)
+
+
+# ---- the question loop --------------------------------------------------------------------
+@dataclass
+class Answer:
+    text: str
+    sources: list[int] = field(default_factory=list)       # screen ids cited as [#id]
+    sent: list[dict] = field(default_factory=list)         # what left this computer
+    steps: int = 0
+
+
+class Asker:
+    def __init__(self, store, provider, on_progress=None):
+        """on_progress(text): called as things happen, so a waiting person sees
+        what's going on instead of a frozen window."""
+        self.store, self.provider = store, provider
+        self.say = on_progress or (lambda text: None)
+        if hasattr(provider, "on_switch"):
+            provider.on_switch = lambda old, new: self.say(f"    {old} is busy, switching to {new}")
+
+    # The tools run HERE, on your computer, against the local database.
+    def _run_tool(self, name: str, args: dict) -> dict:
+        lock = getattr(self.store, "lock", None)
+        if lock:
+            lock.acquire()
+        try:
+            if name == "search_screen":
+                q = str(args.get("query", ""))
+                hits = self.store.search(q, limit=15)
+                if not hits:
+                    return {"results": [], "hint": f"nothing contains '{q}'. Try other words,"
+                            " the other language, or an abbreviation."}
+                out = []
+                for i, h in enumerate(hits):
+                    r = {"id": h.id, "time": _t(h.ts), "program": h.app,
+                         "window": h.window_title, "seen_on_screens": h.frames,
+                         "line": h.snippet.replace("\n", " ")[:300]}
+                    if i < 5:  # the best few: a little of the screen around the match
+                        r["context"] = _context(self.store.capture_text(h.id), q)
+                    out.append(r)
+                return {"results": out}
+            if name == "read_screen":
+                cid = int(args.get("id", 0))
+                row = self.store.conn.execute(
+                    "SELECT ts, app, window_title FROM captures WHERE id = ?", (cid,)).fetchone()
+                if not row:
+                    return {"error": f"no screen #{cid}"}
+                return {"id": cid, "time": _t(row[0]), "program": row[1], "window": row[2],
+                        "text": self.store.capture_text(cid)}
+            if name == "search_web":
+                return {"results": [{"title": w.title, "site": w.domain, "url": w.url,
+                                     "last_visit": _t(w.last_ts), "visits": w.visits}
+                                    for w in self.store.search_web(str(args.get("query", "")), 10)]}
+            if name == "search_files":
+                return {"results": [{"name": t.name, "now": t.current_path, "exists": t.exists,
+                                     "events": [{"time": _t(ts), "what": k, "path": p, "from": s}
+                                                for ts, k, p, s, _ in t.events[-6:]]}
+                                    for t in self.store.find_files(str(args.get("query", "")), 5)]}
+            return {"error": f"unknown tool {name}"}
+        finally:
+            if lock:
+                lock.release()
+
+    def ask(self, question: str, today: str | None = None) -> Answer:
+        import time
+        started = time.monotonic()
+        today = today or datetime.now().strftime("%Y-%m-%d %A")
+        system = SYSTEM.format(today=today)
+        q = redact(question)[0]
+        contents = [{"role": "user", "parts": [{"text": q}]}]
+        ans = Answer(text="")
+        ans.sent.append({"what": "question", "text": q})
+        for step in range(1, MAX_STEPS + 1):
+            ans.steps = step
+            if time.monotonic() - started > MAX_SECONDS:
+                ans.text = (f"Stopped after {MAX_SECONDS} s without a final answer. The"
+                            " searches so far are listed below.")
+                break
+            if step == MAX_STEPS:  # last round: no more tools, answer with what you have
+                contents.append({"role": "user", "parts": [{"text":
+                    "Stop searching now and answer with what you found (cite [#ID])."}]})
+            t0 = time.monotonic()
+            self.say(f"[{step}] asking the AI...")
+            reply = self.provider.step(system, contents, TOOLS if step < MAX_STEPS else None,
+                                       retries=1)
+            self.say(f"    answered in {time.monotonic() - t0:.1f} s")
+            contents.append(reply)                      # exactly as received (signatures!)
+            calls = [p["functionCall"] for p in reply.get("parts", []) if "functionCall" in p]
+            if not calls:
+                ans.text = "".join(p.get("text", "") for p in reply.get("parts", [])
+                                   if not p.get("thought")).strip()
+                break
+            parts = []
+            for c in calls:
+                self.say(f"    {c.get('name')} {json.dumps(c.get('args') or {}, ensure_ascii=False)}")
+                result = self._run_tool(c.get("name", ""), c.get("args") or {})
+                text = redact(json.dumps(result, ensure_ascii=False))[0][:MAX_RESULT_CHARS]
+                ans.sent.append({"what": f"{c.get('name')}({json.dumps(c.get('args') or {}, ensure_ascii=False)})",
+                                 "text": text})
+                resp = {"name": c.get("name"), "response": {"result": text}}
+                if "id" in c:
+                    resp["id"] = c["id"]
+                parts.append({"functionResponse": resp})
+            contents.append({"role": "user", "parts": parts})
+        ans.sources = cited_ids(ans.text)
+        return ans
+
+
+def cited_ids(text: str) -> list[int]:
+    """Screen ids cited in an answer: [#9], and also [#9, #13] (seen 11-25)."""
+    return sorted({int(i) for group in re.findall(r"\[([^\]]*#\d+[^\]]*)\]", text)
+                   for i in re.findall(r"#(\d+)", group)})
+
+
+def _context(text: str, query: str, around: int = 2, limit: int = 500) -> str:
+    """The matching line plus `around` lines before and after it.
+
+    A search hit is one line ("Gross weight 28,500 KG"), but the container number
+    is often two lines up. Seen 11-25: a small model answered "a machine shipment"
+    without the container number because it only saw the one line.
+    """
+    lines = text.splitlines()
+    q = query.lower()
+    for i, line in enumerate(lines):
+        if q in line.lower():
+            return "\n".join(lines[max(0, i - around):i + around + 1])[:limit]
+    return "\n".join(lines[:2 * around + 1])[:limit]
+
+
+def _t(ts: float) -> str:
+    return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M")

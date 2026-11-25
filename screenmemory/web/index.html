@@ -68,6 +68,12 @@
   .vimg { overflow: auto; display: flex; justify-content: center; align-items: flex-start; padding: 0 16px 16px; }
   .vimg img { max-width: 100%; height: auto; border-radius: 4px; }
   .vimg .msg { margin-top: 20vh; color: #aaa; text-align: center; max-width: 420px; }
+  .answer { background: var(--panel); border-radius: 10px; box-shadow: var(--shadow); padding: 16px 18px; white-space: pre-wrap; font-size: 15px; }
+  .answer a { color: var(--accent); cursor: pointer; text-decoration: none; font-weight: 600; }
+  .srcs { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin-top: 14px; }
+  .src { background: var(--panel); border-radius: 8px; padding: 8px; cursor: pointer; box-shadow: var(--shadow); font-size: 12px; }
+  details.sent { margin-top: 16px; font-size: 13px; color: var(--muted); }
+  details.sent pre { background: var(--panel); color: var(--ink); max-height: 260px; margin-top: 6px; border-radius: 6px; }
   pre { margin: 0; padding: 12px 16px; overflow: auto; white-space: pre-wrap; font: 13px/1.5 Consolas, "Microsoft YaHei", monospace; background: #1b1b1a; }
 </style>
 </head>
@@ -76,7 +82,7 @@
   <div class="bar">
     <div class="brand"><span class="dot"></span>ScreenMemory</div>
     <form id="f"><input id="q" type="search" placeholder="Search everything you've seen: a container no., a name, a phrase..." autofocus></form>
-    <nav><button id="tabSearch" class="on">Search</button><button id="tabDay">Timeline</button></nav>
+    <nav><button id="tabSearch" class="on">Search</button><button id="tabAsk">Ask</button><button id="tabDay">Timeline</button></nav>
     <span class="meta" id="stats"></span>
   </div>
 </header>
@@ -136,7 +142,34 @@ async function search(q) {
     ${web || files ? `<div class="side">${web ? `<h2>Browser history</h2>${web}` : ""}${files ? `<h2 style="margin-top:18px">Files</h2>${files}` : ""}</div>` : ""}</div>`;
   document.querySelectorAll(".hit").forEach(el => el.onclick = () => openViewer(+el.dataset.id));
 }
-$("f").onsubmit = (e) => { e.preventDefault(); const q = $("q").value.trim(); if (q) { setTab("search"); search(q); } };
+$("f").onsubmit = (e) => { e.preventDefault(); const q = $("q").value.trim(); if (!q) return;
+  if (mode === "ask") ask(q); else { setTab("search"); search(q); } };
+
+// The AI writes a little Markdown: **bold** and `code`. Turn just those into HTML
+// (on already-escaped text, so nothing else can sneak in).
+const md = (s) => s.replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/`([^`\n]+)`/g, "<code>$1</code>");
+
+// ---- ask ---------------------------------------------------------------------------------
+let mode = "search";
+async function ask(q) {
+  $("main").innerHTML = `<div class="empty">Thinking… (the AI is searching your memory)</div>`;
+  const r = await api(`/api/ask?q=${encodeURIComponent(q)}`);
+  if (r.error) { $("main").innerHTML = `<div class="empty">${esc(r.error)}</div>`; return; }
+  // [#123] in the answer becomes a link that opens that screen
+  // also "[#9, #13]": every #id inside square brackets becomes a link
+  const body = md(esc(r.answer)).replace(/\[([^\]]*#\d+[^\]]*)\]/g,
+    (m, inner) => "[" + inner.replace(/#(\d+)/g, '<a data-id="$1">#$1</a>') + "]");
+  const srcs = r.sources.map(s => `<div class="src" data-id="${s.id}">
+      ${s.image ? `<img class="thumb" loading="lazy" src="${img(s.id)}" alt="">` : `<div class="noimg">text only</div>`}
+      <div style="margin-top:6px">#${s.id} · ${fmt(s.ts)}</div><div class="ellip">${app(s.app)} — ${esc(s.title)}</div></div>`).join("");
+  const total = r.sent.reduce((n, x) => n + x.text.length, 0);
+  const sent = r.sent.map(x => `${x.what}\n${x.text}`).join("\n\n");
+  $("main").innerHTML = `<div class="answer">${body || "(no answer)"}</div>
+    ${srcs ? `<h2 style="margin-top:18px">Sources</h2><div class="srcs">${srcs}</div>` : ""}
+    <details class="sent"><summary>What was sent to the AI: ${r.sent.length} piece(s), ${total.toLocaleString()} characters · ${r.steps} step(s), ${r.s} s</summary>
+    <pre>${esc(sent)}</pre></details>`;
+  document.querySelectorAll(".answer a, .src").forEach(el => el.onclick = () => openViewer(+el.dataset.id));
+}
 
 // ---- timeline ----------------------------------------------------------------------------
 let currentDay = null, allDays = [];
@@ -163,10 +196,16 @@ async function showDay(d) {
   $("dSel").onchange = (e) => showDay(e.target.value);
 }
 function setTab(t) {
+  mode = t;
   $("tabSearch").classList.toggle("on", t === "search");
+  $("tabAsk").classList.toggle("on", t === "ask");
   $("tabDay").classList.toggle("on", t === "day");
+  $("q").placeholder = t === "ask" ? "Ask a question, e.g. 有一单好像是很大件的，是哪个柜子？"
+    : "Search everything you've seen: a container no., a name, a phrase...";
 }
 $("tabSearch").onclick = () => { setTab("search"); $("q").focus(); };
+$("tabAsk").onclick = () => { setTab("ask"); $("q").focus();
+  if (!$("q").value) $("main").innerHTML = `<div class="empty">Ask in your own words. The AI searches your memory and shows its sources.<br>Only what it finds for your question is sent, never everything.</div>`; };
 $("tabDay").onclick = () => { setTab("day"); showDay(currentDay); };
 
 // ---- viewer: one screenshot, step through time with ← → -----------------------------------

@@ -60,6 +60,11 @@ class Settings:
     backup_folder: str = ""
     backup_every_days: int = 7
     backup_keep: int = 3
+    # Questions to an AI (ask.py). OFF until you turn it on and accept what it sends.
+    ai_enabled: bool = False
+    ai_model: str = ""
+    ai_provider: str = "gemini"   # "gemini" (your own key) or "relay" (our server, no key)
+    ai_relay_url: str = ""
 
 
 # What `exclude <kind>` maps to.
@@ -111,8 +116,11 @@ def load_settings(data_dir: Path) -> Settings:
     known = {k: [str(x) for x in data[k]] for k in defaults if isinstance(data.get(k), list)}
     if isinstance(data.get("safe_mode"), bool):
         known["safe_mode"] = data["safe_mode"]
-    if isinstance(data.get("backup_folder"), str):
-        known["backup_folder"] = data["backup_folder"]
+    for k in ("backup_folder", "ai_model", "ai_provider", "ai_relay_url"):
+        if isinstance(data.get(k), str):
+            known[k] = data[k]
+    if isinstance(data.get("ai_enabled"), bool):
+        known["ai_enabled"] = data["ai_enabled"]
     for k in ("keep_screenshots_days", "keep_keyframes_days", "keep_text_days",
               "backup_every_days", "backup_keep"):
         if isinstance(data.get(k), int) and not isinstance(data.get(k), bool) and data[k] >= 0:

@@ -167,6 +167,30 @@ history and file trails next to them, a timeline of each day, and a viewer where
 It only listens on 127.0.0.1, every request needs a random token that changes on
 each start, and screenshots are decrypted in memory and sent with `no-store`.
 
+### Questions (optional, off by default)
+
+```powershell
+python -m screenmemory ai setup     # paste a Gemini API key (stored with DPAPI)
+python -m screenmemory ai on        # shows exactly what will be sent, asks for "yes"
+python -m screenmemory ask "which shipment was the oversized one?"
+```
+
+The AI doesn't see your memory: it calls local tools (search the screen text,
+read one screen, search browser history, search files), our search runs on your
+PC, and only those results go back, redacted (card numbers, keys, codes). Answers
+cite the screens they came from (`[#4153]`, clickable in the ui), and every
+answer lists everything that was sent. Try it safely on invented data first:
+`python tools/make_demo_data.py`.
+
+#### Without your own key: the relay
+
+`server/relay.py` is a small FastAPI service that holds ONE Gemini key on the
+server: users sign in (a signed token; Google sign-in is next), get a daily
+allowance, and the relay forwards their requests. It stores no questions or
+answers, only a count per user per day, and passes through only the fields Gemini
+needs. The app side is the same question loop with a different provider:
+`python -m screenmemory ai relay https://...`.
+
 ### Tray icon
 
 `pythonw -m screenmemory tray` puts a dot in the notification area. Colour shows the
@@ -200,7 +224,8 @@ python -m pytest
       encryption (SQLCipher + DPAPI)
 - [ ] Week 4: faster encrypted search (page cache), auto-expiry with key screenshots,
       tray icon with pause, key backup
-- [ ] Week 5: local web UI (127.0.0.1 only) ✓, then questions with sources
+- [ ] Week 5: local web UI (127.0.0.1 only) ✓, questions with sources (Gemini) ✓,
+      then a small server so users don't need a key
 - [ ] Week 6: measurements, demo video
 - [ ] Later: semantic search, natural-language questions
 
