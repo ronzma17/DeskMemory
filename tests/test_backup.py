@@ -109,3 +109,18 @@ def test_auto_backup_due_and_rotation(tmp_path):
     autos = [n for n in names if n.startswith(backup.AUTO_PREFIX)]
     assert len(autos) == 2 and "my-own-file.smbak" in names   # keeps 2, never touches others
     store.close()
+
+
+def test_days_command_lists_recorded_days(tmp_path, capsys):
+    from datetime import datetime
+    from screenmemory.__main__ import days_cmd
+    from screenmemory.store import Store
+    s = Store(tmp_path / "t.db", bytes(range(32)))
+    t = datetime(2026, 11, 17, 9, 0).timestamp()
+    for i, off in enumerate([0, 60, 120, 3 * 3600]):        # 2 min recorded, then a gap
+        s.add(ts=t + off, image_path="", dhash=str(i), app="a", window_title="w",
+              size=(1, 1), text=f"x{i}")
+    s.add(ts=t + 86400, image_path="", dhash="z", app="a", window_title="w", size=(1, 1), text="y")
+    assert days_cmd(s) == 0
+    out = capsys.readouterr().out
+    assert "2026-11-17 Tue  09:00  12:00     0.0 h        4" in out and "2 day(s)" in out

@@ -142,3 +142,51 @@ def test_firestore_usage_counts_and_limits(relay, monkeypatch):
     with pytest.raises(r.HTTPException):
         u.take("a@x.com", 2)
     assert u.used("a@x.com") == 2 and u.used("b@x.com") == 0
+
+
+def test_key_vault_put_get_replace_delete(relay, tmp_path):
+    import base64
+    r, c, _ = relay
+    r.vault = r.LocalVault(str(tmp_path / "v.db"))
+    h = auth(r)
+    k1, k2 = base64.b64encode(bytes(range(32))).decode(), base64.b64encode(bytes(32)).decode()
+    assert c.get("/v1/key", headers=h).status_code == 404
+    assert c.put("/v1/key", headers=h, json={"key": k1}).status_code == 200
+    assert bytes(range(32)) not in (tmp_path / "v.db").read_bytes()              # stored encrypted
+    assert c.get("/v1/key", headers=h).json()["key"] == k1
+    assert c.put("/v1/key", headers=h, json={"key": k2}).status_code == 409      # another PC
+    assert c.put("/v1/key", headers=h, json={"key": k2, "replace": True}).status_code == 200
+    assert c.get("/v1/key", headers=auth(r, "b@example.com")).status_code == 404  # per account
+    assert c.put("/v1/key", headers=h, json={"key": "c2hvcnQ="}).status_code == 400
+    assert c.delete("/v1/key", headers=h).status_code == 200
+    assert c.get("/v1/key", headers=h).status_code == 404
+    assert c.get("/v1/key").status_code == 401
+
+
+def test_kms_vault_binds_the_user(relay, monkeypatch):
+    from types import SimpleNamespace as NS
+    r, _, _ = relay
+    store = {}
+
+    class FakeKms:
+        def encrypt(self, request):
+            return NS(ciphertext=b"E:" + request["additional_authenticated_data"] + b":" + request["plaintext"])
+
+        def decrypt(self, request):
+            tag, aad, pt = request["ciphertext"].split(b":", 2)
+            assert aad == request["additional_authenticated_data"]   # wrong account -> refused
+            return NS(plaintext=pt)
+
+    class Doc:
+        def __init__(self, k): self.k = k
+        def get(self): return NS(exists=self.k in store, to_dict=lambda: store[self.k])
+        def set(self, d): store[self.k] = d
+        def delete(self): store.pop(self.k, None)
+
+    class Db:
+        def collection(self, name): return NS(document=Doc)
+    v = r.KmsVault(FakeKms(), Db())
+    v.put("a@x.com", b"k" * 32)
+    assert v.get("a@x.com") == b"k" * 32 and v.get("b@x.com") is None
+    v.delete("a@x.com")
+    assert v.get("a@x.com") is None

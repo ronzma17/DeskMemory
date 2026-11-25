@@ -1,0 +1,94 @@
+"""Backups in the user's own Google Drive, hidden app folder (convenient mode, 11-25).
+
+"appDataFolder" is a folder only ScreenMemory can see: it doesn't show up in the
+user's Drive, they can't delete it by accident, and it uses THEIR 15 GB, not ours.
+Everything we put there is already encrypted (database, screenshots, settings).
+
+Plain HTTPS with urllib, like the rest of the app (no Google SDK to install):
+    list      GET  /drive/v3/files?spaces=appDataFolder
+    upload    POST /upload/drive/v3/files?uploadType=resumable  -> a session URL,
+              then PUT the file in 8 MB pieces (a broken connection only costs one piece)
+    download  GET  /drive/v3/files/<id>?alt=media
+    delete    DELETE /drive/v3/files/<id>
+"""
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+API = "https://www.googleapis.com/drive/v3/files"
+UPLOAD = "https://www.googleapis.com/upload/drive/v3/files"
+PREFIX = "screenmemory-backup-"
+CHUNK = 8 * 1024 * 1024        # must be a multiple of 256 KB (Google's rule)
+
+
+class DriveError(RuntimeError):
+    pass
+
+
+def _call(method: str, url: str, token: str, data: bytes | None = None,
+          headers: dict | None = None, timeout: float = 120):
+    req = urllib.request.Request(url, data=data, method=method,
+                                 headers={"Authorization": f"Bearer {token}", **(headers or {})})
+    try:
+        return urllib.request.urlopen(req, timeout=timeout)
+    except urllib.error.HTTPError as e:
+        if e.code == 308:          # "resume incomplete": Google's normal answer mid-upload
+            return e
+        raise DriveError(f"Google Drive {e.code}: {e.read().decode(errors='replace')[:200]}") from None
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        raise DriveError(f"can't reach Google Drive: {e}") from None
+
+
+def list_backups(token: str) -> list[dict]:
+    """Our backups in the app folder, newest first: [{id, name, size, createdTime}]."""
+    q = urllib.parse.urlencode({
+        "spaces": "appDataFolder", "orderBy": "createdTime desc", "pageSize": 50,
+        "q": f"name contains '{PREFIX}' and trashed = false",
+        "fields": "files(id,name,size,createdTime)"})
+    with _call("GET", f"{API}?{q}", token) as r:
+        return json.loads(r.read()).get("files", [])
+
+
+def upload(token: str, path: Path, name: str) -> dict:
+    """Resumable upload of `path` into the app folder. Returns the new file's info."""
+    size = path.stat().st_size
+    meta = json.dumps({"name": name, "parents": ["appDataFolder"]}).encode()
+    with _call("POST", f"{UPLOAD}?uploadType=resumable", token, meta,
+               {"Content-Type": "application/json; charset=UTF-8",
+                "X-Upload-Content-Type": "application/octet-stream",
+                "X-Upload-Content-Length": str(size)}) as r:
+        session = r.headers["Location"]
+    sent = 0
+    with open(path, "rb") as f:
+        while True:
+            piece = f.read(CHUNK)
+            end = sent + len(piece) - 1
+            headers = {"Content-Length": str(len(piece)),
+                       "Content-Range": f"bytes {sent}-{end}/{size}" if piece else f"bytes */{size}"}
+            r = _call("PUT", session, token, piece, headers, timeout=300)
+            if getattr(r, "code", 200) in (200, 201):
+                with r:
+                    return json.loads(r.read())
+            sent += len(piece)          # 308: piece stored, send the next one
+            if not piece:
+                raise DriveError("upload ended without Google confirming the file")
+
+
+def download(token: str, file_id: str, dest: Path) -> int:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    n = 0
+    with _call("GET", f"{API}/{file_id}?alt=media", token, timeout=300) as r, open(dest, "wb") as out:
+        while True:
+            block = r.read(1024 * 1024)
+            if not block:
+                return n
+            out.write(block)
+            n += len(block)
+
+
+def delete(token: str, file_id: str) -> None:
+    _call("DELETE", f"{API}/{file_id}", token).close()

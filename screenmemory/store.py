@@ -300,8 +300,9 @@ class Store:
         return line_id
 
     # ---------------------------------------------------------------- reading
-    def search(self, query: str, limit: int = 20) -> list[Hit]:
-        """Find sightings of `query`, newest first."""
+    def search(self, query: str, limit: int = 20, since: float | None = None,
+               until: float | None = None) -> list[Hit]:
+        """Find sightings of `query`, newest first; optionally only since <= time < until."""
         query = normalize(query).strip()  # same rules as stored text
         if not query:
             return []
@@ -332,8 +333,10 @@ class Store:
             FROM _matched m
             JOIN capture_lines cl ON cl.line_id = m.line_id
             JOIN captures c       ON c.id = cl.capture_id
+            WHERE c.ts >= ? AND c.ts < ?
             ORDER BY c.ts, m.line_id
-            """).fetchall()
+            """, (since if since is not None else float("-inf"),
+                  until if until is not None else float("inf"))).fetchall()
 
         # Step 3: merge screenshots that are close in time into one sighting.
         hits: list[Hit] = []

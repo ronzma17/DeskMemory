@@ -162,6 +162,82 @@ class FirestoreUsage:
         return bump(self.db.transaction())
 
 
+# ---- key vault (convenient mode) ------------------------------------------------------------
+# A user's 32-byte master key, kept so that signing in on a new PC brings their data
+# back without a recovery code. Never stored as is: on Cloud Run it's encrypted by
+# Cloud KMS (Google's key service: the KMS key itself never leaves Google's hardware,
+# and every use is logged); locally, by a key derived from RELAY_SECRET. The user's
+# email is bound in as "additional data", so a stored blob can't be swapped onto
+# another account.
+class LocalVault:
+    def __init__(self, path: str):
+        self.lock = threading.Lock()
+        self.db = sqlite3.connect(path, check_same_thread=False)
+        self.db.execute("CREATE TABLE IF NOT EXISTS keys (user TEXT PRIMARY KEY, blob BLOB)")
+
+    def _aead(self):
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        return AESGCM(hashlib.sha256(b"vault|" + env("RELAY_SECRET").encode()).digest())
+
+    def get(self, user: str) -> bytes | None:
+        row = self.db.execute("SELECT blob FROM keys WHERE user = ?", (user,)).fetchone()
+        if not row:
+            return None
+        return self._aead().decrypt(row[0][:12], row[0][12:], user.encode())
+
+    def put(self, user: str, key: bytes) -> None:
+        nonce = os.urandom(12)
+        with self.lock:
+            self.db.execute("INSERT OR REPLACE INTO keys VALUES (?, ?)",
+                            (user, nonce + self._aead().encrypt(nonce, key, user.encode())))
+            self.db.commit()
+
+    def delete(self, user: str) -> None:
+        with self.lock:
+            self.db.execute("DELETE FROM keys WHERE user = ?", (user,))
+            self.db.commit()
+
+
+class KmsVault:
+    """Cloud KMS encrypts, Firestore stores: keys/<user> = {"blob": ciphertext}."""
+
+    def __init__(self, kms=None, db=None):
+        if kms is None:
+            from google.cloud import kms
+            kms = kms.KeyManagementServiceClient()
+        if db is None:
+            from google.cloud import firestore
+            db = firestore.Client()
+        self.kms, self.col, self.name = kms, db.collection("keys"), env("KMS_KEY")
+
+    def get(self, user: str) -> bytes | None:
+        snap = self.col.document(user).get()
+        if not snap.exists:
+            return None
+        r = self.kms.decrypt(request={"name": self.name, "ciphertext": snap.to_dict()["blob"],
+                                      "additional_authenticated_data": user.encode()})
+        return r.plaintext
+
+    def put(self, user: str, key: bytes) -> None:
+        r = self.kms.encrypt(request={"name": self.name, "plaintext": key,
+                                      "additional_authenticated_data": user.encode()})
+        self.col.document(user).set({"blob": r.ciphertext, "updated": time.time()})
+
+    def delete(self, user: str) -> None:
+        self.col.document(user).delete()
+
+
+vault = None
+
+
+def get_vault():
+    global vault
+    if vault is None:
+        vault = KmsVault() if env("VAULT_BACKEND") == "kms" else LocalVault(
+            env("RELAY_VAULT_DB", "relay-vault.db"))
+    return vault
+
+
 # ---- forwarding ---------------------------------------------------------------------------------
 def forward(model: str, body: dict) -> tuple[int, dict]:
     """Send to Gemini with OUR key. Returns (status, json). Replaced in tests."""
@@ -251,6 +327,42 @@ async def login_google(request: Request):
         raise HTTPException(400, "send {\"id_token\": ...}") from None
     email = verify_google(str(id_token))
     return {"user": email, "token": mint(email)}
+
+
+@app.get("/v1/key")
+def get_key(authorization: str | None = Header(None)):
+    """Signed in on a new PC: the master key back, so the backup can be opened."""
+    user = user_of(authorization)
+    key = get_vault().get(user)
+    if key is None:
+        raise HTTPException(404, "no key stored for this account (private mode, or never set up)")
+    return {"key": base64.b64encode(key).decode()}
+
+
+@app.put("/v1/key")
+async def put_key(request: Request, authorization: str | None = Header(None)):
+    """Turn on convenient mode: keep this account's key. Refuses to replace a different
+    key unless asked, so a second PC can't silently orphan the first one's backups."""
+    user = user_of(authorization)
+    try:
+        body = await request.json()
+        key = base64.b64decode(body["key"], validate=True)
+    except (ValueError, KeyError, TypeError):
+        raise HTTPException(400, "send {\"key\": base64}") from None
+    if len(key) != 32:
+        raise HTTPException(400, "a key is 32 bytes")
+    old = get_vault().get(user)
+    if old is not None and old != key and not body.get("replace"):
+        raise HTTPException(409, "this account already has a different key (another PC?)")
+    get_vault().put(user, key)
+    return {"stored": True}
+
+
+@app.delete("/v1/key")
+def delete_key(authorization: str | None = Header(None)):
+    """Private mode: forget the key. From now on only the user can open their data."""
+    get_vault().delete(user_of(authorization))
+    return {"deleted": True}
 
 
 @app.get("/v1/me")

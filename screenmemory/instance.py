@@ -8,10 +8,18 @@ automatically when the owner exits, even if it crashes, so it can't get stuck.
 """
 from __future__ import annotations
 
+import hashlib
 import sys
 from pathlib import Path
 
 NAME = "Local\\ScreenMemoryRecorder"   # Local\ = per Windows login session
+
+
+def mutex_name(data_dir: Path) -> str:
+    """One lock PER DATA FOLDER: the real recorder in the tray must not block a
+    restore or a test into a different folder (e.g. SCREENMEMORY_HOME=demo)."""
+    folder = str(Path(data_dir).resolve()).lower().encode("utf-8")
+    return f"{NAME}-{hashlib.sha1(folder).hexdigest()[:12]}"
 
 
 class AlreadyRunning(RuntimeError):
@@ -26,7 +34,7 @@ class SingleInstance:
             import win32api
             import win32event
             import winerror
-            self._handle = win32event.CreateMutex(None, False, NAME)
+            self._handle = win32event.CreateMutex(None, False, mutex_name(data_dir))
             if win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS:
                 win32api.CloseHandle(self._handle)
                 self._handle = None

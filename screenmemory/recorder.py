@@ -19,7 +19,7 @@ from .ocr import MultiOcr
 from .privacy import (apply_mask, is_blank, load_settings, privacy_mask, settings_path,
                       skip_reason)
 from .redact import redact, sensitive_boxes
-from . import backup, retention
+from . import backup, cloud, retention
 from .crypto import write_encrypted
 from .instance import SingleInstance
 from .store import Store
@@ -125,6 +125,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     settings_file = settings_path(cfg.data_dir)
     settings_mtime = settings_file.stat().st_mtime
     next_cleanup = time.monotonic()  # keep rules: right away, then once an hour
+    cloud_busy = threading.Event()   # a Drive upload is running
     if not (cfg.data_dir / "key.recovery").exists():
         print("No recovery code yet: without it a new PC can't open your data."
               " Run: python -m screenmemory recovery")
@@ -233,6 +234,22 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                   " old screenshots removed")
                     except Exception as e:  # never stop recording because of cleanup
                         print(f"[keep] cleanup failed, will retry in an hour: {e}")
+                # Convenient mode: a daily backup to the user's Google Drive, in its own
+                # thread (uploading ~100 MB can take minutes; recording keeps going).
+                if cloud.cloud_due(store, settings, time.time()) and not cloud_busy.is_set():
+                    cloud_busy.set()
+
+                    def run_cloud(s=settings) -> None:
+                        try:
+                            st = Store(cfg.db_path)
+                            r = cloud.cloud_backup(st, cfg.data_dir, cfg.db_path, s)
+                            st.close()
+                            print(f"[cloud] {r['name']}: {r['bytes'] / 1e6:,.0f} MB to Google Drive")
+                        except Exception as e:
+                            print(f"[cloud] backup failed, will retry in an hour: {e}")
+                        finally:
+                            cloud_busy.clear()
+                    threading.Thread(target=run_cloud, name="cloud", daemon=True).start()
                 # Weekly backup (if a folder is set). Same hourly check; the backup
                 # copies a snapshot of the database, so recording just pauses ~20 s.
                 if backup.backup_due(store, settings, time.time()):

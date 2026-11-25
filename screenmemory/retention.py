@@ -1,11 +1,11 @@
 """Forget on a schedule (week 4, step 2). Three layers, decided 11-06:
 
     full screenshots   keep_screenshots_days  (default 7)    ~230 KB each
-    key screenshots    keep_keyframes_days    (default 365)  ~25 KB each, smaller picture
+    key screenshots    keep_keyframes_days    (default 365)  ~85 KB each at 1280 px
     text and events    keep_text_days         (default 5 y)  search keeps working
 
 When a full screenshot gets old, it becomes ONE of two things:
-* a KEY screenshot (shrunk to 640 px wide) if that window (program + title) has
+* a KEY screenshot (shrunk to 1280 px wide, setting keyframe_width) if that window (program + title) has
   no key screenshot in the 10 minutes before it - so the first one of every
   window, then at most one per 10 minutes, however often you switch back;
 * nothing (image deleted, image_path = '') otherwise. Its text stays searchable.
@@ -27,9 +27,15 @@ from .crypto import decrypt_bytes, write_encrypted
 
 DAY = 86400
 KEYFRAME_EVERY = 10 * 60     # seconds: at most one key screenshot per window per 10 min
-THUMB_WIDTH = 640
+THUMB_WIDTH = 1280          # default; the setting keyframe_width overrides it
 THUMB_QUALITY = 60
-THUMB_ESTIMATE = 30_000     # bytes, rough size of one key screenshot (for the preview)
+THUMB_ESTIMATE = 30_000     # bytes at 640 px (measured 11-24: 28 KB average)
+
+
+def thumb_estimate(width: int) -> int:
+    """Rough bytes of one key screenshot at this width (for the preview only).
+    JPEG size grows a bit slower than the pixel count (width squared)."""
+    return round(THUMB_ESTIMATE * (width / 640) ** 1.6)
 CONFIRMED = "retention_confirmed"  # meta key: the user ran `cleanup` once
 
 
@@ -40,6 +46,7 @@ class Plan:
     old_captures: list[int] = field(default_factory=list)              # text too old
     old_events: int = 0                                                # file + web rows
     bytes_now: int = 0                                                 # images affected
+    width: int = THUMB_WIDTH                                           # key screenshot px
 
     def empty(self) -> bool:
         return not (self.to_keyframe or self.to_drop or self.old_captures or self.old_events)
@@ -52,6 +59,7 @@ def is_keyframe_path(rel: str) -> bool:
 def make_plan(store, data_dir: Path, s, now: float | None = None) -> Plan:
     now = now or time.time()
     plan = Plan()
+    plan.width = max(320, getattr(s, "keyframe_width", THUMB_WIDTH) or THUMB_WIDTH)
 
     def size(rel: str) -> int:
         try:
@@ -100,12 +108,12 @@ def make_plan(store, data_dir: Path, s, now: float | None = None) -> Plan:
     return plan
 
 
-def make_keyframe(key: bytes, src: Path) -> tuple[Path, int]:
+def make_keyframe(key: bytes, src: Path, width: int = THUMB_WIDTH) -> tuple[Path, int]:
     """Shrink an encrypted screenshot into an encrypted key screenshot. (new path, bytes)"""
     from PIL import Image
     img = Image.open(io.BytesIO(decrypt_bytes(key, src.read_bytes())))
-    if img.width > THUMB_WIDTH:
-        img = img.resize((THUMB_WIDTH, round(img.height * THUMB_WIDTH / img.width)),
+    if img.width > width:
+        img = img.resize((width, round(img.height * width / img.width)),
                          Image.LANCZOS)
     buf = io.BytesIO()
     img.convert("RGB").save(buf, "JPEG", quality=THUMB_QUALITY)
@@ -125,7 +133,7 @@ def apply_plan(store, data_dir: Path, plan: Plan) -> dict:
             store.conn.execute("UPDATE captures SET image_path = '' WHERE id = ?", (cid,))
             continue
         if rel.endswith(".enc"):
-            dst, n = make_keyframe(store.key, src)
+            dst, n = make_keyframe(store.key, src, plan.width)
             store.conn.execute("UPDATE captures SET image_path = ? WHERE id = ?",
                                (str(dst.relative_to(data_dir)), cid))
             store.conn.commit()

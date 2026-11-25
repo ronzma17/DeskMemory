@@ -111,19 +111,29 @@ def snapshot_db(db_path: Path, master: bytes, target: Path) -> None:
         src.close()
 
 
-def export_all(data_dir: Path, db_path: Path, master: bytes, out: Path) -> dict:
-    """Everything into one .smbak file (a zip). Works while recording (see snapshot_db)."""
-    if not has_recovery(data_dir):
+def export_all(data_dir: Path, db_path: Path, master: bytes, out: Path, *,
+               with_recovery: bool = True, key_shots_only: bool = False) -> dict:
+    """Everything into one .smbak file (a zip). Works while recording (see snapshot_db).
+
+    with_recovery=False: no key inside at all (cloud backups in convenient mode:
+      the key comes back from the server's key vault instead).
+    key_shots_only=True: only the small key screenshots, not the last 7 days of full
+      ones (keeps a daily cloud backup a few hundred MB instead of 1-2 GB).
+    """
+    if with_recovery and not has_recovery(data_dir):
         raise RuntimeError("Set up a recovery code first: python -m screenmemory recovery")
     snap = data_dir / "export-snapshot.db.tmp"
     snapshot_db(db_path, master, snap)
     shots = sorted((data_dir / "shots").rglob("*.enc")) if (data_dir / "shots").exists() else []
+    if key_shots_only:
+        shots = [f for f in shots if ".thumb." in f.name]
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(out.name + ".tmp")
     # ZIP_STORED: no compression. Encrypted data looks random, so it can't shrink anyway.
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
         z.writestr("FORMAT", "ScreenMemory export v1\n")
-        z.write(data_dir / RECOVERY_FILE, RECOVERY_FILE)
+        if with_recovery:
+            z.write(data_dir / RECOVERY_FILE, RECOVERY_FILE)
         z.write(snap, "screenmemory.db")
         settings = data_dir / "settings.json"
         if settings.exists():  # your exclusions can be private too: encrypt them
@@ -173,13 +183,19 @@ def read_export_key(archive: Path, code: str) -> bytes:
         return unwrap_key(z.read(RECOVERY_FILE), code)
 
 
-def import_all(archive: Path, data_dir: Path, code: str) -> dict:
-    """Unpack an export into an EMPTY data folder and make the key work on this PC."""
+def import_all(archive: Path, data_dir: Path, code: str | None = None, *,
+               master: bytes | None = None) -> dict:
+    """Unpack an export into an EMPTY data folder and make the key work on this PC.
+    The key comes from the recovery `code`, or is given directly (`master`, from the
+    server's key vault in convenient mode)."""
     data_dir = Path(data_dir)
     if (data_dir / "screenmemory.db").exists():
         raise RuntimeError(f"{data_dir} already has data. Move it away first"
                            " (import never overwrites).")
-    master = read_export_key(archive, code)      # wrong code -> ValueError, nothing written
+    if master is None:
+        master = read_export_key(archive, code or "")  # wrong code -> ValueError, nothing written
+    else:
+        _check_key(archive, master)                     # wrong key -> ValueError, nothing written
     data_dir.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(archive) as z:
         n = 0
@@ -200,4 +216,37 @@ def import_all(archive: Path, data_dir: Path, code: str) -> dict:
     tmp = data_dir / (KEY_FILE + ".tmp")
     tmp.write_bytes(_protect(master))
     tmp.replace(data_dir / KEY_FILE)
-    return {"screenshots": n}
+    missing = _forget_missing_images(data_dir, master)
+    return {"screenshots": n, "text_only": missing}
+
+
+def _check_key(archive: Path, master: bytes) -> None:
+    """Does `master` open this archive's database? Tried BEFORE writing anything."""
+    import tempfile
+
+    import sqlcipher3
+    from .crypto import db_key_pragma
+    with zipfile.ZipFile(archive) as z, tempfile.TemporaryDirectory() as d:
+        db = Path(d) / "check.db"
+        db.write_bytes(z.read("screenmemory.db"))
+        conn = sqlcipher3.connect(str(db))
+        try:
+            conn.execute(db_key_pragma(master))
+            conn.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()
+        except Exception:
+            raise ValueError("this key doesn't open that backup") from None
+        finally:
+            conn.close()
+
+
+def _forget_missing_images(data_dir: Path, master: bytes) -> int:
+    """A cloud backup carries only key screenshots: point the rest at '' (text only),
+    the same as screenshots the keep rules removed. Returns how many."""
+    from .store import Store
+    s = Store(data_dir / "screenmemory.db", master)
+    rows = s.conn.execute("SELECT id, image_path FROM captures WHERE image_path != ''").fetchall()
+    gone = [cid for cid, rel in rows if not (data_dir / rel).exists()]
+    with s.conn:
+        s.conn.executemany("UPDATE captures SET image_path = '' WHERE id = ?", [(i,) for i in gone])
+    s.close()
+    return len(gone)

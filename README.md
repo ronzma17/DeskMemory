@@ -191,6 +191,17 @@ answers, only a count per user per day, and passes through only the fields Gemin
 needs. The app side is the same question loop with a different provider:
 `python -m screenmemory ai relay https://...`.
 
+### Two modes for your data across PCs
+
+* **Convenient (default for most people)**: sign in with Google once (`login URL`,
+  then `cloud on`). Every day an encrypted backup (database + key screenshots,
+  a few hundred MB) goes to a hidden app folder in *your* Google Drive, and the key is
+  kept by the relay, encrypted with Cloud KMS and bound to your account. On a new
+  PC: `python -m screenmemory restore URL`, sign in, everything is back. Trade-off,
+  stated before you turn it on: the server could open your data.
+* **Private**: `cloud off`. The server forgets the key; only your recovery code
+  (`recovery`, `export`, `import`) can move your memory to another PC.
+
 ### Tray icon
 
 `pythonw -m screenmemory tray` puts a dot in the notification area. Colour shows the

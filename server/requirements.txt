@@ -1,4 +1,6 @@
 # Only for the relay SERVER (not needed on users' PCs)
 fastapi>=0.110
 uvicorn>=0.29
-google-cloud-firestore>=2.16   # usage counts on Cloud Run (USAGE_BACKEND=firestore)
+cryptography>=42               # key vault, local mode
+google-cloud-firestore>=2.16   # usage counts + vault storage on Cloud Run
+google-cloud-kms>=2.21         # vault encryption on Cloud Run (VAULT_BACKEND=kms)

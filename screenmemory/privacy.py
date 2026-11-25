@@ -55,6 +55,7 @@ class Settings:
     # How long to keep things (days; 0 = forever). See retention.py. Decided 11-06:
     keep_screenshots_days: int = 7     # full screenshots
     keep_keyframes_days: int = 365     # small "key" screenshots after that
+    keyframe_width: int = 1280         # px; 640 was too blurry for small text (11-25)
     keep_text_days: int = 1825         # text, file activity, browser history (5 years)
     # Automatic backups (backup.py): "" = off.
     backup_folder: str = ""
@@ -65,6 +66,10 @@ class Settings:
     ai_model: str = ""
     ai_provider: str = "gemini"   # "gemini" (your own key) or "relay" (our server, no key)
     ai_relay_url: str = ""
+    # Convenient mode (cloud.py): "off" or "convenient". Google client of our relay.
+    cloud_mode: str = "off"
+    google_client_id: str = ""
+    google_client_secret: str = ""   # a "Desktop app" client's secret isn't secret (Google)
 
 
 # What `exclude <kind>` maps to.
@@ -116,13 +121,14 @@ def load_settings(data_dir: Path) -> Settings:
     known = {k: [str(x) for x in data[k]] for k in defaults if isinstance(data.get(k), list)}
     if isinstance(data.get("safe_mode"), bool):
         known["safe_mode"] = data["safe_mode"]
-    for k in ("backup_folder", "ai_model", "ai_provider", "ai_relay_url"):
+    for k in ("backup_folder", "ai_model", "ai_provider", "ai_relay_url", "cloud_mode",
+              "google_client_id", "google_client_secret"):
         if isinstance(data.get(k), str):
             known[k] = data[k]
     if isinstance(data.get("ai_enabled"), bool):
         known["ai_enabled"] = data["ai_enabled"]
     for k in ("keep_screenshots_days", "keep_keyframes_days", "keep_text_days",
-              "backup_every_days", "backup_keep"):
+              "backup_every_days", "backup_keep", "keyframe_width"):
         if isinstance(data.get(k), int) and not isinstance(data.get(k), bool) and data[k] >= 0:
             known[k] = data[k]
     return Settings(**{**defaults, **known})

@@ -44,3 +44,13 @@ def test_icon_follows_state():
     for st in COLORS:
         img = make_icon(st)
         assert img.size == (64, 64) and img.getpixel((8, 32))[:3] == COLORS[st]
+
+
+def test_lock_is_per_data_folder(tmp_path):
+    from screenmemory.instance import mutex_name
+    a, b = tmp_path / "real", tmp_path / "newpc"
+    assert mutex_name(a) != mutex_name(b)
+    assert mutex_name(a) == mutex_name(tmp_path / "." / "real")
+    first = SingleInstance(a)
+    SingleInstance(b).release()          # a different folder is not blocked
+    first.release()

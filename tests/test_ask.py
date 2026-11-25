@@ -159,3 +159,36 @@ def test_login_flow_pkce_state_and_code_exchange(monkeypatch):
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
     assert login.google_id_token("cid", "secret", open_browser=fake_browser) == "ID-TOKEN"
     assert seen["scope"] == ["openid email"] and seen["code_challenge_method"] == ["S256"]
+
+
+def test_date_range_search_and_the_no_dates_baseline(tmp_path):
+    from datetime import datetime
+    s = Store(tmp_path / "t.db", KEY)
+    ts = lambda d: datetime.strptime(d, "%Y-%m-%d %H:%M").timestamp()
+    early = s.add(ts=ts("2026-11-14 10:00"), image_path="", dhash="0", app="a", window_title="t",
+                  size=(1, 1), text="ZIMUSNH1 before last week")
+    inside = s.add(ts=ts("2026-11-22 23:30"), image_path="", dhash="1", app="a", window_title="t",
+                   size=(1, 1), text="ZIMUSNH2 last Sunday night")
+    s.add(ts=ts("2026-11-23 09:00"), image_path="", dhash="2", app="a", window_title="t",
+          size=(1, 1), text="ZIMUSNH3 this week")
+    a = Asker(s, FakeGemini())
+    r = a._run_tool("search_screen", {"query": "ZIMUSNH", "since": "2026-11-16", "until": "2026-11-22"})
+    assert [x["id"] for x in r["results"]] == [inside]          # until is inclusive
+    assert len(a._run_tool("search_screen", {"query": "ZIMUSNH"})["results"]) == 3
+    assert a._run_tool("search_screen", {"query": "ZIMUSNH", "since": "2026-12-01"})["results"] == []
+    assert a._run_tool("search_screen", {"query": "ZIMUSNH", "since": "bad"})["results"]  # ignored
+    # baseline: the tool has no date fields, the prompt has no date rule, dates are ignored
+    b = Asker(s, FakeGemini(), dates=False)
+    assert "since" not in b.tools[0]["parameters"]["properties"]
+    assert "since" in a.tools[0]["parameters"]["properties"]      # the shared TOOLS untouched
+    r = b._run_tool("search_screen", {"query": "ZIMUSNH", "since": "2026-11-16"})
+    assert {x["id"] for x in r["results"]} >= {early, inside}
+
+
+def test_search_says_how_many_sightings_in_all(tmp_path):
+    s = Store(tmp_path / "t.db", KEY)
+    for i in range(20):   # 20 sightings far apart in time (not merged)
+        s.add(ts=1000.0 + i * 3600, image_path="", dhash=str(i), app="a", window_title="t",
+              size=(1, 1), text=f"CMAU{i:07d}")
+    r = Asker(s, FakeGemini())._run_tool("search_screen", {"query": "CMAU"})
+    assert r["showing"] == 15 and r["total"] == 20

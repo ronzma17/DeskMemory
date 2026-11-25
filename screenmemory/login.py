@@ -19,7 +19,9 @@ Two protections from the standard:
   code can't use it without the secret.
 * state: a random value we check on the way back, so a page can't feed us a
   code we never asked for.
-We only ask for "openid email": your email address, nothing from Gmail or Drive.
+We ask for "openid email" (your address) and, for convenient mode, "drive.appdata":
+ONE hidden folder that only ScreenMemory can see in your Google Drive, for backups.
+Nothing else in your Drive, Gmail, Photos... is reachable with it.
 """
 from __future__ import annotations
 
@@ -35,6 +37,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
+DRIVE_APPDATA = "https://www.googleapis.com/auth/drive.appdata"
+SCOPES = ("openid", "email", DRIVE_APPDATA)
 
 
 class LoginError(RuntimeError):
@@ -96,6 +100,14 @@ def wait_for_code(port_holder: list, state: str, timeout: float = 180) -> str:
 
 
 def google_id_token(client_id: str, client_secret: str, open_browser=webbrowser.open) -> str:
+    return google_tokens(client_id, client_secret, ("openid", "email"), open_browser)["id_token"]
+
+
+def google_tokens(client_id: str, client_secret: str, scopes=SCOPES,
+                  open_browser=webbrowser.open) -> dict:
+    """Google's answer: id_token (who you are), and with drive.appdata an access_token
+    (1 hour) plus a refresh_token (long-lived: lets backups run without signing in
+    again; stored with DPAPI like every other secret here)."""
     verifier, challenge = pkce_pair()
     state = secrets.token_urlsafe(16)
     port: list = []
@@ -113,8 +125,10 @@ def google_id_token(client_id: str, client_secret: str, open_browser=webbrowser.
     redirect = f"http://127.0.0.1:{port[0]}"
     url = AUTH_URL + "?" + urllib.parse.urlencode({
         "client_id": client_id, "redirect_uri": redirect, "response_type": "code",
-        "scope": "openid email", "code_challenge": challenge,
-        "code_challenge_method": "S256", "state": state, "prompt": "select_account"})
+        "scope": " ".join(scopes), "code_challenge": challenge,
+        "code_challenge_method": "S256", "state": state,
+        # offline + consent: Google only hands out a refresh token when asked like this
+        "access_type": "offline", "prompt": "consent select_account"})
     open_browser(url)
     t.join()
     if "error" in code_box:
@@ -124,23 +138,40 @@ def google_id_token(client_id: str, client_secret: str, open_browser=webbrowser.
                             "grant_type": "authorization_code", "code_verifier": verifier})
     if "id_token" not in tok:
         raise LoginError("Google returned no ID token")
-    return tok["id_token"]
+    granted = set(tok.get("scope", "").split())
+    if DRIVE_APPDATA in scopes and DRIVE_APPDATA not in granted:
+        tok["no_drive"] = True     # the person unticked the Drive box: no cloud backups
+    return tok
+
+
+def refresh_access_token(client_id: str, client_secret: str, refresh_token: str) -> str:
+    """A fresh 1-hour access token for Drive, from the long-lived refresh token."""
+    tok = _json(TOKEN_URL, {"client_id": client_id, "client_secret": client_secret,
+                            "refresh_token": refresh_token, "grant_type": "refresh_token"})
+    if "access_token" not in tok:
+        raise LoginError("Google didn't give a new access token: sign in again")
+    return tok["access_token"]
 
 
 def login_to_relay(relay_url: str, open_browser=webbrowser.open) -> dict:
-    """The whole sign-in. Returns {"token": ..., "user": ...} from the relay."""
+    """The whole sign-in. Returns the relay's {"token", "user"} plus what's needed for
+    Drive backups later: refresh_token, client_id, client_secret."""
     relay_url = relay_url.rstrip("/")
     cfg = _json(f"{relay_url}/v1/config")
     if not cfg.get("google_client_id"):
         raise LoginError("this server doesn't offer Google sign-in")
-    id_token = google_id_token(cfg["google_client_id"], cfg.get("google_client_secret", ""),
-                               open_browser)
+    cid, csec = cfg["google_client_id"], cfg.get("google_client_secret", "")
+    google = google_tokens(cid, csec, SCOPES, open_browser)
+    id_token = google["id_token"]
     req = urllib.request.Request(f"{relay_url}/v1/login/google",
                                  data=json.dumps({"id_token": id_token}).encode(),
                                  headers={"Content-Type": "application/json"}, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
-            return json.loads(r.read())
+            out = json.loads(r.read())
+            out.update(refresh_token=google.get("refresh_token", ""), client_id=cid,
+                       client_secret=csec, no_drive=google.get("no_drive", False))
+            return out
     except urllib.error.HTTPError as e:
         raise LoginError(f"server refused the sign-in ({e.code}): "
                          f"{e.read().decode(errors='replace')[:200]}") from None

@@ -46,7 +46,7 @@ def test_old_screenshots_become_key_or_text_only(tmp_path):
     assert ".thumb." in p[first] and ".thumb." in p[later] and ".thumb." in p[other]
     assert p[same] == "" and p[back] == ""
     assert r["keyframes"] == 3 and r["dropped"] == 2
-    assert open_image(KEY, tmp_path / p[first]).width == retention.THUMB_WIDTH
+    assert open_image(KEY, tmp_path / p[first]).width == 1280   # default keyframe_width
     assert len(list((tmp_path / "shots").rglob("*.jpg.enc"))) == 3   # only the 3 small ones
     assert s.search("CMAU1234567")                       # text is still searchable
 
@@ -76,3 +76,16 @@ def test_keep_settings_saved(tmp_path):
     save_settings(tmp_path, Settings(keep_screenshots_days=30, keep_text_days=0))
     s = load_settings(tmp_path)
     assert (s.keep_screenshots_days, s.keep_keyframes_days, s.keep_text_days) == (30, 365, 0)
+
+
+def test_key_screenshot_width_is_a_setting(tmp_path):
+    from screenmemory.privacy import load_settings, save_settings
+    s = Store(tmp_path / "t.db", KEY)
+    a = shot(tmp_path, s, NOW - 10 * DAY)
+    st = Settings()
+    st.keyframe_width = 960
+    save_settings(tmp_path, st)
+    retention.run(s, tmp_path, load_settings(tmp_path), now=NOW)   # survives save/load
+    assert open_image(KEY, tmp_path / paths(s)[a]).width == 960
+    assert retention.thumb_estimate(640) == retention.THUMB_ESTIMATE
+    assert 2.5 < retention.thumb_estimate(1280) / retention.THUMB_ESTIMATE < 3.5

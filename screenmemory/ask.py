@@ -49,6 +49,12 @@ How to search well:
   parallel): synonyms, abbreviations, both languages, parts of IDs (e.g. "CMAU123").
   Example: a "very large shipment" might appear as OOG, flat rack, out of gauge,
   over-width, overweight, heavy lift, 超重, 超限, 大件, or a big weight like "28,500 KG".
+- Questions about a time ("last week", "yesterday", "上周", "这个月"): ALWAYS give
+  search_screen `since` and `until` (dates, until inclusive). Work them out from today;
+  a week is Monday-Sunday ("last week" on Wed 2026-11-25 = 2026-11-16 to 2026-11-22).
+  Say the date range you used in the answer.
+- "How many": count DISTINCT identifiers in the results (one container seen on 30
+  screens is one container); `total` says how many sightings there were in all.
 - Avoid one-character or very common searches (e.g. "柜", "the"): they match everything.
 - Each result has the matching line and nearby lines ("context"). If the answer still
   isn't clear, read_screen the best results before answering.
@@ -58,8 +64,12 @@ How to answer:
 - Answer in the language of the question. Be brief and concrete. Always include the
   identifiers the question is about (container / booking / file numbers, company,
   date, weight...), not just "a shipment".
+- If several things fit the question (two people named Frank, a shipper AND a
+  consignee, two containers), name ALL of them briefly instead of picking one.
+- "Whose / which customer" for a shipment: give both shipper and consignee if shown.
 - After each fact, cite the screen it came from as [#ID] (the id from search_screen /
-  read_screen). Cite web pages by their title and files by their name.
+  read_screen); only real numeric ids, never [#ID: ...]. Cite web pages by their
+  title and files by their name.
 - Today is {today}."""
 
 TOOLS = [
@@ -67,7 +77,9 @@ TOOLS = [
      "description": "Find text the user saw on screen. Returns sightings: id, time, "
                     "program, window title, and the matching line with [brackets] around the match.",
      "parameters": {"type": "object", "properties": {
-         "query": {"type": "string", "description": "words or part of an ID to look for"}},
+         "query": {"type": "string", "description": "words or part of an ID to look for"},
+         "since": {"type": "string", "description": "optional first day, YYYY-MM-DD"},
+         "until": {"type": "string", "description": "optional last day (inclusive), YYYY-MM-DD"}},
          "required": ["query"]}},
     {"name": "read_screen",
      "description": "All text read from one screen (by id from search_screen), plus its time and window.",
@@ -87,6 +99,7 @@ TOOLS = [
 # ---- the key: stored like the database key (DPAPI), never in a file you'd commit ------------
 def save_ai_key(data_dir: Path, key: str) -> None:
     path = Path(data_dir) / AI_KEY_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_bytes(_protect(key.strip().encode()))
     tmp.replace(path)
@@ -102,6 +115,7 @@ RELAY_TOKEN_FILE = "ai_relay_token.dpapi"
 
 def save_relay_token(data_dir: Path, token: str) -> None:
     path = Path(data_dir) / RELAY_TOKEN_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)   # a brand-new PC has no folder yet
     tmp = path.with_suffix(".tmp")
     tmp.write_bytes(_protect(token.strip().encode()))
     tmp.replace(path)
@@ -289,11 +303,30 @@ class Answer:
     steps: int = 0
 
 
+DATE_RULE = re.compile(r"- Questions about a time.*?Say the date range you used in the answer.\n",
+                       re.S)
+
+
+def _day(text, end: bool = False) -> float | None:
+    """'2026-11-22' -> local midnight (the NEXT midnight for an inclusive end day)."""
+    try:
+        d = datetime.strptime(str(text)[:10], "%Y-%m-%d")
+    except ValueError:
+        return None
+    return d.timestamp() + (86400 if end else 0)
+
+
 class Asker:
-    def __init__(self, store, provider, on_progress=None):
+    def __init__(self, store, provider, on_progress=None, dates: bool = True):
         """on_progress(text): called as things happen, so a waiting person sees
-        what's going on instead of a frozen window."""
-        self.store, self.provider = store, provider
+        what's going on instead of a frozen window. dates=False: the search tool
+        has no date range (the 11-25 baseline, for tools/ask_eval.py)."""
+        self.store, self.provider, self.dates = store, provider, dates
+        self.tools = TOOLS
+        if not dates:
+            self.tools = json.loads(json.dumps(TOOLS))
+            for k in ("since", "until"):
+                del self.tools[0]["parameters"]["properties"][k]
         self.say = on_progress or (lambda text: None)
         if hasattr(provider, "on_switch"):
             provider.on_switch = lambda old, new: self.say(f"    {old} is busy, switching to {new}")
@@ -306,10 +339,16 @@ class Asker:
         try:
             if name == "search_screen":
                 q = str(args.get("query", ""))
-                hits = self.store.search(q, limit=15)
+                since = _day(args.get("since")) if self.dates and args.get("since") else None
+                until = (_day(args.get("until"), end=True)
+                         if self.dates and args.get("until") else None)
+                hits = self.store.search(q, limit=200, since=since, until=until)
+                total = len(hits)
+                hits = hits[:15]
                 if not hits:
-                    return {"results": [], "hint": f"nothing contains '{q}'. Try other words,"
-                            " the other language, or an abbreviation."}
+                    when = " in that date range" if since or until else ""
+                    return {"results": [], "hint": f"nothing contains '{q}'{when}. Try other"
+                            " words, the other language, or an abbreviation."}
                 out = []
                 for i, h in enumerate(hits):
                     r = {"id": h.id, "time": _t(h.ts), "program": h.app,
@@ -318,7 +357,8 @@ class Asker:
                     if i < 5:  # the best few: a little of the screen around the match
                         r["context"] = _context(self.store.capture_text(h.id), q)
                     out.append(r)
-                return {"results": out}
+                more = {"total": total, "showing": len(out)} if total > len(out) else {}
+                return {"results": out, **more}
             if name == "read_screen":
                 cid = int(args.get("id", 0))
                 row = self.store.conn.execute(
@@ -346,6 +386,8 @@ class Asker:
         started = time.monotonic()
         today = today or datetime.now().strftime("%Y-%m-%d %A")
         system = SYSTEM.format(today=today)
+        if not self.dates:
+            system = DATE_RULE.sub("", system)
         q = redact(question)[0]
         contents = [{"role": "user", "parts": [{"text": q}]}]
         ans = Answer(text="")
@@ -361,7 +403,7 @@ class Asker:
                     "Stop searching now and answer with what you found (cite [#ID])."}]})
             t0 = time.monotonic()
             self.say(f"[{step}] asking the AI...")
-            reply = self.provider.step(system, contents, TOOLS if step < MAX_STEPS else None,
+            reply = self.provider.step(system, contents, self.tools if step < MAX_STEPS else None,
                                        retries=1)
             self.say(f"    answered in {time.monotonic() - t0:.1f} s")
             contents.append(reply)                      # exactly as received (signatures!)

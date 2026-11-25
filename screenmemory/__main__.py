@@ -73,8 +73,9 @@ def main(argv: list[str] | None = None) -> int:
     p_clean.add_argument("--yes", action="store_true", help="don't ask")
 
     p_keep = sub.add_parser("keep", help="how long to keep screenshots / key screenshots / text")
-    p_keep.add_argument("what", nargs="?", choices=["screenshots", "keyframes", "text"])
-    p_keep.add_argument("days", nargs="?", type=int, help="number of days, 0 = forever")
+    p_keep.add_argument("what", nargs="?", choices=["screenshots", "keyframes", "text", "width"])
+    p_keep.add_argument("days", nargs="?", type=int,
+                        help="number of days, 0 = forever (for width: pixels, e.g. 1280)")
 
     p_rec2 = sub.add_parser("recovery", help="set up / check the recovery code (needed to restore on a new PC)")
     p_rec2.add_argument("--check", action="store_true", help="test a code you saved")
@@ -99,6 +100,17 @@ def main(argv: list[str] | None = None) -> int:
     p_ask = sub.add_parser("ask", help='ask a question, e.g. ask "which booking was the big cargo?"')
     p_ask.add_argument("question", nargs="+")
 
+    sub.add_parser("days", help="which days were recorded, from when to when")
+
+    p_login = sub.add_parser("login", help="sign in with Google to the ScreenMemory server")
+    p_login.add_argument("url")
+
+    p_cloud = sub.add_parser("cloud", help="convenient mode: on / off / now (daily Drive backup)")
+    p_cloud.add_argument("action", nargs="?", choices=["on", "off", "now"])
+
+    p_restore = sub.add_parser("restore", help="NEW PC: sign in and get all your data back")
+    p_restore.add_argument("url")
+
     p_ui = sub.add_parser("ui", help="search and browse in your web browser (local only)")
     p_ui.add_argument("--no-browser", action="store_true", help="just print the link")
 
@@ -108,6 +120,11 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     cfg = Config()
+
+    if args.cmd == "login":
+        return 0 if google_login(cfg, args.url) else 1
+    if args.cmd == "restore":
+        return restore_cmd(cfg, args.url)   # must not create a database first
 
     if args.cmd == "ai":
         return ai_cmd(cfg, args)
@@ -228,8 +245,12 @@ def main(argv: list[str] | None = None) -> int:
             return folders_cmd(cfg, args)
         elif args.cmd == "safe":
             return safe_cmd(cfg, args)
+        elif args.cmd == "days":
+            return days_cmd(store)
         elif args.cmd == "keep":
             return keep_cmd(cfg, args)
+        elif args.cmd == "cloud":
+            return cloud_cmd(cfg, store, args.action)
         elif args.cmd == "ask":
             return ask_cmd(cfg, store, " ".join(args.question))
         elif args.cmd == "cleanup":
@@ -599,24 +620,13 @@ def ai_cmd(cfg: Config, args) -> int:
         ask.save_ai_key(cfg.data_dir, key)
         return 1
     if args.action == "login":
-        # Sign in with Google: the browser opens, you pick your account, done.
-        from .login import LoginError, login_to_relay
         url = (args.name or s.ai_relay_url or "").rstrip("/")
         if not url:
             print("Which server? e.g. python -m screenmemory ai login http://127.0.0.1:8080")
             return 1
-        print("Opening Google sign-in in your browser (only your email address is shared)...")
-        try:
-            r = login_to_relay(url)
-        except LoginError as e:
-            print(e)
+        if not google_login(cfg, url):
             return 1
-        ask.save_relay_token(cfg.data_dir, r["token"])
-        info = ask.RelayProvider(url, r["token"]).me()
-        s.ai_provider, s.ai_relay_url = "relay", url
-        s.ai_model = (info.get("models") or [""])[0]
-        save_settings(cfg.data_dir, s)
-        print(f"Signed in as {r['user']}: {info['used_today']}/{info['daily_limit']} used today.")
+        s = load_settings(cfg.data_dir)
     elif args.action == "relay":
         # Use OUR server instead of your own key (server/relay.py).
         import getpass
@@ -676,7 +686,7 @@ def ai_cmd(cfg: Config, args) -> int:
     return 0
 
 
-def make_asker(cfg: Config, store, on_progress=None):
+def make_asker(cfg: Config, store, on_progress=None, dates: bool = True):
     """An Asker ready to use, or a message saying what's missing."""
     from . import ask
     from .privacy import load_settings
@@ -685,11 +695,12 @@ def make_asker(cfg: Config, store, on_progress=None):
         token = ask.load_ai_key(cfg.data_dir, ask.RELAY_TOKEN_FILE)
         if s.ai_enabled and token and s.ai_relay_url:
             return ask.Asker(store, ask.RelayProvider(s.ai_relay_url, token, s.ai_model),
-                             on_progress), ""
+                             on_progress, dates=dates), ""
     else:
         key = ask.load_ai_key(cfg.data_dir)
         if s.ai_enabled and key and s.ai_model:
-            return ask.Asker(store, ask.GeminiProvider(key, s.ai_model), on_progress), ""
+            return ask.Asker(store, ask.GeminiProvider(key, s.ai_model), on_progress,
+                             dates=dates), ""
     return None, ("Questions are off. Set up with `python -m screenmemory ai setup` (your key)"
                   " or `ai relay URL` (our server), then `python -m screenmemory ai on`.")
 
@@ -719,6 +730,154 @@ def ask_cmd(cfg: Config, store, question: str) -> int:
     return 0
 
 
+def google_login(cfg: Config, url: str) -> bool:
+    """Sign in with Google: the browser opens, you pick your account, done. Saves the
+    relay token (questions) and the Google refresh token (Drive backups), both DPAPI."""
+    from . import ask, cloud
+    from .login import LoginError, login_to_relay
+    from .privacy import load_settings, save_settings
+    url = url.rstrip("/")
+    print("Opening Google sign-in in your browser. Shared with ScreenMemory: your email"
+          " address, and one hidden backup folder in your Drive (nothing else in it).")
+    try:
+        r = login_to_relay(url)
+        info = ask.RelayProvider(url, r["token"]).me()
+    except (LoginError, ask.ProviderError) as e:
+        print(e)
+        return False
+    ask.save_relay_token(cfg.data_dir, r["token"])
+    s = load_settings(cfg.data_dir)
+    if r.get("refresh_token"):
+        cloud.save_google(cfg.data_dir, r["refresh_token"])
+    s.ai_provider, s.ai_relay_url = "relay", url
+    s.ai_model = (info.get("models") or [""])[0]
+    s.google_client_id, s.google_client_secret = r["client_id"], r["client_secret"]
+    save_settings(cfg.data_dir, s)
+    print(f"Signed in as {r['user']}: {info['used_today']}/{info['daily_limit']} AI requests used today (a question takes ~3-6).")
+    if r.get("no_drive"):
+        print("(Drive access wasn't allowed, so convenient-mode backups won't work.)")
+    return True
+
+
+def cloud_cmd(cfg: Config, store, action: str | None) -> int:
+    from . import ask, cloud, drive
+    from .privacy import load_settings, save_settings
+    s = load_settings(cfg.data_dir)
+    token = ask.load_ai_key(cfg.data_dir, ask.RELAY_TOKEN_FILE)
+    if action and (not token or not s.ai_relay_url):
+        print("Sign in first: python -m screenmemory login https://...")
+        return 1
+    try:
+        if action == "on":
+            print(cloud.NOTICE)
+            if input("\nType yes to turn on convenient mode: ").strip().lower() != "yes":
+                print("Still private mode.")
+                return 0
+            try:
+                cloud.put_key(s.ai_relay_url, token, store.key)
+            except cloud.CloudError as e:
+                if " 409" in str(e):
+                    print("This Google account already has a DIFFERENT key on the server:"
+                          " another PC uses convenient mode with it. Restore that PC's data"
+                          " here instead (python -m screenmemory restore URL on an empty PC).")
+                    return 1
+                raise
+            s.cloud_mode = "convenient"
+            save_settings(cfg.data_dir, s)
+            print("Convenient mode ON. Making the first backup now...")
+            action = "now"
+        if action == "now":
+            t0 = time.perf_counter()
+            r = cloud.cloud_backup(store, cfg.data_dir, cfg.db_path, s)
+            size = (f"{r['bytes'] / 1e6:,.0f} MB" if r["bytes"] >= 1e6
+                    else f"{r['bytes'] / 1e3:,.0f} KB")
+            print(f"Backed up to Google Drive: {r['name']}, {size}"
+                  f" ({r['screenshots']:,} key screenshots), {time.perf_counter() - t0:.0f} s;"
+                  f" {r['removed']} older removed.")
+            return 0
+        if action == "off":
+            cloud.relay_call(s.ai_relay_url, token, "DELETE")
+            removed = 0
+            try:   # without the key those backups can't be opened by anyone: tidy them up
+                t = cloud.drive_token(cfg.data_dir, s)
+                for f in drive.list_backups(t):
+                    drive.delete(t, f["id"])
+                    removed += 1
+            except (cloud.CloudError, drive.DriveError):
+                pass
+            s.cloud_mode = "off"
+            save_settings(cfg.data_dir, s)
+            print(f"Private mode: the server forgot your key; {removed} Drive backup(s) deleted."
+                  " Use a recovery code to move to a new PC (python -m screenmemory recovery).")
+            return 0
+    except (cloud.CloudError, drive.DriveError) as e:
+        print(e)
+        return 1
+    last = store.get_meta(cloud.LAST_CLOUD)
+    print(f"Mode: {'CONVENIENT (key on server, daily Drive backup)' if s.cloud_mode == 'convenient' else 'private'}"
+          + (f" | last backup {datetime.fromtimestamp(float(last)):%Y-%m-%d %H:%M}" if last else ""))
+    if s.cloud_mode != "convenient":
+        print("Turn on: python -m screenmemory cloud on   (after: python -m screenmemory login URL)")
+    return 0
+
+
+def restore_cmd(cfg: Config, url: str) -> int:
+    """A new PC: sign in, then the newest Drive backup + the key from the server."""
+    from . import ask, cloud, drive
+    from .instance import AlreadyRunning, SingleInstance
+    from .privacy import load_settings, save_settings
+    if cfg.db_path.exists():
+        print(f"{cfg.data_dir} already has a memory. Restore only works on a fresh PC"
+              " (or move that folder away first).")
+        return 1
+    try:
+        lock = SingleInstance(cfg.data_dir)
+    except AlreadyRunning:
+        print("Stop recording first (tray: right-click > Quit).")
+        return 1
+    try:
+        if not google_login(cfg, url):
+            return 1
+        s = load_settings(cfg.data_dir)
+        token = ask.load_ai_key(cfg.data_dir, ask.RELAY_TOKEN_FILE)
+        print("Downloading your newest backup from Google Drive...")
+        t0 = time.perf_counter()
+        try:
+            r = cloud.restore(cfg.data_dir, token, s.ai_relay_url, s)
+        except (cloud.CloudError, drive.DriveError, ValueError, RuntimeError) as e:
+            print(e)
+            return 1
+        restored = load_settings(cfg.data_dir)      # the backup's own settings came back
+        for k in ("ai_provider", "ai_relay_url", "ai_model", "google_client_id",
+                  "google_client_secret"):
+            setattr(restored, k, getattr(s, k))
+        restored.cloud_mode = "convenient"
+        save_settings(cfg.data_dir, restored)
+        print(f"Restored {r['backup']} in {time.perf_counter() - t0:.0f} s: {r['screenshots']:,}"
+              f" key screenshots, {r['text_only']:,} screens as text only. Welcome back!")
+        return 0
+    finally:
+        lock.release()
+
+
+def days_cmd(store) -> int:
+    """One line per recorded day: first and last screen, and time actually recorded
+    (gaps over 2 minutes - lunch, a locked screen, a pause - don't count)."""
+    days: dict[str, list[float]] = {}
+    for (ts,) in store.conn.execute("SELECT ts FROM captures ORDER BY ts"):
+        days.setdefault(datetime.fromtimestamp(ts).strftime("%Y-%m-%d %a"), []).append(ts)
+    if not days:
+        print("Nothing recorded yet.")
+        return 0
+    print(f"{'day':15} {'from':>5}  {'to':>5}  {'recorded':>8}  {'screens':>7}")
+    for day, ts in days.items():
+        active = sum(b - a for a, b in zip(ts, ts[1:]) if b - a <= 120)
+        print(f"{day:15} {datetime.fromtimestamp(ts[0]):%H:%M}  {datetime.fromtimestamp(ts[-1]):%H:%M}"
+              f"  {active / 3600:>6.1f} h  {len(ts):>7,}")
+    print(f"\n{len(days)} day(s). Screens are saved only when something changed.")
+    return 0
+
+
 KEEP_FIELDS = {"screenshots": "keep_screenshots_days", "keyframes": "keep_keyframes_days",
                "text": "keep_text_days"}
 
@@ -730,7 +889,15 @@ def _days(n: int) -> str:
 def keep_cmd(cfg: Config, args) -> int:
     from .privacy import load_settings, save_settings
     s = load_settings(cfg.data_dir)
-    if args.what:
+    if args.what == "width":
+        if args.days is None or not 320 <= args.days <= 3840:
+            print("Give a width in pixels, e.g.: python -m screenmemory keep width 1280"
+                  "  (640 = small but blurry, 960 = big titles readable, 1280 = small text readable)")
+            return 1
+        s.keyframe_width = args.days
+        save_settings(cfg.data_dir, s)
+        print("New key screenshots use this width; ones already made stay as they are.")
+    elif args.what:
         if args.days is None or args.days < 0:
             print("Give a number of days, 0 = forever. E.g.: python -m screenmemory keep screenshots 30")
             return 1
@@ -738,9 +905,10 @@ def keep_cmd(cfg: Config, args) -> int:
         save_settings(cfg.data_dir, s)
     print(f"Full screenshots: {_days(s.keep_screenshots_days)}")
     print(f"Key screenshots:  {_days(s.keep_keyframes_days)}  (at most one per window"
-          " per 10 min, 640 px wide)")
+          f" per 10 min, {s.keyframe_width} px wide)")
     print(f"Text and events:  {_days(s.keep_text_days)}  (what search uses)")
-    print("Change: python -m screenmemory keep screenshots|keyframes|text DAYS")
+    print("Change: python -m screenmemory keep screenshots|keyframes|text DAYS"
+          "   or   keep width PIXELS")
     return 0
 
 
@@ -761,7 +929,7 @@ def cleanup_cmd(cfg: Config, store, args) -> int:
     print(f"Screenshots past the text limit:  {len(plan.old_captures):,}"
           "  (deleted with their text)")
     print(f"File / web rows past the limit:   {plan.old_events:,}")
-    after = len(plan.to_keyframe) * retention.THUMB_ESTIMATE
+    after = len(plan.to_keyframe) * retention.thumb_estimate(plan.width)
     print(f"Images affected: {plan.bytes_now / 1e6:,.0f} MB -> about {after / 1e6:,.0f} MB"
           " (estimate)")
     if plan.empty():
