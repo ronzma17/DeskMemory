@@ -19,7 +19,7 @@ from .ocr import MultiOcr
 from .privacy import (apply_mask, is_blank, load_settings, privacy_mask, settings_path,
                       skip_reason)
 from .redact import redact, sensitive_boxes
-from . import retention
+from . import backup, retention
 from .crypto import write_encrypted
 from .instance import SingleInstance
 from .store import Store
@@ -233,6 +233,15 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                   " old screenshots removed")
                     except Exception as e:  # never stop recording because of cleanup
                         print(f"[keep] cleanup failed, will retry in an hour: {e}")
+                # Weekly backup (if a folder is set). Same hourly check; the backup
+                # copies a snapshot of the database, so recording just pauses ~20 s.
+                if backup.backup_due(store, settings, time.time()):
+                    try:
+                        r = backup.auto_backup(store, cfg.data_dir, cfg.db_path, settings)
+                        print(f"[backup] {r['path'].name}: {r['bytes'] / 1e6:,.0f} MB,"
+                              f" {r['removed']} older removed")
+                    except Exception as e:
+                        print(f"[backup] failed, will retry in an hour: {e}")
             # Settings changed (`safe on`, `exclude app ...` in another window)? Re-read
             # right away: one file-time check per frame costs nothing.
             try:

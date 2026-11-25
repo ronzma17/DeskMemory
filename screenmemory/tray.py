@@ -160,6 +160,26 @@ def run_tray(cfg: Config) -> int:
     def setup_recovery(icon, item) -> None:
         terminal("python -m screenmemory recovery")
 
+    def backup_now(icon, item) -> None:
+        s = load_settings(cfg.data_dir)
+        if not s.backup_folder:
+            terminal("python -m screenmemory autobackup")   # shows how to turn it on
+            return
+
+        def run() -> None:   # its own thread: a backup takes ~20 s, the menu must not freeze
+            from . import backup
+            from .store import Store
+            store = Store(cfg.db_path)
+            try:
+                r = backup.auto_backup(store, cfg.data_dir, cfg.db_path, s)
+                icon.notify(f"Backed up: {r['path'].name} ({r['bytes'] / 1e6:,.0f} MB)",
+                            "ScreenMemory")
+            except Exception as e:
+                icon.notify(f"Backup failed: {e}", "ScreenMemory")
+            finally:
+                store.close()
+        threading.Thread(target=run, name="backup", daemon=True).start()
+
     def no_recovery() -> bool:
         return not (cfg.data_dir / "key.recovery").exists()
 
@@ -177,6 +197,7 @@ def run_tray(cfg: Config) -> int:
         pystray.MenuItem("Set up recovery code...", setup_recovery,
                          visible=lambda item: no_recovery()),
         pystray.Menu.SEPARATOR,
+        pystray.MenuItem("Back up now", backup_now),
         pystray.MenuItem("Search (terminal)", open_terminal),
         pystray.MenuItem("Open data folder", open_folder),
         pystray.MenuItem("Open log", open_log),

@@ -56,6 +56,10 @@ class Settings:
     keep_screenshots_days: int = 7     # full screenshots
     keep_keyframes_days: int = 365     # small "key" screenshots after that
     keep_text_days: int = 1825         # text, file activity, browser history (5 years)
+    # Automatic backups (backup.py): "" = off.
+    backup_folder: str = ""
+    backup_every_days: int = 7
+    backup_keep: int = 3
 
 
 # What `exclude <kind>` maps to.
@@ -68,6 +72,8 @@ HELP = {
              " right away.",
     "_keep": "keep_*_days: how long screenshots / key screenshots / text are kept (0 = forever)."
              " Change with: python -m screenmemory keep",
+    "_backup": "backup_folder: where automatic backups go (\"\" = off). Set with:"
+               " python -m screenmemory autobackup set FOLDER",
     "_safe_mode": "true = safe mode: skip private browser windows and password managers,"
                   " hide card numbers / keys / codes. Switch: python -m screenmemory safe on|off",
 }
@@ -105,7 +111,10 @@ def load_settings(data_dir: Path) -> Settings:
     known = {k: [str(x) for x in data[k]] for k in defaults if isinstance(data.get(k), list)}
     if isinstance(data.get("safe_mode"), bool):
         known["safe_mode"] = data["safe_mode"]
-    for k in ("keep_screenshots_days", "keep_keyframes_days", "keep_text_days"):
+    if isinstance(data.get("backup_folder"), str):
+        known["backup_folder"] = data["backup_folder"]
+    for k in ("keep_screenshots_days", "keep_keyframes_days", "keep_text_days",
+              "backup_every_days", "backup_keep"):
         if isinstance(data.get(k), int) and not isinstance(data.get(k), bool) and data[k] >= 0:
             known[k] = data[k]
     return Settings(**{**defaults, **known})

@@ -115,6 +115,16 @@ the design, not an add-on:
   The export holds the database and screenshots (already encrypted), your settings
   (encrypted) and the code-locked key, never the PC-bound one.
 
+  Automatic backups, so nobody has to remember: pick a folder on another disk or
+  in OneDrive, and the recorder / tray writes one every 7 days and keeps the newest 3
+  (it only ever deletes its own `ScreenMemory-auto-*` files there). Backups work
+  while recording: the database is copied with SQLite's online backup.
+
+  ```powershell
+  python -m screenmemory autobackup set "$HOME\OneDrive\ScreenMemory backups"
+  python -m screenmemory autobackup now      # or tray > Back up now
+  ```
+
 ## How it works
 
 ```

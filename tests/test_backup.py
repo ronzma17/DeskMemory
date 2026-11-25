@@ -71,3 +71,41 @@ def test_export_then_import_on_a_new_pc(tmp_path):
     assert "Secret.exe" in (new / "settings.json").read_text()
     with pytest.raises(RuntimeError, match="already has data"):         # never overwrites
         backup.import_all(tmp_path / "b.smbak", new, code)
+
+
+def test_export_while_another_connection_writes(tmp_path):
+    """The snapshot is consistent even if the recorder keeps writing."""
+    d = tmp_path / "d"
+    d.mkdir()
+    key, _ = make_data(d)
+    backup.save_recovery(d, key, "AAAA-BBBB-CCCC-DDDD-EEEE")
+    writer = Store(d / "screenmemory.db")                 # stays open, like the recorder
+    writer.add(ts=2.0, image_path="", dhash="0", app="x.exe", window_title="T", size=(1, 1),
+               text="Booking ABC987654")
+    backup.export_all(d, d / "screenmemory.db", key, tmp_path / "live.smbak")
+    writer.close()
+    backup.import_all(tmp_path / "live.smbak", tmp_path / "restored", "AAAA-BBBB-CCCC-DDDD-EEEE")
+    s = Store(tmp_path / "restored" / "screenmemory.db")
+    assert s.search("ABC987654")
+    s.close()
+
+
+def test_auto_backup_due_and_rotation(tmp_path):
+    from screenmemory.privacy import Settings
+    d = tmp_path / "d"
+    d.mkdir()
+    key, _ = make_data(d)
+    backup.save_recovery(d, key, "AAAA-BBBB-CCCC-DDDD-EEEE")
+    s = Settings(backup_folder=str(tmp_path / "bk"), backup_every_days=7, backup_keep=2)
+    store = Store(d / "screenmemory.db")
+    assert not backup.backup_due(store, Settings(), 1e9)         # no folder = off
+    assert backup.backup_due(store, s, 1e9)                      # never backed up yet
+    (tmp_path / "bk").mkdir()
+    (tmp_path / "bk" / "my-own-file.smbak").write_text("not ours")
+    for day in range(4):
+        backup.auto_backup(store, d, d / "screenmemory.db", s, now=1e9 + day * 7 * 86400)
+    assert not backup.backup_due(store, s, 1e9 + 3 * 7 * 86400 + 86400)   # 1 day later
+    names = sorted(p.name for p in (tmp_path / "bk").iterdir())
+    autos = [n for n in names if n.startswith(backup.AUTO_PREFIX)]
+    assert len(autos) == 2 and "my-own-file.smbak" in names   # keeps 2, never touches others
+    store.close()

@@ -83,6 +83,12 @@ def main(argv: list[str] | None = None) -> int:
     p_exp = sub.add_parser("export", help="everything into one encrypted backup file")
     p_exp.add_argument("path", nargs="?", help="where to write it (default: Documents)")
 
+    p_auto = sub.add_parser("autobackup", help="automatic backups: show / set FOLDER / off / now")
+    p_auto.add_argument("action", nargs="?", choices=["set", "off", "now"])
+    p_auto.add_argument("folder", nargs="?")
+    p_auto.add_argument("--every", type=int, help="days between backups (default 7)")
+    p_auto.add_argument("--keep", type=int, help="how many to keep (default 3)")
+
     p_imp = sub.add_parser("import", help="restore a backup file on this PC (needs the recovery code)")
     p_imp.add_argument("path")
 
@@ -96,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "tray":
         from .tray import run_tray  # Windows-only packages
         return run_tray(cfg)
-    if args.cmd in ("recovery", "export", "import"):
+    if args.cmd in ("recovery", "export", "import", "autobackup"):
         return backup_cmd(cfg, args)  # these must NOT open (and so create) the database first
 
     if args.cmd == "record":
@@ -429,27 +435,31 @@ def backup_cmd(cfg: Config, args) -> int:
         print("Not saved. Run `python -m screenmemory recovery` again when ready.")
         return 1
 
+    if args.cmd == "autobackup":
+        return autobackup_cmd(cfg, args)
+
+    if args.cmd == "export":  # fine while recording: the database is copied as a snapshot
+        out = Path(args.path) if args.path else (
+            Path.home() / "Documents" / f"ScreenMemory-{datetime.now():%Y-%m-%d}.smbak")
+        t0 = time.perf_counter()
+        try:
+            r = backup.export_all(cfg.data_dir, cfg.db_path, load_key(cfg.data_dir), out)
+        except RuntimeError as e:
+            print(e)
+            return 1
+        print(f"Exported to {out}")
+        print(f"{r['bytes'] / 1e6:,.0f} MB, {r['screenshots']:,} screenshots,"
+              f" {time.perf_counter() - t0:.1f} s")
+        print("Everything in it is encrypted; only your recovery code opens it.")
+        print("Keep a copy somewhere other than this PC (OneDrive, a USB drive).")
+        return 0
+
     try:
-        lock = SingleInstance(cfg.data_dir)  # the recorder must not write while we copy
+        lock = SingleInstance(cfg.data_dir)  # nothing may write while we unpack
     except AlreadyRunning:
         print("Stop recording first (tray: right-click > Quit), then try again.")
         return 1
     try:
-        if args.cmd == "export":
-            out = Path(args.path) if args.path else (
-                Path.home() / "Documents" / f"ScreenMemory-{datetime.now():%Y-%m-%d}.smbak")
-            t0 = time.perf_counter()
-            try:
-                r = backup.export_all(cfg.data_dir, cfg.db_path, load_key(cfg.data_dir), out)
-            except RuntimeError as e:
-                print(e)
-                return 1
-            print(f"Exported to {out}")
-            print(f"{r['bytes'] / 1e6:,.0f} MB, {r['screenshots']:,} screenshots,"
-                  f" {time.perf_counter() - t0:.1f} s")
-            print("Everything in it is encrypted; only your recovery code opens it.")
-            print("Keep a copy somewhere other than this PC (OneDrive, a USB drive).")
-            return 0
         # import
         print(f"Restoring into {cfg.data_dir}")
         t0 = time.perf_counter()
@@ -464,6 +474,55 @@ def backup_cmd(cfg: Config, args) -> int:
         return 0
     finally:
         lock.release()
+
+
+def autobackup_cmd(cfg: Config, args) -> int:
+    from . import backup
+    from .privacy import load_settings, save_settings
+    s = load_settings(cfg.data_dir)
+    if args.action == "set":
+        if not args.folder:
+            print('Which folder? e.g. python -m screenmemory autobackup set "$HOME\\OneDrive\\Backups"')
+            return 1
+        s.backup_folder = str(Path(args.folder).expanduser().resolve())
+    elif args.action == "off":
+        s.backup_folder = ""
+    if args.every is not None:
+        s.backup_every_days = max(1, args.every)
+    if args.keep is not None:
+        s.backup_keep = max(1, args.keep)
+    if args.action in ("set", "off") or args.every is not None or args.keep is not None:
+        save_settings(cfg.data_dir, s)
+    if args.action == "now":
+        if not s.backup_folder:
+            print("No backup folder yet: python -m screenmemory autobackup set FOLDER")
+            return 1
+        store = Store(cfg.db_path)
+        try:
+            t0 = time.perf_counter()
+            r = backup.auto_backup(store, cfg.data_dir, cfg.db_path, s)
+        except RuntimeError as e:
+            print(e)
+            return 1
+        finally:
+            store.close()
+        print(f"Backed up to {r['path']} ({r['bytes'] / 1e6:,.0f} MB,"
+              f" {time.perf_counter() - t0:.1f} s); {r['removed']} older backup(s) removed.")
+        return 0
+    if not s.backup_folder:
+        print("Automatic backups: OFF")
+        print('Turn on: python -m screenmemory autobackup set "D:\\some\\folder"'
+              "  (OneDrive or a USB drive: somewhere other than this disk)")
+        return 0
+    store = Store(cfg.db_path)
+    last = store.get_meta(backup.LAST_BACKUP)
+    store.close()
+    print(f"Automatic backups: every {s.backup_every_days} days, keep the newest"
+          f" {s.backup_keep}, into {s.backup_folder}")
+    print("Last one: " + (f"{datetime.fromtimestamp(float(last)):%Y-%m-%d %H:%M}" if last
+                          else "not yet (record / the tray makes one within the hour)"))
+    print("Done by `record` / the tray while running. Now: python -m screenmemory autobackup now")
+    return 0
 
 
 KEEP_FIELDS = {"screenshots": "keep_screenshots_days", "keyframes": "keep_keyframes_days",

@@ -90,16 +90,33 @@ def check_code(data_dir: Path, code: str, master: bytes) -> bool:
 
 
 # ---- export / import ----------------------------------------------------------------------
-def export_all(data_dir: Path, db_path: Path, master: bytes, out: Path) -> dict:
-    """Everything into one .smbak file (a zip). Call with the recorder stopped."""
-    if not has_recovery(data_dir):
-        raise RuntimeError("Set up a recovery code first: python -m screenmemory recovery")
+def snapshot_db(db_path: Path, master: bytes, target: Path) -> None:
+    """A consistent copy of the database, even while the recorder keeps writing.
+
+    SQLite's online BACKUP copies page by page and starts over if someone writes
+    in between, so the copy is always one moment in time, never half old / half
+    new. The copy is encrypted with the same key (it's keyed before the copy).
+    """
     import sqlcipher3
     from .crypto import db_key_pragma
-    conn = sqlcipher3.connect(str(db_path))
-    conn.execute(db_key_pragma(master))
-    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")  # everything into the main file
-    conn.close()
+    target.unlink(missing_ok=True)
+    src = sqlcipher3.connect(str(db_path), timeout=30)
+    src.execute(db_key_pragma(master))
+    dst = sqlcipher3.connect(str(target))
+    dst.execute(db_key_pragma(master))
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+
+
+def export_all(data_dir: Path, db_path: Path, master: bytes, out: Path) -> dict:
+    """Everything into one .smbak file (a zip). Works while recording (see snapshot_db)."""
+    if not has_recovery(data_dir):
+        raise RuntimeError("Set up a recovery code first: python -m screenmemory recovery")
+    snap = data_dir / "export-snapshot.db.tmp"
+    snapshot_db(db_path, master, snap)
     shots = sorted((data_dir / "shots").rglob("*.enc")) if (data_dir / "shots").exists() else []
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(out.name + ".tmp")
@@ -107,14 +124,46 @@ def export_all(data_dir: Path, db_path: Path, master: bytes, out: Path) -> dict:
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
         z.writestr("FORMAT", "ScreenMemory export v1\n")
         z.write(data_dir / RECOVERY_FILE, RECOVERY_FILE)
-        z.write(db_path, "screenmemory.db")
+        z.write(snap, "screenmemory.db")
         settings = data_dir / "settings.json"
         if settings.exists():  # your exclusions can be private too: encrypt them
             z.writestr("settings.json.enc", encrypt_bytes(master, settings.read_bytes()))
         for f in shots:
             z.write(f, f.relative_to(data_dir).as_posix())
     tmp.replace(out)
+    snap.unlink(missing_ok=True)
     return {"screenshots": len(shots), "bytes": out.stat().st_size}
+
+
+# ---- automatic backups -------------------------------------------------------------------
+AUTO_PREFIX = "ScreenMemory-auto-"
+LAST_BACKUP = "last_auto_backup"   # meta key: unix time of the last automatic backup
+
+
+def backup_due(store, s, now: float) -> bool:
+    if not s.backup_folder or not s.backup_every_days:
+        return False
+    last = float(store.get_meta(LAST_BACKUP) or 0)
+    return now - last >= s.backup_every_days * 86400
+
+
+def auto_backup(store, data_dir: Path, db_path: Path, s, now: float | None = None) -> dict:
+    """Write a new automatic backup into s.backup_folder, keep only the newest
+    s.backup_keep of them (only OUR auto files are ever deleted there)."""
+    import time
+    from datetime import datetime
+    now = now or time.time()
+    folder = Path(s.backup_folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    out = folder / f"{AUTO_PREFIX}{datetime.fromtimestamp(now):%Y-%m-%d_%H%M}.smbak"
+    r = export_all(data_dir, db_path, store.key, out)
+    store.set_meta(LAST_BACKUP, str(now))
+    # Names sort by date (YYYY-MM-DD_HHMM), so the last ones are the newest.
+    olds = sorted(folder.glob(f"{AUTO_PREFIX}*.smbak"))[:-max(1, s.backup_keep)]
+    for f in olds:
+        f.unlink()
+    r.update(path=out, removed=len(olds))
+    return r
 
 
 def read_export_key(archive: Path, code: str) -> bytes:
