@@ -158,6 +158,15 @@ python -m screenmemory web resume            # which site was that on? (browser 
 python -m screenmemory stats
 ```
 
+### In your browser
+
+`python -m screenmemory ui` (or tray > Open ScreenMemory, also a left-click on the
+icon) opens a local page: search with highlighted matches and thumbnails, browser
+history and file trails next to them, a timeline of each day, and a viewer where
+← / → step through time and T shows the text read from that screen.
+It only listens on 127.0.0.1, every request needs a random token that changes on
+each start, and screenshots are decrypted in memory and sent with `no-store`.
+
 ### Tray icon
 
 `pythonw -m screenmemory tray` puts a dot in the notification area. Colour shows the
@@ -191,7 +200,7 @@ python -m pytest
       encryption (SQLCipher + DPAPI)
 - [ ] Week 4: faster encrypted search (page cache), auto-expiry with key screenshots,
       tray icon with pause, key backup
-- [ ] Week 5: local web UI (127.0.0.1 only) and questions with sources
+- [ ] Week 5: local web UI (127.0.0.1 only) ✓, then questions with sources
 - [ ] Week 6: measurements, demo video
 - [ ] Later: semantic search, natural-language questions
 

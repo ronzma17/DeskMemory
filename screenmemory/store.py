@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable
@@ -216,7 +217,7 @@ CACHE_MB = 64  # see Store.__init__
 
 class Store:
     def __init__(self, db_path: Path | str, key: bytes | None = None, *,
-                 allow_plain: bool = False) -> None:
+                 allow_plain: bool = False, threads: bool = False) -> None:
         # Safe mode on? The recorder / browser watcher set this from settings.json.
         # True by default so tools that clean OLD data (redact_existing) always redact.
         self.redact_enabled = True
@@ -230,7 +231,11 @@ class Store:
         # The master key (also used for screenshots). key.dpapi sits next to the database.
         self.key = key if key is not None else load_key(self.db_path.parent)
         # timeout: if another connection is writing, wait up to 10 s instead of failing.
-        self.conn = sqlcipher3.connect(str(self.db_path), timeout=10)
+        # threads=True: the web UI shares ONE connection between request threads (it
+        # keeps the 64 MB cache warm); it then takes self.lock around every use.
+        self.conn = sqlcipher3.connect(str(self.db_path), timeout=10,
+                                       check_same_thread=not threads)
+        self.lock = threading.RLock()
         # The key MUST be the first thing said to the database, before any read.
         if not plain:
             self.conn.execute(db_key_pragma(self.key))

@@ -92,12 +92,19 @@ def main(argv: list[str] | None = None) -> int:
     p_imp = sub.add_parser("import", help="restore a backup file on this PC (needs the recovery code)")
     p_imp.add_argument("path")
 
+    p_ui = sub.add_parser("ui", help="search and browse in your web browser (local only)")
+    p_ui.add_argument("--no-browser", action="store_true", help="just print the link")
+
     sub.add_parser("tray", help="run in the background with a tray icon (pause, safe mode, quit)")
 
     sub.add_parser("stats", help="how much has been recorded")
 
     args = parser.parse_args(argv)
     cfg = Config()
+
+    if args.cmd == "ui":
+        from .web import run_ui
+        return run_ui(cfg, open_browser=not args.no_browser)
 
     if args.cmd == "tray":
         from .tray import run_tray  # Windows-only packages

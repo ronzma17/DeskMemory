@@ -154,6 +154,14 @@ def run_tray(cfg: Config) -> int:
         subprocess.Popen(["powershell", "-NoExit", "-Command", script],
                          cwd=repo, creationflags=subprocess.CREATE_NEW_CONSOLE)
 
+    ui: list = []   # the web UI, started on first use (needs the database open)
+
+    def open_ui(icon, item) -> None:
+        from .web import WebUI
+        if not ui:
+            ui.append(WebUI(cfg).start())
+        ui[0].open()
+
     def open_terminal(icon, item) -> None:
         terminal()
 
@@ -184,6 +192,8 @@ def run_tray(cfg: Config) -> int:
         return not (cfg.data_dir / "key.recovery").exists()
 
     def quit_(icon, item) -> None:
+        if ui:
+            ui[0].stop()
         control.stop.set()
         worker.join(timeout=30)   # let it finish the current screenshot and save stats
         icon.stop()
@@ -191,8 +201,9 @@ def run_tray(cfg: Config) -> int:
     menu = pystray.Menu(
         pystray.MenuItem(lambda item: "Status: " + (error[0][:60] if error else control.status),
                          None, enabled=False),
+        pystray.MenuItem("Open ScreenMemory", open_ui, default=True),  # = left-click
         pystray.MenuItem(lambda item: "Resume recording" if control.paused.is_set()
-                         else "Pause recording", toggle_pause, default=True),
+                         else "Pause recording", toggle_pause),
         pystray.MenuItem("Safe mode", toggle_safe, checked=lambda item: safe_now()),
         pystray.MenuItem("Set up recovery code...", setup_recovery,
                          visible=lambda item: no_recovery()),
