@@ -76,10 +76,28 @@ def main(argv: list[str] | None = None) -> int:
     p_keep.add_argument("what", nargs="?", choices=["screenshots", "keyframes", "text"])
     p_keep.add_argument("days", nargs="?", type=int, help="number of days, 0 = forever")
 
+    p_rec2 = sub.add_parser("recovery", help="set up / check the recovery code (needed to restore on a new PC)")
+    p_rec2.add_argument("--check", action="store_true", help="test a code you saved")
+    p_rec2.add_argument("--new", action="store_true", help="make a new code (the old one stops working)")
+
+    p_exp = sub.add_parser("export", help="everything into one encrypted backup file")
+    p_exp.add_argument("path", nargs="?", help="where to write it (default: Documents)")
+
+    p_imp = sub.add_parser("import", help="restore a backup file on this PC (needs the recovery code)")
+    p_imp.add_argument("path")
+
+    sub.add_parser("tray", help="run in the background with a tray icon (pause, safe mode, quit)")
+
     sub.add_parser("stats", help="how much has been recorded")
 
     args = parser.parse_args(argv)
     cfg = Config()
+
+    if args.cmd == "tray":
+        from .tray import run_tray  # Windows-only packages
+        return run_tray(cfg)
+    if args.cmd in ("recovery", "export", "import"):
+        return backup_cmd(cfg, args)  # these must NOT open (and so create) the database first
 
     if args.cmd == "record":
         from .recorder import record  # imported here: needs Windows-only packages
@@ -87,7 +105,12 @@ def main(argv: list[str] | None = None) -> int:
             cfg.interval_sec = args.interval
         if args.monitor is not None:
             cfg.monitor = args.monitor
-        record(cfg, minutes=args.minutes)
+        from .instance import AlreadyRunning
+        try:
+            record(cfg, minutes=args.minutes)
+        except AlreadyRunning as e:
+            print(e)
+            return 1
         return 0
 
     store = Store(cfg.db_path)
@@ -361,6 +384,86 @@ def show_cmd(cfg: Config, store, capture_id: int, rel_path: str) -> int:
     except PermissionError:  # some viewers lock the file while open; next `show` cleans up
         print("Viewer still has the file open; it will be removed by the next `show`.")
     return 0
+
+
+def _ask_code(prompt: str = "Recovery code (hidden while you type): ") -> str:
+    """getpass: what you type is NOT shown, so the code never appears on screen
+    (where it could be screenshotted, recorded, or copied into a chat)."""
+    import getpass
+    return getpass.getpass(prompt).strip()
+
+
+def backup_cmd(cfg: Config, args) -> int:
+    from . import backup
+    from .crypto import load_key
+    from .instance import AlreadyRunning, SingleInstance
+
+    if args.cmd == "recovery":
+        key = load_key(cfg.data_dir)
+        if args.check:
+            if not backup.has_recovery(cfg.data_dir):
+                print("No recovery code yet. Make one: python -m screenmemory recovery")
+                return 1
+            ok = backup.check_code(cfg.data_dir, _ask_code(), key)
+            print("Correct: this code can restore your data." if ok else "Wrong code.")
+            return 0 if ok else 1
+        if backup.has_recovery(cfg.data_dir) and not args.new:
+            print("A recovery code is already set up.")
+            print("  Test the one you saved:  python -m screenmemory recovery --check")
+            print("  Lost it? Make a new one: python -m screenmemory recovery --new")
+            return 0
+        code = backup.new_code()
+        print("\nYour recovery code (shown only now):\n")
+        print("    " + code + "\n")
+        print("Without it, a new PC or a reinstalled Windows can NOT open your data.")
+        print("Save it now: a password manager, or write it on paper. Not in a file next to")
+        print("the data, and not a screenshot (ScreenMemory would record it!).\n")
+        for attempt in range(3):
+            typed = _ask_code("Type it back to confirm you saved it (hidden): ")
+            if backup.normalize_code(typed) == backup.normalize_code(code):
+                backup.save_recovery(cfg.data_dir, key, code)
+                print("Saved. " + ("The old code no longer works. " if args.new else "")
+                      + "Next: python -m screenmemory export  (a full backup file)")
+                return 0
+            print("That doesn't match." + (" Try again." if attempt < 2 else ""))
+        print("Not saved. Run `python -m screenmemory recovery` again when ready.")
+        return 1
+
+    try:
+        lock = SingleInstance(cfg.data_dir)  # the recorder must not write while we copy
+    except AlreadyRunning:
+        print("Stop recording first (tray: right-click > Quit), then try again.")
+        return 1
+    try:
+        if args.cmd == "export":
+            out = Path(args.path) if args.path else (
+                Path.home() / "Documents" / f"ScreenMemory-{datetime.now():%Y-%m-%d}.smbak")
+            t0 = time.perf_counter()
+            try:
+                r = backup.export_all(cfg.data_dir, cfg.db_path, load_key(cfg.data_dir), out)
+            except RuntimeError as e:
+                print(e)
+                return 1
+            print(f"Exported to {out}")
+            print(f"{r['bytes'] / 1e6:,.0f} MB, {r['screenshots']:,} screenshots,"
+                  f" {time.perf_counter() - t0:.1f} s")
+            print("Everything in it is encrypted; only your recovery code opens it.")
+            print("Keep a copy somewhere other than this PC (OneDrive, a USB drive).")
+            return 0
+        # import
+        print(f"Restoring into {cfg.data_dir}")
+        t0 = time.perf_counter()
+        try:
+            r = backup.import_all(Path(args.path), cfg.data_dir, _ask_code())
+        except (ValueError, RuntimeError) as e:
+            print(e)
+            return 1
+        print(f"Restored {r['screenshots']:,} screenshots in {time.perf_counter() - t0:.1f} s."
+              " Your key now works on this PC.")
+        print("Check: python -m screenmemory stats")
+        return 0
+    finally:
+        lock.release()
 
 
 KEEP_FIELDS = {"screenshots": "keep_screenshots_days", "keyframes": "keep_keyframes_days",

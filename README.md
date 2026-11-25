@@ -102,7 +102,18 @@ the design, not an add-on:
 
   Nothing is deleted automatically until you have run `cleanup` once yourself;
   after that `record` applies the rules every hour.
-- Planned: a key backup.
+- **Recovery code and backups** (no account, no server): the key only works on
+  this PC, so set up a recovery code once (20 characters, shown once, kept in your
+  password manager or on paper). A second copy of the key is locked with it.
+
+  ```powershell
+  python -m screenmemory recovery            # make the code (or --check / --new)
+  python -m screenmemory export              # one encrypted .smbak file with everything
+  python -m screenmemory import backup.smbak # on a new PC: file + code = all back
+  ```
+
+  The export holds the database and screenshots (already encrypted), your settings
+  (encrypted) and the code-locked key, never the PC-bound one.
 
 ## How it works
 
@@ -128,13 +139,23 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
-python -m screenmemory record --minutes 10   # Ctrl+C to stop early
+pythonw -m screenmemory tray                 # runs in the tray, no console window
+python -m screenmemory record --minutes 10   # or in a terminal; Ctrl+C to stop early
 python -m screenmemory search CMAU1234567
 python -m screenmemory show 42               # open the screenshot for result #42
 python -m screenmemory where Booking         # where did a file go? (renames, moves)
 python -m screenmemory web resume            # which site was that on? (browser history)
 python -m screenmemory stats
 ```
+
+### Tray icon
+
+`pythonw -m screenmemory tray` puts a dot in the notification area. Colour shows the
+state: green recording, blue recording in safe mode, orange not capturing right
+now (private window, lock screen, an excluded app), grey paused. Right-click:
+pause / resume (also left-click), safe mode, open a search terminal, open the data
+folder or log, start with Windows, quit. While paused, file activity and browser
+history from that time are not saved either. Only one recorder runs at a time.
 
 ### OCR languages
 

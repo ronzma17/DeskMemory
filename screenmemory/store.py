@@ -127,6 +127,11 @@ CREATE TABLE IF NOT EXISTS runs (
 
 -- Small key/value settings, e.g. "has the first-run snapshot been done?"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+
+-- When recording was paused (tray menu). end NULL = still paused. File activity and
+-- browser history from inside a pause are not saved, even if they arrive later
+-- (browser history is imported every 5 minutes, after the fact).
+CREATE TABLE IF NOT EXISTS pauses (start REAL NOT NULL, "end" REAL);
 """
 
 EPISODE_GAP_SEC = 10 * 60  # sightings closer than this are merged into one
@@ -366,6 +371,8 @@ class Store:
         self.conn.execute("BEGIN")
         try:
             for ev in events:
+                if self.in_pause(ev.ts):
+                    continue
                 row_id = self.conn.execute(
                     "INSERT INTO file_events (ts, kind, path, src_path, is_dir, size, mtime,"
                     " search_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -497,6 +504,8 @@ class Store:
         n = 0
         with self.conn:
             for v in visits:
+                if self.in_pause(v.ts):
+                    continue
                 if self.redact_enabled:
                     v.title = redact(v.title or "")[0]
                 row_id = self.conn.execute(
@@ -514,6 +523,8 @@ class Store:
         n = 0
         with self.conn:
             for d in downloads:
+                if self.in_pause(d.ts):
+                    continue
                 self.conn.execute(
                     "INSERT INTO web_downloads (ts, browser, target_path, url, page_url, size)"
                     " VALUES (?, ?, ?, ?, ?, ?)",
@@ -675,6 +686,23 @@ class Store:
         """Physically remove deleted data from the file (see the data: URL bug, 11-12)."""
         self.conn.execute("VACUUM")
         self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+    # ---- pauses ----------------------------------------------------------------------
+    def pause_start(self, ts: float) -> None:
+        with self.conn:
+            if not self.conn.execute('SELECT 1 FROM pauses WHERE "end" IS NULL').fetchone():
+                self.conn.execute("INSERT INTO pauses (start) VALUES (?)", (ts,))
+
+    def pause_end(self, ts: float) -> None:
+        with self.conn:
+            self.conn.execute('UPDATE pauses SET "end" = ? WHERE "end" IS NULL', (ts,))
+
+    def in_pause(self, ts: float | None) -> bool:
+        if ts is None:
+            return False
+        return self.conn.execute(
+            'SELECT 1 FROM pauses WHERE start <= ? AND ("end" IS NULL OR "end" >= ?) LIMIT 1',
+            (ts, ts)).fetchone() is not None
 
     def get_meta(self, key: str) -> str | None:
         row = self.conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()

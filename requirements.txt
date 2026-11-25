@@ -7,6 +7,7 @@ watchdog>=4.0                      # file activity notifications
 sqlcipher3>=0.6                    # encrypted SQLite (database at rest)
 cryptography>=42                   # AES-GCM (screenshots at rest)
 pywin32>=306; sys_platform == "win32"
+pystray>=0.19                      # tray icon
 
 # Windows built-in OCR (Windows.Media.Ocr) via pywinrt
 winrt-runtime>=2.0; sys_platform == "win32"

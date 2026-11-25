@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import sys
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -20,6 +21,7 @@ from .privacy import (apply_mask, is_blank, load_settings, privacy_mask, setting
 from .redact import redact, sensitive_boxes
 from . import retention
 from .crypto import write_encrypted
+from .instance import SingleInstance
 from .store import Store
 from .window import active_window, visible_windows
 
@@ -57,7 +59,30 @@ def describe(s) -> str:
     return ", ".join(parts)
 
 
-def record(cfg: Config, minutes: float | None = None) -> None:
+class Control:
+    """How the tray (another thread) talks to a running recorder.
+
+    threading.Event is a thread-safe on/off flag: one thread sets it, another
+    checks it, no locks needed. `status` is a short line the tray shows.
+    """
+
+    def __init__(self) -> None:
+        self.stop = threading.Event()
+        self.paused = threading.Event()
+        self.status = "starting"
+        self.kept = 0      # screenshots kept in this run
+
+
+def record(cfg: Config, minutes: float | None = None, control: Control | None = None) -> None:
+    control = control or Control()
+    lock = SingleInstance(cfg.data_dir)  # raises AlreadyRunning if one is recording
+    try:
+        _record(cfg, minutes, control)
+    finally:
+        lock.release()
+
+
+def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     store = Store(cfg.db_path)
     settings = load_settings(cfg.data_dir)
     detector = ChangeDetector(cfg.hash_size, cfg.hash_threshold)
@@ -100,6 +125,9 @@ def record(cfg: Config, minutes: float | None = None) -> None:
     settings_file = settings_path(cfg.data_dir)
     settings_mtime = settings_file.stat().st_mtime
     next_cleanup = time.monotonic()  # keep rules: right away, then once an hour
+    if not (cfg.data_dir / "key.recovery").exists():
+        print("No recovery code yet: without it a new PC can't open your data."
+              " Run: python -m screenmemory recovery")
     if store.get_meta(retention.CONFIRMED) != "1":
         print("Keep rules are OFF until you run `python -m screenmemory cleanup` once"
               " (it shows what it would delete first).")
@@ -112,14 +140,31 @@ def record(cfg: Config, minutes: float | None = None) -> None:
         return fields
 
     deadline = time.monotonic() + minutes * 60 if minutes else None
+    store.pause_end(time.time())  # a pause left open by a crash ends now
+    was_paused = False
     try:
-        while deadline is None or time.monotonic() < deadline:
+        while (deadline is None or time.monotonic() < deadline) and not control.stop.is_set():
+            # Paused from the tray: take nothing, and remember the time span so
+            # file / browser activity from inside it isn't saved either.
+            if control.paused.is_set():
+                if not was_paused:
+                    store.pause_start(time.time())
+                    print("[pause] recording paused")
+                    control.status = "paused"
+                    was_paused = True
+                control.stop.wait(1.0)
+                continue
+            if was_paused:
+                store.pause_end(time.time())
+                print("[pause] recording resumed")
+                was_paused = False
             started = time.monotonic()
             app, title = active_window()  # read BEFORE the grab so they match
 
             # Privacy first: decide BEFORE taking the screenshot, so an excluded
             # window never exists as pixels anywhere, not even for a moment.
             reason = skip_reason(app, title, settings)
+            control.status = f"not capturing: {reason}" if reason else "recording"
             if reason != last_reason:  # print only when the state changes
                 print(f"[privacy] paused: {reason}" if reason else "[privacy] resumed")
                 last_reason = reason
@@ -206,11 +251,15 @@ def record(cfg: Config, minutes: float | None = None) -> None:
                 if settings.safe_mode != was_safe:
                     print(f"[mode] {mode_line(settings)}")
                 print(f"[settings] reloaded: {describe(settings)}")
+            control.kept = st["kept"]
             # Sleep only what's left of the interval (OCR time counts toward it).
-            time.sleep(max(0.0, cfg.interval_sec - (time.monotonic() - started)))
+            # wait() instead of sleep(): returns at once when the tray says "quit".
+            control.stop.wait(max(0.0, cfg.interval_sec - (time.monotonic() - started)))
     except KeyboardInterrupt:
         pass
     finally:
+        store.pause_end(time.time())  # quitting while paused ends the pause
+        control.status = "stopped"
         if browser:
             browser.stop()
             print(f"Browser visits imported: {browser.visits}, downloads: {browser.downloads}")
