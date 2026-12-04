@@ -1,4 +1,5 @@
 import json
+import sys
 import threading
 from pathlib import Path
 
@@ -37,7 +38,11 @@ def test_pending_remove_and_keep_limit(tmp_path, monkeypatch):
     assert len(crash.pending(tmp_path)) == 2
 
 
-def test_thread_crash_is_caught(tmp_path):
+def test_thread_crash_is_caught(tmp_path, monkeypatch):
+    # install() passes the crash on to the hook that was there before (pytest's, which
+    # warns about it). Put quiet hooks there first; monkeypatch puts the real ones back.
+    monkeypatch.setattr(threading, "excepthook", lambda args: None)
+    monkeypatch.setattr(sys, "excepthook", lambda *a: None)
     crash.install(tmp_path, "tray")
     t = threading.Thread(target=boom, args=("thread",))
     t.start()

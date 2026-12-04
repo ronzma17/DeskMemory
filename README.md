@@ -144,7 +144,7 @@ Requires Windows 10/11 and Python 3.10+.
 
 ```powershell
 git clone https://github.com/<your-username>/deskmemory.git
-cd screenmemory
+cd deskmemory
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
@@ -158,10 +158,12 @@ python -m deskmemory web resume            # which site was that on? (browser hi
 python -m deskmemory stats
 ```
 
-### In your browser
+### The DeskMemory window
 
-`python -m deskmemory ui` (or tray > Open DeskMemory, also a left-click on the
-icon) opens a local page: search with highlighted matches and thumbnails, browser
+Tray > Open DeskMemory (also a left-click on the icon), or `python -m deskmemory app`,
+opens DeskMemory in its own window (WebView2, the Edge engine built into Windows;
+no browser tab, no disk cache). Closing the window keeps recording in the tray.
+`python -m deskmemory ui` still opens the same page in your web browser. It is a local page: search with highlighted matches and thumbnails, browser
 history and file trails next to them, a timeline of each day, and a viewer where
 ← / → step through time and T shows the text read from that screen.
 It only listens on 127.0.0.1, every request needs a random token that changes on

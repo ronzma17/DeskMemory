@@ -117,6 +117,8 @@ def main(argv: list[str] | None = None) -> int:
     p_ui.add_argument("--no-browser", action="store_true", help="just print the link")
 
     sub.add_parser("tray", help="run in the background with a tray icon (pause, safe mode, quit)")
+    sub.add_parser("app", help="open the DeskMemory window (without the tray)")
+    sub.add_parser("window", help="(used by the tray) the window for a running page server")
 
     sub.add_parser("stats", help="how much has been recorded")
 
@@ -138,6 +140,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "ui":
         from .web import run_ui
         return run_ui(cfg, open_browser=not args.no_browser)
+
+    if args.cmd == "app":
+        from .appwindow import run_app
+        return run_app(cfg)
+    if args.cmd == "window":
+        from .appwindow import URL_ENV, run_window
+        url = os.environ.get(URL_ENV, "")
+        if not url.startswith("http://127.0.0.1:"):
+            print("Start DeskMemory from the tray icon, or use: python -m deskmemory app")
+            return 2
+        return run_window(url, cfg.data_dir)
 
     if args.cmd == "tray":
         from .tray import run_tray  # Windows-only packages

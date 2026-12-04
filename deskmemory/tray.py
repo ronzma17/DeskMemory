@@ -70,8 +70,10 @@ def autostart_enabled() -> bool:
     for name in (RUN_NAME, OLD_RUN_NAME):
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
-                winreg.QueryValueEx(k, name)
-            if name == OLD_RUN_NAME:            # move it to the new name and new path
+                value, _ = winreg.QueryValueEx(k, name)
+            # old name, or the program folder moved/renamed since: point it at THIS copy,
+            # or Windows would try to start a path that no longer exists at the next login
+            if name == OLD_RUN_NAME or value != launch_command():
                 set_autostart(True)
             return True
         except OSError:
@@ -110,6 +112,10 @@ def run_tray(cfg: Config) -> int:
 
     from . import crash
     crash.install(cfg.data_dir, "tray")
+    try:
+        autostart_enabled()      # also repairs the entry if the program folder was renamed
+    except Exception:
+        pass
     control = Control()
     error: list[str] = []          # set if the recorder thread dies
 
@@ -168,13 +174,19 @@ def run_tray(cfg: Config) -> int:
         subprocess.Popen(["powershell", "-NoExit", "-Command", script],
                          cwd=repo, creationflags=subprocess.CREATE_NEW_CONSOLE)
 
-    ui: list = []   # the web UI, started on first use (needs the database open)
+    ui: list = []   # the page server, started on first use (needs the database open)
+    from .appwindow import AppWindow
+    window = AppWindow()
 
     def open_ui(icon, item) -> None:
         from .web import WebUI
         if not ui:
             ui.append(WebUI(cfg).start())
-        ui[0].open()
+        try:
+            window.show(ui[0].url)      # our own window (its own process)
+        except Exception as e:
+            print(f"[tray] window failed: {e}")
+            ui[0].open()                # the web browser, as before
 
     def open_terminal(icon, item) -> None:
         terminal()
@@ -206,6 +218,7 @@ def run_tray(cfg: Config) -> int:
         return not (cfg.data_dir / "key.recovery").exists()
 
     def quit_(icon, item) -> None:
+        window.close()
         if ui:
             ui[0].stop()
         control.stop.set()

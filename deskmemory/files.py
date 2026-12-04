@@ -295,9 +295,9 @@ class FileWatcher:
         self.exclude_folders = list(exclude_folders or [])
         self.db_path = db_path
         # keep_raw: also remember the raw OS events (for debugging / tests).
-        # Setting SCREENMEMORY_DEBUG_FILES=1 prints them as they arrive.
+        # Setting DESKMEMORY_DEBUG_FILES=1 prints them as they arrive.
         self.keep_raw = keep_raw
-        self.debug = os.environ.get("SCREENMEMORY_DEBUG_FILES") == "1"
+        self.debug = "1" in (os.environ.get("DESKMEMORY_DEBUG_FILES"), os.environ.get("SCREENMEMORY_DEBUG_FILES"))
         self.raw: list[tuple] = []
         self.roots = roots
         self.take_snapshot = take_snapshot
