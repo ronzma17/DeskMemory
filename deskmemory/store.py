@@ -119,6 +119,7 @@ CREATE TABLE IF NOT EXISTS runs (
     skipped_same    INTEGER DEFAULT 0,   -- dHash: looked the same as the last kept one
     skipped_blank   INTEGER DEFAULT 0,   -- almost one solid color
     skipped_privacy INTEGER DEFAULT 0,   -- excluded app / title / private window / lock screen
+    skipped_self    INTEGER DEFAULT 0,   -- DeskMemory's own window / terminal (selfscreen.py)
     masked          INTEGER DEFAULT 0,   -- saved, but an excluded window was blacked out
     redacted        INTEGER DEFAULT 0,   -- card numbers / secrets / codes replaced
     cpu_sec         REAL DEFAULT 0,
@@ -133,6 +134,10 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 -- browser history from inside a pause are not saved, even if they arrive later
 -- (browser history is imported every 5 minutes, after the fact).
 CREATE TABLE IF NOT EXISTS pauses (start REAL NOT NULL, "end" REAL);
+
+-- Conversations with the AI (12-04), kept so the Chats page can list and reopen them.
+-- Same encrypted database as everything else. turns = JSON list of question + answer.
+CREATE TABLE IF NOT EXISTS chats (id TEXT PRIMARY KEY, title TEXT, created REAL, updated REAL, turns TEXT);
 """
 
 EPISODE_GAP_SEC = 10 * 60  # sightings closer than this are merged into one
@@ -252,7 +257,7 @@ class Store:
         # Columns added after a table already existed: CREATE TABLE IF NOT EXISTS
         # won't add them to an old table, so add them by hand.
         run_cols = {r[1] for r in self.conn.execute("PRAGMA table_info(runs)")}
-        for col in ("masked", "redacted"):
+        for col in ("masked", "redacted", "skipped_self"):
             if col not in run_cols:
                 self.conn.execute(f"ALTER TABLE runs ADD COLUMN {col} INTEGER DEFAULT 0")
 
@@ -595,6 +600,12 @@ class Store:
                 "INSERT INTO runs (started, updated) VALUES (?, ?)", (ts, ts)).lastrowid
 
     def update_run(self, run_id: int, **fields) -> None:
+        # Only columns the table has: a new counter without its column must cost us
+        # that one number, not stop the recorder (it did, 12-04: skipped_self).
+        known = {r[1] for r in self.conn.execute("PRAGMA table_info(runs)")}
+        fields = {k: v for k, v in fields.items() if k in known}
+        if not fields:
+            return
         cols = ", ".join(f"{k} = ?" for k in fields)
         with self.conn:
             self.conn.execute(f"UPDATE runs SET {cols} WHERE id = ?", (*fields.values(), run_id))

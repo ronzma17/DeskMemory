@@ -1,9 +1,35 @@
 """Grab the screen and decide whether it changed enough to keep."""
 from __future__ import annotations
 
-import imagehash
 import mss
 from PIL import Image
+
+
+class DHash:
+    """A "difference hash" of a picture: shrink it to (size+1) x size grey pixels and
+    keep one bit per pair of neighbours: is the right one brighter than the left?
+    Similar pictures -> few differing bits. `a - b` = how many bits differ.
+
+    Written here instead of using the imagehash package: that one pulls in numpy,
+    scipy and PyWavelets (~100 MB in the packaged app) for these 15 lines.
+    Same result and same hex text as imagehash.dhash."""
+
+    def __init__(self, bits: list[bool]) -> None:
+        self.bits = bits
+
+    @classmethod
+    def of(cls, img: Image.Image, size: int = 16) -> "DHash":
+        small = img.convert("L").resize((size + 1, size), Image.Resampling.LANCZOS)
+        px = small.tobytes()           # mode "L": one byte (0-255) per pixel, row by row
+        w = size + 1
+        return cls([px[r * w + c + 1] > px[r * w + c] for r in range(size) for c in range(size)])
+
+    def __sub__(self, other: "DHash") -> int:
+        return sum(a != b for a, b in zip(self.bits, other.bits))
+
+    def __str__(self) -> str:
+        n = int("".join("1" if b else "0" for b in self.bits), 2)
+        return f"{n:0{(len(self.bits) + 3) // 4}x}"
 
 
 def new_mss():
@@ -43,10 +69,10 @@ class ChangeDetector:
     def __init__(self, hash_size: int = 16, threshold: int = 6) -> None:
         self.hash_size = hash_size
         self.threshold = threshold
-        self.last_kept: imagehash.ImageHash | None = None
+        self.last_kept: DHash | None = None
 
-    def check(self, img: Image.Image) -> tuple[bool, imagehash.ImageHash]:
-        h = imagehash.dhash(img, hash_size=self.hash_size)
+    def check(self, img: Image.Image) -> tuple[bool, DHash]:
+        h = DHash.of(img, self.hash_size)
         if self.last_kept is not None and (h - self.last_kept) <= self.threshold:
             return False, h  # `h1 - h2` = Hamming distance (number of differing bits)
         self.last_kept = h

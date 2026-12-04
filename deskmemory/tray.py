@@ -13,36 +13,52 @@ Icon colour = state:  green recording | blue recording in safe mode |
 """
 from __future__ import annotations
 
-import os
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image
 
 from .config import Config
-from .privacy import load_settings, save_settings
+from .privacy import load_settings
 
-COLORS = {"recording": (46, 157, 91), "safe": (47, 111, 214),
-          "paused": (140, 140, 140), "blocked": (230, 145, 30), "error": (200, 50, 50)}
 REFRESH_SEC = 3
+MAX_CRASHES = 3         # recorder crashes within CRASH_WINDOW before we give up
+CRASH_WINDOW = 600      # seconds
+RESTART_WAIT = 5        # seconds before starting the recorder again
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_NAME = "DeskMemory"
 OLD_RUN_NAME = "ScreenMemory"
 
 
-def make_icon(state: str) -> Image.Image:
-    """A 64x64 dot: coloured ring = state, white centre while recording."""
-    img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    d.ellipse((4, 4, 60, 60), fill=COLORS[state])
-    if state in ("recording", "safe"):
-        d.ellipse((24, 24, 40, 40), fill=(255, 255, 255))
-    elif state == "paused":  # two bars, like a pause button
-        d.rectangle((22, 20, 29, 44), fill=(255, 255, 255))
-        d.rectangle((35, 20, 42, 44), fill=(255, 255, 255))
-    return img
+def make_icon(state: str, size: int = 64) -> Image.Image:
+    """The pixel brain in this state (see brainicon.py)."""
+    from . import brainicon
+    return brainicon.icon(state, size)
+
+
+_anim_lock = threading.Lock()
+
+
+def show_state(icon, old: str | None, new: str) -> None:
+    """Switch the tray picture; a change of state plays its short animation first
+    (in its own thread, so menu clicks don't wait for it)."""
+    from . import brainicon
+    size = brainicon.tray_size()
+    frames = brainicon.transition_frames(old, new) if old and brainicon.animations_on() else []
+    if not frames:
+        icon.icon = brainicon.icon(new, size)
+        return
+
+    def play() -> None:
+        with _anim_lock:
+            for px in frames:
+                icon.icon = brainicon.render(px, size)
+                time.sleep(0.09)
+            icon.icon = brainicon.icon(new, size)
+    threading.Thread(target=play, name="icon", daemon=True).start()
 
 
 def state_of(control, safe: bool, error: str | None) -> str:
@@ -56,8 +72,16 @@ def state_of(control, safe: bool, error: str | None) -> str:
 
 
 # ---- start with Windows ---------------------------------------------------------------
+def frozen() -> bool:
+    """True inside the packaged DeskMemory.exe (PyInstaller sets sys.frozen)."""
+    return bool(getattr(sys, "frozen", False))
+
+
 def launch_command() -> str:
-    """pythonw.exe (no console) from THIS virtual environment + tray.pyw in the repo."""
+    """What Windows runs at login: the installed DeskMemory.exe, or (from source)
+    pythonw.exe of THIS Python + tray.pyw in the repo."""
+    if frozen():
+        return f'"{sys.executable}"'      # no arguments = the tray
     pythonw = Path(sys.executable).with_name("pythonw.exe")
     script = Path(__file__).resolve().parent.parent / "tray.pyw"
     return f'"{pythonw}" "{script}"'
@@ -98,6 +122,123 @@ def set_autostart(on: bool) -> None:
                 pass
 
 
+# ---- a PowerShell window, for the few things that still need typing (recovery code) -------
+def open_terminal(command: str = "") -> None:
+    """A PowerShell window in the program folder, optionally running a command."""
+    if frozen():     # installed: the console twin deskmemory-cli.exe sits next to us
+        folder = Path(sys.executable).parent
+        command = command.replace("python -m deskmemory", "& '.\\deskmemory-cli.exe'")
+        script = command or "Write-Host 'Try: .\\deskmemory-cli.exe --help'"
+    else:
+        folder = Path(__file__).resolve().parent.parent
+        activate = Path(sys.executable).parent / "Activate.ps1"
+        script = (f"& '{activate}'; " if activate.exists() else "") + command
+    subprocess.Popen(["powershell", "-NoExit", "-Command", script],
+                     cwd=folder, creationflags=subprocess.CREATE_NEW_CONSOLE)
+
+
+# ---- keep the recorder going ----------------------------------------------------------
+def keep_recording(start, control, report, error: list, wait: float = RESTART_WAIT) -> None:
+    """Run start(); after a crash, start it again. A one-off hiccup (a locked file, waking
+    from sleep) shouldn't end recording for the day. MAX_CRASHES within CRASH_WINDOW
+    means it really can't work: then `error` gets the reason and the tray closes."""
+    from .instance import AlreadyRunning
+    crashes: list[float] = []
+    while not control.stop.is_set():
+        try:
+            start()
+            return                                # stopped normally (Quit)
+        except AlreadyRunning as e:               # someone else records this folder
+            error.append(str(e))
+            return
+        except Exception as e:                    # a real bug: keep a crash report
+            now = time.monotonic()
+            crashes[:] = [t for t in crashes if now - t < CRASH_WINDOW] + [now]
+            giving_up = len(crashes) >= MAX_CRASHES
+            report(e, giving_up)                  # fatal only when we give up
+            print(f"[tray] recorder crashed ({len(crashes)}x): {type(e).__name__}: {e}")
+            if giving_up:
+                error.append(f"{type(e).__name__}: {e}")
+                return
+            control.stop.wait(wait)               # then try again
+
+
+# ---- "DeskMemory stopped" ---------------------------------------------------------------
+STOPPED = {
+    "en": ("DeskMemory stopped",
+           "DeskMemory could not keep recording, so it has closed. It is NOT recording now."
+           "\n\n{0}\n\nSend a problem report so we can fix it? It only says where in our code "
+           "it broke and the error type, never screenshots or screen text.\n\n"
+           "You can open DeskMemory again to try once more."),
+    "zh-Hans": ("DeskMemory 已停止",
+                "DeskMemory 没法继续录制，已经关闭。现在没有在录。\n\n{0}\n\n"
+                "发送问题报告帮我们修好吗？里面只有出错的代码位置和错误类型，绝不包括截图或屏幕上的文字。\n\n"
+                "你可以重新打开 DeskMemory 再试一次。"),
+    "zh-Hant": ("DeskMemory 已停止",
+                "DeskMemory 無法繼續錄製，已經關閉。現在沒有在錄。\n\n{0}\n\n"
+                "傳送問題報告幫我們修好嗎？裡面只有出錯的程式位置和錯誤類型，絕不包括截圖或螢幕上的文字。\n\n"
+                "你可以重新開啟 DeskMemory 再試一次。"),
+}
+
+
+def stopped_box(data_dir: Path, reason: str) -> None:
+    """A real Windows message box (not a tray balloon that fades in seconds): the user
+    must not go on believing DeskMemory records when it doesn't."""
+    try:
+        lang = load_settings(data_dir).ui_lang
+    except Exception:
+        lang = "en"
+    title, body = STOPPED.get(lang, STOPPED["en"])
+    print(f"[tray] stopped: {reason}")
+    if sys.platform != "win32":
+        return
+    import ctypes
+
+    from . import crash
+    MB_YESNO, MB_ICONERROR, MB_TOPMOST, MB_SETFOREGROUND, IDYES = 0x4, 0x10, 0x40000, 0x10000, 6
+    answer = ctypes.windll.user32.MessageBoxW(None, body.format(reason[:300]), title,
+                                              MB_YESNO | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND)
+    ids = [r["id"] for r in crash.to_ask(data_dir)]
+    crash.mark_asked(data_dir, ids)            # asked now: the window won't ask again
+    if answer == IDYES and ids:
+        print(f"[tray] sending {len(ids)} report(s): {crash.send(data_dir, ids)}")
+
+
+# ---- only one tray --------------------------------------------------------------------
+_keep: list = []   # Windows handles that must stay open while the tray runs
+
+
+def first_tray(data_dir: Path):
+    """Are we the first tray for this data folder?
+
+    Yes: returns an "event" (a Windows doorbell) that a later start rings.
+    No:  rings the running tray's doorbell, so IT opens its window, and returns None.
+    Not on Windows: True (no doorbell)."""
+    if sys.platform != "win32":
+        return True
+    import win32api
+    import win32event
+    import winerror
+    from .instance import mutex_name
+    lock_name = mutex_name(data_dir, "Local\\DeskMemoryTray")
+    bell_name = mutex_name(data_dir, "Local\\DeskMemoryShow")
+    lock = win32event.CreateMutex(None, False, lock_name)
+    # GetLastError RIGHT after CreateMutex: any Windows call in between (even working out a
+    # folder path) overwrites it, and then a second tray thinks it is the first (12-04)
+    existed = win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS
+    if existed:
+        win32api.CloseHandle(lock)
+        try:
+            bell = win32event.OpenEvent(win32event.EVENT_MODIFY_STATE, False, bell_name)
+            win32event.SetEvent(bell)
+            win32api.CloseHandle(bell)
+        except win32api.error:
+            pass
+        return None
+    _keep.append(lock)       # held until we exit; Windows frees it even after a crash
+    return win32event.CreateEvent(None, False, False, bell_name)   # auto-reset, starts off
+
+
 # ---- the tray ------------------------------------------------------------------------
 def run_tray(cfg: Config) -> int:
     import pystray
@@ -112,6 +253,9 @@ def run_tray(cfg: Config) -> int:
 
     from . import crash
     crash.install(cfg.data_dir, "tray")
+    show_event = first_tray(cfg.data_dir)
+    if show_event is None:      # a tray is already running: it opened its window, we leave
+        return 0
     try:
         autostart_enabled()      # also repairs the entry if the program folder was renamed
     except Exception:
@@ -120,22 +264,20 @@ def run_tray(cfg: Config) -> int:
     error: list[str] = []          # set if the recorder thread dies
 
     def recorder_main() -> None:
-        try:
-            record(cfg, control=control)
-        except Exception as e:     # e.g. AlreadyRunning: show it in the icon
-            error.append(str(e))
-            print(f"[tray] recorder stopped: {e}")
-            from .instance import AlreadyRunning
-            if not isinstance(e, AlreadyRunning):     # a real bug: keep a crash report
-                crash.record(cfg.data_dir, e, "recorder")
+        keep_recording(lambda: record(cfg, control=control), control,
+                       lambda e, fatal: crash.record(cfg.data_dir, e, "recorder", fatal=fatal), error)
 
     def safe_now() -> bool:
         return load_settings(cfg.data_dir).safe_mode
 
+    shown: list = [None]     # the state the icon shows now
+
     def refresh(icon) -> None:
         safe = safe_now()
         st = state_of(control, safe, error[0] if error else None)
-        icon.icon = make_icon(st)
+        if st != shown[0]:
+            show_state(icon, shown[0], st)
+            shown[0] = st
         mode = "safe mode" if safe else "normal mode"
         title = ("DeskMemory: " + (error[0] if error else
                  f"{control.status} ({mode}), {control.kept} kept this session"))
@@ -149,30 +291,14 @@ def run_tray(cfg: Config) -> int:
             control.paused.set()
         refresh(icon)
 
-    def toggle_safe(icon, item) -> None:
-        s = load_settings(cfg.data_dir)
-        s.safe_mode = not s.safe_mode
-        save_settings(cfg.data_dir, s)   # the recorder notices the file change itself
-        refresh(icon)
+    class RecorderHooks:
+        """What the app's Settings page may see and do with the recorder in this tray."""
+        def state(self) -> dict:
+            return {"status": control.status, "paused": control.paused.is_set(), "kept": control.kept}
 
-    def toggle_autostart(icon, item) -> None:
-        set_autostart(not autostart_enabled())
-
-    def open_folder(icon, item) -> None:
-        os.startfile(cfg.data_dir)
-
-    def open_log(icon, item) -> None:
-        if log_path.exists():
-            os.startfile(log_path)
-
-    def terminal(command: str = "") -> None:
-        """A PowerShell window in the project, with the virtual environment active,
-        optionally running a command (search until the web UI exists, recovery...)."""
-        repo = Path(__file__).resolve().parent.parent
-        activate = Path(sys.executable).parent / "Activate.ps1"
-        script = f"& '{activate}'" + (f"; {command}" if command else "")
-        subprocess.Popen(["powershell", "-NoExit", "-Command", script],
-                         cwd=repo, creationflags=subprocess.CREATE_NEW_CONSOLE)
+        def pause(self, on: bool) -> None:
+            (control.paused.set if on else control.paused.clear)()
+            refresh(icon)
 
     ui: list = []   # the page server, started on first use (needs the database open)
     from .appwindow import AppWindow
@@ -181,41 +307,12 @@ def run_tray(cfg: Config) -> int:
     def open_ui(icon, item) -> None:
         from .web import WebUI
         if not ui:
-            ui.append(WebUI(cfg).start())
+            ui.append(WebUI(cfg, recorder=RecorderHooks()).start())
         try:
             window.show(ui[0].url)      # our own window (its own process)
         except Exception as e:
             print(f"[tray] window failed: {e}")
             ui[0].open()                # the web browser, as before
-
-    def open_terminal(icon, item) -> None:
-        terminal()
-
-    def setup_recovery(icon, item) -> None:
-        terminal("python -m deskmemory recovery")
-
-    def backup_now(icon, item) -> None:
-        s = load_settings(cfg.data_dir)
-        if not s.backup_folder:
-            terminal("python -m deskmemory autobackup")   # shows how to turn it on
-            return
-
-        def run() -> None:   # its own thread: a backup takes ~20 s, the menu must not freeze
-            from . import backup
-            from .store import Store
-            store = Store(cfg.db_path)
-            try:
-                r = backup.auto_backup(store, cfg.data_dir, cfg.db_path, s)
-                icon.notify(f"Backed up: {r['path'].name} ({r['bytes'] / 1e6:,.0f} MB)",
-                            "DeskMemory")
-            except Exception as e:
-                icon.notify(f"Backup failed: {e}", "DeskMemory")
-            finally:
-                store.close()
-        threading.Thread(target=run, name="backup", daemon=True).start()
-
-    def no_recovery() -> bool:
-        return not (cfg.data_dir / "key.recovery").exists()
 
     def quit_(icon, item) -> None:
         window.close()
@@ -225,39 +322,39 @@ def run_tray(cfg: Config) -> int:
         worker.join(timeout=30)   # let it finish the current screenshot and save stats
         icon.stop()
 
+    # Only what people use every day (12-04). Safe mode, start with Windows, backup,
+    # the data folder and the log now live in the app: Settings.
     menu = pystray.Menu(
-        pystray.MenuItem(lambda item: "Status: " + (error[0][:60] if error else control.status),
-                         None, enabled=False),
         pystray.MenuItem("Open DeskMemory", open_ui, default=True),  # = left-click
         pystray.MenuItem(lambda item: "Resume recording" if control.paused.is_set()
                          else "Pause recording", toggle_pause),
-        pystray.MenuItem("Safe mode", toggle_safe, checked=lambda item: safe_now()),
-        pystray.MenuItem("Set up recovery code...", setup_recovery,
-                         visible=lambda item: no_recovery()),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Back up now", backup_now),
-        pystray.MenuItem("Search (terminal)", open_terminal),
-        pystray.MenuItem("Open data folder", open_folder),
-        pystray.MenuItem("Open log", open_log),
-        pystray.MenuItem("Start with Windows", toggle_autostart,
-                         checked=lambda item: autostart_enabled()),
-        pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Quit", quit_),
+        pystray.MenuItem("Quit DeskMemory", quit_),
     )
-    icon = pystray.Icon("DeskMemory", make_icon("recording"), "DeskMemory", menu)
+    icon = pystray.Icon("DeskMemory", make_icon("recording", 32), "DeskMemory", menu)
     worker = threading.Thread(target=recorder_main, name="recorder", daemon=True)
+
+    def listen_for_show() -> None:
+        """Someone started DeskMemory again (Start menu, desktop icon): show OUR window."""
+        import win32event
+        while not control.stop.is_set():
+            if win32event.WaitForSingleObject(show_event, 1000) == win32event.WAIT_OBJECT_0:
+                open_ui(icon, None)
 
     def setup(icon) -> None:
         icon.visible = True
         worker.start()
-        if no_recovery():
-            icon.notify("No recovery code yet: a new PC couldn't open your data."
-                        " Right-click > Set up recovery code.", "DeskMemory")
+        if show_event is not True:
+            threading.Thread(target=listen_for_show, name="show", daemon=True).start()
+        # started by you (double-click, Start menu) or at login: open the app too, not
+        # only a dot in the tray. A second start just rings the doorbell (first_tray).
+        open_ui(icon, None)
         # Keep icon and tooltip up to date (privacy pauses, `safe on` typed in a terminal).
         while not control.stop.is_set():
             refresh(icon)
-            if error:
-                icon.notify(error[0], "DeskMemory")
+            if error:      # recording can't work: say so plainly and close, rather than
+                stopped_box(cfg.data_dir, error[0])   # sit in the tray looking fine
+                quit_(icon, None)
                 return
             control.stop.wait(REFRESH_SEC)
 

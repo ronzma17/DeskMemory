@@ -60,6 +60,26 @@ class FakeAI:
         return {"role": "model", "parts": [{"text": self.reply}]}
 
 
+def test_broken_json_gets_one_more_try(tmp_path):
+    s = day(tmp_path)
+
+    class Slips:
+        model = "cheap"
+
+        def __init__(self):
+            self.calls = []
+
+        def step(self, system, contents, tools, **kw):
+            self.calls.append(contents)
+            if len(self.calls) == 1:     # the 12-04 bug: a missing comma
+                return {"parts": [{"text": '{"summary": "a" "activities": []}'}]}
+            return {"parts": [{"text": '{"summary": "上午改方案", "activities": [], "open_loops": [],}'}]}
+    ai = Slips()
+    r = diary.summarize(s, ai, "2026-11-25")
+    assert r["summary"] == "上午改方案" and len(ai.calls) == 2          # fixed on the 2nd try
+    assert "wasn't valid JSON" in ai.calls[1][-1]["parts"][0]["text"]   # ...told what was wrong
+
+
 def test_summarize_saves_and_survives_code_fences(tmp_path):
     s = day(tmp_path)
     reply = "```json\n" + json.dumps({
@@ -97,6 +117,23 @@ def test_week_facts_and_report(tmp_path):
     import pytest
     with pytest.raises(ValueError):
         diary.write_week(s, ai, "2026-12-03")
+
+
+def test_user_can_correct_the_weekly_report(tmp_path):
+    import pytest
+    from deskmemory.web import Api
+    s = day(tmp_path)
+    ai = FakeAI(json.dumps({"done": ["活动方案改到 v3"], "next": []}, ensure_ascii=False))
+    diary.write_week(s, ai, "2026-11-25")
+    fixed = "本周完成\r\n· 活动方案改到 v4（AI 写成了 v3）"
+    r = diary.edit_week(s, "2026-11-23", fixed)
+    assert r["edited"] and r["text"].endswith("v3）") and "\r" not in r["text"]
+    assert r["done"] == ["活动方案改到 v3"]                       # the AI draft is still there
+    w = Api(s, tmp_path).week("2026-11-25")
+    assert w["report"]["text"].startswith("本周完成") and w["stale"] is False   # no auto rewrite
+    assert "text" not in diary.edit_week(s, "2026-11-23", "   ")                # empty = undo
+    with pytest.raises(ValueError):
+        diary.edit_week(s, "2026-11-25", "x")                    # a Wednesday is no week key
 
 
 def test_follow_up_carries_earlier_turns(tmp_path):
@@ -206,3 +243,18 @@ def test_automatic_done_check(tmp_path):
     diary.update_loop(s, d["day"], d["id"], "undo")                     # wrong: never auto again
     again = diary.all_loops(s)["open"][0]
     assert again["no_auto"] and diary.check_loops(s, ai) == {"checked": 0, "done": 0}
+
+
+def test_a_day_becomes_a_few_tidy_blocks():
+    from types import SimpleNamespace as A
+    h = 3600
+    game = A(name="League of Legends", seconds=5400, spans=[[13 * h, 13 * h + 1800], [13 * h + 2400, 14.5 * h]], ids=[1, 2])
+    chat = A(name="WeChat", seconds=600, spans=[[13.2 * h, 13.4 * h]], ids=[3])
+    hw = A(name="Homework.docx", seconds=3 * h, spans=[[15 * h, 18 * h]], ids=[4])
+    blip = A(name="Explorer", seconds=40, spans=[[20 * h, 20 * h + 40]], ids=[5])
+    tiny = [A(name=f"w{k}", seconds=30, spans=[[15.5 * h + k * 60, 15.5 * h + k * 60 + 30]], ids=[]) for k in range(5)]
+    b = diary.periods([game, chat, hw, blip, *tiny])
+    assert [(x["start"] // h, x["end"] / h) for x in b] == [(13, 14.5), (15, 18)]   # the 40 s blip isn't drawn
+    assert [p["name"] for p in b[0]["parts"]] == ["League of Legends"]     # WeChat is under 25%: "other"
+    assert b[0]["other_s"] == 600
+    assert b[1]["parts"][0]["name"] == "Homework.docx" and b[1]["other_s"] == 150

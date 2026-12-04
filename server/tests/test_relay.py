@@ -1,4 +1,5 @@
 import json
+import time
 
 import pytest
 
@@ -330,3 +331,141 @@ def test_feedback_and_crash_reports(relay):
     assert c.post("/v1/report", json={"kind": "spam"}).status_code == 400
     assert c.post("/v1/report", content=b"x" * 30000).status_code == 413
     assert "billing" in c.get("/v1/config").json()
+
+
+# ---- email + password, phone (12-04) ----------------------------------------------------------
+def _last_code(r, kind):
+    import re
+    return re.search(r"\d{6}", [t for k, _, t in r.get_auth().send.sent if k == kind][-1]).group()
+
+
+def test_signup_login_and_password_rules(relay):
+    r, c, _ = relay
+    # asking for a code says the same thing for any address: no "who has an account" leak
+    assert c.post("/v1/auth/email-code", json={"email": "a@x.com", "purpose": "signup"}).json() == {"sent": True}
+    assert c.post("/v1/auth/email-code", json={"email": "b@x.com", "purpose": "reset"}).json() == {"sent": True}
+    code = _last_code(r, "email")
+    bad = c.post("/v1/auth/set-password", json={"email": "a@x.com", "code": "000000", "password": "longenough"})
+    assert bad.status_code == 400                                   # b's code, or a wrong one
+    c.post("/v1/auth/email-code", json={"email": "a@x.com", "purpose": "signup"})
+    code = _last_code(r, "email")
+    short = c.post("/v1/auth/set-password", json={"email": "a@x.com", "code": code, "password": "short"})
+    assert short.status_code == 400 and "8" in short.json()["detail"]
+    ok = c.post("/v1/auth/set-password", json={"email": "A@x.com ", "code": code, "password": "correct horse"})
+    assert ok.status_code == 200 and ok.json()["user"] == "a@x.com"
+    stored = json.dumps(r.get_usage().get_account("a@x.com"))
+    assert "correct horse" not in stored and "scrypt$" in stored           # only a hash is kept
+    assert c.post("/v1/auth/set-password", json={"email": "a@x.com", "code": code,
+                                                 "password": "again12345"}).status_code == 400   # used once
+    wrong = c.post("/v1/auth/login", json={"email": "a@x.com", "password": "nope nope"})
+    nobody = c.post("/v1/auth/login", json={"email": "zz@x.com", "password": "nope nope"})
+    assert wrong.status_code == nobody.status_code == 401 and wrong.json() == nobody.json()
+    tok = c.post("/v1/auth/login", json={"email": "a@x.com", "password": "correct horse"}).json()["token"]
+    st = c.get("/v1/auth/status", headers={"Authorization": f"Bearer {tok}"}).json()
+    assert st == {"user": "a@x.com", "has_password": True, "two_step": False, "backup_left": 0}
+
+
+def test_authenticator_codes_match_the_standard():
+    from server import auth
+    secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"            # RFC 6238 test key "12345678901234567890"
+    assert auth.totp_at(secret, 59 // 30) == "287082"     # the RFC's 94287082, last 6 digits
+    assert auth.totp_at(secret, 1111111109 // 30) == "081804"
+    assert auth.totp_step(secret, "287 082", 59 + 30) == 1   # 30 s late still counts
+    assert auth.totp_step(secret, "287082", 59 + 120) is None
+
+
+def test_change_password_signs_out_other_sessions_and_two_step_guards_it(relay, monkeypatch):
+    from server import auth
+    r, c, _ = relay
+    old_tok = _mint_at(r, "g@x.com", time.time() - 100)   # signed in with Google earlier, no password
+    h = {"Authorization": f"Bearer {old_tok}"}
+    res = c.post("/v1/auth/change-password", json={"old": "", "new": "first pass 1"}, headers=h)
+    assert res.status_code == 200
+    assert c.get("/v1/me", headers=h).status_code == 401           # the old session is out
+    h = {"Authorization": f"Bearer {res.json()['token']}"}         # this PC got a fresh one
+    # turn on two-step: a secret (QR), then a code from the app turns it on
+    clock = [time.time() - 600]          # the fake clock stays behind the real one: tokens stay newer
+    monkeypatch.setattr(r.get_auth(), "now", lambda: clock[0])
+    setup = c.post("/v1/auth/2fa-setup", headers=h).json()
+    assert setup["uri"].startswith("otpauth://totp/DeskMemory%3Ag%40x.com?secret=")
+    code = lambda: auth.totp_at(setup["secret"], int(clock[0] // 30))   # noqa: E731
+    assert c.post("/v1/auth/2fa-enable", json={"totp": "000000"}, headers=h).status_code == 400
+    on = c.post("/v1/auth/2fa-enable", json={"totp": code()}, headers=h).json()
+    assert on["two_step"] and len(on["backup_codes"]) == 8
+    # password sign-in now needs an app code too
+    need = c.post("/v1/auth/login", json={"email": "g@x.com", "password": "first pass 1"})
+    assert need.status_code == 428 and need.json()["need"] == "totp"
+    clock[0] += 30
+    ok = c.post("/v1/auth/login", json={"email": "g@x.com", "password": "first pass 1", "totp": code()})
+    assert ok.status_code == 200
+    again = c.post("/v1/auth/login", json={"email": "g@x.com", "password": "first pass 1", "totp": code()})
+    assert again.status_code == 400                                 # each code works once
+    # changing the password: needs one too
+    assert c.post("/v1/auth/change-password", json={"old": "first pass 1", "new": "second pass 2"},
+                  headers=h).status_code == 428
+    clock[0] += 30
+    assert c.post("/v1/auth/change-password", json={"old": "first pass 1", "new": "second pass 2",
+                                                    "totp": code()}, headers=h).status_code == 200
+    # forgot password with two-step on: email code, then app code (a backup code works too)
+    c.post("/v1/auth/email-code", json={"email": "g@x.com", "purpose": "reset"})
+    mail = _last_code(r, "email")
+    step = c.post("/v1/auth/set-password", json={"email": "g@x.com", "code": mail, "password": "third pass 3"})
+    assert step.status_code == 428
+    backup = on["backup_codes"][0]
+    fin = c.post("/v1/auth/set-password", json={"email": "g@x.com", "code": mail, "password": "third pass 3",
+                                                "totp": backup})
+    assert fin.status_code == 200
+    h = {"Authorization": f"Bearer {fin.json()['token']}"}
+    assert c.get("/v1/auth/status", headers=h).json()["backup_left"] == 7   # used up
+    clock[0] += 30
+    off = c.post("/v1/auth/2fa-disable", json={"totp": code()}, headers=h).json()
+    assert off["two_step"] is False
+
+
+def _mint_at(r, user, issued):
+    payload = f"{r._b64(user.encode())}.{int(issued) + r.TOKEN_DAYS * 86400}"
+    return f"{payload}.{r._sign(payload)}"
+
+
+def test_too_many_wrong_passwords_lock_for_a_while(relay):
+    r, c, _ = relay
+    c.post("/v1/auth/email-code", json={"email": "l@x.com", "purpose": "signup"})
+    c.post("/v1/auth/set-password", json={"email": "l@x.com", "code": _last_code(r, "email"),
+                                          "password": "right one 1"})
+    for _ in range(10):
+        c.post("/v1/auth/login", json={"email": "l@x.com", "password": "wrong one"})
+    locked = c.post("/v1/auth/login", json={"email": "l@x.com", "password": "right one 1"})
+    assert locked.status_code == 429
+
+
+def test_admins_are_marked(relay, monkeypatch):
+    r, c, _ = relay
+    monkeypatch.setenv("RELAY_ADMINS", "Boss@x.com, other@x.com")
+    me = lambda u: c.get("/v1/me", headers={"Authorization": f"Bearer {r.mint(u)}"}).json()   # noqa: E731
+    assert me("boss@x.com")["admin"] is True and me("user@x.com")["admin"] is False
+
+
+def test_free_users_share_a_daily_ceiling_pro_is_never_stopped(relay, monkeypatch):
+    r, c, sent = relay
+    body = json.dumps({"contents": []})
+    monkeypatch.setenv("RELAY_FREE_DAILY_USD", "0.002")
+    day = r.period_key("day")
+    r.get_usage().charge("_free_usd", 2000, "usd-" + day)        # free users spent $0.002 today
+    res = c.post("/v1/step", headers=auth(r, "free@x.com"), content=body)
+    assert res.status_code == 503 and "busy" in res.json()["detail"]
+    monkeypatch.setenv("RELAY_COMPED", "pro@x.com")
+    assert c.post("/v1/step", headers=auth(r, "pro@x.com"), content=body).status_code == 200
+
+
+def test_admin_stats(relay, monkeypatch):
+    r, c, _ = relay
+    body = json.dumps({"contents": []})
+    for who in ("a@x.com", "b@x.com", "a@x.com"):
+        c.post("/v1/step", headers=auth(r, who), content=body)
+    c.post("/v1/report", headers=auth(r, "a@x.com"), json={"kind": "feedback", "rating": 4, "topic": "rating"})
+    c.post("/v1/report", headers=auth(r, "b@x.com"), json={"kind": "feedback", "rating": 5, "topic": "rating"})
+    assert c.get("/v1/admin/stats", headers=auth(r, "a@x.com")).status_code == 403
+    monkeypatch.setenv("RELAY_ADMINS", "boss@x.com")
+    st = c.get("/v1/admin/stats", headers=auth(r, "boss@x.com")).json()
+    assert st["active_by_day"][r.period_key("day")] == 2          # a and b, a counted once
+    assert st["ratings"] == {"count": 2, "average": 4.5, "by_star": {"1": 0, "2": 0, "3": 0, "4": 1, "5": 1}}

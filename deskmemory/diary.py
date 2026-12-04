@@ -73,6 +73,47 @@ def day_bounds(d: str) -> tuple[float, float]:
     return start.timestamp(), (start + timedelta(days=1)).timestamp()
 
 
+PERIOD_GAP = 20 * 60      # seconds: activities closer than this belong to one block of the day
+PERIOD_MIN = 5 * 60       # blocks with less than this much activity aren't drawn
+PART_SHARE = 0.25         # an activity gets its own slice of a block from this share up
+PARTS = 3
+
+
+def periods(acts) -> list[dict]:
+    """The day as a few blocks of time ("13:00-14:30: mostly League, some Chrome"), for the
+    week chart. Not every window switch: activities less than PERIOD_GAP apart are one
+    block, and a block shows at most PARTS things, the rest as "other"."""
+    pieces = []                                         # (start, end, activity, seconds)
+    for x in acts:
+        total = sum(e - st for st, e in x.spans) or 1
+        for st, e in x.spans:
+            pieces.append((st, e, x, x.seconds * (e - st) / total))
+    pieces.sort(key=lambda p: p[0])
+    out: list[dict] = []
+    for st, e, x, sec in pieces:
+        if out and st - out[-1]["end"] <= PERIOD_GAP:
+            cur = out[-1]
+            cur["end"] = max(cur["end"], e)
+        else:
+            cur = {"start": st, "end": e, "by": {}}
+            out.append(cur)
+        slot = cur["by"].setdefault(id(x), [x, 0.0])     # by id: Activity isn't hashable
+        slot[1] += sec
+    blocks = []
+    for p in out:
+        active = sum(sec for _, sec in p["by"].values())
+        if active < PERIOD_MIN:
+            continue
+        ranked = sorted(p["by"].values(), key=lambda kv: -kv[1])
+        big = [(x, sec) for x, sec in ranked if sec >= PART_SHARE * active][:PARTS] or ranked[:1]
+        other = active - sum(sec for _, sec in big)
+        blocks.append({"start": round(p["start"]), "end": round(p["end"]), "active_s": round(active),
+                       "parts": [{"name": x.name, "seconds": round(sec),
+                                  "cover": x.ids[len(x.ids) // 2] if x.ids else None} for x, sec in big],
+                       "other_s": round(other) if other >= 60 else 0})
+    return blocks
+
+
 def facts(store, d: str) -> dict:
     """Everything the page shows that needs no AI."""
     a, b = day_bounds(d)
@@ -105,6 +146,7 @@ def facts(store, d: str) -> dict:
                         "cover": x.ids[len(x.ids) // 2] if x.ids else None, "ids": x.ids[:12]}
                        for x in top],
         "other_s": round(sum(x.seconds for x in rest)), "other_n": len(rest),
+        "periods": periods(ranked),
     }
 
 
@@ -159,7 +201,29 @@ def _parse(text: str) -> dict:
     start, end = t.find("{"), t.rfind("}")
     if start < 0 or end < 0:
         raise ValueError("the AI didn't return JSON")
-    return json.loads(t[start:end + 1])
+    body = t[start:end + 1]
+    try:
+        return json.loads(body)
+    except ValueError:
+        return json.loads(re.sub(r",\s*([}\]])", r"\1", body))    # a trailing comma: easy to fix
+
+
+def _ask_json(provider, system: str, payload: str) -> dict:
+    """Ask, and read a JSON object from the reply. Models sometimes slip (a missing comma,
+    a stray quote: 12-04 "Expecting ',' delimiter"), so a broken reply gets ONE second try,
+    with the error shown to the model. Still broken: ValueError, quietly logged by the caller."""
+    contents = [{"role": "user", "parts": [{"text": payload}]}]
+    for attempt in range(2):
+        reply = provider.step(system, contents, None, retries=1)
+        text = "".join(p.get("text", "") for p in reply.get("parts", []) if not p.get("thought"))
+        try:
+            return _parse(text)
+        except ValueError as e:
+            if attempt:
+                raise
+            contents = contents + [{"role": "model", "parts": [{"text": text[:4000]}]},
+                                   {"role": "user", "parts": [{"text":
+                                    f"That wasn't valid JSON ({e}). Reply again with ONLY the JSON object."}]}]
 
 
 def summarize(store, provider, d: str, lang: str = "Simplified Chinese") -> dict:
@@ -173,10 +237,7 @@ def summarize(store, provider, d: str, lang: str = "Simplified Chinese") -> dict
         if not f["activities"]:
             return {"summary": "", "activities": [], "open_loops": [], "made_at": time.time()}
         payload = digest(store, f, promise_lines(store, d))
-    reply = provider.step(SYSTEM.replace("{lang}", lang),
-                          [{"role": "user", "parts": [{"text": payload}]}], None, retries=1)
-    text = "".join(p.get("text", "") for p in reply.get("parts", []) if not p.get("thought"))
-    out = _parse(text)
+    out = _ask_json(provider, SYSTEM.replace("{lang}", lang), payload)
     keep = {"summary": str(out.get("summary", ""))[:800],
             "activities": [{"i": int(a.get("i", -1)), "label": str(a.get("label", ""))[:80],
                             "what": str(a.get("what", ""))[:300]}
@@ -370,9 +431,7 @@ def check_loops(store, provider, lang: str = "English", now: float | None = None
     if not batch:
         return {"checked": 0, "done": 0}
     payload = redact(json.dumps(batch, ensure_ascii=False))[0]
-    reply = provider.step(CHECK_SYSTEM.replace("{lang}", lang),
-                          [{"role": "user", "parts": [{"text": payload}]}], None, retries=1)
-    out = _parse("".join(p.get("text", "") for p in reply.get("parts", []) if not p.get("thought")))
+    out = _ask_json(provider, CHECK_SYSTEM.replace("{lang}", lang), payload)
     found = {str(r.get("id")): r for r in out.get("results", []) if isinstance(r, dict) and r.get("done") is True}
     day_of = {b["id"]: b["day"] for b in batch}
     ok_ids = {b["id"]: {e["screen_id"] for e in b["evidence"]} for b in batch}
@@ -418,7 +477,8 @@ def week_facts(store, d: str) -> dict:
                      "n": len(f["activities"]) + f["other_n"],
                      "activities": [{"name": a["name"], "seconds": a["seconds"],
                                      "cover": a["cover"]} for a in f["activities"][:6]],
-                     "summary": (saved(store, ds) or {}).get("summary", "")})
+                     "summary": (saved(store, ds) or {}).get("summary", ""),
+                     "periods": f["periods"]})
         for a in f["activities"]:
             total[a["name"]] = total.get(a["name"], 0) + a["seconds"]
     top = [n for n, _ in sorted(total.items(), key=lambda x: -x[1])[:6]]
@@ -432,6 +492,30 @@ Reply with ONLY a JSON object: {"done": ["...", ...], "next": ["...", ...]}
 done: 3-6 bullets, what was achieved, concrete (names, numbers), most important first.
 next: 1-4 bullets, things clearly still open (promises, waiting for replies); none is fine.
 Use only the facts; never invent. Write in {lang}."""
+
+
+EDIT_CHARS = 5000
+
+
+def edit_week(store, monday: str, text: str) -> dict:
+    """The user corrects the weekly report by hand. Their text is kept as it is and wins
+    over the AI draft: the automatic rewrite leaves an edited report alone. Empty text
+    = drop the edit and show the AI draft again."""
+    datetime.strptime(monday, "%Y-%m-%d")                     # ValueError if it isn't a date
+    if datetime.strptime(monday, "%Y-%m-%d").weekday() != 0:
+        raise ValueError("not a Monday")
+    import contextlib
+    lock = getattr(store, "lock", None) or contextlib.nullcontext()
+    with lock:
+        rep = saved(store, "week:" + monday) or {"done": [], "next": []}
+        text = (text or "").replace("\r\n", "\n").strip()[:EDIT_CHARS]
+        if text:
+            rep.update(text=text, edited=True, edited_at=time.time())
+        else:
+            for k in ("text", "edited", "edited_at"):
+                rep.pop(k, None)
+        store.set_meta(META + "week:" + monday, json.dumps(rep, ensure_ascii=False))
+    return rep
 
 
 def write_week(store, provider, d: str, lang: str = "Simplified Chinese") -> dict:
@@ -452,9 +536,7 @@ def write_week(store, provider, d: str, lang: str = "Simplified Chinese") -> dic
         payload = redact(json.dumps(body, ensure_ascii=False))[0]
     if not body["days"]:
         raise ValueError("nothing recorded that week")
-    reply = provider.step(WEEK_SYSTEM.replace("{lang}", lang),
-                          [{"role": "user", "parts": [{"text": payload}]}], None, retries=1)
-    out = _parse("".join(p.get("text", "") for p in reply.get("parts", []) if not p.get("thought")))
+    out = _ask_json(provider, WEEK_SYSTEM.replace("{lang}", lang), payload)
     keep = {"done": [str(x)[:200] for x in out.get("done", [])][:8],
             "next": [str(x)[:200] for x in out.get("next", [])][:6],
             "made_at": time.time(), "model": getattr(provider, "model", ""),

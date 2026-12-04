@@ -113,7 +113,11 @@ def test_settings_me_and_post_ask(data, monkeypatch):
         assert r["answer"] == "ok" and r["model"] == "flash"
         assert seen["auto"] is None and seen["model"] == "flash"        # picked model wins
         assert "[Attached file: list.csv]" in seen["q"] and "ACME" in seen["q"]
-        assert ui.api.chats["x1"][0][0] == "whose is CMAU1234567?"      # history keeps the plain question
+        kept = ui.api.chat_get("x1")                                    # kept for the Chats page
+        assert kept["title"] == "whose is CMAU1234567?" and kept["turns"][0]["q"] == "whose is CMAU1234567?"
+        assert kept["turns"][0]["att"] == "list.csv" and "sent" not in kept["turns"][0]
+        assert ui.api.chat_list()["chats"][0]["id"] == "x1"
+        assert ui.api.chat_delete({"id": "x1"})["chats"] == []
         with pytest.raises(urllib.error.HTTPError) as e:
             post(base + "/api/ask", {"q": "x" * 400_000}, tok)
         assert e.value.code == 413
@@ -135,3 +139,107 @@ def test_summaries_follow_the_language(data, monkeypatch):
         "auto": None, "provider": type("P", (), {"model": "m"})()})(), ""))
     Api(Store(tmp / "screenmemory.db"), tmp).today_summary("2026-11-17")
     assert got["lang"] == "Traditional Chinese"
+
+
+def test_settings_page_does_what_the_tray_menu_did(data):
+    tmp, _ = data
+
+    class Rec:
+        paused = False
+
+        def state(self):
+            return {"status": "recording", "paused": self.paused, "kept": 7}
+
+        def pause(self, on):
+            self.paused = on
+    api = Api(Store(tmp / "screenmemory.db"), tmp, Rec())
+    sys_ = api.system()
+    assert sys_["recorder"]["kept"] == 7 and sys_["safe_mode"] is False and sys_["recovery"] is False
+    sys_ = api.set_system({"safe_mode": True, "paused": True})
+    assert sys_["safe_mode"] is True and sys_["recorder"]["paused"] is True
+    assert api.backup_now() == {"error": "no_backup_place"}      # nowhere to back up yet
+    with pytest.raises(ValueError):
+        api.open_thing({"what": "C:/Windows"})                      # only our folder or our log
+    assert Api(Store(tmp / "screenmemory.db"), tmp).system()["recorder"] is None   # no tray
+
+
+def test_password_sign_in_keeps_the_token_away_from_the_page(data, monkeypatch):
+    from deskmemory import ask
+    tmp, _ = data
+    api = Api(Store(tmp / "screenmemory.db"), tmp)
+    seen = []
+    monkeypatch.setattr(api, "_relay_post", lambda path, body: seen.append((path, body)) or
+                        {"user": "a@x.com", "token": "T.1.sig"})
+    r = api.auth("login", {"email": "a@x.com", "password": "pw pw pw pw", "evil": "x"})
+    assert r == {"user": "a@x.com"}                                   # no token in the answer
+    assert seen[0] == ("/v1/auth/login", {"email": "a@x.com", "password": "pw pw pw pw"})
+    assert ask.load_ai_key(tmp, ask.RELAY_TOKEN_FILE) == "T.1.sig"    # kept on this PC, encrypted
+    assert api._settings().ai_provider == "relay"
+    with pytest.raises(ValueError):
+        api.auth("delete-everything", {})
+
+
+def test_two_step_setup_qr_is_drawn_on_this_pc(data, monkeypatch):
+    tmp, _ = data
+    api = Api(Store(tmp / "screenmemory.db"), tmp)
+    monkeypatch.setattr(api, "_relay_post", lambda path, body: {
+        "secret": "ABCDEFGH", "uri": "otpauth://totp/DeskMemory:a%40x.com?secret=ABCDEFGH&issuer=DeskMemory"})
+    r = api.auth("2fa-setup", {})
+    assert r["secret"] == "ABCDEFGH" and r["qr"].startswith("<svg") and "uri" not in r
+
+
+def test_problems_are_logged_never_returned_as_page_errors(data):
+    tmp, _ = data
+    api = Api(Store(tmp / "screenmemory.db"), tmp)
+    api.add_problem({"where": "today-summary", "message": "Expecting ',' delimiter" + "x" * 2000})
+    p = api.problem_list()["problems"][0]
+    assert p["where"] == "today-summary" and len(p["message"]) == 600
+    assert api.set_settings({"skip_login": True})["skip_login"] is True
+
+
+def test_viewer_gets_a_film_strip_and_small_thumbnails(data):
+    import io as _io
+    tmp, ids = data
+    api = Api(Store(tmp / "screenmemory.db"), tmp)
+    c = api.capture(ids[1])                                         # the middle one of three
+    assert [x["id"] for x in c["strip"]] == list(ids)
+    assert c["id"] in [x["id"] for x in c["strip"]]                  # this screen is in its own strip
+    assert [x["ts"] for x in c["strip"]] == sorted(x["ts"] for x in c["strip"])
+    with_pic = next(x for x in c["strip"] if x["image"])
+    small = api.thumb(with_pic["id"], 120)
+    assert Image.open(_io.BytesIO(small)).width <= 120
+    assert api.thumb(with_pic["id"], 120) is small                    # cached
+
+
+def test_gallery_lists_pictures_only_and_week_knows_its_range(data):
+    from datetime import datetime as _dt
+    tmp, (a, b, c) = data
+    api = Api(Store(tmp / "screenmemory.db"), tmp)
+    day = _dt.fromtimestamp(T0).strftime("%Y-%m-%d")
+    g = api.gallery(day)
+    assert [x["id"] for x in g["shots"]] == [a]          # b and c have no picture left
+    assert g["days"] == [day]
+    w = api.week(day)
+    assert w["first_day"] == w["last_day"] == day        # the page stops one empty week either side
+
+
+def test_rating_is_asked_rarely_and_never_again_once_answered(tmp_path, monkeypatch):
+    import time as _t
+    from deskmemory.crypto import load_key as _lk
+    _lk(tmp_path)
+    s = Store(tmp_path / "screenmemory.db")
+    api = Api(s, tmp_path)
+    now = _t.time()
+    s.add(ts=now - 3 * 86400, image_path="", dhash="0", app="a", window_title="t", size=(1, 1), text="x")
+    assert api.rating_status(now)["due"] is False                      # new user: not yet
+    for k in range(4, 13):                                             # 9 more days, first 12 days ago
+        s.add(ts=now - k * 86400, image_path="", dhash="0", app="a", window_title="t", size=(1, 1), text="x")
+    assert api.rating_status(now)["due"] is True
+    api.rating_answer({"action": "shown"})
+    assert api.rating_status(now + 86400)["due"] is False              # just asked: not tomorrow
+    assert api.rating_status(now + 46 * 86400)["due"] is True          # ...but after 45 days
+    sent = []
+    monkeypatch.setattr(api, "_relay_post", lambda path, body: sent.append(body) or {"ok": True})
+    api.rating_answer({"action": "rated", "rating": 5, "text": "great"})
+    assert sent[0]["rating"] == 5 and sent[0]["topic"] == "rating"
+    assert api.rating_status(now + 400 * 86400)["due"] is False        # rated: never again

@@ -57,7 +57,12 @@ def test_web_bug_saves_a_report_and_send_flow(tmp_path, monkeypatch):
     try:
         boom("x")
     except KeyError as e:
-        crash.record(tmp_path, e, "web")
+        crash.record(tmp_path, e, "web")              # a hiccup: kept, never asked about
+    assert api.crashes()["reports"] == []
+    try:
+        boom("y")
+    except KeyError as e:
+        crash.record(tmp_path, e, "recorder", fatal=True)   # it had to close: ask
     sent = []
     monkeypatch.setattr(api, "_relay_post", lambda path, body: sent.append((path, body)) or {"ok": True})
     rid = api.crashes()["reports"][0]["id"]
@@ -66,3 +71,28 @@ def test_web_bug_saves_a_report_and_send_flow(tmp_path, monkeypatch):
     assert api.crashes()["reports"] == []
     assert api.feedback({"rating": 4, "text": " good "}) == {"ok": True}
     assert sent[1][1]["rating"] == 4 and sent[1][1]["text"] == "good"
+
+
+def test_frames_when_the_repo_folder_is_also_called_deskmemory():
+    import types
+    fake = types.SimpleNamespace(filename="D:/ron/deskmemory/deskmemory/store.py", lineno=7, name="f")
+    from unittest import mock
+    with mock.patch.object(crash.traceback, "extract_tb", return_value=[fake]):
+        assert crash._frames(None) == ["deskmemory/store.py:7 f"]
+
+
+def test_each_kind_of_problem_is_asked_about_once(tmp_path):
+    def crash_once(msg):
+        try:
+            boom(msg)
+        except KeyError as e:
+            return crash.record(tmp_path, e, "recorder", fatal=True).stem
+    first = crash_once("no such column")
+    assert [r["id"] for r in crash.to_ask(tmp_path)] == [first]
+    crash.mark_asked(tmp_path, [first])          # the window showed it (answered or not)
+    assert crash.to_ask(tmp_path) == []
+    crash_once("no such column")                 # the same bug again: don't ask again
+    assert crash.to_ask(tmp_path) == []
+    assert len(crash.pending(tmp_path)) == 2     # ...but the reports are still kept
+    crash_once("something new")                  # a new kind of problem: ask
+    assert len(crash.to_ask(tmp_path)) == 1

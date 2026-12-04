@@ -149,3 +149,21 @@ def test_store_redacts_only_when_enabled(tmp_path):
     b = add(s, 2, "Card 4111 1111 1111 1111 again")
     assert "4111 1111 1111 1111" in s.capture_text(a)
     assert "[CARD]" in s.capture_text(b) and "4111" not in s.capture_text(b)
+
+
+def test_old_runs_table_gets_new_counters_and_unknown_ones_are_ignored(tmp_path):
+    # 12-04: the recorder counted skipped_self, the table had no such column, and the
+    # whole recorder stopped at its first per-minute stats save
+    key = bytes(range(32))
+    db = tmp_path / "old.db"
+    s = Store(db, key)
+    s.conn.execute("DROP TABLE runs")
+    s.conn.execute("CREATE TABLE runs (id INTEGER PRIMARY KEY, started REAL NOT NULL,"
+                   " updated REAL NOT NULL, seen INTEGER DEFAULT 0)")   # as in Nov
+    s.conn.commit()
+    s.close()
+    s = Store(db, key)                               # opening adds the missing columns
+    rid = s.start_run(1.0)
+    s.update_run(rid, seen=5, skipped_self=2, some_future_counter=9)
+    row = s.conn.execute("SELECT seen, skipped_self FROM runs WHERE id = ?", (rid,)).fetchone()
+    assert tuple(row) == (5, 2)

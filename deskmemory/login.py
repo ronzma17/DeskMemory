@@ -67,6 +67,29 @@ def _json(url: str, data: dict | None = None, timeout: float = 30) -> dict:
         raise LoginError(f"can't reach {url.split('/')[2]}: {e}") from None
 
 
+def done_page(ok: bool) -> str:
+    """What the browser shows after Google sends you back: small, calm, the pixel brain."""
+    from .brainicon import pixels, svg
+    brain = svg(pixels() if ok else pixels(eyes_shut=True), size=96)
+    title, line = (("You're signed in", "Go back to DeskMemory. You can close this tab.") if ok else
+                   ("Sign-in didn't finish", "Go back to DeskMemory and try again."))
+    return f"""<!doctype html><html lang="en"><meta charset="utf-8"><title>DeskMemory</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+ body{{margin:0;min-height:100vh;display:grid;place-items:center;font-family:"Segoe UI",system-ui,sans-serif;color:#1E1530;
+   background:#F6F3EC radial-gradient(rgba(30,21,48,.08) 1px,transparent 1.3px) 0 0/18px 18px}}
+ .c{{background:#FFFDF8;border:2px solid #1E1530;border-radius:12px;box-shadow:6px 6px 0 #1E1530;padding:30px 34px;
+   text-align:center;max-width:340px;animation:in .35s cubic-bezier(.2,.9,.3,1.15) both}}
+ h1{{margin:12px 0 6px;font-size:22px}} p{{margin:0;color:#4A4359;line-height:1.5}}
+ .b{{display:inline-block;animation:bob 1.4s ease-in-out infinite}}
+ @keyframes in{{from{{opacity:0;transform:translateY(12px) scale(.97)}}}}
+ @keyframes bob{{50%{{transform:translateY(-4px)}}}}
+ @media (prefers-reduced-motion:reduce){{.c,.b{{animation:none}}}}
+</style>
+<div class="c"><span class="b">{brain}</span><h1>{title}</h1><p>{line}</p></div>
+<script>setTimeout(()=>{{try{{window.close()}}catch(e){{}}}},2500)</script></html>"""
+
+
 def wait_for_code(port_holder: list, state: str, timeout: float = 180) -> str:
     """Serve ONE request on 127.0.0.1: the browser coming back from Google."""
     result: dict = {}
@@ -80,9 +103,7 @@ def wait_for_code(port_holder: list, state: str, timeout: float = 180) -> str:
             ok = q.get("state", [""])[0] == state and "code" in q
             result.update(code=q.get("code", [""])[0] if ok else "",
                           error=q.get("error", [""])[0] or ("" if ok else "state mismatch"))
-            page = ("<h2>Signed in. You can close this tab.</h2>" if ok
-                    else "<h2>Sign-in failed. Go back to DeskMemory.</h2>")
-            body = f"<!doctype html><meta charset=utf-8><body style='font-family:sans-serif'>{page}".encode()
+            body = done_page(ok).encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))

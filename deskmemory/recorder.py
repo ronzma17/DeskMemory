@@ -37,7 +37,9 @@ def save_image(img: Image.Image, cfg: Config, ts: float, key: bytes) -> str:
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / (dt.strftime("%H%M%S_") + f"{int(ts * 1000) % 1000:03d}.jpg.enc")
     buf = io.BytesIO()
-    img.save(buf, "JPEG", quality=cfg.jpeg_quality)
+    # subsampling=0 (4:4:4): full colour detail. The usual 4:2:0 halves colour resolution,
+    # which blurs coloured text and links, exactly what people zoom in to read.
+    img.save(buf, "JPEG", quality=cfg.jpeg_quality, subsampling=0)
     write_encrypted(key, path, buf.getvalue())
     return str(path.relative_to(cfg.data_dir))
 

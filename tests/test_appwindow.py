@@ -28,11 +28,13 @@ def test_the_link_goes_in_the_environment_not_the_command_line(monkeypatch):
     w.show("http://127.0.0.1:8765/?t=SECRET")
     assert seen["env"][appwindow.URL_ENV].endswith("SECRET")
     assert not any("SECRET" in part for part in seen["cmd"])
-    # open again while it is still open: bring it forward, don't start a second one
-    monkeypatch.setattr(appwindow, "bring_to_front", lambda pid: pid == 42)
-    seen.clear()
-    w.show("http://127.0.0.1:8765/?t=SECRET")
-    assert seen == {}
+    # open again while it is still open, or still starting (no window to find yet):
+    # bring it forward if possible, never start a second one
+    for found in (True, False):
+        monkeypatch.setattr(appwindow, "bring_to_front", lambda pid, f=found: f)
+        seen.clear()
+        w.show("http://127.0.0.1:8765/?t=SECRET")
+        assert seen == {}
 
 
 def test_no_pywebview_means_the_browser(monkeypatch, tmp_path):
@@ -48,3 +50,70 @@ def test_window_command_needs_a_local_link(monkeypatch, tmp_path):
     monkeypatch.setenv("DESKMEMORY_HOME", str(tmp_path))
     monkeypatch.setenv(appwindow.URL_ENV, "https://evil.example/")
     assert main(["window"]) == 2
+
+
+def test_autostart_runs_the_installed_exe(monkeypatch):
+    from deskmemory import tray
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", r"C:\Users\a\AppData\Local\Programs\DeskMemory\DeskMemory.exe")
+    assert tray.launch_command() == r'"C:\Users\a\AppData\Local\Programs\DeskMemory\DeskMemory.exe"'
+
+
+def test_launcher_starts_the_tray_without_arguments(monkeypatch):
+    import runpy
+    seen = []
+    monkeypatch.setattr("deskmemory.__main__.main", lambda args: seen.append(args) or 0)
+    monkeypatch.setattr(sys, "argv", ["DeskMemory.exe"])
+    try:
+        runpy.run_path("packaging/launcher.py", run_name="__main__")
+    except SystemExit as e:
+        assert e.code == 0
+    assert seen == [["tray"]]
+
+
+def test_only_one_window_per_data_folder(tmp_path):
+    first = appwindow.only_window(tmp_path)
+    try:
+        assert first is True
+        if sys.platform == "win32":
+            assert appwindow.only_window(tmp_path) is False       # a second one steps aside
+    finally:
+        if sys.platform == "win32":
+            import win32api
+            while appwindow._lock:
+                win32api.CloseHandle(appwindow._lock.pop())
+
+
+def test_opens_small_for_sign_in_and_full_once_signed_in(tmp_path):
+    from deskmemory.ask import RELAY_TOKEN_FILE
+    from deskmemory.privacy import Settings, save_settings
+    assert appwindow.start_size(tmp_path) == appwindow.LOGIN_SIZE     # nobody signed in yet
+    (tmp_path / RELAY_TOKEN_FILE).write_bytes(b"x")
+    assert appwindow.start_size(tmp_path) == appwindow.SIZE
+    (tmp_path / RELAY_TOKEN_FILE).unlink()
+    st = Settings()
+    st.skip_login = True                                              # "use without an account"
+    save_settings(tmp_path, st)
+    assert appwindow.start_size(tmp_path) == appwindow.SIZE
+
+
+def test_window_grows_smoothly_and_ends_centred(monkeypatch):
+    import types
+    sizes = []
+    win = types.SimpleNamespace(width=460, height=780, resize=lambda w, h: sizes.append((w, h)),
+                                move=lambda x, y: sizes.append(("at", x, y)))
+    fake = types.SimpleNamespace(screens=[types.SimpleNamespace(width=1920, height=1080)])
+    monkeypatch.setitem(sys.modules, "webview", fake)
+    monkeypatch.setattr("deskmemory.brainicon.animations_on", lambda: True)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    b = appwindow.Bridge("http://127.0.0.1:1/?t=x")
+    b._window = win
+    b.set_mode("app")
+    grows = [x for x in sizes if x[0] != "at"]
+    assert len(grows) == appwindow.RESIZE_STEPS and grows[-1] == appwindow.SIZE
+    assert grows[0][0] > 460 and grows == sorted(grows)              # always growing, never jumping back
+    assert sizes[-1] == ("at", (1920 - 1200) // 2, (1080 - 820) // 2)  # ends in the middle
+    sizes.clear()
+    monkeypatch.setattr("deskmemory.brainicon.animations_on", lambda: False)
+    b.set_mode("login")
+    assert [x for x in sizes if x[0] != "at"] == [appwindow.LOGIN_SIZE]   # animations off: one jump

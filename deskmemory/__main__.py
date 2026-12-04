@@ -77,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
     p_keep = sub.add_parser("keep", help="how long to keep screenshots / key screenshots / text")
     p_keep.add_argument("what", nargs="?", choices=["screenshots", "keyframes", "text", "width"])
     p_keep.add_argument("days", nargs="?", type=int,
-                        help="number of days, 0 = forever (for width: pixels, e.g. 1280)")
+                        help="number of days, 0 = forever (for width: pixels, e.g. 1600)")
 
     p_rec2 = sub.add_parser("recovery", help="set up / check the recovery code (needed to restore on a new PC)")
     p_rec2.add_argument("--check", action="store_true", help="test a code you saved")
@@ -1017,8 +1017,8 @@ def keep_cmd(cfg: Config, args) -> int:
     s = load_settings(cfg.data_dir)
     if args.what == "width":
         if args.days is None or not 320 <= args.days <= 3840:
-            print("Give a width in pixels, e.g.: python -m deskmemory keep width 1280"
-                  "  (640 = small but blurry, 960 = big titles readable, 1280 = small text readable)")
+            print("Give a width in pixels, e.g.: python -m deskmemory keep width 1600"
+                  "  (640 = small but blurry, 960 = big titles, 1280 = small text, 1600 = sharpest, the default)")
             return 1
         s.keyframe_width = args.days
         save_settings(cfg.data_dir, s)

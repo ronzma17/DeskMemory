@@ -1,0 +1,321 @@
+"""Email + password sign-in, password reset by email, and optional two-step sign-in with an
+authenticator app (12-04). Google sign-in stays; this is a second way in, for the same accounts.
+
+Everything is keyed by the email address, like Google sign-in, so one person is ONE
+account however they sign in. What is stored (inside the account record):
+
+    auth.pw      "scrypt$<salt>$<hash>": the password itself is never stored
+    auth.since   sessions made before this time are no longer valid (password changed)
+    auth.totp    the authenticator app's secret, only once a code from the app was typed back
+    auth.backup  hashes of 8 one-time backup codes (for a lost phone)
+
+Email codes (6 digits) live in their own record "code:<who>", so asking
+for a code for some random address creates no account. A code is stored hashed, lasts
+10 minutes, allows 5 tries, and at most 5 can be sent per hour per address.
+
+Rules that keep strangers out:
+* An email address is proved by a code sent TO it, before a password is set on it.
+  Otherwise anyone could put a password on someone else's (Google) account.
+* "Send me a code" answers the same whether the address has an account or not, so
+  nobody can use it to find out who uses DeskMemory.
+* Wrong password: the same message as an unknown address. 10 wrong tries in 15 minutes
+  lock that account's password sign-in for 15 minutes.
+* Two-step sign-in, once turned on, asks for a code from the authenticator app (Google
+  Authenticator, Microsoft Authenticator, 1Password...) when signing in with a password,
+  changing or resetting the password, and turning two-step off. It's optional.
+  Why an app and not text messages: free, works without signal, and a stolen phone
+  NUMBER (a "SIM swap") gets nobody the codes.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import re
+import secrets
+import time
+import urllib.request
+
+CODE_MINUTES = 10
+CODE_TRIES = 5
+SENDS_PER_HOUR = 5
+FAILS_ALLOWED = 10
+LOCK_MINUTES = 15
+MIN_PASSWORD = 8
+EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,24}$")
+TOTP_STEP = 30            # seconds per code (the standard, RFC 6238)
+TOTP_DRIFT = 1            # also accept the code just before / after: clocks are never exact
+BACKUP_CODES = 8
+
+
+class AuthError(Exception):
+    """status: the HTTP status to answer with; need: what else the client must send."""
+
+    def __init__(self, status: int, message: str, need: str = ""):
+        super().__init__(message)
+        self.status, self.need = status, need
+
+
+# ---- passwords -------------------------------------------------------------------------------
+def hash_password(pw: str) -> str:
+    """scrypt: deliberately slow and memory-hungry, so guessing millions is expensive."""
+    salt = secrets.token_bytes(16)
+    h = hashlib.scrypt(pw.encode(), salt=salt, n=2 ** 14, r=8, p=1, dklen=32)
+    return f"scrypt${salt.hex()}${h.hex()}"
+
+
+def password_ok(pw: str, stored: str) -> bool:
+    try:
+        kind, salt, h = stored.split("$")
+        got = hashlib.scrypt(pw.encode(), salt=bytes.fromhex(salt), n=2 ** 14, r=8, p=1, dklen=32)
+        return kind == "scrypt" and hmac.compare_digest(got.hex(), h)
+    except (ValueError, AttributeError):
+        return False
+
+
+def check_new_password(pw: str, email: str) -> None:
+    if len(pw) < MIN_PASSWORD:
+        raise AuthError(400, f"Use at least {MIN_PASSWORD} characters.")
+    if len(pw) > 200:
+        raise AuthError(400, "That password is too long.")
+    if pw.lower() == email.lower():
+        raise AuthError(400, "Don't use your email address as the password.")
+
+
+def normal_email(email: str) -> str:
+    email = (email or "").strip().lower()
+    if not EMAIL.match(email):
+        raise AuthError(400, "That doesn't look like an email address.")
+    return email
+
+
+# ---- authenticator app codes (TOTP, RFC 6238): HMAC of the time, so phone and server
+#      work out the same 6 digits every 30 s without talking to each other -----------------
+def new_totp_secret() -> str:
+    return base64.b32encode(secrets.token_bytes(20)).decode().rstrip("=")
+
+
+def totp_at(secret: str, step: int) -> str:
+    key = base64.b32decode(secret + "=" * (-len(secret) % 8))
+    mac = hmac.new(key, step.to_bytes(8, "big"), hashlib.sha1).digest()
+    off = mac[-1] & 0x0F                       # "dynamic truncation": 4 bytes from here
+    n = int.from_bytes(mac[off:off + 4], "big") & 0x7FFFFFFF
+    return f"{n % 10 ** 6:06d}"
+
+
+def totp_step(secret: str, code: str, now: float) -> int | None:
+    """The time step the code belongs to, or None if it's not a current code."""
+    code = re.sub(r"\s", "", str(code or ""))
+    here = int(now // TOTP_STEP)
+    for step in range(here - TOTP_DRIFT, here + TOTP_DRIFT + 1):
+        if hmac.compare_digest(totp_at(secret, step), code):
+            return step
+    return None
+
+
+def otpauth_uri(email: str, secret: str) -> str:
+    import urllib.parse
+    label = urllib.parse.quote(f"DeskMemory:{email}")
+    return f"otpauth://totp/{label}?secret={secret}&issuer=DeskMemory&digits=6&period={TOTP_STEP}"
+
+
+# ---- senders: email and text messages ----------------------------------------------------------
+class Senders:
+    """Real email when configured (RELAY_MAIL_KEY, RELAY_MAIL_FROM: Resend, resend.com),
+    otherwise "dev": the code is printed in the server log, to test without an account."""
+
+    def __init__(self, env):
+        self.env = env
+        self.sent: list[tuple[str, str, str]] = []   # (kind, to, text): what dev mode "sent"
+
+    def email(self, to: str, subject: str, text: str) -> None:
+        key = self.env("RELAY_MAIL_KEY")
+        if not key:
+            self.sent.append(("email", to, text))
+            print(f"[auth] (dev) email to {to}: {text}")
+            return
+        body = json.dumps({"from": self.env("RELAY_MAIL_FROM", "DeskMemory <hello@deskmemory.app>"),
+                           "to": [to], "subject": subject, "text": text}).encode()
+        req = urllib.request.Request("https://api.resend.com/emails", data=body, method="POST",
+                                     headers={"Authorization": f"Bearer {key}",
+                                              "Content-Type": "application/json"})
+        urllib.request.urlopen(req, timeout=15).read()
+
+
+# ---- the logic, given a place to keep records (get/set) and senders -----------------------------
+class Auth:
+    def __init__(self, get, put, senders: Senders, now=time.time):
+        self.get, self.put, self.send, self.now = get, put, senders, now
+
+    # -- records --
+    def _acct(self, email: str) -> dict | None:
+        return self.get(email)
+
+    def _auth(self, email: str) -> dict:
+        return dict((self._acct(email) or {}).get("auth") or {})
+
+    def _save_auth(self, email: str, auth: dict, new_account) -> None:
+        acct = self._acct(email) or new_account(email)
+        acct["auth"] = auth
+        self.put(email, acct)
+
+    # -- one-time codes --
+    def _send_code(self, who: str, purpose: str, deliver) -> None:
+        rec = self.get("code:" + who) or {}
+        now = self.now()
+        recent = [t for t in rec.get("sends", []) if now - t < 3600]
+        if len(recent) >= SENDS_PER_HOUR:
+            raise AuthError(429, "Too many codes asked for. Try again in an hour.")
+        code = f"{secrets.randbelow(10 ** 6):06d}"
+        rec.update(sends=recent + [now], purpose=purpose, exp=now + CODE_MINUTES * 60, tries=0,
+                   h=hashlib.sha256(f"{who}|{purpose}|{code}".encode()).hexdigest())
+        self.put("code:" + who, rec)
+        deliver(code)
+
+    def _use_code(self, who: str, purpose: str, code: str, consume: bool = True) -> None:
+        rec = self.get("code:" + who) or {}
+        if not rec.get("h") or rec.get("purpose") != purpose or self.now() > rec.get("exp", 0):
+            raise AuthError(400, "That code has expired. Ask for a new one.")
+        if rec.get("tries", 0) >= CODE_TRIES:
+            raise AuthError(429, "Too many wrong codes. Ask for a new one.")
+        good = hmac.compare_digest(rec["h"], hashlib.sha256(
+            f"{who}|{purpose}|{str(code).strip()}".encode()).hexdigest())
+        if not good:
+            rec["tries"] = rec.get("tries", 0) + 1
+            self.put("code:" + who, rec)
+            raise AuthError(400, "That code isn't right.")
+        if consume:
+            rec.pop("h")                              # one use only
+            self.put("code:" + who, rec)
+
+    def _need_2fa(self, email: str, auth: dict, code: str) -> bool:
+        """Two-step on: an app code (or one backup code) is needed too. Returns True when
+        `auth` changed (a step or backup code was used up) and must be saved."""
+        secret = auth.get("totp")
+        if not secret:
+            return False
+        if not code:
+            raise AuthError(428, "Type the 6-digit code from your authenticator app.", need="totp")
+        step = totp_step(secret, code, self.now())
+        if step is not None:
+            if step <= auth.get("totp_last", -1):         # each code works once
+                raise AuthError(400, "That code was just used. Wait for the next one.", need="totp")
+            auth["totp_last"] = step
+            return True
+        h = hashlib.sha256(re.sub(r"[\s-]", "", str(code)).lower().encode()).hexdigest()
+        if h in auth.get("backup", []):
+            auth["backup"] = [x for x in auth["backup"] if x != h]      # one use each
+            return True
+        raise AuthError(400, "That code isn't right.", need="totp")
+
+    # -- what the endpoints call --
+    def email_code(self, email: str, purpose: str) -> dict:
+        """Step 1 of "create account" and "forgot password": prove you own the address."""
+        email = normal_email(email)
+        if purpose not in ("signup", "reset"):
+            raise AuthError(400, "signup or reset")
+        what = "create your DeskMemory account" if purpose == "signup" else "reset your password"
+        self._send_code("mail:" + email, "email", lambda c: self.send.email(
+            email, f"Your DeskMemory code: {c}",
+            f"Your code is {c}. Type it in DeskMemory to {what}.\n"
+            f"It works for {CODE_MINUTES} minutes. If this wasn't you, ignore this email."))
+        return {"sent": True}            # the same answer whether or not the account exists
+
+    def set_password_by_code(self, email: str, code: str, password: str, totp: str,
+                             new_account, mint) -> dict:
+        """Step 2: the emailed code proves the address; then the (new) password is set.
+        Both "create account" and "forgot password" end here."""
+        email = normal_email(email)
+        check_new_password(password, email)
+        auth = self._auth(email)
+        # check the emailed code, but keep it: with two-step on, the client sends it
+        # again together with the app code
+        self._use_code("mail:" + email, "email", code, consume=False)
+        self._need_2fa(email, auth, totp)
+        self._use_code("mail:" + email, "email", code)
+        auth.update(pw=hash_password(password), since=self.now(), fails=[])
+        self._save_auth(email, auth, new_account)
+        return {"user": email, "token": mint(email)}
+
+    def login(self, email: str, password: str, mint, totp: str = "") -> dict:
+        email = normal_email(email)
+        auth = self._auth(email)
+        now = self.now()
+        fails = [t for t in auth.get("fails", []) if now - t < LOCK_MINUTES * 60]
+        if len(fails) >= FAILS_ALLOWED:
+            raise AuthError(429, f"Too many wrong passwords. Try again in {LOCK_MINUTES} minutes,"
+                                 " or reset your password.")
+        if not auth.get("pw") or not password_ok(password, auth["pw"]):
+            if self._acct(email) is not None:
+                auth["fails"] = fails + [now]
+                acct = self._acct(email)
+                acct["auth"] = auth
+                self.put(email, acct)
+            raise AuthError(401, "Wrong email or password.")
+        try:
+            changed = self._need_2fa(email, auth, totp)
+        except AuthError as e:
+            if e.status == 400:                       # a wrong app code counts as a wrong try
+                auth["fails"] = fails + [now]
+                acct = self._acct(email)
+                acct["auth"] = auth
+                self.put(email, acct)
+            raise
+        if fails or changed:
+            auth["fails"] = []
+            acct = self._acct(email)
+            acct["auth"] = auth
+            self.put(email, acct)
+        return {"user": email, "token": mint(email)}
+
+    def change_password(self, email: str, old: str, new: str, totp: str, new_account, mint) -> dict:
+        """Signed in: change it (old one needed), or add one to a Google account."""
+        auth = self._auth(email)
+        check_new_password(new, email)
+        if auth.get("pw") and not password_ok(old, auth["pw"]):
+            raise AuthError(401, "Your current password isn't right.")
+        self._need_2fa(email, auth, totp)
+        auth.update(pw=hash_password(new), since=self.now(), fails=[])
+        self._save_auth(email, auth, new_account)
+        return {"changed": True, "token": mint(email)}   # this PC stays signed in; others don't
+
+    def status(self, email: str) -> dict:
+        auth = self._auth(email)
+        return {"user": email, "has_password": bool(auth.get("pw")), "two_step": bool(auth.get("totp")),
+                "backup_left": len(auth.get("backup", []))}
+
+    def totp_setup(self, email: str, new_account) -> dict:
+        """Step 1: a new secret, shown once as a QR code. Not on until a code comes back."""
+        auth = self._auth(email)
+        if auth.get("totp"):
+            raise AuthError(409, "Two-step sign-in is already on.")
+        auth["totp_pending"] = new_totp_secret()
+        self._save_auth(email, auth, new_account)
+        return {"secret": auth["totp_pending"], "uri": otpauth_uri(email, auth["totp_pending"])}
+
+    def totp_enable(self, email: str, code: str, new_account) -> dict:
+        """Step 2: the app shows the right code = it's set up. Backup codes, shown once."""
+        auth = self._auth(email)
+        secret = auth.get("totp_pending")
+        step = totp_step(secret, code, self.now()) if secret else None
+        if step is None:
+            raise AuthError(400, "That code isn't right. Check the time on your phone and try the next one.")
+        backups = [secrets.token_hex(4) + "-" + secrets.token_hex(4) for _ in range(BACKUP_CODES)]
+        auth.update(totp=secret, totp_last=step,
+                    backup=[hashlib.sha256(b.replace("-", "").encode()).hexdigest() for b in backups])
+        auth.pop("totp_pending", None)
+        self._save_auth(email, auth, new_account)
+        return {**self.status(email), "backup_codes": backups}
+
+    def totp_disable(self, email: str, code: str, new_account) -> dict:
+        auth = self._auth(email)
+        self._need_2fa(email, auth, code or "")
+        for k in ("totp", "totp_last", "backup", "totp_pending"):
+            auth.pop(k, None)
+        self._save_auth(email, auth, new_account)
+        return self.status(email)
+
+    def session_ok(self, email: str, issued: float) -> bool:
+        """Sessions from before the last password change are signed out."""
+        return issued >= self._auth(email).get("since", 0) - 1

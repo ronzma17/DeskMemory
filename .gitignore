@@ -9,7 +9,7 @@ build/
 dist/
 
 # Captured data must NEVER be committed.
-# (It lives in %LOCALAPPDATA%\ScreenMemory by default; these are a safety net.)
+# (It lives in %LOCALAPPDATA%\DeskMemory by default; these are a safety net.)
 *.db
 *.db-journal
 *.db-wal
@@ -28,3 +28,6 @@ desktop.ini
 
 # Relay server secrets (see server/env.example.yaml)
 server/env.yaml
+
+# Build output icon (made by packaging/make_icon.py)
+packaging/deskmemory.ico

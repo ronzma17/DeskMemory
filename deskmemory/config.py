@@ -71,7 +71,7 @@ class Config:
     # and Traditional engines each miss words the other gets. All three at
     # original size together found 9/9. We run all three and index every result.
     ocr_languages: tuple[str, ...] = ("en-US", "zh-Hans-CN", "zh-Hant-TW")
-    jpeg_quality: int = 70
+    jpeg_quality: int = 85         # 70 smeared small text (12-04); with 4:4:4 colour, see recorder
     # File activity (week 2): watch Desktop/Documents/Downloads unless you list folders here.
     watch_files: bool = True
     watch_roots: tuple[str, ...] = ()

@@ -245,3 +245,15 @@ def test_old_data_folder_is_renamed_once(tmp_path, monkeypatch):
     assert config.migrate_old_name() == ""               # only once
     monkeypatch.setenv("SCREENMEMORY_HOME", str(tmp_path / "demo"))   # the old override still works
     assert config.default_data_dir() == tmp_path / "demo"
+
+
+def test_old_default_key_width_moves_up_to_the_sharpest(tmp_path):
+    import json
+    from deskmemory.privacy import Settings, load_settings, save_settings
+    st = Settings()
+    st.keyframe_width = 1280                     # what every settings file held until 12-04
+    save_settings(tmp_path, st)
+    assert load_settings(tmp_path).keyframe_width == 1600
+    st.keyframe_width = 960                      # chosen on purpose: kept
+    save_settings(tmp_path, st)
+    assert load_settings(tmp_path).keyframe_width == 960

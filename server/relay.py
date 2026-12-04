@@ -124,6 +124,14 @@ def comped() -> set[str]:
     return {e.strip().lower() for e in env("RELAY_COMPED").split(",") if e.strip()}
 
 
+def free_cap_usd() -> float:
+    """RELAY_FREE_DAILY_USD: the most all free users together may cost per day (default $5)."""
+    try:
+        return float(env("RELAY_FREE_DAILY_USD", "5"))
+    except ValueError:
+        return 5.0
+
+
 def period_key(per: str, now: float | None = None) -> str:
     d = datetime.fromtimestamp(now or time.time(), timezone.utc)
     return d.strftime("%Y-%m-%d") if per == "day" else d.strftime("m%Y-%m")
@@ -242,6 +250,16 @@ class Usage:
         return [dict(json.loads(d), user=u) for u, d in self.db.execute(
             "SELECT user, data FROM reports WHERE kind = ? ORDER BY ts", (kind,))]
 
+    def count_period(self, period: str) -> int:
+        """How many users have a row for this period (e.g. "seen-2026-12-04": active that day)."""
+        return self.db.execute("SELECT COUNT(*) FROM usage WHERE day = ?", (period,)).fetchone()[0]
+
+    def count_accounts(self) -> int:
+        return self.db.execute("SELECT COUNT(*) FROM accounts WHERE user NOT LIKE 'code:%'").fetchone()[0]
+
+    def ratings(self) -> list[int]:
+        return [r.get("rating") for r in self.reports("feedback") if isinstance(r.get("rating"), int)]
+
     def get_account(self, user: str) -> dict | None:
         row = self.db.execute("SELECT data FROM accounts WHERE user = ?", (user,)).fetchone()
         return json.loads(row[0]) if row else None
@@ -329,6 +347,17 @@ class FirestoreUsage:
 
     def add_report(self, kind: str, user: str, data: dict) -> None:
         self.db.collection("reports").add({"ts": time.time(), "kind": kind, "user": user, **data})
+
+    def count_period(self, period: str) -> int:
+        return self.col.where("day", "==", period).count().get()[0][0].value
+
+    def count_accounts(self) -> int:
+        n = self.db.collection("accounts").count().get()[0][0].value
+        return n                                  # includes "code:" records: a rough count
+
+    def ratings(self) -> list[int]:
+        q = self.db.collection("reports").where("kind", "==", "feedback").select(["rating"]).stream()
+        return [d.to_dict().get("rating") for d in q if isinstance(d.to_dict().get("rating"), int)]
 
     def get_account(self, user: str) -> dict | None:
         snap = self.db.collection("accounts").document(user).get()
@@ -474,7 +503,106 @@ def get_usage():
 def user_of(authorization: str | None) -> str:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "sign in first")
-    return check_token(authorization[7:])
+    user = check_token(authorization[7:])
+    issued = int(authorization.rsplit(".", 2)[1]) - TOKEN_DAYS * 86400
+    if not get_auth().session_ok(user, issued):       # signed in before the password changed
+        raise HTTPException(401, "sign in again (your password was changed)")
+    return user
+
+
+# ---- email + password, two-step sign-in (12-04): logic in auth.py --------------------------------------
+_auth = None
+
+
+def _authmod():
+    """auth.py sits next to this file: `auth` on Cloud Run, `server.auth` in the tests."""
+    import importlib
+    return importlib.import_module(f"{__package__}.auth" if __package__ else "auth")
+
+
+def get_auth():
+    global _auth
+    if _auth is None or _auth.get.__self__ is not get_usage():   # usage swapped (tests)
+        m = _authmod()
+        u = get_usage()
+        _auth = m.Auth(u.get_account, u.set_account, m.Senders(env))
+    return _auth
+
+
+def _invited(email: str) -> None:
+    allowed = [e.strip().lower() for e in env("RELAY_ALLOWED_EMAILS").split(",") if e.strip()]
+    if allowed and email.strip().lower() not in allowed:   # while testing: only invited people
+        raise HTTPException(403, f"{email} isn't invited yet")
+
+
+async def _body(request: Request) -> dict:
+    try:
+        b = await request.json()
+        return b if isinstance(b, dict) else {}
+    except ValueError:
+        return {}
+
+
+def _auth_call(fn):
+    AuthError = _authmod().AuthError
+    try:
+        return fn()
+    except AuthError as e:
+        return JSONResponse({"detail": str(e), "need": e.need}, status_code=e.status)
+
+
+@app.post("/v1/auth/email-code")
+async def auth_email_code(request: Request):
+    b = await _body(request)
+    if b.get("purpose") == "signup":
+        _invited(str(b.get("email", "")))
+    return _auth_call(lambda: get_auth().email_code(str(b.get("email", "")), str(b.get("purpose", ""))))
+
+
+@app.post("/v1/auth/set-password")
+async def auth_set_password(request: Request):
+    b = await _body(request)
+    _invited(str(b.get("email", "")))
+    return _auth_call(lambda: get_auth().set_password_by_code(
+        str(b.get("email", "")), str(b.get("code", "")), str(b.get("password", "")),
+        str(b.get("totp", "")), account, mint))
+
+
+@app.post("/v1/auth/login")
+async def auth_login(request: Request):
+    b = await _body(request)
+    return _auth_call(lambda: get_auth().login(str(b.get("email", "")), str(b.get("password", "")),
+                                               mint, str(b.get("totp", ""))))
+
+
+@app.get("/v1/auth/status")
+def auth_status(authorization: str | None = Header(None)):
+    return get_auth().status(user_of(authorization))
+
+
+@app.post("/v1/auth/change-password")
+async def auth_change_password(request: Request, authorization: str | None = Header(None)):
+    user, b = user_of(authorization), await _body(request)
+    return _auth_call(lambda: get_auth().change_password(
+        user, str(b.get("old", "")), str(b.get("new", "")), str(b.get("totp", "")), account, mint))
+
+
+@app.post("/v1/auth/2fa-setup")
+def auth_2fa_setup(authorization: str | None = Header(None)):
+    user = user_of(authorization)
+    return _auth_call(lambda: get_auth().totp_setup(user, account))
+
+
+@app.post("/v1/auth/2fa-enable")
+async def auth_2fa_enable(request: Request, authorization: str | None = Header(None)):
+    user, b = user_of(authorization), await _body(request)
+    return _auth_call(lambda: get_auth().totp_enable(user, str(b.get("totp", "")), account))
+
+
+@app.post("/v1/auth/2fa-disable")
+async def auth_2fa_disable(request: Request, authorization: str | None = Header(None)):
+    user, b = user_of(authorization), await _body(request)
+    return _auth_call(lambda: get_auth().totp_disable(user, str(b.get("totp", "")), account))
 
 
 # ---- Google sign-in -----------------------------------------------------------------------------
@@ -622,11 +750,31 @@ def _status(user: str, plan: dict) -> dict:
             "used_today": used, "daily_limit": plan["points"]}
 
 
+@app.get("/v1/admin/stats")
+def admin_stats(authorization: str | None = Header(None)):
+    """For admins (RELAY_ADMINS): how many people, how active, what free costs, ratings."""
+    user = user_of(authorization)
+    admins = [e.strip().lower() for e in env("RELAY_ADMINS").split(",") if e.strip()]
+    if user.lower() not in admins:
+        raise HTTPException(403, "admins only")
+    u = get_usage()
+    days = [period_key("day", time.time() - k * 86400) for k in range(7)]
+    rates = u.ratings()
+    return {"accounts": u.count_accounts(),
+            "active_by_day": {d: u.count_period("seen-" + d) for d in days},
+            "free_usd_today": round(u.used("_free_usd", "usd-" + days[0]) / 1e6, 4),
+            "free_cap_usd": free_cap_usd(),
+            "ratings": {"count": len(rates), "average": round(sum(rates) / len(rates), 2) if rates else None,
+                        "by_star": {k: rates.count(k) for k in range(1, 6)}}}
+
+
 @app.get("/v1/me")
 def me(authorization: str | None = Header(None)):
     user = user_of(authorization)
     plan = plan_of(user, account(user))
+    admins = [e.strip().lower() for e in env("RELAY_ADMINS").split(",") if e.strip()]
     return {"user": user, **_status(user, plan),
+            "admin": user.lower() in admins,      # sees problem reports in a window of their own
             "models": plan["models"],
             "point_usd": point_usd(),
             "all_models": {m: model_info(m) for m in allowed_models()},
@@ -663,6 +811,15 @@ async def step(request: Request, authorization: str | None = Header(None)):
     period = period_key(plan["per"])
     if not diary and get_usage().used(user, period) >= plan["points"]:
         raise HTTPException(429, _over(plan["points"], period))
+    day = period_key("day")
+    # a ceiling on what FREE users may cost in one day, all of them together (12-04): if a
+    # crowd shows up, the bill can't run away. Pro is never stopped by it.
+    free = plan["name"] != "pro"
+    if free and get_usage().used("_free_usd", "usd-" + day) >= free_cap_usd() * 1e6:
+        raise HTTPException(503, "DeskMemory's free AI is very busy today. Try again tomorrow,"
+                                 " or go Pro.")
+    if get_usage().used(user, "seen-" + day) == 0:          # active today (counts, not content)
+        get_usage().charge(user, 1, "seen-" + day)
     status, data = forward(model, upstream)
     if status != 200:
         msg = (data.get("error") or {}).get("message", "upstream error")
@@ -673,6 +830,8 @@ async def step(request: Request, authorization: str | None = Header(None)):
         points = 0                                   # free; tokens still counted below
     else:
         get_usage().charge(user, points, period)
+    if free:
+        get_usage().charge("_free_usd", round(usd * 1e6), "usd-" + day)   # micro-dollars
     try:
         get_usage().add_tokens(user, model, int(meta.get("promptTokenCount", 0)),
                                int(meta.get("candidatesTokenCount", 0))

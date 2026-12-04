@@ -32,7 +32,7 @@ def test_activity_inside_a_pause_is_not_saved(tmp_path):
 
 def test_icon_follows_state():
     import threading
-    from deskmemory.tray import COLORS, make_icon, state_of
+    from deskmemory.tray import make_icon, state_of
     c = SimpleNamespace(paused=threading.Event(), status="recording")
     assert state_of(c, safe=False, error=None) == "recording"
     assert state_of(c, safe=True, error=None) == "safe"
@@ -41,9 +41,13 @@ def test_icon_follows_state():
     c.paused.set()
     assert state_of(c, safe=False, error=None) == "paused"
     assert state_of(c, safe=False, error="already running") == "error"
-    for st in COLORS:
-        img = make_icon(st)
-        assert img.size == (64, 64) and img.getpixel((8, 32))[:3] == COLORS[st]
+    from deskmemory import brainicon
+    looks = {st: make_icon(st, 16).tobytes() for st in brainicon.STATES}
+    assert len(set(looks.values())) == 5                       # five different pictures
+    assert make_icon("recording", 64).size == (64, 64)
+    assert make_icon("recording", 24).getpixel((0, 0))[3] == 0     # 24 px: 16 px brain, centred
+    assert brainicon.transition_frames("recording", "paused")   # a short animation...
+    assert brainicon.transition_frames("safe", "error") == []   # ...only where it means something
 
 
 def test_lock_is_per_data_folder(tmp_path):
@@ -54,3 +58,58 @@ def test_lock_is_per_data_folder(tmp_path):
     first = SingleInstance(a)
     SingleInstance(b).release()          # a different folder is not blocked
     first.release()
+
+
+def test_second_start_rings_the_first_trays_doorbell(tmp_path):
+    import sys
+    from deskmemory import tray
+    first = tray.first_tray(tmp_path)
+    if sys.platform != "win32":
+        assert first is True                     # no doorbell off Windows
+        return
+    import win32api
+    import win32event
+    try:
+        assert first not in (None, True)         # we are the first tray: here is our doorbell
+        assert tray.first_tray(tmp_path) is None  # a second start: rings it and steps aside
+        assert win32event.WaitForSingleObject(first, 0) == win32event.WAIT_OBJECT_0   # it rang
+    finally:
+        win32api.CloseHandle(first)
+        while tray._keep:
+            win32api.CloseHandle(tray._keep.pop())
+
+
+def test_recorder_restarts_after_a_hiccup_and_gives_up_after_three():
+    from deskmemory.recorder import Control
+    from deskmemory.tray import keep_recording
+    runs, reports, error = [], [], []
+
+    def flaky():                      # crashes once, then records until stopped
+        runs.append(1)
+        if len(runs) == 1:
+            raise OSError("file locked")
+    keep_recording(flaky, Control(), lambda e, fatal: reports.append(fatal), error, wait=0)
+    assert len(runs) == 2 and reports == [False] and error == []     # a hiccup: not fatal
+
+    runs.clear()
+
+    def broken():
+        runs.append(1)
+        raise RuntimeError("no such column: x")
+    reports.clear()
+    keep_recording(broken, Control(), lambda e, fatal: reports.append(fatal), error, wait=0)
+    assert len(runs) == 3 and error == ["RuntimeError: no such column: x"]
+    assert reports == [False, False, True]                         # only the last one closes it
+
+
+def test_already_running_is_not_retried():
+    from deskmemory.instance import AlreadyRunning
+    from deskmemory.recorder import Control
+    from deskmemory.tray import keep_recording
+    error, runs = [], []
+
+    def busy():
+        runs.append(1)
+        raise AlreadyRunning("busy")
+    keep_recording(busy, Control(), lambda e, fatal: None, error, wait=0)
+    assert runs == [1] and error == ["busy"]

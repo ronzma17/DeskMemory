@@ -46,7 +46,7 @@ def test_old_screenshots_become_key_or_text_only(tmp_path):
     assert ".thumb." in p[first] and ".thumb." in p[later] and ".thumb." in p[other]
     assert p[same] == "" and p[back] == ""
     assert r["keyframes"] == 3 and r["dropped"] == 2
-    assert open_image(KEY, tmp_path / p[first]).width == 1280   # default keyframe_width
+    assert open_image(KEY, tmp_path / p[first]).width == 1600   # default keyframe_width (12-04)
     assert len(list((tmp_path / "shots").rglob("*.jpg.enc"))) == 3   # only the 3 small ones
     assert s.search("CMAU1234567")                       # text is still searchable
 

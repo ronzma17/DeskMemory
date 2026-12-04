@@ -1,0 +1,163 @@
+"""The little pixel brain: DeskMemory's icon (tray, window, .exe, web page) and, one day,
+its desk pet. Drawn as a 16 x 16 grid, so it stays crisp at the tray's real size.
+
+    state       look                               why this shape
+    recording   pink, eyes open                    awake = remembering
+    safe        + blue shield, bottom right        extra protection on
+    paused      gray, eyes shut, "z"               asleep
+    blocked     puts on sunglasses                 a private window: it looks away on purpose
+    error       + red "!" badge                    retrying after a problem
+
+Every state differs by SHAPE as well as colour (colour-blind users, a 16 px icon).
+The icon never moves on its own; only a change of state plays a short animation
+(transition_frames), under a second, and not at all when Windows animations are off.
+"""
+from __future__ import annotations
+
+from PIL import Image
+
+GRID = [
+    "................",
+    "................",
+    "....ooo.ooo.....",
+    "..oohhoohppoo...",
+    ".ohhpppsppspso..",
+    "ohppsspppsspppo.",
+    "ohpppppsppppspso",
+    "oppsppppsspppppo",
+    "oppspsppppspsppo",
+    "opppepppppeppsso",
+    ".opprpppppprppo.",
+    "..osspppppppsso.",
+    "...oossssoossoo.",
+    ".......oosso....",
+    "........oso.....",
+    ".........o......",
+]
+# o outline, p brain, h highlight, s fold/shadow, e eye, r blush
+PINK = {"o": "#3a1e3c", "p": "#f28aaa", "h": "#ffc4d6", "s": "#cd6088", "e": "#281428", "r": "#ff6e82"}
+GRAY = {"o": "#2e2e33", "p": "#b9b6c2", "h": "#dedbe6", "s": "#8e8a99", "e": "#2a2a2e", "r": "#b9b6c2"}
+EYES = [(4, 9), (10, 9)]
+SHUT = [(3, 9), (4, 9), (9, 9), (10, 9)]
+Z = [(12, 0), (13, 0), (14, 0), (13, 1), (12, 2), (13, 2), (14, 2)]
+SHIELD_IN = [(12, 11), (13, 11), (14, 11), (12, 12), (13, 12), (14, 12), (13, 13)]
+SHIELD_EDGE = [(11, 11), (15, 11), (11, 12), (15, 12), (12, 13), (14, 13), (13, 14)]
+BADGE = [(x, y) for y in (11, 12, 13) for x in (12, 13, 14)]
+SPARK = [(7, 0), (6, 1), (8, 1)]
+# sunglasses (row 0 = where they sit, over the eyes): lenses, bridge, arms, a glint
+LENSES = [(x, y) for y in (0, 1) for x in (2, 3, 4, 5, 8, 9, 10, 11)]
+FRAME = [(6, 0), (7, 0), (1, 0), (12, 0), (13, 0)]
+GLINT = [(3, 0), (9, 0)]
+GLASSES_ROW = 8
+
+STATES = ("recording", "safe", "paused", "blocked", "error")
+
+
+def pixels(gray_rows: set[int] = frozenset(), eyes_shut=False, z=False, glasses=None,
+           shield=False, badge=False, spark=False) -> list[tuple[int, int, str]]:
+    """The pixels of one picture: (x, y, '#rrggbb'). Options = the parts of each state.
+    glasses: None = no sunglasses; 0 = on the eyes; -6 = 6 rows higher (sliding down)."""
+    out = []
+    for y, row in enumerate(GRID):
+        pal = GRAY if y in gray_rows else PINK
+        for x, c in enumerate(row):
+            if c == ".":
+                continue
+            out.append((x, y, pal["p"] if (c == "e" and eyes_shut) else pal[c]))
+    if eyes_shut:
+        out += [(x, y, "#2a2a2e") for x, y in SHUT]
+    if glasses is not None:
+        top = GLASSES_ROW + glasses
+        for pts, col in ((LENSES, "#1e1530"), (FRAME, "#1e1530"), (GLINT, "#8f86b8")):
+            out += [(x, top + dy, col) for x, dy in pts if 0 <= top + dy < 16]
+    if z:
+        out += [(x, y, "#8e8a99") for x, y in Z]
+    if shield:
+        out += [(x, y, "#378add") for x, y in SHIELD_IN] + [(x, y, "#0c447c") for x, y in SHIELD_EDGE]
+    if badge:
+        out += [(x, y, "#e24b4a") for x, y in BADGE] + [(13, 11, "#ffffff"), (13, 13, "#ffffff")]
+    if spark:
+        out += [(x, y, "#ffd75e") for x, y in SPARK] + [(7, 1, "#fff3c0")]
+    return out
+
+
+ALL = set(range(16))
+LOOK = {
+    "recording": {},
+    "safe": {"shield": True},
+    "paused": {"gray_rows": ALL, "eyes_shut": True, "z": True},
+    "blocked": {"glasses": 0},
+    "error": {"badge": True},
+}
+
+
+def render(px: list[tuple[int, int, str]], size: int = 16) -> Image.Image:
+    """Pixels -> a square RGBA picture. Whole-number scale only (a 1.5x pixel is mush):
+    a 24 px tray draws the brain at 16 px, centred."""
+    scale = max(1, size // 16)
+    off = (size - 16 * scale) // 2
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    for x, y, hexcol in px:
+        rgb = tuple(int(hexcol[i:i + 2], 16) for i in (1, 3, 5))
+        for dy in range(scale):
+            for dx in range(scale):
+                img.putpixel((off + x * scale + dx, off + y * scale + dy), rgb + (255,))
+    return img
+
+
+def icon(state: str, size: int = 16) -> Image.Image:
+    return render(pixels(**LOOK.get(state, {})), size)
+
+
+def save_ico(path, sizes=(16, 24, 32, 48, 64, 128, 256)) -> None:
+    """A Windows .ico with every size drawn on its own pixel grid (no blurry resizing)."""
+    imgs = [icon("recording", n) for n in sizes]
+    imgs[-1].save(path, format="ICO", sizes=[(n, n) for n in sizes], append_images=imgs[:-1])
+
+
+def transition_frames(old: str, new: str) -> list[list[tuple[int, int, str]]]:
+    """The short animation between two states (empty = just switch)."""
+    if new == "paused" and old != "paused":     # colour drains top to bottom, then sleep
+        return ([pixels(gray_rows=set(range(k * 2))) for k in range(1, 9)]
+                + [pixels(gray_rows=ALL, eyes_shut=True)])
+    if old == "paused" and new != "paused":     # colour fills back up, a little spark
+        return ([pixels(gray_rows=ALL)] + [pixels(gray_rows=set(range(k * 2))) for k in range(7, -1, -1)]
+                + [pixels(spark=True), pixels(spark=True)])
+    if new == "blocked" and old != "blocked":     # puts the sunglasses on: they slide down
+        return [pixels(glasses=g) for g in (-8, -6, -4, -2, -1)]
+    if old == "blocked" and new != "blocked":     # and pushes them back up
+        return [pixels(glasses=g) for g in (-1, -3, -5, -8)]
+    if "safe" in (old, new) and {old, new} <= {"safe", "recording"}:   # the shield blinks
+        s = LOOK["safe"]
+        return [pixels(**s), pixels(), pixels(**s), pixels()] if new == "safe" else \
+               [pixels(), pixels(**s), pixels()]
+    return []
+
+
+def svg(px: list[tuple[int, int, str]] | None = None, size: int = 26) -> str:
+    """The brain as an inline <svg> (for the web page and the website)."""
+    px = px if px is not None else pixels()
+    rects = "".join(f'<rect x="{x}" y="{y}" width="1" height="1" fill="{c}"/>' for x, y, c in px)
+    return (f'<svg width="{size}" height="{size}" viewBox="0 0 16 16" shape-rendering="crispEdges" '
+            f'aria-hidden="true">{rects}</svg>')
+
+
+def animations_on() -> bool:
+    """Windows' own "Animation effects" switch (Settings > Accessibility > Visual effects)."""
+    try:
+        import ctypes
+        SPI_GETCLIENTAREAANIMATION = 0x1042
+        on = ctypes.c_bool(True)
+        ctypes.windll.user32.SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, ctypes.byref(on), 0)
+        return bool(on.value)
+    except Exception:
+        return True
+
+
+def tray_size() -> int:
+    """The size Windows draws tray icons at: 16 at 100% scaling, 24 at 150%, 32 at 200%."""
+    try:
+        import ctypes
+        return int(ctypes.windll.user32.GetSystemMetrics(49)) or 16    # SM_CXSMICON
+    except Exception:
+        return 16

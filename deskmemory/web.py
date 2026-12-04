@@ -43,6 +43,7 @@ from urllib.parse import parse_qs, urlparse
 
 from .config import Config
 from .crypto import decrypt_bytes
+from .selfscreen import own_window
 from .store import Store
 
 PORT = 8765
@@ -50,7 +51,26 @@ MAX_POST = 300_000     # bytes: a question plus an attached text file
 DRAIN_MAX = 5_000_000  # bytes: a too-large body up to this size is read and thrown away first
 PAGE = Path(__file__).with_name("web") / "index.html"
 ATTACH_CHARS = 20_000  # of an attached text file
+RATE_MIN_DAYS = 7     # days with recordings before we ever ask for a rating
+RATE_AFTER = 10       # ...and at least this many days after the first one
+RATE_GAP = 45         # days between two asks
+RATE_TIMES = 3        # asks at most, ever
+STRIP = 7          # screens before and after, in the viewer's film strip
 SESSION_GAP = 120  # seconds: same window again within 2 min = same session on the timeline
+
+
+def qr_svg(text: str) -> str:
+    """A QR code as an <svg> to scan with the authenticator app. Made on this PC, so the
+    secret never goes to any QR website."""
+    import io
+
+    import qrcode
+    import qrcode.image.svg
+    buf = io.BytesIO()
+    qrcode.make(text, image_factory=qrcode.image.svg.SvgPathImage, border=2).save(buf)
+    svg = buf.getvalue().decode()
+    svg = svg[svg.index("<svg"):]                       # drop the <?xml ...?> line
+    return svg.replace("<svg ", '<svg role="img" aria-label="QR code" style="width:180px;height:180px;background:#fff" ', 1)
 
 
 # ---- turning store results into JSON-friendly dicts ---------------------------------------
@@ -78,11 +98,16 @@ def file_json(t) -> dict:
 class Api:
     """The logic, without any HTTP: easy to test."""
 
-    def __init__(self, store: Store, data_dir: Path):
+    def __init__(self, store: Store, data_dir: Path, recorder=None):
         self.store, self.data_dir = store, data_dir
-        # chat id (made by the page) -> [(question, answer), ...]; in memory only:
-        # closing the app forgets the conversations (the memory itself stays)
-        self.chats: dict[str, list] = {}
+        # the tray's recorder (status, pause), when the page runs inside the tray;
+        # None for `deskmemory ui` / `app` on their own
+        self.recorder = recorder
+        self._thumbs: dict = {}
+        # problems the page ran into but got past (12-04): never shown in the app; kept here
+        # and in the log, and shown to an admin in a window of its own
+        import collections
+        self.problems = collections.deque(maxlen=200)
         self._me: tuple[float, dict] | None = None      # (when, /v1/me answer): 60 s cache
         self.login_state = {"running": False, "error": ""}
 
@@ -94,7 +119,7 @@ class Api:
     def settings(self) -> dict:
         s = self._settings()
         return {"lang": s.ui_lang or "en", "ai_enabled": s.ai_enabled,
-                "provider": s.ai_provider, "model": s.ai_model or "auto"}
+                "provider": s.ai_provider, "model": s.ai_model or "auto", "skip_login": s.skip_login}
 
     def set_settings(self, body: dict) -> dict:
         from .diary import LANGS
@@ -104,16 +129,127 @@ class Api:
             s.ui_lang = body["lang"]
         if isinstance(body.get("model"), str) and body["model"]:
             s.ai_model = body["model"][:60]
+        if isinstance(body.get("skip_login"), bool):
+            s.skip_login = body["skip_login"]
         save_settings(self.data_dir, s)
         self._me = None
         return self.settings()
+
+    # ---- what used to be in the tray menu (12-04): recording, backup, troubleshooting ----------
+    # ---- "how are we doing?" (12-04): asked rarely, and never again once answered ------------
+    def rating_status(self, now: float | None = None) -> dict:
+        """Due only for someone who has really used it: 7+ days with recordings, the first
+        10+ days ago. Then at most every RATE_GAP days, RATE_TIMES times, and never again
+        after a rating or "don't ask again"."""
+        now = now or time.time()
+        with self.store.lock:
+            done = self.store.get_meta("rate_done")
+            asked = float(self.store.get_meta("rate_asked_at") or 0)
+            times = int(self.store.get_meta("rate_times") or 0)
+            first = self.store.conn.execute("SELECT MIN(ts) FROM captures").fetchone()[0]
+            days = self.store.conn.execute(
+                "SELECT COUNT(DISTINCT date(ts, 'unixepoch', 'localtime')) FROM captures").fetchone()[0]
+        due = (not done and times < RATE_TIMES and days >= RATE_MIN_DAYS and first is not None
+               and now - first >= RATE_AFTER * 86400 and now - asked >= RATE_GAP * 86400)
+        return {"due": bool(due)}
+
+    def rating_answer(self, body: dict) -> dict:
+        action = body.get("action")
+        with self.store.lock:
+            if action == "shown":                       # counted as asked the moment it shows
+                self.store.set_meta("rate_asked_at", str(time.time()))
+                self.store.set_meta("rate_times", str(int(self.store.get_meta("rate_times") or 0) + 1))
+            elif action == "never":
+                self.store.set_meta("rate_done", "never")
+        if action == "rated":
+            stars = body.get("rating")
+            if stars not in (1, 2, 3, 4, 5):
+                raise ValueError("rating 1-5")
+            r = self._relay_post("/v1/report", {"kind": "feedback", "rating": stars, "topic": "rating",
+                                                "text": str(body.get("text", ""))[:2000]})
+            if r.get("error"):
+                return r
+            with self.store.lock:
+                self.store.set_meta("rate_done", "rated")
+        return {"ok": True}
+
+    def add_problem(self, body: dict) -> dict:
+        p = {"time": time.time(), "where": str(body.get("where", ""))[:60],
+             "message": str(body.get("message", ""))[:600]}
+        self.problems.appendleft(p)
+        print(f"[page] problem in {p['where']}: {p['message']}")      # -> deskmemory.log
+        return {"ok": True}
+
+    def problem_list(self) -> dict:
+        return {"problems": list(self.problems)}
+
+    def system(self) -> dict:
+        from .tray import autostart_enabled
+        s = self._settings()
+        try:
+            auto = autostart_enabled()
+        except Exception:
+            auto = False
+        rec = self.recorder.state() if self.recorder else None
+        return {"recorder": rec, "safe_mode": s.safe_mode, "autostart": auto,
+                "recovery": (Path(self.data_dir) / "key.recovery").exists(),
+                "backup_folder": s.backup_folder, "cloud": s.cloud_mode == "convenient",
+                "data_dir": str(self.data_dir)}
+
+    def set_system(self, body: dict) -> dict:
+        from .privacy import save_settings
+        if "safe_mode" in body:
+            s = self._settings()
+            s.safe_mode = bool(body["safe_mode"])
+            save_settings(self.data_dir, s)         # the recorder notices the file change itself
+        if "autostart" in body:
+            from .tray import set_autostart
+            set_autostart(bool(body["autostart"]))
+        if "paused" in body and self.recorder:
+            self.recorder.pause(bool(body["paused"]))
+        return self.system()
+
+    def open_thing(self, body: dict) -> dict:
+        """Open the data folder or the log in Explorer / Notepad (this PC only)."""
+        import os
+        what = body.get("what")
+        path = {"folder": Path(self.data_dir), "log": Path(self.data_dir) / "deskmemory.log"}.get(what)
+        if path is None:
+            raise ValueError("folder or log")
+        if not path.exists():
+            return {"error": "There is no log yet." if what == "log" else "The data folder is missing."}
+        os.startfile(path)
+        return {"ok": True}
+
+    def backup_now(self) -> dict:
+        s = self._settings()
+        try:
+            if s.backup_folder:
+                from . import backup
+                r = backup.auto_backup(self.store, self.data_dir, Path(self.data_dir) / "screenmemory.db", s)
+                return {"ok": True, "where": str(r["path"]), "mb": round(r["bytes"] / 1e6)}
+            if s.cloud_mode == "convenient":
+                from . import cloud
+                cloud.cloud_backup(self.store, self.data_dir, Path(self.data_dir) / "screenmemory.db", s)
+                return {"ok": True, "where": "Google Drive"}
+        except Exception as e:                          # a full disk, no network...
+            return {"error": f"{type(e).__name__}: {e}"}
+        return {"error": "no_backup_place"}
+
+    def setup_recovery(self) -> dict:
+        from .tray import open_terminal
+        open_terminal("python -m deskmemory recovery")
+        return {"ok": True}
 
     def me(self) -> dict:
         """Who is signed in, the plan and the models it allows (from the relay)."""
         from . import ask
         from .__main__ import auto_models
         s = self._settings()
-        base = {"login": self.login_state, "ai_enabled": s.ai_enabled}
+        base = {"login": self.login_state, "ai_enabled": s.ai_enabled,
+                # signed in on this PC, even when the server can't be reached right now:
+                # then the app opens normally instead of sending you to the sign-in window
+                "has_token": (Path(self.data_dir) / ask.RELAY_TOKEN_FILE).exists()}
         if s.ai_provider != "relay":
             has_key = ask.load_ai_key(self.data_dir, ask.AI_KEY_FILE) is not None
             return {**base, "signed_in": False, "own_key": has_key,
@@ -139,30 +275,12 @@ class Api:
         return {**base, "signed_in": True, "user": info.get("user"), "plan": info.get("plan"),
                 "why": info.get("why"), "plan_until": info.get("plan_until"),
                 "points_used": info.get("points_used"), "points_limit": info.get("points_limit"),
-                "per": info.get("per"), "models": models}
+                "per": info.get("per"), "models": models, "admin": bool(info.get("admin"))}
 
     # ---- help: feedback and crash reports (12-03) --------------------------------------------
     def _relay_post(self, path: str, body: dict) -> dict:
-        """POST to our server; signed in or not (feedback and crash reports allow both)."""
-        import urllib.error
-        import urllib.request
-
-        from . import ask
-        from .config import DEFAULT_RELAY
-        s = self._settings()
-        url = (s.ai_relay_url or DEFAULT_RELAY).rstrip("/") + path
-        token = ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE) if s.ai_provider == "relay" else None
-        headers = {"Content-Type": "application/json"}
-        if token:
-            headers["Authorization"] = f"Bearer {token}"
-        req = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers, method="POST")
-        try:
-            with urllib.request.urlopen(req, timeout=20) as r:
-                return json.loads(r.read())
-        except urllib.error.HTTPError as e:
-            return {"error": f"server said {e.code}"}
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
-            return {"error": f"couldn't reach the server ({e})"}
+        from . import crash
+        return crash.relay_post(self.data_dir, path, body)
 
     def feedback(self, body: dict) -> dict:
         import platform
@@ -180,21 +298,16 @@ class Api:
 
     def crashes(self) -> dict:
         from . import crash
-        return {"reports": crash.pending(self.data_dir)}
+        return {"reports": crash.to_ask(self.data_dir)}     # only kinds not asked about yet
+
+    def crashes_seen(self, body: dict) -> dict:
+        from . import crash
+        crash.mark_asked(self.data_dir, [str(i) for i in body.get("ids", [])][:50])
+        return {"ok": True}
 
     def send_crashes(self, body: dict) -> dict:
         from . import crash
-        ids = [str(i) for i in body.get("ids", [])][:20]
-        sent = 0
-        for rep in crash.pending(self.data_dir):
-            if rep["id"] in ids:
-                r = self._relay_post("/v1/report", {"kind": "crash", **{k: v for k, v in rep.items()
-                                                                        if k != "id"}})
-                if r.get("error"):
-                    return {"error": r["error"], "sent": sent}
-                crash.remove(self.data_dir, [rep["id"]])
-                sent += 1
-        return {"sent": sent}
+        return crash.send(self.data_dir, [str(i) for i in body.get("ids", [])][:20], self._relay_post)
 
     def dismiss_crashes(self, body: dict) -> dict:
         from . import crash
@@ -245,6 +358,36 @@ class Api:
         threading.Thread(target=run, name="login", daemon=True).start()
         return {"started": True}
 
+    # ---- email + password, phone (12-04): the page talks to the server through here -------
+    def _signed_in(self, r: dict) -> dict:
+        """The server gave us a token: keep it like Google sign-in does."""
+        from . import ask
+        from .config import DEFAULT_RELAY
+        from .privacy import save_settings
+        if r.get("token"):
+            ask.save_relay_token(self.data_dir, r["token"])
+            s = self._settings()
+            s.ai_provider, s.ai_enabled = "relay", True
+            s.ai_relay_url = s.ai_relay_url or DEFAULT_RELAY
+            save_settings(self.data_dir, s)
+            self._me = None
+            r = {k: v for k, v in r.items() if k != "token"}    # the page never sees it
+        return r
+
+    def auth(self, action: str, body: dict) -> dict:
+        allowed = {"login": "/v1/auth/login", "email-code": "/v1/auth/email-code",
+                   "set-password": "/v1/auth/set-password", "change-password": "/v1/auth/change-password",
+                   "2fa-setup": "/v1/auth/2fa-setup", "2fa-enable": "/v1/auth/2fa-enable",
+                   "2fa-disable": "/v1/auth/2fa-disable", "status": "/v1/auth/status"}
+        if action not in allowed:
+            raise ValueError("unknown sign-in action")
+        fields = ("email", "password", "purpose", "code", "totp", "old", "new")
+        clean = {k: str(body[k])[:300] for k in fields if k in body}
+        r = self._relay_post(allowed[action], None if action == "status" else clean)
+        if action == "2fa-setup" and r.get("uri"):
+            r = {"secret": r["secret"], "qr": qr_svg(r.pop("uri"))}    # drawn here, on this PC
+        return self._signed_in(r) if "token" in r else r
+
     def logout(self) -> dict:
         from . import ask
         p = Path(self.data_dir) / ask.RELAY_TOKEN_FILE
@@ -275,8 +418,38 @@ class Api:
             nxt = self.store.conn.execute(
                 "SELECT id FROM captures WHERE ts > ? ORDER BY ts LIMIT 1", (row[1],)).fetchone()
             text = self.store.capture_text(cid)
+            # the film strip under the big picture: a few screens before and after
+            before = self.store.conn.execute(
+                "SELECT id, ts, image_path FROM captures WHERE ts < ? ORDER BY ts DESC LIMIT ?",
+                (row[1], STRIP)).fetchall()
+            after = self.store.conn.execute(
+                "SELECT id, ts, image_path FROM captures WHERE ts > ? ORDER BY ts LIMIT ?",
+                (row[1], STRIP)).fetchall()
+        strip = [{"id": i, "ts": ts, "image": _kind(p)}
+                 for i, ts, p in [*reversed(before), (row[0], row[1], row[2]), *after]]
         return {"id": row[0], "ts": row[1], "image": _kind(row[2]), "app": row[3],
-                "title": row[4], "text": text, "prev": prev and prev[0], "next": nxt and nxt[0]}
+                "title": row[4], "text": text, "prev": prev and prev[0], "next": nxt and nxt[0],
+                "strip": strip}
+
+    def thumb(self, cid: int, width: int) -> bytes | None:
+        """A small copy for the film strip (full screenshots are 1-2 MB each)."""
+        key = (cid, width)
+        if key in self._thumbs:
+            return self._thumbs[key]
+        data = self.image(cid)
+        if data is None:
+            return None
+        import io
+
+        from PIL import Image
+        im = Image.open(io.BytesIO(data))
+        im.thumbnail((width, width * 2))
+        buf = io.BytesIO()
+        im.convert("RGB").save(buf, "JPEG", quality=75)
+        if len(self._thumbs) > 300:                  # a small cache, in memory only
+            self._thumbs.clear()
+        self._thumbs[key] = buf.getvalue()
+        return self._thumbs[key]
 
     def image(self, cid: int) -> bytes | None:
         with self.store.lock:
@@ -289,6 +462,22 @@ class Api:
             return None
         data = path.read_bytes()
         return decrypt_bytes(self.store.key, data) if path.suffix == ".enc" else data
+
+    def gallery(self, d: str) -> dict:
+        """Every screenshot of a day that still has its picture (newest first), for the
+        Gallery page; plus which days have pictures at all (for its calendar)."""
+        start = datetime.strptime(d, "%Y-%m-%d")
+        a, b = start.timestamp(), (start + timedelta(days=1)).timestamp()
+        with self.store.lock:
+            rows = self.store.conn.execute(
+                "SELECT id, ts, app, window_title, image_path FROM captures"
+                " WHERE ts >= ? AND ts < ? AND image_path != '' ORDER BY ts DESC", (a, b)).fetchall()
+            days = [r[0] for r in self.store.conn.execute(
+                "SELECT DISTINCT date(ts, 'unixepoch', 'localtime') FROM captures"
+                " WHERE image_path != '' ORDER BY 1")]
+        shots = [{"id": cid, "ts": ts, "app": app or "", "title": title or "", "image": _kind(rel)}
+                 for cid, ts, app, title, rel in rows if not own_window(app or "", title or "")]
+        return {"day": d, "days": days, "shots": shots}
 
     def day(self, d: str) -> dict:
         """A day as sessions: consecutive screenshots of the same window = one block."""
@@ -333,16 +522,13 @@ class Api:
             # an attached text file goes along with THIS question only (redacted by ask())
             full += (f"\n\n[Attached file: {str(attach.get('name', 'file'))[:80]}]\n"
                      + str(attach["text"])[:ATTACH_CHARS])
-        history = self.chats.get(chat, []) if chat else []
+        old = self.chat_get(chat) if chat else None
+        turns = (old or {}).get("turns", [])
+        history = [(x["q"], x["answer"]) for x in turns if x.get("answer")]
         try:
             a = asker.ask(full, history=history)
         except ProviderError as e:
             return {"error": str(e)}
-        if chat:
-            self.chats.pop(chat, None)                  # re-insert: newest last
-            self.chats[chat] = (history + [(question, a.text)])[-10:]
-            while len(self.chats) > 20:                 # forget the oldest chats
-                self.chats.pop(next(iter(self.chats)))
         with self.store.lock:
             src = []
             for cid in a.sources:
@@ -352,10 +538,47 @@ class Api:
                 if row:
                     src.append({"id": row[0], "ts": row[1], "image": _kind(row[2]),
                                 "app": row[3], "title": row[4]})
-        return {"answer": a.text, "sources": src, "sent": a.sent, "steps": a.steps,
-                "s": round(time.perf_counter() - t0, 1), "model": a.model,
-                "points": getattr(asker.provider, "spent", None),
-                "turn": len(self.chats.get(chat, [])) if chat else 1}
+        out = {"answer": a.text, "sources": src, "sent": a.sent, "steps": a.steps,
+               "s": round(time.perf_counter() - t0, 1), "model": a.model,
+               "points": getattr(asker.provider, "spent", None), "turn": len(turns) + 1}
+        if chat:      # kept for the Chats page ("sent", the context shown once, is not kept)
+            turn = {"q": question, "att": (attach or {}).get("name", "") if attach else "", "ts": time.time(),
+                    **{k: out[k] for k in ("answer", "sources", "steps", "s", "model", "points")}}
+            self._save_turn(chat, question, turn)
+        return out
+
+    # ---- chats (12-04): every conversation is kept and can be reopened ---------------------
+    def _save_turn(self, chat: str, question: str, turn: dict) -> None:
+        now = time.time()
+        with self.store.lock:
+            row = self.store.conn.execute("SELECT turns FROM chats WHERE id = ?", (chat,)).fetchone()
+            turns = (json.loads(row[0]) if row else []) + [turn]
+            with self.store.conn:
+                if row:
+                    self.store.conn.execute("UPDATE chats SET turns = ?, updated = ? WHERE id = ?",
+                                            (json.dumps(turns, ensure_ascii=False), now, chat))
+                else:
+                    self.store.conn.execute("INSERT INTO chats VALUES (?, ?, ?, ?, ?)",
+                                            (chat, question.strip()[:80], now, now,
+                                             json.dumps(turns, ensure_ascii=False)))
+
+    def chat_list(self) -> dict:
+        with self.store.lock:
+            rows = self.store.conn.execute(
+                "SELECT id, title, updated, turns FROM chats ORDER BY updated DESC LIMIT 300").fetchall()
+        return {"chats": [{"id": i, "title": t, "updated": u, "n": len(json.loads(x or "[]"))}
+                          for i, t, u, x in rows]}
+
+    def chat_get(self, chat: str) -> dict | None:
+        with self.store.lock:
+            row = self.store.conn.execute("SELECT id, title, updated, turns FROM chats WHERE id = ?",
+                                          (chat,)).fetchone()
+        return {"id": row[0], "title": row[1], "updated": row[2], "turns": json.loads(row[3] or "[]")} if row else None
+
+    def chat_delete(self, body: dict) -> dict:
+        with self.store.lock, self.store.conn:
+            self.store.conn.execute("DELETE FROM chats WHERE id = ?", (str(body.get("id", ""))[:40],))
+        return self.chat_list()
 
     def today(self, d: str) -> dict:
         """The Today page: facts (free, local) + the saved AI summary, if any."""
@@ -446,12 +669,16 @@ class Api:
         with self.store.lock:
             w = diary.week_facts(self.store, d)
             w["report"] = diary.saved(self.store, "week:" + w["monday"])
+            lo, hi = self.store.conn.execute("SELECT MIN(ts), MAX(ts) FROM captures").fetchone()
+        # the weeks you can page to: one empty week either side of what was recorded
+        w["first_day"] = datetime.fromtimestamp(lo).strftime("%Y-%m-%d") if lo else None
+        w["last_day"] = datetime.fromtimestamp(hi).strftime("%Y-%m-%d") if hi else None
         st = self._settings()
         w["can_write"] = st.ai_enabled and bool(st.ai_provider)
         this_week = w["monday"] <= datetime.now().strftime("%Y-%m-%d") <= w["days"][-1]["day"]
         # the current week's report goes stale as the week goes on: rewrite every 6 h at most
-        w["stale"] = bool(w["report"]) and this_week and \
-            time.time() - w["report"].get("made_at", 0) > 6 * 3600
+        w["stale"] = bool(w["report"]) and this_week and not w["report"].get("edited") and \
+            time.time() - w["report"].get("made_at", 0) > 6 * 3600     # never over the user's edit
         return w
 
     def week_report(self, d: str) -> dict:
@@ -472,6 +699,11 @@ class Api:
         except (ProviderError, ValueError) as e:
             return {"error": str(e)}
 
+    def edit_week(self, body: dict) -> dict:
+        from . import diary
+        return {"report": diary.edit_week(self.store, str(body.get("monday", "")),
+                                          str(body.get("text", "")))}
+
     def stats(self) -> dict:
         with self.store.lock:
             s = self.store.stats()
@@ -488,16 +720,21 @@ def make_handler(api: Api, token: str, port: int):
             pass
 
         def _send(self, code: int, body: bytes, ctype: str, extra: dict | None = None) -> None:
-            self.send_response(code)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Referrer-Policy", "no-referrer")
-            for k, v in (extra or {}).items():
-                self.send_header(k, v)
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.send_response(code)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Referrer-Policy", "no-referrer")
+                for k, v in (extra or {}).items():
+                    self.send_header(k, v)
+                self.end_headers()
+                self.wfile.write(body)
+            except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+                # the window closed or the page reloaded before our answer arrived:
+                # nobody is waiting for it any more. Normal, not a bug (12-04).
+                self.close_connection = True
 
         def _json(self, obj, code: int = 200) -> None:
             self._send(code, json.dumps(obj, ensure_ascii=False).encode(), "application/json")
@@ -543,6 +780,26 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.feedback(body))
                 if url.path == "/api/crashes/send":
                     return self._json(api.send_crashes(body))
+                if url.path == "/api/rating":
+                    return self._json(api.rating_answer(body))
+                if url.path == "/api/chats/delete":
+                    return self._json(api.chat_delete(body))
+                if url.path == "/api/problem":
+                    return self._json(api.add_problem(body))
+                if url.path.startswith("/api/auth/"):
+                    return self._json(api.auth(url.path[len("/api/auth/"):], body))
+                if url.path == "/api/system":
+                    return self._json(api.set_system(body))
+                if url.path == "/api/system/open":
+                    return self._json(api.open_thing(body))
+                if url.path == "/api/system/backup":
+                    return self._json(api.backup_now())
+                if url.path == "/api/system/recovery":
+                    return self._json(api.setup_recovery())
+                if url.path == "/api/week/edit":
+                    return self._json(api.edit_week(body))
+                if url.path == "/api/crashes/seen":
+                    return self._json(api.crashes_seen(body))
                 if url.path == "/api/crashes/dismiss":
                     return self._json(api.dismiss_crashes(body))
                 if url.path == "/api/loops":
@@ -558,6 +815,9 @@ def make_handler(api: Api, token: str, port: int):
                 return self._send(404, b"not found", "text/plain")
             except (ValueError, KeyError) as e:
                 return self._json({"error": str(e)}, 400)
+            except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+                self.close_connection = True            # the window went away mid-answer
+                return
             except Exception as e:                      # a bug: report it, keep serving
                 from . import crash
                 crash.record(api.data_dir, e, "web")
@@ -580,10 +840,15 @@ def make_handler(api: Api, token: str, port: int):
                     c = api.capture(int(url.path.rsplit("/", 1)[1]))
                     return self._json(c) if c else self._json({"error": "not found"}, 404)
                 if url.path.startswith("/api/image/"):
-                    img = api.image(int(url.path.rsplit("/", 1)[1]))
+                    cid = int(url.path.rsplit("/", 1)[1])
+                    w = qs.get("w", [""])[0]
+                    img = api.thumb(cid, max(80, min(480, int(w)))) if w.isdigit() else api.image(cid)
                     if img is None:
                         return self._send(404, b"no image (removed by the keep rules)", "text/plain")
                     return self._send(200, img, "image/jpeg")
+                if url.path == "/api/gallery":
+                    d = qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0]
+                    return self._json(api.gallery(d))
                 if url.path == "/api/day":
                     d = qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0]
                     return self._json(api.day(d))
@@ -605,6 +870,17 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.crashes())
                 if url.path == "/api/billing":
                     return self._json(api.billing())
+                if url.path == "/api/system":
+                    return self._json(api.system())
+                if url.path == "/api/rating":
+                    return self._json(api.rating_status())
+                if url.path == "/api/chats":
+                    return self._json(api.chat_list())
+                if url.path == "/api/chat":
+                    c = api.chat_get(qs.get("id", [""])[0][:40])
+                    return self._json(c) if c else self._json({"error": "not found"}, 404)
+                if url.path == "/api/problems":
+                    return self._json(api.problem_list())
                 if url.path == "/api/me":
                     return self._json(api.me())
                 if url.path == "/api/settings":
@@ -614,6 +890,9 @@ def make_handler(api: Api, token: str, port: int):
                 return self._send(404, b"not found", "text/plain")
             except (ValueError, KeyError) as e:
                 return self._json({"error": str(e)}, 400)
+            except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+                self.close_connection = True            # the window went away mid-answer
+                return
             except Exception as e:                      # a bug: report it, keep serving
                 from . import crash
                 crash.record(api.data_dir, e, "web")
@@ -626,9 +905,9 @@ def make_handler(api: Api, token: str, port: int):
 class WebUI:
     """Start / stop the server in a background thread (used by `ui` and the tray)."""
 
-    def __init__(self, cfg: Config, port: int = PORT):
+    def __init__(self, cfg: Config, port: int = PORT, recorder=None):
         self.store = Store(cfg.db_path, threads=True)
-        self.api = Api(self.store, cfg.data_dir)
+        self.api = Api(self.store, cfg.data_dir, recorder)
         self.token = secrets.token_urlsafe(24)   # new every start: an old link stops working
         for p in range(port, port + 20):          # 8765 busy? try the next ones
             try:

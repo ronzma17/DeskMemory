@@ -1,11 +1,11 @@
 """Forget on a schedule (week 4, step 2). Three layers, decided 11-06:
 
     full screenshots   keep_screenshots_days  (default 7)    ~230 KB each
-    key screenshots    keep_keyframes_days    (default 365)  ~85 KB each at 1280 px
+    key screenshots    keep_keyframes_days    (default 365)  ~250 KB each at 1600 px, quality 80
     text and events    keep_text_days         (default 5 y)  search keeps working
 
 When a full screenshot gets old, it becomes ONE of two things:
-* a KEY screenshot (shrunk to 1280 px wide, setting keyframe_width) if that window (program + title) has
+* a KEY screenshot (shrunk to 1600 px wide, setting keyframe_width) if that window (program + title) has
   no key screenshot in the 10 minutes before it - so the first one of every
   window, then at most one per 10 minutes, however often you switch back;
 * nothing (image deleted, image_path = '') otherwise. Its text stays searchable.
@@ -27,9 +27,9 @@ from .crypto import decrypt_bytes, write_encrypted
 
 DAY = 86400
 KEYFRAME_EVERY = 10 * 60     # seconds: at most one key screenshot per window per 10 min
-THUMB_WIDTH = 1280          # default; the setting keyframe_width overrides it
-THUMB_QUALITY = 60
-THUMB_ESTIMATE = 30_000     # bytes at 640 px (measured 11-24: 28 KB average)
+THUMB_WIDTH = 1600          # default (12-04, was 1280); the setting keyframe_width overrides it
+THUMB_QUALITY = 80
+THUMB_ESTIMATE = 54_000     # bytes at 640 px: 28 KB measured 11-24 at quality 60; x1.8 for quality 80, 4:4:4 (12-04)
 
 
 def thumb_estimate(width: int) -> int:
@@ -116,7 +116,7 @@ def make_keyframe(key: bytes, src: Path, width: int = THUMB_WIDTH) -> tuple[Path
         img = img.resize((width, round(img.height * width / img.width)),
                          Image.LANCZOS)
     buf = io.BytesIO()
-    img.convert("RGB").save(buf, "JPEG", quality=THUMB_QUALITY)
+    img.convert("RGB").save(buf, "JPEG", quality=THUMB_QUALITY, subsampling=0)
     dst = src.with_name(src.name.replace(".jpg", ".thumb.jpg", 1))
     write_encrypted(key, dst, buf.getvalue())
     return dst, dst.stat().st_size
