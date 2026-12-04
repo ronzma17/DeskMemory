@@ -1,0 +1,208 @@
+import time
+import json
+from datetime import datetime
+
+from deskmemory import diary
+from deskmemory.store import Store
+
+KEY = bytes(range(32))
+T = lambda hm: datetime.strptime(f"2026-11-25 {hm}", "%Y-%m-%d %H:%M").timestamp()
+
+
+def day(tmp_path):
+    s = Store(tmp_path / "t.db", KEY)
+    n = 0
+
+    def add(hm, app, title, text, secs=0):
+        nonlocal n
+        n += 1
+        return s.add(ts=T(hm) + secs, image_path="", dhash=str(n), app=app, window_title=title,
+                     size=(1, 1), text=text)
+    for k in range(10):                       # 09:00-09:10, one shot a minute: ~10 min
+        add("09:00", "WINWORD.EXE", "春季活动方案 v3 - Word", f"预算 第{k}稿", secs=60 * k)
+    add("09:30", "OUTLOOK.EXE", "Inbox (12) - Outlook", "RE: 报价\n我明天上午把报价对比发给你")
+    add("09:31", "OUTLOOK.EXE", "Inbox (13) - Outlook", "RE: 报价")          # same activity
+    add("09:32", "chrome.exe", "DeskMemory - Google Chrome", "our own page")  # not counted
+    add("13:00", "WINWORD.EXE", "春季活动方案 v3 - Word", "下午又改了")      # new span
+    return s
+
+
+def test_facts_group_time_and_skip_own_window(tmp_path):
+    s = day(tmp_path)
+    f = diary.facts(s, "2026-11-25")
+    names = [a["name"] for a in f["activities"]]
+    assert names[0] == "春季活动方案 v3" and "Inbox" in names
+    assert not any("DeskMemory" in n for n in names)
+    word = f["activities"][0]
+    assert word["screens"] == 11 and len(word["spans"]) == 2         # morning + afternoon
+    assert 600 <= word["seconds"] <= 800                                 # gaps capped at IDLE
+    assert diary.activity_name("OUTLOOK.EXE", "") == "OUTLOOK"
+
+
+def test_promises_and_a_small_redacted_digest(tmp_path):
+    s = day(tmp_path)
+    p = diary.promise_lines(s, "2026-11-25")
+    assert any("报价对比发给你" in x["line"] for x in p)
+    s.add(ts=T("10:00"), image_path="", dhash="z", app="OUTLOOK.EXE", window_title="Card",
+          size=(1, 1), text="card 4111 1111 1111 1111")
+    d = diary.digest(s, diary.facts(s, "2026-11-25"), p)
+    assert len(d) < 6000 and "4111 1111 1111 1111" not in d
+
+
+class FakeAI:
+    model = "cheap"
+
+    def __init__(self, reply):
+        self.reply, self.asked = reply, []
+
+    def step(self, system, contents, tools, **kw):
+        self.asked.append(contents[0]["parts"][0]["text"])
+        return {"role": "model", "parts": [{"text": self.reply}]}
+
+
+def test_summarize_saves_and_survives_code_fences(tmp_path):
+    s = day(tmp_path)
+    reply = "```json\n" + json.dumps({
+        "summary": "上午改活动方案，回了报价邮件。",
+        "activities": [{"i": 0, "label": "活动方案", "what": "改到第 10 稿"}],
+        "open_loops": [{"text": "明天上午发报价对比", "who": "王总", "screen_id": 11}]},
+        ensure_ascii=False) + "\n```"
+    ai = FakeAI(reply)
+    out = diary.summarize(s, ai, "2026-11-25")
+    assert out["summary"].startswith("上午") and out["open_loops"][0]["who"] == "王总"
+    assert diary.saved(s, "2026-11-25")["activities"][0]["label"] == "活动方案"
+    assert json.loads(ai.asked[0])["activities"][0]["window"] == "春季活动方案 v3"
+
+
+def test_today_api(tmp_path, monkeypatch):
+    from deskmemory.web import Api
+    s = day(tmp_path)
+    api = Api(s, tmp_path)
+    r = api.today("2026-11-25")
+    assert r["summary"] is None and r["facts"]["screens"] == 14 and "2026-11-25" in r["days"]
+    assert api.today("2026-11-01")["facts"]["activities"] == []
+
+
+def test_week_facts_and_report(tmp_path):
+    s = day(tmp_path)                                   # data on Wed 2026-11-25
+    w = diary.week_facts(s, "2026-11-27")
+    assert w["monday"] == "2026-11-23" and len(w["days"]) == 7
+    assert w["days"][2]["day"] == "2026-11-25" and w["days"][2]["screens"] == 14
+    assert w["top"][0] == "春季活动方案 v3"
+    ai = FakeAI(json.dumps({"done": ["活动方案改到 v3"], "next": ["发报价对比"]}, ensure_ascii=False))
+    r = diary.write_week(s, ai, "2026-11-25")
+    assert r["done"] == ["活动方案改到 v3"]
+    assert diary.saved(s, "week:2026-11-23")["next"] == ["发报价对比"]
+    assert json.loads(ai.asked[0])["days"][0]["day"] == "2026-11-25"   # empty days left out
+    import pytest
+    with pytest.raises(ValueError):
+        diary.write_week(s, ai, "2026-12-03")
+
+
+def test_follow_up_carries_earlier_turns(tmp_path):
+    from deskmemory.ask import Asker
+    s = day(tmp_path)
+
+    class P:
+        model = "m"
+
+        def __init__(self):
+            self.seen = None
+
+        def step(self, system, contents, tools, **kw):
+            self.seen = list(contents)
+            return {"role": "model", "parts": [{"text": "第二票是 X [#1]"}]}
+    p = P()
+    a = Asker(s, p).ask("那第二票呢？", history=[("前天在忙哪几票？", "1. A  2. B" * 1000)])
+    roles = [c["role"] for c in p.seen]
+    assert roles == ["user", "model", "user"] and p.seen[0]["parts"][0]["text"] == "前天在忙哪几票？"
+    assert len(p.seen[1]["parts"][0]["text"]) <= 1500
+    assert a.sent[0]["what"] == "earlier in this chat"
+
+
+def test_web_keeps_a_chat(tmp_path, monkeypatch):
+    from deskmemory import __main__ as cli
+    from deskmemory.ask import Answer
+    from deskmemory.web import Api
+    seen = []
+
+    class FakeAsker:
+        auto, provider = None, type("P", (), {"spent": 3})()
+
+        def ask(self, q, history=None):
+            seen.append(list(history or []))
+            return Answer(text=f"answer to {q}")
+    monkeypatch.setattr(cli, "make_asker", lambda *a, **k: (FakeAsker(), ""))
+    api = Api(day(tmp_path), tmp_path)
+    api.ask("一", "c1")
+    r = api.ask("二", "c1")
+    api.ask("别的", "c2")
+    assert seen == [[], [("一", "answer to 一")], []] and r["turn"] == 2
+
+
+def test_open_loops_are_editable_and_survive_a_rewrite(tmp_path):
+    s = day(tmp_path)
+    ai = FakeAI(json.dumps({"summary": "x", "activities": [], "open_loops": [
+        {"text": "send quote", "who": "Wang", "screen_id": 11}]}))
+    diary.summarize(s, ai, "2026-11-25")
+    first = diary.loops(s, "2026-11-25")
+    assert [(o["text"], o["by"], o["status"]) for o in first] == [("send quote", "ai", "open")]
+    mine = diary.set_loops(s, "2026-11-25", [dict(first[0], text="send quote by 10am"),
+                                             {"text": "  call Lin  "}, {"text": ""}, "junk"])
+    assert [x["text"] for x in mine] == ["send quote by 10am", "call Lin"] and mine[1]["by"] == "you"
+    assert mine[0]["id"] == first[0]["id"] and mine[1]["id"]            # ids are kept / made
+    diary.summarize(s, FakeAI(json.dumps({"summary": "y", "open_loops": [{"text": "other"}]})), "2026-11-25")
+    assert [x["text"] for x in diary.loops(s, "2026-11-25")] == ["send quote by 10am", "call Lin"]
+    import pytest
+    with pytest.raises(ValueError):
+        diary.set_loops(s, "not a day", [])
+
+
+
+def test_done_undo_archive_and_three_days(tmp_path):
+    s = day(tmp_path)
+    diary.update_loop(s, "2026-11-25", "", "add", "Wang", "send quote")
+    diary.update_loop(s, "2026-11-26", "", "add", "", "book the room")
+    a = diary.all_loops(s)
+    assert [o["text"] for o in a["open"]] == ["book the room", "send quote"]   # newest day first
+    q = next(o for o in a["open"] if o["text"] == "send quote")
+    diary.update_loop(s, q["day"], q["id"], "done")
+    a = diary.all_loops(s)
+    assert [o["text"] for o in a["done"]] == ["send quote"] and a["done"][0]["done_by"] == "you"
+    later = time.time() + 3 * 86400 + 60                    # three days on: completed by itself
+    assert [o["text"] for o in diary.all_loops(s, now=later)["archived"]] == ["send quote"]
+    diary.update_loop(s, q["day"], q["id"], "undo")
+    assert len(diary.all_loops(s)["open"]) == 2
+    diary.update_loop(s, q["day"], q["id"], "archive")      # by hand: straight to completed
+    assert [o["text"] for o in diary.all_loops(s)["archived"]] == ["send quote"]
+    diary.update_loop(s, q["day"], q["id"], "unarchive")
+    assert [o["text"] for o in diary.all_loops(s)["done"]] == ["send quote"]
+    diary.update_loop(s, q["day"], q["id"], "edit", "Wang", "send the quote")
+    diary.update_loop(s, q["day"], q["id"], "delete")
+    assert diary.all_loops(s)["done"] == []
+
+
+def test_automatic_done_check(tmp_path):
+    s = day(tmp_path)
+    s.add(ts=T("08:00"), image_path="", dhash="b", app="OUTLOOK.EXE", window_title="Draft",
+          size=(1, 1), text="quote CMAU7654321 draft")                     # BEFORE: not evidence
+    diary.update_loop(s, "2026-11-25", "", "add", "Wang", "send quote for CMAU7654321")
+    o = diary.all_loops(s)["open"][0]
+    s.conn.execute("UPDATE meta SET value = replace(value, ?, ?) WHERE key = 'loops:2026-11-25'",
+                   (f'"added": {o["added"]}', f'"added": {T("09:00")}'))   # noted at 09:00
+    sent = s.add(ts=T("16:00"), image_path="", dhash="c", app="OUTLOOK.EXE", window_title="Sent",
+                 size=(1, 1), text="Sent: quote for CMAU7654321 to Wang")
+    o = diary.all_loops(s)["open"][0]
+    ev = diary.evidence_for(s, o)
+    assert [e["screen_id"] for e in ev] == [sent]                       # only after 09:00
+    assert diary.terms("send quote for CMAU7654321 to 王总")[0] == "CMAU7654321"
+    ai = FakeAI(json.dumps({"results": [{"id": o["id"], "done": True, "what": "Quote sent to Wang",
+                                         "screen_id": sent}, {"id": "nope", "done": True}]}))
+    r = diary.check_loops(s, ai)
+    assert r == {"checked": 1, "done": 1}
+    d = diary.all_loops(s)["done"][0]
+    assert d["done_by"] == "auto" and d["evidence"] == {"what": "Quote sent to Wang", "screen_id": sent}
+    assert not diary.check_due(s)
+    diary.update_loop(s, d["day"], d["id"], "undo")                     # wrong: never auto again
+    again = diary.all_loops(s)["open"][0]
+    assert again["no_auto"] and diary.check_loops(s, ai) == {"checked": 0, "done": 0}

@@ -1,10 +1,10 @@
 import sqlite3
 from pathlib import Path
 
-from screenmemory.browser import (WEBKIT_TO_UNIX_SEC, clean_url, domain_of, find_profiles,
+from deskmemory.browser import (WEBKIT_TO_UNIX_SEC, clean_url, domain_of, find_profiles,
                                   import_all, read_history, webkit_to_unix)
-from screenmemory.files import FileEvent
-from screenmemory.store import Store
+from deskmemory.files import FileEvent
+from deskmemory.store import Store
 
 T0 = 1_794_000_000  # some unix time in Nov 2026
 
@@ -127,7 +127,7 @@ def test_where_shows_download_source(tmp_path):
 
 # ---- fixes after the first real import (2026-11-12) ---------------------------------
 def test_login_redirect_pages_are_noise():
-    from screenmemory.browser import is_noise_page
+    from deskmemory.browser import is_noise_page
     assert is_noise_page("https://auth.cma-cgm.com/as/GnxXdv0BnY/resume/as/authorization.ping",
                          "Submit Form")
     assert is_noise_page("https://example.com/x", "Page Expired")
@@ -136,7 +136,7 @@ def test_login_redirect_pages_are_noise():
 
 
 def test_noise_pages_not_imported_and_old_ones_removed(tmp_path):
-    from screenmemory.browser import Visit
+    from deskmemory.browser import Visit
     hist = fake_chrome(tmp_path)
     db = sqlite3.connect(hist)
     db.execute("INSERT INTO urls VALUES (9, 'https://auth.cma-cgm.com/as/AbC123xYz/resume/as/"
@@ -189,7 +189,7 @@ def test_data_url_never_stores_the_file():
 
 
 def test_old_rows_get_cleaned_and_drive_letters_match(tmp_path):
-    from screenmemory.browser import Download
+    from deskmemory.browser import Download
     s = Store(tmp_path / "s.db")
     # As saved by the previous version: lowercase drive, file contents in the URL.
     s.conn.execute("INSERT INTO web_downloads (ts, browser, target_path, url, page_url, size)"

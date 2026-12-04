@@ -1,9 +1,9 @@
 """Convenient mode: sign in with Google on a new PC and everything comes back (11-25).
 
-    python -m screenmemory cloud on          # this PC: keep the key on our server,
+    python -m deskmemory cloud on          # this PC: keep the key on our server,
                                              # back up daily to your Google Drive
-    python -m screenmemory restore URL       # a NEW PC: sign in -> all data back
-    python -m screenmemory cloud off         # private mode: server forgets the key
+    python -m deskmemory restore URL       # a NEW PC: sign in -> all data back
+    python -m deskmemory cloud off         # private mode: server forgets the key
 
 Two halves, kept apart on purpose:
   the KEY   lives on our relay (encrypted by Cloud KMS, bound to your account)
@@ -33,12 +33,12 @@ KEEP_IN_DRIVE = 2
 EVERY = 86400            # one cloud backup a day
 
 NOTICE = """Convenient mode - please read:
-  * Your data is backed up every day to a hidden ScreenMemory folder in YOUR Google
+  * Your data is backed up every day to a hidden DeskMemory folder in YOUR Google
     Drive (a few hundred MB, encrypted; uses your Drive space).
-  * The key that opens it is kept by the ScreenMemory server, encrypted with
+  * The key that opens it is kept by the DeskMemory server, encrypted with
     Google Cloud KMS and tied to your Google account.
   * So on a new PC you just sign in and everything comes back - no recovery code.
-  * The trade-off: in this mode the ScreenMemory server COULD open your data. If you
+  * The trade-off: in this mode the DeskMemory server COULD open your data. If you
     don't want that, stay in private mode (recovery code, only you can open it)."""
 
 
@@ -64,7 +64,7 @@ def drive_token(data_dir: Path, s) -> str:
     from .login import LoginError, refresh_access_token
     refresh = load_google(data_dir)
     if not refresh or not s.google_client_id:
-        raise CloudError("sign in first: python -m screenmemory login URL")
+        raise CloudError("sign in first: python -m deskmemory login URL")
     try:
         return refresh_access_token(s.google_client_id, s.google_client_secret, refresh)
     except LoginError as e:
@@ -84,7 +84,7 @@ def relay_call(url: str, token: str, method: str, body: dict | None = None) -> d
         detail = e.read().decode(errors="replace")[:200]
         raise CloudError(f"server {e.code}: {detail}") from None
     except (urllib.error.URLError, TimeoutError, OSError) as e:
-        raise CloudError(f"can't reach the ScreenMemory server: {e}") from None
+        raise CloudError(f"can't reach the DeskMemory server: {e}") from None
 
 
 def put_key(url: str, token: str, key: bytes, replace: bool = False) -> None:
@@ -128,7 +128,7 @@ def restore(data_dir: Path, relay_token: str, relay_url: str, s) -> dict:
     if not backups:
         raise CloudError("no backup in this account's Google Drive yet")
     newest = backups[0]
-    tmp = Path(data_dir).parent / f"screenmemory-restore-{int(time.time())}.smbak"
+    tmp = Path(data_dir).parent / f"deskmemory-restore-{int(time.time())}.smbak"
     try:
         drive.download(token, newest["id"], tmp)
         r = import_all(tmp, data_dir, master=key)

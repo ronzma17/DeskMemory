@@ -6,17 +6,17 @@ import urllib.request
 import pytest
 from PIL import Image
 
-from screenmemory.config import Config
-from screenmemory.crypto import load_key, write_encrypted
-from screenmemory.store import Store
-from screenmemory.web import Api, WebUI
+from deskmemory.config import Config
+from deskmemory.crypto import load_key, write_encrypted
+from deskmemory.store import Store
+from deskmemory.web import Api, WebUI
 
 T0 = 1_795_000_000.0   # 2026-11-17, a fixed moment
 
 
 @pytest.fixture
 def data(tmp_path, monkeypatch):
-    monkeypatch.setenv("SCREENMEMORY_HOME", str(tmp_path))
+    monkeypatch.setenv("DESKMEMORY_HOME", str(tmp_path))
     key = load_key(tmp_path)
     s = Store(tmp_path / "screenmemory.db")
     (tmp_path / "shots" / "d").mkdir(parents=True)
@@ -70,6 +70,68 @@ def test_http_needs_token_and_local_host(data):
         code, body = get(base + f"/api/search?q=CMAU1234567&t={ui.token}")
         assert code == 200 and json.loads(body)["hits"]
         code, body = get(base + "/", {"X-Token": ui.token})
-        assert code == 200 and b"ScreenMemory" in body
+        assert code == 200 and b"DeskMemory" in body
     finally:
         ui.stop()
+
+
+def post(url, body, headers=None):
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
+                                 headers={"Content-Type": "application/json", **(headers or {})})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        return r.status, json.loads(r.read())
+
+
+def test_settings_me_and_post_ask(data, monkeypatch):
+    from deskmemory import __main__ as cli
+    from deskmemory.ask import Answer
+    seen = {}
+
+    class FakeAsker:
+        auto = {"simple": "lite", "hard": "flash"}
+
+        def __init__(self):
+            self.provider = type("P", (), {"model": "lite", "spent": 2})()
+
+        def ask(self, q, history=None):
+            seen.update(q=q, model=self.provider.model, auto=self.auto)
+            return Answer(text="ok", model=self.provider.model)
+    monkeypatch.setattr(cli, "make_asker", lambda *a, **k: (FakeAsker(), ""))
+    ui = WebUI(Config(), port=18766).start()
+    base, tok = f"http://127.0.0.1:{ui.port}", {"X-Token": ui.token}
+    try:
+        with pytest.raises(urllib.error.HTTPError) as e:              # POST needs the token too
+            post(base + "/api/settings", {"lang": "zh-Hant"})
+        assert e.value.code == 403
+        assert json.loads(get(base + "/api/settings", tok)[1])["lang"] == "en"   # English first
+        assert post(base + "/api/settings", {"lang": "zh-Hant"}, tok)[1]["lang"] == "zh-Hant"
+        assert post(base + "/api/settings", {"lang": "klingon"}, tok)[1]["lang"] == "zh-Hant"
+        me = json.loads(get(base + "/api/me", tok)[1])
+        assert me["signed_in"] is False and me["login"]["running"] is False
+        code, r = post(base + "/api/ask", {"q": "whose is CMAU1234567?", "c": "x1", "model": "flash",
+                                           "attach": {"name": "list.csv", "text": "CMAU1234567,ACME"}}, tok)
+        assert r["answer"] == "ok" and r["model"] == "flash"
+        assert seen["auto"] is None and seen["model"] == "flash"        # picked model wins
+        assert "[Attached file: list.csv]" in seen["q"] and "ACME" in seen["q"]
+        assert ui.api.chats["x1"][0][0] == "whose is CMAU1234567?"      # history keeps the plain question
+        with pytest.raises(urllib.error.HTTPError) as e:
+            post(base + "/api/ask", {"q": "x" * 400_000}, tok)
+        assert e.value.code == 413
+    finally:
+        ui.stop()
+
+
+def test_summaries_follow_the_language(data, monkeypatch):
+    from deskmemory import diary
+    from deskmemory.privacy import Settings, save_settings
+    tmp, _ = data
+    st = Settings()
+    st.ui_lang = "zh-Hant"
+    save_settings(tmp, st)
+    got = {}
+    monkeypatch.setattr(diary, "summarize", lambda store, prov, d, lang="": got.update(lang=lang) or {})
+    from deskmemory import __main__ as cli
+    monkeypatch.setattr(cli, "make_asker", lambda *a, **k: (type("A", (), {
+        "auto": None, "provider": type("P", (), {"model": "m"})()})(), ""))
+    Api(Store(tmp / "screenmemory.db"), tmp).today_summary("2026-11-17")
+    assert got["lang"] == "Traditional Chinese"

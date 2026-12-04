@@ -1,7 +1,7 @@
 import json
 
-from screenmemory.ask import Asker, flash_candidates
-from screenmemory.store import Store
+from deskmemory.ask import Asker, flash_candidates
+from deskmemory.store import Store
 
 KEY = bytes(range(32))
 
@@ -58,7 +58,7 @@ def test_timeouts_and_busy_models_become_clear_errors(monkeypatch):
 
     import pytest
 
-    from screenmemory import ask
+    from deskmemory import ask
     calls = []
 
     def slow(*a, **k):
@@ -79,7 +79,7 @@ def test_busy_model_switches_to_another(monkeypatch):
     import urllib.error
     import urllib.request
 
-    from screenmemory import ask
+    from deskmemory import ask
     monkeypatch.setattr("time.sleep", lambda s: None)
     used = []
 
@@ -119,7 +119,7 @@ def test_search_results_carry_nearby_lines_and_a_hint_when_empty(tmp_path):
 
 
 def test_citations_in_any_bracket_style():
-    from screenmemory.ask import cited_ids
+    from deskmemory.ask import cited_ids
     assert cited_ids("箱号为 TGHU8841230 [#9, #13]。延误 [#26]") == [9, 13, 26]
     assert cited_ids("no sources, #5 alone doesn't count") == []
 
@@ -130,7 +130,7 @@ def test_login_flow_pkce_state_and_code_exchange(monkeypatch):
     import io
     import urllib.parse
     import urllib.request
-    from screenmemory import login
+    from deskmemory import login
     seen = {}
 
     def fake_browser(url):
@@ -191,4 +191,55 @@ def test_search_says_how_many_sightings_in_all(tmp_path):
         s.add(ts=1000.0 + i * 3600, image_path="", dhash=str(i), app="a", window_title="t",
               size=(1, 1), text=f"CMAU{i:07d}")
     r = Asker(s, FakeGemini())._run_tool("search_screen", {"query": "CMAU"})
-    assert r["showing"] == 15 and r["total"] == 20
+    assert r["showing"] == 10 and r["total"] == 20
+
+
+def test_read_screen_near_a_word_and_in_parts(tmp_path):
+    from deskmemory import ask
+    s = Store(tmp_path / "t.db", KEY)
+    lines = [f"line {i:03d} filler text" for i in range(400)]
+    lines[200] = "Container CMAU7654321 on hold"
+    cid = s.add(ts=1.0, image_path="", dhash="0", app="a", window_title="t", size=(1, 1),
+                text="\n".join(lines))
+    a = Asker(s, FakeGemini())
+    near = a._run_tool("read_screen", {"id": cid, "query": "cmau7654321"})
+    assert near["text"].splitlines() == lines[197:204]            # 3 lines either side
+    p1 = a._run_tool("read_screen", {"id": cid})
+    assert len(p1["text"]) == ask.SCREEN_PAGE and p1["part"] == 1 and p1["of_parts"] > 1
+    p2 = a._run_tool("read_screen", {"id": cid, "part": 2})
+    assert p2["text"] and p2["text"] != p1["text"]
+    miss = a._run_tool("read_screen", {"id": cid, "query": "nothing here"})
+    assert "isn't on this screen" in miss["note"]
+
+
+def test_auto_mode_sorts_the_question_then_picks_the_model(tmp_path):
+    s = Store(tmp_path / "t.db", KEY)
+    s.add(ts=1.0, image_path="", dhash="0", app="a", window_title="t", size=(1, 1), text="x")
+
+    class Sorter:
+        model = ""
+
+        def __init__(self, verdict):
+            self.verdict, self.models = verdict, []
+
+        def step(self, system, contents, tools, **kw):
+            self.models.append(self.model)
+            if tools is None and "SIMPLE or HARD" in system:
+                return {"role": "model", "parts": [{"text": self.verdict}]}
+            return {"role": "model", "parts": [{"text": "done [#1]"}]}
+
+    auto = {"simple": "lite", "hard": "flash"}
+    p = Sorter("HARD")
+    a = Asker(s, p, auto=auto).ask("前天我主要在处理哪几票货？")
+    assert p.models == ["lite", "flash"] and a.model == "flash"
+    p = Sorter("SIMPLE.")
+    assert Asker(s, p, auto=auto).ask("APHU7371099 是谁的？").model == "lite"
+
+
+def test_auto_models_choice():
+    from deskmemory.__main__ import auto_models
+    info = {"gemini-3.5-flash-lite": {"relative": 1}, "gemini-3.8-flash": {"relative": 5},
+            "gemini-4-carbon": {"relative": 13}}
+    assert auto_models(list(info), info) == {"simple": "gemini-3.5-flash-lite",
+                                             "hard": "gemini-3.8-flash"}
+    assert auto_models(["gemini-3.5-flash-lite"], info)["hard"] == "gemini-3.5-flash-lite"

@@ -7,7 +7,7 @@ Key screenshots (kept a year after the full ones are cleaned up) are shrunk to
 640 px wide: ~28 KB each, but text is hard to read. This shrinks up to 40 of your
 latest FULL screenshots to each width in memory and prints the average size, so
 we can pick a width with real numbers. With --id, one screen is written at each
-width as a normal .jpg into %TEMP%\\screenmemory-thumbs so you can open them and
+width as a normal .jpg into %TEMP%\\deskmemory-thumbs so you can open them and
 judge readability; delete that folder afterwards (those copies are not encrypted).
 """
 from __future__ import annotations
@@ -24,10 +24,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from PIL import Image  # noqa: E402
 
-from screenmemory.config import Config  # noqa: E402
-from screenmemory.crypto import open_image  # noqa: E402
-from screenmemory.retention import is_keyframe_path  # noqa: E402
-from screenmemory.store import Store  # noqa: E402
+from deskmemory.config import Config  # noqa: E402
+from deskmemory.crypto import open_image  # noqa: E402
+from deskmemory.retention import is_keyframe_path  # noqa: E402
+from deskmemory.store import Store  # noqa: E402
 
 WIDTHS = [640, 960, 1280, 1600]
 QUALITY = 60
@@ -79,7 +79,7 @@ def main() -> int:
             print(f"\n#{args.id} has no full screenshot any more (pick a recent one).")
             return 1
         img = open_image(store.key, cfg.data_dir / rel[0])
-        out = Path(tempfile.gettempdir()) / "screenmemory-thumbs"
+        out = Path(tempfile.gettempdir()) / "deskmemory-thumbs"
         out.mkdir(exist_ok=True)
         for w in WIDTHS:
             (out / f"{args.id}_{w}px.jpg").write_bytes(shrink(img, w))

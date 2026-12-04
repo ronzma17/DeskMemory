@@ -9,8 +9,15 @@ from fastapi.testclient import TestClient  # noqa: E402
 @pytest.fixture
 def relay(tmp_path, monkeypatch):
     monkeypatch.setenv("RELAY_SECRET", "test-secret-test-secret")
-    monkeypatch.setenv("RELAY_DAILY_LIMIT", "3")
-    monkeypatch.setenv("RELAY_MODELS", "gemini-3.5-flash-lite")
+    monkeypatch.setenv("RELAY_PLANS", json.dumps({
+        "free": {"points": 3, "per": "day", "models": ["gemini-3.5-flash-lite"]},
+        "pro": {"points": 10, "per": "month",
+                "models": ["gemini-3.5-flash-lite", "gemini-3.5-flash"]}}))
+    # $1 per 1M tokens in/out on lite, $3 on flash, cached $0.10; 1 point = $0.001
+    monkeypatch.setenv("RELAY_PRICES", json.dumps({"gemini-3.5-flash-lite": [1, 1, 0.1],
+                                                   "gemini-3.5-flash": [3, 3, 0.3]}))
+    monkeypatch.setenv("RELAY_POINT_USD", "0.001")
+    monkeypatch.setenv("RELAY_TRIAL_DAYS", "0")        # most tests: a plain free account
     from server import relay as r
     r.usage = r.Usage(str(tmp_path / "u.db"))
     sent = []
@@ -65,7 +72,7 @@ def test_the_app_talks_to_the_relay(relay, monkeypatch):
     import io
     import urllib.request
 
-    from screenmemory import ask
+    from deskmemory import ask
     r, c, _ = relay
 
     class Resp(io.BytesIO):
@@ -120,6 +127,7 @@ def test_firestore_usage_counts_and_limits(relay, monkeypatch):
     class Ref:
         def __init__(self, key): self.key = key
         def get(self, transaction=None): return Snap(store.get(self.key))
+        def set(self, data): store[self.key] = data
 
     class Tx:
         def set(self, ref, data): store[ref.key] = data
@@ -142,6 +150,15 @@ def test_firestore_usage_counts_and_limits(relay, monkeypatch):
     with pytest.raises(r.HTTPException):
         u.take("a@x.com", 2)
     assert u.used("a@x.com") == 2 and u.used("b@x.com") == 0
+    assert u.take("a@x.com", 10, cost=3, period="m2026-11") == 3     # points, a month
+    u.set_account("a@x.com", {"plan": "pro", "until": 5})
+    assert u.get_account("a@x.com")["until"] == 5 and u.get_account("z@x.com") is None
+    u.add_tokens("a@x.com", "gemini-3.5-flash-lite", 100, 7)
+    u.add_tokens("a@x.com", "gemini-3.5-flash-lite", 100, 7)
+    u.charge("a@x.com", 5, "m2026-11")
+    assert u.used("a@x.com", "m2026-11") == 8
+    assert u.tokens("a@x.com") == {"gemini-3.5-flash-lite": {"in": 200, "out": 14, "cached": 0,
+                                                           "usd": 0.0}}
 
 
 def test_key_vault_put_get_replace_delete(relay, tmp_path):
@@ -190,3 +207,126 @@ def test_kms_vault_binds_the_user(relay, monkeypatch):
     assert v.get("a@x.com") == b"k" * 32 and v.get("b@x.com") is None
     v.delete("a@x.com")
     assert v.get("a@x.com") is None
+
+
+def meta(prompt, out=0, cached=0):
+    return {"candidates": [], "usageMetadata": {"promptTokenCount": prompt,
+            "candidatesTokenCount": out, "cachedContentTokenCount": cached}}
+
+
+def test_points_follow_real_token_cost(relay, monkeypatch):
+    r, c, _ = relay
+    assert r.request_cost("gemini-3.5-flash-lite", {"promptTokenCount": 1000})[1] == 1   # $0.001
+    assert r.request_cost("gemini-3.5-flash", {"promptTokenCount": 10_000,
+                                               "candidatesTokenCount": 500})[1] == 32  # $0.0315
+    # cached input is billed at the cached rate (here a tenth)
+    assert r.request_cost("gemini-3.5-flash", {"promptTokenCount": 10_000,
+                                               "cachedContentTokenCount": 10_000})[1] == 3
+    assert r.request_cost("gemini-3.5-flash-lite", {})[1] == 1          # never free
+    # each request is charged after the answer; the NEXT one is refused once over
+    monkeypatch.setattr(r, "forward", lambda m, b: (200, meta(2000)))   # 2 points each
+    body = json.dumps({"contents": []})
+    res = c.post("/v1/step", headers=auth(r), content=body).json()
+    assert res["points"] == 2 and res["points_used"] == 2
+    c.post("/v1/step", headers=auth(r), content=body)                  # 4 of 3: over
+    assert c.post("/v1/step", headers=auth(r), content=body).status_code == 429
+
+
+def test_plans_trial_comped_and_models(relay, monkeypatch):
+    r, c, _ = relay
+    flash = json.dumps({"model": "gemini-3.5-flash", "contents": []})
+    res = c.post("/v1/step", headers=auth(r), content=flash)
+    assert res.status_code == 402 and "Pro" in res.json()["detail"]
+    me = c.get("/v1/me", headers=auth(r)).json()
+    assert me["plan"] == "free" and me["models"] == ["gemini-3.5-flash-lite"]
+    assert me["all_models"]["gemini-3.5-flash"]["relative"] == 3.0
+    monkeypatch.setenv("RELAY_TRIAL_DAYS", "3")
+    t = auth(r, "new@x.com")
+    monkeypatch.setattr(r, "forward", lambda m, b: (200, meta(3000)))
+    res = c.post("/v1/step", headers=t, content=flash).json()          # $0.009 -> 9 points
+    assert res["plan"] == "pro" and res["why"] == "trial" and res["points"] == 9
+    assert res["per"] == "month" and res["plan_until"] > r.time.time() + 2.9 * 86400
+    acct = r.get_usage().get_account("new@x.com")
+    r.get_usage().set_account("new@x.com", dict(acct, until=r.time.time() - 1))
+    assert c.get("/v1/me", headers=t).json()["plan"] == "free"
+    monkeypatch.setenv("RELAY_COMPED", "Me@X.com")
+    assert c.get("/v1/me", headers=auth(r, "me@x.com")).json()["why"] == "comped"
+
+
+def test_token_counts_are_kept_per_model(relay, monkeypatch):
+    r, c, _ = relay
+    monkeypatch.setattr(r, "forward", lambda m, b: (200, {
+        "candidates": [], "usageMetadata": {"promptTokenCount": 1200,
+                                            "candidatesTokenCount": 80, "thoughtsTokenCount": 20}}))
+    for _ in range(2):
+        c.post("/v1/step", headers=auth(r), content=json.dumps({"contents": []}))
+    tok = c.get("/v1/me", headers=auth(r)).json()["tokens_this_month"]
+    assert tok == {"gemini-3.5-flash-lite": {"in": 2400, "out": 200, "cached": 0, "usd": 0.0026}}
+
+
+def test_period_keys():
+    from server.relay import period_key
+    t = 1795700000.0   # 2026-11-26 UTC
+    assert period_key("day", t) == "2026-11-26" and period_key("month", t) == "m2026-11"
+
+
+def test_app_shows_the_plan_and_model_list(relay, monkeypatch, tmp_path, capsys):
+    from types import SimpleNamespace
+
+    from deskmemory import __main__ as cli
+    from deskmemory import ask
+    from deskmemory.config import Config
+    from deskmemory.privacy import Settings, save_settings
+    r, c, _ = relay
+    assert "Free: 0/3 points used today." == cli.plan_line(c.get("/v1/me", headers=auth(r)).json())
+    trial = {"plan": "pro", "why": "trial", "plan_until": 1796000000, "per": "month",
+             "points_used": 12, "points_limit": 4000}
+    assert cli.plan_line(trial).startswith("Pro (free trial until ") and "12/4000 points used this month" in cli.plan_line(trial)
+    # `ai model` lists every model with its cost, Pro ones marked; picking a Pro one on free is refused
+    monkeypatch.setattr(ask.RelayProvider, "me", lambda self: c.get("/v1/me", headers=auth(r)).json())
+    st = Settings()
+    st.ai_provider, st.ai_relay_url, st.ai_model = "relay", "http://relay", "gemini-3.5-flash-lite"
+    save_settings(tmp_path, st)
+    cfg = Config(data_dir=tmp_path)
+    assert cli.ai_cmd(cfg, SimpleNamespace(action="model", name=None)) == 0
+    out = capsys.readouterr().out
+    assert "* gemini-3.5-flash-lite" in out and "costs 3.0x" in out and "(Pro)" in out
+    assert cli.ai_cmd(cfg, SimpleNamespace(action="model", name="gemini-3.5-flash")) == 1
+
+
+def test_usage_table(capsys):
+    from deskmemory.__main__ import print_token_usage
+    print_token_usage({"gemini-3.5-flash-lite": {"in": 1_000_000, "out": 100_000},
+                       "gemini-4-carbon": {"in": 235_331, "out": 2_604, "cached": 0, "usd": 0.993}})
+    out = capsys.readouterr().out
+    assert "0.550" in out and "0.993" in out and "1.543" in out
+
+
+def test_diary_is_free_cheap_and_capped(relay, monkeypatch):
+    r, c, _ = relay
+    monkeypatch.setenv("RELAY_DIARY_DAILY", "2")
+    asked = []
+    monkeypatch.setattr(r, "forward", lambda m, b: asked.append(m) or (200, meta(5000)))
+    body = json.dumps({"model": "gemini-3.5-flash", "purpose": "diary", "contents": []})
+    for _ in range(2):
+        res = c.post("/v1/step", headers=auth(r), content=body).json()
+        assert res["points"] == 0 and res["points_used"] == 0          # not charged
+    assert asked == ["gemini-3.5-flash-lite"] * 2                        # forced cheapest
+    assert c.post("/v1/step", headers=auth(r), content=body).status_code == 429   # daily cap
+    tok = c.get("/v1/me", headers=auth(r)).json()["tokens_this_month"]
+    assert tok["gemini-3.5-flash-lite"]["in"] == 10000                   # cost still visible to us
+
+
+def test_feedback_and_crash_reports(relay):
+    r, c, _ = relay
+    ok = c.post("/v1/report", headers=auth(r), json={"kind": "feedback", "rating": 5, "text": "nice",
+                                                    "secret_field": "dropped"})
+    assert ok.json() == {"ok": True}
+    c.post("/v1/report", json={"kind": "crash", "type": "KeyError", "frames": ["a.py:1 f"] * 40})
+    fb = r.get_usage().reports("feedback")[0]
+    assert fb["rating"] == 5 and fb["text"] == "nice" and "secret_field" not in fb and fb["user"] == "a@example.com"
+    cr = r.get_usage().reports("crash")[0]
+    assert cr["user"].startswith("anonymous:") and len(cr["frames"]) == 15
+    assert c.post("/v1/report", json={"kind": "spam"}).status_code == 400
+    assert c.post("/v1/report", content=b"x" * 30000).status_code == 413
+    assert "billing" in c.get("/v1/config").json()

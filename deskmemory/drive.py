@@ -1,6 +1,6 @@
 """Backups in the user's own Google Drive, hidden app folder (convenient mode, 11-25).
 
-"appDataFolder" is a folder only ScreenMemory can see: it doesn't show up in the
+"appDataFolder" is a folder only DeskMemory can see: it doesn't show up in the
 user's Drive, they can't delete it by accident, and it uses THEIR 15 GB, not ours.
 Everything we put there is already encrypted (database, screenshots, settings).
 

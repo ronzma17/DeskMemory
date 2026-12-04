@@ -3,11 +3,11 @@ import os
 
 from PIL import Image, ImageDraw
 
-from screenmemory.browser import Download, Visit
-from screenmemory.files import FileEvent, apply_folder_exclusion, snapshot
-from screenmemory.privacy import (Settings, contains_word, domain_excluded, in_folder, is_blank,
+from deskmemory.browser import Download, Visit
+from deskmemory.files import FileEvent, apply_folder_exclusion, snapshot
+from deskmemory.privacy import (Settings, contains_word, domain_excluded, in_folder, is_blank,
                                   load_settings, save_settings, skip_reason)
-from screenmemory.store import Store
+from deskmemory.store import Store
 
 EMPTY = Settings()
 
@@ -151,9 +151,9 @@ def test_forget_domain_and_folder(tmp_path):
 
 # ---- the command line -----------------------------------------------------------------
 def test_exclude_command_adds_and_deletes_past(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("SCREENMEMORY_HOME", str(tmp_path))
-    from screenmemory.__main__ import main
-    from screenmemory.config import Config
+    monkeypatch.setenv("DESKMEMORY_HOME", str(tmp_path))
+    from deskmemory.__main__ import main
+    from deskmemory.config import Config
     s = Store(Config().db_path)
     add(s, 1, "Code.exe", "SECRET_TOKEN line")
     s.close()
@@ -174,7 +174,7 @@ def test_run_stats_saved(tmp_path):
 
 
 # ---- blacking out excluded windows that are visible in the background ------------------
-from screenmemory.privacy import apply_mask, privacy_mask  # noqa: E402
+from deskmemory.privacy import apply_mask, privacy_mask  # noqa: E402
 
 CODE = Settings(exclude_apps=["Code.exe"])
 SCREEN = (1000, 800)
@@ -228,3 +228,20 @@ def test_apply_mask_really_removes_text():
     assert crop.getextrema() == ((0, 0), (0, 0), (0, 0))   # all black
     assert out.getpixel((10, 10)) == (255, 255, 255)        # rest untouched
 
+
+
+def test_old_data_folder_is_renamed_once(tmp_path, monkeypatch):
+    from deskmemory import config
+    monkeypatch.delenv("DESKMEMORY_HOME", raising=False)
+    monkeypatch.delenv("SCREENMEMORY_HOME", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    old = tmp_path / "ScreenMemory"
+    (old / "shots").mkdir(parents=True)
+    (old / "screenmemory.db").write_bytes(b"db")
+    assert config.default_data_dir() == old              # not moved yet: keep using it
+    assert "DeskMemory" in config.migrate_old_name()
+    assert config.default_data_dir() == tmp_path / "DeskMemory"
+    assert (tmp_path / "DeskMemory" / "screenmemory.db").read_bytes() == b"db" and not old.exists()
+    assert config.migrate_old_name() == ""               # only once
+    monkeypatch.setenv("SCREENMEMORY_HOME", str(tmp_path / "demo"))   # the old override still works
+    assert config.default_data_dir() == tmp_path / "demo"

@@ -19,7 +19,7 @@ from .ocr import MultiOcr
 from .privacy import (apply_mask, is_blank, load_settings, privacy_mask, settings_path,
                       skip_reason)
 from .redact import redact, sensitive_boxes
-from . import backup, cloud, retention
+from . import backup, cloud, retention, selfscreen
 from .crypto import write_encrypted
 from .instance import SingleInstance
 from .store import Store
@@ -49,8 +49,8 @@ CLEANUP_EVERY_SEC = 3600
 def mode_line(s) -> str:
     if s.safe_mode:
         return ("SAFE mode: private windows and password managers are skipped; card numbers,"
-                " keys and codes are hidden  (normal: python -m screenmemory safe off)")
-    return "NORMAL mode: everything is recorded as is  (safe mode: python -m screenmemory safe on)"
+                " keys and codes are hidden  (normal: python -m deskmemory safe off)")
+    return "NORMAL mode: everything is recorded as is  (safe mode: python -m deskmemory safe on)"
 
 
 def describe(s) -> str:
@@ -91,7 +91,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     print(f"Data folder: {cfg.data_dir}")
     print(mode_line(settings))
     store.redact_enabled = settings.safe_mode
-    print(f"Your exclusions: {describe(settings)}  (change: python -m screenmemory exclude ...)")
+    print(f"Your exclusions: {describe(settings)}  (change: python -m deskmemory exclude ...)")
 
     watcher = None
     if cfg.watch_files:
@@ -128,9 +128,9 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     cloud_busy = threading.Event()   # a Drive upload is running
     if not (cfg.data_dir / "key.recovery").exists():
         print("No recovery code yet: without it a new PC can't open your data."
-              " Run: python -m screenmemory recovery")
+              " Run: python -m deskmemory recovery")
     if store.get_meta(retention.CONFIRMED) != "1":
-        print("Keep rules are OFF until you run `python -m screenmemory cleanup` once"
+        print("Keep rules are OFF until you run `python -m deskmemory cleanup` once"
               " (it shows what it would delete first).")
 
     def save_stats() -> dict:
@@ -165,6 +165,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
             # Privacy first: decide BEFORE taking the screenshot, so an excluded
             # window never exists as pixels anywhere, not even for a moment.
             reason = skip_reason(app, title, settings)
+            if not reason and selfscreen.own_window(app, title):
+                reason = "DeskMemory's own window"
             control.status = f"not capturing: {reason}" if reason else "recording"
             if reason != last_reason:  # print only when the state changes
                 print(f"[privacy] paused: {reason}" if reason else "[privacy] resumed")
@@ -197,27 +199,31 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                             t0 = time.perf_counter()
                             text, lines = ocr.recognize_full(img)
                             ocr_ms = (time.perf_counter() - t0) * 1000
-                            # Safe mode: black out sensitive content on the image BEFORE
-                            # saving, and replace it in the text (the store does this too).
-                            found = {}
-                            if settings.safe_mode:
-                                boxes = sensitive_boxes(lines)
-                                if boxes:
-                                    draw = ImageDraw.Draw(img)
-                                    for box in boxes:
-                                        draw.rectangle(box, fill=(0, 0, 0))
-                                text, found = redact(text)
-                            st["redacted"] += sum(found.values())
-                            if found:
-                                print("[privacy] redacted " + ", ".join(
-                                    f"{n} {kind}" for kind, n in found.items()))
-                            rel_path = save_image(img, cfg, ts, store.key)
-                            cid = store.add(ts=ts, image_path=rel_path, dhash=str(h), app=app,
-                                            window_title=title, size=img.size, text=text,
-                                            ocr_ms=ocr_ms)
-                            st["kept"] += 1
-                            print(f"#{cid} {datetime.fromtimestamp(ts):%H:%M:%S} {app} | "
-                                  f"{title[:50]} | {len(text)} chars, OCR {ocr_ms:.0f} ms")
+                            if selfscreen.own_terminal(app, text):
+                                # our own commands / answers: never evidence (selfscreen.py)
+                                st["skipped_self"] = st.get("skipped_self", 0) + 1
+                            else:
+                                # Safe mode: black out sensitive content on the image BEFORE
+                                # saving, and replace it in the text (the store does this too).
+                                found = {}
+                                if settings.safe_mode:
+                                    boxes = sensitive_boxes(lines)
+                                    if boxes:
+                                        draw = ImageDraw.Draw(img)
+                                        for box in boxes:
+                                            draw.rectangle(box, fill=(0, 0, 0))
+                                    text, found = redact(text)
+                                st["redacted"] += sum(found.values())
+                                if found:
+                                    print("[privacy] redacted " + ", ".join(
+                                        f"{n} {kind}" for kind, n in found.items()))
+                                rel_path = save_image(img, cfg, ts, store.key)
+                                cid = store.add(ts=ts, image_path=rel_path, dhash=str(h), app=app,
+                                                window_title=title, size=img.size, text=text,
+                                                ocr_ms=ocr_ms)
+                                st["kept"] += 1
+                                print(f"#{cid} {datetime.fromtimestamp(ts):%H:%M:%S} {app} | "
+                                      f"{title[:50]} | {len(text)} chars, OCR {ocr_ms:.0f} ms")
 
             st["peak_rss"] = max(st["peak_rss"], me.memory_info().rss)
             if time.monotonic() - last_saved >= STATS_EVERY_SEC:

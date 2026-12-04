@@ -2,10 +2,10 @@ import io
 
 from PIL import Image
 
-from screenmemory import retention
-from screenmemory.crypto import open_image, write_encrypted
-from screenmemory.privacy import Settings, load_settings, save_settings
-from screenmemory.store import Store
+from deskmemory import retention
+from deskmemory.crypto import open_image, write_encrypted
+from deskmemory.privacy import Settings, load_settings, save_settings
+from deskmemory.store import Store
 
 KEY = bytes(range(32))
 DAY = 86400
@@ -79,7 +79,7 @@ def test_keep_settings_saved(tmp_path):
 
 
 def test_key_screenshot_width_is_a_setting(tmp_path):
-    from screenmemory.privacy import load_settings, save_settings
+    from deskmemory.privacy import load_settings, save_settings
     s = Store(tmp_path / "t.db", KEY)
     a = shot(tmp_path, s, NOW - 10 * DAY)
     st = Settings()

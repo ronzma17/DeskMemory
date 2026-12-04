@@ -2,8 +2,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from screenmemory.instance import AlreadyRunning, SingleInstance
-from screenmemory.store import Store
+from deskmemory.instance import AlreadyRunning, SingleInstance
+from deskmemory.store import Store
 
 KEY = bytes(range(32))
 
@@ -32,7 +32,7 @@ def test_activity_inside_a_pause_is_not_saved(tmp_path):
 
 def test_icon_follows_state():
     import threading
-    from screenmemory.tray import COLORS, make_icon, state_of
+    from deskmemory.tray import COLORS, make_icon, state_of
     c = SimpleNamespace(paused=threading.Event(), status="recording")
     assert state_of(c, safe=False, error=None) == "recording"
     assert state_of(c, safe=True, error=None) == "safe"
@@ -47,7 +47,7 @@ def test_icon_follows_state():
 
 
 def test_lock_is_per_data_folder(tmp_path):
-    from screenmemory.instance import mutex_name
+    from deskmemory.instance import mutex_name
     a, b = tmp_path / "real", tmp_path / "newpc"
     assert mutex_name(a) != mutex_name(b)
     assert mutex_name(a) == mutex_name(tmp_path / "." / "real")

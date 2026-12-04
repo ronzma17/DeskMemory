@@ -25,8 +25,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import psutil  # noqa: E402
 
-from screenmemory.config import Config  # noqa: E402
-from screenmemory.store import Store  # noqa: E402
+from deskmemory.config import Config  # noqa: E402
+from deskmemory.store import Store  # noqa: E402
 
 WORDS = ["the", "invoice", "container", "海运", "提单", "2026", "resume", "email",
          "CMAU", "booking", "customs", "payment"]

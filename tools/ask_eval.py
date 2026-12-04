@@ -30,10 +30,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from screenmemory.__main__ import make_asker  # noqa: E402
-from screenmemory.ask import ProviderError  # noqa: E402
-from screenmemory.config import Config  # noqa: E402
-from screenmemory.store import Store  # noqa: E402
+from deskmemory.__main__ import make_asker  # noqa: E402
+from deskmemory.ask import ProviderError  # noqa: E402
+from deskmemory.config import Config  # noqa: E402
+from deskmemory.store import Store  # noqa: E402
 
 QFILE = ROOT.parent / "ask_eval.json"
 RESULTS = ROOT.parent / "ask_eval_results"

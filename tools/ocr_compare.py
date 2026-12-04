@@ -7,7 +7,7 @@ Usage (from the repo root, venv active):
 
 It tries each engine x original / 2x / 3x upscaled,
 prints the time for each, and which of your probe words were found.
-Full text goes to %LOCALAPPDATA%\\ScreenMemory\\ocr_compare\\ (NOT the repo,
+Full text goes to %LOCALAPPDATA%\\DeskMemory\\ocr_compare\\ (NOT the repo,
 because it contains whatever was on your screen).
 """
 from __future__ import annotations
@@ -16,21 +16,21 @@ import sys
 import time
 from pathlib import Path
 
-# Let "import screenmemory" work when run as `python tools/ocr_compare.py`.
+# Let "import deskmemory" work when run as `python tools/ocr_compare.py`.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from PIL import Image  # noqa: E402
 
-from screenmemory.capture import grab  # noqa: E402
-from screenmemory.config import Config  # noqa: E402
-from screenmemory.ocr import MultiOcr, WindowsOcr  # noqa: E402
+from deskmemory.capture import grab  # noqa: E402
+from deskmemory.config import Config  # noqa: E402
+from deskmemory.ocr import MultiOcr, WindowsOcr  # noqa: E402
 
 
 def load_image(args: list[str]) -> tuple[Image.Image, list[str]]:
     """Return (image, probe words) based on --id / --image / live screen."""
     cfg = Config()
     if args[:1] == ["--id"]:
-        from screenmemory.store import Store
+        from deskmemory.store import Store
         store = Store(cfg.db_path)
         row = store.get(int(args[1]))
         store.close()

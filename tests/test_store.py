@@ -1,5 +1,5 @@
-from screenmemory.ocr import clean_text
-from screenmemory.store import Store, make_snippet
+from deskmemory.ocr import clean_text
+from deskmemory.store import Store, make_snippet
 
 MIN = 60
 

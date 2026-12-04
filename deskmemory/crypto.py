@@ -10,7 +10,7 @@
 What this protects against: the disk / a backup / a copied folder ending up in
 someone else's hands, other Windows accounts on the same PC.
 What it does NOT protect against: a program running as YOU while you're logged
-in (it can ask DPAPI just like ScreenMemory does). Nothing at this level can.
+in (it can ask DPAPI just like DeskMemory does). Nothing at this level can.
 
 Lose key.dpapi (or your Windows account) and the data can't be read: that is
 the point, and also why a key backup is planned.
@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 
 KEY_FILE = "key.dpapi"
-_MAGIC = b"SMe1"          # file starts with this: "ScreenMemory encrypted, version 1"
+_MAGIC = b"SMe1"          # file starts with this: "DeskMemory encrypted, version 1"
 _NONCE = 12               # AES-GCM nonce size (bytes)
 
 
@@ -32,7 +32,7 @@ _NONCE = 12               # AES-GCM nonce size (bytes)
 def _protect(data: bytes) -> bytes:
     if sys.platform == "win32":
         import win32crypt
-        return win32crypt.CryptProtectData(data, "ScreenMemory key", None, None, None, 0)
+        return win32crypt.CryptProtectData(data, "DeskMemory key", None, None, None, 0)
     return data  # dev/test machines without DPAPI: plain file (warned below)
 
 
@@ -86,7 +86,7 @@ def decrypt_bytes(master: bytes, blob: bytes) -> bytes:
     """Raises if the file was changed or the key is wrong (GCM checks a tag)."""
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     if not blob.startswith(_MAGIC):
-        raise ValueError("not a ScreenMemory encrypted file")
+        raise ValueError("not a DeskMemory encrypted file")
     nonce = blob[len(_MAGIC):len(_MAGIC) + _NONCE]
     return AESGCM(subkey(master, "images")).decrypt(nonce, blob[len(_MAGIC) + _NONCE:], _MAGIC)
 

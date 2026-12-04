@@ -14,7 +14,7 @@ So years later you still see roughly what each window looked like, for about a
 tenth of the disk. Older than keep_text_days, everything about it is deleted.
 
 Deletion can't be undone, so the recorder only cleans up automatically after
-you've run `python -m screenmemory cleanup` once yourself (it shows a preview).
+you've run `python -m deskmemory cleanup` once yourself (it shows a preview).
 """
 from __future__ import annotations
 

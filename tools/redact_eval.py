@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from screenmemory.redact import find_sensitive, luhn_ok  # noqa: E402
+from deskmemory.redact import find_sensitive, luhn_ok  # noqa: E402
 
 R = random.Random(20261120)  # fixed seed: same data every run, numbers are comparable
 N = 200                      # examples per category
@@ -145,8 +145,8 @@ def hide(s: str) -> str:
 
 
 def real() -> None:
-    from screenmemory.config import Config
-    from screenmemory.store import Store
+    from deskmemory.config import Config
+    from deskmemory.store import Store
     store = Store(Config().db_path)
     counts: Counter = Counter()
     examples: dict[str, Counter] = defaultdict(Counter)  # example -> how many times

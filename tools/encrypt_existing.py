@@ -21,10 +21,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from screenmemory.config import Config  # noqa: E402
-from screenmemory.crypto import (db_key_pragma, encrypt_bytes, is_plain_sqlite,  # noqa: E402
+from deskmemory.config import Config  # noqa: E402
+from deskmemory.crypto import (db_key_pragma, encrypt_bytes, is_plain_sqlite,  # noqa: E402
                                  load_key)
-from screenmemory.store import Store  # noqa: E402
+from deskmemory.store import Store  # noqa: E402
 
 # Common words, so most databases have hits. Only timings are printed, never results.
 BENCH_WORDS = ["the", "invoice", "container", "海运", "提单", "2026", "resume", "email"]

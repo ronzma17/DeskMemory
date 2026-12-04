@@ -5,10 +5,10 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from screenmemory import cloud, drive
-from screenmemory.crypto import load_key, write_encrypted
-from screenmemory.privacy import Settings
-from screenmemory.store import Store
+from deskmemory import cloud, drive
+from deskmemory.crypto import load_key, write_encrypted
+from deskmemory.privacy import Settings
+from deskmemory.store import Store
 
 
 def jpeg():
@@ -109,9 +109,9 @@ def test_drive_resumable_upload_in_pieces(tmp_path, monkeypatch):
 
 def test_restore_command_on_a_brand_new_pc(tmp_path, fake_cloud, monkeypatch, capsys):
     """The whole `restore URL` command, into a folder that doesn't exist yet."""
-    from screenmemory import __main__ as cli, ask, login
-    from screenmemory.config import Config
-    from screenmemory.privacy import load_settings, save_settings
+    from deskmemory import __main__ as cli, ask, login
+    from deskmemory.config import Config
+    from deskmemory.privacy import load_settings, save_settings
     files, vault = fake_cloud
     old = tmp_path / "old"
     old.mkdir()

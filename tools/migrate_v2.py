@@ -14,8 +14,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from screenmemory.config import Config  # noqa: E402
-from screenmemory.store import Store  # noqa: E402
+from deskmemory.config import Config  # noqa: E402
+from deskmemory.store import Store  # noqa: E402
 
 
 def main() -> None:
@@ -30,7 +30,7 @@ def main() -> None:
         return
     store.close()
 
-    backup = db.with_name("screenmemory.v1-backup.db")
+    backup = db.with_name("deskmemory.v1-backup.db")
     shutil.copy2(db, backup)  # copy2 also keeps the file's timestamps
     before = db.stat().st_size
     print(f"Backup saved: {backup}")

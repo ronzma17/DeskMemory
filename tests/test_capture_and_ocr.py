@@ -1,7 +1,7 @@
 from PIL import Image, ImageDraw
 
-from screenmemory.capture import ChangeDetector
-from screenmemory.ocr import clean_text
+from deskmemory.capture import ChangeDetector
+from deskmemory.ocr import clean_text
 
 
 def page(lines):

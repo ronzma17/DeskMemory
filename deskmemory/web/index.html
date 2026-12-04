@@ -1,0 +1,985 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>DeskMemory</title>
+<style>
+  :root {
+    --bg: #f7f6f3; --panel: #ffffff; --ink: #1d1d1b; --muted: #66655f; --line: #e4e2dc;
+    --accent: #2f5fd0; --mark: #fff0a8; --shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 14px rgba(0,0,0,.05);
+    --ai: linear-gradient(100deg, #6d5dfc 0%, #c04fd4 50%, #f08a3c 100%);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #141413; --panel: #1d1d1b; --ink: #ecebe6; --muted: #a3a19a; --line: #2f2e2b;
+            --accent: #8cb0ff; --mark: #6b5a12; --shadow: none; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.5 "Segoe UI", system-ui, -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif; }
+  button, input, select { font: inherit; color: inherit; }
+  a { color: var(--accent); }
+
+  /* ---- top bar: brand · search/ask · account ---- */
+  header { position: sticky; top: 0; z-index: 10; background: var(--bg); border-bottom: 1px solid var(--line); }
+  .bar { display: flex; align-items: center; gap: 16px; padding: 12px 20px; flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 650; white-space: nowrap; }
+  .logo { width: 26px; height: 26px; border-radius: 8px; background: var(--ink); color: var(--bg);
+          display: grid; place-items: center; font-size: 13px; font-weight: 700; }
+  .center { flex: 1 1 520px; display: flex; flex-direction: column; gap: 8px; max-width: 820px; margin: 0 auto; }
+  .box { display: flex; align-items: center; gap: 8px; background: var(--panel); border: 1.5px solid var(--line);
+         border-radius: 14px; padding: 6px 6px 6px 8px; transition: border-color .15s, box-shadow .15s; }
+  .box:focus-within { border-color: var(--accent); }
+  .box.ai { border-color: transparent; background:
+            linear-gradient(var(--panel), var(--panel)) padding-box, var(--ai) border-box;
+            box-shadow: 0 2px 18px rgba(160, 90, 230, .18); }
+  .seg { display: flex; background: var(--bg); border-radius: 10px; padding: 3px; flex-shrink: 0; }
+  .seg button { border: 0; background: none; padding: 6px 12px; border-radius: 8px; cursor: pointer; color: var(--muted);
+                display: flex; align-items: center; gap: 6px; min-height: 34px; font-weight: 600; font-size: 14px; }
+  .seg button.on { background: var(--panel); color: var(--ink); box-shadow: var(--shadow); }
+  .seg button.ai.on { background: var(--ai); color: #fff; }
+  .box input[type=text] { flex: 1; min-width: 120px; border: 0; outline: none; background: transparent; padding: 8px 4px; font-size: 15px; }
+  .go { border: 0; border-radius: 10px; min-height: 38px; min-width: 40px; padding: 0 12px; cursor: pointer;
+        background: var(--ink); color: var(--bg); display: grid; place-items: center; }
+  .box.ai .go { background: var(--ai); color: #fff; }
+  .tools { display: none; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+  .tools.on { display: flex; }
+  .tool { border: 1px solid var(--line); background: var(--panel); border-radius: 99px; padding: 4px 12px; min-height: 32px;
+          cursor: pointer; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+  .tool select { border: 0; background: transparent; outline: none; cursor: pointer; }
+  .chipx { border: 0; background: none; cursor: pointer; color: var(--muted); padding: 0 2px; }
+  .acct { position: relative; flex-shrink: 0; display: flex; align-items: center; gap: 6px; }
+  .avatar { width: 36px; height: 36px; border-radius: 50%; border: 0; cursor: pointer; font-weight: 700; color: #fff;
+            background: var(--ai); display: grid; place-items: center; }
+  .avatar.plain { background: var(--line); color: var(--ink); }
+  .signin { border: 1px solid var(--line); background: var(--panel); border-radius: 99px; padding: 0 16px; min-height: 36px; cursor: pointer; font-weight: 600; }
+  .menu { position: absolute; right: 0; top: 44px; width: 290px; background: var(--panel); border: 1px solid var(--line);
+          border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.14); padding: 8px; display: none; z-index: 20; }
+  .menu.on { display: block; }
+  .menu .who { padding: 8px 10px 10px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+  .menu button { width: 100%; text-align: left; border: 0; background: none; padding: 10px; border-radius: 8px; cursor: pointer; }
+  .menu button:hover { background: var(--bg); }
+  .meter { height: 6px; background: var(--bg); border-radius: 3px; overflow: hidden; margin-top: 8px; }
+  .meter i { display: block; height: 100%; background: var(--ai); }
+
+  /* ---- layout: side menu + content ---- */
+  .wrap { display: flex; flex-wrap: wrap; max-width: 1280px; margin: 0 auto; }
+  nav.side { flex: 1 1 180px; max-width: 200px; padding: 18px 12px; display: flex; flex-direction: column; gap: 2px; }
+  nav.side button { border: 0; background: none; text-align: left; padding: 9px 12px; border-radius: 8px; cursor: pointer;
+                    color: var(--muted); font-size: 14px; display: flex; align-items: center; gap: 10px; min-height: 40px; }
+  nav.side button.on { background: var(--panel); color: var(--ink); font-weight: 600; box-shadow: var(--shadow); }
+  nav.side .foot { margin-top: 24px; padding: 12px; font-size: 12px; color: var(--muted); }
+  main { flex: 999 1 560px; min-width: 0; padding: 22px 24px 60px; }
+  @media (max-width: 760px) { nav.side { max-width: none; flex-direction: row; flex-wrap: wrap; padding: 8px 12px 0; }
+                              nav.side .foot { display: none; } main { padding: 16px; } }
+
+  /* ---- shared pieces ---- */
+  h1 { margin: 2px 0 0; font-size: 26px; letter-spacing: -.01em; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin: 4px 0 10px; font-weight: 600; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .small { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+  .empty { color: var(--muted); padding: 50px 0; text-align: center; line-height: 1.8; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 22px; }
+  .btn { font-size: 14px; min-height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line);
+         background: var(--panel); cursor: pointer; }
+  .btn.dark { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+  .btn:disabled { opacity: .55; cursor: default; }
+  .head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .cols { display: flex; flex-wrap: wrap; gap: 22px; }
+  .col-main { flex: 3 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  .col-side { flex: 2 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; font-size: 13px; }
+  .chip { padding: 4px 10px; border-radius: 99px; background: var(--bg); color: var(--muted); }
+  .err { color: #b3261e; }
+  mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 2px; }
+  .ellip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .thumb { width: 100%; aspect-ratio: 16/10; object-fit: cover; object-position: top left; border-radius: 6px; background: var(--bg); display: block; }
+  .noimg { width: 100%; aspect-ratio: 16/10; border-radius: 6px; background: var(--bg); color: var(--muted);
+           display: flex; align-items: center; justify-content: center; font-size: 12px; text-align: center; padding: 8px; }
+
+  /* search */
+  .hit { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 14px; padding: 12px; margin-bottom: 10px;
+         background: var(--panel); border-radius: 10px; box-shadow: var(--shadow); cursor: pointer; border: 1px solid transparent; }
+  .hit:hover { border-color: var(--line); }
+  @media (max-width: 560px) { .hit { grid-template-columns: 1fr; } }
+  .where { font-weight: 600; margin: 2px 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item { background: var(--panel); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; box-shadow: var(--shadow); font-size: 14px; }
+  .item a { text-decoration: none; overflow-wrap: anywhere; }
+
+  /* ask */
+  .chat { display: flex; flex-direction: column; gap: 16px; max-width: 860px; }
+  .me { align-self: flex-end; max-width: 75%; background: var(--ink); color: var(--bg); padding: 10px 14px; border-radius: 14px 14px 4px 14px; white-space: pre-wrap; }
+  .me .att { display: block; font-size: 12px; opacity: .75; margin-top: 4px; }
+  .bot { align-self: flex-start; width: 100%; }
+  .answer { background: var(--panel); border: 1px solid var(--line); border-radius: 14px 14px 14px 4px; padding: 16px 18px; white-space: pre-wrap; }
+  .answer a { cursor: pointer; text-decoration: none; font-weight: 600; }
+  .srcs { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin-top: 12px; }
+  .src { background: var(--panel); border-radius: 8px; padding: 8px; cursor: pointer; box-shadow: var(--shadow); font-size: 12px; }
+  details.sent { margin-top: 10px; font-size: 13px; color: var(--muted); }
+  details.sent pre { max-height: 260px; margin-top: 6px; border-radius: 6px; }
+  .thinking { background: var(--ai); -webkit-background-clip: text; background-clip: text; color: transparent; font-weight: 600; }
+
+  /* today */
+  .sum { font-size: 16px; line-height: 1.7; margin-bottom: 20px; }
+  .act { display: flex; gap: 16px; padding: 14px 18px; }
+  .act .tm { width: 92px; flex-shrink: 0; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .act .nm { font-weight: 600; overflow-wrap: anywhere; }
+  .act .wh { font-size: 14px; color: var(--muted); margin-top: 3px; }
+  .act a, .loop a { cursor: pointer; font-size: 13px; text-decoration: none; }
+  .loop { background: #fff8ec; border: 1px solid #f0ddb8; border-radius: 12px; padding: 14px 16px; font-size: 14px; color: #3d2a00; }
+  @media (prefers-color-scheme: dark) { .loop { background: #2b2414; border-color: #5a4a26; color: #f2e3c4; } }
+
+  /* week */
+  .wgrid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; }
+  .wcol { height: 300px; display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; }
+  .wblk { border: 0; border-radius: 6px; font-size: 12px; line-height: 16px; padding: 4px 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; min-height: 24px; text-align: left; flex-shrink: 0; }
+  .wblk.other { background: transparent; border: 1px dashed var(--line); color: var(--muted); }
+  .wdayh { border: 0; background: none; padding: 0; text-align: left; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .wdayh:hover { color: var(--accent); }
+  .legend span { max-width: 260px; } .legend span b { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 13px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  @media (max-width: 700px) { .wgrid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+  /* timeline */
+  .daybar { display: flex; gap: 8px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
+  .hour { margin: 18px 0 6px; font-weight: 600; color: var(--muted); font-size: 13px; }
+  .sess { display: grid; grid-template-columns: 110px 140px minmax(0, 1fr) 60px; gap: 10px; align-items: center; padding: 8px 10px;
+          background: var(--panel); border-radius: 8px; margin-bottom: 6px; cursor: pointer; font-size: 14px; }
+  @media (max-width: 640px) { .sess { grid-template-columns: 90px 1fr; } .sess .t2, .sess .n { display: none; } }
+
+  .loop { position: relative; }
+  .loop .ops { position: absolute; top: 8px; right: 8px; display: flex; gap: 2px; }
+  .ico { border: 0; background: none; cursor: pointer; color: inherit; opacity: .6; width: 32px; height: 32px; border-radius: 6px; display: grid; place-items: center; }
+  .ico:hover { opacity: 1; background: rgba(0,0,0,.06); }
+  .loop input, .loop textarea { width: 100%; border: 1px solid #e3c892; border-radius: 8px; padding: 6px 8px; background: #fffdf8; margin-bottom: 6px; }
+  @media (prefers-color-scheme: dark) { .loop input, .loop textarea { background: #1f1a10; border-color: #5a4a26; } }
+  .loop.done { background: #ecf7ef; border-color: #b9e0c4; color: #143d22; }
+  .loop.old { background: var(--panel); border-color: var(--line); color: var(--muted); padding: 10px 14px; }
+  @media (prefers-color-scheme: dark) { .loop.done { background: #13261a; border-color: #2c5a3b; color: #cdeed6; } }
+  .loop .how { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(0,0,0,.08); font-size: 13px; }
+  .linkbtn { border: 0; background: none; padding: 0; cursor: pointer; color: inherit; text-decoration: underline; font-size: 12px; opacity: .75; }
+  .addloop { border: 1px dashed var(--line); background: none; border-radius: 12px; min-height: 44px; cursor: pointer; color: var(--muted); }
+  /* timeline jump */
+  .tl { display: flex; gap: 22px; align-items: flex-start; }
+  .tl-main { flex: 1; min-width: 0; }
+  .hours { position: sticky; top: 140px; width: 96px; flex-shrink: 0; display: flex; flex-direction: column; gap: 2px; max-height: calc(100vh - 160px); overflow: auto; }
+  .hours button { border: 0; background: none; text-align: left; padding: 6px 10px; border-radius: 6px; cursor: pointer; color: var(--muted); font-variant-numeric: tabular-nums; min-height: 32px; }
+  .hours button:hover, .hours button.on { background: var(--panel); color: var(--ink); }
+  .sess.hl { outline: 2px solid var(--accent); }
+  @media (max-width: 700px) { .hours { display: none; } }
+  /* settings */
+  .opt { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .opt:last-child { border-bottom: 0; }
+  .opt input { width: 18px; height: 18px; }
+
+  /* viewer */
+  #viewer { position: fixed; inset: 0; background: #0f0f0e; z-index: 30; display: none; color: #eee; }
+  #viewer.on { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+  .vtop { display: flex; gap: 12px; align-items: center; padding: 10px 16px; flex-wrap: wrap; }
+  .vtop button { background: #2a2a28; color: #eee; border: 0; border-radius: 6px; padding: 6px 12px; cursor: pointer; min-height: 36px; }
+  .vtop .grow { flex: 1; min-width: 200px; }
+  .vbody { display: grid; grid-template-columns: minmax(0, 1fr) 0; overflow: hidden; }
+  .vbody.text { grid-template-columns: minmax(0, 1fr) 360px; }
+  .vimg { overflow: auto; display: flex; justify-content: center; align-items: flex-start; padding: 0 16px 16px; }
+  .vimg img { max-width: 100%; height: auto; border-radius: 4px; }
+  .vimg .msg { margin-top: 20vh; color: #aaa; text-align: center; max-width: 420px; }
+  pre { margin: 0; padding: 12px 16px; overflow: auto; white-space: pre-wrap; font: 13px/1.5 Consolas, "Microsoft YaHei", monospace; background: #1b1b1a; color: #eee; }
+
+  /* modal */
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: none; place-items: center; z-index: 40; padding: 16px; }
+  .modal.on { display: grid; }
+  .modal .card { max-width: 460px; width: 100%; }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="brand"><span class="logo">M</span>DeskMemory</div>
+    <div class="center">
+      <form id="f" class="box" autocomplete="off">
+        <div class="seg" role="group">
+          <button type="button" id="mSearch" class="on">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <span data-t="search"></span></button>
+          <button type="button" id="mAsk" class="ai">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>
+            <span data-t="ask"></span></button>
+        </div>
+        <label for="q" style="position:absolute;left:-9999px" data-t="search"></label>
+        <input id="q" type="text">
+        <button class="go" type="submit" aria-label="Go">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </button>
+      </form>
+      <div class="tools" id="tools">
+        <label class="tool" for="file">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.5l-8.5 8.5a5 5 0 0 1-7-7l9-9a3.5 3.5 0 0 1 5 5l-9 9a2 2 0 0 1-3-3l8.5-8.5"/></svg>
+          <span data-t="attach"></span></label>
+        <input id="file" type="file" accept=".txt,.md,.csv,.json,.log,.tsv,.xml,.html" style="display:none">
+        <span id="attached"></span>
+        <label class="tool"><span data-t="model"></span><select id="model"></select></label>
+        <button type="button" class="tool" id="newChat"><span data-t="newChat"></span></button>
+      </div>
+    </div>
+    <div class="acct" id="acct"></div>
+  </div>
+</header>
+
+<div class="wrap">
+  <nav class="side">
+    <button id="nToday" class="on">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>
+      <span data-t="today"></span></button>
+    <button id="nWeek">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+      <span data-t="week"></span></button>
+    <button id="nDay">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+      <span data-t="timeline"></span></button>
+  </nav>
+  <main id="main"><div class="empty">…</div></main>
+</div>
+
+<div id="viewer">
+  <div class="vtop">
+    <button id="vPrev"></button><button id="vNext"></button>
+    <div class="grow"><div id="vWhere" class="ellip"></div><div id="vWhen" class="small"></div></div>
+    <button id="vText"></button><button id="vClose"></button>
+  </div>
+  <div class="vbody" id="vBody"><div class="vimg" id="vImg"></div><pre id="vPre"></pre></div>
+</div>
+
+<div class="modal" id="modal"><div class="card" id="modalBody"></div></div>
+
+<script>
+// ---- language: every word on the page comes from here; t("key", a, b) fills {0} {1} ---------
+const I18N = {
+  en: {
+    search: "Search", ask: "Ask", attach: "Attach", model: "Model", newChat: "New chat",
+    today: "Today", week: "This week", timeline: "Timeline", settings: "Settings",
+    signIn: "Sign in", signOut: "Sign out", signingIn: "Finish signing in in your browser…",
+    qSearch: "Search anything you've seen: an order no., a name, a phrase…",
+    qAsk: "Ask your computer's memory, e.g. what was I working on the day before yesterday?",
+    searching: "Searching…", found: "{0} sighting(s) in {1} ms", notSeen: "Not seen on screen.",
+    noShot: "Screenshot removed by the keep rules<br>(text kept)", onScreens: " · on {0} screens", keyShot: " · key screenshot",
+    visits: " · {0} visits", nowAt: "now: ", maybeAt: "probably: ", gone: "gone", web: "Browser history", files: "Files",
+    askHello: "Ask in your own words. Follow-ups remember this chat (last 3 turns).<br>Only what's found for your question is sent to the AI, never everything.",
+    thinking: "Looking through your memory…", noAnswer: "(no answer)", textOnly: "text only",
+    steps: "{0} steps", secs: "{0} s", points: "{0} pts", sent: "Sent to the AI: {0} piece(s), {1} characters",
+    attached: "Attached: {0}", attachTooBig: "Only text files up to 300 KB for now.",
+    auto: "Auto", autoHint: "Auto ({0} / {1})", locked: " (Pro)",
+    youDid: "Here's what you did today", thatDay: "What you did that day", upTo: " · up to {0}", prevDay: "‹ Previous", nextDay: "Next ›",
+    writingDay: "Writing up your day…", pickDay: "Pick a day", pickTime: "Jump to hour", goTime: "Go", quickHours: "Hours", who: "For / from whom", what: "What", save: "Save", edit: "Edit", del: "Delete", addLoop: "Add one", fromDay: "from {0}", markDone: "Mark done", toCompleted: "Move to completed", howDone: "What happened: ", doneByYou: "You marked this done.", doneAuto: "Looks done.", notDone: "Not done yet? Undo", undo: "Undo", restore: "Restore", completed: "Completed ({0})", checkingDone: "Checking whether any of these got done…", copyReport: "Copy as daily report", write: "Write summary", rewrite: "Update summary", writing: "Writing…", copied: "Copied",
+    noSummary: "No summary yet. “Write summary” asks the cheapest model once (usually under 1 cent) and keeps the result.",
+    nothingThatDay: "Nothing recorded this day.", stale: "More was recorded since; you can update the summary.",
+    atPC: "At the PC {0}", screens: "{0} screens", nfiles: "{0} files", sites: "{0} sites", by: "Summary: {0}",
+    byThing: "By activity (longest first)", openLoops: "Not wrapped up yet", seeScreen: "See the screen", seeSource: "See where",
+    noLoops: "No promises to others found.", loopsLater: "Writing the summary also looks for things you promised.",
+    others: "{0} small things, {1} in total", todo: "To do",
+    weekTitle: "Where this week's time went", weekOf: "Week of {0} · {1} in total", prevWeek: "‹ Last week", nextWeek: "Next week ›",
+    weekHint: "Click a block to see that screen. Grey: smaller things.", noWeek: "Nothing recorded this week yet.",
+    draft: "Weekly report draft", writingWeek: "Writing up your week…", more: "+{0} more", writeWeek: "Write report", rewriteWeek: "Rewrite", copy: "Copy", done: "Done this week", next: "Next week",
+    noDraft: "Not written yet. “Write report” asks the cheapest model once (usually under 1 cent). Daily summaries make it better.",
+    sessions: "{0} window sessions", nothingOn: "Nothing recorded on {0}.", nScreens: "{0} screens",
+    earlier: "← Earlier", later: "Later →", text: "Text", close: "Close", keyCopy: " · key screenshot (smaller copy)",
+    removed: "This screenshot was removed by the keep rules.<br>Its text is still searchable — press <b>Text</b>.", noText: "(no text)",
+    since: "{0} screens since {1}", h: "{0} h {1} min", m: "{0} min",
+    lang: "Language", langNote: "The page, and the summaries the AI writes from now on.",
+    defaultModel: "Default model for Ask", saved: "Saved", plan: "Plan", free: "Free", pro: "Pro", trial: "Pro (free trial until {0})",
+    comped: "Pro (complimentary)", usedToday: "{0} / {1} points today", usedMonth: "{0} / {1} points this month",
+    signInTitle: "Sign in to use Ask", signInBody: "Sign in with Google. Questions then go through the DeskMemory server to Google Gemini — only what is found for each question, after hiding passwords and card numbers. Your recordings stay on this PC.",
+    cont: "Continue with Google", cancel: "Cancel", account: "Account", aiOff: "Ask is off: sign in to turn it on.",
+help: "Help & feedback", helpOpen: "Open help center", subscription: "Subscription",
+    subSignIn: "Sign in to see your plan.", subFree: "Free: a few points a day, the fastest model.", subTrial: "Free trial of Pro until {0}.",
+    subComped: "Pro, on us.", subRenews: "Renews on {0}.", subActive: "Active.", upgrade: "Upgrade to Pro", manage: "Manage subscription",
+    payLater: "Payment opens soon.", faq: "Common questions", feedback: "Send feedback",
+    fbNote: "Tell us what works and what doesn't. Only what you type here is sent.", rate: "Rating", topic: "About",
+    tBug: "Something's broken", tIdea: "An idea", tOther: "Something else", fbText: "Your message", fbContact: "Email for a reply (optional)",
+    send: "Send", thanks: "Thank you! We read every message.", dontSend: "Don't send",
+    crashTitle: "DeskMemory ran into a problem", crashBody: "{0} problem report(s) were saved on this PC. Send them so we can fix it? They contain where it broke in our code and the error type — never screenshots or screen text.",
+    crashSee: "See exactly what would be sent",
+    faq1q: "What does DeskMemory record?", faq1a: "The screen when something changes, the text read from it, which files you touched and which sites you visited. Everything stays on this PC, encrypted.",
+    faq2q: "How do I pause it or keep something out?", faq2a: "Right-click the tray icon: Pause, or Safe mode (blacks out passwords and card numbers). Programs or sites can be excluded in settings.",
+    faq3q: "What does the AI see when I ask?", faq3a: "Only what is found for that one question, after passwords and card numbers are hidden. Each answer shows exactly what was sent.",
+    faq4q: "Is “Today” free?", faq4a: "Yes. The daily summary and the weekly report are free. Points are only used by Ask.",
+    faq5q: "How do I move to a new PC?", faq5a: "Sign in with the same Google account on the new PC: with convenient mode on, your memory comes back.",
+    days: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+  },
+  "zh-Hans": {
+    search: "搜索", ask: "问 AI", attach: "附件", model: "模型", newChat: "新对话",
+    today: "今天", week: "这周", timeline: "时间线", settings: "设置",
+    signIn: "登录", signOut: "退出登录", signingIn: "请在浏览器里完成登录……",
+    qSearch: "搜你见过的任何东西：单号、人名、一句话……",
+    qAsk: "问你的电脑记忆，比如：前天我主要在处理哪几票货？",
+    searching: "正在搜……", found: "找到 {0} 处，用时 {1} 毫秒", notSeen: "屏幕上没见过。",
+    noShot: "截图已按保留规则删除<br>（文字还在）", onScreens: " · 出现在 {0} 屏", keyShot: " · 关键截图",
+    visits: " · 访问 {0} 次", nowAt: "现在在：", maybeAt: "可能在：", gone: "已经不在了", web: "浏览器记录", files: "文件",
+    askHello: "用自己的话问。接着问时它记得这次对话（最近 3 轮）。<br>AI 只会拿到为这个问题搜到的内容，不是全部。",
+    thinking: "正在翻你的记忆……", noAnswer: "（没有回答）", textOnly: "只剩文字",
+    steps: "{0} 步", secs: "{0} 秒", points: "{0} 点", sent: "发给 AI 的内容：{0} 段，共 {1} 字",
+    attached: "附件：{0}", attachTooBig: "目前只支持 300 KB 以内的文本文件。",
+    auto: "自动", autoHint: "自动（{0} / {1}）", locked: "（Pro）",
+    youDid: "今天你做了这些", thatDay: "这一天你做了这些", upTo: " · 截至 {0}", prevDay: "‹ 前一天", nextDay: "后一天 ›",
+    writingDay: "正在整理你这一天……", pickDay: "选一天", pickTime: "跳到几点", goTime: "跳过去", quickHours: "整点", who: "给谁 / 谁给", what: "什么事", save: "保存", edit: "编辑", del: "删除", addLoop: "添加一件", fromDay: "{0} 记下的", markDone: "标记完成", toCompleted: "移到已完成", howDone: "最后怎么完成的：", doneByYou: "你标记了完成。", doneAuto: "看起来已经完成了。", notDone: "其实没完成？撤回", undo: "撤回", restore: "恢复", completed: "已完成（{0}）", checkingDone: "正在检查这些事有没有完成……", copyReport: "复制成日报", write: "写总结", rewrite: "更新总结", writing: "正在写…", copied: "已复制",
+    noSummary: "还没有总结。点“写总结”，用最便宜的模型写一次（一般不到 1 美分），写好会保存。",
+    nothingThatDay: "这一天没有记录。", stale: "总结之后又记录了一些，可以点“更新总结”。",
+    atPC: "在电脑前 {0}", screens: "{0} 屏", nfiles: "{0} 个文件", sites: "{0} 个网站", by: "总结：{0}",
+    byThing: "按事情（时间最长的在前）", openLoops: "还没收尾的事", seeScreen: "看当时的屏幕", seeSource: "看原文",
+    noLoops: "没发现你答应别人的事。", loopsLater: "写总结时会顺便找你答应别人的事。",
+    others: "还有 {0} 件小事，一共 {1}", todo: "待办",
+    weekTitle: "这周的时间花在哪了", weekOf: "{0} 这一周 · 共 {1}", prevWeek: "‹ 上周", nextWeek: "下周 ›",
+    weekHint: "点一块就能看当时的屏幕。灰色是小事。", noWeek: "这周还没有记录。",
+    draft: "周报草稿", writingWeek: "正在整理这一周……", more: "其他 {0} 件", writeWeek: "写周报", rewriteWeek: "重写", copy: "复制", done: "本周完成", next: "下周计划",
+    noDraft: "还没写。点“写周报”，用最便宜的模型写一次（一般不到 1 美分）。每天写过总结，周报会更准。",
+    sessions: "{0} 段窗口", nothingOn: "{0} 没有记录。", nScreens: "{0} 屏",
+    earlier: "← 更早", later: "更晚 →", text: "文字", close: "关闭", keyCopy: " · 关键截图（缩小过）",
+    removed: "这张截图已按保留规则删除。<br>上面的文字还能搜到，点<b>文字</b>看。", noText: "（没有文字）",
+    since: "{1} 起共 {0} 屏", h: "{0} 小时 {1} 分", m: "{0} 分钟",
+    lang: "语言", langNote: "界面，以及之后 AI 写的总结。",
+    defaultModel: "“问 AI”默认用的模型", saved: "已保存", plan: "套餐", free: "免费版", pro: "Pro", trial: "Pro（免费试用到 {0}）",
+    comped: "Pro（赠送）", usedToday: "今天已用 {0} / {1} 点", usedMonth: "本月已用 {0} / {1} 点",
+    signInTitle: "登录后才能“问 AI”", signInBody: "用 Google 登录。之后提问会经过 DeskMemory 服务器发给 Google Gemini：只发为这个问题搜到的内容，而且先把密码、卡号等打码。录下来的东西都留在这台电脑上。",
+    cont: "用 Google 继续", cancel: "取消", account: "账号", aiOff: "“问 AI”还没打开：登录后就能用。",
+help: "帮助与反馈", helpOpen: "打开帮助中心", subscription: "订阅",
+    subSignIn: "登录后查看你的套餐。", subFree: "免费版：每天少量点数，用最快的模型。", subTrial: "Pro 免费试用到 {0}。",
+    subComped: "Pro（赠送）。", subRenews: "{0} 自动续费。", subActive: "使用中。", upgrade: "升级到 Pro", manage: "管理订阅",
+    payLater: "付款功能即将开放。", faq: "常见问题", feedback: "提交反馈",
+    fbNote: "告诉我们哪里好用、哪里不好用。只会发送你在这里写的内容。", rate: "评分", topic: "关于",
+    tBug: "有东西坏了", tIdea: "一个建议", tOther: "其他", fbText: "你想说的", fbContact: "回复你的邮箱（可不填）",
+    send: "发送", thanks: "谢谢！每条我们都会看。", dontSend: "不发送",
+    crashTitle: "DeskMemory 出了点问题", crashBody: "这台电脑上存了 {0} 份问题报告。发给我们帮忙修好吗？里面只有出错的代码位置和错误类型，绝不包括截图或屏幕上的文字。",
+    crashSee: "看看具体会发什么",
+    faq1q: "DeskMemory 会记录什么？", faq1a: "屏幕有变化时的画面、从中识别出的文字、你动过哪些文件、上过哪些网站。全部加密存在这台电脑上。",
+    faq2q: "怎么暂停，或者不让它记某些东西？", faq2a: "右键托盘图标：暂停，或者打开安全模式（把密码、卡号涂黑）。在设置里可以排除某些程序或网站。",
+    faq3q: "提问时 AI 能看到什么？", faq3a: "只有为这个问题搜到的内容，而且先把密码、卡号等打码。每个回答下面都能看到具体发了什么。",
+    faq4q: "“今天”要花钱吗？", faq4a: "不要。每日总结和周报都是免费的，只有“问 AI”会用点数。",
+    faq5q: "换电脑怎么办？", faq5a: "在新电脑上用同一个 Google 账号登录：开了方便模式的话，记忆会全部回来。",
+    days: ["周日", "周一", "周二", "周三", "周四", "周五", "周六"],
+  },
+  "zh-Hant": {
+    search: "搜尋", ask: "問 AI", attach: "附件", model: "模型", newChat: "新對話",
+    today: "今天", week: "這週", timeline: "時間軸", settings: "設定",
+    signIn: "登入", signOut: "登出", signingIn: "請在瀏覽器裡完成登入……",
+    qSearch: "搜你看過的任何東西：單號、人名、一句話……",
+    qAsk: "問你的電腦記憶，例如：前天我主要在處理哪幾票貨？",
+    searching: "正在搜尋……", found: "找到 {0} 處，用時 {1} 毫秒", notSeen: "螢幕上沒看過。",
+    noShot: "截圖已依保留規則刪除<br>（文字還在）", onScreens: " · 出現在 {0} 個畫面", keyShot: " · 關鍵截圖",
+    visits: " · 造訪 {0} 次", nowAt: "現在在：", maybeAt: "可能在：", gone: "已經不在了", web: "瀏覽器紀錄", files: "檔案",
+    askHello: "用自己的話問。接著問時它記得這次對話（最近 3 輪）。<br>AI 只會拿到為這個問題搜到的內容，不是全部。",
+    thinking: "正在翻你的記憶……", noAnswer: "（沒有回答）", textOnly: "只剩文字",
+    steps: "{0} 步", secs: "{0} 秒", points: "{0} 點", sent: "傳給 AI 的內容：{0} 段，共 {1} 字",
+    attached: "附件：{0}", attachTooBig: "目前只支援 300 KB 以內的文字檔。",
+    auto: "自動", autoHint: "自動（{0} / {1}）", locked: "（Pro）",
+    youDid: "今天你做了這些", thatDay: "這一天你做了這些", upTo: " · 截至 {0}", prevDay: "‹ 前一天", nextDay: "後一天 ›",
+    writingDay: "正在整理你這一天……", pickDay: "選一天", pickTime: "跳到幾點", goTime: "跳過去", quickHours: "整點", who: "給誰 / 誰給", what: "什麼事", save: "儲存", edit: "編輯", del: "刪除", addLoop: "新增一件", fromDay: "{0} 記下的", markDone: "標記完成", toCompleted: "移到已完成", howDone: "最後怎麼完成的：", doneByYou: "你標記了完成。", doneAuto: "看起來已經完成了。", notDone: "其實沒完成？撤回", undo: "撤回", restore: "恢復", completed: "已完成（{0}）", checkingDone: "正在檢查這些事有沒有完成……", copyReport: "複製成日報", write: "寫摘要", rewrite: "更新摘要", writing: "正在寫…", copied: "已複製",
+    noSummary: "還沒有摘要。按「寫摘要」，用最便宜的模型寫一次（通常不到 1 美分），寫好會儲存。",
+    nothingThatDay: "這一天沒有紀錄。", stale: "摘要之後又記錄了一些，可以按「更新摘要」。",
+    atPC: "在電腦前 {0}", screens: "{0} 個畫面", nfiles: "{0} 個檔案", sites: "{0} 個網站", by: "摘要：{0}",
+    byThing: "依事情（時間最長的在前）", openLoops: "還沒收尾的事", seeScreen: "看當時的畫面", seeSource: "看原文",
+    noLoops: "沒發現你答應別人的事。", loopsLater: "寫摘要時會順便找你答應別人的事。",
+    others: "還有 {0} 件小事，一共 {1}", todo: "待辦",
+    weekTitle: "這週的時間花在哪了", weekOf: "{0} 這一週 · 共 {1}", prevWeek: "‹ 上週", nextWeek: "下週 ›",
+    weekHint: "點一塊就能看當時的畫面。灰色是小事。", noWeek: "這週還沒有紀錄。",
+    draft: "週報草稿", writingWeek: "正在整理這一週……", more: "其他 {0} 件", writeWeek: "寫週報", rewriteWeek: "重寫", copy: "複製", done: "本週完成", next: "下週計畫",
+    noDraft: "還沒寫。按「寫週報」，用最便宜的模型寫一次（通常不到 1 美分）。每天寫過摘要，週報會更準。",
+    sessions: "{0} 段視窗", nothingOn: "{0} 沒有紀錄。", nScreens: "{0} 個畫面",
+    earlier: "← 更早", later: "更晚 →", text: "文字", close: "關閉", keyCopy: " · 關鍵截圖（縮小過）",
+    removed: "這張截圖已依保留規則刪除。<br>上面的文字還能搜到，按<b>文字</b>看。", noText: "（沒有文字）",
+    since: "{1} 起共 {0} 個畫面", h: "{0} 小時 {1} 分", m: "{0} 分鐘",
+    lang: "語言", langNote: "介面，以及之後 AI 寫的摘要。",
+    defaultModel: "「問 AI」預設的模型", saved: "已儲存", plan: "方案", free: "免費版", pro: "Pro", trial: "Pro（免費試用到 {0}）",
+    comped: "Pro（贈送）", usedToday: "今天已用 {0} / {1} 點", usedMonth: "本月已用 {0} / {1} 點",
+    signInTitle: "登入後才能「問 AI」", signInBody: "用 Google 登入。之後提問會經過 DeskMemory 伺服器傳給 Google Gemini：只傳為這個問題搜到的內容，而且先把密碼、卡號等遮蔽。錄下來的東西都留在這台電腦上。",
+    cont: "用 Google 繼續", cancel: "取消", account: "帳號", aiOff: "「問 AI」還沒開啟：登入後就能用。",
+help: "幫助與意見回饋", helpOpen: "打開幫助中心", subscription: "訂閱",
+    subSignIn: "登入後查看你的方案。", subFree: "免費版：每天少量點數，用最快的模型。", subTrial: "Pro 免費試用到 {0}。",
+    subComped: "Pro（贈送）。", subRenews: "{0} 自動續訂。", subActive: "使用中。", upgrade: "升級到 Pro", manage: "管理訂閱",
+    payLater: "付款功能即將開放。", faq: "常見問題", feedback: "提交意見回饋",
+    fbNote: "告訴我們哪裡好用、哪裡不好用。只會傳送你在這裡寫的內容。", rate: "評分", topic: "關於",
+    tBug: "有東西壞了", tIdea: "一個建議", tOther: "其他", fbText: "你想說的", fbContact: "回覆你的電子郵件（可不填）",
+    send: "傳送", thanks: "謝謝！每則我們都會看。", dontSend: "不傳送",
+    crashTitle: "DeskMemory 出了點問題", crashBody: "這台電腦上存了 {0} 份問題報告。傳給我們幫忙修好嗎？裡面只有出錯的程式位置和錯誤類型，絕不包括截圖或螢幕上的文字。",
+    crashSee: "看看具體會傳送什麼",
+    faq1q: "DeskMemory 會記錄什麼？", faq1a: "螢幕有變化時的畫面、從中辨識出的文字、你動過哪些檔案、上過哪些網站。全部加密存在這台電腦上。",
+    faq2q: "怎麼暫停，或者不讓它記某些東西？", faq2a: "右鍵系統匣圖示：暫停，或者開啟安全模式（把密碼、卡號塗黑）。在設定裡可以排除某些程式或網站。",
+    faq3q: "提問時 AI 能看到什麼？", faq3a: "只有為這個問題搜到的內容，而且先把密碼、卡號等遮蔽。每個回答下面都能看到具體傳了什麼。",
+    faq4q: "「今天」要花錢嗎？", faq4a: "不用。每日摘要和週報都是免費的，只有「問 AI」會用點數。",
+    faq5q: "換電腦怎麼辦？", faq5a: "在新電腦上用同一個 Google 帳號登入：開了方便模式的話，記憶會全部回來。",
+    days: ["週日", "週一", "週二", "週三", "週四", "週五", "週六"],
+  },
+};
+let LANG = "en";
+const t = (k, ...a) => { const v = (I18N[LANG] || I18N.en)[k] ?? I18N.en[k] ?? k;
+  return Array.isArray(v) ? v : String(v).replace(/\{(\d)\}/g, (_, i) => a[+i] ?? ""); };
+function applyLang() {
+  document.documentElement.lang = LANG;
+  document.querySelectorAll("[data-t]").forEach(el => el.textContent = t(el.dataset.t));
+  $("vPrev").textContent = t("earlier"); $("vNext").textContent = t("later");
+  $("vText").textContent = t("text"); $("vClose").textContent = t("close");
+  setMode(mode);
+}
+
+// ---- basics ---------------------------------------------------------------------------------
+const params = new URLSearchParams(location.search);
+if (params.get("t")) { sessionStorage.setItem("smt", params.get("t")); history.replaceState(null, "", "/"); }
+const TOKEN = sessionStorage.getItem("smt") || "";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const app = (a) => esc((a || "").replace(/\.exe$/i, ""));
+const pad = (n) => String(n).padStart(2, "0");
+const fmt = (ts, withDay = true) => { const d = new Date(ts * 1000);
+  return (withDay ? `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ` : "") + `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const img = (id) => `/api/image/${id}?t=${encodeURIComponent(TOKEN)}`;
+const mins = (s) => { const m = Math.round(s / 60); return m >= 60 ? t("h", Math.floor(m / 60), m % 60) : t("m", m); };
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? { headers: { "X-Token": TOKEN } }
+    : { method: "POST", headers: { "X-Token": TOKEN, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+const marks = (s) => esc(s).replace(/\[([^\]]+)\]/g, "<mark>$1</mark>");
+const md = (s) => s.replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/`([^`\n]+)`/g, "<code>$1</code>");
+const showErr = (e) => { $("main").innerHTML = `<div class="empty err">${esc(e.message || e)}</div>`; };
+
+// ---- the search / ask box -------------------------------------------------------------------
+let mode = "search", page = "today";
+function setMode(m) {
+  mode = m;
+  $("mSearch").classList.toggle("on", m === "search");
+  $("mAsk").classList.toggle("on", m === "ask");
+  $("f").classList.toggle("ai", m === "ask");
+  $("tools").classList.toggle("on", m === "ask");
+  $("q").placeholder = t(m === "ask" ? "qAsk" : "qSearch");
+}
+$("mSearch").onclick = () => { setMode("search"); $("q").focus(); };
+$("mAsk").onclick = () => { setMode("ask"); $("q").focus(); };
+$("f").onsubmit = (e) => { e.preventDefault(); const q = $("q").value.trim(); if (!q) return;
+  setPage(null); (mode === "ask" ? ask(q) : search(q)).catch(showErr); };
+
+// pages in the side menu
+function setPage(p) {
+  page = p;
+  for (const [id, x] of [["nToday", "today"], ["nWeek", "week"], ["nDay", "day"]]) $(id).classList.toggle("on", p === x);
+}
+$("nToday").onclick = () => { setPage("today"); showToday(todayDay).catch(showErr); };
+$("nWeek").onclick = () => { setPage("week"); showWeek(weekDay).catch(showErr); };
+$("nDay").onclick = () => { setPage("day"); showDay(currentDay).catch(showErr); };
+
+// ---- search ---------------------------------------------------------------------------------
+async function search(q) {
+  $("main").innerHTML = `<div class="empty">${t("searching")}</div>`;
+  const r = await api(`/api/search?q=${encodeURIComponent(q)}`);
+  const hits = r.hits.map(h => {
+    const span = h.frames > 1 && fmt(h.last_ts, false) !== fmt(h.ts, false) ? `–${fmt(h.last_ts, false)}` : "";
+    const pic = h.image ? `<img class="thumb" loading="lazy" src="${img(h.id)}" alt="">` : `<div class="noimg">${t("noShot")}</div>`;
+    return `<div class="hit" data-id="${h.id}">${pic}<div>
+      <div class="meta">${fmt(h.ts)}${span}${h.frames > 1 ? t("onScreens", h.frames) : ""}${h.image === "key" ? t("keyShot") : ""}</div>
+      <div class="where">${app(h.app)} — ${esc(h.title)}</div><div style="font-size:14px;overflow-wrap:anywhere">${marks(h.snippet)}</div></div></div>`;
+  }).join("");
+  const web = r.web.map(w => `<div class="item"><a href="${esc(w.url)}" target="_blank" rel="noopener noreferrer">${esc(w.title || w.domain)}</a>
+      <div class="small">${esc(w.domain)} · ${fmt(w.last_ts)}${w.visits > 1 ? t("visits", w.visits) : ""}</div></div>`).join("");
+  const files = r.files.map(f => `<div class="item"><b>${esc(f.name)}</b>
+      <div class="small">${f.now ? (f.exists ? t("nowAt") : t("maybeAt")) + esc(f.now) : t("gone") + (f.note ? " – " + esc(f.note) : "")}</div>
+      ${f.events.slice(-3).map(e => `<div class="small">${fmt(e.ts)} ${esc(e.kind)}</div>`).join("")}</div>`).join("");
+  $("main").innerHTML = `<div class="meta" style="margin-bottom:12px">${t("found", r.hits.length, r.ms)}</div>
+    <div class="cols"><div class="col-main" style="gap:0">${hits || `<div class="empty">${t("notSeen")}</div>`}</div>
+    ${web || files ? `<div class="col-side">${web ? `<h2>${t("web")}</h2>${web}` : ""}${files ? `<h2 style="margin-top:12px">${t("files")}</h2>${files}` : ""}</div>` : ""}</div>`;
+  document.querySelectorAll(".hit").forEach(el => el.onclick = () => openViewer(+el.dataset.id));
+}
+
+// ---- ask: a chat that remembers the last few turns -------------------------------------------
+let chatId = "", thread = [], attachment = null;
+const newChat = () => { chatId = Math.random().toString(36).slice(2, 12); thread = []; };
+newChat();
+$("newChat").onclick = () => { newChat(); setPage(null); renderChat(); $("q").focus(); };
+$("file").onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f) return;
+  if (f.size > 300000) { alertBox(t("attachTooBig")); return; }
+  attachment = { name: f.name, text: await f.text() };
+  showAttached();
+};
+function showAttached() {
+  $("attached").innerHTML = attachment ? `<span class="tool">${esc(attachment.name)}<button type="button" class="chipx" id="unattach" aria-label="Remove">×</button></span>` : "";
+  if (attachment) $("unattach").onclick = () => { attachment = null; showAttached(); };
+}
+function renderChat(pending) {
+  const turns = thread.map(x => {
+    const mine = `<div class="me">${esc(x.q)}${x.att ? `<span class="att">${esc(t("attached", x.att))}</span>` : ""}</div>`;
+    if (x.error) return mine + `<div class="bot"><div class="answer err">${esc(x.error)}</div></div>`;
+    const r = x.r;
+    const body = md(esc(r.answer)).replace(/\[([^\]]*#\d+[^\]]*)\]/g,
+      (m, inner) => "[" + inner.replace(/#(\d+)/g, '<a data-id="$1">#$1</a>') + "]");
+    const srcs = r.sources.map(s => `<div class="src" data-id="${s.id}">
+        ${s.image ? `<img class="thumb" loading="lazy" src="${img(s.id)}" alt="">` : `<div class="noimg">${t("textOnly")}</div>`}
+        <div style="margin-top:6px">#${s.id} · ${fmt(s.ts)}</div><div class="ellip">${app(s.app)} — ${esc(s.title)}</div></div>`).join("");
+    const total = r.sent.reduce((n, p) => n + p.text.length, 0);
+    const sent = r.sent.map(p => `${p.what}\n${p.text}`).join("\n\n");
+    return mine + `<div class="bot"><div class="meta" style="margin-bottom:6px">${esc(r.model || "")} · ${t("steps", r.steps)} · ${t("secs", r.s)}${r.points != null ? " · " + t("points", r.points) : ""}</div>
+      <div class="answer">${body || t("noAnswer")}</div>${srcs ? `<div class="srcs">${srcs}</div>` : ""}
+      <details class="sent"><summary>${t("sent", r.sent.length, total.toLocaleString())}</summary><pre>${esc(sent)}</pre></details></div>`;
+  }).join("");
+  const needSignIn = me && !me.signed_in && !me.own_key;
+  $("main").innerHTML = `<div class="chat">${turns || `<div class="empty">${t("askHello")}${needSignIn ? `<br><br><button class="btn dark" id="chatSignIn">${t("signIn")}</button>` : ""}</div>`}
+    ${pending ? `<div class="me">${esc(pending)}</div><div class="bot"><div class="answer"><span class="thinking">${t("thinking")}</span></div></div>` : ""}</div>`;
+  if ($("chatSignIn")) $("chatSignIn").onclick = openSignIn;
+  document.querySelectorAll(".answer a, .src").forEach(el => el.onclick = () => openViewer(+el.dataset.id));
+  window.scrollTo(0, document.body.scrollHeight);
+}
+async function ask(q) {
+  $("q").value = "";
+  const att = attachment; attachment = null; showAttached();
+  renderChat(q);
+  try {
+    const r = await api("/api/ask", { q, c: chatId, model: $("model").value || "auto", attach: att || undefined });
+    thread.push(r.error ? { q, att: att && att.name, error: r.error } : { q, att: att && att.name, r });
+  } catch (e) { thread.push({ q, error: e.message }); }
+  renderChat();
+  loadMe();
+}
+
+// ---- today: what you did, written for you (free, automatic) -------------------------------
+let todayDay = null;
+const tried = {};                       // days we already asked the AI for in this page visit
+async function showToday(d) {
+  const r = await api(`/api/today${d ? "?d=" + d : ""}`);
+  const f = r.facts, s = r.summary; todayDay = f.day;
+  const auto = r.can_write && f.activities.length && (!s || r.stale) && !tried[f.day];
+  renderToday(r, auto);
+  if (auto) {
+    tried[f.day] = true;
+    const w = await api(`/api/today/summary?d=${f.day}`).catch(e => ({ error: e.message }));
+    if (todayDay !== f.day || page !== "today") return;          // the user moved on
+    if (w.error) { r.err = w.error; renderToday(r, false); return; }
+    showToday(f.day);
+  }
+}
+function renderToday(r, writing) {
+  const f = r.facts, s = r.summary;
+  const by = {}; (s && s.activities || []).forEach(a => by[a.i] = a);
+  const wk = t("days")[new Date(f.day + "T00:00:00").getDay()];
+  const i = r.days.indexOf(f.day);
+  const acts = f.activities.map((a, k) => {
+    const tm = a.spans.slice(0, 3).map(([x, y]) => `${fmt(x, false)}–${fmt(y, false)}`).join("<br>");
+    const what = by[k] && by[k].what ? esc(by[k].what) : app(a.app);
+    return `<div class="card act"><div class="tm">${tm}</div><div style="min-width:0">
+      <div class="nm">${esc(by[k] && by[k].label || a.name)} <span class="meta">· ${mins(a.seconds)}</span></div>
+      <div class="wh">${what}</div>${a.cover ? `<div style="margin-top:6px"><a data-id="${a.cover}">${t("seeScreen")}</a></div>` : ""}</div></div>`;
+  }).join("");
+  const sumText = writing ? `<span class="thinking">${t("writingDay")}</span>` : s && s.summary ? md(esc(s.summary)) : "";
+  const isToday = f.day === iso(new Date());
+  const first = r.days[0] || f.day, last = iso(new Date());
+  $("main").innerHTML = `<div class="head"><div><div class="meta">${f.day} ${wk}${f.last_ts ? t("upTo", fmt(f.last_ts, false)) : ""}</div>
+      <h1>${t(isToday ? "youDid" : "thatDay")}</h1></div>
+      <div class="row"><button class="btn" id="tPrev" ${i > 0 || (i < 0 && r.days.length) ? "" : "disabled"}>${t("prevDay")}</button>
+        <button class="btn" id="tNext" ${i >= 0 && i < r.days.length - 1 ? "" : "disabled"}>${t("nextDay")}</button>
+        <label style="position:absolute;left:-9999px" for="tPick">${t("pickDay")}</label>
+        <input class="btn" type="date" id="tPick" value="${f.day}" min="${first}" max="${last}"></div></div>
+    ${r.err ? `<div class="card err" style="margin-bottom:14px">${esc(r.err)}</div>` : ""}
+    ${f.activities.length ? `<div class="card sum">${sumText}
+      <div class="chips" ${sumText ? "" : 'style="margin-top:0"'}><span class="chip">${t("atPC", mins(f.active_s))}</span>
+      ${f.files ? `<span class="chip">${t("nfiles", f.files)}</span>` : ""}${f.sites ? `<span class="chip">${t("sites", f.sites)}</span>` : ""}</div></div>` : ""}
+    <div class="cols"><section class="col-main"><h2>${t("byThing")}</h2>${acts || `<div class="empty">${t("nothingThatDay")}</div>`}
+      ${f.other_n ? `<div class="meta">${t("others", f.other_n, mins(f.other_s))}</div>` : ""}</section>
+      <aside class="col-side"><h2>${t("openLoops")}</h2><div id="loops" class="col-side" style="flex:none"></div></aside></div>`;
+  document.querySelectorAll(".act a").forEach(el => el.onclick = () => openViewer(+el.dataset.id));
+  loadLoops();
+  const prevDay = i > 0 ? r.days[i - 1] : r.days.filter(x => x < f.day).pop();
+  const nextDay = i >= 0 ? r.days[i + 1] : r.days.find(x => x > f.day);
+  $("tPrev").disabled = !prevDay; $("tNext").disabled = !nextDay;
+  $("tPrev").onclick = () => prevDay && showToday(prevDay).catch(showErr);
+  $("tNext").onclick = () => nextDay && showToday(nextDay).catch(showErr);
+  $("tPick").onchange = (e) => e.target.value && showToday(e.target.value).catch(showErr);
+}
+
+// "not wrapped up yet": one list across days. Open (yellow) -> done (green, with what
+// happened) -> after 3 days, or by hand, "Completed". Done can be detected automatically.
+let loopData = null, checking = false;
+async function loadLoops() {
+  loopData = await api("/api/loops").catch(() => null);
+  if (!loopData || !$("loops")) return;
+  renderLoops();
+  if (loopData.check_due && loopData.can_check && !checking) {
+    checking = true; renderLoops();
+    const r = await api("/api/loops/check", {}).catch(() => null);
+    checking = false;
+    if (r && r.open) loopData = r;
+    if ($("loops")) renderLoops();
+  }
+}
+const loopAct = (o, action, extra = {}) => api("/api/loops/update", { day: o.day, id: o.id, action, ...extra })
+  .then(x => { loopData = x; renderLoops(); }).catch(showErr);
+const ICON = {
+  done: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`,
+  edit: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>`,
+  del: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg>`,
+  box: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7h18v13H3zM3 7l2-3h14l2 3M9 12h6"/></svg>`,
+};
+function renderLoops(editing = null) {
+  const L = loopData, box = $("loops");
+  const all = [...L.open, ...L.done, ...L.archived];
+  const byKey = {}; all.forEach(o => byKey[o.day + "/" + o.id] = o);
+  const key = (o) => `${o.day}/${o.id}`;
+  const from = (o) => o.day !== iso(new Date()) ? `<span class="small"> · ${t("fromDay", o.day.slice(5))}</span>` : "";
+  const editor = (o) => `<div class="loop">
+      <label class="small" for="lw">${t("who")}</label><input id="lw" value="${esc(o.who)}">
+      <label class="small" for="lt">${t("what")}</label><textarea id="lt" rows="3">${esc(o.text)}</textarea>
+      <div class="row"><button class="btn dark" id="lSave">${t("save")}</button><button class="btn" id="lCancel">${t("cancel")}</button></div></div>`;
+  const openCard = (o) => editing === key(o) ? editor(o) : `<div class="loop"><div class="ops">
+      <button class="ico" data-a="done" data-k="${key(o)}" aria-label="${t("markDone")}" title="${t("markDone")}">${ICON.done}</button>
+      <button class="ico" data-a="edit" data-k="${key(o)}" aria-label="${t("edit")}" title="${t("edit")}">${ICON.edit}</button>
+      <button class="ico" data-a="delete" data-k="${key(o)}" aria-label="${t("del")}" title="${t("del")}">${ICON.del}</button></div>
+      <div style="padding-right:96px"><b>${esc(o.who || t("todo"))}</b>${from(o)}<br>${esc(o.text)}</div>
+      ${o.screen_id ? `<div style="margin-top:6px"><a data-id="${+o.screen_id}">${t("seeSource")}</a></div>` : ""}</div>`;
+  const doneCard = (o) => `<div class="loop done"><div class="ops">
+      <button class="ico" data-a="archive" data-k="${key(o)}" aria-label="${t("toCompleted")}" title="${t("toCompleted")}">${ICON.box}</button></div>
+      <div style="padding-right:40px"><b>${ICON.done} ${esc(o.who || t("todo"))}</b>${from(o)}<br><s style="opacity:.7">${esc(o.text)}</s></div>
+      <div class="how">${o.evidence && o.evidence.what ? `${t("howDone")}${esc(o.evidence.what)}` : t(o.done_by === "you" ? "doneByYou" : "doneAuto")}
+        ${o.evidence && o.evidence.screen_id ? ` <a data-id="${+o.evidence.screen_id}">${t("seeSource")}</a>` : ""}
+        <div style="margin-top:4px"><button class="linkbtn" data-a="undo" data-k="${key(o)}">${t(o.done_by === "auto" ? "notDone" : "undo")}</button></div></div></div>`;
+  const oldCard = (o) => `<div class="loop old"><s>${esc(o.text)}</s>${o.who ? ` <span class="small">· ${esc(o.who)}</span>` : ""}
+      <span class="small"> · ${o.done_at ? fmt(o.done_at).slice(5, 10) : ""}</span>
+      <button class="linkbtn" style="margin-left:6px" data-a="unarchive" data-k="${key(o)}">${t("restore")}</button></div>`;
+  const adding = editing === "new";
+  box.innerHTML = (checking ? `<div class="small thinking">${t("checkingDone")}</div>` : "")
+    + L.open.map(openCard).join("") + L.done.map(doneCard).join("")
+    + (adding ? editor({ who: "", text: "" }) : `<button class="addloop" id="lAdd">+ ${t("addLoop")}</button>`)
+    + (!L.open.length && !L.done.length && !adding ? `<div class="meta">${t("noLoops")}</div>` : "")
+    + (L.archived.length ? `<details style="margin-top:6px"><summary class="meta" style="cursor:pointer">${t("completed", L.archived.length)}</summary>
+        <div class="col-side" style="margin-top:8px">${L.archived.map(oldCard).join("")}</div></details>` : "");
+  box.querySelectorAll("a[data-id]").forEach(el => el.onclick = () => openViewer(+el.dataset.id));
+  box.querySelectorAll("[data-a]").forEach(el => el.onclick = () => {
+    const o = byKey[el.dataset.k], a = el.dataset.a;
+    if (a === "edit") return renderLoops(el.dataset.k);
+    loopAct(o, a);
+  });
+  if ($("lAdd")) $("lAdd").onclick = () => renderLoops("new");
+  if ($("lSave")) {
+    $("lt").focus();
+    $("lCancel").onclick = () => renderLoops();
+    $("lSave").onclick = () => {
+      if (!$("lt").value.trim()) return renderLoops();
+      if (adding) api("/api/loops/update", { day: iso(new Date()), id: "", action: "add", who: $("lw").value, text: $("lt").value })
+        .then(x => { loopData = x; renderLoops(); }).catch(showErr);
+      else loopAct(byKey[editing], "edit", { who: $("lw").value, text: $("lt").value });
+    };
+  }
+}
+
+// ---- week: where the time went + a weekly report (free, automatic) --------------------------
+const COLORS = ["#0F5F59", "#C98A1B", "#4D6FAE", "#9DB8D6", "#A55A1C", "#6E6D66"];
+const INK = ["#fff", "#1d1d1b", "#fff", "#1d1d1b", "#fff", "#fff"];
+const MIN_BLOCK = 900;            // seconds: shorter things are pooled into one "+ N more" block
+let weekDay = null;
+const triedWeek = {};
+async function showWeek(d, rewrite = false) {
+  const w = await api(`/api/week${d ? "?d=" + d : ""}`);
+  weekDay = w.monday;
+  const has = w.days.some(x => x.activities.length);
+  const auto = rewrite || (w.can_write && has && (!w.report || w.stale) && !triedWeek[w.monday]);
+  renderWeek(w, auto);
+  if (auto) {
+    triedWeek[w.monday] = true;
+    const r = await api(`/api/week/report?d=${w.monday}`).catch(e => ({ error: e.message }));
+    if (weekDay !== w.monday || page !== "week") return;
+    if (r.error) { w.err = r.error; renderWeek(w, false); return; }
+    showWeek(w.monday);
+  }
+}
+function renderWeek(w, writing) {
+  const color = {}; w.top.forEach((n, k) => color[n] = k);
+  const max = Math.max(3600, ...w.days.map(x => x.active_s));
+  const H = 320;
+  const cols = w.days.map(x => {
+    // big things get their own block; the rest share one "+ N more" block (always readable)
+    const big = x.activities.filter(a => a.seconds >= MIN_BLOCK);
+    const small = x.activities.filter(a => a.seconds < MIN_BLOCK);
+    const restS = Math.max(0, x.active_s - big.reduce((n, a) => n + a.seconds, 0));
+    const px = (sec) => Math.max(24, Math.round((H - 10) * sec / max));
+    const blocks = big.map(a => {
+      const c = color[a.name];
+      const bg = c === undefined ? "var(--line)" : COLORS[c], fg = c === undefined ? "var(--ink)" : INK[c];
+      return `<button class="wblk" data-id="${a.cover || ""}" title="${esc(a.name)} · ${mins(a.seconds)}"
+        style="height:${px(a.seconds)}px;background:${bg};color:${fg}">${esc(a.name)}</button>`;
+    });
+    if (restS >= 60 || small.length)
+      blocks.push(`<button class="wblk other" data-day="${x.day}" title="${esc(small.map(a => a.name).join("\n"))}"
+        style="height:${px(restS)}px">${t("more", Math.max(0, (x.n || 0) - big.length) || "")} · ${mins(restS)}</button>`);
+    const dd = new Date(x.day + "T00:00:00");
+    return `<div style="display:flex;flex-direction:column;gap:4px;min-width:0">
+      <button class="wdayh" data-day="${x.day}">${t("days")[dd.getDay()]} ${x.day.slice(5)}</button>
+      <div class="wcol" style="height:auto;min-height:${H}px">${blocks.reverse().join("")}</div>
+      <div class="meta" style="font-size:12px">${x.active_s ? mins(x.active_s) : ""}</div></div>`;
+  }).join("");
+  const legend = w.top.map((n, k) => `<span title="${esc(n)}"><i class="sw" style="background:${COLORS[k]}"></i><b>${esc(n)}</b>&nbsp;· ${mins(w.top_s[n])}</span>`).join("");
+  const rep = w.report;
+  const report = writing ? `<span class="thinking">${t("writingWeek")}</span>`
+    : rep ? `<b>${t("done")}</b>\n${rep.done.map(x => "· " + esc(x)).join("\n")}${rep.next.length ? `\n\n<b>${t("next")}</b>\n${rep.next.map(x => "· " + esc(x)).join("\n")}` : ""}` : "";
+  const shift = (n) => { const x = new Date(w.monday + "T00:00:00"); x.setDate(x.getDate() + n); return iso(x); };
+  $("main").innerHTML = `<div class="head"><div><div class="meta">${t("weekOf", w.monday, mins(w.active_s))}</div><h1>${t("weekTitle")}</h1></div>
+      <div class="row"><button class="btn" id="wPrev">${t("prevWeek")}</button><button class="btn" id="wNext">${t("nextWeek")}</button></div></div>
+    ${w.err ? `<div class="card err" style="margin-bottom:14px">${esc(w.err)}</div>` : ""}
+    <div class="cols"><section class="col-main card" style="gap:14px">
+        <div class="legend">${legend || t("noWeek")}</div><div class="wgrid">${cols}</div></section>
+      ${report ? `<aside class="col-side"><h2>${t("draft")}</h2><div class="card" style="white-space:pre-line;line-height:1.75;font-size:14px">${report}</div>
+        ${rep && !writing ? `<div class="row"><button class="btn" id="wCopy">${t("copy")}</button>
+        ${w.can_write ? `<button class="btn" id="wWrite">${t("rewriteWeek")}</button>` : ""}</div>` : ""}</aside>` : ""}</div>`;
+  document.querySelectorAll(".wblk[data-id]").forEach(el => el.onclick = () => el.dataset.id && openViewer(+el.dataset.id));
+  document.querySelectorAll("[data-day]").forEach(el => el.onclick = () => { setPage("today"); showToday(el.dataset.day).catch(showErr); });
+  $("wPrev").onclick = () => showWeek(shift(-7)).catch(showErr);
+  $("wNext").onclick = () => showWeek(shift(7)).catch(showErr);
+  if ($("wWrite")) $("wWrite").onclick = () => showWeek(w.monday, true).catch(showErr);
+  if ($("wCopy")) $("wCopy").onclick = () => navigator.clipboard.writeText(
+    [t("done"), ...rep.done.map(x => "· " + x), "", t("next"), ...rep.next.map(x => "· " + x)].join("\n"))
+    .then(() => { $("wCopy").textContent = t("copied"); });
+}
+
+// ---- timeline: pick a day and a time, jump straight there; quick hours on the right ------
+let currentDay = null;
+async function showDay(d, at) {
+  const r = await api(`/api/day${d ? "?d=" + d : ""}`);
+  currentDay = r.day;
+  const hours = [];
+  let html = "", hour = -1;
+  for (const s of r.sessions) {
+    const h = new Date(s.start * 1000).getHours();
+    if (h !== hour) { hour = h; hours.push(h); html += `<div class="hour" id="h-${h}">${pad(h)}:00</div>`; }
+    const span = fmt(s.end, false) !== fmt(s.start, false) ? `–${fmt(s.end, false)}` : "";
+    html += `<div class="sess" data-id="${s.cover || s.first}" data-ts="${s.start}"><span>${fmt(s.start, false)}${span}</span>
+      <span class="t2 ellip">${app(s.app)}</span><span class="ellip">${esc(s.title)}</span><span class="n meta"></span></div>`;
+  }
+  if (!r.sessions.length) html = `<div class="empty">${t("nothingOn", esc(r.day))}</div>`;
+  const i = r.days.indexOf(r.day);
+  $("main").innerHTML = `<div class="daybar">
+      <button class="btn" id="dPrev" aria-label="${t("prevDay")}">←</button>
+      <label style="position:absolute;left:-9999px" for="dPick">${t("pickDay")}</label>
+      <input class="btn" type="date" id="dPick" value="${r.day}" min="${r.days[0] || r.day}" max="${iso(new Date())}">
+      <button class="btn" id="dNext" aria-label="${t("nextDay")}">→</button>
+      <label style="position:absolute;left:-9999px" for="dHour">${t("pickTime")}</label>
+      <select class="btn" id="dHour"><option value="">${t("pickTime")}</option>
+        ${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${hours.includes(h) ? "" : "disabled"} ${String(at) === String(h) ? "selected" : ""}>${pad(h)}:00</option>`).join("")}</select></div>
+    <div class="tl"><div class="tl-main">${html}</div>
+      ${hours.length ? `<nav class="hours" aria-label="${t("quickHours")}">${hours.map(h => `<button data-h="${h}">${pad(h)}:00</button>`).join("")}</nav>` : ""}</div>`;
+  document.querySelectorAll(".sess").forEach(el => el.onclick = () => openViewer(+el.dataset.id));
+  document.querySelectorAll(".hours button").forEach(el => el.onclick = () => {
+    document.querySelectorAll(".hours button").forEach(b => b.classList.toggle("on", b === el));
+    $("h-" + el.dataset.h).scrollIntoView({ behavior: "smooth", block: "start" }); });
+  const prev = i > 0 ? r.days[i - 1] : r.days.filter(x => x < r.day).pop();
+  const next = i >= 0 ? r.days[i + 1] : r.days.find(x => x > r.day);
+  $("dPrev").disabled = !prev; $("dNext").disabled = !next;
+  $("dPrev").onclick = () => prev && showDay(prev).catch(showErr);
+  $("dNext").onclick = () => next && showDay(next).catch(showErr);
+  $("dPick").onchange = (e) => e.target.value && showDay(e.target.value, $("dHour").value).catch(showErr);
+  const go = (h) => {
+    if (h === "" || h == null || !$("h-" + h)) return;
+    document.querySelectorAll(".hours button").forEach(b => b.classList.toggle("on", b.dataset.h === String(h)));
+    $("h-" + h).scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  $("dHour").onchange = (e) => go(e.target.value);
+  if (at !== undefined && at !== "") setTimeout(() => go(at), 50);
+}
+
+// ---- account: avatar, menu, sign-in, settings -----------------------------------------------
+let me = null, settings = { lang: "en", model: "auto" };
+const short = (id) => String(id || "").replace(/^gemini-/, "");
+function planText(x) {
+  if (!x || !x.signed_in) return "";
+  if (x.plan !== "pro") return t("free");
+  if (x.why === "trial" && x.plan_until) return t("trial", fmt(x.plan_until).slice(0, 10));
+  return x.why === "comped" ? t("comped") : t("pro");
+}
+const GEAR = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>`;
+function renderAccount() {
+  const box = $("acct");
+  if (!me || !me.signed_in) {
+    const busy = me && me.login && me.login.running;
+    box.innerHTML = `<button class="signin" id="sIn" ${busy ? "disabled" : ""}>${t(busy ? "signingIn" : "signIn")}</button>
+      <button class="avatar plain" id="av" aria-label="${t("settings")}">${GEAR}</button>
+      <div class="menu" id="menu"><button id="mSet">${t("settings")}</button><button id="mHelp">${t("help")}</button></div>`;
+    $("sIn").onclick = openSignIn;
+  } else {
+    const used = me.points_used || 0, lim = me.points_limit || 1;
+    box.innerHTML = `<button class="avatar" id="av" aria-label="${t("account")}">${esc((me.user || "?")[0].toUpperCase())}</button>
+      <div class="menu" id="menu"><div class="who"><div style="font-weight:600;overflow-wrap:anywhere">${esc(me.user)}</div>
+        <div class="meta">${planText(me)}</div>
+        <div class="meta" style="margin-top:6px">${t(me.per === "month" ? "usedMonth" : "usedToday", used.toLocaleString(), lim.toLocaleString())}</div>
+        <div class="meter"><i style="width:${Math.min(100, 100 * used / lim)}%"></i></div></div>
+        <button id="mSet">${t("settings")}</button><button id="mHelp">${t("help")}</button><button id="mOut">${t("signOut")}</button></div>`;
+    $("mOut").onclick = async () => { await api("/api/logout", {}); $("menu").classList.remove("on"); loadMe(); };
+  }
+  $("av").onclick = (e) => { e.stopPropagation(); $("menu").classList.toggle("on"); };
+  $("mSet").onclick = () => { $("menu").classList.remove("on"); setPage(null); showSettings(); };
+  $("mHelp").onclick = () => { $("menu").classList.remove("on"); setPage(null); showHelp(); };
+}
+document.addEventListener("click", (e) => { const m = $("menu"); if (m && !m.contains(e.target)) m.classList.remove("on"); });
+const modelLabel = (m) => m.id === "auto" ? (m.simple ? t("autoHint", short(m.simple), short(m.hard)) : t("auto"))
+  : `${short(m.id)}${m.relative ? ` · ${m.relative}×` : ""}${m.locked ? t("locked") : ""}`;
+function fillModels() {
+  const sel = $("model"), keep = sel.value || settings.model || "auto";
+  const list = (me && me.models) || [{ id: "auto" }];
+  sel.innerHTML = list.map(m => `<option value="${esc(m.id)}" ${m.locked ? "disabled" : ""}>${esc(modelLabel(m))}</option>`).join("");
+  sel.value = list.some(m => m.id === keep && !m.locked) ? keep : "auto";
+}
+let polling = null;
+async function loadMe() {
+  try { me = await api("/api/me"); } catch (e) { me = null; }
+  renderAccount(); fillModels();
+  if (me && me.login && me.login.running && !polling) {
+    polling = setInterval(async () => {
+      try { me = await api("/api/me"); } catch (e) { return; }
+      if (!me.login.running) { clearInterval(polling); polling = null; if (me.login.error) alertBox(me.login.error); }
+      renderAccount(); fillModels();
+    }, 2000);
+  }
+}
+function openSignIn() {
+  $("modalBody").innerHTML = `<h1 style="font-size:20px">${t("signInTitle")}</h1><p style="line-height:1.7">${t("signInBody")}</p>
+    <div class="row" style="justify-content:flex-end"><button class="btn" id="mdNo">${t("cancel")}</button><button class="btn dark" id="mdGo">${t("cont")}</button></div>`;
+  $("modal").classList.add("on");
+  $("mdNo").onclick = () => $("modal").classList.remove("on");
+  $("mdGo").onclick = async () => { $("modal").classList.remove("on"); await api("/api/login", {}); loadMe(); };
+}
+function alertBox(text) {
+  $("modalBody").innerHTML = `<p style="line-height:1.7">${esc(text)}</p><div class="row" style="justify-content:flex-end"><button class="btn dark" id="mdOk">OK</button></div>`;
+  $("modal").classList.add("on"); $("mdOk").onclick = () => $("modal").classList.remove("on");
+}
+function showSettings(msg) {
+  const langs = [["en", "English"], ["zh-Hans", "简体中文"], ["zh-Hant", "繁體中文"]];
+  const models = (me && me.models) || [{ id: "auto" }];
+  $("main").innerHTML = `<div class="head"><h1>${t("settings")}</h1></div>
+    <div class="cols"><section class="col-main">
+      <div class="card"><h2>${t("lang")}</h2><div class="meta">${t("langNote")}</div>
+        ${langs.map(([k, name]) => `<label class="opt"><input type="radio" name="lang" value="${k}" ${LANG === k ? "checked" : ""}>${name}</label>`).join("")}</div>
+      <div class="card"><h2>${t("defaultModel")}</h2>
+        ${models.map(m => `<label class="opt"><input type="radio" name="dm" value="${esc(m.id)}" ${m.locked ? "disabled" : ""}
+          ${(settings.model || "auto") === m.id ? "checked" : ""}>${esc(modelLabel(m))}</label>`).join("")}
+        ${me && !me.signed_in && !me.own_key ? `<div class="meta" style="margin-top:8px">${t("aiOff")}</div>` : ""}</div>
+      <div class="meta" id="setMsg">${msg || ""}</div>
+      <div class="small" id="about" style="margin-top:8px"></div></section>
+      <aside class="col-side"><div class="card" id="sub"><h2>${t("subscription")}</h2>${subscriptionHtml()}</div>
+        <div class="card"><h2>${t("help")}</h2><button class="btn" id="toHelp">${t("helpOpen")}</button></div></aside></div>`;
+  $("toHelp").onclick = () => showHelp();
+  if (me && me.signed_in) api("/api/billing").then(b => { billing = b; if ($("sub")) $("sub").innerHTML = `<h2>${t("subscription")}</h2>${subscriptionHtml()}`; wireSub(); }).catch(() => {});
+  wireSub();
+  api("/api/stats").then(x => { if (x.first_ts && $("about"))
+    $("about").textContent = t("since", x.captures.toLocaleString(), fmt(x.first_ts).slice(0, 10)); }).catch(() => {});
+  document.querySelectorAll("input[name=lang]").forEach(el => el.onchange = async () => {
+    settings = await api("/api/settings", { lang: el.value }); LANG = settings.lang;
+    applyLang(); renderAccount(); fillModels(); showSettings(t("saved")); });
+  document.querySelectorAll("input[name=dm]").forEach(el => el.onchange = async () => {
+    settings = await api("/api/settings", { model: el.value }); $("model").value = el.value; $("setMsg").textContent = t("saved"); });
+}
+
+// subscription: plan, usage, renew / upgrade (payment links come from the server when ready)
+let billing = {};
+function subscriptionHtml() {
+  if (!me || !me.signed_in) return `<div class="meta">${t("subSignIn")}</div><div class="row" style="margin-top:10px"><button class="btn dark" id="subIn">${t("signIn")}</button></div>`;
+  const used = me.points_used || 0, lim = me.points_limit || 1;
+  const until = me.plan_until ? fmt(me.plan_until).slice(0, 10) : "";
+  const line = me.plan !== "pro" ? t("subFree") : me.why === "trial" ? t("subTrial", until)
+    : me.why === "comped" ? t("subComped") : until ? t("subRenews", until) : t("subActive");
+  const upgrade = me.plan !== "pro" || me.why === "trial";
+  const link = upgrade ? billing.checkout : billing.portal;
+  return `<div style="font-weight:600">${planText(me)}${billing.price && upgrade ? ` <span class="meta">· ${esc(billing.price)}</span>` : ""}</div>
+    <div class="meta">${line}</div>
+    <div class="meta" style="margin-top:8px">${t(me.per === "month" ? "usedMonth" : "usedToday", used.toLocaleString(), lim.toLocaleString())}</div>
+    <div class="meter"><i style="width:${Math.min(100, 100 * used / lim)}%"></i></div>
+    ${me.why === "comped" ? "" : `<div class="row" style="margin-top:12px"><button class="btn dark" id="subGo" ${link ? "" : "disabled"}>${t(upgrade ? "upgrade" : "manage")}</button></div>
+    ${link ? "" : `<div class="small" style="margin-top:6px">${t("payLater")}</div>`}`}`;
+}
+function wireSub() {
+  if ($("subIn")) $("subIn").onclick = openSignIn;
+  if ($("subGo")) $("subGo").onclick = () => {
+    const upgrade = me.plan !== "pro" || me.why === "trial";
+    const link = upgrade ? billing.checkout : billing.portal;
+    if (link) window.open(link, "_blank", "noopener");
+  };
+}
+
+// ---- help center: answers + feedback --------------------------------------------------------
+function showHelp(done) {
+  const faq = ["faq1", "faq2", "faq3", "faq4", "faq5"].map(k =>
+    `<details class="opt" style="display:block"><summary style="cursor:pointer;font-weight:600">${t(k + "q")}</summary><p style="margin:8px 0 0;line-height:1.7">${t(k + "a")}</p></details>`).join("");
+  let rating = 0;
+  $("main").innerHTML = `<div class="head"><h1>${t("help")}</h1></div>
+    <div class="cols"><section class="col-main"><div class="card"><h2>${t("faq")}</h2>${faq}</div></section>
+      <aside class="col-side"><div class="card" id="fb"><h2>${t("feedback")}</h2>
+        ${done ? `<p>${t("thanks")}</p>` : `<div class="meta">${t("fbNote")}</div>
+        <div class="row" role="group" aria-label="${t("rate")}" style="margin:10px 0">${[1, 2, 3, 4, 5].map(n =>
+          `<button class="btn star" data-n="${n}" aria-label="${n}">★</button>`).join("")}</div>
+        <label class="small" for="fbTopic">${t("topic")}</label>
+        <select class="btn" id="fbTopic" style="width:100%;margin-bottom:8px"><option value="bug">${t("tBug")}</option><option value="idea">${t("tIdea")}</option><option value="other">${t("tOther")}</option></select>
+        <label class="small" for="fbText">${t("fbText")}</label>
+        <textarea id="fbText" rows="5" style="width:100%;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--panel);margin-bottom:8px"></textarea>
+        <label class="small" for="fbContact">${t("fbContact")}</label>
+        <input id="fbContact" class="btn" style="width:100%;margin-bottom:10px" value="${esc(me && me.user || "")}">
+        <button class="btn dark" id="fbSend">${t("send")}</button><div class="small err" id="fbErr"></div>`}</div></aside></div>`;
+  if (done) return;
+  document.querySelectorAll(".star").forEach(b => b.onclick = () => { rating = +b.dataset.n;
+    document.querySelectorAll(".star").forEach(x => x.style.color = +x.dataset.n <= rating ? "#C98A1B" : ""); });
+  $("fbSend").onclick = async () => {
+    $("fbSend").disabled = true;
+    const r = await api("/api/feedback", { rating: rating || null, topic: $("fbTopic").value, text: $("fbText").value,
+      contact: $("fbContact").value }).catch(e => ({ error: e.message }));
+    if (r.error) { $("fbErr").textContent = r.error; $("fbSend").disabled = false; } else showHelp(true);
+  };
+}
+
+// ---- crash reports: kept on this PC; sent only if the user says so --------------------------
+async function checkCrashes() {
+  const r = await api("/api/crashes").catch(() => ({ reports: [] }));
+  if (!r.reports.length) return;
+  const ids = r.reports.map(x => x.id);
+  const preview = JSON.stringify(r.reports.map(({ id, ...x }) => x), null, 1);
+  $("modalBody").innerHTML = `<h1 style="font-size:20px">${t("crashTitle")}</h1><p style="line-height:1.7">${t("crashBody", r.reports.length)}</p>
+    <details><summary class="meta" style="cursor:pointer">${t("crashSee")}</summary><pre style="max-height:220px;margin-top:6px">${esc(preview)}</pre></details>
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="crNo">${t("dontSend")}</button><button class="btn dark" id="crYes">${t("send")}</button></div>
+    <div class="small err" id="crErr"></div>`;
+  $("modal").classList.add("on");
+  $("crNo").onclick = async () => { await api("/api/crashes/dismiss", { ids }); $("modal").classList.remove("on"); };
+  $("crYes").onclick = async () => { $("crYes").disabled = true;
+    const x = await api("/api/crashes/send", { ids }).catch(e => ({ error: e.message }));
+    if (x.error) { $("crErr").textContent = x.error; $("crYes").disabled = false; } else $("modal").classList.remove("on"); };
+}
+
+// ---- viewer: one screenshot, step through time with ← → -------------------------------------
+let cur = null;
+async function openViewer(id) {
+  const c = await api(`/api/capture/${id}`);
+  cur = c;
+  $("viewer").classList.add("on");
+  $("vWhere").textContent = `${(c.app || "").replace(/\.exe$/i, "")} — ${c.title || ""}`;
+  $("vWhen").textContent = fmt(c.ts) + (c.image === "key" ? t("keyCopy") : "");
+  $("vImg").innerHTML = c.image ? `<img src="${img(c.id)}" alt="">` : `<div class="msg">${t("removed")}</div>`;
+  $("vPre").textContent = c.text || t("noText");
+  $("vPrev").disabled = !c.prev; $("vNext").disabled = !c.next;
+}
+const closeViewer = () => { $("viewer").classList.remove("on"); cur = null; };
+$("vClose").onclick = closeViewer;
+$("vPrev").onclick = () => cur && cur.prev && openViewer(cur.prev);
+$("vNext").onclick = () => cur && cur.next && openViewer(cur.next);
+$("vText").onclick = () => $("vBody").classList.toggle("text");
+document.addEventListener("keydown", (e) => {
+  if (!cur) return;
+  if (e.key === "Escape") closeViewer();
+  if (e.key === "ArrowLeft" && cur.prev) openViewer(cur.prev);
+  if (e.key === "ArrowRight" && cur.next) openViewer(cur.next);
+  if (e.key.toLowerCase() === "t") $("vBody").classList.toggle("text");
+});
+
+// ---- start ----------------------------------------------------------------------------------
+(async () => {
+  try { settings = await api("/api/settings"); LANG = settings.lang || "en"; } catch (e) { /* stay English */ }
+  applyLang();
+  loadMe();
+  showToday(null).catch(showErr);
+  checkCrashes();
+})();
+</script>
+</body>
+</html>

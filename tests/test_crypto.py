@@ -4,9 +4,9 @@ import os
 import pytest
 from PIL import Image
 
-from screenmemory.crypto import (decrypt_bytes, encrypt_bytes, is_plain_sqlite, load_key,
+from deskmemory.crypto import (decrypt_bytes, encrypt_bytes, is_plain_sqlite, load_key,
                                  open_image, subkey, write_encrypted)
-from screenmemory.store import Store
+from deskmemory.store import Store
 
 KEY = bytes(range(32))
 
@@ -76,7 +76,7 @@ def test_migration_keeps_everything(tmp_path):
     s.conn.close()
     db.unlink()
     import sqlite3
-    from screenmemory import store as store_mod
+    from deskmemory import store as store_mod
     conn = sqlite3.connect(db)
     conn.executescript(store_mod.SCHEMA)
     conn.close()

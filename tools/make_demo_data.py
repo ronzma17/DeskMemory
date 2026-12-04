@@ -1,8 +1,8 @@
 """Make a FAKE memory to test questions and record the demo (no real data at all).
 
-    python tools/make_demo_data.py                   # -> %TEMP%\\screenmemory-demo
-    $env:SCREENMEMORY_HOME = "$env:TEMP\\screenmemory-demo"
-    python -m screenmemory ui                        # now everything uses the fake memory
+    python tools/make_demo_data.py                   # -> %TEMP%\\deskmemory-demo
+    $env:DESKMEMORY_HOME = "$env:TEMP\\deskmemory-demo"
+    python -m deskmemory ui                        # now everything uses the fake memory
 
 Three made-up working days at a made-up forwarder: Outlook, a carrier's tracking
 page, Excel. Every company, person and number is invented. A few cases are hidden
@@ -117,13 +117,13 @@ def render(title: str, lines: list[str]) -> bytes:
 
 
 def main() -> int:
-    target = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(tempfile.gettempdir()) / "screenmemory-demo"
+    target = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(tempfile.gettempdir()) / "deskmemory-demo"
     if (target / "screenmemory.db").exists():
         print(f"{target} already exists; delete it first to make a fresh one.")
         return 1
-    os.environ["SCREENMEMORY_HOME"] = str(target)
-    from screenmemory.crypto import load_key, write_encrypted
-    from screenmemory.store import Store
+    os.environ["DESKMEMORY_HOME"] = str(target)
+    from deskmemory.crypto import load_key, write_encrypted
+    from deskmemory.store import Store
     key = load_key(target)
     store = Store(target / "screenmemory.db")
     n = 0
@@ -147,9 +147,9 @@ def main() -> int:
     store.close()
     print(f"Made {n} fake screens over 3 days in {target}")
     print("Use it in THIS PowerShell window:")
-    print(f'  $env:SCREENMEMORY_HOME = "{target}"')
-    print("  python -m screenmemory ui")
-    print("Back to your real memory:  Remove-Item Env:SCREENMEMORY_HOME")
+    print(f'  $env:DESKMEMORY_HOME = "{target}"')
+    print("  python -m deskmemory ui")
+    print("Back to your real memory:  Remove-Item Env:DESKMEMORY_HOME")
     return 0
 
 

@@ -2,8 +2,8 @@ import os
 import time
 from pathlib import Path
 
-from screenmemory.files import Coalescer, FileEvent, FileWatcher, is_ignored, snapshot
-from screenmemory.store import Store
+from deskmemory.files import Coalescer, FileEvent, FileWatcher, is_ignored, snapshot
+from deskmemory.store import Store
 
 D = os.path.join("C:", "Users", "ron", "Downloads")
 B = os.path.join("D:", "Work", "Booking")

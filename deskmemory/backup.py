@@ -28,7 +28,7 @@ from pathlib import Path
 from .crypto import KEY_FILE, _protect, decrypt_bytes, encrypt_bytes
 
 RECOVERY_FILE = "key.recovery"
-_MAGIC = b"SMr1"   # "ScreenMemory recovery, version 1"
+_MAGIC = b"SMr1"   # "DeskMemory recovery, version 1"
 # Crockford's base32: no I, L, O, U, so nothing can be misread (0/O, 1/I/l).
 ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 GROUPS, GROUP_LEN = 5, 4
@@ -63,7 +63,7 @@ def unwrap_key(blob: bytes, code: str) -> bytes:
     from cryptography.exceptions import InvalidTag
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     if not blob.startswith(_MAGIC):
-        raise ValueError("not a ScreenMemory recovery file")
+        raise ValueError("not a DeskMemory recovery file")
     salt, nonce, ct = blob[4:20], blob[20:32], blob[32:]
     try:
         return AESGCM(_code_key(code, salt)).decrypt(nonce, ct, _MAGIC)
@@ -121,7 +121,7 @@ def export_all(data_dir: Path, db_path: Path, master: bytes, out: Path, *,
       ones (keeps a daily cloud backup a few hundred MB instead of 1-2 GB).
     """
     if with_recovery and not has_recovery(data_dir):
-        raise RuntimeError("Set up a recovery code first: python -m screenmemory recovery")
+        raise RuntimeError("Set up a recovery code first: python -m deskmemory recovery")
     snap = data_dir / "export-snapshot.db.tmp"
     snapshot_db(db_path, master, snap)
     shots = sorted((data_dir / "shots").rglob("*.enc")) if (data_dir / "shots").exists() else []
@@ -131,7 +131,7 @@ def export_all(data_dir: Path, db_path: Path, master: bytes, out: Path, *,
     tmp = out.with_name(out.name + ".tmp")
     # ZIP_STORED: no compression. Encrypted data looks random, so it can't shrink anyway.
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
-        z.writestr("FORMAT", "ScreenMemory export v1\n")
+        z.writestr("FORMAT", "DeskMemory export v1\n")
         if with_recovery:
             z.write(data_dir / RECOVERY_FILE, RECOVERY_FILE)
         z.write(snap, "screenmemory.db")
@@ -146,7 +146,7 @@ def export_all(data_dir: Path, db_path: Path, master: bytes, out: Path, *,
 
 
 # ---- automatic backups -------------------------------------------------------------------
-AUTO_PREFIX = "ScreenMemory-auto-"
+AUTO_PREFIX = "DeskMemory-auto-"
 LAST_BACKUP = "last_auto_backup"   # meta key: unix time of the last automatic backup
 
 
@@ -178,8 +178,8 @@ def auto_backup(store, data_dir: Path, db_path: Path, s, now: float | None = Non
 
 def read_export_key(archive: Path, code: str) -> bytes:
     with zipfile.ZipFile(archive) as z:
-        if not z.read("FORMAT").startswith(b"ScreenMemory export v1"):
-            raise ValueError("not a ScreenMemory export file")
+        if not z.read("FORMAT").startswith(b"DeskMemory export v1"):
+            raise ValueError("not a DeskMemory export file")
         return unwrap_key(z.read(RECOVERY_FILE), code)
 
 

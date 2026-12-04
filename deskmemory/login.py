@@ -1,6 +1,6 @@
-"""Sign in with Google, to use the ScreenMemory relay without any key (week 5, step 4).
+"""Sign in with Google, to use the DeskMemory relay without any key (week 5, step 4).
 
-    python -m screenmemory ai login https://relay.example.com
+    python -m deskmemory ai login https://relay.example.com
 
 What happens (the standard way for desktop apps, "OAuth for installed apps"):
 
@@ -20,7 +20,7 @@ Two protections from the standard:
 * state: a random value we check on the way back, so a page can't feed us a
   code we never asked for.
 We ask for "openid email" (your address) and, for convenient mode, "drive.appdata":
-ONE hidden folder that only ScreenMemory can see in your Google Drive, for backups.
+ONE hidden folder that only DeskMemory can see in your Google Drive, for backups.
 Nothing else in your Drive, Gmail, Photos... is reachable with it.
 """
 from __future__ import annotations
@@ -81,7 +81,7 @@ def wait_for_code(port_holder: list, state: str, timeout: float = 180) -> str:
             result.update(code=q.get("code", [""])[0] if ok else "",
                           error=q.get("error", [""])[0] or ("" if ok else "state mismatch"))
             page = ("<h2>Signed in. You can close this tab.</h2>" if ok
-                    else "<h2>Sign-in failed. Go back to ScreenMemory.</h2>")
+                    else "<h2>Sign-in failed. Go back to DeskMemory.</h2>")
             body = f"<!doctype html><meta charset=utf-8><body style='font-family:sans-serif'>{page}".encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")

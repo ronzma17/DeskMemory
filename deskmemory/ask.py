@@ -36,7 +36,14 @@ from .redact import redact
 AI_KEY_FILE = "ai_key.dpapi"
 MAX_STEPS = 8            # tool rounds before we stop the AI from searching forever
 MAX_SECONDS = 120        # a whole question: give up (with what we have) after 2 minutes
-MAX_RESULT_CHARS = 6000  # per tool result: keeps each question cheap and small
+MAX_RESULT_CHARS = 4000  # per tool result (was 6000 until 11-27)
+SEARCH_RESULTS = 10      # sightings per search (was 15)
+SEARCH_CONTEXT = 3       # of those, how many get nearby lines (was 5)
+SCREEN_PAGE = 2500       # read_screen gives a screen in pages of this many characters
+# Why smaller (11-27): every step re-sends ALL earlier results, so each extra character
+# is paid for again at every later step. One question on 3.8 Flash took 140,568 input
+# tokens. Smaller results up front are cheaper AND keep the cache working (unlike
+# shortening old results later, which changes the start of what we send).
 
 SYSTEM = """You answer questions about what the user saw on their own computer screen,
 which files they handled and which web pages they visited. You can only know what the
@@ -56,8 +63,10 @@ How to search well:
 - "How many": count DISTINCT identifiers in the results (one container seen on 30
   screens is one container); `total` says how many sightings there were in all.
 - Avoid one-character or very common searches (e.g. "柜", "the"): they match everything.
-- Each result has the matching line and nearby lines ("context"). If the answer still
-  isn't clear, read_screen the best results before answering.
+- Each result has the matching line; the best few also have nearby lines ("context").
+  If that isn't enough, read_screen with `query` (only the lines you need) before
+  reading a whole screen part by part. Every character you read is paid for again at
+  every later step, so read narrowly and stop as soon as you can answer.
 - Stop when you can answer; say clearly if you found nothing.
 
 How to answer:
@@ -82,9 +91,14 @@ TOOLS = [
          "until": {"type": "string", "description": "optional last day (inclusive), YYYY-MM-DD"}},
          "required": ["query"]}},
     {"name": "read_screen",
-     "description": "All text read from one screen (by id from search_screen), plus its time and window.",
-     "parameters": {"type": "object", "properties": {"id": {"type": "integer"}},
-                    "required": ["id"]}},
+     "description": "Text read from one screen (id from search_screen), plus its time and "
+                    "window. Give `query` to get only the lines around a word (cheapest); "
+                    "without it you get the screen in parts: `part` 1, 2, ...",
+     "parameters": {"type": "object", "properties": {
+         "id": {"type": "integer"},
+         "query": {"type": "string", "description": "optional: only lines near this text"},
+         "part": {"type": "integer", "description": "optional: which part, 1 = start"}},
+         "required": ["id"]}},
     {"name": "search_web",
      "description": "Find pages in the user's browser history by title, site or address.",
      "parameters": {"type": "object", "properties": {"query": {"type": "string"}},
@@ -257,19 +271,22 @@ class RelayProvider(GeminiProvider):
                 msg = d.get("detail") or (d.get("error") or {}).get("message") or ""
             except ValueError:
                 msg = ""
-            hint = {401: "sign in again", 429: "today's free questions are used up",
+            hint = {401: "sign in again", 429: "points used up", 402: "needs Pro",
                     413: "question too large"}.get(e.code, "")
             raise ProviderError(f"Relay {e.code} ({hint}): {str(msg)[:200]}", e.code) from None
         except urllib.error.URLError as e:
-            raise ProviderError(f"can't reach the ScreenMemory server: {e.reason}") from None
+            raise ProviderError(f"can't reach the DeskMemory server: {e.reason}") from None
         except (TimeoutError, OSError) as e:
             raise ProviderError(f"the server didn't answer within {self.timeout:.0f} s ({e})",
                                 504) from None
 
     def _generate(self, body: dict) -> dict:
-        r = self._post(f"{self.url}/v1/step", dict(body, model=self.model))
+        extra = {"purpose": self.purpose} if getattr(self, "purpose", "") else {}
+        r = self._post(f"{self.url}/v1/step", dict(body, model=self.model, **extra))
         self.model = r.get("model", self.model)
-        self.usage = (r.get("used_today"), r.get("daily_limit"))
+        self.usage = (r.get("points_used", r.get("used_today")),
+                      r.get("points_limit", r.get("daily_limit")))
+        self.spent = getattr(self, "spent", 0) + int(r.get("points") or 0)   # this session
         return r["response"]
 
     def list_models(self) -> list[str]:
@@ -301,6 +318,7 @@ class Answer:
     sources: list[int] = field(default_factory=list)       # screen ids cited as [#id]
     sent: list[dict] = field(default_factory=list)         # what left this computer
     steps: int = 0
+    model: str = ""                                        # which model answered
 
 
 DATE_RULE = re.compile(r"- Questions about a time.*?Say the date range you used in the answer.\n",
@@ -316,12 +334,26 @@ def _day(text, end: bool = False) -> float | None:
     return d.timestamp() + (86400 if end else 0)
 
 
+HISTORY_TURNS = 3       # earlier questions + answers sent along with a follow-up
+HISTORY_CHARS = 1500    # of each earlier answer
+
+CLASSIFY = """Sort a question about the user's own computer history into one word.
+SIMPLE: about one thing - an ID, a name, a file, a site, one email, "is X there", "when".
+HARD: needs looking across many screens - summaries ("what did I work on"), comparisons,
+lists over a period, "how many", "biggest", reasons.
+Reply with exactly SIMPLE or HARD."""
+
+
 class Asker:
-    def __init__(self, store, provider, on_progress=None, dates: bool = True):
+    def __init__(self, store, provider, on_progress=None, dates: bool = True,
+                 auto: dict | None = None):
         """on_progress(text): called as things happen, so a waiting person sees
         what's going on instead of a frozen window. dates=False: the search tool
         has no date range (the 11-25 baseline, for tools/ask_eval.py)."""
         self.store, self.provider, self.dates = store, provider, dates
+        # auto = {"simple": cheap model, "hard": better model}: a cheap model first
+        # sorts the question (a few hundred tokens), then the right model answers.
+        self.auto = auto
         self.tools = TOOLS
         if not dates:
             self.tools = json.loads(json.dumps(TOOLS))
@@ -344,7 +376,7 @@ class Asker:
                          if self.dates and args.get("until") else None)
                 hits = self.store.search(q, limit=200, since=since, until=until)
                 total = len(hits)
-                hits = hits[:15]
+                hits = hits[:SEARCH_RESULTS]
                 if not hits:
                     when = " in that date range" if since or until else ""
                     return {"results": [], "hint": f"nothing contains '{q}'{when}. Try other"
@@ -353,8 +385,8 @@ class Asker:
                 for i, h in enumerate(hits):
                     r = {"id": h.id, "time": _t(h.ts), "program": h.app,
                          "window": h.window_title, "seen_on_screens": h.frames,
-                         "line": h.snippet.replace("\n", " ")[:300]}
-                    if i < 5:  # the best few: a little of the screen around the match
+                         "line": h.snippet.replace("\n", " ")[:240]}
+                    if i < SEARCH_CONTEXT:  # the best few: a little of the screen around the match
                         r["context"] = _context(self.store.capture_text(h.id), q)
                     out.append(r)
                 more = {"total": total, "showing": len(out)} if total > len(out) else {}
@@ -365,8 +397,22 @@ class Asker:
                     "SELECT ts, app, window_title FROM captures WHERE id = ?", (cid,)).fetchone()
                 if not row:
                     return {"error": f"no screen #{cid}"}
-                return {"id": cid, "time": _t(row[0]), "program": row[1], "window": row[2],
-                        "text": self.store.capture_text(cid)}
+                head = {"id": cid, "time": _t(row[0]), "program": row[1], "window": row[2]}
+                text = self.store.capture_text(cid)
+                q = str(args.get("query") or "").strip()
+                if q:
+                    near = _around(text, q)
+                    if near:
+                        return {**head, "lines_near": q, "text": near}
+                    head["note"] = f"'{q}' isn't on this screen; here is its start"
+                try:
+                    part = max(1, int(args.get("part") or 1))
+                except (TypeError, ValueError):
+                    part = 1
+                chunk = text[(part - 1) * SCREEN_PAGE: part * SCREEN_PAGE]
+                parts = max(1, -(-len(text) // SCREEN_PAGE))
+                more = {"part": part, "of_parts": parts} if parts > 1 else {}
+                return {**head, **more, "text": chunk}
             if name == "search_web":
                 return {"results": [{"title": w.title, "site": w.domain, "url": w.url,
                                      "last_visit": _t(w.last_ts), "visits": w.visits}
@@ -381,7 +427,11 @@ class Asker:
             if lock:
                 lock.release()
 
-    def ask(self, question: str, today: str | None = None) -> Answer:
+    def ask(self, question: str, today: str | None = None,
+            history: list[tuple[str, str]] | None = None) -> Answer:
+        """history: earlier (question, answer) pairs of this conversation, oldest first,
+        so "and the second one?" makes sense. Only their TEXT goes along (not the old
+        search results): a follow-up costs little more than a new question."""
         import time
         started = time.monotonic()
         today = today or datetime.now().strftime("%Y-%m-%d %A")
@@ -389,9 +439,30 @@ class Asker:
         if not self.dates:
             system = DATE_RULE.sub("", system)
         q = redact(question)[0]
-        contents = [{"role": "user", "parts": [{"text": q}]}]
+        contents = []
         ans = Answer(text="")
+        for old_q, old_a in (history or [])[-HISTORY_TURNS:]:
+            oq, oa = redact(old_q)[0], redact(old_a)[0][:HISTORY_CHARS]
+            contents += [{"role": "user", "parts": [{"text": oq}]},
+                         {"role": "model", "parts": [{"text": oa}]}]
+            ans.sent.append({"what": "earlier in this chat", "text": f"Q: {oq}\nA: {oa}"})
+        contents.append({"role": "user", "parts": [{"text": q}]})
         ans.sent.append({"what": "question", "text": q})
+        if self.auto:
+            self.provider.model = self.auto["simple"]
+            kind = "SIMPLE"
+            try:
+                prev = f"(follow-up to: {redact(history[-1][0])[0]})\n" if history else ""
+                r = self.provider.step(CLASSIFY, [{"role": "user", "parts": [{"text": prev + q}]}],
+                                       None, retries=1)
+                kind = "HARD" if "HARD" in "".join(
+                    p.get("text", "") for p in r.get("parts", []) if not p.get("thought")
+                ).upper() else "SIMPLE"
+            except ProviderError:
+                pass                                    # can't sort: the cheap one tries
+            self.provider.model = self.auto["hard" if kind == "HARD" else "simple"]
+            self.say(f"auto: {kind.lower()} question -> {self.provider.model}")
+        ans.model = getattr(self.provider, "model", "")
         for step in range(1, MAX_STEPS + 1):
             ans.steps = step
             if time.monotonic() - started > MAX_SECONDS:
@@ -447,6 +518,22 @@ def _context(text: str, query: str, around: int = 2, limit: int = 500) -> str:
         if q in line.lower():
             return "\n".join(lines[max(0, i - around):i + around + 1])[:limit]
     return "\n".join(lines[:2 * around + 1])[:limit]
+
+
+def _around(text: str, query: str, around: int = 3, limit: int = SCREEN_PAGE) -> str:
+    """Every line containing `query` (case ignored) with `around` lines either side,
+    overlapping stretches merged, '...' between them."""
+    lines = text.splitlines()
+    q = query.lower()
+    keep = sorted({j for i, ln in enumerate(lines) if q in ln.lower()
+                   for j in range(max(0, i - around), min(len(lines), i + around + 1))})
+    out, last = [], None
+    for j in keep:
+        if last is not None and j != last + 1:
+            out.append("...")
+        out.append(lines[j])
+        last = j
+    return "\n".join(out)[:limit]
 
 
 def _t(ts: float) -> str:

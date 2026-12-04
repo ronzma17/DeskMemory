@@ -1,9 +1,9 @@
 from PIL import Image
 
-from screenmemory.browser import clean_url
-from screenmemory.redact import (entropy, find_sensitive, join_words, luhn_ok, redact,
+from deskmemory.browser import clean_url
+from deskmemory.redact import (entropy, find_sensitive, join_words, luhn_ok, redact,
                                  sensitive_boxes)
-from screenmemory.store import Store
+from deskmemory.store import Store
 
 
 # ---- what gets caught ------------------------------------------------------------------
@@ -101,13 +101,13 @@ def test_true_hit_on_real_data_still_caught():
 
 
 def test_switch_rate_separates_keys_from_words():
-    from screenmemory.redact import switch_rate
+    from deskmemory.redact import switch_rate
     assert switch_rate("Xq7Lp2RzK9mW4vB8nT3cY6hJ") > 0.5     # generated key
     assert switch_rate("PleaseconfirmwithpickupOOCL2026") < 0.3  # words, spaces lost
 
 
 def test_ids_in_web_addresses_are_not_secrets():
-    from screenmemory.redact import find_sensitive
+    from deskmemory.redact import find_sensitive
     assert find_sensitive("mail.google.com/mail/u/0/#inbox/FMfcgzQbf1LxwBnmV7kvMxTqRrWpZhJd") == []
     # ...but a token in the query string, or a known key format, still is
     assert find_sensitive("example.com/reset?token=Xq7Lp2RzK9mW4vB8nT3cY6hJ")
@@ -116,7 +116,7 @@ def test_ids_in_web_addresses_are_not_secrets():
 
 def test_value_found_by_one_engine_is_hidden_in_all():
     # Live test 2026-11-20: only one engine kept the keyword, another read just the number.
-    from screenmemory.redact import redact, sensitive_boxes
+    from deskmemory.redact import redact, sensitive_boxes
     text = "482913\n验证码:482913\nContainer CMAU1234567"
     out, counts = redact(text)
     assert "482913" not in out and "CMAU1234567" in out

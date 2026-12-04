@@ -1,9 +1,9 @@
 """Command line entry point.
 
-    python -m screenmemory record [--minutes 30] [--interval 5]
-    python -m screenmemory search CMAU1234567
-    python -m screenmemory show 42
-    python -m screenmemory stats
+    python -m deskmemory record [--minutes 30] [--interval 5]
+    python -m deskmemory search CMAU1234567
+    python -m deskmemory show 42
+    python -m deskmemory stats
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from .store import Store
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="screenmemory")
+    parser = argparse.ArgumentParser(prog="deskmemory")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_rec = sub.add_parser("record", help="start capturing the screen")
@@ -50,6 +50,8 @@ def main(argv: list[str] | None = None) -> int:
     g = p_forget.add_mutually_exclusive_group(required=True)
     g.add_argument("--app", help="every screenshot taken while this program was in front")
     g.add_argument("--domain", help="browser history for this site and its sub-domains")
+    g.add_argument("--own", action="store_true",
+                   help="screens of DeskMemory itself (its window, terminals running it)")
     p_forget.add_argument("--yes", action="store_true", help="don't ask for confirmation")
 
     sub.add_parser("settings", help="show (and open) the settings file")
@@ -94,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     p_imp.add_argument("path")
 
     p_ai = sub.add_parser("ai", help="set up questions to an AI: setup / on / off / model NAME")
-    p_ai.add_argument("action", nargs="?", choices=["setup", "on", "off", "model", "login", "relay", "direct"])
+    p_ai.add_argument("action", nargs="?", choices=["setup", "on", "off", "model", "login", "relay", "direct", "usage"])
     p_ai.add_argument("name", nargs="?")
 
     p_ask = sub.add_parser("ask", help='ask a question, e.g. ask "which booking was the big cargo?"')
@@ -102,7 +104,7 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("days", help="which days were recorded, from when to when")
 
-    p_login = sub.add_parser("login", help="sign in with Google to the ScreenMemory server")
+    p_login = sub.add_parser("login", help="sign in with Google to the DeskMemory server")
     p_login.add_argument("url")
 
     p_cloud = sub.add_parser("cloud", help="convenient mode: on / off / now (daily Drive backup)")
@@ -119,6 +121,10 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("stats", help="how much has been recorded")
 
     args = parser.parse_args(argv)
+    from .config import migrate_old_name
+    moved = migrate_old_name()                 # ScreenMemory -> DeskMemory (12-04), once
+    if moved:
+        print(moved)
     cfg = Config()
 
     if args.cmd == "login":
@@ -238,7 +244,7 @@ def main(argv: list[str] | None = None) -> int:
                 mark = f"   <- {reason}" if reason else ""
                 print(f"{app:<26} {str(rect):<28} {title[:45]}{mark}")
                 seen.add(app)
-            print(f"\n{len(seen)} programs. Exclude one: python -m screenmemory exclude app <name>")
+            print(f"\n{len(seen)} programs. Exclude one: python -m deskmemory exclude app <name>")
         elif args.cmd == "exclude":
             return exclude_cmd(store, cfg, args)
         elif args.cmd == "folders":
@@ -320,15 +326,15 @@ def exclude_cmd(store: Store, cfg: Config, args) -> int:
     from .privacy import KINDS, load_settings, save_settings
     s = load_settings(cfg.data_dir)
     if not args.kind:
-        print(("Safe mode ON" if s.safe_mode else "Safe mode off") + "  (python -m screenmemory safe)\n")
+        print(("Safe mode ON" if s.safe_mode else "Safe mode off") + "  (python -m deskmemory safe)\n")
         for kind, attr in KINDS.items():
             items = getattr(s, attr)
             print(f"{kind:<7} {', '.join(items) if items else '(none)'}")
-        print("\nAdd:    python -m screenmemory exclude app Code.exe")
-        print("Remove: python -m screenmemory exclude app Code.exe --remove")
+        print("\nAdd:    python -m deskmemory exclude app Code.exe")
+        print("Remove: python -m deskmemory exclude app Code.exe --remove")
         return 0
     if not args.value:
-        print(f"Which {args.kind}? e.g. python -m screenmemory exclude {args.kind} <value>")
+        print(f"Which {args.kind}? e.g. python -m deskmemory exclude {args.kind} <value>")
         return 1
     value = args.value.strip()
     if args.kind == "site":
@@ -402,7 +408,7 @@ def show_cmd(cfg: Config, store, capture_id: int, rel_path: str) -> int:
     from .crypto import decrypt_bytes
     if not rel_path:
         print(f"#{capture_id}: the screenshot was deleted by the keep rules"
-              " (python -m screenmemory keep); its text is still searchable.")
+              " (python -m deskmemory keep); its text is still searchable.")
         return 0
     path = cfg.data_dir / rel_path
     if ".thumb." in rel_path:
@@ -412,7 +418,7 @@ def show_cmd(cfg: Config, store, capture_id: int, rel_path: str) -> int:
         if sys.platform == "win32":
             os.startfile(path)
         return 0
-    view_dir = Path(tempfile.gettempdir()) / "ScreenMemory-view"
+    view_dir = Path(tempfile.gettempdir()) / "DeskMemory-view"
     view_dir.mkdir(exist_ok=True)
     for old in view_dir.glob("*.jpg"):  # left over if a previous `show` was killed
         old.unlink(missing_ok=True)
@@ -448,31 +454,31 @@ def backup_cmd(cfg: Config, args) -> int:
         key = load_key(cfg.data_dir)
         if args.check:
             if not backup.has_recovery(cfg.data_dir):
-                print("No recovery code yet. Make one: python -m screenmemory recovery")
+                print("No recovery code yet. Make one: python -m deskmemory recovery")
                 return 1
             ok = backup.check_code(cfg.data_dir, _ask_code(), key)
             print("Correct: this code can restore your data." if ok else "Wrong code.")
             return 0 if ok else 1
         if backup.has_recovery(cfg.data_dir) and not args.new:
             print("A recovery code is already set up.")
-            print("  Test the one you saved:  python -m screenmemory recovery --check")
-            print("  Lost it? Make a new one: python -m screenmemory recovery --new")
+            print("  Test the one you saved:  python -m deskmemory recovery --check")
+            print("  Lost it? Make a new one: python -m deskmemory recovery --new")
             return 0
         code = backup.new_code()
         print("\nYour recovery code (shown only now):\n")
         print("    " + code + "\n")
         print("Without it, a new PC or a reinstalled Windows can NOT open your data.")
         print("Save it now: a password manager, or write it on paper. Not in a file next to")
-        print("the data, and not a screenshot (ScreenMemory would record it!).\n")
+        print("the data, and not a screenshot (DeskMemory would record it!).\n")
         for attempt in range(3):
             typed = _ask_code("Type it back to confirm you saved it (hidden): ")
             if backup.normalize_code(typed) == backup.normalize_code(code):
                 backup.save_recovery(cfg.data_dir, key, code)
                 print("Saved. " + ("The old code no longer works. " if args.new else "")
-                      + "Next: python -m screenmemory export  (a full backup file)")
+                      + "Next: python -m deskmemory export  (a full backup file)")
                 return 0
             print("That doesn't match." + (" Try again." if attempt < 2 else ""))
-        print("Not saved. Run `python -m screenmemory recovery` again when ready.")
+        print("Not saved. Run `python -m deskmemory recovery` again when ready.")
         return 1
 
     if args.cmd == "autobackup":
@@ -480,7 +486,7 @@ def backup_cmd(cfg: Config, args) -> int:
 
     if args.cmd == "export":  # fine while recording: the database is copied as a snapshot
         out = Path(args.path) if args.path else (
-            Path.home() / "Documents" / f"ScreenMemory-{datetime.now():%Y-%m-%d}.smbak")
+            Path.home() / "Documents" / f"DeskMemory-{datetime.now():%Y-%m-%d}.smbak")
         t0 = time.perf_counter()
         try:
             r = backup.export_all(cfg.data_dir, cfg.db_path, load_key(cfg.data_dir), out)
@@ -510,7 +516,7 @@ def backup_cmd(cfg: Config, args) -> int:
             return 1
         print(f"Restored {r['screenshots']:,} screenshots in {time.perf_counter() - t0:.1f} s."
               " Your key now works on this PC.")
-        print("Check: python -m screenmemory stats")
+        print("Check: python -m deskmemory stats")
         return 0
     finally:
         lock.release()
@@ -522,7 +528,7 @@ def autobackup_cmd(cfg: Config, args) -> int:
     s = load_settings(cfg.data_dir)
     if args.action == "set":
         if not args.folder:
-            print('Which folder? e.g. python -m screenmemory autobackup set "$HOME\\OneDrive\\Backups"')
+            print('Which folder? e.g. python -m deskmemory autobackup set "$HOME\\OneDrive\\Backups"')
             return 1
         s.backup_folder = str(Path(args.folder).expanduser().resolve())
     elif args.action == "off":
@@ -535,7 +541,7 @@ def autobackup_cmd(cfg: Config, args) -> int:
         save_settings(cfg.data_dir, s)
     if args.action == "now":
         if not s.backup_folder:
-            print("No backup folder yet: python -m screenmemory autobackup set FOLDER")
+            print("No backup folder yet: python -m deskmemory autobackup set FOLDER")
             return 1
         store = Store(cfg.db_path)
         try:
@@ -551,7 +557,7 @@ def autobackup_cmd(cfg: Config, args) -> int:
         return 0
     if not s.backup_folder:
         print("Automatic backups: OFF")
-        print('Turn on: python -m screenmemory autobackup set "D:\\some\\folder"'
+        print('Turn on: python -m deskmemory autobackup set "D:\\some\\folder"'
               "  (OneDrive or a USB drive: somewhere other than this disk)")
         return 0
     store = Store(cfg.db_path)
@@ -561,7 +567,7 @@ def autobackup_cmd(cfg: Config, args) -> int:
           f" {s.backup_keep}, into {s.backup_folder}")
     print("Last one: " + (f"{datetime.fromtimestamp(float(last)):%Y-%m-%d %H:%M}" if last
                           else "not yet (record / the tray makes one within the hour)"))
-    print("Done by `record` / the tray while running. Now: python -m screenmemory autobackup now")
+    print("Done by `record` / the tray while running. Now: python -m deskmemory autobackup now")
     return 0
 
 
@@ -613,16 +619,16 @@ def ai_cmd(cfg: Config, args) -> int:
             s.ai_model = m
             save_settings(cfg.data_dir, s)
             print("Key saved (encrypted with your Windows account). Turn questions on with:"
-                  "  python -m screenmemory ai on")
+                  "  python -m deskmemory ai on")
             return 0
         print("None of them answered. Try again in a minute (free tier limits), or"
-              " pick one: python -m screenmemory ai model NAME")
+              " pick one: python -m deskmemory ai model NAME")
         ask.save_ai_key(cfg.data_dir, key)
         return 1
     if args.action == "login":
         url = (args.name or s.ai_relay_url or "").rstrip("/")
         if not url:
-            print("Which server? e.g. python -m screenmemory ai login http://127.0.0.1:8080")
+            print("Which server? e.g. python -m deskmemory ai login http://127.0.0.1:8080")
             return 1
         if not google_login(cfg, url):
             return 1
@@ -632,7 +638,7 @@ def ai_cmd(cfg: Config, args) -> int:
         import getpass
         url = (args.name or s.ai_relay_url or "").rstrip("/")
         if not url:
-            print("Which server? e.g. python -m screenmemory ai relay http://127.0.0.1:8080")
+            print("Which server? e.g. python -m deskmemory ai relay http://127.0.0.1:8080")
             return 1
         token = getpass.getpass("Paste your sign-in token (hidden while you type): ").strip()
         prov = ask.RelayProvider(url, token)
@@ -645,21 +651,62 @@ def ai_cmd(cfg: Config, args) -> int:
         s.ai_provider, s.ai_relay_url = "relay", url
         s.ai_model = (info.get("models") or [""])[0]
         save_settings(cfg.data_dir, s)
-        print(f"Signed in as {info['user']}: {info['used_today']}/{info['daily_limit']} used today,"
-              f" model {s.ai_model}")
+        print(f"Signed in as {info['user']}. {plan_line(info)} Model {s.ai_model}")
     elif args.action == "direct":
         s.ai_provider = "gemini"
         save_settings(cfg.data_dir, s)
+    elif args.action == "usage":
+        token = ask.load_ai_key(cfg.data_dir, ask.RELAY_TOKEN_FILE)
+        try:
+            info = ask.RelayProvider(s.ai_relay_url, token or "").me()
+        except ask.ProviderError as e:
+            print(e)
+            return 1
+        print(plan_line(info))
+        print_token_usage(info.get("tokens_this_month") or {})
+        return 0
     elif args.action == "model":
-        if not args.name:
-            print("Which? e.g. python -m screenmemory ai model gemini-3.5-flash-lite")
+        if s.ai_provider == "relay":
+            token = ask.load_ai_key(cfg.data_dir, ask.RELAY_TOKEN_FILE)
+            try:
+                info = ask.RelayProvider(s.ai_relay_url, token or "").me()
+            except ask.ProviderError as e:
+                print(e)
+                return 1
+            if args.name == "auto":
+                s.ai_model = "auto"
+                save_settings(cfg.data_dir, s)
+                a = auto_models(info["models"], info.get("all_models", {}))
+                print(f"Model: auto. Simple questions -> {a['simple']}, hard -> {a['hard']}.")
+                return 0
+            if args.name and args.name not in info.get("all_models", {}):
+                print(f"Not offered: {args.name}")
+                args.name = None
+            if args.name and args.name not in info["models"]:
+                print(f"{args.name} needs Pro (you're on {info['plan']}).")
+                return 1
+            if not args.name:
+                print(plan_line(info))
+                for m, mi in info.get("all_models", {}).items():
+                    mark = "*" if m == s.ai_model else " "
+                    lock = "" if m in info["models"] else "   (Pro)"
+                    rel = mi.get("relative", "?") if isinstance(mi, dict) else mi
+                    print(f" {mark} {m:28} costs {rel}x the cheapest per token{lock}")
+                a = auto_models(info["models"], info.get("all_models", {}))
+                print(f" {'*' if s.ai_model == 'auto' else ' '} {'auto':28} {a['simple']} for"
+                      f" simple questions, {a['hard']} for hard ones (recommended)")
+                print("Points follow real cost: big models read more and cost more per word."
+                      "\nPick: python -m deskmemory ai model NAME")
+                return 0
+        elif not args.name:
+            print("Which? e.g. python -m deskmemory ai model gemini-3.5-flash-lite")
             return 1
         s.ai_model = args.name
         save_settings(cfg.data_dir, s)
     elif args.action == "on":
         if s.ai_provider == "relay":
             print(AI_NOTICE.format(
-                who=f"the ScreenMemory server ({s.ai_relay_url}), which passes it to Google"
+                who=f"the DeskMemory server ({s.ai_relay_url}), which passes it to Google"
                     f" Gemini ({s.ai_model or 'model not set'})",
                 terms="The server keeps no copy: it only counts how many requests you made."))
         else:
@@ -680,10 +727,21 @@ def ai_cmd(cfg: Config, args) -> int:
           f" {'signed in' if relay and has_key else ('key saved' if has_key else 'not set up')}"
           f" | model: {s.ai_model or '-'}")
     if not has_key:
-        print("Set up: python -m screenmemory ai setup")
+        print("Set up: python -m deskmemory ai setup")
     elif not s.ai_enabled:
-        print("Turn on: python -m screenmemory ai on")
+        print("Turn on: python -m deskmemory ai on")
     return 0
+
+
+AUTO_HARD = "gemini-3.8-flash"   # good at multi-step and ~1/3 of Gemini 4's price
+
+
+def auto_models(allowed: list[str], info: dict) -> dict:
+    """Cheapest allowed model for simple questions; 3.8 Flash for hard ones if the plan
+    has it (Gemini 4 only when the user picks it: one summary there costs ~$1)."""
+    rel = lambda m: (info.get(m) or {}).get("relative", 99) if isinstance(info.get(m), dict) else 99
+    simple = min(allowed, key=rel) if allowed else ""
+    return {"simple": simple, "hard": AUTO_HARD if AUTO_HARD in allowed else simple}
 
 
 def make_asker(cfg: Config, store, on_progress=None, dates: bool = True):
@@ -694,15 +752,24 @@ def make_asker(cfg: Config, store, on_progress=None, dates: bool = True):
     if s.ai_provider == "relay":
         token = ask.load_ai_key(cfg.data_dir, ask.RELAY_TOKEN_FILE)
         if s.ai_enabled and token and s.ai_relay_url:
-            return ask.Asker(store, ask.RelayProvider(s.ai_relay_url, token, s.ai_model),
-                             on_progress, dates=dates), ""
+            prov = ask.RelayProvider(s.ai_relay_url, token, s.ai_model)
+            auto = None
+            if s.ai_model == "auto":
+                try:
+                    info = prov.me()
+                except ask.ProviderError as e:
+                    return None, str(e)
+                auto = auto_models(info.get("models") or [], info.get("all_models") or {})
+            return ask.Asker(store, prov, on_progress, dates=dates, auto=auto), ""
     else:
         key = ask.load_ai_key(cfg.data_dir)
         if s.ai_enabled and key and s.ai_model:
+            auto = ({"simple": "gemini-3.5-flash-lite", "hard": "gemini-3.8-flash"}
+                    if s.ai_model == "auto" else None)
             return ask.Asker(store, ask.GeminiProvider(key, s.ai_model), on_progress,
-                             dates=dates), ""
-    return None, ("Questions are off. Set up with `python -m screenmemory ai setup` (your key)"
-                  " or `ai relay URL` (our server), then `python -m screenmemory ai on`.")
+                             dates=dates, auto=auto), ""
+    return None, ("Questions are off. Set up with `python -m deskmemory ai setup` (your key)"
+                  " or `ai relay URL` (our server), then `python -m deskmemory ai on`.")
 
 
 def ask_cmd(cfg: Config, store, question: str) -> int:
@@ -711,7 +778,7 @@ def ask_cmd(cfg: Config, store, question: str) -> int:
     if not asker:
         print(why)
         return 1
-    print(f"Model: {asker.provider.model}  (Ctrl+C to stop)")
+    print(f"Model: {'auto' if asker.auto else asker.provider.model}  (Ctrl+C to stop)")
     t0 = time.perf_counter()
     try:
         a = asker.ask(question)
@@ -721,9 +788,14 @@ def ask_cmd(cfg: Config, store, question: str) -> int:
     print("\n" + (a.text or "(no answer)"))
     if a.sources:
         print("\nSources: " + ", ".join(f"#{i}" for i in a.sources)
-              + "   (python -m screenmemory show ID, or open them in the ui)")
+              + "   (python -m deskmemory show ID, or open them in the ui)")
     sent = sum(len(x["text"]) for x in a.sent)
-    print(f"\n{time.perf_counter() - t0:.1f} s, {a.steps} step(s); sent {sent:,} characters"
+    spent = getattr(asker.provider, "spent", None)
+    cost = ""
+    if spent is not None and getattr(asker.provider, "usage", None):
+        used, limit = asker.provider.usage
+        cost = f"; {spent} point(s) (now {used}/{limit})"
+    print(f"\n{time.perf_counter() - t0:.1f} s, {a.steps} step(s){cost}; sent {sent:,} characters"
           f" in {len(a.sent)} piece(s):")
     for x in a.sent:
         print(f"  - {x['what'][:80]}  ({len(x['text']):,} chars)")
@@ -737,7 +809,7 @@ def google_login(cfg: Config, url: str) -> bool:
     from .login import LoginError, login_to_relay
     from .privacy import load_settings, save_settings
     url = url.rstrip("/")
-    print("Opening Google sign-in in your browser. Shared with ScreenMemory: your email"
+    print("Opening Google sign-in in your browser. Shared with DeskMemory: your email"
           " address, and one hidden backup folder in your Drive (nothing else in it).")
     try:
         r = login_to_relay(url)
@@ -753,10 +825,51 @@ def google_login(cfg: Config, url: str) -> bool:
     s.ai_model = (info.get("models") or [""])[0]
     s.google_client_id, s.google_client_secret = r["client_id"], r["client_secret"]
     save_settings(cfg.data_dir, s)
-    print(f"Signed in as {r['user']}: {info['used_today']}/{info['daily_limit']} AI requests used today (a question takes ~3-6).")
+    print(f"Signed in as {r['user']}. {plan_line(info)}")
     if r.get("no_drive"):
         print("(Drive access wasn't allowed, so convenient-mode backups won't work.)")
     return True
+
+
+# USD per 1M tokens (input, output), list prices seen 11-27 on price round-ups: an
+# ESTIMATE to compare models, not a bill. Unknown models show tokens only.
+PRICES = {"gemini-3.5-flash-lite": (0.30, 2.50), "gemini-3.8-flash": (0.75, 3.75),
+          "gemini-3.1-flash-lite": (0.25, 1.50)}
+
+
+def print_token_usage(tokens: dict) -> None:
+    if not tokens:
+        print("No AI tokens used this month yet.")
+        return
+    print(f"\n{'model':28} {'input tokens':>13} {'cached':>10} {'output':>10} {'~USD':>8}")
+    total = 0.0
+    for m, t in tokens.items():
+        usd = t.get("usd")
+        if not usd:                                   # counted before 11-27: estimate
+            price = PRICES.get(m)
+            usd = (t["in"] * price[0] + t["out"] * price[1]) / 1e6 if price else None
+        total += usd or 0
+        print(f"{m:28} {t['in']:>13,} {t.get('cached', 0):>10,} {t['out']:>10,}"
+              f" {f'{usd:.3f}' if usd is not None else '?':>8}")
+    print(f"~USD at the server's price table (known models only): {total:.3f}")
+
+
+def plan_line(info: dict) -> str:
+    """'Pro (free trial until 11-30): 12/4000 points this month' and the like."""
+    name = {"pro": "Pro", "free": "Free"}.get(info.get("plan"), info.get("plan") or "?")
+    why = info.get("why")
+    until = info.get("plan_until")
+    extra = ""
+    if why == "trial" and until:
+        extra = f" (free trial until {datetime.fromtimestamp(until):%m-%d %H:%M})"
+    elif why == "comped":
+        extra = " (complimentary)"
+    elif until:
+        extra = f" (until {datetime.fromtimestamp(until):%Y-%m-%d})"
+    per = "this month" if info.get("per") == "month" else "today"
+    used = info.get("points_used", info.get("used_today", 0))
+    limit = info.get("points_limit", info.get("daily_limit", 0))
+    return f"{name}{extra}: {used}/{limit} points used {per}."
 
 
 def cloud_cmd(cfg: Config, store, action: str | None) -> int:
@@ -765,7 +878,7 @@ def cloud_cmd(cfg: Config, store, action: str | None) -> int:
     s = load_settings(cfg.data_dir)
     token = ask.load_ai_key(cfg.data_dir, ask.RELAY_TOKEN_FILE)
     if action and (not token or not s.ai_relay_url):
-        print("Sign in first: python -m screenmemory login https://...")
+        print("Sign in first: python -m deskmemory login https://...")
         return 1
     try:
         if action == "on":
@@ -779,7 +892,7 @@ def cloud_cmd(cfg: Config, store, action: str | None) -> int:
                 if " 409" in str(e):
                     print("This Google account already has a DIFFERENT key on the server:"
                           " another PC uses convenient mode with it. Restore that PC's data"
-                          " here instead (python -m screenmemory restore URL on an empty PC).")
+                          " here instead (python -m deskmemory restore URL on an empty PC).")
                     return 1
                 raise
             s.cloud_mode = "convenient"
@@ -808,7 +921,7 @@ def cloud_cmd(cfg: Config, store, action: str | None) -> int:
             s.cloud_mode = "off"
             save_settings(cfg.data_dir, s)
             print(f"Private mode: the server forgot your key; {removed} Drive backup(s) deleted."
-                  " Use a recovery code to move to a new PC (python -m screenmemory recovery).")
+                  " Use a recovery code to move to a new PC (python -m deskmemory recovery).")
             return 0
     except (cloud.CloudError, drive.DriveError) as e:
         print(e)
@@ -817,7 +930,7 @@ def cloud_cmd(cfg: Config, store, action: str | None) -> int:
     print(f"Mode: {'CONVENIENT (key on server, daily Drive backup)' if s.cloud_mode == 'convenient' else 'private'}"
           + (f" | last backup {datetime.fromtimestamp(float(last)):%Y-%m-%d %H:%M}" if last else ""))
     if s.cloud_mode != "convenient":
-        print("Turn on: python -m screenmemory cloud on   (after: python -m screenmemory login URL)")
+        print("Turn on: python -m deskmemory cloud on   (after: python -m deskmemory login URL)")
     return 0
 
 
@@ -891,7 +1004,7 @@ def keep_cmd(cfg: Config, args) -> int:
     s = load_settings(cfg.data_dir)
     if args.what == "width":
         if args.days is None or not 320 <= args.days <= 3840:
-            print("Give a width in pixels, e.g.: python -m screenmemory keep width 1280"
+            print("Give a width in pixels, e.g.: python -m deskmemory keep width 1280"
                   "  (640 = small but blurry, 960 = big titles readable, 1280 = small text readable)")
             return 1
         s.keyframe_width = args.days
@@ -899,7 +1012,7 @@ def keep_cmd(cfg: Config, args) -> int:
         print("New key screenshots use this width; ones already made stay as they are.")
     elif args.what:
         if args.days is None or args.days < 0:
-            print("Give a number of days, 0 = forever. E.g.: python -m screenmemory keep screenshots 30")
+            print("Give a number of days, 0 = forever. E.g.: python -m deskmemory keep screenshots 30")
             return 1
         setattr(s, KEEP_FIELDS[args.what], args.days)
         save_settings(cfg.data_dir, s)
@@ -907,7 +1020,7 @@ def keep_cmd(cfg: Config, args) -> int:
     print(f"Key screenshots:  {_days(s.keep_keyframes_days)}  (at most one per window"
           f" per 10 min, {s.keyframe_width} px wide)")
     print(f"Text and events:  {_days(s.keep_text_days)}  (what search uses)")
-    print("Change: python -m screenmemory keep screenshots|keyframes|text DAYS"
+    print("Change: python -m deskmemory keep screenshots|keyframes|text DAYS"
           "   or   keep width PIXELS")
     return 0
 
@@ -970,11 +1083,11 @@ def safe_cmd(cfg: Config, args) -> int:
         print("    and blacked out on screenshots (best effort: OCR can misread small text)")
         print("Only NEW recordings change. To clean what's already recorded:"
               " python tools/redact_existing.py")
-        print("Turn off: python -m screenmemory safe off")
+        print("Turn off: python -m deskmemory safe off")
     else:
         print("Safe mode is OFF (normal): everything on screen is recorded as is.")
-        print("Your own exclusions (python -m screenmemory exclude) still apply.")
-        print("Turn on:  python -m screenmemory safe on")
+        print("Your own exclusions (python -m deskmemory exclude) still apply.")
+        print("Turn on:  python -m deskmemory safe on")
     return 0
 
 
@@ -988,7 +1101,7 @@ def folders_cmd(cfg: Config, args) -> int:
         print("Back to the defaults (Desktop, Documents, Downloads).")
     elif args.action in ("add", "remove"):
         if not args.path:
-            print(f"Which folder? e.g. python -m screenmemory folders {args.action} \"D:\\Work\"")
+            print(f"Which folder? e.g. python -m deskmemory folders {args.action} \"D:\\Work\"")
             return 1
         path = str(Path(args.path).resolve())
         current = s.watch_folders or [str(p) for p in watched_folders(cfg, s)]
@@ -1013,9 +1126,26 @@ def folders_cmd(cfg: Config, args) -> int:
     return 0
 
 
+def own_captures(store: Store) -> list[int]:
+    """Screens recorded before selfscreen.py existed (11-27) that show DeskMemory itself."""
+    from .selfscreen import TERMINALS, is_own_screen, own_window
+    out = []
+    for cid, app, title in store.conn.execute("SELECT id, app, window_title FROM captures"):
+        if own_window(app or "", title or "") or ((app or "").lower() in TERMINALS and
+                                                  is_own_screen(app, title, store.capture_text(cid))):
+            out.append(cid)
+    return out
+
+
 def forget(store: Store, cfg: Config, args) -> int:
     """Delete recorded data for good: database rows, index entries, image files."""
-    if args.app:
+    if getattr(args, "own", False):
+        ids = own_captures(store)
+        what = f"{len(ids)} screenshot(s) of DeskMemory itself (its window, its terminal output)"
+        if not ids:
+            print("No screens of DeskMemory itself are recorded.")
+            return 0
+    elif args.app:
         ids = store.captures_of_app(args.app)
         what = f"{len(ids)} screenshot(s) taken while {args.app} was in front"
         if not ids:
@@ -1026,10 +1156,12 @@ def forget(store: Store, cfg: Config, args) -> int:
     if not args.yes and input(f"Permanently delete {what}? Type yes: ").strip().lower() != "yes":
         print("Cancelled.")
         return 1
-    if args.app:
+    if args.app or getattr(args, "own", False):
         paths = store.delete_captures(ids)
         gone = 0
         for rel in paths:
+            if not rel:   # text-only screen: its image was already cleaned up (retention)
+                continue
             try:
                 (cfg.data_dir / rel).unlink()
                 gone += 1

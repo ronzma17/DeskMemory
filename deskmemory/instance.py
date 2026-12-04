@@ -12,14 +12,15 @@ import hashlib
 import sys
 from pathlib import Path
 
-NAME = "Local\\ScreenMemoryRecorder"   # Local\ = per Windows login session
+NAME = "Local\\DeskMemoryRecorder"   # Local\ = per Windows login session
+OLD_NAME = "Local\\ScreenMemoryRecorder"   # before the rename (12-04): an old tray may still run
 
 
-def mutex_name(data_dir: Path) -> str:
+def mutex_name(data_dir: Path, base: str = NAME) -> str:
     """One lock PER DATA FOLDER: the real recorder in the tray must not block a
-    restore or a test into a different folder (e.g. SCREENMEMORY_HOME=demo)."""
+    restore or a test into a different folder (e.g. DESKMEMORY_HOME=demo)."""
     folder = str(Path(data_dir).resolve()).lower().encode("utf-8")
-    return f"{NAME}-{hashlib.sha1(folder).hexdigest()[:12]}"
+    return f"{base}-{hashlib.sha1(folder).hexdigest()[:12]}"
 
 
 class AlreadyRunning(RuntimeError):
@@ -34,6 +35,12 @@ class SingleInstance:
             import win32api
             import win32event
             import winerror
+            try:    # an OLD ScreenMemory tray recording into this same folder?
+                old = win32event.OpenMutex(win32event.SYNCHRONIZE, False, mutex_name(data_dir, OLD_NAME))
+                win32api.CloseHandle(old)
+                raise AlreadyRunning(_message())
+            except win32api.error:
+                pass                                # no: carry on
             self._handle = win32event.CreateMutex(None, False, mutex_name(data_dir))
             if win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS:
                 win32api.CloseHandle(self._handle)
@@ -61,5 +68,5 @@ class SingleInstance:
 
 
 def _message() -> str:
-    return ("ScreenMemory is already recording (in the tray, or in another terminal)."
+    return ("DeskMemory is already recording (in the tray, or in another terminal)."
             " Stop that one first.")

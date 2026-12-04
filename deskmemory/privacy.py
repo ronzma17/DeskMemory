@@ -1,6 +1,6 @@
 """Privacy rules: what is never recorded.
 
-Two MODES (decided 2026-11-20), switched with `python -m screenmemory safe on|off`:
+Two MODES (decided 2026-11-20), switched with `python -m deskmemory safe on|off`:
 
 * NORMAL (default): record everything as it is. Nothing is skipped or hidden
   automatically (only the lock screen, which has nothing on it anyway).
@@ -23,8 +23,8 @@ ADVANCED, chosen by you, empty by default. A block-list of "every bad
    * watch_folders        which folders to watch at all (empty = Desktop,
                           Documents, Downloads)
 
-They live in %LOCALAPPDATA%\\ScreenMemory\\settings.json (personal, not on
-GitHub). Change them with `python -m screenmemory exclude ...` / `folders ...`.
+They live in %LOCALAPPDATA%\\DeskMemory\\settings.json (personal, not on
+GitHub). Change them with `python -m deskmemory exclude ...` / `folders ...`.
 """
 from __future__ import annotations
 
@@ -68,6 +68,7 @@ class Settings:
     ai_relay_url: str = ""
     # Convenient mode (cloud.py): "off" or "convenient". Google client of our relay.
     cloud_mode: str = "off"
+    ui_lang: str = "en"                # en | zh-Hans | zh-Hant (page and AI summaries)
     google_client_id: str = ""
     google_client_secret: str = ""   # a "Desktop app" client's secret isn't secret (Google)
 
@@ -77,15 +78,15 @@ KINDS = {"app": "exclude_apps", "title": "exclude_title_words",
          "site": "exclude_domains", "folder": "exclude_folders"}
 
 HELP = {
-    "_help": "ScreenMemory settings. Easiest to change with `python -m screenmemory exclude ...`"
-             " and `python -m screenmemory folders ...`. A running `record` notices changes"
+    "_help": "DeskMemory settings. Easiest to change with `python -m deskmemory exclude ...`"
+             " and `python -m deskmemory folders ...`. A running `record` notices changes"
              " right away.",
     "_keep": "keep_*_days: how long screenshots / key screenshots / text are kept (0 = forever)."
-             " Change with: python -m screenmemory keep",
+             " Change with: python -m deskmemory keep",
     "_backup": "backup_folder: where automatic backups go (\"\" = off). Set with:"
-               " python -m screenmemory autobackup set FOLDER",
+               " python -m deskmemory autobackup set FOLDER",
     "_safe_mode": "true = safe mode: skip private browser windows and password managers,"
-                  " hide card numbers / keys / codes. Switch: python -m screenmemory safe on|off",
+                  " hide card numbers / keys / codes. Switch: python -m deskmemory safe on|off",
 }
 
 
@@ -122,7 +123,7 @@ def load_settings(data_dir: Path) -> Settings:
     if isinstance(data.get("safe_mode"), bool):
         known["safe_mode"] = data["safe_mode"]
     for k in ("backup_folder", "ai_model", "ai_provider", "ai_relay_url", "cloud_mode",
-              "google_client_id", "google_client_secret"):
+              "google_client_id", "google_client_secret", "ui_lang"):
         if isinstance(data.get(k), str):
             known[k] = data[k]
     if isinstance(data.get("ai_enabled"), bool):

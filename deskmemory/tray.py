@@ -1,10 +1,10 @@
-"""The tray icon (week 4, step 3): ScreenMemory without a terminal window.
+"""The tray icon (week 4, step 3): DeskMemory without a terminal window.
 
-    pythonw -m screenmemory tray        # pythonw = Python without a console window
+    pythonw -m deskmemory tray        # pythonw = Python without a console window
 
 Two threads:
 * MAIN thread: the icon and its right-click menu (pystray needs the main thread).
-* RECORDER thread: the same record() loop as `python -m screenmemory record`.
+* RECORDER thread: the same record() loop as `python -m deskmemory record`.
 They talk through a Control object (see recorder.py): the menu sets "paused" or
 "stop", the recorder reads them between screenshots.
 
@@ -28,7 +28,8 @@ COLORS = {"recording": (46, 157, 91), "safe": (47, 111, 214),
           "paused": (140, 140, 140), "blocked": (230, 145, 30), "error": (200, 50, 50)}
 REFRESH_SEC = 3
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
-RUN_NAME = "ScreenMemory"
+RUN_NAME = "DeskMemory"
+OLD_RUN_NAME = "ScreenMemory"
 
 
 def make_icon(state: str) -> Image.Image:
@@ -66,18 +67,26 @@ def autostart_enabled() -> bool:
     if sys.platform != "win32":
         return False
     import winreg
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
-            winreg.QueryValueEx(k, RUN_NAME)
+    for name in (RUN_NAME, OLD_RUN_NAME):
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+                winreg.QueryValueEx(k, name)
+            if name == OLD_RUN_NAME:            # move it to the new name and new path
+                set_autostart(True)
             return True
-    except OSError:
-        return False
+        except OSError:
+            continue
+    return False
 
 
 def set_autostart(on: bool) -> None:
     """HKCU\\...\\Run: what Windows starts when YOU log in. No admin rights needed."""
     import winreg
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+        try:                                    # the entry under the old name (until 12-04)
+            winreg.DeleteValue(k, OLD_RUN_NAME)
+        except FileNotFoundError:
+            pass
         if on:
             winreg.SetValueEx(k, RUN_NAME, 0, winreg.REG_SZ, launch_command())
         else:
@@ -93,12 +102,14 @@ def run_tray(cfg: Config) -> int:
 
     from .recorder import Control, record
 
-    log_path = cfg.data_dir / "screenmemory.log"
+    log_path = cfg.data_dir / "deskmemory.log"
     if sys.stdout is None:  # started with pythonw: no console, so print() goes to a file
         cfg.data_dir.mkdir(parents=True, exist_ok=True)
         log = open(log_path, "a", encoding="utf-8", buffering=1)  # 1 = flush every line
         sys.stdout = sys.stderr = log
 
+    from . import crash
+    crash.install(cfg.data_dir, "tray")
     control = Control()
     error: list[str] = []          # set if the recorder thread dies
 
@@ -108,6 +119,9 @@ def run_tray(cfg: Config) -> int:
         except Exception as e:     # e.g. AlreadyRunning: show it in the icon
             error.append(str(e))
             print(f"[tray] recorder stopped: {e}")
+            from .instance import AlreadyRunning
+            if not isinstance(e, AlreadyRunning):     # a real bug: keep a crash report
+                crash.record(cfg.data_dir, e, "recorder")
 
     def safe_now() -> bool:
         return load_settings(cfg.data_dir).safe_mode
@@ -117,7 +131,7 @@ def run_tray(cfg: Config) -> int:
         st = state_of(control, safe, error[0] if error else None)
         icon.icon = make_icon(st)
         mode = "safe mode" if safe else "normal mode"
-        title = ("ScreenMemory: " + (error[0] if error else
+        title = ("DeskMemory: " + (error[0] if error else
                  f"{control.status} ({mode}), {control.kept} kept this session"))
         icon.title = title[:120]  # Windows allows at most 127 characters here
 
@@ -166,12 +180,12 @@ def run_tray(cfg: Config) -> int:
         terminal()
 
     def setup_recovery(icon, item) -> None:
-        terminal("python -m screenmemory recovery")
+        terminal("python -m deskmemory recovery")
 
     def backup_now(icon, item) -> None:
         s = load_settings(cfg.data_dir)
         if not s.backup_folder:
-            terminal("python -m screenmemory autobackup")   # shows how to turn it on
+            terminal("python -m deskmemory autobackup")   # shows how to turn it on
             return
 
         def run() -> None:   # its own thread: a backup takes ~20 s, the menu must not freeze
@@ -181,9 +195,9 @@ def run_tray(cfg: Config) -> int:
             try:
                 r = backup.auto_backup(store, cfg.data_dir, cfg.db_path, s)
                 icon.notify(f"Backed up: {r['path'].name} ({r['bytes'] / 1e6:,.0f} MB)",
-                            "ScreenMemory")
+                            "DeskMemory")
             except Exception as e:
-                icon.notify(f"Backup failed: {e}", "ScreenMemory")
+                icon.notify(f"Backup failed: {e}", "DeskMemory")
             finally:
                 store.close()
         threading.Thread(target=run, name="backup", daemon=True).start()
@@ -201,7 +215,7 @@ def run_tray(cfg: Config) -> int:
     menu = pystray.Menu(
         pystray.MenuItem(lambda item: "Status: " + (error[0][:60] if error else control.status),
                          None, enabled=False),
-        pystray.MenuItem("Open ScreenMemory", open_ui, default=True),  # = left-click
+        pystray.MenuItem("Open DeskMemory", open_ui, default=True),  # = left-click
         pystray.MenuItem(lambda item: "Resume recording" if control.paused.is_set()
                          else "Pause recording", toggle_pause),
         pystray.MenuItem("Safe mode", toggle_safe, checked=lambda item: safe_now()),
@@ -217,7 +231,7 @@ def run_tray(cfg: Config) -> int:
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Quit", quit_),
     )
-    icon = pystray.Icon("ScreenMemory", make_icon("recording"), "ScreenMemory", menu)
+    icon = pystray.Icon("DeskMemory", make_icon("recording"), "DeskMemory", menu)
     worker = threading.Thread(target=recorder_main, name="recorder", daemon=True)
 
     def setup(icon) -> None:
@@ -225,12 +239,12 @@ def run_tray(cfg: Config) -> int:
         worker.start()
         if no_recovery():
             icon.notify("No recovery code yet: a new PC couldn't open your data."
-                        " Right-click > Set up recovery code.", "ScreenMemory")
+                        " Right-click > Set up recovery code.", "DeskMemory")
         # Keep icon and tooltip up to date (privacy pauses, `safe on` typed in a terminal).
         while not control.stop.is_set():
             refresh(icon)
             if error:
-                icon.notify(error[0], "ScreenMemory")
+                icon.notify(error[0], "DeskMemory")
                 return
             control.stop.wait(REFRESH_SEC)
 

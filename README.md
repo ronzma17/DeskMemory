@@ -1,8 +1,8 @@
-# ScreenMemory
+# DeskMemory
 
 A local, private, searchable memory of everything shown on your screen (Windows).
 
-Every few seconds ScreenMemory takes a screenshot, skips it if nothing changed,
+Every few seconds DeskMemory takes a screenshot, skips it if nothing changed,
 reads the text with the OCR engine built into Windows, and adds it to a
 full-text index. Later you can search for a container number, a name, or a
 phrase and jump back to the exact screen where you saw it.
@@ -18,7 +18,7 @@ A tool that records your screen is sensitive software, so privacy is part of
 the design, not an add-on:
 
 - **Everything stays on your computer.** No network calls, no cloud, no telemetry.
-- Data is stored in `%LOCALAPPDATA%\ScreenMemory`, outside the code folder and
+- Data is stored in `%LOCALAPPDATA%\DeskMemory`, outside the code folder and
   outside OneDrive/Dropbox sync.
 - **File activity is metadata only**: names, folders, times and sizes of files in
   Desktop, Documents and Downloads. File contents are never opened or read.
@@ -26,7 +26,7 @@ the design, not an add-on:
   file. Private/Incognito windows are never in it. URL query strings are dropped
   before saving (they can contain login tokens or reset links); only search
   words like `?q=` are kept, and one-time ids in URL paths become `:id` (both modes).
-- **Delete everything** at any time: close ScreenMemory and delete that folder.
+- **Delete everything** at any time: close DeskMemory and delete that folder.
 - **Two modes.** People want different things, so you choose:
 
   | | Normal (default) | Safe |
@@ -37,9 +37,9 @@ the design, not an add-on:
   | Your own exclusions (below) | apply | apply |
 
   ```powershell
-  python -m screenmemory safe on     # a running `record` switches within one frame
-  python -m screenmemory safe off
-  python -m screenmemory safe        # which mode am I in?
+  python -m deskmemory safe on     # a running `record` switches within one frame
+  python -m deskmemory safe off
+  python -m deskmemory safe        # which mode am I in?
   ```
 
   The lock screen and blank frames are skipped in both modes (nothing to read).
@@ -50,19 +50,19 @@ the design, not an add-on:
   and encryption. On top of that you choose what you never want remembered:
 
   ```powershell
-  python -m screenmemory exclude app Code.exe        # VS Code is never captured
-  python -m screenmemory exclude title "Bank of America"
-  python -m screenmemory exclude site chase.com      # not imported from browser history
-  python -m screenmemory exclude folder "D:\Private" # file activity there is ignored
-  python -m screenmemory folders add "D:\Work"       # choose which folders are watched
+  python -m deskmemory exclude app Code.exe        # VS Code is never captured
+  python -m deskmemory exclude title "Bank of America"
+  python -m deskmemory exclude site chase.com      # not imported from browser history
+  python -m deskmemory exclude folder "D:\Private" # file activity there is ignored
+  python -m deskmemory folders add "D:\Work"       # choose which folders are watched
   ```
 
   When an excluded window is in front, nothing is captured. When it is only
   *visible* (in a corner, behind another window), exactly the visible part is
   blacked out before OCR and saving, so its content never reaches disk.
   Adding an exclusion offers to delete what was already recorded. The lists live
-  in `%LOCALAPPDATA%\ScreenMemory\settings.json` (not in this repo).
-- **Forget**: `python -m screenmemory forget --app X` / `--domain Y` deletes rows,
+  in `%LOCALAPPDATA%\DeskMemory\settings.json` (not in this repo).
+- **Forget**: `python -m deskmemory forget --app X` / `--domain Y` deletes rows,
   index entries and image files, then compacts the database so the data is
   physically gone.
 - **Safe mode: sensitive content is redacted on any site or app**, before indexing, and blacked
@@ -95,9 +95,9 @@ the design, not an add-on:
   | text, file activity, browser history (what search uses) | 5 years |
 
   ```powershell
-  python -m screenmemory keep                     # show the rules
-  python -m screenmemory keep screenshots 30      # change one
-  python -m screenmemory cleanup                  # preview, then apply now
+  python -m deskmemory keep                     # show the rules
+  python -m deskmemory keep screenshots 30      # change one
+  python -m deskmemory cleanup                  # preview, then apply now
   ```
 
   Nothing is deleted automatically until you have run `cleanup` once yourself;
@@ -107,9 +107,9 @@ the design, not an add-on:
   password manager or on paper). A second copy of the key is locked with it.
 
   ```powershell
-  python -m screenmemory recovery            # make the code (or --check / --new)
-  python -m screenmemory export              # one encrypted .smbak file with everything
-  python -m screenmemory import backup.smbak # on a new PC: file + code = all back
+  python -m deskmemory recovery            # make the code (or --check / --new)
+  python -m deskmemory export              # one encrypted .smbak file with everything
+  python -m deskmemory import backup.smbak # on a new PC: file + code = all back
   ```
 
   The export holds the database and screenshots (already encrypted), your settings
@@ -117,12 +117,12 @@ the design, not an add-on:
 
   Automatic backups, so nobody has to remember: pick a folder on another disk or
   in OneDrive, and the recorder / tray writes one every 7 days and keeps the newest 3
-  (it only ever deletes its own `ScreenMemory-auto-*` files there). Backups work
+  (it only ever deletes its own `DeskMemory-auto-*` files there). Backups work
   while recording: the database is copied with SQLite's online backup.
 
   ```powershell
-  python -m screenmemory autobackup set "$HOME\OneDrive\ScreenMemory backups"
-  python -m screenmemory autobackup now      # or tray > Back up now
+  python -m deskmemory autobackup set "$HOME\OneDrive\DeskMemory backups"
+  python -m deskmemory autobackup now      # or tray > Back up now
   ```
 
 ## How it works
@@ -143,24 +143,24 @@ screenshot (mss) ─► changed? (dHash) ─► OCR (Windows.Media.Ocr) ─► e
 Requires Windows 10/11 and Python 3.10+.
 
 ```powershell
-git clone https://github.com/<your-username>/screenmemory.git
+git clone https://github.com/<your-username>/deskmemory.git
 cd screenmemory
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
-pythonw -m screenmemory tray                 # runs in the tray, no console window
-python -m screenmemory record --minutes 10   # or in a terminal; Ctrl+C to stop early
-python -m screenmemory search CMAU1234567
-python -m screenmemory show 42               # open the screenshot for result #42
-python -m screenmemory where Booking         # where did a file go? (renames, moves)
-python -m screenmemory web resume            # which site was that on? (browser history)
-python -m screenmemory stats
+pythonw -m deskmemory tray                 # runs in the tray, no console window
+python -m deskmemory record --minutes 10   # or in a terminal; Ctrl+C to stop early
+python -m deskmemory search CMAU1234567
+python -m deskmemory show 42               # open the screenshot for result #42
+python -m deskmemory where Booking         # where did a file go? (renames, moves)
+python -m deskmemory web resume            # which site was that on? (browser history)
+python -m deskmemory stats
 ```
 
 ### In your browser
 
-`python -m screenmemory ui` (or tray > Open ScreenMemory, also a left-click on the
+`python -m deskmemory ui` (or tray > Open DeskMemory, also a left-click on the
 icon) opens a local page: search with highlighted matches and thumbnails, browser
 history and file trails next to them, a timeline of each day, and a viewer where
 ← / → step through time and T shows the text read from that screen.
@@ -170,9 +170,9 @@ each start, and screenshots are decrypted in memory and sent with `no-store`.
 ### Questions (optional, off by default)
 
 ```powershell
-python -m screenmemory ai setup     # paste a Gemini API key (stored with DPAPI)
-python -m screenmemory ai on        # shows exactly what will be sent, asks for "yes"
-python -m screenmemory ask "which shipment was the oversized one?"
+python -m deskmemory ai setup     # paste a Gemini API key (stored with DPAPI)
+python -m deskmemory ai on        # shows exactly what will be sent, asks for "yes"
+python -m deskmemory ask "which shipment was the oversized one?"
 ```
 
 The AI doesn't see your memory: it calls local tools (search the screen text,
@@ -189,7 +189,7 @@ server: users sign in (a signed token; Google sign-in is next), get a daily
 allowance, and the relay forwards their requests. It stores no questions or
 answers, only a count per user per day, and passes through only the fields Gemini
 needs. The app side is the same question loop with a different provider:
-`python -m screenmemory ai relay https://...`.
+`python -m deskmemory ai relay https://...`.
 
 ### Two modes for your data across PCs
 
@@ -197,14 +197,14 @@ needs. The app side is the same question loop with a different provider:
   then `cloud on`). Every day an encrypted backup (database + key screenshots,
   a few hundred MB) goes to a hidden app folder in *your* Google Drive, and the key is
   kept by the relay, encrypted with Cloud KMS and bound to your account. On a new
-  PC: `python -m screenmemory restore URL`, sign in, everything is back. Trade-off,
+  PC: `python -m deskmemory restore URL`, sign in, everything is back. Trade-off,
   stated before you turn it on: the server could open your data.
 * **Private**: `cloud off`. The server forgets the key; only your recovery code
   (`recovery`, `export`, `import`) can move your memory to another PC.
 
 ### Tray icon
 
-`pythonw -m screenmemory tray` puts a dot in the notification area. Colour shows the
+`pythonw -m deskmemory tray` puts a dot in the notification area. Colour shows the
 state: green recording, blue recording in safe mode, orange not capturing right
 now (private window, lock screen, an excluded app), grey paused. Right-click:
 pause / resume (also left-click), safe mode, open a search terminal, open the data

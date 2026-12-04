@@ -1,7 +1,7 @@
-"""Settings for ScreenMemory.
+"""Settings for DeskMemory (called ScreenMemory until 2026-12-04).
 
 All captured data lives OUTSIDE the code folder (by default in
-%LOCALAPPDATA%\\ScreenMemory), so it never ends up in git or in a
+%LOCALAPPDATA%\\DeskMemory), so it never ends up in git or in a
 cloud-synced folder like OneDrive.
 """
 from __future__ import annotations
@@ -10,18 +10,53 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# Our relay (week 5): where "Sign in" goes when the user hasn't picked another server.
+DEFAULT_RELAY = "https://screenmemory-relay-652175643972.us-west1.run.app"
+
+
+APP = "DeskMemory"
+OLD_APP = "ScreenMemory"          # the name until 2026-12-04
+
+
+def _base() -> Path | None:
+    local = os.environ.get("LOCALAPPDATA")
+    return Path(local) if local else None
+
 
 def default_data_dir() -> Path:
     # 1) An explicit override always wins (handy for tests and demos).
-    override = os.environ.get("SCREENMEMORY_HOME")
+    #    SCREENMEMORY_HOME still works (the old name), DESKMEMORY_HOME wins.
+    override = os.environ.get("DESKMEMORY_HOME") or os.environ.get("SCREENMEMORY_HOME")
     if override:
         return Path(override)
     # 2) On Windows, LOCALAPPDATA is per-user and is NOT synced to OneDrive.
-    local = os.environ.get("LOCALAPPDATA")
-    if local:
-        return Path(local) / "ScreenMemory"
+    base = _base()
+    if base:
+        new, old = base / APP, base / OLD_APP
+        # until the old folder could be renamed (e.g. the old recorder still had it
+        # open), keep using it: never two half-memories
+        return old if old.exists() and not new.exists() else new
     # 3) Fallback for macOS/Linux (development only).
-    return Path.home() / ".screenmemory"
+    return Path.home() / ".deskmemory"
+
+
+def migrate_old_name() -> str:
+    """Rename %LOCALAPPDATA%\\ScreenMemory to DeskMemory, once. A rename on the same
+    drive is instant and keeps everything (key, database, screenshots). If a program
+    still has a file open there, Windows refuses: we try again next start."""
+    if os.environ.get("DESKMEMORY_HOME") or os.environ.get("SCREENMEMORY_HOME"):
+        return ""
+    base = _base()
+    if not base:
+        return ""
+    old, new = base / OLD_APP, base / APP
+    if not old.exists() or new.exists():
+        return ""
+    try:
+        old.rename(new)
+        return f"Moved your memory to the new name: {new}"
+    except OSError:
+        return ""
 
 
 @dataclass

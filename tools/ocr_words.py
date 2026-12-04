@@ -15,12 +15,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from screenmemory.config import Config  # noqa: E402
-from screenmemory.crypto import open_image  # noqa: E402
-from screenmemory.ocr import WindowsOcr, encode_for_ocr  # noqa: E402
-from screenmemory.redact import find_sensitive, join_words  # noqa: E402
-from screenmemory.store import Store  # noqa: E402
-from screenmemory.textnorm import normalize  # noqa: E402
+from deskmemory.config import Config  # noqa: E402
+from deskmemory.crypto import open_image  # noqa: E402
+from deskmemory.ocr import WindowsOcr, encode_for_ocr  # noqa: E402
+from deskmemory.redact import find_sensitive, join_words  # noqa: E402
+from deskmemory.store import Store  # noqa: E402
+from deskmemory.textnorm import normalize  # noqa: E402
 
 
 def main() -> int:

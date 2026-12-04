@@ -4,9 +4,9 @@ import json
 import pytest
 from PIL import Image
 
-from screenmemory import backup
-from screenmemory.crypto import load_key, open_image, write_encrypted
-from screenmemory.store import Store
+from deskmemory import backup
+from deskmemory.crypto import load_key, open_image, write_encrypted
+from deskmemory.store import Store
 
 
 def test_code_shape_and_forgiving_typing():
@@ -91,7 +91,7 @@ def test_export_while_another_connection_writes(tmp_path):
 
 
 def test_auto_backup_due_and_rotation(tmp_path):
-    from screenmemory.privacy import Settings
+    from deskmemory.privacy import Settings
     d = tmp_path / "d"
     d.mkdir()
     key, _ = make_data(d)
@@ -113,8 +113,8 @@ def test_auto_backup_due_and_rotation(tmp_path):
 
 def test_days_command_lists_recorded_days(tmp_path, capsys):
     from datetime import datetime
-    from screenmemory.__main__ import days_cmd
-    from screenmemory.store import Store
+    from deskmemory.__main__ import days_cmd
+    from deskmemory.store import Store
     s = Store(tmp_path / "t.db", bytes(range(32)))
     t = datetime(2026, 11, 17, 9, 0).timestamp()
     for i, off in enumerate([0, 60, 120, 3 * 3600]):        # 2 min recorded, then a gap

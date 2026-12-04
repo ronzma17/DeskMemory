@@ -1,6 +1,6 @@
 """Re-apply the current text normalization to everything already recorded.
 
-Run this after changing screenmemory/textnorm.py, so old rows follow the
+Run this after changing deskmemory/textnorm.py, so old rows follow the
 same rules as new ones. Safe to run more than once. Stop `record` first.
 
     python tools/renormalize.py
@@ -12,8 +12,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from screenmemory.config import Config  # noqa: E402
-from screenmemory.store import Store  # noqa: E402
+from deskmemory.config import Config  # noqa: E402
+from deskmemory.store import Store  # noqa: E402
 
 
 def main() -> None:

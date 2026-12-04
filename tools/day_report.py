@@ -17,8 +17,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from screenmemory.config import Config  # noqa: E402
-from screenmemory.store import Store  # noqa: E402
+from deskmemory.config import Config  # noqa: E402
+from deskmemory.store import Store  # noqa: E402
 
 GAP_MIN = 10        # report gaps longer than this many minutes
 RECENT_FRAMES = 30  # line counts as "repeat" if seen in the last N captures

@@ -1,4 +1,4 @@
-"""ScreenMemory relay: lets users ask questions WITHOUT their own AI key (week 5, step 3).
+"""DeskMemory relay: lets users ask questions WITHOUT their own AI key (week 5, step 3).
 
     the app on your PC ──HTTPS──►  this relay  ──►  Gemini (with OUR key)
 
@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import math
 import hmac
 import json
 import os
@@ -50,12 +51,107 @@ def env(name: str, default: str = "") -> str:
     return os.environ.get(name, default)
 
 
+# ---- plans (week 5, step 8) -----------------------------------------------------------------
+# A POINT is a fixed slice of real AI cost (RELAY_POINT_USD, default $0.001), worked out
+# from the tokens Google reports for each request. So a big model costs what it really
+# costs: on 11-27 one "what did I do the day before yesterday" question took 235,331
+# input tokens on Gemini 4 Carbon (~$0.50, ~$1 from Dec 1) but ~20,000 on Flash-Lite
+# (well under a cent). Charging per request (1 point vs 12) would have lost money.
+DEFAULT_PLANS = {
+    "free": {"points": 30, "per": "day", "models": ["gemini-3.5-flash-lite"]},
+    "pro": {"points": 5000, "per": "month",
+            "models": ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-argon",
+                       "gemini-4-carbon"]},
+}
+# USD per 1M tokens: input, output (incl. thinking), cached input. Set to the HIGHER
+# upcoming rates where Google announced a rise (Gemini 4: $4/$20 from 2026-12-01;
+# 3.8 Flash: $1.50/$7.50 from 2027-01-01), so plans don't lose money on the switch day.
+DEFAULT_PRICES = {
+    "gemini-3.5-flash-lite": [0.30, 2.50, 0.03],
+    "gemini-3.8-flash": [1.50, 7.50, 0.15],
+    "gemini-4-argon": [4.00, 20.00, 0.20],
+    "gemini-4-carbon": [4.00, 20.00, 0.20],
+}
+
+
+def diary_daily() -> int:
+    """Free diary requests per user per day (a summary is 1, a weekly report 1)."""
+    return int(env("RELAY_DIARY_DAILY", "20"))
+
+
+def plans() -> dict:
+    return json.loads(env("RELAY_PLANS")) if env("RELAY_PLANS") else DEFAULT_PLANS
+
+
+def prices() -> dict:
+    return json.loads(env("RELAY_PRICES")) if env("RELAY_PRICES") else DEFAULT_PRICES
+
+
+def point_usd() -> float:
+    return float(env("RELAY_POINT_USD", "0.001"))
+
+
+def request_cost(model: str, meta: dict) -> tuple[float, int]:
+    """(USD, points) of one answered request, from Gemini's usageMetadata."""
+    p_in, p_out, p_cached = (prices().get(model) or max(prices().values()))[:3]
+    prompt = int(meta.get("promptTokenCount", 0))
+    cached = min(prompt, int(meta.get("cachedContentTokenCount", 0)))
+    out = int(meta.get("candidatesTokenCount", 0)) + int(meta.get("thoughtsTokenCount", 0))
+    usd = ((prompt - cached) * p_in + cached * p_cached + out * p_out) / 1e6
+    return usd, max(1, math.ceil(usd / point_usd() - 1e-9))
+
+
+def model_info(model: str) -> dict:
+    p = prices().get(model) or [0, 0, 0]
+    lite = min(v[0] for v in prices().values()) or 1
+    return {"usd_per_m_in": p[0], "usd_per_m_out": p[1], "relative": round(p[0] / lite, 1)}
+
+
 def allowed_models() -> list[str]:
-    return [m.strip() for m in env("RELAY_MODELS", "gemini-3.5-flash-lite").split(",") if m.strip()]
+    """Every model some plan offers (cheapest plan's first)."""
+    out: list[str] = []
+    for p in plans().values():
+        out += [m for m in p["models"] if m not in out]
+    return out
 
 
-def daily_limit() -> int:
-    return int(env("RELAY_DAILY_LIMIT", "200"))   # model requests (a question is ~2-4)
+def trial_days() -> float:
+    return float(env("RELAY_TRIAL_DAYS", "3"))
+
+
+def comped() -> set[str]:
+    """Accounts that are always Pro: you, testers. RELAY_COMPED=a@x.com,b@y.com"""
+    return {e.strip().lower() for e in env("RELAY_COMPED").split(",") if e.strip()}
+
+
+def period_key(per: str, now: float | None = None) -> str:
+    d = datetime.fromtimestamp(now or time.time(), timezone.utc)
+    return d.strftime("%Y-%m-%d") if per == "day" else d.strftime("m%Y-%m")
+
+
+def plan_of(user: str, acct: dict | None, now: float | None = None) -> dict:
+    """Which plan applies right now, with its name, why, and until when."""
+    now = now or time.time()
+    name, why, until = "free", "free", None
+    if user in comped():
+        name, why = "pro", "comped"
+    elif acct and acct.get("until", 0) > now:
+        name, why, until = acct.get("plan", "pro"), acct.get("why", "paid"), acct["until"]
+    p = dict(plans().get(name) or plans()["free"])
+    p.update(name=name, why=why, until=until)
+    return p
+
+
+def account(user: str, now: float | None = None) -> dict:
+    """The user's account; a NEW one starts its free trial of Pro."""
+    u = get_usage()
+    acct = u.get_account(user)
+    if acct is None:
+        now = now or time.time()
+        acct = {"plan": "pro", "why": "trial", "until": now + trial_days() * 86400,
+                "created": now}
+        u.set_account(user, acct)
+    return acct
 
 
 # ---- tokens ---------------------------------------------------------------------------------
@@ -97,28 +193,85 @@ class Usage:
     def __init__(self, path: str):
         self.lock = threading.Lock()
         self.db = sqlite3.connect(path, check_same_thread=False)
+        # "day" holds the period: 2026-11-27 (a day) or m2026-11 (a month)
         self.db.execute("CREATE TABLE IF NOT EXISTS usage (user TEXT, day TEXT, n INTEGER,"
                         " PRIMARY KEY (user, day))")
+        self.db.execute("CREATE TABLE IF NOT EXISTS accounts (user TEXT PRIMARY KEY, data TEXT)")
+        self.db.execute("CREATE TABLE IF NOT EXISTS reports (ts REAL, kind TEXT, user TEXT, data TEXT)")
+        self.db.execute("CREATE TABLE IF NOT EXISTS tokens (user TEXT, month TEXT, model TEXT,"
+                        " inp INTEGER, out INTEGER, cached INTEGER DEFAULT 0, usd REAL DEFAULT 0,"
+                        " PRIMARY KEY (user, month, model))")
 
     @staticmethod
     def today() -> str:
         return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
-    def used(self, user: str) -> int:
+    def used(self, user: str, period: str | None = None) -> int:
         row = self.db.execute("SELECT n FROM usage WHERE user = ? AND day = ?",
-                              (user, self.today())).fetchone()
+                              (user, period or self.today())).fetchone()
         return row[0] if row else 0
 
-    def take(self, user: str, limit: int) -> int:
-        """Count one request; raises 429 when the day's limit is reached."""
+    def charge(self, user: str, points: int, period: str) -> int:
+        """Add points after an answer (may end a little over the limit, like prepaid
+        phone credit: the NEXT request is the one refused)."""
         with self.lock:
-            n = self.used(user)
-            if n >= limit:
-                raise HTTPException(429, f"daily limit of {limit} reached, resets at 00:00 UTC")
-            self.db.execute("INSERT INTO usage VALUES (?, ?, 1) ON CONFLICT(user, day)"
-                            " DO UPDATE SET n = n + 1", (user, self.today()))
+            self.db.execute("INSERT INTO usage VALUES (?, ?, ?) ON CONFLICT(user, day)"
+                            " DO UPDATE SET n = n + ?", (user, period, points, points))
             self.db.commit()
-            return n + 1
+            return self.used(user, period)
+
+    def take(self, user: str, limit: int, cost: int = 1, period: str | None = None) -> int:
+        """Spend `cost` points; raises 429 if that would go over the limit."""
+        period = period or self.today()
+        with self.lock:
+            n = self.used(user, period)
+            if n + cost > limit:
+                raise HTTPException(429, _over(limit, period))
+            self.db.execute("INSERT INTO usage VALUES (?, ?, ?) ON CONFLICT(user, day)"
+                            " DO UPDATE SET n = n + ?", (user, period, cost, cost))
+            self.db.commit()
+            return n + cost
+
+    def add_report(self, kind: str, user: str, data: dict) -> None:
+        with self.lock:
+            self.db.execute("INSERT INTO reports VALUES (?, ?, ?, ?)",
+                            (time.time(), kind, user, json.dumps(data, ensure_ascii=False)))
+            self.db.commit()
+
+    def reports(self, kind: str) -> list[dict]:
+        return [dict(json.loads(d), user=u) for u, d in self.db.execute(
+            "SELECT user, data FROM reports WHERE kind = ? ORDER BY ts", (kind,))]
+
+    def get_account(self, user: str) -> dict | None:
+        row = self.db.execute("SELECT data FROM accounts WHERE user = ?", (user,)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def set_account(self, user: str, acct: dict) -> None:
+        with self.lock:
+            self.db.execute("INSERT OR REPLACE INTO accounts VALUES (?, ?)", (user, json.dumps(acct)))
+            self.db.commit()
+
+    def add_tokens(self, user: str, model: str, inp: int, out: int, cached: int = 0,
+                   usd: float = 0.0) -> None:
+        with self.lock:
+            self.db.execute("INSERT INTO tokens VALUES (?, ?, ?, ?, ?, ?, ?)"
+                            " ON CONFLICT(user, month, model) DO UPDATE SET inp = inp + ?,"
+                            " out = out + ?, cached = cached + ?, usd = usd + ?",
+                            (user, period_key("month"), model, inp, out, cached, usd,
+                             inp, out, cached, usd))
+            self.db.commit()
+
+    def tokens(self, user: str) -> dict:
+        return {m: {"in": i, "out": o, "cached": c, "usd": round(u, 4)}
+                for m, i, o, c, u in self.db.execute(
+                    "SELECT model, inp, out, cached, usd FROM tokens WHERE user = ? AND month = ?",
+                    (user, period_key("month")))}
+
+
+def _over(limit: int, period: str) -> str:
+    if period.startswith("m"):
+        return f"this month's {limit} points are used up (resets on the 1st, UTC)"
+    return f"today's {limit} free points are used up (resets at 00:00 UTC); Pro has more"
 
 
 class FirestoreUsage:
@@ -140,26 +293,73 @@ class FirestoreUsage:
 
     today = staticmethod(Usage.today)
 
-    def _ref(self, user: str):
-        return self.col.document(f"{user}|{self.today()}")
+    def _ref(self, user: str, period: str | None = None):
+        return self.col.document(f"{user}|{period or self.today()}")
 
-    def used(self, user: str) -> int:
-        snap = self._ref(user).get()
+    def used(self, user: str, period: str | None = None) -> int:
+        snap = self._ref(user, period).get()
         return (snap.to_dict() or {}).get("n", 0) if snap.exists else 0
 
-    def take(self, user: str, limit: int) -> int:
+    def take(self, user: str, limit: int, cost: int = 1, period: str | None = None) -> int:
         from google.cloud import firestore
-        ref = self._ref(user)
+        period = period or self.today()
+        ref = self._ref(user, period)
 
         @firestore.transactional
         def bump(tx) -> int:
             snap = ref.get(transaction=tx)
             n = (snap.to_dict() or {}).get("n", 0) if snap.exists else 0
-            if n >= limit:
-                raise HTTPException(429, f"daily limit of {limit} reached, resets at 00:00 UTC")
-            tx.set(ref, {"n": n + 1, "user": user, "day": self.today()})
-            return n + 1
+            if n + cost > limit:
+                raise HTTPException(429, _over(limit, period))
+            tx.set(ref, {"n": n + cost, "user": user, "day": period})
+            return n + cost
         return bump(self.db.transaction())
+
+    def charge(self, user: str, points: int, period: str) -> int:
+        from google.cloud import firestore
+        ref = self._ref(user, period)
+
+        @firestore.transactional
+        def bump(tx) -> int:
+            snap = ref.get(transaction=tx)
+            n = ((snap.to_dict() or {}).get("n", 0) if snap.exists else 0) + points
+            tx.set(ref, {"n": n, "user": user, "day": period})
+            return n
+        return bump(self.db.transaction())
+
+    def add_report(self, kind: str, user: str, data: dict) -> None:
+        self.db.collection("reports").add({"ts": time.time(), "kind": kind, "user": user, **data})
+
+    def get_account(self, user: str) -> dict | None:
+        snap = self.db.collection("accounts").document(user).get()
+        return snap.to_dict() if snap.exists else None
+
+    def set_account(self, user: str, acct: dict) -> None:
+        self.db.collection("accounts").document(user).set(acct)
+
+    def add_tokens(self, user: str, model: str, inp: int, out: int, cached: int = 0,
+                   usd: float = 0.0) -> None:
+        from google.cloud import firestore
+        ref = self.db.collection("tokens").document(f"{user}|{period_key('month')}|{model}")
+
+        @firestore.transactional
+        def bump(tx) -> None:
+            snap = ref.get(transaction=tx)
+            d = (snap.to_dict() or {}) if snap.exists else {}
+            tx.set(ref, {"user": user, "month": period_key("month"), "model": model,
+                         "in": d.get("in", 0) + inp, "out": d.get("out", 0) + out,
+                         "cached": d.get("cached", 0) + cached, "usd": d.get("usd", 0) + usd})
+        bump(self.db.transaction())
+
+    def tokens(self, user: str) -> dict:
+        out = {}
+        for m in allowed_models():
+            snap = self.db.collection("tokens").document(f"{user}|{period_key('month')}|{m}").get()
+            if snap.exists:
+                d = snap.to_dict()
+                out[m] = {"in": d.get("in", 0), "out": d.get("out", 0),
+                          "cached": d.get("cached", 0), "usd": round(d.get("usd", 0), 4)}
+        return out
 
 
 # ---- key vault (convenient mode) ------------------------------------------------------------
@@ -258,7 +458,7 @@ def forward(model: str, body: dict) -> tuple[int, dict]:
 
 
 # ---- the app ------------------------------------------------------------------------------------
-app = FastAPI(title="ScreenMemory relay", docs_url=None, redoc_url=None)
+app = FastAPI(title="DeskMemory relay", docs_url=None, redoc_url=None)
 usage = None   # opened on first request (importing this file creates nothing)
 
 
@@ -316,7 +516,56 @@ def verify_google(id_token: str) -> str:
 def config():
     return {"google_client_id": env("GOOGLE_CLIENT_ID"),
             "google_client_secret": env("GOOGLE_CLIENT_SECRET"),
-            "daily_limit": daily_limit(), "models": allowed_models()}
+            "plans": plans(), "trial_days": trial_days(), "models": allowed_models(),
+            "point_usd": point_usd(), "model_info": {m: model_info(m) for m in allowed_models()},
+            "billing": billing()}
+
+
+def billing() -> dict:
+    """Where "Upgrade" and "Manage subscription" go. Payment is NOT built in yet: set
+    RELAY_CHECKOUT_URL / RELAY_PORTAL_URL (e.g. Stripe Payment Link + customer portal)
+    once it exists; until then the page shows "coming soon"."""
+    return {"price": env("RELAY_PRO_PRICE"), "checkout": env("RELAY_CHECKOUT_URL"),
+            "portal": env("RELAY_PORTAL_URL")}
+
+
+REPORT_KINDS = {"feedback", "crash"}
+REPORT_MAX = 20_000          # bytes
+REPORTS_DAILY = 20           # per user (or per anonymous sender) per day
+
+
+@app.post("/v1/report")
+async def report(request: Request, authorization: str | None = Header(None)):
+    """Feedback from the help page, or a crash report the user chose to send.
+    Signed-in users are known; others may send too (smaller abuse surface: size and
+    a daily cap). Only the fields below are stored, nothing else in the body."""
+    raw = await request.body()
+    if len(raw) > REPORT_MAX:
+        raise HTTPException(413, "report too large")
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        raise HTTPException(400, "not JSON") from None
+    kind = body.get("kind")
+    if kind not in REPORT_KINDS:
+        raise HTTPException(400, "kind must be feedback or crash")
+    try:
+        user = user_of(authorization)
+    except HTTPException:
+        user = "anonymous:" + (request.client.host if request.client else "?")
+    get_usage().take(user, REPORTS_DAILY, 1, "reports-" + period_key("day"))
+    keep = {"version": str(body.get("version", ""))[:20], "os": str(body.get("os", ""))[:60]}
+    if kind == "feedback":
+        rating = body.get("rating")
+        keep.update(rating=rating if rating in (1, 2, 3, 4, 5) else None,
+                    text=str(body.get("text", ""))[:4000], topic=str(body.get("topic", ""))[:40],
+                    contact=str(body.get("contact", ""))[:120])
+    else:
+        keep.update(where=str(body.get("where", ""))[:40], type=str(body.get("type", ""))[:80],
+                    message=str(body.get("message", ""))[:400], python=str(body.get("python", ""))[:20],
+                    frames=[str(f)[:160] for f in (body.get("frames") or [])[:15]])
+    get_usage().add_report(kind, user, keep)
+    return {"ok": True}
 
 
 @app.post("/v1/login/google")
@@ -365,11 +614,23 @@ def delete_key(authorization: str | None = Header(None)):
     return {"deleted": True}
 
 
+def _status(user: str, plan: dict) -> dict:
+    used = get_usage().used(user, period_key(plan["per"]))
+    return {"plan": plan["name"], "why": plan["why"], "plan_until": plan["until"],
+            "points_used": used, "points_limit": plan["points"], "per": plan["per"],
+            # old clients (before 11-27) read these two
+            "used_today": used, "daily_limit": plan["points"]}
+
+
 @app.get("/v1/me")
 def me(authorization: str | None = Header(None)):
     user = user_of(authorization)
-    return {"user": user, "used_today": get_usage().used(user), "daily_limit": daily_limit(),
-            "models": allowed_models()}
+    plan = plan_of(user, account(user))
+    return {"user": user, **_status(user, plan),
+            "models": plan["models"],
+            "point_usd": point_usd(),
+            "all_models": {m: model_info(m) for m in allowed_models()},
+            "tokens_this_month": get_usage().tokens(user)}
 
 
 @app.post("/v1/step")
@@ -382,18 +643,45 @@ async def step(request: Request, authorization: str | None = Header(None)):
         body = json.loads(raw)
     except ValueError:
         raise HTTPException(400, "not JSON") from None
-    model = body.get("model") or allowed_models()[0]
+    plan = plan_of(user, account(user))
+    # The daily diary ("what you did today", the weekly report) is FREE for everyone
+    # (12-03 product decision): always the cheapest model, not counted against the
+    # plan's points, but capped per day so "free" can't be used as a free chatbot.
+    diary = body.get("purpose") == "diary"
+    if diary:
+        body["model"] = plans()["free"]["models"][0]
+        get_usage().take(user, diary_daily(), 1, "diary-" + period_key("day"))
+    model = body.get("model") or plan["models"][0]
     if model not in allowed_models():
         raise HTTPException(400, f"model not offered; use one of {allowed_models()}")
+    if model not in plan["models"]:
+        raise HTTPException(402, f"{model} needs Pro; your plan ({plan['name']}) has"
+                                 f" {', '.join(plan['models'])}")
     # Only the fields Gemini needs pass through: nothing else can be smuggled upstream.
     upstream = {k: body[k] for k in ("systemInstruction", "contents", "tools", "generationConfig")
                 if k in body}
-    n = get_usage().take(user, daily_limit())
+    period = period_key(plan["per"])
+    if not diary and get_usage().used(user, period) >= plan["points"]:
+        raise HTTPException(429, _over(plan["points"], period))
     status, data = forward(model, upstream)
     if status != 200:
         msg = (data.get("error") or {}).get("message", "upstream error")
         return JSONResponse({"error": {"code": status, "message": msg}}, status_code=status)
-    return {"model": model, "used_today": n, "daily_limit": daily_limit(), "response": data}
+    meta = data.get("usageMetadata") or {}   # token COUNTS only, never content
+    usd, points = request_cost(model, meta)
+    if diary:
+        points = 0                                   # free; tokens still counted below
+    else:
+        get_usage().charge(user, points, period)
+    try:
+        get_usage().add_tokens(user, model, int(meta.get("promptTokenCount", 0)),
+                               int(meta.get("candidatesTokenCount", 0))
+                               + int(meta.get("thoughtsTokenCount", 0)),
+                               int(meta.get("cachedContentTokenCount", 0)), usd)
+    except Exception:
+        pass   # the statistics must never break an answer
+    return {"model": model, **_status(user, plan), "points": points, "usd": round(usd, 5),
+            "response": data}
 
 
 if __name__ == "__main__":

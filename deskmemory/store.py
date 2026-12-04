@@ -503,7 +503,7 @@ class Store:
             " ORDER BY ts LIMIT 1", list(paths)).fetchone()
         trail.exists = bool(current) and os.path.exists(current)
         if current and not trail.exists and not trail.note:
-            trail.note = "not found there now (moved while ScreenMemory wasn't running?)"
+            trail.note = "not found there now (moved while DeskMemory wasn't running?)"
         return trail
 
     # ---------------------------------------------------------- browser history

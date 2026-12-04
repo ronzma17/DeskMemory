@@ -20,9 +20,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from PIL import Image  # noqa: E402
 
-from screenmemory.capture import grab  # noqa: E402
-from screenmemory.config import Config  # noqa: E402
-from screenmemory.ocr import encode_for_ocr  # noqa: E402
+from deskmemory.capture import grab  # noqa: E402
+from deskmemory.config import Config  # noqa: E402
+from deskmemory.ocr import encode_for_ocr  # noqa: E402
 
 
 async def read(img: Image.Image, lang: str):
@@ -58,8 +58,8 @@ def main() -> None:
     print("Largest image side OCR accepts:", OcrEngine.max_image_dimension, "px\n")
 
     if args[:1] == ["--id"]:
-        from screenmemory.crypto import open_image
-        from screenmemory.store import Store
+        from deskmemory.crypto import open_image
+        from deskmemory.store import Store
         cfg = Config()
         store = Store(cfg.db_path)
         row = store.get(int(args[1]))
