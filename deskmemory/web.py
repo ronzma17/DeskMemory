@@ -37,6 +37,7 @@ import hmac
 import json
 import os
 import secrets
+import sys
 import threading
 import time
 import webbrowser
@@ -259,7 +260,7 @@ class Api:
         except Exception:
             auto = False
         rec = self.recorder.state() if self.recorder else None
-        return {"recorder": rec, "safe_mode": s.safe_mode, "autostart": auto,
+        return {"recorder": rec, "safe_mode": s.safe_mode, "autostart": auto, "can_autostart": sys.platform == "win32",
                 "recovery": (Path(self.data_dir) / "key.recovery").exists(),
                 "backup_folder": s.backup_folder, "cloud": s.cloud_mode == "convenient",
                 "data_dir": str(self.data_dir)}
@@ -677,7 +678,7 @@ class Api:
     # "luck" (12-08): the day you sank the basketball easter egg, so the stamp shows all that day
     # seen: the version whose "what's new" you've already seen; upd_auto: "0" = don't check GitHub
     # upd_toast: the newer version we've already announced (the corner notice shows once per version)
-    FLAGS = ("welcomed", "luck", "game", "seen", "upd_auto", "upd_toast")   # game: a test override (`deskmemory game soccer`)
+    FLAGS = ("welcomed", "luck", "game", "seen", "upd_auto", "upd_toast", "boot_ask")   # game: a test override (`deskmemory game soccer`)
 
     def flag(self, name: str) -> dict:
         if name not in self.FLAGS:

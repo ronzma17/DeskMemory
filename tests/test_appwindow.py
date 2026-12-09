@@ -56,7 +56,7 @@ def test_autostart_runs_the_installed_exe(monkeypatch):
     from deskmemory import tray
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "executable", r"C:\Users\a\AppData\Local\Programs\DeskMemory\DeskMemory.exe")
-    assert tray.launch_command() == r'"C:\Users\a\AppData\Local\Programs\DeskMemory\DeskMemory.exe"'
+    assert tray.launch_command() == r'"C:\Users\a\AppData\Local\Programs\DeskMemory\DeskMemory.exe" --login'
 
 
 def test_launcher_starts_the_tray_without_arguments(monkeypatch):
@@ -182,3 +182,16 @@ def test_window_shows_once_when_page_loaded(monkeypatch):
     time.sleep(0.15)                       # the safety timer fires too, but changes nothing
     assert shows == [1]
     assert appwindow.page_color() in (appwindow.LIGHT_BG, appwindow.DARK_BG)
+
+
+def test_login_start_is_quiet(monkeypatch):
+    # 12-09: Windows starts it with --login: the tray, quietly (no window, recording a bit later)
+    import runpy
+    seen = []
+    monkeypatch.setattr("deskmemory.__main__.main", lambda args: seen.append(args) or 0)
+    monkeypatch.setattr(sys, "argv", ["DeskMemory.exe", "--login"])
+    try:
+        runpy.run_path("packaging/launcher.py", run_name="__main__")
+    except SystemExit:
+        pass
+    assert seen == [["tray", "--login"]]

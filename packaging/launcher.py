@@ -10,4 +10,6 @@ from deskmemory.__main__ import main
 
 if __name__ == "__main__":
     args = sys.argv[1:] or ["tray"]
+    if args[0] == "--login":          # started by Windows at login (see tray.launch_command)
+        args = ["tray", "--login"]
     sys.exit(main(args))

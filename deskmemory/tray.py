@@ -86,11 +86,12 @@ def frozen() -> bool:
 def launch_command() -> str:
     """What Windows runs at login: the installed DeskMemory.exe, or (from source)
     pythonw.exe of THIS Python + tray.pyw in the repo."""
+    # "--login" (12-09): Windows started us at login, so start quietly (see LOGIN_DELAY)
     if frozen():
-        return f'"{sys.executable}"'      # no arguments = the tray
+        return f'"{sys.executable}" --login'      # DeskMemory.exe = the tray
     pythonw = Path(sys.executable).with_name("pythonw.exe")
     script = Path(__file__).resolve().parent.parent / "tray.pyw"
-    return f'"{pythonw}" "{script}"'
+    return f'"{pythonw}" "{script}" --login'
 
 
 def autostart_enabled() -> bool:
@@ -253,7 +254,31 @@ def first_tray(data_dir: Path):
 
 
 # ---- the tray ------------------------------------------------------------------------
-def run_tray(cfg: Config) -> int:
+LOGIN_DELAY = 30     # seconds: at login, let Windows and your other apps start first
+
+
+def is_store() -> bool:
+    try:
+        from .packaged import is_packaged
+        return is_packaged()
+    except Exception:
+        return False
+
+
+def just_booted(limit_s: int = 240) -> bool:
+    """The Store version can't pass "--login" (a StartupTask has no arguments): started in
+    the first 4 minutes after Windows started = started at login."""
+    try:
+        import ctypes
+        return ctypes.windll.kernel32.GetTickCount64() < limit_s * 1000
+    except Exception:
+        return False
+
+
+def run_tray(cfg: Config, login: bool = False) -> int:
+    """login=True: Windows started us at login. Then (12-09, "it doesn't slow your PC's
+    start-up"): only the tray icon at first, no window, and recording starts LOGIN_DELAY
+    seconds later, when the rush of start-up is over."""
     import pystray
 
     from .display import make_dpi_aware
@@ -415,14 +440,22 @@ def run_tray(cfg: Config) -> int:
             if win32event.WaitForSingleObject(show_event, 1000) == win32event.WAIT_OBJECT_0:
                 open_ui(icon, None)
 
+    quiet = login or (is_store() and just_booted())
+
     def setup(icon) -> None:
         icon.visible = True
-        worker.start()
         if show_event is not True:
             threading.Thread(target=listen_for_show, name="show", daemon=True).start()
-        # started by you (double-click, Start menu) or at login: open the app too, not
-        # only a dot in the tray. A second start just rings the doorbell (first_tray).
-        open_ui(icon, None)
+        if quiet:
+            # at login: just the icon; no window, and the recorder waits until start-up is over
+            control.stop.wait(LOGIN_DELAY)
+            if control.stop.is_set():
+                return
+        worker.start()
+        # started by you (double-click, Start menu): open the app too, not only a dot in
+        # the tray. A second start just rings the doorbell (first_tray).
+        if not quiet:
+            open_ui(icon, None)
         # Keep icon and tooltip up to date (privacy pauses, `safe on` typed in a terminal).
         while not control.stop.is_set():
             refresh(icon)

@@ -116,7 +116,8 @@ def main(argv: list[str] | None = None) -> int:
     p_ui = sub.add_parser("ui", help="search and browse in your web browser (local only)")
     p_ui.add_argument("--no-browser", action="store_true", help="just print the link")
 
-    sub.add_parser("tray", help="run in the background with a tray icon (pause, safe mode, quit)")
+    p_tray = sub.add_parser("tray", help="run in the background with a tray icon (pause, safe mode, quit)")
+    p_tray.add_argument("--login", action="store_true", help="started by Windows at login: quiet, no window")
     sub.add_parser("app", help="open the DeskMemory window (without the tray)")
     sub.add_parser("shortcut", help="put the DeskMemory icon (the brain) on the Desktop again")
     sub.add_parser("window", help="(used by the tray) the window for a running page server")
@@ -168,7 +169,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "tray":
         from .tray import run_tray  # Windows-only packages
-        return run_tray(cfg)
+        return run_tray(cfg, login=args.login)
     if args.cmd in ("recovery", "export", "import", "autobackup"):
         return backup_cmd(cfg, args)  # these must NOT open (and so create) the database first
 
