@@ -183,7 +183,7 @@ class Api:
         s = self._settings()
         return {"lang": s.ui_lang or "en", "ai_enabled": s.ai_enabled,
                 "provider": s.ai_provider, "model": s.ai_model or "auto", "skip_login": s.skip_login,
-                "theme": s.theme if s.theme in THEMES else "system"}
+                "theme": s.theme if s.theme in THEMES else "system", "auto_todos": s.auto_todos}
 
     def set_settings(self, body: dict) -> dict:
         from .diary import LANGS
@@ -197,6 +197,8 @@ class Api:
             s.skip_login = body["skip_login"]
         if body.get("theme") in THEMES:
             s.theme = body["theme"]
+        if isinstance(body.get("auto_todos"), bool):
+            s.auto_todos = body["auto_todos"]
         save_settings(self.data_dir, s)
         self._me = None
         return self.settings()
@@ -790,15 +792,19 @@ class Api:
         can_write = self._ai_ok()
         with self.store.lock:
             lp = diary.loops(self.store, d)
+        if not self._settings().auto_todos:            # "Find to-dos for me" is off
+            lp = [o for o in lp if not (o["by"] == "ai" and o["status"] == "open")]
         return {"facts": f, "summary": s, "stale": stale, "days": days, "can_write": can_write,
                 "loops": lp}
 
     def loops(self) -> dict:
         from . import diary
+        on = self._settings().auto_todos
         with self.store.lock:
-            out = diary.all_loops(self.store)
-            out["check_due"] = diary.check_due(self.store) and bool(out["open"])
-        out["can_check"] = self._ai_ok()
+            out = diary.all_loops(self.store, ai=on)
+            out["check_due"] = on and diary.check_due(self.store) and bool(out["open"])
+        out["can_check"] = on and self._ai_ok()
+        out["auto"] = on
         return out
 
     def update_loop(self, body: dict) -> dict:
@@ -812,6 +818,8 @@ class Api:
     def check_loops(self) -> dict:
         """Ask the cheapest model, once, which open items are done (free: diary)."""
         from . import diary
+        if not self._settings().auto_todos:
+            return {"checked": 0, "done": 0, **self.loops()}
         from .__main__ import make_asker
         from .ask import ProviderError
         from .config import Config

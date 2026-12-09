@@ -236,13 +236,34 @@ def test_automatic_done_check(tmp_path):
     ai = FakeAI(json.dumps({"results": [{"id": o["id"], "done": True, "what": "Quote sent to Wang",
                                          "screen_id": sent}, {"id": "nope", "done": True}]}))
     r = diary.check_loops(s, ai)
-    assert r == {"checked": 1, "done": 1}
+    assert r == {"checked": 1, "done": 1, "tidied": 0}
     d = diary.all_loops(s)["done"][0]
     assert d["done_by"] == "auto" and d["evidence"] == {"what": "Quote sent to Wang", "screen_id": sent}
     assert not diary.check_due(s)
     diary.update_loop(s, d["day"], d["id"], "undo")                     # wrong: never auto again
     again = diary.all_loops(s)["open"][0]
     assert again["no_auto"] and diary.check_loops(s, ai) == {"checked": 0, "done": 0}
+
+
+def test_ai_todos_read_clean_and_can_be_turned_off(tmp_path):
+    # 12-09: an old AI item was a raw OCR copy ("…o一好的,等发货后请把p king List和《oi飾鉤我").
+    # The next check rewrites it in clean words and keeps the screen line as "quote".
+    s = day(tmp_path)
+    raw = "o一好的,等发货后请把p king List和《oi飾鉤我。我会负责把货送到指定地点"
+    diary.set_loops(s, "2026-11-25", [{"id": "ai0", "by": "ai", "text": raw, "who": ""}])
+    o = diary.all_loops(s)["open"][0]
+    assert not o["tidy"]
+    ai = FakeAI(json.dumps({"results": [{"id": "ai0", "done": False,
+                                         "title": "发货后把装箱单（Packing List）发给对方"}]}))
+    r = diary.check_loops(s, ai)
+    assert r["tidied"] == 1 and r["done"] == 0
+    o = diary.all_loops(s)["open"][0]
+    assert o["text"] == "发货后把装箱单（Packing List）发给对方" and o["quote"] == raw and o["tidy"]
+    assert diary.check_loops(s, FakeAI('{"results": []}'))["checked"] == 0      # tidied once only
+    # "Find to-dos for me" off: what the AI found is hidden; what you added stays
+    diary.update_loop(s, "2026-11-25", "", "add", "", "call the bank")
+    assert [x["text"] for x in diary.all_loops(s, ai=False)["open"]] == ["call the bank"]
+    assert len(diary.all_loops(s)["open"]) == 2
 
 
 def test_a_day_becomes_a_few_tidy_blocks():

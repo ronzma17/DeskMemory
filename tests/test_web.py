@@ -280,3 +280,10 @@ def test_theme_is_saved_and_reaches_the_page_before_it_draws(tmp_path):
     assert b'<html data-theme="dark" lang=' in web.page_html(tmp_path)
     st.theme = "neon"; save_settings(tmp_path, st)                  # nonsense: follow Windows
     assert b'data-theme="system"' in web.page_html(tmp_path)
+
+
+def test_find_todos_switch_is_remembered(tmp_path):
+    from deskmemory.privacy import load_settings, save_settings
+    st = load_settings(tmp_path); assert st.auto_todos is True          # on by default
+    st.auto_todos = False; save_settings(tmp_path, st)
+    assert load_settings(tmp_path).auto_todos is False

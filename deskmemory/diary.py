@@ -188,13 +188,17 @@ Reply with ONLY a JSON object, no other text:
 {"summary": "2-3 sentences: what the day was mostly about, plain words, the user as 'you'",
  "activities": [{"i": <index from the input>, "label": "a short human name for it",
                  "what": "one sentence on what was done, concrete (names, numbers)"}],
- "open_loops": [{"text": "the promise or the thing waiting", "who": "to / from whom",
-                 "screen_id": <id>}]}
+ "open_loops": [{"text": "a clear, short to-do in your own words", "who": "to / from whom",
+                 "quote": "the line on the screen it came from", "screen_id": <id>}]}
 Rules: use only the given facts, never invent. Merge nothing, skip nothing important.
 open_loops: ONLY explicit promises the user made or clear requests still waiting, taken
 from promise_candidates; none is fine. The same promise seen several times (also with small
 reading differences) is ONE loop. "who" is the person or company it is to / from, never an
 app or AI assistant (not Claude, ChatGPT, WeChat, Outlook, Chrome...): "" if not known.
+"text" is NOT a copy of the screen: the screen text is OCR, often broken. Write what has to
+be done as a short, clean to-do (at most ~60 characters), keeping the names, numbers and
+dates, fixing misread characters: e.g. "Send the packing list to Lily after shipping".
+"quote" is the original line, as seen (shortened if long).
 Write in {lang}."""
 
 
@@ -246,7 +250,7 @@ def summarize(store, provider, d: str, lang: str = "Simplified Chinese") -> dict
                             "what": str(a.get("what", ""))[:300]}
                            for a in out.get("activities", []) if isinstance(a, dict)],
             "open_loops": _dedupe([{"text": str(o.get("text", ""))[:200], "who": _who(o.get("who", "")),
-                                    "screen_id": o.get("screen_id")}
+                                    "quote": str(o.get("quote", ""))[:300], "screen_id": o.get("screen_id")}
                                    for o in out.get("open_loops", []) if isinstance(o, dict)])[:6],
             "made_at": time.time(), "screens_then": f["screens"],
             "model": getattr(provider, "model", ""), "sent_chars": len(payload)}
@@ -309,6 +313,9 @@ def _clean(o: dict) -> dict:
     ev = o.get("evidence") if isinstance(o.get("evidence"), dict) else None
     return {"id": str(o.get("id") or _new_id())[:16], "who": _who(o.get("who", "")),
             "text": str(o.get("text", "")).strip()[:300],
+            # 12-09: the AI's clean wording is "text"; the raw screen line it came from is "quote".
+            # "tidy" = already in clean words (new items; old ones get tidied by the next check)
+            "quote": str(o.get("quote", "")).strip()[:300], "tidy": bool(o.get("tidy")),
             "screen_id": sid if isinstance(sid, int) else None,
             "by": "ai" if o.get("by") == "ai" else "you",
             "status": "done" if o.get("status") == "done" else "open",
@@ -330,6 +337,7 @@ def loops(store, d: str) -> list[dict]:
         return [_clean(o) for o in json.loads(raw)]
     day0 = day_bounds(d)[0]
     return [_clean({"id": f"ai{k}-{d}", "who": o.get("who", ""), "text": o.get("text", ""),
+                    "quote": o.get("quote", ""), "tidy": bool(o.get("quote")),
                     "screen_id": o.get("screen_id"), "by": "ai", "added": day0})
             for k, o in enumerate((saved(store, d) or {}).get("open_loops", []))]
 
@@ -359,9 +367,10 @@ def _forget(store, text: str) -> None:
     store.set_meta(DISMISSED, json.dumps((old + [str(text)[:300]])[-300:], ensure_ascii=False))
 
 
-def all_loops(store, now: float | None = None, days_back: int = 60) -> dict:
+def all_loops(store, now: float | None = None, days_back: int = 60, ai: bool = True) -> dict:
     """Everything across days: still open, done lately (green), and completed (done more
-    than 3 days ago, or moved there by hand)."""
+    than 3 days ago, or moved there by hand). ai=False (Settings: "Find to-dos for me" off):
+    open items the AI found are left out; yours stay."""
     now = now or time.time()
     since = datetime.fromtimestamp(now - days_back * 86400).strftime("%Y-%m-%d")
     out = {"open": [], "done": [], "archived": []}
@@ -370,6 +379,8 @@ def all_loops(store, now: float | None = None, days_back: int = 60) -> dict:
             continue
         for o in loops(store, d):
             o["day"] = d
+            if not ai and o["by"] == "ai" and o["status"] == "open":
+                continue
             if o["status"] == "open":
                 out["open"].append(o)
             elif o["archived"] or (o["done_at"] and now - o["done_at"] > ARCHIVE_AFTER):
@@ -419,7 +430,7 @@ def update_loop(store, d: str, item_id: str, action: str, who: str = "", text: s
             o.update(archived=False, done_at=now)            # back to "done lately"
         elif action == "edit":
             if text.strip():
-                o.update(who=who[:80], text=text.strip()[:300])
+                o.update(who=who[:80], text=text.strip()[:300], tidy=True)   # your words: leave them
         elif action == "delete":
             items = [x for x in items if x["id"] != item_id]
             _forget(store, o["text"])
@@ -469,9 +480,13 @@ CHECK_SYSTEM = """You check whether a person's open to-do items are done, from l
 their screen AFTER each item was noted. Reply with ONLY a JSON object:
 {"results": [{"id": "<item id>", "done": true or false,
               "what": "one short sentence: what happened that finished it",
-              "screen_id": <the evidence line's screen_id>}]}
+              "screen_id": <the evidence line's screen_id>,
+              "title": "only for items with \"tidy\": true, see below"}]}
 Mark done ONLY with clear evidence (the promised email was sent, the file was delivered, the
-awaited reply arrived). When unsure, done = false. Write "what" in {lang}."""
+awaited reply arrived). When unsure, or with no evidence, done = false.
+Items with "tidy": true were copied straight from the screen (OCR, often broken): also give
+"title", what has to be done as a short, clean to-do (at most ~60 characters), keeping names,
+numbers and dates, fixing misread characters. Write "what" and "title" in {lang}."""
 
 
 def check_loops(store, provider, lang: str = "English", now: float | None = None) -> dict:
@@ -484,19 +499,31 @@ def check_loops(store, provider, lang: str = "English", now: float | None = None
         batch = []
         for o in open_items[:15]:
             ev = evidence_for(store, o)
-            if ev:
+            messy = o["by"] == "ai" and not o["tidy"]          # old raw screen text: clean it up too
+            if ev or messy:
                 batch.append({"id": o["id"], "day": o["day"], "item": o["text"], "who": o["who"],
-                              "evidence": ev})
+                              "evidence": ev, "tidy": messy})
         store.set_meta(LOOPS_CHECKED, str(now))
     if not batch:
         return {"checked": 0, "done": 0}
     payload = redact(json.dumps(batch, ensure_ascii=False))[0]
     out = _ask_json(provider, CHECK_SYSTEM.replace("{lang}", lang), payload)
-    found = {str(r.get("id")): r for r in out.get("results", []) if isinstance(r, dict) and r.get("done") is True}
+    results = {str(r.get("id")): r for r in out.get("results", []) if isinstance(r, dict)}
+    found = {i: r for i, r in results.items() if r.get("done") is True}
     day_of = {b["id"]: b["day"] for b in batch}
     ok_ids = {b["id"]: {e["screen_id"] for e in b["evidence"]} for b in batch}
-    n = 0
+    n = tidied = 0
     with lock:
+        for b in batch:                                    # clean words for old raw items
+            title = str((results.get(b["id"]) or {}).get("title", "")).strip()[:120]
+            if not b["tidy"] or not title:
+                continue
+            items = loops(store, b["day"])
+            for o in items:
+                if o["id"] == b["id"] and not o["tidy"]:
+                    o.update(quote=o["quote"] or o["text"], text=title, tidy=True)
+                    tidied += 1
+            set_loops(store, b["day"], items)
         for item_id, r in found.items():
             d = day_of.get(item_id)
             if not d:
@@ -509,7 +536,7 @@ def check_loops(store, provider, lang: str = "English", now: float | None = None
                              evidence={"what": str(r.get("what", ""))[:300], "screen_id": sid})
                     n += 1
             set_loops(store, d, items)
-    return {"checked": len(batch), "done": n}
+    return {"checked": len(batch), "done": n, "tidied": tidied}
 
 
 def check_due(store, now: float | None = None) -> bool:

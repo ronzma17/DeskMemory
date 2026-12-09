@@ -75,6 +75,7 @@ class Settings:
     ui_lang: str = "en"                # en | zh-Hans | zh-Hant (page and AI summaries)
     skip_login: bool = False           # "use without an account": don't open on the sign-in window
     theme: str = "system"              # system (follow Windows) | light | dark  (12-08)
+    auto_todos: bool = True            # the AI finds to-dos in your day and ticks them off (12-09)
     google_client_id: str = ""
     google_client_secret: str = ""   # a "Desktop app" client's secret isn't secret (Google)
 
@@ -132,7 +133,7 @@ def load_settings(data_dir: Path) -> Settings:
               "google_client_id", "google_client_secret", "ui_lang", "theme"):
         if isinstance(data.get(k), str):
             known[k] = data[k]
-    for k in ("ai_enabled", "skip_login"):
+    for k in ("ai_enabled", "skip_login", "auto_todos"):
         if isinstance(data.get(k), bool):
             known[k] = data[k]
     for k in ("keep_screenshots_days", "keep_keyframes_days", "keep_text_days",
