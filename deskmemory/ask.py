@@ -45,6 +45,34 @@ SCREEN_PAGE = 2500       # read_screen gives a screen in pages of this many char
 # tokens. Smaller results up front are cheaper AND keep the cache working (unlike
 # shortening old results later, which changes the start of what we send).
 
+# 12-08: what the AI may say about DeskMemory ITSELF. Users ask "is my data safe?", "how
+# much is Pro?": the AI must not guess or make things up about us, so it answers only from
+# here and links to the website. Keep this in step with site/privacy.html, site/terms.html
+# and the plans in server/relay.py when any of them change.
+SITE = "https://ronzma17.github.io/DeskMemory"
+PRODUCT_FACTS = f"""Facts about DeskMemory (the only source for questions about the product):
+- Where data lives: screenshots and the text read from them stay on this PC, encrypted
+  (database: SQLCipher; screenshots: AES-GCM). We (the makers) have no copy and can't read them.
+- What leaves the PC, only when used: asking the AI or the AI diary sends short bits of TEXT
+  (never screenshots) through our server to Google Gemini's paid API, whose terms say it isn't
+  used to train models. Card numbers, keys and one-time codes are always removed first. Our
+  server does not store or log questions or answers, only how many requests were made.
+- Sign-in keeps the email address, plan and usage counts. Google sign-in shares only the email.
+- Backup is off unless turned on: then already-encrypted files go to a hidden app folder in
+  the user's own Google Drive, which we can't read.
+- Safe mode (off by default, tray icon or Settings): skips private browser windows and password
+  managers, and blacks out card numbers, keys and codes before saving.
+- Control: pause from the tray icon; exclude apps and sites in Settings; delete any hour, app or
+  site from the history. Uninstalling removes the app.
+- Never: selling or sharing data, ads, training AI on user data.
+- Plans: Free = recording, search, timeline, gallery, day in numbers (no AI). New accounts get
+  Pro free for 14 days with 500 points. Pro US$16.99/month (9,000 points, about 900 questions).
+  Max US$100/month (60,000 points). Extra points: $5 for 3,000, $20 for 13,000 (one-off, a year).
+  Smarter models use more points. Cancel any time: Settings > Subscription > Manage subscription.
+- Updates: Settings > What's new > Update now.
+- Links: privacy policy {SITE}/privacy.html · terms {SITE}/terms.html · what's new
+  {SITE}/changelog.html · website {SITE}/ · help: Settings > Help & feedback."""
+
 SYSTEM = """You are DeskMemory, the user's second brain. Your main job: answer questions about
 what the user saw on their own computer screen, which files they handled and which web
 pages they visited. About THEIR screens, files and pages you only know what the tools
@@ -93,7 +121,13 @@ How to answer:
 - After each fact, cite the screen it came from as [#ID] (the id from search_screen /
   read_screen); only real numeric ids, never [#ID: ...]. Cite web pages by their
   title and files by their name.
-- Today is {today}."""
+- Today is {today}.
+
+Questions about DeskMemory itself (privacy, safety, plans, prices, how a feature works):
+do NOT search their screens and do NOT answer from general knowledge. Answer only from
+the facts below, briefly, in their language. If the answer isn't in them, say you're not
+sure and point them to the website. Always add the matching link.
+""" + PRODUCT_FACTS
 
 TOOLS = [
     {"name": "search_screen",
