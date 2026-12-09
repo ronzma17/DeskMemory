@@ -59,20 +59,12 @@ def test_guessing_waits_longer_each_time_even_after_a_restart(tmp_path):
     assert lk2.unlock("9999")["wait"] == 0
 
 
-def test_idle_key_expires_unless_the_page_is_used(tmp_path):
+def test_stays_open_until_the_window_closes(tmp_path):
     c = Clock()
     lk = AppLock(tmp_path, now=c)
-    k = lk.setup("4821", "pin", idle=5)["key"]
-    c.t += 4 * 60
-    assert lk.alive(k)
-    c.t += 5 * 60                                         # used 5 min ago: within grace
+    k = lk.setup("4821", "pin")["key"]
+    c.t += 10 * 3600                                      # no time limit: only closing locks
     assert lk.valid(k)
-    c.t += 2 * 60
-    assert not lk.valid(k)
-    k2 = lk.unlock("4821")["key"]
-    lk.set_idle(k2, 0)                                    # only when the window closes
-    c.t += 10 * 3600
-    assert lk.valid(k2)
 
 
 def test_change_and_turn_off_need_the_current_one(tmp_path):

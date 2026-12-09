@@ -1060,20 +1060,14 @@ def make_handler(api: Api, token: str, port: int):
 
         def _lock_post(self, path: str, body: dict):
             lk = api.lock
-            key = self.headers.get("X-Unlock", "")
             if path == "/api/lock/unlock":
                 return lk.unlock(str(body.get("secret", "")))
             if path == "/api/lock/now":
                 lk.lock_now()
                 return {"ok": True}
-            if path == "/api/lock/alive":
-                return {"ok": lk.alive(key)}
             if path == "/api/lock/setup":
-                idle = body.get("idle")
                 return lk.setup(str(body.get("secret", "")), str(body.get("kind", "pin")),
-                                str(body.get("current", "")), None if idle is None else int(idle))
-            if path == "/api/lock/idle":
-                return lk.set_idle(key, int(body.get("idle", 5)))
+                                str(body.get("current", "")))
             if path == "/api/lock/off":
                 return lk.turn_off(str(body.get("current", "")))
             if path == "/api/lock/forgot":

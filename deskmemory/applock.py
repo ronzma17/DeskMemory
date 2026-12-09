@@ -1,5 +1,6 @@
-"""App lock (12-09): ask for a PIN or password every time the window opens, and after a few
-minutes without use. Walk away from an unlocked computer and nobody can open your memory.
+"""App lock (12-09): ask for a PIN or password every time the window opens. Use it normally;
+close the window (the X) and it is locked again. Walk away from an unlocked computer and
+nobody can open your memory.
 
 How it holds:
 * The page knows nothing until it is unlocked. The server refuses every /api/ call (423)
@@ -7,13 +8,12 @@ How it holds:
   shows nothing.
 * A key lives only in the open page's memory. Close the window (or reload) and it's gone:
   the next window asks again.
-* Idle: the page says "still here" while you use it; a key not refreshed for the chosen
-  minutes stops working, on the server too.
 * Guessing: 5 wrong tries, then a wait that doubles (30 s, 1 min, 2 min... up to 15 min).
   Counted in the file, so quitting and restarting doesn't reset it.
 * The PIN is stored as an scrypt hash, never as itself.
 * Forgot it? Prove you are this computer's Windows user (Windows Hello: PIN, fingerprint or
   face). Whoever can do that could open everything anyway, so it is the honest way back.
+  Then set a new one, or leave the lock off.
 
 What it doesn't do: the recordings on disk are not encrypted by this. It locks the app,
 like a phone's screen lock, not the files in the data folder.
@@ -31,12 +31,9 @@ import time
 from pathlib import Path
 
 LOCK_FILE = "applock.json"
-IDLES = (1, 5, 15, 30, 0)        # minutes; 0 = only when the window is closed
-DEFAULT_IDLE = 5
 FREE_TRIES = 5
 FIRST_WAIT = 30
 MAX_WAIT = 15 * 60
-GRACE = 60                       # seconds on top of the idle time (the page pings every 30 s)
 
 
 def hash_secret(secret: str) -> str:
@@ -71,7 +68,7 @@ class AppLock:
     def __init__(self, data_dir, now=time.time):
         self.path = Path(data_dir) / LOCK_FILE
         self.now = now
-        self.keys: dict[str, float] = {}       # key -> last time the page said "still here"
+        self.keys: set[str] = set()            # one per open, unlocked window
         self.mu = threading.Lock()
 
     # ---- the file ----
@@ -94,14 +91,14 @@ class AppLock:
 
     def status(self) -> dict:
         d = self._read()
-        return {"on": bool(d), "kind": d.get("kind", ""), "idle": d.get("idle", DEFAULT_IDLE),
-                "wait": self._wait_left(d), "hello": sys.platform == "win32"}
+        return {"on": bool(d), "kind": d.get("kind", ""), "wait": self._wait_left(d),
+                "hello": sys.platform == "win32"}
 
     # ---- keys ----
     def _new_key(self) -> str:
         k = secrets.token_urlsafe(24)
         with self.mu:
-            self.keys[k] = self.now()
+            self.keys.add(k)
         return k
 
     def valid(self, key: str) -> bool:
@@ -109,23 +106,7 @@ class AppLock:
         if not d:
             return True
         with self.mu:
-            seen = self.keys.get(key or "")
-            if seen is None:
-                return False
-            idle = d.get("idle", DEFAULT_IDLE)
-            if idle and self.now() - seen > idle * 60 + GRACE:
-                self.keys.pop(key, None)
-                return False
-        return True
-
-    def alive(self, key: str) -> bool:
-        """The page is being used: keep its key."""
-        if not self.valid(key):
-            return False
-        with self.mu:
-            if key in self.keys:
-                self.keys[key] = self.now()
-        return True
+            return (key or "") in self.keys
 
     def lock_now(self) -> None:
         with self.mu:
@@ -162,30 +143,16 @@ class AppLock:
         r = self._check(secret)
         return {"key": self._new_key()} if r.get("ok") else r
 
-    def setup(self, secret: str, kind: str, current: str = "", idle: int | None = None) -> dict:
+    def setup(self, secret: str, kind: str, current: str = "") -> dict:
         """Turn on, or change the PIN / password (then the current one is needed)."""
         if self.on:
             r = self._check(current)
             if not r.get("ok"):
                 return r
         check_new(str(secret), kind)
-        old = self._read()
-        idle = old.get("idle", DEFAULT_IDLE) if idle is None else int(idle)
-        if idle not in IDLES:
-            raise ValueError("idle")
         self.lock_now()                          # other open windows must unlock again
-        self._write({"kind": kind, "hash": hash_secret(str(secret)), "idle": idle})
+        self._write({"kind": kind, "hash": hash_secret(str(secret))})
         return {"key": self._new_key(), **self.status()}
-
-    def set_idle(self, key: str, idle: int) -> dict:
-        if int(idle) not in IDLES:
-            raise ValueError("idle")
-        d = self._read()
-        if not d or not self.valid(key):
-            return {"error": "locked"}
-        d["idle"] = int(idle)
-        self._write(d)
-        return self.status()
 
     def turn_off(self, current: str) -> dict:
         r = self._check(current)
@@ -196,7 +163,7 @@ class AppLock:
         return self.status()
 
     def forgot(self, verify=None) -> dict:
-        """Windows says it's you: the lock is removed (set a new one in Settings)."""
+        """Windows says it's you: the lock is removed; the page then offers a new one or none."""
         r = (verify or windows_verify)()
         if r != "ok":
             return {"error": r}

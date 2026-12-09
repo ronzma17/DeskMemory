@@ -181,9 +181,9 @@
   #lock .lkbrain { display: inline-block; margin-bottom: 6px; }
   #lock h1 { font-size: 21px; margin: 4px 0 4px; }
   #lock .lksub { color: var(--muted); margin: 0 0 16px; }
-  #lock input { width: 100%; box-sizing: border-box; font: inherit; font-size: 20px; text-align: center; letter-spacing: .3em;
+  #lock input[type=password] { width: 100%; box-sizing: border-box; font: inherit; font-size: 20px; text-align: center; letter-spacing: .3em;
     padding: 10px 12px; border: 2px solid var(--edge); border-radius: 10px; background: var(--panel); color: var(--ink); }
-  #lock input:focus { outline: none; box-shadow: 3px 3px 0 var(--hard, #1E1530); }
+  #lock input[type=password]:focus { outline: none; box-shadow: 3px 3px 0 var(--hard, #1E1530); }
   #lock .btn { width: 100%; margin-top: 10px; justify-content: center; }
   #lock .lkmsg { min-height: 1.4em; margin-top: 10px; font-size: 13px; color: var(--err, #C0392B); }
   #lock .lkmsg.ok { color: var(--muted); }
@@ -191,8 +191,19 @@
   #lock.shake .lkbox { animation: lkshake .35s; }
   @keyframes lkshake { 20% { transform: translateX(-8px); } 40% { transform: translateX(7px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(3px); } }
   #lockCard .lkrow { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
-  #lockCard input[type=password] { font: inherit; padding: 7px 10px; border: 1.5px solid var(--edge); border-radius: 8px; background: var(--input, var(--panel)); color: var(--ink); width: 220px; }
-  #lockCard .alidle { gap: 4px 16px; margin-top: 2px; } #lockCard .alidle .opt { border: 0; padding: 4px 0; width: auto; }
+  #lockCard input[type=password] { font: inherit; padding: 7px 10px; border: 1.5px solid var(--edge); border-radius: 8px; background: var(--input, var(--panel)); color: var(--ink); width: 240px; }
+  .lkform { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  #lockCard .lkform { align-items: flex-start; }
+  #lock .lkform input[type=password] { font-size: 16px; letter-spacing: .1em; padding: 9px 12px; }
+  .lkkind { display: flex; gap: 18px; } #lock .lkkind { justify-content: center; }
+  .lkkind .opt { border: 0; padding: 2px 0; width: auto; }
+  .lkbtns { display: flex; gap: 8px; } #lock .lkbtns .btn { flex: 1; margin-top: 2px; }
+  .lkbtns.col { flex-direction: column; } #lockCard .lkbtns.col { align-items: flex-start; }
+  #lock .lkform input[type=password]::placeholder { letter-spacing: normal; }
+  .lkerr { min-height: 1.2em; font-size: 13px; color: var(--err, #C0392B); }
+  .lkerr.ok { color: var(--muted); }
+  .lkforgot { font-size: 13px; }
+  #lock .lkforgot { margin-top: 4px; }
   #nChats { position: relative; }
   #nChats .nbusy { display: none; margin-left: auto; }
   #nChats.busy .nbusy { display: inline-flex; } #nChats.busy .tier { display: none; }
@@ -1068,8 +1079,8 @@ const I18N = {
     removed: "This screenshot was removed by the keep rules.<br>Its text is still searchable — press <b>Text</b>.", noText: "(no text)",
     since: "{0} screens since {1}", h: "{0} h {1} min", m: "{0} min",
     lang: "Language", langNote: "The page, and the summaries the AI writes from now on.",
-    lockT: "DeskMemory is locked", lockPin: "Enter your PIN to unlock", lockPw: "Enter your password to unlock", unlock: "Unlock", lockWrong: "That's not it. {0} more tries, then a short wait.", lockWrong0: "That's not it.", lockWait: "Too many tries. Try again in {0}.", lockSec: "{0} s", lockForgot: "Forgot? Verify with Windows", lockHelloWait: "Confirm it's you in the Windows window (PIN, fingerprint or face)…", lockHelloNo: "Windows Hello isn't set up on this computer, so Windows can't confirm it's you. Add a PIN in Windows Settings > Accounts > Sign-in options, then try again.", lockHelloCancel: "Cancelled.", lockHelloFail: "Windows couldn't confirm it's you.", lockRemoved: "The lock is removed. Set a new one in Settings > App lock.", lockRec: "Still recording in the background.",
-    alT: "App lock", alNote: "Ask for a PIN or password every time DeskMemory opens, and after a while without use. Recording carries on while it's locked.", alNote2: "It locks the app, not the files on this computer.", alSet: "Set a PIN or password", alPin: "PIN", alPwKind: "Password", alNewPin: "New PIN (4–12 digits)", alNewPw: "New password (at least 6 characters)", alAgain: "Type it again", alMismatch: "The two don't match.", alBadPin: "Use 4–12 digits, not all the same.", alBadPw: "At least 6 characters.", alOn: "On · {0}", alIdle: "Lock after no use for", alNever: "Only when the window closes", alNow: "Lock now (Ctrl+L)", alChange: "Change", alOff: "Turn off", alCur: "Current PIN or password",
+    lockT: "DeskMemory is locked", lockPin: "Enter your PIN to unlock", lockPw: "Enter your password to unlock", unlock: "Unlock", lockWrong: "That's not it. {0} more tries, then a short wait.", lockWrong0: "That's not it.", lockWait: "Too many tries. Try again in {0}.", lockSec: "{0} s", lockForgot: "Forgot your PIN or password?", lockHelloWait: "Confirm it's you in the Windows window (PIN, fingerprint or face)…", lockHelloNo: "Windows Hello isn't set up on this computer, so Windows can't confirm it's you. Add a PIN in Windows Settings > Accounts > Sign-in options, then try again.", lockHelloCancel: "Cancelled.", lockHelloFail: "Windows couldn't confirm it's you.", fgOk: "Windows confirmed it's you.", fgNew: "Set a new PIN or password", fgCancel: "Turn off app lock", fgOff: "App lock is off. You can turn it on again in Settings.", lockRec: "Still recording in the background.",
+    alT: "App lock", alNote: "Ask for a PIN or password every time DeskMemory opens. Close the window and it locks again. Recording carries on while it's locked.", alNote2: "It locks the app, not the files on this computer.", alSet: "Set a PIN or password", alPin: "PIN", alPwKind: "Password", alNewPin: "New PIN (4–12 digits)", alNewPw: "New password (at least 6 characters)", alAgain: "Type it again", alMismatch: "The two don't match.", alBadPin: "Use 4–12 digits, not all the same.", alBadPw: "At least 6 characters.", alOn: "On · {0}", alChange: "Change", alOff: "Turn off", alCur: "Current PIN or password",
     themeT: "Appearance", themeNote: "Light or dark. Follow Windows changes with your Windows setting.", thSys: "Follow Windows", thLight: "Light", thDark: "Dark",
     ntMute: "Don't remind me", ntT: "Notifications", ntNone: "Nothing yet. What DeskMemory tells you is kept here.", ntNow: "just now", ntMin: "{0} min ago", ntHr: "{0} h ago", ntWn: "See what changed in this version.", ntUp: "A new version is ready to install.",
     siT: "Sign in, as insurance for your memories", siBody1: "Right now your memories live only on this PC: if it breaks, gets lost, or you switch computers, they're gone.", siBody2: "Signed in, you can turn on cloud backup: encrypted, in your own Google Drive, back on any new PC.", siBody3: "Signing in only uses your email. It doesn't upload your memories.", siGo: "Sign in",
@@ -1133,8 +1144,8 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Free keeps recordi
     removed: "这张截图已按保留规则删除。<br>上面的文字还能搜到，点<b>文字</b>看。", noText: "（没有文字）",
     since: "{1} 起共 {0} 屏", h: "{0} 小时 {1} 分", m: "{0} 分钟",
     lang: "语言", langNote: "界面，以及之后 AI 写的总结。",
-    lockT: "DeskMemory 已锁定", lockPin: "输入 PIN 解锁", lockPw: "输入密码解锁", unlock: "解锁", lockWrong: "不对。再错 {0} 次就要等一会儿。", lockWrong0: "不对。", lockWait: "试错太多次，{0}后再试。", lockSec: "{0} 秒", lockForgot: "忘了？用 Windows 验证", lockHelloWait: "请在弹出的 Windows 窗口里验证是你本人（PIN、指纹或面部）…", lockHelloNo: "这台电脑没有设置 Windows Hello，没法用 Windows 验证。可以在 Windows 设置 > 账户 > 登录选项 里加一个 PIN，然后再试。", lockHelloCancel: "已取消。", lockHelloFail: "Windows 没有验证成功。", lockRemoved: "应用锁已移除，可以在 设置 > 应用锁 里重新设置。", lockRec: "锁定时照常在后台记录。",
-    alT: "应用锁", alNote: "每次打开 DeskMemory，以及一段时间没用之后，都要输入 PIN 或密码。锁定时照常记录。", alNote2: "锁住的是软件界面，不会加密电脑里的文件。", alSet: "设置 PIN 或密码", alPin: "PIN", alPwKind: "密码", alNewPin: "新 PIN（4–12 位数字）", alNewPw: "新密码（至少 6 个字符）", alAgain: "再输入一次", alMismatch: "两次输入不一样。", alBadPin: "请用 4–12 位数字，不能全部相同。", alBadPw: "至少 6 个字符。", alOn: "已开启 · {0}", alIdle: "多久不用自动锁定", alNever: "只在关闭窗口时", alNow: "立即锁定（Ctrl+L）", alChange: "更改", alOff: "关闭", alCur: "当前 PIN 或密码",
+    lockT: "DeskMemory 已锁定", lockPin: "输入 PIN 解锁", lockPw: "输入密码解锁", unlock: "解锁", lockWrong: "不对。再错 {0} 次就要等一会儿。", lockWrong0: "不对。", lockWait: "试错太多次，{0}后再试。", lockSec: "{0} 秒", lockForgot: "忘记密码？", lockHelloWait: "请在弹出的 Windows 窗口里验证是你本人（PIN、指纹或面部）…", lockHelloNo: "这台电脑没有设置 Windows Hello，没法用 Windows 验证。可以在 Windows 设置 > 账户 > 登录选项 里加一个 PIN，然后再试。", lockHelloCancel: "已取消。", lockHelloFail: "Windows 没有验证成功。", fgOk: "已确认是你本人。", fgNew: "设置新的 PIN 或密码", fgCancel: "取消应用锁", fgOff: "应用锁已取消，需要时可以在设置里重新打开。", lockRec: "锁定时照常在后台记录。",
+    alT: "应用锁", alNote: "每次打开 DeskMemory 都要输入 PIN 或密码，关掉窗口就自动锁上。锁定时照常记录。", alNote2: "锁住的是软件界面，不会加密电脑里的文件。", alSet: "设置 PIN 或密码", alPin: "PIN", alPwKind: "密码", alNewPin: "新 PIN（4–12 位数字）", alNewPw: "新密码（至少 6 个字符）", alAgain: "再输入一次", alMismatch: "两次输入不一样。", alBadPin: "请用 4–12 位数字，不能全部相同。", alBadPw: "至少 6 个字符。", alOn: "已开启 · {0}", alChange: "更改", alOff: "关闭", alCur: "当前 PIN 或密码",
     themeT: "外观", themeNote: "浅色或深色。选“跟随 Windows”时，会随 Windows 的设置一起变。", thSys: "跟随 Windows", thLight: "浅色", thDark: "深色",
     ntMute: "不再提醒", ntT: "通知", ntNone: "还没有通知。DeskMemory 告诉过你的事都会留在这里。", ntNow: "刚刚", ntMin: "{0} 分钟前", ntHr: "{0} 小时前", ntWn: "看看这个版本改了什么。", ntUp: "新版本可以安装了。",
     siT: "建议登录，给你的记忆加一份保险", siBody1: "现在记忆只存在这台电脑上：电脑坏了、丢了，或者换新电脑，就都找不回来了。", siBody2: "登录后可以打开云备份：加密存到你自己的 Google Drive，换电脑也能找回。", siBody3: "登录只用你的邮箱，不会上传你的记录。", siGo: "登录",
@@ -1198,8 +1209,8 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "免费版的录制、�
     removed: "這張截圖已依保留規則刪除。<br>上面的文字還能搜到，按<b>文字</b>看。", noText: "（沒有文字）",
     since: "{1} 起共 {0} 個畫面", h: "{0} 小時 {1} 分", m: "{0} 分鐘",
     lang: "語言", langNote: "介面，以及之後 AI 寫的摘要。",
-    lockT: "DeskMemory 已鎖定", lockPin: "輸入 PIN 解鎖", lockPw: "輸入密碼解鎖", unlock: "解鎖", lockWrong: "不對。再錯 {0} 次就要等一下。", lockWrong0: "不對。", lockWait: "試錯太多次，{0}後再試。", lockSec: "{0} 秒", lockForgot: "忘了？用 Windows 驗證", lockHelloWait: "請在跳出的 Windows 視窗裡驗證是你本人（PIN、指紋或臉部）…", lockHelloNo: "這台電腦沒有設定 Windows Hello，沒辦法用 Windows 驗證。可以在 Windows 設定 > 帳戶 > 登入選項 裡加一個 PIN，然後再試。", lockHelloCancel: "已取消。", lockHelloFail: "Windows 沒有驗證成功。", lockRemoved: "應用鎖已移除，可以在 設定 > 應用鎖 裡重新設定。", lockRec: "鎖定時照常在背景記錄。",
-    alT: "應用鎖", alNote: "每次開啟 DeskMemory，以及一段時間沒用之後，都要輸入 PIN 或密碼。鎖定時照常記錄。", alNote2: "鎖住的是軟體介面，不會加密電腦裡的檔案。", alSet: "設定 PIN 或密碼", alPin: "PIN", alPwKind: "密碼", alNewPin: "新 PIN（4–12 位數字）", alNewPw: "新密碼（至少 6 個字元）", alAgain: "再輸入一次", alMismatch: "兩次輸入不一樣。", alBadPin: "請用 4–12 位數字，不能全部相同。", alBadPw: "至少 6 個字元。", alOn: "已開啟 · {0}", alIdle: "多久不用自動鎖定", alNever: "只在關閉視窗時", alNow: "立即鎖定（Ctrl+L）", alChange: "更改", alOff: "關閉", alCur: "目前 PIN 或密碼",
+    lockT: "DeskMemory 已鎖定", lockPin: "輸入 PIN 解鎖", lockPw: "輸入密碼解鎖", unlock: "解鎖", lockWrong: "不對。再錯 {0} 次就要等一下。", lockWrong0: "不對。", lockWait: "試錯太多次，{0}後再試。", lockSec: "{0} 秒", lockForgot: "忘記密碼？", lockHelloWait: "請在跳出的 Windows 視窗裡驗證是你本人（PIN、指紋或臉部）…", lockHelloNo: "這台電腦沒有設定 Windows Hello，沒辦法用 Windows 驗證。可以在 Windows 設定 > 帳戶 > 登入選項 裡加一個 PIN，然後再試。", lockHelloCancel: "已取消。", lockHelloFail: "Windows 沒有驗證成功。", fgOk: "已確認是你本人。", fgNew: "設定新的 PIN 或密碼", fgCancel: "取消應用鎖", fgOff: "應用鎖已取消，需要時可以在設定裡重新開啟。", lockRec: "鎖定時照常在背景記錄。",
+    alT: "應用鎖", alNote: "每次開啟 DeskMemory 都要輸入 PIN 或密碼，關掉視窗就自動鎖上。鎖定時照常記錄。", alNote2: "鎖住的是軟體介面，不會加密電腦裡的檔案。", alSet: "設定 PIN 或密碼", alPin: "PIN", alPwKind: "密碼", alNewPin: "新 PIN（4–12 位數字）", alNewPw: "新密碼（至少 6 個字元）", alAgain: "再輸入一次", alMismatch: "兩次輸入不一樣。", alBadPin: "請用 4–12 位數字，不能全部相同。", alBadPw: "至少 6 個字元。", alOn: "已開啟 · {0}", alChange: "更改", alOff: "關閉", alCur: "目前 PIN 或密碼",
     themeT: "外觀", themeNote: "淺色或深色。選「跟隨 Windows」時，會隨 Windows 的設定一起變。", thSys: "跟隨 Windows", thLight: "淺色", thDark: "深色",
     ntMute: "不再提醒", ntT: "通知", ntNone: "還沒有通知。DeskMemory 告訴過你的事都會留在這裡。", ntNow: "剛剛", ntMin: "{0} 分鐘前", ntHr: "{0} 小時前", ntWn: "看看這個版本改了什麼。", ntUp: "新版本可以安裝了。",
     siT: "建議登入，給你的記憶加一份保險", siBody1: "現在記憶只存在這台電腦上：電腦壞了、丟了，或者換新電腦，就都找不回來了。", siBody2: "登入後可以開啟雲端備份：加密存到你自己的 Google Drive，換電腦也能找回。", siBody3: "登入只用你的電子郵件，不會上傳你的紀錄。", siGo: "登入",
@@ -2408,42 +2419,94 @@ function showSettings(msg) {
     settings = await api("/api/settings", { model: el.value }); $("model").value = el.value; $("setMsg").textContent = t("saved"); });
 }
 
-// ---- app lock (12-09): PIN or password every time the window opens and after a while unused ----
+// ---- app lock (12-09): a PIN or password every time the window opens; close it (X) and it's locked.
 // The server holds the data back without the key (423), so this screen is not just a cover.
-let lockInfo = null, lockWaiting = null, lastAct = Date.now(), lastPing = 0;
+let lockInfo = null, lockWaiting = null;
+const pinBad = (k, v) => k === "pin" ? (!/^\d{4,12}$/.test(v) || /^(\d)\1+$/.test(v)) : v.length < 6;
+// the "new PIN or password" form, used on the lock screen (after "forgot") and in Settings
+function pinFormHtml(p, withCur, cancel) {
+  return `<form id="${p}Form" class="lkform" autocomplete="off">
+    <div class="lkkind"><label class="opt"><input type="radio" name="${p}Kind" value="pin" checked>${t("alPin")}</label>
+      <label class="opt"><input type="radio" name="${p}Kind" value="password">${t("alPwKind")}</label></div>
+    ${withCur ? `<input type="password" id="${p}Cur" placeholder="${t("alCur")}">` : ""}
+    <input type="password" id="${p}New" inputmode="numeric" maxlength="12" placeholder="${t("alNewPin")}">
+    <input type="password" id="${p}New2" inputmode="numeric" maxlength="12" placeholder="${t("alAgain")}">
+    <div class="lkbtns"><button class="btn dark">${t("save")}</button>${cancel ? `<button type="button" class="btn" id="${p}Cancel">${t("cancel")}</button>` : ""}</div>
+    <div class="lkerr" id="${p}Msg" role="status"></div>
+    ${withCur ? `<button type="button" class="auth-link lkforgot" id="${p}Forgot">${t("lockForgot")}</button>` : ""}</form>`;
+}
+const lockErr = (r) => r.error === "wait" ? t("lockWait", r.wait < 60 ? t("lockSec", r.wait) : t("m", Math.ceil(r.wait / 60)))
+  : r.error === "wrong" ? t("lockWrong0") : t("tryLater");
+function wirePinForm(p, onSaved) {
+  const kind = () => document.querySelector(`input[name=${p}Kind]:checked`).value;
+  document.querySelectorAll(`input[name=${p}Kind]`).forEach(el => el.onchange = () => {
+    const pin = kind() === "pin";
+    [p + "New", p + "New2"].forEach(id => { $(id).inputMode = pin ? "numeric" : "text"; $(id).maxLength = pin ? 12 : 128; });
+    $(p + "New").placeholder = t(pin ? "alNewPin" : "alNewPw");
+  });
+  ($(p + "Cur") || $(p + "New")).focus();
+  $(p + "Form").onsubmit = async (e) => {
+    e.preventDefault();
+    const k = kind(), v = $(p + "New").value;
+    if (pinBad(k, v)) return $(p + "Msg").textContent = t(k === "pin" ? "alBadPin" : "alBadPw");
+    if (v !== $(p + "New2").value) return $(p + "Msg").textContent = t("alMismatch");
+    const r = await api("/api/lock/setup", { secret: v, kind: k, current: $(p + "Cur") ? $(p + "Cur").value : "" }).catch(() => ({ error: "x" }));
+    if (r.error) return $(p + "Msg").textContent = lockErr(r);
+    lockInfo = r; onSaved(r);
+  };
+}
+// "Forgot?": Windows Hello says it's you, then: a new PIN / password, or no lock at all
+async function forgotFlow(host, msgEl, finish) {
+  msgEl.textContent = t("lockHelloWait"); msgEl.classList.add("ok");
+  const r = await api("/api/lock/forgot", {}).catch(() => ({ error: "failed" }));
+  msgEl.classList.remove("ok");
+  if (!r.key) return msgEl.textContent = t({ unavailable: "lockHelloNo", cancelled: "lockHelloCancel" }[r.error] || "lockHelloFail");
+  UNLOCK = r.key; lockInfo = r;                  // the lock is off now, until a new one is set
+  const choose = () => {
+    host.innerHTML = `<div class="lkform"><div class="lkerr ok" style="color:var(--ink)">✓ ${t("fgOk")}</div>
+      <div class="lkbtns col"><button class="btn dark" id="fgNew">${t("fgNew")}</button><button class="btn" id="fgOff">${t("fgCancel")}</button></div></div>`;
+    $("fgNew").onclick = () => {
+      host.innerHTML = pinFormHtml("fg", false, true);
+      $("fgCancel").onclick = choose;
+      wirePinForm("fg", (x) => finish(x.key, t("saved")));
+    };
+    $("fgOff").onclick = () => finish(r.key, t("fgOff"));
+  };
+  choose();
+}
 function showLock() {
   if (document.body.classList.contains("locked")) return lockWaiting.promise;
   document.body.classList.add("locked");
   lockWaiting = {}; lockWaiting.promise = new Promise(r => lockWaiting.done = r);
+  lockWaiting.wasIn = !document.body.classList.contains("boot");     // locked while in use: redraw after
   const brain = (document.querySelector(".brand .logo") || { innerHTML: "" }).innerHTML.replace(/width="\d+" height="\d+"/, 'width="64" height="64"');
+  let tick = null;
+  const done = (key, note) => {
+    UNLOCK = key; clearInterval(tick);
+    document.body.classList.remove("locked"); $("lock").innerHTML = "";
+    const w = lockWaiting; lockWaiting = null; w.done();
+    if (note) setTimeout(() => toast(note), 400);
+    if (w.wasIn) { const b = document.querySelector("nav.side button.on"); b ? b.click() : showToday().catch(showErr); }
+  };
   const draw = (info) => {
     const pin = info.kind !== "password";
-    $("lock").innerHTML = `<form class="lkbox" id="lkForm" autocomplete="off">
-      <div class="lkbrain">${brain}</div><h1 id="lkT">${t("lockT")}</h1>
-      <p class="lksub">${t(pin ? "lockPin" : "lockPw")}</p>
-      <input id="lkIn" type="password" ${pin ? 'inputmode="numeric" maxlength="12"' : 'maxlength="128"'} aria-label="${t(pin ? "lockPin" : "lockPw")}">
-      <button class="btn dark" id="lkGo">${t("unlock")}</button>
-      <div class="lkmsg" id="lkMsg" role="status"></div>
-      ${info.hello ? `<button type="button" class="auth-link" id="lkForgot">${t("lockForgot")}</button>` : ""}
-      <div class="lkfoot">● ${t("lockRec")}</div></form>`;
-    const msg = (text, ok) => { $("lkMsg").textContent = text; $("lkMsg").classList.toggle("ok", !!ok); };
-    const human = (s) => s < 60 ? t("lockSec", s) : t("m", Math.ceil(s / 60));
-    let tick = null;
-    const waitFor = (s) => {
+    $("lock").innerHTML = `<div class="lkbox"><div class="lkbrain">${brain}</div><h1 id="lkT">${t("lockT")}</h1>
+      <div id="lkBody"><form id="lkForm" autocomplete="off">
+        <p class="lksub">${t(pin ? "lockPin" : "lockPw")}</p>
+        <input id="lkIn" type="password" ${pin ? 'inputmode="numeric" maxlength="12"' : 'maxlength="128"'} aria-label="${t(pin ? "lockPin" : "lockPw")}">
+        <button class="btn dark" id="lkGo">${t("unlock")}</button>
+        <div class="lkmsg" id="lkMsg" role="status"></div>
+        <button type="button" class="auth-link lkforgot" id="lkForgot">${t("lockForgot")}</button></form></div>
+      <div class="lkfoot">● ${t("lockRec")}</div></div>`;
+    const msg = (text) => { $("lkMsg").textContent = text; $("lkMsg").classList.remove("ok"); };
+    const waitFor = (sec) => {
       clearInterval(tick); $("lkGo").disabled = true;
-      const end = Date.now() + s * 1000;
+      const end = Date.now() + sec * 1000;
       const step = () => { const left = Math.ceil((end - Date.now()) / 1000);
-        if (left <= 0) { clearInterval(tick); $("lkGo").disabled = false; msg(""); $("lkIn").focus(); } else msg(t("lockWait", human(left))); };
+        if (left <= 0) { clearInterval(tick); $("lkGo").disabled = false; msg(""); $("lkIn").focus(); } else msg(lockErr({ error: "wait", wait: left })); };
       step(); tick = setInterval(step, 1000);
     };
     if (info.wait) waitFor(info.wait);
-    const done = (key, note) => {
-      UNLOCK = key; clearInterval(tick); lastAct = Date.now(); lastPing = Date.now();
-      document.body.classList.remove("locked"); $("lock").innerHTML = "";
-      const w = lockWaiting; lockWaiting = null; w.done();
-      if (note) setTimeout(() => { if ($("setMsg")) $("setMsg").textContent = note; }, 300);
-      if (w.wasIn) { const b = document.querySelector("nav.side button.on"); b ? b.click() : showToday().catch(showErr); }
-    };
     $("lkForm").onsubmit = async (e) => {
       e.preventDefault();
       const v = $("lkIn").value; if (!v || $("lkGo").disabled) return;
@@ -2456,80 +2519,46 @@ function showLock() {
       else msg(r.left ? t("lockWrong", r.left) : t("lockWrong0"));
       $("lkIn").focus();
     };
-    if ($("lkForgot")) $("lkForgot").onclick = async () => {
-      msg(t("lockHelloWait"), true); $("lkForgot").disabled = true;
-      const r = await api("/api/lock/forgot", {}).catch(() => ({ error: "failed" }));
-      $("lkForgot").disabled = false;
-      if (r.key) { lockInfo = r; return done(r.key, t("lockRemoved")); }
-      msg(t({ unavailable: "lockHelloNo", cancelled: "lockHelloCancel" }[r.error] || "lockHelloFail"));
-    };
+    $("lkForgot").onclick = () => { clearInterval(tick); forgotFlow($("lkBody"), $("lkMsg"), done); };
     setTimeout(() => $("lkIn") && $("lkIn").focus(), 50);
   };
-  lockWaiting.wasIn = !document.body.classList.contains("boot");     // locked while using it: redraw after
   if (lockInfo) draw(lockInfo);
-  api("/api/lock").then(x => { if (x) { lockInfo = x; if (document.body.classList.contains("locked") && (!$("lkIn") || !$("lkIn").value)) draw(x); } }).catch(() => {});
+  api("/api/lock").then(x => { if (x) { lockInfo = x; if (document.body.classList.contains("locked") && !$("lkBody")) draw(x); } }).catch(() => {});
   return lockWaiting.promise;
 }
-function lockNow() {
-  if (!lockInfo || !lockInfo.on || document.body.classList.contains("locked")) return;
-  UNLOCK = ""; api("/api/lock/now", {}).catch(() => {}); showLock();
+function toast(text) {
+  const el = document.createElement("div");
+  el.className = "say"; el.textContent = text;
+  el.style.cssText = "left:50%;top:18px;transform:translateX(-50%);padding:10px 16px;font-size:14px";
+  document.body.appendChild(el); setTimeout(() => el.remove(), 4000);
 }
-["pointermove", "pointerdown", "keydown", "wheel"].forEach(ev => document.addEventListener(ev, () => { lastAct = Date.now(); }, { passive: true }));
-setInterval(() => {                       // idle: lock; in use: tell the server "still here"
-  if (!lockInfo || !lockInfo.on || !UNLOCK || document.body.classList.contains("locked")) return;
-  const idle = (lockInfo.idle || 0) * 60000;
-  if (idle && Date.now() - lastAct > idle) return lockNow();
-  if (lastAct > lastPing && Date.now() - lastPing > 30000) { lastPing = Date.now(); api("/api/lock/alive", {}).catch(() => {}); }
-}, 10000);
-document.addEventListener("keydown", (e) => {
-  if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "l" && lockInfo && lockInfo.on) { e.preventDefault(); lockNow(); }
-});
 api("/api/lock").then(x => { if (x && !lockInfo) lockInfo = x; }).catch(() => {});
 
 function drawLockCard(mode) {
   const c = $("lockCard"); if (!c) return;
   const L = lockInfo || { on: false };
   const head = `<h2>${t("alT")}</h2><div class="meta">${t("alNote")}</div><div class="small" style="color:var(--muted);margin-top:2px">${t("alNote2")}</div>`;
+  const finish = (key, note) => { UNLOCK = key; drawLockCard(); $("setMsg").textContent = note || t("saved"); };
   if (mode === "set" || mode === "change") {
-    c.innerHTML = head + `<form id="alForm" autocomplete="off" style="margin-top:10px">
-      <label class="opt"><input type="radio" name="alKind" value="pin" checked>${t("alPin")}</label>
-      <label class="opt"><input type="radio" name="alKind" value="password">${t("alPwKind")}</label>
-      ${mode === "change" ? `<div class="lkrow"><input type="password" id="alCur" placeholder="${t("alCur")}"></div>` : ""}
-      <div class="lkrow"><input type="password" id="alNew" inputmode="numeric" maxlength="12" placeholder="${t("alNewPin")}"></div>
-      <div class="lkrow"><input type="password" id="alNew2" inputmode="numeric" maxlength="12" placeholder="${t("alAgain")}"></div>
-      <div class="lkrow"><button class="btn dark">${t("save")}</button><button type="button" class="btn" id="alCancel">${t("cancel")}</button></div>
-      <div class="small" id="alMsg" style="color:var(--err,#C0392B);margin-top:6px"></div></form>`;
-    const kind = () => document.querySelector("input[name=alKind]:checked").value;
-    document.querySelectorAll("input[name=alKind]").forEach(el => el.onchange = () => {
-      const pin = kind() === "pin";
-      ["alNew", "alNew2"].forEach(id => { $(id).inputMode = pin ? "numeric" : "text"; $(id).maxLength = pin ? 12 : 128; });
-      $("alNew").placeholder = t(pin ? "alNewPin" : "alNewPw");
-    });
+    c.innerHTML = head + pinFormHtml("al", mode === "change", true);
     $("alCancel").onclick = () => drawLockCard();
-    $("alNew").focus();
-    $("alForm").onsubmit = async (e) => {
-      e.preventDefault();
-      const k = kind(), v = $("alNew").value;
-      const bad = k === "pin" ? !/^\d{4,12}$/.test(v) || /^(\d)\1+$/.test(v) : v.length < 6;
-      if (bad) return $("alMsg").textContent = t(k === "pin" ? "alBadPin" : "alBadPw");
-      if (v !== $("alNew2").value) return $("alMsg").textContent = t("alMismatch");
-      const r = await api("/api/lock/setup", { secret: v, kind: k, current: $("alCur") ? $("alCur").value : "" }).catch(e => ({ error: e.message }));
-      if (r.error) return $("alMsg").textContent = r.error === "wrong" ? t("lockWrong0") : r.error === "wait" ? t("lockWait", t("m", Math.ceil((r.wait || 60) / 60))) : t("tryLater");
-      UNLOCK = r.key; lockInfo = r; lastPing = Date.now(); drawLockCard(); $("setMsg").textContent = t("saved");
-    };
+    wirePinForm("al", (r) => finish(r.key));
+    if ($("alForgot")) $("alForgot").onclick = () => forgotFlow(c, $("alMsg"), finish);
     return;
   }
   if (mode === "off") {
-    c.innerHTML = head + `<form id="alForm" autocomplete="off"><div class="lkrow"><input type="password" id="alCur" placeholder="${t("alCur")}">
-      <button class="btn dark">${t("alOff")}</button><button type="button" class="btn" id="alCancel">${t("cancel")}</button></div>
-      <div class="small" id="alMsg" style="color:var(--err,#C0392B);margin-top:6px"></div></form>`;
+    c.innerHTML = head + `<form id="alForm" class="lkform" autocomplete="off"><input type="password" id="alCur" placeholder="${t("alCur")}">
+      <div class="lkbtns"><button class="btn dark">${t("alOff")}</button><button type="button" class="btn" id="alCancel">${t("cancel")}</button></div>
+      <div class="lkerr" id="alMsg" role="status"></div>
+      <button type="button" class="auth-link lkforgot" id="alForgot">${t("lockForgot")}</button></form>`;
     $("alCancel").onclick = () => drawLockCard(); $("alCur").focus();
     $("alForm").onsubmit = async (e) => {
       e.preventDefault();
-      const r = await api("/api/lock/off", { current: $("alCur").value }).catch(e => ({ error: e.message }));
-      if (r.error) return $("alMsg").textContent = r.error === "wait" ? t("lockWait", t("m", Math.ceil((r.wait || 60) / 60))) : t("lockWrong0");
-      lockInfo = r; UNLOCK = ""; drawLockCard(); $("setMsg").textContent = t("saved");
+      const r = await api("/api/lock/off", { current: $("alCur").value }).catch(() => ({ error: "x" }));
+      if (r.error) return $("alMsg").textContent = lockErr(r);
+      lockInfo = r; finish("");
     };
+    $("alForgot").onclick = () => forgotFlow(c, $("alMsg"), finish);
     return;
   }
   if (!L.on) {
@@ -2538,14 +2567,7 @@ function drawLockCard(mode) {
     return;
   }
   c.innerHTML = head + `<div class="meta" style="margin-top:10px;color:var(--ink)"><b>${t("alOn", t(L.kind === "password" ? "alPwKind" : "alPin"))}</b></div>
-    <div class="meta" style="margin-top:8px">${t("alIdle")}</div>
-    <div class="lkrow alidle">${[1, 5, 15, 30, 0].map(n => `<label class="opt"><input type="radio" name="alIdle" value="${n}" ${(L.idle ?? 5) === n ? "checked" : ""}>${n ? t("m", n) : t("alNever")}</label>`).join("")}</div>
-    <div class="lkrow"><button class="btn" id="alNow">${t("alNow")}</button><button class="btn" id="alChange">${t("alChange")}</button><button class="btn" id="alOffB">${t("alOff")}</button></div>`;
-  document.querySelectorAll("input[name=alIdle]").forEach(el => el.onchange = async () => {
-    const r = await api("/api/lock/idle", { idle: +el.value }).catch(() => null);
-    if (r && !r.error) { lockInfo = r; $("setMsg").textContent = t("saved"); }
-  });
-  $("alNow").onclick = lockNow;
+    <div class="lkrow"><button class="btn" id="alChange">${t("alChange")}</button><button class="btn" id="alOffB">${t("alOff")}</button></div>`;
   $("alChange").onclick = () => drawLockCard("change");
   $("alOffB").onclick = () => drawLockCard("off");
 }
