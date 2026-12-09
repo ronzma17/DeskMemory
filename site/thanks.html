@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thank you · DeskMemory</title>
+<link rel="icon" type="image/png" href="img/favicon-32.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Inter:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="wrap">
+  <a class="brand" href="./"><img class="px" src="img/brain.png" alt=""><span>DeskMemory</span></a>
+  <div id="langs" role="group" aria-label="Language"></div>
+</div></header>
+<main class="wrap doc" id="doc"></main>
+<footer><div class="wrap"><span>DeskMemory</span><a href="./" data-t="home"></a><a href="terms.html" data-t="terms"></a><span>© 2026 DeskMemory</span></div></footer>
+<script src="config.js"></script>
+<script src="lang.js"></script>
+<script>
+// 12-08: where Stripe sends people after paying (Payment links > After payment).
+// The account turns Pro by itself (Stripe tells our server); this page only says what to do.
+const T = {
+  en: { back: '← Back to home', title: 'Thank you · DeskMemory', home: 'Home', terms: 'Privacy policy', h: 'Thank you!',
+        p1: 'Your payment went through. You can close this page and go back to DeskMemory.',
+        steps: ['Your account updates by itself, usually within a few seconds.', 'Don’t see it yet? Close the DeskMemory window and open it again from the tray icon (bottom right of the screen).', 'A receipt is on its way to your email.'],
+        p2: 'Manage or cancel your subscription any time in DeskMemory: Settings > Subscription > Manage subscription.' },
+  zhs: { back: '← 返回首页', title: '付款成功 · DeskMemory', home: '首页', terms: '隐私政策', h: '谢谢你！',
+        p1: '付款成功了。可以关掉这个页面，回到 DeskMemory。',
+        steps: ['你的账号会自动升级，一般几秒钟就好。', '还没变？关掉 DeskMemory 窗口，再从屏幕右下角的托盘图标重新打开。', '收据已经发到你的邮箱。'],
+        p2: '随时可以在 DeskMemory 里管理或取消订阅：设置 → 订阅 → 管理订阅。' },
+  zht: { back: '← 返回首頁', title: '付款成功 · DeskMemory', home: '首頁', terms: '隱私權政策', h: '謝謝你！',
+        p1: '付款成功了。可以關掉這個頁面，回到 DeskMemory。',
+        steps: ['你的帳號會自動升級，一般幾秒鐘就好。', '還沒變？關掉 DeskMemory 視窗，再從螢幕右下角的系統匣圖示重新打開。', '收據已經寄到你的信箱。'],
+        p2: '隨時可以在 DeskMemory 裡管理或取消訂閱：設定 → 訂閱 → 管理訂閱。' },
+};
+const esc = DM.esc;
+DM.start(T, (t) => {
+  document.getElementById('doc').innerHTML = `<a class="back" href="./">${esc(t.back)}</a>
+    <div style="text-align:center;margin:12px 0 8px"><img class="px bob" src="img/brain.png" alt="" style="width:128px;height:128px"></div>
+    <h1 style="text-align:center">${esc(t.h)}</h1>
+    <div class="box" style="margin-top:24px"><p>${esc(t.p1)}</p></div>
+    <ol style="margin-top:20px">${t.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol>
+    <p>${esc(t.p2)}</p>`;
+});
+</script>
+</body>
+</html>
