@@ -167,6 +167,8 @@ class Api:
         # the tray's recorder (status, pause), when the page runs inside the tray;
         # None for `deskmemory ui` / `app` on their own
         self.recorder = recorder
+        from .applock import AppLock
+        self.lock = AppLock(data_dir)          # 12-09: optional PIN / password for the window
         self._thumbs: dict = {}
         # problems the page ran into but got past (12-04): never shown in the app; kept here
         # and in the log, and shown to an admin in a window of its own
@@ -1011,6 +1013,8 @@ class Api:
 def make_handler(api: Api, token: str, port: int):
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
+    lock_free = {"/api/lock", "/api/lock/unlock", "/api/lock/forgot", "/api/lock/now"}
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args) -> None:  # keep the console quiet (it would log URLs)
             pass
@@ -1045,7 +1049,36 @@ def make_handler(api: Api, token: str, port: int):
                 self._send(403, b"missing or wrong token: open the link that"
                                 b" `python -m deskmemory ui` printed", "text/plain")
                 return False
+            # 12-09 app lock: no data without a key from the PIN (the page alone can't be trusted)
+            path = urlparse(self.path).path
+            if path.startswith("/api/") and path not in lock_free and api.lock.on:
+                key = qs.get("u", [""])[0] or self.headers.get("X-Unlock", "")
+                if not api.lock.valid(key):
+                    self._json({"error": "locked", "locked": True}, 423)
+                    return False
             return True
+
+        def _lock_post(self, path: str, body: dict):
+            lk = api.lock
+            key = self.headers.get("X-Unlock", "")
+            if path == "/api/lock/unlock":
+                return lk.unlock(str(body.get("secret", "")))
+            if path == "/api/lock/now":
+                lk.lock_now()
+                return {"ok": True}
+            if path == "/api/lock/alive":
+                return {"ok": lk.alive(key)}
+            if path == "/api/lock/setup":
+                idle = body.get("idle")
+                return lk.setup(str(body.get("secret", "")), str(body.get("kind", "pin")),
+                                str(body.get("current", "")), None if idle is None else int(idle))
+            if path == "/api/lock/idle":
+                return lk.set_idle(key, int(body.get("idle", 5)))
+            if path == "/api/lock/off":
+                return lk.turn_off(str(body.get("current", "")))
+            if path == "/api/lock/forgot":
+                return lk.forgot()
+            raise KeyError(path)
 
         def do_POST(self) -> None:  # noqa: N802
             url = urlparse(self.path)
@@ -1066,6 +1099,8 @@ def make_handler(api: Api, token: str, port: int):
                 body = json.loads(self.rfile.read(n) or b"{}")
                 if not isinstance(body, dict):
                     raise ValueError("expected a JSON object")
+                if url.path.startswith("/api/lock/"):
+                    return self._json(self._lock_post(url.path, body))
                 if url.path == "/api/ask":
                     return self._json(api.ask(str(body.get("q", "")), str(body.get("c", ""))[:40],
                                               str(body.get("model", ""))[:60],
@@ -1140,6 +1175,13 @@ def make_handler(api: Api, token: str, port: int):
                     return self._send(200, page_html(api.data_dir), "text/html; charset=utf-8", {
                         "Content-Security-Policy": "default-src 'self'; img-src 'self' blob:;"
                         " style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'"})
+                if url.path == "/api/lock":       # free: the lock screen needs language + state
+                    from .privacy import load_settings
+                    try:
+                        lang = load_settings(api.data_dir).ui_lang
+                    except Exception:
+                        lang = "en"
+                    return self._json({**api.lock.status(), "lang": lang})
                 if url.path == "/api/search":
                     return self._json(api.search(qs.get("q", [""])[0]))
                 if url.path.startswith("/api/capture/"):
