@@ -13,6 +13,7 @@ Icon colour = state:  green recording | blue recording in safe mode |
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import threading
@@ -347,12 +348,40 @@ def run_tray(cfg: Config) -> int:
             print(f"[tray] window failed: {e}")
             ui[0].open()                # the web browser, as before
 
+    quitting = threading.Event()
+
     def quit_(icon, item) -> None:
-        window.close()
-        if ui:
-            ui[0].stop()
-        control.stop.set()
-        worker.join(timeout=30)   # let it finish the current screenshot and save stats
+        """Quit (12-08 fix: it sometimes hung). Before, the whole shutdown ran inside the
+        tray menu's click, on the thread that runs the tray icon: while it waited, the icon
+        and the menu froze, and Ctrl+C in the terminal was swallowed there too. Now the
+        click only starts the shutdown on its own thread and returns at once."""
+        if quitting.is_set():
+            return                    # clicked twice, or Ctrl+C after Quit
+        quitting.set()
+        threading.Thread(target=shut_down, args=(icon,), name="quit", daemon=True).start()
+
+    def shut_down(icon) -> None:
+        import faulthandler
+        # If quitting still isn't done after 15 s, write where every thread is stuck to the
+        # log (the clue to fix it for good), and after 25 s leave anyway: by then the
+        # recorder has saved what it had, and SQLite is safe against a sudden exit.
+        try:
+            faulthandler.dump_traceback_later(15, repeat=False, file=sys.stdout)
+        except Exception:
+            pass
+        hard = threading.Timer(25, lambda: (print("[tray] quit took too long: leaving now"), os._exit(0)))
+        hard.daemon = True
+        hard.start()
+        try:
+            icon.visible = False      # gone from the tray at once: you see the click worked
+        except Exception:
+            pass
+        for step in (window.close, (lambda: ui and ui[0].stop()), control.stop.set,
+                     lambda: worker.join(timeout=20)):    # finish the screenshot, save stats
+            try:
+                step()
+            except Exception as e:
+                print(f"[tray] while quitting: {e}")
         icon.stop()
 
     # Only what people use every day (12-04): open, pause, safe mode (12-08: a tick shows
@@ -392,5 +421,19 @@ def run_tray(cfg: Config) -> int:
                 return
             control.stop.wait(REFRESH_SEC)
 
+    # Ctrl+C in the terminal = Quit (before, pystray swallowed it: "Exception ignored...")
+    import signal
+    try:
+        signal.signal(signal.SIGINT, lambda *_: quit_(icon, None))
+    except ValueError:
+        pass                          # not the main thread (tests)
     icon.run(setup=setup)
+    if quitting.is_set():
+        # Everything is saved and closed. Leave now, instead of Python waiting for any
+        # helper thread a library may have left running (the terminal "hung" after Quit).
+        try:
+            sys.stdout.flush()
+        except Exception:
+            pass
+        os._exit(0)
     return 0

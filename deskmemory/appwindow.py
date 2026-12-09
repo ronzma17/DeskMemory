@@ -602,6 +602,14 @@ def run_window(url: str, data_dir: Path) -> int:
         # private_mode: WebView2 keeps no cache on disk, so decrypted screenshots
         # never end up as plain files in its cache folder.
         webview.start(gui="edgechromium", private_mode=True, icon=icon_file(data_dir))
+        if sys.platform == "win32":
+            # The window is closed: end this process now. A page call still waiting on a
+            # helper thread must not keep an invisible DeskMemory process alive (12-08).
+            try:
+                sys.stdout.flush()
+            except Exception:
+                pass
+            os._exit(0)
     except Exception as e:     # e.g. the WebView2 runtime is missing (rare on Windows 10/11)
         print(f"window failed ({e}): opening the web browser instead")
         webbrowser.open(url)
