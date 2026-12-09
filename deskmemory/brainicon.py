@@ -3,7 +3,7 @@ its desk pet. Drawn as a 16 x 16 grid, so it stays crisp at the tray's real size
 
     state       look                               why this shape
     recording   pink, eyes open                    awake = remembering
-    safe        + blue shield, bottom right        extra protection on
+    safe        holds up a big blue shield (tick)   extra protection on; it peeks out behind it
     paused      gray, eyes shut, "z"               asleep
     blocked     puts on sunglasses                 a private window: it looks away on purpose
     error       + red "!" badge                    retrying after a problem
@@ -40,8 +40,18 @@ GRAY = {"o": "#2e2e33", "p": "#b9b6c2", "h": "#dedbe6", "s": "#8e8a99", "e": "#2
 EYES = [(4, 9), (10, 9)]
 SHUT = [(3, 9), (4, 9), (9, 9), (10, 9)]
 Z = [(12, 0), (13, 0), (14, 0), (13, 1), (12, 2), (13, 2), (14, 2)]
-SHIELD_IN = [(12, 11), (13, 11), (14, 11), (12, 12), (13, 12), (14, 12), (13, 13)]
-SHIELD_EDGE = [(11, 11), (15, 11), (11, 12), (15, 12), (12, 13), (14, 13), (13, 14)]
+# safe mode (12-09): a real shield, big enough to see at 16 px, held up in front of the right
+# side; the brain peeks out from behind it (left eye still showing). White tick = protected.
+SHIELD = ["KKKKKKK",
+          "KLBBBWK",
+          "KLBBWBK",
+          "KWBWBBK",
+          "KLWBBBK",
+          ".KBBBK.",
+          "..KBK..",
+          "...K..."]
+SHIELD_AT = (9, 7)
+SHIELD_COL = {"K": "#0c2a5c", "B": "#378add", "L": "#8fd0f5", "W": "#ffffff"}
 BADGE = [(x, y) for y in (11, 12, 13) for x in (12, 13, 14)]
 SPARK = [(7, 0), (6, 1), (8, 1)]
 # sunglasses (row 0 = where they sit, over the eyes): lenses, bridge, arms, a glint
@@ -73,7 +83,8 @@ def pixels(gray_rows: set[int] = frozenset(), eyes_shut=False, z=False, glasses=
     if z:
         out += [(x, y, "#8e8a99") for x, y in Z]
     if shield:
-        out += [(x, y, "#378add") for x, y in SHIELD_IN] + [(x, y, "#0c447c") for x, y in SHIELD_EDGE]
+        ox, oy = SHIELD_AT
+        out += [(ox + x, oy + y, SHIELD_COL[c]) for y, row in enumerate(SHIELD) for x, c in enumerate(row) if c != "."]
     if badge:
         out += [(x, y, "#e24b4a") for x, y in BADGE] + [(13, 11, "#ffffff"), (13, 13, "#ffffff")]
     if spark:
