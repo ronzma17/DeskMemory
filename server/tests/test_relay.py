@@ -611,3 +611,19 @@ def test_credits_expire_after_a_year(relay):
     assert r.credits_left("old@x.com") == 0
     r.add_credits("old@x.com", 50)                                      # the old 100 don't come back
     assert r.credits_left("old@x.com") == 50
+
+
+def test_manage_subscription_opens_the_users_own_portal(relay, monkeypatch):
+    """12-08: a paying user goes straight into their Stripe portal (no second sign-in);
+    someone who never paid gets the portal's normal sign-in page."""
+    r, c, _ = relay
+    monkeypatch.setenv("RELAY_PORTAL_URL", "https://billing.stripe.com/p/login/xyz")
+    assert c.post("/v1/billing/portal", headers=auth(r, "new@x.com")).json() == {
+        "url": "https://billing.stripe.com/p/login/xyz", "direct": False}
+    r.get_usage().set_account("paid@x.com", {"plan": "pro", "until": r.time.time() + 86400, "stripe_customer": "cus_7"})
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_1")
+    asked = []
+    monkeypatch.setattr(r, "stripe_api", lambda path, form: asked.append((path, form)) or {"url": "https://billing.stripe.com/session/abc"})
+    res = c.post("/v1/billing/portal", headers=auth(r, "paid@x.com")).json()
+    assert res == {"url": "https://billing.stripe.com/session/abc", "direct": True}
+    assert asked == [("billing_portal/sessions", {"customer": "cus_7"})]

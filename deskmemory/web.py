@@ -400,6 +400,13 @@ class Api:
                                                       {"points": 13000, "price": "$20", "url": demo}]}
         return self._billing_real()
 
+    def billing_portal(self) -> dict:
+        """Manage subscription: a direct link into your own Stripe portal (no second sign-in)."""
+        if self._preview():
+            return {"url": "https://example.com/deskmemory-preview-portal", "direct": True}
+        r = self._relay_post("/v1/billing/portal", {})
+        return r if r.get("url") else {"url": self._billing_real().get("portal", ""), "direct": False}
+
     def _billing_real(self) -> dict:
         """Price and the upgrade / manage links, from the server's /v1/config."""
         import urllib.request
@@ -953,6 +960,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.rating_answer(body))
                 if url.path == "/api/chats/delete":
                     return self._json(api.chat_delete(body))
+                if url.path == "/api/billing/portal":
+                    return self._json(api.billing_portal())
                 if url.path == "/api/update/start":
                     return self._json(api.update_start())
                 if url.path == "/api/update/install":

@@ -948,6 +948,38 @@ def _bought(obj: dict) -> str:
     return _plan_cents().get(cents, "pro")
 
 
+def stripe_api(path: str, form: dict) -> dict:
+    """POST to Stripe's API with our secret key (STRIPE_SECRET_KEY, sk_live_... / sk_test_...)."""
+    key = env("STRIPE_SECRET_KEY")
+    if not key:
+        raise HTTPException(503, "payments are not set up yet")
+    req = urllib.request.Request(f"https://api.stripe.com/v1/{path}", method="POST",
+                                 data=urllib.parse.urlencode(form).encode(),
+                                 headers={"Authorization": f"Bearer {key}"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        raise HTTPException(502, f"Stripe said {e.code}") from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise HTTPException(503, "can't reach Stripe right now") from None
+
+
+@app.post("/v1/billing/portal")
+def billing_portal(authorization: str | None = Header(None)):
+    """Manage subscription (12-08): a one-time link straight into THIS user's Stripe customer
+    portal (cancel, card, invoices), no second sign-in. Without a Stripe customer yet, or
+    without the secret key, the app falls back to the portal's own email sign-in page."""
+    user = user_of(authorization)
+    customer = (get_usage().get_account(user) or {}).get("stripe_customer")
+    if not customer or not env("STRIPE_SECRET_KEY"):
+        return {"url": env("RELAY_PORTAL_URL"), "direct": False}
+    form = {"customer": customer}
+    if env("RELAY_PORTAL_RETURN"):
+        form["return_url"] = env("RELAY_PORTAL_RETURN")
+    return {"url": stripe_api("billing_portal/sessions", form).get("url", ""), "direct": True}
+
+
 @app.post("/v1/stripe/webhook")
 async def stripe_webhook(request: Request):
     raw = await request.body()
