@@ -684,7 +684,7 @@ class Api:
     # "luck" (12-08): the day you sank the basketball easter egg, so the stamp shows all that day
     # seen: the version whose "what's new" you've already seen; upd_auto: "0" = don't check GitHub
     # upd_toast: the newer version we've already announced (the corner notice shows once per version)
-    FLAGS = ("welcomed", "luck", "game", "seen", "upd_auto", "upd_toast", "boot_ask", "signin_ask")   # game: a test override (`deskmemory game soccer`)
+    FLAGS = ("welcomed", "luck", "game", "seen", "upd_auto", "upd_toast", "boot_ask", "signin_ask", "nudge", "mute_boot", "mute_signin")   # game: a test override (`deskmemory game soccer`)
 
     def flag(self, name: str) -> dict:
         if name not in self.FLAGS:
