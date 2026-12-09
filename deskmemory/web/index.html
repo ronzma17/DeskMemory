@@ -217,6 +217,9 @@
             border-radius: 999px; border: 1.5px solid var(--edge); background: var(--panel); color: var(--ink); font-weight: 700; font-size: 13px;
             cursor: pointer; box-shadow: 2px 2px 0 var(--hard); transition: transform .15s; }
   #upPill:hover { transform: translateY(-2px); } #upPill .spark { background: linear-gradient(100deg, #F28AAA, #B57BFF, #5AA9FF); -webkit-background-clip: text; color: transparent; }
+  /* 12-08: not over the sign-in window, nor while the welcome / the switch to the app plays */
+  body:is(.auth, .prewel, .welrun, .fading, .boot) :is(#upPill, #usage) { opacity: 0; pointer-events: none; visibility: hidden; }
+  #upPill { transition: transform .15s, opacity .3s .2s; }
   body:has(#upPill) #usage { bottom: 62px; } body:has(#upPill) #updToast { bottom: 62px; } body:has(#upPill):has(#usage) #updToast { bottom: 124px; }
   .packs { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
   .pack { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1.5px solid var(--edge); border-radius: 10px;
