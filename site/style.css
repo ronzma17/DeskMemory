@@ -78,7 +78,9 @@ h2 { margin: 0 0 48px; font-family: var(--fd); font-size: clamp(32px, 4.5vw, 44p
 @keyframes shades { 0%, 12% { transform: translateY(-36px); opacity: 0 } 14% { opacity: 1; transform: translateY(-36px) } 26%, 74% { transform: translateY(0); opacity: 1 }
                     86% { transform: translateY(-36px); opacity: 1 } 88%, 100% { transform: translateY(-36px); opacity: 0 } }
 .feat h3 { margin: 4px 0 6px; font-size: 19px; font-weight: 600; }
-.prices { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); max-width: 860px; }
+.prices { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.price.max { background: #1E1530; color: #FBF7F4; box-shadow: 6px 6px 0 #F5C451; }
+.price.max ul, .price.max .note, .price.max .per { color: #D9CFDA; } .price.max h3 { color: #F5C451; }
 .price { border: 2px solid var(--ink); border-radius: 8px; padding: 32px; background: var(--paper); }
 .price.pro { background: var(--blush); box-shadow: 6px 6px 0 var(--ink); }
 .price h3 { margin: 0; font-size: 22px; font-weight: 600; }

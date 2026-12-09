@@ -72,7 +72,17 @@ DEFAULT_PLANS = {
     "free": {"points": 0, "per": "month", "models": []},
     "welcome": {"points": 500, "per": "gift", "models": PRO_MODELS, "diary": 8},
     "pro": {"points": 9000, "per": "month", "models": PRO_MODELS, "diary": 30},
+    # 12-08: Max, $100 a month: 60,000 points ($60) + 50 diary runs a day (~$7.50). After
+    # Stripe (~$3.90) about $96 is left: a user who uses every last point still leaves ~$28.
+    "max": {"points": 60000, "per": "month", "models": PRO_MODELS, "diary": 50},
 }
+PAID = ("pro", "max")
+# Extra points to buy once (12-08), when the month's points run out. Used after the plan's
+# points, kept for a year. $5 -> 3,000 (we keep ~$1.55), $20 -> 13,000 (~$6.10).
+CREDIT_PACKS = {500: 3000, 2000: 13000}          # price in cents -> points
+CREDITS_DAYS = 365
+# What a Stripe subscription price means (cents a month -> plan). RELAY_PLAN_CENTS overrides.
+PLAN_CENTS = {1699: "pro", 10000: "max"}
 # USD per 1M tokens: input, output (incl. thinking), cached input. Set to the HIGHER
 # upcoming rates where Google announced a rise (Gemini 4: $4/$20 from 2026-12-01;
 # 3.8 Flash: $1.50/$7.50 from 2027-01-01), so plans don't lose money on the switch day.
@@ -100,6 +110,28 @@ def next_reset(per: str, plan_until: float | None, now: float | None = None) -> 
     if per == "day":
         return (datetime(d.year, d.month, d.day, tzinfo=timezone.utc) + timedelta(days=1)).timestamp()
     return plan_until
+
+
+def credits_left(user: str, now: float | None = None) -> int:
+    """Bought points not used yet (0 once a year has passed since the last purchase)."""
+    acct = get_usage().get_account(user) or {}
+    if acct.get("credits_until", 0) <= (now or time.time()):
+        return 0
+    u = get_usage()
+    return max(0, u.used(user, "credits-bought") - u.used(user, "credits-used"))
+
+
+def add_credits(user: str, points: int, now: float | None = None) -> None:
+    now = now or time.time()
+    u = get_usage()
+    acct = u.get_account(user) or {"created": now}
+    if acct.get("credits_until", 0) <= now:          # old credits expired: start from zero
+        left = u.used(user, "credits-bought") - u.used(user, "credits-used")
+        if left > 0:
+            u.charge(user, left, "credits-used")
+    u.charge(user, points, "credits-bought")
+    acct["credits_until"] = now + CREDITS_DAYS * 86400
+    u.set_account(user, acct)
 
 
 def diary_daily() -> int:
@@ -702,8 +734,11 @@ def billing() -> dict:
     """Where "Upgrade" and "Manage subscription" go. Payment is NOT built in yet: set
     RELAY_CHECKOUT_URL / RELAY_PORTAL_URL (e.g. Stripe Payment Link + customer portal)
     once it exists; until then the page shows "coming soon"."""
+    packs = json.loads(env("RELAY_CREDIT_LINKS") or "[]")      # [{"points", "price", "url"}]
     return {"price": env("RELAY_PRO_PRICE"), "checkout": env("RELAY_CHECKOUT_URL"),
-            "portal": env("RELAY_PORTAL_URL")}
+            "portal": env("RELAY_PORTAL_URL"),
+            "max_price": env("RELAY_MAX_PRICE", "$100/month"), "max_checkout": env("RELAY_MAX_URL"),
+            "credits": [p for p in packs if p.get("url")]}
 
 
 REPORT_KINDS = {"feedback", "crash"}
@@ -799,6 +834,8 @@ def _status(user: str, plan: dict) -> dict:
             "resets_at": next_reset(plan["per"], plan["until"]),
             "diary_used": get_usage().used(user, "diary-" + period_key("day")),
             "diary_limit": diary_limit(plan) if plan["models"] else 0,
+            "credits": credits_left(user),
+            "credits_until": (get_usage().get_account(user) or {}).get("credits_until"),
             # old clients (before 11-27) read these two
             "used_today": used, "daily_limit": plan["points"]}
 
@@ -874,11 +911,41 @@ def _period_end(obj: dict) -> float | None:
     return float(end) if end else None
 
 
-def _set_pro(user: str, **fields) -> None:
+def _set_pro(user: str, plan: str | None = None, **fields) -> None:
+    """Pro or Max (whichever they pay for), with the given until / cancels / ids."""
     u = get_usage()
     acct = u.get_account(user) or {"created": time.time()}
-    acct.update(plan="pro", why="paid", **fields)
+    name = plan or acct.get("paid_plan") or "pro"
+    acct.update(plan=name, paid_plan=name, why="paid", **fields)
     u.set_account(user, acct)
+
+
+def _plan_cents() -> dict:
+    raw = env("RELAY_PLAN_CENTS")
+    return {int(k): v for k, v in json.loads(raw).items()} if raw else PLAN_CENTS
+
+
+def _price_cents(obj: dict) -> int | None:
+    """The monthly price in an invoice line or a subscription item (cents)."""
+    rows = ((obj.get("lines") or {}).get("data") or []) + ((obj.get("items") or {}).get("data") or [])
+    for row in rows:
+        price = row.get("price") or (row.get("pricing") or {}).get("price_details") or {}
+        cents = price.get("unit_amount") if isinstance(price, dict) else None
+        if cents:
+            return int(cents)
+    return None
+
+
+def _bought(obj: dict) -> str:
+    """What a finished checkout bought: "pro", "max", "credits:N" or "". The Payment Link
+    ids in RELAY_STRIPE_LINKS decide; without them, the amount does."""
+    links = json.loads(env("RELAY_STRIPE_LINKS") or "{}")
+    if obj.get("payment_link") in links:
+        return links[obj["payment_link"]]
+    cents = obj.get("amount_subtotal") or obj.get("amount_total")
+    if obj.get("mode") == "payment":
+        return f"credits:{CREDIT_PACKS[cents]}" if cents in CREDIT_PACKS else ""
+    return _plan_cents().get(cents, "pro")
 
 
 @app.post("/v1/stripe/webhook")
@@ -896,17 +963,24 @@ async def stripe_webhook(request: Request):
             return {"ok": True, "note": "no account on this checkout"}
         if customer:
             u.set_account("stripe:" + customer, {"user": user})
-        _set_pro(user, until=now + 35 * 86400, stripe_customer=customer,
-                 stripe_sub=obj.get("subscription") or "", cancels=False)
+        what = _bought(obj)
+        if what.startswith("credits:"):                  # a one-off pack of points
+            add_credits(user, int(what.split(":")[1]))
+        elif what:
+            _set_pro(user, plan=what, until=now + 35 * 86400, stripe_customer=customer,
+                     stripe_sub=obj.get("subscription") or "", cancels=False)
     elif not user:
         return {"ok": True, "note": "unknown customer"}       # not ours (or not linked yet)
     elif kind == "invoice.paid":
+        if not obj.get("subscription") and not _period_end(obj):
+            return {"ok": True, "note": "not a subscription invoice"}
         end = _period_end(obj)
-        _set_pro(user, until=(end or now + 31 * 86400) + GRACE)
+        _set_pro(user, plan=_plan_cents().get(_price_cents(obj)), until=(end or now + 31 * 86400) + GRACE)
     elif kind == "customer.subscription.updated":
         status, end = obj.get("status"), _period_end(obj)
-        if status in ("active", "trialing", "past_due"):
-            _set_pro(user, until=(end or now) + GRACE, cancels=bool(obj.get("cancel_at_period_end")))
+        if status in ("active", "trialing", "past_due"):     # also Pro <-> Max switches in the portal
+            _set_pro(user, plan=_plan_cents().get(_price_cents(obj)), until=(end or now) + GRACE,
+                     cancels=bool(obj.get("cancel_at_period_end")))
         elif status in ("canceled", "unpaid", "incomplete_expired"):
             _set_pro(user, until=end or now, cancels=False)
     elif kind == "customer.subscription.deleted":
@@ -921,7 +995,7 @@ def me(authorization: str | None = Header(None)):
     admins = [e.strip().lower() for e in env("RELAY_ADMINS").split(",") if e.strip()]
     acct = get_usage().get_account(user) or {}
     return {"user": user, **_status(user, plan),
-            "cancels": bool(acct.get("cancels")) and plan["name"] == "pro",   # renews off: Pro to plan_until
+            "cancels": bool(acct.get("cancels")) and plan["name"] in PAID,   # renews off: paid plan to plan_until
             "admin": user.lower() in admins,      # sees problem reports in a window of their own
             "models": plan["models"],
             "ai": bool(plan["models"]),            # False: the free plan (no AI features)
@@ -961,12 +1035,13 @@ async def step(request: Request, authorization: str | None = Header(None)):
     upstream = {k: body[k] for k in ("systemInstruction", "contents", "tools", "generationConfig")
                 if k in body}
     period = period_key(plan["per"])
-    if not diary and get_usage().used(user, period) >= plan["points"]:
+    used_now = get_usage().used(user, period)
+    if not diary and used_now >= plan["points"] and credits_left(user) <= 0:
         raise HTTPException(429, _over(plan["points"], period))
     day = period_key("day")
     # a ceiling on what FREE users may cost in one day, all of them together (12-04): if a
     # crowd shows up, the bill can't run away. Pro is never stopped by it.
-    free = plan["name"] != "pro"
+    free = plan["name"] not in PAID
     if free and free_cap_usd() > 0 and get_usage().used("_free_usd", "usd-" + day) >= free_cap_usd() * 1e6:
         raise HTTPException(503, "DeskMemory's free AI is very busy today. Try again tomorrow,"
                                  " or go Pro.")
@@ -980,8 +1055,13 @@ async def step(request: Request, authorization: str | None = Header(None)):
     usd, points = request_cost(model, meta)
     if diary:
         points = 0                                   # free; tokens still counted below
-    else:
-        get_usage().charge(user, points, period)
+    else:                                            # the plan's points first, then bought ones
+        room = max(0, plan["points"] - get_usage().used(user, period))
+        from_plan = min(points, room)
+        if from_plan:
+            get_usage().charge(user, from_plan, period)
+        if points - from_plan:
+            get_usage().charge(user, points - from_plan, "credits-used")
     if free:
         get_usage().charge("_free_usd", round(usd * 1e6), "usd-" + day)   # micro-dollars
     try:

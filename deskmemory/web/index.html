@@ -181,6 +181,8 @@
   .tier { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 4px; font: 700 10.5px/1 "Pixelify Sans", system-ui, sans-serif;
           letter-spacing: .6px; font-style: normal; vertical-align: middle; flex: none; white-space: nowrap; }
   .tier.free { background: #111; color: #fff; }
+  .tier.max { color: #F5C451; background: linear-gradient(100deg, #1E1530, #4A3A7A 55%, #1E1530); background-size: 200% 100%;
+              animation: tierShine 6s ease-in-out infinite; box-shadow: inset 0 0 0 1px rgba(245,196,81,.55); }
   .tier.pro { color: #fff; background: linear-gradient(100deg, #F28AAA 0%, #B57BFF 45%, #5AA9FF 100%); background-size: 200% 100%;
               animation: tierShine 6s ease-in-out infinite; text-shadow: 0 1px 0 rgba(0,0,0,.18); }
   @keyframes tierShine { 50% { background-position: 100% 0; } }
@@ -188,7 +190,7 @@
   .seg .tier, .nav .tier, nav .tier { margin-left: 6px; }
   #acct .planbox { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; border: 0; background: none; padding: 0; color: var(--muted); font-size: 12px; }
   .upsell ul { margin: 10px 0 0; padding-left: 18px; line-height: 1.8; }
-  .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+  .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
   .plan { border: 1.5px solid var(--edge); border-radius: 12px; padding: 20px; background: var(--card, #fff); box-shadow: 3px 3px 0 var(--hard); display: flex; flex-direction: column; }
   .plan.pro { background: linear-gradient(160deg, rgba(242,138,170,.10), rgba(181,123,255,.10) 50%, rgba(90,169,255,.10)); }
   .plan.cur { outline: 3px solid var(--accent); outline-offset: 2px; }
@@ -210,6 +212,17 @@
            font-size: 13px; line-height: 1.5; cursor: pointer; transform: translateY(12px); opacity: 0; transition: transform .3s cubic-bezier(.2,.9,.3,1.2), opacity .25s; }
   #usage.on { transform: none; opacity: 1; }
   body:has(#usage) #updToast { bottom: 80px; }
+  /* the Upgrade button, bottom right (12-08, like Claude's): not shown on Max */
+  #upPill { position: fixed; right: 18px; bottom: 18px; z-index: 53; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px;
+            border-radius: 999px; border: 1.5px solid var(--edge); background: var(--panel); color: var(--ink); font-weight: 700; font-size: 13px;
+            cursor: pointer; box-shadow: 2px 2px 0 var(--hard); transition: transform .15s; }
+  #upPill:hover { transform: translateY(-2px); } #upPill .spark { background: linear-gradient(100deg, #F28AAA, #B57BFF, #5AA9FF); -webkit-background-clip: text; color: transparent; }
+  body:has(#upPill) #usage { bottom: 62px; } body:has(#upPill) #updToast { bottom: 62px; } body:has(#upPill):has(#usage) #updToast { bottom: 124px; }
+  .packs { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .pack { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1.5px solid var(--edge); border-radius: 10px;
+          background: var(--panel); cursor: pointer; font: inherit; color: inherit; text-align: left; }
+  .pack:hover { box-shadow: 2px 2px 0 var(--hard); } .pack b { font-size: 15px; } .pack span { color: var(--muted); font-size: 12.5px; }
+  .plan.max { background: linear-gradient(160deg, rgba(30,21,48,.06), rgba(245,196,81,.12)); }
   #usage.full { border-color: #C2410C; }
   #usage .ubar { width: 56px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; flex: none; }
   #usage .ubar i { display: block; height: 100%; background: linear-gradient(90deg, #F28AAA, #B57BFF, #5AA9FF); }
@@ -218,6 +231,15 @@
   #usage .ux:hover { opacity: 1; background: rgba(0,0,0,.06); }
   .ptsleft { color: var(--muted); font-size: 12px; border: 0; background: none; cursor: pointer; }
   .ptsleft.low { color: #C2410C; font-weight: 600; }
+  /* usage colours (12-08, like Claude): green under 70%, yellow from 70%, red from 90% */
+  :root { --lv-ok: #2E8B57; --lv-warn: #D4A017; --lv-bad: #D14343; }
+  .lv-ok { --lv: var(--lv-ok); } .lv-warn { --lv: var(--lv-warn); } .lv-bad { --lv: var(--lv-bad); }
+  .meter.lv-ok i, .meter.lv-warn i, .meter.lv-bad i, #usage .ubar i { background: var(--lv) !important; transition: width .4s, background .4s; }
+  .ptsleft .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--lv); margin-right: 6px; vertical-align: 0; }
+  .ptsleft.lv-warn, .ptsleft.lv-bad { color: var(--lv); font-weight: 600; }
+  #usage.lv-warn { border-color: var(--lv-warn); } #usage.lv-bad { border-color: var(--lv-bad); }
+  .pctline { display: flex; justify-content: space-between; align-items: baseline; margin-top: 10px; }
+  .pctline b { color: var(--lv); font-size: 15px; }
   /* what's new (12-08) */
   .newdot { display: none; width: 8px; height: 8px; border-radius: 50%; background: #E0533D; margin-left: auto; flex: none; }
   .hasnew .newdot, #sUpd.hasnew .newdot { display: inline-block; }
@@ -240,6 +262,9 @@
               background: var(--ink, #1E1530); color: #fff; font-size: 14px; box-shadow: 0 8px 28px rgba(0,0,0,.25); cursor: pointer;
               transform: translateY(16px); opacity: 0; transition: transform .35s cubic-bezier(.2,.9,.3,1.2), opacity .25s; }
   #updToast.on { transform: none; opacity: 1; }
+  .upbar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin: 12px 0 6px; }
+  .upbar i { display: block; height: 100%; background: linear-gradient(90deg, #F28AAA, #B57BFF, #5AA9FF); transition: width .25s; }
+  .upbar.done i { background: #2E8B57; }
   #updToast button { border: 0; background: none; color: inherit; opacity: .6; cursor: pointer; font-size: 14px; width: 24px; height: 24px; border-radius: 6px; }
   #updToast button:hover { opacity: 1; background: rgba(255,255,255,.12); }
   /* timeline search (12-08) */
@@ -944,8 +969,8 @@ const I18N = {
     comped: "Pro (complimentary)", usedToday: "{0} / {1} points today", usedMonth: "{0} / {1} points this month", usedGift: "{0} / {1} welcome points used", welPlan: "Pro trial (until {0})", subWelcome: "New here: {0} points to try every model, until {1}. After that it's the free plan.",
     signInTitle: "Sign in to use Ask", signInBody: "Sign in with Google. Questions then go through the DeskMemory server to Google Gemini — only what is found for each question, after hiding passwords and card numbers. Your recordings stay on this PC.",
     cont: "Continue with Google", cancel: "Cancel", account: "Account", aiOff: "Ask is off: sign in to turn it on.",
-updT: "What's new", updStore: "Installed from the Microsoft Store: it updates itself.",  updCur: "You're on v{0}", updNow: "Current", updCheck: "Check for updates", updChecking: "Checking…", updLatest: "You have the latest version.", updNew: "v{0} is out", updGet: "Download on GitHub", updErr: "Couldn't reach GitHub just now. Try again later, or open the project page.", updAuto: "Check for new versions automatically", updAutoNote: "At most once a day. It only asks GitHub for the newest version number; nothing about you is sent.", updGh: "Project on GitHub", updGhNote: "Source code, every release, and a place to report problems.", updGhOpen: "Open GitHub", updIssue: "Report a problem", updPopT: "DeskMemory is now v{0}", updPopMore: "See the full log", updPopOk: "Got it", updToast: "v{0} is out — see what's new", updRel: "Release notes", 
-proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Free keeps recording, search, the timeline, the gallery and your day in numbers, forever. Pro adds the AI:", upL1: "Ask anything about what you saw (about 900 questions a month)", upL2: "A written summary of each day, and your weekly report", upL3: "To-dos found for you, and ticked off when they’re done", upL4: "The smartest AI models", upGo: "Upgrade to Pro", upLater: "Not now", daysLeft: "{0} days left", localSum: "You spent {0} at your PC.", localTop: " Most of it on {0}.", localFiles: " {0} files and {1} sites.", sumPro: "A written summary of your day is a Pro feature.", seePro: "See Pro", draftPro: "Pro writes this draft for you from your week.", loopsPro: "Finding to-dos and ticking them off by itself is a Pro feature. You can still add and tick them yourself.", curPlan: "Current plan", trying: "Trying · {0} days left", perMo: " / month", frF1: "Unlimited recording and search", frF2: "Timeline and screenshot gallery", frF3: "Your day in numbers", frF4: "Your own to-do list", frF5: "Everything stays encrypted on this PC", prF1: "Everything in Free", arlNote: "{0} a month, renews automatically every month until you cancel. Cancel any time in Subscription > Manage subscription; Pro then lasts to the end of the month you paid for.", agreeNote: "By upgrading you agree to the", termsL: "Terms", privacyL: "Privacy policy", renewOn: "Renews automatically on {0} ({1}).", endsOn: "Renewal is off: Pro stays until {0}.", welBanner: "Pro trial: {0} days left · {1} / {2} points used. After that you’re on Free.", consent: "DeskMemory records your screen, and keeps it safely on this PC only, encrypted.", agreeGo: "Agree and continue", upPrice: "Pro is {0} a month.", comparePlans: "Compare plans", ptsLeft: "{0} points left", ptsLeftGift: "{0} trial points left", usNear: "You’ve used {0}% of this month’s points · back {1}", usNearGift: "You’ve used {0}% of your trial points · trial ends {1}", usFull: "This month’s points are used up · back {1}", usFullGift: "Your trial points are used up", outT: "Out of points for now", outBack: "Your points come back {0}.", outGift: "Your 500 trial points are used up. Pro gives you 9,000 points every month.", outTips: "Until then: Search is free and unlimited; a cheaper model (Auto) uses fewer points per question.", outOk: "OK", resetsOn: "Points come back {0}.", diaryLine: "Written for you today: {0} / {1}", help: "Help & feedback", helpOpen: "Open help center", subscription: "Subscription",
+updT: "What's new", updStore: "Installed from the Microsoft Store: it updates itself.",  updCur: "You're on v{0}", updNow: "Current", updCheck: "Check for updates", updChecking: "Checking…", updLatest: "You have the latest version.", updNew: "v{0} is out", updGet: "Download on GitHub", updErr: "Couldn't reach GitHub just now. Try again later, or open the project page.", updAuto: "Check for new versions automatically", updAutoNote: "At most once a day. It only asks GitHub for the newest version number; nothing about you is sent.", updGh: "Project on GitHub", updGhNote: "Source code, every release, and a place to report problems.", updGhOpen: "Open GitHub", updIssue: "Report a problem", updPopT: "DeskMemory is now v{0}", updPopMore: "See the full log", updPopOk: "Got it", updToast: "v{0} is out · click to update", updRel: "Release notes", 
+proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Free keeps recording, search, the timeline, the gallery and your day in numbers, forever. Pro adds the AI:", upL1: "Ask anything about what you saw (about 900 questions a month)", upL2: "A written summary of each day, and your weekly report", upL3: "To-dos found for you, and ticked off when they’re done", upL4: "The smartest AI models", upGo: "Upgrade to Pro", upLater: "Not now", daysLeft: "{0} days left", localSum: "You spent {0} at your PC.", localTop: " Most of it on {0}.", localFiles: " {0} files and {1} sites.", sumPro: "A written summary of your day is a Pro feature.", seePro: "See Pro", draftPro: "Pro writes this draft for you from your week.", loopsPro: "Finding to-dos and ticking them off by itself is a Pro feature. You can still add and tick them yourself.", curPlan: "Current plan", trying: "Trying · {0} days left", perMo: " / month", frF1: "Unlimited recording and search", frF2: "Timeline and screenshot gallery", frF3: "Your day in numbers", frF4: "Your own to-do list", frF5: "Everything stays encrypted on this PC", prF1: "Everything in Free", arlNote: "{0} a month, renews automatically every month until you cancel. Cancel any time in Subscription > Manage subscription; Pro then lasts to the end of the month you paid for.", agreeNote: "By upgrading you agree to the", termsL: "Terms", privacyL: "Privacy policy", renewOn: "Renews automatically on {0} ({1}).", endsOn: "Renewal is off: Pro stays until {0}.", welBanner: "Pro trial: {0} days left · {1} / {2} points used. After that you’re on Free.", consent: "DeskMemory records your screen, and keeps it safely on this PC only, encrypted.", agreeGo: "Agree and continue", upPrice: "Pro is {0} a month.", comparePlans: "Compare plans", ptsLeft: "{0} points left", ptsLeftGift: "{0} trial points left", usNear: "You’ve used {0}% of this month’s points · back {1}", usNearGift: "You’ve used {0}% of your trial points · trial ends {1}", usFull: "This month’s points are used up · back {1}", usFullGift: "Your trial points are used up", outT: "Out of points for now", outBack: "Your points come back {0}.", outGift: "Your 500 trial points are used up. Pro gives you 9,000 points every month.", outTips: "Until then: Search is free and unlimited; a cheaper model (Auto) uses fewer points per question.", outOk: "OK", resetsOn: "Points come back {0}.", diaryLine: "Written for you today: {0} / {1}", maxF1: "Everything in Pro", maxF2: "About 6,000 questions a month (60,000 points)", maxF3: "50 written diary runs a day", maxF4: "For heavy daily use", upMax: "Upgrade to Max", toMax: "Upgrade to Max", arlMax: "{0} a month, renews automatically every month until you cancel. Cancel any time in Subscription > Manage subscription.", credT: "Buy points", credNote: "One-off payment, no renewal. Used only after your plan’s points run out; good for a year.", credBal: "{0} bought points left · until {1}", credNone: "Buying points needs Pro or Max.", credPack: "{0} points", ptsPlus: "{0} + {1} bought", upPill: "Upgrade", outBuy: "Need it now? Buy points:", outMax: "Max has 60,000 points a month.", updOne: "Update now", updOnGh: "See it on GitHub", updStarting: "Updating…", updDl: "Downloading v{0} · {1} / {2} MB · {3}%", updCheck2: "Checking the download is complete and untouched…", updReady: "Downloaded. DeskMemory will close and open again by itself in about 10 seconds.", updInstalling: "Installing… back in a moment.", updPrevDone: "(preview) Here DeskMemory would close and restart. Nothing was installed.", updFail: "The update didn’t work this time. Try again, or download it from GitHub.", updRetry: "Try again", pctUsed: "{0}% used", help: "Help & feedback", helpOpen: "Open help center", subscription: "Subscription",
     subSignIn: "Sign in to see your plan.", subFree: "Free: recording, search, the timeline, the gallery and your day in numbers, forever. The AI features are Pro.", subTrial: "Free trial of Pro until {0}.",
     subComped: "Pro, on us.", subRenews: "Renews on {0}.", subActive: "Active.", upgrade: "Upgrade to Pro", manage: "Manage subscription",
     payLater: "Payment opens soon.", faq: "Common questions", feedback: "Send feedback",
@@ -1000,8 +1025,8 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Free keeps recordi
     comped: "Pro（赠送）", usedToday: "今天已用 {0} / {1} 点", usedMonth: "本月已用 {0} / {1} 点", usedGift: "新人点数已用 {0} / {1}", welPlan: "Pro 体验（到 {0}）", subWelcome: "新用户礼包：{0} 点，所有模型都能试，有效期到 {1}。之后是免费版。",
     signInTitle: "登录后才能“问 AI”", signInBody: "用 Google 登录。之后提问会经过 DeskMemory 服务器发给 Google Gemini：只发为这个问题搜到的内容，而且先把密码、卡号等打码。录下来的东西都留在这台电脑上。",
     cont: "用 Google 继续", cancel: "取消", account: "账号", aiOff: "“问 AI”还没打开：登录后就能用。",
-updT: "更新日志", updStore: "从 Microsoft Store 安装：会自动更新。",  updCur: "当前版本 v{0}", updNow: "当前", updCheck: "检查更新", updChecking: "正在检查…", updLatest: "已经是最新版本。", updNew: "v{0} 已发布", updGet: "去 GitHub 下载", updErr: "暂时连不上 GitHub，稍后再试，或者直接打开项目主页。", updAuto: "自动检查新版本", updAutoNote: "每天最多一次，只向 GitHub 询问最新的版本号，不会发送任何关于你的信息。", updGh: "GitHub 项目主页", updGhNote: "源代码、每个版本的发布记录，也可以在这里反馈问题。", updGhOpen: "打开 GitHub", updIssue: "反馈问题", updPopT: "DeskMemory 已更新到 v{0}", updPopMore: "看完整更新日志", updPopOk: "知道了", updToast: "v{0} 已发布，看看更新了什么", updRel: "发布说明", 
-proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "免费版的录制、搜索、时间线、截图库和每天的时间统计永远免费。Pro 加上 AI：", upL1: "问你看过的任何东西（每月约 900 次）", upL2: "每天写好的小结，还有周报", upL3: "自动找出待办，做完了自动打勾", upL4: "最聪明的 AI 模型", upGo: "升级到 Pro", upLater: "以后再说", daysLeft: "还剩 {0} 天", localSum: "今天你在电脑前 {0}。", localTop: "主要花在{0}。", localFiles: "打开了 {0} 个文件，看了 {1} 个网站。", sumPro: "AI 写的每日小结是 Pro 功能。", seePro: "看看 Pro", draftPro: "Pro 会根据你这一周的记录帮你写好这份草稿。", loopsPro: "自动找出待办、做完自动打勾是 Pro 功能。你仍然可以自己添加和打勾。", curPlan: "当前套餐", trying: "体验中 · 还剩 {0} 天", perMo: " / 月", frF1: "不限量录制和搜索", frF2: "时间线和截图库", frF3: "每天的时间统计", frF4: "自己的待办清单", frF5: "所有内容加密，只存在这台电脑上", prF1: "免费版的全部功能", arlNote: "{0} / 月，每月自动续费，直到你取消。可以随时在“订阅 → 管理订阅”里取消，取消后 Pro 用到已付费的这个月结束。", agreeNote: "升级即表示你同意", termsL: "使用条款", privacyL: "隐私政策", renewOn: "{0} 自动续费（{1}）。", endsOn: "已关闭自动续费：Pro 用到 {0}。", welBanner: "Pro 体验：还剩 {0} 天 · 已用 {1} / {2} 点。之后会变成免费版。", consent: "DeskMemory 会记录你的屏幕，并且只安全地存在这台电脑上（加密）。", agreeGo: "同意并继续", upPrice: "Pro 每月 {0}。", comparePlans: "比较套餐", ptsLeft: "剩 {0} 点", ptsLeftGift: "体验点数剩 {0}", usNear: "本月点数已用 {0}% · {1} 恢复", usNearGift: "体验点数已用 {0}% · 体验 {1} 结束", usFull: "本月点数用完了 · {1} 恢复", usFullGift: "体验点数用完了", outT: "点数暂时用完了", outBack: "你的点数会在 {0} 恢复。", outGift: "500 体验点数用完了。Pro 每月有 9,000 点。", outTips: "在那之前：搜索不花点数，随便用；换成更便宜的模型（自动）每次提问用的点数更少。", outOk: "知道了", resetsOn: "{0} 恢复点数。", diaryLine: "今天 AI 帮你写了：{0} / {1} 次", help: "帮助与反馈", helpOpen: "打开帮助中心", subscription: "订阅",
+updT: "更新日志", updStore: "从 Microsoft Store 安装：会自动更新。",  updCur: "当前版本 v{0}", updNow: "当前", updCheck: "检查更新", updChecking: "正在检查…", updLatest: "已经是最新版本。", updNew: "v{0} 已发布", updGet: "去 GitHub 下载", updErr: "暂时连不上 GitHub，稍后再试，或者直接打开项目主页。", updAuto: "自动检查新版本", updAutoNote: "每天最多一次，只向 GitHub 询问最新的版本号，不会发送任何关于你的信息。", updGh: "GitHub 项目主页", updGhNote: "源代码、每个版本的发布记录，也可以在这里反馈问题。", updGhOpen: "打开 GitHub", updIssue: "反馈问题", updPopT: "DeskMemory 已更新到 v{0}", updPopMore: "看完整更新日志", updPopOk: "知道了", updToast: "v{0} 已发布 · 点这里更新", updRel: "发布说明", 
+proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "免费版的录制、搜索、时间线、截图库和每天的时间统计永远免费。Pro 加上 AI：", upL1: "问你看过的任何东西（每月约 900 次）", upL2: "每天写好的小结，还有周报", upL3: "自动找出待办，做完了自动打勾", upL4: "最聪明的 AI 模型", upGo: "升级到 Pro", upLater: "以后再说", daysLeft: "还剩 {0} 天", localSum: "今天你在电脑前 {0}。", localTop: "主要花在{0}。", localFiles: "打开了 {0} 个文件，看了 {1} 个网站。", sumPro: "AI 写的每日小结是 Pro 功能。", seePro: "看看 Pro", draftPro: "Pro 会根据你这一周的记录帮你写好这份草稿。", loopsPro: "自动找出待办、做完自动打勾是 Pro 功能。你仍然可以自己添加和打勾。", curPlan: "当前套餐", trying: "体验中 · 还剩 {0} 天", perMo: " / 月", frF1: "不限量录制和搜索", frF2: "时间线和截图库", frF3: "每天的时间统计", frF4: "自己的待办清单", frF5: "所有内容加密，只存在这台电脑上", prF1: "免费版的全部功能", arlNote: "{0} / 月，每月自动续费，直到你取消。可以随时在“订阅 → 管理订阅”里取消，取消后 Pro 用到已付费的这个月结束。", agreeNote: "升级即表示你同意", termsL: "使用条款", privacyL: "隐私政策", renewOn: "{0} 自动续费（{1}）。", endsOn: "已关闭自动续费：Pro 用到 {0}。", welBanner: "Pro 体验：还剩 {0} 天 · 已用 {1} / {2} 点。之后会变成免费版。", consent: "DeskMemory 会记录你的屏幕，并且只安全地存在这台电脑上（加密）。", agreeGo: "同意并继续", upPrice: "Pro 每月 {0}。", comparePlans: "比较套餐", ptsLeft: "剩 {0} 点", ptsLeftGift: "体验点数剩 {0}", usNear: "本月点数已用 {0}% · {1} 恢复", usNearGift: "体验点数已用 {0}% · 体验 {1} 结束", usFull: "本月点数用完了 · {1} 恢复", usFullGift: "体验点数用完了", outT: "点数暂时用完了", outBack: "你的点数会在 {0} 恢复。", outGift: "500 体验点数用完了。Pro 每月有 9,000 点。", outTips: "在那之前：搜索不花点数，随便用；换成更便宜的模型（自动）每次提问用的点数更少。", outOk: "知道了", resetsOn: "{0} 恢复点数。", diaryLine: "今天 AI 帮你写了：{0} / {1} 次", maxF1: "Pro 的全部功能", maxF2: "每月约 6,000 次提问（60,000 点）", maxF3: "每天 50 次 AI 日记", maxF4: "适合每天大量使用", upMax: "升级到 Max", toMax: "升级到 Max", arlMax: "{0} / 月，每月自动续费，直到你取消。可以随时在“订阅 → 管理订阅”里取消。", credT: "加购点数", credNote: "一次性付款，不会自动续费。套餐点数用完后才会用到，一年内有效。", credBal: "加购点数剩 {0} · {1} 前有效", credNone: "加购点数需要 Pro 或 Max。", credPack: "{0} 点", ptsPlus: "{0} + 加购 {1}", upPill: "升级", outBuy: "急用？可以加购点数：", outMax: "Max 每月有 60,000 点。", updOne: "立即更新", updOnGh: "在 GitHub 上查看", updStarting: "正在更新…", updDl: "正在下载 v{0} · {1} / {2} MB · {3}%", updCheck2: "正在检查下载的文件是否完整、没被改过…", updReady: "下载完成。DeskMemory 会关闭并自动重新打开，大约 10 秒。", updInstalling: "正在安装…马上回来。", updPrevDone: "（预览）到这里 DeskMemory 就会关闭并重新打开。预览不会真的安装。", updFail: "这次更新没成功。可以再试一次，或者去 GitHub 手动下载。", updRetry: "再试一次", pctUsed: "已用 {0}%", help: "帮助与反馈", helpOpen: "打开帮助中心", subscription: "订阅",
     subSignIn: "登录后查看你的套餐。", subFree: "免费版：录制、搜索、时间线、截图库和每天的时间统计，永远免费。AI 功能属于 Pro。", subTrial: "Pro 免费试用到 {0}。",
     subComped: "Pro（赠送）。", subRenews: "{0} 自动续费。", subActive: "使用中。", upgrade: "升级到 Pro", manage: "管理订阅",
     payLater: "付款功能即将开放。", faq: "常见问题", feedback: "提交反馈",
@@ -1056,8 +1081,8 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "免费版的录制、�
     comped: "Pro（贈送）", usedToday: "今天已用 {0} / {1} 點", usedMonth: "本月已用 {0} / {1} 點", usedGift: "新人點數已用 {0} / {1}", welPlan: "Pro 體驗（到 {0}）", subWelcome: "新用戶禮包：{0} 點，所有模型都能試，有效期到 {1}。之後是免費版。",
     signInTitle: "登入後才能「問 AI」", signInBody: "用 Google 登入。之後提問會經過 DeskMemory 伺服器傳給 Google Gemini：只傳為這個問題搜到的內容，而且先把密碼、卡號等遮蔽。錄下來的東西都留在這台電腦上。",
     cont: "用 Google 繼續", cancel: "取消", account: "帳號", aiOff: "「問 AI」還沒開啟：登入後就能用。",
-updT: "更新日誌", updStore: "從 Microsoft Store 安裝：會自動更新。",  updCur: "目前版本 v{0}", updNow: "目前", updCheck: "檢查更新", updChecking: "正在檢查…", updLatest: "已經是最新版本。", updNew: "v{0} 已發佈", updGet: "去 GitHub 下載", updErr: "暫時連不上 GitHub，稍後再試，或者直接打開專案主頁。", updAuto: "自動檢查新版本", updAutoNote: "每天最多一次，只向 GitHub 詢問最新的版本號，不會傳送任何關於你的資訊。", updGh: "GitHub 專案主頁", updGhNote: "原始碼、每個版本的發佈紀錄，也可以在這裡回報問題。", updGhOpen: "打開 GitHub", updIssue: "回報問題", updPopT: "DeskMemory 已更新到 v{0}", updPopMore: "看完整更新日誌", updPopOk: "知道了", updToast: "v{0} 已發佈，看看更新了什麼", updRel: "發佈說明", 
-proOnly: "Pro 功能", upT: "這是 Pro 功能", upSub: "免費版的錄製、搜尋、時間軸、截圖庫和每天的時間統計永遠免費。Pro 加上 AI：", upL1: "問你看過的任何東西（每月約 900 次）", upL2: "每天寫好的小結，還有週報", upL3: "自動找出待辦，做完了自動打勾", upL4: "最聰明的 AI 模型", upGo: "升級到 Pro", upLater: "以後再說", daysLeft: "還剩 {0} 天", localSum: "今天你在電腦前 {0}。", localTop: "主要花在{0}。", localFiles: "打開了 {0} 個檔案，看了 {1} 個網站。", sumPro: "AI 寫的每日小結是 Pro 功能。", seePro: "看看 Pro", draftPro: "Pro 會根據你這一週的紀錄幫你寫好這份草稿。", loopsPro: "自動找出待辦、做完自動打勾是 Pro 功能。你仍然可以自己新增和打勾。", curPlan: "目前方案", trying: "體驗中 · 還剩 {0} 天", perMo: " / 月", frF1: "不限量錄製和搜尋", frF2: "時間軸和截圖庫", frF3: "每天的時間統計", frF4: "自己的待辦清單", frF5: "所有內容加密，只存在這台電腦上", prF1: "免費版的全部功能", arlNote: "{0} / 月，每月自動續訂，直到你取消。可以隨時在「訂閱 → 管理訂閱」裡取消，取消後 Pro 用到已付費的這個月結束。", agreeNote: "升級即表示你同意", termsL: "使用條款", privacyL: "隱私權政策", renewOn: "{0} 自動續訂（{1}）。", endsOn: "已關閉自動續訂：Pro 用到 {0}。", welBanner: "Pro 體驗：還剩 {0} 天 · 已用 {1} / {2} 點。之後會變成免費版。", consent: "DeskMemory 會記錄你的螢幕，並且只安全地存在這台電腦上（加密）。", agreeGo: "同意並繼續", upPrice: "Pro 每月 {0}。", comparePlans: "比較方案", ptsLeft: "剩 {0} 點", ptsLeftGift: "體驗點數剩 {0}", usNear: "本月點數已用 {0}% · {1} 恢復", usNearGift: "體驗點數已用 {0}% · 體驗 {1} 結束", usFull: "本月點數用完了 · {1} 恢復", usFullGift: "體驗點數用完了", outT: "點數暫時用完了", outBack: "你的點數會在 {0} 恢復。", outGift: "500 體驗點數用完了。Pro 每月有 9,000 點。", outTips: "在那之前：搜尋不花點數，隨便用；換成更便宜的模型（自動）每次提問用的點數更少。", outOk: "知道了", resetsOn: "{0} 恢復點數。", diaryLine: "今天 AI 幫你寫了：{0} / {1} 次", help: "幫助與意見回饋", helpOpen: "打開幫助中心", subscription: "訂閱",
+updT: "更新日誌", updStore: "從 Microsoft Store 安裝：會自動更新。",  updCur: "目前版本 v{0}", updNow: "目前", updCheck: "檢查更新", updChecking: "正在檢查…", updLatest: "已經是最新版本。", updNew: "v{0} 已發佈", updGet: "去 GitHub 下載", updErr: "暫時連不上 GitHub，稍後再試，或者直接打開專案主頁。", updAuto: "自動檢查新版本", updAutoNote: "每天最多一次，只向 GitHub 詢問最新的版本號，不會傳送任何關於你的資訊。", updGh: "GitHub 專案主頁", updGhNote: "原始碼、每個版本的發佈紀錄，也可以在這裡回報問題。", updGhOpen: "打開 GitHub", updIssue: "回報問題", updPopT: "DeskMemory 已更新到 v{0}", updPopMore: "看完整更新日誌", updPopOk: "知道了", updToast: "v{0} 已發佈 · 點這裡更新", updRel: "發佈說明", 
+proOnly: "Pro 功能", upT: "這是 Pro 功能", upSub: "免費版的錄製、搜尋、時間軸、截圖庫和每天的時間統計永遠免費。Pro 加上 AI：", upL1: "問你看過的任何東西（每月約 900 次）", upL2: "每天寫好的小結，還有週報", upL3: "自動找出待辦，做完了自動打勾", upL4: "最聰明的 AI 模型", upGo: "升級到 Pro", upLater: "以後再說", daysLeft: "還剩 {0} 天", localSum: "今天你在電腦前 {0}。", localTop: "主要花在{0}。", localFiles: "打開了 {0} 個檔案，看了 {1} 個網站。", sumPro: "AI 寫的每日小結是 Pro 功能。", seePro: "看看 Pro", draftPro: "Pro 會根據你這一週的紀錄幫你寫好這份草稿。", loopsPro: "自動找出待辦、做完自動打勾是 Pro 功能。你仍然可以自己新增和打勾。", curPlan: "目前方案", trying: "體驗中 · 還剩 {0} 天", perMo: " / 月", frF1: "不限量錄製和搜尋", frF2: "時間軸和截圖庫", frF3: "每天的時間統計", frF4: "自己的待辦清單", frF5: "所有內容加密，只存在這台電腦上", prF1: "免費版的全部功能", arlNote: "{0} / 月，每月自動續訂，直到你取消。可以隨時在「訂閱 → 管理訂閱」裡取消，取消後 Pro 用到已付費的這個月結束。", agreeNote: "升級即表示你同意", termsL: "使用條款", privacyL: "隱私權政策", renewOn: "{0} 自動續訂（{1}）。", endsOn: "已關閉自動續訂：Pro 用到 {0}。", welBanner: "Pro 體驗：還剩 {0} 天 · 已用 {1} / {2} 點。之後會變成免費版。", consent: "DeskMemory 會記錄你的螢幕，並且只安全地存在這台電腦上（加密）。", agreeGo: "同意並繼續", upPrice: "Pro 每月 {0}。", comparePlans: "比較方案", ptsLeft: "剩 {0} 點", ptsLeftGift: "體驗點數剩 {0}", usNear: "本月點數已用 {0}% · {1} 恢復", usNearGift: "體驗點數已用 {0}% · 體驗 {1} 結束", usFull: "本月點數用完了 · {1} 恢復", usFullGift: "體驗點數用完了", outT: "點數暫時用完了", outBack: "你的點數會在 {0} 恢復。", outGift: "500 體驗點數用完了。Pro 每月有 9,000 點。", outTips: "在那之前：搜尋不花點數，隨便用；換成更便宜的模型（自動）每次提問用的點數更少。", outOk: "知道了", resetsOn: "{0} 恢復點數。", diaryLine: "今天 AI 幫你寫了：{0} / {1} 次", maxF1: "Pro 的全部功能", maxF2: "每月約 6,000 次提問（60,000 點）", maxF3: "每天 50 次 AI 日記", maxF4: "適合每天大量使用", upMax: "升級到 Max", toMax: "升級到 Max", arlMax: "{0} / 月，每月自動續訂，直到你取消。可以隨時在「訂閱 → 管理訂閱」裡取消。", credT: "加購點數", credNote: "一次性付款，不會自動續訂。方案點數用完後才會用到，一年內有效。", credBal: "加購點數剩 {0} · {1} 前有效", credNone: "加購點數需要 Pro 或 Max。", credPack: "{0} 點", ptsPlus: "{0} + 加購 {1}", upPill: "升級", outBuy: "急用？可以加購點數：", outMax: "Max 每月有 60,000 點。", updOne: "立即更新", updOnGh: "在 GitHub 上查看", updStarting: "正在更新…", updDl: "正在下載 v{0} · {1} / {2} MB · {3}%", updCheck2: "正在檢查下載的檔案是否完整、沒被改過…", updReady: "下載完成。DeskMemory 會關閉並自動重新打開，大約 10 秒。", updInstalling: "正在安裝…馬上回來。", updPrevDone: "（預覽）到這裡 DeskMemory 就會關閉並重新打開。預覽不會真的安裝。", updFail: "這次更新沒成功。可以再試一次，或者去 GitHub 手動下載。", updRetry: "再試一次", pctUsed: "已用 {0}%", help: "幫助與意見回饋", helpOpen: "打開幫助中心", subscription: "訂閱",
     subSignIn: "登入後查看你的方案。", subFree: "免費版：錄製、搜尋、時間軸、截圖庫和每天的時間統計，永遠免費。AI 功能屬於 Pro。", subTrial: "Pro 免費試用到 {0}。",
     subComped: "Pro（贈送）。", subRenews: "{0} 自動續訂。", subActive: "使用中。", upgrade: "升級到 Pro", manage: "管理訂閱",
     payLater: "付款功能即將開放。", faq: "常見問題", feedback: "提交意見回饋",
@@ -1861,7 +1886,8 @@ async function showDay(d, at) {
 // ---- plans (12-08): free = no AI; welcome (first 14 days) and Pro = AI. Paid features carry a
 //      colourful PRO tag; on the free plan they open the "this is Pro" card instead ----------
 const freePlan = () => !!(me && me.signed_in && me.ai === false);
-const PRO = `<i class="tier pro">PRO</i>`, FREE = `<i class="tier free">FREE</i>`;
+const PRO = `<i class="tier pro">PRO</i>`, FREE = `<i class="tier free">FREE</i>`, MAX = `<i class="tier max">MAX</i>`;
+const tagOf = (x) => !x || x.ai === false ? FREE : x.plan === "max" ? MAX : PRO;
 function needPro() {
   $("modalBody").innerHTML = `<div class="upsell"><div class="wnT">${PRO} ${t("upT")}</div>
     <p class="meta" style="line-height:1.7;margin:10px 0 0">${t("upSub")}</p>
@@ -1877,8 +1903,9 @@ function needPro() {
 function planBadge() {
   if (!me || !me.signed_in) return "";
   const left = me.plan === "welcome" && me.plan_until ? Math.max(1, Math.ceil((me.plan_until * 1000 - Date.now()) / 864e5)) : 0;
-  const tag = me.ai === false ? FREE : PRO;
-  return `<button class="planbox" id="planBadge" title="${esc(planText(me))}">${tag}${left ? `<span>${t("daysLeft", left)}</span>` : ""}</button>`;
+  const tag = tagOf(me);
+  return `<button class="planbox" id="planBadge" title="${esc(planText(me))}">${tag}${left ? `<span>${t("daysLeft", left)}</span>` : ""}${me.preview
+    ? `<span style="color:#C2410C;font-weight:700">· preview ${esc(me.preview)}</span>` : ""}</button>`;
 }
 // no AI summary (free plan, not signed in, or not written yet): the day in numbers, made here
 function localSummary(f) {
@@ -1892,12 +1919,14 @@ function localSummary(f) {
 // Shown bottom-right from 80% used; at 100% it says when the points come back. The Ask row
 // always shows "N points left". Hiding it with ✕ lasts until the next level (80 -> 95 -> 100).
 const LOCALE = { en: "en-US", "zh-Hans": "zh-CN", "zh-Hant": "zh-TW" };
+const lvOf = (pct) => pct >= 90 ? "lv-bad" : pct >= 70 ? "lv-warn" : "lv-ok";
 const when = (ts) => ts ? new Date(ts * 1000).toLocaleString(LOCALE[LANG] || "en-US",
   { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
 function usageState() {
   if (!me || !me.signed_in || me.ai === false || !me.points_limit) return null;
   const used = me.points_used || 0, lim = me.points_limit, pct = Math.min(100, Math.round(100 * used / lim));
-  return { used, lim, left: Math.max(0, lim - used), pct, gift: me.per === "gift", back: when(me.resets_at), comped: me.why === "comped" };
+  const credits = me.credits || 0;
+  return { used, lim, left: Math.max(0, lim - used) + credits, planLeft: Math.max(0, lim - used), credits, pct, gift: me.per === "gift", back: when(me.resets_at), comped: me.why === "comped" };
 }
 let usageHidden = 0;                    // the level the user closed (80, 95, 100)
 function showUsage() {
@@ -1905,13 +1934,20 @@ function showUsage() {
   const pl = $("ptsLeft");
   if (pl) {
     pl.hidden = !u || u.comped;
-    if (u) { pl.textContent = t(u.gift ? "ptsLeftGift" : "ptsLeft", u.left.toLocaleString()); pl.classList.toggle("low", u.pct >= 80); pl.onclick = () => openSettings("sub"); }
+    if (u) {
+      const txt = u.credits ? t("ptsLeft", t("ptsPlus", u.planLeft.toLocaleString(), u.credits.toLocaleString()))
+        : t(u.gift ? "ptsLeftGift" : "ptsLeft", u.left.toLocaleString());
+      pl.innerHTML = `<i class="dot"></i>${esc(txt)} · ${t("pctUsed", u.pct)}`;
+      pl.className = "tool ptsleft " + (u.credits ? "lv-ok" : lvOf(u.pct));
+      pl.onclick = () => openSettings("sub");
+    }
   }
-  const level = !u || u.comped ? 0 : u.pct >= 100 ? 100 : u.pct >= 95 ? 95 : u.pct >= 80 ? 80 : 0;
+  const level = !u || u.comped || u.credits ? 0 : u.pct >= 100 ? 100 : u.pct >= 95 ? 95 : u.pct >= 80 ? 80 : 0;
+  upPill();
   if (!level || level <= usageHidden) { if (old) old.remove(); return; }
   const text = level === 100 ? t(u.gift ? "usFullGift" : "usFull", u.pct, u.back) : t(u.gift ? "usNearGift" : "usNear", u.pct, u.back);
   const el = old || document.createElement("div");
-  el.id = "usage"; el.setAttribute("role", "status"); el.classList.toggle("full", level === 100);
+  el.id = "usage"; el.setAttribute("role", "status"); el.className = (level === 100 ? "full " : "") + lvOf(u.pct) + (old ? " on" : "");
   el.innerHTML = `<span class="ubar"><i style="width:${u.pct}%"></i></span><span>${esc(text)}</span><button class="ux" aria-label="${t("upLater")}">✕</button>`;
   if (!old) { document.body.appendChild(el); requestAnimationFrame(() => el.classList.add("on")); }
   el.querySelector(".ux").onclick = (e) => { e.stopPropagation(); usageHidden = level; el.remove(); };
@@ -1922,11 +1958,41 @@ function outOfPoints() {                 // before asking with nothing left, or 
   $("modalBody").innerHTML = `<div class="upsell"><div class="wnT">${t("outT")}</div>
     <p style="line-height:1.7;margin:10px 0 0">${u && u.gift ? t("outGift") : t("outBack", esc(u ? u.back : ""))}</p>
     <p class="meta" style="line-height:1.7;margin:8px 0 0">${t("outTips")}</p>
+    ${(billing.credits || []).length && !(u && u.gift) ? `<div class="meta" style="margin-top:12px">${t("outBuy")}</div>${packsHtml()}` : ""}
+    ${me && me.plan === "pro" && billing.max_checkout ? `<div class="meta" style="margin-top:10px">${t("outMax")} <button class="linkbtn" id="outMax">${t("toMax")}</button></div>` : ""}
     <div class="row" style="justify-content:flex-end;gap:8px;margin-top:16px">
       ${u && u.gift ? `<button class="btn" id="outOk">${t("upLater")}</button><button class="btn dark" id="outGo">${t("comparePlans")}</button>` : `<button class="btn dark" id="outOk">${t("outOk")}</button>`}</div></div>`;
   $("modal").classList.add("on");
   $("outOk").onclick = () => $("modal").classList.remove("on");
   if ($("outGo")) $("outGo").onclick = () => { $("modal").classList.remove("on"); openSettings("sub"); };
+  if ($("outMax")) $("outMax").onclick = () => { $("modal").classList.remove("on"); openSettings("sub"); };
+  wirePacks();
+}
+
+// ---- buy points + the Upgrade button (12-08) ----------------------------------------------
+const payRef = (e) => btoa(unescape(encodeURIComponent(e))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const payUrl = (url) => url + (url.includes("?") ? "&" : "?") + "client_reference_id=" + payRef(me.user) + "&prefilled_email=" + encodeURIComponent(me.user);
+function packsHtml() {
+  return `<div class="packs">${(billing.credits || []).map((p, i) =>
+    `<button class="pack" data-pack="${i}"><b>${esc(p.price)}</b><span>${t("credPack", Number(p.points).toLocaleString())}</span></button>`).join("")}</div>`;
+}
+function wirePacks() {
+  document.querySelectorAll("[data-pack]").forEach(b => b.onclick = () => {
+    const p = (billing.credits || [])[+b.dataset.pack]; if (p && me && me.user) openExternal(payUrl(p.url)); });
+}
+function upPill() {
+  const show = me && me.signed_in && me.plan !== "max" && !document.body.classList.contains("prewel");
+  let el = $("upPill");
+  if (!show) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement("button"); el.id = "upPill"; document.body.appendChild(el); }
+  el.innerHTML = `<span class="spark">✦</span>${t("upPill")}`;
+  el.onclick = () => openSettings("sub");
+}
+let billingAsked = false;
+function loadBilling() {                 // prices + links, once per run (the server's /v1/config)
+  if (billingAsked || !me || !me.signed_in) return;
+  billingAsked = true;
+  api("/api/billing").then(b => { billing = b || {}; }).catch(() => { billingAsked = false; });
 }
 
 // ---- account: avatar, menu, sign-in, settings -----------------------------------------------
@@ -1935,6 +2001,7 @@ const short = (id) => String(id || "").replace(/^gemini-/, "");
 function planText(x) {
   if (!x || !x.signed_in) return "";
   if (x.plan === "welcome") return t("welPlan", fmt(x.plan_until).slice(0, 10));
+  if (x.plan === "max") return x.why === "comped" ? t("comped") : "Max";
   if (x.plan !== "pro") return t("free");
   if (x.why === "trial" && x.plan_until) return t("trial", fmt(x.plan_until).slice(0, 10));
   return x.why === "comped" ? t("comped") : t("pro");
@@ -1954,7 +2021,7 @@ function renderAccount() {
   }
   $("gearBtn").onclick = () => document.body.classList.contains("setmode") ? closeSettings() : openSettings("general");
   if (updInfo && updInfo.newer) markNew(true);   // the red dot survives a re-draw
-  showUsage();
+  showUsage(); loadBilling();
 }
 // ---- settings: its own place (12-08). The left menu swaps to settings sections; Back, or the
 //      name top-left, returns to where you were ----------------------------------------------
@@ -1998,7 +2065,7 @@ function showAccount() {
           <span class="avatar" style="width:48px;height:48px;font-size:20px">${esc((me.user || "?")[0].toUpperCase())}</span>
           <div style="min-width:0"><div style="font-weight:700;overflow-wrap:anywhere">${esc(me.user)}</div><div class="meta">${planText(me)}</div></div></div>
         <div class="meta" style="margin-top:12px">${t(me.per === "gift" ? "usedGift" : me.per === "month" ? "usedMonth" : "usedToday", used.toLocaleString(), lim.toLocaleString())}</div>
-        <div class="meter"><i style="width:${Math.min(100, 100 * used / lim)}%"></i></div></div>
+        <div class="meter ${lvOf(Math.round(100 * used / lim))}"><i style="width:${Math.min(100, 100 * used / lim)}%"></i></div></div>
       <div class="card" id="secCard"><h2>${t("signinT")}</h2><div class="meta"><i class="dots"></i></div></div>
       <div class="card"><h2>${t("signOut")}</h2><div class="meta">${t("signOutNote")}</div>
         <div class="row" style="margin-top:12px"><button class="btn danger" id="accOut">${t("signOut")}</button></div></div>
@@ -2291,7 +2358,7 @@ function drawLogin(mode, email) {
 // California's Automatic Renewal Law asks for exactly that, and it keeps refunds and
 // chargebacks (which can get a Stripe account closed) away.
 let billing = {};
-const SITE = "https://ronzma17.github.io/deskmemory";   // GitHub forwards this to the own domain once it's set
+const SITE = "https://ronzma17.github.io/DeskMemory";   // GitHub forwards this to the own domain once it's set
 const PRICE = () => String(billing.price || "$16.99").split("/")[0].trim();
 function openExternal(url) {           // the app window hands real links to the web browser
   const a = document.createElement("a"); a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";
@@ -2302,33 +2369,49 @@ function legalLinks() {
   return `<a href="${SITE}/terms.html" target="_blank" rel="noopener">${t("termsL")}</a> · <a href="${SITE}/privacy.html" target="_blank" rel="noopener">${t("privacyL")}</a>`;
 }
 function planCards() {
-  const cur = me && me.signed_in ? (me.plan === "pro" ? "pro" : me.plan === "welcome" ? "welcome" : "free") : "";
+  const cur = me && me.signed_in ? (["pro", "max"].includes(me.plan) ? me.plan : me.plan === "welcome" ? "welcome" : "free") : "";
   const li = (k) => `<li>${t(k)}</li>`;
-  const isPro = cur === "pro";
+  const comped = me && me.why === "comped";
+  const curTag = (k) => cur === k ? `<span class="curtag">${t("curPlan")}</span>` : "";
+  const maxPrice = String(billing.max_price || "$100").split("/")[0].trim();
+  const buy = (id, link, label, note) => comped ? "" : `<button class="btn dark wide" id="${id}" ${link ? "" : "disabled"}>${label}</button>
+        <div class="arl">${note}</div><div class="arl">${t("agreeNote")} ${legalLinks()}</div>
+        ${link ? "" : `<div class="small" style="margin-top:6px">${t("payLater")}</div>`}`;
   return `<div class="plans">
-    <div class="plan${cur === "free" ? " cur" : ""}"><div class="ph">${FREE}${cur === "free" ? `<span class="curtag">${t("curPlan")}</span>` : ""}</div>
+    <div class="plan${cur === "free" ? " cur" : ""}"><div class="ph">${FREE}${curTag("free")}</div>
       <div class="pprice">$0</div><ul class="ticks">${["frF1", "frF2", "frF3", "frF4", "frF5"].map(li).join("")}</ul></div>
-    <div class="plan pro${isPro ? " cur" : ""}"><div class="ph">${PRO}${isPro ? `<span class="curtag">${t("curPlan")}</span>` : cur === "welcome" ? `<span class="curtag">${t("trying", daysLeft())}</span>` : ""}</div>
+    <div class="plan pro${cur === "pro" ? " cur" : ""}"><div class="ph">${PRO}${curTag("pro")}${cur === "welcome" ? `<span class="curtag">${t("trying", daysLeft())}</span>` : ""}</div>
       <div class="pprice">${esc(PRICE())}<span>${t("perMo")}</span></div>
       <ul class="ticks">${["prF1", "upL1", "upL2", "upL3", "upL4"].map(li).join("")}</ul>
-      ${isPro || (me && me.why === "comped") ? "" : `<button class="btn dark wide" id="subGo" ${billing.checkout ? "" : "disabled"}>${t("upgrade")}</button>
-        <div class="arl">${t("arlNote", esc(PRICE()))}</div>
-        <div class="arl">${t("agreeNote")} ${legalLinks()}</div>
-        ${billing.checkout ? "" : `<div class="small" style="margin-top:6px">${t("payLater")}</div>`}`}
-    </div></div>`;
+      ${["pro", "max"].includes(cur) ? "" : buy("subGo", billing.checkout, t("upgrade"), t("arlNote", esc(PRICE())))}</div>
+    <div class="plan max${cur === "max" ? " cur" : ""}"><div class="ph">${MAX}${curTag("max")}</div>
+      <div class="pprice">${esc(maxPrice)}<span>${t("perMo")}</span></div>
+      <ul class="ticks">${["maxF1", "maxF2", "maxF3", "maxF4"].map(li).join("")}</ul>
+      ${cur === "max" ? "" : cur === "pro" ? (comped ? "" : `<button class="btn dark wide" id="subMaxPortal" ${billing.portal ? "" : "disabled"}>${t("toMax")}</button>
+        <div class="arl">${t("arlMax", esc(maxPrice))}</div>`) : buy("subMax", billing.max_checkout, t("upMax"), t("arlMax", esc(maxPrice)))}</div>
+    </div>`;
+}
+function creditsCard() {
+  if (!me || !me.signed_in) return "";
+  if (me.ai === false) return `<div class="card"><h2>${t("credT")}</h2><div class="meta">${t("credNone")}</div></div>`;
+  return `<div class="card"><h2>${t("credT")}</h2>
+    ${me.credits ? `<div style="font-weight:600">${t("credBal", (me.credits || 0).toLocaleString(), esc(fmt(me.credits_until).slice(0, 10)))}</div>` : ""}
+    ${(billing.credits || []).length ? packsHtml() : `<div class="small">${t("payLater")}</div>`}
+    <div class="arl">${t("credNote")}</div></div>`;
 }
 function subscriptionHtml() {
   if (!me || !me.signed_in) return `<div class="meta">${t("subSignIn")}</div><div class="row" style="margin-top:10px"><button class="btn dark" id="subIn">${t("signIn")}</button></div>`;
   const used = me.points_used || 0, lim = me.points_limit || 1;
   const until = me.plan_until ? fmt(me.plan_until).slice(0, 10) : "";
   const line = me.plan === "welcome" ? t("subWelcome", (me.points_limit || 0).toLocaleString(), until)
-    : me.plan !== "pro" ? t("subFree") : me.why === "trial" ? t("subTrial", until)
+    : !["pro", "max"].includes(me.plan) ? t("subFree") : me.why === "trial" ? t("subTrial", until)
     : me.why === "comped" ? t("subComped") : "";
-  const paid = me.plan === "pro" && !["comped", "trial"].includes(me.why);
-  return `<div class="row" style="align-items:center;gap:8px">${me.ai === false ? FREE : PRO}<b>${planText(me)}</b></div>
+  const paid = ["pro", "max"].includes(me.plan) && !["comped", "trial"].includes(me.why);
+  return `<div class="row" style="align-items:center;gap:8px">${tagOf(me)}<b>${planText(me)}</b></div>
     ${line ? `<div class="meta" style="margin-top:6px">${line}</div>` : ""}
-    ${lim > 1 ? `<div class="meta" style="margin-top:10px">${t(me.per === "gift" ? "usedGift" : me.per === "month" ? "usedMonth" : "usedToday", used.toLocaleString(), lim.toLocaleString())}</div>
-    <div class="meter"><i style="width:${Math.min(100, 100 * used / lim)}%"></i></div>
+    ${lim > 1 ? `<div class="pctline ${lvOf(Math.round(100 * used / lim))}"><span class="meta">${t(me.per === "gift" ? "usedGift" : me.per === "month" ? "usedMonth" : "usedToday", used.toLocaleString(), lim.toLocaleString())}</span>
+      <b>${t("pctUsed", Math.min(100, Math.round(100 * used / lim)))}</b></div>
+    <div class="meter ${lvOf(Math.round(100 * used / lim))}"><i style="width:${Math.min(100, 100 * used / lim)}%"></i></div>
     ${me.resets_at && me.per !== "gift" ? `<div class="small" style="margin-top:4px">${t("resetsOn", esc(when(me.resets_at)))}</div>` : ""}
     ${me.diary_limit ? `<div class="small" style="margin-top:4px">${t("diaryLine", me.diary_used || 0, me.diary_limit)}</div>` : ""}` : ""}
     ${paid ? `<div class="small" style="margin-top:12px">${me.cancels ? t("endsOn", until) : until ? t("renewOn", until, esc(PRICE())) : t("subActive")}</div>
@@ -2342,14 +2425,18 @@ function wireSub() {
   if ($("subGo")) $("subGo").onclick = () => billing.checkout && me && me.user && openExternal(billing.checkout
     + (billing.checkout.includes("?") ? "&" : "?") + "client_reference_id=" + ref(me.user) + "&prefilled_email=" + encodeURIComponent(me.user));
   if ($("subManage")) $("subManage").onclick = () => billing.portal && openExternal(billing.portal);
+  if ($("subMax")) $("subMax").onclick = () => billing.max_checkout && me && me.user && openExternal(payUrl(billing.max_checkout));
+  if ($("subMaxPortal")) $("subMaxPortal").onclick = () => billing.portal && openExternal(billing.portal);   // Pro -> Max: in the portal, prorated
+  wirePacks();
 }
 function showSubscription() {
   const wel = me && me.plan === "welcome";
   const render = () => {
     $("main").innerHTML = `<div class="head"><h1>${t("subscription")}</h1></div>
       ${wel ? `<div class="card welbar">${PRO}<span>${t("welBanner", daysLeft(), (me.points_used || 0).toLocaleString(), (me.points_limit || 0).toLocaleString())}</span></div>` : ""}
-      <div class="cols"><section class="col-main">${planCards()}</section>
-        <aside class="col-side"><div class="card" id="sub"><h2>${t("yourPlan")}</h2>${subscriptionHtml()}</div></aside></div>`;
+      ${planCards()}
+      <div class="cols" style="margin-top:18px"><section class="col-main"><div class="card" id="sub"><h2>${t("yourPlan")}</h2>${subscriptionHtml()}</div></section>
+        <aside class="col-side">${creditsCard()}</aside></div>`;
     wireSub();
   };
   render();
@@ -2367,7 +2454,10 @@ function updStatus(box, u) {
   if (u.newer) {
     box.innerHTML = `<div style="font-weight:700">${t("updNew", esc(u.latest))}${u.date ? ` <span class="meta" style="font-weight:400">· ${esc(u.date)}</span>` : ""}</div>
       ${u.notes ? `<div class="small meta" style="margin-top:8px">${t("updRel")}</div><div class="relnotes">${esc(u.notes)}</div>` : ""}
-      <div class="row" style="margin-top:10px"><a class="btn dark" href="${esc(u.url)}" target="_blank" rel="noopener noreferrer">${t("updGet")}</a></div>`;
+      ${u.self_update ? `<div class="row" style="margin-top:12px;align-items:center;gap:12px"><button class="btn dark" id="updOne">${t("updOne")}</button>
+          <a class="small" href="${esc(u.url)}" target="_blank" rel="noopener noreferrer">${t("updOnGh")}</a></div><div id="updProg"></div>`
+        : `<div class="row" style="margin-top:10px"><a class="btn dark" href="${esc(u.url)}" target="_blank" rel="noopener noreferrer">${t("updGet")}</a></div>`}`;
+    if ($("updOne")) $("updOne").onclick = runUpdate;
   } else if (u.error) box.innerHTML = `<div class="meta">${t("updErr")}</div>`;
   else if (u.latest) box.innerHTML = `<div class="meta">✓ ${t("updLatest")}</div>`;
   else box.innerHTML = "";
@@ -2431,6 +2521,39 @@ function showWhatsNew(log) {
   $("wnOk").onclick = () => $("modal").classList.remove("on");
   $("wnMore").onclick = () => { $("modal").classList.remove("on"); openSettings("upd"); };
 }
+// one click: download (progress bar) -> check -> install -> DeskMemory restarts by itself
+let updPoll = 0;
+async function runUpdate() {
+  const btn = $("updOne"); if (btn) { btn.disabled = true; btn.textContent = t("updStarting"); }
+  await api("/api/update/start", {}).catch(() => null);
+  clearInterval(updPoll);
+  const MB = (n) => (n / 1048576).toFixed(n > 10 * 1048576 ? 0 : 1);
+  const draw = async () => {
+    const p = await api("/api/update/progress").catch(() => null);
+    const box = $("updProg"); if (!p || !box) return;
+    const pct = p.total ? Math.min(100, Math.round(100 * p.done / p.total)) : 0;
+    if (p.phase === "downloading") {
+      box.innerHTML = `<div class="upbar"><i style="width:${pct}%"></i></div>
+        <div class="small">${t("updDl", esc(p.version), MB(p.done), p.total ? MB(p.total) : "?", pct)}</div>`;
+    } else if (p.phase === "checking") {
+      box.innerHTML = `<div class="upbar"><i style="width:100%"></i></div><div class="small">${t("updCheck2")}</div>`;
+    } else if (p.phase === "ready") {
+      clearInterval(updPoll);
+      box.innerHTML = `<div class="upbar done"><i style="width:100%"></i></div><div class="small">${t("updReady")}</div>`;
+      setTimeout(async () => {
+        await api("/api/update/install", {}).catch(() => null);
+        if ($("updProg")) $("updProg").innerHTML = `<div class="upbar done"><i style="width:100%"></i></div>
+          <div class="small">${t(me && me.preview ? "updPrevDone" : "updInstalling")}</div>`;
+        if (btn) btn.remove();
+      }, 2500);
+    } else if (p.phase === "error") {
+      clearInterval(updPoll);
+      box.innerHTML = `<div class="small err" style="margin-top:8px">${t("updFail")}</div>`;
+      if (btn) { btn.disabled = false; btn.textContent = t("updRetry"); }
+    }
+  };
+  updPoll = setInterval(draw, 300); draw();
+}
 function updToast(v) {
   if (sessionToast === v) return; sessionToast = v;
   const el = document.createElement("div"); el.id = "updToast"; el.setAttribute("role", "status");
@@ -2438,7 +2561,7 @@ function updToast(v) {
   document.body.appendChild(el); requestAnimationFrame(() => el.classList.add("on"));
   const bye = () => { el.classList.remove("on"); setTimeout(() => el.remove(), 300); };
   el.querySelector("button").onclick = (e) => { e.stopPropagation(); bye(); };
-  el.onclick = () => { bye(); openSettings("upd"); };
+  el.onclick = () => { bye(); openSettings("upd"); setTimeout(() => { if ($("updOne")) runUpdate(); }, 400); };   // click = update now
   setTimeout(bye, 12000);
 }
 let sessionToast = "";

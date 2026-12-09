@@ -570,3 +570,44 @@ def test_stripe_webhook_refuses_bad_or_old_signatures(relay, monkeypatch):
     assert c.post("/v1/stripe/webhook", content=raw, headers=h).status_code == 400
     assert c.post("/v1/stripe/webhook", content=json.dumps(body)).status_code == 400   # no signature at all
     assert r.get_usage().get_account("a@b.c") is None
+
+
+def test_max_plan_and_credit_packs_through_stripe(relay, monkeypatch):
+    """12-08: a $100 checkout -> Max; a $5 one-off -> 3,000 points that are used only
+    after the month's points are gone; switching plans in the portal follows the price."""
+    import base64
+    r, c, _ = relay
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
+    plans = json.loads(r.env("RELAY_PLANS"))
+    plans["max"] = {"points": 20, "per": "month", "models": plans["pro"]["models"]}
+    monkeypatch.setenv("RELAY_PLANS", json.dumps(plans))
+
+    def post(body):
+        raw, h = _signed(r, body)
+        return c.post("/v1/stripe/webhook", content=raw, headers=h)
+    ref = base64.urlsafe_b64encode(b"big@x.com").decode().rstrip("=")
+    t = auth(r, "big@x.com")
+    post({"type": "checkout.session.completed", "data": {"object": {
+        "client_reference_id": ref, "customer": "cus_9", "mode": "subscription", "amount_subtotal": 10000}}})
+    assert c.get("/v1/me", headers=t).json()["plan"] == "max"
+    post({"type": "customer.subscription.updated", "data": {"object": {"customer": "cus_9", "status": "active",
+          "items": {"data": [{"price": {"unit_amount": 1699}, "current_period_end": r.time.time() + 86400 * 20}]}}}})
+    assert c.get("/v1/me", headers=t).json()["plan"] == "pro"          # moved down to Pro in the portal
+    # a $5 pack, then use more than the plan has (pro here: 10 points a month)
+    post({"type": "checkout.session.completed", "data": {"object": {
+        "client_reference_id": ref, "customer": "cus_9", "mode": "payment", "amount_subtotal": 500}}})
+    assert c.get("/v1/me", headers=t).json()["credits"] == 3000
+    monkeypatch.setattr(r, "forward", lambda m, b: (200, meta(3000)))   # 3 points each on lite
+    for _ in range(4):                                                  # 3+3+3, then 1 from the plan + 2 bought
+        assert c.post("/v1/step", headers=t, content=json.dumps({"contents": []})).status_code == 200
+    me = c.get("/v1/me", headers=t).json()
+    assert me["points_used"] == 10 and me["credits"] == 3000 - 2
+    assert c.get("/v1/me", headers=t).json()["plan"] == "pro"          # credits don't change the plan
+
+
+def test_credits_expire_after_a_year(relay):
+    r, c, _ = relay
+    r.add_credits("old@x.com", 100, now=r.time.time() - 400 * 86400)
+    assert r.credits_left("old@x.com") == 0
+    r.add_credits("old@x.com", 50)                                      # the old 100 don't come back
+    assert r.credits_left("old@x.com") == 50

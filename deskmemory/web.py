@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import os
 import secrets
 import threading
 import time
@@ -96,6 +97,52 @@ def file_json(t) -> dict:
     return {"name": t.name, "now": t.current_path, "exists": t.exists, "note": t.note,
             "events": [{"ts": ts, "kind": k, "path": p, "from": src}
                        for ts, k, p, src, _ in t.events]}
+
+
+# ---- preview (12-08): `python -m deskmemory preview <state>` shows the pages as another
+# plan would, to check them by eye. Only what the PAGE is told changes: the server still
+# decides what you may really use (a "pro" preview on a free account still gets 402).
+PREVIEW_HELP = {
+    "free": "Preview: FREE plan (no AI). Try: Ask, the Today summary, the week draft, Subscription.",
+    "welcome": "Preview: new account, Pro trial with 12 days and 380 of 500 points left.",
+    "pro": "Preview: Pro, 1,830 of 9,000 points used.",
+    "pro86": "Preview: Pro at 86% used: the notice bottom right, the orange 'points left'.",
+    "out": "Preview: Pro with no points left: try asking -> the 'out of points' card.",
+    "credits": "Preview: Pro, month used up, 2,998 bought points left.",
+    "cancel": "Preview: Pro with renewal switched off (Subscription page).",
+    "max": "Preview: Max, 12,000 of 60,000 points used (no Upgrade button).",
+    "whatsnew": "Next start shows the 'DeskMemory is now v...' card once.",
+    "update": "Preview: GitHub has v9.9.9 (corner notice, red dot, Settings > What's new).",
+    "store": "Preview: installed from the Microsoft Store (What's new says the Store updates it).",
+    "off": "Preview off: your real account again.",
+}
+
+
+def _preview_me(state: str, base: dict) -> dict:
+    now = time.time()
+    month = datetime.now().replace(day=1)
+    nxt = (month.replace(year=month.year + 1, month=1) if month.month == 12
+           else month.replace(month=month.month + 1)).timestamp()
+    pro = {"plan": "pro", "why": "paid", "ai": True, "per": "month", "points_limit": 9000,
+           "points_used": 1830, "resets_at": nxt, "plan_until": nxt, "diary_used": 5,
+           "diary_limit": 30, "credits": 0, "cancels": False}
+    states = {
+        "free": {"plan": "free", "why": "free", "ai": False, "per": "month", "points_limit": 0,
+                 "points_used": 0, "credits": 0, "diary_limit": 0, "plan_until": None},
+        "welcome": {**pro, "plan": "welcome", "why": "welcome", "per": "gift", "points_limit": 500,
+                    "points_used": 120, "plan_until": now + 12.3 * 86400, "resets_at": now + 12.3 * 86400,
+                    "diary_limit": 8, "diary_used": 2},
+        "pro": pro,
+        "pro86": {**pro, "points_used": 7740},
+        "out": {**pro, "points_used": 9000},
+        "credits": {**pro, "points_used": 9000, "credits": 2998, "credits_until": now + 300 * 86400},
+        "cancel": {**pro, "cancels": True},
+        "max": {**pro, "plan": "max", "points_limit": 60000, "points_used": 12000, "diary_limit": 50},
+    }
+    if state not in states:
+        return base
+    return {**base, "signed_in": True, "user": base.get("user") or "preview@deskmemory.app",
+            "models": base.get("models") or [{"id": "auto"}], **states[state], "preview": state}
 
 
 class Api:
@@ -258,7 +305,16 @@ class Api:
             return True
         return bool(m.get("signed_in")) and m.get("ai", True) is not False
 
+    def _preview(self) -> str:
+        with self.store.lock:
+            return self.store.get_meta("dev:preview") or ""
+
     def me(self) -> dict:
+        p = self._preview()
+        real = self._me_real()
+        return _preview_me(p, real) if p else real
+
+    def _me_real(self) -> dict:
         """Who is signed in, the plan and the models it allows (from the relay)."""
         from . import ask
         from .__main__ import auto_models
@@ -295,6 +351,7 @@ class Api:
                 "points_used": info.get("points_used"), "points_limit": info.get("points_limit"),
                 "resets_at": info.get("resets_at"), "diary_used": info.get("diary_used"),
                 "cancels": bool(info.get("cancels")),
+                "credits": info.get("credits") or 0, "credits_until": info.get("credits_until"),
                 "diary_limit": info.get("diary_limit"),
                 "per": info.get("per"), "models": models, "admin": bool(info.get("admin"))}
 
@@ -336,6 +393,14 @@ class Api:
         return {"ok": True}
 
     def billing(self) -> dict:
+        if self._preview():                     # buttons enabled, pointing nowhere real
+            demo = "https://example.com/deskmemory-preview"
+            return {"price": "$16.99/month", "checkout": demo, "portal": demo, "max_price": "$100/month",
+                    "max_checkout": demo, "credits": [{"points": 3000, "price": "$5", "url": demo},
+                                                      {"points": 13000, "price": "$20", "url": demo}]}
+        return self._billing_real()
+
+    def _billing_real(self) -> dict:
         """Price and the upgrade / manage links, from the server's /v1/config."""
         import urllib.request
 
@@ -610,16 +675,49 @@ class Api:
         from . import __version__
         from .changelog import CHANGES, REPO_URL
         from .packaged import is_packaged
-        return {"version": __version__, "repo": REPO_URL, "entries": CHANGES, "store": is_packaged()}
+        return {"version": __version__, "repo": REPO_URL, "entries": CHANGES,
+                "store": is_packaged() or self._preview() == "store"}
 
     def update_check(self, force: bool = False) -> dict:
         from .changelog import check
         from .packaged import is_packaged
-        if is_packaged():
+        p = self._preview()
+        if is_packaged() or p == "store":
             return {"store": True}                   # the Microsoft Store updates it by itself
+        if p == "update":
+            from . import __version__
+            return {"current": __version__, "latest": "9.9.9", "newer": True, "date": "2027-01-01",
+                    "url": "https://github.com/ronzma17/DeskMemory/releases", "self_update": True,
+                    "notes": "(preview) - Faster search\n- A new game for the brain"}
         if not force and self.flag("upd_auto")["value"] == "0":
             return {"off": True}                     # automatic checks switched off: don't ask GitHub
-        return check(self.store, force=force)
+        out = check(self.store, force=force)
+        self._last_update = out
+        # one-click update: only the packaged app can swap its own folder (from source: git pull)
+        out["self_update"] = self._updater().can_self_update() and bool(out.get("zip_url"))
+        return out
+
+    # ---- one-click update (12-08, updater.py) ------------------------------------------------
+    def _updater(self):
+        if not getattr(self, "_upd", None):
+            from .updater import Updater
+            self._upd = Updater(self.data_dir)
+        return self._upd
+
+    def update_start(self) -> dict:
+        if self._preview() == "update":
+            return self._updater().start({"latest": "9.9.9"}, preview=True)
+        info = getattr(self, "_last_update", None) or self.update_check(force=True)
+        if not info.get("newer"):
+            return {"phase": "error", "error": "no-update"}
+        return self._updater().start(info)
+
+    def update_progress(self) -> dict:
+        return self._updater().snapshot()
+
+    def update_install(self) -> dict:
+        quit_app = getattr(self.recorder, "quit", None) if self.recorder else None
+        return self._updater().install(quit_app or (lambda: os._exit(0)))
 
     # ---- chats (12-04): every conversation is kept and can be reopened ---------------------
     def _save_turn(self, chat: str, question: str, turn: dict) -> None:
@@ -855,6 +953,10 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.rating_answer(body))
                 if url.path == "/api/chats/delete":
                     return self._json(api.chat_delete(body))
+                if url.path == "/api/update/start":
+                    return self._json(api.update_start())
+                if url.path == "/api/update/install":
+                    return self._json(api.update_install())
                 if url.path == "/api/flag":
                     return self._json(api.set_flag(body))
                 if url.path == "/api/problem":
@@ -924,6 +1026,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.gallery(d))
                 if url.path == "/api/changelog":
                     return self._json(api.changelog())
+                if url.path == "/api/update/progress":
+                    return self._json(api.update_progress())
                 if url.path == "/api/update":
                     return self._json(api.update_check(qs.get("force", [""])[0] == "1"))
                 if url.path == "/api/day/find":

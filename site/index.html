@@ -63,6 +63,7 @@
   <div class="grid prices">
     <div class="price"><h3 data-t="free"></h3><p class="big">$0</p><ul id="freeList"></ul></div>
     <div class="price pro"><h3>Pro</h3><p class="big"><span data-t="soon"></span><span class="per" data-t="perMonth"></span></p><ul id="proList"></ul><p class="note" data-t="trial"></p></div>
+    <div class="price max"><h3>Max</h3><p class="big">$100<span class="per" data-t="perMonth"></span></p><ul id="maxList"></ul><p class="note" data-t="credNote"></p></div>
   </div>
 </div></section>
 
@@ -116,7 +117,7 @@ const T = {
     priceT: 'Pricing', free: 'Free', soon: '$16.99', perMonth: '/ month',
     freeList: ['Unlimited recording and search', 'Timeline and screenshot gallery', 'Your day in numbers: where the time went', 'Your own to-do list', 'Encrypted backup to your own Google Drive'],
     proList: ['Everything in Free', 'Ask AI anything you saw: about 900 questions a month', 'Your day and your week, written up for you', 'To-dos found for you and ticked off when done', 'The smartest AI models as your brain'],
-    trial: 'Every new account gets Pro free for 14 days (500 points to try every model). No card needed. Smarter models use more points per question.',
+    maxList: ['Everything in Pro', 'About 6,000 questions a month', '50 written diary runs a day', 'For heavy daily use'], credNote: 'Ran out mid-month? Pro and Max can buy extra points any time ($5 for 3,000).', trial: 'Every new account gets Pro free for 14 days (500 points to try every model). No card needed. Smarter models use more points per question.',
     endT: 'Never lose a thing you saw again.', endP: 'Get it from the Microsoft Store: installs in a minute, signed by Microsoft, and keeps itself up to date.',
     req: 'Windows 10 (1809 or newer) or Windows 11, 64-bit.',
     storeSoon: 'Coming soon to the Microsoft Store', storeAlt: 'Get it from Microsoft',
@@ -154,7 +155,7 @@ const T = {
     priceT: '价格', free: '免费版', soon: '$16.99', perMonth: '/ 月',
     freeList: ['不限量录制和搜索', '时间线和截图库', '每天的时间统计：时间都花在哪了', '自己的待办清单', '加密备份到你自己的 Google Drive'],
     proList: ['免费版的全部功能', '问 AI 你看过的任何东西：每月约 900 次', '每天的小结和周报，帮你写好', '自动找出待办，做完自动打勾', '用最聪明的 AI 模型当你的大脑'],
-    trial: '每个新账号前 14 天免费体验 Pro（送 500 点，所有模型都能试），不用绑卡。越聪明的模型，每次提问用的点数越多。',
+    maxList: ['Pro 的全部功能', '每月约 6,000 次提问', '每天 50 次 AI 日记', '适合每天大量使用'], credNote: '月中用完了？Pro 和 Max 随时可以加购点数（$5 买 3,000 点）。', trial: '每个新账号前 14 天免费体验 Pro（送 500 点，所有模型都能试），不用绑卡。越聪明的模型，每次提问用的点数越多。',
     endT: '看过的东西，再也不会丢。', endP: '从 Microsoft Store 获取：一分钟装好，由微软签名，还会自己保持最新。',
     req: '需要 Windows 10（1809 或更新）或 Windows 11，64 位。',
     storeSoon: '即将登陆 Microsoft Store', storeAlt: '从 Microsoft 获取',
@@ -192,7 +193,7 @@ const T = {
     priceT: '價格', free: '免費版', soon: '$16.99', perMonth: '/ 月',
     freeList: ['不限量錄製和搜尋', '時間軸和截圖庫', '每天的時間統計：時間都花在哪了', '自己的待辦清單', '加密備份到你自己的 Google Drive'],
     proList: ['免費版的全部功能', '問 AI 你看過的任何東西：每月約 900 次', '每天的小結和週報，幫你寫好', '自動找出待辦，做完自動打勾', '用最聰明的 AI 模型當你的大腦'],
-    trial: '每個新帳號前 14 天免費體驗 Pro（送 500 點，所有模型都能試），不用綁卡。越聰明的模型，每次提問用的點數越多。',
+    maxList: ['Pro 的全部功能', '每月約 6,000 次提問', '每天 50 次 AI 日記', '適合每天大量使用'], credNote: '月中用完了？Pro 和 Max 隨時可以加購點數（$5 買 3,000 點）。', trial: '每個新帳號前 14 天免費體驗 Pro（送 500 點，所有模型都能試），不用綁卡。越聰明的模型，每次提問用的點數越多。',
     endT: '看過的東西，再也不會丟。', endP: '從 Microsoft Store 取得：一分鐘裝好，由微軟簽章，還會自己保持最新。',
     req: '需要 Windows 10（1809 或更新）或 Windows 11，64 位元。',
     storeSoon: '即將登上 Microsoft Store', storeAlt: '從 Microsoft 取得',
@@ -235,6 +236,7 @@ DM.start(T, (t, lang) => {
     `<div class="step"><p class="n">${s.n}</p><h3>${esc(s.h)}</h3><p>${esc(s.p)}</p></div>`).join('');
   document.getElementById('freeList').innerHTML = t.freeList.map(x => `<li>${esc(x)}</li>`).join('');
   document.getElementById('proList').innerHTML = t.proList.map(x => `<li>${esc(x)}</li>`).join('');
+  document.getElementById('maxList').innerHTML = t.maxList.map(x => `<li>${esc(x)}</li>`).join('');
   document.getElementById('dots').innerHTML = t.qs.map((x, k) =>
     `<button type="button" aria-label="${esc(t.show + (k + 1))}" data-k="${k}"><span></span></button>`).join('');
   showQ(t, false);
