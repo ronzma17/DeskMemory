@@ -118,3 +118,10 @@ footer .wrap > span:first-child { font-family: 'Pixelify Sans', sans-serif; font
 
 @media (max-width: 640px) { header nav { display: none; } .bob { width: 160px; height: 160px; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .feat .ic .shades, .caret, .bob { animation: none; } }
+
+/* what's new page (12-08) */
+.ver { border-left: 3px solid var(--line); padding-left: 18px; margin-top: 28px; }
+.ver:first-of-type { border-left-color: var(--rose); }
+.ver h2 { margin: 0 0 6px; }
+.vdate { font-size: 14px; font-weight: 400; color: var(--muted); margin-left: 6px; }
+.vnew { font-size: 12px; font-weight: 700; color: #fff; background: var(--rose); padding: 2px 8px; border-radius: 999px; vertical-align: 3px; }

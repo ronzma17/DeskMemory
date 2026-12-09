@@ -1,0 +1,65 @@
+{
+ "version": "0.2.0",
+ "entries": [
+  {
+   "version": "0.2.0",
+   "date": "2026-12-08",
+   "items": {
+    "en": [
+     "A new look: the window is one piece with its own title bar, and the desktop icon is the little brain.",
+     "Chats: every conversation with Ask is kept; answers type out, can be read aloud, and you can pick the model or attach a file.",
+     "A short welcome the first time you open the app, and a little brain that lives in the bottom-left corner.",
+     "Settings is its own place: General, Account & security, Subscription, Help, and this update log.",
+     "Safe mode can be switched from the tray icon or Settings; a blue shield shows while it's on.",
+     "Timeline search: find a word in one day, including words that were inside the screens.",
+     "To-dos: no more duplicates, deleted ones stay deleted, and the app never records its own window.",
+     "The weekly report draft is always there, with a reason when it can't be written yet.",
+     "And a small secret: try dragging the little brain."
+    ],
+    "zh-Hans": [
+     "全新外观：窗口和标题栏融为一体，桌面图标换成了小脑袋。",
+     "对话（Chats）：每次问答都会保存；回答逐字出现、可以朗读，还能选模型、加附件。",
+     "第一次打开时有一段欢迎动画，之后小脑袋会住在左下角。",
+     "设置独立成一个区域：通用、账号与安全、订阅、帮助，还有这份更新日志。",
+     "安全模式可以在托盘图标或设置里开关，打开时标题旁有蓝色护盾。",
+     "时间线搜索：在某一天里找一个词，连屏幕里出现过的字也能搜到。",
+     "待办：不再重复，删掉的不会再回来，软件也不会再录到自己的窗口。",
+     "周报草稿一直显示，暂时写不了时会告诉你原因。",
+     "还有一个小秘密：试试拖动左下角的小脑袋。"
+    ],
+    "zh-Hant": [
+     "全新外觀：視窗和標題列融為一體，桌面圖示換成了小腦袋。",
+     "對話（Chats）：每次問答都會保存；回答逐字出現、可以朗讀，還能選模型、加附件。",
+     "第一次打開時有一段歡迎動畫，之後小腦袋會住在左下角。",
+     "設定獨立成一個區域：一般、帳號與安全、訂閱、幫助，還有這份更新日誌。",
+     "安全模式可以在系統匣圖示或設定裡開關，打開時標題旁有藍色護盾。",
+     "時間軸搜尋：在某一天裡找一個詞，連畫面裡出現過的字也能搜到。",
+     "待辦：不再重複，刪掉的不會再回來，軟體也不會再錄到自己的視窗。",
+     "週報草稿一直顯示，暫時寫不了時會告訴你原因。",
+     "還有一個小秘密：試試拖動左下角的小腦袋。"
+    ]
+   }
+  },
+  {
+   "version": "0.1.0",
+   "date": "2026-11-30",
+   "items": {
+    "en": [
+     "First version: takes a screenshot when your screen changes, reads the text on it (OCR) and keeps everything encrypted on this PC.",
+     "Search anything you've seen; Ask questions about your day; Today, This week, Timeline and Gallery pages.",
+     "Sign in with Google; usage limits and plans."
+    ],
+    "zh-Hans": [
+     "第一个版本：屏幕有变化时截图，识别上面的文字（OCR），所有内容都加密保存在这台电脑上。",
+     "搜索你看过的任何东西；对这一天提问（Ask）；今天、这周、时间线、图库几个页面。",
+     "Google 登录；用量和套餐。"
+    ],
+    "zh-Hant": [
+     "第一個版本：畫面有變化時截圖，辨識上面的文字（OCR），所有內容都加密保存在這台電腦上。",
+     "搜尋你看過的任何東西；對這一天提問（Ask）；今天、這週、時間軸、圖庫幾個頁面。",
+     "Google 登入；用量和方案。"
+    ]
+   }
+  }
+ ]
+}
