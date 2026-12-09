@@ -115,6 +115,29 @@ def autostart_enabled() -> bool:
     return False
 
 
+def autostart_by_default(data_dir: Path) -> bool:
+    """12-09: start with Windows is ON from the first run, wherever it was downloaded
+    (the Store version: Enabled="true" in its manifest does the same). Only once: a marker
+    file remembers, so if you turn it off later, it stays off (turning it off in Settings first
+    explains why it's worth keeping: keepBoot in index.html). True = switched on just now."""
+    if sys.platform != "win32":
+        return False
+    from .packaged import is_packaged
+    marker = Path(data_dir) / "autostart-default"
+    if is_packaged() or marker.exists():
+        return False
+    try:
+        on = autostart_enabled() or (set_autostart(True) or autostart_enabled())
+    except Exception:
+        on = False
+    try:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text("start with Windows was switched on at first run\n", encoding="utf-8")
+    except OSError:
+        pass
+    return on
+
+
 def set_autostart(on: bool) -> None:
     """HKCU\\...\\Run: what Windows starts when YOU log in. No admin rights needed."""
     from .packaged import is_packaged, set_startup
@@ -298,6 +321,7 @@ def run_tray(cfg: Config, login: bool = False) -> int:
         return 0
     try:
         autostart_enabled()      # also repairs the entry if the program folder was renamed
+        autostart_by_default(cfg.data_dir)   # first run: on (once; your "off" later is kept)
         from .appwindow import desktop_shortcut
         desktop_shortcut(cfg.data_dir)   # the brain icon on the Desktop, once
     except Exception:
