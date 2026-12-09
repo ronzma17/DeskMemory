@@ -620,68 +620,58 @@
   .pet .x-eShut { display: inline; opacity: 0; animation: blink2 5s steps(1) infinite; }
   @keyframes blink { 0%, 95% { opacity: 1 } 96%, 98% { opacity: 0 } }
   @keyframes blink2 { 0%, 95% { opacity: 0 } 96%, 98% { opacity: 1 } }
-  .pet:is([data-act="phone"], [data-act="book"], [data-act="laptop"], [data-act="sleep"], [data-act="coffee"], [data-act="jump"],
-          [data-act="music"], [data-act="look"], [data-mode="dizzy"], [data-mode="shake"], [data-mode="flag"], [data-mode="tidy"])
-     :is(.x-eOpen, .x-eShut) { display: none; }
-  .pet:is([data-act="phone"], [data-act="book"], [data-act="laptop"]) .x-eDown { display: inline; }
-  .pet:is([data-act="sleep"], [data-act="coffee"]) .x-eClosed { display: inline; }
-  .pet:is([data-act="jump"], [data-act="music"], [data-mode="tidy"]) .x-eHappy { display: inline; }
-  .pet[data-act="look"] .x-eLeft { display: inline; animation: lookL 3.8s steps(1) infinite; }
-  .pet[data-act="look"] .x-eRight { display: inline; animation: lookR 3.8s steps(1) infinite; }
-  @keyframes lookL { 0%, 45% { opacity: 1 } 50%, 100% { opacity: 0 } }
-  @keyframes lookR { 0%, 45% { opacity: 0 } 50%, 100% { opacity: 1 } }
+  .pet:is([data-mode="dizzy"], [data-mode="shake"], [data-mode="flag"], [data-mode="tidy"], [data-mode="drop"]) :is(.x-eOpen, .x-eShut) { display: none; }
+  .pet[data-mode="tidy"] .x-eHappy { display: inline; }
   .pet:is([data-mode="dizzy"], [data-mode="shake"]) .x-eDizzy { display: inline; }
   .pet[data-mode="flag"] .x-eCry { display: inline; }
-  /* 1 lift */
-  .pet[data-act="lift"] :is(.x-lift, .x-sweat) { display: inline; }
-  .pet[data-act="lift"] .x-lift { animation: lift 1s steps(2, jump-none) infinite; }
-  .pet[data-act="lift"] .x-sweat { animation: blink2 1.4s steps(1) infinite; }
-  @keyframes lift { 0% { transform: translateY(0) } 100% { transform: translateY(3px) } }
-  /* 2 phone */
-  .pet[data-act="phone"] :is(.x-phone, .x-phoneGlow) { display: inline; }
-  .pet[data-act="phone"] .x-phoneGlow { animation: blink2 .9s steps(1) infinite; }
-  /* 3 coffee: sip, steam rises */
-  .pet[data-act="coffee"] :is(.x-mug, .x-steam) { display: inline; }
-  .pet[data-act="coffee"] .x-mug { animation: sip 2.2s steps(1) infinite; }
-  @keyframes sip { 0%, 55% { transform: none } 60%, 90% { transform: translate(-3px, -2px) } }
-  .pet[data-act="coffee"] .x-steam { animation: steam 1.1s steps(3) infinite; }
-  @keyframes steam { from { transform: translateY(0); opacity: 1 } to { transform: translateY(-3px); opacity: 0 } }
-  /* 4 sleep */
-  .pet[data-act="sleep"] :is(.x-z1, .x-z2, .x-z3) { display: inline; animation: zz 3s steps(3) infinite; }
-  .pet[data-act="sleep"] .x-z2 { animation-delay: .6s; } .pet[data-act="sleep"] .x-z3 { animation-delay: 1.2s; }
-  @keyframes zz { 0% { opacity: 0; transform: translateY(2px) } 30%, 70% { opacity: 1 } 100% { opacity: 0; transform: translateY(-2px) } }
-  .pet[data-act="sleep"] .pb { animation: breathe 3s ease-in-out infinite; }
-  @keyframes breathe { 50% { transform: scaleY(.96) } }
-  /* 5 wave */
-  .pet[data-act="wave"] .x-wave, #welFly[data-act="wave"] .x-wave { display: inline; animation: wave .5s steps(1) infinite; transform-origin: 16px 7px; }
-  @keyframes wave { 0% { transform: rotate(-12deg) } 50% { transform: rotate(14deg) } }
-  /* 6 jump */
+  .pet[data-mode="drop"] .x-eHappy { display: inline; }
+  /* frames (12-09): a part made of several pictures shows them in turn; --fd = one loop */
+  .fr > .f { opacity: 0; }
+  .fr2 > .f { animation: fr2 var(--fd) steps(1) infinite; }
+  .fr2 > .f:nth-child(2) { animation-delay: calc(var(--fd) * -1 / 2); }
+  @keyframes fr2 { 0% { opacity: 1 } 50.000%, 100% { opacity: 0 } }
+  .fr3 > .f { animation: fr3 var(--fd) steps(1) infinite; }
+  .fr3 > .f:nth-child(2) { animation-delay: calc(var(--fd) * -2 / 3); }
+  .fr3 > .f:nth-child(3) { animation-delay: calc(var(--fd) * -1 / 3); }
+  @keyframes fr3 { 0% { opacity: 1 } 33.333%, 100% { opacity: 0 } }
+  .fr4 > .f { animation: fr4 var(--fd) steps(1) infinite; }
+  .fr4 > .f:nth-child(2) { animation-delay: calc(var(--fd) * -3 / 4); }
+  .fr4 > .f:nth-child(3) { animation-delay: calc(var(--fd) * -2 / 4); }
+  .fr4 > .f:nth-child(4) { animation-delay: calc(var(--fd) * -1 / 4); }
+  @keyframes fr4 { 0% { opacity: 1 } 25.000%, 100% { opacity: 0 } }
+  .fr5 > .f { animation: fr5 var(--fd) steps(1) infinite; }
+  .fr5 > .f:nth-child(2) { animation-delay: calc(var(--fd) * -4 / 5); }
+  .fr5 > .f:nth-child(3) { animation-delay: calc(var(--fd) * -3 / 5); }
+  .fr5 > .f:nth-child(4) { animation-delay: calc(var(--fd) * -2 / 5); }
+  .fr5 > .f:nth-child(5) { animation-delay: calc(var(--fd) * -1 / 5); }
+  @keyframes fr5 { 0% { opacity: 1 } 20.000%, 100% { opacity: 0 } }
+  .fr6 > .f { animation: fr6 var(--fd) steps(1) infinite; }
+  .fr6 > .f:nth-child(2) { animation-delay: calc(var(--fd) * -5 / 6); }
+  .fr6 > .f:nth-child(3) { animation-delay: calc(var(--fd) * -4 / 6); }
+  .fr6 > .f:nth-child(4) { animation-delay: calc(var(--fd) * -3 / 6); }
+  .fr6 > .f:nth-child(5) { animation-delay: calc(var(--fd) * -2 / 6); }
+  .fr6 > .f:nth-child(6) { animation-delay: calc(var(--fd) * -1 / 6); }
+  @keyframes fr6 { 0% { opacity: 1 } 16.667%, 100% { opacity: 0 } }
+  /* the scenes: each shows its own picture; its own eyes replace the usual ones */
+  .pet:is([data-act="lift"], [data-act="phone"], [data-act="coffee"], [data-act="sleep"], [data-act="wave"], [data-act="jump"],
+          [data-act="book"], [data-act="music"], [data-act="gum"], [data-act="look"], [data-act="laptop"]) :is(.x-eOpen, .x-eShut) { display: none; }
+  .pet[data-act="lift"] .x-lift, .pet[data-act="phone"] .x-phone, .pet[data-act="coffee"] .x-coffee, .pet[data-act="sleep"] .x-sleep,
+  .pet[data-act="wave"] .x-wave, #welFly[data-act="wave"] .x-wave, .pet[data-act="jump"] .x-cheer, .pet[data-act="book"] .x-book,
+  .pet[data-act="music"] :is(.x-phones, .x-notes), .pet[data-act="gum"] .x-gum, .pet[data-act="look"] .x-look,
+  .pet[data-act="laptop"] .x-laptop, .pet[data-act="shades"] :is(.x-shades, .x-thumb) { display: inline; }
+  #welFly[data-act="wave"] :is(.x-eOpen, .x-eShut) { display: none; }
+  .pet[data-act="sleep"] .pb { animation: breathe 2.7s ease-in-out infinite; }
+  @keyframes breathe { 50% { transform: scale(1.03, .96) } }
   .pet[data-act="jump"] .pb { animation: jump .8s cubic-bezier(.3, 0, .3, 1) 3; }
   @keyframes jump { 0%, 100% { transform: none } 15% { transform: scale(1.06, .9) } 50% { transform: translateY(-5px) scale(.96, 1.06) } 85% { transform: scale(1.05, .93) } }
-  /* 7 book: a page turns now and then */
-  .pet[data-act="book"] :is(.x-book, .x-page) { display: inline; }
-  .pet[data-act="book"] .x-page { animation: page 2.6s steps(1) infinite; }
-  @keyframes page { 0%, 80% { transform: none } 85%, 100% { transform: translateX(-7px) } }
-  /* 8 shades: they slide down, a glint */
-  .pet[data-act="shades"] .x-shades { display: inline; animation: shades 4.2s steps(4, end) forwards; }
+  .pet[data-act="shades"] .x-shades { animation: shades 4.2s steps(4, end) forwards; }
   @keyframes shades { 0% { transform: translateY(-8px); opacity: 0 } 10% { opacity: 1; transform: translateY(-8px) } 30%, 85% { transform: none; opacity: 1 } 100% { transform: translateY(-8px); opacity: 0 } }
-  /* 9 music: headphones on, bobbing, notes float up */
-  .pet[data-act="music"] :is(.x-phones, .x-note1, .x-note2) { display: inline; }
+  .pet[data-act="shades"] .x-thumb { transform-origin: 17px 11px; animation: thumb 4.2s ease-out both; }
+  @keyframes thumb { 0%, 28% { transform: scale(0) } 36% { transform: scale(1.25) } 42%, 85% { transform: none } 100% { transform: scale(0) } }
   .pet[data-act="music"] .pb { animation: bob .6s steps(1) infinite; }
   @keyframes bob { 0% { transform: rotate(-3deg) } 50% { transform: rotate(3deg) translateY(-1px) } }
-  .pet[data-act="music"] :is(.x-note1, .x-note2) { animation: zz 1.8s steps(3) infinite; }
-  .pet[data-act="music"] .x-note2 { animation-delay: .9s; }
-  /* 10 gum: the bubble grows... and pops */
-  .pet[data-act="gum"] :is(.x-gum, .x-pop) { display: inline; }
-  .pet[data-act="gum"] .x-gum { transform-origin: 7.5px 12px; animation: gum 3.6s ease-in forwards; }
-  @keyframes gum { 0% { transform: scale(0) } 70% { transform: scale(1.25) } 72%, 100% { transform: scale(0) } }
-  .pet[data-act="gum"] .x-pop { opacity: 0; animation: pop 3.6s steps(1) forwards; }
-  @keyframes pop { 0%, 71% { opacity: 0 } 72%, 86% { opacity: 1 } 87%, 100% { opacity: 0 } }
-  /* 11 look around */
-  .pet[data-act="look"] .x-ask { display: inline; animation: blink2 1.9s steps(1) infinite; }
-  /* 12 laptop: typing away */
-  .pet[data-act="laptop"] :is(.x-laptop, .x-keys1, .x-keys2) { display: inline; }
-  .pet[data-act="laptop"] .x-keys1 { animation: blink 0.3s steps(1) infinite; } .pet[data-act="laptop"] .x-keys2 { animation: blink2 .3s steps(1) infinite; }
+  .pet[data-act="lift"] .pb { animation: strain 1.3s steps(1) infinite; }
+  @keyframes strain { 50% { transform: scale(1.02, .97) } }
   /* petting */
   /* petting: squeezed a little from the sides, then springs back */
   .pet.squish .pb { animation: pinch .42s cubic-bezier(.3, 1.4, .5, 1); }
@@ -713,14 +703,30 @@
   @keyframes wobble { 25% { transform: rotate(-9deg) } 75% { transform: rotate(9deg) } }
   .pet[data-mode="shake"] .pb { animation: shake .9s ease-out; }
   @keyframes shake { 10%, 50% { transform: rotate(-14deg) } 30%, 70% { transform: rotate(14deg) } 90% { transform: rotate(-4deg) } }
-  /* 100 pets: white flag and tears */
-  .pet[data-mode="flag"] :is(.x-pole, .x-cloth, .x-tears) { display: inline; }
-  .pet[data-mode="flag"] .x-cloth { transform-origin: -3px -4px; animation: flap .5s steps(1) infinite; }
-  @keyframes flap { 50% { transform: skewY(-12deg) } }
-  .pet[data-mode="flag"] .x-tears { animation: tears .7s steps(3) infinite; }
+  /* 100 pets: it surrenders (12-09: a little scene, see petGiveUp). The flag goes up with a
+     snap, the cloth waves (3 frames, in turn), tears spray out both sides, a sweat drop, a bubble */
+  .pet[data-mode="flag"] :is(.x-pole, .x-cloth1, .x-cloth2, .x-cloth3, .x-drip),
+  .pet[data-mode="drop"] :is(.x-pole, .x-cloth2) { display: inline; }
+  .pet[data-mode="flag"] :is(.x-pole, .x-cloth1, .x-cloth2, .x-cloth3) { transform-origin: -3px 11px; animation: raise .35s cubic-bezier(.2,1.6,.5,1) both; }
+  @keyframes raise { from { transform: translateY(10px) rotate(-30deg); opacity: 0 } }
+  .pet[data-mode="flag"] .x-cloth1 > *, .pet[data-mode="flag"] .x-cloth2 > *, .pet[data-mode="flag"] .x-cloth3 > * { animation: flagwave .54s steps(1) infinite; }
+  .pet[data-mode="flag"] .x-cloth2 > * { animation-delay: -.18s; } .pet[data-mode="flag"] .x-cloth3 > * { animation-delay: -.36s; }
+  @keyframes flagwave { 0% { opacity: 1 } 33.3%, 100% { opacity: 0 } }
+  .pet[data-mode="flag"] .x-drip { animation: drip 1.4s ease-in infinite; }
+  @keyframes drip { 0% { transform: translateY(-2px); opacity: 0 } 20% { opacity: 1 } 100% { transform: translateY(3px); opacity: 0 } }
+  .pet[data-mode="drop"] :is(.x-pole, .x-cloth2) { transform-origin: -3px 11px; animation: fall .55s ease-in forwards; }
+  @keyframes fall { to { transform: rotate(-95deg) translateY(4px); opacity: 0 } }
+  .pet[data-mode="drop"] .x-eHappy, .pet[data-mode="drop"] .pb { animation: none; }
+  .pet .tear { position: absolute; width: 5px; height: 7px; background: #5ab8f0; border-radius: 50% 50% 60% 60%;
+               box-shadow: inset -1px -1px 0 #378add; pointer-events: none; }
+  .pet .bubble { position: absolute; left: 70px; top: -34px; pointer-events: none; white-space: nowrap;
+                 font: 700 13px/1.2 system-ui, sans-serif; color: var(--ink); background: var(--panel);
+                 border: 2px solid var(--edge); border-radius: 8px; padding: 6px 9px; box-shadow: 3px 3px 0 var(--hard); }
+  .pet .bubble::after { content: ""; position: absolute; left: 10px; bottom: -8px; width: 8px; height: 8px; background: var(--panel);
+                        border-right: 2px solid var(--edge); border-bottom: 2px solid var(--edge); transform: rotate(45deg); }
   @keyframes tears { from { transform: translateY(0); opacity: 1 } to { transform: translateY(4px); opacity: 0 } }
   .pet[data-mode="flag"] .pb { animation: sob .5s steps(1) infinite; }
-  @keyframes sob { 50% { transform: translateY(1px) } }
+  @keyframes sob { 50% { transform: translateY(1px) scale(1.02, .98) } }
   .pet[data-mode="tidy"] .x-sparkle { display: inline; animation: blink2 .3s steps(1) 3; }
   .pet[data-mode="tidy"] .pb { animation: jump .8s ease-out 1; }
   .pet.land .pb { animation: squish .35s ease-out; }
@@ -2919,6 +2925,28 @@ function pxRows(rows, ox = 0, oy = 0) {
 }
 const pxDots = (list, col) => list.map(([x, y]) => `<rect x="${x}" y="${y}" width="1" height="1" fill="${PAL[col] || col}"/>`).join("");
 const pxLine = (x, y0, y1, col) => pxDots(Array.from({ length: y1 - y0 + 1 }, (_, i) => [x, y0 + i]), col);
+// building blocks for the brain's little scenes (12-09)
+const NUB = [".oo.", "ohpo", "ohpo", ".oo."];                 // a round little hand
+const nub = (x, y) => pxRows(NUB, x, y);
+const fr = (ms, ...frames) => ({ ms, frames });               // pictures shown in turn, one loop = ms
+const E_OPEN = pxDots([[4, 9], [10, 9]], "e"), E_DOWN = pxDots([[4, 10], [10, 10]], "e");
+const E_HAPPY = pxDots([[3, 9], [4, 8], [5, 9], [9, 9], [10, 8], [11, 9]], "e");
+const E_CLOSED = pxDots([[3, 9], [4, 9], [9, 9], [10, 9]], "e"), E_SIP = pxDots([[3, 9], [4, 9]], "e");
+const E_STRAIN = pxDots([[3, 8], [4, 9], [3, 10], [11, 8], [10, 9], [11, 10]], "e");
+const E_WIDE = pxRows(["we", "ee"], 3, 8) + pxRows(["we", "ee"], 10, 8);
+const BLUSH = pxDots([[3, 10], [12, 10]], "r");
+const plates = (x, y) => pxRows(["gG", "GG", "GG", "gG"], x, y) + pxRows(["gG", "GG", "GG", "gG"], x + 6, y);
+const PHONE = pxRows(["kkkkk", "kbbbk", "kbbbk", "kbbbk", "kbbbk", "kkkkk"], 5, 11), HOLD_PHONE = nub(2, 12) + nub(8, 12);
+const mug = (x, y) => pxRows(["ooooo..", "occcoo.", "ommmo.o", "ommmo.o", "ommmoo.", ".ooo..."], x, y);
+const steam = (x, y, k) => k ? pxDots([[x + 1, y], [x, y + 1], [x + 1, y + 2], [x + 4, y + 1], [x + 3, y + 2]], "v")
+                             : pxDots([[x, y], [x + 1, y + 1], [x, y + 2], [x + 3, y], [x + 4, y + 1], [x + 3, y + 2]], "v");
+const CAP = pxRows(["...........ww.", "......ooooowwww", "....oobbbbbowww", "...obbbbbbbo.w.", "..obbbbbbbbbo..", "..owwwwwwwwwo.."], 1, -3);
+const Z1 = pxRows(["GGG", ".G.", "GGG"], 15, 1), Z2 = pxRows(["GGGG", "..G.", ".G..", "GGGG"], 18, -3),
+  Z3 = pxRows(["GGGGG", "...G.", "..G..", ".G...", "GGGGG"], 21, -8);
+const BOOK = pxRows([".ooooo.ooooo.", "ommmmmommmmmo", "omGGmmomGGGmo", "ommGGmommmmmo", "oBBBBBoBBBBBo"], 1, 11);
+const note = (x, y, c) => pxDots([[x + 1, y], [x + 2, y], [x + 1, y + 1], [x + 1, y + 2], [x, y + 2], [x, y + 3], [x + 1, y + 3]], c);
+const LENS = (x, y) => pxRows(["..GGG..", ".GbwbG.", "GbwbbbG", "GbbbbbG", "GbbbbbG", ".GbbbG.", "..GGG.."], x, y);
+const LAPTOP = pxRows(["..GGGGGGGGGG..", "..GggggggggG..", "..GgggwggggG..", "..GggggggggG..", "GGGGGGGGGGGGGG", "GvvvvvvvvvvvvG"], 0, 10);
 const PARTS = {
   // eyes (only one set shows at a time)
   eOpen: pxDots([[4, 9], [10, 9]], "e"),
@@ -2930,45 +2958,77 @@ const PARTS = {
   eRight: pxDots([[5, 9], [11, 9]], "e"),
   eDizzy: pxDots([[3, 8], [5, 8], [4, 9], [3, 10], [5, 10], [9, 8], [11, 8], [10, 9], [9, 10], [11, 10]], "e"),
   eCry: pxDots([[3, 8], [4, 9], [3, 10], [11, 8], [10, 9], [11, 10]], "e"),
-  // 1 lifting a dumbbell
-  lift: pxRows(["GG....................GG", "GGgggggggggggggggggggggGG", "GG....................GG"], -4, -5)
-    + pxLine(-1, -2, 5, "o") + pxLine(16, -2, 5, "o") + pxDots([[0, 6], [15, 6]], "o"),
-  sweat: pxDots([[14, 1], [14, 2]], "t"),
-  // 2 playing on a phone
-  phone: pxRows(["kkkk", "kbbk", "kbbk", "kbbk", "kbbk", "kkkk"], 10, 10) + pxDots([[14, 11], [15, 10]], "o"),
-  phoneGlow: pxDots([[11, 11], [12, 12], [11, 13]], "w"),
-  // 3 coffee
-  mug: pxRows(["ccc", "CCCC", "CCCC", "CCC"], 15, 9) + pxDots([[14, 11]], "o"),
-  steam: pxDots([[16, 7], [17, 6], [16, 5], [18, 7], [19, 6], [18, 5]], "v"),
-  // 4 sleeping: three little z's
-  z1: pxRows(["yyy", "..y", ".y.", "y..", "yyy"].map(r => r.replace(/y/g, "G")), 13, -2),
-  z2: pxRows(["GG", ".G", "GG"], 17, -5),
-  z3: pxRows(["GG", ".G", "GG"], 20, -8),
-  // 5 waving
-  wave: pxLine(16, 4, 7, "o") + pxRows([".oo.", "ofpo", "ofpo", ".oo."].map(r => r.replace(/f/g, "p")), 15, 1),
-  // 7 reading a book
-  book: pxRows(["c.............c", "cmmmmmmommmmmmc", "cmGGGGmomGGGGmc", "cmmmmmmommmmmmc", "cmGGGmmomGGGmmc", "ccccccccccccccc"], 0, 10),
-  page: pxRows(["mmmmmm", "mGGGGm", "mmmmmm", "mGGGmm"], 8, 11),
-  // 8 sunglasses
-  shades: pxDots([[2, 8], [3, 8], [4, 8], [5, 8], [8, 8], [9, 8], [10, 8], [11, 8], [2, 9], [4, 9], [5, 9], [8, 9], [10, 9], [11, 9],
-    [1, 8], [6, 8], [7, 8], [12, 8], [13, 8]], "k") + pxDots([[3, 9], [9, 9]], "#8f86b8"),
-  // 9 music: headphones + notes
-  phones: pxRows(["..kkkkkkkkkk..", ".k..........k."], 1, 0) + pxRows(["kk", "kB", "kB", "kk"], -1, 6) + pxRows(["kk", "Bk", "Bk", "kk"], 15, 6),
-  note1: pxRows([".k", ".k", "kk"], 17, 0),
-  note2: pxRows([".kk", ".k.", "kk."], 19, -4),
-  // 10 bubble gum (a round bubble, then a pop)
-  gum: `<circle cx="7.5" cy="12" r="3" fill="#ff9ec4" stroke="#cd6088" stroke-width=".4"/>`,
-  pop: pxDots([[3, 10], [12, 10], [5, 15], [10, 15], [7, 8]], "y"),
-  // 11 looking around (+ a question mark)
-  ask: pxRows(["yyy", "..y", ".y.", "...", ".y."], 15, -3),
-  // 12 typing on a laptop
-  laptop: pxRows(["..GGGGGGGGG..", "..GgggggggG..", "..GgggwgggG..", "..GgggggggG..", "GGGGGGGGGGGGG"], 1, 11),
-  keys1: pxDots([[4, 11], [11, 12]], "o"),
-  keys2: pxDots([[4, 12], [11, 11]], "o"),
+  // ---- the things it does now and then (12-09 redo): little round hands, like Kirby's, that
+  //      really hold things, and 2-6 frames each, so they move instead of sliding about ----
+  // 1 curling a small dumbbell: down, then up, straining, a sweat drop
+  lift: fr(1300,
+    E_STRAIN + nub(-2, 9) + plates(12, 10) + nub(14, 10),
+    E_STRAIN + nub(-2, 9) + plates(11, 4) + nub(13, 4) + pxRows([".t", "tt", "tt"], 1, 3)),
+  // 2 on the phone: scrolling, scrolling... a heart: it giggles
+  phone: fr(2600,
+    E_DOWN + PHONE + pxDots([[6, 12], [7, 12], [8, 12], [6, 14], [7, 14]], "w") + HOLD_PHONE,
+    E_DOWN + PHONE + pxDots([[6, 13], [7, 13], [8, 13], [6, 15], [7, 15]], "w") + HOLD_PHONE,
+    E_DOWN + PHONE + pxDots([[6, 12], [7, 12], [8, 12], [6, 14], [7, 14]], "w") + HOLD_PHONE,
+    E_HAPPY + BLUSH + PHONE + pxDots([[6, 13], [8, 13], [6, 14], [7, 14], [8, 14], [7, 15]], "r") + HOLD_PHONE),
+  // 3 coffee: holding the mug, steam curling up... a sip, eyes closed
+  coffee: fr(2800,
+    E_OPEN + mug(11, 10) + nub(15, 10) + steam(12, 6, 0),
+    E_OPEN + mug(11, 10) + nub(15, 10) + steam(12, 6, 1),
+    E_OPEN + mug(11, 10) + nub(15, 10) + steam(12, 6, 0),
+    E_SIP + mug(7, 8) + nub(11, 8) + steam(8, 4, 1)),
+  // 4 asleep in a nightcap: z... Z... a snot bubble grows
+  sleep: fr(2700,
+    E_CLOSED + CAP + Z1,
+    E_CLOSED + CAP + Z1 + Z2 + pxRows(["wb", "bb"], 7, 11),
+    E_CLOSED + CAP + Z2 + Z3 + pxRows([".bb.", "bwbb", "bbbb", ".bb."], 6, 10)),
+  // 5 waving hello, happy
+  wave: fr(900,
+    E_HAPPY + BLUSH + nub(-2, 9) + nub(15, 3) + pxDots([[19, 2], [20, 3]], "G"),
+    E_HAPPY + BLUSH + nub(-2, 9) + nub(16, 5) + pxDots([[15, 2], [14, 3]], "G")),
+  // 6 a happy hop (the body moves in CSS): both hands up, cheering
+  cheer: E_HAPPY + BLUSH + nub(-4, 3) + nub(16, 3),
+  // 7 reading: the eyes go along the line, then a page turns
+  book: fr(3200,
+    pxDots([[3, 10], [9, 10]], "e") + BOOK + nub(-2, 11) + nub(12, 11),
+    pxDots([[5, 10], [11, 10]], "e") + BOOK + nub(-2, 11) + nub(12, 11),
+    pxDots([[3, 10], [9, 10]], "e") + BOOK + nub(-2, 11) + nub(12, 11),
+    pxDots([[4, 10], [10, 10]], "e") + BOOK + pxRows(["mmo", "mmo", "mmo", "mmo"], 7, 9) + nub(-2, 11) + nub(12, 11)),
+  // 8 sunglasses (they slide down in CSS) and a thumbs-up
+  shades: pxRows(["kkkkkk.kkkkkk", "kwbbkkkkwbbkk", ".kkkk...kkkk."], 1, 8),
+  thumb: pxRows([".oo...", ".oho..", "oohoo.", "ohpppo", "ohpppo", ".oooo."], 14, 6),
+  // 9 music: big headphones, eyes closed, smiling; notes in colour float up
+  phones: E_HAPPY + pxRows(["...oooooooooo...", "..o..........o.."], 0, 0)
+    + pxDots([[1, 2], [0, 3], [-1, 4], [-1, 5], [14, 2], [15, 3], [16, 4], [16, 5]], "k")
+    + pxRows(["kk", "kB", "kB", "kB", "kk"], -2, 6) + pxRows(["kk", "Bk", "Bk", "Bk", "kk"], 16, 6),
+  notes: fr(1500,
+    note(18, 2, "r") + note(-6, -1, "B"),
+    note(19, 0, "r") + note(-6, -3, "B") + note(12, -5, "y"),
+    note(20, -2, "r") + note(-5, -6, "B") + note(13, -7, "y")),
+  // 10 bubble gum: it grows... grows... POP, all over its face
+  gum: fr(3600,
+    E_OPEN + pxRows(["hr", "rr"], 7, 11),
+    E_OPEN + pxRows([".rr.", "rhrr", "rrrr", ".rr."], 6, 10),
+    E_OPEN + pxRows(["..rrr..", ".rhhrrr", "rhrrrrr", "rrrrrrr", "rrrrrrr", ".rrrrr.", "..rrr.."], 4, 8),
+    E_WIDE + pxRows(["..rrrrr..", ".rhhrrrrr", "rhrrrrrrr", "rrrrrrrrr", "rrrrrrrrr", ".rrrrrrr.", "..rrrrr.."], 3, 7),
+    E_WIDE + pxDots([[2, 11], [3, 12], [12, 11], [13, 12], [6, 12], [7, 13], [9, 12], [10, 13], [5, 7], [11, 7]], "r") + pxDots([[0, 6], [16, 5], [8, 3]], "y"),
+    E_WIDE + pxDots([[3, 12], [12, 11], [7, 13], [10, 13]], "r")),
+  // 11 detective: the magnifying glass to the right... then the left, eyes following
+  look: fr(2400,
+    pxDots([[5, 9], [11, 9]], "e") + nub(-2, 9) + LENS(15, 0) + pxDots([[16, 7], [15, 8]], "c") + nub(13, 8),
+    pxDots([[3, 9], [9, 9]], "e") + nub(14, 9) + LENS(-6, 0) + pxDots([[-1, 7], [0, 8]], "c") + nub(-1, 8)
+      + pxRows(["yyy", "..y", ".y.", "...", ".y."], 18, -4)),
+  // 12 typing on a laptop: the hands tap in turn
+  laptop: fr(360,
+    pxDots([[4, 9], [10, 9]], "e") + LAPTOP + nub(0, 12) + nub(10, 13),
+    pxDots([[4, 9], [10, 9]], "e") + LAPTOP + nub(0, 13) + nub(10, 12)),
   // dizzy stars, white flag, tears, tidy sparkle
   stars: pxDots([[2, -1], [8, -3], [14, -1]], "y") + pxDots([[1, -1], [3, -1], [2, -2], [2, 0], [7, -3], [9, -3], [8, -4], [8, -2], [13, -1], [15, -1], [14, -2], [14, 0]], "#fff3c0"),
-  pole: pxLine(-3, -6, 12, "G") + pxDots([[-2, 8], [-1, 8], [0, 8]], "o"),
-  cloth: pxRows(["GGGGGGG", "wwwwwwG", "wwwwwwG", "wwwwwwG", "GGGGGGG"], -2, -6),
+  pole: pxLine(-3, -6, 17, "c") + pxDots([[-4, -8], [-3, -8], [-4, -7], [-3, -7]], "y") + pxDots([[-3, -8]], "w")
+    + nub(-5, 7),
+  cloth1: pxRows(["GGGGGGG...", "GwwwwwwGG.", "GwwwwwwwwG", "GwwwwwwvvG", "GwwwwvvGG.", "GGGGGG...."], -2, -6),
+  cloth2: pxRows(["GGGGGGGGG.", "GwwwwwwwwG", "GwwwwwwwwG", "GwwwvvwwwG", "GwwvvvvwwG", "GGGGGGGGG."], -2, -6),
+  cloth3: pxRows(["GGGGGG....", "GwwwwwGGG.", "GwwwwwwwwG", "GwwwvwwwwG", "GwwvvwwwvG", "GGGGGGGGG."], -2, -6),
+  drip: pxRows([".t", "tt", "tt"], 14, 3),
   tears: pxDots([[4, 11], [10, 11], [4, 13], [10, 13]], "t"),
   sparkle: pxDots([[-1, 2], [17, 2], [8, -2], [-2, 10], [18, 10]], "y"),
   // safe mode: a big blue shield held up on the right (with a white keyhole) and a flash
@@ -2980,12 +3040,13 @@ function petSvg(size) {
   const g = (cls, inner) => `<g class="${cls}">${inner}</g>`;
   return `<svg width="${size}" height="${Math.round(size * 24 / 28)}" viewBox="-6 -8 28 24" shape-rendering="crispEdges" aria-hidden="true">
     <g class="pb">${g("brain", pxRows(BRAIN))}
-    ${Object.entries(PARTS).map(([k, v]) => g("x-" + k, v)).join("")}</g></svg>`;
+    ${Object.entries(PARTS).map(([k, v]) => typeof v === "string" ? g("x-" + k, v)
+      : `<g class="x-${k} fr fr${v.frames.length}" style="--fd:${v.ms}ms">${v.frames.map(f => `<g class="f">${f}</g>`).join("")}</g>`).join("")}</g></svg>`;
 }
 // what each idle action shows (CSS turns these parts on per data-act)
 const ACTS = ["lift", "phone", "coffee", "sleep", "wave", "jump", "book", "shades", "music", "gum", "look", "laptop"];
-const ACT_MS = { lift: 4200, phone: 5000, coffee: 4500, sleep: 6000, wave: 3000, jump: 2400, book: 5200,
-  shades: 4200, music: 5200, gum: 3600, look: 3800, laptop: 4800 };
+const ACT_MS = { lift: 3900, phone: 5200, coffee: 5600, sleep: 5400, wave: 2700, jump: 2400, book: 6400,
+  shades: 4200, music: 4500, gum: 3600, look: 4800, laptop: 4300 };      // whole loops of each scene's frames
 const HAND = (() => {   // the cursor over the brain: an open hand, ready to pet
   const rows = ["....oo.oo.......", "...offoffo......", "...offoffoo.....", ".oo.offoffoffo..", "offo.offffoffo..",
     "offfoofffffffo..", ".offffffffffffo.", "..offfffffffffo.", "..offfffffffffo.", "...offfffffffo..",
@@ -3025,22 +3086,22 @@ function doAct() {
 // ---- petting, with variety (12-09: "every click the same" got boring long before 100) ------
 const rnd = (a) => a[Math.floor(Math.random() * a.length)];
 let lastReact = "";
-// how the brain itself reacts: a different squash each time (never the same twice in a row)
+// how the brain itself reacts: a different squash each time (never the same twice in a row).
+// It stays standing where it is: no hops or spins (12-09: with fast clicking they looked frantic)
 const REACTS = {
   pinch: [{ transform: "none" }, { transform: "scale(.84,1.12)" }, { transform: "scale(1.08,.94)" }, { transform: "none" }],
-  boing: [{ transform: "none" }, { transform: "scale(1.14,.82)" }, { transform: "translateY(-14px) scale(.9,1.16)" }, { transform: "scale(1.06,.94)" }, { transform: "none" }],
+  squat: [{ transform: "none" }, { transform: "scale(1.12,.86)" }, { transform: "scale(.97,1.04)" }, { transform: "none" }],
+  wiggle: [{ transform: "none" }, { transform: "rotate(-6deg)" }, { transform: "rotate(5deg)" }, { transform: "rotate(-3deg)" }, { transform: "none" }],
   tiltL: [{ transform: "none" }, { transform: "rotate(-14deg) scale(1.04)" }, { transform: "rotate(6deg)" }, { transform: "none" }],
   tiltR: [{ transform: "none" }, { transform: "rotate(14deg) scale(1.04)" }, { transform: "rotate(-6deg)" }, { transform: "none" }],
   jelly: [{ transform: "none" }, { transform: "scale(1.18,.84)" }, { transform: "scale(.88,1.12)" }, { transform: "scale(1.06,.95)" }, { transform: "scale(.98,1.02)" }, { transform: "none" }],
-  hop:   [{ transform: "none" }, { transform: "translateY(-20px) rotate(-6deg)" }, { transform: "translateY(0) scale(1.1,.88)" }, { transform: "none" }],
-  spin:  [{ transform: "none" }, { transform: "rotate(180deg) scale(.9)" }, { transform: "rotate(360deg)" }],
+  puff:  [{ transform: "none" }, { transform: "scale(1.1)" }, { transform: "scale(.97)" }, { transform: "none" }],
 };
 function petReact(el) {
   let k; do k = rnd(Object.keys(REACTS)); while (k === lastReact);
-  if (k === "spin" && Math.random() < .6) k = "jelly";            // the spin is a rare treat
   lastReact = k;
   const pb = el.querySelector(".pb"); if (!pb) return;
-  pb.animate(REACTS[k], { duration: k === "spin" ? 520 : 420 + Math.random() * 120, easing: "cubic-bezier(.3,1.4,.5,1)" });
+  pb.animate(REACTS[k], { duration: 380 + Math.random() * 120, easing: "cubic-bezier(.3,1.4,.5,1)" });
 }
 // little things that fly off: hearts, sparkles, stars, notes, a word now and then
 const FX = {
@@ -3096,7 +3157,7 @@ function showCombo(el) {
 }
 function petIt() {
   const el = $("pet");
-  if (!el || petMode === "flag" || petMode === "tidy" || petMode === "safe") return;   // busy: petting waits
+  if (!el || ["flag", "drop", "tidy", "safe"].includes(petMode)) return;   // busy: petting waits
   const now = Date.now();
   combo = now - lastPet < 600 ? combo + 1 : 1;
   lastPet = now;
@@ -3106,12 +3167,7 @@ function petIt() {
   else if (petMode !== "dizzy") petReact(el);
   showCombo(el);
   if ([10, 25, 50, 75].includes(combo)) shout(el, combo);
-  if (combo >= 100) {                     // white flag: 5 s of tears, then it pulls itself together
-    petSet("flag"); c.textContent = "";
-    clearTimeout(calmT);
-    setTimeout(() => { petSet("tidy"); setTimeout(() => { petSet("idle"); combo = 0; scheduleAct(); }, 1100); }, 5000);
-    return;
-  }
+  if (combo >= 100) { clearTimeout(calmT); petGiveUp(el, c); return; }
   if (combo >= 20 && petMode !== "dizzy") petSet("dizzy");
   if (petMode !== "dizzy") burst(el, combo > 5 ? 2 + (Math.random() < .4) : 1 + (Math.random() < .5),
     combo < 3 ? ["heart"] : Math.random() < .12 ? ["word"] : ["heart", "heart", "spark", "star", "note"]);
@@ -3127,10 +3183,56 @@ function petIt() {
   }, 1200);
 }
 
+// 100 pets in a row: a little scene (12-09: it used to be a flag drawn on and some blue dots).
+// 1) "100!" slams in, stars burst  2) up goes the white flag, waving; tears spray out of both
+// eyes; "I give up…" types into a bubble  3) it drops the flag, smiles, "…one more time?"
+function bubble(el, text, ms) {
+  el.querySelectorAll(".bubble").forEach(b => b.remove());
+  const b = document.createElement("span"); b.className = "bubble"; el.appendChild(b);
+  let i = 0; const typer = setInterval(() => { b.textContent = text.slice(0, ++i); if (i >= text.length) clearInterval(typer); }, 55);
+  b.animate([{ transform: "scale(.4)", opacity: 0 }, { transform: "scale(1.08)", opacity: 1, offset: .6 }, { transform: "none" }], { duration: 260, easing: "ease-out" });
+  setTimeout(() => { clearInterval(typer); b.animate([{ opacity: 1 }, { opacity: 0, transform: "translateY(-6px)" }], { duration: 250, fill: "forwards" }).onfinish = () => b.remove(); }, ms);
+}
+function tearSpray(el) {
+  const u = el.offsetWidth / 28;                         // one brain pixel, on screen
+  const eyes = [[(3.5 + 6) * u, (9 + 8) * u, -1], [(10.5 + 6) * u, (9 + 8) * u, 1]];
+  return setInterval(() => {
+    for (const [x, y, side] of eyes) {
+      const d = document.createElement("span"); d.className = "tear"; d.style.left = x + "px"; d.style.top = y + "px";
+      el.appendChild(d);
+      const dx = side * (18 + Math.random() * 30), up = 10 + Math.random() * 14;
+      d.animate([{ transform: "translate(0,0) scale(.6)", opacity: 1 },
+                 { transform: `translate(${dx * .5}px, ${-up}px) scale(1)`, opacity: 1, offset: .35 },
+                 { transform: `translate(${dx}px, ${26 + Math.random() * 14}px) scale(.8)`, opacity: 0 }],
+                { duration: 620 + Math.random() * 200, easing: "cubic-bezier(.3,.6,.6,1)", fill: "forwards" }).onfinish = () => d.remove();
+    }
+  }, 140);
+}
+function petGiveUp(el, c) {
+  const zh = LANG.startsWith("zh");
+  c.innerHTML = `100<small>${zh ? "连击" : "x"}</small>`; c.className = "combo t4";
+  c.animate([{ transform: "scale(3) rotate(-15deg)", opacity: 0 }, { transform: "scale(.9) rotate(3deg)", opacity: 1, offset: .5 }, { transform: "none" }],
+            { duration: 420, easing: "cubic-bezier(.2,1.5,.5,1)" });
+  burst(el, 16, ["star", "spark", "heart"]);
+  if (!still()) $("main").animate([{ transform: "none" }, { transform: "translate(-6px,3px)" }, { transform: "translate(5px,-3px)" },
+    { transform: "translate(-3px,1px)" }, { transform: "none" }], { duration: 320 });
+  petSet("flag");
+  setTimeout(() => c.animate([{ opacity: 1 }, { opacity: 0, transform: "translateY(-12px) scale(.7)" }], { duration: 300, fill: "forwards" })
+    .onfinish = () => { c.textContent = ""; c.getAnimations().forEach(a => a.cancel()); }, 900);
+  const spray = still() ? null : tearSpray(el);
+  setTimeout(() => bubble(el, zh ? "我认输了…别戳了…" : "I give up… no more pokes…", 2900), 500);
+  setTimeout(() => {                                       // it lowers the flag and pulls itself together
+    clearInterval(spray); petSet("drop");
+    bubble(el, zh ? "呼…" : "phew…", 900);
+  }, 4300);
+  setTimeout(() => { petSet("tidy"); bubble(el, zh ? "再来一次？" : "one more time?", 1500); }, 5100);
+  setTimeout(() => { petSet("idle"); combo = 0; scheduleAct(); }, 6400);
+}
+
 // safe mode switched on in Settings: it puts its shades on and slams a shield up (12-08)
 function petSafe() {
   const el = $("pet");
-  if (!el || petMode === "flag") return;
+  if (!el || ["flag", "drop", "tidy"].includes(petMode)) return;
   clearTimeout(actT); clearTimeout(calmT); el.dataset.act = ""; combo = 0;
   petSet("idle"); void el.offsetWidth;
   petSet("safe");
@@ -3183,7 +3285,7 @@ let petDragged = false;
 function hoopInit(pet) {
   let down = null, samples = [];
   pet.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0 || welcoming || hoop || petMode === "flag" || petMode === "safe") return;
+    if (e.button !== 0 || welcoming || hoop || ["flag", "drop", "tidy", "safe"].includes(petMode)) return;
     down = { x: e.clientX, y: e.clientY, id: e.pointerId };
   });
   pet.addEventListener("pointermove", (e) => {
