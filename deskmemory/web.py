@@ -529,10 +529,51 @@ class Api:
                 pass
         return n
 
-    def forget(self, body: dict) -> dict:
-        """{"ids": [...]} | {"start": ts, "end": ts} | {"all": true}; "preview": true only counts."""
+    # Deleting asks who you are (12-09): the app-lock PIN / password if there is one, otherwise
+    # Windows Hello (the Windows PIN, fingerprint or face). That gives a ticket for ONE deletion,
+    # good for two minutes. So a deletion can't happen by a stray click, or by someone at your desk.
+    TICKET_S = 120
+
+    def delete_ticket(self, body: dict) -> dict:
+        import secrets
+        if self.lock.on:
+            r = self.lock._check(str(body.get("secret", "")))
+            if not r.get("ok"):
+                return r
+            how = "lock"
+        else:
+            from .applock import windows_verify
+            v = (getattr(self, "verify", None) or windows_verify)()
+            if v not in ("ok", "unavailable"):        # no Windows Hello: the typed words are the check
+                return {"error": v}
+            how = "windows" if v == "ok" else "words"
+        tk = secrets.token_urlsafe(18)
+        self._tickets = {k: t for k, t in getattr(self, "_tickets", {}).items() if t > time.time()}
+        self._tickets[tk] = time.time() + self.TICKET_S
+        return {"ticket": tk, "how": how}
+
+    def _use_ticket(self, tk) -> None:
+        exp = getattr(self, "_tickets", {}).pop(str(tk or ""), 0)
+        if exp < time.time():
+            raise PermissionError("confirm it's you first")
+
+    def forget(self, body: dict, ticket_ok: bool = False) -> dict:
+        """{"ids": [...]} | {"start": ts, "end": ts} | {"ranges": [[s, e], ...]} | {"all": true};
+        "preview": true only counts. Deleting needs a "ticket" from delete_ticket()."""
         from . import diary
         preview = bool(body.get("preview"))
+        if not preview and not ticket_ok:
+            self._use_ticket(body.get("ticket"))
+        if isinstance(body.get("ranges"), list) and not body.get("all"):
+            ranges = [(float(a), float(b)) for a, b in body["ranges"][:2000] if float(b) > float(a)]
+            if preview:
+                with self.store.lock:
+                    return {"screens": len({i for a, b in ranges for i in self.store.captures_between(a, b)})}
+            tot = {"deleted": 0, "pictures": 0}
+            for a, b in ranges:
+                r = self.forget({"start": a, "end": b}, ticket_ok=True)
+                tot = {k: tot[k] + r[k] for k in tot}
+            return tot
         st = self.store
         with st.lock:
             st.conn.execute("PRAGMA secure_delete = ON")       # deleted text is overwritten
@@ -645,6 +686,7 @@ class Api:
         save_settings(self.data_dir, s)
         deleted = 0
         if op == "add" and body.get("purge"):
+            self._use_ticket(body.get("ticket"))
             with self.store.lock:
                 self.store.conn.execute("PRAGMA secure_delete = ON")
                 ids = self._past(kind, value)
@@ -670,7 +712,7 @@ class Api:
             return r
         self.logout()
         if body.get("local"):
-            self.forget({"all": True})
+            self.forget({"all": True}, ticket_ok=True)     # the typed email was the check
         return {"deleted": True}
 
     def logout(self) -> dict:
@@ -1035,6 +1077,32 @@ class Api:
         return {"id": row[0], "title": row[1], "updated": row[2],
                 "turns": self._settle(json.loads(row[3] or "[]"))} if row else None
 
+    def chat_rename(self, body: dict) -> dict:
+        title = " ".join(str(body.get("title", "")).split())[:80]
+        if not title:
+            raise ValueError("empty title")
+        with self.store.lock, self.store.conn:
+            self.store.conn.execute("UPDATE chats SET title = ? WHERE id = ?", (title, str(body.get("id", ""))[:40]))
+        return self.chat_list()
+
+    def export_text(self, body: dict) -> dict:
+        """Save a chat as a text file in Downloads and show it in Explorer (12-09: share)."""
+        import re
+        name = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", str(body.get("name", "DeskMemory")))
+        name = " ".join(name.split())[:60] or "DeskMemory"
+        folder = Path.home() / "Downloads"
+        if not folder.is_dir():
+            folder = Path(self.data_dir) / "exports"
+            folder.mkdir(parents=True, exist_ok=True)
+        path, n = folder / f"{name}.md", 2
+        while path.exists():
+            path, n = folder / f"{name} ({n}).md", n + 1
+        path.write_text(str(body.get("text", "")), encoding="utf-8")
+        if sys.platform == "win32":
+            import subprocess
+            subprocess.Popen(["explorer", "/select,", str(path)])
+        return {"path": str(path)}
+
     def chat_delete(self, body: dict) -> dict:
         with self.store.lock, self.store.conn:
             self.store.conn.execute("DELETE FROM chats WHERE id = ?", (str(body.get("id", ""))[:40],))
@@ -1262,6 +1330,12 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(self._lock_post(url.path, body))
                 if url.path == "/api/forget":
                     return self._json(api.forget(body))
+                if url.path == "/api/forget/ticket":
+                    return self._json(api.delete_ticket(body))
+                if url.path == "/api/chats/rename":
+                    return self._json(api.chat_rename(body))
+                if url.path == "/api/export":
+                    return self._json(api.export_text(body))
                 if url.path == "/api/privacy":
                     return self._json(api.set_privacy(body))
                 if url.path == "/api/account/delete":
@@ -1319,6 +1393,8 @@ def make_handler(api: Api, token: str, port: int):
                 if url.path == "/api/logout":
                     return self._json(api.logout())
                 return self._send(404, b"not found", "text/plain")
+            except PermissionError as e:               # a deletion without the PIN / Windows check
+                return self._json({"error": str(e), "need_ticket": True}, 403)
             except (ValueError, KeyError) as e:
                 return self._json({"error": str(e)}, 400)
             except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
@@ -1418,6 +1494,8 @@ def make_handler(api: Api, token: str, port: int):
                 if url.path == "/api/stats":
                     return self._json(api.stats())
                 return self._send(404, b"not found", "text/plain")
+            except PermissionError as e:               # a deletion without the PIN / Windows check
+                return self._json({"error": str(e), "need_ticket": True}, 403)
             except (ValueError, KeyError) as e:
                 return self._json({"error": str(e)}, 400)
             except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):

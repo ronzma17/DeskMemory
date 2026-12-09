@@ -193,15 +193,37 @@
   .dlrange label { display: inline-flex; align-items: center; gap: 6px; }
   .dangerzone { border-color: #C42B1C55 !important; }
   .dangerzone h2 { color: #C42B1C; }
+  .modal.top { z-index: 86; }
+  .chi .chmore { font-size: 16px; letter-spacing: 1px; }
+  #chMenuBox { position: fixed; z-index: 70; min-width: 180px; padding: 5px; background: var(--panel); border: 2px solid var(--edge); border-radius: 10px; box-shadow: 3px 3px 0 var(--hard, #1E1530); }
+  #chMenuBox button { display: flex; gap: 10px; align-items: center; width: 100%; border: 0; background: none; color: var(--ink); font: inherit; font-size: 14px; text-align: left; padding: 8px 10px; border-radius: 7px; cursor: pointer; }
+  #chMenuBox button:hover, #chMenuBox button:focus { background: var(--line); outline: none; }
+  #chMenuBox button span { width: 16px; text-align: center; color: var(--muted); }
+  #chMenuBox .bad { color: #C42B1C; } #chMenuBox .bad span { color: #C42B1C; }
+  .chren { flex: 1; min-width: 0; font: inherit; font-weight: 700; padding: 3px 6px; border: 1.5px solid var(--edge); border-radius: 6px; background: var(--bg); color: var(--ink); }
+  .cdin { width: 100%; box-sizing: border-box; margin-top: 4px; padding: 8px 10px; font: inherit; border: 1.5px solid var(--edge); border-radius: 8px; background: var(--panel); color: var(--ink); }
+  /* picking several (gallery tiles, timeline stretches) */
+  body.picking { user-select: none; -webkit-user-select: none; }
+  body.picking .gtile, body.picking .sess { position: relative; touch-action: none; cursor: pointer; }
+  body.picking .gtile::after { content: ""; position: absolute; top: 8px; left: 8px; width: 20px; height: 20px; border-radius: 6px; border: 2px solid #fff; background: #0005; box-shadow: 0 0 0 1px #0006; pointer-events: none; }
+  body.picking .gtile.picked { outline: 3px solid #C42B1C; outline-offset: 1px; }
+  body.picking .gtile.picked img { opacity: .72; }
+  body.picking .gtile.picked::after, body.picking .sess.picked::before { background: #C42B1C url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5'%3E%3Cpath d='M5 12l5 5 9-10'/%3E%3C/svg%3E") center / 14px no-repeat; border-color: #C42B1C; }
+  body.picking .sess { padding-left: 38px !important; }
+  body.picking .sess::before { content: ""; position: absolute; left: 10px; top: 50%; margin-top: -10px; width: 20px; height: 20px; border-radius: 6px; border: 2px solid var(--edge); background: var(--panel); box-sizing: border-box; }
+  body.picking .sess.picked { background: #C42B1C1a; }
+  .peek { position: absolute; right: 6px; bottom: 6px; z-index: 2; border: 0; border-radius: 8px; background: #000a; color: #fff; font-size: 13px; padding: 3px 7px; cursor: zoom-in; }
+  .sess .peek { bottom: auto; top: 50%; transform: translateY(-50%); background: var(--line); color: var(--ink); }
+  .peek:hover { background: #000; color: #fff; }
+  .pickgrp { margin-left: 10px; font-size: 12px; }
+  .hour .pickgrp { font-weight: 400; }
+  #pickBar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 58; max-width: calc(100vw - 40px);
+    padding: 8px 10px; background: var(--panel); border: 2px solid var(--edge); border-radius: 12px; box-shadow: 3px 3px 0 var(--hard, #1E1530); }
+  #pickBar .pbtop { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } #pickBar .pbtop b { margin: 0 6px; }
+  #pickBar .pbhint { font-size: 11px; color: var(--muted); margin: 6px 4px 0; }
+  .vpick.on { background: #C42B1C !important; color: #fff !important; }
   /* viewer delete, gallery select */
   .vdel.armed { background: #C42B1C !important; color: #fff !important; }
-  .gselecting .gtile { position: relative; }
-  .gselecting .gtile::after { content: ""; position: absolute; top: 8px; left: 8px; width: 20px; height: 20px; border-radius: 6px; border: 2px solid #fff; background: #0005; box-shadow: 0 0 0 1px #0006; }
-  .gselecting .gtile.picked { outline: 3px solid var(--ai, #6d5dfc); outline-offset: 1px; }
-  .gselecting .gtile.picked::after { background: var(--ai, #6d5dfc) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5'%3E%3Cpath d='M5 12l5 5 9-10'/%3E%3C/svg%3E") center / 14px no-repeat; }
-  .gsh { margin-left: 10px; font-size: 12px; }
-  #gBar { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 58; display: flex; align-items: center; gap: 10px;
-    padding: 8px 10px 8px 16px; background: var(--panel); border: 2px solid var(--edge); border-radius: 12px; box-shadow: 3px 3px 0 var(--hard, #1E1530); }
   /* shortcuts table, Ctrl+K */
   table.keys { border-collapse: collapse; width: 100%; }
   table.keys td { padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: middle; }
@@ -1134,6 +1156,9 @@ const I18N = {
     fontT: "Text size", fontS: "Small", fontM: "Standard", fontL: "Large", fontXL: "Extra large",
     skT: "Keyboard shortcuts", skK: "Go anywhere, search, or do something", skSlash: "Search your memory", skPages: "Today · This week · Timeline · Gallery · Chats", skSet: "Settings", skEsc: "Close a window or the screenshot", skArrows: "Previous / next screenshot", skT2: "Show the screenshot's text", skDel: "Delete the screenshot you're viewing", skHelp: "This list",
     pkPh: "Type a page, a setting, or something to search for…", pkSearch: "Search memory for “{0}”", pkAsk: "Ask AI “{0}”", pkGo: "Go to", pkDo: "Do", pkNone: "Nothing matches.", pkDark: "Switch to dark mode", pkLight: "Switch to light mode", pkSafeOn: "Turn on safe mode", pkSafeOff: "Turn off safe mode", pkPause: "Pause recording", pkResume: "Resume recording", pkNew: "New chat", pkHint: "↑↓ to choose · Enter to open · Esc to close",
+    cdT: "Delete {0} screens for good?", cdPin: "Your app lock PIN or password", cdHello: "When you press Delete, Windows asks you to confirm it's you (PIN, fingerprint or face).", cdWord: "I confirm", cdWait: "Checking it's you…", cdCancel: "Not confirmed, nothing was deleted.",
+    pickN: "{0} selected", pickNone: "Select none", pickDone: "Done", pickHint: "Click, or hold and drag across, to select. Shift+click selects everything in between. 🔍 opens it to look closer.", vPickOn: "☑ Selected", vPickOff: "☐ Select", peek: "Look closer",
+    chMenu: "More", chRename: "Rename", chCopy: "Copy as text", chSave: "Save as a file", chDelT: "Delete “{0}”?", chDelNote: "Only this chat is deleted. Your memory isn't touched.", chCopied: "Copied.", chSaved: "Saved to {0}", chYou: "You",
     lockT: "DeskMemory is locked", lockPin: "Enter your PIN to unlock", lockPw: "Enter your password to unlock", unlock: "Unlock", lockWrong: "That's not it. {0} more tries, then a short wait.", lockWrong0: "That's not it.", lockWait: "Too many tries. Try again in {0}.", lockSec: "{0} s", lockForgot: "Forgot your PIN or password?", lockHelloWait: "Confirm it's you in the Windows window (PIN, fingerprint or face)…", lockHelloNo: "Windows Hello isn't set up on this computer, so Windows can't confirm it's you. Add a PIN in Windows Settings > Accounts > Sign-in options, then try again.", lockHelloCancel: "Cancelled.", lockHelloFail: "Windows couldn't confirm it's you.", fgOk: "Windows confirmed it's you.", fgNew: "Set a new PIN or password", fgCancel: "Turn off app lock", fgOff: "App lock is off. You can turn it on again in Settings.", lockRec: "Still recording in the background.",
     alT: "App lock", alNote: "Ask for a PIN or password every time DeskMemory opens. Close the window and it locks again. Recording carries on while it's locked.", alNote2: "It locks the app, not the files on this computer.", alSet: "Set a PIN or password", alPin: "PIN", alPwKind: "Password", alNewPin: "New PIN (4–12 digits)", alNewPw: "New password (at least 6 characters)", alAgain: "Type it again", alMismatch: "The two don't match.", alBadPin: "Use 4–12 digits, not all the same.", alBadPw: "At least 6 characters.", alOn: "On · {0}", alChange: "Change", alOff: "Turn off", alCur: "Current PIN or password",
     themeT: "Appearance", themeNote: "Light or dark. Follow Windows changes with your Windows setting.", thSys: "Follow Windows", thLight: "Light", thDark: "Dark",
@@ -1208,6 +1233,9 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Free keeps recordi
     fontT: "文字大小", fontS: "小", fontM: "标准", fontL: "大", fontXL: "特大",
     skT: "快捷键", skK: "快速跳转、搜索、执行操作", skSlash: "搜索记忆", skPages: "今天 · 这周 · 时间线 · 截图库 · 对话", skSet: "设置", skEsc: "关闭弹窗或截图", skArrows: "上一张 / 下一张截图", skT2: "显示截图里的文字", skDel: "删除正在看的截图", skHelp: "显示这个列表",
     pkPh: "输入页面、设置，或者要搜索的内容…", pkSearch: "在记忆里搜索「{0}」", pkAsk: "问 AI「{0}」", pkGo: "前往", pkDo: "操作", pkNone: "没有匹配的。", pkDark: "切换到深色", pkLight: "切换到浅色", pkSafeOn: "打开安全模式", pkSafeOff: "关闭安全模式", pkPause: "暂停记录", pkResume: "继续记录", pkNew: "新对话", pkHint: "↑↓ 选择 · Enter 打开 · Esc 关闭",
+    cdT: "永久删除 {0} 个屏幕记录？", cdPin: "输入应用锁 PIN 或密码", cdHello: "点「删除」后，Windows 会请你验证是本人（PIN、指纹或面部）。", cdWord: "我确认", cdWait: "正在验证…", cdCancel: "没有通过验证，什么都没删。",
+    pickN: "已选 {0} 项", pickNone: "全不选", pickDone: "完成", pickHint: "点一下或按住拖过去就能多选，Shift+点击选中中间所有的，🔍 可以点开仔细看。", vPickOn: "☑ 已选中", vPickOff: "☐ 选中", peek: "点开仔细看",
+    chMenu: "更多", chRename: "改名", chCopy: "复制全部文字", chSave: "保存为文件", chDelT: "删除「{0}」？", chDelNote: "只删除这段对话，不影响你的记忆。", chCopied: "已复制。", chSaved: "已保存到 {0}", chYou: "我",
     lockT: "DeskMemory 已锁定", lockPin: "输入 PIN 解锁", lockPw: "输入密码解锁", unlock: "解锁", lockWrong: "不对。再错 {0} 次就要等一会儿。", lockWrong0: "不对。", lockWait: "试错太多次，{0}后再试。", lockSec: "{0} 秒", lockForgot: "忘记密码？", lockHelloWait: "请在弹出的 Windows 窗口里验证是你本人（PIN、指纹或面部）…", lockHelloNo: "这台电脑没有设置 Windows Hello，没法用 Windows 验证。可以在 Windows 设置 > 账户 > 登录选项 里加一个 PIN，然后再试。", lockHelloCancel: "已取消。", lockHelloFail: "Windows 没有验证成功。", fgOk: "已确认是你本人。", fgNew: "设置新的 PIN 或密码", fgCancel: "取消应用锁", fgOff: "应用锁已取消，需要时可以在设置里重新打开。", lockRec: "锁定时照常在后台记录。",
     alT: "应用锁", alNote: "每次打开 DeskMemory 都要输入 PIN 或密码，关掉窗口就自动锁上。锁定时照常记录。", alNote2: "锁住的是软件界面，不会加密电脑里的文件。", alSet: "设置 PIN 或密码", alPin: "PIN", alPwKind: "密码", alNewPin: "新 PIN（4–12 位数字）", alNewPw: "新密码（至少 6 个字符）", alAgain: "再输入一次", alMismatch: "两次输入不一样。", alBadPin: "请用 4–12 位数字，不能全部相同。", alBadPw: "至少 6 个字符。", alOn: "已开启 · {0}", alChange: "更改", alOff: "关闭", alCur: "当前 PIN 或密码",
     themeT: "外观", themeNote: "浅色或深色。选“跟随 Windows”时，会随 Windows 的设置一起变。", thSys: "跟随 Windows", thLight: "浅色", thDark: "深色",
@@ -1282,6 +1310,9 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "免费版的录制、�
     fontT: "文字大小", fontS: "小", fontM: "標準", fontL: "大", fontXL: "特大",
     skT: "快速鍵", skK: "快速跳轉、搜尋、執行操作", skSlash: "搜尋記憶", skPages: "今天 · 這週 · 時間線 · 截圖庫 · 對話", skSet: "設定", skEsc: "關閉視窗或截圖", skArrows: "上一張 / 下一張截圖", skT2: "顯示截圖裡的文字", skDel: "刪除正在看的截圖", skHelp: "顯示這個列表",
     pkPh: "輸入頁面、設定，或者要搜尋的內容…", pkSearch: "在記憶裡搜尋「{0}」", pkAsk: "問 AI「{0}」", pkGo: "前往", pkDo: "操作", pkNone: "沒有符合的。", pkDark: "切換到深色", pkLight: "切換到淺色", pkSafeOn: "開啟安全模式", pkSafeOff: "關閉安全模式", pkPause: "暫停記錄", pkResume: "繼續記錄", pkNew: "新對話", pkHint: "↑↓ 選擇 · Enter 開啟 · Esc 關閉",
+    cdT: "永久刪除 {0} 個螢幕記錄？", cdPin: "輸入應用鎖 PIN 或密碼", cdHello: "按「刪除」後，Windows 會請你驗證是本人（PIN、指紋或臉部）。", cdWord: "我確認", cdWait: "正在驗證…", cdCancel: "沒有通過驗證，什麼都沒刪。",
+    pickN: "已選 {0} 項", pickNone: "全不選", pickDone: "完成", pickHint: "點一下或按住拖過去就能多選，Shift+點擊選取中間所有的，🔍 可以點開仔細看。", vPickOn: "☑ 已選取", vPickOff: "☐ 選取", peek: "點開仔細看",
+    chMenu: "更多", chRename: "改名", chCopy: "複製全部文字", chSave: "儲存為檔案", chDelT: "刪除「{0}」？", chDelNote: "只刪除這段對話，不影響你的記憶。", chCopied: "已複製。", chSaved: "已儲存到 {0}", chYou: "我",
     lockT: "DeskMemory 已鎖定", lockPin: "輸入 PIN 解鎖", lockPw: "輸入密碼解鎖", unlock: "解鎖", lockWrong: "不對。再錯 {0} 次就要等一下。", lockWrong0: "不對。", lockWait: "試錯太多次，{0}後再試。", lockSec: "{0} 秒", lockForgot: "忘記密碼？", lockHelloWait: "請在跳出的 Windows 視窗裡驗證是你本人（PIN、指紋或臉部）…", lockHelloNo: "這台電腦沒有設定 Windows Hello，沒辦法用 Windows 驗證。可以在 Windows 設定 > 帳戶 > 登入選項 裡加一個 PIN，然後再試。", lockHelloCancel: "已取消。", lockHelloFail: "Windows 沒有驗證成功。", fgOk: "已確認是你本人。", fgNew: "設定新的 PIN 或密碼", fgCancel: "取消應用鎖", fgOff: "應用鎖已取消，需要時可以在設定裡重新開啟。", lockRec: "鎖定時照常在背景記錄。",
     alT: "應用鎖", alNote: "每次開啟 DeskMemory 都要輸入 PIN 或密碼，關掉視窗就自動鎖上。鎖定時照常記錄。", alNote2: "鎖住的是軟體介面，不會加密電腦裡的檔案。", alSet: "設定 PIN 或密碼", alPin: "PIN", alPwKind: "密碼", alNewPin: "新 PIN（4–12 位數字）", alNewPw: "新密碼（至少 6 個字元）", alAgain: "再輸入一次", alMismatch: "兩次輸入不一樣。", alBadPin: "請用 4–12 位數字，不能全部相同。", alBadPw: "至少 6 個字元。", alOn: "已開啟 · {0}", alChange: "更改", alOff: "關閉", alCur: "目前 PIN 或密碼",
     themeT: "外觀", themeNote: "淺色或深色。選「跟隨 Windows」時，會隨 Windows 的設定一起變。", thSys: "跟隨 Windows", thLight: "淺色", thDark: "深色",
@@ -1656,7 +1687,7 @@ function renderChat(pending, typeLast) {
   const needSignIn = me && !me.signed_in && !me.own_key;
   const list = chatList.map(c => `<div class="chi${c.id === chatId ? " on" : ""}${unseen[c.id] ? " fresh" : ""}" data-id="${esc(c.id)}"><button class="cht" data-open="${esc(c.id)}">
       <b class="ellip">${esc(c.title || "…")}</b><span>${asking[c.id] || c.busy ? `${t("answering")}<i class="dots"></i>` : fmt(c.updated)}</span></button>
-      <button class="ic" data-del="${esc(c.id)}" title="${t("del")}" aria-label="${t("del")}">×</button></div>`).join("");
+      <button class="ic chmore" data-menu="${esc(c.id)}" title="${t("chMenu")}" aria-label="${t("chMenu")}" aria-haspopup="menu">⋯</button></div>`).join("");
   const turns = thread.map(turnHtml).join("");
   $("main").innerHTML = `<div class="chatpage">
     <aside class="chatlist"><button class="btn dark" id="cNew" style="width:100%">+ ${t("newChat")}</button>
@@ -1678,12 +1709,7 @@ function renderChat(pending, typeLast) {
   showAttached();
   $("cNew").onclick = () => { stopSpeaking(); newChat(); renderChat(); $("cIn").focus(); };
   document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { stopSpeaking(); showChats(b.dataset.open).catch(showErr); });
-  document.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
-    const r = await api("/api/chats/delete", { id: b.dataset.del }).catch(() => null);
-    if (r) chatList = r.chats;
-    if (b.dataset.del === chatId) newChat();
-    renderChat();
-  });
+  document.querySelectorAll("[data-menu]").forEach(b => b.onclick = (e) => { e.stopPropagation(); chatMenu(b); });
   const box = $("cIn");
   const grow = () => { box.style.height = "auto"; box.style.height = Math.min(180, box.scrollHeight) + "px"; };
   box.oninput = grow;
@@ -3454,7 +3480,7 @@ $("vPrev").onclick = () => cur && cur.prev && openViewer(cur.prev);
 $("vNext").onclick = () => cur && cur.next && openViewer(cur.next);
 $("vText").onclick = () => { $("vBody").classList.toggle("text"); $("vText").classList.toggle("on"); };
 document.addEventListener("keydown", (e) => {
-  if (!cur) return;
+  if (!cur || $("modal").classList.contains("on")) return;
   if (e.key === "Escape") closeViewer();
   if (e.key === "ArrowLeft" && cur.prev) openViewer(cur.prev);
   if (e.key === "ArrowRight" && cur.next) openViewer(cur.next);
@@ -3472,8 +3498,8 @@ function confirmBox(title, body, okLabel, word) {
         <input id="cbWord" autocomplete="off" style="width:100%;box-sizing:border-box;margin:4px 0 12px;padding:8px 10px;font:inherit;border:1.5px solid var(--edge);border-radius:8px;background:var(--panel);color:var(--ink)">` : ""}
       <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" id="cbNo">${t("cancel")}</button>
         <button class="btn danger" id="cbYes" ${word ? "disabled" : ""}>${esc(okLabel)}</button></div>`;
-    $("modal").classList.add("on");
-    const end = (v) => { $("modal").classList.remove("on"); done(v); };
+    $("modal").classList.add("on", "top");
+    const end = (v) => { $("modal").classList.remove("on", "top"); done(v); };
     $("cbNo").onclick = () => end(false);
     $("cbYes").onclick = () => end(true);
     if (word) { $("cbWord").oninput = () => { $("cbYes").disabled = $("cbWord").value.trim().toLowerCase() !== word.toLowerCase(); }; $("cbWord").focus(); }
@@ -3486,79 +3512,274 @@ function redrawPage() {
   if (page === "gallery" && gal.day) return showGallery(gal.day).catch(showErr);
   const b = document.querySelector("#mainNav button.on"); if (b) b.click();
 }
-// delete screens: {ids} | {start, end} | {all}; asks first with how many
-async function forgetAsk(what, word) {
+// deleting asks who you are, every time: the app-lock PIN (or Windows Hello) + typing "I confirm".
+// Resolves a one-time ticket from the server, or null.
+async function confirmDelete(n) {
+  const L = await api("/api/lock").catch(() => ({ on: false }));
+  const word = t("cdWord");
+  const field = (id, label, type) => `<label class="small" for="${id}" style="display:block;margin-top:10px">${esc(label)}</label>
+    <input id="${id}" type="${type}" autocomplete="off" spellcheck="false" class="cdin">`;
+  return new Promise((done) => {
+    $("modalBody").innerHTML = `<form id="cdForm"><h1 style="font-size:19px;margin:0 0 8px">${esc(t("cdT", n.toLocaleString()))}</h1>
+      <p class="meta" style="margin:0">${esc(t("dlConfirm"))}</p>
+      ${L.on ? field("cdPin", t("cdPin"), "password") : `<p class="small" style="margin:10px 0 0;color:var(--muted)">${esc(t("cdHello"))}</p>`}
+      ${field("cdWord", t("dlType", word), "text")}
+      <div class="small" id="cdMsg" style="min-height:1.3em;margin:8px 0;color:var(--err,#C0392B)" role="status"></div>
+      <div class="row" style="justify-content:flex-end;gap:8px"><button type="button" class="btn" id="cdNo">${t("cancel")}</button>
+        <button class="btn danger" id="cdYes" disabled>${t("vDel")}</button></div></form>`;
+    $("modal").classList.add("on", "top");
+    const end = (v) => { $("modal").classList.remove("on", "top"); done(v); };
+    const ready = () => { $("cdYes").disabled = $("cdWord").value.trim().toLowerCase() !== word.toLowerCase() || (L.on && !$("cdPin").value); };
+    $("cdWord").oninput = ready; if (L.on) $("cdPin").oninput = ready;
+    $("cdNo").onclick = () => end(null);
+    (L.on ? $("cdPin") : $("cdWord")).focus();
+    $("cdForm").onsubmit = async (e) => {
+      e.preventDefault(); if ($("cdYes").disabled) return;
+      $("cdYes").disabled = true; $("cdMsg").style.color = "var(--muted)"; $("cdMsg").textContent = t("cdWait");
+      const r = await api("/api/forget/ticket", { secret: L.on ? $("cdPin").value : "" }).catch(() => ({ error: "x" }));
+      $("cdMsg").style.color = "";
+      if (r.ticket) return end(r.ticket);
+      $("cdMsg").textContent = r.error === "wrong" ? (r.left ? t("lockWrong", r.left) : t("lockWrong0"))
+        : r.error === "wait" ? lockErr(r) : r.error === "cancelled" || r.error === "failed" ? t("cdCancel") : t("tryLater");
+      if (L.on) { $("cdPin").value = ""; $("cdPin").focus(); }
+      ready();
+    };
+  });
+}
+// delete screens: {ids} | {ranges} | {start, end} | {all}; counts first, then asks who you are
+async function forgetAsk(what) {
   const n = await api("/api/forget", { ...what, preview: true }).catch(() => null);
   if (!n) return false;
-  if (!n.screens && !what.all) { toastMsg(t("dlNone")); return false; }
-  const ok = await confirmBox(what.all ? t("dlAll") : t("dlConfirmT", n.screens.toLocaleString()), what.all ? t("dlAllNote") + " " + t("dlConfirm") : t("dlConfirm"), t("vDel"), word);
-  if (!ok) return false;
-  const r = await api("/api/forget", what).catch(() => null);
+  if (!n.screens) { toastMsg(t("dlNone")); return false; }
+  const ticket = await confirmDelete(n.screens);
+  if (!ticket) return false;
+  const r = await api("/api/forget", { ...what, ticket }).catch(() => null);
   if (!r) return false;
   toastMsg(t("dlDone", r.deleted.toLocaleString()));
   return true;
 }
 
-// ---- the viewer: delete this one (click twice) ----
+// ---- choosing many things at once (12-09): click, hold-and-drag across, Shift+click, a whole
+// hour, everything. While choosing, 🔍 opens one to look closer. Used by the gallery and timeline.
+let picker = null;
+function startPicking(o) {   // o: {sel, key(el), group: {head, items(head)}, onDelete(keys), peekId(el)}
+  stopPicking();
+  const P = picker = { ...o, keys: new Set(), last: -1, drag: null };
+  document.body.classList.add("picking");
+  const items = () => [...document.querySelectorAll(P.sel)];
+  P.items = items;
+  const bar = document.createElement("div"); bar.id = "pickBar"; document.body.appendChild(bar);
+  P.paint = () => {
+    for (const el of items()) {
+      el.classList.toggle("picked", P.keys.has(P.key(el)));
+      if (P.peekId && !el.querySelector(".peek")) {
+        el.insertAdjacentHTML("beforeend", `<button type="button" class="peek" title="${t("peek")}" aria-label="${t("peek")}">🔍</button>`);
+      }
+    }
+    if (P.group) document.querySelectorAll(P.group.head).forEach(h => {
+      if (!h.querySelector(".pickgrp")) h.insertAdjacentHTML("beforeend", `<button type="button" class="auth-link pickgrp">${t("gSelHour")}</button>`);
+    });
+    bar.innerHTML = `<div class="pbtop"><b>${t("pickN", P.keys.size)}</b>
+      <button class="btn" id="pkAll">${t("gSelAll")}</button><button class="btn" id="pkNo" ${P.keys.size ? "" : "disabled"}>${t("pickNone")}</button>
+      <button class="btn danger" id="pkDel" ${P.keys.size ? "" : "disabled"}>🗑 ${t("vDel")}${P.keys.size ? ` (${P.keys.size})` : ""}</button>
+      <button class="btn dark" id="pkDone">${t("pickDone")}</button></div><div class="pbhint">${t("pickHint")}</div>`;
+    $("pkAll").onclick = () => { items().forEach(el => P.keys.add(P.key(el))); P.paint(); };
+    $("pkNo").onclick = () => { P.keys.clear(); P.paint(); };
+    $("pkDone").onclick = stopPicking;
+    $("pkDel").onclick = async () => { if (await P.onDelete([...P.keys])) stopPicking(); };
+    vPickLabel();
+  };
+  P.paint();
+}
+function stopPicking() {
+  if (!picker) return;
+  const P = picker; picker = null;
+  document.body.classList.remove("picking");
+  if ($("pickBar")) $("pickBar").remove();
+  for (const el of document.querySelectorAll(".picked")) el.classList.remove("picked");
+  document.querySelectorAll(".peek, .pickgrp").forEach(x => x.remove());
+  if (P.onStop) P.onStop();
+  vPickLabel();
+}
+(() => {   // the mouse: one handler for everything that can be picked
+  const range = (a, b, on) => {
+    const P = picker, all = P.items();
+    P.keys = new Set(P.drag ? P.drag.snap : P.keys);
+    for (let i = Math.min(a, b); i <= Math.max(a, b); i++) if (all[i]) on ? P.keys.add(P.key(all[i])) : P.keys.delete(P.key(all[i]));
+    P.paint();
+  };
+  let scrollTimer = null, lastY = 0, lastX = 0;
+  const under = () => { const el = document.elementFromPoint(lastX, lastY); return el && el.closest(picker.sel); };
+  const follow = () => {
+    if (!picker || !picker.drag) return;
+    const el = under(); if (el) { const i = picker.items().indexOf(el); if (i >= 0 && i !== picker.drag.at) { picker.drag.at = i; picker.drag.moved = true; range(picker.drag.from, i, picker.drag.on); } }
+  };
+  document.addEventListener("pointerdown", (e) => {
+    if (!picker || e.button !== 0) return;
+    const grp = e.target.closest(".pickgrp");
+    if (grp) {                                     // "select this hour"
+      e.preventDefault();
+      const els = picker.group.items(grp.closest(picker.group.head));
+      const on = !els.every(el => picker.keys.has(picker.key(el)));
+      els.forEach(el => on ? picker.keys.add(picker.key(el)) : picker.keys.delete(picker.key(el)));
+      picker.paint(); return;
+    }
+    if (e.target.closest(".peek")) return;
+    const el = e.target.closest(picker.sel); if (!el) return;
+    e.preventDefault();
+    const i = picker.items().indexOf(el);
+    if (e.shiftKey && picker.last >= 0) { picker.drag = null; range(picker.last, i, true); picker.last = i; return; }
+    picker.drag = { from: i, at: i, on: !picker.keys.has(picker.key(el)), snap: new Set(picker.keys), moved: false };
+    lastX = e.clientX; lastY = e.clientY;
+    range(i, i, picker.drag.on);
+    clearInterval(scrollTimer);
+    scrollTimer = setInterval(() => {            // near the top or bottom edge: scroll while choosing
+      if (!picker || !picker.drag) return clearInterval(scrollTimer);
+      const edge = 70, v = lastY < edge ? -(edge - lastY) : lastY > innerHeight - edge ? lastY - (innerHeight - edge) : 0;
+      if (v) { scrollBy(0, v / 2); follow(); }
+    }, 30);
+  });
+  document.addEventListener("pointermove", (e) => { if (!picker || !picker.drag) return; lastX = e.clientX; lastY = e.clientY; follow(); });
+  document.addEventListener("pointerup", () => {
+    if (!picker || !picker.drag) return;
+    picker.last = picker.drag.at; picker.drag = null; clearInterval(scrollTimer); picker.paint();
+  });
+  document.addEventListener("click", (e) => {     // while choosing, a click picks instead of opening
+    if (!picker) return;
+    const pk = e.target.closest(".peek");
+    if (pk) { e.preventDefault(); e.stopPropagation(); const id = picker.peekId(pk.closest(picker.sel)); if (id) openViewer(id); return; }
+    if (e.target.closest(picker.sel) || e.target.closest(".pickgrp")) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+  document.addEventListener("keydown", (e) => {
+    if (!picker || cur || $("modal").classList.contains("on")) return;
+    if (e.key === "Escape") stopPicking();
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && !e.target.closest("input, textarea")) { e.preventDefault(); $("pkAll").click(); }
+  }, true);                                       // before the viewer's own Esc (which closes it first)
+})();
+
+// ---- the viewer: delete this one (asks who you are); while choosing, ☐ Select picks this one ----
 (() => {
-  const b = document.createElement("button");
-  b.id = "vDel"; b.className = "vbtn vdel";
-  $("vPrev").before(b);
-  let armed = null;
-  const reset = () => { clearTimeout(armed); armed = null; b.classList.remove("armed"); b.textContent = "🗑 " + t("vDel"); };
+  const b = document.createElement("button"); b.id = "vDel"; b.className = "vbtn vdel";
+  const s = document.createElement("button"); s.id = "vPick"; s.className = "vbtn vpick";
+  $("vPrev").before(s, b);
+  const label = () => { b.textContent = "🗑 " + t("vDel"); };
+  label(); window.addEventListener("langchange", label);
   b.onclick = async () => {
     if (!cur) return;
-    if (!armed) { b.classList.add("armed"); b.textContent = t("vDelSure"); armed = setTimeout(reset, 4000); return; }
-    reset();
     const gone = cur, nextId = cur.next || cur.prev;
-    const r = await api("/api/forget", { ids: [gone.id] }).catch(() => null);
-    if (!r) return;
-    toastMsg(t("dlDone", 1));
+    if (!(await forgetAsk({ ids: [gone.id] }))) return;
+    if (picker) picker.keys.delete(String(gone.id));
     if (nextId) openViewer(nextId); else closeViewer();
     redrawPage();
   };
-  const label = () => { if (!armed) reset(); };
-  label(); window.addEventListener("langchange", label);
-  new MutationObserver(label).observe($("viewer"), { attributes: true, attributeFilter: ["class"] });
+  s.onclick = () => {
+    if (!cur || !picker || !picker.byId) return;
+    const k = String(cur.id);
+    picker.keys.has(k) ? picker.keys.delete(k) : picker.keys.add(k);
+    picker.paint();
+  };
 })();
+function vPickLabel() {
+  const s = $("vPick"); if (!s) return;
+  s.style.display = picker && picker.byId && cur ? "" : "none";
+  if (cur && picker) { const on = picker.keys.has(String(cur.id)); s.textContent = t(on ? "vPickOn" : "vPickOff"); s.classList.toggle("on", on); }
+}
+const _openViewer = openViewer;
+openViewer = async function (id) { const r = await _openViewer(id); vPickLabel(); return r; };
 document.addEventListener("keydown", (e) => {
-  if (cur && e.key === "Delete" && !e.target.closest("input, textarea")) { e.preventDefault(); $("vDel").click(); }
+  if (!cur || $("modal").classList.contains("on") || e.target.closest("input, textarea")) return;
+  if (e.key === "Delete") { e.preventDefault(); $("vDel").click(); }
+  if (e.key === " " && picker && picker.byId) { e.preventDefault(); $("vPick").click(); }
 });
 
-// ---- the gallery: Select -> pick several (or a whole hour) -> Delete ----
-const gsel = { on: false, ids: new Set() };
-function gallerySelectBar() {
+// ---- the gallery: 🗑 Delete -> choose (click / drag / an hour / all) -> Delete ----
+function galleryDeleteButton() {
   const head = document.querySelector("#main .head .row"); if (!head || !gal.data || !gal.data.shots.length) return;
-  if (!$("gSel")) head.insertAdjacentHTML("afterbegin", `<button class="btn" id="gSel"></button>`);
-  $("gSel").textContent = gsel.on ? t("cancel") : t("gSelect");
-  $("gSel").onclick = () => { gsel.on = !gsel.on; gsel.ids.clear(); renderGallery(); };
-  document.body.classList.toggle("gselecting", gsel.on);
-  let bar = $("gBar");
-  if (!gsel.on) { if (bar) bar.remove(); return; }
-  if (!bar) { bar = document.createElement("div"); bar.id = "gBar"; document.body.appendChild(bar); }
-  const shown = [...document.querySelectorAll(".gtile")].map(x => +x.dataset.id);
-  bar.innerHTML = `<b>${t("gSelN", gsel.ids.size)}</b><button class="btn" id="gAll">${t("gSelAll")}</button>
-    <button class="btn danger" id="gDel" ${gsel.ids.size ? "" : "disabled"}>${t("gDelSel")}</button>`;
-  $("gAll").onclick = () => { const all = shown.every(i => gsel.ids.has(i)); shown.forEach(i => all ? gsel.ids.delete(i) : gsel.ids.add(i)); paintSel(); };
-  $("gDel").onclick = async () => { if (await forgetAsk({ ids: [...gsel.ids] })) { gsel.on = false; gsel.ids.clear(); showGallery(gal.day).catch(showErr); } };
-  document.querySelectorAll(".ghour").forEach(h => {
-    if (h.querySelector(".gsh")) return;
-    h.insertAdjacentHTML("beforeend", `<button class="auth-link gsh">${t("gSelHour")}</button>`);
-    h.querySelector(".gsh").onclick = () => { const ids = [...h.nextElementSibling.querySelectorAll(".gtile")].map(x => +x.dataset.id);
-      const all = ids.every(i => gsel.ids.has(i)); ids.forEach(i => all ? gsel.ids.delete(i) : gsel.ids.add(i)); paintSel(); };
+  if ($("gDelMode")) return;
+  head.insertAdjacentHTML("afterbegin", `<button class="btn" id="gDelMode">🗑 ${t("vDel")}</button>`);
+  $("gDelMode").onclick = () => picker ? stopPicking() : startPicking({
+    sel: ".gtile", byId: true, key: (el) => String(el.dataset.id), peekId: (el) => +el.dataset.id,
+    group: { head: ".ghour", items: (h) => [...h.nextElementSibling.querySelectorAll(".gtile")] },
+    onDelete: async (keys) => { if (!(await forgetAsk({ ids: keys.map(Number) }))) return false; showGallery(gal.day).catch(showErr); return true; },
   });
-  document.querySelectorAll(".gtile").forEach(b => b.onclick = () => { const i = +b.dataset.id; gsel.ids.has(i) ? gsel.ids.delete(i) : gsel.ids.add(i); paintSel(); });
-  paintSel(true);
-}
-function paintSel(quiet) {
-  document.querySelectorAll(".gtile").forEach(b => b.classList.toggle("picked", gsel.ids.has(+b.dataset.id)));
-  if (!quiet) gallerySelectBar();
-  else if ($("gBar")) { $("gBar").querySelector("b").textContent = t("gSelN", gsel.ids.size); $("gDel").disabled = !gsel.ids.size; }
 }
 const _renderGallery = renderGallery;
-renderGallery = function () { _renderGallery(); gallerySelectBar(); };
+renderGallery = function () { const keep = picker && picker.sel === ".gtile" ? picker : null; _renderGallery(); galleryDeleteButton(); if (keep) picker.paint(); };
+
+// ---- the timeline: 🗑 Delete -> choose stretches (click / drag / an hour / all) -> Delete ----
+const _showDay = showDay;
+showDay = async function (d, at) {
+  stopPicking();
+  await _showDay(d, at);
+  if (!document.querySelector(".sess")) return;
+  document.querySelector(".daybar").insertAdjacentHTML("beforeend", `<button class="btn" id="dDelMode" style="margin-left:auto">🗑 ${t("vDel")}</button>`);
+  $("dDelMode").onclick = () => picker ? stopPicking() : startPicking({
+    sel: ".sess", key: (el) => `${el.dataset.ts}-${el.dataset.end}`, peekId: (el) => +el.dataset.id,
+    group: { head: ".hour", items: (h) => { const out = []; let n = h.nextElementSibling; while (n && n.classList.contains("sess")) { out.push(n); n = n.nextElementSibling; } return out; } },
+    onDelete: async (keys) => {
+      const ranges = keys.map(k => { const [a, b] = k.split("-").map(Number); return [a, b + 1]; });
+      if (!(await forgetAsk({ ranges }))) return false;
+      showDay(currentDay).catch(showErr); return true;
+    },
+  });
+};
 const _setPage = setPage;
-setPage = function (p) { if (p !== "gallery" && gsel.on) { gsel.on = false; gsel.ids.clear(); if ($("gBar")) $("gBar").remove(); document.body.classList.remove("gselecting"); } return _setPage(p); };
+setPage = function (p) { stopPicking(); return _setPage(p); };
+
+// ---- a chat's ⋯ menu (12-09): rename, copy as text, save as a file, delete ----
+async function chatText(id) {
+  const c = id === chatId ? { title: (chatList.find(x => x.id === id) || {}).title, turns: thread } : await api(`/api/chat?id=${encodeURIComponent(id)}`);
+  const title = c.title || (chatList.find(x => x.id === id) || {}).title || "DeskMemory";
+  return { title, text: `# ${title}\n\n` + (c.turns || []).filter(x => !x.pending).map(x =>
+    `**${t("chYou")}:** ${x.q}\n\n**DeskMemory:** ${clean(x.answer || friendly(x.error || "", "ask"))}`).join("\n\n---\n\n") + "\n" };
+}
+function chatMenu(btn) {
+  closeChatMenu();
+  const id = btn.dataset.menu, row = btn.closest(".chi");
+  const m = document.createElement("div");
+  m.id = "chMenuBox"; m.setAttribute("role", "menu");
+  m.innerHTML = [["ren", "✎", "chRename"], ["copy", "⧉", "chCopy"], ["save", "⤓", "chSave"], ["del", "🗑", "vDel"]]
+    .map(([k, ic, lab]) => `<button role="menuitem" data-k="${k}" class="${k === "del" ? "bad" : ""}"><span>${ic}</span>${t(lab)}</button>`).join("");
+  document.body.appendChild(m);
+  const r = btn.getBoundingClientRect(), z = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+  m.style.left = Math.min(r.left / z, innerWidth / z - 200) + "px"; m.style.top = (r.bottom / z + 4) + "px";
+  m.querySelector("button").focus();
+  m.onkeydown = (e) => { if (e.key === "Escape") closeChatMenu(); };
+  m.onclick = async (e) => {
+    const k = e.target.closest("button") && e.target.closest("button").dataset.k; if (!k) return;
+    closeChatMenu();
+    if (k === "ren") return renameChat(row, id);
+    if (k === "copy") { const x = await chatText(id); await navigator.clipboard.writeText(x.text).catch(() => {}); return toastMsg(t("chCopied")); }
+    if (k === "save") { const x = await chatText(id); const r2 = await api("/api/export", { name: x.title, text: x.text }).catch(() => null); if (r2) toastMsg(t("chSaved", r2.path)); return; }
+    if (k === "del") {
+      const title = (chatList.find(x => x.id === id) || {}).title || "…";
+      if (!(await confirmBox(t("chDelT", title), t("chDelNote"), t("vDel")))) return;
+      const r3 = await api("/api/chats/delete", { id }).catch(() => null);
+      if (r3) chatList = r3.chats;
+      if (id === chatId) newChat();
+      renderChat();
+    }
+  };
+  setTimeout(() => document.addEventListener("pointerdown", outside), 0);
+}
+function outside(e) { if (!e.target.closest("#chMenuBox")) closeChatMenu(); }
+function closeChatMenu() { if ($("chMenuBox")) $("chMenuBox").remove(); document.removeEventListener("pointerdown", outside); }
+function renameChat(row, id) {
+  const b = row.querySelector(".cht b"); if (!b) return;
+  const old = (chatList.find(x => x.id === id) || {}).title || "";
+  b.outerHTML = `<input class="chren" value="${esc(old)}" maxlength="80" aria-label="${t("chRename")}">`;
+  const inp = row.querySelector(".chren"); inp.focus(); inp.select();
+  let done = false;
+  const save = async (keep) => {
+    if (done) return; done = true;
+    const v = inp.value.trim();
+    if (keep && v && v !== old) { const r = await api("/api/chats/rename", { id, title: v }).catch(() => null); if (r) chatList = r.chats; }
+    renderChat();
+  };
+  inp.onclick = (e) => e.stopPropagation();
+  inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); save(true); } if (e.key === "Escape") save(false); };
+  inp.onblur = () => save(true);
+}
 
 // ---- Settings > Privacy: never record these apps / title words / websites / folders ----
 let privCache = null;
@@ -3579,9 +3800,11 @@ async function showPrivacy(note) {
   const add = async (kind, value) => {
     value = String(value || "").trim(); if (!value) return;
     const c = await api("/api/privacy", { op: "count", kind, value }).catch(() => ({ past: 0 }));
-    let purge = false;
-    if (c.past) purge = await confirmBox(t("pvPast", c.past.toLocaleString()), t("dlConfirm"), t("pvPastYes"));
-    const r = await api("/api/privacy", { op: "add", kind, value, purge }).catch(e => ({ error: e.message }));
+    let purge = false, ticket;
+    if (c.past && await confirmBox(t("pvPast", c.past.toLocaleString()), t("dlConfirm"), t("pvPastYes"))) {
+      ticket = await confirmDelete(c.past); purge = !!ticket;
+    }
+    const r = await api("/api/privacy", { op: "add", kind, value, purge, ticket }).catch(e => ({ error: e.message }));
     if (r.error) return;
     privCache = r; showPrivacy(r.deleted ? t("pvAddedDel", r.deleted.toLocaleString()) : t("pvAdded"));
   };
@@ -3626,7 +3849,7 @@ function showDelete() {
   $("dlD").onsubmit = (e) => { e.preventDefault();
     const a = new Date($("dlD1").value + "T00:00:00"), b = new Date($("dlD2").value + "T00:00:00"); b.setDate(b.getDate() + 1);
     go(a / 1000, b / 1000); };
-  $("dlAllB").onclick = () => forgetAsk({ all: true }, t("dlWord"));
+  $("dlAllB").onclick = () => forgetAsk({ all: true });
 }
 
 // ---- Settings > Account: delete account ----

@@ -4,8 +4,17 @@ from deskmemory.web import Api, page_html
 from test_web import T0, data  # noqa: F401  (fixture)
 
 
-def api_of(tmp_path):
-    return Api(Store(tmp_path / "screenmemory.db", threads=True), tmp_path)
+def api_of(tmp_path, verify="ok"):
+    a = Api(Store(tmp_path / "screenmemory.db", threads=True), tmp_path)
+    a.verify = lambda: verify
+    real = a.forget
+
+    def forget(body, ticket_ok=False):                 # tests: fetch a ticket like the page does
+        if not body.get("preview") and not ticket_ok and "ticket" not in body:
+            body = {**body, "ticket": a.delete_ticket({})["ticket"]}
+        return real(body, ticket_ok)
+    a.forget = forget
+    return a
 
 
 def test_delete_one_screen_removes_picture_and_text(data):
@@ -49,7 +58,8 @@ def test_exclude_an_app_and_delete_its_past(data):
     p = api.privacy()
     assert {x["app"] for x in p["seen"]} >= {"excel.exe", "chrome.exe"} or p["seen"] == []
     assert api.set_privacy({"op": "count", "kind": "app", "value": "EXCEL"})["past"] == 2
-    r = api.set_privacy({"op": "add", "kind": "app", "value": "EXCEL", "purge": True})
+    r = api.set_privacy({"op": "add", "kind": "app", "value": "EXCEL", "purge": True,
+                         "ticket": api.delete_ticket({})["ticket"]})
     assert r["apps"] == ["EXCEL.exe"] and r["deleted"] == 2
     assert not api.search("CMAU1234567")["hits"]
     api.set_privacy({"op": "add", "kind": "site", "value": "https://www.chase.com/login"})
@@ -62,3 +72,36 @@ def test_font_size_reaches_the_page_before_it_draws(tmp_path):
     assert api.set_settings({"font": "xl"})["font"] == "xl"
     assert b'data-font="xl"' in page_html(tmp_path)
     assert api.set_settings({"font": "huge"})["font"] == "xl"
+
+
+def test_deleting_needs_the_pin_or_windows_each_time(data):
+    import pytest
+    tmp_path, (a, b, c) = data
+    api = api_of(tmp_path, verify="cancelled")
+    real = Api.forget.__get__(api)
+    with pytest.raises(PermissionError):
+        real({"ids": [a]})                                   # no ticket
+    assert api.delete_ticket({})["error"] == "cancelled"     # Windows said no
+    api.verify = lambda: "ok"
+    tk = api.delete_ticket({})["ticket"]
+    real({"ids": [a], "ticket": tk})
+    with pytest.raises(PermissionError):
+        real({"ids": [b], "ticket": tk})                     # one ticket, one deletion
+    api.lock.setup("4821", "pin")                            # with an app lock: its PIN
+    assert api.delete_ticket({"secret": "0000"})["error"] == "wrong"
+    tk = api.delete_ticket({"secret": "4821"})
+    assert tk["how"] == "lock"
+    assert real({"ranges": [[T0 - 10, T0 + 30], [T0 + 30, T0 + 10 ** 6]], "ticket": tk["ticket"]})["deleted"] == 2
+
+
+def test_chat_rename_and_export(tmp_path, monkeypatch):
+    api = api_of(tmp_path)
+    with api.store.lock, api.store.conn:
+        api.store.conn.execute("INSERT INTO chats (id, title, updated, turns) VALUES ('c1', 'old', 1, '[]')")
+    assert api.chat_rename({"id": "c1", "title": "  Q4   report "})["chats"][0]["title"] == "Q4 report"
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    (tmp_path / "Downloads").mkdir()
+    p1 = api.export_text({"name": "Q4: report?", "text": "hi"})["path"]
+    p2 = api.export_text({"name": "Q4: report?", "text": "hi"})["path"]
+    assert p1.endswith("Q4 report.md")
+    assert p1 != p2 and open(p2, encoding="utf-8").read() == "hi"
