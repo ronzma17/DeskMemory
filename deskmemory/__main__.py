@@ -845,7 +845,7 @@ def ask_cmd(cfg: Config, store, question: str) -> int:
     return 0
 
 
-def google_login(cfg: Config, url: str, drive: bool = False) -> bool:
+def google_login(cfg: Config, url: str, drive: bool = False, progress=None) -> bool:
     """Sign in with Google: the browser opens, you pick your account, done. Saves the
     relay token (questions) and the Google refresh token (Drive backups), both DPAPI."""
     from . import ask, cloud
@@ -855,7 +855,7 @@ def google_login(cfg: Config, url: str, drive: bool = False) -> bool:
     print("Opening Google sign-in in your browser. Shared with DeskMemory: your email address"
           + (", and the hidden backup folder in your Drive (to bring your backup back)." if drive else " only."))
     try:
-        r = login_to_relay(url, scopes=DRIVE_SCOPES if drive else SCOPES) if drive else login_to_relay(url)
+        r = login_to_relay(url, scopes=DRIVE_SCOPES if drive else SCOPES, progress=progress)
         info = ask.RelayProvider(url, r["token"]).me()
     except (LoginError, ask.ProviderError) as e:
         print(e)

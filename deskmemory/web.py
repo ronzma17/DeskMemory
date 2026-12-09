@@ -446,7 +446,13 @@ class Api:
         from .config import DEFAULT_RELAY
         from .privacy import save_settings
         url = self._settings().ai_relay_url or DEFAULT_RELAY
-        self.login_state = {"running": True, "error": ""}
+        # stage (12-09), so the page can say what's happening: opening the browser ->
+        # "pick your account in the browser" -> "signed in, getting things ready"
+        self.login_state = {"running": True, "error": "", "stage": "opening"}
+
+        def stage(s: str) -> None:
+            self.login_state = {**self.login_state, "stage": s}
+            self._me = None
 
         def run() -> None:
             import contextlib
@@ -454,7 +460,7 @@ class Api:
             out = io.StringIO()
             try:
                 with contextlib.redirect_stdout(out):
-                    ok = google_login(Config(data_dir=self.data_dir), url)
+                    ok = google_login(Config(data_dir=self.data_dir), url, progress=stage)
                 if ok:
                     s = self._settings()
                     s.ai_enabled = True          # signing in from the page = wants Ask
@@ -1103,6 +1109,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(c) if c else self._json({"error": "not found"}, 404)
                 if url.path == "/api/problems":
                     return self._json(api.problem_list())
+                if url.path == "/api/login/status":          # cheap: the page asks often while you sign in
+                    return self._json(dict(api.login_state))
                 if url.path == "/api/me":
                     return self._json(api.me())
                 if url.path == "/api/settings":

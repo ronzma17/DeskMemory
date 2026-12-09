@@ -129,7 +129,7 @@ def google_id_token(client_id: str, client_secret: str, open_browser=webbrowser.
 
 
 def google_tokens(client_id: str, client_secret: str, scopes=SCOPES,
-                  open_browser=webbrowser.open) -> dict:
+                  open_browser=webbrowser.open, progress=None) -> dict:
     """Google's answer: id_token (who you are), and with drive.appdata an access_token
     (1 hour) plus a refresh_token (long-lived: lets backups run without signing in
     again; stored with DPAPI like every other secret here)."""
@@ -155,9 +155,13 @@ def google_tokens(client_id: str, client_secret: str, scopes=SCOPES,
         # offline + consent: Google only hands out a refresh token when asked like this
         "access_type": "offline", "prompt": "consent select_account"})
     open_browser(url)
+    if progress:
+        progress("browser")              # the app says: pick your account in the browser
     t.join()
     if "error" in code_box:
         raise LoginError(code_box["error"])
+    if progress:
+        progress("finishing")            # back from Google: a few seconds of talking to servers
     tok = _json(TOKEN_URL, {"code": code_box["code"], "client_id": client_id,
                             "client_secret": client_secret, "redirect_uri": redirect,
                             "grant_type": "authorization_code", "code_verifier": verifier})
@@ -189,7 +193,7 @@ def drive_consent(client_id: str, client_secret: str, open_browser=webbrowser.op
     return tok["refresh_token"]
 
 
-def login_to_relay(relay_url: str, open_browser=webbrowser.open, scopes=SCOPES) -> dict:
+def login_to_relay(relay_url: str, open_browser=webbrowser.open, scopes=SCOPES, progress=None) -> dict:
     """The whole sign-in. Returns the relay's {"token", "user"} plus what's needed for
     Drive backups later: refresh_token, client_id, client_secret."""
     relay_url = relay_url.rstrip("/")
@@ -197,7 +201,7 @@ def login_to_relay(relay_url: str, open_browser=webbrowser.open, scopes=SCOPES) 
     if not cfg.get("google_client_id"):
         raise LoginError("this server doesn't offer Google sign-in")
     cid, csec = cfg["google_client_id"], cfg.get("google_client_secret", "")
-    google = google_tokens(cid, csec, scopes, open_browser)
+    google = google_tokens(cid, csec, scopes, open_browser, progress)
     id_token = google["id_token"]
     req = urllib.request.Request(f"{relay_url}/v1/login/google",
                                  data=json.dumps({"id_token": id_token}).encode(),
