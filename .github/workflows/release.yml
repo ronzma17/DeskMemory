@@ -1,0 +1,47 @@
+# Build and publish a release when you push a version tag (12-08):
+#   git tag v0.3.0
+#   git push origin v0.3.0
+# A Windows machine on GitHub runs the tests, builds dist\DeskMemory\ with PyInstaller,
+# zips it, makes the Store package (.msix), and attaches both to a GitHub Release.
+# Then: download the .msix from the Release and upload it in Partner Center.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write            # to create the Release
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Version in the tag must match the code
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}".TrimStart("v")
+          $code = (Select-String deskmemory\__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+          if ($tag -ne $code) { throw "tag v$tag but deskmemory\__init__.py says $code" }
+      - name: Tests
+        shell: pwsh
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pytest -q
+      - name: Build
+        shell: pwsh
+        run: .\packaging\build.ps1
+      - name: Zip and MSIX
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_name }}".TrimStart("v")
+          Compress-Archive dist\DeskMemory "dist\DeskMemory-$v-windows-x64.zip"
+          .\packaging\msix\make_msix.ps1
+      - name: GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.zip
+            dist/*.msix
+          generate_release_notes: true
