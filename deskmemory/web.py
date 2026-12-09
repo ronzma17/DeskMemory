@@ -657,9 +657,18 @@ class Api:
         old = self.chat_get(chat) if chat else None
         turns = (old or {}).get("turns", [])
         history = [(x["q"], x["answer"]) for x in turns if x.get("answer")]
+        att_name = (attach or {}).get("name", "") if attach else ""
+        if chat:
+            # 12-09: the question is saved the moment you send it (the chat shows up in the list
+            # right away, "answering…"), so leaving the page and coming back never loses it
+            self._save_turn(chat, question, {"q": question, "att": att_name, "ts": time.time(), "pending": True})
         try:
             a = asker.ask(full, history=history)
-        except ProviderError as e:
+        except Exception as e:                       # ProviderError, or anything: never leave it "answering"
+            if chat:
+                self._finish_turn(chat, {"q": question, "att": att_name, "ts": time.time(), "error": str(e)})
+            if not isinstance(e, ProviderError):
+                raise
             return {"error": str(e)}
         with self.store.lock:
             src = []
@@ -674,9 +683,9 @@ class Api:
                "s": round(time.perf_counter() - t0, 1), "model": a.model,
                "points": getattr(asker.provider, "spent", None), "turn": len(turns) + 1}
         if chat:      # kept for the Chats page ("sent", the context shown once, is not kept)
-            turn = {"q": question, "att": (attach or {}).get("name", "") if attach else "", "ts": time.time(),
+            turn = {"q": question, "att": att_name, "ts": time.time(),
                     **{k: out[k] for k in ("answer", "sources", "steps", "s", "model", "points")}}
-            self._save_turn(chat, question, turn)
+            self._finish_turn(chat, turn)
         return out
 
     # ---- small things the page remembers (12-08): e.g. "the welcome was shown" -------------
@@ -810,18 +819,54 @@ class Api:
                                             (chat, question.strip()[:80], now, now,
                                              json.dumps(turns, ensure_ascii=False)))
 
+    PENDING_MAX = 300      # an "answering…" turn older than this: the app was closed while it waited
+
+    def _finish_turn(self, chat: str, turn: dict) -> None:
+        """Put the answer (or the error) in place of the newest "answering…" turn."""
+        with self.store.lock:
+            row = self.store.conn.execute("SELECT turns FROM chats WHERE id = ?", (chat,)).fetchone()
+            turns = json.loads(row[0]) if row else []
+            for i in range(len(turns) - 1, -1, -1):
+                if turns[i].get("pending") and turns[i].get("q") == turn.get("q"):
+                    turns[i] = turn
+                    break
+            else:
+                turns.append(turn)
+            with self.store.conn:
+                if row:
+                    self.store.conn.execute("UPDATE chats SET turns = ?, updated = ? WHERE id = ?",
+                                            (json.dumps(turns, ensure_ascii=False), time.time(), chat))
+                else:
+                    self.store.conn.execute("INSERT INTO chats VALUES (?, ?, ?, ?, ?)",
+                                            (chat, str(turn.get("q", "")).strip()[:80], time.time(), time.time(),
+                                             json.dumps(turns, ensure_ascii=False)))
+
+    def _settle(self, turns: list) -> list:
+        """An "answering…" turn left from a closed app can't finish any more: say so."""
+        now = time.time()
+        for x in turns:
+            if x.get("pending") and now - float(x.get("ts") or 0) > self.PENDING_MAX:
+                x.pop("pending", None)
+                x["error"] = "interrupted: DeskMemory was closed while answering"
+        return turns
+
     def chat_list(self) -> dict:
         with self.store.lock:
             rows = self.store.conn.execute(
                 "SELECT id, title, updated, turns FROM chats ORDER BY updated DESC LIMIT 300").fetchall()
-        return {"chats": [{"id": i, "title": t, "updated": u, "n": len(json.loads(x or "[]"))}
-                          for i, t, u, x in rows]}
+        out = []
+        for i, t, u, x in rows:
+            turns = self._settle(json.loads(x or "[]"))
+            out.append({"id": i, "title": t, "updated": u, "n": len(turns),
+                        "busy": any(y.get("pending") for y in turns)})      # still answering
+        return {"chats": out}
 
     def chat_get(self, chat: str) -> dict | None:
         with self.store.lock:
             row = self.store.conn.execute("SELECT id, title, updated, turns FROM chats WHERE id = ?",
                                           (chat,)).fetchone()
-        return {"id": row[0], "title": row[1], "updated": row[2], "turns": json.loads(row[3] or "[]")} if row else None
+        return {"id": row[0], "title": row[1], "updated": row[2],
+                "turns": self._settle(json.loads(row[3] or "[]"))} if row else None
 
     def chat_delete(self, body: dict) -> dict:
         with self.store.lock, self.store.conn:

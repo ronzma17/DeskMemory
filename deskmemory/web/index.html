@@ -173,6 +173,16 @@
   .newbie .nb-t { font-size: 18px; text-transform: none; letter-spacing: 0; color: var(--ink); margin: 2px 0 6px; }
   .newbie .nb-p { font-size: 15px; line-height: 1.6; }
   .newbie .nb-tip { margin-top: 12px; font-size: 13px; }
+  #nChats { position: relative; }
+  #nChats .nbusy { display: none; margin-left: auto; }
+  #nChats.busy .nbusy { display: inline-flex; } #nChats.busy .tier { display: none; }
+  #nChats .nbusy .dots { --tb: 1.05em; margin-left: 0; }
+  #nChats.hasans::after { content: ""; position: absolute; left: 22px; top: 8px; width: 8px; height: 8px; border-radius: 50%; background: #E0533D;
+    box-shadow: 0 0 0 2px var(--bg, #F6F3EC); }
+  #nChats.busy svg { animation: chatbob 1s ease-in-out infinite; }
+  @keyframes chatbob { 50% { transform: translateY(-2px); } }
+  .chi.fresh .cht b::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #E0533D; margin-right: 6px; vertical-align: 2px; }
+  .chi .cht span .dots { --tb: 1.1em; margin-left: .3em; }
   .bell:hover { transform: none; } .bell:hover svg { animation: honk .4s ease-in-out; }
   @keyframes honk { 30% { transform: rotate(-12deg) scale(1.1); } 70% { transform: rotate(8deg); } }
   #npanel { position: fixed; top: 62px; right: 18px; width: 360px; max-height: min(520px, 70vh); overflow: auto; z-index: 60;
@@ -970,7 +980,7 @@ applyTheme(document.documentElement.dataset.theme);
       <span data-t="gallery"></span></button>
     <button id="nChats">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>
-      <span data-t="chats"></span><i class="tier pro" aria-hidden="true">PRO</i></button>
+      <span data-t="chats"></span><i class="tier pro" aria-hidden="true">PRO</i><span class="nbusy" aria-hidden="true"><i class="dots"></i></span></button>
    </div>
    <div class="ngroup" id="setNav">
     <button id="sBack" class="back"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span data-t="back"></span></button>
@@ -1003,7 +1013,7 @@ applyTheme(document.documentElement.dataset.theme);
 // ---- language: every word on the page comes from here; t("key", a, b) fills {0} {1} ---------
 const I18N = {
   en: {
-    search: "Search", ask: "Ask", attach: "Attach", model: "Model", newChat: "New chat",
+    answering: "Answering", search: "Search", ask: "Ask", attach: "Attach", model: "Model", newChat: "New chat",
     today: "Today", week: "This week", timeline: "Timeline", settings: "Settings",
     signIn: "Sign in", signOut: "Sign out", signingIn: "Finish signing in in your browser…",
     qSearch: "Search anything you've seen: an order no., a name, a phrase…",
@@ -1066,7 +1076,7 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Free keeps recordi
     days: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
   },
   "zh-Hans": {
-    search: "搜索", ask: "问 AI", attach: "附件", model: "模型", newChat: "新对话",
+    answering: "正在回答", search: "搜索", ask: "问 AI", attach: "附件", model: "模型", newChat: "新对话",
     today: "今天", week: "这周", timeline: "时间线", settings: "设置",
     signIn: "登录", signOut: "退出登录", signingIn: "请在浏览器里完成登录……",
     qSearch: "搜你见过的任何东西：单号、人名、一句话……",
@@ -1129,7 +1139,7 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "免费版的录制、�
     days: ["周日", "周一", "周二", "周三", "周四", "周五", "周六"],
   },
   "zh-Hant": {
-    search: "搜尋", ask: "問 AI", attach: "附件", model: "模型", newChat: "新對話",
+    answering: "正在回答", search: "搜尋", ask: "問 AI", attach: "附件", model: "模型", newChat: "新對話",
     today: "今天", week: "這週", timeline: "時間軸", settings: "設定",
     signIn: "登入", signOut: "登出", signingIn: "請在瀏覽器裡完成登入……",
     qSearch: "搜你看過的任何東西：單號、人名、一句話……",
@@ -1453,6 +1463,25 @@ async function search(q) {
 // ---- chats: every conversation kept; the page looks like the usual AI chat apps ----------------
 let chatId = "", thread = [], attachment = null, chatList = [], typing = null;
 const newChat = () => { chatId = Math.random().toString(36).slice(2, 12); thread = []; };
+// 12-09: questions keep being answered while you're on another page (like Claude). asking =
+// chats waiting for an answer; unseen = answers that came while you were elsewhere.
+const asking = {}, unseen = {};
+function markChatsNav() {
+  const b = $("nChats"); if (!b) return;
+  b.classList.toggle("busy", Object.keys(asking).length > 0);
+  b.classList.toggle("hasans", Object.keys(unseen).length > 0 && !Object.keys(asking).length);
+}
+let chatPoll = null;
+function pollPending() {          // a chat answering elsewhere (or before a reload): look again
+  clearTimeout(chatPoll);
+  if (page !== "chats" || !thread.some(x => x.pending) || asking[chatId]) return;
+  chatPoll = setTimeout(async () => {
+    const c = await api(`/api/chat?id=${encodeURIComponent(chatId)}`).catch(() => null);
+    if (page !== "chats") return;
+    if (c && c.id === chatId) { const was = thread.length; thread = c.turns; renderChat(null, !thread.some(x => x.pending) && thread.length === was); }
+    else pollPending();
+  }, 1500);
+}
 newChat();
 $("file").onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = "";
@@ -1476,6 +1505,11 @@ async function showChats(id) {
     const c = await api(`/api/chat?id=${encodeURIComponent(id)}`).catch(() => null);
     if (c) { chatId = c.id; thread = c.turns; }
   } else if (!id && !thread.length) newChat();
+  else if (thread.some(x => x.pending) && !asking[chatId]) {          // answered while you were away?
+    const c = await api(`/api/chat?id=${encodeURIComponent(chatId)}`).catch(() => null);
+    if (c) thread = c.turns;
+  }
+  delete unseen[chatId]; markChatsNav();
   renderChat();
 }
 const clean = (s) => String(s || "").replace(/\[[^\]]*#\d+[^\]]*\]/g, "").replace(/[*`#>]/g, "").trim();
@@ -1485,6 +1519,7 @@ function answerHtml(r) {
 }
 function turnHtml(x, k) {
   const mine = `<div class="me">${esc(x.q)}${x.att ? `<span class="att">${esc(t("attached", x.att))}</span>` : ""}</div>`;
+  if (x.pending) return mine + `<div class="bot"><div class="answer">${loading(t("thinking"))}</div></div>`;
   if (x.error) return mine + `<div class="bot"><div class="answer">${esc(friendly(x.error, "ask"))}</div></div>`;
   const srcs = (x.sources || []).map(s => `<div class="src" data-id="${s.id}">
       ${s.image ? `<img class="thumb" loading="lazy" src="${img(s.id)}&w=240" alt="">` : `<div class="noimg">${t("textOnly")}</div>`}
@@ -1504,8 +1539,8 @@ const STOP = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor
 const COPY = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>`;
 function renderChat(pending, typeLast) {
   const needSignIn = me && !me.signed_in && !me.own_key;
-  const list = chatList.map(c => `<div class="chi${c.id === chatId ? " on" : ""}" data-id="${esc(c.id)}"><button class="cht" data-open="${esc(c.id)}">
-      <b class="ellip">${esc(c.title || "…")}</b><span>${fmt(c.updated)}</span></button>
+  const list = chatList.map(c => `<div class="chi${c.id === chatId ? " on" : ""}${unseen[c.id] ? " fresh" : ""}" data-id="${esc(c.id)}"><button class="cht" data-open="${esc(c.id)}">
+      <b class="ellip">${esc(c.title || "…")}</b><span>${asking[c.id] || c.busy ? `${t("answering")}<i class="dots"></i>` : fmt(c.updated)}</span></button>
       <button class="ic" data-del="${esc(c.id)}" title="${t("del")}" aria-label="${t("del")}">×</button></div>`).join("");
   const turns = thread.map(turnHtml).join("");
   $("main").innerHTML = `<div class="chatpage">
@@ -1538,7 +1573,7 @@ function renderChat(pending, typeLast) {
   const grow = () => { box.style.height = "auto"; box.style.height = Math.min(180, box.scrollHeight) + "px"; };
   box.oninput = grow;
   box.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("cForm").requestSubmit(); } };
-  $("cForm").onsubmit = (e) => { e.preventDefault(); const q = box.value.trim(); if (q && !pending) ask(q).catch(showErr); };
+  $("cForm").onsubmit = (e) => { e.preventDefault(); const q = box.value.trim(); if (q && !pending && !asking[chatId]) ask(q).catch(showErr); };
   document.querySelectorAll(".answer a").forEach(el => el.onclick = () => openViewer(+el.dataset.id));
   document.querySelectorAll("[data-speak]").forEach(b => b.onclick = () => speak(+b.dataset.speak, b));
   document.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => navigator.clipboard.writeText(clean(thread[+b.dataset.copy].answer)).then(() => { b.innerHTML = "✓"; setTimeout(() => b.innerHTML = COPY, 1200); }));
@@ -1556,6 +1591,7 @@ function renderChat(pending, typeLast) {
   if (typeLast) typeOut(thread.length - 1);
   follow();
   if (!pending) box.focus();
+  pollPending();
 }
 // keep the newest question in view: at the top once its answer is longer than the screen
 function follow() {
@@ -1607,16 +1643,28 @@ async function ask(q) {
   if (!chatList.length) chatList = (await api("/api/chats").catch(() => ({ chats: [] }))).chats;
   const att = attachment; attachment = null; showAttached();
   stopSpeaking();
-  renderChat(q);
+  const cid = chatId, mine = thread;                        // this chat, even if you open another one
+  const wait = { q, att: att && att.name, ts: Date.now() / 1000, pending: true };
+  mine.push(wait);
+  if (!chatList.some(c => c.id === cid)) chatList.unshift({ id: cid, title: q.slice(0, 80), updated: Date.now() / 1000, busy: true });
+  asking[cid] = true; markChatsNav();
+  renderChat();
   let turn;
   try {
-    const r = await api("/api/ask", { q, c: chatId, model: $("model").value || "auto", attach: att || undefined });
+    const r = await api("/api/ask", { q, c: cid, model: $("model").value || "auto", attach: att || undefined });
     turn = r.error ? { q, att: att && att.name, error: r.error } : { q, att: att && att.name, ...r };
     if (r.error && /used up|429/i.test(r.error)) setTimeout(outOfPoints, 300);
   } catch (e) { turn = { q, error: e.message }; }
-  thread.push(turn);
+  const i = mine.indexOf(wait); if (i >= 0) mine[i] = turn; else mine.push(turn);
+  if (chatId === cid && thread !== mine) {                  // you reopened it meanwhile: same answer there
+    const j = thread.findIndex(x => x.pending && x.q === q); if (j >= 0) thread[j] = turn;
+  }
+  delete asking[cid];
+  const here = page === "chats" && chatId === cid;
+  if (!here) unseen[cid] = true;                            // came while you were elsewhere: a dot on Chats
+  markChatsNav();
   chatList = (await api("/api/chats").catch(() => ({ chats: chatList }))).chats;
-  if (page === "chats") renderChat(null, !turn.error);
+  if (page === "chats") renderChat(null, here && !turn.error);
   loadMe();
 }
 

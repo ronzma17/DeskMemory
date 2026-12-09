@@ -303,3 +303,33 @@ def test_the_speaker_keeps_what_you_were_told(tmp_path):
     import pytest
     with pytest.raises(ValueError):
         api.notice_op({"op": "add", "kind": "spam"})
+
+
+def test_a_question_is_kept_the_moment_it_is_sent(tmp_path, monkeypatch):
+    # 12-09: send, switch to another page, come back: the chat is there, "answering…"
+    from deskmemory import __main__ as cli
+    from deskmemory.ask import Answer, ProviderError
+    api = Api(Store(tmp_path / "screenmemory.db", threads=True), tmp_path)
+    during = {}
+
+    class FakeAsker:
+        auto = None
+        provider = type("P", (), {"model": "lite", "spent": 1})()
+
+        def ask(self, q, history=None):
+            c = api.chat_list()["chats"][0]
+            during.update(busy=c["busy"], title=c["title"], pending=api.chat_get("c1")["turns"][-1].get("pending"))
+            if q == "boom":
+                raise ProviderError("server said 500")
+            return Answer(text="here it is", model="lite")
+    monkeypatch.setattr(cli, "make_asker", lambda *a, **k: (FakeAsker(), ""))
+    api.ask("what did I download?", "c1")
+    assert during == {"busy": True, "title": "what did I download?", "pending": True}
+    t = api.chat_get("c1")["turns"]
+    assert len(t) == 1 and t[0]["answer"] == "here it is" and "pending" not in t[0]
+    assert api.chat_list()["chats"][0]["busy"] is False
+    api.ask("boom", "c1")                                     # an error replaces "answering…"
+    t = api.chat_get("c1")["turns"]
+    assert len(t) == 2 and t[1]["error"] and "pending" not in t[1]
+    api._save_turn("c1", "old", {"q": "old", "ts": 1.0, "pending": True})   # app closed while waiting
+    assert "interrupted" in api.chat_get("c1")["turns"][-1]["error"]
