@@ -30,6 +30,7 @@ from pathlib import Path
 from . import __version__
 
 CHUNK = 256 * 1024
+READY_PAUSE = 2.5     # seconds between "Downloaded" and closing, so an open page can show it
 ALLOWED_HOSTS = ("github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")
 
 
@@ -96,6 +97,7 @@ class Updater:
         self.state = {"phase": "idle", "done": 0, "total": 0, "version": "", "error": ""}
         self.staged: Path | None = None
         self.preview = False
+        self.on_ready = None        # 12-08: install by itself once the download is checked
 
     def _set(self, **kw) -> None:
         with self.lock:
@@ -109,7 +111,11 @@ class Updater:
         return frozen()
 
     # ---- 1-3: download, check, unpack (in a thread) -------------------------------------------
-    def start(self, info: dict, preview: bool = False) -> dict:
+    def start(self, info: dict, preview: bool = False, on_ready=None) -> dict:
+        """on_ready: called when the download is checked and unpacked. The app passes
+        "install now", so the update finishes even if the window was closed meanwhile:
+        everything here runs in the tray, not in the page."""
+        self.on_ready = on_ready
         if self.snapshot()["phase"] in ("downloading", "checking", "installing"):
             return self.snapshot()
         self.preview = preview
@@ -131,7 +137,7 @@ class Updater:
             self._set(done=total * k // 40)
         self._set(phase="checking")
         time.sleep(0.8)
-        self._set(phase="ready")
+        self._ready()
 
     def _run(self, info: dict) -> None:
         try:
@@ -172,9 +178,15 @@ class Updater:
             if not app:
                 raise RuntimeError("DeskMemory.exe missing in the download")
             self.staged = app
-            self._set(phase="ready")
+            self._ready()
         except Exception as e:
             self._set(phase="error", error=str(e)[:200])
+
+    def _ready(self) -> None:
+        self._set(phase="ready")
+        if self.on_ready:
+            time.sleep(READY_PAUSE)
+            self.on_ready()
 
     @staticmethod
     def _req(url: str):

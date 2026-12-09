@@ -712,12 +712,14 @@ class Api:
         return self._upd
 
     def update_start(self) -> dict:
+        # 12-08: the tray finishes the job (download -> check -> install -> restart) even
+        # if the window is closed in the meantime; the page only shows the progress
         if self._preview() == "update":
-            return self._updater().start({"latest": "9.9.9"}, preview=True)
+            return self._updater().start({"latest": "9.9.9"}, preview=True, on_ready=self.update_install)
         info = getattr(self, "_last_update", None) or self.update_check(force=True)
         if not info.get("newer"):
             return {"phase": "error", "error": "no-update"}
-        return self._updater().start(info)
+        return self._updater().start(info, on_ready=self.update_install)
 
     def update_progress(self) -> dict:
         return self._updater().snapshot()

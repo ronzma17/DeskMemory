@@ -2494,6 +2494,9 @@ async function showUpdates() {
       </aside></div>`;
   if (log.store) return;                                     // Store install: nothing to check by hand
   updStatus($("updRes"), updInfo);
+  api("/api/update/progress").then(p => {                 // an update already running? show it
+    if (p && ["downloading", "checking", "ready", "installing"].includes(p.phase) && $("updOne")) watchUpdate();
+  }).catch(() => {});
   $("updGo").onclick = async () => {
     const b = $("updGo"); b.disabled = true; b.textContent = t("updChecking");
     updInfo = await api("/api/update?force=1").catch(e => ({ error: e.message }));
@@ -2534,8 +2537,12 @@ function showWhatsNew(log) {
 // one click: download (progress bar) -> check -> install -> DeskMemory restarts by itself
 let updPoll = 0;
 async function runUpdate() {
-  const btn = $("updOne"); if (btn) { btn.disabled = true; btn.textContent = t("updStarting"); }
   await api("/api/update/start", {}).catch(() => null);
+  watchUpdate();
+}
+// the tray does the work; this only draws it (also after the window was closed and reopened)
+function watchUpdate() {
+  const btn = $("updOne"); if (btn) { btn.disabled = true; btn.textContent = t("updStarting"); }
   clearInterval(updPoll);
   const MB = (n) => (n / 1048576).toFixed(n > 10 * 1048576 ? 0 : 1);
   const draw = async () => {
@@ -2550,12 +2557,12 @@ async function runUpdate() {
     } else if (p.phase === "ready") {
       clearInterval(updPoll);
       box.innerHTML = `<div class="upbar done"><i style="width:100%"></i></div><div class="small">${t("updReady")}</div>`;
-      setTimeout(async () => {
-        await api("/api/update/install", {}).catch(() => null);
-        if ($("updProg")) $("updProg").innerHTML = `<div class="upbar done"><i style="width:100%"></i></div>
-          <div class="small">${t(me && me.preview ? "updPrevDone" : "updInstalling")}</div>`;
-        if (btn) btn.remove();
-      }, 2500);
+      updPoll = setInterval(draw, 500);          // the tray installs by itself in a moment
+    } else if (p.phase === "installing") {
+      clearInterval(updPoll);
+      box.innerHTML = `<div class="upbar done"><i style="width:100%"></i></div>
+        <div class="small">${t(me && me.preview ? "updPrevDone" : "updInstalling")}</div>`;
+      if (btn) btn.remove();
     } else if (p.phase === "error") {
       clearInterval(updPoll);
       box.innerHTML = `<div class="small err" style="margin-top:8px">${t("updFail")}</div>`;

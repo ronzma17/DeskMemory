@@ -87,3 +87,18 @@ def test_preview_walks_the_bar_without_downloading(tmp_path):
         time.sleep(0.1)
     assert u.snapshot()["phase"] == "ready"
     assert u.install(lambda: None)["phase"] == "installing"            # preview: nothing really runs
+
+
+def test_installs_by_itself_when_ready_even_with_the_window_closed(tmp_path, monkeypatch):
+    """12-08: the tray finishes the update; nobody has to press anything after "Update now"."""
+    z = make_zip({"DeskMemory/DeskMemory.exe": b"new"})
+    serve(monkeypatch, z, f"{hashlib.sha256(z).hexdigest()}  DeskMemory-9.9.9-windows-x64.zip\n")
+    monkeypatch.setattr(updater, "READY_PAUSE", 0)
+    called = []
+    u = updater.Updater(tmp_path)
+    u.start(INFO, on_ready=lambda: called.append(u.snapshot()["phase"]))
+    for _ in range(200):
+        if called:
+            break
+        time.sleep(0.02)
+    assert called == ["ready"]
