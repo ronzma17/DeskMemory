@@ -1314,10 +1314,21 @@ document.addEventListener("click", (e) => {
   const el = e.target.closest && e.target.closest('input[type="date"]');
   if (el && el.showPicker) { try { el.showPicker(); } catch (x) { /* older engine: icon still works */ } }
 });
+let mainHidden = false, revealT = null;
+function revealMain() { if (!mainHidden) return; mainHidden = false; clearTimeout(revealT); $("main").style.visibility = ""; }
+// the new page's content (or its "loading" brains) arrived in <main>: show it
+new MutationObserver(() => { if (mainHidden) revealMain(); }).observe($("main"), { childList: true });
 function setPage(p) {
-  // a new page starts at the top (12-08: scrolled down on Today, This week opened scrolled too)
-  if (p !== page) for (const el of [document.scrollingElement, document.documentElement, document.body, $("main")])
-    if (el) el.scrollTo ? el.scrollTo({ top: 0, left: 0, behavior: "instant" }) : (el.scrollTop = 0);
+  // A new page starts at the top (12-08). Not by jumping the OLD page up first (you saw it fly
+  // to the top, then change): the old page is hidden at once, the scroll goes to the top
+  // unseen, and the new page appears there, with its usual soft entrance (see revealMain).
+  if (p !== page) {
+    const m = $("main");
+    m.style.visibility = "hidden"; mainHidden = true;
+    for (const el of [document.scrollingElement, document.documentElement, document.body, m])
+      if (el) el.scrollTo ? el.scrollTo({ top: 0, left: 0, behavior: "instant" }) : (el.scrollTop = 0);
+    clearTimeout(revealT); revealT = setTimeout(revealMain, 1200);     // never stay hidden
+  }
   page = p; animNext = true;
   if (!String(p).startsWith("set:")) document.body.classList.remove("setmode");   // any other page: out of settings
   document.body.classList.toggle("wide", p === null && wideNext);   // search / Ask results: room for the picture
