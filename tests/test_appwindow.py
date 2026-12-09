@@ -164,3 +164,21 @@ def test_window_changes_never_hold_python_while_waiting():
     for bad in ("win32gui.SetWindowLong", "win32gui.SetWindowPos", "win32gui.GetWindowText"):
         assert bad not in src
     assert "win32gui.GetWindowText" not in inspect.getsource(appwindow.find_window)
+
+
+def test_window_shows_once_when_page_loaded(monkeypatch):
+    import time
+    import types
+
+    class Ev(list):
+        def __iadd__(self, fn):
+            self.append(fn)
+            return self
+    shows = []
+    win = types.SimpleNamespace(events=types.SimpleNamespace(loaded=Ev()), show=lambda: shows.append(1))
+    monkeypatch.setattr(appwindow, "SHOW_LATEST", 0.05)
+    appwindow.show_when_ready(win)
+    win.events.loaded[0]()                 # page loaded: shown
+    time.sleep(0.15)                       # the safety timer fires too, but changes nothing
+    assert shows == [1]
+    assert appwindow.page_color() in (appwindow.LIGHT_BG, appwindow.DARK_BG)

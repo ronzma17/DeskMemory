@@ -523,6 +523,51 @@ def watch_for_hangs(data_dir: Path) -> None:
     threading.Thread(target=run, name="hang-guard", daemon=True).start()
 
 
+LIGHT_BG, DARK_BG = "#F6F3EC", "#15141A"     # the page's own --bg, light and dark (index.html)
+SHOW_LATEST = 4.0                             # seconds: show the window even if the page is slow
+
+
+def windows_dark() -> bool:
+    """Is Windows set to dark apps (Settings > Personalization > Colors)? The page follows it."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as k:
+            return winreg.QueryValueEx(k, "AppsUseLightTheme")[0] == 0
+    except Exception:
+        return False
+
+
+def page_color() -> str:
+    """The window's colour before the page paints: the page's own background, so the
+    first frame already looks like the app (dark mode too, not a beige or white flash)."""
+    return DARK_BG if windows_dark() else LIGHT_BG
+
+
+def show_when_ready(window) -> None:
+    """The white flash (12-08): for about a second after the window appears, WebView2 is
+    still starting and paints white, however we colour things. So the window starts
+    hidden and is shown when the page has loaded. Every way of opening the app goes
+    through here (tray, desktop icon, Start menu, `deskmemory app`), so none flashes.
+    If the page is slow (first start after boot), it is shown after SHOW_LATEST anyway:
+    never an app that seems not to open."""
+    import threading
+    shown = threading.Event()
+
+    def show(*_) -> None:
+        if shown.is_set():
+            return
+        shown.set()
+        try:
+            window.show()
+        except Exception as e:
+            print(f"[window] could not show: {e}")
+    window.events.loaded += show
+    t = threading.Timer(SHOW_LATEST, show)
+    t.daemon = True                           # a window closed within 4 s doesn't wait for it
+    t.start()
+
+
 def run_window(url: str, data_dir: Path) -> int:
     """Show the page in a window and block until it is closed (main thread only)."""
     if not only_window(data_dir):
@@ -549,7 +594,9 @@ def run_window(url: str, data_dir: Path) -> int:
             min_size=fit(MIN_SIZE, area),
             text_select=True,          # people copy booking numbers
             frameless=frameless, easy_drag=False, shadow=True,   # our own top bar (12-08)
-            background_color="#F6F3EC", js_api=bridge)
+            background_color=page_color(), js_api=bridge,
+            hidden=True)               # shown once the page is there: no white flash (see below)
+        show_when_ready(bridge._window)
         if sys.platform == "win32" and getattr(sys.stdout, "fileno", None):
             watch_for_hangs(data_dir)
         # private_mode: WebView2 keeps no cache on disk, so decrypted screenshots
