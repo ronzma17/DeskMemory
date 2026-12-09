@@ -54,6 +54,19 @@ PORT = 8765
 MAX_POST = 300_000     # bytes: a question plus an attached text file
 DRAIN_MAX = 5_000_000  # bytes: a too-large body up to this size is read and thrown away first
 PAGE = Path(__file__).with_name("web") / "index.html"
+THEMES = ("system", "light", "dark")
+
+
+def page_html(data_dir) -> bytes:
+    """The page, told the chosen theme BEFORE it draws anything (<html data-theme=...>):
+    asking for it afterwards would show the wrong colours for a moment."""
+    from .privacy import load_settings
+    try:
+        theme = load_settings(data_dir).theme
+    except Exception:
+        theme = "system"
+    theme = theme if theme in THEMES else "system"
+    return PAGE.read_bytes().replace(b"<html ", f'<html data-theme="{theme}" '.encode(), 1)
 ATTACH_CHARS = 20_000  # of an attached text file
 RATE_MIN_DAYS = 7     # days with recordings before we ever ask for a rating
 RATE_AFTER = 10       # ...and at least this many days after the first one
@@ -169,7 +182,8 @@ class Api:
     def settings(self) -> dict:
         s = self._settings()
         return {"lang": s.ui_lang or "en", "ai_enabled": s.ai_enabled,
-                "provider": s.ai_provider, "model": s.ai_model or "auto", "skip_login": s.skip_login}
+                "provider": s.ai_provider, "model": s.ai_model or "auto", "skip_login": s.skip_login,
+                "theme": s.theme if s.theme in THEMES else "system"}
 
     def set_settings(self, body: dict) -> dict:
         from .diary import LANGS
@@ -181,6 +195,8 @@ class Api:
             s.ai_model = body["model"][:60]
         if isinstance(body.get("skip_login"), bool):
             s.skip_login = body["skip_login"]
+        if body.get("theme") in THEMES:
+            s.theme = body["theme"]
         save_settings(self.data_dir, s)
         self._me = None
         return self.settings()
@@ -1017,7 +1033,7 @@ def make_handler(api: Api, token: str, port: int):
                 return
             try:
                 if url.path in ("/", "/index.html"):
-                    return self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8", {
+                    return self._send(200, page_html(api.data_dir), "text/html; charset=utf-8", {
                         "Content-Security-Policy": "default-src 'self'; img-src 'self' blob:;"
                         " style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'"})
                 if url.path == "/api/search":

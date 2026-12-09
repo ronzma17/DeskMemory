@@ -74,6 +74,7 @@ class Settings:
     cloud_mode: str = "off"
     ui_lang: str = "en"                # en | zh-Hans | zh-Hant (page and AI summaries)
     skip_login: bool = False           # "use without an account": don't open on the sign-in window
+    theme: str = "system"              # system (follow Windows) | light | dark  (12-08)
     google_client_id: str = ""
     google_client_secret: str = ""   # a "Desktop app" client's secret isn't secret (Google)
 
@@ -128,7 +129,7 @@ def load_settings(data_dir: Path) -> Settings:
     if isinstance(data.get("safe_mode"), bool):
         known["safe_mode"] = data["safe_mode"]
     for k in ("backup_folder", "ai_model", "ai_provider", "ai_relay_url", "cloud_mode",
-              "google_client_id", "google_client_secret", "ui_lang"):
+              "google_client_id", "google_client_secret", "ui_lang", "theme"):
         if isinstance(data.get(k), str):
             known[k] = data[k]
     for k in ("ai_enabled", "skip_login"):

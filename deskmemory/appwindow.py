@@ -538,10 +538,19 @@ def windows_dark() -> bool:
         return False
 
 
-def page_color() -> str:
+def page_color(data_dir: Path | None = None) -> str:
     """The window's colour before the page paints: the page's own background, so the
-    first frame already looks like the app (dark mode too, not a beige or white flash)."""
-    return DARK_BG if windows_dark() else LIGHT_BG
+    first frame already looks like the app (dark mode too, not a beige or white flash).
+    Settings > General > Appearance wins; "system" follows Windows."""
+    theme = "system"
+    if data_dir is not None:
+        try:
+            from .privacy import load_settings
+            theme = load_settings(data_dir).theme
+        except Exception:
+            pass
+    dark = theme == "dark" or (theme not in ("light", "dark") and windows_dark())
+    return DARK_BG if dark else LIGHT_BG
 
 
 def show_when_ready(window) -> None:
@@ -594,7 +603,7 @@ def run_window(url: str, data_dir: Path) -> int:
             min_size=fit(MIN_SIZE, area),
             text_select=True,          # people copy booking numbers
             frameless=frameless, easy_drag=False, shadow=True,   # our own top bar (12-08)
-            background_color=page_color(), js_api=bridge,
+            background_color=page_color(data_dir), js_api=bridge,
             hidden=True)               # shown once the page is there: no white flash (see below)
         show_when_ready(bridge._window)
         if sys.platform == "win32" and getattr(sys.stdout, "fileno", None):

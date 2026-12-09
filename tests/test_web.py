@@ -269,3 +269,14 @@ def test_preview_states_change_only_what_the_page_sees(data):
     assert api.update_check(force=True)["newer"] is True
     api.store.set_meta("dev:preview", "")
     assert "preview" not in api.me()
+
+
+def test_theme_is_saved_and_reaches_the_page_before_it_draws(tmp_path):
+    from deskmemory import web
+    from deskmemory.privacy import load_settings, save_settings
+    st = load_settings(tmp_path); save_settings(tmp_path, st)
+    assert b'data-theme="system"' in web.page_html(tmp_path)
+    st.theme = "dark"; save_settings(tmp_path, st)
+    assert b'<html data-theme="dark" lang=' in web.page_html(tmp_path)
+    st.theme = "neon"; save_settings(tmp_path, st)                  # nonsense: follow Windows
+    assert b'data-theme="system"' in web.page_html(tmp_path)
