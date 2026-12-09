@@ -311,25 +311,58 @@ class Bridge:
         In one jump when Windows' animations are off."""
         import time
 
-        import webview
-
         from .brainicon import animations_on
-        win = self._window
-        if win is None:
+        if self._window is None:
             return
         try:
-            sc = webview.screens[0]
-            w0, h0 = int(win.width or w), int(win.height or h)
-            steps = list(range(1, RESIZE_STEPS + 1)) if animations_on() and (w0, h0) != (w, h) else [RESIZE_STEPS]
+            place = self._placer(w, h)
+            w0, h0, w1, h1 = place.start
+            steps = list(range(1, RESIZE_STEPS + 1)) if animations_on() and (w0, h0) != (w1, h1) else [RESIZE_STEPS]
             for k in steps:
                 f = 1 - (1 - k / RESIZE_STEPS) ** 3                # ease-out: fast, then settles
-                cw, ch = round(w0 + (w - w0) * f), round(h0 + (h - h0) * f)
-                win.resize(cw, ch)
-                win.move(max(0, (sc.width - cw) // 2), max(0, (sc.height - ch) // 2))
+                place(round(w0 + (w1 - w0) * f), round(h0 + (h1 - h0) * f))
                 if k < RESIZE_STEPS:
                     time.sleep(0.016)                            # ~60 frames a second
         except Exception:
             pass
+
+    def _placer(self, w: int, h: int):
+        """How to put the window at size (cw, ch), centred.
+
+        Windows: everything in REAL screen pixels, in one SetWindowPos call per frame.
+        (12-08 fix: at 125% / 150% scaling pywebview's screen size and move() don't use
+        the same units, so "the middle" came out near the bottom-right corner.)
+        Sizes are asked for at 100% (1200 x 820), so multiply by the screen's scaling,
+        and centre on the screen the window is on, above the taskbar.
+        Elsewhere (and in tests): pywebview's resize + move."""
+        hwnd = 0
+        try:
+            hwnd = self._hw()
+        except Exception:
+            pass
+        if hwnd:
+            import ctypes
+
+            import win32gui
+            scale = (ctypes.windll.user32.GetDpiForWindow(hwnd) or 96) / 96
+            l, t, r, b = work_area(hwnd)
+            x0, y0, x1, y1 = win32gui.GetWindowRect(hwnd)
+            tw, th = min(round(w * scale), r - l), min(round(h * scale), b - t)
+
+            def place(cw: int, ch: int) -> None:
+                win32gui.SetWindowPos(hwnd, 0, l + (r - l - cw) // 2, t + (b - t - ch) // 2,
+                                      cw, ch, 0x0014)            # NOZORDER | NOACTIVATE
+            place.start = (x1 - x0, y1 - y0, tw, th)
+            return place
+
+        import webview
+        win, sc = self._window, webview.screens[0]
+
+        def place(cw: int, ch: int) -> None:
+            win.resize(cw, ch)
+            win.move(max(0, (sc.width - cw) // 2), max(0, (sc.height - ch) // 2))
+        place.start = (int(win.width or w), int(win.height or h), w, h)
+        return place
 
 
 def start_size(data_dir: Path) -> tuple[int, int]:
