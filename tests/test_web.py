@@ -287,3 +287,19 @@ def test_find_todos_switch_is_remembered(tmp_path):
     st = load_settings(tmp_path); assert st.auto_todos is True          # on by default
     st.auto_todos = False; save_settings(tmp_path, st)
     assert load_settings(tmp_path).auto_todos is False
+
+
+def test_the_speaker_keeps_what_you_were_told(tmp_path):
+    # 12-09: answered prompts are kept as read (no red dot); unanswered ones stay unread
+    api = Api(Store(tmp_path / "screenmemory.db", threads=True), tmp_path)
+    a = api.notice_op({"op": "add", "kind": "signin"})["id"]
+    b = api.notice_op({"op": "add", "kind": "whatsnew", "args": ["0.2.0"]})["id"]
+    assert api.notices()["unread"] == 2
+    api.notice_op({"op": "read", "ids": [a]})                          # you clicked "Not now"
+    n = api.notices()
+    assert n["unread"] == 1 and [x["id"] for x in n["items"]] == [b, a]     # newest first
+    api.notice_op({"op": "read", "all": True})                          # you opened the speaker
+    assert api.notices()["unread"] == 0
+    import pytest
+    with pytest.raises(ValueError):
+        api.notice_op({"op": "add", "kind": "spam"})

@@ -684,7 +684,7 @@ class Api:
     # "luck" (12-08): the day you sank the basketball easter egg, so the stamp shows all that day
     # seen: the version whose "what's new" you've already seen; upd_auto: "0" = don't check GitHub
     # upd_toast: the newer version we've already announced (the corner notice shows once per version)
-    FLAGS = ("welcomed", "luck", "game", "seen", "upd_auto", "upd_toast", "boot_ask")   # game: a test override (`deskmemory game soccer`)
+    FLAGS = ("welcomed", "luck", "game", "seen", "upd_auto", "upd_toast", "boot_ask", "signin_ask")   # game: a test override (`deskmemory game soccer`)
 
     def flag(self, name: str) -> dict:
         if name not in self.FLAGS:
@@ -701,6 +701,48 @@ class Api:
         with self.store.lock:
             self.store.set_meta("ui:" + name, value)
         return self.flag(name)
+
+    # ---- the little speaker (12-09): what the app told you, kept so you can read it again ------
+    # A prompt you answered (any button) is kept as read: no red dot. One you never answered
+    # (you closed the window on it, or a corner notice faded by itself) stays unread: the red
+    # dot is how you hear about it, instead of being asked again and again.
+    NOTICE_KINDS = ("signin", "boot", "whatsnew", "update")
+    NOTICE_KEEP = 50
+
+    def _notices_raw(self) -> list:
+        try:
+            items = json.loads(self.store.get_meta("notices") or "[]")
+        except ValueError:
+            items = []
+        return [x for x in items if isinstance(x, dict) and x.get("kind") in self.NOTICE_KINDS]
+
+    def notices(self) -> dict:
+        with self.store.lock:
+            items = self._notices_raw()
+        return {"items": items[::-1], "unread": sum(1 for x in items if not x.get("read"))}
+
+    def notice_op(self, body: dict) -> dict:
+        op = body.get("op")
+        with self.store.lock:
+            items = self._notices_raw()
+            new_id = ""
+            if op == "add":
+                kind = body.get("kind")
+                if kind not in self.NOTICE_KINDS:
+                    raise ValueError("unknown notice")
+                args = [str(a)[:40] for a in (body.get("args") or [])[:3]]
+                new_id = secrets.token_hex(4)
+                items.append({"id": new_id, "kind": kind, "args": args, "ts": time.time(), "read": False})
+                items = items[-self.NOTICE_KEEP:]
+            elif op == "read":
+                ids = set(map(str, body.get("ids") or []))
+                for x in items:
+                    if body.get("all") or x["id"] in ids:
+                        x["read"] = True
+            else:
+                raise ValueError("unknown op")
+            self.store.set_meta("notices", json.dumps(items))
+        return {**self.notices(), "id": new_id}
 
     # ---- what's new (12-08): the update log, and "is there a newer version?" ---------------
     def changelog(self) -> dict:
@@ -999,6 +1041,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.update_start())
                 if url.path == "/api/update/install":
                     return self._json(api.update_install())
+                if url.path == "/api/notices":
+                    return self._json(api.notice_op(body))
                 if url.path == "/api/flag":
                     return self._json(api.set_flag(body))
                 if url.path == "/api/problem":
@@ -1109,6 +1153,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(c) if c else self._json({"error": "not found"}, 404)
                 if url.path == "/api/problems":
                     return self._json(api.problem_list())
+                if url.path == "/api/notices":
+                    return self._json(api.notices())
                 if url.path == "/api/login/status":          # cheap: the page asks often while you sign in
                     return self._json(dict(api.login_state))
                 if url.path == "/api/me":
