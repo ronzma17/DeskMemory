@@ -2106,7 +2106,18 @@ function renderAccount() {
   }
   $("gearBtn").onclick = () => document.body.classList.contains("setmode") ? closeSettings() : openSettings("general");
   if (updInfo && updInfo.newer) markNew(true);   // the red dot survives a re-draw
-  showUsage(); loadBilling();
+  showUsage(); loadBilling(); prefetchSettings();
+}
+// Settings pages open already filled in, even the first time (12-08): what they need is
+// fetched once, quietly, a few seconds after the app starts
+let prefetched = false;
+function prefetchSettings() {
+  if (prefetched) return; prefetched = true;
+  setTimeout(() => {
+    api("/api/system").then(x => { if (x) sysCache = x; }).catch(() => {});
+    api("/api/stats").then(x => { if (x.first_ts) aboutCache = t("since", x.captures.toLocaleString(), fmt(x.first_ts).slice(0, 10)); }).catch(() => {});
+    if (me && me.signed_in) authCall("status").then(st => { secCache = st; }).catch(() => {});
+  }, 2500);
 }
 // ---- settings: its own place (12-08). The left menu swaps to settings sections; Back, or the
 //      name top-left, returns to where you were ----------------------------------------------
@@ -2151,10 +2162,11 @@ function showAccount() {
           <div style="min-width:0"><div style="font-weight:700;overflow-wrap:anywhere">${esc(me.user)}</div><div class="meta">${planText(me)}</div></div></div>
         <div class="meta" style="margin-top:12px">${t(me.per === "gift" ? "usedGift" : me.per === "month" ? "usedMonth" : "usedToday", used.toLocaleString(), lim.toLocaleString())}</div>
         <div class="meter ${lvOf(Math.round(100 * used / lim))}"><i style="width:${Math.min(100, 100 * used / lim)}%"></i></div></div>
-      <div class="card" id="secCard"><h2>${t("signinT")}</h2><div class="meta"><i class="dots"></i></div></div>
+      ${secCache && secCache.error ? "" : `<div class="card" id="secCard"><h2>${t("signinT")}</h2><div class="meta"><i class="dots"></i></div></div>`}
       <div class="card"><h2>${t("signOut")}</h2><div class="meta">${t("signOutNote")}</div>
         <div class="row" style="margin-top:12px"><button class="btn danger" id="accOut">${t("signOut")}</button></div></div>
     </section></div>`;
+  if (secCache && !secCache.error) drawSecurity(secCache);   // last known: no jump; refreshed below
   loadSecurity();
   $("accOut").onclick = async () => {
     $("accOut").disabled = true;
@@ -2209,10 +2221,12 @@ function showSettings(msg) {
         ${me && !me.signed_in && !me.own_key ? `<div class="meta" style="margin-top:8px">${t("aiOff")}</div>` : ""}</div>
       <div class="card" id="sysRec"><h2>${t("recT")}</h2><div class="meta"><i class="dots"></i></div></div>
       <div class="meta" id="setMsg">${msg || ""}</div>
-      <div class="small" id="about" style="margin-top:8px"></div></section></div>`;
-  api("/api/stats").then(x => { if (x.first_ts && $("about"))
-    $("about").textContent = t("since", x.captures.toLocaleString(), fmt(x.first_ts).slice(0, 10)); }).catch(() => {});
-  loadSystem();
+      <div class="small" id="about" style="margin-top:8px">${esc(aboutCache)}</div></section></div>`;
+  // drawn at once from last time (no "…" that then grows), refreshed quietly (12-08)
+  api("/api/stats").then(x => { if (x.first_ts) aboutCache = t("since", x.captures.toLocaleString(), fmt(x.first_ts).slice(0, 10));
+    if ($("about") && $("about").textContent !== aboutCache) $("about").textContent = aboutCache; }).catch(() => {});
+  if (sysCache) loadSystem(sysCache);
+  api("/api/system").then(x => { if (x && !same(x, sysCache)) loadSystem(x); }).catch(() => {});
   document.querySelectorAll("input[name=lang]").forEach(el => el.onchange = async () => {
     settings = await api("/api/settings", { lang: el.value }); LANG = settings.lang;
     applyLang(); renderAccount(); fillModels(); showSettings(t("saved")); });
@@ -2224,8 +2238,10 @@ function showSettings(msg) {
 }
 
 // recording, backup and troubleshooting: what used to be in the tray menu (12-04)
+let sysCache = null, aboutCache = "";
 async function loadSystem(sys) {
   sys = sys || await api("/api/system").catch(() => null);
+  if (sys) sysCache = sys;
   if (sys) showSafe(sys.safe_mode);
   if (!sys || !$("sysRec")) return;
   const rec = sys.recorder;
@@ -2248,10 +2264,21 @@ async function loadSystem(sys) {
 
 // ---- account and security: password, optional two-step (12-04) -------------------------------
 const authCall = (action, body) => api(`/api/auth/${action}`, body || {}).catch(e => ({ error: e.message }));
+// 12-08: the card used to open as "…" and then grow, pushing Sign out down (a jump each visit).
+// Now it is drawn at once from the last answer (secCache), and redrawn only if the answer changed.
+let secCache = null;
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 async function loadSecurity(note) {
   const st = await authCall("status");
+  const changed = !same(st, secCache);
+  secCache = st;
+  if (!changed && !note && $("secCard") && $("secCard").dataset.drawn) return;   // already shows this
+  drawSecurity(st, note);
+}
+function drawSecurity(st, note) {
   if (!$("secCard")) return;
   if (st.error) { report("security", st.error); $("secCard").remove(); return; }    // try again next time
+  $("secCard").dataset.drawn = "1";
   $("secCard").innerHTML = `<h2>${t("signinT")}</h2>
     <h3 style="margin:6px 0 4px;font-size:15px">${t("pwT")}</h3>
     ${st.has_password ? "" : `<div class="meta">${t("pwNone")}</div>`}
@@ -2539,7 +2566,10 @@ function showSubscription() {
     wireSub();
   };
   render();
-  if (me && me.signed_in) api("/api/billing").then(b => { billing = b || {}; if (page === "set:sub") render(); }).catch(() => {});
+  // refresh prices / links quietly; redraw only if they really changed (before: always redrawn,
+  // so the whole page blinked once on every visit)
+  if (me && me.signed_in) api("/api/billing").then(b => { b = b || {}; if (same(b, billing)) return;
+    billing = b; if (page === "set:sub") render(); }).catch(() => {});
 }
 
 // ---- help center: answers + feedback --------------------------------------------------------
