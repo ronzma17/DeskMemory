@@ -688,11 +688,24 @@
   @keyframes pinch { 0% { transform: none } 25% { transform: scale(.86, 1.1) } 55% { transform: scale(1.06, .95) } 78% { transform: scale(.98, 1.02) } 100% { transform: none } }
   .pet .heart { position: absolute; top: 10px; pointer-events: none; animation: heart 1.1s ease-out forwards; }
   @keyframes heart { 0% { opacity: 0; transform: translateY(0) scale(.6) } 15% { opacity: 1 } 100% { opacity: 0; transform: translate(var(--dx), -56px) scale(1.15) } }
-  .pet .combo { position: absolute; right: -6px; top: -12px; font: 800 14px/1 ui-monospace, monospace; color: var(--ink);
-                background: var(--panel); border: 1.5px solid var(--edge); border-radius: 6px; padding: 3px 6px; box-shadow: 2px 2px 0 var(--hard); }
+  /* 12-09: the combo is an arcade counter. Fat italic letters with an outline, colours that heat
+     up (yellow -> orange -> red -> rainbow), and each click it lands a different way (see petIt) */
+  .pet .combo { position: absolute; right: -14px; top: -26px; pointer-events: none; white-space: nowrap;
+                font: italic 900 var(--cs, 22px)/1 Impact, "Arial Black", "Segoe UI Black", sans-serif; letter-spacing: .5px;
+                color: var(--c1, #FFD84A); -webkit-text-stroke: 2px #2A1530; paint-order: stroke fill;
+                text-shadow: 3px 3px 0 #2A1530; transform-origin: 30% 80%; }
   .pet .combo:empty { display: none; }
-  .pet .combo.big { color: #fff; background: #C42B1C; animation: shakeX .3s steps(2) infinite; }
-  @keyframes shakeX { 50% { transform: translateX(2px) rotate(3deg) } }
+  .pet .combo small { font-size: .55em; margin-left: 1px; }
+  .pet .combo.t2 { --c1: #FF9A2E; } .pet .combo.t3 { --c1: #FF4D3D; }
+  .pet .combo.t4 { --c1: #FF5FA2; animation: rainbow .6s linear infinite; }
+  @keyframes rainbow { to { filter: hue-rotate(360deg); } }
+  .pet .combo.big { animation: shakeX .3s steps(2) infinite; }
+  .pet .combo.t4.big { animation: shakeX .3s steps(2) infinite, rainbow .6s linear infinite; }
+  .pet .fx { position: absolute; pointer-events: none; left: 50%; top: 40%; }
+  .pet .shout { position: absolute; left: 50%; top: -48px; pointer-events: none; white-space: nowrap;
+                font: italic 900 26px/1 Impact, "Arial Black", sans-serif; color: #fff; -webkit-text-stroke: 2px #2A1530;
+                paint-order: stroke fill; text-shadow: 3px 3px 0 #C42B1C; }
+  @keyframes shakeX { 50% { translate: 2px 0; rotate: 3deg; } }
   /* dizzy: stars go round, it wobbles, until you stop */
   .pet[data-mode="dizzy"] .x-stars { display: inline; transform-origin: 8px -1px; animation: orbit 1s linear infinite; }
   @keyframes orbit { to { transform: rotate(360deg) } }
@@ -999,7 +1012,7 @@ const I18N = {
     since: "{0} screens since {1}", h: "{0} h {1} min", m: "{0} min",
     lang: "Language", langNote: "The page, and the summaries the AI writes from now on.",
     themeT: "Appearance", themeNote: "Light or dark. Follow Windows changes with your Windows setting.", thSys: "Follow Windows", thLight: "Light", thDark: "Dark",
-    todoT: "To-dos", autoTodo: "Find to-dos for me", autoTodoNote: "The AI picks out promises and requests from your day, writes each as a short, clear to-do, and ticks it off when it sees it done. Off: only the to-dos you add yourself.",
+    todoT: "To-dos", autoTodo: "Find to-dos for me", autoTodoNote: "The AI spots what you promised and ticks it off when it's done.",
     defaultModel: "Default model for Ask", saved: "Saved", plan: "Plan", free: "Free", pro: "Pro", trial: "Pro (free trial until {0})",
     comped: "Pro (complimentary)", usedToday: "{0} / {1} points today", usedMonth: "{0} / {1} points this month", usedGift: "{0} / {1} welcome points used", welPlan: "Pro trial (until {0})", subWelcome: "New here: {0} points to try every model, until {1}. After that it's the free plan.",
     signInTitle: "Sign in to use Ask", signInBody: "Sign in with Google. Questions then go through the DeskMemory server to Google Gemini — only what is found for each question, after hiding passwords and card numbers. Your recordings stay on this PC.",
@@ -1057,7 +1070,7 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Free keeps recordi
     since: "{1} 起共 {0} 屏", h: "{0} 小时 {1} 分", m: "{0} 分钟",
     lang: "语言", langNote: "界面，以及之后 AI 写的总结。",
     themeT: "外观", themeNote: "浅色或深色。选“跟随 Windows”时，会随 Windows 的设置一起变。", thSys: "跟随 Windows", thLight: "浅色", thDark: "深色",
-    todoT: "待办", autoTodo: "帮我找待办", autoTodoNote: "AI 从你这一天里找出答应别人的事和别人等你的事，写成简短清楚的待办，看到做完了就自动打勾。关掉后只保留你自己加的待办。",
+    todoT: "待办", autoTodo: "帮我找待办", autoTodoNote: "AI 帮你记下答应别人的事，做完了自动打勾。",
     defaultModel: "“问 AI”默认用的模型", saved: "已保存", plan: "套餐", free: "免费版", pro: "Pro", trial: "Pro（免费试用到 {0}）",
     comped: "Pro（赠送）", usedToday: "今天已用 {0} / {1} 点", usedMonth: "本月已用 {0} / {1} 点", usedGift: "新人点数已用 {0} / {1}", welPlan: "Pro 体验（到 {0}）", subWelcome: "新用户礼包：{0} 点，所有模型都能试，有效期到 {1}。之后是免费版。",
     signInTitle: "登录后才能“问 AI”", signInBody: "用 Google 登录。之后提问会经过 DeskMemory 服务器发给 Google Gemini：只发为这个问题搜到的内容，而且先把密码、卡号等打码。录下来的东西都留在这台电脑上。",
@@ -1115,7 +1128,7 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "免费版的录制、�
     since: "{1} 起共 {0} 個畫面", h: "{0} 小時 {1} 分", m: "{0} 分鐘",
     lang: "語言", langNote: "介面，以及之後 AI 寫的摘要。",
     themeT: "外觀", themeNote: "淺色或深色。選「跟隨 Windows」時，會隨 Windows 的設定一起變。", thSys: "跟隨 Windows", thLight: "淺色", thDark: "深色",
-    todoT: "待辦", autoTodo: "幫我找待辦", autoTodoNote: "AI 從你這一天裡找出答應別人的事和別人等你的事，寫成簡短清楚的待辦，看到做完了就自動打勾。關掉後只保留你自己加的待辦。",
+    todoT: "待辦", autoTodo: "幫我找待辦", autoTodoNote: "AI 幫你記下答應別人的事，做完了自動打勾。",
     defaultModel: "「問 AI」預設的模型", saved: "已儲存", plan: "方案", free: "免費版", pro: "Pro", trial: "Pro（免費試用到 {0}）",
     comped: "Pro（贈送）", usedToday: "今天已用 {0} / {1} 點", usedMonth: "本月已用 {0} / {1} 點", usedGift: "新人點數已用 {0} / {1}", welPlan: "Pro 體驗（到 {0}）", subWelcome: "新用戶禮包：{0} 點，所有模型都能試，有效期到 {1}。之後是免費版。",
     signInTitle: "登入後才能「問 AI」", signInBody: "用 Google 登入。之後提問會經過 DeskMemory 伺服器傳給 Google Gemini：只傳為這個問題搜到的內容，而且先把密碼、卡號等遮蔽。錄下來的東西都留在這台電腦上。",
@@ -3009,18 +3022,77 @@ function doAct() {
   el.dataset.act = a; el.dataset.last = a;
   actT = setTimeout(() => { el.dataset.act = ""; scheduleAct(); }, ACT_MS[a]);
 }
-function hearts(n) {
-  const el = $("pet"), w = el.offsetWidth;
+// ---- petting, with variety (12-09: "every click the same" got boring long before 100) ------
+const rnd = (a) => a[Math.floor(Math.random() * a.length)];
+let lastReact = "";
+// how the brain itself reacts: a different squash each time (never the same twice in a row)
+const REACTS = {
+  pinch: [{ transform: "none" }, { transform: "scale(.84,1.12)" }, { transform: "scale(1.08,.94)" }, { transform: "none" }],
+  boing: [{ transform: "none" }, { transform: "scale(1.14,.82)" }, { transform: "translateY(-14px) scale(.9,1.16)" }, { transform: "scale(1.06,.94)" }, { transform: "none" }],
+  tiltL: [{ transform: "none" }, { transform: "rotate(-14deg) scale(1.04)" }, { transform: "rotate(6deg)" }, { transform: "none" }],
+  tiltR: [{ transform: "none" }, { transform: "rotate(14deg) scale(1.04)" }, { transform: "rotate(-6deg)" }, { transform: "none" }],
+  jelly: [{ transform: "none" }, { transform: "scale(1.18,.84)" }, { transform: "scale(.88,1.12)" }, { transform: "scale(1.06,.95)" }, { transform: "scale(.98,1.02)" }, { transform: "none" }],
+  hop:   [{ transform: "none" }, { transform: "translateY(-20px) rotate(-6deg)" }, { transform: "translateY(0) scale(1.1,.88)" }, { transform: "none" }],
+  spin:  [{ transform: "none" }, { transform: "rotate(180deg) scale(.9)" }, { transform: "rotate(360deg)" }],
+};
+function petReact(el) {
+  let k; do k = rnd(Object.keys(REACTS)); while (k === lastReact);
+  if (k === "spin" && Math.random() < .6) k = "jelly";            // the spin is a rare treat
+  lastReact = k;
+  const pb = el.querySelector(".pb"); if (!pb) return;
+  pb.animate(REACTS[k], { duration: k === "spin" ? 520 : 420 + Math.random() * 120, easing: "cubic-bezier(.3,1.4,.5,1)" });
+}
+// little things that fly off: hearts, sparkles, stars, notes, a word now and then
+const FX = {
+  heart: () => `<svg width="14" height="12" viewBox="0 0 7 6" shape-rendering="crispEdges">${pxRows([".rr.rr.", "rhrrrrr", "rrrrrrr", ".rrrrr.", "..rrr..", "...r..."])}</svg>`,
+  spark: () => `<svg width="12" height="12" viewBox="0 0 5 5" shape-rendering="crispEdges"><g fill="#FFD84A"><rect x="2" width="1" height="5"/><rect y="2" width="5" height="1"/></g><rect x="2" y="2" width="1" height="1" fill="#fff"/></svg>`,
+  star: () => `<svg width="14" height="14" viewBox="0 0 7 7" shape-rendering="crispEdges"><g fill="#FFB020"><rect x="3" width="1" height="7"/><rect y="3" width="7" height="1"/><rect x="2" y="2" width="3" height="3"/></g></svg>`,
+  note: () => `<span style="font:900 16px/1 sans-serif;color:#9AA8FF;-webkit-text-stroke:1px #2A1530">${rnd(["♪", "♫"])}</span>`,
+  word: () => `<span style="font:italic 900 13px/1 Impact,'Arial Black',sans-serif;color:#fff;-webkit-text-stroke:1.5px #2A1530;paint-order:stroke fill">${rnd(LANG.startsWith("zh") ? ["嘿嘿", "好舒服", "再来!", "嘻嘻", "痒!"] : ["hehe", "nice!", "more!", "tee-hee", "ooh!"])}</span>`,
+};
+function burst(el, n, kinds) {
+  if (still()) n = Math.min(n, 1);
   for (let i = 0; i < n; i++) {
-    const h = document.createElement("span");
-    h.className = "heart";
-    h.innerHTML = `<svg width="14" height="12" viewBox="0 0 7 6" shape-rendering="crispEdges" aria-hidden="true">${pxRows([".rr.rr.", "rhrrrrr", "rrrrrrr", ".rrrrr.", "..rrr..", "...r..."])}</svg>`;
-    h.style.left = (w * (0.25 + Math.random() * 0.5)) + "px";
-    h.style.setProperty("--dx", (Math.random() * 30 - 15).toFixed(0) + "px");
-    h.style.animationDelay = (i * 70) + "ms";
-    el.appendChild(h);
-    setTimeout(() => h.remove(), 1200 + i * 70);
+    const f = document.createElement("span"); f.className = "fx";
+    f.innerHTML = FX[rnd(kinds)]();
+    el.appendChild(f);
+    const ang = (-90 + (Math.random() * 140 - 70)) * Math.PI / 180, dist = 50 + Math.random() * 45;
+    const dx = Math.cos(ang) * dist, dy = Math.sin(ang) * dist, rot = Math.random() * 120 - 60;
+    f.animate([{ transform: "translate(-50%,-50%) scale(.3)", opacity: 0 },
+               { transform: `translate(calc(-50% + ${dx * .45}px), calc(-50% + ${dy * .45}px)) scale(1.25) rotate(${rot / 2}deg)`, opacity: 1, offset: .25 },
+               { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy + 18}px)) scale(.9) rotate(${rot}deg)`, opacity: 0 }],
+              { duration: 750 + Math.random() * 450, delay: i * 45, easing: "cubic-bezier(.2,.7,.4,1)", fill: "forwards" })
+      .onfinish = () => f.remove();
   }
+}
+// the counter lands a different way every click
+const LANDS = [
+  (r) => [{ transform: `scale(2.1) rotate(${r}deg)`, opacity: 0 }, { transform: `scale(.85) rotate(${-r / 2}deg)`, opacity: 1, offset: .55 }, { transform: "scale(1) rotate(0)" }],   // pop
+  (r) => [{ transform: `translateY(-34px) rotate(${r}deg)`, opacity: 0 }, { transform: "translateY(4px) scale(1.15,.85)", opacity: 1, offset: .6 }, { transform: "none" }],     // slam down
+  (r) => [{ transform: `rotate(${r * 3}deg) scale(.2)` }, { transform: `rotate(${-r}deg) scale(1.3)`, offset: .6 }, { transform: "none" }],                                // twist in
+  (r) => [{ transform: "translateX(26px) skewX(-25deg)", opacity: 0 }, { transform: "translateX(-4px) skewX(10deg)", opacity: 1, offset: .6 }, { transform: "none" }],    // whoosh
+  (r) => [{ transform: "scale(1.6,.4)" }, { transform: "scale(.8,1.4)", offset: .4 }, { transform: "scale(1.1,.9)", offset: .7 }, { transform: "none" }],                  // boing
+];
+const SHOUTS = { en: { 10: "NICE!", 25: "GREAT!", 50: "AMAZING!", 75: "UNSTOPPABLE!" },
+                 zh: { 10: "不错!", 25: "太棒了!", 50: "停不下来!", 75: "无人能挡!" } };
+function shout(el, n) {
+  const w = (LANG.startsWith("zh") ? SHOUTS.zh : SHOUTS.en)[n]; if (!w) return;
+  const s = document.createElement("span"); s.className = "shout"; s.textContent = w; el.appendChild(s);
+  s.animate([{ transform: "translateX(-50%) scale(3) rotate(-12deg)", opacity: 0 }, { transform: "translateX(-50%) scale(.9) rotate(4deg)", opacity: 1, offset: .25 },
+             { transform: "translateX(-50%) scale(1) rotate(0)", opacity: 1, offset: .75 }, { transform: "translateX(-50%) translateY(-16px)", opacity: 0 }],
+            { duration: 1300, easing: "ease-out", fill: "forwards" }).onfinish = () => s.remove();
+  burst(el, 10, ["star", "spark", "heart"]);
+  if (!still()) $("main").animate(
+    [{ transform: "none" }, { transform: "translate(-4px,2px)" }, { transform: "translate(3px,-2px)" }, { transform: "translate(-2px,-1px)" }, { transform: "none" }],
+    { duration: 260 });
+}
+function showCombo(el) {
+  const c = el.querySelector(".combo");
+  if (combo < 5) { c.textContent = ""; return; }
+  c.innerHTML = `${combo}<small>${LANG.startsWith("zh") ? "连击" : "x"}</small>`;
+  c.className = "combo " + (combo >= 50 ? "t4" : combo >= 20 ? "t3" : combo >= 10 ? "t2" : "") + (combo >= 20 ? " big" : "");
+  c.style.setProperty("--cs", Math.min(34, 20 + combo / 6) + "px");                     // grows as you go
+  if (!still()) c.animate(rnd(LANDS)(Math.random() * 30 - 15), { duration: 320, easing: "cubic-bezier(.2,1.5,.5,1)" });
 }
 function petIt() {
   const el = $("pet");
@@ -3029,10 +3101,11 @@ function petIt() {
   combo = now - lastPet < 600 ? combo + 1 : 1;
   lastPet = now;
   clearTimeout(actT); el.dataset.act = "";
-  el.classList.remove("squish"); void el.offsetWidth; el.classList.add("squish");
   const c = el.querySelector(".combo");
-  c.textContent = combo >= 5 ? t("combo", combo) : "";
-  c.classList.toggle("big", combo >= 20);
+  if (still()) { el.classList.remove("squish"); void el.offsetWidth; el.classList.add("squish"); }
+  else if (petMode !== "dizzy") petReact(el);
+  showCombo(el);
+  if ([10, 25, 50, 75].includes(combo)) shout(el, combo);
   if (combo >= 100) {                     // white flag: 5 s of tears, then it pulls itself together
     petSet("flag"); c.textContent = "";
     clearTimeout(calmT);
@@ -3040,10 +3113,14 @@ function petIt() {
     return;
   }
   if (combo >= 20 && petMode !== "dizzy") petSet("dizzy");
-  if (petMode !== "dizzy") hearts(combo > 5 ? 2 : 1);
+  if (petMode !== "dizzy") burst(el, combo > 5 ? 2 + (Math.random() < .4) : 1 + (Math.random() < .5),
+    combo < 3 ? ["heart"] : Math.random() < .12 ? ["word"] : ["heart", "heart", "spark", "star", "note"]);
+  else if (Math.random() < .5) burst(el, 1, ["star", "spark"]);
   clearTimeout(calmT);
   calmT = setTimeout(() => {               // you stopped: it shakes its head and is fine again
-    c.textContent = "";
+    if (c.textContent && !still()) c.animate([{ transform: "none", opacity: 1 }, { transform: "translateY(-14px) scale(.6)", opacity: 0 }],
+      { duration: 260, fill: "forwards" }).onfinish = () => { c.textContent = ""; c.getAnimations().forEach(a => a.cancel()); };
+    else c.textContent = "";
     if (petMode === "dizzy") { petSet("shake"); setTimeout(() => { petSet("idle"); scheduleAct(); }, 900); }
     else scheduleAct();
     combo = 0;
