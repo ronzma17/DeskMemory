@@ -546,9 +546,12 @@ class Api:
         """Deleting asks for the app PIN every time (12-09). No PIN yet: {"error": "no_pin"},
         and the page helps set one first."""
         import secrets
-        r = self.lock.check(str(body.get("secret", "")))
-        if not r.get("ok"):
-            return r
+        if not self.lock.has_pin and self._who()["free"]:
+            pass        # not signed in, no Windows Hello: anyone could reset a PIN, so typing is the check
+        else:
+            r = self.lock.check(str(body.get("secret", "")))
+            if not r.get("ok"):
+                return r
         tk = secrets.token_urlsafe(18)
         self._tickets = {k: t for k, t in getattr(self, "_tickets", {}).items() if t > time.time()}
         self._tickets[tk] = time.time() + self.TICKET_S
@@ -568,6 +571,13 @@ class Api:
         if signed:
             m = self._me_real()
             email = m.get("user") or ""
+        # trying each case by hand (see docs): DESKMEMORY_TEST_HELLO=0 | 1 | fake (pretend, always OK),
+        # DESKMEMORY_TEST_EMAIL=you@x.com (pretend signed in; the code is printed, not emailed)
+        th, te = os.environ.get("DESKMEMORY_TEST_HELLO"), os.environ.get("DESKMEMORY_TEST_EMAIL")
+        if th in ("0", "1", "fake"):
+            hello = th != "0"
+        if te is not None:
+            signed, email = bool(te), te
         return {"hello": bool(hello), "email": bool(signed), "to": mask_email(email), "free": not hello and not signed}
 
     def pin_who(self) -> dict:
@@ -582,17 +592,26 @@ class Api:
                 return {"error": "not_free"}
         elif how == "hello":
             from .applock import windows_verify
-            v = (getattr(self, "verify", None) or windows_verify)()
+            v = "ok" if os.environ.get("DESKMEMORY_TEST_HELLO") == "fake" else (getattr(self, "verify", None) or windows_verify)()
             if v != "ok":
                 return {"error": v}
         elif how == "email_send":
             if not who["email"]:
                 return {"error": "not_signed_in"}
+            if os.environ.get("DESKMEMORY_TEST_EMAIL"):
+                self._test_code = f"{secrets.randbelow(10 ** 6):06d}"
+                print(f"[test] PIN code for {who['to']}: {self._test_code}")
+                return {"sent": True}
             return self._relay_post("/v1/pin/code", {})
         elif how == "email":
             if not who["email"]:
                 return {"error": "not_signed_in"}
-            r = self._relay_post("/v1/pin/check", {"code": str(body.get("code", ""))[:12]})
+            if os.environ.get("DESKMEMORY_TEST_EMAIL"):
+                ok = str(body.get("code", "")).strip() == getattr(self, "_test_code", None)
+                r = {"ok": True} if ok else {"error": "wrong_code"}
+                self._test_code = None if ok else self._test_code
+            else:
+                r = self._relay_post("/v1/pin/check", {"code": str(body.get("code", ""))[:12]})
             if not r.get("ok"):
                 return {"error": r.get("error") or "wrong_code"}
         else:
