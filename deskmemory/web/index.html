@@ -468,12 +468,17 @@
   .sumfoot .btn { margin-left: auto; min-height: 34px; font-size: 13px; }
 
   /* ---- moving dots while something loads, so nobody thinks it's stuck ---- */
-  .dots { display: inline-block; width: 1.3em; text-align: left; font-style: normal; }
-  .dots::after { content: "…"; animation: dots 1.2s steps(1) infinite; }
-  @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
-  .loadbrain { display: inline-block; animation: bob 1s ease-in-out infinite; }
-  @keyframes bob { 50% { transform: translateY(-5px); } }
-  @media (prefers-reduced-motion: reduce) { .dots::after, .loadbrain { animation: none; } }
+  /* 12-08: instead of three tiny dots, three little brains with different faces hop in turn,
+     like a "typing" indicator. --tb = how big one brain is; inside text it follows the text size. */
+  .dots { display: inline-flex; align-items: flex-end; gap: .18em; margin-left: .45em; vertical-align: -0.25em;
+          font-style: normal; --tb: 1.75em; height: calc(var(--tb) * 1.4); }
+  .dots svg { width: var(--tb); height: var(--tb); flex: none; animation: hop 1.05s ease-in-out infinite; }
+  .dots svg:nth-child(2) { animation-delay: .15s; } .dots svg:nth-child(3) { animation-delay: .3s; }
+  @keyframes hop { 0%, 55%, 100% { transform: translateY(0); } 25% { transform: translateY(-38%); } }
+  .dots.big { --tb: 60px; gap: 12px; margin: 0 0 8px; }
+  button .dots { --tb: 1.4em; }
+  .empty .thinking { font-size: 15px; }
+  @media (prefers-reduced-motion: reduce) { .dots svg { animation: none; } }
 
   /* ---- search results: a list on the left, one BIG picture on the right ---- */
   .sres { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
@@ -933,7 +938,7 @@ applyTheme(document.documentElement.dataset.theme);
     <button id="sUpd"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span data-t="updT"></span><i class="newdot" aria-hidden="true"></i></button>
    </div>
   </nav>
-  <main id="main"><div class="empty"><i class="dots"></i></div></main>
+  <main id="main"><div class="empty"><i class="dots big"></i></div></main>
 </div>
 
 <div id="viewer" role="dialog" aria-modal="true" aria-label="Screenshot">
@@ -1174,9 +1179,48 @@ function friendly(msg, where) {
   if (TECHNICAL.test(msg)) { report(where, msg); return t("tryLater"); }
   return msg;
 }
-// "Searching…" -> "Searching" + dots that keep moving
+// "Searching…" -> "Searching" + three little brains hopping (12-08: the dots were too small to see)
 const loading = (text) => `<span class="thinking">${esc(String(text).replace(/(…|\.\.\.|……)$/, ""))}</span><i class="dots"></i>`;
-const brainLoad = () => `<span class="loadbrain">${(document.querySelector(".brand .logo") || { innerHTML: "" }).innerHTML.replace(/width="\d+" height="\d+"/, 'width="44" height="44"')}</span>`;
+const brainLoad = () => `<i class="dots big"></i>`;   // a whole page loading: the same three, big
+// The loader's brain: the same pixel brain as the pet (16 x 16), its own copy here because this
+// part of the script runs before the pet's. Faces are drawn on top: e = eye/mouth, r = pink, k = glasses
+const LB = { o: "#3a1e3c", p: "#f28aaa", h: "#ffc4d6", s: "#cd6088", r: "#ff6e82", e: "#281428", k: "#1e1530", w: "#ffffff", G: "#8e8a99", y: "#ffd75e" };
+const LB_ROWS = ["................", "................", "....ooo.ooo.....", "..oohhoohppoo...", ".ohhpppsppspso..",
+  "ohppsspppsspppo.", "ohpppppsppppspso", "oppsppppsspppppo", "oppspsppppspsppo", "opppppppppppppso", ".opprpppppprppo.",
+  "..osspppppppsso.", "...oossssoossoo.", ".......oosso....", "........oso.....", ".........o......"];
+const LBE = (pts, c = "e") => pts.map(([x, y]) => [x, y, c]);
+const SMILE = LBE([[6, 10], [7, 11], [8, 11], [9, 10]]);
+const FACES = {
+  happy: [...LBE([[4, 8], [4, 9], [10, 8], [10, 9]]), ...SMILE],
+  wink: [...LBE([[4, 8], [4, 9], [9, 9], [10, 9], [11, 9]]), ...SMILE],
+  sleepy: [...LBE([[3, 9], [4, 9], [5, 9], [9, 9], [10, 9], [11, 9], [7, 11]]), ...LBE([[12, 0], [13, 0], [13, 1], [12, 2], [13, 2]], "G")],
+  wow: [...LBE([[4, 7], [5, 7], [4, 8], [5, 8], [9, 7], [10, 7], [9, 8], [10, 8], [7, 10], [8, 10], [7, 11], [8, 11]])],
+  love: [...LBE([[3, 8], [5, 8], [4, 9], [9, 8], [11, 8], [10, 9]], "r"), ...SMILE],
+  cool: [...LBE([[2, 8], [3, 8], [4, 8], [5, 8], [6, 8], [7, 8], [8, 8], [9, 8], [10, 8], [11, 8], [12, 8], [3, 9], [4, 9], [5, 9], [10, 9], [11, 9]], "k"),
+    ...LBE([[3, 8], [10, 8]], "w"), ...LBE([[8, 11], [9, 10]])],
+  tongue: [...LBE([[4, 8], [4, 9], [10, 8], [10, 9], [6, 10], [7, 10], [8, 10], [9, 10]]), ...LBE([[7, 11], [8, 11]], "r")],
+  star: [...LBE([[4, 8], [10, 8]], "y"), ...LBE([[4, 9], [10, 9]]), ...SMILE, ...LBE([[1, 1], [14, 3]], "y")],
+};
+function faceBrain(face) {
+  const px = [];
+  LB_ROWS.forEach((row, y) => [...row].forEach((c, x) => { if (LB[c]) px.push([x, y, c]); }));
+  const all = px.concat(FACES[face] || []);
+  return `<svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">${all.map(([x, y, c]) =>
+    `<rect x="${x}" y="${y}" width="1" height="1" fill="${LB[c]}"/>`).join("")}</svg>`;
+}
+function threeBrains() {                 // three DIFFERENT faces, picked at random each time
+  const f = Object.keys(FACES);
+  for (let i = f.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [f[i], f[j]] = [f[j], f[i]]; }
+  return f.slice(0, 3).map(faceBrain).join("");
+}
+// Every <i class="dots"> anywhere (pages, buttons, cards, even ones added later) gets its brains
+function fillDots(root) {
+  (root.matches && root.matches("i.dots:empty") ? [root] : []).concat([...(root.querySelectorAll ? root.querySelectorAll("i.dots:empty") : [])])
+    .forEach(el => { el.innerHTML = threeBrains(); el.setAttribute("aria-hidden", "true"); });
+}
+new MutationObserver(list => list.forEach(m => m.addedNodes.forEach(n => n.nodeType === 1 && fillDots(n))))
+  .observe(document.documentElement, { childList: true, subtree: true });
+fillDots(document);
 // a button that waits on something (the server, the AI) shows moving dots meanwhile
 function busy(...ids) {
   ids.forEach(id => {
@@ -1186,7 +1230,7 @@ function busy(...ids) {
       if (el.dataset.busy) return;
       el.dataset.busy = "1"; const label = el.innerHTML; el.disabled = true; el.innerHTML = `${label}<i class="dots"></i>`;
       try { await f.call(el, e); } finally {
-        if (el.isConnected && el.dataset.busy) { el.disabled = false; if (el.innerHTML.endsWith('<i class="dots"></i>')) el.innerHTML = label; }
+        if (el.isConnected && el.dataset.busy) { el.disabled = false; if (el.lastElementChild && el.lastElementChild.matches("i.dots")) el.innerHTML = label; }
         delete el.dataset.busy;
       }
     };
@@ -1281,7 +1325,7 @@ function setPage(p) {
   // slower than a blink: show the bobbing brain and moving dots, so it doesn't look stuck
   clearTimeout(loadTimer);
   loadTimer = setTimeout(() => {
-    placing = true; $("main").innerHTML = `<div class="empty">${brainLoad()}<div>${loading(t("loadingPage"))}</div></div>`;
+    placing = true; $("main").innerHTML = `<div class="empty">${brainLoad()}<div class="thinking">${esc(t("loadingPage").replace(/(…|\.\.\.|……)$/, ""))}</div></div>`;
     setTimeout(() => { placing = false; });
   }, 250);
   for (const [id, x] of [["nToday", "today"], ["nWeek", "week"], ["nDay", "day"], ["nChats", "chats"], ["nGallery", "gallery"]]) $(id).classList.toggle("on", p === x);
@@ -1294,7 +1338,7 @@ $("nGallery").onclick = () => { setPage("gallery"); showGallery(gal.day).catch(s
 
 // ---- search ---------------------------------------------------------------------------------
 async function search(q) {
-  $("main").innerHTML = `<div class="empty">${brainLoad()}<div>${loading(t("searching"))}</div></div>`;
+  $("main").innerHTML = `<div class="empty">${brainLoad()}<div class="thinking">${esc(t("searching").replace(/(…|\.\.\.|……)$/, ""))}</div></div>`;
   const r = await api(`/api/search?q=${encodeURIComponent(q)}`);
   const when = (h) => {
     const span = h.frames > 1 && fmt(h.last_ts, false) !== fmt(h.ts, false) ? `–${fmt(h.last_ts, false)}` : "";
@@ -1830,7 +1874,7 @@ document.addEventListener("keydown", (e) => {        // Ctrl+F on the timeline: 
 });
 async function findText(day, q) {
   const seq = ++tlSeq;
-  $("dFound").innerHTML = `<span class="meta">${t("tlLooking")}</span>`;
+  $("dFound").innerHTML = `<span class="meta">${loading(t("tlLooking"))}</span>`;
   const r = await api(`/api/day/find?d=${day}&q=${encodeURIComponent(q)}`).catch(() => ({ hits: [] }));
   if (seq !== tlSeq || q !== tlQuery || day !== currentDay) return;   // the user kept typing: drop old answers
   applyFind(q, r.hits || []);
@@ -2042,7 +2086,7 @@ function renderAccount() {
   const gear = `<button class="gear" id="gearBtn" title="${t("settings")}" aria-label="${t("settings")}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>`;
   if (!me || !me.signed_in) {
     const busy = me && me.login && me.login.running;
-    box.innerHTML = `<button class="signin" id="sIn" ${busy ? "disabled" : ""}>${t(busy ? "signingIn" : "signIn")}</button>${gear}`;
+    box.innerHTML = `<button class="signin" id="sIn" ${busy ? "disabled" : ""}>${busy ? loading(t("signingIn")) : t("signIn")}</button>${gear}`;
     $("sIn").onclick = openSignIn;
   } else {
     box.innerHTML = `${planBadge()}<button class="avatar" id="av" title="${esc(me.user)}" aria-label="${t("account")}">${esc((me.user || "?")[0].toUpperCase())}</button>${gear}`;
@@ -2534,7 +2578,7 @@ async function showUpdates() {
     if (p && ["downloading", "checking", "ready", "installing"].includes(p.phase) && $("updOne")) watchUpdate();
   }).catch(() => {});
   $("updGo").onclick = async () => {
-    const b = $("updGo"); b.disabled = true; b.textContent = t("updChecking");
+    const b = $("updGo"); b.disabled = true; b.innerHTML = loading(t("updChecking"));
     updInfo = await api("/api/update?force=1").catch(e => ({ error: e.message }));
     b.disabled = false; b.textContent = t("updCheck");
     updStatus($("updRes"), updInfo); markNew(!!updInfo.newer);
@@ -2578,7 +2622,7 @@ async function runUpdate() {
 }
 // the tray does the work; this only draws it (also after the window was closed and reopened)
 function watchUpdate() {
-  const btn = $("updOne"); if (btn) { btn.disabled = true; btn.textContent = t("updStarting"); }
+  const btn = $("updOne"); if (btn) { btn.disabled = true; btn.innerHTML = loading(t("updStarting")); }
   clearInterval(updPoll);
   const MB = (n) => (n / 1048576).toFixed(n > 10 * 1048576 ? 0 : 1);
   const draw = async () => {
@@ -2589,7 +2633,7 @@ function watchUpdate() {
       box.innerHTML = `<div class="upbar"><i style="width:${pct}%"></i></div>
         <div class="small">${t("updDl", esc(p.version), MB(p.done), p.total ? MB(p.total) : "?", pct)}</div>`;
     } else if (p.phase === "checking") {
-      box.innerHTML = `<div class="upbar"><i style="width:100%"></i></div><div class="small">${t("updCheck2")}</div>`;
+      box.innerHTML = `<div class="upbar"><i style="width:100%"></i></div><div class="small">${loading(t("updCheck2"))}</div>`;
     } else if (p.phase === "ready") {
       clearInterval(updPoll);
       box.innerHTML = `<div class="upbar done"><i style="width:100%"></i></div><div class="small">${t("updReady")}</div>`;
