@@ -445,12 +445,18 @@ def watch_for_hangs(data_dir: Path) -> None:
                              wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t)]
             started, res = time.monotonic(), ctypes.c_size_t()
             while True:
+                # Dead man's switch: if even THIS thread stops (the whole Python is stuck, e.g.
+                # two threads each waiting for the other while one holds the GIL), faulthandler's
+                # own C thread, which needs no GIL, writes every thread's stack after 20 s.
+                # Re-arming it every loop pushes that moment back while all is well.
+                faulthandler.dump_traceback_later(20, repeat=False, file=sys.stdout)
                 time.sleep(2)
                 hwnd = our_form(os.getpid())
                 if not hwnd:
                     if time.monotonic() - started > 60:      # no window after a minute
                         print(f"[window] {time.strftime('%H:%M:%S')} still no window after 60 s")
                         faulthandler.dump_traceback(sys.stdout, all_threads=True)
+                        faulthandler.cancel_dump_traceback_later()
                         return
                     continue
                 # SMTO_ABORTIFHUNG | SMTO_BLOCK: give up at once if Windows already calls it hung
@@ -458,6 +464,7 @@ def watch_for_hangs(data_dir: Path) -> None:
                     print(f"[window] {time.strftime('%H:%M:%S')} FROZEN (no answer for {HANG_SEC} s)."
                           f" Screens: {screens_line()}. What each thread was doing:")
                     faulthandler.dump_traceback(sys.stdout, all_threads=True)
+                    faulthandler.cancel_dump_traceback_later()
                     return                                   # once per run is enough
         except Exception as e:
             print(f"[window] hang guard stopped: {e}")
