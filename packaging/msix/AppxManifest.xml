@@ -10,7 +10,8 @@
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap desktop rescap">
+  xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
+  IgnorableNamespaces="uap desktop rescap desktop6">
 
   <Identity Name="{{NAME}}" Publisher="{{PUBLISHER}}" Version="{{VERSION}}" ProcessorArchitecture="x64" />
 
@@ -18,11 +19,16 @@
     <DisplayName>DeskMemory</DisplayName>
     <PublisherDisplayName>{{PUBLISHER_DISPLAY}}</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
+    <!-- 12-09: your memory lives in the REAL %LOCALAPPDATA%\DeskMemory, not in the package's
+         private copy. Without this, Windows redirects it into the package folder and DELETES it
+         when the app is uninstalled (and the website version couldn't see it). Now uninstall /
+         reinstall / switching between Store and website versions all keep it. -->
+    <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
   </Properties>
 
   <Dependencies>
-    <!-- Windows 10 1809 or newer (WebView2 and the built-in OCR need it) -->
-    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+    <!-- Windows 10 1903 or newer (the setting above needs it; WebView2 and the built-in OCR too) -->
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.18362.0" MaxVersionTested="10.0.26100.0" />
   </Dependencies>
 
   <Resources>
@@ -53,5 +59,9 @@
   <Capabilities>
     <!-- needed by every desktop (Win32) program in a package; the Store asks why in the submission -->
     <rescap:Capability Name="runFullTrust" />
+    <!-- lets the memory folder live outside the package (see Properties); the Store asks why:
+         "The app keeps the user's encrypted screen history in %LOCALAPPDATA%\DeskMemory so it
+         survives reinstalls and updates, and is shared with the same app installed from our site." -->
+    <rescap:Capability Name="unvirtualizedResources" />
   </Capabilities>
 </Package>

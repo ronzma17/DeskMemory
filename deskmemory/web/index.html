@@ -2698,8 +2698,15 @@ async function updatesOnBoot() {
   const [log, seen] = await Promise.all([getLog().catch(() => null), api("/api/flag?name=seen").catch(() => null)]);
   if (log && seen && !seen.error && seen.value !== log.version) {
     api("/api/flag", { name: "seen", value: log.version }).catch(() => {});
-    // brand-new users just watched the welcome: no "what's new" for them
-    if (seen.value || !justWelcomed) showWhatsNew(log);
+    // "What's new" is for people who UPDATED (12-09). A new install has never seen a version:
+    // no log for them (it popped up over the sign-in window). The one exception: people from
+    // before the log existed (0.1.x) also have no "seen", but they have memories older than a day.
+    let updated = !!seen.value;
+    if (!updated && !justWelcomed) {
+      const st = await api("/api/stats").catch(() => null);
+      updated = !!(st && st.first_ts && Date.now() / 1000 - st.first_ts > 86400);
+    }
+    if (updated) showWhatsNew(log);
   }
   updInfo = await api("/api/update").catch(() => null);
   if (updInfo && updInfo.newer) {
