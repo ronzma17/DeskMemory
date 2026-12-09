@@ -92,25 +92,30 @@ LOOK = {
 
 
 def render(px: list[tuple[int, int, str]], size: int = 16) -> Image.Image:
-    """Pixels -> a square RGBA picture. Whole-number scale only (a 1.5x pixel is mush):
-    a 24 px tray draws the brain at 16 px, centred."""
-    scale = max(1, size // 16)
-    off = (size - 16 * scale) // 2
-    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    """Pixels -> a square RGBA picture that FILLS the whole size, like other apps' icons.
+
+    16, 32, 48, 64...: whole-number scale, every pixel a sharp square.
+    20, 24, 40 (Windows at 125% / 150% scaling): draw at the next multiple of 16 up, then
+    shrink with BOX (each new pixel = the average of the pixels it covers). Edges get a
+    touch soft, but the brain is full size. (Before: a 16 px brain centred in a 24 px box,
+    so it looked a third smaller than every other tray icon.)"""
+    scale = max(1, -(-size // 16))            # ceil(size / 16)
+    big = Image.new("RGBA", (16 * scale, 16 * scale), (0, 0, 0, 0))
     for x, y, hexcol in px:
         rgb = tuple(int(hexcol[i:i + 2], 16) for i in (1, 3, 5))
-        for dy in range(scale):
-            for dx in range(scale):
-                img.putpixel((off + x * scale + dx, off + y * scale + dy), rgb + (255,))
-    return img
+        big.paste(rgb + (255,), (x * scale, y * scale, (x + 1) * scale, (y + 1) * scale))
+    if big.size[0] == size:
+        return big
+    return big.resize((size, size), Image.Resampling.BOX)
 
 
 def icon(state: str, size: int = 16) -> Image.Image:
     return render(pixels(**LOOK.get(state, {})), size)
 
 
-def save_ico(path, sizes=(16, 24, 32, 48, 64, 128, 256)) -> None:
-    """A Windows .ico with every size drawn on its own pixel grid (no blurry resizing)."""
+def save_ico(path, sizes=(16, 20, 24, 32, 40, 48, 64, 128, 256)) -> None:
+    """A Windows .ico with every size Windows asks for at 100-200% scaling, each drawn
+    on its own (20 / 24 / 40 too, so Windows never has to stretch a smaller one)."""
     imgs = [icon("recording", n) for n in sizes]
     imgs[-1].save(path, format="ICO", sizes=[(n, n) for n in sizes], append_images=imgs[:-1])
 
@@ -155,9 +160,15 @@ def animations_on() -> bool:
 
 
 def tray_size() -> int:
-    """The size Windows draws tray icons at: 16 at 100% scaling, 24 at 150%, 32 at 200%."""
+    """The size Windows draws tray icons at: 16 at 100% scaling, 20 at 125%, 24 at 150%,
+    32 at 200%. Asks for the real screen scaling (GetDpiForSystem), because a program
+    that hasn't told Windows it is "DPI aware" is always told 16."""
     try:
         import ctypes
-        return int(ctypes.windll.user32.GetSystemMetrics(49)) or 16    # SM_CXSMICON
+        u = ctypes.windll.user32
+        try:
+            return int(u.GetSystemMetricsForDpi(49, u.GetDpiForSystem())) or 16   # SM_CXSMICON
+        except AttributeError:                       # Windows older than 10 (1607)
+            return int(u.GetSystemMetrics(49)) or 16
     except Exception:
         return 16

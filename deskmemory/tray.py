@@ -42,6 +42,11 @@ def make_icon(state: str, size: int = 64) -> Image.Image:
 _anim_lock = threading.Lock()
 
 
+def brainicon_size() -> int:
+    from . import brainicon
+    return brainicon.tray_size()
+
+
 def show_state(icon, old: str | None, new: str) -> None:
     """Switch the tray picture; a change of state plays its short animation first
     (in its own thread, so menu clicks don't wait for it)."""
@@ -354,7 +359,7 @@ def run_tray(cfg: Config) -> int:
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Quit DeskMemory", quit_),
     )
-    icon = pystray.Icon("DeskMemory", make_icon("recording", 32), "DeskMemory", menu)
+    icon = pystray.Icon("DeskMemory", make_icon("recording", brainicon_size()), "DeskMemory", menu)
     worker = threading.Thread(target=recorder_main, name="recorder", daemon=True)
 
     def listen_for_show() -> None:

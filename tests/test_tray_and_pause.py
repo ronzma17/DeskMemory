@@ -113,3 +113,15 @@ def test_already_running_is_not_retried():
         raise AlreadyRunning("busy")
     keep_recording(busy, Control(), lambda e, fatal: None, error, wait=0)
     assert runs == [1] and error == ["busy"]
+
+
+def test_icon_fills_every_tray_size():
+    # 125% / 150% scaling ask for 20 / 24 px: the brain must reach the edges, not sit
+    # small in the middle (it used to be a 16 px brain centred in a 24 px box).
+    from deskmemory import brainicon
+    for n in (16, 20, 24, 32, 40, 48):
+        img = brainicon.icon("recording", n)
+        assert img.size == (n, n)
+        left, top, right, bottom = img.getbbox()
+        assert left == 0 and right == n          # full width
+        assert bottom >= n - 1                   # down to the bottom edge
