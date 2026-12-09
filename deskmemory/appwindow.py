@@ -377,10 +377,101 @@ def start_size(data_dir: Path) -> tuple[int, int]:
     return SIZE if skip or (Path(data_dir) / RELAY_TOKEN_FILE).exists() else LOGIN_SIZE
 
 
+WINDOW_LOG = "window.log"
+HANG_SEC = 6          # the window didn't answer Windows for this long = frozen
+
+
+def log_window(data_dir: Path) -> None:
+    """The window runs under pythonw (no console): print() went nowhere, so a problem at
+    start-up left no trace. Now it goes to window.log in the data folder."""
+    if sys.stdout is not None:
+        return
+    try:
+        Path(data_dir).mkdir(parents=True, exist_ok=True)
+        f = open(Path(data_dir) / WINDOW_LOG, "a", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stderr = f
+    except OSError:
+        pass
+
+
+def screens_line() -> str:
+    """Every screen: real size, scaling, position. For the log, when a window misbehaves
+    on one particular PC (3 screens, a 4K one at 150%, a sideways one...)."""
+    try:
+        import ctypes
+
+        import win32api
+        out = []
+        for mon, _, rect in win32api.EnumDisplayMonitors():
+            x, y = ctypes.c_uint(), ctypes.c_uint()
+            ctypes.windll.shcore.GetDpiForMonitor(int(mon), 0, ctypes.byref(x), ctypes.byref(y))
+            l, t, r, b = rect
+            out.append(f"{r - l}x{b - t}@{round(x.value / 96 * 100)}% at ({l},{t})")
+        return " | ".join(out)
+    except Exception as e:
+        return f"? ({e})"
+
+
+def our_form(pid: int) -> int:
+    """The window's handle, found WITHOUT sending it a message (GetWindowText would wait
+    for a frozen window and freeze us too): visible, ours, a WinForms window."""
+    import win32gui
+    import win32process
+    found: list[int] = []
+
+    def check(hwnd, _) -> bool:
+        if (win32gui.IsWindowVisible(hwnd) and win32process.GetWindowThreadProcessId(hwnd)[1] == pid
+                and win32gui.GetClassName(hwnd).startswith("WindowsForms")):
+            found.append(hwnd)
+        return True
+    win32gui.EnumWindows(check, None)
+    return found[0] if found else 0
+
+
+def watch_for_hangs(data_dir: Path) -> None:
+    """A guard thread (12-08: on one PC the window froze at every start-up, with no clue
+    why). Every 2 s it asks the window "still there?" (WM_NULL, the message that does
+    nothing). No answer for HANG_SEC = frozen: write what every thread was doing at that
+    moment to window.log, once. That stack is the clue we were missing."""
+    import faulthandler
+    import time
+
+    def run() -> None:
+        try:
+            import ctypes
+            from ctypes import wintypes
+            send = ctypes.windll.user32.SendMessageTimeoutW
+            send.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
+                             wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t)]
+            started, res = time.monotonic(), ctypes.c_size_t()
+            while True:
+                time.sleep(2)
+                hwnd = our_form(os.getpid())
+                if not hwnd:
+                    if time.monotonic() - started > 60:      # no window after a minute
+                        print(f"[window] {time.strftime('%H:%M:%S')} still no window after 60 s")
+                        faulthandler.dump_traceback(sys.stdout, all_threads=True)
+                        return
+                    continue
+                # SMTO_ABORTIFHUNG | SMTO_BLOCK: give up at once if Windows already calls it hung
+                if not send(hwnd, 0, 0, 0, 0x0002 | 0x0001, HANG_SEC * 1000, ctypes.byref(res)):
+                    print(f"[window] {time.strftime('%H:%M:%S')} FROZEN (no answer for {HANG_SEC} s)."
+                          f" Screens: {screens_line()}. What each thread was doing:")
+                    faulthandler.dump_traceback(sys.stdout, all_threads=True)
+                    return                                   # once per run is enough
+        except Exception as e:
+            print(f"[window] hang guard stopped: {e}")
+    import threading
+    threading.Thread(target=run, name="hang-guard", daemon=True).start()
+
+
 def run_window(url: str, data_dir: Path) -> int:
     """Show the page in a window and block until it is closed (main thread only)."""
     if not only_window(data_dir):
         return 0
+    log_window(data_dir)
+    import time
+    print(f"[window] {time.strftime('%Y-%m-%d %H:%M:%S')} starting. Screens: {screens_line()}")
     try:
         import webview
     except ImportError:
@@ -401,6 +492,8 @@ def run_window(url: str, data_dir: Path) -> int:
             text_select=True,          # people copy booking numbers
             frameless=frameless, easy_drag=False, shadow=True,   # our own top bar (12-08)
             background_color="#F6F3EC", js_api=bridge)
+        if sys.platform == "win32" and getattr(sys.stdout, "fileno", None):
+            watch_for_hangs(data_dir)
         # private_mode: WebView2 keeps no cache on disk, so decrypted screenshots
         # never end up as plain files in its cache folder.
         webview.start(gui="edgechromium", private_mode=True, icon=icon_file(data_dir))
