@@ -37,7 +37,7 @@ import time
 from pathlib import Path
 
 LOCK_FILE = "applock.json"
-FREE_TRIES = 5
+FREE_TRIES = 10                  # wrong tries before a wait (the page warns from 3 left)
 FIRST_WAIT = 30
 MAX_WAIT = 15 * 60
 
