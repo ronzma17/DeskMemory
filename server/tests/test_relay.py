@@ -18,7 +18,7 @@ def relay(tmp_path, monkeypatch):
     monkeypatch.setenv("RELAY_PRICES", json.dumps({"gemini-3.5-flash-lite": [1, 1, 0.1],
                                                    "gemini-3.5-flash": [3, 3, 0.3]}))
     monkeypatch.setenv("RELAY_POINT_USD", "0.001")
-    monkeypatch.setenv("RELAY_TRIAL_DAYS", "0")        # most tests: a plain free account
+    monkeypatch.setenv("RELAY_WELCOME_DAYS", "0")      # most tests: a plain free account
     from server import relay as r
     r.usage = r.Usage(str(tmp_path / "u.db"))
     sent = []
@@ -233,7 +233,7 @@ def test_points_follow_real_token_cost(relay, monkeypatch):
     assert c.post("/v1/step", headers=auth(r), content=body).status_code == 429
 
 
-def test_plans_trial_comped_and_models(relay, monkeypatch):
+def test_plans_comped_and_models(relay, monkeypatch):
     r, c, _ = relay
     flash = json.dumps({"model": "gemini-3.5-flash", "contents": []})
     res = c.post("/v1/step", headers=auth(r), content=flash)
@@ -241,17 +241,37 @@ def test_plans_trial_comped_and_models(relay, monkeypatch):
     me = c.get("/v1/me", headers=auth(r)).json()
     assert me["plan"] == "free" and me["models"] == ["gemini-3.5-flash-lite"]
     assert me["all_models"]["gemini-3.5-flash"]["relative"] == 3.0
-    monkeypatch.setenv("RELAY_TRIAL_DAYS", "3")
-    t = auth(r, "new@x.com")
-    monkeypatch.setattr(r, "forward", lambda m, b: (200, meta(3000)))
-    res = c.post("/v1/step", headers=t, content=flash).json()          # $0.009 -> 9 points
-    assert res["plan"] == "pro" and res["why"] == "trial" and res["points"] == 9
-    assert res["per"] == "month" and res["plan_until"] > r.time.time() + 2.9 * 86400
-    acct = r.get_usage().get_account("new@x.com")
-    r.get_usage().set_account("new@x.com", dict(acct, until=r.time.time() - 1))
-    assert c.get("/v1/me", headers=t).json()["plan"] == "free"
     monkeypatch.setenv("RELAY_COMPED", "Me@X.com")
     assert c.get("/v1/me", headers=auth(r, "me@x.com")).json()["why"] == "comped"
+
+
+def test_new_account_gets_welcome_points_then_free(relay, monkeypatch):
+    """12-08: a new account gets 500 points (here 20) on every model for 14 days; used up
+    or expired, it's a free account. Welcome usage counts toward the free daily budget."""
+    r, c, _ = relay
+    plans = json.loads(r.env("RELAY_PLANS"))
+    plans["welcome"] = {"points": 20, "per": "gift", "models": plans["pro"]["models"]}
+    monkeypatch.setenv("RELAY_PLANS", json.dumps(plans))
+    monkeypatch.setenv("RELAY_WELCOME_DAYS", "14")
+    t = auth(r, "new@x.com")
+    flash = json.dumps({"model": "gemini-3.5-flash", "contents": []})
+    monkeypatch.setattr(r, "forward", lambda m, b: (200, meta(3000)))
+    res = c.post("/v1/step", headers=t, content=flash).json()          # $0.009 -> 9 points
+    assert res["plan"] == "welcome" and res["points"] == 9 and res["plan_until"] > r.time.time() + 13.9 * 86400
+    assert r.get_usage().used("_free_usd", "usd-" + r.period_key("day")) > 0    # counted in the free budget
+    c.post("/v1/step", headers=t, content=flash)                          # 18 of 20
+    c.post("/v1/step", headers=t, content=flash)                          # 27: over, so...
+    me = c.get("/v1/me", headers=t).json()
+    assert me["plan"] == "free" and me["models"] == ["gemini-3.5-flash-lite"]   # ...free now
+    acct = r.get_usage().get_account("new@x.com")                         # expiry works too
+    r.get_usage().set_account("other@x.com", dict(acct, until=r.time.time() - 1))
+    assert c.get("/v1/me", headers=auth(r, "other@x.com")).json()["plan"] == "free"
+
+
+def test_old_trial_accounts_keep_pro_until_it_ends(relay):
+    r, c, _ = relay
+    r.get_usage().set_account("old@x.com", {"plan": "pro", "why": "trial", "until": r.time.time() + 3600})
+    assert c.get("/v1/me", headers=auth(r, "old@x.com")).json()["plan"] == "pro"
 
 
 def test_token_counts_are_kept_per_model(relay, monkeypatch):
@@ -269,6 +289,7 @@ def test_period_keys():
     from server.relay import period_key
     t = 1795700000.0   # 2026-11-26 UTC
     assert period_key("day", t) == "2026-11-26" and period_key("month", t) == "m2026-11"
+    assert period_key("gift", t) == "gift"
 
 
 def test_app_shows_the_plan_and_model_list(relay, monkeypatch, tmp_path, capsys):
@@ -469,3 +490,83 @@ def test_admin_stats(relay, monkeypatch):
     st = c.get("/v1/admin/stats", headers=auth(r, "boss@x.com")).json()
     assert st["active_by_day"][r.period_key("day")] == 2          # a and b, a counted once
     assert st["ratings"] == {"count": 2, "average": 4.5, "by_star": {"1": 0, "2": 0, "3": 0, "4": 1, "5": 1}}
+
+
+def test_free_plan_has_no_ai_and_costs_nothing(relay, monkeypatch):
+    """12-08: after the welcome days a free account gets no AI (questions or diary): it can
+    never cost us money. The app sees "ai": false and shows Pro tags instead."""
+    r, c, sent = relay
+    monkeypatch.delenv("RELAY_PLANS")                    # the real defaults
+    me = c.get("/v1/me", headers=auth(r)).json()
+    assert me["plan"] == "free" and me["ai"] is False and me["models"] == []
+    for body in ({"contents": []}, {"purpose": "diary", "contents": []}):
+        res = c.post("/v1/step", headers=auth(r), content=json.dumps(body))
+        assert res.status_code == 402 and "Pro" in res.json()["detail"]
+    assert sent == []                                    # nothing reached Google
+
+
+def test_budget_ceiling_is_off_unless_set(relay, monkeypatch):
+    r, c, _ = relay
+    monkeypatch.delenv("RELAY_FREE_DAILY_USD", raising=False)
+    assert r.free_cap_usd() == 0
+    monkeypatch.setattr(r, "forward", lambda m, b: (200, meta(3000)))
+    for who in ("a@x.com", "b@x.com", "c@x.com"):        # no ceiling: never "busy"
+        assert c.post("/v1/step", headers=auth(r, who), content=json.dumps({"contents": []})).status_code == 200
+    monkeypatch.setenv("RELAY_FREE_DAILY_USD", "0.000001")      # a ceiling, already reached
+    assert c.post("/v1/step", headers=auth(r, "z@x.com"), content=json.dumps({"contents": []})).status_code == 503
+
+
+def test_me_says_when_points_come_back(relay):
+    """12-08: the app shows "82% used · back on Jan 1" (like Claude's usage notice)."""
+    r, c, _ = relay
+    t = 1796083200.0                                       # 2026-12-01 00:00 UTC
+    assert r.next_reset("month", None, t + 5 * 86400) == 1798761600.0      # 2027-01-01
+    assert r.next_reset("day", None, t + 3600) == t + 86400
+    assert r.next_reset("gift", 123.0, t) == 123.0                          # welcome: when it ends
+    me = c.get("/v1/me", headers=auth(r)).json()
+    assert me["resets_at"] > r.time.time() and me["diary_used"] == 0 and me["diary_limit"] >= 1
+
+
+def _signed(r, body: dict, secret="whsec_test", t=None):
+    import hashlib, hmac as _h
+    raw = json.dumps(body).encode()
+    t = int(t or r.time.time())
+    sig = _h.new(secret.encode(), f"{t}.".encode() + raw, hashlib.sha256).hexdigest()
+    return raw, {"Stripe-Signature": f"t={t},v1={sig}", "Content-Type": "application/json"}
+
+
+def test_stripe_payment_makes_pro_and_cancelling_ends_it(relay, monkeypatch):
+    """12-08: pay through the Payment Link -> Pro; invoice paid -> Pro to the end of the
+    month; "cancel at period end" -> shown in /v1/me; subscription deleted -> free."""
+    import base64
+    r, c, _ = relay
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
+    ref = base64.urlsafe_b64encode(b"Pay@X.com").decode().rstrip("=")
+    def post(body):
+        raw, h = _signed(r, body)
+        return c.post("/v1/stripe/webhook", content=raw, headers=h)
+    assert post({"type": "checkout.session.completed", "data": {"object": {
+        "client_reference_id": ref, "customer": "cus_1", "subscription": "sub_1"}}}).json()["ok"]
+    t = auth(r, "pay@x.com")
+    assert c.get("/v1/me", headers=t).json()["plan"] == "pro"
+    end = r.time.time() + 30 * 86400
+    post({"type": "invoice.paid", "data": {"object": {"customer": "cus_1", "lines": {"data": [{"period": {"end": end}}]}}}})
+    me = c.get("/v1/me", headers=t).json()
+    assert me["plan"] == "pro" and abs(me["plan_until"] - (end + 86400)) < 2 and me["cancels"] is False
+    post({"type": "customer.subscription.updated", "data": {"object": {"customer": "cus_1", "status": "active",
+          "cancel_at_period_end": True, "items": {"data": [{"current_period_end": end}]}}}})
+    assert c.get("/v1/me", headers=t).json()["cancels"] is True          # still Pro until the end
+    post({"type": "customer.subscription.deleted", "data": {"object": {"customer": "cus_1"}}})
+    assert c.get("/v1/me", headers=t).json()["plan"] == "free"
+
+
+def test_stripe_webhook_refuses_bad_or_old_signatures(relay, monkeypatch):
+    r, c, _ = relay
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
+    body = {"type": "checkout.session.completed", "data": {"object": {"customer_details": {"email": "a@b.c"}}}}
+    raw, h = _signed(r, body, secret="wrong")
+    assert c.post("/v1/stripe/webhook", content=raw, headers=h).status_code == 400
+    raw, h = _signed(r, body, t=r.time.time() - 3600)                    # replayed an hour later
+    assert c.post("/v1/stripe/webhook", content=raw, headers=h).status_code == 400
+    assert c.post("/v1/stripe/webhook", content=json.dumps(body)).status_code == 400   # no signature at all
+    assert r.get_usage().get_account("a@b.c") is None

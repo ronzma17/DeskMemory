@@ -257,3 +257,12 @@ def test_old_default_key_width_moves_up_to_the_sharpest(tmp_path):
     st.keyframe_width = 960                      # chosen on purpose: kept
     save_settings(tmp_path, st)
     assert load_settings(tmp_path).keyframe_width == 960
+
+
+def test_own_window_is_always_blacked_out():
+    """12-08: the app open on a screen (not in front) was read back, and its to-do list made
+    new to-dos every few seconds. Our window is masked in every screenshot, any mode."""
+    wins = [("chrome.exe", "Gmail", (0, 0, 800, 600)),             # in front, left
+            ("pythonw.exe", "DeskMemory", (800, 0, 1600, 900))]     # our window, right
+    m = privacy_mask(wins, Settings(), (0, 0), (1600, 900))
+    assert m is not None and m.getpixel((1000, 300)) == 255 and m.getpixel((100, 100)) == 0

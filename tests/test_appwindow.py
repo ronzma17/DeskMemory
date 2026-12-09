@@ -117,3 +117,30 @@ def test_window_grows_smoothly_and_ends_centred(monkeypatch):
     monkeypatch.setattr("deskmemory.brainicon.animations_on", lambda: False)
     b.set_mode("login")
     assert [x for x in sizes if x[0] != "at"] == [appwindow.LOGIN_SIZE]   # animations off: one jump
+
+
+def test_own_title_bar_asks_windows_to_move_and_resize(monkeypatch):
+    """The page's top bar only asks; Windows runs its own move / resize loop (12-08)."""
+    import types
+    posted, placed = [], []
+    monkeypatch.setitem(sys.modules, "win32api", types.SimpleNamespace(
+        PostMessage=lambda h, m, w, l: posted.append((h, m, w)), GetCursorPos=lambda: (500, 10),
+        MonitorFromWindow=lambda h, f: 1, GetMonitorInfo=lambda m: {"Work": (0, 0, 1920, 1040)}))
+    monkeypatch.setitem(sys.modules, "win32gui", types.SimpleNamespace(
+        GetWindowRect=lambda h: (100, 50, 1300, 870),
+        SetWindowPos=lambda h, z, x, y, w, ht, f: placed.append((x, y, w, ht))))
+    b = appwindow.Bridge("http://127.0.0.1:1/", frameless=True)
+    b._hwnd = 42
+    b.drag()
+    assert posted[-1] == (42, appwindow.WM_SYSCOMMAND, appwindow.SC_DRAGMOVE)
+    b.resize("br")
+    assert posted[-1] == (42, appwindow.WM_SYSCOMMAND, appwindow.SC_SIZE + 8)
+    b.resize("nonsense")                                       # unknown edge: nothing
+    assert len(posted) == 2
+    assert b.toggle_max() is True and placed[-1] == (0, 0, 1920, 1040)   # fills the screen, not the taskbar
+    b.resize("l")
+    assert len(posted) == 2                                    # maximized: no resizing
+    b.drag()                                                   # dragging a maximized window: old size first
+    assert placed[-1][2:] == (1200, 820) and b._normal is None
+    assert b.toggle_max() is True and b.toggle_max() is False and placed[-1] == (100, 50, 1200, 820)
+    assert b.frame()["frameless"] is True                      # never a frameless window without buttons

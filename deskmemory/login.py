@@ -38,7 +38,11 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 DRIVE_APPDATA = "https://www.googleapis.com/auth/drive.appdata"
-SCOPES = ("openid", "email", DRIVE_APPDATA)
+# 12-08: signing in asks for the email address ONLY. The hidden Drive folder is asked for
+# later, the moment you turn on cloud backup (drive_consent): asked when it's needed, a
+# "see your Google Drive" line on the very first screen scared people for nothing.
+SCOPES = ("openid", "email")
+DRIVE_SCOPES = ("openid", "email", DRIVE_APPDATA)
 
 
 class LoginError(RuntimeError):
@@ -174,7 +178,18 @@ def refresh_access_token(client_id: str, client_secret: str, refresh_token: str)
     return tok["access_token"]
 
 
-def login_to_relay(relay_url: str, open_browser=webbrowser.open) -> dict:
+def drive_consent(client_id: str, client_secret: str, open_browser=webbrowser.open) -> str:
+    """Ask Google for the hidden backup folder only (turning on cloud backup). Returns the
+    long-lived refresh token; raises LoginError if the box was unticked."""
+    tok = google_tokens(client_id, client_secret, DRIVE_SCOPES, open_browser)
+    if tok.get("no_drive"):
+        raise LoginError("Drive access wasn't allowed, so cloud backup stays off")
+    if not tok.get("refresh_token"):
+        raise LoginError("Google gave no long-lived permission; try again")
+    return tok["refresh_token"]
+
+
+def login_to_relay(relay_url: str, open_browser=webbrowser.open, scopes=SCOPES) -> dict:
     """The whole sign-in. Returns the relay's {"token", "user"} plus what's needed for
     Drive backups later: refresh_token, client_id, client_secret."""
     relay_url = relay_url.rstrip("/")
@@ -182,7 +197,7 @@ def login_to_relay(relay_url: str, open_browser=webbrowser.open) -> dict:
     if not cfg.get("google_client_id"):
         raise LoginError("this server doesn't offer Google sign-in")
     cid, csec = cfg["google_client_id"], cfg.get("google_client_secret", "")
-    google = google_tokens(cid, csec, SCOPES, open_browser)
+    google = google_tokens(cid, csec, scopes, open_browser)
     id_token = google["id_token"]
     req = urllib.request.Request(f"{relay_url}/v1/login/google",
                                  data=json.dumps({"id_token": id_token}).encode(),

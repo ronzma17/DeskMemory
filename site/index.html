@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeskMemory, your second brain</title>
+<meta name="description" content="DeskMemory quietly remembers what was on your screen, privately on your Windows PC. Search it, or just ask.">
+<meta property="og:title" content="DeskMemory, your second brain">
+<meta property="og:description" content="Remembers what was on your screen, privately on your PC. Search it, or just ask.">
+<meta property="og:image" content="img/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="img/favicon-32.png">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Inter:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="wrap">
+  <a class="brand" href="#top"><img class="px" src="img/brain.png" alt=""><span>DeskMemory</span></a>
+  <nav><a href="#how" data-t="navHow"></a><a href="#privacy" data-t="navPrivacy"></a><a href="#pricing" data-t="navPricing"></a></nav>
+  <div id="langs" role="group" aria-label="Language"></div>
+  <a class="btn-dark" href="#download" data-t="download"></a>
+</div></header>
+
+<main>
+<section id="top" class="wrap hero">
+  <div>
+    <p class="eyebrow" data-t="eyebrow"></p>
+    <h1 data-t="h1"></h1>
+    <p class="lead" data-t="lead"></p>
+    <div class="ctas"><a class="btn-pink" href="#download" data-t="cta"></a><a class="plain" href="#privacy" data-t="ctaPrivacy"></a></div>
+    <p class="fine" data-t="fine"></p>
+  </div>
+  <div class="stage">
+    <div class="bubble"><div><p><span id="say"></span><span class="caret"></span></p></div></div>
+    <img class="px bob" src="img/brain.png" data-alt="brainAlt" alt="">
+    <div class="qa">
+      <div class="card" id="qa" aria-live="polite"></div>
+      <div class="dots" id="dots"></div>
+    </div>
+  </div>
+</section>
+
+<section id="how" class="band"><div class="wrap sec">
+  <h2 data-t="howT"></h2>
+  <div class="grid steps" id="steps"></div>
+</div></section>
+
+<section id="privacy" class="wrap sec">
+  <h2 data-t="privT"></h2>
+  <p class="privp" data-t="privP"></p>
+  <div class="grid feats">
+    <div class="feat"><div class="ic"><img class="px" src="img/brain.png" alt=""></div><div><h3 data-t="p1h"></h3><p data-t="p1"></p></div></div>
+    <div class="feat"><div class="ic"><img class="px" src="img/brain.png" alt=""><img class="px shades" src="img/sunglasses.png" alt=""></div><div><h3 data-t="p2h"></h3><p data-t="p2"></p></div></div>
+    <div class="feat"><div class="ic"><img class="px" src="img/brain-safe.png" alt=""></div><div><h3 data-t="p3h"></h3><p data-t="p3"></p></div></div>
+    <div class="feat"><div class="ic"><img class="px" src="img/brain-paused.png" alt=""></div><div><h3 data-t="p4h"></h3><p data-t="p4"></p></div></div>
+  </div>
+</section>
+
+<section id="pricing" class="band"><div class="wrap sec">
+  <h2 data-t="priceT"></h2>
+  <div class="grid prices">
+    <div class="price"><h3 data-t="free"></h3><p class="big">$0</p><ul id="freeList"></ul></div>
+    <div class="price pro"><h3>Pro</h3><p class="big"><span data-t="soon"></span><span class="per" data-t="perMonth"></span></p><ul id="proList"></ul><p class="note" data-t="trial"></p></div>
+  </div>
+</div></section>
+
+<section id="download" class="wrap dl">
+  <div>
+    <h2 data-t="endT"></h2>
+    <p class="endp" data-t="endP"></p>
+    <div id="store"></div>
+    <p class="req" data-t="req"></p>
+    <p class="alt" id="alt"></p>
+  </div>
+  <div class="secret"><img class="px" src="img/brain-paused.png" alt=""><p><span style="font-weight:600" data-t="petH"></span> <span data-t="pet"></span></p></div>
+</section>
+</main>
+
+<footer><div class="wrap">
+  <span>DeskMemory</span>
+  <a href="privacy.html" data-t="policy"></a>
+  <a href="terms.html" data-t="terms"></a>
+  <a id="ghLink" href="#" data-t="github"></a>
+  <a id="newsLink" href="#" data-t="news"></a>
+  <a id="helpLink" href="#" data-t="help"></a>
+  <span>© 2026 DeskMemory</span>
+</div></footer>
+
+<script src="config.js"></script>
+<script src="lang.js"></script>
+<script>
+const T = {
+  en: {
+    title: 'DeskMemory, your second brain',
+    navHow: 'How it works', navPrivacy: 'Privacy', navPricing: 'Pricing', download: 'Download', help: 'Help', policy: 'Privacy policy', terms: 'Terms', github: 'GitHub', news: 'What’s new',
+    eyebrow: 'For Windows 10 and 11', h1: 'Meet your second brain.',
+    lead: 'DeskMemory quietly remembers what was on your screen. Find that email, that number, that page from last Tuesday by searching, or just ask.',
+    cta: 'Download for Windows', ctaPrivacy: 'How your data stays private',
+    fine: 'Free to download · Recording and search free forever · Pro free for your first 14 days',
+    bubble: 'Hi! I’m your second brain. I remember everything you do.',
+    brainAlt: 'DeskMemory’s pixel brain, saying hello', youAsked: 'You asked', show: 'Show question ',
+    howT: 'How it works',
+    steps: [
+      { n: '1', h: 'It remembers', p: 'Every few seconds it looks at your screen and reads the words on it, right on your PC. Screens that didn’t change are skipped.' },
+      { n: '2', h: 'You search, or ask', p: 'Type a word to find every screen it appeared on. Or ask in plain words and get the answer with the moment it came from.' },
+      { n: '3', h: 'It writes your diary', p: 'With Pro: each evening, a short summary of your day; each Friday, your week. Plus a list of things you said you’d do, ticked off when it sees them done.' },
+    ],
+    privT: 'A brain that knows when to look away',
+    privP: 'Your memory lives on your computer, encrypted. The little brain in your taskbar always shows what it’s doing.',
+    p1h: 'Stays on your PC', p1: 'Screenshots and text are encrypted on disk. Screenshots leave only if you turn on backup, still encrypted, to your own Google Drive. Asking the AI sends just short bits of text.',
+    p2h: 'Looks away', p2: 'Turn on safe mode and it puts its sunglasses on whenever you open a private window or a password manager. Apps and sites you exclude are never recorded.',
+    p3h: 'Safe mode', p3: 'Turn it on and card numbers, keys and one-time codes are blacked out before anything is saved. Whatever you choose, they are always removed before anything goes to the AI.',
+    p4h: 'Naps on demand', p4: 'Pause with one click. Delete any hour, app or site, and it’s gone for good.',
+    priceT: 'Pricing', free: 'Free', soon: '$16.99', perMonth: '/ month',
+    freeList: ['Unlimited recording and search', 'Timeline and screenshot gallery', 'Your day in numbers: where the time went', 'Your own to-do list', 'Encrypted backup to your own Google Drive'],
+    proList: ['Everything in Free', 'Ask AI anything you saw: about 900 questions a month', 'Your day and your week, written up for you', 'To-dos found for you and ticked off when done', 'The smartest AI models as your brain'],
+    trial: 'Every new account gets Pro free for 14 days (500 points to try every model). No card needed. Smarter models use more points per question.',
+    endT: 'Never lose a thing you saw again.', endP: 'Get it from the Microsoft Store: installs in a minute, signed by Microsoft, and keeps itself up to date.',
+    req: 'Windows 10 (1809 or newer) or Windows 11, 64-bit.',
+    storeSoon: 'Coming soon to the Microsoft Store', storeAlt: 'Get it from Microsoft',
+    altText: 'Developer? The source code and every release are on {gh}.',
+    petH: 'A little secret:', pet: 'the brain lives in the corner of the app. Try dragging it.',
+    qs: [
+      { ask: 'When is my UPS package arriving?', answer: 'Thursday by 8 PM. You checked the tracking page on Monday, number ending in 4821.', source: 'Chrome · Monday 9:14 AM' },
+      { ask: 'When is my dentist appointment?', answer: 'Tuesday, December 9 at 10:30 AM with Dr. Patel. It was in the reminder email you opened on Friday.', source: 'Outlook · Friday 8:02 AM' },
+      { ask: 'Which restaurant did Sarah recommend?', answer: 'Little Saigon on 5th Street. Her words: “get the garlic noodles.”', source: 'WhatsApp · Wednesday 7:12 PM' },
+      { ask: 'What did I tell Alex about the budget?', answer: 'Marketing goes up 10%, travel stays the same until March.', source: 'Outlook · Wednesday 4:05 PM' },
+      { ask: 'Where is that article about sleep I read last night?', answer: '“Why we sleep worse in winter.” Here is the link to open it again.', source: 'Chrome · Last night 11:32 PM' },
+    ],
+  },
+  zhs: {
+    title: 'DeskMemory，你的第二个大脑',
+    navHow: '工作原理', navPrivacy: '隐私', navPricing: '价格', download: '下载', help: '帮助', policy: '隐私政策', terms: '使用条款', github: 'GitHub', news: '更新日志',
+    eyebrow: '适用于 Windows 10 和 11', h1: '认识一下，你的第二个大脑。',
+    lead: 'DeskMemory 会安静地记住你屏幕上出现过的东西。上周二看过的那封邮件、那个号码、那个网页，搜一下就能找到，或者直接问它。',
+    cta: '下载 Windows 版', ctaPrivacy: '你的数据怎样保持私密',
+    fine: '免费下载 · 录制和搜索永久免费 · 前 14 天免费体验 Pro',
+    bubble: '嗨！我是你的第二个大脑，能记住你做过的所有事。',
+    brainAlt: 'DeskMemory 的像素小脑子在打招呼', youAsked: '你问', show: '看第几个问题：',
+    howT: '它是怎么工作的',
+    steps: [
+      { n: '1', h: '它会记住', p: '每隔几秒看一眼屏幕，就在你的电脑上读出屏幕上的文字。没有变化的画面会跳过。' },
+      { n: '2', h: '你可以搜，也可以问', p: '输入一个词，找到它出现过的每一屏。或者用大白话提问，得到答案，还有它出自哪一刻。' },
+      { n: '3', h: '它帮你写日记', p: 'Pro 版：每天晚上一段当天的小结，每周五一份周报。还有一张你说过要做的事情清单，看到你做完了会自己打勾。' },
+    ],
+    privT: '一个知道什么时候该“转过头去”的大脑',
+    privP: '你的记忆加密存在你自己的电脑上。任务栏里的小脑子会一直告诉你它在做什么。',
+    p1h: '只留在你的电脑上', p1: '截图和文字都加密存在硬盘上。只有打开备份，截图才会（仍然加密地）存到你自己的 Google Drive。问 AI 时只会发出一小段相关的文字。',
+    p2h: '会转过头去', p2: '打开安全模式后，只要你打开无痕窗口或密码管理器，它就戴上墨镜。你排除的程序和网站永远不会被记录。',
+    p3h: '安全模式', p3: '打开后，银行卡号、密钥和一次性验证码在保存之前就会被涂黑。不管开不开，发给 AI 之前都一定会先去掉它们。',
+    p4h: '随时打个盹', p4: '一键暂停。任何一个小时、程序或网站都能删掉，删了就彻底没了。',
+    priceT: '价格', free: '免费版', soon: '$16.99', perMonth: '/ 月',
+    freeList: ['不限量录制和搜索', '时间线和截图库', '每天的时间统计：时间都花在哪了', '自己的待办清单', '加密备份到你自己的 Google Drive'],
+    proList: ['免费版的全部功能', '问 AI 你看过的任何东西：每月约 900 次', '每天的小结和周报，帮你写好', '自动找出待办，做完自动打勾', '用最聪明的 AI 模型当你的大脑'],
+    trial: '每个新账号前 14 天免费体验 Pro（送 500 点，所有模型都能试），不用绑卡。越聪明的模型，每次提问用的点数越多。',
+    endT: '看过的东西，再也不会丢。', endP: '从 Microsoft Store 获取：一分钟装好，由微软签名，还会自己保持最新。',
+    req: '需要 Windows 10（1809 或更新）或 Windows 11，64 位。',
+    storeSoon: '即将登陆 Microsoft Store', storeAlt: '从 Microsoft 获取',
+    altText: '开发者？源代码和每个版本都在 {gh} 上。',
+    petH: '一个小秘密：', pet: '小脑子住在软件的角落里，试试拖动它。',
+    qs: [
+      { ask: '我的 UPS 包裹什么时候到？', answer: '周四晚上 8 点前。你周一看过物流页面，单号尾号 4821。', source: 'Chrome · 周一 上午 9:14' },
+      { ask: '我的牙医预约是什么时候？', answer: '12 月 9 日周二上午 10:30，Patel 医生。写在你周五打开的那封提醒邮件里。', source: 'Outlook · 周五 上午 8:02' },
+      { ask: 'Sarah 推荐的是哪家餐厅？', answer: '5 街的 Little Saigon。她的原话：“一定要点蒜香面。”', source: 'WhatsApp · 周三 晚上 7:12' },
+      { ask: '关于预算，我跟 Alex 说了什么？', answer: '市场预算增加 10%，差旅预算到三月前不变。', source: 'Outlook · 周三 下午 4:05' },
+      { ask: '我昨晚看的那篇讲睡眠的文章在哪？', answer: '《为什么冬天睡得更差》。这是链接，可以再打开。', source: 'Chrome · 昨晚 11:32' },
+    ],
+  },
+  zht: {
+    title: 'DeskMemory，你的第二個大腦',
+    navHow: '運作原理', navPrivacy: '隱私', navPricing: '價格', download: '下載', help: '說明', policy: '隱私權政策', terms: '使用條款', github: 'GitHub', news: '更新日誌',
+    eyebrow: '適用於 Windows 10 和 11', h1: '認識一下，你的第二個大腦。',
+    lead: 'DeskMemory 會安靜地記住你螢幕上出現過的東西。上週二看過的那封郵件、那個號碼、那個網頁，搜一下就能找到，或者直接問它。',
+    cta: '下載 Windows 版', ctaPrivacy: '你的資料怎樣保持私密',
+    fine: '免費下載 · 錄製和搜尋永久免費 · 前 14 天免費體驗 Pro',
+    bubble: '嗨！我是你的第二個大腦，能記住你做過的所有事。',
+    brainAlt: 'DeskMemory 的像素小腦袋在打招呼', youAsked: '你問', show: '看第幾個問題：',
+    howT: '它是怎麼運作的',
+    steps: [
+      { n: '1', h: '它會記住', p: '每隔幾秒看一眼螢幕，就在你的電腦上讀出螢幕上的文字。沒有變化的畫面會跳過。' },
+      { n: '2', h: '你可以搜，也可以問', p: '輸入一個詞，找到它出現過的每一屏。或者用白話提問，得到答案，還有它出自哪一刻。' },
+      { n: '3', h: '它幫你寫日記', p: 'Pro 版：每天晚上一段當天的小結，每週五一份週報。還有一張你說過要做的事情清單，看到你做完了會自己打勾。' },
+    ],
+    privT: '一個知道什麼時候該「轉過頭去」的大腦',
+    privP: '你的記憶加密存在你自己的電腦上。工作列裡的小腦袋會一直告訴你它在做什麼。',
+    p1h: '只留在你的電腦上', p1: '截圖和文字都加密存在硬碟上。只有開啟備份，截圖才會（仍然加密地）存到你自己的 Google Drive。問 AI 時只會送出一小段相關的文字。',
+    p2h: '會轉過頭去', p2: '開啟安全模式後，只要你打開無痕視窗或密碼管理器，它就戴上墨鏡。你排除的程式和網站永遠不會被記錄。',
+    p3h: '安全模式', p3: '開啟後，信用卡號、金鑰和一次性驗證碼在儲存之前就會被塗黑。不管開不開，傳給 AI 之前都一定會先去掉它們。',
+    p4h: '隨時打個盹', p4: '一鍵暫停。任何一個小時、程式或網站都能刪掉，刪了就徹底沒了。',
+    priceT: '價格', free: '免費版', soon: '$16.99', perMonth: '/ 月',
+    freeList: ['不限量錄製和搜尋', '時間軸和截圖庫', '每天的時間統計：時間都花在哪了', '自己的待辦清單', '加密備份到你自己的 Google Drive'],
+    proList: ['免費版的全部功能', '問 AI 你看過的任何東西：每月約 900 次', '每天的小結和週報，幫你寫好', '自動找出待辦，做完自動打勾', '用最聰明的 AI 模型當你的大腦'],
+    trial: '每個新帳號前 14 天免費體驗 Pro（送 500 點，所有模型都能試），不用綁卡。越聰明的模型，每次提問用的點數越多。',
+    endT: '看過的東西，再也不會丟。', endP: '從 Microsoft Store 取得：一分鐘裝好，由微軟簽章，還會自己保持最新。',
+    req: '需要 Windows 10（1809 或更新）或 Windows 11，64 位元。',
+    storeSoon: '即將登上 Microsoft Store', storeAlt: '從 Microsoft 取得',
+    altText: '開發者？原始碼和每個版本都在 {gh} 上。',
+    petH: '一個小秘密：', pet: '小腦袋住在軟體的角落裡，試試拖動它。',
+    qs: [
+      { ask: '我的 UPS 包裹什麼時候到？', answer: '週四晚上 8 點前。你週一看過物流頁面，單號尾號 4821。', source: 'Chrome · 週一 上午 9:14' },
+      { ask: '我的牙醫預約是什麼時候？', answer: '12 月 9 日週二上午 10:30，Patel 醫生。寫在你週五打開的那封提醒郵件裡。', source: 'Outlook · 週五 上午 8:02' },
+      { ask: 'Sarah 推薦的是哪家餐廳？', answer: '5 街的 Little Saigon。她的原話：「一定要點蒜香麵。」', source: 'WhatsApp · 週三 晚上 7:12' },
+      { ask: '關於預算，我跟 Alex 說了什麼？', answer: '行銷預算增加 10%，差旅預算到三月前不變。', source: 'Outlook · 週三 下午 4:05' },
+      { ask: '我昨晚看的那篇講睡眠的文章在哪？', answer: '《為什麼冬天睡得更差》。這是連結，可以再打開。', source: 'Chrome · 昨晚 11:32' },
+    ],
+  },
+};
+const C = window.DM_CONFIG, esc = DM.esc;
+const still = (() => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } })();
+// the official badge from Microsoft, in the page's language
+const BADGE = { en: 'en-us', zhs: 'zh-cn', zht: 'zh-tw' };
+let qi = 0, qTimer = 0, typing = 0, cur = null;
+
+function showQ(t, animate) {
+  const q = t.qs[qi];
+  document.getElementById('qa').innerHTML = `<div class="${animate ? 'fade' : ''}"><p class="lbl">${esc(t.youAsked)}</p><p class="ask">${esc(q.ask)}</p>
+    <p class="lbl">DeskMemory</p><p class="ans">${esc(q.answer)}</p><p class="src">${esc(q.source)}</p></div>`;
+  document.querySelectorAll('#dots button').forEach((b, k) => b.setAttribute('aria-current', String(k === qi)));
+}
+function nextQ(ms) { clearTimeout(qTimer); qTimer = setTimeout(() => { qi = (qi + 1) % 5; showQ(cur, true); nextQ(10000); }, ms); }
+function say(text, lang) {                     // the brain's line appears letter by letter
+  clearInterval(typing);
+  const el = document.getElementById('say'), chars = Array.from(text);
+  if (still) { el.textContent = text; return; }
+  let n = 0; el.textContent = '';
+  typing = setInterval(() => { n++; el.textContent = chars.slice(0, n).join(''); if (n >= chars.length) clearInterval(typing); }, lang === 'en' ? 45 : 90);
+}
+
+DM.start(T, (t, lang) => {
+  cur = t;
+  say(t.bubble, lang);
+  document.getElementById('steps').innerHTML = t.steps.map(s =>
+    `<div class="step"><p class="n">${s.n}</p><h3>${esc(s.h)}</h3><p>${esc(s.p)}</p></div>`).join('');
+  document.getElementById('freeList').innerHTML = t.freeList.map(x => `<li>${esc(x)}</li>`).join('');
+  document.getElementById('proList').innerHTML = t.proList.map(x => `<li>${esc(x)}</li>`).join('');
+  document.getElementById('dots').innerHTML = t.qs.map((x, k) =>
+    `<button type="button" aria-label="${esc(t.show + (k + 1))}" data-k="${k}"><span></span></button>`).join('');
+  showQ(t, false);
+  // download: the Store badge once we have a Store ID; until then, "coming soon"
+  const store = document.getElementById('store');
+  store.innerHTML = C.storeId
+    ? `<a class="store" href="https://apps.microsoft.com/detail/${encodeURIComponent(C.storeId)}?mode=direct" rel="noopener">
+         <img src="https://get.microsoft.com/images/${BADGE[lang]}%20dark.svg" alt="${esc(t.storeAlt)}"></a>`
+    : `<span class="store soon"><img class="px" src="img/brain.png" alt="" style="width:28px;height:28px">${esc(t.storeSoon)}</span>`;
+  document.getElementById('alt').innerHTML = esc(t.altText).replace('{gh}', `<a href="${esc(C.github)}" rel="noopener">GitHub</a>`);
+});
+document.getElementById('dots').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  qi = +b.dataset.k; showQ(cur, true); nextQ(15000);
+});
+document.getElementById('ghLink').href = C.github;
+document.getElementById('newsLink').href = C.github + '/releases';
+document.getElementById('helpLink').href = C.github + '/issues';
+nextQ(10000);
+</script>
+</body>
+</html>

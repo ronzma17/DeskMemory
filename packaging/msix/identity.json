@@ -1,0 +1,6 @@
+{
+  "_help": "Fill these from Partner Center > your app > Product identity (after reserving the name). Empty = a local test package.",
+  "Name": "",
+  "Publisher": "",
+  "PublisherDisplayName": ""
+}

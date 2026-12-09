@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy policy · DeskMemory</title>
+<link rel="icon" type="image/png" href="img/favicon-32.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Inter:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="wrap">
+  <a class="brand" href="./"><img class="px" src="img/brain.png" alt=""><span>DeskMemory</span></a>
+  <div id="langs" role="group" aria-label="Language"></div>
+</div></header>
+<main class="wrap doc" id="doc"></main>
+<footer><div class="wrap"><span>DeskMemory</span><a href="./" data-t="home"></a><a href="terms.html" data-t="terms"></a><span>© 2026 DeskMemory</span></div></footer>
+<script src="config.js"></script>
+<script src="lang.js"></script>
+<script>
+// Each section: [heading, [paragraphs or lists]]. A list is an array inside the array.
+const T = {
+  en: { title: 'Privacy policy · DeskMemory', home: 'Home', terms: 'Terms', h: 'Privacy policy', upd: 'Last updated: December 8, 2026',
+    box: 'Short version: what DeskMemory records stays on your PC, encrypted. We can’t see it. Something leaves your PC only when you use a feature that needs it, and this page lists every one.',
+    s: [
+      ['What DeskMemory records, and where it stays', [
+        'While it is recording, DeskMemory takes a screenshot when your screen changes and reads the text on it, on your PC. It also keeps the name and title of the window, the web pages your browsers visited and which files you opened or saved.',
+        'All of this is stored only on your computer, encrypted (the database with SQLCipher, screenshots with AES-GCM). We have no copy and no way to read it.',
+        'It never records apps and sites you exclude, or the lock screen. With safe mode on, it also skips private browser windows and password managers, and blacks out card numbers, keys and one-time codes before saving. You can pause it at any time.']],
+      ['What leaves your PC, and only when you use it', [[
+        'Ask, daily summaries and the weekly report: to write an answer, the relevant bits of text (not screenshots) go through our server to an AI provider (currently Google Gemini, on its paid API, whose terms say the content is not used to train its models). Card numbers, keys and one-time codes are removed first, always. Our server does not store or log what you ask or what is answered; it only counts how many requests you make, for usage limits.',
+        'Your account: if you sign in, we keep your email address, your plan and your usage counts. Passwords are stored only as a salted hash. With Google sign-in we receive your email address from Google.',
+        'Backup (off unless you turn it on): already-encrypted files go to a hidden app folder in your own Google Drive. We can’t read them, and they use your Drive space.',
+        'Feedback and crash reports: sent only when you press Send. A crash report holds the app version, Windows version and where in the code it failed, never your screen contents.',
+        'Update check (copies downloaded from GitHub only): once a day it asks GitHub for the newest version number. You can turn this off in Settings. The Microsoft Store version never does this; the Store updates it.',
+        'Payments (when Pro launches): handled by Stripe. We never see your card number.']]],
+      ['What we never do', [['Sell or share your data.', 'Show ads.', 'Train AI on your data.', 'Receive your screenshots: they never come to our server.']]],
+      ['Your choices', [[
+        'Pause recording, exclude apps and sites, and turn on safe mode from the tray icon or Settings.',
+        'Delete any hour, app or site from your history; it is removed from the encrypted database and the screenshots.',
+        'Uninstalling removes the app. To delete your account and everything we keep about it, open an issue on GitHub or contact us below, and we’ll delete it within 30 days.']]],
+      ['Children', ['DeskMemory is not meant for children under 13, and we don’t knowingly collect information from them.']],
+      ['Changes and contact', ['If this policy changes, we’ll update this page and the date above, and mention it in the app’s update log. Questions: open an issue at {gh}.']],
+    ] },
+  zhs: { title: '隐私政策 · DeskMemory', home: '首页', terms: '使用条款', h: '隐私政策', upd: '最后更新：2026 年 12 月 8 日',
+    box: '简单说：DeskMemory 记录的东西都加密留在你的电脑上，我们看不到。只有你用到需要联网的功能时，才会有东西离开你的电脑，下面一项一项都列出来了。',
+    s: [
+      ['DeskMemory 记录什么，存在哪里', [
+        '录制时，屏幕有变化 DeskMemory 就截一张图，在你的电脑上读出上面的文字。它还会记下窗口的名字和标题、浏览器访问过的网页，以及你打开或保存过哪些文件。',
+        '这些都只存在你的电脑上，并且是加密的（数据库用 SQLCipher，截图用 AES-GCM）。我们没有副本，也没有办法读取。',
+        '你排除的程序和网站、锁屏画面，它永远不会录。打开安全模式后，它还会跳过无痕窗口和密码管理器，并在保存前涂黑银行卡号、密钥和一次性验证码。你随时可以暂停。']],
+      ['什么会离开你的电脑，而且只在你用到时', [[
+        '提问、每日小结和周报：为了写出回答，相关的文字片段（不是截图）会经过我们的服务器发给 AI 服务商（目前是 Google Gemini 的付费接口，按它的条款，内容不会被用来训练模型）。银行卡号、密钥和一次性验证码一定会先被去掉。我们的服务器不保存、也不记录你问了什么、回答了什么，只统计你用了多少次，用来算额度。',
+        '你的账号：如果你登录，我们会保存你的邮箱、套餐和用量。密码只以加盐哈希的形式保存。用 Google 登录时，我们会从 Google 拿到你的邮箱。',
+        '备份（默认关闭，你打开才有）：已经加密的文件会放到你自己 Google Drive 里的一个隐藏应用文件夹。我们读不了，用的也是你自己的空间。',
+        '反馈和崩溃报告：只有你按下“发送”才会发出。崩溃报告里只有软件版本、Windows 版本和代码出错的位置，绝不包含你的屏幕内容。',
+        '检查更新（只限从 GitHub 下载的版本）：每天最多一次，向 GitHub 询问最新的版本号，可以在设置里关掉。Microsoft Store 版本不会这样做，它由 Store 负责更新。',
+        '付款（Pro 推出后）：由 Stripe 处理，我们看不到你的卡号。']]],
+      ['我们绝不会做的事', [['出售或分享你的数据。', '投放广告。', '用你的数据训练 AI。', '接收你的截图：它们从来不会传到我们的服务器。']]],
+      ['你可以做的选择', [[
+        '在托盘图标或设置里暂停录制、排除程序和网站、打开安全模式。',
+        '删除历史里的任何一个小时、程序或网站，它会从加密数据库和截图里一起删掉。',
+        '卸载会删除软件。如果想删除账号以及我们保存的所有相关信息，在 GitHub 上提一个 issue 或用下面的方式联系我们，我们会在 30 天内删除。']]],
+      ['儿童', ['DeskMemory 不面向 13 岁以下的儿童，我们也不会有意收集他们的信息。']],
+      ['政策变更和联系方式', ['如果这份政策有变化，我们会更新这个页面和上面的日期，并写进软件的更新日志。有问题请在 {gh} 上提 issue。']],
+    ] },
+  zht: { title: '隱私權政策 · DeskMemory', home: '首頁', terms: '使用條款', h: '隱私權政策', upd: '最後更新：2026 年 12 月 8 日',
+    box: '簡單說：DeskMemory 記錄的東西都加密留在你的電腦上，我們看不到。只有你用到需要連網的功能時，才會有東西離開你的電腦，下面一項一項都列出來了。',
+    s: [
+      ['DeskMemory 記錄什麼，存在哪裡', [
+        '錄製時，畫面有變化 DeskMemory 就截一張圖，在你的電腦上讀出上面的文字。它也會記下視窗的名稱和標題、瀏覽器造訪過的網頁，以及你打開或儲存過哪些檔案。',
+        '這些都只存在你的電腦上，而且是加密的（資料庫用 SQLCipher，截圖用 AES-GCM）。我們沒有副本，也沒有辦法讀取。',
+        '你排除的程式和網站、鎖定畫面，它永遠不會錄。開啟安全模式後，它還會跳過無痕視窗和密碼管理器，並在儲存前塗黑信用卡號、金鑰和一次性驗證碼。你隨時可以暫停。']],
+      ['什麼會離開你的電腦，而且只在你用到時', [[
+        '提問、每日小結和週報：為了寫出回答，相關的文字片段（不是截圖）會經過我們的伺服器傳給 AI 服務商（目前是 Google Gemini 的付費介面，依其條款，內容不會被用來訓練模型）。信用卡號、金鑰和一次性驗證碼一定會先被去掉。我們的伺服器不保存、也不記錄你問了什麼、回答了什麼，只統計你用了多少次，用來計算額度。',
+        '你的帳號：如果你登入，我們會保存你的電子郵件、方案和用量。密碼只以加鹽雜湊的形式保存。用 Google 登入時，我們會從 Google 取得你的電子郵件。',
+        '備份（預設關閉，你開啟才有）：已經加密的檔案會放到你自己 Google Drive 裡的一個隱藏應用程式資料夾。我們讀不了，用的也是你自己的空間。',
+        '意見回饋和當機報告：只有你按下「傳送」才會送出。當機報告裡只有軟體版本、Windows 版本和程式出錯的位置，絕不包含你的畫面內容。',
+        '檢查更新（只限從 GitHub 下載的版本）：每天最多一次，向 GitHub 詢問最新的版本號，可以在設定裡關掉。Microsoft Store 版本不會這樣做，它由 Store 負責更新。',
+        '付款（Pro 推出後）：由 Stripe 處理，我們看不到你的卡號。']]],
+      ['我們絕不會做的事', [['出售或分享你的資料。', '投放廣告。', '用你的資料訓練 AI。', '接收你的截圖：它們從來不會傳到我們的伺服器。']]],
+      ['你可以做的選擇', [[
+        '在系統匣圖示或設定裡暫停錄製、排除程式和網站、開啟安全模式。',
+        '刪除歷史裡的任何一個小時、程式或網站，它會從加密資料庫和截圖裡一起刪掉。',
+        '解除安裝會刪除軟體。如果想刪除帳號以及我們保存的所有相關資訊，在 GitHub 上開一個 issue 或用下面的方式聯絡我們，我們會在 30 天內刪除。']]],
+      ['兒童', ['DeskMemory 不以 13 歲以下的兒童為對象，我們也不會有意蒐集他們的資訊。']],
+      ['政策變更和聯絡方式', ['如果這份政策有變化，我們會更新這個頁面和上面的日期，並寫進軟體的更新日誌。有問題請在 {gh} 上開 issue。']],
+    ] },
+};
+const esc = DM.esc, gh = `<a href="${esc(window.DM_CONFIG.github)}/issues" rel="noopener">GitHub</a>`;
+const para = (x) => Array.isArray(x) ? `<ul>${x.map(li => `<li>${esc(li)}</li>`).join('')}</ul>` : `<p>${esc(x).replace('{gh}', gh)}</p>`;
+DM.start(T, (t) => {
+  document.getElementById('doc').innerHTML = `<h1>${esc(t.h)}</h1><p class="upd">${esc(t.upd)}</p>
+    <div class="box"><p>${esc(t.box)}</p></div>
+    ${t.s.map(([h, body]) => `<h2>${esc(h)}</h2>${body.map(para).join('')}`).join('')}`;
+});
+</script>
+</body>
+</html>

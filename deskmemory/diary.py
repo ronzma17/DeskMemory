@@ -192,7 +192,10 @@ Reply with ONLY a JSON object, no other text:
                  "screen_id": <id>}]}
 Rules: use only the given facts, never invent. Merge nothing, skip nothing important.
 open_loops: ONLY explicit promises the user made or clear requests still waiting, taken
-from promise_candidates; none is fine. Write in {lang}."""
+from promise_candidates; none is fine. The same promise seen several times (also with small
+reading differences) is ONE loop. "who" is the person or company it is to / from, never an
+app or AI assistant (not Claude, ChatGPT, WeChat, Outlook, Chrome...): "" if not known.
+Write in {lang}."""
 
 
 def _parse(text: str) -> dict:
@@ -242,9 +245,9 @@ def summarize(store, provider, d: str, lang: str = "Simplified Chinese") -> dict
             "activities": [{"i": int(a.get("i", -1)), "label": str(a.get("label", ""))[:80],
                             "what": str(a.get("what", ""))[:300]}
                            for a in out.get("activities", []) if isinstance(a, dict)],
-            "open_loops": [{"text": str(o.get("text", ""))[:200], "who": str(o.get("who", ""))[:80],
-                            "screen_id": o.get("screen_id")}
-                           for o in out.get("open_loops", []) if isinstance(o, dict)][:6],
+            "open_loops": _dedupe([{"text": str(o.get("text", ""))[:200], "who": _who(o.get("who", "")),
+                                    "screen_id": o.get("screen_id")}
+                                   for o in out.get("open_loops", []) if isinstance(o, dict)])[:6],
             "made_at": time.time(), "screens_then": f["screens"],
             "model": getattr(provider, "model", ""), "sent_chars": len(payload)}
     with lock:
@@ -254,7 +257,7 @@ def summarize(store, provider, d: str, lang: str = "Simplified Chinese") -> dict
 
 LOOPS = "loops:"   # meta key: one day's list of open loops, once it was saved / edited
 ARCHIVE_AFTER = 3 * 86400   # a done item moves to "completed" by itself after 3 days
-CHECK_EVERY = 1800          # automatic "is it done yet?" check: at most every 30 min
+CHECK_EVERY = 7200          # automatic "is it done yet?" check: at most every 2 hours (12-08: was 30 min; AI costs)
 LOOPS_CHECKED = "loops_checked_at"
 
 
@@ -263,11 +266,48 @@ def _new_id() -> str:
     return secrets.token_hex(4)
 
 
+# "who" must be a person or company. The AI sometimes wrote the app it saw the promise in
+# (12-08: "Claude", "Chrome"): those are dropped, so the card just shows the promise.
+APP_NAMES = {"claude", "chatgpt", "gpt", "copilot", "gemini", "wechat", "微信", "outlook", "gmail", "chrome",
+             "edge", "firefox", "excel", "word", "teams", "slack", "zoom", "whatsapp", "telegram", "qq",
+             "钉钉", "企业微信", "explorer", "notepad", "deskmemory"}
+
+
+def _who(w) -> str:
+    w = str(w or "").strip()[:80]
+    return "" if re.sub(r"[\s.\-_]+", "", w.lower()) in APP_NAMES else w
+
+
+def _norm(text: str) -> str:
+    """For telling repeats apart: no spaces, punctuation or dashes (OCR reads 一 as - etc.)."""
+    return re.sub(r"[\W_一－—\-]+", "", str(text).lower())
+
+
+def same_loop(a: str, b: str) -> bool:
+    """The same promise read twice? OCR misreads a character or two ("更新" / "圭新",
+    "给你" / "名你"), so near-equal counts as equal."""
+    from difflib import SequenceMatcher
+    x, y = _norm(a), _norm(b)
+    if not x or not y:
+        return False
+    if x == y or (min(len(x), len(y)) >= 6 and (x in y or y in x)):
+        return True
+    return SequenceMatcher(None, x, y).ratio() >= 0.75
+
+
+def _dedupe(items: list[dict]) -> list[dict]:
+    out: list[dict] = []
+    for o in items:
+        if not any(same_loop(o.get("text", ""), k.get("text", "")) for k in out):
+            out.append(o)
+    return out
+
+
 def _clean(o: dict) -> dict:
     """One item, with only known fields (the page sends these back)."""
     sid = o.get("screen_id")
     ev = o.get("evidence") if isinstance(o.get("evidence"), dict) else None
-    return {"id": str(o.get("id") or _new_id())[:16], "who": str(o.get("who", ""))[:80],
+    return {"id": str(o.get("id") or _new_id())[:16], "who": _who(o.get("who", "")),
             "text": str(o.get("text", "")).strip()[:300],
             "screen_id": sid if isinstance(sid, int) else None,
             "by": "ai" if o.get("by") == "ai" else "you",
@@ -309,6 +349,16 @@ def _days_with_loops(store) -> list[str]:
     return sorted(days)
 
 
+DISMISSED = "dismissed-loops"   # not "loops:..." (those are days)
+
+
+def _forget(store, text: str) -> None:
+    """Deleted on purpose: remember the sentence, so the same promise seen again later (on
+    screen, in a chat, in a screenshot you sent someone) doesn't come back as a new to-do."""
+    old = json.loads(store.get_meta(DISMISSED) or "[]")
+    store.set_meta(DISMISSED, json.dumps((old + [str(text)[:300]])[-300:], ensure_ascii=False))
+
+
 def all_loops(store, now: float | None = None, days_back: int = 60) -> dict:
     """Everything across days: still open, done lately (green), and completed (done more
     than 3 days ago, or moved there by hand)."""
@@ -327,6 +377,15 @@ def all_loops(store, now: float | None = None, days_back: int = 60) -> dict:
             else:
                 out["done"].append(o)
     out["open"].sort(key=lambda o: (o["day"], o["added"]), reverse=True)
+    # the same promise found on several days, or already done: show it once (12-08).
+    # Newest first, so the copy kept is the latest; one that is already done hides its twins.
+    finished = out["done"] + out["archived"] + [{"text": x} for x in json.loads(store.get_meta(DISMISSED) or "[]")]
+    kept: list[dict] = []
+    for o in out["open"]:
+        if any(same_loop(o["text"], k["text"]) for k in kept + finished):
+            continue
+        kept.append(o)
+    out["open"] = kept
     out["done"].sort(key=lambda o: o["done_at"] or 0, reverse=True)
     out["archived"].sort(key=lambda o: o["done_at"] or 0, reverse=True)
     out["archived"] = out["archived"][:50]
@@ -363,6 +422,7 @@ def update_loop(store, d: str, item_id: str, action: str, who: str = "", text: s
                 o.update(who=who[:80], text=text.strip()[:300])
         elif action == "delete":
             items = [x for x in items if x["id"] != item_id]
+            _forget(store, o["text"])
         else:
             raise ValueError(f"unknown action {action}")
         set_loops(store, d, items)

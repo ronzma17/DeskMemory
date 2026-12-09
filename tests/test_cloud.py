@@ -126,7 +126,8 @@ def test_restore_command_on_a_brand_new_pc(tmp_path, fake_cloud, monkeypatch, ca
     cloud.cloud_backup(s, old, old / "screenmemory.db", st)
     s.close()
 
-    monkeypatch.setattr(login, "login_to_relay", lambda url: {
+    asked = []
+    monkeypatch.setattr(login, "login_to_relay", lambda url, **kw: asked.append(kw.get("scopes")) or {
         "token": "RELAYTOKEN", "user": "a@b.c", "refresh_token": "R1",
         "client_id": "CID", "client_secret": "CS", "no_drive": False})
     monkeypatch.setattr(ask.RelayProvider, "me", lambda self: {
@@ -135,6 +136,7 @@ def test_restore_command_on_a_brand_new_pc(tmp_path, fake_cloud, monkeypatch, ca
     cfg = Config(data_dir=new)
     assert cli.restore_cmd(cfg, "https://relay") == 0
     assert "Welcome back" in capsys.readouterr().out
+    assert login.DRIVE_APPDATA in asked[0]                 # restoring asks for the backup folder
     assert load_key(new) == key
     got = load_settings(new)
     assert got.keep_text_days == 999 and got.cloud_mode == "convenient"
@@ -144,3 +146,18 @@ def test_restore_command_on_a_brand_new_pc(tmp_path, fake_cloud, monkeypatch, ca
     s2 = Store(new / "screenmemory.db")
     assert s2.search("ABC987654")
     s2.close()
+
+
+def test_sign_in_asks_for_email_only_drive_when_backup_is_turned_on(monkeypatch):
+    """12-08: the first Google screen only shares the email address; the hidden Drive
+    folder is asked for when cloud backup is switched on (or a backup is restored)."""
+    from deskmemory import login
+    assert login.DRIVE_APPDATA not in login.SCOPES and login.DRIVE_APPDATA in login.DRIVE_SCOPES
+    seen = []
+    monkeypatch.setattr(login, "google_tokens", lambda cid, cs, scopes, ob=None: seen.append(scopes) or
+                        {"id_token": "x", "refresh_token": "R9"})
+    assert login.drive_consent("CID", "CS") == "R9" and login.DRIVE_APPDATA in seen[0]
+    monkeypatch.setattr(login, "google_tokens", lambda *a, **k: {"id_token": "x", "no_drive": True})
+    import pytest
+    with pytest.raises(login.LoginError):
+        login.drive_consent("CID", "CS")

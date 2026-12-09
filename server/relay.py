@@ -37,7 +37,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -57,11 +57,21 @@ def env(name: str, default: str = "") -> str:
 # costs: on 11-27 one "what did I do the day before yesterday" question took 235,331
 # input tokens on Gemini 4 Carbon (~$0.50, ~$1 from Dec 1) but ~20,000 on Flash-Lite
 # (well under a cent). Charging per request (1 point vs 12) would have lost money.
+#
+# 12-08 pricing (guide 7.49, 7.50):
+#   free     no AI at all: recording, search, timeline, gallery and the local day summary
+#            cost us nothing, so a free account can never lose money.
+#   welcome  a NEW account, its first 14 days: 500 points on every model, plus the AI diary
+#            (summary / weekly report / to-do checks, at most RELAY_DIARY_DAILY a day).
+#            Used up or 14 days over: a free account. (Replaces the uncapped 3-day Pro trial.)
+#   pro      $16.99 a month (12-08, was $8.99): 9,000 points ($9 of AI at most) + 30 AI diary
+#            runs a day (~$4.50 a month at most). After Stripe (2.9% + $0.30, Billing 0.7%)
+#            about $16.08 is left: even a user who uses every last point leaves ~$2.50.
+PRO_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-argon", "gemini-4-carbon"]
 DEFAULT_PLANS = {
-    "free": {"points": 30, "per": "day", "models": ["gemini-3.5-flash-lite"]},
-    "pro": {"points": 5000, "per": "month",
-            "models": ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-argon",
-                       "gemini-4-carbon"]},
+    "free": {"points": 0, "per": "month", "models": []},
+    "welcome": {"points": 500, "per": "gift", "models": PRO_MODELS, "diary": 8},
+    "pro": {"points": 9000, "per": "month", "models": PRO_MODELS, "diary": 30},
 }
 # USD per 1M tokens: input, output (incl. thinking), cached input. Set to the HIGHER
 # upcoming rates where Google announced a rise (Gemini 4: $4/$20 from 2026-12-01;
@@ -74,9 +84,27 @@ DEFAULT_PRICES = {
 }
 
 
+def diary_limit(plan: dict) -> int:
+    """AI diary requests a day (summary / weekly report / to-do checks; no points) for this
+    plan. 12-08: Pro 30 (30 x ~$0.005 x 30 days + 9,000 points stays under the ~$16.08 we keep), welcome 8; RELAY_DIARY_DAILY overrides plans without one."""
+    return int(plan.get("diary") or diary_daily())
+
+
+def next_reset(per: str, plan_until: float | None, now: float | None = None) -> float | None:
+    """When the points come back (UTC): the 1st of next month, tomorrow 00:00, or never
+    for the one-off welcome points (they end with the welcome days)."""
+    d = datetime.fromtimestamp(now or time.time(), timezone.utc)
+    if per == "month":
+        y, m = (d.year + 1, 1) if d.month == 12 else (d.year, d.month + 1)
+        return datetime(y, m, 1, tzinfo=timezone.utc).timestamp()
+    if per == "day":
+        return (datetime(d.year, d.month, d.day, tzinfo=timezone.utc) + timedelta(days=1)).timestamp()
+    return plan_until
+
+
 def diary_daily() -> int:
     """Free diary requests per user per day (a summary is 1, a weekly report 1)."""
-    return int(env("RELAY_DIARY_DAILY", "20"))
+    return int(env("RELAY_DIARY_DAILY", "8"))   # 12-08: was 20; summary + weekly + to-do checks fit in 8
 
 
 def plans() -> dict:
@@ -107,6 +135,12 @@ def model_info(model: str) -> dict:
     return {"usd_per_m_in": p[0], "usd_per_m_out": p[1], "relative": round(p[0] / lite, 1)}
 
 
+def cheapest_model() -> str:
+    """The diary always uses the cheapest model any plan offers."""
+    ms = allowed_models()
+    return min(ms, key=lambda m: (prices().get(m) or [1e9])[0]) if ms else ""
+
+
 def allowed_models() -> list[str]:
     """Every model some plan offers (cheapest plan's first)."""
     out: list[str] = []
@@ -115,8 +149,9 @@ def allowed_models() -> list[str]:
     return out
 
 
-def trial_days() -> float:
-    return float(env("RELAY_TRIAL_DAYS", "3"))
+def welcome_days() -> float:
+    """How long a new account's welcome points last (RELAY_WELCOME_DAYS, default 14)."""
+    return float(env("RELAY_WELCOME_DAYS", "14"))
 
 
 def comped() -> set[str]:
@@ -125,14 +160,18 @@ def comped() -> set[str]:
 
 
 def free_cap_usd() -> float:
-    """RELAY_FREE_DAILY_USD: the most all free users together may cost per day (default $5)."""
+    """RELAY_FREE_DAILY_USD: the most all non-Pro users (today: welcome accounts) together
+    may cost per day. 0 or unset = no ceiling (12-08: off at launch, so nobody is turned
+    away while we learn the real numbers; set it if sign-ups explode)."""
     try:
-        return float(env("RELAY_FREE_DAILY_USD", "5"))
+        return float(env("RELAY_FREE_DAILY_USD", "0"))
     except ValueError:
-        return 5.0
+        return 0.0
 
 
 def period_key(per: str, now: float | None = None) -> str:
+    if per == "gift":                     # one bucket for the account's whole life
+        return "gift"
     d = datetime.fromtimestamp(now or time.time(), timezone.utc)
     return d.strftime("%Y-%m-%d") if per == "day" else d.strftime("m%Y-%m")
 
@@ -145,19 +184,27 @@ def plan_of(user: str, acct: dict | None, now: float | None = None) -> dict:
         name, why = "pro", "comped"
     elif acct and acct.get("until", 0) > now:
         name, why, until = acct.get("plan", "pro"), acct.get("why", "paid"), acct["until"]
+    if name == "welcome":                 # the 500 used up early: a free account from then on
+        w = plans().get("welcome")
+        if not w or get_usage().used(user, period_key("gift")) >= w["points"]:
+            name, why, until = "free", "free", None
     p = dict(plans().get(name) or plans()["free"])
     p.update(name=name, why=why, until=until)
     return p
 
 
 def account(user: str, now: float | None = None) -> dict:
-    """The user's account; a NEW one starts its free trial of Pro."""
+    """The user's account; a NEW one gets the welcome points (12-08; was a 3-day Pro trial).
+    Accounts made before keep what they had until it runs out."""
     u = get_usage()
     acct = u.get_account(user)
     if acct is None:
         now = now or time.time()
-        acct = {"plan": "pro", "why": "trial", "until": now + trial_days() * 86400,
-                "created": now}
+        if "welcome" in plans() and welcome_days() > 0:
+            acct = {"plan": "welcome", "why": "welcome", "until": now + welcome_days() * 86400,
+                    "created": now}
+        else:
+            acct = {"plan": "free", "why": "free", "until": 0, "created": now}
         u.set_account(user, acct)
     return acct
 
@@ -287,6 +334,8 @@ class Usage:
 
 
 def _over(limit: int, period: str) -> str:
+    if period == "gift":
+        return f"the {limit} welcome points are used up; Pro has more"
     if period.startswith("m"):
         return f"this month's {limit} points are used up (resets on the 1st, UTC)"
     return f"today's {limit} free points are used up (resets at 00:00 UTC); Pro has more"
@@ -644,7 +693,7 @@ def verify_google(id_token: str) -> str:
 def config():
     return {"google_client_id": env("GOOGLE_CLIENT_ID"),
             "google_client_secret": env("GOOGLE_CLIENT_SECRET"),
-            "plans": plans(), "trial_days": trial_days(), "models": allowed_models(),
+            "plans": plans(), "welcome_days": welcome_days(), "models": allowed_models(),
             "point_usd": point_usd(), "model_info": {m: model_info(m) for m in allowed_models()},
             "billing": billing()}
 
@@ -746,6 +795,10 @@ def _status(user: str, plan: dict) -> dict:
     used = get_usage().used(user, period_key(plan["per"]))
     return {"plan": plan["name"], "why": plan["why"], "plan_until": plan["until"],
             "points_used": used, "points_limit": plan["points"], "per": plan["per"],
+            # 12-08: so the app can say "82% used, back on Jan 1" like Claude does
+            "resets_at": next_reset(plan["per"], plan["until"]),
+            "diary_used": get_usage().used(user, "diary-" + period_key("day")),
+            "diary_limit": diary_limit(plan) if plan["models"] else 0,
             # old clients (before 11-27) read these two
             "used_today": used, "daily_limit": plan["points"]}
 
@@ -768,14 +821,110 @@ def admin_stats(authorization: str | None = Header(None)):
                         "by_star": {k: rates.count(k) for k in range(1, 6)}}}
 
 
+# ---- Stripe (12-08): payments turn an account into Pro, cancelling ends it -----------------
+# Stripe calls POST /v1/stripe/webhook after each event, signed with STRIPE_WEBHOOK_SECRET.
+# The app opens the Payment Link with ?client_reference_id=<the account, base64url>, so the
+# first payment says WHO paid; after that we know them by their Stripe customer id.
+#   checkout.session.completed      -> Pro now (until the first invoice says the real date)
+#   invoice.paid                    -> Pro until the end of the paid month (+1 day grace)
+#   customer.subscription.updated   -> "cancels at the end of the month" on / off, or ended
+#   customer.subscription.deleted   -> Pro ends now
+STRIPE_TOLERANCE = 300        # seconds: an older signed event is refused (replay)
+GRACE = 86400                 # a day after the paid period, for late renewals
+
+
+def stripe_event(raw: bytes, header: str, secret: str, now: float | None = None) -> dict:
+    """Check Stripe's signature (t=...,v1=...: HMAC-SHA256 of "t.body") and return the event."""
+    parts = dict(p.split("=", 1) for p in (header or "").split(",") if "=" in p)
+    sigs = [v for k, v in (p.split("=", 1) for p in (header or "").split(",") if "=" in p) if k == "v1"]
+    try:
+        t = int(parts.get("t", "0"))
+    except ValueError:
+        t = 0
+    if not secret or not t or not sigs:
+        raise HTTPException(400, "missing Stripe signature")
+    if abs((now or time.time()) - t) > STRIPE_TOLERANCE:
+        raise HTTPException(400, "Stripe event too old")
+    want = hmac.new(secret.encode(), f"{t}.".encode() + raw, hashlib.sha256).hexdigest()
+    if not any(hmac.compare_digest(want, v) for v in sigs):
+        raise HTTPException(400, "bad Stripe signature")
+    return json.loads(raw)
+
+
+def _ref_user(ref: str | None) -> str:
+    """client_reference_id -> the account (the app sends the email, base64url, no padding)."""
+    if not ref:
+        return ""
+    try:
+        return base64.urlsafe_b64decode(ref + "=" * (-len(ref) % 4)).decode().strip().lower()
+    except (ValueError, UnicodeDecodeError):
+        return ""
+
+
+def _period_end(obj: dict) -> float | None:
+    """Where the paid period ends, in invoices and subscriptions (both API shapes)."""
+    for line in ((obj.get("lines") or {}).get("data") or []):
+        end = (line.get("period") or {}).get("end")
+        if end:
+            return float(end)
+    end = obj.get("current_period_end")
+    if not end:
+        items = (obj.get("items") or {}).get("data") or []
+        end = items[0].get("current_period_end") if items else None
+    return float(end) if end else None
+
+
+def _set_pro(user: str, **fields) -> None:
+    u = get_usage()
+    acct = u.get_account(user) or {"created": time.time()}
+    acct.update(plan="pro", why="paid", **fields)
+    u.set_account(user, acct)
+
+
+@app.post("/v1/stripe/webhook")
+async def stripe_webhook(request: Request):
+    raw = await request.body()
+    ev = stripe_event(raw, request.headers.get("stripe-signature", ""), env("STRIPE_WEBHOOK_SECRET"))
+    kind, obj, now = ev.get("type", ""), (ev.get("data") or {}).get("object") or {}, time.time()
+    u = get_usage()
+    customer = obj.get("customer") or ""
+    user = (u.get_account("stripe:" + customer) or {}).get("user", "") if customer else ""
+    if kind == "checkout.session.completed":
+        user = _ref_user(obj.get("client_reference_id")) or \
+            str((obj.get("customer_details") or {}).get("email") or "").lower()
+        if not user:
+            return {"ok": True, "note": "no account on this checkout"}
+        if customer:
+            u.set_account("stripe:" + customer, {"user": user})
+        _set_pro(user, until=now + 35 * 86400, stripe_customer=customer,
+                 stripe_sub=obj.get("subscription") or "", cancels=False)
+    elif not user:
+        return {"ok": True, "note": "unknown customer"}       # not ours (or not linked yet)
+    elif kind == "invoice.paid":
+        end = _period_end(obj)
+        _set_pro(user, until=(end or now + 31 * 86400) + GRACE)
+    elif kind == "customer.subscription.updated":
+        status, end = obj.get("status"), _period_end(obj)
+        if status in ("active", "trialing", "past_due"):
+            _set_pro(user, until=(end or now) + GRACE, cancels=bool(obj.get("cancel_at_period_end")))
+        elif status in ("canceled", "unpaid", "incomplete_expired"):
+            _set_pro(user, until=end or now, cancels=False)
+    elif kind == "customer.subscription.deleted":
+        _set_pro(user, until=now, cancels=False)
+    return {"ok": True}
+
+
 @app.get("/v1/me")
 def me(authorization: str | None = Header(None)):
     user = user_of(authorization)
     plan = plan_of(user, account(user))
     admins = [e.strip().lower() for e in env("RELAY_ADMINS").split(",") if e.strip()]
+    acct = get_usage().get_account(user) or {}
     return {"user": user, **_status(user, plan),
+            "cancels": bool(acct.get("cancels")) and plan["name"] == "pro",   # renews off: Pro to plan_until
             "admin": user.lower() in admins,      # sees problem reports in a window of their own
             "models": plan["models"],
+            "ai": bool(plan["models"]),            # False: the free plan (no AI features)
             "point_usd": point_usd(),
             "all_models": {m: model_info(m) for m in allowed_models()},
             "tokens_this_month": get_usage().tokens(user)}
@@ -796,9 +945,12 @@ async def step(request: Request, authorization: str | None = Header(None)):
     # (12-03 product decision): always the cheapest model, not counted against the
     # plan's points, but capped per day so "free" can't be used as a free chatbot.
     diary = body.get("purpose") == "diary"
+    if not plan["models"]:                     # the free plan: no AI (12-08)
+        raise HTTPException(402, "AI features need Pro (your free plan has recording, search"
+                                 " and the local day summary)")
     if diary:
-        body["model"] = plans()["free"]["models"][0]
-        get_usage().take(user, diary_daily(), 1, "diary-" + period_key("day"))
+        body["model"] = cheapest_model()
+        get_usage().take(user, diary_limit(plan), 1, "diary-" + period_key("day"))
     model = body.get("model") or plan["models"][0]
     if model not in allowed_models():
         raise HTTPException(400, f"model not offered; use one of {allowed_models()}")
@@ -815,7 +967,7 @@ async def step(request: Request, authorization: str | None = Header(None)):
     # a ceiling on what FREE users may cost in one day, all of them together (12-04): if a
     # crowd shows up, the bill can't run away. Pro is never stopped by it.
     free = plan["name"] != "pro"
-    if free and get_usage().used("_free_usd", "usd-" + day) >= free_cap_usd() * 1e6:
+    if free and free_cap_usd() > 0 and get_usage().used("_free_usd", "usd-" + day) >= free_cap_usd() * 1e6:
         raise HTTPException(503, "DeskMemory's free AI is very busy today. Try again tomorrow,"
                                  " or go Pro.")
     if get_usage().used(user, "seen-" + day) == 0:          # active today (counts, not content)

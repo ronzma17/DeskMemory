@@ -90,6 +90,9 @@ def launch_command() -> str:
 def autostart_enabled() -> bool:
     if sys.platform != "win32":
         return False
+    from .packaged import is_packaged, startup_enabled
+    if is_packaged():                           # Store install: the manifest's StartupTask
+        return startup_enabled()
     import winreg
     for name in (RUN_NAME, OLD_RUN_NAME):
         try:
@@ -107,6 +110,10 @@ def autostart_enabled() -> bool:
 
 def set_autostart(on: bool) -> None:
     """HKCU\\...\\Run: what Windows starts when YOU log in. No admin rights needed."""
+    from .packaged import is_packaged, set_startup
+    if is_packaged():                           # Store install: no Run key, a StartupTask
+        set_startup(on)
+        return
     import winreg
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
         try:                                    # the entry under the old name (until 12-04)
@@ -258,6 +265,8 @@ def run_tray(cfg: Config) -> int:
         return 0
     try:
         autostart_enabled()      # also repairs the entry if the program folder was renamed
+        from .appwindow import desktop_shortcut
+        desktop_shortcut(cfg.data_dir)   # the brain icon on the Desktop, once
     except Exception:
         pass
     control = Control()
@@ -291,6 +300,15 @@ def run_tray(cfg: Config) -> int:
             control.paused.set()
         refresh(icon)
 
+    def toggle_safe(icon, item) -> None:
+        """Safe mode on/off from the tray (12-08); the same switch as in Settings.
+        The recorder reads the settings file every frame, so it applies at once."""
+        from .privacy import save_settings
+        st = load_settings(cfg.data_dir)
+        st.safe_mode = not st.safe_mode
+        save_settings(cfg.data_dir, st)
+        refresh(icon)
+
     class RecorderHooks:
         """What the app's Settings page may see and do with the recorder in this tray."""
         def state(self) -> dict:
@@ -322,12 +340,13 @@ def run_tray(cfg: Config) -> int:
         worker.join(timeout=30)   # let it finish the current screenshot and save stats
         icon.stop()
 
-    # Only what people use every day (12-04). Safe mode, start with Windows, backup,
-    # the data folder and the log now live in the app: Settings.
+    # Only what people use every day (12-04): open, pause, safe mode (12-08: a tick shows
+    # it's on). Start with Windows, backup, the data folder and the log live in Settings.
     menu = pystray.Menu(
         pystray.MenuItem("Open DeskMemory", open_ui, default=True),  # = left-click
         pystray.MenuItem(lambda item: "Resume recording" if control.paused.is_set()
                          else "Pause recording", toggle_pause),
+        pystray.MenuItem("Safe mode", toggle_safe, checked=lambda item: safe_now()),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Quit DeskMemory", quit_),
     )

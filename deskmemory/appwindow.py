@@ -10,6 +10,11 @@ Why the window runs in a SEPARATE process:
   that process and gives its ~100 MB back, while the tray keeps recording.
 
 If pywebview or WebView2 is missing, we fall back to the web browser, like before.
+
+No Windows title bar (12-08): like Claude or VS Code, the page draws its own top bar
+(drag to move, double-click to maximize, its own minimize / maximize / close buttons)
+so the window looks like one piece. Windows still does the real work: the page only
+asks (Bridge.drag / Bridge.resize), and Windows runs its normal move / resize loop.
 """
 from __future__ import annotations
 
@@ -121,16 +126,169 @@ def only_window(data_dir: Path) -> bool:
     return True
 
 
+# Windows messages for "move / resize this window now, following the mouse"
+WM_SYSCOMMAND = 0x0112
+SC_SIZE, SC_DRAGMOVE = 0xF000, 0xF012          # SC_DRAGMOVE = SC_MOVE | HTCAPTION
+# which edge is being dragged (WMSZ_*): the page sends these names
+EDGES = {"l": 1, "r": 2, "t": 3, "tl": 4, "tr": 5, "b": 6, "bl": 7, "br": 8}
+# the same as "the mouse went down on the title bar / on an edge" (WM_NCLBUTTONDOWN + HT*)
+WM_NCLBUTTONDOWN, HTCAPTION = 0x00A1, 2
+HIT = {"l": 10, "r": 11, "t": 12, "tl": 13, "tr": 14, "b": 15, "bl": 16, "br": 17}
+
+
+def find_window(pid: int, title: str = TITLE) -> int:
+    """The top-level window of this process with our title (0 = not found)."""
+    try:
+        import win32gui
+        import win32process
+    except ImportError:
+        return 0
+    found: list[int] = []
+
+    def check(hwnd, _) -> bool:
+        if (win32gui.GetWindowText(hwnd) == title
+                and win32process.GetWindowThreadProcessId(hwnd)[1] == pid):
+            found.append(hwnd)
+        return True
+    win32gui.EnumWindows(check, None)
+    return found[0] if found else 0
+
+
+def work_area(hwnd: int) -> tuple[int, int, int, int]:
+    """The screen the window is on, without the taskbar (left, top, right, bottom)."""
+    import win32api
+    mon = win32api.MonitorFromWindow(hwnd, 2)          # 2 = the nearest screen
+    return tuple(win32api.GetMonitorInfo(mon)["Work"])
+
+
 class Bridge:
     """What the page may ask of its window (pywebview exposes the public methods to the
     page's JavaScript as window.pywebview.api.*). Names with _ are not exposed."""
 
-    def __init__(self, url: str):
+    def __init__(self, url: str, frameless: bool = True):
         self._url, self._window, self._problems = url, None, None
+        self._frameless, self._hwnd, self._normal = frameless, 0, None   # _normal: size before maximizing
+
+    # ---- our own title bar (12-08) ---------------------------------------------------------
+    def frame(self) -> dict:
+        """The page asks once: draw your own top bar? (and is the window maximized?)"""
+        if self._frameless:
+            try:
+                self._fix_style()
+            except Exception:
+                pass
+        # always the truth: a window without a frame MUST get the page's buttons, or it
+        # could not be closed (moving it needs pywin32; the buttons only need pywebview)
+        return {"frameless": self._frameless, "max": self._normal is not None}
+
+    def _hw(self) -> int:
+        if not self._hwnd:
+            self._hwnd = find_window(os.getpid())
+        return self._hwnd
+
+    def _fix_style(self) -> None:
+        """A window without a frame still needs: click the taskbar button to minimize it,
+        the minimize animation, and rounded corners on Windows 11."""
+        hwnd = self._hw()
+        if not hwnd:
+            return
+        try:
+            import ctypes
+
+            import win32con
+            import win32gui
+            style = win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE)
+            win32gui.SetWindowLong(hwnd, win32con.GWL_STYLE,
+                                   style | win32con.WS_MINIMIZEBOX | win32con.WS_SYSMENU)
+            pref = ctypes.c_int(2)                     # DWMWCP_ROUND; ignored before Windows 11
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(pref), 4)
+        except Exception:
+            pass
+
+    def drag(self) -> None:
+        """Mouse pressed on the top bar: Windows moves the window until it is let go."""
+        hwnd = self._hw()
+        if not hwnd:
+            return
+        import win32api
+        import win32gui
+        if self._normal is not None:                   # dragging a maximized window:
+            x, y = win32api.GetCursorPos()             # shrink back under the mouse first
+            l, t, r, _ = win32gui.GetWindowRect(hwnd)
+            w, h = self._normal[2] - self._normal[0], self._normal[3] - self._normal[1]
+            nx = int(x - w * (x - l) / max(1, r - l))
+            win32gui.SetWindowPos(hwnd, 0, nx, t, w, h, 0x0014)   # NOZORDER | NOACTIVATE
+            self._normal = None
+            self._tell_page()
+        if not self._press(hwnd, HTCAPTION):
+            win32api.PostMessage(hwnd, WM_SYSCOMMAND, SC_DRAGMOVE, 0)
+
+    def _press(self, hwnd: int, hit: int) -> bool:
+        """On the window's own thread: let go of the mouse (the page holds it while the
+        button is down) and tell Windows the button went down on the title bar / an edge.
+        Windows then moves / resizes until the button comes up, like any window.
+        (12-08 fix: from another thread the page kept the mouse, so nothing moved.)"""
+        form = getattr(self._window, "native", None)
+        if form is None:
+            return False
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            from System import Func, Type   # pythonnet, which pywebview uses on Windows
+            user32 = ctypes.windll.user32
+            user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+
+            def go():
+                user32.ReleaseCapture()
+                user32.SendMessageW(hwnd, WM_NCLBUTTONDOWN, hit, 0)
+            form.BeginInvoke(Func[Type](go))           # Begin: don't wait for the drag to end
+            return True
+        except Exception:
+            return False
+
+    def resize(self, edge: str) -> None:
+        """Mouse pressed on an edge or corner: Windows resizes until it is let go."""
+        hwnd, code = self._hw(), EDGES.get(edge)
+        if hwnd and code and self._normal is None and not self._press(hwnd, HIT[edge]):
+            import win32api
+            win32api.PostMessage(hwnd, WM_SYSCOMMAND, SC_SIZE + code, 0)
+
+    def minimize(self) -> None:
+        if self._window is not None:
+            self._window.minimize()
+
+    def toggle_max(self) -> bool:
+        """Fill the screen but not the taskbar (a frameless window's own maximize would
+        cover the taskbar); again = back to the size it had."""
+        hwnd = self._hw()
+        if not hwnd:
+            return False
+        import win32gui
+        if self._normal is None:
+            self._normal = win32gui.GetWindowRect(hwnd)
+            l, t, r, b = work_area(hwnd)
+        else:
+            l, t, r, b = self._normal
+            self._normal = None
+        win32gui.SetWindowPos(hwnd, 0, l, t, r - l, b - t, 0x0004)   # NOZORDER
+        return self._normal is not None
+
+    def close(self) -> None:
+        """Same as the old X: the window goes away, the tray keeps recording."""
+        if self._window is not None:
+            self._window.destroy()
+
+    def _tell_page(self) -> None:
+        try:
+            self._window.evaluate_js(f"window.onWinMax && onWinMax({str(self._normal is not None).lower()})")
+        except Exception:
+            pass
 
     def set_mode(self, mode: str) -> None:
         """"login": a small window with only the sign-in card; "app": the full app."""
         w, h = LOGIN_SIZE if mode == "login" else SIZE
+        self._normal = None                            # not maximized any more
         self._resize(w, h)
 
     def show_problems(self) -> None:
@@ -197,11 +355,14 @@ def run_window(url: str, data_dir: Path) -> int:
         return 0
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True   # visited sites, Stripe...
     try:
-        bridge = Bridge(url)
+        frameless = sys.platform == "win32" and os.environ.get("DESKMEMORY_FRAME") != "1"
+        bridge = Bridge(url, frameless)
         w, h = start_size(data_dir)
+        set_app_id()
         bridge._window = webview.create_window(
             TITLE, url, width=w, height=h, min_size=MIN_SIZE,
             text_select=True,          # people copy booking numbers
+            frameless=frameless, easy_drag=False, shadow=True,   # our own top bar (12-08)
             background_color="#F6F3EC", js_api=bridge)
         # private_mode: WebView2 keeps no cache on disk, so decrypted screenshots
         # never end up as plain files in its cache folder.
@@ -210,6 +371,58 @@ def run_window(url: str, data_dir: Path) -> int:
         print(f"window failed ({e}): opening the web browser instead")
         webbrowser.open(url)
     return 0
+
+
+def set_app_id() -> None:
+    """Our own name in the taskbar, so Windows shows the brain and doesn't group the
+    window with other Python programs."""
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("DeskMemory.App")
+    except Exception:
+        pass
+
+
+def desktop_shortcut(data_dir: Path, force: bool = False) -> Path | None:
+    """A "DeskMemory" icon (the brain) on the Desktop that starts the app. Made once
+    (a marker file remembers), so deleting it is respected; `deskmemory shortcut`
+    makes it again. Not needed after the installer exists: it makes its own."""
+    if sys.platform != "win32":
+        return None
+    from .packaged import is_packaged
+    if is_packaged():          # Store install: it's in the Start menu; a .lnk into WindowsApps breaks on updates
+        return None
+    marker = data_dir / "shortcut-made"
+    if marker.exists() and not force:
+        return None
+    try:
+        import win32com.client
+
+        from .files import desktop_dir
+        desk = desktop_dir()
+        if desk is None:
+            return None
+        link = desk / "DeskMemory.lnk"
+        sc = win32com.client.Dispatch("WScript.Shell").CreateShortcut(str(link))
+        if getattr(sys, "frozen", False):              # the packaged DeskMemory.exe
+            sc.TargetPath, sc.Arguments = sys.executable, ""
+            sc.WorkingDirectory = str(Path(sys.executable).parent)
+            sc.IconLocation = f"{sys.executable},0"
+        else:                                          # from the source folder
+            exe = Path(sys.executable)
+            pythonw = exe.with_name("pythonw.exe")
+            sc.TargetPath = str(pythonw if pythonw.exists() else exe)
+            sc.Arguments = "-m deskmemory tray"
+            sc.WorkingDirectory = str(Path(__file__).resolve().parent.parent)
+            icon = icon_file(data_dir)
+            if icon:
+                sc.IconLocation = f"{icon},0"
+        sc.Description = "DeskMemory: your second brain"
+        sc.Save()
+        marker.write_text(str(link), encoding="utf-8")
+        return link
+    except Exception:
+        return None
 
 
 def run_app(cfg) -> int:

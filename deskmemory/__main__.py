@@ -118,9 +118,13 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("tray", help="run in the background with a tray icon (pause, safe mode, quit)")
     sub.add_parser("app", help="open the DeskMemory window (without the tray)")
+    sub.add_parser("shortcut", help="put the DeskMemory icon (the brain) on the Desktop again")
     sub.add_parser("window", help="(used by the tray) the window for a running page server")
 
     sub.add_parser("stats", help="how much has been recorded")
+    p_game = sub.add_parser("game", help="(testing) which easter-egg game the brain plays")
+    p_game.add_argument("which", choices=["basket", "soccer", "bowl", "darts", "archery", "paper", "auto"],
+                        help="auto = a different one each day (normal)")
 
     args = parser.parse_args(argv)
     from .config import migrate_old_name
@@ -141,6 +145,11 @@ def main(argv: list[str] | None = None) -> int:
         from .web import run_ui
         return run_ui(cfg, open_browser=not args.no_browser)
 
+    if args.cmd == "shortcut":
+        from .appwindow import desktop_shortcut
+        link = desktop_shortcut(cfg.data_dir, force=True)
+        print(f"Made {link}" if link else "Could not make the shortcut (Windows only).")
+        return 0 if link else 1
     if args.cmd == "app":
         from .appwindow import run_app
         return run_app(cfg)
@@ -290,6 +299,10 @@ def main(argv: list[str] | None = None) -> int:
                 print("No such id.")
                 return 1
             return show_cmd(cfg, store, args.id, row[1])
+        elif args.cmd == "game":
+            store.set_meta("ui:game", "" if args.which == "auto" else args.which)
+            store.set_meta("ui:luck", "")          # and take today's stamp off, to win it again
+            print(f"Easter-egg game: {args.which}. Reopen the DeskMemory window to play it.")
         elif args.cmd == "stats":
             s = store.stats()
             size_mb = cfg.db_path.stat().st_size / 1e6 if cfg.db_path.exists() else 0
@@ -815,17 +828,17 @@ def ask_cmd(cfg: Config, store, question: str) -> int:
     return 0
 
 
-def google_login(cfg: Config, url: str) -> bool:
+def google_login(cfg: Config, url: str, drive: bool = False) -> bool:
     """Sign in with Google: the browser opens, you pick your account, done. Saves the
     relay token (questions) and the Google refresh token (Drive backups), both DPAPI."""
     from . import ask, cloud
-    from .login import LoginError, login_to_relay
+    from .login import DRIVE_SCOPES, SCOPES, LoginError, login_to_relay
     from .privacy import load_settings, save_settings
     url = url.rstrip("/")
-    print("Opening Google sign-in in your browser. Shared with DeskMemory: your email"
-          " address, and one hidden backup folder in your Drive (nothing else in it).")
+    print("Opening Google sign-in in your browser. Shared with DeskMemory: your email address"
+          + (", and the hidden backup folder in your Drive (to bring your backup back)." if drive else " only."))
     try:
-        r = login_to_relay(url)
+        r = login_to_relay(url, scopes=DRIVE_SCOPES if drive else SCOPES) if drive else login_to_relay(url)
         info = ask.RelayProvider(url, r["token"]).me()
     except (LoginError, ask.ProviderError) as e:
         print(e)
@@ -839,8 +852,6 @@ def google_login(cfg: Config, url: str) -> bool:
     s.google_client_id, s.google_client_secret = r["client_id"], r["client_secret"]
     save_settings(cfg.data_dir, s)
     print(f"Signed in as {r['user']}. {plan_line(info)}")
-    if r.get("no_drive"):
-        print("(Drive access wasn't allowed, so convenient-mode backups won't work.)")
     return True
 
 
@@ -869,7 +880,7 @@ def print_token_usage(tokens: dict) -> None:
 
 def plan_line(info: dict) -> str:
     """'Pro (free trial until 11-30): 12/4000 points this month' and the like."""
-    name = {"pro": "Pro", "free": "Free"}.get(info.get("plan"), info.get("plan") or "?")
+    name = {"pro": "Pro", "free": "Free", "welcome": "Welcome points"}.get(info.get("plan"), info.get("plan") or "?")
     why = info.get("why")
     until = info.get("plan_until")
     extra = ""
@@ -879,7 +890,7 @@ def plan_line(info: dict) -> str:
         extra = " (complimentary)"
     elif until:
         extra = f" (until {datetime.fromtimestamp(until):%Y-%m-%d})"
-    per = "this month" if info.get("per") == "month" else "today"
+    per = {"month": "this month", "gift": "so far"}.get(info.get("per"), "today")
     used = info.get("points_used", info.get("used_today", 0))
     limit = info.get("points_limit", info.get("daily_limit", 0))
     return f"{name}{extra}: {used}/{limit} points used {per}."
@@ -899,6 +910,15 @@ def cloud_cmd(cfg: Config, store, action: str | None) -> int:
             if input("\nType yes to turn on convenient mode: ").strip().lower() != "yes":
                 print("Still private mode.")
                 return 0
+            if not cloud.load_google(cfg.data_dir):     # 12-08: Drive is asked for only now
+                from .login import LoginError, drive_consent
+                print("Opening Google in your browser: allow DeskMemory ONE hidden folder in your"
+                      " Drive (it can't see anything else there).")
+                try:
+                    cloud.save_google(cfg.data_dir, drive_consent(s.google_client_id, s.google_client_secret))
+                except LoginError as e:
+                    print(e)
+                    return 1
             try:
                 cloud.put_key(s.ai_relay_url, token, store.key)
             except cloud.CloudError as e:
@@ -962,7 +982,7 @@ def restore_cmd(cfg: Config, url: str) -> int:
         print("Stop recording first (tray: right-click > Quit).")
         return 1
     try:
-        if not google_login(cfg, url):
+        if not google_login(cfg, url, drive=True):          # restoring needs the backup folder
             return 1
         s = load_settings(cfg.data_dir)
         token = ask.load_ai_key(cfg.data_dir, ask.RELAY_TOKEN_FILE)

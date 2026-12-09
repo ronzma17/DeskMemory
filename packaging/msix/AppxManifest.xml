@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The MSIX package description (12-08). make_msix.ps1 fills the {{...}} parts:
+    {{NAME}} {{PUBLISHER}} {{PUBLISHER_DISPLAY}}  from identity.json (Partner Center gives you these)
+    {{VERSION}}                                   from deskmemory/__init__.py, as x.y.z.0
+  The Store re-signs the package after review, so we never need our own certificate for it.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap desktop rescap">
+
+  <Identity Name="{{NAME}}" Publisher="{{PUBLISHER}}" Version="{{VERSION}}" ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>DeskMemory</DisplayName>
+    <PublisherDisplayName>{{PUBLISHER_DISPLAY}}</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <!-- Windows 10 1809 or newer (WebView2 and the built-in OCR need it) -->
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+    <Resource Language="zh-cn" />
+    <Resource Language="zh-tw" />
+  </Resources>
+
+  <Applications>
+    <!-- Windows.FullTrustApplication: an ordinary desktop program (our PyInstaller build), not a sandboxed app -->
+    <Application Id="DeskMemory" Executable="DeskMemory\DeskMemory.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="DeskMemory" Description="Your second brain: remembers what was on your screen, privately, on your PC."
+        BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+        <uap:SplashScreen Image="Assets\SplashScreen.png" BackgroundColor="#FBF7F4" />
+      </uap:VisualElements>
+      <Extensions>
+        <!-- start at login (a package can't use the registry Run key). TaskId must match
+             STARTUP_TASK_ID in deskmemory/packaged.py. Enabled="true": on after the first start,
+             and the user can switch it off in Settings or Task Manager > Startup apps. -->
+        <desktop:Extension Category="windows.startupTask" Executable="DeskMemory\DeskMemory.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="DeskMemoryStartup" Enabled="true" DisplayName="DeskMemory" />
+        </desktop:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <!-- needed by every desktop (Win32) program in a package; the Store asks why in the submission -->
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

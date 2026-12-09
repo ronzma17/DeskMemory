@@ -4,11 +4,13 @@ Two MODES (decided 2026-11-20), switched with `python -m deskmemory safe on|off`
 
 * NORMAL (default): record everything as it is. Nothing is skipped or hidden
   automatically (only the lock screen, which has nothing on it anyway).
-* SAFE: best effort to keep sensitive things out:
+* SAFE (turned on by hand: Settings, or the tray menu): best effort to keep
+  sensitive things out:
    * private browsing windows (InPrivate / Incognito) and password managers
      are never captured
    * card numbers, keys/passwords and verification codes are replaced in the
      text and blacked out on the screenshot (see redact.py)
+(Whatever the mode, text sent to the AI is always redacted first: ask.py, diary.py.)
 
 Plus, in BOTH modes, your own exclusions (you added them on purpose):
 
@@ -34,6 +36,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageStat
+
+from .selfscreen import own_window
 
 SETTINGS_VERSION = 2
 
@@ -213,7 +217,10 @@ def privacy_mask(windows, s: Settings, origin: tuple[int, int],
         app, title, (l, t, r, b) = w[0], w[1], w[2]
         if not app and not title:
             continue  # invisible helper windows without a name
-        hide = skip_reason(app, title, s) is not None
+        # DeskMemory's own window too, ALWAYS (12-08): even when you work on another window or
+        # another screen, it is visible, and reading our own to-do list back made new to-dos
+        # every few seconds (a loop). See selfscreen.py.
+        hide = skip_reason(app, title, s) is not None or own_window(app, title)
         box = (l - ox, t - oy, r - ox - 1, b - oy - 1)  # desktop -> screenshot coordinates
         if box[2] < 0 or box[3] < 0 or box[0] >= size[0] or box[1] >= size[1]:
             continue  # on another monitor

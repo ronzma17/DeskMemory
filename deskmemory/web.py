@@ -9,6 +9,9 @@ package. One HTML page (web/index.html) talks to a few JSON endpoints:
     GET /api/capture/<id>        one screenshot's text, and the ones before / after it
     GET /api/image/<id>          the screenshot itself, decrypted IN MEMORY
     GET /api/day?d=YYYY-MM-DD    a day as a timeline of window sessions
+    GET /api/day/find?d=&q=      where in that day the words were on screen (timeline search)
+    GET /api/changelog           the update log (what's new in each version)
+    GET /api/update[?force=1]    is there a newer version on GitHub? (once a day unless forced)
     GET /api/ask?q=...           a question to the AI (only if you turned it on)
     GET /api/stats
     GET /api/today, /api/week (+ /summary, /report)   the diary pages
@@ -241,6 +244,20 @@ class Api:
         open_terminal("python -m deskmemory recovery")
         return {"ok": True}
 
+    def _ai_ok(self) -> bool:
+        """May the app use AI right now? (12-08) AI is on and set up, and, through our server,
+        the plan includes AI (welcome / Pro; the free plan doesn't). Own key: always.
+        Can't reach the server: say yes, and let the server answer (402) if not."""
+        st = self._settings()
+        if not (st.ai_enabled and st.ai_provider):
+            return False
+        if st.ai_provider != "relay":
+            return True
+        m = self.me()
+        if m.get("error"):
+            return True
+        return bool(m.get("signed_in")) and m.get("ai", True) is not False
+
     def me(self) -> dict:
         """Who is signed in, the plan and the models it allows (from the relay)."""
         from . import ask
@@ -252,7 +269,7 @@ class Api:
                 "has_token": (Path(self.data_dir) / ask.RELAY_TOKEN_FILE).exists()}
         if s.ai_provider != "relay":
             has_key = ask.load_ai_key(self.data_dir, ask.AI_KEY_FILE) is not None
-            return {**base, "signed_in": False, "own_key": has_key,
+            return {**base, "signed_in": False, "own_key": has_key, "ai": has_key,
                     "models": [{"id": "auto"}] + ([{"id": s.ai_model}] if has_key and s.ai_model
                                                   and s.ai_model != "auto" else [])}
         token = ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE)
@@ -273,8 +290,12 @@ class Api:
             {"id": m, "relative": (everything.get(m) or {}).get("relative"),
              "locked": m not in allowed} for m in everything]
         return {**base, "signed_in": True, "user": info.get("user"), "plan": info.get("plan"),
+                "ai": info.get("ai", bool(allowed)),     # False: free plan, AI features show "Pro"
                 "why": info.get("why"), "plan_until": info.get("plan_until"),
                 "points_used": info.get("points_used"), "points_limit": info.get("points_limit"),
+                "resets_at": info.get("resets_at"), "diary_used": info.get("diary_used"),
+                "cancels": bool(info.get("cancels")),
+                "diary_limit": info.get("diary_limit"),
                 "per": info.get("per"), "models": models, "admin": bool(info.get("admin"))}
 
     # ---- help: feedback and crash reports (12-03) --------------------------------------------
@@ -501,6 +522,20 @@ class Api:
                                  "title": title, "cover": cid if rel else None})
         return {"day": d, "days": days, "sessions": sessions}
 
+    def day_find(self, d: str, q: str) -> dict:
+        """Timeline search (12-08): when, on day `d`, was `q` on screen? The page already
+        matches app names and window titles itself; this adds the words inside the screens."""
+        q = (q or "").strip()[:100]
+        if not q:
+            return {"q": "", "hits": []}
+        start = datetime.strptime(d, "%Y-%m-%d")
+        a, b = start.timestamp(), (start + timedelta(days=1)).timestamp()
+        with self.store.lock:
+            hits = self.store.search(q, limit=500, since=a, until=b)
+        return {"q": q, "hits": [{"id": h.id, "ts": h.ts, "last_ts": h.last_ts or h.ts,
+                                  "snippet": h.snippet} for h in hits
+                                 if not own_window(h.app, h.window_title)]}
+
     def ask(self, question: str, chat: str = "", model: str = "", attach: dict | None = None) -> dict:
         from .__main__ import make_asker
         from .ask import ProviderError
@@ -547,6 +582,45 @@ class Api:
             self._save_turn(chat, question, turn)
         return out
 
+    # ---- small things the page remembers (12-08): e.g. "the welcome was shown" -------------
+    # Kept in the database, not the page: the app window forgets browser storage on close.
+    # "luck" (12-08): the day you sank the basketball easter egg, so the stamp shows all that day
+    # seen: the version whose "what's new" you've already seen; upd_auto: "0" = don't check GitHub
+    # upd_toast: the newer version we've already announced (the corner notice shows once per version)
+    FLAGS = ("welcomed", "luck", "game", "seen", "upd_auto", "upd_toast")   # game: a test override (`deskmemory game soccer`)
+
+    def flag(self, name: str) -> dict:
+        if name not in self.FLAGS:
+            return {"error": "unknown"}
+        with self.store.lock:
+            v = self.store.get_meta("ui:" + name) or ""
+        return {"name": name, "on": v not in ("", "0"), "value": v}
+
+    def set_flag(self, body: dict) -> dict:
+        name = str(body.get("name", ""))
+        if name not in self.FLAGS:
+            return {"error": "unknown"}
+        value = str(body.get("value", ""))[:20] if "value" in body else ("1" if body.get("on", True) else "0")
+        with self.store.lock:
+            self.store.set_meta("ui:" + name, value)
+        return self.flag(name)
+
+    # ---- what's new (12-08): the update log, and "is there a newer version?" ---------------
+    def changelog(self) -> dict:
+        from . import __version__
+        from .changelog import CHANGES, REPO_URL
+        from .packaged import is_packaged
+        return {"version": __version__, "repo": REPO_URL, "entries": CHANGES, "store": is_packaged()}
+
+    def update_check(self, force: bool = False) -> dict:
+        from .changelog import check
+        from .packaged import is_packaged
+        if is_packaged():
+            return {"store": True}                   # the Microsoft Store updates it by itself
+        if not force and self.flag("upd_auto")["value"] == "0":
+            return {"off": True}                     # automatic checks switched off: don't ask GitHub
+        return check(self.store, force=force)
+
     # ---- chats (12-04): every conversation is kept and can be reopened ---------------------
     def _save_turn(self, chat: str, question: str, turn: dict) -> None:
         now = time.time()
@@ -590,8 +664,7 @@ class Api:
                 "SELECT DISTINCT date(ts, 'unixepoch', 'localtime') FROM captures ORDER BY 1")]
         stale = bool(s) and f["screens"] > s.get("screens_then", 0) + 20 \
             and time.time() - s.get("made_at", 0) > 1800          # at most every 30 min
-        st = self._settings()
-        can_write = st.ai_enabled and bool(st.ai_provider)
+        can_write = self._ai_ok()
         with self.store.lock:
             lp = diary.loops(self.store, d)
         return {"facts": f, "summary": s, "stale": stale, "days": days, "can_write": can_write,
@@ -602,8 +675,7 @@ class Api:
         with self.store.lock:
             out = diary.all_loops(self.store)
             out["check_due"] = diary.check_due(self.store) and bool(out["open"])
-        st = self._settings()
-        out["can_check"] = st.ai_enabled and bool(st.ai_provider)
+        out["can_check"] = self._ai_ok()
         return out
 
     def update_loop(self, body: dict) -> dict:
@@ -673,8 +745,7 @@ class Api:
         # the weeks you can page to: one empty week either side of what was recorded
         w["first_day"] = datetime.fromtimestamp(lo).strftime("%Y-%m-%d") if lo else None
         w["last_day"] = datetime.fromtimestamp(hi).strftime("%Y-%m-%d") if hi else None
-        st = self._settings()
-        w["can_write"] = st.ai_enabled and bool(st.ai_provider)
+        w["can_write"] = self._ai_ok()
         this_week = w["monday"] <= datetime.now().strftime("%Y-%m-%d") <= w["days"][-1]["day"]
         # the current week's report goes stale as the week goes on: rewrite every 6 h at most
         w["stale"] = bool(w["report"]) and this_week and not w["report"].get("edited") and \
@@ -784,6 +855,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.rating_answer(body))
                 if url.path == "/api/chats/delete":
                     return self._json(api.chat_delete(body))
+                if url.path == "/api/flag":
+                    return self._json(api.set_flag(body))
                 if url.path == "/api/problem":
                     return self._json(api.add_problem(body))
                 if url.path.startswith("/api/auth/"):
@@ -849,6 +922,13 @@ def make_handler(api: Api, token: str, port: int):
                 if url.path == "/api/gallery":
                     d = qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0]
                     return self._json(api.gallery(d))
+                if url.path == "/api/changelog":
+                    return self._json(api.changelog())
+                if url.path == "/api/update":
+                    return self._json(api.update_check(qs.get("force", [""])[0] == "1"))
+                if url.path == "/api/day/find":
+                    d = qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0]
+                    return self._json(api.day_find(d, qs.get("q", [""])[0]))
                 if url.path == "/api/day":
                     d = qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0]
                     return self._json(api.day(d))
@@ -876,6 +956,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.rating_status())
                 if url.path == "/api/chats":
                     return self._json(api.chat_list())
+                if url.path == "/api/flag":
+                    return self._json(api.flag(qs.get("name", [""])[0]))
                 if url.path == "/api/chat":
                     c = api.chat_get(qs.get("id", [""])[0][:40])
                     return self._json(c) if c else self._json({"error": "not found"}, 404)

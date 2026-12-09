@@ -46,6 +46,11 @@ def test_api_search_capture_image_day(data):
     day = api.day(datetime.fromtimestamp(T0).strftime("%Y-%m-%d"))
     assert [x["count"] for x in day["sessions"]] == [2, 1]           # excel x2, then chrome
     assert day["sessions"][0]["cover"] == a
+    dd = datetime.fromtimestamp(T0).strftime("%Y-%m-%d")
+    found = api.day_find(dd, "CMAU1234567")                          # words inside the screens
+    assert [h["id"] for h in found["hits"]] == [a] and "[CMAU1234567]" in found["hits"][0]["snippet"]
+    assert api.day_find(dd, "")["hits"] == []
+    assert api.day_find("2001-01-01", "CMAU1234567")["hits"] == []   # only that day
 
 
 def get(url, headers=None):
@@ -118,6 +123,10 @@ def test_settings_me_and_post_ask(data, monkeypatch):
         assert kept["turns"][0]["att"] == "list.csv" and "sent" not in kept["turns"][0]
         assert ui.api.chat_list()["chats"][0]["id"] == "x1"
         assert ui.api.chat_delete({"id": "x1"})["chats"] == []
+        assert ui.api.flag("welcomed")["on"] is False                  # the welcome plays once
+        assert ui.api.set_flag({"name": "welcomed"})["on"] is True and ui.api.flag("welcomed")["on"] is True
+        assert "error" in ui.api.set_flag({"name": "anything"})        # only known names
+        assert ui.api.set_flag({"name": "luck", "value": "2026-12-08"})["value"] == "2026-12-08"   # the stamp's day
         with pytest.raises(urllib.error.HTTPError) as e:
             post(base + "/api/ask", {"q": "x" * 400_000}, tok)
         assert e.value.code == 413

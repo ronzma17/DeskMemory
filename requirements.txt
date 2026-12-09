@@ -17,6 +17,7 @@ winrt-Windows.Foundation.Collections>=2.0; sys_platform == "win32"
 winrt-Windows.Globalization>=2.0; sys_platform == "win32"
 winrt-Windows.Graphics.Imaging>=2.0; sys_platform == "win32"
 winrt-Windows.Media.Ocr>=2.0; sys_platform == "win32"
+winrt-Windows.ApplicationModel>=2.0; sys_platform == "win32"   # StartupTask (Store install)
 winrt-Windows.Storage.Streams>=2.0; sys_platform == "win32"
 
 # development

@@ -258,3 +258,27 @@ def test_a_day_becomes_a_few_tidy_blocks():
     assert [p["name"] for p in b[0]["parts"]] == ["League of Legends"]     # WeChat is under 25%: "other"
     assert b[0]["other_s"] == 600
     assert b[1]["parts"][0]["name"] == "Homework.docx" and b[1]["other_s"] == 150
+
+
+def test_same_promise_read_twice_shows_once():
+    """12-08: OCR read one promise four ways, and the AI put the app as "who"."""
+    from deskmemory.diary import _dedupe, _who, same_loop
+    reads = ["到时我会新-下卡价格给你。", "到时我会更新-下卡车价格给你。", "到时我会圭新一下卡车价格给你。", "到时我会圭新一下卡车价格名你."]
+    assert all(same_loop(reads[1], r) for r in reads)
+    assert len(_dedupe([{"text": r} for r in reads])) == 1
+    assert not same_loop("Send the invoice to Wang", "Book the truck for Friday")
+    assert not same_loop("到时我会更新一下卡车价格给你", "明天把发票发给你")
+    assert _who("Claude") == "" and _who("Chrome") == "" and _who("Wang Lei") == "Wang Lei"
+
+
+def test_deleted_todo_never_comes_back(tmp_path):
+    from deskmemory import diary
+    from deskmemory.store import Store
+    st = Store(tmp_path / "m.db")
+    d = "2026-12-08"
+    diary.set_loops(st, d, [{"id": "a1", "text": "到时我会更新一下卡车价格给你", "by": "ai"}])
+    assert len(diary.all_loops(st)["open"]) == 1
+    diary.update_loop(st, d, "a1", "delete")
+    # the same sentence seen again the next day (OCR'd a bit differently): stays gone
+    diary.set_loops(st, "2026-12-09", [{"id": "b1", "text": "到时我会圭新一下卡车价格名你", "by": "ai"}])
+    assert diary.all_loops(st)["open"] == []

@@ -236,6 +236,25 @@ def default_watch_roots() -> list[Path]:
     return unique
 
 
+def desktop_dir() -> Path | None:
+    """Where Windows keeps this user's Desktop (it may be inside OneDrive)."""
+    if sys.platform != "win32":
+        d = Path.home() / "Desktop"
+        return d if d.is_dir() else None
+    import ctypes
+    import uuid
+
+    class GUID(ctypes.Structure):
+        _fields_ = [("data", ctypes.c_byte * 16)]
+    guid, out = GUID(), ctypes.c_wchar_p()
+    ctypes.memmove(guid.data, uuid.UUID("{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}").bytes_le, 16)
+    if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(guid), 0, None, ctypes.byref(out)) != 0:
+        return None
+    path = Path(out.value) if out.value else None
+    ctypes.windll.ole32.CoTaskMemFree(out)
+    return path if path and path.is_dir() else None
+
+
 def apply_folder_exclusion(events: list[FileEvent], folders: list[str]) -> list[FileEvent]:
     """Drop activity inside folders the user excluded.
 

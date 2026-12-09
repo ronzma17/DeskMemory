@@ -31,3 +31,13 @@ server/env.yaml
 
 # Build output icon (made by packaging/make_icon.py)
 packaging/deskmemory.ico
+
+# Keys and private test data (12-08): never in git, even if they end up in this folder
+api key.txt
+*api*key*.txt
+*.key
+ask_eval*.json
+eval_results*/
+
+# MSIX pictures (made by packaging/msix/make_assets.py)
+packaging/msix/Assets/

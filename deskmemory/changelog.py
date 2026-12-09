@@ -1,0 +1,125 @@
+"""What's new (12-08): the update log shown in Settings, and an optional check for a newer
+version on GitHub.
+
+Why the log lives here, in Python, and not in a .json next to index.html: this file is part
+of the program, so the packaged .exe always carries it (a loose data file would need its own
+line in packaging/deskmemory.spec, and it's easy to forget).
+
+How to release a new version:
+    1. bump __version__ in deskmemory/__init__.py (and pyproject.toml)
+    2. add an entry at the TOP of CHANGES below, in all three languages
+    3. tag it on GitHub (`git tag v0.3.0; git push --tags`) and make a Release from the tag:
+       the "check for updates" button reads the newest Release
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+import urllib.request
+
+from . import __version__
+
+REPO = "ronzma17/deskmemory"
+REPO_URL = f"https://github.com/{REPO}"
+CHECK_EVERY = 24 * 3600          # the automatic check asks GitHub at most once a day
+
+# newest first. "items" per language; the page falls back to English.
+CHANGES: list[dict] = [
+    {"version": "0.2.0", "date": "2026-12-08", "items": {
+        "en": [
+            "A new look: the window is one piece with its own title bar, and the desktop icon is the little brain.",
+            "Chats: every conversation with Ask is kept; answers type out, can be read aloud, and you can pick the model or attach a file.",
+            "A short welcome the first time you open the app, and a little brain that lives in the bottom-left corner.",
+            "Settings is its own place: General, Account & security, Subscription, Help, and this update log.",
+            "Safe mode can be switched from the tray icon or Settings; a blue shield shows while it's on.",
+            "Timeline search: find a word in one day, including words that were inside the screens.",
+            "To-dos: no more duplicates, deleted ones stay deleted, and the app never records its own window.",
+            "The weekly report draft is always there, with a reason when it can't be written yet.",
+            "And a small secret: try dragging the little brain.",
+        ],
+        "zh-Hans": [
+            "全新外观：窗口和标题栏融为一体，桌面图标换成了小脑袋。",
+            "对话（Chats）：每次问答都会保存；回答逐字出现、可以朗读，还能选模型、加附件。",
+            "第一次打开时有一段欢迎动画，之后小脑袋会住在左下角。",
+            "设置独立成一个区域：通用、账号与安全、订阅、帮助，还有这份更新日志。",
+            "安全模式可以在托盘图标或设置里开关，打开时标题旁有蓝色护盾。",
+            "时间线搜索：在某一天里找一个词，连屏幕里出现过的字也能搜到。",
+            "待办：不再重复，删掉的不会再回来，软件也不会再录到自己的窗口。",
+            "周报草稿一直显示，暂时写不了时会告诉你原因。",
+            "还有一个小秘密：试试拖动左下角的小脑袋。",
+        ],
+        "zh-Hant": [
+            "全新外觀：視窗和標題列融為一體，桌面圖示換成了小腦袋。",
+            "對話（Chats）：每次問答都會保存；回答逐字出現、可以朗讀，還能選模型、加附件。",
+            "第一次打開時有一段歡迎動畫，之後小腦袋會住在左下角。",
+            "設定獨立成一個區域：一般、帳號與安全、訂閱、幫助，還有這份更新日誌。",
+            "安全模式可以在系統匣圖示或設定裡開關，打開時標題旁有藍色護盾。",
+            "時間軸搜尋：在某一天裡找一個詞，連畫面裡出現過的字也能搜到。",
+            "待辦：不再重複，刪掉的不會再回來，軟體也不會再錄到自己的視窗。",
+            "週報草稿一直顯示，暫時寫不了時會告訴你原因。",
+            "還有一個小秘密：試試拖動左下角的小腦袋。",
+        ]}},
+    {"version": "0.1.0", "date": "2026-11-30", "items": {
+        "en": [
+            "First version: takes a screenshot when your screen changes, reads the text on it (OCR) and keeps everything encrypted on this PC.",
+            "Search anything you've seen; Ask questions about your day; Today, This week, Timeline and Gallery pages.",
+            "Sign in with Google; usage limits and plans.",
+        ],
+        "zh-Hans": [
+            "第一个版本：屏幕有变化时截图，识别上面的文字（OCR），所有内容都加密保存在这台电脑上。",
+            "搜索你看过的任何东西；对这一天提问（Ask）；今天、这周、时间线、图库几个页面。",
+            "Google 登录；用量和套餐。",
+        ],
+        "zh-Hant": [
+            "第一個版本：畫面有變化時截圖，辨識上面的文字（OCR），所有內容都加密保存在這台電腦上。",
+            "搜尋你看過的任何東西；對這一天提問（Ask）；今天、這週、時間軸、圖庫幾個頁面。",
+            "Google 登入；用量和方案。",
+        ]}},
+]
+
+
+def _ver(v: str) -> tuple:
+    """"v0.10.2" -> (0, 10, 2), so 0.10 sorts after 0.9 (comparing strings would not)."""
+    return tuple(int(x) for x in re.findall(r"\d+", v)[:3]) or (0,)
+
+
+def is_newer(latest: str, current: str = __version__) -> bool:
+    return _ver(latest) > _ver(current)
+
+
+def fetch_latest(timeout: float = 6.0) -> dict:
+    """Ask GitHub for the newest Release. Only the version number and its notes come back;
+    nothing about you is sent (a plain anonymous GET)."""
+    req = urllib.request.Request(f"https://api.github.com/repos/{REPO}/releases/latest",
+                                 headers={"Accept": "application/vnd.github+json",
+                                          "User-Agent": f"DeskMemory/{__version__}"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        rel = json.loads(r.read().decode("utf-8"))
+    tag = str(rel.get("tag_name") or "")
+    return {"latest": tag.lstrip("vV"), "url": rel.get("html_url") or f"{REPO_URL}/releases",
+            "notes": str(rel.get("body") or "")[:4000], "date": str(rel.get("published_at") or "")[:10]}
+
+
+def check(store, force: bool = False, fetch=fetch_latest) -> dict:
+    """Is there a newer version? Remembered for a day (store meta), so opening the app ten
+    times doesn't ask GitHub ten times. `force`: the user pressed the button."""
+    now = time.time()
+    with store.lock:
+        old = store.get_meta("update:last") or ""
+    try:
+        cached = json.loads(old) if old else None
+    except ValueError:
+        cached = None
+    if cached and not force and now - cached.get("at", 0) < CHECK_EVERY:
+        res = cached
+    else:
+        try:
+            res = {**fetch(), "at": now}
+        except Exception as e:     # offline, GitHub down, repo still private (404)...
+            res = {"error": str(e)[:200], "at": now}
+        with store.lock:
+            store.set_meta("update:last", json.dumps(res))
+    out = {"current": __version__, "repo": REPO_URL, **res}
+    out["newer"] = bool(res.get("latest")) and is_newer(res["latest"])
+    return out
