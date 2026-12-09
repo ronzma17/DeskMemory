@@ -673,6 +673,19 @@ async def auth_email_code(request: Request):
     return _auth_call(lambda: get_auth().email_code(str(b.get("email", "")), str(b.get("purpose", ""))))
 
 
+@app.post("/v1/pin/code")
+def pin_code(authorization: str | None = Header(None)):
+    """12-09: email a code so the app can let its owner set or reset the app-lock PIN."""
+    user = user_of(authorization)
+    return _auth_call(lambda: get_auth().pin_code(user))
+
+
+@app.post("/v1/pin/check")
+async def pin_check(request: Request, authorization: str | None = Header(None)):
+    user, b = user_of(authorization), await _body(request)
+    return _auth_call(lambda: get_auth().pin_check(user, str(b.get("code", ""))))
+
+
 @app.post("/v1/auth/set-password")
 async def auth_set_password(request: Request):
     b = await _body(request)

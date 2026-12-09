@@ -7,11 +7,12 @@ from test_web import T0, data  # noqa: F401  (fixture)
 def api_of(tmp_path, verify="ok"):
     a = Api(Store(tmp_path / "screenmemory.db", threads=True), tmp_path)
     a.verify = lambda: verify
+    a.lock.setup("4821", "pin")
     real = a.forget
 
     def forget(body, ticket_ok=False):                 # tests: fetch a ticket like the page does
         if not body.get("preview") and not ticket_ok and "ticket" not in body:
-            body = {**body, "ticket": a.delete_ticket({})["ticket"]}
+            body = {**body, "ticket": a.delete_ticket({"secret": "4821"})["ticket"]}
         return real(body, ticket_ok)
     a.forget = forget
     return a
@@ -59,7 +60,7 @@ def test_exclude_an_app_and_delete_its_past(data):
     assert {x["app"] for x in p["seen"]} >= {"excel.exe", "chrome.exe"} or p["seen"] == []
     assert api.set_privacy({"op": "count", "kind": "app", "value": "EXCEL"})["past"] == 2
     r = api.set_privacy({"op": "add", "kind": "app", "value": "EXCEL", "purge": True,
-                         "ticket": api.delete_ticket({})["ticket"]})
+                         "ticket": api.delete_ticket({"secret": "4821"})["ticket"]})
     assert r["apps"] == ["EXCEL.exe"] and r["deleted"] == 2
     assert not api.search("CMAU1234567")["hits"]
     api.set_privacy({"op": "add", "kind": "site", "value": "https://www.chase.com/login"})
@@ -74,24 +75,21 @@ def test_font_size_reaches_the_page_before_it_draws(tmp_path):
     assert api.set_settings({"font": "huge"})["font"] == "xl"
 
 
-def test_deleting_needs_the_pin_or_windows_each_time(data):
+def test_deleting_needs_the_pin_each_time(data):
     import pytest
     tmp_path, (a, b, c) = data
-    api = api_of(tmp_path, verify="cancelled")
-    real = Api.forget.__get__(api)
+    api = Api(Store(tmp_path / "screenmemory.db", threads=True), tmp_path)
     with pytest.raises(PermissionError):
-        real({"ids": [a]})                                   # no ticket
-    assert api.delete_ticket({})["error"] == "cancelled"     # Windows said no
-    api.verify = lambda: "ok"
-    tk = api.delete_ticket({})["ticket"]
-    real({"ids": [a], "ticket": tk})
-    with pytest.raises(PermissionError):
-        real({"ids": [b], "ticket": tk})                     # one ticket, one deletion
-    api.lock.setup("4821", "pin")                            # with an app lock: its PIN
+        api.forget({"ids": [a]})                              # no ticket
+    assert api.delete_ticket({})["error"] == "no_pin"         # the page helps set one first
+    api.lock.setup("4821", "pin")
     assert api.delete_ticket({"secret": "0000"})["error"] == "wrong"
-    tk = api.delete_ticket({"secret": "4821"})
-    assert tk["how"] == "lock"
-    assert real({"ranges": [[T0 - 10, T0 + 30], [T0 + 30, T0 + 10 ** 6]], "ticket": tk["ticket"]})["deleted"] == 2
+    tk = api.delete_ticket({"secret": "4821"})["ticket"]
+    api.forget({"ids": [a], "ticket": tk})
+    with pytest.raises(PermissionError):
+        api.forget({"ids": [b], "ticket": tk})                # one ticket, one deletion
+    tk = api.delete_ticket({"secret": "4821"})["ticket"]
+    assert api.forget({"ranges": [[T0 - 10, T0 + 30], [T0 + 30, T0 + 10 ** 6]], "ticket": tk})["deleted"] == 2
 
 
 def test_chat_rename_and_export(tmp_path, monkeypatch):

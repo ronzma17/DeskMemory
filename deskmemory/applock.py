@@ -1,6 +1,12 @@
-"""App lock (12-09): ask for a PIN or password every time the window opens. Use it normally;
-close the window (the X) and it is locked again. Walk away from an unlocked computer and
-nobody can open your memory.
+"""App PIN and lock mode (12-09).
+
+The PIN (or password) is not needed until you want it: deleting records asks for it, and lock
+mode uses it. Lock mode: the window asks for the PIN every time it opens; close it (the X) and
+it's locked again. Walk away from an unlocked computer and nobody can open your memory.
+
+Setting, changing or removing the PIN needs proof that you're the owner, so someone at your
+unlocked computer can't set a PIN and lock you out: Windows Hello, or a code sent to the
+sign-in email. Not signed in and no Windows Hello: there's nothing to check with, so it's free.
 
 How it holds:
 * The page knows nothing until it is unlocked. The server refuses every /api/ call (423)
@@ -86,12 +92,18 @@ class AppLock:
         tmp.replace(self.path)
 
     @property
-    def on(self) -> bool:
+    def has_pin(self) -> bool:
         return bool(self._read())
+
+    @property
+    def on(self) -> bool:
+        """Lock mode: the window asks for the PIN. (A PIN alone only guards deleting.)"""
+        d = self._read()
+        return bool(d) and bool(d.get("lock", True))     # files from before 12-09 had no "lock": on
 
     def status(self) -> dict:
         d = self._read()
-        return {"on": bool(d), "kind": d.get("kind", ""), "wait": self._wait_left(d),
+        return {"has_pin": bool(d), "on": self.on, "kind": d.get("kind", ""), "wait": self._wait_left(d),
                 "hello": sys.platform == "win32"}
 
     # ---- keys ----
@@ -102,8 +114,7 @@ class AppLock:
         return k
 
     def valid(self, key: str) -> bool:
-        d = self._read()
-        if not d:
+        if not self.on:
             return True
         with self.mu:
             return (key or "") in self.keys
@@ -116,11 +127,11 @@ class AppLock:
     def _wait_left(self, d: dict) -> int:
         return max(0, int(d.get("until", 0) - self.now() + 0.999))
 
-    def _check(self, secret: str) -> dict:
-        """{"ok": True} or {"error": ..., "wait": seconds}"""
+    def check(self, secret: str) -> dict:
+        """{"ok": True} or {"error": "wrong" | "wait" | "no_pin", ...}"""
         d = self._read()
         if not d:
-            return {"ok": True}
+            return {"error": "no_pin"}
         left = self._wait_left(d)
         if left:
             return {"error": "wait", "wait": left}
@@ -138,38 +149,39 @@ class AppLock:
         self._write(d)
         return {"error": "wrong", "wait": wait, "left": max(0, FREE_TRIES - fails)}
 
+    _check = check
+
     # ---- what the page asks ----
     def unlock(self, secret: str) -> dict:
-        r = self._check(secret)
+        r = self.check(secret)
         return {"key": self._new_key()} if r.get("ok") else r
 
-    def setup(self, secret: str, kind: str, current: str = "") -> dict:
-        """Turn on, or change the PIN / password (then the current one is needed)."""
-        if self.on:
-            r = self._check(current)
-            if not r.get("ok"):
-                return r
+    def setup(self, secret: str, kind: str) -> dict:
+        """Set or change the PIN / password. The caller has checked it's the owner (Windows Hello
+        or a code from the sign-in email): the old PIN isn't needed, so a forgotten one can go."""
         check_new(str(secret), kind)
+        lock = bool(self._read().get("lock", False)) if self.has_pin else False
         self.lock_now()                          # other open windows must unlock again
-        self._write({"kind": kind, "hash": hash_secret(str(secret))})
+        self._write({"kind": kind, "hash": hash_secret(str(secret)), "lock": lock})
         return {"key": self._new_key(), **self.status()}
 
-    def turn_off(self, current: str) -> dict:
-        r = self._check(current)
+    def set_mode(self, secret: str, on: bool) -> dict:
+        """Lock mode on / off: needs the PIN both ways."""
+        r = self.check(secret)
         if not r.get("ok"):
             return r
+        d = self._read()
+        d["lock"] = bool(on)
+        self._write(d)
+        if on:
+            self.lock_now()
+        return {"key": self._new_key(), **self.status()}
+
+    def remove(self) -> dict:
+        """No PIN any more (and so no lock mode). The caller has checked it's the owner."""
         self.path.unlink(missing_ok=True)
         self.lock_now()
         return self.status()
-
-    def forgot(self, verify=None) -> dict:
-        """Windows says it's you: the lock is removed; the page then offers a new one or none."""
-        r = (verify or windows_verify)()
-        if r != "ok":
-            return {"error": r}
-        self.path.unlink(missing_ok=True)
-        self.lock_now()
-        return {"key": self._new_key(), **self.status()}
 
 
 # ---- Windows Hello (PIN / fingerprint / face of the Windows account) ------------------------
@@ -187,6 +199,25 @@ if ("$a" -ne 'Available') { Write-Output "unavailable"; exit }
 $r = Await ($V::RequestVerificationAsync('DeskMemory')) ([Windows.Security.Credentials.UI.UserConsentVerificationResult])
 Write-Output "$r"
 """
+
+
+_hello: list = []
+
+
+def hello_available() -> bool:
+    """Is Windows Hello (a Windows PIN, fingerprint or face) set up? Asked once, no prompt."""
+    if sys.platform != "win32":
+        return False
+    if not _hello:
+        ps = HELLO_PS.split("$r = Await")[0] + 'Write-Output "available"'
+        try:
+            out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                                  "-Command", ps], capture_output=True, text=True, timeout=30,
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+            _hello.append("available" in out.split())
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+    return _hello[0]
 
 
 def windows_verify() -> str:

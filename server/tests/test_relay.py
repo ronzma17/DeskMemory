@@ -658,3 +658,17 @@ def test_delete_account_cancels_the_subscription_and_forgets_the_user(relay, mon
     monkeypatch.setattr(r.time, "time", lambda real=r.time.time: real() + 5)
     again = c.get("/v1/me", headers=auth(r, "del@x.com")).json()
     assert again["plan"] == "free"                                       # no second welcome gift
+
+
+def test_pin_code_goes_to_the_sign_in_email_and_works_once(relay):
+    """12-09: changing the app PIN needs a code from the account's own email."""
+    r, c, _ = relay
+    h = auth(r, "own@x.com")
+    assert c.post("/v1/pin/code").status_code == 401                     # signed in only
+    assert c.post("/v1/pin/code", headers=h).json() == {"sent": True}
+    to = [x for x in r.get_auth().send.sent if x[0] == "email"][-1]
+    code = _last_code(r, "email")
+    assert c.post("/v1/pin/check", headers=h, json={"code": "000000"}).status_code == 400
+    assert c.post("/v1/pin/check", headers=auth(r, "other@x.com"), json={"code": code}).status_code == 400
+    assert c.post("/v1/pin/check", headers=h, json={"code": code}).json() == {"ok": True}
+    assert c.post("/v1/pin/check", headers=h, json={"code": code}).status_code == 400   # once

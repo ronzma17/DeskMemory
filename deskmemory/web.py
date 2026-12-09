@@ -61,6 +61,14 @@ THEMES = ("system", "light", "dark")
 FONTS = ("s", "m", "l", "xl")     # text size (12-09)
 
 
+def mask_email(e: str) -> str:
+    """r***a@gmail.com: enough to recognise your own address."""
+    if "@" not in (e or ""):
+        return ""
+    name, dom = e.split("@", 1)
+    return (name[0] + "***" + (name[-1] if len(name) > 2 else "") if name else "") + "@" + dom
+
+
 def page_html(data_dir) -> bytes:
     """The page, told the chosen theme BEFORE it draws anything (<html data-theme=...>):
     asking for it afterwards would show the wrong colours for a moment."""
@@ -535,22 +543,69 @@ class Api:
     TICKET_S = 120
 
     def delete_ticket(self, body: dict) -> dict:
+        """Deleting asks for the app PIN every time (12-09). No PIN yet: {"error": "no_pin"},
+        and the page helps set one first."""
         import secrets
-        if self.lock.on:
-            r = self.lock._check(str(body.get("secret", "")))
-            if not r.get("ok"):
-                return r
-            how = "lock"
-        else:
-            from .applock import windows_verify
-            v = (getattr(self, "verify", None) or windows_verify)()
-            if v not in ("ok", "unavailable"):        # no Windows Hello: the typed words are the check
-                return {"error": v}
-            how = "windows" if v == "ok" else "words"
+        r = self.lock.check(str(body.get("secret", "")))
+        if not r.get("ok"):
+            return r
         tk = secrets.token_urlsafe(18)
         self._tickets = {k: t for k, t in getattr(self, "_tickets", {}).items() if t > time.time()}
         self._tickets[tk] = time.time() + self.TICKET_S
-        return {"ticket": tk, "how": how}
+        return {"ticket": tk}
+
+    # ---- "is it really you?" before setting / changing / removing the PIN (12-09) --------------
+    # So someone at your unlocked computer can't set a PIN and lock you out. Windows Hello first;
+    # a code to the sign-in email as the last line. Neither (not signed in, no Hello): free.
+    PROOF_S = 300
+
+    def _who(self) -> dict:
+        from . import ask
+        from .applock import hello_available
+        hello = (getattr(self, "hello", None) or hello_available)()
+        signed = (Path(self.data_dir) / ask.RELAY_TOKEN_FILE).exists() and self._settings().ai_provider == "relay"
+        email = ""
+        if signed:
+            m = self._me_real()
+            email = m.get("user") or ""
+        return {"hello": bool(hello), "email": bool(signed), "to": mask_email(email), "free": not hello and not signed}
+
+    def pin_who(self) -> dict:
+        return self._who()
+
+    def pin_prove(self, body: dict) -> dict:
+        import secrets
+        how = str(body.get("method", ""))
+        who = self._who()
+        if how == "free":
+            if not who["free"]:
+                return {"error": "not_free"}
+        elif how == "hello":
+            from .applock import windows_verify
+            v = (getattr(self, "verify", None) or windows_verify)()
+            if v != "ok":
+                return {"error": v}
+        elif how == "email_send":
+            if not who["email"]:
+                return {"error": "not_signed_in"}
+            return self._relay_post("/v1/pin/code", {})
+        elif how == "email":
+            if not who["email"]:
+                return {"error": "not_signed_in"}
+            r = self._relay_post("/v1/pin/check", {"code": str(body.get("code", ""))[:12]})
+            if not r.get("ok"):
+                return {"error": r.get("error") or "wrong_code"}
+        else:
+            raise ValueError("method")
+        pf = secrets.token_urlsafe(18)
+        self._proofs = {k: t for k, t in getattr(self, "_proofs", {}).items() if t > time.time()}
+        self._proofs[pf] = time.time() + self.PROOF_S
+        return {"proof": pf}
+
+    def _use_proof(self, pf) -> None:
+        exp = getattr(self, "_proofs", {}).pop(str(pf or ""), 0)
+        if exp < time.time():
+            raise PermissionError("confirm it's you first")
 
     def _use_ticket(self, tk) -> None:
         exp = getattr(self, "_tickets", {}).pop(str(tk or ""), 0)
@@ -1246,7 +1301,9 @@ class Api:
 def make_handler(api: Api, token: str, port: int):
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
-    lock_free = {"/api/lock", "/api/lock/unlock", "/api/lock/forgot", "/api/lock/now"}
+    # free of the lock: the lock screen itself, and "forgot the PIN" (proof of who you are instead)
+    lock_free = {"/api/lock", "/api/lock/unlock", "/api/lock/now", "/api/pin/who", "/api/pin/prove",
+                 "/api/lock/setup", "/api/lock/remove"}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args) -> None:  # keep the console quiet (it would log URLs)
@@ -1298,13 +1355,16 @@ def make_handler(api: Api, token: str, port: int):
             if path == "/api/lock/now":
                 lk.lock_now()
                 return {"ok": True}
-            if path == "/api/lock/setup":
-                return lk.setup(str(body.get("secret", "")), str(body.get("kind", "pin")),
-                                str(body.get("current", "")))
-            if path == "/api/lock/off":
-                return lk.turn_off(str(body.get("current", "")))
-            if path == "/api/lock/forgot":
-                return lk.forgot()
+            if path == "/api/lock/setup":            # set / change / reset: proof of who you are
+                from .applock import check_new
+                check_new(str(body.get("secret", "")), str(body.get("kind", "pin")))
+                api._use_proof(body.get("proof"))
+                return lk.setup(str(body.get("secret", "")), str(body.get("kind", "pin")))
+            if path == "/api/lock/remove":
+                api._use_proof(body.get("proof"))
+                return lk.remove()
+            if path == "/api/lock/mode":             # lock mode on / off: the PIN
+                return lk.set_mode(str(body.get("secret", "")), bool(body.get("on")))
             raise KeyError(path)
 
         def do_POST(self) -> None:  # noqa: N802
@@ -1328,6 +1388,8 @@ def make_handler(api: Api, token: str, port: int):
                     raise ValueError("expected a JSON object")
                 if url.path.startswith("/api/lock/"):
                     return self._json(self._lock_post(url.path, body))
+                if url.path == "/api/pin/prove":
+                    return self._json(api.pin_prove(body))
                 if url.path == "/api/forget":
                     return self._json(api.forget(body))
                 if url.path == "/api/forget/ticket":
@@ -1425,6 +1487,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json({**api.lock.status(), "lang": lang})
                 if url.path == "/api/privacy":
                     return self._json(api.privacy())
+                if url.path == "/api/pin/who":
+                    return self._json(api.pin_who())
                 if url.path == "/api/search":
                     return self._json(api.search(qs.get("q", [""])[0]))
                 if url.path.startswith("/api/capture/"):

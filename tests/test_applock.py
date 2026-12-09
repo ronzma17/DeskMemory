@@ -5,7 +5,7 @@ import pytest
 
 from deskmemory.applock import AppLock, FIRST_WAIT, FREE_TRIES
 from deskmemory.config import Config
-from deskmemory.web import WebUI
+from deskmemory.web import WebUI, mask_email
 
 from test_web import data, get, post  # noqa: F401  (fixture + helpers)
 
@@ -18,18 +18,26 @@ class Clock:
         return self.t
 
 
-def test_pin_is_hashed_and_unlocks(tmp_path):
+def test_a_pin_alone_doesnt_lock_the_window(tmp_path):
     lk = AppLock(tmp_path)
-    assert not lk.on and lk.valid("")                     # off: everything open
-    r = lk.setup("4821", "pin")
-    assert lk.on and r["key"] and lk.valid(r["key"])
+    assert lk.status()["has_pin"] is False and lk.valid("")
+    lk.setup("4821", "pin")
+    assert lk.has_pin and not lk.on and lk.valid("")          # PIN set, lock mode off: open
     assert "4821" not in (tmp_path / "applock.json").read_text()
-    assert not lk.valid("") and not lk.valid("guess")
+    assert lk.set_mode("0000", True)["error"] == "wrong"
+    k = lk.set_mode("4821", True)["key"]
+    assert lk.on and lk.valid(k) and not lk.valid("")
     assert lk.unlock("0000")["error"] == "wrong"
-    k = lk.unlock("4821")["key"]
-    assert lk.valid(k)
+    k2 = lk.unlock("4821")["key"]
     lk.lock_now()
-    assert not lk.valid(k)
+    assert not lk.valid(k2)
+    assert lk.set_mode("4821", False)["on"] is False and lk.valid("")
+
+
+def test_old_lock_files_stay_locked(tmp_path):
+    from deskmemory.applock import hash_secret
+    (tmp_path / "applock.json").write_text(json.dumps({"kind": "pin", "hash": hash_secret("4821")}))
+    assert AppLock(tmp_path).on
 
 
 def test_weak_pins_are_refused(tmp_path):
@@ -39,7 +47,7 @@ def test_weak_pins_are_refused(tmp_path):
             lk.setup(bad, "pin")
     with pytest.raises(ValueError):
         lk.setup("12345", "password")
-    assert not lk.on
+    assert not lk.has_pin
 
 
 def test_guessing_waits_longer_each_time_even_after_a_restart(tmp_path):
@@ -49,69 +57,85 @@ def test_guessing_waits_longer_each_time_even_after_a_restart(tmp_path):
     for i in range(FREE_TRIES - 1):
         assert lk.unlock("9999")["wait"] == 0
     assert lk.unlock("9999")["wait"] == FIRST_WAIT
-    lk2 = AppLock(tmp_path, now=c)                        # quit and start again: still waiting
+    lk2 = AppLock(tmp_path, now=c)
     r = lk2.unlock("4821")
     assert r["error"] == "wait" and r["wait"] == FIRST_WAIT
     c.t += FIRST_WAIT
-    assert lk2.unlock("9999")["wait"] == FIRST_WAIT * 2   # doubles
+    assert lk2.unlock("9999")["wait"] == FIRST_WAIT * 2
     c.t += FIRST_WAIT * 2
-    assert "key" in lk2.unlock("4821")                    # right one: counter reset
+    assert "key" in lk2.unlock("4821")
     assert lk2.unlock("9999")["wait"] == 0
 
 
-def test_stays_open_until_the_window_closes(tmp_path):
-    c = Clock()
-    lk = AppLock(tmp_path, now=c)
-    k = lk.setup("4821", "pin")["key"]
-    c.t += 10 * 3600                                      # no time limit: only closing locks
-    assert lk.valid(k)
-
-
-def test_change_and_turn_off_need_the_current_one(tmp_path):
+def test_changing_keeps_lock_mode_and_remove_ends_it(tmp_path):
     lk = AppLock(tmp_path)
     lk.setup("4821", "pin")
-    assert lk.setup("5555", "pin", current="0000")["error"] == "wrong"
-    lk.setup("hunter22", "password", current="4821")
-    assert lk.status()["kind"] == "password"
-    assert lk.turn_off("4821")["error"] == "wrong"
-    assert lk.turn_off("hunter22")["on"] is False
+    lk.set_mode("4821", True)
+    lk.setup("hunter22", "password")                        # (the caller checked who it is)
+    assert lk.on and lk.status()["kind"] == "password"
+    assert lk.remove() == {**lk.status(), "has_pin": False, "on": False}
 
 
-def test_forgot_needs_windows_to_say_its_you(tmp_path):
-    lk = AppLock(tmp_path)
-    lk.setup("4821", "pin")
-    assert lk.forgot(lambda: "cancelled")["error"] == "cancelled" and lk.on
-    r = lk.forgot(lambda: "ok")
-    assert not lk.on and r["key"]
+def test_mask_email():
+    assert mask_email("ronald@gmail.com") == "r***d@gmail.com"
+    assert mask_email("") == ""
 
 
-def test_server_gives_nothing_while_locked(data):
-    ui = WebUI(Config(), port=18790).start()
-    base = f"http://127.0.0.1:{ui.port}"
-    tok = {"X-Token": ui.token}
+def _ui(monkeypatch, hello=False, verify="ok", signed=False):
+    ui = WebUI(Config(), port=18791).start()
+    api = ui.api
+    api.hello = lambda: hello
+    api.verify = lambda: verify
+    if not signed:
+        monkeypatch.setattr(type(api), "_who", lambda self: {"hello": hello, "email": False, "to": "",
+                                                            "free": not hello})
+    return ui, api
+
+
+def test_changing_the_pin_needs_proof_of_who_you_are(data, monkeypatch):
+    ui, api = _ui(monkeypatch, hello=True, verify="cancelled")
+    base, tok = f"http://127.0.0.1:{ui.port}", {"X-Token": ui.token}
     try:
-        code, r = post(base + "/api/lock/setup", {"secret": "4821", "kind": "pin"}, tok)
-        assert r["on"]
+        with pytest.raises(urllib.error.HTTPError) as e:              # no proof: refused
+            post(base + "/api/lock/setup", {"secret": "4821", "kind": "pin"}, tok)
+        assert e.value.code == 403
+        assert post(base + "/api/pin/prove", {"method": "free"}, tok)[1]["error"] == "not_free"
+        assert post(base + "/api/pin/prove", {"method": "hello"}, tok)[1]["error"] == "cancelled"
+        api.verify = lambda: "ok"
+        pf = post(base + "/api/pin/prove", {"method": "hello"}, tok)[1]["proof"]
+        assert post(base + "/api/lock/setup", {"secret": "4821", "kind": "pin", "proof": pf}, tok)[1]["has_pin"]
+        with pytest.raises(urllib.error.HTTPError):                     # a proof works once
+            post(base + "/api/lock/setup", {"secret": "5555", "kind": "pin", "proof": pf}, tok)
+    finally:
+        ui.stop()
+
+
+def test_server_gives_nothing_while_locked(data, monkeypatch):
+    ui, api = _ui(monkeypatch)
+    base, tok = f"http://127.0.0.1:{ui.port}", {"X-Token": ui.token}
+    try:
+        pf = post(base + "/api/pin/prove", {"method": "free"}, tok)[1]["proof"]   # no Hello, not signed in
+        post(base + "/api/lock/setup", {"secret": "4821", "kind": "pin", "proof": pf}, tok)
+        assert json.loads(get(base + "/api/today", tok)[1])                       # lock mode off: open
+        key = post(base + "/api/lock/mode", {"secret": "4821", "on": True}, tok)[1]["key"]
         for path in ("/api/search?q=CMAU1234567", "/api/today", "/api/settings", "/api/chats"):
             with pytest.raises(urllib.error.HTTPError) as e:
                 get(base + path, tok)
             assert e.value.code == 423
-        with pytest.raises(urllib.error.HTTPError) as e:       # pictures too
+        with pytest.raises(urllib.error.HTTPError) as e:
             get(base + f"/api/image/{data[1][0]}?t={ui.token}")
         assert e.value.code == 423
-        code, body = get(base + "/api/lock", tok)                # the lock screen itself is free
-        assert json.loads(body)["on"] and "hash" not in json.loads(body)
-        code, body = get(base + "/", tok)                        # the empty page too
-        assert code == 200
-        code, r = post(base + "/api/lock/unlock", {"secret": "4821"}, tok)
-        key = r["key"]
-        code, body = get(base + "/api/search?q=CMAU1234567", {**tok, "X-Unlock": key})
-        assert json.loads(body)["hits"]
-        code, body = get(base + f"/api/image/{data[1][0]}?t={ui.token}&u={key}")
-        assert code == 200
+        body = json.loads(get(base + "/api/lock", tok)[1])
+        assert body["on"] and "hash" not in body
+        assert get(base + "/", tok)[0] == 200
+        assert json.loads(get(base + "/api/search?q=CMAU1234567", {**tok, "X-Unlock": key})[1])["hits"]
+        assert get(base + f"/api/image/{data[1][0]}?t={ui.token}&u={key}")[0] == 200
         post(base + "/api/lock/now", {}, tok)
         with pytest.raises(urllib.error.HTTPError) as e:
             get(base + "/api/search?q=x", {**tok, "X-Unlock": key})
         assert e.value.code == 423
+        pf = post(base + "/api/pin/prove", {"method": "free"}, tok)[1]["proof"]    # forgot: allowed while locked
+        assert post(base + "/api/lock/remove", {"proof": pf}, tok)[1]["on"] is False
+        assert json.loads(get(base + "/api/today", tok)[1])
     finally:
         ui.stop()

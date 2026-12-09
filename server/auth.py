@@ -222,6 +222,22 @@ class Auth:
             f"It works for {CODE_MINUTES} minutes. If this wasn't you, ignore this email."))
         return {"sent": True}            # the same answer whether or not the account exists
 
+    # -- the app-lock PIN on a computer (12-09) --
+    def pin_code(self, email: str) -> dict:
+        """Setting, changing or resetting the PIN in the app needs proof that it's the account's
+        owner, not someone at their unlocked computer: a code sent to the sign-in email."""
+        email = normal_email(email)
+        self._send_code("pin:" + email, "pin", lambda c: self.send.email(
+            email, f"Your DeskMemory PIN code: {c}",
+            f"Your code is {c}. Type it in DeskMemory to set or reset the app PIN on your computer.\n"
+            f"It works for {CODE_MINUTES} minutes.\n\nIf this wasn't you, someone may be using your "
+            f"computer: don't share this code."))
+        return {"sent": True}
+
+    def pin_check(self, email: str, code: str) -> dict:
+        self._use_code("pin:" + normal_email(email), "pin", code)
+        return {"ok": True}
+
     def set_password_by_code(self, email: str, code: str, password: str, totp: str,
                              new_account, mint) -> dict:
         """Step 2: the emailed code proves the address; then the (new) password is set.

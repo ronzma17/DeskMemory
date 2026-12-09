@@ -194,6 +194,13 @@
   .dangerzone { border-color: #C42B1C55 !important; }
   .dangerzone h2 { color: #C42B1C; }
   .modal.top { z-index: 86; }
+  .almode { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 12px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 10px; }
+  .tagx { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--line); color: var(--muted); margin-left: 4px; }
+  .tagx.on { background: #1f9d55; color: #fff; }
+  .idbox .lkbtns.col .btn { width: 100%; justify-content: center; }
+  .gtile.here { animation: gHere 2.2s ease-out; }
+  @keyframes gHere { 0%, 35% { outline: 4px solid var(--ai, #6d5dfc); outline-offset: 3px; box-shadow: 0 0 0 10px #6d5dfc33; }
+    100% { outline: 4px solid transparent; outline-offset: 3px; box-shadow: 0 0 0 10px transparent; } }
   .chi .chmore { font-size: 16px; letter-spacing: 1px; }
   #chMenuBox { position: fixed; z-index: 70; min-width: 180px; padding: 5px; background: var(--panel); border: 2px solid var(--edge); border-radius: 10px; box-shadow: 3px 3px 0 var(--hard, #1E1530); }
   #chMenuBox button { display: flex; gap: 10px; align-items: center; width: 100%; border: 0; background: none; color: var(--ink); font: inherit; font-size: 14px; text-align: left; padding: 8px 10px; border-radius: 7px; cursor: pointer; }
@@ -258,6 +265,7 @@
   #lockCard .lkrow { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
   #lockCard input[type=password] { font: inherit; padding: 7px 10px; border: 1.5px solid var(--edge); border-radius: 8px; background: var(--input, var(--panel)); color: var(--ink); width: 240px; }
   .lkform { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .lkform input[type=password] { font: inherit; padding: 8px 10px; border: 1.5px solid var(--edge); border-radius: 8px; background: var(--panel); color: var(--ink); box-sizing: border-box; width: 100%; }
   #lockCard .lkform { align-items: flex-start; }
   #lock .lkform input[type=password] { font-size: 16px; letter-spacing: .1em; padding: 9px 12px; }
   .lkkind { display: flex; gap: 18px; } #lock .lkkind { justify-content: center; }
@@ -1156,11 +1164,13 @@ const I18N = {
     fontT: "Text size", fontS: "Small", fontM: "Standard", fontL: "Large", fontXL: "Extra large",
     skT: "Keyboard shortcuts", skK: "Go anywhere, search, or do something", skSlash: "Search your memory", skPages: "Today · This week · Timeline · Gallery · Chats", skSet: "Settings", skEsc: "Close a window or the screenshot", skArrows: "Previous / next screenshot", skT2: "Show the screenshot's text", skDel: "Delete the screenshot you're viewing", skHelp: "This list",
     pkPh: "Type a page, a setting, or something to search for…", pkSearch: "Search memory for “{0}”", pkAsk: "Ask AI “{0}”", pkGo: "Go to", pkDo: "Do", pkNone: "Nothing matches.", pkDark: "Switch to dark mode", pkLight: "Switch to light mode", pkSafeOn: "Turn on safe mode", pkSafeOff: "Turn off safe mode", pkPause: "Pause recording", pkResume: "Resume recording", pkNew: "New chat", pkHint: "↑↓ to choose · Enter to open · Esc to close",
-    cdT: "Delete {0} screens for good?", cdPin: "Your app lock PIN or password", cdHello: "When you press Delete, Windows asks you to confirm it's you (PIN, fingerprint or face).", cdWord: "I confirm", cdWait: "Checking it's you…", cdCancel: "Not confirmed, nothing was deleted.",
+    cdT: "Delete {0} screens for good?", cdPin: "Your PIN or password", cdHello: "When you press Delete, Windows asks you to confirm it's you (PIN, fingerprint or face).", cdWord: "I confirm", cdWait: "Checking it's you…", cdCancel: "Not confirmed, nothing was deleted.",
     pickN: "{0} selected", pickNone: "Select none", pickDone: "Done", pickHint: "Click, or hold and drag across, to select. Shift+click selects everything in between. 🔍 opens it to look closer.", vPickOn: "☑ Selected", vPickOff: "☐ Select", peek: "Look closer",
     chMenu: "More", chRename: "Rename", chCopy: "Copy as text", chSave: "Save as a file", chDelT: "Delete “{0}”?", chDelNote: "Only this chat is deleted. Your memory isn't touched.", chCopied: "Copied.", chSaved: "Saved to {0}", chYou: "You",
-    lockT: "DeskMemory is locked", lockPin: "Enter your PIN to unlock", lockPw: "Enter your password to unlock", unlock: "Unlock", lockWrong: "That's not it. {0} more tries, then a short wait.", lockWrong0: "That's not it.", lockWait: "Too many tries. Try again in {0}.", lockSec: "{0} s", lockForgot: "Forgot your PIN or password?", lockHelloWait: "Confirm it's you in the Windows window (PIN, fingerprint or face)…", lockHelloNo: "Windows Hello isn't set up on this computer, so Windows can't confirm it's you. Add a PIN in Windows Settings > Accounts > Sign-in options, then try again.", lockHelloCancel: "Cancelled.", lockHelloFail: "Windows couldn't confirm it's you.", fgOk: "Windows confirmed it's you.", fgNew: "Set a new PIN or password", fgCancel: "Turn off app lock", fgOff: "App lock is off. You can turn it on again in Settings.", lockRec: "Still recording in the background.",
-    alT: "App lock", alNote: "Ask for a PIN or password every time DeskMemory opens. Close the window and it locks again. Recording carries on while it's locked.", alNote2: "It locks the app, not the files on this computer.", alSet: "Set a PIN or password", alPin: "PIN", alPwKind: "Password", alNewPin: "New PIN (4–12 digits)", alNewPw: "New password (at least 6 characters)", alAgain: "Type it again", alMismatch: "The two don't match.", alBadPin: "Use 4–12 digits, not all the same.", alBadPw: "At least 6 characters.", alOn: "On · {0}", alChange: "Change", alOff: "Turn off", alCur: "Current PIN or password",
+    idT: "First, confirm it's you", idWhy: "So nobody at your computer can set or change the PIN and lock you out.", idHello: "Verify with Windows Hello", idHelloNote: "Your Windows PIN, fingerprint or face.", idMail: "Email a code to {0}", idMailOr: "Or email a code to {0}", idSent: "We sent a 6-digit code to {0}. It works for 10 minutes.", idCode: "6-digit code", idGo: "Confirm", idBad: "That code isn't right, or it has expired.", idOffline: "Couldn't send the code. Check the internet and try again.",
+    alNoPin: "No PIN yet.", alHas: "PIN set · {0}", alMode: "Lock mode", alModeNote: "Ask for the PIN every time DeskMemory opens. Close the window and it locks again.", alModeIsOn: "On", alModeIsOff: "Off", alModeOn: "Turn on", alEnterPin: "Enter your PIN or password", alChangeNote: "Changing or removing the PIN doesn't need the old one, but it does need Windows Hello or a code from your email.", alRemove: "Remove PIN", alRemoved: "PIN removed.", cdNeedPin: "Deleting asks for your PIN, so nobody else can delete your records. Set one first: it takes a moment.", cdSetPin: "Set a PIN",
+    lockT: "DeskMemory is locked", lockPin: "Enter your PIN to unlock", lockPw: "Enter your password to unlock", unlock: "Unlock", lockWrong: "That's not it. {0} more tries, then a short wait.", lockWrong0: "That's not it.", lockWait: "Too many tries. Try again in {0}.", lockSec: "{0} s", lockForgot: "Forgot your PIN or password?", lockHelloWait: "Confirm it's you in the Windows window (PIN, fingerprint or face)…", lockHelloNo: "Windows Hello isn't set up on this computer, so Windows can't confirm it's you. Add a PIN in Windows Settings > Accounts > Sign-in options, then try again.", lockHelloCancel: "Cancelled.", lockHelloFail: "Windows couldn't confirm it's you.", fgOk: "Confirmed: it's you.", fgNew: "Set a new PIN or password", fgCancel: "Remove the PIN (lock mode goes off)", fgOff: "The PIN is removed and lock mode is off. You can set them again in Settings.", lockRec: "Still recording in the background.",
+    alT: "App lock", alNote: "A PIN keeps your memory yours: deleting records asks for it, and lock mode asks for it every time DeskMemory opens. You don't need one until then. Recording carries on while locked.", alNote2: "It locks the app, not the files on this computer.", alSet: "Set a PIN or password", alPin: "PIN", alPwKind: "Password", alNewPin: "New PIN (4–12 digits)", alNewPw: "New password (at least 6 characters)", alAgain: "Type it again", alMismatch: "The two don't match.", alBadPin: "Use 4–12 digits, not all the same.", alBadPw: "At least 6 characters.", alOn: "On · {0}", alChange: "Change", alOff: "Turn off", alCur: "Current PIN or password",
     themeT: "Appearance", themeNote: "Light or dark. Follow Windows changes with your Windows setting.", thSys: "Follow Windows", thLight: "Light", thDark: "Dark",
     ntMute: "Don't remind me", ntT: "Notifications", ntNone: "Nothing yet. What DeskMemory tells you is kept here.", ntNow: "just now", ntMin: "{0} min ago", ntHr: "{0} h ago", ntWn: "See what changed in this version.", ntUp: "A new version is ready to install.",
     siT: "Sign in, as insurance for your memories", siBody1: "Right now your memories live only on this PC: if it breaks, gets lost, or you switch computers, they're gone.", siBody2: "Signed in, you can turn on cloud backup: encrypted, in your own Google Drive, back on any new PC.", siBody3: "Signing in only uses your email. It doesn't upload your memories.", siGo: "Sign in",
@@ -1233,11 +1243,13 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Free keeps recordi
     fontT: "文字大小", fontS: "小", fontM: "标准", fontL: "大", fontXL: "特大",
     skT: "快捷键", skK: "快速跳转、搜索、执行操作", skSlash: "搜索记忆", skPages: "今天 · 这周 · 时间线 · 截图库 · 对话", skSet: "设置", skEsc: "关闭弹窗或截图", skArrows: "上一张 / 下一张截图", skT2: "显示截图里的文字", skDel: "删除正在看的截图", skHelp: "显示这个列表",
     pkPh: "输入页面、设置，或者要搜索的内容…", pkSearch: "在记忆里搜索「{0}」", pkAsk: "问 AI「{0}」", pkGo: "前往", pkDo: "操作", pkNone: "没有匹配的。", pkDark: "切换到深色", pkLight: "切换到浅色", pkSafeOn: "打开安全模式", pkSafeOff: "关闭安全模式", pkPause: "暂停记录", pkResume: "继续记录", pkNew: "新对话", pkHint: "↑↓ 选择 · Enter 打开 · Esc 关闭",
-    cdT: "永久删除 {0} 个屏幕记录？", cdPin: "输入应用锁 PIN 或密码", cdHello: "点「删除」后，Windows 会请你验证是本人（PIN、指纹或面部）。", cdWord: "我确认", cdWait: "正在验证…", cdCancel: "没有通过验证，什么都没删。",
+    cdT: "永久删除 {0} 个屏幕记录？", cdPin: "输入 PIN 或密码", cdHello: "点「删除」后，Windows 会请你验证是本人（PIN、指纹或面部）。", cdWord: "我确认", cdWait: "正在验证…", cdCancel: "没有通过验证，什么都没删。",
     pickN: "已选 {0} 项", pickNone: "全不选", pickDone: "完成", pickHint: "点一下或按住拖过去就能多选，Shift+点击选中中间所有的，🔍 可以点开仔细看。", vPickOn: "☑ 已选中", vPickOff: "☐ 选中", peek: "点开仔细看",
     chMenu: "更多", chRename: "改名", chCopy: "复制全部文字", chSave: "保存为文件", chDelT: "删除「{0}」？", chDelNote: "只删除这段对话，不影响你的记忆。", chCopied: "已复制。", chSaved: "已保存到 {0}", chYou: "我",
-    lockT: "DeskMemory 已锁定", lockPin: "输入 PIN 解锁", lockPw: "输入密码解锁", unlock: "解锁", lockWrong: "不对。再错 {0} 次就要等一会儿。", lockWrong0: "不对。", lockWait: "试错太多次，{0}后再试。", lockSec: "{0} 秒", lockForgot: "忘记密码？", lockHelloWait: "请在弹出的 Windows 窗口里验证是你本人（PIN、指纹或面部）…", lockHelloNo: "这台电脑没有设置 Windows Hello，没法用 Windows 验证。可以在 Windows 设置 > 账户 > 登录选项 里加一个 PIN，然后再试。", lockHelloCancel: "已取消。", lockHelloFail: "Windows 没有验证成功。", fgOk: "已确认是你本人。", fgNew: "设置新的 PIN 或密码", fgCancel: "取消应用锁", fgOff: "应用锁已取消，需要时可以在设置里重新打开。", lockRec: "锁定时照常在后台记录。",
-    alT: "应用锁", alNote: "每次打开 DeskMemory 都要输入 PIN 或密码，关掉窗口就自动锁上。锁定时照常记录。", alNote2: "锁住的是软件界面，不会加密电脑里的文件。", alSet: "设置 PIN 或密码", alPin: "PIN", alPwKind: "密码", alNewPin: "新 PIN（4–12 位数字）", alNewPw: "新密码（至少 6 个字符）", alAgain: "再输入一次", alMismatch: "两次输入不一样。", alBadPin: "请用 4–12 位数字，不能全部相同。", alBadPw: "至少 6 个字符。", alOn: "已开启 · {0}", alChange: "更改", alOff: "关闭", alCur: "当前 PIN 或密码",
+    idT: "先确认是你本人", idWhy: "防止别人用你的电脑设置或修改 PIN，把你锁在外面。", idHello: "用 Windows Hello 验证", idHelloNote: "用电脑的开机 PIN、指纹或面部。", idMail: "发验证码到 {0}", idMailOr: "或者发验证码到 {0}", idSent: "6 位验证码已发到 {0}，10 分钟内有效。", idCode: "6 位验证码", idGo: "确认", idBad: "验证码不对或已过期。", idOffline: "验证码没发出去，请检查网络后再试。",
+    alNoPin: "还没有设置 PIN。", alHas: "已设置 · {0}", alMode: "锁模式", alModeNote: "每次打开 DeskMemory 都要输入 PIN，关掉窗口就自动锁上。", alModeIsOn: "已开启", alModeIsOff: "未开启", alModeOn: "开启", alEnterPin: "输入 PIN 或密码", alChangeNote: "更改或删除 PIN 不需要旧 PIN，但要通过 Windows Hello 或邮箱验证码确认是你本人。", alRemove: "删除 PIN", alRemoved: "PIN 已删除。", cdNeedPin: "删除记录需要输入 PIN，这样别人就删不了你的记录。先设一个吧，很快。", cdSetPin: "设置 PIN",
+    lockT: "DeskMemory 已锁定", lockPin: "输入 PIN 解锁", lockPw: "输入密码解锁", unlock: "解锁", lockWrong: "不对。再错 {0} 次就要等一会儿。", lockWrong0: "不对。", lockWait: "试错太多次，{0}后再试。", lockSec: "{0} 秒", lockForgot: "忘记密码？", lockHelloWait: "请在弹出的 Windows 窗口里验证是你本人（PIN、指纹或面部）…", lockHelloNo: "这台电脑没有设置 Windows Hello，没法用 Windows 验证。可以在 Windows 设置 > 账户 > 登录选项 里加一个 PIN，然后再试。", lockHelloCancel: "已取消。", lockHelloFail: "Windows 没有验证成功。", fgOk: "已确认是你本人。", fgNew: "设置新的 PIN 或密码", fgCancel: "删除 PIN（锁模式也会关闭）", fgOff: "PIN 已删除，锁模式已关闭。需要时可以在设置里重新设置。", lockRec: "锁定时照常在后台记录。",
+    alT: "应用锁", alNote: "PIN 用来保护你的记忆：删除记录时要输入它；打开锁模式后，每次打开 DeskMemory 也要输入。用到之前可以不设。锁定时照常记录。", alNote2: "锁住的是软件界面，不会加密电脑里的文件。", alSet: "设置 PIN 或密码", alPin: "PIN", alPwKind: "密码", alNewPin: "新 PIN（4–12 位数字）", alNewPw: "新密码（至少 6 个字符）", alAgain: "再输入一次", alMismatch: "两次输入不一样。", alBadPin: "请用 4–12 位数字，不能全部相同。", alBadPw: "至少 6 个字符。", alOn: "已开启 · {0}", alChange: "更改", alOff: "关闭", alCur: "当前 PIN 或密码",
     themeT: "外观", themeNote: "浅色或深色。选“跟随 Windows”时，会随 Windows 的设置一起变。", thSys: "跟随 Windows", thLight: "浅色", thDark: "深色",
     ntMute: "不再提醒", ntT: "通知", ntNone: "还没有通知。DeskMemory 告诉过你的事都会留在这里。", ntNow: "刚刚", ntMin: "{0} 分钟前", ntHr: "{0} 小时前", ntWn: "看看这个版本改了什么。", ntUp: "新版本可以安装了。",
     siT: "建议登录，给你的记忆加一份保险", siBody1: "现在记忆只存在这台电脑上：电脑坏了、丢了，或者换新电脑，就都找不回来了。", siBody2: "登录后可以打开云备份：加密存到你自己的 Google Drive，换电脑也能找回。", siBody3: "登录只用你的邮箱，不会上传你的记录。", siGo: "登录",
@@ -1310,11 +1322,13 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "免费版的录制、�
     fontT: "文字大小", fontS: "小", fontM: "標準", fontL: "大", fontXL: "特大",
     skT: "快速鍵", skK: "快速跳轉、搜尋、執行操作", skSlash: "搜尋記憶", skPages: "今天 · 這週 · 時間線 · 截圖庫 · 對話", skSet: "設定", skEsc: "關閉視窗或截圖", skArrows: "上一張 / 下一張截圖", skT2: "顯示截圖裡的文字", skDel: "刪除正在看的截圖", skHelp: "顯示這個列表",
     pkPh: "輸入頁面、設定，或者要搜尋的內容…", pkSearch: "在記憶裡搜尋「{0}」", pkAsk: "問 AI「{0}」", pkGo: "前往", pkDo: "操作", pkNone: "沒有符合的。", pkDark: "切換到深色", pkLight: "切換到淺色", pkSafeOn: "開啟安全模式", pkSafeOff: "關閉安全模式", pkPause: "暫停記錄", pkResume: "繼續記錄", pkNew: "新對話", pkHint: "↑↓ 選擇 · Enter 開啟 · Esc 關閉",
-    cdT: "永久刪除 {0} 個螢幕記錄？", cdPin: "輸入應用鎖 PIN 或密碼", cdHello: "按「刪除」後，Windows 會請你驗證是本人（PIN、指紋或臉部）。", cdWord: "我確認", cdWait: "正在驗證…", cdCancel: "沒有通過驗證，什麼都沒刪。",
+    cdT: "永久刪除 {0} 個螢幕記錄？", cdPin: "輸入 PIN 或密碼", cdHello: "按「刪除」後，Windows 會請你驗證是本人（PIN、指紋或臉部）。", cdWord: "我確認", cdWait: "正在驗證…", cdCancel: "沒有通過驗證，什麼都沒刪。",
     pickN: "已選 {0} 項", pickNone: "全不選", pickDone: "完成", pickHint: "點一下或按住拖過去就能多選，Shift+點擊選取中間所有的，🔍 可以點開仔細看。", vPickOn: "☑ 已選取", vPickOff: "☐ 選取", peek: "點開仔細看",
     chMenu: "更多", chRename: "改名", chCopy: "複製全部文字", chSave: "儲存為檔案", chDelT: "刪除「{0}」？", chDelNote: "只刪除這段對話，不影響你的記憶。", chCopied: "已複製。", chSaved: "已儲存到 {0}", chYou: "我",
-    lockT: "DeskMemory 已鎖定", lockPin: "輸入 PIN 解鎖", lockPw: "輸入密碼解鎖", unlock: "解鎖", lockWrong: "不對。再錯 {0} 次就要等一下。", lockWrong0: "不對。", lockWait: "試錯太多次，{0}後再試。", lockSec: "{0} 秒", lockForgot: "忘記密碼？", lockHelloWait: "請在跳出的 Windows 視窗裡驗證是你本人（PIN、指紋或臉部）…", lockHelloNo: "這台電腦沒有設定 Windows Hello，沒辦法用 Windows 驗證。可以在 Windows 設定 > 帳戶 > 登入選項 裡加一個 PIN，然後再試。", lockHelloCancel: "已取消。", lockHelloFail: "Windows 沒有驗證成功。", fgOk: "已確認是你本人。", fgNew: "設定新的 PIN 或密碼", fgCancel: "取消應用鎖", fgOff: "應用鎖已取消，需要時可以在設定裡重新開啟。", lockRec: "鎖定時照常在背景記錄。",
-    alT: "應用鎖", alNote: "每次開啟 DeskMemory 都要輸入 PIN 或密碼，關掉視窗就自動鎖上。鎖定時照常記錄。", alNote2: "鎖住的是軟體介面，不會加密電腦裡的檔案。", alSet: "設定 PIN 或密碼", alPin: "PIN", alPwKind: "密碼", alNewPin: "新 PIN（4–12 位數字）", alNewPw: "新密碼（至少 6 個字元）", alAgain: "再輸入一次", alMismatch: "兩次輸入不一樣。", alBadPin: "請用 4–12 位數字，不能全部相同。", alBadPw: "至少 6 個字元。", alOn: "已開啟 · {0}", alChange: "更改", alOff: "關閉", alCur: "目前 PIN 或密碼",
+    idT: "先確認是你本人", idWhy: "防止別人用你的電腦設定或修改 PIN，把你鎖在外面。", idHello: "用 Windows Hello 驗證", idHelloNote: "用電腦的開機 PIN、指紋或臉部。", idMail: "寄驗證碼到 {0}", idMailOr: "或者寄驗證碼到 {0}", idSent: "6 位驗證碼已寄到 {0}，10 分鐘內有效。", idCode: "6 位驗證碼", idGo: "確認", idBad: "驗證碼不對或已過期。", idOffline: "驗證碼沒寄出去，請檢查網路後再試。",
+    alNoPin: "還沒有設定 PIN。", alHas: "已設定 · {0}", alMode: "鎖定模式", alModeNote: "每次開啟 DeskMemory 都要輸入 PIN，關掉視窗就自動鎖上。", alModeIsOn: "已開啟", alModeIsOff: "未開啟", alModeOn: "開啟", alEnterPin: "輸入 PIN 或密碼", alChangeNote: "更改或刪除 PIN 不需要舊 PIN，但要透過 Windows Hello 或電子郵件驗證碼確認是你本人。", alRemove: "刪除 PIN", alRemoved: "PIN 已刪除。", cdNeedPin: "刪除記錄需要輸入 PIN，這樣別人就刪不了你的記錄。先設一個吧，很快。", cdSetPin: "設定 PIN",
+    lockT: "DeskMemory 已鎖定", lockPin: "輸入 PIN 解鎖", lockPw: "輸入密碼解鎖", unlock: "解鎖", lockWrong: "不對。再錯 {0} 次就要等一下。", lockWrong0: "不對。", lockWait: "試錯太多次，{0}後再試。", lockSec: "{0} 秒", lockForgot: "忘記密碼？", lockHelloWait: "請在跳出的 Windows 視窗裡驗證是你本人（PIN、指紋或臉部）…", lockHelloNo: "這台電腦沒有設定 Windows Hello，沒辦法用 Windows 驗證。可以在 Windows 設定 > 帳戶 > 登入選項 裡加一個 PIN，然後再試。", lockHelloCancel: "已取消。", lockHelloFail: "Windows 沒有驗證成功。", fgOk: "已確認是你本人。", fgNew: "設定新的 PIN 或密碼", fgCancel: "刪除 PIN（鎖定模式也會關閉）", fgOff: "PIN 已刪除，鎖定模式已關閉。需要時可以在設定裡重新設定。", lockRec: "鎖定時照常在背景記錄。",
+    alT: "應用鎖", alNote: "PIN 用來保護你的記憶：刪除記錄時要輸入它；開啟鎖定模式後，每次開啟 DeskMemory 也要輸入。用到之前可以不設。鎖定時照常記錄。", alNote2: "鎖住的是軟體介面，不會加密電腦裡的檔案。", alSet: "設定 PIN 或密碼", alPin: "PIN", alPwKind: "密碼", alNewPin: "新 PIN（4–12 位數字）", alNewPw: "新密碼（至少 6 個字元）", alAgain: "再輸入一次", alMismatch: "兩次輸入不一樣。", alBadPin: "請用 4–12 位數字，不能全部相同。", alBadPw: "至少 6 個字元。", alOn: "已開啟 · {0}", alChange: "更改", alOff: "關閉", alCur: "目前 PIN 或密碼",
     themeT: "外觀", themeNote: "淺色或深色。選「跟隨 Windows」時，會隨 Windows 的設定一起變。", thSys: "跟隨 Windows", thLight: "淺色", thDark: "深色",
     ntMute: "不再提醒", ntT: "通知", ntNone: "還沒有通知。DeskMemory 告訴過你的事都會留在這裡。", ntNow: "剛剛", ntMin: "{0} 分鐘前", ntHr: "{0} 小時前", ntWn: "看看這個版本改了什麼。", ntUp: "新版本可以安裝了。",
     siT: "建議登入，給你的記憶加一份保險", siBody1: "現在記憶只存在這台電腦上：電腦壞了、丟了，或者換新電腦，就都找不回來了。", siBody2: "登入後可以開啟雲端備份：加密存到你自己的 Google Drive，換電腦也能找回。", siBody3: "登入只用你的電子郵件，不會上傳你的紀錄。", siGo: "登入",
@@ -1865,7 +1879,7 @@ function renderToday(r, writing) {
       ${f.other_n ? `<div class="meta">${t("others", f.other_n, mins(f.other_s))}</div>` : ""}</section>
       <aside class="col-side"><h2>${t("openLoops")}</h2><div id="loops" class="col-side" style="flex:none"></div>
         ${freePlan() ? `<div class="lockline">${PRO}<span>${t("loopsPro")}</span></div>` : ""}</aside></div>`;
-  document.querySelectorAll(".act a").forEach(el => el.onclick = () => openViewer(+el.dataset.id));
+  document.querySelectorAll(".act a").forEach(el => el.onclick = () => seeInGallery(el.dataset.id));
   loadLoops();
   const prevDay = i > 0 ? r.days[i - 1] : r.days.filter(x => x < f.day).pop();
   const nextDay = i >= 0 ? r.days[i + 1] : r.days.find(x => x > f.day);
@@ -1990,7 +2004,7 @@ function renderLoops(editing = null) {
     + (!L.open.length && !L.done.length && !adding ? `<div class="meta">${t("noLoops")}</div>` : "")
     + (L.archived.length ? `<details style="margin-top:6px"><summary class="meta" style="cursor:pointer">${t("completed", L.archived.length)}</summary>
         <div class="col-side" style="margin-top:8px">${L.archived.map(oldCard).join("")}</div></details>` : "");
-  box.querySelectorAll("a[data-id]").forEach(el => el.onclick = () => openViewer(+el.dataset.id));
+  box.querySelectorAll("a[data-id]").forEach(el => el.onclick = () => seeInGallery(el.dataset.id));
   box.querySelectorAll("[data-a]").forEach(el => el.onclick = () => {
     const o = byKey[el.dataset.k], a = el.dataset.a;
     if (a === "edit") return renderLoops(el.dataset.k);
@@ -2093,7 +2107,7 @@ function renderWeek(w, writing) {
           ${rep && !writing ? `<div class="row"><button class="btn" id="wCopy">${t("copy")}</button><button class="btn" id="wEdit">${t("edit")}</button>
           ${w.can_write ? `<button class="btn" id="wWrite">${t("rewriteWeek")}</button>` : ""}</div>` : ""}
           ${!rep && !writing && worked && w.can_write ? `<div class="row"><button class="btn dark" id="wWrite">${t("writeWeek")}</button></div>` : ""}`}</aside>`}</div>`;
-  document.querySelectorAll(".blk[data-id]").forEach(el => el.onclick = () => el.dataset.id && openViewer(+el.dataset.id));
+  document.querySelectorAll(".blk[data-id]").forEach(el => el.onclick = () => el.dataset.id && seeInGallery(el.dataset.id));
   if ($("wPro")) $("wPro").onclick = needPro;
   document.querySelectorAll("[data-day]").forEach(el => el.onclick = () => { setPage("today"); showToday(el.dataset.day).catch(showErr); });
   // page only as far as one empty week before the first recording and one after the last
@@ -2534,57 +2548,106 @@ function showSettings(msg) {
 // The server holds the data back without the key (423), so this screen is not just a cover.
 let lockInfo = null, lockWaiting = null;
 const pinBad = (k, v) => k === "pin" ? (!/^\d{4,12}$/.test(v) || /^(\d)\1+$/.test(v)) : v.length < 6;
-// the "new PIN or password" form, used on the lock screen (after "forgot") and in Settings
-function pinFormHtml(p, withCur, cancel) {
+// the "new PIN or password" form: on the lock screen (after "forgot"), in Settings, before deleting.
+// proof: from proveIt(), so it's the owner setting it (not someone at their computer)
+function pinFormHtml(p, cancel) {
   return `<form id="${p}Form" class="lkform" autocomplete="off">
     <div class="lkkind"><label class="opt"><input type="radio" name="${p}Kind" value="pin" checked>${t("alPin")}</label>
       <label class="opt"><input type="radio" name="${p}Kind" value="password">${t("alPwKind")}</label></div>
-    ${withCur ? `<input type="password" id="${p}Cur" placeholder="${t("alCur")}">` : ""}
     <input type="password" id="${p}New" inputmode="numeric" maxlength="12" placeholder="${t("alNewPin")}">
     <input type="password" id="${p}New2" inputmode="numeric" maxlength="12" placeholder="${t("alAgain")}">
     <div class="lkbtns"><button class="btn dark">${t("save")}</button>${cancel ? `<button type="button" class="btn" id="${p}Cancel">${t("cancel")}</button>` : ""}</div>
-    <div class="lkerr" id="${p}Msg" role="status"></div>
-    ${withCur ? `<button type="button" class="auth-link lkforgot" id="${p}Forgot">${t("lockForgot")}</button>` : ""}</form>`;
+    <div class="lkerr" id="${p}Msg" role="status"></div></form>`;
 }
 const lockErr = (r) => r.error === "wait" ? t("lockWait", r.wait < 60 ? t("lockSec", r.wait) : t("m", Math.ceil(r.wait / 60)))
-  : r.error === "wrong" ? t("lockWrong0") : t("tryLater");
-function wirePinForm(p, onSaved) {
+  : r.error === "wrong" ? (r.left ? t("lockWrong", r.left) : t("lockWrong0")) : t("tryLater");
+function wirePinForm(p, proof, onSaved) {
   const kind = () => document.querySelector(`input[name=${p}Kind]:checked`).value;
   document.querySelectorAll(`input[name=${p}Kind]`).forEach(el => el.onchange = () => {
     const pin = kind() === "pin";
     [p + "New", p + "New2"].forEach(id => { $(id).inputMode = pin ? "numeric" : "text"; $(id).maxLength = pin ? 12 : 128; });
     $(p + "New").placeholder = t(pin ? "alNewPin" : "alNewPw");
   });
-  ($(p + "Cur") || $(p + "New")).focus();
+  $(p + "New").focus();
   $(p + "Form").onsubmit = async (e) => {
     e.preventDefault();
     const k = kind(), v = $(p + "New").value;
     if (pinBad(k, v)) return $(p + "Msg").textContent = t(k === "pin" ? "alBadPin" : "alBadPw");
     if (v !== $(p + "New2").value) return $(p + "Msg").textContent = t("alMismatch");
-    const r = await api("/api/lock/setup", { secret: v, kind: k, current: $(p + "Cur") ? $(p + "Cur").value : "" }).catch(() => ({ error: "x" }));
-    if (r.error) return $(p + "Msg").textContent = lockErr(r);
+    const r = await api("/api/lock/setup", { secret: v, kind: k, proof }).catch(() => ({ error: "x" }));
+    if (r.error) return $(p + "Msg").textContent = t("tryLater");
     lockInfo = r; onSaved(r);
   };
 }
-// "Forgot?": Windows Hello says it's you, then: a new PIN / password, or no lock at all
+// "is it really you?" before setting / changing / removing the PIN: Windows Hello, or a code to the
+// sign-in email as the last line. Not signed in and no Hello: nothing to check with, so it's free.
+// Draws into host; resolves a one-time proof, or null (cancel).
+async function proveIt(host, onCancel) {
+  const W = await api("/api/pin/who").catch(() => ({ free: true }));
+  if (W.free) { const r = await api("/api/pin/prove", { method: "free" }).catch(() => ({})); return r.proof || null; }
+  return new Promise((done) => {
+    const draw = (stage) => {
+      host.innerHTML = `<div class="lkform idbox"><div style="font-weight:700;font-size:16px">${t("idT")}</div>
+        <div class="small" style="color:var(--muted)">${t("idWhy")}</div>
+        ${stage === "code" ? `<div class="small">${esc(t("idSent", W.to))}</div>
+          <input id="idCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="${t("idCode")}" class="cdin" style="letter-spacing:.3em;font-size:18px">
+          <div class="lkbtns"><button class="btn dark" id="idGo">${t("idGo")}</button></div>`
+        : `${W.hello ? `<div class="lkbtns col"><button class="btn dark" id="idHello">🔐 ${t("idHello")}</button></div><div class="small" style="color:var(--muted)">${t("idHelloNote")}</div>` : ""}
+          ${W.email ? `<div class="lkbtns col"><button class="${W.hello ? "auth-link" : "btn dark"}" id="idMail">✉ ${esc(t(W.hello ? "idMailOr" : "idMail", W.to))}</button></div>` : ""}`}
+        <div class="lkerr" id="idMsg" role="status"></div>
+        ${onCancel ? `<div class="lkbtns"><button class="btn" id="idNo">${t("cancel")}</button></div>` : ""}</div>`;
+      if ($("idNo")) $("idNo").onclick = () => { done(null); onCancel(); };
+      const msg = (s, ok) => { $("idMsg").textContent = s; $("idMsg").classList.toggle("ok", !!ok); };
+      if ($("idHello")) $("idHello").onclick = async () => {
+        msg(t("lockHelloWait"), true); $("idHello").disabled = true;
+        const r = await api("/api/pin/prove", { method: "hello" }).catch(() => ({ error: "failed" }));
+        if (r.proof) return done(r.proof);
+        $("idHello").disabled = false;
+        msg(t({ unavailable: "lockHelloNo", cancelled: "lockHelloCancel" }[r.error] || "lockHelloFail"));
+      };
+      if ($("idMail")) $("idMail").onclick = async () => {
+        msg(t("cdWait"), true);
+        const r = await api("/api/pin/prove", { method: "email_send" }).catch(() => ({ error: "x" }));
+        if (r.sent) { draw("code"); return; }
+        msg(t("idOffline"));
+      };
+      if ($("idCode")) {
+        $("idCode").focus();
+        const go = async () => {
+          const c = $("idCode").value.trim(); if (c.length < 6) return;
+          $("idGo").disabled = true;
+          const r = await api("/api/pin/prove", { method: "email", code: c }).catch(() => ({ error: "x" }));
+          if (r.proof) return done(r.proof);
+          $("idGo").disabled = false; $("idCode").value = ""; msg(t("idBad"));
+        };
+        $("idGo").onclick = go;
+        $("idCode").oninput = () => { if ($("idCode").value.trim().length === 6) go(); };
+      }
+    };
+    draw("start");
+  });
+}
+// "Forgot?" on the lock screen: prove it's you, then a new PIN, or no PIN (and no lock) at all
 async function forgotFlow(host, msgEl, finish) {
-  msgEl.textContent = t("lockHelloWait"); msgEl.classList.add("ok");
-  const r = await api("/api/lock/forgot", {}).catch(() => ({ error: "failed" }));
-  msgEl.classList.remove("ok");
-  if (!r.key) return msgEl.textContent = t({ unavailable: "lockHelloNo", cancelled: "lockHelloCancel" }[r.error] || "lockHelloFail");
-  UNLOCK = r.key; lockInfo = r;                  // the lock is off now, until a new one is set
+  const back = host.innerHTML;
+  const proof = await proveIt(host, () => { host.innerHTML = back; showLockAgain(); });
+  if (!proof) return;
   const choose = () => {
     host.innerHTML = `<div class="lkform"><div class="lkerr ok" style="color:var(--ink)">✓ ${t("fgOk")}</div>
       <div class="lkbtns col"><button class="btn dark" id="fgNew">${t("fgNew")}</button><button class="btn" id="fgOff">${t("fgCancel")}</button></div></div>`;
     $("fgNew").onclick = () => {
-      host.innerHTML = pinFormHtml("fg", false, true);
+      host.innerHTML = pinFormHtml("fg", true);
       $("fgCancel").onclick = choose;
-      wirePinForm("fg", (x) => finish(x.key, t("saved")));
+      wirePinForm("fg", proof, (x) => finish(x.key, t("saved")));
     };
-    $("fgOff").onclick = () => finish(r.key, t("fgOff"));
+    $("fgOff").onclick = async () => {
+      const r = await api("/api/lock/remove", { proof }).catch(() => null);
+      if (r) { lockInfo = r; finish("", t("fgOff")); }
+    };
   };
   choose();
 }
+let showLockAgain = () => {};
 function showLock() {
   if (document.body.classList.contains("locked")) return lockWaiting.promise;
   document.body.classList.add("locked");
@@ -2630,7 +2693,7 @@ function showLock() {
       else msg(r.left ? t("lockWrong", r.left) : t("lockWrong0"));
       $("lkIn").focus();
     };
-    $("lkForgot").onclick = () => { clearInterval(tick); forgotFlow($("lkBody"), $("lkMsg"), done); };
+    $("lkForgot").onclick = () => { clearInterval(tick); showLockAgain = () => draw(lockInfo || info); forgotFlow($("lkBody"), $("lkMsg"), done); };
     setTimeout(() => $("lkIn") && $("lkIn").focus(), 50);
   };
   if (lockInfo) draw(lockInfo);
@@ -2647,40 +2710,52 @@ api("/api/lock").then(x => { if (x && !lockInfo) lockInfo = x; }).catch(() => {}
 
 function drawLockCard(mode) {
   const c = $("lockCard"); if (!c) return;
-  const L = lockInfo || { on: false };
+  const L = lockInfo || { has_pin: false, on: false };
   const head = `<h2>${t("alT")}</h2><div class="meta">${t("alNote")}</div><div class="small" style="color:var(--muted);margin-top:2px">${t("alNote2")}</div>`;
-  const finish = (key, note) => { UNLOCK = key; drawLockCard(); $("setMsg").textContent = note || t("saved"); };
-  if (mode === "set" || mode === "change") {
-    c.innerHTML = head + pinFormHtml("al", mode === "change", true);
+  const note = (s) => { if ($("setMsg")) $("setMsg").textContent = s; };
+  const withProof = async (then) => {
+    c.innerHTML = head + `<div id="alBody"></div>`;
+    const proof = await proveIt($("alBody"), () => drawLockCard());
+    if (proof) then(proof);
+  };
+  const setNew = () => withProof((proof) => {
+    $("alBody").innerHTML = pinFormHtml("al", true);
     $("alCancel").onclick = () => drawLockCard();
-    wirePinForm("al", (r) => finish(r.key));
-    if ($("alForgot")) $("alForgot").onclick = () => forgotFlow(c, $("alMsg"), finish);
-    return;
-  }
-  if (mode === "off") {
-    c.innerHTML = head + `<form id="alForm" class="lkform" autocomplete="off"><input type="password" id="alCur" placeholder="${t("alCur")}">
-      <div class="lkbtns"><button class="btn dark">${t("alOff")}</button><button type="button" class="btn" id="alCancel">${t("cancel")}</button></div>
-      <div class="lkerr" id="alMsg" role="status"></div>
-      <button type="button" class="auth-link lkforgot" id="alForgot">${t("lockForgot")}</button></form>`;
+    wirePinForm("al", proof, (r) => { UNLOCK = r.key || UNLOCK; drawLockCard(); note(t("saved")); });
+  });
+  if (mode === "mode") {                   // lock mode on / off: the PIN
+    const on = !L.on;
+    c.innerHTML = head + `<form id="alForm" class="lkform" autocomplete="off"><div><b>${t("alMode")}</b> · ${t(on ? "alModeOn" : "alOff")}</div>
+      <input type="password" id="alCur" placeholder="${t("alEnterPin")}">
+      <div class="lkbtns"><button class="btn dark">${t(on ? "alModeOn" : "alOff")}</button><button type="button" class="btn" id="alCancel">${t("cancel")}</button></div>
+      <div class="lkerr" id="alMsg" role="status"></div></form>`;
     $("alCancel").onclick = () => drawLockCard(); $("alCur").focus();
     $("alForm").onsubmit = async (e) => {
       e.preventDefault();
-      const r = await api("/api/lock/off", { current: $("alCur").value }).catch(() => ({ error: "x" }));
-      if (r.error) return $("alMsg").textContent = lockErr(r);
-      lockInfo = r; finish("");
+      const r = await api("/api/lock/mode", { secret: $("alCur").value, on }).catch(() => ({ error: "x" }));
+      if (r.error) { $("alCur").value = ""; return $("alMsg").textContent = lockErr(r); }
+      lockInfo = r; UNLOCK = r.on ? r.key : ""; drawLockCard(); note(t("saved"));
     };
-    $("alForgot").onclick = () => forgotFlow(c, $("alMsg"), finish);
     return;
   }
-  if (!L.on) {
-    c.innerHTML = head + `<div class="lkrow"><button class="btn" id="alSet">${t("alSet")}</button></div>`;
-    $("alSet").onclick = () => drawLockCard("set");
+  if (!L.has_pin) {
+    c.innerHTML = head + `<div class="meta" style="margin-top:10px;color:var(--ink)">${t("alNoPin")}</div>
+      <div class="lkrow"><button class="btn" id="alSet">${t("cdSetPin")}</button></div>`;
+    $("alSet").onclick = setNew;
     return;
   }
-  c.innerHTML = head + `<div class="meta" style="margin-top:10px;color:var(--ink)"><b>${t("alOn", t(L.kind === "password" ? "alPwKind" : "alPin"))}</b></div>
-    <div class="lkrow"><button class="btn" id="alChange">${t("alChange")}</button><button class="btn" id="alOffB">${t("alOff")}</button></div>`;
-  $("alChange").onclick = () => drawLockCard("change");
-  $("alOffB").onclick = () => drawLockCard("off");
+  c.innerHTML = head + `<div class="meta" style="margin-top:10px;color:var(--ink)"><b>${t("alHas", t(L.kind === "password" ? "alPwKind" : "alPin"))}</b></div>
+    <div class="almode"><div><b>${t("alMode")}</b> <span class="tagx ${L.on ? "on" : ""}">${t(L.on ? "alModeIsOn" : "alModeIsOff")}</span>
+      <div class="small" style="color:var(--muted)">${t("alModeNote")}</div></div>
+      <button class="btn${L.on ? "" : " dark"}" id="alModeB">${t(L.on ? "alOff" : "alModeOn")}</button></div>
+    <div class="lkrow"><button class="btn" id="alChange">${t("alChange")}</button><button class="btn" id="alRm">${t("alRemove")}</button></div>
+    <div class="small" style="color:var(--muted);margin-top:6px">${t("alChangeNote")}</div>`;
+  $("alModeB").onclick = () => drawLockCard("mode");
+  $("alChange").onclick = setNew;
+  $("alRm").onclick = () => withProof(async (proof) => {
+    const r = await api("/api/lock/remove", { proof }).catch(() => null);
+    if (r) { lockInfo = r; UNLOCK = ""; drawLockCard(); note(t("alRemoved")); }
+  });
 }
 
 // recording, backup and troubleshooting: what used to be in the tray menu (12-04)
@@ -3408,7 +3483,32 @@ async function openViewer(id) {
   $("vStrip").querySelectorAll("button").forEach(b => b.onclick = () => openViewer(+b.dataset.id));
   const on = $("vStrip").querySelector(".on"); if (on) on.scrollIntoView({ inline: "center", block: "nearest" });
 }
-const closeViewer = () => { $("viewer").classList.remove("on"); cur = null; };
+const closeViewer = () => {
+  const last = cur && cur.id;
+  $("viewer").classList.remove("on"); cur = null;
+  if (last && page === "gallery") galleryFocus(last).catch(() => {});   // back in the gallery: you're here
+};
+// 12-09: "See the screen" on Today / This week goes to the Gallery first, finds that screenshot
+// there, then opens it. Close it and you're where it sits, with the ones before and after around.
+async function galleryFocus(id, open) {
+  let tile = document.querySelector(`.gtile[data-id="${id}"]`);
+  if (!tile) {
+    const c = await api(`/api/capture/${id}`).catch(() => null);
+    if (!c) return open && openViewer(id);
+    const day = iso(new Date(c.ts * 1000));
+    gal.hour = null; gal.app = "";
+    if (page !== "gallery") setPage("gallery");
+    if (gal.day !== day || !gal.data) await showGallery(day); else renderGallery();
+    tile = document.querySelector(`.gtile[data-id="${id}"]`);
+  }
+  if (tile) {
+    tile.scrollIntoView({ block: "center", behavior: open ? "instant" : "smooth" });
+    document.querySelectorAll(".gtile.here").forEach(x => x.classList.remove("here"));
+    void tile.offsetWidth; tile.classList.add("here");
+  }
+  if (open) setTimeout(() => openViewer(id), 260);           // a moment to see where it is
+}
+const seeInGallery = (id) => galleryFocus(+id, true).catch(showErr);
 
 // ---- zoom: wheel, left click = in, right click = out, or the -/+ buttons. Never smaller than
 //      the picture fitted to the window; at most 3x its real pixels. Drag to move around. ----
@@ -3515,35 +3615,51 @@ function redrawPage() {
 // deleting asks who you are, every time: the app-lock PIN (or Windows Hello) + typing "I confirm".
 // Resolves a one-time ticket from the server, or null.
 async function confirmDelete(n) {
-  const L = await api("/api/lock").catch(() => ({ on: false }));
+  let L = await api("/api/lock").catch(() => ({ has_pin: false }));
   const word = t("cdWord");
   const field = (id, label, type) => `<label class="small" for="${id}" style="display:block;margin-top:10px">${esc(label)}</label>
     <input id="${id}" type="${type}" autocomplete="off" spellcheck="false" class="cdin">`;
   return new Promise((done) => {
-    $("modalBody").innerHTML = `<form id="cdForm"><h1 style="font-size:19px;margin:0 0 8px">${esc(t("cdT", n.toLocaleString()))}</h1>
-      <p class="meta" style="margin:0">${esc(t("dlConfirm"))}</p>
-      ${L.on ? field("cdPin", t("cdPin"), "password") : `<p class="small" style="margin:10px 0 0;color:var(--muted)">${esc(t("cdHello"))}</p>`}
-      ${field("cdWord", t("dlType", word), "text")}
-      <div class="small" id="cdMsg" style="min-height:1.3em;margin:8px 0;color:var(--err,#C0392B)" role="status"></div>
-      <div class="row" style="justify-content:flex-end;gap:8px"><button type="button" class="btn" id="cdNo">${t("cancel")}</button>
-        <button class="btn danger" id="cdYes" disabled>${t("vDel")}</button></div></form>`;
     $("modal").classList.add("on", "top");
     const end = (v) => { $("modal").classList.remove("on", "top"); done(v); };
-    const ready = () => { $("cdYes").disabled = $("cdWord").value.trim().toLowerCase() !== word.toLowerCase() || (L.on && !$("cdPin").value); };
-    $("cdWord").oninput = ready; if (L.on) $("cdPin").oninput = ready;
-    $("cdNo").onclick = () => end(null);
-    (L.on ? $("cdPin") : $("cdWord")).focus();
-    $("cdForm").onsubmit = async (e) => {
-      e.preventDefault(); if ($("cdYes").disabled) return;
-      $("cdYes").disabled = true; $("cdMsg").style.color = "var(--muted)"; $("cdMsg").textContent = t("cdWait");
-      const r = await api("/api/forget/ticket", { secret: L.on ? $("cdPin").value : "" }).catch(() => ({ error: "x" }));
-      $("cdMsg").style.color = "";
-      if (r.ticket) return end(r.ticket);
-      $("cdMsg").textContent = r.error === "wrong" ? (r.left ? t("lockWrong", r.left) : t("lockWrong0"))
-        : r.error === "wait" ? lockErr(r) : r.error === "cancelled" || r.error === "failed" ? t("cdCancel") : t("tryLater");
-      if (L.on) { $("cdPin").value = ""; $("cdPin").focus(); }
-      ready();
+    const title = `<h1 style="font-size:19px;margin:0 0 8px">${esc(t("cdT", n.toLocaleString()))}</h1>`;
+    const needPin = async () => {             // no PIN yet: set one here first, then carry on
+      $("modalBody").innerHTML = title + `<p class="meta" style="margin:0 0 12px">${esc(t("cdNeedPin"))}</p>
+        <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" id="cdNo">${t("cancel")}</button>
+        <button class="btn dark" id="cdSet">${t("cdSetPin")}</button></div>`;
+      $("cdNo").onclick = () => end(null);
+      $("cdSet").onclick = async () => {
+        $("modalBody").innerHTML = title + `<div id="cdBody"></div>`;
+        const proof = await proveIt($("cdBody"), () => end(null));
+        if (!proof) return;
+        $("cdBody").innerHTML = pinFormHtml("np", true);
+        $("npCancel").onclick = () => end(null);
+        wirePinForm("np", proof, (r) => { L = r; if (r.on) UNLOCK = r.key; ask(); });
+      };
     };
+    const ask = () => {
+      $("modalBody").innerHTML = `<form id="cdForm">${title}
+        <p class="meta" style="margin:0">${esc(t("dlConfirm"))}</p>
+        ${field("cdPin", t("cdPin"), "password")}
+        ${field("cdWord", t("dlType", word), "text")}
+        <div class="small" id="cdMsg" style="min-height:1.3em;margin:8px 0;color:var(--err,#C0392B)" role="status"></div>
+        <div class="row" style="justify-content:flex-end;gap:8px"><button type="button" class="btn" id="cdNo">${t("cancel")}</button>
+          <button class="btn danger" id="cdYes" disabled>${t("vDel")}</button></div></form>`;
+      const ready = () => { $("cdYes").disabled = $("cdWord").value.trim().toLowerCase() !== word.toLowerCase() || !$("cdPin").value; };
+      $("cdWord").oninput = ready; $("cdPin").oninput = ready;
+      $("cdNo").onclick = () => end(null);
+      $("cdPin").focus();
+      $("cdForm").onsubmit = async (e) => {
+        e.preventDefault(); if ($("cdYes").disabled) return;
+        $("cdYes").disabled = true;
+        const r = await api("/api/forget/ticket", { secret: $("cdPin").value }).catch(() => ({ error: "x" }));
+        if (r.ticket) return end(r.ticket);
+        if (r.error === "no_pin") return needPin();
+        $("cdMsg").textContent = lockErr(r);
+        $("cdPin").value = ""; $("cdPin").focus(); ready();
+      };
+    };
+    L.has_pin ? ask() : needPin();
   });
 }
 // delete screens: {ids} | {ranges} | {start, end} | {all}; counts first, then asks who you are
