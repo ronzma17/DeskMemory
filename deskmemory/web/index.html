@@ -194,6 +194,7 @@
   .dangerzone { border-color: #C42B1C55 !important; }
   .dangerzone h2 { color: #C42B1C; }
   .modal.top { z-index: 86; }
+  .alfree { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: #C2410C14; color: #C2410C; }
   .almode { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 12px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 10px; }
   .tagx { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--line); color: var(--muted); margin-left: 4px; }
   .tagx.on { background: #1f9d55; color: #fff; }
@@ -1167,6 +1168,7 @@ const I18N = {
     cdT: "Delete {0} screens for good?", cdPin: "Your PIN or password", cdHello: "When you press Delete, Windows asks you to confirm it's you (PIN, fingerprint or face).", cdWord: "I confirm", cdWait: "Checking it's you…", cdCancel: "Not confirmed, nothing was deleted.",
     pickN: "{0} selected", pickNone: "Select none", pickDone: "Done", pickHint: "Click, or hold and drag across, to select. Shift+click selects everything in between. 🔍 opens it to look closer.", vPickOn: "☑ Selected", vPickOff: "☐ Select", peek: "Look closer",
     chMenu: "More", chRename: "Rename", chCopy: "Copy as text", chSave: "Save as a file", chDelT: "Delete “{0}”?", chDelNote: "Only this chat is deleted. Your memory isn't touched.", chCopied: "Copied.", chSaved: "Saved to {0}", chYou: "You",
+    cdFreeGo: "Sign in to set a PIN that really protects your memory →", cdFree: "You're not signed in and this computer has no Windows Hello, so anyone could reset a PIN: it wouldn't protect anything. Typing the words is enough here.", alFree: "You're not signed in and this computer has no Windows Hello: anyone at it could reset the PIN. For real protection, sign in, or add a PIN in Windows Settings > Accounts > Sign-in options.",
     idT: "First, confirm it's you", idWhy: "So nobody at your computer can set or change the PIN and lock you out.", idHello: "Verify with Windows Hello", idHelloNote: "Your Windows PIN, fingerprint or face.", idMail: "Email a code to {0}", idMailOr: "Or email a code to {0}", idSent: "We sent a 6-digit code to {0}. It works for 10 minutes.", idCode: "6-digit code", idGo: "Confirm", idBad: "That code isn't right, or it has expired.", idOffline: "Couldn't send the code. Check the internet and try again.",
     alNoPin: "No PIN yet.", alHas: "PIN set · {0}", alMode: "Lock mode", alModeNote: "Ask for the PIN every time DeskMemory opens. Close the window and it locks again.", alModeIsOn: "On", alModeIsOff: "Off", alModeOn: "Turn on", alEnterPin: "Enter your PIN or password", alChangeNote: "Changing or removing the PIN doesn't need the old one, but it does need Windows Hello or a code from your email.", alRemove: "Remove PIN", alRemoved: "PIN removed.", cdNeedPin: "Deleting asks for your PIN, so nobody else can delete your records. Set one first: it takes a moment.", cdSetPin: "Set a PIN",
     lockT: "DeskMemory is locked", lockPin: "Enter your PIN to unlock", lockPw: "Enter your password to unlock", unlock: "Unlock", lockWrong: "That's not it. {0} more tries, then a short wait.", lockWrong0: "That's not it.", lockWait: "Too many tries. Try again in {0}.", lockSec: "{0} s", lockForgot: "Forgot your PIN or password?", lockHelloWait: "Confirm it's you in the Windows window (PIN, fingerprint or face)…", lockHelloNo: "Windows Hello isn't set up on this computer, so Windows can't confirm it's you. Add a PIN in Windows Settings > Accounts > Sign-in options, then try again.", lockHelloCancel: "Cancelled.", lockHelloFail: "Windows couldn't confirm it's you.", fgOk: "Confirmed: it's you.", fgNew: "Set a new PIN or password", fgCancel: "Remove the PIN (lock mode goes off)", fgOff: "The PIN is removed and lock mode is off. You can set them again in Settings.", lockRec: "Still recording in the background.",
@@ -1246,6 +1248,7 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Free keeps recordi
     cdT: "永久删除 {0} 个屏幕记录？", cdPin: "输入 PIN 或密码", cdHello: "点「删除」后，Windows 会请你验证是本人（PIN、指纹或面部）。", cdWord: "我确认", cdWait: "正在验证…", cdCancel: "没有通过验证，什么都没删。",
     pickN: "已选 {0} 项", pickNone: "全不选", pickDone: "完成", pickHint: "点一下或按住拖过去就能多选，Shift+点击选中中间所有的，🔍 可以点开仔细看。", vPickOn: "☑ 已选中", vPickOff: "☐ 选中", peek: "点开仔细看",
     chMenu: "更多", chRename: "改名", chCopy: "复制全部文字", chSave: "保存为文件", chDelT: "删除「{0}」？", chDelNote: "只删除这段对话，不影响你的记忆。", chCopied: "已复制。", chSaved: "已保存到 {0}", chYou: "我",
+    cdFreeGo: "登录后就能设一个真正有用的 PIN，保护你的记忆 →", cdFree: "你没有登录，这台电脑也没有 Windows Hello，PIN 谁都能重置，起不到保护作用，所以这里输入确认就能删。", alFree: "你没有登录，这台电脑也没有 Windows Hello：忘了 PIN 可以直接重置，别人也一样能重置。想真正锁住，请登录，或者在 Windows 设置 > 账户 > 登录选项 里加一个开机 PIN。",
     idT: "先确认是你本人", idWhy: "防止别人用你的电脑设置或修改 PIN，把你锁在外面。", idHello: "用 Windows Hello 验证", idHelloNote: "用电脑的开机 PIN、指纹或面部。", idMail: "发验证码到 {0}", idMailOr: "或者发验证码到 {0}", idSent: "6 位验证码已发到 {0}，10 分钟内有效。", idCode: "6 位验证码", idGo: "确认", idBad: "验证码不对或已过期。", idOffline: "验证码没发出去，请检查网络后再试。",
     alNoPin: "还没有设置 PIN。", alHas: "已设置 · {0}", alMode: "锁模式", alModeNote: "每次打开 DeskMemory 都要输入 PIN，关掉窗口就自动锁上。", alModeIsOn: "已开启", alModeIsOff: "未开启", alModeOn: "开启", alEnterPin: "输入 PIN 或密码", alChangeNote: "更改或删除 PIN 不需要旧 PIN，但要通过 Windows Hello 或邮箱验证码确认是你本人。", alRemove: "删除 PIN", alRemoved: "PIN 已删除。", cdNeedPin: "删除记录需要输入 PIN，这样别人就删不了你的记录。先设一个吧，很快。", cdSetPin: "设置 PIN",
     lockT: "DeskMemory 已锁定", lockPin: "输入 PIN 解锁", lockPw: "输入密码解锁", unlock: "解锁", lockWrong: "不对。再错 {0} 次就要等一会儿。", lockWrong0: "不对。", lockWait: "试错太多次，{0}后再试。", lockSec: "{0} 秒", lockForgot: "忘记密码？", lockHelloWait: "请在弹出的 Windows 窗口里验证是你本人（PIN、指纹或面部）…", lockHelloNo: "这台电脑没有设置 Windows Hello，没法用 Windows 验证。可以在 Windows 设置 > 账户 > 登录选项 里加一个 PIN，然后再试。", lockHelloCancel: "已取消。", lockHelloFail: "Windows 没有验证成功。", fgOk: "已确认是你本人。", fgNew: "设置新的 PIN 或密码", fgCancel: "删除 PIN（锁模式也会关闭）", fgOff: "PIN 已删除，锁模式已关闭。需要时可以在设置里重新设置。", lockRec: "锁定时照常在后台记录。",
@@ -1325,6 +1328,7 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "免费版的录制、�
     cdT: "永久刪除 {0} 個螢幕記錄？", cdPin: "輸入 PIN 或密碼", cdHello: "按「刪除」後，Windows 會請你驗證是本人（PIN、指紋或臉部）。", cdWord: "我確認", cdWait: "正在驗證…", cdCancel: "沒有通過驗證，什麼都沒刪。",
     pickN: "已選 {0} 項", pickNone: "全不選", pickDone: "完成", pickHint: "點一下或按住拖過去就能多選，Shift+點擊選取中間所有的，🔍 可以點開仔細看。", vPickOn: "☑ 已選取", vPickOff: "☐ 選取", peek: "點開仔細看",
     chMenu: "更多", chRename: "改名", chCopy: "複製全部文字", chSave: "儲存為檔案", chDelT: "刪除「{0}」？", chDelNote: "只刪除這段對話，不影響你的記憶。", chCopied: "已複製。", chSaved: "已儲存到 {0}", chYou: "我",
+    cdFreeGo: "登入後就能設一個真正有用的 PIN，保護你的記憶 →", cdFree: "你沒有登入，這台電腦也沒有 Windows Hello，PIN 誰都能重設，起不到保護作用，所以這裡輸入確認就能刪。", alFree: "你沒有登入，這台電腦也沒有 Windows Hello：忘了 PIN 可以直接重設，別人也一樣能重設。想真正鎖住，請登入，或者在 Windows 設定 > 帳戶 > 登入選項 裡加一個開機 PIN。",
     idT: "先確認是你本人", idWhy: "防止別人用你的電腦設定或修改 PIN，把你鎖在外面。", idHello: "用 Windows Hello 驗證", idHelloNote: "用電腦的開機 PIN、指紋或臉部。", idMail: "寄驗證碼到 {0}", idMailOr: "或者寄驗證碼到 {0}", idSent: "6 位驗證碼已寄到 {0}，10 分鐘內有效。", idCode: "6 位驗證碼", idGo: "確認", idBad: "驗證碼不對或已過期。", idOffline: "驗證碼沒寄出去，請檢查網路後再試。",
     alNoPin: "還沒有設定 PIN。", alHas: "已設定 · {0}", alMode: "鎖定模式", alModeNote: "每次開啟 DeskMemory 都要輸入 PIN，關掉視窗就自動鎖上。", alModeIsOn: "已開啟", alModeIsOff: "未開啟", alModeOn: "開啟", alEnterPin: "輸入 PIN 或密碼", alChangeNote: "更改或刪除 PIN 不需要舊 PIN，但要透過 Windows Hello 或電子郵件驗證碼確認是你本人。", alRemove: "刪除 PIN", alRemoved: "PIN 已刪除。", cdNeedPin: "刪除記錄需要輸入 PIN，這樣別人就刪不了你的記錄。先設一個吧，很快。", cdSetPin: "設定 PIN",
     lockT: "DeskMemory 已鎖定", lockPin: "輸入 PIN 解鎖", lockPw: "輸入密碼解鎖", unlock: "解鎖", lockWrong: "不對。再錯 {0} 次就要等一下。", lockWrong0: "不對。", lockWait: "試錯太多次，{0}後再試。", lockSec: "{0} 秒", lockForgot: "忘記密碼？", lockHelloWait: "請在跳出的 Windows 視窗裡驗證是你本人（PIN、指紋或臉部）…", lockHelloNo: "這台電腦沒有設定 Windows Hello，沒辦法用 Windows 驗證。可以在 Windows 設定 > 帳戶 > 登入選項 裡加一個 PIN，然後再試。", lockHelloCancel: "已取消。", lockHelloFail: "Windows 沒有驗證成功。", fgOk: "已確認是你本人。", fgNew: "設定新的 PIN 或密碼", fgCancel: "刪除 PIN（鎖定模式也會關閉）", fgOff: "PIN 已刪除，鎖定模式已關閉。需要時可以在設定裡重新設定。", lockRec: "鎖定時照常在背景記錄。",
@@ -2738,6 +2742,9 @@ function drawLockCard(mode) {
     };
     return;
   }
+  const warnFree = () => api("/api/pin/who").then(W => { if (W && W.free && $("lockCard") === c && !c.querySelector(".alfree"))
+    c.insertAdjacentHTML("beforeend", `<div class="small alfree">⚠ ${t("alFree")}</div>`); }).catch(() => {});
+  if (!mode) warnFree();
   if (!L.has_pin) {
     c.innerHTML = head + `<div class="meta" style="margin-top:10px;color:var(--ink)">${t("alNoPin")}</div>
       <div class="lkrow"><button class="btn" id="alSet">${t("cdSetPin")}</button></div>`;
@@ -3637,29 +3644,33 @@ async function confirmDelete(n) {
         wirePinForm("np", proof, (r) => { L = r; if (r.on) UNLOCK = r.key; ask(); });
       };
     };
-    const ask = () => {
+    const ask = (free) => {
       $("modalBody").innerHTML = `<form id="cdForm">${title}
         <p class="meta" style="margin:0">${esc(t("dlConfirm"))}</p>
-        ${field("cdPin", t("cdPin"), "password")}
+        ${free ? `<p class="small" style="margin:10px 0 0;color:var(--muted)">${esc(t("cdFree"))}</p>
+          <button type="button" class="auth-link" id="cdSignIn" style="margin-top:6px;font-size:13px">${esc(t("cdFreeGo"))}</button>` : field("cdPin", t("cdPin"), "password")}
         ${field("cdWord", t("dlType", word), "text")}
         <div class="small" id="cdMsg" style="min-height:1.3em;margin:8px 0;color:var(--err,#C0392B)" role="status"></div>
         <div class="row" style="justify-content:flex-end;gap:8px"><button type="button" class="btn" id="cdNo">${t("cancel")}</button>
           <button class="btn danger" id="cdYes" disabled>${t("vDel")}</button></div></form>`;
-      const ready = () => { $("cdYes").disabled = $("cdWord").value.trim().toLowerCase() !== word.toLowerCase() || !$("cdPin").value; };
-      $("cdWord").oninput = ready; $("cdPin").oninput = ready;
+      const ready = () => { $("cdYes").disabled = $("cdWord").value.trim().toLowerCase() !== word.toLowerCase() || (!free && !$("cdPin").value); };
+      $("cdWord").oninput = ready; if (!free) $("cdPin").oninput = ready;
       $("cdNo").onclick = () => end(null);
-      $("cdPin").focus();
+      if ($("cdSignIn")) $("cdSignIn").onclick = () => { end(null); stopPicking(); closeViewer(); openSignIn(); };
+      (free ? $("cdWord") : $("cdPin")).focus();
       $("cdForm").onsubmit = async (e) => {
         e.preventDefault(); if ($("cdYes").disabled) return;
         $("cdYes").disabled = true;
-        const r = await api("/api/forget/ticket", { secret: $("cdPin").value }).catch(() => ({ error: "x" }));
+        const r = await api("/api/forget/ticket", { secret: free ? "" : $("cdPin").value }).catch(() => ({ error: "x" }));
         if (r.ticket) return end(r.ticket);
         if (r.error === "no_pin") return needPin();
         $("cdMsg").textContent = lockErr(r);
-        $("cdPin").value = ""; $("cdPin").focus(); ready();
+        if (!free) { $("cdPin").value = ""; $("cdPin").focus(); }
+        ready();
       };
     };
-    L.has_pin ? ask() : needPin();
+    if (L.has_pin) return ask(false);
+    api("/api/pin/who").then(W => W && W.free ? ask(true) : needPin()).catch(() => needPin());
   });
 }
 // delete screens: {ids} | {ranges} | {start, end} | {all}; counts first, then asks who you are
