@@ -20,7 +20,7 @@ import urllib.request
 
 from . import __version__
 
-REPO = "ronzma17/deskmemory"
+REPO = "ronzma17/DeskMemory"
 REPO_URL = f"https://github.com/{REPO}"
 CHECK_EVERY = 24 * 3600          # the automatic check asks GitHub at most once a day
 
@@ -97,8 +97,16 @@ def fetch_latest(timeout: float = 6.0) -> dict:
     with urllib.request.urlopen(req, timeout=timeout) as r:
         rel = json.loads(r.read().decode("utf-8"))
     tag = str(rel.get("tag_name") or "")
-    return {"latest": tag.lstrip("vV"), "url": rel.get("html_url") or f"{REPO_URL}/releases",
-            "notes": str(rel.get("body") or "")[:4000], "date": str(rel.get("published_at") or "")[:10]}
+    out = {"latest": tag.lstrip("vV"), "url": rel.get("html_url") or f"{REPO_URL}/releases",
+           "notes": str(rel.get("body") or "")[:4000], "date": str(rel.get("published_at") or "")[:10]}
+    # 12-08: what one-click update downloads (made by .github/workflows/release.yml)
+    for a in rel.get("assets") or []:
+        name = str(a.get("name") or "")
+        if name.endswith("-windows-x64.zip"):
+            out.update(zip_url=a.get("browser_download_url"), zip_size=a.get("size") or 0)
+        elif name == "SHA256SUMS.txt":
+            out["sums_url"] = a.get("browser_download_url")
+    return out
 
 
 def check(store, force: bool = False, fetch=fetch_latest) -> dict:

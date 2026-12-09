@@ -318,6 +318,10 @@ def run_tray(cfg: Config) -> int:
             (control.paused.set if on else control.paused.clear)()
             refresh(icon)
 
+        def quit(self) -> None:
+            """One-click update (12-08): close everything so the new version can move in."""
+            quit_(icon, None)
+
     ui: list = []   # the page server, started on first use (needs the database open)
     from .appwindow import AppWindow
     window = AppWindow()

@@ -38,10 +38,15 @@ jobs:
           $v = "${{ github.ref_name }}".TrimStart("v")
           Compress-Archive dist\DeskMemory "dist\DeskMemory-$v-windows-x64.zip"
           .\packaging\msix\make_msix.ps1
+          # fingerprints of what we publish: the app's one-click update checks the zip against this
+          Get-ChildItem dist\*.zip, dist\*.msix | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } |
+            Set-Content -Encoding ascii dist\SHA256SUMS.txt
       - name: GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
             dist/*.zip
             dist/*.msix
+            dist/SHA256SUMS.txt
           generate_release_notes: true
