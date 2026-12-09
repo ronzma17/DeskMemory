@@ -168,6 +168,11 @@
   .loop.old { background: var(--panel); border-color: var(--line); color: var(--muted); padding: 10px 14px; }
   @media (prefers-color-scheme: dark) { .loop.done { background: #13261a; border-color: #2c5a3b; color: #cdeed6; } }
   /* a plus (green) and a minus (red) under a setting, e.g. safe mode (12-09) */
+  .newbie { display: flex; gap: 18px; align-items: flex-start; padding: 20px 22px; }
+  .newbie .nb-brain svg { width: 72px; height: 72px; flex: none; animation: hop 2.4s ease-in-out infinite; }
+  .newbie .nb-t { font-size: 18px; text-transform: none; letter-spacing: 0; color: var(--ink); margin: 2px 0 6px; }
+  .newbie .nb-p { font-size: 15px; line-height: 1.6; }
+  .newbie .nb-tip { margin-top: 12px; font-size: 13px; }
   .bootask h1 { font-size: 21px; margin: 0 0 14px; }
   .bootask .pt { font-size: 15px; margin: 9px 0; }
   .good { color: #1E7B3A; margin-top: 4px; } .bad { color: #B3261E; margin-top: 2px; }
@@ -1020,6 +1025,7 @@ const I18N = {
     since: "{0} screens since {1}", h: "{0} h {1} min", m: "{0} min",
     lang: "Language", langNote: "The page, and the summaries the AI writes from now on.",
     themeT: "Appearance", themeNote: "Light or dark. Follow Windows changes with your Windows setting.", thSys: "Follow Windows", thLight: "Light", thDark: "Dark",
+    ncH: "Welcome", ncT: "Hi! I'm still getting to know you", ncBody: "This page is empty for now. Use your computer as usual for about 10 minutes, then come back: what you worked on, the sites you visited and the files you opened will show up here.", ncProg: "{0} screens remembered so far · about {1} min to go", ncTip: "Search already works: type any word you just saw on your screen.", ncTry: "Try it",
     bootT: "Start DeskMemory with Windows?", boot1: "Your memory keeps filling up on its own, for free.", boot2: "Everything stays safe on this PC, encrypted.", boot3: "It won't slow your PC's start-up: it waits until start-up is done, then works quietly.", bootNote: "You can turn it off any time in Settings.", keepT: "Keep it starting with Windows?", keepWhy: "If it doesn't start with Windows, nothing is remembered until you open it yourself, and those hours are gone for good.", keepLight: "It barely uses your PC: a screenshot every few seconds, low CPU, no effect you'd notice on speed or games.", keepNet: "Recording doesn't use the internet at all.", keepOn: "Keep it on", keepOff: "Turn off anyway", bootOn: "Turn it on", bootLater: "Not now", bootBlocked: "Windows didn't allow it. Turn on DeskMemory in Task Manager > Startup apps.",
     todoT: "To-dos", autoTodo: "Find to-dos for me", autoTodoNote: "The AI spots what you promised and ticks it off when it's done.",
     defaultModel: "Default model for Ask", saved: "Saved", plan: "Plan", free: "Free", pro: "Pro", trial: "Pro (free trial until {0})",
@@ -1079,6 +1085,7 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Free keeps recordi
     since: "{1} 起共 {0} 屏", h: "{0} 小时 {1} 分", m: "{0} 分钟",
     lang: "语言", langNote: "界面，以及之后 AI 写的总结。",
     themeT: "外观", themeNote: "浅色或深色。选“跟随 Windows”时，会随 Windows 的设置一起变。", thSys: "跟随 Windows", thLight: "浅色", thDark: "深色",
+    ncH: "欢迎", ncT: "你好！我还在认识你", ncBody: "这里现在还是空的。像平常一样用电脑 10 分钟左右再回来看看：你做了什么、去过哪些网站、打开过哪些文件，都会出现在这里。", ncProg: "已经记下 {0} 屏 · 大约还要 {1} 分钟", ncTip: "搜索现在就能用：输入你刚刚在屏幕上看到的任何字。", ncTry: "试一试",
     bootT: "让 DeskMemory 开机自动启动？", boot1: "免费帮你一直记录，记忆自己就攒起来了。", boot2: "所有内容只安全地存在这台电脑上，加密保存。", boot3: "不影响开机速度：等开机忙完了，才在后台安静地开始。", bootNote: "随时可以在设置里关掉。", keepT: "建议保持开机自动启动", keepWhy: "关掉之后，每次开机都要你自己打开 DeskMemory 才会开始记录；忘了打开的那段时间，就再也找不回来了。", keepLight: "几乎不占电脑资源：每隔几秒截一张图，CPU 占用很低，平时用电脑、打游戏都感觉不到。", keepNet: "录制完全在本机进行，不用网络。", keepOn: "保持开启", keepOff: "仍然关闭", bootOn: "开启", bootLater: "以后再说", bootBlocked: "Windows 没有允许。请在任务管理器 > 启动应用里打开 DeskMemory。",
     todoT: "待办", autoTodo: "帮我找待办", autoTodoNote: "AI 帮你记下答应别人的事，做完了自动打勾。",
     defaultModel: "“问 AI”默认用的模型", saved: "已保存", plan: "套餐", free: "免费版", pro: "Pro", trial: "Pro（免费试用到 {0}）",
@@ -1138,6 +1145,7 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "免费版的录制、�
     since: "{1} 起共 {0} 個畫面", h: "{0} 小時 {1} 分", m: "{0} 分鐘",
     lang: "語言", langNote: "介面，以及之後 AI 寫的摘要。",
     themeT: "外觀", themeNote: "淺色或深色。選「跟隨 Windows」時，會隨 Windows 的設定一起變。", thSys: "跟隨 Windows", thLight: "淺色", thDark: "深色",
+    ncH: "歡迎", ncT: "你好！我還在認識你", ncBody: "這裡現在還是空的。像平常一樣用電腦 10 分鐘左右再回來看看：你做了什麼、去過哪些網站、開過哪些檔案，都會出現在這裡。", ncProg: "已經記下 {0} 屏 · 大約還要 {1} 分鐘", ncTip: "搜尋現在就能用：輸入你剛剛在螢幕上看到的任何字。", ncTry: "試一試",
     bootT: "讓 DeskMemory 開機自動啟動？", boot1: "免費幫你一直記錄，記憶自己就攢起來了。", boot2: "所有內容只安全地存在這台電腦上，加密保存。", boot3: "不影響開機速度：等開機忙完了，才在背景安靜地開始。", bootNote: "隨時可以在設定裡關掉。", keepT: "建議保持開機自動啟動", keepWhy: "關掉之後，每次開機都要你自己打開 DeskMemory 才會開始記錄；忘了打開的那段時間，就再也找不回來了。", keepLight: "幾乎不佔電腦資源：每隔幾秒截一張圖，CPU 佔用很低，平時用電腦、打遊戲都感覺不到。", keepNet: "錄製完全在本機進行，不用網路。", keepOn: "保持開啟", keepOff: "仍然關閉", bootOn: "開啟", bootLater: "以後再說", bootBlocked: "Windows 沒有允許。請在工作管理員 > 啟動應用程式裡開啟 DeskMemory。",
     todoT: "待辦", autoTodo: "幫我找待辦", autoTodoNote: "AI 幫你記下答應別人的事，做完了自動打勾。",
     defaultModel: "「問 AI」預設的模型", saved: "已儲存", plan: "方案", free: "免費版", pro: "Pro", trial: "Pro（免費試用到 {0}）",
@@ -1629,17 +1637,20 @@ function renderToday(r, writing) {
     : f.activities.length ? `<div>${localSummary(f)}</div>${freePlan() ? `<div class="lockline">${PRO}<span>${t("sumPro")}</span><button class="linkbtn" id="tPro">${t("seePro")}</button></div>` : ""}` : "";
   const isToday = f.day === iso(new Date());
   const first = r.days[0] || f.day, last = iso(new Date());
+  // brand new (12-09): nothing to show yet, so say what happens and how long to wait
+  const fresh = isToday && r.days.length <= 1 && f.active_s < NEW_USER_S;
   $("main").innerHTML = `<div class="head"><div><div class="meta">${f.day} ${wk}${f.last_ts ? t("upTo", fmt(f.last_ts, false)) : ""}</div>
-      <h1>${t(isToday ? "youDid" : r.early ? "lastTime" : "thatDay")}</h1>${r.early ? `<div class="meta" style="margin-top:4px">${t("earlyNote")}</div>` : ""}</div>
+      <h1>${t(fresh && !f.activities.length ? "ncH" : isToday ? "youDid" : r.early ? "lastTime" : "thatDay")}</h1>${r.early ? `<div class="meta" style="margin-top:4px">${t("earlyNote")}</div>` : ""}</div>
       <div class="row"><button class="btn" id="tPrev" ${i > 0 || (i < 0 && r.days.length) ? "" : "disabled"}>${t("prevDay")}</button>
         <button class="btn" id="tNext" ${i >= 0 && i < r.days.length - 1 ? "" : "disabled"}>${t("nextDay")}</button>
         ${dateBtn("tPick", f.day)}</div></div>
 
-    ${f.activities.length ? `<div class="card sum">${sumText}
+    ${fresh ? newcomerCard(f) : ""}
+    ${f.activities.length && !fresh ? `<div class="card sum">${sumText}
       <div class="sumfoot" ${sumText ? "" : 'style="margin-top:0"'}><div class="chips"><span class="chip">${t("atPC", mins(f.active_s))}</span>
       ${f.files ? `<span class="chip">${t("nfiles", f.files)}</span>` : ""}${f.sites ? `<span class="chip">${t("sites", f.sites)}</span>` : ""}</div>
       ${r.can_write && !writing ? `<button class="btn" id="tAgain">${t("rewrite")}</button>` : ""}</div></div>` : ""}
-    <div class="cols"><section class="col-main"><h2>${t("byThing")}</h2>${acts || `<div class="empty">${t("nothingThatDay")}</div>`}
+    <div class="cols" ${fresh && !f.activities.length ? 'style="display:none"' : ""}><section class="col-main"><h2>${t("byThing")}</h2>${acts || `<div class="empty">${t("nothingThatDay")}</div>`}
       ${f.other_n ? `<div class="meta">${t("others", f.other_n, mins(f.other_s))}</div>` : ""}</section>
       <aside class="col-side"><h2>${t("openLoops")}</h2><div id="loops" class="col-side" style="flex:none"></div>
         ${freePlan() ? `<div class="lockline">${PRO}<span>${t("loopsPro")}</span></div>` : ""}</aside></div>`;
@@ -1653,6 +1664,24 @@ function renderToday(r, writing) {
   $("tPick").onclick = () => pickDate($("tPick"), f.day, r.days, (d) => showToday(d).catch(showErr));
   if ($("tAgain")) $("tAgain").onclick = () => showToday(f.day, true).catch(showErr);
   if ($("tPro")) $("tPro").onclick = needPro;
+  clearTimeout(freshT);
+  if (fresh) freshT = setTimeout(() => { if (page === "today" && todayDay === f.day) showToday(null).catch(() => {}); }, 30000);
+  if ($("ncSearch")) $("ncSearch").onclick = () => { const i = document.querySelector("header input"); if (i) i.focus(); };
+}
+// ---- a first-day guide on Today (12-09) -----------------------------------------------------
+// "Come back in about 10 minutes": by then there are a few activities, sites and files to show
+// and the AI has enough for a first summary. Search works from the very first screenshot.
+const NEW_USER_S = 600;
+let freshT = null;
+function newcomerCard(f) {
+  const pct = Math.min(100, Math.round(100 * f.active_s / NEW_USER_S));
+  const left = Math.max(1, Math.ceil((NEW_USER_S - f.active_s) / 60));
+  return `<div class="card newbie"><div class="nb-brain">${faceBrain("happy")}</div><div style="min-width:0">
+      <h2 class="nb-t">${t("ncT")}</h2>
+      <div class="nb-p">${t("ncBody")}</div>
+      <div class="meter" style="margin-top:12px"><i style="width:${pct}%"></i></div>
+      <div class="small meta" style="margin-top:6px">${t("ncProg", (f.screens || 0).toLocaleString(), left)}</div>
+      <div class="nb-tip">🔍 ${t("ncTip")} <button class="linkbtn" id="ncSearch">${t("ncTry")}</button></div></div></div>`;
 }
 
 // ---- gallery: just the screenshots. Pick a day (only days with pictures), an hour, an app ----
