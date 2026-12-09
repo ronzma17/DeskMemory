@@ -627,3 +627,34 @@ def test_manage_subscription_opens_the_users_own_portal(relay, monkeypatch):
     res = c.post("/v1/billing/portal", headers=auth(r, "paid@x.com")).json()
     assert res == {"url": "https://billing.stripe.com/session/abc", "direct": True}
     assert asked == [("billing_portal/sessions", {"customer": "cus_7"})]
+
+
+def test_delete_account_cancels_the_subscription_and_forgets_the_user(relay, monkeypatch, tmp_path):
+    """12-09: confirm with the email; Stripe subscription cancelled; usage, key, account gone;
+    old sign-ins stop working; signing up again gets no second welcome gift."""
+    import base64
+    r, c, _ = relay
+    monkeypatch.setenv("RELAY_VAULT_DB", str(tmp_path / "v.db"))
+    monkeypatch.setattr(r, "vault", None)
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_x")
+    stripe_calls = []
+    monkeypatch.setattr(r, "stripe_api", lambda path, form, method="POST": stripe_calls.append((method, path)) or {})
+    ref = base64.urlsafe_b64encode(b"del@x.com").decode().rstrip("=")
+    raw, h = _signed(r, {"type": "checkout.session.completed", "data": {"object": {
+        "client_reference_id": ref, "customer": "cus_9", "subscription": "sub_9"}}})
+    c.post("/v1/stripe/webhook", content=raw, headers=h)
+    t = auth(r, "del@x.com")
+    c.post("/v1/step", headers=t, content=json.dumps({"contents": []}))
+    c.put("/v1/key", headers=t, content=json.dumps({"key": base64.b64encode(b"k" * 32).decode()}))
+    assert c.post("/v1/account/delete", headers=t, content=json.dumps({"confirm": "wrong@x.com"})).status_code == 400
+    assert c.post("/v1/account/delete", headers=t, content=json.dumps({"confirm": "DEL@x.com"})).json()["deleted"]
+    assert stripe_calls == [("DELETE", "subscriptions/sub_9")]
+    u = r.get_usage()
+    assert u.get_account("del@x.com") is None and u.get_account("stripe:cus_9") is None
+    assert u.used("del@x.com", r.period_key("month")) == 0 and r.get_vault().get("del@x.com") is None
+    assert c.get("/v1/me", headers=t).status_code == 401                  # the old sign-in
+    monkeypatch.setenv("RELAY_WELCOME_DAYS", "14")
+    monkeypatch.setattr(r.time, "time", lambda real=r.time.time: real() + 5)
+    again = c.get("/v1/me", headers=auth(r, "del@x.com")).json()
+    assert again["plan"] == "free"                                       # no second welcome gift

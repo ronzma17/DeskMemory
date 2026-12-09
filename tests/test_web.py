@@ -277,7 +277,7 @@ def test_theme_is_saved_and_reaches_the_page_before_it_draws(tmp_path):
     st = load_settings(tmp_path); save_settings(tmp_path, st)
     assert b'data-theme="system"' in web.page_html(tmp_path)
     st.theme = "dark"; save_settings(tmp_path, st)
-    assert b'<html data-theme="dark" lang=' in web.page_html(tmp_path)
+    assert b'<html data-theme="dark" data-font="m" lang=' in web.page_html(tmp_path)
     st.theme = "neon"; save_settings(tmp_path, st)                  # nonsense: follow Windows
     assert b'data-theme="system"' in web.page_html(tmp_path)
 

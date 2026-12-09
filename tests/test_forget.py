@@ -1,0 +1,64 @@
+from deskmemory.store import Store
+from deskmemory.web import Api, page_html
+
+from test_web import T0, data  # noqa: F401  (fixture)
+
+
+def api_of(tmp_path):
+    return Api(Store(tmp_path / "screenmemory.db", threads=True), tmp_path)
+
+
+def test_delete_one_screen_removes_picture_and_text(data):
+    tmp_path, (a, b, c) = data
+    api = api_of(tmp_path)
+    assert api.forget({"ids": [a], "preview": True}) == {"screens": 1}
+    r = api.forget({"ids": [a]})
+    assert r == {"deleted": 1, "pictures": 1}
+    assert not (tmp_path / "shots/d/a.jpg.enc").exists()
+    assert api.capture(a) is None
+    assert api.search("CMAU1234567")["hits"]          # b still has the same line
+
+
+def test_delete_some_hours_takes_screens_files_and_day_notes(data):
+    tmp_path, (a, b, c) = data
+    api = api_of(tmp_path)
+    from datetime import datetime
+    d = datetime.fromtimestamp(T0).strftime("%Y-%m-%d")
+    api.store.set_meta("diary:" + d, "{}")
+    assert api.forget({"start": T0, "end": T0 + 120, "preview": True})["screens"] == 2
+    api.forget({"start": T0, "end": T0 + 120})
+    assert not api.search("CMAU1234567")["hits"]
+    assert api.search("Booking")["hits"]              # c is later: kept
+    assert api.store.get_meta("diary:" + d) is None   # the summary was written from them
+
+
+def test_delete_everything_keeps_settings(data):
+    tmp_path, ids = data
+    api = api_of(tmp_path)
+    api.set_settings({"theme": "dark"})
+    assert api.forget({"all": True, "preview": True})["screens"] == 3
+    api.forget({"all": True})
+    assert api.store.stats()["captures"] == 0
+    assert not api.search("Booking")["hits"] and not (tmp_path / "shots").exists()
+    assert api.settings()["theme"] == "dark"
+
+
+def test_exclude_an_app_and_delete_its_past(data):
+    tmp_path, ids = data
+    api = api_of(tmp_path)
+    p = api.privacy()
+    assert {x["app"] for x in p["seen"]} >= {"excel.exe", "chrome.exe"} or p["seen"] == []
+    assert api.set_privacy({"op": "count", "kind": "app", "value": "EXCEL"})["past"] == 2
+    r = api.set_privacy({"op": "add", "kind": "app", "value": "EXCEL", "purge": True})
+    assert r["apps"] == ["EXCEL.exe"] and r["deleted"] == 2
+    assert not api.search("CMAU1234567")["hits"]
+    api.set_privacy({"op": "add", "kind": "site", "value": "https://www.chase.com/login"})
+    assert api.privacy()["sites"] == ["chase.com"]
+    assert api.set_privacy({"op": "remove", "kind": "app", "value": "excel.exe"})["apps"] == []
+
+
+def test_font_size_reaches_the_page_before_it_draws(tmp_path):
+    api = api_of(tmp_path)
+    assert api.set_settings({"font": "xl"})["font"] == "xl"
+    assert b'data-font="xl"' in page_html(tmp_path)
+    assert api.set_settings({"font": "huge"})["font"] == "xl"

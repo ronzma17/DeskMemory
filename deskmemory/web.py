@@ -58,16 +58,21 @@ PAGE = Path(__file__).with_name("web") / "index.html"
 THEMES = ("system", "light", "dark")
 
 
+FONTS = ("s", "m", "l", "xl")     # text size (12-09)
+
+
 def page_html(data_dir) -> bytes:
     """The page, told the chosen theme BEFORE it draws anything (<html data-theme=...>):
     asking for it afterwards would show the wrong colours for a moment."""
     from .privacy import load_settings
     try:
-        theme = load_settings(data_dir).theme
+        st = load_settings(data_dir)
+        theme, font = st.theme, st.font_size
     except Exception:
-        theme = "system"
+        theme, font = "system", "m"
     theme = theme if theme in THEMES else "system"
-    return PAGE.read_bytes().replace(b"<html ", f'<html data-theme="{theme}" '.encode(), 1)
+    font = font if font in FONTS else "m"
+    return PAGE.read_bytes().replace(b"<html ", f'<html data-theme="{theme}" data-font="{font}" '.encode(), 1)
 ATTACH_CHARS = 20_000  # of an attached text file
 RATE_MIN_DAYS = 7     # days with recordings before we ever ask for a rating
 RATE_AFTER = 10       # ...and at least this many days after the first one
@@ -186,7 +191,8 @@ class Api:
         s = self._settings()
         return {"lang": s.ui_lang or "en", "ai_enabled": s.ai_enabled,
                 "provider": s.ai_provider, "model": s.ai_model or "auto", "skip_login": s.skip_login,
-                "theme": s.theme if s.theme in THEMES else "system", "auto_todos": s.auto_todos}
+                "theme": s.theme if s.theme in THEMES else "system", "auto_todos": s.auto_todos,
+                "font": s.font_size if s.font_size in FONTS else "m"}
 
     def set_settings(self, body: dict) -> dict:
         from .diary import LANGS
@@ -202,6 +208,8 @@ class Api:
             s.theme = body["theme"]
         if isinstance(body.get("auto_todos"), bool):
             s.auto_todos = body["auto_todos"]
+        if body.get("font") in FONTS:
+            s.font_size = body["font"]
         save_settings(self.data_dir, s)
         self._me = None
         return self.settings()
@@ -507,6 +515,163 @@ class Api:
         if action == "2fa-setup" and r.get("uri"):
             r = {"secret": r["secret"], "qr": qr_svg(r.pop("uri"))}    # drawn here, on this PC
         return self._signed_in(r) if "token" in r else r
+
+    # ---- forgetting (12-09): one screen, several, some hours, some days, or everything ----------
+    def _gone_files(self, paths) -> int:
+        n = 0
+        for rel in paths:
+            if not rel:
+                continue
+            try:
+                (Path(self.data_dir) / rel).unlink()
+                n += 1
+            except OSError:
+                pass
+        return n
+
+    def forget(self, body: dict) -> dict:
+        """{"ids": [...]} | {"start": ts, "end": ts} | {"all": true}; "preview": true only counts."""
+        from . import diary
+        preview = bool(body.get("preview"))
+        st = self.store
+        with st.lock:
+            st.conn.execute("PRAGMA secure_delete = ON")       # deleted text is overwritten
+            if body.get("all"):
+                screens = st.conn.execute("SELECT COUNT(*) FROM captures").fetchone()[0]
+                if preview:
+                    return {"screens": screens}
+                paths = st.delete_everything()
+                start = end = None
+            else:
+                if isinstance(body.get("ids"), list):
+                    ids = [int(i) for i in body["ids"][:5000]]
+                    start = end = None
+                else:
+                    start, end = float(body["start"]), float(body["end"])
+                    if not end > start:
+                        raise ValueError("end must be after start")
+                    ids = st.captures_between(start, end)
+                if preview:
+                    return {"screens": len(ids)}
+                days = {datetime.fromtimestamp(ts).strftime("%Y-%m-%d") for (ts,) in st.conn.execute(
+                    f"SELECT ts FROM captures WHERE id IN ({','.join('?' * len(ids))})", ids)} if ids else set()
+                paths = st.delete_captures(ids)
+                if start is not None:
+                    st.delete_activity_between(start, end)
+                    d = datetime.fromtimestamp(start).date()
+                    while datetime.combine(d, datetime.min.time()).timestamp() < end:
+                        days.add(d.isoformat())
+                        d += timedelta(days=1)
+                for d in days:                      # day notes written from what's now gone
+                    st.conn.execute("DELETE FROM meta WHERE key = ?", (diary.META + d,))
+                    monday = (datetime.strptime(d, "%Y-%m-%d") - timedelta(
+                        days=datetime.strptime(d, "%Y-%m-%d").weekday())).strftime("%Y-%m-%d")
+                    st.conn.execute("DELETE FROM meta WHERE key = ?", (diary.META + "week:" + monday,))
+                st.conn.commit()
+                screens = len(ids)
+        self._thumbs.clear()
+        files = self._gone_files(paths)
+        if body.get("all"):
+            import shutil
+            for top in {Path(p).parts[0] for p in paths if p and len(Path(p).parts) > 1}:
+                shutil.rmtree(Path(self.data_dir) / top, ignore_errors=True)
+        print(f"[forget] deleted {screens} screens, {files} pictures")
+        return {"deleted": screens, "pictures": files}
+
+    # ---- never record (12-09): apps, title words, websites, folders --------------------------
+    PRIV_KINDS = {"app": "exclude_apps", "title": "exclude_title_words",
+                  "site": "exclude_domains", "folder": "exclude_folders"}
+
+    def privacy(self) -> dict:
+        s = self._settings()
+        since = time.time() - 30 * 86400
+        with self.store.lock:
+            rows = self.store.conn.execute(
+                "SELECT app, COUNT(*) FROM captures WHERE ts >= ? AND app != '' GROUP BY LOWER(app)"
+                " ORDER BY 2 DESC LIMIT 40", (since,)).fetchall()
+        excluded = {a.lower() for a in s.exclude_apps}
+        seen = [{"app": a, "n": n} for a, n in rows
+                if a.lower() not in excluded and not own_window(a, "")][:24]
+        return {"apps": s.exclude_apps, "titles": s.exclude_title_words, "sites": s.exclude_domains,
+                "folders": s.exclude_folders, "seen": seen, "safe_mode": s.safe_mode}
+
+    def _norm_rule(self, kind: str, value: str) -> str:
+        value = str(value or "").strip()[:300]
+        if kind == "site":
+            from .browser import url_to_query
+            value = url_to_query(value).split("/")[0]
+        elif kind == "app" and value and "." not in value:
+            value += ".exe"
+        return value
+
+    def _past(self, kind: str, value: str) -> list[int] | None:
+        st = self.store
+        if kind == "app":
+            return st.captures_of_app(value)
+        if kind == "title":
+            return st.captures_with_title_word(value)
+        return None
+
+    def set_privacy(self, body: dict) -> dict:
+        """{"op": "add"|"remove"|"count", "kind": app|title|site|folder, "value": ..., "purge": bool}"""
+        from .privacy import save_settings
+        kind, op = str(body.get("kind", "")), str(body.get("op", ""))
+        if kind not in self.PRIV_KINDS or op not in ("add", "remove", "count"):
+            raise ValueError("kind / op")
+        value = self._norm_rule(kind, body.get("value"))
+        if not value:
+            raise ValueError("empty")
+        if op == "count":
+            with self.store.lock:
+                ids = self._past(kind, value)
+                if ids is not None:
+                    return {"past": len(ids)}
+                if kind == "site":
+                    n = sum(1 for (d,) in self.store.conn.execute("SELECT domain FROM web_visits")
+                            if (d or "").lower() == value.lower() or (d or "").lower().endswith("." + value.lower()))
+                else:
+                    from .privacy import in_folder
+                    n = sum(1 for (pth,) in self.store.conn.execute("SELECT path FROM file_events")
+                            if in_folder(pth, [value]))
+            return {"past": n}
+        s = self._settings()
+        items = getattr(s, self.PRIV_KINDS[kind])
+        lowered = [x.lower() for x in items]
+        if op == "remove":
+            if value.lower() in lowered:
+                del items[lowered.index(value.lower())]
+        elif value.lower() not in lowered:
+            items.append(value)
+        save_settings(self.data_dir, s)
+        deleted = 0
+        if op == "add" and body.get("purge"):
+            with self.store.lock:
+                self.store.conn.execute("PRAGMA secure_delete = ON")
+                ids = self._past(kind, value)
+                if ids is not None:
+                    paths = self.store.delete_captures(ids)
+                    deleted = len(ids)
+                elif kind == "site":
+                    deleted = self.store.delete_web_by_domains([value])
+                    paths = []
+                else:
+                    deleted = self.store.delete_file_events_under(value)
+                    paths = []
+            self._thumbs.clear()
+            self._gone_files(paths)
+        return {**self.privacy(), "deleted": deleted}
+
+    # ---- delete account (12-09) ------------------------------------------------------------------
+    def delete_account(self, body: dict) -> dict:
+        """Ask our server to delete the account (it cancels a subscription too), then sign out
+        here. "local": also delete everything recorded on this computer."""
+        r = self._relay_post("/v1/account/delete", {"confirm": str(body.get("confirm", ""))[:200]})
+        if r.get("error"):
+            return r
+        self.logout()
+        if body.get("local"):
+            self.forget({"all": True})
+        return {"deleted": True}
 
     def logout(self) -> dict:
         from . import ask
@@ -1095,6 +1260,12 @@ def make_handler(api: Api, token: str, port: int):
                     raise ValueError("expected a JSON object")
                 if url.path.startswith("/api/lock/"):
                     return self._json(self._lock_post(url.path, body))
+                if url.path == "/api/forget":
+                    return self._json(api.forget(body))
+                if url.path == "/api/privacy":
+                    return self._json(api.set_privacy(body))
+                if url.path == "/api/account/delete":
+                    return self._json(api.delete_account(body))
                 if url.path == "/api/ask":
                     return self._json(api.ask(str(body.get("q", "")), str(body.get("c", ""))[:40],
                                               str(body.get("model", ""))[:60],
@@ -1176,6 +1347,8 @@ def make_handler(api: Api, token: str, port: int):
                     except Exception:
                         lang = "en"
                     return self._json({**api.lock.status(), "lang": lang})
+                if url.path == "/api/privacy":
+                    return self._json(api.privacy())
                 if url.path == "/api/search":
                     return self._json(api.search(qs.get("q", [""])[0]))
                 if url.path.startswith("/api/capture/"):

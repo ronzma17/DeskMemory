@@ -225,6 +225,12 @@ def plan_of(user: str, acct: dict | None, now: float | None = None) -> dict:
     return p
 
 
+def gone_key(user: str) -> str:
+    """A deleted account leaves only this: a hash of the address and when. So the free
+    welcome points aren't handed out again, and old sign-ins stop working (12-09)."""
+    return "gone:" + hashlib.sha256(user.strip().lower().encode()).hexdigest()
+
+
 def account(user: str, now: float | None = None) -> dict:
     """The user's account; a NEW one gets the welcome points (12-08; was a 3-day Pro trial).
     Accounts made before keep what they had until it runs out."""
@@ -232,7 +238,7 @@ def account(user: str, now: float | None = None) -> dict:
     acct = u.get_account(user)
     if acct is None:
         now = now or time.time()
-        if "welcome" in plans() and welcome_days() > 0:
+        if "welcome" in plans() and welcome_days() > 0 and not u.get_account(gone_key(user)):
             acct = {"plan": "welcome", "why": "welcome", "until": now + welcome_days() * 86400,
                     "created": now}
         else:
@@ -334,7 +340,21 @@ class Usage:
         return self.db.execute("SELECT COUNT(*) FROM usage WHERE day = ?", (period,)).fetchone()[0]
 
     def count_accounts(self) -> int:
-        return self.db.execute("SELECT COUNT(*) FROM accounts WHERE user NOT LIKE 'code:%'").fetchone()[0]
+        return self.db.execute("SELECT COUNT(*) FROM accounts WHERE user NOT LIKE 'code:%'"
+                               " AND user NOT LIKE 'gone:%' AND user NOT LIKE 'stripe:%'").fetchone()[0]
+
+    def delete_user(self, user: str) -> None:
+        """Delete account (12-09): everything we keep about this user."""
+        with self.lock:
+            for table in ("usage", "tokens", "reports"):
+                self.db.execute(f"DELETE FROM {table} WHERE user = ?", (user,))
+            self.db.execute("DELETE FROM accounts WHERE user IN (?, ?)", (user, "code:" + user))
+            self.db.commit()
+
+    def delete_account(self, key: str) -> None:
+        with self.lock:
+            self.db.execute("DELETE FROM accounts WHERE user = ?", (key,))
+            self.db.commit()
 
     def ratings(self) -> list[int]:
         return [r.get("rating") for r in self.reports("feedback") if isinstance(r.get("rating"), int)]
@@ -435,6 +455,16 @@ class FirestoreUsage:
     def count_accounts(self) -> int:
         n = self.db.collection("accounts").count().get()[0][0].value
         return n                                  # includes "code:" records: a rough count
+
+    def delete_user(self, user: str) -> None:
+        for name in ("usage", "tokens", "reports"):
+            for doc in self.db.collection(name).where("user", "==", user).stream():
+                doc.reference.delete()
+        for key in (user, "code:" + user):
+            self.db.collection("accounts").document(key).delete()
+
+    def delete_account(self, key: str) -> None:
+        self.db.collection("accounts").document(key).delete()
 
     def ratings(self) -> list[int]:
         q = self.db.collection("reports").where("kind", "==", "feedback").select(["rating"]).stream()
@@ -588,6 +618,9 @@ def user_of(authorization: str | None) -> str:
     issued = int(authorization.rsplit(".", 2)[1]) - TOKEN_DAYS * 86400
     if not get_auth().session_ok(user, issued):       # signed in before the password changed
         raise HTTPException(401, "sign in again (your password was changed)")
+    gone = get_usage().get_account(gone_key(user))
+    if gone and issued < gone.get("at", 0):            # signed in before the account was deleted
+        raise HTTPException(401, "this account was deleted")
     return user
 
 
@@ -948,12 +981,12 @@ def _bought(obj: dict) -> str:
     return _plan_cents().get(cents, "pro")
 
 
-def stripe_api(path: str, form: dict) -> dict:
+def stripe_api(path: str, form: dict, method: str = "POST") -> dict:
     """POST to Stripe's API with our secret key (STRIPE_SECRET_KEY, sk_live_... / sk_test_...)."""
     key = env("STRIPE_SECRET_KEY")
     if not key:
         raise HTTPException(503, "payments are not set up yet")
-    req = urllib.request.Request(f"https://api.stripe.com/v1/{path}", method="POST",
+    req = urllib.request.Request(f"https://api.stripe.com/v1/{path}", method=method,
                                  data=urllib.parse.urlencode(form).encode(),
                                  headers={"Authorization": f"Bearer {key}"})
     try:
@@ -1018,6 +1051,35 @@ async def stripe_webhook(request: Request):
     elif kind == "customer.subscription.deleted":
         _set_pro(user, until=now, cancels=False)
     return {"ok": True}
+
+
+@app.post("/v1/account/delete")
+async def delete_account(request: Request, authorization: str | None = Header(None)):
+    """Delete account (12-09). The app asks the user to type their email first. A running
+    subscription is cancelled at Stripe right away, so nothing is charged afterwards.
+    Bought points go too. Kept: only gone_key() (no address in it)."""
+    user = user_of(authorization)
+    body = await _body(request)
+    if str(body.get("confirm", "")).strip().lower() != user.lower():
+        raise HTTPException(400, "type your email address to confirm")
+    u = get_usage()
+    acct = u.get_account(user) or {}
+    now = time.time()
+    sub = acct.get("stripe_sub")
+    if sub and acct.get("until", 0) > now:
+        if not env("STRIPE_SECRET_KEY"):
+            raise HTTPException(503, "can't cancel the subscription right now; try again later")
+        try:
+            stripe_api(f"subscriptions/{urllib.parse.quote(sub)}", {}, method="DELETE")
+        except HTTPException as e:
+            if "404" not in str(e.detail):              # already gone at Stripe: fine
+                raise
+    get_vault().delete(user)
+    u.delete_user(user)
+    if acct.get("stripe_customer"):
+        u.delete_account("stripe:" + acct["stripe_customer"])
+    u.set_account(gone_key(user), {"at": now})        # sign-ins from before (to the second) stop
+    return {"deleted": True}
 
 
 @app.get("/v1/me")

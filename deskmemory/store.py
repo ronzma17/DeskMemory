@@ -638,6 +638,39 @@ class Store:
                 self.conn.execute("DELETE FROM lines WHERE id = ?", (line_id,))
         return paths
 
+    def captures_between(self, start: float, end: float) -> list[int]:
+        return [i for (i,) in self.conn.execute(
+            "SELECT id FROM captures WHERE ts >= ? AND ts < ?", (start, end))]
+
+    def delete_activity_between(self, start: float, end: float) -> int:
+        """File activity and browser history in [start, end) (12-09: "delete these hours")."""
+        n = 0
+        with self.conn:
+            for table, fts in (("file_events", "file_events_fts"), ("web_visits", "web_visits_fts")):
+                rows = self.conn.execute(f"SELECT id, search_text FROM {table} WHERE ts >= ? AND ts < ?",
+                                         (start, end)).fetchall()
+                for row_id, st in rows:
+                    self.conn.execute(f"INSERT INTO {fts} ({fts}, rowid, search_text) VALUES ('delete', ?, ?)",
+                                      (row_id, st))
+                self.conn.execute(f"DELETE FROM {table} WHERE ts >= ? AND ts < ?", (start, end))
+                n += len(rows)
+            n += self.conn.execute("DELETE FROM web_downloads WHERE ts >= ? AND ts < ?", (start, end)).rowcount
+        return n
+
+    def delete_everything(self) -> list[str]:
+        """Every recording (screens, text, files, browser history, day notes, chats).
+        Settings, sign-in and the app's own flags stay. Returns image paths to delete."""
+        paths = [p for (p,) in self.conn.execute("SELECT image_path FROM captures WHERE image_path != ''")]
+        with self.conn:
+            for t in ("capture_lines", "captures", "lines", "file_events", "web_visits",
+                      "web_downloads", "runs", "pauses", "chats"):
+                self.conn.execute(f"DELETE FROM {t}")
+            for fts in ("lines_fts", "file_events_fts", "web_visits_fts"):
+                self.conn.execute(f"INSERT INTO {fts} ({fts}) VALUES ('delete-all')")
+            self.conn.execute("DELETE FROM meta WHERE key LIKE 'diary:%' OR key LIKE 'loops:%'"
+                              " OR key IN ('dismissed-loops', 'loops_checked_at')")
+        return paths
+
     def captures_of_app(self, app: str) -> list[int]:
         return [i for (i,) in self.conn.execute(
             "SELECT id FROM captures WHERE LOWER(app) = LOWER(?)", (app,))]
