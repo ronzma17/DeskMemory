@@ -252,3 +252,20 @@ def test_rating_is_asked_rarely_and_never_again_once_answered(tmp_path, monkeypa
     api.rating_answer({"action": "rated", "rating": 5, "text": "great"})
     assert sent[0]["rating"] == 5 and sent[0]["topic"] == "rating"
     assert api.rating_status(now + 400 * 86400)["due"] is False        # rated: never again
+
+
+def test_preview_states_change_only_what_the_page_sees(data):
+    """12-08: `deskmemory preview pro86` etc. for checking the pages by eye."""
+    d, _ = data
+    api = Api(Store(d / "screenmemory.db", threads=True), d)
+    api.store.set_meta("dev:preview", "free")
+    me = api.me()
+    assert me["preview"] == "free" and me["ai"] is False and me["signed_in"] is True
+    assert api._ai_ok() is False                                    # Today shows the local summary
+    api.store.set_meta("dev:preview", "out")
+    assert api.me()["points_used"] == api.me()["points_limit"] == 9000
+    assert api.billing()["credits"]                                  # buttons enabled in preview
+    api.store.set_meta("dev:preview", "update")
+    assert api.update_check(force=True)["newer"] is True
+    api.store.set_meta("dev:preview", "")
+    assert "preview" not in api.me()

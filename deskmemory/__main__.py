@@ -126,6 +126,11 @@ def main(argv: list[str] | None = None) -> int:
     p_game.add_argument("which", choices=["basket", "soccer", "bowl", "darts", "archery", "paper", "auto"],
                         help="auto = a different one each day (normal)")
 
+    p_prev = sub.add_parser("preview", help="(testing) see the pages as another plan / state would")
+    p_prev.add_argument("state", choices=["free", "welcome", "pro", "pro86", "out", "credits", "cancel", "max",
+                                          "whatsnew", "update", "store", "off"],
+                        help="off = back to your real account")
+
     args = parser.parse_args(argv)
     from .config import migrate_old_name
     moved = migrate_old_name()                 # ScreenMemory -> DeskMemory (12-04), once
@@ -299,6 +304,15 @@ def main(argv: list[str] | None = None) -> int:
                 print("No such id.")
                 return 1
             return show_cmd(cfg, store, args.id, row[1])
+        elif args.cmd == "preview":
+            from .web import PREVIEW_HELP
+            if args.state == "whatsnew":            # "just updated" card: pretend you last saw 0.1.0
+                store.set_meta("ui:seen", "0.1.0")
+            elif args.state == "update":            # a newer version on GitHub: forget the "told" mark
+                store.set_meta("ui:upd_toast", "")
+            store.set_meta("dev:preview", "" if args.state in ("off", "whatsnew") else args.state)
+            print(PREVIEW_HELP.get(args.state, args.state))
+            print("Reopen the DeskMemory window (or press F5 in it) to see it.")
         elif args.cmd == "game":
             store.set_meta("ui:game", "" if args.which == "auto" else args.which)
             store.set_meta("ui:luck", "")          # and take today's stamp off, to win it again
