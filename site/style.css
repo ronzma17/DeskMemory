@@ -125,3 +125,9 @@ footer .wrap > span:first-child { font-family: 'Pixelify Sans', sans-serif; font
 .ver h2 { margin: 0 0 6px; }
 .vdate { font-size: 14px; font-weight: 400; color: var(--muted); margin-left: 6px; }
 .vnew { font-size: 12px; font-weight: 700; color: #fff; background: var(--rose); padding: 2px 8px; border-radius: 999px; vertical-align: 3px; }
+
+/* "Back to home" on the text pages (12-08) */
+.doc .back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 18px; padding: 8px 14px; border: 2px solid var(--ink);
+             border-radius: 999px; color: var(--ink); text-decoration: none; font-weight: 600; font-size: 14px; background: #fff;
+             box-shadow: 3px 3px 0 var(--ink); transition: transform .08s, box-shadow .08s; }
+.doc .back:hover { color: var(--rose); } .doc .back:active { transform: translate(3px, 3px); box-shadow: none; }
