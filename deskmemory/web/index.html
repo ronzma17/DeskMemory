@@ -1247,6 +1247,9 @@ document.addEventListener("click", (e) => {
   if (el && el.showPicker) { try { el.showPicker(); } catch (x) { /* older engine: icon still works */ } }
 });
 function setPage(p) {
+  // a new page starts at the top (12-08: scrolled down on Today, This week opened scrolled too)
+  if (p !== page) for (const el of [document.scrollingElement, document.documentElement, document.body, $("main")])
+    if (el) el.scrollTo ? el.scrollTo({ top: 0, left: 0, behavior: "instant" }) : (el.scrollTop = 0);
   page = p; animNext = true;
   if (!String(p).startsWith("set:")) document.body.classList.remove("setmode");   // any other page: out of settings
   document.body.classList.toggle("wide", p === null && wideNext);   // search / Ask results: room for the picture
