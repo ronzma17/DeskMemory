@@ -347,7 +347,8 @@ class Bridge:
             scale = (ctypes.windll.user32.GetDpiForWindow(hwnd) or 96) / 96
             l, t, r, b = work_area(hwnd)
             x0, y0, x1, y1 = win32gui.GetWindowRect(hwnd)
-            tw, th = min(round(w * scale), r - l), min(round(h * scale), b - t)
+            from .display import fit
+            tw, th = fit((round(w * scale), round(h * scale)), (r - l, b - t), round(24 * scale))
 
             def place(cw: int, ch: int) -> None:
                 win32gui.SetWindowPos(hwnd, 0, l + (r - l - cw) // 2, t + (b - t - ch) // 2,
@@ -390,10 +391,13 @@ def run_window(url: str, data_dir: Path) -> int:
     try:
         frameless = sys.platform == "win32" and os.environ.get("DESKMEMORY_FRAME") != "1"
         bridge = Bridge(url, frameless)
-        w, h = start_size(data_dir)
+        from .display import fit, logical_work_area
+        area = logical_work_area()
+        w, h = fit(start_size(data_dir), area)     # 12-08: a 1080p laptop at 150% is only 672 tall
         set_app_id()
         bridge._window = webview.create_window(
-            TITLE, url, width=w, height=h, min_size=MIN_SIZE,
+            TITLE, url, width=w, height=h,
+            min_size=fit(MIN_SIZE, area),
             text_select=True,          # people copy booking numbers
             frameless=frameless, easy_drag=False, shadow=True,   # our own top bar (12-08)
             background_color="#F6F3EC", js_api=bridge)

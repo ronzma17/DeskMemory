@@ -161,13 +161,22 @@ def animations_on() -> bool:
 
 def tray_size() -> int:
     """The size Windows draws tray icons at: 16 at 100% scaling, 20 at 125%, 24 at 150%,
-    32 at 200%. Asks for the real screen scaling (GetDpiForSystem), because a program
-    that hasn't told Windows it is "DPI aware" is always told 16."""
+    32 at 200%. Asks the main screen's CURRENT scaling (the tray is on it), so a change in
+    Settings > Display shows up without signing out; GetDpiForSystem only changes then."""
     try:
         import ctypes
+        from ctypes import wintypes
         u = ctypes.windll.user32
+        dpi = 0
         try:
-            return int(u.GetSystemMetricsForDpi(49, u.GetDpiForSystem())) or 16   # SM_CXSMICON
+            mon = u.MonitorFromPoint(wintypes.POINT(0, 0), 1)            # the main screen
+            x, y = ctypes.c_uint(), ctypes.c_uint()
+            if ctypes.windll.shcore.GetDpiForMonitor(mon, 0, ctypes.byref(x), ctypes.byref(y)) == 0:
+                dpi = x.value
+        except Exception:
+            pass
+        try:
+            return int(u.GetSystemMetricsForDpi(49, dpi or u.GetDpiForSystem())) or 16   # SM_CXSMICON
         except AttributeError:                       # Windows older than 10 (1607)
             return int(u.GetSystemMetrics(49)) or 16
     except Exception:

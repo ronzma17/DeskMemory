@@ -144,3 +144,12 @@ def test_own_title_bar_asks_windows_to_move_and_resize(monkeypatch):
     assert placed[-1][2:] == (1200, 820) and b._normal is None
     assert b.toggle_max() is True and b.toggle_max() is False and placed[-1] == (100, 50, 1200, 820)
     assert b.frame()["frameless"] is True                      # never a frameless window without buttons
+
+
+def test_window_fits_small_and_scaled_screens():
+    from deskmemory.display import fit
+    assert fit((1200, 820), (1280, 672)) == (1200, 648)      # 1080p laptop at 150%
+    assert fit((1200, 820), (1366, 728)) == (1200, 704)      # 1366 x 768 laptop
+    assert fit((460, 780), (1280, 672)) == (460, 648)        # the sign-in window too
+    assert fit((1200, 820), (2560, 1392)) == (1200, 820)     # big screen: unchanged
+    assert fit((1200, 820), (0, 0)) == (1200, 820)           # screen unknown: unchanged
