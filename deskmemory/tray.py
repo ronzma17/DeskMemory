@@ -255,6 +255,8 @@ def first_tray(data_dir: Path):
 def run_tray(cfg: Config) -> int:
     import pystray
 
+    from .display import make_dpi_aware
+    make_dpi_aware()        # before ANY window (the tray icon is one): real pixels, see display.py
     from .recorder import Control, record
 
     log_path = cfg.data_dir / "deskmemory.log"
@@ -284,7 +286,7 @@ def run_tray(cfg: Config) -> int:
     def safe_now() -> bool:
         return load_settings(cfg.data_dir).safe_mode
 
-    shown: list = [None]     # the state the icon shows now
+    shown: list = [None, 0]  # the state the icon shows now, and at what size
 
     def refresh(icon) -> None:
         safe = safe_now()
@@ -292,6 +294,10 @@ def run_tray(cfg: Config) -> int:
         if st != shown[0]:
             show_state(icon, shown[0], st)
             shown[0] = st
+            shown[1] = brainicon_size()
+        elif brainicon_size() != shown[1]:      # scaling changed in Settings: redraw at the new size
+            shown[1] = brainicon_size()
+            icon.icon = make_icon(st, shown[1])
         mode = "safe mode" if safe else "normal mode"
         title = ("DeskMemory: " + (error[0] if error else
                  f"{control.status} ({mode}), {control.kept} kept this session"))

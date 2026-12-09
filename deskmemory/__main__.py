@@ -24,7 +24,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_rec = sub.add_parser("record", help="start capturing the screen")
     p_rec.add_argument("--interval", type=float, help="seconds between screenshots")
-    p_rec.add_argument("--monitor", type=int, help="1 = primary, 0 = all monitors")
+    p_rec.add_argument("--monitor", type=int, help="-1 = the screen you are working on (default), 1 = primary, 2 = second, 0 = all")
     p_rec.add_argument("--minutes", type=float, help="stop after N minutes")
 
     p_search = sub.add_parser("search", help="full-text search")
@@ -173,6 +173,8 @@ def main(argv: list[str] | None = None) -> int:
         return backup_cmd(cfg, args)  # these must NOT open (and so create) the database first
 
     if args.cmd == "record":
+        from .display import make_dpi_aware
+        make_dpi_aware()
         from .recorder import record  # imported here: needs Windows-only packages
         if args.interval:
             cfg.interval_sec = args.interval
