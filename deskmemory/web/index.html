@@ -195,6 +195,9 @@
   .dangerzone h2 { color: #C42B1C; }
   .modal.top { z-index: 86; }
   .signtip { display: block; text-align: left; margin-top: 10px; font-size: 12.5px; line-height: 1.5; white-space: normal; }
+  .lgbig { width: 100%; justify-content: center; padding: 12px 16px; font-size: 16px; }
+  .lgskip { border: 0; background: none; padding: 4px 0; font: inherit; font-size: 12px; color: var(--muted); cursor: pointer; opacity: .8; }
+  .lgskip:hover { text-decoration: underline; opacity: 1; }
   .alfree { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: #C2410C14; color: #C2410C; }
   .almode { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 12px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 10px; }
   .tagx { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--line); color: var(--muted); margin-left: 4px; }
@@ -1159,14 +1162,14 @@ const I18N = {
     lang: "Language", langNote: "The page, and the summaries the AI writes from now on.",
     setPriv: "Privacy", setData: "Delete records", setAbout: "About",
     pvT: "Never record", pvNote: "Anything on these lists is skipped from now on, whether safe mode is on or not.", pvApps: "Apps", pvAppsNote: "While one of these is in front, nothing is captured.", pvTitles: "Window titles containing", pvTitlesNote: "For example a bank's name, a project, a person.", pvSites: "Websites", pvSitesNote: "Not taken from your browser history (sub-domains too).", pvFolders: "Folders", pvFoldersNote: "File activity inside these folders is ignored.", pvAdd: "Add", pvNone: "Nothing yet.", pvSeen: "Used recently. Click one to add it:", pvPhApp: "e.g. WeChat.exe", pvPhTitle: "e.g. Bank of America", pvPhSite: "e.g. chase.com", pvPhFolder: "e.g. D:\\Private", pvPast: "{0} things recorded before match this. Delete them too?", pvPastYes: "Delete them", pvPastNo: "Keep them", pvAdded: "Added. From now on it isn't recorded.", pvAddedDel: "Added, and {0} things recorded before were deleted.", pvRemove: "Remove", pvBuiltIn: "Always skipped: the Windows lock screen. With safe mode on, also private browser windows and password managers.",
-    dlT: "Delete records", dlNote: "Deleted for good: the screenshots, the text read from them, file and browser activity in that time, and the day summaries written from them.", dlQuick: "Recent", dl15: "Last 15 minutes", dl1h: "Last hour", dl24h: "Last 24 hours", dlToday: "Today", dl7d: "Last 7 days", dlHours: "A stretch of time", dlDays: "Whole days", dlFrom: "From", dlTo: "to", dlGo: "Delete…", dlAll: "Delete everything", dlAllNote: "Every recording on this computer. Your settings and account stay.", dlConfirmT: "Delete {0} screens?", dlConfirm: "Screenshots, their text, and file and browser activity from that time. This can't be undone.", dlNone: "Nothing was recorded in that time.", dlDone: "Deleted {0} screens.", dlType: "Type {0} to confirm", dlWord: "DELETE", dlOther: "Also: delete one screenshot while viewing it, or several at once in the Gallery (Select).", dlBadRange: "Pick a start and an end (the end after the start).",
+    dlT: "Delete records", dlNote: "Deleted for good: the screenshots, the text read from them, file and browser activity in that time, and the day summaries written from them.", dlQuick: "Recent", dl15: "Last 15 minutes", dl1h: "Last hour", dl24h: "Last 24 hours", dlToday: "Today", dl7d: "Last 7 days", dlHours: "A stretch of time", dlDays: "Whole days", dlFrom: "From", dlTo: "to", dlGo: "Delete…", dlAll: "Delete everything", dlAllNote: "Every recording on this computer. Your settings and account stay.", dlConfirmT: "Delete {0} screens?", dlConfirm: "Screenshots, their text, and file and browser activity from that time. This can't be undone.", dlNone: "Nothing was recorded in that time.", dlDone: "Deleted {0} screens.", dlType: "Type “{0}” to confirm", dlWord: "DELETE", dlOther: "Also: delete one screenshot while viewing it, or several at once in the Gallery (Select).", dlBadRange: "Pick a start and an end (the end after the start).",
     vDel: "Delete", vDelSure: "Delete for good?", gSelect: "Select", gSelN: "{0} selected", gSelHour: "Select this hour", gSelAll: "Select all", gDelSel: "Delete",
     adT: "Delete account", adNote: "Deletes your DeskMemory account on our server: your plan, points (bought ones too) and the stored backup key. A running subscription is cancelled right away. Your memory on this computer stays unless you tick the box.", adLocal: "Also delete everything recorded on this computer", adType: "Type your email to confirm", adGo: "Delete my account", adDone: "Your account is deleted.", adOpen: "Delete account…", adBad: "That isn't your email address.",
     abT: "About DeskMemory", abVer: "Version {0}", abWhat: "DeskMemory remembers what was on your screen so you can find it again. Everything stays on this computer, encrypted. Only what you ask the AI is sent, with sensitive details removed first.", abData: "Where your memory is kept", abOpen: "Open folder", abSince: "Recording since", abKeys: "Keyboard shortcuts", abShow: "Show",
     fontT: "Text size", fontS: "Small", fontM: "Standard", fontL: "Large", fontXL: "Extra large",
     skT: "Keyboard shortcuts", skK: "Go anywhere, search, or do something", skSlash: "Search your memory", skPages: "Today · This week · Timeline · Gallery · Chats", skSet: "Settings", skEsc: "Close a window or the screenshot", skArrows: "Previous / next screenshot", skT2: "Show the screenshot's text", skDel: "Delete the screenshot you're viewing", skHelp: "This list",
     pkPh: "Type a page, a setting, or something to search for…", pkSearch: "Search memory for “{0}”", pkAsk: "Ask AI “{0}”", pkGo: "Go to", pkDo: "Do", pkNone: "Nothing matches.", pkDark: "Switch to dark mode", pkLight: "Switch to light mode", pkSafeOn: "Turn on safe mode", pkSafeOff: "Turn off safe mode", pkPause: "Pause recording", pkResume: "Resume recording", pkNew: "New chat", pkHint: "↑↓ to choose · Enter to open · Esc to close",
-    cdT: "Delete {0} screens for good?", cdPin: "Your PIN or password", cdHello: "When you press Delete, Windows asks you to confirm it's you (PIN, fingerprint or face).", cdWord: "I confirm", cdWait: "Checking it's you…", cdCancel: "Not confirmed, nothing was deleted.",
+    cdT: "Delete {0} screens for good?", cdT1: "Delete this screen for good?", lgWhy: "Sign in first, then set a PIN only you can change: nobody at your computer can delete your records then.", lgGo: "Sign in (recommended)", lgSkip: "Continue without signing in", cdPin: "Your PIN or password", cdHello: "When you press Delete, Windows asks you to confirm it's you (PIN, fingerprint or face).", cdWord: "I confirm", cdWait: "Checking it's you…", cdCancel: "Not confirmed, nothing was deleted.",
     pickN: "{0} selected", pickNone: "Select none", pickDone: "Done", pickHint: "Click, or hold and drag across, to select. Shift+click selects everything in between. 🔍 opens it to look closer.", vPickOn: "☑ Selected", vPickOff: "☐ Select", peek: "Look closer",
     chMenu: "More", chRename: "Rename", chCopy: "Copy as text", chSave: "Save as a file", chDelT: "Delete “{0}”?", chDelNote: "Only this chat is deleted. Your memory isn't touched.", chCopied: "Copied.", chSaved: "Saved to {0}", chYou: "You",
     helloGo: "Better signed in: if you forget the PIN and Windows Hello isn't working (say, a new computer or a broken fingerprint reader), a code to your email still gets you back in. Sign in →", cdFreeGo: "Sign in to set a PIN that really protects your memory →", cdFree: "You're not signed in and this computer has no Windows Hello, so anyone could reset a PIN: it wouldn't protect anything. Typing the words is enough here.", alFree: "You're not signed in and this computer has no Windows Hello: anyone at it could reset the PIN. For real protection, sign in, or add a PIN in Windows Settings > Accounts > Sign-in options.",
@@ -1246,7 +1249,7 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Free keeps recordi
     fontT: "文字大小", fontS: "小", fontM: "标准", fontL: "大", fontXL: "特大",
     skT: "快捷键", skK: "快速跳转、搜索、执行操作", skSlash: "搜索记忆", skPages: "今天 · 这周 · 时间线 · 截图库 · 对话", skSet: "设置", skEsc: "关闭弹窗或截图", skArrows: "上一张 / 下一张截图", skT2: "显示截图里的文字", skDel: "删除正在看的截图", skHelp: "显示这个列表",
     pkPh: "输入页面、设置，或者要搜索的内容…", pkSearch: "在记忆里搜索「{0}」", pkAsk: "问 AI「{0}」", pkGo: "前往", pkDo: "操作", pkNone: "没有匹配的。", pkDark: "切换到深色", pkLight: "切换到浅色", pkSafeOn: "打开安全模式", pkSafeOff: "关闭安全模式", pkPause: "暂停记录", pkResume: "继续记录", pkNew: "新对话", pkHint: "↑↓ 选择 · Enter 打开 · Esc 关闭",
-    cdT: "永久删除 {0} 个屏幕记录？", cdPin: "输入 PIN 或密码", cdHello: "点「删除」后，Windows 会请你验证是本人（PIN、指纹或面部）。", cdWord: "我确认", cdWait: "正在验证…", cdCancel: "没有通过验证，什么都没删。",
+    cdT: "永久删除 {0} 个屏幕记录？", cdT1: "永久删除这个屏幕记录？", lgWhy: "先登录，再设一个只有你能改的 PIN，别人坐到你电脑前也删不了你的记录。", lgGo: "登录（推荐）", lgSkip: "不登录，继续删除", cdPin: "输入 PIN 或密码", cdHello: "点「删除」后，Windows 会请你验证是本人（PIN、指纹或面部）。", cdWord: "我确认", cdWait: "正在验证…", cdCancel: "没有通过验证，什么都没删。",
     pickN: "已选 {0} 项", pickNone: "全不选", pickDone: "完成", pickHint: "点一下或按住拖过去就能多选，Shift+点击选中中间所有的，🔍 可以点开仔细看。", vPickOn: "☑ 已选中", vPickOff: "☐ 选中", peek: "点开仔细看",
     chMenu: "更多", chRename: "改名", chCopy: "复制全部文字", chSave: "保存为文件", chDelT: "删除「{0}」？", chDelNote: "只删除这段对话，不影响你的记忆。", chCopied: "已复制。", chSaved: "已保存到 {0}", chYou: "我",
     helloGo: "建议也登录一下：万一忘了 PIN，Windows Hello 又用不了（比如换了电脑、指纹坏了），还能用邮箱验证码找回。去登录 →", cdFreeGo: "登录后就能设一个真正有用的 PIN，保护你的记忆 →", cdFree: "你没有登录，这台电脑也没有 Windows Hello，PIN 谁都能重置，起不到保护作用，所以这里输入确认就能删。", alFree: "你没有登录，这台电脑也没有 Windows Hello：忘了 PIN 可以直接重置，别人也一样能重置。想真正锁住，请登录，或者在 Windows 设置 > 账户 > 登录选项 里加一个开机 PIN。",
@@ -1326,7 +1329,7 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "免费版的录制、�
     fontT: "文字大小", fontS: "小", fontM: "標準", fontL: "大", fontXL: "特大",
     skT: "快速鍵", skK: "快速跳轉、搜尋、執行操作", skSlash: "搜尋記憶", skPages: "今天 · 這週 · 時間線 · 截圖庫 · 對話", skSet: "設定", skEsc: "關閉視窗或截圖", skArrows: "上一張 / 下一張截圖", skT2: "顯示截圖裡的文字", skDel: "刪除正在看的截圖", skHelp: "顯示這個列表",
     pkPh: "輸入頁面、設定，或者要搜尋的內容…", pkSearch: "在記憶裡搜尋「{0}」", pkAsk: "問 AI「{0}」", pkGo: "前往", pkDo: "操作", pkNone: "沒有符合的。", pkDark: "切換到深色", pkLight: "切換到淺色", pkSafeOn: "開啟安全模式", pkSafeOff: "關閉安全模式", pkPause: "暫停記錄", pkResume: "繼續記錄", pkNew: "新對話", pkHint: "↑↓ 選擇 · Enter 開啟 · Esc 關閉",
-    cdT: "永久刪除 {0} 個螢幕記錄？", cdPin: "輸入 PIN 或密碼", cdHello: "按「刪除」後，Windows 會請你驗證是本人（PIN、指紋或臉部）。", cdWord: "我確認", cdWait: "正在驗證…", cdCancel: "沒有通過驗證，什麼都沒刪。",
+    cdT: "永久刪除 {0} 個螢幕記錄？", cdT1: "永久刪除這個螢幕記錄？", lgWhy: "先登入，再設一個只有你能改的 PIN，別人坐到你電腦前也刪不了你的記錄。", lgGo: "登入（推薦）", lgSkip: "不登入，繼續刪除", cdPin: "輸入 PIN 或密碼", cdHello: "按「刪除」後，Windows 會請你驗證是本人（PIN、指紋或臉部）。", cdWord: "我確認", cdWait: "正在驗證…", cdCancel: "沒有通過驗證，什麼都沒刪。",
     pickN: "已選 {0} 項", pickNone: "全不選", pickDone: "完成", pickHint: "點一下或按住拖過去就能多選，Shift+點擊選取中間所有的，🔍 可以點開仔細看。", vPickOn: "☑ 已選取", vPickOff: "☐ 選取", peek: "點開仔細看",
     chMenu: "更多", chRename: "改名", chCopy: "複製全部文字", chSave: "儲存為檔案", chDelT: "刪除「{0}」？", chDelNote: "只刪除這段對話，不影響你的記憶。", chCopied: "已複製。", chSaved: "已儲存到 {0}", chYou: "我",
     helloGo: "建議也登入一下：萬一忘了 PIN，Windows Hello 又用不了（比如換了電腦、指紋壞了），還能用電子郵件驗證碼找回。去登入 →", cdFreeGo: "登入後就能設一個真正有用的 PIN，保護你的記憶 →", cdFree: "你沒有登入，這台電腦也沒有 Windows Hello，PIN 誰都能重設，起不到保護作用，所以這裡輸入確認就能刪。", alFree: "你沒有登入，這台電腦也沒有 Windows Hello：忘了 PIN 可以直接重設，別人也一樣能重設。想真正鎖住，請登入，或者在 Windows 設定 > 帳戶 > 登入選項 裡加一個開機 PIN。",
@@ -1917,7 +1920,9 @@ function newcomerCard(f) {
 // ---- gallery: just the screenshots. Pick a day (only days with pictures), an hour, an app ----
 const gal = { day: null, hour: null, app: "" };
 async function showGallery(d) {
-  const r = await api(`/api/gallery${d ? "?d=" + d : ""}`);
+  let r = await api(`/api/gallery${d ? "?d=" + d : ""}`);
+  // nothing yet today (or this is a new day): show the last day that has screenshots instead
+  if (!d && !r.shots.length && r.days.length) r = await api(`/api/gallery?d=${r.days[r.days.length - 1]}`);
   if (r.day !== gal.day) { gal.hour = null; gal.app = ""; }
   gal.day = r.day; gal.data = r;
   renderGallery();
@@ -3638,7 +3643,19 @@ async function confirmDelete(n) {
   return new Promise((done) => {
     $("modal").classList.add("on", "top");
     const end = (v) => { $("modal").classList.remove("on", "top"); done(v); };
-    const title = `<h1 style="font-size:19px;margin:0 0 8px">${esc(t("cdT", n.toLocaleString()))}</h1>`;
+    const title = `<h1 style="font-size:19px;margin:0 0 8px">${esc(n === 1 ? t("cdT1") : t("cdT", n.toLocaleString()))}</h1>`;
+    // not signed in: first a big "Sign in", and only a quiet line to go on without (12-09)
+    const signFirst = (then) => {
+      $("modalBody").innerHTML = title + `<p class="meta" style="margin:0 0 16px">${esc(t("lgWhy"))}</p>
+        <button class="btn dark lgbig" id="lgGo">${t("lgGo")}</button>
+        <div class="row" style="justify-content:space-between;align-items:center;margin-top:14px">
+          <button type="button" class="lgskip" id="lgSkip">${t("lgSkip")}</button>
+          <button class="btn" id="cdNo">${t("cancel")}</button></div>`;
+      $("lgGo").onclick = () => { end(null); stopPicking(); closeViewer(); openSignIn(); };
+      $("lgSkip").onclick = then;
+      $("cdNo").onclick = () => end(null);
+      $("lgGo").focus();
+    };
     const needPin = async () => {             // no PIN yet: set one here first, then carry on
       $("modalBody").innerHTML = title + `<p class="meta" style="margin:0 0 12px">${esc(t("cdNeedPin"))}</p>
         <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" id="cdNo">${t("cancel")}</button>
@@ -3656,8 +3673,7 @@ async function confirmDelete(n) {
     const ask = (free) => {
       $("modalBody").innerHTML = `<form id="cdForm">${title}
         <p class="meta" style="margin:0">${esc(t("dlConfirm"))}</p>
-        ${free ? `<p class="small" style="margin:10px 0 0;color:var(--muted)">${esc(t("cdFree"))}</p>
-          <button type="button" class="auth-link" id="cdSignIn" style="margin-top:6px;font-size:13px">${esc(t("cdFreeGo"))}</button>` : field("cdPin", t("cdPin"), "password")}
+        ${free ? `<p class="small" style="margin:10px 0 0;color:var(--muted)">${esc(t("cdFree"))}</p>` : field("cdPin", t("cdPin"), "password")}
         ${field("cdWord", t("dlType", word), "text")}
         <div id="cdTip"></div>
         <div class="small" id="cdMsg" style="min-height:1.3em;margin:8px 0;color:var(--err,#C0392B)" role="status"></div>
@@ -3683,7 +3699,10 @@ async function confirmDelete(n) {
       $("cdTip").innerHTML = `<button type="button" class="auth-link signtip" id="cdHelloGo">${esc(t("helloGo"))}</button>`;
       $("cdHelloGo").onclick = () => { end(null); stopPicking(); closeViewer(); openSignIn(); }; } };
     if (L.has_pin) { ask(false); api("/api/pin/who").then(tip).catch(() => {}); return; }
-    api("/api/pin/who").then(W => W && W.free ? ask(true) : needPin()).catch(() => needPin());
+    api("/api/pin/who").then(W => {
+      const next = W && W.free ? () => ask(true) : needPin;
+      W && !W.email ? signFirst(next) : next();
+    }).catch(() => needPin());
   });
 }
 // delete screens: {ids} | {ranges} | {start, end} | {all}; counts first, then asks who you are
