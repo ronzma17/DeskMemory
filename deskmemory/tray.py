@@ -288,9 +288,20 @@ def run_tray(cfg: Config) -> int:
         return load_settings(cfg.data_dir).safe_mode
 
     shown: list = [None, 0]  # the state the icon shows now, and at what size
+    in_menu: list = [None]   # (safe mode, paused) as the right-click menu last showed them
 
     def refresh(icon) -> None:
         safe = safe_now()
+        # Windows builds the menu once and keeps it: the tick next to "Safe mode" (and
+        # "Pause" / "Resume") didn't follow a change made in the app (12-09). Rebuild it when
+        # either changed, from anywhere: the app, this menu, or `safe on` in a terminal.
+        now = (safe, control.paused.is_set())
+        if now != in_menu[0]:
+            in_menu[0] = now
+            try:
+                icon.update_menu()
+            except Exception:
+                pass
         st = state_of(control, safe, error[0] if error else None)
         if st != shown[0]:
             show_state(icon, shown[0], st)
