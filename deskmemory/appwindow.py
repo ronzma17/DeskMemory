@@ -136,6 +136,42 @@ WM_NCLBUTTONDOWN, HTCAPTION = 0x00A1, 2
 HIT = {"l": 10, "r": 11, "t": 12, "tl": 13, "tr": 14, "b": 15, "bl": 16, "br": 17}
 
 
+# ---- talking to our own window from another thread (12-08 freeze fix) ----------------------
+# The page's calls (drag, maximize, frame...) run on pywebview's helper threads, not on the
+# window's own thread. Changing a window from another thread makes Windows SEND the window
+# a message and wait for the answer. pywin32 (win32gui.*) keeps Python's GIL while it waits;
+# if the window's thread needs Python to answer (pywebview handles resizes in Python), the
+# two wait for each other forever: the whole app froze, before the page could even draw the
+# minimize / maximize / close buttons. ctypes lets go of the GIL during the call, so the
+# window's thread can run its Python, answer, and we carry on.
+
+def _user32():
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.windll.user32
+    u.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+                               ctypes.c_int, ctypes.c_int, wintypes.UINT]
+    u.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    u.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
+    u.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+    u.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+    u.SetWindowLongPtrW.restype = ctypes.c_ssize_t
+    return u
+
+
+def set_pos(hwnd: int, x: int, y: int, w: int, h: int, flags: int) -> None:
+    """SetWindowPos without holding the GIL (see above)."""
+    _user32().SetWindowPos(hwnd, None, int(x), int(y), int(w), int(h), flags)
+
+
+def window_text(hwnd: int) -> str:
+    """GetWindowText without holding the GIL: for one of OUR windows it asks that window."""
+    import ctypes
+    buf = ctypes.create_unicode_buffer(256)
+    _user32().GetWindowTextW(hwnd, buf, 256)
+    return buf.value
+
+
 def find_window(pid: int, title: str = TITLE) -> int:
     """The top-level window of this process with our title (0 = not found)."""
     try:
@@ -146,8 +182,8 @@ def find_window(pid: int, title: str = TITLE) -> int:
     found: list[int] = []
 
     def check(hwnd, _) -> bool:
-        if (win32gui.GetWindowText(hwnd) == title
-                and win32process.GetWindowThreadProcessId(hwnd)[1] == pid):
+        if (win32process.GetWindowThreadProcessId(hwnd)[1] == pid    # ours first: then the
+                and window_text(hwnd) == title):                       # title, GIL-free
             found.append(hwnd)
         return True
     win32gui.EnumWindows(check, None)
@@ -188,22 +224,37 @@ class Bridge:
 
     def _fix_style(self) -> None:
         """A window without a frame still needs: click the taskbar button to minimize it,
-        the minimize animation, and rounded corners on Windows 11."""
+        the minimize animation, and rounded corners on Windows 11.
+        Done ON the window's own thread (BeginInvoke: we don't wait for it), so no thread
+        ever waits for another here. This was the call that froze the app at start-up."""
         hwnd = self._hw()
         if not hwnd:
             return
-        try:
-            import ctypes
 
-            import win32con
-            import win32gui
-            style = win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE)
-            win32gui.SetWindowLong(hwnd, win32con.GWL_STYLE,
-                                   style | win32con.WS_MINIMIZEBOX | win32con.WS_SYSMENU)
-            pref = ctypes.c_int(2)                     # DWMWCP_ROUND; ignored before Windows 11
-            ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(pref), 4)
+        def go() -> None:
+            try:
+                import ctypes
+                u = _user32()
+                GWL_STYLE, WS_MINIMIZEBOX, WS_SYSMENU = -16, 0x00020000, 0x00080000
+                u.SetWindowLongPtrW(hwnd, GWL_STYLE, u.GetWindowLongPtrW(hwnd, GWL_STYLE) | WS_MINIMIZEBOX | WS_SYSMENU)
+                pref = ctypes.c_int(2)                 # DWMWCP_ROUND; ignored before Windows 11
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(pref), 4)
+            except Exception:
+                pass
+        if not self._on_ui_thread(go):
+            go()                                       # no pywebview form: ctypes is GIL-free anyway
+
+    def _on_ui_thread(self, fn) -> bool:
+        """Run fn on the window's own thread, without waiting. False = couldn't."""
+        form = getattr(self._window, "native", None)
+        if form is None:
+            return False
+        try:
+            from System import Func, Type          # pythonnet, which pywebview uses on Windows
+            form.BeginInvoke(Func[Type](fn))       # same as _press: Begin = don't wait
+            return True
         except Exception:
-            pass
+            return False
 
     def drag(self) -> None:
         """Mouse pressed on the top bar: Windows moves the window until it is let go."""
@@ -217,7 +268,7 @@ class Bridge:
             l, t, r, _ = win32gui.GetWindowRect(hwnd)
             w, h = self._normal[2] - self._normal[0], self._normal[3] - self._normal[1]
             nx = int(x - w * (x - l) / max(1, r - l))
-            win32gui.SetWindowPos(hwnd, 0, nx, t, w, h, 0x0014)   # NOZORDER | NOACTIVATE
+            set_pos(hwnd, nx, t, w, h, 0x0014)                    # NOZORDER | NOACTIVATE
             self._normal = None
             self._tell_page()
         if not self._press(hwnd, HTCAPTION):
@@ -271,7 +322,7 @@ class Bridge:
         else:
             l, t, r, b = self._normal
             self._normal = None
-        win32gui.SetWindowPos(hwnd, 0, l, t, r - l, b - t, 0x0004)   # NOZORDER
+        set_pos(hwnd, l, t, r - l, b - t, 0x0004)                    # NOZORDER
         return self._normal is not None
 
     def close(self) -> None:
@@ -351,7 +402,7 @@ class Bridge:
             tw, th = fit((round(w * scale), round(h * scale)), (r - l, b - t), round(24 * scale))
 
             def place(cw: int, ch: int) -> None:
-                win32gui.SetWindowPos(hwnd, 0, l + (r - l - cw) // 2, t + (b - t - ch) // 2,
+                set_pos(hwnd, l + (r - l - cw) // 2, t + (b - t - ch) // 2,
                                       cw, ch, 0x0014)            # NOZORDER | NOACTIVATE
             place.start = (x1 - x0, y1 - y0, tw, th)
             return place

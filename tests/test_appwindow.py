@@ -127,8 +127,8 @@ def test_own_title_bar_asks_windows_to_move_and_resize(monkeypatch):
         PostMessage=lambda h, m, w, l: posted.append((h, m, w)), GetCursorPos=lambda: (500, 10),
         MonitorFromWindow=lambda h, f: 1, GetMonitorInfo=lambda m: {"Work": (0, 0, 1920, 1040)}))
     monkeypatch.setitem(sys.modules, "win32gui", types.SimpleNamespace(
-        GetWindowRect=lambda h: (100, 50, 1300, 870),
-        SetWindowPos=lambda h, z, x, y, w, ht, f: placed.append((x, y, w, ht))))
+        GetWindowRect=lambda h: (100, 50, 1300, 870)))
+    monkeypatch.setattr(appwindow, "set_pos", lambda h, x, y, w, ht, f: placed.append((x, y, w, ht)))
     b = appwindow.Bridge("http://127.0.0.1:1/", frameless=True)
     b._hwnd = 42
     b.drag()
@@ -153,3 +153,14 @@ def test_window_fits_small_and_scaled_screens():
     assert fit((460, 780), (1280, 672)) == (460, 648)        # the sign-in window too
     assert fit((1200, 820), (2560, 1392)) == (1200, 820)     # big screen: unchanged
     assert fit((1200, 820), (0, 0)) == (1200, 820)           # screen unknown: unchanged
+
+
+def test_window_changes_never_hold_python_while_waiting():
+    # 12-08 freeze: win32gui.SetWindowLong from the page's thread kept the GIL while the
+    # window's thread needed it. Window-changing calls on our own window go through ctypes
+    # (GIL let go) or BeginInvoke (no waiting) now.
+    import inspect
+    src = inspect.getsource(appwindow.Bridge)
+    for bad in ("win32gui.SetWindowLong", "win32gui.SetWindowPos", "win32gui.GetWindowText"):
+        assert bad not in src
+    assert "win32gui.GetWindowText" not in inspect.getsource(appwindow.find_window)
