@@ -46,14 +46,30 @@ def grab(monitor_index: int = 1) -> Image.Image:
         return Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
 
 
-def grab_screen(monitor_index: int = 1) -> tuple[Image.Image, int, int]:
+FOLLOW = -1    # "the screen the window in front is on" (the default since 12-08)
+
+
+def pick_monitor(monitor_index: int, monitors: list[dict]) -> int:
+    """FOLLOW -> the screen of the window in front. A screen number that no longer
+    exists (the second monitor was unplugged) -> the main screen, instead of failing
+    every 5 seconds."""
+    if monitor_index == FOLLOW:
+        from .display import front_window_center, monitor_for
+        c = front_window_center()
+        return monitor_for(c, monitors) if c else 1
+    return monitor_index if 0 <= monitor_index < len(monitors) else 1
+
+
+def grab_screen(monitor_index: int = FOLLOW) -> tuple[Image.Image, int, int]:
     """Screenshot + the monitor's top-left corner on the desktop.
 
     Window positions from Windows are in desktop coordinates; with two screens
     the primary one may not start at (0, 0), so we need the offset to line them up.
+    With two screens it photographs the one you are working on (12-08: before, always
+    the main one, so a window on screen 2 was saved with a picture of screen 1).
     """
     with new_mss() as sct:
-        monitor = sct.monitors[monitor_index]
+        monitor = sct.monitors[pick_monitor(monitor_index, sct.monitors)]
         raw = sct.grab(monitor)
         img = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
         return img, monitor["left"], monitor["top"]

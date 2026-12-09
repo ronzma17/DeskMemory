@@ -63,7 +63,7 @@ def migrate_old_name() -> str:
 class Config:
     data_dir: Path = field(default_factory=default_data_dir)
     interval_sec: float = 5.0      # how often to take a screenshot
-    monitor: int = 1               # mss numbering: 1 = primary, 0 = all monitors combined
+    monitor: int = -1              # -1 = the screen the window in front is on; mss numbering: 1 = primary, 0 = all
     hash_size: int = 16            # dHash grid size; 16 -> 256-bit hash (8 is too coarse for text)
     hash_threshold: int = 6        # max Hamming distance still treated as "unchanged"
     # Measured 2026-11-06 (tools/ocr_compare.py, 9 probe words on a WeChat +
