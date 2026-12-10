@@ -352,3 +352,11 @@ def test_delete_memory_but_keep_the_cloud_copy_stops_uploads(data):
     s = load_settings(tmp_path); s.cloud_mode = "convenient"; save_settings(tmp_path, s)
     api.forget({"all": True})
     assert load_settings(tmp_path).cloud_mode == "off"          # an empty memory won't replace the Drive copy
+
+
+def test_left_side_order_is_kept(data):
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    order = "nFiles,nToday,nWeek,nTodos,nFavs,nDay,nGallery,nChats"
+    api.set_flag({"name": "nav_order", "value": order})
+    assert api.flag("nav_order")["value"] == order

@@ -1851,7 +1851,8 @@ class Api:
     # seen: the version whose "what's new" you've already seen; upd_auto: "0" = don't check GitHub
     # upd_toast: the newer version we've already announced (the corner notice shows once per version)
     FLAGS = ("welcomed", "luck", "game", "seen", "upd_auto", "upd_toast", "boot_ask", "signin_ask", "nudge", "mute_boot", "mute_signin",
-             "trial3", "trial1", "lowdisk", "cloud_ask", "owner_kept")   # game: a test override (`deskmemory game soccer`)
+             "trial3", "trial1", "lowdisk", "cloud_ask", "owner_kept",
+             "nav_order")   # game: a test override (`deskmemory game soccer`)
 
     def flag(self, name: str) -> dict:
         if name not in self.FLAGS:
