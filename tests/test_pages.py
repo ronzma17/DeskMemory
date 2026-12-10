@@ -360,3 +360,11 @@ def test_left_side_order_is_kept(data):
     order = "nFiles,nToday,nWeek,nTodos,nFavs,nDay,nGallery,nChats"
     api.set_flag({"name": "nav_order", "value": order})
     assert api.flag("nav_order")["value"] == order
+
+
+def test_screenshot_near_a_moment(data):
+    tmp_path, (a, b, c) = data
+    api = api_of(tmp_path)
+    ts = api.capture(a)["ts"]
+    assert api.capture_near(ts + 3)["id"] == a
+    assert api.capture_near(ts + 86400 * 30)["id"] is None

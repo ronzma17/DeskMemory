@@ -2216,6 +2216,14 @@ class Api:
         return {"ok": True}
 
     # ---- Favorites (12-09) ------------------------------------------------------------------
+    def capture_near(self, ts: float, within: float = 900) -> dict:
+        """12-10: the screenshot closest to a moment (a file was saved at 10:42: what was on screen)."""
+        with self.store.lock:
+            row = self.store.conn.execute(
+                "SELECT id FROM captures WHERE ts BETWEEN ? AND ? ORDER BY ABS(ts - ?) LIMIT 1",
+                (ts - within, ts + within, ts)).fetchone()
+        return {"id": row[0] if row else None}
+
     def favs_list(self) -> dict:
         from . import favs
         with self.store.lock:
@@ -2655,6 +2663,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.storage_plan())
                 if url.path == "/api/search":
                     return self._json(api.search(qs.get("q", [""])[0]))
+                if url.path == "/api/capture/near":
+                    return self._json(api.capture_near(float(qs.get("ts", ["0"])[0])))
                 if url.path.startswith("/api/capture/"):
                     c = api.capture(int(url.path.rsplit("/", 1)[1]))
                     return self._json(c) if c else self._json({"error": "not found"}, 404)
