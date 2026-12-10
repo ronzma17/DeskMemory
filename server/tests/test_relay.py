@@ -253,6 +253,7 @@ def test_new_account_gets_welcome_points_then_free(relay, monkeypatch):
     plans["welcome"] = {"points": 20, "per": "gift", "models": plans["pro"]["models"]}
     monkeypatch.setenv("RELAY_PLANS", json.dumps(plans))
     monkeypatch.setenv("RELAY_WELCOME_DAYS", "14")
+    monkeypatch.setenv("RELAY_WELCOME_AFTER_MIN", "0")          # at sign-up (the 12-08 way)
     t = auth(r, "new@x.com")
     flash = json.dumps({"model": "gemini-3.5-flash", "contents": []})
     monkeypatch.setattr(r, "forward", lambda m, b: (200, meta(3000)))
@@ -749,3 +750,23 @@ def test_one_computer_at_a_time(relay, monkeypatch):
     monkeypatch.setattr(r.time, "time", lambda: later)
     assert c.post("/v1/device/claim", headers=h, json={"device": "bb22", "name": "Home PC"}).json()["ok"]
     assert c.post("/v1/device/claim", headers=h, json={"device": "../x"}).status_code == 400
+
+
+def test_welcome_gift_is_earned_after_ten_minutes(relay, monkeypatch):
+    """12-10: a new account starts free; after 10 minutes of use the app claims the gift:
+    the welcome plan (days + points) starts then. Once, never over a paid plan, not too early."""
+    r, c, _ = relay
+    plans = json.loads(r.env("RELAY_PLANS"))
+    plans["welcome"] = {"points": 500, "per": "gift", "models": plans["pro"]["models"]}
+    monkeypatch.setenv("RELAY_PLANS", json.dumps(plans))
+    monkeypatch.setenv("RELAY_WELCOME_DAYS", "14")
+    monkeypatch.setenv("RELAY_WELCOME_AFTER_MIN", "10")
+    t = auth(r, "gift@x.com")
+    me = c.get("/v1/me", headers=t).json()
+    assert me["plan"] == "free" and me["welcome"]["pending"] and me["welcome"]["days"] == 14 and me["welcome"]["points"] > 0
+    real = r.time.time
+    got = c.post("/v1/welcome/claim", headers=t).json()
+    assert got["claimed"] and got["days"] == 14
+    me = c.get("/v1/me", headers=t).json()
+    assert me["plan"] == "welcome" and not me["welcome"]["pending"] and me["plan_until"] > real() + 13.9 * 86400
+    assert c.post("/v1/welcome/claim", headers=t).json() == {"claimed": False, "why": "not_pending"}

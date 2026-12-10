@@ -181,6 +181,13 @@ def welcome_days() -> float:
     return float(env("RELAY_WELCOME_DAYS", "14"))
 
 
+def welcome_after() -> float:
+    """12-10: minutes of using DeskMemory before a new account's welcome gift unlocks
+    (RELAY_WELCOME_AFTER_MIN, default 10; 0 = at sign-up, as before). A gift you earn by
+    trying it is noticed; one handed out silently at sign-up wasn't."""
+    return float(env("RELAY_WELCOME_AFTER_MIN", "10"))
+
+
 def comped() -> set[str]:
     """Accounts that are always Pro: you, testers. RELAY_COMPED=a@x.com,b@y.com"""
     return {e.strip().lower() for e in env("RELAY_COMPED").split(",") if e.strip()}
@@ -234,8 +241,11 @@ def account(user: str, now: float | None = None) -> dict:
     if acct is None:
         now = now or time.time()
         if "welcome" in plans() and welcome_days() > 0 and not u.get_account(gone_key(user)):
-            acct = {"plan": "welcome", "why": "welcome", "until": now + welcome_days() * 86400,
-                    "created": now}
+            if welcome_after() > 0:      # 12-10: a free account first; the gift after 10 minutes of use
+                acct = {"plan": "free", "why": "free", "until": 0, "created": now, "welcome_pending": True}
+            else:
+                acct = {"plan": "welcome", "why": "welcome", "until": now + welcome_days() * 86400,
+                        "created": now}
         else:
             acct = {"plan": "free", "why": "free", "until": 0, "created": now}
         u.set_account(user, acct)
@@ -1320,7 +1330,36 @@ def me(authorization: str | None = Header(None)):
             "ai": bool(plan["models"]),            # False: the free plan (no AI features)
             "point_usd": point_usd(),
             "all_models": {m: model_info(m) for m in allowed_models()},
-            "tokens_this_month": get_usage().tokens(user)}
+            "tokens_this_month": get_usage().tokens(user),
+            "welcome": _welcome_info(acct, plan)}
+
+
+def _welcome_info(acct: dict, plan: dict) -> dict:
+    w = plans().get("welcome") or {}
+    pending = bool(acct.get("welcome_pending")) and plan["name"] == "free"
+    return {"pending": pending, "days": welcome_days(), "points": w.get("points", 0),
+            "after_min": welcome_after(), "created": acct.get("created")}
+
+
+@app.post("/v1/welcome/claim")
+def welcome_claim(authorization: str | None = Header(None)):
+    """12-10: the app says "10 minutes used" (it may have recorded before you signed up): the
+    welcome gift starts now. Once per address (a deleted account's address gets none), never on
+    top of a paid plan. Claiming at once is what sign-up used to give, so nothing to abuse."""
+    user = user_of(authorization)
+    u = get_usage()
+    acct = account(user)
+    now = time.time()
+    if not acct.get("welcome_pending"):
+        return {"claimed": False, "why": "not_pending"}
+    if plan_of(user, acct)["name"] != "free":
+        acct["welcome_pending"] = False
+        u.set_account(user, acct)
+        return {"claimed": False, "why": "has_plan"}
+    acct.update(plan="welcome", why="welcome", until=now + welcome_days() * 86400, welcome_pending=False, welcomed_at=now)
+    u.set_account(user, acct)
+    w = plans().get("welcome") or {}
+    return {"claimed": True, "days": welcome_days(), "points": w.get("points", 0), "until": acct["until"]}
 
 
 @app.post("/v1/step")

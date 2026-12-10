@@ -165,6 +165,7 @@ def file_json(t) -> dict:
 PREVIEW_HELP = {
     "free": "Preview: FREE plan (no AI). Try: Ask, the Today summary, the week draft, Subscription.",
     "welcome": "Preview: new account, Pro trial with 12 days and 380 of 500 points left.",
+    "gift": "Preview: new account before its welcome gift: the 10-minute goal on Today and at the top.",
     "pro": "Preview: Pro, 1,830 of 9,000 points used.",
     "pro86": "Preview: Pro at 86% used: the notice bottom right, the orange 'points left'.",
     "out": "Preview: Pro with no points left: try asking -> the 'out of points' card.",
@@ -178,7 +179,7 @@ PREVIEW_HELP = {
     "off": "Preview off: your real account again.",
 }
 # what the admin's "View as" menu in the window offers (12-09)
-VIEW_AS = ("off", "guest", "free", "welcome", "pro", "pro86", "out", "credits", "cancel", "max")
+VIEW_AS = ("off", "guest", "gift", "free", "welcome", "pro", "pro86", "out", "credits", "cancel", "max")
 
 
 def zipfile_error():
@@ -197,6 +198,9 @@ def _preview_me(state: str, base: dict) -> dict:
     states = {
         "free": {"plan": "free", "why": "free", "ai": False, "per": "month", "points_limit": 0,
                  "points_used": 0, "credits": 0, "diary_limit": 0, "plan_until": None},
+        "gift": {"plan": "free", "why": "free", "ai": False, "per": "month", "points_limit": 0,
+                 "points_used": 0, "credits": 0, "diary_limit": 0, "plan_until": None,
+                 "welcome": {"pending": True, "days": 14, "points": 500, "after_min": 10}},
         "welcome": {**pro, "plan": "welcome", "why": "welcome", "per": "gift", "points_limit": 500,
                     "points_used": 120, "plan_until": now + 12.3 * 86400, "resets_at": now + 12.3 * 86400,
                     "diary_limit": 8, "diary_used": 2},
@@ -493,8 +497,21 @@ class Api:
                 "cancels": bool(info.get("cancels")),
                 "credits": info.get("credits") or 0, "credits_until": info.get("credits_until"),
                 "memory": info.get("memory"),       # 12-09: the account already has a memory (key, last upload)
+                "welcome": info.get("welcome") or {"pending": False},   # 12-10: the gift unlocked by 10 minutes of use
                 "diary_limit": info.get("diary_limit"),
                 "per": info.get("per"), "models": models, "admin": bool(info.get("admin"))}
+
+    # ---- the welcome gift (12-10): earned by 10 minutes of use, not handed out at sign-up ----
+    def welcome_progress(self) -> dict:
+        """Minutes this computer has recorded so far (each minute with a screenshot counts)."""
+        with self.store.lock:
+            (n,) = self.store.conn.execute("SELECT COUNT(DISTINCT CAST(ts / 60 AS INTEGER)) FROM captures").fetchone()
+        return {"minutes": n or 0}
+
+    def welcome_claim(self) -> dict:
+        r = self._relay_post("/v1/welcome/claim", {})
+        self._me = None                               # the plan just changed
+        return r if isinstance(r, dict) else {"claimed": False}
 
     # ---- help: feedback and crash reports (12-03) --------------------------------------------
     def _relay_post(self, path: str, body: dict) -> dict:
@@ -2643,6 +2660,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.file_open(body))
                 if url.path == "/api/notes":
                     return self._json(api.notes_set(body))
+                if url.path == "/api/welcome/claim":
+                    return self._json(api.welcome_claim())
                 if url.path == "/api/favs/item":
                     return self._json(api.favs_item(body))
                 if url.path == "/api/favs":
@@ -2813,6 +2832,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.favs_list())
                 if url.path == "/api/notes":
                     return self._json(api.notes_all())
+                if url.path == "/api/welcome":
+                    return self._json(api.welcome_progress())
                 if url.path == "/api/cloud":
                     return self._json(api.cloud_status())
                 if url.path == "/api/restore/list":

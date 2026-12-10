@@ -428,3 +428,13 @@ def test_notes_on_anything_are_found_by_search_and_the_ai(data):
     assert api.favs_list()["favs"][0]["note"] == "old favorite note"
     api.notes_set({"kind": "shot", "id": a, "text": ""})                 # emptied: gone
     assert f"shot:{a}" not in api.notes_all()["notes"]
+
+
+def test_welcome_gift_minutes_and_claim(data, monkeypatch):
+    """12-10: minutes with a screenshot count toward the gift; claiming asks the server."""
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    assert api.welcome_progress()["minutes"] >= 1
+    sent = []
+    monkeypatch.setattr(api, "_relay_post", lambda path, body: (sent.append(path), {"claimed": True, "days": 14})[1])
+    assert api.welcome_claim()["claimed"] and sent == ["/v1/welcome/claim"]

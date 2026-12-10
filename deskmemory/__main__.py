@@ -128,7 +128,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="auto = a different one each day (normal)")
 
     p_prev = sub.add_parser("preview", help="(testing) see the pages as another plan / state would")
-    p_prev.add_argument("state", choices=["free", "welcome", "pro", "pro86", "out", "credits", "cancel", "max",
+    p_prev.add_argument("state", choices=["free", "gift", "welcome", "pro", "pro86", "out", "credits", "cancel", "max",
                                           "guest", "whatsnew", "update", "store", "off"],
                         help="off = back to your real account")
 
