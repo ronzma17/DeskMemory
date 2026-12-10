@@ -284,6 +284,14 @@ def apply_folder_exclusion(events: list[FileEvent], folders: list[str]) -> list[
     return out
 
 
+def renamed_exclusions(events, folders) -> list[tuple[str, str]]:
+    """An excluded folder that was renamed or moved: [(old, new)]. Only the folder itself."""
+    norm = lambda p: os.path.normcase(os.path.normpath(p))   # noqa: E731
+    mine = {norm(f): f for f in folders}
+    return [(mine[norm(e.src_path)], e.path) for e in events
+            if e.kind == "moved" and e.is_dir and e.src_path and norm(e.src_path) in mine]
+
+
 def snapshot(roots: list[Path], exclude_folders: list[str] = ()):
     """Yield one 'snapshot' event per existing file, so pre-existing files are findable."""
     from .privacy import in_folder
@@ -351,11 +359,37 @@ class FileWatcher:
         self._stop.set()
         self._writer.join(timeout=10)
 
+    def _follow_renames(self, events, store) -> None:
+        """12-09: an excluded folder got a new name: the exclusion follows it, and the app's
+        notification center says so. Otherwise the renamed folder would be recorded again."""
+        moved = renamed_exclusions(events, self.exclude_folders)
+        if not moved:
+            return
+        import json
+        import secrets
+        from .privacy import load_settings, save_settings
+        data_dir = Path(self.db_path).parent
+        try:
+            s = load_settings(data_dir)
+            for old, new in moved:
+                s.exclude_folders = [new if f == old else f for f in s.exclude_folders]
+                self.exclude_folders = [new if f == old else f for f in self.exclude_folders]
+            save_settings(data_dir, s)
+            items = json.loads(store.get_meta("notices") or "[]")
+            for old, new in moved:
+                items.append({"id": secrets.token_hex(4), "kind": "folder", "args": [old[:300], new[:300]],
+                              "ts": time.time(), "read": False})
+            store.set_meta("notices", json.dumps(items[-50:]))
+            print(f"[files] excluded folder renamed: {moved}")
+        except Exception as e:                       # never stop recording files over this
+            print(f"[files] couldn't follow a renamed folder: {e}")
+
     def _run_writer(self) -> None:
         from .store import Store
 
         store = Store(self.db_path)
         co = Coalescer()
+        pending: list = []
         try:
             if self.take_snapshot and not store.get_meta("snapshot_done"):
                 n = store.add_file_events(snapshot(self.roots, self.exclude_folders))
@@ -372,10 +406,18 @@ class FileWatcher:
                 except queue.Empty:
                     ready = []
                 ready += co.flush(time.time())
-                ready = apply_folder_exclusion(ready, self.exclude_folders)
+                self._follow_renames(ready, store)
+                ready = pending + apply_folder_exclusion(ready, self.exclude_folders)
+                pending = []
                 if ready:
-                    self.saved += store.add_file_events(ready)
-            leftover = apply_folder_exclusion(co.flush(float("inf")), self.exclude_folders)
+                    try:
+                        self.saved += store.add_file_events(ready)
+                    except Exception as e:             # 12-09: the database is busy (a big delete):
+                        if "locked" not in str(e).lower():   # keep these and try again, don't die
+                            raise
+                        pending = ready[-20000:]
+                        time.sleep(1)
+            leftover = pending + apply_folder_exclusion(co.flush(float("inf")), self.exclude_folders)
             if leftover:
                 self.saved += store.add_file_events(leftover)
         finally:

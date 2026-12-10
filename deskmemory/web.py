@@ -785,8 +785,9 @@ class Api:
         excluded = {a.lower() for a in s.exclude_apps}
         seen = [{"app": a, "n": n} for a, n in rows
                 if a.lower() not in excluded and not own_window(a, "")][:24]
+        missing = [f for f in s.exclude_folders if sys.platform == "win32" and not os.path.isdir(f)]
         return {"apps": s.exclude_apps, "titles": s.exclude_title_words, "sites": s.exclude_domains,
-                "folders": s.exclude_folders, "seen": seen, "safe_mode": s.safe_mode}
+                "folders": s.exclude_folders, "missing": missing, "seen": seen, "safe_mode": s.safe_mode}
 
     def _norm_rule(self, kind: str, value: str) -> str:
         value = str(value or "").strip().strip('"')[:300]
@@ -819,10 +820,16 @@ class Api:
         value = self._norm_rule(kind, body.get("value"))
         if not value:
             raise ValueError("empty")
+        def must_exist(f):
+            if kind == "folder" and sys.platform == "win32" and not os.path.isdir(f):
+                raise ValueError("folder: not found")
+        if op in ("add", "count"):
+            must_exist(value)                              # 12-09: a wrong folder is said at once
         if op == "rename":                                 # edit one entry in place (12-09)
             new = self._norm_rule(kind, body.get("to"))
             if not new:
                 raise ValueError("empty")
+            must_exist(new)
             s = self._settings()
             items = getattr(s, self.PRIV_KINDS[kind])
             low = [x.lower() for x in items]
@@ -1096,7 +1103,7 @@ class Api:
     # A prompt you answered (any button) is kept as read: no red dot. One you never answered
     # (you closed the window on it, or a corner notice faded by itself) stays unread: the red
     # dot is how you hear about it, instead of being asked again and again.
-    NOTICE_KINDS = ("signin", "boot", "whatsnew", "update")
+    NOTICE_KINDS = ("signin", "boot", "whatsnew", "update", "folder")
     NOTICE_KEEP = 50
 
     def _notices_raw(self) -> list:

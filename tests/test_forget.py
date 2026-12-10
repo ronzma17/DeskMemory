@@ -143,3 +143,20 @@ def test_shortcuts_and_storage(data):
     st = api.storage()
     assert st["bytes"] > 0 and st["tidy"] is False and st["keep_shots"] == 7
     assert api.storage_tidy_on()["tidy"] is True
+
+
+def test_a_renamed_excluded_folder_is_followed(tmp_path):
+    from deskmemory.files import FileEvent, FileWatcher, renamed_exclusions
+    from deskmemory.privacy import load_settings, save_settings
+    s = load_settings(tmp_path); s.exclude_folders = [str(tmp_path / "Private")]; save_settings(tmp_path, s)
+    ev = [FileEvent(1.0, "moved", str(tmp_path / "Secret"), src_path=str(tmp_path / "Private"), is_dir=True),
+          FileEvent(1.0, "moved", str(tmp_path / "b.txt"), src_path=str(tmp_path / "a.txt"))]
+    assert renamed_exclusions(ev, s.exclude_folders) == [(str(tmp_path / "Private"), str(tmp_path / "Secret"))]
+    store = Store(tmp_path / "screenmemory.db")
+    w = FileWatcher(tmp_path / "screenmemory.db", [tmp_path], exclude_folders=s.exclude_folders)
+    w._follow_renames(ev, store)
+    assert load_settings(tmp_path).exclude_folders == [str(tmp_path / "Secret")]
+    assert w.exclude_folders == [str(tmp_path / "Secret")]
+    import json
+    n = json.loads(store.get_meta("notices"))
+    assert n[-1]["kind"] == "folder" and n[-1]["args"][1] == str(tmp_path / "Secret")
