@@ -668,17 +668,31 @@ async def auth_email_code(request: Request):
     return _auth_call(lambda: get_auth().email_code(str(b.get("email", "")), str(b.get("purpose", ""))))
 
 
+CODE_OK_S = 600       # a checked code allows deleting the account for 10 minutes
+
+
 @app.post("/v1/pin/code")
-def pin_code(authorization: str | None = Header(None)):
-    """12-09: email a code so the app can let its owner set or reset the app-lock PIN."""
+async def pin_code(request: Request, authorization: str | None = Header(None)):
+    """12-09: email a code so the app can let its owner set or reset the app-lock PIN, or
+    confirm deleting the memory / the account ({"for": "delete"})."""
     user = user_of(authorization)
-    return _auth_call(lambda: get_auth().pin_code(user))
+    try:
+        purpose = "delete" if (await _body(request)).get("for") == "delete" else "pin"
+    except HTTPException:
+        purpose = "pin"
+    return _auth_call(lambda: get_auth().pin_code(user, purpose))
 
 
 @app.post("/v1/pin/check")
 async def pin_check(request: Request, authorization: str | None = Header(None)):
     user, b = user_of(authorization), await _body(request)
-    return _auth_call(lambda: get_auth().pin_check(user, str(b.get("code", ""))))
+    r = _auth_call(lambda: get_auth().pin_check(user, str(b.get("code", ""))))
+    if isinstance(r, dict) and r.get("ok"):                 # remembered: deleting the account needs it
+        u = get_usage()
+        acct = u.get_account(user) or {"created": time.time()}
+        acct["code_ok_at"] = time.time()
+        u.set_account(user, acct)
+    return r
 
 
 @app.post("/v1/auth/set-password")
@@ -1196,6 +1210,8 @@ async def delete_account(request: Request, authorization: str | None = Header(No
         raise HTTPException(400, "type your email address to confirm")
     u = get_usage()
     acct = u.get_account(user) or {}
+    if time.time() - float(acct.get("code_ok_at") or 0) > CODE_OK_S:   # 12-09: the emailed code too
+        raise HTTPException(403, "confirm with the code from your email first")
     now = time.time()
     sub = acct.get("stripe_sub")
     if sub and acct.get("until", 0) > now:

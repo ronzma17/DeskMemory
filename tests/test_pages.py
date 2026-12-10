@@ -235,3 +235,20 @@ def test_pinned_chats_come_first(data):
     r = api.chat_pin({"id": "b"})
     assert [(c["id"], c["pinned"]) for c in r["chats"]] == [("b", True), ("a", True), ("c", False)]
     assert [c["id"] for c in api.chat_pin({"id": "b", "on": False})["chats"]] == ["a", "c", "b"]
+
+
+def test_delete_memory_signed_in_needs_email_and_code(data, monkeypatch):
+    """12-09: signed in, deleting the memory = the account email typed + the emailed code."""
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    monkeypatch.setenv("DESKMEMORY_TEST_EMAIL", "me@x.com")
+    assert api.pin_prove({"method": "email_send", "for": "delete"}) == {"sent": True}
+    assert "error" in api.pin_prove({"method": "email", "code": "000000"})
+    proof = api.pin_prove({"method": "email", "code": api._test_code})["proof"]
+    assert api.delete_ticket({"proof": proof, "email": "other@x.com"}) == {"error": "wrong_email"}
+    tk = api.delete_ticket({"proof": proof, "email": "ME@x.com"})["ticket"]
+    import pytest
+    with pytest.raises(PermissionError):
+        api.delete_ticket({"proof": proof, "email": "me@x.com"})       # a proof works once
+    r = api.forget({"all": True, "ticket": tk})
+    assert r["deleted"] > 0 and api.forget({"all": True, "preview": True})["screens"] == 0

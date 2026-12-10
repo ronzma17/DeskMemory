@@ -931,7 +931,13 @@ class Api:
         """Deleting asks for the app PIN every time (12-09). No PIN yet: {"error": "no_pin"},
         and the page helps set one first."""
         import secrets
-        if not self.lock.has_pin and self._who()["free"]:
+        if body.get("proof"):
+            # 12-09, signed in: the email address typed + the code sent to it (checked by
+            # pin_prove, which gave this proof). No PIN.
+            if str(body.get("email", "")).strip().lower() != self._my_email().lower() or not self._my_email():
+                return {"error": "wrong_email"}
+            self._use_proof(body.get("proof"))
+        elif not self.lock.has_pin and self._who()["free"]:
             pass        # not signed in, no Windows Hello: anyone could reset a PIN, so typing is the check
         else:
             r = self.lock.check(str(body.get("secret", "")))
@@ -946,6 +952,15 @@ class Api:
     # So someone at your unlocked computer can't set a PIN and lock you out. Windows Hello first;
     # a code to the sign-in email as the last line. Neither (not signed in, no Hello): free.
     PROOF_S = 300
+
+    def _my_email(self) -> str:
+        te = os.environ.get("DESKMEMORY_TEST_EMAIL")
+        if te is not None:
+            return te
+        from . import ask
+        if not (Path(self.data_dir) / ask.RELAY_TOKEN_FILE).exists():
+            return ""
+        return self._me_real().get("user") or ""
 
     def _who(self) -> dict:
         from . import ask
@@ -1129,7 +1144,7 @@ class Api:
                 self._test_code = f"{secrets.randbelow(10 ** 6):06d}"
                 print(f"[test] PIN code for {who['to']}: {self._test_code}")
                 return {"sent": True}
-            return self._relay_post("/v1/pin/code", {})
+            return self._relay_post("/v1/pin/code", {"for": "delete"} if body.get("for") == "delete" else {})
         elif how == "email":
             if not who["email"]:
                 return {"error": "not_signed_in"}
@@ -1181,9 +1196,11 @@ class Api:
             if body.get("all"):
                 screens = st.conn.execute("SELECT COUNT(*) FROM captures").fetchone()[0]
                 if preview:
-                    return {"screens": screens}
+                    return {"screens": screens, "cloud": self._settings().cloud_mode == "convenient"}
                 paths = st.delete_everything()
                 start = end = None
+                if body.get("cloud"):                       # 12-09: the copies in Google Drive too
+                    self._drive_backups_gone()
             else:
                 if isinstance(body.get("ids"), list):
                     ids = [int(i) for i in body["ids"][:5000]]
@@ -1367,10 +1384,29 @@ class Api:
         r = self._relay_post("/v1/account/delete", {"confirm": str(body.get("confirm", ""))[:200]})
         if r.get("error"):
             return r
+        self._drive_backups_gone()            # 12-09: nobody can open them now; don't leave them taking space
+        from .privacy import save_settings
+        s = self._settings()
+        s.cloud_mode = "off"
+        save_settings(self.data_dir, s)
         self.logout()
         if body.get("local"):
             self.forget({"all": True}, ticket_ok=True)     # the typed email was the check
         return {"deleted": True}
+
+    def _drive_backups_gone(self) -> int:
+        """Delete this app's backups in the user's Google Drive (the hidden folder)."""
+        from . import cloud, drive
+        try:
+            t = cloud.drive_token(self.data_dir, self._settings())
+            n = 0
+            for f in drive.list_backups(t):
+                drive.delete(t, f["id"])
+                n += 1
+            return n
+        except (cloud.CloudError, drive.DriveError) as e:
+            print(f"[delete] Drive backups not removed: {e}")
+            return 0
 
     def logout(self) -> dict:
         from . import ask

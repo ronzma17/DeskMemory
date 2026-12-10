@@ -650,6 +650,10 @@ def test_delete_account_cancels_the_subscription_and_forgets_the_user(relay, mon
     c.post("/v1/step", headers=t, content=json.dumps({"contents": []}))
     c.put("/v1/key", headers=t, content=json.dumps({"key": base64.b64encode(b"k" * 32).decode()}))
     assert c.post("/v1/account/delete", headers=t, content=json.dumps({"confirm": "wrong@x.com"})).status_code == 400
+    assert c.post("/v1/account/delete", headers=t, content=json.dumps({"confirm": "DEL@x.com"})).status_code == 403   # no code yet
+    c.post("/v1/pin/code", headers=t, json={"for": "delete"})
+    assert "confirm deleting" in [x for x in r.get_auth().send.sent if x[0] == "email"][-1][2]
+    assert c.post("/v1/pin/check", headers=t, json={"code": _last_code(r, "email")}).json() == {"ok": True}
     assert c.post("/v1/account/delete", headers=t, content=json.dumps({"confirm": "DEL@x.com"})).json()["deleted"]
     assert stripe_calls == [("DELETE", "subscriptions/sub_9")]
     u = r.get_usage()

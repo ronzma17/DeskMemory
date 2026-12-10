@@ -223,15 +223,23 @@ class Auth:
         return {"sent": True}            # the same answer whether or not the account exists
 
     # -- the app-lock PIN on a computer (12-09) --
-    def pin_code(self, email: str) -> dict:
+    def pin_code(self, email: str, purpose: str = "pin") -> dict:
         """Setting, changing or resetting the PIN in the app needs proof that it's the account's
-        owner, not someone at their unlocked computer: a code sent to the sign-in email."""
+        owner, not someone at their unlocked computer: a code sent to the sign-in email.
+        12-09: the same code confirms deleting the memory or the account (purpose="delete")."""
         email = normal_email(email)
-        self._send_code("pin:" + email, "pin", lambda c: self.send.email(
-            email, f"Your DeskMemory PIN code: {c}",
-            f"Your code is {c}. Type it in DeskMemory to set or reset the app PIN on your computer.\n"
-            f"It works for {CODE_MINUTES} minutes.\n\nIf this wasn't you, someone may be using your "
-            f"computer: don't share this code."))
+        def send(c: str) -> None:
+            if purpose == "delete":
+                self.send.email(email, f"Confirm deleting in DeskMemory: {c}",
+                                f"Your code is {c}. Type it in DeskMemory to confirm deleting your memory or "
+                                f"your account. This can't be undone.\nIt works for {CODE_MINUTES} minutes.\n\n"
+                                f"If this wasn't you, don't share this code: someone may be using your computer.")
+            else:
+                self.send.email(email, f"Your DeskMemory PIN code: {c}",
+                                f"Your code is {c}. Type it in DeskMemory to set or reset the app PIN on your computer.\n"
+                                f"It works for {CODE_MINUTES} minutes.\n\nIf this wasn't you, someone may be using your "
+                                f"computer: don't share this code.")
+        self._send_code("pin:" + email, "pin", send)
         return {"sent": True}
 
     def pin_check(self, email: str, code: str) -> dict:
