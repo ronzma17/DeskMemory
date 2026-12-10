@@ -129,7 +129,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_prev = sub.add_parser("preview", help="(testing) see the pages as another plan / state would")
     p_prev.add_argument("state", choices=["free", "welcome", "pro", "pro86", "out", "credits", "cancel", "max",
-                                          "whatsnew", "update", "store", "off"],
+                                          "guest", "whatsnew", "update", "store", "off"],
                         help="off = back to your real account")
 
     args = parser.parse_args(argv)

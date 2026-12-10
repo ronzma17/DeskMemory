@@ -223,6 +223,8 @@ def test_view_as_admins_only(data):
     api = api_of(tmp_path)
     with pytest.raises(PermissionError):
         api.set_preview({"state": "free"})
+    api.store.set_meta("dev:preview", "max")
+    assert not api.set_preview({"state": "off"})["preview"]      # anyone can leave a preview
     api.store.set_meta("dev:admin", "1")
     me = api.set_preview({"state": "guest"})
     assert me["signed_in"] is False and me["can_preview"] and me["preview"] == "guest"

@@ -410,7 +410,7 @@ class Api:
         the server still decides what this account may really use."""
         state = str(body.get("state", "off"))
         with self.store.lock:
-            if self.store.get_meta("dev:admin") != "1":
+            if state != "off" and self.store.get_meta("dev:admin") != "1":   # turning it off: anyone
                 raise PermissionError("admins only")
             if state not in VIEW_AS:
                 raise ValueError("state")
