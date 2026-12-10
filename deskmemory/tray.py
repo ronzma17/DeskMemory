@@ -254,6 +254,9 @@ def busy_now() -> bool:
 REMIND = {"en": ("Reminder", "{0} more"), "zh-Hans": ("提醒事项", "还有 {0} 项"), "zh-Hant": ("提醒事項", "還有 {0} 項")}
 
 
+IN_SAY = {"en": "In {0} {1} ({2}): ", "zh-Hans": "{0} {1}后（{2}）：", "zh-Hant": "{0} {1}後（{2}）："}
+IN_UNIT = {"en": ("min", "h", "days"), "zh-Hans": ("分钟", "小时", "天"), "zh-Hant": ("分鐘", "小時", "天")}
+
 WHEN_SAY = {"en": {"app": "Opened {0}", "site": "On {0}", "text": "“{0}” on screen"},
             "zh-Hans": {"app": "打开了 {0}", "site": "正在 {0}", "text": "屏幕上出现「{0}」"},
             "zh-Hant": {"app": "開啟了 {0}", "site": "正在 {0}", "text": "螢幕上出現「{0}」"}}
@@ -264,13 +267,27 @@ def remind_text(due: list[dict], lang: str) -> tuple[str, str]:
     title, more = REMIND.get(lang, REMIND["en"])
     say = WHEN_SAY.get(lang, WHEN_SAY["en"])
 
+    def soon(o: dict) -> str:
+        """12-10: an early reminder says how long until it's time: "In 15 min (15:00): ..." """
+        m = o.get("in_min")
+        if m is None:
+            return ""
+        at = o.get("time") or "09:00"
+        if m >= 1440:
+            n, unit = round(m / 1440), IN_UNIT.get(lang, IN_UNIT["en"])[2]
+        elif m >= 60:
+            n, unit = round(m / 60), IN_UNIT.get(lang, IN_UNIT["en"])[1]
+        else:
+            n, unit = max(1, m), IN_UNIT.get(lang, IN_UNIT["en"])[0]
+        return IN_SAY.get(lang, IN_SAY["en"]).format(n, unit, at)
+
     def why(o: dict) -> str:
         w = o.get("when") if o.get("when_hit") else None
         if not w:
             return ""
         v = w["value"][:-4] if w["kind"] == "app" and w["value"].lower().endswith(".exe") else w["value"]
         return say[w["kind"]].format(v) + ": "
-    lines = [why(o) + ("‼ " if o.get("priority", 0) >= 3 else "") + (f"{o['who']} · " if o.get("who") else "") + o["text"]
+    lines = [why(o) + soon(o) + ("‼ " if o.get("priority", 0) >= 3 else "") + (f"{o['who']} · " if o.get("who") else "") + o["text"]
              for o in due[:2]]
     if len(due) > 2:
         lines.append(more.format(len(due) - 2))

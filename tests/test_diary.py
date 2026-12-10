@@ -343,6 +343,18 @@ def test_reminders_details_lists_repeat_order_and_alerts(tmp_path):
     assert diary.due_now(s, at + 120) == []
     diary.update_loop(s, d, a["id"], "set", item={"time": "11:00"})          # "remind me later": comes again
     assert [x["text"] for x in diary.due_now(s, datetime(2026, 12, 10, 11, 0, 30).timestamp())] == ["pay the rent"]
+    # 12-10: remind me 15 minutes early: a heads-up at 10:45, then on time at 11:00
+    diary.update_loop(s, d, a["id"], "set", item={"time": "12:00", "early": 15})
+    assert diary.due_now(s, datetime(2026, 12, 10, 11, 44).timestamp()) == []
+    hd = diary.due_now(s, datetime(2026, 12, 10, 11, 45, 10).timestamp())
+    assert [x["text"] for x in hd] == ["pay the rent"] and hd[0]["in_min"] == 15
+    assert diary.due_now(s, datetime(2026, 12, 10, 11, 50).timestamp()) == []
+    on = diary.due_now(s, datetime(2026, 12, 10, 12, 0, 10).timestamp())
+    assert [x["text"] for x in on] == ["pay the rent"] and "in_min" not in on[0]
+    from deskmemory.tray import remind_text
+    assert remind_text(hd, "zh-Hans")[0].startswith("15 分钟后（12:00）：")
+    diary.update_loop(s, d, a["id"], "set", item={"early": 7})                 # not a choice: none
+    assert [x for x in diary.all_loops(s)["open"] if x["id"] == a["id"]][0]["early"] == 0
     diary.edit_lists(s, "delete", {"id": lst["id"]})
     assert diary.get_lists(s) == [] and "pay the rent" not in [x["text"] for x in diary.all_loops(s)["open"]]
 

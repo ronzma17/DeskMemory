@@ -341,7 +341,9 @@ def _clean(o: dict) -> dict:
 # ---- 12-10: like iPhone Reminders: notes, a date (and time), priority, flag, a list, tags,
 # subtasks, repeat, a link, and your own order ----------------------------------------------
 REPEATS = ("", "daily", "weekdays", "weekly", "biweekly", "monthly", "yearly")
-DETAILS = ("notes", "due", "time", "priority", "flag", "list", "tags", "subtasks", "repeat", "url", "when", "suggest")
+DETAILS = ("notes", "due", "time", "early", "priority", "flag", "list", "tags", "subtasks", "repeat", "url", "when", "suggest")
+# 12-10: remind me this many minutes BEFORE (a 3 pm dentist needs a heads-up, not a 3 pm alert)
+EARLY = (0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080)
 WHEN_KINDS = ("app", "site", "text")     # 12-10: "remind me when I open… / visit… / see… on screen"
 
 
@@ -392,7 +394,12 @@ def _details(o: dict) -> dict:
             if isinstance(x, dict) and str(x.get("text", "")).strip()][:30]
     url = str(o.get("url") or "").strip()[:500]
     order = o.get("order")
+    try:
+        early = int(o.get("early") or 0)
+    except (TypeError, ValueError):
+        early = 0
     return {"notes": str(o.get("notes") or "").strip()[:2000], "due": due, "time": _hm(o.get("time")) if due else "",
+            "early": early if due and early in EARLY else 0,
             "priority": pri, "flag": bool(o.get("flag")), "list": str(o.get("list") or "")[:16], "tags": tags[:10],
             "subtasks": subs, "repeat": o.get("repeat") if o.get("repeat") in REPEATS and due else "",
             "url": url if re.match(r"https?://", url, re.I) else "",
@@ -506,6 +513,13 @@ def due_now(store, now: float | None = None) -> list[dict]:
                 continue
             at = datetime.strptime(f"{o['due']} {o['time'] or '09:00'}", "%Y-%m-%d %H:%M").timestamp()
             k = f"{d}/{o['id']}@{o['due']} {o['time']}"
+            early = int(o.get("early") or 0)
+            if early:                                   # 12-10: the heads-up first, then on time too
+                ke = f"{k}-{early}"
+                if at - early * 60 <= now < at and ke not in seen:
+                    out.append({**o, "day": d, "in_min": round((at - now) / 60)})
+                    seen.append(ke)
+                    continue
             if at <= now < at + 86400 and k not in seen:
                 out.append({**o, "day": d})
                 seen.append(k)
