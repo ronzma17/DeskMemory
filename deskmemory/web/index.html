@@ -2490,7 +2490,7 @@ function renderAccount() {
     $("planBadge").onclick = async (e) => {
       if (e.target.closest("#pvOff")) {               // 12-09: leave the preview from the window itself
         me = await api("/api/preview", { state: "off" }).catch(() => me);
-        renderAccount(); fillModels(); if (String(page).startsWith("set:")) openSettings(page.slice(4)); else setPage(page); return;
+        renderAccount(); fillModels(); redrawPage(true); return;
       }
       openSettings("sub");
     };
@@ -2500,7 +2500,7 @@ function renderAccount() {
   if ($("viewAs")) $("viewAs").onchange = async () => {
     me = await api("/api/preview", { state: $("viewAs").value }).catch(() => me);
     renderAccount(); fillModels();
-    if (String(page).startsWith("set:")) openSettings(page.slice(4)); else setPage(page);
+    redrawPage(true);
   };
   $("bellBtn").onclick = (e) => { e.stopPropagation(); toggleNotices(); };
   markBell();
@@ -3806,8 +3806,8 @@ function choiceBox(title, body, choices) {
 // a "← Back" button: most places you go into have one (12-09)
 const backBtn = (id) => `<button class="backbtn" id="${id}" aria-label="${t("back")}">← ${t("back")}</button>`;
 // after something was deleted: draw the page you're on again
-function redrawPage() {
-  if (String(page).startsWith("set:")) return;
+function redrawPage(settingsToo) {         // settingsToo: after View as, a settings page is redrawn too
+  if (String(page).startsWith("set:")) { if (settingsToo) openSettings(page.slice(4)); return; }
   if (page === "gallery" && gal.day) return showGallery(gal.day).catch(showErr);
   const b = document.querySelector("#mainNav button.on"); if (b) b.click();
 }
