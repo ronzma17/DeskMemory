@@ -502,11 +502,26 @@ class Api:
                 "per": info.get("per"), "models": models, "admin": bool(info.get("admin"))}
 
     # ---- the welcome gift (12-10): earned by 10 minutes of use, not handed out at sign-up ----
-    def welcome_progress(self) -> dict:
-        """Minutes this computer has recorded so far (each minute with a screenshot counts)."""
+    WELCOME_GAP = 120   # a gap between screenshots counts as use up to this many seconds
+
+    def welcome_progress(self, now: float | None = None) -> dict:
+        """How long DeskMemory has been recording, in minutes with seconds.
+
+        A static screen takes no new screenshots, so time is counted between
+        screenshots (each gap up to WELCOME_GAP), plus the time since the last
+        one. That makes the number grow smoothly and never go backwards."""
+        now = time.time() if now is None else now
+        secs, prev = 0.0, None
         with self.store.lock:
-            (n,) = self.store.conn.execute("SELECT COUNT(DISTINCT CAST(ts / 60 AS INTEGER)) FROM captures").fetchone()
-        return {"minutes": n or 0}
+            for (ts,) in self.store.conn.execute("SELECT ts FROM captures ORDER BY ts"):
+                if prev is not None:
+                    secs += min(max(0.0, ts - prev), self.WELCOME_GAP)
+                prev = ts
+                if secs >= 3600:                      # far past any goal: stop counting
+                    break
+        if prev is not None and secs < 3600:
+            secs += min(max(0.0, now - prev), self.WELCOME_GAP)
+        return {"minutes": round(secs / 60, 3), "seconds": int(secs)}
 
     def welcome_claim(self) -> dict:
         r = self._relay_post("/v1/welcome/claim", {})

@@ -434,7 +434,14 @@ def test_welcome_gift_minutes_and_claim(data, monkeypatch):
     """12-10: minutes with a screenshot count toward the gift; claiming asks the server."""
     tmp_path, _ = data
     api = api_of(tmp_path)
-    assert api.welcome_progress()["minutes"] >= 1
+    assert api.welcome_progress()["minutes"] > 0
+    with api.store.lock:
+        api.store.conn.execute("DELETE FROM captures")
+    assert api.welcome_progress()["minutes"] == 0
+    for ts in (1000, 1005, 1010, 1400):                      # 10s, then a long gap counted as 120s
+        api.store.conn.execute("INSERT INTO captures (ts, image_path, dhash) VALUES (?, ?, ?)", (ts, "x.webp", "0"))
+    assert api.welcome_progress(now=1430)["seconds"] == 10 + 120 + 30
+    assert api.welcome_progress(now=9999)["seconds"] == 10 + 120 + 120   # away: stops growing
     sent = []
     monkeypatch.setattr(api, "_relay_post", lambda path, body: (sent.append(path), {"claimed": True, "days": 14})[1])
     assert api.welcome_claim()["claimed"] and sent == ["/v1/welcome/claim"]

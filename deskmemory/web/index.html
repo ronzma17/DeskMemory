@@ -2628,7 +2628,7 @@ async function giftTick() {
     const r = await api("/api/welcome").catch(() => null); if (!r) return;
     giftMin = r.minutes;
   }
-  if (was !== giftMin) { renderAccount(); if ($("giftCard")) { $("giftCard").outerHTML = giftCard(); wireGift(); } }
+  if (was !== giftMin) { renderAccount(); giftPaint(was); }
   if (giftIsSim()) { if (giftMin >= giftAfter() && !giftSimDone) { giftSimDone = true; claimGift(); } }
   else if (giftPending() && giftMin >= giftAfter()) claimGift();
 }
@@ -2636,12 +2636,26 @@ function giftStart() {
   if (!giftOn()) return;
   if (giftPoll && giftPollSim === giftIsSim()) return;
   giftStop(); giftPollSim = giftIsSim();
-  giftTick(); giftPoll = setInterval(giftTick, giftPollSim ? 1000 : 30000);
+  giftTick(); giftPoll = setInterval(giftTick, giftPollSim ? 1000 : 10000);
 }
 function giftStop() { clearInterval(giftPoll); giftPoll = null; }
 // minutes as the card shows them: whole minutes, or m:ss in the test run
-const gfM = (m) => giftIsSim() ? `${Math.floor(m)}:${pad(Math.floor((m % 1) * 60))}` : String(Math.floor(m));
-const gfLeftTxt = () => t("gfLeft", gfM(giftMin || 0), giftAfter(), giftIsSim() ? gfM(Math.max(0, giftAfter() - (giftMin || 0))) : giftLeft());
+const gfM = (m) => { const s = Math.floor(m * 60); return `${Math.floor(s / 60)}:${pad(s % 60)}`; };
+const gfPct = () => giftMin === null ? 0 : Math.min(100, 100 * giftMin / giftAfter());
+// 12-10: move the bar in place, gliding over the time until the next check, instead of redrawing the card
+function giftPaint(was) {
+  const card = $("giftCard"), wasDone = was !== null && was !== undefined && Math.max(0, Math.ceil(giftAfter() - was)) === 0;
+  const done = giftMin !== null && giftLeft() === 0;
+  if (card && was !== null && was !== undefined && done === wasDone) {
+    const glide = `width ${giftIsSim() ? 1 : 10}s linear`;
+    document.querySelectorAll("#giftCard .gfmeter i, #gfInfoMeter i").forEach(i => { i.style.transition = glide; i.style.width = gfPct() + "%"; });
+    const tx = card.querySelector(".gfrow .small"); if (tx && !done) tx.textContent = gfLeftTxt();
+    if ($("gfInfoLeft")) $("gfInfoLeft").textContent = gfLeftTxt();
+    return;
+  }
+  if (card) { card.outerHTML = giftCard(); wireGift(); }
+}
+const gfLeftTxt = () => t("gfLeft", gfM(giftMin || 0), giftAfter(), gfM(Math.max(0, giftAfter() - (giftMin || 0))));
 // 12-10: at 10 minutes, a "congratulations" window with one button, Claim. The gift is claimed
 // at the same moment the window opens; Claim, a click outside or Esc all just close it.
 let claiming = false;
@@ -2680,7 +2694,7 @@ function giftCongrats(onClose) {
 const giftPerks = () => [["✨", t("gfP1", giftDays())], ["🎟", t("gfP2", giftPts().toLocaleString())], ["💬", t("gfP3")], ["📝", t("gfP4")]];
 function giftCard() {
   if (!giftOn()) return "";
-  const done = giftMin !== null && giftLeft() === 0, pct = giftMin === null ? 0 : Math.min(100, Math.round(100 * giftMin / giftAfter()));
+  const done = giftMin !== null && giftLeft() === 0, pct = gfPct();
   return `<div class="card gift" id="giftCard"><div class="gfbox">🎁</div><div style="min-width:0;flex:1">
       <div class="gfk">${t("gfKicker")}</div>
       <h2 class="gft">${t(done && giftGuest() ? "gfReadyT" : "gfT", giftAfter())}</h2>
@@ -2699,8 +2713,8 @@ function giftPill() {
 function giftInfo() {
   $("modalBody").innerHTML = `<div class="upsell gfmodal"><div class="gfbig">🎁</div><div class="wnT">${t("gfT", giftAfter())}</div>
     <p class="cbtext">${t("gfWhy", giftAfter())}</p><div class="gfperks col">${giftPerks().map(([i, x]) => `<span>${i} ${esc(x)}</span>`).join("")}</div>
-    <div class="gfmeter"><i style="width:${Math.min(100, Math.round(100 * (giftMin || 0) / giftAfter()))}%"></i></div>
-    <div class="small" style="margin-top:6px">${gfLeftTxt()}</div>
+    <div class="gfmeter" id="gfInfoMeter"><i style="width:${gfPct()}%"></i></div>
+    <div class="small" style="margin-top:6px" id="gfInfoLeft">${gfLeftTxt()}</div>
     <div class="row cbrow">${giftGuest() ? `<button class="btn dark" id="gfIn2">${t("gfSignIn")}</button>` : ""}<button class="btn" id="gfOk">${t("ok")}</button></div></div>`;
   $("modal").classList.add("on");
   $("gfOk").onclick = () => $("modal").classList.remove("on");
