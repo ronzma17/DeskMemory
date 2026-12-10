@@ -225,6 +225,7 @@ class Api:
         import collections
         self.problems = collections.deque(maxlen=200)
         self._me: tuple[float, dict] | None = None      # (when, /v1/me answer): 60 s cache
+        self._cloud: dict = {}                          # 12-09: turning on cloud backup, step by step
         self.login_state = {"running": False, "error": ""}
 
     # ---- account and settings (12-03) -------------------------------------------------------
@@ -508,6 +509,96 @@ class Api:
                     "max_checkout": demo, "credits": [{"points": 3000, "price": "$5", "url": demo},
                                                       {"points": 13000, "price": "$20", "url": demo}]}
         return self._billing_real()
+
+    # ---- cloud backup from the window (12-09; before: only `deskmemory cloud on`) --------------
+    def cloud_status(self) -> dict:
+        from . import cloud
+        s = self._settings()
+        with self.store.lock:
+            last = self.store.get_meta(cloud.LAST_CLOUD)
+            size = self.store.get_meta("cloud_last_bytes")
+        try:
+            st = self.storage()
+            estimate = int(st.get("shots_key", 0) + st.get("data", 0))   # key screenshots + text only
+        except Exception:
+            estimate = None
+        return {"on": s.cloud_mode == "convenient", "last": float(last) if last else None,
+                "last_bytes": int(size) if size else None, "estimate": estimate,
+                "busy": bool(self._cloud.get("running")), "step": self._cloud.get("step"),
+                "error": self._cloud.get("error"), "done": self._cloud.get("done"),
+                "result": self._cloud.get("result")}
+
+    def _cloud_why(self, e: Exception) -> str:
+        from . import drive
+        text = str(e)
+        if drive.is_full(text):
+            return "drive_full"
+        if "wasn't allowed" in text or "access_denied" in text:
+            return "denied"
+        if " 409" in text:
+            return "other_pc"
+        if "can't reach" in text or "timed out" in text.lower():
+            return "offline"
+        if "sign in" in text.lower():
+            return "signin"
+        return "failed"
+
+    def cloud_on(self) -> dict:
+        """Turn on cloud backup: Google asks for the hidden backup folder (in the browser), the
+        key goes to our server, then the first backup. In the background; the page polls."""
+        import threading
+        if self._cloud.get("running"):
+            return self.cloud_status()
+        self._cloud = {"running": True, "step": "google", "error": None, "done": False, "result": None}
+
+        def work() -> None:
+            from . import ask, cloud, login
+            from .privacy import save_settings
+            st = self._cloud
+            try:
+                s = self._settings()
+                token = ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE)
+                if not token or not s.ai_relay_url:
+                    raise cloud.CloudError("sign in first")
+                if not s.google_client_id:                     # signed in with email: ask the server
+                    cfg = login._json(f"{s.ai_relay_url.rstrip('/')}/v1/config")
+                    s.google_client_id = cfg.get("google_client_id", "")
+                    s.google_client_secret = cfg.get("google_client_secret", "")
+                    save_settings(self.data_dir, s)
+                if not cloud.load_google(self.data_dir):
+                    cloud.save_google(self.data_dir, login.drive_consent(s.google_client_id, s.google_client_secret))
+                st["step"] = "key"
+                cloud.put_key(s.ai_relay_url, token, self.store.key)
+                s.cloud_mode = "convenient"
+                save_settings(self.data_dir, s)
+                st["step"] = "backup"
+                st["result"] = self._cloud_backup_once(s)
+                st["done"] = True
+            except Exception as e:                              # noqa: BLE001 (said on the page)
+                st["error"] = self._cloud_why(e)
+                print(f"[cloud] turning on: {e}")
+            finally:
+                st["running"] = False
+        threading.Thread(target=work, name="cloud-on", daemon=True).start()
+        return self.cloud_status()
+
+    def cloud_now(self) -> dict:
+        """Back up to Drive right now (Settings > Account)."""
+        s = self._settings()
+        if s.cloud_mode != "convenient":
+            return {"error": "off"}
+        try:
+            return self._cloud_backup_once(s)
+        except Exception as e:                          # noqa: BLE001 (said on the page)
+            print(f"[cloud] backup now: {e}")
+            return {"error": self._cloud_why(e)}
+
+    def _cloud_backup_once(self, s) -> dict:
+        from . import cloud
+        r = cloud.cloud_backup(self.store, self.data_dir, Path(self.data_dir) / "screenmemory.db", s)
+        with self.store.lock:
+            self.store.set_meta("cloud_last_bytes", str(r["bytes"]))
+        return {"bytes": r["bytes"], "screenshots": r["screenshots"], "name": r["name"]}
 
     def promo_check(self, body: dict) -> dict:
         """12-09: is this promo code good, and what does it give? (the server asks Stripe)"""
@@ -1256,7 +1347,7 @@ class Api:
     # seen: the version whose "what's new" you've already seen; upd_auto: "0" = don't check GitHub
     # upd_toast: the newer version we've already announced (the corner notice shows once per version)
     FLAGS = ("welcomed", "luck", "game", "seen", "upd_auto", "upd_toast", "boot_ask", "signin_ask", "nudge", "mute_boot", "mute_signin",
-             "trial3", "trial1", "lowdisk")   # game: a test override (`deskmemory game soccer`)
+             "trial3", "trial1", "lowdisk", "cloud_ask")   # game: a test override (`deskmemory game soccer`)
 
     def flag(self, name: str) -> dict:
         if name not in self.FLAGS:
@@ -1869,6 +1960,10 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.set_preview(body))
                 if url.path == "/api/promo":
                     return self._json(api.promo_check(body))
+                if url.path == "/api/cloud/on":
+                    return self._json(api.cloud_on())
+                if url.path == "/api/cloud/now":
+                    return self._json(api.cloud_now())
                 if url.path == "/api/files/open":
                     return self._json(api.file_open(body))
                 if url.path == "/api/favs":
@@ -2025,6 +2120,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.downloads_all(qs.get("q", [""])[0]))
                 if url.path == "/api/favs":
                     return self._json(api.favs_list())
+                if url.path == "/api/cloud":
+                    return self._json(api.cloud_status())
                 if url.path == "/api/crashes":
                     return self._json(api.crashes())
                 if url.path == "/api/billing":

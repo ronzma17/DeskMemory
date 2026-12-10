@@ -87,3 +87,35 @@ def test_file_name_rule(data):
     r = api.set_privacy({"op": "add", "kind": "file", "value": "BL-123", "purge": True, "ticket": t})
     assert r["files"] == ["BL-123"] and r["deleted"] == 3
     assert "BL-123.pdf" not in {f["name"] for f in api.files_day(DAY)["files"]}
+
+
+def test_cloud_on_from_the_window(data, monkeypatch):
+    """12-09: Continue -> Google consent -> key to the server -> first backup, in the background."""
+    import time as _t
+    from deskmemory import ask, cloud, login
+    from deskmemory.privacy import load_settings, save_settings
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    s = load_settings(tmp_path); s.ai_relay_url = "https://relay.test"; s.google_client_id = "cid"; save_settings(tmp_path, s)
+    monkeypatch.setattr(ask, "load_ai_key", lambda d, f: "tok")
+    monkeypatch.setattr(cloud, "load_google", lambda d: None)
+    monkeypatch.setattr(cloud, "save_google", lambda d, r: None)
+    monkeypatch.setattr(login, "drive_consent", lambda cid, sec: "refresh")
+    keys = []
+    monkeypatch.setattr(cloud, "put_key", lambda url, tok, key: keys.append(url))
+    monkeypatch.setattr(cloud, "cloud_backup", lambda *a, **k: {"name": "b", "bytes": 123_000_000, "screenshots": 9, "removed": 0})
+    api.cloud_on()
+    for _ in range(50):
+        if not api.cloud_status()["busy"]:
+            break
+        _t.sleep(0.05)
+    st = api.cloud_status()
+    assert st["on"] and st["done"] and st["last_bytes"] == 123_000_000 and keys == ["https://relay.test"]
+    monkeypatch.setattr(login, "drive_consent", lambda cid, sec: (_ for _ in ()).throw(login.LoginError("Drive access wasn't allowed, so cloud backup stays off")))
+    s = load_settings(tmp_path); s.cloud_mode = "off"; save_settings(tmp_path, s)
+    api.cloud_on()
+    for _ in range(50):
+        if not api.cloud_status()["busy"]:
+            break
+        _t.sleep(0.05)
+    assert api.cloud_status()["error"] == "denied" and not api.cloud_status()["on"]

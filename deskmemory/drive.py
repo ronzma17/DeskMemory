@@ -43,6 +43,12 @@ def _call(method: str, url: str, token: str, data: bytes | None = None,
         raise DriveError(f"can't reach Google Drive: {e}") from None
 
 
+def is_full(err) -> bool:
+    """Google said the account's storage is full (12-09): 403 storageQuotaExceeded."""
+    text = str(err)
+    return "storageQuotaExceeded" in text or "quotaExceeded" in text or "storage quota" in text.lower()
+
+
 def list_backups(token: str) -> list[dict]:
     """Our backups in the app folder, newest first: [{id, name, size, createdTime}]."""
     q = urllib.parse.urlencode({
