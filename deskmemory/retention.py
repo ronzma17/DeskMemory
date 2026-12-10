@@ -38,7 +38,7 @@ def thumb_estimate(width: int) -> int:
     return round(THUMB_ESTIMATE * (width / 640) ** 1.6)
 CONFIRMED = "retention_confirmed"  # meta key: automatic clean-up is on (or the user ran `cleanup`)
 LAST_AUTO = "retention_last"       # meta key: when the automatic clean-up last ran
-AUTO_EVERY = 30 * DAY              # 12-09: once a month, never right after you looked at something
+AUTO_EVERY = 14 * DAY              # 12-09: every two weeks, never right after you looked at something
 
 
 def auto_due(store, now: float | None = None) -> bool:

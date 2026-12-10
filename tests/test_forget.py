@@ -143,10 +143,10 @@ def test_shortcuts_and_storage(data):
     st = api.storage()
     assert st["bytes"] > 0 and st["tidy"] is False and st["keep_shots"] == 7
     r = api.storage_auto({"on": True})
-    assert r["tidy"] is True and r["tidy_next"] > __import__("time").time() + 29 * 86400
+    assert r["tidy"] is True and r["tidy_next"] > __import__("time").time() + 13 * 86400
     from deskmemory import retention
-    assert not retention.auto_due(api.store)                       # first one a month from now
-    assert retention.auto_due(api.store, now=__import__("time").time() + 31 * 86400)
+    assert not retention.auto_due(api.store)                       # first one two weeks from now
+    assert retention.auto_due(api.store, now=__import__("time").time() + 15 * 86400)
     assert api.storage_auto({"on": False})["tidy"] is False
 
 

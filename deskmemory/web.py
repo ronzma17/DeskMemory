@@ -705,7 +705,7 @@ class Api:
         return {**r, **self.storage()}
 
     def storage_auto(self, body: dict) -> dict:
-        """Automatic clean-up on / off. On: once a month (first time a month from now), everything
+        """Automatic clean-up on / off. On: every two weeks (first time two weeks from now), everything
         past the keep days, including what was never cleaned before."""
         from . import retention
         with self.store.lock:

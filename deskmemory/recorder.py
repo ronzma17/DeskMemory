@@ -233,7 +233,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 last_saved = time.monotonic()
             if time.monotonic() >= next_cleanup:
                 next_cleanup = time.monotonic() + CLEANUP_EVERY_SEC
-                if retention.auto_due(store):        # 12-09: once a month, not every hour
+                if retention.auto_due(store):        # 12-09: every two weeks, not every hour
                     try:
                         store.set_meta(retention.LAST_AUTO, str(time.time()))
                         r = retention.run(store, cfg.data_dir, settings)
@@ -242,7 +242,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                   f" {r['dropped']} images and {r['captures_deleted']}"
                                   " old screenshots removed")
                     except Exception as e:  # never stop recording because of cleanup
-                        print(f"[keep] cleanup failed, will retry next month: {e}")
+                        print(f"[keep] cleanup failed, will retry in two weeks: {e}")
                 # Convenient mode: a daily backup to the user's Google Drive, in its own
                 # thread (uploading ~100 MB can take minutes; recording keeps going).
                 if cloud.cloud_due(store, settings, time.time()) and not cloud_busy.is_set():
