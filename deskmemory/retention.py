@@ -38,18 +38,28 @@ def thumb_estimate(width: int) -> int:
     return round(THUMB_ESTIMATE * (width / 640) ** 1.6)
 CONFIRMED = "retention_confirmed"  # meta key: automatic clean-up is on (or the user ran `cleanup`)
 LAST_AUTO = "retention_last"       # meta key: when the automatic clean-up last ran
-AUTO_EVERY = 14 * DAY              # 12-09: every two weeks, never right after you looked at something
+EVERY = "retention_every"          # meta key: days between automatic clean-ups (12-09: user's choice)
+EVERY_CHOICES = (7, 14, 31)
+AUTO_EVERY = 14 * DAY              # the default: every two weeks, never right after you looked at something
+
+
+def auto_every(store) -> int:
+    try:
+        d = int(store.get_meta(EVERY) or 14)
+    except ValueError:
+        d = 14
+    return d if d in EVERY_CHOICES else 14
 
 
 def auto_due(store, now: float | None = None) -> bool:
-    """Automatic clean-up is on and a month has passed since it last ran."""
+    """Automatic clean-up is on and its interval has passed since it last ran."""
     if store.get_meta(CONFIRMED) != "1":
         return False
     try:
         last = float(store.get_meta(LAST_AUTO) or 0)
     except ValueError:
         last = 0
-    return (now or time.time()) - last >= AUTO_EVERY
+    return (now or time.time()) - last >= auto_every(store) * DAY
 
 
 @dataclass

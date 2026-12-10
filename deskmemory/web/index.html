@@ -212,6 +212,14 @@
   .kyclash { grid-column: 1 / -1; font-size: 12px; color: #C42B1C; margin-top: -2px; }
   .spbar { display: flex; height: 12px; border-radius: 999px; overflow: hidden; background: var(--line); margin: 10px 0 10px; }
   .spbar .spme, .splines .spme { background: #1f9d55; } .spbar .spoth, .splines .spoth { background: #9a9aa3; }
+  .radios.spevery { display: flex; gap: 6px 18px; flex-wrap: wrap; margin: 4px 0 0 26px; } .radios.spevery .opt { border: 0; width: auto; padding: 4px 0; }
+  .radios.spevery.off { opacity: .5; }
+  .kprow { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .kprow:last-child { border-bottom: 0; }
+  .spsel { font: inherit; padding: 6px 10px; border: 1.5px solid var(--edge); border-radius: 8px; background: var(--panel); color: var(--ink); min-width: 120px; }
+  .tdlist { margin-top: 8px; } .tdrow { display: grid; grid-template-columns: 96px 1fr 70px auto; align-items: center; gap: 10px; padding: 6px 0; }
+  .tdbar { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; } .tdbar i { display: block; height: 100%; background: #1f9d55; }
+  .tdrow .btn { padding: 4px 10px; font-size: 13px; }
   .spexp p { margin: 0 0 6px; font-size: 14px; line-height: 1.55; color: var(--ink); }
   .spopt { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
   .spopt span { flex: 1; } .spopt b { font-size: 13px; color: #1f9d55; }
@@ -1130,6 +1138,7 @@ applyTheme(document.documentElement.dataset.theme);
    <div class="ngroup" id="setNav">
     <button id="sBack" class="back"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span data-t="back"></span></button>
     <button id="sGeneral"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span data-t="general"></span></button>
+    <button id="sStore"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg><span data-t="spT"></span></button>
     <button id="sAccount"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span data-t="secT"></span></button>
     <button id="sSub"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg><span data-t="subscription"></span></button>
     <button id="sPriv"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><span data-t="setPriv"></span></button>
@@ -1196,7 +1205,7 @@ const I18N = {
     since: "{0} screens since {1}", h: "{0} h {1} min", m: "{0} min",
     lang: "Language", langNote: "The page, and the summaries the AI writes from now on.",
     setPriv: "Privacy", setData: "Delete records", setAbout: "About",
-    setKeys: "Shortcuts", kyNote: "Click Change, then press the new keys. Shortcuts that clash are marked in red.", kyGlobal: "Anywhere", kyViewer: "While viewing a screenshot", kyChange: "Change", kyClear: "Clear", kyNone: "None", kyPress: "Press the new keys… (Esc to cancel)", kyReset: "Restore defaults", kyClash: "Also used by “{0}”", kySys: "Reserved by Windows or the window, so it may not work", kyCustom: "Customize", kyFixed: "Esc always closes a window or the screenshot.", skPrev: "Previous screenshot", skNext: "Next screenshot", skPick: "Select or unselect it while choosing", abUsed: "Using {0} · about {1} a day · {2} free on this drive", abTidyOn: "Full screenshots are kept for {0} days, then shrunk into a few key screenshots. Text stays searchable, so space grows slowly.", abTidyOff: "Automatic tidying is off: every full screenshot is kept. Free up space turns it on.", abTidyGo: "Turn on tidying", abTidyT: "Turn on automatic tidying?", abTidyBody: "Full screenshots older than {0} days are shrunk into a few key screenshots and the other images are removed. All text stays searchable.\nThis can't be undone.", abFixed: "For security, your memory is kept encrypted in this folder on this computer, and its location can't be changed.", pvPastNote: "“Delete them and add” deletes these records permanently.", pvPastKeep: "Add, keep the records", pvNoFolder: "This folder can't be found. Check the path.", pvGone: "Not found: it may have been renamed or deleted", ntFolderT: "An excluded folder was renamed", ntFolder: "The list was updated automatically: {0} → {1}", ntFolderGo: "View", spT: "Storage", spShots: "Screenshots {0}", spShotsSub: "(full {0} · key {1})", spData: "text and data {0}", spFree: "Free {0}", spPerDay: "about {0} a day", spClean: "Free up space", spCleanT: "Free up space", spCleanBody: "Older full screenshots are shrunk into a few key screenshots. Text and search aren't affected.\nAfterwards, tidying runs automatically every hour.", spKeep: "Keep the last {0} days", spKeep1: "Keep only the last day", spNothing: "Nothing to clean up: screenshots are already compact. You can also delete records in the Gallery or Timeline.", spDone: "Freed about {0}.", spCleaning: "Cleaning up…", spOfDisk: "{0} of this drive", spOther: "Other files {0}", spWhat: "<b>What it does:</b> older full screenshots are shrunk into a few key screenshots (about one per window every 10 minutes), and the other images are removed.", spEffect: "<b>What changes:</b> all text stays searchable, and day summaries and to-dos are kept. For those older times you'll see a key screenshot or the text instead of every screen. This can't be undone.", spAfter: "<b>This time only:</b> it cleans up once. For regular clean-ups, turn on Automatic clean-up.", spChoose: "Full screenshots to keep", spFrees: "frees about {0}", spGo: "Free up", pvAll: "{0} items · Manage", spAuto: "Automatic clean-up", spAutoNote: "Every two weeks, full screenshots older than {0} days (including any never cleaned) are shrunk into key screenshots. Text and search aren't affected.", spNext: "Next: {0}.", spAutoT: "Turn on automatic clean-up?", spAutoBody: "Every two weeks, full screenshots older than {0} days are shrunk into a few key screenshots and the other images are removed. All text stays searchable.\nThe first clean-up runs two weeks from now.", spAutoOn: "Turn on", pvT: "Never record", pvPickApp: "Choose a program…", pvPickFolder: "Choose a folder…", pvOrType: "or type", pvManage: "Manage ({0})", pvMore: "+{0} more", pvSearch: "Search", pvCount: "{0} items", pvNoMatch: "No matching items.", pvBadLnk: "This shortcut doesn't point to a program. Choose the program itself or another shortcut.", pvBadExe: "Choose a program (.exe) or its shortcut.",  pvNote: "Items on these lists are not recorded from now on, whether or not safe mode is on.", pvApps: "Apps", pvAppsNote: "While one of these is in front, nothing is captured.", pvTitles: "Window titles containing", pvTitlesNote: "For example a bank's name, a project, a person.", pvSites: "Websites", pvSitesNote: "Browsing history for these sites (including sub-domains) isn't recorded.", pvFolders: "Folders", pvFoldersNote: "File activity inside these folders is ignored.", pvAdd: "Add", pvNone: "Nothing yet.", pvSeen: "Recently used programs (click to add):", pvPhApp: "e.g. WeChat.exe", pvPhTitle: "e.g. Bank of America", pvPhSite: "e.g. chase.com", pvPhFolder: "e.g. D:\\Private", pvPast: "{0} existing records match. Delete them as well?", pvPastYes: "Delete them and add", pvPastNo: "Keep them", pvAdded: "Added. It won't be recorded from now on.", pvAddedDel: "Added, and {0} existing records were deleted.", pvRemove: "Remove", pvBuiltIn: "Always skipped: the Windows lock screen. With safe mode on, also private browser windows and password managers.",
+    setKeys: "Shortcuts", kyNote: "Click Change, then press the new keys. Shortcuts that clash are marked in red.", kyGlobal: "Anywhere", kyViewer: "While viewing a screenshot", kyChange: "Change", kyClear: "Clear", kyNone: "None", kyPress: "Press the new keys… (Esc to cancel)", kyReset: "Restore defaults", kyClash: "Also used by “{0}”", kySys: "Reserved by Windows or the window, so it may not work", kyCustom: "Customize", kyFixed: "Esc always closes a window or the screenshot.", skPrev: "Previous screenshot", skNext: "Next screenshot", skPick: "Select or unselect it while choosing", abUsed: "Using {0} · about {1} a day · {2} free on this drive", abTidyOn: "Full screenshots are kept for {0} days, then shrunk into a few key screenshots. Text stays searchable, so space grows slowly.", abTidyOff: "Automatic tidying is off: every full screenshot is kept. Free up space turns it on.", abTidyGo: "Turn on tidying", abTidyT: "Turn on automatic tidying?", abTidyBody: "Full screenshots older than {0} days are shrunk into a few key screenshots and the other images are removed. All text stays searchable.\nThis can't be undone.", abFixed: "For security, your memory is kept encrypted in this folder on this computer, and its location can't be changed.", pvPastNote: "“Delete them and add” deletes these records permanently.", pvPastKeep: "Add, keep the records", pvNoFolder: "This folder can't be found. Check the path.", pvGone: "Not found: it may have been renamed or deleted", ntFolderT: "An excluded folder was renamed", ntFolder: "The list was updated automatically: {0} → {1}", ntFolderGo: "View", spT: "Storage", spShots: "Screenshots {0}", spShotsSub: "(full {0} · key {1})", spData: "text and data {0}", spFree: "Free {0}", spPerDay: "about {0} a day", spClean: "Free up space", spCleanT: "Free up space", spCleanBody: "Older full screenshots are shrunk into a few key screenshots. Text and search aren't affected.\nAfterwards, tidying runs automatically every hour.", spKeep: "Keep the last {0} days", spKeep1: "Keep only the last day", spNothing: "Nothing to clean up: screenshots are already compact. You can also delete records in the Gallery or Timeline.", spDone: "Freed about {0}.", spCleaning: "Cleaning up…", spOfDisk: "{0} of this drive", spOther: "Other files {0}", spWhat: "<b>What it does:</b> older full screenshots are shrunk into a few key screenshots (about one per window every 10 minutes), and the other images are removed.", spEffect: "<b>What changes:</b> all text stays searchable, and day summaries and to-dos are kept. For those older times you'll see a key screenshot or the text instead of every screen. This can't be undone.", spAfter: "<b>This time only:</b> it cleans up once. For regular clean-ups, turn on Automatic clean-up.", spChoose: "Full screenshots to keep", spFrees: "frees about {0}", spGo: "Free up", pvAll: "{0} items · Manage", spAuto: "Automatic clean-up", spAutoNote: "Every two weeks, full screenshots older than {0} days (including any never cleaned) are shrunk into key screenshots. Text and search aren't affected.", spNext: "Next: {0}.", spAutoT: "Turn on automatic clean-up?", spAutoBody: "Every two weeks, full screenshots older than {0} days are shrunk into a few key screenshots and the other images are removed. All text stays searchable.\nThe first clean-up runs two weeks from now.", spAutoOn: "Turn on", spAutoLabel: "Turn on automatic clean-up", spEvery: "Every {0} days", spAutoNote2: "Full screenshots older than {0} days (including any never cleaned) are shrunk into key screenshots. Text and search aren't affected.", spAutoBody2: "Every {1} days, full screenshots older than {0} days are shrunk into a few key screenshots and the other images are removed. All text stays searchable.\nThe first clean-up runs {1} days from now.", kpT: "How long things are kept", kpNote: "Applied when you free up space or the automatic clean-up runs.", kpShots: "Full screenshots", kpShotsNote: "Then shrunk into key screenshots.", kpKeys: "Key screenshots", kpKeysNote: "A few per window, to see roughly what was on screen.", kpText: "Text and history", kpTextNote: "What search finds: screen text, files, websites.", kpDays: "{0} days", kpMonths: "{0} months", kpYears: "{0} year(s)", kpForever: "Forever", kpShorterT: "Keep for a shorter time?", kpShorter: "Older records beyond the new time are deleted at the next clean-up and can't be recovered.", tdT: "Largest days", tdNote: "Screenshots by day. Open a day in the Gallery to delete what you don't need.", tdOpen: "Open", ldOpt: "Warn me when less than 5 GB is free on this drive", ldT: "Your drive is nearly full", ldBody: "Only {0} is free. DeskMemory can free up space for you.", ldGo: "Free up space", trT: "{0} day(s) left in your Pro trial", trBody: "After the trial you'll be on the free plan: AI questions, daily summaries, weekly reports and automatic to-dos stop. Recording, search, the timeline and the gallery stay free.", pvT: "Never record", pvPickApp: "Choose a program…", pvPickFolder: "Choose a folder…", pvOrType: "or type", pvManage: "Manage ({0})", pvMore: "+{0} more", pvSearch: "Search", pvCount: "{0} items", pvNoMatch: "No matching items.", pvBadLnk: "This shortcut doesn't point to a program. Choose the program itself or another shortcut.", pvBadExe: "Choose a program (.exe) or its shortcut.",  pvNote: "Items on these lists are not recorded from now on, whether or not safe mode is on.", pvApps: "Apps", pvAppsNote: "While one of these is in front, nothing is captured.", pvTitles: "Window titles containing", pvTitlesNote: "For example a bank's name, a project, a person.", pvSites: "Websites", pvSitesNote: "Browsing history for these sites (including sub-domains) isn't recorded.", pvFolders: "Folders", pvFoldersNote: "File activity inside these folders is ignored.", pvAdd: "Add", pvNone: "Nothing yet.", pvSeen: "Recently used programs (click to add):", pvPhApp: "e.g. WeChat.exe", pvPhTitle: "e.g. Bank of America", pvPhSite: "e.g. chase.com", pvPhFolder: "e.g. D:\\Private", pvPast: "{0} existing records match. Delete them as well?", pvPastYes: "Delete them and add", pvPastNo: "Keep them", pvAdded: "Added. It won't be recorded from now on.", pvAddedDel: "Added, and {0} existing records were deleted.", pvRemove: "Remove", pvBuiltIn: "Always skipped: the Windows lock screen. With safe mode on, also private browser windows and password managers.",
     dlT: "Delete records", dlNote: "Deleted for good: the screenshots, the text read from them, file and browser activity in that time, and the day summaries written from them.", dlQuick: "Recent", dl15: "Last 15 minutes", dl1h: "Last hour", dl24h: "Last 24 hours", dlToday: "Today", dl7d: "Last 7 days", dlHours: "A stretch of time", dlDays: "Whole days", dlFrom: "From", dlTo: "to", dlGo: "Delete…", dlAll: "Delete everything", dlAllNote: "Every recording on this computer. Your settings and account stay.", dlConfirmT: "Delete {0} screens?", dlConfirm: "Screenshots, the text in them, and file and browser history from that time.\nThis can't be undone.", dlNone: "Nothing was recorded in that time.", dlDone: "Deleted {0} screens.", dlType: "Type “{0}” to confirm", dlWord: "DELETE", dlOther: "You can also delete a single screenshot while viewing it, or several at once with “Delete” in the Gallery or Timeline.", dlBadRange: "Choose a start and an end time. The end must be after the start.",
     vDel: "Delete", vDelSure: "Delete for good?", gSelect: "Select", gSelN: "{0} selected", gSelHour: "Select this hour", gSelAll: "Select all", gDelSel: "Delete",
     adT: "Delete account", adNote: "Deletes your account on our server, including your plan, points (including purchased ones) and backup key. Any active subscription is cancelled immediately. Records on this computer are kept unless selected below.", adLocal: "Also delete everything recorded on this computer", adType: "Type your email to confirm", adGo: "Delete my account", adDone: "Your account is deleted.", adOpen: "Delete account…", adBad: "The email address doesn't match.",
@@ -1277,7 +1286,7 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     since: "{1} 起共 {0} 屏", h: "{0} 小时 {1} 分", m: "{0} 分钟",
     lang: "语言", langNote: "界面，以及之后 AI 写的总结。",
     setPriv: "隐私", setData: "删除记录", setAbout: "关于",
-    setKeys: "快捷键", kyNote: "点击「更改」后按下新的组合键。有冲突的快捷键会标红。", kyGlobal: "全局", kyViewer: "查看截图时", kyChange: "更改", kyClear: "清除", kyNone: "无", kyPress: "请按下新的组合键…（Esc 取消）", kyReset: "恢复默认", kyClash: "与「{0}」冲突", kySys: "与系统快捷键冲突，可能无效", kyCustom: "自定义", kyFixed: "Esc 始终用于关闭弹窗或截图。", skPrev: "上一张截图", skNext: "下一张截图", skPick: "选择模式下选中或取消当前截图", abUsed: "已占用 {0} · 平均每天约 {1} · 磁盘剩余 {2}", abTidyOn: "完整截图保留 {0} 天，之后自动压缩为少量关键截图。文字长期可搜索，因此占用增长很慢。", abTidyOff: "自动整理未开启：所有完整截图都会一直保留。点击「释放空间」后会开启。", abTidyGo: "开启自动整理", abTidyT: "开启自动整理？", abTidyBody: "超过 {0} 天的完整截图会压缩为少量关键截图，其余图片将被删除，所有文字仍可搜索。\n此操作无法撤销。", abFixed: "为保证安全，记忆固定加密保存在本机的这个文件夹中，不支持更改位置。", pvPastNote: "选择「删除记录并添加」会永久删除这些记录，无法恢复。", pvPastKeep: "添加，保留记录", pvNoFolder: "找不到这个文件夹，请检查路径。", pvGone: "找不到：可能已改名或删除", ntFolderT: "排除的文件夹已改名", ntFolder: "名单已自动更新：{0} → {1}", ntFolderGo: "查看", spT: "存储空间", spShots: "截图 {0}", spShotsSub: "（完整截图 {0} · 关键截图 {1}）", spData: "文字与数据 {0}", spFree: "可用 {0}", spPerDay: "平均每天约 {0}", spClean: "释放空间", spCleanT: "释放空间", spCleanBody: "较早的完整截图会压缩为少量关键截图，文字和搜索不受影响。\n清理后会每小时自动整理。", spKeep: "保留最近 {0} 天", spKeep1: "只保留最近 1 天", spNothing: "目前没有可清理的截图。也可以在截图库或时间线中删除记录。", spDone: "已释放约 {0}。", spCleaning: "正在清理…", spOfDisk: "占磁盘 {0}", spOther: "其他文件 {0}", spWhat: "<b>作用：</b>把较早的完整截图压缩为少量关键截图（每个窗口约每 10 分钟保留一张），其余图片删除。", spEffect: "<b>影响：</b>所有文字仍可搜索，每日总结和待办都会保留；较早的时间只能查看关键截图或文字，无法逐张查看原图。此操作无法撤销。", spAfter: "<b>只清理这一次：</b>如需定期清理，可打开「自动清理」。", spChoose: "保留多少天的完整截图", spFrees: "约释放 {0}", spGo: "释放空间", pvAll: "共 {0} 项 · 管理", spAuto: "自动清理", spAutoNote: "每两周一次，把超过 {0} 天的完整截图（包括之前没清理的）压缩为关键截图，文字和搜索不受影响。", spNext: "下次：{0}。", spAutoT: "开启自动清理？", spAutoBody: "每两周一次，超过 {0} 天的完整截图会压缩为少量关键截图，其余图片删除，所有文字仍可搜索。\n第一次清理在两周后。", spAutoOn: "开启", pvT: "不记录这些", pvPickApp: "选择程序…", pvPickFolder: "选择文件夹…", pvOrType: "或手动输入", pvManage: "管理（{0}）", pvMore: "等 {0} 项", pvSearch: "搜索", pvCount: "共 {0} 项", pvNoMatch: "没有匹配的项目。", pvBadLnk: "此快捷方式没有指向程序，请选择程序本身或其他快捷方式。", pvBadExe: "请选择程序（.exe）或其快捷方式。",  pvNote: "以下内容从现在起不再记录，与是否开启安全模式无关。", pvApps: "程序", pvAppsNote: "这些程序在最前面时，不截图、不记录。", pvTitles: "窗口标题包含这些词", pvTitlesNote: "比如银行名、某个项目、某个人的名字。", pvSites: "网站", pvSitesNote: "不记录这些网站的浏览历史（包括子域名）。", pvFolders: "文件夹", pvFoldersNote: "这些文件夹里的文件变动不记录。", pvAdd: "添加", pvNone: "还没有。", pvSeen: "最近使用的程序（点击添加）：", pvPhApp: "例如 WeChat.exe", pvPhTitle: "例如 Bank of America", pvPhSite: "例如 chase.com", pvPhFolder: "例如 D:\\私人", pvPast: "已有 {0} 条相关记录，是否一并删除？", pvPastYes: "删除记录并添加", pvPastNo: "保留", pvAdded: "已添加，此后不再记录。", pvAddedDel: "已添加，并删除了 {0} 条历史记录。", pvRemove: "移除", pvBuiltIn: "始终不记录：Windows 锁屏。打开安全模式后，还会跳过浏览器无痕窗口和密码管理器。",
+    setKeys: "快捷键", kyNote: "点击「更改」后按下新的组合键。有冲突的快捷键会标红。", kyGlobal: "全局", kyViewer: "查看截图时", kyChange: "更改", kyClear: "清除", kyNone: "无", kyPress: "请按下新的组合键…（Esc 取消）", kyReset: "恢复默认", kyClash: "与「{0}」冲突", kySys: "与系统快捷键冲突，可能无效", kyCustom: "自定义", kyFixed: "Esc 始终用于关闭弹窗或截图。", skPrev: "上一张截图", skNext: "下一张截图", skPick: "选择模式下选中或取消当前截图", abUsed: "已占用 {0} · 平均每天约 {1} · 磁盘剩余 {2}", abTidyOn: "完整截图保留 {0} 天，之后自动压缩为少量关键截图。文字长期可搜索，因此占用增长很慢。", abTidyOff: "自动整理未开启：所有完整截图都会一直保留。点击「释放空间」后会开启。", abTidyGo: "开启自动整理", abTidyT: "开启自动整理？", abTidyBody: "超过 {0} 天的完整截图会压缩为少量关键截图，其余图片将被删除，所有文字仍可搜索。\n此操作无法撤销。", abFixed: "为保证安全，记忆固定加密保存在本机的这个文件夹中，不支持更改位置。", pvPastNote: "选择「删除记录并添加」会永久删除这些记录，无法恢复。", pvPastKeep: "添加，保留记录", pvNoFolder: "找不到这个文件夹，请检查路径。", pvGone: "找不到：可能已改名或删除", ntFolderT: "排除的文件夹已改名", ntFolder: "名单已自动更新：{0} → {1}", ntFolderGo: "查看", spT: "存储空间", spShots: "截图 {0}", spShotsSub: "（完整截图 {0} · 关键截图 {1}）", spData: "文字与数据 {0}", spFree: "可用 {0}", spPerDay: "平均每天约 {0}", spClean: "释放空间", spCleanT: "释放空间", spCleanBody: "较早的完整截图会压缩为少量关键截图，文字和搜索不受影响。\n清理后会每小时自动整理。", spKeep: "保留最近 {0} 天", spKeep1: "只保留最近 1 天", spNothing: "目前没有可清理的截图。也可以在截图库或时间线中删除记录。", spDone: "已释放约 {0}。", spCleaning: "正在清理…", spOfDisk: "占磁盘 {0}", spOther: "其他文件 {0}", spWhat: "<b>作用：</b>把较早的完整截图压缩为少量关键截图（每个窗口约每 10 分钟保留一张），其余图片删除。", spEffect: "<b>影响：</b>所有文字仍可搜索，每日总结和待办都会保留；较早的时间只能查看关键截图或文字，无法逐张查看原图。此操作无法撤销。", spAfter: "<b>只清理这一次：</b>如需定期清理，可打开「自动清理」。", spChoose: "保留多少天的完整截图", spFrees: "约释放 {0}", spGo: "释放空间", pvAll: "共 {0} 项 · 管理", spAuto: "自动清理", spAutoNote: "每两周一次，把超过 {0} 天的完整截图（包括之前没清理的）压缩为关键截图，文字和搜索不受影响。", spNext: "下次：{0}。", spAutoT: "开启自动清理？", spAutoBody: "每两周一次，超过 {0} 天的完整截图会压缩为少量关键截图，其余图片删除，所有文字仍可搜索。\n第一次清理在两周后。", spAutoOn: "开启", spAutoLabel: "开启自动清理", spEvery: "每 {0} 天", spAutoNote2: "把超过 {0} 天的完整截图（包括之前没清理的）压缩为关键截图，文字和搜索不受影响。", spAutoBody2: "每 {1} 天一次，超过 {0} 天的完整截图会压缩为少量关键截图，其余图片删除，所有文字仍可搜索。\n第一次清理在 {1} 天后。", kpT: "保留时长", kpNote: "在释放空间或自动清理时生效。", kpShots: "完整截图", kpShotsNote: "到期后压缩为关键截图。", kpKeys: "关键截图", kpKeysNote: "每个窗口保留少量，用来大致回看当时的屏幕。", kpText: "文字与历史", kpTextNote: "搜索用到的内容：屏幕文字、文件、网站。", kpDays: "{0} 天", kpMonths: "{0} 个月", kpYears: "{0} 年", kpForever: "永久", kpShorterT: "缩短保留时间？", kpShorter: "超出新时长的较早记录会在下次清理时删除，无法恢复。", tdT: "占用最多的日子", tdNote: "按日期统计的截图占用。在截图库中打开某一天，可以删除不需要的截图。", tdOpen: "打开", ldOpt: "磁盘剩余不足 5 GB 时提醒我", ldT: "磁盘空间即将用完", ldBody: "磁盘仅剩 {0}。DeskMemory 可以帮你释放空间。", ldGo: "释放空间", trT: "Pro 体验还剩 {0} 天", trBody: "体验结束后将转为免费版：AI 问答、每日小结、周报和自动待办将停止。录制、搜索、时间线和截图库仍然免费。", pvT: "不记录这些", pvPickApp: "选择程序…", pvPickFolder: "选择文件夹…", pvOrType: "或手动输入", pvManage: "管理（{0}）", pvMore: "等 {0} 项", pvSearch: "搜索", pvCount: "共 {0} 项", pvNoMatch: "没有匹配的项目。", pvBadLnk: "此快捷方式没有指向程序，请选择程序本身或其他快捷方式。", pvBadExe: "请选择程序（.exe）或其快捷方式。",  pvNote: "以下内容从现在起不再记录，与是否开启安全模式无关。", pvApps: "程序", pvAppsNote: "这些程序在最前面时，不截图、不记录。", pvTitles: "窗口标题包含这些词", pvTitlesNote: "比如银行名、某个项目、某个人的名字。", pvSites: "网站", pvSitesNote: "不记录这些网站的浏览历史（包括子域名）。", pvFolders: "文件夹", pvFoldersNote: "这些文件夹里的文件变动不记录。", pvAdd: "添加", pvNone: "还没有。", pvSeen: "最近使用的程序（点击添加）：", pvPhApp: "例如 WeChat.exe", pvPhTitle: "例如 Bank of America", pvPhSite: "例如 chase.com", pvPhFolder: "例如 D:\\私人", pvPast: "已有 {0} 条相关记录，是否一并删除？", pvPastYes: "删除记录并添加", pvPastNo: "保留", pvAdded: "已添加，此后不再记录。", pvAddedDel: "已添加，并删除了 {0} 条历史记录。", pvRemove: "移除", pvBuiltIn: "始终不记录：Windows 锁屏。打开安全模式后，还会跳过浏览器无痕窗口和密码管理器。",
     dlT: "删除记录", dlNote: "永久删除：截图、截图里识别出的文字、那段时间的文件和浏览器记录，以及根据它们写的每日总结。", dlQuick: "最近", dl15: "过去 15 分钟", dl1h: "过去 1 小时", dl24h: "过去 24 小时", dlToday: "今天", dl7d: "过去 7 天", dlHours: "某个时间段", dlDays: "某几天（整天）", dlFrom: "从", dlTo: "到", dlGo: "删除…", dlAll: "删除全部记录", dlAllNote: "这台电脑上的所有记录。设置和账号会保留。", dlConfirmT: "删除 {0} 个屏幕记录？", dlConfirm: "截图、截图里的文字、那段时间的文件和浏览器记录。\n删除后无法恢复。", dlNone: "这段时间没有记录。", dlDone: "已删除 {0} 个屏幕记录。", dlType: "输入「{0}」确认", dlWord: "删除", dlOther: "也可以在查看截图时删除单张，或在截图库、时间线中点击「删除」批量删除。", dlBadRange: "请选择开始和结束时间，结束时间须晚于开始时间。",
     vDel: "删除", vDelSure: "确定永久删除？", gSelect: "选择", gSelN: "已选 {0} 张", gSelHour: "选中这一小时", gSelAll: "全选", gDelSel: "删除",
     adT: "删除账号", adNote: "将删除你在服务器上的账号，包括套餐、点数（含已购买）和备份密钥，进行中的订阅会立即取消。本机记录默认保留。", adLocal: "同时删除这台电脑上的所有记录", adType: "输入你的邮箱确认", adGo: "永久删除我的账号", adDone: "账号已删除。", adOpen: "删除账号…", adBad: "邮箱不正确。",
@@ -1358,7 +1367,7 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     since: "{1} 起共 {0} 個畫面", h: "{0} 小時 {1} 分", m: "{0} 分鐘",
     lang: "語言", langNote: "介面，以及之後 AI 寫的摘要。",
     setPriv: "隱私", setData: "刪除記錄", setAbout: "關於",
-    setKeys: "快速鍵", kyNote: "點擊「更改」後按下新的組合鍵。有衝突的快速鍵會標紅。", kyGlobal: "全域", kyViewer: "檢視截圖時", kyChange: "更改", kyClear: "清除", kyNone: "無", kyPress: "請按下新的組合鍵…（Esc 取消）", kyReset: "恢復預設", kyClash: "與「{0}」衝突", kySys: "與系統快速鍵衝突，可能無效", kyCustom: "自訂", kyFixed: "Esc 始終用於關閉視窗或截圖。", skPrev: "上一張截圖", skNext: "下一張截圖", skPick: "選擇模式下選取或取消目前截圖", abUsed: "已佔用 {0} · 平均每天約 {1} · 磁碟剩餘 {2}", abTidyOn: "完整截圖保留 {0} 天，之後自動壓縮為少量關鍵截圖。文字長期可搜尋，因此佔用增長很慢。", abTidyOff: "自動整理未開啟：所有完整截圖都會一直保留。點擊「釋放空間」後會開啟。", abTidyGo: "開啟自動整理", abTidyT: "開啟自動整理？", abTidyBody: "超過 {0} 天的完整截圖會壓縮為少量關鍵截圖，其餘圖片將被刪除，所有文字仍可搜尋。\n此操作無法復原。", abFixed: "為保障安全，記憶固定加密儲存在本機的這個資料夾中，不支援更改位置。", pvPastNote: "選擇「刪除記錄並新增」會永久刪除這些記錄，無法復原。", pvPastKeep: "新增，保留記錄", pvNoFolder: "找不到這個資料夾，請檢查路徑。", pvGone: "找不到：可能已改名或刪除", ntFolderT: "排除的資料夾已改名", ntFolder: "名單已自動更新：{0} → {1}", ntFolderGo: "查看", spT: "儲存空間", spShots: "截圖 {0}", spShotsSub: "（完整截圖 {0} · 關鍵截圖 {1}）", spData: "文字與資料 {0}", spFree: "可用 {0}", spPerDay: "平均每天約 {0}", spClean: "釋放空間", spCleanT: "釋放空間", spCleanBody: "較早的完整截圖會壓縮為少量關鍵截圖，文字和搜尋不受影響。\n清理後會每小時自動整理。", spKeep: "保留最近 {0} 天", spKeep1: "只保留最近 1 天", spNothing: "目前沒有可清理的截圖。也可以在截圖庫或時間線中刪除記錄。", spDone: "已釋放約 {0}。", spCleaning: "正在清理…", spOfDisk: "佔磁碟 {0}", spOther: "其他檔案 {0}", spWhat: "<b>作用：</b>把較早的完整截圖壓縮為少量關鍵截圖（每個視窗約每 10 分鐘保留一張），其餘圖片刪除。", spEffect: "<b>影響：</b>所有文字仍可搜尋，每日總結和待辦都會保留；較早的時間只能檢視關鍵截圖或文字，無法逐張檢視原圖。此操作無法復原。", spAfter: "<b>只清理這一次：</b>如需定期清理，可開啟「自動清理」。", spChoose: "保留多少天的完整截圖", spFrees: "約釋放 {0}", spGo: "釋放空間", pvAll: "共 {0} 項 · 管理", spAuto: "自動清理", spAutoNote: "每兩週一次，把超過 {0} 天的完整截圖（包括之前沒清理的）壓縮為關鍵截圖，文字和搜尋不受影響。", spNext: "下次：{0}。", spAutoT: "開啟自動清理？", spAutoBody: "每兩週一次，超過 {0} 天的完整截圖會壓縮為少量關鍵截圖，其餘圖片刪除，所有文字仍可搜尋。\n第一次清理在兩週後。", spAutoOn: "開啟", pvT: "不記錄這些", pvPickApp: "選擇程式…", pvPickFolder: "選擇資料夾…", pvOrType: "或手動輸入", pvManage: "管理（{0}）", pvMore: "等 {0} 項", pvSearch: "搜尋", pvCount: "共 {0} 項", pvNoMatch: "沒有符合的項目。", pvBadLnk: "此捷徑沒有指向程式，請選擇程式本身或其他捷徑。", pvBadExe: "請選擇程式（.exe）或其捷徑。",  pvNote: "以下內容從現在起不再記錄，與是否開啟安全模式無關。", pvApps: "程式", pvAppsNote: "這些程式在最前面時，不截圖、不記錄。", pvTitles: "視窗標題包含這些詞", pvTitlesNote: "比如銀行名、某個專案、某個人的名字。", pvSites: "網站", pvSitesNote: "不記錄這些網站的瀏覽歷史（包括子網域）。", pvFolders: "資料夾", pvFoldersNote: "這些資料夾裡的檔案變動不記錄。", pvAdd: "新增", pvNone: "還沒有。", pvSeen: "最近使用的程式（點選新增）：", pvPhApp: "例如 WeChat.exe", pvPhTitle: "例如 Bank of America", pvPhSite: "例如 chase.com", pvPhFolder: "例如 D:\\私人", pvPast: "已有 {0} 條相關記錄，是否一併刪除？", pvPastYes: "刪除記錄並新增", pvPastNo: "保留", pvAdded: "已新增，此後不再記錄。", pvAddedDel: "已新增，並刪除了 {0} 條歷史記錄。", pvRemove: "移除", pvBuiltIn: "始終不記錄：Windows 鎖定畫面。開啟安全模式後，還會跳過瀏覽器無痕視窗和密碼管理器。",
+    setKeys: "快速鍵", kyNote: "點擊「更改」後按下新的組合鍵。有衝突的快速鍵會標紅。", kyGlobal: "全域", kyViewer: "檢視截圖時", kyChange: "更改", kyClear: "清除", kyNone: "無", kyPress: "請按下新的組合鍵…（Esc 取消）", kyReset: "恢復預設", kyClash: "與「{0}」衝突", kySys: "與系統快速鍵衝突，可能無效", kyCustom: "自訂", kyFixed: "Esc 始終用於關閉視窗或截圖。", skPrev: "上一張截圖", skNext: "下一張截圖", skPick: "選擇模式下選取或取消目前截圖", abUsed: "已佔用 {0} · 平均每天約 {1} · 磁碟剩餘 {2}", abTidyOn: "完整截圖保留 {0} 天，之後自動壓縮為少量關鍵截圖。文字長期可搜尋，因此佔用增長很慢。", abTidyOff: "自動整理未開啟：所有完整截圖都會一直保留。點擊「釋放空間」後會開啟。", abTidyGo: "開啟自動整理", abTidyT: "開啟自動整理？", abTidyBody: "超過 {0} 天的完整截圖會壓縮為少量關鍵截圖，其餘圖片將被刪除，所有文字仍可搜尋。\n此操作無法復原。", abFixed: "為保障安全，記憶固定加密儲存在本機的這個資料夾中，不支援更改位置。", pvPastNote: "選擇「刪除記錄並新增」會永久刪除這些記錄，無法復原。", pvPastKeep: "新增，保留記錄", pvNoFolder: "找不到這個資料夾，請檢查路徑。", pvGone: "找不到：可能已改名或刪除", ntFolderT: "排除的資料夾已改名", ntFolder: "名單已自動更新：{0} → {1}", ntFolderGo: "查看", spT: "儲存空間", spShots: "截圖 {0}", spShotsSub: "（完整截圖 {0} · 關鍵截圖 {1}）", spData: "文字與資料 {0}", spFree: "可用 {0}", spPerDay: "平均每天約 {0}", spClean: "釋放空間", spCleanT: "釋放空間", spCleanBody: "較早的完整截圖會壓縮為少量關鍵截圖，文字和搜尋不受影響。\n清理後會每小時自動整理。", spKeep: "保留最近 {0} 天", spKeep1: "只保留最近 1 天", spNothing: "目前沒有可清理的截圖。也可以在截圖庫或時間線中刪除記錄。", spDone: "已釋放約 {0}。", spCleaning: "正在清理…", spOfDisk: "佔磁碟 {0}", spOther: "其他檔案 {0}", spWhat: "<b>作用：</b>把較早的完整截圖壓縮為少量關鍵截圖（每個視窗約每 10 分鐘保留一張），其餘圖片刪除。", spEffect: "<b>影響：</b>所有文字仍可搜尋，每日總結和待辦都會保留；較早的時間只能檢視關鍵截圖或文字，無法逐張檢視原圖。此操作無法復原。", spAfter: "<b>只清理這一次：</b>如需定期清理，可開啟「自動清理」。", spChoose: "保留多少天的完整截圖", spFrees: "約釋放 {0}", spGo: "釋放空間", pvAll: "共 {0} 項 · 管理", spAuto: "自動清理", spAutoNote: "每兩週一次，把超過 {0} 天的完整截圖（包括之前沒清理的）壓縮為關鍵截圖，文字和搜尋不受影響。", spNext: "下次：{0}。", spAutoT: "開啟自動清理？", spAutoBody: "每兩週一次，超過 {0} 天的完整截圖會壓縮為少量關鍵截圖，其餘圖片刪除，所有文字仍可搜尋。\n第一次清理在兩週後。", spAutoOn: "開啟", spAutoLabel: "開啟自動清理", spEvery: "每 {0} 天", spAutoNote2: "把超過 {0} 天的完整截圖（包括之前沒清理的）壓縮為關鍵截圖，文字和搜尋不受影響。", spAutoBody2: "每 {1} 天一次，超過 {0} 天的完整截圖會壓縮為少量關鍵截圖，其餘圖片刪除，所有文字仍可搜尋。\n第一次清理在 {1} 天後。", kpT: "保留時長", kpNote: "在釋放空間或自動清理時生效。", kpShots: "完整截圖", kpShotsNote: "到期後壓縮為關鍵截圖。", kpKeys: "關鍵截圖", kpKeysNote: "每個視窗保留少量，用來大致回看當時的螢幕。", kpText: "文字與歷史", kpTextNote: "搜尋用到的內容：螢幕文字、檔案、網站。", kpDays: "{0} 天", kpMonths: "{0} 個月", kpYears: "{0} 年", kpForever: "永久", kpShorterT: "縮短保留時間？", kpShorter: "超出新時長的較早記錄會在下次清理時刪除，無法復原。", tdT: "佔用最多的日子", tdNote: "按日期統計的截圖佔用。在截圖庫中開啟某一天，可以刪除不需要的截圖。", tdOpen: "開啟", ldOpt: "磁碟剩餘不足 5 GB 時提醒我", ldT: "磁碟空間即將用完", ldBody: "磁碟僅剩 {0}。DeskMemory 可以幫你釋放空間。", ldGo: "釋放空間", trT: "Pro 體驗還剩 {0} 天", trBody: "體驗結束後將轉為免費版：AI 問答、每日小結、週報和自動待辦將停止。錄製、搜尋、時間線和截圖庫仍然免費。", pvT: "不記錄這些", pvPickApp: "選擇程式…", pvPickFolder: "選擇資料夾…", pvOrType: "或手動輸入", pvManage: "管理（{0}）", pvMore: "等 {0} 項", pvSearch: "搜尋", pvCount: "共 {0} 項", pvNoMatch: "沒有符合的項目。", pvBadLnk: "此捷徑沒有指向程式，請選擇程式本身或其他捷徑。", pvBadExe: "請選擇程式（.exe）或其捷徑。",  pvNote: "以下內容從現在起不再記錄，與是否開啟安全模式無關。", pvApps: "程式", pvAppsNote: "這些程式在最前面時，不截圖、不記錄。", pvTitles: "視窗標題包含這些詞", pvTitlesNote: "比如銀行名、某個專案、某個人的名字。", pvSites: "網站", pvSitesNote: "不記錄這些網站的瀏覽歷史（包括子網域）。", pvFolders: "資料夾", pvFoldersNote: "這些資料夾裡的檔案變動不記錄。", pvAdd: "新增", pvNone: "還沒有。", pvSeen: "最近使用的程式（點選新增）：", pvPhApp: "例如 WeChat.exe", pvPhTitle: "例如 Bank of America", pvPhSite: "例如 chase.com", pvPhFolder: "例如 D:\\私人", pvPast: "已有 {0} 條相關記錄，是否一併刪除？", pvPastYes: "刪除記錄並新增", pvPastNo: "保留", pvAdded: "已新增，此後不再記錄。", pvAddedDel: "已新增，並刪除了 {0} 條歷史記錄。", pvRemove: "移除", pvBuiltIn: "始終不記錄：Windows 鎖定畫面。開啟安全模式後，還會跳過瀏覽器無痕視窗和密碼管理器。",
     dlT: "刪除記錄", dlNote: "永久刪除：截圖、截圖裡辨識出的文字、那段時間的檔案和瀏覽器記錄，以及根據它們寫的每日總結。", dlQuick: "最近", dl15: "過去 15 分鐘", dl1h: "過去 1 小時", dl24h: "過去 24 小時", dlToday: "今天", dl7d: "過去 7 天", dlHours: "某個時間段", dlDays: "某幾天（整天）", dlFrom: "從", dlTo: "到", dlGo: "刪除…", dlAll: "刪除全部記錄", dlAllNote: "這台電腦上的所有記錄。設定和帳號會保留。", dlConfirmT: "刪除 {0} 個螢幕記錄？", dlConfirm: "截圖、截圖裡的文字、那段時間的檔案和瀏覽器記錄。\n刪除後無法復原。", dlNone: "這段時間沒有記錄。", dlDone: "已刪除 {0} 個螢幕記錄。", dlType: "輸入「{0}」確認", dlWord: "刪除", dlOther: "也可以在檢視截圖時刪除單張，或在截相簿、時間線中點選「刪除」批次刪除。", dlBadRange: "請選擇開始和結束時間，結束時間須晚於開始時間。",
     vDel: "刪除", vDelSure: "確定永久刪除？", gSelect: "選擇", gSelN: "已選 {0} 張", gSelHour: "選取這一小時", gSelAll: "全選", gDelSel: "刪除",
     adT: "刪除帳號", adNote: "將刪除你在伺服器上的賬號，包括套餐、點數（含已購買）和備份金鑰，進行中的訂閱會立即取消。本機記錄預設保留。", adLocal: "同時刪除這台電腦上的所有記錄", adType: "輸入你的電子郵件確認", adGo: "永久刪除我的帳號", adDone: "帳號已刪除。", adOpen: "刪除帳號…", adBad: "郵箱不正確。",
@@ -1924,7 +1933,7 @@ function renderToday(r, writing) {
     <div class="cols" ${fresh && !f.activities.length ? 'style="display:none"' : ""}><section class="col-main"><h2>${t("byThing")}</h2>${acts || `<div class="empty">${t("nothingThatDay")}</div>`}
       ${f.other_n ? `<div class="meta">${t("others", f.other_n, mins(f.other_s))}</div>` : ""}</section>
       <aside class="col-side"><h2>${t("openLoops")}</h2><div id="loops" class="col-side" style="flex:none"></div>
-        ${freePlan() ? `<div class="lockline">${PRO}<span>${t("loopsPro")}</span></div>` : ""}</aside></div>`;
+        ${freePlan() ? `<div class="lockline">${PRO}<span>${t("loopsPro")}</span><button class="linkbtn" id="lPro">${t("seePro")}</button></div>` : ""}</aside></div>`;
   document.querySelectorAll(".act a").forEach(el => el.onclick = () => seeInGallery(el.dataset.id));
   loadLoops();
   const prevDay = i > 0 ? r.days[i - 1] : r.days.filter(x => x < f.day).pop();
@@ -1935,6 +1944,7 @@ function renderToday(r, writing) {
   $("tPick").onclick = () => pickDate($("tPick"), f.day, r.days, (d) => showToday(d).catch(showErr));
   if ($("tAgain")) $("tAgain").onclick = () => showToday(f.day, true).catch(showErr);
   if ($("tPro")) $("tPro").onclick = needPro;
+  if ($("lPro")) $("lPro").onclick = needPro;
   clearTimeout(freshT);
   if (fresh) freshT = setTimeout(() => { if (page === "today" && todayDay === f.day) showToday(null).catch(() => {}); }, 30000);
   if ($("ncSearch")) $("ncSearch").onclick = () => { const i = document.querySelector("header input"); if (i) i.focus(); };
@@ -2468,8 +2478,8 @@ function openSettings(sec) {
   }
   setSec = sec;
   setPage("set:" + sec);
-  for (const [id, k] of [["sGeneral", "general"], ["sAccount", "account"], ["sSub", "sub"], ["sPriv", "priv"], ["sKeys", "keys"], ["sHelp", "help"], ["sUpd", "upd"], ["sAbout", "about"]]) $(id).classList.toggle("on", k === sec);
-  ({ general: showSettings, account: showAccount, sub: showSubscription, priv: () => showPrivacy().catch(showErr), keys: () => showKeysPage(), help: showHelp, upd: showUpdates, about: () => showAbout().catch(showErr) })[sec]();
+  for (const [id, k] of [["sGeneral", "general"], ["sStore", "storage"], ["sAccount", "account"], ["sSub", "sub"], ["sPriv", "priv"], ["sKeys", "keys"], ["sHelp", "help"], ["sUpd", "upd"], ["sAbout", "about"]]) $(id).classList.toggle("on", k === sec);
+  ({ general: showSettings, account: showAccount, sub: showSubscription, priv: () => showPrivacy().catch(showErr), keys: () => showKeysPage(), storage: showStorage, help: showHelp, upd: showUpdates, about: () => showAbout().catch(showErr) })[sec]();
 }
 function closeSettings() {
   if (!document.body.classList.contains("setmode")) return;
@@ -2484,6 +2494,7 @@ $("sHelp").onclick = () => openSettings("help");
 $("sUpd").onclick = () => openSettings("upd");
 $("sPriv").onclick = () => openSettings("priv");
 $("sKeys").onclick = () => openSettings("keys");
+$("sStore").onclick = () => openSettings("storage");
 $("sAbout").onclick = () => openSettings("about");
 document.querySelector("header .brand").onclick = () => { if (document.body.classList.contains("setmode")) closeSettings(); else $("nToday").click(); };
 // account and security: who you are, how much you've used, password, two-step, sign out
@@ -2577,13 +2588,11 @@ function showSettings(msg) {
           ${(settings.model || "auto") === m.id ? "checked" : ""}>${esc(modelLabel(m))}</label>`).join("")}
         ${me && !me.signed_in && !me.own_key ? `<div class="meta" style="margin-top:8px">${t("aiOff")}</div>` : ""}</div>
       <div class="card" id="sysRec"><h2>${t("recT")}</h2><div class="meta"><i class="dots"></i></div></div>
-      <div class="card" id="spaceCard"></div>
       <div class="meta" id="setMsg">${msg || ""}</div>
       <div class="small" id="about" style="margin-top:8px">${esc(aboutCache)}</div></section></div>`;
   // drawn at once from last time (no "…" that then grows), refreshed quietly (12-08)
   api("/api/stats").then(x => { if (x.first_ts) aboutCache = t("since", x.captures.toLocaleString(), fmt(x.first_ts).slice(0, 10));
     if ($("about") && $("about").textContent !== aboutCache) $("about").textContent = aboutCache; }).catch(() => {});
-  drawSpace();
   if (sysCache) loadSystem(sysCache);
   api("/api/system").then(x => { if (x && !same(x, sysCache)) loadSystem(x); }).catch(() => {});
   document.querySelectorAll("input[name=lang]").forEach(el => el.onchange = async () => {
@@ -3371,6 +3380,8 @@ const NT = {     // icon, title, text, the button to act on it again
   boot: () => ["⚡", t("bootT"), t("boot3"), [t("bootOn"), async () => { const r = await api("/api/system", { autostart: true }).catch(() => null); if (r) sysCache = r; }]],
   whatsnew: (a) => ["✨", t("updPopT", esc(a[0] || "")), t("ntWn"), [t("updPopMore"), () => openSettings("upd")]],
   folder: (a) => ["📁", t("ntFolderT"), t("ntFolder", esc(a[0] || ""), esc(a[1] || "")), [t("ntFolderGo"), () => { openSettings("priv"); setTimeout(() => showPrivList("folder"), 400); }]],
+  trial: (a) => ["⏳", t("trT", esc(a[0] || "")), t("trBody"), [t("upGo"), () => openSettings("sub")]],
+  lowdisk: (a) => ["💾", t("ldT"), t("ldBody", esc(a[0] || "")), [t("ldGo"), () => openSettings("storage")]],
   update: (a) => ["⬆️", t("updNew", esc(a[0] || "")), t("ntUp"), [t("updOne"), () => { openSettings("upd"); setTimeout(() => { if ($("updOne")) runUpdate(); }, 400); }]],
 };
 function markBell() { const b = $("bellBtn"); if (b) b.classList.toggle("hasnew", notices.unread > 0); }
@@ -4147,6 +4158,92 @@ function showPrivList(k, note, q) {
   });
 }
 
+// ---- Settings > Storage (12-09): space, clean-up, how long things are kept, low-disk warning ----
+function showStorage() {
+  $("main").innerHTML = `<div class="head"><h1>${t("spT")}</h1></div><div class="cols"><section class="col-main">
+    <div class="card" id="spaceCard"></div>
+    <div class="card" id="autoCard"></div>
+    <div class="card" id="keepCard"></div>
+    <div class="card" id="daysCard"></div>
+    <div class="card" id="whereCard"></div>
+    <div class="meta" id="setMsg" style="margin-top:10px"></div></section></div>`;
+  drawSpace();
+}
+const shortDate = (ts) => new Date(ts * 1000).toLocaleDateString(LOCALE[LANG] || "en-US", { month: "short", day: "numeric" });
+function drawStorageCards() {
+  const S = spaceCache; if (!S || !$("autoCard")) return;
+  const saved = async (body) => { spaceCache = await api("/api/storage/settings", body).catch(() => spaceCache); drawSpace(); if ($("setMsg")) $("setMsg").textContent = t("saved"); };
+  // automatic clean-up: on/off and how often
+  $("autoCard").innerHTML = `<h2>${t("spAuto")}</h2>
+    <label class="opt"><input type="checkbox" id="spAutoOn" ${S.tidy ? "checked" : ""}>${t("spAutoLabel")}</label>
+    <div class="radios spevery ${S.tidy ? "" : "off"}">${[7, 14, 31].map(d => `<label class="opt"><input type="radio" name="spEvery" value="${d}" ${S.every === d ? "checked" : ""} ${S.tidy ? "" : "disabled"}>${t("spEvery", d)}</label>`).join("")}</div>
+    <div class="small" style="color:var(--muted);margin-top:4px">${t("spAutoNote2", S.keep_shots)}${S.tidy && S.tidy_next ? " " + t("spNext", shortDate(S.tidy_next)) : ""}</div>`;
+  $("spAutoOn").onchange = async () => {
+    const on = $("spAutoOn").checked;
+    if (on && !(await confirmBox(t("spAutoT"), t("spAutoBody2", S.keep_shots, S.every), t("spAutoOn")))) { $("spAutoOn").checked = false; return; }
+    spaceCache = await api("/api/storage/auto", { on }).catch(() => spaceCache); drawSpace();
+  };
+  document.querySelectorAll("input[name=spEvery]").forEach(r => r.onchange = () => saved({ every: +r.value }));
+  // how long things are kept
+  const sel = (id, val, opts) => `<select id="${id}" class="spsel">${opts.map(([v, l]) => `<option value="${v}" ${val === v ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+  $("keepCard").innerHTML = `<h2>${t("kpT")}</h2><div class="meta">${t("kpNote")}</div>
+    <div class="kprow"><div><b>${t("kpShots")}</b><div class="small" style="color:var(--muted)">${t("kpShotsNote")}</div></div>
+      ${sel("kpShots", S.keep_shots, [3, 7, 14, 30].map(d => [d, t("kpDays", d)]))}</div>
+    <div class="kprow"><div><b>${t("kpKeys")}</b><div class="small" style="color:var(--muted)">${t("kpKeysNote")}</div></div>
+      ${sel("kpKeys", S.keep_keys, [[90, t("kpMonths", 3)], [365, t("kpYears", 1)], [0, t("kpForever")]])}</div>
+    <div class="kprow"><div><b>${t("kpText")}</b><div class="small" style="color:var(--muted)">${t("kpTextNote")}</div></div>
+      ${sel("kpText", S.keep_text, [[365, t("kpYears", 1)], [1825, t("kpYears", 5)], [0, t("kpForever")]])}</div>`;
+  const shorter = (a, b) => a !== 0 && (b === 0 || a < b);           // 0 = forever
+  [["kpShots", "keep_shots"], ["kpKeys", "keep_keys"], ["kpText", "keep_text"]].forEach(([id, key]) => $(id).onchange = async () => {
+    const v = +$(id).value;
+    if (key !== "keep_shots" && shorter(v, S[key]) && !(await confirmBox(t("kpShorterT"), t("kpShorter"), t("save")))) { $(id).value = S[key]; return; }
+    saved({ [key]: v });
+  });
+  // the biggest days: go there to delete what you don't need
+  $("daysCard").innerHTML = `<h2>${t("tdT")}</h2><div class="meta">${t("tdNote")}</div>
+    ${(S.top_days || []).length ? `<div class="tdlist">${S.top_days.map(d => `<div class="tdrow"><span>${esc(d.day)}</span>
+      <span class="tdbar"><i style="width:${Math.max(4, 100 * d.bytes / S.top_days[0].bytes).toFixed(0)}%"></i></span><b>${fmtBytes(d.bytes)}</b>
+      <button class="btn" data-day="${esc(d.day)}">${t("tdOpen")}</button></div>`).join("")}</div>` : `<div class="small" style="color:var(--muted);margin-top:8px">${t("pvNone")}</div>`}`;
+  document.querySelectorAll("#daysCard [data-day]").forEach(b => b.onclick = () => { closeSettings(); setPage("gallery"); gal.hour = null; gal.app = ""; showGallery(b.dataset.day).catch(showErr); });
+  // where it's kept + a warning when the drive gets full
+  $("whereCard").innerHTML = `<h2>${t("abData")}</h2><div class="meta" style="word-break:break-all">${esc((sysCache && sysCache.data_dir) || "")}</div>
+    <div class="small" style="margin-top:6px;color:var(--muted)">🔒 ${t("abFixed")}</div>
+    <label class="opt" style="margin-top:10px"><input type="checkbox" id="spWarn" ${S.warn_low ? "checked" : ""}>${t("ldOpt")}</label>
+    <div class="row" style="margin-top:10px"><button class="btn" id="spOpen">${t("abOpen")}</button></div>`;
+  $("spWarn").onchange = () => saved({ warn_low: $("spWarn").checked });
+  $("spOpen").onclick = () => api("/api/system/open", { what: "folder" }).catch(() => {});
+  if (!sysCache || !sysCache.data_dir) api("/api/system").then(x => { if (x) { sysCache = x; if (page === "set:storage") drawStorageCards(); } }).catch(() => {});
+}
+// ---- the end of the Pro trial: a reminder 3 days and 1 day before (12-09) ----
+async function trialAsk() {
+  if (welcoming || document.body.classList.contains("auth") || $("modal").classList.contains("on")) return;
+  if (!me || me.plan !== "welcome" || !me.plan_until) return;
+  const left = Math.max(1, Math.ceil((me.plan_until * 1000 - Date.now()) / 864e5));
+  const step = left <= 1 ? "trial1" : left <= 3 ? "trial3" : null; if (!step) return;
+  const f = await api(`/api/flag?name=${step}`).catch(() => null);
+  if (!f || f.value) return;
+  api("/api/flag", { name: step, value: "1" }).catch(() => {});
+  if (step === "trial1") api("/api/flag", { name: "trial3", value: "1" }).catch(() => {});
+  promptNotice("trial", [String(left)]);
+  $("modalBody").innerHTML = `<div class="upsell"><div class="wnT">${PRO} ${t("trT", left)}</div>
+    <p style="line-height:1.7;margin:10px 0 0">${t("trBody")}</p>
+    <div class="meta" style="margin-top:10px">${t("upPrice", esc(PRICE()))}</div>
+    <div class="row" style="justify-content:flex-end;gap:8px;margin-top:16px"><button class="btn" id="trNo">${t("upLater")}</button>
+      <button class="btn dark" id="trGo">${t("upGo")}</button></div></div>`;
+  $("modal").classList.add("on");
+  $("trNo").onclick = () => $("modal").classList.remove("on");
+  $("trGo").onclick = () => { $("modal").classList.remove("on"); openSettings("sub"); };
+}
+// ---- the drive is getting full: a note in the speaker, at most once a week (12-09) ----
+async function diskAsk() {
+  const S = await api("/api/storage").catch(() => null);
+  if (!S || !S.warn_low || !S.free || S.free > 5e9) return;
+  const f = await api("/api/flag?name=lowdisk").catch(() => null);
+  if (!f || (f.value && Date.now() / 1000 - +f.value < 7 * 86400)) return;
+  api("/api/flag", { name: "lowdisk", value: String(Math.floor(Date.now() / 1000)) }).catch(() => {});
+  noticeAdd("lowdisk", [fmtBytes(S.free)]);
+}
+
 // ---- Settings > Account: delete everything recorded on this computer (12-09: moved here) ----
 function drawWipe() {
   const c = $("wipeCard"); if (!c) return;
@@ -4187,7 +4284,7 @@ const fmtBytes = (b) => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : b >= 1e6 ? Mat
 let spaceCache = null, spaceNote = "";
 // "Storage": what the memory takes, and a one-click clean-up so nobody uninstalls over disk space
 function drawSpace() {
-  const boxes = ["abSpace", "spaceCard"].map(id => $(id)).filter(Boolean); if (!boxes.length) return;
+  const boxes = ["spaceCard"].map(id => $(id)).filter(Boolean); if (!boxes.length) return;
   const S = spaceCache;
   const html = !S ? `<h2>${t("spT")}</h2><i class="dots"></i>` : (() => {
     const shots = S.shots_full + S.shots_key, disk = Math.max(1, S.disk || (S.bytes + S.free));
@@ -4201,17 +4298,11 @@ function drawSpace() {
         <div class="small" style="color:var(--muted);padding-left:16px">${t("spShots", fmtBytes(shots))} ${t("spShotsSub", fmtBytes(S.shots_full), fmtBytes(S.shots_key))} · ${t("spData", fmtBytes(S.data))}</div>
         <div><i class="spdot spoth"></i>${t("spOther", fmtBytes(other))}</div>
         <div><i class="spdot n"></i>${t("spFree", fmtBytes(S.free))}</div></div>
-      <label class="opt spauto" style="margin-top:10px"><input type="checkbox" class="spAuto" ${S.tidy ? "checked" : ""}>${t("spAuto")}</label>
-      <div class="small" style="color:var(--muted);margin:-2px 0 0 26px">${t("spAutoNote", S.keep_shots)}${S.tidy && S.tidy_next ? " " + t("spNext", new Date(S.tidy_next * 1000).toLocaleDateString(LOCALE[LANG] || "en-US", { month: "short", day: "numeric" })) : ""}</div>
       <div class="row" style="margin-top:12px;gap:10px;align-items:center"><button class="btn dark spgo">🧹 ${t("spClean")}</button><span class="small spmsg">${esc(spaceNote)}</span></div>`;
   })();
   boxes.forEach(b => { b.innerHTML = html; });
   document.querySelectorAll(".spgo").forEach(btn => btn.onclick = () => cleanUp(btn));
-  document.querySelectorAll(".spAuto").forEach(box => box.onchange = async () => {
-    const on = box.checked;
-    if (on && !(await confirmBox(t("spAutoT"), t("spAutoBody", S.keep_shots), t("spAutoOn")))) { box.checked = false; return; }
-    spaceCache = await api("/api/storage/auto", { on }).catch(() => spaceCache); drawSpace();
-  });
+  drawStorageCards();
   if (!drawSpace.busy) {
     drawSpace.busy = true;
     api("/api/storage").then(x => { drawSpace.busy = false; if (x && !same(x, spaceCache)) { spaceCache = x; drawSpace(); } }).catch(() => { drawSpace.busy = false; });
@@ -4258,14 +4349,13 @@ async function showAbout() {
       <div class="card"><h2>${t("abData")}</h2><div class="meta" style="word-break:break-all">${esc(sys ? sys.data_dir : "")}</div>
         ${aboutCache ? `<div class="small" style="margin-top:6px;color:var(--muted)">${esc(aboutCache)}</div>` : ""}
         <div class="small" style="margin-top:8px;color:var(--muted)">🔒 ${t("abFixed")}</div>
-        <div class="row" style="margin-top:10px"><button class="btn" id="abOpen">${t("abOpen")}</button></div></div>
-      <div class="card" id="abSpace"></div>
+        <div class="row" style="margin-top:10px;gap:8px"><button class="btn" id="abOpen">${t("abOpen")}</button><button class="btn" id="abStore">${t("spT")} ›</button></div></div>
       <div class="card"><h2>${t("abKeys")}</h2><div class="meta">${keyLabel(keyOf("palette"))} · ${keyLabel(keyOf("keys"))}</div><div class="row" style="margin-top:10px"><button class="btn" id="abKeysB">${t("kyCustom")}</button></div></div>
       ${log && log.repo ? `<div class="card"><h2>${t("updGh")}</h2><div class="meta">${t("updGhNote")}</div><div class="row" style="margin-top:10px"><a class="btn" href="${esc(log.repo)}" target="_blank" rel="noopener">${t("updGhOpen")}</a></div></div>` : ""}
       </section></div>`;
     $("abOpen").onclick = () => api("/api/system/open", { what: "folder" }).catch(() => {});
     $("abKeysB").onclick = () => openSettings("keys");
-    drawSpace();
+    $("abStore").onclick = () => openSettings("storage");
   };
   if (aboutInfo) draw(...aboutInfo);
   const [sys, log] = await Promise.all([api("/api/system").catch(() => null), api("/api/changelog").catch(() => null)]);
@@ -4388,6 +4478,7 @@ function paletteList() {
       if (on) petSafe(); sysCache = await api("/api/system", { safe_mode: on }); showSafe(on); }],
     ...(rec ? [["pkDo", t(rec.paused ? "pkResume" : "pkPause"), async () => { sysCache = await api("/api/system", { paused: !rec.paused }); }]] : []),
     ["pkGo", t("settings") + " · " + t("setKeys"), () => openSettings("keys")],
+    ["pkGo", t("settings") + " · " + t("spT"), () => openSettings("storage")],
   ];
   return items;
 }
@@ -4468,6 +4559,8 @@ window.addEventListener("unhandledrejection", (e) => report("script", e.reason))
   checkLuck();                        // sank the shot today? the gold stamp stays till midnight
   setTimeout(() => bootAsk().catch(() => {}), 12000);    // start with Windows? (asked at most 3 times)
   setTimeout(() => signinAsk().catch(() => {}), 20000);  // a week in and never signed in? (asked once)
+  setTimeout(() => trialAsk().catch(() => {}), 16000);   // the Pro trial ends in 3 days / 1 day
+  setTimeout(() => diskAsk().catch(() => {}), 40000);    // the drive is nearly full
   setTimeout(() => nudgeTick().catch(() => {}), 30000);  // later: a quiet reminder every 2 weeks, in the speaker
   loadNotices();
 })();

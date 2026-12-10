@@ -622,6 +622,7 @@ class Api:
         if hit and time.time() - hit[0] < 60:
             return hit[1]
         total = full = keys = 0
+        per_day: dict = {}
         stack = [str(self.data_dir)]
         shots = os.path.join(str(self.data_dir), "shots")
         while stack:
@@ -635,6 +636,8 @@ class Api:
                                 n = e.stat(follow_symlinks=False).st_size
                                 total += n
                                 if e.path.startswith(shots):      # screenshots: full or key
+                                    day = os.path.basename(os.path.dirname(e.path))
+                                    per_day[day] = per_day.get(day, 0) + n
                                     if retention.is_keyframe_path(e.name):
                                         keys += n
                                     else:
@@ -650,6 +653,8 @@ class Api:
                 last = float(self.store.get_meta(retention.LAST_AUTO) or 0)
             except ValueError:
                 last = 0
+            every = retention.auto_every(self.store)
+            warn_low = self.store.get_meta("warn_low_disk") != "0"
         days = max(1.0, (time.time() - first) / 86400) if first else 1.0
         s = self._settings()
         try:
@@ -659,7 +664,10 @@ class Api:
             free = disk = 0
         r = {"bytes": total, "shots_full": full, "shots_key": keys, "data": total - full - keys,
              "per_day": int(total / days), "free": free, "disk": disk, "tidy": on,
-             "tidy_next": (last + retention.AUTO_EVERY) if on else 0,
+             "tidy_next": (last + every * 86400) if on else 0, "every": every, "warn_low": warn_low,
+             "keep_text": s.keep_text_days,
+             "top_days": [{"day": d, "bytes": b} for d, b in sorted(per_day.items(), key=lambda x: -x[1])[:5]
+                          if len(d) == 10],
              "keep_shots": s.keep_screenshots_days, "keep_keys": s.keep_keyframes_days}
         self._storage = (time.time(), r)
         return r
@@ -703,6 +711,35 @@ class Api:
         self._storage = None
         print(f"[clean] kept {k} days: {r['keyframes']} key screenshots made, {r['dropped']} removed")
         return {**r, **self.storage()}
+
+    KEEP_SHOTS, KEEP_KEYS, KEEP_TEXT = (3, 7, 14, 30), (90, 365, 0), (365, 1825, 0)
+
+    def storage_settings(self, body: dict) -> dict:
+        """12-09 Storage page: how often to clean up, how long things are kept, low-disk warning."""
+        from . import retention
+        from .privacy import save_settings
+        s = self._settings()
+        changed = False
+        for key, attr, allowed in (("keep_shots", "keep_screenshots_days", self.KEEP_SHOTS),
+                                   ("keep_keys", "keep_keyframes_days", self.KEEP_KEYS),
+                                   ("keep_text", "keep_text_days", self.KEEP_TEXT)):
+            if key in body:
+                v = int(body[key])
+                if v not in allowed:
+                    raise ValueError(key)
+                setattr(s, attr, v)
+                changed = True
+        if changed:
+            save_settings(self.data_dir, s)
+        with self.store.lock:
+            if "every" in body:
+                if int(body["every"]) not in retention.EVERY_CHOICES:
+                    raise ValueError("every")
+                self.store.set_meta(retention.EVERY, str(int(body["every"])))
+            if "warn_low" in body:
+                self.store.set_meta("warn_low_disk", "1" if body["warn_low"] else "0")
+        self._storage = None
+        return self.storage()
 
     def storage_auto(self, body: dict) -> dict:
         """Automatic clean-up on / off. On: every two weeks (first time two weeks from now), everything
@@ -1163,7 +1200,8 @@ class Api:
     # "luck" (12-08): the day you sank the basketball easter egg, so the stamp shows all that day
     # seen: the version whose "what's new" you've already seen; upd_auto: "0" = don't check GitHub
     # upd_toast: the newer version we've already announced (the corner notice shows once per version)
-    FLAGS = ("welcomed", "luck", "game", "seen", "upd_auto", "upd_toast", "boot_ask", "signin_ask", "nudge", "mute_boot", "mute_signin")   # game: a test override (`deskmemory game soccer`)
+    FLAGS = ("welcomed", "luck", "game", "seen", "upd_auto", "upd_toast", "boot_ask", "signin_ask", "nudge", "mute_boot", "mute_signin",
+             "trial3", "trial1", "lowdisk")   # game: a test override (`deskmemory game soccer`)
 
     def flag(self, name: str) -> dict:
         if name not in self.FLAGS:
@@ -1185,7 +1223,7 @@ class Api:
     # A prompt you answered (any button) is kept as read: no red dot. One you never answered
     # (you closed the window on it, or a corner notice faded by itself) stays unread: the red
     # dot is how you hear about it, instead of being asked again and again.
-    NOTICE_KINDS = ("signin", "boot", "whatsnew", "update", "folder")
+    NOTICE_KINDS = ("signin", "boot", "whatsnew", "update", "folder", "trial", "lowdisk")
     NOTICE_KEEP = 50
 
     def _notices_raw(self) -> list:
@@ -1598,6 +1636,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.pin_prove(body))
                 if url.path == "/api/storage/auto":
                     return self._json(api.storage_auto(body))
+                if url.path == "/api/storage/settings":
+                    return self._json(api.storage_settings(body))
                 if url.path == "/api/storage/clean":
                     return self._json(api.storage_clean(body))
                 if url.path == "/api/forget":

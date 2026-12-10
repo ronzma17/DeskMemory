@@ -200,3 +200,18 @@ def test_only_new_entries_show_on_the_privacy_page(tmp_path, monkeypatch):
     p = api.privacy()
     assert p["titles"] == ["Old", "New"] and p["recent"]["title"] == ["New"]
     assert api.storage()["disk"] > 0
+
+
+def test_storage_settings(data):
+    import pytest
+    tmp_path, ids = data
+    api = api_of(tmp_path)
+    r = api.storage_settings({"every": 7, "keep_shots": 14, "keep_keys": 0, "keep_text": 365, "warn_low": False})
+    assert r["every"] == 7 and r["keep_shots"] == 14 and r["keep_keys"] == 0 and r["keep_text"] == 365 and r["warn_low"] is False
+    with pytest.raises(ValueError):
+        api.storage_settings({"every": 3})
+    from deskmemory import retention
+    api.storage_auto({"on": True})
+    assert not retention.auto_due(api.store, now=__import__("time").time() + 6 * 86400)
+    assert retention.auto_due(api.store, now=__import__("time").time() + 8 * 86400)
+    assert all(len(d["day"]) == 10 for d in r["top_days"])
