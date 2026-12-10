@@ -119,3 +119,36 @@ def test_cloud_on_from_the_window(data, monkeypatch):
             break
         _t.sleep(0.05)
     assert api.cloud_status()["error"] == "denied" and not api.cloud_status()["on"]
+
+
+def test_drive_full_is_said_once_and_retried_tomorrow(data, monkeypatch):
+    from deskmemory import cloud, drive
+    from deskmemory.privacy import Settings
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    err = drive.DriveError('Google Drive 403: {"error": {"errors": [{"reason": "storageQuotaExceeded"}]}}')
+    assert drive.is_full(err) and not drive.is_full("Google Drive 500: oops")
+    s = Settings(cloud_mode="convenient")
+    now = T0 + 10 * 86400
+    assert cloud.cloud_due(api.store, s, now)
+    cloud.note_full(api.store, now)
+    cloud.note_full(api.store, now + 60)                                # one note a day, not one an hour
+    assert [n["kind"] for n in api.notices()["items"]] == ["drivefull"]
+    assert not cloud.cloud_due(api.store, s, now + 3600)               # don't hammer a full Drive
+    assert cloud.cloud_due(api.store, s, now + 60 + 86400 + 1)               # a day after the last "full"
+    # Back up now -> full: the account page says so
+    from deskmemory.privacy import load_settings, save_settings
+    st = load_settings(tmp_path); st.cloud_mode = "convenient"; save_settings(tmp_path, st)
+    monkeypatch.setattr(cloud, "cloud_backup", lambda *a, **k: (_ for _ in ()).throw(err))
+    assert api.cloud_now() == {"error": "drive_full"}
+    assert api.cloud_status()["full"]
+
+
+def test_back_up_to_a_folder_instead(data, tmp_path_factory):
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    out = tmp_path_factory.mktemp("usb")
+    r = api.cloud_folder({"folder": str(out)})
+    assert r["ok"] and r["bytes"] > 0 and r["path"].startswith(str(out))
+    import zipfile
+    assert zipfile.is_zipfile(r["path"])

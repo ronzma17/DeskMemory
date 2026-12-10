@@ -112,11 +112,47 @@ def cloud_backup(store, data_dir: Path, db_path: Path, s, now: float | None = No
     for f in old:
         drive.delete(token, f["id"])
     store.set_meta(LAST_CLOUD, str(now))
+    store.set_meta(FULL_AT, "")
     return {"name": name, "bytes": r["bytes"], "screenshots": r["screenshots"], "removed": len(old)}
 
 
+FULL_AT = "cloud_full_at"       # 12-09: when Google last said the Drive is full
+FULL_WAIT = 86400               # then try again a day later, not every hour
+
+
 def cloud_due(store, s, now: float) -> bool:
-    return s.cloud_mode == "convenient" and now - float(store.get_meta(LAST_CLOUD) or 0) >= EVERY
+    if s.cloud_mode != "convenient" or now - float(store.get_meta(LAST_CLOUD) or 0) < EVERY:
+        return False
+    return now - float(store.get_meta(FULL_AT) or 0) >= FULL_WAIT
+
+
+def note_full(store, now: float | None = None) -> None:
+    """The Drive is full: remember when, and leave one note in the app's notice list
+    ("Not enough space, this backup didn't finish"), at most once a day."""
+    import secrets
+    now = now or time.time()
+    store.set_meta(FULL_AT, str(now))
+    try:
+        items = json.loads(store.get_meta("notices") or "[]")
+    except ValueError:
+        items = []
+    if any(x.get("kind") == "drivefull" and now - x.get("ts", 0) < FULL_WAIT for x in items if isinstance(x, dict)):
+        return
+    items.append({"id": secrets.token_hex(4), "kind": "drivefull", "args": [], "ts": now, "read": False})
+    store.set_meta("notices", json.dumps(items[-50:]))
+
+
+def folder_backup(store, data_dir: Path, db_path: Path, folder: str, now: float | None = None) -> dict:
+    """Drive is full: this time, back up to a folder on this PC instead (12-09). Same contents
+    as a cloud backup but with full screenshots. Opens on a new PC by signing in (the key is
+    on our server in convenient mode), or with the recovery code if one is set up."""
+    from .backup import AUTO_PREFIX, export_all, has_recovery
+    now = now or time.time()
+    out_dir = Path(folder)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / f"{AUTO_PREFIX}{datetime.fromtimestamp(now):%Y-%m-%d_%H%M}.smbak"
+    r = export_all(data_dir, db_path, store.key, out, with_recovery=has_recovery(data_dir))
+    return {"path": str(out), "bytes": r["bytes"]}
 
 
 def restore(data_dir: Path, relay_token: str, relay_url: str, s) -> dict:

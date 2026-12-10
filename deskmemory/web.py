@@ -517,12 +517,14 @@ class Api:
         with self.store.lock:
             last = self.store.get_meta(cloud.LAST_CLOUD)
             size = self.store.get_meta("cloud_last_bytes")
+            full = self.store.get_meta(cloud.FULL_AT)
         try:
             st = self.storage()
             estimate = int(st.get("shots_key", 0) + st.get("data", 0))   # key screenshots + text only
         except Exception:
             estimate = None
         return {"on": s.cloud_mode == "convenient", "last": float(last) if last else None,
+                "full": bool(full) and (not last or float(full) > float(last)),
                 "last_bytes": int(size) if size else None, "estimate": estimate,
                 "busy": bool(self._cloud.get("running")), "step": self._cloud.get("step"),
                 "error": self._cloud.get("error"), "done": self._cloud.get("done"),
@@ -591,7 +593,26 @@ class Api:
             return self._cloud_backup_once(s)
         except Exception as e:                          # noqa: BLE001 (said on the page)
             print(f"[cloud] backup now: {e}")
-            return {"error": self._cloud_why(e)}
+            why = self._cloud_why(e)
+            if why == "drive_full":
+                from . import cloud
+                with self.store.lock:
+                    self.store.set_meta(cloud.FULL_AT, str(time.time()))
+            return {"error": why}
+
+    def cloud_folder(self, body: dict) -> dict:
+        """Drive is full: back up to a folder on this PC this time (the user picked it)."""
+        from . import cloud
+        folder = str(body.get("folder", "")).strip()
+        if not folder:
+            raise ValueError("folder")
+        if sys.platform == "win32" and not os.path.isdir(folder):
+            raise ValueError("folder: not found")
+        try:
+            r = cloud.folder_backup(self.store, self.data_dir, Path(self.data_dir) / "screenmemory.db", folder)
+        except OSError as e:                            # that drive is full too, or read-only
+            return {"error": "folder_failed", "detail": str(e)[:200]}
+        return {"ok": True, **r}
 
     def _cloud_backup_once(self, s) -> dict:
         from . import cloud
@@ -1369,7 +1390,7 @@ class Api:
     # A prompt you answered (any button) is kept as read: no red dot. One you never answered
     # (you closed the window on it, or a corner notice faded by itself) stays unread: the red
     # dot is how you hear about it, instead of being asked again and again.
-    NOTICE_KINDS = ("signin", "boot", "whatsnew", "update", "folder", "trial", "lowdisk")
+    NOTICE_KINDS = ("signin", "boot", "whatsnew", "update", "folder", "trial", "lowdisk", "drivefull")
     NOTICE_KEEP = 50
 
     def _notices_raw(self) -> list:
@@ -1964,6 +1985,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.cloud_on())
                 if url.path == "/api/cloud/now":
                     return self._json(api.cloud_now())
+                if url.path == "/api/cloud/folder":
+                    return self._json(api.cloud_folder(body))
                 if url.path == "/api/files/open":
                     return self._json(api.file_open(body))
                 if url.path == "/api/favs":
