@@ -172,8 +172,11 @@ PREVIEW_HELP = {
     "whatsnew": "Next start shows the 'DeskMemory is now v...' card once.",
     "update": "Preview: GitHub has v9.9.9 (corner notice, red dot, Settings > What's new).",
     "store": "Preview: installed from the Microsoft Store (What's new says the Store updates it).",
+    "guest": "Preview: not signed in (what a new user sees before creating an account).",
     "off": "Preview off: your real account again.",
 }
+# what the admin's "View as" menu in the window offers (12-09)
+VIEW_AS = ("off", "guest", "free", "welcome", "pro", "pro86", "out", "credits", "cancel", "max")
 
 
 def _preview_me(state: str, base: dict) -> dict:
@@ -197,6 +200,9 @@ def _preview_me(state: str, base: dict) -> dict:
         "cancel": {**pro, "cancels": True},
         "max": {**pro, "plan": "max", "points_limit": 60000, "points_used": 12000, "diary_limit": 50},
     }
+    if state == "guest":                       # signed out: only what the page needs to draw that
+        return {"login": base.get("login"), "ai_enabled": base.get("ai_enabled"), "has_token": False,
+                "signed_in": False, "own_key": False, "ai": False, "models": [{"id": "auto"}], "preview": "guest"}
     if state not in states:
         return base
     return {**base, "signed_in": True, "user": base.get("user") or "preview@deskmemory.app",
@@ -376,6 +382,16 @@ class Api:
             return True
         return bool(m.get("signed_in")) and m.get("ai", True) is not False
 
+    def _no_ai(self, why: str) -> str:
+        """Why AI can't answer, for the page: "signin" when nobody is signed in (it shows a sign-in button)."""
+        from . import ask
+        s = self._settings()
+        if s.ai_provider == "relay" and not ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE):
+            return "signin"
+        if s.ai_provider == "relay" and not s.ai_enabled:
+            return "signin"
+        return why
+
     def _preview(self) -> str:
         with self.store.lock:
             return self.store.get_meta("dev:preview") or ""
@@ -383,7 +399,23 @@ class Api:
     def me(self) -> dict:
         p = self._preview()
         real = self._me_real()
-        return _preview_me(p, real) if p else real
+        out = _preview_me(p, real) if p else dict(real)
+        with self.store.lock:
+            out["can_preview"] = self.store.get_meta("dev:admin") == "1"
+        out["preview"] = p
+        return out
+
+    def set_preview(self, body: dict) -> dict:
+        """12-09: an admin switches what the window shows (View as). Only the page changes:
+        the server still decides what this account may really use."""
+        state = str(body.get("state", "off"))
+        with self.store.lock:
+            if self.store.get_meta("dev:admin") != "1":
+                raise PermissionError("admins only")
+            if state not in VIEW_AS:
+                raise ValueError("state")
+            self.store.set_meta("dev:preview", "" if state == "off" else state)
+        return self.me()
 
     def _me_real(self) -> dict:
         """Who is signed in, the plan and the models it allows (from the relay)."""
@@ -416,6 +448,12 @@ class Api:
         models = [{"id": "auto", "simple": a["simple"], "hard": a["hard"]}] + [
             {"id": m, "relative": (everything.get(m) or {}).get("relative"),
              "locked": m not in allowed} for m in everything]
+        admin = bool(info.get("admin"))
+        with self.store.lock:                     # remembered, so View as stays while previewing "signed out"
+            if (self.store.get_meta("dev:admin") == "1") != admin:
+                self.store.set_meta("dev:admin", "1" if admin else "")
+                if not admin:
+                    self.store.set_meta("dev:preview", "")
         return {**base, "signed_in": True, "user": info.get("user"), "plan": info.get("plan"),
                 "ai": info.get("ai", bool(allowed)),     # False: free plan, AI features show "Pro"
                 "why": info.get("why"), "plan_until": info.get("plan_until"),
@@ -685,7 +723,7 @@ class Api:
         out = []
         with self.store.lock:
             for k in self._keeps():
-                plan = retention.make_plan(self.store, Path(self.data_dir), dataclasses.replace(s, keep_screenshots_days=k))
+                plan = retention.make_plan(self.store, Path(self.data_dir), dataclasses.replace(s, keep_screenshots_days=k, keep_keyframes_days=0, keep_text_days=0))
                 est = retention.thumb_estimate(plan.width)
 
                 def size(rel):
@@ -704,7 +742,9 @@ class Api:
         k = int(body.get("keep", 0))
         if k not in self._keeps():
             raise ValueError("keep")
-        s = dataclasses.replace(self._settings(), keep_screenshots_days=k)
+        # 12-09: once, now: only full screenshots shrink. How long key screenshots and text are
+        # kept applies only to automatic clean-up (Settings > Storage).
+        s = dataclasses.replace(self._settings(), keep_screenshots_days=k, keep_keyframes_days=0, keep_text_days=0)
         with self.store.lock:
             r = retention.apply_plan(self.store, Path(self.data_dir), retention.make_plan(self.store, Path(self.data_dir), s))
         self._thumbs.clear()
@@ -712,7 +752,7 @@ class Api:
         print(f"[clean] kept {k} days: {r['keyframes']} key screenshots made, {r['dropped']} removed")
         return {**r, **self.storage()}
 
-    KEEP_SHOTS, KEEP_KEYS, KEEP_TEXT = (3, 7, 14, 30), (90, 365, 0), (365, 1825, 0)
+    KEEP_SHOTS, KEEP_KEYS, KEEP_TEXT = (3, 7, 14, 30), (365, 1095, 1825), (365, 1825, 0)
 
     def storage_settings(self, body: dict) -> dict:
         """12-09 Storage page: how often to clean up, how long things are kept, low-disk warning."""
@@ -1146,7 +1186,7 @@ class Api:
         from .config import Config
         asker, why = make_asker(Config(), self.store)
         if not asker:
-            return {"error": why}
+            return {"error": self._no_ai(why)}
         t0 = time.perf_counter()
         if model == "auto" and not asker.auto:
             from .__main__ import auto_models
@@ -1638,6 +1678,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.storage_auto(body))
                 if url.path == "/api/storage/settings":
                     return self._json(api.storage_settings(body))
+                if url.path == "/api/preview":
+                    return self._json(api.set_preview(body))
                 if url.path == "/api/storage/clean":
                     return self._json(api.storage_clean(body))
                 if url.path == "/api/forget":

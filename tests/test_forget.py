@@ -206,8 +206,8 @@ def test_storage_settings(data):
     import pytest
     tmp_path, ids = data
     api = api_of(tmp_path)
-    r = api.storage_settings({"every": 7, "keep_shots": 14, "keep_keys": 0, "keep_text": 365, "warn_low": False})
-    assert r["every"] == 7 and r["keep_shots"] == 14 and r["keep_keys"] == 0 and r["keep_text"] == 365 and r["warn_low"] is False
+    r = api.storage_settings({"every": 7, "keep_shots": 14, "keep_keys": 1095, "keep_text": 365, "warn_low": False})
+    assert r["every"] == 7 and r["keep_shots"] == 14 and r["keep_keys"] == 1095 and r["keep_text"] == 365 and r["warn_low"] is False
     with pytest.raises(ValueError):
         api.storage_settings({"every": 3})
     from deskmemory import retention
@@ -215,3 +215,18 @@ def test_storage_settings(data):
     assert not retention.auto_due(api.store, now=__import__("time").time() + 6 * 86400)
     assert retention.auto_due(api.store, now=__import__("time").time() + 8 * 86400)
     assert all(len(d["day"]) == 10 for d in r["top_days"])
+
+
+def test_view_as_admins_only(data):
+    import pytest
+    tmp_path, ids = data
+    api = api_of(tmp_path)
+    with pytest.raises(PermissionError):
+        api.set_preview({"state": "free"})
+    api.store.set_meta("dev:admin", "1")
+    me = api.set_preview({"state": "guest"})
+    assert me["signed_in"] is False and me["can_preview"] and me["preview"] == "guest"
+    assert api.set_preview({"state": "free"})["plan"] == "free"
+    assert not api.set_preview({"state": "off"})["preview"]
+    with pytest.raises(ValueError):
+        api.set_preview({"state": "nope"})

@@ -1,8 +1,8 @@
 """Forget on a schedule (week 4, step 2). Three layers, decided 11-06:
 
     full screenshots   keep_screenshots_days  (default 7)    ~230 KB each
-    key screenshots    keep_keyframes_days    (default 365)  ~250 KB each at 1600 px, quality 80
-    text and events    keep_text_days         (default 5 y)  search keeps working
+    key screenshots    keep_keyframes_days    (default 5 y)  ~250 KB each at 1600 px, quality 80
+    text and events    keep_text_days         (default forever)  search keeps working
 
 When a full screenshot gets old, it becomes ONE of two things:
 * a KEY screenshot (shrunk to 1600 px wide, setting keyframe_width) if that window (program + title) has

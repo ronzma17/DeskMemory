@@ -58,9 +58,9 @@ class Settings:
     safe_mode: bool = False  # see the top of this file
     # How long to keep things (days; 0 = forever). See retention.py. Decided 11-06:
     keep_screenshots_days: int = 7     # full screenshots
-    keep_keyframes_days: int = 365     # small "key" screenshots after that
+    keep_keyframes_days: int = 1825    # small "key" screenshots after that (12-09: 5 years; 1 or 3 to choose)
     keyframe_width: int = 1600         # px; 640 too blurry (11-25), 1280 still soft (12-04)
-    keep_text_days: int = 1825         # text, file activity, browser history (5 years)
+    keep_text_days: int = 0            # text, file activity, browser history (12-09: forever by default)
     # Automatic backups (backup.py): "" = off.
     backup_folder: str = ""
     backup_every_days: int = 7
@@ -106,7 +106,7 @@ def settings_path(data_dir: Path) -> Path:
 def save_settings(data_dir: Path, s: Settings) -> None:
     path = settings_path(data_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = {**HELP, "version": SETTINGS_VERSION, **asdict(s)}
+    data = {**HELP, "version": SETTINGS_VERSION, "keep_v": 2, **asdict(s)}
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     tmp.replace(path)  # write-then-rename: a crash never leaves a half-written file
@@ -142,6 +142,11 @@ def load_settings(data_dir: Path) -> Settings:
               "backup_every_days", "backup_keep", "keyframe_width"):
         if isinstance(data.get(k), int) and not isinstance(data.get(k), bool) and data[k] >= 0:
             known[k] = data[k]
+    if data.get("keep_v") != 2:                 # 12-09 new defaults: old saved defaults move with them
+        if known.get("keep_keyframes_days") in (90, 365):
+            known["keep_keyframes_days"] = 1825
+        if known.get("keep_text_days") == 1825:
+            known["keep_text_days"] = 0
     if known.get("keyframe_width") == 1280:     # the old default, saved into every file: move it up
         known["keyframe_width"] = 1600
     return Settings(**{**defaults, **known})

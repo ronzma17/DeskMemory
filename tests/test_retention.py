@@ -55,8 +55,9 @@ def test_key_screenshots_and_text_expire_too(tmp_path):
     s = Store(tmp_path / "t.db", KEY)
     old_key = shot(tmp_path, s, NOW - 400 * DAY)
     ancient = shot(tmp_path, s, NOW - 2000 * DAY, text="Ancient invoice AIC0001")
-    retention.run(s, tmp_path, Settings(), now=NOW)           # first pass: become key shots
-    retention.run(s, tmp_path, Settings(), now=NOW)           # (old_key is > 365 days)
+    st = Settings(keep_keyframes_days=365, keep_text_days=1825)
+    retention.run(s, tmp_path, st, now=NOW)                   # first pass: become key shots
+    retention.run(s, tmp_path, st, now=NOW)                   # (old_key is > 365 days)
     p = paths(s)
     assert p[old_key] == ""
     assert ancient not in p and not s.search("AIC0001")       # past 5 years: gone entirely
@@ -75,7 +76,18 @@ def test_zero_means_forever(tmp_path):
 def test_keep_settings_saved(tmp_path):
     save_settings(tmp_path, Settings(keep_screenshots_days=30, keep_text_days=0))
     s = load_settings(tmp_path)
-    assert (s.keep_screenshots_days, s.keep_keyframes_days, s.keep_text_days) == (30, 365, 0)
+    assert (s.keep_screenshots_days, s.keep_keyframes_days, s.keep_text_days) == (30, 1825, 0)
+    save_settings(tmp_path, Settings(keep_keyframes_days=365, keep_text_days=1825))   # chosen: kept
+    s = load_settings(tmp_path)
+    assert (s.keep_keyframes_days, s.keep_text_days) == (365, 1825)
+
+
+def test_old_defaults_move_to_new(tmp_path):
+    import json
+    from deskmemory.privacy import settings_path
+    settings_path(tmp_path).write_text(json.dumps({"keep_keyframes_days": 365, "keep_text_days": 1825}))
+    s = load_settings(tmp_path)
+    assert (s.keep_keyframes_days, s.keep_text_days) == (1825, 0)
 
 
 def test_key_screenshot_width_is_a_setting(tmp_path):
