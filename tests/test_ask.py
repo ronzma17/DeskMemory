@@ -253,3 +253,22 @@ def test_questions_about_deskmemory_itself_use_fixed_facts_and_links():
     assert "Questions about DeskMemory itself" in text and PRODUCT_FACTS in text
     for must in (f"{SITE}/privacy.html", f"{SITE}/terms.html", "encrypted", "US$16.99", "Manage subscription"):
         assert must in text
+
+
+def test_answer_lists_the_files_and_sites_it_talks_about(tmp_path):
+    """12-10: so the chat can offer "Jump to" that file or site."""
+    from deskmemory.files import FileEvent
+    from types import SimpleNamespace as NS
+    s = Store(tmp_path / "t.db", KEY)
+    s.add_file_events([FileEvent(10.0, "created", r"C:\Users\me\Desktop\quote final.xlsx", size=1),
+                       FileEvent(11.0, "created", r"C:\Users\me\Desktop\other.txt", size=1)])
+    s.add_web_downloads([])
+
+    class Fake:
+        def step(self, system, contents, tools, **kw):
+            if sum(1 for c in contents if c["role"] == "model") == 0:
+                return {"role": "model", "parts": [{"functionCall": {"name": "search_files", "args": {"query": "quote"}}}]}
+            return {"role": "model", "parts": [{"text": "It's quote final.xlsx on your Desktop."}]}
+    a = Asker(s, Fake()).ask("where is the quote?")
+    assert [f["name"] for f in a.files] == ["quote final.xlsx"] and a.files[0]["path"].endswith("quote final.xlsx")
+    assert a.sites == []

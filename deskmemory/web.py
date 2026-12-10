@@ -1858,12 +1858,13 @@ class Api:
                 if row:
                     src.append({"id": row[0], "ts": row[1], "image": _kind(row[2]),
                                 "app": row[3], "title": row[4]})
-        out = {"answer": a.text, "sources": src, "sent": a.sent, "steps": a.steps,
+        out = {"answer": a.text, "sources": src, "files": getattr(a, "files", []), "sites": getattr(a, "sites", []),
+               "sent": a.sent, "steps": a.steps,
                "s": round(time.perf_counter() - t0, 1), "model": a.model,
                "points": getattr(asker.provider, "spent", None), "turn": len(turns) + 1}
         if chat:      # kept for the Chats page ("sent", the context shown once, is not kept)
             turn = {"q": question, "att": att_name, "ts": time.time(),
-                    **{k: out[k] for k in ("answer", "sources", "steps", "s", "model", "points")}}
+                    **{k: out[k] for k in ("answer", "sources", "files", "sites", "steps", "s", "model", "points")}}
             self._finish_turn(chat, turn)
         return out
 

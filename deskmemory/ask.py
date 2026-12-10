@@ -367,6 +367,8 @@ class Answer:
     sent: list[dict] = field(default_factory=list)         # what left this computer
     steps: int = 0
     model: str = ""                                        # which model answered
+    files: list[dict] = field(default_factory=list)        # 12-10: files the answer talks about
+    sites: list[dict] = field(default_factory=list)        # ... and websites (for "Jump to")
 
 
 DATE_RULE = re.compile(r"- Questions about a time.*?Say the date range you used in the answer.\n",
@@ -462,14 +464,22 @@ class Asker:
                 more = {"part": part, "of_parts": parts} if parts > 1 else {}
                 return {**head, **more, "text": chunk}
             if name == "search_web":
+                webs = self.store.search_web(str(args.get("query", "")), 10)
+                for w in webs:
+                    self.__dict__.setdefault("_seen_sites", {}).setdefault(w.domain, {"site": w.domain, "url": w.url, "title": w.title, "ts": w.last_ts})
                 return {"results": [{"title": w.title, "site": w.domain, "url": w.url,
-                                     "last_visit": _t(w.last_ts), "visits": w.visits}
-                                    for w in self.store.search_web(str(args.get("query", "")), 10)]}
+                                     "last_visit": _t(w.last_ts), "visits": w.visits} for w in webs]}
             if name == "search_files":
+                found = self.store.find_files(str(args.get("query", "")), 5)
+                for f in found:
+                    last = f.events[-1] if f.events else None
+                    base = re.split(r"[\\/]", f.name)[-1]
+                    self.__dict__.setdefault("_seen_files", {}).setdefault(base.lower(), {"name": base, "path": f.current_path or (last[2] if last else ""),
+                                                                 "exists": f.exists, "ts": last[0] if last else None})
                 return {"results": [{"name": t.name, "now": t.current_path, "exists": t.exists,
                                      "events": [{"time": _t(ts), "what": k, "path": p, "from": s}
                                                 for ts, k, p, s, _ in t.events[-6:]]}
-                                    for t in self.store.find_files(str(args.get("query", "")), 5)]}
+                                    for t in found]}
             return {"error": f"unknown tool {name}"}
         finally:
             if lock:
@@ -489,6 +499,7 @@ class Asker:
         q = redact(question)[0]
         contents = []
         ans = Answer(text="")
+        self._seen_files, self._seen_sites = {}, {}
         for old_q, old_a in (history or [])[-HISTORY_TURNS:]:
             oq, oa = redact(old_q)[0], redact(old_a)[0][:HISTORY_CHARS]
             contents += [{"role": "user", "parts": [{"text": oq}]},
@@ -544,6 +555,9 @@ class Asker:
                 parts.append({"functionResponse": resp})
             contents.append({"role": "user", "parts": parts})
         ans.sources = cited_ids(ans.text)
+        low = ans.text.lower()
+        ans.files = [f for k, f in self._seen_files.items() if k and k in low][:8]
+        ans.sites = [w for k, w in self._seen_sites.items() if k and k.lower().removeprefix("www.") in low][:6]
         return ans
 
 
