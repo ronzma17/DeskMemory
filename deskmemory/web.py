@@ -36,6 +36,7 @@ from __future__ import annotations
 import hmac
 import json
 import os
+import re
 import secrets
 import sys
 import threading
@@ -557,7 +558,7 @@ class Api:
                 "full": bool(full) and (not last or float(full) > float(last)),
                 "last_bytes": int(size) if size else None, "estimate": estimate,
                 "busy": bool(self._cloud.get("running")), "step": self._cloud.get("step"),
-                "error": self._cloud.get("error"), "done": self._cloud.get("done"),
+                "error": self._cloud.get("error"), "detail": self._cloud.get("detail"), "done": self._cloud.get("done"),
                 "result": self._cloud.get("result")}
 
     def _cloud_why(self, e: Exception) -> str:
@@ -587,6 +588,7 @@ class Api:
             from . import ask, cloud, login
             from .privacy import save_settings
             st = self._cloud
+            was = None
             try:
                 s = self._settings()
                 token = ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE)
@@ -599,13 +601,21 @@ class Api:
                     save_settings(self.data_dir, s)
                 if not cloud.load_google(self.data_dir):
                     cloud.save_google(self.data_dir, login.drive_consent(s.google_client_id, s.google_client_secret))
+                was = s.cloud_mode
                 s.cloud_mode = "convenient"
                 save_settings(self.data_dir, s)
                 self._link(st)
                 st["done"] = True
             except Exception as e:                              # noqa: BLE001 (said on the page)
                 st["error"] = self._cloud_why(e)
+                st["detail"] = _short_error(e)
                 print(f"[cloud] turning on: {e}")
+                # 12-10: it didn't work, so it isn't on: the card said "On" while the dialog said
+                # it wasn't. A full Drive is the exception: on, and the card says what to fix.
+                if st["error"] != "drive_full" and was not in (None, "convenient"):
+                    s2 = self._settings()
+                    s2.cloud_mode = was
+                    save_settings(self.data_dir, s2)
             finally:
                 st["running"] = False
         threading.Thread(target=work, name="cloud-on", daemon=True).start()
@@ -928,6 +938,7 @@ class Api:
                 st["done"] = True
             except Exception as e:                          # noqa: BLE001 (said on the page)
                 st["error"] = self._cloud_why(e)
+                st["detail"] = _short_error(e)
                 print(f"[account] sync: {e}")
             finally:
                 st["running"] = False
@@ -2734,6 +2745,12 @@ def make_handler(api: Api, token: str, port: int):
                                             " report was saved"}, 500)
 
     return Handler
+
+
+def _short_error(e: Exception) -> str:
+    """What went wrong, short, for the "something went wrong" dialog (so it can be told to us)."""
+    text = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
+    return re.sub(r"(token|key|secret)=[^&\s]+", r"\1=…", text, flags=re.I)[:240]
 
 
 class WebUI:

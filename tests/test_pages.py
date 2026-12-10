@@ -123,6 +123,16 @@ def test_cloud_on_from_the_window(data, monkeypatch):
             break
         _t.sleep(0.05)
     assert api.cloud_status()["error"] == "denied" and not api.cloud_status()["on"]
+    # 12-10: it fails after Google said yes: it is NOT left on, and the dialog can say why
+    monkeypatch.setattr(login, "drive_consent", lambda cid, sec: "refresh")
+    monkeypatch.setattr(cloud, "account_backups", lambda t: (_ for _ in ()).throw(RuntimeError("Drive said 500: backendError")))
+    api.cloud_on()
+    for _ in range(50):
+        if not api.cloud_status()["busy"]:
+            break
+        _t.sleep(0.05)
+    st = api.cloud_status()
+    assert st["error"] == "failed" and not st["on"] and "backendError" in st["detail"]
 
 
 def test_drive_full_is_said_once_and_retried_tomorrow(data, monkeypatch):
