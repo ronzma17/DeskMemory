@@ -197,6 +197,15 @@
   .pvrow .btn { padding: 4px 10px; font-size: 13px; }
   .pvedit { flex: 1; min-width: 0; font: inherit; padding: 6px 10px; border: 1.5px solid var(--edge); border-radius: 8px; background: var(--panel); color: var(--ink); }
   .pvback { font-size: 13px; }
+  .kyrow { display: grid; grid-template-columns: 1fr auto auto auto; align-items: center; gap: 8px 10px; padding: 8px 2px; border-bottom: 1px solid var(--line); }
+  .kyrow:last-of-type { border-bottom: 0; }
+  .kyrow .btn { padding: 4px 10px; font-size: 13px; }
+  .kykey { min-width: 120px; text-align: right; }
+  .kywait { font-size: 12px; color: var(--ai, #6d5dfc); }
+  .kyrow.clash .kylab { color: #C42B1C; }
+  .kyrow.clash .kykey kbd { border-color: #C42B1C; color: #C42B1C; }
+  .kyclash { grid-column: 1 / -1; font-size: 12px; color: #C42B1C; margin-top: -2px; }
+  .abspace { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--bg); border: 1.5px solid var(--line); }
   .pvadd input, .dlrange input { font: inherit; padding: 7px 10px; border: 1.5px solid var(--edge); border-radius: 8px; background: var(--panel); color: var(--ink); color-scheme: light dark; }
   .pvadd input { flex: 0 1 280px; min-width: 0; }
   .pvseen { border: 1px dashed var(--edge); background: none; color: var(--ink); border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 13px; cursor: pointer; }
@@ -1112,6 +1121,7 @@ applyTheme(document.documentElement.dataset.theme);
     <button id="sSub"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg><span data-t="subscription"></span></button>
     <button id="sPriv"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><span data-t="setPriv"></span></button>
     <button id="sData"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg><span data-t="setData"></span></button>
+    <button id="sKeys"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg><span data-t="setKeys"></span></button>
     <button id="sHelp"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></svg><span data-t="help"></span></button>
     <button id="sUpd"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span data-t="updT"></span><i class="newdot" aria-hidden="true"></i></button>
     <button id="sAbout"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></svg><span data-t="setAbout"></span></button>
@@ -1174,7 +1184,7 @@ const I18N = {
     since: "{0} screens since {1}", h: "{0} h {1} min", m: "{0} min",
     lang: "Language", langNote: "The page, and the summaries the AI writes from now on.",
     setPriv: "Privacy", setData: "Delete records", setAbout: "About",
-    pvT: "Never record", pvPickApp: "Choose a program…", pvPickFolder: "Choose a folder…", pvOrType: "or type", pvManage: "Manage ({0})", pvMore: "+{0} more", pvSearch: "Search", pvCount: "{0} items", pvNoMatch: "No matching items.", pvBadLnk: "This shortcut doesn't point to a program. Choose the program itself or another shortcut.", pvBadExe: "Choose a program (.exe) or its shortcut.",  pvNote: "Items on these lists are not recorded from now on, whether or not safe mode is on.", pvApps: "Apps", pvAppsNote: "While one of these is in front, nothing is captured.", pvTitles: "Window titles containing", pvTitlesNote: "For example a bank's name, a project, a person.", pvSites: "Websites", pvSitesNote: "Browsing history for these sites (including sub-domains) isn't recorded.", pvFolders: "Folders", pvFoldersNote: "File activity inside these folders is ignored.", pvAdd: "Add", pvNone: "Nothing yet.", pvSeen: "Recently used programs (click to add):", pvPhApp: "e.g. WeChat.exe", pvPhTitle: "e.g. Bank of America", pvPhSite: "e.g. chase.com", pvPhFolder: "e.g. D:\\Private", pvPast: "{0} existing records match. Delete them as well?", pvPastYes: "Delete them", pvPastNo: "Keep them", pvAdded: "Added. It won't be recorded from now on.", pvAddedDel: "Added, and {0} existing records were deleted.", pvRemove: "Remove", pvBuiltIn: "Always skipped: the Windows lock screen. With safe mode on, also private browser windows and password managers.",
+    setKeys: "Shortcuts", kyNote: "Click Change, then press the new keys. Shortcuts that clash are marked in red.", kyGlobal: "Anywhere", kyViewer: "While viewing a screenshot", kyChange: "Change", kyClear: "Clear", kyNone: "None", kyPress: "Press the new keys… (Esc to cancel)", kyReset: "Restore defaults", kyClash: "Also used by “{0}”", kySys: "Reserved by Windows or the window, so it may not work", kyCustom: "Customize", kyFixed: "Esc always closes a window or the screenshot.", skPrev: "Previous screenshot", skNext: "Next screenshot", skPick: "Select or unselect it while choosing", abUsed: "Using {0} · about {1} a day · {2} free on this drive", abTidyOn: "Full screenshots are kept for {0} days, then shrunk into a few key screenshots. Text stays searchable, so space grows slowly.", abTidyOff: "Automatic tidying is off: every full screenshot is kept. Turn it on and screenshots older than {0} days are shrunk, which saves most of the space.", abTidyGo: "Turn on tidying", abTidyT: "Turn on automatic tidying?", abTidyBody: "Full screenshots older than {0} days are shrunk into a few key screenshots and the other images are removed. All text stays searchable.\nThis can't be undone.", abFixed: "For security, your memory is kept encrypted in this folder on this computer, and its location can't be changed.", pvT: "Never record", pvPickApp: "Choose a program…", pvPickFolder: "Choose a folder…", pvOrType: "or type", pvManage: "Manage ({0})", pvMore: "+{0} more", pvSearch: "Search", pvCount: "{0} items", pvNoMatch: "No matching items.", pvBadLnk: "This shortcut doesn't point to a program. Choose the program itself or another shortcut.", pvBadExe: "Choose a program (.exe) or its shortcut.",  pvNote: "Items on these lists are not recorded from now on, whether or not safe mode is on.", pvApps: "Apps", pvAppsNote: "While one of these is in front, nothing is captured.", pvTitles: "Window titles containing", pvTitlesNote: "For example a bank's name, a project, a person.", pvSites: "Websites", pvSitesNote: "Browsing history for these sites (including sub-domains) isn't recorded.", pvFolders: "Folders", pvFoldersNote: "File activity inside these folders is ignored.", pvAdd: "Add", pvNone: "Nothing yet.", pvSeen: "Recently used programs (click to add):", pvPhApp: "e.g. WeChat.exe", pvPhTitle: "e.g. Bank of America", pvPhSite: "e.g. chase.com", pvPhFolder: "e.g. D:\\Private", pvPast: "{0} existing records match. Delete them as well?", pvPastYes: "Delete them", pvPastNo: "Keep them", pvAdded: "Added. It won't be recorded from now on.", pvAddedDel: "Added, and {0} existing records were deleted.", pvRemove: "Remove", pvBuiltIn: "Always skipped: the Windows lock screen. With safe mode on, also private browser windows and password managers.",
     dlT: "Delete records", dlNote: "Deleted for good: the screenshots, the text read from them, file and browser activity in that time, and the day summaries written from them.", dlQuick: "Recent", dl15: "Last 15 minutes", dl1h: "Last hour", dl24h: "Last 24 hours", dlToday: "Today", dl7d: "Last 7 days", dlHours: "A stretch of time", dlDays: "Whole days", dlFrom: "From", dlTo: "to", dlGo: "Delete…", dlAll: "Delete everything", dlAllNote: "Every recording on this computer. Your settings and account stay.", dlConfirmT: "Delete {0} screens?", dlConfirm: "Screenshots, the text in them, and file and browser history from that time.\nThis can't be undone.", dlNone: "Nothing was recorded in that time.", dlDone: "Deleted {0} screens.", dlType: "Type “{0}” to confirm", dlWord: "DELETE", dlOther: "You can also delete a single screenshot while viewing it, or several at once with “Delete” in the Gallery or Timeline.", dlBadRange: "Choose a start and an end time. The end must be after the start.",
     vDel: "Delete", vDelSure: "Delete for good?", gSelect: "Select", gSelN: "{0} selected", gSelHour: "Select this hour", gSelAll: "Select all", gDelSel: "Delete",
     adT: "Delete account", adNote: "Deletes your account on our server, including your plan, points (including purchased ones) and backup key. Any active subscription is cancelled immediately. Records on this computer are kept unless selected below.", adLocal: "Also delete everything recorded on this computer", adType: "Type your email to confirm", adGo: "Delete my account", adDone: "Your account is deleted.", adOpen: "Delete account…", adBad: "The email address doesn't match.",
@@ -1255,7 +1265,7 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     since: "{1} 起共 {0} 屏", h: "{0} 小时 {1} 分", m: "{0} 分钟",
     lang: "语言", langNote: "界面，以及之后 AI 写的总结。",
     setPriv: "隐私", setData: "删除记录", setAbout: "关于",
-    pvT: "不记录这些", pvPickApp: "选择程序…", pvPickFolder: "选择文件夹…", pvOrType: "或手动输入", pvManage: "管理（{0}）", pvMore: "等 {0} 项", pvSearch: "搜索", pvCount: "共 {0} 项", pvNoMatch: "没有匹配的项目。", pvBadLnk: "此快捷方式没有指向程序，请选择程序本身或其他快捷方式。", pvBadExe: "请选择程序（.exe）或其快捷方式。",  pvNote: "以下内容从现在起不再记录，与是否开启安全模式无关。", pvApps: "程序", pvAppsNote: "这些程序在最前面时，不截图、不记录。", pvTitles: "窗口标题包含这些词", pvTitlesNote: "比如银行名、某个项目、某个人的名字。", pvSites: "网站", pvSitesNote: "不记录这些网站的浏览历史（包括子域名）。", pvFolders: "文件夹", pvFoldersNote: "这些文件夹里的文件变动不记录。", pvAdd: "添加", pvNone: "还没有。", pvSeen: "最近使用的程序（点击添加）：", pvPhApp: "例如 WeChat.exe", pvPhTitle: "例如 Bank of America", pvPhSite: "例如 chase.com", pvPhFolder: "例如 D:\\私人", pvPast: "已有 {0} 条相关记录，是否一并删除？", pvPastYes: "一并删除", pvPastNo: "保留", pvAdded: "已添加，此后不再记录。", pvAddedDel: "已添加，并删除了 {0} 条历史记录。", pvRemove: "移除", pvBuiltIn: "始终不记录：Windows 锁屏。打开安全模式后，还会跳过浏览器无痕窗口和密码管理器。",
+    setKeys: "快捷键", kyNote: "点击「更改」后按下新的组合键。有冲突的快捷键会标红。", kyGlobal: "全局", kyViewer: "查看截图时", kyChange: "更改", kyClear: "清除", kyNone: "无", kyPress: "请按下新的组合键…（Esc 取消）", kyReset: "恢复默认", kyClash: "与「{0}」冲突", kySys: "与系统快捷键冲突，可能无效", kyCustom: "自定义", kyFixed: "Esc 始终用于关闭弹窗或截图。", skPrev: "上一张截图", skNext: "下一张截图", skPick: "选择模式下选中或取消当前截图", abUsed: "已占用 {0} · 平均每天约 {1} · 磁盘剩余 {2}", abTidyOn: "完整截图保留 {0} 天，之后自动压缩为少量关键截图。文字长期可搜索，因此占用增长很慢。", abTidyOff: "自动整理未开启：所有完整截图都会一直保留。开启后，超过 {0} 天的截图会自动压缩，可节省大部分空间。", abTidyGo: "开启自动整理", abTidyT: "开启自动整理？", abTidyBody: "超过 {0} 天的完整截图会压缩为少量关键截图，其余图片将被删除，所有文字仍可搜索。\n此操作无法撤销。", abFixed: "为保证安全，记忆固定加密保存在本机的这个文件夹中，不支持更改位置。", pvT: "不记录这些", pvPickApp: "选择程序…", pvPickFolder: "选择文件夹…", pvOrType: "或手动输入", pvManage: "管理（{0}）", pvMore: "等 {0} 项", pvSearch: "搜索", pvCount: "共 {0} 项", pvNoMatch: "没有匹配的项目。", pvBadLnk: "此快捷方式没有指向程序，请选择程序本身或其他快捷方式。", pvBadExe: "请选择程序（.exe）或其快捷方式。",  pvNote: "以下内容从现在起不再记录，与是否开启安全模式无关。", pvApps: "程序", pvAppsNote: "这些程序在最前面时，不截图、不记录。", pvTitles: "窗口标题包含这些词", pvTitlesNote: "比如银行名、某个项目、某个人的名字。", pvSites: "网站", pvSitesNote: "不记录这些网站的浏览历史（包括子域名）。", pvFolders: "文件夹", pvFoldersNote: "这些文件夹里的文件变动不记录。", pvAdd: "添加", pvNone: "还没有。", pvSeen: "最近使用的程序（点击添加）：", pvPhApp: "例如 WeChat.exe", pvPhTitle: "例如 Bank of America", pvPhSite: "例如 chase.com", pvPhFolder: "例如 D:\\私人", pvPast: "已有 {0} 条相关记录，是否一并删除？", pvPastYes: "一并删除", pvPastNo: "保留", pvAdded: "已添加，此后不再记录。", pvAddedDel: "已添加，并删除了 {0} 条历史记录。", pvRemove: "移除", pvBuiltIn: "始终不记录：Windows 锁屏。打开安全模式后，还会跳过浏览器无痕窗口和密码管理器。",
     dlT: "删除记录", dlNote: "永久删除：截图、截图里识别出的文字、那段时间的文件和浏览器记录，以及根据它们写的每日总结。", dlQuick: "最近", dl15: "过去 15 分钟", dl1h: "过去 1 小时", dl24h: "过去 24 小时", dlToday: "今天", dl7d: "过去 7 天", dlHours: "某个时间段", dlDays: "某几天（整天）", dlFrom: "从", dlTo: "到", dlGo: "删除…", dlAll: "删除全部记录", dlAllNote: "这台电脑上的所有记录。设置和账号会保留。", dlConfirmT: "删除 {0} 个屏幕记录？", dlConfirm: "截图、截图里的文字、那段时间的文件和浏览器记录。\n删除后无法恢复。", dlNone: "这段时间没有记录。", dlDone: "已删除 {0} 个屏幕记录。", dlType: "输入「{0}」确认", dlWord: "删除", dlOther: "也可以在查看截图时删除单张，或在截图库、时间线中点击「删除」批量删除。", dlBadRange: "请选择开始和结束时间，结束时间须晚于开始时间。",
     vDel: "删除", vDelSure: "确定永久删除？", gSelect: "选择", gSelN: "已选 {0} 张", gSelHour: "选中这一小时", gSelAll: "全选", gDelSel: "删除",
     adT: "删除账号", adNote: "将删除你在服务器上的账号，包括套餐、点数（含已购买）和备份密钥，进行中的订阅会立即取消。本机记录默认保留。", adLocal: "同时删除这台电脑上的所有记录", adType: "输入你的邮箱确认", adGo: "永久删除我的账号", adDone: "账号已删除。", adOpen: "删除账号…", adBad: "邮箱不正确。",
@@ -1336,7 +1346,7 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     since: "{1} 起共 {0} 個畫面", h: "{0} 小時 {1} 分", m: "{0} 分鐘",
     lang: "語言", langNote: "介面，以及之後 AI 寫的摘要。",
     setPriv: "隱私", setData: "刪除記錄", setAbout: "關於",
-    pvT: "不記錄這些", pvPickApp: "選擇程式…", pvPickFolder: "選擇資料夾…", pvOrType: "或手動輸入", pvManage: "管理（{0}）", pvMore: "等 {0} 項", pvSearch: "搜尋", pvCount: "共 {0} 項", pvNoMatch: "沒有符合的項目。", pvBadLnk: "此捷徑沒有指向程式，請選擇程式本身或其他捷徑。", pvBadExe: "請選擇程式（.exe）或其捷徑。",  pvNote: "以下內容從現在起不再記錄，與是否開啟安全模式無關。", pvApps: "程式", pvAppsNote: "這些程式在最前面時，不截圖、不記錄。", pvTitles: "視窗標題包含這些詞", pvTitlesNote: "比如銀行名、某個專案、某個人的名字。", pvSites: "網站", pvSitesNote: "不記錄這些網站的瀏覽歷史（包括子網域）。", pvFolders: "資料夾", pvFoldersNote: "這些資料夾裡的檔案變動不記錄。", pvAdd: "新增", pvNone: "還沒有。", pvSeen: "最近使用的程式（點選新增）：", pvPhApp: "例如 WeChat.exe", pvPhTitle: "例如 Bank of America", pvPhSite: "例如 chase.com", pvPhFolder: "例如 D:\\私人", pvPast: "已有 {0} 條相關記錄，是否一併刪除？", pvPastYes: "一併刪除", pvPastNo: "保留", pvAdded: "已新增，此後不再記錄。", pvAddedDel: "已新增，並刪除了 {0} 條歷史記錄。", pvRemove: "移除", pvBuiltIn: "始終不記錄：Windows 鎖定畫面。開啟安全模式後，還會跳過瀏覽器無痕視窗和密碼管理器。",
+    setKeys: "快速鍵", kyNote: "點擊「更改」後按下新的組合鍵。有衝突的快速鍵會標紅。", kyGlobal: "全域", kyViewer: "檢視截圖時", kyChange: "更改", kyClear: "清除", kyNone: "無", kyPress: "請按下新的組合鍵…（Esc 取消）", kyReset: "恢復預設", kyClash: "與「{0}」衝突", kySys: "與系統快速鍵衝突，可能無效", kyCustom: "自訂", kyFixed: "Esc 始終用於關閉視窗或截圖。", skPrev: "上一張截圖", skNext: "下一張截圖", skPick: "選擇模式下選取或取消目前截圖", abUsed: "已佔用 {0} · 平均每天約 {1} · 磁碟剩餘 {2}", abTidyOn: "完整截圖保留 {0} 天，之後自動壓縮為少量關鍵截圖。文字長期可搜尋，因此佔用增長很慢。", abTidyOff: "自動整理未開啟：所有完整截圖都會一直保留。開啟後，超過 {0} 天的截圖會自動壓縮，可節省大部分空間。", abTidyGo: "開啟自動整理", abTidyT: "開啟自動整理？", abTidyBody: "超過 {0} 天的完整截圖會壓縮為少量關鍵截圖，其餘圖片將被刪除，所有文字仍可搜尋。\n此操作無法復原。", abFixed: "為保障安全，記憶固定加密儲存在本機的這個資料夾中，不支援更改位置。", pvT: "不記錄這些", pvPickApp: "選擇程式…", pvPickFolder: "選擇資料夾…", pvOrType: "或手動輸入", pvManage: "管理（{0}）", pvMore: "等 {0} 項", pvSearch: "搜尋", pvCount: "共 {0} 項", pvNoMatch: "沒有符合的項目。", pvBadLnk: "此捷徑沒有指向程式，請選擇程式本身或其他捷徑。", pvBadExe: "請選擇程式（.exe）或其捷徑。",  pvNote: "以下內容從現在起不再記錄，與是否開啟安全模式無關。", pvApps: "程式", pvAppsNote: "這些程式在最前面時，不截圖、不記錄。", pvTitles: "視窗標題包含這些詞", pvTitlesNote: "比如銀行名、某個專案、某個人的名字。", pvSites: "網站", pvSitesNote: "不記錄這些網站的瀏覽歷史（包括子網域）。", pvFolders: "資料夾", pvFoldersNote: "這些資料夾裡的檔案變動不記錄。", pvAdd: "新增", pvNone: "還沒有。", pvSeen: "最近使用的程式（點選新增）：", pvPhApp: "例如 WeChat.exe", pvPhTitle: "例如 Bank of America", pvPhSite: "例如 chase.com", pvPhFolder: "例如 D:\\私人", pvPast: "已有 {0} 條相關記錄，是否一併刪除？", pvPastYes: "一併刪除", pvPastNo: "保留", pvAdded: "已新增，此後不再記錄。", pvAddedDel: "已新增，並刪除了 {0} 條歷史記錄。", pvRemove: "移除", pvBuiltIn: "始終不記錄：Windows 鎖定畫面。開啟安全模式後，還會跳過瀏覽器無痕視窗和密碼管理器。",
     dlT: "刪除記錄", dlNote: "永久刪除：截圖、截圖裡辨識出的文字、那段時間的檔案和瀏覽器記錄，以及根據它們寫的每日總結。", dlQuick: "最近", dl15: "過去 15 分鐘", dl1h: "過去 1 小時", dl24h: "過去 24 小時", dlToday: "今天", dl7d: "過去 7 天", dlHours: "某個時間段", dlDays: "某幾天（整天）", dlFrom: "從", dlTo: "到", dlGo: "刪除…", dlAll: "刪除全部記錄", dlAllNote: "這台電腦上的所有記錄。設定和帳號會保留。", dlConfirmT: "刪除 {0} 個螢幕記錄？", dlConfirm: "截圖、截圖裡的文字、那段時間的檔案和瀏覽器記錄。\n刪除後無法復原。", dlNone: "這段時間沒有記錄。", dlDone: "已刪除 {0} 個螢幕記錄。", dlType: "輸入「{0}」確認", dlWord: "刪除", dlOther: "也可以在檢視截圖時刪除單張，或在截相簿、時間線中點選「刪除」批次刪除。", dlBadRange: "請選擇開始和結束時間，結束時間須晚於開始時間。",
     vDel: "刪除", vDelSure: "確定永久刪除？", gSelect: "選擇", gSelN: "已選 {0} 張", gSelHour: "選取這一小時", gSelAll: "全選", gDelSel: "刪除",
     adT: "刪除帳號", adNote: "將刪除你在伺服器上的賬號，包括套餐、點數（含已購買）和備份金鑰，進行中的訂閱會立即取消。本機記錄預設保留。", adLocal: "同時刪除這台電腦上的所有記錄", adType: "輸入你的電子郵件確認", adGo: "永久刪除我的帳號", adDone: "帳號已刪除。", adOpen: "刪除帳號…", adBad: "郵箱不正確。",
@@ -2445,8 +2455,8 @@ function openSettings(sec) {
   }
   setSec = sec;
   setPage("set:" + sec);
-  for (const [id, k] of [["sGeneral", "general"], ["sAccount", "account"], ["sSub", "sub"], ["sPriv", "priv"], ["sData", "data"], ["sHelp", "help"], ["sUpd", "upd"], ["sAbout", "about"]]) $(id).classList.toggle("on", k === sec);
-  ({ general: showSettings, account: showAccount, sub: showSubscription, priv: () => showPrivacy().catch(showErr), data: showDelete, help: showHelp, upd: showUpdates, about: () => showAbout().catch(showErr) })[sec]();
+  for (const [id, k] of [["sGeneral", "general"], ["sAccount", "account"], ["sSub", "sub"], ["sPriv", "priv"], ["sData", "data"], ["sKeys", "keys"], ["sHelp", "help"], ["sUpd", "upd"], ["sAbout", "about"]]) $(id).classList.toggle("on", k === sec);
+  ({ general: showSettings, account: showAccount, sub: showSubscription, priv: () => showPrivacy().catch(showErr), data: showDelete, keys: () => showKeysPage(), help: showHelp, upd: showUpdates, about: () => showAbout().catch(showErr) })[sec]();
 }
 function closeSettings() {
   if (!document.body.classList.contains("setmode")) return;
@@ -2461,6 +2471,7 @@ $("sHelp").onclick = () => openSettings("help");
 $("sUpd").onclick = () => openSettings("upd");
 $("sPriv").onclick = () => openSettings("priv");
 $("sData").onclick = () => openSettings("data");
+$("sKeys").onclick = () => openSettings("keys");
 $("sAbout").onclick = () => openSettings("about");
 document.querySelector("header .brand").onclick = () => { if (document.body.classList.contains("setmode")) closeSettings(); else $("nToday").click(); };
 // account and security: who you are, how much you've used, password, two-step, sign out
@@ -3620,9 +3631,10 @@ $("vText").onclick = () => { $("vBody").classList.toggle("text"); $("vText").cla
 document.addEventListener("keydown", (e) => {
   if (!cur || $("modal").classList.contains("on")) return;
   if (e.key === "Escape") closeViewer();
-  if (e.key === "ArrowLeft" && cur.prev) openViewer(cur.prev);
-  if (e.key === "ArrowRight" && cur.next) openViewer(cur.next);
-  if (e.key.toLowerCase() === "t") $("vText").click();
+  if (capturingKey || e.target.closest("input, textarea")) return;
+  if (isKey(e, "vPrev") && cur.prev) { e.preventDefault(); openViewer(cur.prev); }
+  if (isKey(e, "vNext") && cur.next) { e.preventDefault(); openViewer(cur.next); }
+  if (isKey(e, "vText")) $("vText").click();
 });
 
 // ==== 12-09: privacy list, delete records, delete account, about, shortcuts, Ctrl+K, text size ====
@@ -3870,8 +3882,9 @@ const _openViewer = openViewer;
 openViewer = async function (id) { const r = await _openViewer(id); vPickLabel(); return r; };
 document.addEventListener("keydown", (e) => {
   if (!cur || $("modal").classList.contains("on") || e.target.closest("input, textarea")) return;
-  if (e.key === "Delete") { e.preventDefault(); $("vDel").click(); }
-  if (e.key === " " && picker && picker.byId) { e.preventDefault(); $("vPick").click(); }
+  if (capturingKey) return;
+  if (isKey(e, "vDel")) { e.preventDefault(); $("vDel").click(); }
+  if (isKey(e, "vPick") && picker && picker.byId) { e.preventDefault(); $("vPick").click(); }
 });
 
 // ---- the gallery: 🗑 Delete -> choose (click / drag / an hour / all) -> Delete ----
@@ -4137,6 +4150,21 @@ function drawDeleteAccount(box) {
 
 // ---- Settings > About ----
 let aboutInfo = null;
+// how much room the memory takes, so nobody worries about disk space (12-09)
+const fmtBytes = (b) => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : b >= 1e6 ? Math.max(1, Math.round(b / 1e6)) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB";
+let spaceCache = null;
+function drawSpace() {
+  const box = $("abSpace"); if (!box) return;
+  const S = spaceCache;
+  if (S) box.innerHTML = `<div class="abspace"><b>${t("abUsed", fmtBytes(S.bytes), fmtBytes(S.per_day), fmtBytes(S.free))}</b>
+    <div class="small" style="margin-top:4px">${S.tidy ? t("abTidyOn", S.keep_shots) : t("abTidyOff", S.keep_shots)}</div>
+    ${S.tidy ? "" : `<button class="btn" id="abTidy" style="margin-top:8px">${t("abTidyGo")}</button>`}</div>`;
+  if ($("abTidy")) $("abTidy").onclick = async () => {
+    if (!(await confirmBox(t("abTidyT"), t("abTidyBody", S.keep_shots), t("abTidyGo")))) return;
+    spaceCache = await api("/api/storage/tidy", {}).catch(() => spaceCache); drawSpace();
+  };
+  api("/api/storage").then(x => { if (x && !same(x, spaceCache)) { spaceCache = x; drawSpace(); } }).catch(() => {});
+}
 async function showAbout() {
   const draw = (sys, log) => {
     $("main").innerHTML = `<div class="head"><h1>${t("abT")}</h1></div><div class="cols"><section class="col-main">
@@ -4145,12 +4173,15 @@ async function showAbout() {
         <p style="margin:14px 0 0">${t("abWhat")}</p></div>
       <div class="card"><h2>${t("abData")}</h2><div class="meta" style="word-break:break-all">${esc(sys ? sys.data_dir : "")}</div>
         ${aboutCache ? `<div class="small" style="margin-top:6px;color:var(--muted)">${esc(aboutCache)}</div>` : ""}
+        <div id="abSpace"></div>
+        <div class="small" style="margin-top:8px;color:var(--muted)">🔒 ${t("abFixed")}</div>
         <div class="row" style="margin-top:10px"><button class="btn" id="abOpen">${t("abOpen")}</button></div></div>
-      <div class="card"><h2>${t("abKeys")}</h2><div class="meta">Ctrl+K · ?</div><div class="row" style="margin-top:10px"><button class="btn" id="abKeysB">${t("abShow")}</button></div></div>
+      <div class="card"><h2>${t("abKeys")}</h2><div class="meta">${keyLabel(keyOf("palette"))} · ${keyLabel(keyOf("keys"))}</div><div class="row" style="margin-top:10px"><button class="btn" id="abKeysB">${t("kyCustom")}</button></div></div>
       ${log && log.repo ? `<div class="card"><h2>${t("updGh")}</h2><div class="meta">${t("updGhNote")}</div><div class="row" style="margin-top:10px"><a class="btn" href="${esc(log.repo)}" target="_blank" rel="noopener">${t("updGhOpen")}</a></div></div>` : ""}
       </section></div>`;
     $("abOpen").onclick = () => api("/api/system/open", { what: "folder" }).catch(() => {});
-    $("abKeysB").onclick = showKeys;
+    $("abKeysB").onclick = () => openSettings("keys");
+    drawSpace();
   };
   if (aboutInfo) draw(...aboutInfo);
   const [sys, log] = await Promise.all([api("/api/system").catch(() => null), api("/api/changelog").catch(() => null)]);
@@ -4160,13 +4191,86 @@ async function showAbout() {
 
 // ---- keyboard shortcuts: the list (?) ----
 function showKeys() {
-  const k = (s) => s.split("+").map(x => `<kbd>${esc(x)}</kbd>`).join("+");
-  const rows = [["Ctrl+K", "skK"], ["/", "skSlash"], ["Ctrl+1 … 5", "skPages"], ["Ctrl+,", "skSet"], ["Esc", "skEsc"],
-    ["← →", "skArrows"], ["T", "skT2"], ["Delete", "skDel"], ["?", "skHelp"]];
   $("modalBody").innerHTML = `<h1 style="font-size:19px;margin:0 0 12px">${t("skT")}</h1>
-    <table class="keys">${rows.map(([key, what]) => `<tr><td>${k(key)}</td><td>${t(what)}</td></tr>`).join("")}</table>
-    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn dark" id="skOk">${t("welGo")}</button></div>`;
+    <table class="keys">${KEYDEF.filter(([a]) => keyOf(a)).map(([a, , label]) => `<tr><td>${keyLabel(keyOf(a))}</td><td>${t(label)}</td></tr>`).join("")}
+      <tr><td>${keyLabel("Esc")}</td><td>${t("skEsc")}</td></tr></table>
+    <div class="row" style="justify-content:space-between;margin-top:14px"><button class="btn" id="skEdit">${t("kyCustom")}</button>
+      <button class="btn dark" id="skOk">${t("welGo")}</button></div>`;
   $("modal").classList.add("on"); $("skOk").onclick = () => $("modal").classList.remove("on"); $("skOk").focus();
+  $("skEdit").onclick = () => { $("modal").classList.remove("on"); openSettings("keys"); };
+}
+
+// ---- keyboard shortcuts (12-09): your own keys, saved in settings; clashes shown in red ----
+const KEYDEF = [                                   // [action, default, label, scope]
+  ["palette", "Ctrl+K", "skK", "all"], ["search", "/", "skSlash", "all"],
+  ["today", "Ctrl+1", "today", "all"], ["week", "Ctrl+2", "week", "all"], ["timeline", "Ctrl+3", "timeline", "all"],
+  ["gallery", "Ctrl+4", "gallery", "all"], ["chats", "Ctrl+5", "chats", "all"], ["newChat", "", "pkNew", "all"],
+  ["settings", "Ctrl+,", "skSet", "all"], ["keys", "?", "skHelp", "all"],
+  ["vPrev", "ArrowLeft", "skPrev", "viewer"], ["vNext", "ArrowRight", "skNext", "viewer"],
+  ["vText", "T", "skT2", "viewer"], ["vDel", "Delete", "skDel", "viewer"], ["vPick", "Space", "skPick", "viewer"],
+];
+// taken by Windows, the window or text boxes: may not work, or would break something
+const KEY_RESERVED = ["Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+Z", "Ctrl+Y", "Ctrl+A", "Ctrl+R", "Ctrl+P", "Ctrl+F", "Ctrl+W",
+  "F5", "F11", "F12", "Alt+F4", "Alt+Tab", "Escape", "Enter", "Tab", "Backspace"];
+let capturingKey = false;
+const keyOf = (a) => { const u = (settings && settings.shortcuts) || {}; const d = KEYDEF.find(x => x[0] === a); return a in u ? u[a] : d ? d[1] : ""; };
+function comboOf(e) {
+  let k = e.key;
+  if (!k || ["Control", "Shift", "Alt", "Meta", "AltGraph", "CapsLock"].includes(k)) return "";
+  if (k === " ") k = "Space";
+  const sym = k.length === 1 && !/[a-z0-9]/i.test(k);    // "?" "/" ",": Shift is part of the key itself
+  const m = [];
+  if (e.ctrlKey || e.metaKey) m.push("Ctrl");
+  if (e.altKey) m.push("Alt");
+  if (e.shiftKey && !sym) m.push("Shift");
+  return [...m, k.length === 1 ? k.toUpperCase() : k].join("+");
+}
+const isKey = (e, a) => { const k = keyOf(a); return !!k && comboOf(e) === k; };
+const keyLabel = (k) => k ? k.split("+").map(x => `<kbd>${esc({ ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓" }[x] || x)}</kbd>`).join("+") : `<span class="small" style="color:var(--muted)">${t("kyNone")}</span>`;
+function keyClashes() {                           // action -> what else uses its key
+  const out = {};
+  for (const [a, , , sc] of KEYDEF) {
+    const k = keyOf(a); if (!k) continue;
+    const others = KEYDEF.filter(([b, , , sc2]) => b !== a && keyOf(b) === k && (sc === sc2 || sc === "all" || sc2 === "all")).map(x => t(x[2]));
+    if (others.length) out[a] = t("kyClash", others.join("、"));
+    else if (KEY_RESERVED.includes(k)) out[a] = t("kySys");
+  }
+  return out;
+}
+function showKeysPage(note) {
+  const clash = keyClashes();
+  const row = ([a, , label]) => `<div class="kyrow${clash[a] ? " clash" : ""}" data-a="${a}"><span class="kylab">${t(label)}</span>
+      <span class="kykey">${keyLabel(keyOf(a))}</span>
+      <button class="btn kych">${t("kyChange")}</button><button class="btn kycl" ${keyOf(a) ? "" : "disabled"}>${t("kyClear")}</button>
+      ${clash[a] ? `<div class="kyclash">⚠ ${esc(clash[a])}</div>` : ""}</div>`;
+  $("main").innerHTML = `<div class="head"><h1>${t("setKeys")}</h1><div class="row"><button class="btn" id="kyReset">${t("kyReset")}</button></div></div>
+    <div class="cols"><section class="col-main"><div class="meta" style="margin:-6px 0 14px">${t("kyNote")}</div>
+    <div class="card"><h2>${t("kyGlobal")}</h2>${KEYDEF.filter(x => x[3] === "all").map(row).join("")}</div>
+    <div class="card"><h2>${t("kyViewer")}</h2>${KEYDEF.filter(x => x[3] === "viewer").map(row).join("")}
+      <div class="small" style="color:var(--muted);margin-top:8px">${t("kyFixed")}</div></div>
+    <div class="meta" id="setMsg" style="margin-top:10px">${esc(note || "")}</div></section></div>`;
+  const save = async (map) => { settings = await api("/api/settings", { shortcuts: map }); showKeysPage(t("saved")); };
+  const mine = () => ({ ...((settings && settings.shortcuts) || {}) });
+  $("kyReset").onclick = () => save({});
+  document.querySelectorAll(".kyrow").forEach(r => {
+    const a = r.dataset.a;
+    r.querySelector(".kycl").onclick = () => save({ ...mine(), [a]: "" });
+    r.querySelector(".kych").onclick = () => {
+      capturingKey = true;
+      r.querySelector(".kykey").innerHTML = `<span class="kywait">${t("kyPress")}</span>`;
+      const grab = (e) => {
+        e.preventDefault(); e.stopPropagation();
+        if (e.key === "Escape") { done(); return showKeysPage(); }
+        const c = comboOf(e); if (!c) return;               // only a modifier so far: keep waiting
+        done();
+        const d = KEYDEF.find(x => x[0] === a)[1], m = mine();
+        if (c === d) delete m[a]; else m[a] = c;
+        save(m);
+      };
+      const done = () => { capturingKey = false; document.removeEventListener("keydown", grab, true); };
+      document.addEventListener("keydown", grab, true);
+    };
+  });
 }
 
 // ---- Ctrl+K: go anywhere, search, or do something ----
@@ -4200,7 +4304,7 @@ function paletteList() {
     ["pkDo", t(sysCache && sysCache.safe_mode ? "pkSafeOff" : "pkSafeOn"), async () => { const on = !(sysCache && sysCache.safe_mode);
       if (on) petSafe(); sysCache = await api("/api/system", { safe_mode: on }); showSafe(on); }],
     ...(rec ? [["pkDo", t(rec.paused ? "pkResume" : "pkPause"), async () => { sysCache = await api("/api/system", { paused: !rec.paused }); }]] : []),
-    ["pkDo", t("skT"), showKeys],
+    ["pkGo", t("settings") + " · " + t("setKeys"), () => openSettings("keys")],
   ];
   return items;
 }
@@ -4235,17 +4339,22 @@ function openPalette() {
 document.addEventListener("keydown", (e) => {
   const typing = e.target.closest && e.target.closest("input, textarea, select, [contenteditable]");
   const busy = document.body.classList.contains("locked") || document.body.classList.contains("auth");
-  if (busy) return;
-  const k = e.key.toLowerCase();
-  if ((e.ctrlKey || e.metaKey) && k === "k") { e.preventDefault(); $("palette") ? $("palette").remove() : openPalette(); return; }
-  if ((e.ctrlKey || e.metaKey) && k === ",") { e.preventDefault(); openSettings("general"); return; }
-  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && /^[1-5]$/.test(e.key)) {
-    e.preventDefault(); if (document.body.classList.contains("setmode")) closeSettings();
-    $(["nToday", "nWeek", "nDay", "nGallery", "nChats"][+e.key - 1]).click(); return;
-  }
-  if (typing || cur || $("palette") || $("modal").classList.contains("on")) return;
-  if (e.key === "/") { e.preventDefault(); setMode("search"); $("q").focus(); }
-  else if (e.key === "?") { e.preventDefault(); showKeys(); }
+  if (busy || capturingKey) return;
+  const c = comboOf(e); if (!c) return;
+  const withMod = /^(Ctrl|Alt)\+/.test(c) || /^F\d+$/.test(c);
+  const act = KEYDEF.find(([a, , , sc]) => sc === "all" && keyOf(a) === c);
+  if (!act) return;
+  const a = act[0];
+  if (a === "palette") { e.preventDefault(); $("palette") ? $("palette").remove() : openPalette(); return; }
+  if (!withMod && (typing || cur || $("palette") || $("modal").classList.contains("on"))) return;   // plain keys: not while typing
+  if (withMod && (cur || $("modal").classList.contains("on")) && a !== "settings") return;
+  e.preventDefault();
+  const nav = { today: "nToday", week: "nWeek", timeline: "nDay", gallery: "nGallery", chats: "nChats" }[a];
+  if (nav) { if (document.body.classList.contains("setmode")) closeSettings(); $(nav).click(); }
+  else if (a === "settings") openSettings("general");
+  else if (a === "newChat") { if (document.body.classList.contains("setmode")) closeSettings(); $("nChats").click(); setTimeout(() => $("cNew") && $("cNew").click(), 300); }
+  else if (a === "search") { setMode("search"); $("q").focus(); }
+  else if (a === "keys") showKeys();
 });
 document.addEventListener("keydown", (e) => {               // Esc closes the small window
   if (e.key === "Escape" && $("modal").classList.contains("on") && !welcoming) $("modal").classList.remove("on");

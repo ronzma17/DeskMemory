@@ -133,3 +133,13 @@ def test_picked_programs_and_editing_the_lists(tmp_path):
     assert p["titles"] == ["Bank of America", "Chase"]
     p = api.set_privacy({"op": "rename", "kind": "title", "value": "Chase", "to": "bank of america"})
     assert p["titles"] == ["Bank of America"]                  # the same as another: merged
+
+
+def test_shortcuts_and_storage(data):
+    tmp_path, ids = data
+    api = api_of(tmp_path)
+    assert api.settings()["shortcuts"] == {}
+    assert api.set_settings({"shortcuts": {"palette": "Ctrl+J", "search": ""}})["shortcuts"] == {"palette": "Ctrl+J", "search": ""}
+    st = api.storage()
+    assert st["bytes"] > 0 and st["tidy"] is False and st["keep_shots"] == 7
+    assert api.storage_tidy_on()["tidy"] is True

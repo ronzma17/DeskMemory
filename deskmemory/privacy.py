@@ -77,6 +77,7 @@ class Settings:
     theme: str = "system"              # system (follow Windows) | light | dark  (12-08)
     auto_todos: bool = True            # the AI finds to-dos in your day and ticks them off (12-09)
     font_size: str = "m"               # s | m | l | xl: how big the page's text is (12-09)
+    shortcuts: str = ""                # your own keyboard shortcuts, JSON {action: "Ctrl+K"} (12-09)
     google_client_id: str = ""
     google_client_secret: str = ""   # a "Desktop app" client's secret isn't secret (Google)
 
@@ -131,7 +132,7 @@ def load_settings(data_dir: Path) -> Settings:
     if isinstance(data.get("safe_mode"), bool):
         known["safe_mode"] = data["safe_mode"]
     for k in ("backup_folder", "ai_model", "ai_provider", "ai_relay_url", "cloud_mode",
-              "google_client_id", "google_client_secret", "ui_lang", "theme", "font_size"):
+              "google_client_id", "google_client_secret", "ui_lang", "theme", "font_size", "shortcuts"):
         if isinstance(data.get(k), str):
             known[k] = data[k]
     for k in ("ai_enabled", "skip_login", "auto_todos"):

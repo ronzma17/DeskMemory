@@ -61,6 +61,14 @@ THEMES = ("system", "light", "dark")
 FONTS = ("s", "m", "l", "xl")     # text size (12-09)
 
 
+def _keys_of(raw: str) -> dict:
+    try:
+        d = json.loads(raw or "{}")
+        return d if isinstance(d, dict) else {}
+    except ValueError:
+        return {}
+
+
 def program_of(path: str) -> str:
     """A program the user picked in the file dialog -> its file name (WeChat.exe). A shortcut
     (.lnk, like the ones in the Start menu) is followed to the program it starts."""
@@ -223,7 +231,7 @@ class Api:
         return {"lang": s.ui_lang or "en", "ai_enabled": s.ai_enabled,
                 "provider": s.ai_provider, "model": s.ai_model or "auto", "skip_login": s.skip_login,
                 "theme": s.theme if s.theme in THEMES else "system", "auto_todos": s.auto_todos,
-                "font": s.font_size if s.font_size in FONTS else "m"}
+                "font": s.font_size if s.font_size in FONTS else "m", "shortcuts": _keys_of(s.shortcuts)}
 
     def set_settings(self, body: dict) -> dict:
         from .diary import LANGS
@@ -241,6 +249,9 @@ class Api:
             s.auto_todos = body["auto_todos"]
         if body.get("font") in FONTS:
             s.font_size = body["font"]
+        if isinstance(body.get("shortcuts"), dict):        # {action: "Ctrl+K"}; "" = no shortcut
+            keys = {str(k)[:24]: str(v)[:32] for k, v in list(body["shortcuts"].items())[:40]}
+            s.shortcuts = json.dumps(keys)
         save_settings(self.data_dir, s)
         self._me = None
         return self.settings()
@@ -602,6 +613,50 @@ class Api:
         if te is not None:
             signed, email = bool(te), te
         return {"hello": bool(hello), "email": bool(signed), "to": mask_email(email), "free": not hello and not signed}
+
+    # ---- how much room the memory takes (12-09: About) ------------------------------------------
+    def storage(self) -> dict:
+        import shutil
+        from . import retention
+        hit = getattr(self, "_storage", None)
+        if hit and time.time() - hit[0] < 60:
+            return hit[1]
+        total = 0
+        stack = [str(self.data_dir)]
+        while stack:
+            try:
+                with os.scandir(stack.pop()) as it:
+                    for e in it:
+                        try:
+                            if e.is_dir(follow_symlinks=False):
+                                stack.append(e.path)
+                            elif e.is_file(follow_symlinks=False):
+                                total += e.stat(follow_symlinks=False).st_size
+                        except OSError:
+                            pass
+            except OSError:
+                pass
+        with self.store.lock:
+            first = self.store.conn.execute("SELECT MIN(ts) FROM captures").fetchone()[0]
+            on = self.store.get_meta(retention.CONFIRMED) == "1"
+        days = max(1.0, (time.time() - first) / 86400) if first else 1.0
+        s = self._settings()
+        try:
+            free = shutil.disk_usage(self.data_dir).free
+        except OSError:
+            free = 0
+        r = {"bytes": total, "per_day": int(total / days), "free": free, "tidy": on,
+             "keep_shots": s.keep_screenshots_days, "keep_keys": s.keep_keyframes_days}
+        self._storage = (time.time(), r)
+        return r
+
+    def storage_tidy_on(self) -> dict:
+        """The same as running `cleanup` once: from now on old screenshots are shrunk every hour."""
+        from . import retention
+        with self.store.lock:
+            self.store.set_meta(retention.CONFIRMED, "1")
+        self._storage = None
+        return self.storage()
 
     def pin_who(self) -> dict:
         return self._who()
@@ -1452,6 +1507,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(self._lock_post(url.path, body))
                 if url.path == "/api/pin/prove":
                     return self._json(api.pin_prove(body))
+                if url.path == "/api/storage/tidy":
+                    return self._json(api.storage_tidy_on())
                 if url.path == "/api/forget":
                     return self._json(api.forget(body))
                 if url.path == "/api/forget/ticket":
@@ -1551,6 +1608,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.privacy())
                 if url.path == "/api/pin/who":
                     return self._json(api.pin_who())
+                if url.path == "/api/storage":
+                    return self._json(api.storage())
                 if url.path == "/api/search":
                     return self._json(api.search(qs.get("q", [""])[0]))
                 if url.path.startswith("/api/capture/"):
