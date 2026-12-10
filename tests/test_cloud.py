@@ -21,12 +21,12 @@ def jpeg():
 def fake_cloud(monkeypatch):
     files, vault = {}, {}
     monkeypatch.setattr(cloud, "drive_token", lambda d, s: "TOKEN")
-    monkeypatch.setattr(drive, "upload", lambda t, p, name: files.update({name: Path(p).read_bytes()}) or {"id": name})
+    monkeypatch.setattr(drive, "upload", lambda t, p, name, props=None: files.update({name: Path(p).read_bytes()}) or {"id": name})
     monkeypatch.setattr(drive, "list_backups", lambda t: [{"id": n, "name": n} for n in sorted(files, reverse=True)])
     monkeypatch.setattr(drive, "download", lambda t, fid, dest: dest.write_bytes(files[fid]) and len(files[fid]))
     monkeypatch.setattr(drive, "delete", lambda t, fid: files.pop(fid))
-    monkeypatch.setattr(cloud, "put_key", lambda url, tok, key, replace=False: vault.update(k=key))
-    monkeypatch.setattr(cloud, "get_key", lambda url, tok: vault["k"])
+    monkeypatch.setattr(cloud, "put_key", lambda url, tok, key, replace=False, **kw: vault.update(k=key))
+    monkeypatch.setattr(cloud, "get_key", lambda url, tok, device=None: vault["k"])
     return files, vault
 
 
@@ -161,3 +161,36 @@ def test_sign_in_asks_for_email_only_drive_when_backup_is_turned_on(monkeypatch)
     import pytest
     with pytest.raises(login.LoginError):
         login.drive_consent("CID", "CS")
+
+
+def test_two_computers_keep_their_own_backups(tmp_path, fake_cloud):
+    """12-09: a work PC and a home PC on one account: each keeps its own 2 backups, and a
+    restore can pick which computer to bring back."""
+    files, vault = fake_cloud
+    stores = {}
+    for who in ("work", "home"):
+        d = tmp_path / who
+        d.mkdir()
+        load_key(d)
+        st = Store(d / "screenmemory.db")
+        st.add(ts=1.0, image_path="", dhash="0", app="a", window_title="t", size=(1, 1), text=f"{who} memory")
+        st.set_meta(cloud.DEVICE_NAME, who.title() + " PC")
+        stores[who] = (st, d)
+    for day in range(3):
+        for who, (st, d) in stores.items():
+            cloud.cloud_backup(st, d, d / "screenmemory.db", Settings(), now=1e9 + day * 86400 + (who == "home"))
+    devs = {cloud.device(st)[0]: who for who, (st, d) in stores.items()}
+    by_dev = {}
+    for name in files:
+        by_dev.setdefault(drive.device_of({"name": name}), []).append(name)
+    assert set(by_dev) == set(devs) and all(len(v) == cloud.KEEP_IN_DRIVE for v in by_dev.values())
+    work_dev = next(k for k, v in devs.items() if v == "work")
+    vault["k"] = stores["work"][0].key
+    r = cloud.restore(tmp_path / "new", "tok", "url", Settings(), device=work_dev)
+    assert work_dev in r["backup"]
+    s2 = Store(tmp_path / "new" / "screenmemory.db")
+    assert s2.search("work memory") and not s2.search("home memory")
+    assert cloud.device(s2)[0] == work_dev                       # it carries on as that computer
+    s2.close()
+    for st, d in stores.values():
+        st.close()

@@ -20,6 +20,7 @@ import base64
 import json
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime
 from pathlib import Path
@@ -71,10 +72,31 @@ def drive_token(data_dir: Path, s) -> str:
         raise CloudError(str(e)) from None
 
 
+# ---- this computer (12-09): an account can back up several, each with its own key ---------------
+DEVICE_ID, DEVICE_NAME = "device_id", "device_name"
+
+
+def device(store) -> tuple[str, str]:
+    """This computer's id (8 hex, made once) and name (Windows' computer name at first;
+    the user can rename it). Kept in the encrypted database, so a restored memory carries
+    on as the same computer."""
+    import platform
+    import secrets
+    dev = store.get_meta(DEVICE_ID)
+    if not dev:
+        dev = secrets.token_hex(4)
+        store.set_meta(DEVICE_ID, dev)
+    name = store.get_meta(DEVICE_NAME)
+    if not name:
+        name = (platform.node() or "This computer")[:60]
+        store.set_meta(DEVICE_NAME, name)
+    return dev, name
+
+
 # ---- the key on the relay -------------------------------------------------------------------------
-def relay_call(url: str, token: str, method: str, body: dict | None = None) -> dict:
+def relay_call(url: str, token: str, method: str, body: dict | None = None, path: str = "/v1/key") -> dict:
     req = urllib.request.Request(
-        f"{url.rstrip('/')}/v1/key", method=method,
+        f"{url.rstrip('/')}{path}", method=method,
         data=json.dumps(body).encode() if body is not None else None,
         headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
     try:
@@ -87,12 +109,26 @@ def relay_call(url: str, token: str, method: str, body: dict | None = None) -> d
         raise CloudError(f"can't reach the DeskMemory server: {e}") from None
 
 
-def put_key(url: str, token: str, key: bytes, replace: bool = False) -> None:
-    relay_call(url, token, "PUT", {"key": base64.b64encode(key).decode(), "replace": replace})
+def put_key(url: str, token: str, key: bytes, replace: bool = False, device: str | None = None,
+            name: str = "") -> None:
+    body = {"key": base64.b64encode(key).decode(), "replace": replace}
+    if device:
+        body.update(device=device, name=name)
+    relay_call(url, token, "PUT", body)
 
 
-def get_key(url: str, token: str) -> bytes:
-    return base64.b64decode(relay_call(url, token, "GET")["key"])
+def get_key(url: str, token: str, device: str | None = None) -> bytes:
+    q = f"?device={urllib.parse.quote(device)}" if device else ""
+    return base64.b64decode(relay_call(url, token, "GET", path="/v1/key" + q)["key"])
+
+
+def delete_key(url: str, token: str, device: str | None = None) -> None:
+    q = f"?device={urllib.parse.quote(device)}" if device else ""
+    relay_call(url, token, "DELETE", path="/v1/key" + q)
+
+
+def server_devices(url: str, token: str) -> list[dict]:
+    return relay_call(url, token, "GET", path="/v1/devices").get("devices", [])
 
 
 # ---- backups in Drive --------------------------------------------------------------------------------
@@ -101,14 +137,16 @@ def cloud_backup(store, data_dir: Path, db_path: Path, s, now: float | None = No
     from .backup import export_all
     now = now or time.time()
     token = drive_token(data_dir, s)
+    dev, dev_name = device(store)
     tmp = Path(data_dir) / "cloud-upload.smbak.tmp"
     try:
         r = export_all(data_dir, db_path, store.key, tmp, with_recovery=False, key_shots_only=True)
-        name = f"{drive.PREFIX}{datetime.fromtimestamp(now):%Y-%m-%d_%H%M}.smbak"
-        drive.upload(token, tmp, name)
+        name = f"{drive.PREFIX}{dev}-{datetime.fromtimestamp(now):%Y-%m-%d_%H%M}.smbak"
+        drive.upload(token, tmp, name, {"device": dev, "device_name": dev_name})
     finally:
         tmp.unlink(missing_ok=True)
-    old = drive.list_backups(token)[KEEP_IN_DRIVE:]
+    mine = [f for f in drive.list_backups(token) if drive.device_of(f) == dev]   # only THIS computer's
+    old = mine[KEEP_IN_DRIVE:]
     for f in old:
         drive.delete(token, f["id"])
     store.set_meta(LAST_CLOUD, str(now))
@@ -155,15 +193,37 @@ def folder_backup(store, data_dir: Path, db_path: Path, folder: str, now: float 
     return {"path": str(out), "bytes": r["bytes"]}
 
 
-def restore(data_dir: Path, relay_token: str, relay_url: str, s) -> dict:
-    """New PC: newest Drive backup + key from the server -> a working data folder."""
+def computers(drive_tok: str, relay_url: str, relay_token: str) -> list[dict]:
+    """This account's computers that have a backup in Drive, newest first:
+    [{id, name, last, bytes, backups}] (names from the server, or from the backup's label)."""
+    names = {}
+    try:
+        names = {d["id"]: d.get("name") or "" for d in server_devices(relay_url, relay_token)}
+    except CloudError:
+        pass
+    out: dict[str, dict] = {}
+    for f in drive.list_backups(drive_tok):
+        dev = drive.device_of(f)
+        c = out.setdefault(dev, {"id": dev, "name": names.get(dev) or (f.get("appProperties") or {}).get("device_name", ""),
+                                 "last": f.get("createdTime"), "bytes": int(f.get("size") or 0), "backups": 0})
+        c["backups"] += 1
+    return list(out.values())
+
+
+def restore(data_dir: Path, relay_token: str, relay_url: str, s, device: str | None = None,
+            drive_tok: str | None = None) -> dict:
+    """New PC (or Settings > Restore): that computer's newest Drive backup + its key from the
+    server -> a working data folder. device=None: the newest backup of any computer."""
     from .backup import import_all
-    key = get_key(relay_url, relay_token)
-    token = drive_token(data_dir, s)
+    token = drive_tok or drive_token(data_dir, s)
     backups = drive.list_backups(token)
+    if device:
+        backups = [f for f in backups if drive.device_of(f) == device]
     if not backups:
         raise CloudError("no backup in this account's Google Drive yet")
     newest = backups[0]
+    dev = drive.device_of(newest)
+    key = get_key(relay_url, relay_token, None if dev == "main" else dev)
     tmp = Path(data_dir).parent / f"deskmemory-restore-{int(time.time())}.smbak"
     try:
         drive.download(token, newest["id"], tmp)

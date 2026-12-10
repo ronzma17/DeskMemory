@@ -102,7 +102,7 @@ def test_cloud_on_from_the_window(data, monkeypatch):
     monkeypatch.setattr(cloud, "save_google", lambda d, r: None)
     monkeypatch.setattr(login, "drive_consent", lambda cid, sec: "refresh")
     keys = []
-    monkeypatch.setattr(cloud, "put_key", lambda url, tok, key: keys.append(url))
+    monkeypatch.setattr(cloud, "put_key", lambda url, tok, key, **kw: keys.append(url))
     monkeypatch.setattr(cloud, "cloud_backup", lambda *a, **k: {"name": "b", "bytes": 123_000_000, "screenshots": 9, "removed": 0})
     api.cloud_on()
     for _ in range(50):

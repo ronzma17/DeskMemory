@@ -702,3 +702,26 @@ def test_promo_codes_say_what_they_give_or_why_not(relay, monkeypatch):
     assert check("NOPE") == {"ok": False, "why": "invalid"}
     assert check("bad code!") == {"ok": False, "why": "invalid"}
     assert c.post("/v1/promo/check", content=json.dumps({"code": "LAUNCH20"})).status_code == 401
+
+
+def test_one_key_per_computer(relay):
+    """12-09: a work PC and a home PC each keep their own key; the old single key is "main"."""
+    import base64 as b64
+    r, c, _ = relay
+    h = auth(r, "two@x.com")
+    k_old, k_work, k_home = (b64.b64encode(bytes([i]) * 32).decode() for i in (1, 2, 3))
+    assert c.put("/v1/key", headers=h, json={"key": k_old}).status_code == 200            # an old app
+    assert c.put("/v1/key", headers=h, json={"key": k_work, "device": "aa11", "name": "Work PC"}).status_code == 200
+    assert c.put("/v1/key", headers=h, json={"key": k_home, "device": "bb22", "name": "Home PC"}).status_code == 200
+    assert c.get("/v1/key?device=aa11", headers=h).json()["key"] == k_work
+    assert c.get("/v1/key?device=bb22", headers=h).json()["key"] == k_home
+    assert c.get("/v1/key", headers=h).json()["key"] == k_old
+    devs = {d["id"]: d for d in c.get("/v1/devices", headers=h).json()["devices"]}
+    assert devs["aa11"]["name"] == "Work PC" and devs["bb22"]["name"] == "Home PC" and devs["main"]["legacy"]
+    assert c.put("/v1/key", headers=h, json={"key": k_home, "device": "aa11"}).status_code == 409   # same PC, other key
+    c.post("/v1/devices/rename", headers=h, json={"device": "bb22", "name": "Laptop"})
+    assert {d["id"]: d["name"] for d in c.get("/v1/devices", headers=h).json()["devices"]}["bb22"] == "Laptop"
+    assert c.delete("/v1/key?device=aa11", headers=h).status_code == 200
+    assert c.get("/v1/key?device=aa11", headers=h).status_code == 404
+    assert "aa11" not in {d["id"] for d in c.get("/v1/devices", headers=h).json()["devices"]}
+    assert c.get("/v1/key?device=../x", headers=h).status_code == 400

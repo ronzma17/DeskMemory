@@ -936,15 +936,8 @@ def cloud_cmd(cfg: Config, store, action: str | None) -> int:
                 except LoginError as e:
                     print(e)
                     return 1
-            try:
-                cloud.put_key(s.ai_relay_url, token, store.key)
-            except cloud.CloudError as e:
-                if " 409" in str(e):
-                    print("This Google account already has a DIFFERENT key on the server:"
-                          " another PC uses convenient mode with it. Restore that PC's data"
-                          " here instead (python -m deskmemory restore URL on an empty PC).")
-                    return 1
-                raise
+            dev, dev_name = cloud.device(store)            # 12-09: one key per computer
+            cloud.put_key(s.ai_relay_url, token, store.key, device=dev, name=dev_name)
             s.cloud_mode = "convenient"
             save_settings(cfg.data_dir, s)
             print("Convenient mode ON. Making the first backup now...")
@@ -959,13 +952,15 @@ def cloud_cmd(cfg: Config, store, action: str | None) -> int:
                   f" {r['removed']} older removed.")
             return 0
         if action == "off":
-            cloud.relay_call(s.ai_relay_url, token, "DELETE")
+            dev, _ = cloud.device(store)
+            cloud.delete_key(s.ai_relay_url, token, dev)
             removed = 0
             try:   # without the key those backups can't be opened by anyone: tidy them up
                 t = cloud.drive_token(cfg.data_dir, s)
                 for f in drive.list_backups(t):
-                    drive.delete(t, f["id"])
-                    removed += 1
+                    if drive.device_of(f) == dev:          # only THIS computer's
+                        drive.delete(t, f["id"])
+                        removed += 1
             except (cloud.CloudError, drive.DriveError):
                 pass
             s.cloud_mode = "off"

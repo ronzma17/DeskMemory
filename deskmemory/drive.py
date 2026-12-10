@@ -49,20 +49,35 @@ def is_full(err) -> bool:
     return "storageQuotaExceeded" in text or "quotaExceeded" in text or "storage quota" in text.lower()
 
 
+def device_of(f: dict) -> str:
+    """Which computer a backup is from: its label, or the id in its name; "main" for the
+    backups made before 12-09 (one computer per account then)."""
+    dev = (f.get("appProperties") or {}).get("device")
+    if dev:
+        return dev
+    rest = f.get("name", "")[len(PREFIX):]
+    head = rest.split("-", 1)[0]
+    return head if len(head) == 8 and all(ch in "0123456789abcdef" for ch in head) else "main"
+
+
 def list_backups(token: str) -> list[dict]:
     """Our backups in the app folder, newest first: [{id, name, size, createdTime}]."""
     q = urllib.parse.urlencode({
         "spaces": "appDataFolder", "orderBy": "createdTime desc", "pageSize": 50,
         "q": f"name contains '{PREFIX}' and trashed = false",
-        "fields": "files(id,name,size,createdTime)"})
+        "fields": "files(id,name,size,createdTime,appProperties)"})
     with _call("GET", f"{API}?{q}", token) as r:
         return json.loads(r.read()).get("files", [])
 
 
-def upload(token: str, path: Path, name: str) -> dict:
-    """Resumable upload of `path` into the app folder. Returns the new file's info."""
+def upload(token: str, path: Path, name: str, props: dict | None = None) -> dict:
+    """Resumable upload of `path` into the app folder. Returns the new file's info.
+    props: small labels kept with the file (12-09: which computer it is from)."""
     size = path.stat().st_size
-    meta = json.dumps({"name": name, "parents": ["appDataFolder"]}).encode()
+    meta = {"name": name, "parents": ["appDataFolder"]}
+    if props:
+        meta["appProperties"] = {k: str(v)[:100] for k, v in props.items()}
+    meta = json.dumps(meta).encode()
     with _call("POST", f"{UPLOAD}?uploadType=resumable", token, meta,
                {"Content-Type": "application/json; charset=UTF-8",
                 "X-Upload-Content-Type": "application/octet-stream",

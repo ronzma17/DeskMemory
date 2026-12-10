@@ -831,20 +831,48 @@ async def login_google(request: Request):
     return {"user": email, "token": mint(email)}
 
 
+# 12-09: one key PER COMPUTER. Each PC's DeskMemory makes its own key, so an account with a
+# work PC and a home PC has two: stored as "<user>#<device>". "main" = the one key an account
+# had before (stored as "<user>"), so old backups still open. The account keeps the names:
+# devices = {id: {"name", "added", "last"}}.
+def _key_name(user: str, device: str | None) -> str:
+    device = str(device or "main")
+    if device == "main":
+        return user
+    if not device.isalnum() or len(device) > 32:
+        raise HTTPException(400, "bad device id")
+    return f"{user}#{device}"
+
+
+def _devices(user: str) -> dict:
+    acct = get_usage().get_account(user) or {}
+    devs = dict(acct.get("devices") or {})
+    if "main" not in devs and get_vault().get(user) is not None:
+        devs["main"] = {"name": "", "legacy": True}
+    return devs
+
+
+def _save_devices(user: str, devs: dict) -> None:
+    u = get_usage()
+    acct = u.get_account(user) or {"created": time.time()}
+    acct["devices"] = {k: v for k, v in devs.items() if not v.get("legacy")}
+    u.set_account(user, acct)
+
+
 @app.get("/v1/key")
-def get_key(authorization: str | None = Header(None)):
-    """Signed in on a new PC: the master key back, so the backup can be opened."""
+def get_key(device: str | None = None, authorization: str | None = Header(None)):
+    """Signed in on a new PC: that computer's key back, so its backup can be opened."""
     user = user_of(authorization)
-    key = get_vault().get(user)
+    key = get_vault().get(_key_name(user, device))
     if key is None:
-        raise HTTPException(404, "no key stored for this account (private mode, or never set up)")
+        raise HTTPException(404, "no key stored for this computer (private mode, or never set up)")
     return {"key": base64.b64encode(key).decode()}
 
 
 @app.put("/v1/key")
 async def put_key(request: Request, authorization: str | None = Header(None)):
-    """Turn on convenient mode: keep this account's key. Refuses to replace a different
-    key unless asked, so a second PC can't silently orphan the first one's backups."""
+    """Turn on cloud backup on one computer: keep its key. A key already stored for the SAME
+    computer is only replaced when asked, so its backups can't be orphaned by mistake."""
     user = user_of(authorization)
     try:
         body = await request.json()
@@ -853,18 +881,52 @@ async def put_key(request: Request, authorization: str | None = Header(None)):
         raise HTTPException(400, "send {\"key\": base64}") from None
     if len(key) != 32:
         raise HTTPException(400, "a key is 32 bytes")
-    old = get_vault().get(user)
+    device = body.get("device")
+    name = _key_name(user, device)
+    old = get_vault().get(name)
     if old is not None and old != key and not body.get("replace"):
-        raise HTTPException(409, "this account already has a different key (another PC?)")
-    get_vault().put(user, key)
+        raise HTTPException(409, "this computer already has a different key on the server")
+    get_vault().put(name, key)
+    if device and device != "main":
+        devs = _devices(user)
+        d = devs.get(device) or {"added": time.time()}
+        d.update(name=str(body.get("name") or d.get("name") or "")[:60], last=time.time())
+        devs[device] = d
+        _save_devices(user, devs)
     return {"stored": True}
 
 
 @app.delete("/v1/key")
-def delete_key(authorization: str | None = Header(None)):
-    """Private mode: forget the key. From now on only the user can open their data."""
-    get_vault().delete(user_of(authorization))
+def delete_key(device: str | None = None, authorization: str | None = Header(None)):
+    """Cloud backup off on one computer: forget its key. Only the user can open its data now."""
+    user = user_of(authorization)
+    get_vault().delete(_key_name(user, device))
+    if device and device != "main":
+        devs = _devices(user)
+        devs.pop(device, None)
+        _save_devices(user, devs)
     return {"deleted": True}
+
+
+@app.get("/v1/devices")
+def list_devices(authorization: str | None = Header(None)):
+    """The computers of this account that keep a key here (for "restore from which PC?")."""
+    user = user_of(authorization)
+    return {"devices": [{"id": k, "name": v.get("name", ""), "added": v.get("added"), "last": v.get("last"),
+                         "legacy": bool(v.get("legacy"))} for k, v in _devices(user).items()]}
+
+
+@app.post("/v1/devices/rename")
+async def rename_device(request: Request, authorization: str | None = Header(None)):
+    user = user_of(authorization)
+    body = await _body(request)
+    device = str(body.get("device", ""))
+    devs = _devices(user)
+    if device not in devs or devs[device].get("legacy"):
+        raise HTTPException(404, "no such computer")
+    devs[device]["name"] = str(body.get("name", ""))[:60]
+    _save_devices(user, devs)
+    return {"ok": True}
 
 
 def _status(user: str, plan: dict) -> dict:
@@ -1145,6 +1207,8 @@ async def delete_account(request: Request, authorization: str | None = Header(No
             if "404" not in str(e.detail):              # already gone at Stripe: fine
                 raise
     get_vault().delete(user)
+    for dev in list((acct.get("devices") or {})):           # 12-09: every computer's key
+        get_vault().delete(_key_name(user, dev))
     u.delete_user(user)
     if acct.get("stripe_customer"):
         u.delete_account("stripe:" + acct["stripe_customer"])

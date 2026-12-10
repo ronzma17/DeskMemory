@@ -570,7 +570,9 @@ class Api:
                 if not cloud.load_google(self.data_dir):
                     cloud.save_google(self.data_dir, login.drive_consent(s.google_client_id, s.google_client_secret))
                 st["step"] = "key"
-                cloud.put_key(s.ai_relay_url, token, self.store.key)
+                with self.store.lock:
+                    dev, dev_name = cloud.device(self.store)
+                cloud.put_key(s.ai_relay_url, token, self.store.key, device=dev, name=dev_name)
                 s.cloud_mode = "convenient"
                 save_settings(self.data_dir, s)
                 st["step"] = "backup"
