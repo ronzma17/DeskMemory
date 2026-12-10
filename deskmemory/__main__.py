@@ -867,7 +867,7 @@ def google_login(cfg: Config, url: str, drive: bool = False, progress=None) -> b
         return False
     ask.save_relay_token(cfg.data_dir, r["token"])
     s = load_settings(cfg.data_dir)
-    if r.get("refresh_token"):
+    if r.get("refresh_token") and drive and not r.get("no_drive"):   # 12-10: only one that may use Drive
         cloud.save_google(cfg.data_dir, r["refresh_token"])
     s.ai_provider, s.ai_relay_url = "relay", url
     s.ai_model = (info.get("models") or [""])[0]

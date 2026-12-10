@@ -61,15 +61,36 @@ def load_google(data_dir: Path) -> str | None:
     return _unprotect(path.read_bytes()).decode() if path.exists() else None
 
 
+class NoDrive(CloudError):
+    """The Google permission kept here doesn't include the backup folder (12-10: signing in
+    with Google kept an email-only one, so turning on backup skipped asking: Drive 403)."""
+
+
 def drive_token(data_dir: Path, s) -> str:
-    from .login import LoginError, refresh_access_token
+    from .login import DRIVE_APPDATA, LoginError, refresh_access
     refresh = load_google(data_dir)
     if not refresh or not s.google_client_id:
         raise CloudError("sign in first: python -m deskmemory login URL")
     try:
-        return refresh_access_token(s.google_client_id, s.google_client_secret, refresh)
+        tok = refresh_access(s.google_client_id, s.google_client_secret, refresh)
     except LoginError as e:
         raise CloudError(str(e)) from None
+    if "scope" in tok and DRIVE_APPDATA not in str(tok["scope"]).split():
+        raise NoDrive("no Drive permission yet: Google has to be asked for the backup folder")
+    return tok["access_token"]
+
+
+def has_drive(data_dir: Path, s) -> bool:
+    """Is there a Google permission here that may use the backup folder? (Offline: raises.)"""
+    try:
+        drive_token(data_dir, s)
+        return True
+    except NoDrive:
+        return False
+    except CloudError as e:
+        if "sign in first" in str(e) or "sign in again" in str(e):
+            return False
+        raise
 
 
 # ---- this computer (12-09): an account can back up several, each with its own key ---------------

@@ -183,3 +183,19 @@ def test_one_account_memory_and_no_upload_over_a_newer_one(tmp_path, fake_cloud)
     assert cloud.safe_to_upload(h, "TOKEN")
     for st, d in stores.values():
         st.close()
+
+
+def test_a_sign_in_only_google_permission_asks_again_for_drive(tmp_path, monkeypatch):
+    """12-10: signing in with Google kept an email-only permission; turning on backup used
+    it and Drive said 403 insufficient scopes. Now that one counts as "no Drive yet"."""
+    from types import SimpleNamespace as NS
+    from deskmemory import cloud, login
+    monkeypatch.setattr(cloud, "load_google", lambda d: "refresh")
+    s = NS(google_client_id="cid", google_client_secret="sec")
+    monkeypatch.setattr(login, "refresh_access", lambda *a: {"access_token": "A", "scope": "openid https://www.googleapis.com/auth/userinfo.email"})
+    assert cloud.has_drive(tmp_path, s) is False
+    import pytest
+    with pytest.raises(cloud.NoDrive):
+        cloud.drive_token(tmp_path, s)
+    monkeypatch.setattr(login, "refresh_access", lambda *a: {"access_token": "A", "scope": "openid " + login.DRIVE_APPDATA})
+    assert cloud.has_drive(tmp_path, s) is True and cloud.drive_token(tmp_path, s) == "A"

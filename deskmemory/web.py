@@ -572,6 +572,8 @@ class Api:
             return "drive_full"
         if "wasn't allowed" in text or "access_denied" in text:
             return "denied"
+        if "no Drive permission" in text or "insufficient authentication scopes" in text.lower() or "insufficientPermissions" in text:
+            return "need_drive"
         if " 409" in text:
             return "other_pc"
         if "can't reach" in text or "timed out" in text.lower():
@@ -603,7 +605,7 @@ class Api:
                     s.google_client_id = cfg.get("google_client_id", "")
                     s.google_client_secret = cfg.get("google_client_secret", "")
                     save_settings(self.data_dir, s)
-                if not cloud.load_google(self.data_dir):
+                if not cloud.has_drive(self.data_dir, s):      # none yet, or only the sign-in one (12-10)
                     cloud.save_google(self.data_dir, login.drive_consent(s.google_client_id, s.google_client_secret))
                 was = s.cloud_mode
                 s.cloud_mode = "convenient"

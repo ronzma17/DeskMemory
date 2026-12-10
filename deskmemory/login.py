@@ -175,11 +175,16 @@ def google_tokens(client_id: str, client_secret: str, scopes=SCOPES,
 
 def refresh_access_token(client_id: str, client_secret: str, refresh_token: str) -> str:
     """A fresh 1-hour access token for Drive, from the long-lived refresh token."""
+    return refresh_access(client_id, client_secret, refresh_token)["access_token"]
+
+
+def refresh_access(client_id: str, client_secret: str, refresh_token: str) -> dict:
+    """The same, with what Google says comes with it ("scope": what it may do)."""
     tok = _json(TOKEN_URL, {"client_id": client_id, "client_secret": client_secret,
                             "refresh_token": refresh_token, "grant_type": "refresh_token"})
     if "access_token" not in tok:
         raise LoginError("Google didn't give a new access token: sign in again")
-    return tok["access_token"]
+    return tok
 
 
 def drive_consent(client_id: str, client_secret: str, open_browser=webbrowser.open) -> str:
