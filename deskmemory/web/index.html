@@ -1125,16 +1125,20 @@
   .edmsg { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); padding: 7px 14px; border-radius: 99px; background: #1A1820e6; border: 1px solid #ffffff22; color: #ECEAF2; font-size: 13px; }
   /* 12-10: the page's own scroll bar */
   body { scrollbar-width: none; } body::-webkit-scrollbar { display: none; }
-  #pgBar { position: fixed; right: 0; top: calc(var(--hdr, 0px) + 2px); bottom: 2px; width: 18px; z-index: 40; display: none; }
+  /* 12-10: drawn like the rest of the app: a white handle with an ink outline, a small shadow
+     and three grip lines in the middle; 16 px wide (18 px under the mouse) */
+  #pgBar { position: fixed; right: 0; top: calc(var(--hdr, 0px) + 4px); bottom: 4px; width: 26px; z-index: 40; display: none; }
   #pgBar.on { display: block; }
-  #pgBar::before { content: ""; position: absolute; inset: 0 3px; border-radius: 99px; background: transparent; transition: background .15s; }
-  #pgBar:hover::before, #pgBar.drag::before { background: rgba(30, 21, 48, .06); }
-  .pgthumb { position: absolute; top: 0; right: 4px; width: 10px; border-radius: 99px; background: rgba(30, 21, 48, .32); transition: width .12s, background .12s, right .12s; cursor: default; }
-  #pgBar:hover .pgthumb, #pgBar.drag .pgthumb { width: 14px; right: 2px; background: rgba(30, 21, 48, .5); }
-  #pgBar.drag .pgthumb { background: rgba(30, 21, 48, .62); }
-  @media (prefers-color-scheme: dark) { .pgthumb { background: rgba(255, 255, 255, .28); } #pgBar:hover .pgthumb, #pgBar.drag .pgthumb { background: rgba(255, 255, 255, .46); }
-    #pgBar:hover::before, #pgBar.drag::before { background: rgba(255, 255, 255, .06); } }
-  main { padding-right: 34px; }
+  #pgBar::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; border-radius: 2px;
+    background: repeating-linear-gradient(to bottom, color-mix(in srgb, var(--ink) 16%, transparent) 0 6px, transparent 6px 11px); }
+  .pgthumb { position: absolute; top: 0; left: 50%; width: 16px; margin-left: -9px; box-sizing: border-box; border-radius: 99px; cursor: grab;
+    background: var(--panel); border: 1.5px solid var(--edge); box-shadow: 2px 2px 0 var(--hard, #1E1530); transition: width .12s, margin-left .12s, background .12s; }
+  .pgthumb::after { content: ""; position: absolute; left: 50%; top: 50%; width: 8px; height: 9px; transform: translate(-50%, -50%);
+    background: linear-gradient(var(--edge), var(--edge)) 0 0 / 100% 1.5px no-repeat, linear-gradient(var(--edge), var(--edge)) 0 50% / 100% 1.5px no-repeat,
+                linear-gradient(var(--edge), var(--edge)) 0 100% / 100% 1.5px no-repeat; }
+  #pgBar:hover .pgthumb, #pgBar.drag .pgthumb { width: 18px; margin-left: -10px; background: color-mix(in srgb, #FFD84D 35%, var(--panel)); }
+  #pgBar.drag .pgthumb { cursor: grabbing; box-shadow: 1px 1px 0 var(--hard, #1E1530); }
+  main { padding-right: 40px; }
   .rqpop { position: fixed; z-index: 1000; width: 280px; background: var(--panel); border: 1.5px solid var(--edge); border-radius: 12px; box-shadow: 3px 3px 0 var(--hard), 0 12px 30px #0002; padding: 12px; display: grid; gap: 10px; }
   .rqph { display: flex; align-items: center; gap: 6px; font-weight: 750; font-size: 14px; } .rqph svg { width: 16px; height: 16px; margin: 0; }
   .rqhelp { margin: -4px 0 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
