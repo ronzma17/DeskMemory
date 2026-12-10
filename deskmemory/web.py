@@ -1336,9 +1336,12 @@ class Api:
             free = disk = 0
         from . import uploads
         with self.store.lock:
-            up_n = len(uploads.listing(self.store, Path(self.data_dir)))
+            lst = uploads.listing(self.store, Path(self.data_dir))
+        up_n = sum(1 for x in lst if x["kind"] == "file")
+        pic = [x for x in lst if x["kind"] == "picture"]
         r = {"bytes": total, "shots_full": full, "shots_key": keys, "data": total - full - keys - up_bytes,
-             "uploads": up_bytes, "uploads_n": up_n,
+             "uploads": sum(x["disk"] for x in lst if x["kind"] == "file"), "uploads_n": up_n,
+             "pics_n": len(pic), "pics": sum(x["disk"] for x in pic),
              "per_day": int(total / days), "free": free, "disk": disk, "tidy": on,
              "tidy_next": (last + every * 86400) if on else 0, "every": every, "warn_low": warn_low,
              "keep_text": s.keep_text_days,
@@ -2020,9 +2023,21 @@ class Api:
             days = [r[0] for r in self.store.conn.execute(
                 "SELECT DISTINCT date(ts, 'unixepoch', 'localtime') FROM captures"
                 " WHERE image_path != '' ORDER BY 1")]
-        shots = [{"id": cid, "ts": ts, "app": app or "", "title": title or "", "image": _kind(rel)}
+        from . import uploads
+        with self.store.lock:
+            kept = uploads.kept_shots(self.store)
+        shots = [{"id": cid, "ts": ts, "app": app or "", "title": title or "", "image": _kind(rel), "kept": cid in kept}
                  for cid, ts, app, title, rel in rows if not own_window(app or "", title or "")]
         return {"day": d, "days": days, "shots": shots}
+
+    def shots_keep(self, body: dict) -> dict:
+        """12-10: keep screenshots in the screenshot library (clean-up never shrinks them), or let them go."""
+        from . import uploads
+        ids = [int(x) for x in body.get("ids") or [body.get("id", 0)]]
+        with self.store.lock:
+            n = uploads.keep_shots(self.store, ids, bool(body.get("on", True)))
+        self._storage = None
+        return {"changed": n}
 
     def day(self, d: str) -> dict:
         """A day as sessions: consecutive screenshots of the same window = one block."""
@@ -2964,6 +2979,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.restore_apply())
                 if url.path == "/api/capture/save":
                     return self._json(api.save_capture(body))
+                if url.path == "/api/shots/keep":
+                    return self._json(api.shots_keep(body))
                 if url.path == "/api/upload/keep":
                     return self._json(api.upload_keep(body))
                 if url.path == "/api/upload/open":

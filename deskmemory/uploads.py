@@ -59,8 +59,41 @@ def is_picture(name: str) -> bool:
 
 
 def picture_ids(store) -> set[int]:
-    """Uploaded pictures: clean-up keeps them as they are."""
-    return {i for (i,) in store.conn.execute("SELECT id FROM captures WHERE app = ?", (UPLOAD_APP,))}
+    """Uploaded pictures and screenshots kept in the screenshot library: clean-up keeps them as they are."""
+    return {i for (i,) in store.conn.execute("SELECT id FROM captures WHERE app = ?", (UPLOAD_APP,))} | kept_shots(store)
+
+
+# ---- 12-10: the screenshot library: screenshots you chose to keep for good (Gallery: "Keep") ----
+KEPT_SHOTS = "kept_shots"        # {capture id: when kept}
+
+
+def _kept(store) -> dict[int, float]:
+    import json
+    try:
+        raw = json.loads(store.get_meta(KEPT_SHOTS) or "{}")
+    except ValueError:
+        return {}
+    return {int(k): float(v) for k, v in raw.items() if str(k).isdigit()}
+
+
+def kept_shots(store) -> set[int]:
+    return set(_kept(store))
+
+
+def keep_shots(store, ids, on: bool = True) -> int:
+    """Keep screenshots (on) or let them go back to normal (off). Returns how many changed."""
+    import json
+    k = _kept(store)
+    n = 0
+    for i in ids:
+        i = int(i)
+        if on and i not in k and store.conn.execute("SELECT 1 FROM captures WHERE id = ? AND image_path != ''", (i,)).fetchone():
+            k[i] = time.time()
+            n += 1
+        elif not on and k.pop(i, None) is not None:
+            n += 1
+    store.set_meta(KEPT_SHOTS, json.dumps({str(a): b for a, b in k.items()}))
+    return n
 
 
 def taken_time(img) -> float | None:
@@ -247,13 +280,18 @@ def listing(store, data_dir: Path) -> list[dict]:
         except OSError:
             disk = 0
         out.append({"kind": "file", "id": uid, "ts": ts, "added": added, "name": name, "size": size, "disk": disk, "src": srcs.get(uid, "")})
-    for cid, ts, rel, title, w, h in store.conn.execute(
-            "SELECT id, ts, image_path, window_title, width, height FROM captures WHERE app = ?", (UPLOAD_APP,)):
+    kept = _kept(store)
+    marks = ",".join("?" * len(kept))
+    for cid, ts, rel, app, title, w, h in store.conn.execute(
+            "SELECT id, ts, image_path, app, window_title, width, height FROM captures WHERE image_path != '' AND (app = ?"
+            + (f" OR id IN ({marks})" if kept else "") + ")", (UPLOAD_APP, *kept)):
         try:
             disk = (Path(data_dir) / rel).stat().st_size if rel else 0
         except OSError:
             disk = 0
-        out.append({"kind": "picture", "id": cid, "ts": ts, "name": title or "", "size": disk, "disk": disk, "w": w, "h": h})
+        up = app == UPLOAD_APP
+        out.append({"kind": "picture", "id": cid, "ts": ts, "name": title or "", "app": app or "", "size": disk, "disk": disk, "w": w, "h": h,
+                    "origin": "upload" if up else "kept", "added": kept.get(cid) or ts})
     return out
 
 

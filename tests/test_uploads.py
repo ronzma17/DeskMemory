@@ -128,9 +128,9 @@ def test_manage_uploads_in_storage(data):
     assert {(i["kind"], i["name"]) for i in items} == {("picture", "scan.png"), ("file", "a.txt"), ("file", "b.txt")}
     assert all(i["disk"] > 0 for i in items)
     st = api.storage()
-    assert st["uploads_n"] == 3 and st["uploads"] >= sum(i["disk"] for i in items)
+    assert st["uploads_n"] == 2 and st["pics_n"] == 1 and st["uploads"] == sum(i["disk"] for i in items if i["kind"] == "file")
     assert api.upload_delete({"ids": [a["id"], b["id"]]})["deleted"] == 2
-    assert [i["kind"] for i in api.uploads_list()["items"]] == ["picture"] and api.storage()["uploads_n"] == 1
+    assert [i["kind"] for i in api.uploads_list()["items"]] == ["picture"] and api.storage()["uploads_n"] == 0
 
 
 def test_keep_a_copy_of_a_file_it_saw(data, tmp_path_factory):
@@ -154,3 +154,25 @@ def test_keep_a_copy_of_a_file_it_saw(data, tmp_path_factory):
     import pytest
     with pytest.raises(ValueError):
         api.upload_keep({"path": str(d / "never seen.txt")})
+
+
+def test_screenshot_library_keeps_screenshots(data):
+    """12-10: Gallery > Keep: a screenshot goes into the screenshot library and clean-up leaves it whole."""
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    api._ocr = None
+    with api.store.lock:
+        a = api.store.conn.execute("SELECT id FROM captures WHERE image_path != '' ORDER BY id LIMIT 1").fetchone()[0]
+    b = api.upload("other.png", _png(), datetime(2026, 1, 5).timestamp())["id"]
+    api.store.conn.execute("UPDATE captures SET app = 'EXCEL.EXE' WHERE id = ?", (b,))   # an ordinary screenshot now
+    assert api.shots_keep({"ids": [a, b]})["changed"] == 2
+    assert api.shots_keep({"id": a})["changed"] == 0                         # already kept
+    pics = [x for x in api.uploads_list()["items"] if x["kind"] == "picture"]
+    assert {x["id"] for x in pics} == {a, b} and all(x["origin"] == "kept" for x in pics)
+    d = datetime.fromtimestamp(api.capture(a)["ts"]).strftime("%Y-%m-%d")
+    assert [x["kept"] for x in api.gallery(d)["shots"] if x["id"] == a] == [True]
+    plan = retention.make_plan(api.store, tmp_path, Settings(keep_screenshots_days=1, keep_keyframes_days=1, keep_text_days=1),
+                               now=datetime(2030, 1, 1).timestamp())
+    assert a not in [x[0] for x in plan.to_keyframe + plan.to_drop] + plan.old_captures
+    assert api.shots_keep({"ids": [b], "on": False})["changed"] == 1
+    assert {x["id"] for x in api.uploads_list()["items"] if x["kind"] == "picture"} == {a}
