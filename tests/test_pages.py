@@ -485,3 +485,22 @@ def test_favorites_order_and_pins(data):
     assert api.favs_list()["order"] == {"pinned": [], "rest": []}
     r = api.favs_order({"pinned": [f"shot:{c}"], "rest": [f"shot:{a}", f"shot:{c}", f"shot:{b}", f"shot:{a}", 5]})
     assert r["order"] == {"pinned": [f"shot:{c}"], "rest": [f"shot:{a}", f"shot:{b}"]}   # pinned wins, repeats and junk dropped
+
+
+def test_day_pins(data):
+    """12-10: each day of the Timeline / Gallery / Files has pinned things, in an order you set."""
+    tmp_path, (a, b, c) = data
+    api = api_of(tmp_path)
+    d = "2026-12-10"
+    api.daypins_set({"page": "gallery", "day": d, "op": "add", "item": {"key": f"shot:{a}", "kind": "shot", "id": a}})
+    r = api.daypins_set({"page": "gallery", "day": d, "op": "add", "item": {"key": f"shot:{b}", "kind": "shot", "id": b, "x": "dropped"}})
+    assert [x["key"] for x in r["pins"]] == [f"shot:{b}", f"shot:{a}"] and "x" not in r["pins"][0]
+    r = api.daypins_set({"page": "gallery", "day": d, "op": "order", "keys": [f"shot:{a}", f"shot:{b}"]})
+    assert [x["key"] for x in r["pins"]] == [f"shot:{a}", f"shot:{b}"]
+    assert api.daypins_get("gallery", "2026-12-11")["pins"] == [] and api.daypins_get("day", d)["pins"] == []
+    api.forget({"ids": [a]})                                        # deleted: gone from the pins too
+    assert [x["key"] for x in api.daypins_get("gallery", d)["pins"]] == [f"shot:{b}"]
+    assert api.daypins_set({"page": "gallery", "day": d, "op": "remove", "key": f"shot:{b}"})["pins"] == []
+    import pytest
+    with pytest.raises(ValueError):
+        api.daypins_set({"page": "todos", "day": d, "op": "add", "item": {"key": "k"}})

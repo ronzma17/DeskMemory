@@ -2148,6 +2148,65 @@ class Api:
             self.store.set_meta("pinned_chats", json.dumps(pins[-50:]))
         return self.chat_list()
 
+    # ---- 12-10: each day of the Timeline, Gallery and Files has its own Pinned section ----------
+    DAYPIN_PAGES = ("day", "gallery", "files", "sites")
+    DAYPIN_KEEP = ("key", "kind", "id", "ts", "end", "app", "title", "path", "name", "domain")
+
+    def _daypins(self) -> dict:
+        try:
+            v = json.loads(self.store.get_meta("day_pins") or "{}")
+        except ValueError:
+            v = {}
+        return v if isinstance(v, dict) else {}
+
+    def daypins_get(self, page: str, d: str) -> dict:
+        """The pinned things of one page on one day, top first. A pinned screenshot or
+        stretch whose screenshots were deleted since is dropped."""
+        if page not in self.DAYPIN_PAGES:
+            raise ValueError("page")
+        with self.store.lock:
+            allp = self._daypins()
+            pins = [x for x in allp.get(f"{page}|{d}", []) if isinstance(x, dict)]
+            alive = []
+            for x in pins:
+                if x.get("kind") in ("shot", "sess") and x.get("id") is not None:
+                    if not self.store.conn.execute("SELECT 1 FROM captures WHERE id = ?", (int(x["id"]),)).fetchone():
+                        continue
+                alive.append(x)
+            if len(alive) != len(pins):
+                allp[f"{page}|{d}"] = alive
+                self.store.set_meta("day_pins", json.dumps(allp, ensure_ascii=False))
+        return {"page": page, "day": d, "pins": alive}
+
+    def daypins_set(self, body: dict) -> dict:
+        """op "add" (on top), "remove", or "order" (keys, top first)."""
+        page, d, op = str(body.get("page", "")), str(body.get("day", ""))[:10], str(body.get("op", ""))
+        if page not in self.DAYPIN_PAGES or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d):
+            raise ValueError("page or day")
+        with self.store.lock:
+            allp = self._daypins()
+            pins = [x for x in allp.get(f"{page}|{d}", []) if isinstance(x, dict)]
+            if op == "add":
+                it = body.get("item") or {}
+                item = {k: it[k] for k in self.DAYPIN_KEEP if k in it and isinstance(it[k], (str, int, float))}
+                item = {k: (v[:500] if isinstance(v, str) else v) for k, v in item.items()}
+                if not item.get("key"):
+                    raise ValueError("key")
+                pins = [item] + [x for x in pins if x.get("key") != item["key"]]
+            elif op == "remove":
+                pins = [x for x in pins if x.get("key") != body.get("key")]
+            elif op == "order":
+                keys = [k for k in body.get("keys") or [] if isinstance(k, str)]
+                by = {x.get("key"): x for x in pins}
+                pins = [by[k] for k in keys if k in by] + [x for x in pins if x.get("key") not in keys]
+            else:
+                raise ValueError("op")
+            allp[f"{page}|{d}"] = pins[:200]
+            if not pins:
+                allp.pop(f"{page}|{d}", None)
+            self.store.set_meta("day_pins", json.dumps(allp, ensure_ascii=False))
+        return self.daypins_get(page, d)
+
     def chat_pins_order(self, body: dict) -> dict:
         """12-10: the pinned chats in the order the user dragged them into (top first)."""
         ids = [str(x)[:40] for x in body.get("ids") or [] if isinstance(x, str)]
@@ -2723,6 +2782,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.notes_set(body))
                 if url.path == "/api/welcome/claim":
                     return self._json(api.welcome_claim())
+                if url.path == "/api/daypins":
+                    return self._json(api.daypins_set(body))
                 if url.path == "/api/favs/order":
                     return self._json(api.favs_order(body))
                 if url.path == "/api/favs/item":
@@ -2893,6 +2954,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.files_day(qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0]))
                 if url.path == "/api/downloads":
                     return self._json(api.downloads_all(qs.get("q", [""])[0]))
+                if url.path == "/api/daypins":
+                    return self._json(api.daypins_get(qs.get("page", [""])[0], qs.get("d", [""])[0][:10]))
                 if url.path == "/api/favs":
                     return self._json(api.favs_list())
                 if url.path == "/api/notes":
