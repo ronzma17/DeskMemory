@@ -49,6 +49,8 @@ def ensure(store) -> None:
     if getattr(store, "_uploads_ready", False):
         return
     store.conn.executescript(SCHEMA)
+    if "src" not in [r[1] for r in store.conn.execute("PRAGMA table_info(uploads)")]:
+        store.conn.execute("ALTER TABLE uploads ADD COLUMN src TEXT NOT NULL DEFAULT ''")   # 12-10: kept from this path
     store._uploads_ready = True
 
 
@@ -132,14 +134,14 @@ def extract_text(name: str, raw: bytes) -> str:
     return ""
 
 
-def add_file(store, data_dir: Path, raw: bytes, name: str, ts: float | None) -> dict:
+def add_file(store, data_dir: Path, raw: bytes, name: str, ts: float | None, src: str = "") -> dict:
     ensure(store)
     text = extract_text(name, raw)
     when = ts or time.time()
     with store.conn:
         cur = store.conn.execute(
-            "INSERT INTO uploads (ts, added, name, size, rel, text, search_text) VALUES (?, ?, ?, ?, '', ?, ?)",
-            (when, time.time(), str(name)[:260], len(raw), text, normalize(f"{name}\n{text}")))
+            "INSERT INTO uploads (ts, added, name, size, rel, text, search_text, src) VALUES (?, ?, ?, ?, '', ?, ?, ?)",
+            (when, time.time(), str(name)[:260], len(raw), text, normalize(f"{name}\n{text}"), src))
         uid = cur.lastrowid
         rel = f"uploads/{uid}.enc"
         store.conn.execute("UPDATE uploads SET rel = ? WHERE id = ?", (rel, uid))
@@ -238,12 +240,13 @@ def listing(store, data_dir: Path) -> list[dict]:
     """Everything you uploaded, with how much room it takes (Settings > Storage > Manage)."""
     ensure(store)
     out = []
+    srcs = dict(store.conn.execute("SELECT id, src FROM uploads"))
     for uid, ts, added, name, size, rel, text in store.conn.execute(f"SELECT {COLS} FROM uploads"):
         try:
             disk = (Path(data_dir) / rel).stat().st_size
         except OSError:
             disk = 0
-        out.append({"kind": "file", "id": uid, "ts": ts, "added": added, "name": name, "size": size, "disk": disk})
+        out.append({"kind": "file", "id": uid, "ts": ts, "added": added, "name": name, "size": size, "disk": disk, "src": srcs.get(uid, "")})
     for cid, ts, rel, title, w, h in store.conn.execute(
             "SELECT id, ts, image_path, window_title, width, height FROM captures WHERE app = ?", (UPLOAD_APP,)):
         try:
@@ -252,3 +255,9 @@ def listing(store, data_dir: Path) -> list[dict]:
             disk = 0
         out.append({"kind": "picture", "id": cid, "ts": ts, "name": title or "", "size": disk, "disk": disk, "w": w, "h": h})
     return out
+
+
+def kept_paths(store) -> dict[str, int]:
+    """Files on this computer that have a copy here: lower-cased path -> upload id."""
+    ensure(store)
+    return {src.lower(): uid for uid, src in store.conn.execute("SELECT id, src FROM uploads WHERE src != ''")}

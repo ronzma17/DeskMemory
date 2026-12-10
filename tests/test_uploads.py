@@ -131,3 +131,26 @@ def test_manage_uploads_in_storage(data):
     assert st["uploads_n"] == 3 and st["uploads"] >= sum(i["disk"] for i in items)
     assert api.upload_delete({"ids": [a["id"], b["id"]]})["deleted"] == 2
     assert [i["kind"] for i in api.uploads_list()["items"]] == ["picture"] and api.storage()["uploads_n"] == 1
+
+
+def test_keep_a_copy_of_a_file_it_saw(data, tmp_path_factory):
+    """12-10: hover a file on the Files page > Keep a copy: it goes into the file library."""
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    from deskmemory.files import FileEvent
+    d = tmp_path_factory.mktemp("docs")
+    f = d / "Invoice 55821.txt"
+    f.write_text("Invoice total USD 980")
+    with api.store.lock:
+        api.store.add_file_events([FileEvent(datetime(2026, 12, 9, 9, 25).timestamp(), "created", str(f), size=20)])
+    r = api.upload_keep({"path": str(f)})
+    assert r["kind"] == "file" and not r.get("already")
+    assert api.upload_keep({"path": str(f)})["already"]                      # once is enough
+    item = [x for x in api.uploads_list()["items"] if x["kind"] == "file"][0]
+    assert item["src"] == str(f) and item["name"] == "Invoice 55821.txt"
+    assert api.files_day("2026-12-09")["files"][0]["kept"] == r["id"]
+    f.unlink()                                                               # the original goes: the copy stays
+    assert api.search("USD 980")["uploads"][0]["name"] == "Invoice 55821.txt"
+    import pytest
+    with pytest.raises(ValueError):
+        api.upload_keep({"path": str(d / "never seen.txt")})

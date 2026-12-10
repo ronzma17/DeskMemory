@@ -1876,6 +1876,30 @@ class Api:
         with self.store.lock:
             return uploads.add_file(self.store, Path(self.data_dir), raw, name, ts or mt)
 
+    def upload_keep(self, body: dict) -> dict:
+        """12-10: keep a copy of a file DeskMemory saw (Files: hover a row > Keep a copy) in the
+        file library, so it's still there if the original is deleted or moved."""
+        from . import uploads
+        path = str(body.get("path", ""))
+        with self.store.lock:
+            known = self.store.conn.execute(
+                "SELECT 1 FROM file_events WHERE path = ? UNION SELECT 1 FROM web_downloads WHERE target_path = ? LIMIT 1",
+                (path, path)).fetchone()
+            have = uploads.kept_paths(self.store).get(path.lower())
+        if not known:
+            raise ValueError("unknown file")
+        if have:
+            return {"kind": "file", "id": have, "already": True}
+        if not os.path.isfile(path):
+            return {"error": "missing"}
+        size = os.path.getsize(path)
+        if size > uploads.MAX:
+            return {"error": "too_big"}
+        raw = Path(path).read_bytes()
+        self._storage = None
+        with self.store.lock:
+            return uploads.add_file(self.store, Path(self.data_dir), raw, os.path.basename(path), os.path.getmtime(path), src=path)
+
     def upload_open(self, body: dict) -> dict:
         """Open an uploaded file (a decrypted copy in <data>/opened, cleared at the next start),
         or save a copy to Downloads."""
@@ -2483,6 +2507,10 @@ class Api:
         with self.store.lock:
             ups = uploads.day(self.store, day0, day1)
             days = sorted(set(days) | set(uploads.days(self.store)))
+        with self.store.lock:
+            kept = uploads.kept_paths(self.store)
+        for r in out:
+            r["kept"] = kept.get(r["path"].lower())         # 12-10: a copy is in the file library
         return {"day": d, "days": days, "files": out[:600], "sites": site_list[:200], "uploads": ups}
 
     def downloads_all(self, q: str = "", limit: int = 300) -> dict:
@@ -2936,6 +2964,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.restore_apply())
                 if url.path == "/api/capture/save":
                     return self._json(api.save_capture(body))
+                if url.path == "/api/upload/keep":
+                    return self._json(api.upload_keep(body))
                 if url.path == "/api/upload/open":
                     return self._json(api.upload_open(body))
                 if url.path == "/api/upload/delete":
