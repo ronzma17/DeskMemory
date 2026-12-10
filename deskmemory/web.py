@@ -1290,10 +1290,11 @@ class Api:
         hit = getattr(self, "_storage", None)
         if hit and time.time() - hit[0] < 60:
             return hit[1]
-        total = full = keys = 0
+        total = full = keys = up_bytes = 0
         per_day: dict = {}
         stack = [str(self.data_dir)]
         shots = os.path.join(str(self.data_dir), "shots")
+        ups = os.path.join(str(self.data_dir), "uploads") + os.sep
         while stack:
             try:
                 with os.scandir(stack.pop()) as it:
@@ -1304,7 +1305,9 @@ class Api:
                             elif e.is_file(follow_symlinks=False):
                                 n = e.stat(follow_symlinks=False).st_size
                                 total += n
-                                if e.path.startswith(shots):      # screenshots: full or key
+                                if e.path.startswith(ups) or (e.path.startswith(shots) and e.name.startswith("up_")):
+                                    up_bytes += n                   # 12-10: what you uploaded, on its own
+                                elif e.path.startswith(shots):      # screenshots: full or key
                                     day = os.path.basename(os.path.dirname(e.path))
                                     per_day[day] = per_day.get(day, 0) + n
                                     if retention.is_keyframe_path(e.name):
@@ -1331,7 +1334,11 @@ class Api:
             free, disk = du.free, du.total
         except OSError:
             free = disk = 0
-        r = {"bytes": total, "shots_full": full, "shots_key": keys, "data": total - full - keys,
+        from . import uploads
+        with self.store.lock:
+            up_n = len(uploads.listing(self.store, Path(self.data_dir)))
+        r = {"bytes": total, "shots_full": full, "shots_key": keys, "data": total - full - keys - up_bytes,
+             "uploads": up_bytes, "uploads_n": up_n,
              "per_day": int(total / days), "free": free, "disk": disk, "tidy": on,
              "tidy_next": (last + every * 86400) if on else 0, "every": every, "warn_low": warn_low,
              "keep_text": s.keep_text_days,
@@ -1851,6 +1858,7 @@ class Api:
             raise ValueError("empty")
         if len(raw) > uploads.MAX:
             raise ValueError("too_big")
+        self._storage = None                                # the room it takes shows at once
         if uploads.is_picture(name):
             try:
                 ocr = getattr(self, "_ocr", None)
@@ -1898,9 +1906,18 @@ class Api:
         return {"path": str(path)}
 
     def upload_delete(self, body: dict) -> dict:
+        """One uploaded file (id), or several (ids)."""
+        from . import uploads
+        ids = [int(x) for x in body.get("ids") or [body.get("id", 0)]]
+        with self.store.lock:
+            n = sum(uploads.delete(self.store, Path(self.data_dir), i) for i in ids)
+        self._storage = None
+        return {"deleted": n}
+
+    def uploads_list(self) -> dict:
         from . import uploads
         with self.store.lock:
-            return {"deleted": uploads.delete(self.store, Path(self.data_dir), int(body.get("id", 0)))}
+            return {"items": uploads.listing(self.store, Path(self.data_dir))}
 
     _words_cache: dict = {}
 
@@ -3103,6 +3120,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.files_day(qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0]))
                 if url.path == "/api/downloads":
                     return self._json(api.downloads_all(qs.get("q", [""])[0]))
+                if url.path == "/api/uploads":
+                    return self._json(api.uploads_list())
                 if url.path == "/api/daypins":
                     return self._json(api.daypins_get(qs.get("page", [""])[0], qs.get("d", [""])[0][:10]))
                 if url.path == "/api/favs":

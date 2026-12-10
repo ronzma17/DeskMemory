@@ -232,3 +232,23 @@ def merge(src, src_dir: Path, dst, dst_dir: Path) -> int:
         write_encrypted(dst.key, Path(dst_dir) / f"uploads/{nid}.enc", raw)
         n += 1
     return n
+
+
+def listing(store, data_dir: Path) -> list[dict]:
+    """Everything you uploaded, with how much room it takes (Settings > Storage > Manage)."""
+    ensure(store)
+    out = []
+    for uid, ts, added, name, size, rel, text in store.conn.execute(f"SELECT {COLS} FROM uploads"):
+        try:
+            disk = (Path(data_dir) / rel).stat().st_size
+        except OSError:
+            disk = 0
+        out.append({"kind": "file", "id": uid, "ts": ts, "added": added, "name": name, "size": size, "disk": disk})
+    for cid, ts, rel, title, w, h in store.conn.execute(
+            "SELECT id, ts, image_path, window_title, width, height FROM captures WHERE app = ?", (UPLOAD_APP,)):
+        try:
+            disk = (Path(data_dir) / rel).stat().st_size if rel else 0
+        except OSError:
+            disk = 0
+        out.append({"kind": "picture", "id": cid, "ts": ts, "name": title or "", "size": disk, "disk": disk, "w": w, "h": h})
+    return out

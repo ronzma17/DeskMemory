@@ -114,3 +114,20 @@ def test_too_big_is_refused(data, monkeypatch):
     import pytest
     with pytest.raises(ValueError):
         api.upload("big.bin", b"x" * 11, None)
+
+
+def test_manage_uploads_in_storage(data):
+    """12-10: Settings > Storage shows what you uploaded and how much room it takes; delete some."""
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    api._ocr = None
+    pic = api.upload("scan.png", _png(), None)
+    a = api.upload("a.txt", b"x" * 5000, None)
+    b = api.upload("b.txt", b"y" * 100, None)
+    items = api.uploads_list()["items"]
+    assert {(i["kind"], i["name"]) for i in items} == {("picture", "scan.png"), ("file", "a.txt"), ("file", "b.txt")}
+    assert all(i["disk"] > 0 for i in items)
+    st = api.storage()
+    assert st["uploads_n"] == 3 and st["uploads"] >= sum(i["disk"] for i in items)
+    assert api.upload_delete({"ids": [a["id"], b["id"]]})["deleted"] == 2
+    assert [i["kind"] for i in api.uploads_list()["items"]] == ["picture"] and api.storage()["uploads_n"] == 1
