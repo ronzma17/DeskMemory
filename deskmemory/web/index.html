@@ -300,6 +300,7 @@
   #ctxBox button:hover, #ctxBox button:focus { background: var(--line); outline: none; } #ctxBox button:disabled { opacity: .4; cursor: default; }
   #ctxBox button span { width: 18px; text-align: center; color: var(--muted); font-size: 13px; } #ctxBox .bad, #ctxBox .bad span { color: #C42B1C; }
   #ctxBox hr { border: 0; border-top: 1px solid var(--line); margin: 4px 6px; }
+  .chgrp { font-size: 12px; font-weight: 700; color: var(--muted); margin: 10px 4px 4px; } .chi .pin { font-size: 11px; margin-right: 4px; }
   #chMenuBox { position: fixed; z-index: 70; min-width: 180px; padding: 5px; background: var(--panel); border: 2px solid var(--edge); border-radius: 10px; box-shadow: 3px 3px 0 var(--hard, #1E1530); }
   #chMenuBox button { display: flex; gap: 10px; align-items: center; width: 100%; border: 0; background: none; color: var(--ink); font: inherit; font-size: 14px; text-align: left; padding: 8px 10px; border-radius: 7px; cursor: pointer; }
   #chMenuBox button:hover, #chMenuBox button:focus { background: var(--line); outline: none; }
@@ -1355,7 +1356,7 @@ const I18N = {
     pkPh: "Type a page, a setting, or something to search for…", pkSearch: "Search memory for “{0}”", pkAsk: "Ask AI “{0}”", pkGo: "Go to", pkDo: "Do", pkNone: "Nothing matches.", pkDark: "Switch to dark mode", pkLight: "Switch to light mode", pkSafeOn: "Turn on safe mode", pkSafeOff: "Turn off safe mode", pkPause: "Pause recording", pkResume: "Resume recording", pkNew: "New chat", pkHint: "↑↓ to choose · Enter to open · Esc to close",
     cdT: "Permanently delete {0} screens?", cdT1: "Permanently delete this screen?", lgWhy: "Sign in to set a PIN that only you can change, so that no one else using your computer can delete your records.", lgGo: "Sign in", lgSkip: "Continue without signing in", cdPin: "PIN or password", cdHello: "When you press Delete, Windows asks you to confirm it's you (PIN, fingerprint or face).", cdWord: "I confirm", cdWait: "Verifying…", cdCancel: "Not confirmed, nothing was deleted.",
     pickN: "{0} selected", pickNone: "Select none", pickDone: "Done", pickHint: "Click or drag across items to select them. Shift+click selects a range. Click 🔍 to view full size.", vPickOn: "☑ Selected", vPickOff: "☐ Select", peek: "View full size",
-    chMenu: "More", chRename: "Rename", chCopy: "Copy text", chSave: "Save as a file", chDelT: "Delete “{0}”?", chDelNote: "Only this chat is deleted. Your records aren't affected.", chCopied: "Copied.", chSaved: "Saved to {0}", chYou: "You",
+    chMenu: "More", chPin: "Pin to top", chUnpin: "Unpin", chPinned: "Pinned", chRecent: "Recent", chRename: "Rename", chCopy: "Copy text", chSave: "Save as a file", chDelT: "Delete “{0}”?", chDelNote: "Only this chat is deleted. Your records aren't affected.", chCopied: "Copied.", chSaved: "Saved to {0}", chYou: "You",
     helloGo: "We recommend signing in: if you forget your PIN and Windows Hello isn't available, you can recover access with a code sent to your email. Sign in →", cdFreeGo: "Sign in to set a PIN that really protects your memory →", cdFree: "You're not signed in and Windows Hello isn't set up on this computer, so a PIN can't provide effective protection. No PIN is required for this deletion.", alFree: "You're not signed in and Windows Hello isn't set up on this computer, so anyone can reset the PIN. For effective protection, sign in or enable a Windows PIN in Windows Settings > Accounts > Sign-in options.",
     idT: "Verify your identity", idWhy: "To prevent others from setting or changing the PIN on your computer, please verify your identity.", idHello: "Verify with Windows Hello", idHelloNote: "Use this computer's Windows PIN, fingerprint or face recognition.", idMail: "Send a code to {0}", idMailOr: "Or send a code to {0}", idSent: "A verification code was sent to {0}. It's valid for 10 minutes.", idCode: "6-digit code", idGo: "Verify", idBad: "The code is incorrect or has expired.", idOffline: "The code couldn't be sent. Check your internet connection and try again.",
     alNoPin: "No PIN set.", alHas: "PIN set · {0}", alMode: "Lock mode", alModeNote: "Require the PIN every time DeskMemory opens. Closing the window locks it automatically.", alModeIsOn: "On", alModeIsOff: "Off", alModeOn: "Turn on", alEnterPin: "Enter your PIN or password", alChangeNote: "Changing or removing the PIN doesn't require the current PIN, but it does require verification with Windows Hello or an email code.", alRemove: "Remove PIN", alRemoved: "PIN removed.", cdNeedPin: "Deleting records requires PIN verification, so that no one else can delete them. Please set a PIN first.", cdSetPin: "Set PIN",
@@ -1436,7 +1437,7 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     pkPh: "输入页面、设置，或者要搜索的内容…", pkSearch: "在记忆里搜索「{0}」", pkAsk: "问 AI「{0}」", pkGo: "前往", pkDo: "操作", pkNone: "没有匹配的。", pkDark: "切换到深色", pkLight: "切换到浅色", pkSafeOn: "打开安全模式", pkSafeOff: "关闭安全模式", pkPause: "暂停记录", pkResume: "继续记录", pkNew: "新对话", pkHint: "↑↓ 选择 · Enter 打开 · Esc 关闭",
     cdT: "永久删除 {0} 个屏幕记录？", cdT1: "永久删除此屏幕记录？", lgWhy: "登录后可设置仅限本人修改的 PIN，防止他人使用你的电脑删除记录。", lgGo: "登录", lgSkip: "不登录，继续删除", cdPin: "PIN 或密码", cdHello: "点「删除」后，Windows 会请你验证是本人（PIN、指纹或面部）。", cdWord: "我确认", cdWait: "正在验证…", cdCancel: "没有通过验证，什么都没删。",
     pickN: "已选 {0} 项", pickNone: "全不选", pickDone: "完成", pickHint: "单击或按住拖动可多选；按住 Shift 单击可连续选择；点击 🔍 查看大图。", vPickOn: "☑ 已选中", vPickOff: "☐ 选中", peek: "查看大图",
-    chMenu: "更多", chRename: "改名", chCopy: "复制全文", chSave: "保存为文件", chDelT: "删除「{0}」？", chDelNote: "仅删除此对话，不影响你的记录。", chCopied: "已复制。", chSaved: "已保存到 {0}", chYou: "我",
+    chMenu: "更多", chPin: "置顶", chUnpin: "取消置顶", chPinned: "已置顶", chRecent: "最近", chRename: "改名", chCopy: "复制全文", chSave: "保存为文件", chDelT: "删除「{0}」？", chDelNote: "仅删除此对话，不影响你的记录。", chCopied: "已复制。", chSaved: "已保存到 {0}", chYou: "我",
     helloGo: "建议登录：如果忘记 PIN 且 Windows Hello 不可用，可通过邮箱验证码恢复访问。立即登录 →", cdFreeGo: "登录后就能设一个真正有用的 PIN，保护你的记忆 →", cdFree: "你尚未登录，且本机未启用 Windows Hello，PIN 无法提供有效保护，因此本次删除无需验证 PIN。", alFree: "你尚未登录，且本机未启用 Windows Hello，任何人都可以重置 PIN。如需有效保护，请登录，或在 Windows 设置 > 账户 > 登录选项中启用 Windows PIN。",
     idT: "验证身份", idWhy: "为防止他人在你的电脑上设置或修改 PIN，请先验证身份。", idHello: "使用 Windows Hello 验证", idHelloNote: "使用本机的 Windows PIN、指纹或面部识别。", idMail: "发送验证码至 {0}", idMailOr: "或发送验证码至 {0}", idSent: "验证码已发送至 {0}，10 分钟内有效。", idCode: "6 位验证码", idGo: "验证", idBad: "验证码错误或已过期。", idOffline: "验证码发送失败，请检查网络连接后重试。",
     alNoPin: "尚未设置 PIN。", alHas: "已设置 · {0}", alMode: "锁定模式", alModeNote: "每次打开 DeskMemory 时需要输入 PIN，关闭窗口后自动锁定。", alModeIsOn: "已开启", alModeIsOff: "未开启", alModeOn: "开启", alEnterPin: "输入 PIN 或密码", alChangeNote: "更改或删除 PIN 无需当前 PIN，但需要通过 Windows Hello 或邮箱验证码验证身份。", alRemove: "删除 PIN", alRemoved: "PIN 已删除。", cdNeedPin: "删除记录需要验证 PIN，以防他人删除你的记录。请先设置 PIN。", cdSetPin: "设置 PIN",
@@ -1517,7 +1518,7 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     pkPh: "輸入頁面、設定，或者要搜尋的內容…", pkSearch: "在記憶裡搜尋「{0}」", pkAsk: "問 AI「{0}」", pkGo: "前往", pkDo: "操作", pkNone: "沒有符合的。", pkDark: "切換到深色", pkLight: "切換到淺色", pkSafeOn: "開啟安全模式", pkSafeOff: "關閉安全模式", pkPause: "暫停記錄", pkResume: "繼續記錄", pkNew: "新對話", pkHint: "↑↓ 選擇 · Enter 開啟 · Esc 關閉",
     cdT: "永久刪除 {0} 個螢幕記錄？", cdT1: "永久刪除此螢幕記錄？", lgWhy: "登入後可設定僅限本人修改的 PIN，防止他人使用你的電腦刪除記錄。", lgGo: "登入", lgSkip: "不登入，繼續刪除", cdPin: "PIN 或密碼", cdHello: "按「刪除」後，Windows 會請你驗證是本人（PIN、指紋或臉部）。", cdWord: "我確認", cdWait: "正在驗證…", cdCancel: "沒有通過驗證，什麼都沒刪。",
     pickN: "已選 {0} 項", pickNone: "全不選", pickDone: "完成", pickHint: "單擊或按住拖曳可多選；按住 Shift 單擊可連續選取；點擊 🔍 檢視大圖。", vPickOn: "☑ 已選取", vPickOff: "☐ 選取", peek: "檢視大圖",
-    chMenu: "更多", chRename: "改名", chCopy: "複製全文", chSave: "儲存為檔案", chDelT: "刪除「{0}」？", chDelNote: "僅刪除此對話，不影響你的記錄。", chCopied: "已複製。", chSaved: "已儲存到 {0}", chYou: "我",
+    chMenu: "更多", chPin: "置頂", chUnpin: "取消置頂", chPinned: "已置頂", chRecent: "最近", chRename: "改名", chCopy: "複製全文", chSave: "儲存為檔案", chDelT: "刪除「{0}」？", chDelNote: "僅刪除此對話，不影響你的記錄。", chCopied: "已複製。", chSaved: "已儲存到 {0}", chYou: "我",
     helloGo: "建議登入：如果忘記 PIN 且 Windows Hello 無法使用，可透過電子郵件驗證碼恢復存取。立即登入 →", cdFreeGo: "登入後就能設一個真正有用的 PIN，保護你的記憶 →", cdFree: "你尚未登入，且本機未啟用 Windows Hello，PIN 無法提供有效保護，因此本次刪除無需驗證 PIN。", alFree: "你尚未登入，且本機未啟用 Windows Hello，任何人都可以重設 PIN。如需有效保護，請登入，或在 Windows 設定 > 帳戶 > 登入選項中啟用 Windows PIN。",
     idT: "驗證身分", idWhy: "為防止他人在你的電腦上設定或修改 PIN，請先驗證身分。", idHello: "使用 Windows Hello 驗證", idHelloNote: "使用本機的 Windows PIN、指紋或臉部辨識。", idMail: "傳送驗證碼至 {0}", idMailOr: "或傳送驗證碼至 {0}", idSent: "驗證碼已傳送至 {0}，10 分鐘內有效。", idCode: "6 位驗證碼", idGo: "驗證", idBad: "驗證碼錯誤或已過期。", idOffline: "驗證碼傳送失敗，請檢查網路連線後重試。",
     alNoPin: "尚未設定 PIN。", alHas: "已設定 · {0}", alMode: "鎖定模式", alModeNote: "每次開啟 DeskMemory 時需要輸入 PIN，關閉視窗後自動鎖定。", alModeIsOn: "已開啟", alModeIsOff: "未開啟", alModeOn: "開啟", alEnterPin: "輸入 PIN 或密碼", alChangeNote: "更改或刪除 PIN 無需目前的 PIN，但需要透過 Windows Hello 或電子郵件驗證碼驗證身分。", alRemove: "刪除 PIN", alRemoved: "PIN 已刪除。", cdNeedPin: "刪除記錄需要驗證 PIN，以防他人刪除你的記錄。請先設定 PIN。", cdSetPin: "設定 PIN",
@@ -1899,8 +1900,9 @@ const STOP = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor
 const COPY = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>`;
 function renderChat(pending, typeLast) {
   const needSignIn = me && !me.signed_in && !me.own_key;
-  const list = chatList.map(c => `<div class="chi${c.id === chatId ? " on" : ""}${unseen[c.id] ? " fresh" : ""}" data-id="${esc(c.id)}"><button class="cht" data-open="${esc(c.id)}">
-      <b class="ellip">${esc(c.title || "…")}</b><span>${asking[c.id] || c.busy ? `${t("answering")}<i class="dots"></i>` : fmt(c.updated)}</span></button>
+  const firstOther = chatList.findIndex(c => !c.pinned);
+  const list = chatList.map((c, i) => `${i === 0 && c.pinned ? `<div class="chgrp">📌 ${t("chPinned")}</div>` : ""}${i === firstOther && firstOther > 0 ? `<div class="chgrp">${t("chRecent")}</div>` : ""}<div class="chi${c.id === chatId ? " on" : ""}${unseen[c.id] ? " fresh" : ""}${c.pinned ? " pinned" : ""}" data-id="${esc(c.id)}"><button class="cht" data-open="${esc(c.id)}">
+      <b class="ellip">${c.pinned ? `<span class="pin" aria-hidden="true">📌</span>` : ""}${esc(c.title || "…")}</b><span>${asking[c.id] || c.busy ? `${t("answering")}<i class="dots"></i>` : fmt(c.updated)}</span></button>
       <button class="ic chmore" data-menu="${esc(c.id)}" title="${t("chMenu")}" aria-label="${t("chMenu")}" aria-haspopup="menu">⋯</button></div>`).join("");
   const turns = thread.map(turnHtml).join("");
   $("main").innerHTML = `<div class="chatpage">
@@ -4666,7 +4668,8 @@ function chatMenu(btn) {
   const id = btn.dataset.menu, row = btn.closest(".chi");
   const m = document.createElement("div");
   m.id = "chMenuBox"; m.setAttribute("role", "menu");
-  m.innerHTML = [["ren", "✎", "chRename"], ["copy", "⧉", "chCopy"], ["save", "⤓", "chSave"], ["del", "🗑", "vDel"]]
+  const pinned = (chatList.find(x => x.id === id) || {}).pinned;
+  m.innerHTML = [["pin", "📌", pinned ? "chUnpin" : "chPin"], ["ren", "✎", "chRename"], ["copy", "⧉", "chCopy"], ["save", "⤓", "chSave"], ["del", "🗑", "vDel"]]
     .map(([k, ic, lab]) => `<button role="menuitem" data-k="${k}" class="${k === "del" ? "bad" : ""}"><span>${ic}</span>${t(lab)}</button>`).join("");
   document.body.appendChild(m);
   const r = btn.getBoundingClientRect(), z = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
@@ -4676,6 +4679,7 @@ function chatMenu(btn) {
   m.onclick = async (e) => {
     const k = e.target.closest("button") && e.target.closest("button").dataset.k; if (!k) return;
     closeChatMenu();
+    if (k === "pin") { const r0 = await api("/api/chats/pin", { id, on: !pinned }).catch(() => null); if (r0) { chatList = r0.chats; renderChat(); } return; }
     if (k === "ren") return renameChat(row, id);
     if (k === "copy") { const x = await chatText(id); await navigator.clipboard.writeText(x.text).catch(() => {}); return toastMsg(t("chCopied")); }
     if (k === "save") { const x = await chatText(id); const r2 = await api("/api/export", { name: x.title, text: x.text }).catch(() => null); if (r2) toastMsg(t("chSaved", r2.path)); return; }

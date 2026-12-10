@@ -1750,12 +1750,25 @@ class Api:
         with self.store.lock:
             rows = self.store.conn.execute(
                 "SELECT id, title, updated, turns FROM chats ORDER BY updated DESC LIMIT 300").fetchall()
+            pins = json.loads(self.store.get_meta("pinned_chats") or "[]")
         out = []
         for i, t, u, x in rows:
             turns = self._settle(json.loads(x or "[]"))
             out.append({"id": i, "title": t, "updated": u, "n": len(turns),
-                        "busy": any(y.get("pending") for y in turns)})      # still answering
+                        "busy": any(y.get("pending") for y in turns),       # still answering
+                        "pinned": i in pins})
+        # 12-09: pinned chats first, in the order they were pinned (the newest pin on top)
+        out.sort(key=lambda c: (not c["pinned"], -pins.index(c["id"]) if c["pinned"] else -(c["updated"] or 0)))
         return {"chats": out}
+
+    def chat_pin(self, body: dict) -> dict:
+        cid, on = str(body.get("id", ""))[:40], bool(body.get("on", True))
+        with self.store.lock:
+            pins = [p for p in json.loads(self.store.get_meta("pinned_chats") or "[]") if p != cid]
+            if on:
+                pins.append(cid)
+            self.store.set_meta("pinned_chats", json.dumps(pins[-50:]))
+        return self.chat_list()
 
     def chat_get(self, chat: str) -> dict | None:
         with self.store.lock:
@@ -2235,6 +2248,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.delete_ticket(body))
                 if url.path == "/api/chats/rename":
                     return self._json(api.chat_rename(body))
+                if url.path == "/api/chats/pin":
+                    return self._json(api.chat_pin(body))
                 if url.path == "/api/export":
                     return self._json(api.export_text(body))
                 if url.path == "/api/privacy":

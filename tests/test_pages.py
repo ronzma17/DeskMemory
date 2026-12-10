@@ -222,3 +222,16 @@ def test_save_a_screenshot_as_a_picture(data, monkeypatch, tmp_path_factory):
     r = api.save_capture({"id": a})
     assert r["path"].endswith(".jpg") and (home / "Downloads").joinpath(r["path"].split("/")[-1]).read_bytes()[:2] == b"\xff\xd8"
     assert api.save_capture({"id": a})["path"] != r["path"]          # a second copy gets its own name
+
+
+def test_pinned_chats_come_first(data):
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    with api.store.lock, api.store.conn:
+        for i, u in (("a", 1.0), ("b", 2.0), ("c", 3.0)):
+            api.store.conn.execute("INSERT INTO chats VALUES (?, ?, ?, ?, '[]')", (i, i, u, u))
+    assert [c["id"] for c in api.chat_list()["chats"]] == ["c", "b", "a"]
+    api.chat_pin({"id": "a"})
+    r = api.chat_pin({"id": "b"})
+    assert [(c["id"], c["pinned"]) for c in r["chats"]] == [("b", True), ("a", True), ("c", False)]
+    assert [c["id"] for c in api.chat_pin({"id": "b", "on": False})["chats"]] == ["a", "c", "b"]
