@@ -1976,7 +1976,8 @@ class Api:
         day = str(body.get("day") or datetime.now().strftime("%Y-%m-%d"))
         with self.store.lock:
             diary.update_loop(self.store, day, str(body.get("id", "")), str(body.get("action", "")),
-                              str(body.get("who", "")), str(body.get("text", "")))
+                              str(body.get("who", "")), str(body.get("text", "")),
+                              body.get("item") if isinstance(body.get("item"), dict) else None)
         return self.loops()
 
     def check_loops(self) -> dict:

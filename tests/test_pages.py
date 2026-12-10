@@ -196,3 +196,18 @@ def test_restore_from_settings_swaps_at_next_start(data, tmp_path_factory, monke
     kept = [p for p in tmp_path.parent.iterdir() if p.name.startswith(tmp_path.name + ".before-restore-")]
     assert kept and (kept[0] / "screenmemory.db").exists()       # the old memory is kept, not deleted
     assert restore.take_done(tmp_path)["from"] == "b.smbak" and restore.take_done(tmp_path) is None
+
+
+def test_todo_ways_back(data):
+    """12-09: "not a to-do" can be undone right away, or later from the ignored list."""
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    r = api.update_loop({"day": DAY, "id": "", "action": "add", "who": "Dana", "text": "Send the revised quote"})
+    item = dict(r["open"][0])
+    r = api.update_loop({"day": DAY, "id": item["id"], "action": "delete"})
+    assert not r["open"] and r["ignored"] == ["Send the revised quote"]
+    r = api.update_loop({"day": DAY, "id": item["id"], "action": "undelete", "item": item})
+    assert r["open"][0]["text"] == "Send the revised quote" and r["open"][0]["who"] == "Dana" and r["ignored"] == []
+    api.update_loop({"day": DAY, "id": item["id"], "action": "delete"})
+    r = api.update_loop({"day": DAY, "id": "", "action": "unignore", "text": "Send the revised quote"})
+    assert [o["text"] for o in r["open"]] == ["Send the revised quote"] and r["ignored"] == []

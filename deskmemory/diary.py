@@ -400,13 +400,34 @@ def all_loops(store, now: float | None = None, days_back: int = 60, ai: bool = T
     out["done"].sort(key=lambda o: o["done_at"] or 0, reverse=True)
     out["archived"].sort(key=lambda o: o["done_at"] or 0, reverse=True)
     out["archived"] = out["archived"][:50]
+    # 12-09: the ones you said "not a to-do" to, newest first, so a wrong click can be taken back
+    out["ignored"] = list(reversed(json.loads(store.get_meta(DISMISSED) or "[]")))[:50]
     return out
 
 
-def update_loop(store, d: str, item_id: str, action: str, who: str = "", text: str = "") -> dict:
-    """done / undo / archive / unarchive / edit / delete one item; add with item_id ''."""
+def _unforget(store, text: str) -> None:
+    old = json.loads(store.get_meta(DISMISSED) or "[]")
+    store.set_meta(DISMISSED, json.dumps([x for x in old if x != text], ensure_ascii=False))
+
+
+def update_loop(store, d: str, item_id: str, action: str, who: str = "", text: str = "",
+                item: dict | None = None) -> dict:
+    """done / undo / archive / unarchive / edit / delete one item; add with item_id ''.
+    12-09, ways back: "undelete" puts a just-deleted item back as it was (item = the item);
+    "unignore" brings back one from the ignored list (text) as an open to-do on day d."""
     items = loops(store, d)
     now = time.time()
+    if action == "undelete" and isinstance(item, dict):
+        _unforget(store, str(item.get("text", "")))
+        if not any(x["id"] == item.get("id") for x in items):
+            items.append(_clean(item))
+        set_loops(store, d, items)
+        return all_loops(store)
+    if action == "unignore":
+        _unforget(store, text)
+        items.append(_clean({"text": text, "by": "ai", "added": now, "tidy": True}))
+        set_loops(store, d, items)
+        return all_loops(store)
     if action == "add":
         if not text.strip():
             raise ValueError("empty")
