@@ -196,7 +196,7 @@ def _preview_me(state: str, base: dict) -> dict:
         "pro": pro,
         "pro86": {**pro, "points_used": 7740},
         "out": {**pro, "points_used": 9000},
-        "credits": {**pro, "points_used": 9000, "credits": 2998, "credits_until": now + 300 * 86400},
+        "credits": {**pro, "points_used": 9000, "credits": 2998, "credits_until": None},
         "cancel": {**pro, "cancels": True},
         "max": {**pro, "plan": "max", "points_limit": 60000, "points_used": 12000, "diary_limit": 50},
     }

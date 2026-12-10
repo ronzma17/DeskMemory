@@ -78,9 +78,9 @@ DEFAULT_PLANS = {
 }
 PAID = ("pro", "max")
 # Extra points to buy once (12-08), when the month's points run out. Used after the plan's
-# points, kept for a year. $5 -> 3,000 (we keep ~$1.55), $20 -> 13,000 (~$6.10).
+# points. 12-09: they add up and NEVER expire (no "a year after"). $5 -> 3,000 (we keep ~$1.55),
+# $20 -> 13,000 (~$6.10).
 CREDIT_PACKS = {500: 3000, 2000: 13000}          # price in cents -> points
-CREDITS_DAYS = 365
 # What a Stripe subscription price means (cents a month -> plan). RELAY_PLAN_CENTS overrides.
 PLAN_CENTS = {1699: "pro", 10000: "max"}
 # USD per 1M tokens: input, output (incl. thinking), cached input. Set to the HIGHER
@@ -113,24 +113,19 @@ def next_reset(per: str, plan_until: float | None, now: float | None = None) -> 
 
 
 def credits_left(user: str, now: float | None = None) -> int:
-    """Bought points not used yet (0 once a year has passed since the last purchase)."""
-    acct = get_usage().get_account(user) or {}
-    if acct.get("credits_until", 0) <= (now or time.time()):
-        return 0
+    """Bought points not used yet. They never expire (12-09)."""
     u = get_usage()
     return max(0, u.used(user, "credits-bought") - u.used(user, "credits-used"))
 
 
 def add_credits(user: str, points: int, now: float | None = None) -> None:
+    """A pack was paid for: its points are added to what is left. They add up, never reset."""
     now = now or time.time()
     u = get_usage()
     acct = u.get_account(user) or {"created": now}
-    if acct.get("credits_until", 0) <= now:          # old credits expired: start from zero
-        left = u.used(user, "credits-bought") - u.used(user, "credits-used")
-        if left > 0:
-            u.charge(user, left, "credits-used")
     u.charge(user, points, "credits-bought")
-    acct["credits_until"] = now + CREDITS_DAYS * 86400
+    acct["credits_last"] = now                       # when, for support; nothing expires
+    acct.pop("credits_until", None)
     u.set_account(user, acct)
 
 
@@ -881,7 +876,7 @@ def _status(user: str, plan: dict) -> dict:
             "diary_used": get_usage().used(user, "diary-" + period_key("day")),
             "diary_limit": diary_limit(plan) if plan["models"] else 0,
             "credits": credits_left(user),
-            "credits_until": (get_usage().get_account(user) or {}).get("credits_until"),
+            "credits_until": None,                 # 12-09: bought points never expire
             # old clients (before 11-27) read these two
             "used_today": used, "daily_limit": plan["points"]}
 

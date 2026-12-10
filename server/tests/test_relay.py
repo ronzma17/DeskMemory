@@ -605,12 +605,14 @@ def test_max_plan_and_credit_packs_through_stripe(relay, monkeypatch):
     assert c.get("/v1/me", headers=t).json()["plan"] == "pro"          # credits don't change the plan
 
 
-def test_credits_expire_after_a_year(relay):
+def test_credits_add_up_and_never_expire(relay):
+    """12-09: bought points are kept forever, and a new pack adds to what is left."""
     r, c, _ = relay
-    r.add_credits("old@x.com", 100, now=r.time.time() - 400 * 86400)
-    assert r.credits_left("old@x.com") == 0
-    r.add_credits("old@x.com", 50)                                      # the old 100 don't come back
-    assert r.credits_left("old@x.com") == 50
+    r.add_credits("old@x.com", 100, now=r.time.time() - 4000 * 86400)   # ten years ago
+    assert r.credits_left("old@x.com") == 100
+    r.add_credits("old@x.com", 50)
+    assert r.credits_left("old@x.com") == 150
+    assert c.get("/v1/me", headers=auth(r, "old@x.com")).json()["credits_until"] is None
 
 
 def test_manage_subscription_opens_the_users_own_portal(relay, monkeypatch):
