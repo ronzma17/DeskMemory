@@ -79,6 +79,7 @@ def test_deleting_needs_the_pin_each_time(data):
     import pytest
     tmp_path, (a, b, c) = data
     api = Api(Store(tmp_path / "screenmemory.db", threads=True), tmp_path)
+    api._who = lambda: {"hello": True, "email": False, "to": "", "free": False}
     with pytest.raises(PermissionError):
         api.forget({"ids": [a]})                              # no ticket
     assert api.delete_ticket({})["error"] == "no_pin"         # the page helps set one first
@@ -103,3 +104,32 @@ def test_chat_rename_and_export(tmp_path, monkeypatch):
     p2 = api.export_text({"name": "Q4: report?", "text": "hi"})["path"]
     assert p1.endswith("Q4 report.md")
     assert p1 != p2 and open(p2, encoding="utf-8").read() == "hi"
+
+
+def test_no_pin_and_nothing_to_check_with_typing_is_enough(data):
+    tmp_path, (a, b, c) = data
+    api = Api(Store(tmp_path / "screenmemory.db", threads=True), tmp_path)
+    api._who = lambda: {"hello": False, "email": False, "to": "", "free": True}
+    tk = api.delete_ticket({})["ticket"]                     # not signed in, no Windows Hello
+    assert api.forget({"ids": [a], "ticket": tk})["deleted"] == 1
+    api.lock.setup("4821", "pin")                             # but a PIN, once set, is asked for
+    assert api.delete_ticket({})["error"] == "wrong"
+
+
+def test_picked_programs_and_editing_the_lists(tmp_path):
+    import pytest
+    from deskmemory.web import program_of
+    assert program_of(r"C:\Program Files\Tencent\WeChat\WeChat.exe") == "WeChat.exe"
+    with pytest.raises(ValueError):
+        program_of(r"C:\Users\me\notes.txt")
+    api = api_of(tmp_path)
+    api.set_privacy({"op": "add", "kind": "app", "value": r"C:\Program Files\Tencent\WeChat\WeChat.exe"})
+    api.set_privacy({"op": "add", "kind": "folder", "value": "D:\\Private\\"})
+    api.set_privacy({"op": "add", "kind": "title", "value": "Bank"})
+    api.set_privacy({"op": "add", "kind": "title", "value": "Chase"})
+    p = api.privacy()
+    assert p["apps"] == ["WeChat.exe"] and p["folders"] == ["D:\\Private"]
+    p = api.set_privacy({"op": "rename", "kind": "title", "value": "Bank", "to": "Bank of America"})
+    assert p["titles"] == ["Bank of America", "Chase"]
+    p = api.set_privacy({"op": "rename", "kind": "title", "value": "Chase", "to": "bank of america"})
+    assert p["titles"] == ["Bank of America"]                  # the same as another: merged

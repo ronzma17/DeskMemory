@@ -342,6 +342,26 @@ class Bridge:
         self._normal = None                            # not maximized any more
         self._resize(w, h)
 
+    # ---- choosing files for the privacy lists (12-09): a real Windows dialog, not a typed path ----
+    def _dialog(self, kind, **kw):
+        import webview
+        fd = getattr(webview, "FileDialog", None)
+        mode = getattr(fd, kind) if fd else getattr(webview, {"OPEN": "OPEN_DIALOG", "FOLDER": "FOLDER_DIALOG"}[kind])
+        win = self._window or (webview.windows[0] if webview.windows else None)
+        if win is None:
+            return []
+        r = win.create_file_dialog(mode, **kw)
+        return list(r) if r else []
+
+    def pick_programs(self) -> list:
+        """Programs or their shortcuts (the Start menu is full of them: no need to know .exe)."""
+        start = os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"), r"Microsoft\Windows\Start Menu\Programs")
+        return self._dialog("OPEN", allow_multiple=True, directory=start if os.path.isdir(start) else "",
+                            file_types=("Programs and shortcuts (*.exe;*.lnk)", "All files (*.*)"))
+
+    def pick_folder(self) -> list:
+        return self._dialog("FOLDER")
+
     def show_problems(self) -> None:
         """Admins only (the page checks): problems in a window of their own, not in the app."""
         import webview

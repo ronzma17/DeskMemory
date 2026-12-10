@@ -184,7 +184,19 @@
   .pvchip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border: 1.5px solid var(--edge); border-radius: 999px; background: var(--bg); font-size: 13px; }
   .pvchip button { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 12px; padding: 2px 6px; border-radius: 999px; }
   .pvchip button:hover { background: var(--line); color: var(--ink); }
-  .pvadd { display: flex; gap: 8px; margin-top: 10px; }
+  .pvadd { display: flex; gap: 8px; flex: 1 1 300px; min-width: 0; }
+  .pvaddrow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
+  .pvhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .pvhead h2 { margin: 0; }
+  .pvmanage.btn { padding: 4px 10px; font-size: 13px; }
+  .pvmore { border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; }
+  .pvq { font: inherit; padding: 6px 10px; border: 1.5px solid var(--edge); border-radius: 8px; background: var(--panel); color: var(--ink); width: 220px; }
+  .pvrows { margin-top: 10px; border-top: 1px solid var(--line); }
+  .pvrow { display: flex; align-items: center; gap: 8px; padding: 8px 2px; border-bottom: 1px solid var(--line); }
+  .pvrow .pvval { flex: 1; min-width: 0; word-break: break-all; }
+  .pvrow .btn { padding: 4px 10px; font-size: 13px; }
+  .pvedit { flex: 1; min-width: 0; font: inherit; padding: 6px 10px; border: 1.5px solid var(--edge); border-radius: 8px; background: var(--panel); color: var(--ink); }
+  .pvback { font-size: 13px; }
   .pvadd input, .dlrange input { font: inherit; padding: 7px 10px; border: 1.5px solid var(--edge); border-radius: 8px; background: var(--panel); color: var(--ink); color-scheme: light dark; }
   .pvadd input { flex: 0 1 280px; min-width: 0; }
   .pvseen { border: 1px dashed var(--edge); background: none; color: var(--ink); border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 13px; cursor: pointer; }
@@ -1162,7 +1174,7 @@ const I18N = {
     since: "{0} screens since {1}", h: "{0} h {1} min", m: "{0} min",
     lang: "Language", langNote: "The page, and the summaries the AI writes from now on.",
     setPriv: "Privacy", setData: "Delete records", setAbout: "About",
-    pvT: "Never record", pvNote: "Items on these lists are not recorded from now on, whether or not safe mode is on.", pvApps: "Apps", pvAppsNote: "While one of these is in front, nothing is captured.", pvTitles: "Window titles containing", pvTitlesNote: "For example a bank's name, a project, a person.", pvSites: "Websites", pvSitesNote: "Browsing history for these sites (including sub-domains) isn't recorded.", pvFolders: "Folders", pvFoldersNote: "File activity inside these folders is ignored.", pvAdd: "Add", pvNone: "Nothing yet.", pvSeen: "Recently used programs (click to add):", pvPhApp: "e.g. WeChat.exe", pvPhTitle: "e.g. Bank of America", pvPhSite: "e.g. chase.com", pvPhFolder: "e.g. D:\\Private", pvPast: "{0} existing records match. Delete them as well?", pvPastYes: "Delete them", pvPastNo: "Keep them", pvAdded: "Added. It won't be recorded from now on.", pvAddedDel: "Added, and {0} existing records were deleted.", pvRemove: "Remove", pvBuiltIn: "Always skipped: the Windows lock screen. With safe mode on, also private browser windows and password managers.",
+    pvT: "Never record", pvPickApp: "Choose a program…", pvPickFolder: "Choose a folder…", pvOrType: "or type", pvManage: "Manage ({0})", pvMore: "+{0} more", pvSearch: "Search", pvCount: "{0} items", pvNoMatch: "No matching items.", pvBadLnk: "This shortcut doesn't point to a program. Choose the program itself or another shortcut.", pvBadExe: "Choose a program (.exe) or its shortcut.",  pvNote: "Items on these lists are not recorded from now on, whether or not safe mode is on.", pvApps: "Apps", pvAppsNote: "While one of these is in front, nothing is captured.", pvTitles: "Window titles containing", pvTitlesNote: "For example a bank's name, a project, a person.", pvSites: "Websites", pvSitesNote: "Browsing history for these sites (including sub-domains) isn't recorded.", pvFolders: "Folders", pvFoldersNote: "File activity inside these folders is ignored.", pvAdd: "Add", pvNone: "Nothing yet.", pvSeen: "Recently used programs (click to add):", pvPhApp: "e.g. WeChat.exe", pvPhTitle: "e.g. Bank of America", pvPhSite: "e.g. chase.com", pvPhFolder: "e.g. D:\\Private", pvPast: "{0} existing records match. Delete them as well?", pvPastYes: "Delete them", pvPastNo: "Keep them", pvAdded: "Added. It won't be recorded from now on.", pvAddedDel: "Added, and {0} existing records were deleted.", pvRemove: "Remove", pvBuiltIn: "Always skipped: the Windows lock screen. With safe mode on, also private browser windows and password managers.",
     dlT: "Delete records", dlNote: "Deleted for good: the screenshots, the text read from them, file and browser activity in that time, and the day summaries written from them.", dlQuick: "Recent", dl15: "Last 15 minutes", dl1h: "Last hour", dl24h: "Last 24 hours", dlToday: "Today", dl7d: "Last 7 days", dlHours: "A stretch of time", dlDays: "Whole days", dlFrom: "From", dlTo: "to", dlGo: "Delete…", dlAll: "Delete everything", dlAllNote: "Every recording on this computer. Your settings and account stay.", dlConfirmT: "Delete {0} screens?", dlConfirm: "Screenshots, the text in them, and file and browser history from that time.\nThis can't be undone.", dlNone: "Nothing was recorded in that time.", dlDone: "Deleted {0} screens.", dlType: "Type “{0}” to confirm", dlWord: "DELETE", dlOther: "You can also delete a single screenshot while viewing it, or several at once with “Delete” in the Gallery or Timeline.", dlBadRange: "Choose a start and an end time. The end must be after the start.",
     vDel: "Delete", vDelSure: "Delete for good?", gSelect: "Select", gSelN: "{0} selected", gSelHour: "Select this hour", gSelAll: "Select all", gDelSel: "Delete",
     adT: "Delete account", adNote: "Deletes your account on our server, including your plan, points (including purchased ones) and backup key. Any active subscription is cancelled immediately. Records on this computer are kept unless selected below.", adLocal: "Also delete everything recorded on this computer", adType: "Type your email to confirm", adGo: "Delete my account", adDone: "Your account is deleted.", adOpen: "Delete account…", adBad: "The email address doesn't match.",
@@ -1243,7 +1255,7 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     since: "{1} 起共 {0} 屏", h: "{0} 小时 {1} 分", m: "{0} 分钟",
     lang: "语言", langNote: "界面，以及之后 AI 写的总结。",
     setPriv: "隐私", setData: "删除记录", setAbout: "关于",
-    pvT: "不记录这些", pvNote: "以下内容从现在起不再记录，与是否开启安全模式无关。", pvApps: "程序", pvAppsNote: "这些程序在最前面时，不截图、不记录。", pvTitles: "窗口标题包含这些词", pvTitlesNote: "比如银行名、某个项目、某个人的名字。", pvSites: "网站", pvSitesNote: "不记录这些网站的浏览历史（包括子域名）。", pvFolders: "文件夹", pvFoldersNote: "这些文件夹里的文件变动不记录。", pvAdd: "添加", pvNone: "还没有。", pvSeen: "最近使用的程序（点击添加）：", pvPhApp: "例如 WeChat.exe", pvPhTitle: "例如 Bank of America", pvPhSite: "例如 chase.com", pvPhFolder: "例如 D:\\私人", pvPast: "已有 {0} 条相关记录，是否一并删除？", pvPastYes: "一并删除", pvPastNo: "保留", pvAdded: "已添加，此后不再记录。", pvAddedDel: "已添加，并删除了 {0} 条历史记录。", pvRemove: "移除", pvBuiltIn: "始终不记录：Windows 锁屏。打开安全模式后，还会跳过浏览器无痕窗口和密码管理器。",
+    pvT: "不记录这些", pvPickApp: "选择程序…", pvPickFolder: "选择文件夹…", pvOrType: "或手动输入", pvManage: "管理（{0}）", pvMore: "等 {0} 项", pvSearch: "搜索", pvCount: "共 {0} 项", pvNoMatch: "没有匹配的项目。", pvBadLnk: "此快捷方式没有指向程序，请选择程序本身或其他快捷方式。", pvBadExe: "请选择程序（.exe）或其快捷方式。",  pvNote: "以下内容从现在起不再记录，与是否开启安全模式无关。", pvApps: "程序", pvAppsNote: "这些程序在最前面时，不截图、不记录。", pvTitles: "窗口标题包含这些词", pvTitlesNote: "比如银行名、某个项目、某个人的名字。", pvSites: "网站", pvSitesNote: "不记录这些网站的浏览历史（包括子域名）。", pvFolders: "文件夹", pvFoldersNote: "这些文件夹里的文件变动不记录。", pvAdd: "添加", pvNone: "还没有。", pvSeen: "最近使用的程序（点击添加）：", pvPhApp: "例如 WeChat.exe", pvPhTitle: "例如 Bank of America", pvPhSite: "例如 chase.com", pvPhFolder: "例如 D:\\私人", pvPast: "已有 {0} 条相关记录，是否一并删除？", pvPastYes: "一并删除", pvPastNo: "保留", pvAdded: "已添加，此后不再记录。", pvAddedDel: "已添加，并删除了 {0} 条历史记录。", pvRemove: "移除", pvBuiltIn: "始终不记录：Windows 锁屏。打开安全模式后，还会跳过浏览器无痕窗口和密码管理器。",
     dlT: "删除记录", dlNote: "永久删除：截图、截图里识别出的文字、那段时间的文件和浏览器记录，以及根据它们写的每日总结。", dlQuick: "最近", dl15: "过去 15 分钟", dl1h: "过去 1 小时", dl24h: "过去 24 小时", dlToday: "今天", dl7d: "过去 7 天", dlHours: "某个时间段", dlDays: "某几天（整天）", dlFrom: "从", dlTo: "到", dlGo: "删除…", dlAll: "删除全部记录", dlAllNote: "这台电脑上的所有记录。设置和账号会保留。", dlConfirmT: "删除 {0} 个屏幕记录？", dlConfirm: "截图、截图里的文字、那段时间的文件和浏览器记录。\n删除后无法恢复。", dlNone: "这段时间没有记录。", dlDone: "已删除 {0} 个屏幕记录。", dlType: "输入「{0}」确认", dlWord: "删除", dlOther: "也可以在查看截图时删除单张，或在截图库、时间线中点击「删除」批量删除。", dlBadRange: "请选择开始和结束时间，结束时间须晚于开始时间。",
     vDel: "删除", vDelSure: "确定永久删除？", gSelect: "选择", gSelN: "已选 {0} 张", gSelHour: "选中这一小时", gSelAll: "全选", gDelSel: "删除",
     adT: "删除账号", adNote: "将删除你在服务器上的账号，包括套餐、点数（含已购买）和备份密钥，进行中的订阅会立即取消。本机记录默认保留。", adLocal: "同时删除这台电脑上的所有记录", adType: "输入你的邮箱确认", adGo: "永久删除我的账号", adDone: "账号已删除。", adOpen: "删除账号…", adBad: "邮箱不正确。",
@@ -1324,7 +1336,7 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     since: "{1} 起共 {0} 個畫面", h: "{0} 小時 {1} 分", m: "{0} 分鐘",
     lang: "語言", langNote: "介面，以及之後 AI 寫的摘要。",
     setPriv: "隱私", setData: "刪除記錄", setAbout: "關於",
-    pvT: "不記錄這些", pvNote: "以下內容從現在起不再記錄，與是否開啟安全模式無關。", pvApps: "程式", pvAppsNote: "這些程式在最前面時，不截圖、不記錄。", pvTitles: "視窗標題包含這些詞", pvTitlesNote: "比如銀行名、某個專案、某個人的名字。", pvSites: "網站", pvSitesNote: "不記錄這些網站的瀏覽歷史（包括子網域）。", pvFolders: "資料夾", pvFoldersNote: "這些資料夾裡的檔案變動不記錄。", pvAdd: "新增", pvNone: "還沒有。", pvSeen: "最近使用的程式（點選新增）：", pvPhApp: "例如 WeChat.exe", pvPhTitle: "例如 Bank of America", pvPhSite: "例如 chase.com", pvPhFolder: "例如 D:\\私人", pvPast: "已有 {0} 條相關記錄，是否一併刪除？", pvPastYes: "一併刪除", pvPastNo: "保留", pvAdded: "已新增，此後不再記錄。", pvAddedDel: "已新增，並刪除了 {0} 條歷史記錄。", pvRemove: "移除", pvBuiltIn: "始終不記錄：Windows 鎖定畫面。開啟安全模式後，還會跳過瀏覽器無痕視窗和密碼管理器。",
+    pvT: "不記錄這些", pvPickApp: "選擇程式…", pvPickFolder: "選擇資料夾…", pvOrType: "或手動輸入", pvManage: "管理（{0}）", pvMore: "等 {0} 項", pvSearch: "搜尋", pvCount: "共 {0} 項", pvNoMatch: "沒有符合的項目。", pvBadLnk: "此捷徑沒有指向程式，請選擇程式本身或其他捷徑。", pvBadExe: "請選擇程式（.exe）或其捷徑。",  pvNote: "以下內容從現在起不再記錄，與是否開啟安全模式無關。", pvApps: "程式", pvAppsNote: "這些程式在最前面時，不截圖、不記錄。", pvTitles: "視窗標題包含這些詞", pvTitlesNote: "比如銀行名、某個專案、某個人的名字。", pvSites: "網站", pvSitesNote: "不記錄這些網站的瀏覽歷史（包括子網域）。", pvFolders: "資料夾", pvFoldersNote: "這些資料夾裡的檔案變動不記錄。", pvAdd: "新增", pvNone: "還沒有。", pvSeen: "最近使用的程式（點選新增）：", pvPhApp: "例如 WeChat.exe", pvPhTitle: "例如 Bank of America", pvPhSite: "例如 chase.com", pvPhFolder: "例如 D:\\私人", pvPast: "已有 {0} 條相關記錄，是否一併刪除？", pvPastYes: "一併刪除", pvPastNo: "保留", pvAdded: "已新增，此後不再記錄。", pvAddedDel: "已新增，並刪除了 {0} 條歷史記錄。", pvRemove: "移除", pvBuiltIn: "始終不記錄：Windows 鎖定畫面。開啟安全模式後，還會跳過瀏覽器無痕視窗和密碼管理器。",
     dlT: "刪除記錄", dlNote: "永久刪除：截圖、截圖裡辨識出的文字、那段時間的檔案和瀏覽器記錄，以及根據它們寫的每日總結。", dlQuick: "最近", dl15: "過去 15 分鐘", dl1h: "過去 1 小時", dl24h: "過去 24 小時", dlToday: "今天", dl7d: "過去 7 天", dlHours: "某個時間段", dlDays: "某幾天（整天）", dlFrom: "從", dlTo: "到", dlGo: "刪除…", dlAll: "刪除全部記錄", dlAllNote: "這台電腦上的所有記錄。設定和帳號會保留。", dlConfirmT: "刪除 {0} 個螢幕記錄？", dlConfirm: "截圖、截圖裡的文字、那段時間的檔案和瀏覽器記錄。\n刪除後無法復原。", dlNone: "這段時間沒有記錄。", dlDone: "已刪除 {0} 個螢幕記錄。", dlType: "輸入「{0}」確認", dlWord: "刪除", dlOther: "也可以在檢視截圖時刪除單張，或在截相簿、時間線中點選「刪除」批次刪除。", dlBadRange: "請選擇開始和結束時間，結束時間須晚於開始時間。",
     vDel: "刪除", vDelSure: "確定永久刪除？", gSelect: "選擇", gSelN: "已選 {0} 張", gSelHour: "選取這一小時", gSelAll: "全選", gDelSel: "刪除",
     adT: "刪除帳號", adNote: "將刪除你在伺服器上的賬號，包括套餐、點數（含已購買）和備份金鑰，進行中的訂閱會立即取消。本機記錄預設保留。", adLocal: "同時刪除這台電腦上的所有記錄", adType: "輸入你的電子郵件確認", adGo: "永久刪除我的帳號", adDone: "帳號已刪除。", adOpen: "刪除帳號…", adBad: "郵箱不正確。",
@@ -3952,39 +3964,114 @@ function renameChat(row, id) {
 }
 
 // ---- Settings > Privacy: never record these apps / title words / websites / folders ----
-let privCache = null;
+// 12-09: programs and folders are chosen in a Windows dialog (a Start-menu shortcut works too),
+// and each list opens into a page of its own: search, edit, remove.
+let privCache = null, privOpen = null;          // privOpen: the list being managed, or null
+const PKINDS = [["app", "apps", "pvApps", "pvAppsNote", "pvPhApp"], ["title", "titles", "pvTitles", "pvTitlesNote", "pvPhTitle"],
+  ["site", "sites", "pvSites", "pvSitesNote", "pvPhSite"], ["folder", "folders", "pvFolders", "pvFoldersNote", "pvPhFolder"]];
+const privErr = (e) => { privLastErr = /shortcut/.test(e) ? t("pvBadLnk") : /program/.test(e) ? t("pvBadExe") : t("tryLater"); return privLastErr; };
+let privLastErr = "";
+async function privAdd(kind, value) {
+  value = String(value || "").trim(); if (!value) return null;
+  const c = await api("/api/privacy", { op: "count", kind, value }).catch(e => ({ error: e.message }));
+  if (c.error) { if ($("setMsg")) $("setMsg").textContent = privErr(c.error); return null; }
+  let purge = false, ticket;
+  if (c.past && await confirmBox(t("pvPast", c.past.toLocaleString()), t("dlConfirm"), t("pvPastYes"))) {
+    ticket = await confirmDelete(c.past); purge = !!ticket;
+  }
+  const r = await api("/api/privacy", { op: "add", kind, value, purge, ticket }).catch(e => ({ error: e.message }));
+  if (r.error) { if ($("setMsg")) $("setMsg").textContent = privErr(r.error); return null; }
+  privCache = r;
+  return r.deleted ? t("pvAddedDel", r.deleted.toLocaleString()) : t("pvAdded");
+}
+async function privPick(kind) {                  // the Windows dialog (inside our window only)
+  const b = bridge(); if (!b) return;
+  const paths = await (kind === "app" ? b.pick_programs() : b.pick_folder()).catch(() => []);
+  let note = null; privLastErr = "";
+  for (const p of paths || []) note = (await privAdd(kind, p)) || note;
+  if (note) {
+    const msg = privLastErr ? `${note} ${privLastErr}` : note;      // some added, one didn't: say both
+    privOpen ? showPrivList(privOpen, msg) : showPrivacy(msg);
+  }
+}
+function privAddRow(k, ph, title) {
+  const pick = (k === "app" || k === "folder") && bridge();
+  return `<div class="pvaddrow">${pick ? `<button type="button" class="btn dark pvpick" data-k="${k}">${t(k === "app" ? "pvPickApp" : "pvPickFolder")}</button>` : ""}
+    <form class="pvadd" data-k="${k}"><input placeholder="${pick ? esc(t("pvOrType")) + " · " : ""}${t(ph)}" aria-label="${t(title)}" spellcheck="false"><button class="btn">${t("pvAdd")}</button></form></div>`;
+}
+function wirePrivAdd(after) {
+  document.querySelectorAll(".pvadd").forEach(f => f.onsubmit = async (e) => {
+    e.preventDefault(); const note = await privAdd(f.dataset.k, f.querySelector("input").value); if (note) after(note); });
+  document.querySelectorAll(".pvpick").forEach(b => b.onclick = () => privPick(b.dataset.k));
+}
 async function showPrivacy(note) {
+  privOpen = null;
   const P = privCache || await api("/api/privacy");
   privCache = P;
-  const KINDS = [["app", "apps", "pvApps", "pvAppsNote", "pvPhApp"], ["title", "titles", "pvTitles", "pvTitlesNote", "pvPhTitle"],
-    ["site", "sites", "pvSites", "pvSitesNote", "pvPhSite"], ["folder", "folders", "pvFolders", "pvFoldersNote", "pvPhFolder"]];
+  const SHOW = 8;
   $("main").innerHTML = `<div class="head"><h1>${t("pvT")}</h1></div><div class="cols"><section class="col-main">
     <div class="meta" style="margin:-6px 0 14px">${t("pvNote")}</div>
-    ${KINDS.map(([k, list, title, note, ph]) => `<div class="card pvcard"><h2>${t(title)}</h2><div class="meta">${t(note)}</div>
-      <div class="pvlist">${P[list].length ? P[list].map(v => `<span class="pvchip">${esc(v)}<button data-k="${k}" data-v="${esc(v)}" aria-label="${t("pvRemove")} ${esc(v)}">✕</button></span>`).join("") : `<span class="small" style="color:var(--muted)">${t("pvNone")}</span>`}</div>
-      <form class="pvadd" data-k="${k}"><input placeholder="${t(ph)}" aria-label="${t(title)}" spellcheck="false"><button class="btn">${t("pvAdd")}</button></form>
+    ${PKINDS.map(([k, list, title, note2, ph]) => `<div class="card pvcard"><div class="pvhead"><h2>${t(title)}</h2>
+        ${P[list].length ? `<button class="btn pvmanage" data-k="${k}">${t("pvManage", P[list].length)} ›</button>` : ""}</div>
+      <div class="meta">${t(note2)}</div>
+      <div class="pvlist">${P[list].length ? P[list].slice(0, SHOW).map(v => `<span class="pvchip">${esc(v)}<button data-k="${k}" data-v="${esc(v)}" aria-label="${t("pvRemove")} ${esc(v)}">✕</button></span>`).join("")
+        + (P[list].length > SHOW ? `<button class="pvmore pvmanage" data-k="${k}">${t("pvMore", P[list].length - SHOW)}</button>` : "")
+        : `<span class="small" style="color:var(--muted)">${t("pvNone")}</span>`}</div>
+      ${privAddRow(k, ph, title)}
       ${k === "app" && P.seen.length ? `<div class="small" style="margin-top:10px;color:var(--muted)">${t("pvSeen")}</div>
         <div class="pvlist">${P.seen.map(s => `<button class="pvseen" data-a="${esc(s.app)}">+ ${esc(app(s.app))}</button>`).join("")}</div>` : ""}</div>`).join("")}
     <div class="small" style="color:var(--muted)">${t("pvBuiltIn")}</div>
     <div class="meta" id="setMsg" style="margin-top:10px">${esc(note || "")}</div></section></div>`;
-  const add = async (kind, value) => {
-    value = String(value || "").trim(); if (!value) return;
-    const c = await api("/api/privacy", { op: "count", kind, value }).catch(() => ({ past: 0 }));
-    let purge = false, ticket;
-    if (c.past && await confirmBox(t("pvPast", c.past.toLocaleString()), t("dlConfirm"), t("pvPastYes"))) {
-      ticket = await confirmDelete(c.past); purge = !!ticket;
-    }
-    const r = await api("/api/privacy", { op: "add", kind, value, purge, ticket }).catch(e => ({ error: e.message }));
-    if (r.error) return;
-    privCache = r; showPrivacy(r.deleted ? t("pvAddedDel", r.deleted.toLocaleString()) : t("pvAdded"));
-  };
-  document.querySelectorAll(".pvadd").forEach(f => f.onsubmit = (e) => { e.preventDefault(); add(f.dataset.k, f.querySelector("input").value); });
-  document.querySelectorAll(".pvseen").forEach(b => b.onclick = () => add("app", b.dataset.a));
+  wirePrivAdd(showPrivacy);
+  document.querySelectorAll(".pvseen").forEach(b => b.onclick = async () => { const n = await privAdd("app", b.dataset.a); if (n) showPrivacy(n); });
+  document.querySelectorAll(".pvmanage").forEach(b => b.onclick = () => showPrivList(b.dataset.k));
   document.querySelectorAll(".pvchip button").forEach(b => b.onclick = async () => {
     const r = await api("/api/privacy", { op: "remove", kind: b.dataset.k, value: b.dataset.v }).catch(() => null);
     if (r) { privCache = r; showPrivacy(t("saved")); }
   });
-  api("/api/privacy").then(x => { if (x && !same(x, privCache) && page === "set:priv") { privCache = x; showPrivacy(note); } }).catch(() => {});
+  api("/api/privacy").then(x => { if (x && !same(x, privCache) && page === "set:priv" && !privOpen) { privCache = x; showPrivacy(note); } }).catch(() => {});
+}
+// one list on a page of its own: search it, edit an entry, remove entries
+function showPrivList(k, note, q) {
+  privOpen = k;
+  const [, list, title, note2, ph] = PKINDS.find(x => x[0] === k);
+  const all = (privCache && privCache[list]) || [];
+  q = q || ($("pvQ") && $("pvQ").value) || "";
+  const shown = all.filter(v => v.toLowerCase().includes(q.trim().toLowerCase()));
+  $("main").innerHTML = `<div class="head"><div><button class="auth-link pvback" id="pvBack">‹ ${t("pvT")}</button>
+      <h1 style="margin-top:4px">${t(title)}</h1><div class="meta">${t(note2)}</div></div></div>
+    <div class="cols"><section class="col-main">
+    <div class="card">${privAddRow(k, ph, title)}</div>
+    <div class="card"><div class="pvhead"><b>${t("pvCount", all.length)}</b>
+      <input id="pvQ" class="pvq" type="search" placeholder="${t("pvSearch")}" value="${esc(q)}" aria-label="${t("pvSearch")}" spellcheck="false"></div>
+      <div class="pvrows">${shown.length ? shown.map(v => `<div class="pvrow" data-v="${esc(v)}"><span class="pvval">${esc(v)}</span>
+          <button class="btn pved">${t("edit")}</button><button class="btn pvrm">${t("pvRemove")}</button></div>`).join("")
+        : `<div class="small" style="color:var(--muted);padding:10px 2px">${t(all.length ? "pvNoMatch" : "pvNone")}</div>`}</div></div>
+    <div class="meta" id="setMsg" style="margin-top:10px">${esc(note || "")}</div></section></div>`;
+  $("pvBack").onclick = () => showPrivacy();
+  wirePrivAdd((n) => showPrivList(k, n));
+  $("pvQ").oninput = () => { const pos = $("pvQ").selectionStart; showPrivList(k, "", $("pvQ").value); $("pvQ").focus(); $("pvQ").setSelectionRange(pos, pos); };
+  document.querySelectorAll(".pvrow").forEach(row => {
+    const v = row.dataset.v;
+    row.querySelector(".pvrm").onclick = async () => {
+      const r = await api("/api/privacy", { op: "remove", kind: k, value: v }).catch(() => null);
+      if (r) { privCache = r; showPrivList(k, t("saved")); }
+    };
+    row.querySelector(".pved").onclick = () => {
+      row.innerHTML = `<input class="pvedit" value="${esc(v)}" spellcheck="false" aria-label="${t("edit")}">
+        <button class="btn dark pvok">${t("save")}</button><button class="btn pvno">${t("cancel")}</button>`;
+      const inp = row.querySelector(".pvedit"); inp.focus(); inp.select();
+      const save = async () => {
+        const to = inp.value.trim(); if (!to || to === v) return showPrivList(k);
+        const r = await api("/api/privacy", { op: "rename", kind: k, value: v, to }).catch(e => ({ error: e.message }));
+        if (r.error) return $("setMsg").textContent = privErr(r.error);
+        privCache = r; showPrivList(k, t("saved"));
+      };
+      row.querySelector(".pvok").onclick = save;
+      row.querySelector(".pvno").onclick = () => showPrivList(k);
+      inp.onkeydown = (e) => { if (e.key === "Enter") save(); if (e.key === "Escape") showPrivList(k); };
+    };
+  });
 }
 
 // ---- Settings > Delete records ----

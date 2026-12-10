@@ -61,6 +61,29 @@ THEMES = ("system", "light", "dark")
 FONTS = ("s", "m", "l", "xl")     # text size (12-09)
 
 
+def program_of(path: str) -> str:
+    """A program the user picked in the file dialog -> its file name (WeChat.exe). A shortcut
+    (.lnk, like the ones in the Start menu) is followed to the program it starts."""
+    from pathlib import PureWindowsPath
+    p = PureWindowsPath(path)                     # Windows paths, also when tests run elsewhere
+    if p.suffix.lower() == ".lnk" and sys.platform == "win32":
+        import subprocess
+        try:
+            target = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                 "(New-Object -ComObject WScript.Shell).CreateShortcut($args[0]).TargetPath", str(p)],
+                capture_output=True, text=True, timeout=15,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            target = ""
+        if not target.lower().endswith(".exe"):
+            raise ValueError("shortcut: this shortcut doesn't start a program")
+        p = PureWindowsPath(target)
+    if p.suffix.lower() != ".exe":
+        raise ValueError("pick a program (.exe) or its shortcut")
+    return p.name
+
+
 def mask_email(e: str) -> str:
     """r***a@gmail.com: enough to recognise your own address."""
     if "@" not in (e or ""):
@@ -711,12 +734,17 @@ class Api:
                 "folders": s.exclude_folders, "seen": seen, "safe_mode": s.safe_mode}
 
     def _norm_rule(self, kind: str, value: str) -> str:
-        value = str(value or "").strip()[:300]
+        value = str(value or "").strip().strip('"')[:300]
         if kind == "site":
             from .browser import url_to_query
             value = url_to_query(value).split("/")[0]
-        elif kind == "app" and value and "." not in value:
-            value += ".exe"
+        elif kind == "app" and value:
+            if "\\" in value or "/" in value:              # a file the user picked (12-09)
+                value = program_of(value)
+            elif "." not in value:
+                value += ".exe"
+        elif kind == "folder" and value:
+            value = value.rstrip("\\/") or value
         return value
 
     def _past(self, kind: str, value: str) -> list[int] | None:
@@ -731,11 +759,26 @@ class Api:
         """{"op": "add"|"remove"|"count", "kind": app|title|site|folder, "value": ..., "purge": bool}"""
         from .privacy import save_settings
         kind, op = str(body.get("kind", "")), str(body.get("op", ""))
-        if kind not in self.PRIV_KINDS or op not in ("add", "remove", "count"):
+        if kind not in self.PRIV_KINDS or op not in ("add", "remove", "count", "rename"):
             raise ValueError("kind / op")
         value = self._norm_rule(kind, body.get("value"))
         if not value:
             raise ValueError("empty")
+        if op == "rename":                                 # edit one entry in place (12-09)
+            new = self._norm_rule(kind, body.get("to"))
+            if not new:
+                raise ValueError("empty")
+            s = self._settings()
+            items = getattr(s, self.PRIV_KINDS[kind])
+            low = [x.lower() for x in items]
+            if value.lower() in low:
+                i = low.index(value.lower())
+                if new.lower() in low and low.index(new.lower()) != i:
+                    del items[i]                           # became the same as another one
+                else:
+                    items[i] = new
+                save_settings(self.data_dir, s)
+            return self.privacy()
         if op == "count":
             with self.store.lock:
                 ids = self._past(kind, value)
