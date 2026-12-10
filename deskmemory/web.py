@@ -1944,7 +1944,14 @@ class Api:
     def uploads_list(self) -> dict:
         from . import uploads
         with self.store.lock:
-            return {"items": uploads.listing(self.store, Path(self.data_dir))}
+            return {"items": uploads.listing(self.store, Path(self.data_dir)), "pins": uploads.lib_pins(self.store)}
+
+    def lib_pins(self, body: dict) -> dict:
+        """12-10: what's pinned to the top of the file / screenshot library, top first."""
+        from . import uploads
+        with self.store.lock:
+            uploads.set_lib_pins(self.store, str(body.get("kind", "")), body.get("ids") or [])
+        return self.uploads_list()
 
     _words_cache: dict = {}
 
@@ -2979,6 +2986,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.restore_apply())
                 if url.path == "/api/capture/save":
                     return self._json(api.save_capture(body))
+                if url.path == "/api/lib/pins":
+                    return self._json(api.lib_pins(body))
                 if url.path == "/api/shots/keep":
                     return self._json(api.shots_keep(body))
                 if url.path == "/api/upload/keep":

@@ -299,3 +299,32 @@ def kept_paths(store) -> dict[str, int]:
     """Files on this computer that have a copy here: lower-cased path -> upload id."""
     ensure(store)
     return {src.lower(): uid for uid, src in store.conn.execute("SELECT id, src FROM uploads WHERE src != ''")}
+
+
+# ---- 12-10: pinned to the top of the file / screenshot library, in the order you dragged them ----
+LIB_PINS = "lib_pins"            # {"file": [upload id, ...], "picture": [capture id, ...]}, top first
+
+
+def lib_pins(store) -> dict[str, list[int]]:
+    import json
+    try:
+        raw = json.loads(store.get_meta(LIB_PINS) or "{}")
+    except ValueError:
+        raw = {}
+    return {k: [int(x) for x in raw.get(k, []) if str(x).lstrip("-").isdigit()] for k in ("file", "picture")}
+
+
+def set_lib_pins(store, kind: str, ids) -> dict[str, list[int]]:
+    import json
+    if kind not in ("file", "picture"):
+        raise ValueError("kind")
+    pins = lib_pins(store)
+    seen, out = set(), []
+    for x in ids or []:
+        x = int(x)
+        if x not in seen:
+            seen.add(x)
+            out.append(x)
+    pins[kind] = out[:500]
+    store.set_meta(LIB_PINS, json.dumps(pins))
+    return pins

@@ -176,3 +176,17 @@ def test_screenshot_library_keeps_screenshots(data):
     assert a not in [x[0] for x in plan.to_keyframe + plan.to_drop] + plan.old_captures
     assert api.shots_keep({"ids": [b], "on": False})["changed"] == 1
     assert {x["id"] for x in api.uploads_list()["items"] if x["kind"] == "picture"} == {a}
+
+
+def test_library_pins(data):
+    """12-10: pin files / pictures to the top of their library, in your own order."""
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    a = api.upload("a.txt", b"a", None)["id"]
+    b = api.upload("b.txt", b"b", None)["id"]
+    assert api.uploads_list()["pins"] == {"file": [], "picture": []}
+    r = api.lib_pins({"kind": "file", "ids": [b, a, b]})
+    assert r["pins"]["file"] == [b, a]
+    import pytest
+    with pytest.raises(ValueError):
+        api.lib_pins({"kind": "todo", "ids": [1]})
