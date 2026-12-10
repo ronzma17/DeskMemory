@@ -729,3 +729,23 @@ def test_one_key_per_computer(relay):
     assert c.get("/v1/key?device=aa11", headers=h).status_code == 404
     assert "aa11" not in {d["id"] for d in c.get("/v1/devices", headers=h).json()["devices"]}
     assert c.get("/v1/key?device=../x", headers=h).status_code == 400
+
+
+def test_one_computer_at_a_time(relay, monkeypatch):
+    """12-09: a second computer is told where the account is in use; it can take over, and the
+    first one learns it at its next beat. A computer gone quiet holds nothing."""
+    r, c, _ = relay
+    h = auth(r, "one@x.com")
+    assert c.post("/v1/device/claim", headers=h, json={"device": "aa11", "name": "Work PC"}).json()["ok"]
+    x = c.post("/v1/device/claim", headers=h, json={"device": "bb22", "name": "Home PC"})
+    assert x.status_code == 409 and x.json()["active"]["name"] == "Work PC"
+    assert c.post("/v1/device/beat", headers=h, json={"device": "aa11"}).json() == {"active": True}
+    y = c.post("/v1/device/claim", headers=h, json={"device": "bb22", "name": "Home PC", "force": True}).json()
+    assert y["ok"] and y["took_over"] == "Work PC"
+    assert c.post("/v1/device/beat", headers=h, json={"device": "aa11"}).json()["by"]["name"] == "Home PC"
+    c.post("/v1/device/release", headers=h, json={"device": "bb22"})
+    assert c.post("/v1/device/claim", headers=h, json={"device": "aa11", "name": "Work PC"}).json()["ok"]
+    later = r.time.time() + r.ACTIVE_TTL + 5                              # Work PC went quiet
+    monkeypatch.setattr(r.time, "time", lambda: later)
+    assert c.post("/v1/device/claim", headers=h, json={"device": "bb22", "name": "Home PC"}).json()["ok"]
+    assert c.post("/v1/device/claim", headers=h, json={"device": "../x"}).status_code == 400

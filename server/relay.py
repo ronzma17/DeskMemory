@@ -930,6 +930,72 @@ def list_devices(authorization: str | None = Header(None)):
                          "legacy": bool(v.get("legacy"))} for k, v in _devices(user).items()]}
 
 
+# ---- one computer at a time (12-09) ------------------------------------------------------------
+# An account has ONE memory. Two computers writing to it at once would conflict, so the account
+# keeps which computer is using it ("active") and when that computer was last heard from. Another
+# computer is told "in use on <name>" and can take over; the first one learns it at its next beat
+# and pauses. A computer not heard from for ACTIVE_TTL (turned off, crashed, offline) holds nothing.
+ACTIVE_TTL = 10 * 60
+
+
+def _active(user: str) -> dict | None:
+    a = (get_usage().get_account(user) or {}).get("active")
+    return a if a and time.time() - float(a.get("seen") or 0) < ACTIVE_TTL else None
+
+
+def _set_active(user: str, value: dict | None) -> None:
+    u = get_usage()
+    acct = u.get_account(user) or {"created": time.time()}
+    if value is None:
+        acct.pop("active", None)
+    else:
+        acct["active"] = value
+    u.set_account(user, acct)
+
+
+@app.post("/v1/device/claim")
+async def device_claim(request: Request, authorization: str | None = Header(None)):
+    """Use the account on this computer. Another computer in use: 409 with its name, unless
+    {"force": true} (the user chose "use it here"); then that one pauses at its next beat."""
+    user = user_of(authorization)
+    b = await _body(request)
+    dev = str(b.get("device", ""))[:32]
+    if not dev.isalnum():
+        raise HTTPException(400, "bad device id")
+    cur = _active(user)
+    if cur and cur.get("device") != dev and not b.get("force"):
+        return JSONResponse({"error": "in_use", "active": {"name": cur.get("name", ""), "since": cur.get("since"),
+                                                           "seen": cur.get("seen")}}, status_code=409)
+    now = time.time()
+    since = cur["since"] if cur and cur.get("device") == dev else now
+    _set_active(user, {"device": dev, "name": str(b.get("name", ""))[:60], "since": since, "seen": now})
+    return {"ok": True, "took_over": (cur or {}).get("name") if cur and cur.get("device") != dev else None}
+
+
+@app.post("/v1/device/beat")
+async def device_beat(request: Request, authorization: str | None = Header(None)):
+    """Every few minutes: am I still the computer using this account?"""
+    user = user_of(authorization)
+    dev = str((await _body(request)).get("device", ""))[:32]
+    cur = _active(user)
+    if cur and cur.get("device") == dev:
+        cur["seen"] = time.time()
+        _set_active(user, cur)
+        return {"active": True}
+    return {"active": False, "by": {"name": cur.get("name", ""), "since": cur.get("since")} if cur else None}
+
+
+@app.post("/v1/device/release")
+async def device_release(request: Request, authorization: str | None = Header(None)):
+    """Signing out (or quitting): free the account for another computer right away."""
+    user = user_of(authorization)
+    dev = str((await _body(request)).get("device", ""))[:32]
+    cur = (get_usage().get_account(user) or {}).get("active")
+    if cur and cur.get("device") == dev:
+        _set_active(user, None)
+    return {"ok": True}
+
+
 @app.post("/v1/devices/rename")
 async def rename_device(request: Request, authorization: str | None = Header(None)):
     user = user_of(authorization)
