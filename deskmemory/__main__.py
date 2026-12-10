@@ -183,6 +183,7 @@ def main(argv: list[str] | None = None) -> int:
         from .recorder import record  # imported here: needs Windows-only packages
         if args.interval:
             cfg.interval_sec = args.interval
+            cfg.interval_fixed = True
         if args.monitor is not None:
             cfg.monitor = args.monitor
         from .instance import AlreadyRunning

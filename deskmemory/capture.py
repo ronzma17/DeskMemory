@@ -86,10 +86,12 @@ class ChangeDetector:
         self.hash_size = hash_size
         self.threshold = threshold
         self.last_kept: DHash | None = None
+        self.last_change = 0      # how different the last new frame was (bits): video-like if big
 
     def check(self, img: Image.Image) -> tuple[bool, DHash]:
         h = DHash.of(img, self.hash_size)
         if self.last_kept is not None and (h - self.last_kept) <= self.threshold:
             return False, h  # `h1 - h2` = Hamming distance (number of differing bits)
+        self.last_change = (h - self.last_kept) if self.last_kept is not None else 0
         self.last_kept = h
         return True, h

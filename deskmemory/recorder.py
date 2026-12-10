@@ -26,6 +26,10 @@ from .store import Store
 from .window import active_window, visible_windows
 
 
+TICK_SEC = 1.0      # how often to look (window switched? time for the next screenshot?)
+VIDEO_BITS = 48     # of 256: a frame this different from the last one, again and again = a video
+VIDEO_RUN = 5       # ... 5 times in a row: take it 3x less often, until you switch windows
+
 def save_image(img: Image.Image, cfg: Config, ts: float, key: bytes) -> str:
     """Encrypted JPEG under shots/YYYY-MM-DD/; returns the path relative to data_dir.
 
@@ -89,7 +93,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     settings = load_settings(cfg.data_dir)
     detector = ChangeDetector(cfg.hash_size, cfg.hash_threshold)
     ocr = MultiOcr(cfg.ocr_languages)
-    print(f"Recording every {cfg.interval_sec}s | OCR engines: {', '.join(ocr.languages)}")
+    print(f"Recording every {cfg.interval_sec if cfg.interval_fixed else settings.capture_every}s (and at each window switch) | OCR engines: {', '.join(ocr.languages)}")
     print(f"Data folder: {cfg.data_dir}")
     print(mode_line(settings))
     store.redact_enabled = settings.safe_mode
@@ -143,6 +147,10 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
         store.update_run(run_id, **fields)
         return fields
 
+    # 12-10: a look every second, a screenshot every N seconds (Settings: 3 / 5 / 10), and one AT
+    # ONCE when you switch to another window, so one open for two seconds isn't missed.
+    # A window whose picture changes a lot every time (a video) is taken 3x less often.
+    last_grab, last_win, video_run = -1e9, None, 0
     deadline = time.monotonic() + minutes * 60 if minutes else None
     store.pause_end(time.time())  # a pause left open by a crash ends now
     was_paused = False
@@ -164,6 +172,18 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 was_paused = False
             started = time.monotonic()
             app, title = active_window()  # read BEFORE the grab so they match
+            every = cfg.interval_sec if cfg.interval_fixed else float(settings.capture_every)
+            if video_run >= VIDEO_RUN:
+                every *= 3
+            new_app = last_win is not None and app != last_win[0]
+            switched = new_app or (last_win is not None and title != last_win[1] and started - last_grab >= 2)
+            if new_app:
+                video_run = 0
+            last_win = (app, title)
+            if not switched and started - last_grab < every:
+                control.stop.wait(max(0.0, TICK_SEC - (time.monotonic() - started)))
+                continue
+            last_grab = started
 
             # Privacy first: decide BEFORE taking the screenshot, so an excluded
             # window never exists as pixels anywhere, not even for a moment.
@@ -195,6 +215,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                         st["skipped_blank"] += 1
                     else:
                         is_new, h = detector.check(img)
+                        video_run = video_run + 1 if is_new and detector.last_change >= VIDEO_BITS else 0
                         if not is_new:
                             st["skipped_same"] += 1
                         else:
@@ -323,7 +344,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
             control.kept = st["kept"]
             # Sleep only what's left of the interval (OCR time counts toward it).
             # wait() instead of sleep(): returns at once when the tray says "quit".
-            control.stop.wait(max(0.0, cfg.interval_sec - (time.monotonic() - started)))
+            control.stop.wait(max(0.0, TICK_SEC - (time.monotonic() - started)))
     except KeyboardInterrupt:
         pass
     finally:

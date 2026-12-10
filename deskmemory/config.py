@@ -62,7 +62,8 @@ def migrate_old_name() -> str:
 @dataclass
 class Config:
     data_dir: Path = field(default_factory=default_data_dir)
-    interval_sec: float = 5.0      # how often to take a screenshot
+    interval_sec: float = 5.0      # how often to take a screenshot (Settings: capture_every)
+    interval_fixed: bool = False   # `record --interval N`: N wins over the setting
     monitor: int = -1              # -1 = the screen the window in front is on; mss numbering: 1 = primary, 0 = all
     hash_size: int = 16            # dHash grid size; 16 -> 256-bit hash (8 is too coarse for text)
     hash_threshold: int = 6        # max Hamming distance still treated as "unchanged"

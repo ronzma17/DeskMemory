@@ -79,8 +79,12 @@ class Settings:
     auto_todos: bool = True            # the AI finds to-dos in your day and ticks them off (12-09)
     font_size: str = "m"               # s | m | l | xl: how big the page's text is (12-09)
     shortcuts: str = ""                # your own keyboard shortcuts, JSON {action: "Ctrl+K"} (12-09)
+    capture_every: int = 5             # seconds between screenshots: 3 / 5 / 10 (12-10; a window switch: at once)
     google_client_id: str = ""
     google_client_secret: str = ""   # a "Desktop app" client's secret isn't secret (Google)
+
+
+CAPTURE_EVERY = (3, 5, 10)
 
 
 # What `exclude <kind>` maps to.
@@ -139,6 +143,8 @@ def load_settings(data_dir: Path) -> Settings:
     for k in ("ai_enabled", "skip_login", "auto_todos"):
         if isinstance(data.get(k), bool):
             known[k] = data[k]
+    if data.get("capture_every") in CAPTURE_EVERY:
+        known["capture_every"] = data["capture_every"]
     for k in ("keep_screenshots_days", "keep_keyframes_days", "keep_text_days",
               "backup_every_days", "backup_keep", "keyframe_width"):
         if isinstance(data.get(k), int) and not isinstance(data.get(k), bool) and data[k] >= 0:
