@@ -509,6 +509,15 @@ class Api:
                                                       {"points": 13000, "price": "$20", "url": demo}]}
         return self._billing_real()
 
+    def promo_check(self, body: dict) -> dict:
+        """12-09: is this promo code good, and what does it give? (the server asks Stripe)"""
+        code = str(body.get("code", "")).strip()[:40]
+        if self._preview():                           # View as: one code that works, for trying the box
+            return {"ok": True, "code": code.upper(), "percent_off": 100, "duration": "once", "single": True,
+                    "left": 1, "expires_at": time.time() + 7 * 86400} if code.upper() == "PREVIEW100" \
+                else {"ok": False, "why": "invalid"}
+        return self._relay_post("/v1/promo/check", {"code": code})
+
     def billing_portal(self) -> dict:
         """Manage subscription: a direct link into your own Stripe portal (no second sign-in)."""
         if self._preview():
@@ -1858,6 +1867,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.storage_settings(body))
                 if url.path == "/api/preview":
                     return self._json(api.set_preview(body))
+                if url.path == "/api/promo":
+                    return self._json(api.promo_check(body))
                 if url.path == "/api/files/open":
                     return self._json(api.file_open(body))
                 if url.path == "/api/favs":

@@ -674,3 +674,31 @@ def test_pin_code_goes_to_the_sign_in_email_and_works_once(relay):
     assert c.post("/v1/pin/check", headers=auth(r, "other@x.com"), json={"code": code}).status_code == 400
     assert c.post("/v1/pin/check", headers=h, json={"code": code}).json() == {"ok": True}
     assert c.post("/v1/pin/check", headers=h, json={"code": code}).status_code == 400   # once
+
+
+def test_promo_codes_say_what_they_give_or_why_not(relay, monkeypatch):
+    """12-09: shared codes (until a date) and single-use codes (once in total)."""
+    r, c, _ = relay
+    now = r.time.time()
+    codes = {
+        "LAUNCH20": {"code": "LAUNCH20", "active": True, "expires_at": now + 86400, "max_redemptions": None,
+                     "coupon": {"percent_off": 20, "duration": "once", "valid": True}},
+        "OLD10": {"code": "OLD10", "active": False, "expires_at": now - 1, "coupon": {"percent_off": 10, "valid": True}},
+        "GIFT-1": {"code": "GIFT-1", "active": True, "max_redemptions": 1, "times_redeemed": 0,
+                   "coupon": {"percent_off": 100, "duration": "once", "valid": True}},
+        "GIFT-2": {"code": "GIFT-2", "active": False, "max_redemptions": 1, "times_redeemed": 1,
+                   "coupon": {"percent_off": 100, "duration": "once", "valid": True}},
+    }
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_1")
+    monkeypatch.setattr(r, "stripe_get", lambda path, params=None: {"data": [codes[params["code"]]] if params["code"] in codes else []})
+    t = auth(r, "a@x.com")
+    check = lambda code: c.post("/v1/promo/check", headers=t, content=json.dumps({"code": code})).json()  # noqa: E731
+    ok = check("LAUNCH20")
+    assert ok["ok"] and ok["percent_off"] == 20 and ok["duration"] == "once" and not ok["single"]
+    assert check("OLD10") == {"ok": False, "why": "expired"}
+    one = check("GIFT-1")
+    assert one["ok"] and one["single"] and one["left"] == 1 and one["percent_off"] == 100
+    assert check("GIFT-2") == {"ok": False, "why": "used"}
+    assert check("NOPE") == {"ok": False, "why": "invalid"}
+    assert check("bad code!") == {"ok": False, "why": "invalid"}
+    assert c.post("/v1/promo/check", content=json.dumps({"code": "LAUNCH20"})).status_code == 401

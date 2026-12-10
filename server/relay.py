@@ -1006,6 +1006,68 @@ def stripe_api(path: str, form: dict, method: str = "POST") -> dict:
         raise HTTPException(503, "can't reach Stripe right now") from None
 
 
+def stripe_get(path: str, params: dict | None = None) -> dict:
+    """GET from Stripe's API (query string), same key and errors as stripe_api."""
+    key = env("STRIPE_SECRET_KEY")
+    if not key:
+        raise HTTPException(503, "payments are not set up yet")
+    q = urllib.parse.urlencode(params or {}, doseq=True)
+    req = urllib.request.Request(f"https://api.stripe.com/v1/{path}" + (f"?{q}" if q else ""),
+                                 headers={"Authorization": f"Bearer {key}"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        raise HTTPException(502, f"Stripe said {e.code}") from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise HTTPException(503, "can't reach Stripe right now") from None
+
+
+# ---- promo codes (12-09) ------------------------------------------------------------------
+# Two kinds, both Stripe promotion codes on a coupon:
+#   shared:  anyone may use it until a date (expires_at), e.g. LAUNCH20
+#   single:  works once in total (max_redemptions = 1), then it's used up, e.g. a gift code
+# The app checks a code here first (so it can say what it gives, or why not), then opens the
+# Payment Link with ?prefilled_promo_code=CODE. Stripe applies it and checks it again at
+# payment. A 100% code makes the total $0: with the link's payment_method_collection set to
+# "if_required" Stripe then asks for no card (tools/stripe_promo.py sets that, and tests it).
+def promo_info(code: str, now: float | None = None) -> dict:
+    """What a code gives, or why it can't be used: {"ok": True, ...} or {"ok": False, "why"}."""
+    code = str(code or "").strip()
+    if not code or len(code) > 40 or not all(ch.isalnum() or ch in "-_" for ch in code):
+        return {"ok": False, "why": "invalid"}
+    found = stripe_get("promotion_codes", {"code": code, "limit": 1, "expand[]": "data.coupon"}).get("data") or []
+    if not found:
+        return {"ok": False, "why": "invalid"}
+    pc = found[0]
+    c = pc.get("coupon") or (pc.get("promotion") or {}).get("coupon") or {}
+    if isinstance(c, str):
+        c = stripe_get(f"coupons/{urllib.parse.quote(c)}")
+    now = now or time.time()
+    left = None
+    if pc.get("max_redemptions"):
+        left = max(0, int(pc["max_redemptions"]) - int(pc.get("times_redeemed") or 0))
+    if pc.get("expires_at") and pc["expires_at"] <= now:
+        return {"ok": False, "why": "expired"}
+    if left == 0:
+        return {"ok": False, "why": "used"}
+    if not pc.get("active", True) or not c.get("valid", True):
+        return {"ok": False, "why": "expired" if pc.get("expires_at") or c.get("redeem_by") else "invalid"}
+    return {"ok": True, "code": pc.get("code", code), "percent_off": c.get("percent_off"),
+            "amount_off": c.get("amount_off"), "currency": c.get("currency"),
+            "duration": c.get("duration"), "months": c.get("duration_in_months"),
+            "expires_at": pc.get("expires_at") or c.get("redeem_by"), "left": left,
+            "single": pc.get("max_redemptions") == 1,
+            "first_time": bool((pc.get("restrictions") or {}).get("first_time_transaction"))}
+
+
+@app.post("/v1/promo/check")
+async def promo_check(request: Request, authorization: str | None = Header(None)):
+    user_of(authorization)                                  # signed in: codes are for accounts
+    body = await _body(request)
+    return promo_info(str(body.get("code", "")))
+
+
 @app.post("/v1/billing/portal")
 def billing_portal(authorization: str | None = Header(None)):
     """Manage subscription (12-08): a one-time link straight into THIS user's Stripe customer
@@ -1181,4 +1243,5 @@ if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "mint":
         print(mint(sys.argv[2]))
     else:
-        print("usage: python -m server.relay mint EMAIL")
+        print("usage: python -m server.relay mint EMAIL\n"
+              "promo codes: python -m server.tools.stripe_promo --help")
