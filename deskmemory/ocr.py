@@ -113,6 +113,19 @@ class MultiOcr:
         """(all engines' text, all engines' words with positions in `img` pixels)."""
         return asyncio.run(self._recognize_all(img))
 
+    def best_words(self, img: Image.Image) -> list:
+        """12-10: words with positions from ONE engine (the one that read the most), for
+        selecting text in a screenshot: [[(word, (x, y, w, h)), ...] per line], in `img` pixels."""
+        return asyncio.run(self._best(img))
+
+    async def _best(self, img: Image.Image) -> list:
+        fitted = min(self.engines, key=lambda e: e.max_dim).fit(img)
+        scale = img.width / fitted.width
+        data = encode_for_ocr(fitted)
+        results = await asyncio.gather(*(e.read_bytes_async(data) for e in self.engines))
+        best = max(results, key=lambda r: len("".join(r[0].split())), default=("", []))
+        return [[(t, (x * scale, y * scale, w * scale, h * scale)) for t, (x, y, w, h) in line] for line in best[1]]
+
     async def _recognize_all(self, img: Image.Image) -> tuple[str, list]:
         # Encode ONCE and share the bytes (previously each engine encoded its own copy).
         fitted = min(self.engines, key=lambda e: e.max_dim).fit(img)

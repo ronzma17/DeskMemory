@@ -1,6 +1,7 @@
 """12-09: the Files page, favorites, and "file names containing" in Never record."""
 from datetime import datetime
 from types import SimpleNamespace as NS
+from pathlib import Path
 
 from deskmemory.files import FileEvent, apply_folder_exclusion
 from deskmemory.privacy import name_excluded
@@ -504,3 +505,35 @@ def test_day_pins(data):
     import pytest
     with pytest.raises(ValueError):
         api.daypins_set({"page": "todos", "day": d, "op": "add", "item": {"key": "k"}})
+
+
+def test_words_in_a_screenshot_and_saving_an_edited_copy(data, monkeypatch, tmp_path_factory):
+    """12-10: select text right in a screenshot (words with positions), save a marked-up copy."""
+    tmp_path, (a, b, c) = data
+    api = api_of(tmp_path)
+    api.image = lambda cid: _jpeg()
+    api._words_cache.clear()
+    api._ocr = NS(best_words=lambda img: [[("Vessel", (10, 20, 50, 12)), ("delay", (64, 20, 40, 12))], []])
+    r = api.capture_words(a)
+    assert (r["w"], r["h"]) == (120, 80) and [w["t"] for w in r["lines"][0]] == ["Vessel", "delay"] and len(r["lines"]) == 1
+    api._ocr = NS(best_words=lambda img: (_ for _ in ()).throw(OSError("no OCR")))
+    api._words_cache.clear()
+    assert api.capture_words(a)["error"] == "no_ocr"
+    home = tmp_path_factory.mktemp("home")
+    (home / "Downloads").mkdir()
+    monkeypatch.setattr(Path, "home", lambda: home)
+    import base64, io
+    from PIL import Image
+    buf = io.BytesIO(); Image.new("RGB", (4, 4), "yellow").save(buf, "PNG")
+    r = api.save_capture({"id": a, "png": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()})
+    assert r["path"].endswith(" edited.png") and Path(r["path"]).read_bytes()[:4] == b"\x89PNG"
+    import pytest
+    with pytest.raises(ValueError):
+        api.save_capture({"id": a, "png": base64.b64encode(b"<script>").decode()})
+
+
+def _jpeg():
+    import io
+    from PIL import Image
+    buf = io.BytesIO(); Image.new("RGB", (120, 80), "white").save(buf, "JPEG")
+    return buf.getvalue()

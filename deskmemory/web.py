@@ -34,6 +34,7 @@ Security, because "a local server" is still a server:
 from __future__ import annotations
 
 import hmac
+import io
 import json
 import os
 import re
@@ -55,6 +56,7 @@ from .store import Store
 
 PORT = 8765
 MAX_POST = 300_000     # bytes: a question plus an attached text file
+MAX_PICTURE = 40_000_000  # bytes: an edited screenshot being saved (12-10)
 DRAIN_MAX = 5_000_000  # bytes: a too-large body up to this size is read and thrown away first
 PAGE = Path(__file__).with_name("web") / "index.html"
 THEMES = ("system", "light", "dark")
@@ -1835,12 +1837,52 @@ class Api:
         data = path.read_bytes()
         return decrypt_bytes(self.store.key, data) if path.suffix == ".enc" else data
 
+    _words_cache: dict = {}
+
+    def capture_words(self, cid: int) -> dict:
+        """12-10: the words in a screenshot and where they are, to select and copy a bit of it
+        (read again from the picture with Windows' OCR: the recorder keeps only the text)."""
+        if cid in self._words_cache:
+            return self._words_cache[cid]
+        data = self.image(cid)
+        if data is None:
+            return {"error": "no_picture", "lines": []}
+        try:
+            from PIL import Image
+            pic = Image.open(io.BytesIO(data)).convert("RGB")
+            ocr = getattr(self, "_ocr", None)
+            if ocr is None:
+                from .ocr import MultiOcr
+                ocr = self._ocr = MultiOcr()
+            lines = ocr.best_words(pic)
+        except Exception as e:                              # noqa: BLE001 (no OCR here: the page says so)
+            print(f"[words] {e}")
+            return {"error": "no_ocr", "lines": []}
+        out = {"w": pic.width, "h": pic.height,
+               "lines": [[{"t": t, "x": round(x, 1), "y": round(y, 1), "w": round(w, 1), "h": round(h, 1)} for t, (x, y, w, h) in line]
+                         for line in lines if line]}
+        if len(self._words_cache) > 40:
+            self._words_cache.clear()
+        self._words_cache[cid] = out
+        return out
+
     def save_capture(self, body: dict) -> dict:
         """Right-click > Save as picture (12-09): a normal .jpg in Downloads (decrypted: the
         user asked for a copy to share), then shown in File Explorer."""
+        import base64
         import re
         cid = int(body.get("id"))
-        data = self.image(cid)
+        ext, edited = ".jpg", False
+        if body.get("png"):                                 # 12-10: the edited picture (marks, turned)
+            raw = str(body["png"]).split(",", 1)[-1]
+            data = base64.b64decode(raw, validate=True)
+            if data[:8] == b"\x89PNG\r\n\x1a\n":
+                ext = ".png"
+            elif data[:3] != b"\xff\xd8\xff":
+                raise ValueError("not a picture")
+            edited = True
+        else:
+            data = self.image(cid)
         if data is None:
             return {"error": "no_picture"}
         c = self.capture(cid) or {}
@@ -1850,9 +1892,10 @@ class Api:
         if not folder.is_dir():
             folder = Path(self.data_dir) / "exports"
             folder.mkdir(parents=True, exist_ok=True)
-        path, n = folder / f"{' '.join(name.split())}.jpg", 2
+        base = " ".join(name.split()) + (" edited" if edited else "")
+        path, n = folder / f"{base}{ext}", 2
         while path.exists():
-            path, n = folder / f"{' '.join(name.split())} ({n}).jpg", n + 1
+            path, n = folder / f"{base} ({n}){ext}", n + 1
         path.write_bytes(data)
         if sys.platform == "win32":
             import subprocess
@@ -2736,7 +2779,7 @@ def make_handler(api: Api, token: str, port: int):
             if not self._allowed(parse_qs(url.query)):
                 return
             n = int(self.headers.get("Content-Length") or 0)
-            if n > MAX_POST:
+            if n > (MAX_PICTURE if url.path == "/api/capture/save" else MAX_POST):
                 self.close_connection = True
                 if n <= DRAIN_MAX:     # read it first, or Windows resets the connection before
                     left = n           # the sender gets to read our "too large" answer
@@ -2921,6 +2964,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.search(qs.get("q", [""])[0]))
                 if url.path == "/api/capture/near":
                     return self._json(api.capture_near(float(qs.get("ts", ["0"])[0])))
+                if url.path == "/api/capture/words":
+                    return self._json(api.capture_words(int(qs.get("id", ["0"])[0])))
                 if url.path.startswith("/api/capture/"):
                     c = api.capture(int(url.path.rsplit("/", 1)[1]))
                     return self._json(c) if c else self._json({"error": "not found"}, 404)
