@@ -189,7 +189,8 @@ Reply with ONLY a JSON object, no other text:
  "activities": [{"i": <index from the input>, "label": "a short human name for it",
                  "what": "one sentence on what was done, concrete (names, numbers)"}],
  "open_loops": [{"text": "a clear, short to-do in your own words", "who": "to / from whom",
-                 "quote": "the line on the screen it came from", "screen_id": <id>}]}
+                 "quote": "the line on the screen it came from", "screen_id": <id>,
+                 "by_when": "YYYY-MM-DD or YYYY-MM-DD HH:MM, or \"\""}]}
 Rules: use only the given facts, never invent. Merge nothing, skip nothing important.
 open_loops: ONLY explicit promises the user made or clear requests still waiting, taken
 from promise_candidates; none is fine. The same promise seen several times (also with small
@@ -199,6 +200,8 @@ app or AI assistant (not Claude, ChatGPT, WeChat, Outlook, Chrome...): "" if not
 be done as a short, clean to-do (at most ~60 characters), keeping the names, numbers and
 dates, fixing misread characters: e.g. "Send the packing list to Lily after shipping".
 "quote" is the original line, as seen (shortened if long).
+"by_when": only if the promise itself names when ("tomorrow", "by Friday 3pm", "下周一前"):
+that date (and time), counted from the day of these facts, {day}. Otherwise "".
 Write in {lang}."""
 
 
@@ -233,6 +236,11 @@ def _ask_json(provider, system: str, payload: str) -> dict:
                                     f"That wasn't valid JSON ({e}). Reply again with ONLY the JSON object."}]}]
 
 
+def _by_when(v) -> dict | None:
+    m = re.fullmatch(r"\s*(\d{4}-\d{2}-\d{2})(?:[ T](\d{1,2}:\d{2}))?\s*", str(v or ""))
+    return _suggest({"due": m[1], "time": m[2] or ""}) if m else None
+
+
 def summarize(store, provider, d: str, lang: str = "Simplified Chinese") -> dict:
     """Ask the AI once and save the result for that day. Returns the saved part.
     The database is used only before and after the AI call (store.lock, if any, is
@@ -244,13 +252,14 @@ def summarize(store, provider, d: str, lang: str = "Simplified Chinese") -> dict
         if not f["activities"]:
             return {"summary": "", "activities": [], "open_loops": [], "made_at": time.time()}
         payload = digest(store, f, promise_lines(store, d))
-    out = _ask_json(provider, SYSTEM.replace("{lang}", lang), payload)
+    out = _ask_json(provider, SYSTEM.replace("{lang}", lang).replace("{day}", d), payload)
     keep = {"summary": str(out.get("summary", ""))[:800],
             "activities": [{"i": int(a.get("i", -1)), "label": str(a.get("label", ""))[:80],
                             "what": str(a.get("what", ""))[:300]}
                            for a in out.get("activities", []) if isinstance(a, dict)],
             "open_loops": _dedupe([{"text": str(o.get("text", ""))[:200], "who": _who(o.get("who", "")),
-                                    "quote": str(o.get("quote", ""))[:300], "screen_id": o.get("screen_id")}
+                                    "quote": str(o.get("quote", ""))[:300], "screen_id": o.get("screen_id"),
+                                    "suggest": _by_when(o.get("by_when"))}
                                    for o in out.get("open_loops", []) if isinstance(o, dict)])[:6],
             "made_at": time.time(), "screens_then": f["screens"],
             "model": getattr(provider, "model", ""), "sent_chars": len(payload)}
@@ -332,7 +341,26 @@ def _clean(o: dict) -> dict:
 # ---- 12-10: like iPhone Reminders: notes, a date (and time), priority, flag, a list, tags,
 # subtasks, repeat, a link, and your own order ----------------------------------------------
 REPEATS = ("", "daily", "weekdays", "weekly", "biweekly", "monthly", "yearly")
-DETAILS = ("notes", "due", "time", "priority", "flag", "list", "tags", "subtasks", "repeat", "url")
+DETAILS = ("notes", "due", "time", "priority", "flag", "list", "tags", "subtasks", "repeat", "url", "when", "suggest")
+WHEN_KINDS = ("app", "site", "text")     # 12-10: "remind me when I open… / visit… / see… on screen"
+
+
+def _when(w) -> dict | None:
+    if not isinstance(w, dict) or w.get("kind") not in WHEN_KINDS:
+        return None
+    v = str(w.get("value") or "").strip()[:80]
+    if w["kind"] == "site":
+        v = re.sub(r"^[a-z]+://", "", v.lower()).split("/")[0].removeprefix("www.")
+    if len(v) < 2:
+        return None
+    return {"kind": w["kind"], "value": v}
+
+
+def _suggest(sg) -> dict | None:
+    """The AI's guess of when a promise is due ("tomorrow 3pm" → that date): only offered."""
+    if not isinstance(sg, dict) or not _date(sg.get("due")):
+        return None
+    return {"due": _date(sg["due"]), "time": _hm(sg.get("time"))}
 
 
 def _date(v) -> str:
@@ -368,6 +396,7 @@ def _details(o: dict) -> dict:
             "priority": pri, "flag": bool(o.get("flag")), "list": str(o.get("list") or "")[:16], "tags": tags[:10],
             "subtasks": subs, "repeat": o.get("repeat") if o.get("repeat") in REPEATS and due else "",
             "url": url if re.match(r"https?://", url, re.I) else "",
+            "when": _when(o.get("when")), "suggest": None if due else _suggest(o.get("suggest")),
             "order": float(order) if isinstance(order, (int, float)) and not isinstance(order, bool) else None}
 
 
@@ -485,6 +514,94 @@ def due_now(store, now: float | None = None) -> list[dict]:
     return out
 
 
+# ---- "remind me when…" (12-10): checked against what was just recorded, on this computer, free.
+# So it never nags: it comes when the thing STARTS (not again while it goes on), at most once a
+# day per to-do, and after 3 in a row that you let pass, it goes quiet (🔕) until you touch it.
+WHEN_STATE = "todo_when"          # {"day/id": {"active", "day", "fires", "muted"}}
+WHEN_CURSOR = "todo_when_cursor"  # the last capture / visit already looked at
+WHEN_MAX_FIRES = 3
+
+
+def _when_states(store) -> dict:
+    try:
+        return json.loads(store.get_meta(WHEN_STATE) or "{}")
+    except ValueError:
+        return {}
+
+
+def when_reset(store, key: str) -> None:
+    """You did something with the to-do (ticked, edited, moved it…): it may remind you again."""
+    st = _when_states(store)
+    if st.pop(key, None) is not None:
+        store.set_meta(WHEN_STATE, json.dumps(st))
+
+
+def _seen_since(store) -> tuple[list[tuple], list[str], bool]:
+    """What was recorded since the last look: (app, title, screen text) per screenshot, and
+    the sites visited. The first time: nothing (it starts from now, no flood of old matches)."""
+    cur = json.loads(store.get_meta(WHEN_CURSOR) or "null")
+    top_c = store.conn.execute("SELECT COALESCE(MAX(id), 0) FROM captures").fetchone()[0]
+    top_v = store.conn.execute("SELECT COALESCE(MAX(id), 0) FROM web_visits").fetchone()[0]
+    store.set_meta(WHEN_CURSOR, json.dumps([top_c, top_v]))
+    if not cur or top_c < cur[0] or top_v < cur[1]:     # first look, or the memory was deleted / restored
+        return [], [], False
+    rows = store.conn.execute("SELECT id, app, window_title FROM captures WHERE id > ? AND id <= ? ORDER BY id DESC LIMIT 200",
+                              (cur[0], top_c)).fetchall()
+    shots = []
+    for cid, app, title in rows:
+        text = " ".join(t for (t,) in store.conn.execute(
+            "SELECT l.text FROM capture_lines cl JOIN lines l ON l.id = cl.line_id WHERE cl.capture_id = ?", (cid,)))
+        shots.append((app or "", title or "", text))
+    sites = [d for (d,) in store.conn.execute("SELECT DISTINCT domain FROM web_visits WHERE id > ? AND id <= ?",
+                                              (cur[1], top_v)) if d]
+    return shots, sites, bool(rows) or bool(sites)
+
+
+def when_skip(store) -> None:
+    _seen_since(store)
+
+
+def _matches(w: dict, shots: list[tuple], sites: list[str]) -> bool:
+    v = w["value"].casefold()
+    if w["kind"] == "app":
+        return any(v in a.casefold() for a, _, _ in shots)
+    if w["kind"] == "site":
+        return any(s.lower().removeprefix("www.") == v or s.lower().endswith("." + v) for s in sites) \
+            or any(v in t.casefold() for _, t, _ in shots)
+    return any(v in t.casefold() or v in x.casefold() for _, t, x in shots)
+
+
+def when_check(store, now: float | None = None) -> list[dict]:
+    """The to-dos whose "when…" just happened. Call it every half minute or so."""
+    now = now or time.time()
+    shots, sites, anything = _seen_since(store)
+    if not anything:
+        return []
+    today = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
+    states, out, live = _when_states(store), [], set()
+    for d in _days_with_loops(store):
+        for o in loops(store, d):
+            if o["status"] != "open" or not o["when"]:
+                continue
+            k = f"{d}/{o['id']}"
+            live.add(k)
+            st = states.setdefault(k, {"active": False, "day": "", "fires": 0, "muted": False})
+            hit = _matches(o["when"], shots, sites)
+            if hit and not st["active"] and not st["muted"] and st["day"] != today:
+                if st["fires"] >= WHEN_MAX_FIRES:
+                    st["muted"] = True
+                else:
+                    st.update(day=today, fires=st["fires"] + 1)
+                    out.append({**o, "day": d})
+            st["active"] = hit
+    store.set_meta(WHEN_STATE, json.dumps({k: v for k, v in states.items() if k in live}))
+    return out
+
+
+def when_muted(store) -> set[str]:
+    return {k for k, v in _when_states(store).items() if v.get("muted")}
+
+
 def loops(store, d: str) -> list[dict]:
     """A day's "not wrapped up yet" list. Once saved (edited, ticked, checked), the saved
     list is used, and kept when the AI rewrites the summary; before that, the AI's guesses
@@ -495,7 +612,7 @@ def loops(store, d: str) -> list[dict]:
     day0 = day_bounds(d)[0]
     return [_clean({"id": f"ai{k}-{d}", "who": o.get("who", ""), "text": o.get("text", ""),
                     "quote": o.get("quote", ""), "tidy": bool(o.get("quote")),
-                    "screen_id": o.get("screen_id"), "by": "ai", "added": day0})
+                    "screen_id": o.get("screen_id"), "by": "ai", "added": day0, "suggest": o.get("suggest")})
             for k, o in enumerate((saved(store, d) or {}).get("open_loops", []))]
 
 
@@ -556,6 +673,9 @@ def all_loops(store, now: float | None = None, days_back: int = 60, ai: bool = T
             continue
         kept.append(o)
     out["open"] = sorted(kept, key=lambda o: (o["day"], o["added"]), reverse=True)
+    muted = when_muted(store)
+    for o in out["open"]:
+        o["when_muted"] = f"{o['day']}/{o['id']}" in muted
     out["done"].sort(key=lambda o: o["done_at"] or 0, reverse=True)
     out["archived"].sort(key=lambda o: o["done_at"] or 0, reverse=True)
     out["archived"] = out["archived"][:300]
@@ -597,6 +717,7 @@ def update_loop(store, d: str, item_id: str, action: str, who: str = "", text: s
     for o in items:
         if o["id"] != item_id:
             continue
+        when_reset(store, f"{d}/{item_id}")
         if action == "done":
             o.update(status="done", done_at=now, done_by="you", archived=False)
             if o["repeat"] and o["due"]:       # a repeating one: the next time comes in its place

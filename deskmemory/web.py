@@ -2269,6 +2269,16 @@ class Api:
             diary.edit_lists(self.store, str(body.get("op", "")), body)
         return self.loops()
 
+    def todo_when_choices(self) -> dict:
+        """For "remind me when I open… / visit…": the programs and sites you use most (30 days)."""
+        since = time.time() - 30 * 86400
+        with self.store.lock:
+            apps = [a for (a,) in self.store.conn.execute(
+                "SELECT app FROM captures WHERE ts >= ? AND app != '' GROUP BY LOWER(app) ORDER BY COUNT(*) DESC LIMIT 30", (since,))]
+            sites = [d for (d,) in self.store.conn.execute(
+                "SELECT domain FROM web_visits WHERE ts >= ? AND domain != '' GROUP BY domain ORDER BY COUNT(*) DESC LIMIT 30", (since,))]
+        return {"apps": [a for a in apps if not own_window(a, "")][:24], "sites": sites[:24]}
+
     def todo_order(self, body: dict) -> dict:
         from . import diary
         keys = body.get("keys")
@@ -2668,6 +2678,8 @@ def make_handler(api: Api, token: str, port: int):
                         qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0]))
                 if url.path == "/api/loops":
                     return self._json(api.loops())
+                if url.path == "/api/loops/when":
+                    return self._json(api.todo_when_choices())
                 if url.path == "/api/files":
                     return self._json(api.files_day(qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0]))
                 if url.path == "/api/downloads":

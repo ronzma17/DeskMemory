@@ -219,13 +219,58 @@ STOPPED = {
 
 
 REMIND_SEC = 30
+MEETING_WORDS = ("zoom meeting", "zoom 会议", "zoom 會議", "meeting | microsoft teams", "会议 | microsoft teams", "google meet", "腾讯会议", "webex")
+
+
+def busy_now() -> bool:
+    """Don't pop up over a full-screen window (slides, a video, a game) or a meeting."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes as w
+        u = ctypes.windll.user32
+        h = u.GetForegroundWindow()
+        if not h:
+            return False
+        buf = ctypes.create_unicode_buffer(256)
+        u.GetWindowTextW(h, buf, 256)
+        if any(x in buf.value.lower() for x in MEETING_WORDS):
+            return True
+        u.GetClassNameW(h, buf, 256)
+        if buf.value in ("Progman", "WorkerW", "Shell_TrayWnd"):
+            return False
+
+        class MI(ctypes.Structure):
+            _fields_ = [("cbSize", w.DWORD), ("rcMonitor", w.RECT), ("rcWork", w.RECT), ("dwFlags", w.DWORD)]
+        r, mi = w.RECT(), MI()
+        mi.cbSize = ctypes.sizeof(MI)
+        u.GetWindowRect(h, ctypes.byref(r))
+        u.GetMonitorInfoW(u.MonitorFromWindow(h, 2), ctypes.byref(mi))
+        m = mi.rcMonitor
+        return (r.left, r.top, r.right, r.bottom) == (m.left, m.top, m.right, m.bottom)
+    except Exception:
+        return False
 REMIND = {"en": ("Reminder", "{0} more"), "zh-Hans": ("提醒事项", "还有 {0} 项"), "zh-Hant": ("提醒事項", "還有 {0} 項")}
+
+
+WHEN_SAY = {"en": {"app": "Opened {0}", "site": "On {0}", "text": "“{0}” on screen"},
+            "zh-Hans": {"app": "打开了 {0}", "site": "正在 {0}", "text": "屏幕上出现「{0}」"},
+            "zh-Hant": {"app": "開啟了 {0}", "site": "正在 {0}", "text": "螢幕上出現「{0}」"}}
 
 
 def remind_text(due: list[dict], lang: str) -> tuple[str, str]:
     """(message, title) for the corner notice: the first one or two, then "+ n more"."""
     title, more = REMIND.get(lang, REMIND["en"])
-    lines = [("‼ " if o.get("priority", 0) >= 3 else "") + (f"{o['who']} · " if o.get("who") else "") + o["text"]
+    say = WHEN_SAY.get(lang, WHEN_SAY["en"])
+
+    def why(o: dict) -> str:
+        w = o.get("when") if o.get("when_hit") else None
+        if not w:
+            return ""
+        v = w["value"][:-4] if w["kind"] == "app" and w["value"].lower().endswith(".exe") else w["value"]
+        return say[w["kind"]].format(v) + ": "
+    lines = [why(o) + ("‼ " if o.get("priority", 0) >= 3 else "") + (f"{o['who']} · " if o.get("who") else "") + o["text"]
              for o in due[:2]]
     if len(due) > 2:
         lines.append(more.format(len(due) - 2))
@@ -490,8 +535,14 @@ def run_tray(cfg: Config, login: bool = False) -> int:
             try:
                 if st is None:
                     st = Store(cfg.db_path, threads=True)
+                if busy_now():           # a presentation, a full-screen video, a meeting: later
+                    continue
                 with st.lock:
                     due = diary.due_now(st)
+                    if not control.paused.is_set() and not safe_now():    # "when…": only from what's being recorded
+                        due += [{**o, "when_hit": True} for o in diary.when_check(st)]
+                    else:
+                        diary.when_skip(st)      # what safe mode recorded isn't looked at later
                 if due:
                     icon.notify(*remind_text(due, load_settings(cfg.data_dir).ui_lang))
             except Exception as e:      # never let a reminder stop the tray

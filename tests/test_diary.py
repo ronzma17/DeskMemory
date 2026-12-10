@@ -364,3 +364,70 @@ def test_corner_reminder_text():
     from deskmemory.tray import remind_text
     due = [{"text": "pay rent", "who": "", "priority": 3}, {"text": "send quote", "who": "Dana"}, {"text": "c"}]
     assert remind_text(due, "zh-Hans") == ("‼ pay rent\nDana · send quote\n还有 1 项", "⏰ 提醒事项")
+
+
+def _shot(s, app, title, text, ts=None):
+    with s.conn:
+        cid = s.conn.execute("INSERT INTO captures (ts, image_path, dhash, app, window_title) VALUES (?, '', '', ?, ?)",
+                             (ts or time.time(), app, title)).lastrowid
+        lid = s.conn.execute("INSERT INTO lines (h, text) VALUES (?, ?)", (hash(text) & 0xFFFFFFF, text)).lastrowid
+        s.conn.execute("INSERT INTO capture_lines (line_id, capture_id) VALUES (?, ?)", (lid, cid))
+
+
+def test_remind_me_when_never_nags(tmp_path):
+    """12-10: "remind me when…": when it starts, once a day, quiet after 3 let pass."""
+    s = Store(tmp_path / "t.db", KEY)
+    d = "2026-12-10"
+    app_ = diary.update_loop(s, d, "", "add", "", "send the quote", item={"when": {"kind": "app", "value": "outlook"}})["open"][0]
+    diary.update_loop(s, d, "", "add", "", "ask about payment", item={"when": {"kind": "text", "value": "Dana"}})
+    diary.update_loop(s, d, "", "add", "", "check the box", item={"when": {"kind": "site", "value": "https://www.Maersk.com/tracking"}})
+    assert [o["when"] for o in diary.all_loops(s)["open"] if o["text"] == "check the box"] == [{"kind": "site", "value": "maersk.com"}]
+    _shot(s, "OUTLOOK.EXE", "Inbox", "Dana: any news?")
+    assert diary.when_check(s) == []                       # the first look starts from now
+    day1 = datetime(2026, 12, 10, 10).timestamp()
+    _shot(s, "OUTLOOK.EXE", "Inbox", "Dana: any news?")
+    assert sorted(o["text"] for o in diary.when_check(s, day1)) == ["ask about payment", "send the quote"]
+    _shot(s, "OUTLOOK.EXE", "Inbox", "Dana again")
+    assert diary.when_check(s, day1 + 60) == []            # still going on: not again
+    _shot(s, "EXCEL.EXE", "Book1", "numbers")
+    assert diary.when_check(s, day1 + 120) == []           # stopped
+    _shot(s, "OUTLOOK.EXE", "Inbox", "")
+    assert diary.when_check(s, day1 + 180) == []           # started again, but the same day
+    with s.conn:
+        s.conn.execute("INSERT INTO web_visits (ts, browser, url, domain, search_text) VALUES (?, 'chrome', 'https://x', 'track.maersk.com', '')", (day1,))
+    assert [o["text"] for o in diary.when_check(s, day1 + 200)] == ["check the box"]
+    # next days: let pass twice more, then it goes quiet
+    for n in (1, 2, 3):
+        _shot(s, "EXCEL.EXE", "Book1", "")
+        diary.when_check(s, day1 + n * 86400 - 60)
+        _shot(s, "OUTLOOK.EXE", "Inbox", "")
+        got = [o["text"] for o in diary.when_check(s, day1 + n * 86400)]
+        assert got == (["send the quote"] if n < 3 else [])
+    assert [o["when_muted"] for o in diary.all_loops(s)["open"] if o["text"] == "send the quote"] == [True]
+    diary.update_loop(s, d, app_["id"], "set", item={"when": app_["when"]})            # "turn it back on"
+    assert [o["when_muted"] for o in diary.all_loops(s)["open"] if o["text"] == "send the quote"] == [False]
+
+
+def test_ai_suggests_a_date_but_does_not_set_it(tmp_path):
+    s = day(tmp_path)
+    ai = FakeAI(json.dumps({"summary": "x", "activities": [], "open_loops": [
+        {"text": "send quote", "who": "Wang", "screen_id": 11, "by_when": "2026-11-26 15:00"},
+        {"text": "call back", "who": "", "by_when": "soon"}]}))
+    systems = []
+    step = ai.step
+    ai.step = lambda system, *a, **k: (systems.append(system), step(system, *a, **k))[1]
+    diary.summarize(s, ai, "2026-11-25")
+    assert "counted from the day of these facts, 2026-11-25" in systems[0]
+    by = {o["text"]: o for o in diary.loops(s, "2026-11-25")}
+    assert by["send quote"]["suggest"] == {"due": "2026-11-26", "time": "15:00"} and by["send quote"]["due"] == ""
+    assert by["call back"]["suggest"] is None
+    o = by["send quote"]
+    r = diary.update_loop(s, "2026-11-25", o["id"], "set", item={"due": "2026-11-26", "time": "15:00", "suggest": None})
+    x = [i for i in r["open"] if i["text"] == "send quote"][0]
+    assert (x["due"], x["time"], x["suggest"]) == ("2026-11-26", "15:00", None)
+
+
+def test_corner_text_says_why():
+    from deskmemory.tray import remind_text
+    o = {"text": "send the quote", "when": {"kind": "app", "value": "OUTLOOK.EXE"}, "when_hit": True}
+    assert remind_text([o], "en")[0] == "Opened OUTLOOK: send the quote"
