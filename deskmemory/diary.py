@@ -325,7 +325,164 @@ def _clean(o: dict) -> dict:
                          "screen_id": ev.get("screen_id") if isinstance(ev.get("screen_id"), int) else None}
             if ev else None,
             "archived": bool(o.get("archived")), "no_auto": bool(o.get("no_auto")),
-            "added": o.get("added") if isinstance(o.get("added"), (int, float)) else time.time()}
+            "added": o.get("added") if isinstance(o.get("added"), (int, float)) else time.time(),
+            **_details(o)}
+
+
+# ---- 12-10: like iPhone Reminders: notes, a date (and time), priority, flag, a list, tags,
+# subtasks, repeat, a link, and your own order ----------------------------------------------
+REPEATS = ("", "daily", "weekdays", "weekly", "biweekly", "monthly", "yearly")
+DETAILS = ("notes", "due", "time", "priority", "flag", "list", "tags", "subtasks", "repeat", "url")
+
+
+def _date(v) -> str:
+    v = str(v or "")
+    try:
+        return datetime.strptime(v, "%Y-%m-%d").strftime("%Y-%m-%d")
+    except ValueError:
+        return ""
+
+
+def _hm(v) -> str:
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", str(v or ""))
+    return f"{int(m[1]):02d}:{m[2]}" if m and int(m[1]) < 24 and int(m[2]) < 60 else ""
+
+
+def _details(o: dict) -> dict:
+    due = _date(o.get("due"))
+    try:
+        pri = max(0, min(3, int(o.get("priority") or 0)))
+    except (TypeError, ValueError):
+        pri = 0
+    tags: list[str] = []
+    for x in o.get("tags") if isinstance(o.get("tags"), list) else []:
+        x = str(x).strip().lstrip("#").strip()[:30]
+        if x and x.lower() not in (y.lower() for y in tags):
+            tags.append(x)
+    subs = [{"id": str(x.get("id") or _new_id())[:16], "text": str(x.get("text", "")).strip()[:200], "done": bool(x.get("done"))}
+            for x in (o.get("subtasks") if isinstance(o.get("subtasks"), list) else [])
+            if isinstance(x, dict) and str(x.get("text", "")).strip()][:30]
+    url = str(o.get("url") or "").strip()[:500]
+    order = o.get("order")
+    return {"notes": str(o.get("notes") or "").strip()[:2000], "due": due, "time": _hm(o.get("time")) if due else "",
+            "priority": pri, "flag": bool(o.get("flag")), "list": str(o.get("list") or "")[:16], "tags": tags[:10],
+            "subtasks": subs, "repeat": o.get("repeat") if o.get("repeat") in REPEATS and due else "",
+            "url": url if re.match(r"https?://", url, re.I) else "",
+            "order": float(order) if isinstance(order, (int, float)) and not isinstance(order, bool) else None}
+
+
+def next_due(due: str, repeat: str) -> str:
+    """The next date of a repeating to-do (from its own date, like Reminders)."""
+    from datetime import timedelta
+    d = datetime.strptime(due, "%Y-%m-%d")
+    if repeat == "daily":
+        d += timedelta(days=1)
+    elif repeat == "weekdays":
+        d += timedelta(days=1)
+        while d.weekday() >= 5:
+            d += timedelta(days=1)
+    elif repeat in ("weekly", "biweekly"):
+        d += timedelta(days=7 if repeat == "weekly" else 14)
+    elif repeat == "monthly":
+        import calendar
+        y, m = (d.year + 1, 1) if d.month == 12 else (d.year, d.month + 1)
+        d = d.replace(year=y, month=m, day=min(d.day, calendar.monthrange(y, m)[1]))
+    elif repeat == "yearly":
+        d = d.replace(year=d.year + 1, day=28) if (d.month, d.day) == (2, 29) else d.replace(year=d.year + 1)
+    return d.strftime("%Y-%m-%d")
+
+
+LISTS = "todo_lists"     # [{id, name, color, icon}]; "" = the built-in list (Reminders)
+LIST_COLORS = ("#FF3B30", "#FF9500", "#F5B800", "#34C759", "#30B0C7", "#007AFF", "#5856D6", "#AF52DE", "#FF2D55", "#A2845E", "#8E8E93")
+
+
+def get_lists(store) -> list[dict]:
+    try:
+        raw = json.loads(store.get_meta(LISTS) or "[]")
+    except ValueError:
+        raw = []
+    return [{"id": str(x.get("id"))[:16], "name": str(x.get("name", "")).strip()[:60] or "?",
+             "color": x.get("color") if x.get("color") in LIST_COLORS else LIST_COLORS[5],
+             "icon": str(x.get("icon") or "")[:4]} for x in raw if isinstance(x, dict) and x.get("id")]
+
+
+def edit_lists(store, op: str, body: dict) -> list[dict]:
+    """add / edit / delete / order. Deleting a list deletes the to-dos in it (as Reminders does;
+    the page asks first)."""
+    lists = get_lists(store)
+    lid = str(body.get("id", ""))
+    if op == "add":
+        name = str(body.get("name", "")).strip()
+        if not name:
+            raise ValueError("empty")
+        lists.append({"id": _new_id(), "name": name, "color": body.get("color"), "icon": body.get("icon")})
+    elif op == "edit":
+        for x in lists:
+            if x["id"] == lid:
+                if str(body.get("name", "")).strip():
+                    x["name"] = str(body["name"]).strip()
+                for k in ("color", "icon"):
+                    if k in body:
+                        x[k] = body[k]
+                break
+        else:
+            raise KeyError(lid)
+    elif op == "delete":
+        lists = [x for x in lists if x["id"] != lid]
+        for d in _days_with_loops(store):
+            items = loops(store, d)
+            gone = [o for o in items if o["list"] == lid]
+            if gone and lid:
+                for o in gone:
+                    if o["by"] == "ai":
+                        _forget(store, o["text"])
+                set_loops(store, d, [o for o in items if o["list"] != lid])
+    elif op == "order":
+        want = [str(x) for x in body.get("ids", [])]
+        lists.sort(key=lambda x: want.index(x["id"]) if x["id"] in want else len(want))
+    else:
+        raise ValueError(f"unknown op {op}")
+    store.set_meta(LISTS, json.dumps(lists[:100], ensure_ascii=False))
+    return get_lists(store)
+
+
+def reorder(store, keys: list) -> None:
+    """Your own order (drag and drop): keys are "day/id", top first."""
+    by_day: dict[str, dict[str, int]] = {}
+    for i, k in enumerate(keys[:2000]):
+        d, _, item = str(k).partition("/")
+        by_day.setdefault(d, {})[item] = i
+    for d, pos in by_day.items():
+        if not _date(d):
+            continue
+        items = loops(store, d)
+        for o in items:
+            if o["id"] in pos:
+                o["order"] = float(pos[o["id"]])
+        set_loops(store, d, items)
+
+
+ALERTED = "todo_alerted"
+
+
+def due_now(store, now: float | None = None) -> list[dict]:
+    """Open to-dos whose time has come and that haven't popped up yet (the tray shows them).
+    A date without a time comes at 9:00, as in Reminders. Older than a day: left alone."""
+    now = now or time.time()
+    seen = json.loads(store.get_meta(ALERTED) or "[]")
+    out = []
+    for d in _days_with_loops(store):
+        for o in loops(store, d):
+            if o["status"] != "open" or not o["due"]:
+                continue
+            at = datetime.strptime(f"{o['due']} {o['time'] or '09:00'}", "%Y-%m-%d %H:%M").timestamp()
+            k = f"{d}/{o['id']}@{o['due']} {o['time']}"
+            if at <= now < at + 86400 and k not in seen:
+                out.append({**o, "day": d})
+                seen.append(k)
+    if out:
+        store.set_meta(ALERTED, json.dumps(seen[-500:]))
+    return out
 
 
 def loops(store, d: str) -> list[dict]:
@@ -344,7 +501,7 @@ def loops(store, d: str) -> list[dict]:
 
 def set_loops(store, d: str, items: list) -> list[dict]:
     datetime.strptime(d, "%Y-%m-%d")                     # a real day, or ValueError
-    clean = [_clean(o) for o in items[:50] if isinstance(o, dict) and str(o.get("text", "")).strip()]
+    clean = [_clean(o) for o in items[:500] if isinstance(o, dict) and str(o.get("text", "")).strip()]
     store.set_meta(LOOPS + d, json.dumps(clean, ensure_ascii=False))
     return clean
 
@@ -375,11 +532,11 @@ def all_loops(store, now: float | None = None, days_back: int = 60, ai: bool = T
     since = datetime.fromtimestamp(now - days_back * 86400).strftime("%Y-%m-%d")
     out = {"open": [], "done": [], "archived": []}
     for d in _days_with_loops(store):
-        if d < since:
-            continue
         for o in loops(store, d):
             o["day"] = d
             if not ai and o["by"] == "ai" and o["status"] == "open":
+                continue
+            if o["status"] != "open" and d < since:      # 12-10: open ones never get too old
                 continue
             if o["status"] == "open":
                 out["open"].append(o)
@@ -391,15 +548,17 @@ def all_loops(store, now: float | None = None, days_back: int = 60, ai: bool = T
     # the same promise found on several days, or already done: show it once (12-08).
     # Newest first, so the copy kept is the latest; one that is already done hides its twins.
     finished = out["done"] + out["archived"] + [{"text": x} for x in json.loads(store.get_meta(DISMISSED) or "[]")]
-    kept: list[dict] = []
+    # 12-10: only the AI's finds are folded together; two of your own with the same words
+    # ("call mum" on two days) are both real
+    kept: list[dict] = [o for o in out["open"] if o["by"] == "you"]
     for o in out["open"]:
-        if any(same_loop(o["text"], k["text"]) for k in kept + finished):
+        if o["by"] == "you" or any(same_loop(o["text"], k["text"]) for k in kept + finished):
             continue
         kept.append(o)
-    out["open"] = kept
+    out["open"] = sorted(kept, key=lambda o: (o["day"], o["added"]), reverse=True)
     out["done"].sort(key=lambda o: o["done_at"] or 0, reverse=True)
     out["archived"].sort(key=lambda o: o["done_at"] or 0, reverse=True)
-    out["archived"] = out["archived"][:50]
+    out["archived"] = out["archived"][:300]
     # 12-09: the ones you said "not a to-do" to, newest first, so a wrong click can be taken back
     out["ignored"] = list(reversed(json.loads(store.get_meta(DISMISSED) or "[]")))[:50]
     return out
@@ -431,7 +590,8 @@ def update_loop(store, d: str, item_id: str, action: str, who: str = "", text: s
     if action == "add":
         if not text.strip():
             raise ValueError("empty")
-        items.append(_clean({"who": who, "text": text, "by": "you", "added": now}))
+        extra = {k: v for k, v in (item or {}).items() if k in DETAILS}
+        items.append(_clean({**extra, "who": who, "text": text, "by": "you", "added": now}))
         set_loops(store, d, items)
         return all_loops(store)
     for o in items:
@@ -439,9 +599,25 @@ def update_loop(store, d: str, item_id: str, action: str, who: str = "", text: s
             continue
         if action == "done":
             o.update(status="done", done_at=now, done_by="you", archived=False)
+            if o["repeat"] and o["due"]:       # a repeating one: the next time comes in its place
+                nxt = {**o, "id": _new_id(), "status": "open", "done_at": None, "done_by": None, "evidence": None,
+                       "due": next_due(o["due"], o["repeat"]), "added": now,
+                       "subtasks": [{**x, "done": False} for x in o["subtasks"]]}
+                items.append(_clean(nxt))
+        elif action == "set":                   # 12-10: any of the details, from the ⓘ panel or the menu
+            f = {k: v for k, v in (item or {}).items() if k in DETAILS + ("who", "text")}
+            if "text" in f and not str(f["text"]).strip():
+                del f["text"]
+            if f.get("text") and f["text"] != o["text"]:
+                o["tidy"] = True
+            o.update(_clean({**o, **f}))
         elif action == "undo":      # wrong guess, or ticked by mistake: open again, and if
             if o["done_by"] == "auto":       # the automatic check got it wrong, let it be
                 o["no_auto"] = True
+            if o["repeat"] and o["due"] and o["status"] == "done":   # ticked by mistake: take back the next one
+                nd = next_due(o["due"], o["repeat"])
+                items = [x for x in items if not (x is not o and x["status"] == "open" and x["text"] == o["text"]
+                                                  and x["due"] == nd and x["repeat"] == o["repeat"])]
             o.update(status="open", done_at=None, done_by=None, evidence=None, archived=False)
         elif action == "archive":
             if o["status"] != "done":

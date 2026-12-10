@@ -303,3 +303,64 @@ def test_deleted_todo_never_comes_back(tmp_path):
     # the same sentence seen again the next day (OCR'd a bit differently): stays gone
     diary.set_loops(st, "2026-12-09", [{"id": "b1", "text": "到时我会圭新一下卡车价格名你", "by": "ai"}])
     assert diary.all_loops(st)["open"] == []
+
+
+def test_reminders_details_lists_repeat_order_and_alerts(tmp_path):
+    """12-10: like iPhone Reminders: details, lists, repeat, your own order, corner alerts."""
+    s = Store(tmp_path / "t.db", KEY)
+    d = "2026-12-10"
+    a = diary.update_loop(s, d, "", "add", "", "pay the rent",
+                          item={"due": "2026-12-10", "time": "9:05", "priority": 9, "flag": 1, "tags": ["#home", "Home", "money"],
+                                "repeat": "monthly", "url": "javascript:alert(1)", "subtasks": [{"text": "check bank"}, {"text": ""}],
+                                "status": "done", "by": "ai"})["open"][0]
+    assert (a["due"], a["time"], a["priority"], a["flag"], a["tags"], a["repeat"], a["url"], a["by"], a["status"]) == \
+        ("2026-12-10", "09:05", 3, True, ["home", "money"], "monthly", "", "you", "open")
+    assert [x["text"] for x in a["subtasks"]] == ["check bank"]
+    # a list; the item moves into it; deleting the list deletes it
+    lst = diary.edit_lists(s, "add", {"name": "Home", "color": "#34C759", "icon": "🏠"})[0]
+    o = diary.update_loop(s, d, a["id"], "set", item={"list": lst["id"], "text": "  ", "notes": "by transfer"})["open"][0]
+    assert o["list"] == lst["id"] and o["text"] == "pay the rent" and o["notes"] == "by transfer"
+    # repeat: done brings the next one; undo takes it back
+    r = diary.update_loop(s, d, a["id"], "done")
+    assert [(x["due"], x["status"]) for x in r["open"]] == [("2027-01-10", "open")] and r["done"][0]["due"] == "2026-12-10"
+    r = diary.update_loop(s, d, a["id"], "undo")
+    assert [x["due"] for x in r["open"]] == ["2026-12-10"]
+    # no date: no repeat, no time
+    b = diary.update_loop(s, d, "", "add", "", "call mum", item={"time": "10:00", "repeat": "daily"})["open"]
+    b = [x for x in b if x["text"] == "call mum"][0]
+    assert (b["due"], b["time"], b["repeat"]) == ("", "", "")
+    # two of your own with the same words both stay
+    diary.update_loop(s, "2026-12-09", "", "add", "", "call mum")
+    assert [x["text"] for x in diary.all_loops(s)["open"]].count("call mum") == 2
+    # your own order
+    keys = [f"{x['day']}/{x['id']}" for x in diary.all_loops(s)["open"]]
+    diary.reorder(s, list(reversed(keys)))
+    assert sorted((x["order"], f"{x['day']}/{x['id']}") for x in diary.all_loops(s)["open"]) == list(enumerate(reversed(keys)))
+    # the corner alert: once, at its time
+    at = datetime(2026, 12, 10, 9, 5).timestamp()
+    assert diary.due_now(s, at - 60) == []
+    assert [x["text"] for x in diary.due_now(s, at + 1)] == ["pay the rent"]
+    assert diary.due_now(s, at + 120) == []
+    diary.update_loop(s, d, a["id"], "set", item={"time": "11:00"})          # "remind me later": comes again
+    assert [x["text"] for x in diary.due_now(s, datetime(2026, 12, 10, 11, 0, 30).timestamp())] == ["pay the rent"]
+    diary.edit_lists(s, "delete", {"id": lst["id"]})
+    assert diary.get_lists(s) == [] and "pay the rent" not in [x["text"] for x in diary.all_loops(s)["open"]]
+
+
+def test_old_open_todos_never_disappear(tmp_path):
+    s = Store(tmp_path / "t.db", KEY)
+    diary.update_loop(s, "2025-01-02", "", "add", "", "renew passport")
+    assert [x["text"] for x in diary.all_loops(s)["open"]] == ["renew passport"]
+
+
+def test_next_due():
+    assert diary.next_due("2026-12-11", "weekdays") == "2026-12-14"
+    assert diary.next_due("2026-01-31", "monthly") == "2026-02-28"
+    assert diary.next_due("2028-02-29", "yearly") == "2029-02-28"
+    assert diary.next_due("2026-12-31", "daily") == "2027-01-01"
+
+
+def test_corner_reminder_text():
+    from deskmemory.tray import remind_text
+    due = [{"text": "pay rent", "who": "", "priority": 3}, {"text": "send quote", "who": "Dana"}, {"text": "c"}]
+    assert remind_text(due, "zh-Hans") == ("‼ pay rent\nDana · send quote\n还有 1 项", "⏰ 提醒事项")

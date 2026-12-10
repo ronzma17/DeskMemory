@@ -113,6 +113,11 @@ def merge(src, src_dir: Path, dst, dst_dir: Path, progress=None) -> dict:
                 mine[new] = v
                 counts["favorites"] += 1
         favs.save(dst, mine)
+    theirs_l = json.loads(meta.get(diary.LISTS) or "[]")          # 12-10: to-do lists
+    if theirs_l:
+        mine_l = json.loads(dst.get_meta(diary.LISTS) or "[]")
+        have = {x.get("id") for x in mine_l}
+        dst.set_meta(diary.LISTS, json.dumps(mine_l + [x for x in theirs_l if x.get("id") not in have], ensure_ascii=False))
     for key in (diary.DISMISSED, "pinned_chats"):
         a = json.loads(dst.get_meta(key) or "[]")
         b = json.loads(meta.get(key) or "[]")

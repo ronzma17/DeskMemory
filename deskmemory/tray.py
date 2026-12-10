@@ -218,6 +218,20 @@ STOPPED = {
 }
 
 
+REMIND_SEC = 30
+REMIND = {"en": ("Reminder", "{0} more"), "zh-Hans": ("提醒事项", "还有 {0} 项"), "zh-Hant": ("提醒事項", "還有 {0} 項")}
+
+
+def remind_text(due: list[dict], lang: str) -> tuple[str, str]:
+    """(message, title) for the corner notice: the first one or two, then "+ n more"."""
+    title, more = REMIND.get(lang, REMIND["en"])
+    lines = [("‼ " if o.get("priority", 0) >= 3 else "") + (f"{o['who']} · " if o.get("who") else "") + o["text"]
+             for o in due[:2]]
+    if len(due) > 2:
+        lines.append(more.format(len(due) - 2))
+    return "\n".join(lines)[:250], "⏰ " + title
+
+
 def stopped_box(data_dir: Path, reason: str) -> None:
     """A real Windows message box (not a tray balloon that fades in seconds): the user
     must not go on believing DeskMemory records when it doesn't."""
@@ -466,6 +480,24 @@ def run_tray(cfg: Config, login: bool = False) -> int:
 
     quiet = login or (is_store() and just_booted())
 
+    def reminders() -> None:
+        """12-10: a to-do with a date (and time) pops up in the corner when its time comes,
+        once (a new time, e.g. "remind me in 1 hour", pops up again)."""
+        from . import diary
+        from .store import Store
+        st = None
+        while not control.stop.wait(REMIND_SEC):
+            try:
+                if st is None:
+                    st = Store(cfg.db_path, threads=True)
+                with st.lock:
+                    due = diary.due_now(st)
+                if due:
+                    icon.notify(*remind_text(due, load_settings(cfg.data_dir).ui_lang))
+            except Exception as e:      # never let a reminder stop the tray
+                print(f"[tray] reminders: {e}")
+                st = None
+
     def setup(icon) -> None:
         icon.visible = True
         if show_event is not True:
@@ -476,6 +508,7 @@ def run_tray(cfg: Config, login: bool = False) -> int:
             if control.stop.is_set():
                 return
         worker.start()
+        threading.Thread(target=reminders, name="reminders", daemon=True).start()
         # started by you (double-click, Start menu): open the app too, not only a dot in
         # the tray. A second start just rings the doorbell (first_tray).
         if not quiet:

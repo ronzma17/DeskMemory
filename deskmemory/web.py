@@ -2258,7 +2258,25 @@ class Api:
             out["check_due"] = on and diary.check_due(self.store) and bool(out["open"])
         out["can_check"] = on and self._ai_ok()
         out["auto"] = on
+        with self.store.lock:
+            out["lists"] = diary.get_lists(self.store)
         return out
+
+    def todo_lists(self, body: dict) -> dict:
+        """12-10: your own lists (name, color, icon), like Reminders."""
+        from . import diary
+        with self.store.lock:
+            diary.edit_lists(self.store, str(body.get("op", "")), body)
+        return self.loops()
+
+    def todo_order(self, body: dict) -> dict:
+        from . import diary
+        keys = body.get("keys")
+        if not isinstance(keys, list):
+            raise ValueError("keys must be a list")
+        with self.store.lock:
+            diary.reorder(self.store, keys)
+        return self.loops()
 
     def update_loop(self, body: dict) -> dict:
         from . import diary
@@ -2560,6 +2578,10 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.set_loops(body))
                 if url.path == "/api/loops/update":
                     return self._json(api.update_loop(body))
+                if url.path == "/api/loops/lists":
+                    return self._json(api.todo_lists(body))
+                if url.path == "/api/loops/order":
+                    return self._json(api.todo_order(body))
                 if url.path == "/api/loops/check":
                     return self._json(api.check_loops())
                 if url.path == "/api/login":
