@@ -404,3 +404,27 @@ def test_send_an_error_from_the_window(data, monkeypatch):
     assert body["frames"][0] == "note: clicked Turn on" and "at x" in body["frames"]
     monkeypatch.setattr(api, "_relay_post", lambda path, body: {"error": "couldn't reach the server"})
     assert api.report_error({"detail": "x"}) == {"sent": False}
+
+
+def test_notes_on_anything_are_found_by_search_and_the_ai(data):
+    """12-10: a note on a screenshot, a stretch, a file or a site; search and the AI find it."""
+    from deskmemory import favs, notes
+    from deskmemory.ask import Asker
+    tmp_path, (a, b, c) = data
+    api = api_of(tmp_path)
+    with api.store.lock:
+        favs.set_fav(api.store, b, True, "old favorite note")           # from before notes existed
+    assert notes.get(api.store, f"shot:{b}") == "old favorite note"     # moved in once
+    api.notes_set({"kind": "shot", "id": a, "text": "Dana's final quote"})
+    api.notes_set({"kind": "file", "path": r"C:\Users\me\Docs\BL-123.pdf", "name": "BL-123.pdf", "text": "send to customs"})
+    api.notes_set({"kind": "site", "domain": "www.Maersk.com", "text": "tracking login is ronz"})
+    all_ = api.notes_all()["notes"]
+    assert set(all_) == {f"shot:{a}", f"shot:{b}", r"file:c:\users\me\docs\bl-123.pdf", "site:maersk.com"}
+    found = api.search("final quote")["notes"]
+    assert [n["key"] for n in found] == [f"shot:{a}"] and found[0]["ts"]
+    assert [n["kind"] for n in api.search("customs")["notes"]] == ["file"]
+    r = Asker(api.store, None)._run_tool("search_notes", {"query": "tracking"})
+    assert r["results"][0]["on"] == "site" and r["results"][0]["domain"] == "www.Maersk.com"
+    assert api.favs_list()["favs"][0]["note"] == "old favorite note"
+    api.notes_set({"kind": "shot", "id": a, "text": ""})                 # emptied: gone
+    assert f"shot:{a}" not in api.notes_all()["notes"]

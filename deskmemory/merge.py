@@ -113,6 +113,21 @@ def merge(src, src_dir: Path, dst, dst_dir: Path, progress=None) -> dict:
                 mine[new] = v
                 counts["favorites"] += 1
         favs.save(dst, mine)
+    from . import notes as notes_mod                       # 12-10: notes (a screenshot's: its new id)
+    try:
+        their_notes = json.loads(meta.get(notes_mod.KEY) or "{}")
+    except ValueError:
+        their_notes = {}
+    if their_notes:
+        mine_n = notes_mod.load(dst)
+        for k, v in their_notes.items():
+            if v.get("kind") == "shot":
+                new = ids.get(v.get("id"))
+                if not new:
+                    continue
+                k, v = f"shot:{new}", {**v, "id": new}
+            mine_n.setdefault(k, v)
+        notes_mod.save(dst, mine_n)
     their_items = json.loads(meta.get(favs.ITEMS) or "{}")          # 12-10: starred stretches and files
     if their_items:
         mine_i = favs.load_items(dst)

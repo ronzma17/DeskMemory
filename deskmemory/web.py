@@ -47,6 +47,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from . import notes as notes_mod
 from .config import Config
 from .crypto import decrypt_bytes
 from .selfscreen import own_window
@@ -1675,9 +1676,38 @@ class Api:
             hits = self.store.search(q, limit=50)
             web = self.store.search_web(q, limit=10)
             files = self.store.find_files(q, limit=5)
+            found = self._notes_alive(notes_mod.search(self.store, q))
         return {"q": q, "ms": round((time.perf_counter() - t0) * 1000, 1),
                 "hits": [hit_json(h) for h in hits], "web": [web_json(w) for w in web],
-                "files": [file_json(f) for f in files]}
+                "files": [file_json(f) for f in files], "notes": found}
+
+    def _notes_alive(self, found: list[dict]) -> list[dict]:
+        """Notes on screenshots that were deleted since: not shown (call with the lock held)."""
+        out = []
+        for n in found:
+            if n["kind"] == "shot":
+                row = self.store.conn.execute("SELECT ts, app, window_title, image_path FROM captures WHERE id = ?", (n.get("id"),)).fetchone()
+                if not row:
+                    continue
+                n = {**n, "ts": row[0], "app": row[1], "title": row[2], "image": _kind(row[3])}
+            elif n["kind"] == "sess":
+                row = self.store.conn.execute("SELECT id FROM captures WHERE ts BETWEEN ? AND ? ORDER BY ts LIMIT 1",
+                                              (n.get("start", 0), n.get("end", 0))).fetchone()
+                if not row:
+                    continue
+                n = {**n, "id": row[0]}
+            out.append(n)
+        return out
+
+    def notes_all(self) -> dict:
+        with self.store.lock:
+            return {"notes": notes_mod.load(self.store)}
+
+    def notes_set(self, body: dict) -> dict:
+        kind = str(body.get("kind", ""))
+        with self.store.lock:
+            notes_mod.set_note(self.store, kind, body, str(body.get("text", "")))
+        return self.notes_all()
 
     def capture(self, cid: int) -> dict | None:
         with self.store.lock:
@@ -2260,8 +2290,10 @@ class Api:
             alive = {r[0] for r in rows}
             if alive != set(f):                         # deleted since: drop them from the list
                 favs.save(self.store, {k: v for k, v in f.items() if k in alive})
+        with self.store.lock:
+            nts = notes_mod.load(self.store)
         items = [{"id": cid, "ts": ts, "app": app, "title": title, "image": bool(img),
-                  "at": f[cid].get("at"), "note": f[cid].get("note", "")} for cid, ts, app, title, img in rows]
+                  "at": f[cid].get("at"), "note": (nts.get(f"shot:{cid}") or {}).get("text", "")} for cid, ts, app, title, img in rows]
         items.sort(key=lambda x: -(x["at"] or 0))
         return {"favs": items, "items": self._fav_items()}
 
@@ -2286,13 +2318,19 @@ class Api:
                     out.append({**v, "key": k, "gone": sys.platform == "win32" and not os.path.exists(v["path"])})
             if dead:
                 favs.save_items(self.store, {k: v for k, v in its.items() if k not in dead})
+        nts = notes_mod.load(self.store) if out else {}
+        for x in out:
+            x["note"] = (nts.get(x["key"]) or {}).get("text", "")
         return sorted(out, key=lambda x: -(x.get("at") or 0))
 
     def favs_item(self, body: dict) -> dict:
         from . import favs
         kind = str(body.get("kind", ""))
         with self.store.lock:
-            favs.set_item(self.store, kind, body, bool(body.get("on", True)), body.get("note"))
+            key = favs.set_item(self.store, kind, body, bool(body.get("on", True)), body.get("note"))
+            if body.get("note") is not None:            # the note lives with all notes (12-10)
+                data = favs.load_items(self.store).get(key) or {}
+                notes_mod.set_note(self.store, kind, {**data, "key": key}, str(body["note"]))
         return self.favs_list()
 
     def favs_set(self, body: dict) -> dict:
@@ -2302,6 +2340,8 @@ class Api:
             if not self.store.conn.execute("SELECT 1 FROM captures WHERE id = ?", (cid,)).fetchone():
                 raise ValueError("no such screenshot")
             favs.set_fav(self.store, cid, bool(body.get("on", True)), body.get("note"))
+            if body.get("note") is not None:
+                notes_mod.set_note(self.store, "shot", {"id": cid}, str(body["note"]))
         return self.favs_list()
 
     def chat_delete(self, body: dict) -> dict:
@@ -2601,6 +2641,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.save_capture(body))
                 if url.path == "/api/files/open":
                     return self._json(api.file_open(body))
+                if url.path == "/api/notes":
+                    return self._json(api.notes_set(body))
                 if url.path == "/api/favs/item":
                     return self._json(api.favs_item(body))
                 if url.path == "/api/favs":
@@ -2769,6 +2811,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.downloads_all(qs.get("q", [""])[0]))
                 if url.path == "/api/favs":
                     return self._json(api.favs_list())
+                if url.path == "/api/notes":
+                    return self._json(api.notes_all())
                 if url.path == "/api/cloud":
                     return self._json(api.cloud_status())
                 if url.path == "/api/restore/list":

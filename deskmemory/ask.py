@@ -155,6 +155,12 @@ TOOLS = [
      "description": "Find files by name: where they came from, renames, moves, where they are now.",
      "parameters": {"type": "object", "properties": {"query": {"type": "string"}},
                     "required": ["query"]}},
+    {"name": "search_notes",
+     "description": "Find the notes the user wrote on screenshots, stretches of their timeline, files and "
+                    "websites (their own words, e.g. 'final quote', 'Dana's address'). A note on a "
+                    "screenshot has its id: cite it as [#id].",
+     "parameters": {"type": "object", "properties": {"query": {"type": "string"}},
+                    "required": ["query"]}},
 ]
 
 
@@ -480,6 +486,20 @@ class Asker:
                                      "events": [{"time": _t(ts), "what": k, "path": p, "from": s}
                                                 for ts, k, p, s, _ in t.events[-6:]]}
                                     for t in found]}
+            if name == "search_notes":
+                from . import notes
+                out = []
+                for n in notes.search(self.store, str(args.get("query", "")), 10):
+                    r = {"note": n["text"], "on": n["kind"], "written": _t(n.get("at") or 0)}
+                    if n["kind"] == "shot":
+                        r.update(id=n.get("id"))
+                    if n["kind"] == "sess":
+                        r.update(time=f"{_t(n.get('start', 0))} - {_t(n.get('end', 0))}")
+                    for x in ("app", "title", "name", "path", "domain"):
+                        if n.get(x):
+                            r[x] = n[x]
+                    out.append(r)
+                return {"results": out} if out else {"results": [], "hint": "no note contains that; try other words"}
             return {"error": f"unknown tool {name}"}
         finally:
             if lock:
