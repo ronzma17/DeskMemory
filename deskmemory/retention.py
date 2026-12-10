@@ -110,6 +110,8 @@ def make_plan(store, data_dir: Path, s, now: float | None = None) -> Plan:
 
     from .favs import ids as fav_ids
     starred = fav_ids(store)          # 12-09: favorites are never shrunk or removed by clean-up
+    from .uploads import picture_ids
+    starred |= picture_ids(store)     # 12-10: and neither are pictures you uploaded
 
     # 1. Full screenshots past their time: key screenshot or nothing.
     if s.keep_screenshots_days:

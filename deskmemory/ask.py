@@ -152,7 +152,8 @@ TOOLS = [
      "parameters": {"type": "object", "properties": {"query": {"type": "string"}},
                     "required": ["query"]}},
     {"name": "search_files",
-     "description": "Find files by name: where they came from, renames, moves, where they are now.",
+     "description": "Find files by name: where they came from, renames, moves, where they are now. Also files "
+                    "the user uploaded into DeskMemory, found by name or by the words inside them.",
      "parameters": {"type": "object", "properties": {"query": {"type": "string"}},
                     "required": ["query"]}},
     {"name": "search_notes",
@@ -482,10 +483,13 @@ class Asker:
                     base = re.split(r"[\\/]", f.name)[-1]
                     self.__dict__.setdefault("_seen_files", {}).setdefault(base.lower(), {"name": base, "path": f.current_path or (last[2] if last else ""),
                                                                  "exists": f.exists, "ts": last[0] if last else None})
+                from . import uploads
+                up = [{"name": u["name"], "uploaded": True, "day": _t(u["ts"]), "size": u["size"], "text": u["snippet"]}
+                      for u in uploads.search(self.store, str(args.get("query", "")), 5)]
                 return {"results": [{"name": t.name, "now": t.current_path, "exists": t.exists,
                                      "events": [{"time": _t(ts), "what": k, "path": p, "from": s}
                                                 for ts, k, p, s, _ in t.events[-6:]]}
-                                    for t in found]}
+                                    for t in found] + up}
             if name == "search_notes":
                 from . import notes
                 out = []

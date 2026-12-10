@@ -1,0 +1,116 @@
+"""12-10: pictures and files added by hand: searchable, on their own day, kept by clean-up,
+in backups, carried along when two memories merge."""
+import io
+import zipfile
+from datetime import datetime
+from pathlib import Path
+from types import SimpleNamespace as NS
+
+from PIL import Image
+
+from deskmemory import retention, uploads
+from deskmemory.privacy import Settings
+
+from test_forget import api_of
+from test_web import data  # noqa: F401  (fixture)
+
+
+def _png(color="white", exif_time=None):
+    img = Image.new("RGB", (64, 40), color)
+    buf = io.BytesIO()
+    if exif_time:
+        ex = Image.Exif()
+        ex[306] = exif_time
+        img.save(buf, "JPEG", exif=ex)
+    else:
+        img.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def _docx(text):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("word/document.xml", f"<w:document><w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>")
+    return buf.getvalue()
+
+
+def test_a_picture_becomes_a_screenshot_with_its_text(data):
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    api._ocr = NS(recognize=lambda img: "Booking BKG7781 confirmed")
+    r = api.upload("phone photo.png", _png(), datetime(2026, 11, 3, 14, 30).timestamp())
+    assert r["kind"] == "picture"
+    c = api.capture(r["id"])
+    assert c["app"] == uploads.UPLOAD_APP and c["title"] == "phone photo.png" and c["image"]
+    assert datetime.fromtimestamp(c["ts"]).strftime("%Y-%m-%d") == "2026-11-03"
+    assert [h["id"] for h in api.search("BKG7781")["hits"]] == [r["id"]]
+    # a photo's own "taken" time when the page sends none
+    r2 = api.upload("IMG_1.jpg", _png("red", "2025:07:04 09:15:00"), None)
+    assert datetime.fromtimestamp(api.capture(r2["id"])["ts"]).strftime("%Y-%m-%d %H:%M") == "2025-07-04 09:15"
+    # clean-up keeps uploaded pictures whole, however old
+    plan = retention.make_plan(api.store, tmp_path, Settings(keep_screenshots_days=1, keep_keyframes_days=1, keep_text_days=1),
+                               now=datetime(2027, 6, 1).timestamp())
+    assert r["id"] not in [x[0] for x in plan.to_keyframe + plan.to_drop] and r["id"] not in plan.old_captures
+
+
+def test_a_file_is_kept_encrypted_and_found_by_its_words(data, monkeypatch, tmp_path_factory):
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    when = datetime(2026, 12, 2, 10, 0).timestamp()
+    r = api.upload("Quote Harborline.docx", _docx("Ocean freight USD 2,450 per 40HC"), when)
+    assert r["kind"] == "file" and r["text"]
+    stored = tmp_path / f"uploads/{r['id']}.enc"
+    assert stored.exists() and b"Ocean freight" not in stored.read_bytes()          # encrypted at rest
+    s = api.search("2,450")["uploads"]
+    assert [u["name"] for u in s] == ["Quote Harborline.docx"] and "2,450" in s[0]["snippet"]
+    assert [u["name"] for u in api.search("Harborline")["uploads"]] == ["Quote Harborline.docx"]
+    day = api.files_day("2026-12-02")
+    assert [u["name"] for u in day["uploads"]] == ["Quote Harborline.docx"] and "2026-12-02" in day["days"]
+    # a file that isn't a picture though named like one is kept as a file
+    assert api.upload("broken.png", b"not a picture", when)["kind"] == "file"
+    # save a copy
+    home = tmp_path_factory.mktemp("home"); (home / "Downloads").mkdir()
+    monkeypatch.setattr(Path, "home", lambda: home)
+    out = api.upload_open({"id": r["id"], "how": "save"})
+    assert Path(out["path"]).read_bytes() == _docx("Ocean freight USD 2,450 per 40HC")
+    # the AI finds it too
+    from deskmemory.ask import Asker
+    got = Asker(api.store, None)._run_tool("search_files", {"query": "freight"})["results"]
+    assert any(x.get("uploaded") and x["name"] == "Quote Harborline.docx" for x in got)
+    # delete
+    assert api.upload_delete({"id": r["id"]})["deleted"] and not stored.exists()
+    assert api.search("2,450")["uploads"] == []
+
+
+def test_uploads_go_into_backups_and_merges(data, tmp_path_factory):
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    api._ocr = None
+    pic = api.upload("scan.png", _png(), None)
+    f = api.upload("notes.txt", "remember the pallet count 37".encode(), None)
+    from deskmemory import backup
+    out = tmp_path_factory.mktemp("bk") / "b.smbak"
+    backup.export_all(tmp_path, tmp_path / "screenmemory.db", api.store.key, out, with_recovery=False, key_shots_only=True)
+    names = zipfile.ZipFile(out).namelist()
+    assert f"uploads/{f['id']}.enc" in names and any(n.startswith("shots/") and "/up_" in n for n in names)
+    # merge into another memory
+    from deskmemory import merge
+    from deskmemory.crypto import load_key
+    from deskmemory.store import Store
+    other = tmp_path_factory.mktemp("other")
+    load_key(other)
+    dst = Store(other / "screenmemory.db")
+    counts = merge.merge(api.store, tmp_path, dst, other)
+    assert counts["uploads"] == 1 and uploads.search(dst, "pallet count")[0]["name"] == "notes.txt"
+    assert uploads.read(dst, other, uploads.search(dst, "pallet")[0]["id"])[1] == b"remember the pallet count 37"
+    assert merge.merge(api.store, tmp_path, dst, other)["uploads"] == 0                # twice adds nothing
+    dst.close()
+
+
+def test_too_big_is_refused(data, monkeypatch):
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    monkeypatch.setattr(uploads, "MAX", 10)
+    import pytest
+    with pytest.raises(ValueError):
+        api.upload("big.bin", b"x" * 11, None)

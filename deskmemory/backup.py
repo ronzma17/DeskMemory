@@ -125,8 +125,13 @@ def export_all(data_dir: Path, db_path: Path, master: bytes, out: Path, *,
     snap = data_dir / "export-snapshot.db.tmp"
     snapshot_db(db_path, master, snap)
     shots = sorted((data_dir / "shots").rglob("*.enc")) if (data_dir / "shots").exists() else []
-    if key_shots_only:
-        shots = [f for f in shots if ".thumb." in f.name]
+    if key_shots_only:                # 12-10: pictures you uploaded are kept whole, like key screenshots
+        shots = [f for f in shots if ".thumb." in f.name or f.name.startswith("up_")]
+    from .uploads import BIG
+    ups = sorted((data_dir / "uploads").glob("*.enc")) if (data_dir / "uploads").exists() else []
+    if key_shots_only:                # the cloud copy: files up to 50 MB (bigger ones stay in local backups)
+        ups = [f for f in ups if f.stat().st_size <= BIG + 64]
+    shots += ups
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(out.name + ".tmp")
     # ZIP_STORED: no compression. Encrypted data looks random, so it can't shrink anyway.

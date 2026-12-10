@@ -30,7 +30,7 @@ def test_two_computers_become_one_memory(tmp_path):
     work, wd, _ = memory(tmp_path / "work", "acme", 1_795_000_000.0)
     home, hd, _ = memory(tmp_path / "home", "zeta", 1_795_100_000.0)
     r = merge.merge(home, hd, work, wd)
-    assert r == {"screens": 1, "files": 1, "visits": 1, "downloads": 1, "chats": 1, "todos": 1, "favorites": 1}
+    assert r == {"screens": 1, "files": 1, "visits": 1, "downloads": 1, "chats": 1, "todos": 1, "favorites": 1, "uploads": 0}
     assert work.search("Quote for zeta") and work.search("Quote for acme")
     rel = work.conn.execute("SELECT image_path FROM captures WHERE dhash = 'hzeta'").fetchone()[0]
     assert decrypt_bytes(work.key, (wd / rel).read_bytes()).endswith(b"zeta")          # re-encrypted for work's key

@@ -1,0 +1,234 @@
+"""Pictures and files you add by hand (12-10): Gallery / Files > Upload, or drag them onto the window.
+
+* A picture becomes a screenshot like the recorded ones (app UPLOAD_APP): it shows in the
+  Gallery and the Timeline, its text is read (OCR) so search and the AI find it, and clean-up
+  never shrinks or removes it (you added it on purpose).
+* Any other file is kept as an encrypted copy in  <data>/uploads/<id>.enc  (so it's still there
+  if the original goes), with its text taken out where we can (txt / csv / Word / Excel /
+  PowerPoint / PDF) and indexed for search. It shows on the Files page.
+* Both go on their own day: a photo's "taken" time, a file's last-modified time (or today).
+
+Files over BIG are allowed (the page says how much room they take); over MAX they're refused.
+"""
+from __future__ import annotations
+
+import io
+import re
+import time
+import zipfile
+from datetime import datetime
+from pathlib import Path
+
+from .crypto import decrypt_bytes, write_encrypted
+from .textnorm import normalize
+
+UPLOAD_APP = "DeskMemory.Upload"
+BIG = 50 * 1024 * 1024
+MAX = 1024 * 1024 * 1024
+PICTURE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".heic")
+TEXT_MAX = 400_000           # characters kept from one file's text
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS uploads (
+    id          INTEGER PRIMARY KEY,
+    ts          REAL    NOT NULL,     -- the day it goes on (its own time)
+    added       REAL    NOT NULL,     -- when it was uploaded
+    name        TEXT    NOT NULL,
+    size        INTEGER NOT NULL,
+    rel         TEXT    NOT NULL,     -- the encrypted copy, relative to the data folder
+    text        TEXT    NOT NULL DEFAULT '',
+    search_text TEXT    NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_uploads_ts ON uploads(ts);
+CREATE VIRTUAL TABLE IF NOT EXISTS uploads_fts
+    USING fts5(search_text, content = 'uploads', content_rowid = 'id', tokenize = 'trigram');
+"""
+
+
+def ensure(store) -> None:
+    if getattr(store, "_uploads_ready", False):
+        return
+    store.conn.executescript(SCHEMA)
+    store._uploads_ready = True
+
+
+def is_picture(name: str) -> bool:
+    return Path(name).suffix.lower() in PICTURE_EXT
+
+
+def picture_ids(store) -> set[int]:
+    """Uploaded pictures: clean-up keeps them as they are."""
+    return {i for (i,) in store.conn.execute("SELECT id FROM captures WHERE app = ?", (UPLOAD_APP,))}
+
+
+def taken_time(img) -> float | None:
+    """A photo's "taken" time from its EXIF, if it has one."""
+    try:
+        exif = img.getexif()
+        raw = exif.get_ifd(0x8769).get(36867) or exif.get(306)       # DateTimeOriginal, DateTime
+        return datetime.strptime(str(raw).strip()[:19], "%Y:%m:%d %H:%M:%S").timestamp() if raw else None
+    except Exception:                                                # noqa: BLE001 (no usable EXIF)
+        return None
+
+
+def add_picture(store, data_dir: Path, raw: bytes, name: str, ts: float | None, ocr=None, fallback: float | None = None) -> dict:
+    """A picture -> a screenshot of its own (JPEG, encrypted), its text read if OCR is here."""
+    from PIL import Image, ImageOps
+
+    from .capture import DHash
+    img = Image.open(io.BytesIO(raw))
+    when = ts if ts else (taken_time(img) or fallback or time.time())      # set > taken > modified > now
+    img = ImageOps.exif_transpose(img).convert("RGB")
+    text = ""
+    if ocr is not None:
+        try:
+            text = ocr.recognize(img)
+        except Exception as e:                                       # noqa: BLE001 (stored without text)
+            print(f"[upload] OCR: {e}")
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=92)
+    day = datetime.fromtimestamp(when).strftime("%Y-%m-%d")
+    stamp = datetime.fromtimestamp(when).strftime("%H%M%S")
+    rel = f"shots/{day}/up_{stamp}_{int(time.time() * 1000) % 100000:05d}.jpg.enc"
+    write_encrypted(store.key, Path(data_dir) / rel, buf.getvalue())
+    cid = store.add(ts=when, image_path=rel, dhash=str(DHash.of(img)), app=UPLOAD_APP,
+                    window_title=str(name)[:200], size=img.size, text=text)
+    return {"kind": "picture", "id": cid, "ts": when, "name": name}
+
+
+def extract_text(name: str, raw: bytes) -> str:
+    """The words in a file, where that's easy and safe: plain text, Office files (their XML),
+    PDF (if pypdf is installed). Anything else: no text, it's still kept and found by name."""
+    ext = Path(name).suffix.lower()
+    try:
+        if ext in (".txt", ".csv", ".tsv", ".md", ".json", ".log", ".xml", ".html", ".htm", ".ini", ".yaml", ".yml"):
+            for enc in ("utf-8-sig", "gb18030", "latin-1"):
+                try:
+                    text = raw.decode(enc)
+                    break
+                except UnicodeDecodeError:
+                    continue
+            if ext in (".html", ".htm", ".xml"):
+                text = re.sub(r"<[^>]+>", " ", text)
+            return text[:TEXT_MAX]
+        if ext in (".docx", ".xlsx", ".pptx"):
+            with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                want = {".docx": r"word/(document|header\d*|footer\d*)\.xml$", ".xlsx": r"xl/sharedStrings\.xml$|xl/worksheets/sheet\d+\.xml$",
+                        ".pptx": r"ppt/slides/slide\d+\.xml$"}[ext]
+                parts = []
+                for n in sorted(z.namelist()):
+                    if re.search(want, n) and z.getinfo(n).file_size < 50_000_000:
+                        xml = z.read(n).decode("utf-8", "ignore")
+                        xml = re.sub(r"</(w:p|a:p|row)>", "\n", xml)
+                        parts.append(re.sub(r"<[^>]+>", " ", xml))
+                text = re.sub(r"[ \t]+", " ", "\n".join(parts))
+                return re.sub(r"\n\s*\n+", "\n", text)[:TEXT_MAX]
+        if ext == ".pdf":
+            from pypdf import PdfReader                              # optional: pip install pypdf
+            pages = PdfReader(io.BytesIO(raw)).pages
+            return "\n".join((p.extract_text() or "") for p in pages[:300])[:TEXT_MAX]
+    except Exception as e:                                           # noqa: BLE001 (kept without text)
+        print(f"[upload] no text from {name}: {e}")
+    return ""
+
+
+def add_file(store, data_dir: Path, raw: bytes, name: str, ts: float | None) -> dict:
+    ensure(store)
+    text = extract_text(name, raw)
+    when = ts or time.time()
+    with store.conn:
+        cur = store.conn.execute(
+            "INSERT INTO uploads (ts, added, name, size, rel, text, search_text) VALUES (?, ?, ?, ?, '', ?, ?)",
+            (when, time.time(), str(name)[:260], len(raw), text, normalize(f"{name}\n{text}")))
+        uid = cur.lastrowid
+        rel = f"uploads/{uid}.enc"
+        store.conn.execute("UPDATE uploads SET rel = ? WHERE id = ?", (rel, uid))
+        store.conn.execute("INSERT INTO uploads_fts (rowid, search_text) VALUES (?, ?)", (uid, normalize(f"{name}\n{text}")))
+    write_encrypted(store.key, Path(data_dir) / rel, raw)
+    return {"kind": "file", "id": uid, "ts": when, "name": name, "size": len(raw), "text": bool(text)}
+
+
+def row_json(r) -> dict:
+    uid, ts, added, name, size, rel, text = r
+    return {"id": uid, "ts": ts, "added": added, "name": name, "size": size, "has_text": bool(text)}
+
+
+COLS = "id, ts, added, name, size, rel, text"
+
+
+def day(store, a: float, b: float) -> list[dict]:
+    ensure(store)
+    return [row_json(r) for r in store.conn.execute(
+        f"SELECT {COLS} FROM uploads WHERE ts >= ? AND ts < ? ORDER BY ts DESC", (a, b))]
+
+
+def days(store) -> list[str]:
+    ensure(store)
+    return [d for (d,) in store.conn.execute("SELECT DISTINCT date(ts, 'unixepoch', 'localtime') FROM uploads")]
+
+
+def search(store, q: str, limit: int = 10) -> list[dict]:
+    """Uploaded files whose name or text has `q`, with a bit of the text around it."""
+    ensure(store)
+    nq = normalize(q).strip()
+    if not nq:
+        return []
+    if len(nq) >= 3:
+        rows = store.conn.execute(
+            f"SELECT {COLS} FROM uploads WHERE id IN (SELECT rowid FROM uploads_fts WHERE uploads_fts MATCH ?)"
+            " ORDER BY ts DESC LIMIT ?", ('"' + nq.replace('"', '""') + '"', limit)).fetchall()
+    else:
+        like = "%" + nq.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        rows = store.conn.execute(f"SELECT {COLS} FROM uploads WHERE search_text LIKE ? ESCAPE '\\' ORDER BY ts DESC LIMIT ?",
+                                  (like, limit)).fetchall()
+    out = []
+    for r in rows:
+        x = row_json(r)
+        text = r[6] or ""
+        i = text.lower().find(q.strip().lower())
+        x["snippet"] = (("…" if i > 40 else "") + text[max(0, i - 40):i + 120].replace("\n", " ")) if i >= 0 else text[:120].replace("\n", " ")
+        out.append(x)
+    return out
+
+
+def read(store, data_dir: Path, uid: int) -> tuple[str, bytes] | None:
+    ensure(store)
+    r = store.conn.execute("SELECT name, rel FROM uploads WHERE id = ?", (uid,)).fetchone()
+    if not r or not (Path(data_dir) / r[1]).exists():
+        return None
+    return r[0], decrypt_bytes(store.key, (Path(data_dir) / r[1]).read_bytes())
+
+
+def delete(store, data_dir: Path, uid: int) -> bool:
+    ensure(store)
+    r = store.conn.execute("SELECT rel, search_text FROM uploads WHERE id = ?", (uid,)).fetchone()
+    if not r:
+        return False
+    with store.conn:
+        store.conn.execute("INSERT INTO uploads_fts (uploads_fts, rowid, search_text) VALUES ('delete', ?, ?)", (uid, r[1]))
+        store.conn.execute("DELETE FROM uploads WHERE id = ?", (uid,))
+    (Path(data_dir) / r[0]).unlink(missing_ok=True)
+    return True
+
+
+def merge(src, src_dir: Path, dst, dst_dir: Path) -> int:
+    """Two memories become one (merge.py): uploaded files come along, re-encrypted for the
+    other memory's key. The same file (name, size, day) twice is added once."""
+    ensure(src)
+    ensure(dst)
+    have = {(n, s, round(t)) for n, s, t in dst.conn.execute("SELECT name, size, ts FROM uploads")}
+    n = 0
+    for uid, ts, added, name, size, rel, text in src.conn.execute(f"SELECT {COLS} FROM uploads ORDER BY id").fetchall():
+        if (name, size, round(ts)) in have or not (Path(src_dir) / rel).exists():
+            continue
+        raw = decrypt_bytes(src.key, (Path(src_dir) / rel).read_bytes())
+        with dst.conn:
+            cur = dst.conn.execute(
+                "INSERT INTO uploads (ts, added, name, size, rel, text, search_text) VALUES (?, ?, ?, ?, '', ?, ?)",
+                (ts, added, name, size, text, normalize(f"{name}\n{text}")))
+            nid = cur.lastrowid
+            dst.conn.execute("UPDATE uploads SET rel = ? WHERE id = ?", (f"uploads/{nid}.enc", nid))
+            dst.conn.execute("INSERT INTO uploads_fts (rowid, search_text) VALUES (?, ?)", (nid, normalize(f"{name}\n{text}")))
+        write_encrypted(dst.key, Path(dst_dir) / f"uploads/{nid}.enc", raw)
+        n += 1
+    return n

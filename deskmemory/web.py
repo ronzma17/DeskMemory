@@ -241,6 +241,8 @@ class Api:
         self._me: tuple[float, dict] | None = None      # (when, /v1/me answer): 60 s cache
         self._cloud: dict = {}                          # 12-09: turning on cloud backup, step by step
         self._restore: dict = {}                        # 12-09: Settings > Backup & restore, step by step
+        import shutil
+        shutil.rmtree(Path(data_dir) / "opened", ignore_errors=True)   # 12-10: uploaded files opened last time
         from . import retention
         with self.store.lock:
             retention.default_on(self.store)            # 12-10: new installs start with weekly clean-up on
@@ -1748,9 +1750,11 @@ class Api:
             web = self.store.search_web(q, limit=10)
             files = self.store.find_files(q, limit=5)
             found = self._notes_alive(notes_mod.search(self.store, q))
+            from . import uploads
+            ups = uploads.search(self.store, q, 10)
         return {"q": q, "ms": round((time.perf_counter() - t0) * 1000, 1),
                 "hits": [hit_json(h) for h in hits], "web": [web_json(w) for w in web],
-                "files": [file_json(f) for f in files], "notes": found}
+                "files": [file_json(f) for f in files], "notes": found, "uploads": ups}
 
     def _notes_alive(self, found: list[dict]) -> list[dict]:
         """Notes on screenshots that were deleted since: not shown (call with the lock held)."""
@@ -1836,6 +1840,67 @@ class Api:
             return None
         data = path.read_bytes()
         return decrypt_bytes(self.store.key, data) if path.suffix == ".enc" else data
+
+    # ---- 12-10: pictures and files you add by hand (uploads.py) ----------------------------
+    def upload(self, name: str, raw: bytes, ts: float | None, mt: float | None = None) -> dict:
+        """One picture or file, sent as the request body. ts: put it on this time ("today");
+        otherwise its own time: a photo's "taken" time, else the file's modified time (mt)."""
+        from . import uploads
+        name = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", str(name)).strip()[:200] or "file"
+        if not raw:
+            raise ValueError("empty")
+        if len(raw) > uploads.MAX:
+            raise ValueError("too_big")
+        if uploads.is_picture(name):
+            try:
+                ocr = getattr(self, "_ocr", None)
+                if ocr is None and sys.platform == "win32":
+                    from .ocr import MultiOcr
+                    ocr = self._ocr = MultiOcr()
+            except Exception as e:                          # noqa: BLE001 (kept without text)
+                print(f"[upload] no OCR: {e}")
+                ocr = None
+            try:
+                with self.store.lock:
+                    return uploads.add_picture(self.store, Path(self.data_dir), raw, name, ts, ocr, fallback=mt)
+            except Exception as e:                          # noqa: BLE001 (not a picture after all: keep it as a file)
+                print(f"[upload] {name} isn't a picture we can open: {e}")
+        with self.store.lock:
+            return uploads.add_file(self.store, Path(self.data_dir), raw, name, ts or mt)
+
+    def upload_open(self, body: dict) -> dict:
+        """Open an uploaded file (a decrypted copy in <data>/opened, cleared at the next start),
+        or save a copy to Downloads."""
+        from . import uploads
+        with self.store.lock:
+            got = uploads.read(self.store, Path(self.data_dir), int(body.get("id", 0)))
+        if not got:
+            return {"error": "missing"}
+        name, raw = got
+        if body.get("how") == "save":
+            folder = Path.home() / "Downloads"
+            if not folder.is_dir():
+                folder = Path(self.data_dir) / "exports"
+        else:
+            folder = Path(self.data_dir) / "opened" / str(int(time.time() * 1000))
+        folder.mkdir(parents=True, exist_ok=True)
+        stem, ext = os.path.splitext(name)
+        path, n = folder / name, 2
+        while path.exists():
+            path, n = folder / f"{stem} ({n}){ext}", n + 1
+        path.write_bytes(raw)
+        if sys.platform == "win32":
+            if body.get("how") == "save":
+                import subprocess
+                subprocess.Popen(["explorer", "/select,", str(path)])
+            else:
+                os.startfile(str(path))                    # noqa: the user clicked Open
+        return {"path": str(path)}
+
+    def upload_delete(self, body: dict) -> dict:
+        from . import uploads
+        with self.store.lock:
+            return {"deleted": uploads.delete(self.store, Path(self.data_dir), int(body.get("id", 0)))}
 
     _words_cache: dict = {}
 
@@ -2397,7 +2462,11 @@ class Api:
         site_list = sorted(sites.values(), key=lambda x: (-x["visits"], -x["last"]))
         for x in site_list:
             x["pages"] = sorted(x["pages"].values(), key=lambda p: -p["last"])[:8]
-        return {"day": d, "days": days, "files": out[:600], "sites": site_list[:200]}
+        from . import uploads
+        with self.store.lock:
+            ups = uploads.day(self.store, day0, day1)
+            days = sorted(set(days) | set(uploads.days(self.store)))
+        return {"day": d, "days": days, "files": out[:600], "sites": site_list[:200], "uploads": ups}
 
     def downloads_all(self, q: str = "", limit: int = 300) -> dict:
         """Every download, newest first (the Files page's Downloads tab). Where it is now:
@@ -2779,6 +2848,25 @@ def make_handler(api: Api, token: str, port: int):
             if not self._allowed(parse_qs(url.query)):
                 return
             n = int(self.headers.get("Content-Length") or 0)
+            if url.path == "/api/upload":                 # 12-10: the file itself is the body
+                from . import uploads
+                q = parse_qs(url.query)
+                if n > uploads.MAX:
+                    self.close_connection = True
+                    return self._json({"error": "too_big"}, 413)
+                raw, left = bytearray(), n
+                while left > 0:
+                    chunk = self.rfile.read(min(left, 1 << 20))
+                    if not chunk:
+                        break
+                    raw += chunk
+                    left -= len(chunk)
+                try:
+                    ts = float(q.get("ts", ["0"])[0] or 0) or None
+                    mt = float(q.get("mt", ["0"])[0] or 0) or None
+                    return self._json(api.upload(q.get("name", ["file"])[0], bytes(raw), ts, mt))
+                except ValueError as e:
+                    return self._json({"error": str(e)}, 400)
             if n > (MAX_PICTURE if url.path == "/api/capture/save" else MAX_POST):
                 self.close_connection = True
                 if n <= DRAIN_MAX:     # read it first, or Windows resets the connection before
@@ -2831,6 +2919,10 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.restore_apply())
                 if url.path == "/api/capture/save":
                     return self._json(api.save_capture(body))
+                if url.path == "/api/upload/open":
+                    return self._json(api.upload_open(body))
+                if url.path == "/api/upload/delete":
+                    return self._json(api.upload_delete(body))
                 if url.path == "/api/files/open":
                     return self._json(api.file_open(body))
                 if url.path == "/api/notes":
