@@ -99,7 +99,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     if cfg.watch_files:
         roots = ([Path(r) for r in settings.watch_folders] or [Path(r) for r in cfg.watch_roots]
                  or default_watch_roots())
-        watcher = FileWatcher(cfg.db_path, roots, exclude_folders=settings.exclude_folders)
+        watcher = FileWatcher(cfg.db_path, roots, exclude_folders=settings.exclude_folders,
+                              exclude_file_words=settings.exclude_file_words)
         watcher.start()
         print("Watching files in: " + " | ".join(str(r) for r in roots))
     browser = None
@@ -281,6 +282,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 store.redact_enabled = settings.safe_mode
                 if watcher:
                     watcher.exclude_folders = list(settings.exclude_folders)
+                    watcher.exclude_file_words = list(settings.exclude_file_words)
                 if browser:
                     browser.settings = settings
                 if settings.safe_mode != was_safe:

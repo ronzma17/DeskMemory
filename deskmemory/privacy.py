@@ -54,6 +54,7 @@ class Settings:
     exclude_title_words: list[str] = field(default_factory=list)
     exclude_domains: list[str] = field(default_factory=list)
     exclude_folders: list[str] = field(default_factory=list)
+    exclude_file_words: list[str] = field(default_factory=list)   # 12-09: file names containing these
     watch_folders: list[str] = field(default_factory=list)
     safe_mode: bool = False  # see the top of this file
     # How long to keep things (days; 0 = forever). See retention.py. Decided 11-06:
@@ -84,7 +85,7 @@ class Settings:
 
 # What `exclude <kind>` maps to.
 KINDS = {"app": "exclude_apps", "title": "exclude_title_words",
-         "site": "exclude_domains", "folder": "exclude_folders"}
+         "site": "exclude_domains", "folder": "exclude_folders", "file": "exclude_file_words"}
 
 HELP = {
     "_help": "DeskMemory settings. Easiest to change with `python -m deskmemory exclude ...`"
@@ -195,6 +196,14 @@ def domain_excluded(domain: str, s: Settings) -> bool:
     """'online.bankofamerica.com' is excluded by 'bankofamerica.com'."""
     d = (domain or "").lower()
     return any(d == x.lower() or d.endswith("." + x.lower()) for x in s.exclude_domains)
+
+
+def name_excluded(path: str, words) -> bool:
+    """12-09: the file's NAME (not its folder) contains one of these words, any case."""
+    if not path or not words:
+        return False
+    name = str(path).replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].lower()
+    return any(w and w.lower() in name for w in words)
 
 
 def in_folder(path: str, folders: list[str]) -> bool:

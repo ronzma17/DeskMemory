@@ -727,6 +727,75 @@
   .gtile div { padding: 6px 8px 7px; font-size: 12px; min-width: 0; }
   .gtile b { font-weight: 700; } .gtile em { font-style: normal; color: var(--muted); }
 
+  /* ---- Files / To-dos / Favorites (12-09) ---- */
+  .ftabs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 14px; }
+  .ftab { border: 1.5px solid var(--edge); background: var(--panel); border-radius: 8px; height: 36px; padding: 0 14px; font-weight: 700; cursor: pointer;
+          display: inline-flex; align-items: center; gap: 8px; color: var(--ink); }
+  .ftab span { font-size: 12px; font-weight: 700; background: var(--line); color: var(--muted); border-radius: 99px; padding: 0 7px; line-height: 18px; }
+  .ftab.on { background: var(--ink); color: var(--panel); } .ftab.on span { background: #fff3; color: var(--panel); }
+  .ftabs .pvq { margin-left: auto; width: 260px; max-width: 100%; }
+  .flist { display: grid; gap: 8px; }
+  .frow { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 14px; background: var(--panel); border: 1.5px solid var(--edge);
+          border-radius: 10px; padding: 10px 12px 10px 14px; position: relative; }
+  .frow.gone { opacity: .62; } .frow.gone .fname { text-decoration: line-through; text-decoration-color: #0004; }
+  .fext { width: 40px; height: 46px; border-radius: 6px; background: var(--c); color: #fff; font: 800 10px/1 system-ui, sans-serif; letter-spacing: .3px;
+          display: grid; place-items: end center; padding-bottom: 8px; position: relative; flex: none; clip-path: polygon(0 0, 72% 0, 100% 22%, 100% 100%, 0 100%); }
+  .fext::after { content: ""; position: absolute; top: 0; right: 0; width: 28%; height: 22%; background: #fff6; }
+  .fmain { min-width: 0; } .fname { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fsub { font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 3px; }
+  .fdir { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 340px; }
+  .fk { font-style: normal; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 0 6px; line-height: 18px; }
+  .fk-created { background: #DCF5E6; color: #157A3E; } .fk-modified { background: #E2ECFD; color: #2856A8; } .fk-renamed, .fk-moved { background: #EEE5FB; color: #6A3FB8; }
+  .fk-deleted { background: #FDE4E1; color: #B42318; } .fk-downloaded { background: #DDF3F3; color: #0E6E6E; }
+  @media (prefers-color-scheme: dark) { .fk-created { background: #163a25; color: #8be0ae; } .fk-modified { background: #1b2b4a; color: #9dbdff; }
+    .fk-renamed, .fk-moved { background: #2c2142; color: #c7a8ff; } .fk-deleted { background: #45201c; color: #ffa59b; } .fk-downloaded { background: #143a3a; color: #8fe1e1; } }
+  .fgone { color: #B42318; font-weight: 600; }
+  .fmeta { font-size: 12.5px; color: var(--muted); text-align: right; white-space: nowrap; display: grid; gap: 2px; }
+  .fact { display: flex; gap: 6px; align-items: center; position: relative; }
+  .btn.sm { height: 30px; padding: 0 10px; font-size: 13px; min-height: 0; }
+  .frow .btn.sm { opacity: 0; transition: opacity .12s; } .frow:hover .btn.sm, .frow:focus-within .btn.sm, .srow .btn.sm { opacity: 1; }
+  .fpop { position: absolute; right: 0; top: 36px; z-index: 30; background: var(--panel); border: 1.5px solid var(--edge); border-radius: 10px;
+          box-shadow: 3px 3px 0 var(--hard); padding: 4px; display: grid; min-width: 220px; }
+  .fpop button { border: 0; background: none; text-align: left; padding: 8px 10px; border-radius: 6px; cursor: pointer; font-size: 14px; color: var(--ink); }
+  .fpop button:hover { background: var(--bg); }
+  .savatar { width: 40px; height: 40px; border-radius: 10px; background: var(--bg); border: 1.5px solid var(--edge); display: grid; place-items: center; font-weight: 800; font-size: 17px; }
+  .spages summary { cursor: pointer; font-size: 12.5px; color: var(--accent); margin-top: 4px; width: fit-content; }
+  .spage { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 3px 0; border-bottom: 1px dashed var(--line); }
+  .spage a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .spage span { color: var(--muted); flex: none; }
+  .fempty { padding: 40px 10px; text-align: center; color: var(--muted); }
+  .fhint { margin-top: 22px; font-size: 13px; color: var(--muted); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .tlist { display: grid; gap: 8px; }
+  .tcard { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: start; background: var(--panel); border: 1.5px solid var(--edge);
+           border-radius: 10px; padding: 12px 12px 12px 14px; transition: opacity .2s, transform .2s; }
+  .tcard.leaving { opacity: 0; transform: translateX(14px); }
+  .tcard.done { background: #F1FAF4; } @media (prefers-color-scheme: dark) { .tcard.done { background: #13261a; } }
+  .tcard.old { color: var(--muted); }
+  .tcheck { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--edge); background: var(--panel); cursor: pointer; display: grid; place-items: center; padding: 0; margin-top: 1px; color: #fff; }
+  .tcheck:hover { background: #DCF5E6; } .tcheck.on { background: #1f9d55; border-color: #1f9d55; } .tcheck.dim { opacity: .5; cursor: default; }
+  .tcheck svg { width: 14px; height: 14px; }
+  .ttext { line-height: 1.5; } .tbody .quote { margin-top: 4px; }
+  .tfoot { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); margin-top: 6px; } .tfoot a { cursor: pointer; }
+  .tops { display: flex; gap: 2px; } .tedit { grid-column: 1 / -1; display: grid; gap: 6px; } .tcard.edit { grid-template-columns: 1fr; }
+  .tedit input, .tedit textarea { width: 100%; }
+  .ncount { font-style: normal; margin-left: auto; font-size: 11px; font-weight: 800; background: #E0533D; color: #fff; border-radius: 99px; padding: 0 6px; line-height: 17px; }
+  .fgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+  .fcard { position: relative; border: 1.5px solid var(--edge); border-radius: 10px; background: var(--panel); overflow: hidden; box-shadow: 2px 2px 0 var(--hard); }
+  .fpic { display: block; width: 100%; border: 0; padding: 0; background: var(--bg); cursor: zoom-in; border-bottom: 1.5px solid var(--edge); }
+  .fpic img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top left; }
+  .fpic .no { aspect-ratio: 16 / 10; display: grid; place-items: center; color: var(--muted); font-size: 13px; }
+  .fstar { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; border-radius: 50%; border: 1.5px solid #000; background: #FFD84D; color: #1d1d1b;
+           font-size: 17px; cursor: pointer; display: grid; place-items: center; box-shadow: 1px 1px 0 #000; }
+  .fstar:hover { background: #fff; }
+  .finfo { padding: 8px 10px 10px; font-size: 12.5px; display: grid; gap: 6px; } .finfo em { font-style: normal; color: var(--muted); }
+  .fnote { border: 0; background: #FFF4C7; color: #4a3b00; border-radius: 6px; padding: 5px 8px; text-align: left; cursor: text; font-size: 13px; }
+  @media (prefers-color-scheme: dark) { .fnote { background: #3a3110; color: #f5e6a8; } }
+  .fnoteadd { justify-self: start; font-size: 13px; } .fnoteed { display: flex; gap: 6px; } .fnoteed input { flex: 1; min-width: 0; height: 30px; }
+  .favempty { text-align: center; padding: 60px 20px; } .favbig { font-size: 54px; line-height: 1; color: #E8B400; margin-bottom: 8px; }
+  .favempty p { max-width: 420px; margin: 8px auto 18px; }
+  .gtile { position: relative; } .gtile.starred::before { content: "★"; position: absolute; top: 6px; right: 6px; z-index: 1; width: 24px; height: 24px; border-radius: 50%;
+           background: #FFD84D; border: 1.5px solid #000; display: grid; place-items: center; font-size: 13px; color: #1d1d1b; }
+  .vbtn.vfav { font-size: 17px; } .vbtn.vfav.on { background: #FFD84D; color: #1d1d1b; }
+
   /* ---- chats page: list of conversations + the conversation, composer at the bottom ---- */
   .chatpage { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 18px; height: calc(100vh / var(--z, 1) - 158px); }
   @media (max-width: 760px) { .chatpage { grid-template-columns: 1fr; height: auto; } .chatlist { max-height: 200px; } }
@@ -1153,6 +1222,15 @@ applyTheme(document.documentElement.dataset.theme);
     <button id="nGallery">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-9 8"/></svg>
       <span data-t="gallery"></span></button>
+    <button id="nFiles">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h6l2 2h8v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/></svg>
+      <span data-t="files"></span></button>
+    <button id="nTodos">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg>
+      <span data-t="todos"></span><i class="ncount" id="nTodoN" hidden></i></button>
+    <button id="nFavs">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>
+      <span data-t="favs"></span></button>
     <button id="nChats">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>
       <span data-t="chats"></span><i class="tier pro" aria-hidden="true">PRO</i><span class="nbusy" aria-hidden="true"><i class="dots"></i></span></button>
@@ -1227,7 +1305,7 @@ const I18N = {
     since: "{0} screens since {1}", h: "{0} h {1} min", m: "{0} min",
     lang: "Language", langNote: "The page, and the summaries the AI writes from now on.",
     setPriv: "Privacy", setData: "Delete records", setAbout: "About",
-    setKeys: "Shortcuts", kyNote: "Click Change, then press the new keys. Shortcuts that clash are marked in red.", kyGlobal: "Anywhere", kyViewer: "While viewing a screenshot", kyChange: "Change", kyClear: "Clear", kyNone: "None", kyPress: "Press the new keys… (Esc to cancel)", kyReset: "Restore defaults", kyClash: "Also used by “{0}”", kySys: "Reserved by Windows or the window, so it may not work", kyCustom: "Customize", kyFixed: "Esc always closes a window or the screenshot.", skPrev: "Previous screenshot", skNext: "Next screenshot", skPick: "Select or unselect it while choosing", abUsed: "Using {0} · about {1} a day · {2} free on this drive", abTidyOn: "Full screenshots are kept for {0} days, then shrunk into a few key screenshots. Text stays searchable, so space grows slowly.", abTidyOff: "Automatic tidying is off: every full screenshot is kept. Free up space turns it on.", abTidyGo: "Turn on tidying", abTidyT: "Turn on automatic tidying?", abTidyBody: "Full screenshots older than {0} days are shrunk into a few key screenshots and the other images are removed. All text stays searchable.\nThis can't be undone.", abFixed: "For security, your memory is kept encrypted in this folder on this computer, and its location can't be changed.", pvPastNote: "“Delete them and add” deletes these records permanently.", pvPastKeep: "Add, keep the records", pvNoFolder: "This folder can't be found. Check the path.", pvGone: "Not found: it may have been renamed or deleted", ntFolderT: "An excluded folder was renamed", ntFolder: "The list was updated automatically: {0} → {1}", ntFolderGo: "View", spT: "Storage", spShots: "Screenshots {0}", spShotsSub: "(full {0} · key {1})", spData: "text and data {0}", spFree: "Free {0}", spPerDay: "about {0} a day", spClean: "Free up space", spCleanT: "Free up space", spCleanBody: "Older full screenshots are shrunk into a few key screenshots. Text and search aren't affected.\nAfterwards, tidying runs automatically every hour.", spKeep: "Keep the last {0} days", spKeep1: "Keep only the last day", spNothing: "Nothing to clean up: screenshots are already compact. You can also delete records in the Gallery or Timeline.", spDone: "Freed about {0}.", spCleaning: "Cleaning up…", spOfDisk: "{0} of this drive", spOther: "Other files {0}", spWhat: "<b>What it does:</b> older full screenshots are shrunk into a few key screenshots (about one per window every 10 minutes), and the other images are removed.", spEffect: "<b>What changes:</b> all text stays searchable, and day summaries and to-dos are kept. For those older times you'll see a key screenshot or the text instead of every screen. This can't be undone.", spAfter: "<b>This time only:</b> it cleans up once. For regular clean-ups, turn on Automatic clean-up.", spChoose: "Full screenshots to keep", spFrees: "frees about {0}", spGo: "Free up", pvAll: "{0} items · Manage", spAuto: "Automatic clean-up", spAutoNote: "Every two weeks, full screenshots older than {0} days (including any never cleaned) are shrunk into key screenshots. Text and search aren't affected.", spNext: "Next: {0}.", spAutoT: "Turn on automatic clean-up?", spAutoBody: "Every two weeks, full screenshots older than {0} days are shrunk into a few key screenshots and the other images are removed. All text stays searchable.\nThe first clean-up runs two weeks from now.", spAutoOn: "Turn on", spAutoLabel: "Turn on automatic clean-up", spEvery: "Every {0} days", spAutoNote2: "Full screenshots older than {0} days (including any never cleaned) are shrunk into key screenshots. Text and search aren't affected.", spAutoBody2: "Every {1} days, full screenshots older than {0} days are shrunk into a few key screenshots and the other images are removed. All text stays searchable.\nThe first clean-up runs {1} days from now.", kpT: "How long things are kept", kpNote: "Applied each time the automatic clean-up runs.", kpShots: "Full screenshots", kpShotsNote: "Then shrunk into key screenshots.", kpKeys: "Key screenshots", kpKeysNote: "A few per window, to see roughly what was on screen.", kpText: "Text and history", kpTextNote: "What search finds: screen text, files, websites.", kpDays: "{0} days", kpMonths: "{0} months", kpYears: "{0} year(s)", kpForever: "Forever", kpShorterT: "Keep for a shorter time?", kpShorter: "Older records beyond the new time are deleted at the next clean-up and can't be recovered.", tdT: "Largest days", tdNote: "Screenshots by day. Open a day in the Gallery to delete what you don't need.", tdOpen: "Open", ldOpt: "Warn me when less than 5 GB is free on this drive", ldT: "Your drive is nearly full", ldBody: "Only {0} is free. DeskMemory can free up space for you.", ldGo: "Free up space", trT: "{0} day(s) left in your Pro trial", trBody: "After the trial you'll be on the free plan: AI questions, daily summaries, weekly reports and automatic to-dos stop. Recording, search, the timeline and the gallery stay free.", kpNoteOff: "Used by automatic clean-up. Turn it on above to change these.", askSignT: "Sign in to ask", askSignBody: "Questions are answered by AI, which needs an account. Sign in or create a free account to get started. Search works without one.", pvOffTip: "Preview: click to go back to your real account", vaTip: "View as (admins only): see the app as another user would. Only the display changes.", va_off: "My account", va_guest: "Signed out", va_free: "Free plan", va_welcome: "Pro trial", va_pro: "Pro", va_pro86: "Pro, 86% used", va_out: "Out of points", va_credits: "Bought points", va_cancel: "Renewal off", va_max: "Max", scSet: "Set", scNotSet: "Not set", scOn: "On", scOff: "Off", scPwOn: "You can sign in with your email and password.", scAgain: "Type the new password again", scSame: "Both passwords match.", scShow: "Show or hide", scPwAdded: "Password added. You can now sign in with your email.", scOffAsk: "Enter the 6-digit code from your authenticator app (or a backup code) to turn two-step sign-in off.", scOffGo: "Turn off", scSaved: "I've saved them", pvT: "Never record", pvPickApp: "Choose a program…", pvPickFolder: "Choose a folder…", pvOrType: "or type", pvManage: "Manage ({0})", pvMore: "+{0} more", pvSearch: "Search", pvCount: "{0} items", pvNoMatch: "No matching items.", pvBadLnk: "This shortcut doesn't point to a program. Choose the program itself or another shortcut.", pvBadExe: "Choose a program (.exe) or its shortcut.",  pvNote: "Items on these lists are not recorded from now on, whether or not safe mode is on.", pvApps: "Apps", pvAppsNote: "While one of these is in front, nothing is captured.", pvTitles: "Window titles containing", pvTitlesNote: "For example a bank's name, a project, a person.", pvSites: "Websites", pvSitesNote: "Browsing history for these sites (including sub-domains) isn't recorded.", pvFolders: "Folders", pvFoldersNote: "File activity inside these folders is ignored.", pvAdd: "Add", pvNone: "Nothing yet.", pvSeen: "Recently used programs (click to add):", pvPhApp: "e.g. WeChat.exe", pvPhTitle: "e.g. Bank of America", pvPhSite: "e.g. chase.com", pvPhFolder: "e.g. D:\\Private", pvPast: "{0} existing records match. Delete them as well?", pvPastYes: "Delete them and add", pvPastNo: "Keep them", pvAdded: "Added. It won't be recorded from now on.", pvAddedDel: "Added, and {0} existing records were deleted.", pvRemove: "Remove", pvBuiltIn: "Always skipped: the Windows lock screen. With safe mode on, also private browser windows and password managers.",
+    setKeys: "Shortcuts", kyNote: "Click Change, then press the new keys. Shortcuts that clash are marked in red.", kyGlobal: "Anywhere", kyViewer: "While viewing a screenshot", kyChange: "Change", kyClear: "Clear", kyNone: "None", kyPress: "Press the new keys… (Esc to cancel)", kyReset: "Restore defaults", kyClash: "Also used by “{0}”", kySys: "Reserved by Windows or the window, so it may not work", kyCustom: "Customize", kyFixed: "Esc always closes a window or the screenshot.", skPrev: "Previous screenshot", skNext: "Next screenshot", skPick: "Select or unselect it while choosing", abUsed: "Using {0} · about {1} a day · {2} free on this drive", abTidyOn: "Full screenshots are kept for {0} days, then shrunk into a few key screenshots. Text stays searchable, so space grows slowly.", abTidyOff: "Automatic tidying is off: every full screenshot is kept. Free up space turns it on.", abTidyGo: "Turn on tidying", abTidyT: "Turn on automatic tidying?", abTidyBody: "Full screenshots older than {0} days are shrunk into a few key screenshots and the other images are removed. All text stays searchable.\nThis can't be undone.", abFixed: "For security, your memory is kept encrypted in this folder on this computer, and its location can't be changed.", pvPastNote: "“Delete them and add” deletes these records permanently.", pvPastKeep: "Add, keep the records", pvNoFolder: "This folder can't be found. Check the path.", pvGone: "Not found: it may have been renamed or deleted", ntFolderT: "An excluded folder was renamed", ntFolder: "The list was updated automatically: {0} → {1}", ntFolderGo: "View", spT: "Storage", spShots: "Screenshots {0}", spShotsSub: "(full {0} · key {1})", spData: "text and data {0}", spFree: "Free {0}", spPerDay: "about {0} a day", spClean: "Free up space", spCleanT: "Free up space", spCleanBody: "Older full screenshots are shrunk into a few key screenshots. Text and search aren't affected.\nAfterwards, tidying runs automatically every hour.", spKeep: "Keep the last {0} days", spKeep1: "Keep only the last day", spNothing: "Nothing to clean up: screenshots are already compact. You can also delete records in the Gallery or Timeline.", spDone: "Freed about {0}.", spCleaning: "Cleaning up…", spOfDisk: "{0} of this drive", spOther: "Other files {0}", spWhat: "<b>What it does:</b> older full screenshots are shrunk into a few key screenshots (about one per window every 10 minutes), and the other images are removed.", spEffect: "<b>What changes:</b> all text stays searchable, and day summaries and to-dos are kept. For those older times you'll see a key screenshot or the text instead of every screen. This can't be undone.", spAfter: "<b>This time only:</b> it cleans up once. For regular clean-ups, turn on Automatic clean-up.", spChoose: "Full screenshots to keep", spFrees: "frees about {0}", spGo: "Free up", pvAll: "{0} items · Manage", spAuto: "Automatic clean-up", spAutoNote: "Every two weeks, full screenshots older than {0} days (including any never cleaned) are shrunk into key screenshots. Text and search aren't affected.", spNext: "Next: {0}.", spAutoT: "Turn on automatic clean-up?", spAutoBody: "Every two weeks, full screenshots older than {0} days are shrunk into a few key screenshots and the other images are removed. All text stays searchable.\nThe first clean-up runs two weeks from now.", spAutoOn: "Turn on", spAutoLabel: "Turn on automatic clean-up", spEvery: "Every {0} days", spAutoNote2: "Full screenshots older than {0} days (including any never cleaned) are shrunk into key screenshots. Text and search aren't affected.", spAutoBody2: "Every {1} days, full screenshots older than {0} days are shrunk into a few key screenshots and the other images are removed. All text stays searchable.\nThe first clean-up runs {1} days from now.", kpT: "How long things are kept", kpNote: "Applied each time the automatic clean-up runs.", kpShots: "Full screenshots", kpShotsNote: "Then shrunk into key screenshots.", kpKeys: "Key screenshots", kpKeysNote: "A few per window, to see roughly what was on screen.", kpText: "Text and history", kpTextNote: "What search finds: screen text, files, websites.", kpDays: "{0} days", kpMonths: "{0} months", kpYears: "{0} year(s)", kpForever: "Forever", kpShorterT: "Keep for a shorter time?", kpShorter: "Older records beyond the new time are deleted at the next clean-up and can't be recovered.", tdT: "Largest days", tdNote: "Screenshots by day. Open a day in the Gallery to delete what you don't need.", tdOpen: "Open", ldOpt: "Warn me when less than 5 GB is free on this drive", ldT: "Your drive is nearly full", ldBody: "Only {0} is free. DeskMemory can free up space for you.", ldGo: "Free up space", trT: "{0} day(s) left in your Pro trial", trBody: "After the trial you'll be on the free plan: AI questions, daily summaries, weekly reports and automatic to-dos stop. Recording, search, the timeline and the gallery stay free.", kpNoteOff: "Used by automatic clean-up. Turn it on above to change these.", askSignT: "Sign in to ask", askSignBody: "Questions are answered by AI, which needs an account. Sign in or create a free account to get started. Search works without one.", pvOffTip: "Preview: click to go back to your real account", vaTip: "View as (admins only): see the app as another user would. Only the display changes.", va_off: "My account", va_guest: "Signed out", va_free: "Free plan", va_welcome: "Pro trial", va_pro: "Pro", va_pro86: "Pro, 86% used", va_out: "Out of points", va_credits: "Bought points", va_cancel: "Renewal off", va_max: "Max", scSet: "Set", scNotSet: "Not set", scOn: "On", scOff: "Off", scPwOn: "You can sign in with your email and password.", scAgain: "Type the new password again", scSame: "Both passwords match.", scShow: "Show or hide", scPwAdded: "Password added. You can now sign in with your email.", scOffAsk: "Enter the 6-digit code from your authenticator app (or a backup code) to turn two-step sign-in off.", scOffGo: "Turn off", scSaved: "I've saved them", files: "Files", todos: "To-dos", favs: "Favorites", yday: "Yesterday", fTabFiles: "Files", fTabDl: "Downloads", fTabSites: "Websites", fAll: "All", fk_created: "New", fk_modified: "Edited", fk_renamed: "Renamed", fk_moved: "Moved", fk_deleted: "Deleted", fk_downloaded: "Downloaded", fSearch: "Search file names", fSearchDl: "Search downloads or sites", fSearchSite: "Search websites", fWas: "was {0}", fMovedFrom: "from {0}", fFrom: "from {0}", fNotThere: "no longer there", fDeleted: "deleted", fOpen: "Open", fReveal: "Show in folder", fMore: "More", fCopyPath: "Copy path", fCopied: "Path copied", fNoFolder: "Never record this folder…", fNoName: "Never record file names like this…", fNoSite: "Never record this website…", fNoSiteShort: "Never record", fNoNameT: "Never record files named like this", fNoNameBody: "Files whose name contains this word won't be recorded: not their changes, not their downloads. Shorten it to cover similar names, e.g. “Salary” instead of “Salary 2026.xlsx”.", fNone: "No file activity on this day.", fNoneQ: "No matches.", dlNone: "No downloads recorded yet.", dlAllDays: "All days, newest first", sNone: "No websites visited on this day.", sVisits: "{0} visits", sPages: "{0} pages", fHint: "Don't want some files or websites recorded?", fHintGo: "Never record ›", fSum: "{0} files", fMissing: "This file is no longer there. It may have been moved or deleted while DeskMemory wasn't running.", ntManage: "Manage", tdSub: "Promises and requests found on your screen, and the ones you added.", tdTabOpen: "Open", tdTabDone: "Done lately", tdTabOld: "Completed", tdAdd: "Add a to-do", tdCheck: "Check what's done", tdSearch: "Search to-dos", tdNoneOpen: "Nothing open. All wrapped up.", tdNoneDone: "Nothing finished in the last few days.", tdNoneOld: "Nothing here yet.", tdFound: "Found on screen", tdYours: "Added by you", tdOff: "Finding to-dos automatically is off (Settings > General). You can still add your own.", tdDoneAt: "done {0}", tdWhoPh: "optional", favSub: "Screenshots you starred. Clean-up never removes them.", favCount: "{0} saved", favSortL: "Sort", favSortAt: "Recently starred", favSortTs: "Screenshot time", favSearch: "Search notes, apps, titles", favNone: "Nothing starred yet", favNoneSub: "Open any screenshot and click ☆ to keep it here, with a note if you like. Starred screenshots are never removed by clean-up.", favNote: "Add a note", favNotePh: "What is it? e.g. the final quote", favStar: "Add to favorites", favUnstar: "Remove from favorites", favAdded: "Added to favorites", favRemoved: "Removed from favorites", pvFiles: "File names containing", pvFilesNote: "Files whose name contains one of these words: their changes and downloads aren't recorded.", pvPhFile: "e.g. Salary", pvT: "Never record", pvPickApp: "Choose a program…", pvPickFolder: "Choose a folder…", pvOrType: "or type", pvManage: "Manage ({0})", pvMore: "+{0} more", pvSearch: "Search", pvCount: "{0} items", pvNoMatch: "No matching items.", pvBadLnk: "This shortcut doesn't point to a program. Choose the program itself or another shortcut.", pvBadExe: "Choose a program (.exe) or its shortcut.",  pvNote: "Items on these lists are not recorded from now on, whether or not safe mode is on.", pvApps: "Apps", pvAppsNote: "While one of these is in front, nothing is captured.", pvTitles: "Window titles containing", pvTitlesNote: "For example a bank's name, a project, a person.", pvSites: "Websites", pvSitesNote: "Browsing history for these sites (including sub-domains) isn't recorded.", pvFolders: "Folders", pvFoldersNote: "File activity inside these folders is ignored.", pvAdd: "Add", pvNone: "Nothing yet.", pvSeen: "Recently used programs (click to add):", pvPhApp: "e.g. WeChat.exe", pvPhTitle: "e.g. Bank of America", pvPhSite: "e.g. chase.com", pvPhFolder: "e.g. D:\\Private", pvPast: "{0} existing records match. Delete them as well?", pvPastYes: "Delete them and add", pvPastNo: "Keep them", pvAdded: "Added. It won't be recorded from now on.", pvAddedDel: "Added, and {0} existing records were deleted.", pvRemove: "Remove", pvBuiltIn: "Always skipped: the Windows lock screen. With safe mode on, also private browser windows and password managers.",
     dlT: "Delete records", dlNote: "Deleted for good: the screenshots, the text read from them, file and browser activity in that time, and the day summaries written from them.", dlQuick: "Recent", dl15: "Last 15 minutes", dl1h: "Last hour", dl24h: "Last 24 hours", dlToday: "Today", dl7d: "Last 7 days", dlHours: "A stretch of time", dlDays: "Whole days", dlFrom: "From", dlTo: "to", dlGo: "Delete…", dlAll: "Delete memory", dlAllNote: "Every recording on this computer. Your settings and account stay.", dlConfirmT: "Delete {0} screens?", dlConfirm: "Screenshots, the text in them, and file and browser history from that time.\nThis can't be undone.", dlNone: "Nothing was recorded in that time.", dlDone: "Deleted {0} screens.", dlType: "Type “{0}” to confirm", dlWord: "DELETE", dlOther: "You can also delete a single screenshot while viewing it, or several at once with “Delete” in the Gallery or Timeline.", dlBadRange: "Choose a start and an end time. The end must be after the start.",
     vDel: "Delete", vDelSure: "Delete for good?", gSelect: "Select", gSelN: "{0} selected", gSelHour: "Select this hour", gSelAll: "Select all", gDelSel: "Delete",
     adT: "Delete account", adNote: "Deletes your account on our server, including your plan, points (including purchased ones) and backup key. Any active subscription is cancelled immediately. Records on this computer are kept unless selected below.", adLocal: "Also delete everything recorded on this computer", adType: "Type your email to confirm", adGo: "Delete my account", adDone: "Your account is deleted.", adOpen: "Delete account…", adBad: "The email address doesn't match.",
@@ -1308,7 +1386,7 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     since: "{1} 起共 {0} 屏", h: "{0} 小时 {1} 分", m: "{0} 分钟",
     lang: "语言", langNote: "界面，以及之后 AI 写的总结。",
     setPriv: "隐私", setData: "删除记录", setAbout: "关于",
-    setKeys: "快捷键", kyNote: "点击「更改」后按下新的组合键。有冲突的快捷键会标红。", kyGlobal: "全局", kyViewer: "查看截图时", kyChange: "更改", kyClear: "清除", kyNone: "无", kyPress: "请按下新的组合键…（Esc 取消）", kyReset: "恢复默认", kyClash: "与「{0}」冲突", kySys: "与系统快捷键冲突，可能无效", kyCustom: "自定义", kyFixed: "Esc 始终用于关闭弹窗或截图。", skPrev: "上一张截图", skNext: "下一张截图", skPick: "选择模式下选中或取消当前截图", abUsed: "已占用 {0} · 平均每天约 {1} · 磁盘剩余 {2}", abTidyOn: "完整截图保留 {0} 天，之后自动压缩为少量关键截图。文字长期可搜索，因此占用增长很慢。", abTidyOff: "自动整理未开启：所有完整截图都会一直保留。点击「释放空间」后会开启。", abTidyGo: "开启自动整理", abTidyT: "开启自动整理？", abTidyBody: "超过 {0} 天的完整截图会压缩为少量关键截图，其余图片将被删除，所有文字仍可搜索。\n此操作无法撤销。", abFixed: "为保证安全，记忆固定加密保存在本机的这个文件夹中，不支持更改位置。", pvPastNote: "选择「删除记录并添加」会永久删除这些记录，无法恢复。", pvPastKeep: "添加，保留记录", pvNoFolder: "找不到这个文件夹，请检查路径。", pvGone: "找不到：可能已改名或删除", ntFolderT: "排除的文件夹已改名", ntFolder: "名单已自动更新：{0} → {1}", ntFolderGo: "查看", spT: "存储空间", spShots: "截图 {0}", spShotsSub: "（完整截图 {0} · 关键截图 {1}）", spData: "文字与数据 {0}", spFree: "可用 {0}", spPerDay: "平均每天约 {0}", spClean: "释放空间", spCleanT: "释放空间", spCleanBody: "较早的完整截图会压缩为少量关键截图，文字和搜索不受影响。\n清理后会每小时自动整理。", spKeep: "保留最近 {0} 天", spKeep1: "只保留最近 1 天", spNothing: "目前没有可清理的截图。也可以在截图库或时间线中删除记录。", spDone: "已释放约 {0}。", spCleaning: "正在清理…", spOfDisk: "占磁盘 {0}", spOther: "其他文件 {0}", spWhat: "<b>作用：</b>把较早的完整截图压缩为少量关键截图（每个窗口约每 10 分钟保留一张），其余图片删除。", spEffect: "<b>影响：</b>所有文字仍可搜索，每日总结和待办都会保留；较早的时间只能查看关键截图或文字，无法逐张查看原图。此操作无法撤销。", spAfter: "<b>只清理这一次：</b>如需定期清理，可打开「自动清理」。", spChoose: "保留多少天的完整截图", spFrees: "约释放 {0}", spGo: "释放空间", pvAll: "共 {0} 项 · 管理", spAuto: "自动清理", spAutoNote: "每两周一次，把超过 {0} 天的完整截图（包括之前没清理的）压缩为关键截图，文字和搜索不受影响。", spNext: "下次：{0}。", spAutoT: "开启自动清理？", spAutoBody: "每两周一次，超过 {0} 天的完整截图会压缩为少量关键截图，其余图片删除，所有文字仍可搜索。\n第一次清理在两周后。", spAutoOn: "开启", spAutoLabel: "开启自动清理", spEvery: "每 {0} 天", spAutoNote2: "把超过 {0} 天的完整截图（包括之前没清理的）压缩为关键截图，文字和搜索不受影响。", spAutoBody2: "每 {1} 天一次，超过 {0} 天的完整截图会压缩为少量关键截图，其余图片删除，所有文字仍可搜索。\n第一次清理在 {1} 天后。", kpT: "保留时长", kpNote: "每次自动清理时生效。", kpShots: "完整截图", kpShotsNote: "到期后压缩为关键截图。", kpKeys: "关键截图", kpKeysNote: "每个窗口保留少量，用来大致回看当时的屏幕。", kpText: "文字与历史", kpTextNote: "搜索用到的内容：屏幕文字、文件、网站。", kpDays: "{0} 天", kpMonths: "{0} 个月", kpYears: "{0} 年", kpForever: "永久", kpShorterT: "缩短保留时间？", kpShorter: "超出新时长的较早记录会在下次清理时删除，无法恢复。", tdT: "占用最多的日子", tdNote: "按日期统计的截图占用。在截图库中打开某一天，可以删除不需要的截图。", tdOpen: "打开", ldOpt: "磁盘剩余不足 5 GB 时提醒我", ldT: "磁盘空间即将用完", ldBody: "磁盘仅剩 {0}。DeskMemory 可以帮你释放空间。", ldGo: "释放空间", trT: "Pro 体验还剩 {0} 天", trBody: "体验结束后将转为免费版：AI 问答、每日小结、周报和自动待办将停止。录制、搜索、时间线和截图库仍然免费。", kpNoteOff: "供自动清理使用。开启上方的自动清理后才能修改。", askSignT: "登录后才能提问", askSignBody: "提问由 AI 回答，需要账号。登录或免费注册即可开始使用。搜索无需登录。", pvOffTip: "预览中：点击回到真实账号", vaTip: "切换视角（仅管理员）：以其他用户的身份查看界面，只改变显示。", va_off: "我的账号", va_guest: "未登录", va_free: "免费版", va_welcome: "Pro 体验", va_pro: "Pro", va_pro86: "Pro 已用 86%", va_out: "点数用完", va_credits: "有加购点数", va_cancel: "已关闭续订", va_max: "Max", scSet: "已设置", scNotSet: "未设置", scOn: "已开启", scOff: "未开启", scPwOn: "可以用邮箱和密码登录。", scAgain: "再次输入新密码", scSame: "两次输入一致。", scShow: "显示或隐藏", scPwAdded: "密码已添加，现在可以用邮箱登录了。", scOffAsk: "输入验证器 App 里的 6 位数字（或一个备用码）来关闭两步登录。", scOffGo: "确认关闭", scSaved: "我已保存", pvT: "不记录这些", pvPickApp: "选择程序…", pvPickFolder: "选择文件夹…", pvOrType: "或手动输入", pvManage: "管理（{0}）", pvMore: "等 {0} 项", pvSearch: "搜索", pvCount: "共 {0} 项", pvNoMatch: "没有匹配的项目。", pvBadLnk: "此快捷方式没有指向程序，请选择程序本身或其他快捷方式。", pvBadExe: "请选择程序（.exe）或其快捷方式。",  pvNote: "以下内容从现在起不再记录，与是否开启安全模式无关。", pvApps: "程序", pvAppsNote: "这些程序在最前面时，不截图、不记录。", pvTitles: "窗口标题包含这些词", pvTitlesNote: "比如银行名、某个项目、某个人的名字。", pvSites: "网站", pvSitesNote: "不记录这些网站的浏览历史（包括子域名）。", pvFolders: "文件夹", pvFoldersNote: "这些文件夹里的文件变动不记录。", pvAdd: "添加", pvNone: "还没有。", pvSeen: "最近使用的程序（点击添加）：", pvPhApp: "例如 WeChat.exe", pvPhTitle: "例如 Bank of America", pvPhSite: "例如 chase.com", pvPhFolder: "例如 D:\\私人", pvPast: "已有 {0} 条相关记录，是否一并删除？", pvPastYes: "删除记录并添加", pvPastNo: "保留", pvAdded: "已添加，此后不再记录。", pvAddedDel: "已添加，并删除了 {0} 条历史记录。", pvRemove: "移除", pvBuiltIn: "始终不记录：Windows 锁屏。打开安全模式后，还会跳过浏览器无痕窗口和密码管理器。",
+    setKeys: "快捷键", kyNote: "点击「更改」后按下新的组合键。有冲突的快捷键会标红。", kyGlobal: "全局", kyViewer: "查看截图时", kyChange: "更改", kyClear: "清除", kyNone: "无", kyPress: "请按下新的组合键…（Esc 取消）", kyReset: "恢复默认", kyClash: "与「{0}」冲突", kySys: "与系统快捷键冲突，可能无效", kyCustom: "自定义", kyFixed: "Esc 始终用于关闭弹窗或截图。", skPrev: "上一张截图", skNext: "下一张截图", skPick: "选择模式下选中或取消当前截图", abUsed: "已占用 {0} · 平均每天约 {1} · 磁盘剩余 {2}", abTidyOn: "完整截图保留 {0} 天，之后自动压缩为少量关键截图。文字长期可搜索，因此占用增长很慢。", abTidyOff: "自动整理未开启：所有完整截图都会一直保留。点击「释放空间」后会开启。", abTidyGo: "开启自动整理", abTidyT: "开启自动整理？", abTidyBody: "超过 {0} 天的完整截图会压缩为少量关键截图，其余图片将被删除，所有文字仍可搜索。\n此操作无法撤销。", abFixed: "为保证安全，记忆固定加密保存在本机的这个文件夹中，不支持更改位置。", pvPastNote: "选择「删除记录并添加」会永久删除这些记录，无法恢复。", pvPastKeep: "添加，保留记录", pvNoFolder: "找不到这个文件夹，请检查路径。", pvGone: "找不到：可能已改名或删除", ntFolderT: "排除的文件夹已改名", ntFolder: "名单已自动更新：{0} → {1}", ntFolderGo: "查看", spT: "存储空间", spShots: "截图 {0}", spShotsSub: "（完整截图 {0} · 关键截图 {1}）", spData: "文字与数据 {0}", spFree: "可用 {0}", spPerDay: "平均每天约 {0}", spClean: "释放空间", spCleanT: "释放空间", spCleanBody: "较早的完整截图会压缩为少量关键截图，文字和搜索不受影响。\n清理后会每小时自动整理。", spKeep: "保留最近 {0} 天", spKeep1: "只保留最近 1 天", spNothing: "目前没有可清理的截图。也可以在截图库或时间线中删除记录。", spDone: "已释放约 {0}。", spCleaning: "正在清理…", spOfDisk: "占磁盘 {0}", spOther: "其他文件 {0}", spWhat: "<b>作用：</b>把较早的完整截图压缩为少量关键截图（每个窗口约每 10 分钟保留一张），其余图片删除。", spEffect: "<b>影响：</b>所有文字仍可搜索，每日总结和待办都会保留；较早的时间只能查看关键截图或文字，无法逐张查看原图。此操作无法撤销。", spAfter: "<b>只清理这一次：</b>如需定期清理，可打开「自动清理」。", spChoose: "保留多少天的完整截图", spFrees: "约释放 {0}", spGo: "释放空间", pvAll: "共 {0} 项 · 管理", spAuto: "自动清理", spAutoNote: "每两周一次，把超过 {0} 天的完整截图（包括之前没清理的）压缩为关键截图，文字和搜索不受影响。", spNext: "下次：{0}。", spAutoT: "开启自动清理？", spAutoBody: "每两周一次，超过 {0} 天的完整截图会压缩为少量关键截图，其余图片删除，所有文字仍可搜索。\n第一次清理在两周后。", spAutoOn: "开启", spAutoLabel: "开启自动清理", spEvery: "每 {0} 天", spAutoNote2: "把超过 {0} 天的完整截图（包括之前没清理的）压缩为关键截图，文字和搜索不受影响。", spAutoBody2: "每 {1} 天一次，超过 {0} 天的完整截图会压缩为少量关键截图，其余图片删除，所有文字仍可搜索。\n第一次清理在 {1} 天后。", kpT: "保留时长", kpNote: "每次自动清理时生效。", kpShots: "完整截图", kpShotsNote: "到期后压缩为关键截图。", kpKeys: "关键截图", kpKeysNote: "每个窗口保留少量，用来大致回看当时的屏幕。", kpText: "文字与历史", kpTextNote: "搜索用到的内容：屏幕文字、文件、网站。", kpDays: "{0} 天", kpMonths: "{0} 个月", kpYears: "{0} 年", kpForever: "永久", kpShorterT: "缩短保留时间？", kpShorter: "超出新时长的较早记录会在下次清理时删除，无法恢复。", tdT: "占用最多的日子", tdNote: "按日期统计的截图占用。在截图库中打开某一天，可以删除不需要的截图。", tdOpen: "打开", ldOpt: "磁盘剩余不足 5 GB 时提醒我", ldT: "磁盘空间即将用完", ldBody: "磁盘仅剩 {0}。DeskMemory 可以帮你释放空间。", ldGo: "释放空间", trT: "Pro 体验还剩 {0} 天", trBody: "体验结束后将转为免费版：AI 问答、每日小结、周报和自动待办将停止。录制、搜索、时间线和截图库仍然免费。", kpNoteOff: "供自动清理使用。开启上方的自动清理后才能修改。", askSignT: "登录后才能提问", askSignBody: "提问由 AI 回答，需要账号。登录或免费注册即可开始使用。搜索无需登录。", pvOffTip: "预览中：点击回到真实账号", vaTip: "切换视角（仅管理员）：以其他用户的身份查看界面，只改变显示。", va_off: "我的账号", va_guest: "未登录", va_free: "免费版", va_welcome: "Pro 体验", va_pro: "Pro", va_pro86: "Pro 已用 86%", va_out: "点数用完", va_credits: "有加购点数", va_cancel: "已关闭续订", va_max: "Max", scSet: "已设置", scNotSet: "未设置", scOn: "已开启", scOff: "未开启", scPwOn: "可以用邮箱和密码登录。", scAgain: "再次输入新密码", scSame: "两次输入一致。", scShow: "显示或隐藏", scPwAdded: "密码已添加，现在可以用邮箱登录了。", scOffAsk: "输入验证器 App 里的 6 位数字（或一个备用码）来关闭两步登录。", scOffGo: "确认关闭", scSaved: "我已保存", files: "文件", todos: "待办", favs: "收藏", yday: "昨天", fTabFiles: "文件", fTabDl: "下载", fTabSites: "网站", fAll: "全部", fk_created: "新建", fk_modified: "修改", fk_renamed: "改名", fk_moved: "移动", fk_deleted: "删除", fk_downloaded: "下载", fSearch: "搜索文件名", fSearchDl: "搜索下载的文件或网站", fSearchSite: "搜索网站", fWas: "原名 {0}", fMovedFrom: "从 {0} 移来", fFrom: "来自 {0}", fNotThere: "已不在原位置", fDeleted: "已删除", fOpen: "打开", fReveal: "在文件夹中显示", fMore: "更多", fCopyPath: "复制路径", fCopied: "路径已复制", fNoFolder: "不记录这个文件夹…", fNoName: "不记录类似的文件名…", fNoSite: "不记录这个网站…", fNoSiteShort: "不记录", fNoNameT: "不记录这类文件名", fNoNameBody: "文件名包含这个词的文件都不会被记录，包括它们的修改和下载。可以改短一些来覆盖类似的文件，比如把「工资表 2026.xlsx」改成「工资表」。", fNone: "这一天没有文件活动。", fNoneQ: "没有匹配的结果。", dlNone: "还没有下载记录。", dlAllDays: "所有日期，最新的在前", sNone: "这一天没有浏览记录。", sVisits: "访问 {0} 次", sPages: "{0} 个页面", fHint: "不想记录某些文件或网站？", fHintGo: "去「不记录这些」设置 ›", fSum: "{0} 个文件", fMissing: "这个文件已不在原位置，可能是在 DeskMemory 未运行时被移动或删除了。", ntManage: "管理", tdSub: "屏幕上发现的承诺和请求，以及你自己添加的事项。", tdTabOpen: "未完成", tdTabDone: "最近完成", tdTabOld: "已归档", tdAdd: "添加待办", tdCheck: "检查完成情况", tdSearch: "搜索待办", tdNoneOpen: "没有未完成的事项，都收尾了。", tdNoneDone: "最近几天没有完成的事项。", tdNoneOld: "这里还没有内容。", tdFound: "屏幕上发现", tdYours: "你添加的", tdOff: "自动识别待办已关闭（设置 > 通用），你仍可以手动添加。", tdDoneAt: "{0} 完成", tdWhoPh: "可不填", favSub: "你收藏的截图，自动清理不会删除它们。", favCount: "共 {0} 张", favSortL: "排序", favSortAt: "最近收藏", favSortTs: "截图时间", favSearch: "搜索备注、程序或标题", favNone: "还没有收藏", favNoneSub: "打开任意截图，点击 ☆ 就能收藏到这里，还可以加一句备注。收藏的截图不会被自动清理。", favNote: "添加备注", favNotePh: "这是什么？比如：最终报价", favStar: "收藏", favUnstar: "取消收藏", favAdded: "已收藏", favRemoved: "已取消收藏", pvFiles: "文件名包含这些词", pvFilesNote: "文件名包含这些词的文件，不记录它们的修改和下载。", pvPhFile: "例如 工资表", pvT: "不记录这些", pvPickApp: "选择程序…", pvPickFolder: "选择文件夹…", pvOrType: "或手动输入", pvManage: "管理（{0}）", pvMore: "等 {0} 项", pvSearch: "搜索", pvCount: "共 {0} 项", pvNoMatch: "没有匹配的项目。", pvBadLnk: "此快捷方式没有指向程序，请选择程序本身或其他快捷方式。", pvBadExe: "请选择程序（.exe）或其快捷方式。",  pvNote: "以下内容从现在起不再记录，与是否开启安全模式无关。", pvApps: "程序", pvAppsNote: "这些程序在最前面时，不截图、不记录。", pvTitles: "窗口标题包含这些词", pvTitlesNote: "比如银行名、某个项目、某个人的名字。", pvSites: "网站", pvSitesNote: "不记录这些网站的浏览历史（包括子域名）。", pvFolders: "文件夹", pvFoldersNote: "这些文件夹里的文件变动不记录。", pvAdd: "添加", pvNone: "还没有。", pvSeen: "最近使用的程序（点击添加）：", pvPhApp: "例如 WeChat.exe", pvPhTitle: "例如 Bank of America", pvPhSite: "例如 chase.com", pvPhFolder: "例如 D:\\私人", pvPast: "已有 {0} 条相关记录，是否一并删除？", pvPastYes: "删除记录并添加", pvPastNo: "保留", pvAdded: "已添加，此后不再记录。", pvAddedDel: "已添加，并删除了 {0} 条历史记录。", pvRemove: "移除", pvBuiltIn: "始终不记录：Windows 锁屏。打开安全模式后，还会跳过浏览器无痕窗口和密码管理器。",
     dlT: "删除记录", dlNote: "永久删除：截图、截图里识别出的文字、那段时间的文件和浏览器记录，以及根据它们写的每日总结。", dlQuick: "最近", dl15: "过去 15 分钟", dl1h: "过去 1 小时", dl24h: "过去 24 小时", dlToday: "今天", dl7d: "过去 7 天", dlHours: "某个时间段", dlDays: "某几天（整天）", dlFrom: "从", dlTo: "到", dlGo: "删除…", dlAll: "删除记忆", dlAllNote: "这台电脑上的所有记录。设置和账号会保留。", dlConfirmT: "删除 {0} 个屏幕记录？", dlConfirm: "截图、截图里的文字、那段时间的文件和浏览器记录。\n删除后无法恢复。", dlNone: "这段时间没有记录。", dlDone: "已删除 {0} 个屏幕记录。", dlType: "输入「{0}」确认", dlWord: "删除", dlOther: "也可以在查看截图时删除单张，或在截图库、时间线中点击「删除」批量删除。", dlBadRange: "请选择开始和结束时间，结束时间须晚于开始时间。",
     vDel: "删除", vDelSure: "确定永久删除？", gSelect: "选择", gSelN: "已选 {0} 张", gSelHour: "选中这一小时", gSelAll: "全选", gDelSel: "删除",
     adT: "删除账号", adNote: "将删除你在服务器上的账号，包括套餐、点数（含已购买）和备份密钥，进行中的订阅会立即取消。本机记录默认保留。", adLocal: "同时删除这台电脑上的所有记录", adType: "输入你的邮箱确认", adGo: "永久删除我的账号", adDone: "账号已删除。", adOpen: "删除账号…", adBad: "邮箱不正确。",
@@ -1389,7 +1467,7 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     since: "{1} 起共 {0} 個畫面", h: "{0} 小時 {1} 分", m: "{0} 分鐘",
     lang: "語言", langNote: "介面，以及之後 AI 寫的摘要。",
     setPriv: "隱私", setData: "刪除記錄", setAbout: "關於",
-    setKeys: "快速鍵", kyNote: "點擊「更改」後按下新的組合鍵。有衝突的快速鍵會標紅。", kyGlobal: "全域", kyViewer: "檢視截圖時", kyChange: "更改", kyClear: "清除", kyNone: "無", kyPress: "請按下新的組合鍵…（Esc 取消）", kyReset: "恢復預設", kyClash: "與「{0}」衝突", kySys: "與系統快速鍵衝突，可能無效", kyCustom: "自訂", kyFixed: "Esc 始終用於關閉視窗或截圖。", skPrev: "上一張截圖", skNext: "下一張截圖", skPick: "選擇模式下選取或取消目前截圖", abUsed: "已佔用 {0} · 平均每天約 {1} · 磁碟剩餘 {2}", abTidyOn: "完整截圖保留 {0} 天，之後自動壓縮為少量關鍵截圖。文字長期可搜尋，因此佔用增長很慢。", abTidyOff: "自動整理未開啟：所有完整截圖都會一直保留。點擊「釋放空間」後會開啟。", abTidyGo: "開啟自動整理", abTidyT: "開啟自動整理？", abTidyBody: "超過 {0} 天的完整截圖會壓縮為少量關鍵截圖，其餘圖片將被刪除，所有文字仍可搜尋。\n此操作無法復原。", abFixed: "為保障安全，記憶固定加密儲存在本機的這個資料夾中，不支援更改位置。", pvPastNote: "選擇「刪除記錄並新增」會永久刪除這些記錄，無法復原。", pvPastKeep: "新增，保留記錄", pvNoFolder: "找不到這個資料夾，請檢查路徑。", pvGone: "找不到：可能已改名或刪除", ntFolderT: "排除的資料夾已改名", ntFolder: "名單已自動更新：{0} → {1}", ntFolderGo: "查看", spT: "儲存空間", spShots: "截圖 {0}", spShotsSub: "（完整截圖 {0} · 關鍵截圖 {1}）", spData: "文字與資料 {0}", spFree: "可用 {0}", spPerDay: "平均每天約 {0}", spClean: "釋放空間", spCleanT: "釋放空間", spCleanBody: "較早的完整截圖會壓縮為少量關鍵截圖，文字和搜尋不受影響。\n清理後會每小時自動整理。", spKeep: "保留最近 {0} 天", spKeep1: "只保留最近 1 天", spNothing: "目前沒有可清理的截圖。也可以在截圖庫或時間線中刪除記錄。", spDone: "已釋放約 {0}。", spCleaning: "正在清理…", spOfDisk: "佔磁碟 {0}", spOther: "其他檔案 {0}", spWhat: "<b>作用：</b>把較早的完整截圖壓縮為少量關鍵截圖（每個視窗約每 10 分鐘保留一張），其餘圖片刪除。", spEffect: "<b>影響：</b>所有文字仍可搜尋，每日總結和待辦都會保留；較早的時間只能檢視關鍵截圖或文字，無法逐張檢視原圖。此操作無法復原。", spAfter: "<b>只清理這一次：</b>如需定期清理，可開啟「自動清理」。", spChoose: "保留多少天的完整截圖", spFrees: "約釋放 {0}", spGo: "釋放空間", pvAll: "共 {0} 項 · 管理", spAuto: "自動清理", spAutoNote: "每兩週一次，把超過 {0} 天的完整截圖（包括之前沒清理的）壓縮為關鍵截圖，文字和搜尋不受影響。", spNext: "下次：{0}。", spAutoT: "開啟自動清理？", spAutoBody: "每兩週一次，超過 {0} 天的完整截圖會壓縮為少量關鍵截圖，其餘圖片刪除，所有文字仍可搜尋。\n第一次清理在兩週後。", spAutoOn: "開啟", spAutoLabel: "開啟自動清理", spEvery: "每 {0} 天", spAutoNote2: "把超過 {0} 天的完整截圖（包括之前沒清理的）壓縮為關鍵截圖，文字和搜尋不受影響。", spAutoBody2: "每 {1} 天一次，超過 {0} 天的完整截圖會壓縮為少量關鍵截圖，其餘圖片刪除，所有文字仍可搜尋。\n第一次清理在 {1} 天後。", kpT: "保留時長", kpNote: "每次自動清理時生效。", kpShots: "完整截圖", kpShotsNote: "到期後壓縮為關鍵截圖。", kpKeys: "關鍵截圖", kpKeysNote: "每個視窗保留少量，用來大致回看當時的螢幕。", kpText: "文字與歷史", kpTextNote: "搜尋用到的內容：螢幕文字、檔案、網站。", kpDays: "{0} 天", kpMonths: "{0} 個月", kpYears: "{0} 年", kpForever: "永久", kpShorterT: "縮短保留時間？", kpShorter: "超出新時長的較早記錄會在下次清理時刪除，無法復原。", tdT: "佔用最多的日子", tdNote: "按日期統計的截圖佔用。在截圖庫中開啟某一天，可以刪除不需要的截圖。", tdOpen: "開啟", ldOpt: "磁碟剩餘不足 5 GB 時提醒我", ldT: "磁碟空間即將用完", ldBody: "磁碟僅剩 {0}。DeskMemory 可以幫你釋放空間。", ldGo: "釋放空間", trT: "Pro 體驗還剩 {0} 天", trBody: "體驗結束後將轉為免費版：AI 問答、每日小結、週報和自動待辦將停止。錄製、搜尋、時間線和截圖庫仍然免費。", kpNoteOff: "供自動清理使用。開啟上方的自動清理後才能修改。", askSignT: "登入後才能提問", askSignBody: "提問由 AI 回答，需要帳號。登入或免費註冊即可開始使用。搜尋無需登入。", pvOffTip: "預覽中：點擊回到真實帳號", vaTip: "切換視角（僅管理員）：以其他使用者的身分查看介面，只改變顯示。", va_off: "我的帳號", va_guest: "未登入", va_free: "免費版", va_welcome: "Pro 體驗", va_pro: "Pro", va_pro86: "Pro 已用 86%", va_out: "點數用完", va_credits: "有加購點數", va_cancel: "已關閉續訂", va_max: "Max", scSet: "已設定", scNotSet: "未設定", scOn: "已開啟", scOff: "未開啟", scPwOn: "可以用郵箱和密碼登入。", scAgain: "再次輸入新密碼", scSame: "兩次輸入一致。", scShow: "顯示或隱藏", scPwAdded: "密碼已新增，現在可以用郵箱登入了。", scOffAsk: "輸入驗證器 App 裡的 6 位數字（或一個備用碼）來關閉兩步登入。", scOffGo: "確認關閉", scSaved: "我已儲存", pvT: "不記錄這些", pvPickApp: "選擇程式…", pvPickFolder: "選擇資料夾…", pvOrType: "或手動輸入", pvManage: "管理（{0}）", pvMore: "等 {0} 項", pvSearch: "搜尋", pvCount: "共 {0} 項", pvNoMatch: "沒有符合的項目。", pvBadLnk: "此捷徑沒有指向程式，請選擇程式本身或其他捷徑。", pvBadExe: "請選擇程式（.exe）或其捷徑。",  pvNote: "以下內容從現在起不再記錄，與是否開啟安全模式無關。", pvApps: "程式", pvAppsNote: "這些程式在最前面時，不截圖、不記錄。", pvTitles: "視窗標題包含這些詞", pvTitlesNote: "比如銀行名、某個專案、某個人的名字。", pvSites: "網站", pvSitesNote: "不記錄這些網站的瀏覽歷史（包括子網域）。", pvFolders: "資料夾", pvFoldersNote: "這些資料夾裡的檔案變動不記錄。", pvAdd: "新增", pvNone: "還沒有。", pvSeen: "最近使用的程式（點選新增）：", pvPhApp: "例如 WeChat.exe", pvPhTitle: "例如 Bank of America", pvPhSite: "例如 chase.com", pvPhFolder: "例如 D:\\私人", pvPast: "已有 {0} 條相關記錄，是否一併刪除？", pvPastYes: "刪除記錄並新增", pvPastNo: "保留", pvAdded: "已新增，此後不再記錄。", pvAddedDel: "已新增，並刪除了 {0} 條歷史記錄。", pvRemove: "移除", pvBuiltIn: "始終不記錄：Windows 鎖定畫面。開啟安全模式後，還會跳過瀏覽器無痕視窗和密碼管理器。",
+    setKeys: "快速鍵", kyNote: "點擊「更改」後按下新的組合鍵。有衝突的快速鍵會標紅。", kyGlobal: "全域", kyViewer: "檢視截圖時", kyChange: "更改", kyClear: "清除", kyNone: "無", kyPress: "請按下新的組合鍵…（Esc 取消）", kyReset: "恢復預設", kyClash: "與「{0}」衝突", kySys: "與系統快速鍵衝突，可能無效", kyCustom: "自訂", kyFixed: "Esc 始終用於關閉視窗或截圖。", skPrev: "上一張截圖", skNext: "下一張截圖", skPick: "選擇模式下選取或取消目前截圖", abUsed: "已佔用 {0} · 平均每天約 {1} · 磁碟剩餘 {2}", abTidyOn: "完整截圖保留 {0} 天，之後自動壓縮為少量關鍵截圖。文字長期可搜尋，因此佔用增長很慢。", abTidyOff: "自動整理未開啟：所有完整截圖都會一直保留。點擊「釋放空間」後會開啟。", abTidyGo: "開啟自動整理", abTidyT: "開啟自動整理？", abTidyBody: "超過 {0} 天的完整截圖會壓縮為少量關鍵截圖，其餘圖片將被刪除，所有文字仍可搜尋。\n此操作無法復原。", abFixed: "為保障安全，記憶固定加密儲存在本機的這個資料夾中，不支援更改位置。", pvPastNote: "選擇「刪除記錄並新增」會永久刪除這些記錄，無法復原。", pvPastKeep: "新增，保留記錄", pvNoFolder: "找不到這個資料夾，請檢查路徑。", pvGone: "找不到：可能已改名或刪除", ntFolderT: "排除的資料夾已改名", ntFolder: "名單已自動更新：{0} → {1}", ntFolderGo: "查看", spT: "儲存空間", spShots: "截圖 {0}", spShotsSub: "（完整截圖 {0} · 關鍵截圖 {1}）", spData: "文字與資料 {0}", spFree: "可用 {0}", spPerDay: "平均每天約 {0}", spClean: "釋放空間", spCleanT: "釋放空間", spCleanBody: "較早的完整截圖會壓縮為少量關鍵截圖，文字和搜尋不受影響。\n清理後會每小時自動整理。", spKeep: "保留最近 {0} 天", spKeep1: "只保留最近 1 天", spNothing: "目前沒有可清理的截圖。也可以在截圖庫或時間線中刪除記錄。", spDone: "已釋放約 {0}。", spCleaning: "正在清理…", spOfDisk: "佔磁碟 {0}", spOther: "其他檔案 {0}", spWhat: "<b>作用：</b>把較早的完整截圖壓縮為少量關鍵截圖（每個視窗約每 10 分鐘保留一張），其餘圖片刪除。", spEffect: "<b>影響：</b>所有文字仍可搜尋，每日總結和待辦都會保留；較早的時間只能檢視關鍵截圖或文字，無法逐張檢視原圖。此操作無法復原。", spAfter: "<b>只清理這一次：</b>如需定期清理，可開啟「自動清理」。", spChoose: "保留多少天的完整截圖", spFrees: "約釋放 {0}", spGo: "釋放空間", pvAll: "共 {0} 項 · 管理", spAuto: "自動清理", spAutoNote: "每兩週一次，把超過 {0} 天的完整截圖（包括之前沒清理的）壓縮為關鍵截圖，文字和搜尋不受影響。", spNext: "下次：{0}。", spAutoT: "開啟自動清理？", spAutoBody: "每兩週一次，超過 {0} 天的完整截圖會壓縮為少量關鍵截圖，其餘圖片刪除，所有文字仍可搜尋。\n第一次清理在兩週後。", spAutoOn: "開啟", spAutoLabel: "開啟自動清理", spEvery: "每 {0} 天", spAutoNote2: "把超過 {0} 天的完整截圖（包括之前沒清理的）壓縮為關鍵截圖，文字和搜尋不受影響。", spAutoBody2: "每 {1} 天一次，超過 {0} 天的完整截圖會壓縮為少量關鍵截圖，其餘圖片刪除，所有文字仍可搜尋。\n第一次清理在 {1} 天後。", kpT: "保留時長", kpNote: "每次自動清理時生效。", kpShots: "完整截圖", kpShotsNote: "到期後壓縮為關鍵截圖。", kpKeys: "關鍵截圖", kpKeysNote: "每個視窗保留少量，用來大致回看當時的螢幕。", kpText: "文字與歷史", kpTextNote: "搜尋用到的內容：螢幕文字、檔案、網站。", kpDays: "{0} 天", kpMonths: "{0} 個月", kpYears: "{0} 年", kpForever: "永久", kpShorterT: "縮短保留時間？", kpShorter: "超出新時長的較早記錄會在下次清理時刪除，無法復原。", tdT: "佔用最多的日子", tdNote: "按日期統計的截圖佔用。在截圖庫中開啟某一天，可以刪除不需要的截圖。", tdOpen: "開啟", ldOpt: "磁碟剩餘不足 5 GB 時提醒我", ldT: "磁碟空間即將用完", ldBody: "磁碟僅剩 {0}。DeskMemory 可以幫你釋放空間。", ldGo: "釋放空間", trT: "Pro 體驗還剩 {0} 天", trBody: "體驗結束後將轉為免費版：AI 問答、每日小結、週報和自動待辦將停止。錄製、搜尋、時間線和截圖庫仍然免費。", kpNoteOff: "供自動清理使用。開啟上方的自動清理後才能修改。", askSignT: "登入後才能提問", askSignBody: "提問由 AI 回答，需要帳號。登入或免費註冊即可開始使用。搜尋無需登入。", pvOffTip: "預覽中：點擊回到真實帳號", vaTip: "切換視角（僅管理員）：以其他使用者的身分查看介面，只改變顯示。", va_off: "我的帳號", va_guest: "未登入", va_free: "免費版", va_welcome: "Pro 體驗", va_pro: "Pro", va_pro86: "Pro 已用 86%", va_out: "點數用完", va_credits: "有加購點數", va_cancel: "已關閉續訂", va_max: "Max", scSet: "已設定", scNotSet: "未設定", scOn: "已開啟", scOff: "未開啟", scPwOn: "可以用郵箱和密碼登入。", scAgain: "再次輸入新密碼", scSame: "兩次輸入一致。", scShow: "顯示或隱藏", scPwAdded: "密碼已新增，現在可以用郵箱登入了。", scOffAsk: "輸入驗證器 App 裡的 6 位數字（或一個備用碼）來關閉兩步登入。", scOffGo: "確認關閉", scSaved: "我已儲存", files: "檔案", todos: "待辦", favs: "收藏", yday: "昨天", fTabFiles: "檔案", fTabDl: "下載", fTabSites: "網站", fAll: "全部", fk_created: "新增", fk_modified: "修改", fk_renamed: "改名", fk_moved: "移動", fk_deleted: "刪除", fk_downloaded: "下載", fSearch: "搜尋檔名", fSearchDl: "搜尋下載的檔案或網站", fSearchSite: "搜尋網站", fWas: "原名 {0}", fMovedFrom: "從 {0} 移來", fFrom: "來自 {0}", fNotThere: "已不在原位置", fDeleted: "已刪除", fOpen: "開啟", fReveal: "在資料夾中顯示", fMore: "更多", fCopyPath: "複製路徑", fCopied: "路徑已複製", fNoFolder: "不記錄這個資料夾…", fNoName: "不記錄類似的檔名…", fNoSite: "不記錄這個網站…", fNoSiteShort: "不記錄", fNoNameT: "不記錄這類檔名", fNoNameBody: "檔名包含這個詞的檔案都不會被記錄，包括它們的修改和下載。可以改短一些來涵蓋類似的檔案，比如把「薪資表 2026.xlsx」改成「薪資表」。", fNone: "這一天沒有檔案活動。", fNoneQ: "沒有符合的結果。", dlNone: "還沒有下載記錄。", dlAllDays: "所有日期，最新的在前", sNone: "這一天沒有瀏覽記錄。", sVisits: "造訪 {0} 次", sPages: "{0} 個頁面", fHint: "不想記錄某些檔案或網站？", fHintGo: "去「不記錄這些」設定 ›", fSum: "{0} 個檔案", fMissing: "這個檔案已不在原位置，可能是在 DeskMemory 未執行時被移動或刪除了。", ntManage: "管理", tdSub: "螢幕上發現的承諾和請求，以及你自己新增的事項。", tdTabOpen: "未完成", tdTabDone: "最近完成", tdTabOld: "已封存", tdAdd: "新增待辦", tdCheck: "檢查完成情況", tdSearch: "搜尋待辦", tdNoneOpen: "沒有未完成的事項，都收尾了。", tdNoneDone: "最近幾天沒有完成的事項。", tdNoneOld: "這裡還沒有內容。", tdFound: "螢幕上發現", tdYours: "你新增的", tdOff: "自動識別待辦已關閉（設定 > 一般），你仍可以手動新增。", tdDoneAt: "{0} 完成", tdWhoPh: "可不填", favSub: "你收藏的截圖，自動清理不會刪除它們。", favCount: "共 {0} 張", favSortL: "排序", favSortAt: "最近收藏", favSortTs: "截圖時間", favSearch: "搜尋備註、程式或標題", favNone: "還沒有收藏", favNoneSub: "開啟任意截圖，點擊 ☆ 就能收藏到這裡，還可以加一句備註。收藏的截圖不會被自動清理。", favNote: "新增備註", favNotePh: "這是什麼？比如：最終報價", favStar: "收藏", favUnstar: "取消收藏", favAdded: "已收藏", favRemoved: "已取消收藏", pvFiles: "檔名包含這些詞", pvFilesNote: "檔名包含這些詞的檔案，不記錄它們的修改和下載。", pvPhFile: "例如 薪資表", pvT: "不記錄這些", pvPickApp: "選擇程式…", pvPickFolder: "選擇資料夾…", pvOrType: "或手動輸入", pvManage: "管理（{0}）", pvMore: "等 {0} 項", pvSearch: "搜尋", pvCount: "共 {0} 項", pvNoMatch: "沒有符合的項目。", pvBadLnk: "此捷徑沒有指向程式，請選擇程式本身或其他捷徑。", pvBadExe: "請選擇程式（.exe）或其捷徑。",  pvNote: "以下內容從現在起不再記錄，與是否開啟安全模式無關。", pvApps: "程式", pvAppsNote: "這些程式在最前面時，不截圖、不記錄。", pvTitles: "視窗標題包含這些詞", pvTitlesNote: "比如銀行名、某個專案、某個人的名字。", pvSites: "網站", pvSitesNote: "不記錄這些網站的瀏覽歷史（包括子網域）。", pvFolders: "資料夾", pvFoldersNote: "這些資料夾裡的檔案變動不記錄。", pvAdd: "新增", pvNone: "還沒有。", pvSeen: "最近使用的程式（點選新增）：", pvPhApp: "例如 WeChat.exe", pvPhTitle: "例如 Bank of America", pvPhSite: "例如 chase.com", pvPhFolder: "例如 D:\\私人", pvPast: "已有 {0} 條相關記錄，是否一併刪除？", pvPastYes: "刪除記錄並新增", pvPastNo: "保留", pvAdded: "已新增，此後不再記錄。", pvAddedDel: "已新增，並刪除了 {0} 條歷史記錄。", pvRemove: "移除", pvBuiltIn: "始終不記錄：Windows 鎖定畫面。開啟安全模式後，還會跳過瀏覽器無痕視窗和密碼管理器。",
     dlT: "刪除記錄", dlNote: "永久刪除：截圖、截圖裡辨識出的文字、那段時間的檔案和瀏覽器記錄，以及根據它們寫的每日總結。", dlQuick: "最近", dl15: "過去 15 分鐘", dl1h: "過去 1 小時", dl24h: "過去 24 小時", dlToday: "今天", dl7d: "過去 7 天", dlHours: "某個時間段", dlDays: "某幾天（整天）", dlFrom: "從", dlTo: "到", dlGo: "刪除…", dlAll: "刪除記憶", dlAllNote: "這台電腦上的所有記錄。設定和帳號會保留。", dlConfirmT: "刪除 {0} 個螢幕記錄？", dlConfirm: "截圖、截圖裡的文字、那段時間的檔案和瀏覽器記錄。\n刪除後無法復原。", dlNone: "這段時間沒有記錄。", dlDone: "已刪除 {0} 個螢幕記錄。", dlType: "輸入「{0}」確認", dlWord: "刪除", dlOther: "也可以在檢視截圖時刪除單張，或在截相簿、時間線中點選「刪除」批次刪除。", dlBadRange: "請選擇開始和結束時間，結束時間須晚於開始時間。",
     vDel: "刪除", vDelSure: "確定永久刪除？", gSelect: "選擇", gSelN: "已選 {0} 張", gSelHour: "選取這一小時", gSelAll: "全選", gDelSel: "刪除",
     adT: "刪除帳號", adNote: "將刪除你在伺服器上的賬號，包括套餐、點數（含已購買）和備份金鑰，進行中的訂閱會立即取消。本機記錄預設保留。", adLocal: "同時刪除這台電腦上的所有記錄", adType: "輸入你的電子郵件確認", adGo: "永久刪除我的帳號", adDone: "帳號已刪除。", adOpen: "刪除帳號…", adBad: "郵箱不正確。",
@@ -1649,13 +1727,16 @@ function setPage(p) {
     placing = true; $("main").innerHTML = `<div class="empty">${brainLoad()}<div class="thinking">${esc(t("loadingPage").replace(/(…|\.\.\.|……)$/, ""))}</div></div>`;
     setTimeout(() => { placing = false; });
   }, 250);
-  for (const [id, x] of [["nToday", "today"], ["nWeek", "week"], ["nDay", "day"], ["nChats", "chats"], ["nGallery", "gallery"]]) $(id).classList.toggle("on", p === x);
+  for (const [id, x] of [["nToday", "today"], ["nWeek", "week"], ["nDay", "day"], ["nChats", "chats"], ["nGallery", "gallery"], ["nFiles", "files"], ["nTodos", "todos"], ["nFavs", "favs"]]) $(id).classList.toggle("on", p === x);
 }
 $("nToday").onclick = () => { setPage("today"); showToday(todayDay).catch(showErr); };
 $("nWeek").onclick = () => { setPage("week"); showWeek(weekDay).catch(showErr); };
 $("nDay").onclick = () => { setPage("day"); showDay(currentDay).catch(showErr); };
 $("nChats").onclick = () => { setPage("chats"); showChats(chatId && thread.length ? chatId : null).catch(showErr); };
 $("nGallery").onclick = () => { setPage("gallery"); showGallery(gal.day).catch(showErr); };
+$("nFiles").onclick = () => { setPage("files"); showFiles(filesData && filesData.day).catch(showErr); };
+$("nTodos").onclick = () => { setPage("todos"); showTodos().catch(showErr); };
+$("nFavs").onclick = () => { setPage("favs"); showFavs().catch(showErr); };
 
 // ---- search ---------------------------------------------------------------------------------
 async function search(q) {
@@ -2011,7 +2092,7 @@ function renderGallery() {
   const shown = byApp.filter(x => gal.hour === null || hourOf(x.ts) === gal.hour);
   const groups = {}; shown.forEach(x => (groups[hourOf(x.ts)] = groups[hourOf(x.ts)] || []).push(x));
   const order = Object.keys(groups).map(Number).sort((a, b) => b - a);       // newest hour first
-  const tile = (x) => `<button class="gtile" data-id="${x.id}" title="${esc(app(x.app))} — ${esc(x.title)}">
+  const tile = (x) => `<button class="gtile${favSet.has(x.id) ? " starred" : ""}" data-id="${x.id}" title="${esc(app(x.app))} — ${esc(x.title)}">
       <img loading="lazy" src="${img(x.id)}&w=360" alt=""><div class="ellip"><b>${fmt(x.ts, false)}</b> <em>${esc(app(x.app))} — ${esc(x.title)}</em></div></button>`;
   $("main").innerHTML = `<div class="head"><div><div class="meta">${r.day} ${t("days")[new Date(r.day + "T00:00:00").getDay()]} · ${t("nShots", shown.length)}</div>
       <h1>${t("gallery")}</h1></div>
@@ -2036,6 +2117,7 @@ function renderGallery() {
 let loopData = null, checking = false;
 async function loadLoops() {
   loopData = await api("/api/loops").catch(() => null);
+  paintTodoCount();
   if (!loopData || !$("loops")) return;
   renderLoops();
   if (loopData.check_due && loopData.can_check && !checking) {
@@ -2047,7 +2129,7 @@ async function loadLoops() {
   }
 }
 const loopAct = (o, action, extra = {}) => api("/api/loops/update", { day: o.day, id: o.id, action, ...extra })
-  .then(x => { loopData = x; renderLoops(); }).catch(showErr);
+  .then(x => { loopData = x; afterLoops(); }).catch(showErr);
 const ICON = {
   done: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`,
   edit: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>`,
@@ -2103,6 +2185,304 @@ function renderLoops(editing = null) {
         .then(x => { loopData = x; renderLoops(); }).catch(showErr);
       else loopAct(byKey[editing], "edit", { who: $("lw").value, text: $("lt").value });
     };
+  }
+}
+
+// =================== Files (12-09): every file touched, every download, every site ===================
+let filesData = null, filesTab = "files", filesKind = "all", filesQ = "", dlData = null, dlQ = null;
+const EXT_COLOR = { pdf: "#C8372D", xls: "#1E7B45", xlsx: "#1E7B45", xlsm: "#1E7B45", csv: "#2E8B57", doc: "#2B579A", docx: "#2B579A",
+  ppt: "#C43E1C", pptx: "#C43E1C", zip: "#8A6D3B", rar: "#8A6D3B", "7z": "#8A6D3B", png: "#7B4FD1", jpg: "#7B4FD1", jpeg: "#7B4FD1",
+  gif: "#7B4FD1", webp: "#7B4FD1", txt: "#5F6368", md: "#5F6368", log: "#5F6368", msg: "#0F6CBD", eml: "#0F6CBD", exe: "#3C3C3C", msi: "#3C3C3C" };
+const extOf = (n) => ((String(n).match(/\.([a-z0-9]{1,6})$/i) || [])[1] || "").toLowerCase();
+const fileIcon = (n) => { const e = extOf(n); return `<span class="fext" style="--c:${EXT_COLOR[e] || "#77746d"}">${esc((e || "file").slice(0, 4).toUpperCase())}</span>`; };
+const nameOf = (p) => String(p || "").split(/[\\/]/).pop();
+const dayLabel = (d) => { const td = iso(new Date()), y = new Date(); y.setDate(y.getDate() - 1);
+  return d === td ? t("today") : d === iso(y) ? t("yday") : `${d.slice(5).replace("-", "/")} ${t("days")[new Date(d + "T00:00:00").getDay()]}`; };
+// a small message at the top, with a button (e.g. "Manage" after adding to Never record)
+function toastLink(text, label, fn) {
+  document.querySelectorAll(".say.tl").forEach(x => x.remove());
+  const el = document.createElement("div");
+  el.className = "say tl"; el.innerHTML = `<span>${esc(text)}</span>${label ? `<button class="linkbtn">${esc(label)}</button>` : ""}`;
+  el.style.cssText = "left:50%;top:18px;transform:translateX(-50%);padding:10px 16px;font-size:14px;display:flex;gap:12px;align-items:center";
+  if (label) el.querySelector("button").onclick = () => { el.remove(); fn(); };
+  document.body.appendChild(el); setTimeout(() => el.remove(), 6000);
+}
+// one line of text from the user (a word for Never record), with a hint
+function askText(title, body, value, okLabel) {
+  return new Promise((done) => {
+    $("modalBody").innerHTML = `<h1 style="font-size:19px;margin:0 0 8px">${esc(title)}</h1>
+      <p class="meta" style="margin:0 0 12px;white-space:pre-line">${esc(body)}</p>
+      <input id="atIn" value="${esc(value)}" spellcheck="false" style="width:100%">
+      <div class="row" style="justify-content:flex-end;gap:8px;margin-top:14px"><button class="btn" id="atNo">${t("cancel")}</button>
+        <button class="btn dark" id="atGo">${esc(okLabel)}</button></div>`;
+    $("modal").classList.add("on", "top");
+    const end = (v) => { $("modal").classList.remove("on", "top"); obs.disconnect(); done(v); };
+    $("atNo").onclick = () => end(null);
+    $("atGo").onclick = () => end($("atIn").value.trim() || null);
+    $("atIn").onkeydown = (e) => { if (e.key === "Enter") $("atGo").click(); };
+    const obs = new MutationObserver(() => { if (!$("modal").classList.contains("on")) end(null); });
+    obs.observe($("modal"), { attributes: true, attributeFilter: ["class"] });
+    $("atIn").focus(); $("atIn").select();
+  });
+}
+// Never record, from where you see the thing (12-09): same choices as on the Never record page
+async function neverRecord(kind, value) {
+  if (kind === "file") {
+    const stem = nameOf(value).replace(/\.[^.]+$/, "").replace(/[\s_-]*(\(\d+\)|\d{4}[-.]?\d{2}[-.]?\d{2}|v\d+|final|最终版?)$/i, "").trim();
+    value = await askText(t("fNoNameT"), t("fNoNameBody"), stem || nameOf(value), t("pvAdd")); if (!value) return;
+  }
+  const note = await privAdd(kind, value);
+  if (!note) { if (privLastErr) toast(privLastErr); return; }
+  privCache = null;
+  toastLink(note, t("ntManage"), () => openSettings("priv"));
+  dlData = null; showFiles(filesData && filesData.day).catch(showErr);
+}
+async function showFiles(d) {
+  const r = await api(`/api/files${d ? "?d=" + d : ""}`);
+  filesData = r;
+  if (page !== "files") return;
+  renderFiles();
+}
+async function loadDownloads() {
+  const q = filesQ.trim();
+  dlData = await api(`/api/downloads?q=${encodeURIComponent(q)}`).catch(() => ({ downloads: [] })); dlQ = q;
+  if (page === "files" && filesTab === "downloads") renderFiles(true);
+}
+const KINDS_F = ["created", "modified", "renamed", "moved", "downloaded", "deleted"];
+function fileRow(f, opts = {}) {
+  const gone = !f.exists;
+  const badges = (f.kinds || [f.kind]).filter(k => KINDS_F.includes(k)).map(k => `<i class="fk fk-${k}">${t("fk_" + k)}</i>`).join("");
+  const extra = [f.was && nameOf(f.was) !== f.name ? t("fWas", esc(nameOf(f.was))) : f.was ? t("fMovedFrom", esc(shortPath(f.was.split(/[\\/]/).slice(0, -1).join("\\")))) : "",
+    f.site ? t("fFrom", esc(f.site)) : "", gone ? `<span class="fgone">${t(f.kind === "deleted" ? "fDeleted" : "fNotThere")}</span>` : ""].filter(Boolean);
+  return `<div class="frow${gone ? " gone" : ""}" data-p="${esc(f.path)}" data-f="${esc(f.folder || "")}" data-s="${esc(f.site || "")}">
+    ${fileIcon(f.name)}
+    <div class="fmain"><div class="fname" title="${esc(f.path)}">${esc(f.name)}</div>
+      <div class="fsub">${badges}<span class="fdir" title="${esc(f.folder || "")}">${esc(shortPath(f.folder || ""))}</span>${extra.length ? " · " + extra.join(" · ") : ""}</div></div>
+    <div class="fmeta">${opts.withDay ? esc(fmt(f.last || f.ts).slice(5, 16)) : esc(fmt(f.last || f.ts, false))}${f.size ? `<span>${fmtBytes(f.size)}</span>` : ""}</div>
+    <div class="fact">${gone ? "" : `<button class="btn sm" data-o="open">${t("fOpen")}</button><button class="btn sm" data-o="reveal">${t("fReveal")}</button>`}
+      <button class="ico fmore" aria-label="${t("fMore")}" title="${t("fMore")}">⋯</button></div></div>`;
+}
+function siteRow(s) {
+  return `<div class="frow srow" data-s="${esc(s.domain)}"><span class="savatar">${esc((s.domain.replace(/^www\./, "")[0] || "?").toUpperCase())}</span>
+    <div class="fmain"><div class="fname">${esc(s.domain)}</div>
+      <div class="fsub">${t("sVisits", s.visits)}${s.seconds >= 60 ? " · " + mins(s.seconds) : ""} · ${esc(fmt(s.first, false))}–${esc(fmt(s.last, false))}</div>
+      <details class="spages"><summary>${t("sPages", s.pages.length)}</summary>${s.pages.map(p => `<div class="spage"><a href="#" data-url="${esc(p.url)}" title="${esc(p.url)}">${esc(p.title)}</a><span>${esc(fmt(p.last, false))}</span></div>`).join("")}</details></div>
+    <div class="fact"><button class="btn sm" data-o="nosite">${t("fNoSiteShort")}</button></div></div>`;
+}
+function renderFiles(keepFocus) {
+  const r = filesData; if (!r) return;
+  const days = r.days || [], before = days.filter(x => x < r.day), after = days.filter(x => x > r.day);
+  const prev = before[before.length - 1], next = after[0];
+  const q = filesQ.trim().toLowerCase();
+  const files = r.files.filter(f => (filesKind === "all" || (f.kinds || []).includes(filesKind) || (filesKind === "moved" && (f.kinds || []).includes("renamed")))
+    && (!q || f.name.toLowerCase().includes(q) || (f.folder || "").toLowerCase().includes(q) || (f.site || "").includes(q)));
+  const sites = r.sites.filter(s => !q || s.domain.includes(q) || s.pages.some(p => (p.title || "").toLowerCase().includes(q)));
+  const count = {}; r.files.forEach(f => (f.kinds || []).forEach(k => { const kk = k === "renamed" ? "moved" : k; count[kk] = (count[kk] || 0) + 1; }));
+  const tab = (k, label, n) => `<button class="ftab${filesTab === k ? " on" : ""}" data-tab="${k}">${label}${n != null ? `<span>${n}</span>` : ""}</button>`;
+  let body = "";
+  if (filesTab === "files") {
+    body = `<div class="gfilters">${[["all", t("fAll"), r.files.length], ...["downloaded", "created", "modified", "moved", "deleted"].map(k => [k, t("fk_" + k), count[k] || 0])]
+        .filter(([k, , n]) => k === "all" || n).map(([k, l, n]) => `<button class="gchip${filesKind === k ? " on" : ""}" data-k="${k}">${l} · ${n}</button>`).join("")}</div>
+      ${files.length ? `<div class="flist">${files.map(f => fileRow(f)).join("")}</div>` : `<div class="fempty">${t(r.files.length ? "fNoneQ" : "fNone")}</div>`}`;
+  } else if (filesTab === "downloads") {
+    if (!dlData || dlQ !== filesQ.trim()) { body = `<div class="fempty">${loading(t("loadingPage"))}</div>`; if (dlQ !== filesQ.trim() || !dlData) setTimeout(loadDownloads); }
+    else if (!dlData.downloads.length) body = `<div class="fempty">${t(filesQ.trim() ? "fNoneQ" : "dlNone")}</div>`;
+    else {
+      const groups = {}; dlData.downloads.forEach(x => (groups[iso(new Date(x.ts * 1000))] = groups[iso(new Date(x.ts * 1000))] || []).push(x));
+      body = Object.keys(groups).sort().reverse().map(d => `<div class="ghour">${esc(dayLabel(d))}<span>${t("fSum", groups[d].length)}</span></div>
+        <div class="flist">${groups[d].map(x => fileRow({ ...x, kinds: ["downloaded"], kind: "downloaded", was: x.path !== x.saved_as ? x.saved_as : null, last: x.ts })).join("")}</div>`).join("");
+    }
+  } else {
+    body = sites.length ? `<div class="flist">${sites.map(siteRow).join("")}</div>` : `<div class="fempty">${t(r.sites.length ? "fNoneQ" : "sNone")}</div>`;
+  }
+  $("main").innerHTML = `<div class="head"><div><div class="meta">${filesTab === "downloads" ? t("dlAllDays") : `${r.day} ${t("days")[new Date(r.day + "T00:00:00").getDay()]}`}</div>
+      <h1>${t("files")}</h1></div>
+      ${filesTab === "downloads" ? "" : `<div class="row"><button class="btn" id="fPrev" ${prev ? "" : "disabled"}>${t("prevDay")}</button>
+        <button class="btn" id="fNext" ${next ? "" : "disabled"}>${t("nextDay")}</button>${dateBtn("fPick", r.day)}</div>`}</div>
+    <div class="ftabs">${tab("files", t("fTabFiles"), r.files.length)}${tab("downloads", t("fTabDl"))}${tab("sites", t("fTabSites"), r.sites.length)}
+      <input id="fQ" type="search" class="pvq" placeholder="${t(filesTab === "files" ? "fSearch" : filesTab === "downloads" ? "fSearchDl" : "fSearchSite")}" value="${esc(filesQ)}" spellcheck="false"></div>
+    ${body}
+    <div class="fhint">🔒 ${t("fHint")} <button class="linkbtn" id="fPriv">${t("fHintGo")}</button></div>
+    <div class="meta" id="setMsg"></div>`;
+  if ($("fPrev")) { $("fPrev").onclick = () => prev && showFiles(prev).catch(showErr); $("fNext").onclick = () => next && showFiles(next).catch(showErr);
+    $("fPick").onclick = () => pickDate($("fPick"), r.day, days, (d) => showFiles(d).catch(showErr)); }
+  document.querySelectorAll(".ftab").forEach(b => b.onclick = () => { filesTab = b.dataset.tab; renderFiles(); });
+  document.querySelectorAll(".gfilters .gchip").forEach(b => b.onclick = () => { filesKind = b.dataset.k; renderFiles(); });
+  let tq; $("fQ").oninput = () => { filesQ = $("fQ").value; clearTimeout(tq); tq = setTimeout(() => { renderFiles(true); }, filesTab === "downloads" ? 300 : 0); };
+  if (keepFocus) { const i = $("fQ"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+  $("fPriv").onclick = () => openSettings("priv");
+  wireFileRows($("main"));
+}
+function wireFileRows(box) {
+  box.querySelectorAll(".frow [data-o]").forEach(b => b.onclick = async (e) => {
+    e.stopPropagation();
+    const row = b.closest(".frow"), how = b.dataset.o;
+    if (how === "nosite") return neverRecord("site", row.dataset.s);
+    const r = await api("/api/files/open", { path: row.dataset.p, how }).catch(x => ({ error: x.message }));
+    if (r.error) toast(t("fMissing"));
+  });
+  box.querySelectorAll(".spages a[data-url]").forEach(a => a.onclick = (e) => { e.preventDefault(); openExternal(a.dataset.url); });
+  box.querySelectorAll(".fmore").forEach(b => b.onclick = (e) => {
+    e.stopPropagation();
+    document.querySelectorAll(".fpop").forEach(x => x.remove());
+    const row = b.closest(".frow");
+    const items = [["copy", t("fCopyPath")], row.dataset.f ? ["folder", t("fNoFolder")] : null, ["file", t("fNoName")], row.dataset.s ? ["site", t("fNoSite")] : null].filter(Boolean);
+    const pop = document.createElement("div"); pop.className = "fpop"; pop.setAttribute("role", "menu");
+    pop.innerHTML = items.map(([k, l]) => `<button role="menuitem" data-m="${k}">${esc(l)}</button>`).join("");
+    b.parentElement.appendChild(pop);
+    pop.querySelectorAll("button").forEach(x => x.onclick = (ev) => {
+      ev.stopPropagation(); pop.remove();
+      const m = x.dataset.m;
+      if (m === "copy") return navigator.clipboard.writeText(row.dataset.p).then(() => toast(t("fCopied")));
+      neverRecord(m, m === "folder" ? row.dataset.f : m === "site" ? row.dataset.s : row.dataset.p);
+    });
+    setTimeout(() => document.addEventListener("click", function off() { pop.remove(); document.removeEventListener("click", off); }));
+  });
+}
+
+// =================== To-dos (12-09): the whole list on a page of its own ===================
+let todoTab = "open", todoQ = "";
+async function showTodos() {
+  loopData = await api("/api/loops");
+  paintTodoCount();
+  if (page !== "todos") return;
+  renderTodos();
+  if (loopData.check_due && loopData.can_check && !checking) runCheck();
+}
+async function runCheck() {
+  checking = true; afterLoops();
+  const r = await api("/api/loops/check", {}).catch(() => null);
+  checking = false;
+  if (r && r.open) loopData = r;
+  afterLoops();
+}
+function afterLoops() { paintTodoCount(); if ($("loops")) renderLoops(); if ($("todoList")) renderTodos(); }
+function paintTodoCount() { const n = loopData ? loopData.open.length : 0, b = $("nTodoN"); if (b) { b.hidden = !n; b.textContent = n > 99 ? "99+" : n; } }
+function renderTodos(editing = null) {
+  const L = loopData; if (!L) return;
+  const lists = { open: L.open, done: L.done, old: L.archived };
+  const q = todoQ.trim().toLowerCase();
+  const shown = lists[todoTab].filter(o => !q || o.text.toLowerCase().includes(q) || (o.who || "").toLowerCase().includes(q) || (o.quote || "").toLowerCase().includes(q));
+  const key = (o) => `${o.day}/${o.id}`, byKey = {}; [...L.open, ...L.done, ...L.archived].forEach(o => byKey[key(o)] = o);
+  const editor = (o) => `<div class="tcard edit"><div class="tedit">
+      <label class="small" for="lw">${t("who")}</label><input id="lw" value="${esc(o.who)}" placeholder="${t("tdWhoPh")}">
+      <label class="small" for="lt">${t("what")}</label><textarea id="lt" rows="2">${esc(o.text)}</textarea>
+      <div class="row" style="gap:8px"><button class="btn dark" id="lSave">${t("save")}</button><button class="btn" id="lCancel">${t("cancel")}</button></div></div></div>`;
+  const src = (o) => `<span class="tsrc">${o.by === "ai" ? "✨ " + t("tdFound") : "✎ " + t("tdYours")}</span>`;
+  const card = (o) => {
+    if (editing === key(o)) return editor(o);
+    if (todoTab === "open") return `<div class="tcard"><button class="tcheck" data-a="done" data-k="${key(o)}" aria-label="${t("markDone")}" title="${t("markDone")}"></button>
+      <div class="tbody"><div class="ttext">${o.who ? `<b>${esc(o.who)}</b> · ` : ""}${esc(o.text)}</div>
+        ${o.quote && o.quote !== o.text ? `<div class="quote" title="${esc(o.quote)}">“${esc(o.quote)}”</div>` : ""}
+        <div class="tfoot">${src(o)}${o.screen_id ? `<a data-id="${+o.screen_id}">${t("seeSource")}</a>` : ""}</div></div>
+      <div class="tops"><button class="ico" data-a="edit" data-k="${key(o)}" aria-label="${t("edit")}" title="${t("edit")}">${ICON.edit}</button>
+        <button class="ico" data-a="delete" data-k="${key(o)}" aria-label="${t("del")}" title="${t("del")}">${ICON.del}</button></div></div>`;
+    if (todoTab === "done") return `<div class="tcard done"><button class="tcheck on" data-a="undo" data-k="${key(o)}" aria-label="${t("undo")}" title="${t(o.done_by === "auto" ? "notDone" : "undo")}">${ICON.done}</button>
+      <div class="tbody"><div class="ttext"><s>${o.who ? `<b>${esc(o.who)}</b> · ` : ""}${esc(o.text)}</s></div>
+        <div class="how">${o.evidence && o.evidence.what ? `${t("howDone")}${esc(o.evidence.what)}` : t(o.done_by === "you" ? "doneByYou" : "doneAuto")}
+          ${o.evidence && o.evidence.screen_id ? ` <a data-id="${+o.evidence.screen_id}">${t("seeSource")}</a>` : ""}</div>
+        <div class="tfoot">${src(o)}${o.done_at ? `<span>${t("tdDoneAt", esc(fmt(o.done_at).slice(5, 16)))}</span>` : ""}</div></div>
+      <div class="tops"><button class="ico" data-a="archive" data-k="${key(o)}" aria-label="${t("toCompleted")}" title="${t("toCompleted")}">${ICON.box}</button></div></div>`;
+    return `<div class="tcard old"><span class="tcheck on dim">${ICON.done}</span>
+      <div class="tbody"><div class="ttext"><s>${o.who ? `${esc(o.who)} · ` : ""}${esc(o.text)}</s></div>
+        <div class="tfoot">${o.done_at ? `<span>${t("tdDoneAt", esc(fmt(o.done_at).slice(5, 16)))}</span>` : ""}</div></div>
+      <div class="tops"><button class="linkbtn" data-a="unarchive" data-k="${key(o)}">${t("restore")}</button></div></div>`;
+  };
+  const groups = {}; shown.forEach(o => (groups[o.day] = groups[o.day] || []).push(o));
+  const adding = editing === "new";
+  const tab = (k, label, n) => `<button class="ftab${todoTab === k ? " on" : ""}" data-tab="${k}">${label}<span>${n}</span></button>`;
+  $("main").innerHTML = `<div class="head"><div><div class="meta">${t("tdSub")}</div><h1>${t("todos")}</h1></div>
+      <div class="row" style="gap:8px">${L.can_check && L.open.length ? `<button class="btn" id="tdCheck" ${checking ? "disabled" : ""}>${checking ? loading(t("checkingDone")) : t("tdCheck")}</button>` : ""}
+        <button class="btn dark" id="tdAdd">+ ${t("tdAdd")}</button></div></div>
+    ${freePlan() ? `<div class="lockline" style="margin-bottom:14px">${PRO}<span>${t("loopsPro")}</span><button class="linkbtn" id="tdPro">${t("seePro")}</button></div>`
+      : L.auto === false ? `<div class="meta" style="margin-bottom:14px">${t("tdOff")}</div>` : ""}
+    <div class="ftabs">${tab("open", t("tdTabOpen"), L.open.length)}${tab("done", t("tdTabDone"), L.done.length)}${tab("old", t("tdTabOld"), L.archived.length)}
+      <input id="tdQ" type="search" class="pvq" placeholder="${t("tdSearch")}" value="${esc(todoQ)}" spellcheck="false"></div>
+    <div id="todoList">${adding ? editor({ who: "", text: "" }) : ""}
+      ${shown.length ? Object.keys(groups).sort().reverse().map(d => `<div class="ghour">${esc(dayLabel(d))}<span>${groups[d].length}</span></div>
+        <div class="tlist">${groups[d].map(card).join("")}</div>`).join("")
+        : adding ? "" : `<div class="fempty">${q ? t("fNoneQ") : t(todoTab === "open" ? "tdNoneOpen" : todoTab === "done" ? "tdNoneDone" : "tdNoneOld")}</div>`}</div>`;
+  document.querySelectorAll(".ftab").forEach(b => b.onclick = () => { todoTab = b.dataset.tab; renderTodos(); });
+  $("tdQ").oninput = () => { todoQ = $("tdQ").value; renderTodos(); const i = $("tdQ"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); };
+  $("tdAdd").onclick = () => { todoTab = "open"; renderTodos("new"); };
+  if ($("tdCheck")) $("tdCheck").onclick = runCheck;
+  if ($("tdPro")) $("tdPro").onclick = needPro;
+  $("todoList").querySelectorAll("a[data-id]").forEach(el => el.onclick = () => seeInGallery(el.dataset.id));
+  $("todoList").querySelectorAll("[data-a]").forEach(el => el.onclick = () => {
+    const o = byKey[el.dataset.k], a = el.dataset.a;
+    if (a === "edit") return renderTodos(el.dataset.k);
+    if (a === "done") { const c = el.closest(".tcard"); c.classList.add("leaving"); return setTimeout(() => loopAct(o, a), 220); }
+    loopAct(o, a);
+  });
+  if ($("lSave")) {
+    $("lt").focus();
+    $("lCancel").onclick = () => renderTodos();
+    $("lt").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("lSave").click(); } if (e.key === "Escape") renderTodos(); };
+    $("lSave").onclick = () => {
+      if (!$("lt").value.trim()) return renderTodos();
+      if (editing === "new") api("/api/loops/update", { day: iso(new Date()), id: "", action: "add", who: $("lw").value, text: $("lt").value })
+        .then(x => { loopData = x; renderTodos(); }).catch(showErr);
+      else loopAct(byKey[editing], "edit", { who: $("lw").value, text: $("lt").value });
+    };
+  }
+}
+
+// =================== Favorites (12-09): starred screenshots, with a note ===================
+let favList = [], favSet = new Set(), favQ = "", favSort = "at", favEditing = null;
+async function loadFavs() {
+  const r = await api("/api/favs").catch(() => null);
+  if (r) { favList = r.favs; favSet = new Set(favList.map(f => f.id)); }
+  return r;
+}
+async function setFav(id, on, note) {
+  const r = await api("/api/favs", note === undefined ? { id, on } : { id, on, note }).catch(e => { showErr(e); return null; });
+  if (!r) return;
+  favList = r.favs; favSet = new Set(favList.map(f => f.id));
+  paintFavs();
+  if (note === undefined) toast(t(on ? "favAdded" : "favRemoved"));
+}
+function paintFavs() {
+  if (cur && $("vFav")) { const on = favSet.has(cur.id); $("vFav").classList.toggle("on", on); $("vFav").textContent = on ? "★" : "☆";
+    $("vFav").title = $("vFav").ariaLabel = t(on ? "favUnstar" : "favStar"); }
+  document.querySelectorAll(".gtile[data-id]").forEach(b => b.classList.toggle("starred", favSet.has(+b.dataset.id)));
+  if (page === "favs" && !favEditing) renderFavs();
+}
+async function showFavs() {
+  await loadFavs();
+  if (page !== "favs") return;
+  renderFavs();
+}
+function renderFavs(keepFocus) {
+  const q = favQ.trim().toLowerCase();
+  const list = favList.filter(f => !q || (f.note || "").toLowerCase().includes(q) || (f.app || "").toLowerCase().includes(q) || (f.title || "").toLowerCase().includes(q))
+    .sort((a, b) => favSort === "ts" ? b.ts - a.ts : (b.at || 0) - (a.at || 0));
+  const card = (f) => `<div class="fcard" data-id="${f.id}">
+      <button class="fpic" data-open="${f.id}" aria-label="${t("open")}">${f.image ? `<img loading="lazy" src="${img(f.id)}&w=480" alt="">` : `<div class="no">${t("textOnly")}</div>`}</button>
+      <button class="fstar" data-un="${f.id}" title="${t("favUnstar")}" aria-label="${t("favUnstar")}">★</button>
+      <div class="finfo"><div class="ellip"><b>${esc(fmt(f.ts))}</b> <em>${app(f.app)}${f.title ? " — " + esc(f.title) : ""}</em></div>
+        ${favEditing === f.id ? `<div class="fnoteed"><input id="fnIn" value="${esc(f.note || "")}" placeholder="${t("favNotePh")}" maxlength="300">
+            <button class="btn sm dark" id="fnOk">${t("save")}</button></div>`
+          : f.note ? `<button class="fnote" data-note="${f.id}" title="${t("edit")}">${esc(f.note)}</button>`
+          : `<button class="linkbtn fnoteadd" data-note="${f.id}">+ ${t("favNote")}</button>`}</div></div>`;
+  $("main").innerHTML = `<div class="head"><div><div class="meta">${t("favSub")}</div><h1>${t("favs")}</h1></div></div>
+    ${favList.length ? `<div class="ftabs"><span class="meta" style="margin-right:auto">${t("favCount", favList.length)}</span>
+        <select id="favSort" class="spsel" aria-label="${t("favSortL")}"><option value="at" ${favSort === "at" ? "selected" : ""}>${t("favSortAt")}</option>
+          <option value="ts" ${favSort === "ts" ? "selected" : ""}>${t("favSortTs")}</option></select>
+        <input id="favQ" type="search" class="pvq" style="margin-left:0" placeholder="${t("favSearch")}" value="${esc(favQ)}" spellcheck="false"></div>
+      ${list.length ? `<div class="fgrid">${list.map(card).join("")}</div>` : `<div class="fempty">${t("fNoneQ")}</div>`}`
+    : `<div class="favempty"><div class="favbig">☆</div><h2>${t("favNone")}</h2><p class="meta">${t("favNoneSub")}</p>
+        <button class="btn dark" id="favGo">${t("gallery")} ›</button></div>`}`;
+  if ($("favGo")) $("favGo").onclick = () => $("nGallery").click();
+  if ($("favSort")) $("favSort").onchange = () => { favSort = $("favSort").value; renderFavs(); };
+  if ($("favQ")) { $("favQ").oninput = () => { favQ = $("favQ").value; renderFavs(true); };
+    if (keepFocus) { const i = $("favQ"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
+  document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => openViewer(+b.dataset.open));
+  document.querySelectorAll("[data-un]").forEach(b => b.onclick = () => setFav(+b.dataset.un, false));
+  document.querySelectorAll("[data-note]").forEach(b => b.onclick = () => { favEditing = +b.dataset.note; renderFavs(); $("fnIn").focus(); });
+  if ($("fnIn")) {
+    const save = () => { const id = favEditing; favEditing = null; setFav(id, true, $("fnIn").value).then(() => renderFavs()); };
+    $("fnOk").onclick = save;
+    $("fnIn").onkeydown = (e) => { if (e.key === "Enter") save(); if (e.key === "Escape") { favEditing = null; renderFavs(); } };
   }
 }
 
@@ -3658,6 +4038,7 @@ async function openViewer(id) {
   $("vStrip").innerHTML = (c.strip || []).map(x => `<button data-id="${x.id}" class="${x.id === c.id ? "on" : ""}" title="${fmt(x.ts)}">
       ${x.image ? `<img loading="lazy" src="${img(x.id)}&w=240" alt="">` : `<div class="no">${t("textOnly")}</div>`}<span>${fmt(x.ts, false)}</span></button>`).join("");
   $("vStrip").querySelectorAll("button").forEach(b => b.onclick = () => openViewer(+b.dataset.id));
+  paintFavs();
   const on = $("vStrip").querySelector(".on"); if (on) on.scrollIntoView({ inline: "center", block: "nearest" });
 }
 const closeViewer = () => {
@@ -4004,7 +4385,9 @@ function stopPicking() {
 (() => {
   const b = document.createElement("button"); b.id = "vDel"; b.className = "vbtn vdel";
   const s = document.createElement("button"); s.id = "vPick"; s.className = "vbtn vpick";
-  $("vPrev").before(s, b);
+  const f = document.createElement("button"); f.id = "vFav"; f.className = "vbtn vfav"; f.textContent = "☆";
+  f.onclick = () => cur && setFav(cur.id, !favSet.has(cur.id));
+  $("vPrev").before(f, s, b);
   const label = () => { b.textContent = "🗑 " + t("vDel"); };
   label(); window.addEventListener("langchange", label);
   b.onclick = async () => {
@@ -4137,7 +4520,8 @@ function renameChat(row, id) {
 // and each list opens into a page of its own: search, edit, remove.
 let privCache = null, privOpen = null;          // privOpen: the list being managed, or null
 const PKINDS = [["app", "apps", "pvApps", "pvAppsNote", "pvPhApp"], ["title", "titles", "pvTitles", "pvTitlesNote", "pvPhTitle"],
-  ["site", "sites", "pvSites", "pvSitesNote", "pvPhSite"], ["folder", "folders", "pvFolders", "pvFoldersNote", "pvPhFolder"]];
+  ["site", "sites", "pvSites", "pvSitesNote", "pvPhSite"], ["folder", "folders", "pvFolders", "pvFoldersNote", "pvPhFolder"],
+  ["file", "files", "pvFiles", "pvFilesNote", "pvPhFile"]];
 const privErr = (e) => { privLastErr = /shortcut/.test(e) ? t("pvBadLnk") : /program/.test(e) ? t("pvBadExe") : /folder: not found/.test(e) ? t("pvNoFolder") : t("tryLater"); return privLastErr; };
 let privLastErr = "";
 async function privAdd(kind, value) {
@@ -4562,7 +4946,8 @@ function paletteList() {
   const go = (id) => () => { if (document.body.classList.contains("setmode") && id.startsWith("n")) closeSettings(); $(id).click(); };
   const items = [
     ["pkGo", t("today"), go("nToday")], ["pkGo", t("week"), go("nWeek")], ["pkGo", t("timeline"), go("nDay")],
-    ["pkGo", t("gallery"), go("nGallery")], ["pkGo", t("chats"), go("nChats")],
+    ["pkGo", t("gallery"), go("nGallery")], ["pkGo", t("files"), go("nFiles")], ["pkGo", t("todos"), go("nTodos")],
+    ["pkGo", t("favs"), go("nFavs")], ["pkGo", t("chats"), go("nChats")],
     ["pkDo", t("pkNew"), () => { $("nChats").click(); setTimeout(() => $("cNew") && $("cNew").click(), 300); }],
     ["pkGo", t("settings") + " · " + t("general"), () => openSettings("general")],
     ["pkGo", t("settings") + " · " + t("secT"), () => openSettings("account")],
@@ -4646,6 +5031,8 @@ window.addEventListener("unhandledrejection", (e) => report("script", e.reason))
   setupFrame();                       // inside our window: no Windows title bar, our own
   if (params.get("view") === "problems") return showProblems();
   await loadMe();
+  loadFavs().catch(() => {});
+  api("/api/loops").then(x => { if (x && !loopData) { loopData = x; paintTodoCount(); } }).catch(() => {});
   // not signed in on this PC, and didn't choose "use without an account": the sign-in window
   if (!(me && (me.signed_in || me.has_token)) && !settings.skip_login) showLogin();
   else { await maybeWelcome(); showToday(null).catch(showErr); }   // first time: the welcome first

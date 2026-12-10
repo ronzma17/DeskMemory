@@ -909,7 +909,7 @@ class Api:
 
     # ---- never record (12-09): apps, title words, websites, folders --------------------------
     PRIV_KINDS = {"app": "exclude_apps", "title": "exclude_title_words",
-                  "site": "exclude_domains", "folder": "exclude_folders"}
+                  "site": "exclude_domains", "folder": "exclude_folders", "file": "exclude_file_words"}
 
     def privacy(self) -> dict:
         s = self._settings()
@@ -928,7 +928,7 @@ class Api:
                                key=lambda v: -added[f"{kind}|{v.lower()}"])
                   for kind, attr in self.PRIV_KINDS.items()}
         return {"apps": s.exclude_apps, "titles": s.exclude_title_words, "sites": s.exclude_domains,
-                "folders": s.exclude_folders, "missing": missing, "recent": recent, "seen": seen, "safe_mode": s.safe_mode}
+                "folders": s.exclude_folders, "files": s.exclude_file_words, "missing": missing, "recent": recent, "seen": seen, "safe_mode": s.safe_mode}
 
     def _priv_added(self) -> dict:
         try:
@@ -1003,6 +1003,9 @@ class Api:
                 ids = self._past(kind, value)
                 if ids is not None:
                     return {"past": len(ids)}
+                if kind == "file":
+                    ev, dl = self.store.file_rows_named(value)
+                    return {"past": len(ev) + len(dl)}
                 if kind == "site":
                     n = sum(1 for (d,) in self.store.conn.execute("SELECT domain FROM web_visits")
                             if (d or "").lower() == value.lower() or (d or "").lower().endswith("." + value.lower()))
@@ -1033,6 +1036,9 @@ class Api:
                     deleted = len(ids)
                 elif kind == "site":
                     deleted = self.store.delete_web_by_domains([value])
+                    paths = []
+                elif kind == "file":
+                    deleted = self.store.delete_files_named(value)
                     paths = []
                 else:
                     deleted = self.store.delete_file_events_under(value)
@@ -1442,6 +1448,178 @@ class Api:
             subprocess.Popen(["explorer", "/select,", str(path)])
         return {"path": str(path)}
 
+    # ---- Files page (12-09): what happened to files, what was downloaded, which sites ----------
+    NOISE_EXT = (".tmp", ".crdownload", ".part", ".partial", ".download", ".lnk", ".ini", ".lock")
+
+    @staticmethod
+    def _noise_file(path: str) -> bool:
+        name = str(path).replace("\\", "/").rsplit("/", 1)[-1].lower()
+        return name.startswith(("~$", ".~", "~lock")) or name.endswith(Api.NOISE_EXT) or name in ("desktop.ini", "thumbs.db")
+
+    def files_day(self, d: str) -> dict:
+        """One day: every file touched (one row per file, following renames and moves),
+        what was downloaded, and the websites visited."""
+        from .browser import domain_of
+        day0 = datetime.strptime(d, "%Y-%m-%d").timestamp()
+        day1 = day0 + 86400
+        with self.store.lock:
+            ev = self.store.conn.execute(
+                "SELECT ts, kind, path, src_path, size FROM file_events WHERE ts >= ? AND ts < ?"
+                " AND kind != 'snapshot' AND is_dir = 0 ORDER BY ts, id", (day0, day1)).fetchall()
+            dls = self.store.conn.execute(
+                "SELECT ts, target_path, url, page_url, size FROM web_downloads WHERE ts >= ? AND ts < ?"
+                " ORDER BY ts", (day0, day1)).fetchall()
+            web = self.store.conn.execute(
+                "SELECT ts, url, title, domain, COALESCE(duration, 0) FROM web_visits WHERE ts >= ? AND ts < ?"
+                " ORDER BY ts", (day0, day1)).fetchall()
+            days = [r[0] for r in self.store.conn.execute(
+                "SELECT DISTINCT date(ts, 'unixepoch', 'localtime') FROM file_events WHERE kind != 'snapshot'"
+                " UNION SELECT DISTINCT date(ts, 'unixepoch', 'localtime') FROM web_downloads"
+                " UNION SELECT DISTINCT date(ts, 'unixepoch', 'localtime') FROM web_visits ORDER BY 1")]
+        files: dict[str, dict] = {}                 # current path -> one row
+        def row(path, ts):
+            r = files.get(path)
+            if not r:
+                r = files[path] = {"path": path, "first": ts, "last": ts, "kinds": [], "size": None,
+                                   "from": None, "was": None, "site": None, "page": None}
+            return r
+        steps = [(ts, kind, path, src, size, None, None) for ts, kind, path, src, size in ev] + \
+                [(ts, "downloaded", target, None, size, url, page) for ts, target, url, page, size in dls]
+        steps.sort(key=lambda x: x[0])
+        for ts, kind, path, src, size, url, page in steps:
+            if self._noise_file(path) and kind != "moved":
+                continue
+            if kind == "moved" and src:
+                old = files.pop(src, None)
+                if self._noise_file(path):
+                    continue
+                r = old or row(path, ts)
+                r["path"] = path
+                files[path] = r
+                if r["was"] is None:
+                    r["was"] = src
+                folder = lambda x: x.replace("/", "\\").rsplit("\\", 1)[0].lower()   # noqa: E731 (Windows paths, any OS)
+                same_dir = folder(src) == folder(path)
+                kind = "renamed" if same_dir else "moved"
+            else:
+                r = row(path, ts)
+            if kind == "downloaded":
+                r["site"] = domain_of(url or "") or None
+                r["page"] = page or None
+                r["kinds"] = [k for k in r["kinds"] if k != "created"]
+            if kind == "created" and "downloaded" in r["kinds"]:
+                continue
+            if kind not in r["kinds"]:
+                r["kinds"].append(kind)
+            r["last"] = max(r["last"], ts)
+            if size:
+                r["size"] = size
+        out = []
+        for r in files.values():
+            p = r["path"]
+            r["name"] = p.replace("/", "\\").rsplit("\\", 1)[-1]
+            r["folder"] = p.replace("/", "\\").rsplit("\\", 1)[0] if "\\" in p.replace("/", "\\") else ""
+            r["exists"] = os.path.exists(p) if sys.platform == "win32" else ("deleted" not in r["kinds"])
+            r["kind"] = "deleted" if r["kinds"] and r["kinds"][-1] == "deleted" else \
+                "downloaded" if "downloaded" in r["kinds"] else \
+                "created" if "created" in r["kinds"] else \
+                r["kinds"][-1] if r["kinds"] else "modified"
+            out.append(r)
+        out.sort(key=lambda r: -r["last"])
+        sites: dict[str, dict] = {}
+        for ts, url, title, dom, dur in web:
+            dom = dom or domain_of(url) or "?"
+            x = sites.setdefault(dom, {"domain": dom, "visits": 0, "seconds": 0, "first": ts, "last": ts, "pages": {}})
+            x["visits"] += 1
+            x["seconds"] += dur or 0
+            x["last"] = ts
+            pg = x["pages"].setdefault(url, {"url": url, "title": title or url, "visits": 0, "last": ts})
+            pg["visits"] += 1
+            pg["last"] = ts
+            if title:
+                pg["title"] = title
+        site_list = sorted(sites.values(), key=lambda x: (-x["visits"], -x["last"]))
+        for x in site_list:
+            x["pages"] = sorted(x["pages"].values(), key=lambda p: -p["last"])[:8]
+        return {"day": d, "days": days, "files": out[:600], "sites": site_list[:200]}
+
+    def downloads_all(self, q: str = "", limit: int = 300) -> dict:
+        """Every download, newest first (the Files page's Downloads tab). Where it is now:
+        the saved path, or where a later rename or move took it."""
+        from .browser import domain_of
+        q = (q or "").strip().lower()
+        with self.store.lock:
+            rows = self.store.conn.execute(
+                "SELECT ts, target_path, url, page_url, size FROM web_downloads ORDER BY ts DESC").fetchall()
+            out = []
+            for ts, target, url, page, size in rows:
+                name = target.replace("/", "\\").rsplit("\\", 1)[-1]
+                if q and q not in name.lower() and q not in (domain_of(url or "") or "").lower():
+                    continue
+                now_at = target
+                if len(out) < 80:            # follow renames / moves for the newest ones
+                    for _ in range(10):
+                        nxt = self.store.conn.execute(
+                            "SELECT path FROM file_events WHERE kind = 'moved' AND src_path = ? AND ts >= ?"
+                            " ORDER BY ts LIMIT 1", (now_at, ts)).fetchone()
+                        if not nxt:
+                            break
+                        now_at = nxt[0]
+                out.append({"ts": ts, "path": now_at, "saved_as": target, "name": now_at.replace("/", "\\").rsplit("\\", 1)[-1],
+                            "folder": now_at.replace("/", "\\").rsplit("\\", 1)[0],
+                            "site": domain_of(url or "") or None, "page": page or None, "size": size,
+                            "exists": os.path.exists(now_at) if sys.platform == "win32" else True})
+                if len(out) >= limit:
+                    break
+        return {"downloads": out, "q": q}
+
+    def file_open(self, body: dict) -> dict:
+        """Open a file, or show it in File Explorer. Only paths DeskMemory has seen."""
+        path, how = str(body.get("path", "")), str(body.get("how", "open"))
+        with self.store.lock:
+            known = self.store.conn.execute(
+                "SELECT 1 FROM file_events WHERE path = ? UNION SELECT 1 FROM web_downloads WHERE target_path = ?"
+                " LIMIT 1", (path, path)).fetchone()
+        if not known:
+            raise ValueError("unknown file")
+        if not os.path.exists(path):
+            return {"error": "missing"}
+        if sys.platform == "win32":
+            import subprocess
+            if how == "reveal":
+                subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
+            else:
+                os.startfile(path)                      # noqa: the user clicked Open
+        return {"ok": True}
+
+    # ---- Favorites (12-09) ------------------------------------------------------------------
+    def favs_list(self) -> dict:
+        from . import favs
+        with self.store.lock:
+            f = favs.load(self.store)
+            if not f:
+                return {"favs": []}
+            marks = ",".join("?" * len(f))
+            rows = self.store.conn.execute(
+                f"SELECT id, ts, app, window_title, image_path FROM captures WHERE id IN ({marks})",
+                list(f)).fetchall()
+            alive = {r[0] for r in rows}
+            if alive != set(f):                         # deleted since: drop them from the list
+                favs.save(self.store, {k: v for k, v in f.items() if k in alive})
+        items = [{"id": cid, "ts": ts, "app": app, "title": title, "image": bool(img),
+                  "at": f[cid].get("at"), "note": f[cid].get("note", "")} for cid, ts, app, title, img in rows]
+        items.sort(key=lambda x: -(x["at"] or 0))
+        return {"favs": items}
+
+    def favs_set(self, body: dict) -> dict:
+        from . import favs
+        cid = int(body.get("id"))
+        with self.store.lock:
+            if not self.store.conn.execute("SELECT 1 FROM captures WHERE id = ?", (cid,)).fetchone():
+                raise ValueError("no such screenshot")
+            favs.set_fav(self.store, cid, bool(body.get("on", True)), body.get("note"))
+        return self.favs_list()
+
     def chat_delete(self, body: dict) -> dict:
         with self.store.lock, self.store.conn:
             self.store.conn.execute("DELETE FROM chats WHERE id = ?", (str(body.get("id", ""))[:40],))
@@ -1680,6 +1858,10 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.storage_settings(body))
                 if url.path == "/api/preview":
                     return self._json(api.set_preview(body))
+                if url.path == "/api/files/open":
+                    return self._json(api.file_open(body))
+                if url.path == "/api/favs":
+                    return self._json(api.favs_set(body))
                 if url.path == "/api/storage/clean":
                     return self._json(api.storage_clean(body))
                 if url.path == "/api/forget":
@@ -1826,6 +2008,12 @@ def make_handler(api: Api, token: str, port: int):
                         qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0]))
                 if url.path == "/api/loops":
                     return self._json(api.loops())
+                if url.path == "/api/files":
+                    return self._json(api.files_day(qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0]))
+                if url.path == "/api/downloads":
+                    return self._json(api.downloads_all(qs.get("q", [""])[0]))
+                if url.path == "/api/favs":
+                    return self._json(api.favs_list())
                 if url.path == "/api/crashes":
                     return self._json(api.crashes())
                 if url.path == "/api/billing":

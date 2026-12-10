@@ -255,18 +255,22 @@ def desktop_dir() -> Path | None:
     return path if path and path.is_dir() else None
 
 
-def apply_folder_exclusion(events: list[FileEvent], folders: list[str]) -> list[FileEvent]:
-    """Drop activity inside folders the user excluded.
+def apply_folder_exclusion(events: list[FileEvent], folders: list[str],
+                           words: list[str] = ()) -> list[FileEvent]:
+    """Drop activity inside folders the user excluded, and (12-09) files whose name
+    contains a word the user excluded.
 
     A file moved OUT of an excluded folder shows up as "created" where it lands;
     a file moved INTO one is recorded only as "deleted" where it was (we note that
     it left, never where it went).
     """
-    if not folders:
+    if not folders and not words:
         return events
-    from .privacy import in_folder
+    from .privacy import in_folder, name_excluded
     out = []
     for e in events:
+        if not e.is_dir and (name_excluded(e.path, words) or name_excluded(e.src_path, words)):
+            continue
         here = in_folder(e.path, folders)
         there = bool(e.src_path) and in_folder(e.src_path, folders)
         if e.kind == "moved":
@@ -317,9 +321,11 @@ class FileWatcher:
     because a SQLite connection must not be shared between threads."""
 
     def __init__(self, db_path: Path, roots: list[Path], take_snapshot: bool = True,
-                 keep_raw: bool = False, exclude_folders: list[str] | None = None) -> None:
+                 keep_raw: bool = False, exclude_folders: list[str] | None = None,
+                 exclude_file_words: list[str] | None = None) -> None:
         # Can be replaced while running (the recorder re-reads settings every minute).
         self.exclude_folders = list(exclude_folders or [])
+        self.exclude_file_words = list(exclude_file_words or [])
         self.db_path = db_path
         # keep_raw: also remember the raw OS events (for debugging / tests).
         # Setting DESKMEMORY_DEBUG_FILES=1 prints them as they arrive.
@@ -407,7 +413,7 @@ class FileWatcher:
                     ready = []
                 ready += co.flush(time.time())
                 self._follow_renames(ready, store)
-                ready = pending + apply_folder_exclusion(ready, self.exclude_folders)
+                ready = pending + apply_folder_exclusion(ready, self.exclude_folders, self.exclude_file_words)
                 pending = []
                 if ready:
                     try:
@@ -417,7 +423,8 @@ class FileWatcher:
                             raise
                         pending = ready[-20000:]
                         time.sleep(1)
-            leftover = pending + apply_folder_exclusion(co.flush(float("inf")), self.exclude_folders)
+            leftover = pending + apply_folder_exclusion(co.flush(float("inf")), self.exclude_folders,
+                                                       self.exclude_file_words)
             if leftover:
                 self.saved += store.add_file_events(leftover)
         finally:

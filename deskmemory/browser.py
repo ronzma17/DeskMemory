@@ -213,7 +213,7 @@ def import_all(store, local_appdata: str | None = None, settings=None) -> tuple[
 
     `settings` (privacy.Settings): visits/downloads from excluded sites are skipped.
     """
-    from .privacy import domain_excluded
+    from .privacy import domain_excluded, name_excluded
     n_visits = n_downloads = 0
     for browser, profile, hist in find_profiles(local_appdata):
         key = f"browser:{browser}:{profile}"
@@ -231,7 +231,8 @@ def import_all(store, local_appdata: str | None = None, settings=None) -> tuple[
             visits = [v for v in visits if not domain_excluded(v.domain, settings)]
             downloads = [d for d in downloads
                          if not domain_excluded(domain_of(d.url), settings)
-                         and not domain_excluded(domain_of(d.page_url), settings)]
+                         and not domain_excluded(domain_of(d.page_url), settings)
+                         and not name_excluded(d.target_path, settings.exclude_file_words)]
         n_visits += store.add_web_visits(visits)
         n_downloads += store.add_web_downloads(downloads)
         store.set_meta(key + ":visit", str(last_v))

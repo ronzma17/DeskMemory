@@ -90,6 +90,9 @@ def make_plan(store, data_dir: Path, s, now: float | None = None) -> Plan:
         except OSError:
             return 0
 
+    from .favs import ids as fav_ids
+    starred = fav_ids(store)          # 12-09: favorites are never shrunk or removed by clean-up
+
     # 1. Full screenshots past their time: key screenshot or nothing.
     if s.keep_screenshots_days:
         cutoff = now - s.keep_screenshots_days * DAY
@@ -98,6 +101,8 @@ def make_plan(store, data_dir: Path, s, now: float | None = None) -> Plan:
                 "SELECT id, ts, image_path, app, window_title FROM captures "
                 "WHERE ts < ? AND image_path != '' ORDER BY ts", (cutoff,)):
             win = (app, title)
+            if cid in starred:
+                continue
             if is_keyframe_path(rel):
                 last_key[win] = ts
                 continue
@@ -117,6 +122,8 @@ def make_plan(store, data_dir: Path, s, now: float | None = None) -> Plan:
         for cid, rel in store.conn.execute(
                 "SELECT id, image_path FROM captures WHERE ts < ? AND image_path LIKE '%.thumb.%'",
                 (cutoff,)):
+            if cid in starred:
+                continue
             plan.to_drop.append((cid, rel))
             plan.bytes_now += size(rel)
 
@@ -124,7 +131,7 @@ def make_plan(store, data_dir: Path, s, now: float | None = None) -> Plan:
     if s.keep_text_days:
         cutoff = now - s.keep_text_days * DAY
         plan.old_captures = [i for (i,) in store.conn.execute(
-            "SELECT id FROM captures WHERE ts < ?", (cutoff,))]
+            "SELECT id FROM captures WHERE ts < ?", (cutoff,)) if i not in starred]
         for table in ("file_events", "web_visits", "web_downloads"):
             plan.old_events += store.conn.execute(
                 f"SELECT COUNT(*) FROM {table} WHERE ts < ?", (cutoff,)).fetchone()[0]

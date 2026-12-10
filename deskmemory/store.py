@@ -693,6 +693,28 @@ class Store:
                 self.conn.execute("DELETE FROM file_events WHERE id = ?", (row_id,))
         return len(rows)
 
+    def file_rows_named(self, word: str) -> tuple[list, list]:
+        """12-09: file events and downloads whose file NAME contains `word` (any case)."""
+        from .privacy import name_excluded
+        ev = [(i, st) for i, path, src, st, is_dir in self.conn.execute(
+            "SELECT id, path, src_path, search_text, is_dir FROM file_events")
+            if not is_dir and (name_excluded(path, [word]) or name_excluded(src, [word]))]
+        dl = [i for i, target in self.conn.execute("SELECT id, target_path FROM web_downloads")
+              if name_excluded(target, [word])]
+        return ev, dl
+
+    def delete_files_named(self, word: str) -> int:
+        """Forget file activity and downloads of files whose name contains `word`."""
+        ev, dl = self.file_rows_named(word)
+        with self.conn:
+            for row_id, st in ev:
+                self.conn.execute("INSERT INTO file_events_fts (file_events_fts, rowid, search_text)"
+                                  " VALUES ('delete', ?, ?)", (row_id, st))
+                self.conn.execute("DELETE FROM file_events WHERE id = ?", (row_id,))
+            for row_id in dl:
+                self.conn.execute("DELETE FROM web_downloads WHERE id = ?", (row_id,))
+        return len(ev) + len(dl)
+
     def delete_web_by_domains(self, domains: list[str]) -> int:
         """Forget visits and downloads for these sites (and their sub-domains)."""
         from .browser import domain_of
