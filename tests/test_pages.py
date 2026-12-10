@@ -368,3 +368,23 @@ def test_screenshot_near_a_moment(data):
     ts = api.capture(a)["ts"]
     assert api.capture_near(ts + 3)["id"] == a
     assert api.capture_near(ts + 86400 * 30)["id"] is None
+
+
+def test_star_a_timeline_stretch_and_a_file(data):
+    """12-10: Favorites also keep a stretch of the timeline and a file, with a note."""
+    from deskmemory import favs
+    tmp_path, (a, b, c) = data
+    api = api_of(tmp_path)
+    ts = api.capture(a)["ts"]
+    r = api.favs_item({"kind": "sess", "start": ts - 1, "end": ts + 1, "app": "EXCEL.EXE", "title": "Book1"})
+    sess = [x for x in r["items"] if x["kind"] == "sess"][0]
+    assert sess["id"] == a and sess["shots"] == 1
+    assert a in favs.ids(api.store)                                  # clean-up keeps its screenshots
+    r = api.favs_item({"kind": "file", "path": r"C:\\Users\\me\\Docs\\BL-123.pdf", "note": "the final one"})
+    f = [x for x in r["items"] if x["kind"] == "file"][0]
+    assert f["name"] == "BL-123.pdf" and f["note"] == "the final one"
+    r = api.favs_item({"kind": "file", "key": f["key"], "on": False})
+    assert [x["kind"] for x in r["items"]] == ["sess"]
+    with api.store.lock, api.store.conn:
+        api.store.conn.execute("DELETE FROM captures WHERE id = ?", (a,))
+    assert api.favs_list()["items"] == []                              # its screenshots are gone: so is it

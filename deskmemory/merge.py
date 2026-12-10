@@ -113,6 +113,10 @@ def merge(src, src_dir: Path, dst, dst_dir: Path, progress=None) -> dict:
                 mine[new] = v
                 counts["favorites"] += 1
         favs.save(dst, mine)
+    their_items = json.loads(meta.get(favs.ITEMS) or "{}")          # 12-10: starred stretches and files
+    if their_items:
+        mine_i = favs.load_items(dst)
+        favs.save_items(dst, {**their_items, **mine_i})
     theirs_l = json.loads(meta.get(diary.LISTS) or "[]")          # 12-10: to-do lists
     if theirs_l:
         mine_l = json.loads(dst.get_meta(diary.LISTS) or "[]")

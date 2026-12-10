@@ -2229,7 +2229,7 @@ class Api:
         with self.store.lock:
             f = favs.load(self.store)
             if not f:
-                return {"favs": []}
+                return {"favs": [], "items": self._fav_items()}
             marks = ",".join("?" * len(f))
             rows = self.store.conn.execute(
                 f"SELECT id, ts, app, window_title, image_path FROM captures WHERE id IN ({marks})",
@@ -2240,7 +2240,37 @@ class Api:
         items = [{"id": cid, "ts": ts, "app": app, "title": title, "image": bool(img),
                   "at": f[cid].get("at"), "note": f[cid].get("note", "")} for cid, ts, app, title, img in rows]
         items.sort(key=lambda x: -(x["at"] or 0))
-        return {"favs": items}
+        return {"favs": items, "items": self._fav_items()}
+
+    def _fav_items(self) -> list[dict]:
+        """12-10: starred timeline stretches and files. A stretch whose screenshots were all
+        deleted goes; a file that's gone stays (marked), it may be on another drive."""
+        from . import favs
+        out, dead = [], []
+        with self.store.lock:
+            its = favs.load_items(self.store)
+            for k, v in its.items():
+                if v["kind"] == "sess":
+                    row = self.store.conn.execute(
+                        "SELECT id, COUNT(*) FROM captures WHERE ts BETWEEN ? AND ? ORDER BY ts", (v["start"], v["end"])).fetchone()
+                    if not row or not row[1]:
+                        dead.append(k)
+                        continue
+                    first = self.store.conn.execute("SELECT id FROM captures WHERE ts BETWEEN ? AND ? ORDER BY ts LIMIT 1",
+                                                    (v["start"], v["end"])).fetchone()[0]
+                    out.append({**v, "key": k, "id": first, "shots": row[1]})
+                else:
+                    out.append({**v, "key": k, "gone": sys.platform == "win32" and not os.path.exists(v["path"])})
+            if dead:
+                favs.save_items(self.store, {k: v for k, v in its.items() if k not in dead})
+        return sorted(out, key=lambda x: -(x.get("at") or 0))
+
+    def favs_item(self, body: dict) -> dict:
+        from . import favs
+        kind = str(body.get("kind", ""))
+        with self.store.lock:
+            favs.set_item(self.store, kind, body, bool(body.get("on", True)), body.get("note"))
+        return self.favs_list()
 
     def favs_set(self, body: dict) -> dict:
         from . import favs
@@ -2548,6 +2578,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.save_capture(body))
                 if url.path == "/api/files/open":
                     return self._json(api.file_open(body))
+                if url.path == "/api/favs/item":
+                    return self._json(api.favs_item(body))
                 if url.path == "/api/favs":
                     return self._json(api.favs_set(body))
                 if url.path == "/api/storage/clean":
