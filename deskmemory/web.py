@@ -514,6 +514,24 @@ class Api:
             "contact": str(body.get("contact", ""))[:120], "version": __version__,
             "os": f"{platform.system()} {platform.release()}"})
 
+    def report_error(self, body: dict) -> dict:
+        """12-10: an error the user saw in a window, sent with one click ("Send it to us").
+        Only what the window showed (and the note they typed), the version and the system."""
+        import platform
+
+        from . import __version__
+        detail = str(body.get("detail", ""))[:2000]
+        note = str(body.get("note", "")).strip()[:600]
+        lines = [x for x in detail.splitlines()[1:] if x.strip()]
+        frames = ([f"note: {note[i:i + 150]}" for i in range(0, len(note), 150)][:4]
+                  + [x.strip()[:160] for x in lines])[:15]
+        r = self._relay_post("/v1/report", {
+            "kind": "crash", "where": "window:" + str(body.get("where", ""))[:30],
+            "type": str(body.get("title", ""))[:80], "message": (detail.splitlines() or [""])[0][:400],
+            "frames": frames, "version": __version__, "python": platform.python_version(),
+            "os": f"{platform.system()} {platform.release()}"})
+        return {"sent": isinstance(r, dict) and not r.get("error")}
+
     def crashes(self) -> dict:
         from . import crash
         return {"reports": crash.to_ask(self.data_dir)}     # only kinds not asked about yet
@@ -647,7 +665,7 @@ class Api:
                 from . import cloud
                 with self.store.lock:
                     self.store.set_meta(cloud.FULL_AT, str(time.time()))
-            return {"error": why}
+            return {"error": why, "detail": _short_error(e)}
 
     def cloud_rename(self, body: dict) -> dict:
         """This computer's name (shown when restoring: "Work PC", "Home PC")."""
@@ -732,6 +750,7 @@ class Api:
                 st["step"] = "listed"
             except Exception as e:                          # noqa: BLE001
                 st["error"] = self._cloud_why(e)
+                st["detail"] = _short_error(e)
             finally:
                 st["running"] = False
         threading.Thread(target=work, name="restore-google", daemon=True).start()
@@ -803,6 +822,7 @@ class Api:
                 st["error"] = ("need_code" if "need_code" in msg else "bad_code" if isinstance(e, ValueError) and code
                                else "bad_file" if isinstance(e, (ValueError, FileNotFoundError, zipfile_error())) or "not a DeskMemory" in msg
                                else self._cloud_why(e))
+                st["detail"] = _short_error(e)
                 print(f"[restore] {e}")
             finally:
                 st["running"] = False
@@ -813,7 +833,7 @@ class Api:
         from . import restore
         ready = restore.is_ready(self.data_dir)
         st = self._restore
-        return {"busy": bool(st.get("running")), "step": st.get("step"), "error": st.get("error"),
+        return {"busy": bool(st.get("running")), "step": st.get("step"), "error": st.get("error"), "detail": st.get("detail"),
                 "ready": ready and {"from": ready.get("from"), "screenshots": ready.get("screenshots", 0)}}
 
     def restore_cancel(self) -> dict:
@@ -2624,6 +2644,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.notice_op(body))
                 if url.path == "/api/flag":
                     return self._json(api.set_flag(body))
+                if url.path == "/api/error/send":
+                    return self._json(api.report_error(body))
                 if url.path == "/api/problem":
                     return self._json(api.add_problem(body))
                 if url.path.startswith("/api/auth/"):

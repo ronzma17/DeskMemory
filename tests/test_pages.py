@@ -157,7 +157,7 @@ def test_drive_full_is_said_once_and_retried_tomorrow(data, monkeypatch):
     monkeypatch.setattr(cloud, "cloud_backup", lambda *a, **k: (_ for _ in ()).throw(err))
     monkeypatch.setattr(cloud, "drive_token", lambda d, s: "DT")
     monkeypatch.setattr(cloud, "account_backups", lambda t: [])
-    assert api.cloud_now() == {"error": "drive_full"}
+    assert api.cloud_now()["error"] == "drive_full"
     assert api.cloud_status()["full"]
 
 
@@ -389,3 +389,18 @@ def test_star_a_timeline_stretch_and_a_file(data):
     with api.store.lock, api.store.conn:
         api.store.conn.execute("DELETE FROM captures WHERE id = ?", (a,))
     assert api.favs_list()["items"] == []                              # its screenshots are gone: so is it
+
+
+def test_send_an_error_from_the_window(data, monkeypatch):
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    sent = []
+    monkeypatch.setattr(api, "_relay_post", lambda path, body: (sent.append((path, body)), {"ok": True})[1])
+    r = api.report_error({"where": "cloud-failed", "title": "Cloud backup isn't on yet",
+                          "detail": "DriveError: Google Drive 403\n  at x\n  at y", "note": "clicked Turn on"})
+    path, body = sent[0]
+    assert r == {"sent": True} and path == "/v1/report" and body["kind"] == "crash"
+    assert body["where"] == "window:cloud-failed" and body["message"] == "DriveError: Google Drive 403"
+    assert body["frames"][0] == "note: clicked Turn on" and "at x" in body["frames"]
+    monkeypatch.setattr(api, "_relay_post", lambda path, body: {"error": "couldn't reach the server"})
+    assert api.report_error({"detail": "x"}) == {"sent": False}
