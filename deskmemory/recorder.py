@@ -252,7 +252,29 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                     def run_cloud(s=settings) -> None:
                         try:
                             st = Store(cfg.db_path)
+                            # 12-09: only the computer using the account uploads, and only over the
+                            # account memory it last saw (else the app merges first)
+                            from .crash import relay_post
+                            dev, _ = cloud.device(st)
+                            owner = st.get_meta(cloud.OWNER) or ""
+                            who = (relay_post(cfg.data_dir, "/v1/me", None) or {}).get("user") or ""
+                            if owner and who and owner.lower() != who.lower():
+                                st.close()
+                                print("[cloud] signed in as another account than this memory's: no upload")
+                                return
+                            beat = relay_post(cfg.data_dir, "/v1/device/beat", {"device": dev})
+                            if beat.get("active") is False:
+                                st.close()
+                                print("[cloud] the account is in use on another computer: no upload")
+                                return
+                            if not cloud.safe_to_upload(st, cloud.drive_token(cfg.data_dir, s)):
+                                st.set_meta("acct_behind", "1")
+                                st.close()
+                                print("[cloud] another computer uploaded since: merge first (the app asks)")
+                                return
                             r = cloud.cloud_backup(st, cfg.data_dir, cfg.db_path, s)
+                            if beat.get("active"):
+                                relay_post(cfg.data_dir, "/v1/device/beat", {"device": dev, "uploaded": True})
                             st.close()
                             print(f"[cloud] {r['name']}: {r['bytes'] / 1e6:,.0f} MB to Google Drive")
                         except Exception as e:

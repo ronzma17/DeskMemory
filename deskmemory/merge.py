@@ -1,0 +1,122 @@
+"""Merge one memory into another (12-09): "one account, one memory", even when the user used
+DeskMemory on several computers before signing in, or switched accounts.
+
+    merge(src_store, src_dir, dst_store, dst_dir) -> counts
+
+Everything in `src` that `dst` doesn't have yet is copied into `dst`:
+  screenshots + their text   (same moment and same picture fingerprint = the same screenshot)
+  file activity, browsing history, downloads
+  chats, to-dos (per day, by id / same wording), favorites, "not a to-do" list, pinned chats
+  day summaries that dst doesn't have
+Pictures are decrypted with src's key and encrypted again with dst's key. Text is copied as it is
+(it was already cleaned by safe mode when it was recorded). Nothing in src is changed, and running
+it twice adds nothing the second time.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace as NS
+
+from .crypto import decrypt_bytes, write_encrypted
+
+
+def _copy_picture(src_dir: Path, src_key: bytes, rel: str, dst_dir: Path, dst_key: bytes) -> str:
+    if not rel:
+        return ""
+    src = Path(src_dir) / rel
+    if not src.exists():
+        return ""
+    data = src.read_bytes()
+    if src.suffix == ".enc":
+        data = decrypt_bytes(src_key, data)
+    target, n = Path(dst_dir) / rel, 2
+    while target.exists():                                   # the same name already used in dst
+        target = target.with_name(f"m{n}-{Path(rel).name}")
+        n += 1
+    if not target.name.endswith(".enc"):
+        target = target.with_name(target.name + ".enc")
+    write_encrypted(dst_key, target, data)
+    return str(target.relative_to(dst_dir)).replace("\\", "/")
+
+
+def merge(src, src_dir: Path, dst, dst_dir: Path, progress=None) -> dict:
+    from . import diary
+    from .files import FileEvent
+    counts = {"screens": 0, "files": 0, "visits": 0, "downloads": 0, "chats": 0, "todos": 0, "favorites": 0}
+    dst.redact_enabled = False                               # already cleaned when recorded
+    ids: dict[int, int] = {}                                 # src capture id -> dst capture id
+    have = {(round(ts, 3), h): i for i, ts, h in dst.conn.execute("SELECT id, ts, dhash FROM captures")}
+    rows = src.conn.execute("SELECT id, ts, image_path, dhash, app, window_title, width, height, ocr_ms"
+                            " FROM captures ORDER BY ts").fetchall()
+    for k, (cid, ts, rel, dh, app, title, w, h, ocr) in enumerate(rows):
+        hit = have.get((round(ts, 3), dh))
+        if hit:
+            ids[cid] = hit
+            continue
+        new_rel = _copy_picture(src_dir, src.key, rel, dst_dir, dst.key)
+        ids[cid] = dst.add(ts=ts, image_path=new_rel, dhash=dh, app=app or "", window_title=title or "",
+                           size=(w or 0, h or 0), text=src.capture_text(cid), ocr_ms=ocr)
+        counts["screens"] += 1
+        if progress and k % 200 == 0:
+            progress(k, len(rows))
+    # file activity
+    seen = set(dst.conn.execute("SELECT ts, kind, path FROM file_events"))
+    ev = [FileEvent(ts, kind, path, src_path, bool(is_dir), size, mtime)
+          for ts, kind, path, src_path, is_dir, size, mtime in src.conn.execute(
+              "SELECT ts, kind, path, src_path, is_dir, size, mtime FROM file_events ORDER BY ts")
+          if (ts, kind, path) not in seen]
+    if ev:
+        counts["files"] = dst.add_file_events(ev)
+    # browsing history and downloads
+    seen = set(dst.conn.execute("SELECT ts, url FROM web_visits"))
+    visits = [NS(ts=ts, browser=b, url=u, title=t, domain=d, duration=du)
+              for ts, b, u, t, d, du in src.conn.execute(
+                  "SELECT ts, browser, url, title, domain, duration FROM web_visits ORDER BY ts")
+              if (ts, u) not in seen]
+    if visits:
+        counts["visits"] = dst.add_web_visits(visits)
+    seen = set(dst.conn.execute("SELECT ts, target_path FROM web_downloads"))
+    dls = [NS(ts=ts, browser=b, target_path=p, url=u, page_url=pu, size=sz)
+           for ts, b, p, u, pu, sz in src.conn.execute(
+               "SELECT ts, browser, target_path, url, page_url, size FROM web_downloads ORDER BY ts")
+           if (ts, p) not in seen]
+    if dls:
+        counts["downloads"] = dst.add_web_downloads(dls)
+    # chats
+    have_chats = {i for (i,) in dst.conn.execute("SELECT id FROM chats")}
+    with dst.conn:
+        for row in src.conn.execute("SELECT id, title, created, updated, turns FROM chats"):
+            if row[0] not in have_chats:
+                dst.conn.execute("INSERT INTO chats (id, title, created, updated, turns) VALUES (?, ?, ?, ?, ?)", row)
+                counts["chats"] += 1
+    # to-dos (per day), day summaries, favorites, lists
+    meta = dict(src.conn.execute("SELECT key, value FROM meta"))
+    for key, value in meta.items():
+        if key.startswith(diary.LOOPS):
+            mine = json.loads(dst.get_meta(key) or "[]")
+            theirs = json.loads(value or "[]")
+            add = [o for o in theirs if not any(o.get("id") == m.get("id") or diary._norm(o.get("text", "")) == diary._norm(m.get("text", ""))
+                                                for m in mine)]
+            if add:
+                dst.set_meta(key, json.dumps(mine + add, ensure_ascii=False))
+                counts["todos"] += len(add)
+        elif key.startswith("diary:") and dst.get_meta(key) is None:
+            dst.set_meta(key, value)
+    from . import favs
+    theirs = favs.load(src)
+    if theirs:
+        mine = favs.load(dst)
+        for cid, v in theirs.items():
+            new = ids.get(cid)
+            if new and new not in mine:
+                mine[new] = v
+                counts["favorites"] += 1
+        favs.save(dst, mine)
+    for key in (diary.DISMISSED, "pinned_chats"):
+        a = json.loads(dst.get_meta(key) or "[]")
+        b = json.loads(meta.get(key) or "[]")
+        if b:
+            dst.set_meta(key, json.dumps(a + [x for x in b if x not in a], ensure_ascii=False))
+    dst.redact_enabled = True
+    return counts

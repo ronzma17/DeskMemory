@@ -104,6 +104,10 @@ def test_cloud_on_from_the_window(data, monkeypatch):
     keys = []
     monkeypatch.setattr(cloud, "put_key", lambda url, tok, key, **kw: keys.append(url))
     monkeypatch.setattr(cloud, "cloud_backup", lambda *a, **k: {"name": "b", "bytes": 123_000_000, "screenshots": 9, "removed": 0})
+    monkeypatch.setattr(cloud, "drive_token", lambda d, s: "DT")
+    monkeypatch.setattr(cloud, "get_key", lambda *a, **k: (_ for _ in ()).throw(cloud.CloudError("server 404: none")))
+    monkeypatch.setattr(cloud, "account_backups", lambda t: [])
+    monkeypatch.setattr(api, "_relay_post", lambda path, body: {"ok": True})
     api.cloud_on()
     for _ in range(50):
         if not api.cloud_status()["busy"]:
@@ -140,6 +144,8 @@ def test_drive_full_is_said_once_and_retried_tomorrow(data, monkeypatch):
     from deskmemory.privacy import load_settings, save_settings
     st = load_settings(tmp_path); st.cloud_mode = "convenient"; save_settings(tmp_path, st)
     monkeypatch.setattr(cloud, "cloud_backup", lambda *a, **k: (_ for _ in ()).throw(err))
+    monkeypatch.setattr(cloud, "drive_token", lambda d, s: "DT")
+    monkeypatch.setattr(cloud, "account_backups", lambda t: [])
     assert api.cloud_now() == {"error": "drive_full"}
     assert api.cloud_status()["full"]
 
@@ -252,3 +258,87 @@ def test_delete_memory_signed_in_needs_email_and_code(data, monkeypatch):
         api.delete_ticket({"proof": proof, "email": "me@x.com"})       # a proof works once
     r = api.forget({"all": True, "ticket": tk})
     assert r["deleted"] > 0 and api.forget({"all": True, "preview": True})["screens"] == 0
+
+
+def test_second_computer_merges_into_the_account_memory(data, monkeypatch, tmp_path_factory):
+    """12-09, "one account, one memory": computer A was used and uploaded; computer B was used
+    for a while signed out, then signs in. B gets A's records merged with its own, stays "B",
+    and uploads the result after the restart. A then may not upload over it."""
+    from pathlib import Path as P
+    from deskmemory import cloud, drive, restore
+    from deskmemory.crypto import load_key
+    from deskmemory.store import Store
+    from deskmemory.privacy import load_settings, save_settings
+    files, vault = {}, {}
+    monkeypatch.setattr(cloud, "drive_token", lambda d, s: "DT")
+    monkeypatch.setattr(drive, "upload", lambda t, p, name, props=None: files.update({name: (P(p).read_bytes(), props or {})}) or {"id": name})
+    monkeypatch.setattr(drive, "list_backups", lambda t: [{"id": n, "name": n, "appProperties": files[n][1]} for n in list(files)[::-1]])   # newest first, like Drive
+    monkeypatch.setattr(drive, "download", lambda t, fid, dest: dest.write_bytes(files[fid][0]) and 1)
+    monkeypatch.setattr(drive, "delete", lambda t, fid: files.pop(fid))
+    monkeypatch.setattr(cloud, "put_key", lambda url, tok, key, replace=False, **kw: vault.update(main=key))
+    def get_key(url, tok, device=None):
+        if "main" not in vault:
+            raise cloud.CloudError("server 404: no key")
+        return vault["main"]
+    monkeypatch.setattr(cloud, "get_key", get_key)
+    from deskmemory import ask
+    monkeypatch.setattr(ask, "load_ai_key", lambda d, f: "tok")
+    monkeypatch.setenv("DESKMEMORY_TEST_EMAIL", "me@x.com")
+    # computer A: the data fixture; it becomes the account memory
+    a_dir, _ = data
+    a = api_of(a_dir)
+    monkeypatch.setattr(a, "_relay_post", lambda path, body: {"ok": True})
+    sa = load_settings(a_dir); sa.ai_relay_url = "https://relay.test"; sa.ai_provider = "relay"; sa.cloud_mode = "convenient"; save_settings(a_dir, sa)
+    st = {}
+    a._link(st)
+    assert st["result"]["bytes"] > 0 and "main" in vault and len(files) == 1
+    # computer B: its own memory, never signed in before
+    b_dir = tmp_path_factory.mktemp("b") / "DeskMemory"
+    b_dir.mkdir()
+    load_key(b_dir)
+    bs = Store(b_dir / "screenmemory.db", threads=True)
+    bs.add(ts=1_795_200_000.0, image_path="", dhash="hb", app="WINWORD.EXE", window_title="Home letter", size=(1, 1), text="Letter to the landlord")
+    from deskmemory.web import Api
+    b = Api(bs, b_dir)
+    monkeypatch.setattr(b, "_relay_post", lambda path, body: {"ok": True})
+    sb = load_settings(b_dir); sb.ai_relay_url = "https://relay.test"; sb.ai_provider = "relay"; sb.cloud_mode = "convenient"; save_settings(b_dir, sb)
+    b_dev = cloud.device(bs)[0]
+    st = {}
+    b._link(st)
+    assert st["result"]["restart"] and st["result"]["merged"]["screens"] == 1       # B's one screen goes into the account memory
+    bs.close()
+    assert restore.apply_pending(b_dir)                                             # the next start
+    nb = Store(b_dir / "screenmemory.db")
+    assert nb.search("Letter to the landlord") and nb.search("CMAU1234567")         # both computers' records
+    assert cloud.device(nb)[0] == b_dev and nb.get_meta(cloud.UPLOAD_PENDING) == "1"
+    assert nb.key == vault["main"]                                                  # the account's key now
+    assert load_settings(b_dir).cloud_mode == "convenient"
+    cloud.cloud_backup(nb, b_dir, b_dir / "screenmemory.db", load_settings(b_dir))    # what the start-up upload does
+    assert not cloud.safe_to_upload(a.store, "DT")                                  # A must merge before uploading
+    nb.close()
+
+
+def test_sign_out_and_switching_accounts_never_upload_to_the_wrong_one(data, monkeypatch):
+    from deskmemory import cloud
+    from deskmemory.privacy import load_settings, save_settings
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    monkeypatch.setattr(api, "_relay_post", lambda path, body: {"ok": True})
+    s = load_settings(tmp_path); s.cloud_mode = "convenient"; s.ai_provider = "relay"; save_settings(tmp_path, s)
+    (tmp_path / cloud.REFRESH_FILE).write_bytes(b"google")
+    api.store.set_meta(cloud.OWNER, "x@x.com")
+    monkeypatch.setenv("DESKMEMORY_TEST_EMAIL", "y@x.com")
+    info = api._acct_info()
+    assert info["other_owner"] and not info["cloud"] and load_settings(tmp_path).cloud_mode == "off"
+    s = load_settings(tmp_path); s.cloud_mode = "convenient"; save_settings(tmp_path, s)
+    api.logout()
+    assert load_settings(tmp_path).cloud_mode == "off" and not (tmp_path / cloud.REFRESH_FILE).exists()
+
+
+def test_delete_memory_but_keep_the_cloud_copy_stops_uploads(data):
+    from deskmemory.privacy import load_settings, save_settings
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    s = load_settings(tmp_path); s.cloud_mode = "convenient"; save_settings(tmp_path, s)
+    api.forget({"all": True})
+    assert load_settings(tmp_path).cloud_mode == "off"          # an empty memory won't replace the Drive copy

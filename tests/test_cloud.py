@@ -22,7 +22,7 @@ def fake_cloud(monkeypatch):
     files, vault = {}, {}
     monkeypatch.setattr(cloud, "drive_token", lambda d, s: "TOKEN")
     monkeypatch.setattr(drive, "upload", lambda t, p, name, props=None: files.update({name: Path(p).read_bytes()}) or {"id": name})
-    monkeypatch.setattr(drive, "list_backups", lambda t: [{"id": n, "name": n} for n in sorted(files, reverse=True)])
+    monkeypatch.setattr(drive, "list_backups", lambda t: [{"id": n, "name": n} for n in list(files)[::-1]])   # newest first, like Drive
     monkeypatch.setattr(drive, "download", lambda t, fid, dest: dest.write_bytes(files[fid]) and len(files[fid]))
     monkeypatch.setattr(drive, "delete", lambda t, fid: files.pop(fid))
     monkeypatch.setattr(cloud, "put_key", lambda url, tok, key, replace=False, **kw: vault.update(k=key))
@@ -163,34 +163,23 @@ def test_sign_in_asks_for_email_only_drive_when_backup_is_turned_on(monkeypatch)
         login.drive_consent("CID", "CS")
 
 
-def test_two_computers_keep_their_own_backups(tmp_path, fake_cloud):
-    """12-09: a work PC and a home PC on one account: each keeps its own 2 backups, and a
-    restore can pick which computer to bring back."""
+def test_one_account_memory_and_no_upload_over_a_newer_one(tmp_path, fake_cloud):
+    """12-09: one memory per account. Backups from any computer are the same stream (keep 2),
+    and a computer doesn't upload over a backup another computer made after its last sync."""
     files, vault = fake_cloud
     stores = {}
     for who in ("work", "home"):
         d = tmp_path / who
         d.mkdir()
         load_key(d)
-        st = Store(d / "screenmemory.db")
-        st.add(ts=1.0, image_path="", dhash="0", app="a", window_title="t", size=(1, 1), text=f"{who} memory")
-        st.set_meta(cloud.DEVICE_NAME, who.title() + " PC")
-        stores[who] = (st, d)
+        stores[who] = (Store(d / "screenmemory.db"), d)
+    (w, wd), (h, hd) = stores["work"], stores["home"]
     for day in range(3):
-        for who, (st, d) in stores.items():
-            cloud.cloud_backup(st, d, d / "screenmemory.db", Settings(), now=1e9 + day * 86400 + (who == "home"))
-    devs = {cloud.device(st)[0]: who for who, (st, d) in stores.items()}
-    by_dev = {}
-    for name in files:
-        by_dev.setdefault(drive.device_of({"name": name}), []).append(name)
-    assert set(by_dev) == set(devs) and all(len(v) == cloud.KEEP_IN_DRIVE for v in by_dev.values())
-    work_dev = next(k for k, v in devs.items() if v == "work")
-    vault["k"] = stores["work"][0].key
-    r = cloud.restore(tmp_path / "new", "tok", "url", Settings(), device=work_dev)
-    assert work_dev in r["backup"]
-    s2 = Store(tmp_path / "new" / "screenmemory.db")
-    assert s2.search("work memory") and not s2.search("home memory")
-    assert cloud.device(s2)[0] == work_dev                       # it carries on as that computer
-    s2.close()
+        cloud.cloud_backup(w, wd, wd / "screenmemory.db", Settings(), now=1e9 + day * 86400)
+    assert len(files) == cloud.KEEP_IN_DRIVE and all(drive.device_of({"name": n}) == "main" for n in files)
+    assert cloud.safe_to_upload(w, "TOKEN")                       # work made the newest one
+    cloud.cloud_backup(h, hd, hd / "screenmemory.db", Settings(), now=1e9 + 9 * 86400)
+    assert not cloud.safe_to_upload(w, "TOKEN")                   # home uploaded after: work must merge first
+    assert cloud.safe_to_upload(h, "TOKEN")
     for st, d in stores.values():
         st.close()

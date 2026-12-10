@@ -976,11 +976,17 @@ async def device_claim(request: Request, authorization: str | None = Header(None
 async def device_beat(request: Request, authorization: str | None = Header(None)):
     """Every few minutes: am I still the computer using this account?"""
     user = user_of(authorization)
-    dev = str((await _body(request)).get("device", ""))[:32]
+    b = await _body(request)
+    dev = str(b.get("device", ""))[:32]
     cur = _active(user)
     if cur and cur.get("device") == dev:
         cur["seen"] = time.time()
         _set_active(user, cur)
+        if b.get("uploaded"):                               # the account memory was just uploaded from here
+            u = get_usage()
+            acct = u.get_account(user) or {}
+            acct["memory"] = {"by": cur.get("name", ""), "at": time.time()}
+            u.set_account(user, acct)
         return {"active": True}
     return {"active": False, "by": {"name": cur.get("name", ""), "since": cur.get("since")} if cur else None}
 
@@ -1304,7 +1310,10 @@ def me(authorization: str | None = Header(None)):
     plan = plan_of(user, account(user))
     admins = [e.strip().lower() for e in env("RELAY_ADMINS").split(",") if e.strip()]
     acct = get_usage().get_account(user) or {}
+    mem = acct.get("memory") or None
     return {"user": user, **_status(user, plan),
+            "memory": {**mem, "key": get_vault().get(user) is not None} if mem else
+                      ({"key": True} if get_vault().get(user) is not None else None),   # 12-09: the account's memory
             "cancels": bool(acct.get("cancels")) and plan["name"] in PAID,   # renews off: paid plan to plan_until
             "admin": user.lower() in admins,      # sees problem reports in a window of their own
             "models": plan["models"],

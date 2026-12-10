@@ -159,8 +159,11 @@ def relay_post(data_dir: Path, path: str, body: dict | None) -> dict:
         except ValueError:
             said = {}
         detail = said.get("detail") if isinstance(said.get("detail"), str) else ""
-        return {"error": detail or f"server said {e.code}", "need": said.get("need", ""),
-                "status": e.code}
+        out = {"error": detail or said.get("error") or f"server said {e.code}", "need": said.get("need", ""),
+               "status": e.code}
+        if isinstance(said.get("active"), dict):          # 12-09: "in use on <computer>"
+            out["active"] = said["active"]
+        return out
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
         return {"error": f"couldn't reach the server ({e})"}
 

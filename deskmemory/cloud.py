@@ -132,21 +132,48 @@ def server_devices(url: str, token: str) -> list[dict]:
 
 
 # ---- backups in Drive --------------------------------------------------------------------------------
-def cloud_backup(store, data_dir: Path, db_path: Path, s, now: float | None = None) -> dict:
-    """One encrypted backup (no key inside, key screenshots only) into Drive; keep 2."""
+ACCT_SYNCED = "acct_synced"      # 12-09: the account backup this memory matches (uploaded or brought here)
+OWNER = "acct_owner"             # the account this memory belongs to
+UPLOAD_PENDING = "acct_upload_pending"
+
+
+def account_backups(token: str) -> list[dict]:
+    """The account's one memory in Drive, newest first (12-09). Backups made before (one per
+    computer or the very first kind) are older copies of it and count too."""
+    return drive.list_backups(token)
+
+
+def safe_to_upload(store, token: str) -> bool:
+    """Only upload over the account memory we last saw: if another computer uploaded after us,
+    uploading now would hide its records. Then the app merges first."""
+    newest = (account_backups(token) or [None])[0]
+    if newest is None:
+        return True
+    synced = store.get_meta(ACCT_SYNCED) or ""
+    if synced:
+        return newest.get("name") == synced
+    dev, _ = device(store)
+    return (newest.get("appProperties") or {}).get("device") in (None, dev)
+
+
+def cloud_backup(store, data_dir: Path, db_path: Path, s, now: float | None = None, full: bool = False) -> dict:
+    """One encrypted backup of the account's memory into Drive (no key inside); keep 2.
+    full=False: key screenshots only (the daily one, small); full=True: every screenshot."""
     from .backup import export_all
     now = now or time.time()
     token = drive_token(data_dir, s)
     dev, dev_name = device(store)
     tmp = Path(data_dir) / "cloud-upload.smbak.tmp"
     try:
-        r = export_all(data_dir, db_path, store.key, tmp, with_recovery=False, key_shots_only=True)
-        name = f"{drive.PREFIX}{dev}-{datetime.fromtimestamp(now):%Y-%m-%d_%H%M}.smbak"
-        drive.upload(token, tmp, name, {"device": dev, "device_name": dev_name})
+        r = export_all(data_dir, db_path, store.key, tmp, with_recovery=False, key_shots_only=not full)
+        import secrets
+        name = f"{drive.PREFIX}acct-{datetime.fromtimestamp(now):%Y-%m-%d_%H%M%S}-{secrets.token_hex(3)}.smbak"
+        drive.upload(token, tmp, name, {"stream": "account", "device": dev, "device_name": dev_name,
+                                        "full": "1" if full else "0"})
     finally:
         tmp.unlink(missing_ok=True)
-    mine = [f for f in drive.list_backups(token) if drive.device_of(f) == dev]   # only THIS computer's
-    old = mine[KEEP_IN_DRIVE:]
+    store.set_meta(ACCT_SYNCED, name)
+    old = account_backups(token)[KEEP_IN_DRIVE:]
     for f in old:
         drive.delete(token, f["id"])
     store.set_meta(LAST_CLOUD, str(now))

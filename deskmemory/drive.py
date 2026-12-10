@@ -52,6 +52,8 @@ def is_full(err) -> bool:
 def device_of(f: dict) -> str:
     """Which computer a backup is from: its label, or the id in its name; "main" for the
     backups made before 12-09 (one computer per account then)."""
+    if f.get("name", "").startswith(PREFIX + "acct-") or (f.get("appProperties") or {}).get("stream") == "account":
+        return "main"                      # 12-09: the account's one memory
     dev = (f.get("appProperties") or {}).get("device")
     if dev:
         return dev

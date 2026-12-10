@@ -237,6 +237,17 @@ class Api:
             done = take_done(data_dir)                  # just restored (swapped at start-up): say so once
             if done is not None:
                 self._restored_note = done
+            from . import cloud
+            if store.get_meta(cloud.UPLOAD_PENDING) == "1":   # merged with the account: send it up
+                import threading
+                def up() -> None:
+                    time.sleep(20)
+                    try:
+                        self._cloud_backup_once(self._settings())
+                        store.set_meta(cloud.UPLOAD_PENDING, "")
+                    except Exception as e:              # tried again by the daily backup
+                        print(f"[account] upload after merge: {e}")
+                threading.Thread(target=up, name="account-upload", daemon=True).start()
         except Exception:
             pass
         self.login_state = {"running": False, "error": ""}
@@ -475,6 +486,7 @@ class Api:
                 "resets_at": info.get("resets_at"), "diary_used": info.get("diary_used"),
                 "cancels": bool(info.get("cancels")),
                 "credits": info.get("credits") or 0, "credits_until": info.get("credits_until"),
+                "memory": info.get("memory"),       # 12-09: the account already has a memory (key, last upload)
                 "diary_limit": info.get("diary_limit"),
                 "per": info.get("per"), "models": models, "admin": bool(info.get("admin"))}
 
@@ -538,8 +550,10 @@ class Api:
             estimate = None
         with self.store.lock:
             dev, dev_name = cloud.device(self.store)
+        with self.store.lock:
+            behind = self.store.get_meta("acct_behind") == "1"
         return {"on": s.cloud_mode == "convenient", "last": float(last) if last else None,
-                "device": dev, "device_name": dev_name,
+                "device": dev, "device_name": dev_name, "behind": behind,
                 "full": bool(full) and (not last or float(full) > float(last)),
                 "last_bytes": int(size) if size else None, "estimate": estimate,
                 "busy": bool(self._cloud.get("running")), "step": self._cloud.get("step"),
@@ -585,14 +599,9 @@ class Api:
                     save_settings(self.data_dir, s)
                 if not cloud.load_google(self.data_dir):
                     cloud.save_google(self.data_dir, login.drive_consent(s.google_client_id, s.google_client_secret))
-                st["step"] = "key"
-                with self.store.lock:
-                    dev, dev_name = cloud.device(self.store)
-                cloud.put_key(s.ai_relay_url, token, self.store.key, device=dev, name=dev_name)
                 s.cloud_mode = "convenient"
                 save_settings(self.data_dir, s)
-                st["step"] = "backup"
-                st["result"] = self._cloud_backup_once(s)
+                self._link(st)
                 st["done"] = True
             except Exception as e:                              # noqa: BLE001 (said on the page)
                 st["error"] = self._cloud_why(e)
@@ -602,13 +611,19 @@ class Api:
         threading.Thread(target=work, name="cloud-on", daemon=True).start()
         return self.cloud_status()
 
-    def cloud_now(self) -> dict:
-        """Back up to Drive right now (Settings > Account)."""
+    def cloud_now(self, body: dict | None = None) -> dict:
+        """Back up to Drive right now (Settings > Backup & restore). {"full": true}: every
+        screenshot too ("upload everything", before moving to a new computer)."""
+        from . import cloud
         s = self._settings()
         if s.cloud_mode != "convenient":
             return {"error": "off"}
         try:
-            return self._cloud_backup_once(s)
+            if not cloud.safe_to_upload(self.store, cloud.drive_token(self.data_dir, s)):
+                with self.store.lock:
+                    self.store.set_meta("acct_behind", "1")
+                return {"error": "behind"}                  # another computer uploaded since: merge first
+            return self._cloud_backup_once(s, full=bool((body or {}).get("full")))
         except Exception as e:                          # noqa: BLE001 (said on the page)
             print(f"[cloud] backup now: {e}")
             why = self._cloud_why(e)
@@ -748,7 +763,17 @@ class Api:
                         if r is None:
                             raise PermissionError("need_code")
                     label = src.name
-                # this PC stays signed in and keeps its connection settings
+                # this PC stays signed in, keeps its connection settings and stays "this computer"
+                try:
+                    from .store import Store
+                    ts_ = Store(target / "screenmemory.db")
+                    with self.store.lock:
+                        dev, name = cloud.device(self.store)
+                    ts_.set_meta(cloud.DEVICE_ID, dev)
+                    ts_.set_meta(cloud.DEVICE_NAME, name)
+                    ts_.close()
+                except Exception:
+                    pass
                 got = load_settings(target)
                 for k in ("ai_provider", "ai_relay_url", "ai_model", "google_client_id", "google_client_secret",
                           "ui_lang", "theme", "font_size"):
@@ -806,12 +831,179 @@ class Api:
             return {"error": "folder_failed", "detail": str(e)[:200]}
         return {"ok": True, **r}
 
-    def _cloud_backup_once(self, s) -> dict:
+    def _cloud_backup_once(self, s, full: bool = False) -> dict:
         from . import cloud
-        r = cloud.cloud_backup(self.store, self.data_dir, Path(self.data_dir) / "screenmemory.db", s)
+        r = cloud.cloud_backup(self.store, self.data_dir, Path(self.data_dir) / "screenmemory.db", s, full=full)
         with self.store.lock:
             self.store.set_meta("cloud_last_bytes", str(r["bytes"]))
-        return {"bytes": r["bytes"], "screenshots": r["screenshots"], "name": r["name"]}
+            self.store.set_meta(cloud.OWNER, self._my_email())
+            self.store.set_meta("acct_behind", "")
+            dev, _ = cloud.device(self.store)
+        self._relay_post("/v1/device/beat", {"device": dev, "uploaded": True})
+        return {"bytes": r["bytes"], "screenshots": r["screenshots"], "name": r["name"], "full": full}
+
+    # ---- one account, one memory, one computer at a time (12-09) -------------------------------
+    def account_beat(self) -> dict:
+        """The page asks every couple of minutes: is this computer the one using the account?
+        Another one took over: recording pauses here and the page says where it's in use.
+        Can't reach the server: carry on (unknown), never block the user for that."""
+        from . import ask, cloud
+        s = self._settings()
+        if s.ai_provider != "relay" or not ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE):
+            return {"active": None, "signed_in": False}
+        with self.store.lock:
+            dev, name = cloud.device(self.store)
+        if not getattr(self, "_claimed", False):
+            r = self._relay_post("/v1/device/claim", {"device": dev, "name": name})
+        else:
+            r = self._relay_post("/v1/device/beat", {"device": dev})
+        if r.get("ok") or r.get("active") is True:
+            self._claimed = True
+            self._acct_by = None
+            return {"active": True, **self._acct_info()}
+        if r.get("status") == 409 or r.get("active") is False:
+            self._claimed = False
+            by = (r.get("active") or {}).get("name") if isinstance(r.get("active"), dict) else (r.get("by") or {}).get("name")
+            self._acct_by = by or ""
+            if self.recorder and not getattr(self, "_paused_for_other", False):
+                self.recorder.pause(True)
+                self._paused_for_other = True
+            return {"active": False, "by": self._acct_by}
+        return {"active": None}                             # offline or the server is busy
+
+    def account_takeover(self) -> dict:
+        """"Use it on this computer": the other one pauses at its next beat; then this memory
+        and the account's are brought together."""
+        from . import cloud
+        with self.store.lock:
+            dev, name = cloud.device(self.store)
+        r = self._relay_post("/v1/device/claim", {"device": dev, "name": name, "force": True})
+        if not r.get("ok"):
+            return {"error": r.get("error") or "failed"}
+        self._claimed = True
+        self._acct_by = None
+        if self.recorder and getattr(self, "_paused_for_other", False):
+            self.recorder.pause(False)
+            self._paused_for_other = False
+        if self._settings().cloud_mode == "convenient":
+            return self.account_sync()
+        return {"active": True, **self._acct_info()}
+
+    def account_release(self) -> None:
+        from . import cloud
+        try:
+            with self.store.lock:
+                dev, _ = cloud.device(self.store)
+            self._relay_post("/v1/device/release", {"device": dev})
+        except Exception:
+            pass
+        self._claimed = False
+
+    def _acct_info(self) -> dict:
+        from . import cloud
+        from .privacy import save_settings
+        with self.store.lock:
+            owner = self.store.get_meta(cloud.OWNER) or ""
+            n = self.store.conn.execute("SELECT COUNT(*) FROM captures").fetchone()[0]
+        me = self._my_email()
+        other = bool(owner and me and owner.lower() != me.lower())
+        s = self._settings()
+        if other and s.cloud_mode == "convenient":         # never upload one account's memory to another's
+            s.cloud_mode = "off"
+            save_settings(self.data_dir, s)
+        return {"owner": owner, "me": me, "other_owner": other, "local_screens": n,
+                "cloud": s.cloud_mode == "convenient"}
+
+    def account_sync(self) -> dict:
+        """Bring this computer and the account memory together (in the background)."""
+        import threading
+        if self._cloud.get("running"):
+            return self.cloud_status()
+        self._cloud = {"running": True, "step": "check", "error": None, "done": False, "result": None}
+
+        def work() -> None:
+            st = self._cloud
+            try:
+                self._link(st)
+                st["done"] = True
+            except Exception as e:                          # noqa: BLE001 (said on the page)
+                st["error"] = self._cloud_why(e)
+                print(f"[account] sync: {e}")
+            finally:
+                st["running"] = False
+        threading.Thread(target=work, name="account-sync", daemon=True).start()
+        return self.cloud_status()
+
+    def _link(self, st: dict) -> None:
+        """This computer's memory and the account's become one:
+          no account memory yet          -> this one becomes it (upload)
+          it's ours and nobody uploaded  -> upload
+          otherwise                      -> download it, merge this computer's records into it,
+                                            and swap it in at the next start (then upload)."""
+        from . import ask, backup, cloud, drive, merge, restore
+        s = self._settings()
+        token = ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE)
+        if not token or not s.ai_relay_url:
+            raise cloud.CloudError("sign in first")
+        dt = cloud.drive_token(self.data_dir, s)
+        st["step"] = "check"
+        try:
+            key = cloud.get_key(s.ai_relay_url, token)
+        except cloud.CloudError as e:
+            if " 404" not in str(e):
+                raise
+            key = None
+        backs = cloud.account_backups(dt)
+        newest = backs[0] if backs else None
+        mine = self.store.key
+        if key is None or newest is None:                 # this memory becomes the account's
+            cloud.put_key(s.ai_relay_url, token, mine, replace=True)
+            st["step"] = "backup"
+            st["result"] = self._cloud_backup_once(s)
+            return
+        with self.store.lock:
+            ours = key == mine and cloud.safe_to_upload(self.store, dt)
+        if ours:
+            st["step"] = "backup"
+            st["result"] = self._cloud_backup_once(s)
+            return
+        # bring the account memory here, merge this computer's into it, swap at the next start
+        if self.recorder:
+            self.recorder.pause(True)                      # nothing new until the swap: nothing lost
+        st["step"] = "download"
+        target = restore.start_fresh(self.data_dir)
+        tmp = Path(str(self.data_dir) + ".download.smbak")
+        try:
+            drive.download(dt, newest["id"], tmp)
+            backup.import_all(tmp, target, master=key)
+        finally:
+            tmp.unlink(missing_ok=True)
+        st["step"] = "merge"
+        from .store import Store
+        t_store = Store(target / "screenmemory.db", key=key)
+        try:
+            with self.store.lock:
+                counts = merge.merge(self.store, Path(self.data_dir), t_store, target)
+                dev, name = cloud.device(self.store)
+            for k, v in ((cloud.DEVICE_ID, dev), (cloud.DEVICE_NAME, name), (cloud.ACCT_SYNCED, newest["name"]),
+                         (cloud.OWNER, self._my_email()), (cloud.UPLOAD_PENDING, "1")):
+                t_store.set_meta(k, v)                      # still THIS computer; upload once swapped in
+        finally:
+            t_store.close()
+        self._keep_this_pc_settings(target, s, cloud_on=True)
+        by = (newest.get("appProperties") or {}).get("device_name", "")
+        restore.finish_prepare(self.data_dir, target, {"from": by or "account", "merged": counts, "account": True})
+        st["result"] = {"merged": counts, "restart": True, "from": by}
+
+    def _keep_this_pc_settings(self, target: Path, s, cloud_on: bool = False) -> None:
+        from .privacy import load_settings, save_settings
+        got = load_settings(target)
+        for k in ("ai_provider", "ai_relay_url", "ai_model", "google_client_id", "google_client_secret",
+                  "ui_lang", "theme", "font_size"):
+            setattr(got, k, getattr(s, k))
+        if cloud_on:
+            got.cloud_mode = "convenient"
+        save_settings(target, got)
 
     def promo_check(self, body: dict) -> dict:
         """12-09: is this promo code good, and what does it give? (the server asks Stripe)"""
@@ -1201,6 +1393,15 @@ class Api:
                 start = end = None
                 if body.get("cloud"):                       # 12-09: the copies in Google Drive too
                     self._drive_backups_gone()
+                    st.set_meta("acct_synced", "")
+                elif self._settings().cloud_mode == "convenient":
+                    # kept in Drive on purpose: stop uploading from here, or an empty memory would
+                    # replace it. "Sync now" later brings it back.
+                    from .privacy import save_settings
+                    s2 = self._settings()
+                    s2.cloud_mode = "off"
+                    save_settings(self.data_dir, s2)
+                    st.set_meta("acct_synced", "!deleted-here")   # turning it on again brings the copy back
             else:
                 if isinstance(body.get("ids"), list):
                     ids = [int(i) for i in body["ids"][:5000]]
@@ -1409,6 +1610,21 @@ class Api:
             return 0
 
     def logout(self) -> dict:
+        self.account_release()                  # 12-09: another computer may use the account right away
+        if self.recorder and getattr(self, "_paused_for_other", False):
+            self.recorder.pause(False)          # this computer records for itself again
+            self._paused_for_other = False
+        # 12-09: the Drive connection and cloud backup are the account's: signing in as someone
+        # else must never upload this memory into THEIR Drive. Signing in again offers it again.
+        from . import cloud
+        from .privacy import save_settings
+        (Path(self.data_dir) / cloud.REFRESH_FILE).unlink(missing_ok=True)
+        s = self._settings()
+        if s.cloud_mode == "convenient":
+            s.cloud_mode = "off"
+            save_settings(self.data_dir, s)
+        with self.store.lock:
+            self.store.set_meta("ui:cloud_ask", "")
         from . import ask
         p = Path(self.data_dir) / ask.RELAY_TOKEN_FILE
         if p.exists():
@@ -1620,7 +1836,7 @@ class Api:
     # seen: the version whose "what's new" you've already seen; upd_auto: "0" = don't check GitHub
     # upd_toast: the newer version we've already announced (the corner notice shows once per version)
     FLAGS = ("welcomed", "luck", "game", "seen", "upd_auto", "upd_toast", "boot_ask", "signin_ask", "nudge", "mute_boot", "mute_signin",
-             "trial3", "trial1", "lowdisk", "cloud_ask")   # game: a test override (`deskmemory game soccer`)
+             "trial3", "trial1", "lowdisk", "cloud_ask", "owner_kept")   # game: a test override (`deskmemory game soccer`)
 
     def flag(self, name: str) -> dict:
         if name not in self.FLAGS:
@@ -1633,7 +1849,7 @@ class Api:
         name = str(body.get("name", ""))
         if name not in self.FLAGS:
             return {"error": "unknown"}
-        value = str(body.get("value", ""))[:20] if "value" in body else ("1" if body.get("on", True) else "0")
+        value = str(body.get("value", ""))[:120] if "value" in body else ("1" if body.get("on", True) else "0")
         with self.store.lock:
             self.store.set_meta("ui:" + name, value)
         return self.flag(name)
@@ -2255,7 +2471,13 @@ def make_handler(api: Api, token: str, port: int):
                 if url.path == "/api/cloud/on":
                     return self._json(api.cloud_on())
                 if url.path == "/api/cloud/now":
-                    return self._json(api.cloud_now())
+                    return self._json(api.cloud_now(body))
+                if url.path == "/api/account/beat":
+                    return self._json(api.account_beat())
+                if url.path == "/api/account/takeover":
+                    return self._json(api.account_takeover())
+                if url.path == "/api/account/sync":
+                    return self._json(api.account_sync())
                 if url.path == "/api/cloud/folder":
                     return self._json(api.cloud_folder(body))
                 if url.path == "/api/cloud/rename":
