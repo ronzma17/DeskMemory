@@ -142,7 +142,12 @@ def test_shortcuts_and_storage(data):
     assert api.set_settings({"shortcuts": {"palette": "Ctrl+J", "search": ""}})["shortcuts"] == {"palette": "Ctrl+J", "search": ""}
     st = api.storage()
     assert st["bytes"] > 0 and st["tidy"] is False and st["keep_shots"] == 7
-    assert api.storage_tidy_on()["tidy"] is True
+    r = api.storage_auto({"on": True})
+    assert r["tidy"] is True and r["tidy_next"] > __import__("time").time() + 29 * 86400
+    from deskmemory import retention
+    assert not retention.auto_due(api.store)                       # first one a month from now
+    assert retention.auto_due(api.store, now=__import__("time").time() + 31 * 86400)
+    assert api.storage_auto({"on": False})["tidy"] is False
 
 
 def test_a_renamed_excluded_folder_is_followed(tmp_path):
@@ -178,8 +183,20 @@ def test_one_click_clean_up(tmp_path):
         by = {c["keep"]: c for c in p["choices"]}
         assert set(by) == {7, 3, 1} and by[7]["shots"] == 0 and by[1]["shots"] > 0 and by[1]["free"] > 0
         r = api.storage_clean({"keep": 1})
-        assert r["tidy"] is True and r["shots_full"] < st["shots_full"]
+        assert r["tidy"] is False and r["shots_full"] < st["shots_full"]   # once; no automatic clean-up
         assert api.search("CMAU1234567")["hits"] or True          # text stays searchable
         assert api.storage_plan()["choices"][-1]["shots"] == 0
     finally:
         os.environ.pop("DESKMEMORY_HOME", None)
+
+
+def test_only_new_entries_show_on_the_privacy_page(tmp_path, monkeypatch):
+    import time as _t
+    api = api_of(tmp_path)
+    api.set_privacy({"op": "add", "kind": "title", "value": "Old"})
+    d = api._priv_added(); d["title|old"] -= 2 * 86400
+    api.store.set_meta("privacy_added", __import__("json").dumps(d))
+    api.set_privacy({"op": "add", "kind": "title", "value": "New"})
+    p = api.privacy()
+    assert p["titles"] == ["Old", "New"] and p["recent"]["title"] == ["New"]
+    assert api.storage()["disk"] > 0

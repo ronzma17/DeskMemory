@@ -646,14 +646,20 @@ class Api:
         with self.store.lock:
             first = self.store.conn.execute("SELECT MIN(ts) FROM captures").fetchone()[0]
             on = self.store.get_meta(retention.CONFIRMED) == "1"
+            try:
+                last = float(self.store.get_meta(retention.LAST_AUTO) or 0)
+            except ValueError:
+                last = 0
         days = max(1.0, (time.time() - first) / 86400) if first else 1.0
         s = self._settings()
         try:
-            free = shutil.disk_usage(self.data_dir).free
+            du = shutil.disk_usage(self.data_dir)
+            free, disk = du.free, du.total
         except OSError:
-            free = 0
+            free = disk = 0
         r = {"bytes": total, "shots_full": full, "shots_key": keys, "data": total - full - keys,
-             "per_day": int(total / days), "free": free, "tidy": on,
+             "per_day": int(total / days), "free": free, "disk": disk, "tidy": on,
+             "tidy_next": (last + retention.AUTO_EVERY) if on else 0,
              "keep_shots": s.keep_screenshots_days, "keep_keys": s.keep_keyframes_days}
         self._storage = (time.time(), r)
         return r
@@ -684,7 +690,7 @@ class Api:
         return {"choices": out, **self.storage()}
 
     def storage_clean(self, body: dict) -> dict:
-        """Clean up now with the chosen days, then keep tidying every hour (the setting's days)."""
+        """Clean up once, now, with the chosen days. (Automatic clean-up is a separate switch.)"""
         import dataclasses
         from . import retention
         k = int(body.get("keep", 0))
@@ -693,17 +699,21 @@ class Api:
         s = dataclasses.replace(self._settings(), keep_screenshots_days=k)
         with self.store.lock:
             r = retention.apply_plan(self.store, Path(self.data_dir), retention.make_plan(self.store, Path(self.data_dir), s))
-            self.store.set_meta(retention.CONFIRMED, "1")
         self._thumbs.clear()
         self._storage = None
         print(f"[clean] kept {k} days: {r['keyframes']} key screenshots made, {r['dropped']} removed")
         return {**r, **self.storage()}
 
-    def storage_tidy_on(self) -> dict:
-        """The same as running `cleanup` once: from now on old screenshots are shrunk every hour."""
+    def storage_auto(self, body: dict) -> dict:
+        """Automatic clean-up on / off. On: once a month (first time a month from now), everything
+        past the keep days, including what was never cleaned before."""
         from . import retention
         with self.store.lock:
-            self.store.set_meta(retention.CONFIRMED, "1")
+            if body.get("on"):
+                self.store.set_meta(retention.CONFIRMED, "1")
+                self.store.set_meta(retention.LAST_AUTO, str(time.time()))
+            else:
+                self.store.set_meta(retention.CONFIRMED, "0")
         self._storage = None
         return self.storage()
 
@@ -835,8 +845,29 @@ class Api:
         seen = [{"app": a, "n": n} for a, n in rows
                 if a.lower() not in excluded and not own_window(a, "")][:24]
         missing = [f for f in s.exclude_folders if sys.platform == "win32" and not os.path.isdir(f)]
+        added = self._priv_added()
+        day = time.time() - 86400
+        recent = {kind: sorted([v for v in getattr(s, attr) if added.get(f"{kind}|{v.lower()}", 0) > day],
+                               key=lambda v: -added[f"{kind}|{v.lower()}"])
+                  for kind, attr in self.PRIV_KINDS.items()}
         return {"apps": s.exclude_apps, "titles": s.exclude_title_words, "sites": s.exclude_domains,
-                "folders": s.exclude_folders, "missing": missing, "seen": seen, "safe_mode": s.safe_mode}
+                "folders": s.exclude_folders, "missing": missing, "recent": recent, "seen": seen, "safe_mode": s.safe_mode}
+
+    def _priv_added(self) -> dict:
+        try:
+            with self.store.lock:
+                d = json.loads(self.store.get_meta("privacy_added") or "{}")
+            return d if isinstance(d, dict) else {}
+        except ValueError:
+            return {}
+
+    def _priv_mark(self, kind: str, value: str, old: str | None = None) -> None:
+        d = self._priv_added()
+        if old:
+            d.pop(f"{kind}|{old.lower()}", None)
+        d[f"{kind}|{value.lower()}"] = time.time()
+        with self.store.lock:
+            self.store.set_meta("privacy_added", json.dumps(d))
 
     def _norm_rule(self, kind: str, value: str) -> str:
         value = str(value or "").strip().strip('"')[:300]
@@ -912,6 +943,8 @@ class Api:
         elif value.lower() not in lowered:
             items.append(value)
         save_settings(self.data_dir, s)
+        if op == "add":
+            self._priv_mark(kind, value)
         deleted = 0
         if op == "add" and body.get("purge"):
             self._use_ticket(body.get("ticket"))
@@ -1563,8 +1596,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(self._lock_post(url.path, body))
                 if url.path == "/api/pin/prove":
                     return self._json(api.pin_prove(body))
-                if url.path == "/api/storage/tidy":
-                    return self._json(api.storage_tidy_on())
+                if url.path == "/api/storage/auto":
+                    return self._json(api.storage_auto(body))
                 if url.path == "/api/storage/clean":
                     return self._json(api.storage_clean(body))
                 if url.path == "/api/forget":

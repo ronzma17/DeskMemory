@@ -36,7 +36,20 @@ def thumb_estimate(width: int) -> int:
     """Rough bytes of one key screenshot at this width (for the preview only).
     JPEG size grows a bit slower than the pixel count (width squared)."""
     return round(THUMB_ESTIMATE * (width / 640) ** 1.6)
-CONFIRMED = "retention_confirmed"  # meta key: the user ran `cleanup` once
+CONFIRMED = "retention_confirmed"  # meta key: automatic clean-up is on (or the user ran `cleanup`)
+LAST_AUTO = "retention_last"       # meta key: when the automatic clean-up last ran
+AUTO_EVERY = 30 * DAY              # 12-09: once a month, never right after you looked at something
+
+
+def auto_due(store, now: float | None = None) -> bool:
+    """Automatic clean-up is on and a month has passed since it last ran."""
+    if store.get_meta(CONFIRMED) != "1":
+        return False
+    try:
+        last = float(store.get_meta(LAST_AUTO) or 0)
+    except ValueError:
+        last = 0
+    return (now or time.time()) - last >= AUTO_EVERY
 
 
 @dataclass

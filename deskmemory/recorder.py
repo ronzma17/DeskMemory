@@ -132,8 +132,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
         print("No recovery code yet: without it a new PC can't open your data."
               " Run: python -m deskmemory recovery")
     if store.get_meta(retention.CONFIRMED) != "1":
-        print("Keep rules are OFF until you run `python -m deskmemory cleanup` once"
-              " (it shows what it would delete first).")
+        print("Automatic clean-up is off (turn it on in Settings > Storage, or run"
+              " `python -m deskmemory cleanup` once).")
 
     def save_stats() -> dict:
         cpu = me.cpu_times()
@@ -233,15 +233,16 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 last_saved = time.monotonic()
             if time.monotonic() >= next_cleanup:
                 next_cleanup = time.monotonic() + CLEANUP_EVERY_SEC
-                if store.get_meta(retention.CONFIRMED) == "1":
+                if retention.auto_due(store):        # 12-09: once a month, not every hour
                     try:
+                        store.set_meta(retention.LAST_AUTO, str(time.time()))
                         r = retention.run(store, cfg.data_dir, settings)
                         if r["keyframes"] or r["dropped"] or r["captures_deleted"]:
                             print(f"[keep] {r['keyframes']} key screenshots made,"
                                   f" {r['dropped']} images and {r['captures_deleted']}"
                                   " old screenshots removed")
                     except Exception as e:  # never stop recording because of cleanup
-                        print(f"[keep] cleanup failed, will retry in an hour: {e}")
+                        print(f"[keep] cleanup failed, will retry next month: {e}")
                 # Convenient mode: a daily backup to the user's Google Drive, in its own
                 # thread (uploading ~100 MB can take minutes; recording keeps going).
                 if cloud.cloud_due(store, settings, time.time()) and not cloud_busy.is_set():
