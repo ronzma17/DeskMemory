@@ -621,8 +621,9 @@ class Api:
         hit = getattr(self, "_storage", None)
         if hit and time.time() - hit[0] < 60:
             return hit[1]
-        total = 0
+        total = full = keys = 0
         stack = [str(self.data_dir)]
+        shots = os.path.join(str(self.data_dir), "shots")
         while stack:
             try:
                 with os.scandir(stack.pop()) as it:
@@ -631,7 +632,13 @@ class Api:
                             if e.is_dir(follow_symlinks=False):
                                 stack.append(e.path)
                             elif e.is_file(follow_symlinks=False):
-                                total += e.stat(follow_symlinks=False).st_size
+                                n = e.stat(follow_symlinks=False).st_size
+                                total += n
+                                if e.path.startswith(shots):      # screenshots: full or key
+                                    if retention.is_keyframe_path(e.name):
+                                        keys += n
+                                    else:
+                                        full += n
                         except OSError:
                             pass
             except OSError:
@@ -645,10 +652,52 @@ class Api:
             free = shutil.disk_usage(self.data_dir).free
         except OSError:
             free = 0
-        r = {"bytes": total, "per_day": int(total / days), "free": free, "tidy": on,
+        r = {"bytes": total, "shots_full": full, "shots_key": keys, "data": total - full - keys,
+             "per_day": int(total / days), "free": free, "tidy": on,
              "keep_shots": s.keep_screenshots_days, "keep_keys": s.keep_keyframes_days}
         self._storage = (time.time(), r)
         return r
+
+    # ---- one-click clean-up (12-09): old full screenshots become a few small key ones ----------
+    def _keeps(self) -> list[int]:
+        k = self._settings().keep_screenshots_days or 7
+        return [x for x in sorted({k, 3, 1}, reverse=True) if x <= k]
+
+    def storage_plan(self) -> dict:
+        """What each choice would free: keep full screenshots for N days (text always stays)."""
+        import dataclasses
+        from . import retention
+        s = self._settings()
+        out = []
+        with self.store.lock:
+            for k in self._keeps():
+                plan = retention.make_plan(self.store, Path(self.data_dir), dataclasses.replace(s, keep_screenshots_days=k))
+                est = retention.thumb_estimate(plan.width)
+
+                def size(rel):
+                    try:
+                        return (Path(self.data_dir) / rel).stat().st_size
+                    except OSError:
+                        return 0
+                free = sum(size(r) for _, r in plan.to_drop) + sum(max(0, size(r) - est) for _, r in plan.to_keyframe)
+                out.append({"keep": k, "shots": len(plan.to_keyframe) + len(plan.to_drop), "free": free})
+        return {"choices": out, **self.storage()}
+
+    def storage_clean(self, body: dict) -> dict:
+        """Clean up now with the chosen days, then keep tidying every hour (the setting's days)."""
+        import dataclasses
+        from . import retention
+        k = int(body.get("keep", 0))
+        if k not in self._keeps():
+            raise ValueError("keep")
+        s = dataclasses.replace(self._settings(), keep_screenshots_days=k)
+        with self.store.lock:
+            r = retention.apply_plan(self.store, Path(self.data_dir), retention.make_plan(self.store, Path(self.data_dir), s))
+            self.store.set_meta(retention.CONFIRMED, "1")
+        self._thumbs.clear()
+        self._storage = None
+        print(f"[clean] kept {k} days: {r['keyframes']} key screenshots made, {r['dropped']} removed")
+        return {**r, **self.storage()}
 
     def storage_tidy_on(self) -> dict:
         """The same as running `cleanup` once: from now on old screenshots are shrunk every hour."""
@@ -1516,6 +1565,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.pin_prove(body))
                 if url.path == "/api/storage/tidy":
                     return self._json(api.storage_tidy_on())
+                if url.path == "/api/storage/clean":
+                    return self._json(api.storage_clean(body))
                 if url.path == "/api/forget":
                     return self._json(api.forget(body))
                 if url.path == "/api/forget/ticket":
@@ -1617,6 +1668,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.pin_who())
                 if url.path == "/api/storage":
                     return self._json(api.storage())
+                if url.path == "/api/storage/plan":
+                    return self._json(api.storage_plan())
                 if url.path == "/api/search":
                     return self._json(api.search(qs.get("q", [""])[0]))
                 if url.path.startswith("/api/capture/"):

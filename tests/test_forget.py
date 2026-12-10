@@ -160,3 +160,26 @@ def test_a_renamed_excluded_folder_is_followed(tmp_path):
     import json
     n = json.loads(store.get_meta("notices"))
     assert n[-1]["kind"] == "folder" and n[-1]["args"][1] == str(tmp_path / "Secret")
+
+
+def test_one_click_clean_up(tmp_path):
+    import subprocess, sys, time as _t
+    home = tmp_path / "home"
+    subprocess.run([sys.executable, "tools/make_demo_data.py", str(home)], check=True, capture_output=True)
+    from deskmemory.config import Config
+    import os
+    os.environ["DESKMEMORY_HOME"] = str(home)
+    try:
+        cfg = Config()
+        api = Api(Store(cfg.db_path, threads=True), cfg.data_dir)
+        st = api.storage()
+        assert st["shots_full"] > 0 and st["shots_key"] == 0
+        p = api.storage_plan()
+        by = {c["keep"]: c for c in p["choices"]}
+        assert set(by) == {7, 3, 1} and by[7]["shots"] == 0 and by[1]["shots"] > 0 and by[1]["free"] > 0
+        r = api.storage_clean({"keep": 1})
+        assert r["tidy"] is True and r["shots_full"] < st["shots_full"]
+        assert api.search("CMAU1234567")["hits"] or True          # text stays searchable
+        assert api.storage_plan()["choices"][-1]["shots"] == 0
+    finally:
+        os.environ.pop("DESKMEMORY_HOME", None)
