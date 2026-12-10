@@ -1161,6 +1161,33 @@
   #dropOv.on { display: grid; }
   .dropbox { display: grid; justify-items: center; gap: 6px; padding: 34px 48px; border: 2.5px dashed var(--edge); border-radius: 18px; background: var(--panel); box-shadow: 4px 4px 0 var(--hard); }
   .dropbox svg { width: 34px; height: 34px; } .dropbox b { font-size: 18px; } .dropbox span { color: var(--muted); font-size: 13px; }
+
+  /* 12-10: the on/off switch (see tgify) */
+  .tg { position: relative; display: inline-block; width: 54px; height: 30px; flex: none; cursor: pointer; vertical-align: middle; }
+  .tg > input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; z-index: 2; }
+  .tgtrack { position: absolute; inset: 0; border-radius: 99px; border: 1.5px solid var(--edge); box-shadow: 2px 2px 0 var(--hard, #1E1530);
+    background: #F26457; transition: background .25s ease, box-shadow .15s; overflow: hidden; }
+  .tgtrack svg { position: absolute; top: 50%; width: 12px; height: 12px; margin-top: -6px; fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
+    transition: opacity .2s, transform .3s cubic-bezier(.34, 1.56, .64, 1); }
+  .tgy { left: 9px; opacity: 0; transform: scale(.4); } .tgn { right: 9px; opacity: 1; }
+  .tgknob { position: absolute; top: 2.5px; left: 2.5px; width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%; background: #fff; border: 1.5px solid var(--edge);
+    transition: transform .38s cubic-bezier(.34, 1.56, .64, 1), width .15s ease; }
+  /* two little eyes, looking the way it's going */
+  .tgknob::before, .tgknob::after { content: ""; position: absolute; top: 7px; width: 3px; height: 4px; border-radius: 2px; background: var(--edge); transition: transform .3s ease; }
+  .tgknob::before { left: 5px; } .tgknob::after { left: 11px; }
+  .tg > input:checked + .tgtrack { background: #2FB457; }
+  .tg > input:checked + .tgtrack .tgy { opacity: 1; transform: scale(1); } .tg > input:checked + .tgtrack .tgn { opacity: 0; transform: scale(.4); }
+  .tg > input:checked + .tgtrack .tgknob { transform: translateX(24px); }
+  .tg > input:checked + .tgtrack .tgknob::before, .tg > input:checked + .tgtrack .tgknob::after { transform: translateX(1.5px); }
+  .tg > input:not(:checked) + .tgtrack .tgknob::before, .tg > input:not(:checked) + .tgtrack .tgknob::after { transform: translateX(-1px); }
+  .tg:active .tgknob { width: 27px; } .tg > input:checked:active + .tgtrack .tgknob { transform: translateX(19px); }   /* squish while pressed */
+  .tg:hover .tgtrack { box-shadow: 3px 3px 0 var(--hard, #1E1530); }
+  .tg > input:focus-visible + .tgtrack { outline: 2px solid #6d5dfc; outline-offset: 3px; }
+  .tg > input:disabled + .tgtrack { opacity: .45; } .tg > input:disabled { cursor: default; }
+  .tgtrack.pop { animation: tgPop .35s ease; }
+  @keyframes tgPop { 0% { transform: scale(1); } 40% { transform: scale(1.06, .94); } 100% { transform: scale(1); } }
+  @media (prefers-reduced-motion: reduce) { .tgknob, .tgtrack, .tgtrack svg { transition: none; } .tgtrack.pop { animation: none; } }
+  label.opt.tgopt { justify-content: space-between; gap: 14px; } .tgtxt { flex: 1; min-width: 0; }
   .rqpop { position: fixed; z-index: 1000; width: 280px; background: var(--panel); border: 1.5px solid var(--edge); border-radius: 12px; box-shadow: 3px 3px 0 var(--hard), 0 12px 30px #0002; padding: 12px; display: grid; gap: 10px; }
   .rqph { display: flex; align-items: center; gap: 6px; font-weight: 750; font-size: 14px; } .rqph svg { width: 16px; height: 16px; margin: 0; }
   .rqhelp { margin: -4px 0 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
@@ -3685,7 +3712,7 @@ const RPI = {      // the small colored squares in the details panel (like iOS S
   plus: `<path d="M12 5v14M5 12h14"/>`,
 };
 const rpIco = (k, color) => `<span class="rpico" style="--k:${color}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${RPI[k]}</svg></span>`;
-const rpSw = (id, on, off) => `<label class="sw"><input type="checkbox" id="${id}" ${on ? "checked" : ""} ${off ? "disabled" : ""}><i></i></label>`;
+const rpSw = (id, on, off) => `<label class="tg"><input type="checkbox" id="${id}" ${on ? "checked" : ""} ${off ? "disabled" : ""}>${TG}</label>`;
 function tdPane(o) {
   const subs = o.subtasks || [], l = listOf(o), open = o.status === "open";
   return `<aside class="rpane" id="rPane" aria-label="${t("rmDetails")}">
@@ -6311,6 +6338,29 @@ async function editSave() {
   });
   later();
 })();
+// =================== 12-10: one switch for every on/off in the app ===================
+// Green with a tick when on, red with a cross when off; the knob (with two little eyes that look
+// the way it's going) springs across. Every <label class="opt"> with a checkbox becomes one, wherever
+// it's drawn, so pages keep their simple markup and their handlers.
+const TG = `<i class="tgtrack" aria-hidden="true"><svg class="tgy" viewBox="0 0 12 12"><path d="M2.5 6.3l2.3 2.3 4.7-5"/></svg><svg class="tgn" viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg><b class="tgknob"></b></i>`;
+function tgify(root) {
+  (root.querySelectorAll ? root : document).querySelectorAll("label.opt > input[type=checkbox]").forEach(inp => {
+    const lab = inp.parentElement;
+    if (lab.classList.contains("tgopt")) return;
+    lab.classList.add("tgopt");
+    const txt = document.createElement("span"); txt.className = "tgtxt";
+    while (inp.nextSibling) txt.appendChild(inp.nextSibling);
+    const sw = document.createElement("span"); sw.className = "tg"; sw.innerHTML = TG;
+    sw.insertBefore(inp, sw.firstChild);
+    lab.append(txt, sw);
+  });
+}
+new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) tgify(n.parentElement || n); })
+  .observe(document.body, { childList: true, subtree: true });
+document.addEventListener("change", (e) => {          // a little bounce when it flips
+  const tr = e.target.matches && e.target.matches(".tg > input") && e.target.parentElement.querySelector(".tgtrack");
+  if (tr) { tr.classList.remove("pop"); void tr.offsetWidth; tr.classList.add("pop"); }
+}, true);
 // ---- zoom: wheel, left click = in, right click = out, or the -/+ buttons. Never smaller than
 //      the picture fitted to the window; at most 3x its real pixels. Drag to move around. ----
 const Z = { pic: null, s: 1, base: 0, max: 1 };
