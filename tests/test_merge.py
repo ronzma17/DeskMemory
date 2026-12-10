@@ -43,3 +43,43 @@ def test_two_computers_become_one_memory(tmp_path):
     assert work.conn.execute("SELECT COUNT(*) FROM captures").fetchone()[0] == 2
     for s in (work, home):
         s.close()
+
+
+def test_merge_into_a_memory_without_that_days_folder(tmp_path):
+    """12-10: turning on cloud backup merges into the account's backup, which may have no
+    folder for a day this computer has screenshots of. It used to fail: FileNotFoundError."""
+    work, wd, _ = memory(tmp_path / "work", "acme", 1_795_000_000.0)
+    home, hd, _ = memory(tmp_path / "home", "zeta", 1_795_100_000.0)
+    import shutil
+    shutil.rmtree(wd / "shots")                                   # the account backup: no pictures for that day
+    r = merge.merge(home, hd, work, wd)
+    assert r["screens"] == 1
+    rel = work.conn.execute("SELECT image_path FROM captures WHERE dhash = 'hzeta'").fetchone()[0]
+    assert decrypt_bytes(work.key, (wd / rel).read_bytes()).endswith(b"zeta")
+    for s in (work, home):
+        s.close()
+
+
+def test_a_failed_account_merge_resumes_recording(tmp_path, monkeypatch):
+    """12-10: if merging with the account's backup fails, recording starts again and the
+    half-made folder is removed (it used to stay paused until the next start)."""
+    from deskmemory import ask, cloud, restore
+    from deskmemory.web import Api
+    st, d, _ = memory(tmp_path / "pc", "acme", 1_795_000_000.0)
+    paused = []
+    api = Api(st, d, recorder=NS(pause=lambda on: paused.append(on)))
+    monkeypatch.setattr(ask, "load_ai_key", lambda *a: "tok")
+    monkeypatch.setattr(api, "_settings", lambda: NS(ai_relay_url="https://relay"))
+    monkeypatch.setattr(cloud, "drive_token", lambda *a: "dt")
+    monkeypatch.setattr(cloud, "get_key", lambda *a: b"k" * 32)             # the account has another memory
+    monkeypatch.setattr(cloud, "account_backups", lambda *a: [{"id": "x", "name": "b"}])
+
+    def boom(*a):
+        restore.start_fresh(d).mkdir()
+        raise FileNotFoundError("shots/2026-11-06/a.thumb.jpg.enc.tmp")
+    monkeypatch.setattr(api, "_link_merge", boom)
+    import pytest
+    with pytest.raises(FileNotFoundError):
+        api._link({})
+    assert paused == [True, False] and not restore.pending_dir(d).exists()
+    st.close()

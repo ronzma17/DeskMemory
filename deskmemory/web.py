@@ -1065,6 +1065,18 @@ class Api:
         # bring the account memory here, merge this computer's into it, swap at the next start
         if self.recorder:
             self.recorder.pause(True)                      # nothing new until the swap: nothing lost
+        try:
+            self._link_merge(st, s, dt, key, newest)
+        except BaseException:
+            # 12-10: it failed half-way: drop the half-made folder and record again (it used to
+            # stay paused, silently, until the next start)
+            restore.cancel(self.data_dir)
+            if self.recorder:
+                self.recorder.pause(False)
+            raise
+
+    def _link_merge(self, st: dict, s, dt: str, key: bytes, newest: dict) -> None:
+        from . import backup, cloud, drive, merge, restore
         st["step"] = "download"
         target = restore.start_fresh(self.data_dir)
         tmp = Path(str(self.data_dir) + ".download.smbak")

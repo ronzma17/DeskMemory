@@ -92,6 +92,9 @@ def decrypt_bytes(master: bytes, blob: bytes) -> bytes:
 
 
 def write_encrypted(master: bytes, path: Path, data: bytes) -> None:
+    # 12-10: the day's folder may not exist yet (merging into an account backup that only
+    # carried key screenshots, so it has no folder for that day): make it
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_bytes(encrypt_bytes(master, data))
     tmp.replace(path)  # never leaves a half-written file behind

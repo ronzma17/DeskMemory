@@ -7050,11 +7050,9 @@ async function showAbout() {
         ${aboutCache ? `<div class="small" style="margin-top:6px;color:var(--muted)">${esc(aboutCache)}</div>` : ""}
         <div class="small" style="margin-top:8px;color:var(--muted)">🔒 ${t("abFixed")}</div>
         <div class="row" style="margin-top:10px;gap:8px"><button class="btn" id="abOpen">${t("abOpen")}</button><button class="btn" id="abStore">${t("spT")} ›</button></div></div>
-      <div class="card"><h2>${t("abKeys")}</h2><div class="meta">${keyLabel(keyOf("palette"))} · ${keyLabel(keyOf("keys"))}</div><div class="row" style="margin-top:10px"><button class="btn" id="abKeysB">${t("kyCustom")}</button></div></div>
       ${log && log.repo ? `<div class="card"><h2>${t("updGh")}</h2><div class="meta">${t("updGhNote")}</div><div class="row" style="margin-top:10px"><a class="btn" href="${esc(log.repo)}" target="_blank" rel="noopener">${t("updGhOpen")}</a></div></div>` : ""}
       </section></div>`;
     $("abOpen").onclick = () => api("/api/system/open", { what: "folder" }).catch(() => {});
-    $("abKeysB").onclick = () => openSettings("keys");
     $("abStore").onclick = () => openSettings("storage");
   };
   if (aboutInfo) draw(...aboutInfo);
