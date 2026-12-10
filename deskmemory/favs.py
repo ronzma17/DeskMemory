@@ -91,3 +91,34 @@ def set_item(store, kind: str, body: dict, on: bool, note: str | None = None) ->
         items[key] = cur
     save_items(store, items)
     return key
+
+
+# ---- 12-10: the order you arranged them in, and which are pinned to the top -------------------
+ORDER = "favs_order"       # {"pinned": [key, ...], "rest": [key, ...]}, top first
+
+
+def load_order(store) -> dict[str, list[str]]:
+    try:
+        raw = json.loads(store.get_meta(ORDER) or "{}")
+    except ValueError:
+        raw = {}
+    out = {}
+    for k in ("pinned", "rest"):
+        v = raw.get(k) if isinstance(raw, dict) else None
+        out[k] = [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
+    return out
+
+
+def save_order(store, pinned, rest) -> dict[str, list[str]]:
+    """Keys top first. A key in both lists counts as pinned; repeats and junk are dropped."""
+    def clean(v, skip=()):
+        seen, out = set(skip), []
+        for x in v if isinstance(v, list) else []:
+            if isinstance(x, str) and 0 < len(x) <= 600 and x not in seen:
+                seen.add(x)
+                out.append(x)
+        return out[:5000]
+    p = clean(pinned)
+    order = {"pinned": p, "rest": clean(rest, p)}
+    store.set_meta(ORDER, json.dumps(order, ensure_ascii=False))
+    return order

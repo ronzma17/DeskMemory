@@ -2135,7 +2135,7 @@ class Api:
             out.append({"id": i, "title": t, "updated": u, "n": len(turns),
                         "busy": any(y.get("pending") for y in turns),       # still answering
                         "pinned": i in pins})
-        # 12-09: pinned chats first, in the order they were pinned (the newest pin on top)
+        # 12-09: pinned chats first, newest pin on top unless rearranged (12-10: dragging sets the order)
         out.sort(key=lambda c: (not c["pinned"], -pins.index(c["id"]) if c["pinned"] else -(c["updated"] or 0)))
         return {"chats": out}
 
@@ -2146,6 +2146,15 @@ class Api:
             if on:
                 pins.append(cid)
             self.store.set_meta("pinned_chats", json.dumps(pins[-50:]))
+        return self.chat_list()
+
+    def chat_pins_order(self, body: dict) -> dict:
+        """12-10: the pinned chats in the order the user dragged them into (top first)."""
+        ids = [str(x)[:40] for x in body.get("ids") or [] if isinstance(x, str)]
+        with self.store.lock:
+            pins = json.loads(self.store.get_meta("pinned_chats") or "[]")
+            new = [i for i in ids if i in pins] + [p for p in reversed(pins) if p not in ids]
+            self.store.set_meta("pinned_chats", json.dumps(list(reversed(new))[-50:]))
         return self.chat_list()
 
     def chat_get(self, chat: str) -> dict | None:
@@ -2339,7 +2348,7 @@ class Api:
         with self.store.lock:
             f = favs.load(self.store)
             if not f:
-                return {"favs": [], "items": self._fav_items()}
+                return {"favs": [], "items": self._fav_items(), "order": self._fav_order()}
             marks = ",".join("?" * len(f))
             rows = self.store.conn.execute(
                 f"SELECT id, ts, app, window_title, image_path FROM captures WHERE id IN ({marks})",
@@ -2352,7 +2361,19 @@ class Api:
         items = [{"id": cid, "ts": ts, "app": app, "title": title, "image": bool(img),
                   "at": f[cid].get("at"), "note": (nts.get(f"shot:{cid}") or {}).get("text", "")} for cid, ts, app, title, img in rows]
         items.sort(key=lambda x: -(x["at"] or 0))
-        return {"favs": items, "items": self._fav_items()}
+        return {"favs": items, "items": self._fav_items(), "order": self._fav_order()}
+
+    def _fav_order(self) -> dict:
+        from . import favs
+        with self.store.lock:
+            return favs.load_order(self.store)
+
+    def favs_order(self, body: dict) -> dict:
+        """12-10: the order the user arranged favorites in: the pinned section, then the rest."""
+        from . import favs
+        with self.store.lock:
+            favs.save_order(self.store, body.get("pinned"), body.get("rest"))
+        return self.favs_list()
 
     def _fav_items(self) -> list[dict]:
         """12-10: starred timeline stretches and files. A stretch whose screenshots were all
@@ -2702,6 +2723,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.notes_set(body))
                 if url.path == "/api/welcome/claim":
                     return self._json(api.welcome_claim())
+                if url.path == "/api/favs/order":
+                    return self._json(api.favs_order(body))
                 if url.path == "/api/favs/item":
                     return self._json(api.favs_item(body))
                 if url.path == "/api/favs":
@@ -2714,6 +2737,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.delete_ticket(body))
                 if url.path == "/api/chats/rename":
                     return self._json(api.chat_rename(body))
+                if url.path == "/api/chats/pins":
+                    return self._json(api.chat_pins_order(body))
                 if url.path == "/api/chats/pin":
                     return self._json(api.chat_pin(body))
                 if url.path == "/api/export":

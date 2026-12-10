@@ -459,3 +459,29 @@ def test_guest_gift_only_on_new_installs(data):
         api.store.set_meta("acct:ever", "1")                    # signed in once (then signed out)
     assert not api.gift_fresh(now=first + 3600)
     assert api.me()["gift_fresh"] is False
+
+
+def test_pinned_chats_can_be_rearranged(data):
+    """12-10: drag pinned chats into any order; the others stay newest first."""
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    with api.store.lock, api.store.conn:
+        for i, u in (("a", 1.0), ("b", 2.0), ("c", 3.0), ("d", 4.0)):
+            api.store.conn.execute("INSERT INTO chats VALUES (?, ?, ?, ?, '[]')", (i, i, u, u))
+    for i in ("a", "b", "c"):
+        api.chat_pin({"id": i})
+    r = api.chat_pins_order({"ids": ["a", "c", "b"]})
+    assert [(c["id"], c["pinned"]) for c in r["chats"]] == [("a", True), ("c", True), ("b", True), ("d", False)]
+    r = api.chat_pins_order({"ids": ["b", "zzz"]})                  # unknown ids ignored, the rest keep their order
+    assert [c["id"] for c in r["chats"]] == ["b", "a", "c", "d"]
+
+
+def test_favorites_order_and_pins(data):
+    """12-10: favorites keep the order the user set: a pinned section, then the rest."""
+    tmp_path, (a, b, c) = data
+    api = api_of(tmp_path)
+    for i in (a, b, c):
+        api.favs_set({"id": i, "on": True})
+    assert api.favs_list()["order"] == {"pinned": [], "rest": []}
+    r = api.favs_order({"pinned": [f"shot:{c}"], "rest": [f"shot:{a}", f"shot:{c}", f"shot:{b}", f"shot:{a}", 5]})
+    assert r["order"] == {"pinned": [f"shot:{c}"], "rest": [f"shot:{a}", f"shot:{b}"]}   # pinned wins, repeats and junk dropped
