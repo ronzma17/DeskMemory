@@ -136,6 +136,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     if not (cfg.data_dir / "key.recovery").exists():
         print("No recovery code yet: without it a new PC can't open your data."
               " Run: python -m deskmemory recovery")
+    retention.default_on(store)       # 12-10: new installs: on, weekly
     if store.get_meta(retention.CONFIRMED) != "1":
         print("Automatic clean-up is off (turn it on in Settings > Storage, or run"
               " `python -m deskmemory cleanup` once).")

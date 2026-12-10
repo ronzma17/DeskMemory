@@ -143,7 +143,7 @@ def test_shortcuts_and_storage(data):
     st = api.storage()
     assert st["bytes"] > 0 and st["tidy"] is False and st["keep_shots"] == 7
     r = api.storage_auto({"on": True})
-    assert r["tidy"] is True and r["tidy_next"] > __import__("time").time() + 13 * 86400
+    assert r["tidy"] is True and r["tidy_next"] > __import__("time").time() + 6 * 86400   # 12-10: weekly by default
     from deskmemory import retention
     assert not retention.auto_due(api.store)                       # first one two weeks from now
     assert retention.auto_due(api.store, now=__import__("time").time() + 15 * 86400)
@@ -232,3 +232,18 @@ def test_view_as_admins_only(data):
     assert not api.set_preview({"state": "off"})["preview"]
     with pytest.raises(ValueError):
         api.set_preview({"state": "nope"})
+
+
+def test_cleanup_on_by_default_for_new_installs_only(tmp_path, data):
+    """12-10: a brand-new install starts with weekly automatic clean-up; one with data from before stays off."""
+    from deskmemory import retention
+    (tmp_path / "new").mkdir()
+    fresh = api_of(tmp_path / "new")
+    S = fresh.storage()
+    assert S["tidy"] and S["every"] == 7
+    assert not retention.auto_due(fresh.store)                  # the first one is a week away
+    old_dir, _ = data                                           # already has screenshots, never chose
+    old = api_of(old_dir)
+    assert not old.storage()["tidy"]
+    old.storage_auto({"on": False}); old.storage_auto({"on": True})
+    assert old.storage()["tidy"]                                # the user's choice sticks

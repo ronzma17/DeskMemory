@@ -213,7 +213,8 @@ def _preview_me(state: str, base: dict) -> dict:
     }
     if state == "guest":                       # signed out: only what the page needs to draw that
         return {"login": base.get("login"), "ai_enabled": base.get("ai_enabled"), "has_token": False,
-                "signed_in": False, "own_key": False, "ai": False, "models": [{"id": "auto"}], "preview": "guest"}
+                "signed_in": False, "own_key": False, "ai": False, "models": [{"id": "auto"}], "preview": "guest",
+                "gift_fresh": True}                    # previewing a brand-new install
     if state not in states:
         return base
     return {**base, "signed_in": True, "user": base.get("user") or "preview@deskmemory.app",
@@ -238,6 +239,9 @@ class Api:
         self._me: tuple[float, dict] | None = None      # (when, /v1/me answer): 60 s cache
         self._cloud: dict = {}                          # 12-09: turning on cloud backup, step by step
         self._restore: dict = {}                        # 12-09: Settings > Backup & restore, step by step
+        from . import retention
+        with self.store.lock:
+            retention.default_on(self.store)            # 12-10: new installs start with weekly clean-up on
         try:
             from .restore import take_done
             done = take_done(data_dir)                  # just restored (swapped at start-up): say so once
@@ -431,9 +435,30 @@ class Api:
         with self.store.lock:
             return self.store.get_meta("dev:preview") or ""
 
+    GIFT_FRESH_DAYS = 7   # a computer counts as newly installed for this long after its first screenshot
+
+    def gift_fresh(self, now: float | None = None) -> bool:
+        """12-10: the "sign in to claim your gift" invitation is for new installs only.
+
+        Shown while this computer has never had anyone signed in and DeskMemory was
+        installed recently (first screenshot under GIFT_FRESH_DAYS ago). Once anyone
+        signs in, it never comes back, even after signing out, so a returning user
+        isn't promised a gift their account can't get."""
+        now = time.time() if now is None else now
+        with self.store.lock:
+            if self.store.get_meta("acct:ever") == "1":
+                return False
+            (first,) = self.store.conn.execute("SELECT MIN(ts) FROM captures").fetchone()
+        return first is None or now - first < self.GIFT_FRESH_DAYS * 86400
+
     def me(self) -> dict:
         p = self._preview()
         real = self._me_real()
+        if real.get("signed_in") or real.get("has_token"):
+            with self.store.lock:
+                if self.store.get_meta("acct:ever") != "1":
+                    self.store.set_meta("acct:ever", "1")    # someone signed in here: no more guest gift
+        real["gift_fresh"] = self.gift_fresh()
         out = _preview_me(p, real) if p else dict(real)
         with self.store.lock:
             out["can_preview"] = self.store.get_meta("dev:admin") == "1"
