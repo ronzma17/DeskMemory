@@ -211,3 +211,14 @@ def test_todo_ways_back(data):
     api.update_loop({"day": DAY, "id": item["id"], "action": "delete"})
     r = api.update_loop({"day": DAY, "id": "", "action": "unignore", "text": "Send the revised quote"})
     assert [o["text"] for o in r["open"]] == ["Send the revised quote"] and r["ignored"] == []
+
+
+def test_save_a_screenshot_as_a_picture(data, monkeypatch, tmp_path_factory):
+    tmp_path, (a, b, c) = data
+    api = api_of(tmp_path)
+    home = tmp_path_factory.mktemp("home")
+    (home / "Downloads").mkdir()
+    monkeypatch.setattr("pathlib.Path.home", lambda: home)
+    r = api.save_capture({"id": a})
+    assert r["path"].endswith(".jpg") and (home / "Downloads").joinpath(r["path"].split("/")[-1]).read_bytes()[:2] == b"\xff\xd8"
+    assert api.save_capture({"id": a})["path"] != r["path"]          # a second copy gets its own name

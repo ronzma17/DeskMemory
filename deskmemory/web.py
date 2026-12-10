@@ -1447,6 +1447,30 @@ class Api:
         data = path.read_bytes()
         return decrypt_bytes(self.store.key, data) if path.suffix == ".enc" else data
 
+    def save_capture(self, body: dict) -> dict:
+        """Right-click > Save as picture (12-09): a normal .jpg in Downloads (decrypted: the
+        user asked for a copy to share), then shown in File Explorer."""
+        import re
+        cid = int(body.get("id"))
+        data = self.image(cid)
+        if data is None:
+            return {"error": "no_picture"}
+        c = self.capture(cid) or {}
+        app_name = re.sub(r"\.exe$", "", str(c.get("app") or ""), flags=re.I)
+        name = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", f"DeskMemory {datetime.fromtimestamp(c.get('ts') or time.time()):%Y-%m-%d %H%M} {app_name}")
+        folder = Path.home() / "Downloads"
+        if not folder.is_dir():
+            folder = Path(self.data_dir) / "exports"
+            folder.mkdir(parents=True, exist_ok=True)
+        path, n = folder / f"{' '.join(name.split())}.jpg", 2
+        while path.exists():
+            path, n = folder / f"{' '.join(name.split())} ({n}).jpg", n + 1
+        path.write_bytes(data)
+        if sys.platform == "win32":
+            import subprocess
+            subprocess.Popen(["explorer", "/select,", str(path)])
+        return {"path": str(path)}
+
     def gallery(self, d: str) -> dict:
         """Every screenshot of a day that still has its picture (newest first), for the
         Gallery page; plus which days have pictures at all (for its calendar)."""
@@ -2197,6 +2221,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.restore_cancel())
                 if url.path == "/api/restore/apply":
                     return self._json(api.restore_apply())
+                if url.path == "/api/capture/save":
+                    return self._json(api.save_capture(body))
                 if url.path == "/api/files/open":
                     return self._json(api.file_open(body))
                 if url.path == "/api/favs":
