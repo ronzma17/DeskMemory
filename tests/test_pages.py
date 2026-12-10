@@ -445,3 +445,17 @@ def test_welcome_gift_minutes_and_claim(data, monkeypatch):
     sent = []
     monkeypatch.setattr(api, "_relay_post", lambda path, body: (sent.append(path), {"claimed": True, "days": 14})[1])
     assert api.welcome_claim()["claimed"] and sent == ["/v1/welcome/claim"]
+
+
+def test_guest_gift_only_on_new_installs(data):
+    """12-10: the sign-in gift invitation shows on a new install until someone signs in, then never again."""
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    with api.store.lock:
+        (first,) = api.store.conn.execute("SELECT MIN(ts) FROM captures").fetchone()
+    assert api.gift_fresh(now=first + 3600)                     # installed an hour ago
+    assert not api.gift_fresh(now=first + 30 * 86400)           # been using it for a month
+    with api.store.lock:
+        api.store.set_meta("acct:ever", "1")                    # signed in once (then signed out)
+    assert not api.gift_fresh(now=first + 3600)
+    assert api.me()["gift_fresh"] is False
