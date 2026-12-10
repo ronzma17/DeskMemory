@@ -362,6 +362,11 @@ class Bridge:
     def pick_folder(self) -> list:
         return self._dialog("FOLDER")
 
+    def pick_backup(self) -> list:
+        """A DeskMemory backup file (12-09: Settings > Backup & restore)."""
+        return self._dialog("OPEN", allow_multiple=False,
+                            file_types=("DeskMemory backups (*.smbak)", "All files (*.*)"))
+
     def show_problems(self) -> None:
         """Admins only (the page checks): problems in a window of their own, not in the app."""
         import webview

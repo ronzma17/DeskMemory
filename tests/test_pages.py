@@ -152,3 +152,47 @@ def test_back_up_to_a_folder_instead(data, tmp_path_factory):
     assert r["ok"] and r["bytes"] > 0 and r["path"].startswith(str(out))
     import zipfile
     assert zipfile.is_zipfile(r["path"])
+
+
+def test_restore_from_settings_swaps_at_next_start(data, tmp_path_factory, monkeypatch):
+    """12-09: a backup file is unpacked NEXT TO the live memory; the next start swaps it in
+    and keeps the old one; this PC's sign-in comes along."""
+    import time as _t
+    from deskmemory import backup, restore
+    from deskmemory.store import Store
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    # a backup of ANOTHER memory, with a recovery code
+    other = tmp_path_factory.mktemp("other")
+    from deskmemory.crypto import load_key
+    load_key(other)
+    st = Store(other / "screenmemory.db")
+    st.add(ts=1.0, image_path="", dhash="0", app="a", window_title="t", size=(1, 1), text="Quote from the old laptop")
+    code = backup.new_code()
+    backup.save_recovery(other, st.key, code)
+    out = tmp_path_factory.mktemp("usb") / "b.smbak"
+    backup.export_all(other, other / "screenmemory.db", st.key, out)
+    st.close()
+    (tmp_path / "ai_relay_token.dpapi").write_bytes(b"this PC's sign-in")
+    api.restore_start({"file": str(out), "code": "wrong-code"})
+    for _ in range(100):
+        if not api.restore_state()["busy"]:
+            break
+        _t.sleep(0.05)
+    assert api.restore_state()["error"] == "bad_code" and not restore.pending_dir(tmp_path).exists()
+    api.restore_start({"file": str(out), "code": code})
+    for _ in range(100):
+        if not api.restore_state()["busy"]:
+            break
+        _t.sleep(0.05)
+    assert api.restore_state()["ready"]["from"] == "b.smbak"
+    api.store.close()
+    line = restore.apply_pending(tmp_path)                     # what the next start does
+    assert line and "restored b.smbak" in line
+    new = Store(tmp_path / "screenmemory.db")
+    assert new.search("Quote from the old laptop")
+    new.close()
+    assert (tmp_path / "ai_relay_token.dpapi").read_bytes() == b"this PC's sign-in"
+    kept = [p for p in tmp_path.parent.iterdir() if p.name.startswith(tmp_path.name + ".before-restore-")]
+    assert kept and (kept[0] / "screenmemory.db").exists()       # the old memory is kept, not deleted
+    assert restore.take_done(tmp_path)["from"] == "b.smbak" and restore.take_done(tmp_path) is None

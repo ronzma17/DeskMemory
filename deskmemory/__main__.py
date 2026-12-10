@@ -138,6 +138,10 @@ def main(argv: list[str] | None = None) -> int:
     if moved:
         print(moved)
     cfg = Config()
+    from .restore import apply_pending
+    swapped = apply_pending(cfg.data_dir)      # 12-09: a restore prepared in Settings, before anything opens the database
+    if swapped:
+        print(swapped)
 
     if args.cmd == "login":
         return 0 if google_login(cfg, args.url) else 1

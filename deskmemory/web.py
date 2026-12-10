@@ -179,6 +179,11 @@ PREVIEW_HELP = {
 VIEW_AS = ("off", "guest", "free", "welcome", "pro", "pro86", "out", "credits", "cancel", "max")
 
 
+def zipfile_error():
+    import zipfile
+    return zipfile.BadZipFile
+
+
 def _preview_me(state: str, base: dict) -> dict:
     now = time.time()
     month = datetime.now().replace(day=1)
@@ -226,6 +231,14 @@ class Api:
         self.problems = collections.deque(maxlen=200)
         self._me: tuple[float, dict] | None = None      # (when, /v1/me answer): 60 s cache
         self._cloud: dict = {}                          # 12-09: turning on cloud backup, step by step
+        self._restore: dict = {}                        # 12-09: Settings > Backup & restore, step by step
+        try:
+            from .restore import take_done
+            done = take_done(data_dir)                  # just restored (swapped at start-up): say so once
+            if done is not None:
+                self._restored_note = done
+        except Exception:
+            pass
         self.login_state = {"running": False, "error": ""}
 
     # ---- account and settings (12-03) -------------------------------------------------------
@@ -523,7 +536,10 @@ class Api:
             estimate = int(st.get("shots_key", 0) + st.get("data", 0))   # key screenshots + text only
         except Exception:
             estimate = None
+        with self.store.lock:
+            dev, dev_name = cloud.device(self.store)
         return {"on": s.cloud_mode == "convenient", "last": float(last) if last else None,
+                "device": dev, "device_name": dev_name,
                 "full": bool(full) and (not last or float(full) > float(last)),
                 "last_bytes": int(size) if size else None, "estimate": estimate,
                 "busy": bool(self._cloud.get("running")), "step": self._cloud.get("step"),
@@ -601,6 +617,180 @@ class Api:
                 with self.store.lock:
                     self.store.set_meta(cloud.FULL_AT, str(time.time()))
             return {"error": why}
+
+    def cloud_rename(self, body: dict) -> dict:
+        """This computer's name (shown when restoring: "Work PC", "Home PC")."""
+        from . import ask, cloud
+        name = " ".join(str(body.get("name", "")).split())[:60]
+        if not name:
+            raise ValueError("name")
+        with self.store.lock:
+            dev, _ = cloud.device(self.store)
+            self.store.set_meta(cloud.DEVICE_NAME, name)
+        s = self._settings()
+        token = ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE)
+        if s.cloud_mode == "convenient" and token:
+            try:
+                cloud.relay_call(s.ai_relay_url, token, "POST", {"device": dev, "name": name}, path="/v1/devices/rename")
+            except cloud.CloudError:
+                pass                                            # the next backup tells Drive the new name anyway
+        return self.cloud_status()
+
+    def cloud_off(self) -> dict:
+        """Cloud backup off for THIS computer: the server forgets its key and its backups
+        are removed from Drive (nobody could open them anymore). Other computers keep theirs."""
+        from . import ask, cloud, drive
+        from .privacy import save_settings
+        s = self._settings()
+        token = ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE)
+        with self.store.lock:
+            dev, _ = cloud.device(self.store)
+        if token and s.ai_relay_url:
+            cloud.delete_key(s.ai_relay_url, token, dev)
+        removed = 0
+        try:
+            t = cloud.drive_token(self.data_dir, s)
+            for f in drive.list_backups(t):
+                if drive.device_of(f) == dev:
+                    drive.delete(t, f["id"])
+                    removed += 1
+        except (cloud.CloudError, drive.DriveError):
+            pass
+        s.cloud_mode = "off"
+        save_settings(self.data_dir, s)
+        return {**self.cloud_status(), "removed": removed}
+
+    # ---- restore (12-09): Settings > Backup & restore ----------------------------------------
+    def restore_list(self) -> dict:
+        """The computers on this account with a backup in Drive (or: connect Google first)."""
+        from . import ask, cloud, drive
+        s = self._settings()
+        token = ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE)
+        if not token or not s.ai_relay_url:
+            return {"error": "signin"}
+        with self.store.lock:
+            dev, _ = cloud.device(self.store)
+        try:
+            t = cloud.drive_token(self.data_dir, s)
+        except cloud.CloudError:
+            return {"need_google": True, "this": dev}
+        try:
+            comps = cloud.computers(t, s.ai_relay_url, token)
+        except (cloud.CloudError, drive.DriveError) as e:
+            return {"error": self._cloud_why(e)}
+        return {"computers": comps, "this": dev}
+
+    def restore_google(self) -> dict:
+        """Let DeskMemory see its backup folder in Drive (Google asks, in the browser)."""
+        import threading
+        if self._restore.get("running"):
+            return self.restore_state()
+        self._restore = {"running": True, "step": "google", "error": None, "ready": None}
+
+        def work() -> None:
+            from . import cloud, login
+            st = self._restore
+            try:
+                s = self._settings()
+                if not s.google_client_id:
+                    cfg = login._json(f"{s.ai_relay_url.rstrip('/')}/v1/config")
+                    s.google_client_id, s.google_client_secret = cfg.get("google_client_id", ""), cfg.get("google_client_secret", "")
+                    from .privacy import save_settings
+                    save_settings(self.data_dir, s)
+                cloud.save_google(self.data_dir, login.drive_consent(s.google_client_id, s.google_client_secret))
+                st["step"] = "listed"
+            except Exception as e:                          # noqa: BLE001
+                st["error"] = self._cloud_why(e)
+            finally:
+                st["running"] = False
+        threading.Thread(target=work, name="restore-google", daemon=True).start()
+        return self.restore_state()
+
+    def restore_start(self, body: dict) -> dict:
+        """Unpack a backup NEXT TO the live memory (data folder + ".restore"); the swap
+        happens at the next start. From a computer's cloud backup, or from a backup file."""
+        import threading
+        from . import restore
+        if self._restore.get("running"):
+            return self.restore_state()
+        device, path, code = body.get("device"), body.get("file"), str(body.get("code", "")).strip()
+        if not device and not path:
+            raise ValueError("device or file")
+        self._restore = {"running": True, "step": "download" if device else "unpack", "error": None, "ready": None}
+
+        def work() -> None:
+            from . import ask, backup, cloud, drive
+            from .privacy import load_settings, save_settings
+            st = self._restore
+            target = restore.start_fresh(self.data_dir)
+            try:
+                s = self._settings()
+                token = ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE)
+                if device:
+                    r = cloud.restore(target, token, s.ai_relay_url, s, device=str(device),
+                                      drive_tok=cloud.drive_token(self.data_dir, s))
+                    label = str(body.get("name") or device)
+                else:
+                    src = Path(str(path))
+                    if not src.is_file():
+                        raise FileNotFoundError("file")
+                    if code:
+                        r = backup.import_all(src, target, code)
+                    else:                                   # a cloud-style file: try this account's computer keys
+                        r = None
+                        for dev in ([d["id"] for d in cloud.server_devices(s.ai_relay_url, token)] if token else []):
+                            try:
+                                key = cloud.get_key(s.ai_relay_url, token, None if dev == "main" else dev)
+                                r = backup.import_all(src, target, master=key)
+                                break
+                            except (ValueError, cloud.CloudError):
+                                continue
+                        if r is None:
+                            raise PermissionError("need_code")
+                    label = src.name
+                # this PC stays signed in and keeps its connection settings
+                got = load_settings(target)
+                for k in ("ai_provider", "ai_relay_url", "ai_model", "google_client_id", "google_client_secret",
+                          "ui_lang", "theme", "font_size"):
+                    setattr(got, k, getattr(s, k))
+                save_settings(target, got)
+                restore.finish_prepare(self.data_dir, target, {"from": label, "screenshots": r.get("screenshots", 0)})
+                st["ready"] = {"from": label, "screenshots": r.get("screenshots", 0)}
+            except Exception as e:                          # noqa: BLE001 (said on the page)
+                restore.cancel(self.data_dir)
+                msg = str(e)
+                st["error"] = ("need_code" if "need_code" in msg else "bad_code" if isinstance(e, ValueError) and code
+                               else "bad_file" if isinstance(e, (ValueError, FileNotFoundError, zipfile_error())) or "not a DeskMemory" in msg
+                               else self._cloud_why(e))
+                print(f"[restore] {e}")
+            finally:
+                st["running"] = False
+        threading.Thread(target=work, name="restore", daemon=True).start()
+        return self.restore_state()
+
+    def restore_state(self) -> dict:
+        from . import restore
+        ready = restore.is_ready(self.data_dir)
+        st = self._restore
+        return {"busy": bool(st.get("running")), "step": st.get("step"), "error": st.get("error"),
+                "ready": ready and {"from": ready.get("from"), "screenshots": ready.get("screenshots", 0)}}
+
+    def restore_cancel(self) -> dict:
+        from . import restore
+        restore.cancel(self.data_dir)
+        self._restore = {}
+        return self.restore_state()
+
+    def restore_apply(self) -> dict:
+        """Restart DeskMemory; the prepared restore is swapped in as it starts."""
+        from . import restore
+        if not restore.is_ready(self.data_dir):
+            return {"error": "not_ready"}
+        restore.relaunch()
+        quit_app = getattr(self.recorder, "quit", None) if self.recorder else None
+        import threading
+        threading.Timer(0.6, quit_app or (lambda: os._exit(0))).start()
+        return {"ok": True}
 
     def cloud_folder(self, body: dict) -> dict:
         """Drive is full: back up to a folder on this PC this time (the user picked it)."""
@@ -1392,7 +1582,7 @@ class Api:
     # A prompt you answered (any button) is kept as read: no red dot. One you never answered
     # (you closed the window on it, or a corner notice faded by itself) stays unread: the red
     # dot is how you hear about it, instead of being asked again and again.
-    NOTICE_KINDS = ("signin", "boot", "whatsnew", "update", "folder", "trial", "lowdisk", "drivefull")
+    NOTICE_KINDS = ("signin", "boot", "whatsnew", "update", "folder", "trial", "lowdisk", "drivefull", "restored")
     NOTICE_KEEP = 50
 
     def _notices_raw(self) -> list:
@@ -1403,6 +1593,11 @@ class Api:
         return [x for x in items if isinstance(x, dict) and x.get("kind") in self.NOTICE_KINDS]
 
     def notices(self) -> dict:
+        note = getattr(self, "_restored_note", None)
+        if note is not None:                                    # once, after a restore swapped in (12-09)
+            self._restored_note = None
+            return self.notice_op({"op": "add", "kind": "restored",
+                                   "args": [note.get("from", ""), note.get("old", "")[-40:]]})
         with self.store.lock:
             items = self._notices_raw()
         return {"items": items[::-1], "unread": sum(1 for x in items if not x.get("read"))}
@@ -1989,6 +2184,18 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.cloud_now())
                 if url.path == "/api/cloud/folder":
                     return self._json(api.cloud_folder(body))
+                if url.path == "/api/cloud/rename":
+                    return self._json(api.cloud_rename(body))
+                if url.path == "/api/cloud/off":
+                    return self._json(api.cloud_off())
+                if url.path == "/api/restore/google":
+                    return self._json(api.restore_google())
+                if url.path == "/api/restore/start":
+                    return self._json(api.restore_start(body))
+                if url.path == "/api/restore/cancel":
+                    return self._json(api.restore_cancel())
+                if url.path == "/api/restore/apply":
+                    return self._json(api.restore_apply())
                 if url.path == "/api/files/open":
                     return self._json(api.file_open(body))
                 if url.path == "/api/favs":
@@ -2147,6 +2354,10 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.favs_list())
                 if url.path == "/api/cloud":
                     return self._json(api.cloud_status())
+                if url.path == "/api/restore/list":
+                    return self._json(api.restore_list())
+                if url.path == "/api/restore/state":
+                    return self._json(api.restore_state())
                 if url.path == "/api/crashes":
                     return self._json(api.crashes())
                 if url.path == "/api/billing":
