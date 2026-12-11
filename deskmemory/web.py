@@ -575,8 +575,36 @@ class Api:
             secs += min(max(0.0, now - prev), self.WELCOME_GAP)
         return {"minutes": round(secs / 60, 3), "seconds": int(secs)}
 
+    def pc_id(self) -> str:
+        """12-11: one id for this computer that a new data folder or another e-mail doesn't
+        change (Windows' MachineGuid; else /etc/machine-id; else the app's own device id).
+        Only a hash leaves the PC: the server keeps one welcome gift per computer."""
+        import hashlib
+        raw = ""
+        if sys.platform == "win32":
+            try:
+                import winreg
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography", 0,
+                                    winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as k:
+                    raw = str(winreg.QueryValueEx(k, "MachineGuid")[0])
+            except OSError:
+                raw = ""
+        else:
+            for f in ("/etc/machine-id", "/var/lib/dbus/machine-id"):
+                try:
+                    raw = Path(f).read_text().strip()
+                except OSError:
+                    continue
+                if raw:
+                    break
+        if not raw:
+            from . import cloud
+            with self.store.lock:
+                raw = "dev:" + cloud.device(self.store)[0]
+        return hashlib.sha256(("deskmemory-pc:" + raw).encode()).hexdigest()
+
     def welcome_claim(self) -> dict:
-        r = self._relay_post("/v1/welcome/claim", {})
+        r = self._relay_post("/v1/welcome/claim", {"pc": self.pc_id()})
         self._me = None                               # the plan just changed
         return r if isinstance(r, dict) else {"claimed": False}
 

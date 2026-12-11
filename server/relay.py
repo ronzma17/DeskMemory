@@ -346,7 +346,8 @@ class Usage:
 
     def count_accounts(self) -> int:
         return self.db.execute("SELECT COUNT(*) FROM accounts WHERE user NOT LIKE 'code:%'"
-                               " AND user NOT LIKE 'gone:%' AND user NOT LIKE 'stripe:%'").fetchone()[0]
+                               " AND user NOT LIKE 'gone:%' AND user NOT LIKE 'stripe:%'"
+                               " AND user NOT LIKE 'welcome-pc:%'").fetchone()[0]
 
     def delete_user(self, user: str) -> None:
         """Delete account (12-09): everything we keep about this user."""
@@ -1341,12 +1342,40 @@ def _welcome_info(acct: dict, plan: dict) -> dict:
             "after_min": welcome_after(), "created": acct.get("created")}
 
 
+def welcome_per_ip_day() -> int:
+    """12-11: at most this many welcome gifts a day from one network address
+    (RELAY_WELCOME_PER_IP_DAY, default 3; 0 = no limit): a farm of fresh accounts made from
+    one place (virtual machines, scripts) stops there, a family or an office is fine."""
+    try:
+        return int(env("RELAY_WELCOME_PER_IP_DAY", "3"))
+    except ValueError:
+        return 3
+
+
+def client_ip(request: Request) -> str:
+    # Cloud Run puts the caller's address LAST in X-Forwarded-For; anything before it is
+    # whatever the caller sent, so it can't be trusted
+    fwd = [x.strip() for x in (request.headers.get("x-forwarded-for") or "").split(",") if x.strip()]
+    return fwd[-1] if fwd else (request.client.host if request.client else "?")
+
+
+def _hashed(kind: str, value: str) -> str:
+    return f"{kind}:" + hashlib.sha256(value.strip().lower().encode()).hexdigest()
+
+
 @app.post("/v1/welcome/claim")
-def welcome_claim(authorization: str | None = Header(None)):
+async def welcome_claim(request: Request, authorization: str | None = Header(None)):
     """12-10: the app says "10 minutes used" (it may have recorded before you signed up): the
     welcome gift starts now. Once per address (a deleted account's address gets none), never on
-    top of a paid plan. Claiming at once is what sign-up used to give, so nothing to abuse."""
+    top of a paid plan.
+    12-11: and once per computer (the app sends a hash of the PC's id: a new e-mail on the same
+    PC gets none), at most RELAY_WELCOME_PER_IP_DAY a day from one network. Only hashes are kept."""
     user = user_of(authorization)
+    try:
+        body = json.loads(await request.body() or b"{}")
+    except ValueError:
+        body = {}
+    pc = str(body.get("pc") or "")[:128] if isinstance(body, dict) else ""
     u = get_usage()
     acct = account(user)
     now = time.time()
@@ -1356,8 +1385,19 @@ def welcome_claim(authorization: str | None = Header(None)):
         acct["welcome_pending"] = False
         u.set_account(user, acct)
         return {"claimed": False, "why": "has_plan"}
+    pc_key = _hashed("welcome-pc", pc) if pc else ""
+    if pc_key and u.get_account(pc_key):
+        acct["welcome_pending"] = False              # this computer had its gift: for good
+        u.set_account(user, acct)
+        return {"claimed": False, "why": "pc_used"}
+    ip_key, day = _hashed("welcome-ip", client_ip(request)), period_key("day")
+    if welcome_per_ip_day() and u.used(ip_key, day) >= welcome_per_ip_day():
+        return {"claimed": False, "why": "busy"}     # still pending: another day, it goes through
     acct.update(plan="welcome", why="welcome", until=now + welcome_days() * 86400, welcome_pending=False, welcomed_at=now)
     u.set_account(user, acct)
+    if pc_key:
+        u.set_account(pc_key, {"at": now})
+    u.charge(ip_key, 1, day)
     w = plans().get("welcome") or {}
     return {"claimed": True, "days": welcome_days(), "points": w.get("points", 0), "until": acct["until"]}
 

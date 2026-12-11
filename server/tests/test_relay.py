@@ -770,3 +770,32 @@ def test_welcome_gift_is_earned_after_ten_minutes(relay, monkeypatch):
     me = c.get("/v1/me", headers=t).json()
     assert me["plan"] == "welcome" and not me["welcome"]["pending"] and me["plan_until"] > real() + 13.9 * 86400
     assert c.post("/v1/welcome/claim", headers=t).json() == {"claimed": False, "why": "not_pending"}
+
+
+def test_welcome_gift_once_per_computer_and_a_few_per_network(relay, monkeypatch):
+    """12-11: a second e-mail on the same computer gets no gift (and stops asking); one network
+    gets RELAY_WELCOME_PER_IP_DAY gifts a day, the next account waits (still pending)."""
+    r, c, _ = relay
+    plans = json.loads(r.env("RELAY_PLANS"))
+    plans["welcome"] = {"points": 500, "per": "gift", "models": plans["pro"]["models"]}
+    monkeypatch.setenv("RELAY_PLANS", json.dumps(plans))
+    monkeypatch.setenv("RELAY_WELCOME_AFTER_MIN", "10")
+    monkeypatch.setenv("RELAY_WELCOME_DAYS", "14")
+    monkeypatch.setenv("RELAY_WELCOME_PER_IP_DAY", "2")
+    a, b = auth(r, "a@x.com"), auth(r, "b@x.com")
+    assert c.post("/v1/welcome/claim", headers=a, json={"pc": "pc-1"}).json()["claimed"]
+    assert c.post("/v1/welcome/claim", headers=b, json={"pc": "pc-1"}).json() == {"claimed": False, "why": "pc_used"}
+    me = c.get("/v1/me", headers=b).json()
+    assert me["plan"] == "free" and not me["welcome"]["pending"]
+    ip = {"X-Forwarded-For": "6.6.6.6, 9.9.9.9"}                 # the last hop is the caller
+    d, e = auth(r, "d@x.com"), auth(r, "e@x.com")
+    assert c.post("/v1/welcome/claim", headers={**d, **ip}, json={"pc": "pc-2"}).json()["claimed"]
+    assert c.post("/v1/welcome/claim", headers={**e, **ip}, json={"pc": "pc-3"}).json()["claimed"]
+    f = auth(r, "f@x.com")
+    assert c.post("/v1/welcome/claim", headers={**f, "X-Forwarded-For": "1.2.3.4, 9.9.9.9"},
+                  json={"pc": "pc-4"}).json() == {"claimed": False, "why": "busy"}
+    assert c.get("/v1/me", headers=f).json()["welcome"]["pending"]
+    assert c.post("/v1/welcome/claim", headers={**f, "X-Forwarded-For": "8.8.8.8"}, json={"pc": "pc-4"}).json()["claimed"]
+    # an old app that sends no pc still works
+    g = auth(r, "g@x.com")
+    assert c.post("/v1/welcome/claim", headers={**g, "X-Forwarded-For": "7.7.7.7"}).json()["claimed"]

@@ -563,8 +563,10 @@ def test_welcome_gift_minutes_and_claim(data, monkeypatch):
     assert api.welcome_progress(now=1430)["seconds"] == 10 + 120 + 30
     assert api.welcome_progress(now=9999)["seconds"] == 10 + 120 + 120   # away: stops growing
     sent = []
-    monkeypatch.setattr(api, "_relay_post", lambda path, body: (sent.append(path), {"claimed": True, "days": 14})[1])
-    assert api.welcome_claim()["claimed"] and sent == ["/v1/welcome/claim"]
+    monkeypatch.setattr(api, "_relay_post", lambda path, body: (sent.append((path, body)), {"claimed": True, "days": 14})[1])
+    assert api.welcome_claim()["claimed"] and [p for p, _ in sent] == ["/v1/welcome/claim"]
+    pc = sent[0][1]["pc"]                    # 12-11: only a hash of the computer's id, the same every time
+    assert len(pc) == 64 and int(pc, 16) >= 0 and api.pc_id() == pc
 
 
 def test_guest_gift_only_on_new_installs(data):
