@@ -77,6 +77,7 @@ def list_backups(token: str) -> list[dict]:
 PROBE = 2 * 1024 * 1024        # 12-10: the first piece goes at full speed, to see what the line can do
 SHARE = 0.5                    # then at most this much of it: a game or a call keeps its room
 MIN_RATE = 256 * 1024          # bytes/s; never slower than this
+LINE = {"rate": 0.0}           # 12-11: the last full-speed piece's bytes/s (Settings suggests from it)
 
 
 class _Paced:
@@ -158,8 +159,11 @@ def upload(token: str, path: Path, name: str, props: dict | None = None, progres
             headers = {"Content-Length": str(len(piece)),
                        "Content-Range": f"bytes {sent}-{end}/{size}" if piece else f"bytes */{size}"}
             t0 = time.monotonic()
-            body = _Paced(piece, rate) if pace and rate and piece else piece
+            paced = bool(pace and rate and piece)
+            body = _Paced(piece, rate) if paced else piece
             r = _call("PUT", session, token, body, headers, timeout=300)
+            if piece and not paced and len(piece) >= PROBE:
+                LINE["rate"] = len(piece) / max(0.05, time.monotonic() - t0)
             if pace and rate is None and piece:
                 rate = max(MIN_RATE, SHARE * len(piece) / max(0.05, time.monotonic() - t0))
             if getattr(r, "code", 200) in (200, 201):

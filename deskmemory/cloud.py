@@ -271,6 +271,31 @@ RESUME_FOR = 5 * 86400             # Google keeps a cut-off upload about a week;
 MAX_BUSY_WAIT = {"game": 12 * 3600,  # games / calls: wait at most this long in all, then go ahead anyway
                  "call": 3 * 3600}   # (a call's microphone can look "in use" for good after a crash)
 HURRY = threading.Event()           # "Upload now" while an automatic one is waiting: stop waiting
+STOP = threading.Event()            # 12-11: cloud backup turned off / signed out: stop the one running
+
+
+class Stopped(RuntimeError):
+    pass
+
+
+def _check_stop() -> None:
+    if STOP.is_set():
+        raise Stopped("cloud backup was turned off")
+
+
+def stop_running(timeout: float = 30) -> bool:
+    """Stop the upload that's running (it never shows up in Drive half-sent) and wait for it to
+    end. False: still running after timeout."""
+    if not _ONE_AT_A_TIME.locked():
+        return True
+    STOP.set()
+    try:
+        end = time.monotonic() + timeout
+        while _ONE_AT_A_TIME.locked() and time.monotonic() < end:
+            time.sleep(0.2)
+        return not _ONE_AT_A_TIME.locked()
+    finally:
+        STOP.clear()
 
 
 def _pending(store, data_dir: Path, now: float) -> dict | None:
@@ -351,7 +376,7 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
 
     def hold_on() -> list:
         waited, t0 = [], time.monotonic()
-        busy.wait_until_free(deadline=until, should_stop=HURRY.is_set,
+        busy.wait_until_free(deadline=until, should_stop=lambda: HURRY.is_set() or STOP.is_set(),
                              on_wait=lambda why: (waited.append(why), progress and progress("busy_" + why, 0, 0)))
         if waited and time.monotonic() - t0 >= TELL_UPLOAD_AFTER and getattr(s, "pace_notes", True):   # 12-10: say so (rarely)
             try:
@@ -362,10 +387,12 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
 
     pace_it = gentle and getattr(s, "upload_half", True)    # Settings > Smooth
     waits = gentle and getattr(s, "wait_games", True)
-    if waits:
-        def wait() -> None:
-            if hold_on() and progress:             # back to the upload bar where it stopped
-                progress("upload", last.get("done", 0), last.get("total", 0))
+
+    def wait() -> None:
+        _check_stop()
+        if waits and hold_on() and progress:       # back to the upload bar where it stopped
+            progress("upload", last.get("done", 0), last.get("total", 0))
+        _check_stop()
     p = _pending(store, data_dir, now) if gentle and not full else None
     if p is None:
         _drop_pending(store, data_dir)
@@ -376,25 +403,29 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
     else:
         if waits:
             hold_on()
+        _check_stop()
         tmp = Path(data_dir) / f"cloud-upload-{secrets.token_hex(4)}.smbak.tmp"   # `deskmemory cloud now` may run beside the app
         name = f"{drive.PREFIX}acct-{datetime.fromtimestamp(now):%Y-%m-%d_%H%M%S}-{secrets.token_hex(3)}.smbak"
         if progress:
             progress("pack", 0, 0)                 # the database snapshot first: no numbers yet
-        pack_progress = _phase(progress, "pack")
-        if waits:                                  # a game / call starting while it packs: packing waits too
-            seen = {"at": 0.0}
-            told = pack_progress
+        told = _phase(progress, "pack")
+        seen = {"at": 0.0}
 
-            def pack_progress(done, total):
-                if time.monotonic() - seen["at"] >= 2:
-                    seen["at"] = time.monotonic()
-                    if hold_on() and progress:
-                        progress("pack", done, total)
-                if told:
-                    told(done, total)
+        def pack_progress(done, total):
+            _check_stop()
+            if waits and time.monotonic() - seen["at"] >= 2:   # a game / call starting while it packs: packing waits too
+                seen["at"] = time.monotonic()
+                if hold_on() and progress:
+                    progress("pack", done, total)
+            if told:
+                told(done, total)
+        from . import jobs
+        if jobs.running() and progress:            # a clean-up / Delete / backup first: then this one
+            progress("wait", 0, 0)
         try:
-            r = export_all(data_dir, db_path, store.key, tmp, with_recovery=False, key_shots_only=not full,
-                           progress=pack_progress)
+            with jobs.heavy("pack"):
+                r = export_all(data_dir, db_path, store.key, tmp, with_recovery=False, key_shots_only=not full,
+                               progress=pack_progress)
         except BaseException:
             tmp.unlink(missing_ok=True)
             raise
@@ -423,6 +454,8 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
         _drop_pending(store, data_dir)
         raise
     _drop_pending(store, data_dir)
+    if drive.LINE["rate"]:
+        store.set_meta(LINE_RATE, str(int(drive.LINE["rate"])))
     if progress:
         progress("tidy", 0, 0)
     store.set_meta(ACCT_SYNCED, name)
@@ -435,6 +468,7 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
     return {"name": name, "bytes": r["bytes"], "screenshots": r["screenshots"], "removed": len(old)}
 
 
+LINE_RATE = "net_up_rate"       # 12-11: bytes/s this PC last uploaded at (Settings suggests from it)
 FULL_AT = "cloud_full_at"       # 12-09: when Google last said the Drive is full
 FULL_WAIT = 86400               # then try again a day later, not every hour
 
@@ -528,6 +562,8 @@ def restore(data_dir: Path, relay_token: str, relay_url: str, s, device: str | N
     dev = drive.device_of(newest)
     key = get_key(relay_url, relay_token, None if dev == "main" else dev)
     tmp = Path(data_dir).parent / f"deskmemory-restore-{int(time.time())}.smbak"
+    from . import jobs
+    jobs.need_room(tmp.parent, 2 * int(newest.get("size") or 0))   # the download, then it unpacked
     try:
         drive.download(token, newest["id"], tmp, progress=_phase(progress, "download"), total=int(newest.get("size") or 0))
         r = import_all(tmp, data_dir, master=key, progress=_phase(progress, "unpack"))

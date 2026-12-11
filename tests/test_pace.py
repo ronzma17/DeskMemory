@@ -110,6 +110,12 @@ def test_recording_pauses_around_the_database_compaction(monkeypatch, tmp_path):
         def compact(self):
             events.append("compact")
 
+        def get_meta(self, k):
+            return None
+
+        def set_meta(self, k, v):
+            pass
+
     class Quiet:
         def __enter__(self):
             events.append("pause")

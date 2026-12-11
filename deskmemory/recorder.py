@@ -19,7 +19,7 @@ from .ocr import LangPlan, MultiOcr
 from .privacy import (apply_mask, is_blank, load_settings, privacy_mask, settings_path,
                       skip_reason)
 from .redact import redact, sensitive_boxes
-from . import backup, busy, cloud, retention, selfscreen
+from . import backup, busy, cloud, jobs, retention, selfscreen
 from .pace import Pace, announce, system_sensors, TELL_AFTER
 from .crypto import write_encrypted
 from .instance import SingleInstance
@@ -29,7 +29,11 @@ from .window import active_window, visible_windows
 
 SLOW_SAY = {"battery": "on battery", "battery_low": "battery low", "fullscreen": "something is full screen",
             "busy": "the computer is busy", "slow": "screenshots take long", "paused": "paused, the computer is busy",
-            "paused_fullscreen": "paused while something is full screen"}
+            "paused_fullscreen": "paused while something is full screen",
+            "paused_disk": "paused, the disk is almost full"}
+DISK_STOP = 1 << 30        # 12-11: less free than 1 GB: no screenshots (Windows itself needs the room)
+DISK_GO = 3 * (1 << 29)    # ... until 1.5 GB is free again
+DISK_CHECK_SEC = 60
 TICK_SEC = 1.0      # how often to look (window switched? time for the next screenshot?)
 VIDEO_BITS = 48     # of 256: a frame this different from the last one, again and again = a video
 VIDEO_RUN = 5       # ... 5 times in a row: take it 3x less often, until you switch windows
@@ -186,34 +190,39 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                          deadline={k: time.monotonic() + v for k, v in UPKEEP_MAX_WAIT.items()})
                 if control.stop.is_set():
                     return
-                st2 = Store(cfg.db_path)
-                try:
-                    if do_keep:
-                        try:
-                            st2.set_meta(retention.LAST_AUTO, str(time.time()))
-                            r = retention.run(st2, cfg.data_dir, s, quiet=_Compacting)
-                            if r["keyframes"] or r["dropped"] or r["captures_deleted"]:
-                                print(f"[keep] {r['keyframes']} key screenshots made,"
-                                      f" {r['dropped']} images and {r['captures_deleted']}"
-                                      " old screenshots removed")
-                        except Exception as e:  # never stop recording because of cleanup
-                            print(f"[keep] cleanup failed, will retry next time: {e}")
-                    if do_backup:
-                        try:
-                            r = backup.auto_backup(st2, cfg.data_dir, cfg.db_path, s)
-                            print(f"[backup] {r['path'].name}: {r['bytes'] / 1e6:,.0f} MB,"
-                                  f" {r['removed']} older removed")
-                        except Exception as e:
-                            print(f"[backup] failed, will retry in an hour: {e}")
-                finally:
-                    st2.close()
+                with jobs.heavy("upkeep"):       # 12-11: after a clean-up / Delete you started
+                    _upkeep(s, do_keep, do_backup)
         finally:
             upkeep_busy.clear()
+
+    def _upkeep(s, do_keep: bool, do_backup: bool) -> None:
+        st2 = Store(cfg.db_path)
+        try:
+            if do_keep:
+                try:
+                    st2.set_meta(retention.LAST_AUTO, str(time.time()))
+                    r = retention.run(st2, cfg.data_dir, s, quiet=_Compacting)
+                    if r["keyframes"] or r["dropped"] or r["captures_deleted"]:
+                        print(f"[keep] {r['keyframes']} key screenshots made,"
+                              f" {r['dropped']} images and {r['captures_deleted']}"
+                              " old screenshots removed")
+                except Exception as e:  # never stop recording because of cleanup
+                    print(f"[keep] cleanup failed, will retry next time: {e}")
+            if do_backup:
+                try:
+                    r = backup.auto_backup(st2, cfg.data_dir, cfg.db_path, s)
+                    print(f"[backup] {r['path'].name}: {r['bytes'] / 1e6:,.0f} MB,"
+                          f" {r['removed']} older removed")
+                except Exception as e:
+                    print(f"[backup] failed, will retry in an hour: {e}")
+        finally:
+            st2.close()
 
     # 12-10: a look every second, a screenshot every N seconds (Settings: 3 / 5 / 10), and one AT
     # ONCE when you switch to another window, so one open for two seconds isn't missed.
     # A window whose picture changes a lot every time (a video) is taken 3x less often.
     last_grab, last_win, video_run = -1e9, None, 0
+    disk_at, disk_low = -1e9, False
     deadline = time.monotonic() + minutes * 60 if minutes else None
     store.pause_end(time.time())  # a pause left open by a crash ends now
     was_paused = False
@@ -244,6 +253,19 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
             every, slow = pacer.every(every)
             if compacting.is_set():
                 slow = "paused"
+            if started - disk_at >= DISK_CHECK_SEC:
+                disk_at = started
+                free = jobs.free_bytes(cfg.data_dir)
+                if free is not None:
+                    low = free < (DISK_GO if disk_low else DISK_STOP)
+                    if low and not disk_low:
+                        try:                     # always said (a day apart at most): it stops recording
+                            jobs.notice(store, "diskfull", [f"{free / 1e9:.1f} GB"], 86400)
+                        except Exception:
+                            pass
+                    disk_low = low
+            if disk_low:
+                slow = "paused_disk"
             if slow != slow_said:
                 print(f"[pace] {SLOW_SAY.get(slow, slow)}" if slow else "[pace] back to normal")
                 slow_said, slow_since, slow_told = slow, started, ""
@@ -264,6 +286,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 switched = False          # the PC needs the room: window switches wait their turn too
             if slow.startswith("paused"):
                 control.status = ("not capturing: something is full screen" if slow == "paused_fullscreen"
+                                  else "not capturing: the disk is almost full" if slow == "paused_disk"
                                   else "not capturing: the computer is busy")
             if slow.startswith("paused") or (not switched and started - last_grab < every):
                 control.stop.wait(max(0.0, TICK_SEC - (time.monotonic() - started)))
@@ -350,6 +373,12 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
             if time.monotonic() >= next_cleanup and not upkeep_busy.is_set():
                 next_cleanup = time.monotonic() + CLEANUP_EVERY_SEC
                 b = pacer.battery_level() if settings.upkeep_battery_wait else None
+                try:
+                    fit = retention.fit_to_disk(store, cfg.data_dir)     # 12-11: short on space: daily
+                    if fit:
+                        print(f"[keep] disk space: clean-up {fit}")
+                except Exception as e:
+                    print(f"[keep] disk check: {e}")
                 do_keep = retention.auto_due(store)
                 do_backup = backup.backup_due(store, settings, time.time())
                 if (do_keep or do_backup) and b is not None and b < UPKEEP_MIN_BATTERY:

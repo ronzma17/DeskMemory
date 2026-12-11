@@ -123,39 +123,56 @@ def export_all(data_dir: Path, db_path: Path, master: bytes, out: Path, *,
     """
     if with_recovery and not has_recovery(data_dir):
         raise RuntimeError("Set up a recovery code first: python -m deskmemory recovery")
-    snap = data_dir / f"export-snapshot-{out.name}.db.tmp"   # 12-10: own name: a local and a cloud backup can overlap
-    snapshot_db(db_path, master, snap)
+    from . import jobs
+    with jobs.heavy("backup"):
+        return _export_all(data_dir, db_path, master, out, with_recovery, key_shots_only, progress)
+
+
+def _export_all(data_dir, db_path, master, out, with_recovery, key_shots_only, progress) -> dict:
+    from . import jobs
+    from .uploads import BIG
     shots = sorted((data_dir / "shots").rglob("*.enc")) if (data_dir / "shots").exists() else []
     if key_shots_only:                # 12-10: pictures you uploaded are kept whole, like key screenshots
         shots = [f for f in shots if ".thumb." in f.name or f.name.startswith("up_")]
-    from .uploads import BIG
     ups = sorted((data_dir / "uploads").glob("*.enc")) if (data_dir / "uploads").exists() else []
     if key_shots_only:                # the cloud copy: files up to 50 MB (bigger ones stay in local backups)
         ups = [f for f in ups if f.stat().st_size <= BIG + 64]
     shots += ups
+    sizes = [f.stat().st_size for f in shots]
+    db_size = Path(db_path).stat().st_size if Path(db_path).exists() else 0
+    # 12-11: the snapshot and the zip both need room; say so before writing anything
+    jobs.need_room(data_dir, db_size)
+    jobs.need_room(out.parent, db_size + sum(sizes) + (db_size if Path(out.parent).resolve().drive == Path(data_dir).resolve().drive else 0))
+    snap = data_dir / f"export-snapshot-{out.name}.db.tmp"   # 12-10: own name: a local and a cloud backup can overlap
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(out.name + ".tmp")
-    sizes = [f.stat().st_size for f in shots]
-    total, done = snap.stat().st_size + sum(sizes), 0
-    if progress:
-        progress(0, total)
-    # ZIP_STORED: no compression. Encrypted data looks random, so it can't shrink anyway.
-    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
-        z.writestr("FORMAT", "DeskMemory export v1\n")
-        if with_recovery:
-            z.write(data_dir / RECOVERY_FILE, RECOVERY_FILE)
-        z.write(snap, "screenmemory.db")
-        done += snap.stat().st_size
-        settings = data_dir / "settings.json"
-        if settings.exists():  # your exclusions can be private too: encrypt them
-            z.writestr("settings.json.enc", encrypt_bytes(master, settings.read_bytes()))
-        for f, n in zip(shots, sizes):
-            z.write(f, f.relative_to(data_dir).as_posix())
-            done += n
-            if progress:
-                progress(done, total)
-    tmp.replace(out)
-    snap.unlink(missing_ok=True)
+    try:
+        snapshot_db(db_path, master, snap)
+        total, done = snap.stat().st_size + sum(sizes), 0
+        if progress:
+            progress(0, total)
+        # ZIP_STORED: no compression. Encrypted data looks random, so it can't shrink anyway.
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
+            z.writestr("FORMAT", "DeskMemory export v1\n")
+            if with_recovery:
+                z.write(data_dir / RECOVERY_FILE, RECOVERY_FILE)
+            z.write(snap, "screenmemory.db")
+            done += snap.stat().st_size
+            settings = data_dir / "settings.json"
+            if settings.exists():  # your exclusions can be private too: encrypt them
+                z.writestr("settings.json.enc", encrypt_bytes(master, settings.read_bytes()))
+            for f, n in zip(shots, sizes):
+                try:
+                    z.write(f, f.relative_to(data_dir).as_posix())
+                except FileNotFoundError:     # deleted meanwhile (Delete from the viewer): it's gone anyway
+                    pass
+                done += n
+                if progress:
+                    progress(done, total)
+        tmp.replace(out)
+    finally:                          # a full disk or a quit half-way: no half files left behind
+        tmp.unlink(missing_ok=True)
+        snap.unlink(missing_ok=True)
     return {"screenshots": len(shots), "bytes": out.stat().st_size}
 
 

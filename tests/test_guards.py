@@ -1,0 +1,184 @@
+"""12-11: heavy jobs one at a time (with "X is still running" instead of a clash), enough free
+disk before writing, and settings that suit the computer."""
+import threading
+import time
+
+import pytest
+
+from deskmemory import advice, backup, busy, cloud, jobs, retention
+from deskmemory.privacy import Settings
+from test_forget import api_of
+from test_upload_cut_off import _packs, google, memory, quick_polls  # noqa: F401  (fixtures)
+
+
+def test_a_heavy_job_you_start_is_told_what_runs_instead_of_clashing(tmp_path):
+    api = api_of(tmp_path)
+    started, release = threading.Event(), threading.Event()
+
+    def upkeep():
+        with jobs.heavy("upkeep"):
+            started.set()
+            release.wait(5)
+    threading.Thread(target=upkeep).start()
+    started.wait(2)
+    try:
+        assert api.storage_clean({"keep": 7}) == {"error": "busy", "busy_with": "upkeep"}
+        assert api.forget({"all": True}) == {"error": "busy", "busy_with": "upkeep"}
+        assert api.backup_now()["busy_with"] == "upkeep"
+        assert api.settings()["lang"]                       # the rest of the app goes on as usual
+    finally:
+        release.set()
+    time.sleep(0.1)
+    assert "error" not in api.storage_clean({"keep": 7})
+    assert api.forget({"all": True})["deleted"] == 0       # the ticket wasn't used up by "busy"
+
+
+def test_the_automatic_ones_wait_their_turn():
+    order = []
+
+    def upkeep():
+        with jobs.heavy("upkeep"):
+            order.append("upkeep")
+    with jobs.heavy("clean"):
+        t = threading.Thread(target=upkeep)
+        t.start()
+        time.sleep(0.2)
+        order.append("clean done")
+    t.join(2)
+    assert order == ["clean done", "upkeep"] and jobs.running() == ""
+
+
+def test_the_same_job_can_go_on_inside_itself():
+    with jobs.heavy("upkeep"):
+        with jobs.heavy("backup", wait=False):            # the weekly upkeep: clean-up, then backup
+            assert jobs.running() == "upkeep"
+    assert jobs.running() == ""
+
+
+def test_not_enough_disk_stops_before_writing_and_leaves_nothing(memory, monkeypatch, tmp_path):
+    d, s = memory
+    monkeypatch.setattr(jobs, "free_bytes", lambda p: 100 * 1024 * 1024)
+    out = tmp_path / "out" / "b.smbak"
+    with pytest.raises(jobs.DiskFull):
+        backup.export_all(d, d / "screenmemory.db", s.key, out, with_recovery=False)
+    assert not list(d.glob("export-snapshot*")) and not out.parent.exists() or not list(out.parent.iterdir())
+
+
+def test_a_pack_failing_half_way_leaves_nothing(memory, monkeypatch, tmp_path):
+    d, s = memory
+    out = tmp_path / "b.smbak"
+
+    def boom(done, total):
+        if done:
+            raise OSError(28, "No space left on device")
+    with pytest.raises(OSError):
+        backup.export_all(d, d / "screenmemory.db", s.key, out, with_recovery=False, progress=boom)
+    assert not out.exists() and not (tmp_path / "b.smbak.tmp").exists() and not list(d.glob("export-snapshot*"))
+    assert jobs.running() == ""
+
+
+def test_cloud_off_stops_an_automatic_upload_waiting_for_a_game(google, memory, monkeypatch, quick_polls):
+    d, s = memory
+    monkeypatch.setattr(busy, "busy", lambda: "game")                 # it would wait for hours
+    err = []
+
+    def auto():                                    # its own connection, like the recorder's
+        from deskmemory.store import Store
+        st = Store(d / "screenmemory.db")
+        try:
+            cloud.cloud_backup(st, d, d / "screenmemory.db", Settings(), now=1e9)
+        except Exception as e:
+            err.append(e)
+        finally:
+            st.close()
+    t = threading.Thread(target=auto)
+    t.start()
+    time.sleep(0.3)
+    assert cloud._ONE_AT_A_TIME.locked(), err
+    assert cloud.stop_running(timeout=5)
+    t.join(5)
+    assert isinstance(err[0], cloud.Stopped) and not google.files and _packs(d) == []
+    assert not cloud.STOP.is_set()
+
+
+class Meta:
+    def __init__(self, **kw):
+        self.m = dict(kw)
+
+    def get_meta(self, k):
+        return self.m.get(k)
+
+    def set_meta(self, k, v):
+        self.m[k] = v
+
+
+GB = retention.GB
+
+
+def test_a_nearly_full_disk_cleans_up_daily_and_goes_back_with_room(tmp_path):
+    st = Meta(**{retention.CONFIRMED: "1"})
+    assert retention.fit_to_disk(st, tmp_path, now=1e9, free=200 * GB) == ""
+    assert retention.fit_to_disk(st, tmp_path, now=1e9, free=12 * GB) == "auto"
+    assert retention.auto_every(st) == 1
+    assert '"tidyday"' in st.m["notices"] and '"auto"' in st.m["notices"]
+    assert retention.fit_to_disk(st, tmp_path, now=1e9 + 3600, free=11 * GB) == ""      # said once
+    assert retention.fit_to_disk(st, tmp_path, now=1e9 + 7200, free=20 * GB) == ""      # not yet roomy
+    assert retention.fit_to_disk(st, tmp_path, now=1e9 + 9000, free=40 * GB) == "back"
+    assert retention.auto_every(st) == 7
+
+
+def test_a_choice_the_user_made_is_only_questioned_rarely(tmp_path):
+    st = Meta(**{retention.CONFIRMED: "1", retention.EVERY: "14", retention.EVERY_BY: "user"})
+    assert retention.fit_to_disk(st, tmp_path, now=1e9, free=8 * GB) == "ask"
+    assert retention.auto_every(st) == 14                          # theirs: unchanged
+    import json
+    items = json.loads(st.m["notices"])
+    items[0]["read"] = True
+    st.m["notices"] = json.dumps(items)
+    assert retention.fit_to_disk(st, tmp_path, now=1e9 + 86400, free=8 * GB) == ""
+    assert retention.fit_to_disk(st, tmp_path, now=1e9 + 15 * 86400, free=8 * GB) == "ask"
+    off = Meta()
+    assert retention.fit_to_disk(off, tmp_path, now=1e9, free=8 * GB) == "off"
+
+
+def test_picking_how_often_in_settings_makes_it_the_users(tmp_path):
+    api = api_of(tmp_path)
+    api.storage_settings({"every": 3})
+    with api.store.lock:
+        assert api.store.get_meta(retention.EVERY_BY) == "user"
+
+
+def test_what_suits_this_pc():
+    assert advice.suggest({"ram": 16 * GB, "cores": 8, "free": 300 * GB, "up_rate": 5_000_000}) == {}
+    s = advice.suggest({"ram": 4 * 2 ** 30, "cores": 2, "free": 9 * GB, "up_rate": 300_000})
+    assert s["capture_every"]["value"] == 10 and s["capture_every"]["why"][0] == "ram"
+    assert s["every"] == {"value": 1, "why": ["free", "9 GB"]}
+    assert s["cloud_every_min"]["value"] == 180
+    assert advice.suggest({"free": 40 * GB, "up_rate": 1_000_000}) == {
+        "every": {"value": 3, "why": ["free", "40 GB"]}, "cloud_every_min": {"value": 60, "why": ["up", "8 Mbit/s"]}}
+    assert advice.suggest({}) == {}                                # can't tell: no advice
+
+
+def test_settings_carry_the_advice(tmp_path):
+    api = api_of(tmp_path)
+    s = api.settings()["suits"]
+    assert "_pc" in s and s["_pc"]["cores"] >= 1
+
+
+def test_an_update_waits_for_a_backup_to_finish(tmp_path, monkeypatch):
+    api = api_of(tmp_path)
+    api.UPDATE_POLL = 0.05
+    u = api._updater()
+    u._set(phase="ready")
+    quits = []
+    monkeypatch.setattr(u, "install", lambda q: quits.append(1) or u.snapshot())
+    with jobs.heavy("backup"):
+        r = api.update_install()
+        assert r["waiting"] == "backup" and quits == []
+        time.sleep(0.2)
+        assert quits == []
+    for _ in range(40):
+        if quits:
+            break
+        time.sleep(0.05)
+    assert quits == [1] and not u.snapshot()["waiting"]

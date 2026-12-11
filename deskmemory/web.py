@@ -280,7 +280,22 @@ class Api:
                 "theme": s.theme if s.theme in THEMES else "system", "auto_todos": s.auto_todos,
                 "font": s.font_size if s.font_size in FONTS else "m", "shortcuts": _keys_of(s.shortcuts),
                 "capture_every": s.capture_every, "cloud_every_min": s.cloud_every_min,
-                **{k: getattr(s, k) for k in PACE_PREFS}}
+                **{k: getattr(s, k) for k in PACE_PREFS}, "suits": self._suits()}
+
+    def _suits(self) -> dict:
+        """12-11: the choices that suit this PC (advice.py), looked at once a minute at most."""
+        from . import advice
+        at, val = getattr(self, "_suits_at", (0.0, {}))
+        if time.time() - at > 60:
+            try:
+                with self.store.lock:
+                    f = advice.facts(Path(self.data_dir), self.store)
+                val = {**advice.suggest(f), "_pc": f}
+            except Exception as e:
+                print(f"[advice] {e}")
+                val = {}
+            self._suits_at = (time.time(), val)
+        return val
 
     def set_settings(self, body: dict) -> dict:
         from .diary import LANGS
@@ -402,6 +417,9 @@ class Api:
 
     def backup_now(self) -> dict:
         s = self._settings()
+        busy = self._busy()
+        if busy:
+            return busy
         try:
             if s.backup_folder:
                 from . import backup
@@ -412,6 +430,9 @@ class Api:
                 cloud.cloud_backup(self.store, self.data_dir, Path(self.data_dir) / "screenmemory.db", s, gentle=False)
                 return {"ok": True, "where": "Google Drive"}
         except Exception as e:                          # a full disk, no network...
+            from . import jobs
+            if isinstance(e, jobs.Busy):
+                return {"error": "busy", "busy_with": e.what}
             return {"error": f"{type(e).__name__}: {e}"}
         return {"error": "no_backup_place"}
 
@@ -632,21 +653,43 @@ class Api:
     # 12-10: one long job at a time. A restore and an account merge both build the same
     # ".restore" folder, turning backup off mid-upload deletes what is being uploaded, and a
     # restart mid-job cuts it off. The page says which job to wait for.
-    def _busy_with(self) -> str | None:
+    def _busy_with(self, update: bool = True) -> str | None:
+        from . import cloud, jobs
         if self._restore.get("running"):
             return "google" if self._restore.get("step") == "google" else "restore"
         if self._cloud.get("running"):
             return self._cloud.get("kind") or "now"
+        # 12-11: what the app does by itself counts too: the automatic upload, clean-up and backup
+        if cloud._ONE_AT_A_TIME.locked():
+            return "auto_upload"
+        if jobs.running():
+            return jobs.running()
+        if update and getattr(self, "_upd", None) and self._upd.snapshot()["phase"] in ("downloading", "checking", "installing"):
+            return "update"
         return None
+
+    def _stop_auto_upload(self) -> dict | None:
+        """12-11: before cloud backup goes off (off, sign out, delete the account): stop an
+        automatic upload that's running (it may be waiting hours for a game to end), so no new
+        copy lands in Drive after. Another job still running: {"error": "busy", ...}."""
+        from . import cloud
+        busy = self._busy()
+        if busy and busy["busy_with"] == "auto_upload":
+            cloud.stop_running()
+            busy = self._busy()
+        return busy
 
     def _busy(self) -> dict | None:
         what = self._busy_with()
         return {"error": "busy", "busy_with": what} if what else None
 
     def _claim(self, which: str, state: dict) -> dict | None:
-        """Start a job (which = "_cloud" | "_restore"), or say which one is still running."""
+        """Start a job (which = "_cloud" | "_restore"), or say which one is still running.
+        An automatic upload doesn't stop a cloud job: that one queues behind it (cloud_backup)."""
         with self._job_lock:
             busy = self._busy()
+            if busy and busy["busy_with"] == "auto_upload" and which == "_cloud":
+                busy = None
             if busy is None:
                 setattr(self, which, state)
             return busy
@@ -682,6 +725,8 @@ class Api:
         text = str(e)
         if drive.is_full(text):
             return "drive_full"
+        if "not enough free disk space" in text:          # 12-11: this PC's disk (jobs.need_room)
+            return "disk_full"
         if "wasn't allowed" in text or "access_denied" in text:
             return "denied"
         if "no Drive permission" in text or "insufficient authentication scopes" in text.lower() or "insufficientPermissions" in text:
@@ -814,7 +859,7 @@ class Api:
         are removed from Drive (nobody could open them anymore). Other computers keep theirs."""
         from . import ask, cloud, drive
         from .privacy import save_settings
-        busy = self._busy()
+        busy = self._stop_auto_upload()
         if busy:
             return busy
         s = self._settings()
@@ -1001,8 +1046,12 @@ class Api:
             return busy
         if sys.platform == "win32" and not os.path.isdir(folder):
             raise ValueError("folder: not found")
+        from . import jobs
         try:
-            r = cloud.folder_backup(self.store, self.data_dir, Path(self.data_dir) / "screenmemory.db", folder)
+            with jobs.heavy("backup", wait=False):
+                r = cloud.folder_backup(self.store, self.data_dir, Path(self.data_dir) / "screenmemory.db", folder)
+        except jobs.Busy as e:
+            return {"error": "busy", "busy_with": e.what}
         except OSError as e:                            # that drive is full too, or read-only
             return {"error": "folder_failed", "detail": str(e)[:200]}
         return {"ok": True, **r}
@@ -1179,6 +1228,8 @@ class Api:
         report = _meter(st)
         target = restore.start_fresh(self.data_dir)
         tmp = Path(str(self.data_dir) + ".download.smbak")
+        from . import jobs
+        jobs.need_room(tmp.parent, 2 * int(newest.get("size") or 0))   # the download, then it unpacked
         try:
             drive.download(dt, newest["id"], tmp, progress=lambda n, of: report("download", n, of),
                            total=int(newest.get("size") or 0))
@@ -1430,6 +1481,7 @@ class Api:
             except ValueError:
                 last = 0
             every = retention.auto_every(self.store)
+            every_by = self.store.get_meta(retention.EVERY_BY) or ""
             warn_low = self.store.get_meta("warn_low_disk") != "0"
         days = max(1.0, (time.time() - first) / 86400) if first else 1.0
         s = self._settings()
@@ -1448,6 +1500,7 @@ class Api:
              "pics_n": len(pic), "pics": sum(x["disk"] for x in pic),
              "per_day": int(total / days), "free": free, "disk": disk, "tidy": on,
              "tidy_next": (last + every * 86400) if on else 0, "every": every, "warn_low": warn_low,
+             "every_by": every_by, "low_disk": retention.LOW_DISK,
              "keep_text": s.keep_text_days,
              "top_days": [{"day": d, "bytes": b} for d, b in sorted(per_day.items(), key=lambda x: -x[1])[:5]
                           if len(d) == 10],
@@ -1490,8 +1543,15 @@ class Api:
         # 12-09: once, now: only full screenshots shrink. How long key screenshots and text are
         # kept applies only to automatic clean-up (Settings > Storage).
         s = dataclasses.replace(self._settings(), keep_screenshots_days=k, keep_keyframes_days=0, keep_text_days=0)
-        with self.store.lock:
-            r = retention.apply_plan(self.store, Path(self.data_dir), retention.make_plan(self.store, Path(self.data_dir), s))
+        from . import jobs
+        busy = self._busy()
+        if busy and busy["busy_with"] != "auto_upload":
+            return busy
+        try:
+            with jobs.heavy("clean", wait=False), self.store.lock:
+                r = retention.apply_plan(self.store, Path(self.data_dir), retention.make_plan(self.store, Path(self.data_dir), s))
+        except jobs.Busy as e:
+            return {"error": "busy", "busy_with": e.what}
         self._thumbs.clear()
         self._storage = None
         print(f"[clean] kept {k} days: {r['keyframes']} key screenshots made, {r['dropped']} removed")
@@ -1521,6 +1581,7 @@ class Api:
                 if int(body["every"]) not in retention.EVERY_CHOICES:
                     raise ValueError("every")
                 self.store.set_meta(retention.EVERY, str(int(body["every"])))
+                self.store.set_meta(retention.EVERY_BY, "user")     # 12-11: a nearly full disk only suggests now
             if "warn_low" in body:
                 self.store.set_meta("warn_low_disk", "1" if body["warn_low"] else "0")
         self._storage = None
@@ -1592,7 +1653,22 @@ class Api:
 
     def forget(self, body: dict, ticket_ok: bool = False) -> dict:
         """{"ids": [...]} | {"start": ts, "end": ts} | {"ranges": [[s, e], ...]} | {"all": true};
-        "preview": true only counts. Deleting needs a "ticket" from delete_ticket()."""
+        "preview": true only counts. Deleting needs a "ticket" from delete_ticket().
+        12-11: not while a clean-up, backup or upload is packing (it would pack half of it):
+        {"error": "busy", "busy_with": ...} then, and the ticket stays valid."""
+        if body.get("preview"):
+            return self._forget(body, ticket_ok)
+        from . import jobs
+        busy = self._busy_with(update=False)
+        if busy and busy not in ("auto_upload", "now", "on"):
+            return {"error": "busy", "busy_with": busy}
+        try:
+            with jobs.heavy("delete", wait=False):
+                return self._forget(body, ticket_ok)
+        except jobs.Busy as e:
+            return {"error": "busy", "busy_with": e.what}
+
+    def _forget(self, body: dict, ticket_ok: bool = False) -> dict:
         from . import diary
         preview = bool(body.get("preview"))
         if not preview and not ticket_ok:
@@ -1604,7 +1680,7 @@ class Api:
                     return {"screens": len({i for a, b in ranges for i in self.store.captures_between(a, b)})}
             tot = {"deleted": 0, "pictures": 0}
             for a, b in ranges:
-                r = self.forget({"start": a, "end": b}, ticket_ok=True)
+                r = self._forget({"start": a, "end": b}, ticket_ok=True)
                 tot = {k: tot[k] + r[k] for k in tot}
             return tot
         st = self.store
@@ -1807,6 +1883,9 @@ class Api:
     def delete_account(self, body: dict) -> dict:
         """Ask our server to delete the account (it cancels a subscription too), then sign out
         here. "local": also delete everything recorded on this computer."""
+        busy = self._stop_auto_upload()
+        if busy:
+            return busy
         r = self._relay_post("/v1/account/delete", {"confirm": str(body.get("confirm", ""))[:200]})
         if r.get("error"):
             return r
@@ -1835,6 +1914,7 @@ class Api:
             return 0
 
     def logout(self) -> dict:
+        self._stop_auto_upload()                # signing out never waits; this just stops it
         self.account_release()                  # 12-09: another computer may use the account right away
         if self.recorder and getattr(self, "_paused_for_other", False):
             self.recorder.pause(False)          # this computer records for itself again
@@ -2271,7 +2351,8 @@ class Api:
     # A prompt you answered (any button) is kept as read: no red dot. One you never answered
     # (you closed the window on it, or a corner notice faded by itself) stays unread: the red
     # dot is how you hear about it, instead of being asked again and again.
-    NOTICE_KINDS = ("signin", "boot", "whatsnew", "update", "folder", "trial", "lowdisk", "drivefull", "restored", "weekly", "pace")
+    NOTICE_KINDS = ("signin", "boot", "whatsnew", "update", "folder", "trial", "lowdisk", "drivefull", "restored", "weekly", "pace",
+                    "tidyday", "diskfull")
     NOTICE_KEEP = 50
 
     def _notices_raw(self) -> list:
@@ -2361,7 +2442,30 @@ class Api:
     def update_progress(self) -> dict:
         return self._updater().snapshot()
 
+    UPDATE_POLL = 5
+
     def update_install(self) -> dict:
+        """12-11: the restart would cut off a backup, a restore or a clean-up: install once it's
+        done (by itself; the page says what it waits for)."""
+        busy = self._busy_with(update=False)
+        if busy:
+            u = self._updater()
+            if not u.snapshot().get("waiting"):
+                u._set(waiting=busy)
+
+                def later() -> None:
+                    end = time.time() + 6 * 3600
+                    while time.time() < end:
+                        time.sleep(self.UPDATE_POLL)
+                        what = self._busy_with(update=False)
+                        u._set(waiting=what or "")
+                        if not what:
+                            self.update_install()
+                            return
+                    u._set(waiting="")
+                import threading
+                threading.Thread(target=later, name="update-wait", daemon=True).start()
+            return u.snapshot()
         quit_app = getattr(self.recorder, "quit", None) if self.recorder else None
         return self._updater().install(quit_app or (lambda: os._exit(0)))
 
