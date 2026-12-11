@@ -132,9 +132,18 @@
 
   /* today */
   .sum { font-size: 16px; line-height: 1.7; margin-bottom: 20px; }
-  .act { display: flex; gap: 16px; padding: 14px 18px; }
-  .act .nm { font-weight: 600; overflow-wrap: anywhere; }
-  .act .wh { font-size: 14px; color: var(--muted); margin-top: 3px; }
+  .actlist { padding: 4px 0; }
+  .act { display: flex; gap: 14px; padding: 14px 18px; align-items: center; }
+  .act + .act { border-top: 1px solid var(--line); }
+  .act:hover { background: color-mix(in srgb, var(--ink) 3%, var(--panel)); }
+  .act > .sicon { width: 38px; height: 38px; }
+  .act .actline { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+  .act .nm { font-weight: 650; overflow-wrap: anywhere; min-width: 0; }
+  .act .actmin { margin-left: auto; flex: none; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .act .wh { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .actbar { height: 4px; border-radius: 4px; background: var(--line); margin-top: 8px; overflow: hidden; }
+  .actbar i { display: block; height: 100%; border-radius: 4px; background: var(--c); opacity: .75; }
+  .actmore { border-top: 1px solid var(--line); padding: 10px 18px 8px 70px; font-size: 13px; color: var(--muted); }
   .act .actmain { flex: 1; min-width: 0; }
   #q::placeholder { transition: opacity .28s ease; } #q.phout::placeholder { opacity: 0; }
   #tlWrap.simple .tl, #tlWrap.simple .tlfound, #tlWrap.simple #dHour { display: none; }
@@ -3242,17 +3251,22 @@ function rankRows(r) {
   const list = wk ? W.w.acts || [] : f.activities;
   // no column of time ranges on the left (a long list of "08:52–09:02" was noise): they show
   // on hover, and the 🕒 button opens the timeline there
+  // 12-11: one panel, a row per thing (not a stack of boxes): its app, the name, the minutes,
+  // and a bar for how long against the longest
+  const top = Math.max(1, ...list.map(a => a.seconds));
   const rows = list.map((a, k) => {
     const tm = (wk ? a.spans.slice(-12) : a.spans).map(([x, y]) => `${wk ? monthDay(iso(new Date(x * 1000))) + " " : ""}${fmt(x, false)}–${fmt(y, false)}`).join("  ");
     const what = by[k] && by[k].what ? esc(by[k].what) : app(a.app) + (wk ? ` · ${t(a.days === 1 ? "actDay1" : "actDays", a.days)}` : "");
-    return `<div class="card act" title="${esc(tm)}"><div class="actmain">
-      <div class="nm">${esc(by[k] && by[k].label || a.name)} <span class="meta">· ${mins(a.seconds)}</span></div>
-      <div class="wh">${what}</div></div>
+    const kd = appKind(a.app);
+    return `<div class="act" title="${esc(tm)}" style="--c:${kd.color}"><span class="sicon">${kd.icon}</span><div class="actmain">
+      <div class="actline"><span class="nm">${esc(by[k] && by[k].label || a.name)}</span><span class="actmin">${mins(a.seconds)}</span></div>
+      <div class="wh">${what}</div>
+      <div class="actbar"><i style="width:${Math.max(3, Math.round(100 * a.seconds / top))}%"></i></div></div>
       <div class="actbtns">${a.cover ? actBtn("🖼", "seeScreen", `data-id="${a.cover}"`) : ""}${actBtn("🕒", "actTl", `data-tl="${k}"`)}${wk || f.files ? actBtn("📂", "actFiles", `data-fl="${k}"`) : ""}</div></div>`;
   }).join("");
   const more = wk ? [W.w.acts_more, W.w.acts_more_s] : [f.other_n, f.other_s];
-  return { list, rows: (rows || `<div class="empty">${t(wk ? "nothingThatWeek" : "nothingThatDay")}</div>`)
-    + (more[0] ? `<div class="meta">${t("others", more[0], mins(more[1]))}</div>` : "") };
+  return { list, rows: rows ? `<div class="card actlist">${rows}${more[0] ? `<div class="actmore">${t("others", more[0], mins(more[1]))}</div>` : ""}</div>`
+    : `<div class="empty">${t(wk ? "nothingThatWeek" : "nothingThatDay")}</div>` };
 }
 function drawRank(r) {
   const box = $("rankBox"); if (!box) return;
