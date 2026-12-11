@@ -262,6 +262,23 @@ WHEN_SAY = {"en": {"app": "Opened {0}", "site": "On {0}", "text": "“{0}” on 
             "zh-Hant": {"app": "開啟了 {0}", "site": "正在 {0}", "text": "螢幕上出現「{0}」"}}
 
 
+# 12-11: what the corner notice says after the pause shortcut (so a key press is never silent)
+PAUSE_SAY = {
+    "en": (("Recording paused", "Nothing is saved until you resume. Press {0} again to resume."),
+           ("Recording resumed", "DeskMemory is recording again.")),
+    "zh-Hans": (("已暂停录制", "恢复之前不会保存任何内容。再按 {0} 继续录制。"),
+                ("已继续录制", "DeskMemory 又开始录制了。")),
+    "zh-Hant": (("已暫停錄製", "恢復之前不會儲存任何內容。再按 {0} 繼續錄製。"),
+                ("已繼續錄製", "DeskMemory 又開始錄製了。")),
+}
+
+
+def pause_text(paused: bool, lang: str, key: str) -> tuple[str, str]:
+    """(message, title) for the notice after the pause shortcut."""
+    title, body = PAUSE_SAY.get(lang, PAUSE_SAY["en"])[0 if paused else 1]
+    return body.format(key), title
+
+
 def remind_text(due: list[dict], lang: str) -> tuple[str, str]:
     """(message, title) for the corner notice: the first one or two, then "+ n more"."""
     title, more = REMIND.get(lang, REMIND["en"])
@@ -448,6 +465,15 @@ def run_tray(cfg: Config, login: bool = False) -> int:
             control.paused.set()
         refresh(icon)
 
+    def pause_key() -> None:
+        """12-11: the shortcut that works anywhere (hotkey.py): no question asked, a notice says it."""
+        toggle_pause(icon, None)
+        from . import hotkey
+        try:
+            icon.notify(*pause_text(control.paused.is_set(), load_settings(cfg.data_dir).ui_lang, hotkey.STATE.get("key") or ""))
+        except Exception:
+            pass
+
     def toggle_safe(icon, item) -> None:
         """Safe mode on/off from the tray (12-08); the same switch as in Settings.
         The recorder reads the settings file every frame, so it applies at once."""
@@ -577,6 +603,9 @@ def run_tray(cfg: Config, login: bool = False) -> int:
                 return
         worker.start()
         threading.Thread(target=reminders, name="reminders", daemon=True).start()
+        from . import hotkey
+        threading.Thread(target=hotkey.run, args=(lambda: load_settings(cfg.data_dir).shortcuts, pause_key, control.stop),
+                         name="hotkey", daemon=True).start()
         # started by you (double-click, Start menu): open the app too, not only a dot in
         # the tray. A second start just rings the doorbell (first_tray).
         if not quiet:

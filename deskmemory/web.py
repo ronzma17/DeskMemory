@@ -371,6 +371,7 @@ class Api:
         return {"problems": list(self.problems)}
 
     def system(self) -> dict:
+        from . import hotkey
         from .tray import autostart_enabled
         s = self._settings()
         try:
@@ -381,7 +382,7 @@ class Api:
         return {"recorder": rec, "safe_mode": s.safe_mode, "autostart": auto, "can_autostart": sys.platform == "win32",
                 "recovery": (Path(self.data_dir) / "key.recovery").exists(),
                 "backup_folder": s.backup_folder, "cloud": s.cloud_mode == "convenient",
-                "data_dir": str(self.data_dir)}
+                "data_dir": str(self.data_dir), "pause_key": dict(hotkey.STATE) if self.recorder else None}
 
     def set_system(self, body: dict) -> dict:
         from .privacy import save_settings
