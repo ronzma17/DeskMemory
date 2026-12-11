@@ -229,11 +229,14 @@ def _remove_empty_day_folders(shots: Path) -> None:
             d.rmdir()
 
 
-def run(store, data_dir: Path, s, now: float | None = None) -> dict:
-    """Plan + apply + old events, and compact if text was deleted."""
+def run(store, data_dir: Path, s, now: float | None = None, quiet=None) -> dict:
+    """Plan + apply + old events, and compact if text was deleted.
+    quiet (12-10): a context manager held around the compaction (the recorder pauses)."""
+    import contextlib
     plan = make_plan(store, data_dir, s, now)
     result = apply_plan(store, data_dir, plan)
     result["events_deleted"] = delete_old_events(store, s, now)
     if result["captures_deleted"] or result["events_deleted"]:
-        store.compact()  # deleted text must really leave the file (see the 11-12 bug)
+        with (quiet() if quiet else contextlib.nullcontext()):
+            store.compact()  # deleted text must really leave the file (see the 11-12 bug)
     return result

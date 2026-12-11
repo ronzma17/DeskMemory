@@ -19,13 +19,16 @@ from .ocr import MultiOcr
 from .privacy import (apply_mask, is_blank, load_settings, privacy_mask, settings_path,
                       skip_reason)
 from .redact import redact, sensitive_boxes
-from . import backup, cloud, retention, selfscreen
+from . import backup, busy, cloud, retention, selfscreen
+from .pace import Pace, system_sensors
 from .crypto import write_encrypted
 from .instance import SingleInstance
 from .store import Store
 from .window import active_window, visible_windows
 
 
+SLOW_SAY = {"battery": "on battery", "battery_low": "battery low", "fullscreen": "something is full screen",
+            "busy": "the computer is busy", "slow": "screenshots take long", "paused": "paused, the computer is busy"}
 TICK_SEC = 1.0      # how often to look (window switched? time for the next screenshot?)
 VIDEO_BITS = 48     # of 256: a frame this different from the last one, again and again = a video
 VIDEO_RUN = 5       # ... 5 times in a row: take it 3x less often, until you switch windows
@@ -51,6 +54,8 @@ def save_image(img: Image.Image, cfg: Config, ts: float, key: bytes) -> str:
 STATS_EVERY_SEC = 60
 CLEANUP_EVERY_SEC = 3600
 CLOUD_CHECK_SEC = 300
+UPKEEP_MIN_BATTERY = 50   # % : on battery below this, clean-up and local backups wait for the charger
+UPKEEP_MAX_WAIT = 3 * 3600  # waiting for a game / call to end: at most this long
 
 
 def mode_line(s) -> str:
@@ -124,6 +129,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
         me.nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
     cpu_start = me.cpu_times()
     wall_start = time.monotonic()
+    pacer = Pace(*system_sensors(me))    # 12-10: slower on battery, in games, when the PC is busy
+    slow_said = ""
 
     st = {"seen": 0, "kept": 0, "skipped_same": 0, "skipped_blank": 0,
           "skipped_privacy": 0, "masked": 0, "redacted": 0, "peak_rss": 0}
@@ -135,6 +142,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     next_cleanup = time.monotonic()  # keep rules: right away, then once an hour
     next_cloud = time.monotonic() + 60
     cloud_busy = threading.Event()   # a Drive upload is running
+    upkeep_busy = threading.Event()  # clean-up / local backup running (12-10: its own thread)
+    compacting = threading.Event()   # the database is being compacted: no screenshots meanwhile
     if not (cfg.data_dir / "key.recovery").exists():
         print("No recovery code yet: without it a new PC can't open your data."
               " Run: python -m deskmemory recovery")
@@ -149,6 +158,47 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                       cpu_sec=(cpu.user - cpu_start.user) + (cpu.system - cpu_start.system))
         store.update_run(run_id, **fields)
         return fields
+
+    class _Compacting:
+        """Around the database compaction (VACUUM): it locks the database for a while, so no
+        screenshots meanwhile instead of ones that fail to save."""
+        def __enter__(self):
+            compacting.set()
+            time.sleep(TICK_SEC * 1.5)                # let a screenshot being saved finish
+        def __exit__(self, *exc):
+            compacting.clear()
+            return False
+
+    def upkeep(s, do_keep: bool, do_backup: bool) -> None:
+        try:
+            with busy.background():
+                busy.wait_until_free(should_stop=control.stop.is_set,
+                                     deadline=time.monotonic() + UPKEEP_MAX_WAIT)
+                if control.stop.is_set():
+                    return
+                st2 = Store(cfg.db_path)
+                try:
+                    if do_keep:
+                        try:
+                            st2.set_meta(retention.LAST_AUTO, str(time.time()))
+                            r = retention.run(st2, cfg.data_dir, s, quiet=_Compacting)
+                            if r["keyframes"] or r["dropped"] or r["captures_deleted"]:
+                                print(f"[keep] {r['keyframes']} key screenshots made,"
+                                      f" {r['dropped']} images and {r['captures_deleted']}"
+                                      " old screenshots removed")
+                        except Exception as e:  # never stop recording because of cleanup
+                            print(f"[keep] cleanup failed, will retry next time: {e}")
+                    if do_backup:
+                        try:
+                            r = backup.auto_backup(st2, cfg.data_dir, cfg.db_path, s)
+                            print(f"[backup] {r['path'].name}: {r['bytes'] / 1e6:,.0f} MB,"
+                                  f" {r['removed']} older removed")
+                        except Exception as e:
+                            print(f"[backup] failed, will retry in an hour: {e}")
+                finally:
+                    st2.close()
+        finally:
+            upkeep_busy.clear()
 
     # 12-10: a look every second, a screenshot every N seconds (Settings: 3 / 5 / 10), and one AT
     # ONCE when you switch to another window, so one open for two seconds isn't missed.
@@ -178,12 +228,23 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
             every = cfg.interval_sec if cfg.interval_fixed else float(settings.capture_every)
             if video_run >= VIDEO_RUN:
                 every *= 3
+            pacer.tick()
+            every, slow = pacer.every(every)
+            if compacting.is_set():
+                slow = "paused"
+            if slow != slow_said:
+                print(f"[pace] {SLOW_SAY.get(slow, slow)}" if slow else "[pace] back to normal")
+                slow_said = slow
             new_app = last_win is not None and app != last_win[0]
             switched = new_app or (last_win is not None and title != last_win[1] and started - last_grab >= 2)
             if new_app:
                 video_run = 0
             last_win = (app, title)
-            if not switched and started - last_grab < every:
+            if slow in ("fullscreen", "busy", "slow", "paused"):
+                switched = False          # the PC needs the room: window switches wait their turn too
+            if slow == "paused":
+                control.status = "not capturing: the computer is busy"
+            if slow == "paused" or (not switched and started - last_grab < every):
                 control.stop.wait(max(0.0, TICK_SEC - (time.monotonic() - started)))
                 continue
             last_grab = started
@@ -193,7 +254,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
             reason = skip_reason(app, title, settings)
             if not reason and selfscreen.own_window(app, title):
                 reason = "DeskMemory's own window"
-            control.status = f"not capturing: {reason}" if reason else "recording"
+            control.status = (f"not capturing: {reason}" if reason else
+                              f"recording, slower: {SLOW_SAY[slow]}" if slow else "recording")
             if reason != last_reason:  # print only when the state changes
                 print(f"[privacy] paused: {reason}" if reason else "[privacy] resumed")
                 last_reason = reason
@@ -222,61 +284,58 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                         if not is_new:
                             st["skipped_same"] += 1
                         else:
-                            ts = time.time()
-                            t0 = time.perf_counter()
-                            text, lines = ocr.recognize_full(img)
-                            ocr_ms = (time.perf_counter() - t0) * 1000
-                            if selfscreen.own_terminal(app, text):
-                                # our own commands / answers: never evidence (selfscreen.py)
-                                st["skipped_self"] = st.get("skipped_self", 0) + 1
-                            else:
-                                # Safe mode: black out sensitive content on the image BEFORE
-                                # saving, and replace it in the text (the store does this too).
-                                found = {}
-                                if settings.safe_mode:
-                                    boxes = sensitive_boxes(lines)
-                                    if boxes:
-                                        draw = ImageDraw.Draw(img)
-                                        for box in boxes:
-                                            draw.rectangle(box, fill=(0, 0, 0))
-                                    text, found = redact(text)
-                                st["redacted"] += sum(found.values())
-                                if found:
-                                    print("[privacy] redacted " + ", ".join(
-                                        f"{n} {kind}" for kind, n in found.items()))
-                                rel_path = save_image(img, cfg, ts, store.key)
-                                cid = store.add(ts=ts, image_path=rel_path, dhash=str(h), app=app,
-                                                window_title=title, size=img.size, text=text,
-                                                ocr_ms=ocr_ms)
-                                st["kept"] += 1
-                                print(f"#{cid} {datetime.fromtimestamp(ts):%H:%M:%S} {app} | "
-                                      f"{title[:50]} | {len(text)} chars, OCR {ocr_ms:.0f} ms")
+                            try:
+                                ts = time.time()
+                                t0 = time.perf_counter()
+                                text, lines = ocr.recognize_full(img)
+                                ocr_ms = (time.perf_counter() - t0) * 1000
+                                if selfscreen.own_terminal(app, text):
+                                    # our own commands / answers: never evidence (selfscreen.py)
+                                    st["skipped_self"] = st.get("skipped_self", 0) + 1
+                                else:
+                                    # Safe mode: black out sensitive content on the image BEFORE
+                                    # saving, and replace it in the text (the store does this too).
+                                    found = {}
+                                    if settings.safe_mode:
+                                        boxes = sensitive_boxes(lines)
+                                        if boxes:
+                                            draw = ImageDraw.Draw(img)
+                                            for box in boxes:
+                                                draw.rectangle(box, fill=(0, 0, 0))
+                                        text, found = redact(text)
+                                    st["redacted"] += sum(found.values())
+                                    if found:
+                                        print("[privacy] redacted " + ", ".join(
+                                            f"{n} {kind}" for kind, n in found.items()))
+                                    rel_path = save_image(img, cfg, ts, store.key)
+                                    cid = store.add(ts=ts, image_path=rel_path, dhash=str(h), app=app,
+                                                    window_title=title, size=img.size, text=text,
+                                                    ocr_ms=ocr_ms)
+                                    st["kept"] += 1
+                                    print(f"#{cid} {datetime.fromtimestamp(ts):%H:%M:%S} {app} | "
+                                          f"{title[:50]} | {len(text)} chars, OCR {ocr_ms:.0f} ms")
+                                pacer.took(time.monotonic() - started)
+                            except Exception as e:   # the database busy for a moment, the disk full: skip this one, keep going
+                                print(f"[skip] couldn't save this screenshot: {e}")
 
             st["peak_rss"] = max(st["peak_rss"], me.memory_info().rss)
             if time.monotonic() - last_saved >= STATS_EVERY_SEC:
                 save_stats()
                 last_saved = time.monotonic()
-            if time.monotonic() >= next_cleanup:
+            # Clean-up and the local backup: due at most weekly, looked at hourly. 12-10: in their
+            # own thread at background priority (they used to stop the screenshots while they ran),
+            # after a game or call is over, and not on a laptop's battery below half.
+            if time.monotonic() >= next_cleanup and not upkeep_busy.is_set():
                 next_cleanup = time.monotonic() + CLEANUP_EVERY_SEC
-                if retention.auto_due(store):        # 12-09: every two weeks, not every hour
-                    try:
-                        store.set_meta(retention.LAST_AUTO, str(time.time()))
-                        r = retention.run(store, cfg.data_dir, settings)
-                        if r["keyframes"] or r["dropped"] or r["captures_deleted"]:
-                            print(f"[keep] {r['keyframes']} key screenshots made,"
-                                  f" {r['dropped']} images and {r['captures_deleted']}"
-                                  " old screenshots removed")
-                    except Exception as e:  # never stop recording because of cleanup
-                        print(f"[keep] cleanup failed, will retry in two weeks: {e}")
-                # Weekly backup (if a folder is set). Same hourly check; the backup
-                # copies a snapshot of the database, so recording just pauses ~20 s.
-                if backup.backup_due(store, settings, time.time()):
-                    try:
-                        r = backup.auto_backup(store, cfg.data_dir, cfg.db_path, settings)
-                        print(f"[backup] {r['path'].name}: {r['bytes'] / 1e6:,.0f} MB,"
-                              f" {r['removed']} older removed")
-                    except Exception as e:
-                        print(f"[backup] failed, will retry in an hour: {e}")
+                b = pacer.battery_level()
+                do_keep = retention.auto_due(store)
+                do_backup = backup.backup_due(store, settings, time.time())
+                if (do_keep or do_backup) and b is not None and b < UPKEEP_MIN_BATTERY:
+                    print(f"[keep] clean-up / backup waits: on battery ({b:.0f}%)")
+                elif do_keep or do_backup:
+                    upkeep_busy.set()
+                    threading.Thread(target=upkeep, args=(settings, do_keep, do_backup),
+                                     name="upkeep", daemon=True).start()
             # 12-10: the cloud backup has its own clock (every 5 min a look): it can be due every
             # 30 minutes now, and the hourly upkeep above would make that up to 90.
             if time.monotonic() >= next_cloud:
