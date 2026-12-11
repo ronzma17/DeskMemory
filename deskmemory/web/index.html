@@ -1096,7 +1096,9 @@
   /* Today: the to-do card (12-10) */
   .hlcard { background: var(--panel); border: 1.5px solid var(--edge); border-radius: 16px; box-shadow: 3px 3px 0 var(--hard, #1E1530); overflow: hidden; padding: 12px; display: grid; gap: 10px; }
   .hlstats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-  .hlstat { --sc: #6d5dfc; display: flex; align-items: center; gap: 9px; padding: 10px 11px; border-radius: 12px; background: color-mix(in srgb, var(--sc) 9%, var(--panel)); min-width: 0; }
+  .hlstat { --sc: #6d5dfc; width: 100%; display: flex; align-items: center; gap: 9px; padding: 10px 11px; border: 1.5px solid transparent; border-radius: 12px; background: color-mix(in srgb, var(--sc) 9%, var(--panel)); font: inherit; color: inherit; text-align: left; cursor: pointer; min-width: 0; transition: background .14s, border-color .14s, transform .12s, box-shadow .14s; }
+  .hlstat:hover { background: color-mix(in srgb, var(--sc) 17%, var(--panel)); border-color: color-mix(in srgb, var(--sc) 50%, var(--edge)); transform: translateY(-1px); box-shadow: 2px 2px 0 color-mix(in srgb, var(--sc) 35%, var(--hard, #1E1530)); }
+  .hlstat:active { transform: translateY(0); box-shadow: none; }
   .hlstat > div { display: grid; gap: 1px; min-width: 0; }
   .hlsi { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; flex: none; background: color-mix(in srgb, var(--sc) 18%, var(--panel)); color: var(--sc); }
   .hlsi svg { width: 16px; height: 16px; margin: 0; }
@@ -1945,6 +1947,69 @@
   #court.archery #hoopBall { z-index: 7999; }
   #court .blades { animation: fanSpin .2s linear infinite; }
   @keyframes fanSpin { to { transform: rotate(360deg) } }
+
+  /* 12-11: hover feedback on every button & clickable control so the user always knows it can be clicked */
+  button { cursor: pointer; }
+  button:disabled { cursor: default; }
+  .btn, .signin, .auth-btn, .go, .ftab, .gchip, .rtagb, .rswc, .rswi, .ceopt, .edcol, .giftpill, .avatar, .tool, nav.side button, .seg button, .src, .jthumb, .vnote, .fpic, .fnote, .dpgo, .star { transition: transform .08s, box-shadow .08s, background .14s, border-color .14s, color .14s, opacity .14s, filter .14s; }
+  .btn:not(.dark):not(.danger):not(.ghost):not(:disabled):hover, .signin:not(:disabled):hover { background: color-mix(in srgb, var(--ink) 7%, var(--panel)); transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--hard); }
+  .btn.dark:not(:disabled):hover { background: color-mix(in srgb, var(--ink) 84%, var(--panel)); transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--hard); }
+  .btn.danger:not(:disabled):hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--hard); }
+  .btn:active:not(:disabled), .signin:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: none; }
+  .auth-btn:not(.main):not(:disabled):hover { background: color-mix(in srgb, var(--ink) 7%, var(--panel)); transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--hard); }
+  .auth-btn.main:not(:disabled):hover { background: color-mix(in srgb, var(--ink) 84%, var(--panel)); transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--hard); }
+  .auth-btn:active:not(:disabled) { transform: translate(3px, 3px); box-shadow: none; }
+  header .brand:hover { opacity: .78; }
+  .seg button:not(.on):hover { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
+  .seg button.on:hover { filter: brightness(.95); }
+  .go:not(:disabled):hover { filter: brightness(1.16); transform: translateY(-1px); }
+  .go:not(:disabled):active { transform: translateY(0); }
+  .tool:hover { border-color: var(--edge); color: var(--ink); background: color-mix(in srgb, var(--ink) 5%, var(--panel)); }
+  .tool[hidden], .ptsleft[hidden] { display: none; }
+  .chipx:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 12%, transparent); border-radius: 4px; }
+  .ptsleft:hover { color: var(--ink); text-decoration: underline; background: color-mix(in srgb, var(--ink) 6%, transparent); }
+  #acct .planbox:hover { color: var(--ink); filter: brightness(1.08); }
+  .giftpill:hover { transform: translateY(-1px); box-shadow: 2px 2px 0 var(--hard); filter: brightness(.97); }
+  .avatar:hover { transform: scale(1.06); box-shadow: 0 0 0 2px var(--edge); }
+  nav.side button:not(.on):hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
+  nav.side button.on:hover { background: color-mix(in srgb, var(--ink) 4%, var(--panel)); }
+  .ftab:not(.on):hover { background: color-mix(in srgb, var(--ink) 7%, var(--panel)); transform: translateY(-1px); }
+  .ftab.on:hover { opacity: .9; }
+  .gchip:not(.on):not(:disabled):hover { background: color-mix(in srgb, var(--ink) 7%, var(--panel)); border-color: var(--ink); }
+  .gchip.on:not(:disabled):hover { opacity: .88; }
+  .rtag:hover { text-decoration: underline; }
+  .rptags .rtag button:hover { opacity: .65; }
+  .rtagb:not(.on):hover { background: color-mix(in srgb, var(--ink) 7%, var(--panel)); border-color: var(--ink); }
+  .rtagb.on:hover { opacity: .88; }
+  .rswc:hover { transform: scale(1.14); }
+  .rswi:hover { background: color-mix(in srgb, var(--ink) 7%, var(--panel)); border-color: var(--ink); transform: scale(1.06); }
+  .ceopt:hover { background: color-mix(in srgb, var(--ink) 4%, var(--panel)); border-color: color-mix(in srgb, var(--ink) 55%, var(--edge)); }
+  .edcol:hover { transform: scale(1.18); border-color: #fff; }
+  .star:hover { transform: scale(1.18); filter: brightness(1.1); }
+  .rptimebtn:hover { border-color: var(--edge); background: color-mix(in srgb, var(--ink) 6%, var(--bg)); }
+  .rinfo:hover { background: color-mix(in srgb, #007AFF 14%, transparent); border-radius: 50%; }
+  .pkitem:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+  .addloop:hover { border-color: var(--edge); color: var(--ink); background: color-mix(in srgb, var(--ink) 4%, var(--panel)); }
+  .fpic:hover { filter: brightness(.95); }
+  .fpic.ffile:hover { background: color-mix(in srgb, var(--ink) 6%, var(--bg)); }
+  .fnote:hover { filter: brightness(.94); box-shadow: 0 0 0 1.5px color-mix(in srgb, currentColor 30%, transparent); }
+  .dpgo:hover { opacity: .78; }
+  .vnote:hover { background: #F5B80040; color: #FFE58A; }
+  .jthumb:hover { border-color: var(--edge); transform: scale(1.03); }
+  .src:hover { border-color: var(--edge); transform: translateY(-1px); box-shadow: 2px 2px 0 var(--hard); }
+  .wblk:hover, .wk .blk:hover { filter: brightness(.92); box-shadow: 0 0 0 1.5px var(--edge) inset; }
+  .cbmore > summary:hover, .spages summary:hover, .tdign summary:hover { color: var(--ink); text-decoration: underline; }
+  .tfoot a:hover, .rmeta a:hover { color: var(--ink); text-decoration: underline; }
+  .opt:hover, .rsub:hover { color: var(--ink); }
+  .libsort:hover, .rpsel:hover, .spsel:not(:disabled):hover { border-color: var(--ink); }
+  .keepbadge:hover { filter: brightness(.92); }
+  .segx label:hover input:not(:checked) + span { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
+  .viewas:hover { border-style: solid; background: color-mix(in srgb, var(--ink) 5%, var(--panel)); }
+  .sw:hover i { filter: brightness(.92); }
+  .rtile.on:hover, .rlist.on:hover { filter: brightness(.93); }
+  .rqo:hover { background: color-mix(in srgb, var(--ink) 6%, var(--panel)); }
+  .rqo.rqbell:hover { background: color-mix(in srgb, #FF9500 22%, var(--panel)); border-color: #FF9500; }
+  .rqo.rqbell.on:hover { filter: brightness(.93); }
 </style>
 <script>
 // Light / dark (12-08). Every dark colour on this page is written once, inside
@@ -3335,10 +3400,10 @@ function renderLoops() {
   const rank = (o) => (o.due && o.due <= td ? 0 : 4) + (o.flag ? 0 : 2) + (o.priority >= 2 ? 0 : 1);
   const SHOW = 5, open = [...L.open].sort((a, b) => rank(a) - rank(b) || (a.due || "9").localeCompare(b.due || "9")).slice(0, SHOW);
   const due = L.open.filter(o => o.due && o.due <= td).length, late = L.open.some(overdue);
-  const stat = (n, label, cls, icon) => `<div class="hlstat ${cls || ""}"><span class="hlsi">${cxIcon(icon)}</span><div><b>${n}</b><span>${label}</span></div></div>`;
+  const stat = (n, label, cls, icon, view) => `<button type="button" class="hlstat ${cls || ""}" data-view="${view}"><span class="hlsi">${cxIcon(icon)}</span><div><b>${n}</b><span>${label}</span></div></button>`;
   const keep = document.activeElement && document.activeElement.id === "hlIn" ? $("hlIn").value : null;
   box.innerHTML = `<div class="hlcard">
-    <div class="hlstats">${stat(L.open.length, t("hlOpen"), "open", "☐")}${stat(due, t("hlDue"), late ? "late" : "due", "🕒")}${stat(L.done.length, t("hlDone"), "ok", "☑")}</div>
+    <div class="hlstats">${stat(L.open.length, t("hlOpen"), "open", "☐", "all")}${stat(due, t("hlDue"), late ? "late" : "due", "🕒", "today")}${stat(L.done.length, t("hlDone"), "ok", "☑", "done")}</div>
     ${checking ? `<div class="hlcheck">${loading(t("checkingDone"))}</div>` : ""}
     ${open.length ? `<div class="hllist">${open.map(o => `<div class="hlrow" data-k="${esc(key(o))}" style="--c:${listOf(o).color}">
         <button class="rck" data-done="${esc(key(o))}" aria-label="${t("markDone")}" title="${t("markDone")}"></button>
@@ -3349,6 +3414,7 @@ function renderLoops() {
     <div class="hlbox"><div class="hladd"><span class="rqring" aria-hidden="true"></span><input id="hlIn" placeholder="${t("hlAddPh")}" maxlength="300" spellcheck="false" aria-label="${t("tdAdd")}">
       <button class="btn dark sm rqgo" id="hlGo" disabled>${cxIcon("＋")}${t("rmAddBtn")}</button></div><div class="rqopts sm" id="hlOpts"></div></div>
     <div class="hlfoot"><button class="btn sm" id="tdAll">${t("tdAll")}<span aria-hidden="true">→</span></button></div></div>`;
+  box.querySelectorAll(".hlstat[data-view]").forEach(el => el.onclick = () => goTodo(null, false, el.dataset.view));
   box.querySelectorAll(".hltx").forEach(el => el.onclick = () => goTodo(el.dataset.k));
   if ($("hlMore")) $("hlMore").onclick = () => goTodo();
   $("tdAll").onclick = () => goTodo();
@@ -3375,9 +3441,10 @@ function renderLoops() {
   inp.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); add(); } };
 }
 let todoFocus = null;
-function goTodo(k, add) {
+function goTodo(k, add, view) {
   todoQ = ""; todoFocus = k || null; todoSel = null; todoEdit = null;
-  if (k || add) todoView = "all";
+  if (view) todoView = view;
+  else if (k || add) todoView = "all";
   setPage("todos");
   return showTodos().then(() => { if (add && $("rqIn")) $("rqIn").focus(); }).catch(showErr);
 }
