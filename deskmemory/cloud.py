@@ -34,7 +34,8 @@ LAST_CLOUD = "last_cloud_backup"
 KEEP_IN_DRIVE = 2
 EVERY = 3 * 3600         # 12-10: every 3 hours when something new was recorded (was once a day:
                          # use one computer all day, open another tomorrow, and the cloud had nothing)
-EVERY_ANYWAY = 86400     # and once a day even if nothing was (notes, to-dos, settings change too)
+EVERY_ANYWAY = 86400     # and once a day even if nothing was (settings change too)
+USER_CHANGED = "user_changed_at"   # 12-10: set by triggers in store.py / uploads.py
 
 NOTICE = """Convenient mode - please read:
   * Your data is backed up every day to a hidden DeskMemory folder in YOUR Google
@@ -245,8 +246,12 @@ def cloud_due(store, s, now: float) -> bool:
         return False
     if now - last >= EVERY_ANYWAY:
         return True
-    newest = store.conn.execute("SELECT MAX(ts) FROM captures").fetchone()[0]
-    return bool(newest and newest > last)
+    newest = store.conn.execute("SELECT MAX(ts) FROM captures").fetchone()[0] or 0
+    try:
+        changed = float(store.get_meta(USER_CHANGED) or 0)     # chats, favorites, to-dos, notes, files
+    except ValueError:
+        changed = 0
+    return max(newest, changed) > last
 
 
 def note_full(store, now: float | None = None) -> None:

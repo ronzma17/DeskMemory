@@ -698,3 +698,32 @@ def test_the_weekly_report_is_announced_once_and_remembered(data):
     assert r["unread"] == 1 and r["items"][0]["kind"] == "weekly" and r["items"][0]["args"] == ["2026-12-07"]
     assert api.set_flag({"name": "week_told", "value": "2026-12-07"})["value"] == "2026-12-07"
     assert api.set_flag({"name": "week_seen", "value": "2026-12-07"})["value"] == "2026-12-07"
+
+
+def test_a_change_without_new_screenshots_still_goes_up_within_3_hours(data):
+    """12-10: favorites, chats, to-dos, notes and uploaded files count as something new, so
+    they don't wait a whole day for the cloud when nothing new was recorded."""
+    import time
+    from deskmemory import cloud, favs, uploads
+    from deskmemory.privacy import Settings
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    st, s = api.store, Settings(cloud_mode="convenient")
+    gap = 3 * 3600 + 60
+    for what, act in [
+        ("favorite", lambda: favs.save(st, {1: {"at": 1}})),
+        ("chat", lambda: st.conn.execute("INSERT INTO chats (id, title, created, updated, turns) VALUES ('c1', 't', 1, 1, '[]')")),
+        ("to-do", lambda: st.set_meta("loops:2026-12-10", "[]")),
+        ("note", lambda: st.set_meta("notes", "{}")),
+        ("chat deleted", lambda: st.conn.execute("DELETE FROM chats WHERE id = 'c1'")),
+        ("file", lambda: uploads.add_file(st, tmp_path, b"hello", "a.txt", None)),
+        ("the app's own bookkeeping", lambda: (st.set_meta("ui:seen", "x"), st.set_meta("notices", "[]"))),
+    ]:
+        time.sleep(0.02)
+        last = time.time()
+        st.set_meta(cloud.LAST_CLOUD, str(last))
+        assert not cloud.cloud_due(st, s, last + gap), what           # no new screenshot, nothing changed
+        time.sleep(0.02)
+        act(); st.conn.commit()
+        assert cloud.cloud_due(st, s, last + gap) == (what != "the app's own bookkeeping"), what
+        assert not cloud.cloud_due(st, s, last + 3600), what          # still not before 3 hours

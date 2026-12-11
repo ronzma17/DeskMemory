@@ -138,6 +138,24 @@ CREATE TABLE IF NOT EXISTS pauses (start REAL NOT NULL, "end" REAL);
 -- Conversations with the AI (12-04), kept so the Chats page can list and reopen them.
 -- Same encrypted database as everything else. turns = JSON list of question + answer.
 CREATE TABLE IF NOT EXISTS chats (id TEXT PRIMARY KEY, title TEXT, created REAL, updated REAL, turns TEXT);
+
+-- 12-10: when something the user made or changed last changed (chats, favorites, to-dos,
+-- notes, reports, pins; a screenshot deleted), so the cloud backup goes up within 3 hours
+-- even when no new screenshot came in. Triggers: no writer can forget it.
+CREATE TRIGGER IF NOT EXISTS changed_chat_add AFTER INSERT ON chats BEGIN
+    INSERT OR REPLACE INTO meta (key, value) VALUES ('user_changed_at', (julianday('now') - 2440587.5) * 86400.0); END;
+CREATE TRIGGER IF NOT EXISTS changed_chat_edit AFTER UPDATE ON chats BEGIN
+    INSERT OR REPLACE INTO meta (key, value) VALUES ('user_changed_at', (julianday('now') - 2440587.5) * 86400.0); END;
+CREATE TRIGGER IF NOT EXISTS changed_chat_del AFTER DELETE ON chats BEGIN
+    INSERT OR REPLACE INTO meta (key, value) VALUES ('user_changed_at', (julianday('now') - 2440587.5) * 86400.0); END;
+CREATE TRIGGER IF NOT EXISTS changed_capture_del AFTER DELETE ON captures BEGIN
+    INSERT OR REPLACE INTO meta (key, value) VALUES ('user_changed_at', (julianday('now') - 2440587.5) * 86400.0); END;
+CREATE TRIGGER IF NOT EXISTS changed_meta AFTER INSERT ON meta
+    WHEN NEW.key IN ('favs', 'favs_items', 'favs_order', 'notes', 'todo_lists', 'dismissed-loops', 'pinned_chats',
+                     'day_pins', 'kept_shots', 'lib_pins')
+      OR NEW.key LIKE 'loops:%' OR NEW.key LIKE 'diary:%'
+BEGIN
+    INSERT OR REPLACE INTO meta (key, value) VALUES ('user_changed_at', (julianday('now') - 2440587.5) * 86400.0); END;
 """
 
 EPISODE_GAP_SEC = 10 * 60  # sightings closer than this are merged into one
