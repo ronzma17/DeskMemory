@@ -133,10 +133,9 @@
   /* today */
   .sum { font-size: 16px; line-height: 1.7; margin-bottom: 20px; }
   .act { display: flex; gap: 16px; padding: 14px 18px; }
-  .act .tm { width: 92px; flex-shrink: 0; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .act .nm { font-weight: 600; overflow-wrap: anywhere; }
   .act .wh { font-size: 14px; color: var(--muted); margin-top: 3px; }
-  .act > div:nth-child(2) { flex: 1; }
+  .act .actmain { flex: 1; min-width: 0; }
   .actbtns { display: flex; gap: 6px; align-self: center; flex: none; }
   .actbtn { width: 34px; height: 34px; display: inline-grid; place-items: center; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); color: var(--ink); cursor: pointer; padding: 0; }
   .actbtn svg { width: 17px; height: 17px; margin: 0; }
@@ -3186,9 +3185,11 @@ function renderToday(r, writing) {
   const by = {}; (s && s.activities || []).forEach(a => by[a.i] = a);
   const i = r.days.indexOf(f.day);
   const acts = f.activities.map((a, k) => {
-    const tm = a.spans.slice(0, 3).map(([x, y]) => `${fmt(x, false)}–${fmt(y, false)}`).join("<br>");
+    // 12-11: no column of time ranges on the left (a long list of "08:52–09:02" was noise);
+    // they show on hover, and the 🕒 button opens the timeline there
+    const tm = a.spans.map(([x, y]) => `${fmt(x, false)}–${fmt(y, false)}`).join("  ");
     const what = by[k] && by[k].what ? esc(by[k].what) : app(a.app);
-    return `<div class="card act"><div class="tm">${tm}</div><div style="min-width:0">
+    return `<div class="card act" title="${esc(tm)}"><div class="actmain">
       <div class="nm">${esc(by[k] && by[k].label || a.name)} <span class="meta">· ${mins(a.seconds)}</span></div>
       <div class="wh">${what}</div></div>
       <div class="actbtns">${a.cover ? actBtn("🖼", "seeScreen", `data-id="${a.cover}"`) : ""}${actBtn("🕒", "actTl", `data-tl="${k}"`)}${f.files ? actBtn("📂", "actFiles", `data-fl="${k}"`) : ""}</div></div>`;
