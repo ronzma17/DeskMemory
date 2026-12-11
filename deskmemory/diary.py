@@ -108,9 +108,12 @@ def periods(acts) -> list[dict]:
         big = [(x, sec) for x, sec in ranked if sec >= PART_SHARE * active][:PARTS] or ranked[:1]
         other = active - sum(sec for _, sec in big)
         blocks.append({"start": round(p["start"]), "end": round(p["end"]), "active_s": round(active),
-                       "parts": [{"name": x.name, "seconds": round(sec),
+                       "parts": [{"name": x.name, "app": x.app, "seconds": round(sec),
                                   "cover": x.ids[len(x.ids) // 2] if x.ids else None} for x, sec in big],
-                       "other_s": round(other) if other >= 60 else 0})
+                       "other_s": round(other) if other >= 60 else 0,
+                       # 12-11: the simple timeline lists what was done, small things too
+                       "top": [{"name": x.name, "app": x.app, "seconds": round(sec),
+                                "cover": x.ids[len(x.ids) // 2] if x.ids else None} for x, sec in ranked[:5]]})
     return blocks
 
 

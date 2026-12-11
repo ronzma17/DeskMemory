@@ -2315,7 +2315,10 @@ class Api:
             else:
                 sessions.append({"first": cid, "start": ts, "end": ts, "count": 1, "app": app,
                                  "title": title, "cover": cid if rel else None})
-        return {"day": d, "days": days, "sessions": sessions}
+        from . import diary
+        with self.store.lock:
+            blocks = diary.facts(self.store, d)["periods"]     # 12-11: the simple timeline
+        return {"day": d, "days": days, "sessions": sessions, "periods": blocks}
 
     def day_find(self, d: str, q: str) -> dict:
         """Timeline search (12-08): when, on day `d`, was `q` on screen? The page already

@@ -103,6 +103,17 @@ def test_today_api(tmp_path, monkeypatch):
     assert api.today("2026-11-01")["facts"]["activities"] == []
 
 
+def test_day_api_has_the_simple_timeline(tmp_path):
+    """12-11: the timeline opens simple: the day in blocks, each with what was done in it."""
+    from deskmemory.web import Api
+    s = day(tmp_path)
+    r = Api(s, tmp_path).day("2026-11-25")
+    assert r["sessions"] and len(r["periods"]) >= 1
+    morning = r["periods"][0]
+    assert morning["top"][0]["name"] == "春季活动方案 v3" and morning["top"][0]["app"] == "WINWORD.EXE"
+    assert morning["start"] < morning["end"]
+
+
 def test_week_facts_and_report(tmp_path):
     s = day(tmp_path)                                   # data on Wed 2026-11-25
     w = diary.week_facts(s, "2026-11-27")
@@ -270,7 +281,9 @@ def test_ai_todos_read_clean_and_can_be_turned_off(tmp_path):
 
 
 def test_a_day_becomes_a_few_tidy_blocks():
-    from types import SimpleNamespace as A
+    from functools import partial
+    from types import SimpleNamespace
+    A = partial(SimpleNamespace, app="x.exe")
     h = 3600
     game = A(name="League of Legends", seconds=5400, spans=[[13 * h, 13 * h + 1800], [13 * h + 2400, 14.5 * h]], ids=[1, 2])
     chat = A(name="WeChat", seconds=600, spans=[[13.2 * h, 13.4 * h]], ids=[3])
@@ -282,6 +295,7 @@ def test_a_day_becomes_a_few_tidy_blocks():
     assert [p["name"] for p in b[0]["parts"]] == ["League of Legends"]     # WeChat is under 25%: "other"
     assert b[0]["other_s"] == 600
     assert b[1]["parts"][0]["name"] == "Homework.docx" and b[1]["other_s"] == 150
+    assert [p["name"] for p in b[0]["top"]] == ["League of Legends", "WeChat"]   # 12-11: the simple timeline lists both
 
 
 def test_same_promise_read_twice_shows_once():

@@ -137,6 +137,22 @@
   .act .wh { font-size: 14px; color: var(--muted); margin-top: 3px; }
   .act .actmain { flex: 1; min-width: 0; }
   #q::placeholder { transition: opacity .28s ease; } #q.phout::placeholder { opacity: 0; }
+  #tlWrap.simple .tl, #tlWrap.simple .tlfound, #tlWrap.simple #dHour { display: none; }
+  #tlWrap:not(.simple) .tlsimple { display: none; }
+  .tlseg { padding: 3px; background: var(--panel); border: 1px solid var(--edge); }
+  .tlseg button { padding: 5px 14px; font-weight: 600; } .tlseg button.on { background: var(--ink); color: var(--panel); box-shadow: none; }
+  .tsday { color: var(--muted); margin: 2px 2px 12px; font-size: 14px; }
+  .tsb { display: flex; gap: 16px; padding: 16px 18px; margin-bottom: 12px; align-items: stretch; }
+  .tsbmain { flex: 1; min-width: 0; }
+  .tsbh { display: flex; align-items: baseline; gap: 10px; } .tsbh b { font-size: 16px; font-variant-numeric: tabular-nums; }
+  .tsbd { margin: 6px 0 10px; line-height: 1.6; overflow-wrap: anywhere; }
+  .tsbl { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .tsbl li { display: flex; align-items: center; gap: 8px; font-size: 13.5px; min-width: 0; }
+  .tsbl li .ellip { min-width: 0; } .tsbl li > :last-child { margin-left: auto; flex-shrink: 0; color: var(--muted); font-size: 12.5px; }
+  .tsbl .sicon { width: 22px; height: 22px; font-size: 12px; flex-shrink: 0; }
+  .tsbside { display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; gap: 10px; flex-shrink: 0; }
+  .tsbimg { width: 168px; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); cursor: zoom-in; }
+  @media (max-width: 760px) { .tsbimg { width: 110px; } }
   .rankhd { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0 10px; }
   .rankhd h2 { margin: 0; }
   .rankseg { padding: 3px; background: var(--panel); border: 1px solid var(--edge); }
@@ -2228,7 +2244,9 @@ const I18N = {
     noSummary: "No summary yet. Click “Write summary” (usually under 1 cent).",
     nothingThatDay: "Nothing recorded this day.", stale: "New activity since the summary. Click “Update summary” to refresh it.",
     atPC: "At the PC {0}", screens: "{0} screens", nfiles: "{0} files", sites: "{0} sites", by: "Summary: {0}",
-    byThing: "By activity", rankDay: "Day", rankWeek: "Week", actDay1: "1 day", actDays: "{0} days", nothingThatWeek: "Nothing recorded this week.", openLoops: "Not wrapped up yet", seeScreen: "See the screen", seeSource: "See where",
+    byThing: "By activity", tsSimple: "Simple", tsDetail: "Details", tsDetails: "Details", tsOther: "Other things",
+    tsDay: "At the computer from {0} to {1}, {2} in all, in {3} stretches.", tsMost: "Mostly {0}", tsAlso: ", also {0}.", tsEnd: ".", tsMix: "Back and forth between {0}.",
+    tsNone: "Only short moments at the computer this day. Details shows each one.", rankDay: "Day", rankWeek: "Week", actDay1: "1 day", actDays: "{0} days", nothingThatWeek: "Nothing recorded this week.", openLoops: "Not wrapped up yet", seeScreen: "See the screen", seeSource: "See where",
     noLoops: "No follow-ups found.", loopsLater: "Follow-ups are identified when the summary is written.",
     others: "{0} small things, {1} in total", todo: "To do",
     weekTitle: "This week at a glance", weekOf: "Week of {0} · {1} in total", prevWeek: "‹ Last week", nextWeek: "Next week ›",
@@ -2311,7 +2329,9 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     noSummary: "尚无总结。点「写总结」生成（通常不到 1 美分）。",
     nothingThatDay: "这一天没有记录。", stale: "总结生成后有新的记录，可点击「更新总结」。",
     atPC: "在电脑前 {0}", screens: "{0} 屏", nfiles: "{0} 个文件", sites: "{0} 个网站", by: "总结：{0}",
-    byThing: "按事情", rankDay: "日", rankWeek: "周", actDay1: "1 天", actDays: "{0} 天", nothingThatWeek: "这一周没有记录。", openLoops: "还没收尾的事", seeScreen: "看当时的屏幕", seeSource: "看原文",
+    byThing: "按事情", tsSimple: "简单", tsDetail: "细节", tsDetails: "看细节", tsOther: "其他零碎的事",
+    tsDay: "从 {0} 到 {1} 在电脑前，一共 {2}，分成 {3} 段。", tsMost: "主要在弄{0}", tsAlso: "，也看了{0}。", tsEnd: "。", tsMix: "在{0}之间来回切换。",
+    tsNone: "这一天只在电脑前待了一小会儿。点「细节」看每一段。", rankDay: "日", rankWeek: "周", actDay1: "1 天", actDays: "{0} 天", nothingThatWeek: "这一周没有记录。", openLoops: "还没收尾的事", seeScreen: "看当时的屏幕", seeSource: "看原文",
     noLoops: "未发现待跟进事项。", loopsLater: "生成总结时会同时识别待跟进事项。",
     others: "还有 {0} 件小事，一共 {1}", todo: "待办",
     weekTitle: "本周时间分布", weekOf: "{0} 这一周 · 共 {1}", prevWeek: "‹ 上周", nextWeek: "下周 ›",
@@ -2394,7 +2414,9 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     noSummary: "尚無總結。點「寫總結」生成（通常不到 1 美分）。",
     nothingThatDay: "這一天沒有紀錄。", stale: "總結生成後有新的記錄，可點選「更新總結」。",
     atPC: "在電腦前 {0}", screens: "{0} 個畫面", nfiles: "{0} 個檔案", sites: "{0} 個網站", by: "摘要：{0}",
-    byThing: "依事情", rankDay: "日", rankWeek: "週", actDay1: "1 天", actDays: "{0} 天", nothingThatWeek: "這一週沒有紀錄。", openLoops: "還沒收尾的事", seeScreen: "看當時的畫面", seeSource: "看原文",
+    byThing: "依事情", tsSimple: "簡單", tsDetail: "細節", tsDetails: "看細節", tsOther: "其他零碎的事",
+    tsDay: "從 {0} 到 {1} 在電腦前，一共 {2}，分成 {3} 段。", tsMost: "主要在弄{0}", tsAlso: "，也看了{0}。", tsEnd: "。", tsMix: "在{0}之間來回切換。",
+    tsNone: "這一天只在電腦前待了一小會兒。點「細節」看每一段。", rankDay: "日", rankWeek: "週", actDay1: "1 天", actDays: "{0} 天", nothingThatWeek: "這一週沒有紀錄。", openLoops: "還沒收尾的事", seeScreen: "看當時的畫面", seeSource: "看原文",
     noLoops: "未發現待跟進事項。", loopsLater: "生成總結時會同時識別待跟進事項。",
     others: "還有 {0} 件小事，一共 {1}", todo: "待辦",
     weekTitle: "本週時間分佈", weekOf: "{0} 這一週 · 共 {1}", prevWeek: "‹ 上週", nextWeek: "下週 ›",
@@ -2841,7 +2863,7 @@ function setPage(p) {
 }
 $("nToday").onclick = () => { setPage("today"); showToday(todayDay).catch(showErr); };
 $("nWeek").onclick = () => { setPage("week"); showWeek(weekDay).catch(showErr); };
-$("nDay").onclick = () => { setPage("day"); showDay(currentDay).catch(showErr); };
+$("nDay").onclick = () => { setPage("day"); tlShowing = tlView; showDay(currentDay).catch(showErr); };
 $("nChats").onclick = () => { setPage("chats"); showChats(chatId && thread.length ? chatId : null).catch(showErr); };
 $("nGallery").onclick = () => { setPage("gallery"); showGallery(gal.day).catch(showErr); };
 $("nFiles").onclick = () => { setPage("files"); showFiles(filesData && filesData.day).catch(showErr); };
@@ -5242,6 +5264,39 @@ function renderWeek(w, writing) {
 
 // ---- timeline: pick a day and a time, jump straight there; quick hours on the right ------
 let currentDay = null, tlQuery = "", tlTimer = 0, tlSeq = 0;
+// 12-11: the timeline opens simple (the day in a few blocks: when, roughly what) or detailed
+// (every window); your pick stays. A jump to a moment, a search or "Details" on a block shows
+// the details this once.
+let tlView = "simple", tlShowing = "simple";
+const tlQuote = (n) => LANG === "en" ? n : `「${n}」`;
+function simpleDay(r) {
+  const P = r.periods || [];
+  if (!P.length) return r.sessions.length ? `<div class="empty">${t("tsNone")}</div>` : "";
+  const total = P.reduce((a, p) => a + p.active_s, 0);
+  const head = `<div class="tsday">${t("tsDay", fmt(P[0].start, false), fmt(P[P.length - 1].end, false), mins(total), P.length)}</div>`;
+  return head + P.map((p, i) => {
+    const parts = p.top || p.parts || [], sep = LANG === "en" ? ", " : "、";
+    const shown = parts.filter(x => x.seconds >= 60).slice(0, 5), rest = p.active_s - shown.reduce((a, x) => a + x.seconds, 0);
+    // one thing took most of it: "mostly X, also Y"; otherwise: "back and forth between X, Y, Z"
+    const desc = !shown.length ? "" : shown[0].seconds >= 0.4 * p.active_s
+      ? t("tsMost", tlQuote(shown[0].name)) + (shown.length > 1 ? t("tsAlso", shown.slice(1, 3).map(x => tlQuote(x.name)).join(sep)) : t("tsEnd"))
+      : t("tsMix", shown.slice(0, 3).map(x => tlQuote(x.name)).join(sep));
+    const cover = shown.find(x => x.cover);
+    return `<div class="card tsb">
+      <div class="tsbmain"><div class="tsbh"><b>${fmt(p.start, false)} – ${fmt(p.end, false)}</b><span class="meta">${mins(p.active_s)}</span></div>
+        <div class="tsbd">${esc(desc)}</div>
+        <ul class="tsbl">${shown.map(x => { const k = appKind(x.app);
+          return `<li><span class="sicon" style="--c:${k.color}">${k.icon}</span><span class="ellip">${esc(x.name)}</span><span class="meta">${mins(x.seconds)}</span></li>`; }).join("")}
+          ${rest >= 60 ? `<li class="meta"><span class="sicon">⋯</span><span>${t("tsOther")}</span><span>${mins(rest)}</span></li>` : ""}</ul></div>
+      <div class="tsbside">${cover ? `<img class="tsbimg" loading="lazy" alt="" data-id="${cover.cover}" src="${img(cover.cover)}&w=320" onerror="this.remove()">` : ""}
+        <button class="btn sm ghost tsbgo" data-i="${i}">${t("tsDetails")} →</button></div></div>`;
+  }).join("");
+}
+function paintTlView() {
+  const w = $("tlWrap"); if (!w) return;
+  w.classList.toggle("simple", tlShowing === "simple");
+  document.querySelectorAll("#tlSeg [data-tv]").forEach(b => b.classList.toggle("on", b.dataset.tv === tlShowing));
+}
 // ---- timeline search (12-08): type a word, only the parts of the day that had it stay.
 //      App names and window titles match at once (they're on the page already); the words
 //      inside the screenshots come from the server a moment later (/api/day/find).
@@ -5261,7 +5316,7 @@ function setupFind(day) {
     applyFind(tlQuery, null);                                  // titles and app names: instantly
     if (tlQuery) tlTimer = setTimeout(() => findText(day, tlQuery), 220);
   };
-  box.oninput = run;
+  box.oninput = () => { if (box.value && tlShowing === "simple") { tlShowing = "detail"; paintTlView(); } run(); };
   box.onkeydown = (e) => {
     if (e.key === "Escape") { e.stopPropagation(); box.value = ""; run(); }
     if (e.key === "Enter") { const first = document.querySelector(".sess:not(.hide)"); if (first) glideInto(first); }
@@ -5346,7 +5401,9 @@ async function showDay(d, at) {
   }
   if (!r.sessions.length) html = `<div class="empty">${t("nothingOn", esc(r.day))}</div>`;
   const i = r.days.indexOf(r.day);
-  mainFor("day").innerHTML = `<div class="daybar">
+  if (at !== undefined && at !== "") tlShowing = "detail";
+  mainFor("day").innerHTML = `<div id="tlWrap"><div class="daybar">
+      <div class="seg tlseg" id="tlSeg" role="tablist">${["simple", "detail"].map(k => `<button data-tv="${k}" role="tab">${t(k === "simple" ? "tsSimple" : "tsDetail")}</button>`).join("")}</div>
       <button class="btn" id="dPrev">${t("prevDay")}</button>
       ${dateBtn("dPick", r.day)}
       <button class="btn" id="dNext">${t("nextDay")}</button>
@@ -5357,8 +5414,19 @@ async function showDay(d, at) {
         <input id="dFind" type="text" autocomplete="off" spellcheck="false" placeholder="${t("tlFind")}" aria-label="${t("tlFind")}" value="${esc(tlQuery)}">
         <button class="x" id="dClear" type="button" title="${t("tlClear")}" aria-label="${t("tlClear")}">✕</button></label></div>
     <div class="tlfound" id="dFound" aria-live="polite"></div>
+    <div class="tlsimple">${simpleDay(r)}</div>
     <div class="tl"><div class="tl-main">${html}</div>
-      ${hours.length ? `<nav class="hours" aria-label="${t("quickHours")}">${hours.map(h => `<button data-h="${h}">${pad(h)}:00</button>`).join("")}</nav>` : ""}</div>`;
+      ${hours.length ? `<nav class="hours" aria-label="${t("quickHours")}">${hours.map(h => `<button data-h="${h}">${pad(h)}:00</button>`).join("")}</nav>` : ""}</div></div>`;
+  paintTlView();
+  document.querySelectorAll("#tlSeg [data-tv]").forEach(b => b.onclick = () => {
+    tlShowing = tlView = b.dataset.tv; setPref("tlView", tlView); paintTlView();
+  });
+  document.querySelectorAll(".tsbimg").forEach(el => el.onclick = () => openShot(el.dataset.id));
+  document.querySelectorAll(".tsbgo").forEach(el => el.onclick = () => {
+    const p = r.periods[+el.dataset.i]; tlShowing = "detail"; paintTlView();
+    const row = [...document.querySelectorAll(".sess[data-ts]")].find(x => +x.dataset.end >= p.start);
+    if (row) { glideInto(row, { block: "start" }); row.classList.remove("flash"); void row.offsetWidth; row.classList.add("flash"); }
+  });
   document.querySelectorAll(".sess").forEach(el => {
     el._app = el.querySelector(".t2").textContent; el._title = el.querySelector(".tt").textContent;   // plain text, for matching
     el.onclick = () => seeInGallery(+(el.dataset.hit || el.dataset.id));             // a match: where the words were
@@ -9397,6 +9465,7 @@ async function loadPrefs() {
   favSort = pref("favSort", "mine"); favTab = pref("favTab", "all");
   Object.assign(SL, pref("SL", {})); Object.assign(UM, pref("UM", {}));
   filesKind = pref("filesKind", "all"); todayRank = pref("todayRank", "week");
+  tlShowing = tlView = pref("tlView", "simple");
 }
 function loadNavOrder() {
   try { const o = localStorage.getItem("navOrder"); if (o) applyNavOrder(o.split(",")); } catch (e) { /* none kept here */ }
