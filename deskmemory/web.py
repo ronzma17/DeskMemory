@@ -2265,7 +2265,7 @@ class Api:
     # A prompt you answered (any button) is kept as read: no red dot. One you never answered
     # (you closed the window on it, or a corner notice faded by itself) stays unread: the red
     # dot is how you hear about it, instead of being asked again and again.
-    NOTICE_KINDS = ("signin", "boot", "whatsnew", "update", "folder", "trial", "lowdisk", "drivefull", "restored", "weekly")
+    NOTICE_KINDS = ("signin", "boot", "whatsnew", "update", "folder", "trial", "lowdisk", "drivefull", "restored", "weekly", "pace")
     NOTICE_KEEP = 50
 
     def _notices_raw(self) -> list:

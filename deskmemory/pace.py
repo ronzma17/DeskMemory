@@ -97,6 +97,39 @@ class Pace:
         return float(self._batt[0]) if self.on_battery() and self._batt[0] is not None else None
 
 
+TOLD = "pace_told"        # meta: {reason: when it was last said, "_any": when anything was}
+TELL_AFTER = 120          # a slow-down must last this long before it is worth saying
+TELL_UPLOAD_AFTER = 600   # a backup held back by a game / call: this long
+TELL_SAME_EVERY = 7 * 86400   # the same reason: at most once a week
+TELL_ANY_EVERY = 86400        # any of them: at most once a day
+REASONS = ("battery", "battery_low", "fullscreen", "busy", "paused", "slow", "upload_game", "upload_call")
+
+
+def announce(store, reason: str, now: float | None = None) -> bool:
+    """One note in the speaker that DeskMemory slowed down / paused and why (12-10). Strictly
+    rare: each reason once a week, any of them once a day, and never while one is still
+    unread. True if it was added."""
+    import json
+    import secrets
+    if reason not in REASONS:
+        return False
+    now = now or time.time()
+    try:
+        told = json.loads(store.get_meta(TOLD) or "{}")
+        items = json.loads(store.get_meta("notices") or "[]")
+    except ValueError:
+        told, items = {}, []
+    if now - float(told.get(reason, 0)) < TELL_SAME_EVERY or now - float(told.get("_any", 0)) < TELL_ANY_EVERY:
+        return False
+    if any(isinstance(x, dict) and x.get("kind") == "pace" and not x.get("read") for x in items):
+        return False
+    items.append({"id": secrets.token_hex(4), "kind": "pace", "args": [reason], "ts": now, "read": False})
+    told[reason] = told["_any"] = now
+    store.set_meta("notices", json.dumps(items[-50:]))
+    store.set_meta(TOLD, json.dumps(told))
+    return True
+
+
 def system_sensors(me):
     """The real ones (psutil + busy.fullscreen_in_front)."""
     import psutil

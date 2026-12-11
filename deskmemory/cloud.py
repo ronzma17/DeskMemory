@@ -28,6 +28,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import busy, drive
+from .pace import TELL_UPLOAD_AFTER, announce
 from .crypto import _protect, _unprotect
 
 REFRESH_FILE = "google_refresh.dpapi"
@@ -349,9 +350,14 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
     until = {k: time.monotonic() + v for k, v in MAX_BUSY_WAIT.items()}
 
     def hold_on() -> list:
-        waited = []
+        waited, t0 = [], time.monotonic()
         busy.wait_until_free(deadline=until, should_stop=HURRY.is_set,
                              on_wait=lambda why: (waited.append(why), progress and progress("busy_" + why, 0, 0)))
+        if waited and time.monotonic() - t0 >= TELL_UPLOAD_AFTER:   # 12-10: say so in the speaker (rarely)
+            try:
+                announce(store, "upload_" + waited[0])
+            except Exception:
+                pass
         return waited
 
     if gentle:

@@ -20,7 +20,7 @@ from .privacy import (apply_mask, is_blank, load_settings, privacy_mask, setting
                       skip_reason)
 from .redact import redact, sensitive_boxes
 from . import backup, busy, cloud, retention, selfscreen
-from .pace import Pace, system_sensors
+from .pace import Pace, announce, system_sensors, TELL_AFTER
 from .crypto import write_encrypted
 from .instance import SingleInstance
 from .store import Store
@@ -138,6 +138,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     wall_start = time.monotonic()
     pacer = Pace(*system_sensors(me))    # 12-10: slower on battery, in games, when the PC is busy
     slow_said = ""
+    slow_since, slow_told = 0.0, ""      # told the user (the speaker) about this slow-down yet?
 
     st = {"seen": 0, "kept": 0, "skipped_same": 0, "skipped_blank": 0,
           "skipped_privacy": 0, "masked": 0, "redacted": 0, "peak_rss": 0}
@@ -241,7 +242,13 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 slow = "paused"
             if slow != slow_said:
                 print(f"[pace] {SLOW_SAY.get(slow, slow)}" if slow else "[pace] back to normal")
-                slow_said = slow
+                slow_said, slow_since, slow_told = slow, started, ""
+            if slow and slow != slow_told and started - slow_since >= TELL_AFTER and not compacting.is_set():
+                slow_told = slow                 # once per slow-down; announce() keeps it rare
+                try:
+                    announce(store, slow)
+                except Exception:
+                    pass
             new_app = last_win is not None and app != last_win[0]
             switched = new_app or (last_win is not None and title != last_win[1] and started - last_grab >= 2)
             if new_app:
