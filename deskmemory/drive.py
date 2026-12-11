@@ -26,7 +26,9 @@ CHUNK = 8 * 1024 * 1024        # must be a multiple of 256 KB (Google's rule)
 
 
 class DriveError(RuntimeError):
-    pass
+    def __init__(self, msg: str, code: int = 0):
+        super().__init__(msg)
+        self.code = code
 
 
 def _call(method: str, url: str, token: str, data: bytes | None = None,
@@ -38,7 +40,7 @@ def _call(method: str, url: str, token: str, data: bytes | None = None,
     except urllib.error.HTTPError as e:
         if e.code == 308:          # "resume incomplete": Google's normal answer mid-upload
             return e
-        raise DriveError(f"Google Drive {e.code}: {e.read().decode(errors='replace')[:200]}") from None
+        raise DriveError(f"Google Drive {e.code}: {e.read().decode(errors='replace')[:200]}", e.code) from None
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         raise DriveError(f"can't reach Google Drive: {e}") from None
 
@@ -96,28 +98,58 @@ class _Paced:
         return block
 
 
+def _stored(r) -> int:
+    """How many bytes Google holds, from a 308's "Range: bytes=0-N" (none yet: no Range)."""
+    rng = (r.headers.get("Range") or "") if getattr(r, "headers", None) is not None else ""
+    return int(rng.rsplit("-", 1)[1]) + 1 if rng.startswith("bytes=") and "-" in rng else 0
+
+
+def start_session(token: str, size: int, name: str, props: dict | None = None) -> str:
+    meta = {"name": name, "parents": ["appDataFolder"]}
+    if props:
+        meta["appProperties"] = {k: str(v)[:100] for k, v in props.items()}
+    with _call("POST", f"{UPLOAD}?uploadType=resumable", token, json.dumps(meta).encode(),
+               {"Content-Type": "application/json; charset=UTF-8",
+                "X-Upload-Content-Type": "application/octet-stream",
+                "X-Upload-Content-Length": str(size)}) as r:
+        return r.headers["Location"]
+
+
 def upload(token: str, path: Path, name: str, props: dict | None = None, progress=None,
-           pace: bool = False, wait=None) -> dict:
+           pace: bool = False, wait=None, session: str = "", on_session=None) -> dict:
     """Resumable upload of `path` into the app folder. Returns the new file's info.
     props: small labels kept with the file (12-09: which computer it is from).
     progress(sent_bytes, total_bytes): after each 8 MB piece Google has stored.
     pace=True (12-10): after a first 2 MB piece at full speed, send at most half as fast.
-    wait(): called before each piece; blocks while the user is in a game or on a call."""
+    wait(): called before each piece; blocks while the user is in a game or on a call.
+    session (12-10): carry on an upload that was cut off (the app was closed or killed, the PC
+    went to sleep): Google keeps what it got for about a week. on_session(url) is told a new
+    one as soon as it exists, so it can be kept for that."""
     import time
     size = path.stat().st_size
-    meta = {"name": name, "parents": ["appDataFolder"]}
-    if props:
-        meta["appProperties"] = {k: str(v)[:100] for k, v in props.items()}
-    meta = json.dumps(meta).encode()
-    with _call("POST", f"{UPLOAD}?uploadType=resumable", token, meta,
-               {"Content-Type": "application/json; charset=UTF-8",
-                "X-Upload-Content-Type": "application/octet-stream",
-                "X-Upload-Content-Length": str(size)}) as r:
-        session = r.headers["Location"]
     sent, rate = 0, None
+    if session:
+        try:
+            r = _call("PUT", session, token, b"", {"Content-Length": "0", "Content-Range": f"bytes */{size}"})
+        except DriveError as e:
+            if e.code not in (400, 404, 410):          # gone / expired: start a new one below
+                raise
+            session = ""
+        else:
+            if getattr(r, "code", 200) in (200, 201):  # it had all arrived before the cut
+                if progress:
+                    progress(size, size)
+                with r:
+                    return json.loads(r.read())
+            sent = _stored(r)
+    if not session:
+        session = start_session(token, size, name, props)
+        if on_session:
+            on_session(session)
     if progress:
-        progress(0, size)
+        progress(sent, size)
     with open(path, "rb") as f:
+        f.seek(sent)
         while True:
             if wait:
                 wait()
@@ -135,11 +167,13 @@ def upload(token: str, path: Path, name: str, props: dict | None = None, progres
                     progress(size, size)
                 with r:
                     return json.loads(r.read())
-            sent += len(piece)          # 308: piece stored, send the next one
-            if progress:
-                progress(sent, size)
             if not piece:
                 raise DriveError("upload ended without Google confirming the file")
+            got = _stored(r)                # 308: what Google holds now; normally all of the piece
+            sent = got if 0 < got <= sent + len(piece) else sent + len(piece)
+            f.seek(sent)
+            if progress:
+                progress(sent, size)
 
 
 def download(token: str, file_id: str, dest: Path, progress=None, total: int = 0) -> int:

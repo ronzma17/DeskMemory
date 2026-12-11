@@ -17,6 +17,7 @@ want that.
 from __future__ import annotations
 
 import base64
+import sys
 import json
 import threading
 import time
@@ -198,7 +199,7 @@ def cloud_backup(store, data_dir: Path, db_path: Path, s, now: float | None = No
             progress("wait", 0, 0)
         _ONE_AT_A_TIME.acquire()
     try:
-        with busy.background():
+        with _FolderLock(data_dir, progress), busy.background():
             return _cloud_backup(store, data_dir, db_path, s, now, full, progress, gentle)
     finally:
         _ONE_AT_A_TIME.release()
@@ -207,50 +208,203 @@ def cloud_backup(store, data_dir: Path, db_path: Path, s, now: float | None = No
 _ONE_AT_A_TIME = threading.Lock()
 
 
+class _FolderLock:
+    """12-10: one backup at a time across programs too (the app, `deskmemory cloud now` in a
+    terminal). A lock on a file: Windows / the OS lets go of it when the program ends, even
+    when it is killed, so it never gets stuck."""
+
+    def __init__(self, data_dir: Path, progress=None):
+        self.path, self.progress, self.f = Path(data_dir) / "cloud-upload.lock", progress, None
+
+    def __enter__(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.f = open(self.path, "a+b")
+        told = False
+        while not _try_lock(self.f):
+            if self.progress and not told:
+                self.progress("wait", 0, 0)
+                told = True
+            time.sleep(2)
+        return self
+
+    def __exit__(self, *exc):
+        try:
+            _unlock(self.f)
+        finally:
+            self.f.close()
+        return False
+
+
+def _try_lock(f) -> bool:
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
+def _unlock(f) -> None:
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+    except OSError:
+        pass
+
+
+PENDING = "cloud_upload_pending"   # 12-10: a packed copy that didn't finish going up (JSON)
+RESUME_FOR = 5 * 86400             # Google keeps a cut-off upload about a week; we carry on for 5 days
+MAX_BUSY_WAIT = 3 * 3600           # games/calls: wait at most this long in all, then go ahead anyway
+
+
+def _pending(store, data_dir: Path, now: float) -> dict | None:
+    """The unfinished upload to carry on, if its packed file is still here and not too old."""
+    try:
+        p = json.loads(store.get_meta(PENDING) or "null")
+    except ValueError:
+        p = None
+    if not isinstance(p, dict):
+        return None
+    f = Path(data_dir) / str(p.get("file", ""))
+    if f.parent != Path(data_dir) or not f.is_file() or now - float(p.get("at", 0)) > RESUME_FOR:
+        _drop_pending(store, data_dir)
+        return None
+    return p
+
+
+def _drop_pending(store, data_dir: Path) -> None:
+    try:
+        p = json.loads(store.get_meta(PENDING) or "null") or {}
+    except ValueError:
+        p = {}
+    if isinstance(p, dict) and p.get("file") and "/" not in p["file"] and "\\" not in p["file"]:
+        (Path(data_dir) / p["file"]).unlink(missing_ok=True)
+    store.set_meta(PENDING, "")
+
+
+def sweep(data_dir: Path, keep: str | None = None, min_age: float = 3600) -> list[str]:
+    """12-10: what a closed / killed / crashed backup, restore or merge left behind (half-packed
+    files, half downloads, a database snapshot). At start-up, and before each backup.
+    keep: the packed copy we can still carry on; None (at start-up, the database isn't open
+    yet): any whole packed copy younger than RESUME_FOR. min_age: never touch anything another
+    program may be writing right now (it would have changed in the last hour)."""
+    data_dir = Path(data_dir)
+    now, gone = time.time(), []
+    cands = [*data_dir.glob("cloud-upload-*.tmp"), *data_dir.glob("cloud-upload-*.tmp.tmp"),
+             *data_dir.glob("export-snapshot*.db.tmp"),
+             Path(str(data_dir) + ".download.smbak"), *data_dir.parent.glob("deskmemory-restore-*.smbak")]
+    for f in cands:
+        try:
+            if f.name == keep or not f.is_file() or now - f.stat().st_mtime < min_age:
+                continue
+            if keep is None and f.name.endswith(".smbak.tmp") and now - f.stat().st_mtime < RESUME_FOR:
+                continue
+            f.unlink()
+            gone.append(f.name)
+        except OSError:
+            pass
+    from .restore import pending_dir, READY
+    half = pending_dir(data_dir)                      # a restore / merge that never got to READY
+    try:
+        if half.is_dir() and not (half / READY).exists() and now - half.stat().st_mtime > max(min_age, 6 * 3600):
+            import shutil
+            shutil.rmtree(half, ignore_errors=True)
+            gone.append(half.name)
+    except OSError:
+        pass
+    return gone
+
+
 def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, progress, gentle: bool) -> dict:
+    """12-10, if it is cut off (the app closed or killed, the PC asleep, the network gone):
+    the packed copy and Google's upload link are kept (PENDING), and the next automatic backup
+    carries on from where Google stopped receiving instead of packing and sending it all again.
+    Nothing half-sent ever shows up in Drive (Google only makes the file once it's all there),
+    and the older copies are deleted only after the new one is complete."""
     from .backup import export_all
     import secrets
     now = now or time.time()
     token = drive_token(data_dir, s)
     dev, dev_name = device(store)
-    tmp = Path(data_dir) / f"cloud-upload-{secrets.token_hex(4)}.smbak.tmp"   # `deskmemory cloud now` may run beside the app
-    # 12-10: gentle (the automatic ones): wait while a game is full screen or a call is on,
-    # before packing and between upload pieces, and send at most about half as fast as the line.
-    # "Upload now" goes straight ahead: the user asked for it right then.
+    # gentle (the automatic ones): wait while a game is full screen or a call is on, before
+    # packing and between upload pieces, and send at most about half as fast as the line.
+    # "Upload now" goes straight ahead: the user asked for it right then (and for what's new now).
     wait = None
-    if gentle:
-        last: dict = {}
+    last: dict = {}
+    until = time.monotonic() + MAX_BUSY_WAIT
 
+    def hold_on() -> list:
+        waited = []
+        busy.wait_until_free(deadline=until,
+                             on_wait=lambda why: (waited.append(why), progress and progress("busy_" + why, 0, 0)))
+        return waited
+
+    if gentle:
         def wait() -> None:
-            waited = []
-            busy.wait_until_free(on_wait=lambda why: (waited.append(why), progress and progress("busy_" + why, 0, 0)))
-            if waited and progress:                # back to the upload bar where it stopped
+            if hold_on() and progress:             # back to the upload bar where it stopped
                 progress("upload", last.get("done", 0), last.get("total", 0))
-    try:
+    p = _pending(store, data_dir, now) if gentle and not full else None
+    if p is None:
+        _drop_pending(store, data_dir)
+    sweep(data_dir, keep=p["file"] if p else "")
+    if p:
+        tmp, name, now = Path(data_dir) / p["file"], p["name"], float(p["at"])
+        r = {"bytes": int(p.get("bytes", 0)), "screenshots": int(p.get("screenshots", 0))}
+    else:
         if gentle:
-            busy.wait_until_free(on_wait=lambda why: progress and progress("busy_" + why, 0, 0))
+            hold_on()
+        tmp = Path(data_dir) / f"cloud-upload-{secrets.token_hex(4)}.smbak.tmp"   # `deskmemory cloud now` may run beside the app
+        name = f"{drive.PREFIX}acct-{datetime.fromtimestamp(now):%Y-%m-%d_%H%M%S}-{secrets.token_hex(3)}.smbak"
         if progress:
             progress("pack", 0, 0)                 # the database snapshot first: no numbers yet
-        r = export_all(data_dir, db_path, store.key, tmp, with_recovery=False, key_shots_only=not full,
-                       progress=_phase(progress, "pack"))
-        name = f"{drive.PREFIX}acct-{datetime.fromtimestamp(now):%Y-%m-%d_%H%M%S}-{secrets.token_hex(3)}.smbak"
-        up_progress = _phase(progress, "upload")
-        if gentle and progress:
-            def up_progress(done, total):
-                last.update(done=done, total=total)
-                progress("upload", done, total)
+        try:
+            r = export_all(data_dir, db_path, store.key, tmp, with_recovery=False, key_shots_only=not full,
+                           progress=_phase(progress, "pack"))
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+        p = {"file": tmp.name, "name": name, "at": now, "full": full, "session": "",
+             "bytes": r["bytes"], "screenshots": r["screenshots"]}
+        store.set_meta(PENDING, json.dumps(p))
+
+    def keep_session(url: str) -> None:
+        p["session"] = url
+        store.set_meta(PENDING, json.dumps(p))
+
+    up_progress = _phase(progress, "upload")
+    if progress:
+        def up_progress(done, total):
+            last.update(done=done, total=total)
+            progress("upload", done, total)
+    try:
         drive.upload(token, tmp, name, {"stream": "account", "device": dev, "device_name": dev_name,
-                                        "full": "1" if full else "0"}, progress=up_progress,
-                     pace=gentle, wait=wait)
-    finally:
-        tmp.unlink(missing_ok=True)
+                                        "full": "1" if p.get("full") else "0"}, progress=up_progress,
+                     pace=gentle, wait=wait, session=p.get("session", ""), on_session=keep_session)
+    except drive.DriveError as e:
+        if drive.is_full(e) or not gentle:         # not worth carrying on: start afresh next time
+            _drop_pending(store, data_dir)
+        raise
+    except BaseException:                          # stopped by the user, or something unexpected
+        _drop_pending(store, data_dir)
+        raise
+    _drop_pending(store, data_dir)
     if progress:
         progress("tidy", 0, 0)
     store.set_meta(ACCT_SYNCED, name)
     old = account_backups(token)[KEEP_IN_DRIVE:]
     for f in old:
         drive.delete(token, f["id"])
-    store.set_meta(LAST_CLOUD, str(now))
+    store.set_meta(LAST_CLOUD, str(now))           # when it was packed: anything after goes up next time
     store.set_meta(FULL_AT, "")
     store.set_meta(RETRY_AT, "")
     return {"name": name, "bytes": r["bytes"], "screenshots": r["screenshots"], "removed": len(old)}

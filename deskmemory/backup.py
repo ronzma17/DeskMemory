@@ -123,7 +123,7 @@ def export_all(data_dir: Path, db_path: Path, master: bytes, out: Path, *,
     """
     if with_recovery and not has_recovery(data_dir):
         raise RuntimeError("Set up a recovery code first: python -m deskmemory recovery")
-    snap = data_dir / "export-snapshot.db.tmp"
+    snap = data_dir / f"export-snapshot-{out.name}.db.tmp"   # 12-10: own name: a local and a cloud backup can overlap
     snapshot_db(db_path, master, snap)
     shots = sorted((data_dir / "shots").rglob("*.enc")) if (data_dir / "shots").exists() else []
     if key_shots_only:                # 12-10: pictures you uploaded are kept whole, like key screenshots

@@ -143,6 +143,13 @@ def main(argv: list[str] | None = None) -> int:
     swapped = apply_pending(cfg.data_dir)      # 12-09: a restore prepared in Settings, before anything opens the database
     if swapped:
         print(swapped)
+    try:                                       # 12-10: what a killed backup / restore / merge left behind
+        from .cloud import sweep
+        gone = sweep(cfg.data_dir)
+        if gone:
+            print(f"[cloud] cleaned up after an unfinished backup or restore: {', '.join(gone)}")
+    except Exception as e:                     # never stops the app from starting
+        print(f"[cloud] clean-up skipped: {e}")
 
     if args.cmd == "login":
         return 0 if google_login(cfg, args.url) else 1

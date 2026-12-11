@@ -54,6 +54,11 @@ def mic_in_use() -> bool:
     if not IS_WIN:
         return False
     import winreg
+    try:
+        import psutil
+        running = {(pr.info["name"] or "").lower() for pr in psutil.process_iter(["name"])}
+    except Exception:
+        running = None
 
     def scan(path: str) -> bool:
         try:
@@ -71,6 +76,10 @@ def mic_in_use() -> bool:
                 if sub == "NonPackaged":
                     if scan(path + "\\NonPackaged"):
                         return True
+                    continue
+                # "C:#Program Files#Zoom#bin#Zoom.exe": an app that crashed mid-call stays
+                # "in use"; only believe it while that program is still running
+                if running is not None and sub.lower().endswith(".exe") and sub.split("#")[-1].lower() not in running:
                     continue
                 try:
                     with winreg.OpenKey(root, sub) as k:
@@ -96,12 +105,14 @@ def busy() -> str:
     return ""
 
 
-def wait_until_free(should_stop=None, poll: float = 15, on_wait=None) -> None:
-    """Block while busy(). on_wait(reason) once when it starts waiting."""
+def wait_until_free(should_stop=None, poll: float = 15, on_wait=None, deadline: float | None = None) -> None:
+    """Block while busy(). on_wait(reason) once when it starts waiting.
+    deadline (time.monotonic()): go ahead anyway after it, so an app that crashed while using
+    the microphone (Windows may still say "in use") can't hold the backups back for good."""
     told = False
     while True:
         why = busy()
-        if not why or (should_stop and should_stop()):
+        if not why or (should_stop and should_stop()) or (deadline is not None and time.monotonic() >= deadline):
             return
         if on_wait and not told:
             on_wait(why)
