@@ -75,7 +75,9 @@
   nav.side { flex: 1 1 180px; max-width: 200px; padding: 18px 12px; display: flex; flex-direction: column; gap: 2px; }
   nav.side button { border: 0; background: none; text-align: left; padding: 9px 12px; border-radius: 8px; cursor: pointer;
                     color: var(--muted); font-size: 14px; display: flex; align-items: center; gap: 10px; min-height: 40px; }
-  nav.side button.on { background: var(--panel); color: var(--ink); font-weight: 600; box-shadow: var(--shadow); }
+  /* the chosen item looks bold through a thin outline, not font-weight: a wider bold label
+     would wrap onto a second line ("Help & feedback") only while it's chosen */
+  nav.side button.on { background: var(--panel); color: var(--ink); -webkit-text-stroke: .45px currentColor; box-shadow: var(--shadow); }
   nav.side .foot { margin-top: 24px; padding: 12px; font-size: 12px; color: var(--muted); }
   main { flex: 999 1 560px; min-width: 0; padding: 22px 24px 60px; }
   @media (max-width: 760px) { nav.side { max-width: none; flex-direction: row; flex-wrap: wrap; padding: 8px 12px 0; }
