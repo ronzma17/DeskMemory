@@ -177,22 +177,34 @@ def safe_to_upload(store, token: str) -> bool:
     return (newest.get("appProperties") or {}).get("device") in (None, dev)
 
 
-def cloud_backup(store, data_dir: Path, db_path: Path, s, now: float | None = None, full: bool = False) -> dict:
+def _phase(progress, name: str):
+    """progress(phase, done, total) -> the (done, total) callback one phase reports to."""
+    return (lambda done, total: progress(name, done, total)) if progress else None
+
+
+def cloud_backup(store, data_dir: Path, db_path: Path, s, now: float | None = None, full: bool = False,
+                 progress=None) -> dict:
     """One encrypted backup of the account's memory into Drive (no key inside); keep 2.
-    full=False: key screenshots only (the daily one, small); full=True: every screenshot."""
+    full=False: key screenshots only (the daily one, small); full=True: every screenshot.
+    progress(phase, done, total), phase = "pack" | "upload" | "tidy" (12-10: the progress bar)."""
     from .backup import export_all
     now = now or time.time()
     token = drive_token(data_dir, s)
     dev, dev_name = device(store)
     tmp = Path(data_dir) / "cloud-upload.smbak.tmp"
     try:
-        r = export_all(data_dir, db_path, store.key, tmp, with_recovery=False, key_shots_only=not full)
+        if progress:
+            progress("pack", 0, 0)                 # the database snapshot first: no numbers yet
+        r = export_all(data_dir, db_path, store.key, tmp, with_recovery=False, key_shots_only=not full,
+                       progress=_phase(progress, "pack"))
         import secrets
         name = f"{drive.PREFIX}acct-{datetime.fromtimestamp(now):%Y-%m-%d_%H%M%S}-{secrets.token_hex(3)}.smbak"
         drive.upload(token, tmp, name, {"stream": "account", "device": dev, "device_name": dev_name,
-                                        "full": "1" if full else "0"})
+                                        "full": "1" if full else "0"}, progress=_phase(progress, "upload"))
     finally:
         tmp.unlink(missing_ok=True)
+    if progress:
+        progress("tidy", 0, 0)
     store.set_meta(ACCT_SYNCED, name)
     old = account_backups(token)[KEEP_IN_DRIVE:]
     for f in old:
@@ -259,9 +271,10 @@ def computers(drive_tok: str, relay_url: str, relay_token: str) -> list[dict]:
 
 
 def restore(data_dir: Path, relay_token: str, relay_url: str, s, device: str | None = None,
-            drive_tok: str | None = None) -> dict:
+            drive_tok: str | None = None, progress=None) -> dict:
     """New PC (or Settings > Restore): that computer's newest Drive backup + its key from the
-    server -> a working data folder. device=None: the newest backup of any computer."""
+    server -> a working data folder. device=None: the newest backup of any computer.
+    progress(phase, done, total), phase = "download" | "unpack"."""
     from .backup import import_all
     token = drive_tok or drive_token(data_dir, s)
     backups = drive.list_backups(token)
@@ -274,8 +287,8 @@ def restore(data_dir: Path, relay_token: str, relay_url: str, s, device: str | N
     key = get_key(relay_url, relay_token, None if dev == "main" else dev)
     tmp = Path(data_dir).parent / f"deskmemory-restore-{int(time.time())}.smbak"
     try:
-        drive.download(token, newest["id"], tmp)
-        r = import_all(tmp, data_dir, master=key)
+        drive.download(token, newest["id"], tmp, progress=_phase(progress, "download"), total=int(newest.get("size") or 0))
+        r = import_all(tmp, data_dir, master=key, progress=_phase(progress, "unpack"))
     finally:
         tmp.unlink(missing_ok=True)
     r["backup"] = newest["name"]

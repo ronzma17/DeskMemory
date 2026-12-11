@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import hmac
 import io
+import itertools
 import json
 import os
 import re
@@ -641,9 +642,9 @@ class Api:
                 "device": dev, "device_name": dev_name, "behind": behind,
                 "full": bool(full) and (not last or float(full) > float(last)),
                 "last_bytes": int(size) if size else None, "estimate": estimate,
-                "busy": bool(self._cloud.get("running")), "step": self._cloud.get("step"),
+                "busy": bool(self._cloud.get("running")), "step": self._cloud.get("step"), "kind": self._cloud.get("kind"),
                 "error": self._cloud.get("error"), "detail": self._cloud.get("detail"), "done": self._cloud.get("done"),
-                "result": self._cloud.get("result")}
+                "result": self._cloud.get("result"), **_progress(self._cloud)}
 
     def _cloud_why(self, e: Exception) -> str:
         from . import drive
@@ -668,7 +669,7 @@ class Api:
         import threading
         if self._cloud.get("running"):
             return self.cloud_status()
-        self._cloud = {"running": True, "step": "google", "error": None, "done": False, "result": None}
+        self._cloud = {"running": True, "kind": "on", "step": "google", "error": None, "done": False, "result": None}
 
         def work() -> None:
             from . import ask, cloud, login
@@ -709,25 +710,52 @@ class Api:
 
     def cloud_now(self, body: dict | None = None) -> dict:
         """Back up to Drive right now (Settings > Backup & restore). {"full": true}: every
-        screenshot too ("upload everything", before moving to a new computer)."""
+        screenshot too ("upload everything", before moving to a new computer).
+        {"bg": true} (12-10): in the background, so the page can show how far it got; the answer
+        is the cloud status, then the page polls /api/cloud like for turning it on."""
         from . import cloud
+        body = body or {}
         s = self._settings()
         if s.cloud_mode != "convenient":
             return {"error": "off"}
+        if body.get("bg") and self._cloud.get("running"):
+            return self.cloud_status()
         try:
             if not cloud.safe_to_upload(self.store, cloud.drive_token(self.data_dir, s)):
                 with self.store.lock:
                     self.store.set_meta("acct_behind", "1")
                 return {"error": "behind"}                  # another computer uploaded since: merge first
-            return self._cloud_backup_once(s, full=bool((body or {}).get("full")))
+            if body.get("bg"):
+                return self._cloud_now_bg(s, bool(body.get("full")))
+            return self._cloud_backup_once(s, full=bool(body.get("full")))
         except Exception as e:                          # noqa: BLE001 (said on the page)
-            print(f"[cloud] backup now: {e}")
-            why = self._cloud_why(e)
-            if why == "drive_full":
-                from . import cloud
-                with self.store.lock:
-                    self.store.set_meta(cloud.FULL_AT, str(time.time()))
-            return {"error": why, "detail": _short_error(e)}
+            return self._cloud_now_failed(e)
+
+    def _cloud_now_failed(self, e: Exception) -> dict:
+        from . import cloud
+        print(f"[cloud] backup now: {e}")
+        why = self._cloud_why(e)
+        if why == "drive_full":
+            with self.store.lock:
+                self.store.set_meta(cloud.FULL_AT, str(time.time()))
+        return {"error": why, "detail": _short_error(e)}
+
+    def _cloud_now_bg(self, s, full: bool) -> dict:
+        import threading
+        self._cloud = {"running": True, "kind": "now", "step": "backup", "error": None, "done": False, "result": None}
+
+        def work() -> None:
+            st = self._cloud
+            try:
+                st["result"] = self._cloud_backup_once(s, full=full, progress=_meter(st))
+                st["done"] = True
+            except Exception as e:                          # noqa: BLE001 (said on the page)
+                r = self._cloud_now_failed(e)
+                st["error"], st["detail"] = r["error"], r["detail"]
+            finally:
+                st["running"] = False
+        threading.Thread(target=work, name="cloud-now", daemon=True).start()
+        return self.cloud_status()
 
     def cloud_rename(self, body: dict) -> dict:
         """This computer's name (shown when restoring: "Work PC", "Home PC")."""
@@ -834,26 +862,28 @@ class Api:
             from . import ask, backup, cloud, drive
             from .privacy import load_settings, save_settings
             st = self._restore
+            report = _meter(st)
+            unpack = lambda n, of: report("unpack", n, of)   # noqa: E731
             target = restore.start_fresh(self.data_dir)
             try:
                 s = self._settings()
                 token = ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE)
                 if device:
                     r = cloud.restore(target, token, s.ai_relay_url, s, device=str(device),
-                                      drive_tok=cloud.drive_token(self.data_dir, s))
+                                      drive_tok=cloud.drive_token(self.data_dir, s), progress=report)
                     label = str(body.get("name") or device)
                 else:
                     src = Path(str(path))
                     if not src.is_file():
                         raise FileNotFoundError("file")
                     if code:
-                        r = backup.import_all(src, target, code)
+                        r = backup.import_all(src, target, code, progress=unpack)
                     else:                                   # a cloud-style file: try this account's computer keys
                         r = None
                         for dev in ([d["id"] for d in cloud.server_devices(s.ai_relay_url, token)] if token else []):
                             try:
                                 key = cloud.get_key(s.ai_relay_url, token, None if dev == "main" else dev)
-                                r = backup.import_all(src, target, master=key)
+                                r = backup.import_all(src, target, master=key, progress=unpack)
                                 break
                             except (ValueError, cloud.CloudError):
                                 continue
@@ -896,7 +926,7 @@ class Api:
         ready = restore.is_ready(self.data_dir)
         st = self._restore
         return {"busy": bool(st.get("running")), "step": st.get("step"), "error": st.get("error"), "detail": st.get("detail"),
-                "ready": ready and {"from": ready.get("from"), "screenshots": ready.get("screenshots", 0)}}
+                "ready": ready and {"from": ready.get("from"), "screenshots": ready.get("screenshots", 0)}, **_progress(st)}
 
     def restore_cancel(self) -> dict:
         from . import restore
@@ -929,9 +959,10 @@ class Api:
             return {"error": "folder_failed", "detail": str(e)[:200]}
         return {"ok": True, **r}
 
-    def _cloud_backup_once(self, s, full: bool = False) -> dict:
+    def _cloud_backup_once(self, s, full: bool = False, progress=None) -> dict:
         from . import cloud
-        r = cloud.cloud_backup(self.store, self.data_dir, Path(self.data_dir) / "screenmemory.db", s, full=full)
+        r = cloud.cloud_backup(self.store, self.data_dir, Path(self.data_dir) / "screenmemory.db", s, full=full,
+                               progress=progress)
         with self.store.lock:
             self.store.set_meta("cloud_last_bytes", str(r["bytes"]))
             self.store.set_meta(cloud.OWNER, self._my_email())
@@ -1017,7 +1048,7 @@ class Api:
         import threading
         if self._cloud.get("running"):
             return self.cloud_status()
-        self._cloud = {"running": True, "step": "check", "error": None, "done": False, "result": None}
+        self._cloud = {"running": True, "kind": "sync", "step": "check", "error": None, "done": False, "result": None}
 
         def work() -> None:
             st = self._cloud
@@ -1058,13 +1089,13 @@ class Api:
         if key is None or newest is None:                 # this memory becomes the account's
             cloud.put_key(s.ai_relay_url, token, mine, replace=True)
             st["step"] = "backup"
-            st["result"] = self._cloud_backup_once(s)
+            st["result"] = self._cloud_backup_once(s, progress=_meter(st))
             return
         with self.store.lock:
             ours = key == mine and cloud.safe_to_upload(self.store, dt)
         if ours:
             st["step"] = "backup"
-            st["result"] = self._cloud_backup_once(s)
+            st["result"] = self._cloud_backup_once(s, progress=_meter(st))
             return
         # bring the account memory here, merge this computer's into it, swap at the next start
         if self.recorder:
@@ -1082,19 +1113,23 @@ class Api:
     def _link_merge(self, st: dict, s, dt: str, key: bytes, newest: dict) -> None:
         from . import backup, cloud, drive, merge, restore
         st["step"] = "download"
+        report = _meter(st)
         target = restore.start_fresh(self.data_dir)
         tmp = Path(str(self.data_dir) + ".download.smbak")
         try:
-            drive.download(dt, newest["id"], tmp)
-            backup.import_all(tmp, target, master=key)
+            drive.download(dt, newest["id"], tmp, progress=lambda n, of: report("download", n, of),
+                           total=int(newest.get("size") or 0))
+            backup.import_all(tmp, target, master=key, progress=lambda n, of: report("unpack", n, of))
         finally:
             tmp.unlink(missing_ok=True)
         st["step"] = "merge"
+        report("merge")
         from .store import Store
         t_store = Store(target / "screenmemory.db", key=key)
         try:
             with self.store.lock:
-                counts = merge.merge(self.store, Path(self.data_dir), t_store, target)
+                counts = merge.merge(self.store, Path(self.data_dir), t_store, target,
+                                     progress=lambda k, n: report("merge", k, n))
                 dev, name = cloud.device(self.store)
             for k, v in ((cloud.DEVICE_ID, dev), (cloud.DEVICE_NAME, name), (cloud.ACCT_SYNCED, newest["name"]),
                          (cloud.OWNER, self._my_email()), (cloud.UPLOAD_PENDING, "1")):
@@ -3240,6 +3275,24 @@ def _short_error(e: Exception) -> str:
     """What went wrong, short, for the "something went wrong" dialog (so it can be told to us)."""
     text = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
     return re.sub(r"(token|key|secret)=[^&\s]+", r"\1=…", text, flags=re.I)[:240]
+
+
+def _meter(st: dict):
+    """progress(phase, done, total) into a background job's state, which the page polls for its
+    progress bar (12-10). total 0 = no numbers yet (the bar just runs)."""
+    def report(phase: str, done: int = 0, total: int = 0) -> None:
+        st.update(phase=phase, n=int(done), of=int(total))
+    return report
+
+
+_JOBS = itertools.count(1)
+
+
+def _progress(st: dict) -> dict:
+    """job: a new number for each new job, so the page starts a new bar instead of carrying on
+    the last one (which ended at 100%)."""
+    return {"phase": st.get("phase"), "n": st.get("n", 0), "of": st.get("of", 0),
+            "job": st.setdefault("job", next(_JOBS)) if st else 0}
 
 
 class WebUI:

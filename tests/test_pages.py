@@ -137,6 +137,66 @@ def test_cloud_on_from_the_window(data, monkeypatch):
     assert st["error"] == "failed" and not st["on"] and "backendError" in st["detail"]
 
 
+def test_back_up_now_in_the_background_says_how_far(data, monkeypatch):
+    """12-10: Back up now runs in the background; the page polls the step and the numbers."""
+    import threading
+    import time as _t
+    from deskmemory import cloud
+    from deskmemory.privacy import load_settings, save_settings
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    s = load_settings(tmp_path); s.cloud_mode = "convenient"; save_settings(tmp_path, s)
+    go = threading.Event()
+
+    def fake_backup(*a, progress=None, **k):
+        progress("pack", 0, 0)
+        progress("upload", 40, 100)
+        go.wait(5)
+        return {"name": "b", "bytes": 100, "screenshots": 1, "removed": 0}
+    monkeypatch.setattr(cloud, "cloud_backup", fake_backup)
+    monkeypatch.setattr(cloud, "drive_token", lambda d, s: "DT")
+    monkeypatch.setattr(cloud, "safe_to_upload", lambda st, t: True)
+    monkeypatch.setattr(api, "_relay_post", lambda path, body: {"ok": True})
+    st = api.cloud_now({"bg": True})
+    assert st["busy"] and st["kind"] == "now" and st["step"] == "backup"
+    for _ in range(50):
+        if api.cloud_status()["phase"] == "upload":
+            break
+        _t.sleep(0.02)
+    st = api.cloud_status()
+    assert (st["phase"], st["n"], st["of"]) == ("upload", 40, 100)
+    assert api.cloud_now({"bg": True})["busy"]                # a second click doesn't start another
+    go.set()
+    for _ in range(100):
+        if not api.cloud_status()["busy"]:
+            break
+        _t.sleep(0.02)
+    st = api.cloud_status()
+    assert st["done"] and st["result"]["bytes"] == 100 and not st["error"]
+
+
+def test_restart_now_starts_the_app_itself_and_waits_for_the_old_one(monkeypatch):
+    """12-10: "Restart now" used to go through a hidden PowerShell that never ran without a console."""
+    import os
+    import subprocess
+    from deskmemory import restore
+    calls = []
+
+    def popen(cmd, **kw):
+        calls.append((cmd, kw))
+        if len(calls) == 1:
+            raise OSError("breakaway not allowed")            # then it tries without
+        return object()
+    monkeypatch.setattr(restore.sys, "platform", "win32")
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    restore.relaunch()
+    assert len(calls) == 2
+    cmd, kw = calls[1]
+    assert cmd == restore.launch_command()[0] and "powershell" not in " ".join(cmd).lower()
+    assert kw["env"][restore.WAIT_ENV] == str(os.getpid())
+    assert restore.WAIT_ENV not in os.environ                # only the new one is told to wait
+
+
 def test_drive_full_is_said_once_and_retried_tomorrow(data, monkeypatch):
     from deskmemory import cloud, drive
     from deskmemory.privacy import Settings
@@ -283,9 +343,9 @@ def test_second_computer_merges_into_the_account_memory(data, monkeypatch, tmp_p
     from deskmemory.privacy import load_settings, save_settings
     files, vault = {}, {}
     monkeypatch.setattr(cloud, "drive_token", lambda d, s: "DT")
-    monkeypatch.setattr(drive, "upload", lambda t, p, name, props=None: files.update({name: (P(p).read_bytes(), props or {})}) or {"id": name})
+    monkeypatch.setattr(drive, "upload", lambda t, p, name, props=None, **kw: files.update({name: (P(p).read_bytes(), props or {})}) or {"id": name})
     monkeypatch.setattr(drive, "list_backups", lambda t: [{"id": n, "name": n, "appProperties": files[n][1]} for n in list(files)[::-1]])   # newest first, like Drive
-    monkeypatch.setattr(drive, "download", lambda t, fid, dest: dest.write_bytes(files[fid][0]) and 1)
+    monkeypatch.setattr(drive, "download", lambda t, fid, dest, **kw: dest.write_bytes(files[fid][0]) and 1)
     monkeypatch.setattr(drive, "delete", lambda t, fid: files.pop(fid))
     monkeypatch.setattr(cloud, "put_key", lambda url, tok, key, replace=False, **kw: vault.update(main=key))
     def get_key(url, tok, device=None):

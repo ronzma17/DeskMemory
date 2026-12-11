@@ -21,9 +21,9 @@ def jpeg():
 def fake_cloud(monkeypatch):
     files, vault = {}, {}
     monkeypatch.setattr(cloud, "drive_token", lambda d, s: "TOKEN")
-    monkeypatch.setattr(drive, "upload", lambda t, p, name, props=None: files.update({name: Path(p).read_bytes()}) or {"id": name})
+    monkeypatch.setattr(drive, "upload", lambda t, p, name, props=None, **kw: files.update({name: Path(p).read_bytes()}) or {"id": name})
     monkeypatch.setattr(drive, "list_backups", lambda t: [{"id": n, "name": n} for n in list(files)[::-1]])   # newest first, like Drive
-    monkeypatch.setattr(drive, "download", lambda t, fid, dest: dest.write_bytes(files[fid]) and len(files[fid]))
+    monkeypatch.setattr(drive, "download", lambda t, fid, dest, **kw: dest.write_bytes(files[fid]) and len(files[fid]))
     monkeypatch.setattr(drive, "delete", lambda t, fid: files.pop(fid))
     monkeypatch.setattr(cloud, "put_key", lambda url, tok, key, replace=False, **kw: vault.update(k=key))
     monkeypatch.setattr(cloud, "get_key", lambda url, tok, device=None: vault["k"])
@@ -60,6 +60,29 @@ def test_old_pc_backs_up_new_pc_restores(tmp_path, fake_cloud):
     assert s2.search("CMAU1234567") and s2.search("ABC987654")
     assert dict(s2.conn.execute("SELECT id, image_path FROM captures"))[1] == ""
     s2.close()
+
+
+def test_backup_and_restore_say_how_far_they_got(tmp_path, fake_cloud):
+    """12-10: the progress bar: pack -> upload -> tidy, then download -> unpack, each up to its total."""
+    d = tmp_path / "old"
+    d.mkdir()
+    key = load_key(d)
+    s = Store(d / "screenmemory.db")
+    (d / "shots" / "d").mkdir(parents=True)
+    write_encrypted(key, d / "shots/d/k.thumb.jpg.enc", jpeg())
+    s.add(ts=1.0, image_path="shots/d/k.thumb.jpg.enc", dhash="0", app="a", window_title="t", size=(8, 6), text="x")
+    cloud.put_key("url", "tok", s.key)
+    seen = []
+    cloud.cloud_backup(s, d, d / "screenmemory.db", Settings(), progress=lambda *a: seen.append(a))
+    s.close()
+    phases = [p for p, *_ in seen]
+    assert phases[0] == "pack" and phases[-1] == "tidy" and "upload" not in phases   # the fake Drive reports nothing
+    pack = [(n, of) for p, n, of in seen if p == "pack" and of]
+    assert pack[-1][0] == pack[-1][1] > 0                  # packed all of it
+    seen.clear()
+    cloud.restore(tmp_path / "new", "tok", "url", Settings(), progress=lambda *a: seen.append(a))
+    unpack = [(n, of) for p, n, of in seen if p == "unpack"]
+    assert unpack and all(n <= of for n, of in unpack) and unpack[-1][1] > 0
 
 
 def test_restore_refuses_a_wrong_key(tmp_path, fake_cloud):
@@ -103,8 +126,11 @@ def test_drive_resumable_upload_in_pieces(tmp_path, monkeypatch):
     monkeypatch.setattr(drive, "CHUNK", 256 * 1024)
     f = tmp_path / "b.smbak"
     f.write_bytes(bytes(range(256)) * 3000)                # ~750 KB -> 3 pieces
-    assert drive.upload("T", f, "screenmemory-backup-x.smbak")["id"] == "F1"
+    seen = []
+    assert drive.upload("T", f, "screenmemory-backup-x.smbak", progress=lambda n, of: seen.append((n, of)))["id"] == "F1"
     assert bytes(got) == f.read_bytes()
+    size = f.stat().st_size
+    assert seen == [(0, size), (256 * 1024, size), (512 * 1024, size), (size, size)]   # a step per piece
 
 
 def test_restore_command_on_a_brand_new_pc(tmp_path, fake_cloud, monkeypatch, capsys):

@@ -112,13 +112,14 @@ def snapshot_db(db_path: Path, master: bytes, target: Path) -> None:
 
 
 def export_all(data_dir: Path, db_path: Path, master: bytes, out: Path, *,
-               with_recovery: bool = True, key_shots_only: bool = False) -> dict:
+               with_recovery: bool = True, key_shots_only: bool = False, progress=None) -> dict:
     """Everything into one .smbak file (a zip). Works while recording (see snapshot_db).
 
     with_recovery=False: no key inside at all (cloud backups in convenient mode:
       the key comes back from the server's key vault instead).
     key_shots_only=True: only the small key screenshots, not the last 7 days of full
       ones (keeps a daily cloud backup a few hundred MB instead of 1-2 GB).
+    progress(done_bytes, total_bytes): called as files go in (12-10: the progress bar).
     """
     if with_recovery and not has_recovery(data_dir):
         raise RuntimeError("Set up a recovery code first: python -m deskmemory recovery")
@@ -134,17 +135,25 @@ def export_all(data_dir: Path, db_path: Path, master: bytes, out: Path, *,
     shots += ups
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(out.name + ".tmp")
+    sizes = [f.stat().st_size for f in shots]
+    total, done = snap.stat().st_size + sum(sizes), 0
+    if progress:
+        progress(0, total)
     # ZIP_STORED: no compression. Encrypted data looks random, so it can't shrink anyway.
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
         z.writestr("FORMAT", "DeskMemory export v1\n")
         if with_recovery:
             z.write(data_dir / RECOVERY_FILE, RECOVERY_FILE)
         z.write(snap, "screenmemory.db")
+        done += snap.stat().st_size
         settings = data_dir / "settings.json"
         if settings.exists():  # your exclusions can be private too: encrypt them
             z.writestr("settings.json.enc", encrypt_bytes(master, settings.read_bytes()))
-        for f in shots:
+        for f, n in zip(shots, sizes):
             z.write(f, f.relative_to(data_dir).as_posix())
+            done += n
+            if progress:
+                progress(done, total)
     tmp.replace(out)
     snap.unlink(missing_ok=True)
     return {"screenshots": len(shots), "bytes": out.stat().st_size}
@@ -189,10 +198,10 @@ def read_export_key(archive: Path, code: str) -> bytes:
 
 
 def import_all(archive: Path, data_dir: Path, code: str | None = None, *,
-               master: bytes | None = None) -> dict:
+               master: bytes | None = None, progress=None) -> dict:
     """Unpack an export into an EMPTY data folder and make the key work on this PC.
     The key comes from the recovery `code`, or is given directly (`master`, from the
-    server's key vault in convenient mode)."""
+    server's key vault in convenient mode). progress(done_bytes, total_bytes) as it unpacks."""
     data_dir = Path(data_dir)
     if (data_dir / "screenmemory.db").exists():
         raise RuntimeError(f"{data_dir} already has data. Move it away first"
@@ -204,7 +213,13 @@ def import_all(archive: Path, data_dir: Path, code: str | None = None, *,
     data_dir.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(archive) as z:
         n = 0
-        for name in z.namelist():
+        infos = z.infolist()
+        total, done = sum(i.file_size for i in infos), 0
+        for info in infos:
+            name = info.filename
+            if progress:
+                progress(done, total)
+            done += info.file_size
             if name == "FORMAT":
                 continue
             target = (data_dir / name).resolve()

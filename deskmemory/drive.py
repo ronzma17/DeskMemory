@@ -72,9 +72,10 @@ def list_backups(token: str) -> list[dict]:
         return json.loads(r.read()).get("files", [])
 
 
-def upload(token: str, path: Path, name: str, props: dict | None = None) -> dict:
+def upload(token: str, path: Path, name: str, props: dict | None = None, progress=None) -> dict:
     """Resumable upload of `path` into the app folder. Returns the new file's info.
-    props: small labels kept with the file (12-09: which computer it is from)."""
+    props: small labels kept with the file (12-09: which computer it is from).
+    progress(sent_bytes, total_bytes): after each 8 MB piece Google has stored."""
     size = path.stat().st_size
     meta = {"name": name, "parents": ["appDataFolder"]}
     if props:
@@ -86,6 +87,8 @@ def upload(token: str, path: Path, name: str, props: dict | None = None) -> dict
                 "X-Upload-Content-Length": str(size)}) as r:
         session = r.headers["Location"]
     sent = 0
+    if progress:
+        progress(0, size)
     with open(path, "rb") as f:
         while True:
             piece = f.read(CHUNK)
@@ -94,23 +97,32 @@ def upload(token: str, path: Path, name: str, props: dict | None = None) -> dict
                        "Content-Range": f"bytes {sent}-{end}/{size}" if piece else f"bytes */{size}"}
             r = _call("PUT", session, token, piece, headers, timeout=300)
             if getattr(r, "code", 200) in (200, 201):
+                if progress:
+                    progress(size, size)
                 with r:
                     return json.loads(r.read())
             sent += len(piece)          # 308: piece stored, send the next one
+            if progress:
+                progress(sent, size)
             if not piece:
                 raise DriveError("upload ended without Google confirming the file")
 
 
-def download(token: str, file_id: str, dest: Path) -> int:
+def download(token: str, file_id: str, dest: Path, progress=None, total: int = 0) -> int:
+    """progress(got_bytes, total_bytes) every MB; total = the file's size from list_backups
+    (0 if unknown: Google's Content-Length is used when it sends one)."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     n = 0
     with _call("GET", f"{API}/{file_id}?alt=media", token, timeout=300) as r, open(dest, "wb") as out:
+        total = total or int(r.headers.get("Content-Length") or 0)
         while True:
             block = r.read(1024 * 1024)
             if not block:
                 return n
             out.write(block)
             n += len(block)
+            if progress:
+                progress(n, total)
 
 
 def delete(token: str, file_id: str) -> None:
