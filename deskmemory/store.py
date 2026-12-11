@@ -328,20 +328,28 @@ class Store:
 
         # Step 2: which screenshots showed those lines? A temp table holds the
         # matched ids (could be thousands, too many for an IN (...) list).
-        self.conn.execute("CREATE TEMP TABLE IF NOT EXISTS _matched"
-                          " (line_id INTEGER PRIMARY KEY, snippet TEXT)")
-        self.conn.execute("DELETE FROM _matched")
-        self.conn.executemany("INSERT OR IGNORE INTO _matched VALUES (?, ?)", matches)
-        rows = self.conn.execute(
-            """
-            SELECT c.id, c.ts, c.image_path, c.app, c.window_title, m.snippet
-            FROM _matched m
-            JOIN capture_lines cl ON cl.line_id = m.line_id
-            JOIN captures c       ON c.id = cl.capture_id
-            WHERE c.ts >= ? AND c.ts < ?
-            ORDER BY c.ts, m.line_id
-            """, (since if since is not None else float("-inf"),
-                  until if until is not None else float("inf"))).fetchall()
+        # Writing the temp table opens a transaction by itself; left open, it pins this
+        # connection to an old snapshot and its next write fails with "database is locked"
+        # once the recorder has saved a screenshot (12-10: the day summary, after the AI call).
+        opened = not self.conn.in_transaction
+        try:
+            self.conn.execute("CREATE TEMP TABLE IF NOT EXISTS _matched"
+                              " (line_id INTEGER PRIMARY KEY, snippet TEXT)")
+            self.conn.execute("DELETE FROM _matched")
+            self.conn.executemany("INSERT OR IGNORE INTO _matched VALUES (?, ?)", matches)
+            rows = self.conn.execute(
+                """
+                SELECT c.id, c.ts, c.image_path, c.app, c.window_title, m.snippet
+                FROM _matched m
+                JOIN capture_lines cl ON cl.line_id = m.line_id
+                JOIN captures c       ON c.id = cl.capture_id
+                WHERE c.ts >= ? AND c.ts < ?
+                ORDER BY c.ts, m.line_id
+                """, (since if since is not None else float("-inf"),
+                      until if until is not None else float("inf"))).fetchall()
+        finally:
+            if opened and self.conn.in_transaction:
+                self.conn.commit()
 
         # Step 3: merge screenshots that are close in time into one sighting.
         hits: list[Hit] = []

@@ -167,3 +167,27 @@ def test_old_runs_table_gets_new_counters_and_unknown_ones_are_ignored(tmp_path)
     s.update_run(rid, seen=5, skipped_self=2, some_future_counter=9)
     row = s.conn.execute("SELECT seen, skipped_self FROM runs WHERE id = ?", (rid,)).fetchone()
     assert tuple(row) == (5, 2)
+
+
+def test_search_leaves_no_transaction_open(tmp_path):
+    # 12-10: the day summary searched, waited for the AI while the recorder saved a
+    # screenshot, then failed to save its result: "database is locked"
+    key = bytes(range(32))
+    page = Store(tmp_path / "s.db", key, threads=True)
+    add(page, 1, "I will send the invoice tomorrow")
+    page.search("invoice")
+    page.search("in")                                # short query: the LIKE path
+    assert not page.conn.in_transaction
+    recorder = Store(tmp_path / "s.db", key)
+    add(recorder, 2, "a new screenshot")
+    page.set_meta("diary:2026-12-10", "{}")
+    assert page.get_meta("diary:2026-12-10") == "{}"
+
+
+def test_search_inside_a_transaction_does_not_commit_it(tmp_path):
+    s = make_store(tmp_path)
+    s.conn.execute("INSERT INTO meta (key, value) VALUES ('x', '1')")
+    s.search("CMAU1234567")
+    assert s.conn.in_transaction
+    s.conn.rollback()
+    assert s.get_meta("x") is None
