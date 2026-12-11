@@ -4255,7 +4255,13 @@ async function runCheck() {
   afterLoops();
 }
 function afterLoops() { paintTodoCount(); if ($("loops")) renderLoops(); if ($("todoList")) renderTodos(); }
-function paintTodoCount() { const n = loopData ? loopData.open.length : 0, b = $("nTodoN"); if (b) { b.hidden = !n; b.textContent = n > 99 ? "99+" : n; } }
+// 12-11: the red dot counts only what is overdue and still open. A to-do that is simply waiting
+// (a birthday next month) shouldn't keep a red badge lit; it lights up once its time has passed.
+function paintTodoCount() {
+  const n = loopData ? loopData.open.filter(overdue).length : 0, b = $("nTodoN");
+  if (b) { b.hidden = !n; b.textContent = n > 99 ? "99+" : n; b.title = n ? `${t("rmOverdue")} · ${n}` : ""; }
+}
+setInterval(paintTodoCount, 60000);
 const tdSet = (o, item) => api("/api/loops/update", { day: o.day, id: o.id, action: "set", item }).then(x => { loopData = x; afterLoops(); }).catch(showErr);
 function tdDelete(o) {
   const was = { ...o }; delete was.day;
