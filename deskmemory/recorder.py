@@ -58,6 +58,7 @@ def save_image(img: Image.Image, cfg: Config, ts: float, key: bytes) -> str:
 
 STATS_EVERY_SEC = 60
 CLEANUP_EVERY_SEC = 3600
+CLEANUP_FIRST_SEC = 10 * 60
 CLOUD_CHECK_SEC = 300
 LANG_SEEN = "ocr_lang_seen"   # 12-10: when Chinese / Traditional text was last seen (LangPlan)
 UPKEEP_MIN_BATTERY = 50   # % : on battery below this, clean-up and local backups wait for the charger
@@ -152,7 +153,9 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     last_reason = None
     settings_file = settings_path(cfg.data_dir)
     settings_mtime = settings_file.stat().st_mtime
-    next_cleanup = time.monotonic()  # keep rules: right away, then once an hour
+    # keep rules: 12-11: not right at start (it made every page wait while the app was opening,
+    # e.g. just after a merge brought thousands of old screenshots to shrink), then once an hour
+    next_cleanup = time.monotonic() + CLEANUP_FIRST_SEC
     next_cloud = time.monotonic() + 60
     cloud_busy = threading.Event()   # a Drive upload is running
     upkeep_busy = threading.Event()  # clean-up / local backup running (12-10: its own thread)

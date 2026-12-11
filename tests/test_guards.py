@@ -249,3 +249,33 @@ def test_progress_answers_while_a_merge_holds_the_database(tmp_path):
     assert took < 2, took                                        # used to wait for the whole merge
     assert st["busy"] and st["step"] == "merge" and st["n"] == 400 and st["of"] == 13463
     assert st["device"] == first["device"]                        # the database part: last one read
+
+
+def test_the_upload_after_a_merge_is_a_job_the_page_shows(tmp_path, monkeypatch):
+    api = api_of(tmp_path)
+    seen = []
+
+    def once(s, full=False, progress=None, gentle=False):
+        progress("upload", 5, 10)
+        seen.append((dict(api._cloud), api._busy_with(), gentle))
+        return {"bytes": 10}
+    monkeypatch.setattr(api, "_cloud_backup_once", once)
+    with api.store.lock:
+        api.store.set_meta(cloud.UPLOAD_PENDING, "1")
+    api._upload_merged(delay=0)
+    st, busy, gentle = seen[0]
+    assert st["kind"] == "merged_up" and st["running"] and st["n"] == 5 and busy == "merged_up" and gentle
+    assert api._cloud["done"] and not api._cloud["running"]
+    with api.store.lock:
+        assert api.store.get_meta(cloud.UPLOAD_PENDING) == ""
+
+
+def test_a_waiting_job_says_what_it_waits_for(tmp_path):
+    api = api_of(tmp_path)
+    api._cloud.update(running=True, kind="sync", step="backup", phase="wait")
+    assert api.cloud_status()["wait_for"] is None
+    with jobs.heavy("upkeep"):
+        assert api.cloud_status()["wait_for"] == "upkeep"
+    api._cloud.update(phase="upload")
+    with jobs.heavy("upkeep"):
+        assert api.cloud_status()["wait_for"] is None

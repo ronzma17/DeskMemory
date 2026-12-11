@@ -256,14 +256,7 @@ class Api:
                 self._restored_note = done
             from . import cloud
             if store.get_meta(cloud.UPLOAD_PENDING) == "1":   # merged with the account: send it up
-                def up() -> None:
-                    time.sleep(20)
-                    try:
-                        self._cloud_backup_once(self._settings(), gentle=True)
-                        store.set_meta(cloud.UPLOAD_PENDING, "")
-                    except Exception as e:              # tried again by the daily backup
-                        print(f"[account] upload after merge: {e}")
-                threading.Thread(target=up, name="account-upload", daemon=True).start()
+                threading.Thread(target=self._upload_merged, name="account-upload", daemon=True).start()
         except Exception:
             pass
         self.login_state = {"running": False, "error": ""}
@@ -723,7 +716,8 @@ class Api:
         return {"on": s.cloud_mode == "convenient", "drive": (Path(self.data_dir) / cloud.REFRESH_FILE).exists(), **seen,
                 "busy": bool(self._cloud.get("running")), "step": self._cloud.get("step"), "kind": self._cloud.get("kind"),
                 "error": self._cloud.get("error"), "detail": self._cloud.get("detail"), "done": self._cloud.get("done"),
-                "result": self._cloud.get("result"), **_progress(self._cloud)}
+                "result": self._cloud.get("result"), **_progress(self._cloud),
+                "wait_for": self._waiting_for() if self._cloud.get("phase") == "wait" else None}
 
     def _cloud_why(self, e: Exception) -> str:
         from . import drive
@@ -1060,6 +1054,30 @@ class Api:
         except OSError as e:                            # that drive is full too, or read-only
             return {"error": "folder_failed", "detail": str(e)[:200]}
         return {"ok": True, **r}
+
+    def _upload_merged(self, delay: float = 20) -> None:
+        """After a merge was swapped in: the merged memory goes up to the account. 12-11: as a
+        job the page shows (it ran unseen, and "From the cloud" queued behind it, saying only
+        "waiting for another task")."""
+        from . import cloud
+        time.sleep(delay)
+        st = {"running": True, "kind": "merged_up", "step": "backup", "error": None, "done": False, "result": None}
+        shown = self._claim("_cloud", st) is None
+        try:
+            st["result"] = self._cloud_backup_once(self._settings(), gentle=True, progress=_meter(st) if shown else None)
+            st["done"] = True
+            with self.store.lock:
+                self.store.set_meta(cloud.UPLOAD_PENDING, "")
+        except Exception as e:                          # tried again by the daily backup
+            st["error"], st["detail"] = self._cloud_why(e), _short_error(e)
+            print(f"[account] upload after merge: {e}")
+        finally:
+            st["running"] = False
+
+    def _waiting_for(self) -> str | None:
+        """12-11: a job that waits says for what (it used to say only "another task")."""
+        from . import cloud, jobs
+        return jobs.running() or ("auto_upload" if cloud._ONE_AT_A_TIME.locked() else None)
 
     def _cloud_backup_once(self, s, full: bool = False, progress=None, gentle: bool = False) -> dict:
         """gentle (12-10): the automatic ones wait for games and calls and send at half speed;
