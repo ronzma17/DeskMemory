@@ -165,7 +165,14 @@ def test_back_up_now_in_the_background_says_how_far(data, monkeypatch):
         _t.sleep(0.02)
     st = api.cloud_status()
     assert (st["phase"], st["n"], st["of"]) == ("upload", 40, 100)
-    assert api.cloud_now({"bg": True})["busy"]                # a second click doesn't start another
+    # 12-10: while it runs, nothing else starts, and the page is told what to wait for
+    wait = {"error": "busy", "busy_with": "now"}
+    assert api.cloud_now({"bg": True}) == wait                 # a second click
+    assert api.cloud_now() == wait                             # Drive full > Try again
+    assert api.account_sync() == wait and api.cloud_on() == wait
+    assert api.restore_start({"file": "x.smbak"}) == wait and api.restore_google() == wait
+    assert api.cloud_off() == wait and api.cloud_folder({"folder": "D:\\x"}) == wait
+    assert api.restore_cancel() == wait
     go.set()
     for _ in range(100):
         if not api.cloud_status()["busy"]:
@@ -173,6 +180,58 @@ def test_back_up_now_in_the_background_says_how_far(data, monkeypatch):
         _t.sleep(0.02)
     st = api.cloud_status()
     assert st["done"] and st["result"]["bytes"] == 100 and not st["error"]
+
+
+def test_a_restore_holds_off_backups_and_restarts(data, monkeypatch):
+    """12-10: a restore and an account merge build the same folder; a restart would cut it off."""
+    import threading
+    import time as _t
+    from deskmemory import backup, restore
+    from deskmemory.privacy import load_settings, save_settings
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    s = load_settings(tmp_path); s.cloud_mode = "convenient"; save_settings(tmp_path, s)
+    go = threading.Event()
+    monkeypatch.setattr(backup, "import_all", lambda *a, **k: go.wait(5) and (_ for _ in ()).throw(ValueError("bad")))
+    src = tmp_path / "b.smbak"; src.write_bytes(b"x")
+    api.restore_start({"file": str(src), "code": "c"})
+    wait = {"error": "busy", "busy_with": "restore"}
+    assert api.restore_start({"file": str(src), "code": "c"}) == wait
+    assert api.cloud_now({"bg": True}) == wait and api.account_sync() == wait
+    monkeypatch.setattr(restore, "is_ready", lambda d: {"from": "x"})
+    assert api.restore_apply() == wait
+    go.set()
+    for _ in range(100):
+        if not api.restore_state()["busy"]:
+            break
+        _t.sleep(0.02)
+    assert api._busy_with() is None
+
+
+def test_cloud_backups_take_turns(data, monkeypatch):
+    """12-10: the daily backup and Back up now used to pack into the same file at the same time."""
+    import threading
+    from deskmemory import cloud
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    inside, go, said = threading.Event(), threading.Event(), []
+
+    def slow(*a, **k):
+        inside.set(); go.wait(5)
+        return {"name": "b"}
+    monkeypatch.setattr(cloud, "_cloud_backup", slow)
+    first = threading.Thread(target=cloud.cloud_backup, args=(api.store, tmp_path, tmp_path / "x.db", None))
+    first.start(); inside.wait(5)
+    second = threading.Thread(target=cloud.cloud_backup, args=(api.store, tmp_path, tmp_path / "x.db", None),
+                              kwargs={"progress": lambda *p: said.append(p)})
+    second.start()
+    for _ in range(100):
+        if said:
+            break
+        threading.Event().wait(0.01)
+    assert said == [("wait", 0, 0)] and second.is_alive()     # waits its turn, and says so
+    go.set(); first.join(5); second.join(5)
+    assert not second.is_alive()
 
 
 def test_restart_now_starts_the_app_itself_and_waits_for_the_old_one(monkeypatch):

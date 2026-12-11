@@ -242,6 +242,7 @@ class Api:
         self._me: tuple[float, dict] | None = None      # (when, /v1/me answer): 60 s cache
         self._cloud: dict = {}                          # 12-09: turning on cloud backup, step by step
         self._restore: dict = {}                        # 12-09: Settings > Backup & restore, step by step
+        self._job_lock = threading.Lock()               # 12-10: claiming the one long job (see _claim)
         import shutil
         shutil.rmtree(Path(data_dir) / "opened", ignore_errors=True)   # 12-10: uploaded files opened last time
         from . import retention
@@ -254,7 +255,6 @@ class Api:
                 self._restored_note = done
             from . import cloud
             if store.get_meta(cloud.UPLOAD_PENDING) == "1":   # merged with the account: send it up
-                import threading
                 def up() -> None:
                     time.sleep(20)
                     try:
@@ -621,6 +621,28 @@ class Api:
                                                       {"points": 13000, "price": "$20", "url": demo}]}
         return self._billing_real()
 
+    # 12-10: one long job at a time. A restore and an account merge both build the same
+    # ".restore" folder, turning backup off mid-upload deletes what is being uploaded, and a
+    # restart mid-job cuts it off. The page says which job to wait for.
+    def _busy_with(self) -> str | None:
+        if self._restore.get("running"):
+            return "google" if self._restore.get("step") == "google" else "restore"
+        if self._cloud.get("running"):
+            return self._cloud.get("kind") or "now"
+        return None
+
+    def _busy(self) -> dict | None:
+        what = self._busy_with()
+        return {"error": "busy", "busy_with": what} if what else None
+
+    def _claim(self, which: str, state: dict) -> dict | None:
+        """Start a job (which = "_cloud" | "_restore"), or say which one is still running."""
+        with self._job_lock:
+            busy = self._busy()
+            if busy is None:
+                setattr(self, which, state)
+            return busy
+
     # ---- cloud backup from the window (12-09; before: only `deskmemory cloud on`) --------------
     def cloud_status(self) -> dict:
         from . import cloud
@@ -667,9 +689,9 @@ class Api:
         """Turn on cloud backup: Google asks for the hidden backup folder (in the browser), the
         key goes to our server, then the first backup. In the background; the page polls."""
         import threading
-        if self._cloud.get("running"):
-            return self.cloud_status()
-        self._cloud = {"running": True, "kind": "on", "step": "google", "error": None, "done": False, "result": None}
+        busy = self._claim("_cloud", {"running": True, "kind": "on", "step": "google", "error": None, "done": False, "result": None})
+        if busy:
+            return busy
 
         def work() -> None:
             from . import ask, cloud, login
@@ -718,8 +740,9 @@ class Api:
         s = self._settings()
         if s.cloud_mode != "convenient":
             return {"error": "off"}
-        if body.get("bg") and self._cloud.get("running"):
-            return self.cloud_status()
+        busy = self._busy()
+        if busy:
+            return busy
         try:
             if not cloud.safe_to_upload(self.store, cloud.drive_token(self.data_dir, s)):
                 with self.store.lock:
@@ -742,7 +765,9 @@ class Api:
 
     def _cloud_now_bg(self, s, full: bool) -> dict:
         import threading
-        self._cloud = {"running": True, "kind": "now", "step": "backup", "error": None, "done": False, "result": None}
+        busy = self._claim("_cloud", {"running": True, "kind": "now", "step": "backup", "error": None, "done": False, "result": None})
+        if busy:
+            return busy
 
         def work() -> None:
             st = self._cloud
@@ -780,6 +805,9 @@ class Api:
         are removed from Drive (nobody could open them anymore). Other computers keep theirs."""
         from . import ask, cloud, drive
         from .privacy import save_settings
+        busy = self._busy()
+        if busy:
+            return busy
         s = self._settings()
         token = ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE)
         with self.store.lock:
@@ -822,9 +850,9 @@ class Api:
     def restore_google(self) -> dict:
         """Let DeskMemory see its backup folder in Drive (Google asks, in the browser)."""
         import threading
-        if self._restore.get("running"):
-            return self.restore_state()
-        self._restore = {"running": True, "step": "google", "error": None, "ready": None}
+        busy = self._claim("_restore", {"running": True, "step": "google", "error": None, "ready": None})
+        if busy:
+            return busy
 
         def work() -> None:
             from . import cloud, login
@@ -851,12 +879,12 @@ class Api:
         happens at the next start. From a computer's cloud backup, or from a backup file."""
         import threading
         from . import restore
-        if self._restore.get("running"):
-            return self.restore_state()
         device, path, code = body.get("device"), body.get("file"), str(body.get("code", "")).strip()
         if not device and not path:
             raise ValueError("device or file")
-        self._restore = {"running": True, "step": "download" if device else "unpack", "error": None, "ready": None}
+        busy = self._claim("_restore", {"running": True, "step": "download" if device else "unpack", "error": None, "ready": None})
+        if busy:
+            return busy
 
         def work() -> None:
             from . import ask, backup, cloud, drive
@@ -930,6 +958,9 @@ class Api:
 
     def restore_cancel(self) -> dict:
         from . import restore
+        busy = self._busy()
+        if busy:                                        # it would delete the folder being written
+            return busy
         restore.cancel(self.data_dir)
         self._restore = {}
         return self.restore_state()
@@ -939,6 +970,9 @@ class Api:
         from . import restore
         if not restore.is_ready(self.data_dir):
             return {"error": "not_ready"}
+        busy = self._busy()
+        if busy:
+            return busy
         restore.relaunch()
         quit_app = getattr(self.recorder, "quit", None) if self.recorder else None
         import threading
@@ -951,6 +985,9 @@ class Api:
         folder = str(body.get("folder", "")).strip()
         if not folder:
             raise ValueError("folder")
+        busy = self._busy()
+        if busy:
+            return busy
         if sys.platform == "win32" and not os.path.isdir(folder):
             raise ValueError("folder: not found")
         try:
@@ -1046,9 +1083,9 @@ class Api:
     def account_sync(self) -> dict:
         """Bring this computer and the account memory together (in the background)."""
         import threading
-        if self._cloud.get("running"):
-            return self.cloud_status()
-        self._cloud = {"running": True, "kind": "sync", "step": "check", "error": None, "done": False, "result": None}
+        busy = self._claim("_cloud", {"running": True, "kind": "sync", "step": "check", "error": None, "done": False, "result": None})
+        if busy:
+            return busy
 
         def work() -> None:
             st = self._cloud
