@@ -687,3 +687,14 @@ def test_cloud_uploads_every_few_hours_when_something_new_was_recorded(data):
     api.store.set_meta(cloud.LAST_CLOUD, str(newest + 1))                # nothing new since
     assert not cloud.cloud_due(api.store, s, newest + 1 + 5 * 3600)
     assert cloud.cloud_due(api.store, s, newest + 1 + 86400)             # once a day anyway
+
+
+def test_the_weekly_report_is_announced_once_and_remembered(data):
+    """12-10: from Sunday a bubble under the speaker says the week's report is ready; it stays
+    in the speaker, and Week keeps a red dot until it's opened."""
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    r = api.notice_op({"op": "add", "kind": "weekly", "args": ["2026-12-07"]})
+    assert r["unread"] == 1 and r["items"][0]["kind"] == "weekly" and r["items"][0]["args"] == ["2026-12-07"]
+    assert api.set_flag({"name": "week_told", "value": "2026-12-07"})["value"] == "2026-12-07"
+    assert api.set_flag({"name": "week_seen", "value": "2026-12-07"})["value"] == "2026-12-07"

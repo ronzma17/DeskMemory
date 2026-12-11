@@ -2239,7 +2239,7 @@ class Api:
     # upd_toast: the newer version we've already announced (the corner notice shows once per version)
     FLAGS = ("welcomed", "luck", "game", "seen", "upd_auto", "upd_toast", "boot_ask", "signin_ask", "nudge", "mute_boot", "mute_signin",
              "trial3", "trial1", "lowdisk", "cloud_ask", "owner_kept",
-             "nav_order")   # game: a test override (`deskmemory game soccer`)
+             "nav_order", "week_told", "week_seen")   # game: a test override (`deskmemory game soccer`)
 
     def flag(self, name: str) -> dict:
         if name not in self.FLAGS:
@@ -2261,7 +2261,7 @@ class Api:
     # A prompt you answered (any button) is kept as read: no red dot. One you never answered
     # (you closed the window on it, or a corner notice faded by itself) stays unread: the red
     # dot is how you hear about it, instead of being asked again and again.
-    NOTICE_KINDS = ("signin", "boot", "whatsnew", "update", "folder", "trial", "lowdisk", "drivefull", "restored")
+    NOTICE_KINDS = ("signin", "boot", "whatsnew", "update", "folder", "trial", "lowdisk", "drivefull", "restored", "weekly")
     NOTICE_KEEP = 50
 
     def _notices_raw(self) -> list:

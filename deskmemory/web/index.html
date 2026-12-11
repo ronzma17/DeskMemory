@@ -430,6 +430,24 @@
   .lkforgot { font-size: 13px; }
   #lock .lkforgot { margin-top: 4px; }
   #nChats { position: relative; }
+  #nWeek { position: relative; }
+  #nWeek.hasnew::after { content: ""; position: absolute; left: 22px; top: 8px; width: 8px; height: 8px; border-radius: 50%; background: #E0533D;
+    box-shadow: 0 0 0 2px var(--bg, #F6F3EC); animation: wkdot 1.6s ease-in-out 3; }
+  @keyframes wkdot { 50% { transform: scale(1.5); } }
+  #wkPop { position: fixed; z-index: 61; width: 270px; cursor: pointer; background: var(--panel); border: 1.5px solid #E0533D; border-radius: 12px;
+    box-shadow: 4px 4px 0 var(--hard); overflow: hidden; transform: translateY(-8px) scale(.96); transform-origin: top right; opacity: 0;
+    transition: transform .3s cubic-bezier(.2,.9,.3,1.25), opacity .2s; }
+  #wkPop.on { transform: none; opacity: 1; }
+  #wkPop::before { content: ""; position: absolute; top: -7px; right: 14px; width: 12px; height: 12px; background: #E0533D; transform: rotate(45deg); }
+  #wkPop .wkpt { position: relative; display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #E0533D; color: #fff; font-weight: 800; font-size: 14.5px; }
+  #wkPop .wkpt i { width: 8px; height: 8px; border-radius: 50%; background: #fff; flex: none; animation: wkdot 1s ease-in-out infinite; }
+  #wkPop .wkpt span { margin-left: auto; font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 99px; background: rgba(255,255,255,.22); }
+  #wkPop .wkpb { padding: 10px 12px 2px; font-size: 13px; color: var(--ink2); line-height: 1.5; }
+  #wkPop .wkpgo { padding: 4px 12px 11px; font-size: 13px; font-weight: 800; color: #E0533D; }
+  #wkPop:hover .wkpgo { text-decoration: underline; }
+  #wkPop .wkpbar { height: 3px; background: #E0533D; transform-origin: left; animation: wkbar 5s linear forwards; }
+  @keyframes wkbar { to { transform: scaleX(0); } }
+  .bell.ring svg { animation: honk .5s ease-in-out 3; }
   #nChats .nbusy { display: none; margin-left: auto; }
   #nChats.busy .nbusy { display: inline-flex; } #nChats.busy .tier { display: none; }
   #nChats .nbusy .dots { --tb: 1.05em; margin-left: 0; }
@@ -1244,6 +1262,10 @@
   .jobnote { font-size: 14px; color: var(--ink2); margin-top: 8px; line-height: 1.45; }
   .jobnote .noquit { color: var(--err); font-weight: 800; }
   .jobacts { margin-top: 10px; display: flex; justify-content: flex-end; }
+  .cbic { display: inline-grid; place-items: center; width: 24px; height: 24px; margin: -4px 7px -4px -4px; border-radius: 7px; color: #fff; }
+  .cbic.dn { background: linear-gradient(160deg, #4DA3FF, #0A6CFF); } .cbic.up { background: linear-gradient(160deg, #34D07B, #13A35A); }
+  .cbic svg { width: 17px; height: 17px; stroke-width: 2.1; overflow: visible; } .cbic .arw { transition: transform .2s ease; }
+  .btn:hover .cbic.dn .arw { transform: translateY(1.5px); } .btn:hover .cbic.up .arw { transform: translateY(-1.5px); }
   .cbmore { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
   .cbmore > summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--ink2); list-style: none; display: inline-flex; align-items: center; gap: 6px; }
   .cbmore > summary::-webkit-details-marker { display: none; }
@@ -2066,7 +2088,7 @@ const I18N = {
     lockT: "DeskMemory is locked", lockPin: "Enter your PIN to unlock", lockPw: "Enter your password to unlock", unlock: "Unlock", lockWrong: "That's not it. {0} more tries, then a short wait.", lockWrong0: "Incorrect PIN.", lockWait: "Too many incorrect attempts. Try again in {0}.", lockSec: "{0} s", lockForgot: "Forgot your PIN?", lockHelloWait: "Complete verification in the Windows prompt…", lockHelloNo: "Windows Hello isn't set up. Add a PIN in Windows Settings > Accounts > Sign-in options.", lockHelloCancel: "Verification was cancelled.", lockHelloFail: "Windows verification failed.", fgOk: "Identity verified.", fgNew: "Set a new PIN or password", fgCancel: "Remove the PIN and turn off lock mode", fgOff: "The PIN was removed and lock mode is off. You can set them again in Settings.", lockRec: "Recording continues while locked.",
     alT: "App lock", alNote: "Needed to delete records and, with lock mode on, to open DeskMemory.", alNote2: "Locks the app interface only; files on this computer aren't encrypted by it.", alSet: "Set a PIN or password", alPin: "PIN", alPwKind: "Password", alNewPin: "New PIN (4–12 digits)", alNewPw: "New password (at least 6 characters)", alAgain: "Type it again", alMismatch: "The entries don't match.", alBadPin: "The PIN must be 4–12 digits and not all the same.", alBadPw: "The password must be at least 6 characters.", alOn: "On · {0}", alChange: "Change", alOff: "Turn off", alCur: "Current PIN or password",
     themeT: "Appearance", themeNote: "Light or dark. “Follow Windows” switches automatically with your system setting.", thSys: "Follow Windows", thLight: "Light", thDark: "Dark",
-    ntMute: "Don't remind me", ntT: "Notifications", ntNone: "No notifications.", ntNow: "just now", ntMin: "{0} min ago", ntHr: "{0} h ago", ntWn: "See what changed in this version.", ntUp: "A new version is available to install.",
+    wkRdyT: "Your weekly report is ready", wkRdyBody: "{0} – {1} · see what you got done", wkRdyGo: "View report", wkRdyTag: "New", ntMute: "Don't remind me", ntT: "Notifications", ntNone: "No notifications.", ntNow: "just now", ntMin: "{0} min ago", ntHr: "{0} h ago", ntWn: "See what changed in this version.", ntUp: "A new version is available to install.",
     siT: "Sign in to protect your memories", siBody1: "Your memory is only on this computer.", siBody2: "Sign in to back it up to your Google Drive.", siBody3: "Signing in only uses your email. Your records aren't uploaded.", siGo: "Sign in",
     gwOpening: "Opening your browser…", gwOpeningP: "Google sign-in opens in a new browser tab.", gwBrowser: "Sign in in your browser", gwBrowserP: "Choose your Google account in your browser. This continues by itself.", gwHint: "Don't see the page? It may be behind this window.", gwDone: "Signed in", gwDoneP: "Getting ready…",
     ncH: "Welcome", ncT: "Hi! I'm still getting to know you", ncBody: "Nothing here yet. Use your computer for about 10 minutes and check back.", ncProg: "{0} screens remembered so far · about {1} min to go", ncTip: "Search works now: type any text you just saw on your screen.", ncTry: "Try it",
@@ -2147,7 +2169,7 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     lockT: "DeskMemory 已锁定", lockPin: "请输入 PIN 解锁", lockPw: "请输入密码解锁", unlock: "解锁", lockWrong: "不对。再错 {0} 次就要等一会儿。", lockWrong0: "PIN 不正确。", lockWait: "错误次数过多，请在 {0}后重试。", lockSec: "{0} 秒", lockForgot: "忘记 PIN？", lockHelloWait: "请在 Windows 弹出的窗口中完成验证…", lockHelloNo: "未启用 Windows Hello。请在 Windows 设置 > 账户 > 登录选项中添加 PIN。", lockHelloCancel: "验证已取消。", lockHelloFail: "Windows 验证未通过。", fgOk: "身份已验证。", fgNew: "设置新的 PIN 或密码", fgCancel: "删除 PIN 并关闭锁定模式", fgOff: "PIN 已删除，锁定模式已关闭。可在设置中重新设置。", lockRec: "锁定期间仍会正常记录。",
     alT: "应用锁", alNote: "删除记录时需要；开启锁定模式后，打开 DeskMemory 也需要。", alNote2: "仅锁定软件界面，不会加密本机文件。", alSet: "设置 PIN 或密码", alPin: "PIN", alPwKind: "密码", alNewPin: "新 PIN（4–12 位数字）", alNewPw: "新密码（至少 6 个字符）", alAgain: "再输入一次", alMismatch: "两次输入不一致。", alBadPin: "PIN 须为 4–12 位数字，且不能全部相同。", alBadPw: "密码至少需要 6 个字符。", alOn: "已开启 · {0}", alChange: "更改", alOff: "关闭", alCur: "当前 PIN 或密码",
     themeT: "外观", themeNote: "浅色或深色。选择「跟随 Windows」时会随系统设置自动切换。", thSys: "跟随 Windows", thLight: "浅色", thDark: "深色",
-    ntMute: "不再提醒", ntT: "通知", ntNone: "暂无通知。", ntNow: "刚刚", ntMin: "{0} 分钟前", ntHr: "{0} 小时前", ntWn: "查看此版本的更新内容。", ntUp: "有新版本可以安装。",
+    wkRdyT: "本周周报已就绪", wkRdyBody: "{0} – {1} · 看看这周都做了什么", wkRdyGo: "查看周报", wkRdyTag: "新", ntMute: "不再提醒", ntT: "通知", ntNone: "暂无通知。", ntNow: "刚刚", ntMin: "{0} 分钟前", ntHr: "{0} 小时前", ntWn: "查看此版本的更新内容。", ntUp: "有新版本可以安装。",
     siT: "建议登录，为你的记忆增加一份保障", siBody1: "记忆目前只在本机。", siBody2: "登录后可备份到你的 Google Drive。", siBody3: "登录仅使用邮箱，不会上传你的记录。", siGo: "登录",
     gwOpening: "正在打开浏览器…", gwOpeningP: "Google 登录会在浏览器的新标签页里打开。", gwBrowser: "请在浏览器里登录", gwBrowserP: "在浏览器里选择 Google 账号，完成后会自动继续。", gwHint: "没看到网页？它可能在此窗口后面。", gwDone: "登录成功", gwDoneP: "正在准备…",
     ncH: "欢迎", ncT: "你好！我还在认识你", ncBody: "还没有内容。正常用电脑约 10 分钟后再来看。", ncProg: "已经记下 {0} 屏 · 大约还要 {1} 分钟", ncTip: "搜索功能现在即可使用：输入你刚在屏幕上看到的任何文字。", ncTry: "试一试",
@@ -2228,7 +2250,7 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     lockT: "DeskMemory 已鎖定", lockPin: "請輸入 PIN 解鎖", lockPw: "請輸入密碼解鎖", unlock: "解鎖", lockWrong: "不對。再錯 {0} 次就要等一下。", lockWrong0: "PIN 不正確。", lockWait: "錯誤次數過多，請在 {0}後重試。", lockSec: "{0} 秒", lockForgot: "忘記 PIN？", lockHelloWait: "請在 Windows 跳出的視窗中完成驗證…", lockHelloNo: "未啟用 Windows Hello。請在 Windows 設定 > 帳戶 > 登入選項中新增 PIN。", lockHelloCancel: "驗證已取消。", lockHelloFail: "Windows 驗證未通過。", fgOk: "身分已驗證。", fgNew: "設定新的 PIN 或密碼", fgCancel: "刪除 PIN 並關閉鎖定模式", fgOff: "PIN 已刪除，鎖定模式已關閉。可在設定中重新設定。", lockRec: "鎖定期間仍會正常記錄。",
     alT: "應用鎖", alNote: "刪除記錄時需要；開啟鎖定模式後，開啟 DeskMemory 也需要。", alNote2: "僅鎖定軟體介面，不會加密本機檔案。", alSet: "設定 PIN 或密碼", alPin: "PIN", alPwKind: "密碼", alNewPin: "新 PIN（4–12 位數字）", alNewPw: "新密碼（至少 6 個字元）", alAgain: "再輸入一次", alMismatch: "兩次輸入不一致。", alBadPin: "PIN 須為 4–12 位數字，且不能全部相同。", alBadPw: "密碼至少需要 6 個字元。", alOn: "已開啟 · {0}", alChange: "更改", alOff: "關閉", alCur: "目前 PIN 或密碼",
     themeT: "外觀", themeNote: "淺色或深色。選擇「跟隨 Windows」時會隨系統設定自動切換。", thSys: "跟隨 Windows", thLight: "淺色", thDark: "深色",
-    ntMute: "不再提醒", ntT: "通知", ntNone: "暫無通知。", ntNow: "剛剛", ntMin: "{0} 分鐘前", ntHr: "{0} 小時前", ntWn: "檢視此版本的更新內容。", ntUp: "有新版本可以安裝。",
+    wkRdyT: "本週週報已就緒", wkRdyBody: "{0} – {1} · 看看這週都做了什麼", wkRdyGo: "查看週報", wkRdyTag: "新", ntMute: "不再提醒", ntT: "通知", ntNone: "暫無通知。", ntNow: "剛剛", ntMin: "{0} 分鐘前", ntHr: "{0} 小時前", ntWn: "檢視此版本的更新內容。", ntUp: "有新版本可以安裝。",
     siT: "建議登入，為你的記憶增加一份保障", siBody1: "記憶目前只在本機。", siBody2: "登入後可備份到你的 Google Drive。", siBody3: "登入僅使用郵箱，不會上傳你的記錄。", siGo: "登入",
     gwOpening: "正在開啟瀏覽器…", gwOpeningP: "Google 登入會在瀏覽器的新分頁裡開啟。", gwBrowser: "請在瀏覽器裡登入", gwBrowserP: "在瀏覽器裡選擇 Google 帳號，完成後會自動繼續。", gwHint: "沒看到網頁？它可能在此視窗後面。", gwDone: "登入成功", gwDoneP: "正在準備…",
     ncH: "歡迎", ncT: "你好！我還在認識你", ncBody: "還沒有內容。正常用電腦約 10 分鐘後再來看。", ncProg: "已經記下 {0} 屏 · 大約還要 {1} 分鐘", ncTip: "搜尋功能現在即可使用：輸入你剛在螢幕上看到的任何文字。", ncTry: "試一試",
@@ -3795,6 +3817,10 @@ function exactDay(d) {
   if (LANG.startsWith("zh")) return `${nextWk ? "下" + w : w} · ${other ? x.getFullYear() + "年" : ""}${x.getMonth() + 1}月${x.getDate()}日`;
   return `${nextWk ? "Next " : ""}${w}, ${x.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(other ? { year: "numeric" } : {}) })}`;
 }
+const monthDay = (d) => { const x = new Date(d + "T00:00:00");
+  return LANG.startsWith("zh") ? `${x.getMonth() + 1}月${x.getDate()}日` : x.toLocaleDateString("en-US", { month: "short", day: "numeric" }); };
+const todayDated = () => `${t("today")} · ${monthDay(todayIso())}`;
+const tmrwDated = () => `${t("rmTomorrow")} · ${monthDay(addDays(1))}`;
 const nowHM = () => { const n = new Date(); return `${pad(n.getHours())}:${pad(n.getMinutes())}`; };
 const tdLists = () => [{ id: "", name: t("rmInbox"), color: "#007AFF", icon: "" }, ...((loopData && loopData.lists) || [])];
 const effList = (o) => (loopData.lists || []).some(l => l.id === o.list) ? o.list : "";
@@ -3955,7 +3981,7 @@ function makeComposer(inp, box, onChange) {
         set({ early: +c.dataset.v, ...(r.due ? {} : { due: todayIso(), time: r.time || nextHour() }) }); close(); });
     });
     if (k === "due") return popBox(b, `<div class="rqph rqwide">${cxIcon("📅")}${t("rqDate")}</div>
-        ${grid([[todayIso(), t("today")], [addDays(1), t("rmTomorrow")], ...[...new Set([addDays(2), nextMon()])].map(d => [d, esc(exactDay(d))])], r.due, "v")}
+        ${grid([[todayIso(), esc(todayDated())], [addDays(1), esc(tmrwDated())], ...[...new Set([addDays(2), nextMon()])].map(d => [d, esc(exactDay(d))])], r.due, "v")}
         <label class="rqrow"><span>${t("rqPickDate")}</span><input type="date" id="rqD" value="${r.due || ""}" min="${todayIso()}"></label>${r.due ? clear : ""}`, (x, close) => {
       x.querySelectorAll("[data-v]").forEach(c => c.onclick = () => { set({ due: c.dataset.v }); close(); });
       x.querySelector("#rqD").onchange = (e) => { if (e.target.value) { set({ due: e.target.value }); close(); } };
@@ -4164,7 +4190,7 @@ function tdPane(o) {
     <div class="rpcard">
       <div class="rprow">${rpIco("cal", "#FF3B30")}<div class="rplab"><b>${t("rmDate")}</b>${o.due ? `<span class="${overdue(o) ? "late" : ""}">${esc(dueDay(o.due))}</span>` : ""}</div>${rpSw("rpDueOn", !!o.due)}</div>
       ${o.due ? `<div class="rprow rpsubrow"><input type="date" id="rpDue" value="${o.due}" class="rpin"><div class="rpchips">
-          <button data-due="${todayIso()}" class="${o.due === todayIso() ? "on" : ""}">${t("today")}</button><button data-due="${addDays(1)}" class="${o.due === addDays(1) ? "on" : ""}">${t("rmTomorrow")}</button>
+          <button data-due="${todayIso()}" class="${o.due === todayIso() ? "on" : ""}">${esc(todayDated())}</button><button data-due="${addDays(1)}" class="${o.due === addDays(1) ? "on" : ""}">${esc(tmrwDated())}</button>
           <button data-due="${nextMon()}" class="${o.due === nextMon() ? "on" : ""}">${esc(exactDay(nextMon()))}</button></div></div>` : ""}
       <div class="rprow${o.due ? "" : " dim"}">${rpIco("time", "#007AFF")}<div class="rplab"><b>${t("rmTime")}</b>${o.time ? `<span>${esc(o.time)}</span>` : ""}</div>${rpSw("rpTimeOn", !!o.time, !o.due)}</div>
       ${o.time ? `<div class="rprow rpsubrow"><button type="button" id="rpTime" class="rpin rptimebtn">${cxIcon("🕒")}${esc(o.time)}</button></div>` : ""}
@@ -4487,8 +4513,8 @@ function todoMenu(e, row) {
     "-",
     done ? null : { icon: "⏰", label: t("rmIn1h"), act: inHour },
     done ? null : { icon: "🌙", label: t("rmTonightAt"), act: D(todayIso(), "20:00") },
-    { icon: "📅", label: t("today"), act: D(todayIso()) },
-    { icon: "📅", label: t("rmTomorrow"), act: D(addDays(1)) },
+    { icon: "📅", label: todayDated(), act: D(todayIso()) },
+    { icon: "📅", label: tmrwDated(), act: D(addDays(1)) },
     { icon: "📅", label: exactDay(nextMon()), act: D(nextMon()) },
     o.due ? { icon: "✕", label: t("rmNoDate"), act: () => tdSet(o, { due: "", time: "", repeat: "" }) } : null,
     "-",
@@ -6313,6 +6339,7 @@ const NT = {     // icon, title, text, the button to act on it again
   lowdisk: (a) => ["💾", t("ldT"), t("ldBody", esc(a[0] || "")), [t("ldGo"), () => openSettings("storage")]],
   restored: (a) => ["♻️", t("rsDoneT"), t("rsDoneBody", esc(a[0] || ""), esc(a[1] || "")), [t("brT"), () => openSettings("backup")]],
   drivefull: () => ["☁️", t("dfT"), t("dfBody"), [t("dfFix"), () => { $("modal").classList.add("on"); cloudDraw("drive_full", {}); }]],
+  weekly: (a) => ["📊", t("wkRdyT"), esc(weekRange(a[0] || "")), [t("wkRdyGo"), () => openWeekReport(a[0])]],
   update: (a) => ["⬆️", t("updNew", esc(a[0] || "")), t("ntUp"), [t("updOne"), () => { openSettings("upd"); setTimeout(() => { if ($("updOne")) runUpdate(); }, 400); }]],
 };
 function markBell() { const b = $("bellBtn"); if (b) b.classList.toggle("hasnew", notices.unread > 0); }
@@ -6382,6 +6409,57 @@ async function nudgeTick() {
   if (!want[kind]) kind = kind === "boot" ? "signin" : "boot";
   await noticeAdd(kind, ["r"]);                                    // unread: a red dot, nothing pops up
   save(kind === "boot" ? "signin" : "boot");
+}
+
+// The weekly report (12-10): from Sunday on, once a week, a bubble under the speaker says the
+// week's report is ready (5 s, red so it isn't missed) and Week gets a red dot until it's opened.
+// Not opened on the weekend (students, say)? It waits for the first time the app is opened.
+const reportMonday = () => { const n = new Date(); n.setHours(0, 0, 0, 0); n.setDate(n.getDate() - (n.getDay() === 0 ? 6 : (n.getDay() + 6) % 7 + 7)); return iso(n); };
+const weekRange = (m) => /^\d{4}-\d\d-\d\d$/.test(m) ? t("wkRdyBody", monthDay(m), monthDay(addDays(6, m))) : "";
+let weekDotFor = "";
+function markWeekDot() { const b = $("nWeek"); if (b) b.classList.toggle("hasnew", !!weekDotFor); }
+function weekDotOff() {
+  if (!weekDotFor) return;
+  api("/api/flag", { name: "week_seen", value: weekDotFor }).catch(() => {});
+  weekDotFor = ""; markWeekDot();
+}
+function openWeekReport(m) {
+  weekDotOff(); setPage("week"); showWeek(m || null).catch(showErr);
+}
+let weeklyBusy = false;
+async function weeklyTick() {
+  if (weeklyBusy) return;
+  weeklyBusy = true;
+  try { await weeklyCheck(); } finally { weeklyBusy = false; }
+}
+async function weeklyCheck() {
+  const [told, seen] = await Promise.all([api("/api/flag?name=week_told"), api("/api/flag?name=week_seen")].map(p => p.catch(() => null)));
+  if (!told || !seen) return;
+  if (told.value && told.value > (seen.value || "")) { weekDotFor = told.value; markWeekDot(); }
+  const m = reportMonday();
+  if (told.value >= m) return;
+  if (welcoming || document.body.classList.contains("auth") || document.body.classList.contains("prewel") || !me) return;
+  const w = await api(`/api/week?d=${m}`).catch(() => null);
+  if (!w || !w.days || !w.days.some(x => x.active_s > 0 || x.activities.length || (x.periods || []).length)) return;
+  await api("/api/flag", { name: "week_told", value: m }).catch(() => {});
+  const nid = noticeAdd("weekly", [m]);
+  weekDotFor = m; markWeekDot();
+  if (page === "week" && weekDay === m) { weekDotOff(); nid.then(noticeRead); return; }
+  weekPop(m, nid);
+}
+function weekPop(m, nid) {
+  const bell = $("bellBtn"); if (!bell || $("wkPop")) return;
+  const r = bell.getBoundingClientRect(), z = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+  const el = document.createElement("div"); el.id = "wkPop"; el.setAttribute("role", "status");
+  el.style.top = (r.bottom / z + 10) + "px"; el.style.right = Math.max(10, innerWidth / z - r.right / z - 12) + "px";
+  el.innerHTML = `<div class="wkpt"><i></i>${t("wkRdyT")}<span>${t("wkRdyTag")}</span></div>
+    <div class="wkpb">📊 ${esc(weekRange(m))}</div><div class="wkpgo">${t("wkRdyGo")} →</div><div class="wkpbar"></div>`;
+  document.body.appendChild(el);
+  bell.classList.add("ring");
+  requestAnimationFrame(() => el.classList.add("on"));
+  const bye = () => { el.classList.remove("on"); bell.classList.remove("ring"); setTimeout(() => el.remove(), 300); };
+  el.onclick = () => { nid.then(noticeRead); bye(); openWeekReport(m); };
+  setTimeout(bye, 5000);
 }
 
 // After a week, if you never signed in (12-09): your memories live only on this PC. Asked once;
@@ -7655,7 +7733,7 @@ showDay = async function (d, at) {
   });
 };
 const _setPage = setPage;
-setPage = function (p) { stopPicking(); if (p !== "gallery") galBack = null; const r = _setPage(p); upPill(); return r; };
+setPage = function (p) { stopPicking(); if (p !== "gallery") galBack = null; if (p === "week") weekDotOff(); const r = _setPage(p); upPill(); return r; };
 
 // ---- right-click menus (12-09): Gallery, Timeline, Files, Favorites, To-dos, Chats -----------------
 // One menu for all of them: arrow keys / Enter / Esc work, it stays inside the window.
@@ -7681,6 +7759,8 @@ const CXI = {
   "📌": `<path d="M9 3h6M10 3v6l-3 4h10l-3-4V3M12 13v8"/>`,
   "≡": `<path d="M5 8h14M5 12h14M5 16h14"/>`,
   "⤒": `<path d="M12 20V8M7 13l5-5 5 5M5 4h14"/>`,
+  "☁↓": `<path d="M8 17.5H7a4.5 4.5 0 0 1-.9-8.9 6 6 0 0 1 11.5-1A4.5 4.5 0 0 1 17 17.5h-1"/><g class="arw"><path d="M12 11v10"/><path d="M9 18l3 3 3-3"/></g>`,
+  "☁↑": `<path d="M8 17.5H7a4.5 4.5 0 0 1-.9-8.9 6 6 0 0 1 11.5-1A4.5 4.5 0 0 1 17 17.5h-1"/><g class="arw"><path d="M12 21V11"/><path d="M9 14l3-3 3 3"/></g>`,
   "▬": `<path d="M4 15l8-8 5 5-8 8H4z" /><path d="M14 20h6"/>`,
   "⌫": `<path d="M8 20h12M5.5 15.5l7-7a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L12 19H9z"/><path d="M9.5 11.5l5 5"/>`,
   "↶": `<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>`,
@@ -8252,8 +8332,8 @@ async function drawCloudCard() {
         <div class="meta" style="margin-top:6px">${t("cbAuto")}</div>
         ${C.full ? `<div class="dfwarn">⚠ ${t("dfT")} <button class="linkbtn" id="dfFix">${t("dfFix")}</button></div>` : ""}
         ${C.behind || newer ? callout("warn", "", esc(newer ? t("cbNewer", m.by, fmt(m.at).slice(0, 16)) : t("amBehind"))) : ""}
-        <div class="row" style="margin-top:12px;gap:8px"><button class="btn${C.behind || newer ? " dark" : ""}" id="amSync">${cxIcon("⤓")}${t("amSync")}</button>
-          <button class="btn" id="cbNow">${cxIcon("⤒")}${t("cbNowBtn")}</button></div>
+        <div class="row" style="margin-top:12px;gap:8px"><button class="btn${C.behind || newer ? " dark" : ""}" id="amSync"><span class="cbic dn">${cxIcon("☁↓")}</span>${t("amSync")}</button>
+          <button class="btn" id="cbNow"><span class="cbic up">${cxIcon("☁↑")}</span>${t("cbNowBtn")}</button></div>
         <details class="cbmore"><summary>${t("cbMore")}</summary>
           <div class="cbmrow"><div><b>${t("amFull")}</b><div class="small">${t("amFullNote")}</div></div><button class="btn sm" id="amFull">${t("amFull")}</button></div>
           <div class="cbmrow"><div><b>${t("cbThisPc")} <span id="pcN">${esc(C.device_name || "")}</span></b></div><button class="btn sm" id="pcRen">${t("cbRename")}</button></div>
@@ -8282,9 +8362,9 @@ async function drawCloudCard() {
 }
 // Back up now / Upload everything: in the background, its bar in the card above
 async function backUpNow(full, btn) {
-  const label = btn.textContent; btn.disabled = true; btn.innerHTML = loading(label);
+  const label = btn.textContent, was = btn.innerHTML; btn.disabled = true; btn.innerHTML = loading(label);
   const r = await api("/api/cloud/now", { bg: true, full }).catch(e => ({ error: e.message }));
-  btn.disabled = false; btn.textContent = label;
+  btn.disabled = false; btn.innerHTML = was;
   if (r && r.error === "drive_full") { $("modal").classList.add("on"); cloudDraw("drive_full", r); }
   else if (r && r.error === "behind") { drawCloudCard(); drawRestoreCloud(); }
   else if (r && r.error && r.error !== "busy") errorBox({ title: t("jbFailT"), message: t("cbE_" + r.error) || t("cbE_failed"), detail: r.detail, where: "cloud-now" });
@@ -8784,6 +8864,8 @@ window.addEventListener("unhandledrejection", (e) => { report("script", e.reason
   setTimeout(() => jobResume().catch(() => {}), 2500);    // a backup / restore still running, or a restore waiting for the restart
   setTimeout(() => diskAsk().catch(() => {}), 40000);    // the drive is nearly full
   setTimeout(() => nudgeTick().catch(() => {}), 30000);  // later: a quiet reminder every 2 weeks, in the speaker
+  setTimeout(() => weeklyTick().catch(() => {}), 7000);  // from Sunday: this week's report is ready
+  setInterval(() => weeklyTick().catch(() => {}), 10 * 60000);
   loadNotices();
 })();
 setTimeout(() => document.body.classList.remove("boot"), 2500);    // never stay hidden by mistake
