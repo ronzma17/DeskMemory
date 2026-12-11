@@ -51,11 +51,32 @@
   /* brand and account stay level with the box while the tools row opens under it */
   .bar { align-items: flex-start; }
   .bar > .brand, .bar > .acct { min-height: 54px; display: flex; align-items: center; }
-  .tools.on { max-height: 64px; opacity: 1; margin-top: 0; pointer-events: auto; transform: none; transition-delay: 0s, .06s, 0s, .06s; }
+  .tools.on { max-height: 120px; opacity: 1; margin-top: 0; padding: 2px 6px 6px 2px; pointer-events: auto; transform: none; transition-delay: 0s, .06s, 0s, .06s; }
   .tool { border: 1px solid var(--line); background: var(--panel); border-radius: 99px; padding: 4px 12px; min-height: 32px;
           cursor: pointer; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
   .tool select { border: 0; background: transparent; outline: none; cursor: pointer; }
   .chipx { border: 0; background: none; cursor: pointer; color: var(--muted); padding: 0 2px; }
+  /* attach + model: the same drawn buttons as Sort, on the Ask row and in a chat */
+  .asktool { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px 0 9px;
+    border: 1.5px solid var(--edge); border-radius: 9px; background: var(--panel); color: var(--ink);
+    font: inherit; font-size: 13px; font-weight: 650; white-space: nowrap; cursor: pointer;
+    box-shadow: 2px 2px 0 var(--hard, #1E1530); transition: transform .1s, box-shadow .1s, background .15s; }
+  .asktool svg { flex: none; } .asktool .sk { color: var(--muted); font-weight: 650; }
+  .asktool b { font-weight: 750; max-width: 168px; overflow: hidden; text-overflow: ellipsis; }
+  .asktool .chev { color: var(--muted); transition: transform .18s; } .asktool.open .chev { transform: rotate(180deg); }
+  .asktool:hover { background: color-mix(in srgb, var(--ink) 6%, var(--panel)); transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--hard, #1E1530); }
+  .asktool:active, .asktool.open { transform: translate(1px, 1px); box-shadow: none; }
+  .asktool.on { color: #6d5dfc; border-color: color-mix(in srgb, #6d5dfc 55%, var(--edge));
+    background: color-mix(in srgb, #6d5dfc 10%, var(--panel)); }
+  .attchip { display: inline-flex; align-items: center; gap: 6px; height: 34px; max-width: min(280px, 100%);
+    padding: 0 4px 0 9px; border: 1.5px solid color-mix(in srgb, #6d5dfc 45%, var(--edge)); border-radius: 9px;
+    background: color-mix(in srgb, #6d5dfc 10%, var(--panel)); color: var(--ink); font-size: 13px; font-weight: 650;
+    box-shadow: 2px 2px 0 var(--hard, #1E1530); }
+  .attchip svg { flex: none; color: #6d5dfc; }
+  .attchip b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; min-width: 0; }
+  .attx { width: 24px; height: 24px; border: 0; border-radius: 7px; background: transparent; color: var(--muted);
+    cursor: pointer; display: grid; place-items: center; padding: 0; flex: none; }
+  .attx:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
   .acct { position: relative; flex-shrink: 0; display: flex; align-items: center; gap: 6px; }
   .avatar { width: 36px; height: 36px; border-radius: 50%; border: 0; cursor: pointer; font-weight: 700; color: #fff;
             background: var(--ai); display: grid; place-items: center; }
@@ -936,10 +957,17 @@
   .sortb .chev { color: var(--muted); transition: transform .18s; } .sortb.open .chev { transform: rotate(180deg); }
   .sortb.bump b { animation: sortBump .5s ease; }
   @keyframes sortBump { 40% { color: var(--accent); } }
-  #ctxBox.sortm { min-width: 250px; }
-  #ctxBox.sortm button { height: auto; min-height: 42px; padding: 6px 10px 6px 6px; }
-  #ctxBox.sortm .cxl { white-space: normal; font-weight: 600; } #ctxBox.sortm .cxl small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); margin-top: 1px; }
-  #ctxBox.sortm button.on { background: color-mix(in srgb, var(--accent) 10%, transparent); } #ctxBox.sortm button.on .cxi { color: var(--accent); }
+  #ctxBox.sortm, #ctxBox.modelm { min-width: 250px; }
+  #ctxBox.modelm { min-width: 272px; }
+  #ctxBox.modelm .ptag { display: inline-block; margin-left: 8px; font-style: normal; font-size: 10px; font-weight: 800;
+    letter-spacing: .04em; color: #6d5dfc; border: 1.5px solid color-mix(in srgb, #6d5dfc 50%, var(--edge));
+    border-radius: 99px; padding: 0 6px; line-height: 16px; vertical-align: 1px; }
+  #ctxBox.modelm button.off .cxl { color: var(--muted); }
+  #ctxBox.sortm button, #ctxBox.modelm button { height: auto; min-height: 42px; padding: 6px 10px 6px 6px; }
+  #ctxBox.sortm .cxl, #ctxBox.modelm .cxl { white-space: normal; font-weight: 600; }
+  #ctxBox.sortm .cxl small, #ctxBox.modelm .cxl small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); margin-top: 1px; }
+  #ctxBox.sortm button.on, #ctxBox.modelm button.on { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  #ctxBox.sortm button.on .cxi, #ctxBox.modelm button.on .cxi { color: var(--accent); }
   .sortmt { font-size: 12px; font-weight: 700; color: var(--muted); padding: 4px 10px 5px; }
   .resort > * { animation: resortIn .34s ease-out both; animation-delay: calc(var(--i, 0) * 24ms); }
   @keyframes resortIn { from { opacity: 0; transform: translateY(8px); } }
@@ -1733,8 +1761,7 @@
                        line-height: 1.5; padding: 6px 6px; max-height: 180px; color: var(--ink); }
   .composer .go { background: var(--ai); color: #fff; }
   .composer .crow { display: flex; gap: 8px; align-items: flex-end; }
-  .composer .ctools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 2px 2px 0; }
-  .composer .ctools .tool { font-size: 12.5px; padding: 4px 10px; }
+  .composer .ctools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 4px 2px 2px; }
   .tools2 { display: flex; align-items: center; gap: 2px; margin-top: 6px; }
   .tools2 .meta { margin-left: 6px; font-size: 12px; }
   .caret { display: inline-block; width: 8px; height: 1.05em; background: var(--ink); vertical-align: -2px; margin-left: 2px;
@@ -2177,12 +2204,16 @@ applyTheme(document.documentElement.dataset.theme);
         </button>
       </form>
       <div class="tools" id="tools">
-        <label class="tool" for="file">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.5l-8.5 8.5a5 5 0 0 1-7-7l9-9a3.5 3.5 0 0 1 5 5l-9 9a2 2 0 0 1-3-3l8.5-8.5"/></svg>
-          <span data-t="attach"></span></label>
-        <input id="file" type="file" accept=".txt,.md,.csv,.json,.log,.tsv,.xml,.html" style="display:none">
+        <button type="button" class="asktool" id="attachBtn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.6 6.2v10.2a5.2 5.2 0 0 1-10.4 0V7.4"/><path d="M14.2 6.2v8.6a2 2 0 0 1-4 0V8.6"/></svg>
+          <span data-t="attach"></span></button>
+        <input id="file" type="file" accept=".txt,.md,.csv,.json,.log,.tsv,.xml,.html" hidden>
         <span id="attached"></span>
-        <label class="tool"><span data-t="model"></span><select id="model"></select></label>
+        <button type="button" class="asktool" id="modelBtn" aria-haspopup="menu" aria-expanded="false">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></svg>
+          <span class="sk" data-t="model"></span><b data-modelname></b>
+          <svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+        <select id="model" hidden aria-hidden="true" tabindex="-1"></select>
         <button type="button" class="tool ptsleft" id="ptsLeft" hidden></button>
       </div>
     </div>
@@ -2271,7 +2302,7 @@ const I18N = {
     askHello: "Ask in your own words.<br>Only what's relevant is sent to the AI.",
     thinking: "Searching your records…", noAnswer: "(no answer)", textOnly: "text only",
     steps: "{0} steps", secs: "{0} s", points: "{0} pts", sent: "Sent to the AI: {0} piece(s), {1} characters",
-    attached: "Attached: {0}", attachTooBig: "Only text files up to 300 KB for now.",
+    attached: "Attached: {0}", attRemove: "Remove", attachTooBig: "Only text files up to 300 KB for now.",
     auto: "Auto", autoHint: "Auto ({0} / {1})", locked: " (Pro)",
     youDid: "Here's what you did today", thatDay: "What you did that day", upTo: " · up to {0}", prevDay: "‹ Previous day", nextDay: "Next day ›",
     writingDay: "Writing today's summary…", pickDay: "Pick a day", pickTime: "Jump to hour", goTime: "Go", quickHours: "Hours", who: "For / from whom", what: "What", save: "Save", edit: "Edit", del: "Delete", addLoop: "Add one", fromDay: "from {0}", markDone: "Mark done", toCompleted: "Move to completed", howDone: "What happened: ", doneByYou: "You marked this done.", doneAuto: "Marked done automatically.", notDone: "Not done? Undo", undo: "Undo", restore: "Restore", completed: "Completed ({0})", checkingDone: "Checking progress…", copyReport: "Copy as daily report", write: "Write summary", rewrite: "Update summary", writing: "Writing…", copied: "Copied",
@@ -2356,7 +2387,7 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     askHello: "用自己的话提问。<br>只发送与问题相关的内容给 AI。",
     thinking: "正在查找相关记录…", noAnswer: "（没有回答）", textOnly: "只剩文字",
     steps: "{0} 步", secs: "{0} 秒", points: "{0} 点", sent: "发给 AI 的内容：{0} 段，共 {1} 字",
-    attached: "附件：{0}", attachTooBig: "目前只支持 300 KB 以内的文本文件。",
+    attached: "附件：{0}", attRemove: "移除", attachTooBig: "目前只支持 300 KB 以内的文本文件。",
     auto: "自动", autoHint: "自动（{0} / {1}）", locked: "（Pro）",
     youDid: "今天你做了这些", thatDay: "这一天你做了这些", upTo: " · 截至 {0}", prevDay: "‹ 前一天", nextDay: "后一天 ›",
     writingDay: "正在生成今日总结…", pickDay: "选一天", pickTime: "跳到几点", goTime: "跳过去", quickHours: "整点", who: "给谁 / 谁给", what: "什么事", save: "保存", edit: "编辑", del: "删除", addLoop: "添加一件", fromDay: "{0} 记下的", markDone: "标记完成", toCompleted: "移到已完成", howDone: "最后怎么完成的：", doneByYou: "你标记了完成。", doneAuto: "系统判断已完成。", notDone: "未完成？撤回", undo: "撤回", restore: "恢复", completed: "已完成（{0}）", checkingDone: "正在检查完成情况…", copyReport: "复制成日报", write: "写总结", rewrite: "更新总结", writing: "正在写…", copied: "已复制",
@@ -2441,7 +2472,7 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     askHello: "用自己的話提問。<br>只傳送與問題相關的內容給 AI。",
     thinking: "正在查詢相關記錄…", noAnswer: "（沒有回答）", textOnly: "只剩文字",
     steps: "{0} 步", secs: "{0} 秒", points: "{0} 點", sent: "傳給 AI 的內容：{0} 段，共 {1} 字",
-    attached: "附件：{0}", attachTooBig: "目前只支援 300 KB 以內的文字檔。",
+    attached: "附件：{0}", attRemove: "移除", attachTooBig: "目前只支援 300 KB 以內的文字檔。",
     auto: "自動", autoHint: "自動（{0} / {1}）", locked: "（Pro）",
     youDid: "今天你做了這些", thatDay: "這一天你做了這些", upTo: " · 截至 {0}", prevDay: "‹ 前一天", nextDay: "後一天 ›",
     writingDay: "正在生成今日總結…", pickDay: "選一天", pickTime: "跳到幾點", goTime: "跳過去", quickHours: "整點", who: "給誰 / 誰給", what: "什麼事", save: "儲存", edit: "編輯", del: "刪除", addLoop: "新增一件", fromDay: "{0} 記下的", markDone: "標記完成", toCompleted: "移到已完成", howDone: "最後怎麼完成的：", doneByYou: "你標記了完成。", doneAuto: "系統判斷已完成。", notDone: "未完成？撤回", undo: "撤回", restore: "恢復", completed: "已完成（{0}）", checkingDone: "正在檢查完成情況…", copyReport: "複製成日報", write: "寫摘要", rewrite: "更新摘要", writing: "正在寫…", copied: "已複製",
@@ -2559,6 +2590,7 @@ function applyLang() {
   document.documentElement.lang = LANG;
   document.querySelectorAll("[data-t]").forEach(el => el.textContent = t(el.dataset.t));
   if (typeof petLabel === "function") petLabel();
+  if (typeof paintModel === "function") paintModel();
   viewerLabels();
   $("wMin").title = t("winMin"); $("wClose").title = t("winClose"); $("wMax").title = t(document.body.classList.contains("maxed") ? "winRestore" : "winMax");
   setMode(mode);
@@ -2998,14 +3030,23 @@ $("file").onchange = async (e) => {
   attachment = { name: f.name, text: await f.text() };
   showAttached();
 };
+const CLIP = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.6 6.2v10.2a5.2 5.2 0 0 1-10.4 0V7.4"/><path d="M14.2 6.2v8.6a2 2 0 0 1-4 0V8.6"/></svg>`;
+const FILESVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5h7l5 5V20a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 20V5A1.5 1.5 0 0 1 7 3.5z"/><path d="M14 3.5V9h5"/></svg>`;
+const MODELSVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></svg>`;
+const ASKCHEV = `<svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
+const ATTX = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>`;
 function showAttached() {
-  for (const [box, x] of [["attached", "unattach"], ["cAtt", "cUnattach"]]) {
-    if (!$(box)) continue;
-    $(box).innerHTML = attachment ? `<span class="tool">${esc(attachment.name)}<button type="button" class="chipx" id="${x}" aria-label="Remove">×</button></span>` : "";
-    if (attachment) $(x).onclick = () => { attachment = null; showAttached(); };
+  const html = attachment ? `<span class="attchip">${FILESVG}<b title="${esc(attachment.name)}">${esc(attachment.name)}</b><button type="button" class="attx" data-unattach aria-label="${esc(t("attRemove"))}">${ATTX}</button></span>` : "";
+  for (const id of ["attached", "cAtt"]) {
+    const box = $(id); if (!box) continue;
+    box.innerHTML = html;
+    const x = box.querySelector("[data-unattach]");
+    if (x) x.onclick = () => { attachment = null; showAttached(); };
   }
+  for (const id of ["attachBtn", "cAttach"]) { const b = $(id); if (b) b.classList.toggle("on", !!attachment); }
 }
-const CLIP = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.5l-8.5 8.5a5 5 0 0 1-7-7l9-9a3.5 3.5 0 0 1 5 5l-9 9a2 2 0 0 1-3-3l8.5-8.5"/></svg>`;
+$("attachBtn").onclick = () => $("file").click();
+$("modelBtn").onclick = () => modelMenu($("modelBtn"));
 async function showChats(id) {
   const l = await api("/api/chats").catch(() => ({ chats: [] }));
   chatList = l.chats;
@@ -3141,14 +3182,15 @@ function renderChat(pending, typeLast) {
       <form class="composer" id="cForm">
         <div class="crow"><textarea id="cIn" rows="1" placeholder="${thread.length ? t("followUp") : phText("ask", phI)}"></textarea>
         <button class="go" id="cSend" aria-label="${t("send")}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
-        <div class="ctools"><label class="tool" for="file">${CLIP}<span>${t("attach")}</span></label>
-          <label class="tool"><span>${t("model")}</span><select id="cModel">${$("model").innerHTML}</select></label>
+        <div class="ctools"><button type="button" class="asktool" id="cAttach">${CLIP}<span>${t("attach")}</span></button>
+          <button type="button" class="asktool" id="cModelBtn" aria-haspopup="menu" aria-expanded="false">${MODELSVG}<span class="sk">${t("model")}</span><b data-modelname></b>${ASKCHEV}</button>
           <span id="cAtt"></span></div></form>
     </section></div>`;
   if ($("chatSignIn")) $("chatSignIn").onclick = openSignIn;
   // same model and attachment as the top bar: picking one here picks it there too
-  $("cModel").value = $("model").value;
-  $("cModel").onchange = () => { $("model").value = $("cModel").value; };
+  $("cAttach").onclick = () => $("file").click();
+  $("cModelBtn").onclick = () => modelMenu($("cModelBtn"));
+  paintModel();
   showAttached();
   $("cNew").onclick = () => { stopSpeaking(); newChat(); renderChat(); $("cIn").focus(); };
   document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { stopSpeaking(); showChats(b.dataset.open).catch(showErr); });
@@ -5843,14 +5885,60 @@ function showAccount() {
 }
 const modelLabel = (m) => m.id === "auto" ? (m.simple ? t("autoHint", short(m.simple), short(m.hard)) : t("auto"))
   : `${short(m.id)}${m.relative ? ` · ${m.relative}×` : ""}${m.locked ? t("locked") : ""}`;
+function paintModel() {
+  const sel = $("model"); if (!sel) return;
+  const id = sel.value || "auto";
+  const mod = ((me && me.models) || []).find(x => x.id === id) || { id };
+  const name = id === "auto" ? t("auto") : short(id);
+  document.querySelectorAll("[data-modelname]").forEach(el => { el.textContent = name; });
+  const tip = modelLabel(mod);
+  for (const b of [$("modelBtn"), $("cModelBtn")]) if (b) b.title = tip;
+}
 function fillModels() {
   const sel = $("model"), keep = sel.value || settings.model || "auto";
   const list = (me && me.models) || [{ id: "auto" }];
   sel.innerHTML = list.map(m => `<option value="${esc(m.id)}" ${m.locked ? "disabled" : ""}>${esc(modelLabel(m))}</option>`).join("");
   sel.value = list.some(m => m.id === keep && !m.locked) ? keep : "auto";
-  const c = $("cModel"); if (c) { c.innerHTML = sel.innerHTML; c.value = sel.value; }
+  paintModel();
 }
-$("model").addEventListener("change", () => { const c = $("cModel"); if (c) c.value = $("model").value; });
+// the model list is a menu, like Sort: the hidden <select> is what Ask still sends
+function modelMenu(btn) {
+  if (sortShut.btn === btn.id && performance.now() - sortShut.at < 350) return;
+  closeCtx();
+  const list = (me && me.models) || [{ id: "auto" }];
+  const cur = $("model").value || "auto";
+  const m = document.createElement("div");
+  m.id = "ctxBox"; m.className = "modelm"; m.setAttribute("role", "menu"); m.dataset.for = btn.id;
+  m.innerHTML = `<div class="sortmt">${t("model")}</div>` + list.map(mod => {
+    const on = mod.id === cur, label = mod.id === "auto" ? t("auto") : short(mod.id);
+    const hint = mod.id === "auto" ? (mod.simple ? `${short(mod.simple)} / ${short(mod.hard)}` : "")
+      : (mod.relative ? `${mod.relative}×` : "");
+    return `<button role="menuitemradio" aria-checked="${on}" data-id="${esc(mod.id)}" class="${on ? "on" : ""}${mod.locked ? " off" : ""}">
+      <span class="cxi">${on ? TICKSVG : ""}</span><span class="cxl">${esc(label)}${mod.locked ? `<i class="ptag">PRO</i>` : ""}${hint ? `<small>${esc(hint)}</small>` : ""}</span></button>`;
+  }).join("");
+  document.body.appendChild(m); ctxOpen = m; btn.classList.add("open"); btn.setAttribute("aria-expanded", "true");
+  const z = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+  const r = btn.getBoundingClientRect(), W = innerWidth / z, H = innerHeight / z, w = m.offsetWidth, h = m.offsetHeight;
+  m.style.left = Math.max(4, Math.min(r.left / z, W - w - 6)) + "px";
+  m.style.top = (r.bottom / z + 6 + h > H - 6 ? Math.max(4, r.top / z - h - 6) : r.bottom / z + 6) + "px";
+  const btns = [...m.querySelectorAll("button")];
+  (btns.find(b => b.classList.contains("on")) || btns[0]).focus();
+  m.onkeydown = (ev) => {
+    const at = btns.indexOf(document.activeElement);
+    if (ev.key === "Escape") { closeCtx(); btn.focus(); }
+    else if (ev.key === "ArrowDown") { ev.preventDefault(); btns[(at + 1) % btns.length].focus(); }
+    else if (ev.key === "ArrowUp") { ev.preventDefault(); btns[(at - 1 + btns.length) % btns.length].focus(); }
+  };
+  m.onclick = (ev) => {
+    const b = ev.target.closest("button[data-id]"); if (!b) return;
+    const id = b.dataset.id, mod = list.find(x => x.id === id);
+    closeCtx(); sortShut = { btn: null, at: 0 };
+    if (mod && mod.locked) { needPro(); return; }
+    if (id === cur) return;
+    $("model").value = id; paintModel();
+  };
+}
+$("model").addEventListener("change", paintModel);
 let polling = null;
 async function loadMe() {
   try { me = await api("/api/me"); } catch (e) { me = null; }
@@ -5924,7 +6012,7 @@ function showSettings(msg) {
     applyTheme(el.value);                                      // at once; then remembered
     settings = await api("/api/settings", { theme: el.value }); $("setMsg").textContent = t("saved"); });
   document.querySelectorAll("input[name=dm]").forEach(el => el.onchange = async () => {
-    settings = await api("/api/settings", { model: el.value }); $("model").value = el.value; $("setMsg").textContent = t("saved"); });
+    settings = await api("/api/settings", { model: el.value }); $("model").value = el.value; paintModel(); $("setMsg").textContent = t("saved"); });
 }
 
 // ---- how often a screenshot is taken (12-10): 3 / 5 / 10 seconds, each saying what it means ----
