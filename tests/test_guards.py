@@ -279,3 +279,83 @@ def test_a_waiting_job_says_what_it_waits_for(tmp_path):
     api._cloud.update(phase="upload")
     with jobs.heavy("upkeep"):
         assert api.cloud_status()["wait_for"] is None
+
+
+def test_first_run_snapshot_retries_when_db_is_locked(tmp_path, monkeypatch):
+    from deskmemory.files import FileEvent, FileWatcher
+    from deskmemory.store import Store
+
+    db = tmp_path / "screenmemory.db"
+    st = Store(db)
+    st.close()
+    monkeypatch.setattr("deskmemory.files.snapshot", lambda roots, exc=(): [
+        FileEvent(time.time(), "snapshot", str(tmp_path / f"f{i}.txt"), size=1) for i in range(3)
+    ])
+    calls = {"n": 0}
+    real = Store.add_file_events
+
+    def flaky(self, events, batch=500):
+        calls["n"] += 1
+        if calls["n"] <= 2:
+            raise RuntimeError("database is locked")
+        return real(self, events, batch=batch)
+    monkeypatch.setattr(Store, "add_file_events", flaky)
+    w = FileWatcher(db, [tmp_path], take_snapshot=True)
+    monkeypatch.setattr(w._stop, "wait", lambda s=None: False)
+    th = threading.Thread(target=w._run_writer, daemon=True)
+    th.start()
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        s2 = Store(db)
+        done = s2.get_meta("snapshot_done")
+        s2.close()
+        if done:
+            break
+        time.sleep(0.05)
+    w._stop.set()
+    th.join(timeout=5)
+    assert calls["n"] >= 3
+    s3 = Store(db)
+    assert s3.get_meta("snapshot_done") is not None
+    assert s3.conn.execute("SELECT COUNT(*) FROM file_events").fetchone()[0] == 3
+    s3.close()
+
+
+def test_big_browser_import_does_not_lock_out_file_events(tmp_path):
+    from types import SimpleNamespace as NS
+    from deskmemory.files import FileEvent
+    from deskmemory.store import Store
+
+    db = tmp_path / "screenmemory.db"
+    s0 = Store(db)
+    s0.close()
+    visits = [NS(ts=1_795_000_000.0 + i, browser="chrome", url=f"https://ex.com/{i}",
+                 title=f"Page {i}", domain="ex.com", duration=5) for i in range(1200)]
+    events = [FileEvent(1_795_000_000.0 + i, "snapshot", str(tmp_path / f"doc{i}.pdf"), size=10) for i in range(300)]
+    errs = []
+
+    def do_browser():
+        s = Store(db)
+        try:
+            s.add_web_visits(visits, batch=100)
+        except Exception as e:
+            errs.append(("browser", e))
+        finally:
+            s.close()
+
+    def do_files():
+        s = Store(db)
+        try:
+            s.add_file_events(events, batch=100)
+        except Exception as e:
+            errs.append(("files", e))
+        finally:
+            s.close()
+
+    t1, t2 = threading.Thread(target=do_browser), threading.Thread(target=do_files)
+    t1.start(); t2.start(); t1.join(timeout=30); t2.join(timeout=30)
+    assert errs == [], errs
+    st = Store(db)
+    assert st.conn.execute("SELECT COUNT(*) FROM web_visits").fetchone()[0] == 1200
+    assert st.conn.execute("SELECT COUNT(*) FROM file_events").fetchone()[0] == 300
+    st.close()

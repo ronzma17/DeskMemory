@@ -256,12 +256,13 @@ class Store:
         # timeout: if another connection is writing, wait up to 10 s instead of failing.
         # threads=True: the web UI shares ONE connection between request threads (it
         # keeps the 64 MB cache warm); it then takes self.lock around every use.
-        self.conn = sqlcipher3.connect(str(self.db_path), timeout=10,
+        self.conn = sqlcipher3.connect(str(self.db_path), timeout=30,
                                        check_same_thread=not threads)
         self.lock = threading.RLock()
         # The key MUST be the first thing said to the database, before any read.
         if not plain:
             self.conn.execute(db_key_pragma(self.key))
+        self.conn.execute("PRAGMA busy_timeout = 30000")
         # Keep up to 64 MB of (decrypted) pages in memory. SQLCipher's default (~8 MB)
         # was too small: pages fell out and were decrypted again and again.
         # Measured 2026-11-24 on a 113 MB database (tools/bench_search.py):
@@ -421,31 +422,37 @@ class Store:
                 "unique_lines": n_lines, "unique_chars": line_chars, "links": n_links}
 
     # ------------------------------------------------------------ file events
-    def add_file_events(self, events: Iterable, batch: int = 1000) -> int:
-        """Save FileEvents (see files.py). Returns how many were saved."""
+    def add_file_events(self, events: Iterable, batch: int = 500) -> int:
+        """Save FileEvents (see files.py). Returns how many were saved.
+        Prepares each batch outside the write transaction so walking disk and
+        normalizing text never hold the SQLite write lock."""
         n = 0
-        self.conn.execute("BEGIN")
-        try:
-            for ev in events:
-                if self.in_pause(ev.ts):
-                    continue
-                row_id = self.conn.execute(
-                    "INSERT INTO file_events (ts, kind, path, src_path, is_dir, size, mtime,"
-                    " search_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (ev.ts, ev.kind, norm_path(ev.path), norm_path(ev.src_path), int(ev.is_dir),
-                     ev.size, ev.mtime, _search_text(ev.path, ev.src_path)),
-                ).lastrowid
-                self.conn.execute(
-                    "INSERT INTO file_events_fts (rowid, search_text)"
-                    " SELECT id, search_text FROM file_events WHERE id = ?", (row_id,))
-                n += 1
-                if n % batch == 0:  # commit in chunks so a huge snapshot doesn't hold the lock
-                    self.conn.execute("COMMIT")
-                    self.conn.execute("BEGIN")
-            self.conn.execute("COMMIT")
-        except BaseException:
-            self.conn.execute("ROLLBACK")
-            raise
+        rows: list[tuple] = []
+
+        def flush() -> None:
+            nonlocal n
+            if not rows:
+                return
+            with self.conn:
+                for row in rows:
+                    row_id = self.conn.execute(
+                        "INSERT INTO file_events (ts, kind, path, src_path, is_dir, size, mtime,"
+                        " search_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", row,
+                    ).lastrowid
+                    self.conn.execute(
+                        "INSERT INTO file_events_fts (rowid, search_text) VALUES (?, ?)",
+                        (row_id, row[7]))
+                    n += 1
+            rows.clear()
+
+        for ev in events:
+            if self.in_pause(ev.ts):
+                continue
+            rows.append((ev.ts, ev.kind, norm_path(ev.path), norm_path(ev.src_path), int(ev.is_dir),
+                         ev.size, ev.mtime, _search_text(ev.path, ev.src_path)))
+            if len(rows) >= batch:
+                flush()
+        flush()
         return n
 
     def find_files(self, query: str, limit: int = 10) -> list[FileTrail]:
@@ -555,37 +562,63 @@ class Store:
         return trail
 
     # ---------------------------------------------------------- browser history
-    def add_web_visits(self, visits: Iterable) -> int:
+    def add_web_visits(self, visits: Iterable, batch: int = 500) -> int:
+        """Save browser visits in small write batches so a first-run import of tens
+        of thousands of visits never locks out the recorder or file watcher."""
         from .browser import page_text_for_search
         n = 0
-        with self.conn:
-            for v in visits:
-                if self.in_pause(v.ts):
-                    continue
-                if self.redact_enabled:
-                    v.title = redact(v.title or "")[0]
-                row_id = self.conn.execute(
-                    "INSERT INTO web_visits (ts, browser, url, title, domain, duration, search_text)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (v.ts, v.browser, v.url, v.title, v.domain, v.duration,
-                     normalize(page_text_for_search(v.title, v.url)))).lastrowid
-                self.conn.execute(
-                    "INSERT INTO web_visits_fts (rowid, search_text)"
-                    " SELECT id, search_text FROM web_visits WHERE id = ?", (row_id,))
-                n += 1
+        rows: list[tuple] = []
+
+        def flush() -> None:
+            nonlocal n
+            if not rows:
+                return
+            with self.conn:
+                for row in rows:
+                    row_id = self.conn.execute(
+                        "INSERT INTO web_visits (ts, browser, url, title, domain, duration, search_text)"
+                        " VALUES (?, ?, ?, ?, ?, ?, ?)", row).lastrowid
+                    self.conn.execute(
+                        "INSERT INTO web_visits_fts (rowid, search_text) VALUES (?, ?)",
+                        (row_id, row[6]))
+                    n += 1
+            rows.clear()
+
+        for v in visits:
+            if self.in_pause(v.ts):
+                continue
+            if self.redact_enabled:
+                v.title = redact(v.title or "")[0]
+            rows.append((v.ts, v.browser, v.url, v.title, v.domain, v.duration,
+                         normalize(page_text_for_search(v.title, v.url))))
+            if len(rows) >= batch:
+                flush()
+        flush()
         return n
 
-    def add_web_downloads(self, downloads: Iterable) -> int:
+    def add_web_downloads(self, downloads: Iterable, batch: int = 500) -> int:
         n = 0
-        with self.conn:
-            for d in downloads:
-                if self.in_pause(d.ts):
-                    continue
-                self.conn.execute(
-                    "INSERT INTO web_downloads (ts, browser, target_path, url, page_url, size)"
-                    " VALUES (?, ?, ?, ?, ?, ?)",
-                    (d.ts, d.browser, norm_path(d.target_path), d.url, d.page_url, d.size))
-                n += 1
+        rows: list[tuple] = []
+
+        def flush() -> None:
+            nonlocal n
+            if not rows:
+                return
+            with self.conn:
+                for row in rows:
+                    self.conn.execute(
+                        "INSERT INTO web_downloads (ts, browser, target_path, url, page_url, size)"
+                        " VALUES (?, ?, ?, ?, ?, ?)", row)
+                    n += 1
+            rows.clear()
+
+        for d in downloads:
+            if self.in_pause(d.ts):
+                continue
+            rows.append((d.ts, d.browser, norm_path(d.target_path), d.url, d.page_url, d.size))
+            if len(rows) >= batch:
+                flush()
+        flush()
         return n
 
     def search_web(self, query: str, limit: int = 15) -> list[WebHit]:
