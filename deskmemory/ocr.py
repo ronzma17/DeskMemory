@@ -135,6 +135,7 @@ class LangPlan:
         self.switched = False
         self.runs = self.saved = 0
         self._saved_at = 0.0
+        self.auto = True              # Settings > Smooth: False = every language, every time
 
     def switch(self) -> None:
         self.switched = True
@@ -142,7 +143,8 @@ class LangPlan:
     def pick(self, title: str = "") -> list[str]:
         self.n += 1
         langs = self.languages
-        every = (self.fresh and self.n <= self.WARMUP) or self.n % self.SPOT_EVERY == 1 or self.switched
+        every = (not self.auto or (self.fresh and self.n <= self.WARMUP) or self.n % self.SPOT_EVERY == 1
+                 or self.switched)
         self.switched = False
         if not every:
             now = self.clock()

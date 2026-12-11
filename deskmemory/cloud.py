@@ -353,14 +353,16 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
         waited, t0 = [], time.monotonic()
         busy.wait_until_free(deadline=until, should_stop=HURRY.is_set,
                              on_wait=lambda why: (waited.append(why), progress and progress("busy_" + why, 0, 0)))
-        if waited and time.monotonic() - t0 >= TELL_UPLOAD_AFTER:   # 12-10: say so in the speaker (rarely)
+        if waited and time.monotonic() - t0 >= TELL_UPLOAD_AFTER and getattr(s, "pace_notes", True):   # 12-10: say so (rarely)
             try:
                 announce(store, "upload_" + waited[0])
             except Exception:
                 pass
         return waited
 
-    if gentle:
+    pace_it = gentle and getattr(s, "upload_half", True)    # Settings > Smooth
+    waits = gentle and getattr(s, "wait_games", True)
+    if waits:
         def wait() -> None:
             if hold_on() and progress:             # back to the upload bar where it stopped
                 progress("upload", last.get("done", 0), last.get("total", 0))
@@ -372,14 +374,14 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
         tmp, name, now = Path(data_dir) / p["file"], p["name"], float(p["at"])
         r = {"bytes": int(p.get("bytes", 0)), "screenshots": int(p.get("screenshots", 0))}
     else:
-        if gentle:
+        if waits:
             hold_on()
         tmp = Path(data_dir) / f"cloud-upload-{secrets.token_hex(4)}.smbak.tmp"   # `deskmemory cloud now` may run beside the app
         name = f"{drive.PREFIX}acct-{datetime.fromtimestamp(now):%Y-%m-%d_%H%M%S}-{secrets.token_hex(3)}.smbak"
         if progress:
             progress("pack", 0, 0)                 # the database snapshot first: no numbers yet
         pack_progress = _phase(progress, "pack")
-        if gentle:                                 # a game / call starting while it packs: packing waits too
+        if waits:                                  # a game / call starting while it packs: packing waits too
             seen = {"at": 0.0}
             told = pack_progress
 
@@ -412,7 +414,7 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
     try:
         drive.upload(token, tmp, name, {"stream": "account", "device": dev, "device_name": dev_name,
                                         "full": "1" if p.get("full") else "0"}, progress=up_progress,
-                     pace=gentle, wait=wait, session=p.get("session", ""), on_session=keep_session)
+                     pace=pace_it, wait=wait, session=p.get("session", ""), on_session=keep_session)
     except drive.DriveError as e:
         if drive.is_full(e) or not gentle:         # not worth carrying on: start afresh next time
             _drop_pending(store, data_dir)

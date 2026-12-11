@@ -28,7 +28,8 @@ from .window import active_window, visible_windows
 
 
 SLOW_SAY = {"battery": "on battery", "battery_low": "battery low", "fullscreen": "something is full screen",
-            "busy": "the computer is busy", "slow": "screenshots take long", "paused": "paused, the computer is busy"}
+            "busy": "the computer is busy", "slow": "screenshots take long", "paused": "paused, the computer is busy",
+            "paused_fullscreen": "paused while something is full screen"}
 TICK_SEC = 1.0      # how often to look (window switched? time for the next screenshot?)
 VIDEO_BITS = 48     # of 256: a frame this different from the last one, again and again = a video
 VIDEO_RUN = 5       # ... 5 times in a row: take it 3x less often, until you switch windows
@@ -180,8 +181,9 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     def upkeep(s, do_keep: bool, do_backup: bool) -> None:
         try:
             with busy.background():
-                busy.wait_until_free(should_stop=control.stop.is_set,
-                                     deadline={k: time.monotonic() + v for k, v in UPKEEP_MAX_WAIT.items()})
+                if s.wait_games:
+                    busy.wait_until_free(should_stop=control.stop.is_set,
+                                         deadline={k: time.monotonic() + v for k, v in UPKEEP_MAX_WAIT.items()})
                 if control.stop.is_set():
                     return
                 st2 = Store(cfg.db_path)
@@ -237,13 +239,16 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
             if video_run >= VIDEO_RUN:
                 every *= 3
             pacer.tick()
+            pacer.prefs = settings
+            langs.auto = settings.ocr_auto
             every, slow = pacer.every(every)
             if compacting.is_set():
                 slow = "paused"
             if slow != slow_said:
                 print(f"[pace] {SLOW_SAY.get(slow, slow)}" if slow else "[pace] back to normal")
                 slow_said, slow_since, slow_told = slow, started, ""
-            if slow and slow != slow_told and started - slow_since >= TELL_AFTER and not compacting.is_set():
+            if (slow and slow != slow_told and started - slow_since >= TELL_AFTER and not compacting.is_set()
+                    and settings.pace_notes):
                 slow_told = slow                 # once per slow-down; announce() keeps it rare
                 try:
                     announce(store, slow)
@@ -255,11 +260,12 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 video_run = 0
                 langs.switch()
             last_win = (app, title)
-            if slow in ("fullscreen", "busy", "slow", "paused"):
+            if slow in ("fullscreen", "busy", "slow", "paused", "paused_fullscreen"):
                 switched = False          # the PC needs the room: window switches wait their turn too
-            if slow == "paused":
-                control.status = "not capturing: the computer is busy"
-            if slow == "paused" or (not switched and started - last_grab < every):
+            if slow.startswith("paused"):
+                control.status = ("not capturing: something is full screen" if slow == "paused_fullscreen"
+                                  else "not capturing: the computer is busy")
+            if slow.startswith("paused") or (not switched and started - last_grab < every):
                 control.stop.wait(max(0.0, TICK_SEC - (time.monotonic() - started)))
                 continue
             last_grab = started
@@ -343,7 +349,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
             # after a game or call is over, and not on a laptop's battery below half.
             if time.monotonic() >= next_cleanup and not upkeep_busy.is_set():
                 next_cleanup = time.monotonic() + CLEANUP_EVERY_SEC
-                b = pacer.battery_level()
+                b = pacer.battery_level() if settings.upkeep_battery_wait else None
                 do_keep = retention.auto_due(store)
                 do_backup = backup.backup_due(store, settings, time.time())
                 if (do_keep or do_backup) and b is not None and b < UPKEEP_MIN_BATTERY:

@@ -344,3 +344,15 @@ def test_upload_now_does_not_queue_behind_one_waiting_for_a_call(google, memory,
     th.join(10)
     assert not th.is_alive() and auto.get("r") and time.monotonic() - t0 < 10
     assert not cloud.HURRY.is_set()
+
+
+def test_upload_settings_full_speed_and_no_waiting(google, memory, monkeypatch, quick_polls):
+    d, s = memory
+    monkeypatch.setattr(busy, "busy", lambda: "game")                  # would wait for ever
+    paced = []
+    real = drive._Paced
+    monkeypatch.setattr(drive, "_Paced", lambda data, rate: paced.append(1) or real(data, rate))
+    prefs = Settings()
+    prefs.wait_games, prefs.upload_half = False, False
+    cloud.cloud_backup(s, d, d / "screenmemory.db", prefs, now=1e9)
+    assert len(google.files) == 1 and paced == []

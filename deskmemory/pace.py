@@ -32,6 +32,7 @@ class Pace:
         """cpu() -> % CPU of other programs since the last call; battery() -> (percent, plugged)
         or None (a desktop); fullscreen() -> bool."""
         self.cpu, self.battery, self.fullscreen, self.clock = cpu, battery, fullscreen, clock
+        self.prefs = None         # the user's Settings (Settings > Smooth); None = the defaults
         self.load = 0.0
         self.shot = 0.0
         self.paused = False
@@ -62,15 +63,27 @@ class Pace:
         """How long the last kept screenshot took, grab to text."""
         self.shot = seconds if not self.shot else self.shot * 0.6 + seconds * 0.4
 
+    def _pref(self, name: str, default):
+        return getattr(self.prefs, name, default) if self.prefs is not None else default
+
     def every(self, base: float) -> tuple[float, str]:
         """(seconds between screenshots, why it is longer than base: "" | "battery" |
-        "battery_low" | "fullscreen" | "busy" | "slow" | "paused")."""
-        if self.paused and self.load < CALM:
+        "battery_low" | "fullscreen" | "busy" | "slow" | "paused" | "paused_fullscreen").
+        What the user chose in Settings > Smooth (self.prefs) decides each rule."""
+        busy_rule = self._pref("pace_busy", "auto")            # auto | slow | off
+        full_rule = self._pref("pace_fullscreen", FULLSCREEN_EVERY)
+        batt_rule = self._pref("pace_battery", BATTERY_EVERY)
+        if busy_rule != "auto":
             self.paused = False
-        if self.load >= TOO_BUSY or (self._full and self.load >= BUSY):
-            self.paused = True
+        else:
+            if self.paused and self.load < CALM:
+                self.paused = False
+            if self.load >= TOO_BUSY or (self._full and full_rule and self.load >= BUSY):
+                self.paused = True
         if self.paused:
             return PAUSE, "paused"
+        if self._full and full_rule == -1:
+            return PAUSE, "paused_fullscreen"
         every, why = float(base), ""
 
         def at_least(s: float, reason: str) -> None:
@@ -78,15 +91,16 @@ class Pace:
             if s > every:
                 every, why = s, reason
         b = self._batt
-        if b and not b[1]:
-            at_least(BATTERY_LOW_EVERY if b[0] is not None and b[0] <= BATTERY_LOW else BATTERY_EVERY,
-                     "battery_low" if b[0] is not None and b[0] <= BATTERY_LOW else "battery")
-        if self._full:
-            at_least(FULLSCREEN_EVERY, "fullscreen")
-        if self.shot >= SLOW_SHOT:
-            at_least(SLOW_EVERY, "slow")
-        if self.load >= BUSY:
-            at_least(BUSY_EVERY, "busy")
+        if b and not b[1] and batt_rule:
+            low = b[0] is not None and b[0] <= BATTERY_LOW
+            at_least(max(batt_rule, BATTERY_LOW_EVERY) if low else batt_rule, "battery_low" if low else "battery")
+        if self._full and full_rule:
+            at_least(full_rule, "fullscreen")
+        if busy_rule != "off":
+            if self.shot >= SLOW_SHOT:
+                at_least(SLOW_EVERY, "slow")
+            if self.load >= BUSY:
+                at_least(BUSY_EVERY, "busy")
         return every, why
 
     def on_battery(self) -> bool:
