@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import re
 
 from PIL import Image
 
@@ -88,6 +89,95 @@ def encode_for_ocr(img: Image.Image) -> bytes:
     return buf.getvalue()
 
 
+CJK = re.compile(r"[\u3400-\u9fff]")
+# Common characters that exist only in Traditional writing: none of them is in GB2312, the
+# Simplified character set (tests/test_ocr_langs.py checks).
+TRAD_ONLY = set(
+    "們個這說來時會對為與學國開關還點發電話經動見長問間實書東車門馬業現體頭讀寫買賣錢網頁檔"
+    "視線過進種從無機當應該讓將兩嗎陽雲風義壓專術處區號單歷樂臺灣衛權產務師數據隊際華認識辦議"
+    "記設計請謝總聽覺員層歡係觀邊遠連運選錯鐘銀醫驗雙難類顯響飛餘養館鳥龍廣場氣變間題傳們價"
+    "條紅綠藍黃態檢測試練習歲顏護療藥購優訊聯絡資軟儲")
+
+
+def lang_kind(tag: str) -> str:
+    t = tag.lower()
+    if t.startswith(("zh-hant", "zh-tw", "zh-hk", "zh-mo")):
+        return "hant"
+    if t.startswith(("zh-hans", "zh-cn", "zh-sg", "zh")):
+        return "hans"
+    return "other"
+
+
+class LangPlan:
+    """12-10: which text-recognition languages to run on a new screenshot.
+
+    Each language is a whole extra pass over the picture, and most people never see one of
+    them (an English-only user paid three passes for one). So:
+      * English (and any non-Chinese language) always runs: IDs, links, code;
+      * Simplified Chinese only while Chinese was seen in the last KEEP days, Traditional only
+        while Traditional-only characters were;
+      * a window whose title has Chinese (Traditional) in it gets that language anyway;
+      * all of them on the first WARMUP screenshots, every SPOT_EVERY-th one and the first
+        one after switching apps, so a language that shows up again is back at once.
+    seen: {"hans": ts, "hant": ts}, kept in the database (save(seen)) across restarts."""
+
+    SPOT_EVERY = 10
+    WARMUP = 30
+    KEEP = 3 * 86400
+
+    def __init__(self, languages, seen: dict | None = None, save=None, clock=None):
+        import time
+        self.languages = list(languages)
+        self.seen = dict(seen or {})
+        self.fresh = not seen
+        self.save, self.clock = save, clock or time.time
+        self.n = 0
+        self.switched = False
+        self.runs = self.saved = 0
+        self._saved_at = 0.0
+
+    def switch(self) -> None:
+        self.switched = True
+
+    def pick(self, title: str = "") -> list[str]:
+        self.n += 1
+        langs = self.languages
+        every = (self.fresh and self.n <= self.WARMUP) or self.n % self.SPOT_EVERY == 1 or self.switched
+        self.switched = False
+        if not every:
+            now = self.clock()
+            want = {"other"}
+            for kind in ("hans", "hant"):
+                if now - float(self.seen.get(kind, 0)) < self.KEEP:
+                    want.add(kind)
+            if CJK.search(title or ""):
+                want.add("hans")
+            if any(ch in TRAD_ONLY for ch in title or ""):
+                want.add("hant")
+            langs = [lg for lg in langs if lang_kind(lg) in want] or langs[:1]
+        self.runs += len(langs)
+        self.saved += len(self.languages) - len(langs)
+        return langs
+
+    def learn(self, by_lang: dict) -> None:
+        """What each language read on this screenshot."""
+        now = self.clock()
+        before = dict(self.seen)
+        text = "".join(by_lang.values())
+        if len(CJK.findall(text)) >= 4:
+            self.seen["hans"] = now
+        trad = "".join(t for lg, t in by_lang.items() if lang_kind(lg) == "hant")
+        if len({ch for ch in trad if ch in TRAD_ONLY}) >= 3:
+            self.seen["hant"] = now
+        turned_on = any(k not in before or now - float(before[k]) >= self.KEEP for k in self.seen)
+        if self.save and (turned_on or now - self._saved_at > 600):
+            self._saved_at = now
+            try:
+                self.save(self.seen)
+            except Exception:
+                pass
+
+
 class MultiOcr:
     """Run several OCR engines on the same image and join their text.
 
@@ -109,9 +199,10 @@ class MultiOcr:
     def recognize(self, img: Image.Image) -> str:
         return self.recognize_full(img)[0]
 
-    def recognize_full(self, img: Image.Image) -> tuple[str, list]:
-        """(all engines' text, all engines' words with positions in `img` pixels)."""
-        return asyncio.run(self._recognize_all(img))
+    def recognize_full(self, img: Image.Image, only: list[str] | None = None) -> tuple[str, list]:
+        """(all engines' text, all engines' words with positions in `img` pixels).
+        only (12-10): just these languages (LangPlan); self.last_by_lang = what each one read."""
+        return asyncio.run(self._recognize_all(img, only))
 
     def best_words(self, img: Image.Image) -> list:
         """12-10: words with positions from ONE engine (the one that read the most), for
@@ -126,14 +217,16 @@ class MultiOcr:
         best = max(results, key=lambda r: len("".join(r[0].split())), default=("", []))
         return [[(t, (x * scale, y * scale, w * scale, h * scale)) for t, (x, y, w, h) in line] for line in best[1]]
 
-    async def _recognize_all(self, img: Image.Image) -> tuple[str, list]:
+    async def _recognize_all(self, img: Image.Image, only: list[str] | None = None) -> tuple[str, list]:
+        engines = [e for e in self.engines if only is None or e.language in only] or self.engines
         # Encode ONCE and share the bytes (previously each engine encoded its own copy).
-        fitted = min(self.engines, key=lambda e: e.max_dim).fit(img)
+        fitted = min(engines, key=lambda e: e.max_dim).fit(img)
         scale = img.width / fitted.width  # if we had to shrink it, positions scale back
         data = encode_for_ocr(fitted)
         # gather() starts all engines at once; Windows runs them on its own
         # thread pool, so total time is close to the SLOWEST engine, not the sum.
-        results = await asyncio.gather(*(e.read_bytes_async(data) for e in self.engines))
+        results = await asyncio.gather(*(e.read_bytes_async(data) for e in engines))
+        self.last_by_lang = {e.language: r[0] for e, r in zip(engines, results)}
         text = "\n".join(r[0] for r in results)
         lines = [[(t, (x * scale, y * scale, w * scale, h * scale)) for t, (x, y, w, h) in line]
                  for r in results for line in r[1]]

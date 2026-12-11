@@ -15,7 +15,7 @@ from .capture import ChangeDetector, grab_screen
 from .config import Config
 from .browser import BrowserWatcher, find_profiles
 from .files import FileWatcher, default_watch_roots
-from .ocr import MultiOcr
+from .ocr import LangPlan, MultiOcr
 from .privacy import (apply_mask, is_blank, load_settings, privacy_mask, settings_path,
                       skip_reason)
 from .redact import redact, sensitive_boxes
@@ -54,6 +54,7 @@ def save_image(img: Image.Image, cfg: Config, ts: float, key: bytes) -> str:
 STATS_EVERY_SEC = 60
 CLEANUP_EVERY_SEC = 3600
 CLOUD_CHECK_SEC = 300
+LANG_SEEN = "ocr_lang_seen"   # 12-10: when Chinese / Traditional text was last seen (LangPlan)
 UPKEEP_MIN_BATTERY = 50   # % : on battery below this, clean-up and local backups wait for the charger
 UPKEEP_MAX_WAIT = cloud.MAX_BUSY_WAIT  # waiting for a game / call to end: at most this long
 
@@ -99,6 +100,12 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     settings = load_settings(cfg.data_dir)
     detector = ChangeDetector(cfg.hash_size, cfg.hash_threshold)
     ocr = MultiOcr(cfg.ocr_languages)
+    import json as _json
+    try:
+        lang_seen = _json.loads(store.get_meta(LANG_SEEN) or "{}")
+    except ValueError:
+        lang_seen = {}
+    langs = LangPlan(ocr.languages, lang_seen, save=lambda d: store.set_meta(LANG_SEEN, _json.dumps(d)))
     print(f"Recording every {cfg.interval_sec if cfg.interval_fixed else settings.capture_every}s (and at each window switch) | OCR engines: {', '.join(ocr.languages)}")
     print(f"Data folder: {cfg.data_dir}")
     print(mode_line(settings))
@@ -239,6 +246,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
             switched = new_app or (last_win is not None and title != last_win[1] and started - last_grab >= 2)
             if new_app:
                 video_run = 0
+                langs.switch()
             last_win = (app, title)
             if slow in ("fullscreen", "busy", "slow", "paused"):
                 switched = False          # the PC needs the room: window switches wait their turn too
@@ -287,8 +295,9 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                             try:
                                 ts = time.time()
                                 t0 = time.perf_counter()
-                                text, lines = ocr.recognize_full(img)
+                                text, lines = ocr.recognize_full(img, langs.pick(title))
                                 ocr_ms = (time.perf_counter() - t0) * 1000
+                                langs.learn(getattr(ocr, "last_by_lang", {}) or {})
                                 if selfscreen.own_terminal(app, text):
                                     # our own commands / answers: never evidence (selfscreen.py)
                                     st["skipped_self"] = st.get("skipped_self", 0) + 1
@@ -442,6 +451,9 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
               f"sensitive items redacted: {f['redacted']}")
         # CPU% = CPU seconds we used / wall seconds / number of cores.
         cores = psutil.cpu_count() or 1
+        if langs.runs:
+            print(f"Text recognition: {langs.runs} passes, {langs.saved} skipped"
+                  f" ({100 * langs.saved / (langs.runs + langs.saved):.0f}%: languages not on your screen)")
         print(f"Ran {f['wall_sec'] / 3600:.2f} h | avg CPU "
               f"{100 * f['cpu_sec'] / f['wall_sec'] / cores:.1f}% of {cores} cores | "
               f"peak memory {f['peak_rss'] / 1e6:.0f} MB")

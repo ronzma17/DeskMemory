@@ -70,7 +70,7 @@ def run(tmp_path, monkeypatch, every, script, seconds, video=False, sensors=None
         def __init__(self, *a):
             pass
 
-        def recognize_full(self, img):
+        def recognize_full(self, img, only=None):
             return "text", []
     monkeypatch.setattr(recorder, "time", clock)
     monkeypatch.setattr(recorder, "active_window", lambda: script(clock.t - start)[:2])
@@ -169,3 +169,9 @@ def test_clean_up_runs_beside_recording_and_waits_for_the_charger(tmp_path, monk
         if th.name == "upkeep":
             th.join(5)
     assert ran == ["upkeep"] and [t for t, _ in grabs] == [0, 5, 10, 15]   # not on the recording thread
+
+
+def test_every_screenshot_is_saved_with_the_language_plan(tmp_path, monkeypatch, capsys):
+    run(tmp_path, monkeypatch, 5, lambda t: ("EXCEL.EXE", "Book1", int(t)), 21)
+    out = capsys.readouterr().out
+    assert "couldn't save" not in out and out.count(" chars, OCR ") >= 1
