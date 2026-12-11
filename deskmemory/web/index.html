@@ -136,6 +136,7 @@
   .act .nm { font-weight: 600; overflow-wrap: anywhere; }
   .act .wh { font-size: 14px; color: var(--muted); margin-top: 3px; }
   .act .actmain { flex: 1; min-width: 0; }
+  #q::placeholder { transition: opacity .28s ease; } #q.phout::placeholder { opacity: 0; }
   .rankhd { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0 10px; }
   .rankhd h2 { margin: 0; }
   .rankseg { padding: 3px; background: var(--panel); border: 1px solid var(--edge); }
@@ -2210,8 +2211,10 @@ const I18N = {
     answering: "Answering", search: "Search", ask: "Ask", attach: "Attach", model: "Model", newChat: "New chat",
     today: "Today", week: "This week", timeline: "Timeline", settings: "Settings",
     signIn: "Sign in", signOut: "Sign out", signingIn: "Finish signing in in your browser…",
-    qSearch: "Search exact words or numbers, e.g. recipe, $28, Alex",
-    qAsk: "Ask a question, e.g. what was that recipe I saw yesterday?",
+    qSearch: "Search exact words or numbers, e.g. {0}",
+    qAsk: "Ask a question, e.g. {0}",
+    qSearchEx: ["recipe, $28, Alex", "syllabus, final exam, Room 302", "invoice, contract no., $1,280", "tracking no., pickup code, address", "flight no., hotel, order no.", "teammate ID, lobby code, rank", "résumé, interview time, HR email", "homework, due date, slides"],
+    qAskEx: ["where's the outline from yesterday's class?", "how much was last month's power bill?", "what was my teammate's ID last game?", "where's that recipe I saw on Tuesday?", "what price did the client quote last week?", "what did my boss ask me to do on Monday?", "when is this week's homework due?", "which shop had those shoes last night?", "what was that paper's title again?", "what was the page I just closed?"],
     searching: "Searching…", found: "{0} sighting(s) in {1} ms", notSeen: "No matches found.",
     noShot: "Screenshot removed by the keep rules<br>(text kept)", onScreens: " · on {0} screens", keyShot: " · key screenshot",
     visits: " · {0} visits", nowAt: "now: ", maybeAt: "probably: ", gone: "gone", web: "Browser history", files: "Files",
@@ -2291,8 +2294,10 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     answering: "正在回答", search: "搜索", ask: "问 AI", attach: "附件", model: "模型", newChat: "新对话",
     today: "今天", week: "这周", timeline: "时间线", settings: "设置",
     signIn: "登录", signOut: "退出登录", signingIn: "请在浏览器里完成登录……",
-    qSearch: "搜索具体的文字或数字，如：菜谱、$28、张三",
-    qAsk: "直接提问，如：昨天看的那个菜谱叫什么？",
+    qSearch: "搜索具体的文字或数字，如：{0}",
+    qAsk: "直接提问，如：{0}",
+    qSearchEx: ["菜谱、$28、张三", "大纲、期末考试、302 教室", "发票、合同编号、¥1,280", "快递单号、取件码、地址", "航班号、酒店、订单号", "队友 ID、房间号、战绩", "简历、面试时间、HR 邮箱", "作业、截止日期、PPT"],
+    qAskEx: ["昨天会议里老师说的大纲在哪？", "上个月的电费账单多少钱来着？", "上把游戏的队友 ID 叫啥来着？", "前天看的那个红烧肉菜谱在哪？", "客户上周报的价是多少？", "老板周一让我做哪几件事？", "这周的作业哪天截止？", "昨晚看的那双鞋是哪家店的？", "那篇论文的标题叫什么来着？", "刚才关掉的那个网页是什么？"],
     searching: "正在搜索…", found: "找到 {0} 处，用时 {1} 毫秒", notSeen: "未找到相关内容。",
     noShot: "截图已按保留规则删除<br>（文字还在）", onScreens: " · 出现在 {0} 屏", keyShot: " · 关键截图",
     visits: " · 访问 {0} 次", nowAt: "现在在：", maybeAt: "可能在：", gone: "已经不在了", web: "浏览器记录", files: "文件",
@@ -2372,8 +2377,10 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     answering: "正在回答", search: "搜尋", ask: "問 AI", attach: "附件", model: "模型", newChat: "新對話",
     today: "今天", week: "這週", timeline: "時間軸", settings: "設定",
     signIn: "登入", signOut: "登出", signingIn: "請在瀏覽器裡完成登入……",
-    qSearch: "搜尋具體的文字或數字，如：食譜、$28、張三",
-    qAsk: "直接提問，如：昨天看的那個食譜叫什麼？",
+    qSearch: "搜尋具體的文字或數字，如：{0}",
+    qAsk: "直接提問，如：{0}",
+    qSearchEx: ["食譜、$28、張三", "大綱、期末考、302 教室", "發票、合約編號、NT$1,280", "包裹單號、取件碼、地址", "航班號、飯店、訂單號", "隊友 ID、房間號、戰績", "履歷、面試時間、HR 信箱", "作業、截止日期、簡報"],
+    qAskEx: ["昨天會議裡老師說的大綱在哪？", "上個月的電費帳單多少錢來著？", "上一場遊戲的隊友 ID 叫什麼？", "前天看的那個紅燒肉食譜在哪？", "客戶上週報的價是多少？", "老闆週一要我做哪幾件事？", "這週的作業哪天截止？", "昨晚看的那雙鞋是哪家店的？", "那篇論文的標題叫什麼來著？", "剛才關掉的那個網頁是什麼？"],
     searching: "正在搜尋…", found: "找到 {0} 處，用時 {1} 毫秒", notSeen: "未找到相關內容。",
     noShot: "截圖已依保留規則刪除<br>（文字還在）", onScreens: " · 出現在 {0} 個畫面", keyShot: " · 關鍵截圖",
     visits: " · 造訪 {0} 次", nowAt: "現在在：", maybeAt: "可能在：", gone: "已經不在了", web: "瀏覽器紀錄", files: "檔案",
@@ -2710,8 +2717,19 @@ function setMode(m) {
   $("mAsk").classList.toggle("on", m === "ask");
   $("f").classList.toggle("ai", m === "ask");
   $("tools").classList.toggle("on", m === "ask");
-  $("q").placeholder = t(m === "ask" ? "qAsk" : "qSearch");
+  paintPh();
 }
+// 12-11: the box's example changes now and then: people from school, work and home each see
+// something that's theirs (a teacher's outline, a bill, a recipe, last game's teammate)
+let phI = Math.floor(Math.random() * 1000);
+const phText = (m, i) => { const ex = t(m === "ask" ? "qAskEx" : "qSearchEx"); return t(m === "ask" ? "qAsk" : "qSearch", ex[i % ex.length]); };
+function paintPh(fade) {
+  const q = $("q"), text = phText(mode, phI);
+  if (!fade) { q.placeholder = text; return; }
+  q.classList.add("phout");
+  setTimeout(() => { q.placeholder = text; q.classList.remove("phout"); }, 280);
+}
+setInterval(() => { if ($("q").value || document.hidden) return; phI++; paintPh(true); }, 6000);
 $("mSearch").onclick = () => { setMode("search"); $("q").focus(); };
 // 12-10: × clears the search box (Esc too, while you're in it)
 const paintQx = () => { $("qClear").hidden = !$("q").value; $("qClear").title = $("qClear").ariaLabel = t("qClear"); };
@@ -3053,7 +3071,7 @@ function renderChat(pending, typeLast) {
       <div class="chat" id="chatScroll">${turns || (pending ? "" : `<div class="empty">${t("askHello")}${needSignIn ? `<br><br><button class="btn dark" id="chatSignIn">${t("signIn")}</button>` : ""}</div>`)}
         ${pending ? `<div class="me">${esc(pending)}</div><div class="bot"><div class="answer">${loading(t("thinking"))}</div></div>` : ""}</div>
       <form class="composer" id="cForm">
-        <div class="crow"><textarea id="cIn" rows="1" placeholder="${t(thread.length ? "followUp" : "qAsk")}"></textarea>
+        <div class="crow"><textarea id="cIn" rows="1" placeholder="${thread.length ? t("followUp") : phText("ask", phI)}"></textarea>
         <button class="go" id="cSend" aria-label="${t("send")}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
         <div class="ctools"><label class="tool" for="file">${CLIP}<span>${t("attach")}</span></label>
           <label class="tool"><span>${t("model")}</span><select id="cModel">${$("model").innerHTML}</select></label>
