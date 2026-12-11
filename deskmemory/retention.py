@@ -41,7 +41,7 @@ def thumb_estimate(width: int) -> int:
 CONFIRMED = "retention_confirmed"  # meta key: automatic clean-up is on (or the user ran `cleanup`)
 LAST_AUTO = "retention_last"       # meta key: when the automatic clean-up last ran
 EVERY = "retention_every"          # meta key: days between automatic clean-ups (12-09: user's choice)
-EVERY_CHOICES = (7, 14, 31)
+EVERY_CHOICES = (1, 3, 7, 14, 31)    # 12-10: daily / every 3 days for computers short on space
 AUTO_EVERY = 7 * DAY               # the default (12-10: weekly, was two weeks), never right after you looked at something
 
 
