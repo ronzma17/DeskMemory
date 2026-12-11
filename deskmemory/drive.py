@@ -8,12 +8,15 @@ Plain HTTPS with urllib, like the rest of the app (no Google SDK to install):
     list      GET  /drive/v3/files?spaces=appDataFolder
     upload    POST /upload/drive/v3/files?uploadType=resumable  -> a session URL,
               then PUT the file in 8 MB pieces (a broken connection only costs one piece)
-    download  GET  /drive/v3/files/<id>?alt=media
+    download  GET  /drive/v3/files/<id>?alt=media  (a stalled or broken connection picks up
+              where it stopped with a Range request, 12-11)
     delete    DELETE /drive/v3/files/<id>
 """
 from __future__ import annotations
 
+import http.client
 import json
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -180,21 +183,54 @@ def upload(token: str, path: Path, name: str, props: dict | None = None, progres
                 progress(sent, size)
 
 
+STALL = 30                      # seconds without a byte: the connection is dead, pick it up again
+RETRY_WAITS = (2, 5, 10, 20, 30, 60)
+
+
 def download(token: str, file_id: str, dest: Path, progress=None, total: int = 0) -> int:
     """progress(got_bytes, total_bytes) every MB; total = the file's size from list_backups
-    (0 if unknown: Google's Content-Length is used when it sends one)."""
+    (0 if unknown: Google's Content-Length is used when it sends one).
+    12-11: a connection that stalls or breaks half-way is picked up where it stopped (Range),
+    a few times with growing waits, instead of hanging on one read for minutes and then
+    starting over. progress is also called while it waits, so a stop request gets through."""
     dest.parent.mkdir(parents=True, exist_ok=True)
-    n = 0
-    with _call("GET", f"{API}/{file_id}?alt=media", token, timeout=300) as r, open(dest, "wb") as out:
-        total = total or int(r.headers.get("Content-Length") or 0)
+    n, waits = 0, iter(RETRY_WAITS)
+    with open(dest, "wb") as out:
         while True:
-            block = r.read(1024 * 1024)
-            if not block:
-                return n
-            out.write(block)
-            n += len(block)
-            if progress:
-                progress(n, total)
+            try:
+                with _call("GET", f"{API}/{file_id}?alt=media", token, timeout=STALL,
+                           headers={"Range": f"bytes={n}-"} if n else None) as r:
+                    if n and r.status != 206:             # the server ignored the Range: from the top
+                        out.seek(0)
+                        out.truncate()
+                        n = 0
+                    if not total:
+                        total = int(r.headers.get("Content-Length") or 0) + n
+                    while True:
+                        block = r.read(1024 * 1024)
+                        if not block:
+                            break
+                        out.write(block)
+                        n += len(block)
+                        waits = iter(RETRY_WAITS)         # it's moving again: the full set of retries
+                        if progress:
+                            progress(n, total)
+                if not total or n >= total:
+                    return n
+                why = f"connection closed at {n} of {total} bytes"
+            except DriveError as e:
+                if e.code and e.code != 429 and e.code < 500:
+                    raise
+                why = str(e)
+            except (TimeoutError, OSError, http.client.HTTPException) as e:
+                why = f"connection to Google Drive dropped: {e}"
+            wait = next(waits, None)
+            if wait is None:
+                raise DriveError(f"can't reach Google Drive: download keeps stopping ({why})")
+            for _ in range(wait):
+                if progress:
+                    progress(n, total)
+                time.sleep(1)
 
 
 def delete(token: str, file_id: str) -> None:
