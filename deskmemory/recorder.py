@@ -19,7 +19,7 @@ from .ocr import LangPlan, MultiOcr
 from .privacy import (apply_mask, is_blank, load_settings, privacy_mask, settings_path,
                       skip_reason)
 from .redact import redact, sensitive_boxes
-from . import backup, busy, cloud, jobs, retention, selfscreen
+from . import advice, backup, busy, cloud, jobs, retention, selfscreen
 from .pace import Pace, announce, system_sensors, TELL_AFTER
 from .crypto import write_encrypted
 from .instance import SingleInstance
@@ -374,9 +374,11 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 next_cleanup = time.monotonic() + CLEANUP_EVERY_SEC
                 b = pacer.battery_level() if settings.upkeep_battery_wait else None
                 try:
-                    fit = retention.fit_to_disk(store, cfg.data_dir)     # 12-11: short on space: daily
+                    settle = jobs.settled_at(store)       # 12-11: a new user hears about it from day 3
+                    fit = retention.fit_to_disk(store, cfg.data_dir, after=settle)   # short on space: daily
                     if fit:
                         print(f"[keep] disk space: clean-up {fit}")
+                    advice.tell(store, cfg.data_dir, settings, after=settle)
                 except Exception as e:
                     print(f"[keep] disk check: {e}")
                 do_keep = retention.auto_due(store)

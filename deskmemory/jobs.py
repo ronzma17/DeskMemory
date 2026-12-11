@@ -30,6 +30,19 @@ class DiskFull(OSError):
         self.need, self.free = need, free
 
 
+SETTLE = 3 * 86400       # 12-11: what we noticed about the PC waits until 3 days after the first screenshot
+
+
+def settled_at(store) -> float:
+    """When this memory is 3 days old (the first screenshot + SETTLE); a fresh one: 3 days from now."""
+    import time
+    try:
+        first = store.conn.execute("SELECT MIN(ts) FROM captures").fetchone()[0]
+    except Exception:
+        first = None
+    return (first or time.time()) + SETTLE
+
+
 def running() -> str:
     """The heavy job running now ("" = none): "clean" | "delete" | "upkeep" | "backup" | "pack"."""
     w = list(_what)
@@ -67,9 +80,10 @@ def need_room(path, nbytes: int, spare: int = SPARE) -> None:
         raise DiskFull(nbytes + spare, free)
 
 
-def notice(store, kind: str, args: list, gap: float, now: float | None = None) -> bool:
+def notice(store, kind: str, args: list, gap: float, now: float | None = None, after: float = 0) -> bool:
     """One note in the speaker (the bell), at most once per gap seconds per kind and never
-    while the last one of that kind is still unread. True if it was added."""
+    while the last one of that kind is still unread. True if it was added.
+    after: not shown before this time (12-11: a new user hears about the PC's set-up from day 3)."""
     import json
     import secrets
     import time
@@ -81,6 +95,9 @@ def notice(store, kind: str, args: list, gap: float, now: float | None = None) -
     for x in items:
         if isinstance(x, dict) and x.get("kind") == kind and (not x.get("read") or now - float(x.get("ts", 0)) < gap):
             return False
-    items.append({"id": secrets.token_hex(4), "kind": kind, "args": list(args), "ts": now, "read": False})
+    x = {"id": secrets.token_hex(4), "kind": kind, "args": list(args), "ts": max(now, after), "read": False}
+    if after > now:
+        x["after"] = after
+    items.append(x)
     store.set_meta("notices", json.dumps(items[-50:]))
     return True

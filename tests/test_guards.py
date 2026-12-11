@@ -182,3 +182,47 @@ def test_an_update_waits_for_a_backup_to_finish(tmp_path, monkeypatch):
             break
         time.sleep(0.05)
     assert quits == [1] and not u.snapshot()["waiting"]
+
+
+def test_a_new_user_hears_about_the_pc_from_day_three(tmp_path):
+    api = api_of(tmp_path)
+    st = api.store
+    with st.lock:
+        st.set_meta(retention.CONFIRMED, "1")
+        after = jobs.settled_at(st)                                   # no screenshots yet: 3 days from now
+        assert after > time.time() + 2.9 * 86400
+        assert retention.fit_to_disk(st, tmp_path, free=10 * GB, after=after) == "auto"
+        assert retention.auto_every(st) == 1                           # adjusted at once, quietly
+    assert api.notices()["unread"] == 0 and api.notices()["items"] == []
+    api.notice_op({"op": "read", "all": True})                         # reading all doesn't touch it
+    with st.lock:
+        import json
+        items = json.loads(st.get_meta("notices"))
+        assert items[0]["kind"] == "tidyday" and not items[0]["read"]
+        items[0]["after"] = time.time() - 1                            # day 3
+        st.set_meta("notices", json.dumps(items))
+    n = api.notices()
+    assert n["unread"] == 1 and n["items"][0]["kind"] == "tidyday" and n["items"][0]["args"][1] == "auto"
+
+
+def test_suggestions_for_a_light_pc_once_per_setting(tmp_path, monkeypatch):
+    api = api_of(tmp_path)
+    monkeypatch.setattr(advice, "facts", lambda d, s=None: {"ram": 4 * 2 ** 30, "cores": 4, "free": 300 * GB, "up_rate": 300_000})
+    s = Settings()
+    s.cloud_mode = "convenient"
+    with api.store.lock:
+        assert advice.tell(api.store, tmp_path, s) == ["capture_every"]
+        assert advice.tell(api.store, tmp_path, s) == []                # the cloud one waits until that's read
+    api.notice_op({"op": "read", "all": True})
+    with api.store.lock:
+        assert advice.tell(api.store, tmp_path, s) == ["cloud_every_min"]
+    api.notice_op({"op": "read", "all": True})
+    with api.store.lock:
+        assert advice.tell(api.store, tmp_path, s) == []                # each once, ever
+    items = api.notices()["items"]
+    assert [x["args"][:2] for x in items] == [["cloud_every_min", "180"], ["capture_every", "10"]]
+    s2 = Settings()
+    s2.capture_every = 3                                                 # they picked one: no advice
+    api2 = api_of(tmp_path / "b")
+    with api2.store.lock:
+        assert advice.tell(api2.store, tmp_path, s2) == []

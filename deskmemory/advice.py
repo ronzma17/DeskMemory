@@ -61,3 +61,33 @@ def suggest(f: dict) -> dict:
     elif up and up < MEDIUM_UP:
         out["cloud_every_min"] = {"value": 60, "why": ["up", f"{up * 8 / 1e6:.0f} Mbit/s"]}
     return out
+
+
+TOLD = "pcfit_told"         # meta: the settings we've already suggested (JSON list), each once
+
+
+def tell(store, data_dir: Path, s, now: float | None = None, after: float = 0) -> list[str]:
+    """12-11: one note in the speaker per setting where this PC is better off with another
+    choice than the one in use (still the default: the user never picked), once ever per
+    setting. The note says why and opens that part of Settings. Returns what was said."""
+    import json
+    from . import jobs
+    try:
+        told = set(json.loads(store.get_meta(TOLD) or "[]"))
+    except ValueError:
+        told = set()
+    tips = suggest(facts(data_dir, store))
+    cur = {"capture_every": getattr(s, "capture_every", 5),
+           "cloud_every_min": getattr(s, "cloud_every_min", 30) if getattr(s, "cloud_mode", "off") == "convenient" else None}
+    defaults = {"capture_every": 5, "cloud_every_min": 30}
+    said = []
+    for k, d in defaults.items():
+        tip = tips.get(k)
+        if not tip or k in told or cur[k] != d or tip["value"] == d:
+            continue
+        if jobs.notice(store, "pcfit", [k, str(tip["value"]), *tip["why"]], 0, now, after):
+            told.add(k)
+            said.append(k)
+    if said:
+        store.set_meta(TOLD, json.dumps(sorted(told)))
+    return said

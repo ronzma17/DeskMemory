@@ -2352,7 +2352,7 @@ class Api:
     # (you closed the window on it, or a corner notice faded by itself) stays unread: the red
     # dot is how you hear about it, instead of being asked again and again.
     NOTICE_KINDS = ("signin", "boot", "whatsnew", "update", "folder", "trial", "lowdisk", "drivefull", "restored", "weekly", "pace",
-                    "tidyday", "diskfull")
+                    "tidyday", "diskfull", "pcfit")
     NOTICE_KEEP = 50
 
     def _notices_raw(self) -> list:
@@ -2369,8 +2369,14 @@ class Api:
             return self.notice_op({"op": "add", "kind": "restored",
                                    "args": [note.get("from", ""), note.get("old", "")[-40:]]})
         with self.store.lock:
-            items = self._notices_raw()
+            items = self._shown(self._notices_raw())
         return {"items": items[::-1], "unread": sum(1 for x in items if not x.get("read"))}
+
+    @staticmethod
+    def _shown(items: list) -> list:
+        """12-11: a note held back ("after": a new user, see jobs.settled_at) shows from then on."""
+        now = time.time()
+        return [x for x in items if float(x.get("after") or 0) <= now]
 
     def notice_op(self, body: dict) -> dict:
         op = body.get("op")
@@ -2387,7 +2393,7 @@ class Api:
                 items = items[-self.NOTICE_KEEP:]
             elif op == "read":
                 ids = set(map(str, body.get("ids") or []))
-                for x in items:
+                for x in self._shown(items):                  # one still held back stays unread
                     if body.get("all") or x["id"] in ids:
                         x["read"] = True
             else:

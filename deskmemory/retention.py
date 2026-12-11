@@ -266,11 +266,11 @@ EVERY_WAS = "retention_every_was"
 ASK_GAP = 14 * DAY          # "clean up daily?" when the user picked otherwise / it's off: this rarely
 
 
-def fit_to_disk(store, data_dir: Path, now: float | None = None, free: int | None = None) -> str:
+def fit_to_disk(store, data_dir: Path, now: float | None = None, free: int | None = None, after: float = 0) -> str:
     """Looked at hourly. Short on space and the user never picked how often: clean up daily and
     say so once ("auto"). Picked it themselves, or clean-up is off: only suggest it ("ask",
     "off"), every two weeks at most. Plenty of space again: back to before, quietly ("back").
-    "" = nothing to do."""
+    "" = nothing to do. after: the note isn't shown before then (a new user: from day 3)."""
     from . import jobs
     free = jobs.free_bytes(data_dir) if free is None else free
     if free is None:
@@ -289,6 +289,6 @@ def fit_to_disk(store, data_dir: Path, now: float | None = None, free: int | Non
         store.set_meta(EVERY_WAS, str(every))
         store.set_meta(EVERY, "1")
         store.set_meta(EVERY_BY, "auto")
-        jobs.notice(store, "tidyday", [gb, "auto"], ASK_GAP, now)
+        jobs.notice(store, "tidyday", [gb, "auto"], ASK_GAP, now, after)
         return "auto"
-    return ("ask" if on else "off") if jobs.notice(store, "tidyday", [gb, "ask" if on else "off"], ASK_GAP, now) else ""
+    return ("ask" if on else "off") if jobs.notice(store, "tidyday", [gb, "ask" if on else "off"], ASK_GAP, now, after) else ""
