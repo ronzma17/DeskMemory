@@ -954,7 +954,9 @@ class Api:
         ready = restore.is_ready(self.data_dir)
         st = self._restore
         return {"busy": bool(st.get("running")), "step": st.get("step"), "error": st.get("error"), "detail": st.get("detail"),
-                "ready": ready and {"from": ready.get("from"), "screenshots": ready.get("screenshots", 0)}, **_progress(st)}
+                "ready": ready and {"from": ready.get("from"), "screenshots": ready.get("screenshots", 0),
+                                    "account": bool(ready.get("account")), "merged": ready.get("merged")},   # 12-10: a merge says so
+                **_progress(st)}
 
     def restore_cancel(self) -> dict:
         from . import restore
