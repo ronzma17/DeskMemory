@@ -32,7 +32,9 @@ from .crypto import _protect, _unprotect
 REFRESH_FILE = "google_refresh.dpapi"
 LAST_CLOUD = "last_cloud_backup"
 KEEP_IN_DRIVE = 2
-EVERY = 86400            # one cloud backup a day
+EVERY = 3 * 3600         # 12-10: every 3 hours when something new was recorded (was once a day:
+                         # use one computer all day, open another tomorrow, and the cloud had nothing)
+EVERY_ANYWAY = 86400     # and once a day even if nothing was (notes, to-dos, settings change too)
 
 NOTICE = """Convenient mode - please read:
   * Your data is backed up every day to a hidden DeskMemory folder in YOUR Google
@@ -236,9 +238,15 @@ FULL_WAIT = 86400               # then try again a day later, not every hour
 
 
 def cloud_due(store, s, now: float) -> bool:
-    if s.cloud_mode != "convenient" or now - float(store.get_meta(LAST_CLOUD) or 0) < EVERY:
+    last = float(store.get_meta(LAST_CLOUD) or 0)
+    if s.cloud_mode != "convenient" or now - last < EVERY:
         return False
-    return now - float(store.get_meta(FULL_AT) or 0) >= FULL_WAIT
+    if now - float(store.get_meta(FULL_AT) or 0) < FULL_WAIT:
+        return False
+    if now - last >= EVERY_ANYWAY:
+        return True
+    newest = store.conn.execute("SELECT MAX(ts) FROM captures").fetchone()[0]
+    return bool(newest and newest > last)
 
 
 def note_full(store, now: float | None = None) -> None:

@@ -671,3 +671,19 @@ def test_keep_separate_stops_a_download_but_not_a_merge(data):
     assert api.account_separate() == {"ok": True} and api._cloud["stop"] is True
     assert load_settings(tmp_path).cloud_mode == "off"
     assert "drive" in api.cloud_status()
+
+
+def test_cloud_uploads_every_few_hours_when_something_new_was_recorded(data):
+    """12-10: once a day wasn't enough (a day on one computer, then the cloud had nothing)."""
+    from deskmemory import cloud
+    from deskmemory.privacy import Settings
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    s = Settings(cloud_mode="convenient")
+    newest = api.store.conn.execute("SELECT MAX(ts) FROM captures").fetchone()[0]
+    api.store.set_meta(cloud.LAST_CLOUD, str(newest - 1))
+    assert not cloud.cloud_due(api.store, s, newest + 3600)              # too soon
+    assert cloud.cloud_due(api.store, s, newest - 1 + 3 * 3600)          # 3 hours, and new screens
+    api.store.set_meta(cloud.LAST_CLOUD, str(newest + 1))                # nothing new since
+    assert not cloud.cloud_due(api.store, s, newest + 1 + 5 * 3600)
+    assert cloud.cloud_due(api.store, s, newest + 1 + 86400)             # once a day anyway
