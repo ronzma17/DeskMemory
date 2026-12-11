@@ -260,3 +260,87 @@ def test_waiting_for_a_game_or_call_gives_up_after_the_deadline(monkeypatch):
     t0 = time.monotonic()
     busy.wait_until_free(poll=0.01, deadline=time.monotonic() + 0.1)
     assert time.monotonic() - t0 < 1
+
+
+@pytest.fixture
+def quick_polls(monkeypatch):
+    real = busy.wait_until_free
+    monkeypatch.setattr(busy, "wait_until_free", lambda **kw: real(**{**kw, "poll": 0.01}))
+
+
+def test_it_goes_up_as_soon_as_the_game_ends_and_sends_nothing_during_it(google, memory, monkeypatch, quick_polls):
+    d, s = memory
+    state = {"left": 30}
+
+    def game():
+        state["left"] -= 1
+        return "game" if state["left"] > 0 else ""
+    monkeypatch.setattr(busy, "busy", game)
+    real_call = google.call
+
+    def call(method, url, *a, **k):
+        assert state["left"] <= 0, "nothing goes out while the game is on"
+        return real_call(method, url, *a, **k)
+    monkeypatch.setattr(drive, "_call", call)
+    said = []
+    t0 = time.monotonic()
+    cloud.cloud_backup(s, d, d / "screenmemory.db", Settings(), now=1e9, progress=lambda ph, *a: said.append(ph))
+    assert len(google.files) == 1 and time.monotonic() - t0 < 5
+    assert said[0] == "busy_game" and "upload" in said
+
+
+def test_a_game_starting_while_it_packs_pauses_the_packing(google, memory, monkeypatch, quick_polls):
+    d, s = memory
+    phase = {"now": "", "busy_while_packing": 0, "games": 0}
+
+    def game():
+        if phase["now"] == "pack" and phase["games"] < 20:
+            phase["games"] += 1
+            return "game"
+        return ""
+    monkeypatch.setattr(busy, "busy", game)
+
+    def progress(ph, done=0, total=0):
+        if ph.startswith("busy_") and phase["now"] == "pack":
+            phase["busy_while_packing"] += 1
+        if not ph.startswith("busy_"):
+            phase["now"] = ph
+    cloud.cloud_backup(s, d, d / "screenmemory.db", Settings(), now=1e9, progress=progress)
+    assert phase["busy_while_packing"] >= 1 and phase["games"] == 20 and len(google.files) == 1
+
+
+def test_a_long_game_is_waited_out_but_a_stuck_microphone_is_not(monkeypatch):
+    now = time.monotonic()
+    monkeypatch.setattr(busy, "busy", lambda: "call")
+    busy.wait_until_free(poll=0.01, deadline={"game": now + 3600, "call": now})   # call: past its limit
+    polls = {"n": 0}
+
+    def game():
+        polls["n"] += 1
+        return "game" if polls["n"] < 50 else ""
+    monkeypatch.setattr(busy, "busy", game)
+    busy.wait_until_free(poll=0.001, deadline={"game": now + 3600, "call": now})
+    assert polls["n"] == 50                      # still waited for the game the whole time
+    assert cloud.MAX_BUSY_WAIT["game"] > cloud.MAX_BUSY_WAIT["call"]
+
+
+def test_upload_now_does_not_queue_behind_one_waiting_for_a_call(google, memory, monkeypatch, quick_polls):
+    import threading
+    d, s = memory
+    monkeypatch.setattr(busy, "busy", lambda: "call")      # a call that goes on and on
+    auto = {}
+
+    def automatic():
+        st = Store(d / "screenmemory.db")
+        try:
+            auto["r"] = cloud.cloud_backup(st, d, d / "screenmemory.db", Settings(), now=1e9)
+        finally:
+            st.close()
+    th = threading.Thread(target=automatic)
+    th.start()
+    time.sleep(0.3)                                        # it is waiting for the call now
+    t0 = time.monotonic()
+    cloud.cloud_backup(s, d, d / "screenmemory.db", Settings(), now=1e9 + 60, gentle=False)
+    th.join(10)
+    assert not th.is_alive() and auto.get("r") and time.monotonic() - t0 < 10
+    assert not cloud.HURRY.is_set()

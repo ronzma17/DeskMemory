@@ -197,7 +197,10 @@ def cloud_backup(store, data_dir: Path, db_path: Path, s, now: float | None = No
     if not _ONE_AT_A_TIME.acquire(blocking=False):
         if progress:
             progress("wait", 0, 0)
+        if not gentle:
+            HURRY.set()                            # the one before is waiting for a game / call: go
         _ONE_AT_A_TIME.acquire()
+    HURRY.clear()
     try:
         with _FolderLock(data_dir, progress), busy.background():
             return _cloud_backup(store, data_dir, db_path, s, now, full, progress, gentle)
@@ -264,7 +267,9 @@ def _unlock(f) -> None:
 
 PENDING = "cloud_upload_pending"   # 12-10: a packed copy that didn't finish going up (JSON)
 RESUME_FOR = 5 * 86400             # Google keeps a cut-off upload about a week; we carry on for 5 days
-MAX_BUSY_WAIT = 3 * 3600           # games/calls: wait at most this long in all, then go ahead anyway
+MAX_BUSY_WAIT = {"game": 12 * 3600,  # games / calls: wait at most this long in all, then go ahead anyway
+                 "call": 3 * 3600}   # (a call's microphone can look "in use" for good after a crash)
+HURRY = threading.Event()           # "Upload now" while an automatic one is waiting: stop waiting
 
 
 def _pending(store, data_dir: Path, now: float) -> dict | None:
@@ -341,11 +346,11 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
     # "Upload now" goes straight ahead: the user asked for it right then (and for what's new now).
     wait = None
     last: dict = {}
-    until = time.monotonic() + MAX_BUSY_WAIT
+    until = {k: time.monotonic() + v for k, v in MAX_BUSY_WAIT.items()}
 
     def hold_on() -> list:
         waited = []
-        busy.wait_until_free(deadline=until,
+        busy.wait_until_free(deadline=until, should_stop=HURRY.is_set,
                              on_wait=lambda why: (waited.append(why), progress and progress("busy_" + why, 0, 0)))
         return waited
 
@@ -367,9 +372,21 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
         name = f"{drive.PREFIX}acct-{datetime.fromtimestamp(now):%Y-%m-%d_%H%M%S}-{secrets.token_hex(3)}.smbak"
         if progress:
             progress("pack", 0, 0)                 # the database snapshot first: no numbers yet
+        pack_progress = _phase(progress, "pack")
+        if gentle:                                 # a game / call starting while it packs: packing waits too
+            seen = {"at": 0.0}
+            told = pack_progress
+
+            def pack_progress(done, total):
+                if time.monotonic() - seen["at"] >= 2:
+                    seen["at"] = time.monotonic()
+                    if hold_on() and progress:
+                        progress("pack", done, total)
+                if told:
+                    told(done, total)
         try:
             r = export_all(data_dir, db_path, store.key, tmp, with_recovery=False, key_shots_only=not full,
-                           progress=_phase(progress, "pack"))
+                           progress=pack_progress)
         except BaseException:
             tmp.unlink(missing_ok=True)
             raise

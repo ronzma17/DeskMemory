@@ -105,14 +105,19 @@ def busy() -> str:
     return ""
 
 
-def wait_until_free(should_stop=None, poll: float = 15, on_wait=None, deadline: float | None = None) -> None:
-    """Block while busy(). on_wait(reason) once when it starts waiting.
-    deadline (time.monotonic()): go ahead anyway after it, so an app that crashed while using
-    the microphone (Windows may still say "in use") can't hold the backups back for good."""
+def wait_until_free(should_stop=None, poll: float = 10, on_wait=None, deadline=None) -> None:
+    """Block while busy(), and go on within `poll` seconds of the game / call ending (12-10: not
+    "try again in a while": that could keep landing in the next game). Waiting costs nothing
+    to speak of: a sleeping thread, and a few cheap Windows calls every 10 s.
+    on_wait(reason) once when it starts waiting.
+    deadline (time.monotonic()), one for all or {"game": t, "call": t}: go ahead anyway after
+    it, so an app that crashed while using the microphone (Windows may still say "in use")
+    can't hold the backups back for good."""
     told = False
     while True:
         why = busy()
-        if not why or (should_stop and should_stop()) or (deadline is not None and time.monotonic() >= deadline):
+        end = deadline.get(why) if isinstance(deadline, dict) else deadline
+        if not why or (should_stop and should_stop()) or (end is not None and time.monotonic() >= end):
             return
         if on_wait and not told:
             on_wait(why)

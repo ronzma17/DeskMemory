@@ -55,7 +55,7 @@ STATS_EVERY_SEC = 60
 CLEANUP_EVERY_SEC = 3600
 CLOUD_CHECK_SEC = 300
 UPKEEP_MIN_BATTERY = 50   # % : on battery below this, clean-up and local backups wait for the charger
-UPKEEP_MAX_WAIT = 3 * 3600  # waiting for a game / call to end: at most this long
+UPKEEP_MAX_WAIT = cloud.MAX_BUSY_WAIT  # waiting for a game / call to end: at most this long
 
 
 def mode_line(s) -> str:
@@ -173,7 +173,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
         try:
             with busy.background():
                 busy.wait_until_free(should_stop=control.stop.is_set,
-                                     deadline=time.monotonic() + UPKEEP_MAX_WAIT)
+                                     deadline={k: time.monotonic() + v for k, v in UPKEEP_MAX_WAIT.items()})
                 if control.stop.is_set():
                     return
                 st2 = Store(cfg.db_path)
