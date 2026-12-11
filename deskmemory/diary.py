@@ -706,6 +706,31 @@ def _unforget(store, text: str) -> None:
     store.set_meta(DISMISSED, json.dumps([x for x in old if x != text], ensure_ascii=False))
 
 
+def _same_tick(a: dict, b: dict) -> bool:
+    """The same to-do written twice (same words, date and time). Ticking one has to clear
+    the others too: on the page they look like one row, so a tick that leaves a copy
+    behind looks like the tick did nothing."""
+    return bool(b.get("due")) and a.get("text") == b.get("text") and a.get("due") == b.get("due") \
+        and a.get("time") == b.get("time") and a.get("repeat") == b.get("repeat") \
+        and (a.get("who") or "") == (b.get("who") or "") and (a.get("list") or "") == (b.get("list") or "")
+
+
+def _tick_copies(store, src: dict, now: float, skip: str) -> None:
+    if not src.get("due"):
+        return
+    for day in _days_with_loops(store):
+        if day == skip:
+            continue
+        rows = loops(store, day)
+        hit = False
+        for x in rows:
+            if x["status"] == "open" and _same_tick(x, src):
+                x.update(status="done", done_at=now, done_by="you", archived=False)
+                hit = True
+        if hit:
+            set_loops(store, day, rows)
+
+
 def update_loop(store, d: str, item_id: str, action: str, who: str = "", text: str = "",
                 item: dict | None = None) -> dict:
     """done / undo / archive / unarchive / edit / delete one item; add with item_id ''.
@@ -736,12 +761,23 @@ def update_loop(store, d: str, item_id: str, action: str, who: str = "", text: s
             continue
         when_reset(store, f"{d}/{item_id}")
         if action == "done":
+            was_open = o["status"] != "done"
             o.update(status="done", done_at=now, done_by="you", archived=False)
-            if o["repeat"] and o["due"]:       # a repeating one: the next time comes in its place
-                nxt = {**o, "id": _new_id(), "status": "open", "done_at": None, "done_by": None, "evidence": None,
-                       "due": next_due(o["due"], o["repeat"]), "added": now,
-                       "subtasks": [{**x, "done": False} for x in o["subtasks"]]}
-                items.append(_clean(nxt))
+            # a repeating one: the next time comes in its place. Only from an open one, and only
+            # when the date actually moves: ticking the same one again must not pile up copies
+            # that still show the old date.
+            if was_open and o["repeat"] and o["due"]:
+                nd = next_due(o["due"], o["repeat"])
+                if nd > o["due"]:
+                    nxt = {**o, "id": _new_id(), "status": "open", "done_at": None, "done_by": None,
+                           "evidence": None, "due": nd, "added": now,
+                           "subtasks": [{**x, "done": False} for x in o["subtasks"]]}
+                    items.append(_clean(nxt))
+            for x in items:
+                if x is o or x["status"] != "open":
+                    continue
+                if x["id"] == item_id or _same_tick(x, o):
+                    x.update(status="done", done_at=now, done_by="you", archived=False)
         elif action == "set":                   # 12-10: any of the details, from the ⓘ panel or the menu
             f = {k: v for k, v in (item or {}).items() if k in DETAILS + ("who", "text")}
             if "text" in f and not str(f["text"]).strip():
@@ -772,6 +808,8 @@ def update_loop(store, d: str, item_id: str, action: str, who: str = "", text: s
         else:
             raise ValueError(f"unknown action {action}")
         set_loops(store, d, items)
+        if action == "done":
+            _tick_copies(store, o, now, d)
         return all_loops(store)
     raise KeyError(f"no item {item_id} on {d}")
 

@@ -346,9 +346,12 @@ def test_reminders_details_lists_repeat_order_and_alerts(tmp_path):
     b = diary.update_loop(s, d, "", "add", "", "call mum", item={"time": "10:00", "repeat": "daily"})["open"]
     b = [x for x in b if x["text"] == "call mum"][0]
     assert (b["due"], b["time"], b["repeat"]) == ("", "", "")
-    # two of your own with the same words both stay
+    # two of your own with the same words both stay (no date: ticking one leaves the other)
     diary.update_loop(s, "2026-12-09", "", "add", "", "call mum")
     assert [x["text"] for x in diary.all_loops(s)["open"]].count("call mum") == 2
+    one = [x for x in diary.all_loops(s)["open"] if x["text"] == "call mum"][0]
+    left = diary.update_loop(s, one["day"], one["id"], "done")
+    assert [x["text"] for x in left["open"]].count("call mum") == 1
     # your own order
     keys = [f"{x['day']}/{x['id']}" for x in diary.all_loops(s)["open"]]
     diary.reorder(s, list(reversed(keys)))
@@ -374,6 +377,35 @@ def test_reminders_details_lists_repeat_order_and_alerts(tmp_path):
     assert [x for x in diary.all_loops(s)["open"] if x["id"] == a["id"]][0]["early"] == 0
     diary.edit_lists(s, "delete", {"id": lst["id"]})
     assert diary.get_lists(s) == [] and "pay the rent" not in [x["text"] for x in diary.all_loops(s)["open"]]
+
+
+def test_ticking_the_circle_clears_every_copy_that_looks_the_same(tmp_path):
+    """The home card and To-dos share one tick. Copies with the same words, date and time
+    look like the one row that would not leave, and Done climbs. One tick clears them.
+    A repeating one leaves the next date, and ticking the finished copy again does not
+    add another."""
+    s = Store(tmp_path / "t.db", KEY)
+    d = "2026-12-11"
+    for day in (d, "2026-12-10"):
+        diary.update_loop(s, day, "", "add", "", "12", item={"due": "2027-01-22", "time": "12:00"})
+    # a second copy on the same day, even one that reused the id
+    first = [x for x in diary.all_loops(s)["open"] if x["day"] == d][0]
+    diary.set_loops(s, d, [first, {**first, "id": first["id"]}])
+    r = diary.update_loop(s, d, first["id"], "done")
+    assert [x for x in r["open"] if x["text"] == "12"] == []
+    assert len([x for x in r["done"] if x["text"] == "12"]) == 3
+    # different words on the same date stay
+    diary.update_loop(s, d, "", "add", "", "call the bank", item={"due": "2027-01-22", "time": "12:00"})
+    other = diary.update_loop(s, d, "", "add", "", "12", item={"due": "2027-01-23", "time": "12:00"})
+    kept = [x["text"] for x in other["open"]]
+    assert "call the bank" in kept and "12" in kept
+    # repeat: the next date stays open; doing the finished one again does not duplicate it
+    a = [x for x in diary.update_loop(s, d, "", "add", "", "rent", item={"due": "2027-01-22", "time": "09:00", "repeat": "weekly"})["open"] if x["text"] == "rent"][0]
+    once = diary.update_loop(s, d, a["id"], "done")
+    nxt = [x for x in once["open"] if x["text"] == "rent"]
+    assert [x["due"] for x in nxt] == ["2027-01-29"]
+    again = diary.update_loop(s, d, a["id"], "done")
+    assert [x["due"] for x in again["open"] if x["text"] == "rent"] == ["2027-01-29"]
 
 
 def test_old_open_todos_never_disappear(tmp_path):
