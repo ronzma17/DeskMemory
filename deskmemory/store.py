@@ -296,6 +296,23 @@ class Store:
             self._index_text(capture_id, text, window_title)
         return capture_id
 
+    def add_copied(self, *, ts: float, image_path: str, dhash: str, app: str, window_title: str,
+                   size: tuple[int, int], lines: list[str], ocr_ms: float | None = None) -> int:
+        """12-11: a screenshot copied from another memory (merge): its lines are already
+        normalized and cleaned, and the caller commits (in batches: one commit per screenshot
+        is most of a merge's time on Windows)."""
+        cur = self.conn.execute(
+            "INSERT INTO captures (ts, image_path, dhash, app, window_title,"
+            " width, height, ocr_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (ts, image_path, dhash, app, window_title, size[0], size[1], ocr_ms),
+        )
+        for line in dict.fromkeys(x for x in lines if x):
+            self.conn.execute(
+                "INSERT OR IGNORE INTO capture_lines (line_id, capture_id) VALUES (?, ?)",
+                (self._line_id(line), cur.lastrowid),
+            )
+        return cur.lastrowid
+
     def _index_text(self, capture_id: int, text: str, window_title: str | None) -> None:
         # Safe mode: sensitive content (card numbers, keys, codes) is replaced HERE, at
         # the only door into the text index, so nothing slips past if a caller forgets.

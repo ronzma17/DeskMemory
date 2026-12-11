@@ -114,3 +114,41 @@ def test_recording_carries_on_while_the_account_memory_downloads(tmp_path, monke
     st.close()
     with pytest.raises(JobStopped):
         _meter({"stop": True})("download", 1, 2)
+
+
+def test_the_account_merge_leaves_the_shared_database_free(tmp_path, monkeypatch):
+    """12-11: the merge reads this computer's memory through its own connection: the page (and
+    its progress bar) never waits minutes for it."""
+    import shutil
+    import threading
+    from deskmemory import ask, backup, cloud, drive, restore
+    from deskmemory.web import Api
+    acct, ad, _ = memory(tmp_path / "acct", "zeta", 1_795_100_000.0)
+    acct_key = acct.key
+    acct.close()
+    st, d, _ = memory(tmp_path / "pc", "acme", 1_795_000_000.0)
+    api = Api(st, d, recorder=NS(pause=lambda on: None))
+    monkeypatch.setattr(ask, "load_ai_key", lambda *a: "tok")
+    monkeypatch.setattr(api, "_settings", lambda: NS(ai_relay_url="https://relay"))
+    monkeypatch.setattr(api, "_my_email", lambda: "me@x.com")
+    monkeypatch.setattr(api, "_keep_this_pc_settings", lambda *a, **k: None)
+    monkeypatch.setattr(drive, "download", lambda *a, **k: 0)
+    monkeypatch.setattr(backup, "import_all", lambda tmp, target, **k: shutil.copytree(ad, target, dirs_exist_ok=True))
+    free = []
+    real = merge.merge
+
+    def watched(*a, **k):
+        got = []
+        th = threading.Thread(target=lambda: got.append(api.store.lock.acquire(timeout=1) and (api.store.lock.release() or True)))
+        th.start()
+        th.join()
+        free.append(got == [True])
+        return real(*a, **k)
+    monkeypatch.setattr(merge, "merge", watched)
+    job = {"running": True, "kind": "sync"}
+    api._link_merge(job, NS(), "dt", acct_key, {"id": "x", "name": "b", "size": 10})
+    assert free == [True] and job["result"]["merged"]["screens"] == 1
+    t = Store(restore.pending_dir(d) / "screenmemory.db", key=acct_key)
+    assert t.search("Quote for acme") and t.search("Quote for zeta")                 # both, searchable
+    t.close()
+    st.close()

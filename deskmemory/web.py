@@ -1249,15 +1249,20 @@ class Api:
             self.recorder.pause(True)
         from .store import Store
         t_store = Store(target / "screenmemory.db", key=key)
+        # 12-11: this computer's memory is read through a connection of its own, so the merge
+        # (minutes on a big memory) doesn't hold the shared one: the page and its progress bar
+        # keep answering meanwhile
+        mine = Store(Path(self.data_dir) / "screenmemory.db", key=self.store.key)
         try:
+            counts = merge.merge(mine, Path(self.data_dir), t_store, target,
+                                 progress=lambda k, n: report("merge", k, n))
             with self.store.lock:
-                counts = merge.merge(self.store, Path(self.data_dir), t_store, target,
-                                     progress=lambda k, n: report("merge", k, n))
                 dev, name = cloud.device(self.store)
             for k, v in ((cloud.DEVICE_ID, dev), (cloud.DEVICE_NAME, name), (cloud.ACCT_SYNCED, newest["name"]),
                          (cloud.OWNER, self._my_email()), (cloud.UPLOAD_PENDING, "1")):
                 t_store.set_meta(k, v)                      # still THIS computer; upload once swapped in
         finally:
+            mine.close()
             t_store.close()
         self._keep_this_pc_settings(target, s, cloud_on=True)
         by = (newest.get("appProperties") or {}).get("device_name", "")
