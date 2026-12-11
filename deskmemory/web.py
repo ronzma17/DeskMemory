@@ -1317,11 +1317,19 @@ class Api:
         st["result"] = {"merged": counts, "restart": True, "from": by}
 
     def _keep_this_pc_settings(self, target: Path, s, cloud_on: bool = False) -> None:
+        """12-11: everything you set on this computer stays as it was after signing in (it was:
+        language, theme and size only, and the rest flipped to the account's old copy). What you
+        keep out of the memory adds up: the account's exclusions stay too."""
+        import dataclasses
+
         from .privacy import load_settings, save_settings
         got = load_settings(target)
-        for k in ("ai_provider", "ai_relay_url", "ai_model", "google_client_id", "google_client_secret",
-                  "ui_lang", "theme", "font_size"):
-            setattr(got, k, getattr(s, k))
+        for f in dataclasses.fields(s):
+            mine, theirs = getattr(s, f.name), getattr(got, f.name)
+            if isinstance(mine, list) and f.name.startswith("exclude_"):
+                setattr(got, f.name, mine + [x for x in theirs if x not in mine])
+            else:
+                setattr(got, f.name, mine)
         if cloud_on:
             got.cloud_mode = "convenient"
         save_settings(target, got)
@@ -2386,7 +2394,7 @@ class Api:
     # upd_toast: the newer version we've already announced (the corner notice shows once per version)
     FLAGS = ("welcomed", "luck", "game", "seen", "upd_auto", "upd_toast", "boot_ask", "signin_ask", "nudge", "mute_boot", "mute_signin",
              "trial3", "trial1", "lowdisk", "cloud_ask", "owner_kept",
-             "nav_order", "week_told", "week_seen")   # game: a test override (`deskmemory game soccer`)
+             "nav_order", "week_told", "week_seen", "prefs")   # prefs (12-11): the pages' choices, JSON; game: a test override (`deskmemory game soccer`)
 
     def flag(self, name: str) -> dict:
         if name not in self.FLAGS:
@@ -2399,7 +2407,7 @@ class Api:
         name = str(body.get("name", ""))
         if name not in self.FLAGS:
             return {"error": "unknown"}
-        value = str(body.get("value", ""))[:120] if "value" in body else ("1" if body.get("on", True) else "0")
+        value = str(body.get("value", ""))[:4000 if name == "prefs" else 120] if "value" in body else ("1" if body.get("on", True) else "0")
         with self.store.lock:
             self.store.set_meta("ui:" + name, value)
         return self.flag(name)

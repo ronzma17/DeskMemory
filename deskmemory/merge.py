@@ -112,6 +112,8 @@ def merge(src, src_dir: Path, dst, dst_dir: Path, progress=None) -> dict:
                 counts["todos"] += len(add)
         elif key.startswith("diary:") and dst.get_meta(key) is None:
             dst.set_meta(key, value)
+        elif key.startswith("ui:") and value not in (None, ""):
+            dst.set_meta(key, value)          # 12-11: the page's choices made on this computer win
     from . import favs
     theirs = favs.load(src)
     if theirs:

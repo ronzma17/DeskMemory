@@ -109,6 +109,9 @@ def test_week_facts_and_report(tmp_path):
     assert w["monday"] == "2026-11-23" and len(w["days"]) == 7
     assert w["days"][2]["day"] == "2026-11-25" and w["days"][2]["screens"] == 14
     assert w["top"][0] == "春季活动方案 v3"
+    word = w["acts"][0]                                  # 12-11: Today's "Week" ranking
+    assert word["name"] == "春季活动方案 v3" and word["days"] == 1 and len(word["spans"]) == 2
+    assert word["app"] == "WINWORD.EXE" and word["cover"] and "best" not in word
     ai = FakeAI(json.dumps({"done": ["活动方案改到 v3"], "next": ["发报价对比"]}, ensure_ascii=False))
     r = diary.write_week(s, ai, "2026-11-25")
     assert r["done"] == ["活动方案改到 v3"]

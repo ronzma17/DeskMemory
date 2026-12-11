@@ -136,6 +136,11 @@
   .act .nm { font-weight: 600; overflow-wrap: anywhere; }
   .act .wh { font-size: 14px; color: var(--muted); margin-top: 3px; }
   .act .actmain { flex: 1; min-width: 0; }
+  .rankhd { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0 10px; }
+  .rankhd h2 { margin: 0; }
+  .rankseg { padding: 3px; background: var(--panel); border: 1px solid var(--edge); }
+  .rankseg button { padding: 4px 14px; font-size: 12.5px; font-weight: 600; }
+  .rankseg button.on { background: var(--ink); color: var(--panel); box-shadow: none; }
   .actbtns { display: flex; gap: 6px; align-self: center; flex: none; }
   .actbtn { width: 34px; height: 34px; display: inline-grid; place-items: center; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); color: var(--ink); cursor: pointer; padding: 0; }
   .actbtn svg { width: 17px; height: 17px; margin: 0; }
@@ -2220,7 +2225,7 @@ const I18N = {
     noSummary: "No summary yet. Click “Write summary” (usually under 1 cent).",
     nothingThatDay: "Nothing recorded this day.", stale: "New activity since the summary. Click “Update summary” to refresh it.",
     atPC: "At the PC {0}", screens: "{0} screens", nfiles: "{0} files", sites: "{0} sites", by: "Summary: {0}",
-    byThing: "By activity (longest first)", openLoops: "Not wrapped up yet", seeScreen: "See the screen", seeSource: "See where",
+    byThing: "By activity", rankDay: "Day", rankWeek: "Week", actDay1: "1 day", actDays: "{0} days", nothingThatWeek: "Nothing recorded this week.", openLoops: "Not wrapped up yet", seeScreen: "See the screen", seeSource: "See where",
     noLoops: "No follow-ups found.", loopsLater: "Follow-ups are identified when the summary is written.",
     others: "{0} small things, {1} in total", todo: "To do",
     weekTitle: "This week at a glance", weekOf: "Week of {0} · {1} in total", prevWeek: "‹ Last week", nextWeek: "Next week ›",
@@ -2301,7 +2306,7 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     noSummary: "尚无总结。点「写总结」生成（通常不到 1 美分）。",
     nothingThatDay: "这一天没有记录。", stale: "总结生成后有新的记录，可点击「更新总结」。",
     atPC: "在电脑前 {0}", screens: "{0} 屏", nfiles: "{0} 个文件", sites: "{0} 个网站", by: "总结：{0}",
-    byThing: "按事情（时间最长的在前）", openLoops: "还没收尾的事", seeScreen: "看当时的屏幕", seeSource: "看原文",
+    byThing: "按事情", rankDay: "日", rankWeek: "周", actDay1: "1 天", actDays: "{0} 天", nothingThatWeek: "这一周没有记录。", openLoops: "还没收尾的事", seeScreen: "看当时的屏幕", seeSource: "看原文",
     noLoops: "未发现待跟进事项。", loopsLater: "生成总结时会同时识别待跟进事项。",
     others: "还有 {0} 件小事，一共 {1}", todo: "待办",
     weekTitle: "本周时间分布", weekOf: "{0} 这一周 · 共 {1}", prevWeek: "‹ 上周", nextWeek: "下周 ›",
@@ -2382,7 +2387,7 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     noSummary: "尚無總結。點「寫總結」生成（通常不到 1 美分）。",
     nothingThatDay: "這一天沒有紀錄。", stale: "總結生成後有新的記錄，可點選「更新總結」。",
     atPC: "在電腦前 {0}", screens: "{0} 個畫面", nfiles: "{0} 個檔案", sites: "{0} 個網站", by: "摘要：{0}",
-    byThing: "依事情（時間最長的在前）", openLoops: "還沒收尾的事", seeScreen: "看當時的畫面", seeSource: "看原文",
+    byThing: "依事情", rankDay: "日", rankWeek: "週", actDay1: "1 天", actDays: "{0} 天", nothingThatWeek: "這一週沒有紀錄。", openLoops: "還沒收尾的事", seeScreen: "看當時的畫面", seeSource: "看原文",
     noLoops: "未發現待跟進事項。", loopsLater: "生成總結時會同時識別待跟進事項。",
     others: "還有 {0} 件小事，一共 {1}", todo: "待辦",
     weekTitle: "本週時間分佈", weekOf: "{0} 這一週 · 共 {1}", prevWeek: "‹ 上週", nextWeek: "下週 ›",
@@ -2518,6 +2523,18 @@ async function api(path, body) {
   if (r.status === 423) { UNLOCK = ""; showLock(); return new Promise(() => {}); }   // locked: wait for the PIN
   if (!r.ok) throw new Error(await r.text());
   return r.json();
+}
+// 12-11: the choices you make on the pages (sort, Day / Week, a tab, a filter) stay as you left them.
+// Kept in the database: the app window forgets browser storage on close, and signing in keeps
+// this computer's choices (merge.py), so nothing flips back on its own.
+const PREFS = (() => { try { return JSON.parse(localStorage.getItem("dmPrefs") || "{}"); } catch (e) { return {}; } })();
+const pref = (k, d) => (k in PREFS ? PREFS[k] : d);
+let prefT = null;
+function setPref(k, v) {
+  PREFS[k] = v;
+  try { localStorage.setItem("dmPrefs", JSON.stringify(PREFS)); } catch (e) { /* fine: the database has it */ }
+  clearTimeout(prefT);
+  prefT = setTimeout(() => api("/api/flag", { name: "prefs", value: JSON.stringify(PREFS) }).catch(() => {}), 250);
 }
 const marks = (s) => esc(s).replace(/\[([^\]]+)\]/g, "<mark>$1</mark>");
 const mdIn = (s) => s.replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/`([^`\n]+)`/g, "<code>$1</code>");
@@ -3180,20 +3197,55 @@ async function showToday(d, again = false) {
 }
 // 12-10: Today's rows: small icon buttons on the right (screen, timeline, files at that time), name on hover
 const actBtn = (icon, key, data) => `<button class="actbtn" ${data} title="${esc(t(key))}" aria-label="${esc(t(key))}">${cxIcon(icon)}</button>`;
-function renderToday(r, writing) {
-  const f = r.facts, s = r.summary;
-  const by = {}; (s && s.activities || []).forEach(a => by[a.i] = a);
-  const i = r.days.indexOf(f.day);
-  const acts = f.activities.map((a, k) => {
-    // 12-11: no column of time ranges on the left (a long list of "08:52–09:02" was noise);
-    // they show on hover, and the 🕒 button opens the timeline there
-    const tm = a.spans.map(([x, y]) => `${fmt(x, false)}–${fmt(y, false)}`).join("  ");
-    const what = by[k] && by[k].what ? esc(by[k].what) : app(a.app);
+// 12-11: "By activity" ranks the week (the default) or the day; your pick stays (setPref)
+let todayRank = "week", todayR = null;
+const rankWeek = {}, rankBusy = new Set();   // the shown day -> its week's ranking, fetched once a minute at most
+function rankRows(r) {
+  const f = r.facts, s = r.summary, wk = todayRank === "week";
+  const by = {}; if (!wk) (s && s.activities || []).forEach(a => by[a.i] = a);
+  const W = wk ? rankWeek[f.day] : null;
+  if (wk && !(W && W.w)) return { rows: `<div class="empty">${loading(t("loadingPage"))}</div>`, list: [] };
+  const list = wk ? W.w.acts || [] : f.activities;
+  // no column of time ranges on the left (a long list of "08:52–09:02" was noise): they show
+  // on hover, and the 🕒 button opens the timeline there
+  const rows = list.map((a, k) => {
+    const tm = (wk ? a.spans.slice(-12) : a.spans).map(([x, y]) => `${wk ? monthDay(iso(new Date(x * 1000))) + " " : ""}${fmt(x, false)}–${fmt(y, false)}`).join("  ");
+    const what = by[k] && by[k].what ? esc(by[k].what) : app(a.app) + (wk ? ` · ${t(a.days === 1 ? "actDay1" : "actDays", a.days)}` : "");
     return `<div class="card act" title="${esc(tm)}"><div class="actmain">
       <div class="nm">${esc(by[k] && by[k].label || a.name)} <span class="meta">· ${mins(a.seconds)}</span></div>
       <div class="wh">${what}</div></div>
-      <div class="actbtns">${a.cover ? actBtn("🖼", "seeScreen", `data-id="${a.cover}"`) : ""}${actBtn("🕒", "actTl", `data-tl="${k}"`)}${f.files ? actBtn("📂", "actFiles", `data-fl="${k}"`) : ""}</div></div>`;
+      <div class="actbtns">${a.cover ? actBtn("🖼", "seeScreen", `data-id="${a.cover}"`) : ""}${actBtn("🕒", "actTl", `data-tl="${k}"`)}${wk || f.files ? actBtn("📂", "actFiles", `data-fl="${k}"`) : ""}</div></div>`;
   }).join("");
+  const more = wk ? [W.w.acts_more, W.w.acts_more_s] : [f.other_n, f.other_s];
+  return { list, rows: (rows || `<div class="empty">${t(wk ? "nothingThatWeek" : "nothingThatDay")}</div>`)
+    + (more[0] ? `<div class="meta">${t("others", more[0], mins(more[1]))}</div>` : "") };
+}
+function drawRank(r) {
+  const box = $("rankBox"); if (!box) return;
+  const { rows, list } = rankRows(r);
+  box.innerHTML = rows;
+  document.querySelectorAll("#rankSeg [data-rank]").forEach(b => b.classList.toggle("on", b.dataset.rank === todayRank));
+  box.querySelectorAll(".act [data-id]").forEach(el => el.onclick = () => openShot(el.dataset.id));
+  // the timeline and the files: at its latest stretch (the week: the most recent day it ran)
+  const at = (k) => { const sp = list[k].spans; return todayRank === "week" ? sp[sp.length - 1] : sp[0]; };
+  box.querySelectorAll(".act [data-tl]").forEach(el => el.onclick = () => { const [x, y] = at(+el.dataset.tl); sessAt(x, y).catch(showErr); });
+  box.querySelectorAll(".act [data-fl]").forEach(el => el.onclick = () => filesAt(null, at(+el.dataset.fl)[0], "files").catch(showErr));
+  if (todayRank === "week") loadRankWeek(r);
+}
+async function loadRankWeek(r) {
+  const d = r.facts.day, had = rankWeek[d];
+  if (rankBusy.has(d) || (had && Date.now() - had.at < 60000)) return;
+  rankBusy.add(d);
+  const w = await api(`/api/week?d=${d}`).catch(() => null);
+  rankBusy.delete(d);
+  if (w) rankWeek[d] = { w, at: Date.now() };
+  else if (!had) rankWeek[d] = { w: { acts: [] }, at: Date.now() };
+  if (page === "today" && todayR && todayR.facts.day === d && todayRank === "week") drawRank(todayR);
+}
+function renderToday(r, writing) {
+  const f = r.facts, s = r.summary;
+  const i = r.days.indexOf(f.day);
+  todayR = r;
   const sumText = writing ? `${loading(t("writingDay"))}` : s && s.summary ? md(esc(s.summary))
     : f.activities.length ? `<div>${localSummary(f)}</div>${freePlan() ? `<div class="lockline">${PRO}<span>${t("sumPro")}</span><button class="linkbtn" id="tPro">${t("seePro")}</button></div>` : ""}` : "";
   const isToday = f.day === iso(new Date());
@@ -3212,13 +3264,16 @@ function renderToday(r, writing) {
       <div class="sumfoot" ${sumText ? "" : 'style="margin-top:0"'}><div class="chips"><span class="chip">${t("atPC", mins(f.active_s))}</span>
       ${f.files ? `<span class="chip">${t("nfiles", f.files)}</span>` : ""}${f.sites ? `<span class="chip">${t("sites", f.sites)}</span>` : ""}</div>
       ${r.can_write && !writing ? `<button class="btn" id="tAgain">${t("rewrite")}</button>` : ""}</div></div>` : ""}
-    <div class="cols" ${fresh && !f.activities.length ? 'style="display:none"' : ""}><section class="col-main"><h2>${t("byThing")}</h2>${acts || `<div class="empty">${t("nothingThatDay")}</div>`}
-      ${f.other_n ? `<div class="meta">${t("others", f.other_n, mins(f.other_s))}</div>` : ""}</section>
+    <div class="cols" ${fresh && !f.activities.length ? 'style="display:none"' : ""}><section class="col-main"><div class="rankhd"><h2>${t("byThing")}</h2>
+      <div class="seg rankseg" id="rankSeg" role="tablist">${["day", "week"].map(k => `<button data-rank="${k}" role="tab" class="${todayRank === k ? "on" : ""}">${t(k === "day" ? "rankDay" : "rankWeek")}</button>`).join("")}</div></div>
+      <div id="rankBox"></div></section>
       <aside class="col-side"><h2>${t("openLoops")}</h2><div id="loops" class="col-side" style="flex:none"></div>
         ${freePlan() ? `<div class="lockline">${PRO}<span>${t("loopsPro")}</span><button class="linkbtn" id="lPro">${t("seePro")}</button></div>` : ""}</aside></div>`;
-  document.querySelectorAll(".act [data-id]").forEach(el => el.onclick = () => openShot(el.dataset.id));
-  document.querySelectorAll(".act [data-tl]").forEach(el => el.onclick = () => { const [x, y] = f.activities[+el.dataset.tl].spans[0]; sessAt(x, y).catch(showErr); });
-  document.querySelectorAll(".act [data-fl]").forEach(el => el.onclick = () => filesAt(null, f.activities[+el.dataset.fl].spans[0][0], "files").catch(showErr));
+  drawRank(r);
+  document.querySelectorAll("#rankSeg [data-rank]").forEach(b => b.onclick = () => {
+    if (todayRank === b.dataset.rank) return;
+    todayRank = b.dataset.rank; setPref("todayRank", todayRank); drawRank(r);
+  });
   loadLoops();
   const prevDay = i > 0 ? r.days[i - 1] : r.days.filter(x => x < f.day).pop();
   const nextDay = i >= 0 ? r.days[i + 1] : r.days.find(x => x > f.day);
@@ -3667,7 +3722,7 @@ function renderFiles(keepFocus) {
   if ($("fPrev")) { $("fPrev").onclick = () => prev && showFiles(prev).catch(showErr); $("fNext").onclick = () => next && showFiles(next).catch(showErr);
     $("fPick").onclick = () => pickDate($("fPick"), r.day, days, (d) => showFiles(d).catch(showErr)); }
   document.querySelectorAll(".ftab").forEach(b => b.onclick = () => { filesTab = b.dataset.tab; if (filesTab === "library") libData = null; renderFiles(); });
-  document.querySelectorAll(".gfilters .gchip").forEach(b => b.onclick = () => { filesKind = b.dataset.k; renderFiles(); });
+  document.querySelectorAll(".gfilters .gchip").forEach(b => b.onclick = () => { filesKind = b.dataset.k; setPref("filesKind", filesKind); renderFiles(); });
   let tq; $("fQ").oninput = () => { filesQ = $("fQ").value; clearTimeout(tq); tq = setTimeout(() => { renderFiles(true); }, filesTab === "downloads" ? 300 : 0); };
   if (keepFocus) { const i = $("fQ"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
   $("fPriv").onclick = () => openSettings("priv");
@@ -3903,8 +3958,8 @@ function renderShotLib() {
       : `<div class="fempty">${t("skNone")}</div>`}`;
   $("gDayTab").onclick = () => { gal.lib = false; renderGallery(); };
   $("gUp").onclick = () => upPick();
-  document.querySelectorAll("[data-slk]").forEach(b => b.onclick = () => { SL.kind = b.dataset.slk; renderShotLib(); });
-  if ($("slSort")) $("slSort").onchange = (e) => { SL.sort = e.target.value; renderShotLib(); };
+  document.querySelectorAll("[data-slk]").forEach(b => b.onclick = () => { SL.kind = b.dataset.slk; setPref("SL", { ...SL }); renderShotLib(); });
+  if ($("slSort")) $("slSort").onchange = (e) => { SL.sort = e.target.value; setPref("SL", { ...SL }); renderShotLib(); };
   document.querySelectorAll(".sltile").forEach(b => b.onclick = () => openViewer(+b.dataset.id));
   libDrag(document.querySelector("[data-slpins]"), ".sltile", "id", "picture");
 }
@@ -3982,8 +4037,8 @@ function libMenu(e, id) {
       spaceCache = null; toast(t("umDone", 1, fmtBytes(x.disk))); libLoad(); } }]);
 }
 function wireLibrary() {
-  if ($("umSort")) $("umSort").onchange = (e) => { UM.sort = e.target.value; renderFiles(); };
-  document.querySelectorAll("[data-umk]").forEach(b => b.onclick = () => { UM.kind = b.dataset.umk; renderFiles(); });
+  if ($("umSort")) $("umSort").onchange = (e) => { UM.sort = e.target.value; setPref("UM", { ...UM }); renderFiles(); };
+  document.querySelectorAll("[data-umk]").forEach(b => b.onclick = () => { UM.kind = b.dataset.umk; setPref("UM", { ...UM }); renderFiles(); });
   document.querySelectorAll(".librow").forEach(rw => {
     const id = +rw.dataset.lib;
     rw.querySelectorAll("[data-lo]").forEach(b => b.onclick = (e) => { e.stopPropagation(); upOpen(id, b.dataset.lo); });
@@ -4027,8 +4082,7 @@ let todoWhen = { for: null, kind: null }, whenChoices = null;       // the "remi
 const prettyExe = (v) => { const x = String(v).replace(/\.exe$/i, ""); return x.length > 3 && x === x.toUpperCase() ? x[0] + x.slice(1).toLowerCase() : x; };
 const whenLabel = (w) => t("wh_" + w.kind + "L", w.kind === "app" ? prettyExe(w.value) : w.value);
 const todoSort = {};
-try { Object.assign(todoSort, JSON.parse(localStorage.getItem("todoSort") || "{}")); todoShowDone = localStorage.getItem("todoShowDone") === "1"; } catch (e) { /* no storage: defaults */ }
-const saveTodoPrefs = () => { try { localStorage.setItem("todoSort", JSON.stringify(todoSort)); localStorage.setItem("todoShowDone", todoShowDone ? "1" : "0"); } catch (e) { /* fine */ } };
+const saveTodoPrefs = () => { setPref("todoSort", { ...todoSort }); setPref("todoShowDone", todoShowDone); };
 const LIST_COLORS = ["#FF3B30", "#FF9500", "#F5B800", "#34C759", "#30B0C7", "#007AFF", "#5856D6", "#AF52DE", "#FF2D55", "#A2845E", "#8E8E93"];
 const LIST_ICONS = ["💼", "🏠", "🛒", "✈️", "💡", "📞", "💰", "🎓", "❤️", "⭐", "📦", "🚚"];
 const REPS = ["", "daily", "weekdays", "weekly", "biweekly", "monthly", "yearly"];
@@ -4880,7 +4934,7 @@ function favPin(key, on) {
   const S = favSections(favAll());
   const pinned = S.pinned.filter(k => k !== key), rest = S.rest.filter(k => k !== key);
   if (on) pinned.unshift(key); else rest.unshift(key);
-  if (!on && favSort !== "mine") favSort = "mine";
+  if (!on && favSort !== "mine") { favSort = "mine"; setPref("favSort", "mine"); }
   return saveFavOrder(pinned, rest, t(on ? "favPinned" : "favUnpinned"));
 }
 async function setFav(id, on, note) {
@@ -4969,9 +5023,9 @@ function renderFavs(keepFocus) {
         <div class="row" style="gap:8px;justify-content:center"><button class="btn dark" id="favGo">${t("gallery")} ›</button><button class="btn" id="favGo2">${t("timeline")} ›</button><button class="btn" id="favGo3">${t("files")} ›</button></div></div>`}`;
   const byKey = Object.fromEntries(all.map(f => [f.key, f]));
   if ($("favGo")) { $("favGo").onclick = () => $("nGallery").click(); $("favGo2").onclick = () => $("nDay").click(); $("favGo3").onclick = () => $("nFiles").click(); }
-  document.querySelectorAll("[data-ftab]").forEach(b => b.onclick = () => { favTab = b.dataset.ftab; renderFavs(); });
+  document.querySelectorAll("[data-ftab]").forEach(b => b.onclick = () => { favTab = b.dataset.ftab; setPref("favTab", favTab); renderFavs(); });
   if ($("favSort")) $("favSort").onclick = () => sortMenu($("favSort"), [["mine", "favSortMine", "shMine"], ["at", "favSortAt", "shAt"], ["ts", "favSortTs2", "shTs"]]
-    .map(([v, l, h]) => ({ v, label: t(l), hint: t(h) })), favSort, (v) => { favSort = v; renderFavs(); });
+    .map(([v, l, h]) => ({ v, label: t(l), hint: t(h) })), favSort, (v) => { favSort = v; setPref("favSort", v); renderFavs(); });
   if ($("favQ")) { $("favQ").oninput = () => { favQ = $("favQ").value; renderFavs(true); };
     if (keepFocus) { const i = $("favQ"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
   document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => seeInGallery(+b.dataset.open));
@@ -5040,7 +5094,7 @@ function favMove(S, key, sec, target, where) {
   if (i < 0) i = into.length; else if (target && where === "a") i += 1;
   into.splice(i, 0, key);
   const was = S.pinned.includes(key);
-  favSort = "mine";                                        // what you see is now your order
+  favSort = "mine"; setPref("favSort", "mine");            // what you see is now your order
   saveFavOrder(pinned, rest, was !== (sec === "pinned") ? t(sec === "pinned" ? "favPinned" : "favUnpinned") : null);
 }
 
@@ -9318,6 +9372,14 @@ function applyNavOrder(order) {
   const box = $("mainNav"), ids = [...order.filter(id => NAV_DEFAULT.includes(id)), ...NAV_DEFAULT.filter(id => !order.includes(id))];
   [...new Set(ids)].forEach(id => box.appendChild($(id)));
 }
+async function loadPrefs() {
+  const r = await api("/api/flag?name=prefs").catch(() => null);
+  try { if (r && r.value) Object.assign(PREFS, JSON.parse(r.value)); } catch (e) { /* a bad value: the defaults */ }
+  Object.assign(todoSort, pref("todoSort", {})); todoShowDone = !!pref("todoShowDone", false);
+  favSort = pref("favSort", "mine"); favTab = pref("favTab", "all");
+  Object.assign(SL, pref("SL", {})); Object.assign(UM, pref("UM", {}));
+  filesKind = pref("filesKind", "all"); todayRank = pref("todayRank", "week");
+}
 function loadNavOrder() {
   try { const o = localStorage.getItem("navOrder"); if (o) applyNavOrder(o.split(",")); } catch (e) { /* none kept here */ }
   api("/api/flag?name=nav_order").then(r => { if (r && r.value) { applyNavOrder(r.value.split(",")); try { localStorage.setItem("navOrder", r.value); } catch (e) { /* fine */ } } }).catch(() => {});
@@ -9379,6 +9441,7 @@ window.addEventListener("unhandledrejection", (e) => { if (e.reason && e.reason.
   try { settings = await api("/api/settings"); LANG = settings.lang || "en"; } catch (e) { /* stay English */ }
   applyLang();
   loadNavOrder();
+  await loadPrefs();
   setupFrame();                       // inside our window: no Windows title bar, our own
   if (params.get("view") === "problems") return showProblems();
   await loadMe();

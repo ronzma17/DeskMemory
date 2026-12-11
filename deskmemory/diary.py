@@ -888,7 +888,7 @@ def week_facts(store, d: str) -> dict:
     week's biggest activities overall (they get the colours on the page)."""
     day = datetime.strptime(d, "%Y-%m-%d")
     monday = day - timedelta(days=day.weekday())
-    days, total = [], {}
+    days, total, acts = [], {}, {}
     for k in range(7):
         ds = (monday + timedelta(days=k)).strftime("%Y-%m-%d")
         f = facts(store, ds)
@@ -900,9 +900,23 @@ def week_facts(store, d: str) -> dict:
                      "periods": f["periods"]})
         for a in f["activities"]:
             total[a["name"]] = total.get(a["name"], 0) + a["seconds"]
+            k = ((a["app"] or "").lower(), a["name"].lower())
+            w = acts.setdefault(k, {"name": a["name"], "app": a["app"], "seconds": 0, "days": 0,
+                                    "spans": [], "cover": None, "best": -1})
+            w["seconds"] += a["seconds"]
+            w["days"] += 1
+            w["spans"] += a["spans"]
+            if a["seconds"] > w["best"]:          # its picture: from the day it ran longest
+                w["best"], w["cover"] = a["seconds"], a["cover"]
     top = [n for n, _ in sorted(total.items(), key=lambda x: -x[1])[:6]]
+    # 12-11: the week's ranking for Today's "By activity" (Week, the default; or Day)
+    ranked = sorted(acts.values(), key=lambda x: -x["seconds"])
+    for w in ranked:
+        del w["best"]
     return {"monday": monday.strftime("%Y-%m-%d"), "days": days, "top": top,
             "top_s": {n: round(total[n]) for n in top},
+            "acts": ranked[:TOP], "acts_more": len(ranked[TOP:]),
+            "acts_more_s": round(sum(x["seconds"] for x in ranked[TOP:])),
             "active_s": sum(x["active_s"] for x in days)}
 
 
