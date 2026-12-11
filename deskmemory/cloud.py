@@ -32,7 +32,7 @@ from .crypto import _protect, _unprotect
 REFRESH_FILE = "google_refresh.dpapi"
 LAST_CLOUD = "last_cloud_backup"
 KEEP_IN_DRIVE = 2
-EVERY = 3 * 3600         # 12-10: every 3 hours when something new was recorded (was once a day:
+EVERY = 30 * 60          # 12-10: every 30 min when something new was recorded (was once a day:
                          # use one computer all day, open another tomorrow, and the cloud had nothing)
 EVERY_ANYWAY = 86400     # and once a day even if nothing was (settings change too)
 USER_CHANGED = "user_changed_at"   # 12-10: set by triggers in store.py / uploads.py

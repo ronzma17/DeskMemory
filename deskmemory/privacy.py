@@ -80,7 +80,7 @@ class Settings:
     font_size: str = "m"               # s | m | l | xl: how big the page's text is (12-09)
     shortcuts: str = ""                # your own keyboard shortcuts, JSON {action: "Ctrl+K"} (12-09)
     capture_every: int = 5             # seconds between screenshots: 3 / 5 / 10 (12-10; a window switch: at once)
-    cloud_every_min: int = 180         # cloud backup when something changed: every 180 / 60 / 30 minutes (12-10)
+    cloud_every_min: int = 30          # cloud backup when something changed: every 180 / 60 / 30 minutes (12-10: 30 by default)
     google_client_id: str = ""
     google_client_secret: str = ""   # a "Desktop app" client's secret isn't secret (Google)
 

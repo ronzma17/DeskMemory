@@ -8400,7 +8400,7 @@ async function drawCloudCard() {
     ${C.on ? `<div class="row" style="align-items:center;gap:10px"><span class="sstate on">${t("scOn")}</span>
         <span class="meta">${C.last ? t("cbLast", esc(fmt(C.last).slice(0, 16)), C.last_bytes ? fmtBytes(C.last_bytes) : "—") : t("cbNotYet")}</span></div>
         <div class="cbevery"><span>${t("cbEveryL")}</span><div class="segx" role="radiogroup" aria-label="${esc(t("cbEveryL"))}">${[180, 60, 30].map(n =>
-          `<label><input type="radio" name="cbEvery" value="${n}"${(settings.cloud_every_min || 180) === n ? " checked" : ""}><span>${t("cbEv" + n)}</span></label>`).join("")}</div></div>
+          `<label><input type="radio" name="cbEvery" value="${n}"${(settings.cloud_every_min || 30) === n ? " checked" : ""}><span>${t("cbEv" + n)}</span></label>`).join("")}</div></div>
         <div class="meta cbevnote" id="cbEvNote">${cbEveryNote(C)}</div>
         ${C.full ? `<div class="dfwarn">⚠ ${t("dfT")} <button class="linkbtn" id="dfFix">${t("dfFix")}</button></div>` : ""}
         ${C.behind || newer ? callout("warn", "", esc(newer ? t("cbNewer", m.by, fmt(m.at).slice(0, 16)) : t("amBehind"))) : ""}
@@ -8440,10 +8440,10 @@ async function drawCloudCard() {
 }
 // 12-10: how big one upload is and about how long it takes: half of a typical 50 Mbps up (busy.py)
 function cbEveryNote(C) {
-  const n = settings.cloud_every_min || 180, b = C.last_bytes || 0;
+  const n = settings.cloud_every_min || 30, b = C.last_bytes || 0;
   const s = b ? Math.max(5, Math.round(b * 8 / 25e6 + 10)) : 0;
   const dur = s < 60 ? t("cbSec", s) : t("cbMin", Math.round(s / 60));
-  return (b ? t("cbEvNote", fmtBytes(b), dur) : t("cbEvNote0")) + `<br>${t("cbGentle")}` + (n === 30 ? `<br><b>${t("cbEvNote30")}</b>` : "");
+  return (b ? t("cbEvNote", fmtBytes(b), dur) : t("cbEvNote0")) + `<br>${t("cbGentle")}`;
 }
 // Back up now / Upload everything: in the background, its bar in the card above
 async function backUpNow(full, btn) {

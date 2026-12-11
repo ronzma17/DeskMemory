@@ -679,7 +679,7 @@ def test_cloud_uploads_every_few_hours_when_something_new_was_recorded(data):
     from deskmemory.privacy import Settings
     tmp_path, _ = data
     api = api_of(tmp_path)
-    s = Settings(cloud_mode="convenient")
+    s = Settings(cloud_mode="convenient", cloud_every_min=180)
     newest = api.store.conn.execute("SELECT MAX(ts) FROM captures").fetchone()[0]
     api.store.set_meta(cloud.LAST_CLOUD, str(newest - 1))
     assert not cloud.cloud_due(api.store, s, newest + 3600)              # too soon
@@ -708,7 +708,7 @@ def test_a_change_without_new_screenshots_still_goes_up_within_3_hours(data):
     from deskmemory.privacy import Settings
     tmp_path, _ = data
     api = api_of(tmp_path)
-    st, s = api.store, Settings(cloud_mode="convenient")
+    st, s = api.store, Settings(cloud_mode="convenient", cloud_every_min=180)
     gap = 3 * 3600 + 60
     for what, act in [
         ("favorite", lambda: favs.save(st, {1: {"at": 1}})),
@@ -730,14 +730,14 @@ def test_a_change_without_new_screenshots_still_goes_up_within_3_hours(data):
 
 
 def test_the_cloud_can_go_up_every_hour_or_half_hour(data):
-    """12-10: 3 hours (default), 1 hour or 30 minutes; a try that didn't upload waits an hour."""
+    """12-10: 3 hours, 1 hour or 30 minutes (default); a try that didn't upload waits an hour."""
     import time
     from deskmemory import cloud
     from deskmemory.privacy import load_settings
     tmp_path, _ = data
     api = api_of(tmp_path)
-    assert api.settings()["cloud_every_min"] == 180
-    assert api.set_settings({"cloud_every_min": 45})["cloud_every_min"] == 180      # only the three choices
+    assert api.settings()["cloud_every_min"] == 30
+    assert api.set_settings({"cloud_every_min": 45})["cloud_every_min"] == 30      # only the three choices
     st, last = api.store, time.time()
     st.set_meta(cloud.LAST_CLOUD, str(last))
     time.sleep(0.02); st.set_meta("notes", "{}")
