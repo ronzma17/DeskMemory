@@ -2751,7 +2751,8 @@ function paintPh(fade) {
   q.classList.add("phout");
   setTimeout(() => { q.placeholder = text; q.classList.remove("phout"); }, 280);
 }
-setInterval(() => { if ($("q").value || document.hidden) return; phI++; paintPh(true); }, 6000);
+// every 10 minutes; not while you're in another window (a game, a call): the page sits still then
+setInterval(() => { if ($("q").value || document.hidden || !document.hasFocus()) return; phI++; paintPh(true); }, 10 * 60 * 1000);
 $("mSearch").onclick = () => { setMode("search"); $("q").focus(); };
 // 12-10: × clears the search box (Esc too, while you're in it)
 const paintQx = () => { $("qClear").hidden = !$("q").value; $("qClear").title = $("qClear").ariaLabel = t("qClear"); };
