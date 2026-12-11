@@ -344,7 +344,7 @@ def _clean(o: dict) -> dict:
 # ---- 12-10: like iPhone Reminders: notes, a date (and time), priority, flag, a list, tags,
 # subtasks, repeat, a link, and your own order ----------------------------------------------
 REPEATS = ("", "daily", "weekdays", "weekly", "biweekly", "monthly", "yearly")
-DETAILS = ("notes", "due", "time", "early", "priority", "flag", "list", "tags", "subtasks", "repeat", "url", "when", "suggest")
+DETAILS = ("notes", "due", "time", "early", "priority", "flag", "list", "tags", "subtasks", "repeat", "url", "when", "suggest", "show_home")
 # 12-10: remind me this many minutes BEFORE (a 3 pm dentist needs a heads-up, not a 3 pm alert)
 EARLY = (0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080)
 WHEN_KINDS = ("app", "site", "text")     # 12-10: "remind me when I open… / visit… / see… on screen"
@@ -407,6 +407,9 @@ def _details(o: dict) -> dict:
             "subtasks": subs, "repeat": o.get("repeat") if o.get("repeat") in REPEATS and due else "",
             "url": url if re.match(r"https?://", url, re.I) else "",
             "when": _when(o.get("when")), "suggest": None if due else _suggest(o.get("suggest")),
+            # missing means it still shows on Today. Only an explicit false hides it from
+            # "Not wrapped up yet"; it stays in To-dos.
+            "show_home": o.get("show_home") is not False,
             "order": float(order) if isinstance(order, (int, float)) and not isinstance(order, bool) else None}
 
 

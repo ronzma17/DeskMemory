@@ -408,6 +408,26 @@ def test_ticking_the_circle_clears_every_copy_that_looks_the_same(tmp_path):
     assert [x["due"] for x in again["open"] if x["text"] == "rent"] == ["2027-01-29"]
 
 
+def test_hiding_a_reminder_from_the_home_page(tmp_path):
+    """Right-click 'don't show on the home page' keeps the to-do, and the next repeat stays hidden."""
+    s = Store(tmp_path / "t.db", KEY)
+    d = "2026-12-11"
+    a = diary.update_loop(s, d, "", "add", "", "12", item={
+        "due": "2027-02-12", "time": "12:00", "repeat": "weekly",
+        "subtasks": [{"text": "1"}, {"text": "12"}, {"text": "22"}]})["open"][0]
+    assert a["show_home"] is True and [x["text"] for x in a["subtasks"]] == ["1", "12", "22"]
+    hid = diary.update_loop(s, d, a["id"], "set", item={"show_home": False})
+    assert [x for x in hid["open"] if x["id"] == a["id"]][0]["show_home"] is False
+    # anything other than an explicit false still shows
+    back = diary.update_loop(s, d, a["id"], "set", item={"show_home": "no"})
+    assert [x for x in back["open"] if x["id"] == a["id"]][0]["show_home"] is True
+    diary.update_loop(s, d, a["id"], "set", item={"show_home": False})
+    done = diary.update_loop(s, d, a["id"], "done")
+    nxt = [x for x in done["open"] if x["text"] == "12"][0]
+    assert nxt["show_home"] is False and nxt["due"] == "2027-02-19"
+    assert [x["done"] for x in nxt["subtasks"]] == [False, False, False]
+
+
 def test_old_open_todos_never_disappear(tmp_path):
     s = Store(tmp_path / "t.db", KEY)
     diary.update_loop(s, "2025-01-02", "", "add", "", "renew passport")
