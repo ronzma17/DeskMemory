@@ -152,6 +152,28 @@ def _kind(rel: str) -> str:
     return "" if not rel else ("key" if ".thumb." in rel else "full")
 
 
+NEAR_S = 30 * 60      # 12-11: how far to look for a stand-in picture
+
+
+def near_shot(conn, ts: float, app: str, title: str) -> dict | None:
+    """12-11: a screenshot whose picture clean-up removed keeps its text; to show what it looked
+    like, take the closest picture still kept of the SAME window (title and app) within half an
+    hour: clean-up keeps one key screenshot per window per 10 minutes, so there almost always is
+    one, and it costs no extra space. None if there isn't."""
+    r = conn.execute(
+        "SELECT id, ts FROM captures WHERE ts BETWEEN ? AND ? AND image_path != '' AND app = ? AND window_title = ?"
+        " ORDER BY ABS(ts - ?) LIMIT 1", (ts - NEAR_S, ts + NEAR_S, app or "", title or "", ts)).fetchone()
+    return {"id": r[0], "ts": r[1]} if r else None
+
+
+def with_near(conn, items: list[dict]) -> list[dict]:
+    """Adds "near" (see near_shot) to the ones without a picture of their own."""
+    for x in items:
+        if not x.get("image") and x.get("ts"):
+            x["near"] = near_shot(conn, x["ts"], x.get("app") or "", x.get("title") or "")
+    return items
+
+
 def web_json(w) -> dict:
     return {"url": w.url, "title": w.title, "domain": w.domain, "first_ts": w.first_ts,
             "last_ts": w.last_ts, "visits": w.visits}
@@ -2011,8 +2033,9 @@ class Api:
             found = self._notes_alive(notes_mod.search(self.store, q))
             from . import uploads
             ups = uploads.search(self.store, q, 10)
+            hj = with_near(self.store.conn, [hit_json(h) for h in hits])
         return {"q": q, "ms": round((time.perf_counter() - t0) * 1000, 1),
-                "hits": [hit_json(h) for h in hits], "web": [web_json(w) for w in web],
+                "hits": hj, "web": [web_json(w) for w in web],
                 "files": [file_json(f) for f in files], "notes": found, "uploads": ups}
 
     def _notes_alive(self, found: list[dict]) -> list[dict]:
@@ -2062,11 +2085,12 @@ class Api:
             after = self.store.conn.execute(
                 "SELECT id, ts, image_path FROM captures WHERE ts > ? ORDER BY ts LIMIT ?",
                 (row[1], STRIP)).fetchall()
+            near = None if row[2] else near_shot(self.store.conn, row[1], row[3] or "", row[4] or "")
         strip = [{"id": i, "ts": ts, "image": _kind(p)}
                  for i, ts, p in [*reversed(before), (row[0], row[1], row[2]), *after]]
         return {"id": row[0], "ts": row[1], "image": _kind(row[2]), "app": row[3],
                 "title": row[4], "text": text, "prev": prev and prev[0], "next": nxt and nxt[0],
-                "strip": strip}
+                "strip": strip, "near": near}
 
     def thumb(self, cid: int, width: int) -> bytes | None:
         """A small copy for the film strip (full screenshots are 1-2 MB each)."""
@@ -2380,6 +2404,7 @@ class Api:
                 if row:
                     src.append({"id": row[0], "ts": row[1], "image": _kind(row[2]),
                                 "app": row[3], "title": row[4]})
+            with_near(self.store.conn, src)
         out = {"answer": a.text, "sources": src, "files": getattr(a, "files", []), "sites": getattr(a, "sites", []),
                "sent": a.sent, "steps": a.steps,
                "s": round(time.perf_counter() - t0, 1), "model": a.model,
@@ -2685,8 +2710,19 @@ class Api:
         with self.store.lock:
             row = self.store.conn.execute("SELECT id, title, updated, turns FROM chats WHERE id = ?",
                                           (chat,)).fetchone()
-        return {"id": row[0], "title": row[1], "updated": row[2],
-                "turns": self._settle(json.loads(row[3] or "[]"))} if row else None
+        if not row:
+            return None
+        turns = self._settle(json.loads(row[3] or "[]"))
+        # 12-11: a picture may have been cleaned up since the answer: say so now, with a stand-in
+        with self.store.lock:
+            for tn in turns:
+                for x in tn.get("sources") or []:
+                    if isinstance(x, dict) and x.get("id"):
+                        r = self.store.conn.execute("SELECT image_path FROM captures WHERE id = ?", (x["id"],)).fetchone()
+                        x["image"] = _kind(r[0]) if r else ""
+                        x.pop("near", None)
+                with_near(self.store.conn, [x for x in tn.get("sources") or [] if isinstance(x, dict)])
+        return {"id": row[0], "title": row[1], "updated": row[2], "turns": turns}
 
     def chat_rename(self, body: dict) -> dict:
         title = " ".join(str(body.get("title", "")).split())[:80]
