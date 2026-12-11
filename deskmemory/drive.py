@@ -215,6 +215,8 @@ def download(token: str, file_id: str, dest: Path, progress=None, total: int = 0
                         waits = iter(RETRY_WAITS)         # it's moving again: the full set of retries
                         if progress:
                             progress(n, total)
+                        if total and n >= total:          # all here: don't wait on the server to hang up
+                            break
                 if not total or n >= total:
                     return n
                 why = f"connection closed at {n} of {total} bytes"
@@ -224,6 +226,8 @@ def download(token: str, file_id: str, dest: Path, progress=None, total: int = 0
                 why = str(e)
             except (TimeoutError, OSError, http.client.HTTPException) as e:
                 why = f"connection to Google Drive dropped: {e}"
+            if total and n >= total:
+                return n
             wait = next(waits, None)
             if wait is None:
                 raise DriveError(f"can't reach Google Drive: download keeps stopping ({why})")

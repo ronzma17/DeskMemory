@@ -85,3 +85,15 @@ def test_not_found_is_not_retried(tmp_path, monkeypatch, no_sleep):
     with pytest.raises(drive.DriveError, match="404"):
         drive.download("t", "id", tmp_path / "x", total=100)
     assert len(calls) == 1
+
+
+def test_all_bytes_in_means_done_even_if_the_server_never_hangs_up(tmp_path, monkeypatch, no_sleep):
+    calls = []
+
+    def call(method, url, token, data=None, headers=None, timeout=0):
+        calls.append(headers)
+        return Resp(DATA, die_at=len(DATA))                      # every byte, then silence
+    monkeypatch.setattr(drive, "_call", call)
+    out = tmp_path / "b.smbak"
+    assert drive.download("t", "id", out, total=len(DATA)) == len(DATA)
+    assert out.read_bytes() == DATA and len(calls) == 1

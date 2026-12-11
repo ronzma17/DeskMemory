@@ -226,3 +226,26 @@ def test_suggestions_for_a_light_pc_once_per_setting(tmp_path, monkeypatch):
     api2 = api_of(tmp_path / "b")
     with api2.store.lock:
         assert advice.tell(api2.store, tmp_path, s2) == []
+
+
+def test_progress_answers_while_a_merge_holds_the_database(tmp_path):
+    api = api_of(tmp_path)
+    first = api.cloud_status()                                   # read once while free
+    api._cloud.update(running=True, kind="sync", step="merge", phase="merge", n=400, of=13463)
+    held, done = threading.Event(), threading.Event()
+
+    def merge():
+        with api.store.lock:
+            held.set()
+            done.wait(10)
+    th = threading.Thread(target=merge)
+    th.start()
+    held.wait(5)
+    t0 = time.time()
+    st = api.cloud_status()
+    took = time.time() - t0
+    done.set()
+    th.join()
+    assert took < 2, took                                        # used to wait for the whole merge
+    assert st["busy"] and st["step"] == "merge" and st["n"] == 400 and st["of"] == 13463
+    assert st["device"] == first["device"]                        # the database part: last one read

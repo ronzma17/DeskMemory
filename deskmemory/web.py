@@ -696,26 +696,31 @@ class Api:
 
     # ---- cloud backup from the window (12-09; before: only `deskmemory cloud on`) --------------
     def cloud_status(self) -> dict:
+        """12-11: the page polls this for a job's progress bar every second or so. A merge holds
+        the database for minutes, so this never waits for it: the database part is the last one
+        read, and the job's progress is always fresh."""
         from . import cloud
         s = self._settings()
-        with self.store.lock:
-            last = self.store.get_meta(cloud.LAST_CLOUD)
-            size = self.store.get_meta("cloud_last_bytes")
-            full = self.store.get_meta(cloud.FULL_AT)
-        try:
-            st = self.storage()
-            estimate = int(st.get("shots_key", 0) + st.get("data", 0))   # key screenshots + text only
-        except Exception:
-            estimate = None
-        with self.store.lock:
-            dev, dev_name = cloud.device(self.store)
-        with self.store.lock:
-            behind = self.store.get_meta("acct_behind") == "1"
-        return {"on": s.cloud_mode == "convenient", "last": float(last) if last else None,
-                "drive": (Path(self.data_dir) / cloud.REFRESH_FILE).exists(),
-                "device": dev, "device_name": dev_name, "behind": behind,
-                "full": bool(full) and (not last or float(full) > float(last)),
-                "last_bytes": int(size) if size else None, "estimate": estimate,
+        if self.store.lock.acquire(timeout=0.3):
+            try:
+                last = self.store.get_meta(cloud.LAST_CLOUD)
+                size = self.store.get_meta("cloud_last_bytes")
+                full = self.store.get_meta(cloud.FULL_AT)
+                dev, dev_name = cloud.device(self.store)
+                behind = self.store.get_meta("acct_behind") == "1"
+                try:
+                    st = self.storage()
+                    estimate = int(st.get("shots_key", 0) + st.get("data", 0))   # key screenshots + text only
+                except Exception:
+                    estimate = None
+            finally:
+                self.store.lock.release()
+            self._cloud_seen = {"last": float(last) if last else None, "device": dev, "device_name": dev_name,
+                                "behind": behind, "full": bool(full) and (not last or float(full) > float(last)),
+                                "last_bytes": int(size) if size else None, "estimate": estimate}
+        seen = getattr(self, "_cloud_seen", None) or {"last": None, "device": "", "device_name": "", "behind": False,
+                                                      "full": False, "last_bytes": None, "estimate": None}
+        return {"on": s.cloud_mode == "convenient", "drive": (Path(self.data_dir) / cloud.REFRESH_FILE).exists(), **seen,
                 "busy": bool(self._cloud.get("running")), "step": self._cloud.get("step"), "kind": self._cloud.get("kind"),
                 "error": self._cloud.get("error"), "detail": self._cloud.get("detail"), "done": self._cloud.get("done"),
                 "result": self._cloud.get("result"), **_progress(self._cloud)}
