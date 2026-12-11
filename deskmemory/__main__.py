@@ -950,7 +950,7 @@ def cloud_cmd(cfg: Config, store, action: str | None) -> int:
             action = "now"
         if action == "now":
             t0 = time.perf_counter()
-            r = cloud.cloud_backup(store, cfg.data_dir, cfg.db_path, s)
+            r = cloud.cloud_backup(store, cfg.data_dir, cfg.db_path, s, gentle=False)
             size = (f"{r['bytes'] / 1e6:,.0f} MB" if r["bytes"] >= 1e6
                     else f"{r['bytes'] / 1e3:,.0f} KB")
             print(f"Backed up to Google Drive: {r['name']}, {size}"

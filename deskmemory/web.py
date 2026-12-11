@@ -258,7 +258,7 @@ class Api:
                 def up() -> None:
                     time.sleep(20)
                     try:
-                        self._cloud_backup_once(self._settings())
+                        self._cloud_backup_once(self._settings(), gentle=True)
                         store.set_meta(cloud.UPLOAD_PENDING, "")
                     except Exception as e:              # tried again by the daily backup
                         print(f"[account] upload after merge: {e}")
@@ -403,7 +403,7 @@ class Api:
                 return {"ok": True, "where": str(r["path"]), "mb": round(r["bytes"] / 1e6)}
             if s.cloud_mode == "convenient":
                 from . import cloud
-                cloud.cloud_backup(self.store, self.data_dir, Path(self.data_dir) / "screenmemory.db", s)
+                cloud.cloud_backup(self.store, self.data_dir, Path(self.data_dir) / "screenmemory.db", s, gentle=False)
                 return {"ok": True, "where": "Google Drive"}
         except Exception as e:                          # a full disk, no network...
             return {"error": f"{type(e).__name__}: {e}"}
@@ -1001,10 +1001,12 @@ class Api:
             return {"error": "folder_failed", "detail": str(e)[:200]}
         return {"ok": True, **r}
 
-    def _cloud_backup_once(self, s, full: bool = False, progress=None) -> dict:
+    def _cloud_backup_once(self, s, full: bool = False, progress=None, gentle: bool = False) -> dict:
+        """gentle (12-10): the automatic ones wait for games and calls and send at half speed;
+        the ones the user started (Upload now, turning backup on) go straight ahead."""
         from . import cloud
         r = cloud.cloud_backup(self.store, self.data_dir, Path(self.data_dir) / "screenmemory.db", s, full=full,
-                               progress=progress)
+                               progress=progress, gentle=gentle)
         with self.store.lock:
             self.store.set_meta("cloud_last_bytes", str(r["bytes"]))
             self.store.set_meta(cloud.OWNER, self._my_email())

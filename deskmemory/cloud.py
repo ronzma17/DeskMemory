@@ -26,7 +26,7 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-from . import drive
+from . import busy, drive
 from .crypto import _protect, _unprotect
 
 REFRESH_FILE = "google_refresh.dpapi"
@@ -187,7 +187,7 @@ def _phase(progress, name: str):
 
 
 def cloud_backup(store, data_dir: Path, db_path: Path, s, now: float | None = None, full: bool = False,
-                 progress=None) -> dict:
+                 progress=None, gentle: bool = True) -> dict:
     """One encrypted backup of the account's memory into Drive (no key inside); keep 2.
     full=False: key screenshots only (the daily one, small); full=True: every screenshot.
     progress(phase, done, total), phase = "wait" | "pack" | "upload" | "tidy" (12-10: the progress bar).
@@ -198,7 +198,8 @@ def cloud_backup(store, data_dir: Path, db_path: Path, s, now: float | None = No
             progress("wait", 0, 0)
         _ONE_AT_A_TIME.acquire()
     try:
-        return _cloud_backup(store, data_dir, db_path, s, now, full, progress)
+        with busy.background():
+            return _cloud_backup(store, data_dir, db_path, s, now, full, progress, gentle)
     finally:
         _ONE_AT_A_TIME.release()
 
@@ -206,21 +207,41 @@ def cloud_backup(store, data_dir: Path, db_path: Path, s, now: float | None = No
 _ONE_AT_A_TIME = threading.Lock()
 
 
-def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, progress) -> dict:
+def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, progress, gentle: bool) -> dict:
     from .backup import export_all
     import secrets
     now = now or time.time()
     token = drive_token(data_dir, s)
     dev, dev_name = device(store)
     tmp = Path(data_dir) / f"cloud-upload-{secrets.token_hex(4)}.smbak.tmp"   # `deskmemory cloud now` may run beside the app
+    # 12-10: gentle (the automatic ones): wait while a game is full screen or a call is on,
+    # before packing and between upload pieces, and send at most about half as fast as the line.
+    # "Upload now" goes straight ahead: the user asked for it right then.
+    wait = None
+    if gentle:
+        last: dict = {}
+
+        def wait() -> None:
+            waited = []
+            busy.wait_until_free(on_wait=lambda why: (waited.append(why), progress and progress("busy_" + why, 0, 0)))
+            if waited and progress:                # back to the upload bar where it stopped
+                progress("upload", last.get("done", 0), last.get("total", 0))
     try:
+        if gentle:
+            busy.wait_until_free(on_wait=lambda why: progress and progress("busy_" + why, 0, 0))
         if progress:
             progress("pack", 0, 0)                 # the database snapshot first: no numbers yet
         r = export_all(data_dir, db_path, store.key, tmp, with_recovery=False, key_shots_only=not full,
                        progress=_phase(progress, "pack"))
         name = f"{drive.PREFIX}acct-{datetime.fromtimestamp(now):%Y-%m-%d_%H%M%S}-{secrets.token_hex(3)}.smbak"
+        up_progress = _phase(progress, "upload")
+        if gentle and progress:
+            def up_progress(done, total):
+                last.update(done=done, total=total)
+                progress("upload", done, total)
         drive.upload(token, tmp, name, {"stream": "account", "device": dev, "device_name": dev_name,
-                                        "full": "1" if full else "0"}, progress=_phase(progress, "upload"))
+                                        "full": "1" if full else "0"}, progress=up_progress,
+                     pace=gentle, wait=wait)
     finally:
         tmp.unlink(missing_ok=True)
     if progress:

@@ -72,10 +72,38 @@ def list_backups(token: str) -> list[dict]:
         return json.loads(r.read()).get("files", [])
 
 
-def upload(token: str, path: Path, name: str, props: dict | None = None, progress=None) -> dict:
+PROBE = 2 * 1024 * 1024        # 12-10: the first piece goes at full speed, to see what the line can do
+SHARE = 0.5                    # then at most this much of it: a game or a call keeps its room
+MIN_RATE = 256 * 1024          # bytes/s; never slower than this
+
+
+class _Paced:
+    """The piece's bytes, handed to the connection a little at a time so it never sends
+    faster than `rate` bytes a second (no bursts that fill the line)."""
+
+    def __init__(self, data: bytes, rate: float):
+        self.data, self.pos, self.rate, self.t0 = data, 0, rate, None
+
+    def read(self, n: int = 65536) -> bytes:
+        import time
+        if self.t0 is None:
+            self.t0 = time.monotonic()
+        ahead = self.pos / self.rate - (time.monotonic() - self.t0)
+        if ahead > 0:
+            time.sleep(ahead)
+        block = self.data[self.pos:self.pos + min(n, 65536)]
+        self.pos += len(block)
+        return block
+
+
+def upload(token: str, path: Path, name: str, props: dict | None = None, progress=None,
+           pace: bool = False, wait=None) -> dict:
     """Resumable upload of `path` into the app folder. Returns the new file's info.
     props: small labels kept with the file (12-09: which computer it is from).
-    progress(sent_bytes, total_bytes): after each 8 MB piece Google has stored."""
+    progress(sent_bytes, total_bytes): after each 8 MB piece Google has stored.
+    pace=True (12-10): after a first 2 MB piece at full speed, send at most half as fast.
+    wait(): called before each piece; blocks while the user is in a game or on a call."""
+    import time
     size = path.stat().st_size
     meta = {"name": name, "parents": ["appDataFolder"]}
     if props:
@@ -86,16 +114,22 @@ def upload(token: str, path: Path, name: str, props: dict | None = None, progres
                 "X-Upload-Content-Type": "application/octet-stream",
                 "X-Upload-Content-Length": str(size)}) as r:
         session = r.headers["Location"]
-    sent = 0
+    sent, rate = 0, None
     if progress:
         progress(0, size)
     with open(path, "rb") as f:
         while True:
-            piece = f.read(CHUNK)
+            if wait:
+                wait()
+            piece = f.read(PROBE if pace and rate is None else CHUNK)
             end = sent + len(piece) - 1
             headers = {"Content-Length": str(len(piece)),
                        "Content-Range": f"bytes {sent}-{end}/{size}" if piece else f"bytes */{size}"}
-            r = _call("PUT", session, token, piece, headers, timeout=300)
+            t0 = time.monotonic()
+            body = _Paced(piece, rate) if pace and rate and piece else piece
+            r = _call("PUT", session, token, body, headers, timeout=300)
+            if pace and rate is None and piece:
+                rate = max(MIN_RATE, SHARE * len(piece) / max(0.05, time.monotonic() - t0))
             if getattr(r, "code", 200) in (200, 201):
                 if progress:
                     progress(size, size)
