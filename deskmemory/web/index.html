@@ -240,6 +240,8 @@
   .radios.spevery { flex-direction: column; gap: 2px; margin-top: 2px; }
   .radios.spevery .opt { align-items: flex-start; } .radios.spevery .opt input { margin-top: 3px; }
   .radios.spevery .opt > span { display: flex; flex-direction: column; } .radios.spevery .opt .small { color: var(--muted); font-weight: 400; }
+  .suit { font-size: 11px; font-weight: 700; color: #1d5fc4; background: color-mix(in srgb, #3b82f6 14%, transparent); border-radius: 99px; padding: 1px 7px; margin-left: 4px; white-space: nowrap; }
+  .suitnote { color: var(--muted); margin-top: 6px; }
   .sprec { font-size: 11px; font-weight: 700; color: #1f8a4c; background: color-mix(in srgb, #34c759 16%, transparent); border-radius: 99px; padding: 1px 7px; margin-left: 4px; }
   .speveryT { margin: 10px 0 0 26px; font-weight: 700; font-size: 13px; } .speveryT.off { opacity: .5; }
   .radios.spevery.off { opacity: .5; }
@@ -2109,7 +2111,7 @@ const I18N = {
     lockT: "DeskMemory is locked", lockPin: "Enter your PIN to unlock", lockPw: "Enter your password to unlock", unlock: "Unlock", lockWrong: "That's not it. {0} more tries, then a short wait.", lockWrong0: "Incorrect PIN.", lockWait: "Too many incorrect attempts. Try again in {0}.", lockSec: "{0} s", lockForgot: "Forgot your PIN?", lockHelloWait: "Complete verification in the Windows prompt…", lockHelloNo: "Windows Hello isn't set up. Add a PIN in Windows Settings > Accounts > Sign-in options.", lockHelloCancel: "Verification was cancelled.", lockHelloFail: "Windows verification failed.", fgOk: "Identity verified.", fgNew: "Set a new PIN or password", fgCancel: "Remove the PIN and turn off lock mode", fgOff: "The PIN was removed and lock mode is off. You can set them again in Settings.", lockRec: "Recording continues while locked.",
     alT: "App lock", alNote: "Needed to delete records and, with lock mode on, to open DeskMemory.", alNote2: "Locks the app interface only; files on this computer aren't encrypted by it.", alSet: "Set a PIN or password", alPin: "PIN", alPwKind: "Password", alNewPin: "New PIN (4–12 digits)", alNewPw: "New password (at least 6 characters)", alAgain: "Type it again", alMismatch: "The entries don't match.", alBadPin: "The PIN must be 4–12 digits and not all the same.", alBadPw: "The password must be at least 6 characters.", alOn: "On · {0}", alChange: "Change", alOff: "Turn off", alCur: "Current PIN or password",
     themeT: "Appearance", themeNote: "Light or dark. “Follow Windows” switches automatically with your system setting.", thSys: "Follow Windows", thLight: "Light", thDark: "Dark",
-    edSelTip: "Select words in the picture and copy them", edSelHint: "Drag across the words, then copy", vCopyTxt: "Copy text", pgxBusyGame: "Waiting until you leave full screen (a game or video)…", pgxBusyCall: "Waiting until your call ends…", cbGentle: "Waits while you play full screen or are on a call, and uses at most half your upload speed.", cePace: "Slows down by itself so you never feel it: on battery, while something is full screen (a game, a video) and while the computer is very busy. Backups and clean-up wait until your game or call is over.", pcT_battery: "On battery: screenshots slowed down", pcB_battery: "One every 10 seconds to save battery. Back to normal when you plug in.", pcT_battery_low: "Battery low: screenshots slowed down", pcB_battery_low: "One every 30 seconds until you plug in.", pcT_fullscreen: "Full screen: screenshots slowed down", pcB_fullscreen: "Something is full screen (a game or a video), so one every 15 seconds. Back to normal when you leave full screen.", pcT_busy: "Your computer is busy: screenshots slowed down", pcB_busy: "Other programs are using most of the CPU, so one every 30 seconds until it calms down.", pcT_paused: "Your computer is very busy: screenshots paused", pcB_paused: "Other programs are using almost all of the CPU. Screenshots carry on by themselves once it calms down.", pcT_slow: "Screenshots were slow: slowed down", pcB_slow: "Each screenshot was taking a while, so one every 20 seconds until it's quick again.", pcT_upload_game: "Cloud backup waited for your game", pcB_upload_game: "It paused while something was full screen and carries on by itself when you're done.", pcT_upload_call: "Cloud backup waited for your call", pcB_upload_call: "It paused during your call and carries on by itself when it ends.", pcRare: "(You'll see this at most once a week.)", pcGo: "Settings", pcCardT: "Smooth", pcOpen: "Customize…", pcAllRec: "Using the default settings.", pcCustom: "{0} customized.", pcIntro: "DeskMemory steps back by itself when it might make your computer feel slow. The defaults suit almost everyone; the two marked Recommended matter most.", pcReset: "Back to defaults", pcResetDone: "Back to the default settings.", pcDoneB: "Done", pcG_pace_busy: "When the computer is busy", pcN_pace_busy: "The CPU is the computer's brain. When other programs (a game, video editing) keep it nearly full, screenshots compete with them and things can stutter.", pcO_pace_busy_auto: "Slow down, and pause when very busy", pcS_pace_busy_auto: "Above 85%: one every 30 s. Above 95%: paused until it's back under 80%.", pcO_pace_busy_slow: "Only slow down, never pause", pcS_pace_busy_slow: "Keeps recording, a bit less often. May stutter now and then.", pcO_pace_busy_off: "Ignore it", pcS_pace_busy_off: "Not advised: the computer may feel slow while it's busy.", pcG_pace_fullscreen: "While something is full screen", pcN_pace_fullscreen: "Full screen usually means a game or a video.", pcO_pace_fullscreen_15: "One every 15 seconds", pcS_pace_fullscreen_15: "Still remembers what you watched or played, lightly.", pcO_pace_fullscreen_30: "One every 30 seconds", pcS_pace_fullscreen_30: "Even lighter.", pcO_pace_fullscreen_m1: "Pause", pcS_pace_fullscreen_m1: "Nothing while full screen; carries on when you leave it.", pcO_pace_fullscreen_0: "As usual", pcS_pace_fullscreen_0: "May cost a game some frames.", pcG_pace_battery: "On battery (laptops)", pcN_pace_battery: "Fewer screenshots, longer battery.", pcO_pace_battery_10: "One every 10 seconds", pcS_pace_battery_10: "Every 30 seconds below 20% battery.", pcO_pace_battery_30: "One every 30 seconds", pcS_pace_battery_30: "Saves the most battery.", pcO_pace_battery_0: "As usual", pcS_pace_battery_0: "Uses more battery.", pcG_wait_games: "Backups and clean-up during games and calls", pcN_wait_games: "Uploading and tidying up use the disk and the network.", pcO_wait_games_true: "Wait until you're done", pcS_wait_games_true: "Waits while something is full screen or the microphone is in use, and carries on right after.", pcO_wait_games_false: "Go ahead anyway", pcS_wait_games_false: "A game may stutter or a call break up while it runs.", pcG_upload_half: "Automatic upload speed", pcN_upload_half: "Only the automatic cloud backups; Upload now always goes at full speed.", pcO_upload_half_true: "At most half your speed", pcS_upload_half_true: "Web pages, games and calls stay quick while it uploads.", pcO_upload_half_false: "Full speed", pcS_upload_half_false: "Finishes sooner, but other things online may slow down meanwhile.", pcG_upkeep_battery_wait: "Clean-up and backups on low battery", pcN_upkeep_battery_wait: "They read and write a lot, which uses battery.", pcO_upkeep_battery_wait_true: "Wait for the charger below 50%", pcS_upkeep_battery_wait_true: "Runs once you plug in.", pcO_upkeep_battery_wait_false: "Go ahead anyway", pcS_upkeep_battery_wait_false: "Uses more battery.", pcG_ocr_auto: "Reading text in screenshots", pcN_ocr_auto: "Each language is a separate pass over every new screenshot.", pcO_ocr_auto_true: "Automatic: only languages on your screen", pcS_ocr_auto_true: "English always; Chinese when it shows up. Checks all of them now and then, so a new one is back at once.", pcO_ocr_auto_false: "English, Simplified and Traditional Chinese, every time", pcS_ocr_auto_false: "The most thorough, but each screenshot takes up to three times as long.", pcG_pace_notes: "Tell me when it slows down", pcN_pace_notes: "A note in the speaker icon that says why.", pcO_pace_notes_true: "Tell me (at most once a day)", pcS_pace_notes_true: "The same reason at most once a week.", pcO_pace_notes_false: "Don't tell me", pcS_pace_notes_false: "It still slows down; just quietly.", cbEveryL: "Upload changes", cbEv180: "Every 3 hours", cbEv60: "Every hour", cbEv30: "Every 30 min", cbEvSaved: "Cloud backup: {0}", cbSec: "{0} s", cbMin: "{0} min", cbEvNote: "Only when something changed. Each upload is about {0}, about {1} on a typical connection; recording and your work carry on.", cbEvNote0: "Only when something changed. Recording and your work carry on while it uploads.", cbEvNote30: "Uploading more often uses more data.", wkRdyT: "Your weekly report is ready", wkRdyBody: "{0} – {1} · see what you got done", wkRdyGo: "View report", wkRdyTag: "New", ntMute: "Don't remind me", ntT: "Notifications", ntNone: "No notifications.", ntNow: "just now", ntMin: "{0} min ago", ntHr: "{0} h ago", ntWn: "See what changed in this version.", ntUp: "A new version is available to install.",
+    edSelTip: "Select words in the picture and copy them", edSelHint: "Drag across the words, then copy", vCopyTxt: "Copy text", pgxBusyGame: "Waiting until you leave full screen (a game or video)…", pgxBusyCall: "Waiting until your call ends…", cbGentle: "Waits while you play full screen or are on a call, and uses at most half your upload speed.", cePace: "Slows down by itself so you never feel it: on battery, while something is full screen (a game, a video) and while the computer is very busy. Backups and clean-up wait until your game or call is over.", pcT_battery: "On battery: screenshots slowed down", pcB_battery: "One every 10 seconds to save battery. Back to normal when you plug in.", pcT_battery_low: "Battery low: screenshots slowed down", pcB_battery_low: "One every 30 seconds until you plug in.", pcT_fullscreen: "Full screen: screenshots slowed down", pcB_fullscreen: "Something is full screen (a game or a video), so one every 15 seconds. Back to normal when you leave full screen.", pcT_busy: "Your computer is busy: screenshots slowed down", pcB_busy: "Other programs are using most of the CPU, so one every 30 seconds until it calms down.", pcT_paused: "Your computer is very busy: screenshots paused", pcB_paused: "Other programs are using almost all of the CPU. Screenshots carry on by themselves once it calms down.", pcT_slow: "Screenshots were slow: slowed down", pcB_slow: "Each screenshot was taking a while, so one every 20 seconds until it's quick again.", pcT_upload_game: "Cloud backup waited for your game", pcB_upload_game: "It paused while something was full screen and carries on by itself when you're done.", pcT_upload_call: "Cloud backup waited for your call", pcB_upload_call: "It paused during your call and carries on by itself when it ends.", pcRare: "(You'll see this at most once a week.)", pcGo: "Settings", pcCardT: "Smooth", pcOpen: "Customize…", pcAllRec: "Using the default settings.", pcCustom: "{0} customized.", pcIntro: "DeskMemory steps back by itself when it might make your computer feel slow. The defaults suit almost everyone; the two marked Recommended matter most.", pcReset: "Back to defaults", pcResetDone: "Back to the default settings.", pcDoneB: "Done", pcG_pace_busy: "When the computer is busy", pcN_pace_busy: "The CPU is the computer's brain. When other programs (a game, video editing) keep it nearly full, screenshots compete with them and things can stutter.", pcO_pace_busy_auto: "Slow down, and pause when very busy", pcS_pace_busy_auto: "Above 85%: one every 30 s. Above 95%: paused until it's back under 80%.", pcO_pace_busy_slow: "Only slow down, never pause", pcS_pace_busy_slow: "Keeps recording, a bit less often. May stutter now and then.", pcO_pace_busy_off: "Ignore it", pcS_pace_busy_off: "Not advised: the computer may feel slow while it's busy.", pcG_pace_fullscreen: "While something is full screen", pcN_pace_fullscreen: "Full screen usually means a game or a video.", pcO_pace_fullscreen_15: "One every 15 seconds", pcS_pace_fullscreen_15: "Still remembers what you watched or played, lightly.", pcO_pace_fullscreen_30: "One every 30 seconds", pcS_pace_fullscreen_30: "Even lighter.", pcO_pace_fullscreen_m1: "Pause", pcS_pace_fullscreen_m1: "Nothing while full screen; carries on when you leave it.", pcO_pace_fullscreen_0: "As usual", pcS_pace_fullscreen_0: "May cost a game some frames.", pcG_pace_battery: "On battery (laptops)", pcN_pace_battery: "Fewer screenshots, longer battery.", pcO_pace_battery_10: "One every 10 seconds", pcS_pace_battery_10: "Every 30 seconds below 20% battery.", pcO_pace_battery_30: "One every 30 seconds", pcS_pace_battery_30: "Saves the most battery.", pcO_pace_battery_0: "As usual", pcS_pace_battery_0: "Uses more battery.", pcG_wait_games: "Backups and clean-up during games and calls", pcN_wait_games: "Uploading and tidying up use the disk and the network.", pcO_wait_games_true: "Wait until you're done", pcS_wait_games_true: "Waits while something is full screen or the microphone is in use, and carries on right after.", pcO_wait_games_false: "Go ahead anyway", pcS_wait_games_false: "A game may stutter or a call break up while it runs.", pcG_upload_half: "Automatic upload speed", pcN_upload_half: "Only the automatic cloud backups; Upload now always goes at full speed.", pcO_upload_half_true: "At most half your speed", pcS_upload_half_true: "Web pages, games and calls stay quick while it uploads.", pcO_upload_half_false: "Full speed", pcS_upload_half_false: "Finishes sooner, but other things online may slow down meanwhile.", pcG_upkeep_battery_wait: "Clean-up and backups on low battery", pcN_upkeep_battery_wait: "They read and write a lot, which uses battery.", pcO_upkeep_battery_wait_true: "Wait for the charger below 50%", pcS_upkeep_battery_wait_true: "Runs once you plug in.", pcO_upkeep_battery_wait_false: "Go ahead anyway", pcS_upkeep_battery_wait_false: "Uses more battery.", pcG_ocr_auto: "Reading text in screenshots", pcN_ocr_auto: "Each language is a separate pass over every new screenshot.", pcO_ocr_auto_true: "Automatic: only languages on your screen", pcS_ocr_auto_true: "English always; Chinese when it shows up. Checks all of them now and then, so a new one is back at once.", pcO_ocr_auto_false: "English, Simplified and Traditional Chinese, every time", pcS_ocr_auto_false: "The most thorough, but each screenshot takes up to three times as long.", pcG_pace_notes: "Tell me when it slows down", pcN_pace_notes: "A note in the speaker icon that says why.", pcO_pace_notes_true: "Tell me (at most once a day)", pcS_pace_notes_true: "The same reason at most once a week.", pcO_pace_notes_false: "Don't tell me", pcS_pace_notes_false: "It still slows down; just quietly.", jbK_auto_upload: "The automatic cloud backup", jbK_clean: "Clean-up", jbK_delete: "Deleting", jbK_upkeep: "The automatic clean-up", jbK_backup: "A backup", jbK_pack: "Packing the cloud backup", jbK_update: "The update", pgxWait: "Waiting for another task to finish first…", cbE_disk_full: "This computer's disk doesn't have enough free space. Free up some space (Settings > Storage) and try again.", updWaitJob: "Downloaded. It installs by itself as soon as {0} is done.", updDisk: "Not enough free disk space to download the update. Free up some space and try again.", ntTdT_auto: "Only {0} free: clean-up now runs daily", ntTdB_auto: "So the disk doesn't fill up, automatic clean-up now runs every day. It goes back to how it was once there's more space.", ntTdGo_auto: "See storage", ntTdT_ask: "Only {0} free on this disk", ntTdB_ask: "Cleaning up every day is recommended so the disk doesn't fill up. You chose how often yourself, so it wasn't changed.", ntTdGo_ask: "Clean up daily", ntTdT_off: "Only {0} free on this disk", ntTdB_off: "Automatic clean-up is off. Turning it on, daily, keeps the disk from filling up (text is always kept).", ntTdGo_off: "Turn on, daily", ntTdDone: "Automatic clean-up: every day", dfuT: "The disk is almost full: screenshots paused", dfuB: "Only {0} left, which Windows needs. Screenshots carry on by themselves once there's space again. Clean up in Settings > Storage.", suitTag: "Suits your PC", suit_ram: "Your computer has {0} of memory.", suit_cores: "Your computer has {0} processor cores.", suit_free: "Only {0} free on this disk.", suit_up: "Your upload speed is about {0}.", suitPick: "Suggested: {0}.", spAutoDaily: "Changed to daily because the disk is low on space. It goes back once there's more room; pick another one to keep yours.", cbEveryL: "Upload changes", cbEv180: "Every 3 hours", cbEv60: "Every hour", cbEv30: "Every 30 min", cbEvSaved: "Cloud backup: {0}", cbSec: "{0} s", cbMin: "{0} min", cbEvNote: "Only when something changed. Each upload is about {0}, about {1} on a typical connection; recording and your work carry on.", cbEvNote0: "Only when something changed. Recording and your work carry on while it uploads.", cbEvNote30: "Uploading more often uses more data.", wkRdyT: "Your weekly report is ready", wkRdyBody: "{0} – {1} · see what you got done", wkRdyGo: "View report", wkRdyTag: "New", ntMute: "Don't remind me", ntT: "Notifications", ntNone: "No notifications.", ntNow: "just now", ntMin: "{0} min ago", ntHr: "{0} h ago", ntWn: "See what changed in this version.", ntUp: "A new version is available to install.",
     siT: "Sign in to protect your memories", siBody1: "Your memory is only on this computer.", siBody2: "Sign in to back it up to your Google Drive.", siBody3: "Signing in only uses your email. Your records aren't uploaded.", siGo: "Sign in",
     gwOpening: "Opening your browser…", gwOpeningP: "Google sign-in opens in a new browser tab.", gwBrowser: "Sign in in your browser", gwBrowserP: "Choose your Google account in your browser. This continues by itself.", gwHint: "Don't see the page? It may be behind this window.", gwDone: "Signed in", gwDoneP: "Getting ready…",
     ncH: "Welcome", ncT: "Hi! I'm still getting to know you", ncBody: "Nothing here yet. Use your computer for about 10 minutes and check back.", ncProg: "{0} screens remembered so far · about {1} min to go", ncTip: "Search works now: type any text you just saw on your screen.", ncTry: "Try it",
@@ -2190,7 +2192,7 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     lockT: "DeskMemory 已锁定", lockPin: "请输入 PIN 解锁", lockPw: "请输入密码解锁", unlock: "解锁", lockWrong: "不对。再错 {0} 次就要等一会儿。", lockWrong0: "PIN 不正确。", lockWait: "错误次数过多，请在 {0}后重试。", lockSec: "{0} 秒", lockForgot: "忘记 PIN？", lockHelloWait: "请在 Windows 弹出的窗口中完成验证…", lockHelloNo: "未启用 Windows Hello。请在 Windows 设置 > 账户 > 登录选项中添加 PIN。", lockHelloCancel: "验证已取消。", lockHelloFail: "Windows 验证未通过。", fgOk: "身份已验证。", fgNew: "设置新的 PIN 或密码", fgCancel: "删除 PIN 并关闭锁定模式", fgOff: "PIN 已删除，锁定模式已关闭。可在设置中重新设置。", lockRec: "锁定期间仍会正常记录。",
     alT: "应用锁", alNote: "删除记录时需要；开启锁定模式后，打开 DeskMemory 也需要。", alNote2: "仅锁定软件界面，不会加密本机文件。", alSet: "设置 PIN 或密码", alPin: "PIN", alPwKind: "密码", alNewPin: "新 PIN（4–12 位数字）", alNewPw: "新密码（至少 6 个字符）", alAgain: "再输入一次", alMismatch: "两次输入不一致。", alBadPin: "PIN 须为 4–12 位数字，且不能全部相同。", alBadPw: "密码至少需要 6 个字符。", alOn: "已开启 · {0}", alChange: "更改", alOff: "关闭", alCur: "当前 PIN 或密码",
     themeT: "外观", themeNote: "浅色或深色。选择「跟随 Windows」时会随系统设置自动切换。", thSys: "跟随 Windows", thLight: "浅色", thDark: "深色",
-    edSelTip: "在图片上选中文字并复制", edSelHint: "拖动选中文字，再点复制", vCopyTxt: "复制文字", pgxBusyGame: "等你退出全屏（游戏或视频）后再继续…", pgxBusyCall: "等你通话结束后再继续…", cbGentle: "全屏玩游戏或通话时自动暂停，上传最多只用一半网速。", cePace: "会自动放慢，不让你觉得卡：用电池、全屏玩游戏或看视频、电脑很忙的时候都会放慢或暂停截图；备份和清理也会等你玩完游戏或通话结束再做。", pcT_battery: "用电池中：截图已放慢", pcB_battery: "为了省电，改为每 10 秒一张。插上电源后自动恢复。", pcT_battery_low: "电量低：截图已放慢", pcB_battery_low: "改为每 30 秒一张，插上电源后恢复。", pcT_fullscreen: "全屏中：截图已放慢", pcB_fullscreen: "检测到全屏程序（游戏或视频），改为每 15 秒一张。退出全屏后自动恢复。", pcT_busy: "电脑较忙：截图已放慢", pcB_busy: "其他程序占用了大部分 CPU，改为每 30 秒一张，空闲后自动恢复。", pcT_paused: "电脑很忙：截图已暂停", pcB_paused: "其他程序几乎占满了 CPU。降下来后会自动继续截图。", pcT_slow: "截图较慢：已自动放慢", pcB_slow: "每张截图花的时间较长，改为每 20 秒一张，变快后自动恢复。", pcT_upload_game: "云备份等你玩完再传", pcB_upload_game: "检测到全屏程序，上传先暂停，你结束后会自动继续。", pcT_upload_call: "云备份等你通话结束再传", pcB_upload_call: "通话期间上传先暂停，结束后会自动继续。", pcRare: "（这类提醒每周最多一次）", pcGo: "查看设置", pcCardT: "流畅优先", pcOpen: "自定义…", pcAllRec: "目前全部是默认设置。", pcCustom: "已自定义 {0} 项。", pcIntro: "DeskMemory 会在可能让电脑变卡的时候自动让路。默认设置适合绝大多数人，标了「推荐」的两项最好别改。", pcReset: "恢复默认设置", pcResetDone: "已恢复默认设置。", pcDoneB: "完成", pcG_pace_busy: "电脑很忙的时候", pcN_pace_busy: "CPU 就是电脑的“大脑”。别的程序（比如游戏、剪视频）把它用得很满时，截图会和它们抢，电脑可能会卡。", pcO_pace_busy_auto: "先放慢，特别忙时暂停", pcS_pace_busy_auto: "占用超过 85% 时每 30 秒一张；超过 95% 暂停，降到 80% 以下自动恢复。", pcO_pace_busy_slow: "只放慢，不暂停", pcS_pace_busy_slow: "一直记录，只是慢一点。偶尔可能卡一下。", pcO_pace_busy_off: "不管，照常截图", pcS_pace_busy_off: "不建议：电脑忙的时候可能明显变卡。", pcG_pace_fullscreen: "全屏的时候", pcN_pace_fullscreen: "全屏通常是在玩游戏或看视频。", pcO_pace_fullscreen_15: "每 15 秒一张", pcS_pace_fullscreen_15: "还能记住你看了什么、玩了什么，又很轻。", pcO_pace_fullscreen_30: "每 30 秒一张", pcS_pace_fullscreen_30: "更轻。", pcO_pace_fullscreen_m1: "暂停", pcS_pace_fullscreen_m1: "全屏时不记录，退出全屏后继续。", pcO_pace_fullscreen_0: "照常截图", pcS_pace_fullscreen_0: "玩游戏时可能会掉帧。", pcG_pace_battery: "用电池的时候（笔记本）", pcN_pace_battery: "截图少一点，电池用得久一点。", pcO_pace_battery_10: "每 10 秒一张", pcS_pace_battery_10: "电量低于 20% 时每 30 秒一张。", pcO_pace_battery_30: "每 30 秒一张", pcS_pace_battery_30: "最省电。", pcO_pace_battery_0: "照常截图", pcS_pace_battery_0: "更耗电。", pcG_wait_games: "玩游戏、通话时的备份和清理", pcN_wait_games: "上传和清理会用到硬盘和网络。", pcO_wait_games_true: "等你结束再做", pcS_wait_games_true: "检测到全屏或麦克风在用时先等，结束后马上继续。", pcO_wait_games_false: "照常进行", pcS_wait_games_false: "进行时游戏可能会卡，通话可能会断断续续。", pcG_upload_half: "自动上传的网速", pcN_upload_half: "只影响自动的云备份；点“立即上传”永远是全速。", pcO_upload_half_true: "最多用一半网速", pcS_upload_half_true: "上传时网页、游戏、通话照样流畅。", pcO_upload_half_false: "全速", pcS_upload_half_false: "传得更快，但这段时间别的上网可能变慢。", pcG_upkeep_battery_wait: "电量低时的清理和备份", pcN_upkeep_battery_wait: "清理和备份会大量读写硬盘，比较耗电。", pcO_upkeep_battery_wait_true: "电量低于 50% 时等插电再做", pcS_upkeep_battery_wait_true: "插上电源后自动进行。", pcO_upkeep_battery_wait_false: "照常进行", pcS_upkeep_battery_wait_false: "更耗电。", pcG_ocr_auto: "识别截图里的文字", pcN_ocr_auto: "每多识别一种语言，每张新截图就要多过一遍。", pcO_ocr_auto_true: "自动：只识别屏幕上出现的语言", pcS_ocr_auto_true: "英文一直识别，出现中文时识别中文。会时不时全部检查一遍，新出现的语言马上恢复。", pcO_ocr_auto_false: "每次都识别英文、简体和繁体", pcS_ocr_auto_false: "最全，但每张截图最多要花三倍时间。", pcG_pace_notes: "放慢时告诉我", pcN_pace_notes: "在小喇叭里说一声原因。", pcO_pace_notes_true: "告诉我（每天最多一次）", pcS_pace_notes_true: "同一个原因每周最多一次。", pcO_pace_notes_false: "不用告诉我", pcS_pace_notes_false: "照样会放慢，只是不提醒。", cbEveryL: "自动上传频率", cbEv180: "每 3 小时", cbEv60: "每 1 小时", cbEv30: "每 30 分钟", cbEvSaved: "云备份：{0}", cbSec: "{0} 秒", cbMin: "{0} 分钟", cbEvNote: "有变化时才上传。每次约 {0}，一般网速约 {1}；上传时录屏和使用电脑不受影响。", cbEvNote0: "有变化时才上传。上传时录屏和使用电脑不受影响。", cbEvNote30: "上传更频繁，会多用一些网络流量。", wkRdyT: "本周周报已就绪", wkRdyBody: "{0} – {1} · 看看这周都做了什么", wkRdyGo: "查看周报", wkRdyTag: "新", ntMute: "不再提醒", ntT: "通知", ntNone: "暂无通知。", ntNow: "刚刚", ntMin: "{0} 分钟前", ntHr: "{0} 小时前", ntWn: "查看此版本的更新内容。", ntUp: "有新版本可以安装。",
+    edSelTip: "在图片上选中文字并复制", edSelHint: "拖动选中文字，再点复制", vCopyTxt: "复制文字", pgxBusyGame: "等你退出全屏（游戏或视频）后再继续…", pgxBusyCall: "等你通话结束后再继续…", cbGentle: "全屏玩游戏或通话时自动暂停，上传最多只用一半网速。", cePace: "会自动放慢，不让你觉得卡：用电池、全屏玩游戏或看视频、电脑很忙的时候都会放慢或暂停截图；备份和清理也会等你玩完游戏或通话结束再做。", pcT_battery: "用电池中：截图已放慢", pcB_battery: "为了省电，改为每 10 秒一张。插上电源后自动恢复。", pcT_battery_low: "电量低：截图已放慢", pcB_battery_low: "改为每 30 秒一张，插上电源后恢复。", pcT_fullscreen: "全屏中：截图已放慢", pcB_fullscreen: "检测到全屏程序（游戏或视频），改为每 15 秒一张。退出全屏后自动恢复。", pcT_busy: "电脑较忙：截图已放慢", pcB_busy: "其他程序占用了大部分 CPU，改为每 30 秒一张，空闲后自动恢复。", pcT_paused: "电脑很忙：截图已暂停", pcB_paused: "其他程序几乎占满了 CPU。降下来后会自动继续截图。", pcT_slow: "截图较慢：已自动放慢", pcB_slow: "每张截图花的时间较长，改为每 20 秒一张，变快后自动恢复。", pcT_upload_game: "云备份等你玩完再传", pcB_upload_game: "检测到全屏程序，上传先暂停，你结束后会自动继续。", pcT_upload_call: "云备份等你通话结束再传", pcB_upload_call: "通话期间上传先暂停，结束后会自动继续。", pcRare: "（这类提醒每周最多一次）", pcGo: "查看设置", pcCardT: "流畅优先", pcOpen: "自定义…", pcAllRec: "目前全部是默认设置。", pcCustom: "已自定义 {0} 项。", pcIntro: "DeskMemory 会在可能让电脑变卡的时候自动让路。默认设置适合绝大多数人，标了「推荐」的两项最好别改。", pcReset: "恢复默认设置", pcResetDone: "已恢复默认设置。", pcDoneB: "完成", pcG_pace_busy: "电脑很忙的时候", pcN_pace_busy: "CPU 就是电脑的“大脑”。别的程序（比如游戏、剪视频）把它用得很满时，截图会和它们抢，电脑可能会卡。", pcO_pace_busy_auto: "先放慢，特别忙时暂停", pcS_pace_busy_auto: "占用超过 85% 时每 30 秒一张；超过 95% 暂停，降到 80% 以下自动恢复。", pcO_pace_busy_slow: "只放慢，不暂停", pcS_pace_busy_slow: "一直记录，只是慢一点。偶尔可能卡一下。", pcO_pace_busy_off: "不管，照常截图", pcS_pace_busy_off: "不建议：电脑忙的时候可能明显变卡。", pcG_pace_fullscreen: "全屏的时候", pcN_pace_fullscreen: "全屏通常是在玩游戏或看视频。", pcO_pace_fullscreen_15: "每 15 秒一张", pcS_pace_fullscreen_15: "还能记住你看了什么、玩了什么，又很轻。", pcO_pace_fullscreen_30: "每 30 秒一张", pcS_pace_fullscreen_30: "更轻。", pcO_pace_fullscreen_m1: "暂停", pcS_pace_fullscreen_m1: "全屏时不记录，退出全屏后继续。", pcO_pace_fullscreen_0: "照常截图", pcS_pace_fullscreen_0: "玩游戏时可能会掉帧。", pcG_pace_battery: "用电池的时候（笔记本）", pcN_pace_battery: "截图少一点，电池用得久一点。", pcO_pace_battery_10: "每 10 秒一张", pcS_pace_battery_10: "电量低于 20% 时每 30 秒一张。", pcO_pace_battery_30: "每 30 秒一张", pcS_pace_battery_30: "最省电。", pcO_pace_battery_0: "照常截图", pcS_pace_battery_0: "更耗电。", pcG_wait_games: "玩游戏、通话时的备份和清理", pcN_wait_games: "上传和清理会用到硬盘和网络。", pcO_wait_games_true: "等你结束再做", pcS_wait_games_true: "检测到全屏或麦克风在用时先等，结束后马上继续。", pcO_wait_games_false: "照常进行", pcS_wait_games_false: "进行时游戏可能会卡，通话可能会断断续续。", pcG_upload_half: "自动上传的网速", pcN_upload_half: "只影响自动的云备份；点“立即上传”永远是全速。", pcO_upload_half_true: "最多用一半网速", pcS_upload_half_true: "上传时网页、游戏、通话照样流畅。", pcO_upload_half_false: "全速", pcS_upload_half_false: "传得更快，但这段时间别的上网可能变慢。", pcG_upkeep_battery_wait: "电量低时的清理和备份", pcN_upkeep_battery_wait: "清理和备份会大量读写硬盘，比较耗电。", pcO_upkeep_battery_wait_true: "电量低于 50% 时等插电再做", pcS_upkeep_battery_wait_true: "插上电源后自动进行。", pcO_upkeep_battery_wait_false: "照常进行", pcS_upkeep_battery_wait_false: "更耗电。", pcG_ocr_auto: "识别截图里的文字", pcN_ocr_auto: "每多识别一种语言，每张新截图就要多过一遍。", pcO_ocr_auto_true: "自动：只识别屏幕上出现的语言", pcS_ocr_auto_true: "英文一直识别，出现中文时识别中文。会时不时全部检查一遍，新出现的语言马上恢复。", pcO_ocr_auto_false: "每次都识别英文、简体和繁体", pcS_ocr_auto_false: "最全，但每张截图最多要花三倍时间。", pcG_pace_notes: "放慢时告诉我", pcN_pace_notes: "在小喇叭里说一声原因。", pcO_pace_notes_true: "告诉我（每天最多一次）", pcS_pace_notes_true: "同一个原因每周最多一次。", pcO_pace_notes_false: "不用告诉我", pcS_pace_notes_false: "照样会放慢，只是不提醒。", jbK_auto_upload: "自动云备份", jbK_clean: "清理", jbK_delete: "删除", jbK_upkeep: "自动清理", jbK_backup: "备份", jbK_pack: "打包云备份", jbK_update: "更新", pgxWait: "等另一个任务完成后再开始…", cbE_disk_full: "这台电脑的硬盘空间不够了。请先清理一些空间（设置 › 存储空间）再试。", updWaitJob: "已下载。等「{0}」完成后会自动安装。", updDisk: "硬盘空间不够，无法下载更新。请先清理一些空间再试。", ntTdT_auto: "硬盘只剩 {0}，已改为每天自动清理", ntTdB_auto: "为了不把硬盘塞满，自动清理改成了每天一次。空间多了会自动改回原来的设置。", ntTdGo_auto: "查看存储空间", ntTdT_ask: "这块硬盘只剩 {0}", ntTdB_ask: "推荐改为每天自动清理，免得硬盘被塞满。因为频率是你自己选的，所以没有自动改。", ntTdGo_ask: "改为每天清理", ntTdT_off: "这块硬盘只剩 {0}", ntTdB_off: "自动清理目前是关闭的。打开并每天清理一次，可以防止硬盘被塞满（文字始终保留）。", ntTdGo_off: "打开，每天清理", ntTdDone: "自动清理：每天", dfuT: "硬盘快满了，已暂停截图", dfuB: "只剩 {0}，要留给 Windows 用。腾出空间后会自动继续截图。可以在 设置 › 存储空间 里清理。", suitTag: "适合你的电脑", suit_ram: "你的电脑内存是 {0}。", suit_cores: "你的电脑只有 {0} 个处理器核心。", suit_free: "这块硬盘只剩 {0}。", suit_up: "你的上传速度大约 {0}。", suitPick: "建议选「{0}」。", spAutoDaily: "因为硬盘空间不足，已自动改为每天清理；空间多了会自动改回去。想用自己的设置，直接选另一个即可。", cbEveryL: "自动上传频率", cbEv180: "每 3 小时", cbEv60: "每 1 小时", cbEv30: "每 30 分钟", cbEvSaved: "云备份：{0}", cbSec: "{0} 秒", cbMin: "{0} 分钟", cbEvNote: "有变化时才上传。每次约 {0}，一般网速约 {1}；上传时录屏和使用电脑不受影响。", cbEvNote0: "有变化时才上传。上传时录屏和使用电脑不受影响。", cbEvNote30: "上传更频繁，会多用一些网络流量。", wkRdyT: "本周周报已就绪", wkRdyBody: "{0} – {1} · 看看这周都做了什么", wkRdyGo: "查看周报", wkRdyTag: "新", ntMute: "不再提醒", ntT: "通知", ntNone: "暂无通知。", ntNow: "刚刚", ntMin: "{0} 分钟前", ntHr: "{0} 小时前", ntWn: "查看此版本的更新内容。", ntUp: "有新版本可以安装。",
     siT: "建议登录，为你的记忆增加一份保障", siBody1: "记忆目前只在本机。", siBody2: "登录后可备份到你的 Google Drive。", siBody3: "登录仅使用邮箱，不会上传你的记录。", siGo: "登录",
     gwOpening: "正在打开浏览器…", gwOpeningP: "Google 登录会在浏览器的新标签页里打开。", gwBrowser: "请在浏览器里登录", gwBrowserP: "在浏览器里选择 Google 账号，完成后会自动继续。", gwHint: "没看到网页？它可能在此窗口后面。", gwDone: "登录成功", gwDoneP: "正在准备…",
     ncH: "欢迎", ncT: "你好！我还在认识你", ncBody: "还没有内容。正常用电脑约 10 分钟后再来看。", ncProg: "已经记下 {0} 屏 · 大约还要 {1} 分钟", ncTip: "搜索功能现在即可使用：输入你刚在屏幕上看到的任何文字。", ncTry: "试一试",
@@ -2271,7 +2273,7 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     lockT: "DeskMemory 已鎖定", lockPin: "請輸入 PIN 解鎖", lockPw: "請輸入密碼解鎖", unlock: "解鎖", lockWrong: "不對。再錯 {0} 次就要等一下。", lockWrong0: "PIN 不正確。", lockWait: "錯誤次數過多，請在 {0}後重試。", lockSec: "{0} 秒", lockForgot: "忘記 PIN？", lockHelloWait: "請在 Windows 跳出的視窗中完成驗證…", lockHelloNo: "未啟用 Windows Hello。請在 Windows 設定 > 帳戶 > 登入選項中新增 PIN。", lockHelloCancel: "驗證已取消。", lockHelloFail: "Windows 驗證未通過。", fgOk: "身分已驗證。", fgNew: "設定新的 PIN 或密碼", fgCancel: "刪除 PIN 並關閉鎖定模式", fgOff: "PIN 已刪除，鎖定模式已關閉。可在設定中重新設定。", lockRec: "鎖定期間仍會正常記錄。",
     alT: "應用鎖", alNote: "刪除記錄時需要；開啟鎖定模式後，開啟 DeskMemory 也需要。", alNote2: "僅鎖定軟體介面，不會加密本機檔案。", alSet: "設定 PIN 或密碼", alPin: "PIN", alPwKind: "密碼", alNewPin: "新 PIN（4–12 位數字）", alNewPw: "新密碼（至少 6 個字元）", alAgain: "再輸入一次", alMismatch: "兩次輸入不一致。", alBadPin: "PIN 須為 4–12 位數字，且不能全部相同。", alBadPw: "密碼至少需要 6 個字元。", alOn: "已開啟 · {0}", alChange: "更改", alOff: "關閉", alCur: "目前 PIN 或密碼",
     themeT: "外觀", themeNote: "淺色或深色。選擇「跟隨 Windows」時會隨系統設定自動切換。", thSys: "跟隨 Windows", thLight: "淺色", thDark: "深色",
-    edSelTip: "在圖片上選取文字並複製", edSelHint: "拖曳選取文字，再點複製", vCopyTxt: "複製文字", pgxBusyGame: "等你退出全螢幕（遊戲或影片）後再繼續…", pgxBusyCall: "等你通話結束後再繼續…", cbGentle: "全螢幕玩遊戲或通話時自動暫停，上傳最多只用一半網速。", cePace: "會自動放慢，不讓你覺得卡：用電池、全螢幕玩遊戲或看影片、電腦很忙的時候都會放慢或暫停截圖；備份和清理也會等你玩完遊戲或通話結束再做。", pcT_battery: "使用電池中：截圖已放慢", pcB_battery: "為了省電，改為每 10 秒一張。插上電源後自動恢復。", pcT_battery_low: "電量低：截圖已放慢", pcB_battery_low: "改為每 30 秒一張，插上電源後恢復。", pcT_fullscreen: "全螢幕中：截圖已放慢", pcB_fullscreen: "偵測到全螢幕程式（遊戲或影片），改為每 15 秒一張。退出全螢幕後自動恢復。", pcT_busy: "電腦較忙：截圖已放慢", pcB_busy: "其他程式佔用了大部分 CPU，改為每 30 秒一張，空閒後自動恢復。", pcT_paused: "電腦很忙：截圖已暫停", pcB_paused: "其他程式幾乎佔滿了 CPU。降下來後會自動繼續截圖。", pcT_slow: "截圖較慢：已自動放慢", pcB_slow: "每張截圖花的時間較長，改為每 20 秒一張，變快後自動恢復。", pcT_upload_game: "雲端備份等你玩完再傳", pcB_upload_game: "偵測到全螢幕程式，上傳先暫停，你結束後會自動繼續。", pcT_upload_call: "雲端備份等你通話結束再傳", pcB_upload_call: "通話期間上傳先暫停，結束後會自動繼續。", pcRare: "（這類提醒每週最多一次）", pcGo: "查看設定", pcCardT: "流暢優先", pcOpen: "自定義…", pcAllRec: "目前全部是預設設定。", pcCustom: "已自定義 {0} 項。", pcIntro: "DeskMemory 會在可能讓電腦變卡的時候自動讓路。預設設定適合絕大多數人，標了「推薦」的兩項最好別改。", pcReset: "恢復預設設定", pcResetDone: "已恢復預設設定。", pcDoneB: "完成", pcG_pace_busy: "電腦很忙的時候", pcN_pace_busy: "CPU 就是電腦的「大腦」。別的程式（比如遊戲、剪影片）把它用得很滿時，截圖會和它們搶，電腦可能會卡。", pcO_pace_busy_auto: "先放慢，特別忙時暫停", pcS_pace_busy_auto: "佔用超過 85% 時每 30 秒一張；超過 95% 暫停，降到 80% 以下自動恢復。", pcO_pace_busy_slow: "只放慢，不暫停", pcS_pace_busy_slow: "一直記錄，只是慢一點。偶爾可能卡一下。", pcO_pace_busy_off: "不管，照常截圖", pcS_pace_busy_off: "不建議：電腦忙的時候可能明顯變卡。", pcG_pace_fullscreen: "全螢幕的時候", pcN_pace_fullscreen: "全螢幕通常是在玩遊戲或看影片。", pcO_pace_fullscreen_15: "每 15 秒一張", pcS_pace_fullscreen_15: "還能記住你看了什麼、玩了什麼，又很輕。", pcO_pace_fullscreen_30: "每 30 秒一張", pcS_pace_fullscreen_30: "更輕。", pcO_pace_fullscreen_m1: "暫停", pcS_pace_fullscreen_m1: "全螢幕時不記錄，退出全螢幕後繼續。", pcO_pace_fullscreen_0: "照常截圖", pcS_pace_fullscreen_0: "玩遊戲時可能會掉幀。", pcG_pace_battery: "用電池的時候（筆記本）", pcN_pace_battery: "截圖少一點，電池用得久一點。", pcO_pace_battery_10: "每 10 秒一張", pcS_pace_battery_10: "電量低於 20% 時每 30 秒一張。", pcO_pace_battery_30: "每 30 秒一張", pcS_pace_battery_30: "最省電。", pcO_pace_battery_0: "照常截圖", pcS_pace_battery_0: "更耗電。", pcG_wait_games: "玩遊戲、通話時的備份和清理", pcN_wait_games: "上傳和清理會用到硬碟和網路。", pcO_wait_games_true: "等你結束再做", pcS_wait_games_true: "檢測到全螢幕或麥克風在用時先等，結束後馬上繼續。", pcO_wait_games_false: "照常進行", pcS_wait_games_false: "進行時遊戲可能會卡，通話可能會斷斷續續。", pcG_upload_half: "自動上傳的網速", pcN_upload_half: "隻影響自動的雲備份；點「立即上傳」永遠是全速。", pcO_upload_half_true: "最多用一半網速", pcS_upload_half_true: "上傳時網頁、遊戲、通話照樣流暢。", pcO_upload_half_false: "全速", pcS_upload_half_false: "傳得更快，但這段時間別的上網可能變慢。", pcG_upkeep_battery_wait: "電量低時的清理和備份", pcN_upkeep_battery_wait: "清理和備份會大量讀寫硬碟，比較耗電。", pcO_upkeep_battery_wait_true: "電量低於 50% 時等插電再做", pcS_upkeep_battery_wait_true: "插上電源後自動進行。", pcO_upkeep_battery_wait_false: "照常進行", pcS_upkeep_battery_wait_false: "更耗電。", pcG_ocr_auto: "識別截圖裡的文字", pcN_ocr_auto: "每多識別一種語言，每張新截圖就要多過一遍。", pcO_ocr_auto_true: "自動：只識別螢幕上出現的語言", pcS_ocr_auto_true: "英文一直識別，出現中文時識別中文。會時不時全部檢查一遍，新出現的語言馬上恢復。", pcO_ocr_auto_false: "每次都識別英文、簡體和繁體", pcS_ocr_auto_false: "最全，但每張截圖最多要花三倍時間。", pcG_pace_notes: "放慢時告訴我", pcN_pace_notes: "在小喇叭裡說一聲原因。", pcO_pace_notes_true: "告訴我（每天最多一次）", pcS_pace_notes_true: "同一個原因每週最多一次。", pcO_pace_notes_false: "不用告訴我", pcS_pace_notes_false: "照樣會放慢，只是不提醒。", cbEveryL: "自動上傳頻率", cbEv180: "每 3 小時", cbEv60: "每 1 小時", cbEv30: "每 30 分鐘", cbEvSaved: "雲端備份：{0}", cbSec: "{0} 秒", cbMin: "{0} 分鐘", cbEvNote: "有變化時才上傳。每次約 {0}，一般網速約 {1}；上傳時錄製和使用電腦不受影響。", cbEvNote0: "有變化時才上傳。上傳時錄製和使用電腦不受影響。", cbEvNote30: "上傳更頻繁，會多用一些網路流量。", wkRdyT: "本週週報已就緒", wkRdyBody: "{0} – {1} · 看看這週都做了什麼", wkRdyGo: "查看週報", wkRdyTag: "新", ntMute: "不再提醒", ntT: "通知", ntNone: "暫無通知。", ntNow: "剛剛", ntMin: "{0} 分鐘前", ntHr: "{0} 小時前", ntWn: "檢視此版本的更新內容。", ntUp: "有新版本可以安裝。",
+    edSelTip: "在圖片上選取文字並複製", edSelHint: "拖曳選取文字，再點複製", vCopyTxt: "複製文字", pgxBusyGame: "等你退出全螢幕（遊戲或影片）後再繼續…", pgxBusyCall: "等你通話結束後再繼續…", cbGentle: "全螢幕玩遊戲或通話時自動暫停，上傳最多只用一半網速。", cePace: "會自動放慢，不讓你覺得卡：用電池、全螢幕玩遊戲或看影片、電腦很忙的時候都會放慢或暫停截圖；備份和清理也會等你玩完遊戲或通話結束再做。", pcT_battery: "使用電池中：截圖已放慢", pcB_battery: "為了省電，改為每 10 秒一張。插上電源後自動恢復。", pcT_battery_low: "電量低：截圖已放慢", pcB_battery_low: "改為每 30 秒一張，插上電源後恢復。", pcT_fullscreen: "全螢幕中：截圖已放慢", pcB_fullscreen: "偵測到全螢幕程式（遊戲或影片），改為每 15 秒一張。退出全螢幕後自動恢復。", pcT_busy: "電腦較忙：截圖已放慢", pcB_busy: "其他程式佔用了大部分 CPU，改為每 30 秒一張，空閒後自動恢復。", pcT_paused: "電腦很忙：截圖已暫停", pcB_paused: "其他程式幾乎佔滿了 CPU。降下來後會自動繼續截圖。", pcT_slow: "截圖較慢：已自動放慢", pcB_slow: "每張截圖花的時間較長，改為每 20 秒一張，變快後自動恢復。", pcT_upload_game: "雲端備份等你玩完再傳", pcB_upload_game: "偵測到全螢幕程式，上傳先暫停，你結束後會自動繼續。", pcT_upload_call: "雲端備份等你通話結束再傳", pcB_upload_call: "通話期間上傳先暫停，結束後會自動繼續。", pcRare: "（這類提醒每週最多一次）", pcGo: "查看設定", pcCardT: "流暢優先", pcOpen: "自定義…", pcAllRec: "目前全部是預設設定。", pcCustom: "已自定義 {0} 項。", pcIntro: "DeskMemory 會在可能讓電腦變卡的時候自動讓路。預設設定適合絕大多數人，標了「推薦」的兩項最好別改。", pcReset: "恢復預設設定", pcResetDone: "已恢復預設設定。", pcDoneB: "完成", pcG_pace_busy: "電腦很忙的時候", pcN_pace_busy: "CPU 就是電腦的「大腦」。別的程式（比如遊戲、剪影片）把它用得很滿時，截圖會和它們搶，電腦可能會卡。", pcO_pace_busy_auto: "先放慢，特別忙時暫停", pcS_pace_busy_auto: "佔用超過 85% 時每 30 秒一張；超過 95% 暫停，降到 80% 以下自動恢復。", pcO_pace_busy_slow: "只放慢，不暫停", pcS_pace_busy_slow: "一直記錄，只是慢一點。偶爾可能卡一下。", pcO_pace_busy_off: "不管，照常截圖", pcS_pace_busy_off: "不建議：電腦忙的時候可能明顯變卡。", pcG_pace_fullscreen: "全螢幕的時候", pcN_pace_fullscreen: "全螢幕通常是在玩遊戲或看影片。", pcO_pace_fullscreen_15: "每 15 秒一張", pcS_pace_fullscreen_15: "還能記住你看了什麼、玩了什麼，又很輕。", pcO_pace_fullscreen_30: "每 30 秒一張", pcS_pace_fullscreen_30: "更輕。", pcO_pace_fullscreen_m1: "暫停", pcS_pace_fullscreen_m1: "全螢幕時不記錄，退出全螢幕後繼續。", pcO_pace_fullscreen_0: "照常截圖", pcS_pace_fullscreen_0: "玩遊戲時可能會掉幀。", pcG_pace_battery: "用電池的時候（筆記本）", pcN_pace_battery: "截圖少一點，電池用得久一點。", pcO_pace_battery_10: "每 10 秒一張", pcS_pace_battery_10: "電量低於 20% 時每 30 秒一張。", pcO_pace_battery_30: "每 30 秒一張", pcS_pace_battery_30: "最省電。", pcO_pace_battery_0: "照常截圖", pcS_pace_battery_0: "更耗電。", pcG_wait_games: "玩遊戲、通話時的備份和清理", pcN_wait_games: "上傳和清理會用到硬碟和網路。", pcO_wait_games_true: "等你結束再做", pcS_wait_games_true: "檢測到全螢幕或麥克風在用時先等，結束後馬上繼續。", pcO_wait_games_false: "照常進行", pcS_wait_games_false: "進行時遊戲可能會卡，通話可能會斷斷續續。", pcG_upload_half: "自動上傳的網速", pcN_upload_half: "隻影響自動的雲備份；點「立即上傳」永遠是全速。", pcO_upload_half_true: "最多用一半網速", pcS_upload_half_true: "上傳時網頁、遊戲、通話照樣流暢。", pcO_upload_half_false: "全速", pcS_upload_half_false: "傳得更快，但這段時間別的上網可能變慢。", pcG_upkeep_battery_wait: "電量低時的清理和備份", pcN_upkeep_battery_wait: "清理和備份會大量讀寫硬碟，比較耗電。", pcO_upkeep_battery_wait_true: "電量低於 50% 時等插電再做", pcS_upkeep_battery_wait_true: "插上電源後自動進行。", pcO_upkeep_battery_wait_false: "照常進行", pcS_upkeep_battery_wait_false: "更耗電。", pcG_ocr_auto: "識別截圖裡的文字", pcN_ocr_auto: "每多識別一種語言，每張新截圖就要多過一遍。", pcO_ocr_auto_true: "自動：只識別螢幕上出現的語言", pcS_ocr_auto_true: "英文一直識別，出現中文時識別中文。會時不時全部檢查一遍，新出現的語言馬上恢復。", pcO_ocr_auto_false: "每次都識別英文、簡體和繁體", pcS_ocr_auto_false: "最全，但每張截圖最多要花三倍時間。", pcG_pace_notes: "放慢時告訴我", pcN_pace_notes: "在小喇叭裡說一聲原因。", pcO_pace_notes_true: "告訴我（每天最多一次）", pcS_pace_notes_true: "同一個原因每週最多一次。", pcO_pace_notes_false: "不用告訴我", pcS_pace_notes_false: "照樣會放慢，只是不提醒。", jbK_auto_upload: "自動雲端備份", jbK_clean: "清理", jbK_delete: "刪除", jbK_upkeep: "自動清理", jbK_backup: "備份", jbK_pack: "打包雲端備份", jbK_update: "更新", pgxWait: "等另一個任務完成後再開始…", cbE_disk_full: "這台電腦的硬碟空間不夠了。請先清理一些空間（設定 › 儲存空間）再試。", updWaitJob: "已下載。等「{0}」完成後會自動安裝。", updDisk: "硬碟空間不夠，無法下載更新。請先清理一些空間再試。", ntTdT_auto: "硬碟只剩 {0}，已改為每天自動清理", ntTdB_auto: "為了不把硬碟塞滿，自動清理改成了每天一次。空間多了會自動改回原來的設定。", ntTdGo_auto: "檢視儲存空間", ntTdT_ask: "這塊硬碟只剩 {0}", ntTdB_ask: "推薦改為每天自動清理，免得硬碟被塞滿。因為頻率是你自己選的，所以沒有自動改。", ntTdGo_ask: "改為每天清理", ntTdT_off: "這塊硬碟只剩 {0}", ntTdB_off: "自動清理目前是關閉的。開啟並每天清理一次，可以防止硬碟被塞滿（文字始終保留）。", ntTdGo_off: "開啟，每天清理", ntTdDone: "自動清理：每天", dfuT: "硬碟快滿了，已暫停截圖", dfuB: "只剩 {0}，要留給 Windows 用。騰出空間後會自動繼續截圖。可以在 設定 › 儲存空間 裡清理。", suitTag: "適合你的電腦", suit_ram: "你的電腦記憶體是 {0}。", suit_cores: "你的電腦只有 {0} 個處理器核心。", suit_free: "這塊硬碟只剩 {0}。", suit_up: "你的上傳速度大約 {0}。", suitPick: "建議選「{0}」。", spAutoDaily: "因為硬碟空間不足，已自動改為每天清理；空間多了會自動改回去。想用自己的設定，直接選另一個即可。", cbEveryL: "自動上傳頻率", cbEv180: "每 3 小時", cbEv60: "每 1 小時", cbEv30: "每 30 分鐘", cbEvSaved: "雲端備份：{0}", cbSec: "{0} 秒", cbMin: "{0} 分鐘", cbEvNote: "有變化時才上傳。每次約 {0}，一般網速約 {1}；上傳時錄製和使用電腦不受影響。", cbEvNote0: "有變化時才上傳。上傳時錄製和使用電腦不受影響。", cbEvNote30: "上傳更頻繁，會多用一些網路流量。", wkRdyT: "本週週報已就緒", wkRdyBody: "{0} – {1} · 看看這週都做了什麼", wkRdyGo: "查看週報", wkRdyTag: "新", ntMute: "不再提醒", ntT: "通知", ntNone: "暫無通知。", ntNow: "剛剛", ntMin: "{0} 分鐘前", ntHr: "{0} 小時前", ntWn: "檢視此版本的更新內容。", ntUp: "有新版本可以安裝。",
     siT: "建議登入，為你的記憶增加一份保障", siBody1: "記憶目前只在本機。", siBody2: "登入後可備份到你的 Google Drive。", siBody3: "登入僅使用郵箱，不會上傳你的記錄。", siGo: "登入",
     gwOpening: "正在開啟瀏覽器…", gwOpeningP: "Google 登入會在瀏覽器的新分頁裡開啟。", gwBrowser: "請在瀏覽器裡登入", gwBrowserP: "在瀏覽器裡選擇 Google 帳號，完成後會自動繼續。", gwHint: "沒看到網頁？它可能在此視窗後面。", gwDone: "登入成功", gwDoneP: "正在準備…",
     ncH: "歡迎", ncT: "你好！我還在認識你", ncBody: "還沒有內容。正常用電腦約 10 分鐘後再來看。", ncProg: "已經記下 {0} 屏 · 大約還要 {1} 分鐘", ncTip: "搜尋功能現在即可使用：輸入你剛在螢幕上看到的任何文字。", ncTry: "試一試",
@@ -2302,6 +2304,18 @@ proOnly: "Pro 功能", upT: "這是 Pro 功能", upSub: "錄製、搜尋、時�
 let LANG = "en";
 const t = (k, ...a) => { const v = (I18N[LANG] || I18N.en)[k] ?? I18N.en[k] ?? k;
   return Array.isArray(v) ? v : String(v).replace(/\{(\d)\}/g, (_, i) => a[+i] ?? ""); };
+// a change that didn't go through: say so (the connection, or "try again"), then carry on with no answer
+const failed = (e) => { toast(t(/fetch|network|connect|offline/i.test(String(e && e.message || e)) || !navigator.onLine ? "offline" : "tryLater")); return null; };
+// things that need the internet: say so at once when the computer is offline, instead of a long wait
+const noNet = () => { if (navigator.onLine !== false) return false; toast(t("offline")); return true; };
+// 12-11: the choice that suits this PC (memory, free disk, upload speed; advice.py), where it
+// isn't the usual one: a tag on that choice, and why, while another one is picked
+const suitOf = (k) => ((settings && settings.suits) || {})[k];
+const suitTag = (k, v) => { const s = suitOf(k); return s && s.value === v ? ` <span class="suit">${t("suitTag")}</span>` : ""; };
+const suitLine = (k, cur, label) => { const s = suitOf(k);
+  return s && s.value !== cur ? `<div class="small suitnote">💡 ${t("suit_" + s.why[0], esc(s.why[1]))}${/^zh/.test(LANG) ? "" : " "}${t("suitPick", label(s.value))}</div>` : ""; };
+// the first of these keys that has a text (t() gives the key itself back when there is none)
+const tAny = (...ks) => t(ks.find(k => k in (I18N[LANG] || I18N.en) || k in I18N.en) || ks[ks.length - 1]);
 // 12-10: the screenshot window's buttons: line icons on a dark glass bar, the label as a tooltip
 // where the icon says it (star, delete, earlier, later), words where it helps (Text)
 const VSVG = (paths, fill) => `<svg width="17" height="17" viewBox="0 0 24 24" fill="${fill ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
@@ -2849,7 +2863,7 @@ function wireChatDrag() {
       ids.splice(i, 0, chatDrag);
       const by = Object.fromEntries(chatList.map(x => [x.id, x]));
       chatList = [...ids.map(x => by[x]), ...chatList.filter(x => !x.pinned)]; renderChat();
-      const r = await api("/api/chats/pins", { ids }).catch(() => null); if (r) { chatList = r.chats; renderChat(); }
+      const r = await api("/api/chats/pins", { ids }).catch(failed); if (r) { chatList = r.chats; renderChat(); }
     };
   });
 }
@@ -2951,19 +2965,21 @@ function speak(k, btn) {
 }
 async function ask(q) {
   if (freePlan()) { needPro(); return; }            // free plan: no AI (the server would say 402)
-  if (needSignIn()) return;
+  if (needSignIn() || noNet()) return;
   const u = usageState();
   if (u && !u.comped && u.left <= 0) { outOfPoints(); return; }
+  const cid = chatId, mine = thread;                        // this chat, even if you open another one
+  if (asking[cid]) return;
+  asking[cid] = true;                                       // before the first wait: Enter twice asks once
   $("q").value = "";
   if (page !== "chats") setPage("chats");
   if (!chatList.length) chatList = (await api("/api/chats").catch(() => ({ chats: [] }))).chats;
   const att = attachment; attachment = null; showAttached();
   stopSpeaking();
-  const cid = chatId, mine = thread;                        // this chat, even if you open another one
   const wait = { q, att: att && att.name, ts: Date.now() / 1000, pending: true };
   mine.push(wait);
   if (!chatList.some(c => c.id === cid)) chatList.unshift({ id: cid, title: q.slice(0, 80), updated: Date.now() / 1000, busy: true });
-  asking[cid] = true; markChatsNav();
+  markChatsNav();
   renderChat();
   let turn;
   try {
@@ -3052,7 +3068,7 @@ function renderToday(r, writing) {
   $("tPrev").onclick = () => prevDay && showToday(prevDay).catch(showErr);
   $("tNext").onclick = () => nextDay && showToday(nextDay).catch(showErr);
   $("tPick").onclick = () => pickDate($("tPick"), f.day, r.days, (d) => showToday(d).catch(showErr));
-  if ($("tAgain")) $("tAgain").onclick = () => showToday(f.day, true).catch(showErr);
+  if ($("tAgain")) $("tAgain").onclick = () => { $("tAgain").disabled = true; showToday(f.day, true).catch(showErr); };
   if ($("tPro")) $("tPro").onclick = needPro;
   if ($("lPro")) $("lPro").onclick = needPro;
   clearTimeout(freshT);
@@ -3267,8 +3283,14 @@ async function loadLoops() {
     if ($("loops")) renderLoops();
   }
 }
-const loopAct = (o, action, extra = {}) => api("/api/loops/update", { day: o.day, id: o.id, action, ...extra })
-  .then(x => { loopData = x; afterLoops(); }).catch(showErr);
+const loopBusy = new Set();       // a to-do being changed: a second click waits for the first
+const loopAct = (o, action, extra = {}) => {
+  const k = o.day + "|" + o.id;
+  if (loopBusy.has(k)) return Promise.resolve();
+  loopBusy.add(k);
+  return api("/api/loops/update", { day: o.day, id: o.id, action, ...extra })
+    .then(x => { loopData = x; afterLoops(); }).catch(showErr).finally(() => loopBusy.delete(k));
+};
 const ICON = {
   done: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`,
   edit: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>`,
@@ -3301,7 +3323,7 @@ function renderLoops() {
   if ($("hlMore")) $("hlMore").onclick = () => goTodo();
   $("tdAll").onclick = () => goTodo();
   box.querySelectorAll("[data-done]").forEach(b => b.onclick = () => {
-    const o = L.open.find(x => key(x) === b.dataset.done); if (!o) return;
+    const o = L.open.find(x => key(x) === b.dataset.done); if (!o || b.classList.contains("on")) return;
     b.innerHTML = ICON.done; b.classList.add("on"); b.closest(".hlrow").classList.add("leaving");
     setTimeout(() => loopAct(o, "done").then(() => toastLink(t("hlDoneOne"), t("tdUndo"), () => loopAct(o, "undo"))), 300);
   });
@@ -3527,7 +3549,7 @@ function upMenu(e, row) {
     { icon: "⧉", label: t("cxCopyName"), act: () => copyText(u.name || "") }, "-",
     { icon: "🗑", label: t("ulDel"), bad: true, act: async () => {
       if (!(await confirmBox(t("ulDelT", u.name || ""), t("ulDelBody"), t("del")))) return;
-      await api("/api/upload/delete", { id }).catch(showErr); toast(t("ulDeleted")); if (filesData) showFiles(filesData.day).catch(showErr); } }]);
+      if (!(await api("/api/upload/delete", { id }).catch(e => { showErr(e); return null; }))) return; toast(t("ulDeleted")); if (filesData) showFiles(filesData.day).catch(showErr); } }]);
 }
 function wireUpRows(box) {
   box.querySelectorAll(".uprow [data-uo]").forEach(b => b.onclick = (e) => { e.stopPropagation(); upOpen(+b.closest(".uprow").dataset.up, b.dataset.uo); });
@@ -3772,7 +3794,7 @@ function libMenu(e, id) {
     { icon: "📌", label: t(pinned ? "chUnpin" : "chPin"), act: () => libPin("file", id, !pinned) }, "-",
     { icon: "🗑", label: t("libDel"), bad: true, act: async () => {
       if (!(await confirmBox(t("ulDelT", x.name), t("umDelBody", fmtBytes(x.disk)), t("del")))) return;
-      await api("/api/upload/delete", { id }).catch(showErr);
+      if (!(await api("/api/upload/delete", { id }).catch(e => { showErr(e); return null; }))) return;
       libPinSet("file", (libPins.file || []).filter(y => y !== id));
       spaceCache = null; toast(t("umDone", 1, fmtBytes(x.disk))); libLoad(); } }]);
 }
@@ -4397,7 +4419,9 @@ function wireTodos(V, sel) {
   if ($("tdCheck")) $("tdCheck").onclick = runCheck;
   if ($("tdPro")) $("tdPro").onclick = needPro;
   if ($("tdAuto")) $("tdAuto").onchange = async (e) => {
-    settings = await api("/api/settings", { auto_todos: e.target.checked }).catch(() => settings);
+    const r = await api("/api/settings", { auto_todos: e.target.checked }).catch(failed);
+    if (!r) { e.target.checked = !e.target.checked; return; }
+    settings = r;
     loopData = await api("/api/loops").catch(() => loopData); renderTodos(); paintTodoCount();
   };
   M.querySelectorAll("[data-ign]").forEach(b => b.onclick = () => api("/api/loops/update", { day: todayIso(), id: "", action: "unignore", text: loopData.ignored[+b.dataset.ign] })
@@ -4433,7 +4457,7 @@ function wireTodos(V, sel) {
     if (!o) return;
     if (a === "info") { todoSel = todoSel === k ? null : k; todoEdit = null; return renderTodos(); }
     if (a === "title") { todoEdit = k; renderTodos(); const i = $("rtIn"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } return; }
-    if (a === "done") { el.classList.add("on"); el.innerHTML = ICON.done; row.classList.add("leaving"); return setTimeout(() => loopAct(o, "done"), 260); }
+    if (a === "done") { if (el.classList.contains("on")) return; el.classList.add("on"); el.innerHTML = ICON.done; row.classList.add("leaving"); return setTimeout(() => loopAct(o, "done"), 260); }
     if (a === "undo") return loopAct(o, "undo");
     if (a === "suggest") return tdSet(o, { due: o.suggest.due, time: o.suggest.time, suggest: null });
     if (a === "unsuggest") return tdSet(o, { suggest: null });
@@ -4923,6 +4947,7 @@ function renderWeek(w, writing) {
     if (rep && rep.edited && $("wWrite").dataset.sure !== "1") {     // ask once before throwing edits away
       $("wWrite").dataset.sure = "1"; $("wWrite").textContent = t("replaceEdits"); return;
     }
+    $("wWrite").disabled = true;                                     // one report at a time
     showWeek(w.monday, true).catch(showErr);
   };
   if ($("wCopy")) $("wCopy").onclick = () => navigator.clipboard.writeText(reportText(rep))
@@ -5472,8 +5497,9 @@ async function captureEveryBox() {
     $("modalBody").innerHTML = `<h1 style="font-size:19px;margin:0 0 6px">${t("ceT")}</h1>
       <p class="meta" style="margin:0 0 14px">${t("ceAll")}</p>
       <div class="ceopts">${[3, 5, 10].map(k => `<label class="ceopt${k === cur ? " on" : ""}"><input type="radio" name="ce" value="${k}" ${k === cur ? "checked" : ""}>
-        <div><div class="cetop"><b>${t("ceNow", k, t("ce" + k))}</b>${base ? `<span class="small">${t("ceEst", fmtBytes(base * F[k]))}</span>` : ""}</div>
+        <div><div class="cetop"><b>${t("ceNow", k, t("ce" + k))}${suitTag("capture_every", k)}</b>${base ? `<span class="small">${t("ceEst", fmtBytes(base * F[k]))}</span>` : ""}</div>
           <ul>${t("ce" + k + "Note").split("\n").map(x => `<li>${esc(x)}</li>`).join("")}</ul></div></label>`).join("")}</div>
+      ${suitLine("capture_every", cur, (v) => t("ceNow", v, t("ce" + v)))}
       <div class="row" style="justify-content:flex-end;gap:8px;margin-top:16px"><button class="btn" id="ceNo">${t("cancel")}</button>
         <button class="btn dark" id="ceGo">${t("save")}</button></div>`;
     $("modal").classList.add("on", "top");
@@ -6029,7 +6055,7 @@ const SPARKS = [["16px", "18px", "#E8A33D", ""], ["calc(100% - 26px)", "14px", "
 // unchanged for a few seconds, looking stuck).
 let gPoll = null;
 function googleWait() {
-  const card = document.querySelector(".auth-card"); if (!card) return;
+  const card = document.querySelector(".auth-card"); if (!card || noNet()) return;
   const brain = document.querySelector(".brand .logo").innerHTML.replace(/width="\d+" height="\d+"/, 'width="80" height="80"');
   card.innerHTML = `<div style="display:flex;justify-content:center">${brain}</div>
     <h1 id="gwT">${t("gwOpening")}</h1><p class="sub" id="gwP">${t("gwOpeningP")}</p>
@@ -6213,6 +6239,7 @@ function wireSub() {
     btn.disabled = false;
     const url = (r && r.url) || billing.portal;
     if (url) openExternal(url);
+    else toast(t(navigator.onLine ? "tryLater" : "offline"));
   };
   if ($("subManage")) $("subManage").onclick = () => portal($("subManage"));
   if ($("subMax")) $("subMax").onclick = () => billing.max_checkout && me && me.user && openExternal(payUrl(billing.max_checkout));
@@ -6331,7 +6358,10 @@ function showWhatsNew(log) {
 // one click: download (progress bar) -> check -> install -> DeskMemory restarts by itself
 let updPoll = 0;
 async function runUpdate() {
-  await api("/api/update/start", {}).catch(() => null);
+  const btn = $("updOne"); if (btn) { if (btn.disabled) return; btn.disabled = true; }
+  if (noNet()) { if (btn) btn.disabled = false; return; }
+  const r = await api("/api/update/start", {}).catch(() => null);
+  if (!r) { if (btn) btn.disabled = false; return toast(t("tryLater")); }
   watchUpdate();
 }
 // the tray does the work; this only draws it (also after the window was closed and reopened)
@@ -6350,7 +6380,7 @@ function watchUpdate() {
       box.innerHTML = `<div class="upbar"><i style="width:100%"></i></div><div class="small">${loading(t("updCheck2"))}</div>`;
     } else if (p.phase === "ready") {
       clearInterval(updPoll);
-      box.innerHTML = `<div class="upbar done"><i style="width:100%"></i></div><div class="small">${t("updReady")}</div>`;
+      box.innerHTML = `<div class="upbar done"><i style="width:100%"></i></div><div class="small">${p.waiting ? t("updWaitJob", t("jbK_" + p.waiting)) : t("updReady")}</div>`;
       updPoll = setInterval(draw, 500);          // the tray installs by itself in a moment
     } else if (p.phase === "installing") {
       clearInterval(updPoll);
@@ -6359,7 +6389,7 @@ function watchUpdate() {
       if (btn) btn.remove();
     } else if (p.phase === "error") {
       clearInterval(updPoll);
-      box.innerHTML = `<div class="small err" style="margin-top:8px">${t("updFail")}</div>`;
+      box.innerHTML = `<div class="small err" style="margin-top:8px">${t(p.error === "disk_full" ? "updDisk" : "updFail")}</div>`;
       if (btn) { btn.disabled = false; btn.textContent = t("updRetry"); }
     }
   };
@@ -6422,6 +6452,13 @@ const NT = {     // icon, title, text, the button to act on it again
   pace: (a) => { const r = a[0] || "busy";       // 12-10: slowed down / paused, and why (at most once a day)
     return [r === "paused" ? "⏸️" : "🐢", t("pcT_" + r), `${t("pcB_" + r)} <span class="meta">${t("pcRare")}</span>`,
       [t("pcGo"), () => openSettings(r.startsWith("upload") ? "backup" : "general")]]; },
+  // 12-11: under 15 GB free: clean-up went daily ("auto"), or it's suggested ("ask": they picked; "off")
+  tidyday: (a) => { const m = ["auto", "ask", "off"].includes(a[1]) ? a[1] : "ask";
+    return ["🧹", t("ntTdT_" + m, esc(a[0] || "")), t("ntTdB_" + m, esc(a[0] || "")), [t("ntTdGo_" + m), async () => {
+      if (m === "off") await api("/api/storage/auto", { on: true }).catch(() => null);
+      if (m !== "auto") { const r = await api("/api/storage/settings", { every: 1 }).catch(() => null); toast(t(r ? "ntTdDone" : "tryLater")); }
+      openSettings("storage"); }]]; },
+  diskfull: (a) => ["🛑", t("dfuT"), t("dfuB", esc(a[0] || "")), [t("ldGo"), () => openSettings("storage")]],
   weekly: (a) => ["📊", t("wkRdyT"), esc(weekRange(a[0] || "")), [t("wkRdyGo"), () => openWeekReport(a[0])]],
   update: (a) => ["⬆️", t("updNew", esc(a[0] || "")), t("ntUp"), [t("updOne"), () => { openSettings("upd"); setTimeout(() => { if ($("updOne")) runUpdate(); }, 400); }]],
 };
@@ -7097,6 +7134,7 @@ const pgDur = (s) => s < 60 ? t("pgxSec", Math.max(5, Math.ceil(s / 5) * 5)) : t
 function jobProg(host, steps, st) {
   if (!host) return;
   const step = steps.includes(st.step) ? st.step : steps[0], at = steps.indexOf(step);
+  if (st.phase === "wait") return progInto(host, { what: t("pgxWait"), pct: 0, exact: false, sub: "" });
   if (/^busy_/.test(st.phase || "")) return progInto(host, { what: t(st.phase === "busy_call" ? "pgxBusyCall" : "pgxBusyGame"), pct: 0, exact: false, sub: "" });
   const w = (k) => PG_W[k] || 10, W = steps.reduce((s, k) => s + w(k), 0);
   const span = st.phase && (PG_IN[step] || {})[st.phase], part = st.of ? Math.min(1, st.n / st.of) : 0;
@@ -7226,7 +7264,7 @@ function jobStarted(lane, r, wanted) {
     else waitBox(r.busy_with);
     return false;
   }
-  if (r.error) return false;
+  if (r.error) { toast(tAny("cbE_" + r.error, "rsE_" + r.error, "cbE_failed")); return false; }
   jobFrom(lane, r, true); jobWatch();
   return true;
 }
@@ -7261,7 +7299,7 @@ function jobFrom(lane, st, fresh) {
     const again = { now: () => api("/api/cloud/now", { bg: true }), on: () => api("/api/cloud/on", {}), sync: () => api("/api/account/sync", {}) }[st.kind || "now"];
     if (st.error === "drive_full") { jobClear("cloud"); $("modal").classList.add("on"); return cloudDraw("drive_full", st); }
     if (st.error) return jobSet("cloud", { view: "err", label: cloudLabel(st.kind),
-      end: () => callout("err", t(st.kind === "on" ? "cbErrT" : "jbFailT"), esc(t("cbE_" + st.error) || t("cbE_failed"))
+      end: () => callout("err", t(st.kind === "on" ? "cbErrT" : "jbFailT"), esc(tAny("cbE_" + st.error, "cbE_failed"))
           + (st.detail ? `<details><summary>${t("cbDetail")}</summary><code>${esc(st.detail)}</code></details>` : ""),
         `<button class="btn sm" data-x>${t("close")}</button><button class="btn sm dark" data-again>${t("retry")}</button>`),
       wire: (h) => { h.querySelector("[data-x]").onclick = () => jobClear("cloud");
@@ -7293,7 +7331,7 @@ function jobFrom(lane, st, fresh) {
       } });
   }
   if (st.error && J && J.view === "run") return jobSet("restore", { view: "err", label: t("jbK_restore"),
-    end: () => callout("err", t("rsErrT"), esc(t("rsE_" + st.error) || t("cbE_" + st.error) || t("cbE_failed"))
+    end: () => callout("err", t("rsErrT"), esc(tAny("rsE_" + st.error, "cbE_" + st.error, "cbE_failed"))
         + (st.detail ? `<details><summary>${t("cbDetail")}</summary><code>${esc(st.detail)}</code></details>` : ""),
       `<button class="btn sm" data-x>${t("close")}</button>${st.detail ? `<button class="btn sm" data-send>${t("erSend")}</button>` : ""}
        <button class="btn sm dark" data-again>${t("retry")}</button>`),
@@ -7529,7 +7567,8 @@ async function forgetAsk(what) {
   const ticket = await confirmDelete(n.screens);
   if (!ticket) return false;
   const r = await api("/api/forget", { ...what, ticket }).catch(() => null);
-  if (!r) return false;
+  if (!r) { toast(t("tryLater")); return false; }
+  if (r.error === "busy") { waitBox(r.busy_with); return false; }
   toastMsg(t("dlDone", r.deleted.toLocaleString()));
   return true;
 }
@@ -7605,7 +7644,8 @@ async function deleteMemorySignedIn(n, cloud) {
   const tk = await api("/api/forget/ticket", { proof: ok.proof, email: ok.email }).catch(() => null);
   if (!tk || !tk.ticket) { toast(t("tryLater")); return false; }
   const r = await api("/api/forget", { all: true, cloud: !!ok.opts.cloud, ticket: tk.ticket }).catch(() => null);
-  if (!r) return false;
+  if (!r) { toast(t("tryLater")); return false; }
+  if (r.error === "busy") { waitBox(r.busy_with); return false; }
   toastMsg(t("dlDone", r.deleted.toLocaleString()) + (cloud && !ok.opts.cloud ? " " + t("ecCloudKept") : ""));
   return true;
 }
@@ -8096,14 +8136,14 @@ function chatMenu(btn) {
   m.onclick = async (e) => {
     const k = e.target.closest("button") && e.target.closest("button").dataset.k; if (!k) return;
     closeChatMenu();
-    if (k === "pin") { const r0 = await api("/api/chats/pin", { id, on: !pinned }).catch(() => null); if (r0) { chatList = r0.chats; renderChat(); } return; }
+    if (k === "pin") { const r0 = await api("/api/chats/pin", { id, on: !pinned }).catch(failed); if (r0) { chatList = r0.chats; renderChat(); } return; }
     if (k === "ren") return renameChat(row, id);
     if (k === "copy") { const x = await chatText(id); await navigator.clipboard.writeText(x.text).catch(() => {}); return toastMsg(t("chCopied")); }
     if (k === "save") { const x = await chatText(id); const r2 = await api("/api/export", { name: x.title, text: x.text }).catch(() => null); if (r2) toastMsg(t("chSaved", r2.path)); return; }
     if (k === "del") {
       const title = (chatList.find(x => x.id === id) || {}).title || "…";
       if (!(await confirmBox(t("chDelT", title), t("chDelNote"), t("vDel")))) return;
-      const r3 = await api("/api/chats/delete", { id }).catch(() => null);
+      const r3 = await api("/api/chats/delete", { id }).catch(failed);
       if (r3) chatList = r3.chats;
       if (id === chatId) newChat();
       renderChat();
@@ -8122,7 +8162,7 @@ function renameChat(row, id) {
   const save = async (keep) => {
     if (done) return; done = true;
     const v = inp.value.trim();
-    if (keep && v && v !== old) { const r = await api("/api/chats/rename", { id, title: v }).catch(() => null); if (r) chatList = r.chats; }
+    if (keep && v && v !== old) { const r = await api("/api/chats/rename", { id, title: v }).catch(failed); if (r) chatList = r.chats; }
     renderChat();
   };
   inp.onclick = (e) => e.stopPropagation();
@@ -8201,7 +8241,7 @@ async function showPrivacy(note) {
   document.querySelectorAll(".pvseen").forEach(b => b.onclick = async () => { const n = await privAdd("app", b.dataset.a); if (n) showPrivacy(n); });
   document.querySelectorAll(".pvmanage").forEach(b => b.onclick = () => { showPrivList(b.dataset.k); toTop(); });
   document.querySelectorAll(".pvchip button").forEach(b => b.onclick = async () => {
-    const r = await api("/api/privacy", { op: "remove", kind: b.dataset.k, value: b.dataset.v }).catch(() => null);
+    const r = await api("/api/privacy", { op: "remove", kind: b.dataset.k, value: b.dataset.v }).catch(failed);
     if (r) { privCache = r; showPrivacy(t("saved")); }
   });
   api("/api/privacy").then(x => { if (x && !same(x, privCache) && page === "set:priv" && !privOpen) { privCache = x; showPrivacy(note); } }).catch(() => {});
@@ -8233,7 +8273,7 @@ function showPrivList(k, note, q) {
   document.querySelectorAll(".pvrow").forEach(row => {
     const v = row.dataset.v;
     row.querySelector(".pvrm").onclick = async () => {
-      const r = await api("/api/privacy", { op: "remove", kind: k, value: v }).catch(() => null);
+      const r = await api("/api/privacy", { op: "remove", kind: k, value: v }).catch(failed);
       if (r) { privCache = r; showPrivList(k, t("saved")); }
     };
     row.querySelector(".pved").onclick = () => {
@@ -8268,12 +8308,13 @@ function showStorage() {
 const shortDate = (ts) => new Date(ts * 1000).toLocaleDateString(LOCALE[LANG] || "en-US", { month: "short", day: "numeric" });
 function drawStorageCards() {
   const S = spaceCache; if (!S || !$("autoCard")) return;
-  const saved = async (body) => { spaceCache = await api("/api/storage/settings", body).catch(() => spaceCache); drawSpace(); if ($("setMsg")) $("setMsg").textContent = t("saved"); };
+  const saved = async (body) => { spaceCache = await api("/api/storage/settings", body).catch(e => (failed(e), spaceCache)); drawSpace(); if ($("setMsg")) $("setMsg").textContent = t("saved"); };
   // automatic clean-up: on/off and how often
   $("autoCard").innerHTML = `<h2>${t("spAuto")}</h2>
     <label class="opt"><input type="checkbox" id="spAutoOn" ${S.tidy ? "checked" : ""}>${t("spAutoLabel")}</label>
     <div class="speveryT ${S.tidy ? "" : "off"}">${t("spEveryT")}</div>
-    <div class="radios spevery ${S.tidy ? "" : "off"}">${[1, 3, 7, 14, 31].map(d => `<label class="opt"><input type="radio" name="spEvery" value="${d}" ${S.every === d ? "checked" : ""} ${S.tidy ? "" : "disabled"}><span><b>${d === 1 ? t("spDaily") : t("spEvery", d)}${d === 7 ? ` <span class="sprec">${t("spRec")}</span>` : ""}</b><span class="small">${t("spEvery" + d, S.keep_shots, S.keep_shots + d)}</span></span></label>`).join("")}</div>
+    <div class="radios spevery ${S.tidy ? "" : "off"}">${[1, 3, 7, 14, 31].map(d => `<label class="opt"><input type="radio" name="spEvery" value="${d}" ${S.every === d ? "checked" : ""} ${S.tidy ? "" : "disabled"}><span><b>${d === 1 ? t("spDaily") : t("spEvery", d)}${d === 7 && !suitOf("every") ? ` <span class="sprec">${t("spRec")}</span>` : ""}${suitTag("every", d)}</b><span class="small">${t("spEvery" + d, S.keep_shots, S.keep_shots + d)}</span></span></label>`).join("")}</div>
+    ${S.tidy && S.every_by === "auto" ? `<div class="small suitnote">💡 ${t("spAutoDaily")}</div>` : suitLine("every", S.tidy ? S.every : -1, (d) => d === 1 ? t("spDaily") : t("spEvery", d))}
     <div class="small" style="color:var(--muted);margin-top:4px">${t("spAutoNote2", S.keep_shots)}${S.tidy && S.tidy_next ? " " + t("spNext", shortDate(S.tidy_next)) : ""}</div>`;
   $("spAutoOn").onchange = async () => {
     const on = $("spAutoOn").checked;
@@ -8421,7 +8462,7 @@ function cloudDraw(step, C) {
   if ($("cbGo")) $("cbGo").onclick = () => cloudDraw("google", C);
   if ($("cbBack")) $("cbBack").onclick = () => cloudDraw("why", C);
   // 12-10: no "waiting" window: it closes, and the bar shows on the page (Google asks in the browser)
-  const start = async () => { const r = await api("/api/cloud/on", {}).catch(() => null); shut(); jobStarted("cloud", r, "on"); };
+  const start = async () => { if (noNet()) return; const r = await api("/api/cloud/on", {}).catch(() => null); shut(); jobStarted("cloud", r, "on"); };
   if ($("cbGoogle")) $("cbGoogle").onclick = start;
   if ($("cbRetry")) $("cbRetry").onclick = start;
   // Drive is full: clean up Google storage (then Try again), or this time back up to a folder here
@@ -8463,6 +8504,7 @@ async function drawCloudCard() {
         <div class="cbevery"><span>${t("cbEveryL")}</span><div class="segx" role="radiogroup" aria-label="${esc(t("cbEveryL"))}">${[180, 60, 30].map(n =>
           `<label><input type="radio" name="cbEvery" value="${n}"${(settings.cloud_every_min || 30) === n ? " checked" : ""}><span>${t("cbEv" + n)}</span></label>`).join("")}</div></div>
         <div class="meta cbevnote" id="cbEvNote">${cbEveryNote(C)}</div>
+        ${suitLine("cloud_every_min", settings.cloud_every_min || 30, (n) => t("cbEv" + n))}
         ${C.full ? `<div class="dfwarn">⚠ ${t("dfT")} <button class="linkbtn" id="dfFix">${t("dfFix")}</button></div>` : ""}
         ${C.behind || newer ? callout("warn", "", esc(newer ? t("cbNewer", m.by, fmt(m.at).slice(0, 16)) : t("amBehind"))) : ""}
         <div class="row" style="margin-top:12px;gap:8px"><button class="btn${C.behind || newer ? " dark" : ""}" id="amSync"><span class="cbic dn">${cxIcon("☁↓")}</span>${t("amSync")}</button>
@@ -8479,7 +8521,7 @@ async function drawCloudCard() {
   else if (jobs.cloud) jobPaint("cloud");
   if ($("cbOpen")) $("cbOpen").onclick = () => C.busy || jobs.cloud ? jobStarted("cloud", { error: "busy", busy_with: C.kind || "on" }, C.kind || "on") : cloudAsk(true);
   if ($("dfFix")) $("dfFix").onclick = () => { $("modal").classList.add("on"); cloudDraw("drive_full", C); };
-  if ($("amSync")) $("amSync").onclick = async () => jobStarted("cloud", await api("/api/account/sync", {}).catch(() => null), "sync");
+  if ($("amSync")) $("amSync").onclick = async () => noNet() || jobStarted("cloud", await api("/api/account/sync", {}).catch(() => null), "sync");
   if ($("amFull")) $("amFull").onclick = () => backUpNow(true, $("amFull"));
   if ($("pcRen")) $("pcRen").onclick = async () => {
     const name = await askText(t("cbRenameT"), t("cbRenameBody"), C.device_name || "", t("save")); if (!name) return;
@@ -8489,7 +8531,7 @@ async function drawCloudCard() {
     if (!(await confirmBox(t("cbOffT"), t("cbOffBody"), t("cbOffBtn")))) return;
     const r = await api("/api/cloud/off", {}).catch(() => null);
     if (r && r.error === "busy") return waitBox(r.busy_with);
-    if (r) toast(t("cbOffDone")); drawCloudCard();
+    toast(t(r ? "cbOffDone" : "tryLater")); drawCloudCard();
   };
   if ($("cbNow")) $("cbNow").onclick = () => backUpNow(false, $("cbNow"));
   box.querySelectorAll('input[name="cbEvery"]').forEach(r => r.onchange = async () => {
@@ -8508,12 +8550,13 @@ function cbEveryNote(C) {
 }
 // Back up now / Upload everything: in the background, its bar in the card above
 async function backUpNow(full, btn) {
+  if (noNet()) return;
   const label = btn.textContent, was = btn.innerHTML; btn.disabled = true; btn.innerHTML = loading(label);
   const r = await api("/api/cloud/now", { bg: true, full }).catch(e => ({ error: e.message }));
   btn.disabled = false; btn.innerHTML = was;
   if (r && r.error === "drive_full") { $("modal").classList.add("on"); cloudDraw("drive_full", r); }
   else if (r && r.error === "behind") { drawCloudCard(); drawRestoreCloud(); }
-  else if (r && r.error && r.error !== "busy") errorBox({ title: t("jbFailT"), message: t("cbE_" + r.error) || t("cbE_failed"), detail: r.detail, where: "cloud-now" });
+  else if (r && r.error && r.error !== "busy") errorBox({ title: t("jbFailT"), message: tAny("cbE_" + r.error, "cbE_failed"), detail: r.detail, where: "cloud-now" });
   else jobStarted("cloud", r, "now");
 }
 
@@ -8573,7 +8616,6 @@ function drawRestoreFile() {
     const r = await api("/api/restore/start", { file: rsPick.file, code: rsPick.code, name: nameOf(rsPick.file) }).catch(e => ({ error: e.message }));
     if (jobStarted("restore", r, "restore") || !$("rsOk")) return;
     $("rsOk").disabled = false; $("rsOk").textContent = t("rsAskGo");
-    if (r && r.error && r.error !== "busy") toast(t("cbE_failed"));
   };
 }
 async function rsChooseFile() {
@@ -8609,9 +8651,14 @@ function showInUse(by) {
   $("iuOut").onclick = async () => { await api("/api/logout", {}).catch(() => {}); hideInUse(); await loadMe(); showLogin(); };
   $("iuHere").onclick = async () => {
     $("iuHere").disabled = true; $("iuHere").innerHTML = loading(t("iuTaking"));
-    const r = await api("/api/account/takeover", {}).catch(() => null);
+    const r = await api("/api/account/takeover", {}).catch(failed);
+    if (!r || (r.error && r.error !== "busy")) {   // still in use elsewhere: stay on this screen, try again
+      $("iuHere").disabled = false; $("iuHere").textContent = t("iuHere");
+      if (r) toast(tAny("cbE_" + r.error, "tryLater"));
+      return;
+    }
     hideInUse();
-    if (r && r.busy) jobStarted("cloud", r, "sync");
+    if (r.busy || r.error) jobStarted("cloud", r, "sync");
   };
 }
 // this computer's memory belongs to another account (signed out, signed in as someone else)
@@ -8648,6 +8695,7 @@ function drawDeleteAccount(box) {
     if (!ok) return;
     $("adMsg").innerHTML = loading(t("loadingPage"));
     const r = await api("/api/account/delete", { confirm: ok.email, local: !!ok.opts.local }).catch(e => ({ error: e.message }));
+    if (r.error === "busy") { $("adMsg").textContent = ""; waitBox(r.busy_with); return; }
     if (r.error) { $("adMsg").textContent = /code/i.test(r.error) ? t("idBad") : friendly(r.error, "delete account"); return; }
     document.body.classList.remove("setmode");
     settings = await api("/api/settings", { skip_login: false }).catch(() => settings);
@@ -8717,6 +8765,7 @@ async function cleanUp(btn) {
   const r = await api("/api/storage/clean", { keep: +keep }).catch(() => null);
   btn.disabled = false;
   if (!r) { msg.textContent = t("tryLater"); return; }
+  if (r.error === "busy") { msg.textContent = ""; waitBox(r.busy_with); return; }
   spaceNote = t("spDone", fmtBytes(Math.max(0, before - r.bytes)));
   spaceCache = r; drawSpace();
   setTimeout(() => { spaceNote = ""; }, 15000);
