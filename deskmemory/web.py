@@ -661,6 +661,7 @@ class Api:
         with self.store.lock:
             behind = self.store.get_meta("acct_behind") == "1"
         return {"on": s.cloud_mode == "convenient", "last": float(last) if last else None,
+                "drive": (Path(self.data_dir) / cloud.REFRESH_FILE).exists(),
                 "device": dev, "device_name": dev_name, "behind": behind,
                 "full": bool(full) and (not last or float(full) > float(last)),
                 "last_bytes": int(size) if size else None, "estimate": estimate,
@@ -716,8 +717,8 @@ class Api:
                 self._link(st)
                 st["done"] = True
             except Exception as e:                              # noqa: BLE001 (said on the page)
-                st["error"] = self._cloud_why(e)
-                st["detail"] = _short_error(e)
+                st["error"] = "stopped" if isinstance(e, JobStopped) else self._cloud_why(e)
+                st["detail"] = "" if isinstance(e, JobStopped) else _short_error(e)
                 print(f"[cloud] turning on: {e}")
                 # 12-10: it didn't work, so it isn't on: the card said "On" while the dialog said
                 # it wasn't. A full Drive is the exception: on, and the card says what to fix.
@@ -1095,13 +1096,28 @@ class Api:
                 self._link(st)
                 st["done"] = True
             except Exception as e:                          # noqa: BLE001 (said on the page)
-                st["error"] = self._cloud_why(e)
-                st["detail"] = _short_error(e)
+                st["error"] = "stopped" if isinstance(e, JobStopped) else self._cloud_why(e)
+                st["detail"] = "" if isinstance(e, JobStopped) else _short_error(e)
                 print(f"[account] sync: {e}")
             finally:
                 st["running"] = False
         threading.Thread(target=work, name="account-sync", daemon=True).start()
         return self.cloud_status()
+
+    def account_separate(self) -> dict:
+        """12-10: "Keep separate": this computer keeps its own memory and doesn't take the
+        account's. Stops a sync that is still downloading (not once it's merging) and turns
+        cloud backup off here, so this memory is never uploaded over the account's."""
+        from .privacy import save_settings
+        st = self._cloud
+        if st.get("running") and st.get("kind") in ("on", "sync"):
+            if st.get("step") == "merge":
+                return {"error": "merging"}
+            st["stop"] = True
+        s = self._settings()
+        s.cloud_mode = "off"
+        save_settings(self.data_dir, s)
+        return {"ok": True}
 
     def _link(self, st: dict) -> None:
         """This computer's memory and the account's become one:
@@ -1137,8 +1153,6 @@ class Api:
             st["result"] = self._cloud_backup_once(s, progress=_meter(st))
             return
         # bring the account memory here, merge this computer's into it, swap at the next start
-        if self.recorder:
-            self.recorder.pause(True)                      # nothing new until the swap: nothing lost
         try:
             self._link_merge(st, s, dt, key, newest)
         except BaseException:
@@ -1163,6 +1177,10 @@ class Api:
             tmp.unlink(missing_ok=True)
         st["step"] = "merge"
         report("merge")
+        # 12-10: recording carried on while it downloaded (that can take minutes); from here
+        # nothing new until the swap, so nothing recorded after the merge is lost
+        if self.recorder:
+            self.recorder.pause(True)
         from .store import Store
         t_store = Store(target / "screenmemory.db", key=key)
         try:
@@ -1240,7 +1258,9 @@ class Api:
             out = io.StringIO()
             try:
                 with contextlib.redirect_stdout(out):
-                    ok = google_login(Config(data_dir=self.data_dir), url, progress=stage)
+                    # 12-10: the backup folder is asked for on the same Google page, so the
+                    # account's memory can come to this computer right after signing in
+                    ok = google_login(Config(data_dir=self.data_dir), url, drive=True, progress=stage)
                 if ok:
                     s = self._settings()
                     s.ai_enabled = True          # signing in from the page = wants Ask
@@ -3044,6 +3064,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.account_takeover())
                 if url.path == "/api/account/sync":
                     return self._json(api.account_sync())
+                if url.path == "/api/account/separate":
+                    return self._json(api.account_separate())
                 if url.path == "/api/cloud/folder":
                     return self._json(api.cloud_folder(body))
                 if url.path == "/api/cloud/rename":
@@ -3316,10 +3338,16 @@ def _short_error(e: Exception) -> str:
     return re.sub(r"(token|key|secret)=[^&\s]+", r"\1=…", text, flags=re.I)[:240]
 
 
+class JobStopped(RuntimeError):
+    """"Keep separate" while the account's memory was still coming down."""
+
+
 def _meter(st: dict):
     """progress(phase, done, total) into a background job's state, which the page polls for its
     progress bar (12-10). total 0 = no numbers yet (the bar just runs)."""
     def report(phase: str, done: int = 0, total: int = 0) -> None:
+        if st.get("stop"):
+            raise JobStopped("stopped")
         st.update(phase=phase, n=int(done), of=int(total))
     return report
 

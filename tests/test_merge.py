@@ -81,5 +81,36 @@ def test_a_failed_account_merge_resumes_recording(tmp_path, monkeypatch):
     import pytest
     with pytest.raises(FileNotFoundError):
         api._link({})
-    assert paused == [True, False] and not restore.pending_dir(d).exists()
+    assert paused[-1] is False and not restore.pending_dir(d).exists()
     st.close()
+
+
+def test_recording_carries_on_while_the_account_memory_downloads(tmp_path, monkeypatch):
+    """12-10: downloading can take minutes; recording only pauses for the merge itself. "Keep
+    separate" while it downloads stops it, removes the half-made folder and turns cloud off."""
+    import pytest
+    from deskmemory import ask, cloud, drive, restore
+    from deskmemory.web import Api, JobStopped, _meter
+    st, d, _ = memory(tmp_path / "pc", "acme", 1_795_000_000.0)
+    paused = []
+    api = Api(st, d, recorder=NS(pause=lambda on: paused.append(on)))
+    monkeypatch.setattr(ask, "load_ai_key", lambda *a: "tok")
+    monkeypatch.setattr(api, "_settings", lambda: NS(ai_relay_url="https://relay"))
+    monkeypatch.setattr(cloud, "drive_token", lambda *a: "dt")
+    monkeypatch.setattr(cloud, "get_key", lambda *a: b"k" * 32)
+    monkeypatch.setattr(cloud, "account_backups", lambda *a: [{"id": "x", "name": "b", "size": 10}])
+    job = {"running": True, "kind": "on"}
+    seen = []
+
+    def download(token, fid, dest, progress=None, total=0):
+        seen.append(list(paused))                        # nothing paused while it comes down
+        progress(5, 10)
+        job["stop"] = True                               # Keep separate, half-way
+        progress(10, 10)
+    monkeypatch.setattr(drive, "download", download)
+    with pytest.raises(JobStopped):
+        api._link(job)
+    assert seen == [[]] and True not in paused and not restore.pending_dir(d).exists()
+    st.close()
+    with pytest.raises(JobStopped):
+        _meter({"stop": True})("download", 1, 2)

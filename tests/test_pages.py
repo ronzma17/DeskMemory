@@ -656,3 +656,18 @@ def _jpeg():
     from PIL import Image
     buf = io.BytesIO(); Image.new("RGB", (120, 80), "white").save(buf, "JPEG")
     return buf.getvalue()
+
+
+def test_keep_separate_stops_a_download_but_not_a_merge(data):
+    """12-10: after signing in the account's memory comes here by default; "Keep separate"
+    stops it while downloading and turns cloud backup off on this computer."""
+    from deskmemory.privacy import load_settings, save_settings
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    s = load_settings(tmp_path); s.cloud_mode = "convenient"; save_settings(tmp_path, s)
+    api._cloud = {"running": True, "kind": "on", "step": "merge"}
+    assert api.account_separate() == {"error": "merging"} and "stop" not in api._cloud
+    api._cloud["step"] = "download"
+    assert api.account_separate() == {"ok": True} and api._cloud["stop"] is True
+    assert load_settings(tmp_path).cloud_mode == "off"
+    assert "drive" in api.cloud_status()
