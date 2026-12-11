@@ -138,7 +138,8 @@ def main(argv: list[str] | None = None) -> int:
     if moved:
         print(moved)
     cfg = Config()
-    from .restore import apply_pending
+    from .restore import apply_pending, wait_for_previous
+    wait_for_previous()                        # restarted by "Restart now": the old one must be gone first
     swapped = apply_pending(cfg.data_dir)      # 12-09: a restore prepared in Settings, before anything opens the database
     if swapped:
         print(swapped)
