@@ -727,3 +727,25 @@ def test_a_change_without_new_screenshots_still_goes_up_within_3_hours(data):
         act(); st.conn.commit()
         assert cloud.cloud_due(st, s, last + gap) == (what != "the app's own bookkeeping"), what
         assert not cloud.cloud_due(st, s, last + 3600), what          # still not before 3 hours
+
+
+def test_the_cloud_can_go_up_every_hour_or_half_hour(data):
+    """12-10: 3 hours (default), 1 hour or 30 minutes; a try that didn't upload waits an hour."""
+    import time
+    from deskmemory import cloud
+    from deskmemory.privacy import load_settings
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    assert api.settings()["cloud_every_min"] == 180
+    assert api.set_settings({"cloud_every_min": 45})["cloud_every_min"] == 180      # only the three choices
+    st, last = api.store, time.time()
+    st.set_meta(cloud.LAST_CLOUD, str(last))
+    time.sleep(0.02); st.set_meta("notes", "{}")
+    for n, due_after in [(180, 3 * 3600), (60, 3600), (30, 1800)]:
+        assert api.set_settings({"cloud_every_min": n})["cloud_every_min"] == n
+        s = load_settings(tmp_path); s.cloud_mode = "convenient"
+        assert not cloud.cloud_due(st, s, last + due_after - 60), n
+        assert cloud.cloud_due(st, s, last + due_after + 60), n
+    cloud.hold(st, now=last + 1800)                                  # offline at 30 min: next try at 90
+    assert not cloud.cloud_due(st, s, last + 1800 + 600)
+    assert cloud.cloud_due(st, s, last + 1800 + 3600 + 60)

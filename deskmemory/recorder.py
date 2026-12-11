@@ -50,6 +50,7 @@ def save_image(img: Image.Image, cfg: Config, ts: float, key: bytes) -> str:
 
 STATS_EVERY_SEC = 60
 CLEANUP_EVERY_SEC = 3600
+CLOUD_CHECK_SEC = 300
 
 
 def mode_line(s) -> str:
@@ -132,6 +133,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     settings_file = settings_path(cfg.data_dir)
     settings_mtime = settings_file.stat().st_mtime
     next_cleanup = time.monotonic()  # keep rules: right away, then once an hour
+    next_cloud = time.monotonic() + 60
     cloud_busy = threading.Event()   # a Drive upload is running
     if not (cfg.data_dir / "key.recovery").exists():
         print("No recovery code yet: without it a new PC can't open your data."
@@ -266,8 +268,21 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                   " old screenshots removed")
                     except Exception as e:  # never stop recording because of cleanup
                         print(f"[keep] cleanup failed, will retry in two weeks: {e}")
-                # Convenient mode: a daily backup to the user's Google Drive, in its own
-                # thread (uploading ~100 MB can take minutes; recording keeps going).
+                # Weekly backup (if a folder is set). Same hourly check; the backup
+                # copies a snapshot of the database, so recording just pauses ~20 s.
+                if backup.backup_due(store, settings, time.time()):
+                    try:
+                        r = backup.auto_backup(store, cfg.data_dir, cfg.db_path, settings)
+                        print(f"[backup] {r['path'].name}: {r['bytes'] / 1e6:,.0f} MB,"
+                              f" {r['removed']} older removed")
+                    except Exception as e:
+                        print(f"[backup] failed, will retry in an hour: {e}")
+            # 12-10: the cloud backup has its own clock (every 5 min a look): it can be due every
+            # 30 minutes now, and the hourly upkeep above would make that up to 90.
+            if time.monotonic() >= next_cloud:
+                next_cloud = time.monotonic() + CLOUD_CHECK_SEC
+                # Convenient mode: a backup to the user's Google Drive, in its own thread
+                # (uploading ~100 MB can take minutes; recording keeps going).
                 if cloud.cloud_due(store, settings, time.time()) and not cloud_busy.is_set():
                     cloud_busy.set()
 
@@ -281,16 +296,19 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                             owner = st.get_meta(cloud.OWNER) or ""
                             who = (relay_post(cfg.data_dir, "/v1/me", None) or {}).get("user") or ""
                             if owner and who and owner.lower() != who.lower():
+                                cloud.hold(st)
                                 st.close()
                                 print("[cloud] signed in as another account than this memory's: no upload")
                                 return
                             beat = relay_post(cfg.data_dir, "/v1/device/beat", {"device": dev})
                             if beat.get("active") is False:
+                                cloud.hold(st)
                                 st.close()
                                 print("[cloud] the account is in use on another computer: no upload")
                                 return
                             if not cloud.safe_to_upload(st, cloud.drive_token(cfg.data_dir, s)):
                                 st.set_meta("acct_behind", "1")
+                                cloud.hold(st)
                                 st.close()
                                 print("[cloud] another computer uploaded since: merge first (the app asks)")
                                 return
@@ -310,19 +328,16 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                     pass
                                 print(f"[cloud] Google Drive is full; told the user, retry tomorrow: {e}")
                             else:
+                                try:
+                                    st2 = Store(cfg.db_path)
+                                    cloud.hold(st2)
+                                    st2.close()
+                                except Exception:
+                                    pass
                                 print(f"[cloud] backup failed, will retry in an hour: {e}")
                         finally:
                             cloud_busy.clear()
                     threading.Thread(target=run_cloud, name="cloud", daemon=True).start()
-                # Weekly backup (if a folder is set). Same hourly check; the backup
-                # copies a snapshot of the database, so recording just pauses ~20 s.
-                if backup.backup_due(store, settings, time.time()):
-                    try:
-                        r = backup.auto_backup(store, cfg.data_dir, cfg.db_path, settings)
-                        print(f"[backup] {r['path'].name}: {r['bytes'] / 1e6:,.0f} MB,"
-                              f" {r['removed']} older removed")
-                    except Exception as e:
-                        print(f"[backup] failed, will retry in an hour: {e}")
             # Settings changed (`safe on`, `exclude app ...` in another window)? Re-read
             # right away: one file-time check per frame costs nothing.
             try:

@@ -231,6 +231,7 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
         drive.delete(token, f["id"])
     store.set_meta(LAST_CLOUD, str(now))
     store.set_meta(FULL_AT, "")
+    store.set_meta(RETRY_AT, "")
     return {"name": name, "bytes": r["bytes"], "screenshots": r["screenshots"], "removed": len(old)}
 
 
@@ -240,9 +241,12 @@ FULL_WAIT = 86400               # then try again a day later, not every hour
 
 def cloud_due(store, s, now: float) -> bool:
     last = float(store.get_meta(LAST_CLOUD) or 0)
-    if s.cloud_mode != "convenient" or now - last < EVERY:
+    every = getattr(s, "cloud_every_min", 0) * 60 or EVERY      # 12-10: 3 h, 1 h or 30 min (Settings)
+    if s.cloud_mode != "convenient" or now - last < every:
         return False
     if now - float(store.get_meta(FULL_AT) or 0) < FULL_WAIT:
+        return False
+    if now < float(store.get_meta(RETRY_AT) or 0):
         return False
     if now - last >= EVERY_ANYWAY:
         return True
@@ -252,6 +256,14 @@ def cloud_due(store, s, now: float) -> bool:
     except ValueError:
         changed = 0
     return max(newest, changed) > last
+
+
+RETRY_AT = "cloud_retry_at"     # 12-10: a try that didn't upload (offline, another computer...)
+
+
+def hold(store, secs: float = 3600, now: float | None = None) -> None:
+    """Didn't upload this time: wait an hour before packing again (it's checked every 5 minutes)."""
+    store.set_meta(RETRY_AT, str((now or time.time()) + secs))
 
 
 def note_full(store, now: float | None = None) -> None:

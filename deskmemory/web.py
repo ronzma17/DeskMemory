@@ -278,7 +278,7 @@ class Api:
                 "provider": s.ai_provider, "model": s.ai_model or "auto", "skip_login": s.skip_login,
                 "theme": s.theme if s.theme in THEMES else "system", "auto_todos": s.auto_todos,
                 "font": s.font_size if s.font_size in FONTS else "m", "shortcuts": _keys_of(s.shortcuts),
-                "capture_every": s.capture_every}
+                "capture_every": s.capture_every, "cloud_every_min": s.cloud_every_min}
 
     def set_settings(self, body: dict) -> dict:
         from .diary import LANGS
@@ -296,9 +296,11 @@ class Api:
             s.auto_todos = body["auto_todos"]
         if body.get("font") in FONTS:
             s.font_size = body["font"]
-        from .privacy import CAPTURE_EVERY
+        from .privacy import CAPTURE_EVERY, CLOUD_EVERY_MIN
         if body.get("capture_every") in CAPTURE_EVERY:
             s.capture_every = body["capture_every"]
+        if body.get("cloud_every_min") in CLOUD_EVERY_MIN:
+            s.cloud_every_min = body["cloud_every_min"]
         if isinstance(body.get("shortcuts"), dict):        # {action: "Ctrl+K"}; "" = no shortcut
             keys = {str(k)[:24]: str(v)[:32] for k, v in list(body["shortcuts"].items())[:40]}
             s.shortcuts = json.dumps(keys)
