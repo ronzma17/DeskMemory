@@ -119,6 +119,11 @@ class AppLock:
         with self.mu:
             return (key or "") in self.keys
 
+    def revoke(self, key: str) -> None:
+        """Closing Quick Search ends its session without locking the main window."""
+        with self.mu:
+            self.keys.discard(key)
+
     def lock_now(self) -> None:
         with self.mu:
             self.keys.clear()

@@ -492,18 +492,34 @@ def run_tray(cfg: Config, login: bool = False) -> int:
             (control.paused.set if on else control.paused.clear)()
             refresh(icon)
 
+        def open_main(self) -> None:
+            open_ui(icon, None)
+
         def quit(self) -> None:
             """One-click update (12-08): close everything so the new version can move in."""
             quit_(icon, None)
 
     ui: list = []   # the page server, started on first use (needs the database open)
     from .appwindow import AppWindow
-    window = AppWindow()
+    from .quicksearch import QuickWindow
+    window, quick = AppWindow(), QuickWindow()
+    ui_lock = threading.Lock()
+
+    def ensure_ui():
+        from .web import WebUI
+        with ui_lock:
+            if not ui:
+                ui.append(WebUI(cfg, recorder=RecorderHooks()).start())
+            return ui[0]
+
+    def quick_key() -> None:
+        if load_settings(cfg.data_dir).quick_full:
+            open_ui(icon, None)
+        else:
+            quick.toggle(ensure_ui().url)
 
     def open_ui(icon, item) -> None:
-        from .web import WebUI
-        if not ui:
-            ui.append(WebUI(cfg, recorder=RecorderHooks()).start())
+        ensure_ui()
         try:
             window.show(ui[0].url)      # our own window (its own process)
         except Exception as e:
@@ -538,7 +554,7 @@ def run_tray(cfg: Config, login: bool = False) -> int:
             icon.visible = False      # gone from the tray at once: you see the click worked
         except Exception:
             pass
-        for step in (window.close, (lambda: ui and ui[0].stop()), control.stop.set,
+        for step in (quick.close, window.close, (lambda: ui and ui[0].stop()), control.stop.set,
                      lambda: worker.join(timeout=20)):    # finish the screenshot, save stats
             try:
                 step()
@@ -550,6 +566,7 @@ def run_tray(cfg: Config, login: bool = False) -> int:
     # it's on). Start with Windows, backup, the data folder and the log live in Settings.
     menu = pystray.Menu(
         pystray.MenuItem("Open DeskMemory", open_ui, default=True),  # = left-click
+        pystray.MenuItem("Quick Search", lambda icon, item: quick.toggle(ensure_ui().url)),
         pystray.MenuItem(lambda item: "Resume recording" if control.paused.is_set()
                          else "Pause recording", toggle_pause),
         pystray.MenuItem("Safe mode", toggle_safe, checked=lambda item: safe_now()),
@@ -604,7 +621,7 @@ def run_tray(cfg: Config, login: bool = False) -> int:
         worker.start()
         threading.Thread(target=reminders, name="reminders", daemon=True).start()
         from . import hotkey
-        threading.Thread(target=hotkey.run, args=(lambda: load_settings(cfg.data_dir).shortcuts, pause_key, control.stop),
+        threading.Thread(target=hotkey.run, args=(lambda: load_settings(cfg.data_dir).shortcuts, pause_key, control.stop, quick_key),
                          name="hotkey", daemon=True).start()
         # started by you (double-click, Start menu): open the app too, not only a dot in
         # the tray. A second start just rings the doorbell (first_tray).

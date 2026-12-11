@@ -78,6 +78,9 @@ class Settings:
     theme: str = "system"              # system (follow Windows) | light | dark  (12-08)
     auto_todos: bool = True            # the AI finds to-dos in your day and ticks them off (12-09)
     font_size: str = "m"               # s | m | l | xl: how big the page's text is (12-09)
+    quick_full: bool = False           # open the full app instead of the floating search bar
+    quick_clear: bool = True
+    quick_limit: int = 5
     shortcuts: str = ""                # your own keyboard shortcuts, JSON {action: "Ctrl+K"} (12-09)
     capture_every: int = 5             # seconds between screenshots: 3 / 5 / 10 (12-10; a window switch: at once)
     cloud_every_min: int = 30          # cloud backup when something changed: every 180 / 60 / 30 minutes (12-10: 30 by default)
@@ -162,7 +165,9 @@ def load_settings(data_dir: Path) -> Settings:
               "google_client_id", "google_client_secret", "ui_lang", "theme", "font_size", "shortcuts"):
         if isinstance(data.get(k), str):
             known[k] = data[k]
-    for k in ("ai_enabled", "skip_login", "auto_todos"):
+    if data.get("quick_limit") in (3, 5, 7):
+        known["quick_limit"] = int(data["quick_limit"])
+    for k in ("ai_enabled", "skip_login", "auto_todos", "quick_full", "quick_clear"):
         if isinstance(data.get(k), bool):
             known[k] = data[k]
     if data.get("capture_every") in CAPTURE_EVERY:

@@ -1,9 +1,7 @@
-"""A keyboard shortcut that works anywhere on the computer (12-11): pause / resume recording.
+"""Tray shortcuts for pause / resume and Quick Search.
 
-The app's other shortcuts only work while its window has the focus. Pausing is wanted while
-you're in something else (a private call, a bank site), so this one is registered with
-Windows (RegisterHotKey) by the tray process and works whatever window is in front.
-The combo is the user's choice in Settings > Shortcuts ("pause"), default Ctrl+Alt+P.
+The tray registers both combinations with Windows. Settings > Shortcuts can change
+or clear either one without restarting DeskMemory.
 """
 from __future__ import annotations
 
@@ -15,6 +13,7 @@ from typing import Callable
 
 DEFAULT = "Ctrl+Alt+P"
 ACTION = "pause"
+QUICK = "Alt+Shift+M"
 
 MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x4000
 _NAMED = {"Space": 0x20, "Pause": 0x13, "Insert": 0x2D, "Delete": 0x2E, "Home": 0x24, "End": 0x23,
@@ -25,17 +24,18 @@ _PUNCT = {";": 0xBA, "=": 0xBB, ",": 0xBC, "-": 0xBD, ".": 0xBE, "/": 0xBF, "`":
 
 # what the Settings page shows: the combo in use, and whether Windows accepted it
 STATE: dict = {"key": "", "ok": None}
+QUICK_STATE: dict = {"key": "", "ok": None}
 
 
-def combo_of(shortcuts: str) -> str:
-    """The pause combo from the settings' shortcuts JSON ("" = the user turned it off)."""
+def combo_of(shortcuts: str, action: str = ACTION) -> str:
+    """The chosen combo from the settings' shortcuts JSON ("" = the user turned it off)."""
     try:
         mine = json.loads(shortcuts or "{}")
     except ValueError:
         mine = {}
     if not isinstance(mine, dict):
         mine = {}
-    return str(mine[ACTION]) if ACTION in mine else DEFAULT
+    return str(mine.get(action, DEFAULT if action == ACTION else QUICK))
 
 
 def parse(combo: str) -> tuple[int, int] | None:
@@ -52,7 +52,7 @@ def parse(combo: str) -> tuple[int, int] | None:
         if not bit:
             return None
         m |= bit
-    if len(key) == 1 and key.isalnum():
+    if len(key) == 1 and key.isascii() and key.isalnum():
         vk = ord(key.upper())
     elif key in _NAMED:
         vk = _NAMED[key]
@@ -68,42 +68,57 @@ def parse(combo: str) -> tuple[int, int] | None:
     return m | MOD_NOREPEAT, vk
 
 
-def run(read_shortcuts: Callable[[], str], on_press: Callable[[], None], stop: threading.Event) -> None:
-    """Keep the pause combo registered (re-registered when Settings change it) and call
-    on_press each time it's pressed. Windows only; returns at once elsewhere."""
+# Application-defined identifiers must be below 0xC000.
+BINDINGS = {1: ("pause", STATE), 2: ("quick", QUICK_STATE)}
+
+
+def register(user32, shortcuts: str, held: dict) -> None:
+    """Release changed bindings first, including when the two keys trade places."""
+    wanted = {i: combo_of(shortcuts, action) for i, (action, _) in BINDINGS.items()}
+    if wanted == held:
+        return
+    for i, (_, state) in BINDINGS.items():
+        if i in held and state["ok"]:
+            user32.UnregisterHotKey(None, i)
+    for i, (_, state) in BINDINGS.items():
+        combo = wanted[i]
+        pair = parse(combo)
+        ok = bool(pair and user32.RegisterHotKey(None, i, *pair))
+        state.update(key=combo, ok=ok if combo else None)
+        if combo and not ok:
+            print(f"[hotkey] {combo} couldn't be registered (another program has it?)")
+    held.update(wanted)
+
+
+def run(read_shortcuts: Callable[[], str], on_press: Callable[[], None], stop: threading.Event,
+        on_quick: Callable[[], None]) -> None:
+    """Register and receive both shortcuts on the same Windows message thread."""
     if sys.platform != "win32":
         return
     import ctypes
     from ctypes import wintypes
     user32 = ctypes.windll.user32
     msg = wintypes.MSG()
-    WM_HOTKEY, PM_REMOVE, HID = 0x0312, 0x1, 0xD3E5
-    held, last_look = None, 0.0
+    WM_HOTKEY, PM_REMOVE = 0x0312, 0x1
+    callbacks = {1: on_press, 2: on_quick}
+    held, last_look = {}, float("-inf")
     try:
         while not stop.is_set():
             now = time.monotonic()
-            if now - last_look >= 2:                # the settings file is cheap to read
+            if now - last_look >= 1:
                 last_look = now
                 try:
-                    want = combo_of(read_shortcuts())
-                except Exception:
-                    want = DEFAULT
-                if want != held:
-                    if held is not None:
-                        user32.UnregisterHotKey(None, HID)
-                    held = want
-                    p = parse(want)
-                    ok = bool(p) and bool(user32.RegisterHotKey(None, HID, p[0], p[1]))
-                    STATE.update(key=want, ok=ok if want else None)
-                    if want and not ok:
-                        print(f"[hotkey] {want} couldn't be registered (another program has it?)")
+                    register(user32, read_shortcuts(), held)
+                except Exception as e:
+                    print(f"[hotkey] {e}")
             while user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, PM_REMOVE):
-                if msg.message == WM_HOTKEY and msg.wParam == HID:
+                if msg.message == WM_HOTKEY and msg.wParam in callbacks:
                     try:
-                        on_press()
+                        callbacks[msg.wParam]()
                     except Exception as e:
                         print(f"[hotkey] {e}")
-            stop.wait(0.05)
+            stop.wait(0.025)
     finally:
-        if held is not None:
-            user32.UnregisterHotKey(None, HID)
+        for i in held:
+            if BINDINGS[i][1]["ok"]:
+                user32.UnregisterHotKey(None, i)

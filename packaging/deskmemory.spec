@@ -12,6 +12,7 @@ from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_sub
 ROOT = SPECPATH + "\\.."
 
 datas = [(ROOT + "\\deskmemory\\web\\index.html", "deskmemory\\web")]
+datas.append((ROOT + "\\deskmemory\\web\\quick.html", "deskmemory\\web"))
 binaries = []
 hidden = ["pystray._win32"]
 

@@ -106,7 +106,7 @@ def mask_email(e: str) -> str:
     return (name[0] + "***" + (name[-1] if len(name) > 2 else "") if name else "") + "@" + dom
 
 
-def page_html(data_dir) -> bytes:
+def page_html(data_dir, quick=False) -> bytes:
     """The page, told the chosen theme BEFORE it draws anything (<html data-theme=...>):
     asking for it afterwards would show the wrong colours for a moment."""
     from .privacy import load_settings
@@ -117,7 +117,12 @@ def page_html(data_dir) -> bytes:
         theme, font = "system", "m"
     theme = theme if theme in THEMES else "system"
     font = font if font in FONTS else "m"
-    return PAGE.read_bytes().replace(b"<html ", f'<html data-theme="{theme}" data-font="{font}" '.encode(), 1)
+    if quick:
+        from .brainicon import svg
+        page = PAGE.with_name("quick.html").read_bytes().replace(b"<!--brain-->", svg(size=34).encode())
+    else:
+        page = PAGE.read_bytes()
+    return page.replace(b"<html ", f'<html data-theme="{theme}" data-font="{font}" '.encode(), 1)
 ATTACH_CHARS = 20_000  # of an attached text file
 RATE_MIN_DAYS = 7     # days with recordings before we ever ask for a rating
 RATE_AFTER = 10       # ...and at least this many days after the first one
@@ -257,6 +262,8 @@ class Api:
         self.recorder = recorder
         from .applock import AppLock
         self.lock = AppLock(data_dir)          # 12-09: optional PIN / password for the window
+        from .quicksearch import Handoff
+        self.quick = Handoff()
         self._thumbs: dict = {}
         # problems the page ran into but got past (12-04): never shown in the app; kept here
         # and in the log, and shown to an admin in a window of its own
@@ -294,6 +301,7 @@ class Api:
                 "provider": s.ai_provider, "model": s.ai_model or "auto", "skip_login": s.skip_login,
                 "theme": s.theme if s.theme in THEMES else "system", "auto_todos": s.auto_todos,
                 "font": s.font_size if s.font_size in FONTS else "m", "shortcuts": _keys_of(s.shortcuts),
+                "quick_limit": s.quick_limit, "quick_full": s.quick_full, "quick_clear": s.quick_clear,
                 "capture_every": s.capture_every, "cloud_every_min": s.cloud_every_min,
                 **{k: getattr(s, k) for k in PACE_PREFS}, "suits": self._suits()}
 
@@ -337,6 +345,11 @@ class Api:
             v = body.get(k)
             if v in allowed and type(v) is type(allowed[0]):
                 setattr(s, k, v)
+        for name in ("quick_clear", "quick_full"):
+            if isinstance(body.get(name), bool):
+                setattr(s, name, body[name])
+        if body.get("quick_limit") in (3, 5, 7):
+            s.quick_limit = int(body["quick_limit"])
         if isinstance(body.get("shortcuts"), dict):        # {action: "Ctrl+K"}; "" = no shortcut
             keys = {str(k)[:24]: str(v)[:32] for k, v in list(body["shortcuts"].items())[:40]}
             s.shortcuts = json.dumps(keys)
@@ -404,7 +417,8 @@ class Api:
         return {"recorder": rec, "safe_mode": s.safe_mode, "autostart": auto, "can_autostart": sys.platform == "win32",
                 "recovery": (Path(self.data_dir) / "key.recovery").exists(),
                 "backup_folder": s.backup_folder, "cloud": s.cloud_mode == "convenient",
-                "data_dir": str(self.data_dir), "pause_key": dict(hotkey.STATE) if self.recorder else None}
+                "data_dir": str(self.data_dir), "pause_key": dict(hotkey.STATE) if self.recorder else None,
+                "quick_key": dict(hotkey.QUICK_STATE) if self.recorder else None}
 
     def set_system(self, body: dict) -> dict:
         from .privacy import save_settings
@@ -3266,6 +3280,17 @@ def make_handler(api: Api, token: str, port: int):
                 body = json.loads(self.rfile.read(n) or b"{}")
                 if not isinstance(body, dict):
                     raise ValueError("expected a JSON object")
+                if url.path == "/api/quick/open":
+                    if not getattr(api.recorder, "open_main", None):
+                        return self._json({"error": "tray unavailable"}, 409)
+                    api.quick.put(body)
+                    api.recorder.open_main()
+                    return self._json({"ok": True})
+                if url.path == "/api/quick/take":
+                    return self._json(api.quick.take())
+                if url.path == "/api/quick/close":
+                    api.lock.revoke(self.headers.get("X-Unlock", ""))
+                    return self._json({"ok": True})
                 if url.path.startswith("/api/lock/"):
                     return self._json(self._lock_post(url.path, body))
                 if url.path == "/api/pin/prove":
@@ -3426,8 +3451,8 @@ def make_handler(api: Api, token: str, port: int):
             if not self._allowed(qs):
                 return
             try:
-                if url.path in ("/", "/index.html"):
-                    return self._send(200, page_html(api.data_dir), "text/html; charset=utf-8", {
+                if url.path in ("/", "/index.html", "/quick"):
+                    return self._send(200, page_html(api.data_dir, url.path == "/quick"), "text/html; charset=utf-8", {
                         "Content-Security-Policy": "default-src 'self'; img-src 'self' blob:;"
                         " style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'"})
                 if url.path == "/api/lock":       # free: the lock screen needs language + state
@@ -3445,6 +3470,10 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.storage())
                 if url.path == "/api/storage/plan":
                     return self._json(api.storage_plan())
+                if url.path == "/api/quick/config":
+                    st = api._settings()
+                    return self._json({"lang": st.ui_lang, "theme": st.theme,
+                                       "clear": st.quick_clear, "limit": st.quick_limit})
                 if url.path == "/api/search":
                     return self._json(api.search(qs.get("q", [""])[0]))
                 if url.path == "/api/capture/near":

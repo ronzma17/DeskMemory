@@ -177,6 +177,10 @@ def main(argv: list[str] | None = None) -> int:
         if not url.startswith("http://127.0.0.1:"):
             print("Start DeskMemory from the tray icon, or use: python -m deskmemory app")
             return 2
+        from urllib.parse import urlsplit
+        if urlsplit(url).path == "/quick":
+            from .quicksearch import run
+            return run(url, cfg.data_dir)
         return run_window(url, cfg.data_dir)
 
     if args.cmd == "tray":
