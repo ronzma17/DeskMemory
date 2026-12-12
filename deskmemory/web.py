@@ -3625,6 +3625,8 @@ def make_handler(api: Api, token: str, port: int):
                 if url.path == "/api/login/status":          # cheap: the page asks often while you sign in
                     return self._json(dict(api.login_state))
                 if url.path == "/api/me":
+                    if qs.get("fresh"):                       # 12-11: just paid: ask the server now, not from the 60 s cache
+                        api._me = None
                     return self._json(api.me())
                 if url.path == "/api/settings":
                     return self._json(api.settings())

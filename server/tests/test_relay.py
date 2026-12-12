@@ -799,3 +799,32 @@ def test_welcome_gift_once_per_computer_and_a_few_per_network(relay, monkeypatch
     # an old app that sends no pc still works
     g = auth(r, "g@x.com")
     assert c.post("/v1/welcome/claim", headers={**g, "X-Forwarded-For": "7.7.7.7"}).json()["claimed"]
+
+
+def test_paying_twice_refunds_the_second_subscription(relay, monkeypatch):
+    """12-11: two payment pages were open and both were paid: the second subscription is
+    cancelled and its payment refunded at once; the first stays; /v1/me says so."""
+    import base64
+    r, c, _ = relay
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_x")
+    calls = []
+    monkeypatch.setattr(r, "stripe_api", lambda path, form, method="POST": calls.append((method, path, dict(form))) or {})
+    monkeypatch.setattr(r, "stripe_get", lambda path, params=None: {"id": "in_2", "payment_intent": "pi_2"})
+    ref = base64.urlsafe_b64encode(b"two@x.com").decode().rstrip("=")
+    def post(body):
+        raw, h = _signed(r, body)
+        return c.post("/v1/stripe/webhook", content=raw, headers=h).json()
+    post({"type": "checkout.session.completed", "data": {"object": {"client_reference_id": ref, "customer": "cus_A", "subscription": "sub_A", "amount_total": 1699}}})
+    assert calls == []
+    got = post({"type": "checkout.session.completed", "data": {"object": {"client_reference_id": ref, "customer": "cus_B",
+                "subscription": "sub_B", "invoice": "in_2", "amount_total": 1699}}})
+    assert got["note"] == "duplicate subscription refunded"
+    assert ("DELETE", "subscriptions/sub_B", {}) in calls and ("POST", "refunds", {"payment_intent": "pi_2", "reason": "duplicate"}) in calls
+    acct = r.get_usage().get_account("two@x.com")
+    assert acct["stripe_sub"] == "sub_A" and acct["plan"] == "pro"
+    assert c.get("/v1/me", headers=auth(r, "two@x.com")).json()["dup_refund"] > 0
+    # the same event delivered again by Stripe changes nothing more
+    calls.clear()
+    post({"type": "checkout.session.completed", "data": {"object": {"client_reference_id": ref, "customer": "cus_A", "subscription": "sub_A", "amount_total": 1699}}})
+    assert calls == [] and r.get_usage().get_account("two@x.com")["stripe_sub"] == "sub_A"

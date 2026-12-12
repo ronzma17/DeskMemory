@@ -1165,6 +1165,32 @@ def stripe_api(path: str, form: dict, method: str = "POST") -> dict:
         raise HTTPException(503, "can't reach Stripe right now") from None
 
 
+def _cancel_quietly(sub: str) -> None:
+    try:
+        stripe_api(f"subscriptions/{sub}", {}, "DELETE")
+    except HTTPException as e:                            # it may be gone already
+        print(f"[stripe] couldn't cancel {sub}: {e.detail}")
+
+
+def _undo_double(sub: str, invoice: str) -> None:
+    """Cancel a second subscription right away and refund what it charged (12-11)."""
+    _cancel_quietly(sub)
+    if not invoice:
+        return
+    try:
+        inv = stripe_get(f"invoices/{invoice}", {"expand[]": "payments"})
+        pi = inv.get("payment_intent") or ""
+        if not pi:                                        # newer API versions list payments instead
+            for p in ((inv.get("payments") or {}).get("data") or []):
+                pi = ((p.get("payment") or {}).get("payment_intent")) or pi
+        if pi:
+            stripe_api("refunds", {"payment_intent": pi if isinstance(pi, str) else pi.get("id", ""), "reason": "duplicate"})
+        elif inv.get("charge"):
+            stripe_api("refunds", {"charge": inv["charge"], "reason": "duplicate"})
+    except HTTPException as e:
+        print(f"[stripe] couldn't refund invoice {invoice}: {e.detail}")
+
+
 def stripe_get(path: str, params: dict | None = None) -> dict:
     """GET from Stripe's API (query string), same key and errors as stripe_api."""
     key = env("STRIPE_SECRET_KEY")
@@ -1261,8 +1287,21 @@ async def stripe_webhook(request: Request):
         if what.startswith("credits:"):                  # a one-off pack of points
             add_credits(user, int(what.split(":")[1]))
         elif what:
+            new_sub = obj.get("subscription") or ""
+            acct = u.get_account(user) or {}
+            old_sub = acct.get("stripe_sub") or ""
+            live = acct.get("why") == "paid" and float(acct.get("until") or 0) > now and not acct.get("cancels")
+            if live and old_sub and new_sub and new_sub != old_sub and what == acct.get("paid_plan"):
+                # 12-11: paid twice for the same plan (two payment pages open): the second one is
+                # cancelled and refunded at once; the first keeps going. The app says so.
+                _undo_double(new_sub, obj.get("invoice") or "")
+                acct.update(dup_refund=now)
+                u.set_account(user, acct)
+                return {"ok": True, "note": "duplicate subscription refunded"}
+            if live and old_sub and new_sub and new_sub != old_sub:
+                _cancel_quietly(old_sub)                  # another plan bought on top: the old one stops
             _set_pro(user, plan=what, until=now + 35 * 86400, stripe_customer=customer,
-                     stripe_sub=obj.get("subscription") or "", cancels=False)
+                     stripe_sub=new_sub, cancels=False)
     elif not user:
         return {"ok": True, "note": "unknown customer"}       # not ours (or not linked yet)
     elif kind == "invoice.paid":
@@ -1326,6 +1365,7 @@ def me(authorization: str | None = Header(None)):
             "memory": {**mem, "key": get_vault().get(user) is not None} if mem else
                       ({"key": True} if get_vault().get(user) is not None else None),   # 12-09: the account's memory
             "cancels": bool(acct.get("cancels")) and plan["name"] in PAID,   # renews off: paid plan to plan_until
+            "dup_refund": acct.get("dup_refund") or 0,   # 12-11: a second payment was refunded (when)
             "admin": user.lower() in admins,      # sees problem reports in a window of their own
             "models": plan["models"],
             "ai": bool(plan["models"]),            # False: the free plan (no AI features)
