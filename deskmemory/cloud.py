@@ -110,15 +110,18 @@ def device(store) -> tuple[str, str]:
     on as the same computer."""
     import platform
     import secrets
-    dev = store.get_meta(DEVICE_ID)
-    if not dev:
-        dev = secrets.token_hex(4)
-        store.set_meta(DEVICE_ID, dev)
-    name = store.get_meta(DEVICE_NAME)
-    if not name:
-        name = (platform.node() or "This computer")[:60]
-        store.set_meta(DEVICE_NAME, name)
-    return dev, name
+    # The first progress poll and the upload worker can both arrive here on a
+    # new PC. They share one SQLite connection and must see the same device ID.
+    with store.lock:
+        dev = store.get_meta(DEVICE_ID)
+        if not dev:
+            dev = secrets.token_hex(4)
+            store.set_meta(DEVICE_ID, dev)
+        name = store.get_meta(DEVICE_NAME)
+        if not name:
+            name = (platform.node() or "This computer")[:60]
+            store.set_meta(DEVICE_NAME, name)
+        return dev, name
 
 
 # ---- the key on the relay -------------------------------------------------------------------------
@@ -210,7 +213,8 @@ def safe_to_upload(store, token: str) -> bool:
     newest = (account_backups(token) or [None])[0]
     if newest is None:
         return True
-    synced = store.get_meta(ACCT_SYNCED) or ""
+    with store.lock:
+        synced = store.get_meta(ACCT_SYNCED) or ""
     if synced:
         return newest.get("name") == synced
     dev, _ = device(store)
@@ -433,13 +437,16 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
         if waits and hold_on() and progress:       # back to the upload bar where it stopped
             progress("upload", last.get("done", 0), last.get("total", 0))
         check()
-    p = _pending(store, data_dir, now) if gentle and not full else None
-    # A full upload is a one-time decision. Never resume one as an automatic backup.
-    if p and p.get("full"):
-        p = None
-    check()
-    if p is None:
-        _drop_pending(store, data_dir)
+    # Serialize metadata writes with the UI, never hold the database lock
+    # across archive creation, waits or network calls.
+    with store.lock:
+        p = _pending(store, data_dir, now) if gentle and not full else None
+        # A full upload is a one-time decision. Never resume one as an automatic backup.
+        if p and p.get("full"):
+            p = None
+        check()
+        if p is None:
+            _drop_pending(store, data_dir)
     sweep(data_dir, keep=p["file"] if p else "")
     if p:
         tmp, name, now = Path(data_dir) / p["file"], p["name"], float(p["at"])
@@ -476,11 +483,13 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
             raise
         p = {"file": tmp.name, "name": name, "at": now, "full": full, "session": "",
              "bytes": r["bytes"], "screenshots": r["screenshots"]}
-        store.set_meta(PENDING, json.dumps(p))
+        with store.lock:
+            store.set_meta(PENDING, json.dumps(p))
 
     def keep_session(url: str) -> None:
         p["session"] = url
-        store.set_meta(PENDING, json.dumps(p))
+        with store.lock:
+            store.set_meta(PENDING, json.dumps(p))
 
     up_progress = _phase(progress, "upload")
     if progress:
@@ -497,23 +506,28 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
                      check=check if cancel else None)
     except drive.DriveError as e:
         if drive.is_full(e) or isinstance(e, LowSpace) or not gentle:         # not worth carrying on: start afresh next time
-            _drop_pending(store, data_dir)
+            with store.lock:
+                _drop_pending(store, data_dir)
         raise
     except BaseException:                          # stopped by the user, or something unexpected
-        _drop_pending(store, data_dir)
+        with store.lock:
+            _drop_pending(store, data_dir)
         raise
-    _drop_pending(store, data_dir)
-    if drive.LINE["rate"]:
-        store.set_meta(LINE_RATE, str(int(drive.LINE["rate"])))
+    with store.lock:
+        _drop_pending(store, data_dir)
+        if drive.LINE["rate"]:
+            store.set_meta(LINE_RATE, str(int(drive.LINE["rate"])))
     if progress:
         progress("tidy", 0, 0)
-    store.set_meta(ACCT_SYNCED, name)
+    with store.lock:
+        store.set_meta(ACCT_SYNCED, name)
     old = account_backups(token)[KEEP_IN_DRIVE:]
     for f in old:
         drive.delete(token, f["id"])
-    store.set_meta(LAST_CLOUD, str(now))           # when it was packed: anything after goes up next time
-    store.set_meta(FULL_AT, "")
-    store.set_meta(RETRY_AT, "")
+    with store.lock:
+        store.set_meta(LAST_CLOUD, str(now))           # when it was packed: anything after goes up next time
+        store.set_meta(FULL_AT, "")
+        store.set_meta(RETRY_AT, "")
     return {"name": name, "bytes": r["bytes"], "screenshots": r["screenshots"], "removed": len(old)}
 
 

@@ -29,6 +29,33 @@ def desktop(data, monkeypatch):
     api.store.close()
 
 
+def test_first_status_and_upload_share_one_device_id(desktop, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    import secrets
+
+    store = desktop.store
+    store.set_meta(cloud.DEVICE_ID, "")
+    ready = threading.Barrier(2)
+    token_hex = secrets.token_hex
+
+    def new_id(n):
+        # Give both callers a chance to see the missing ID before the first write.
+        time.sleep(.025)
+        return token_hex(n)
+
+    monkeypatch.setattr(secrets, "token_hex", new_id)
+
+    def uploader():
+        ready.wait(timeout=3)
+        return cloud.device(store)[0]
+
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        upload = worker.submit(uploader)
+        ready.wait(timeout=3)
+        status = desktop.cloud_status()
+        assert status["device"] == upload.result(timeout=3) == store.get_meta(cloud.DEVICE_ID)
+
+
 def test_drive_quota_uses_total_usage_and_handles_unlimited(monkeypatch):
     quota = {"usage": "14900000000", "usageInDrive": "1", "limit": "15000000000"}
 
