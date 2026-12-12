@@ -912,6 +912,7 @@ def test_a_failed_email_says_so_and_the_sender_is_fixed_up(relay, monkeypatch):
 
     def refuse(req, timeout=0):
         got["from"] = json.loads(req.data)["from"]
+        got["agent"] = req.get_header("User-agent")
         raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, io.BytesIO(b'{"message":"not allowed"}'))
     monkeypatch.setattr(auth.urllib.request, "urlopen", refuse)
     s = auth.Senders(lambda k, d="": envs.get(k, d))
@@ -921,6 +922,7 @@ def test_a_failed_email_says_so_and_the_sender_is_fixed_up(relay, monkeypatch):
     except auth.AuthError as e:
         assert e.status == 503 and e.need == "mail"
     assert got["from"] == "DeskMemory <onboarding@resend.dev>"
+    assert got["agent"].startswith("DeskMemory")              # not Python-urllib (Cloudflare 1010)
 
 
 def test_failed_sends_dont_use_up_the_hourly_codes(relay, monkeypatch):

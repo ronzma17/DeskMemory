@@ -168,7 +168,10 @@ class Senders:
                            **({"html": html} if html else {})}).encode()
         req = urllib.request.Request("https://api.resend.com/emails", data=body, method="POST",
                                      headers={"Authorization": f"Bearer {key}",
-                                              "Content-Type": "application/json"})
+                                              "Content-Type": "application/json",
+                                              # 12-12: Resend sits behind Cloudflare, which turns away
+                                              # Python's default "Python-urllib" agent (403, "error code: 1010")
+                                              "User-Agent": "DeskMemory-relay/1.0"})
         try:
             urllib.request.urlopen(req, timeout=15).read()
         except Exception as e:                       # 12-12: say why in the log, and a clear answer to the app
