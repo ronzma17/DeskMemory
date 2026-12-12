@@ -139,6 +139,7 @@ def _user32():
     u.IsIconic.argtypes = [wintypes.HWND]
     u.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
     u.SetForegroundWindow.argtypes = [wintypes.HWND]
+    u.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
     u.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
                                ctypes.c_int, ctypes.c_int, wintypes.UINT]
     u.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
@@ -243,7 +244,7 @@ class Bridge:
             return False
         try:
             from System import Func, Type          # pythonnet, which pywebview uses on Windows
-            form.BeginInvoke(Func[Type](fn))       # same as _press: Begin = don't wait
+            form.BeginInvoke(Func[Type](fn))       # Begin = don't wait
             return True
         except Exception:
             return False
@@ -271,24 +272,16 @@ class Bridge:
         button is down) and tell Windows the button went down on the title bar / an edge.
         Windows then moves / resizes until the button comes up, like any window.
         (12-08 fix: from another thread the page kept the mouse, so nothing moved.)"""
-        form = getattr(self._window, "native", None)
-        if form is None:
-            return False
-        try:
-            import ctypes
-            from ctypes import wintypes
-
-            from System import Func, Type   # pythonnet, which pywebview uses on Windows
-            user32 = ctypes.windll.user32
-            user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
-
-            def go():
-                user32.ReleaseCapture()
-                user32.SendMessageW(hwnd, WM_NCLBUTTONDOWN, hit, 0)
-            form.BeginInvoke(Func[Type](go))           # Begin: don't wait for the drag to end
-            return True
-        except Exception:
-            return False
+        def go():
+            import win32api
+            user32 = _user32()
+            # WM_NCLBUTTONDOWN takes the pointer in screen coordinates. Each
+            # half is a signed 16-bit value, including on monitors left of us.
+            x, y = win32api.GetCursorPos()
+            point = (x & 0xffff) | ((y & 0xffff) << 16)
+            user32.ReleaseCapture()
+            user32.SendMessageW(hwnd, WM_NCLBUTTONDOWN, hit, point)
+        return self._on_ui_thread(go)
 
     def resize(self, edge: str) -> None:
         """Mouse pressed on an edge or corner: Windows resizes until it is let go."""

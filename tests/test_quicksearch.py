@@ -83,6 +83,23 @@ def test_compact_restores_same_form_and_minimum(monkeypatch):
     assert form.WindowState == 2 and not form.TopMost
 
 
+def test_drag_mini_uses_pointer_and_keeps_maximized_main_window(monkeypatch):
+    calls = []
+    user32 = SimpleNamespace(ReleaseCapture=lambda: calls.append("release"),
+                             SendMessageW=lambda *args: calls.append(args))
+    monkeypatch.setattr(appwindow, "_user32", lambda: user32)
+    monkeypatch.setitem(sys.modules, "win32api", SimpleNamespace(GetCursorPos=lambda: (-200, 90)))
+    monkeypatch.setitem(sys.modules, "win32gui", SimpleNamespace())
+    bridge = appwindow.Bridge("about:blank")
+    bridge._hwnd = 42
+    bridge._on_ui_thread = lambda fn: fn() is None
+    bridge._normal = (100, 50, 1300, 870)
+    bridge._mini.saved = ("full", "minimum", "max", False)
+    bridge.drag()
+    assert calls == ["release", (42, appwindow.WM_NCLBUTTONDOWN, appwindow.HTCAPTION, (90 << 16) | 65336)]
+    assert bridge._normal == (100, 50, 1300, 870)
+
+
 def test_tray_modes_reach_an_already_open_or_loading_window(monkeypatch, tmp_path):
     sent, calls = [], []
     def wait(handles, all_, timeout):
@@ -119,7 +136,8 @@ def test_quick_settings_and_main_unlock(data):
     headers = {"X-Token": ui.token}
     try:
         html = get(base + "/", headers)[1]
-        assert b'id="miniBtn"' in html and b'id="miniQuery"' in html
+        for control in ("miniBtn", "miniGrip", "miniQuery", "miniSearch", "miniAsk"):
+            assert f'id="{control}"'.encode() in html
         with pytest.raises(urllib.error.HTTPError) as err:
             get(base + "/quick", headers)
         assert err.value.code == 404
