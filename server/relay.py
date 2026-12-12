@@ -1126,14 +1126,24 @@ def _plan_cents() -> dict:
 
 
 def _price_cents(obj: dict) -> int | None:
-    """The monthly price in an invoice line or a subscription item (cents)."""
+    """The monthly price in an invoice line or a subscription item (cents). 12-11: an upgrade
+    in the portal (Pro -> Max) bills a prorated invoice whose FIRST line is the credit for the
+    unused Pro time (a negative amount, Pro's price). That line said "pro" and moved the account
+    back down. Now credits are skipped, and a normal (not prorated) line wins over a prorated one."""
     rows = ((obj.get("lines") or {}).get("data") or []) + ((obj.get("items") or {}).get("data") or [])
+    found = []
     for row in rows:
+        if "amount" in row and (row.get("amount") or 0) < 0:
+            continue                                      # credit for unused time on the old plan
         price = row.get("price") or (row.get("pricing") or {}).get("price_details") or {}
         cents = price.get("unit_amount") if isinstance(price, dict) else None
         if cents:
-            return int(cents)
-    return None
+            parent = (row.get("parent") or {})
+            pror = row.get("proration") or ((parent.get("subscription_item_details") or {}).get("proration")) \
+                or ((parent.get("invoice_item_details") or {}).get("proration"))
+            found.append((bool(pror), int(cents)))
+    plain = [c for p, c in found if not p]
+    return (plain or [c for _, c in found] or [None])[0]
 
 
 def _bought(obj: dict) -> str:

@@ -606,6 +606,37 @@ def test_max_plan_and_credit_packs_through_stripe(relay, monkeypatch):
     assert c.get("/v1/me", headers=t).json()["plan"] == "pro"          # credits don't change the plan
 
 
+def test_upgrade_in_the_portal_stays_max_after_the_prorated_invoice(relay, monkeypatch):
+    """12-11: Pro -> Max in the portal. Stripe sends subscription.updated (Max) and then a
+    prorated invoice whose first line is the credit for unused Pro time. It must stay Max."""
+    import base64
+    r, c, _ = relay
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
+    plans = json.loads(r.env("RELAY_PLANS"))
+    plans["max"] = {"points": 20, "per": "month", "models": plans["pro"]["models"]}
+    monkeypatch.setenv("RELAY_PLANS", json.dumps(plans))
+
+    def post(body):
+        raw, h = _signed(r, body)
+        return c.post("/v1/stripe/webhook", content=raw, headers=h)
+    ref = base64.urlsafe_b64encode(b"up@x.com").decode().rstrip("=")
+    t = auth(r, "up@x.com")
+    post({"type": "checkout.session.completed", "data": {"object": {
+        "client_reference_id": ref, "customer": "cus_u", "mode": "subscription", "amount_subtotal": 1699}}})
+    assert c.get("/v1/me", headers=t).json()["plan"] == "pro"
+    end = r.time.time() + 86400 * 30
+    post({"type": "customer.subscription.updated", "data": {"object": {"customer": "cus_u", "status": "active",
+          "items": {"data": [{"price": {"unit_amount": 10000}, "current_period_end": end}]}}}})
+    assert c.get("/v1/me", headers=t).json()["plan"] == "max"
+    post({"type": "invoice.paid", "data": {"object": {"customer": "cus_u", "subscription": "sub_u", "lines": {"data": [
+        {"amount": -1500, "proration": True, "price": {"unit_amount": 1699}, "period": {"end": end}},
+        {"amount": 8800, "proration": True, "price": {"unit_amount": 10000}, "period": {"end": end}}]}}}})
+    assert c.get("/v1/me", headers=t).json()["plan"] == "max"
+    post({"type": "invoice.paid", "data": {"object": {"customer": "cus_u", "subscription": "sub_u", "lines": {"data": [
+        {"amount": 10000, "price": {"unit_amount": 10000}, "period": {"end": end + 86400 * 30}}]}}}})
+    assert c.get("/v1/me", headers=t).json()["plan"] == "max"          # the next month's renewal
+
+
 def test_credits_add_up_and_never_expire(relay):
     """12-09: bought points are kept forever, and a new pack adds to what is left."""
     r, c, _ = relay
