@@ -266,12 +266,28 @@ footer .wrap > span:first-child { font-family: 'Pixelify Sans', sans-serif; font
 .demo-window.lit { box-shadow:7px 7px 0 var(--ink), 0 0 0 5px #ffb8cf; }
 .demo-window.flash { animation:flash .7s ease; }
 @keyframes flash { 0% { box-shadow:7px 7px 0 var(--ink), 0 0 0 0 #ff8fb4; } 40% { box-shadow:7px 7px 0 var(--ink), 0 0 0 9px #ffb8cf; } 100% { box-shadow:7px 7px 0 var(--ink), 0 0 0 0 transparent; } }
+/* 12-12: the same "ask" button inside the demo, for eyes that never leave it */
+.modes { align-items:center; }
+.modes #tryIn { margin-left:auto; display:inline-flex; align-items:center; gap:6px; padding:5px 12px 5px 8px; font:inherit; font-size:14px; font-weight:700; color:var(--ink);
+  background:var(--pink); border:2px solid var(--ink); border-radius:9px; box-shadow:2px 2px 0 var(--ink); cursor:pointer; }
+#tryIn img { width:22px; height:22px; }
+.modes button { white-space:nowrap; }
+@media (max-width: 480px) {
+  .modes { gap:14px; }
+  .modes #tryIn { font-size:13px; padding:4px 10px 4px 6px; }
+  .demo-head b { font-size:15px; }
+  .demo-head span { font-size:12px; white-space:nowrap; }
+}
+#tryIn:hover { background:#ff9fc0; }
+#tryIn:active { transform:translate(2px,2px); box-shadow:none; }
+#tryIn.nudged { animation:nudge2 .9s ease 2; }
+@keyframes nudge2 { 0%,100% { transform:none; } 30% { transform:rotate(-3deg) scale(1.05); } 60% { transform:rotate(3deg) scale(1.05); } }
 #result .askone { display:inline-flex; align-items:center; gap:7px; margin:2px 2px 0; padding:7px 13px 7px 9px; font:inherit; font-size:14px; font-weight:700; color:var(--ink);
   background:var(--pink); border:1.5px solid var(--ink); border-radius:9px; box-shadow:2px 2px 0 var(--ink); cursor:pointer; }
 #result .askone img { width:22px; height:22px; }
 #result .askone:active { transform:translate(2px,2px); box-shadow:none; }
 @media (max-width: 880px) { #tryIt .toDemo { transform:rotate(90deg); } #tryIt:hover .toDemo { transform:rotate(90deg) translateX(3px); } }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .feat .ic .shades, .bob { animation: none; } #examples button.tick::after { animation:none; transform:none; opacity:.5; } #result .msg { animation:none; } #tryIt:not(.used), .demo-window.flash { animation:none; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .feat .ic .shades, .bob { animation: none; } #examples button.tick::after { animation:none; transform:none; opacity:.5; } #result .msg { animation:none; } #tryIt:not(.used), .demo-window.flash, #tryIn.nudged { animation:none; } }
 
 /* what's new page (12-08) */
 .ver { border-left: 3px solid var(--line); padding-left: 18px; margin-top: 28px; }
