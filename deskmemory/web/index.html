@@ -1844,6 +1844,10 @@
   .pet { position: fixed; left: 14px; bottom: 10px; width: 156px; z-index: 20; outline: none; user-select: none;
          transition: width .25s, left .25s; }
   .pet svg { display: block; width: 100%; height: auto; overflow: visible; }
+  /* The 40 x 32 idle canvas shares the SVG's 28 x 24 viewBox origin, with room for props. */
+  .pet > .idle-act { position: absolute; pointer-events: none; image-rendering: pixelated;
+                     width: calc(100% * 40 / 28); left: calc(-100% * 6 / 28); top: -12.5%; }
+  .pet > .idle-act + svg { visibility: hidden; }
   .pet:focus-visible { outline: 2px solid var(--ai); outline-offset: 4px; border-radius: 8px; }
   .pet.hide { visibility: hidden; }
   .pet.lift { z-index: 86; }
@@ -10443,13 +10447,243 @@ function petInit() {
 }
 function petLabel() { const el = $("pet"); if (el) { el.title = t("petLabel"); el.setAttribute("aria-label", t("petLabel")); } }
 function petSet(m) { petMode = m; $("pet").dataset.mode = m; }
-function scheduleAct(ms) { clearTimeout(actT); actT = setTimeout(doAct, ms ?? 7000 + Math.random() * 9000); }
+const paintIdleAct = (() => {
+  // Decode each shared SVG sprite once. Its center anchors the prop as it appears and disappears.
+  const cache = new Map();
+  function sprite(art) {
+    if (!cache.has(art)) {
+      const points = Array.from(art.matchAll(/<rect x="([^"]+)" y="([^"]+)" width="1" height="1" fill="([^"]+)"\/>/g), m => [+m[1], +m[2], m[3]]);
+      const center = axis => points.reduce((sum, point) => sum + point[axis] + .5, 0) / points.length;
+      cache.set(art, {
+        points,
+        x: center(0),
+        y: center(1)
+      });
+    }
+    return cache.get(art);
+  }
+  const bodyArt = pxRows(BRAIN),
+    tau = 2 * Math.PI;
+  return function paint(canvas, a, time) {
+    const ctx = canvas.getContext('2d'),
+      s = canvas.width / 40;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const clamp = x => Math.min(1, Math.max(0, x)),
+      ease = x => (1 - Math.cos(Math.PI * clamp(x))) / 2;
+    // u runs through the gesture, on eases its props in and out at the edges.
+    const t = time / 1000,
+      D = ACT_MS[a] / 1000,
+      u = clamp((t - .32) / (D - .64)),
+      ramp = (l, r, x = u) => ease((x - l) / (r - l)),
+      pulse = (a, b, c, d, x = u) => ramp(a, b, x) - ramp(c, d, x);
+    const on = ease(Math.min(t, D - t) / .36),
+      sin = x => Math.sin(tau * x),
+      cos = x => Math.cos(tau * x);
+    let x = 0,
+      y = 0,
+      eyes = E_OPEN,
+      layers = [];
+    function draw(art, dx = 0, dy = 0, k = 1, cx = 8, cy = 9) {
+      if (!art || k <= 0) return;
+      const X = i => Math.round((12 + x + dx + cx + (i - cx) * k) * s),
+        Y = j => Math.round((11 + y + dy + cy + (j - cy) * k) * s);
+      for (let [i, j, c] of sprite(art).points) {
+        ctx.fillStyle = c;
+        ctx.fillRect(X(i), Y(j), X(i + 1) - X(i), Y(j + 1) - Y(j));
+      }
+    }
+    const add = (...args) => layers.push(args),
+      hand = (i, j, k = 1) => add(nub(0, 0), i + 2 - 2 * k, j + 2 - 2 * k, k, 0, 0);
+    const star = (i, j, k) => add(pxRows(['.y.', 'ywy', '.y.'], -1, -1), i, j, k, 0, 0);
+    const heart = pxRows(['.rr.rr.', 'rhrrrrr', 'rrrrrrr', '.rrrrr.', '..rrr..', '...r...'], -3, -3);
+    let gaze = 0;
+    if (a === 'lift') {
+      let f = u * 2 % 1,
+        h = pulse(.08, .4, .54, .94, f);
+      y = on * (.55 * sin(f + .1) - .6 * h);
+      eyes = h > .18 ? E_STRAIN : E_OPEN;
+      hand(-2, 9 + h);
+      let i = 12 - 1.5 * h,
+        j = 10 - 6 * h + 3 * (1 - on);
+      add(plates(0, 0), i, j);
+      hand(i + 2, j);
+      let q = pulse(.24, .39, .65, .9, f);
+      add(PARTS.drip, -13, 4 * f - 2, q, 15, 4);
+    } else if (a === 'phone') {
+      const h = pulse(.57, .68, .85, .99),
+        j = 4 * (1 - on) - h * .6;
+      y = -h * Math.abs(sin(3 * u));
+      eyes = h > .45 ? E_HAPPY : E_DOWN;
+      add(PHONE, 0, j);
+      if (h > .3) {
+        add(pxRows(['r.r', 'rrr', '.r.'], 6, 13), 0, j);
+        add(BLUSH);
+        add(heart, 17 + u, 3 - 12 * (u - .6), h * .76, 0, 0);
+      } else for (let n = 0; n < 4; n++) {
+        let row = (n + Math.floor(8 * u)) % 4;
+        if (row !== 3) add(pxRows([row === 0 ? 'www' : 'ww.'], 6, 12 + n), 0, j);
+      }
+      hand(2, 12 + j);
+      hand(9, 12 + j - Math.max(0, sin(4 * u)) * (1 - h));
+    } else if (a === 'coffee') {
+      const h = pulse(.18, .37, .48, .62) + pulse(.7, .81, .86, 1),
+        i = 11 - 4 * h,
+        j = 10 - 2 * h + 4 * (1 - on);
+      gaze = .65 * (1 - h);
+      eyes = h > .75 ? E_SIP : E_OPEN;
+      y = .5 * h;
+      add(mug(0, 0), i, j);
+      hand(i + 4, j);
+      for (let n = 0; n < 2; n++) {
+        let p = (t * .75 + n * .5) % 1;
+        add(pxRows(['.v', 'v.', '.v'], 0, 0), i + 1 + n * 2 + .6 * sin(p), j - 2 - p * 5, Math.sin(Math.PI * p), 0, 0);
+      }
+    } else if (a === 'sleep') {
+      let b = (1 - cos(u * 2)) / 2;
+      y = 1.1 * b;
+      eyes = E_CLOSED;
+      add(CAP, 0, -5 * (1 - on) + .25 * b);
+      add(pxRows(['.bb.', 'bwbb', 'bbbb', '.bb.'], 6, 10), 0, 0, b, 8, 12);
+      for (let n = 0; n < 3; n++) {
+        let p = (u * 1.6 + n / 3) % 1;
+        add(pxRows(['GGGG', '..G.', '.G..', 'GGGG'], 0, 0), 15 + 6 * p, 3 - 11 * p, on * Math.sin(Math.PI * p), 0, 0);
+      }
+    } else if (a === 'wave') {
+      let h = sin(3 * u),
+        r = pulse(0, .12, .86, 1);
+      eyes = E_HAPPY;
+      add(BLUSH);
+      x = .55 * h;
+      y = .45 * cos(6 * u);
+      hand(-2, 9);
+      hand(15 + 2 * h, 9 - 5.8 * r + 1.2 * h * h);
+      if (Math.abs(h) > .78 && r > .6) add(pxRows(['G.', '.G'], 0, 0), h > 0 ? 20 : 12, 1);
+    } else if (a === 'jump') {
+      let f = u * 2 % 1,
+        b = clamp((f - .18) / .64),
+        h = 4 * b * (1 - b),
+        squat = Math.sin(Math.PI * clamp(f / .18)) + Math.sin(Math.PI * clamp((f - .82) / .18));
+      y = 1.2 * squat - 5.5 * h;
+      eyes = h > .1 ? E_HAPPY : squat > .5 ? E_CLOSED : E_OPEN;
+      hand(-2 - 1.4 * h, 9 - 6 * h);
+      hand(14 + 1.4 * h, 9 - 6 * h);
+      if (h > .4) add(BLUSH);
+      for (let side of [-1, 1]) star(8 + side * 12, 3, pulse(.32, .46, .52, .76, f));
+    } else if (a === 'book') {
+      let f = u * 2 % 1,
+        j = 4 * (1 - on),
+        p = ramp(.62, .98, f);
+      eyes = E_DOWN;
+      gaze = -1 + 2 * pulse(.02, .58, .61, .82, f);
+      add(BOOK, 0, j);
+      let w = Math.round(4 * Math.abs(cos(p / 2)));
+      if (p > 0 && p < 1) add(pxRows(Array(4).fill('m'.repeat(w) + 'o'), p < .5 ? 7 : 7 - w, 11), 0, j - 2 * sin(p / 2));
+      hand(-2, 11 + j);
+      hand(12 - 1.5 * sin(p / 2), 11 + j - sin(p / 2));
+    } else if (a === 'shades') {
+      let h = pulse(.03, .24, .87, 1),
+        q = pulse(.25, .4, .8, .95);
+      y = .7 * pulse(.2, .25, .26, .34);
+      add(PARTS.shades, 0, -9 * (1 - h) + .5 * pulse(.22, .25, .26, .31));
+      add(PARTS.thumb, 0, 1 - q, q + .15 * pulse(.31, .4, .41, .48), 17, 11);
+      star(10, 8, pulse(.4, .47, .48, .58));
+      star(20, 4, pulse(.54, .61, .62, .72));
+    } else if (a === 'music') {
+      x = 1.05 * sin(3 * u);
+      y = .65 * (cos(6 * u) - 1);
+      add(PARTS.phones.slice(E_HAPPY.length), 0, 0);
+      eyes = E_HAPPY;
+      for (let n = 0; n < 3; n++) {
+        let p = (u * 2 + n / 3) % 1;
+        add(note(0, 0, ['B', 'r', 'y'][n]), [-5, 18, 11][n] + sin(p), [5, 6, 0][n] - p * 10, Math.sin(Math.PI * p), 0, 0);
+      }
+    } else if (a === 'gum') {
+      let k = ramp(0, .62),
+        p = clamp((u - .65) / .32);
+      eyes = u > .51 && u < .9 ? E_WIDE : E_OPEN;
+      if (u < .65) add(PARTS.gum.frames[3].slice(E_WIDE.length), 0, 1 - k, .15 + .92 * k + .03 * sin(4 * u), 7.5, 11);else {
+        y = -1.4 * sin(p / 2);
+        for (let i = 0; i < 10; i++) {
+          let d = 3 + 9 * Math.sqrt(p);
+          add(pxRows(['r'], 0, 0), 7 + d * cos(i / 10), 10 + d * sin(i / 10) + 5 * p * p, 1 - p * p, 0, 0);
+        }
+        add(PARTS.gum.frames[5].slice(E_WIDE.length), 0, p, pulse(.65, .7, .86, .99));
+      }
+    } else if (a === 'look') {
+      let h = pulse(.18, .51, .71, .99),
+        i = 14 - 18 * h,
+        j = 2 + 2 * sin(u * 2) + 3 * (1 - on);
+      gaze = 1 - 2 * pulse(.1, .43, .67, .92);
+      x = .65 * gaze;
+      add(LENS(0, 0), i, j);
+      add(pxRows(['cc', 'cc'], 0, 0), i + 2.5, j + 7);
+      hand(i + 1.5, j + 8);
+      add(pxRows(['yyy', '..y', '.y.', '...', '.y.'], 18, -4), 0, 0, pulse(.48, .59, .72, .85), 19, 0);
+    } else if (a === 'laptop') {
+      let j = 4 * (1 - on),
+        busy = 1 - pulse(.4, .45, .57, .62);
+      y = .24 * sin(5 * u) * busy;
+      gaze = sin(u) * .65;
+      eyes = busy < .1 ? E_CLOSED : E_OPEN;
+      add(LAPTOP, 1, j);
+      hand(1, 12 + j + busy * sin(8 * u));
+      hand(11, 12 + j - busy * sin(8 * u));
+      star(17, 7, pulse(.79, .87, .88, .98));
+    }
+    x *= on;
+    y *= on;
+    draw(bodyArt);
+    draw(on < .46 ? E_OPEN : eyes, gaze * on);
+    if (!on) return;
+    for (const [art, dx = 0, dy = 0, k = 1, cx = 8, cy = 9] of layers) {
+      const prop = sprite(art);
+      draw(art, dx + (prop.x - cx) * k * (1 - on), dy + (prop.y - cy) * k * (1 - on), k * on, cx, cy);
+    }
+  };
+})();
+
+// Only timed idle scenes use this renderer. Welcome and basketball still drive the SVG directly.
+function stopIdleAct(el) {
+  clearTimeout(actT);
+  el.querySelector(".idle-act")?.remove();
+  el.dataset.act = "";
+}
+function playIdleAct(el, action) {
+  stopIdleAct(el);
+  const canvas = document.createElement("canvas");
+  canvas.width = 320;
+  canvas.height = 256;
+  canvas.className = "idle-act";
+  canvas.setAttribute("aria-hidden", "true");
+  el.prepend(canvas);
+  const start = performance.now(), duration = ACT_MS[action], step = 1000 / 12;
+  function tick() {
+    const elapsed = performance.now() - start;
+    if (elapsed >= duration || document.hidden || still() || !canvas.isConnected) {
+      stopIdleAct(el);
+      scheduleAct();
+      return;
+    }
+    // Anchor to the start time so delayed timers skip stale frames without slowing the action.
+    const frame = Math.floor(elapsed / step);
+    paintIdleAct(canvas, action, frame * step);
+    const next = Math.min(duration, (frame + 1) * step);
+    actT = setTimeout(tick, Math.ceil(start + next - performance.now()));
+  }
+  tick();
+}
+function scheduleAct(ms) {
+  clearTimeout(actT);
+  // A delayed reset after petting can replace a running timer. Never leave its last frame on top.
+  $("pet")?.querySelector(".idle-act")?.remove();
+  actT = setTimeout(doAct, ms ?? 7000 + Math.random() * 9000);
+}
 function doAct() {
   const el = $("pet");
   if (!el || still() || petMode !== "idle" || petHover || document.hidden || el.classList.contains("hide")) return scheduleAct();
   let a; do a = ACTS[Math.floor(Math.random() * ACTS.length)]; while (a === el.dataset.last && ACTS.length > 1);
-  el.dataset.act = a; el.dataset.last = a;
-  actT = setTimeout(() => { el.dataset.act = ""; scheduleAct(); }, ACT_MS[a]);
+  el.dataset.last = a;
+  playIdleAct(el, a);
 }
 // ---- petting, with variety (12-09: "every click the same" got boring long before 100) ------
 const rnd = (a) => a[Math.floor(Math.random() * a.length)];
@@ -10529,7 +10763,7 @@ function petIt() {
   const now = Date.now();
   combo = now - lastPet < 600 ? combo + 1 : 1;
   lastPet = now;
-  clearTimeout(actT); el.dataset.act = "";
+  stopIdleAct(el);
   const c = el.querySelector(".combo");
   if (still()) { el.classList.remove("squish"); void el.offsetWidth; el.classList.add("squish"); }
   else if (petMode !== "dizzy") petReact(el);
@@ -10601,7 +10835,7 @@ function petGiveUp(el, c) {
 function petSafe() {
   const el = $("pet");
   if (!el || ["flag", "drop", "tidy"].includes(petMode)) return;
-  clearTimeout(actT); clearTimeout(calmT); el.dataset.act = ""; combo = 0;
+  stopIdleAct(el); clearTimeout(calmT); combo = 0;
   petSet("idle"); void el.offsetWidth;
   petSet("safe");
   if (!still()) setTimeout(() => {            // the moment the shield lands: the brain shakes, the window glows blue
@@ -10704,7 +10938,7 @@ function hoopMove(x, y) {
 }
 function gameStart(pet, e, game) {
   const old = $("court"); if (old) old.remove();
-  clearTimeout(actT); pet.dataset.act = ""; petSet("idle");
+  stopIdleAct(pet); petSet("idle");
   const W = innerWidth, H = innerHeight, cx = W / 2;
   game = game || gameOfToday();
   const court = document.createElement("div");
