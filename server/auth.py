@@ -159,13 +159,27 @@ class Senders:
             # one line, flushed now: Cloud Run's log shows it at once (print() alone can sit in a buffer)
             print(f"[auth] (dev) email to {to}: {subject}", flush=True)
             return
-        body = json.dumps({"from": self.env("RELAY_MAIL_FROM", "DeskMemory <hello@deskmemory.app>"),
+        sender = self.env("RELAY_MAIL_FROM", "DeskMemory <hello@deskmemory.app>").strip()
+        if "<" not in sender and " " in sender:          # "DeskMemory hi@x.com" -> "DeskMemory <hi@x.com>"
+            name, addr = sender.rsplit(" ", 1)
+            sender = f"{name.strip()} <{addr.strip()}>"
+        body = json.dumps({"from": sender,
                            "to": [to], "subject": subject, "text": text,
                            **({"html": html} if html else {})}).encode()
         req = urllib.request.Request("https://api.resend.com/emails", data=body, method="POST",
                                      headers={"Authorization": f"Bearer {key}",
                                               "Content-Type": "application/json"})
-        urllib.request.urlopen(req, timeout=15).read()
+        try:
+            urllib.request.urlopen(req, timeout=15).read()
+        except Exception as e:                       # 12-12: say why in the log, and a clear answer to the app
+            said = ""
+            if hasattr(e, "read"):
+                try:
+                    said = e.read().decode("utf-8", "replace")[:300]
+                except Exception:
+                    pass
+            print(f"[auth] email to {to} NOT sent: {getattr(e, 'code', '')} {e} {said}", flush=True)
+            raise AuthError(503, "We couldn't send the email just now. Try again in a few minutes.", need="mail") from None
 
 
 # ---- the logic, given a place to keep records (get/set) and senders -----------------------------

@@ -898,3 +898,26 @@ def test_code_emails_are_designed_and_in_the_apps_language(relay, monkeypatch):
             s, t, h = mail.render(kind, "123456", lang)
             assert "123456" in s and "123456" in t and h.count("<td style=\"padding:0 2px\">") == 6
     assert mail.pick_lang("zh-TW") == "zh-Hant" and mail.pick_lang("zh-CN") == "zh-Hans"
+
+
+def test_a_failed_email_says_so_and_the_sender_is_fixed_up(relay, monkeypatch):
+    """12-12: Resend refusing (bad key, bad sender, not allowed) is a clear 503 + a log line,
+    not a crash; "Name addr@x" without <> is sent as "Name <addr@x>"."""
+    import io
+    import urllib.error
+    from server import auth
+    r, c, _ = relay
+    got = {}
+    envs = {"RELAY_MAIL_KEY": "re_test", "RELAY_MAIL_FROM": "DeskMemory onboarding@resend.dev"}
+
+    def refuse(req, timeout=0):
+        got["from"] = json.loads(req.data)["from"]
+        raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, io.BytesIO(b'{"message":"not allowed"}'))
+    monkeypatch.setattr(auth.urllib.request, "urlopen", refuse)
+    s = auth.Senders(lambda k, d="": envs.get(k, d))
+    try:
+        s.email("x@y.com", "subj", "text", "<p>html</p>")
+        raise AssertionError("should refuse")
+    except auth.AuthError as e:
+        assert e.status == 503 and e.need == "mail"
+    assert got["from"] == "DeskMemory <onboarding@resend.dev>"
