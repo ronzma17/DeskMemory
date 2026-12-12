@@ -192,12 +192,12 @@ const T = {
     "highlight": "Search it.",
     "tryIt": "See what it can answer",
     "tryAgain": "Ask it another",
-    "tries": [[0, 0, "review outline"], [0, 0, "chapters 3 and 5"], [0, 1, "What did the teacher say to focus on for the final?"], [0, 1, "Which chapters are on the exam?"], [1, 0, "Westlake Electric"], [1, 0, "$87.40"], [1, 1, "When is my electric bill due?"], [1, 1, "How much do I owe for power this month?"], [2, 0, "NightOwl"], [2, 0, "match results"], [2, 1, "Who was the player who carried us last night?"], [2, 1, "What was my teammate's Steam name?"], [3, 0, "pork belly"], [3, 0, "rock sugar"], [3, 1, "How long do I simmer the braised pork?"], [3, 1, "How much rock sugar did that recipe need?"], [4, 0, "Résumé.pdf"], [4, 0, "Canva"], [4, 1, "Where did I download my résumé from?"], [4, 1, "When did I last export my résumé?"]],
+    "tries": [[0, 0, "review outline"], [0, 0, "chapters 3 and 5"], [0, 1, "Which chapters did the teacher say to focus on in yesterday's class?"], [0, 1, "What did Dr. Chen put on screen about the final?"], [1, 0, "Westlake Electric"], [1, 0, "pay by"], [1, 1, "How much was the power bill in that email last week?"], [1, 1, "When did the electric company say I have to pay by?"], [2, 0, "NightOwl"], [2, 0, "match results"], [2, 1, "What was the name of the guy who carried us last night?"], [2, 1, "Who topped the scoreboard in my game last night?"], [3, 0, "rock sugar"], [3, 0, "pork belly"], [3, 1, "How much rock sugar did that braised pork video I watched on Tuesday use?"], [3, 1, "How long did that braised pork video say to simmer it?"], [4, 0, "Resume.pdf"], [4, 0, "Canva"], [4, 1, "Which site did I make my resume on?"], [4, 1, "When did I last download my resume?"]],
     "sample": "Interactive demo",
     "byWord": "Search",
     "byAsk": "Ask AI",
     "clear": "Clear",
-    "placeholder": "Try “bill” or “résumé”",
+    "placeholder": "Try “bill” or “resume”",
     "askHint": "Ask about one of the examples",
     "demoNote": "Five sample memories. Nothing you type here is sent or saved.",
     "nomatch": "No match in these five examples. Pick a topic above or try another word.",
@@ -210,40 +210,40 @@ const T = {
         "word": "Outline",
         "heading": "Final review outline",
         "snippet": "Six chapters. Focus on chapters 3 and 5.",
-        "ask": "Where's the outline the teacher shared in yesterday's class?",
-        "answer": "Your teacher shared “Final review outline” on Zoom. Focus on chapters 3 and 5 out of six.",
+        "ask": "Which chapters did Dr. Chen say to focus on for the final?",
+        "answer": "Chapters 3 and 5. It was on Dr. Chen's shared screen in yesterday's Zoom class: the exam covers all six, but those two are the focus.",
         "source": "Zoom · Yesterday 2:40 PM"
       },
       {
         "word": "Power bill",
         "heading": "November power bill",
         "snippet": "Amount due $87.40 · Pay by December 15",
-        "ask": "How much was last month's power bill?",
-        "answer": "$87.40, due December 15. It was in the bill email you opened on November 28.",
+        "ask": "How much was that power bill email, and when's it due?",
+        "answer": "$87.40, due December 15. It's the Westlake Electric email you opened on November 28.",
         "source": "Outlook · Nov 28 9:03 AM"
       },
       {
         "word": "Teammate",
         "heading": "Teammate ID · Match results",
         "snippet": "NightOwl_0721 · 1st on the scoreboard",
-        "ask": "What was my teammate's ID last game?",
-        "answer": "NightOwl_0721 on Steam. He topped the scoreboard at the end of the match.",
+        "ask": "What was the name of the guy who carried us last night?",
+        "answer": "NightOwl_0721. He was first on the Steam match results you saw at 11:48 last night, with 4,820 points.",
         "source": "Steam · Last night 11:48 PM"
       },
       {
         "word": "Recipe",
         "heading": "Recipe · Red-braised pork",
         "snippet": "Pork belly, 1 lb. Rock sugar, 1 oz. Simmer for one hour.",
-        "ask": "Where's that braised pork recipe I saw two days ago?",
-        "answer": "“Easy red-braised pork belly” in Chrome. Simmer 1 lb of pork belly with 1 oz of rock sugar for one hour.",
-        "source": "Chrome · Tuesday 7:20 PM"
+        "ask": "How much rock sugar did that braised pork video I watched on Tuesday use?",
+        "answer": "1 oz, for 1 lb of pork belly, then simmer for an hour. That's from the “Easy red-braised pork belly” video you watched on YouTube on Tuesday at 7:20 PM.",
+        "source": "YouTube · Tuesday 7:20 PM"
       },
       {
-        "word": "Résumé",
-        "heading": "Résumé templates for your job search",
-        "snippet": "Canva · Download complete · Résumé.pdf",
-        "ask": "What was that site I used to build my résumé?",
-        "answer": "It was Canva. You downloaded your résumé as a PDF on November 3.",
+        "word": "Resume",
+        "heading": "Resume templates for your job search",
+        "snippet": "Canva · Download complete · Resume.pdf",
+        "ask": "Which site did I make my resume on?",
+        "answer": "Canva. You downloaded it there as Resume.pdf on the evening of November 3.",
         "source": "Chrome · Nov 3 8:15 PM"
       }
     ]
@@ -330,7 +330,7 @@ const T = {
     "highlight": "搜一下。",
     "tryIt": "看看它能答什么",
     "tryAgain": "再问它一个",
-    "tries": [[0, 0, "期末大纲"], [0, 0, "第 3 章"], [0, 1, "老师说期末重点复习哪几章？"], [0, 1, "期末考试考几章？"], [1, 0, "Westlake Electric"], [1, 0, "87.40"], [1, 1, "电费哪天之前要交？"], [1, 1, "这个月电费要交多少？"], [2, 0, "NightOwl"], [2, 0, "对局结算"], [2, 1, "昨晚带飞我们的那个玩家叫什么？"], [2, 1, "我队友的 Steam 名字是什么？"], [3, 0, "五花肉"], [3, 0, "冰糖"], [3, 1, "红烧肉要炖多久？"], [3, 1, "那个菜谱放多少冰糖？"], [4, 0, "Résumé.pdf"], [4, 0, "Canva"], [4, 1, "我的简历是在哪个网站下载的？"], [4, 1, "我上次导出简历是什么时候？"]],
+    "tries": [[0, 0, "期末大纲"], [0, 0, "第 3 章"], [0, 1, "昨天网课上老师说期末重点看哪几章？"], [0, 1, "陈老师昨天共享的屏幕上写了啥？"], [1, 0, "Westlake Electric"], [1, 0, "87.40"], [1, 1, "上周那封电费邮件里写的要交多少？"], [1, 1, "电力公司说电费哪天之前要交？"], [2, 0, "NightOwl"], [2, 0, "对局结算"], [2, 1, "昨晚带飞我们的那个人叫啥？想加他好友"], [2, 1, "昨晚那局谁拿了第一？"], [3, 0, "冰糖"], [3, 0, "五花肉"], [3, 1, "周二晚上看的那个红烧肉视频，冰糖放多少来着？"], [3, 1, "我前两天看的那个红烧肉视频说要炖多久？"], [4, 0, "Resume.pdf"], [4, 0, "Canva"], [4, 1, "我上次是在哪个网站做的简历？"], [4, 1, "我最后一次下载简历是哪天？"]],
     "sample": "互动演示",
     "byWord": "搜一下",
     "byAsk": "问 AI",
@@ -348,40 +348,40 @@ const T = {
         "word": "复习大纲",
         "heading": "期末复习大纲",
         "snippet": "一共 6 章，重点复习第 3 章和第 5 章。",
-        "ask": "昨天会议里老师说的大纲在哪？",
-        "answer": "老师在 Zoom 上共享了《期末复习大纲》，一共 6 章，重点是第 3 和第 5 章。",
+        "ask": "昨天网课上老师说期末重点看哪几章？",
+        "answer": "第 3 章和第 5 章。是昨天下午陈老师在 Zoom 上共享屏幕时写的：6 章都考，这两章是重点。",
         "source": "Zoom · 昨天 下午 2:40"
       },
       {
         "word": "电费",
         "heading": "11 月电费账单",
         "snippet": "本期应付 $87.40，缴费截止日为 12 月 15 日。",
-        "ask": "上个月的电费账单多少钱来着？",
-        "answer": "$87.40，12 月 15 日前缴清。在你 11 月 28 日打开的电费邮件里。",
+        "ask": "那封电费邮件说要交多少？哪天截止？",
+        "answer": "$87.40，12 月 15 日前交。是你 11 月 28 日早上打开的 Westlake Electric 那封邮件。",
         "source": "Outlook · 11 月 28 日 上午 9:03"
       },
       {
         "word": "队友 ID",
         "heading": "队友 ID · 对局结算",
         "snippet": "NightOwl_0721 · 本场得分排名第 1",
-        "ask": "上把游戏的队友 ID 叫啥来着？",
-        "answer": "“NightOwl_0721”，Steam 上的。结算页面上他排第一。",
+        "ask": "昨晚带飞我们的那个人叫啥？想加他好友",
+        "answer": "NightOwl_0721。你昨晚 11:48 看到的 Steam 结算页上，他 4,820 分排第一。",
         "source": "Steam · 昨晚 11:48"
       },
       {
         "word": "红烧肉",
         "heading": "零失败红烧肉菜谱",
         "snippet": "五花肉 1 磅，冰糖 1 盎司。小火慢炖 1 小时。",
-        "ask": "前天看的那个红烧肉菜谱在哪？",
-        "answer": "在 Chrome 看过的《零失败红烧肉》。五花肉 1 磅，冰糖 1 盎司，小火炖 1 小时。",
-        "source": "Chrome · 周二 晚上 7:20"
+        "ask": "周二晚上看的那个红烧肉视频，冰糖放多少来着？",
+        "answer": "1 盎司，配 1 磅五花肉，小火炖 1 小时。出自你周二晚上 7:20 在 YouTube 上看的《零失败红烧肉》视频。",
+        "source": "YouTube · 周二 晚上 7:20"
       },
       {
         "word": "简历",
         "heading": "简历模板 · 在线编辑",
-        "snippet": "Canva · 已下载 Résumé.pdf",
-        "ask": "之前做简历用的那个网站叫啥来着？",
-        "answer": "是 Canva。你在 11 月 3 日把简历下载成了 PDF。",
+        "snippet": "Canva · 已下载 Resume.pdf",
+        "ask": "我上次是在哪个网站做的简历？",
+        "answer": "Canva。你 11 月 3 日晚上在那里把简历下载成了 Resume.pdf。",
         "source": "Chrome · 11 月 3 日 晚上 8:15"
       }
     ]
@@ -468,7 +468,7 @@ const T = {
     "highlight": "搜一下。",
     "tryIt": "看看它能答什麼",
     "tryAgain": "再問它一個",
-    "tries": [[0, 0, "期末大綱"], [0, 0, "第 3 章"], [0, 1, "老師說期末重點複習哪幾章？"], [0, 1, "期末考試考幾章？"], [1, 0, "Westlake Electric"], [1, 0, "87.40"], [1, 1, "電費哪天之前要繳？"], [1, 1, "這個月電費要繳多少？"], [2, 0, "NightOwl"], [2, 0, "對戰結果"], [2, 1, "昨晚帶飛我們的那個玩家叫什麼？"], [2, 1, "我隊友的 Steam 名稱是什麼？"], [3, 0, "五花肉"], [3, 0, "冰糖"], [3, 1, "紅燒肉要燉多久？"], [3, 1, "那個食譜放多少冰糖？"], [4, 0, "Résumé.pdf"], [4, 0, "Canva"], [4, 1, "我的履歷是在哪個網站下載的？"], [4, 1, "我上次匯出履歷是什麼時候？"]],
+    "tries": [[0, 0, "期末大綱"], [0, 0, "第 3 章"], [0, 1, "老師說期末重點複習哪幾章？"], [0, 1, "期末考試考幾章？"], [1, 0, "Westlake Electric"], [1, 0, "87.40"], [1, 1, "電費哪天之前要繳？"], [1, 1, "這個月電費要繳多少？"], [2, 0, "NightOwl"], [2, 0, "對戰結果"], [2, 1, "昨晚帶飛我們的那個玩家叫什麼？"], [2, 1, "我隊友的 Steam 名稱是什麼？"], [3, 0, "五花肉"], [3, 0, "冰糖"], [3, 1, "紅燒肉要燉多久？"], [3, 1, "那個食譜放多少冰糖？"], [4, 0, "Resume.pdf"], [4, 0, "Canva"], [4, 1, "我的履歷是在哪個網站下載的？"], [4, 1, "我上次匯出履歷是什麼時候？"]],
     "sample": "互動示範",
     "byWord": "搜一下",
     "byAsk": "問 AI",
@@ -511,13 +511,13 @@ const T = {
         "heading": "零失敗紅燒肉食譜",
         "snippet": "五花肉 1 磅，冰糖 1 盎司。小火慢燉 1 小時。",
         "ask": "前天看的那個紅燒肉食譜在哪？",
-        "answer": "在 Chrome 看過的《零失敗紅燒肉》。五花肉 1 磅，冰糖 1 盎司，小火燉 1 小時。",
-        "source": "Chrome · 週二 晚上 7:20"
+        "answer": "在 YouTube 上看過的《零失敗紅燒肉》影片。五花肉 1 磅，冰糖 1 盎司，小火燉 1 小時。",
+        "source": "YouTube · 週二 晚上 7:20"
       },
       {
         "word": "履歷",
         "heading": "履歷範本 · 線上編輯",
-        "snippet": "Canva · 已下載 Résumé.pdf",
+        "snippet": "Canva · 已下載 Resume.pdf",
         "ask": "之前做履歷用的那個網站叫什麼？",
         "answer": "是 Canva。你在 11 月 3 日把履歷下載成了 PDF。",
         "source": "Chrome · 11 月 3 日 晚上 8:15"
@@ -531,7 +531,7 @@ const el = id => document.getElementById(id);
 const field = el('demoInput');
 let t, active = 1, asking = true;
 // 12-11: when nobody touches it, the examples take turns in both ways: power bill and
-// résumé are asked, teammate searched, recipe asked, outline searched. Visitors can still
+// resume are asked, teammate searched, recipe asked, outline searched. Visitors can still
 // pick an example or switch Search / Ask AI themselves.
 const ASKED = {1: true, 4: true, 2: false, 3: true, 0: false};
 
