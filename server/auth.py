@@ -139,7 +139,8 @@ class Senders:
         key = self.env("RELAY_MAIL_KEY")
         if not key:
             self.sent.append(("email", to, text))
-            print(f"[auth] (dev) email to {to}: {text}")
+            # one line, flushed now: Cloud Run's log shows it at once (print() alone can sit in a buffer)
+            print(f"[auth] (dev) email to {to}: {subject}", flush=True)
             return
         body = json.dumps({"from": self.env("RELAY_MAIL_FROM", "DeskMemory <hello@deskmemory.app>"),
                            "to": [to], "subject": subject, "text": text,
