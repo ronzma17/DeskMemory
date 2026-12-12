@@ -1,10 +1,12 @@
-"""Tray bindings, search-window lifecycle and the authenticated main-window handoff."""
+"""The tray, global shortcut and toolbar share one authenticated window."""
 import json
+import sys
 import urllib.error
+from types import SimpleNamespace
 
 import pytest
 
-from deskmemory import hotkey, quicksearch
+from deskmemory import appwindow, hotkey, quicksearch
 from deskmemory.config import Config
 from deskmemory.privacy import load_settings
 from deskmemory.selfscreen import own_window
@@ -37,95 +39,111 @@ def test_bindings_can_swap_disable_and_report_conflict(monkeypatch):
     assert quick["ok"] is False and pause["ok"]
     hotkey.register(win, '{"quick":""}', held)
     assert quick["ok"] is None and list(win.keys) == [1]
+    # Without a recorder, the standalone app should only register Mini.
+    win.keys.clear()
+    hotkey.register(win, "", {}, pause=False)
+    assert list(win.keys) == [2]
 
 
 def test_quick_position_and_no_self_capture():
-    assert own_window("DeskMemory.exe", quicksearch.TITLE)
+    assert own_window("DeskMemory.exe", appwindow.TITLE)
     left = (-1920, -50, 0, 1030)
     assert quicksearch.bounds(left, 64, 1.5) == (-1470, 166, 1020, 96)
     assert quicksearch.bounds(left, 300, 1.5) == (-1470, 166, 1020, 450)
-    assert quicksearch.bounds((0, 0, 600, 400), 490, 2) == (0, 80, 600, 320)
+    assert quicksearch.bounds((0, 0, 600, 400), 490, 2) == (0, 0, 600, 400)
+    assert quicksearch.bounds(left, 300, 1, (-800, 900)) == (-800, 730, 680, 300)
 
 
-def test_handoff_expires_and_rejects_unknown_commands(monkeypatch):
-    h = quicksearch.Handoff()
-    with pytest.raises(ValueError):
-        h.put({"action": "execute"})
-    h.put({"action": "search", "q": " abc "})
-    assert h.take() == {"action": "search", "q": "abc"}
-    assert not h.take()
-    h.put({"action": "ask", "q": "old question"})
-    monkeypatch.setattr(quicksearch.time, "monotonic", lambda: float("inf"))
-    assert not h.take()
+def test_compact_restores_same_form_and_minimum(monkeypatch):
+    from collections import namedtuple
+    Rect = namedtuple("Rectangle", "Left Top Width Height")
+    Size = namedtuple("Size", "Width Height")
+    area = SimpleNamespace(Left=-1600, Top=0, Right=0, Bottom=900, Width=1600, Height=900)
+    screen = SimpleNamespace(WorkingArea=area)
+    screens = SimpleNamespace(FromPoint=lambda p: screen, FromControl=lambda f: screen)
+    forms = SimpleNamespace(Screen=screens, Cursor=SimpleNamespace(Position=(-100, 0)),
+                            FormWindowState=SimpleNamespace(Normal=0))
+    monkeypatch.setitem(sys.modules, "System.Drawing", SimpleNamespace(Rectangle=Rect, Size=Size))
+    monkeypatch.setitem(sys.modules, "System.Windows.Forms", forms)
+    original = Rect(120, 100, 1200, 820)
+    minimum = Size(420, 520)
+    form = SimpleNamespace(Bounds=original, MinimumSize=minimum, WindowState=2, TopMost=False,
+                           Width=1200, Height=820, ClientSize=Size(1200, 820))
+    bridge = appwindow.Bridge("about:blank")
+    bridge._window = SimpleNamespace(native=form)
+    bridge._on_ui_thread = lambda fn: fn() is None
+    assert bridge.compact(66, 1, True)
+    assert form.Bounds == Rect(-1140, 180, 680, 66)
+    assert form.WindowState == 0 and form.MinimumSize.Height == 1 and form.TopMost
+    form.Left, form.Top = -920, 130  # dragged while searching
+    assert bridge.compact(400, 1)
+    assert form.Bounds == Rect(-920, 130, 680, 400)
+    assert bridge.compact(0, 1)
+    assert form.Bounds == original and form.MinimumSize == minimum
+    assert form.WindowState == 2 and not form.TopMost
 
 
-def test_quick_settings_search_and_handoff(data):
-    d, (a, b, c) = data
-    opened = []
+def test_tray_modes_reach_an_already_open_or_loading_window(monkeypatch, tmp_path):
+    sent, calls = [], []
+    def wait(handles, all_, timeout):
+        if not sent:
+            raise StopIteration
+        return handles.index(sent.pop(0))
 
-    class Tray:
-        def open_main(self):
-            opened.append(True)
+    win = SimpleNamespace(CreateEvent=lambda *args: args[-1], SetEvent=sent.append,
+                          WaitForMultipleObjects=wait, WAIT_OBJECT_0=0, INFINITE=-1)
+    monkeypatch.setitem(sys.modules, "win32event", win)
+    monkeypatch.setattr(quicksearch, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(quicksearch, "threading", SimpleNamespace(
+        Thread=lambda target, **kw: SimpleNamespace(start=target)))
+    tray = quicksearch.WindowModes(tmp_path)
+    tray.request("mini")
+    listener = quicksearch.WindowModes(tmp_path)
+    assert not set(listener.events.values()) & set(quicksearch.WindowModes(tmp_path / "other").events.values())
 
-    ui = WebUI(Config(), port=18765, recorder=Tray()).start()
+    def loaded():
+        calls.append("ready")
+        tray.request("toggle")
+        tray.request("full")
+
+    window = SimpleNamespace(events=SimpleNamespace(loaded=SimpleNamespace(wait=loaded)), run_js=calls.append)
+    with pytest.raises(StopIteration):
+        listener.listen(window)
+    assert calls == ["ready", 'window.deskMode("mini")', 'window.deskMode("toggle")', 'window.deskMode("full")']
+
+
+def test_quick_settings_and_main_unlock(data):
+    d, (_, _, c) = data
+    ui = WebUI(Config(), port=18765).start()
     base = ui.url.split("/?")[0]
     headers = {"X-Token": ui.token}
     try:
+        html = get(base + "/", headers)[1]
+        assert b'id="miniBtn"' in html and b'id="miniQuery"' in html
         with pytest.raises(urllib.error.HTTPError) as err:
-            get(base + "/quick")
-        assert err.value.code == 403
-        html = get(base + "/quick", headers)[1]
-        assert b"activateBar" in html and b"<!--brain-->" not in html
+            get(base + "/quick", headers)
+        assert err.value.code == 404
         state = {"quick_limit": 7, "quick_full": True, "quick_clear": False, "lang": "zh-Hant"}
         post(base + "/api/settings", state, headers)
         post(base + "/api/settings", {"quick_limit": 40, "quick_full": "no"}, headers)
-        assert load_settings(d).quick_full
-        config = json.loads(get(base + "/api/quick/config", headers)[1])
-        assert config["limit"] == 7 and not config["clear"] and config["lang"] == "zh-Hant"
-        hits = json.loads(get(base + "/api/search?q=Gmail", headers)[1])["hits"]
-        assert hits and hits[0]["id"] == c
-        cmd = {"action": "shot", "q": "Gmail", "id": c}
-        post(base + "/api/quick/open", cmd, headers)
-        assert opened == [True]
-        assert post(base + "/api/quick/take", {}, headers)[1] == cmd
-        assert post(base + "/api/quick/take", {}, headers)[1] == {}
+        config = load_settings(d)
+        assert config.quick_full and not config.quick_clear and config.quick_limit == 7
         ui.api.lock.setup("506192", "pin")
         main = ui.api.lock.set_mode("506192", True)["key"]
-        for path in ("take", "open"):
-            with pytest.raises(urllib.error.HTTPError) as err:
-                post(base + "/api/quick/" + path, cmd, headers)
-            assert err.value.code == 423
-        assert opened == [True]
-        key = ui.api.lock.unlock("506192")["key"]
-        post(base + "/api/quick/close", {}, {**headers, "X-Unlock": key})
-        assert not ui.api.lock.valid(key) and ui.api.lock.valid(main)
+        with pytest.raises(urllib.error.HTTPError) as err:
+            get(base + "/api/search?q=Gmail", headers)
+        assert err.value.code == 423
+        hits = json.loads(get(base + "/api/search?q=Gmail", {**headers, "X-Unlock": main})[1])["hits"]
+        assert hits and hits[0]["id"] == c
     finally:
         ui.stop()
 
 
-def test_warm_toggle_and_focus_restore(monkeypatch):
-    import sys
-    from types import SimpleNamespace
-
+def test_shortcut_restores_minimized_window_before_focusing(monkeypatch):
     calls = []
-    fake = SimpleNamespace(
-        GetForegroundWindow=lambda: 77, GetCursorPos=lambda: (-30, 80),
-        MonitorFromPoint=lambda pos, _: pos, GetMonitorInfo=lambda pos: {"Work": (-1280, 0, 0, 800)},
-        IsWindow=lambda h: h == 77, SetForegroundWindow=lambda h: calls.append(h))
-    for mod in ("win32api", "win32gui"):
-        monkeypatch.setitem(sys.modules, mod, fake)
-    monkeypatch.setattr(quicksearch, "set_pos", lambda hwnd, *args: calls.append(args))
-    bridge = quicksearch.Bridge()
-    bridge._hwnd = 42
-    bridge._window = SimpleNamespace(
-        show=lambda: calls.append("show"), hide=lambda: calls.append("hide"),
-        run_js=lambda js: 1.25 if js == "window.devicePixelRatio" else calls.append(js))
-    bridge._toggle()
-    assert calls[-4:] == [(-1065, 160, 850, 80, 20), "show", 42, "activateBar(); true"]
-    bridge._toggle()
-    assert calls[-1] == "dismiss(true); true"
-    bridge.hide(True)
-    assert calls[-2:] == ["hide", 77]
-    bridge._toggle()
-    bridge.hide(False)
-    assert calls[-1] == "hide"   # a click outside mustn't take focus back
+    user32 = SimpleNamespace(IsIconic=lambda h: True, ShowWindow=lambda *args: calls.append(args),
+                             SetForegroundWindow=calls.append)
+    monkeypatch.setattr(appwindow, "find_window", lambda pid: 99)
+    monkeypatch.setattr(appwindow, "_user32", lambda: user32)
+    assert appwindow.bring_to_front(42)
+    assert calls == [(99, 9), 99]

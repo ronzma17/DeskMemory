@@ -66,28 +66,15 @@ class AppWindow:
 
 def bring_to_front(pid: int) -> bool:
     """Find the window of that process and show it (restore it if minimized)."""
-    try:
-        import win32con
-        import win32gui
-        import win32process
-    except ImportError:
+    hwnd = find_window(pid)
+    if not hwnd:
         return False
-    found: list[int] = []
-
-    def check(hwnd, _) -> bool:
-        if (win32gui.IsWindowVisible(hwnd) and win32gui.GetWindowText(hwnd) == TITLE
-                and win32process.GetWindowThreadProcessId(hwnd)[1] == pid):
-            found.append(hwnd)
-        return True
-    win32gui.EnumWindows(check, None)
-    if not found:
-        return False
-    try:
-        if win32gui.IsIconic(found[0]):
-            win32gui.ShowWindow(found[0], win32con.SW_RESTORE)
-        win32gui.SetForegroundWindow(found[0])
-    except Exception:          # Windows may refuse focus stealing; it then flashes instead
-        pass
+    # Standalone mode also calls this from its hotkey thread. Let go of the GIL
+    # while the form processes restore/focus messages (see _user32 below).
+    u = _user32()
+    if u.IsIconic(hwnd):
+        u.ShowWindow(hwnd, 9)  # SW_RESTORE
+    u.SetForegroundWindow(hwnd)
     return True
 
 
@@ -149,6 +136,9 @@ def _user32():
     import ctypes
     from ctypes import wintypes
     u = ctypes.windll.user32
+    u.IsIconic.argtypes = [wintypes.HWND]
+    u.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    u.SetForegroundWindow.argtypes = [wintypes.HWND]
     u.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
                                ctypes.c_int, ctypes.c_int, wintypes.UINT]
     u.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
@@ -202,6 +192,8 @@ class Bridge:
     page's JavaScript as window.pywebview.api.*). Names with _ are not exposed."""
 
     def __init__(self, url: str, frameless: bool = True):
+        from .quicksearch import MiniLayout
+        self._mini = MiniLayout()
         self._url, self._window, self._problems = url, None, None
         self._frameless, self._hwnd, self._normal = frameless, 0, None   # _normal: size before maximizing
 
@@ -263,7 +255,7 @@ class Bridge:
             return
         import win32api
         import win32gui
-        if self._normal is not None:                   # dragging a maximized window:
+        if self._normal is not None and self._mini.saved is None:  # dragging a maximized window:
             x, y = win32api.GetCursorPos()             # shrink back under the mouse first
             l, t, r, _ = win32gui.GetWindowRect(hwnd)
             w, h = self._normal[2] - self._normal[0], self._normal[3] - self._normal[1]
@@ -335,6 +327,22 @@ class Bridge:
             self._window.evaluate_js(f"window.onWinMax && onWinMax({str(self._normal is not None).lower()})")
         except Exception:
             pass
+
+    def compact(self, height: int, scale: float, pointer: bool = False) -> bool:
+        """12-11: resize THIS form. A zero height restores the full window."""
+        def apply():
+            try:
+                self._mini.apply(self._window.native, height, scale, pointer)
+            except Exception as e:
+                print(f"[window] mini layout: {e}", flush=True)
+                try:
+                    self._mini.apply(self._window.native, 0, 1)
+                finally:
+                    # run_js must not block the WebView2 thread that executes the script.
+                    import threading
+                    threading.Thread(target=self._window.run_js, args=("window.miniFailed()",),
+                                     daemon=True).start()
+        return self._on_ui_thread(apply)
 
     def set_mode(self, mode: str) -> None:
         """"login": a small window with only the sign-in card; "app": the full app."""
@@ -630,6 +638,8 @@ def run_window(url: str, data_dir: Path) -> int:
             frameless=frameless, easy_drag=False, shadow=True,   # our own top bar (12-08)
             background_color=page_color(data_dir), js_api=bridge,
             hidden=True)               # shown once the page is there: no white flash (see below)
+        from .quicksearch import WindowModes
+        WindowModes(data_dir).listen(bridge._window)
         show_when_ready(bridge._window)
         if sys.platform == "win32" and getattr(sys.stdout, "fileno", None):
             watch_for_hangs(data_dir)
@@ -703,10 +713,24 @@ def desktop_shortcut(data_dir: Path, force: bool = False) -> Path | None:
 
 
 def run_app(cfg) -> int:
-    """`deskmemory app`: page server + window in this one process, no tray (handy for testing)."""
+    """Standalone desktop window with its own shortcut, even without the tray."""
     from .web import WebUI
+    import threading
+    from . import hotkey
+    from .privacy import load_settings
+    from .quicksearch import WindowModes
     ui = WebUI(cfg).start()
+    modes = WindowModes(cfg.data_dir)
+    stop = threading.Event()
+
+    def toggle():
+        bring_to_front(os.getpid())
+        modes.request("toggle")
+
     try:
+        threading.Thread(target=hotkey.run, args=(lambda: load_settings(cfg.data_dir).shortcuts,
+                         None, stop, toggle), daemon=True, name="quick-key").start()
         return run_window(ui.url, cfg.data_dir)
     finally:
+        stop.set()
         ui.stop()

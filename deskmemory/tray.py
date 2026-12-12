@@ -492,39 +492,39 @@ def run_tray(cfg: Config, login: bool = False) -> int:
             (control.paused.set if on else control.paused.clear)()
             refresh(icon)
 
-        def open_main(self) -> None:
-            open_ui(icon, None)
-
         def quit(self) -> None:
             """One-click update (12-08): close everything so the new version can move in."""
             quit_(icon, None)
 
     ui: list = []   # the page server, started on first use (needs the database open)
     from .appwindow import AppWindow
-    from .quicksearch import QuickWindow
-    window, quick = AppWindow(), QuickWindow()
+    from .quicksearch import WindowModes
+    window, modes = AppWindow(), WindowModes(cfg.data_dir)
     ui_lock = threading.Lock()
 
-    def ensure_ui():
+    def show_mode(mode):
         from .web import WebUI
         with ui_lock:
             if not ui:
                 ui.append(WebUI(cfg, recorder=RecorderHooks()).start())
-            return ui[0]
+            running = window.proc and window.proc.poll() is None
+            if mode == "toggle" and not running:
+                mode = "full" if load_settings(cfg.data_dir).quick_full else "mini"
+            try:
+                window.show(ui[0].url)
+                # A new window starts full. Don't queue a redundant "full" command
+                # that could undo a Quick Search click during startup.
+                if running or mode != "full":
+                    modes.request(mode)
+            except Exception as e:
+                print(f"[tray] window failed: {e}")
+                ui[0].open()
 
     def quick_key() -> None:
-        if load_settings(cfg.data_dir).quick_full:
-            open_ui(icon, None)
-        else:
-            quick.toggle(ensure_ui().url)
+        show_mode("toggle")
 
     def open_ui(icon, item) -> None:
-        ensure_ui()
-        try:
-            window.show(ui[0].url)      # our own window (its own process)
-        except Exception as e:
-            print(f"[tray] window failed: {e}")
-            ui[0].open()                # the web browser, as before
+        show_mode("full")
 
     quitting = threading.Event()
 
@@ -554,7 +554,7 @@ def run_tray(cfg: Config, login: bool = False) -> int:
             icon.visible = False      # gone from the tray at once: you see the click worked
         except Exception:
             pass
-        for step in (quick.close, window.close, (lambda: ui and ui[0].stop()), control.stop.set,
+        for step in (window.close, (lambda: ui and ui[0].stop()), control.stop.set,
                      lambda: worker.join(timeout=20)):    # finish the screenshot, save stats
             try:
                 step()
@@ -566,7 +566,7 @@ def run_tray(cfg: Config, login: bool = False) -> int:
     # it's on). Start with Windows, backup, the data folder and the log live in Settings.
     menu = pystray.Menu(
         pystray.MenuItem("Open DeskMemory", open_ui, default=True),  # = left-click
-        pystray.MenuItem("Quick Search", lambda icon, item: quick.toggle(ensure_ui().url)),
+        pystray.MenuItem("Quick Search", lambda icon, item: show_mode("mini")),
         pystray.MenuItem(lambda item: "Resume recording" if control.paused.is_set()
                          else "Pause recording", toggle_pause),
         pystray.MenuItem("Safe mode", toggle_safe, checked=lambda item: safe_now()),

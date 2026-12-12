@@ -1,154 +1,94 @@
-"""A separate, reusable search bar. Closing the main window doesn't close this one."""
+"""Mini mode uses the existing DeskMemory window and its unlocked page."""
 from __future__ import annotations
 
-import os
+import sys
 import threading
-import time
 
-from .appwindow import AppWindow, find_window, page_color, set_pos
-
-TITLE = "DeskMemory - Quick Search"
+from .instance import mutex_name
 
 
-class Handoff:
-    """One short-lived command, never a search term on disk or in a launch URL."""
+class WindowModes:
+    """The tray and WebView2 run in different processes. Like the tray's show
+    event, these work even if the window already has focus or is still loading."""
 
-    def __init__(self):
-        self._lock = threading.Lock()
-        self._pending = {}
-        self._expires = 0.0
+    def __init__(self, data_dir):
+        self.events = {}
+        if sys.platform == "win32":
+            import win32event
+            for mode in ("mini", "toggle", "full"):
+                name = mutex_name(data_dir, "Local\\DeskMemoryMode-" + mode)
+                self.events[mode] = win32event.CreateEvent(None, False, False, name)
 
-    def put(self, body):
-        action = body.get("action")
-        q = body.get("q", "")
-        if action not in ("search", "ask", "shot", "note") or not isinstance(q, str) or len(q) > 1024:
-            raise ValueError("invalid quick search")
-        item = {"action": action, "q": q.strip()}
-        if action == "shot":
-            item["id"] = int(body.get("id") or 0)
-            if item["id"] <= 0:
-                raise ValueError("missing screenshot")
-        if action == "note":
-            item["key"] = str(body.get("key", ""))[:2048]
-        with self._lock:
-            self._pending = item
-            self._expires = time.monotonic() + 60
+    def request(self, mode):
+        if self.events:
+            import win32event
+            win32event.SetEvent(self.events[mode])
 
-    def take(self):
-        with self._lock:
-            item, self._pending = self._pending, {}
-            return item if time.monotonic() < self._expires else {}
+    def listen(self, window):
+        if not self.events:
+            return
+        import win32event
+        modes = list(self.events)
+        handles = list(self.events.values())
+
+        def run():
+            window.events.loaded.wait()
+            while True:
+                index = win32event.WaitForMultipleObjects(handles, False, win32event.INFINITE)
+                mode = modes[index - win32event.WAIT_OBJECT_0]
+                try:
+                    # run_js executes the literal script. evaluate_js uses eval, blocked by our CSP.
+                    window.run_js(f'window.deskMode("{mode}")')
+                except Exception as e:
+                    print(f"[window] {mode}: {e}", flush=True)
+
+        threading.Thread(target=run, daemon=True, name="window-mode").start()
 
 
-def bounds(area, height, scale):
-    """Pin the top edge as results arrive. Work areas may be left of the primary."""
+def bounds(area, height, scale, anchor=None):
+    """All values except the requested height are physical pixels. Keep a bar
+    dragged by the user where they left it as results arrive."""
     left, top, right, bottom = area
     width = min(round(680 * scale), right - left)
-    y = top + (bottom - top) // 5
-    h = min(round(max(64, min(height, 600)) * scale), bottom - y)
-    return left + (right - left - width) // 2, y, width, h
+    h = min(round(max(56, min(height, 700)) * scale), bottom - top)
+    x, y = anchor or (left + (right - left - width) // 2, top + (bottom - top) // 5)
+    return max(left, min(x, right - width)), max(top, min(y, bottom - h)), width, h
 
 
-def _event(pid):
-    import win32event
-    return win32event.CreateEvent(None, False, False, f"Local\\DeskMemoryQuick-{pid}")
+class MiniLayout:
+    """Only touched on the WinForms thread. Preserve the complete main-window
+    geometry, including its usual minimum size and the pre-maximize position."""
 
-
-class QuickWindow(AppWindow):
-    """The tray owns the child. Only a toggle signal crosses the Windows event."""
-
-    def toggle(self, url):
-        import ctypes
-        import win32event
-        if not self.proc or self.proc.poll() is not None:
-            self.show(url.replace("/?t=", "/quick?t="))
-            self._toggle = _event(self.proc.pid)
-        ctypes.windll.user32.AllowSetForegroundWindow(self.proc.pid)
-        win32event.SetEvent(self._toggle)
-
-
-class Bridge:
     def __init__(self):
-        self._visible = False
-        self._previous = 0
-        self._area = None
-        self._lock = threading.RLock()
+        self.saved = None
 
-    def fit(self, height, scale):
-        if self._area and self._visible:
-            set_pos(self._hwnd, *bounds(self._area, int(height), float(scale)), 0x14)  # no focus/z change
+    def apply(self, form, height, scale, pointer=False):
+        from System.Drawing import Rectangle, Size
+        from System.Windows.Forms import Cursor, FormWindowState, Screen
 
-    def allow_main(self):
-        """Let the tray bring the main window forward while the bar has focus."""
-        import ctypes
-        ctypes.windll.user32.AllowSetForegroundWindow(os.getppid())
+        if not height:
+            if self.saved is not None:
+                rect, minimum, state, top = self.saved
+                form.TopMost = top
+                form.MinimumSize = minimum
+                form.Bounds = rect
+                form.WindowState = state
+                self.saved = None
+            return
 
-    def hide(self, restore=False):
-        import win32gui
-        with self._lock:
-            if not self._visible:
-                return
-            self._visible = False
-            self._window.hide()
-            if restore and self._previous and win32gui.IsWindow(self._previous):
-                try:
-                    win32gui.SetForegroundWindow(self._previous)
-                except Exception:
-                    pass    # another app took focus already
-
-    def _toggle(self):
-        import win32api
-        import win32gui
-        with self._lock:
-            if self._visible:
-                self._window.run_js("dismiss(true); true")
-                return
-            self._previous = win32gui.GetForegroundWindow()
-            monitor = win32api.MonitorFromPoint(win32gui.GetCursorPos(), 2)
-            self._area = win32api.GetMonitorInfo(monitor)["Work"]
-            self._visible = True
-            self.fit(64, 1)
-            self.fit(64, self._window.run_js("window.devicePixelRatio") or 1)
-            self._window.show()
-            try:
-                win32gui.SetForegroundWindow(self._hwnd)
-            except Exception:
-                pass
-            self._window.run_js("activateBar(); true")
-
-    def _listen(self):
-        import win32api
-        import win32con
-        import win32event
-        self._hwnd = find_window(os.getpid(), TITLE)
-        event = _event(os.getpid())
-        parent = win32api.OpenProcess(win32con.SYNCHRONIZE, False, os.getppid())
-        # A single wait, with no idle polling. Don't outlive the tray if it crashes.
-        while win32event.WaitForMultipleObjects([event, parent], False, win32event.INFINITE) == 0:
-            try:
-                self._toggle()
-            except Exception as e:
-                print(f"[quick] {e}")
-                self.hide()
-        self._window.destroy()
-
-
-def run(url, data_dir):
-    """Own WebView2 process, like the main app, with no main-window mutex."""
-    import webview
-    from .display import make_dpi_aware
-    make_dpi_aware()
-    webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
-    bridge = Bridge()
-    bridge._window = webview.create_window(
-        TITLE, url, width=680, height=64, min_size=(180, 50), frameless=True,
-        easy_drag=False, shadow=True, hidden=True, on_top=True,
-        background_color=page_color(data_dir), js_api=bridge)
-
-    # Only listen once. Reloading an already open page mustn't add another waiter.
-    def listen():
-        bridge._window.events.loaded.wait()
-        bridge._listen()
-    threading.Thread(target=listen, daemon=True, name="quick-toggle").start()
-    webview.start(gui="edgechromium", private_mode=True)
-    return 0
+        first = self.saved is None
+        if first:
+            state = form.WindowState
+            if state != FormWindowState.Normal:
+                form.WindowState = FormWindowState.Normal
+            self.saved = form.Bounds, form.MinimumSize, state, form.TopMost
+            # The main window normally can't shrink below 520 logical pixels.
+            form.MinimumSize = Size(1, 1)
+            form.TopMost = True
+        screen = Screen.FromPoint(Cursor.Position) if first and pointer else Screen.FromControl(form)
+        a = screen.WorkingArea
+        anchor = None if first else (form.Left, form.Top)
+        x, y, width, h = bounds((a.Left, a.Top, a.Right, a.Bottom), height, scale, anchor)
+        # Include the frame on machines using a system title bar.
+        dw, dh = form.Width - form.ClientSize.Width, form.Height - form.ClientSize.Height
+        form.Bounds = Rectangle(x, y, min(width + dw, a.Width), min(h + dh, a.Height))

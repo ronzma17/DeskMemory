@@ -72,15 +72,16 @@ def parse(combo: str) -> tuple[int, int] | None:
 BINDINGS = {1: ("pause", STATE), 2: ("quick", QUICK_STATE)}
 
 
-def register(user32, shortcuts: str, held: dict) -> None:
+def register(user32, shortcuts: str, held: dict, pause=True) -> None:
     """Release changed bindings first, including when the two keys trade places."""
-    wanted = {i: combo_of(shortcuts, action) for i, (action, _) in BINDINGS.items()}
+    bindings = BINDINGS if pause else {2: BINDINGS[2]}
+    wanted = {i: combo_of(shortcuts, action) for i, (action, _) in bindings.items()}
     if wanted == held:
         return
-    for i, (_, state) in BINDINGS.items():
+    for i, (_, state) in bindings.items():
         if i in held and state["ok"]:
             user32.UnregisterHotKey(None, i)
-    for i, (_, state) in BINDINGS.items():
+    for i, (_, state) in bindings.items():
         combo = wanted[i]
         pair = parse(combo)
         ok = bool(pair and user32.RegisterHotKey(None, i, *pair))
@@ -90,7 +91,7 @@ def register(user32, shortcuts: str, held: dict) -> None:
     held.update(wanted)
 
 
-def run(read_shortcuts: Callable[[], str], on_press: Callable[[], None], stop: threading.Event,
+def run(read_shortcuts: Callable[[], str], on_press: Callable[[], None] | None, stop: threading.Event,
         on_quick: Callable[[], None]) -> None:
     """Register and receive both shortcuts on the same Windows message thread."""
     if sys.platform != "win32":
@@ -100,7 +101,9 @@ def run(read_shortcuts: Callable[[], str], on_press: Callable[[], None], stop: t
     user32 = ctypes.windll.user32
     msg = wintypes.MSG()
     WM_HOTKEY, PM_REMOVE = 0x0312, 0x1
-    callbacks = {1: on_press, 2: on_quick}
+    callbacks = {2: on_quick}
+    if on_press is not None:
+        callbacks[1] = on_press
     held, last_look = {}, float("-inf")
     try:
         while not stop.is_set():
@@ -108,7 +111,7 @@ def run(read_shortcuts: Callable[[], str], on_press: Callable[[], None], stop: t
             if now - last_look >= 1:
                 last_look = now
                 try:
-                    register(user32, read_shortcuts(), held)
+                    register(user32, read_shortcuts(), held, pause=on_press is not None)
                 except Exception as e:
                     print(f"[hotkey] {e}")
             while user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, PM_REMOVE):
