@@ -108,9 +108,12 @@ def periods(acts) -> list[dict]:
         big = [(x, sec) for x, sec in ranked if sec >= PART_SHARE * active][:PARTS] or ranked[:1]
         other = active - sum(sec for _, sec in big)
         blocks.append({"start": round(p["start"]), "end": round(p["end"]), "active_s": round(active),
-                       "parts": [{"name": x.name, "seconds": round(sec),
+                       "parts": [{"name": x.name, "app": x.app, "seconds": round(sec),
                                   "cover": x.ids[len(x.ids) // 2] if x.ids else None} for x, sec in big],
-                       "other_s": round(other) if other >= 60 else 0})
+                       "other_s": round(other) if other >= 60 else 0,
+                       # 12-11: the simple timeline lists what was done, small things too
+                       "top": [{"name": x.name, "app": x.app, "seconds": round(sec),
+                                "cover": x.ids[len(x.ids) // 2] if x.ids else None} for x, sec in ranked[:5]]})
     return blocks
 
 
@@ -341,7 +344,7 @@ def _clean(o: dict) -> dict:
 # ---- 12-10: like iPhone Reminders: notes, a date (and time), priority, flag, a list, tags,
 # subtasks, repeat, a link, and your own order ----------------------------------------------
 REPEATS = ("", "daily", "weekdays", "weekly", "biweekly", "monthly", "yearly")
-DETAILS = ("notes", "due", "time", "early", "priority", "flag", "list", "tags", "subtasks", "repeat", "url", "when", "suggest")
+DETAILS = ("notes", "due", "time", "early", "priority", "flag", "list", "tags", "subtasks", "repeat", "url", "when", "suggest", "show_home")
 # 12-10: remind me this many minutes BEFORE (a 3 pm dentist needs a heads-up, not a 3 pm alert)
 EARLY = (0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080)
 WHEN_KINDS = ("app", "site", "text")     # 12-10: "remind me when I open… / visit… / see… on screen"
@@ -404,6 +407,9 @@ def _details(o: dict) -> dict:
             "subtasks": subs, "repeat": o.get("repeat") if o.get("repeat") in REPEATS and due else "",
             "url": url if re.match(r"https?://", url, re.I) else "",
             "when": _when(o.get("when")), "suggest": None if due else _suggest(o.get("suggest")),
+            # missing means it still shows on Today. Only an explicit false hides it from
+            # "Not wrapped up yet"; it stays in To-dos.
+            "show_home": o.get("show_home") is not False,
             "order": float(order) if isinstance(order, (int, float)) and not isinstance(order, bool) else None}
 
 
@@ -703,6 +709,31 @@ def _unforget(store, text: str) -> None:
     store.set_meta(DISMISSED, json.dumps([x for x in old if x != text], ensure_ascii=False))
 
 
+def _same_tick(a: dict, b: dict) -> bool:
+    """The same to-do written twice (same words, date and time). Ticking one has to clear
+    the others too: on the page they look like one row, so a tick that leaves a copy
+    behind looks like the tick did nothing."""
+    return bool(b.get("due")) and a.get("text") == b.get("text") and a.get("due") == b.get("due") \
+        and a.get("time") == b.get("time") and a.get("repeat") == b.get("repeat") \
+        and (a.get("who") or "") == (b.get("who") or "") and (a.get("list") or "") == (b.get("list") or "")
+
+
+def _tick_copies(store, src: dict, now: float, skip: str) -> None:
+    if not src.get("due"):
+        return
+    for day in _days_with_loops(store):
+        if day == skip:
+            continue
+        rows = loops(store, day)
+        hit = False
+        for x in rows:
+            if x["status"] == "open" and _same_tick(x, src):
+                x.update(status="done", done_at=now, done_by="you", archived=False)
+                hit = True
+        if hit:
+            set_loops(store, day, rows)
+
+
 def update_loop(store, d: str, item_id: str, action: str, who: str = "", text: str = "",
                 item: dict | None = None) -> dict:
     """done / undo / archive / unarchive / edit / delete one item; add with item_id ''.
@@ -733,12 +764,23 @@ def update_loop(store, d: str, item_id: str, action: str, who: str = "", text: s
             continue
         when_reset(store, f"{d}/{item_id}")
         if action == "done":
+            was_open = o["status"] != "done"
             o.update(status="done", done_at=now, done_by="you", archived=False)
-            if o["repeat"] and o["due"]:       # a repeating one: the next time comes in its place
-                nxt = {**o, "id": _new_id(), "status": "open", "done_at": None, "done_by": None, "evidence": None,
-                       "due": next_due(o["due"], o["repeat"]), "added": now,
-                       "subtasks": [{**x, "done": False} for x in o["subtasks"]]}
-                items.append(_clean(nxt))
+            # a repeating one: the next time comes in its place. Only from an open one, and only
+            # when the date actually moves: ticking the same one again must not pile up copies
+            # that still show the old date.
+            if was_open and o["repeat"] and o["due"]:
+                nd = next_due(o["due"], o["repeat"])
+                if nd > o["due"]:
+                    nxt = {**o, "id": _new_id(), "status": "open", "done_at": None, "done_by": None,
+                           "evidence": None, "due": nd, "added": now,
+                           "subtasks": [{**x, "done": False} for x in o["subtasks"]]}
+                    items.append(_clean(nxt))
+            for x in items:
+                if x is o or x["status"] != "open":
+                    continue
+                if x["id"] == item_id or _same_tick(x, o):
+                    x.update(status="done", done_at=now, done_by="you", archived=False)
         elif action == "set":                   # 12-10: any of the details, from the ⓘ panel or the menu
             f = {k: v for k, v in (item or {}).items() if k in DETAILS + ("who", "text")}
             if "text" in f and not str(f["text"]).strip():
@@ -769,6 +811,8 @@ def update_loop(store, d: str, item_id: str, action: str, who: str = "", text: s
         else:
             raise ValueError(f"unknown action {action}")
         set_loops(store, d, items)
+        if action == "done":
+            _tick_copies(store, o, now, d)
         return all_loops(store)
     raise KeyError(f"no item {item_id} on {d}")
 
@@ -888,7 +932,7 @@ def week_facts(store, d: str) -> dict:
     week's biggest activities overall (they get the colours on the page)."""
     day = datetime.strptime(d, "%Y-%m-%d")
     monday = day - timedelta(days=day.weekday())
-    days, total = [], {}
+    days, total, acts = [], {}, {}
     for k in range(7):
         ds = (monday + timedelta(days=k)).strftime("%Y-%m-%d")
         f = facts(store, ds)
@@ -900,9 +944,23 @@ def week_facts(store, d: str) -> dict:
                      "periods": f["periods"]})
         for a in f["activities"]:
             total[a["name"]] = total.get(a["name"], 0) + a["seconds"]
+            k = ((a["app"] or "").lower(), a["name"].lower())
+            w = acts.setdefault(k, {"name": a["name"], "app": a["app"], "seconds": 0, "days": 0,
+                                    "spans": [], "cover": None, "best": -1})
+            w["seconds"] += a["seconds"]
+            w["days"] += 1
+            w["spans"] += a["spans"]
+            if a["seconds"] > w["best"]:          # its picture: from the day it ran longest
+                w["best"], w["cover"] = a["seconds"], a["cover"]
     top = [n for n, _ in sorted(total.items(), key=lambda x: -x[1])[:6]]
+    # 12-11: the week's ranking for Today's "By activity" (Week, the default; or Day)
+    ranked = sorted(acts.values(), key=lambda x: -x["seconds"])
+    for w in ranked:
+        del w["best"]
     return {"monday": monday.strftime("%Y-%m-%d"), "days": days, "top": top,
             "top_s": {n: round(total[n]) for n in top},
+            "acts": ranked[:TOP], "acts_more": len(ranked[TOP:]),
+            "acts_more_s": round(sum(x["seconds"] for x in ranked[TOP:])),
             "active_s": sum(x["active_s"] for x in days)}
 
 

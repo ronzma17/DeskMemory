@@ -138,10 +138,18 @@ def main(argv: list[str] | None = None) -> int:
     if moved:
         print(moved)
     cfg = Config()
-    from .restore import apply_pending
+    from .restore import apply_pending, wait_for_previous
+    wait_for_previous()                        # restarted by "Restart now": the old one must be gone first
     swapped = apply_pending(cfg.data_dir)      # 12-09: a restore prepared in Settings, before anything opens the database
     if swapped:
         print(swapped)
+    try:                                       # 12-10: what a killed backup / restore / merge left behind
+        from .cloud import sweep
+        gone = sweep(cfg.data_dir)
+        if gone:
+            print(f"[cloud] cleaned up after an unfinished backup or restore: {', '.join(gone)}")
+    except Exception as e:                     # never stops the app from starting
+        print(f"[cloud] clean-up skipped: {e}")
 
     if args.cmd == "login":
         return 0 if google_login(cfg, args.url) else 1
@@ -949,7 +957,7 @@ def cloud_cmd(cfg: Config, store, action: str | None) -> int:
             action = "now"
         if action == "now":
             t0 = time.perf_counter()
-            r = cloud.cloud_backup(store, cfg.data_dir, cfg.db_path, s)
+            r = cloud.cloud_backup(store, cfg.data_dir, cfg.db_path, s, gentle=False)
             size = (f"{r['bytes'] / 1e6:,.0f} MB" if r["bytes"] >= 1e6
                     else f"{r['bytes'] / 1e3:,.0f} KB")
             print(f"Backed up to Google Drive: {r['name']}, {size}"

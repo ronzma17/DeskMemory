@@ -606,6 +606,37 @@ def test_max_plan_and_credit_packs_through_stripe(relay, monkeypatch):
     assert c.get("/v1/me", headers=t).json()["plan"] == "pro"          # credits don't change the plan
 
 
+def test_upgrade_in_the_portal_stays_max_after_the_prorated_invoice(relay, monkeypatch):
+    """12-11: Pro -> Max in the portal. Stripe sends subscription.updated (Max) and then a
+    prorated invoice whose first line is the credit for unused Pro time. It must stay Max."""
+    import base64
+    r, c, _ = relay
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
+    plans = json.loads(r.env("RELAY_PLANS"))
+    plans["max"] = {"points": 20, "per": "month", "models": plans["pro"]["models"]}
+    monkeypatch.setenv("RELAY_PLANS", json.dumps(plans))
+
+    def post(body):
+        raw, h = _signed(r, body)
+        return c.post("/v1/stripe/webhook", content=raw, headers=h)
+    ref = base64.urlsafe_b64encode(b"up@x.com").decode().rstrip("=")
+    t = auth(r, "up@x.com")
+    post({"type": "checkout.session.completed", "data": {"object": {
+        "client_reference_id": ref, "customer": "cus_u", "mode": "subscription", "amount_subtotal": 1699}}})
+    assert c.get("/v1/me", headers=t).json()["plan"] == "pro"
+    end = r.time.time() + 86400 * 30
+    post({"type": "customer.subscription.updated", "data": {"object": {"customer": "cus_u", "status": "active",
+          "items": {"data": [{"price": {"unit_amount": 10000}, "current_period_end": end}]}}}})
+    assert c.get("/v1/me", headers=t).json()["plan"] == "max"
+    post({"type": "invoice.paid", "data": {"object": {"customer": "cus_u", "subscription": "sub_u", "lines": {"data": [
+        {"amount": -1500, "proration": True, "price": {"unit_amount": 1699}, "period": {"end": end}},
+        {"amount": 8800, "proration": True, "price": {"unit_amount": 10000}, "period": {"end": end}}]}}}})
+    assert c.get("/v1/me", headers=t).json()["plan"] == "max"
+    post({"type": "invoice.paid", "data": {"object": {"customer": "cus_u", "subscription": "sub_u", "lines": {"data": [
+        {"amount": 10000, "price": {"unit_amount": 10000}, "period": {"end": end + 86400 * 30}}]}}}})
+    assert c.get("/v1/me", headers=t).json()["plan"] == "max"          # the next month's renewal
+
+
 def test_credits_add_up_and_never_expire(relay):
     """12-09: bought points are kept forever, and a new pack adds to what is left."""
     r, c, _ = relay
@@ -770,3 +801,61 @@ def test_welcome_gift_is_earned_after_ten_minutes(relay, monkeypatch):
     me = c.get("/v1/me", headers=t).json()
     assert me["plan"] == "welcome" and not me["welcome"]["pending"] and me["plan_until"] > real() + 13.9 * 86400
     assert c.post("/v1/welcome/claim", headers=t).json() == {"claimed": False, "why": "not_pending"}
+
+
+def test_welcome_gift_once_per_computer_and_a_few_per_network(relay, monkeypatch):
+    """12-11: a second e-mail on the same computer gets no gift (and stops asking); one network
+    gets RELAY_WELCOME_PER_IP_DAY gifts a day, the next account waits (still pending)."""
+    r, c, _ = relay
+    plans = json.loads(r.env("RELAY_PLANS"))
+    plans["welcome"] = {"points": 500, "per": "gift", "models": plans["pro"]["models"]}
+    monkeypatch.setenv("RELAY_PLANS", json.dumps(plans))
+    monkeypatch.setenv("RELAY_WELCOME_AFTER_MIN", "10")
+    monkeypatch.setenv("RELAY_WELCOME_DAYS", "14")
+    monkeypatch.setenv("RELAY_WELCOME_PER_IP_DAY", "2")
+    a, b = auth(r, "a@x.com"), auth(r, "b@x.com")
+    assert c.post("/v1/welcome/claim", headers=a, json={"pc": "pc-1"}).json()["claimed"]
+    assert c.post("/v1/welcome/claim", headers=b, json={"pc": "pc-1"}).json() == {"claimed": False, "why": "pc_used"}
+    me = c.get("/v1/me", headers=b).json()
+    assert me["plan"] == "free" and not me["welcome"]["pending"]
+    ip = {"X-Forwarded-For": "6.6.6.6, 9.9.9.9"}                 # the last hop is the caller
+    d, e = auth(r, "d@x.com"), auth(r, "e@x.com")
+    assert c.post("/v1/welcome/claim", headers={**d, **ip}, json={"pc": "pc-2"}).json()["claimed"]
+    assert c.post("/v1/welcome/claim", headers={**e, **ip}, json={"pc": "pc-3"}).json()["claimed"]
+    f = auth(r, "f@x.com")
+    assert c.post("/v1/welcome/claim", headers={**f, "X-Forwarded-For": "1.2.3.4, 9.9.9.9"},
+                  json={"pc": "pc-4"}).json() == {"claimed": False, "why": "busy"}
+    assert c.get("/v1/me", headers=f).json()["welcome"]["pending"]
+    assert c.post("/v1/welcome/claim", headers={**f, "X-Forwarded-For": "8.8.8.8"}, json={"pc": "pc-4"}).json()["claimed"]
+    # an old app that sends no pc still works
+    g = auth(r, "g@x.com")
+    assert c.post("/v1/welcome/claim", headers={**g, "X-Forwarded-For": "7.7.7.7"}).json()["claimed"]
+
+
+def test_paying_twice_refunds_the_second_subscription(relay, monkeypatch):
+    """12-11: two payment pages were open and both were paid: the second subscription is
+    cancelled and its payment refunded at once; the first stays; /v1/me says so."""
+    import base64
+    r, c, _ = relay
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_x")
+    calls = []
+    monkeypatch.setattr(r, "stripe_api", lambda path, form, method="POST": calls.append((method, path, dict(form))) or {})
+    monkeypatch.setattr(r, "stripe_get", lambda path, params=None: {"id": "in_2", "payment_intent": "pi_2"})
+    ref = base64.urlsafe_b64encode(b"two@x.com").decode().rstrip("=")
+    def post(body):
+        raw, h = _signed(r, body)
+        return c.post("/v1/stripe/webhook", content=raw, headers=h).json()
+    post({"type": "checkout.session.completed", "data": {"object": {"client_reference_id": ref, "customer": "cus_A", "subscription": "sub_A", "amount_total": 1699}}})
+    assert calls == []
+    got = post({"type": "checkout.session.completed", "data": {"object": {"client_reference_id": ref, "customer": "cus_B",
+                "subscription": "sub_B", "invoice": "in_2", "amount_total": 1699}}})
+    assert got["note"] == "duplicate subscription refunded"
+    assert ("DELETE", "subscriptions/sub_B", {}) in calls and ("POST", "refunds", {"payment_intent": "pi_2", "reason": "duplicate"}) in calls
+    acct = r.get_usage().get_account("two@x.com")
+    assert acct["stripe_sub"] == "sub_A" and acct["plan"] == "pro"
+    assert c.get("/v1/me", headers=auth(r, "two@x.com")).json()["dup_refund"] > 0
+    # the same event delivered again by Stripe changes nothing more
+    calls.clear()
+    post({"type": "checkout.session.completed", "data": {"object": {"client_reference_id": ref, "customer": "cus_A", "subscription": "sub_A", "amount_total": 1699}}})
+    assert calls == [] and r.get_usage().get_account("two@x.com")["stripe_sub"] == "sub_A"

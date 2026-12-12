@@ -1,0 +1,176 @@
+"""12-10: screenshots as often as chosen, slower or paused when that would get in the way."""
+from pathlib import Path
+
+from deskmemory import pace, retention
+from deskmemory.pace import Pace
+
+
+class Sensors:
+    def __init__(self):
+        self.cpu, self.batt, self.full, self.t = 0.0, None, False, 0.0
+
+    def pace(self):
+        return Pace(cpu=lambda: self.cpu, battery=lambda: self.batt, fullscreen=lambda: self.full,
+                    clock=lambda: self.t)
+
+    def run(self, p, seconds=20):
+        for _ in range(seconds):
+            self.t += 1
+            p.tick()
+
+
+def test_plugged_in_and_idle_keeps_the_chosen_pace():
+    s = Sensors()
+    p = s.pace()
+    s.run(p)
+    assert p.every(5) == (5, "")
+    s.batt = (80, True)                       # a laptop on its charger
+    s.t += 60
+    s.run(p)
+    assert p.every(3) == (3, "")
+
+
+def test_on_battery_every_10_s_and_30_when_low():
+    s = Sensors()
+    s.batt = (70, False)
+    p = s.pace()
+    s.run(p)
+    assert p.every(5) == (10, "battery") and p.every(10) == (10, "")
+    assert p.battery_level() == 70
+    s.batt, s.t = (15, False), s.t + 60
+    s.run(p)
+    assert p.every(5) == (30, "battery_low")
+
+
+def test_a_full_screen_game_slows_it_to_15_s():
+    s = Sensors()
+    s.full = True
+    p = s.pace()
+    s.run(p)
+    assert p.every(5) == (15, "fullscreen")
+
+
+def test_a_busy_computer_slows_it_then_pauses_then_comes_back():
+    s = Sensors()
+    p = s.pace()
+    s.cpu = 88
+    s.run(p)
+    assert p.every(5) == (30, "busy")
+    s.cpu = 99
+    s.run(p)
+    assert p.every(5) == (pace.PAUSE, "paused")
+    s.cpu = 83                                 # under 95 but not yet calm: still paused
+    s.run(p)
+    assert p.every(5)[1] == "paused"
+    s.cpu = 20
+    s.run(p)
+    assert p.every(5) == (5, "")
+
+
+def test_a_game_and_a_busy_computer_pause_it():
+    s = Sensors()
+    s.full, s.cpu = True, 87
+    p = s.pace()
+    s.run(p)
+    assert p.every(5)[1] == "paused"
+
+
+def test_slow_screenshots_slow_it_down():
+    s = Sensors()
+    p = s.pace()
+    for _ in range(4):
+        p.took(4.0)
+    assert p.every(5) == (20, "slow")
+    for _ in range(8):
+        p.took(0.4)
+    assert p.every(5) == (5, "")
+
+
+def test_a_short_spike_does_not_pause_it():
+    s = Sensors()
+    p = s.pace()
+    s.run(p, 10)
+    s.cpu = 100
+    s.run(p, 1)                                 # one second of 100%: averaged away
+    assert p.every(5) == (5, "")
+
+
+def test_broken_sensors_never_stop_recording():
+    def boom():
+        raise OSError("no sensor")
+    p = Pace(cpu=boom, battery=boom, fullscreen=boom)
+    p.tick()
+    assert p.every(5) == (5, "")
+
+
+def test_recording_pauses_around_the_database_compaction(monkeypatch, tmp_path):
+    events = []
+
+    class Store:
+        def compact(self):
+            events.append("compact")
+
+        def get_meta(self, k):
+            return None
+
+        def set_meta(self, k, v):
+            pass
+
+    class Quiet:
+        def __enter__(self):
+            events.append("pause")
+
+        def __exit__(self, *a):
+            events.append("resume")
+    monkeypatch.setattr(retention, "make_plan", lambda *a, **k: None)
+    monkeypatch.setattr(retention, "apply_plan", lambda *a, **k: {"captures_deleted": 3, "keyframes": 0, "dropped": 0})
+    monkeypatch.setattr(retention, "delete_old_events", lambda *a, **k: 0)
+    retention.run(Store(), Path(tmp_path), None, quiet=Quiet)
+    assert events == ["pause", "compact", "resume"]
+
+
+class Prefs:
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+
+def test_the_users_choices_decide_each_rule():
+    s = Sensors()
+    s.batt, s.full = (60, False), True
+    p = s.pace()
+    s.run(p)
+    assert p.every(5) == (15, "fullscreen")
+    p.prefs = Prefs(pace_battery=0, pace_fullscreen=0, pace_busy="auto")
+    assert p.every(5) == (5, "")                                    # "as usual" for both
+    p.prefs = Prefs(pace_battery=30, pace_fullscreen=0, pace_busy="auto")
+    assert p.every(5) == (30, "battery")
+    p.prefs = Prefs(pace_battery=0, pace_fullscreen=-1, pace_busy="auto")
+    assert p.every(5) == (pace.PAUSE, "paused_fullscreen")
+
+
+def test_busy_can_only_slow_or_be_ignored():
+    s = Sensors()
+    p = s.pace()
+    s.cpu = 99
+    s.run(p)
+    assert p.every(5)[1] == "paused"
+    p.prefs = Prefs(pace_busy="slow")
+    assert p.every(5) == (30, "busy")                               # never paused
+    p.prefs = Prefs(pace_busy="off")
+    assert p.every(5) == (5, "")
+
+
+def test_the_smooth_settings_are_saved_and_checked(tmp_path):
+    from test_forget import api_of
+    from deskmemory.privacy import PACE_PREFS, load_settings
+    api = api_of(tmp_path)
+    got = api.settings()
+    assert {k: got[k] for k in PACE_PREFS} == {k: v[0] for k, v in PACE_PREFS.items()}   # recommended by default
+    r = api.set_settings({"pace_busy": "slow", "pace_fullscreen": -1, "pace_battery": 0, "upload_half": False,
+                          "ocr_auto": False, "pace_notes": False})
+    assert (r["pace_busy"], r["pace_fullscreen"], r["pace_battery"], r["upload_half"], r["ocr_auto"], r["pace_notes"]) == \
+        ("slow", -1, 0, False, False, False)
+    r = api.set_settings({"pace_busy": "whatever", "pace_fullscreen": 7, "wait_games": 1, "pace_battery": True})
+    assert r["pace_busy"] == "slow" and r["pace_fullscreen"] == -1 and r["wait_games"] is True and r["pace_battery"] == 0
+    s = load_settings(tmp_path)
+    assert s.pace_fullscreen == -1 and s.upload_half is False

@@ -262,6 +262,23 @@ WHEN_SAY = {"en": {"app": "Opened {0}", "site": "On {0}", "text": "“{0}” on 
             "zh-Hant": {"app": "開啟了 {0}", "site": "正在 {0}", "text": "螢幕上出現「{0}」"}}
 
 
+# 12-11: what the corner notice says after the pause shortcut (so a key press is never silent)
+PAUSE_SAY = {
+    "en": (("Recording paused", "Nothing is saved until you resume. Press {0} again to resume."),
+           ("Recording resumed", "DeskMemory is recording again.")),
+    "zh-Hans": (("已暂停录制", "恢复之前不会保存任何内容。再按 {0} 继续录制。"),
+                ("已继续录制", "DeskMemory 又开始录制了。")),
+    "zh-Hant": (("已暫停錄製", "恢復之前不會儲存任何內容。再按 {0} 繼續錄製。"),
+                ("已繼續錄製", "DeskMemory 又開始錄製了。")),
+}
+
+
+def pause_text(paused: bool, lang: str, key: str) -> tuple[str, str]:
+    """(message, title) for the notice after the pause shortcut."""
+    title, body = PAUSE_SAY.get(lang, PAUSE_SAY["en"])[0 if paused else 1]
+    return body.format(key), title
+
+
 def remind_text(due: list[dict], lang: str) -> tuple[str, str]:
     """(message, title) for the corner notice: the first one or two, then "+ n more"."""
     title, more = REMIND.get(lang, REMIND["en"])
@@ -448,6 +465,15 @@ def run_tray(cfg: Config, login: bool = False) -> int:
             control.paused.set()
         refresh(icon)
 
+    def pause_key() -> None:
+        """12-11: the shortcut that works anywhere (hotkey.py): no question asked, a notice says it."""
+        toggle_pause(icon, None)
+        from . import hotkey
+        try:
+            icon.notify(*pause_text(control.paused.is_set(), load_settings(cfg.data_dir).ui_lang, hotkey.STATE.get("key") or ""))
+        except Exception:
+            pass
+
     def toggle_safe(icon, item) -> None:
         """Safe mode on/off from the tray (12-08); the same switch as in Settings.
         The recorder reads the settings file every frame, so it applies at once."""
@@ -472,17 +498,33 @@ def run_tray(cfg: Config, login: bool = False) -> int:
 
     ui: list = []   # the page server, started on first use (needs the database open)
     from .appwindow import AppWindow
-    window = AppWindow()
+    from .quicksearch import WindowModes
+    window, modes = AppWindow(), WindowModes(cfg.data_dir)
+    ui_lock = threading.Lock()
+
+    def show_mode(mode):
+        from .web import WebUI
+        with ui_lock:
+            if not ui:
+                ui.append(WebUI(cfg, recorder=RecorderHooks()).start())
+            running = window.proc and window.proc.poll() is None
+            if mode == "toggle" and not running:
+                mode = "full" if load_settings(cfg.data_dir).quick_full else "mini"
+            try:
+                window.show(ui[0].url)
+                # A new window starts full. Don't queue a redundant "full" command
+                # that could undo a Quick Search click during startup.
+                if running or mode != "full":
+                    modes.request(mode)
+            except Exception as e:
+                print(f"[tray] window failed: {e}")
+                ui[0].open()
+
+    def quick_key() -> None:
+        show_mode("toggle")
 
     def open_ui(icon, item) -> None:
-        from .web import WebUI
-        if not ui:
-            ui.append(WebUI(cfg, recorder=RecorderHooks()).start())
-        try:
-            window.show(ui[0].url)      # our own window (its own process)
-        except Exception as e:
-            print(f"[tray] window failed: {e}")
-            ui[0].open()                # the web browser, as before
+        show_mode("full")
 
     quitting = threading.Event()
 
@@ -524,6 +566,7 @@ def run_tray(cfg: Config, login: bool = False) -> int:
     # it's on). Start with Windows, backup, the data folder and the log live in Settings.
     menu = pystray.Menu(
         pystray.MenuItem("Open DeskMemory", open_ui, default=True),  # = left-click
+        pystray.MenuItem("Quick Search", lambda icon, item: show_mode("mini")),
         pystray.MenuItem(lambda item: "Resume recording" if control.paused.is_set()
                          else "Pause recording", toggle_pause),
         pystray.MenuItem("Safe mode", toggle_safe, checked=lambda item: safe_now()),
@@ -577,6 +620,9 @@ def run_tray(cfg: Config, login: bool = False) -> int:
                 return
         worker.start()
         threading.Thread(target=reminders, name="reminders", daemon=True).start()
+        from . import hotkey
+        threading.Thread(target=hotkey.run, args=(lambda: load_settings(cfg.data_dir).shortcuts, pause_key, control.stop, quick_key),
+                         name="hotkey", daemon=True).start()
         # started by you (double-click, Start menu): open the app too, not only a dot in
         # the tray. A second start just rings the doorbell (first_tray).
         if not quiet:

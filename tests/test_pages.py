@@ -137,6 +137,125 @@ def test_cloud_on_from_the_window(data, monkeypatch):
     assert st["error"] == "failed" and not st["on"] and "backendError" in st["detail"]
 
 
+def test_back_up_now_in_the_background_says_how_far(data, monkeypatch):
+    """12-10: Back up now runs in the background; the page polls the step and the numbers."""
+    import threading
+    import time as _t
+    from deskmemory import cloud
+    from deskmemory.privacy import load_settings, save_settings
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    s = load_settings(tmp_path); s.cloud_mode = "convenient"; save_settings(tmp_path, s)
+    go = threading.Event()
+
+    def fake_backup(*a, progress=None, **k):
+        progress("pack", 0, 0)
+        progress("upload", 40, 100)
+        go.wait(5)
+        return {"name": "b", "bytes": 100, "screenshots": 1, "removed": 0}
+    monkeypatch.setattr(cloud, "cloud_backup", fake_backup)
+    monkeypatch.setattr(cloud, "drive_token", lambda d, s: "DT")
+    monkeypatch.setattr(cloud, "safe_to_upload", lambda st, t: True)
+    monkeypatch.setattr(api, "_relay_post", lambda path, body: {"ok": True})
+    st = api.cloud_now({"bg": True})
+    assert st["busy"] and st["kind"] == "now" and st["step"] == "backup"
+    for _ in range(50):
+        if api.cloud_status()["phase"] == "upload":
+            break
+        _t.sleep(0.02)
+    st = api.cloud_status()
+    assert (st["phase"], st["n"], st["of"]) == ("upload", 40, 100)
+    # 12-10: while it runs, nothing else starts, and the page is told what to wait for
+    wait = {"error": "busy", "busy_with": "now"}
+    assert api.cloud_now({"bg": True}) == wait                 # a second click
+    assert api.cloud_now() == wait                             # Drive full > Try again
+    assert api.account_sync() == wait and api.cloud_on() == wait
+    assert api.restore_start({"file": "x.smbak"}) == wait and api.restore_google() == wait
+    assert api.cloud_off() == wait and api.cloud_folder({"folder": "D:\\x"}) == wait
+    assert api.restore_cancel() == wait
+    go.set()
+    for _ in range(100):
+        if not api.cloud_status()["busy"]:
+            break
+        _t.sleep(0.02)
+    st = api.cloud_status()
+    assert st["done"] and st["result"]["bytes"] == 100 and not st["error"]
+
+
+def test_a_restore_holds_off_backups_and_restarts(data, monkeypatch):
+    """12-10: a restore and an account merge build the same folder; a restart would cut it off."""
+    import threading
+    import time as _t
+    from deskmemory import backup, restore
+    from deskmemory.privacy import load_settings, save_settings
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    s = load_settings(tmp_path); s.cloud_mode = "convenient"; save_settings(tmp_path, s)
+    go = threading.Event()
+    monkeypatch.setattr(backup, "import_all", lambda *a, **k: go.wait(5) and (_ for _ in ()).throw(ValueError("bad")))
+    src = tmp_path / "b.smbak"; src.write_bytes(b"x")
+    api.restore_start({"file": str(src), "code": "c"})
+    wait = {"error": "busy", "busy_with": "restore"}
+    assert api.restore_start({"file": str(src), "code": "c"}) == wait
+    assert api.cloud_now({"bg": True}) == wait and api.account_sync() == wait
+    monkeypatch.setattr(restore, "is_ready", lambda d: {"from": "x"})
+    assert api.restore_apply() == wait
+    go.set()
+    for _ in range(100):
+        if not api.restore_state()["busy"]:
+            break
+        _t.sleep(0.02)
+    assert api._busy_with() is None
+
+
+def test_cloud_backups_take_turns(data, monkeypatch):
+    """12-10: the daily backup and Back up now used to pack into the same file at the same time."""
+    import threading
+    from deskmemory import cloud
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    inside, go, said = threading.Event(), threading.Event(), []
+
+    def slow(*a, **k):
+        inside.set(); go.wait(5)
+        return {"name": "b"}
+    monkeypatch.setattr(cloud, "_cloud_backup", slow)
+    first = threading.Thread(target=cloud.cloud_backup, args=(api.store, tmp_path, tmp_path / "x.db", None))
+    first.start(); inside.wait(5)
+    second = threading.Thread(target=cloud.cloud_backup, args=(api.store, tmp_path, tmp_path / "x.db", None),
+                              kwargs={"progress": lambda *p: said.append(p)})
+    second.start()
+    for _ in range(100):
+        if said:
+            break
+        threading.Event().wait(0.01)
+    assert said == [("wait", 0, 0)] and second.is_alive()     # waits its turn, and says so
+    go.set(); first.join(5); second.join(5)
+    assert not second.is_alive()
+
+
+def test_restart_now_starts_the_app_itself_and_waits_for_the_old_one(monkeypatch):
+    """12-10: "Restart now" used to go through a hidden PowerShell that never ran without a console."""
+    import os
+    import subprocess
+    from deskmemory import restore
+    calls = []
+
+    def popen(cmd, **kw):
+        calls.append((cmd, kw))
+        if len(calls) == 1:
+            raise OSError("breakaway not allowed")            # then it tries without
+        return object()
+    monkeypatch.setattr(restore.sys, "platform", "win32")
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    restore.relaunch()
+    assert len(calls) == 2
+    cmd, kw = calls[1]
+    assert cmd == restore.launch_command()[0] and "powershell" not in " ".join(cmd).lower()
+    assert kw["env"][restore.WAIT_ENV] == str(os.getpid())
+    assert restore.WAIT_ENV not in os.environ                # only the new one is told to wait
+
+
 def test_drive_full_is_said_once_and_retried_tomorrow(data, monkeypatch):
     from deskmemory import cloud, drive
     from deskmemory.privacy import Settings
@@ -283,9 +402,10 @@ def test_second_computer_merges_into_the_account_memory(data, monkeypatch, tmp_p
     from deskmemory.privacy import load_settings, save_settings
     files, vault = {}, {}
     monkeypatch.setattr(cloud, "drive_token", lambda d, s: "DT")
-    monkeypatch.setattr(drive, "upload", lambda t, p, name, props=None: files.update({name: (P(p).read_bytes(), props or {})}) or {"id": name})
+    monkeypatch.setattr(drive, "free_bytes", lambda token: 15_000_000_000)
+    monkeypatch.setattr(drive, "upload", lambda t, p, name, props=None, **kw: files.update({name: (P(p).read_bytes(), props or {})}) or {"id": name})
     monkeypatch.setattr(drive, "list_backups", lambda t: [{"id": n, "name": n, "appProperties": files[n][1]} for n in list(files)[::-1]])   # newest first, like Drive
-    monkeypatch.setattr(drive, "download", lambda t, fid, dest: dest.write_bytes(files[fid][0]) and 1)
+    monkeypatch.setattr(drive, "download", lambda t, fid, dest, **kw: dest.write_bytes(files[fid][0]) and 1)
     monkeypatch.setattr(drive, "delete", lambda t, fid: files.pop(fid))
     monkeypatch.setattr(cloud, "put_key", lambda url, tok, key, replace=False, **kw: vault.update(main=key))
     def get_key(url, tok, device=None):
@@ -444,8 +564,10 @@ def test_welcome_gift_minutes_and_claim(data, monkeypatch):
     assert api.welcome_progress(now=1430)["seconds"] == 10 + 120 + 30
     assert api.welcome_progress(now=9999)["seconds"] == 10 + 120 + 120   # away: stops growing
     sent = []
-    monkeypatch.setattr(api, "_relay_post", lambda path, body: (sent.append(path), {"claimed": True, "days": 14})[1])
-    assert api.welcome_claim()["claimed"] and sent == ["/v1/welcome/claim"]
+    monkeypatch.setattr(api, "_relay_post", lambda path, body: (sent.append((path, body)), {"claimed": True, "days": 14})[1])
+    assert api.welcome_claim()["claimed"] and [p for p, _ in sent] == ["/v1/welcome/claim"]
+    pc = sent[0][1]["pc"]                    # 12-11: only a hash of the computer's id, the same every time
+    assert len(pc) == 64 and int(pc, 16) >= 0 and api.pc_id() == pc
 
 
 def test_guest_gift_only_on_new_installs(data):
@@ -537,3 +659,96 @@ def _jpeg():
     from PIL import Image
     buf = io.BytesIO(); Image.new("RGB", (120, 80), "white").save(buf, "JPEG")
     return buf.getvalue()
+
+
+def test_keep_separate_stops_a_download_but_not_a_merge(data):
+    """12-10: after signing in the account's memory comes here by default; "Keep separate"
+    stops it while downloading and turns cloud backup off on this computer."""
+    from deskmemory.privacy import load_settings, save_settings
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    s = load_settings(tmp_path); s.cloud_mode = "convenient"; save_settings(tmp_path, s)
+    api._cloud = {"running": True, "kind": "on", "step": "merge"}
+    assert api.account_separate() == {"error": "merging"} and "stop" not in api._cloud
+    api._cloud["step"] = "download"
+    assert api.account_separate() == {"ok": True} and api._cloud["stop"] is True
+    assert load_settings(tmp_path).cloud_mode == "off"
+    assert "drive" in api.cloud_status()
+
+
+def test_cloud_uploads_every_few_hours_when_something_new_was_recorded(data):
+    """12-10: once a day wasn't enough (a day on one computer, then the cloud had nothing)."""
+    from deskmemory import cloud
+    from deskmemory.privacy import Settings
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    s = Settings(cloud_mode="convenient", cloud_every_min=180)
+    newest = api.store.conn.execute("SELECT MAX(ts) FROM captures").fetchone()[0]
+    api.store.set_meta(cloud.LAST_CLOUD, str(newest - 1))
+    assert not cloud.cloud_due(api.store, s, newest + 3600)              # too soon
+    assert cloud.cloud_due(api.store, s, newest - 1 + 3 * 3600)          # 3 hours, and new screens
+    api.store.set_meta(cloud.LAST_CLOUD, str(newest + 1))                # nothing new since
+    assert not cloud.cloud_due(api.store, s, newest + 1 + 5 * 3600)
+    assert cloud.cloud_due(api.store, s, newest + 1 + 86400)             # once a day anyway
+
+
+def test_the_weekly_report_is_announced_once_and_remembered(data):
+    """12-10: from Sunday a bubble under the speaker says the week's report is ready; it stays
+    in the speaker, and Week keeps a red dot until it's opened."""
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    r = api.notice_op({"op": "add", "kind": "weekly", "args": ["2026-12-07"]})
+    assert r["unread"] == 1 and r["items"][0]["kind"] == "weekly" and r["items"][0]["args"] == ["2026-12-07"]
+    assert api.set_flag({"name": "week_told", "value": "2026-12-07"})["value"] == "2026-12-07"
+    assert api.set_flag({"name": "week_seen", "value": "2026-12-07"})["value"] == "2026-12-07"
+
+
+def test_a_change_without_new_screenshots_still_goes_up_within_3_hours(data):
+    """12-10: favorites, chats, to-dos, notes and uploaded files count as something new, so
+    they don't wait a whole day for the cloud when nothing new was recorded."""
+    import time
+    from deskmemory import cloud, favs, uploads
+    from deskmemory.privacy import Settings
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    st, s = api.store, Settings(cloud_mode="convenient", cloud_every_min=180)
+    gap = 3 * 3600 + 60
+    for what, act in [
+        ("favorite", lambda: favs.save(st, {1: {"at": 1}})),
+        ("chat", lambda: st.conn.execute("INSERT INTO chats (id, title, created, updated, turns) VALUES ('c1', 't', 1, 1, '[]')")),
+        ("to-do", lambda: st.set_meta("loops:2026-12-10", "[]")),
+        ("note", lambda: st.set_meta("notes", "{}")),
+        ("chat deleted", lambda: st.conn.execute("DELETE FROM chats WHERE id = 'c1'")),
+        ("file", lambda: uploads.add_file(st, tmp_path, b"hello", "a.txt", None)),
+        ("the app's own bookkeeping", lambda: (st.set_meta("ui:seen", "x"), st.set_meta("notices", "[]"))),
+    ]:
+        time.sleep(0.02)
+        last = time.time()
+        st.set_meta(cloud.LAST_CLOUD, str(last))
+        assert not cloud.cloud_due(st, s, last + gap), what           # no new screenshot, nothing changed
+        time.sleep(0.02)
+        act(); st.conn.commit()
+        assert cloud.cloud_due(st, s, last + gap) == (what != "the app's own bookkeeping"), what
+        assert not cloud.cloud_due(st, s, last + 3600), what          # still not before 3 hours
+
+
+def test_the_cloud_can_go_up_every_hour_or_half_hour(data):
+    """12-10: 3 hours, 1 hour or 30 minutes (default); a try that didn't upload waits an hour."""
+    import time
+    from deskmemory import cloud
+    from deskmemory.privacy import load_settings
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    assert api.settings()["cloud_every_min"] == 30
+    assert api.set_settings({"cloud_every_min": 45})["cloud_every_min"] == 30      # only the three choices
+    st, last = api.store, time.time()
+    st.set_meta(cloud.LAST_CLOUD, str(last))
+    time.sleep(0.02); st.set_meta("notes", "{}")
+    for n, due_after in [(180, 3 * 3600), (60, 3600), (30, 1800)]:
+        assert api.set_settings({"cloud_every_min": n})["cloud_every_min"] == n
+        s = load_settings(tmp_path); s.cloud_mode = "convenient"
+        assert not cloud.cloud_due(st, s, last + due_after - 60), n
+        assert cloud.cloud_due(st, s, last + due_after + 60), n
+    cloud.hold(st, now=last + 1800)                                  # offline at 30 min: next try at 90
+    assert not cloud.cloud_due(st, s, last + 1800 + 600)
+    assert cloud.cloud_due(st, s, last + 1800 + 3600 + 60)

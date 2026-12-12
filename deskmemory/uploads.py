@@ -42,6 +42,10 @@ CREATE TABLE IF NOT EXISTS uploads (
 CREATE INDEX IF NOT EXISTS idx_uploads_ts ON uploads(ts);
 CREATE VIRTUAL TABLE IF NOT EXISTS uploads_fts
     USING fts5(search_text, content = 'uploads', content_rowid = 'id', tokenize = 'trigram');
+CREATE TRIGGER IF NOT EXISTS changed_upload_add AFTER INSERT ON uploads BEGIN
+    INSERT OR REPLACE INTO meta (key, value) VALUES ('user_changed_at', (julianday('now') - 2440587.5) * 86400.0); END;
+CREATE TRIGGER IF NOT EXISTS changed_upload_del AFTER DELETE ON uploads BEGIN
+    INSERT OR REPLACE INTO meta (key, value) VALUES ('user_changed_at', (julianday('now') - 2440587.5) * 86400.0); END;
 """
 
 

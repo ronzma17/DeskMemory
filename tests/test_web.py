@@ -333,3 +333,23 @@ def test_a_question_is_kept_the_moment_it_is_sent(tmp_path, monkeypatch):
     assert len(t) == 2 and t[1]["error"] and "pending" not in t[1]
     api._save_turn("c1", "old", {"q": "old", "ts": 1.0, "pending": True})   # app closed while waiting
     assert "interrupted" in api.chat_get("c1")["turns"][-1]["error"]
+
+
+def test_a_cleaned_up_screenshot_shows_a_nearby_picture_of_the_same_window(data):
+    """12-11: clean-up removed b's picture (text only). It's shown with the closest picture still
+    kept of the same window (a, a minute before); c (another window, nothing near) gets none."""
+    d, (a, b, c) = data
+    api = Api(Store(d / "screenmemory.db", threads=True), d)
+    assert api.capture(b)["image"] == "" and api.capture(b)["near"] == {"id": a, "ts": T0}
+    assert api.capture(c)["near"] is None and api.capture(a)["near"] is None
+    from deskmemory.web import with_near
+    got = with_near(api.store.conn, [{"id": b, "ts": T0 + 60, "image": "", "app": "excel.exe", "title": "Book1"},
+                                     {"id": b, "ts": T0 + 60 + 3600, "image": "", "app": "excel.exe", "title": "Book1"}])
+    assert got[0]["near"]["id"] == a and got[1]["near"] is None              # over half an hour away: none
+    # an answer saved earlier, when b still had its picture: reopened, it says so now
+    with api.store.lock, api.store.conn:
+        api.store.conn.execute("INSERT INTO chats VALUES ('x', 'x', 1, 1, ?)",
+                               (json.dumps([{"q": "q", "answer": "see [#%d]" % b, "sources": [{"id": b, "ts": T0 + 60, "image": "full",
+                                                                                                 "app": "excel.exe", "title": "Book1"}]}]),))
+    src = api.chat_get("x")["turns"][0]["sources"][0]
+    assert src["image"] == "" and src["near"]["id"] == a

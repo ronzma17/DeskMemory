@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import hmac
 import io
+import itertools
 import json
 import os
 import re
@@ -51,6 +52,7 @@ from urllib.parse import parse_qs, urlparse
 from . import notes as notes_mod
 from .config import Config
 from .crypto import decrypt_bytes
+from .privacy import PACE_PREFS
 from .selfscreen import own_window
 from .store import Store
 
@@ -150,6 +152,28 @@ def _kind(rel: str) -> str:
     return "" if not rel else ("key" if ".thumb." in rel else "full")
 
 
+NEAR_S = 30 * 60      # 12-11: how far to look for a stand-in picture
+
+
+def near_shot(conn, ts: float, app: str, title: str) -> dict | None:
+    """12-11: a screenshot whose picture clean-up removed keeps its text; to show what it looked
+    like, take the closest picture still kept of the SAME window (title and app) within half an
+    hour: clean-up keeps one key screenshot per window per 10 minutes, so there almost always is
+    one, and it costs no extra space. None if there isn't."""
+    r = conn.execute(
+        "SELECT id, ts FROM captures WHERE ts BETWEEN ? AND ? AND image_path != '' AND app = ? AND window_title = ?"
+        " ORDER BY ABS(ts - ?) LIMIT 1", (ts - NEAR_S, ts + NEAR_S, app or "", title or "", ts)).fetchone()
+    return {"id": r[0], "ts": r[1]} if r else None
+
+
+def with_near(conn, items: list[dict]) -> list[dict]:
+    """Adds "near" (see near_shot) to the ones without a picture of their own."""
+    for x in items:
+        if not x.get("image") and x.get("ts"):
+            x["near"] = near_shot(conn, x["ts"], x.get("app") or "", x.get("title") or "")
+    return items
+
+
 def web_json(w) -> dict:
     return {"url": w.url, "title": w.title, "domain": w.domain, "first_ts": w.first_ts,
             "last_ts": w.last_ts, "visits": w.visits}
@@ -241,6 +265,7 @@ class Api:
         self._me: tuple[float, dict] | None = None      # (when, /v1/me answer): 60 s cache
         self._cloud: dict = {}                          # 12-09: turning on cloud backup, step by step
         self._restore: dict = {}                        # 12-09: Settings > Backup & restore, step by step
+        self._job_lock = threading.Lock()               # 12-10: claiming the one long job (see _claim)
         import shutil
         shutil.rmtree(Path(data_dir) / "opened", ignore_errors=True)   # 12-10: uploaded files opened last time
         from . import retention
@@ -253,15 +278,7 @@ class Api:
                 self._restored_note = done
             from . import cloud
             if store.get_meta(cloud.UPLOAD_PENDING) == "1":   # merged with the account: send it up
-                import threading
-                def up() -> None:
-                    time.sleep(20)
-                    try:
-                        self._cloud_backup_once(self._settings())
-                        store.set_meta(cloud.UPLOAD_PENDING, "")
-                    except Exception as e:              # tried again by the daily backup
-                        print(f"[account] upload after merge: {e}")
-                threading.Thread(target=up, name="account-upload", daemon=True).start()
+                threading.Thread(target=self._upload_merged, name="account-upload", daemon=True).start()
         except Exception:
             pass
         self.login_state = {"running": False, "error": ""}
@@ -277,7 +294,24 @@ class Api:
                 "provider": s.ai_provider, "model": s.ai_model or "auto", "skip_login": s.skip_login,
                 "theme": s.theme if s.theme in THEMES else "system", "auto_todos": s.auto_todos,
                 "font": s.font_size if s.font_size in FONTS else "m", "shortcuts": _keys_of(s.shortcuts),
-                "capture_every": s.capture_every}
+                "quick_limit": s.quick_limit, "quick_full": s.quick_full, "quick_clear": s.quick_clear,
+                "capture_every": s.capture_every, "cloud_every_min": s.cloud_every_min,
+                **{k: getattr(s, k) for k in PACE_PREFS}, "suits": self._suits()}
+
+    def _suits(self) -> dict:
+        """12-11: the choices that suit this PC (advice.py), looked at once a minute at most."""
+        from . import advice
+        at, val = getattr(self, "_suits_at", (0.0, {}))
+        if time.time() - at > 60:
+            try:
+                with self.store.lock:
+                    f = advice.facts(Path(self.data_dir), self.store)
+                val = {**advice.suggest(f), "_pc": f}
+            except Exception as e:
+                print(f"[advice] {e}")
+                val = {}
+            self._suits_at = (time.time(), val)
+        return val
 
     def set_settings(self, body: dict) -> dict:
         from .diary import LANGS
@@ -295,9 +329,20 @@ class Api:
             s.auto_todos = body["auto_todos"]
         if body.get("font") in FONTS:
             s.font_size = body["font"]
-        from .privacy import CAPTURE_EVERY
+        from .privacy import CAPTURE_EVERY, CLOUD_EVERY_MIN
         if body.get("capture_every") in CAPTURE_EVERY:
             s.capture_every = body["capture_every"]
+        if body.get("cloud_every_min") in CLOUD_EVERY_MIN:
+            s.cloud_every_min = body["cloud_every_min"]
+        for k, allowed in PACE_PREFS.items():              # 12-10: Settings > Smooth
+            v = body.get(k)
+            if v in allowed and type(v) is type(allowed[0]):
+                setattr(s, k, v)
+        for name in ("quick_clear", "quick_full"):
+            if isinstance(body.get(name), bool):
+                setattr(s, name, body[name])
+        if body.get("quick_limit") in (3, 5, 7):
+            s.quick_limit = int(body["quick_limit"])
         if isinstance(body.get("shortcuts"), dict):        # {action: "Ctrl+K"}; "" = no shortcut
             keys = {str(k)[:24]: str(v)[:32] for k, v in list(body["shortcuts"].items())[:40]}
             s.shortcuts = json.dumps(keys)
@@ -354,6 +399,7 @@ class Api:
         return {"problems": list(self.problems)}
 
     def system(self) -> dict:
+        from . import hotkey
         from .tray import autostart_enabled
         s = self._settings()
         try:
@@ -364,7 +410,8 @@ class Api:
         return {"recorder": rec, "safe_mode": s.safe_mode, "autostart": auto, "can_autostart": sys.platform == "win32",
                 "recovery": (Path(self.data_dir) / "key.recovery").exists(),
                 "backup_folder": s.backup_folder, "cloud": s.cloud_mode == "convenient",
-                "data_dir": str(self.data_dir)}
+                "data_dir": str(self.data_dir), "pause_key": dict(hotkey.STATE) if self.recorder else None,
+                "quick_key": dict(hotkey.QUICK_STATE) if self.recorder else None}
 
     def set_system(self, body: dict) -> dict:
         from .privacy import save_settings
@@ -393,6 +440,9 @@ class Api:
 
     def backup_now(self) -> dict:
         s = self._settings()
+        busy = self._busy()
+        if busy:
+            return busy
         try:
             if s.backup_folder:
                 from . import backup
@@ -400,9 +450,12 @@ class Api:
                 return {"ok": True, "where": str(r["path"]), "mb": round(r["bytes"] / 1e6)}
             if s.cloud_mode == "convenient":
                 from . import cloud
-                cloud.cloud_backup(self.store, self.data_dir, Path(self.data_dir) / "screenmemory.db", s)
+                cloud.cloud_backup(self.store, self.data_dir, Path(self.data_dir) / "screenmemory.db", s, gentle=False)
                 return {"ok": True, "where": "Google Drive"}
         except Exception as e:                          # a full disk, no network...
+            from . import jobs
+            if isinstance(e, jobs.Busy):
+                return {"error": "busy", "busy_with": e.what}
             return {"error": f"{type(e).__name__}: {e}"}
         return {"error": "no_backup_place"}
 
@@ -552,8 +605,36 @@ class Api:
             secs += min(max(0.0, now - prev), self.WELCOME_GAP)
         return {"minutes": round(secs / 60, 3), "seconds": int(secs)}
 
+    def pc_id(self) -> str:
+        """12-11: one id for this computer that a new data folder or another e-mail doesn't
+        change (Windows' MachineGuid; else /etc/machine-id; else the app's own device id).
+        Only a hash leaves the PC: the server keeps one welcome gift per computer."""
+        import hashlib
+        raw = ""
+        if sys.platform == "win32":
+            try:
+                import winreg
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography", 0,
+                                    winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as k:
+                    raw = str(winreg.QueryValueEx(k, "MachineGuid")[0])
+            except OSError:
+                raw = ""
+        else:
+            for f in ("/etc/machine-id", "/var/lib/dbus/machine-id"):
+                try:
+                    raw = Path(f).read_text().strip()
+                except OSError:
+                    continue
+                if raw:
+                    break
+        if not raw:
+            from . import cloud
+            with self.store.lock:
+                raw = "dev:" + cloud.device(self.store)[0]
+        return hashlib.sha256(("deskmemory-pc:" + raw).encode()).hexdigest()
+
     def welcome_claim(self) -> dict:
-        r = self._relay_post("/v1/welcome/claim", {})
+        r = self._relay_post("/v1/welcome/claim", {"pc": self.pc_id()})
         self._me = None                               # the plan just changed
         return r if isinstance(r, dict) else {"claimed": False}
 
@@ -620,36 +701,94 @@ class Api:
                                                       {"points": 13000, "price": "$20", "url": demo}]}
         return self._billing_real()
 
+    # 12-10: one long job at a time. A restore and an account merge both build the same
+    # ".restore" folder, turning backup off mid-upload deletes what is being uploaded, and a
+    # restart mid-job cuts it off. The page says which job to wait for.
+    def _busy_with(self, update: bool = True) -> str | None:
+        from . import cloud, jobs
+        if self._restore.get("running"):
+            return "google" if self._restore.get("step") == "google" else "restore"
+        if self._cloud.get("running"):
+            return self._cloud.get("kind") or "now"
+        # 12-11: what the app does by itself counts too: the automatic upload, clean-up and backup
+        if cloud._ONE_AT_A_TIME.locked():
+            return "auto_upload"
+        if jobs.running():
+            return jobs.running()
+        if update and getattr(self, "_upd", None) and self._upd.snapshot()["phase"] in ("downloading", "checking", "installing"):
+            return "update"
+        return None
+
+    def _stop_auto_upload(self) -> dict | None:
+        """12-11: before cloud backup goes off (off, sign out, delete the account): stop an
+        automatic upload that's running (it may be waiting hours for a game to end), so no new
+        copy lands in Drive after. Another job still running: {"error": "busy", ...}."""
+        from . import cloud
+        busy = self._busy()
+        if busy and busy["busy_with"] == "auto_upload":
+            cloud.stop_running()
+            busy = self._busy()
+        return busy
+
+    def _busy(self) -> dict | None:
+        what = self._busy_with()
+        return {"error": "busy", "busy_with": what} if what else None
+
+    def _claim(self, which: str, state: dict) -> dict | None:
+        """Start a job (which = "_cloud" | "_restore"), or say which one is still running.
+        An automatic upload doesn't stop a cloud job: that one queues behind it (cloud_backup)."""
+        with self._job_lock:
+            busy = self._busy()
+            if busy and busy["busy_with"] == "auto_upload" and which == "_cloud":
+                busy = None
+            if busy is None:
+                setattr(self, which, state)
+            return busy
+
     # ---- cloud backup from the window (12-09; before: only `deskmemory cloud on`) --------------
     def cloud_status(self) -> dict:
+        """12-11: the page polls this for a job's progress bar every second or so. A merge holds
+        the database for minutes, so this never waits for it: the database part is the last one
+        read, and the job's progress is always fresh."""
         from . import cloud
         s = self._settings()
-        with self.store.lock:
-            last = self.store.get_meta(cloud.LAST_CLOUD)
-            size = self.store.get_meta("cloud_last_bytes")
-            full = self.store.get_meta(cloud.FULL_AT)
-        try:
-            st = self.storage()
-            estimate = int(st.get("shots_key", 0) + st.get("data", 0))   # key screenshots + text only
-        except Exception:
-            estimate = None
-        with self.store.lock:
-            dev, dev_name = cloud.device(self.store)
-        with self.store.lock:
-            behind = self.store.get_meta("acct_behind") == "1"
-        return {"on": s.cloud_mode == "convenient", "last": float(last) if last else None,
-                "device": dev, "device_name": dev_name, "behind": behind,
-                "full": bool(full) and (not last or float(full) > float(last)),
-                "last_bytes": int(size) if size else None, "estimate": estimate,
-                "busy": bool(self._cloud.get("running")), "step": self._cloud.get("step"),
+        if self.store.lock.acquire(timeout=0.3):
+            try:
+                last = self.store.get_meta(cloud.LAST_CLOUD)
+                size = self.store.get_meta("cloud_last_bytes")
+                full = self.store.get_meta(cloud.FULL_AT)
+                dev, dev_name = cloud.device(self.store)
+                behind = self.store.get_meta("acct_behind") == "1"
+                try:
+                    st = self.storage()
+                    estimate = int(st.get("shots_key", 0) + st.get("data", 0))   # key screenshots + text only
+                except Exception:
+                    estimate = None
+            finally:
+                self.store.lock.release()
+            self._cloud_seen = {"last": float(last) if last else None, "device": dev, "device_name": dev_name,
+                                "behind": behind, "full": bool(full) and (not last or float(full) > float(last)),
+                                "last_bytes": int(size) if size else None, "estimate": estimate}
+        seen = getattr(self, "_cloud_seen", None) or {"last": None, "device": "", "device_name": "", "behind": False,
+                                                      "full": False, "last_bytes": None, "estimate": None}
+        return {"on": s.cloud_mode == "convenient", "drive": (Path(self.data_dir) / cloud.REFRESH_FILE).exists(), **seen,
+                "busy": bool(self._cloud.get("running")), "step": self._cloud.get("step"), "kind": self._cloud.get("kind"),
                 "error": self._cloud.get("error"), "detail": self._cloud.get("detail"), "done": self._cloud.get("done"),
-                "result": self._cloud.get("result")}
+                "full_upload": self._cloud.get("full_upload", False), "canceling": bool(self._cloud.get("cancel")),
+                "result": self._cloud.get("result"), **_progress(self._cloud),
+                "wait_for": self._waiting_for() if self._cloud.get("phase") == "wait" else None}
 
     def _cloud_why(self, e: Exception) -> str:
-        from . import drive
+        from . import cloud, drive
+        if isinstance(e, cloud.Stopped):
+            return "stopped"
+        if isinstance(e, cloud.LowSpace):
+            return "drive_low"
         text = str(e)
         if drive.is_full(text):
             return "drive_full"
+        if "not enough free disk space" in text:          # 12-11: this PC's disk (jobs.need_room)
+            return "disk_full"
         if "wasn't allowed" in text or "access_denied" in text:
             return "denied"
         if "no Drive permission" in text or "insufficient authentication scopes" in text.lower() or "insufficientPermissions" in text:
@@ -666,9 +805,9 @@ class Api:
         """Turn on cloud backup: Google asks for the hidden backup folder (in the browser), the
         key goes to our server, then the first backup. In the background; the page polls."""
         import threading
-        if self._cloud.get("running"):
-            return self.cloud_status()
-        self._cloud = {"running": True, "step": "google", "error": None, "done": False, "result": None}
+        busy = self._claim("_cloud", {"running": True, "kind": "on", "step": "google", "error": None, "done": False, "result": None})
+        if busy:
+            return busy
 
         def work() -> None:
             from . import ask, cloud, login
@@ -693,12 +832,12 @@ class Api:
                 self._link(st)
                 st["done"] = True
             except Exception as e:                              # noqa: BLE001 (said on the page)
-                st["error"] = self._cloud_why(e)
-                st["detail"] = _short_error(e)
+                st["error"] = "stopped" if isinstance(e, JobStopped) else self._cloud_why(e)
+                st["detail"] = "" if isinstance(e, JobStopped) else _short_error(e)
                 print(f"[cloud] turning on: {e}")
                 # 12-10: it didn't work, so it isn't on: the card said "On" while the dialog said
                 # it wasn't. A full Drive is the exception: on, and the card says what to fix.
-                if st["error"] != "drive_full" and was not in (None, "convenient"):
+                if st["error"] not in ("drive_full", "drive_low") and was not in (None, "convenient"):
                     s2 = self._settings()
                     s2.cloud_mode = was
                     save_settings(self.data_dir, s2)
@@ -707,27 +846,130 @@ class Api:
         threading.Thread(target=work, name="cloud-on", daemon=True).start()
         return self.cloud_status()
 
-    def cloud_now(self, body: dict | None = None) -> dict:
-        """Back up to Drive right now (Settings > Backup & restore). {"full": true}: every
-        screenshot too ("upload everything", before moving to a new computer)."""
-        from . import cloud
+    def cloud_space(self, review=False) -> dict:
+        """On demand, never in the progress poll. No names, IDs or tokens leave the backend."""
+        from . import cloud, drive
         s = self._settings()
         if s.cloud_mode != "convenient":
             return {"error": "off"}
         try:
-            if not cloud.safe_to_upload(self.store, cloud.drive_token(self.data_dir, s)):
+            token = cloud.drive_token(self.data_dir, s)
+            free = drive.free_bytes(token)
+            st = self.storage()
+            estimate = sum(st.get(k, 0) for k in ("shots_full", "shots_key", "uploads", "pics"))
+            for name in ("screenmemory.db", "screenmemory.db-wal", "settings.json"):
+                try:
+                    estimate += (Path(self.data_dir) / name).stat().st_size
+                except FileNotFoundError:
+                    pass
+            info = {"free": free, "reserve": cloud.DRIVE_RESERVE, "estimate": estimate}
+            if review:
+                info["cleanup"] = cloud.cleanup_plan(token)[0]
+            return info
+        except Exception as e:
+            return {"error": self._cloud_why(e)}
+
+    def cloud_cleanup(self, body: dict) -> dict:
+        """Only a confirmed, unchanged set of older account copies can be removed."""
+        from . import cloud, drive
+        if body.get("confirmed") is not True or not body.get("version"):
+            return {"error": "confirmation_required"}
+        s = self._settings()
+        if s.cloud_mode != "convenient":
+            return {"error": "off"}
+        with self._job_lock:
+            busy = self._busy()
+            if busy:
+                return busy
+            if not cloud._ONE_AT_A_TIME.acquire(blocking=False):
+                return {"error": "busy", "busy_with": "auto_upload"}
+        removed = 0
+        try:
+            with cloud._FolderLock(self.data_dir):
+                token = cloud.drive_token(self.data_dir, s)
+                plan, ids = cloud.cleanup_plan(token)
+                if not ids or plan["version"] != body["version"]:
+                    return {"error": "changed"}
+                for fid in ids:  # never accept a file id from the page
+                    drive.delete(token, fid)
+                    removed += 1
                 with self.store.lock:
-                    self.store.set_meta("acct_behind", "1")
-                return {"error": "behind"}                  # another computer uploaded since: merge first
-            return self._cloud_backup_once(s, full=bool((body or {}).get("full")))
-        except Exception as e:                          # noqa: BLE001 (said on the page)
-            print(f"[cloud] backup now: {e}")
-            why = self._cloud_why(e)
-            if why == "drive_full":
-                from . import cloud
-                with self.store.lock:
-                    self.store.set_meta(cloud.FULL_AT, str(time.time()))
-            return {"error": why, "detail": _short_error(e)}
+                    self.store.set_meta(cloud.FULL_AT, "")
+                return {"removed": removed, "bytes": plan["bytes"]}
+        except Exception as e:
+            return {"error": self._cloud_why(e), "removed": removed}
+        finally:
+            cloud._ONE_AT_A_TIME.release()
+
+    def cloud_cancel(self, body: dict) -> dict:
+        """A stale Cancel button must never interrupt a later or automatic backup."""
+        with self._job_lock:
+            st = self._cloud
+            if (not st.get("running") or st.get("kind") != "now" or st.get("phase") == "tidy"
+                    or (st.get("phase") == "upload" and st.get("of") and st["n"] >= st["of"])
+                    or not st.get("job") or st["job"] != body.get("job")):
+                return {"error": "finished"}
+            st["cancel"] = True
+            return {"canceling": True}
+
+    def cloud_now(self, body: dict | None = None) -> dict:
+        """A full upload always needs explicit confirmation and a cancellable job."""
+        body = body or {}
+        s = self._settings()
+        if s.cloud_mode != "convenient":
+            return {"error": "off"}
+        full = body.get("full") is True
+        if full and body.get("confirmed") is not True:
+            return {"error": "confirmation_required"}
+        busy = self._busy()
+        if busy:
+            return busy
+        if full or body.get("bg"):
+            return self._cloud_now_bg(s, full)
+        try:
+            return self._manual_upload(s)
+        except Exception as e:
+            return self._cloud_now_failed(e)
+
+    def _manual_upload(self, s, full=False, progress=None, cancel=None):
+        from . import cloud
+        if not cloud.safe_to_upload(self.store, cloud.drive_token(self.data_dir, s)):
+            with self.store.lock:
+                self.store.set_meta("acct_behind", "1")
+            return {"error": "behind"}
+        return self._cloud_backup_once(s, full=full, progress=progress, cancel=cancel)
+
+    def _cloud_now_failed(self, e: Exception) -> dict:
+        from . import cloud
+        print(f"[cloud] backup now: {e}")
+        why = self._cloud_why(e)
+        if why == "drive_full":
+            with self.store.lock:
+                cloud.note_full(self.store)
+        return {"error": why, "detail": _short_error(e)}
+
+    def _cloud_now_bg(self, s, full: bool) -> dict:
+        import threading
+        st = {"running": True, "kind": "now", "step": "backup", "error": None, "done": False,
+              "job": next(_JOBS), "full_upload": full, "result": None}
+        busy = self._claim("_cloud", st)
+        if busy:
+            return busy
+
+        def work() -> None:
+            try:
+                r = self._manual_upload(s, full, _meter(st), lambda: st.get("cancel"))
+                if r.get("error"):
+                    st["error"] = r["error"]
+                else:
+                    st.update(result=r, done=True)
+            except Exception as e:                          # noqa: BLE001 (said on the page)
+                r = self._cloud_now_failed(e)
+                st["error"], st["detail"] = r["error"], r["detail"]
+            finally:
+                st["running"] = False
+        threading.Thread(target=work, name="cloud-now", daemon=True).start()
+        return self.cloud_status()
 
     def cloud_rename(self, body: dict) -> dict:
         """This computer's name (shown when restoring: "Work PC", "Home PC")."""
@@ -752,6 +994,9 @@ class Api:
         are removed from Drive (nobody could open them anymore). Other computers keep theirs."""
         from . import ask, cloud, drive
         from .privacy import save_settings
+        busy = self._stop_auto_upload()
+        if busy:
+            return busy
         s = self._settings()
         token = ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE)
         with self.store.lock:
@@ -794,9 +1039,9 @@ class Api:
     def restore_google(self) -> dict:
         """Let DeskMemory see its backup folder in Drive (Google asks, in the browser)."""
         import threading
-        if self._restore.get("running"):
-            return self.restore_state()
-        self._restore = {"running": True, "step": "google", "error": None, "ready": None}
+        busy = self._claim("_restore", {"running": True, "step": "google", "error": None, "ready": None})
+        if busy:
+            return busy
 
         def work() -> None:
             from . import cloud, login
@@ -823,37 +1068,39 @@ class Api:
         happens at the next start. From a computer's cloud backup, or from a backup file."""
         import threading
         from . import restore
-        if self._restore.get("running"):
-            return self.restore_state()
         device, path, code = body.get("device"), body.get("file"), str(body.get("code", "")).strip()
         if not device and not path:
             raise ValueError("device or file")
-        self._restore = {"running": True, "step": "download" if device else "unpack", "error": None, "ready": None}
+        busy = self._claim("_restore", {"running": True, "step": "download" if device else "unpack", "error": None, "ready": None})
+        if busy:
+            return busy
 
         def work() -> None:
             from . import ask, backup, cloud, drive
             from .privacy import load_settings, save_settings
             st = self._restore
+            report = _meter(st)
+            unpack = lambda n, of: report("unpack", n, of)   # noqa: E731
             target = restore.start_fresh(self.data_dir)
             try:
                 s = self._settings()
                 token = ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE)
                 if device:
                     r = cloud.restore(target, token, s.ai_relay_url, s, device=str(device),
-                                      drive_tok=cloud.drive_token(self.data_dir, s))
+                                      drive_tok=cloud.drive_token(self.data_dir, s), progress=report)
                     label = str(body.get("name") or device)
                 else:
                     src = Path(str(path))
                     if not src.is_file():
                         raise FileNotFoundError("file")
                     if code:
-                        r = backup.import_all(src, target, code)
+                        r = backup.import_all(src, target, code, progress=unpack)
                     else:                                   # a cloud-style file: try this account's computer keys
                         r = None
                         for dev in ([d["id"] for d in cloud.server_devices(s.ai_relay_url, token)] if token else []):
                             try:
                                 key = cloud.get_key(s.ai_relay_url, token, None if dev == "main" else dev)
-                                r = backup.import_all(src, target, master=key)
+                                r = backup.import_all(src, target, master=key, progress=unpack)
                                 break
                             except (ValueError, cloud.CloudError):
                                 continue
@@ -896,10 +1143,15 @@ class Api:
         ready = restore.is_ready(self.data_dir)
         st = self._restore
         return {"busy": bool(st.get("running")), "step": st.get("step"), "error": st.get("error"), "detail": st.get("detail"),
-                "ready": ready and {"from": ready.get("from"), "screenshots": ready.get("screenshots", 0)}}
+                "ready": ready and {"from": ready.get("from"), "screenshots": ready.get("screenshots", 0),
+                                    "account": bool(ready.get("account")), "merged": ready.get("merged")},   # 12-10: a merge says so
+                **_progress(st)}
 
     def restore_cancel(self) -> dict:
         from . import restore
+        busy = self._busy()
+        if busy:                                        # it would delete the folder being written
+            return busy
         restore.cancel(self.data_dir)
         self._restore = {}
         return self.restore_state()
@@ -909,6 +1161,9 @@ class Api:
         from . import restore
         if not restore.is_ready(self.data_dir):
             return {"error": "not_ready"}
+        busy = self._busy()
+        if busy:
+            return busy
         restore.relaunch()
         quit_app = getattr(self.recorder, "quit", None) if self.recorder else None
         import threading
@@ -921,17 +1176,51 @@ class Api:
         folder = str(body.get("folder", "")).strip()
         if not folder:
             raise ValueError("folder")
+        busy = self._busy()
+        if busy:
+            return busy
         if sys.platform == "win32" and not os.path.isdir(folder):
             raise ValueError("folder: not found")
+        from . import jobs
         try:
-            r = cloud.folder_backup(self.store, self.data_dir, Path(self.data_dir) / "screenmemory.db", folder)
+            with jobs.heavy("backup", wait=False):
+                r = cloud.folder_backup(self.store, self.data_dir, Path(self.data_dir) / "screenmemory.db", folder)
+        except jobs.Busy as e:
+            return {"error": "busy", "busy_with": e.what}
         except OSError as e:                            # that drive is full too, or read-only
             return {"error": "folder_failed", "detail": str(e)[:200]}
         return {"ok": True, **r}
 
-    def _cloud_backup_once(self, s, full: bool = False) -> dict:
+    def _upload_merged(self, delay: float = 20) -> None:
+        """After a merge was swapped in: the merged memory goes up to the account. 12-11: as a
+        job the page shows (it ran unseen, and "From the cloud" queued behind it, saying only
+        "waiting for another task")."""
         from . import cloud
-        r = cloud.cloud_backup(self.store, self.data_dir, Path(self.data_dir) / "screenmemory.db", s, full=full)
+        time.sleep(delay)
+        st = {"running": True, "kind": "merged_up", "step": "backup", "error": None, "done": False, "result": None}
+        shown = self._claim("_cloud", st) is None
+        try:
+            st["result"] = self._cloud_backup_once(self._settings(), gentle=True, progress=_meter(st) if shown else None)
+            st["done"] = True
+            with self.store.lock:
+                self.store.set_meta(cloud.UPLOAD_PENDING, "")
+        except Exception as e:                          # tried again by the daily backup
+            st["error"], st["detail"] = self._cloud_why(e), _short_error(e)
+            print(f"[account] upload after merge: {e}")
+        finally:
+            st["running"] = False
+
+    def _waiting_for(self) -> str | None:
+        """12-11: a job that waits says for what (it used to say only "another task")."""
+        from . import cloud, jobs
+        return jobs.running() or ("auto_upload" if cloud._ONE_AT_A_TIME.locked() else None)
+
+    def _cloud_backup_once(self, s, full: bool = False, progress=None, gentle: bool = False, cancel=None) -> dict:
+        """gentle (12-10): the automatic ones wait for games and calls and send at half speed;
+        the ones the user started (Upload now, turning backup on) go straight ahead."""
+        from . import cloud
+        r = cloud.cloud_backup(self.store, self.data_dir, Path(self.data_dir) / "screenmemory.db", s, full=full,
+                               progress=progress, gentle=gentle, cancel=cancel)
         with self.store.lock:
             self.store.set_meta("cloud_last_bytes", str(r["bytes"]))
             self.store.set_meta(cloud.OWNER, self._my_email())
@@ -1015,9 +1304,9 @@ class Api:
     def account_sync(self) -> dict:
         """Bring this computer and the account memory together (in the background)."""
         import threading
-        if self._cloud.get("running"):
-            return self.cloud_status()
-        self._cloud = {"running": True, "step": "check", "error": None, "done": False, "result": None}
+        busy = self._claim("_cloud", {"running": True, "kind": "sync", "step": "check", "error": None, "done": False, "result": None})
+        if busy:
+            return busy
 
         def work() -> None:
             st = self._cloud
@@ -1025,13 +1314,28 @@ class Api:
                 self._link(st)
                 st["done"] = True
             except Exception as e:                          # noqa: BLE001 (said on the page)
-                st["error"] = self._cloud_why(e)
-                st["detail"] = _short_error(e)
+                st["error"] = "stopped" if isinstance(e, JobStopped) else self._cloud_why(e)
+                st["detail"] = "" if isinstance(e, JobStopped) else _short_error(e)
                 print(f"[account] sync: {e}")
             finally:
                 st["running"] = False
         threading.Thread(target=work, name="account-sync", daemon=True).start()
         return self.cloud_status()
+
+    def account_separate(self) -> dict:
+        """12-10: "Keep separate": this computer keeps its own memory and doesn't take the
+        account's. Stops a sync that is still downloading (not once it's merging) and turns
+        cloud backup off here, so this memory is never uploaded over the account's."""
+        from .privacy import save_settings
+        st = self._cloud
+        if st.get("running") and st.get("kind") in ("on", "sync"):
+            if st.get("step") == "merge":
+                return {"error": "merging"}
+            st["stop"] = True
+        s = self._settings()
+        s.cloud_mode = "off"
+        save_settings(self.data_dir, s)
+        return {"ok": True}
 
     def _link(self, st: dict) -> None:
         """This computer's memory and the account's become one:
@@ -1058,17 +1362,15 @@ class Api:
         if key is None or newest is None:                 # this memory becomes the account's
             cloud.put_key(s.ai_relay_url, token, mine, replace=True)
             st["step"] = "backup"
-            st["result"] = self._cloud_backup_once(s)
+            st["result"] = self._cloud_backup_once(s, progress=_meter(st))
             return
         with self.store.lock:
             ours = key == mine and cloud.safe_to_upload(self.store, dt)
         if ours:
             st["step"] = "backup"
-            st["result"] = self._cloud_backup_once(s)
+            st["result"] = self._cloud_backup_once(s, progress=_meter(st))
             return
         # bring the account memory here, merge this computer's into it, swap at the next start
-        if self.recorder:
-            self.recorder.pause(True)                      # nothing new until the swap: nothing lost
         try:
             self._link_merge(st, s, dt, key, newest)
         except BaseException:
@@ -1082,24 +1384,39 @@ class Api:
     def _link_merge(self, st: dict, s, dt: str, key: bytes, newest: dict) -> None:
         from . import backup, cloud, drive, merge, restore
         st["step"] = "download"
+        report = _meter(st)
         target = restore.start_fresh(self.data_dir)
         tmp = Path(str(self.data_dir) + ".download.smbak")
+        from . import jobs
+        jobs.need_room(tmp.parent, 2 * int(newest.get("size") or 0))   # the download, then it unpacked
         try:
-            drive.download(dt, newest["id"], tmp)
-            backup.import_all(tmp, target, master=key)
+            drive.download(dt, newest["id"], tmp, progress=lambda n, of: report("download", n, of),
+                           total=int(newest.get("size") or 0))
+            backup.import_all(tmp, target, master=key, progress=lambda n, of: report("unpack", n, of))
         finally:
             tmp.unlink(missing_ok=True)
         st["step"] = "merge"
+        report("merge")
+        # 12-10: recording carried on while it downloaded (that can take minutes); from here
+        # nothing new until the swap, so nothing recorded after the merge is lost
+        if self.recorder:
+            self.recorder.pause(True)
         from .store import Store
         t_store = Store(target / "screenmemory.db", key=key)
+        # 12-11: this computer's memory is read through a connection of its own, so the merge
+        # (minutes on a big memory) doesn't hold the shared one: the page and its progress bar
+        # keep answering meanwhile
+        mine = Store(Path(self.data_dir) / "screenmemory.db", key=self.store.key)
         try:
+            counts = merge.merge(mine, Path(self.data_dir), t_store, target,
+                                 progress=lambda k, n: report("merge", k, n))
             with self.store.lock:
-                counts = merge.merge(self.store, Path(self.data_dir), t_store, target)
                 dev, name = cloud.device(self.store)
             for k, v in ((cloud.DEVICE_ID, dev), (cloud.DEVICE_NAME, name), (cloud.ACCT_SYNCED, newest["name"]),
                          (cloud.OWNER, self._my_email()), (cloud.UPLOAD_PENDING, "1")):
                 t_store.set_meta(k, v)                      # still THIS computer; upload once swapped in
         finally:
+            mine.close()
             t_store.close()
         self._keep_this_pc_settings(target, s, cloud_on=True)
         by = (newest.get("appProperties") or {}).get("device_name", "")
@@ -1107,11 +1424,19 @@ class Api:
         st["result"] = {"merged": counts, "restart": True, "from": by}
 
     def _keep_this_pc_settings(self, target: Path, s, cloud_on: bool = False) -> None:
+        """12-11: everything you set on this computer stays as it was after signing in (it was:
+        language, theme and size only, and the rest flipped to the account's old copy). What you
+        keep out of the memory adds up: the account's exclusions stay too."""
+        import dataclasses
+
         from .privacy import load_settings, save_settings
         got = load_settings(target)
-        for k in ("ai_provider", "ai_relay_url", "ai_model", "google_client_id", "google_client_secret",
-                  "ui_lang", "theme", "font_size"):
-            setattr(got, k, getattr(s, k))
+        for f in dataclasses.fields(s):
+            mine, theirs = getattr(s, f.name), getattr(got, f.name)
+            if isinstance(mine, list) and f.name.startswith("exclude_"):
+                setattr(got, f.name, mine + [x for x in theirs if x not in mine])
+            else:
+                setattr(got, f.name, mine)
         if cloud_on:
             got.cloud_mode = "convenient"
         save_settings(target, got)
@@ -1166,7 +1491,9 @@ class Api:
             out = io.StringIO()
             try:
                 with contextlib.redirect_stdout(out):
-                    ok = google_login(Config(data_dir=self.data_dir), url, progress=stage)
+                    # 12-10: the backup folder is asked for on the same Google page, so the
+                    # account's memory can come to this computer right after signing in
+                    ok = google_login(Config(data_dir=self.data_dir), url, drive=True, progress=stage)
                 if ok:
                     s = self._settings()
                     s.ai_enabled = True          # signing in from the page = wants Ask
@@ -1326,6 +1653,7 @@ class Api:
             except ValueError:
                 last = 0
             every = retention.auto_every(self.store)
+            every_by = self.store.get_meta(retention.EVERY_BY) or ""
             warn_low = self.store.get_meta("warn_low_disk") != "0"
         days = max(1.0, (time.time() - first) / 86400) if first else 1.0
         s = self._settings()
@@ -1344,6 +1672,7 @@ class Api:
              "pics_n": len(pic), "pics": sum(x["disk"] for x in pic),
              "per_day": int(total / days), "free": free, "disk": disk, "tidy": on,
              "tidy_next": (last + every * 86400) if on else 0, "every": every, "warn_low": warn_low,
+             "every_by": every_by, "low_disk": retention.LOW_DISK,
              "keep_text": s.keep_text_days,
              "top_days": [{"day": d, "bytes": b} for d, b in sorted(per_day.items(), key=lambda x: -x[1])[:5]
                           if len(d) == 10],
@@ -1386,8 +1715,15 @@ class Api:
         # 12-09: once, now: only full screenshots shrink. How long key screenshots and text are
         # kept applies only to automatic clean-up (Settings > Storage).
         s = dataclasses.replace(self._settings(), keep_screenshots_days=k, keep_keyframes_days=0, keep_text_days=0)
-        with self.store.lock:
-            r = retention.apply_plan(self.store, Path(self.data_dir), retention.make_plan(self.store, Path(self.data_dir), s))
+        from . import jobs
+        busy = self._busy()
+        if busy and busy["busy_with"] != "auto_upload":
+            return busy
+        try:
+            with jobs.heavy("clean", wait=False), self.store.lock:
+                r = retention.apply_plan(self.store, Path(self.data_dir), retention.make_plan(self.store, Path(self.data_dir), s))
+        except jobs.Busy as e:
+            return {"error": "busy", "busy_with": e.what}
         self._thumbs.clear()
         self._storage = None
         print(f"[clean] kept {k} days: {r['keyframes']} key screenshots made, {r['dropped']} removed")
@@ -1417,6 +1753,7 @@ class Api:
                 if int(body["every"]) not in retention.EVERY_CHOICES:
                     raise ValueError("every")
                 self.store.set_meta(retention.EVERY, str(int(body["every"])))
+                self.store.set_meta(retention.EVERY_BY, "user")     # 12-11: a nearly full disk only suggests now
             if "warn_low" in body:
                 self.store.set_meta("warn_low_disk", "1" if body["warn_low"] else "0")
         self._storage = None
@@ -1488,7 +1825,22 @@ class Api:
 
     def forget(self, body: dict, ticket_ok: bool = False) -> dict:
         """{"ids": [...]} | {"start": ts, "end": ts} | {"ranges": [[s, e], ...]} | {"all": true};
-        "preview": true only counts. Deleting needs a "ticket" from delete_ticket()."""
+        "preview": true only counts. Deleting needs a "ticket" from delete_ticket().
+        12-11: not while a clean-up, backup or upload is packing (it would pack half of it):
+        {"error": "busy", "busy_with": ...} then, and the ticket stays valid."""
+        if body.get("preview"):
+            return self._forget(body, ticket_ok)
+        from . import jobs
+        busy = self._busy_with(update=False)
+        if busy and busy not in ("auto_upload", "now", "on"):
+            return {"error": "busy", "busy_with": busy}
+        try:
+            with jobs.heavy("delete", wait=False):
+                return self._forget(body, ticket_ok)
+        except jobs.Busy as e:
+            return {"error": "busy", "busy_with": e.what}
+
+    def _forget(self, body: dict, ticket_ok: bool = False) -> dict:
         from . import diary
         preview = bool(body.get("preview"))
         if not preview and not ticket_ok:
@@ -1500,7 +1852,7 @@ class Api:
                     return {"screens": len({i for a, b in ranges for i in self.store.captures_between(a, b)})}
             tot = {"deleted": 0, "pictures": 0}
             for a, b in ranges:
-                r = self.forget({"start": a, "end": b}, ticket_ok=True)
+                r = self._forget({"start": a, "end": b}, ticket_ok=True)
                 tot = {k: tot[k] + r[k] for k in tot}
             return tot
         st = self.store
@@ -1703,6 +2055,9 @@ class Api:
     def delete_account(self, body: dict) -> dict:
         """Ask our server to delete the account (it cancels a subscription too), then sign out
         here. "local": also delete everything recorded on this computer."""
+        busy = self._stop_auto_upload()
+        if busy:
+            return busy
         r = self._relay_post("/v1/account/delete", {"confirm": str(body.get("confirm", ""))[:200]})
         if r.get("error"):
             return r
@@ -1731,6 +2086,7 @@ class Api:
             return 0
 
     def logout(self) -> dict:
+        self._stop_auto_upload()                # signing out never waits; this just stops it
         self.account_release()                  # 12-09: another computer may use the account right away
         if self.recorder and getattr(self, "_paused_for_other", False):
             self.recorder.pause(False)          # this computer records for itself again
@@ -1762,8 +2118,9 @@ class Api:
             found = self._notes_alive(notes_mod.search(self.store, q))
             from . import uploads
             ups = uploads.search(self.store, q, 10)
+            hj = with_near(self.store.conn, [hit_json(h) for h in hits])
         return {"q": q, "ms": round((time.perf_counter() - t0) * 1000, 1),
-                "hits": [hit_json(h) for h in hits], "web": [web_json(w) for w in web],
+                "hits": hj, "web": [web_json(w) for w in web],
                 "files": [file_json(f) for f in files], "notes": found, "uploads": ups}
 
     def _notes_alive(self, found: list[dict]) -> list[dict]:
@@ -1813,11 +2170,12 @@ class Api:
             after = self.store.conn.execute(
                 "SELECT id, ts, image_path FROM captures WHERE ts > ? ORDER BY ts LIMIT ?",
                 (row[1], STRIP)).fetchall()
+            near = None if row[2] else near_shot(self.store.conn, row[1], row[3] or "", row[4] or "")
         strip = [{"id": i, "ts": ts, "image": _kind(p)}
                  for i, ts, p in [*reversed(before), (row[0], row[1], row[2]), *after]]
         return {"id": row[0], "ts": row[1], "image": _kind(row[2]), "app": row[3],
                 "title": row[4], "text": text, "prev": prev and prev[0], "next": nxt and nxt[0],
-                "strip": strip}
+                "strip": strip, "near": near}
 
     def thumb(self, cid: int, width: int) -> bytes | None:
         """A small copy for the film strip (full screenshots are 1-2 MB each)."""
@@ -2066,7 +2424,10 @@ class Api:
             else:
                 sessions.append({"first": cid, "start": ts, "end": ts, "count": 1, "app": app,
                                  "title": title, "cover": cid if rel else None})
-        return {"day": d, "days": days, "sessions": sessions}
+        from . import diary
+        with self.store.lock:
+            blocks = diary.facts(self.store, d)["periods"]     # 12-11: the simple timeline
+        return {"day": d, "days": days, "sessions": sessions, "periods": blocks}
 
     def day_find(self, d: str, q: str) -> dict:
         """Timeline search (12-08): when, on day `d`, was `q` on screen? The page already
@@ -2128,6 +2489,7 @@ class Api:
                 if row:
                     src.append({"id": row[0], "ts": row[1], "image": _kind(row[2]),
                                 "app": row[3], "title": row[4]})
+            with_near(self.store.conn, src)
         out = {"answer": a.text, "sources": src, "files": getattr(a, "files", []), "sites": getattr(a, "sites", []),
                "sent": a.sent, "steps": a.steps,
                "s": round(time.perf_counter() - t0, 1), "model": a.model,
@@ -2145,7 +2507,7 @@ class Api:
     # upd_toast: the newer version we've already announced (the corner notice shows once per version)
     FLAGS = ("welcomed", "luck", "game", "seen", "upd_auto", "upd_toast", "boot_ask", "signin_ask", "nudge", "mute_boot", "mute_signin",
              "trial3", "trial1", "lowdisk", "cloud_ask", "owner_kept",
-             "nav_order")   # game: a test override (`deskmemory game soccer`)
+             "nav_order", "week_told", "week_seen", "prefs")   # prefs (12-11): the pages' choices, JSON; game: a test override (`deskmemory game soccer`)
 
     def flag(self, name: str) -> dict:
         if name not in self.FLAGS:
@@ -2158,7 +2520,7 @@ class Api:
         name = str(body.get("name", ""))
         if name not in self.FLAGS:
             return {"error": "unknown"}
-        value = str(body.get("value", ""))[:120] if "value" in body else ("1" if body.get("on", True) else "0")
+        value = str(body.get("value", ""))[:4000 if name == "prefs" else 120] if "value" in body else ("1" if body.get("on", True) else "0")
         with self.store.lock:
             self.store.set_meta("ui:" + name, value)
         return self.flag(name)
@@ -2167,7 +2529,8 @@ class Api:
     # A prompt you answered (any button) is kept as read: no red dot. One you never answered
     # (you closed the window on it, or a corner notice faded by itself) stays unread: the red
     # dot is how you hear about it, instead of being asked again and again.
-    NOTICE_KINDS = ("signin", "boot", "whatsnew", "update", "folder", "trial", "lowdisk", "drivefull", "restored")
+    NOTICE_KINDS = ("signin", "boot", "whatsnew", "update", "folder", "trial", "lowdisk", "drivefull", "drivelow", "restored", "weekly", "pace",
+                    "tidyday", "diskfull", "pcfit")
     NOTICE_KEEP = 50
 
     def _notices_raw(self) -> list:
@@ -2184,8 +2547,14 @@ class Api:
             return self.notice_op({"op": "add", "kind": "restored",
                                    "args": [note.get("from", ""), note.get("old", "")[-40:]]})
         with self.store.lock:
-            items = self._notices_raw()
+            items = self._shown(self._notices_raw())
         return {"items": items[::-1], "unread": sum(1 for x in items if not x.get("read"))}
+
+    @staticmethod
+    def _shown(items: list) -> list:
+        """12-11: a note held back ("after": a new user, see jobs.settled_at) shows from then on."""
+        now = time.time()
+        return [x for x in items if float(x.get("after") or 0) <= now]
 
     def notice_op(self, body: dict) -> dict:
         op = body.get("op")
@@ -2202,7 +2571,7 @@ class Api:
                 items = items[-self.NOTICE_KEEP:]
             elif op == "read":
                 ids = set(map(str, body.get("ids") or []))
-                for x in items:
+                for x in self._shown(items):                  # one still held back stays unread
                     if body.get("all") or x["id"] in ids:
                         x["read"] = True
             else:
@@ -2257,7 +2626,30 @@ class Api:
     def update_progress(self) -> dict:
         return self._updater().snapshot()
 
+    UPDATE_POLL = 5
+
     def update_install(self) -> dict:
+        """12-11: the restart would cut off a backup, a restore or a clean-up: install once it's
+        done (by itself; the page says what it waits for)."""
+        busy = self._busy_with(update=False)
+        if busy:
+            u = self._updater()
+            if not u.snapshot().get("waiting"):
+                u._set(waiting=busy)
+
+                def later() -> None:
+                    end = time.time() + 6 * 3600
+                    while time.time() < end:
+                        time.sleep(self.UPDATE_POLL)
+                        what = self._busy_with(update=False)
+                        u._set(waiting=what or "")
+                        if not what:
+                            self.update_install()
+                            return
+                    u._set(waiting="")
+                import threading
+                threading.Thread(target=later, name="update-wait", daemon=True).start()
+            return u.snapshot()
         quit_app = getattr(self.recorder, "quit", None) if self.recorder else None
         return self._updater().install(quit_app or (lambda: os._exit(0)))
 
@@ -2403,8 +2795,19 @@ class Api:
         with self.store.lock:
             row = self.store.conn.execute("SELECT id, title, updated, turns FROM chats WHERE id = ?",
                                           (chat,)).fetchone()
-        return {"id": row[0], "title": row[1], "updated": row[2],
-                "turns": self._settle(json.loads(row[3] or "[]"))} if row else None
+        if not row:
+            return None
+        turns = self._settle(json.loads(row[3] or "[]"))
+        # 12-11: a picture may have been cleaned up since the answer: say so now, with a stand-in
+        with self.store.lock:
+            for tn in turns:
+                for x in tn.get("sources") or []:
+                    if isinstance(x, dict) and x.get("id"):
+                        r = self.store.conn.execute("SELECT image_path FROM captures WHERE id = ?", (x["id"],)).fetchone()
+                        x["image"] = _kind(r[0]) if r else ""
+                        x.pop("near", None)
+                with_near(self.store.conn, [x for x in tn.get("sources") or [] if isinstance(x, dict)])
+        return {"id": row[0], "title": row[1], "updated": row[2], "turns": turns}
 
     def chat_rename(self, body: dict) -> dict:
         title = " ".join(str(body.get("title", "")).split())[:80]
@@ -2962,6 +3365,10 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.promo_check(body))
                 if url.path == "/api/cloud/on":
                     return self._json(api.cloud_on())
+                if url.path == "/api/cloud/cancel":
+                    return self._json(api.cloud_cancel(body))
+                if url.path == "/api/cloud/cleanup":
+                    return self._json(api.cloud_cleanup(body))
                 if url.path == "/api/cloud/now":
                     return self._json(api.cloud_now(body))
                 if url.path == "/api/account/beat":
@@ -2970,6 +3377,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.account_takeover())
                 if url.path == "/api/account/sync":
                     return self._json(api.account_sync())
+                if url.path == "/api/account/separate":
+                    return self._json(api.account_separate())
                 if url.path == "/api/cloud/folder":
                     return self._json(api.cloud_folder(body))
                 if url.path == "/api/cloud/rename":
@@ -3186,6 +3595,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.notes_all())
                 if url.path == "/api/welcome":
                     return self._json(api.welcome_progress())
+                if url.path == "/api/cloud/space":
+                    return self._json(api.cloud_space(review=qs.get("review") == ["1"]))
                 if url.path == "/api/cloud":
                     return self._json(api.cloud_status())
                 if url.path == "/api/restore/list":
@@ -3214,6 +3625,8 @@ def make_handler(api: Api, token: str, port: int):
                 if url.path == "/api/login/status":          # cheap: the page asks often while you sign in
                     return self._json(dict(api.login_state))
                 if url.path == "/api/me":
+                    if qs.get("fresh"):                       # 12-11: just paid: ask the server now, not from the 60 s cache
+                        api._me = None
                     return self._json(api.me())
                 if url.path == "/api/settings":
                     return self._json(api.settings())
@@ -3240,6 +3653,30 @@ def _short_error(e: Exception) -> str:
     """What went wrong, short, for the "something went wrong" dialog (so it can be told to us)."""
     text = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
     return re.sub(r"(token|key|secret)=[^&\s]+", r"\1=…", text, flags=re.I)[:240]
+
+
+class JobStopped(RuntimeError):
+    """"Keep separate" while the account's memory was still coming down."""
+
+
+def _meter(st: dict):
+    """progress(phase, done, total) into a background job's state, which the page polls for its
+    progress bar (12-10). total 0 = no numbers yet (the bar just runs)."""
+    def report(phase: str, done: int = 0, total: int = 0) -> None:
+        if st.get("stop"):
+            raise JobStopped("stopped")
+        st.update(phase=phase, n=int(done), of=int(total))
+    return report
+
+
+_JOBS = itertools.count(1)
+
+
+def _progress(st: dict) -> dict:
+    """job: a new number for each new job, so the page starts a new bar instead of carrying on
+    the last one (which ended at 100%)."""
+    return {"phase": st.get("phase"), "n": st.get("n", 0), "of": st.get("of", 0),
+            "job": st.setdefault("job", next(_JOBS)) if st else 0}
 
 
 class WebUI:

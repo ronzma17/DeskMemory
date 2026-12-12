@@ -40,8 +40,9 @@ class Stop(threading.Event):
         return self.is_set()
 
 
-def run(tmp_path, monkeypatch, every, script, seconds, video=False):
-    """script(t) -> (app, title, picture number) at fake time t (seconds since start)."""
+def run(tmp_path, monkeypatch, every, script, seconds, video=False, sensors=None, add=None):
+    """script(t) -> (app, title, picture number) at fake time t (seconds since start).
+    sensors(t) -> (cpu % of other programs, battery (percent, plugged) or None, full screen)."""
     clock = Clock()
     start = clock.t
     s = load_settings(tmp_path)
@@ -69,7 +70,7 @@ def run(tmp_path, monkeypatch, every, script, seconds, video=False):
         def __init__(self, *a):
             pass
 
-        def recognize_full(self, img):
+        def recognize_full(self, img, only=None):
             return "text", []
     monkeypatch.setattr(recorder, "time", clock)
     monkeypatch.setattr(recorder, "active_window", lambda: script(clock.t - start)[:2])
@@ -78,6 +79,12 @@ def run(tmp_path, monkeypatch, every, script, seconds, video=False):
     monkeypatch.setattr(recorder, "is_blank", lambda img: False)
     monkeypatch.setattr(recorder, "MultiOcr", Ocr)
     monkeypatch.setattr(recorder, "save_image", lambda img, cfg, ts, key: "x.jpg")
+    sense = sensors or (lambda t: (0.0, None, False))
+    monkeypatch.setattr(recorder, "system_sensors", lambda me: (
+        lambda: sense(clock.t - start)[0], lambda: sense(clock.t - start)[1], lambda: sense(clock.t - start)[2]))
+    if add:
+        real_add = recorder.Store.add
+        monkeypatch.setattr(recorder.Store, "add", lambda self, **kw: add(clock.t - start) or real_add(self, **kw))
     control = recorder.Control()
     control.stop = Stop(clock, start + seconds)
     recorder._record(cfg, None, control)
@@ -115,3 +122,68 @@ def test_the_setting_takes_only_3_5_or_10(tmp_path):
     assert api.set_settings({"capture_every": 3})["capture_every"] == 3
     assert api.set_settings({"capture_every": 1})["capture_every"] == 3          # not offered: ignored
     assert load_settings(tmp_path).capture_every == 3
+
+
+def test_on_battery_every_10_seconds(tmp_path, monkeypatch):
+    still = lambda t: ("EXCEL.EXE", "Book1", int(t))                   # noqa: E731
+    grabs = run(tmp_path, monkeypatch, 5, still, 65, sensors=lambda t: (0.0, (60, False), False))
+    assert [t for t, _ in grabs] == [0, 10, 20, 30, 40, 50, 60]
+
+
+def test_a_full_screen_game_every_15_seconds_and_switches_wait(tmp_path, monkeypatch):
+    def script(t):                                   # the game's own windows flicker titles
+        return ("game.exe", f"Level {int(t) // 3}", int(t))
+    grabs = run(tmp_path, monkeypatch, 5, script, 62, sensors=lambda t: (10.0, None, True))
+    assert [t for t, _ in grabs] == [0, 15, 30, 45, 60]
+
+
+def test_a_very_busy_computer_pauses_then_carries_on(tmp_path, monkeypatch):
+    still = lambda t: ("EXCEL.EXE", "Book1", int(t))                   # noqa: E731
+    grabs = run(tmp_path, monkeypatch, 5, still, 120,
+                sensors=lambda t: (99.0 if 20 <= t < 60 else 5.0, None, False))
+    times = [t for t, _ in grabs]
+    assert not [t for t in times if 30 <= t < 60]    # nothing while it was that busy
+    assert [t for t in times if t >= 80]             # and back once it calmed down
+
+
+def test_a_screenshot_that_fails_to_save_does_not_stop_recording(tmp_path, monkeypatch):
+    def add(t):
+        if 9 <= t < 11:
+            raise RuntimeError("database is locked")
+    grabs = run(tmp_path, monkeypatch, 5, lambda t: ("EXCEL.EXE", "Book1", int(t)), 31, add=add)
+    assert [t for t, _ in grabs] == [0, 5, 10, 15, 20, 25, 30]
+
+
+def test_clean_up_runs_beside_recording_and_waits_for_the_charger(tmp_path, monkeypatch):
+    from deskmemory import busy, retention
+    ran = []
+    monkeypatch.setattr(recorder, "CLEANUP_FIRST_SEC", 0)                # (it waits 10 minutes after start)
+    monkeypatch.setattr(retention, "auto_due", lambda store: True)
+    monkeypatch.setattr(busy, "busy", lambda: "")
+    monkeypatch.setattr(retention, "run", lambda st, d, s, quiet=None: ran.append(threading.current_thread().name)
+                        or {"keyframes": 0, "dropped": 0, "captures_deleted": 0})
+    still = lambda t: ("EXCEL.EXE", "Book1", int(t))                   # noqa: E731
+    run(tmp_path, monkeypatch, 5, still, 20, sensors=lambda t: (0.0, (30, False), False))
+    assert ran == []                                                     # 30% on battery: later
+    grabs = run(tmp_path, monkeypatch, 5, still, 20, sensors=lambda t: (0.0, (30, True), False))
+    for th in threading.enumerate():
+        if th.name == "upkeep":
+            th.join(5)
+    assert ran == ["upkeep"] and [t for t, _ in grabs] == [0, 5, 10, 15]   # not on the recording thread
+
+
+def test_every_screenshot_is_saved_with_the_language_plan(tmp_path, monkeypatch, capsys):
+    run(tmp_path, monkeypatch, 5, lambda t: ("EXCEL.EXE", "Book1", int(t)), 21)
+    out = capsys.readouterr().out
+    assert "couldn't save" not in out and out.count(" chars, OCR ") >= 1
+
+
+def test_no_clean_up_while_the_app_is_starting(tmp_path, monkeypatch):
+    from deskmemory import busy, retention
+    ran = []
+    monkeypatch.setattr(retention, "auto_due", lambda store: True)
+    monkeypatch.setattr(busy, "busy", lambda: "")
+    monkeypatch.setattr(retention, "run", lambda st, d, s, quiet=None: ran.append(1)
+                        or {"keyframes": 0, "dropped": 0, "captures_deleted": 0})
+    run(tmp_path, monkeypatch, 5, lambda t: ("EXCEL.EXE", "Book1", int(t)), 20, sensors=lambda t: (0.0, (90, True), False))
+    assert ran == []                                                     # 12-11: not in the first 10 minutes

@@ -103,12 +103,26 @@ def test_today_api(tmp_path, monkeypatch):
     assert api.today("2026-11-01")["facts"]["activities"] == []
 
 
+def test_day_api_has_the_simple_timeline(tmp_path):
+    """12-11: the timeline opens simple: the day in blocks, each with what was done in it."""
+    from deskmemory.web import Api
+    s = day(tmp_path)
+    r = Api(s, tmp_path).day("2026-11-25")
+    assert r["sessions"] and len(r["periods"]) >= 1
+    morning = r["periods"][0]
+    assert morning["top"][0]["name"] == "春季活动方案 v3" and morning["top"][0]["app"] == "WINWORD.EXE"
+    assert morning["start"] < morning["end"]
+
+
 def test_week_facts_and_report(tmp_path):
     s = day(tmp_path)                                   # data on Wed 2026-11-25
     w = diary.week_facts(s, "2026-11-27")
     assert w["monday"] == "2026-11-23" and len(w["days"]) == 7
     assert w["days"][2]["day"] == "2026-11-25" and w["days"][2]["screens"] == 14
     assert w["top"][0] == "春季活动方案 v3"
+    word = w["acts"][0]                                  # 12-11: Today's "Week" ranking
+    assert word["name"] == "春季活动方案 v3" and word["days"] == 1 and len(word["spans"]) == 2
+    assert word["app"] == "WINWORD.EXE" and word["cover"] and "best" not in word
     ai = FakeAI(json.dumps({"done": ["活动方案改到 v3"], "next": ["发报价对比"]}, ensure_ascii=False))
     r = diary.write_week(s, ai, "2026-11-25")
     assert r["done"] == ["活动方案改到 v3"]
@@ -267,7 +281,9 @@ def test_ai_todos_read_clean_and_can_be_turned_off(tmp_path):
 
 
 def test_a_day_becomes_a_few_tidy_blocks():
-    from types import SimpleNamespace as A
+    from functools import partial
+    from types import SimpleNamespace
+    A = partial(SimpleNamespace, app="x.exe")
     h = 3600
     game = A(name="League of Legends", seconds=5400, spans=[[13 * h, 13 * h + 1800], [13 * h + 2400, 14.5 * h]], ids=[1, 2])
     chat = A(name="WeChat", seconds=600, spans=[[13.2 * h, 13.4 * h]], ids=[3])
@@ -279,6 +295,7 @@ def test_a_day_becomes_a_few_tidy_blocks():
     assert [p["name"] for p in b[0]["parts"]] == ["League of Legends"]     # WeChat is under 25%: "other"
     assert b[0]["other_s"] == 600
     assert b[1]["parts"][0]["name"] == "Homework.docx" and b[1]["other_s"] == 150
+    assert [p["name"] for p in b[0]["top"]] == ["League of Legends", "WeChat"]   # 12-11: the simple timeline lists both
 
 
 def test_same_promise_read_twice_shows_once():
@@ -329,9 +346,12 @@ def test_reminders_details_lists_repeat_order_and_alerts(tmp_path):
     b = diary.update_loop(s, d, "", "add", "", "call mum", item={"time": "10:00", "repeat": "daily"})["open"]
     b = [x for x in b if x["text"] == "call mum"][0]
     assert (b["due"], b["time"], b["repeat"]) == ("", "", "")
-    # two of your own with the same words both stay
+    # two of your own with the same words both stay (no date: ticking one leaves the other)
     diary.update_loop(s, "2026-12-09", "", "add", "", "call mum")
     assert [x["text"] for x in diary.all_loops(s)["open"]].count("call mum") == 2
+    one = [x for x in diary.all_loops(s)["open"] if x["text"] == "call mum"][0]
+    left = diary.update_loop(s, one["day"], one["id"], "done")
+    assert [x["text"] for x in left["open"]].count("call mum") == 1
     # your own order
     keys = [f"{x['day']}/{x['id']}" for x in diary.all_loops(s)["open"]]
     diary.reorder(s, list(reversed(keys)))
@@ -357,6 +377,55 @@ def test_reminders_details_lists_repeat_order_and_alerts(tmp_path):
     assert [x for x in diary.all_loops(s)["open"] if x["id"] == a["id"]][0]["early"] == 0
     diary.edit_lists(s, "delete", {"id": lst["id"]})
     assert diary.get_lists(s) == [] and "pay the rent" not in [x["text"] for x in diary.all_loops(s)["open"]]
+
+
+def test_ticking_the_circle_clears_every_copy_that_looks_the_same(tmp_path):
+    """The home card and To-dos share one tick. Copies with the same words, date and time
+    look like the one row that would not leave, and Done climbs. One tick clears them.
+    A repeating one leaves the next date, and ticking the finished copy again does not
+    add another."""
+    s = Store(tmp_path / "t.db", KEY)
+    d = "2026-12-11"
+    for day in (d, "2026-12-10"):
+        diary.update_loop(s, day, "", "add", "", "12", item={"due": "2027-01-22", "time": "12:00"})
+    # a second copy on the same day, even one that reused the id
+    first = [x for x in diary.all_loops(s)["open"] if x["day"] == d][0]
+    diary.set_loops(s, d, [first, {**first, "id": first["id"]}])
+    r = diary.update_loop(s, d, first["id"], "done")
+    assert [x for x in r["open"] if x["text"] == "12"] == []
+    assert len([x for x in r["done"] if x["text"] == "12"]) == 3
+    # different words on the same date stay
+    diary.update_loop(s, d, "", "add", "", "call the bank", item={"due": "2027-01-22", "time": "12:00"})
+    other = diary.update_loop(s, d, "", "add", "", "12", item={"due": "2027-01-23", "time": "12:00"})
+    kept = [x["text"] for x in other["open"]]
+    assert "call the bank" in kept and "12" in kept
+    # repeat: the next date stays open; doing the finished one again does not duplicate it
+    a = [x for x in diary.update_loop(s, d, "", "add", "", "rent", item={"due": "2027-01-22", "time": "09:00", "repeat": "weekly"})["open"] if x["text"] == "rent"][0]
+    once = diary.update_loop(s, d, a["id"], "done")
+    nxt = [x for x in once["open"] if x["text"] == "rent"]
+    assert [x["due"] for x in nxt] == ["2027-01-29"]
+    again = diary.update_loop(s, d, a["id"], "done")
+    assert [x["due"] for x in again["open"] if x["text"] == "rent"] == ["2027-01-29"]
+
+
+def test_hiding_a_reminder_from_the_home_page(tmp_path):
+    """Right-click 'don't show on the home page' keeps the to-do, and the next repeat stays hidden."""
+    s = Store(tmp_path / "t.db", KEY)
+    d = "2026-12-11"
+    a = diary.update_loop(s, d, "", "add", "", "12", item={
+        "due": "2027-02-12", "time": "12:00", "repeat": "weekly",
+        "subtasks": [{"text": "1"}, {"text": "12"}, {"text": "22"}]})["open"][0]
+    assert a["show_home"] is True and [x["text"] for x in a["subtasks"]] == ["1", "12", "22"]
+    hid = diary.update_loop(s, d, a["id"], "set", item={"show_home": False})
+    assert [x for x in hid["open"] if x["id"] == a["id"]][0]["show_home"] is False
+    # anything other than an explicit false still shows
+    back = diary.update_loop(s, d, a["id"], "set", item={"show_home": "no"})
+    assert [x for x in back["open"] if x["id"] == a["id"]][0]["show_home"] is True
+    diary.update_loop(s, d, a["id"], "set", item={"show_home": False})
+    done = diary.update_loop(s, d, a["id"], "done")
+    nxt = [x for x in done["open"] if x["text"] == "12"][0]
+    assert nxt["show_home"] is False and nxt["due"] == "2027-02-19"
+    assert [x["done"] for x in nxt["subtasks"]] == [False, False, False]
 
 
 def test_old_open_todos_never_disappear(tmp_path):

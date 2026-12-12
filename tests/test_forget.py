@@ -209,7 +209,7 @@ def test_storage_settings(data):
     r = api.storage_settings({"every": 7, "keep_shots": 14, "keep_keys": 1095, "keep_text": 365, "warn_low": False})
     assert r["every"] == 7 and r["keep_shots"] == 14 and r["keep_keys"] == 1095 and r["keep_text"] == 365 and r["warn_low"] is False
     with pytest.raises(ValueError):
-        api.storage_settings({"every": 3})
+        api.storage_settings({"every": 2})
     from deskmemory import retention
     api.storage_auto({"on": True})
     assert not retention.auto_due(api.store, now=__import__("time").time() + 6 * 86400)
@@ -247,3 +247,18 @@ def test_cleanup_on_by_default_for_new_installs_only(tmp_path, data):
     assert not old.storage()["tidy"]
     old.storage_auto({"on": False}); old.storage_auto({"on": True})
     assert old.storage()["tidy"]                                # the user's choice sticks
+
+
+def test_clean_up_can_run_every_day_or_every_3_days(data):
+    """12-10: for computers short on space."""
+    import time
+    from deskmemory import retention
+    tmp_path, ids = data
+    api = api_of(tmp_path)
+    api.storage_auto({"on": True})
+    now = time.time()
+    for days in (1, 3):
+        assert api.storage_settings({"every": days})["every"] == days
+        api.store.set_meta(retention.LAST_AUTO, str(now))
+        assert not retention.auto_due(api.store, now=now + days * 86400 - 60)
+        assert retention.auto_due(api.store, now=now + days * 86400 + 60)

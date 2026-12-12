@@ -49,17 +49,26 @@ def merge(src, src_dir: Path, dst, dst_dir: Path, progress=None) -> dict:
     have = {(round(ts, 3), h): i for i, ts, h in dst.conn.execute("SELECT id, ts, dhash FROM captures")}
     rows = src.conn.execute("SELECT id, ts, image_path, dhash, app, window_title, width, height, ocr_ms"
                             " FROM captures ORDER BY ts").fetchall()
-    for k, (cid, ts, rel, dh, app, title, w, h, ocr) in enumerate(rows):
-        hit = have.get((round(ts, 3), dh))
-        if hit:
-            ids[cid] = hit
-            continue
-        new_rel = _copy_picture(src_dir, src.key, rel, dst_dir, dst.key)
-        ids[cid] = dst.add(ts=ts, image_path=new_rel, dhash=dh, app=app or "", window_title=title or "",
-                           size=(w or 0, h or 0), text=src.capture_text(cid), ocr_ms=ocr)
-        counts["screens"] += 1
-        if progress and k % 200 == 0:
-            progress(k, len(rows))
+    # 12-11: one commit per 200 screenshots, not per screenshot (thousands of forced disk writes
+    # took minutes on Windows). dst is a folder being prepared: a crash half-way throws it away.
+    try:
+        for k, (cid, ts, rel, dh, app, title, w, h, ocr) in enumerate(rows):
+            hit = have.get((round(ts, 3), dh))
+            if hit:
+                ids[cid] = hit
+                continue
+            new_rel = _copy_picture(src_dir, src.key, rel, dst_dir, dst.key)
+            ids[cid] = dst.add_copied(ts=ts, image_path=new_rel, dhash=dh, app=app or "", window_title=title or "",
+                                      size=(w or 0, h or 0), lines=src.capture_text(cid).split("\n"), ocr_ms=ocr)
+            counts["screens"] += 1
+            if k % 200 == 199:
+                dst.conn.commit()
+            if progress and k % 200 == 0:
+                progress(k, len(rows))
+        dst.conn.commit()
+    except BaseException:
+        dst.conn.rollback()
+        raise
     # file activity
     seen = set(dst.conn.execute("SELECT ts, kind, path FROM file_events"))
     ev = [FileEvent(ts, kind, path, src_path, bool(is_dir), size, mtime)
@@ -103,6 +112,8 @@ def merge(src, src_dir: Path, dst, dst_dir: Path, progress=None) -> dict:
                 counts["todos"] += len(add)
         elif key.startswith("diary:") and dst.get_meta(key) is None:
             dst.set_meta(key, value)
+        elif key.startswith("ui:") and value not in (None, ""):
+            dst.set_meta(key, value)          # 12-11: the page's choices made on this computer win
     from . import favs
     theirs = favs.load(src)
     if theirs:

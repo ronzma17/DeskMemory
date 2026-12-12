@@ -78,13 +78,38 @@ class Settings:
     theme: str = "system"              # system (follow Windows) | light | dark  (12-08)
     auto_todos: bool = True            # the AI finds to-dos in your day and ticks them off (12-09)
     font_size: str = "m"               # s | m | l | xl: how big the page's text is (12-09)
+    quick_full: bool = False           # open the full app instead of the floating search bar
+    quick_clear: bool = True
+    quick_limit: int = 5
     shortcuts: str = ""                # your own keyboard shortcuts, JSON {action: "Ctrl+K"} (12-09)
     capture_every: int = 5             # seconds between screenshots: 3 / 5 / 10 (12-10; a window switch: at once)
+    cloud_every_min: int = 30          # cloud backup when something changed: every 180 / 60 / 30 minutes (12-10: 30 by default)
     google_client_id: str = ""
     google_client_secret: str = ""   # a "Desktop app" client's secret isn't secret (Google)
+    # 12-10: staying out of the way (pace.py, busy.py, ocr.py). Settings > Smooth: see PACE_PREFS.
+    pace_battery: int = 10             # on battery: 0 = as usual, else at most one every N s
+    pace_fullscreen: int = 15          # full screen (game, film): 0 = as usual, N s, -1 = none
+    pace_busy: str = "auto"            # other programs use the CPU: auto (slow, then pause) | slow | off
+    wait_games: bool = True            # backups, uploads and clean-up wait for games and calls
+    upload_half: bool = True           # automatic uploads use at most half the line
+    upkeep_battery_wait: bool = True   # clean-up / local backup wait for the charger below 50%
+    pace_notes: bool = True            # say so in the speaker (at most once a day)
+    ocr_auto: bool = True              # text recognition: only the languages on your screen
 
 
 CAPTURE_EVERY = (3, 5, 10)
+# 12-10: Settings > Smooth. key: the choices it takes (the first is the default).
+PACE_PREFS = {
+    "pace_battery": (10, 0, 30),
+    "pace_fullscreen": (15, 0, 30, -1),
+    "pace_busy": ("auto", "slow", "off"),
+    "wait_games": (True, False),
+    "upload_half": (True, False),
+    "upkeep_battery_wait": (True, False),
+    "pace_notes": (True, False),
+    "ocr_auto": (True, False),
+}
+CLOUD_EVERY_MIN = (180, 60, 30)
 
 
 # What `exclude <kind>` maps to.
@@ -140,11 +165,19 @@ def load_settings(data_dir: Path) -> Settings:
               "google_client_id", "google_client_secret", "ui_lang", "theme", "font_size", "shortcuts"):
         if isinstance(data.get(k), str):
             known[k] = data[k]
-    for k in ("ai_enabled", "skip_login", "auto_todos"):
+    if data.get("quick_limit") in (3, 5, 7):
+        known["quick_limit"] = int(data["quick_limit"])
+    for k in ("ai_enabled", "skip_login", "auto_todos", "quick_full", "quick_clear"):
         if isinstance(data.get(k), bool):
             known[k] = data[k]
     if data.get("capture_every") in CAPTURE_EVERY:
         known["capture_every"] = data["capture_every"]
+    if data.get("cloud_every_min") in CLOUD_EVERY_MIN:
+        known["cloud_every_min"] = data["cloud_every_min"]
+    for k, allowed in PACE_PREFS.items():
+        v = data.get(k)
+        if v in allowed and type(v) is type(allowed[0]):     # True is not 1 here
+            known[k] = v
     for k in ("keep_screenshots_days", "keep_keyframes_days", "keep_text_days",
               "backup_every_days", "backup_keep", "keyframe_width"):
         if isinstance(data.get(k), int) and not isinstance(data.get(k), bool) and data[k] >= 0:
