@@ -99,17 +99,29 @@ html[lang="en"] .hero h1 { font-size:clamp(45px,5.05vw,68px); line-height:1.1; }
 @keyframes tick { from { transform:scaleX(0); } to { transform:scaleX(1); } }
 #result { border-top:1px solid var(--line); padding-top:15px; min-height:149px; }
 /* 12-11: the saved screen itself, above what was found in it */
-#result .shot { aspect-ratio:2/1; margin:0 0 12px; border:1.5px solid var(--ink); border-radius:8px; overflow:hidden; background:#f3eef4; box-shadow:3px 3px 0 var(--ink); }
-#result .shot img { display:block; width:100%; height:100%; object-fit:cover; animation:shotIn .35s ease; }
+/* 12-11: the result is a short chat: your words on the right, the reply (with the screen) on the left */
+#result .msg { display:flex; gap:9px; align-items:flex-end; animation:msgIn .3s ease both; }
+#result .msg + .msg { margin-top:12px; }
+#result .me { justify-content:flex-end; }
+#result .bot { animation-delay:.18s; }
+#result .bub { border:1.5px solid var(--ink); border-radius:14px; box-shadow:2px 2px 0 var(--ink); }
+#result .me .bub { max-width:78%; background:var(--blush); padding:8px 13px; border-bottom-right-radius:4px; font-size:15px; font-weight:600; line-height:1.45; }
+#result .bot .bub { flex:1; min-width:0; background:white; padding:10px 11px 11px; border-bottom-left-radius:4px; }
+#result .via { display:inline-flex; align-items:center; gap:4px; margin:0 2px 5px; font-size:12px; font-weight:600; color:var(--muted); }
+#result .via svg { width:13px; height:13px; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linejoin:round; stroke-linecap:round; }
+#result .bot .bub p { margin:0 2px 9px; color:var(--ink); font-size:15px; line-height:1.55; }
+#result .bot { align-items:flex-start; }
+#result .av { width:34px; height:34px; flex:none; margin-top:2px; }
+@keyframes msgIn { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+#result .shot { aspect-ratio:2/1; border:1.5px solid var(--ink); border-radius:8px; overflow:hidden; background:#f3eef4; }
+#result .shot img { display:block; width:100%; height:100%; object-fit:cover; }
 /* 12-11: with the picture the demo is taller, so the hero is a little tighter on big screens */
 @media (min-width: 881px) {
   .hero { padding-block:44px 60px; }
   .hello { height:96px; }
   .bob { height:96px; width:96px; }
   #result { min-height:0; }
-  #result.word p { display:none; }        /* searching: the picture already shows it */
 }
-@keyframes shotIn { from { opacity:0; transform:scale(1.02); } to { opacity:1; transform:none; } }
 .result-top { display:flex; gap:8px; align-items:center; margin-bottom:10px; color:var(--muted); font-size:13px; font-weight:500; }
 .app-icon { display:grid; place-items:center; width:24px; height:24px; border:1.5px solid var(--ink); border-radius:5px; color:var(--ink); background:#d8e7ff; font-size:15px; }
 .app-1::after { content:""; width:13px; height:9px; border:1.5px solid; background:linear-gradient(35deg, transparent 43%,currentColor 44% 55%,transparent 56%) top left/51% 75% no-repeat,linear-gradient(-35deg, transparent 43%,currentColor 44% 55%,transparent 56%) top right/51% 75% no-repeat,white; }
@@ -119,8 +131,8 @@ html[lang="en"] .hero h1 { font-size:clamp(45px,5.05vw,68px); line-height:1.1; }
 #result h3 { font-size:20px; margin:0; line-height:1.3; }
 #result mark { background:#ffe190; padding-inline:1px; }
 #result p { margin:6px 0 0; color:var(--soft); line-height:1.6; font-size:15px; }
-#flip { font-size:14px; font-weight:600; color:var(--rose); padding:5px 0; background:none; border:0; text-align:left; margin-top:10px; }
-#flip:hover { text-decoration:underline; }
+#flip { display:block; margin:12px 0 0 43px; font-size:13px; font-weight:600; color:var(--rose); padding:5px 11px; background:white; border:1.5px solid #e7bccb; border-radius:99px; text-align:left; cursor:pointer; }
+#flip:hover { background:var(--blush); border-color:var(--rose); }
 #demoNote { margin:21px auto 0; text-align:center; font-size:13px; color:var(--muted); line-height:1.5; }
 .home .sec { padding-block:72px; }
 .home .sec h2 { font-family:var(--ff); letter-spacing:-.035em; margin-bottom:38px; }
@@ -241,7 +253,7 @@ footer .wrap > span:first-child { font-family: 'Pixelify Sans', sans-serif; font
 .doc .box p { margin: 0; color: var(--ink); }
 
 @media (max-width: 640px) { header nav { display: none; } }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .feat .ic .shades, .bob { animation: none; } #examples button.tick::after { animation:none; transform:none; opacity:.5; } #result .shot img { animation:none; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .feat .ic .shades, .bob { animation: none; } #examples button.tick::after { animation:none; transform:none; opacity:.5; } #result .msg { animation:none; } }
 
 /* what's new page (12-08) */
 .ver { border-left: 3px solid var(--line); padding-left: 18px; margin-top: 28px; }
