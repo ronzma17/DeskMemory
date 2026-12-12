@@ -349,31 +349,31 @@ const T = {
       {
         "word": "电费",
         "heading": "11 月电费账单",
-        "snippet": "本期应付 ¥236.50，缴费截止日为 12 月 15 日。",
+        "snippet": "本期应付 $87.40，缴费截止日为 12 月 15 日。",
         "ask": "上个月的电费账单多少钱来着？",
-        "answer": "¥236.50，12 月 15 日前缴清。在你 11 月 28 日打开的电费邮件里。",
+        "answer": "$87.40，12 月 15 日前缴清。在你 11 月 28 日打开的电费邮件里。",
         "source": "Outlook · 11 月 28 日 上午 9:03"
       },
       {
         "word": "队友 ID",
         "heading": "队友 ID · 对局结算",
-        "snippet": "夜猫子_0721 · 本场得分排名第 1",
+        "snippet": "NightOwl_0721 · 本场得分排名第 1",
         "ask": "上把游戏的队友 ID 叫啥来着？",
-        "answer": "“夜猫子_0721”，Steam 上的。结算页面上他排第一。",
+        "answer": "“NightOwl_0721”，Steam 上的。结算页面上他排第一。",
         "source": "Steam · 昨晚 11:48"
       },
       {
         "word": "红烧肉",
         "heading": "零失败红烧肉菜谱",
-        "snippet": "五花肉 500 克，冰糖 30 克。小火慢炖 1 小时。",
+        "snippet": "五花肉 1 磅，冰糖 1 盎司。小火慢炖 1 小时。",
         "ask": "前天看的那个红烧肉菜谱在哪？",
-        "answer": "在 Chrome 看过的《零失败红烧肉》。五花肉 500 克，冰糖 30 克，小火炖 1 小时。",
+        "answer": "在 Chrome 看过的《零失败红烧肉》。五花肉 1 磅，冰糖 1 盎司，小火炖 1 小时。",
         "source": "Chrome · 周二 晚上 7:20"
       },
       {
         "word": "简历",
         "heading": "简历模板 · 在线编辑",
-        "snippet": "Canva · 已下载简历.pdf",
+        "snippet": "Canva · 已下载 Résumé.pdf",
         "ask": "之前做简历用的那个网站叫啥来着？",
         "answer": "是 Canva。你在 11 月 3 日把简历下载成了 PDF。",
         "source": "Chrome · 11 月 3 日 晚上 8:15"
@@ -484,31 +484,31 @@ const T = {
       {
         "word": "電費",
         "heading": "11 月電費帳單",
-        "snippet": "本期應繳 NT$1,286，繳費期限為 12 月 15 日。",
+        "snippet": "本期應繳 $87.40，繳費期限為 12 月 15 日。",
         "ask": "上個月的電費帳單多少錢來著？",
-        "answer": "NT$1,286，12 月 15 日前繳清。在你 11 月 28 日打開的電費郵件裡。",
+        "answer": "$87.40，12 月 15 日前繳清。在你 11 月 28 日打開的電費郵件裡。",
         "source": "Outlook · 11 月 28 日 上午 9:03"
       },
       {
         "word": "隊友 ID",
         "heading": "隊友 ID · 對戰結果",
-        "snippet": "夜貓子_0721 · 本場得分排名第 1",
+        "snippet": "NightOwl_0721 · 本場得分排名第 1",
         "ask": "上一場遊戲的隊友 ID 叫什麼？",
-        "answer": "「夜貓子_0721」，Steam 上的。結算畫面上他排第一。",
+        "answer": "「NightOwl_0721」，Steam 上的。結算畫面上他排第一。",
         "source": "Steam · 昨晚 11:48"
       },
       {
         "word": "紅燒肉",
         "heading": "零失敗紅燒肉食譜",
-        "snippet": "五花肉 500 克，冰糖 30 克。小火慢燉 1 小時。",
+        "snippet": "五花肉 1 磅，冰糖 1 盎司。小火慢燉 1 小時。",
         "ask": "前天看的那個紅燒肉食譜在哪？",
-        "answer": "在 Chrome 看過的《零失敗紅燒肉》。五花肉 500 克，冰糖 30 克，小火燉 1 小時。",
+        "answer": "在 Chrome 看過的《零失敗紅燒肉》。五花肉 1 磅，冰糖 1 盎司，小火燉 1 小時。",
         "source": "Chrome · 週二 晚上 7:20"
       },
       {
         "word": "履歷",
         "heading": "履歷範本 · 線上編輯",
-        "snippet": "Canva · 已下載履歷.pdf",
+        "snippet": "Canva · 已下載 Résumé.pdf",
         "ask": "之前做履歷用的那個網站叫什麼？",
         "answer": "是 Canva。你在 11 月 3 日把履歷下載成了 PDF。",
         "source": "Chrome · 11 月 3 日 晚上 8:15"
@@ -543,6 +543,7 @@ function highlighted(text, query) {
 }
 function result(index) {
   const box = el('result');
+  box.classList.toggle('word', !asking);
   el('examples').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.k === index)));
   if (index < 0) {
     box.innerHTML = '<p class="empty-demo">' + esc(field.value.trim() ? t.nomatch : field.placeholder) + '</p>';
@@ -553,6 +554,7 @@ function result(index) {
   const title = asking ? t.byAsk : q.heading;
   const text = asking ? q.answer : q.snippet;
   box.innerHTML = `<div class="result-top"><span class="app-icon app-${index}" aria-hidden="true"></span><span>${esc(q.source)}</span></div>
+    <div class="shot"><img src="img/demo-${index}.jpg" alt="${esc(q.heading)}" width="960" height="480"></div>
     <h3>${highlighted(title,field.value)}</h3><p>${highlighted(text,field.value)}</p>
     <button type="button" id="flip">${esc(asking ? t.original : t.byAsk + ' · ' + q.ask)} <span aria-hidden="true">↗</span></button>`;
   el('flip').onclick = () => { show(active, !asking); rotate(HOLD); };
@@ -593,6 +595,7 @@ el('examples').onclick = e => {
 // visitor picks stays for 10 seconds, then the turns go on. Nothing moves while they type
 // in the box, or while the tab is hidden.
 const ORDER = [1,4,2,3,0], EVERY = 7000, HOLD = 10000;
+ORDER.forEach(k => { new Image().src = `img/demo-${k}.jpg`; });      // ready before their turn
 let rotTimer = null;
 function rotate(ms) {
   clearTimeout(rotTimer); rotTimer = null;
