@@ -859,3 +859,25 @@ def test_paying_twice_refunds_the_second_subscription(relay, monkeypatch):
     calls.clear()
     post({"type": "checkout.session.completed", "data": {"object": {"client_reference_id": ref, "customer": "cus_A", "subscription": "sub_A", "amount_total": 1699}}})
     assert calls == [] and r.get_usage().get_account("two@x.com")["stripe_sub"] == "sub_A"
+
+
+def test_code_emails_are_designed_and_in_the_apps_language(relay, monkeypatch):
+    """12-12: every code email has a plain-text part and an HTML part, in the app's language,
+    and the code is in both (and in the subject)."""
+    from server import mail
+    r, c, _ = relay
+    sent = []
+    monkeypatch.setattr(r.get_auth().send, "email", lambda to, subject, text, html=None: sent.append((to, subject, text, html)))
+    assert c.post("/v1/auth/email-code", json={"email": "new@x.com", "purpose": "reset", "lang": "zh-Hans"}).json() == {"sent": True}
+    to, subject, text, html = sent[-1]
+    code = subject.split()[0]
+    assert to == "new@x.com" and len(code) == 6 and code.isdigit()
+    assert "重置密码" in text and code in text and "<html" in html and "重置密码" in html
+    assert all(f">{d}</div>" in html for d in code)                      # one box per digit
+    c.post("/v1/pin/code", headers=auth(r, "own@x.com"), json={"for": "delete"})
+    assert "Confirm deleting" in sent[-1][3] and "can't be undone" in sent[-1][2]   # no lang: English
+    for kind in ("signup", "reset", "pin", "delete"):
+        for lang in ("en", "zh-Hans", "zh-Hant", "fr", None):
+            s, t, h = mail.render(kind, "123456", lang)
+            assert "123456" in s and "123456" in t and h.count("<td style=\"padding:0 2px\">") == 6
+    assert mail.pick_lang("zh-TW") == "zh-Hant" and mail.pick_lang("zh-CN") == "zh-Hans"

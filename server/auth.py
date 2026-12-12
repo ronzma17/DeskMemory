@@ -37,6 +37,12 @@ import secrets
 import time
 import urllib.request
 
+
+def _mail():
+    """mail.py sits next to this file: `mail` on Cloud Run, `server.mail` in the tests."""
+    import importlib
+    return importlib.import_module(f"{__package__}.mail" if __package__ else "mail")
+
 CODE_MINUTES = 10
 CODE_TRIES = 5
 SENDS_PER_HOUR = 5
@@ -129,14 +135,15 @@ class Senders:
         self.env = env
         self.sent: list[tuple[str, str, str]] = []   # (kind, to, text): what dev mode "sent"
 
-    def email(self, to: str, subject: str, text: str) -> None:
+    def email(self, to: str, subject: str, text: str, html: str | None = None) -> None:
         key = self.env("RELAY_MAIL_KEY")
         if not key:
             self.sent.append(("email", to, text))
             print(f"[auth] (dev) email to {to}: {text}")
             return
         body = json.dumps({"from": self.env("RELAY_MAIL_FROM", "DeskMemory <hello@deskmemory.app>"),
-                           "to": [to], "subject": subject, "text": text}).encode()
+                           "to": [to], "subject": subject, "text": text,
+                           **({"html": html} if html else {})}).encode()
         req = urllib.request.Request("https://api.resend.com/emails", data=body, method="POST",
                                      headers={"Authorization": f"Bearer {key}",
                                               "Content-Type": "application/json"})
@@ -210,36 +217,28 @@ class Auth:
         raise AuthError(400, "That code isn't right.", need="totp")
 
     # -- what the endpoints call --
-    def email_code(self, email: str, purpose: str) -> dict:
+    def _mail_code(self, email: str, kind: str, lang: str):
+        """12-12: send the code as a designed email (mail.py), in the app's language."""
+        def send(c: str) -> None:
+            subject, text, html = _mail().render(kind, c, lang, CODE_MINUTES)
+            self.send.email(email, subject, text, html)
+        return send
+
+    def email_code(self, email: str, purpose: str, lang: str = "en") -> dict:
         """Step 1 of "create account" and "forgot password": prove you own the address."""
         email = normal_email(email)
         if purpose not in ("signup", "reset"):
             raise AuthError(400, "signup or reset")
-        what = "create your DeskMemory account" if purpose == "signup" else "reset your password"
-        self._send_code("mail:" + email, "email", lambda c: self.send.email(
-            email, f"Your DeskMemory code: {c}",
-            f"Your code is {c}. Type it in DeskMemory to {what}.\n"
-            f"It works for {CODE_MINUTES} minutes. If this wasn't you, ignore this email."))
+        self._send_code("mail:" + email, "email", self._mail_code(email, purpose, lang))
         return {"sent": True}            # the same answer whether or not the account exists
 
     # -- the app-lock PIN on a computer (12-09) --
-    def pin_code(self, email: str, purpose: str = "pin") -> dict:
+    def pin_code(self, email: str, purpose: str = "pin", lang: str = "en") -> dict:
         """Setting, changing or resetting the PIN in the app needs proof that it's the account's
         owner, not someone at their unlocked computer: a code sent to the sign-in email.
         12-09: the same code confirms deleting the memory or the account (purpose="delete")."""
         email = normal_email(email)
-        def send(c: str) -> None:
-            if purpose == "delete":
-                self.send.email(email, f"Confirm deleting in DeskMemory: {c}",
-                                f"Your code is {c}. Type it in DeskMemory to confirm deleting your memory or "
-                                f"your account. This can't be undone.\nIt works for {CODE_MINUTES} minutes.\n\n"
-                                f"If this wasn't you, don't share this code: someone may be using your computer.")
-            else:
-                self.send.email(email, f"Your DeskMemory PIN code: {c}",
-                                f"Your code is {c}. Type it in DeskMemory to set or reset the app PIN on your computer.\n"
-                                f"It works for {CODE_MINUTES} minutes.\n\nIf this wasn't you, someone may be using your "
-                                f"computer: don't share this code.")
-        self._send_code("pin:" + email, "pin", send)
+        self._send_code("pin:" + email, "pin", self._mail_code(email, "delete" if purpose == "delete" else "pin", lang))
         return {"sent": True}
 
     def pin_check(self, email: str, code: str) -> dict:

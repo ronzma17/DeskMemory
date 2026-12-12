@@ -676,7 +676,8 @@ async def auth_email_code(request: Request):
     b = await _body(request)
     if b.get("purpose") == "signup":
         _invited(str(b.get("email", "")))
-    return _auth_call(lambda: get_auth().email_code(str(b.get("email", "")), str(b.get("purpose", ""))))
+    return _auth_call(lambda: get_auth().email_code(str(b.get("email", "")), str(b.get("purpose", "")),
+                                                    str(b.get("lang", "en"))[:20]))
 
 
 CODE_OK_S = 600       # a checked code allows deleting the account for 10 minutes
@@ -688,10 +689,11 @@ async def pin_code(request: Request, authorization: str | None = Header(None)):
     confirm deleting the memory / the account ({"for": "delete"})."""
     user = user_of(authorization)
     try:
-        purpose = "delete" if (await _body(request)).get("for") == "delete" else "pin"
+        b = await _body(request)
     except HTTPException:
-        purpose = "pin"
-    return _auth_call(lambda: get_auth().pin_code(user, purpose))
+        b = {}
+    purpose = "delete" if b.get("for") == "delete" else "pin"
+    return _auth_call(lambda: get_auth().pin_code(user, purpose, str(b.get("lang", "en"))[:20]))
 
 
 @app.post("/v1/pin/check")

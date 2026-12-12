@@ -1534,6 +1534,8 @@ class Api:
             raise ValueError("unknown sign-in action")
         fields = ("email", "password", "purpose", "code", "totp", "old", "new")
         clean = {k: str(body[k])[:300] for k in fields if k in body}
+        if action == "email-code":
+            clean["lang"] = self._settings().ui_lang or "en"     # 12-12: the email comes in the app's language
         r = self._relay_post(allowed[action], None if action == "status" else clean)
         if action == "2fa-setup" and r.get("uri"):
             r = {"secret": r["secret"], "qr": qr_svg(r.pop("uri"))}    # drawn here, on this PC
@@ -1794,7 +1796,9 @@ class Api:
                 self._test_code = f"{secrets.randbelow(10 ** 6):06d}"
                 print(f"[test] PIN code for {who['to']}: {self._test_code}")
                 return {"sent": True}
-            return self._relay_post("/v1/pin/code", {"for": "delete"} if body.get("for") == "delete" else {})
+            lang = self._settings().ui_lang or "en"               # 12-12: the email in the app's language
+            return self._relay_post("/v1/pin/code", {"for": "delete", "lang": lang} if body.get("for") == "delete"
+                                    else {"lang": lang})
         elif how == "email":
             if not who["email"]:
                 return {"error": "not_signed_in"}
