@@ -555,7 +555,7 @@ function result(index) {
   box.innerHTML = `<div class="result-top"><span class="app-icon app-${index}" aria-hidden="true"></span><span>${esc(q.source)}</span></div>
     <h3>${highlighted(title,field.value)}</h3><p>${highlighted(text,field.value)}</p>
     <button type="button" id="flip">${esc(asking ? t.original : t.byAsk + ' · ' + q.ask)} <span aria-hidden="true">↗</span></button>`;
-  el('flip').onclick = () => show(active, !asking);
+  el('flip').onclick = () => { show(active, !asking); rotate(HOLD); };
 }
 function syncField() {
   el('demoClear').hidden = !field.value;
@@ -583,12 +583,32 @@ function switchMode(askMode) {
   const index = match(field.value);
   show(index >= 0 ? index : active, askMode);
 }
-el('byWord').onclick = () => switchMode(false);
-el('byAsk').onclick = () => switchMode(true);
+el('byWord').onclick = () => { switchMode(false); rotate(HOLD); };
+el('byAsk').onclick = () => { switchMode(true); rotate(HOLD); };
 el('examples').onclick = e => {
   const button = e.target.closest('button');
-  if (button) show(+button.dataset.k, asking);
+  if (button) { show(+button.dataset.k, asking); rotate(HOLD); }
 };
+// 12-11: the five examples take turns every 7 seconds, in the order of the buttons. One the
+// visitor picks stays for 10 seconds, then the turns go on. Nothing moves while they type
+// in the box, or while the tab is hidden.
+const ORDER = [1,4,2,3,0], EVERY = 7000, HOLD = 10000;
+let rotTimer = null;
+function rotate(ms) {
+  clearTimeout(rotTimer); rotTimer = null;
+  const chips = el('examples').querySelectorAll('button');
+  chips.forEach(b => b.classList.remove('tick'));
+  if (document.hidden || document.activeElement === field) return;
+  const on = el('examples').querySelector('[aria-pressed="true"]');
+  if (on) { void on.offsetWidth; on.style.setProperty('--rot', ms + 'ms'); on.classList.add('tick'); }
+  rotTimer = setTimeout(() => {
+    show(ORDER[(ORDER.indexOf(active) + 1) % ORDER.length], asking);
+    rotate(EVERY);
+  }, ms);
+}
+field.addEventListener('focus', () => rotate(0));
+field.addEventListener('blur', () => rotate(HOLD));
+document.addEventListener('visibilitychange', () => rotate(EVERY));
 el('tryIt').onclick = () => {
   show(active, false);
   el('demo').scrollIntoView({block:'nearest'});
@@ -604,6 +624,7 @@ DM.start(T, (strings, lang) => {
   el('demoClear').setAttribute('aria-label', t.clear);
   el('examples').innerHTML = [1,4,2,3,0].map(k => `<button type="button" data-k="${k}">${esc(t.examples[k].word)}</button>`).join('');
   show(active, asking);
+  rotate(EVERY);
   el('steps').innerHTML = t.steps.map(s =>
     `<div class="step"><p class="n">${s.n}</p><h3>${esc(s.h)}</h3><p>${esc(s.p)}</p></div>`).join('');
   for (const id of ['freeList','proList','maxList']) el(id).innerHTML = t[id].map(item => `<li>${esc(item)}</li>`).join('');

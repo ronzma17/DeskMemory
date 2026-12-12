@@ -92,6 +92,11 @@ html[lang="en"] .hero h1 { font-size:clamp(45px,5.05vw,68px); line-height:1.1; }
 #examples { display:flex; gap:6px; flex-wrap:wrap; margin:15px 0 18px; }
 #examples button { background:white; border:1px solid #c7bdcb; border-radius:6px; font:500 13px var(--ff); padding:6px 10px; color:var(--soft); }
 #examples button:hover, #examples button[aria-pressed=true] { color:var(--ink); background:#ffe3ed; border-color:#be5274; }
+/* 12-11: the examples take turns; a thin bar fills on the current one until the next */
+#examples button { position:relative; overflow:hidden; }
+#examples button.tick::after { content:""; position:absolute; left:0; bottom:0; height:2px; width:100%; background:#be5274;
+  transform-origin:left; animation:tick var(--rot,7s) linear forwards; }
+@keyframes tick { from { transform:scaleX(0); } to { transform:scaleX(1); } }
 #result { border-top:1px solid var(--line); padding-top:15px; min-height:149px; }
 .result-top { display:flex; gap:8px; align-items:center; margin-bottom:10px; color:var(--muted); font-size:13px; font-weight:500; }
 .app-icon { display:grid; place-items:center; width:24px; height:24px; border:1.5px solid var(--ink); border-radius:5px; color:var(--ink); background:#d8e7ff; font-size:15px; }
@@ -224,7 +229,7 @@ footer .wrap > span:first-child { font-family: 'Pixelify Sans', sans-serif; font
 .doc .box p { margin: 0; color: var(--ink); }
 
 @media (max-width: 640px) { header nav { display: none; } }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .feat .ic .shades, .bob { animation: none; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .feat .ic .shades, .bob { animation: none; } #examples button.tick::after { animation:none; transform:none; opacity:.5; } }
 
 /* what's new page (12-08) */
 .ver { border-left: 3px solid var(--line); padding-left: 18px; margin-top: 28px; }
