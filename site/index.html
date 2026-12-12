@@ -30,7 +30,7 @@
     <h1><span data-t="h1"></span><br><mark data-t="highlight"></mark></h1>
     <p class="lead" data-t="lead"></p>
     <div class="ctas">
-      <button type="button" class="btn-pink" id="tryIt"><span data-t="tryIt"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
+      <button type="button" class="btn-pink" id="tryIt"><span data-t="tryIt"></span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8" cy="8" r="1.3" fill="currentColor"/><circle cx="16" cy="8" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="8" cy="16" r="1.3" fill="currentColor"/><circle cx="16" cy="16" r="1.3" fill="currentColor"/></svg></button>
       <a class="plain" href="#download" data-t="cta"></a>
     </div>
     <p class="fine" data-t="fine"></p>
@@ -190,7 +190,8 @@ const T = {
     "petH": "A little secret:",
     "pet": "the brain lives in the corner of the app. Try dragging it.",
     "highlight": "Search it.",
-    "tryIt": "Try a search",
+    "tryIt": "Try a random one",
+    "tries": [[0, 0, "review outline"], [0, 0, "chapters 3 and 5"], [0, 1, "What did the teacher say to focus on for the final?"], [0, 1, "Which chapters are on the exam?"], [1, 0, "Westlake Electric"], [1, 0, "$87.40"], [1, 1, "When is my electric bill due?"], [1, 1, "How much do I owe for power this month?"], [2, 0, "NightOwl"], [2, 0, "match results"], [2, 1, "Who was the player who carried us last night?"], [2, 1, "What was my teammate's Steam name?"], [3, 0, "pork belly"], [3, 0, "rock sugar"], [3, 1, "How long do I simmer the braised pork?"], [3, 1, "How much rock sugar did that recipe need?"], [4, 0, "Résumé.pdf"], [4, 0, "Canva"], [4, 1, "Where did I download my résumé from?"], [4, 1, "When did I last export my résumé?"]],
     "sample": "Interactive demo",
     "byWord": "Search",
     "byAsk": "Ask AI",
@@ -326,7 +327,8 @@ const T = {
     "petH": "一个小秘密：",
     "pet": "小脑子住在软件的角落里，试试拖动它。",
     "highlight": "搜一下。",
-    "tryIt": "试着搜一下",
+    "tryIt": "随机试一个",
+    "tries": [[0, 0, "期末大纲"], [0, 0, "第 3 章"], [0, 1, "老师说期末重点复习哪几章？"], [0, 1, "期末考试考几章？"], [1, 0, "Westlake Electric"], [1, 0, "87.40"], [1, 1, "电费哪天之前要交？"], [1, 1, "这个月电费要交多少？"], [2, 0, "NightOwl"], [2, 0, "对局结算"], [2, 1, "昨晚带飞我们的那个玩家叫什么？"], [2, 1, "我队友的 Steam 名字是什么？"], [3, 0, "五花肉"], [3, 0, "冰糖"], [3, 1, "红烧肉要炖多久？"], [3, 1, "那个菜谱放多少冰糖？"], [4, 0, "Résumé.pdf"], [4, 0, "Canva"], [4, 1, "我的简历是在哪个网站下载的？"], [4, 1, "我上次导出简历是什么时候？"]],
     "sample": "互动演示",
     "byWord": "搜一下",
     "byAsk": "问 AI",
@@ -462,7 +464,8 @@ const T = {
     "petH": "一個小秘密：",
     "pet": "小腦袋住在軟體的角落裡，試試拖動它。",
     "highlight": "搜一下。",
-    "tryIt": "試著搜一下",
+    "tryIt": "隨機試一個",
+    "tries": [[0, 0, "期末大綱"], [0, 0, "第 3 章"], [0, 1, "老師說期末重點複習哪幾章？"], [0, 1, "期末考試考幾章？"], [1, 0, "Westlake Electric"], [1, 0, "87.40"], [1, 1, "電費哪天之前要繳？"], [1, 1, "這個月電費要繳多少？"], [2, 0, "NightOwl"], [2, 0, "對戰結果"], [2, 1, "昨晚帶飛我們的那個玩家叫什麼？"], [2, 1, "我隊友的 Steam 名稱是什麼？"], [3, 0, "五花肉"], [3, 0, "冰糖"], [3, 1, "紅燒肉要燉多久？"], [3, 1, "那個食譜放多少冰糖？"], [4, 0, "Résumé.pdf"], [4, 0, "Canva"], [4, 1, "我的履歷是在哪個網站下載的？"], [4, 1, "我上次匯出履歷是什麼時候？"]],
     "sample": "互動示範",
     "byWord": "搜一下",
     "byAsk": "問 AI",
@@ -572,7 +575,8 @@ function syncField() {
   el('demoGo').disabled = !field.value.trim();
   if (!field.value.trim()) result(-1);
 }
-function show(index, askMode = ASKED[index]) {
+function show(index, askMode = ASKED[index], fromTry = false) {
+  if (!fromTry && typeof stopTyping === 'function') stopTyping();   // a click wins over the random one
   asking = askMode;
   el('byWord').setAttribute('aria-pressed', String(!asking));
   el('byAsk').setAttribute('aria-pressed', String(asking));
@@ -607,6 +611,7 @@ ORDER.forEach(k => { new Image().src = `img/demo-${k}.jpg`; });      // ready be
 let rotTimer = null;
 function rotate(ms) {
   clearTimeout(rotTimer); rotTimer = null;
+  if (typing) return;                               // "Try a random one" is typing: it restarts the turns
   const chips = el('examples').querySelectorAll('button');
   chips.forEach(b => b.classList.remove('tick'));
   if (document.hidden || document.activeElement === field) return;
@@ -620,11 +625,28 @@ function rotate(ms) {
 field.addEventListener('focus', () => rotate(0));
 field.addEventListener('blur', () => rotate(HOLD));
 document.addEventListener('visibilitychange', () => rotate(EVERY));
+// 12-11: "Try a random one" types a random search word or question (about one of the five
+// memories) into the demo and shows the reply, so visitors see what to expect without typing.
+// A shuffled deck: every one comes up once before any repeats.
+let deck = [], typing = null, tryRun = 0;
+function stopTyping() { tryRun++; clearInterval(typing); typing = null; }
 el('tryIt').onclick = () => {
-  show(active, false);
-  el('demo').scrollIntoView({block:'nearest'});
-  field.focus({preventScroll:true});
-  field.select();
+  if (!deck.length) deck = t.tries.map((_, i) => i).sort(() => Math.random() - .5);
+  const [k, ask, text] = t.tries[deck.pop()];
+  clearTimeout(rotTimer); stopTyping();
+  const run = tryRun;
+  el('demo').scrollIntoView({block:'nearest', behavior:'smooth'});
+  show(k, !!ask, true);                             // the tab, the chip, the reply
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const finish = () => { if (run !== tryRun) return; typing = null; field.value = text; syncField(); result(k); rotate(HOLD); };
+  if (still) return finish();
+  const chars = [...text];
+  let n = 0;
+  field.value = ''; syncField(); el('result').innerHTML = '';
+  typing = setInterval(() => {
+    field.value = chars.slice(0, ++n).join(''); el('demoClear').hidden = false;
+    if (n >= chars.length) { clearInterval(typing); typing = 1; setTimeout(finish, 250); }
+  }, Math.max(22, Math.min(55, 900 / chars.length)));
 };
 DM.start(T, (strings, lang) => {
   t = strings;
