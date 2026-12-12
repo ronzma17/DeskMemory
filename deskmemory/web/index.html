@@ -901,8 +901,22 @@
      like a "typing" indicator. --tb = how big one brain is; inside text it follows the text size. */
   .dots { display: inline-flex; align-items: flex-end; gap: .18em; margin-left: .45em; vertical-align: -0.25em;
           font-style: normal; --tb: 1.75em; height: calc(var(--tb) * 1.4); }
-  .dots svg { width: var(--tb); height: var(--tb); flex: none; animation: hop 1.05s ease-in-out infinite; }
-  .dots svg:nth-child(2) { animation-delay: .15s; } .dots svg:nth-child(3) { animation-delay: .3s; }
+  .dots svg { width: var(--tb); height: var(--tb); flex: none; animation: classicHop 1.5s steps(1,end) infinite; }
+  .dots svg:nth-child(2) { animation-delay: -1.25s; }
+  .dots svg:nth-child(3) { animation-delay: -1s; }
+  @keyframes classicHop {
+    0%, 61%, 100% { transform: none; }
+    5.5% { transform: translateY(3%); }
+    11.1% { transform: translateY(-7%); }
+    16.6% { transform: translateY(-18%); }
+    22.2% { transform: translateY(-26%); }
+    27.7% { transform: translateY(-30%); }
+    33.3% { transform: translateY(-27%); }
+    38.8% { transform: translateY(-19%); }
+    44.4% { transform: translateY(-9%); }
+    50% { transform: translateY(3%); }
+    55.5% { transform: translateY(1%); }
+  }
   @keyframes hop { 0%, 55%, 100% { transform: translateY(0); } 25% { transform: translateY(-38%); } }
   .dots.big { --tb: 60px; gap: 12px; margin: 0 0 8px; }
   button .dots { --tb: 1.4em; }
@@ -1333,19 +1347,21 @@
   .tg > input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; z-index: 2; }
   .tgtrack { position: absolute; inset: 0; border-radius: 99px; border: 1.5px solid var(--edge); box-shadow: 2px 2px 0 var(--hard, #1E1530);
     background: #F26457; transition: background .25s ease, box-shadow .15s; overflow: hidden; }
-  .tgtrack svg { position: absolute; top: 50%; width: 12px; height: 12px; margin-top: -6px; fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
+  .tgtrack > svg { position: absolute; top: 50%; width: 12px; height: 12px; margin-top: -6px; fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
     transition: opacity .2s, transform .3s cubic-bezier(.34, 1.56, .64, 1); }
   .tgy { left: 9px; opacity: 0; transform: scale(.4); } .tgn { right: 9px; opacity: 1; }
-  .tgknob { position: absolute; top: 2.5px; left: 2.5px; width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%; background: #fff; border: 1.5px solid var(--edge);
-    transition: transform .38s cubic-bezier(.34, 1.56, .64, 1), width .15s ease; }
-  /* two little eyes, looking the way it's going */
-  .tgknob::before, .tgknob::after { content: ""; position: absolute; top: 7px; width: 3px; height: 4px; border-radius: 2px; background: var(--edge); transition: transform .3s ease; }
-  .tgknob::before { left: 5px; } .tgknob::after { left: 11px; }
+  .tgknob { position: absolute; top: 2.5px; left: 2.5px; width: 22px; height: 22px; box-sizing: border-box;
+    border: 1.5px solid transparent; transition: transform .5s steps(6,end), width .15s ease; }
+  .tgknob svg, .pgxball svg { position: absolute; width: 116%; height: 116%; left: -8%; top: -8%; pointer-events: none; }
+  .tg input:not(:checked) + .tgtrack .tgknob { filter: grayscale(1); }
+  .tg input:not(:checked) + .tgtrack [data-mood="happy"], .tg input:checked + .tgtrack [data-mood="shut"] { display: none; }
+  @media (prefers-reduced-motion: no-preference) {
+    .tgtrack.pop .tgknob svg { animation: knobHop .5s steps(6,end); }
+    @keyframes knobHop { 0% { transform: scaleY(.83); } 50% { transform: translateY(-3px); } 75% { transform: scale(1.1,.88); } }
+  }
   .tg > input:checked + .tgtrack { background: #2FB457; }
   .tg > input:checked + .tgtrack .tgy { opacity: 1; transform: scale(1); } .tg > input:checked + .tgtrack .tgn { opacity: 0; transform: scale(.4); }
   .tg > input:checked + .tgtrack .tgknob { transform: translateX(24px); }
-  .tg > input:checked + .tgtrack .tgknob::before, .tg > input:checked + .tgtrack .tgknob::after { transform: translateX(1.5px); }
-  .tg > input:not(:checked) + .tgtrack .tgknob::before, .tg > input:not(:checked) + .tgtrack .tgknob::after { transform: translateX(-1px); }
   .tg:active .tgknob { width: 27px; } .tg > input:checked:active + .tgtrack .tgknob { transform: translateX(19px); }   /* squish while pressed */
   .tg:hover .tgtrack { box-shadow: 3px 3px 0 var(--hard, #1E1530); }
   .tg > input:focus-visible + .tgtrack { outline: 2px solid #6d5dfc; outline-offset: 3px; }
@@ -1365,15 +1381,18 @@
   .pgxbar:active { box-shadow: 1px 1px 0 var(--hard, #1E1530); transform: translate(1px, 1px); }
   .pgxfill { position: absolute; left: 2px; top: 2px; bottom: 2px; min-width: 21px; max-width: calc(100% - 4px); border-radius: 99px;
     background: repeating-linear-gradient(-45deg, rgba(255, 255, 255, .2) 0 7px, transparent 7px 14px) 0 0 / 19.8px 19.8px, #2FB457;
-    animation: pgxStripes .7s linear infinite; transition: width .7s cubic-bezier(.34, 1.25, .64, 1); }
+    animation: pgxStripes .667s steps(8,end) infinite; transition: width .667s steps(8,end); }
   @keyframes pgxStripes { to { background-position: 19.8px 0, 0 0; } }
-  .pgxball { position: absolute; right: 1px; top: 50%; width: 19px; height: 19px; margin-top: -9.5px; box-sizing: border-box; border-radius: 50%;
-    background: #fff; border: 1.5px solid var(--edge); animation: pgxRun .38s ease-in-out infinite alternate; transform-origin: 50% 60%; }
-  .pgxball::before, .pgxball::after { content: ""; position: absolute; top: 5.5px; width: 2.5px; height: 3.5px; border-radius: 2px; background: var(--edge);
-    transition: height .12s, top .12s; }
-  .pgxball::before { left: 5px; } .pgxball::after { left: 9.5px; }
-  @keyframes pgxRun { from { transform: translateY(.6px) rotate(-3deg) scale(1.03, .97); } to { transform: translateY(-.9px) rotate(4deg) scale(.97, 1.03); } }
-  @keyframes pgxRunSm { from { transform: translateY(.4px) rotate(-2deg) scale(1.02, .98); } to { transform: translateY(-.4px) rotate(3deg) scale(.98, 1.02); } }
+  .pgxball { position: absolute; right: 1px; top: 50%; width: 19px; height: 19px; margin-top: -9.5px; box-sizing: border-box;
+    border: 1.5px solid transparent; animation: pgxRun .667s steps(1,end) infinite; transform-origin: 50% 60%; }
+  .pgxball svg { display: none; }
+  .pgx:not(.done) .pgxball:not(.pinch) [data-mood="right"], .pgx .pgxball.pinch [data-mood="shut"],
+  .pgx.done .pgxball:not(.pinch) [data-mood="happy"] { display: block; }
+  @keyframes pgxRun {
+    0%,100% { transform: none; } 12.5% { transform: scale(1.08,.86); }
+    25%,75% { transform: translateY(-1px); } 37.5%,62.5% { transform: translateY(-2px); }
+    50% { transform: translateY(-3px); } 87.5% { transform: scale(1.04,.94); }
+  }
   .pgxzoom { position: absolute; right: 23px; top: 50%; width: 18px; height: 12px; margin-top: -6px; pointer-events: none; }
   .pgxzoom i { position: absolute; right: 0; height: 2px; border-radius: 2px; background: rgba(255, 255, 255, .9); animation: pgxZoom .5s linear infinite; }
   .pgxzoom i:nth-child(1) { top: 1px; width: 9px; } .pgxzoom i:nth-child(2) { top: 5px; width: 14px; animation-delay: -.17s; } .pgxzoom i:nth-child(3) { top: 9px; width: 8px; animation-delay: -.33s; }
@@ -1381,11 +1400,10 @@
   .pgx.small-fill .pgxzoom { display: none; }      /* no room behind it yet */
   /* squished: flat and wide, eyes shut tight, then it springs back */
   .pgxball.pinch { animation: pgxPinch .55s cubic-bezier(.34, 1.56, .64, 1); }
-  .pgxball.pinch::before, .pgxball.pinch::after { height: 1.5px; top: 6.5px; }
   @keyframes pgxPinch { 0% { transform: scale(1); } 22% { transform: scale(1.24, .72) translateY(1.5px); } 50% { transform: scale(.88, 1.12) translateY(-1px); }
     75% { transform: scale(1.05, .96); } 100% { transform: scale(1); } }
   .pgxbar.pinch { animation: tgPop .35s ease; }
-  .pgx.done .pgxball { animation: none; } .pgx.done .pgxzoom, .pgx.done .pgxfill { animation: none; }
+  .pgx.done .pgxball:not(.pinch) { animation: none; } .pgx.done .pgxzoom, .pgx.done .pgxfill { animation: none; }
   .pgxsub { margin-top: 8px; color: var(--muted); min-height: 1.4em; font-variant-numeric: tabular-nums; }
   @media (prefers-reduced-motion: reduce) { .pgxfill, .pgxball, .pgxzoom i { animation: none !important; } .pgxfill { transition: none; } }
   /* 12-10: long jobs show in their own card, or (on other pages) in a slim full-width bar under the header.
@@ -1404,10 +1422,7 @@
   #jobDock .pgxwhat { order: 1; flex: 0 0 auto; font-size: 12.5px; white-space: nowrap; }
   #jobDock .pgxbar { order: 2; flex: 1 1 92px; min-width: 68px; max-width: 180px; height: 18px; box-shadow: 1px 1px 0 var(--hard, #1E1530); }
   #jobDock .pgxfill { left: 2px; top: 2px; bottom: 2px; min-width: 13px; max-width: calc(100% - 4px); }
-  #jobDock .pgxball { right: 0; width: 13px; height: 13px; margin-top: -6.5px; animation-name: pgxRunSm; }
-  #jobDock .pgxball::before, #jobDock .pgxball::after { top: 3.5px; width: 1.8px; height: 2.5px; border-radius: 1.5px; }
-  #jobDock .pgxball::before { left: 3px; } #jobDock .pgxball::after { left: 6px; }
-  #jobDock .pgxball.pinch::before, #jobDock .pgxball.pinch::after { height: 1px; top: 4.5px; }
+  #jobDock .pgxball { right: 0; width: 13px; height: 13px; margin-top: -6.5px; }
   #jobDock .pgxzoom { right: 15px; width: 12px; height: 8px; margin-top: -4px; }
   #jobDock .pgxzoom i { height: 1.5px; }
   #jobDock .pgxzoom i:nth-child(1) { top: 0; width: 6px; } #jobDock .pgxzoom i:nth-child(2) { top: 3px; width: 9px; } #jobDock .pgxzoom i:nth-child(3) { top: 6px; width: 5px; }
@@ -1993,6 +2008,9 @@
   #wel { position: fixed; inset: 0; z-index: 85; background: transparent; transition: background .4s; }
   #wel.on { background: rgba(18, 10, 28, .5); } #wel.on.clear { background: transparent; }
   #welFly { position: fixed; left: 50%; top: 44%; z-index: 87; transform: translate(-50%, -50%); pointer-events: none; }
+  #welFly canvas { position: absolute; width: calc(100% * 40 / 28); top: -12.5%; left: calc(-100% * 6 / 28);
+    image-rendering: pixelated; pointer-events: none; }
+  #welFly:has(canvas) svg { visibility: hidden; }
   #welFly svg { overflow: visible; display: block; transform-origin: 50% 88%; }
   #welFly [class^="x-"] { display: none; } #welFly .x-eOpen { display: inline; }
   .say { position: fixed; z-index: 88; background: var(--panel); color: var(--ink); border: 2px solid var(--edge); border-radius: 12px;
@@ -2221,6 +2239,13 @@
   #miniFoot { padding: 7px 12px 9px; justify-content: flex-end; border-top: 1px solid var(--line); flex: none; }
   #miniFoot[hidden] { display: none; }
   @media(max-width: 480px) { .miniRow time { display: none; } }
+  #court svg { shape-rendering: crispEdges; }
+  @media (prefers-reduced-motion: no-preference) {
+    .jobcard, .bell.ring svg, .menu.on, .modal.on .card, .gfbox, .sortb.bump b, .bumpn, .auth-card, .tgtrack.pop,
+    .nb-brain svg, .pet .x-stars, .pet .x-drip, .pet .x-tears, .pet .x-shield, .pet .x-shades, .pet .x-pole,
+    .pet .x-flash, .pet .x-sparkle, .pet .x-thumb, .pet .heart { animation-timing-function: steps(5,end); }
+    #court .net.swish, #court .blades, #court .disc, .jobcard.out, .pgxbar.pinch, .pgxball.pinch { animation-timing-function: steps(6,end); }
+  }
 </style>
 <script>
 // Light / dark (12-08). Every dark colour on this page is written once, inside
@@ -2755,30 +2780,30 @@ function friendly(msg, where) {
 const loading = (text) => `<span class="thinking">${esc(String(text).replace(/(…|\.\.\.|……)$/, ""))}</span><i class="dots"></i>`;
 const brainLoad = () => `<i class="dots big"></i>`;   // a whole page loading: the same three, big
 // The loader's brain: the same pixel brain as the pet (16 x 16), its own copy here because this
-// part of the script runs before the pet's. Faces are drawn on top: e = eye/mouth, r = pink, k = glasses
+// part of the script runs before the pet's. Faces are drawn on top.
 const LB = { o: "#3a1e3c", p: "#f28aaa", h: "#ffc4d6", s: "#cd6088", r: "#ff6e82", e: "#281428", k: "#1e1530", w: "#ffffff", G: "#8e8a99", y: "#ffd75e" };
 const LB_ROWS = ["................", "................", "....ooo.ooo.....", "..oohhoohppoo...", ".ohhpppsppspso..",
   "ohppsspppsspppo.", "ohpppppsppppspso", "oppsppppsspppppo", "oppspsppppspsppo", "opppppppppppppso", ".opprpppppprppo.",
   "..osspppppppsso.", "...oossssoossoo.", ".......oosso....", "........oso.....", ".........o......"];
-const LBE = (pts, c = "e") => pts.map(([x, y]) => [x, y, c]);
-const SMILE = LBE([[6, 10], [7, 11], [8, 11], [9, 10]]);
+// Pick the expression once. Only the whole sprite moves, including on landing.
 const FACES = {
-  happy: [...LBE([[4, 8], [4, 9], [10, 8], [10, 9]]), ...SMILE],
-  wink: [...LBE([[4, 8], [4, 9], [9, 9], [10, 9], [11, 9]]), ...SMILE],
-  sleepy: [...LBE([[3, 9], [4, 9], [5, 9], [9, 9], [10, 9], [11, 9], [7, 11]]), ...LBE([[12, 0], [13, 0], [13, 1], [12, 2], [13, 2]], "G")],
-  wow: [...LBE([[4, 7], [5, 7], [4, 8], [5, 8], [9, 7], [10, 7], [9, 8], [10, 8], [7, 10], [8, 10], [7, 11], [8, 11]])],
-  love: [...LBE([[3, 8], [5, 8], [4, 9], [9, 8], [11, 8], [10, 9]], "r"), ...SMILE],
-  cool: [...LBE([[2, 8], [3, 8], [4, 8], [5, 8], [6, 8], [7, 8], [8, 8], [9, 8], [10, 8], [11, 8], [12, 8], [3, 9], [4, 9], [5, 9], [10, 9], [11, 9]], "k"),
-    ...LBE([[3, 8], [10, 8]], "w"), ...LBE([[8, 11], [9, 10]])],
-  tongue: [...LBE([[4, 8], [4, 9], [10, 8], [10, 9], [6, 10], [7, 10], [8, 10], [9, 10]]), ...LBE([[7, 11], [8, 11]], "r")],
-  star: [...LBE([[4, 8], [10, 8]], "y"), ...LBE([[4, 9], [10, 9]]), ...SMILE, ...LBE([[1, 1], [14, 3]], "y")],
+  open: [[4,9], [10,9]], happy: [[3,9], [4,8], [5,9], [9,9], [10,8], [11,9]],
+  left: [[3,9], [9,9]], shut: [[3,9], [4,9], [9,9], [10,9]],
+  wink: [[4,9], [9,9], [10,9]], right: [[5,9], [11,9]],
+  wide: [[3,8,"w"], [4,8], [3,9], [4,9], [10,8,"w"], [11,8], [10,9], [11,9]],
+  down: [[4,10], [10,10]],
 };
+// Group pixels by color to keep repeated switches and loading indicators lightweight.
+function brainPaths(pixels) {
+  const paths = {};
+  for (const [x, y, color = "e"] of pixels)
+    paths[color] = (paths[color] || "") + `M${x} ${y}h1v1h-1z`;
+  return Object.entries(paths).map(([c, d]) => `<path fill="${LB[c]}" d="${d}"/>`).join("");
+}
+const loaderHead = brainPaths(LB_ROWS.flatMap((row, y) =>
+  [...row].flatMap((c, x) => LB[c] ? [[x, y, c]] : [])));
 function faceBrain(face) {
-  const px = [];
-  LB_ROWS.forEach((row, y) => [...row].forEach((c, x) => { if (LB[c]) px.push([x, y, c]); }));
-  const all = px.concat(FACES[face] || []);
-  return `<svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">${all.map(([x, y, c]) =>
-    `<rect x="${x}" y="${y}" width="1" height="1" fill="${LB[c]}"/>`).join("")}</svg>`;
+  return `<svg viewBox="0 0 16 16" data-mood="${face}" shape-rendering="crispEdges" aria-hidden="true">${loaderHead}${brainPaths(FACES[face])}</svg>`;
 }
 function threeBrains() {                 // three DIFFERENT faces, picked at random each time
   const f = Object.keys(FACES);
@@ -7846,7 +7871,7 @@ async function editSave() {
 // Green with a tick when on, red with a cross when off; the knob (with two little eyes that look
 // the way it's going) springs across. Every <label class="opt"> with a checkbox becomes one, wherever
 // it's drawn, so pages keep their simple markup and their handlers.
-const TG = `<i class="tgtrack" aria-hidden="true"><svg class="tgy" viewBox="0 0 12 12"><path d="M2.5 6.3l2.3 2.3 4.7-5"/></svg><svg class="tgn" viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg><b class="tgknob"></b></i>`;
+const TG = `<i class="tgtrack" aria-hidden="true"><svg class="tgy" viewBox="0 0 12 12"><path d="M2.5 6.3l2.3 2.3 4.7-5"/></svg><svg class="tgn" viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg><b class="tgknob">${faceBrain("shut")}${faceBrain("happy")}</b></i>`;
 function tgify(root) {
   (root.querySelectorAll ? root : document).querySelectorAll("label.opt > input[type=checkbox]").forEach(inp => {
     const lab = inp.parentElement;
@@ -7877,7 +7902,7 @@ document.addEventListener("change", (e) => {          // a little bounce when it
 // below, so a long job never looks stuck. Updated in place: a poll redraws the text, not the bar,
 // so the ball keeps running smoothly. Click the bar and the ball gets squished.
 const PGX = () => `<div class="pgx"><div class="pgxtop"><b class="pgxwhat"></b><span class="pgxpct"></span></div>
-  <div class="pgxbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" title="${t("pgxPoke")}"><i class="pgxfill"><i class="pgxzoom"><i></i><i></i><i></i></i><b class="pgxball"></b></i></div>
+  <div class="pgxbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" title="${t("pgxPoke")}"><i class="pgxfill"><i class="pgxzoom"><i></i><i></i><i></i></i><b class="pgxball">${faceBrain("right")}${faceBrain("shut")}${faceBrain("happy")}</b></i></div>
   <div class="pgxsub small"></div></div>`;
 function progInto(host, o) {               // o: { what, pct 0-100, exact (show the %), sub }
   if (!host) return;
@@ -7926,6 +7951,7 @@ function jobProg(host, steps, st) {
 }
 document.addEventListener("click", (e) => {
   const bar = e.target.closest && e.target.closest(".pgxbar"); if (!bar) return;
+  if (still()) return;
   const ball = bar.querySelector(".pgxball");
   for (const n of [ball, bar]) { n.classList.remove("pinch"); void n.offsetWidth; n.classList.add("pinch"); }
 });
@@ -10703,7 +10729,7 @@ function petReact(el) {
   let k; do k = rnd(Object.keys(REACTS)); while (k === lastReact);
   lastReact = k;
   const pb = el.querySelector(".pb"); if (!pb) return;
-  pb.animate(REACTS[k], { duration: 380 + Math.random() * 120, easing: "cubic-bezier(.3,1.4,.5,1)" });
+  pb.animate(REACTS[k], { duration: 500, easing: "steps(6,end)" });
 }
 // little things that fly off: hearts, sparkles, stars, notes, a word now and then
 const FX = {
@@ -11550,15 +11576,31 @@ function endWelcome() {
   document.body.classList.remove("prewel", "boot");
   setTimeout(() => document.body.classList.remove("welrun"), 700);
   for (const id of ["wel", "welFly", "welSay", "spot", "spotCard"]) { const n = $(id); if (n) n.remove(); }
-  const p = $("pet"); if (p) p.classList.remove("hide", "lift");
+  const p = $("pet"); if (p) { p.classList.remove("hide", "lift"); scheduleAct(); }
   api("/api/flag", { name: "welcomed", on: true }).catch(() => {});
   setTimeout(() => mini.resume(), 720);
+}
+// Loop the middle of the same 12 fps wave as the idle pet, until it jumps home.
+function greetMotion(fly) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 320; canvas.height = 256;
+  fly.appendChild(canvas);
+  const start = performance.now(), step = 1000 / 12;
+  function draw() {
+    if (!canvas.isConnected) return;
+    const frame = Math.floor((performance.now() - start) / step);
+    paintIdleAct(canvas, "wave", 480 + (frame % 24) * step);
+    setTimeout(draw, Math.ceil(start + (frame + 1) * step - performance.now()));
+  }
+  draw();
+  return canvas;
 }
 async function playWelcome() {
   if (welcoming) return;
   welcoming = true;
   petInit();
   const pet = $("pet"), quick = still();
+  stopIdleAct(pet);
   const stop = () => !welcoming;
   // 1 nothing but the brain: the app stays invisible behind it (body.prewel) until it lands
   document.body.classList.add("prewel", "welrun");
@@ -11572,10 +11614,11 @@ async function playWelcome() {
   const fly = document.createElement("div");
   fly.id = "welFly"; fly.innerHTML = petSvg(200); fly.dataset.act = "wave";
   document.body.appendChild(fly);
+  const wave = quick ? null : greetMotion(fly);
   const body = fly.firstElementChild;            // the svg: squash and stretch happen on it
   if (!quick) await fly.animate([{ transform: "translate(-50%,-50%) scale(.06)", opacity: 0 },
     { transform: "translate(-50%,-50%) scale(1.12)", opacity: 1, offset: .7 },
-    { transform: "translate(-50%,-50%) scale(1)", opacity: 1 }], { duration: 650, easing: "ease-out", fill: "forwards" }).finished;
+    { transform: "translate(-50%,-50%) scale(1)", opacity: 1 }], { duration: 650, easing: "steps(8,end)", fill: "forwards" }).finished;
   if (stop()) return;
   const say = document.createElement("div");
   say.id = "welSay"; say.className = "say mid";
@@ -11585,6 +11628,7 @@ async function playWelcome() {
   if (stop()) return;
   // 2 one big hop to the left, onto its spot: crouch, jump along an arc, land, bounce twice
   say.classList.add("gone");
+  wave?.remove();
   fly.dataset.act = "";
   document.body.classList.remove("prewel");      // the app fades in while it jumps
   const r = pet.getBoundingClientRect(), f = fly.getBoundingClientRect();
@@ -11601,7 +11645,7 @@ async function playWelcome() {
       arc.push({ transform: `translate(calc(-50% + ${x.toFixed(1)}px),calc(-50% + ${y.toFixed(1)}px)) scale(${s.toFixed(3)}) rotate(${(-14 * Math.sin(Math.PI * u)).toFixed(1)}deg)` });
     }
     body.animate([sq(1.2, .7), sq(.86, 1.18), sq(.95, 1.06), sq(1, 1), sq(1, 1)], { duration: 760, easing: "ease-out", fill: "forwards" });
-    await fly.animate(arc, { duration: 760, easing: "linear", fill: "forwards" }).finished;
+    await fly.animate(arc, { duration: 760, easing: "steps(10,end)", fill: "forwards" }).finished;
     if (stop()) return;
     // land: squash, then two little hops, smaller each time, and it stands still
     const at = (h) => ({ transform: `translate(calc(-50% + ${dx}px),calc(-50% + ${dy - h}px)) scale(${k})` });
@@ -11609,7 +11653,7 @@ async function playWelcome() {
     body.animate([sq(1.3, .68), sq(.9, 1.12), sq(1, 1), sq(1.15, .82), sq(.96, 1.05), sq(1, 1), sq(1.08, .9), sq(1, 1)],
       { duration: 820, easing: "ease-out", fill: "forwards" });
     await fly.animate([at(0), at(0), at(h1), at(0), at(h2), at(0), at(0)],
-      { duration: 820, easing: "ease-in-out", fill: "forwards" }).finished;
+      { duration: 820, easing: "steps(10,end)", fill: "forwards" }).finished;
   }
   if (stop()) return;
   fly.remove(); say.remove();
