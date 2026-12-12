@@ -1345,12 +1345,20 @@
   /* 12-10: the on/off switch (see tgify) */
   .tg { position: relative; display: inline-block; width: 54px; height: 30px; flex: none; cursor: pointer; vertical-align: middle; }
   .tg > input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; z-index: 2; }
-  .tgtrack { position: absolute; inset: 0; border-radius: 99px; border: 1.5px solid var(--edge); box-shadow: 2px 2px 0 var(--hard, #1E1530);
-    background: #F26457; transition: background .25s ease, box-shadow .15s; overflow: hidden; }
-  .tgtrack > svg { position: absolute; top: 50%; width: 12px; height: 12px; margin-top: -6px; fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
+  /* Keep the full 54 x 30 hit area and focus ring around the shorter pixel track. */
+  .tgtrack { position: absolute; inset: 0; --track: #dcd7e0; --rim: #302039; }
+  .tgtrack::before, .tgtrack::after { content: ""; position: absolute;
+    clip-path: polygon(2px 0, calc(100% - 2px) 0, calc(100% - 2px) 2px, 100% 2px,
+      100% calc(100% - 2px), calc(100% - 2px) calc(100% - 2px), calc(100% - 2px) 100%,
+      2px 100%, 2px calc(100% - 2px), 0 calc(100% - 2px), 0 2px, 2px 2px); }
+  .tgtrack::before { inset: 3px 0; background: var(--rim); }
+  .tgtrack::after { inset: 4px 1px; background: var(--track); transition: background-color .25s steps(3,end); }
+  .tgtrack > svg { position: absolute; z-index: 1; top: 50%; width: 12px; height: 12px; margin-top: -6px;
+    fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: butt; shape-rendering: crispEdges;
     transition: opacity .2s, transform .3s cubic-bezier(.34, 1.56, .64, 1); }
-  .tgy { left: 9px; opacity: 0; transform: scale(.4); } .tgn { right: 9px; opacity: 1; }
-  .tgknob { position: absolute; top: 2.5px; left: 2.5px; width: 22px; height: 22px; box-sizing: border-box;
+  .tgy { left: 6px; color: #176756; opacity: 0; transform: scale(.4); }
+  .tgn { right: 6px; color: #665e70; opacity: 1; }
+  .tgknob { position: absolute; z-index: 1; top: 3px; left: 4px; width: 22px; height: 22px; box-sizing: border-box;
     border: 1.5px solid transparent; transition: transform .5s steps(6,end), width .15s ease; }
   .tgknob svg, .pgxball svg { position: absolute; width: 116%; height: 116%; left: -8%; top: -8%; pointer-events: none; }
   .tg input:not(:checked) + .tgtrack .tgknob { filter: grayscale(1); }
@@ -1359,16 +1367,16 @@
     .tgtrack.pop .tgknob svg { animation: knobHop .5s steps(6,end); }
     @keyframes knobHop { 0% { transform: scaleY(.83); } 50% { transform: translateY(-3px); } 75% { transform: scale(1.1,.88); } }
   }
-  .tg > input:checked + .tgtrack { background: #2FB457; }
+  .tg > input:checked + .tgtrack { --track: #72dfbc; }
   .tg > input:checked + .tgtrack .tgy { opacity: 1; transform: scale(1); } .tg > input:checked + .tgtrack .tgn { opacity: 0; transform: scale(.4); }
   .tg > input:checked + .tgtrack .tgknob { transform: translateX(24px); }
   .tg:active .tgknob { width: 27px; } .tg > input:checked:active + .tgtrack .tgknob { transform: translateX(19px); }   /* squish while pressed */
-  .tg:hover .tgtrack { box-shadow: 3px 3px 0 var(--hard, #1E1530); }
+  .tg:hover input:enabled + .tgtrack::after { filter: brightness(1.05); }
   .tg > input:focus-visible + .tgtrack { outline: 2px solid #6d5dfc; outline-offset: 3px; }
   .tg > input:disabled + .tgtrack { opacity: .45; } .tg > input:disabled { cursor: default; }
   .tgtrack.pop { animation: tgPop .35s ease; }
   @keyframes tgPop { 0% { transform: scale(1); } 40% { transform: scale(1.06, .94); } 100% { transform: scale(1); } }
-  @media (prefers-reduced-motion: reduce) { .tgknob, .tgtrack, .tgtrack svg { transition: none; } .tgtrack.pop { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .tgknob, .tgtrack::after, .tgtrack svg { transition: none; } .tgtrack.pop { animation: none; } }
   label.opt.tgopt { justify-content: space-between; gap: 14px; cursor: default; } .tgtxt { flex: 1; min-width: 0; }
 
   /* 12-10: the progress bar for long jobs (see progInto): the switch's knob dashes along the green,
@@ -7871,7 +7879,7 @@ async function editSave() {
 // Green with a tick when on, red with a cross when off; the knob (with two little eyes that look
 // the way it's going) springs across. Every <label class="opt"> with a checkbox becomes one, wherever
 // it's drawn, so pages keep their simple markup and their handlers.
-const TG = `<i class="tgtrack" aria-hidden="true"><svg class="tgy" viewBox="0 0 12 12"><path d="M2.5 6.3l2.3 2.3 4.7-5"/></svg><svg class="tgn" viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg><b class="tgknob">${faceBrain("shut")}${faceBrain("happy")}</b></i>`;
+const TG = `<i class="tgtrack" aria-hidden="true"><svg class="tgy" viewBox="0 0 12 12"><path d="M2 6l3 3 6-6"/></svg><svg class="tgn" viewBox="0 0 12 12"><path d="M2 6h8"/></svg><b class="tgknob">${faceBrain("shut")}${faceBrain("happy")}</b></i>`;
 function tgify(root) {
   (root.querySelectorAll ? root : document).querySelectorAll("label.opt > input[type=checkbox]").forEach(inp => {
     const lab = inp.parentElement;
