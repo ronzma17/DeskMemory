@@ -103,7 +103,7 @@ def test_the_automatic_backup_is_gentle_and_upload_now_is_not(monkeypatch, tmp_p
     from deskmemory import cloud
     seen = {}
 
-    def fake_inner(store, data_dir, db_path, s, now, full, progress, gentle):
+    def fake_inner(store, data_dir, db_path, s, now, full, progress, gentle, cancel=None):
         seen["gentle"] = gentle
         return {"ok": True}
     monkeypatch.setattr(cloud, "_cloud_backup", fake_inner)

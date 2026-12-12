@@ -774,11 +774,16 @@ class Api:
         return {"on": s.cloud_mode == "convenient", "drive": (Path(self.data_dir) / cloud.REFRESH_FILE).exists(), **seen,
                 "busy": bool(self._cloud.get("running")), "step": self._cloud.get("step"), "kind": self._cloud.get("kind"),
                 "error": self._cloud.get("error"), "detail": self._cloud.get("detail"), "done": self._cloud.get("done"),
+                "full_upload": self._cloud.get("full_upload", False), "canceling": bool(self._cloud.get("cancel")),
                 "result": self._cloud.get("result"), **_progress(self._cloud),
                 "wait_for": self._waiting_for() if self._cloud.get("phase") == "wait" else None}
 
     def _cloud_why(self, e: Exception) -> str:
-        from . import drive
+        from . import cloud, drive
+        if isinstance(e, cloud.Stopped):
+            return "stopped"
+        if isinstance(e, cloud.LowSpace):
+            return "drive_low"
         text = str(e)
         if drive.is_full(text):
             return "drive_full"
@@ -832,7 +837,7 @@ class Api:
                 print(f"[cloud] turning on: {e}")
                 # 12-10: it didn't work, so it isn't on: the card said "On" while the dialog said
                 # it wasn't. A full Drive is the exception: on, and the card says what to fix.
-                if st["error"] != "drive_full" and was not in (None, "convenient"):
+                if st["error"] not in ("drive_full", "drive_low") and was not in (None, "convenient"):
                     s2 = self._settings()
                     s2.cloud_mode = was
                     save_settings(self.data_dir, s2)
@@ -841,29 +846,98 @@ class Api:
         threading.Thread(target=work, name="cloud-on", daemon=True).start()
         return self.cloud_status()
 
+    def cloud_space(self, review=False) -> dict:
+        """On demand, never in the progress poll. No names, IDs or tokens leave the backend."""
+        from . import cloud, drive
+        s = self._settings()
+        if s.cloud_mode != "convenient":
+            return {"error": "off"}
+        try:
+            token = cloud.drive_token(self.data_dir, s)
+            free = drive.free_bytes(token)
+            st = self.storage()
+            estimate = sum(st.get(k, 0) for k in ("shots_full", "shots_key", "uploads", "pics"))
+            for name in ("screenmemory.db", "screenmemory.db-wal", "settings.json"):
+                try:
+                    estimate += (Path(self.data_dir) / name).stat().st_size
+                except FileNotFoundError:
+                    pass
+            info = {"free": free, "reserve": cloud.DRIVE_RESERVE, "estimate": estimate}
+            if review:
+                info["cleanup"] = cloud.cleanup_plan(token)[0]
+            return info
+        except Exception as e:
+            return {"error": self._cloud_why(e)}
+
+    def cloud_cleanup(self, body: dict) -> dict:
+        """Only a confirmed, unchanged set of older account copies can be removed."""
+        from . import cloud, drive
+        if body.get("confirmed") is not True or not body.get("version"):
+            return {"error": "confirmation_required"}
+        s = self._settings()
+        if s.cloud_mode != "convenient":
+            return {"error": "off"}
+        with self._job_lock:
+            busy = self._busy()
+            if busy:
+                return busy
+            if not cloud._ONE_AT_A_TIME.acquire(blocking=False):
+                return {"error": "busy", "busy_with": "auto_upload"}
+        removed = 0
+        try:
+            with cloud._FolderLock(self.data_dir):
+                token = cloud.drive_token(self.data_dir, s)
+                plan, ids = cloud.cleanup_plan(token)
+                if not ids or plan["version"] != body["version"]:
+                    return {"error": "changed"}
+                for fid in ids:  # never accept a file id from the page
+                    drive.delete(token, fid)
+                    removed += 1
+                with self.store.lock:
+                    self.store.set_meta(cloud.FULL_AT, "")
+                return {"removed": removed, "bytes": plan["bytes"]}
+        except Exception as e:
+            return {"error": self._cloud_why(e), "removed": removed}
+        finally:
+            cloud._ONE_AT_A_TIME.release()
+
+    def cloud_cancel(self, body: dict) -> dict:
+        """A stale Cancel button must never interrupt a later or automatic backup."""
+        with self._job_lock:
+            st = self._cloud
+            if (not st.get("running") or st.get("kind") != "now" or st.get("phase") == "tidy"
+                    or (st.get("phase") == "upload" and st.get("of") and st["n"] >= st["of"])
+                    or not st.get("job") or st["job"] != body.get("job")):
+                return {"error": "finished"}
+            st["cancel"] = True
+            return {"canceling": True}
+
     def cloud_now(self, body: dict | None = None) -> dict:
-        """Back up to Drive right now (Settings > Backup & restore). {"full": true}: every
-        screenshot too ("upload everything", before moving to a new computer).
-        {"bg": true} (12-10): in the background, so the page can show how far it got; the answer
-        is the cloud status, then the page polls /api/cloud like for turning it on."""
-        from . import cloud
+        """A full upload always needs explicit confirmation and a cancellable job."""
         body = body or {}
         s = self._settings()
         if s.cloud_mode != "convenient":
             return {"error": "off"}
+        full = body.get("full") is True
+        if full and body.get("confirmed") is not True:
+            return {"error": "confirmation_required"}
         busy = self._busy()
         if busy:
             return busy
+        if full or body.get("bg"):
+            return self._cloud_now_bg(s, full)
         try:
-            if not cloud.safe_to_upload(self.store, cloud.drive_token(self.data_dir, s)):
-                with self.store.lock:
-                    self.store.set_meta("acct_behind", "1")
-                return {"error": "behind"}                  # another computer uploaded since: merge first
-            if body.get("bg"):
-                return self._cloud_now_bg(s, bool(body.get("full")))
-            return self._cloud_backup_once(s, full=bool(body.get("full")))
-        except Exception as e:                          # noqa: BLE001 (said on the page)
+            return self._manual_upload(s)
+        except Exception as e:
             return self._cloud_now_failed(e)
+
+    def _manual_upload(self, s, full=False, progress=None, cancel=None):
+        from . import cloud
+        if not cloud.safe_to_upload(self.store, cloud.drive_token(self.data_dir, s)):
+            with self.store.lock:
+                self.store.set_meta("acct_behind", "1")
+            return {"error": "behind"}
+        return self._cloud_backup_once(s, full=full, progress=progress, cancel=cancel)
 
     def _cloud_now_failed(self, e: Exception) -> dict:
         from . import cloud
@@ -871,20 +945,24 @@ class Api:
         why = self._cloud_why(e)
         if why == "drive_full":
             with self.store.lock:
-                self.store.set_meta(cloud.FULL_AT, str(time.time()))
+                cloud.note_full(self.store)
         return {"error": why, "detail": _short_error(e)}
 
     def _cloud_now_bg(self, s, full: bool) -> dict:
         import threading
-        busy = self._claim("_cloud", {"running": True, "kind": "now", "step": "backup", "error": None, "done": False, "result": None})
+        st = {"running": True, "kind": "now", "step": "backup", "error": None, "done": False,
+              "job": next(_JOBS), "full_upload": full, "result": None}
+        busy = self._claim("_cloud", st)
         if busy:
             return busy
 
         def work() -> None:
-            st = self._cloud
             try:
-                st["result"] = self._cloud_backup_once(s, full=full, progress=_meter(st))
-                st["done"] = True
+                r = self._manual_upload(s, full, _meter(st), lambda: st.get("cancel"))
+                if r.get("error"):
+                    st["error"] = r["error"]
+                else:
+                    st.update(result=r, done=True)
             except Exception as e:                          # noqa: BLE001 (said on the page)
                 r = self._cloud_now_failed(e)
                 st["error"], st["detail"] = r["error"], r["detail"]
@@ -1137,12 +1215,12 @@ class Api:
         from . import cloud, jobs
         return jobs.running() or ("auto_upload" if cloud._ONE_AT_A_TIME.locked() else None)
 
-    def _cloud_backup_once(self, s, full: bool = False, progress=None, gentle: bool = False) -> dict:
+    def _cloud_backup_once(self, s, full: bool = False, progress=None, gentle: bool = False, cancel=None) -> dict:
         """gentle (12-10): the automatic ones wait for games and calls and send at half speed;
         the ones the user started (Upload now, turning backup on) go straight ahead."""
         from . import cloud
         r = cloud.cloud_backup(self.store, self.data_dir, Path(self.data_dir) / "screenmemory.db", s, full=full,
-                               progress=progress, gentle=gentle)
+                               progress=progress, gentle=gentle, cancel=cancel)
         with self.store.lock:
             self.store.set_meta("cloud_last_bytes", str(r["bytes"]))
             self.store.set_meta(cloud.OWNER, self._my_email())
@@ -2451,7 +2529,7 @@ class Api:
     # A prompt you answered (any button) is kept as read: no red dot. One you never answered
     # (you closed the window on it, or a corner notice faded by itself) stays unread: the red
     # dot is how you hear about it, instead of being asked again and again.
-    NOTICE_KINDS = ("signin", "boot", "whatsnew", "update", "folder", "trial", "lowdisk", "drivefull", "restored", "weekly", "pace",
+    NOTICE_KINDS = ("signin", "boot", "whatsnew", "update", "folder", "trial", "lowdisk", "drivefull", "drivelow", "restored", "weekly", "pace",
                     "tidyday", "diskfull", "pcfit")
     NOTICE_KEEP = 50
 
@@ -3287,6 +3365,10 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.promo_check(body))
                 if url.path == "/api/cloud/on":
                     return self._json(api.cloud_on())
+                if url.path == "/api/cloud/cancel":
+                    return self._json(api.cloud_cancel(body))
+                if url.path == "/api/cloud/cleanup":
+                    return self._json(api.cloud_cleanup(body))
                 if url.path == "/api/cloud/now":
                     return self._json(api.cloud_now(body))
                 if url.path == "/api/account/beat":
@@ -3513,6 +3595,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.notes_all())
                 if url.path == "/api/welcome":
                     return self._json(api.welcome_progress())
+                if url.path == "/api/cloud/space":
+                    return self._json(api.cloud_space(review=qs.get("review") == ["1"]))
                 if url.path == "/api/cloud":
                     return self._json(api.cloud_status())
                 if url.path == "/api/restore/list":

@@ -20,6 +20,7 @@ def jpeg():
 @pytest.fixture
 def fake_cloud(monkeypatch):
     files, vault = {}, {}
+    monkeypatch.setattr(drive, "free_bytes", lambda token: 15_000_000_000)
     monkeypatch.setattr(cloud, "drive_token", lambda d, s: "TOKEN")
     monkeypatch.setattr(drive, "upload", lambda t, p, name, props=None, **kw: files.update({name: Path(p).read_bytes()}) or {"id": name})
     monkeypatch.setattr(drive, "list_backups", lambda t: [{"id": n, "name": n} for n in list(files)[::-1]])   # newest first, like Drive

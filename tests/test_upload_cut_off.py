@@ -80,6 +80,7 @@ class FakeGoogle:
 @pytest.fixture
 def google(monkeypatch):
     g = FakeGoogle()
+    monkeypatch.setattr(drive, "free_bytes", lambda token: 15_000_000_000)
     monkeypatch.setattr(drive, "_call", g.call)
     monkeypatch.setattr(drive, "CHUNK", 256 * 1024)
     monkeypatch.setattr(drive, "PROBE", 256 * 1024)

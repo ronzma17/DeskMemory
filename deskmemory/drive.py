@@ -67,14 +67,32 @@ def device_of(f: dict) -> str:
     return head if len(head) == 8 and all(ch in "0123456789abcdef" for ch in head) else "main"
 
 
+def free_bytes(token: str) -> int | None:
+    """Google pools storage across Drive, Photos and Gmail. No limit means unmetered."""
+    url = "https://www.googleapis.com/drive/v3/about?fields=storageQuota(limit,usage)"
+    with _call("GET", url, token, timeout=12) as response:
+        try:
+            q = json.loads(response.read())["storageQuota"]
+            used = int(q["usage"])
+            return max(0, int(q["limit"]) - used) if "limit" in q else None
+        except (KeyError, TypeError, ValueError):
+            raise DriveError("Could not read Google storage usage.") from None
+
+
 def list_backups(token: str) -> list[dict]:
     """Our backups in the app folder, newest first: [{id, name, size, createdTime}]."""
-    q = urllib.parse.urlencode({
-        "spaces": "appDataFolder", "orderBy": "createdTime desc", "pageSize": 50,
-        "q": f"name contains '{PREFIX}' and trashed = false",
-        "fields": "files(id,name,size,createdTime,appProperties)"})
-    with _call("GET", f"{API}?{q}", token) as r:
-        return json.loads(r.read()).get("files", [])
+    query = {"spaces": "appDataFolder", "orderBy": "createdTime desc", "pageSize": 100,
+             "q": f"name contains '{PREFIX}' and trashed = false",
+             "fields": "nextPageToken,files(id,name,size,createdTime,appProperties)"}
+    files = []
+    while True:
+        with _call("GET", f"{API}?{urllib.parse.urlencode(query)}", token) as r:
+            page = json.loads(r.read())
+        files.extend(f for f in page.get("files", [])
+                     if f.get("name", "").startswith(PREFIX) and f["name"].endswith(".smbak"))
+        if not page.get("nextPageToken"):
+            return files
+        query["pageToken"] = page["nextPageToken"]
 
 
 PROBE = 2 * 1024 * 1024        # 12-10: the first piece goes at full speed, to see what the line can do
@@ -102,6 +120,20 @@ class _Paced:
         return block
 
 
+class _Cancelable:
+    """Check the job between writes, including within the last upload chunk."""
+
+    def __init__(self, data, check):
+        from io import BytesIO
+        self.data, self.check = BytesIO(data), check
+
+    def read(self, n=65536):
+        block = self.data.read(min(n, 65536))
+        if block:
+            self.check()
+        return block
+
+
 def _stored(r) -> int:
     """How many bytes Google holds, from a 308's "Range: bytes=0-N" (none yet: no Range)."""
     rng = (r.headers.get("Range") or "") if getattr(r, "headers", None) is not None else ""
@@ -120,7 +152,7 @@ def start_session(token: str, size: int, name: str, props: dict | None = None) -
 
 
 def upload(token: str, path: Path, name: str, props: dict | None = None, progress=None,
-           pace: bool = False, wait=None, session: str = "", on_session=None) -> dict:
+           pace: bool = False, wait=None, session: str = "", on_session=None, check=None) -> dict:
     """Resumable upload of `path` into the app folder. Returns the new file's info.
     props: small labels kept with the file (12-09: which computer it is from).
     progress(sent_bytes, total_bytes): after each 8 MB piece Google has stored.
@@ -164,6 +196,8 @@ def upload(token: str, path: Path, name: str, props: dict | None = None, progres
             t0 = time.monotonic()
             paced = bool(pace and rate and piece)
             body = _Paced(piece, rate) if paced else piece
+            if check:
+                body = _Cancelable(piece, check)
             r = _call("PUT", session, token, body, headers, timeout=300)
             if piece and not paced and len(piece) >= PROBE:
                 LINE["rate"] = len(piece) / max(0.05, time.monotonic() - t0)

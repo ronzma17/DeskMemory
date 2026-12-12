@@ -402,6 +402,7 @@ def test_second_computer_merges_into_the_account_memory(data, monkeypatch, tmp_p
     from deskmemory.privacy import load_settings, save_settings
     files, vault = {}, {}
     monkeypatch.setattr(cloud, "drive_token", lambda d, s: "DT")
+    monkeypatch.setattr(drive, "free_bytes", lambda token: 15_000_000_000)
     monkeypatch.setattr(drive, "upload", lambda t, p, name, props=None, **kw: files.update({name: (P(p).read_bytes(), props or {})}) or {"id": name})
     monkeypatch.setattr(drive, "list_backups", lambda t: [{"id": n, "name": n, "appProperties": files[n][1]} for n in list(files)[::-1]])   # newest first, like Drive
     monkeypatch.setattr(drive, "download", lambda t, fid, dest, **kw: dest.write_bytes(files[fid][0]) and 1)

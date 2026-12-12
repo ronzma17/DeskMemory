@@ -34,6 +34,7 @@ from .crypto import _protect, _unprotect
 REFRESH_FILE = "google_refresh.dpapi"
 LAST_CLOUD = "last_cloud_backup"
 KEEP_IN_DRIVE = 2
+DRIVE_RESERVE = 500_000_000  # leave 500 MB for other Google services
 EVERY = 30 * 60          # 12-10: every 30 min when something new was recorded (was once a day:
                          # use one computer all day, open another tomorrow, and the cloud had nothing)
 EVERY_ANYWAY = 86400     # and once a day even if nothing was (settings change too)
@@ -170,6 +171,39 @@ def account_backups(token: str) -> list[dict]:
     return drive.list_backups(token)
 
 
+class LowSpace(drive.DriveError):
+    """The upload would use up the safety margin, even if it technically fits."""
+
+
+def check_room(store, token: str, size: int) -> None:
+    """Check the actual archive just before sending it. Old backups still count
+    until Google has confirmed the new one. Never delete one to make it fit."""
+    from . import jobs
+    free = drive.free_bytes(token)
+    if free is None or free - size >= DRIVE_RESERVE:
+        return
+    if free < size:
+        raise drive.DriveError("Google Drive storageQuotaExceeded")
+    with store.lock:
+        jobs.notice(store, "drivelow", [], FULL_WAIT)
+    raise LowSpace("This backup would leave less than 500 MB free.")
+
+
+def cleanup_plan(token: str) -> tuple[dict, list[str]]:
+    """Offer only older account backups we wrote. Keep the newest and ignore
+    legacy per-PC backups and unknown files, even in the private app folder."""
+    import hashlib
+    import re
+    copies = [f for f in account_backups(token)
+              if (f.get("appProperties") or {}).get("stream") == "account"
+              and re.fullmatch(r"screenmemory-backup-acct-\d{4}-\d{2}-\d{2}_\d{6}-[a-f0-9]{6}\.smbak", f.get("name", ""))
+              and re.fullmatch(r"[A-Za-z0-9_-]+", f.get("id", ""))]
+    older = copies[1:]
+    version = hashlib.sha256(json.dumps([(f["id"], f.get("size")) for f in copies]).encode()).hexdigest()
+    return ({"count": len(older), "bytes": sum(int(f.get("size") or 0) for f in older),
+             "version": version}, [f["id"] for f in older])
+
+
 def safe_to_upload(store, token: str) -> bool:
     """Only upload over the account memory we last saw: if another computer uploaded after us,
     uploading now would hide its records. Then the app merges first."""
@@ -189,7 +223,7 @@ def _phase(progress, name: str):
 
 
 def cloud_backup(store, data_dir: Path, db_path: Path, s, now: float | None = None, full: bool = False,
-                 progress=None, gentle: bool = True) -> dict:
+                 progress=None, gentle: bool = True, cancel=None) -> dict:
     """One encrypted backup of the account's memory into Drive (no key inside); keep 2.
     full=False: key screenshots only (the daily one, small); full=True: every screenshot.
     progress(phase, done, total), phase = "wait" | "pack" | "upload" | "tidy" (12-10: the progress bar).
@@ -204,7 +238,7 @@ def cloud_backup(store, data_dir: Path, db_path: Path, s, now: float | None = No
     HURRY.clear()
     try:
         with _FolderLock(data_dir, progress), busy.background():
-            return _cloud_backup(store, data_dir, db_path, s, now, full, progress, gentle)
+            return _cloud_backup(store, data_dir, db_path, s, now, full, progress, gentle, cancel)
     finally:
         _ONE_AT_A_TIME.release()
 
@@ -356,7 +390,7 @@ def sweep(data_dir: Path, keep: str | None = None, min_age: float = 3600) -> lis
     return gone
 
 
-def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, progress, gentle: bool) -> dict:
+def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, progress, gentle: bool, cancel) -> dict:
     """12-10, if it is cut off (the app closed or killed, the PC asleep, the network gone):
     the packed copy and Google's upload link are kept (PENDING), and the next automatic backup
     carries on from where Google stopped receiving instead of packing and sending it all again.
@@ -365,6 +399,12 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
     from .backup import export_all
     import secrets
     now = now or time.time()
+    def check():
+        _check_stop()
+        if cancel and cancel():
+            raise Stopped("manual upload canceled")
+
+    check()
     token = drive_token(data_dir, s)
     dev, dev_name = device(store)
     # gentle (the automatic ones): wait while a game is full screen or a call is on, before
@@ -389,11 +429,15 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
     waits = gentle and getattr(s, "wait_games", True)
 
     def wait() -> None:
-        _check_stop()
+        check()
         if waits and hold_on() and progress:       # back to the upload bar where it stopped
             progress("upload", last.get("done", 0), last.get("total", 0))
-        _check_stop()
+        check()
     p = _pending(store, data_dir, now) if gentle and not full else None
+    # A full upload is a one-time decision. Never resume one as an automatic backup.
+    if p and p.get("full"):
+        p = None
+    check()
     if p is None:
         _drop_pending(store, data_dir)
     sweep(data_dir, keep=p["file"] if p else "")
@@ -403,7 +447,7 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
     else:
         if waits:
             hold_on()
-        _check_stop()
+        check()
         tmp = Path(data_dir) / f"cloud-upload-{secrets.token_hex(4)}.smbak.tmp"   # `deskmemory cloud now` may run beside the app
         name = f"{drive.PREFIX}acct-{datetime.fromtimestamp(now):%Y-%m-%d_%H%M%S}-{secrets.token_hex(3)}.smbak"
         if progress:
@@ -412,7 +456,7 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
         seen = {"at": 0.0}
 
         def pack_progress(done, total):
-            _check_stop()
+            check()
             if waits and time.monotonic() - seen["at"] >= 2:   # a game / call starting while it packs: packing waits too
                 seen["at"] = time.monotonic()
                 if hold_on() and progress:
@@ -424,6 +468,7 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
             progress("wait", 0, 0)
         try:
             with jobs.heavy("pack"):
+                check()
                 r = export_all(data_dir, db_path, store.key, tmp, with_recovery=False, key_shots_only=not full,
                                progress=pack_progress)
         except BaseException:
@@ -443,11 +488,15 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
             last.update(done=done, total=total)
             progress("upload", done, total)
     try:
+        wait()
+        check_room(store, token, tmp.stat().st_size)
+        check()
         drive.upload(token, tmp, name, {"stream": "account", "device": dev, "device_name": dev_name,
                                         "full": "1" if p.get("full") else "0"}, progress=up_progress,
-                     pace=pace_it, wait=wait, session=p.get("session", ""), on_session=keep_session)
+                     pace=pace_it, wait=wait, session=p.get("session", ""), on_session=keep_session,
+                     check=check if cancel else None)
     except drive.DriveError as e:
-        if drive.is_full(e) or not gentle:         # not worth carrying on: start afresh next time
+        if drive.is_full(e) or isinstance(e, LowSpace) or not gentle:         # not worth carrying on: start afresh next time
             _drop_pending(store, data_dir)
         raise
     except BaseException:                          # stopped by the user, or something unexpected
