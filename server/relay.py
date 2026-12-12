@@ -674,8 +674,8 @@ def _auth_call(fn):
 @app.post("/v1/auth/email-code")
 async def auth_email_code(request: Request):
     b = await _body(request)
-    if b.get("purpose") == "signup":
-        _invited(str(b.get("email", "")))
+    if b.get("purpose") == "signup" and not get_usage().get_account(str(b.get("email", "")).strip().lower()):
+        _invited(str(b.get("email", "")))      # 12-12: someone who has an account is told so instead
     return _auth_call(lambda: get_auth().email_code(str(b.get("email", "")), str(b.get("purpose", "")),
                                                     str(b.get("lang", "en"))[:20]))
 

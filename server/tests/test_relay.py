@@ -363,26 +363,43 @@ def _last_code(r, kind):
 
 def test_signup_login_and_password_rules(relay):
     r, c, _ = relay
-    # asking for a code says the same thing for any address: no "who has an account" leak
     assert c.post("/v1/auth/email-code", json={"email": "a@x.com", "purpose": "signup"}).json() == {"sent": True}
     assert c.post("/v1/auth/email-code", json={"email": "b@x.com", "purpose": "reset"}).json() == {"sent": True}
     code = _last_code(r, "email")
-    bad = c.post("/v1/auth/set-password", json={"email": "a@x.com", "code": "000000", "password": "longenough"})
+    bad = c.post("/v1/auth/set-password", json={"email": "a@x.com", "code": "000000", "password": "longenough1!"})
     assert bad.status_code == 400                                   # b's code, or a wrong one
     c.post("/v1/auth/email-code", json={"email": "a@x.com", "purpose": "signup"})
     code = _last_code(r, "email")
-    short = c.post("/v1/auth/set-password", json={"email": "a@x.com", "code": code, "password": "short"})
-    assert short.status_code == 400 and "8" in short.json()["detail"]
-    ok = c.post("/v1/auth/set-password", json={"email": "A@x.com ", "code": code, "password": "correct horse"})
+    # 12-12: at least 8 characters with a letter, a number and a symbol
+    for weak in ("short1!", "longenough", "longenough1", "longenough!", "12345678!", "abc 1234"):
+        res = c.post("/v1/auth/set-password", json={"email": "a@x.com", "code": code, "password": weak})
+        assert res.status_code == 400 and res.json()["need"] == "weak", weak
+    ok = c.post("/v1/auth/set-password", json={"email": "A@x.com ", "code": code, "password": "correct horse 7!"})
     assert ok.status_code == 200 and ok.json()["user"] == "a@x.com"
     stored = json.dumps(r.get_usage().get_account("a@x.com"))
     assert "correct horse" not in stored and "scrypt$" in stored           # only a hash is kept
     assert c.post("/v1/auth/set-password", json={"email": "a@x.com", "code": code,
-                                                 "password": "again12345"}).status_code == 400   # used once
-    wrong = c.post("/v1/auth/login", json={"email": "a@x.com", "password": "nope nope"})
-    nobody = c.post("/v1/auth/login", json={"email": "zz@x.com", "password": "nope nope"})
-    assert wrong.status_code == nobody.status_code == 401 and wrong.json() == nobody.json()
-    tok = c.post("/v1/auth/login", json={"email": "a@x.com", "password": "correct horse"}).json()["token"]
+                                                 "password": "again12345!"}).status_code == 400   # used once
+    # 12-12: wrong password, no account, and a Google-only account each say what to do
+    wrong = c.post("/v1/auth/login", json={"email": "a@x.com", "password": "nope nope 1!"})
+    assert wrong.status_code == 401 and wrong.json()["need"] == ""
+    nobody = c.post("/v1/auth/login", json={"email": "zz@x.com", "password": "nope nope 1!"})
+    assert nobody.status_code == 404 and nobody.json()["need"] == "signup"
+    r.get_usage().set_account("g@x.com", {"created": 1})                 # signed in with Google before
+    goog = c.post("/v1/auth/login", json={"email": "g@x.com", "password": "nope nope 1!"})
+    assert goog.status_code == 409 and goog.json()["need"] == "google"
+    assert not (r.get_usage().get_account("g@x.com").get("auth") or {}).get("fails")   # not a wrong try
+    # creating an account that exists: told to sign in (password) or to use Google
+    taken = c.post("/v1/auth/email-code", json={"email": "a@x.com", "purpose": "signup"})
+    assert taken.status_code == 409 and taken.json()["need"] == "signin"
+    taken = c.post("/v1/auth/email-code", json={"email": "G@x.com", "purpose": "signup"})
+    assert taken.status_code == 409 and taken.json()["need"] == "google"
+    # ...and a Google account can get a password by email ("forgot password"), then use either
+    assert c.post("/v1/auth/email-code", json={"email": "g@x.com", "purpose": "reset"}).json() == {"sent": True}
+    pw = c.post("/v1/auth/set-password", json={"email": "g@x.com", "code": _last_code(r, "email"), "password": "g00gle pass!"})
+    assert pw.status_code == 200
+    assert c.post("/v1/auth/login", json={"email": "g@x.com", "password": "g00gle pass!"}).status_code == 200
+    tok = c.post("/v1/auth/login", json={"email": "a@x.com", "password": "correct horse 7!"}).json()["token"]
     st = c.get("/v1/auth/status", headers={"Authorization": f"Bearer {tok}"}).json()
     assert st == {"user": "a@x.com", "has_password": True, "two_step": False, "backup_left": 0}
 
@@ -401,7 +418,7 @@ def test_change_password_signs_out_other_sessions_and_two_step_guards_it(relay, 
     r, c, _ = relay
     old_tok = _mint_at(r, "g@x.com", time.time() - 100)   # signed in with Google earlier, no password
     h = {"Authorization": f"Bearer {old_tok}"}
-    res = c.post("/v1/auth/change-password", json={"old": "", "new": "first pass 1"}, headers=h)
+    res = c.post("/v1/auth/change-password", json={"old": "", "new": "first pass 1!"}, headers=h)
     assert res.status_code == 200
     assert c.get("/v1/me", headers=h).status_code == 401           # the old session is out
     h = {"Authorization": f"Bearer {res.json()['token']}"}         # this PC got a fresh one
@@ -415,26 +432,26 @@ def test_change_password_signs_out_other_sessions_and_two_step_guards_it(relay, 
     on = c.post("/v1/auth/2fa-enable", json={"totp": code()}, headers=h).json()
     assert on["two_step"] and len(on["backup_codes"]) == 8
     # password sign-in now needs an app code too
-    need = c.post("/v1/auth/login", json={"email": "g@x.com", "password": "first pass 1"})
+    need = c.post("/v1/auth/login", json={"email": "g@x.com", "password": "first pass 1!"})
     assert need.status_code == 428 and need.json()["need"] == "totp"
     clock[0] += 30
-    ok = c.post("/v1/auth/login", json={"email": "g@x.com", "password": "first pass 1", "totp": code()})
+    ok = c.post("/v1/auth/login", json={"email": "g@x.com", "password": "first pass 1!", "totp": code()})
     assert ok.status_code == 200
-    again = c.post("/v1/auth/login", json={"email": "g@x.com", "password": "first pass 1", "totp": code()})
+    again = c.post("/v1/auth/login", json={"email": "g@x.com", "password": "first pass 1!", "totp": code()})
     assert again.status_code == 400                                 # each code works once
     # changing the password: needs one too
-    assert c.post("/v1/auth/change-password", json={"old": "first pass 1", "new": "second pass 2"},
+    assert c.post("/v1/auth/change-password", json={"old": "first pass 1!", "new": "second pass 2!"},
                   headers=h).status_code == 428
     clock[0] += 30
-    assert c.post("/v1/auth/change-password", json={"old": "first pass 1", "new": "second pass 2",
+    assert c.post("/v1/auth/change-password", json={"old": "first pass 1!", "new": "second pass 2!",
                                                     "totp": code()}, headers=h).status_code == 200
     # forgot password with two-step on: email code, then app code (a backup code works too)
     c.post("/v1/auth/email-code", json={"email": "g@x.com", "purpose": "reset"})
     mail = _last_code(r, "email")
-    step = c.post("/v1/auth/set-password", json={"email": "g@x.com", "code": mail, "password": "third pass 3"})
+    step = c.post("/v1/auth/set-password", json={"email": "g@x.com", "code": mail, "password": "third pass 3!"})
     assert step.status_code == 428
     backup = on["backup_codes"][0]
-    fin = c.post("/v1/auth/set-password", json={"email": "g@x.com", "code": mail, "password": "third pass 3",
+    fin = c.post("/v1/auth/set-password", json={"email": "g@x.com", "code": mail, "password": "third pass 3!",
                                                 "totp": backup})
     assert fin.status_code == 200
     h = {"Authorization": f"Bearer {fin.json()['token']}"}
@@ -453,10 +470,10 @@ def test_too_many_wrong_passwords_lock_for_a_while(relay):
     r, c, _ = relay
     c.post("/v1/auth/email-code", json={"email": "l@x.com", "purpose": "signup"})
     c.post("/v1/auth/set-password", json={"email": "l@x.com", "code": _last_code(r, "email"),
-                                          "password": "right one 1"})
+                                          "password": "right one 1!"})
     for _ in range(10):
         c.post("/v1/auth/login", json={"email": "l@x.com", "password": "wrong one"})
-    locked = c.post("/v1/auth/login", json={"email": "l@x.com", "password": "right one 1"})
+    locked = c.post("/v1/auth/login", json={"email": "l@x.com", "password": "right one 1!"})
     assert locked.status_code == 429
 
 

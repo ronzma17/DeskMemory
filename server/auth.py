@@ -80,9 +80,26 @@ def password_ok(pw: str, stored: str) -> bool:
         return False
 
 
-def check_new_password(pw: str, email: str) -> None:
+def password_misses(pw: str) -> list[str]:
+    """12-12: what a new password still needs: at least 8 characters, a letter, a number and a
+    symbol (like ! or @). The app shows the same four as a live checklist."""
+    pw = pw or ""
+    miss = []
     if len(pw) < MIN_PASSWORD:
-        raise AuthError(400, f"Use at least {MIN_PASSWORD} characters.")
+        miss.append("length")
+    if not any(c.isalpha() for c in pw):
+        miss.append("letter")
+    if not any(c.isdigit() for c in pw):
+        miss.append("number")
+    if not any(not c.isalnum() and not c.isspace() for c in pw):
+        miss.append("symbol")
+    return miss
+
+
+def check_new_password(pw: str, email: str) -> None:
+    if password_misses(pw):
+        raise AuthError(400, f"Use at least {MIN_PASSWORD} characters with a letter, a number and a symbol "
+                             "(like ! or @).", need="weak")
     if len(pw) > 200:
         raise AuthError(400, "That password is too long.")
     if pw.lower() == email.lower():
@@ -225,11 +242,24 @@ class Auth:
             self.send.email(email, subject, text, html)
         return send
 
+    def _not_taken(self, email: str) -> None:
+        """12-12: "create account" with an address that already has one says so (and how to get in)
+        instead of quietly sending a code: with a password -> sign in; Google only -> sign in with
+        Google, or set a password by email."""
+        acct = self._acct(email)
+        if acct is None:
+            return
+        if self._auth(email).get("pw"):
+            raise AuthError(409, "This email already has an account. Sign in instead.", need="signin")
+        raise AuthError(409, "This email already has an account that signs in with Google.", need="google")
+
     def email_code(self, email: str, purpose: str, lang: str = "en") -> dict:
         """Step 1 of "create account" and "forgot password": prove you own the address."""
         email = normal_email(email)
         if purpose not in ("signup", "reset"):
             raise AuthError(400, "signup or reset")
+        if purpose == "signup":
+            self._not_taken(email)
         self._send_code("mail:" + email, "email", self._mail_code(email, purpose, lang))
         return {"sent": True}            # the same answer whether or not the account exists
 
@@ -270,13 +300,17 @@ class Auth:
         if len(fails) >= FAILS_ALLOWED:
             raise AuthError(429, f"Too many wrong passwords. Try again in {LOCK_MINUTES} minutes,"
                                  " or reset your password.")
-        if not auth.get("pw") or not password_ok(password, auth["pw"]):
+        if self._acct(email) is None:                 # 12-12: say what to do instead of "wrong"
+            raise AuthError(404, "There's no account with this email yet.", need="signup")
+        if not auth.get("pw"):
+            raise AuthError(409, "This account signs in with Google. It has no password yet.", need="google")
+        if not password_ok(password, auth["pw"]):
             if self._acct(email) is not None:
                 auth["fails"] = fails + [now]
                 acct = self._acct(email)
                 acct["auth"] = auth
                 self.put(email, acct)
-            raise AuthError(401, "Wrong email or password.")
+            raise AuthError(401, "That password isn't right.")
         try:
             changed = self._need_2fa(email, auth, totp)
         except AuthError as e:
