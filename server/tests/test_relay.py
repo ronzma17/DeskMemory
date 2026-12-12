@@ -921,3 +921,19 @@ def test_a_failed_email_says_so_and_the_sender_is_fixed_up(relay, monkeypatch):
     except auth.AuthError as e:
         assert e.status == 503 and e.need == "mail"
     assert got["from"] == "DeskMemory <onboarding@resend.dev>"
+
+
+def test_failed_sends_dont_use_up_the_hourly_codes(relay, monkeypatch):
+    """12-12: five emails that Resend refused must not lock the address out for an hour."""
+    from server import auth
+    r, c, _ = relay
+    def broken(to, subject, text, html=None):
+        raise auth.AuthError(503, "can't send", need="mail")
+    sender = r.get_auth().send
+    works = sender.email
+    monkeypatch.setattr(sender, "email", broken)
+    for _ in range(7):
+        res = c.post("/v1/auth/email-code", json={"email": "f@x.com", "purpose": "reset"})
+        assert res.status_code == 503 and res.json()["need"] == "mail"
+    monkeypatch.setattr(sender, "email", works)
+    assert c.post("/v1/auth/email-code", json={"email": "f@x.com", "purpose": "reset"}).json() == {"sent": True}

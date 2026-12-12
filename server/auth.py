@@ -202,6 +202,7 @@ class Auth:
     # -- one-time codes --
     def _send_code(self, who: str, purpose: str, deliver) -> None:
         rec = self.get("code:" + who) or {}
+        before = dict(rec)
         now = self.now()
         recent = [t for t in rec.get("sends", []) if now - t < 3600]
         if len(recent) >= SENDS_PER_HOUR:
@@ -210,7 +211,13 @@ class Auth:
         rec.update(sends=recent + [now], purpose=purpose, exp=now + CODE_MINUTES * 60, tries=0,
                    h=hashlib.sha256(f"{who}|{purpose}|{code}".encode()).hexdigest())
         self.put("code:" + who, rec)
-        deliver(code)
+        try:
+            deliver(code)
+        except Exception:
+            # 12-12: an email that couldn't be sent doesn't count towards the 5 an hour
+            # (and its code isn't left waiting)
+            self.put("code:" + who, before)
+            raise
 
     def _use_code(self, who: str, purpose: str, code: str, consume: bool = True) -> None:
         rec = self.get("code:" + who) or {}
