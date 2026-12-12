@@ -107,8 +107,6 @@ html[lang="en"] .hero h1 { font-size:clamp(45px,5.05vw,68px); line-height:1.1; }
 #result .bub { border:1.5px solid var(--ink); border-radius:14px; box-shadow:2px 2px 0 var(--ink); }
 #result .me .bub { max-width:78%; background:var(--blush); padding:8px 13px; border-bottom-right-radius:4px; font-size:15px; font-weight:600; line-height:1.45; }
 #result .bot .bub { flex:1; min-width:0; background:white; padding:10px 11px 11px; border-bottom-left-radius:4px; }
-#result .via { display:inline-flex; align-items:center; gap:4px; margin:0 2px 5px; font-size:12px; font-weight:600; color:var(--muted); }
-#result .via svg { width:13px; height:13px; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linejoin:round; stroke-linecap:round; }
 #result .bot .bub p { margin:0 2px 9px; color:var(--ink); font-size:15px; line-height:1.55; }
 #result .bot { align-items:flex-start; }
 #result .av { width:34px; height:34px; flex:none; margin-top:2px; }

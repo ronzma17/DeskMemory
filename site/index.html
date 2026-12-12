@@ -42,6 +42,10 @@
     <div class="demo-window">
       <div class="demo-head"><b>DeskMemory</b><span data-t="sample"></span></div>
       <div class="demo-body">
+        <div class="modes">
+          <button type="button" id="byWord" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span data-t="byWord"></span></button>
+          <button type="button" id="byAsk" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 3 2.5 6.5L19 12l-6.5 2.5L10 21l-2.5-6.5L1 12l6.5-2.5Z M20 1v6m-3-3h6"/></svg><span data-t="byAsk"></span></button>
+        </div>
         <form id="demoForm" role="search">
           <input id="demoInput" type="text" maxlength="120" autocomplete="off" spellcheck="false" aria-describedby="demoNote">
           <button type="button" id="demoClear" hidden>×</button>
@@ -193,7 +197,6 @@ const T = {
     "clear": "Clear",
     "placeholder": "Try “bill” or “résumé”",
     "askHint": "Ask about one of the examples",
-    "mixHint": "Type a word, or ask a question",
     "demoNote": "Five sample memories. Nothing you type here is sent or saved.",
     "nomatch": "No match in these five examples. Pick a topic above or try another word.",
     "original": "View source",
@@ -330,7 +333,6 @@ const T = {
     "clear": "清空",
     "placeholder": "试试输入「电费」或「简历」",
     "askHint": "试着问一句「上个月电费多少？」",
-    "mixHint": "输入一个词，或者直接问一句",
     "demoNote": "这里的 5 条记录都是示例。输入内容不会上传或保存。",
     "nomatch": "这 5 条示例里没找到。点选上面的例子，或换个词试试。",
     "original": "看原文",
@@ -467,7 +469,6 @@ const T = {
     "clear": "清除",
     "placeholder": "試試輸入「電費」或「履歷」",
     "askHint": "試著問一句「上個月電費多少？」",
-    "mixHint": "輸入一個詞，或者直接問一句",
     "demoNote": "這裡的 5 筆記錄都是範例。輸入內容不會上傳或儲存。",
     "nomatch": "這 5 筆範例中找不到。點選上面的例子，或換個詞試試。",
     "original": "看原文",
@@ -523,10 +524,10 @@ const BADGE = { en: 'en-us', zhs: 'zh-cn', zht: 'zh-tw' };
 const el = id => document.getElementById(id);
 const field = el('demoInput');
 let t, active = 1, asking = true;
-// 12-11: no Search / Ask AI tabs. The examples take turns in both ways on their own:
-// power bill and résumé are asked, teammate searched, recipe asked, outline searched.
+// 12-11: when nobody touches it, the examples take turns in both ways: power bill and
+// résumé are asked, teammate searched, recipe asked, outline searched. Visitors can still
+// pick an example or switch Search / Ask AI themselves.
 const ASKED = {1: true, 4: true, 2: false, 3: true, 0: false};
-const looksAsked = v => /[?？]/.test(v) || v.trim().split(/\s+/).length >= 3 || (!/\s/.test(v.trim()) && /[\u3400-\u9fff]/.test(v) && v.trim().length >= 6);
 
 // The demo only searches the five localized records on this page.
 const simplify = text => text.normalize('NFD').replace(/[\u0300-\u036f\s.,?!，。？！]/g, '').toLowerCase();
@@ -563,7 +564,7 @@ function result(index) {
   const reply = asking ? q.answer : t.found.replace('{app}', app).replace('{when}', when);
   box.innerHTML = `<div class="msg me"><div class="bub">${esc(said)}</div></div>
     <div class="msg bot"><img class="px av" src="img/brain.png" alt="">
-      <div class="bub"><span class="via">${asking ? SPARK : LENS}${esc(asking ? t.byAsk : t.byWord)}</span><p>${esc(reply)}</p>
+      <div class="bub"><p>${esc(reply)}</p>
         <div class="shot"><img src="img/demo-${index}.jpg" alt="${esc(q.heading)}" width="960" height="480"></div></div></div>`;
 }
 function syncField() {
@@ -571,26 +572,32 @@ function syncField() {
   el('demoGo').disabled = !field.value.trim();
   if (!field.value.trim()) result(-1);
 }
-const LENS = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>';
-const SPARK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 3 2.5 6.5L19 12l-6.5 2.5L10 21l-2.5-6.5L1 12l6.5-2.5Z M20 1v6m-3-3h6"/></svg>';
-function show(index) {
-  asking = ASKED[index];
-  field.placeholder = t.mixHint;
+function show(index, askMode = ASKED[index]) {
+  asking = askMode;
+  el('byWord').setAttribute('aria-pressed', String(!asking));
+  el('byAsk').setAttribute('aria-pressed', String(asking));
+  field.placeholder = asking ? t.askHint : t.placeholder;
   field.setAttribute('aria-label', field.placeholder);
-  el('demoGo').setAttribute('aria-label', t.byWord);
+  el('demoGo').setAttribute('aria-label', asking ? t.byAsk : t.byWord);
   field.value = asking ? t.examples[index].ask : t.examples[index].word;
   syncField();
   result(index);
 }
 el('demoForm').onsubmit = e => {
   e.preventDefault();
-  if (field.value.trim()) { asking = looksAsked(field.value); result(match(field.value)); }
+  if (field.value.trim()) result(match(field.value));
 };
 field.oninput = syncField;
 el('demoClear').onclick = () => { field.value = ''; syncField(); field.focus(); };
+function switchMode(askMode) {
+  const index = match(field.value);
+  show(index >= 0 ? index : active, askMode);
+}
+el('byWord').onclick = () => { switchMode(false); rotate(HOLD); };
+el('byAsk').onclick = () => { switchMode(true); rotate(HOLD); };
 el('examples').onclick = e => {
   const button = e.target.closest('button');
-  if (button) { show(+button.dataset.k); rotate(HOLD); }
+  if (button) { show(+button.dataset.k, asking); rotate(HOLD); }     // keeps the way they picked
 };
 // 12-11: the five examples take turns every 7 seconds, in the order of the buttons. One the
 // visitor picks stays for 10 seconds, then the turns go on. Nothing moves while they type
