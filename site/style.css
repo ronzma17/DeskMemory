@@ -255,7 +255,23 @@ footer .wrap > span:first-child { font-family: 'Pixelify Sans', sans-serif; font
 .doc .box p { margin: 0; color: var(--ink); }
 
 @media (max-width: 640px) { header nav { display: none; } }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .feat .ic .shades, .bob { animation: none; } #examples button.tick::after { animation:none; transform:none; opacity:.5; } #result .msg { animation:none; } }
+/* 12-11: "Ask your second brain" belongs to the demo: the arrow points at it (down on phones),
+   pointing at the button lights the demo up, and until the first click it nudges now and then */
+#tryIt img { width:30px; height:30px; margin:-4px 0; }
+#tryIt .toDemo { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round; transition:transform .2s; }
+#tryIt:hover .toDemo { transform:translateX(4px); }
+#tryIt:not(.used) { animation:nudge 6s ease-in-out 2.5s infinite; }
+@keyframes nudge { 0%,86%,100% { transform:none; } 89% { transform:rotate(-2deg) scale(1.03); } 92% { transform:rotate(2deg) scale(1.03); } 95% { transform:rotate(-1deg); } }
+.demo-window { transition:box-shadow .2s, transform .2s; }
+.demo-window.lit { box-shadow:7px 7px 0 var(--ink), 0 0 0 5px #ffb8cf; }
+.demo-window.flash { animation:flash .7s ease; }
+@keyframes flash { 0% { box-shadow:7px 7px 0 var(--ink), 0 0 0 0 #ff8fb4; } 40% { box-shadow:7px 7px 0 var(--ink), 0 0 0 9px #ffb8cf; } 100% { box-shadow:7px 7px 0 var(--ink), 0 0 0 0 transparent; } }
+#result .askone { display:inline-flex; align-items:center; gap:7px; margin:2px 2px 0; padding:7px 13px 7px 9px; font:inherit; font-size:14px; font-weight:700; color:var(--ink);
+  background:var(--pink); border:1.5px solid var(--ink); border-radius:9px; box-shadow:2px 2px 0 var(--ink); cursor:pointer; }
+#result .askone img { width:22px; height:22px; }
+#result .askone:active { transform:translate(2px,2px); box-shadow:none; }
+@media (max-width: 880px) { #tryIt .toDemo { transform:rotate(90deg); } #tryIt:hover .toDemo { transform:rotate(90deg) translateX(3px); } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .feat .ic .shades, .bob { animation: none; } #examples button.tick::after { animation:none; transform:none; opacity:.5; } #result .msg { animation:none; } #tryIt:not(.used), .demo-window.flash { animation:none; } }
 
 /* what's new page (12-08) */
 .ver { border-left: 3px solid var(--line); padding-left: 18px; margin-top: 28px; }
