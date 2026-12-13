@@ -117,7 +117,14 @@ def page_html(data_dir) -> bytes:
         theme, font = "system", "m"
     theme = theme if theme in THEMES else "system"
     font = font if font in FONTS else "m"
-    return PAGE.read_bytes().replace(b"<html ", f'<html data-theme="{theme}" data-font="{font}" '.encode(), 1)
+    # Embed both shared assets locally. The desktop WebView never contacts the website.
+    assets = PAGE.parents[2] / "site"
+    page = PAGE.read_bytes()
+    page = page.replace(b'<link rel="stylesheet" href="../../site/plans.css">',
+                        b"<style>" + (assets / "plans.css").read_bytes() + b"</style>")
+    page = page.replace(b'<script src="../../site/plans.js"></script>',
+                        b"<script>" + (assets / "plans.js").read_bytes() + b"</script>")
+    return page.replace(b"<html ", f'<html data-theme="{theme}" data-font="{font}" '.encode(), 1)
 ATTACH_CHARS = 20_000  # of an attached text file
 RATE_MIN_DAYS = 7     # days with recordings before we ever ask for a rating
 RATE_AFTER = 10       # ...and at least this many days after the first one

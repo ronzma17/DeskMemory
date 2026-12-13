@@ -1,0 +1,280 @@
+// Shared public pricing and desktop subscription UI. Only trusted, static translations contain markup.
+const DeskPlans = (() => {
+  const en = {
+    title: "Your PC <mark>remembers</mark>. AI sorts it out.",
+    sub: "Find what you saw for free. Upgrade to ask questions, summarize your week and compare documents.",
+    cycle: "Billing cycle",
+    monthly: "Monthly",
+    annual: "Yearly",
+    save: "Save more",
+    recommend: "✦ For everyday work",
+    free: "Free",
+    taglines: ["A few words bring it all back.", "Ask as you go. Get a weekly draft.", "Stronger AI for tougher questions."],
+    permanent: "Free forever",
+    per: "/ month",
+    first: "first month",
+    freeNote: "Unlimited recording and search. No card needed.",
+    intro: "First monthly subscription, then $16.99/month",
+    monthlyNote: "Billed monthly. Cancel anytime.",
+    annualNote: "Billed {0} upfront each year.",
+    gift: "Welcome gift",
+    trial: "Get <strong>1,000 free points</strong> to try AI for up to 14 days. No card needed.",
+    labels: ["Explore Free", "Explore Pro", "Explore Max"],
+    compare: "Compare all features and prices",
+    feature: "Feature",
+    benefits: [
+      [
+        "<b>Unlimited</b> recording and search",
+        "<b>Local keyword search in milliseconds.</b> Find screens, pages and files you saw.",
+        "<b>Daily timeline.</b> See what you did, when and for how long.",
+        "<b>Personal to-dos.</b> Save tasks, set reminders and tick them off.",
+        "Keep your records encrypted on your PC and back them up to your own Google Drive."
+      ],
+      [
+        "Everything in Free, plus <b>AI chat and automatic summaries</b>",
+        "<b>9,000 points a month</b> for more questions and follow-ups.",
+        "<b>Only remember the gist?</b> Ask AI to find the answer and check the screenshots and files it cites.",
+        "<b>Daily AI updates included.</b> Summaries, weekly reports and to-do checks use no points.",
+        "Unlock more Claude and Gemini models. <b>Auto</b> picks one for each question."
+      ],
+      [
+        "Everything in <b>Pro</b>",
+        "<b>60,000 points a month</b> for longer chats, more follow-ups and deeper analysis.",
+        "Exclusive access to <b>Claude Opus 5.5</b>, the highest-tier Claude model in DeskMemory.",
+        "<b>Upgraded AI answers.</b> Use our most powerful analysis tools to spot key differences across documents.",
+        "<b>Priority access</b> <small>Coming soon</small><br>Your AI requests will get priority at busy times."
+      ]
+    ],
+    rows: [
+      ["Recording, search and timeline", "Unlimited", "Unlimited", "Unlimited"],
+      ["Time stats, to-dos and encrypted backups", "Included", "Included", "Included"],
+      ["Ask and Chat", "Welcome trial only", "9,000 points/month", "60,000 points/month"],
+      ["AI updates", "8/day during trial", "30/day", "50/day"],
+      ["Auto model selection", "Usually Haiku during trial", "Usually Gemini 3.8 Flash", "Usually Gemini 4 Carbon"],
+      ["Manual selection", "Haiku 5.5, Flash-Lite and Sonnet 5.5 during trial", "Trial models plus Gemini 3.8 Flash and Gemini 4 Carbon", "Pro models plus Claude Opus 5.5"],
+      ["Daily / weekly summaries", "Haiku during trial", "Flash-Lite / 3.8 Flash by default. You can switch.", "3.8 Flash for both by default. Opus available."],
+      ["Monthly", "$0", "$8.99 for the first eligible month, then $16.99/month", "$100/month"],
+      ["Yearly", "$0", "$179.88/year ($14.99/month)", "$1,068/year ($89/month)"]
+    ],
+    notes: [
+      "<b>Search speed.</b> A local keyword benchmark on a 113 MB database took 73 ms. Results depend on the device, data and query. Opening files, loading pages and AI responses take additional time.",
+      "<b>Points.</b> Ask and Chat share points. Usage depends on the model and how much it reads and writes. Daily summaries, weekly reports and to-do checks share a separate daily limit.",
+      "<b>Welcome gift.</b> New accounts can claim it after 10 minutes of use. The trial ends after 14 days or when points run out. You return to Free with no automatic charge.",
+      "<b>Extra points.</b> Pro and Max can add 3,000 points for $5 or 13,000 for $20. They are used after your monthly points and never expire.",
+      "Prices are in USD. Subscriptions renew automatically on your chosen cycle until canceled."
+    ],
+  };
+  const zhs = {
+    title: "电脑帮你<mark>记住</mark>，AI 帮你整理",
+    sub: "免费找回看过的内容，升级后还能直接提问、整理工作、分析资料。",
+    cycle: "计费周期",
+    monthly: "月付",
+    annual: "年付",
+    save: "更划算",
+    recommend: "✦ 日常办公推荐",
+    free: "免费版",
+    taglines: ["记得几个字，就能找回那一页。", "日常随时问，周报自动写。", "复杂问题，交给更强的 AI。"],
+    permanent: "永久免费",
+    per: "/ 月",
+    first: "首月",
+    freeNote: "无需绑卡，录制和搜索不限次数",
+    intro: "首次月订阅优惠，之后 $16.99/月",
+    monthlyNote: "按月订阅，随时可取消续费",
+    annualNote: "年付 {0}，每年一次扣款",
+    gift: "新人礼遇",
+    trial: "免费领 <strong>1,000 点</strong>，体验 AI 最长 14 天，无需绑卡。",
+    labels: ["看看免费版能做什么", "查看 Pro 权益", "查看 Max 权益"],
+    compare: "查看完整套餐对比",
+    feature: "功能",
+    benefits: [
+      [
+        "<b>不限次数</b>录制和搜索",
+        "<b>本地关键词搜索，毫秒级响应</b>，找回当时的屏幕画面、网页和文件",
+        "<b>每日活动时间线</b>，几点做了什么、花了多久，一目了然",
+        "<b>个人待办清单</b>，随手记下任务，设置提醒，完成后一键勾选",
+        "记忆在本机加密保存，支持备份到自己的 Google Drive"
+      ],
+      [
+        "包含免费版全部功能，解锁 <b>AI 聊天与自动整理</b>",
+        "<b>每月 9,000 点</b>，提问和聊天共享更高额度",
+        "<b>只记得个大概？</b> AI 快速查记录、找答案，还能点开相关截图和文件核对",
+        "<b>每天免费使用 AI 整理</b>，自动生成小结和周报、跟进待办，不消耗点数",
+        "解锁更多 Claude 和 Gemini 模型，由 AI 根据问题<b>智能匹配</b>"
+      ],
+      [
+        "包含 <b>Pro 全部功能</b>",
+        "<b>每月 60,000 点</b>，适合长对话、多轮追问和深度分析",
+        "独享 <b>Claude Opus 5.5</b>，用最高阶的 Claude 模型分析复杂问题",
+        "<b>智能问答升级</b>，解锁 DeskMemory <b style=\"white-space:nowrap\">最强分析能力</b>，一眼看清多份资料的关键差异",
+        "<b>高峰期优先访问</b> <small>即将推出</small><br>使用高峰时，你的 AI 请求将优先处理"
+      ]
+    ],
+    rows: [
+      ["录制、搜索、时间线", "不限次数", "不限次数", "不限次数"],
+      ["时间统计、待办、加密备份", "包含", "包含", "包含"],
+      ["问 AI 和聊天", "仅新人体验期", "每月 9,000 点", "每月 60,000 点"],
+      ["AI 整理", "体验期每天 8 次", "每天 30 次", "每天 50 次"],
+      ["智能选择模型", "体验期优先用 Haiku", "优先用 Gemini 3.8 Flash", "优先用 Gemini 4 Carbon"],
+      ["手动选择模型", "体验期可选 Haiku 5.5、Flash-Lite、Sonnet 5.5", "体验模型，另加 Gemini 3.8 Flash 和 Gemini 4 Carbon", "全部 Pro 模型，另加 Claude Opus 5.5"],
+      ["每日小结 / 周报", "体验期使用 Haiku", "默认 Flash-Lite / 3.8 Flash，可更换", "默认均为 3.8 Flash，可换用 Opus"],
+      ["月付", "$0", "符合条件的首次月订阅首月 $8.99，之后 $16.99/月", "$100/月"],
+      ["年付", "$0", "$179.88/年，折合 $14.99/月", "$1,068/年，折合 $89/月"]
+    ],
+    notes: [
+      "<b>搜索速度</b> 项目在 113 MB 本地数据库上的一次关键词检索测试结果为 73 毫秒。实际速度取决于设备、数据量和关键词，不含打开文件、加载网页或 AI 回答的时间。",
+      "<b>点数怎么算？</b> 问 AI 和聊天共用点数。用的模型不同、阅读的资料长短不同，每次花的点数也不同。每日小结、周报和待办检查共用整理次数，单独计算。",
+      "<b>新人如何领取？</b> 新账号使用满 10 分钟即可领取。1,000 点用完或满 14 天後回到免费版，不自动扣款。",
+      "<b>点数不够用？</b> Pro 和 Max 可加购 3,000 点（$5）或 13,000 点（$20）。加购点数用完当月额度后才会消耗，余额不会过期。",
+      "价格均为美元。付费订阅按所选周期自动续费，可随时取消续费。"
+    ],
+  };
+  const zht = {
+    title: "電腦幫你<mark>記住</mark>，AI 幫你整理",
+    sub: "免費找回看過的內容，升級後還能直接提問、整理工作、分析資料。",
+    cycle: "計費週期",
+    monthly: "月付",
+    annual: "年付",
+    save: "更划算",
+    recommend: "✦ 日常辦公推薦",
+    free: "免費版",
+    taglines: ["記得幾個字，就能找回那一頁。", "日常隨時問，週報自動寫。", "複雜問題，交給更強的 AI。"],
+    permanent: "永久免費",
+    per: "/ 月",
+    first: "首月",
+    freeNote: "無需綁卡，錄製和搜尋不限次數",
+    intro: "首次月訂閱優惠，之後 $16.99/月",
+    monthlyNote: "按月訂閱，隨時可取消續費",
+    annualNote: "年付 {0}，每年一次扣款",
+    gift: "新人禮遇",
+    trial: "免費領 <strong>1,000 點</strong>，體驗 AI 最長 14 天，無需綁卡。",
+    labels: ["看看免費版能做什麼", "檢視 Pro 權益", "檢視 Max 權益"],
+    compare: "檢視完整方案比較",
+    feature: "功能",
+    benefits: [
+      [
+        "<b>不限次數</b>錄製和搜尋",
+        "<b>本地關鍵字搜尋，毫秒級響應</b>，找回當時的螢幕畫面、網頁和檔案",
+        "<b>每日活動時間線</b>，幾點做了什麼、花了多久，一目瞭然",
+        "<b>個人待辦清單</b>，隨手記下任務，設定提醒，完成後一鍵勾選",
+        "記憶在本機加密儲存，支援備份到自己的 Google Drive"
+      ],
+      [
+        "包含免費版全部功能，解鎖 <b>AI 聊天與自動整理</b>",
+        "<b>每月 9,000 點</b>，提問和聊天共享更高額度",
+        "<b>只記得個大概？</b> AI 快速查記錄、找答案，還能點開相關截圖和檔案核對",
+        "<b>每天免費使用 AI 整理</b>，自動生成小結和週報、跟進待辦，不消耗點數",
+        "解鎖更多 Claude 和 Gemini 模型，由 AI 根據問題<b>智慧匹配</b>"
+      ],
+      [
+        "包含 <b>Pro 全部功能</b>",
+        "<b>每月 60,000 點</b>，適合長對話、多輪追問和深度分析",
+        "獨享 <b>Claude Opus 5.5</b>，用最高階的 Claude 模型分析複雜問題",
+        "<b>智慧問答升級</b>，解鎖 DeskMemory <b style=\"white-space:nowrap\">最強分析能力</b>，一眼看清多份資料的關鍵差異",
+        "<b>高峰期優先訪問</b> <small>即將推出</small><br>使用高峰時，你的 AI 請求將優先處理"
+      ]
+    ],
+    rows: [
+      ["錄製、搜尋、時間線", "不限次數", "不限次數", "不限次數"],
+      ["時間統計、待辦、加密備份", "包含", "包含", "包含"],
+      ["問 AI 和聊天", "僅新人體驗期", "每月 9,000 點", "每月 60,000 點"],
+      ["AI 整理", "體驗期每天 8 次", "每天 30 次", "每天 50 次"],
+      ["智慧選擇模型", "體驗期優先用 Haiku", "優先用 Gemini 3.8 Flash", "優先用 Gemini 4 Carbon"],
+      ["手動選擇模型", "體驗期可選 Haiku 5.5、Flash-Lite、Sonnet 5.5", "體驗模型，另加 Gemini 3.8 Flash 和 Gemini 4 Carbon", "全部 Pro 模型，另加 Claude Opus 5.5"],
+      ["每日小結 / 週報", "體驗期使用 Haiku", "預設 Flash-Lite / 3.8 Flash，可更換", "預設均為 3.8 Flash，可換用 Opus"],
+      ["月付", "$0", "符合條件的首次月訂閱首月 $8.99，之後 $16.99/月", "$100/月"],
+      ["年付", "$0", "$179.88/年，折合 $14.99/月", "$1,068/年，折合 $89/月"]
+    ],
+    notes: [
+      "<b>搜尋速度</b> 專案在 113 MB 本地資料庫上的一次關鍵字檢索測試結果為 73 毫秒。實際速度取決於裝置、資料量和關鍵字，不含開啟檔案、載入網頁或 AI 回答的時間。",
+      "<b>點數怎麼算？</b> 問 AI 和聊天共用點數。用的模型不同、閱讀的資料長短不同，每次花的點數也不同。每日小結、週報和待辦檢查共用整理次數，單獨計算。",
+      "<b>新人如何領取？</b> 新帳號使用滿 10 分鐘即可領取。1,000 點用完或滿 14 天後回到免費版，不自動扣款。",
+      "<b>點數不夠用？</b> Pro 和 Max 可加購 3,000 點（$5）或 13,000 點（$20）。加購點數用完當月額度後才會消耗，餘額不會過期。",
+      "價格均為美元。付費訂閱按所選週期自動續費，可隨時取消續費。"
+    ],
+  };
+  const crown = '<svg class="dp-crown" viewBox="0 0 15 10" shape-rendering="crispEdges"><path fill="#281830" d="M0 2h2v1h2v1h1V2h1V0h3v2h1v2h1V3h2V2h2v5h-1v3H1V7H0z"/><path fill="#ffcb31" d="M1 4h2v1h3V3h1V1h1v2h1v2h3V4h2v2h-1v3H2V6H1z"/><path fill="#fd6383" d="M7 5h1v2H7z"/></svg>';
+
+  const tiers = ["free", "pro", "max"];
+  function mascot(tier, brain) {
+    const head = brain || '<img src="img/brain.png" alt="">';
+    const shades = brain
+      ? '<svg viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="#1e1530" d="M0 8h16v1h-2v2h-4V9H6v2H2V9H0z"/><path fill="#9087be" d="M3 9h1v1H3zM11 9h1v1h-1z"/></svg>'
+      : '<img src="img/sunglasses.png" alt="">';
+    const accessory = tier === "max" ? shades + crown : tier === "pro" ? "<i>✦</i><i>✦</i>" : "";
+    return `<div class="dp-mascot" aria-hidden="true">${head}${accessory}</div>`;
+  }
+
+  function html(lang, year, app = null) {
+    const copy = lang === "en" ? en : ["zht", "zh-Hant"].includes(lang) ? zht : zhs;
+    const intro = !year && (!app || app.intro);
+    const names = [copy.free, "Pro", "Max"];
+    const prices = ["$0", year ? "$14.99" : intro ? "$8.99" : app?.pro || "$16.99", year ? "$89" : app?.max || "$100"];
+    const notes = [copy.freeNote, intro ? copy.intro : copy.monthlyNote, copy.monthlyNote];
+    if (year) {
+      notes[1] = copy.annualNote.replace("{0}", "$179.88");
+      notes[2] = copy.annualNote.replace("{0}", "$1,068");
+    }
+    const cards = tiers.map((tier, i) => {
+      const current = app?.current === tier;
+      const label = current ? `<span class="dp-current">${app.currentLabel}</span>` : "";
+      const ribbon = tier === "pro" && !["pro","max"].includes(app?.current)
+        ? `<span class="dp-ribbon">${copy.recommend}</span>` : "";
+      const compare = `<button type="button" class="dp-action" data-compare="${tier}">${copy.labels[i]}</button>`;
+      const unit = !i ? copy.permanent : i === 1 && intro ? copy.first : copy.per;
+      return `<article class="plan ${tier}${current ? " cur" : ""}">
+        ${ribbon}<div class="dp-top"><h3 class="dp-name">${names[i]}</h3>${label}${mascot(tier, app?.brain)}</div>
+        <p class="dp-tagline">${copy.taglines[i]}</p>
+        <div class="pprice"><strong>${prices[i]}</strong>${unit}</div>
+        <p class="dp-note">${notes[i]}</p>
+        <ul class="dp-list">${copy.benefits[i].map(text => `<li>${text}</li>`).join("")}</ul>
+        <div class="dp-footer">${app?.actions[tier] || compare}</div>
+      </article>`;
+    });
+    const rows = copy.rows.map(row => `<tr>${row.map(cell => `<td>${cell}</td>`).join("")}</tr>`).join("");
+    return `<div class="dmPlans">
+      ${app ? "" : `<h2 class="dp-title">${copy.title}</h2><p class="dp-sub">${copy.sub}</p>`}
+      <div class="dp-cycle" role="group" aria-label="${copy.cycle}">
+        ${["month","year"].map((cycle, i) => `<button type="button" data-cycle="${cycle}"
+          aria-pressed="${year === Boolean(i)}" ${app?.waiting ? "disabled" : ""}>
+          ${i ? copy.annual + " <small>" + copy.save + "</small>" : copy.monthly}</button>`).join("")}
+      </div>
+      <div class="plans prices">${cards.join("")}</div>
+      ${!app || app.showGift ? `<div class="dp-gift"><b>${copy.gift}</b><span>${copy.trial}</span></div>` : ""}
+      <details><summary>${copy.compare}</summary>
+        <div class="dp-scroll" tabindex="0" role="region" aria-label="${copy.compare}">
+          <table><thead><tr>${[copy.feature, ...names].map(name => `<th scope="col">${name}</th>`).join("")}</tr></thead>
+          <tbody>${rows}</tbody></table>
+        </div>
+        ${copy.notes.map(note => `<p>${note}</p>`).join("")}
+      </details>
+    </div>`;
+  }
+
+  function wire(root, change) {
+    const details = root.querySelector("details");
+    root.querySelectorAll("[data-cycle]").forEach(btn => btn.onclick = () => {
+      if (btn.getAttribute("aria-pressed") === "true") return;
+      const cycle = btn.dataset.cycle;
+      const open = details.open, tier = details.dataset.tier;
+      const next = change(cycle === "year");
+      if (!next) return;
+      next.querySelector(`[data-cycle="${cycle}"]`).focus({preventScroll:true});
+      if (open) {
+        next.querySelector("details").open = true;
+        if (tier) next.querySelector("details").dataset.tier = tier;
+      }
+    });
+    root.querySelectorAll("[data-compare]").forEach(btn => btn.onclick = () => {
+      const tier = btn.dataset.compare;
+      details.dataset.tier = tier;
+      details.open = true;
+      const column = details.querySelectorAll("th")[tiers.indexOf(tier) + 1];
+      const scroll = details.querySelector(".dp-scroll");
+      scroll.scrollLeft = column.offsetLeft - details.querySelector("th").offsetWidth;
+      details.querySelector("summary").focus({preventScroll:true});
+      details.scrollIntoView({block:"start"});
+    });
+    details.ontoggle = () => { if (!details.open) delete details.dataset.tier; };
+  }
+  return {html, wire};
+})();

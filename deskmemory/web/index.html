@@ -584,29 +584,10 @@
   .seg .tier, .nav .tier, nav .tier { margin-left: 6px; }
   #acct .planbox { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; border: 0; background: none; padding: 0; color: var(--muted); font-size: 12px; }
   .upsell ul { margin: 10px 0 0; padding-left: 18px; line-height: 1.8; }
-  .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 207px), 1fr)); gap: 16px; }
-  .plan { min-width: 0; border: 1.5px solid var(--edge); border-radius: 12px; padding: 20px; background: var(--panel); box-shadow: 3px 3px 0 var(--hard); display: flex; flex-direction: column; }
-  .plan.pro { background: linear-gradient(160deg, rgba(242,138,170,.10), rgba(181,123,255,.10) 50%, rgba(90,169,255,.10)); }
-  .plan.cur { outline: 3px solid var(--accent); outline-offset: 2px; }
-  .poptag { margin-left: auto; white-space: nowrap; font-size: 12px; font-weight: 800; color: #fff; padding: 3px 10px; border-radius: 99px; border: 1.5px solid var(--edge);
-    background: linear-gradient(100deg, #E0679A, #9B5CF0 55%, #3E8BF0); box-shadow: 2px 2px 0 var(--hard); }
-  .plan.pro .btn.dark { background: linear-gradient(100deg, #D9578F, #8E4FE8 55%, #2F7FE6); background-size: 180% 100%; color: #fff; border-color: var(--edge);
-    animation: payShine 4s ease-in-out infinite; }
-  .plan.pro .btn.dark:hover { filter: brightness(1.08); }
-  @keyframes payShine { 50% { background-position: 100% 0; } }
-  @media (prefers-reduced-motion: reduce) { .plan.pro .btn.dark { animation: none; } }
   .subtry { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 10px; border-radius: 10px; font-weight: 600; font-size: 14px;
     background: linear-gradient(100deg, rgba(242,138,170,.14), rgba(181,123,255,.14) 50%, rgba(90,169,255,.14)); }
   .subtry .tier { flex: none; height: 20px; font-size: 11px; padding: 0 7px; }
   .credcard .packs { margin-top: 12px; }
-  .plan .ph { display: flex; align-items: center; gap: 8px; } .plan .ph .tier { height: 22px; font-size: 12px; padding: 0 8px; }
-  .curtag { font-size: 12px; color: var(--muted); }
-  .pprice { font: 700 34px/1.1 "Pixelify Sans", system-ui, sans-serif; margin: 14px 0 6px; } .pprice span { font: 400 14px/1 inherit; color: var(--muted); font-family: system-ui, sans-serif; }
-  .ticks { list-style: none; margin: 8px 0 16px; padding: 0; line-height: 1.9; font-size: 14px; flex: 1; }
-  .plan .ticks li { line-height: 1.52; margin: 7px 0; padding-left: 19px; overflow-wrap: anywhere; }
-  .plan .ticks li::before { float: left; margin-left: -19px; }
-  .plan .ph { flex-wrap: wrap; }
-  .ticks li::before { content: "✓"; color: var(--accent); font-weight: 700; margin-right: 8px; }
   .btn.wide { width: 100%; justify-content: center; }
   .arl { font-size: 12px; line-height: 1.6; color: var(--muted); margin-top: 8px; } .arl a { color: inherit; }
   .welbar { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; font-size: 14px; }
@@ -633,7 +614,6 @@
   .pack { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1.5px solid var(--edge); border-radius: 10px;
           background: var(--panel); cursor: pointer; font: inherit; color: inherit; text-align: left; }
   .pack:hover { box-shadow: 2px 2px 0 var(--hard); } .pack b { font-size: 15px; } .pack span { color: var(--muted); font-size: 12.5px; }
-  .plan.max { background: linear-gradient(160deg, rgba(30,21,48,.06), rgba(245,196,81,.12)); }
   #usage.full { border-color: #C2410C; }
   #usage .ubar { width: 56px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; flex: none; }
   #usage .ubar i { display: block; height: 100%; background: linear-gradient(90deg, #F28AAA, #B57BFF, #5AA9FF); }
@@ -2369,6 +2349,8 @@
   .vstrip .missingPic > span { background:none; color:inherit; padding:0; }
   #npanel .ni .ic:has(dm-scene) { width:56px; }
 </style>
+<link rel="stylesheet" href="../../site/plans.css">
+<script src="../../site/plans.js"></script>
 <script>
 // Light / dark (12-08). Every dark colour on this page is written once, inside
 // "@media (prefers-color-scheme: dark)". "system" leaves those as they are (follow Windows);
@@ -7881,59 +7863,32 @@ const introAvailable = () => !!(billing.intro && me?.intro_eligible && !promo &&
 const introNote = () => localPrice("First month $8.99, then $16.99/month until canceled.",
   "首月 $8.99，之后每月自动续费 $16.99，可随时取消。","首月 $8.99，之後每月自動續訂 $16.99，可隨時取消。");
 const yearKey = plan => plan === "max" ? "max_year" : "pro_year";
-function cycleSelector() {
-  return `<div style="display:flex;gap:6px;margin-bottom:14px" role="group" aria-label="${t('subscription')}">${[false,true].map(a =>
-    `<button class="btn sm${a===annualPlans?' dark':''}" data-cycle="${a?'year':'month'}" aria-pressed="${a===annualPlans}" ${payWait?'disabled':''}>${cycleText(a)}</button>`).join('')}</div>`;
-}
-function planBenefits(max) {
-  const items = max ? [
-    localPrice("Everything in Pro", "Pro 全部功能", "Pro 全部功能"),
-    localPrice("60,000 points each month, over 6× Pro", "每月 60,000 点，超过 Pro 的 6 倍", "每月 60,000 點，超過 Pro 的 6 倍"),
-    localPrice("50 AI updates daily, separate from your points", "每天 50 次 AI 整理，不占提问点数", "每天 50 次 AI 整理，不占提問點數"),
-    localPrice("Exclusive access to Claude Opus 5.5 for in-depth analysis", "独享 Claude Opus 5.5，手选进行深度分析", "獨享 Claude Opus 5.5，手選進行深度分析"),
-    localPrice("Auto favors Gemini 4 Carbon for everyday questions and complex comparisons", "智能提问优先使用 Gemini 4 Carbon，适合跨资料分析", "智慧提問優先使用 Gemini 4 Carbon，適合跨資料分析"),
-    localPrice("Auto uses Gemini 3.8 Flash for both daily recaps and weekly reports", "自动模式下，每日小结也和周报一样使用 Gemini 3.8 Flash", "自動模式下，每日小結也和週報一樣使用 Gemini 3.8 Flash"),
-    localPrice("Choose Opus for your daily and weekly writing too", "也可让 Opus 撰写每日小结和周报", "也可讓 Opus 撰寫每日小結和週報"),
-  ] : [
-    localPrice("Everything in Free", "免费版全部功能", "免費版全部功能"),
-    localPrice("9,000 points each month for Ask and Chat", "每月 9,000 点，问 AI 和聊天共享", "每月 9,000 點，問 AI 和聊天共用"),
-    localPrice("30 AI updates daily, separate from your points", "每天 30 次 AI 整理，不占提问点数", "每天 30 次 AI 整理，不占提問點數"),
-    localPrice("Find a detail or compare several files in one chat", "从查找一条记录到对比多份资料", "從查找一筆記錄到比較多份資料"),
-    localPrice("Auto picks a model for each question, or choose Sonnet 5.5 or Gemini 4 Carbon", "按问题智能选模型，也可手选 Sonnet 5.5 或 Gemini 4 Carbon", "依問題智慧選模型，也可手選 Sonnet 5.5 或 Gemini 4 Carbon"),
-    localPrice("Daily recaps and weekly drafts with a separate model picker", "自动生成每日小结和周报，可单独选择整理模型", "自動產生每日小結和週報，可單獨選擇整理模型"),
-    localPrice("Weekly reports use Gemini 3.8 Flash in Auto", "自动模式用 Gemini 3.8 Flash 写周报", "自動模式用 Gemini 3.8 Flash 寫週報"),
-    localPrice("Spot to-dos and check off completed work", "自动提取待办，跟进完成情况", "自動擷取待辦，追蹤完成情況"),
-  ];
-  return items.map((item, index) => `<li>${index === 1 || index === 2 ? "<b>" + esc(item) + "</b>" : esc(item)}</li>`).join("");
-}
 function planCards() {
-  const intro = !annualPlans && introAvailable();
-  const proDisplay = annualPlans ? "$14.99" : intro ? "$8.99" : PRICE();
-  const caption = annualPlans ? localPrice("/mo · billed yearly", "/月 · 按年支付") : t("perMo");
-  const cur = me && me.signed_in ? (["pro", "max"].includes(me.plan) ? me.plan : me.plan === "welcome" ? "welcome" : "free") : "";
-  const li = (k) => `<li>${t(k)}</li>`;
-  const comped = me && me.why === "comped";
-  const curTag = (k) => cur === k ? `<span class="curtag">${t("curPlan")}</span>` : "";
-  const maxPrice = annualPlans ? "$89" : String(billing.max_price || "$100").split("/")[0].trim();
+  const current = me?.signed_in ? me.plan : "";
+  const comped = me?.why === "comped";
+  const maxPrice = String(billing.max_price || "$100").split("/")[0].trim();
   const waiting = (id) => payWait && payWait.kind === (id === "subMax" ? "max" : "pro");
   const buy = (id, label, note) => comped ? "" : waiting(id)
     ? `<div class="paywait"><span class="pwspin"></span><div><b>${t("payT")}</b><span>${t("paySub")}</span></div></div>
         <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn sm" id="pwCheck">${t("payCheckB")}</button><button class="btn sm" id="${id}">${t("payReopen")}</button><button class="btn sm" id="pwStop">${t("payStop")}</button></div>`
-    : `<button class="btn dark wide" id="${id}">${label}</button>
+    : `<button class="dp-action" id="${id}">${label}</button>
         <div class="arl">${note}</div><div class="arl">${t("agreeNote")} ${legalLinks()}</div>`;
-  return `${cycleSelector()}<div class="plans">
-    <div class="plan${cur === "free" ? " cur" : ""}"><div class="ph">${FREE}${curTag("free")}</div>
-      <div class="pprice">$0</div><ul class="ticks">${["frF1", "frF2", "frF3", "frF4", "frF5"].map(li).join("")}</ul></div>
-    <div class="plan pro${cur === "pro" ? " cur" : ""}"><div class="ph">${PRO}${curTag("pro")}${cur === "pro" || cur === "max" ? "" : `<span class="poptag">✦ ${t("popTag")}</span>`}</div>
-      <div class="pprice">${esc(proDisplay)}<span>${intro ? localPrice(" first month"," 首月") : caption}</span></div>
-      <ul class="ticks">${planBenefits(false)}</ul>
-      ${["pro", "max"].includes(cur) ? "" : buy("subGo", t("upgrade"), annualPlans ? yearNote("pro") : intro ? introNote() : t("arlNote", esc(PRICE())))}</div>
-    <div class="plan max${cur === "max" ? " cur" : ""}"><div class="ph">${MAX}${curTag("max")}</div>
-      <div class="pprice">${esc(maxPrice)}<span>${caption}</span></div>
-      <ul class="ticks">${planBenefits(true)}</ul>
-      ${cur === "max" ? "" : cur === "pro" ? (comped ? "" : `<button class="btn dark wide" id="subMaxPortal">${t("toMax")}</button>
-        <div class="arl">${annualPlans ? yearNote("max") : t("arlMax", esc(maxPrice))}</div>`) : buy("subMax", t("upMax"), annualPlans ? yearNote("max") : t("arlMax", esc(maxPrice)))}</div>
-    </div>`;
+  const actions = {};
+  if (!["pro", "max"].includes(current)) {
+    actions.pro = buy("subGo", t("upgrade"), annualPlans ? yearNote("pro")
+      : introAvailable() ? introNote() : t("arlNote", esc(PRICE())));
+  }
+  if (current !== "max" && !comped) {
+    const note = annualPlans ? yearNote("max") : t("arlMax", esc(maxPrice));
+    actions.max = current === "pro"
+      ? `<button class="dp-action" id="subMaxPortal">${t("toMax")}</button><div class="arl">${note}</div>`
+      : buy("subMax", t("upMax"), note);
+  }
+  return DeskPlans.html(LANG, annualPlans, {
+    current, currentLabel: t("curPlan"), brain: faceBrain("open"), actions,
+    waiting: !!payWait, intro: introAvailable(), pro: esc(PRICE()), max: esc(maxPrice),
+    showGift: giftPending() || giftGuest()
+  });
 }
 function creditsCard() {
   // 12-11: the packs show for everyone and are always clickable (signed out: sign in, then pay;
@@ -7968,8 +7923,10 @@ function subscriptionHtml() {
       ${paid ? "" : `<span class="small meta">${t("manageAny")}</span>`}</div>`}`;
 }
 function wireSub() {
-  document.querySelectorAll("[data-cycle]").forEach(el => el.onclick = () => {
-    annualPlans = el.dataset.cycle === "year"; showSubscription();
+  DeskPlans.wire(document.querySelector(".dmPlans"), year => {
+    annualPlans = year;
+    showSubscription();
+    return document.querySelector(".dmPlans");
   });
   if ($("subIn")) $("subIn").onclick = openSignIn;
   // the Payment Link learns WHO is paying: client_reference_id = the account's email in base64url

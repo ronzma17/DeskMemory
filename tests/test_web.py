@@ -271,6 +271,17 @@ def test_preview_states_change_only_what_the_page_sees(data):
     assert not api.me()["preview"]
 
 
+def test_subscription_assets_are_shared_and_available_offline(tmp_path):
+    from deskmemory import web
+    page = web.page_html(tmp_path)
+    site = web.PAGE.parents[2] / "site"
+    home = (site / "index.html").read_bytes()
+    for asset in ("plans.js", "plans.css"):
+        assert asset.encode() in home
+        assert (site / asset).read_bytes() in page
+        assert b"../../site/" + asset.encode() not in page
+
+
 def test_theme_is_saved_and_reaches_the_page_before_it_draws(tmp_path):
     from deskmemory import web
     from deskmemory.privacy import load_settings, save_settings

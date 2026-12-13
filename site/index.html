@@ -14,6 +14,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Inter:wght@400;500;600;700;800&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="plans.css">
 </head>
 <body class="home">
 <header><div class="wrap">
@@ -76,14 +77,7 @@
   </div>
 </section>
 
-<section id="pricing" class="band"><div class="wrap sec">
-  <h2 data-t="priceT"></h2>
-  <div class="grid prices">
-    <div class="price"><h3 data-t="free"></h3><p class="big">$0</p><ul id="freeList"></ul></div>
-    <div class="price pro"><h3>Pro</h3><p class="big">$8.99<span class="per" data-t="firstMonth"></span></p><p class="note" data-t="annualPro"></p><ul id="proList"></ul><p class="note" data-t="trial"></p></div>
-    <div class="price max"><h3>Max</h3><p class="big">$100<span class="per" data-t="perMonth"></span></p><p class="note" data-t="annualMax"></p><ul id="maxList"></ul><p class="note" data-t="credNote"></p></div>
-  </div>
-</div></section>
+<section id="pricing" class="band"><div class="wrap" id="planPicker"></div></section>
 
 <section id="download" class="wrap dl">
   <div>
@@ -109,6 +103,7 @@
 
 <script src="config.js"></script>
 <script src="lang.js"></script>
+<script src="plans.js"></script>
 <script>
 const T = {
   "en": {
@@ -156,40 +151,6 @@ const T = {
     "p3": "Safe mode helps mask sensitive text, such as card numbers and one-time codes, before saving the screen.",
     "p4h": "Pause or delete",
     "p4": "Pause from the tray. Remove saved records by time, app or site.",
-    "priceT": "Start free. Add AI when you need it.",
-    "free": "Free",
-    "firstMonth": " first month",
-    "annualPro": "Then $16.99/mo. Or $14.99/mo billed annually.",
-    "annualMax": "$89/mo billed annually.",
-    "perMonth": "/ month",
-    "freeList": [
-      "Unlimited recording and search",
-      "Timeline and screenshot gallery",
-      "Your day in numbers: where the time went",
-      "Your own to-do list",
-      "Encrypted backup to your own Google Drive"
-    ],
-    "proList": [
-      "Everything in Free",
-      "9,000 points each month for Ask and Chat",
-      "30 AI updates daily, separate from your points",
-      "Find a detail or compare several files in one chat",
-      "Auto picks a model for each question, or choose Sonnet 5.5 or Gemini 4 Carbon",
-      "Daily recaps and weekly drafts with a separate model picker",
-      "Weekly reports use Gemini 3.8 Flash in Auto",
-      "Spot to-dos and check off completed work"
-    ],
-    "maxList": [
-      "Everything in Pro",
-      "60,000 points each month, over 6× Pro",
-      "50 AI updates daily, separate from your points",
-      "Exclusive access to Claude Opus 5.5 for in-depth analysis",
-      "Auto favors Gemini 4 Carbon for everyday questions and complex comparisons",
-      "Auto uses Gemini 3.8 Flash for both daily recaps and weekly reports",
-      "Choose Opus for your daily and weekly writing too"
-    ],
-    "credNote": "Ran out mid-month? Pro and Max can buy extra points any time ($5 for 3,000).",
-    "trial": "New accounts get 1,000 points to try AI for up to 14 days. No card required. Try Claude Sonnet 5.5 in Ask or Chat. Point usage varies by model.",
     "endT": "Give your PC a memory.",
     "endP": "Start with free recording and search. Try AI for 14 days with a new account, no card needed.",
     "req": "Windows 10 (1809 or newer) or Windows 11, 64-bit.",
@@ -308,40 +269,6 @@ const T = {
     "p3": "安全模式可以在保存画面前，帮助遮挡银行卡号、验证码等敏感文字。",
     "p4h": "随时暂停或删除",
     "p4": "从托盘一键暂停，或按时间、应用和网站删除已有记录。",
-    "priceT": "搜索免费，按需选择 AI",
-    "free": "免费版",
-    "firstMonth": " 首月",
-    "annualPro": "之后 $16.99/月，或选年付，折合 $14.99/月。",
-    "annualMax": "年付折合 $89/月。",
-    "perMonth": "/ 月",
-    "freeList": [
-      "不限量录制和搜索",
-      "时间线和截图库",
-      "每天的时间统计：时间都花在哪了",
-      "自己的待办清单",
-      "加密备份到你自己的 Google Drive"
-    ],
-    "proList": [
-      "免费版全部功能",
-      "每月 9,000 点，问 AI 和聊天共享",
-      "每天 30 次 AI 整理，不占提问点数",
-      "从查找一条记录到对比多份资料",
-      "按问题智能选模型，也可手选 Sonnet 5.5 或 Gemini 4 Carbon",
-      "自动生成每日小结和周报，可单独选择整理模型",
-      "自动模式用 Gemini 3.8 Flash 写周报",
-      "自动提取待办，跟进完成情况"
-    ],
-    "maxList": [
-      "Pro 全部功能",
-      "每月 60,000 点，超过 Pro 的 6 倍",
-      "每天 50 次 AI 整理，不占提问点数",
-      "独享 Claude Opus 5.5，手选进行深度分析",
-      "智能提问优先使用 Gemini 4 Carbon，适合跨资料分析",
-      "自动模式下，每日小结也和周报一样使用 Gemini 3.8 Flash",
-      "也可让 Opus 撰写每日小结和周报"
-    ],
-    "credNote": "月中用完了？Pro 和 Max 随时可以加购点数（$5 买 3,000 点）。",
-    "trial": "新账号可领取 1,000 点，最长体验 14 天，无需绑卡。问 AI 和聊天可选 Claude Sonnet 5.5，点数消耗因模型而异。",
     "endT": "让电脑帮你记住。",
     "endP": "免费开始记录和搜索。新账号有 14 天体验期，包含 AI 体验点数，无需绑卡。",
     "req": "需要 Windows 10（1809 或更新）或 Windows 11，64 位。",
@@ -460,40 +387,6 @@ const T = {
     "p3": "安全模式可以在儲存畫面前，協助遮蔽信用卡號、驗證碼等敏感文字。",
     "p4h": "隨時暫停或刪除",
     "p4": "從系統匣一鍵暫停，或依時間、應用程式和網站刪除已有記錄。",
-    "priceT": "搜尋免費，按需選擇 AI",
-    "free": "免費版",
-    "firstMonth": " 首月",
-    "annualPro": "之後 $16.99/月，或選年付，折合 $14.99/月。",
-    "annualMax": "年付折合 $89/月。",
-    "perMonth": "/ 月",
-    "freeList": [
-      "不限量錄製和搜尋",
-      "時間軸和截圖庫",
-      "每天的時間統計：時間都花在哪了",
-      "自己的待辦清單",
-      "加密備份到你自己的 Google Drive"
-    ],
-    "proList": [
-      "免費版全部功能",
-      "每月 9,000 點，問 AI 和聊天共用",
-      "每天 30 次 AI 整理，不占提問點數",
-      "從查找一筆記錄到比較多份資料",
-      "依問題智慧選模型，也可手選 Sonnet 5.5 或 Gemini 4 Carbon",
-      "自動產生每日小結和週報，可單獨選擇整理模型",
-      "自動模式用 Gemini 3.8 Flash 寫週報",
-      "自動擷取待辦，追蹤完成情況"
-    ],
-    "maxList": [
-      "Pro 全部功能",
-      "每月 60,000 點，超過 Pro 的 6 倍",
-      "每天 50 次 AI 整理，不占提問點數",
-      "獨享 Claude Opus 5.5，手選進行深度分析",
-      "智慧提問優先使用 Gemini 4 Carbon，適合跨資料分析",
-      "自動模式下，每日小結也和週報一樣使用 Gemini 3.8 Flash",
-      "也可讓 Opus 撰寫每日小結和週報"
-    ],
-    "credNote": "月中用完了？Pro 和 Max 隨時可以加購點數（$5 買 3,000 點）。",
-    "trial": "新帳號可領取 1,000 點，最長體驗 14 天，無需綁卡。問 AI 和聊天可選 Claude Sonnet 5.5，點數消耗因模型而異。",
     "endT": "讓電腦幫你記住。",
     "endP": "免費開始記錄和搜尋。新帳號有 14 天體驗期，包含 AI 體驗點數，無需綁卡。",
     "req": "需要 Windows 10（1809 或更新）或 Windows 11，64 位元。",
@@ -744,6 +637,12 @@ el('tryIt').onclick = () => {
     if (n >= chars.length) { clearInterval(typing); typing = 1; setTimeout(finish, 250); }
   }, Math.max(22, Math.min(55, 900 / chars.length)));
 };
+let yearlyPricing = false;
+function renderPricing(lang) {
+  const picker = el("planPicker");
+  picker.innerHTML = DeskPlans.html(lang, yearlyPricing);
+  DeskPlans.wire(picker, year => { yearlyPricing = year; renderPricing(lang); return picker; });
+}
 DM.start(T, (strings, lang) => {
   t = strings;
   if (el('tryIt').dataset.again) requestAnimationFrame(() => { el('tryIt').querySelector('span').textContent = t.tryAgain; el('tryIn').querySelector('span').textContent = t.tryInAgain; });
@@ -758,7 +657,7 @@ DM.start(T, (strings, lang) => {
   rotate(EVERY);
   el('steps').innerHTML = t.steps.map(s =>
     `<div class="step"><p class="n">${s.n}</p><h3>${esc(s.h)}</h3><p>${esc(s.p)}</p></div>`).join('');
-  for (const id of ['freeList','proList','maxList']) el(id).innerHTML = t[id].map(item => `<li>${esc(item)}</li>`).join('');
+  renderPricing(lang);
   el('store').innerHTML = C.storeId
     ? `<a class="store" href="https://apps.microsoft.com/detail/${encodeURIComponent(C.storeId)}?mode=direct" rel="noopener">
          <img src="https://get.microsoft.com/images/${BADGE[lang]}%20dark.svg" alt="${esc(t.storeAlt)}"></a>`
