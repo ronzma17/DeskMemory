@@ -1958,57 +1958,67 @@
   @keyframes pinch { 0% { transform: none } 25% { transform: scale(.86, 1.1) } 55% { transform: scale(1.06, .95) } 78% { transform: scale(.98, 1.02) } 100% { transform: none } }
   .pet .heart { position: absolute; top: 10px; pointer-events: none; animation: heart 1.1s ease-out forwards; }
   @keyframes heart { 0% { opacity: 0; transform: translateY(0) scale(.6) } 15% { opacity: 1 } 100% { opacity: 0; transform: translate(var(--dx), -56px) scale(1.15) } }
-  /* 12-09: the combo is an arcade counter. Fat italic letters with an outline, colours that heat
-     up (yellow -> orange -> red -> rainbow), and each click it lands a different way (see petIt) */
-  .pet .combo { position: absolute; right: -14px; top: -26px; pointer-events: none; white-space: nowrap;
-                font: italic 900 var(--cs, 22px)/1 Impact, "Arial Black", "Segoe UI Black", sans-serif; letter-spacing: .5px;
-                color: var(--c1, #FFD84A); -webkit-text-stroke: 2px #2A1530; paint-order: stroke fill;
-                text-shadow: 3px 3px 0 #2A1530; transform-origin: 30% 80%; }
+  /* Click feedback is local to the pet. Its decoration never changes the hit box. */
+  .pet :is(.combo,.shout,.fx,.orbit,.tear,.bubble) { position: absolute; pointer-events: none; }
+  .pet .combo, .pet .shout {
+    left: 50%; translate: -50% 0; white-space: nowrap; z-index: 3; color: #fff4cf;
+    font-weight: 900; display: flex; align-items: center; justify-content: center;
+  }
+  .pet .combo { bottom: calc(100% - 6px); background: #31203f; gap: 7px; padding: 7px 10px 8px;
+    border: 2px solid var(--hot); outline: 3px solid #251831; box-shadow: 0 6px #251831, inset 0 3px #59476a;
+    font-size: 13px; line-height: 16px; }
   .pet .combo:empty { display: none; }
-  .pet .combo small { font-size: .55em; margin-left: 1px; }
-  .pet .combo.t2 { --c1: #FF9A2E; } .pet .combo.t3 { --c1: #FF4D3D; }
-  .pet .combo.t4 { --c1: #FF5FA2; animation: rainbow .6s linear infinite; }
-  @keyframes rainbow { to { filter: hue-rotate(360deg); } }
-  .pet .combo.big { animation: shakeX .3s steps(2) infinite; }
-  .pet .combo.t4.big { animation: shakeX .3s steps(2) infinite, rainbow .6s linear infinite; }
-  .pet .fx { position: absolute; pointer-events: none; left: 50%; top: 40%; }
-  .pet .shout { position: absolute; left: 50%; top: -48px; pointer-events: none; white-space: nowrap;
-                font: italic 900 26px/1 Impact, "Arial Black", sans-serif; color: #fff; -webkit-text-stroke: 2px #2A1530;
-                paint-order: stroke fill; text-shadow: 3px 3px 0 #C42B1C; }
-  @keyframes shakeX { 50% { translate: 2px 0; rotate: 3deg; } }
-  /* dizzy: stars go round, it wobbles, until you stop */
-  .pet[data-mode="dizzy"] .x-stars { display: inline; transform-origin: 8px -1px; animation: orbit 1s linear infinite; }
-  @keyframes orbit { to { transform: rotate(360deg) } }
-  .pet[data-mode="dizzy"] .pb { animation: wobble .7s ease-in-out infinite; }
-  @keyframes wobble { 25% { transform: rotate(-9deg) } 75% { transform: rotate(9deg) } }
-  .pet[data-mode="shake"] .pb { animation: shake .9s ease-out; }
-  @keyframes shake { 10%, 50% { transform: rotate(-14deg) } 30%, 70% { transform: rotate(14deg) } 90% { transform: rotate(-4deg) } }
-  /* 100 pets: it surrenders (12-09: a little scene, see petGiveUp). The flag goes up with a
-     snap, the cloth waves (3 frames, in turn), tears spray out both sides, a sweat drop, a bubble */
-  .pet[data-mode="flag"] :is(.x-pole, .x-cloth1, .x-cloth2, .x-cloth3, .x-drip),
-  .pet[data-mode="drop"] :is(.x-pole, .x-cloth2) { display: inline; }
-  .pet[data-mode="flag"] :is(.x-pole, .x-cloth1, .x-cloth2, .x-cloth3) { transform-origin: -3px 11px; animation: raise .35s cubic-bezier(.2,1.6,.5,1) both; }
-  @keyframes raise { from { transform: translateY(10px) rotate(-30deg); opacity: 0 } }
-  .pet[data-mode="flag"] .x-cloth1 > *, .pet[data-mode="flag"] .x-cloth2 > *, .pet[data-mode="flag"] .x-cloth3 > * { animation: flagwave .54s steps(1) infinite; }
-  .pet[data-mode="flag"] .x-cloth2 > * { animation-delay: -.18s; } .pet[data-mode="flag"] .x-cloth3 > * { animation-delay: -.36s; }
-  @keyframes flagwave { 0% { opacity: 1 } 33.3%, 100% { opacity: 0 } }
-  .pet[data-mode="flag"] .x-drip { animation: drip 1.4s ease-in infinite; }
+  .pet .combo svg { width: auto; flex: none; shape-rendering: crispEdges; }
+  .pet .combo .digits { color: var(--hot); filter: drop-shadow(0 2px #862e56); }
+  .pet .combo.full { bottom: calc(100% + 26px); left: calc(50% + 9px); border-color: #ffe58b; background: #482043; }
+  .pet .shout {
+    bottom: calc(100% + 52px); font-size: 16px; letter-spacing: 1px; color: #281837; padding: 3px 12px;
+    background: var(--hot); outline: 3px solid #281837; box-shadow: 0 6px #281837, inset 0 3px #ffffff82;
+  }
+  .pet .shout::before, .pet .shout::after {
+    content:""; width: 13px; height: 17px; position: absolute; background: var(--hot); top: 7px;
+    clip-path: polygon(0 0,100% 0, 100% 100%, 0 100%, 45% 50%);
+  }
+  .pet .shout::before { right: calc(100% + 5px); }
+  .pet .shout::after { left: calc(100% + 5px); scale: -1 1; }
+  .pet .fx { left: 50%; bottom: 38%; white-space: nowrap; }
+  .pet .fx svg, .pet .orbit svg, .pet .tear svg { width: auto; shape-rendering: crispEdges; }
+  .pet .orbit { left: 50%; top: 19%; width: 0; height: 0; }
+  .pet .orbit svg { position: absolute; translate: -50% -50%; animation: petOrbit 1.5s steps(5,end) infinite; }
+  .pet .orbit svg:nth-child(2) { animation-delay: -.5s; }
+  .pet .orbit svg:nth-child(3) { animation-delay: -1s; }
+  @keyframes petOrbit {
+    0%,100% { transform: translate(-39px,1px) scale(.9); }
+    25% { transform: translate(0,-9px) scale(.65); }
+    50% { transform: translate(39px,1px) scale(.9); }
+    75% { transform: translate(0,10px) scale(1.14); }
+  }
+  .pet[data-mode="dizzy"] .pb { animation: wobble .84s steps(10,end) infinite; }
+  @keyframes wobble { 25% { transform: rotate(-7deg) } 75% { transform: rotate(7deg) } }
+  .pet[data-mode="shake"] .pb { animation: shake .9s steps(12,end); }
+  @keyframes shake { 10%,50% { transform: rotate(-12deg) } 30%,70% { transform: rotate(11deg) } 90% { transform: rotate(-3deg) } }
+  body.wide .pet :is(.orbit,.shout) { display: none; }
+  body.wide .pet .fx { zoom: .5; }
+  .pet:is([data-mode="flag"], [data-mode="drop"]) .bubble { left: 85%; }
+  .pet[data-mode="flag"] .x-drip { display: inline; animation: drip 1.4s ease-in infinite; }
   @keyframes drip { 0% { transform: translateY(-2px); opacity: 0 } 20% { opacity: 1 } 100% { transform: translateY(3px); opacity: 0 } }
-  .pet[data-mode="drop"] :is(.x-pole, .x-cloth2) { transform-origin: -3px 11px; animation: fall .55s ease-in forwards; }
-  @keyframes fall { to { transform: rotate(-95deg) translateY(4px); opacity: 0 } }
   .pet[data-mode="drop"] .x-eHappy, .pet[data-mode="drop"] .pb { animation: none; }
-  .pet .tear { position: absolute; width: 5px; height: 7px; background: #5ab8f0; border-radius: 50% 50% 60% 60%;
-               box-shadow: inset -1px -1px 0 #378add; pointer-events: none; }
-  .pet .bubble { position: absolute; left: 70px; top: -34px; pointer-events: none; white-space: nowrap;
-                 font: 700 13px/1.2 system-ui, sans-serif; color: var(--ink); background: var(--panel);
-                 border: 2px solid var(--edge); border-radius: 8px; padding: 6px 9px; box-shadow: 3px 3px 0 var(--hard); }
-  .pet .bubble::after { content: ""; position: absolute; left: 10px; bottom: -8px; width: 8px; height: 8px; background: var(--panel);
-                        border-right: 2px solid var(--edge); border-bottom: 2px solid var(--edge); transform: rotate(45deg); }
-  @keyframes tears { from { transform: translateY(0); opacity: 1 } to { transform: translateY(4px); opacity: 0 } }
-  .pet[data-mode="flag"] .pb { animation: sob .5s steps(1) infinite; }
-  @keyframes sob { 50% { transform: translateY(1px) scale(1.02, .98) } }
-  .pet[data-mode="tidy"] .x-sparkle { display: inline; animation: blink2 .3s steps(1) 3; }
-  .pet[data-mode="tidy"] .pb { animation: jump .8s ease-out 1; }
+  .pet .bubble, .pet .quip {
+    --paper: #fff8e6; color: #321c37; background: var(--paper); white-space: nowrap;
+    font: 800 14px/1.4 ui-monospace, monospace; outline: 2px solid #321c37;
+    box-shadow: 0 5px #321c37, inset 0 -3px #edc9ac; padding: 7px 10px 9px;
+  }
+  .pet .bubble { left: 72%; bottom: 86%; z-index: 2; transform-origin: 12px bottom; }
+  .pet .bubble::after { content: ""; position: absolute; left: 8px; bottom: -10px; width: 4px; height: 4px;
+    background: #321c37; box-shadow: 0 -4px #321c37,0 -8px #321c37,4px -4px #321c37,4px -8px var(--paper),8px -8px #321c37; }
+  .pet .quip { padding: 3px 6px 5px; font-size: 12px; }
+  .pet .bubble i { color: #d04567; font-style: normal; margin-left: 6px; }
+  .pet[data-mode="flag"] .pb { animation: sob .65s steps(8,end) infinite; }
+  @keyframes sob { 33% { transform: translateY(.45px) scale(1.025,.975) } 70% { transform: translateY(-.2px) } }
+  .pet[data-mode="tidy"] .pb { animation: jump .8s steps(10,end) 1; }
+  @media (prefers-reduced-motion: reduce) {
+    .pet:is([data-mode="dizzy"], [data-mode="shake"], [data-mode="flag"], [data-mode="drop"], [data-mode="tidy"]) :is(.pb,[class^="x-"]) { animation: none; }
+  }
   .pet.land .pb { animation: squish .35s ease-out; }
   /* safe mode on: sunglasses come down, then the shield goes up hard (the screen shakes) */
   .pet[data-mode="safe"] :is(.x-shades, .x-shield, .x-flash) { display: inline; }
@@ -2111,27 +2121,17 @@
   #hoopBall.behind { z-index: 2; }
   #hoopBall svg { display: block; overflow: visible; }
   #hoopBall [class^="x-"] { display: none; } #hoopBall .x-eOpen { display: inline; }
-  #confetti { position: fixed; inset: 0; z-index: 97; pointer-events: none; }
-  #cannons .cannon { position: fixed; bottom: 6px; z-index: 98; pointer-events: none; }
-  #cannons .l { left: 6px; transform: rotate(-30deg); } #cannons .r { right: 6px; transform: scaleX(-1) rotate(-30deg); }
-  #cannons .boom .barrel { animation: recoil .45s ease-out; } #cannons .cannon { animation: gunIn .3s ease-out; }
-  @keyframes recoil { 15% { transform: translate(-4px, 2px) } 100% { transform: none } }
-  @keyframes gunIn { from { opacity: 0; translate: 0 40px } }
-  #luckBig { position: fixed; left: 50%; top: 42%; z-index: 99; pointer-events: none; white-space: nowrap; transform: translate(-50%, -50%);
-             font-size: clamp(38px, 7vw, 84px); font-weight: 900; letter-spacing: .01em; color: #FFD75E;
-             -webkit-text-stroke: 3px #3a2410; paint-order: stroke fill; text-shadow: 0 6px 0 #8a5a12, 0 0 40px rgba(255, 215, 94, .6);
-             animation: slamIn .5s cubic-bezier(.2, 1.4, .4, 1) both; transition: opacity .45s, transform .45s; }
-  #luckBig.gone { opacity: 0; transform: translate(-50%, -60%) scale(.9); }
-  @keyframes slamIn { 0% { opacity: 0; transform: translate(-50%, -50%) scale(2.8) rotate(-6deg) } 55% { opacity: 1; transform: translate(-50%, -50%) scale(.9) rotate(1deg) }
-                      75% { transform: translate(-50%, -50%) scale(1.04) } 100% { transform: translate(-50%, -50%) scale(1) } }
+  html:has(#luckScene) { translate: var(--luck-jolt, none); }
+  #luckScene { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 99; pointer-events: none; image-rendering: pixelated; }
   header .brand { position: relative; }
-  #luckStamp { position: absolute; left: 4px; top: calc(50% + 9px); font-size: 10.5px; font-weight: 800; letter-spacing: .06em; white-space: nowrap;
-               color: #B8860B; border: 2px solid #C99A1E; border-radius: 4px; padding: 0 6px; line-height: 16px; transform: rotate(-7deg);
-               background: rgba(255, 228, 140, .28); box-shadow: inset 0 0 0 1px rgba(201, 154, 30, .35); pointer-events: none; }
-  #luckStamp.slam { animation: stamp .55s cubic-bezier(.3, 1.3, .5, 1) both; }
-  @keyframes stamp { 0% { opacity: 0; transform: scale(3.2) rotate(-22deg); filter: blur(2px) } 45% { opacity: 1; transform: scale(.88) rotate(-6deg); filter: none }
-                     70% { transform: scale(1.06) rotate(-8deg) } 100% { transform: rotate(-7deg) } }
-
+  #luckStamp {
+    position: absolute; left: 0; top: calc(50% + 9px); transform: rotate(-4deg);
+    display: flex; gap: 4px; align-items: center; justify-content: center; pointer-events: none;
+    width: 101px; height: 17px; border: 2px solid #a43a26; color: #922b1c; background: #ffedbd;
+    box-shadow: inset 0 0 0 1px #ffedbd, inset 0 0 0 2px #da834d;
+    font: 900 10px/1 Arial, sans-serif; white-space: nowrap; letter-spacing: .02em;
+  }
+  #luckStamp svg { shape-rendering: crispEdges; }
   /* the football pitch and the bowling lane are drawn in the page (one SVG), people and pins on top */
   #court .field, #court .goal { position: absolute; left: 0; top: 0; z-index: 1; }
   #court .goal { z-index: 3; }
@@ -2151,18 +2151,36 @@
   #hoopBall.round.spin .disc { animation: ballSpin var(--spin, .09s) linear infinite; filter: blur(.7px); }
   @keyframes ballSpin { to { transform: rotate(360deg) } }
 
-  /* darts, archery, paper toss (12-08) */
-  #court .score { position: absolute; left: 50%; top: 13%; transform: translateX(-50%) scale(.6); opacity: 0; z-index: 9000; white-space: nowrap;
-                  font-size: 30px; font-weight: 900; color: #fff; -webkit-text-stroke: 2px #1e1530; paint-order: stroke fill; transition: opacity .2s, transform .25s cubic-bezier(.3, 1.5, .5, 1); }
-  #court .score.show { opacity: 1; transform: translateX(-50%) scale(1); }
-  #court .score.gold { color: #FFD75E; font-size: 38px; }
-  #court.archery .score { transform: scale(.6); } #court.archery .score.show { transform: none; }
-  #court .aimtext { position: absolute; z-index: 9000; font: 800 15px/1 ui-monospace, monospace; color: #fff; text-shadow: 0 1px 0 #000; }
+  /* Shared arcade readouts, always outside the playfield's depth ordering. */
+  #court .readout {
+    --accent: #87f5d0;
+    position: absolute; z-index: 9000; display: flex; align-items: center; justify-content: center;
+    gap: 10px; padding: 9px 12px; background: #29203f; color: #fff7d9;
+    border: 2px solid var(--accent); outline: 3px solid #21162f;
+    box-shadow: 0 6px #21162f, inset 0 -4px #19132d, inset 0 3px #514068;
+    white-space: nowrap; font: 900 21px/1.2 ui-monospace, monospace;
+  }
+  #court .readout svg { display: block; flex: none; }
+  #court .aimtext { top: 9%; left: 5%; flex-direction: column; gap: 7px; padding: 11px 12px; }
+  #court .aimline { display: flex; align-items: center; gap: 8px; }
+  #court .aimline span { display: flex; width: 60px; justify-content: end; }
+  #court .aimline span:first-of-type { padding-right: 10px; border-right: 2px solid #6f5b87; }
+  #court .powerTrack { width: 100%; height: 8px; background: #554465; outline: 2px solid #161023; position: relative; }
+  #court .powerTrack i { display: block; height: 100%; background: linear-gradient(90deg,#65e7d3 0 55%,#ffcd60 55% 85%,#ff788e 85%); }
+  #court .powerTrack::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg,transparent 0 calc(5% - 2px),#21162f calc(5% - 2px) 5%); }
+  #court .score { max-width: calc(100% - 48px); transform: translate(-50%,-50%); color: var(--accent); }
+  #court .score:empty { display: none; }
+  #court .score b { overflow: hidden; text-overflow: ellipsis; }
+  #court .wind { padding: 6px 9px; gap: 6px; transform: translate(-50%,-100%); }
   #court .bow { position: absolute; left: 0; top: 0; z-index: 8000; pointer-events: none; }
   #court .arrow { position: absolute; left: 0; top: 0; z-index: 8500; }
   #court.archery #hoopBall { z-index: 7999; }
-  #court .blades { animation: fanSpin .2s linear infinite; }
+  #court .blades { animation: fanSpin 1s steps(19,end) infinite; }
   @keyframes fanSpin { to { transform: rotate(360deg) } }
+  #court .pin svg { filter: drop-shadow(0 3px #34204499) drop-shadow(2px 0 #482853); }
+  #court.soccer .actor::before { content: ""; position: absolute; bottom: -6px; left: 8%; width: 84%; height: 15px; background: #11274966; border-radius: 50%; }
+  #court .field .post { stroke: #32243e; stroke-width: 2; }
+  @media (prefers-reduced-motion: reduce) { #court .blades { animation: none; } }
 
   /* 12-11: hover feedback on every button & clickable control so the user always knows it can be clicked */
   button { cursor: pointer; }
@@ -2276,9 +2294,9 @@
   #court svg { shape-rendering: crispEdges; }
   @media (prefers-reduced-motion: no-preference) {
     .jobcard, .bell.ring svg, .menu.on, .modal.on .card, .gfbox, .sortb.bump b, .bumpn, .auth-card, .tgtrack.pop,
-    .nb-brain svg, .pet .x-stars, .pet .x-drip, .pet .x-tears, .pet .x-shield, .pet .x-shades, .pet .x-pole,
+    .nb-brain svg, .pet .x-stars, .pet .x-drip, .pet .x-tears, .pet .x-shield, .pet .x-shades,
     .pet .x-flash, .pet .x-sparkle, .pet .x-thumb, .pet .heart { animation-timing-function: steps(5,end); }
-    #court .net.swish, #court .blades, #court .disc, .jobcard.out, .pgxbar.pinch, .pgxball.pinch { animation-timing-function: steps(6,end); }
+    #court .net.swish, #court .disc, .jobcard.out, .pgxbar.pinch, .pgxball.pinch { animation-timing-function: steps(6,end); }
   }
 </style>
 <script>
@@ -2463,7 +2481,9 @@ const I18N = {
     others: "{0} small things, {1} in total", todo: "To do",
     weekTitle: "This week at a glance", weekOf: "Week of {0} · {1} in total", prevWeek: "‹ Last week", nextWeek: "Next week ›",
     weekHint: "Click a block to see that screen. Grey blocks are minor activities.", noWeek: "Nothing recorded this week yet.",
-    draft: "Weekly report draft", writingWeek: "Writing this week's summary…", more: "+{0} more", writeWeek: "Write report", rewriteWeek: "Rewrite", copy: "Copy", done: "Done this week", next: "Next week", loadingPage: "Loading", lastTime: "Last time, you did this", earlyNote: "Today has just started, so your last working day is shown.", rateT: "How is DeskMemory doing?", rateSub: "Your rating helps us improve. We won't ask often.", ratePh: "Anything we should do better? (optional)", rateNever: "Don't ask again", rateLater: "Not now", rateThanks: "Thank you!", draftNothing: "Nothing recorded this week yet.", draftNeedsAI: "Sign in and DeskMemory can write this draft for you.", draftFailed: "The draft couldn't be generated. Please try again later.", draftReady: "Ready to write this week's report.", draftFew: "Little activity recorded this week.", signinT: "Signing in", safeOnBadge: "Safe mode is on", luckBig: "King of Luck · Today", luckStamp: "KING OF LUCK", dartBull: "Bullseye!", dartMiss: "Miss", dartDouble: "Double", dartTriple: "Triple", archBull: "10 · Dead centre!", general: "General", signOutNote: "Your memory stays on this computer. AI needs you signed in.", petLabel: "Pet the brain", combo: "×{0}", welSkip: "Skip", welHi: "Hi! I’m your second brain. From now on, I’ll remember what’s on your screen.", welEmpty: "I’m still empty right now. As you use your computer, these pages fill up: what you did today, your week, your screenshots.", welNext: "Next", welSearch: "type any word you’ve seen, like an order number or a name, and find the exact screen. Instant, no internet needed.", welAsk: "ask in plain words, like “what was I working on yesterday afternoon?”, and the AI answers from your memory.", welGo: "Got it", replayWel: "Play the welcome again", winMin: "Minimize", winMax: "Maximize", winRestore: "Restore", winClose: "Close (DeskMemory keeps recording)", followUp: "Ask a follow-up…", chats: "Chats", noChats: "Your conversations show up here.", readAloud: "Read aloud", gallery: "Gallery", nShots: "{0} screenshots", allDay: "All day", allApps: "All apps", noShotsDay: "No pictures from this day.", fit: "Fit", zoomHint: "Scroll or click to zoom in, right-click to zoom out, drag to move", open: "Open full size", otherThings: "Other things", bits: "Bits and pieces", skipLogin: "Use without an account", offline: "Can't connect to DeskMemory. Check your internet connection and try again.", tryLater: "The service is temporarily unavailable. Please try again later.", loadFail: "The page failed to load.", retry: "Try again", problemsT: "Problems (admin)", problemsNote: "Only admins see this window. Users never see these: the app carries on.", noProblems: "No problems so far.", welcome: "Welcome back", welcomeSub: "Sign in to use AI questions.", google: "Continue with Google", orEmail: "or with your email", emailL: "Email", passwordL: "Password", signInBtn: "Sign in", forgot: "Forgot password?", newHere: "New here?", createAcct: "Create an account", haveAcct: "Already have an account?", signupTitle: "Create your account", signupSub: "We'll send a 6-digit code to verify your email.", forgotTitle: "Reset your password", forgotSub: "We'll email you a 6-digit code.", sendCode: "Send code", codeSent: "We sent a code to {0}. It works for 10 minutes.", codeL: "Code from the email", newPw: "New password", pwRule: "At least 8 characters", totpL: "Code from your authenticator app", setPw: "Set password and sign in", back: "Back", googleNote: "Google shares only your email address with us.", secT: "Account and security", pwT: "Password", pwNone: "You sign in with Google. Add a password to also sign in with your email.", addPw: "Add password", curPw: "Current password", changePw: "Change password", pwChanged: "Password changed. Your other computers are signed out.", twoT: "Two-step sign-in (optional)", twoNote: "Also asks for a 6-digit code from an authenticator app when you sign in.", twoOn: "On · {0} backup codes left", twoSetup: "Turn on", twoScan: "1. Scan this with your authenticator app, or type in the key below it.", twoType: "2. Type the 6-digit code the app shows.", twoBackup: "Save these backup codes. Each works once if you lose your phone. Shown only once.", twoOff: "Turn off", copyCodes: "Copy codes",
+    draft: "Weekly report draft", writingWeek: "Writing this week's summary…", more: "+{0} more", writeWeek: "Write report", rewriteWeek: "Rewrite", copy: "Copy", done: "Done this week", next: "Next week", loadingPage: "Loading", lastTime: "Last time, you did this", earlyNote: "Today has just started, so your last working day is shown.", rateT: "How is DeskMemory doing?", rateSub: "Your rating helps us improve. We won't ask often.", ratePh: "Anything we should do better? (optional)", rateNever: "Don't ask again", rateLater: "Not now", rateThanks: "Thank you!", draftNothing: "Nothing recorded this week yet.", draftNeedsAI: "Sign in and DeskMemory can write this draft for you.", draftFailed: "The draft couldn't be generated. Please try again later.", draftReady: "Ready to write this week's report.", draftFew: "Little activity recorded this week.", signinT: "Signing in", safeOnBadge: "Safe mode is on", luckBig: "King of Luck · Today", luckStamp: "KING OF LUCK", dartBull: "Bullseye!", dartMiss: "Miss",
+    gameSwish: "SWISH!", gameGoal: "GOAL!", gameBlock: "BLOCK", gameSave: "SAVE!", gameIn: "IN!", gameRim: "RIM", gameStrike: "STRIKE!", gameGutter: "GUTTER",
+    dartDouble: "Double", dartTriple: "Triple", archBull: "10 · Dead centre!", general: "General", signOutNote: "Your memory stays on this computer. AI needs you signed in.", petLabel: "Pet the brain", combo: "×{0}", welSkip: "Skip", welHi: "Hi! I’m your second brain. From now on, I’ll remember what’s on your screen.", welEmpty: "I’m still empty right now. As you use your computer, these pages fill up: what you did today, your week, your screenshots.", welNext: "Next", welSearch: "type any word you’ve seen, like an order number or a name, and find the exact screen. Instant, no internet needed.", welAsk: "ask in plain words, like “what was I working on yesterday afternoon?”, and the AI answers from your memory.", welGo: "Got it", replayWel: "Play the welcome again", winMin: "Minimize", winMax: "Maximize", winRestore: "Restore", winClose: "Close (DeskMemory keeps recording)", followUp: "Ask a follow-up…", chats: "Chats", noChats: "Your conversations show up here.", readAloud: "Read aloud", gallery: "Gallery", nShots: "{0} screenshots", allDay: "All day", allApps: "All apps", noShotsDay: "No pictures from this day.", fit: "Fit", zoomHint: "Scroll or click to zoom in, right-click to zoom out, drag to move", open: "Open full size", otherThings: "Other things", bits: "Bits and pieces", skipLogin: "Use without an account", offline: "Can't connect to DeskMemory. Check your internet connection and try again.", tryLater: "The service is temporarily unavailable. Please try again later.", loadFail: "The page failed to load.", retry: "Try again", problemsT: "Problems (admin)", problemsNote: "Only admins see this window. Users never see these: the app carries on.", noProblems: "No problems so far.", welcome: "Welcome back", welcomeSub: "Sign in to use AI questions.", google: "Continue with Google", orEmail: "or with your email", emailL: "Email", passwordL: "Password", signInBtn: "Sign in", forgot: "Forgot password?", newHere: "New here?", createAcct: "Create an account", haveAcct: "Already have an account?", signupTitle: "Create your account", signupSub: "We'll send a 6-digit code to verify your email.", forgotTitle: "Reset your password", forgotSub: "We'll email you a 6-digit code.", sendCode: "Send code", codeSent: "We sent a code to {0}. It works for 10 minutes.", codeL: "Code from the email", newPw: "New password", pwRule: "At least 8 characters", totpL: "Code from your authenticator app", setPw: "Set password and sign in", back: "Back", googleNote: "Google shares only your email address with us.", secT: "Account and security", pwT: "Password", pwNone: "You sign in with Google. Add a password to also sign in with your email.", addPw: "Add password", curPw: "Current password", changePw: "Change password", pwChanged: "Password changed. Your other computers are signed out.", twoT: "Two-step sign-in (optional)", twoNote: "Also asks for a 6-digit code from an authenticator app when you sign in.", twoOn: "On · {0} backup codes left", twoSetup: "Turn on", twoScan: "1. Scan this with your authenticator app, or type in the key below it.", twoType: "2. Type the 6-digit code the app shows.", twoBackup: "Save these backup codes. Each works once if you lose your phone. Shown only once.", twoOff: "Turn off", copyCodes: "Copy codes",
     recT: "Recording", recNow: "Recording · {0} kept since it started", recPaused: "Paused", recOff: "This window wasn't opened from the tray, so recording can't be controlled here.", pauseRec: "Pause recording", resumeRec: "Resume recording", safeT: "Safe mode", safeNote: "Skips private windows and password managers, and hides card numbers and codes.", safeGood: "Card numbers, passwords, keys and one-time codes are masked before saving.", safeBad: "Masked information can't be looked up later.", autoT: "Start with Windows (recommended)", backupT: "Backup", backupNow: "Back up now", backingUp: "Backing up…", backedUp: "Backed up to {0}", noBackupPlace: "No backup location set: sign in to turn on Drive backup, or choose a backup folder.", recovT: "Recovery code", recovOk: "Set up. Your data can be opened on a new computer.", recovNo: "Not set up: your data can't be opened on a new computer.", recovGo: "Set up recovery code", troubleT: "Troubleshooting", openFolder: "Open data folder", openLog: "Open log",
     editedByYou: "Edited by you. It won't be rewritten on its own.", replaceEdits: "Replace your edits?", editHint: "Edit the draft directly if anything is wrong. Clear it to restore the AI version.",
     soonTitle: "Pro is coming soon", soonBody: "Your second brain, with no limits.", soon1: "Unlimited questions", soon2: "The most capable AI models", soon3: "Answers that search months of your work", soon4: "Starts with a 3-day free trial", soonFree: "The free plan stays free: recording, search, daily diary, weekly report and a few AI questions a day.", yourPlan: "Your plan",
@@ -2550,7 +2570,9 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     others: "还有 {0} 件小事，一共 {1}", todo: "待办",
     weekTitle: "本周时间分布", weekOf: "{0} 这一周 · 共 {1}", prevWeek: "‹ 上周", nextWeek: "下周 ›",
     weekHint: "点击色块查看当时的屏幕，灰色为零碎事项。", noWeek: "这周还没有记录。",
-    draft: "周报草稿", writingWeek: "正在生成本周总结…", more: "其他 {0} 件", writeWeek: "写周报", rewriteWeek: "重写", copy: "复制", done: "本周完成", next: "下周计划", loadingPage: "正在加载", lastTime: "上次你做了这些", earlyNote: "今天刚开始，先显示上一个工作日的内容。", rateT: "DeskMemory 用得怎么样？", rateSub: "你的评分对我们很重要，我们不会频繁询问。", ratePh: "有什么想让我们改进的？（可选）", rateNever: "不再询问", rateLater: "以后再说", rateThanks: "谢谢你！", draftNothing: "本周暂无记录。", draftNeedsAI: "登录后，DeskMemory 可为你生成此草稿。", draftFailed: "草稿生成失败，请稍后重试。", draftReady: "可以生成本周周报了。", draftFew: "本周记录较少。", signinT: "登录方式", safeOnBadge: "安全模式已打开", luckBig: "运气之王 of Today", luckStamp: "运气之王", dartBull: "正中靶心！", dartMiss: "没中", dartDouble: "双倍", dartTriple: "三倍", archBull: "10 · 正中靶心！", general: "通用", signOutNote: "记忆仍保留在本机，使用 AI 需要登录。", petLabel: "摸摸小脑子", combo: "×{0}", welSkip: "跳过", welHi: "嗨，我是你的第二个大脑。从现在起，我会帮你记住屏幕上的东西。", welEmpty: "我现在还是空的。你使用电脑时，我会逐渐记录今天、本周和截图。", welNext: "下一步", welSearch: "输入任何看过的词，比如单号、人名，马上找到那一屏。不用联网。", welAsk: "用大白话问，比如“我昨天下午在忙什么？”，AI 会翻你的记忆来回答。", welGo: "知道了", replayWel: "再看一遍欢迎动画", winMin: "最小化", winMax: "最大化", winRestore: "还原", winClose: "关闭（DeskMemory 会继续在后台记录）", followUp: "继续追问…", chats: "对话", noChats: "你和 AI 的对话会出现在这里。", readAloud: "朗读", gallery: "截图库", nShots: "{0} 张截图", allDay: "全天", allApps: "全部程序", noShotsDay: "这一天没有截图。", fit: "适应窗口", zoomHint: "滚轮或单击放大，右键缩小，按住拖动", open: "打开大图", otherThings: "其他事情", bits: "零碎的小事", skipLogin: "先不登录，直接使用", offline: "无法连接 DeskMemory 服务，请检查网络后重试。", tryLater: "服务暂时出现问题，请稍后重试。", loadFail: "页面加载失败。", retry: "再试一次", problemsT: "问题（管理员）", problemsNote: "只有管理员能看到这个窗口。普通用户永远看不到这些，app 会照常运行。", noProblems: "目前没有问题。", welcome: "欢迎回来", welcomeSub: "登录后即可使用 AI 问答。", google: "用 Google 继续", orEmail: "或者用邮箱", emailL: "邮箱", passwordL: "密码", signInBtn: "登录", forgot: "忘记密码？", newHere: "第一次用？", createAcct: "创建账号", haveAcct: "已经有账号了？", signupTitle: "创建你的账号", signupSub: "我们将向你的邮箱发送 6 位验证码，用于确认邮箱。", forgotTitle: "重设密码", forgotSub: "我们将向你的邮箱发送 6 位验证码。", sendCode: "发送验证码", codeSent: "验证码已发到 {0}，10 分钟内有效。", codeL: "邮件里的验证码", newPw: "新密码", pwRule: "至少 8 个字符", totpL: "验证器 App 里的验证码", setPw: "设置密码并登录", back: "返回", googleNote: "Google 只会告诉我们你的邮箱地址。", secT: "账号与安全", pwT: "密码", pwNone: "你当前使用 Google 登录。添加密码后，也可以使用邮箱登录。", addPw: "添加密码", curPw: "当前密码", changePw: "修改密码", pwChanged: "密码已修改，其他电脑上的登录已退出。", twoT: "两步登录（可选）", twoNote: "登录时还需输入验证器 App 的 6 位验证码。", twoOn: "已开启 · 还剩 {0} 个备用码", twoSetup: "开启", twoScan: "1. 用验证器 App 扫这个二维码，或者手动输入下面的密钥。", twoType: "2. 输入 App 里显示的 6 位数字。", twoBackup: "请保存这些备用码。手机丢失时每个可用一次，仅显示一次。", twoOff: "关闭", copyCodes: "复制备用码",
+    draft: "周报草稿", writingWeek: "正在生成本周总结…", more: "其他 {0} 件", writeWeek: "写周报", rewriteWeek: "重写", copy: "复制", done: "本周完成", next: "下周计划", loadingPage: "正在加载", lastTime: "上次你做了这些", earlyNote: "今天刚开始，先显示上一个工作日的内容。", rateT: "DeskMemory 用得怎么样？", rateSub: "你的评分对我们很重要，我们不会频繁询问。", ratePh: "有什么想让我们改进的？（可选）", rateNever: "不再询问", rateLater: "以后再说", rateThanks: "谢谢你！", draftNothing: "本周暂无记录。", draftNeedsAI: "登录后，DeskMemory 可为你生成此草稿。", draftFailed: "草稿生成失败，请稍后重试。", draftReady: "可以生成本周周报了。", draftFew: "本周记录较少。", signinT: "登录方式", safeOnBadge: "安全模式已打开", luckBig: "运气之王 of Today", luckStamp: "运气之王", dartBull: "正中靶心！", dartMiss: "没中",
+    gameSwish: "进球！", gameGoal: "进球！", gameBlock: "被挡住了", gameSave: "被扑出", gameIn: "投进了！", gameRim: "碰到桶沿", gameStrike: "全倒！", gameGutter: "落沟了",
+    dartDouble: "双倍", dartTriple: "三倍", archBull: "10 · 正中靶心！", general: "通用", signOutNote: "记忆仍保留在本机，使用 AI 需要登录。", petLabel: "摸摸小脑子", combo: "×{0}", welSkip: "跳过", welHi: "嗨，我是你的第二个大脑。从现在起，我会帮你记住屏幕上的东西。", welEmpty: "我现在还是空的。你使用电脑时，我会逐渐记录今天、本周和截图。", welNext: "下一步", welSearch: "输入任何看过的词，比如单号、人名，马上找到那一屏。不用联网。", welAsk: "用大白话问，比如“我昨天下午在忙什么？”，AI 会翻你的记忆来回答。", welGo: "知道了", replayWel: "再看一遍欢迎动画", winMin: "最小化", winMax: "最大化", winRestore: "还原", winClose: "关闭（DeskMemory 会继续在后台记录）", followUp: "继续追问…", chats: "对话", noChats: "你和 AI 的对话会出现在这里。", readAloud: "朗读", gallery: "截图库", nShots: "{0} 张截图", allDay: "全天", allApps: "全部程序", noShotsDay: "这一天没有截图。", fit: "适应窗口", zoomHint: "滚轮或单击放大，右键缩小，按住拖动", open: "打开大图", otherThings: "其他事情", bits: "零碎的小事", skipLogin: "先不登录，直接使用", offline: "无法连接 DeskMemory 服务，请检查网络后重试。", tryLater: "服务暂时出现问题，请稍后重试。", loadFail: "页面加载失败。", retry: "再试一次", problemsT: "问题（管理员）", problemsNote: "只有管理员能看到这个窗口。普通用户永远看不到这些，app 会照常运行。", noProblems: "目前没有问题。", welcome: "欢迎回来", welcomeSub: "登录后即可使用 AI 问答。", google: "用 Google 继续", orEmail: "或者用邮箱", emailL: "邮箱", passwordL: "密码", signInBtn: "登录", forgot: "忘记密码？", newHere: "第一次用？", createAcct: "创建账号", haveAcct: "已经有账号了？", signupTitle: "创建你的账号", signupSub: "我们将向你的邮箱发送 6 位验证码，用于确认邮箱。", forgotTitle: "重设密码", forgotSub: "我们将向你的邮箱发送 6 位验证码。", sendCode: "发送验证码", codeSent: "验证码已发到 {0}，10 分钟内有效。", codeL: "邮件里的验证码", newPw: "新密码", pwRule: "至少 8 个字符", totpL: "验证器 App 里的验证码", setPw: "设置密码并登录", back: "返回", googleNote: "Google 只会告诉我们你的邮箱地址。", secT: "账号与安全", pwT: "密码", pwNone: "你当前使用 Google 登录。添加密码后，也可以使用邮箱登录。", addPw: "添加密码", curPw: "当前密码", changePw: "修改密码", pwChanged: "密码已修改，其他电脑上的登录已退出。", twoT: "两步登录（可选）", twoNote: "登录时还需输入验证器 App 的 6 位验证码。", twoOn: "已开启 · 还剩 {0} 个备用码", twoSetup: "开启", twoScan: "1. 用验证器 App 扫这个二维码，或者手动输入下面的密钥。", twoType: "2. 输入 App 里显示的 6 位数字。", twoBackup: "请保存这些备用码。手机丢失时每个可用一次，仅显示一次。", twoOff: "关闭", copyCodes: "复制备用码",
     recT: "录制", recNow: "正在录制 · 本次启动以来存了 {0} 屏", recPaused: "已暂停", recOff: "当前窗口未从托盘启动，无法在此控制录制。", pauseRec: "暂停录制", resumeRec: "继续录制", safeT: "安全模式", safeNote: "不录无痕窗口和密码管理器，遮盖卡号和验证码。", safeGood: "保存前自动遮盖卡号、密码、密钥和验证码。", safeBad: "之后无法查询这些被遮盖的信息。", autoT: "开机自动启动（推荐）", backupT: "备份", backupNow: "立即备份", backingUp: "正在备份……", backedUp: "已备份到 {0}", noBackupPlace: "尚未设置备份位置：请登录后开启 Drive 备份，或选择备份文件夹。", recovT: "恢复码", recovOk: "已设置，更换电脑后仍可打开你的数据。", recovNo: "尚未设置：更换电脑后将无法打开你的数据。", recovGo: "设置恢复码", troubleT: "排查问题", openFolder: "打开数据文件夹", openLog: "打开日志",
     editedByYou: "你改过的版本，不会被自动重写。", replaceEdits: "确定覆盖你的修改？", editHint: "草稿有误可直接修改。清空全部内容可恢复为 AI 生成的版本。",
     soonTitle: "Pro 即将推出", soonBody: "你的第二大脑，不再有上限。", soon1: "不限次数提问", soon2: "使用最强的 AI 模型", soon3: "回答可检索数月的工作记录", soon4: "先免费试用 3 天", soonFree: "免费版永久免费：录制、搜索、每日日记和周报，以及每天少量 AI 提问。", yourPlan: "你的套餐",
@@ -2637,7 +2659,9 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     others: "還有 {0} 件小事，一共 {1}", todo: "待辦",
     weekTitle: "本週時間分佈", weekOf: "{0} 這一週 · 共 {1}", prevWeek: "‹ 上週", nextWeek: "下週 ›",
     weekHint: "點選色塊檢視當時的螢幕，灰色為零碎事項。", noWeek: "這週還沒有紀錄。",
-    draft: "週報草稿", writingWeek: "正在生成本週總結…", more: "其他 {0} 件", writeWeek: "寫週報", rewriteWeek: "重寫", copy: "複製", done: "本週完成", next: "下週計畫", loadingPage: "正在載入", lastTime: "上次你做了這些", earlyNote: "今天剛開始，先顯示上一個工作日的內容。", rateT: "DeskMemory 用得怎麼樣？", rateSub: "你的評分對我們很重要，我們不會頻繁詢問。", ratePh: "有什麼想讓我們改進的？（可选）", rateNever: "不再詢問", rateLater: "以後再說", rateThanks: "謝謝你！", draftNothing: "本週暫無記錄。", draftNeedsAI: "登入後，DeskMemory 可為你生成此草稿。", draftFailed: "草稿生成失敗，請稍後重試。", draftReady: "可以生成本週週報了。", draftFew: "本週記錄較少。", signinT: "登入方式", safeOnBadge: "安全模式已開啟", luckBig: "運氣之王 of Today", luckStamp: "運氣之王", dartBull: "正中靶心！", dartMiss: "沒中", dartDouble: "雙倍", dartTriple: "三倍", archBull: "10 · 正中靶心！", general: "一般", signOutNote: "記憶仍保留在本機，使用 AI 需要登入。", petLabel: "摸摸小腦袋", combo: "×{0}", welSkip: "跳過", welHi: "嗨，我是你的第二個大腦。從現在起，我會幫你記住螢幕上的東西。", welEmpty: "我現在還是空的。你使用電腦時，我會逐漸記錄今天、本週和截圖。", welNext: "下一步", welSearch: "輸入任何看過的詞，比如單號、人名，馬上找到那一屏。不用連網。", welAsk: "用白話問，比如「我昨天下午在忙什麼？」，AI 會翻你的記憶來回答。", welGo: "知道了", replayWel: "再看一遍歡迎動畫", winMin: "最小化", winMax: "最大化", winRestore: "還原", winClose: "關閉（DeskMemory 會繼續在背景記錄）", followUp: "繼續追問…", chats: "對話", noChats: "你和 AI 的對話會出現在這裡。", readAloud: "朗讀", gallery: "截圖庫", nShots: "{0} 張截圖", allDay: "全天", allApps: "全部程式", noShotsDay: "這一天沒有截圖。", fit: "適應視窗", zoomHint: "滾輪或單擊放大，右鍵縮小，按住拖動", open: "開啟大圖", otherThings: "其他事情", bits: "零碎的小事", skipLogin: "先不登入，直接使用", offline: "無法連線 DeskMemory 服務，請檢查網路後重試。", tryLater: "服務暫時出現問題，請稍後重試。", loadFail: "頁面載入失敗。", retry: "再試一次", problemsT: "問題（管理員）", problemsNote: "只有管理員能看到這個視窗。一般使用者永遠看不到這些，app 會照常運作。", noProblems: "目前沒有問題。", welcome: "歡迎回來", welcomeSub: "登入後即可使用 AI 問答。", google: "用 Google 繼續", orEmail: "或者用電子郵件", emailL: "電子郵件", passwordL: "密碼", signInBtn: "登入", forgot: "忘記密碼？", newHere: "第一次用？", createAcct: "建立帳號", haveAcct: "已經有帳號了？", signupTitle: "建立你的帳號", signupSub: "我們將向你的郵箱傳送 6 位驗證碼，用於確認郵箱。", forgotTitle: "重設密碼", forgotSub: "我們將向你的郵箱傳送 6 位驗證碼。", sendCode: "傳送驗證碼", codeSent: "驗證碼已寄到 {0}，10 分鐘內有效。", codeL: "郵件裡的驗證碼", newPw: "新密碼", pwRule: "至少 8 個字元", totpL: "驗證器 App 裡的驗證碼", setPw: "設定密碼並登入", back: "返回", googleNote: "Google 只會告訴我們你的電子郵件地址。", secT: "帳號與安全", pwT: "密碼", pwNone: "你當前使用 Google 登入。新增密碼後，也可以使用郵箱登入。", addPw: "新增密碼", curPw: "目前密碼", changePw: "修改密碼", pwChanged: "密碼已修改，其他電腦上的登入已登出。", twoT: "兩步登入（選填）", twoNote: "登入時還需輸入驗證器 App 的 6 位驗證碼。", twoOn: "已開啟 · 還剩 {0} 個備用碼", twoSetup: "開啟", twoScan: "1. 用驗證器 App 掃這個 QR 碼，或者手動輸入下面的金鑰。", twoType: "2. 輸入 App 裡顯示的 6 位數字。", twoBackup: "請儲存這些備用碼。手機遺失時每個可用一次，僅顯示一次。", twoOff: "關閉", copyCodes: "複製備用碼",
+    draft: "週報草稿", writingWeek: "正在生成本週總結…", more: "其他 {0} 件", writeWeek: "寫週報", rewriteWeek: "重寫", copy: "複製", done: "本週完成", next: "下週計畫", loadingPage: "正在載入", lastTime: "上次你做了這些", earlyNote: "今天剛開始，先顯示上一個工作日的內容。", rateT: "DeskMemory 用得怎麼樣？", rateSub: "你的評分對我們很重要，我們不會頻繁詢問。", ratePh: "有什麼想讓我們改進的？（可选）", rateNever: "不再詢問", rateLater: "以後再說", rateThanks: "謝謝你！", draftNothing: "本週暫無記錄。", draftNeedsAI: "登入後，DeskMemory 可為你生成此草稿。", draftFailed: "草稿生成失敗，請稍後重試。", draftReady: "可以生成本週週報了。", draftFew: "本週記錄較少。", signinT: "登入方式", safeOnBadge: "安全模式已開啟", luckBig: "運氣之王 of Today", luckStamp: "運氣之王", dartBull: "正中靶心！", dartMiss: "沒中",
+    gameSwish: "進球！", gameGoal: "進球！", gameBlock: "被擋住了", gameSave: "被撲出", gameIn: "投進了！", gameRim: "碰到桶沿", gameStrike: "全倒！", gameGutter: "落溝了",
+    dartDouble: "雙倍", dartTriple: "三倍", archBull: "10 · 正中靶心！", general: "一般", signOutNote: "記憶仍保留在本機，使用 AI 需要登入。", petLabel: "摸摸小腦袋", combo: "×{0}", welSkip: "跳過", welHi: "嗨，我是你的第二個大腦。從現在起，我會幫你記住螢幕上的東西。", welEmpty: "我現在還是空的。你使用電腦時，我會逐漸記錄今天、本週和截圖。", welNext: "下一步", welSearch: "輸入任何看過的詞，比如單號、人名，馬上找到那一屏。不用連網。", welAsk: "用白話問，比如「我昨天下午在忙什麼？」，AI 會翻你的記憶來回答。", welGo: "知道了", replayWel: "再看一遍歡迎動畫", winMin: "最小化", winMax: "最大化", winRestore: "還原", winClose: "關閉（DeskMemory 會繼續在背景記錄）", followUp: "繼續追問…", chats: "對話", noChats: "你和 AI 的對話會出現在這裡。", readAloud: "朗讀", gallery: "截圖庫", nShots: "{0} 張截圖", allDay: "全天", allApps: "全部程式", noShotsDay: "這一天沒有截圖。", fit: "適應視窗", zoomHint: "滾輪或單擊放大，右鍵縮小，按住拖動", open: "開啟大圖", otherThings: "其他事情", bits: "零碎的小事", skipLogin: "先不登入，直接使用", offline: "無法連線 DeskMemory 服務，請檢查網路後重試。", tryLater: "服務暫時出現問題，請稍後重試。", loadFail: "頁面載入失敗。", retry: "再試一次", problemsT: "問題（管理員）", problemsNote: "只有管理員能看到這個視窗。一般使用者永遠看不到這些，app 會照常運作。", noProblems: "目前沒有問題。", welcome: "歡迎回來", welcomeSub: "登入後即可使用 AI 問答。", google: "用 Google 繼續", orEmail: "或者用電子郵件", emailL: "電子郵件", passwordL: "密碼", signInBtn: "登入", forgot: "忘記密碼？", newHere: "第一次用？", createAcct: "建立帳號", haveAcct: "已經有帳號了？", signupTitle: "建立你的帳號", signupSub: "我們將向你的郵箱傳送 6 位驗證碼，用於確認郵箱。", forgotTitle: "重設密碼", forgotSub: "我們將向你的郵箱傳送 6 位驗證碼。", sendCode: "傳送驗證碼", codeSent: "驗證碼已寄到 {0}，10 分鐘內有效。", codeL: "郵件裡的驗證碼", newPw: "新密碼", pwRule: "至少 8 個字元", totpL: "驗證器 App 裡的驗證碼", setPw: "設定密碼並登入", back: "返回", googleNote: "Google 只會告訴我們你的電子郵件地址。", secT: "帳號與安全", pwT: "密碼", pwNone: "你當前使用 Google 登入。新增密碼後，也可以使用郵箱登入。", addPw: "新增密碼", curPw: "目前密碼", changePw: "修改密碼", pwChanged: "密碼已修改，其他電腦上的登入已登出。", twoT: "兩步登入（選填）", twoNote: "登入時還需輸入驗證器 App 的 6 位驗證碼。", twoOn: "已開啟 · 還剩 {0} 個備用碼", twoSetup: "開啟", twoScan: "1. 用驗證器 App 掃這個 QR 碼，或者手動輸入下面的金鑰。", twoType: "2. 輸入 App 裡顯示的 6 位數字。", twoBackup: "請儲存這些備用碼。手機遺失時每個可用一次，僅顯示一次。", twoOff: "關閉", copyCodes: "複製備用碼",
     recT: "錄製", recNow: "正在錄製 · 本次啟動以來存了 {0} 屏", recPaused: "已暫停", recOff: "當前視窗未從托盤啟動，無法在此控制錄製。", pauseRec: "暫停錄製", resumeRec: "繼續錄製", safeT: "安全模式", safeNote: "不錄無痕視窗和密碼管理器，遮蓋卡號和驗證碼。", safeGood: "儲存前自動遮蓋卡號、密碼、金鑰和驗證碼。", safeBad: "之後無法查詢這些被遮蓋的資訊。", autoT: "開機自動啟動（推薦）", backupT: "備份", backupNow: "立即備份", backingUp: "正在備份……", backedUp: "已備份到 {0}", noBackupPlace: "尚未設定備份位置：請登入後開啟 Drive 備份，或選擇備份資料夾。", recovT: "復原碼", recovOk: "已設定，更換電腦後仍可開啟你的資料。", recovNo: "尚未設定：更換電腦後將無法開啟你的資料。", recovGo: "設定復原碼", troubleT: "排查問題", openFolder: "打開資料夾", openLog: "打開日誌",
     editedByYou: "你改過的版本，不會被自動重寫。", replaceEdits: "確定覆蓋你的修改？", editHint: "草稿有誤可直接修改。清空全部內容可恢復為 AI 生成的版本。",
     soonTitle: "Pro 即將推出", soonBody: "你的第二大腦，不再有上限。", soon1: "不限次數提問", soon2: "使用最強的 AI 模型", soon3: "回答可檢索數月的工作記錄", soon4: "先免費試用 3 天", soonFree: "免費版永久免費：錄製、搜尋、每日日記和週報，以及每天少量 AI 提問。", yourPlan: "你的方案",
@@ -10460,11 +10484,6 @@ const PARTS = {
     pxDots([[4, 9], [10, 9]], "e") + LAPTOP + nub(0, 13) + nub(10, 12)),
   // dizzy stars, white flag, tears, tidy sparkle
   stars: pxDots([[2, -1], [8, -3], [14, -1]], "y") + pxDots([[1, -1], [3, -1], [2, -2], [2, 0], [7, -3], [9, -3], [8, -4], [8, -2], [13, -1], [15, -1], [14, -2], [14, 0]], "#fff3c0"),
-  pole: pxLine(-3, -6, 17, "c") + pxDots([[-4, -8], [-3, -8], [-4, -7], [-3, -7]], "y") + pxDots([[-3, -8]], "w")
-    + nub(-5, 7),
-  cloth1: pxRows(["GGGGGGG...", "GwwwwwwGG.", "GwwwwwwwwG", "GwwwwwwvvG", "GwwwwvvGG.", "GGGGGG...."], -2, -6),
-  cloth2: pxRows(["GGGGGGGGG.", "GwwwwwwwwG", "GwwwwwwwwG", "GwwwvvwwwG", "GwwvvvvwwG", "GGGGGGGGG."], -2, -6),
-  cloth3: pxRows(["GGGGGG....", "GwwwwwGGG.", "GwwwwwwwwG", "GwwwvwwwwG", "GwwvvwwwvG", "GGGGGGGGG."], -2, -6),
   drip: pxRows([".t", "tt", "tt"], 14, 3),
   tears: pxDots([[4, 11], [10, 11], [4, 13], [10, 13]], "t"),
   sparkle: pxDots([[-1, 2], [17, 2], [8, -2], [-2, 10], [18, 10]], "y"),
@@ -10768,139 +10787,263 @@ function petReact(el) {
   let k; do k = rnd(Object.keys(REACTS)); while (k === lastReact);
   lastReact = k;
   const pb = el.querySelector(".pb"); if (!pb) return;
-  pb.animate(REACTS[k], { duration: 500, easing: "steps(6,end)" });
+  pb.getAnimations().forEach(a=>a.cancel());
+  pb.animate(REACTS[k], { duration: 330, easing: "steps(6,end)" });
 }
-// little things that fly off: hearts, sparkles, stars, notes, a word now and then
-const FX = {
-  heart: () => `<svg width="14" height="12" viewBox="0 0 7 6" shape-rendering="crispEdges">${pxRows([".rr.rr.", "rhrrrrr", "rrrrrrr", ".rrrrr.", "..rrr..", "...r..."])}</svg>`,
-  spark: () => `<svg width="12" height="12" viewBox="0 0 5 5" shape-rendering="crispEdges"><g fill="#FFD84A"><rect x="2" width="1" height="5"/><rect y="2" width="5" height="1"/></g><rect x="2" y="2" width="1" height="1" fill="#fff"/></svg>`,
-  star: () => `<svg width="14" height="14" viewBox="0 0 7 7" shape-rendering="crispEdges"><g fill="#FFB020"><rect x="3" width="1" height="7"/><rect y="3" width="7" height="1"/><rect x="2" y="2" width="3" height="3"/></g></svg>`,
-  note: () => `<span style="font:900 16px/1 sans-serif;color:#9AA8FF;-webkit-text-stroke:1px #2A1530">${rnd(["♪", "♫"])}</span>`,
-  word: () => `<span style="font:italic 900 13px/1 Impact,'Arial Black',sans-serif;color:#fff;-webkit-text-stroke:1.5px #2A1530;paint-order:stroke fill">${rnd(LANG.startsWith("zh") ? ["嘿嘿", "好舒服", "再来!", "嘻嘻", "痒!"] : ["hehe", "nice!", "more!", "tee-hee", "ooh!"])}</span>`,
+// Two CSS pixels per square. The same sprites appear in the counter and its bursts.
+const tapSprites = {
+  heart: [".oo...oo.","ohho.ohro","ohhhorrro","orrrrrrro",".orrrrro.","..orsro..","...oso...","....o...."],
+  star: ["....o....","...oyo...","...owo...","ooowyyooo","oyyyyyyyo",".oyyyyyo.","..oyyyo..",".oyyoyyo.",".oo...oo."],
+  note: ["...ooooo","...obbbo","...ooooo","...o..oo","...o..oo",".ooo.ooo","obbobBBo","oBBo.oo.",".oo....."],
+  spark: ["...o...","..oyo..","..owo..","oywwwyo","..owo..","..oyo..","...o..."],
+  bolt: ["....ooo","...oyo.","..owo..",".oyyoo.","oyyyyyo","oooyyo.","..oyo..",".oyo...",".oo...."],
+  flame: ["....o....","...oro...","..ohro.o.",".oorrroro","orrryrrro","orrywyoro","orywwwyro",".oyyyyyo.","..ooooo.."],
+  gem: ["..ooooo..",".obwwbbo.","obwbbbbBo","ooooooooo",".oBbtbBo.","..oBtBo..","...oBo...","....o...."],
+  crown: ["....o....","o..oyo..o","oyoywyoyo","oyyyyyyyo","oyyyryyyo","oyyyyyyyo",".ooooooo.",".oyyyyyo.",".ooooooo."],
+  drop: ["..o..",".obo.","owbbo","obbBo",".oBo.","..o.."]
 };
-function burst(el, n, kinds) {
-  if (still()) n = Math.min(n, 1);
-  for (let i = 0; i < n; i++) {
-    const f = document.createElement("span"); f.className = "fx";
-    f.innerHTML = FX[rnd(kinds)]();
-    el.appendChild(f);
-    const ang = (-90 + (Math.random() * 140 - 70)) * Math.PI / 180, dist = 50 + Math.random() * 45;
-    const dx = Math.cos(ang) * dist, dy = Math.sin(ang) * dist, rot = Math.random() * 120 - 60;
-    f.animate([{ transform: "translate(-50%,-50%) scale(.3)", opacity: 0 },
-               { transform: `translate(calc(-50% + ${dx * .45}px), calc(-50% + ${dy * .45}px)) scale(1.25) rotate(${rot / 2}deg)`, opacity: 1, offset: .25 },
-               { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy + 18}px)) scale(.9) rotate(${rot}deg)`, opacity: 0 }],
-              { duration: 750 + Math.random() * 450, delay: i * 45, easing: "cubic-bezier(.2,.7,.4,1)", fill: "forwards" })
-      .onfinish = () => f.remove();
-  }
+function tapIcon(name, size = 2) {
+  const rows = tapSprites[name], w = rows[0].length, h = rows.length;
+  return `<svg width="${w*size}" height="${h*size}" viewBox="0 0 ${w} ${h}" aria-hidden="true">${pxRows(rows)}</svg>`;
 }
-// the counter lands a different way every click
-const LANDS = [
-  (r) => [{ transform: `scale(2.1) rotate(${r}deg)`, opacity: 0 }, { transform: `scale(.85) rotate(${-r / 2}deg)`, opacity: 1, offset: .55 }, { transform: "scale(1) rotate(0)" }],   // pop
-  (r) => [{ transform: `translateY(-34px) rotate(${r}deg)`, opacity: 0 }, { transform: "translateY(4px) scale(1.15,.85)", opacity: 1, offset: .6 }, { transform: "none" }],     // slam down
-  (r) => [{ transform: `rotate(${r * 3}deg) scale(.2)` }, { transform: `rotate(${-r}deg) scale(1.3)`, offset: .6 }, { transform: "none" }],                                // twist in
-  (r) => [{ transform: "translateX(26px) skewX(-25deg)", opacity: 0 }, { transform: "translateX(-4px) skewX(10deg)", opacity: 1, offset: .6 }, { transform: "none" }],    // whoosh
-  (r) => [{ transform: "scale(1.6,.4)" }, { transform: "scale(.8,1.4)", offset: .4 }, { transform: "scale(1.1,.9)", offset: .7 }, { transform: "none" }],                  // boing
+const tapStages = [
+  [5, "heart", "#ffabc7"], [10, "bolt", "#ffe374"], [20, "star", "#ffb974"],
+  [25, "flame", "#ff9179"], [50, "gem", "#79ebed"], [75, "crown", "#e1a9ff"], [100, "crown", "#ffdf65"]
 ];
-const SHOUTS = { en: { 10: "NICE!", 25: "GREAT!", 50: "AMAZING!", 75: "UNSTOPPABLE!" },
-                 zh: { 10: "不错!", 25: "太棒了!", 50: "停不下来!", 75: "无人能挡!" } };
-function shout(el, n) {
-  const w = (LANG.startsWith("zh") ? SHOUTS.zh : SHOUTS.en)[n]; if (!w) return;
-  const s = document.createElement("span"); s.className = "shout"; s.textContent = w; el.appendChild(s);
-  s.animate([{ transform: "translateX(-50%) scale(3) rotate(-12deg)", opacity: 0 }, { transform: "translateX(-50%) scale(.9) rotate(4deg)", opacity: 1, offset: .25 },
-             { transform: "translateX(-50%) scale(1) rotate(0)", opacity: 1, offset: .75 }, { transform: "translateX(-50%) translateY(-16px)", opacity: 0 }],
-            { duration: 1300, easing: "ease-out", fill: "forwards" }).onfinish = () => s.remove();
-  burst(el, 10, ["star", "spark", "heart"]);
-  if (!still()) $("main").animate(
-    [{ transform: "none" }, { transform: "translate(-4px,2px)" }, { transform: "translate(3px,-2px)" }, { transform: "translate(-2px,-1px)" }, { transform: "none" }],
-    { duration: 260 });
+const tapCheers = {
+  en: {10:"NICE!",25:"GREAT!",50:"AMAZING!",75:"UNSTOPPABLE!"},
+  "zh-Hans": {10:"不错！",25:"太棒了！",50:"停不下来！",75:"无人能挡！"},
+  "zh-Hant": {10:"不錯！",25:"太棒了！",50:"停不下來！",75:"無人能擋！"}
+};
+function tapFloat(el, icon, dx, dy, duration, delay = 0) {
+  const f = document.createElement("span");
+  f.className = "fx";
+  f.setAttribute("aria-hidden", "true");
+  if (icon === "word") {
+    f.classList.add("quip");
+    f.textContent = rnd(LANG === "en" ? ["hehe", "nice!", "more!", "tee-hee", "ooh!"] :
+      ["嘿嘿", "好舒服", LANG === "zh-Hant" ? "再來！" : "再来！", "嘻嘻", "痒！"]);
+  } else f.innerHTML = tapIcon(icon);
+  el.appendChild(f);
+  const at = (x, y, s) => `translate(-50%,50%) translate(${Math.round(x)}px,${Math.round(y)}px) scale(${s})`;
+  f.animate([
+    {transform: at(dx*.49, -3, .4), opacity:0},
+    {transform: at(dx*.86, dy*.8, 1.1), opacity:1, offset:.32},
+    {transform: at(dx, dy, 1), opacity:1, offset:.62},
+    {transform: at(dx, dy+17, .5), opacity:0}
+  ], {duration, delay, easing:"steps(12,end)", fill:"both"}).onfinish = () => f.remove();
 }
-function showCombo(el) {
+function tapBurst(el, n, icon, major) {
+  if (still()) return;
+  const count = major ? (n===100 ? 20 : 9) : n<5 || n>=20 ? 1 : 2;
+  // Keep bursts from piling up when a key is held down.
+  const old = el.querySelectorAll(".fx");
+  for (let i=0; i<old.length + count - 32; i++) old[i].remove();
+  for (let i=0; i<count; i++) {
+    const side = (i+n)%2 ? 1 : -1;
+    const dx = side * (major ? 52+Math.random()*26 : 54+Math.random()*22);
+    const dy = -(major ? 32+Math.random()*113 : 18+Math.random()*53);
+    const kind = n===0 ? "spark" : n<3 ? "heart" : rnd([icon,"star","spark",n<20?"note":"heart"]);
+    tapFloat(el,kind,dx,dy,major?800:520,i*13);
+  }
+  if (!major && n>2 && n<20 && Math.random()<.12 && !el.querySelector(".quip"))
+    tapFloat(el,"word",87,-52,850);
+}
+function shout(el, n, color) {
+  const s = document.createElement("span");
+  s.className = "shout"; s.style.setProperty("--hot",color);
+  s.textContent = (tapCheers[LANG] || tapCheers.en)[n];
+  el.querySelector(".shout")?.remove();
+  el.appendChild(s);
+  if (still()) { setTimeout(()=>s.remove(),1050); return; }
+  s.animate([{transform:"translateY(10px) scale(.6)"},{transform:"translateY(-3px) scale(1.08)",offset:.15},
+    {transform:"none",offset:.3},{transform:"none",opacity:1,offset:.8},{transform:"translateY(-10px)",opacity:0}],
+    {duration:1100,easing:"steps(16,end)"}).onfinish=()=>s.remove();
+}
+function clearCombo(el) {
   const c = el.querySelector(".combo");
-  if (combo < 5) { c.textContent = ""; return; }
-  c.innerHTML = `${combo}<small>${LANG.startsWith("zh") ? "连击" : "x"}</small>`;
-  c.className = "combo " + (combo >= 50 ? "t4" : combo >= 20 ? "t3" : combo >= 10 ? "t2" : "") + (combo >= 20 ? " big" : "");
-  c.style.setProperty("--cs", Math.min(34, 20 + combo / 6) + "px");                     // grows as you go
-  if (!still()) c.animate(rnd(LANDS)(Math.random() * 30 - 15), { duration: 320, easing: "cubic-bezier(.2,1.5,.5,1)" });
+  c.getAnimations().forEach(a=>a.cancel());
+  c.replaceChildren();
+  el.querySelectorAll(".shout,.orbit,.fx").forEach(f=>f.remove());
+}
+function showCombo(el, n) {
+  const c = el.querySelector(".combo");
+  if (n===1) clearCombo(el);
+  const [, icon, color] = tapStages.reduce((tier,next)=>n>=next[0]?next:tier, tapStages[0]);
+  const milestone = [10,25,50,75].includes(n);
+  if (milestone) shout(el,n,color);
+  tapBurst(el,n,icon,milestone || n===100);
+  if (n<5) return;
+  const full = n===100;
+  c.getAnimations().forEach(a=>a.cancel());
+  c.classList.toggle("full",full);
+  c.style.setProperty("--hot",color);
+  const label = LANG==="en" ? "COMBO" : LANG==="zh-Hant" ? "連擊" : "连击";
+  c.innerHTML = tapIcon(icon) + `<span class="digits">${arcadeText(n,full?4:3)}</span>` +
+    (LANG==="en" ? arcadeText(label,1) : label);
+  if (still()) return;
+  if (full || milestone) {
+    c.animate([{scale:full?"1.1":"1.14"},{scale:".94 1.04"},{scale:"1"}],{duration:290,easing:"steps(7,end)"});
+    $("main").animate([0,-1,.68,-.3,0].map(v=>({translate:`${v*(full?6:3)}px ${v*2}px`})),{duration:260});
+  } else c.querySelector(".digits").animate([{translate:"0 -3px"},{translate:"0 1px"},{translate:"0 0"}],
+    {duration:175,easing:"steps(4,end)"});
 }
 function petIt() {
   const el = $("pet");
-  if (!el || ["flag", "drop", "tidy", "safe"].includes(petMode)) return;   // busy: petting waits
+  if (!el || hoop || ["flag","drop","tidy","safe"].includes(petMode)) return;
   const now = Date.now();
-  combo = now - lastPet < 600 ? combo + 1 : 1;
+  combo = now - lastPet < 600 ? combo+1 : 1;
   lastPet = now;
-  stopIdleAct(el);
-  const c = el.querySelector(".combo");
-  if (still()) { el.classList.remove("squish"); void el.offsetWidth; el.classList.add("squish"); }
-  else if (petMode !== "dizzy") petReact(el);
-  showCombo(el);
-  if ([10, 25, 50, 75].includes(combo)) shout(el, combo);
-  if (combo >= 100) { clearTimeout(calmT); petGiveUp(el, c); return; }
-  if (combo >= 20 && petMode !== "dizzy") petSet("dizzy");
-  if (petMode !== "dizzy") burst(el, combo > 5 ? 2 + (Math.random() < .4) : 1 + (Math.random() < .5),
-    combo < 3 ? ["heart"] : Math.random() < .12 ? ["word"] : ["heart", "heart", "spark", "star", "note"]);
-  else if (Math.random() < .5) burst(el, 1, ["star", "spark"]);
   clearTimeout(calmT);
-  calmT = setTimeout(() => {               // you stopped: it shakes its head and is fine again
-    if (c.textContent && !still()) c.animate([{ transform: "none", opacity: 1 }, { transform: "translateY(-14px) scale(.6)", opacity: 0 }],
-      { duration: 260, fill: "forwards" }).onfinish = () => { c.textContent = ""; c.getAnimations().forEach(a => a.cancel()); };
-    else c.textContent = "";
-    if (petMode === "dizzy") { petSet("shake"); setTimeout(() => { petSet("idle"); scheduleAct(); }, 900); }
-    else scheduleAct();
-    combo = 0;
-  }, 1200);
+  stopIdleAct(el);
+  el.classList.remove("land");
+  if (combo===1) petSet("idle");
+  if (!still() && combo<20) petReact(el);
+  showCombo(el,combo);
+  if (combo===100) { petGiveUp(el); return; }
+  if (combo===20) {
+    petSet("dizzy");
+    if (!still()) {
+      const stars = document.createElement("span");
+      stars.className = "orbit";
+      stars.innerHTML = tapIcon("star")+tapIcon("spark")+tapIcon("star");
+      el.appendChild(stars);
+    }
+  }
+  calmT = setTimeout(()=>{
+    const c = el.querySelector(".combo");
+    el.querySelector(".orbit")?.remove();
+    if (c.firstChild && !still()) {
+      c.animate([{opacity:1},{opacity:0,translate:"-50% -12px"}],{duration:250,easing:"steps(5,end)"})
+        .onfinish=()=>c.replaceChildren();
+    } else c.replaceChildren();
+    combo=0;
+    if (petMode==="dizzy") {
+      petSet("shake");
+      calmT=setTimeout(()=>{petSet("idle"); scheduleAct();},900);
+    } else scheduleAct();
+  },1200);
 }
-
-// 100 pets in a row: a little scene (12-09: it used to be a flag drawn on and some blue dots).
-// 1) "100!" slams in, stars burst  2) up goes the white flag, waving; tears spray out of both
-// eyes; "I give up…" types into a bubble  3) it drops the flag, smiles, "…one more time?"
 function bubble(el, text, ms) {
-  el.querySelectorAll(".bubble").forEach(b => b.remove());
-  const b = document.createElement("span"); b.className = "bubble"; el.appendChild(b);
-  let i = 0; const typer = setInterval(() => { b.textContent = text.slice(0, ++i); if (i >= text.length) clearInterval(typer); }, 55);
-  b.animate([{ transform: "scale(.4)", opacity: 0 }, { transform: "scale(1.08)", opacity: 1, offset: .6 }, { transform: "none" }], { duration: 260, easing: "ease-out" });
-  setTimeout(() => { clearInterval(typer); b.animate([{ opacity: 1 }, { opacity: 0, transform: "translateY(-6px)" }], { duration: 250, fill: "forwards" }).onfinish = () => b.remove(); }, ms);
+  el.querySelector(".bubble")?.remove();
+  const b = document.createElement("span");
+  b.className = "bubble";
+  const cursor = document.createElement("i");
+  cursor.textContent="▾";
+  const message = document.createTextNode("");
+  b.append(message,cursor);
+  el.appendChild(b);
+  const reduced = still();
+  let timer;
+  if (reduced) message.data=text;
+  else {
+    let i=0;
+    timer=setInterval(()=>{
+      message.data=text.slice(0,++i);
+      if (i>=text.length) clearInterval(timer);
+    },55);
+    b.animate([{scale:".7"},{scale:"1.06"},{scale:"1"}],{duration:250,easing:"steps(6,end)"});
+  }
+  setTimeout(()=>{
+    clearInterval(timer);
+    if (reduced || !b.isConnected) { b.remove(); return; }
+    b.animate([{opacity:1},{opacity:0,translate:"0 -6px"}],{duration:210,easing:"steps(4,end)"}).onfinish=()=>b.remove();
+  },ms);
 }
 function tearSpray(el) {
-  const u = el.offsetWidth / 28;                         // one brain pixel, on screen
-  const eyes = [[(3.5 + 6) * u, (9 + 8) * u, -1], [(10.5 + 6) * u, (9 + 8) * u, 1]];
-  return setInterval(() => {
-    for (const [x, y, side] of eyes) {
-      const d = document.createElement("span"); d.className = "tear"; d.style.left = x + "px"; d.style.top = y + "px";
+  return setInterval(()=>{
+    for (const side of [-1,1]) {
+      const d = document.createElement("span");
+      d.className="tear"; d.innerHTML=tapIcon("drop",1);
+      d.style.left=(side<0?35:63)+"%"; d.style.top="73%";
       el.appendChild(d);
-      const dx = side * (18 + Math.random() * 30), up = 10 + Math.random() * 14;
-      d.animate([{ transform: "translate(0,0) scale(.6)", opacity: 1 },
-                 { transform: `translate(${dx * .5}px, ${-up}px) scale(1)`, opacity: 1, offset: .35 },
-                 { transform: `translate(${dx}px, ${26 + Math.random() * 14}px) scale(.8)`, opacity: 0 }],
-                { duration: 620 + Math.random() * 200, easing: "cubic-bezier(.3,.6,.6,1)", fill: "forwards" }).onfinish = () => d.remove();
+      const dx = side*(20+Math.random()*28), up=8+Math.random()*12;
+      d.animate([{translate:"0 0"},{translate:`${dx*.45}px ${-up}px`,scale:"1.4",offset:.35},
+        {translate:`${dx}px 28px`,scale:".8",opacity:0}],{duration:560,easing:"steps(9,end)"}).onfinish=()=>d.remove();
     }
-  }, 140);
+  },180);
 }
-function petGiveUp(el, c) {
-  const zh = LANG.startsWith("zh");
-  c.innerHTML = `100<small>${zh ? "连击" : "x"}</small>`; c.className = "combo t4";
-  c.animate([{ transform: "scale(3) rotate(-15deg)", opacity: 0 }, { transform: "scale(.9) rotate(3deg)", opacity: 1, offset: .5 }, { transform: "none" }],
-            { duration: 420, easing: "cubic-bezier(.2,1.5,.5,1)" });
-  burst(el, 16, ["star", "spark", "heart"]);
-  if (!still()) $("main").animate([{ transform: "none" }, { transform: "translate(-6px,3px)" }, { transform: "translate(5px,-3px)" },
-    { transform: "translate(-3px,1px)" }, { transform: "none" }], { duration: 320 });
+// Share the pet's 28 × 24 sprite grid, palette and round hand with its idle poses.
+function waveWhiteFlag(el) {
+  const flag = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  flag.setAttribute("class", "white-flag");
+  flag.setAttribute("pointer-events", "none");
+  el.querySelector(":scope > svg").appendChild(flag);
+
+  // The free edge changes direction one beat after the pole.
+  const folds = [
+    ["ooooooo..", "owwwwwwoo", "owwwwwwwo", "owwwwwwvo", "ovvvwwvvo", "ooooovvoo", ".....oo.."],
+    ["ooooo....", "owwwwoooo", "owwwwwwwo", "owwwwwwwo", "ovwwwwwvo", "oovvvvvoo", "..ooooo.."],
+    ["oooo..ooo", "owwwoowwo", "owwwwwwwo", "owwwwwwvo", "ovwwwvvoo", "oovvvoo..", "..ooo...."],
+    ["....ooooo", "oooowwwwo", "owwwwwwwo", "owwwwvvvo", "owwwvoooo", "ovvvo....", "oooo....."],
+    ["..ooooo..", "oowwwwwoo", "owwwwwwwo", "owwwwwwvo", "owvvvvvoo", "ooooooo..", "........."]
+  ];
+  // Each pose specifies grip position, sideways reach, pole height and cloth frame.
+  const raise = [[-3,12,-2,8,1],[-3,11,-3,12,0],[-3,10,-4,15,0]];
+  const wave = [
+    [-3,9,-4,15,1],[-3,9,-4,15,0],[-3,9,-3,16,0],[-2,8,-1,16,1],
+    [-2,8,1,16,2],[-2,8,3,15,3],[-2,9,4,15,3],[-2,9,4,15,4],
+    [-2,9,3,16,4],[-2,8,1,16,3],[-2,8,-1,16,2],[-3,9,-3,15,1]
+  ];
+  const lower = [[-3,9,-4,15,0],[-3,10,-4,14,1],[-3,11,-4,12,1],
+    [-3,12,-4,10,0],[-3,13,-4,8,0],[-3,15,-4,6,1],[-3,17,-3,4,1]];
+  function draw([x,y,lean,height,fold]) {
+    const poleX = row => x + Math.round(lean*(1-row/height));
+    // Bridge stepped diagonals so the pole and hems stay continuous at each angle.
+    let pole = "", cloth = "";
+    const white = [];
+    for (let row=0; row<=height+4; row++) {
+      const py = y-height+row, px = poleX(row);
+      pole += pxDots([[px,py]],"o");
+      if (row && px !== poleX(row-1)) pole += pxDots([[poleX(row-1),py]],"o");
+      if (row<1 || row>7) continue;
+      const strip = folds[fold][row-1];
+      for (let i=1; i<strip.length; i++) {
+        const color = strip[i];
+        if (color==="w" || color==="v") white.push([px+i,py,color]);
+      }
+    }
+    for (const [u,v] of white)
+      cloth += pxDots([[u-1,v],[u+1,v],[u,v-1],[u,v+1]],"o");
+    for (const [u,v,color] of white) cloth += pxDots([[u,v]],color);
+    flag.innerHTML = cloth + pole + nub(x-1,y-1);
+  }
+  if (still()) { draw(wave[3]); return; }
+  const start = performance.now(), step = 1000/12;
+  function tick() {
+    if (!flag.isConnected) return;
+    const elapsed = performance.now()-start, frame = Math.floor(elapsed/step);
+    const pose = frame < raise.length ? raise[frame] :
+      frame < 52 ? wave[(frame-raise.length)%wave.length] : lower[frame-52];
+    if (!pose) { flag.remove(); return; }
+    draw(pose);
+    setTimeout(tick, step - elapsed%step + 1);
+  }
+  tick();
+}
+function petGiveUp(el) {
+  const lines = LANG==="en" ? ["I give up… no more pokes…","phew…","one more time?"] :
+    LANG==="zh-Hant" ? ["我認輸了…別戳了…","呼…","再來一次？"] : ["我认输了…别戳了…","呼…","再来一次？"];
+  el.querySelectorAll(".shout,.orbit").forEach(f=>f.remove());
   petSet("flag");
-  setTimeout(() => c.animate([{ opacity: 1 }, { opacity: 0, transform: "translateY(-12px) scale(.7)" }], { duration: 300, fill: "forwards" })
-    .onfinish = () => { c.textContent = ""; c.getAnimations().forEach(a => a.cancel()); }, 900);
-  const spray = still() ? null : tearSpray(el);
-  setTimeout(() => bubble(el, zh ? "我认输了…别戳了…" : "I give up… no more pokes…", 2900), 500);
-  setTimeout(() => {                                       // it lowers the flag and pulls itself together
-    clearInterval(spray); petSet("drop");
-    bubble(el, zh ? "呼…" : "phew…", 900);
-  }, 4300);
-  setTimeout(() => { petSet("tidy"); bubble(el, zh ? "再来一次？" : "one more time?", 1500); }, 5100);
-  setTimeout(() => { petSet("idle"); combo = 0; scheduleAct(); }, 6400);
+  waveWhiteFlag(el);
+  calmT=setTimeout(()=>clearCombo(el),1200);
+  const spray=still()?null:tearSpray(el);
+  setTimeout(()=>bubble(el,lines[0],2900),500);
+  setTimeout(()=>{clearInterval(spray); petSet("drop"); bubble(el,lines[1],900);},4300);
+  setTimeout(()=>{
+    el.querySelector(".white-flag")?.remove();
+    petSet("tidy"); bubble(el,lines[2],1500);
+    tapBurst(el,0,"spark",true);
+  },5100);
+  setTimeout(()=>{petSet("idle"); combo=0; scheduleAct();},6400);
 }
 
 // safe mode switched on in Settings: it puts its shades on and slams a shield up (12-08)
 function petSafe() {
   const el = $("pet");
   if (!el || ["flag", "drop", "tidy"].includes(petMode)) return;
-  stopIdleAct(el); clearTimeout(calmT); combo = 0;
+  stopIdleAct(el); clearTimeout(calmT); combo = 0; clearCombo(el);
   petSet("idle"); void el.offsetWidth;
   petSet("safe");
   if (!still()) setTimeout(() => {            // the moment the shield lands: the brain shakes, the window glows blue
@@ -11240,11 +11383,14 @@ function pixelCourt(h) {
     for (let i = 0; i < 6; i++) oval(340 + sin(i) * 10, 127 + cos(i) * 10, 5, 11, i % 2 ? '#56905c' : '#37735b');
     box(327, 136, 27, 21, '#e4815b');
     g.restore();
-    const x = h.fan.x * W / h.W,
-      y = (h.fan.y - 170 * h.fan.s) * H / h.H;
+    const dir = Math.sign(h.wind), x = h.fan.x * W / h.W, y = (h.fan.y - 69) * H / h.H;
     for (let i = 0; i < 5; i++) {
-      const dx = Math.sign(h.wind) * (13 + (t * 34 * abs(h.wind) + i * 17) % 30);
-      r(x + dx - 4, y + i * 3 - 6, 8, 1, paper);
+      const phase = (t * (.48 + .36 * abs(h.wind)) + i * .38) % 1;
+      const start = x + dir * (46 * W / h.W + phase * 75 * W / h.W);
+      const row = y + (i - 2) * 4 + sin(phase * 6 + i);
+      const len = dir * round(14 * sin(PI * phase));
+      line(start, row, start + len, row, paper);
+      r(start + len + dir * 3, row - 1, 1, 1, mint);
     }
   }
   function bowling() {
@@ -11297,8 +11443,85 @@ function pixelCourt(h) {
   };
 }
 
+// Five columns per glyph, one bit per row. Localized labels fall back to the UI font.
+const arcadeType = {
+  F:[127,9,9,9,1], P:[127,9,9,9,6], Y:[3,4,120,4,3], H:[127,8,8,8,127],
+  "0":[62,81,73,69,62], "1":[0,66,127,64,0], "2":[98,81,73,73,70], "3":[34,65,73,73,54],
+  "4":[24,20,18,127,16], "5":[39,69,69,69,57], "6":[62,73,73,73,50], "7":[1,113,9,5,3],
+  "8":[54,73,73,73,54], "9":[38,73,73,73,62], "°":[2,5,2], "%":[99,19,8,100,99], "-":[8,8,8],
+  ".":[96,96], "/":[96,16,8,4,3], M:[127,2,12,2,127], I:[65,127,65], S:[38,73,73,73,50],
+  G:[62,65,73,73,122], O:[62,65,65,65,62], A:[126,9,9,9,126], L:[127,64,64,64,64],
+  T:[1,1,127,1,1], R:[127,9,25,41,70], K:[127,8,20,34,65], E:[127,73,73,73,65],
+  B:[127,73,73,73,54], C:[62,65,65,65,34], D:[127,65,65,34,28], V:[31,32,64,32,31],
+  U:[63,64,64,64,63], N:[127,2,4,8,127], W:[127,32,24,32,127], "!":[95]
+};
+function arcadeText(label, scale = 2) {
+  const chars = [...String(label).toUpperCase()];
+  if (!chars.every(c => arcadeType[c])) return "";
+  let x = 0, path = "";
+  for (const c of chars) {
+    for (const bits of arcadeType[c]) {
+      for (let y = 0; y < 7; y++) if (bits & (1 << y)) path += `M${x} ${y}h1v1h-1Z`;
+      x++;
+    }
+    x++;
+  }
+  return `<svg width="${(x-1)*scale}" height="${7*scale}" viewBox="0 0 ${x-1} 7" aria-hidden="true"><path fill="currentColor" d="${path}"/></svg>`;
+}
+function courtEffects(h) {
+  const reduced = still();
+  const score = document.createElement("div");
+  score.className = "readout score";
+  score.setAttribute("role", "status");
+  h.court.appendChild(score);
+  // Burst particles are short lived and belong to the court, never the desktop.
+  h.burst = (x, y, colors, size = 1) => {
+    if (reduced) return;
+    const count = size < 1 ? 7 : 16;
+    for (let i = 0; i < count; i++) {
+      const a = i * 2.4, d = size * (32 + i * 17 % 43), dx = Math.cos(a) * d, dy = Math.sin(a) * d;
+      const fleck = document.createElement("i");
+      const star = i % 4 === 0, color = colors[i % colors.length];
+      fleck.style.cssText = `position:absolute;z-index:8700;left:${x}px;top:${y}px;width:4px;height:4px;background:${color};box-shadow:${star ? "0 -4px,0 4px,-4px 0,4px 0" : "0 2px #271a3966"};color:${color}`;
+      h.court.appendChild(fleck);
+      fleck.animate([{transform:"scale(.4)"}, {transform:`translate(${dx*.8}px,${dy*.8-12}px)`,offset:.42},
+        {transform:`translate(${dx}px,${dy+16}px) scale(0)`}], { duration: 330 + i % 5 * 48, easing:"steps(8)" }).onfinish = () => fleck.remove();
+    }
+  };
+  h.recoil = (selector, distance = 4) => {
+    if (reduced) return;
+    for (const el of h.court.querySelectorAll(selector)) {
+      el.animate([0, -1, .65, -.3, 0].map(k => ({ translate: `${distance*k}px ${Math.abs(k)*2}px` })),
+        {duration: 240, easing:"steps(8)"});
+    }
+  };
+  h.result = (label, x, y, kind = "hit", offset = 78) => {
+    const miss = kind === "miss", won = kind === "win";
+    const color = miss ? "#ff9a9f" : won ? "#ffda63" : "#81f5d1";
+    const icon = miss ? "M1 1h2v1h1v1h1V2h1V1h2v2H7v1H6v1h1v1h1v2H6V7H5V6H4v1H3v1H1V6h1V5h1V4H2V3H1Z"
+      : won ? "M1 2h2v2h1V1h1v3h1V2h2v5H1ZM2 8h5v1H2Z" : "M3 0h3v3h3v3H6v3H3V6H0V3h3Z";
+    score.getAnimations().forEach(animation => animation.cancel());
+    score.style.setProperty("--accent", color);
+    score.innerHTML = `<svg width="20" height="20" viewBox="0 0 9 9" aria-hidden="true"><path fill="currentColor" d="${icon}"/></svg>`;
+    const value = document.createElement("b");
+    value.innerHTML = arcadeText(label, 3);
+    if (!value.firstChild) value.textContent = label;
+    score.appendChild(value);
+    score.setAttribute("aria-label", label);
+    const pad = score.offsetWidth / 2 + 14;
+    score.style.left = Math.max(pad, Math.min(h.W-pad, x)) + "px";
+    const nearBoard = h.game === "darts" && Math.abs(x-h.cx) < 116;
+    const labelY = nearBoard ? h.by + 150 : y-offset < 45 ? y+offset : y-offset;
+    score.style.top = Math.max(48, Math.min(h.H-48, labelY)) + "px";
+    if (!reduced) score.animate([{scale:".65",opacity:0},{scale:"1.14",opacity:1,offset:.45},{scale:"1"}],
+      {duration:240,easing:"steps(9)"});
+    h.burst(Math.max(8, Math.min(h.W-8, x)), Math.max(8, Math.min(h.H-8, y)), miss ? ["#ff937f","#ffe0b4","#fff6dc"] : [color,"#fff9db","#ffbc52","#ff87bc"], miss ? .8 : 1.15);
+  };
+}
+
 function gameStart(pet, e, game) {
   const old = $("court"); if (old) old.remove();
+  clearTimeout(calmT); combo=0; clearCombo(pet);
   stopIdleAct(pet); petSet("idle");
   const W = innerWidth, H = innerHeight, cx = W / 2;
   game = game || gameOfToday();
@@ -11310,6 +11533,7 @@ function gameStart(pet, e, game) {
   hoop = { game, pet, court, ball, cx, W, H, k: 1, actors: [] };
   ({ basket: basketScene, soccer: soccerScene, bowl: bowlScene, darts: dartsScene, archery: archeryScene, paper: paperScene })[game]();
 
+  courtEffects(hoop);
   const drawCourt = pixelCourt(hoop);
   court.appendChild(ball);                  // inside the court, so it can pass behind things
   pet.style.opacity = "0";
@@ -11340,17 +11564,23 @@ function basketScene() {
   h.cy = h.H / 2; h.hy = hy;
   h.court.innerHTML = `<svg class="backboard" overflow="visible" width="120" height="150" viewBox="0 0 120 150" style="left:${h.cx - 60}px;top:${hy - 70}px" aria-hidden="true">
       <path d="M-14 0H134V68H-14Z" fill="#ffe3bc" stroke="#302039" stroke-width="5"/>
+      <path fill="#fff7e2" d="M-10 4H30L-10 44ZM-10 52L38 4H51L-9 64ZM85 65L130 20V32L97 65Z"/>
+      <path fill="#e79f85" d="M-10 61H131V66H-10Z"/>
+      <path fill="#5f405d" d="M-1 12h4v4h-4ZM117 12h4v4h-4ZM-1 50h4v4h-4ZM117 50h4v4h-4Z"/>
       <path d="M-6 8H126V60H-6Z M38 36H82V60H38Z" fill="none" stroke="#e0746e" stroke-width="3"/>
     </svg>
     <svg class="hoop" overflow="visible" width="120" height="150" viewBox="0 0 120 150" style="left:${h.cx - 60}px;top:${hy - 70}px" aria-hidden="true">
       <g class="net"><path d="M42 72 L48 96 M52 72 L54 98 M60 72 L60 99 M68 72 L66 98 M78 72 L72 96 M42 72L66 98M52 72L72 96M68 72L48 96M78 72L54 98 M44 80 L76 80 M47 89 L73 89" stroke="#f4f1ea" stroke-width="1.6" fill="none" opacity=".85"/></g>
-      <ellipse cx="60" cy="71" rx="20" ry="4.5" fill="none" stroke="#e8673a" stroke-width="4"/>
+      <path d="M39 71Q60 81 81 71" fill="none" stroke="#48203c" stroke-width="8"/>
+      <ellipse cx="60" cy="71" rx="20" ry="4.5" fill="none" stroke="#ff5b39" stroke-width="4"/>
+      <path d="M43 72L53 74" stroke="#ffcb77" stroke-width="2"/>
     </svg>`;
 }
 function basketThrow(sx, sy, vx, vy) {
   const h = hoop, up = Math.max(0, -vy);
   const { F, Z: HZ, g, R } = HOOP, sh = F / (F + HZ);
   const Yh = (h.cy - h.hy) / sh;                             // the rim's height in "world" units
+  const missLabel = t("dartMiss");
   const X0 = sx - h.cx, Y0 = h.cy - sy;
   const VZ = 1.7 + 0.45 * up, VY = up * 1.05, VX = vx;
   const t0 = performance.now(), spin = (vx >= 0 ? 1 : -1) * (300 + up * 120);
@@ -11364,6 +11594,7 @@ function basketThrow(sx, sy, vx, vy) {
       const made = Math.abs(X) < R && Y > Yh - 0.6 * R && Y < Yh + 2.4 * R;
       decided = made ? "in" : "miss";
       if (made) return basketSink(h.cx + X * sh, h.cy - Y * sh, sh, spin * t / 1000);
+      h.result(missLabel, h.cx + X * s, h.cy - Y * s, "miss", 110);
       h.ball.classList.add("behind");
     }
     hoopPlace(h.cx + X * s, h.cy - Y * s, s, spin * t / 1000);
@@ -11380,6 +11611,8 @@ async function basketSink(x, y, s, rot) {
   await h.ball.animate([at(x, y, rot), at(h.cx, h.hy - 6, rot + 40), at(h.cx, h.hy + 26, rot + 80, s * .95)],
     { duration: 420, easing: "ease-in", fill: "forwards" }).finished;
   h.court.querySelector(".net").classList.add("swish");
+  h.result(t("gameSwish"), h.cx, h.hy, "win", 113);
+  h.recoil(".hoop, .backboard", 3);
   h.ball.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, fill: "forwards" });
   await wait(250);
   win();
@@ -11402,7 +11635,9 @@ const person = (shirt, shorts, arms) => `<svg width="${arms ? 130 : 90}" height=
   ${arms ? `<rect x="0" y="6" width="13" height="2" fill="${shirt}"/><rect x="0" y="5" width="1" height="2" fill="#f2c9a0"/><rect x="12" y="5" width="1" height="2" fill="#f2c9a0"/>` : ""}
   <g transform="translate(${arms ? 2 : 0},${arms ? 2 : 0})">
   <rect x="2" y="3" width="5" height="7" fill="${shirt}"/><rect x="1" y="4" width="1" height="4" fill="${shirt}"/><rect x="7" y="4" width="1" height="4" fill="${shirt}"/>
+  <path fill="#fff5d6" d="M2 8h5v1H2Z"/>
   <rect x="2" y="10" width="5" height="3" fill="${shorts}"/><rect x="2" y="13" width="2" height="5" fill="#f2c9a0"/><rect x="5" y="13" width="2" height="5" fill="#f2c9a0"/>
+  <path fill="#fff5d6" d="M2 14h2v3H2ZM5 14h2v3H5Z"/>
   <rect x="2" y="18" width="2" height="2" fill="#1e1530"/><rect x="5" y="18" width="2" height="2" fill="#1e1530"/><g transform="translate(.5 -2) scale(.5)">${pxRows(BRAIN)}${E_OPEN}</g></g></svg>`;
 function soccerScene() {
   const h = hoop;
@@ -11457,6 +11692,10 @@ function soccerThrow(sx, sy, vx, vy) {
     if (!hoop) return;
     const dt = Math.min(40, now - last); last = now;
     X += VX * dt; Z += VZ * dt; VY -= SOC.g * dt; Y += VY * dt; spin += VZ * dt * .4;
+    if (Y < h.G + 20 && VY < -.5) {
+      const bounce = proj(X, h.G, Z);
+      h.burst(bounce.x, bounce.y, ["#a8ec83", "#58c472", "#d9ffad"], .5);
+    }
     if (Y < h.G + 20) {                                   // on the grass: a bounce, or rolling
       Y = h.G + 20;
       if (VY < -0.08) { VY = -VY * 0.45; VZ *= 0.9; VX *= 0.9; } else { VY = 0; VZ *= 1 - 0.0006 * dt; VX *= 1 - 0.0006 * dt; }
@@ -11479,6 +11718,13 @@ function soccerThrow(sx, sy, vx, vy) {
     const p = proj(X, Y, Math.max(0, Z));
     hoopPlace(p.x, p.y, p.s, spin);
     h.ball.style.zIndex = Math.round(5000 - Z);       // in front of whoever is farther, behind whoever is nearer
+    if (end && !h.reported) {
+      h.reported = true;
+      const label = {goal: t("gameGoal"), blocked: t("gameBlock"), saved: t("gameSave")}[end] || t("dartMiss");
+      h.result(label, p.x, p.y, end === "goal" ? "win" : "miss", 92);
+      if (end === "saved") h.recoil(".keeper svg", 14);
+      if (end === "blocked") squash(h.ball, [{scale:"1.4 .65"},{scale:"1"}], 210);
+    }
     if (end && end !== "goal") h.ball.style.opacity = String(Math.max(0, 1 - (now - endAt) / 700));
     if (end === "goal" && now - endAt > 700) { h.ball.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, fill: "forwards" }); return win(); }
     if (!end && Math.abs(VZ) < 0.15) { end = "stopped"; endAt = now; }                 // ran out of steam
@@ -11505,6 +11751,13 @@ function bowlScene() {
   for (let i = 0; i < 14; i++) {                                                                         // boards
     const x0 = -Hf + i * 2 * Hf / 14, x1 = x0 + 2 * Hf / 14;
     svg += poly([P(x0, 0), P(x1, 0), P(x1, ZE), P(x0, ZE)], i % 2 ? "#f6b975" : "#ffc889");
+  }
+  for (const side of [-1, 1]) {
+    const col = side < 0 ? "#ff76ac" : "#73eddd";
+    svg += lineW(P(side * Gt, 0), P(side * Gt, ZE), 5, col);
+    for (let z = 100; z < ZE; z += 260) {
+      svg += lineW(P(side * (Gt+14), z), P(side * (Gt+14), z+90), 8, col);
+    }
   }
   svg += poly([P(-Hf, BOWL.ZP - 80), P(Hf, BOWL.ZP - 80), P(Hf, ZE), P(-Hf, ZE)], "rgba(255,240,210,.35)");   // pin deck
   for (const x of [-60, -30, 0, 30, 60]) { const a = P(x, 700), b = P(x - 8, 760), c = P(x + 8, 760); svg += poly([a, b, c], "#7a4a24"); }
@@ -11544,7 +11797,10 @@ function bowlThrow(sx, sy, vx, vy) {
           if (Math.abs(X) > EDGE) { off = true; endAt = endAt || now; }      // nothing under it: falls away
           else {
             Y = floor;
-            if (!landed) { landed = true; if (Math.abs(X) > BOWL.HALF) gutter = true; }
+            if (!landed) {
+              const bounce = proj(X, h.G, Z);
+              h.burst(bounce.x, bounce.y, ["#ffda83","#fff8ce","#ff9da0"], .6);
+              landed = true; if (Math.abs(X) > BOWL.HALF) gutter = true; }
             squash(h.ball, [{ scale: "1.25 .7" }, { scale: ".92 1.08" }, { scale: "1" }], 260);
             if (-VY > 0.12) { VY = -VY * 0.38; VZ *= 0.97; VX *= 0.8; } else { VY = 0; rolling = true; }
           }
@@ -11560,6 +11816,15 @@ function bowlThrow(sx, sy, vx, vy) {
     if (off) h.ball.style.opacity = String(Math.max(0, 1 - (now - endAt) / 500));
     if (Z > BOWL.ZP + 160 && !endAt) { h.ball.style.opacity = "0"; endAt = now; }
     h.pins.forEach(placeActor);
+    const down = h.pins.reduce((n, pin) => n + (pin.down ? 1 : 0), 0);
+    if (down > (h.down || 0)) {
+      h.down = down;
+      const deck = proj(0, h.G, BOWL.ZP);
+      h.result(down === 10 ? t("gameStrike") : down + "/10", deck.x, deck.y, down === 10 ? "win" : "hit");
+    } else if (!down && endAt && !h.reported) {
+      h.reported = true;
+      h.result(gutter ? t("gameGutter") : t("dartMiss"), p.x, p.y, "miss");
+    }
     if (endAt && now - endAt > (off ? 700 : 1300)) { const strike = h.pins.every(a => a.down); return strike ? win() : hoopEnd(false); }
     if (p.y > h.H + 300 || Z > BOWL.ZP + 2500) { endAt = endAt || now; }
     requestAnimationFrame(frame);
@@ -11623,17 +11888,21 @@ function dartsScene() {
     const [x0, y0] = C(r0, a0), [x1, y1] = C(r1, a0), [x2, y2] = C(r1, a1), [x3, y3] = C(r0, a1);
     return `<path d="M${x0} ${y0} L${x1} ${y1} A${r1} ${r1} 0 0 1 ${x2} ${y2} L${x3} ${y3} A${r0} ${r0} 0 0 0 ${x0} ${y0}Z" fill="${fill}"/>`;
   };
-  let svg = `<circle cx="${h.cx}" cy="${by}" r="${r * 1.28}" fill="#302039" stroke="#72dfbc" stroke-width="3"/>`;
+  let svg = `<circle cx="${h.cx}" cy="${by+4}" r="${r*1.39}" fill="#211830"/>
+    <circle cx="${h.cx}" cy="${by}" r="${r*1.36}" fill="#372448" stroke="#ff80b1" stroke-width="3"/>
+    <circle cx="${h.cx}" cy="${by}" r="${r * 1.28}" fill="#302039" stroke="#72dfbc" stroke-width="3"/>`;
   const step = Math.PI * 2 / 20;
   DART_ORDER.forEach((n, i) => {
     const a0 = (i - .5) * step, a1 = (i + .5) * step, dark = i % 2 === 0;
     svg += seg(DART.OUTER * s, r * .58, a0, a1, dark ? "#39334e" : "#ffeaca") + seg(r * .58, r * .63, a0, a1, dark ? "#ff4864" : "#40c8a3")
       + seg(r * .63, r * .95, a0, a1, dark ? "#39334e" : "#ffeaca") + seg(r * .95, r, a0, a1, dark ? "#ff4864" : "#40c8a3");
+    const [ledX, ledY] = C(r * 1.32, i * step);
+    svg += `<rect x="${ledX-1.5}" y="${ledY-1.5}" width="3" height="3" fill="${dark ? "#ffb662" : "#d7fff4"}"/>`;
     const [tx, ty] = C(r * 1.14, i * step);
-    svg += `<text x="${tx}" y="${ty + 4}" text-anchor="middle" font-size="${Math.max(9, r * .12)}" font-weight="700" fill="#f4f1ea">${n}</text>`;
+    svg += `<text x="${tx}" y="${ty + 4}" text-anchor="middle" font-size="${Math.max(11, r * .15)}" font-weight="700" fill="#f4f1ea">${n}</text>`;
   });
   svg += `<circle cx="${h.cx}" cy="${by}" r="${DART.OUTER * s}" fill="#40c8a3"/><circle cx="${h.cx}" cy="${by}" r="${DART.BULL * s}" fill="#ff4864"/>`;
-  h.court.innerHTML = `<svg class="field" width="${h.W}" height="${h.H}" aria-hidden="true">${svg}</svg><div class="score" aria-live="polite"></div>`;
+  h.court.innerHTML = `<svg class="field" width="${h.W}" height="${h.H}" aria-hidden="true">${svg}</svg>`;
 }
 function dartScore(dx, dy) {               // dx, dy in world units from the centre (up = +)
   const r = Math.hypot(dx, dy), R = DART.R;
@@ -11657,8 +11926,8 @@ function dartsThrow(sx, sy, vx, vy) {
       const tb = ZB / VZ, Xb = X0 + VX * tb, Yh = Y0 + VY * tb - g * tb * tb / 2;
       const res = dartScore(Xb, Yh - Yb);
       const px = h.cx + Xb * h.sb, py = h.cy - Yh * h.sb;
-      const sc = h.court.querySelector(".score");
-      sc.textContent = res.label; sc.className = "score show" + (res.win ? " gold" : "");
+      h.result(res.label, px, py, res.win ? "win" : res.pts ? "hit" : "miss", 86);
+      if (res.pts) h.recoil(".field", 3);
       if (res.pts) {                                 // stuck in the board
         hoopPlace(px, py, h.sb * 1.1, 0);
         squash(h.ball, [{ scale: "1.4 .6" }, { scale: "1" }], 220);
@@ -11684,13 +11953,19 @@ function archeryScene() {
   const tx = Math.round(h.W * (0.6 + Math.random() * 0.28)), ty = Math.round(ground - 90 - Math.random() * 190);
   Object.assign(h, { ground, ax, ay, tx, ty, k: .7 });
   const R = ARCH.FACE, ring = (i) => R * (10 - i) / 10, cols = ["#f4f1ea", "#f4f1ea", "#2a2438", "#2a2438", "#3c8ee0", "#3c8ee0", "#d8433a", "#d8433a", "#f3c83e", "#f3c83e"];
-  let target = `<rect x="${tx - 4}" y="${ty}" width="8" height="${ground - ty}" fill="#6b4426"/>`;
+  let target = `<ellipse cx="${tx}" cy="${ground}" rx="44" ry="8" fill="#15373766"/>
+    <path d="M${tx} ${ty}L${tx-29} ${ground}h10L${tx} ${ty+46}L${tx+19} ${ground}h10Z" class="post" fill="#ae704c"/>
+    <g class="target"><circle cx="${tx+3}" cy="${ty+4}" r="${R+4}" fill="#a66151" stroke="#33213b" stroke-width="3"/>
+    <circle cx="${tx}" cy="${ty}" r="${R+2}" fill="#302039"/>`;
   for (let i = 0; i < 10; i++) target += `<circle cx="${tx}" cy="${ty}" r="${ring(i)}" fill="${cols[i]}" stroke="rgba(0,0,0,.25)" stroke-width="1"/>`;
-  target += `<circle cx="${tx}" cy="${ty}" r="1.6" fill="#2a2438"/>`;
+  target += `<circle cx="${tx}" cy="${ty}" r="1.6" fill="#2a2438"/></g>`;
   h.court.innerHTML = `<svg class="field" width="${h.W}" height="${h.H}" aria-hidden="true">
       ${target}<g class="aim"></g></svg>
     <svg class="bow" width="${h.W}" height="${h.H}" aria-hidden="true"><g class="bowg"></g></svg>
-    <div class="score" aria-live="polite"></div><div class="aimtext"></div>`;
+    <div class="readout aimtext">
+      <div class="aimline"><svg width="22" height="18" viewBox="0 0 11 9"><path fill="#7eefd8" d="M0 7h2V5h2V3h2V1h2v2H6v2H4v2h7v2H0Z"/></svg><span></span>
+      <svg width="16" height="20" viewBox="0 0 8 10"><path fill="#ffd55e" d="M3 0H7L5 4H8L2 10L3 6H0Z"/></svg><span></span></div>
+      <div class="powerTrack"><i></i></div></div>`;
   h.aim = null;
   drawBow(0, 0, false);
 }
@@ -11720,13 +11995,23 @@ function archeryAim(x, y) {
   for (let i = 1; i <= 7; i++) { const tt = i * 38; dots += `<circle cx="${h.ax + Math.cos(ang) * v * tt}" cy="${h.ay + Math.sin(ang) * v * tt + ARCH.g * tt * tt / 2}" r="${3.2 - i * .3}" fill="rgba(255,255,255,${.85 - i * .1})"/>`; }
   h.court.querySelector(".aim").innerHTML = dots;
   const at = h.court.querySelector(".aimtext");
-  at.textContent = `${Math.round(-ang * 180 / Math.PI)}° · ${Math.round(pow * 100)}%`;
-  at.style.left = (h.ax + 30) + "px"; at.style.top = (h.ay - 90) + "px";
+  const deg = Math.round(-ang * 180 / Math.PI), percent = Math.round(pow * 100);
+  const [angle, power] = at.querySelectorAll("span");
+  if (at.dataset.angle !== String(deg)) {
+    angle.innerHTML = arcadeText(deg + "°");
+    at.dataset.angle = deg;
+  }
+  if (at.dataset.power !== String(percent)) {
+    power.innerHTML = arcadeText(percent + "%");
+    at.querySelector("i").style.clipPath = `inset(0 ${100-percent}% 0 0)`;
+    at.dataset.power = percent;
+  }
+  at.setAttribute("aria-label", `${deg}° · ${percent}%`);
 }
 function archeryFire() {
   const h = hoop, a = h.aim;
   if (!a || a.pow < 0.12) return hoopEnd(false);                // not pulled back: nothing
-  h.court.querySelector(".aim").innerHTML = ""; h.court.querySelector(".aimtext").textContent = "";
+  h.court.querySelector(".aim").innerHTML = ""; h.court.querySelector(".aimtext").remove();
   drawBow(a.ang, 0, false);                                       // the string snaps back
   const arrow = document.createElement("div");
   arrow.className = "arrow"; arrow.innerHTML = `<svg width="64" height="10" viewBox="0 0 64 10" aria-hidden="true"><rect x="6" y="4" width="50" height="2" fill="#d9c7a0"/><path d="M56 1 L64 5 L56 9Z" fill="#9aa0a6"/><path d="M0 0 L10 4 L10 6 L0 10 L4 5Z" fill="#d8433a"/></svg>`;
@@ -11741,15 +12026,14 @@ function archeryFire() {
       if (px < h.tx && x >= h.tx && Math.abs(y - h.ty) <= ARCH.FACE) {   // into the target
         const d = Math.abs(y - h.ty), ringN = Math.max(1, 10 - Math.floor(d / (ARCH.FACE / 10)));
         x = h.tx; draw(); const win10 = ringN === 10;
-        const sc = h.court.querySelector(".score");
-        sc.textContent = win10 ? t("archBull") : String(ringN); sc.className = "score show" + (win10 ? " gold" : "");
-        sc.style.left = (h.tx + 40) + "px"; sc.style.top = (h.ty - 30) + "px";
+        h.result(win10 ? t("archBull") : ringN + "/10", x, y, win10 ? "win" : "hit", 112);
+        h.recoil(".target, .arrow");
         if (win10) setTimeout(win, 700); else setTimeout(() => hoopEnd(false), 1600);
         return;
       }
       if (y >= h.ground || x > h.W + 80 || x < -80) {                     // the grass, or gone
-        draw(); const sc = h.court.querySelector(".score"); sc.textContent = t("dartMiss"); sc.className = "score show";
-        sc.style.left = Math.min(h.W - 120, Math.max(20, x)) + "px"; sc.style.top = (h.ground - 70) + "px";
+        draw();
+        h.result(t("dartMiss"), Math.max(15, Math.min(h.W-15, x)), Math.min(h.ground, Math.max(25, y)), "miss");
         return setTimeout(() => hoopEnd(false), 1300);
       }
     }
@@ -11771,23 +12055,47 @@ function paperScene() {
   const ZB = PAPER.ZB, r = PAPER.BINR, Hb = PAPER.BINH, top = P(0, ZB, Hb), bot = P(0, ZB, 0);
   const rx = r * top.s, ry = r * top.s * 0.32, rxb = r * .8 * bot.s, ryb = r * .8 * bot.s * .32;
   h.binTop = { x: top.x, y: top.y, rx, ry };
-  const back = `<ellipse cx="${top.x}" cy="${top.y}" rx="${rx}" ry="${ry}" fill="#2a2732" stroke="#9aa0a6" stroke-width="2"/>`;
-  const front = `<path d="M${top.x - rx} ${top.y} L${bot.x - rxb} ${bot.y} A${rxb} ${ryb} 0 0 0 ${bot.x + rxb} ${bot.y} L${top.x + rx} ${top.y} A${rx} ${ry} 0 0 1 ${top.x - rx} ${top.y}Z" fill="#919ab8"/>
-    <path d="M${top.x - rx} ${top.y} A${rx} ${ry} 0 0 0 ${top.x + rx} ${top.y}" fill="none" stroke="#c9d1d9" stroke-width="2.5"/>`;
+  // Draw the front lip separately so the brain disappears inside the opening.
+  const back = `<ellipse cx="${bot.x}" cy="${bot.y+5}" rx="35" ry="7" fill="#42213f66"/>
+    <g class="bin"><ellipse cx="${top.x}" cy="${top.y}" rx="${rx+2}" ry="${ry+1}" fill="#41344e" stroke="#302039" stroke-width="3"/>
+    <ellipse cx="${top.x}" cy="${top.y}" rx="${rx}" ry="${ry}" fill="none" stroke="#e5f5fc" stroke-width="2"/></g>`;
+  const front = `<g class="bin"><g transform="translate(${top.x} ${top.y}) scale(${rx/24} ${(bot.y-top.y)/56})">
+    <path d="M-24 0L-19 56Q0 65 19 56L24 0Q0 14 -24 0Z" fill="#8291bb" stroke="#302039" stroke-width="3"/>
+    <path fill="#c2d5ec" d="M-21 6L-17 54L5 58L7 10Z"/><path fill="#59618e" d="M15 8L12 56L17 55L22 5Z"/>
+    <path stroke="#f1faff" stroke-width="3" d="M-17 12L-14 50M-12 13L-11 20"/>
+    <path d="M-20 49Q0 57 20 49M-23 9Q0 19 23 9" stroke="#556389" stroke-width="3" fill="none"/>
+    <path d="M-25 0Q0 15 25 0V5Q0 21 -25 5Z" fill="#eefbff" stroke="#302039" stroke-width="2"/>
+    <g transform="translate(-12 18) scale(1.5)">${pxRows(BRAIN)}${E_OPEN}</g>
+    <path fill="#fffde8" d="M10 14h2v3h3v2h-3v3h-2v-3H7v-2h3Z"/>
+  </g></g>`;
   const side = Math.random() < .5 ? -1 : 1, strength = +(0.6 + Math.random() * 2.6).toFixed(1);
-  h.wind = -side * strength;                                // it blows away from the fan
-  const fp = P(side * 430, ZB - 200, 0), fs = fp.s;
-  h.fan = fp;
-  const fan = `<g transform="translate(${fp.x},${fp.y}) scale(${fs})">
-      <rect x="-6" y="-120" width="12" height="120" fill="#3a3646"/><rect x="-40" y="-8" width="80" height="8" rx="3" fill="#3a3646"/>
-      <g transform="translate(0,-170)"><circle r="52" fill="#edffed" stroke="#302039" stroke-width="4"/>
-        <g class="blades">${[0, 120, 240].map(a => `<ellipse rx="10" ry="40" cy="-24" fill="#39838b" transform="rotate(${a})"/>`).join("")}</g>
-        <circle r="9" fill="#302039"/></g>
-      <text y="-240" text-anchor="middle" font-size="40" font-weight="800" stroke="#302039" stroke-width="10" paint-order="stroke" fill="#fff9e9">${side < 0 ? "→" : "←"} ${strength}</text></g>`;
+  h.wind = -side * strength;
+  const fp = h.fan = P(side * 430, ZB - 200, 0);
+  fp.x = h.cx + side * Math.min(Math.abs(fp.x-h.cx), h.cx-50);
+  const fan = `<g transform="translate(${fp.x} ${fp.y})">
+    <ellipse rx="44" ry="7" cy="3" fill="#42213f66"/>
+    <path fill="#65c5b4" stroke="#302039" stroke-width="3" d="M-7 -48H7V-11H24V-8H30V1H-30V-8H-24V-11H-7Z"/>
+    <path fill="#d7fff2" d="M-5 -40h4v29h-4ZM-23 -9H22v3h-45Z"/>
+    <path fill="#337782" d="M-29 -3h58v3h-58Z"/><rect x="9" y="-13" width="8" height="4" fill="#ff825f"/>
+    <g transform="translate(0 -69)">
+      <circle r="40" stroke="#302039" stroke-width="4" fill="#429b9e"/>
+      <circle cy="-2" r="37" fill="#a4f1d5"/><circle r="33" fill="#defaf1" stroke="#224454" stroke-width="2"/>
+      <g class="blades">${[0,90,180,270].map(a => `<g transform="rotate(${a})">
+        <path d="M-4 -3Q-22 -25 0 -30Q18 -32 14 -20L5 -2Z" fill="#308593" stroke="#24415b" stroke-width="2"/>
+        <path d="M-8 -16Q-8 -30 9 -27L4 -23Q-4 -23 -8 -16" fill="#77e8cf"/></g>`).join("")}</g>
+      <g stroke="#30455c" fill="none" opacity=".55"><circle r="25"/><circle r="17"/>
+        ${[0,45,90,135].map(a=>`<path d="M0 -33V33" transform="rotate(${a})"/>`).join("")}</g>
+      <circle r="9" fill="#ffc362" stroke="#302039" stroke-width="3"/><path fill="#fff6ba" d="M-5 -4h6v3h-6Z"/>
+      <path d="M-30 -20L-21 -30L-13 -33" fill="none" stroke="#fff" stroke-width="3"/>
+    </g></g>`;
+  const direction = side < 0 ? 1 : -1;
   h.court.innerHTML = `<svg class="field" width="${h.W}" height="${h.H}" aria-hidden="true">${back}${fan}</svg>
-    <svg class="goal" width="${h.W}" height="${h.H}" aria-hidden="true">${front}</svg>`;
+    <svg class="goal" width="${h.W}" height="${h.H}" aria-hidden="true">${front}</svg>
+    <div class="readout wind" style="left:${fp.x}px;top:${Math.max(45, fp.y-125)}px" aria-label="${side < 0 ? '→' : '←'} ${strength}">
+      <svg width="28" height="18" viewBox="-7 -5 14 10"><path fill="#7ae8ce" transform="scale(${direction} 1)" d="M-7 -1H0V-5H2V-3H4V-1H6V1H4V3H2V5H0V1H-7Z"/></svg>
+      ${arcadeText(strength.toFixed(1))}</div>`;
   h.court.querySelector(".goal").style.zIndex = Math.round(5000 - ZB) + 1;
-  h.court.querySelector(".blades").style.animationDuration = (0.5 / strength).toFixed(2) + "s";
+  h.court.querySelector(".blades").style.animationDuration = (1.9 / (.7 + strength)).toFixed(2) + "s";
 }
 function paperThrow(sx, sy, vx, vy) {
   const h = hoop, up = Math.max(0, -vy), { ZB, BINR, BINH, g } = PAPER;
@@ -11812,6 +12120,12 @@ function paperThrow(sx, sy, vx, vy) {
     if (end === "rim" || end === "floor") { VX *= .98; VZ *= .98; X += VX * 16; Z += VZ * 16; VY -= g * 16; Y = Math.max(h.G + 18, Y + VY * 16); }
     const p = proj(X, Y, Math.max(0, Z));
     hoopPlace(p.x, p.y, p.s, rot);
+    if (end && !h.reported) {
+      h.reported = true;
+      h.result(end === "in" ? t("gameIn") : end === "rim" ? t("gameRim") : t("dartMiss"), p.x, p.y, end === "in" ? "win" : "miss");
+      if (end !== "floor") h.recoil(".bin", end === "rim" ? 6 : 3);
+      if (end === "floor") squash(h.ball, [{scale:"1.3 .7"},{scale:"1"}], 190);
+    }
     h.ball.style.zIndex = end === "in" ? Math.round(5000 - ZB) : Math.round(5000 - Z);
     if (end === "in" && now - endAt > 500) return win();
     if ((end && end !== "in" && now - endAt > 900) || now - t0 > 6000 || p.y > h.H + 200) return hoopEnd(false);
@@ -11820,7 +12134,6 @@ function paperThrow(sx, sy, vx, vy) {
   requestAnimationFrame(frame);
 }
 
-function win() { const h = hoop; if (!h) return; h.frozen = true; celebrate(); setTimeout(() => hoopEnd(true), 4200); }
 function hoopEnd(won) {
   const h = hoop; if (!h) return;
   hoop = null;
@@ -11831,68 +12144,416 @@ function hoopEnd(won) {
   if (won) h.pet.dataset.act = "jump";
   scheduleAct(won ? 2500 : undefined);
 }
-// ---- the party: two cannons, confetti, the big title, then the stamp ----
-function celebrate() {
-  const cv = document.createElement("canvas");
-  cv.id = "confetti"; cv.width = innerWidth; cv.height = innerHeight;
-  document.body.appendChild(cv);
-  const guns = document.createElement("div");
-  guns.id = "cannons";
-  const gun = (side) => `<svg class="cannon ${side}" width="120" height="96" viewBox="0 0 30 24" shape-rendering="crispEdges" aria-hidden="true">
-      <g class="barrel"><rect x="6" y="4" width="18" height="8" fill="#2a2438"/><rect x="7" y="5" width="16" height="6" fill="#4a4460"/><rect x="22" y="3" width="4" height="10" fill="#2a2438"/><rect x="8" y="6" width="10" height="1" fill="#7a7494"/></g>
-      <rect x="4" y="12" width="14" height="5" fill="#8b5a2b"/><rect x="5" y="17" width="5" height="5" fill="#2a2438"/><rect x="13" y="17" width="5" height="5" fill="#2a2438"/><rect x="6" y="18" width="3" height="3" fill="#c58b4a"/><rect x="14" y="18" width="3" height="3" fill="#c58b4a"/></svg>`;
-  guns.innerHTML = gun("l") + gun("r");
-  document.body.appendChild(guns);
-  const ctx = cv.getContext("2d"), parts = [], COLS = ["#FFD75E", "#F28AAA", "#7EC8F2", "#2BA39A", "#E8A33D", "#ffffff", "#3D4FB8"];
-  const fire = (left) => {
-    const x0 = left ? 70 : cv.width - 70, y0 = cv.height - 70;
-    for (let i = 0; i < 140; i++) {
-      const ang = (left ? -55 : -125) + (Math.random() * 36 - 18), sp = 9 + Math.random() * 9;
-      parts.push({ x: x0, y: y0, vx: Math.cos(ang * Math.PI / 180) * sp, vy: Math.sin(ang * Math.PI / 180) * sp,
-        w: 6 + Math.random() * 6, h: 3 + Math.random() * 4, r: Math.random() * 6, vr: Math.random() * .4 - .2,
-        c: COLS[i % COLS.length], streamer: i % 9 === 0 });
-    }
-    guns.querySelector(left ? ".l" : ".r").classList.remove("boom");
-    void guns.offsetWidth; guns.querySelector(left ? ".l" : ".r").classList.add("boom");
-  };
-  fire(true); fire(false);
-  setTimeout(() => { fire(true); fire(false); }, 700);
-  const t0 = performance.now();
-  const draw = (now) => {
-    ctx.clearRect(0, 0, cv.width, cv.height);
-    for (const p of parts) {
-      p.vy += .22; p.vx *= .992; p.vy *= .992; p.x += p.vx; p.y += p.vy; p.r += p.vr;
-      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillStyle = p.c;
-      if (p.streamer) ctx.fillRect(-1.5, -12, 3, 24); else ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h * Math.abs(Math.cos(p.r * 2)));
-      ctx.restore();
-    }
-    if (now - t0 < 4200) requestAnimationFrame(draw);
-    else { cv.remove(); guns.remove(); }
-  };
-  requestAnimationFrame(draw);
-  // the big title slams down, then the gold stamp under the name
-  const big = document.createElement("div");
-  big.id = "luckBig"; big.textContent = t("luckBig");
-  document.body.appendChild(big);
-  setTimeout(() => big.classList.add("gone"), 3100);
-  setTimeout(() => big.remove(), 3600);
-  setTimeout(() => { stampLuck(true); api("/api/flag", { name: "luck", value: todayStr() }).catch(() => {}); }, 3300);
-}
+// The championship scene runs on one clock. No delayed effects survive the court.
+const luckThemes = {
+  basket:  ["SWISH!",       "#ff8037", "#ffcd5c", "#652541"],
+  archery: ["PERFECT TEN",  "#ff8fb9", "#ffecde", "#632b62"],
+  soccer:  ["GOAL!",        "#36eabd", "#b8ff88", "#0e4854"],
+  darts:   ["BULLSEYE!",    "#fd56bb", "#56f6ff", "#431d79"],
+  paper:   ["PERFECT TOSS", "#53dacf", "#ffdf96", "#23517c"],
+  bowl:    ["STRIKE!",      "#ad8bff", "#ff8fd5", "#382277"]
+};
 const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
-function stampLuck(slam) {
-  const brand = document.querySelector("header .brand");
+function stampLuck() {
   let st = $("luckStamp");
-  if (!st) { st = document.createElement("span"); st.id = "luckStamp"; brand.appendChild(st); }
-  st.textContent = t("luckStamp");
+  if (!st) {
+    st = document.createElement("span");
+    st.id = "luckStamp";
+    st.innerHTML = `<svg width="13" height="11" viewBox="0 0 13 11" fill="currentColor" aria-hidden="true">
+      <path d="M0 2h2v2h2V2h1V0h3v2h1v2h2V2h2v6H0ZM1 9h11v2H1Z"/></svg>KING OF LUCK`;
+    document.querySelector("header .brand").appendChild(st);
+  }
   st.title = t("luckBig");
-  if (slam) { st.classList.remove("slam"); void st.offsetWidth; st.classList.add("slam");
-    brand.animate([{ transform: "none" }, { transform: "translateY(2px)" }, { transform: "translate(-1px,-1px)" }, { transform: "none" }], { duration: 260, delay: 230 }); }
+  return st;
+}
+function win() {
+  const h = hoop;
+  if (!h || h.celebrating) return;
+  h.frozen = h.celebrating = true;
+  for (const el of h.court.querySelectorAll(".readout")) el.remove();
+  api("/api/flag", { name: "luck", value: todayStr() }).catch(() => {});
+  const badge = stampLuck();
+  const cv = document.createElement("canvas");
+  const ctx = cv.getContext("2d");
+  if (still() || !ctx) {
+    setTimeout(() => { if (hoop === h) hoopEnd(true); }, 620);
+    return;
+  }
+  cv.id = "luckScene";
+  cv.setAttribute("aria-hidden", "true");
+  document.body.appendChild(cv);
+  badge.style.visibility = "hidden";
+  const draw = luckPainter(cv, ctx, h.game);
+  const start = performance.now(), root = document.documentElement;
+  const finish = () => {
+    cv.remove();
+    root.style.removeProperty("--luck-jolt");
+    badge.style.visibility = "";
+    if (hoop === h) hoopEnd(true);
+  };
+  let last = -1, revealed = false;
+  const frame = now => {
+    const ms = Math.max(0, now - start);
+    if (ms >= 4490 || hoop !== h) return finish();
+    if (ms >= 2410 && !revealed) {
+      revealed = true;
+      h.court.classList.remove("on");
+      h.court.style.transition = "none";
+      h.pet.style.opacity = "";
+    }
+    if (ms >= 3510 && badge.style.visibility) {
+      badge.style.visibility = "";
+      badge.animate([{scale:"1.32 .7"},{scale:".95 1.12"},{scale:"1"}],{duration:220});
+    }
+    // Two damped impulses, measured in CSS pixels, never move the OS window.
+    const press = ms >= 3510, elapsed = ms - (press ? 3510 : 360);
+    if (elapsed >= 0 && elapsed < 360) {
+      const k = (press ? 13 : 6) * (1 - elapsed / 360) ** 2;
+      root.style.setProperty("--luck-jolt", Math.round(k * Math.sin(elapsed * .136)) + "px " +
+        Math.round(k * Math.cos(elapsed * .103)) + "px");
+    } else root.style.removeProperty("--luck-jolt");
+    if (now - last >= 1000 / 60 - 1 || last < 0) {
+      draw(ms, ms>=2580 ? badge.getBoundingClientRect() : null);
+      last = now;
+    }
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+function luckPainter(cv, g, game) {
+  const [subtitle, accent, light, shade] = luckThemes[game];
+  const ink = "#21152f", pale = "#fffbdc", gold = "#ffcf47", tau = 2 * Math.PI;
+  const { round, sin, cos, abs } = Math;
+  const clamp = x => Math.max(0, Math.min(1, x));
+  const ease = x => 1 - (1 - clamp(x)) ** 3;
+  const seed = i => (Math.sin(i * 71.43 + 19) * 397 + 398) % 1;
+  const rect = (x,y,w,h,c) => { g.fillStyle = c; g.fillRect(round(x),round(y),round(w),round(h)); };
+  function oval(x,y,a,b,c) {
+    for (let j = -Math.floor(b); j <= b; j++) {
+      const dx = round(a * Math.sqrt(1 - (j/b)**2));
+      rect(x-dx,y+j,2*dx+1,1,c);
+    }
+  }
+  const dot = (x,y,r,c) => oval(x,y,r,r,c);
+  function line(x,y,u,v,w,c) {
+    const n = Math.ceil(Math.max(abs(u-x),abs(v-y))) || 1;
+    for (let j=0; j<=n; j++) rect(x+(u-x)*j/n,y+(v-y)*j/n,w,w,c);
+  }
+  function star(x,y,r,c) {
+    if (r < 1) return;
+    rect(x-r,y,r*2+1,1,c); rect(x,y-r,1,r*2+1,c);
+    if (r>3) rect(x-1,y-1,3,3,c);
+    rect(x,y,1,1,pale);
+  }
+  function plate(x,y,w,h,c) {
+    rect(x+3,y,w-6,h,c); rect(x,y+3,w,h-6,c);
+  }
+  function ring(x,y,r,w,c) {
+    g.strokeStyle=c; g.lineWidth=w;
+    g.beginPath(); g.arc(round(x),round(y),r,0,tau); g.stroke();
+  }
+  // Cache the beveled lettering. The traveling reflection is clipped to its face.
+  function type(text, size, raised) {
+    const points = [];
+    let x = 0;
+    for (const ch of text) {
+      if (ch === " ") { x+=2; continue; }
+      for (const bits of arcadeType[ch]) {
+        for (let y=0; y<7; y++) if (bits & (1<<y)) points.push([x*size,y*size]);
+        x++;
+      }
+      x++;
+    }
+    const layer = document.createElement("canvas");
+    layer.width = (x-1)*size+16; layer.height = 7*size+24;
+    const p = layer.getContext("2d");
+    const paint = (edge, dy, color) => {
+      p.fillStyle=color;
+      for (const [a,b] of points) p.fillRect(8+a-edge,8+b-edge+dy,size+edge*2,size+edge*2);
+    };
+    if (raised) {
+      paint(5,5,ink); paint(5,0,ink); paint(2,5,"#922d38"); paint(2,2,"#eb6427");
+      paint(1,0,"#fff5af");
+      const fill = p.createLinearGradient(0,8,0,8+size*7);
+      for (const [at,c] of [[0,pale],[.43,"#ffe37d"],[.44,"#ffb72e"],[1,"#ffdf54"]]) fill.addColorStop(at,c);
+      paint(0,0,fill);
+    } else paint(0,0,ink);
+    return layer;
+  }
+  const title = type("KING OF LUCK",5,true), ribbon = type(subtitle,2,false);
+  function hero(t) {
+    const y = -71 + round(3*sin(t*5));
+    g.save(); g.translate(0,y);
+    for (const sign of [-1,1]) {
+      g.save(); g.scale(sign,1);
+      if (game==="archery") {
+        for (let i=0;i<3;i++) flower(41+i*8,i*8-5,8-i);
+      } else if (game==="paper") {
+        plane(55,6+5*sin(t*7),1);
+      } else if (game==="darts") {
+        for(let i=0;i<3;i++) {
+          const x=39+9*i, dy=round(3*cos(t*7+i));
+          line(x,dy,x+7,dy+9,4,light);line(x,dy+18,x+7,dy+9,4,accent);
+        }
+      } else if(game==="soccer") {
+        for(let i=0;i<3;i++)star(45+i*10,12-i*7,6-i+2*sin(t*6+i),gold);
+      } else if(game==="bowl") {
+        pin(52,7,.56+.15*sin(t*6));
+      } else for (let i=0; i<3; i++) {
+        const w=31-i*7, v=8+i*8+round(3*sin(t*7));
+        line(31,v,31+w,v-12,7,ink); line(32,v+1,32+w,v-11,4,gold);
+        line(32,v+1,32+w,v-11,2,pale);
+      }
+      g.restore();
+    }
+    BRAIN.forEach((row,j)=>[...row].forEach((c,i)=>{ if(PAL[c]) rect((i-8)*5,(j-8)*5,5,5,PAL[c]); }));
+    for (const x of [-20,13]) {
+      rect(x,4,8,5,ink); rect(x+2,1,4,4,ink); rect(x-1,7,10,3,PAL.p);
+    }
+    rect(-6,8,10,4,ink); rect(-4,12,6,2,ink);
+    if(game==="darts") {
+      rect(-27,0,53,4,ink);
+      for(const x of [-24,4]){
+        rect(x,2,18,9,ink);rect(x+3,3,6,2,light);rect(x+3,11,12,2,ink);
+      }
+    }
+    // Stepped crown, enamel ruby and animated glint.
+    const bob = round(3*sin(t*6));
+    g.translate(0,bob-27);
+    for (const [d,c] of [[3,ink],[0,gold]]) {
+      rect(-21-d,-10-d,42+2*d,14+2*d,c);
+      for (const x of [-21,-5,11]) rect(x-d,-18-d-(x===-5?5:0),10+2*d,12+2*d+(x===-5?5:0),c);
+    }
+    rect(-21,0,42,4,"#d46b2a");rect(-21,-5,42,3,pale);
+    rect(-4,-12,8,10,"#d64566");rect(-2,-14,4,14,"#f96778");rect(-2,-12,3,4,pale);
+    star(20,-18,5+3*sin(t*10),pale);
+    g.restore();
+  }
+  function ball(x,y,soccer,t) {
+    g.save(); g.translate(round(x),round(y)); g.rotate(round(t*10)*.25);
+    dot(0,0,22,ink); dot(0,0,19,soccer?pale:"#ff842d");
+    if (soccer) {
+      dot(0,0,7,ink);
+      for(let i=0;i<5;i++) {
+        const a=tau*i/5;
+        line(0,0,17*cos(a),17*sin(a),1,ink);dot(18*cos(a),18*sin(a),5,ink);
+      }
+    } else {
+      rect(-1,-19,3,39,ink);rect(-19,-1,39,3,ink);
+      for(let i=-15;i<=15;i++) for(const d of [-1,1]) rect(d*(8+i*i/42)-1,i,3,1,ink);
+    }
+    g.restore(); star(x-10,y-12,4,pale);
+  }
+  function flower(x,y,r) {
+    dot(x,y,r+2,"#802c68");
+    for(let i=0;i<5;i++) dot(x+r*.66*cos(i*tau/5),y+r*.66*sin(i*tau/5),r*.56,i%2?"#ffa5c0":"#ffd9d7");
+    dot(x,y,r*.33,"#ffba46");
+  }
+  function plane(x,y,dir) {
+    g.save();g.translate(round(x),round(y));g.scale(dir,1);
+    for(let i=0;i<43;i++) {
+      const a=i/43;
+      rect(i-21, -7-6*a,1,23*(1-a)+1,"#f7ffff");
+      rect(i-21, 1-14*a,1,10*(1-a)+1,"#8ab8df");
+      rect(i-21, 1-14*a,1,3*(1-a)+1,"#356196");
+    }
+    g.restore();
+  }
+  function pin(x,y,rot) {
+    g.save();g.translate(round(x),round(y));g.rotate(rot);
+    for(let i=-24;i<=24;i++) {
+      const w = i < -10 ? 6-((i+17)/4)**2 : i<0 ? 4+i*.05 : 10-((i-13)/5)**2;
+      rect(-w-2,i,2*w+4,2,ink);rect(-w,i,2*w,1,i>=-10&&i<=-5?"#fd5578":pale);
+      rect(w-3,i,3,1,i>=-10&&i<=-5?"#ba3863":"#c8c3f0");
+    }
+    g.restore();
+  }
+  // Distinct silhouettes and motion paths, even with the colors removed.
+  function signature(t, span) {
+    const fly = ease((t-.08)/.58);
+    for (const dir of [-1,1]) {
+      g.save();g.scale(dir,1);
+      if (game==="basket") {
+        const x=190*fly, y=-50-42*sin(fly*Math.PI)+8*sin(5*t);
+        for(let i=22;i>=0;i--) {
+          const v=t*13-i*.4;
+          dot(x+i*3,y-i*2+5*sin(v),22-i*.84,i%3?"#f64b28":"#ff942a");
+          if(i<18)dot(x+i*3,y-i*2+5*sin(v),15-i*.7,"#ffe459");
+        }
+        ball(x,y,false,t);
+        for(let i=0;i<24;i++) rect(100+seed(i)*138,span-((t*112+seed(i+3)*298)%(2*span)),2,5,gold);
+      } else if (game==="archery") {
+        for(let i=0;i<3;i++)ring(0,-48,40+((t*76+i*60)%180),2,"#ffbdce88");
+        for(let i=0;i<10;i++) {
+          const a=i*.21-.42,x=224-68*sin(a),y=82-94*cos(a);
+          if(i<9)line(x,y,224-68*sin(a+.21),82-94*cos(a+.21),4,ink);
+          flower(x,y,4+8*seed(i+3)+2*sin(t*4+i));
+        }
+        for(let i=0;i<35;i++) {
+          const y=(t*64+seed(i+2)*2*span)%(2*span)-span;
+          rect(220*seed(i)+12*sin(i+y*.05),y,5,2+2*abs(cos(i+t*4)),i%2?accent:pale);
+        }
+      } else if (game==="soccer") {
+        const dx = 60+120*sin(t*2);
+        g.fillStyle="#c7fff42b"; g.beginPath();g.moveTo(200,-span);g.lineTo(dx-85,span);g.lineTo(dx+85,span);g.fill();
+        for(let i=0;i<5;i++)for(let j=0;j<3;j++)rect(170+i*11,-span+12+j*10,8,7,(i+j+Math.floor(t*8))%4?light:pale);
+        for(let i=0;i<28;i++){
+          const y=span-20-abs(17*sin(i+t*4));
+          rect(9*i,y,6,50,i%3===0?accent:"#22887e");rect(9*i,y-6,6,5,pale);
+        }
+        ball(195*fly,64-abs(sin(t*4))*44,true,t);
+      } else if (game==="darts") {
+        const x=192*fly, y=60+6*sin(t*5);
+        for(let i=4;i>0;i--)dot(x,y,9*i,[gold,accent,ink,light,ink][i]);
+        dot(x,y,5,gold);ring(x,y,39,2,accent);
+        for(let i=0;i<8;i++){
+          const a=i*tau/8+t;star(x+46*cos(a),y+46*sin(a),3,light);
+        }
+        let u=225,v=-span;
+        for(let i=1;i<=9;i++){
+          const a=180+55*seed(i+Math.floor(t*8)),b=-span+i*span/9;
+          line(u,v,a,b,5,accent);line(u+1,v,a+1,b,2,pale);u=a;v=b;
+        }
+      } else if (game==="paper") {
+        for(let j=0;j<3;j++) {
+          const a=t*2.6+j*2.1;
+          for(let i=1;i<34;i++){
+            const b=a-i*.05;
+            if(i%4!==0)rect(160+59*cos(b),76*sin(b)+j*23-27,3,2,light);
+          }
+          plane(160+59*cos(a),76*sin(a)+j*23-27,sin(a)>0?-1:1);
+        }
+      } else {
+        for(let i=0;i<5;i++){
+          const k=clamp((t-.16-i*.05)/.85);
+          pin(46+ease(k)*(75+i*19),90-135*sin(Math.PI*k)-i*35+6*sin(t*4+i),k*(4.2+i*1.1)+.15*sin(t*5+i));
+        }
+        dot(190,72,24,ink);dot(190,70,21,accent);
+        for(const [x,y] of [[183,62],[194,60],[191,71]])dot(x,y,4,ink);
+        star(203,57,5,pale);
+      }
+      g.restore();
+    }
+  }
+  function award(t,span) {
+    const show=ease(t/.28);
+    g.save();g.globalAlpha=show*.72;
+    rect(-240,-span,480,2*span,shade);
+    g.fillStyle=accent;g.globalAlpha=show*.23;
+    for(let i=0;i<24;i++){
+      const a=i*tau/24+t*.16;
+      g.beginPath();g.moveTo(0,0);g.lineTo(400*cos(a),400*sin(a));g.lineTo(400*cos(a+.11),400*sin(a+.11));g.fill();
+    }
+    g.globalAlpha=show;
+    for(let i=0;i<60;i++){
+      const a=seed(i)*tau,r=65+((t*95+seed(i+1)*260)%241);
+      line(r*cos(a),r*sin(a),(r+20)*cos(a),(r+20)*sin(a),1,i%3?accent:light);
+    }
+    signature(t,span);
+    for(let i=0;i<42;i++)star(seed(i+52)*460-230,seed(i+4)*span*2-span,3+3*sin(i+t*5),pale);
+    const impact=clamp((t-.36)/.5);
+    if(impact>0 && impact<1)ring(0,0,30+215*ease(impact),8*(1-impact),pale);
+    g.restore();
+    g.save();
+    const rise=ease((t-.02)/.34);
+    g.translate(0,round(21+60*(1-rise)));
+    g.scale(rise,rise);
+    hero(t);
+    if(t>.12) {
+      g.save();
+      const slam=1+1.8*(1-clamp((t-.12)/.24))**2;
+      const intro = 1-clamp((t-.12)/.24);
+      if(game==="soccer") g.translate(0,185*intro**2);
+      if(game==="archery") g.translate(-460*intro**2,0);
+      if(game==="darts") g.rotate(-(intro**2) * .68);
+      if(game==="paper") { g.translate(365*intro**2,-80*intro); g.rotate(-.28*intro); }
+      if(game==="bowl") { g.translate(0,-165*intro**2); g.rotate(.12*intro); }
+      g.scale(slam,slam-.14*sin(Math.PI*clamp((t-.36)/.15)));
+      g.drawImage(title,-round(title.width/2),-24);
+      g.restore();
+    }
+    if(t>.42) {
+      const w=round(ribbon.width/2)+10;
+      g.translate(0,round(43+20*(1-ease((t-.42)/.22))));
+      for(const d of [-1,1]) {
+        rect(d*(w+8)-14,-6,28,20,ink);rect(d*(w+8)-11,-4,22,15,accent);
+        star(d*(w+34),1,5+2*sin(6*t),gold);
+      }
+      plate(-w,-15,w*2,30,ink);plate(-w+3,-12,w*2-6,23,light);
+      g.drawImage(ribbon,-round(ribbon.width/2),-15);
+    }
+    g.restore();
+  }
+  function seal(ms,x,y) {
+    const u=clamp((ms-2660)/695), fly=u*u*(3-2*u), press=clamp((ms-3340)/170)**3;
+    const lift=clamp((ms-3620)/410), impact=clamp((ms-3510)/850);
+    if(ms<4030){
+      g.save();
+      const px=x*(1-fly), py=y*(1-fly)-14*(1-press)*fly+40*sin(fly*Math.PI)-110*lift*lift;
+      const scale=(1+Math.max(.9,Math.min(3,innerWidth/565-1))*(1-fly)+.22*sin(Math.PI*fly))*(1-lift*.3);
+      g.translate(round(px),round(py));
+      g.rotate(-.45*(1-fly)-.08+lift*.3);
+      g.scale(scale,scale*(1-.30*sin(Math.PI*clamp((ms-3510)/145))));
+      g.globalAlpha=ease((ms-2580)/150)*(1-lift);
+      // Lacquered handle, brass collar, rubber pad.
+      rect(-10,-51,20,37,ink);rect(-7,-50,14,35,"#a62d46");rect(-5,-45,4,31,"#f45d54");
+      oval(0,-49,20,16,ink);oval(0,-49,17,13,"#b53046");oval(0,-53,15,9,"#fa645f");oval(-6,-56,6,3,"#ffceb0");
+      plate(-16,-25,32,13,ink);rect(-13,-22,26,8,gold);rect(-11,-21,6,7,pale);
+      plate(-29,-17,58,20,ink);rect(-26,-14,52,9,"#c03844");rect(-26,-14,52,3,"#ff9061");
+      rect(-26,-5,52,3,gold);rect(-25,0,50,2,"#811934");
+      g.restore();
+    }
+    if(impact>0) {
+      if(impact<.42) {
+        g.save();
+        g.globalAlpha=.86*(1-impact/.42);
+        for(let i=0;i<16;i++){
+          const a=i*tau/16, r=22+impact*130;
+          line(24*cos(a),8*sin(a),r*1.4*cos(a),r*sin(a),2,i%2?gold:"#ff8044");
+        }
+        g.restore();
+      }
+      g.save();g.globalAlpha=1-impact;
+      ring(0,0,15+114*ease(impact),4*(1-impact),gold);
+      for(let i=0;i<44;i++){
+        const a=tau*seed(i),r=(28+95*seed(i+4))*ease(impact);
+        star(cos(a)*r,sin(a)*r+24*impact**2,2+seed(i+3)*4,[gold,accent,"#e66e35"][i%3]);
+      }
+      g.restore();
+    }
+  }
+  return (ms,bounds) => {
+    const w=Math.max(480,round(224*innerWidth/innerHeight)), h=round(w*innerHeight/innerWidth);
+    if(cv.width!==w || cv.height!==h){cv.width=w;cv.height=h;g.imageSmoothingEnabled=false;}
+    g.clearRect(0,0,w,h);
+    if(ms<2730){
+      g.save();g.globalAlpha=.62*clamp(ms/200)*(1-clamp((ms-2250)/160));
+      rect(0,0,w,h,ink);g.restore();
+      g.save();g.translate(round(w/2),round(h/2));
+      const k=1-.89*ease((ms-2340)/390);
+      g.scale(k,k);
+      award(ms/1000,Math.ceil(h/2)+2);
+      g.restore();
+      if(ms>2340){g.save();g.globalCompositeOperation="destination-out";g.globalAlpha=clamp((ms-2340)/390);rect(0,0,w,h,ink);g.restore();}
+    }
+    if(ms>=2580) {
+      const box = cv.getBoundingClientRect();
+      const x=(bounds.left-box.left+bounds.width/2)*w/innerWidth;
+      const y=(bounds.top-box.top+bounds.height/2)*h/innerHeight;
+      g.save();g.translate(round(x),round(y));
+      const s=Math.min(1.55,101*w/innerWidth/50);
+      g.scale(s,s);
+      seal(ms,(w/2-x)/s,(h*.56-y)/s);
+      g.restore();
+    }
+  };
 }
 async function checkLuck() {
   api("/api/flag?name=game").then(f => { gameOverride = (f && f.value) || ""; }).catch(() => {});
   const f = await api("/api/flag?name=luck").catch(() => null);
   const today = f && f.value === todayStr();
-  if (today) stampLuck(false); else { const st = $("luckStamp"); if (st) st.remove(); }
+  if (hoop?.celebrating) return;
+  if (today) stampLuck(); else { const st = $("luckStamp"); if (st) st.remove(); }
 }
 setInterval(() => { const st = $("luckStamp"); if (st) checkLuck(); }, 60000);   // gone after midnight
 
