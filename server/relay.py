@@ -183,8 +183,11 @@ def model_info(model: str) -> dict:
     p = prices().get(model) or [0, 0, 0]
     auto = [v[0] for m, v in prices().items() if m not in manual_models()] or [v[0] for v in prices().values()]
     lite = min(auto) or 1                       # "1x" stays the cheapest Auto model (12-12)
+    ps = plans()
+    needs = next((n for n in ("welcome", "pro", "max") if model in (ps.get(n) or {}).get("models", [])), "max")
     return {"usd_per_m_in": p[0], "usd_per_m_out": p[1], "relative": round(p[0] / lite, 1),
-            "manual": model in manual_models()}       # 12-12: Auto in the app skips these
+            "manual": model in manual_models(),       # 12-12: Auto in the app skips these
+            "plan": "max" if needs == "max" else "pro"}   # 12-12: the plan that unlocks it ("Max" for Opus)
 
 
 def cheapest_model() -> str:

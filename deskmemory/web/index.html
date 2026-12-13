@@ -5976,9 +5976,14 @@ function loadBilling() {                 // prices + links, once per run (the se
 // ---- account: avatar, menu, sign-in, settings -----------------------------------------------
 let me = null, settings = { lang: "en", model: "auto" };
 // "gemini-3.8-flash" -> "3.8-flash"; 12-12: "claude-sonnet-5-5" -> "Claude Sonnet 5.5"
+// 12-12: one style for every model: "Claude Sonnet 5.5", "Gemini 3.5 Flash-Lite", "Gemini 4 Argon"
 const short = (id) => { id = String(id || "");
+  const cap = (w) => w ? w[0].toUpperCase() + w.slice(1) : w;
   const c = id.match(/^claude-([a-z]+)-(\d+)(?:-(\d+))?$/);
-  return c ? `Claude ${c[1][0].toUpperCase()}${c[1].slice(1)} ${c[2]}${c[3] ? "." + c[3] : ""}` : id.replace(/^gemini-/, ""); };
+  if (c) return `Claude ${cap(c[1])} ${c[2]}${c[3] ? "." + c[3] : ""}`;
+  const g = id.match(/^gemini-(\d+(?:\.\d+)?)-(.+)$/);
+  if (g) return `Gemini ${g[1]} ${g[2].split("-").map(cap).join("-")}`;
+  return id; };
 function planText(x) {
   if (!x || !x.signed_in) return "";
   if (x.plan === "welcome") return t("welPlan", fmt(x.plan_until).slice(0, 10));
@@ -6126,7 +6131,7 @@ const modelHint = id => modelUses.has(id) ? t(modelUses.get(id)) : "";
 const modelName = id => id === "auto" ? t("auto") : short(id);
 function modelLabel(m) {
   const hint = modelHint(m.id);
-  return modelName(m.id) + (m.locked ? t("locked") : "") + (hint ? " · " + hint : "");
+  return modelName(m.id) + (m.locked ? (m.needs === "max" ? " (Max)" : t("locked")) : "") + (hint ? " · " + hint : "");
 }
 function paintModel() {
   const sel = $("model"); if (!sel) return;
@@ -6155,7 +6160,7 @@ function modelMenu(btn) {
   m.innerHTML = `<div class="sortmt">${t("model")}</div>` + list.map(mod => {
     const on = mod.id === cur, label = modelName(mod.id), hint = modelHint(mod.id);
     return `<button role="menuitemradio" aria-checked="${on}" data-id="${esc(mod.id)}" class="${on ? "on" : ""}${mod.locked ? " off" : ""}">
-      <span class="cxi">${on ? TICKSVG : ""}</span><span class="cxl">${esc(label)}${mod.locked ? `<i class="ptag">PRO</i>` : ""}${hint ? `<small>${esc(hint)}</small>` : ""}</span></button>`;
+      <span class="cxi">${on ? TICKSVG : ""}</span><span class="cxl">${esc(label)}${mod.locked ? `<i class="ptag">${mod.needs === "max" ? "MAX" : "PRO"}</i>` : ""}${hint ? `<small>${esc(hint)}</small>` : ""}</span></button>`;
   }).join("");
   document.body.appendChild(m); ctxOpen = m; btn.classList.add("open"); btn.setAttribute("aria-expanded", "true");
   const z = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
@@ -6174,7 +6179,7 @@ function modelMenu(btn) {
     const b = ev.target.closest("button[data-id]"); if (!b) return;
     const id = b.dataset.id, mod = list.find(x => x.id === id);
     closeCtx(); sortShut = { btn: null, at: 0 };
-    if (mod && mod.locked) { needPro(); return; }
+    if (mod && mod.locked) { if (mod.needs === "max" && !freePlan()) openSettings("sub"); else needPro(); return; }   // 12-12: Opus needs Max
     if (id === cur) return;
     $("model").value = id; paintModel();
   };

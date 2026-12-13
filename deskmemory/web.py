@@ -564,7 +564,8 @@ class Api:
         a = auto_models(allowed, everything)
         models = [{"id": "auto", "simple": a["simple"], "hard": a["hard"]}] + [
             {"id": m, "relative": (everything.get(m) or {}).get("relative"),
-             "locked": m not in allowed} for m in everything]
+             "locked": m not in allowed, "needs": (everything.get(m) or {}).get("plan") or "pro"}
+            for m in everything]
         admin = bool(info.get("admin"))
         with self.store.lock:                     # remembered, so View as stays while previewing "signed out"
             if (self.store.get_meta("dev:admin") == "1") != admin:

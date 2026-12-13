@@ -1008,3 +1008,11 @@ def test_claude_models_are_billed_and_offered_by_plan(relay, monkeypatch):
     monkeypatch.setenv("RELAY_MANUAL_MODELS", "")
     assert r.cheapest_model() == "claude-haiku-5-5"                      # once tested: Haiku takes over
     monkeypatch.delenv("RELAY_MANUAL_MODELS")
+
+
+def test_each_model_says_which_plan_unlocks_it(relay, monkeypatch):
+    """12-12: Opus is a Max model, so the app shows "Max" on it, not "Pro"."""
+    r, c, _ = relay
+    monkeypatch.setenv("RELAY_PLANS", json.dumps(r.DEFAULT_PLANS))
+    assert r.model_info("claude-opus-5-5")["plan"] == "max"
+    assert r.model_info("claude-sonnet-5-5")["plan"] == "pro" and r.model_info("gemini-3.8-flash")["plan"] == "pro"
