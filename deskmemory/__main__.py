@@ -762,8 +762,7 @@ def ai_cmd(cfg: Config, args) -> int:
     elif args.action == "on":
         if s.ai_provider == "relay":
             print(AI_NOTICE.format(
-                who=f"the DeskMemory server ({s.ai_relay_url}), which passes it to Google"
-                    f" Gemini ({s.ai_model or 'model not set'})",
+                who=f"the DeskMemory server ({s.ai_relay_url}), which uses Anthropic Claude or Google Gemini",
                 terms="The server keeps no copy: it only counts how many requests you made."))
         else:
             print(AI_NOTICE.format(who=f"Google Gemini ({s.ai_model or 'model not set'})",
@@ -802,7 +801,7 @@ def auto_models(allowed: list[str], info: dict) -> dict:
     return {"simple": simple, "hard": AUTO_HARD if AUTO_HARD in allowed else simple}
 
 
-def make_asker(cfg: Config, store, on_progress=None, dates: bool = True):
+def make_asker(cfg: Config, store, on_progress=None, dates: bool = True, *, relay_model: str | None = None):
     """An Asker ready to use, or a message saying what's missing."""
     from . import ask
     from .privacy import load_settings
@@ -810,9 +809,10 @@ def make_asker(cfg: Config, store, on_progress=None, dates: bool = True):
     if s.ai_provider == "relay":
         token = ask.load_ai_key(cfg.data_dir, ask.RELAY_TOKEN_FILE)
         if s.ai_enabled and token and s.ai_relay_url:
-            prov = ask.RelayProvider(s.ai_relay_url, token, s.ai_model)
+            model = s.ai_model if relay_model is None else relay_model
+            prov = ask.RelayProvider(s.ai_relay_url, token, model)
             auto = None
-            if s.ai_model == "auto":
+            if model == "auto":
                 try:
                     info = prov.me()
                 except ask.ProviderError as e:

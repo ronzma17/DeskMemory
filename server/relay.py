@@ -61,18 +61,21 @@ def env(name: str, default: str = "") -> str:
 # 12-08 pricing (guide 7.49, 7.50):
 #   free     no AI at all: recording, search, timeline, gallery and the local day summary
 #            cost us nothing, so a free account can never lose money.
-#   welcome  a NEW account, its first 14 days: 500 points on every model, plus the AI diary
+#   welcome  a NEW account, its first 14 days: 500 points on the default model, plus the AI diary
 #            (summary / weekly report / to-do checks, at most RELAY_DIARY_DAILY a day).
 #            Used up or 14 days over: a free account. (Replaces the uncapped 3-day Pro trial.)
 #   pro      $16.99 a month (12-08, was $8.99): 9,000 points ($9 of AI at most) + 30 AI diary
 #            runs a day (~$4.50 a month at most). After Stripe (2.9% + $0.30, Billing 0.7%)
 #            about $16.08 is left: even a user who uses every last point leaves ~$2.50.
-PRO_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-argon", "gemini-4-carbon",
-              "claude-haiku-5-5", "claude-sonnet-5-5"]          # 12-12: Claude (server/anthropic.py)
+LONG_BODY = 2_000_000  # allow large Haiku inputs to reach the token check
+HAIKU = "claude-haiku-5-5"
+FLASH_LITE = "gemini-3.5-flash-lite"
+PRO_MODELS = [HAIKU, FLASH_LITE, "gemini-3.8-flash", "claude-sonnet-5-5",
+              "gemini-4-argon", "gemini-4-carbon"]
 MAX_MODELS = PRO_MODELS + ["claude-opus-5-5"]                  # 12-12: Opus only on Max
 DEFAULT_PLANS = {
     "free": {"points": 0, "per": "month", "models": []},
-    "welcome": {"points": 500, "per": "gift", "models": PRO_MODELS, "diary": 8},
+    "welcome": {"points": 500, "per": "gift", "models": [HAIKU, FLASH_LITE], "diary": 8},
     "pro": {"points": 9000, "per": "month", "models": PRO_MODELS, "diary": 30},
     # 12-08: Max, $100 a month: 60,000 points ($60) + 50 diary runs a day (~$7.50). After
     # Stripe (~$3.90) about $96 is left: a user who uses every last point still leaves ~$28.
@@ -89,21 +92,19 @@ PLAN_CENTS = {1699: "pro", 10000: "max"}
 # upcoming rates where Google announced a rise (Gemini 4: $4/$20 from 2026-12-01;
 # 3.8 Flash: $1.50/$7.50 from 2027-01-01), so plans don't lose money on the switch day.
 DEFAULT_PRICES = {
-    "gemini-3.5-flash-lite": [0.30, 2.50, 0.03],
+    FLASH_LITE: [0.30, 2.50, 0.03],
     "gemini-3.8-flash": [1.50, 7.50, 0.15],
     "gemini-4-argon": [4.00, 20.00, 0.20],
     "gemini-4-carbon": [4.00, 20.00, 0.20],
     # 12-12, Anthropic's list prices (platform.claude.com/docs/en/about-claude/pricing).
     # Cache writes cost 1.25x input (added in request_cost). Haiku 5.5 costs 5x for a
     # prompt over 100,000 tokens (LONG_PROMPT below).
-    "claude-haiku-5-5": [0.10, 0.50, 0.01],
+    HAIKU: [0.10, 0.50, 0.01],
     "claude-sonnet-5-5": [2.00, 10.00, 0.10],
     "claude-opus-5-5": [4.00, 20.00, 0.20],
 }
-LONG_PROMPT = {"claude-haiku-5-5": (100_000, 5.0)}   # model: (prompt tokens over which, price x)
-# 12-12: models offered only when the user picks them: "Auto" and the free AI diary keep to
-# the others until these are tested (RELAY_MANUAL_MODELS="" lets Auto and the diary use them).
-MANUAL_MODELS = "claude-haiku-5-5,claude-sonnet-5-5,claude-opus-5-5"
+LONG_PROMPT = {HAIKU: (100_000, 5.0)}   # model: (prompt tokens over which, price x)
+MANUAL_MODELS = "claude-sonnet-5-5,claude-opus-5-5"
 
 
 def diary_limit(plan: dict) -> int:
@@ -181,8 +182,7 @@ def request_cost(model: str, meta: dict) -> tuple[float, int]:
 
 def model_info(model: str) -> dict:
     p = prices().get(model) or [0, 0, 0]
-    auto = [v[0] for m, v in prices().items() if m not in manual_models()] or [v[0] for v in prices().values()]
-    lite = min(auto) or 1                       # "1x" stays the cheapest Auto model (12-12)
+    lite = (prices().get(cheapest_model()) or [1])[0] or 1
     ps = plans()
     needs = next((n for n in ("welcome", "pro", "max") if model in (ps.get(n) or {}).get("models", [])), "max")
     return {"usd_per_m_in": p[0], "usd_per_m_out": p[1], "relative": round(p[0] / lite, 1),
@@ -191,9 +191,39 @@ def model_info(model: str) -> dict:
 
 
 def cheapest_model() -> str:
-    """The diary always uses the cheapest model any plan offers."""
+    """Default for automatic requests."""
     ms = [m for m in allowed_models() if m not in manual_models()] or allowed_models()
     return min(ms, key=lambda m: (prices().get(m) or [1e9])[0]) if ms else ""
+
+
+def sorted_models(models: list[str]) -> list[str]:
+    rates = prices()
+    return sorted(models, key=lambda m: tuple(rates.get(m, [float("inf")])[:2]))
+
+
+def selectable(plan: dict) -> list[str]:
+    models = sorted_models(plan["models"])
+    if plan["name"] != "max":
+        models = [m for m in models if m != "claude-opus-5-5"]
+    return models if plan["name"] in PAID else models[:1]
+
+
+def route_input(model: str, body: dict, plan: dict) -> str:
+    """Check each complete round, including history, tool definitions and results."""
+    if model != HAIKU:
+        return model
+    limit = LONG_PROMPT[HAIKU][0]
+    # Small prompts fit even at a token per UTF-8 byte. Leave room for framing.
+    size = len(json.dumps(body, ensure_ascii=False).encode())
+    if size < limit * 0.8:
+        return model
+    count = _anthropic().count_tokens(model, body, env("ANTHROPIC_API_KEY"))
+    if count is not None and count <= limit - 1000:
+        return model
+    # The count is an estimate. Keep a margin and fail over on counting errors.
+    if FLASH_LITE in plan["models"]:
+        return FLASH_LITE
+    raise HTTPException(413, "Long input requires a configured Gemini fallback")
 
 
 def allowed_models() -> list[str]:
@@ -201,7 +231,7 @@ def allowed_models() -> list[str]:
     out: list[str] = []
     for p in plans().values():
         out += [m for m in p["models"] if m not in out]
-    return out
+    return sorted_models(out)
 
 
 def welcome_days() -> float:
@@ -1417,7 +1447,7 @@ def me(authorization: str | None = Header(None)):
             "cancels": bool(acct.get("cancels")) and plan["name"] in PAID,   # renews off: paid plan to plan_until
             "dup_refund": acct.get("dup_refund") or 0,   # 12-11: a second payment was refunded (when)
             "admin": user.lower() in admins,      # sees problem reports in a window of their own
-            "models": plan["models"],
+            "models": selectable(plan),
             "ai": bool(plan["models"]),            # False: the free plan (no AI features)
             "point_usd": point_usd(),
             "all_models": {m: model_info(m) for m in allowed_models()},
@@ -1496,29 +1526,39 @@ async def welcome_claim(request: Request, authorization: str | None = Header(Non
 async def step(request: Request, authorization: str | None = Header(None)):
     user = user_of(authorization)
     raw = await request.body()
-    if len(raw) > MAX_BODY:
+    if len(raw) > LONG_BODY:
         raise HTTPException(413, "request too large")
     try:
         body = json.loads(raw)
     except ValueError:
+        if len(raw) > MAX_BODY:
+            raise HTTPException(413, "request too large") from None
         raise HTTPException(400, "not JSON") from None
+    if not isinstance(body, dict):
+        raise HTTPException(400, "expected an object")
     plan = plan_of(user, account(user))
-    # The daily diary ("what you did today", the weekly report) is FREE for everyone
-    # (12-03 product decision): always the cheapest model, not counted against the
-    # plan's points, but capped per day so "free" can't be used as a free chatbot.
+    # Diary runs retain their daily cap and do not spend question points.
     diary = body.get("purpose") == "diary"
     if not plan["models"]:                     # the free plan: no AI (12-08)
         raise HTTPException(402, "AI features need Pro (your free plan has recording, search"
                                  " and the local day summary)")
-    if diary:
-        body["model"] = cheapest_model()
-        get_usage().take(user, diary_limit(plan), 1, "diary-" + period_key("day"))
-    model = body.get("model") or plan["models"][0]
+    choices = selectable(plan)
+    if not choices:
+        raise HTTPException(402, "No available model for this plan")
+    model = body.get("model")
+    if not model or model == "auto" or (diary and plan["name"] not in PAID):
+        model = choices[0]
     if model not in allowed_models():
         raise HTTPException(400, f"model not offered; use one of {allowed_models()}")
-    if model not in plan["models"]:
-        raise HTTPException(402, f"{model} needs Pro; your plan ({plan['name']}) has"
-                                 f" {', '.join(plan['models'])}")
+    if model not in choices:
+        if plan["name"] == "welcome":
+            model = choices[0]  # older clients may still send their previous selection
+        else:
+            raise HTTPException(402, f"{model} needs {model_info(model)['plan'].title()}")
+    if len(raw) > MAX_BODY and model not in (HAIKU, FLASH_LITE):
+        raise HTTPException(413, "request too large")
+    if diary:
+        get_usage().take(user, diary_limit(plan), 1, "diary-" + period_key("day"))
     # Only the fields Gemini needs pass through: nothing else can be smuggled upstream.
     upstream = {k: body[k] for k in ("systemInstruction", "contents", "tools", "generationConfig")
                 if k in body}
@@ -1535,6 +1575,16 @@ async def step(request: Request, authorization: str | None = Header(None)):
                                  " or go Pro.")
     if get_usage().used(user, "seen-" + day) == 0:          # active today (counts, not content)
         get_usage().charge(user, 1, "seen-" + day)
+    requested = model
+    model = route_input(requested, upstream, plan)
+    if requested == HAIKU and model != requested:
+        # Gemini needs a migration marker for tool calls made by another provider.
+        for turn in upstream.get("contents", []):
+            if turn.get("role") == "model":
+                for part in turn.get("parts", []):
+                    if "functionCall" in part:
+                        part.setdefault("thoughtSignature", "skip_thought_signature_validator")
+                        break
     status, data = forward(model, upstream)
     if status != 200:
         msg = (data.get("error") or {}).get("message", "upstream error")

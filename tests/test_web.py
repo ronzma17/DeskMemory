@@ -353,3 +353,36 @@ def test_a_cleaned_up_screenshot_shows_a_nearby_picture_of_the_same_window(data)
                                                                                                  "app": "excel.exe", "title": "Book1"}]}]),))
     src = api.chat_get("x")["turns"][0]["sources"][0]
     assert src["image"] == "" and src["near"]["id"] == a
+
+
+def test_diary_choice_is_separate_sorted_and_plan_bound(data, monkeypatch):
+    from deskmemory import ask
+    from deskmemory.privacy import load_settings, save_settings
+    d, _ = data
+    api = Api(Store(d / "screenmemory.db", threads=True), d)
+    s = load_settings(d)
+    s.ai_provider, s.ai_enabled, s.ai_relay_url = "relay", True, "http://relay"
+    s.ai_model = "old-selection"
+    save_settings(d, s)
+    monkeypatch.setattr(ask, "load_ai_key", lambda *a: "token")
+    info = {"plan": "pro", "models": ["sonnet", "haiku"],
+            "all_models": {"opus": {"usd_per_m_in": 4, "plan": "max"},
+                           "sonnet": {"usd_per_m_in": 2}, "haiku": {"usd_per_m_in": 0.1}}}
+    monkeypatch.setattr(ask.RelayProvider, "me", lambda self: info)
+    assert [m["id"] for m in api.me()["models"]] == ["haiku", "sonnet", "opus"]
+    assert api.set_settings({"diary_model": "opus"})["diary_model"] == ""
+    assert api.set_settings({"diary_model": "sonnet"})["diary_model"] == "sonnet"
+    assert load_settings(d).ai_model == "old-selection"
+    provider, _ = api._diary_provider()
+    assert provider.purpose == "diary" and provider.model == "sonnet"
+    seen = []
+    def answer(self, body):
+        seen.append(self.model)
+        return {"candidates": [{"content": {"role": "model", "parts": [{"text": "ok"}]}}]}
+    monkeypatch.setattr(ask.RelayProvider, "_generate", answer)
+    api.ask("hello", "chat1", "haiku")
+    assert seen == ["haiku"] and api._diary_provider()[0].model == "sonnet"
+    info["plan"] = "welcome"
+    assert api.set_settings({"diary_model": "haiku"})["diary_model"] == "sonnet"
+    assert api._diary_provider()[0].model == ""
+    api.store.close()

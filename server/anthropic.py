@@ -97,6 +97,24 @@ def from_message(msg: dict) -> dict:
                               "candidatesTokenCount": int(u.get("output_tokens") or 0)}}
 
 
+def count_tokens(model: str, body: dict, key: str) -> int | None:
+    """Count the same input as forward(), without generating a response."""
+    if not key:
+        return None
+    payload = to_messages(model, body)
+    payload.pop("max_tokens")
+    payload.pop("cache_control")
+    req = urllib.request.Request(URL + "/count_tokens", data=json.dumps(payload).encode(),
+                                 headers={"x-api-key": key, "anthropic-version": VERSION,
+                                          "content-type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            count = json.loads(r.read())["input_tokens"]
+            return count if type(count) is int and count > 0 else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def forward(model: str, body: dict, key: str, timeout: float = 90) -> tuple[int, dict]:
     """Send one Gemini-shaped round to Claude. Returns (status, Gemini-shaped json)."""
     req = urllib.request.Request(URL, data=json.dumps(to_messages(model, body)).encode(), method="POST",

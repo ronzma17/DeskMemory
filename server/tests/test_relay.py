@@ -246,7 +246,7 @@ def test_plans_comped_and_models(relay, monkeypatch):
 
 
 def test_new_account_gets_welcome_points_then_free(relay, monkeypatch):
-    """12-08: a new account gets 500 points (here 20) on every model for 14 days; used up
+    """12-08: a new account gets 500 points (here 20) on the default model for 14 days; used up
     or expired, it's a free account. Welcome usage counts toward the free daily budget."""
     r, c, _ = relay
     plans = json.loads(r.env("RELAY_PLANS"))
@@ -256,7 +256,7 @@ def test_new_account_gets_welcome_points_then_free(relay, monkeypatch):
     monkeypatch.setenv("RELAY_WELCOME_AFTER_MIN", "0")          # at sign-up (the 12-08 way)
     t = auth(r, "new@x.com")
     flash = json.dumps({"model": "gemini-3.5-flash", "contents": []})
-    monkeypatch.setattr(r, "forward", lambda m, b: (200, meta(3000)))
+    monkeypatch.setattr(r, "forward", lambda m, b: (200, meta(9000)))
     res = c.post("/v1/step", headers=t, content=flash).json()          # $0.009 -> 9 points
     assert res["plan"] == "welcome" and res["points"] == 9 and res["plan_until"] > r.time.time() + 13.9 * 86400
     assert r.get_usage().used("_free_usd", "usd-" + r.period_key("day")) > 0    # counted in the free budget
@@ -990,7 +990,7 @@ def test_claude_speaks_geminis_format_both_ways(monkeypatch):
 
 def test_claude_models_are_billed_and_offered_by_plan(relay, monkeypatch):
     """12-12: Haiku / Sonnet on Pro, Opus on Max only; cache writes and Haiku's long prompts
-    cost more; Auto and the free diary keep to Gemini while Claude is "manual"."""
+    cost more. Haiku is the default."""
     r, c, _ = relay
     usd, _ = r.request_cost("claude-sonnet-5-5", {"promptTokenCount": 1_000_000, "candidatesTokenCount": 0})
     assert abs(usd - 2.0) < 1e-9
@@ -1002,11 +1002,11 @@ def test_claude_models_are_billed_and_offered_by_plan(relay, monkeypatch):
     assert "claude-opus-5-5" in r.DEFAULT_PLANS["max"]["models"] and "claude-opus-5-5" not in r.DEFAULT_PLANS["pro"]["models"]
     assert "claude-sonnet-5-5" in r.DEFAULT_PLANS["pro"]["models"]
     monkeypatch.setenv("RELAY_PLANS", json.dumps(r.DEFAULT_PLANS))      # the real plans, not the test ones
-    assert r.cheapest_model() == "gemini-3.5-flash-lite"                # the diary stays on Gemini
-    assert r.model_info("claude-haiku-5-5")["manual"] and not r.model_info("gemini-3.8-flash")["manual"]
-    assert r.model_info("gemini-3.5-flash-lite")["relative"] == 1.0      # "1x" unchanged
+    assert r.cheapest_model() == r.HAIKU
+    assert not r.model_info(r.HAIKU)["manual"] and not r.model_info("gemini-3.8-flash")["manual"]
+    assert r.model_info(r.HAIKU)["relative"] == 1.0
     monkeypatch.setenv("RELAY_MANUAL_MODELS", "")
-    assert r.cheapest_model() == "claude-haiku-5-5"                      # once tested: Haiku takes over
+    assert r.cheapest_model() == "claude-haiku-5-5"
     monkeypatch.delenv("RELAY_MANUAL_MODELS")
 
 
@@ -1016,3 +1016,60 @@ def test_each_model_says_which_plan_unlocks_it(relay, monkeypatch):
     monkeypatch.setenv("RELAY_PLANS", json.dumps(r.DEFAULT_PLANS))
     assert r.model_info("claude-opus-5-5")["plan"] == "max"
     assert r.model_info("claude-sonnet-5-5")["plan"] == "pro" and r.model_info("gemini-3.8-flash")["plan"] == "pro"
+
+
+def test_selected_diary_and_ask_models(relay, monkeypatch):
+    r, c, sent = relay
+    monkeypatch.delenv("RELAY_PLANS")
+    monkeypatch.delenv("RELAY_PRICES")
+    for plan in ("welcome", "pro", "max"):
+        user = plan + "@example.com"
+        r.get_usage().set_account(user, {"plan": plan, "until": time.time() + 600})
+        headers = auth(r, user)
+        info = c.get("/v1/me", headers=headers).json()
+        assert list(info["all_models"]) == r.MAX_MODELS
+        assert info["models"] == {"welcome": [r.HAIKU], "pro": r.PRO_MODELS, "max": r.MAX_MODELS}[plan]
+        for purpose in ("diary", "ask"):
+            def send(model):
+                return c.post("/v1/step", headers=headers, json={"purpose": purpose, "contents": [], "model": model})
+            assert send("").json()["model"] == r.HAIKU
+            chosen = "claude-sonnet-5-5"
+            assert send(chosen).json()["model"] == (r.HAIKU if plan == "welcome" else chosen)
+            opus = send("claude-opus-5-5")
+            if plan == "pro":
+                assert opus.status_code == 402
+            else:
+                assert opus.json()["model"] == (r.HAIKU if plan == "welcome" else "claude-opus-5-5")
+
+
+@pytest.mark.parametrize("count, long", [(50000, False), (99999, True), (100001, True), (None, True)])
+def test_route_large_haiku_round(relay, monkeypatch, count, long):
+    r, c, sent = relay
+    monkeypatch.delenv("RELAY_PLANS")
+    r.get_usage().set_account("a@example.com", {"plan": "welcome", "until": time.time() + 600})
+    monkeypatch.setattr(r._anthropic(), "count_tokens", lambda *args: count)
+    body = {"contents": [{"role": "model", "parts": [{"functionCall": {"name": "search", "id": "id"}}]},
+                         {"role": "user", "parts": [{"functionResponse": {"id": "id", "name": "search",
+                                                    "response": {"result": "文" * 110000}}}]}]}
+    response = c.post("/v1/step", headers=auth(r), json=body).json()
+    expected = r.FLASH_LITE if long else r.HAIKU
+    assert response["model"] == expected and [m for m, _ in sent] == [expected]
+    assert ("thoughtSignature" in sent[0][1]["contents"][0]["parts"][0]) == long
+
+
+def test_count_input_includes_system_and_tools(monkeypatch):
+    import io
+    from server import anthropic
+    seen = {}
+    def count(req, timeout):
+        assert req.full_url.endswith("/messages/count_tokens")
+        seen.update(json.loads(req.data))
+        return io.BytesIO(b'{"input_tokens": 87654}')
+    monkeypatch.setattr(anthropic.urllib.request, "urlopen", count)
+    body = {"systemInstruction": {"parts": [{"text": "summary"}]},
+            "contents": [{"role": "user", "parts": [{"text": "question"}]}],
+            "tools": [{"functionDeclarations": [{"name": "search"}]}]}
+    assert anthropic.count_tokens("claude-haiku-5-5", body, "key") == 87654
+    assert seen["system"] == "summary" and seen["tools"][0]["name"] == "search"
+    assert seen["messages"][0]["content"][0]["text"] == "question"
+    assert "max_tokens" not in seen

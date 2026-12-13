@@ -54,8 +54,8 @@ PRODUCT_FACTS = f"""Facts about DeskMemory (the only source for questions about 
 - Where data lives: screenshots and the text read from them stay on this PC, encrypted
   (database: SQLCipher; screenshots: AES-GCM). We (the makers) have no copy and can't read them.
 - What leaves the PC, only when used: asking the AI or the AI diary sends short bits of TEXT
-  (never screenshots) through our server to Google Gemini's paid API, whose terms say it isn't
-  used to train models. Card numbers, keys and one-time codes are always removed first. Our
+  (never screenshots) through our server to Anthropic Claude or Google Gemini. Long Haiku
+  requests may be counted by Anthropic and answered by Gemini. Card numbers, keys and one-time codes are always removed first. Our
   server does not store or log questions or answers, only how many requests were made.
 - Sign-in keeps the email address, plan and usage counts. Google sign-in shares only the email.
 - Backup is off unless turned on: then already-encrypted files go to a hidden app folder in
@@ -66,7 +66,9 @@ PRODUCT_FACTS = f"""Facts about DeskMemory (the only source for questions about 
   site from the history. Uninstalling removes the app.
 - Never: selling or sharing data, ads, training AI on user data.
 - Plans: Free = recording, search, timeline, gallery, day in numbers (no AI). New accounts get
-  Pro free for 14 days with 500 points. Pro US$16.99/month (9,000 points, about 900 questions).
+  500 trial points for up to 14 days with the default model. Only Pro and Max can switch models.
+  Opus requires Max. Ask and Chat share a picker. Settings controls daily and weekly summaries and to-dos.
+  Pro US$16.99/month (9,000 points, about 900 questions).
   Max US$100/month (60,000 points). Extra points: $5 for 3,000, $20 for 13,000 (one-off, a year).
   Smarter models use more points. Cancel any time: Settings > Subscription > Manage subscription.
 - Updates: Settings > What's new > Update now.
@@ -560,6 +562,7 @@ class Asker:
             reply = self.provider.step(system, contents, self.tools if step < MAX_STEPS else None,
                                        retries=1)
             self.say(f"    answered in {time.monotonic() - t0:.1f} s")
+            ans.model = getattr(self.provider, "model", "")  # relay may switch on long inputs
             contents.append(reply)                      # exactly as received (signatures!)
             calls = [p["functionCall"] for p in reply.get("parts", []) if "functionCall" in p]
             if not calls:

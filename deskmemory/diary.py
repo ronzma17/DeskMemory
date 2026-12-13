@@ -7,7 +7,7 @@ Two halves, on purpose:
   with questions turned off.
 * A SUMMARY written by the AI from a small, redacted digest of those facts: one
   paragraph, a short line per activity, and promises you made ("I'll send it
-  tomorrow"). Made only when you press the button, with the CHEAPEST model, and
+  tomorrow"). Made only when you press the button, with the selected diary model, and
   kept, so opening the page again costs nothing.
 
 How time is counted: each screenshot "owns" the time until the next one, but at

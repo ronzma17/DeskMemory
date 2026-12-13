@@ -291,7 +291,7 @@ class Api:
     def settings(self) -> dict:
         s = self._settings()
         return {"lang": s.ui_lang or "en", "ai_enabled": s.ai_enabled,
-                "provider": s.ai_provider, "model": s.ai_model or "auto", "skip_login": s.skip_login,
+                "provider": s.ai_provider, "diary_model": s.diary_model, "skip_login": s.skip_login,
                 "theme": s.theme if s.theme in THEMES else "system", "auto_todos": s.auto_todos,
                 "font": s.font_size if s.font_size in FONTS else "m", "shortcuts": _keys_of(s.shortcuts),
                 "quick_limit": s.quick_limit, "quick_full": s.quick_full, "quick_clear": s.quick_clear,
@@ -319,8 +319,12 @@ class Api:
         s = self._settings()
         if body.get("lang") in LANGS:
             s.ui_lang = body["lang"]
-        if isinstance(body.get("model"), str) and body["model"]:
-            s.ai_model = body["model"][:60]
+        if isinstance(body.get("diary_model"), str):
+            account = self._me_real()
+            choice = body["diary_model"]
+            if account.get("plan") in ("pro", "max") and any(
+                    m["id"] == choice and not m.get("locked") for m in account["models"]):
+                s.diary_model = choice
         if isinstance(body.get("skip_login"), bool):
             s.skip_login = body["skip_login"]
         if body.get("theme") in THEMES:
@@ -537,7 +541,6 @@ class Api:
     def _me_real(self) -> dict:
         """Who is signed in, the plan and the models it allows (from the relay)."""
         from . import ask
-        from .__main__ import auto_models
         s = self._settings()
         base = {"login": self.login_state, "ai_enabled": s.ai_enabled,
                 # signed in on this PC, even when the server can't be reached right now:
@@ -561,11 +564,16 @@ class Api:
             self._me = (time.time(), info)
         allowed = info.get("models") or []
         everything = info.get("all_models") or {}
-        a = auto_models(allowed, everything)
-        models = [{"id": "auto", "simple": a["simple"], "hard": a["hard"]}] + [
-            {"id": m, "relative": (everything.get(m) or {}).get("relative"),
-             "locked": m not in allowed, "needs": (everything.get(m) or {}).get("plan") or "pro"}
-            for m in everything]
+        def price(m):
+            rate = everything[m] or {}
+            return (rate.get("usd_per_m_in", rate.get("relative", float("inf"))),
+                    rate.get("usd_per_m_out", 0))
+
+        ordered = sorted(everything, key=price)
+        if info.get("plan") not in ("pro", "max"):
+            allowed = [m for m in ordered if m in allowed][:1]
+        models = [{"id": m, "locked": m not in allowed,
+                   "needs": (everything[m] or {}).get("plan") or "pro"} for m in ordered]
         admin = bool(info.get("admin"))
         with self.store.lock:                     # remembered, so View as stays while previewing "signed out"
             if (self.store.get_meta("dev:admin") == "1") != admin:
@@ -2452,17 +2460,12 @@ class Api:
         from .__main__ import make_asker
         from .ask import ProviderError
         from .config import Config
-        asker, why = make_asker(Config(), self.store)
+        asker, why = make_asker(Config(), self.store, relay_model="" if model == "auto" else model)
         if not asker:
             return {"error": self._no_ai(why)}
         t0 = time.perf_counter()
-        if model == "auto" and not asker.auto:
-            from .__main__ import auto_models
-            m = self.me().get("models") or []
-            if m and m[0].get("simple"):
-                asker.auto = {"simple": m[0]["simple"], "hard": m[0]["hard"]}
-        elif model and model != "auto":
-            asker.auto = None                           # the user picked one: use it
+        if model and model != "auto":
+            asker.auto = None
             asker.provider.model = model
         full = question
         if attach and attach.get("text"):
@@ -3150,21 +3153,31 @@ class Api:
                               body.get("item") if isinstance(body.get("item"), dict) else None)
         return self.loops()
 
+    def _diary_provider(self):
+        from .__main__ import make_asker
+        from .config import Config
+        choice = self._settings().diary_model
+        if choice and not any(m["id"] == choice and not m.get("locked")
+                              for m in self._me_real().get("models", [])):
+            choice = ""  # expired plan, or a saved Max model after downgrading
+        asker, why = make_asker(Config(), self.store, relay_model=choice)
+        if not asker:
+            return None, why
+        prov = asker.provider
+        if asker.auto:  # direct Gemini key
+            prov.model = asker.auto["simple"]
+        prov.purpose = "diary"
+        return prov, ""
+
     def check_loops(self) -> dict:
-        """Ask the cheapest model, once, which open items are done (free: diary)."""
+        """Ask the diary model, once, which open items are done (free: diary)."""
         from . import diary
         if not self._settings().auto_todos:
             return {"checked": 0, "done": 0, **self.loops()}
-        from .__main__ import make_asker
         from .ask import ProviderError
-        from .config import Config
-        asker, why = make_asker(Config(), self.store)
-        if not asker:
+        prov, why = self._diary_provider()
+        if not prov:
             return {"error": why}
-        prov = asker.provider
-        if asker.auto:
-            prov.model = asker.auto["simple"]
-        prov.purpose = "diary"
         try:
             r = diary.check_loops(self.store, prov, diary.LANGS.get(self._settings().ui_lang, "English"))
         except (ProviderError, ValueError) as e:
@@ -3180,18 +3193,12 @@ class Api:
             return {"loops": diary.set_loops(self.store, str(body.get("day", "")), items)}
 
     def today_summary(self, d: str) -> dict:
-        """Write (or rewrite) the day's summary with the cheapest model available."""
+        """Write (or rewrite) the day's summary with the diary model."""
         from . import diary
-        from .__main__ import make_asker
         from .ask import ProviderError
-        from .config import Config
-        asker, why = make_asker(Config(), self.store)
-        if not asker:
+        prov, why = self._diary_provider()
+        if not prov:
             return {"error": why}
-        prov = asker.provider
-        if asker.auto:
-            prov.model = asker.auto["simple"]
-        prov.purpose = "diary"          # free on our relay (cheapest model, own daily cap)
         t0 = time.perf_counter()
         try:
             s = diary.summarize(self.store, prov, d,
@@ -3220,16 +3227,10 @@ class Api:
 
     def week_report(self, d: str) -> dict:
         from . import diary
-        from .__main__ import make_asker
         from .ask import ProviderError
-        from .config import Config
-        asker, why = make_asker(Config(), self.store)
-        if not asker:
+        prov, why = self._diary_provider()
+        if not prov:
             return {"error": why}
-        prov = asker.provider
-        if asker.auto:
-            prov.model = asker.auto["simple"]
-        prov.purpose = "diary"
         try:
             return {"report": diary.write_week(self.store, prov, d,
                                                diary.LANGS.get(self._settings().ui_lang, "English"))}

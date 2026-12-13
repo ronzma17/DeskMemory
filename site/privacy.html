@@ -30,7 +30,7 @@ const T = {
         'All of this is stored only on your computer, encrypted (the database with SQLCipher, screenshots with AES-GCM). We have no copy and no way to read it.',
         'It never records apps and sites you exclude, or the lock screen. With safe mode on, it also skips private browser windows and password managers, and blacks out card numbers, keys and one-time codes before saving. You can pause it at any time.']],
       ['What leaves your PC, and only when you use it', [[
-        'Ask, daily summaries and the weekly report: to write an answer, the relevant bits of text (not screenshots) go through our server to an AI provider (currently Google Gemini, on its paid API, whose terms say the content is not used to train its models). Card numbers, keys and one-time codes are removed first, always. Our server does not store or log what you ask or what is answered; it only counts how many requests you make, for usage limits.',
+        'Ask, daily summaries and the weekly report: to write an answer, the relevant bits of text (not screenshots) go through our server to Anthropic Claude or Google Gemini. For long Haiku requests, Anthropic may count the input and Google may generate the answer. Card numbers, keys and one-time codes are removed first, always. Our server does not store or log what you ask or what is answered; it only counts how many requests you make, for usage limits.',
         'Your account: if you sign in, we keep your email address, your plan and your usage counts. Passwords are stored only as a salted hash. With Google sign-in we receive your email address from Google.',
         'Backup (off unless you turn it on): already-encrypted files go to a hidden app folder in your own Google Drive. We can’t read them, and they use your Drive space.',
         'Feedback and crash reports: sent only when you press Send. A crash report holds the app version, Windows version and where in the code it failed, never your screen contents.',
@@ -52,7 +52,7 @@ const T = {
         '这些都只存在你的电脑上，并且是加密的（数据库用 SQLCipher，截图用 AES-GCM）。我们没有副本，也没有办法读取。',
         '你排除的程序和网站、锁屏画面，它永远不会录。打开安全模式后，它还会跳过无痕窗口和密码管理器，并在保存前涂黑银行卡号、密钥和一次性验证码。你随时可以暂停。']],
       ['什么会离开你的电脑，而且只在你用到时', [[
-        '提问、每日小结和周报：为了写出回答，相关的文字片段（不是截图）会经过我们的服务器发给 AI 服务商（目前是 Google Gemini 的付费接口，按它的条款，内容不会被用来训练模型）。银行卡号、密钥和一次性验证码一定会先被去掉。我们的服务器不保存、也不记录你问了什么、回答了什么，只统计你用了多少次，用来算额度。',
+        '提问、每日小结和周报：为了写出回答，相关的文字片段（不是截图）会经过我们的服务器发给 Anthropic Claude 或 Google Gemini。Haiku 输入较长时，可能由 Anthropic 计算输入长度，再由 Google 生成回答。银行卡号、密钥和一次性验证码一定会先被去掉。我们的服务器不保存、也不记录你问了什么、回答了什么，只统计你用了多少次，用来算额度。',
         '你的账号：如果你登录，我们会保存你的邮箱、套餐和用量。密码只以加盐哈希的形式保存。用 Google 登录时，我们会从 Google 拿到你的邮箱。',
         '备份（默认关闭，你打开才有）：已经加密的文件会放到你自己 Google Drive 里的一个隐藏应用文件夹。我们读不了，用的也是你自己的空间。',
         '反馈和崩溃报告：只有你按下“发送”才会发出。崩溃报告里只有软件版本、Windows 版本和代码出错的位置，绝不包含你的屏幕内容。',
@@ -74,7 +74,7 @@ const T = {
         '這些都只存在你的電腦上，而且是加密的（資料庫用 SQLCipher，截圖用 AES-GCM）。我們沒有副本，也沒有辦法讀取。',
         '你排除的程式和網站、鎖定畫面，它永遠不會錄。開啟安全模式後，它還會跳過無痕視窗和密碼管理器，並在儲存前塗黑信用卡號、金鑰和一次性驗證碼。你隨時可以暫停。']],
       ['什麼會離開你的電腦，而且只在你用到時', [[
-        '提問、每日小結和週報：為了寫出回答，相關的文字片段（不是截圖）會經過我們的伺服器傳給 AI 服務商（目前是 Google Gemini 的付費介面，依其條款，內容不會被用來訓練模型）。信用卡號、金鑰和一次性驗證碼一定會先被去掉。我們的伺服器不保存、也不記錄你問了什麼、回答了什麼，只統計你用了多少次，用來計算額度。',
+        '提問、每日小結和週報：為了寫出回答，相關的文字片段（不是截圖）會經過我們的伺服器傳給 Anthropic Claude 或 Google Gemini。Haiku 輸入較長時，可能由 Anthropic 計算輸入長度，再由 Google 生成回答。信用卡號、金鑰和一次性驗證碼一定會先被去掉。我們的伺服器不保存、也不記錄你問了什麼、回答了什麼，只統計你用了多少次，用來計算額度。',
         '你的帳號：如果你登入，我們會保存你的電子郵件、方案和用量。密碼只以加鹽雜湊的形式保存。用 Google 登入時，我們會從 Google 取得你的電子郵件。',
         '備份（預設關閉，你開啟才有）：已經加密的檔案會放到你自己 Google Drive 裡的一個隱藏應用程式資料夾。我們讀不了，用的也是你自己的空間。',
         '意見回饋和當機報告：只有你按下「傳送」才會送出。當機報告裡只有軟體版本、Windows 版本和程式出錯的位置，絕不包含你的畫面內容。',

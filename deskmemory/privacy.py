@@ -68,6 +68,7 @@ class Settings:
     backup_keep: int = 3
     # Questions to an AI (ask.py). OFF until you turn it on and accept what it sends.
     ai_enabled: bool = False
+    diary_model: str = ""  # relay only, empty follows the lowest price
     ai_model: str = ""
     ai_provider: str = "gemini"   # "gemini" (your own key) or "relay" (our server, no key)
     ai_relay_url: str = ""
@@ -161,7 +162,7 @@ def load_settings(data_dir: Path) -> Settings:
     known = {k: [str(x) for x in data[k]] for k in defaults if isinstance(data.get(k), list)}
     if isinstance(data.get("safe_mode"), bool):
         known["safe_mode"] = data["safe_mode"]
-    for k in ("backup_folder", "ai_model", "ai_provider", "ai_relay_url", "cloud_mode",
+    for k in ("backup_folder", "ai_model", "diary_model", "ai_provider", "ai_relay_url", "cloud_mode",
               "google_client_id", "google_client_secret", "ui_lang", "theme", "font_size", "shortcuts"):
         if isinstance(data.get(k), str):
             known[k] = data[k]
