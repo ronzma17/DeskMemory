@@ -3020,6 +3020,7 @@ class Api:
         with self.store.lock:
             nts = notes_mod.load(self.store)
         items = [{"id": cid, "ts": ts, "app": app, "title": title, "image": bool(img),
+                  "preview": "text" if not img else "ready" if (self.data_dir / img).is_file() else "missing",
                   "at": f[cid].get("at"), "note": (nts.get(f"shot:{cid}") or {}).get("text", "")} for cid, ts, app, title, img in rows]
         items.sort(key=lambda x: -(x["at"] or 0))
         return {"favs": items, "items": self._fav_items(), "order": self._fav_order()}
@@ -3045,14 +3046,17 @@ class Api:
             its = favs.load_items(self.store)
             for k, v in its.items():
                 if v["kind"] == "sess":
-                    row = self.store.conn.execute(
-                        "SELECT id, COUNT(*) FROM captures WHERE ts BETWEEN ? AND ? ORDER BY ts", (v["start"], v["end"])).fetchone()
-                    if not row or not row[1]:
+                    rows = self.store.conn.execute(
+                        "SELECT id, image_path FROM captures WHERE ts BETWEEN ? AND ? ORDER BY ts, id",
+                        (v["start"], v["end"])).fetchall()
+                    if not rows:
                         dead.append(k)
                         continue
-                    first = self.store.conn.execute("SELECT id FROM captures WHERE ts BETWEEN ? AND ? ORDER BY ts LIMIT 1",
-                                                    (v["start"], v["end"])).fetchone()[0]
-                    out.append({**v, "key": k, "id": first, "shots": row[1]})
+                    # Keep the original gallery anchor even if another frame is the cover.
+                    cover = next((cid for cid, path in rows if path and (self.data_dir / path).is_file()), None)
+                    preview = "ready" if cover else "missing" if any(path for _, path in rows) else "text"
+                    out.append({**v, "key": k, "id": rows[0][0], "shots": len(rows),
+                                "cover": cover, "preview": preview})
                 else:
                     out.append({**v, "key": k, "gone": sys.platform == "win32" and not os.path.exists(v["path"])})
             if dead:

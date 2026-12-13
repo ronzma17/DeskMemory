@@ -752,3 +752,22 @@ def test_the_cloud_can_go_up_every_hour_or_half_hour(data):
     cloud.hold(st, now=last + 1800)                                  # offline at 30 min: next try at 90
     assert not cloud.cloud_due(st, s, last + 1800 + 600)
     assert cloud.cloud_due(st, s, last + 1800 + 3600 + 60)
+
+
+def test_favorite_cover_uses_local_frame_without_changing_timeline_anchor(data):
+    home, (a, b, c) = data
+    api = api_of(home)
+    api.favs_set({"id": a, "on": True})
+    api.favs_set({"id": b, "on": True})
+    api.favs_item({"kind": "sess", "start": T0 - 1, "end": T0 + 100})
+    assert api.favs_list()["items"][0]["cover"] == a
+    (home / "shots/d/a.jpg.enc").rename(home / "shots/d/b.jpg.enc")
+    state = api.favs_list()
+    assert {f["id"]: f["preview"] for f in state["favs"]} == {a: "missing", b: "text"}
+    assert state["items"][0]["preview"] == "missing"
+    with api.store.lock, api.store.conn:
+        api.store.conn.execute("UPDATE captures SET image_path = ? WHERE id = ?", ("shots/d/b.jpg.enc", b))
+    session = api.favs_list()["items"][0]
+    assert session["id"] == a and session["cover"] == b and session["shots"] == 2
+    assert session["preview"] == "ready"
+    api.store.close()
