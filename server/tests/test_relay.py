@@ -939,3 +939,72 @@ def test_failed_sends_dont_use_up_the_hourly_codes(relay, monkeypatch):
         assert res.status_code == 503 and res.json()["need"] == "mail"
     monkeypatch.setattr(sender, "email", works)
     assert c.post("/v1/auth/email-code", json={"email": "f@x.com", "purpose": "reset"}).json() == {"sent": True}
+
+
+def test_claude_speaks_geminis_format_both_ways(monkeypatch):
+    """12-12: a tool-using conversation in Gemini's shape goes to Claude as messages, and
+    Claude's answer comes back as Gemini parts (with the tool call's id), with token counts."""
+    import io
+    from server import anthropic as A
+    body = {"systemInstruction": {"parts": [{"text": "You are DeskMemory."}]},
+            "contents": [{"role": "user", "parts": [{"text": "power bill?"}]},
+                         {"role": "model", "parts": [{"text": "", "thought": True},
+                                                     {"functionCall": {"name": "search", "args": {"query": "bill"}, "id": "toolu_1"}}]},
+                         {"role": "user", "parts": [{"functionResponse": {"name": "search", "id": "toolu_1",
+                                                                          "response": {"result": "[12] Outlook $87.40"}}}]},
+                         {"role": "user", "parts": [{"text": "and the date?"}]}],
+            "tools": [{"functionDeclarations": [{"name": "search", "description": "find",
+                                                 "parameters": {"type": "object", "properties": {"query": {"type": "string"}}}}]}],
+            "generationConfig": {"thinkingConfig": {"thinkingLevel": "low"}}}
+    m = A.to_messages("claude-sonnet-5-5", body)
+    assert m["system"] == "You are DeskMemory." and m["tools"][0]["input_schema"]["properties"]["query"]
+    assert [x["role"] for x in m["messages"]] == ["user", "assistant", "user"]          # same roles merged
+    assert m["messages"][1]["content"] == [{"type": "tool_use", "id": "toolu_1", "name": "search", "input": {"query": "bill"}}]
+    assert m["messages"][2]["content"][0] == {"type": "tool_result", "tool_use_id": "toolu_1", "content": "[12] Outlook $87.40"}
+    assert m["messages"][2]["content"][1] == {"type": "text", "text": "and the date?"}
+    # no ids (a conversation that began on Gemini): made up, and the answer is paired by name
+    body2 = {"contents": [{"role": "model", "parts": [{"functionCall": {"name": "search", "args": {}}}]},
+                          {"role": "user", "parts": [{"functionResponse": {"name": "search", "response": {"result": "x"}}}]}]}
+    m2 = A.to_messages("claude-haiku-5-5", body2)
+    assert m2["messages"][1]["content"][0]["tool_use_id"] == m2["messages"][0]["content"][0]["id"]
+    out = A.from_message({"content": [{"type": "text", "text": "Dec 15."},
+                                      {"type": "tool_use", "id": "toolu_2", "name": "search", "input": {"query": "due"}}],
+                          "stop_reason": "tool_use",
+                          "usage": {"input_tokens": 100, "cache_read_input_tokens": 900, "cache_creation_input_tokens": 50, "output_tokens": 20}})
+    parts = out["candidates"][0]["content"]["parts"]
+    assert parts == [{"text": "Dec 15."}, {"functionCall": {"name": "search", "args": {"query": "due"}, "id": "toolu_2"}}]
+    assert out["usageMetadata"] == {"promptTokenCount": 1050, "cachedContentTokenCount": 900,
+                                    "cacheWriteTokenCount": 50, "candidatesTokenCount": 20}
+    # what goes over the wire, and an overloaded Claude is a 503 the app retries
+    seen = {}
+    def fake(req, timeout=0):
+        seen.update(headers=dict(req.headers), body=json.loads(req.data))
+        raise urllib.error.HTTPError(req.full_url, 529, "Overloaded", {}, io.BytesIO(b'{"error":{"message":"busy"}}'))
+    import urllib.error
+    monkeypatch.setattr(A.urllib.request, "urlopen", fake)
+    status, data = A.forward("claude-haiku-5-5", body, "sk-ant-test")
+    assert status == 503 and "busy" in data["error"]["message"]
+    assert seen["headers"]["X-api-key"] == "sk-ant-test" and seen["headers"]["User-agent"].startswith("DeskMemory")
+    assert seen["body"]["model"] == "claude-haiku-5-5" and seen["body"]["max_tokens"] > 0
+
+
+def test_claude_models_are_billed_and_offered_by_plan(relay, monkeypatch):
+    """12-12: Haiku / Sonnet on Pro, Opus on Max only; cache writes and Haiku's long prompts
+    cost more; Auto and the free diary keep to Gemini while Claude is "manual"."""
+    r, c, _ = relay
+    usd, _ = r.request_cost("claude-sonnet-5-5", {"promptTokenCount": 1_000_000, "candidatesTokenCount": 0})
+    assert abs(usd - 2.0) < 1e-9
+    usd, _ = r.request_cost("claude-sonnet-5-5", {"promptTokenCount": 1_000_000, "cacheWriteTokenCount": 1_000_000})
+    assert abs(usd - 2.5) < 1e-9                                         # writes: 1.25x input
+    small, _ = r.request_cost("claude-haiku-5-5", {"promptTokenCount": 100_000, "candidatesTokenCount": 1000})
+    big, _ = r.request_cost("claude-haiku-5-5", {"promptTokenCount": 100_001, "candidatesTokenCount": 1000})
+    assert abs(big / small - 5.0) < 0.01                                 # over 100k: 5x
+    assert "claude-opus-5-5" in r.DEFAULT_PLANS["max"]["models"] and "claude-opus-5-5" not in r.DEFAULT_PLANS["pro"]["models"]
+    assert "claude-sonnet-5-5" in r.DEFAULT_PLANS["pro"]["models"]
+    monkeypatch.setenv("RELAY_PLANS", json.dumps(r.DEFAULT_PLANS))      # the real plans, not the test ones
+    assert r.cheapest_model() == "gemini-3.5-flash-lite"                # the diary stays on Gemini
+    assert r.model_info("claude-haiku-5-5")["manual"] and not r.model_info("gemini-3.8-flash")["manual"]
+    assert r.model_info("gemini-3.5-flash-lite")["relative"] == 1.0      # "1x" unchanged
+    monkeypatch.setenv("RELAY_MANUAL_MODELS", "")
+    assert r.cheapest_model() == "claude-haiku-5-5"                      # once tested: Haiku takes over
+    monkeypatch.delenv("RELAY_MANUAL_MODELS")

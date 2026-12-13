@@ -5975,7 +5975,10 @@ function loadBilling() {                 // prices + links, once per run (the se
 
 // ---- account: avatar, menu, sign-in, settings -----------------------------------------------
 let me = null, settings = { lang: "en", model: "auto" };
-const short = (id) => String(id || "").replace(/^gemini-/, "");
+// "gemini-3.8-flash" -> "3.8-flash"; 12-12: "claude-sonnet-5-5" -> "Claude Sonnet 5.5"
+const short = (id) => { id = String(id || "");
+  const c = id.match(/^claude-([a-z]+)-(\d+)(?:-(\d+))?$/);
+  return c ? `Claude ${c[1][0].toUpperCase()}${c[1].slice(1)} ${c[2]}${c[3] ? "." + c[3] : ""}` : id.replace(/^gemini-/, ""); };
 function planText(x) {
   if (!x || !x.signed_in) return "";
   if (x.plan === "welcome") return t("welPlan", fmt(x.plan_until).slice(0, 10));
@@ -6114,7 +6117,10 @@ const modelUses = new Map([
   ["gemini-3.5-flash-lite", "modelLookup"],
   ["gemini-3.8-flash", "modelSummary"],
   ["gemini-4-argon", "modelCompare"],
-  ["gemini-4-carbon", "modelReport"]
+  ["gemini-4-carbon", "modelReport"],
+  ["claude-haiku-5-5", "modelLookup"],      // 12-12: Claude, picked by hand
+  ["claude-sonnet-5-5", "modelCompare"],
+  ["claude-opus-5-5", "modelReport"]
 ]);
 const modelHint = id => modelUses.has(id) ? t(modelUses.get(id)) : "";
 const modelName = id => id === "auto" ? t("auto") : short(id);

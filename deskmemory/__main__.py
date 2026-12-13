@@ -796,7 +796,9 @@ def auto_models(allowed: list[str], info: dict) -> dict:
     """Cheapest allowed model for simple questions; 3.8 Flash for hard ones if the plan
     has it (Gemini 4 only when the user picks it: one summary there costs ~$1)."""
     rel = lambda m: (info.get(m) or {}).get("relative", 99) if isinstance(info.get(m), dict) else 99
-    simple = min(allowed, key=rel) if allowed else ""
+    # 12-12: models the server marks "manual" (Claude, while it's new) only when picked by hand
+    pool = [m for m in allowed if not (isinstance(info.get(m), dict) and info[m].get("manual"))] or allowed
+    simple = min(pool, key=rel) if pool else ""
     return {"simple": simple, "hard": AUTO_HARD if AUTO_HARD in allowed else simple}
 
 

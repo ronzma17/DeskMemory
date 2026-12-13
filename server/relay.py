@@ -67,14 +67,16 @@ def env(name: str, default: str = "") -> str:
 #   pro      $16.99 a month (12-08, was $8.99): 9,000 points ($9 of AI at most) + 30 AI diary
 #            runs a day (~$4.50 a month at most). After Stripe (2.9% + $0.30, Billing 0.7%)
 #            about $16.08 is left: even a user who uses every last point leaves ~$2.50.
-PRO_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-argon", "gemini-4-carbon"]
+PRO_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-argon", "gemini-4-carbon",
+              "claude-haiku-5-5", "claude-sonnet-5-5"]          # 12-12: Claude (server/anthropic.py)
+MAX_MODELS = PRO_MODELS + ["claude-opus-5-5"]                  # 12-12: Opus only on Max
 DEFAULT_PLANS = {
     "free": {"points": 0, "per": "month", "models": []},
     "welcome": {"points": 500, "per": "gift", "models": PRO_MODELS, "diary": 8},
     "pro": {"points": 9000, "per": "month", "models": PRO_MODELS, "diary": 30},
     # 12-08: Max, $100 a month: 60,000 points ($60) + 50 diary runs a day (~$7.50). After
     # Stripe (~$3.90) about $96 is left: a user who uses every last point still leaves ~$28.
-    "max": {"points": 60000, "per": "month", "models": PRO_MODELS, "diary": 50},
+    "max": {"points": 60000, "per": "month", "models": MAX_MODELS, "diary": 50},
 }
 PAID = ("pro", "max")
 # Extra points to buy once (12-08), when the month's points run out. Used after the plan's
@@ -91,7 +93,17 @@ DEFAULT_PRICES = {
     "gemini-3.8-flash": [1.50, 7.50, 0.15],
     "gemini-4-argon": [4.00, 20.00, 0.20],
     "gemini-4-carbon": [4.00, 20.00, 0.20],
+    # 12-12, Anthropic's list prices (platform.claude.com/docs/en/about-claude/pricing).
+    # Cache writes cost 1.25x input (added in request_cost). Haiku 5.5 costs 5x for a
+    # prompt over 100,000 tokens (LONG_PROMPT below).
+    "claude-haiku-5-5": [0.10, 0.50, 0.01],
+    "claude-sonnet-5-5": [2.00, 10.00, 0.10],
+    "claude-opus-5-5": [4.00, 20.00, 0.20],
 }
+LONG_PROMPT = {"claude-haiku-5-5": (100_000, 5.0)}   # model: (prompt tokens over which, price x)
+# 12-12: models offered only when the user picks them: "Auto" and the free AI diary keep to
+# the others until these are tested (RELAY_MANUAL_MODELS="" lets Auto and the diary use them).
+MANUAL_MODELS = "claude-haiku-5-5,claude-sonnet-5-5,claude-opus-5-5"
 
 
 def diary_limit(plan: dict) -> int:
@@ -139,7 +151,13 @@ def plans() -> dict:
 
 
 def prices() -> dict:
-    return json.loads(env("RELAY_PRICES")) if env("RELAY_PRICES") else DEFAULT_PRICES
+    """RELAY_PRICES changes or adds models; the rest keep the prices above (12-12: merged,
+    so a price set on Cloud Run for Gemini doesn't hide the new models)."""
+    return {**DEFAULT_PRICES, **(json.loads(env("RELAY_PRICES")) if env("RELAY_PRICES") else {})}
+
+
+def manual_models() -> set[str]:
+    return {m.strip() for m in env("RELAY_MANUAL_MODELS", MANUAL_MODELS).split(",") if m.strip()}
 
 
 def point_usd() -> float:
@@ -147,24 +165,31 @@ def point_usd() -> float:
 
 
 def request_cost(model: str, meta: dict) -> tuple[float, int]:
-    """(USD, points) of one answered request, from Gemini's usageMetadata."""
+    """(USD, points) of one answered request, from Gemini's usageMetadata (Claude's answers
+    are turned into the same shape, with cacheWriteTokenCount for prompt-cache writes)."""
     p_in, p_out, p_cached = (prices().get(model) or max(prices().values()))[:3]
     prompt = int(meta.get("promptTokenCount", 0))
     cached = min(prompt, int(meta.get("cachedContentTokenCount", 0)))
+    writes = min(prompt - cached, int(meta.get("cacheWriteTokenCount", 0)))
     out = int(meta.get("candidatesTokenCount", 0)) + int(meta.get("thoughtsTokenCount", 0))
-    usd = ((prompt - cached) * p_in + cached * p_cached + out * p_out) / 1e6
+    usd = ((prompt - cached) * p_in + writes * p_in * 0.25 + cached * p_cached + out * p_out) / 1e6
+    over, times = LONG_PROMPT.get(model, (0, 1.0))
+    if over and prompt > over:
+        usd *= times
     return usd, max(1, math.ceil(usd / point_usd() - 1e-9))
 
 
 def model_info(model: str) -> dict:
     p = prices().get(model) or [0, 0, 0]
-    lite = min(v[0] for v in prices().values()) or 1
-    return {"usd_per_m_in": p[0], "usd_per_m_out": p[1], "relative": round(p[0] / lite, 1)}
+    auto = [v[0] for m, v in prices().items() if m not in manual_models()] or [v[0] for v in prices().values()]
+    lite = min(auto) or 1                       # "1x" stays the cheapest Auto model (12-12)
+    return {"usd_per_m_in": p[0], "usd_per_m_out": p[1], "relative": round(p[0] / lite, 1),
+            "manual": model in manual_models()}       # 12-12: Auto in the app skips these
 
 
 def cheapest_model() -> str:
     """The diary always uses the cheapest model any plan offers."""
-    ms = allowed_models()
+    ms = [m for m in allowed_models() if m not in manual_models()] or allowed_models()
     return min(ms, key=lambda m: (prices().get(m) or [1e9])[0]) if ms else ""
 
 
@@ -585,8 +610,18 @@ def get_vault():
 
 
 # ---- forwarding ---------------------------------------------------------------------------------
+def _anthropic():
+    import importlib
+    return importlib.import_module(f"{__package__}.anthropic" if __package__ else "anthropic")
+
+
 def forward(model: str, body: dict) -> tuple[int, dict]:
-    """Send to Gemini with OUR key. Returns (status, json). Replaced in tests."""
+    """Send to Gemini (or, 12-12, to Claude) with OUR key. Returns (status, json in Gemini's
+    shape). Replaced in tests."""
+    if model.startswith("claude-"):
+        if not env("ANTHROPIC_API_KEY"):
+            return 503, {"error": {"code": 503, "message": "Claude isn't set up on this server yet"}}
+        return _anthropic().forward(model, body, env("ANTHROPIC_API_KEY"))
     req = urllib.request.Request(
         f"{GEMINI}/models/{model}:generateContent", data=json.dumps(body).encode(),
         headers={"x-goog-api-key": env("GEMINI_API_KEY"), "Content-Type": "application/json"},
