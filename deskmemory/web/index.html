@@ -1002,6 +1002,7 @@
   @keyframes sortBump { 40% { color: var(--accent); } }
   #ctxBox.sortm, #ctxBox.modelm { min-width: 250px; }
   #ctxBox.modelm { min-width: 272px; }
+  #ctxBox.modelm .tier { margin-left: 8px; height: 16px; font-size: 9.5px; padding: 0 5px; vertical-align: 1px; }   /* 12-12: the same PRO / MAX badges as Subscription */
   #ctxBox.modelm .ptag { display: inline-block; margin-left: 8px; font-style: normal; font-size: 10px; font-weight: 800;
     letter-spacing: .04em; color: #6d5dfc; border: 1.5px solid color-mix(in srgb, #6d5dfc 50%, var(--edge));
     border-radius: 99px; padding: 0 6px; line-height: 16px; vertical-align: 1px; }
@@ -6237,7 +6238,7 @@ function modelMenu(btn) {
   m.innerHTML = `<div class="sortmt">${t("model")}</div>` + list.map(mod => {
     const on = mod.id === cur, label = modelName(mod.id), hint = modelHint(mod.id);
     return `<button role="menuitemradio" aria-checked="${on}" data-id="${esc(mod.id)}" class="${on ? "on" : ""}${mod.locked ? " off" : ""}">
-      <span class="cxi">${on ? TICKSVG : ""}</span><span class="cxl">${esc(label)}${mod.locked ? `<i class="ptag">${mod.needs === "max" ? "MAX" : "PRO"}</i>` : ""}${hint ? `<small>${esc(hint)}</small>` : ""}</span></button>`;
+      <span class="cxi">${on ? TICKSVG : ""}</span><span class="cxl">${esc(label)}${mod.locked ? (mod.needs === "max" ? MAX : PRO) : ""}${hint ? `<small>${esc(hint)}</small>` : ""}</span></button>`;
   }).join("");
   document.body.appendChild(m); ctxOpen = m; btn.classList.add("open"); btn.setAttribute("aria-expanded", "true");
   const z = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
