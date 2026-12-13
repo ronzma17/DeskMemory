@@ -2337,6 +2337,26 @@
     .pet .x-flash, .pet .x-sparkle, .pet .x-thumb, .pet .heart { animation-timing-function: steps(5,end); }
     #court .net.swish, #court .disc, .jobcard.out, .pgxbar.pinch, .pgxball.pinch { animation-timing-function: steps(6,end); }
   }
+  dm-scene { display: block; width: min(128px,100%); aspect-ratio: 2; margin: 0 auto 9px; flex: none; }
+  dm-scene canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }
+  dm-scene.inline, dm-scene.mini { display: inline-block; width: 64px; margin: 0 7px 0 0; vertical-align: middle; }
+  dm-scene.mini { width: min(56px,100%); margin: 0; }
+  .sceneLine { display: inline-flex; align-items: center; vertical-align: middle; line-height: 1.4; }
+  .missingPic { display:flex!important; align-items:center; justify-content:center; flex-direction:column;
+    text-align:center; gap:3px; color:var(--ink); background:radial-gradient(color-mix(in srgb,var(--muted) 12%,transparent) .7px,transparent 1px) 0 0/10px 10px,
+    linear-gradient(145deg,var(--panel),color-mix(in srgb,#9faafa 16%,var(--panel))); font-size:12px; line-height:1.25; overflow:hidden; }
+  .missingPic dm-scene { width:min(112px,75%);margin:0; }
+  .missingPic.tiny { font-size:10px; gap:0; white-space:normal; }
+  .missingPic.tiny dm-scene { width:min(52px,70%); }
+  .missingPic.tiny span { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .gtile .missingPic,.missingPic.pic,.missingPic.thumb { width:100%;aspect-ratio:16/10; }
+  .vstrip .missingPic { height:62px; width:100%; }
+  #vImg > .missingPic { width:100%; height:100%; min-height:120px; }
+  .upic .missingPic,.jthumb .missingPic,.dppic .missingPic { width:100%;height:100%; }
+  .dppic .missingPic dm-scene,.upic .missingPic dm-scene { width:40px; }
+  .empty:has(>dm-scene),.fempty:has(>dm-scene) { flex-direction:column; }
+  .vstrip .missingPic > span { background:none; color:inherit; padding:0; }
+  #npanel .ni .ic:has(dm-scene) { width:56px; }
 </style>
 <script>
 // Light / dark (12-08). Every dark colour on this page is written once, inside
@@ -2769,7 +2789,7 @@ const t = (k, ...a) => { const v = (I18N[LANG] || I18N.en)[k] ?? I18N.en[k] ?? k
 // a change that didn't go through: say so (the connection, or "try again"), then carry on with no answer
 const failed = (e) => { toast(t(/fetch|network|connect|offline/i.test(String(e && e.message || e)) || !navigator.onLine ? "offline" : "tryLater")); return null; };
 // things that need the internet: say so at once when the computer is offline, instead of a long wait
-const noNet = () => { if (navigator.onLine !== false) return false; toast(t("offline")); return true; };
+const noNet = () => { if (navigator.onLine !== false) return false; toast(t("offline"),37); return true; };
 // 12-11: the choice that suits this PC (memory, free disk, upload speed; advice.py), where it
 // isn't the usual one: a tag on that choice, and why, while another one is picked
 const suitOf = (k) => ((settings && settings.suits) || {})[k];
@@ -2910,6 +2930,530 @@ function faceBrain(face, hopping = false) {
     : head;
   return `<svg viewBox="0 0 16 16" data-mood="${face}" shape-rendering="crispEdges" aria-hidden="true">${art}</svg>`;
 }
+const statusStrings = [
+  [
+    "截图暂不可用",
+    "Screenshot unavailable",
+    "截圖暫不可用"
+  ],
+  [
+    "预览暂时打不开",
+    "Preview unavailable",
+    "預覽暫時無法開啟"
+  ],
+  [
+    "截图加载失败",
+    "Could not load screenshot",
+    "截圖載入失敗"
+  ],
+  [
+    "封面暂不可用",
+    "Cover unavailable",
+    "封面暫時無法顯示"
+  ],
+  [
+    "置顶预览不可用",
+    "Pinned preview unavailable",
+    "置頂預覽無法顯示"
+  ],
+  [
+    "引用截图不可用",
+    "Source image unavailable",
+    "引用截圖無法顯示"
+  ],
+  [
+    "原位置未找到文件",
+    "File not found at its original location",
+    "原位置找不到檔案"
+  ],
+  [
+    "无法打开原图",
+    "Original image unavailable",
+    "無法開啟原圖"
+  ],
+  [
+    "缩略图不可用",
+    "Thumbnail unavailable",
+    "縮圖無法顯示"
+  ],
+  [
+    "没有可用截图",
+    "No screenshot available",
+    "沒有可用截圖"
+  ],
+  [
+    "这是附近时间的截图",
+    "Screenshot from a nearby time",
+    "這是附近時間的截圖"
+  ],
+  [
+    "原路径不可用",
+    "Original path unavailable",
+    "原路徑無法使用"
+  ],
+  [
+    "本机未找到，可能在其他设备上",
+    "Not found here. Check your other devices.",
+    "本機找不到，可能在其他裝置上"
+  ],
+  [
+    "图片无法预览",
+    "Cannot preview image",
+    "圖片無法預覽"
+  ],
+  [
+    "未识别到文字",
+    "No text detected",
+    "未辨識到文字"
+  ],
+  [
+    "没有匹配的记忆",
+    "No matching memories",
+    "沒有符合的記憶"
+  ],
+  [
+    "还没有记忆",
+    "No memories yet",
+    "還沒有記憶"
+  ],
+  [
+    "当天没有记录",
+    "No activity this day",
+    "當天沒有記錄"
+  ],
+  [
+    "本周没有记录",
+    "No activity this week",
+    "本週沒有記錄"
+  ],
+  [
+    "当天没有截图",
+    "No screenshots this day",
+    "當天沒有截圖"
+  ],
+  [
+    "还没有收藏",
+    "No favorites yet",
+    "還沒有收藏"
+  ],
+  [
+    "没有文件记录",
+    "No file activity",
+    "沒有檔案記錄"
+  ],
+  [
+    "没有浏览记录",
+    "No browsing activity",
+    "沒有瀏覽記錄"
+  ],
+  [
+    "没有下载记录",
+    "No downloads",
+    "沒有下載記錄"
+  ],
+  [
+    "还没有上传资料",
+    "No uploads yet",
+    "還沒有上傳資料"
+  ],
+  [
+    "开始新对话",
+    "Start a conversation",
+    "開始新對話"
+  ],
+  [
+    "待办已全部完成",
+    "All tasks done",
+    "待辦都完成了"
+  ],
+  [
+    "没有符合条件的结果",
+    "No matching results",
+    "沒有符合條件的結果"
+  ],
+  [
+    "回答失败，请重试",
+    "Could not answer. Try again.",
+    "回答失敗，請重試"
+  ],
+  [
+    "请求超时，请重试",
+    "Request timed out. Try again.",
+    "請求逾時，請重試"
+  ],
+  [
+    "AI 正忙，请稍后重试",
+    "AI is busy. Try again shortly.",
+    "AI 忙碌中，請稍後重試"
+  ],
+  [
+    "AI 点数已用完",
+    "AI points used up",
+    "AI 點數已用完"
+  ],
+  [
+    "小结没能生成，请重试",
+    "Daily summary failed. Try again.",
+    "小結產生失敗，請重試"
+  ],
+  [
+    "周报没能生成，请重试",
+    "Weekly report failed. Try again.",
+    "週報產生失敗，請重試"
+  ],
+  [
+    "检查失败，稍后再试",
+    "Task check failed. Try again later.",
+    "檢查失敗，稍後再試"
+  ],
+  [
+    "聊天记录加载失败",
+    "Could not load chats",
+    "聊天記錄載入失敗"
+  ],
+  [
+    "网络已断开",
+    "You are offline",
+    "網路已中斷"
+  ],
+  [
+    "暂时无法连接服务",
+    "Cannot reach the server",
+    "暫時無法連線至服務"
+  ],
+  [
+    "云备份未完成",
+    "Cloud backup incomplete",
+    "雲端備份未完成"
+  ],
+  [
+    "云空间不足",
+    "Cloud storage is low",
+    "雲端空間不足"
+  ],
+  [
+    "云空间已满",
+    "Cloud storage is full",
+    "雲端空間已滿"
+  ],
+  [
+    "未获得云盘授权",
+    "Drive access not granted",
+    "未取得雲端硬碟授權"
+  ],
+  [
+    "本地备份未完成",
+    "Local backup incomplete",
+    "本機備份未完成"
+  ],
+  [
+    "恢复码不正确",
+    "Incorrect recovery code",
+    "復原碼不正確"
+  ],
+  [
+    "文件损坏或格式不符",
+    "Invalid or damaged backup",
+    "檔案損壞或格式不符"
+  ],
+  [
+    "恢复未完成",
+    "Restore incomplete",
+    "復原未完成"
+  ],
+  [
+    "本机剩余空间不足",
+    "Low disk space",
+    "本機剩餘空間不足"
+  ],
+  [
+    "本机磁盘已满",
+    "Disk full",
+    "本機磁碟已滿"
+  ],
+  [
+    "页面加载失败",
+    "Could not load page",
+    "頁面載入失敗"
+  ],
+  [
+    "出了点问题",
+    "Something went wrong",
+    "出了點問題"
+  ],
+  [
+    "更新未完成",
+    "Update incomplete",
+    "更新未完成"
+  ],
+  [
+    "登录失败",
+    "Sign-in failed",
+    "登入失敗"
+  ],
+  [
+    "密码或 PIN 不正确",
+    "Incorrect password or PIN",
+    "密碼或 PIN 不正確"
+  ],
+  [
+    "请检查验证码",
+    "Check the verification code",
+    "請檢查驗證碼"
+  ],
+  [
+    "上传未完成",
+    "Upload incomplete",
+    "上傳未完成"
+  ],
+  [
+    "文件超过大小限制",
+    "File too large",
+    "檔案超過大小限制"
+  ],
+  [
+    "反馈未能发送",
+    "Could not send feedback",
+    "意見未能送出"
+  ],
+  [
+    "反馈已发送",
+    "Feedback sent",
+    "意見已送出"
+  ],
+  [
+    "小窗口打开失败",
+    "Could not open mini window",
+    "小視窗開啟失敗"
+  ],
+  [
+    "排除路径不可用",
+    "Excluded path unavailable",
+    "排除路徑無法使用"
+  ]
+];
+// Each status has 24 pixel frames. Draw the same 16px mascot as the loader.
+function drawStatus(c, id, frame) {
+  const ink='#30213e',white='#fffcf3',sun='#ffd65c',gold='#ed9749',sky='#99d9ff',blue='#6387da',
+    mint='#68e4be',leaf='#299e84',red='#fc6a7b',vio='#b39af9',shade='#b1a6c4';
+  const a=frame/24*Math.PI*2, wave=Math.sin(a), swing=Math.cos(a), u=(1-swing)/2,
+    jump=Math.max(0,Math.sin(a))**2, hit=Math.max(0,-Math.cos(2*a))**3,
+    shake=hit*Math.sin(a*6), step=Math.floor(frame/6), R=Math.round;
+  const r=(x,y,w,h,color=ink)=>{c.fillStyle=color;c.fillRect(R(x),R(y),R(w),R(h))};
+  const line=(x,y,X,Y,col=ink,w=1)=>{
+    const n=Math.ceil(Math.max(Math.abs(X-x),Math.abs(Y-y)))||1;
+    for(let i=0;i<=n;i++)r(x+(X-x)*i/n,y+(Y-y)*i/n,w,w,col);
+  };
+  const box=(x,y,w,h,col,shadow)=>{
+    r(x+1,y,w-2,h);r(x,y+1,w,h-2);r(x+1,y+1,w-2,h-2,col);
+    if(shadow)r(x+1,y+h-3,w-2,2,shadow);
+  };
+  const dot=(x,y,n,col)=>{for(let i=-n;i<=n;i++){const m=R(Math.sqrt(n*n-i*i));r(x-m,y+i,2*m+1,1,col)}};
+  const ring=(x,y,n,col)=>{dot(x,y,n,ink);dot(x,y,n-1,col)};
+  const spark=(x,y,col=sun)=>{r(x,y-2,1,5,col);r(x-2,y,5,1,col);r(x,y,1,1,white)};
+  const query=(x,y)=>{r(x,y,4,2);r(x-1,y+1,2,2);r(x+3,y+1,2,3);r(x+1,y+3,3,2);r(x+1,y+5,2,1);r(x+1,y+7,2,2,red)};
+  const alert=(x,y)=>{box(x,y,7,11,red);r(x+3,y+2,1,4,white);r(x+3,y+7,1,1,white)};
+  const paper=(x,y,col=white)=>{box(x,y,11,14,col,shade);r(x+2,y+3,7,1,blue);r(x+2,y+6,5,1,blue);r(x+2,y+9,6,1,blue)};
+  const photo=(x,y,empty=false)=>{box(x,y,18,15,white,shade);r(x+2,y+2,14,10,sky);
+    if(empty){r(x+2,y+2,14,10,'#ded6f1');return}
+    r(x+4,y+4,3,3,sun);for(let i=0;i<14;i++){let h=Math.max(0,5-Math.abs(i-4),7-Math.abs(i-10));r(x+2+i,y+12-h,1,h,i<7?blue:leaf)}
+  };
+  const folder=(x,y,open)=>{box(x,y,10,6,sun);box(x,y+3,19,13,white);r(x+2,y+4,15,7,shade);box(x,y+6+open,19,10-open,sun,gold);r(x+2,y+7+open,8,1,white)};
+  const glass=(x,y)=>{line(x+3,y+3,x+7,y+7,ink,3);line(x+4,y+4,x+7,y+7,vio);ring(x,y,6,sky);r(x-3,y-2,2,2,white);r(x-2,y-3,3,1,white)};
+  const monitor=(x,y)=>{box(x,y,16,12,sky,blue);r(x+2,y+2,6,1,white);r(x+6,y+12,4,1);r(x+4,y+13,8,1)};
+  const clock=(x,y)=>{ring(x,y,7,white);r(x-1,y-5,2,6);line(x,y,x+4*Math.sin(a),y-4*swing,red,2)};
+  const tick=(x,y)=>{line(x,y,x+3,y+3,ink,3);line(x+3,y+3,x+10,y-4,ink,3);line(x+1,y+1,x+4,y+4,mint);line(x+4,y+4,x+11,y-3,mint)};
+  const bubble=(x,y,col)=>{box(x,y,16,10,col);r(x+3,y+9,4,2);r(x+3,y+11,2,1);for(let i=0;i<3;i++)r(x+3+i*4,y+4-(i===step?1:0),2,2)};
+  const cloud=(x,y)=>{for(const [d,col] of [[0,ink],[1,sky]]){dot(x-6,y,4-d,col);dot(x,y-3,6-d,col);dot(x+6,y,4-d,col);r(x-6,y-1,13,6-d,col)}r(x-2,y-7,5,1,white)};
+  const key=(x,y)=>{ring(x,y,4,sun);dot(x,y,1,ink);box(x+3,y-1,11,4,sun);r(x+10,y+2,2,3);r(x+7,y+2,2,2)};
+  const lock=(x,y)=>{box(x+3,y,10,11,shade);r(x+5,y+2,6,7);box(x,y+6,16,12,sun,gold);dot(x+7,y+10,2,ink);r(x+6,y+11,3,4)};
+  const crate=(x,y)=>{box(x,y,18,15,'#ffbd71',gold);r(x+1,y+4,16,1);r(x+7,y+1,4,7,white);r(x+3,y+10,4,2,white)};
+  const drive=(x,y)=>{box(x,y,20,14,vio,blue);box(x+2,y+6,16,6,white);r(x+4,y+8,7,2);r(x+14,y+8,2,2,red)};
+  const arrow=(x,y)=>{r(x-2,y,5,7);r(x-1,y+1,3,6,mint);for(let i=0;i<6;i++){r(x-5+i,y+6+i,11-i*2,1);if(i<4)r(x-3+i,y+6+i,7-i*2,1,mint)}};
+  const smoke=(x,y)=>{for(let i=0;i<3;i++){const t=(frame+8*i)%24;c.globalAlpha=1-t/25;dot(x+3*Math.sin(t/4),y-t*.48,1+Math.floor(t/8),shade)}c.globalAlpha=1};
+  c.clearRect(0,0,64,32);
+  let x=8+u*2,y=10-u,face='right';
+  if([3,12,38,39,41,43,44,46,48,52,53,55,57,59].includes(id)){x-=hit*3;face=hit>.5?'wide':'right'}
+  if([2,33,35,40,47,49,51,56].includes(id)){x+=jump*5;y+=jump;face=jump>.6?'shut':'right'}
+  if([21,24,26,27,58].includes(id)){y-=jump*6;face='happy'}
+  if(id===16){x=20+5*wave;face=swing>0?'right':'left'}
+  if(id===18){x=22;y=12-u;face='shut'}
+  if(id===50){x=23+shake*2;face=step<3?'shut':'open'}
+  if(id===58)x+=6*jump;
+  if(frame===20 && face==='right')face='shut';
+  x=R(x);y=R(y);
+  r(x+1,27,14,2,'#78648d40');
+  if(![16,18,50,58].includes(id))r(34,27,20,2,'#78648d30');
+  for(const [j,row] of LB_ROWS.entries())for(let i=0;i<16;i++)if(LB[row[i]])r(x+i,y+j,1,1,LB[row[i]]);
+  for(const [i,j,col='e'] of FACES[face])r(x+i,y+j,1,1,LB[col]);
+  const q=R(3*wave),h=R(hit*2),v=R(u*5);
+  switch(id) {
+    case 1: photo(35,10);glass(36+v*2,14+q);break;
+    case 2: photo(34+h,9-h);line(x+16,19,31+jump*4,17,ink,2);if(h)spark(54,7);break;
+    case 3: photo(34,10);c.clearRect(43,9,10,17);c.save();c.beginPath();c.rect(43+v,7,9,20);c.clip();photo(34+v,10-h);c.restore();if(!v)spark(43,10);break;
+    case 4: photo(39,6);photo(36,9);photo(33-v,12-v);break;
+    case 5: photo(37,11);r(45-v*4,5+v*3,2,9);box(42-v*4,3+v*3,8,6,vio,blue);break;
+    case 6: box(30,9,26,16,vio);photo(31,10,true);paper(44,10);r(43,10,1,14);box(43-v*2,9,2+v*2,15,white,shade);break;
+    case 7: folder(35,10,v);if(v>1)query(41,10-v);break;
+    case 8: photo(33,9,true);query(39,11);if(h)spark(29,9);break;
+    case 9: photo(34,10);r(35,11,16,13,'#ffffff'+(40+R(jump*180)).toString(16));alert(49,16-h);break;
+    case 10: paper(33,9);r(34,11+v,9,3,'#ffdb6099');r(48,9+v,2,7,leaf);break;
+    case 11: photo(38,10-q);clock(32,17);break;
+    case 12: folder(34,10,4);paper(39+v*2,10-v*2);break;
+    case 13: monitor(26,13);monitor(47,10);for(let i=0;i<4;i++)r(35+i*4,7,2,2,i===step?gold:shade);break;
+    case 14: photo(31,12);query(48,5+q);break;
+    case 15: paper(35,10);for(let i of [4,11])ring(x+i,y+9,3,sky);r(x+7,y+8,2,1);glass(39,14+q);break;
+    case 16: glass(x+(swing>0?17:-1),19);query(x+6,1+u);break;
+    case 17: box(37,18,14,8,gold);box(36,16,16,4,sun);r(43,15-v*2,2,v*2+1,leaf);if(v>1){box(37,14-v,7,4,mint);box(44,13-v*2,7,4,mint)}break;
+    case 18: for(let i=0;i<=step;i++){const l=38+i*4,b=14-i*4-u*2;r(l,b,4,1,blue);line(l+3,b,l,b+3,blue);r(l,b+3,4,1,blue)}break;
+    case 19: box(33,8,21,17,white,shade);r(34,9,19,4,red);for(let i of [37,48])r(i,6,2,5);r(34,13,19,11-v*2,sky);r(34,24-v*2,19,1,blue);break;
+    case 20: photo(24,11-v,true);spark(46,12-v);break;
+    case 21: {const l=39+q*3,b=14-6*jump;for(let i=0;i<5;i++)line(l,b,l+7*Math.sin(i*1.257),b-7*Math.cos(i*1.257),gold,3);dot(l+1,b+1,4,sun);spark(l,b);spark(l+10,b+5);break}
+    case 22: folder(34,10,v);if(v>3){spark(38,9,mint);spark(50,5)}break;
+    case 23: ring(44,16,10,sky);for(let i=0;i<4;i++){let dx=(i*5+frame)%16-8;r(43+dx,13+i%2*4,3,4,leaf)}r(35,16,19,1,white);break;
+    case 24: box(34,21,20,5,sky,blue);arrow(44,2+v*2);break;
+    case 25: crate(34,12);paper(37,1+v*2);box(34,17,18,10,gold);break;
+    case 26: bubble(33,9+q,mint);r(x+17,y+7-q,3,4,ink);r(x+18,y+8-q,1,2,'#f28aaa');break;
+    case 27: ring(43,16-jump*3,9,mint);tick(38,16-jump*3);for(let i=0;i<6;i++)r(4+i*11,(frame+i*8)%25,2,2,[gold,red,vio][i%3]);break;
+    case 28: for(let i=0;i<9;i++)r(35+i,10+i,19-2*i,1,i?sky:ink);r(43,18,3,5);r(43,3+v,3,3,gold);break;
+    case 29: bubble(32,13,white);smoke(46,13);break;
+    case 30: box(36,6,15,21,white);for(let i=0;i<8;i++){r(36+i,8+i,15-2*i,1,i>v?gold:shade);r(36+i,24-i,15-2*i,1,i<v?sun:shade)}r(42,15,2,7,gold);break;
+    case 31: monitor(36,6);box(26,21,21,6,shade);for(let i=0;i<5;i++)r(29+i*3,23,2,2,i===frame%5?red:white);r(5,9+v,2,4,sky);break;
+    case 32: box(32,7+q,18,12,'#df8d72',gold);box(43,10+q,8,6,sun);ring(36,19+v,3,sun);break;
+    case 33: paper(38,12);line(31,20,38,13,gold,3);line(39+h,12-h,46+h,5-h,red,3);if(h)spark(39,13);break;
+    case 34: for(let i=-1;i<2;i++)paper(39+i*(3+v*2),10+i*q-h);break;
+    case 35: paper(34,10);tick(31,17);query(48,9+q);break;
+    case 36: bubble(26,8,white);bubble(43+v,16,sky);r(41,14,2,3,red);break;
+    case 37: dot(43,23,2,red);for(let i=1;i<4-step;i++)for(let j=-i*3;j<=i*3;j++)r(42+j,21-5*i+Math.abs(j)*.45,2,2,blue);break;
+    case 38: line(23,21,30+v,16);box(28+v,13,8,8,vio);r(35+v,15,4,1);r(35+v,18,4,1);box(45,10,12,14,shade);r(46,14,3,6);if(v>3)spark(42,10,red);break;
+    case 39: cloud(44,10);paper(32+v*2,16-v*2);if(v>3)alert(51,5);break;
+    case 40: cloud(44+jump*2,14);paper(25+jump*9,13-jump*3);r(40,21,13,2,gold);break;
+    case 41: cloud(45,12-h);paper(37-v*2,10+v);alert(51,14);break;
+    case 42: cloud(46,12);lock(40,9);key(23+v,20);break;
+    case 43: crate(29+q,11);r(37+q,12,2,13);if(h){paper(41+h*3,10-h);spark(35,5)}break;
+    case 44: lock(40,7);key(23+v,16+shake*2);if(v>3)alert(55,5);break;
+    case 45: crate(34+q,11);for(let i=0;i<7;i++)r(41+q+(i%2)*2,11+i*2,3,2);spark(40+q,8,red);break;
+    case 46: box(30,8,25,6,white);r(31,9,22-4*v,4,mint);paper(46-4*v,14);break;
+    case 47: drive(37,12);paper(26+jump*8,9);r(40,15,14,2,gold);break;
+    case 48: drive(34,12);alert(41,6-h*2);break;
+    case 49: ring(44,17,8,vio);for(let i=0;i<8;i++)r(42+9*Math.cos(a+i*.785),15+9*Math.sin(a+i*.785),4,4,blue);ring(44,17,4,white);line(25,21,36,10+q,ink,4);line(26,22,37,11+q,shade,2);ring(37,11+q,4,shade);r(37,7+q,4,4,white);break;
+    case 50: if(frame<18)smoke(x+9,y+2);else spark(x+14,6,mint);break;
+    case 51: monitor(37,11);arrow(45,3+h);line(24,19,43,13+h,gold,2);break;
+    case 52: box(37,5,17,22,'#e69e65',gold);box(40,8,11,8,sun);dot(41,19,1,ink);r(32+h,15,3,3,red);if(h)spark(35,10);break;
+    case 53: lock(35+shake*4,8);if(hit>.3)alert(51,5);break;
+    case 54: box(29,12,20,14,white,shade);line(30,13,39,20);line(39,20,47,13);clock(50,12);break;
+    case 55: box(36,5,17,6,sky);paper(26+v*2,14-v*2);if(v===5)alert(51,8);break;
+    case 56: box(28+jump*2,4-jump*2,24,23,sun,gold);for(let i=0;i<3;i++)r(33+jump*2,10-jump*2+4*i,13,2);r(6,10+v,2,4,sky);break;
+    case 57: case 58: {
+      const sent=id===58,X=sent?25+frame*1.8:26+u*24,Y=16-9*(sent?frame/24:wave);
+      for(let i=0;i<6;i++)r(X-3*i,Y+i,1,1,shade);
+      for(let i=0;i<13;i++){r(X+i,Y-i*.4,1,1+i*.6,ink);if(i>3)r(X+i-1,Y+1-i*.4,1,i*.45,sky)}
+      line(X+2,Y,X+11,Y-4,white);if(sent && frame>10)tick(34,17);break}
+    case 59: monitor(34+shake*3,10);r(36+shake*3,14,12,2,white);line(23,18,34+shake*3,18,vio,2);break;
+    case 60: folder(36+q,9,2);for(let i=0;i<13;i++){const w=6-Math.max(0,i-7);r(29-w,12+i,w*2+1,1,ink);if(i>0 && w>1)r(30-w,12+i,w*2-1,1,mint)}query(51,5+q);break;
+  }
+  if(frame%12<5 && ![18,50].includes(id))spark(4,6,step===0?sun:mint);
+}
+const sceneText = id => statusStrings[id-1][LANG === 'zh-Hans' ? 0 : LANG === 'zh-Hant' ? 2 : 1];
+const statusArt = (id, size = "") => `<dm-scene class="${size}" data-scene="${id}" aria-hidden="true"></dm-scene>`;
+const statusLine = (id, text = sceneText(id)) => `<span class="sceneLine">${statusArt(id, "inline")}${esc(text)}</span>`;
+const failureScene = (err, fallback) => {
+  const reason = String(err?.message || err || "");
+  if (reason === "offline" || (!navigator.onLine && /fetch|network|connection/i.test(reason))) return 37;
+  if (/timeout|timed out|within \d+ s|504/i.test(reason)) return fallback === 29 ? 30 : 38;
+  if (/failed to fetch|couldn't reach|can't reach|networkerror|connection refused/i.test(reason)) return 38;
+  if (fallback === 29 && /503|overload|busy/i.test(reason)) return 31;
+  if (fallback === 29 && /used up|points exhausted/i.test(reason)) return 32;
+  return ({denied:42, need_drive:42, bad_code:44, bad_file:45, drive_low:40, drive_full:41, disk_full:48})[reason] || fallback;
+};
+// Only visible scenes tick. Small pictures stay still until hovered; dialogs play once.
+{
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const active = new Set();
+  let timer;
+  function tick() {
+    const now = performance.now();
+    for (const el of active) {
+      const f = Math.floor((now-el.start)*.012);
+      if (f >= 24 || document.hidden || reduced.matches) {
+        active.delete(el);
+        el.paint(6);
+        if (!document.hidden && el.loop && el.visible && !reduced.matches)
+          el.next = setTimeout(()=>el.play(), 4000 + Math.random()*2200);
+      } else el.paint(f);
+    }
+    if (!active.size) { clearInterval(timer); timer = null; }
+  }
+  const observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      const el = entry.target;
+      el.visible = entry.isIntersecting && el.isConnected;
+      if (!el.visible) el.stop();
+      else if (!el.small && (!el.played || el.loop)) el.play();
+    }
+  });
+  customElements.define("dm-scene", class extends HTMLElement {
+    connectedCallback() {
+      this.idNum = +this.dataset.scene;
+      this.small = this.classList.contains("mini");
+      this.loop = !this.small && this.idNum >= 16 && this.idNum <= 28;
+      const cv = document.createElement("canvas"); cv.width=64; cv.height=32;
+      this.replaceChildren(cv); this.ctx = cv.getContext("2d");
+      this.paint(6);
+      this.trigger = this.closest("button,.item,.sess,.frow,.jitem,.gtile,.uprw,.ni") || this;
+      if (this.small) {
+        this.trigger.addEventListener("mouseenter",this.play);
+        this.trigger.addEventListener("focusin",this.play);
+      }
+      observer.observe(this);
+    }
+    paint(frame) { if (this.ctx) drawStatus(this.ctx,this.idNum,frame); }
+    play = () => {
+      if (document.hidden || reduced.matches || !this.isConnected || active.has(this)) return;
+      this.played=true; this.start=performance.now(); active.add(this);
+      if (!timer) timer=setInterval(tick,1000/12);
+    };
+    stop() { clearTimeout(this.next); active.delete(this); }
+    disconnectedCallback() {
+      observer.unobserve(this); this.stop();
+      this.trigger.removeEventListener("mouseenter",this.play);
+      this.trigger.removeEventListener("focusin",this.play);
+    }
+  });
+}
+function previewState(id, cls="", compact=false) {
+  const label = sceneText(id);
+  return `<span class="missingPic ${cls} ${compact ? "tiny" : ""}" role="img" aria-label="${esc(label)}" title="${esc(label)}">
+    ${statusArt(id, compact ? "mini" : "")}<span>${esc(label)}</span></span>`;
+}
+// Capture image failures before a broken-image marker is painted. Keep the original button.
+document.addEventListener("error", e => {
+  const im = e.target;
+  if (!(im instanceof HTMLImageElement) || !im.dataset.scene || !im.isConnected) return;
+  const id = +im.dataset.scene;
+  const old = im.closest(".nearpic,.nearview") || im;
+  const small = ![2,3,8].includes(id) && !old.classList.contains("pic");
+  const tmp = document.createElement("template");
+  tmp.innerHTML = previewState(id, old.classList.contains("nearview") ? "" : old.className, small);
+  const replacement = tmp.content.firstElementChild;
+  if (old.onclick) replacement.onclick = old.onclick;
+  if (im.dataset.id) replacement.dataset.id = im.dataset.id;
+  if (id === 8 && old.closest("#vImg")) {
+    zoomStart(null);
+    if ($("vEdit")) $("vEdit").disabled = true;
+    if ($("vSel")) $("vSel").hidden = true;
+  }
+  if (id === 14) im.closest(".uprw")?.querySelector(".uptx")?.insertAdjacentHTML("beforeend",
+    `<span class="small">${esc(sceneText(14))}</span>`);
+  old.replaceWith(replacement);
+},true);
+function showLoadFailure(host, retry, scene=49) {
+  if (!host) return;
+  host.innerHTML = `<div class="fempty" role="status">${statusArt(scene)}${sceneText(scene)}
+    <div><button class="btn sm" style="margin-top:10px">${t("retry")}</button></div></div>`;
+  host.querySelector("button").onclick = retry;
+}
+
 function threeBrains() {                 // three DIFFERENT faces, picked at random each time
   const f = Object.keys(FACES);
   for (let i = f.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [f[i], f[j]] = [f[j], f[i]]; }
@@ -2951,7 +3495,7 @@ function errorBox({ title, message, detail, where, retry }) {
   const ov = document.createElement("div"); ov.className = "errov"; ov.setAttribute("role", "alertdialog");
   const sent = errSent.has(id);
   ov.innerHTML = `<div class="errbox"><button class="rpx errx" aria-label="${t("close")}">${cxIcon("✕")}</button>
-    <div class="cbicon">⚠️</div><div class="wnT">${esc(title || t("erT"))}</div>
+    ${statusArt(failureScene(detail, retry ? 49 : 50))}<div class="wnT">${esc(title || t("erT"))}</div>
     <p class="cbtext">${esc(message || t("erBody"))}</p>
     ${detail ? `<details class="cberr"><summary>${t("cbDetail")}</summary><code>${esc(detail)}</code>
       <button class="btn sm ghost errcopy">${cxIcon("⧉")}${t("erCopy")}</button></details>
@@ -3015,7 +3559,7 @@ const showErr = (e) => {
   const m = $("main"), loadingNow = !m.textContent.trim() || !!m.querySelector(".empty .dots");
   const again = () => { const b = { today: "nToday", week: "nWeek", day: "nDay" }[page]; b ? $(b).click() : location.reload(); };
   if (loadingNow) {
-    m.innerHTML = `<div class="empty">${t("loadFail")}<div style="margin-top:12px"><button class="btn" id="retry">${t("retry")}</button></div></div>`;
+    m.innerHTML = `<div class="empty">${statusArt(49)}${t("loadFail")}<div style="margin-top:12px"><button class="btn" id="retry">${t("retry")}</button></div></div>`;
     $("retry").onclick = again;
   }
   errorBox({ title: t(loadingNow ? "erLoadT" : "erT"), detail: errDetail(e), where: page, retry: loadingNow ? again : null });
@@ -3178,7 +3722,7 @@ async function search(q, noteKey, results) {
   const web = r.web.map(w => `<div class="item"><a href="${esc(w.url)}" target="_blank" rel="noopener noreferrer">${esc(w.title || w.domain)}</a>
       <div class="small">${esc(w.domain)} · ${fmt(w.last_ts)}${w.visits > 1 ? t("visits", w.visits) : ""}</div></div>`).join("");
   const files = r.files.map(f => `<div class="item"><b>${esc(f.name)}</b>
-      <div class="small">${f.now ? (f.exists ? t("nowAt") : t("maybeAt")) + esc(f.now) : t("gone") + (f.note ? " – " + esc(f.note) : "")}</div>
+      <div class="small">${!f.exists && f.now ? statusLine(13) + " " : ""}${f.now ? (f.exists ? t("nowAt") : t("maybeAt")) + esc(f.now) : t("gone") + (f.note ? " – " + esc(f.note) : "")}</div>
       ${f.events.slice(-3).map(e => `<div class="small">${fmt(e.ts)} ${esc(e.kind)}</div>`).join("")}</div>`).join("");
   const U = r.uploads || [];
   const upl = U.map((u, i) => `<div class="item"><b>${fileIcon(u.name)} ${esc(u.name)}</b> <span class="small">· ${t("ulApp")} · ${fmt(u.ts).slice(0, 10)} · ${fmtBytes(u.size)}</span>
@@ -3191,12 +3735,12 @@ async function search(q, noteKey, results) {
     : n.kind === "sess" ? `${t("favK_sess")} · ${fmt(n.start).slice(0, 10)} ${hm(n.start)}–${hm(n.end)} · ${prettyApp(n.app || "")}`
     : n.kind === "file" ? `${t("favK_file")} · ${n.name || nameOf(n.path)}` : `${t("jSites")} · ${n.domain}`;
   const notesHtml = N.length ? `<div class="nres-box"><div class="nres-h">${cxIcon("✎")}${t("ntMine")}<b>${N.length}</b></div>${N.map((n, i) => `<div class="nres">
-      ${n.kind === "shot" || n.kind === "sess" ? `<img class="nthumb" loading="lazy" src="${img(n.id)}&w=240" alt="">` : n.kind === "file" ? `<span class="nthumb ic">${fileIcon(n.name || nameOf(n.path))}</span>` : `<span class="nthumb ic"><span class="savatar">${esc((n.domain || "?").replace(/^www\./, "")[0].toUpperCase())}</span></span>`}
+      ${n.kind === "shot" || n.kind === "sess" ? `<img data-scene="1" class="nthumb" loading="lazy" src="${img(n.id)}&w=240" alt="">` : n.kind === "file" ? `<span class="nthumb ic">${fileIcon(n.name || nameOf(n.path))}</span>` : `<span class="nthumb ic"><span class="savatar">${esc((n.domain || "?").replace(/^www\./, "")[0].toUpperCase())}</span></span>`}
       <div class="ntxt"><b>${esc(n.text)}</b><span class="ellip">${esc(nwhat(n))}</span></div>
       <button class="btn sm" data-ngo="${i}">${t("jOpen")}</button></div>`).join("")}</div>` : "";
   $("main").innerHTML = `<div class="meta" style="margin-bottom:12px">${t("found", r.hits.length, r.ms)}</div>${notesHtml}
     ${r.hits.length ? `<div class="sres"><div class="slist">${hits}${extra}</div><div class="spv" id="spv"></div></div>`
-      : N.length || U.length ? extra : `<div class="empty">${t("notSeen")}</div>${extra}`}`;
+      : N.length || U.length || r.files.length || r.web.length ? extra : `<div class="empty">${statusArt(16)}${t("notSeen")}</div>${extra}`}`;
   document.querySelectorAll("[data-uo]").forEach(b => b.onclick = () => upOpen(U[+b.dataset.uo].id, "open"));
   document.querySelectorAll("[data-uf]").forEach(b => b.onclick = () => { const u = U[+b.dataset.uf]; upFocus = u.id; filesTab = "files"; filesKind = "all"; filesQ = "";
     setPage("files"); showFiles(iso(new Date(u.ts * 1000))).catch(showErr); });
@@ -3275,15 +3819,25 @@ function showAttached() {
 }
 $("attachBtn").onclick = () => $("file").click();
 $("modelBtn").onclick = () => modelMenu($("modelBtn"));
+let chatLoadSeq = 0;
 async function showChats(id) {
-  const l = await api("/api/chats").catch(() => ({ chats: [] }));
+  const seq = ++chatLoadSeq;
+  const stale = () => seq !== chatLoadSeq || page !== "chats";
+  const failed = () => { if (!stale()) showLoadFailure($("main"), () => showChats(id), 36); };
+  const l = await api("/api/chats").catch(() => null);
+  if (stale()) return;
+  if (!Array.isArray(l?.chats)) return failed();
   chatList = l.chats;
   if (id && id !== chatId) {
     const c = await api(`/api/chat?id=${encodeURIComponent(id)}`).catch(() => null);
+    if (stale()) return;
+    if (!Array.isArray(c?.turns)) return failed();
     if (c) { chatId = c.id; thread = c.turns; }
   } else if (!id && !thread.length) newChat();
   else if (thread.some(x => x.pending) && !asking[chatId]) {          // answered while you were away?
     const c = await api(`/api/chat?id=${encodeURIComponent(chatId)}`).catch(() => null);
+    if (stale()) return;
+    if (!Array.isArray(c?.turns)) return failed();
     if (c) thread = c.turns;
   }
   delete unseen[chatId]; markChatsNav();
@@ -3294,11 +3848,11 @@ async function showChats(id) {
 // "similar", so you can still tell what it was. Nothing extra is stored for it.
 const nearWhen = (x) => { const m = Math.round(((x.near && x.near.ts) - x.ts) / 60);
   return !m ? t("nearSame") : m < 0 ? t("nearBefore", -m) : t("nearAfter", m); };
-function picOr(x, w, cls, big) {
+function picOr(x, w, cls, big, scene = big ? 2 : 1) {
   const q = w ? `&w=${w}` : "";
-  if (x.image) return `<img class="${cls}" loading="lazy" src="${img(x.id)}${q}" alt=""${big ? ` title="${t("open")}"` : ""}>`;
-  if (x.near) return `<span class="nearpic ${cls}" title="${esc(t("nearTip", nearWhen(x)))}"><img loading="lazy" src="${img(x.near.id)}${q}" alt=""><i>${t("nearTag")}</i></span>`;
-  return "";
+  if (x.image) return `<img data-scene="${scene}" class="${cls}" loading="lazy" src="${img(x.id)}${q}" alt=""${big ? ` title="${t("open")}"` : ""}>`;
+  if (x.near) return `<span class="nearpic ${cls}" title="${esc(t("nearTip", nearWhen(x)))}"><img data-scene="${scene}" loading="lazy" src="${img(x.near.id)}${q}" alt=""><i>${t("nearTag")}</i></span>`;
+  return previewState(10, cls, !big);
 }
 const clean = (s) => String(s || "").replace(/\[[^\]]*#\d+[^\]]*\]/g, "").replace(/[*`#>]/g, "").trim();
 function answerHtml(r) {
@@ -3314,11 +3868,11 @@ function jumpHtml(x, k) {
   const grp = (icon, label, n, body) => `<div class="jsec"><div class="jlab"><span class="jli">${cxIcon(icon)}</span>${label}<b>${n}</b></div><div class="jlist">${body}</div></div>`;
   return `<section class="jump" data-turn="${k}"><div class="jhead">${cxIcon("↗")}<span>${t("jT")}</span><em>${t("jSub")}</em></div>
     ${S.length ? grp("🖼", t("jShots"), S.length, S.map(s2 => `<div class="jitem">
-        <button class="jthumb" data-jv="${s2.id}" title="${t("open")}">${picOr(s2, 240, "") || `<span>${t("textOnly")}</span>`}</button>
+        <button class="jthumb" data-jv="${s2.id}" title="${t("open")}">${picOr(s2, 240, "", false, 6) || `<span>${t("textOnly")}</span>`}</button>
         <div class="jinfo"><b>${esc(fmt(s2.ts))}</b><span class="ellip">${esc(prettyApp(s2.app || ""))}${s2.title ? " — " + esc(s2.title) : ""}</span></div>
         <div class="jbtns">${btn(`data-jv="${s2.id}"`, "🔍", t("jOpen"))}${btn(`data-jg="${s2.id}"`, "▦", t("gallery"))}${btn(`data-jt="${s2.ts}"`, "🕒", t("timeline"))}</div></div>`).join("")) : ""}
     ${F.length ? grp("📂", t("jFiles"), F.length, F.map((f, i) => `<div class="jitem">
-        <span class="jfic">${fileIcon(f.name)}</span>
+        <span class="jfic">${f.exists === false ? statusArt(7,"mini") : fileIcon(f.name)}</span>
         <div class="jinfo"><b class="ellip">${esc(f.name)}</b><span class="ellip" title="${esc(f.path || "")}">${esc(f.path || "")}</span></div>
         <div class="jbtns">${f.exists !== false ? btn(`data-jfo="${i}"`, "↗", t("fOpen")) + btn(`data-jfr="${i}"`, "📂", t("jFolder")) : `<span class="small" style="color:var(--muted)">${t("fNotThere")}</span>`}
           ${btn(`data-jff="${i}"`, "☰", t("files"))}${f.ts ? btn(`data-jfg="${i}"`, "▦", t("jThen")) : ""}</div></div>`).join("")) : ""}
@@ -3356,9 +3910,9 @@ async function filesAt(q, ts, tab) {
 function turnHtml(x, k) {
   const mine = `<div class="me">${esc(x.q)}${x.att ? `<span class="att">${esc(t("attached", x.att))}</span>` : ""}</div>`;
   if (x.pending) return mine + `<div class="bot">${memoryLoad()}</div>`;
-  if (x.error) return mine + `<div class="bot"><div class="answer">${esc(friendly(x.error, "ask"))}</div></div>`;
+  if (x.error) return mine + `<div class="bot"><div class="answer">${statusLine(failureScene(x.error,29),friendly(x.error, "ask"))}</div></div>`;
   const srcs = (x.sources || []).map(s => `<div class="src" data-id="${s.id}">
-      ${picOr(s, 240, "thumb") || `<div class="noimg">${t("textOnly")}</div>`}
+      ${picOr(s, 240, "thumb", false, 6) || `<div class="noimg">${t("textOnly")}</div>`}
       <div style="margin-top:6px">#${s.id} · ${fmt(s.ts)}</div><div class="ellip">${app(s.app)} — ${esc(s.title)}</div></div>`).join("");
   const sent = x.sent ? `<details class="sent"><summary>${t("sent", x.sent.length, x.sent.reduce((n, p) => n + p.text.length, 0).toLocaleString())}</summary><pre>${esc(x.sent.map(p => `${p.what}\n${p.text}`).join("\n\n"))}</pre></details>` : "";
   return mine + `<div class="bot" data-k="${k}">
@@ -3405,7 +3959,7 @@ function renderChat(pending, typeLast) {
     <aside class="chatlist"><button class="btn dark" id="cNew" style="width:100%">+ ${t("newChat")}</button>
       <div class="chis">${list || `<div class="small" style="padding:10px 4px">${t("noChats")}</div>`}</div></aside>
     <section class="chatmain">
-      <div class="chat" id="chatScroll">${turns || (pending ? "" : `<div class="empty">${t("askHello")}${needSignIn ? `<br><br><button class="btn dark" id="chatSignIn">${t("signIn")}</button>` : ""}</div>`)}
+      <div class="chat" id="chatScroll">${turns || (pending ? "" : `<div class="empty">${statusArt(26)}${t("askHello")}${needSignIn ? `<br><br><button class="btn dark" id="chatSignIn">${t("signIn")}</button>` : ""}</div>`)}
         ${pending ? `<div class="me">${esc(pending)}</div><div class="bot">${memoryLoad()}</div>` : ""}</div>
       <form class="composer" id="cForm">
         <div class="crow"><textarea id="cIn" rows="1" placeholder="${thread.length ? t("followUp") : phText("ask", phI)}"></textarea>
@@ -3434,7 +3988,7 @@ function renderChat(pending, typeLast) {
   document.querySelectorAll("[data-speak]").forEach(b => b.onclick = () => speak(+b.dataset.speak, b));
   document.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => navigator.clipboard.writeText(clean(thread[+b.dataset.copy].answer)).then(() => { b.innerHTML = "✓"; setTimeout(() => b.innerHTML = COPY, 1200); }));
   const big = (bx, s) => {
-    bx.innerHTML = `${picOr(s, 0, "pic", true) || `<div class="noimg" style="aspect-ratio:16/10">${t("textOnly")}</div>`}
+    bx.innerHTML = `${picOr(s, 0, "pic", true, 6) || `<div class="noimg" style="aspect-ratio:16/10">${t("textOnly")}</div>`}
       <div class="meta" style="margin-top:6px">#${s.id} · ${fmt(s.ts)} · ${app(s.app)} — ${esc(s.title)}</div>`;
     const p = bx.querySelector(".pic"); if (p) p.onclick = () => openViewer(s.id);
     bx.parentNode.querySelectorAll(".src").forEach(el => el.classList.toggle("on", +el.dataset.id === s.id));
@@ -3501,7 +4055,12 @@ async function ask(q, fromQuick = false) {
   asking[cid] = true;                                       // before the first wait: Enter twice asks once
   $("q").value = "";
   if (page !== "chats") setPage("chats");
-  if (!chatList.length) chatList = (await api("/api/chats").catch(() => ({ chats: [] }))).chats;
+  ++chatLoadSeq;
+  if (!chatList.length) {
+    const l = await api("/api/chats").catch(() => null);
+    if (Array.isArray(l?.chats)) chatList = l.chats;
+    else toast(sceneText(36),36);
+  }
   // Quick Search must never send a file attached to an unrelated draft.
   const att = fromQuick ? null : attachment;
   if (!fromQuick) { attachment = null; showAttached(); }
@@ -3515,7 +4074,7 @@ async function ask(q, fromQuick = false) {
   try {
     const r = await api("/api/ask", { q, c: cid, model: $("model").value || "auto", attach: att || undefined });
     turn = r.error ? { q, att: att && att.name, error: r.error } : { q, att: att && att.name, ...r };
-    if (r.error && /used up|429/i.test(r.error)) setTimeout(outOfPoints, 300);
+    if (r.error && /used up|points exhausted/i.test(r.error)) setTimeout(outOfPoints, 300);
   } catch (e) { turn = { q, error: e.message }; }
   const i = mine.indexOf(wait); if (i >= 0) mine[i] = turn; else mine.push(turn);
   if (chatId === cid && thread !== mine) {                  // you reopened it meanwhile: same answer there
@@ -3549,7 +4108,7 @@ async function showToday(d, again = false) {
     tried[f.day] = true;
     const w = await api(`/api/today/summary?d=${f.day}`).catch(e => ({ error: e.message }));
     if (todayDay !== f.day || page !== "today") return;          // the user moved on
-    if (w.error) { report("today-summary", w.error); renderToday(r, false); return; }
+    if (w.error) { report("today-summary", w.error); renderToday(r, false); toast(sceneText(33),33); return; }
     showToday(f.day);
   }
 }
@@ -3580,7 +4139,7 @@ function rankRows(r) {
   }).join("");
   const more = wk ? [W.w.acts_more, W.w.acts_more_s] : [f.other_n, f.other_s];
   return { list, rows: rows ? `<div class="card actlist">${rows}${more[0] ? `<div class="actmore">${t("others", more[0], mins(more[1]))}</div>` : ""}</div>`
-    : `<div class="empty">${t(wk ? "nothingThatWeek" : "nothingThatDay")}</div>` };
+    : `<div class="empty">${statusArt(wk ? 19 : 18)}${t(wk ? "nothingThatWeek" : "nothingThatDay")}</div>` };
 }
 function drawRank(r) {
   const box = $("rankBox"); if (!box) return;
@@ -3601,7 +4160,11 @@ async function loadRankWeek(r) {
   const w = await api(`/api/week?d=${d}`).catch(() => null);
   rankBusy.delete(d);
   if (w) rankWeek[d] = { w, at: Date.now() };
-  else if (!had) rankWeek[d] = { w: { acts: [] }, at: Date.now() };
+  else {
+    if (page === "today" && todayR?.facts.day === d && todayRank === "week")
+      showLoadFailure($("rankBox"), () => loadRankWeek(r));
+    return;
+  }
   if (page === "today" && todayR && todayR.facts.day === d && todayRank === "week") drawRank(todayR);
 }
 function renderToday(r, writing) {
@@ -3836,7 +4399,7 @@ function renderGallery() {
   const groups = {}; shown.forEach(x => (groups[hourOf(x.ts)] = groups[hourOf(x.ts)] || []).push(x));
   const order = Object.keys(groups).map(Number).sort((a, b) => b - a);       // newest hour first
   const tile = (x) => `<button class="gtile${favSet.has(x.id) ? " starred" : ""}${x.app === "DeskMemory.Upload" ? " uped" : ""}" data-id="${x.id}" title="${esc(app(x.app))} — ${esc(x.title)}">
-      <img loading="lazy" src="${img(x.id)}&w=360" alt="">${x.app === "DeskMemory.Upload" ? `<span class="upbadge">${cxIcon("⤒")}${t("ulApp")}</span>`
+      <img data-scene="3" loading="lazy" src="${img(x.id)}&w=360" alt="">${x.app === "DeskMemory.Upload" ? `<span class="upbadge">${cxIcon("⤒")}${t("ulApp")}</span>`
         : keptSet.has(x.id) ? `<span class="keepbadge" role="button" data-unkeep="${x.id}" title="${esc(t("skIn"))}">${cxIcon("✓")}${t("keepDone")}</span>`
         : `<span class="keepbtn" role="button" data-keep="${x.id}" title="${esc(t("skTip"))}">${cxIcon("⤓")}${t("keepBtn")}</span>`}<div class="ellip"><b>${fmt(x.ts, false)}</b> <em>${esc(app(x.app))} — ${esc(x.title)}</em></div></button>`;
   mainFor("gallery").innerHTML = `<div class="head"><div><div class="meta">${t("nShots", shown.length)}</div>
@@ -3849,7 +4412,7 @@ function renderGallery() {
         <select id="gApp" aria-label="${t("allApps")}"><option value="">${t("allApps")}</option>
           ${Object.entries(apps).sort((a, b) => b[1] - a[1]).map(([a, n]) => `<option value="${esc(a)}" ${gal.app === a ? "selected" : ""}>${esc(a)} (${n})</option>`).join("")}</select></div>
       ${order.map(h => `<div class="ghour">${pad(h)}:00<span>${t("nShots", groups[h].length)}</span></div><div class="ggrid">${groups[h].map(tile).join("")}</div>`).join("")}`
-      : `<div class="empty">${t("noShotsDay")}</div>`}`;
+      : `<div class="empty">${statusArt(20)}${t("noShotsDay")}</div>`}`;
   $("gUp").onclick = () => upPick();
   $("gPrev").onclick = () => prev && showGallery(prev).catch(showErr);
   $("gNext").onclick = () => next && showGallery(next).catch(showErr);
@@ -3875,7 +4438,8 @@ function loopsFresh(seen) { return seen === loopsApplied && !loopBusy.size; }
 async function loadLoops() {
   const seen = loopsApplied;
   const x = await api("/api/loops").catch(() => null);
-  if (!x || !loopsFresh(seen) || !$("loops")) return;
+  if (!loopsFresh(seen) || !$("loops")) return;
+  if (!x || x.error) return showLoadFailure($("loops"), loadLoops);
   loopData = x;
   paintTodoCount();
   renderLoops();
@@ -3884,6 +4448,7 @@ async function loadLoops() {
     const seen2 = loopsApplied;
     const r = await api("/api/loops/check", {}).catch(() => null);
     checking = false;
+    if (!r || r.error) toast(sceneText(35),35);
     if (!loopsFresh(seen2)) { if ($("loops")) renderLoops(); return; }
     if (r && r.open) loopData = r;
     if ($("loops")) renderLoops();
@@ -3931,7 +4496,7 @@ function renderLoops() {
         <button class="hltx" data-k="${esc(key(o))}" title="${t("tdOpenIt")}"><span class="hlt">${o.priority ? `<span class="rpri">${"!".repeat(o.priority)}</span>` : ""}${o.who ? `<b>${esc(o.who)}</b> · ` : ""}${esc(o.text)}</span>
           <span class="hlmeta">${o.flag ? `<span class="rflag">${FLAGSVG}</span>` : ""}${o.due ? `<span class="tdday${overdue(o) ? " late" : ""}">${cxIcon("📅")}<span>${esc(dueLabel(o))}</span>${repMark(o)}</span>` : ""}${o.by === "ai" ? `<span class="hlai">${cxIcon("✨")}</span>` : ""}</span></button></div>`).join("")}
         ${onHome.length > SHOW ? `<button class="hlmore" id="hlMore">${t("tdMore", onHome.length - SHOW)}</button>` : ""}</div>`
-      : `<div class="hlempty"><span class="hlok">${cxIcon("✓")}</span><b>${t("hlEmptyT")}</b><span>${t("hlEmpty")}</span></div>`}
+      : `<div class="hlempty">${statusArt(27)}<b>${t("hlEmptyT")}</b><span>${t("hlEmpty")}</span></div>`}
     <div class="hlbox"><div class="hladd"><span class="rqring" aria-hidden="true"></span><input id="hlIn" placeholder="${t("hlAddPh")}" maxlength="300" spellcheck="false" aria-label="${t("tdAdd")}">
       <button class="btn dark sm rqgo" id="hlGo" disabled>${cxIcon("＋")}${t("rmAddBtn")}</button></div><div class="rqopts sm" id="hlOpts"></div></div>
     <div class="hlfoot"><button class="btn sm" id="tdAll">${t("tdAll")}<span aria-hidden="true">→</span></button></div></div>`;
@@ -4027,7 +4592,13 @@ async function showFiles(d) {
 }
 async function loadDownloads() {
   const q = filesQ.trim();
-  dlData = await api(`/api/downloads?q=${encodeURIComponent(q)}`).catch(() => ({ downloads: [] })); dlQ = q;
+  const result = await api(`/api/downloads?q=${encodeURIComponent(q)}`).catch(() => null);
+  if (filesQ.trim() !== q) return;
+  if (!Array.isArray(result?.downloads)) {
+    if (page === "files" && filesTab === "downloads") showLoadFailure($("main"),loadDownloads);
+    return;
+  }
+  dlData = result; dlQ = q;
   if (page === "files" && filesTab === "downloads") renderFiles(true);
 }
 const KINDS_F = ["created", "modified", "renamed", "moved", "downloaded", "deleted"];
@@ -4037,7 +4608,7 @@ function fileRow(f, opts = {}) {
   const extra = [f.was && nameOf(f.was) !== f.name ? t("fWas", esc(nameOf(f.was))) : f.was ? t("fMovedFrom", esc(shortPath(f.was.split(/[\\/]/).slice(0, -1).join("\\")))) : "",
     f.site ? t("fFrom", esc(f.site)) : "", gone ? `<span class="fgone">${t(f.kind === "deleted" ? "fDeleted" : "fNotThere")}</span>` : ""].filter(Boolean);
   return `<div class="frow${gone ? " gone" : ""}" data-t="${f.last || f.ts || ""}" data-p="${esc(f.path)}" data-f="${esc(f.folder || "")}" data-s="${esc(f.site || "")}">
-    ${fileIcon(f.name)}
+    ${gone ? statusArt(12,"mini") : fileIcon(f.name)}
     <div class="fmain"><div class="fname" title="${esc(f.path)}">${esc(f.name)}</div>
       <div class="fsub">${badges}<span class="fdir" title="${esc(f.folder || "")}">${esc(shortPath(f.folder || ""))}</span>${extra.length ? " · " + extra.join(" · ") : ""}</div></div>
     <div class="fmeta">${opts.withDay ? esc(fmt(f.last || f.ts).slice(5, 16)) : esc(fmt(f.last || f.ts, false))}${f.size ? `<span>${fmtBytes(f.size)}</span>` : ""}</div>
@@ -4075,10 +4646,10 @@ function renderFiles(keepFocus) {
     body = `<div class="gfilters">${[["all", t("fAll"), r.files.length + allUps.length], ...["downloaded", "created", "modified", "moved", "deleted"].map(k => [k, t("fk_" + k), count[k] || 0]),
         ["uploaded", t("ulApp"), allUps.length]]
         .filter(([k, , n]) => k === "all" || n).map(([k, l, n]) => `<button class="gchip${filesKind === k ? " on" : ""}" data-k="${k}">${l} · ${n}</button>`).join("")}</div>
-      ${mixed.length ? `<div class="flist">${mixed.map(x => x.html).join("")}</div>` : `<div class="fempty">${t(r.files.length + allUps.length ? "fNoneQ" : "fNone")}</div>`}`;
+      ${mixed.length ? `<div class="flist">${mixed.map(x => x.html).join("")}</div>` : `<div class="fempty">${statusArt(q ? 28 : filesKind === "downloaded" ? 24 : filesKind === "uploaded" ? 25 : filesKind !== "all" ? 28 : 22)}${t(r.files.length + allUps.length ? "fNoneQ" : "fNone")}</div>`}`;
   } else if (filesTab === "downloads") {
     if (!dlData || dlQ !== filesQ.trim()) { body = `<div class="fempty">${loading(t("loadingPage"))}</div>`; if (dlQ !== filesQ.trim() || !dlData) setTimeout(loadDownloads); }
-    else if (!dlData.downloads.length) body = `<div class="fempty">${t(filesQ.trim() ? "fNoneQ" : "dlNone")}</div>`;
+    else if (!dlData.downloads.length) body = `<div class="fempty">${statusArt(filesQ.trim() ? 28 : 24)}${t(filesQ.trim() ? "fNoneQ" : "dlNone")}</div>`;
     else {
       const groups = {}; dlData.downloads.forEach(x => (groups[iso(new Date(x.ts * 1000))] = groups[iso(new Date(x.ts * 1000))] || []).push(x));
       body = Object.keys(groups).sort().reverse().map(d => `<div class="ghour">${esc(dayLabel(d))}<span>${t("fSum", groups[d].length)}</span></div>
@@ -4087,7 +4658,7 @@ function renderFiles(keepFocus) {
   } else if (filesTab === "library") {
     body = libHtml();
   } else {
-    body = sites.length ? `<div class="flist">${sites.map(siteRow).join("")}</div>` : `<div class="fempty">${t(r.sites.length ? "fNoneQ" : "sNone")}</div>`;
+    body = sites.length ? `<div class="flist">${sites.map(siteRow).join("")}</div>` : `<div class="fempty">${statusArt(r.sites.length ? 28 : 23)}${t(r.sites.length ? "fNoneQ" : "sNone")}</div>`;
   }
   const allDays = filesTab === "downloads" || filesTab === "library";
   mainFor("files").innerHTML = `<div class="head"><div><div class="meta">${filesTab === "downloads" ? t("dlAllDays") : filesTab === "library" ? t("libSub") : ""}</div>
@@ -4125,7 +4696,7 @@ function wireFileRows(box) {
       b.outerHTML = `<button class="btn sm fkept" data-o="kept" title="${esc(t("keepIn"))}">${cxIcon("✓")}${t("keepDone")}</button>`;
       if (filesData) (filesData.files.find(f => f.path === row.dataset.p) || {}).kept = r.id;
       spaceCache = null; wireFileRows(row.parentElement);
-      libLoad().then(L => bumpTab(document.querySelector('.ftab[data-tab="library"]'), L.length));
+      libLoad().then(L => L && bumpTab(document.querySelector('.ftab[data-tab="library"]'), L.length));
       return toastLink(t("keepToast"), t("keepSee"), goLibrary);
     }
     const r = await api("/api/files/open", { path: row.dataset.p, how }).catch(x => ({ error: x.message }));
@@ -4186,10 +4757,10 @@ function upDialog(files) {
   const total = files.reduce((n, f) => n + f.size, 0);
   const row = (f, i) => {
     const big = f.size > UP_BIG, over = f.size > UP_MAX;
-    return `<div class="uprw${over ? " over" : ""}" data-i="${i}"><span class="upic">${upIsPic(f.name) ? `<img alt="" data-src="${i}">` : fileIcon(f.name)}</span>
+    return `<div class="uprw${over ? " over" : ""}" data-i="${i}"><span class="upic">${upIsPic(f.name) ? `<img data-scene="14" alt="" data-src="${i}">` : fileIcon(f.name)}</span>
       <div class="uptx"><b class="ellip" title="${esc(f.name)}">${esc(f.name)}</b>
         <span class="small">${upIsPic(f.name) ? t("ulToGallery") : t("ulToFiles")} · <span class="update">${today ? t("today") : esc(day(f.lastModified))}${!today && upIsPic(f.name) ? t("ulPhotoTime") : ""}</span></span>
-        ${over ? `<span class="upwarn bad">${t("ulOver")}</span>` : big ? `<span class="upwarn">${t("ulBig", fmtBytes(f.size))}</span>` : ""}
+        ${over ? `<span class="upwarn bad">${statusLine(56,t("ulOver"))}</span>` : big ? `<span class="upwarn">${t("ulBig", fmtBytes(f.size))}</span>` : ""}
         <div class="upbar"><i></i></div></div>
       <span class="upsz${big ? " big" : ""}">${fmtBytes(f.size)}</span></div>`;
   };
@@ -4201,7 +4772,7 @@ function upDialog(files) {
       <label class="opt" style="margin-top:10px"><input type="checkbox" id="upToday" ${today ? "checked" : ""}>${t("ulAllToday")}</label>
       <div class="row" style="justify-content:space-between;align-items:center;gap:8px;margin-top:14px;flex-wrap:wrap"><span class="small">${t("ulTotal", fmtBytes(total))}</span>
         <span class="row" style="gap:8px"><button class="btn" id="upNo">${t("cancel")}</button><button class="btn dark" id="upGo" ${ok.length ? "" : "disabled"}>${cxIcon("⤒")}${t("ulGo", ok.length)}</button></span></div>`;
-    $("modalBody").querySelectorAll("img[data-src]").forEach(im => { const u = URL.createObjectURL(files[+im.dataset.src]); im.src = u; im.onload = () => URL.revokeObjectURL(u); });
+    $("modalBody").querySelectorAll("img[data-src]").forEach(im => { const u = URL.createObjectURL(files[+im.dataset.src]); im.onload = im.onerror = () => URL.revokeObjectURL(u); im.src = u; });
     $("upToday").onchange = (e) => { today = e.target.checked; draw(); };
     $("upNo").onclick = () => { if (!busy) $("modal").classList.remove("on", "top"); };
     $("upGo").onclick = go;
@@ -4241,7 +4812,7 @@ function upDialog(files) {
       sentBefore += files[i].size; overall(k, 0);
     }
     busy = false;
-    if (!got.length) return jobSet("upload", { view: "err", label, hideIn: 8000, end: () => callout("err", esc(t("ulFailed"))) });
+    if (!got.length) return jobSet("upload", { view: "err", label, hideIn: 8000, end: () => callout("err", statusLine(55,t("ulFailed"))) });
     const show = () => {                          // where they went: the gallery, or the day in Files
       const pics = got.filter(r => r.kind === "picture");
       if (pics.length === got.length) return seeInGallery(pics[0].id);
@@ -4250,7 +4821,7 @@ function upDialog(files) {
       setPage("files"); showFiles(iso(new Date(f.ts * 1000))).catch(showErr);
     };
     jobSet("upload", { view: "ok", label, hideIn: 8000,
-      end: () => callout("ok", esc(got.length < ok.length ? t("ulSome", got.length, ok.length) : t("ulDone", got.length)), "",
+      end: () => callout(got.length < ok.length ? "err" : "ok", (got.length < ok.length ? statusArt(55,"inline") : "") + esc(got.length < ok.length ? t("ulSome", got.length, ok.length) : t("ulDone", got.length)), "",
         `<button class="btn sm dark" data-show>${t("jbShow")}</button>`),
       wire: (h) => { h.querySelector("[data-show]").onclick = () => { jobClear("upload"); show(); }; } });
   }
@@ -4281,7 +4852,11 @@ function upDialog(files) {
 const SL = { sort: "new", kind: "all" };
 let shotLib = null;
 async function shotLibLoad() {
-  const r = await api("/api/uploads").catch(() => ({ items: [], pins: libPins }));
+  const r = await api("/api/uploads").catch(() => null);
+  if (!Array.isArray(r?.items)) {
+    if (page === "gallery" && gal.lib && !shotLib) showLoadFailure($("main"),renderShotLib);
+    return null;
+  }
   shotLib = r.items.filter(x => x.kind === "picture"); libPins = r.pins || libPins;
   shotLib.forEach(x => x.origin === "kept" && keptSet.add(x.id));
   if (page === "gallery" && gal.lib) renderShotLib();
@@ -4302,8 +4877,8 @@ async function shotKeep(ids, on) {
   shotLib = null; spaceCache = null;
   if (!on) libPins = { ...libPins, picture: (libPins.picture || []).filter(x => !ids.includes(x)) };
   if (page === "gallery") renderGallery();
-  const n = (await shotLibLoad()).length;
-  if (page === "gallery" && !gal.lib) bumpTab($("gLibTab"), n);
+  const n = (await shotLibLoad())?.length;
+  if (n != null && page === "gallery" && !gal.lib) bumpTab($("gLibTab"), n);
   if (on) toastLink(t("skToast"), t("skSee"), () => goShotLib()); else toast(t("skOut", ids.length));
 }
 function shotLibMenu(e, id) {
@@ -4322,7 +4897,7 @@ function renderShotLib() {
   S.rest.sort(libSort(SL.sort));
   const chip = (k, n) => `<button class="gchip${SL.kind === k ? " on" : ""}" data-slk="${k}">${t("sl_" + k)} · ${n}</button>`;
   const tile = (x, pinned) => `<button class="gtile sltile"${pinned ? " data-sortable" : ""} data-id="${x.id}" title="${esc(x.name)}">
-      <img loading="lazy" src="${img(x.id)}&w=360" alt="">${x.origin === "upload" ? `<span class="upbadge">${cxIcon("⤒")}${t("ulApp")}</span>` : ""}
+      <img data-scene="3" loading="lazy" src="${img(x.id)}&w=360" alt="">${x.origin === "upload" ? `<span class="upbadge">${cxIcon("⤒")}${t("ulApp")}</span>` : ""}
       <div class="ellip sltx"><b>${fmt(x.ts).slice(5, 16)}</b> <em>${esc(prettyApp(x.app))}${x.name ? " — " + esc(x.name) : ""}</em></div>
       <div class="slfoot"><span class="slsz">${fmtBytes(x.disk)}</span>${pinned ? grip() : ""}</div></button>`;
   mainFor("gallery").innerHTML = `<div class="head"><div><div class="meta">${t("skSub")}</div><h1>${t("gallery")}</h1></div>
@@ -4335,7 +4910,7 @@ function renderShotLib() {
         <h2 class="fsec">${t("libRest")}<span>${S.rest.length}</span></h2>` : ""}
       <div class="ggrid">${S.rest.map(x => tile(x, false)).join("")}</div>
       <div class="small fhint" style="text-align:left">${t("libHint")}</div>`
-      : `<div class="fempty">${t("skNone")}</div>`}`;
+      : `<div class="fempty">${statusArt(all.length ? 28 : 25)}${t("skNone")}</div>`}`;
   $("gDayTab").onclick = () => { gal.lib = false; renderGallery(); };
   $("gUp").onclick = () => upPick();
   document.querySelectorAll("[data-slk]").forEach(b => b.onclick = () => { SL.kind = b.dataset.slk; setPref("SL", { ...SL }); renderShotLib(); });
@@ -4349,7 +4924,11 @@ function renderShotLib() {
 const UM = { sort: "big", kind: "all" };
 let libData = null, libPins = { file: [], picture: [] };
 async function libLoad() {
-  const r = await api("/api/uploads").catch(() => ({ items: [], pins: { file: [], picture: [] } }));
+  const r = await api("/api/uploads").catch(() => null);
+  if (!Array.isArray(r?.items)) {
+    if (page === "files" && filesTab === "library" && !libData) showLoadFailure($("libLoadState"),libLoad);
+    return null;
+  }
   libData = r.items.filter(x => x.kind === "file"); libPins = r.pins || libPins;   // pictures: the screenshot library
   if (page === "files" && filesTab === "library") renderFiles();
   else { const tb = document.querySelector('.ftab[data-tab="library"]'); if (tb && !tb.querySelector("span")) tb.insertAdjacentHTML("beforeend", `<span>${libData.length}</span>`); }
@@ -4381,9 +4960,9 @@ async function libPinSet(kind, ids, msg) {
 }
 const libPin = (kind, id, on) => libPinSet(kind, on ? [id, ...(libPins[kind] || []).filter(x => x !== id)] : (libPins[kind] || []).filter(x => x !== id), t(on ? "favPinned" : "favUnpinned"));
 function libHtml() {
-  if (!libData) { setTimeout(libLoad); return `<div class="fempty">${loading(t("loadingPage"))}</div>`; }
+  if (!libData) { setTimeout(libLoad); return `<div id="libLoadState" class="fempty">${loading(t("loadingPage"))}</div>`; }
   const q = filesQ.trim().toLowerCase(), sum = (xs) => xs.reduce((n, x) => n + x.disk, 0);
-  if (!libData.length) return `<div class="libintro">${t("libIntro3")}</div><div class="fempty">${t("libNone")}</div>`;
+  if (!libData.length) return `<div class="libintro">${t("libIntro3")}</div><div class="fempty">${statusArt(25)}${t("libNone")}</div>`;
   const origin = (x) => x.src ? "kept" : "upload";
   const shown = libData.filter(x => (!q || x.name.toLowerCase().includes(q)) && (UM.kind === "all" || origin(x) === UM.kind));
   const S = libSections(shown, "file");
@@ -4400,7 +4979,7 @@ function libHtml() {
       <select id="umSort" class="libsort" aria-label="${t("rmSort")}">${[["new", "umNew"], ["old", "umOld"], ["big", "umBig"], ["small", "umSmall"]].map(([v, k]) => `<option value="${v}" ${UM.sort === v ? "selected" : ""}>${t(k)}</option>`).join("")}</select></div>
     ${S.pinned.length ? `<h2 class="fsec">${cxIcon("📌")}${t("favSecPin")}<span>${S.pinned.length}</span></h2><div class="flist" data-libpins>${S.pinned.map(x => row(x, true)).join("")}</div>
       <h2 class="fsec">${t("libRest")}<span>${S.rest.length}</span></h2>` : ""}
-    ${S.rest.length ? `<div class="flist">${S.rest.map(x => row(x, false)).join("")}</div>` : shown.length ? "" : `<div class="fempty">${t("fNoneQ")}</div>`}
+    ${S.rest.length ? `<div class="flist">${S.rest.map(x => row(x, false)).join("")}</div>` : shown.length ? "" : `<div class="fempty">${statusArt(28)}${t("fNoneQ")}</div>`}
     <div class="small fhint" style="text-align:left">${t("libHint")}</div>`;
 }
 function libMenu(e, id) {
@@ -4708,6 +5287,7 @@ async function runCheck() {
   checking = true; afterLoops();
   const r = await api("/api/loops/check", {}).catch(() => null);
   checking = false;
+  if (!r || r.error) toast(sceneText(35),35);
   if (!loopsFresh(seen)) { afterLoops(); return; }
   if (r && r.open) loopData = r;
   afterLoops();
@@ -4902,7 +5482,7 @@ function tdWhenSec(o) {
   return `<div class="rpgl">${t("whT")}</div><div class="rpcard rppad">
     <div class="rseg rwseg">${[["", t("whNone")], ["app", t("whApp")], ["site", t("whSite")], ["text", t("whText")]].map(([k, lb]) => `<button data-wk="${k}" class="${wk === k ? "on" : ""}">${lb}</button>`).join("")}</div>
     ${wk ? `<div class="rpurl" style="margin-top:10px">${rpIco("pin", "#AF52DE")}<input id="rpWhen" list="rpWhenList" value="${esc(o.when && o.when.kind === wk ? o.when.value : "")}" placeholder="${t("whPh_" + wk)}" maxlength="80" spellcheck="false"></div>
-      <datalist id="rpWhenList">${opts.map(x => `<option value="${esc(x)}">${wk === "app" ? esc(prettyExe(x)) : ""}</option>`).join("")}</datalist>` : ""}
+      <datalist id="rpWhenList">${opts.map(x => `<option value="${esc(x)}">${wk === "app" ? esc(prettyExe(x)) : ""}</option>`).join("")}</datalist>${wk === "site" && whenChoices?.sites?.length === 0 ? statusLine(23) : ""}` : ""}
     ${o.when ? `<div class="rpfoot2" style="margin:8px 0 0;padding:0">${t("whRule")}</div>` : ""}
     ${o.when_muted ? `<div class="rpmute">🔕 ${t("whMuted")} <button class="btn sm" id="rpUnmute">${t("whUnmute")}</button></div>` : ""}</div>`;
 }
@@ -5032,7 +5612,7 @@ function renderTodos() {
       ${V.noAdd ? "" : `<div class="rqadd" style="--c:${V.color}"><span class="rqring" aria-hidden="true"></span><input id="rqIn" placeholder="${t("rmNew")}" maxlength="300" spellcheck="false" aria-label="${t("tdAdd")}">
           <button class="btn dark sm rqgo" id="rqGo" disabled>${cxIcon("＋")}${t("rmAddBtn")}</button></div>
         <div class="rqopts" id="rqOpts"></div>`}
-      <div id="todoList">${groups || `<div class="fempty">${esc(V.empty)}</div>`}</div>
+      <div id="todoList">${groups || `<div class="fempty">${statusArt(!L.open.length && L.done?.length ? 27 : 28)}${esc(V.empty)}</div>`}</div>
       ${todoView === "ai" && (L.ignored || []).length ? `<details class="tdign"><summary>${t("tdIgnored", L.ignored.length)}</summary><div class="small" style="color:var(--muted);margin:6px 0">${t("tdIgnoredNote")}</div>
         ${L.ignored.map((x, i) => `<div class="tdignrow"><span>${esc(x)}</span><button class="linkbtn" data-ign="${i}">${t("restore")}</button></div>`).join("")}</details>` : ""}
     </section>
@@ -5282,7 +5862,8 @@ let favOrder = { pinned: [], rest: [] }, favDrag = null;
 let favList = [], favSet = new Set(), favQ = "", favSort = "mine", favEditing = null, favItems = [], favKeys = new Set(), favTab = "all";
 async function loadFavs() {
   const r = await api("/api/favs").catch(() => null);
-  if (r) gotFavs(r);
+  if (!Array.isArray(r?.favs)) return null;
+  gotFavs(r);
   return r;
 }
 function gotFavs(r) {
@@ -5351,8 +5932,9 @@ function paintFavs() {
   if (page === "favs" && !favEditing) renderFavs();
 }
 async function showFavs() {
-  await loadFavs();
+  const result = await loadFavs();
   if (page !== "favs") return;
+  if (!result) return showLoadFailure($("main"),showFavs);
   renderFavs();
 }
 async function sessAt(start, end) {     // open the timeline at a stretch, and point at it
@@ -5437,8 +6019,8 @@ function renderFavs(keepFocus) {
         <div class="fgrid" data-sec="pinned">${pinList.map(card).join("")}</div>
         <h2 class="fsec">${t("favSecRest")}<span>${restList.length}</span></h2>` : ""}
         <div class="fgrid" data-sec="rest">${restList.map(card).join("") || `<div class="fempty sm">${t("favRestEmpty")}</div>`}</div>
-        <div class="small fhint">${t("favDragHint")}</div>` : `<div class="fempty">${t("fNoneQ")}</div>`}`
-    : `<div class="favempty"><div class="favbig">☆</div><h2>${t("favNone")}</h2><p class="meta">${t("favNoneSub2")}</p>
+        <div class="small fhint">${t("favDragHint")}</div>` : `<div class="fempty">${statusArt(28)}${t("fNoneQ")}</div>`}`
+    : `<div class="favempty">${statusArt(21)}<h2>${t("favNone")}</h2><p class="meta">${t("favNoneSub2")}</p>
         <div class="row" style="gap:8px;justify-content:center"><button class="btn dark" id="favGo">${t("gallery")} ›</button><button class="btn" id="favGo2">${t("timeline")} ›</button><button class="btn" id="favGo3">${t("files")} ›</button></div></div>`}`;
   const byKey = Object.fromEntries(all.map(f => [f.key, f]));
   document.querySelectorAll(".fcard [data-copy-path]").forEach(b => {
@@ -5548,7 +6130,7 @@ async function showWeek(d, rewrite = false) {
     triedWeek[w.monday] = true;
     const r = await api(`/api/week/report?d=${w.monday}`).catch(e => ({ error: e.message }));
     if (weekDay !== w.monday || page !== "week") return;
-    if (r.error) { report("week-report", r.error); renderWeek(w, false); return; }
+    if (r.error) { report("week-report", r.error); renderWeek(w, false); toast(sceneText(34),34); return; }
     showWeek(w.monday);
   }
 }
@@ -5603,7 +6185,7 @@ function renderWeek(w, writing) {
 
     <div class="cols"><section class="col-main card" style="gap:14px">
         ${all.length ? `<div class="wk" id="wkChart"><div class="hrs" style="height:${H}px;margin-top:44px">${labels}</div>${cols}</div>
-          <div class="wlegend">${legend}</div>` : `<div class="empty">${t("noWeek")}</div>`}</section>
+          <div class="wlegend">${legend}</div>` : `<div class="empty">${statusArt(19)}${t("noWeek")}</div>`}</section>
       ${`<aside class="col-side"><h2>${t("draft")} ${PRO}</h2>
         ${weekEditing && rep ? `<div class="meta">${t("editHint")}</div>
           <textarea id="wText" rows="14" style="width:100%;box-sizing:border-box;font:inherit;font-size:14px;line-height:1.7;padding:10px">${esc(reportText(rep))}</textarea>
@@ -5667,7 +6249,7 @@ const roughDur = (sec) => { const m = sec / 60;
 const podOf = (ts) => { const h = new Date(ts * 1000).getHours(); return h < 6 ? "podNight" : h < 12 ? "podAM" : h < 18 ? "podPM" : "podEve"; };
 function simpleDay(r) {
   const P = r.periods || [];
-  if (!P.length) return r.sessions.length ? `<div class="empty">${t("tsNone")}</div>` : "";
+  if (!P.length) return r.sessions.length ? `<div class="empty">${statusArt(18)}${t("tsNone")}</div>` : "";
   let pod = "";
   return P.map((p, i) => {
     const things = (p.top || p.parts || []).filter(x => x.seconds >= 60);
@@ -5683,7 +6265,7 @@ function simpleDay(r) {
       <div class="scard"><span class="sicon" style="--c:${k.color}">${k.icon}</span>
         <div class="sbody"><div class="shead"><span class="t2 ellip">${esc(main.name)}</span>${k.label ? `<span class="skind" style="--c:${k.color}">${k.label}</span>` : ""}</div>
           ${more ? `<div class="ellip tt">${esc(more)}</div>` : ""}</div>
-        ${cover ? `<img class="sthumb tsimg" loading="lazy" alt="" data-id="${cover.cover}" src="${img(cover.cover)}&w=200" onerror="this.remove()">` : ""}</div></div>`;
+        ${cover ? `<img data-scene="4" class="sthumb tsimg" loading="lazy" alt="" data-id="${cover.cover}" src="${img(cover.cover)}&w=200">` : ""}</div></div>`;
   }).join("");
 }
 function paintTlView() {
@@ -5724,8 +6306,9 @@ document.addEventListener("keydown", (e) => {        // Ctrl+F on the timeline: 
 async function findText(day, q) {
   const seq = ++tlSeq;
   $("dFound").innerHTML = `<span class="meta">${loading(t("tlLooking"))}</span>`;
-  const r = await api(`/api/day/find?d=${day}&q=${encodeURIComponent(q)}`).catch(() => ({ hits: [] }));
+  const r = await api(`/api/day/find?d=${day}&q=${encodeURIComponent(q)}`).catch(() => null);
   if (seq !== tlSeq || q !== tlQuery || day !== currentDay) return;   // the user kept typing: drop old answers
+  if (!r || r.error) return showLoadFailure($("dFound"),()=>findText(day,q));
   applyFind(q, r.hits || []);
 }
 function applyFind(q, hits) {
@@ -5791,9 +6374,9 @@ async function showDay(d, at) {
       <div class="scard"><span class="sicon" style="--c:${k.color}">${k.icon}</span>
         <div class="sbody"><div class="shead"><span class="t2 ellip">${prettyApp(s.app)}</span>${k.label ? `<span class="skind" style="--c:${k.color}">${k.label}</span>` : ""}<span class="n meta"></span></div>
           <div class="ellip tt">${esc(s.title)}</div></div>
-        ${s.cover ? `<img class="sthumb" loading="lazy" alt="" src="${img(s.cover)}&w=200" onerror="this.remove()">` : ""}</div></div>`;
+        ${s.cover ? `<img data-scene="4" class="sthumb" loading="lazy" alt="" src="${img(s.cover)}&w=200">` : ""}</div></div>`;
   }
-  if (!r.sessions.length) html = `<div class="empty">${t("nothingOn", esc(r.day))}</div>`;
+  if (!r.sessions.length) html = `<div class="empty">${statusArt(18)}${t("nothingOn", esc(r.day))}</div>`;
   const i = r.days.indexOf(r.day);
   if (at !== undefined && at !== "") tlShowing = "detail";
   mainFor("day").innerHTML = `<div id="tlWrap"><div class="daybar">
@@ -5929,7 +6512,7 @@ function showUsage() {
 }
 function outOfPoints() {                 // before asking with nothing left, or when the server says 429
   const u = usageState();
-  $("modalBody").innerHTML = `<div class="upsell"><div class="wnT">${t("outT")}</div>
+  $("modalBody").innerHTML = `<div class="upsell"><div class="wnT">${statusArt(32)}${t("outT")}</div>
     <p style="line-height:1.7;margin:10px 0 0">${u && u.gift ? t("outGift") : t("outBack", esc(u ? u.back : ""))}</p>
     <p class="meta" style="line-height:1.7;margin:8px 0 0">${t("outTips")}</p>
     ${(billing.credits || []).length && !(u && u.gift) ? `<div class="meta" style="margin-top:12px">${t("outBuy")}</div>${packsHtml()}<div class="credbig sm">♾ ${t("credForever")}</div>` : ""}
@@ -6698,7 +7281,7 @@ function showLock() {
       if (r.key) return done(r.key);
       $("lkIn").value = ""; $("lock").classList.remove("shake"); void $("lock").offsetWidth; $("lock").classList.add("shake");
       if (r.wait) waitFor(r.wait);
-      else msg(lockErr(r));
+      else if (r.error === "wrong") $("lkMsg").innerHTML = statusLine(53, lockErr(r)); else msg(lockErr(r));
       $("lkIn").focus();
     };
     $("lkForgot").onclick = () => { clearInterval(tick); showLockAgain = () => draw(lockInfo || info); forgotFlow($("lkBody"), $("lkMsg"), done); };
@@ -6708,9 +7291,10 @@ function showLock() {
   api("/api/lock").then(x => { if (x) { lockInfo = x; if (document.body.classList.contains("locked") && !$("lkBody")) draw(x); } }).catch(() => {});
   return lockWaiting.promise;
 }
-function toast(text) {
+function toast(text, scene) {
   const el = document.createElement("div");
-  el.className = "say"; el.textContent = text;
+  el.className = "say"; el.setAttribute("role","status");
+  if (scene) el.innerHTML = statusLine(scene,text); else el.textContent = text;
   el.style.cssText = "left:50%;top:18px;transform:translateX(-50%);padding:10px 16px;font-size:14px";
   document.body.appendChild(el); setTimeout(() => el.remove(), 4000);
 }
@@ -6752,7 +7336,7 @@ function drawLockCard(mode) {
       $("alGo").disabled = true;
       const r = await api("/api/lock/mode", { secret: $("alCur").value, on }).catch(() => ({ error: "x" }));
       $("alGo").disabled = false;
-      if (r.error) { $("alCur").value = ""; $("alCur").focus(); return $("alMsg").textContent = lockErr(r); }
+      if (r.error) { $("alCur").value = ""; $("alCur").focus(); return $("alMsg").innerHTML = statusLine(53,lockErr(r)); }
       lockInfo = r; UNLOCK = r.on ? r.key : ""; drawLockCard(); note(t("saved"));
     };
     return;
@@ -6837,7 +7421,7 @@ async function loadSecurity(note) {
 }
 function drawSecurity(st, note) {
   if (!$("secCard")) return;
-  if (st.error) { report("security", st.error); $("secCard").remove(); return; }    // try again next time
+  if (st.error) { report("security", st.error); showLoadFailure($("secCard"), () => openSettings("account")); return; }    // try again next time
   const card = $("secCard");
   card.dataset.drawn = "1";
   // 12-09: each sign-in method is one row (what it is, its state, one button). The form opens under
@@ -7044,7 +7628,7 @@ function googleWait() {
     if (!s || !gPoll) return;
     if (s.running) return show(s.stage);
     stop();
-    if (s.error) { drawLogin("signin", ""); $("lgErr").textContent = friendly(s.error, "google"); return; }
+    if (s.error) { drawLogin("signin", ""); $("lgErr").innerHTML = statusLine(failureScene(s.error,52),friendly(s.error,"google")); return; }
     show("finishing"); await loadMe(); leaveAuth();
   };
   $("gwBack").onclick = () => { stop(); drawLogin("signin", ""); };
@@ -7093,7 +7677,7 @@ function drawLogin(mode, email) {
         ${body}
         <div class="auth-err" id="lgErr" role="alert"></div>
       </div></div>`;
-  const err = (m) => { $("lgErr").textContent = m ? friendly(m, "auth") : ""; hint(""); };
+  const err = (m) => { $("lgErr").innerHTML = m ? statusLine(failureScene(m, /code|expired|验证码|驗證碼/i.test(m) ? 54 : /password|密码|密碼/i.test(m) ? 53 : 52), friendly(m, "auth")) : ""; hint(""); };
   // 12-12: an answer that has a way forward gets a box with it: "signs in with Google" (Google, or
   // set a password by email), "already has an account" (sign in), "no account yet" (create one)
   const hint = (text, acts = []) => {
@@ -7240,7 +7824,7 @@ function wireSub() {
     btn.disabled = false;
     const url = (r && r.url) || billing.portal;
     if (url) { openExternal(url); payWaitStart("portal"); }      // 12-11: changes made there show up here by themselves
-    else toast(t(navigator.onLine ? "tryLater" : "offline"));
+    else toast(t(navigator.onLine ? "tryLater" : "offline"),navigator.onLine ? 38 : 37);
   };
   if ($("subManage")) $("subManage").onclick = () => portal($("subManage"));
   if ($("subMax")) $("subMax").onclick = () => startBuy("max");
@@ -7288,7 +7872,7 @@ function updStatus(box, u) {
         : `<div class="row" style="margin-top:10px;align-items:center;gap:12px;flex-wrap:wrap"><a class="btn dark" href="${SITE}/#download" target="_blank" rel="noopener">${t("updGetSite")}</a>
           <a class="sbtn" href="${esc(u.url)}" target="_blank" rel="noopener noreferrer">${t("updOnGh")}</a></div>`}`;
     if ($("updOne")) $("updOne").onclick = runUpdate;
-  } else if (u.error) box.innerHTML = `<div class="meta">${t("updErr")}</div>`;
+  } else if (u.error) box.innerHTML = `<div class="meta">${statusLine(51,t("updErr"))}</div>`;
   else if (u.latest) box.innerHTML = `<div class="meta">✓ ${t("updLatest")}</div>`;
   else box.innerHTML = "";
 }
@@ -7368,7 +7952,7 @@ async function runUpdate() {
   const btn = $("updOne"); if (btn) { if (btn.disabled) return; btn.disabled = true; }
   if (noNet()) { if (btn) btn.disabled = false; return; }
   const r = await api("/api/update/start", {}).catch(() => null);
-  if (!r) { if (btn) btn.disabled = false; return toast(t("tryLater")); }
+  if (!r) { if (btn) btn.disabled = false; return toast(t("tryLater"),51); }
   watchUpdate();
 }
 // the tray does the work; this only draws it (also after the window was closed and reopened)
@@ -7396,7 +7980,7 @@ function watchUpdate() {
       if (btn) btn.remove();
     } else if (p.phase === "error") {
       clearInterval(updPoll);
-      box.innerHTML = `<div class="small err" style="margin-top:8px">${t(p.error === "disk_full" ? "updDisk" : "updFail")}</div>`;
+      box.innerHTML = `<div class="small err" style="margin-top:8px">${statusArt(p.error === "disk_full" ? 48 : 51,"inline")}${t(p.error === "disk_full" ? "updDisk" : "updFail")}</div>`;
       if (btn) { btn.disabled = false; btn.textContent = t("updRetry"); }
     }
   };
@@ -7421,7 +8005,7 @@ function showHelp(done) {
   mainFor("set:help").innerHTML = `<div class="head"><h1>${t("help")}</h1></div>
     <div class="cols"><section class="col-main"><div class="card"><h2>${t("faq")}</h2>${faq}</div></section>
       <aside class="col-side"><div class="card" id="fb"><h2>${t("feedback")}</h2>
-        ${done ? `<p>${t("thanks")}</p>` : `<div class="meta">${t("fbNote")}</div>
+        ${done ? `<p>${statusArt(58)}${t("thanks")}</p>` : `<div class="meta">${t("fbNote")}</div>
         <div class="row" role="group" aria-label="${t("rate")}" style="margin:10px 0">${[1, 2, 3, 4, 5].map(n =>
           `<button class="btn star" data-n="${n}" aria-label="${n}">★</button>`).join("")}</div>
         <label class="small" for="fbTopic">${t("topic")}</label>
@@ -7439,7 +8023,7 @@ function showHelp(done) {
     $("fbSend").disabled = true;
     const r = await api("/api/feedback", { rating: rating || null, topic: $("fbTopic").value, text: $("fbText").value,
       contact: $("fbContact").value }).catch(e => ({ error: e.message }));
-    if (r.error) { $("fbErr").textContent = friendly(r.error, "feedback"); $("fbSend").disabled = false; } else showHelp(true);
+    if (r.error) { $("fbErr").innerHTML = statusLine(57,friendly(r.error, "feedback")); $("fbSend").disabled = false; } else showHelp(true);
   };
   busy("fbSend");
 }
@@ -7453,7 +8037,7 @@ const NT = {     // icon, title, text, the button to act on it again
   whatsnew: (a) => [noticeIcon("whatsnew"), t("updPopT", esc(a[0] || "")), t("ntWn"), [t("updPopMore"), () => openSettings("upd")]],
   folder: (a) => [noticeIcon("folder"), t("ntFolderT"), t("ntFolder", esc(a[0] || ""), esc(a[1] || "")), [t("ntFolderGo"), () => { openSettings("priv"); setTimeout(() => showPrivList("folder"), 400); }]],
   trial: (a) => [noticeIcon("trial"), t("trT", esc(a[0] || "")), t("trBody"), [t("upGo"), () => openSettings("sub")]],
-  lowdisk: (a) => [noticeIcon("lowdisk"), t("ldT"), t("ldBody", esc(a[0] || "")), [t("ldGo"), () => openSettings("storage")]],
+  lowdisk: (a) => [statusArt(47,"mini"), t("ldT"), t("ldBody", esc(a[0] || "")), [t("ldGo"), () => openSettings("storage")]],
   restored: (a) => [noticeIcon("restored"), t("rsDoneT"), t("rsDoneBody", esc(a[0] || ""), esc(a[1] || "")), [t("brT"), () => openSettings("backup")]],
   drivelow: () => [noticeIcon("drivelow"), t("dvLow"), t("dvReserve"), [t("dvManage"), () => driveManager("drive_low")]],
   drivefull: () => [noticeIcon("drivefull"), t("dfT"), t("dfBody"), [t("dfFix"), () => { $("modal").classList.add("on"); cloudDraw("drive_full", {}); }]],
@@ -7466,7 +8050,7 @@ const NT = {     // icon, title, text, the button to act on it again
       if (m === "off") await api("/api/storage/auto", { on: true }).catch(() => null);
       if (m !== "auto") { const r = await api("/api/storage/settings", { every: 1 }).catch(() => null); toast(t(r ? "ntTdDone" : "tryLater")); }
       goSetting("storage", "autoCard"); }]]; },
-  diskfull: (a) => [noticeIcon("diskfull"), t("dfuT"), t("dfuB", esc(a[0] || "")), [t("ldGo"), () => goSetting("storage", "spaceCard")]],
+  diskfull: (a) => [statusArt(48,"mini"), t("dfuT"), t("dfuB", esc(a[0] || "")), [t("ldGo"), () => goSetting("storage", "spaceCard")]],
   // 12-11: [setting, the value that suits this PC, why, figure]: a suggestion, once per setting
   pcfit: (a) => { const k = a[0] === "cloud_every_min" ? "cloud_every_min" : "capture_every", v = +a[1];
     const label = k === "capture_every" ? t("ceNow", v, t("ce" + v)) : t("cbEv" + v);
@@ -7726,18 +8310,18 @@ async function checkCrashes() {
 let cur = null;
 async function openViewer(id) {
   const c = await api(`/api/capture/${id}`).catch(e => { report("viewer", e); return null; });
-  if (!c) return;
+  if (!c) return toast(sceneText(8),8);
   cur = c;
   $("viewer").classList.add("on");
   $("vWhere").textContent = `${(c.app || "").replace(/\.exe$/i, "")} — ${c.title || ""}`;
   $("vWhere").title = $("vWhere").textContent;
   $("vWhen").textContent = fmt(c.ts) + (c.image === "key" ? t("keyCopy") : "");
   $("vImg").classList.remove("zoom");
-  $("vImg").innerHTML = c.image ? `<img src="${img(c.id)}" alt="" title="${t("zoomHint")}">`
-    : c.near ? `<div class="nearview"><img src="${img(c.near.id)}" alt="" class="blur" id="nearImg">
-        <div class="nearnote">${cxIcon("🖼")}<span>${t("nearNote", nearWhen(c))}</span>
+  $("vImg").innerHTML = c.image ? `<img data-scene="8" src="${img(c.id)}" alt="" title="${t("zoomHint")}">`
+    : c.near ? `<div class="nearview"><img data-scene="8" src="${img(c.near.id)}" alt="" class="blur" id="nearImg">
+        <div class="nearnote">${statusArt(11,"inline")}<span>${t("nearNote", nearWhen(c))}</span>
           <button class="vbtn" id="nearClear">${t("nearClear")}</button><button class="vbtn" id="nearOpen">${t("nearOpen")}</button></div></div>`
-    : `<div class="msg">${t("removed")}</div>`;
+    : `<div class="msg">${statusArt(10)}${t("removed")}</div>`;
   if ($("nearClear")) { $("nearClear").onclick = () => { $("nearImg").classList.toggle("blur"); $("nearClear").textContent = t($("nearImg").classList.contains("blur") ? "nearClear" : "nearBlur"); };
     $("nearOpen").onclick = () => openViewer(c.near.id); }
   zoomStart($("vImg").querySelector("img"));
@@ -7746,7 +8330,7 @@ async function openViewer(id) {
   $("vText").classList.toggle("on", $("vBody").classList.contains("text"));
   // film strip: small previews of the screens around this one
   $("vStrip").innerHTML = (c.strip || []).map(x => `<button data-id="${x.id}" class="${x.id === c.id ? "on" : ""}" title="${fmt(x.ts)}">
-      ${x.image ? `<img loading="lazy" src="${img(x.id)}&w=240" alt="">` : `<div class="no">${t("textOnly")}</div>`}<span>${fmt(x.ts, false)}</span></button>`).join("");
+      ${x.image ? `<img data-scene="9" loading="lazy" src="${img(x.id)}&w=240" alt="">` : previewState(10, "", true)}<span>${fmt(x.ts, false)}</span></button>`).join("");
   $("vStrip").querySelectorAll("button").forEach(b => b.onclick = () => openViewer(+b.dataset.id));
   paintFavs();
   renderVActs(c);
@@ -7854,7 +8438,7 @@ const isCJK = (ch) => /[⺀-鿿가-힯＀-￯　-〿]/.test(ch || "");
 // picking words. "Edit" is the marking up (highlighter, pen, eraser, rotate).
 async function editStart(c, mode = "edit") {
   const pic = new Image(); pic.src = img(c.id);
-  await pic.decode();
+  try { await pic.decode(); } catch { return toast(sceneText(8),8); }
   ED = { id: c.id, c, pic, w0: pic.naturalWidth, h0: pic.naturalHeight, rot: 0, flip: false, strokes: [], undo: [], dirty: false, mode,
     tool: mode === "select" ? "select" : "hl", color: { hl: ED_COLORS.hl[0], pen: ED_COLORS.pen[0] }, words: null, flat: [], sel: null, cur: null };
   $("viewer").classList.add("editing");
@@ -7962,13 +8546,13 @@ function edPt(e) {
 async function editLoadWords() {
   const id = ED.id;
   $("edMsg").hidden = false; $("edMsg").innerHTML = loading(t("edReading"));
-  const r = await api(`/api/capture/words?id=${id}`).catch(() => ({ error: "no_ocr", lines: [] }));
+  const r = await api(`/api/capture/words?id=${id}`).catch(() => ({ error: "load", lines: [] }));
   if (!ED || ED.id !== id) return;
   const sx = ED.w0 / (r.w || ED.w0), sy = ED.h0 / (r.h || ED.h0);
   ED.words = (r.lines || []).map((ln, li) => ln.map(w => ({ t: w.t, x: w.x * sx, y: w.y * sy, w: w.w * sx, h: w.h * sy, li })));
   ED.flat = ED.words.flat();
-  if (r.error === "no_ocr") $("edMsg").textContent = t("edNoOcr");
-  else if (!ED.flat.length) $("edMsg").textContent = t("edNoWords");
+  if (r.error) $("edMsg").innerHTML = statusLine(15, t(r.error === "no_ocr" ? "edNoOcr" : "loadFail"));
+  else if (!ED.flat.length) $("edMsg").innerHTML = statusLine(15, t("edNoWords"));
   else { $("edMsg").textContent = t("edSelHint"); setTimeout(() => { if (ED && ED.flat.length) $("edMsg").hidden = true; }, 2600); }
   editWords();
 }
@@ -8321,14 +8905,14 @@ function waitBox(what) {
 }
 // the answer to "start it": it started (true), or the same job is already running (shown), or another one is
 function jobStarted(lane, r, wanted) {
-  if (!r) { toast(t("cbE_failed")); return false; }
+  if (!r) { toast(t("cbE_failed"),38); return false; }
   if (lane === "cloud" && r.job && !r.busy) { jobFrom(lane, r, true); return true; }
   if (r.error === "busy") {
     if (r.busy_with === wanted) { if (jobs[lane]) jobNudge(lane); else jobResume(); }
     else waitBox(r.busy_with);
     return false;
   }
-  if (r.error) { toast(tAny("cbE_" + r.error, "rsE_" + r.error, "cbE_failed")); return false; }
+  if (r.error) { toast(tAny("cbE_" + r.error, "rsE_" + r.error, "cbE_failed"),failureScene(r.error,lane==="restore"?46:39)); return false; }
   jobFrom(lane, r, true); jobWatch();
   return true;
 }
@@ -8368,7 +8952,7 @@ function jobFrom(lane, st, fresh) {
     if (st.error === "behind") { jobClear("cloud"); return toast(t("amBehind")); }
     if (["drive_full","drive_low"].includes(st.error)) { jobClear("cloud"); return driveManager(st.error); }
     if (st.error) return jobSet("cloud", { view: "err", label: cloudLabel(st.kind),
-      end: () => callout("err", t(st.kind === "on" ? "cbErrT" : "jbFailT"), esc(tAny("cbE_" + st.error, "cbE_failed"))
+      end: () => callout("err", t(st.kind === "on" ? "cbErrT" : "jbFailT"), statusArt(failureScene(st.error,39),"inline") + esc(tAny("cbE_" + st.error, "cbE_failed"))
           + (st.detail ? `<details><summary>${t("cbDetail")}</summary><code>${esc(st.detail)}</code></details>` : ""),
         `<button class="btn sm" data-x>${t("close")}</button><button class="btn sm dark" data-again>${t("retry")}</button>`),
       wire: (h) => { h.querySelector("[data-x]").onclick = () => jobClear("cloud");
@@ -8402,7 +8986,7 @@ function jobFrom(lane, st, fresh) {
       } });
   }
   if (st.error && J && J.view === "run") return jobSet("restore", { view: "err", label: t("jbK_restore"),
-    end: () => callout("err", t("rsErrT"), esc(tAny("rsE_" + st.error, "cbE_" + st.error, "cbE_failed"))
+    end: () => callout("err", t("rsErrT"), statusArt(failureScene(st.error,46),"inline") + esc(tAny("rsE_" + st.error, "cbE_" + st.error, "cbE_failed"))
         + (st.detail ? `<details><summary>${t("cbDetail")}</summary><code>${esc(st.detail)}</code></details>` : ""),
       `<button class="btn sm" data-x>${t("close")}</button>${st.detail ? `<button class="btn sm" data-send>${t("erSend")}</button>` : ""}
        <button class="btn sm dark" data-again>${t("retry")}</button>`),
@@ -8698,7 +9282,7 @@ function emailConfirm(o) {   // o: {title, body, options: [[id, label, checked]]
         const r = await api("/api/pin/prove", { method: "email", code: c }).catch(() => null);
         $("ecCode").disabled = false;
         if (r && r.proof) { proof = r.proof; return step3(); }
-        $("ecCode").value = ""; $("ecMsg").style.color = ""; $("ecMsg").textContent = t("idBad"); $("ecCode").focus();
+        $("ecCode").value = ""; $("ecMsg").style.color = ""; $("ecMsg").innerHTML = statusLine(54,t("idBad")); $("ecCode").focus();
       };
       $("ecCode").focus();
     };
@@ -8939,7 +9523,7 @@ function dayPinsPaint(pg, d) {
     if (el) { el.classList.add("dpinned"); el.insertAdjacentHTML("beforeend", `<span class="dpbadge" title="${esc(t("chPinned"))}">${cxIcon("📌")}</span>`); } });
   let box = $("dayPins");
   if (!pins.length || !at) { if (box) box.remove(); return; }
-  const pic = (x) => x.id ? `<img loading="lazy" alt="" src="${img(x.id)}&w=160">`
+  const pic = (x) => x.id ? `<img data-scene="5" loading="lazy" alt="" src="${img(x.id)}&w=160">`
     : x.kind === "site" ? `<span class="savatar">${esc(((x.domain || "").replace(/^www\./, "")[0] || "?").toUpperCase())}</span>` : fileIcon(x.name || "");
   const when = (x) => x.ts ? fmt(x.ts, false) + (x.end && x.end - x.ts >= 60 ? "–" + fmt(x.end, false) : "") : "";
   const html = `<h2 class="fsec">${cxIcon("📌")}${t("favSecPin")}<span>${pins.length}</span></h2>
@@ -9134,8 +9718,11 @@ async function copyShotText(id) {
   copyText(c.text, t("cxTextCopied"));
 }
 async function copyShotImage(id) {                // as a PNG: what the clipboard takes everywhere
-  const blob = await (await fetch(img(id))).blob();
-  const bmp = await createImageBitmap(blob);
+  const response = await fetch(img(id));
+  if (!response.ok) return toast(sceneText(8),8);
+  const blob = await response.blob();
+  const bmp = await createImageBitmap(blob).catch(()=>null);
+  if (!bmp) return toast(sceneText(8),8);
   const cv = document.createElement("canvas"); cv.width = bmp.width; cv.height = bmp.height; cv.getContext("2d").drawImage(bmp, 0, 0);
   const png = await new Promise(r => cv.toBlob(r, "image/png"));
   await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
@@ -9393,7 +9980,7 @@ function showPrivList(k, note, q) {
     <div class="card">${privAddRow(k, ph, title)}</div>
     <div class="card"><div class="pvhead"><b>${t("pvCount", all.length)}</b>
       <input id="pvQ" class="pvq" type="search" placeholder="${t("pvSearch")}" value="${esc(q)}" aria-label="${t("pvSearch")}" spellcheck="false"></div>
-      <div class="pvrows">${shown.length ? shown.map(v => `<div class="pvrow" data-v="${esc(v)}"><span class="pvval">${esc(v)}${((privCache && privCache.missing) || []).includes(v) ? `<span class="pvgone">⚠ ${t("pvGone")}</span>` : ""}</span>
+      <div class="pvrows">${shown.length ? shown.map(v => `<div class="pvrow" data-v="${esc(v)}"><span class="pvval">${esc(v)}${((privCache && privCache.missing) || []).includes(v) ? `<span class="pvgone">${statusArt(60,"mini")}${t("pvGone")}</span>` : ""}</span>
           <button class="btn pved">${t("edit")}</button><button class="btn pvrm">${t("pvRemove")}</button></div>`).join("")
         : `<div class="small" style="color:var(--muted);padding:10px 2px">${t(all.length ? "pvNoMatch" : "pvNone")}</div>`}</div></div>
     <div class="meta" id="setMsg" style="margin-top:10px">${esc(note || "")}</div></section></div>`;
@@ -9566,7 +10153,7 @@ function cloudDraw(step, C) {
   else if (step === "done") html = `${close}<div class="cbicon">${noticeIcon("check")}</div><div class="wnT">${t("cbDoneT")}</div>
       <p class="cbtext">${C && C.result ? t("cbDoneBody", fmtBytes(C.result.bytes)) : t("cbOnBody")}</p>
       <div class="row cbrow"><button class="btn dark" id="cbOk">${t("ok")}</button></div>`;
-  else if (step.startsWith("drive_")) html = `${close}<div class="wnT">${t(step === "drive_full" ? "dfT" : step === "drive_low" ? "dvLow" : "dvManage")}</div>
+  else if (step.startsWith("drive_")) html = `${close}${statusArt(step === "drive_full" ? 41 : 40)}<div class="wnT">${t(step === "drive_full" ? "dfT" : step === "drive_low" ? "dvLow" : "dvManage")}</div>
       <p class="cbtext" id="driveFree">${t("dvCheck")}</p>
       <p class="cbtext">${t(step === "drive_full" ? "dfBody" : "dvReserve")}</p>
       <div class="dfopts">
@@ -9575,7 +10162,7 @@ function cloudDraw(step, C) {
         <button class="dfopt" id="dfFolder"><b>📁 ${t("dfFolder")}</b><span>${t("dfFolderSub")}</span></button></div>
       <div class="small promoerr" id="dfMsg"></div>
       <div class="row cbrow"><button class="btn" id="cbNo">${t("close")}</button><button class="btn dark" id="dfRetry">${t("dvRetry")}</button></div>`;
-  else html = `${close}<div class="cbicon">${noticeIcon("warning")}</div><div class="wnT">${t("cbErrT")}</div>
+  else html = `${close}${statusArt(failureScene(step,39))}<div class="wnT">${t("cbErrT")}</div>
       <p class="cbtext">${t("cbE_" + step)}</p>
       ${C && C.detail ? `<details class="cberr"><summary>${t("cbDetail")}</summary><code>${esc(C.detail)}</code></details>` : ""}
       <div class="row cbrow"><button class="btn" id="cbNo">${t("close")}</button>
@@ -9629,7 +10216,7 @@ function cloudDraw(step, C) {
     $("dfFolder").disabled = false;
     if (r && r.error === "busy") { $("dfMsg").textContent = ""; return waitBox(r.busy_with); }
     if (r && r.ok) { $("dfMsg").style.color = "#157A3E"; $("dfMsg").textContent = "✓ " + t("dfSaved", r.path, fmtBytes(r.bytes)); return; }
-    $("dfMsg").style.color = ""; $("dfMsg").textContent = t(/not found/.test((r && r.error) || "") ? "pvNoFolder" : "dfFolderFail");
+    $("dfMsg").style.color = ""; $("dfMsg").innerHTML = statusArt(43,"inline") + esc(t(/not found/.test((r && r.error) || "") ? "pvNoFolder" : "dfFolderFail"));
   };
 }
 // Settings > Backup & restore (12-10: one card): on, when it last uploaded, Download / Upload now,
@@ -10404,7 +10991,7 @@ const mini = (() => {
     for (const f of data.files || []) add("file", f, f.name, f.now || f.note, f.events?.at(-1)?.ts);
     for (const u of data.uploads || []) add("upload", u, u.name, u.snippet, u.ts);
     rows = items.sort((a,b) => (b.ts || 0) - (a.ts || 0)).slice(0, settings?.quick_limit || 5);
-    msg.textContent = rows.length ? "" : t("qsNone");
+    msg.innerHTML = rows.length ? "" : statusLine(16,t("qsNone"));
     rows.forEach(({kind, title, detail, ts}, i) => {
       const el = document.createElement("button");
       el.id = "miniRow" + i; el.className = "miniRow"; el.role = "option"; el.tabIndex = -1;
@@ -10520,7 +11107,7 @@ const mini = (() => {
   return {mode, restore, resume};
 })();
 window.deskMode = which => mini.mode(which);
-window.miniFailed = () => { mini.restore(false); toast(t("qsFailed")); };
+window.miniFailed = () => { mini.restore(false); toast(t("qsFailed"),59); };
 
 // ---- start ----------------------------------------------------------------------------------
 const errSkip = (m) => !m || /stale page|ResizeObserver|^Script error\.?$|AbortError|The play\(\) request/i.test(m);
@@ -12924,6 +13511,7 @@ async function playWelcome() {
   say2.style.bottom = (innerHeight - pr.top - 30) + "px";
   document.body.appendChild(say2);
   await typeInto(say2, t("welEmpty"), quick);
+  say2.insertAdjacentHTML("afterbegin", statusArt(17,"inline"));
   if (stop()) return;
   await new Promise(res => {
     // 12-08: say plainly what it does and where it keeps it, and ask for a yes
@@ -13007,7 +13595,8 @@ setTimeout(async () => {
 async function showProblems() {
   document.body.classList.add("auth");
   const draw = async () => {
-    const r = await api("/api/problems").catch(() => ({ problems: [] }));
+    const r = await api("/api/problems").catch(() => null);
+    if (!Array.isArray(r?.problems)) return showLoadFailure($("main"),draw);
     $("main").innerHTML = `<div style="padding:18px"><h1 style="font-size:20px">${t("problemsT")}</h1>
       <div class="meta" style="margin-bottom:12px">${t("problemsNote")}</div>
       ${r.problems.length ? r.problems.map(p => `<div class="card" style="margin-bottom:10px;padding:12px 14px">
