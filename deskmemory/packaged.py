@@ -43,10 +43,7 @@ def _task():
 
 def startup_enabled() -> bool:
     from winrt.windows.applicationmodel import StartupTaskState
-    try:
-        st = _task().state
-    except Exception:
-        return False
+    st = _task().state
     return st in (StartupTaskState.ENABLED, StartupTaskState.ENABLED_BY_POLICY)
 
 

@@ -29,8 +29,8 @@ const T = {
       ['2. Your account', ['You can use DeskMemory without an account. If you make one, keep your sign-in safe; you are responsible for what happens under it. One person per account.']],
       ['3. Plans and the free trial', [[
         'Free: recording, search, the timeline, the gallery and your day in numbers. No AI.',
-        'New accounts get Pro features for their first 14 days, with 500 points. No card is needed and nothing is charged; afterwards the account is on Free unless you upgrade.',
-        'Pro and Max: AI features with a monthly allowance of points (Max has more). Each AI request uses points according to its real cost; smarter models use more. Unused monthly points do not carry over.', 'Extra points: Pro and Max can buy extra points as a one-off payment (no renewal). They are used only after the month’s points run out. Bought points add up and never expire: they stay on your account until you use them. They are not refundable once used.']]],
+        'New accounts can claim 1,000 AI trial points for up to 14 days. The trial ends when the points or time run out. No card is needed and nothing is charged; afterwards the account is on Free unless you upgrade.',
+        'Pro and Max: AI features with a monthly allowance of points (Max has more). Ask and Chat consume points based on model and usage. Daily summaries, weekly reports and to-do checks share a separate daily limit. Unused monthly points do not carry over.', 'Extra points: Pro and Max can buy extra points as a one-off payment (no renewal). They are used only after the month’s points run out. Bought points add up and never expire: they stay on your account until you use them. They are not refundable once used.']]],
       ['4. Payment, automatic renewal and cancelling', [[
         'Pro is $8.99 for eligible first monthly subscriptions for the first month, then $16.99 monthly. Max is $100 monthly. Annual plans are prepaid at $179.88 for Pro or $1,068 for Max, plus applicable tax. Points refresh monthly.',
         'Your plan renews automatically each month or year until you cancel. We show this before you pay, and payment is handled by Stripe.',
@@ -50,8 +50,8 @@ const T = {
       ['2. 你的账号', ['不注册也能用 DeskMemory。如果注册，请保管好登录方式，账号下发生的事由你负责。一个账号只给一个人用。']],
       ['3. 套餐和免费体验', [[
         '免费版：录制、搜索、时间线、截图库和每天的时间统计。没有 AI。',
-        '新账号前 14 天可以体验 Pro 功能，送 500 点。不用绑卡，也不会收费；体验结束后，如果没有升级，账号就是免费版。',
-        'Pro 和 Max：AI 功能，每月有一定点数（Max 更多）。每次 AI 请求按实际成本扣点，越聪明的模型扣得越多。每月没用完的点数不会累积到下个月。', '加购点数：Pro 和 Max 可以一次性付款加购点数（不会自动续费）。套餐点数用完后才会用到。加购的点数可以累积，永久有效，不会清零，一直保留到你用完为止。用掉的部分不退款。']]],
+        '新账号可领取 1,000 点 AI 体验额度，最长 14 天，点数用完即结束。不用绑卡，也不会收费；体验结束后，如果没有升级，账号就是免费版。',
+        'Pro 和 Max：AI 功能，每月有一定点数（Max 更多）。问 AI 和聊天根据模型和实际用量扣点。每日小结、周报与待办检查共享独立的每日次数，不扣提问点数。每月没用完的点数不会累积到下个月。', '加购点数：Pro 和 Max 可以一次性付款加购点数（不会自动续费）。套餐点数用完后才会用到。加购的点数可以累积，永久有效，不会清零，一直保留到你用完为止。用掉的部分不退款。']]],
       ['4. 付款、自动续费和取消', [[
         '首次订阅 Pro 月付方案的用户首月 8.99 美元，之后每月 16.99 美元。Max 每月 100 美元。年付预收全年费用，Pro 为 179.88 美元，Max 为 1,068 美元，另加适用税费。点数按月刷新。',
         '订阅按所选周期每月或每年自动续费，直到你取消。付款前我们会明确告诉你这一点，付款由 Stripe 处理。',
@@ -71,8 +71,8 @@ const T = {
       ['2. 你的帳號', ['不註冊也能用 DeskMemory。如果註冊，請保管好登入方式，帳號下發生的事由你負責。一個帳號只給一個人用。']],
       ['3. 方案和免費體驗', [[
         '免費版：錄製、搜尋、時間軸、截圖庫和每天的時間統計。沒有 AI。',
-        '新帳號前 14 天可以體驗 Pro 功能，送 500 點。不用綁卡，也不會收費；體驗結束後，如果沒有升級，帳號就是免費版。',
-        'Pro 和 Max：AI 功能，每月有一定點數（Max 更多）。每次 AI 請求按實際成本扣點，越聰明的模型扣得越多。每月沒用完的點數不會累積到下個月。', '加購點數：Pro 和 Max 可以一次性付款加購點數（不會自動續訂）。方案點數用完後才會用到。加購的點數可以累積，永久有效，不會清零，一直保留到你用完為止。用掉的部分不退款。']]],
+        '新帳號可領取 1,000 點 AI 體驗額度，最長 14 天，點數用完即結束。不用綁卡，也不會收費；體驗結束後，如果沒有升級，帳號就是免費版。',
+        'Pro 和 Max：AI 功能，每月有一定點數（Max 更多）。問 AI 和聊天依模型和實際用量扣點。每日小結、週報與待辦檢查共用獨立的每日次數，不扣提問點數。每月沒用完的點數不會累積到下個月。', '加購點數：Pro 和 Max 可以一次性付款加購點數（不會自動續訂）。方案點數用完後才會用到。加購的點數可以累積，永久有效，不會清零，一直保留到你用完為止。用掉的部分不退款。']]],
       ['4. 付款、自動續訂和取消', [[
         '首次訂閱 Pro 月付方案的使用者首月 8.99 美元，之後每月 16.99 美元。Max 每月 100 美元。年付預收全年費用，Pro 為 179.88 美元，Max 為 1,068 美元，另加適用稅費。點數按月更新。',
         '訂閱按所選週期每月或每年自動續訂，直到你取消。付款前我們會明確告訴你這一點，付款由 Stripe 處理。',

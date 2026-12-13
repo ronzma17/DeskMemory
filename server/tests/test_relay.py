@@ -249,7 +249,7 @@ def test_plans_comped_and_models(relay, monkeypatch):
 
 
 def test_new_account_gets_welcome_points_then_free(relay, monkeypatch):
-    """12-08: a new account gets 500 points (here 20) on the default model for 14 days; used up
+    """12-08: a new account gets 1000 points (here 20) on the default model for 14 days; used up
     or expired, it's a free account. Welcome usage counts toward the free daily budget."""
     r, c, _ = relay
     plans = json.loads(r.env("RELAY_PLANS"))
@@ -334,8 +334,11 @@ def test_diary_is_free_cheap_and_capped(relay, monkeypatch):
     asked = []
     monkeypatch.setattr(r, "forward", lambda m, b: asked.append(m) or (200, meta(5000)))
     body = json.dumps({"model": "gemini-3.5-flash", "purpose": "diary", "contents": []})
+    now = time.time()
+    monkeypatch.setattr(r.time, "time", lambda: now)
     for _ in range(2):
         res = c.post("/v1/step", headers=auth(r), content=body).json()
+        now += 61
         assert res["points"] == 0 and res["points_used"] == 0          # not charged
     assert asked == ["gemini-3.5-flash-lite"] * 2                        # forced cheapest
     assert c.post("/v1/step", headers=auth(r), content=body).status_code == 429   # daily cap
@@ -1031,13 +1034,18 @@ def test_selected_diary_and_ask_models(relay, monkeypatch):
         headers = auth(r, user)
         info = c.get("/v1/me", headers=headers).json()
         assert list(info["all_models"]) == r.MAX_MODELS
-        assert info["models"] == {"welcome": [r.HAIKU], "pro": r.PRO_MODELS, "max": r.MAX_MODELS}[plan]
+        assert info["models"] == {"welcome": r.WELCOME_MODELS, "pro": r.PRO_MODELS, "max": r.MAX_MODELS}[plan]
         for purpose in ("diary", "ask"):
+            clock = [time.time()]
+            monkeypatch.setattr(r.time, "time", lambda: clock[0])
             def send(model):
+                clock[0] += 61
                 return c.post("/v1/step", headers=headers, json={"purpose": purpose, "contents": [], "model": model})
-            assert send("").json()["model"] == r.HAIKU
+            primary = {"welcome": r.HAIKU, "pro": r.FLASH, "max": r.CARBON}[plan]
+            assert info["auto_model"] == primary
+            assert send("").json()["model"] == (r.HAIKU if purpose == "diary" else primary)
             chosen = "claude-sonnet-5-5"
-            assert send(chosen).json()["model"] == (r.HAIKU if plan == "welcome" else chosen)
+            assert send(chosen).json()["model"] == (r.HAIKU if plan == "welcome" and purpose == "diary" else chosen)
             opus = send("claude-opus-5-5")
             if plan == "pro":
                 assert opus.status_code == 402
@@ -1076,3 +1084,84 @@ def test_count_input_includes_system_and_tools(monkeypatch):
     assert seen["system"] == "summary" and seen["tools"][0]["name"] == "search"
     assert seen["messages"][0]["content"][0]["text"] == "question"
     assert "max_tokens" not in seen
+
+
+def test_trial_sonnet_shares_gift_and_expires(relay, monkeypatch):
+    r, c, sent = relay
+    monkeypatch.delenv("RELAY_PLANS")
+    monkeypatch.delenv("RELAY_PRICES")
+    user = "a@example.com"
+    usage = r.get_usage()
+    usage.set_account(user, {"plan": "welcome", "until": time.time() + 600})
+    def send(model):
+        return c.post("/v1/step", headers=auth(r), json={"contents": [], "model": model})
+    assert send("auto").json()["model"] == r.HAIKU
+    usage.take(user, 1000, 998, r.period_key("gift"))
+    assert send(r.SONNET).json()["model"] == r.SONNET
+    assert usage.used(user, r.period_key("gift")) == 1000
+    assert send(r.SONNET).status_code == 402
+    assert c.get("/v1/me", headers=auth(r)).json()["models"] == []
+    assert len(sent) == 2
+
+
+@pytest.mark.parametrize("plan", ["pro", "max"])
+def test_paid_task_routing(relay, monkeypatch, plan):
+    r, c, sent = relay
+    monkeypatch.delenv("RELAY_PLANS")
+    r.get_usage().set_account("a@example.com", {"plan": plan, "until": time.time() + 600})
+    def send(q, model="auto", task=""):
+        body = {"contents": [{"role": "user", "parts": [{"text": q}]}], "model": model}
+        if task:
+            body.update(purpose="diary", diary_task=task)
+        return c.post("/v1/step", headers=auth(r), json=body).json()["model"]
+    assert send("帮我找一份文件") == r.HAIKU
+    assert send("Find last week's report") == r.HAIKU
+    assert send("查找那封邮件") == r.HAIKU
+    assert send("总结这份报告") == r.FLASH
+    assert send("Find all emails") == r.FLASH_LITE
+    assert send("总结今天的工作") == r.FLASH
+    assert send("Compare these documents") == r.CARBON
+    assert send("Compare these documents", r.SONNET) == r.SONNET
+    assert send("hi", "gemini-4-argon") == r.CARBON
+    assert send("", task="todo") == r.HAIKU
+    assert send("", task="day") == (r.FLASH if plan == "max" else r.FLASH_LITE)
+    assert send("", task="week") == r.FLASH
+    assert "diary_task" not in sent[-1][1]
+
+
+def test_diary_refresh_cooldown(relay, monkeypatch):
+    r, c, sent = relay
+    monkeypatch.delenv("RELAY_PLANS")
+    user = "a@example.com"
+    r.get_usage().set_account(user, {"plan": "pro", "until": time.time() + 600})
+    now = time.time()
+    monkeypatch.setattr(r.time, "time", lambda: now)
+    def send(task):
+        return c.post("/v1/step", headers=auth(r), json={
+            "purpose": "diary", "diary_task": task, "contents": [{"role": "user", "parts": [{"text": "update"}]}]})
+    assert send("day").status_code == 200
+    now += 5
+    for _ in range(5):
+        blocked = send("day")
+        assert blocked.status_code == 409 and blocked.headers["Retry-After"] == "55"
+    assert send("week").status_code == 200
+    assert send("todo").status_code == 200
+    assert len(sent) == 3
+    assert c.get("/v1/me", headers=auth(r)).json()["diary_used"] == 3
+    now += 55
+    assert send("day").status_code == 200
+
+
+def test_claim_once_across_db_connections(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from server import relay as r
+    stores = [r.Usage(str(tmp_path / "usage.db")) for _ in range(6)]
+    def claim(store):
+        try:
+            store.take_diary("u", 8, "diary-today", "refresh-day")
+            return 200
+        except r.HTTPException as exc:
+            return exc.status_code
+    with ThreadPoolExecutor(6) as pool:
+        assert sorted(pool.map(claim, stores)) == [200] + [409] * 5
+    assert stores[0].used("u", "diary-today") == 1

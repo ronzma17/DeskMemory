@@ -105,6 +105,18 @@ def launch_command() -> str:
     return f'"{pythonw}" "{script}" --login'
 
 
+def _startup_blocked(name: str) -> bool:
+    # Task Manager can disable the entry without deleting the Run value. Read only.
+    import winreg
+    key = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as k:
+            value, _ = winreg.QueryValueEx(k, name)
+    except FileNotFoundError:
+        return False
+    return isinstance(value, bytes) and value[:1] in (b"\x03", b"\x07")
+
+
 def autostart_enabled() -> bool:
     if sys.platform != "win32":
         return False
@@ -116,12 +128,14 @@ def autostart_enabled() -> bool:
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
                 value, _ = winreg.QueryValueEx(k, name)
+            if _startup_blocked(name):
+                return False
             # old name, or the program folder moved/renamed since: point it at THIS copy,
             # or Windows would try to start a path that no longer exists at the next login
             if name == OLD_RUN_NAME or value != launch_command():
                 set_autostart(True)
             return True
-        except OSError:
+        except FileNotFoundError:
             continue
     return False
 
@@ -138,12 +152,16 @@ def autostart_by_default(data_dir: Path) -> bool:
     if is_packaged() or marker.exists():
         return False
     try:
-        on = autostart_enabled() or (set_autostart(True) or autostart_enabled())
+        # Existing Setup installs had no marker. Never undo an earlier opt-out on update.
+        if (marker.parent / "screenmemory.db").exists() or _startup_blocked(RUN_NAME) or _startup_blocked(OLD_RUN_NAME):
+            on = False
+        else:
+            on = autostart_enabled() or (set_autostart(True) or autostart_enabled())
     except Exception:
         on = False
     try:
         marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text("start with Windows was switched on at first run\n", encoding="utf-8")
+        marker.write_text("first-run startup check complete\n", encoding="utf-8")
     except OSError:
         pass
     return on
@@ -156,7 +174,7 @@ def set_autostart(on: bool) -> None:
         set_startup(on)
         return
     import winreg
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
         try:                                    # the entry under the old name (until 12-04)
             winreg.DeleteValue(k, OLD_RUN_NAME)
         except FileNotFoundError:
@@ -425,9 +443,8 @@ def run_tray(cfg: Config, login: bool = False) -> int:
         return 0
     try:
         autostart_enabled()      # also repairs the entry if the program folder was renamed
-        # Setup owns both choices, including an explicit opt-out.
-        if installer_language() is None:
-            autostart_by_default(cfg.data_dir)
+        autostart_by_default(cfg.data_dir)
+        if installer_language() is None:  # Setup manages the desktop shortcut
             from .appwindow import desktop_shortcut
             desktop_shortcut(cfg.data_dir)
     except Exception:

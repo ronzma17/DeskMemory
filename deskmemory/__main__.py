@@ -732,8 +732,7 @@ def ai_cmd(cfg: Config, args) -> int:
             if args.name == "auto":
                 s.ai_model = "auto"
                 save_settings(cfg.data_dir, s)
-                a = auto_models(info["models"], info.get("all_models", {}))
-                print(f"Model: auto. Simple questions -> {a['simple']}, hard -> {a['hard']}.")
+                print("Model: Auto. Picks a model for the task and plan.")
                 return 0
             if args.name and args.name not in info.get("all_models", {}):
                 print(f"Not offered: {args.name}")
@@ -748,9 +747,7 @@ def ai_cmd(cfg: Config, args) -> int:
                     lock = "" if m in info["models"] else "   (Pro)"
                     rel = mi.get("relative", "?") if isinstance(mi, dict) else mi
                     print(f" {mark} {m:28} costs {rel}x the cheapest per token{lock}")
-                a = auto_models(info["models"], info.get("all_models", {}))
-                print(f" {'*' if s.ai_model == 'auto' else ' '} {'auto':28} {a['simple']} for"
-                      f" simple questions, {a['hard']} for hard ones (recommended)")
+                print(f" {'*' if s.ai_model == 'auto' else ' '} {'auto':28} based on task and plan (recommended)")
                 print("Points follow real cost: big models read more and cost more per word."
                       "\nPick: python -m deskmemory ai model NAME")
                 return 0
@@ -817,7 +814,9 @@ def make_asker(cfg: Config, store, on_progress=None, dates: bool = True, *, rela
                     info = prov.me()
                 except ask.ProviderError as e:
                     return None, str(e)
-                auto = auto_models(info.get("models") or [], info.get("all_models") or {})
+                # Current relays route the first round themselves. Only older ones need a classifier call.
+                if "auto_model" not in info:
+                    auto = auto_models(info.get("models") or [], info.get("all_models") or {})
             return ask.Asker(store, prov, on_progress, dates=dates, auto=auto), ""
     else:
         key = ask.load_ai_key(cfg.data_dir)

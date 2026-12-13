@@ -382,7 +382,26 @@ def test_diary_choice_is_separate_sorted_and_plan_bound(data, monkeypatch):
     monkeypatch.setattr(ask.RelayProvider, "_generate", answer)
     api.ask("hello", "chat1", "haiku")
     assert seen == ["haiku"] and api._diary_provider()[0].model == "sonnet"
-    info["plan"] = "welcome"
+    assert api.set_settings({"diary_model": ""})["diary_model"] == ""
+    assert api._diary_provider("week")[0].diary_task == "week"
+    assert api.set_settings({"diary_model": "sonnet"})["diary_model"] == "sonnet"
+    info.update(plan="welcome", auto_model="haiku")
+    assert api.me()["auto_model"] == "haiku"
+    assert [m["id"] for m in api.me()["models"] if not m["locked"]] == ["haiku", "sonnet"]
     assert api.set_settings({"diary_model": "haiku"})["diary_model"] == "sonnet"
     assert api._diary_provider()[0].model == ""
+    api.store.close()
+
+
+def test_diary_refresh_guard(data, monkeypatch):
+    from deskmemory import diary
+    d, _ = data
+    api = Api(Store(d / "screenmemory.db", threads=True), d)
+    monkeypatch.setattr(api, "_diary_provider", lambda task: (object(), ""))
+    def summarize(*args):
+        assert api.today_summary("2026-12-01") == {"refresh_busy": True}
+        return {"summary": "done"}
+    monkeypatch.setattr(diary, "summarize", summarize)
+    assert api.today_summary("2026-12-01")["summary"]["summary"] == "done"
+    assert 0 < api.today_summary("2026-12-01")["retry_after"] <= 60
     api.store.close()

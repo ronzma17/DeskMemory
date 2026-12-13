@@ -68,7 +68,7 @@ class Settings:
     backup_keep: int = 3
     # Questions to an AI (ask.py). OFF until you turn it on and accept what it sends.
     ai_enabled: bool = False
-    diary_model: str = ""  # relay only, empty follows the lowest price
+    diary_model: str = ""  # relay only, empty follows plan and task
     ai_model: str = ""
     ai_provider: str = "gemini"   # "gemini" (your own key) or "relay" (our server, no key)
     ai_relay_url: str = ""

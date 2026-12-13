@@ -66,7 +66,8 @@ PRODUCT_FACTS = f"""Facts about DeskMemory (the only source for questions about 
   site from the history. Uninstalling removes the app.
 - Never: selling or sharing data, ads, training AI on user data.
 - Plans: Free = recording, search, timeline, gallery, day in numbers (no AI). New accounts get
-  500 trial points for up to 14 days with the default model. Only Pro and Max can switch models.
+  1,000 trial points for up to 14 days. Pick Haiku, Flash-Lite or Sonnet in Ask and Chat.
+  Only Pro and Max can change the diary model.
   Opus requires Max. Ask and Chat share a picker. Settings controls daily and weekly summaries and to-dos.
   Pro US$8.99 for an eligible first monthly payment, then US$16.99/month (9,000 points, about 900 questions).
   Annual prepayment: Pro US$179.88 ($14.99/month), Max US$1,068 ($89/month). Points refresh monthly.
@@ -331,6 +332,11 @@ class RelayProvider(GeminiProvider):
                 msg = ""
             hint = {401: "sign in again", 429: "points used up", 402: "needs Pro",
                     413: "question too large"}.get(e.code, "")
+            if e.code == 409 and msg == "diary refresh cooldown":
+                error = ProviderError(msg, 409)
+                seconds = e.headers.get("Retry-After", "")
+                error.retry_after = max(1, min(60, int(seconds))) if seconds.isdigit() else 60
+                raise error from None
             raise ProviderError(f"Relay {e.code} ({hint}): {str(msg)[:200]}", e.code) from None
         except urllib.error.URLError as e:
             raise ProviderError(f"can't reach the DeskMemory server: {e.reason}") from None
@@ -340,6 +346,8 @@ class RelayProvider(GeminiProvider):
 
     def _generate(self, body: dict) -> dict:
         extra = {"purpose": self.purpose} if getattr(self, "purpose", "") else {}
+        if getattr(self, "diary_task", ""):
+            extra["diary_task"] = self.diary_task
         r = self._post(f"{self.url}/v1/step", dict(body, model=self.model, **extra))
         self.model = r.get("model", self.model)
         self.usage = (r.get("points_used", r.get("used_today")),

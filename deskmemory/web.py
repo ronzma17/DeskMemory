@@ -190,7 +190,7 @@ def file_json(t) -> dict:
 # decides what you may really use (a "pro" preview on a free account still gets 402).
 PREVIEW_HELP = {
     "free": "Preview: FREE plan (no AI). Try: Ask, the Today summary, the week draft, Subscription.",
-    "welcome": "Preview: new account, Pro trial with 12 days and 380 of 500 points left.",
+    "welcome": "Preview: new account, Pro trial with 12 days and 880 of 1000 points left.",
     "gift": "Preview: new account before its welcome gift: the 10-minute goal on Today and at the top.",
     "pro": "Preview: Pro, 1,830 of 9,000 points used.",
     "pro86": "Preview: Pro at 86% used: the notice bottom right, the orange 'points left'.",
@@ -226,8 +226,8 @@ def _preview_me(state: str, base: dict) -> dict:
                  "points_used": 0, "credits": 0, "diary_limit": 0, "plan_until": None},
         "gift": {"plan": "free", "why": "free", "ai": False, "per": "month", "points_limit": 0,
                  "points_used": 0, "credits": 0, "diary_limit": 0, "plan_until": None,
-                 "welcome": {"pending": True, "days": 14, "points": 500, "after_min": 10}},
-        "welcome": {**pro, "plan": "welcome", "why": "welcome", "per": "gift", "points_limit": 500,
+                 "welcome": {"pending": True, "days": 14, "points": 1000, "after_min": 10}},
+        "welcome": {**pro, "plan": "welcome", "why": "welcome", "per": "gift", "points_limit": 1000,
                     "points_used": 120, "plan_until": now + 12.3 * 86400, "resets_at": now + 12.3 * 86400,
                     "diary_limit": 8, "diary_used": 2},
         "pro": pro,
@@ -243,8 +243,41 @@ def _preview_me(state: str, base: dict) -> dict:
                 "gift_fresh": True}                    # previewing a brand-new install
     if state not in states:
         return base
+    plan = states[state]["plan"]
+    primary = {"welcome": "claude-haiku-5-5", "pro": "gemini-3.8-flash", "max": "gemini-4-carbon"}.get(plan, "")
+    models = []
+    for m in base.get("models") or []:
+        allowed = plan == "max" or (plan == "pro" and m.get("needs") != "max") or (
+            plan == "welcome" and m["id"] in ("claude-haiku-5-5", "gemini-3.5-flash-lite", "claude-sonnet-5-5"))
+        models.append({**m, "locked": not allowed})
     return {**base, "signed_in": True, "user": base.get("user") or "preview@deskmemory.app", "intro_eligible": True,
-            "models": base.get("models") or [{"id": "auto"}], **states[state], "preview": state}
+            "models": models or [{"id": "auto"}], "auto_model": primary, **states[state], "preview": state}
+
+
+def guard_refresh(fn):
+    """Serialize each type of diary work without holding the store lock during AI calls."""
+    from functools import wraps
+
+    @wraps(fn)
+    def run(self, *args, **kwargs):
+        name = fn.__name__
+        with self._refresh_lock:
+            if name in self._refresh_running:
+                return {"refresh_busy": True}
+            wait = self._refresh_until.get(name, 0) - time.monotonic()
+            if wait > 0:
+                return {"retry_after": int(wait) + 1}
+            self._refresh_running.add(name)
+        try:
+            result = fn(self, *args, **kwargs)
+            if result.get("retry_after") or ("error" not in result and result.get("checked", 1)):
+                with self._refresh_lock:
+                    self._refresh_until[name] = time.monotonic() + result.get("retry_after", 60)
+            return result
+        finally:
+            with self._refresh_lock:
+                self._refresh_running.remove(name)
+    return run
 
 
 class Api:
@@ -265,6 +298,9 @@ class Api:
         self._me: tuple[float, dict] | None = None      # (when, /v1/me answer): 60 s cache
         self._cloud: dict = {}                          # 12-09: turning on cloud backup, step by step
         self._restore: dict = {}                        # 12-09: Settings > Backup & restore, step by step
+        self._refresh_lock = threading.Lock()
+        self._refresh_running = set()
+        self._refresh_until = {}
         self._job_lock = threading.Lock()               # 12-10: claiming the one long job (see _claim)
         import shutil
         shutil.rmtree(Path(data_dir) / "opened", ignore_errors=True)   # 12-10: uploaded files opened last time
@@ -322,8 +358,8 @@ class Api:
         if isinstance(body.get("diary_model"), str):
             account = self._me_real()
             choice = body["diary_model"]
-            if account.get("plan") in ("pro", "max") and any(
-                    m["id"] == choice and not m.get("locked") for m in account["models"]):
+            if account.get("plan") in ("pro", "max") and (not choice or any(
+                    m["id"] == choice and not m.get("locked") for m in account["models"])):
                 s.diary_model = choice
         if isinstance(body.get("skip_login"), bool):
             s.skip_login = body["skip_login"]
@@ -409,9 +445,9 @@ class Api:
         try:
             auto = autostart_enabled()
         except Exception:
-            auto = False
+            auto = None
         rec = self.recorder.state() if self.recorder else None
-        return {"recorder": rec, "safe_mode": s.safe_mode, "autostart": auto, "can_autostart": sys.platform == "win32",
+        return {"recorder": rec, "safe_mode": s.safe_mode, "autostart": auto, "can_autostart": sys.platform == "win32" and auto is not None,
                 "recovery": (Path(self.data_dir) / "key.recovery").exists(),
                 "backup_folder": s.backup_folder, "cloud": s.cloud_mode == "convenient",
                 "data_dir": str(self.data_dir), "pause_key": dict(hotkey.STATE) if self.recorder else None,
@@ -570,7 +606,7 @@ class Api:
                     rate.get("usd_per_m_out", 0))
 
         ordered = sorted(everything, key=price)
-        if info.get("plan") not in ("pro", "max"):
+        if info.get("plan") not in ("welcome", "pro", "max"):
             allowed = [m for m in ordered if m in allowed][:1]
         models = [{"id": m, "locked": m not in allowed,
                    "needs": (everything[m] or {}).get("plan") or "pro"} for m in ordered]
@@ -591,7 +627,8 @@ class Api:
                 "memory": info.get("memory"),       # 12-09: the account already has a memory (key, last upload)
                 "welcome": info.get("welcome") or {"pending": False},   # 12-10: the gift unlocked by 10 minutes of use
                 "diary_limit": info.get("diary_limit"),
-                "per": info.get("per"), "models": models, "admin": bool(info.get("admin"))}
+                "per": info.get("per"), "models": models, "auto_model": info.get("auto_model", ""),
+                "admin": bool(info.get("admin"))}
 
     # ---- the welcome gift (12-10): earned by 10 minutes of use, not handed out at sign-up ----
     WELCOME_GAP = 120   # a gap between screenshots counts as use up to this many seconds
@@ -3158,13 +3195,15 @@ class Api:
                               body.get("item") if isinstance(body.get("item"), dict) else None)
         return self.loops()
 
-    def _diary_provider(self):
+    def _diary_provider(self, task=""):
         from .__main__ import make_asker
         from .config import Config
         choice = self._settings().diary_model
-        if choice and not any(m["id"] == choice and not m.get("locked")
-                              for m in self._me_real().get("models", [])):
-            choice = ""  # expired plan, or a saved Max model after downgrading
+        if choice:
+            account = self._me_real()
+            if account.get("plan") not in ("pro", "max") or not any(
+                    m["id"] == choice and not m.get("locked") for m in account.get("models", [])):
+                choice = ""
         asker, why = make_asker(Config(), self.store, relay_model=choice)
         if not asker:
             return None, why
@@ -3172,20 +3211,24 @@ class Api:
         if asker.auto:  # direct Gemini key
             prov.model = asker.auto["simple"]
         prov.purpose = "diary"
+        prov.diary_task = task
         return prov, ""
 
+    @guard_refresh
     def check_loops(self) -> dict:
         """Ask the diary model, once, which open items are done (free: diary)."""
         from . import diary
         if not self._settings().auto_todos:
             return {"checked": 0, "done": 0, **self.loops()}
         from .ask import ProviderError
-        prov, why = self._diary_provider()
+        prov, why = self._diary_provider("todo")
         if not prov:
             return {"error": why}
         try:
             r = diary.check_loops(self.store, prov, diary.LANGS.get(self._settings().ui_lang, "English"))
         except (ProviderError, ValueError) as e:
+            if getattr(e, "code", None) == 409:
+                return {"retry_after": getattr(e, "retry_after", 60)}
             return {"error": str(e), **self.loops()}
         return {**r, **self.loops()}
 
@@ -3197,11 +3240,12 @@ class Api:
         with self.store.lock:
             return {"loops": diary.set_loops(self.store, str(body.get("day", "")), items)}
 
+    @guard_refresh
     def today_summary(self, d: str) -> dict:
         """Write (or rewrite) the day's summary with the diary model."""
         from . import diary
         from .ask import ProviderError
-        prov, why = self._diary_provider()
+        prov, why = self._diary_provider("day")
         if not prov:
             return {"error": why}
         t0 = time.perf_counter()
@@ -3209,6 +3253,8 @@ class Api:
             s = diary.summarize(self.store, prov, d,
                                 diary.LANGS.get(self._settings().ui_lang, "English"))
         except (ProviderError, ValueError) as e:
+            if getattr(e, "code", None) == 409:
+                return {"retry_after": getattr(e, "retry_after", 60)}
             return {"error": str(e)}
         s["s"] = round(time.perf_counter() - t0, 1)
         s["points"] = getattr(prov, "spent", None)
@@ -3230,16 +3276,19 @@ class Api:
             time.time() - w["report"].get("made_at", 0) > 6 * 3600     # never over the user's edit
         return w
 
+    @guard_refresh
     def week_report(self, d: str) -> dict:
         from . import diary
         from .ask import ProviderError
-        prov, why = self._diary_provider()
+        prov, why = self._diary_provider("week")
         if not prov:
             return {"error": why}
         try:
             return {"report": diary.write_week(self.store, prov, d,
                                                diary.LANGS.get(self._settings().ui_lang, "English"))}
         except (ProviderError, ValueError) as e:
+            if getattr(e, "code", None) == 409:
+                return {"retry_after": getattr(e, "retry_after", 60)}
             return {"error": str(e)}
 
     def edit_week(self, body: dict) -> dict:

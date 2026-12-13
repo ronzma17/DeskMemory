@@ -584,8 +584,8 @@
   .seg .tier, .nav .tier, nav .tier { margin-left: 6px; }
   #acct .planbox { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; border: 0; background: none; padding: 0; color: var(--muted); font-size: 12px; }
   .upsell ul { margin: 10px 0 0; padding-left: 18px; line-height: 1.8; }
-  .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
-  .plan { border: 1.5px solid var(--edge); border-radius: 12px; padding: 20px; background: var(--panel); box-shadow: 3px 3px 0 var(--hard); display: flex; flex-direction: column; }
+  .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 207px), 1fr)); gap: 16px; }
+  .plan { min-width: 0; border: 1.5px solid var(--edge); border-radius: 12px; padding: 20px; background: var(--panel); box-shadow: 3px 3px 0 var(--hard); display: flex; flex-direction: column; }
   .plan.pro { background: linear-gradient(160deg, rgba(242,138,170,.10), rgba(181,123,255,.10) 50%, rgba(90,169,255,.10)); }
   .plan.cur { outline: 3px solid var(--accent); outline-offset: 2px; }
   .poptag { margin-left: auto; white-space: nowrap; font-size: 12px; font-weight: 800; color: #fff; padding: 3px 10px; border-radius: 99px; border: 1.5px solid var(--edge);
@@ -603,6 +603,9 @@
   .curtag { font-size: 12px; color: var(--muted); }
   .pprice { font: 700 34px/1.1 "Pixelify Sans", system-ui, sans-serif; margin: 14px 0 6px; } .pprice span { font: 400 14px/1 inherit; color: var(--muted); font-family: system-ui, sans-serif; }
   .ticks { list-style: none; margin: 8px 0 16px; padding: 0; line-height: 1.9; font-size: 14px; flex: 1; }
+  .plan .ticks li { line-height: 1.52; margin: 7px 0; padding-left: 19px; overflow-wrap: anywhere; }
+  .plan .ticks li::before { float: left; margin-left: -19px; }
+  .plan .ph { flex-wrap: wrap; }
   .ticks li::before { content: "✓"; color: var(--accent); font-weight: 700; margin-right: 8px; }
   .btn.wide { width: 100%; justify-content: center; }
   .arl { font-size: 12px; line-height: 1.6; color: var(--muted); margin-top: 8px; } .arl a { color: inherit; }
@@ -1019,10 +1022,10 @@
   .sortb.bump b { animation: sortBump .5s ease; }
   @keyframes sortBump { 40% { color: var(--accent); } }
   #ctxBox.sortm, #ctxBox.modelm { min-width: 250px; }
-  #ctxBox.modelm { min-width: 272px; }
+  #ctxBox.modelm { min-width: min(272px, 95vw); max-height: 85vh; overflow-y: auto; }
   #ctxBox.modelm .tier { margin-left: 8px; height: 16px; font-size: 9.5px; padding: 0 5px; vertical-align: 1px; }   /* 12-12: the same PRO / MAX badges as Subscription */
   #ctxBox.modelm .ptag { display: inline-block; margin-left: 8px; font-style: normal; font-size: 10px; font-weight: 800;
-    letter-spacing: .04em; color: #6d5dfc; border: 1.5px solid color-mix(in srgb, #6d5dfc 50%, var(--edge));
+    letter-spacing: .04em; color: #126442; background: #dcfce7; border: 1px solid #62b78b;
     border-radius: 99px; padding: 0 6px; line-height: 16px; vertical-align: 1px; }
   #ctxBox.modelm button.off .cxl { color: var(--muted); }
   #ctxBox.sortm button, #ctxBox.modelm button { height: auto; min-height: 42px; padding: 6px 10px 6px 6px; }
@@ -2091,7 +2094,7 @@
   @keyframes welTwinkle { from { transform: scale(.5); opacity: .55; } to { transform: scale(1.5); opacity: 1; } }
   #welFloor { position: absolute; left: 50%; top: calc(58% + 93px); width: 112px; height: 18px;
     background: #36223e; opacity: .22; transform: translate(-50%,-50%); border-radius: 50%; pointer-events: none; }
-  #wel .paperBit { position: absolute; width: 7px; height: 5px; pointer-events: none; }
+  #wel .paperBit, .paidNotice .paperBit { position: absolute; width: 7px; height: 5px; pointer-events: none; }
   @media (prefers-reduced-motion: reduce) { #welIntro i { animation: none; } }
   #welFly { position: fixed; left: 50%; top: 58%; z-index: 87; transform: translate(-50%, -50%); pointer-events: none; }
   #welFly canvas { position: absolute; width: calc(100% * 40 / 28); top: -12.5%; left: calc(-100% * 6 / 28);
@@ -2102,6 +2105,10 @@
   .say { position: fixed; z-index: 88; background: var(--panel); color: var(--ink); border: 2px solid var(--edge); border-radius: 12px;
          box-shadow: 4px 4px 0 var(--hard); padding: 14px 18px; font-size: 16px; line-height: 1.55; max-width: 380px;
          transition: opacity .25s; }
+  .say.paidNotice { top: 22px; left: 50%; transform: translateX(-50%); display: flex; gap: 14px;
+    align-items: center; width: max-content; max-width: min(440px, 90vw); pointer-events: none; z-index: 200; }
+  .paidNotice svg { width: 42px; flex: none; }
+  .paidNotice small { display: block; color: var(--muted); font-size: 13px; }
   .say.gone { opacity: 0; }
   .say.mid { left: 50%; top: 28%; transform: translate(-50%,-50%); width: min(510px, 86vw);
     max-width: none; text-align: center; font-size: 17px; font-weight: 500; min-height: 88px; white-space: pre-line;
@@ -2587,14 +2594,14 @@ const I18N = {
     bootT: "Start DeskMemory with Windows?", boot1: "Records continuously and builds your memory automatically, for free.", boot2: "Everything is encrypted and stored only on this computer.", boot3: "Doesn't slow start-up: it starts in the background once Windows has finished starting.", bootNote: "You can turn this off anytime in Settings.", keepT: "Keep it starting with Windows?", keepWhy: "If off, nothing is recorded until you open DeskMemory.", keepLight: "Very low resource use; everyday work and games are virtually unaffected.", keepNet: "Recording happens entirely on this computer and needs no internet.", keepOn: "Keep it on", keepOff: "Turn off anyway", bootOn: "Turn it on", bootLater: "Not now", bootBlocked: "Windows didn't allow it. Turn on DeskMemory in Task Manager > Startup apps.",
     todoT: "To-dos", autoTodo: "Find to-dos for me", autoTodoNote: "The AI records commitments you make and checks them off once done.",
     diaryModel: "AI summaries and to-dos", diaryModelNote: "Daily summaries, weekly reports and to-dos.", saved: "Saved", plan: "Plan", free: "Free", pro: "Pro", trial: "Pro (free trial until {0})",
-    comped: "Pro (complimentary)", usedToday: "{0} / {1} points today", usedMonth: "{0} / {1} points this month", usedGift: "{0} / {1} welcome points used", welPlan: "Trial of paid features (until {0})", subWelcome: "Welcome trial: {0} trial points to try AI with the default model, until {1}. It's a taste, not Pro: Pro has many more points, renewed every month. After that you're on the free plan.",
+    comped: "Pro (complimentary)", usedToday: "{0} / {1} points today", usedMonth: "{0} / {1} points this month", usedGift: "{0} / {1} welcome points used", welPlan: "Trial of paid features (until {0})", subWelcome: "Try Haiku, Flash-Lite and Sonnet with {0} shared points until {1}. Your account returns to Free when the points or time run out.",
     signInTitle: "Sign in to use Ask", signInBody: "Sign in with Google. Only content relevant to each question is sent, with passwords and card numbers masked first. Your recordings always stay on this computer.",
     cont: "Continue with Google", cancel: "Cancel", account: "Account", aiOff: "Sign in to use Ask.",
 updT: "Updates", updStore: "Installed from the Microsoft Store: updates are automatic.",  updCur: "You're on v{0}", updNow: "Current", updCheck: "Check for updates", updChecking: "Checking…", updLatest: "You have the latest version.", updNew: "v{0} is out", updGet: "Download on GitHub", updErr: "Can't reach GitHub right now. Try again later, or open the project page.", updAuto: "Check for new versions automatically", updAutoNote: "Once a day at most. No personal info is sent.", updGh: "Project on GitHub", updGhNote: "Source code, every release, and a place to report problems.", updGhOpen: "Open GitHub", updIssue: "Report a problem", updPopT: "DeskMemory is now v{0}", updPopMore: "See the full log", updPopOk: "Got it", updToast: "v{0} is out · click to update", updRel: "Release notes", 
-proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search, the timeline, the gallery and daily time stats are free forever. Pro adds AI:", upL1: "Ask about anything you've seen (about 900 questions a month)", upL2: "Daily summaries and weekly reports", upL3: "To-dos identified automatically and checked off when done", upL4: "The smartest AI models", upGo: "Upgrade to Pro", upLater: "Not now", daysLeft: "{0} days left", localSum: "You spent {0} at your PC.", localTop: " Most of it on {0}.", localFiles: " {0} files and {1} sites.", sumPro: "A written summary of your day is a Pro feature.", seePro: "See Pro", draftPro: "Pro writes this draft for you from your week.", loopsPro: "Automatic to-dos are Pro. You can still add them yourself.", curPlan: "Current plan", trying: "Trying · {0} days left", perMo: " / month", frF1: "Unlimited recording and search", frF2: "Timeline and screenshot gallery", frF3: "Your day in numbers", frF4: "Your own to-do list", frF5: "Everything stays encrypted on this PC", prF1: "Everything in Free", arlNote: "{0} a month, renews automatically. Cancel anytime in Subscription > Manage subscription; Pro stays active until the end of the paid period.", agreeNote: "By upgrading you agree to the", termsL: "Terms", privacyL: "Privacy policy", renewOn: "Renews automatically on {0} ({1}).", endsOn: "Renewal is off: Pro stays until {0}.", welBanner: "Welcome trial: {0} days left · {1} / {2} trial points used. After that you’re on Free.", consent: "DeskMemory records your screen. Recordings are encrypted and stored only on this computer.", agreeGo: "Agree and continue", upPrice: "Pro is {0} a month.", comparePlans: "Compare plans", ptsLeft: "{0} points left", ptsLeftGift: "{0} trial points left", usNear: "You’ve used {0}% of this month’s points · back {1}", usNearGift: "You’ve used {0}% of your trial points · trial ends {1}", usFull: "This month’s points are used up · back {1}", usFullGift: "Your trial points are used up", outT: "Out of points", outBack: "Your points come back {0}.", outGift: "Your 500 trial points are used up. Pro gives you 9,000 points every month.", outTips: "Meanwhile: search uses no points, and a cheaper model (Auto) uses fewer points per question.", outOk: "OK", resetsOn: "Points come back {0}.", diaryLine: "Written for you today: {0} / {1}", maxOnly: "Max only", maxF1: "Everything in Pro", maxF2: "About 6,000 questions a month (60,000 points)", maxF3: "50 written diary runs a day", maxF4: "For heavy daily use", upMax: "Upgrade to Max", toMax: "Upgrade to Max", arlMax: "{0} a month, renews automatically every month until you cancel. Cancel any time in Subscription > Manage subscription.", credT: "Buy points", credNote: "One-time payment, no renewal. Used only after your plan's points run out.", credForever: "Bought points add up and never expire", credBal: "{0} bought points left · never expire", credNone: "Extra points work with Pro or Max. Upgrade to start using AI.", credSignIn: "Sign in to buy extra AI points whenever your plan's points run out.", credPack: "{0} points", ptsPlus: "{0} + {1} bought", upPill: "Upgrade", outBuy: "Need it now? Buy points:", outMax: "Max has 60,000 points a month.", updOne: "Update now", updOnGh: "See it on GitHub", updStarting: "Updating…", updDl: "Downloading v{0} · {1} / {2} MB · {3}%", updCheck2: "Checking the download is complete and untouched…", updReady: "Download complete. DeskMemory will close and reopen automatically in about 10 seconds.", updInstalling: "Installing, please wait…", updPrevDone: "(preview) Here DeskMemory would close and restart. Nothing was installed.", updFail: "The update failed. Try again, or download it from GitHub.", updRetry: "Try again", pctUsed: "{0}% used", updOnSite: "See what’s new on our website", updGetSite: "Download from our website", help: "Help & feedback", helpOpen: "Open help center", subscription: "Subscription",
+proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search, the timeline, the gallery and daily time stats are free forever. Pro adds AI:", upL1: "Ask about anything you've seen (about 900 questions a month)", upL2: "Daily summaries and weekly reports", upL3: "To-dos identified automatically and checked off when done", upL4: "Choose Gemini 4 Carbon or Claude Sonnet 5.5", upGo: "Upgrade to Pro", upLater: "Not now", daysLeft: "{0} days left", localSum: "You spent {0} at your PC.", localTop: " Most of it on {0}.", localFiles: " {0} files and {1} sites.", sumPro: "A written summary of your day is a Pro feature.", seePro: "See Pro", draftPro: "Pro writes this draft for you from your week.", loopsPro: "Automatic to-dos are Pro. You can still add them yourself.", curPlan: "Current plan", trying: "Trying · {0} days left", perMo: " / month", frF1: "Unlimited recording and search", frF2: "Timeline and screenshot gallery", frF3: "Your day in numbers", frF4: "Your own to-do list", frF5: "Everything stays encrypted on this PC", prF1: "Everything in Free", arlNote: "{0} a month, renews automatically. Cancel anytime in Subscription > Manage subscription; Pro stays active until the end of the paid period.", agreeNote: "By upgrading you agree to the", termsL: "Terms", privacyL: "Privacy policy", renewOn: "Renews automatically on {0} ({1}).", endsOn: "Renewal is off: access continues until {0}.", welBanner: "Welcome trial: {0} days left · {1} / {2} trial points used. Try Sonnet 5.5 in Ask or Chat. Then Free.", consent: "DeskMemory records your screen. Recordings are encrypted and stored only on this computer.", agreeGo: "Agree and continue", upPrice: "Pro is {0} a month.", comparePlans: "Compare plans", ptsLeft: "{0} points left", ptsLeftGift: "{0} trial points left", usNear: "You’ve used {0}% of this month’s points · back {1}", usNearGift: "You’ve used {0}% of your trial points · trial ends {1}", usFull: "This month’s points are used up · back {1}", usFullGift: "Your trial points are used up", outT: "Out of points", outBack: "Your points come back {0}.", outGift: "Your 1,000 trial points are used up. Pro gives you 9,000 points every month.", outTips: "Meanwhile: search uses no points, and a cheaper model (Auto) uses fewer points per question.", outOk: "OK", resetsOn: "Points come back {0}.", diaryLine: "Written for you today: {0} / {1}", maxOnly: "Max only", maxF1: "Everything in Pro", maxF2: "About 6,000 questions a month (60,000 points)", maxF3: "50 written diary runs a day", maxF4: "For heavy daily use", upMax: "Upgrade to Max", toMax: "Upgrade to Max", arlMax: "{0} a month, renews automatically every month until you cancel. Cancel any time in Subscription > Manage subscription.", credT: "Buy points", credNote: "One-time payment, no renewal. Used only after your plan's points run out.", credForever: "Bought points add up and never expire", credBal: "{0} bought points left · never expire", credNone: "Extra points work with Pro or Max. Upgrade to start using AI.", credSignIn: "Sign in to buy extra AI points whenever your plan's points run out.", credPack: "{0} points", ptsPlus: "{0} + {1} bought", upPill: "Upgrade", outBuy: "Need it now? Buy points:", outMax: "Max has 60,000 points a month.", updOne: "Update now", updOnGh: "See it on GitHub", updStarting: "Updating…", updDl: "Downloading v{0} · {1} / {2} MB · {3}%", updCheck2: "Checking the download is complete and untouched…", updReady: "Download complete. DeskMemory will close and reopen automatically in about 10 seconds.", updInstalling: "Installing, please wait…", updPrevDone: "(preview) Here DeskMemory would close and restart. Nothing was installed.", updFail: "The update failed. Try again, or download it from GitHub.", updRetry: "Try again", pctUsed: "{0}% used", updOnSite: "See what’s new on our website", updGetSite: "Download from our website", help: "Help & feedback", helpOpen: "Open help center", subscription: "Subscription",
     subSignIn: "Sign in to see your plan.", subFree: "Free: recording, search, the timeline, the gallery and your day in numbers, forever. The AI features are Pro.", subTrial: "Free trial of Pro until {0}.",
     subComped: "Pro, on us.", subRenews: "Renews on {0}.", subActive: "Active.", upgrade: "Upgrade to Pro", manage: "Manage subscription",
-    buySignIn: "Sign in first; payment opens right after.", buyOpened: "The payment page opened in your browser.", buySoon: "Payment opens very soon. You'll hear about it in the app the moment it does.", popTag: "Most popular", subTry: "New accounts get Pro free for 14 days. No card needed.", credPitch: "Ran out mid-month? Top up any time and keep asking.", packNeedT: "Points add on to Pro or Max", payLater: "Payment opens soon.", faq: "Common questions", feedback: "Send feedback",
+    buySignIn: "Sign in first; payment opens right after.", buyOpened: "The payment page opened in your browser.", buySoon: "Payment opens very soon. You'll hear about it in the app the moment it does.", popTag: "Most popular", subTry: "Try AI with 1,000 points for up to 14 days. No card needed.", credPitch: "Ran out mid-month? Top up any time and keep asking.", packNeedT: "Points add on to Pro or Max", payLater: "Payment opens soon.", faq: "Common questions", feedback: "Send feedback",
     fbNote: "Tell us what works well and what could be better. Only what you type here is sent.", rate: "Rating", topic: "About",
     tBug: "Something isn't working", tIdea: "Suggestion", tOther: "Something else", fbText: "Feedback", fbContact: "Email for a reply (optional)",
     send: "Send", thanks: "Thank you for your feedback. We read every message.", dontSend: "Don't send",
@@ -2677,14 +2684,14 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     bootT: "让 DeskMemory 开机自动启动？", boot1: "免费持续记录，自动积累你的记忆。", boot2: "所有内容加密，仅保存在本机。", boot3: "不影响开机速度：开机完成后才在后台启动。", bootNote: "可随时在设置中关闭。", keepT: "建议保持开机自动启动", keepWhy: "关闭后，不打开 DeskMemory 就不会记录。", keepLight: "资源占用很低，日常使用和游戏几乎不受影响。", keepNet: "录制完全在本机进行，无需联网。", keepOn: "保持开启", keepOff: "仍然关闭", bootOn: "开启", bootLater: "以后再说", bootBlocked: "Windows 没有允许。请在任务管理器 > 启动应用里打开 DeskMemory。",
     todoT: "待办", autoTodo: "帮我找待办", autoTodoNote: "AI 自动记录你答应他人的事项，完成后自动勾选。",
     diaryModel: "AI 整理模型", diaryModelNote: "用于每日小结、周报和待办检查。", saved: "已保存", plan: "套餐", free: "免费版", pro: "Pro", trial: "Pro（免费试用到 {0}）",
-    comped: "Pro（赠送）", usedToday: "今天已用 {0} / {1} 点", usedMonth: "本月已用 {0} / {1} 点", usedGift: "新人点数已用 {0} / {1}", welPlan: "新人体验（到 {0}）", subWelcome: "新人体验：{0} 体验点数，可以试用默认模型的 AI 功能，有效期至 {1}，之后转为免费版。这只是体验额度，不是 Pro 会员：Pro 的点数多得多，而且每月重置。",
+    comped: "Pro（赠送）", usedToday: "今天已用 {0} / {1} 点", usedMonth: "本月已用 {0} / {1} 点", usedGift: "新人点数已用 {0} / {1}", welPlan: "新人体验（到 {0}）", subWelcome: "体验期可选 Haiku、Flash-Lite 和 Sonnet，共享 {0} 点。点数用完或到 {1} 后转为免费版。",
     signInTitle: "登录后才能“问 AI”", signInBody: "使用 Google 登录。提问时仅发送与问题相关的内容，并预先遮盖密码、卡号等信息；录制内容始终保留在本机。",
     cont: "用 Google 继续", cancel: "取消", account: "账号", aiOff: "登录后即可使用「问 AI」。",
 updT: "软件更新", updStore: "从 Microsoft Store 安装的版本会自动更新。",  updCur: "当前版本 v{0}", updNow: "当前", updCheck: "检查更新", updChecking: "正在检查…", updLatest: "已经是最新版本。", updNew: "v{0} 已发布", updGet: "去 GitHub 下载", updErr: "暂时无法连接 GitHub，请稍后重试，或直接打开项目主页。", updAuto: "自动检查新版本", updAutoNote: "每天最多一次，不发送个人信息。", updGh: "GitHub 项目主页", updGhNote: "源代码、每个版本的发布记录，也可以在这里反馈问题。", updGhOpen: "打开 GitHub", updIssue: "反馈问题", updPopT: "DeskMemory 已更新到 v{0}", updPopMore: "看完整更新日志", updPopOk: "知道了", updToast: "v{0} 已发布 · 点这里更新", updRel: "发布说明", 
-proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时间线、截图库和每日时间统计永久免费。Pro 额外提供 AI 功能：", upL1: "提问你看过的任何内容（每月约 900 次）", upL2: "每日小结和周报", upL3: "自动识别待办，完成后自动勾选", upL4: "最强的 AI 模型", upGo: "升级到 Pro", upLater: "以后再说", daysLeft: "还剩 {0} 天", localSum: "今天你在电脑前 {0}。", localTop: "主要花在{0}。", localFiles: "打开了 {0} 个文件，看了 {1} 个网站。", sumPro: "AI 写的每日小结是 Pro 功能。", seePro: "看看 Pro", draftPro: "Pro 会根据你这一周的记录帮你写好这份草稿。", loopsPro: "自动待办是 Pro 功能，你仍可手动添加。", curPlan: "当前套餐", trying: "体验中 · 还剩 {0} 天", perMo: " / 月", frF1: "不限量录制和搜索", frF2: "时间线和截图库", frF3: "每天的时间统计", frF4: "自己的待办清单", frF5: "所有内容加密，只存在这台电脑上", prF1: "免费版的全部功能", arlNote: "{0} / 月，自动续费，可随时在「订阅 → 管理订阅」中取消。取消后，Pro 可用至当前付费周期结束。", agreeNote: "升级即表示你同意", termsL: "使用条款", privacyL: "隐私政策", renewOn: "{0} 自动续费（{1}）。", endsOn: "已关闭自动续费：Pro 用到 {0}。", welBanner: "新人体验：还剩 {0} 天 · 已用 {1} / {2} 体验点数。之后会变成免费版。", consent: "DeskMemory 将记录你的屏幕，内容加密并仅保存在本机。", agreeGo: "同意并继续", upPrice: "Pro 每月 {0}。", comparePlans: "比较套餐", ptsLeft: "剩 {0} 点", ptsLeftGift: "体验点数剩 {0}", usNear: "本月点数已用 {0}% · {1} 恢复", usNearGift: "体验点数已用 {0}% · 体验 {1} 结束", usFull: "本月点数用完了 · {1} 恢复", usFullGift: "体验点数用完了", outT: "点数已用完", outBack: "你的点数会在 {0} 恢复。", outGift: "500 体验点数用完了。Pro 每月有 9,000 点。", outTips: "在此之前：搜索不消耗点数；使用更便宜的模型（自动）可减少每次提问的点数。", outOk: "知道了", resetsOn: "{0} 恢复点数。", diaryLine: "今天 AI 帮你写了：{0} / {1} 次", maxF1: "Pro 的全部功能", maxOnly: "Max 专属", maxF2: "每月约 6,000 次提问（60,000 点）", maxF3: "每天 50 次 AI 日记", maxF4: "适合每天大量使用", upMax: "升级到 Max", toMax: "升级到 Max", arlMax: "{0} / 月，每月自动续费，直到你取消。可以随时在“订阅 → 管理订阅”里取消。", credT: "加购点数", credNote: "一次性付款，不自动续费。套餐点数用完后才会使用。", credForever: "加购点数可累积，永不清零", credBal: "加购点数剩 {0} · 永久有效", credNone: "加购点数需配合 Pro 或 Max 使用。升级后即可使用 AI。", credSignIn: "登录后，可在套餐点数用完时加购 AI 点数。", credPack: "{0} 点", ptsPlus: "{0} + 加购 {1}", upPill: "升级", outBuy: "急用？可以加购点数：", outMax: "Max 每月有 60,000 点。", updOne: "立即更新", updOnGh: "在 GitHub 上查看", updStarting: "正在更新…", updDl: "正在下载 v{0} · {1} / {2} MB · {3}%", updCheck2: "正在检查下载的文件是否完整、没被改过…", updReady: "下载完成。DeskMemory 将关闭并自动重新打开，约需 10 秒。", updInstalling: "正在安装，请稍候…", updPrevDone: "（预览）到这里 DeskMemory 就会关闭并重新打开。预览不会真的安装。", updFail: "更新失败。请重试，或前往 GitHub 手动下载。", updRetry: "再试一次", pctUsed: "已用 {0}%", updOnSite: "在官网查看更新内容", updGetSite: "去官网下载", help: "帮助与反馈", helpOpen: "打开帮助中心", subscription: "订阅",
+proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时间线、截图库和每日时间统计永久免费。Pro 额外提供 AI 功能：", upL1: "提问你看过的任何内容（每月约 900 次）", upL2: "每日小结和周报", upL3: "自动识别待办，完成后自动勾选", upL4: "可选 Gemini 4 Carbon 或 Claude Sonnet 5.5", upGo: "升级到 Pro", upLater: "以后再说", daysLeft: "还剩 {0} 天", localSum: "今天你在电脑前 {0}。", localTop: "主要花在{0}。", localFiles: "打开了 {0} 个文件，看了 {1} 个网站。", sumPro: "AI 写的每日小结是 Pro 功能。", seePro: "看看 Pro", draftPro: "Pro 会根据你这一周的记录帮你写好这份草稿。", loopsPro: "自动待办是 Pro 功能，你仍可手动添加。", curPlan: "当前套餐", trying: "体验中 · 还剩 {0} 天", perMo: " / 月", frF1: "不限量录制和搜索", frF2: "时间线和截图库", frF3: "每天的时间统计", frF4: "自己的待办清单", frF5: "所有内容加密，只存在这台电脑上", prF1: "免费版的全部功能", arlNote: "{0} / 月，自动续费，可随时在「订阅 → 管理订阅」中取消。取消后，Pro 可用至当前付费周期结束。", agreeNote: "升级即表示你同意", termsL: "使用条款", privacyL: "隐私政策", renewOn: "{0} 自动续费（{1}）。", endsOn: "已关闭自动续费，会员有效期至 {0}。", welBanner: "新人体验：还剩 {0} 天 · 已用 {1} / {2} 体验点数。问 AI 和聊天可选 Sonnet 5.5，到期转为免费版。", consent: "DeskMemory 将记录你的屏幕，内容加密并仅保存在本机。", agreeGo: "同意并继续", upPrice: "Pro 每月 {0}。", comparePlans: "比较套餐", ptsLeft: "剩 {0} 点", ptsLeftGift: "体验点数剩 {0}", usNear: "本月点数已用 {0}% · {1} 恢复", usNearGift: "体验点数已用 {0}% · 体验 {1} 结束", usFull: "本月点数用完了 · {1} 恢复", usFullGift: "体验点数用完了", outT: "点数已用完", outBack: "你的点数会在 {0} 恢复。", outGift: "1,000 体验点数用完了。Pro 每月有 9,000 点。", outTips: "在此之前：搜索不消耗点数；使用更便宜的模型（自动）可减少每次提问的点数。", outOk: "知道了", resetsOn: "{0} 恢复点数。", diaryLine: "今天 AI 帮你写了：{0} / {1} 次", maxF1: "Pro 的全部功能", maxOnly: "Max 专属", maxF2: "每月约 6,000 次提问（60,000 点）", maxF3: "每天 50 次 AI 日记", maxF4: "适合每天大量使用", upMax: "升级到 Max", toMax: "升级到 Max", arlMax: "{0} / 月，每月自动续费，直到你取消。可以随时在“订阅 → 管理订阅”里取消。", credT: "加购点数", credNote: "一次性付款，不自动续费。套餐点数用完后才会使用。", credForever: "加购点数可累积，永不清零", credBal: "加购点数剩 {0} · 永久有效", credNone: "加购点数需配合 Pro 或 Max 使用。升级后即可使用 AI。", credSignIn: "登录后，可在套餐点数用完时加购 AI 点数。", credPack: "{0} 点", ptsPlus: "{0} + 加购 {1}", upPill: "升级", outBuy: "急用？可以加购点数：", outMax: "Max 每月有 60,000 点。", updOne: "立即更新", updOnGh: "在 GitHub 上查看", updStarting: "正在更新…", updDl: "正在下载 v{0} · {1} / {2} MB · {3}%", updCheck2: "正在检查下载的文件是否完整、没被改过…", updReady: "下载完成。DeskMemory 将关闭并自动重新打开，约需 10 秒。", updInstalling: "正在安装，请稍候…", updPrevDone: "（预览）到这里 DeskMemory 就会关闭并重新打开。预览不会真的安装。", updFail: "更新失败。请重试，或前往 GitHub 手动下载。", updRetry: "再试一次", pctUsed: "已用 {0}%", updOnSite: "在官网查看更新内容", updGetSite: "去官网下载", help: "帮助与反馈", helpOpen: "打开帮助中心", subscription: "订阅",
     subSignIn: "登录后查看你的套餐。", subFree: "免费版：录制、搜索、时间线、截图库和每天的时间统计，永远免费。AI 功能属于 Pro。", subTrial: "Pro 免费试用到 {0}。",
     subComped: "Pro（赠送）。", subRenews: "{0} 自动续费。", subActive: "使用中。", upgrade: "升级到 Pro", manage: "管理订阅",
-    buySignIn: "先登录，登录后直接进入付款。", buyOpened: "已在浏览器打开付款页面。", buySoon: "付款马上开放，开放后会第一时间在应用里通知你。", popTag: "最受欢迎", subTry: "新账号免费试用 Pro 14 天，无需绑卡。", credPitch: "月中用完了？随时加购，继续提问。", packNeedT: "加购点数需配合 Pro 或 Max", payLater: "付款功能即将开放。", faq: "常见问题", feedback: "提交反馈",
+    buySignIn: "先登录，登录后直接进入付款。", buyOpened: "已在浏览器打开付款页面。", buySoon: "付款马上开放，开放后会第一时间在应用里通知你。", popTag: "最受欢迎", subTry: "新人免费领 1,000 点，最长体验 14 天，无需绑卡。", credPitch: "月中用完了？随时加购，继续提问。", packNeedT: "加购点数需配合 Pro 或 Max", payLater: "付款功能即将开放。", faq: "常见问题", feedback: "提交反馈",
     fbNote: "告诉我们哪些地方好用、哪些需要改进。仅发送你在此填写的内容。", rate: "评分", topic: "关于",
     tBug: "功能异常", tIdea: "建议", tOther: "其他", fbText: "反馈内容", fbContact: "回复你的邮箱（可选）",
     send: "发送", thanks: "感谢反馈，我们会认真阅读每一条。", dontSend: "不发送",
@@ -2767,14 +2774,14 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     bootT: "讓 DeskMemory 開機自動啟動？", boot1: "免費持續記錄，自動積累你的記憶。", boot2: "所有內容加密，僅儲存在本機。", boot3: "不影響開機速度：開機完成後才在背景啟動。", bootNote: "可隨時在設定中關閉。", keepT: "建議保持開機自動啟動", keepWhy: "關閉後，不開啟 DeskMemory 就不會記錄。", keepLight: "資源佔用很低，日常使用和遊戲幾乎不受影響。", keepNet: "錄製完全在本機進行，無需聯網。", keepOn: "保持開啟", keepOff: "仍然關閉", bootOn: "開啟", bootLater: "以後再說", bootBlocked: "Windows 沒有允許。請在工作管理員 > 啟動應用程式裡開啟 DeskMemory。",
     todoT: "待辦", autoTodo: "幫我找待辦", autoTodoNote: "AI 自動記錄你答應他人的事項，完成後自動勾選。",
     diaryModel: "AI 整理模型", diaryModelNote: "用於每日小結、週報和待辦檢查。", saved: "已儲存", plan: "方案", free: "免費版", pro: "Pro", trial: "Pro（免費試用到 {0}）",
-    comped: "Pro（贈送）", usedToday: "今天已用 {0} / {1} 點", usedMonth: "本月已用 {0} / {1} 點", usedGift: "新人點數已用 {0} / {1}", welPlan: "新人體驗（到 {0}）", subWelcome: "新人體驗：{0} 體驗點數，可以試用預設模型的 AI 功能，有效期至 {1}，之後轉為免費版。這只是體驗額度，不是 Pro 會員：Pro 的點數多得多，而且每月重置。",
+    comped: "Pro（贈送）", usedToday: "今天已用 {0} / {1} 點", usedMonth: "本月已用 {0} / {1} 點", usedGift: "新人點數已用 {0} / {1}", welPlan: "新人體驗（到 {0}）", subWelcome: "體驗期可選 Haiku、Flash-Lite 和 Sonnet，共用 {0} 點。點數用完或到 {1} 後轉為免費版。",
     signInTitle: "登入後才能「問 AI」", signInBody: "使用 Google 登入。提問時僅傳送與問題相關的內容，並預先遮蓋密碼、卡號等資訊；錄製內容始終保留在本機。",
     cont: "用 Google 繼續", cancel: "取消", account: "帳號", aiOff: "登入後即可使用「問 AI」。",
 updT: "軟體更新", updStore: "從 Microsoft Store 安裝的版本會自動更新。",  updCur: "目前版本 v{0}", updNow: "目前", updCheck: "檢查更新", updChecking: "正在檢查…", updLatest: "已經是最新版本。", updNew: "v{0} 已發佈", updGet: "去 GitHub 下載", updErr: "暫時無法連線 GitHub，請稍後重試，或直接開啟專案主頁。", updAuto: "自動檢查新版本", updAutoNote: "每天最多一次，不傳送個人資訊。", updGh: "GitHub 專案主頁", updGhNote: "原始碼、每個版本的發佈紀錄，也可以在這裡回報問題。", updGhOpen: "打開 GitHub", updIssue: "回報問題", updPopT: "DeskMemory 已更新到 v{0}", updPopMore: "看完整更新日誌", updPopOk: "知道了", updToast: "v{0} 已發佈 · 點這裡更新", updRel: "發佈說明", 
-proOnly: "Pro 功能", upT: "這是 Pro 功能", upSub: "錄製、搜尋、時間線、截相簿和每日時間統計永久免費。Pro 額外提供 AI 功能：", upL1: "提問你看過的任何內容（每月約 900 次）", upL2: "每日小結和週報", upL3: "自動識別待辦，完成後自動勾選", upL4: "最強的 AI 模型", upGo: "升級到 Pro", upLater: "以後再說", daysLeft: "還剩 {0} 天", localSum: "今天你在電腦前 {0}。", localTop: "主要花在{0}。", localFiles: "打開了 {0} 個檔案，看了 {1} 個網站。", sumPro: "AI 寫的每日小結是 Pro 功能。", seePro: "看看 Pro", draftPro: "Pro 會根據你這一週的紀錄幫你寫好這份草稿。", loopsPro: "自動待辦是 Pro 功能，你仍可手動新增。", curPlan: "目前方案", trying: "體驗中 · 還剩 {0} 天", perMo: " / 月", frF1: "不限量錄製和搜尋", frF2: "時間軸和截圖庫", frF3: "每天的時間統計", frF4: "自己的待辦清單", frF5: "所有內容加密，只存在這台電腦上", prF1: "免費版的全部功能", arlNote: "{0} / 月，自動續費，可隨時在「訂閱 → 管理訂閱」中取消。取消後，Pro 可用至當前付費週期結束。", agreeNote: "升級即表示你同意", termsL: "使用條款", privacyL: "隱私權政策", renewOn: "{0} 自動續訂（{1}）。", endsOn: "已關閉自動續訂：Pro 用到 {0}。", welBanner: "新人體驗：還剩 {0} 天 · 已用 {1} / {2} 體驗點數。之後會變成免費版。", consent: "DeskMemory 將記錄你的螢幕，內容加密並僅儲存在本機。", agreeGo: "同意並繼續", upPrice: "Pro 每月 {0}。", comparePlans: "比較方案", ptsLeft: "剩 {0} 點", ptsLeftGift: "體驗點數剩 {0}", usNear: "本月點數已用 {0}% · {1} 恢復", usNearGift: "體驗點數已用 {0}% · 體驗 {1} 結束", usFull: "本月點數用完了 · {1} 恢復", usFullGift: "體驗點數用完了", outT: "點數已用完", outBack: "你的點數會在 {0} 恢復。", outGift: "500 體驗點數用完了。Pro 每月有 9,000 點。", outTips: "在此之前：搜尋不消耗點數；使用更便宜的模型（自動）可減少每次提問的點數。", outOk: "知道了", resetsOn: "{0} 恢復點數。", diaryLine: "今天 AI 幫你寫了：{0} / {1} 次", maxF1: "Pro 的全部功能", maxOnly: "Max 專屬", maxF2: "每月約 6,000 次提問（60,000 點）", maxF3: "每天 50 次 AI 日記", maxF4: "適合每天大量使用", upMax: "升級到 Max", toMax: "升級到 Max", arlMax: "{0} / 月，每月自動續訂，直到你取消。可以隨時在「訂閱 → 管理訂閱」裡取消。", credT: "加購點數", credNote: "一次性付款，不自動續費。方案點數用完後才會使用。", credForever: "加購點數可累積，永不清零", credBal: "加購點數剩 {0} · 永久有效", credNone: "加購點數需搭配 Pro 或 Max 使用。升級後即可使用 AI。", credSignIn: "登入後，可在方案點數用完時加購 AI 點數。", credPack: "{0} 點", ptsPlus: "{0} + 加購 {1}", upPill: "升級", outBuy: "急用？可以加購點數：", outMax: "Max 每月有 60,000 點。", updOne: "立即更新", updOnGh: "在 GitHub 上查看", updStarting: "正在更新…", updDl: "正在下載 v{0} · {1} / {2} MB · {3}%", updCheck2: "正在檢查下載的檔案是否完整、沒被改過…", updReady: "下載完成。DeskMemory 將關閉並自動重新開啟，約需 10 秒。", updInstalling: "正在安裝，請稍候…", updPrevDone: "（預覽）到這裡 DeskMemory 就會關閉並重新打開。預覽不會真的安裝。", updFail: "更新失敗。請重試，或前往 GitHub 手動下載。", updRetry: "再試一次", pctUsed: "已用 {0}%", updOnSite: "在官網查看更新內容", updGetSite: "去官網下載", help: "幫助與意見回饋", helpOpen: "打開幫助中心", subscription: "訂閱",
+proOnly: "Pro 功能", upT: "這是 Pro 功能", upSub: "錄製、搜尋、時間線、截相簿和每日時間統計永久免費。Pro 額外提供 AI 功能：", upL1: "提問你看過的任何內容（每月約 900 次）", upL2: "每日小結和週報", upL3: "自動識別待辦，完成後自動勾選", upL4: "可選 Gemini 4 Carbon 或 Claude Sonnet 5.5", upGo: "升級到 Pro", upLater: "以後再說", daysLeft: "還剩 {0} 天", localSum: "今天你在電腦前 {0}。", localTop: "主要花在{0}。", localFiles: "打開了 {0} 個檔案，看了 {1} 個網站。", sumPro: "AI 寫的每日小結是 Pro 功能。", seePro: "看看 Pro", draftPro: "Pro 會根據你這一週的紀錄幫你寫好這份草稿。", loopsPro: "自動待辦是 Pro 功能，你仍可手動新增。", curPlan: "目前方案", trying: "體驗中 · 還剩 {0} 天", perMo: " / 月", frF1: "不限量錄製和搜尋", frF2: "時間軸和截圖庫", frF3: "每天的時間統計", frF4: "自己的待辦清單", frF5: "所有內容加密，只存在這台電腦上", prF1: "免費版的全部功能", arlNote: "{0} / 月，自動續費，可隨時在「訂閱 → 管理訂閱」中取消。取消後，Pro 可用至當前付費週期結束。", agreeNote: "升級即表示你同意", termsL: "使用條款", privacyL: "隱私權政策", renewOn: "{0} 自動續訂（{1}）。", endsOn: "已關閉自動續訂，會員有效期至 {0}。", welBanner: "新人體驗：還剩 {0} 天 · 已用 {1} / {2} 體驗點數。問 AI 和聊天可選 Sonnet 5.5，到期轉為免費版。", consent: "DeskMemory 將記錄你的螢幕，內容加密並僅儲存在本機。", agreeGo: "同意並繼續", upPrice: "Pro 每月 {0}。", comparePlans: "比較方案", ptsLeft: "剩 {0} 點", ptsLeftGift: "體驗點數剩 {0}", usNear: "本月點數已用 {0}% · {1} 恢復", usNearGift: "體驗點數已用 {0}% · 體驗 {1} 結束", usFull: "本月點數用完了 · {1} 恢復", usFullGift: "體驗點數用完了", outT: "點數已用完", outBack: "你的點數會在 {0} 恢復。", outGift: "1,000 體驗點數用完了。Pro 每月有 9,000 點。", outTips: "在此之前：搜尋不消耗點數；使用更便宜的模型（自動）可減少每次提問的點數。", outOk: "知道了", resetsOn: "{0} 恢復點數。", diaryLine: "今天 AI 幫你寫了：{0} / {1} 次", maxF1: "Pro 的全部功能", maxOnly: "Max 專屬", maxF2: "每月約 6,000 次提問（60,000 點）", maxF3: "每天 50 次 AI 日記", maxF4: "適合每天大量使用", upMax: "升級到 Max", toMax: "升級到 Max", arlMax: "{0} / 月，每月自動續訂，直到你取消。可以隨時在「訂閱 → 管理訂閱」裡取消。", credT: "加購點數", credNote: "一次性付款，不自動續費。方案點數用完後才會使用。", credForever: "加購點數可累積，永不清零", credBal: "加購點數剩 {0} · 永久有效", credNone: "加購點數需搭配 Pro 或 Max 使用。升級後即可使用 AI。", credSignIn: "登入後，可在方案點數用完時加購 AI 點數。", credPack: "{0} 點", ptsPlus: "{0} + 加購 {1}", upPill: "升級", outBuy: "急用？可以加購點數：", outMax: "Max 每月有 60,000 點。", updOne: "立即更新", updOnGh: "在 GitHub 上查看", updStarting: "正在更新…", updDl: "正在下載 v{0} · {1} / {2} MB · {3}%", updCheck2: "正在檢查下載的檔案是否完整、沒被改過…", updReady: "下載完成。DeskMemory 將關閉並自動重新開啟，約需 10 秒。", updInstalling: "正在安裝，請稍候…", updPrevDone: "（預覽）到這裡 DeskMemory 就會關閉並重新打開。預覽不會真的安裝。", updFail: "更新失敗。請重試，或前往 GitHub 手動下載。", updRetry: "再試一次", pctUsed: "已用 {0}%", updOnSite: "在官網查看更新內容", updGetSite: "去官網下載", help: "幫助與意見回饋", helpOpen: "打開幫助中心", subscription: "訂閱",
     subSignIn: "登入後查看你的方案。", subFree: "免費版：錄製、搜尋、時間軸、截圖庫和每天的時間統計，永遠免費。AI 功能屬於 Pro。", subTrial: "Pro 免費試用到 {0}。",
     subComped: "Pro（贈送）。", subRenews: "{0} 自動續訂。", subActive: "使用中。", upgrade: "升級到 Pro", manage: "管理訂閱",
-    buySignIn: "先登入，登入後直接進入付款。", buyOpened: "已在瀏覽器開啟付款頁面。", buySoon: "付款馬上開放，開放後會第一時間在應用程式裡通知你。", popTag: "最受歡迎", subTry: "新帳號免費試用 Pro 14 天，不用綁卡。", credPitch: "月中用完了？隨時加購，繼續提問。", packNeedT: "加購點數需搭配 Pro 或 Max", payLater: "付款功能即將開放。", faq: "常見問題", feedback: "提交意見回饋",
+    buySignIn: "先登入，登入後直接進入付款。", buyOpened: "已在瀏覽器開啟付款頁面。", buySoon: "付款馬上開放，開放後會第一時間在應用程式裡通知你。", popTag: "最受歡迎", subTry: "新人免費領 1,000 點，最長體驗 14 天，無需綁卡。", credPitch: "月中用完了？隨時加購，繼續提問。", packNeedT: "加購點數需搭配 Pro 或 Max", payLater: "付款功能即將開放。", faq: "常見問題", feedback: "提交意見回饋",
     fbNote: "告訴我們哪些地方好用、哪些需要改進。僅傳送你在此填寫的內容。", rate: "評分", topic: "關於",
     tBug: "功能異常", tIdea: "建議", tOther: "其他", fbText: "反饋內容", fbContact: "回覆你的電子郵件（可选）",
     send: "傳送", thanks: "感謝反饋，我們會認真閱讀每一條。", dontSend: "不傳送",
@@ -4098,6 +4105,32 @@ async function ask(q, fromQuick = false) {
 let todayDay = null;
 const tried = {};                       // days we already asked the AI for in this page visit
 const EARLY = 45 * 60;          // seconds at the PC today before "Today" opens on today
+const updateTimers = {};
+function markUpdate(kind, seconds) {
+  updateTimers[kind] = performance.now() + seconds * 1000;
+}
+function drawUpdateTimer(kind, button) {
+  if (!button || !updateTimers[kind]) return;
+  const label = button.textContent;
+  function tick() {
+    if (!button.isConnected) return;
+    const seconds = Math.ceil((updateTimers[kind] - performance.now()) / 1000);
+    button.disabled = seconds > 0;
+    button.textContent = seconds > 0 ? label + " (" + seconds + "s)" : label;
+    if (seconds > 0) setTimeout(tick, 1000);
+  }
+  tick();
+}
+function refreshPaused(result) {
+  if (result?.refresh_busy) {
+    toast(localPrice("Already updating…", "正在更新，请稍候", "正在更新，請稍候"));
+    return true;
+  }
+  if (!result?.retry_after) return false;
+  const n = result.retry_after;
+  toast(localPrice("Try again in " + n + "s. No extra run used.", n + " 秒后可再更新，本次未扣次数。", n + " 秒後可再更新，本次未扣次數。"));
+  return true;
+}
 async function showToday(d, again = false) {
   let r = await api(`/api/today${d ? "?d=" + d : ""}`);
   // just switched the PC on: today is still empty, so open on the last day you worked;
@@ -4112,7 +4145,9 @@ async function showToday(d, again = false) {
   if (auto) {
     tried[f.day] = true;
     const w = await api(`/api/today/summary?d=${f.day}`).catch(e => ({ error: e.message }));
+    if (w.summary || w.retry_after) markUpdate("day", w.retry_after || 60);
     if (todayDay !== f.day || page !== "today") return;          // the user moved on
+    if (refreshPaused(w)) { renderToday(r, false); return; }
     if (w.error) { report("today-summary", w.error); renderToday(r, false); toast(sceneText(33),33); return; }
     showToday(f.day);
   }
@@ -4211,6 +4246,7 @@ function renderToday(r, writing) {
   $("tPrev").onclick = () => prevDay && showToday(prevDay).catch(showErr);
   $("tNext").onclick = () => nextDay && showToday(nextDay).catch(showErr);
   $("tPick").onclick = () => pickDate($("tPick"), f.day, r.days, (d) => showToday(d).catch(showErr));
+  drawUpdateTimer("day", $("tAgain"));
   if ($("tAgain")) $("tAgain").onclick = () => { $("tAgain").disabled = true; showToday(f.day, true).catch(showErr); };
   if ($("tPro")) $("tPro").onclick = needPro;
   if ($("lPro")) $("lPro").onclick = needPro;
@@ -4226,7 +4262,7 @@ let giftMin = null, giftPoll = null;
 const GIFTSVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8M12 8v13M12 8c-1.5-3-5-4-5.5-2S9 8 12 8zM12 8c1.5-3 5-4 5.5-2S15 8 12 8z"/></svg>`;
 const giftAfter = () => (me && me.welcome && me.welcome.after_min) || 10;
 const giftDays = () => (me && me.welcome && me.welcome.days) || 14;
-const giftPts = () => (me && me.welcome && me.welcome.points) || 500;
+const giftPts = () => (me && me.welcome && me.welcome.points) || 1000;
 const giftPending = () => !!(me && me.signed_in && (!me.preview || me.preview === "gift") && me.welcome && me.welcome.pending);
 // 12-10: only on a new install where nobody has signed in yet (the server-side me.gift_fresh)
 const giftGuest = () => !!(me && !me.signed_in && !me.own_key && me.gift_fresh);
@@ -5288,10 +5324,12 @@ async function showTodos() {
   if (loopData.check_due && loopData.can_check && !checking) runCheck();
 }
 async function runCheck() {
+  if (checking) return;
   const seen = loopsApplied;
   checking = true; afterLoops();
   const r = await api("/api/loops/check", {}).catch(() => null);
   checking = false;
+  if (refreshPaused(r)) { afterLoops(); return; }
   if (!r || r.error) toast(sceneText(35),35);
   if (!loopsFresh(seen)) { afterLoops(); return; }
   if (r && r.open) loopData = r;
@@ -6134,7 +6172,9 @@ async function showWeek(d, rewrite = false) {
   if (auto) {
     triedWeek[w.monday] = true;
     const r = await api(`/api/week/report?d=${w.monday}`).catch(e => ({ error: e.message }));
+    if (r.report || r.retry_after) markUpdate("week", r.retry_after || 60);
     if (weekDay !== w.monday || page !== "week") return;
+    if (refreshPaused(r)) { renderWeek(w, false); return; }
     if (r.error) { report("week-report", r.error); renderWeek(w, false); toast(sceneText(34),34); return; }
     showWeek(w.monday);
   }
@@ -6211,6 +6251,7 @@ function renderWeek(w, writing) {
   $("wPrev").disabled = w.monday <= lo; $("wNext").disabled = w.monday >= hi;
   $("wPrev").onclick = () => showWeek(shift(-7)).catch(showErr);
   $("wNext").onclick = () => showWeek(shift(7)).catch(showErr);
+  drawUpdateTimer("week", $("wWrite"));
   if ($("wWrite")) $("wWrite").onclick = () => {
     if (rep && rep.edited && $("wWrite").dataset.sure !== "1") {     // ask once before throwing edits away
       $("wWrite").dataset.sure = "1"; $("wWrite").textContent = t("replaceEdits"); return;
@@ -6607,9 +6648,24 @@ async function startBuy(kind) {
 }
 // 12-11: after opening a payment page, look for the change every few seconds (and as soon as the
 // window comes back), so the page updates by itself once Stripe has told the server
+function showPurchase(m, previous, pack = false) {
+  const box = document.createElement("div");
+  box.className = "say paidNotice";
+  box.setAttribute("role", "status");
+  const title = pack ? t("payPoints") : t("payDone", m.plan === "max" ? "Max" : "Pro");
+  const detail = pack ? "+" + (m.credits - previous.credits).toLocaleString() + localPrice(" points", " 点", " 點")
+    : upgradeMessage(m).slice(title.length).replace(/^ · /, "");
+  box.innerHTML = faceBrain("happy") + "<div><b>" + esc(title) + "</b><small>" + esc(detail) + "</small></div>";
+  document.body.appendChild(box);
+  setTimeout(() => box.remove(), 5500);
+  if (still()) return;
+  box.querySelector("svg").animate([{transform:"translateY(0)"},{transform:"translateY(-9px)"},{transform:"translateY(0)"}],
+    {duration:440, easing:"steps(8)", iterations:2});
+  welcomeConfetti(box, box.offsetWidth/2, box.offsetHeight);
+}
 let payWait = null;
 function payWaitStart(kind) {
-  const was = { cycle: me?.billing_cycle, plan: me && me.plan, why: me && me.why, credits: (me && me.credits) || 0, cancels: !!(me && me.cancels) };
+  const was = { user: me?.user, cycle: me?.billing_cycle, plan: me && me.plan, why: me && me.why, credits: (me && me.credits) || 0, cancels: !!(me && me.cancels) };
   clearInterval(payWait && payWait.timer);
   payWait = { kind, at: Date.now(), was, timer: setInterval(payCheck, 5000) };
   if (page === "set:sub") showSubscription();
@@ -6618,19 +6674,22 @@ function payWaitStop() { if (payWait) clearInterval(payWait.timer); payWait = nu
 async function payCheck() {
   if (!payWait) return;
   if (Date.now() - payWait.at > 20 * 60e3) return payWaitStop();          // gave up after 20 minutes
+  const pending = payWait;
   const m = await api("/api/me?fresh=1").catch(() => null);
-  if (!m || !payWait) return;
+  if (!m || pending !== payWait || (pending.was.user && pending.was.user !== m.user)) return;
   const w = payWait.was, k = payWait.kind;
   if (k === "portal") {                       // 12-11: back from the portal: plan switched or renewal on/off
     if (m.plan === w.plan && m.billing_cycle === w.cycle && !!m.cancels === w.cancels) return;
     me = m; payWaitStop(); renderAccount(); fillModels();
-    return toast(m.plan !== w.plan && ["pro", "max"].includes(m.plan) ? t("payDone", m.plan === "max" ? "Max" : "Pro") : t("subUpdated"));
+    if (m.why === "paid" && (m.plan === "max" && w.plan !== "max" || m.plan === "pro" && !["pro","max"].includes(w.plan)))
+      return showPurchase(m, w);
+    return toast(t("subUpdated"));
   }
   const done = k.startsWith("pack:") ? (m.credits || 0) > w.credits
     : ["pro", "max"].includes(m.plan) && m.why === "paid" && (m.plan !== w.plan || w.why !== "paid");
   if (!done) return;
   me = m; payWaitStop(); renderAccount(); fillModels();
-  toast(k.startsWith("pack:") ? t("payPoints") : t("payDone", m.plan === "max" ? "Max" : "Pro"));
+  showPurchase(m, w, k.startsWith("pack:"));
 }
 window.addEventListener("focus", () => { if (payWait) payCheck(); });
 function resumeBuy() {
@@ -6668,7 +6727,7 @@ function loadBilling() {                 // prices + links, once per run (the se
 // ---- account: avatar, menu, sign-in, settings -----------------------------------------------
 let me = null, settings = { lang: "en", diary_model: "" };
 // "gemini-3.8-flash" -> "3.8-flash"; 12-12: "claude-sonnet-5-5" -> "Claude Sonnet 5.5"
-// 12-12: one style for every model: "Claude Sonnet 5.5", "Gemini 3.5 Flash-Lite", "Gemini 4 Argon"
+// 12-12: one style for every model: "Claude Sonnet 5.5", "Gemini 3.5 Flash-Lite", "Gemini 4 Carbon"
 const short = (id) => { id = String(id || "");
   const cap = (w) => w ? w[0].toUpperCase() + w.slice(1) : w;
   const c = id.match(/^claude-([a-z]+)-(\d+)(?:-(\d+))?$/);
@@ -6897,7 +6956,6 @@ const modelLevels = new Map([
   ["gemini-3.5-flash-lite", "taskEasy"],
   ["gemini-3.8-flash", "taskMedium"],
   ["claude-sonnet-5-5", "taskMedium"],
-  ["gemini-4-argon", "taskComplex"],
   ["gemini-4-carbon", "taskComplex"],
   ["claude-opus-5-5", "taskComplex"]
 ]);
@@ -6912,7 +6970,7 @@ function diaryChoices(models, chosen, canChoose) {
   return groups.map(({level, items}) => `<div class="dmGroup" role="group" aria-label="${t(level)}">
     <div class="dmTitle ${level}"><i aria-hidden="true"></i>${t(level)}</div>
     <div class="dmOptions">${items.map(m => `<label class="dmChoice">
-      <input type="radio" name="dm" value="${esc(m.id)}" ${!canChoose || m.locked ? "disabled" : ""}
+      <input type="radio" name="dm" value="${m.id === "auto" ? "" : esc(m.id)}" ${!canChoose || m.locked ? "disabled" : ""}
         ${chosen === m ? "checked" : ""}>${esc(modelName(m.id))}${m.needs === "max" ? MAX : ""}</label>`).join("")}</div>
   </div>`).join("");
 }
@@ -6930,9 +6988,25 @@ function paintModel() {
   const tip = modelLabel(mod);
   for (const b of [$("modelBtn"), $("cModelBtn")]) if (b) b.title = tip;
 }
+const askPref = () => me?.preview ? "previewModel" : me?.own_key ? "keyModel" : "askModel";
+function askModels() {
+  const models = me?.models || [];
+  if (!models.length) return [{id: "auto"}];
+  if (!me.own_key && me.auto_model && models.some(m => m.id === me.auto_model && !m.locked)
+      && !models.some(m => m.id === "auto")) return [{id: "auto"}, ...models];
+  return models;
+}
+function upgradeMessage(m) {
+  const done = t("payDone", m.plan === "max" ? "Max" : "Pro");
+  const id = $("model").value;
+  if (!m.auto_model || !id || m.own_key) return done;
+  return done + " · " + (id === "auto"
+    ? localPrice("Auto usually uses ", "自动模式优先使用 ", "自動模式優先使用 ") + modelName(m.auto_model)
+    : localPrice("Kept ", "保留手选的 ", "保留手選的 ") + modelName(id));
+}
 function fillModels() {
-  const sel = $("model"), keep = sel.value;
-  const list = (me && me.models) || [{ id: "auto" }];
+  const sel = $("model"), keep = pref(askPref(), "auto");
+  const list = askModels();
   sel.innerHTML = list.map(m => `<option value="${esc(m.id)}" ${m.locked ? "disabled" : ""}>${esc(modelLabel(m))}</option>`).join("");
   sel.value = list.some(m => m.id === keep && !m.locked) ? keep : (list.find(m => !m.locked) || list[0])?.id || "";
   paintModel();
@@ -6941,14 +7015,18 @@ function fillModels() {
 function modelMenu(btn) {
   if (sortShut.btn === btn.id && performance.now() - sortShut.at < 350) return;
   closeCtx();
-  const list = (me && me.models) || [{ id: "auto" }];
+  const list = askModels();
   const cur = $("model").value || "auto";
   const m = document.createElement("div");
   m.id = "ctxBox"; m.className = "modelm"; m.setAttribute("role", "menu"); m.dataset.for = btn.id;
   m.innerHTML = `<div class="sortmt">${t("model")}</div>` + list.map(mod => {
-    const on = mod.id === cur, label = modelName(mod.id), hint = modelHint(mod.id);
+    const on = mod.id === cur, label = modelName(mod.id);
+    const trial = me?.plan === "welcome" && mod.id === "claude-sonnet-5-5" && !mod.locked;
+    const tag = trial ? localPrice("Trial", "新人体验", "新人體驗")
+      : mod.id === me?.auto_model && !mod.locked ? localPrice("Recommended", "推荐", "推薦") : "";
+    const hint = trial ? localPrice("Uses more trial points", "消耗更多体验点数", "消耗更多體驗點數") : modelHint(mod.id);
     return `<button role="menuitemradio" aria-checked="${on}" data-id="${esc(mod.id)}" class="${on ? "on" : ""}${mod.locked ? " off" : ""}">
-      <span class="cxi">${on ? TICKSVG : ""}</span><span class="cxl">${esc(label)}${mod.locked ? (mod.needs === "max" ? MAX : PRO) : ""}${hint ? `<small>${esc(hint)}</small>` : ""}</span></button>`;
+      <span class="cxi">${on ? TICKSVG : ""}</span><span class="cxl">${esc(label)}${tag ? `<span class="ptag">${tag}</span>` : ""}${mod.locked ? (mod.needs === "max" ? MAX : PRO) : ""}${hint ? `<small>${esc(hint)}</small>` : ""}</span></button>`;
   }).join("");
   document.body.appendChild(m); ctxOpen = m; btn.classList.add("open"); btn.setAttribute("aria-expanded", "true");
   const z = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
@@ -6969,7 +7047,7 @@ function modelMenu(btn) {
     closeCtx(); sortShut = { btn: null, at: 0 };
     if (mod && mod.locked) { if (mod.needs === "max" && !freePlan()) openSettings("sub"); else needPro(); return; }   // 12-12: Opus needs Max
     if (id === cur) return;
-    $("model").value = id; paintModel();
+    $("model").value = id; setPref(askPref(), id); paintModel();
   };
 }
 $("model").addEventListener("change", paintModel);
@@ -6999,6 +7077,7 @@ function showSettings(msg) {
   const langs = [["en", "English"], ["zh-Hans", "简体中文"], ["zh-Hant", "繁體中文"]];
   const models = me?.own_key ? [] : (me?.models || []).filter(m => m.id !== "auto");
   const canChoose = ["pro", "max"].includes(me?.plan);
+  if (canChoose && models.length && me.auto_model) models.unshift({id: "auto"});
   const chosen = (canChoose && models.find(m => m.id === settings.diary_model && !m.locked))
     || models.find(m => !m.locked) || models[0];
   mainFor("set:general").innerHTML = `<div class="head"><h1>${t("general")}</h1></div>
@@ -7424,7 +7503,11 @@ async function loadSystem(sys) {
     <label class="opt"><input type="checkbox" id="sSafe" ${sys.safe_mode ? "checked" : ""}>${t("safeT")}</label><div class="small good">✓ ${t("safeGood")}</div><div class="small bad">✗ ${t("safeBad")}</div>
     <label class="opt"><input type="checkbox" id="sAuto" ${sys.autostart ? "checked" : ""}>${t("autoT")}</label>
     <div class="row" style="margin-top:10px"><button class="btn" id="sWel">${t("replayWel")}</button></div>`;
-  const set = async (body) => loadSystem(await api("/api/system", body));
+  const set = async (body) => {
+    const updated = await api("/api/system", body);
+    loadSystem(updated);
+    if (body.autostart && !updated.autostart) toast(t("bootBlocked"));
+  };
   if ($("sPause")) $("sPause").onclick = async () => { if (rec.paused || await askPause()) set({ paused: !rec.paused }); };
   $("sSafe").onchange = () => {
     const on = $("sSafe").checked;
@@ -7802,6 +7885,27 @@ function cycleSelector() {
   return `<div style="display:flex;gap:6px;margin-bottom:14px" role="group" aria-label="${t('subscription')}">${[false,true].map(a =>
     `<button class="btn sm${a===annualPlans?' dark':''}" data-cycle="${a?'year':'month'}" aria-pressed="${a===annualPlans}" ${payWait?'disabled':''}>${cycleText(a)}</button>`).join('')}</div>`;
 }
+function planBenefits(max) {
+  const items = max ? [
+    localPrice("Everything in Pro", "Pro 全部功能", "Pro 全部功能"),
+    localPrice("60,000 points each month, over 6× Pro", "每月 60,000 点，超过 Pro 的 6 倍", "每月 60,000 點，超過 Pro 的 6 倍"),
+    localPrice("50 AI updates daily, separate from your points", "每天 50 次 AI 整理，不占提问点数", "每天 50 次 AI 整理，不占提問點數"),
+    localPrice("Exclusive access to Claude Opus 5.5 for in-depth analysis", "独享 Claude Opus 5.5，手选进行深度分析", "獨享 Claude Opus 5.5，手選進行深度分析"),
+    localPrice("Auto favors Gemini 4 Carbon for everyday questions and complex comparisons", "智能提问优先使用 Gemini 4 Carbon，适合跨资料分析", "智慧提問優先使用 Gemini 4 Carbon，適合跨資料分析"),
+    localPrice("Auto uses Gemini 3.8 Flash for both daily recaps and weekly reports", "自动模式下，每日小结也和周报一样使用 Gemini 3.8 Flash", "自動模式下，每日小結也和週報一樣使用 Gemini 3.8 Flash"),
+    localPrice("Choose Opus for your daily and weekly writing too", "也可让 Opus 撰写每日小结和周报", "也可讓 Opus 撰寫每日小結和週報"),
+  ] : [
+    localPrice("Everything in Free", "免费版全部功能", "免費版全部功能"),
+    localPrice("9,000 points each month for Ask and Chat", "每月 9,000 点，问 AI 和聊天共享", "每月 9,000 點，問 AI 和聊天共用"),
+    localPrice("30 AI updates daily, separate from your points", "每天 30 次 AI 整理，不占提问点数", "每天 30 次 AI 整理，不占提問點數"),
+    localPrice("Find a detail or compare several files in one chat", "从查找一条记录到对比多份资料", "從查找一筆記錄到比較多份資料"),
+    localPrice("Auto picks a model for each question, or choose Sonnet 5.5 or Gemini 4 Carbon", "按问题智能选模型，也可手选 Sonnet 5.5 或 Gemini 4 Carbon", "依問題智慧選模型，也可手選 Sonnet 5.5 或 Gemini 4 Carbon"),
+    localPrice("Daily recaps and weekly drafts with a separate model picker", "自动生成每日小结和周报，可单独选择整理模型", "自動產生每日小結和週報，可單獨選擇整理模型"),
+    localPrice("Weekly reports use Gemini 3.8 Flash in Auto", "自动模式用 Gemini 3.8 Flash 写周报", "自動模式用 Gemini 3.8 Flash 寫週報"),
+    localPrice("Spot to-dos and check off completed work", "自动提取待办，跟进完成情况", "自動擷取待辦，追蹤完成情況"),
+  ];
+  return items.map((item, index) => `<li>${index === 1 || index === 2 ? "<b>" + esc(item) + "</b>" : esc(item)}</li>`).join("");
+}
 function planCards() {
   const intro = !annualPlans && introAvailable();
   const proDisplay = annualPlans ? "$14.99" : intro ? "$8.99" : PRICE();
@@ -7820,13 +7924,13 @@ function planCards() {
   return `${cycleSelector()}<div class="plans">
     <div class="plan${cur === "free" ? " cur" : ""}"><div class="ph">${FREE}${curTag("free")}</div>
       <div class="pprice">$0</div><ul class="ticks">${["frF1", "frF2", "frF3", "frF4", "frF5"].map(li).join("")}</ul></div>
-    <div class="plan pro${cur === "pro" ? " cur" : ""}"><div class="ph">${PRO}${curTag("pro")}${cur === "welcome" ? `<span class="curtag">${t("trying", daysLeft())}</span>` : ""}${cur === "pro" || cur === "max" ? "" : `<span class="poptag">✦ ${t("popTag")}</span>`}</div>
+    <div class="plan pro${cur === "pro" ? " cur" : ""}"><div class="ph">${PRO}${curTag("pro")}${cur === "pro" || cur === "max" ? "" : `<span class="poptag">✦ ${t("popTag")}</span>`}</div>
       <div class="pprice">${esc(proDisplay)}<span>${intro ? localPrice(" first month"," 首月") : caption}</span></div>
-      <ul class="ticks">${["prF1", "upL1", "upL2", "upL3", "upL4"].map(li).join("")}<li>Claude Haiku 5.5</li><li>Claude Sonnet 5.5</li></ul>
+      <ul class="ticks">${planBenefits(false)}</ul>
       ${["pro", "max"].includes(cur) ? "" : buy("subGo", t("upgrade"), annualPlans ? yearNote("pro") : intro ? introNote() : t("arlNote", esc(PRICE())))}</div>
     <div class="plan max${cur === "max" ? " cur" : ""}"><div class="ph">${MAX}${curTag("max")}</div>
       <div class="pprice">${esc(maxPrice)}<span>${caption}</span></div>
-      <ul class="ticks">${["maxF1", "maxF2", "maxF3", "maxF4"].map(li).join("")}<li>Claude Opus 5.5 · ${t("maxOnly")}</li></ul>
+      <ul class="ticks">${planBenefits(true)}</ul>
       ${cur === "max" ? "" : cur === "pro" ? (comped ? "" : `<button class="btn dark wide" id="subMaxPortal">${t("toMax")}</button>
         <div class="arl">${annualPlans ? yearNote("max") : t("arlMax", esc(maxPrice))}</div>`) : buy("subMax", t("upMax"), annualPlans ? yearNote("max") : t("arlMax", esc(maxPrice)))}</div>
     </div>`;
@@ -7843,7 +7947,7 @@ function creditsCard() {
     <div class="arl">${t("credNote")}</div></div>`;
 }
 function subscriptionHtml() {
-  if (!me || !me.signed_in) return `<div class="meta">${t("subSignIn")}</div><div class="subtry">${PRO}<span>${t("subTry")}</span></div>
+  if (!me || !me.signed_in) return `<div class="meta">${t("subSignIn")}</div><div class="subtry"><span>${t("subTry")}</span></div>
     <div class="row" style="margin-top:12px"><button class="btn dark" id="subIn">${t("signIn")}</button></div>`;
   const used = me.points_used || 0, lim = me.points_limit || 1;
   const until = me.plan_until ? fmt(me.plan_until).slice(0, 10) : "";
@@ -7894,7 +7998,7 @@ function showSubscription() {
   const wel = me && me.plan === "welcome";
   const render = () => {
     mainFor("set:sub").innerHTML = `<div class="head"><h1>${t("subscription")}</h1></div>
-      ${wel ? `<div class="card welbar">${PRO}<span>${t("welBanner", daysLeft(), (me.points_used || 0).toLocaleString(), (me.points_limit || 0).toLocaleString())}</span></div>` : ""}
+      ${wel ? `<div class="card welbar"><span>${t("welBanner", daysLeft(), (me.points_used || 0).toLocaleString(), (me.points_limit || 0).toLocaleString())}</span></div>` : ""}
       ${planCards()}
       ${promoHtml()}
       <div class="cols" style="margin-top:18px"><section class="col-main"><div class="card" id="sub"><h2>${t("yourPlan")}</h2>${subscriptionHtml()}</div></section>
@@ -8301,7 +8405,12 @@ async function bootAsk() {
 async function checkStartupReminder() {
   const [sys, f, mute] = await Promise.all([api("/api/system"),
     api("/api/flag?name=boot_ask"),api("/api/flag?name=mute_boot")]);
-  if (!sys?.can_autostart || sys.autostart || !f || !mute || mute.value === "1" || muted.boot) return;
+  if (!sys?.can_autostart || !f || !mute || mute.value === "1" || muted.boot) return;
+  if (sys.autostart) {
+    if ($("bootYes") && $("modal").classList.contains("on")) $("modal").classList.remove("on");
+    if (f.value && !["off","told"].includes(f.value)) await api("/api/flag",{name:"boot_ask",value:""});
+    return;
+  }
   const now = Math.floor(Date.now()/1000), plan = bootSchedule(f.value, now);
   if (!plan) return;
   const save = value => api("/api/flag", {name:"boot_ask",value});

@@ -195,3 +195,24 @@ def test_login_start_is_quiet(monkeypatch):
     except SystemExit:
         pass
     assert seen == [["tray", "--login"]]
+
+
+def test_first_launch_respects_existing_startup_choice(tmp_path, monkeypatch):
+    from deskmemory import tray, packaged
+    from types import SimpleNamespace
+    monkeypatch.setattr(tray, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(packaged, "is_packaged", lambda: False)
+    monkeypatch.setattr(tray, "_startup_blocked", lambda name: False)
+    on = []
+    monkeypatch.setattr(tray, "autostart_enabled", lambda: bool(on))
+    monkeypatch.setattr(tray, "set_autostart", on.append)
+    assert tray.autostart_by_default(tmp_path)
+    on.clear()
+    assert not tray.autostart_by_default(tmp_path)
+    old = tmp_path / "existing"
+    old.mkdir()
+    (old / "screenmemory.db").touch()
+    assert not tray.autostart_by_default(old)
+    monkeypatch.setattr(tray, "_startup_blocked", lambda name: True)
+    assert not tray.autostart_by_default(tmp_path / "blocked")
+    assert not on

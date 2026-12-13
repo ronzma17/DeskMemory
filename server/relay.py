@@ -27,6 +27,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import math
+import re
 import hmac
 import json
 import os
@@ -61,7 +62,7 @@ def env(name: str, default: str = "") -> str:
 # 12-08 pricing (guide 7.49, 7.50):
 #   free     no AI at all: recording, search, timeline, gallery and the local day summary
 #            cost us nothing, so a free account can never lose money.
-#   welcome  a NEW account, its first 14 days: 500 points on the default model, plus the AI diary
+#   welcome  a NEW account, its first 14 days: 1000 points shared across welcome models, plus the AI diary
 #            (summary / weekly report / to-do checks, at most RELAY_DIARY_DAILY a day).
 #            Used up or 14 days over: a free account. (Replaces the uncapped 3-day Pro trial.)
 #   pro      $16.99 a month (12-08, was $8.99): 9,000 points ($9 of AI at most) + 30 AI diary
@@ -70,12 +71,15 @@ def env(name: str, default: str = "") -> str:
 LONG_BODY = 2_000_000  # allow large Haiku inputs to reach the token check
 HAIKU = "claude-haiku-5-5"
 FLASH_LITE = "gemini-3.5-flash-lite"
-PRO_MODELS = [HAIKU, FLASH_LITE, "gemini-3.8-flash", "claude-sonnet-5-5",
-              "gemini-4-argon", "gemini-4-carbon"]
+SONNET = "claude-sonnet-5-5"
+FLASH = "gemini-3.8-flash"
+CARBON = "gemini-4-carbon"
+WELCOME_MODELS = [HAIKU, FLASH_LITE, SONNET]
+PRO_MODELS = [HAIKU, FLASH_LITE, FLASH, SONNET, CARBON]
 MAX_MODELS = PRO_MODELS + ["claude-opus-5-5"]                  # 12-12: Opus only on Max
 DEFAULT_PLANS = {
     "free": {"points": 0, "per": "month", "models": []},
-    "welcome": {"points": 500, "per": "gift", "models": [HAIKU, FLASH_LITE], "diary": 8},
+    "welcome": {"points": 1000, "per": "gift", "models": WELCOME_MODELS, "diary": 8},
     "pro": {"points": 9000, "per": "month", "models": PRO_MODELS, "diary": 30},
     # 12-08: Max, $100 a month: 60,000 points ($60) + 50 diary runs a day (~$7.50). After
     # Stripe (~$3.90) about $96 is left: a user who uses every last point still leaves ~$28.
@@ -95,7 +99,6 @@ PLAN_CENTS = {1699: "pro", 10000: "max", **YEAR_CENTS}
 DEFAULT_PRICES = {
     FLASH_LITE: [0.30, 2.50, 0.03],
     "gemini-3.8-flash": [1.50, 7.50, 0.15],
-    "gemini-4-argon": [4.00, 20.00, 0.20],
     "gemini-4-carbon": [4.00, 20.00, 0.20],
     # 12-12, Anthropic's list prices (platform.claude.com/docs/en/about-claude/pricing).
     # Cache writes cost 1.25x input (added in request_cost). Haiku 5.5 costs 5x for a
@@ -149,7 +152,13 @@ def diary_daily() -> int:
 
 
 def plans() -> dict:
-    return json.loads(env("RELAY_PLANS")) if env("RELAY_PLANS") else DEFAULT_PLANS
+    if not env("RELAY_PLANS"):
+        return DEFAULT_PLANS
+    configured = json.loads(env("RELAY_PLANS"))
+    for plan in configured.values():
+        plan["models"] = list(dict.fromkeys(CARBON if m == "gemini-4-argon" else m
+                                            for m in plan.get("models", [])))
+    return configured
 
 
 def prices() -> dict:
@@ -206,7 +215,44 @@ def selectable(plan: dict) -> list[str]:
     models = sorted_models(plan["models"])
     if plan["name"] != "max":
         models = [m for m in models if m != "claude-opus-5-5"]
+    if plan["name"] == "welcome":
+        return [m for m in models if m in WELCOME_MODELS] or models[:1]
     return models if plan["name"] in PAID else models[:1]
+
+
+def auto_model(plan, body, choices):
+    """Choose once from the user's question. The client pins later tool rounds."""
+    name = plan["name"]
+    default = {"pro": FLASH, "max": CARBON}.get(name, HAIKU)
+    target = default
+    if name not in PAID:
+        target = HAIKU
+    elif body.get("purpose") == "diary":
+        task = body.get("diary_task")
+        target = FLASH if task == "week" else HAIKU
+        if task == "day":
+            target = FLASH if name == "max" else FLASH_LITE
+    else:
+        contents = body.get("contents")
+        for msg in reversed(contents if isinstance(contents, list) else []):
+            if not isinstance(msg, dict) or msg.get("role") != "user":
+                continue
+            parts = msg.get("parts")
+            question = " ".join(p["text"] for p in parts if isinstance(p, dict)
+                                and isinstance(p.get("text"), str)) if isinstance(parts, list) else ""
+            q = question.split("[Attached file:", 1)[0].strip().lower()
+            if not q:
+                continue
+            if re.search(r"分析|对比|對比|比较|比較|撰写|撰寫|写.{0,6}报告|寫.{0,6}報告|"
+                         r"\b(compare|contrast|analy[sz]e|analysis|write|draft)\b", q):
+                target = CARBON
+            elif re.search(r"总结|總結|小结|小結|概括|摘要|summar|recap", q):
+                target = FLASH
+            elif re.search(r"查找|查询|查詢|找|搜|哪里|哪裡|在哪|\b(find|search|where|look up)\b", q):
+                target = FLASH_LITE if re.search(r"所有|全部|批量|\b(all|emails|messages)\b", q) else HAIKU
+            break
+    manual = manual_models()
+    return next((m for m in [target, default, *choices] if m in choices and m not in manual), "")
 
 
 def route_input(model: str, body: dict, plan: dict) -> str:
@@ -277,7 +323,7 @@ def plan_of(user: str, acct: dict | None, now: float | None = None) -> dict:
         name, why = "pro", "comped"
     elif acct and acct.get("until", 0) > now:
         name, why, until = acct.get("plan", "pro"), acct.get("why", "paid"), acct["until"]
-    if name == "welcome":                 # the 500 used up early: a free account from then on
+    if name == "welcome":                 # the 1000 used up early: a free account from then on
         w = plans().get("welcome")
         if not w or get_usage().used(user, period_key("gift")) >= w["points"]:
             name, why, until = "free", "free", None
@@ -346,6 +392,26 @@ def check_token(token: str) -> str:
 
 
 # ---- daily usage (counts only, never content) --------------------------------------------------
+DIARY_COOLDOWN = 60
+
+
+def diary_slot(body):
+    task = body.get("diary_task")
+    slot = task if task in ("day", "week", "todo") else "legacy"
+    # One separate slot for the existing JSON repair turn. Never accept arbitrary keys.
+    contents = body.get("contents")
+    if (isinstance(contents, list) and len(contents) == 3 and isinstance(contents[1], dict)
+            and contents[1].get("role") == "model"):
+        slot += "-repair"
+    return "refresh-" + slot
+
+
+def check_refresh(last, now):
+    remaining = last + DIARY_COOLDOWN - now
+    if last and remaining > 0:
+        raise HTTPException(409, "diary refresh cooldown", headers={"Retry-After": str(remaining)})
+
+
 class Usage:
     def __init__(self, path: str):
         self.lock = threading.Lock()
@@ -406,6 +472,18 @@ class Usage:
                             " DO UPDATE SET n = n + ?", (user, period, cost, cost))
             self.db.commit()
             return n + cost
+
+    def take_diary(self, user, limit, period, slot):
+        # Acquire SQLite's write lock before reading either counter, even across processes.
+        with self.lock, self.db:
+            self.db.execute("INSERT OR IGNORE INTO usage VALUES (?, ?, 0)", (user, slot))
+            now = int(time.time())
+            check_refresh(self.used(user, slot), now)
+            if self.used(user, period) >= limit:
+                raise HTTPException(429, _over(limit, period))
+            self.db.execute("UPDATE usage SET n=? WHERE user=? AND day=?", (now, user, slot))
+            self.db.execute("INSERT INTO usage VALUES (?, ?, 1) ON CONFLICT(user, day)"
+                            " DO UPDATE SET n=n+1", (user, period))
 
     def add_report(self, kind: str, user: str, data: dict) -> None:
         with self.lock:
@@ -539,6 +617,22 @@ class FirestoreUsage:
             tx.set(ref, {"n": n + cost, "user": user, "day": period})
             return n + cost
         return bump(self.db.transaction())
+
+    def take_diary(self, user, limit, period, slot):
+        from google.cloud import firestore
+        counter, timer = self._ref(user, period), self._ref(user, slot)
+
+        @firestore.transactional
+        def claim(tx):
+            last = (timer.get(transaction=tx).to_dict() or {}).get("n", 0)
+            now = int(time.time())
+            check_refresh(last, now)
+            used = (counter.get(transaction=tx).to_dict() or {}).get("n", 0)
+            if used >= limit:
+                raise HTTPException(429, _over(limit, period))
+            tx.set(timer, {"n": now, "user": user, "day": slot})
+            tx.set(counter, {"n": used + 1, "user": user, "day": period})
+        claim(self.db.transaction())
 
     def charge(self, user: str, points: int, period: str) -> int:
         from google.cloud import firestore
@@ -1576,6 +1670,7 @@ def me(authorization: str | None = Header(None)):
     admins = [e.strip().lower() for e in env("RELAY_ADMINS").split(",") if e.strip()]
     acct = get_usage().get_account(user) or {}
     mem = acct.get("memory") or None
+    choices = selectable(plan)
     return {"user": user, **_status(user, plan),
             "intro_eligible": intro_eligible(acct), "billing_cycle": acct.get("billing_cycle", "month"),
             "memory": {**mem, "key": get_vault().get(user) is not None} if mem else
@@ -1583,7 +1678,8 @@ def me(authorization: str | None = Header(None)):
             "cancels": bool(acct.get("cancels")) and plan["name"] in PAID,   # renews off: paid plan to plan_until
             "dup_refund": acct.get("dup_refund") or 0,   # 12-11: a second payment was refunded (when)
             "admin": user.lower() in admins,      # sees problem reports in a window of their own
-            "models": selectable(plan),
+            "models": choices,
+            "auto_model": auto_model(plan, {}, choices),
             "ai": bool(plan["models"]),            # False: the free plan (no AI features)
             "point_usd": point_usd(),
             "all_models": {m: model_info(m) for m in allowed_models()},
@@ -1683,7 +1779,11 @@ async def step(request: Request, authorization: str | None = Header(None)):
         raise HTTPException(402, "No available model for this plan")
     model = body.get("model")
     if not model or model == "auto" or (diary and plan["name"] not in PAID):
-        model = choices[0]
+        model = auto_model(plan, body, choices)
+        if not model:
+            raise HTTPException(402, "Select a model manually")
+    elif model == "gemini-4-argon":
+        model = CARBON
     if model not in allowed_models():
         raise HTTPException(400, f"model not offered; use one of {allowed_models()}")
     if model not in choices:
@@ -1694,7 +1794,7 @@ async def step(request: Request, authorization: str | None = Header(None)):
     if len(raw) > MAX_BODY and model not in (HAIKU, FLASH_LITE):
         raise HTTPException(413, "request too large")
     if diary:
-        get_usage().take(user, diary_limit(plan), 1, "diary-" + period_key("day"))
+        get_usage().take_diary(user, diary_limit(plan), "diary-" + period_key("day"), diary_slot(body))
     # Only the fields Gemini needs pass through: nothing else can be smuggled upstream.
     upstream = {k: body[k] for k in ("systemInstruction", "contents", "tools", "generationConfig")
                 if k in body}
