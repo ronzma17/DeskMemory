@@ -523,7 +523,15 @@
   #npanel h3 { margin: 6px 8px 8px; font-size: 14px; }
   #npanel .ni { display: flex; gap: 10px; padding: 10px; border-radius: 8px; }
   #npanel .ni:hover { background: var(--bg); }
-  #npanel .ni .ic { font-size: 18px; line-height: 1.2; }
+  .notice-icon { display: inline-block; vertical-align: -5px; flex: none; }
+  @media (prefers-color-scheme: dark) {
+    .notice-icon { --notice-ink: #342547; filter: drop-shadow(0 0 1px #ede2ff96); }
+  }
+  .cbicon .notice-icon { width: 34px; height: 34px; vertical-align: top; }
+  #npanel .ni .ic { width: 20px; flex: none; line-height: 20px; }
+  #npanel .ni .notice-icon { display: block; }
+  .bell.hasnew::after, #npanel .ni.unread .tt::before { border-radius: 0; clip-path: polygon(20% 0,80% 0,80% 20%,100% 20%,100% 80%,80% 80%,80% 100%,20% 100%,20% 80%,0 80%,0 20%,20% 20%); }
+  #updToast button .notice-icon { width: 16px; height: 16px; vertical-align: middle; }
   #npanel .ni .tt { font-weight: 700; font-size: 14px; } #npanel .ni .bd { font-size: 13px; color: var(--muted); margin-top: 2px; line-height: 1.45; }
   #npanel .ni.unread .tt::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #E0533D; margin-right: 6px; vertical-align: 2px; }
   #npanel .ni button { margin-top: 6px; }
@@ -5993,9 +6001,78 @@ function planText(x) {
   return x.why === "comped" ? t("comped") : t("pro");
 }
 const GEAR = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>`;
+// 20px notice sprites. Integer fills and half-pixel stroke centers keep the
+// outlines a single pixel wide at normal zoom. Only the pictogram is decorative.
+const noticeIcon = (() => {
+  const ink = "var(--notice-ink, #412e4b)", white = "#fffdf6", pink = "#ff91ad", rose = "#ed587c",
+    mint = "#60dec0", gold = "#ffcb58", ice = "#a5deff", blue = "#608de0", violet = "#b49aff";
+  const path = (d, fill, border = false) =>
+    `<path d="${d}" fill="${fill}"${border ? ` stroke="${ink}" transform="translate(.5 .5)"` : ""}/>`;
+  const box = (x,y,w,h,fill) => path(`M${x} ${y}h${w}v${h}h-${w}Z`,fill);
+  const rim = (d,c) => path(d,c,true);
+  const tile = (x,y,w,h,c) => rim(`M${x+1} ${y}h${w-3}v1h1v${h-3}h-1v1h-${w-3}v-1h-1v-${h-3}h1Z`,c);
+  const star = (x,y,c) => box(x-2,y,5,1,c)+box(x,y-2,1,5,c)+box(x-1,y-1,3,3,c)+box(x,y,1,1,white);
+  const alert = (color) => tile(11,10,9,10,color)+box(15,12,1,4,ink)+box(15,17,1,1,ink);
+  const check = path("M5 10h2v2h2v-2h2V8h2V6h2v3h-2v2h-2v2H9v2H7v-2H5Z",ink);
+  const cloud = rim("M3 15v-1H2v-1H1V9h1V8h2V7h1V5h2V4h5v1h2v2h1v1h2v1h1v4h-1v1h-1v1Z",ice)
+    +path("M3 12h2v1h11v-1h2v2h-2v1H4v-1H3Z",blue)+path("M6 9V7h2V6h4v1H9v1H8v1Z",white);
+  const disk = rim("M2 16V9l2-5h11l2 5v7H2Z",violet)+tile(2,10,16,7,white)
+    +box(5,13,4,1,ink)+box(5,6,7,1,white)+box(5,7,2,1,white);
+  const monitor = tile(1,3,18,13,white)+box(3,5,14,8,ice)+box(8,16,4,1,ink)+box(6,17,8,1,ink);
+  const battery = (color,level) => tile(1,5,16,11,white)+box(17,8,2,5,ink)
+    +box(3,7,level,7,color)+box(3,7,level,1,white)+box(3,13,level,1,"#412e4b40");
+  const art = {
+    speaker: rim("M3 8h4V7h2V6h2V5h2V3h2v13h-2v-2h-2v-1H9v-1H7v-1H3Z",pink)
+      +rim("M4 11h3l2 6H6Z",violet)+tile(1,7,7,6,white)+box(13,4,1,11,rose)
+      +box(9,8,3,1,white)+box(17,9,3,1,ink)+box(17,6,2,1,ink)+box(17,12,2,1,ink),
+    signin: cloud+path("M6 12h2v-2h1V9h2v1h1v2h2v2h-3v4H9v-4H6Z",ink)+box(9,12,2,2,white),
+    boot: rim("M10 1h5v2h-1v2h-1v2h-1v1h4v2h-2v2h-2v2h-2v2H8v2H6v-3h1v-3h1v-1H4V9h1V7h1V5h2V3h2Z",gold)
+      +path("M7 9V7h1V5h2V3h2v1h-1v2H9v2H8v1Z",white)+star(16,15,pink),
+    whatsnew: rim("M8 3h1v3h1v2h2v1h3v2h-3v1h-2v2H9v3H8v-3H7v-2H5v-1H2V9h3V8h2V6h1Z",gold)
+      +box(8,8,1,4,white)+star(15,4,rose)+star(16,15,violet)+box(3,5,2,2,mint),
+    folder: rim("M1 5h1V4h6v1h2v1h7v10H1Z",gold)+rim("M1 9h7V8h10v7h-1v1H2v-1H1Z","#ffdf82")
+      +box(3,10,10,1,white)+box(2,14,15,2,"#ffa657")+box(4,6,3,1,white),
+    trial: rim("M4 2h11v3h-1v2h-2v2h-1v1h1v2h2v2h1v3H4v-3h1v-2h2v-2h1V9H7V7H5V5H4Z",white)
+      +box(4,2,12,2,violet)+box(4,16,12,2,violet)+box(3,2,14,1,ink)+box(3,17,14,1,ink)
+      +path("M7 6h6v1h-2v2H9V7H7ZM9 10h1v2H9ZM6 15v-1h2v-1h3v1h2v1Z",gold),
+    lowdisk: disk+alert(gold),
+    diskfull: disk+tile(10,10,10,10,rose)+box(12,14,6,2,white),
+    restored: rim("M5 4h2V3h6v1h2v2h2v2h1v5h-1v2h-2v2H7v-1H5v-2H3v-2h3v1h2v1h5v-1h1V8h-1V7H8v1h1v2H2V4h2v1h1Z",mint)
+      +path("M9 8h2v3h2v1H9Z",ink)+box(8,4,4,1,white),
+    drivelow: cloud+alert(gold),
+    drivefull: cloud+tile(10,10,10,10,rose)+box(12,14,6,2,white),
+    battery: battery(mint,10)+path("M10 6h2L9 10h3l-4 5 1-4H7Z",ink),
+    battery_low: battery(rose,3)+box(10,7,2,4,ink)+box(10,12,2,1,ink),
+    fullscreen: monitor+path("M4 6h4v1H5v2H4ZM16 12h-4v-1h3V9h1Z",ink)+box(8,8,4,2,white),
+    busy: [5,9,13].map(i => box(1,i,18,1,ink)+box(i,1,1,18,ink)).join("")
+      +tile(3,3,14,14,violet)+tile(6,6,8,8,white)+box(8,8,4,4,pink),
+    paused: tile(2,2,16,16,gold)+box(4,4,12,1,white)+box(6,6,3,8,ink)+box(11,6,3,8,ink),
+    slow: rim("M3 8h1V6h2V5h5v1h2v2h1v3h1V8h3v5h-3v1h-2v2h-2v-2H7v2H5v-2H3v-2H1v-1h2Z",mint)
+      +box(4,9,9,3,"#369883")+box(6,7,5,2,"#c2fa99")+box(16,10,1,1,ink)+box(2,4,3,1,blue),
+    upload_game: rim("M1 15V9h1V6h1V5h5v1h3V5h5v1h1v3h1v6h-3v-1h-2v-2H6v2H4v1Z",violet)
+      +box(4,9,5,1,ink)+box(6,7,1,5,ink)+box(12,9,2,2,white)+box(14,7,2,2,rose)+box(9,7,2,1,white),
+    upload_call: tile(1,5,13,11,mint)+rim("M13 9h1V8h2V7h2v7h-2v-1h-2v-1h-1Z",ice)
+      +box(3,7,5,1,white)+box(4,12,7,2,"#32b298")+box(10,7,2,2,rose),
+    tidyday: rim("M7 9l7-7h2v2l-7 7Z",gold)
+      +rim("M2 16v-2h1v-2h2v-2h2V8h3v2h2v3h-1v2H9v2H7v1H4v-2Z",gold)
+      +path("M6 10h3v1h2v2H9v-1H7v-1H6Z",rose)+box(5,14,1,3,"#dc773d")+star(15,14,mint)+star(4,5,violet),
+    pcfit: monitor+path("M6 8h2V7h4v1h2v3h-2v1H8v-1H6Z",ink)+box(7,8,6,3,pink)+box(8,9,1,1,ink)+box(11,9,1,1,ink),
+    network: rim("M2 7V5h3V4h3V3h4v1h3v1h3v2h-3V6h-3V5H8v1H5v1Z",ice)
+      +rim("M5 11V9h2V8h6v1h2v2h-2v-1H7v1Z",mint)+tile(8,13,5,5,blue),
+    weekly: tile(2,2,16,16,white)+box(4,4,6,1,ink)+box(5,11,2,4,mint)+box(9,8,2,7,blue)+box(13,6,2,9,pink)+box(4,15,12,1,ink),
+    update: rim("M9 1h1v2h2v2h2v2h2v2h-4v4H7V9H3V7h2V5h2V3h2Z",mint)+box(9,5,1,6,white)
+      +rim("M2 13h2v2h11v-2h2v4H2Z",violet),
+    warning: rim("M9 2h1v2h2v3h2v3h2v3h2v3H1v-3h2v-3h2V7h2V4h2Z",gold)+box(9,7,2,5,ink)+box(9,13,2,2,ink),
+    lock: tile(5,2,10,11,ice)+box(7,4,6,6,white)+tile(3,8,14,10,gold)+box(9,11,2,4,ink)+box(8,11,4,2,ink),
+    check: tile(2,2,16,16,mint)+check,
+    close: [4,6,8,10,12,14].map(i => box(i,i,2,2,"currentColor")+box(18-i,i,2,2,"currentColor")).join("")
+  };
+  return key => `<svg class="notice-icon" width="20" height="20" viewBox="0 0 20 20" shape-rendering="crispEdges" aria-hidden="true">${Object.hasOwn(art,key) ? art[key] : art.speaker}</svg>`;
+})();
+
 function renderAccount() {
   const box = $("acct");
-  const bell = `<button class="gear bell" id="bellBtn" title="${t("ntT")}" aria-label="${t("ntT")}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 10.5v3a1 1 0 0 0 1 1h3.5L19 20V4L7.5 9.5H4a1 1 0 0 0-1 1z"/><path d="M7.5 14.5 9 20h3l-1.2-4.4"/></svg></button>`;
+  const bell = `<button class="gear bell" id="bellBtn" title="${t("ntT")}" aria-label="${t("ntT")}">${noticeIcon("speaker")}</button>`;
   const gear = bell + `<button type="button" class="btn" id="miniBtn" title="${t("qsTitle")}">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="3"/><rect x="11" y="11" width="8" height="6" rx="1" fill="currentColor" stroke="none"/></svg>
     <span>${t("qsMini")}</span></button><button class="gear" id="gearBtn" title="${t("settings")}" aria-label="${t("settings")}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>`;
@@ -7175,7 +7252,7 @@ let justWelcomed = false;
 function showWhatsNew(log) {
   const e = log.entries.find(x => x.version === log.version) || log.entries[0]; if (!e) return;
   promptNotice("whatsnew", [log.version]);
-  $("modalBody").innerHTML = `<div class="wnT">✨ ${t("updPopT", esc(log.version))}</div><div class="meta">${esc(e.date)}</div>
+  $("modalBody").innerHTML = `<div class="wnT">${noticeIcon("whatsnew")} ${t("updPopT", esc(log.version))}</div><div class="meta">${esc(e.date)}</div>
     <ul class="vlist">${updItems(e).map(x => `<li>${esc(x)}</li>`).join("")}</ul>
     <div class="row" style="justify-content:flex-end;gap:8px;margin-top:14px"><button class="btn" id="wnMore">${t("updPopMore")}</button><button class="btn dark" id="wnOk">${t("updPopOk")}</button></div>`;
   $("modal").classList.add("on");
@@ -7226,7 +7303,7 @@ function updToast(v) {
   if (sessionToast === v) return; sessionToast = v;
   const el = document.createElement("div"); el.id = "updToast"; el.setAttribute("role", "status");
   const nid = noticeAdd("update", [v]);           // clicked = read; faded away unseen = red dot
-  el.innerHTML = `<span>✨ ${t("updToast", esc(v))}</span><button aria-label="${t("updPopOk")}">✕</button>`;
+  el.innerHTML = `<span>${noticeIcon("update")} ${t("updToast", esc(v))}</span><button aria-label="${t("updPopOk")}">${noticeIcon("close")}</button>`;
   document.body.appendChild(el); requestAnimationFrame(() => el.classList.add("on"));
   const bye = () => { el.classList.remove("on"); setTimeout(() => el.remove(), 300); };
   el.querySelector("button").onclick = (e) => { e.stopPropagation(); nid.then(noticeRead); bye(); };
@@ -7268,32 +7345,32 @@ function showHelp(done) {
 // ---- the little speaker (12-09): everything the app told you, to read again ----------------
 let notices = { items: [], unread: 0 }, modalNotice = null;
 const NT = {     // icon, title, text, the button to act on it again
-  signin: () => ["☁️", t("siT"), t("siBody1"), [t("siGo"), () => openSignIn()]],
-  boot: () => ["⚡", t("bootT"), t("boot3"), [t("bootOn"), async () => { const r = await api("/api/system", { autostart: true }).catch(() => null); if (r) sysCache = r; }]],
-  whatsnew: (a) => ["✨", t("updPopT", esc(a[0] || "")), t("ntWn"), [t("updPopMore"), () => openSettings("upd")]],
-  folder: (a) => ["📁", t("ntFolderT"), t("ntFolder", esc(a[0] || ""), esc(a[1] || "")), [t("ntFolderGo"), () => { openSettings("priv"); setTimeout(() => showPrivList("folder"), 400); }]],
-  trial: (a) => ["⏳", t("trT", esc(a[0] || "")), t("trBody"), [t("upGo"), () => openSettings("sub")]],
-  lowdisk: (a) => ["💾", t("ldT"), t("ldBody", esc(a[0] || "")), [t("ldGo"), () => openSettings("storage")]],
-  restored: (a) => ["♻️", t("rsDoneT"), t("rsDoneBody", esc(a[0] || ""), esc(a[1] || "")), [t("brT"), () => openSettings("backup")]],
-  drivelow: () => ["☁️", t("dvLow"), t("dvReserve"), [t("dvManage"), () => driveManager("drive_low")]],
-  drivefull: () => ["☁️", t("dfT"), t("dfBody"), [t("dfFix"), () => { $("modal").classList.add("on"); cloudDraw("drive_full", {}); }]],
+  signin: () => [noticeIcon("signin"), t("siT"), t("siBody1"), [t("siGo"), () => openSignIn()]],
+  boot: () => [noticeIcon("boot"), t("bootT"), t("boot3"), [t("bootOn"), async () => { const r = await api("/api/system", { autostart: true }).catch(() => null); if (r) sysCache = r; }]],
+  whatsnew: (a) => [noticeIcon("whatsnew"), t("updPopT", esc(a[0] || "")), t("ntWn"), [t("updPopMore"), () => openSettings("upd")]],
+  folder: (a) => [noticeIcon("folder"), t("ntFolderT"), t("ntFolder", esc(a[0] || ""), esc(a[1] || "")), [t("ntFolderGo"), () => { openSettings("priv"); setTimeout(() => showPrivList("folder"), 400); }]],
+  trial: (a) => [noticeIcon("trial"), t("trT", esc(a[0] || "")), t("trBody"), [t("upGo"), () => openSettings("sub")]],
+  lowdisk: (a) => [noticeIcon("lowdisk"), t("ldT"), t("ldBody", esc(a[0] || "")), [t("ldGo"), () => openSettings("storage")]],
+  restored: (a) => [noticeIcon("restored"), t("rsDoneT"), t("rsDoneBody", esc(a[0] || ""), esc(a[1] || "")), [t("brT"), () => openSettings("backup")]],
+  drivelow: () => [noticeIcon("drivelow"), t("dvLow"), t("dvReserve"), [t("dvManage"), () => driveManager("drive_low")]],
+  drivefull: () => [noticeIcon("drivefull"), t("dfT"), t("dfBody"), [t("dfFix"), () => { $("modal").classList.add("on"); cloudDraw("drive_full", {}); }]],
   pace: (a) => { const r = a[0] || "busy";       // 12-10: slowed down / paused, and why (at most once a day)
-    return [r === "paused" ? "⏸️" : "🐢", t("pcT_" + r), `${t("pcB_" + r)} <span class="meta">${t("pcRare")}</span>`,
+    return [noticeIcon(["battery", "battery_low", "fullscreen", "paused", "slow", "upload_game", "upload_call"].includes(r) ? r : "busy"), t("pcT_" + r), `${t("pcB_" + r)} <span class="meta">${t("pcRare")}</span>`,
       [t("pcGo"), () => openSettings(r.startsWith("upload") ? "backup" : "general")]]; },
   // 12-11: under 15 GB free: clean-up went daily ("auto"), or it's suggested ("ask": they picked; "off")
   tidyday: (a) => { const m = ["auto", "ask", "off"].includes(a[1]) ? a[1] : "ask";
-    return ["🧹", t("ntTdT_" + m, esc(a[0] || "")), t("ntTdB_" + m, esc(a[0] || "")), [t("ntTdGo_" + m), async () => {
+    return [noticeIcon("tidyday"), t("ntTdT_" + m, esc(a[0] || "")), t("ntTdB_" + m, esc(a[0] || "")), [t("ntTdGo_" + m), async () => {
       if (m === "off") await api("/api/storage/auto", { on: true }).catch(() => null);
       if (m !== "auto") { const r = await api("/api/storage/settings", { every: 1 }).catch(() => null); toast(t(r ? "ntTdDone" : "tryLater")); }
       goSetting("storage", "autoCard"); }]]; },
-  diskfull: (a) => ["🛑", t("dfuT"), t("dfuB", esc(a[0] || "")), [t("ldGo"), () => goSetting("storage", "spaceCard")]],
+  diskfull: (a) => [noticeIcon("diskfull"), t("dfuT"), t("dfuB", esc(a[0] || "")), [t("ldGo"), () => goSetting("storage", "spaceCard")]],
   // 12-11: [setting, the value that suits this PC, why, figure]: a suggestion, once per setting
   pcfit: (a) => { const k = a[0] === "cloud_every_min" ? "cloud_every_min" : "capture_every", v = +a[1];
     const label = k === "capture_every" ? t("ceNow", v, t("ce" + v)) : t("cbEv" + v);
-    return [k === "capture_every" ? "💻" : "📶", t("pfT_" + k), t("suit_" + (a[2] || "ram"), esc(a[3] || "")) + (/^zh/.test(LANG) ? "" : " ") + t("pfB_" + k, label),
+    return [noticeIcon(k === "capture_every" ? "pcfit" : "network"), t("pfT_" + k), t("suit_" + (a[2] || "ram"), esc(a[3] || "")) + (/^zh/.test(LANG) ? "" : " ") + t("pfB_" + k, label),
       [t("pfGo"), () => k === "capture_every" ? goSetting("general", "ceCard") : goSetting("backup", "cloudCard")]]; },
-  weekly: (a) => ["📊", t("wkRdyT"), esc(weekRange(a[0] || "")), [t("wkRdyGo"), () => openWeekReport(a[0])]],
-  update: (a) => ["⬆️", t("updNew", esc(a[0] || "")), t("ntUp"), [t("updOne"), () => { openSettings("upd"); setTimeout(() => { if ($("updOne")) runUpdate(); }, 400); }]],
+  weekly: (a) => [noticeIcon("weekly"), t("wkRdyT"), esc(weekRange(a[0] || "")), [t("wkRdyGo"), () => openWeekReport(a[0])]],
+  update: (a) => [noticeIcon("update"), t("updNew", esc(a[0] || "")), t("ntUp"), [t("updOne"), () => { openSettings("upd"); setTimeout(() => { if ($("updOne")) runUpdate(); }, 400); }]],
 };
 // 12-11: open Settings right at one card, scrolled into view and lit up for a moment
 async function goSetting(sec, cardId) {
@@ -7440,7 +7517,7 @@ function weekPop(m, nid) {
   const el = document.createElement("div"); el.id = "wkPop"; el.className = "wkpop"; el.setAttribute("role", "status");
   el.style.top = (r.bottom / z + 10) + "px"; el.style.right = Math.max(10, innerWidth / z - r.right / z - 12) + "px";
   el.innerHTML = `<div class="wkpt"><i></i>${t("wkRdyT")}<span>${t("wkRdyTag")}</span></div>
-    <div class="wkpb">📊 ${esc(weekRange(m))}</div><div class="wkpgo">${t("wkRdyGo")} →</div><div class="wkpbar"></div>`;
+    <div class="wkpb">${noticeIcon("weekly")} ${esc(weekRange(m))}</div><div class="wkpgo">${t("wkRdyGo")} →</div><div class="wkpbar"></div>`;
   document.body.appendChild(el);
   bell.classList.add("ring");
   requestAnimationFrame(() => el.classList.add("on"));
@@ -7461,9 +7538,9 @@ async function signinAsk() {
   api("/api/flag", { name: "signin_ask", value: "1" }).catch(() => {});
   promptNotice("signin");
   $("modalBody").innerHTML = `<div class="bootask"><h1>${t("siT")}</h1>
-      <div class="pt">⚠️ <b>${t("siBody1")}</b></div>
-      <div class="pt">☁️ <b>${t("siBody2")}</b></div>
-      <div class="pt">🔒 <b>${t("siBody3")}</b></div>
+      <div class="pt">${noticeIcon("warning")} <b>${t("siBody1")}</b></div>
+      <div class="pt">${noticeIcon("signin")} <b>${t("siBody2")}</b></div>
+      <div class="pt">${noticeIcon("lock")} <b>${t("siBody3")}</b></div>
       <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" id="siNo">${t("bootLater")}</button>
         <button class="btn dark" id="siGo">${t("siGo")}</button></div></div>`;
   $("modal").classList.add("on");
@@ -7487,9 +7564,9 @@ async function bootAsk() {
   api("/api/flag", { name: "boot_ask", value: `${n + 1}:${Math.round(Date.now() / 1000)}` }).catch(() => {});
   promptNotice("boot");
   $("modalBody").innerHTML = `<div class="bootask"><h1>${t("bootT")}</h1>
-      <div class="pt">✓ <b>${t("boot1")}</b></div>
-      <div class="pt">🔒 <b>${t("boot2")}</b></div>
-      <div class="pt">⚡ <b>${t("boot3")}</b></div>
+      <div class="pt">${noticeIcon("check")} <b>${t("boot1")}</b></div>
+      <div class="pt">${noticeIcon("lock")} <b>${t("boot2")}</b></div>
+      <div class="pt">${noticeIcon("boot")} <b>${t("boot3")}</b></div>
       <div class="small meta" style="margin-top:10px">${t("bootNote")}</div>
       <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" id="bootNo">${t("bootLater")}</button>
         <button class="btn dark" id="bootYes">${t("bootOn")}</button></div><div class="small err" id="bootErr"></div></div>`;
@@ -7506,10 +7583,10 @@ async function bootAsk() {
 function keepBoot(box) {
   $("modalBody").innerHTML = `<div class="bootask"><h1>${t("keepT")}</h1>
       <div class="small meta" style="margin:-6px 0 10px">${t("keepWhy")}</div>
-      <div class="pt">✓ <b>${t("boot1")}</b></div>
+      <div class="pt">${noticeIcon("check")} <b>${t("boot1")}</b></div>
       <div class="pt">⚡ <b>${t("keepLight")}</b></div>
       <div class="pt">🌐 <b>${t("keepNet")}</b></div>
-      <div class="pt">🔒 <b>${t("boot2")}</b></div>
+      <div class="pt">${noticeIcon("lock")} <b>${t("boot2")}</b></div>
       <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" id="bootOffAnyway">${t("keepOff")}</button>
         <button class="btn dark" id="bootKeep">${t("keepOn")}</button></div></div>`;
   $("modal").classList.add("on");
@@ -8132,7 +8209,7 @@ function jobNudge(lane) {
 }
 // "please wait": another job is running (what = its kind)
 function waitBox(what) {
-  $("modalBody").innerHTML = `<div class="upsell cloudbox"><div class="cbicon">⏳</div><div class="wnT">${t("jbWaitT")}</div>
+  $("modalBody").innerHTML = `<div class="upsell cloudbox"><div class="cbicon">${noticeIcon("trial")}</div><div class="wnT">${t("jbWaitT")}</div>
     <p class="cbtext">${t("jbWait", t("jbK_" + what))}</p>
     <div class="row cbrow"><button class="btn dark" id="jbOk">${t("ok")}</button></div></div>`;
   $("modal").classList.add("on", "top");
@@ -9376,14 +9453,14 @@ function cloudDraw(step, C) {
   const size = C && (C.last_bytes || C.estimate) ? fmtBytes(C.last_bytes || C.estimate) : "";
   let html;
   const has = me && me.memory;
-  if (step === "why") html = `${close}<div class="cbicon">☁️</div><div class="wnT">${t(has ? "cbHasT" : "cbT")}</div>
+  if (step === "why") html = `${close}<div class="cbicon">${noticeIcon("signin")}</div><div class="wnT">${t(has ? "cbHasT" : "cbT")}</div>
       <p class="cbtext">${has ? t("cbHasBody", esc((me.memory.by) || t("iuOther"))) : t("cbBody")}</p>
       <ul class="cbpts"><li>${t("cbP1")}</li><li>${t("cbP2", size || "—")}</li><li>${t("cbP3")}</li></ul>
       <div class="row cbrow"><button class="btn" id="cbNo">${t("upLater")}</button><button class="btn dark" id="cbGo">${t("cbNext")} ›</button></div>`;
-  else if (step === "google") html = `${close}<div class="cbicon">🔐</div><div class="wnT">${t("cbGT")}</div>
+  else if (step === "google") html = `${close}<div class="cbicon">${noticeIcon("lock")}</div><div class="wnT">${t("cbGT")}</div>
       <p class="cbtext">${t("cbGBody")}</p><p class="small cbnote">${t("cbKey")}</p>
       <div class="row cbrow"><button class="btn" id="cbBack">‹ ${t("back")}</button><button class="btn dark" id="cbGoogle">${t("cbToGoogle")}</button></div>`;
-  else if (step === "done") html = `${close}<div class="cbicon">✅</div><div class="wnT">${t("cbDoneT")}</div>
+  else if (step === "done") html = `${close}<div class="cbicon">${noticeIcon("check")}</div><div class="wnT">${t("cbDoneT")}</div>
       <p class="cbtext">${C && C.result ? t("cbDoneBody", fmtBytes(C.result.bytes)) : t("cbOnBody")}</p>
       <div class="row cbrow"><button class="btn dark" id="cbOk">${t("ok")}</button></div>`;
   else if (step.startsWith("drive_")) html = `${close}<div class="wnT">${t(step === "drive_full" ? "dfT" : step === "drive_low" ? "dvLow" : "dvManage")}</div>
@@ -9395,7 +9472,7 @@ function cloudDraw(step, C) {
         <button class="dfopt" id="dfFolder"><b>📁 ${t("dfFolder")}</b><span>${t("dfFolderSub")}</span></button></div>
       <div class="small promoerr" id="dfMsg"></div>
       <div class="row cbrow"><button class="btn" id="cbNo">${t("close")}</button><button class="btn dark" id="dfRetry">${t("dvRetry")}</button></div>`;
-  else html = `${close}<div class="cbicon">⚠️</div><div class="wnT">${t("cbErrT")}</div>
+  else html = `${close}<div class="cbicon">${noticeIcon("warning")}</div><div class="wnT">${t("cbErrT")}</div>
       <p class="cbtext">${t("cbE_" + step)}</p>
       ${C && C.detail ? `<details class="cberr"><summary>${t("cbDetail")}</summary><code>${esc(C.detail)}</code></details>` : ""}
       <div class="row cbrow"><button class="btn" id="cbNo">${t("close")}</button>
