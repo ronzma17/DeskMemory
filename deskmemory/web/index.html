@@ -2468,7 +2468,7 @@ const I18N = {
     noAnswer: "(no answer)", textOnly: "text only",
     steps: "{0} steps", secs: "{0} s", points: "{0} pts", sent: "Sent to the AI: {0} piece(s), {1} characters",
     attached: "Attached: {0}", attRemove: "Remove", attachTooBig: "Only text files up to 300 KB for now.",
-    auto: "Auto", autoHint: "Auto ({0} / {1})", locked: " (Pro)",
+    auto: "Auto", autoHint: "Pick a model for me", modelLookup: "Find a specific detail", modelSummary: "Summarize my day", modelCompare: "Compare several documents", modelReport: "Draft a detailed report", locked: " (Pro)",
     youDid: "Here's what you did today", thatDay: "What you did that day", upTo: " · up to {0}", prevDay: "‹ Previous day", nextDay: "Next day ›",
     writingDay: "Writing today's summary…", pickDay: "Pick a day", pickTime: "Jump to hour", goTime: "Go", quickHours: "Hours", who: "For / from whom", what: "What", save: "Save", edit: "Edit", del: "Delete", addLoop: "Add one", fromDay: "from {0}", markDone: "Mark done", toCompleted: "Move to completed", howDone: "What happened: ", doneByYou: "You marked this done.", doneAuto: "Marked done automatically.", notDone: "Not done? Undo", undo: "Undo", restore: "Restore", completed: "Completed ({0})", checkingDone: "Checking progress…", copyReport: "Copy as daily report", write: "Write summary", rewrite: "Update summary", writing: "Writing…", copied: "Copied",
     noSummary: "No summary yet. Click “Write summary” (usually under 1 cent).",
@@ -2557,7 +2557,7 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     noAnswer: "（没有回答）", textOnly: "只剩文字",
     steps: "{0} 步", secs: "{0} 秒", points: "{0} 点", sent: "发给 AI 的内容：{0} 段，共 {1} 字",
     attached: "附件：{0}", attRemove: "移除", attachTooBig: "目前只支持 300 KB 以内的文本文件。",
-    auto: "自动", autoHint: "自动（{0} / {1}）", locked: "（Pro）",
+    auto: "自动", autoHint: "根据问题自动选模型", modelLookup: "查找具体信息", modelSummary: "总结一天的工作", modelCompare: "对比多份资料", modelReport: "撰写详细报告", locked: "（Pro）",
     youDid: "今天你做了这些", thatDay: "这一天你做了这些", upTo: " · 截至 {0}", prevDay: "‹ 前一天", nextDay: "后一天 ›",
     writingDay: "正在生成今日总结…", pickDay: "选一天", pickTime: "跳到几点", goTime: "跳过去", quickHours: "整点", who: "给谁 / 谁给", what: "什么事", save: "保存", edit: "编辑", del: "删除", addLoop: "添加一件", fromDay: "{0} 记下的", markDone: "标记完成", toCompleted: "移到已完成", howDone: "最后怎么完成的：", doneByYou: "你标记了完成。", doneAuto: "系统判断已完成。", notDone: "未完成？撤回", undo: "撤回", restore: "恢复", completed: "已完成（{0}）", checkingDone: "正在检查完成情况…", copyReport: "复制成日报", write: "写总结", rewrite: "更新总结", writing: "正在写…", copied: "已复制",
     noSummary: "尚无总结。点「写总结」生成（通常不到 1 美分）。",
@@ -2646,7 +2646,7 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     noAnswer: "（沒有回答）", textOnly: "只剩文字",
     steps: "{0} 步", secs: "{0} 秒", points: "{0} 點", sent: "傳給 AI 的內容：{0} 段，共 {1} 字",
     attached: "附件：{0}", attRemove: "移除", attachTooBig: "目前只支援 300 KB 以內的文字檔。",
-    auto: "自動", autoHint: "自動（{0} / {1}）", locked: "（Pro）",
+    auto: "自動", autoHint: "依問題自動選模型", modelLookup: "查找具體資訊", modelSummary: "總結一天的工作", modelCompare: "比較多份資料", modelReport: "撰寫詳細報告", locked: "（Pro）",
     youDid: "今天你做了這些", thatDay: "這一天你做了這些", upTo: " · 截至 {0}", prevDay: "‹ 前一天", nextDay: "後一天 ›",
     writingDay: "正在生成今日總結…", pickDay: "選一天", pickTime: "跳到幾點", goTime: "跳過去", quickHours: "整點", who: "給誰 / 誰給", what: "什麼事", save: "儲存", edit: "編輯", del: "刪除", addLoop: "新增一件", fromDay: "{0} 記下的", markDone: "標記完成", toCompleted: "移到已完成", howDone: "最後怎麼完成的：", doneByYou: "你標記了完成。", doneAuto: "系統判斷已完成。", notDone: "未完成？撤回", undo: "撤回", restore: "恢復", completed: "已完成（{0}）", checkingDone: "正在檢查完成情況…", copyReport: "複製成日報", write: "寫摘要", rewrite: "更新摘要", writing: "正在寫…", copied: "已複製",
     noSummary: "尚無總結。點「寫總結」生成（通常不到 1 美分）。",
@@ -6108,13 +6108,25 @@ function showAccount() {
     await loadMe(); showLogin();
   };
 }
-const modelLabel = (m) => m.id === "auto" ? (m.simple ? t("autoHint", short(m.simple), short(m.hard)) : t("auto"))
-  : `${short(m.id)}${m.relative ? ` · ${m.relative}×` : ""}${m.locked ? t("locked") : ""}`;
+// Use the same examples in Ask, chat, Settings and the picker tooltips.
+const modelUses = new Map([
+  ["auto", "autoHint"],
+  ["gemini-3.5-flash-lite", "modelLookup"],
+  ["gemini-3.8-flash", "modelSummary"],
+  ["gemini-4-argon", "modelCompare"],
+  ["gemini-4-carbon", "modelReport"]
+]);
+const modelHint = id => modelUses.has(id) ? t(modelUses.get(id)) : "";
+const modelName = id => id === "auto" ? t("auto") : short(id);
+function modelLabel(m) {
+  const hint = modelHint(m.id);
+  return modelName(m.id) + (m.locked ? t("locked") : "") + (hint ? " · " + hint : "");
+}
 function paintModel() {
   const sel = $("model"); if (!sel) return;
   const id = sel.value || "auto";
   const mod = ((me && me.models) || []).find(x => x.id === id) || { id };
-  const name = id === "auto" ? t("auto") : short(id);
+  const name = modelName(id);
   document.querySelectorAll("[data-modelname]").forEach(el => { el.textContent = name; });
   const tip = modelLabel(mod);
   for (const b of [$("modelBtn"), $("cModelBtn")]) if (b) b.title = tip;
@@ -6135,9 +6147,7 @@ function modelMenu(btn) {
   const m = document.createElement("div");
   m.id = "ctxBox"; m.className = "modelm"; m.setAttribute("role", "menu"); m.dataset.for = btn.id;
   m.innerHTML = `<div class="sortmt">${t("model")}</div>` + list.map(mod => {
-    const on = mod.id === cur, label = mod.id === "auto" ? t("auto") : short(mod.id);
-    const hint = mod.id === "auto" ? (mod.simple ? `${short(mod.simple)} / ${short(mod.hard)}` : "")
-      : (mod.relative ? `${mod.relative}×` : "");
+    const on = mod.id === cur, label = modelName(mod.id), hint = modelHint(mod.id);
     return `<button role="menuitemradio" aria-checked="${on}" data-id="${esc(mod.id)}" class="${on ? "on" : ""}${mod.locked ? " off" : ""}">
       <span class="cxi">${on ? TICKSVG : ""}</span><span class="cxl">${esc(label)}${mod.locked ? `<i class="ptag">PRO</i>` : ""}${hint ? `<small>${esc(hint)}</small>` : ""}</span></button>`;
   }).join("");
