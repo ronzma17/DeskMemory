@@ -234,8 +234,8 @@ def import_all(store, local_appdata: str | None = None, settings=None) -> tuple[
                          and not domain_excluded(domain_of(d.page_url), settings)
                          and not name_excluded(d.target_path, settings.exclude_file_words)]
         n_visits += store.add_web_visits(visits)
-        n_downloads += store.add_web_downloads(downloads)
         store.set_meta(key + ":visit", str(last_v))
+        n_downloads += store.add_web_downloads(downloads)
         store.set_meta(key + ":download", str(last_d))
     return n_visits, n_downloads
 
@@ -266,7 +266,14 @@ class BrowserWatcher:
             first = True
             while True:
                 store.redact_enabled = bool(self.settings and self.settings.safe_mode)
-                v, d = import_all(store, settings=self.settings)
+                try:
+                    v, d = import_all(store, settings=self.settings)
+                except Exception as e:
+                    if "locked" not in str(e).lower():
+                        raise
+                    if self._stop.wait(2):
+                        break
+                    continue
                 self.visits += v
                 self.downloads += d
                 if first and (v or d):

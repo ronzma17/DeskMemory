@@ -86,3 +86,18 @@ class Config:
     @property
     def shots_dir(self) -> Path:
         return self.data_dir / "shots"
+
+
+def installer_language() -> str | None:
+    """Only the per-user Setup build has this marker, outside the ZIP update payload."""
+    import sys
+    if not getattr(sys, "frozen", False):
+        return None
+    folder = Path(sys.executable).parent
+    if folder.name.lower() != "program":
+        return None
+    try:
+        lang = (folder.parent / "DeskMemory.setup").read_text(encoding="ascii").strip()
+    except (OSError, UnicodeError):
+        return None
+    return lang if lang in ("en", "zh-Hans") else None

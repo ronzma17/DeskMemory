@@ -398,9 +398,27 @@ class FileWatcher:
         pending: list = []
         try:
             if self.take_snapshot and not store.get_meta("snapshot_done"):
-                n = store.add_file_events(snapshot(self.roots, self.exclude_folders))
-                store.set_meta("snapshot_done", str(time.time()))
-                print(f"[files] first-run snapshot: {n} existing files indexed")
+                snap = list(snapshot(self.roots, self.exclude_folders))
+                done, saved = 0, 0
+                while done < len(snap) and not self._stop.is_set():
+                    chunk = snap[done:done + 500]
+                    try:
+                        saved += store.add_file_events(chunk)
+                        done += len(chunk)
+                    except Exception as e:
+                        if "locked" not in str(e).lower():
+                            raise
+                        self._stop.wait(1)
+                if done >= len(snap):
+                    for _ in range(10):
+                        try:
+                            store.set_meta("snapshot_done", str(time.time()))
+                            break
+                        except Exception as e:
+                            if "locked" not in str(e).lower():
+                                raise
+                            self._stop.wait(1)
+                    print(f"[files] first-run snapshot: {saved} existing files indexed")
             while not (self._stop.is_set() and self.q.empty()):
                 try:
                     raw = self.q.get(timeout=0.5)
@@ -426,6 +444,13 @@ class FileWatcher:
             leftover = pending + apply_folder_exclusion(co.flush(float("inf")), self.exclude_folders,
                                                        self.exclude_file_words)
             if leftover:
-                self.saved += store.add_file_events(leftover)
+                for _ in range(5):
+                    try:
+                        self.saved += store.add_file_events(leftover)
+                        break
+                    except Exception as e:
+                        if "locked" not in str(e).lower():
+                            raise
+                        time.sleep(1)
         finally:
             store.close()

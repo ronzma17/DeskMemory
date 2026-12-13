@@ -61,20 +61,25 @@ def env(name: str, default: str = "") -> str:
 # 12-08 pricing (guide 7.49, 7.50):
 #   free     no AI at all: recording, search, timeline, gallery and the local day summary
 #            cost us nothing, so a free account can never lose money.
-#   welcome  a NEW account, its first 14 days: 500 points on every model, plus the AI diary
+#   welcome  a NEW account, its first 14 days: 500 points on the default model, plus the AI diary
 #            (summary / weekly report / to-do checks, at most RELAY_DIARY_DAILY a day).
 #            Used up or 14 days over: a free account. (Replaces the uncapped 3-day Pro trial.)
 #   pro      $16.99 a month (12-08, was $8.99): 9,000 points ($9 of AI at most) + 30 AI diary
 #            runs a day (~$4.50 a month at most). After Stripe (2.9% + $0.30, Billing 0.7%)
 #            about $16.08 is left: even a user who uses every last point leaves ~$2.50.
-PRO_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-argon", "gemini-4-carbon"]
+LONG_BODY = 2_000_000  # allow large Haiku inputs to reach the token check
+HAIKU = "claude-haiku-5-5"
+FLASH_LITE = "gemini-3.5-flash-lite"
+PRO_MODELS = [HAIKU, FLASH_LITE, "gemini-3.8-flash", "claude-sonnet-5-5",
+              "gemini-4-argon", "gemini-4-carbon"]
+MAX_MODELS = PRO_MODELS + ["claude-opus-5-5"]                  # 12-12: Opus only on Max
 DEFAULT_PLANS = {
     "free": {"points": 0, "per": "month", "models": []},
-    "welcome": {"points": 500, "per": "gift", "models": PRO_MODELS, "diary": 8},
+    "welcome": {"points": 500, "per": "gift", "models": [HAIKU, FLASH_LITE], "diary": 8},
     "pro": {"points": 9000, "per": "month", "models": PRO_MODELS, "diary": 30},
     # 12-08: Max, $100 a month: 60,000 points ($60) + 50 diary runs a day (~$7.50). After
     # Stripe (~$3.90) about $96 is left: a user who uses every last point still leaves ~$28.
-    "max": {"points": 60000, "per": "month", "models": PRO_MODELS, "diary": 50},
+    "max": {"points": 60000, "per": "month", "models": MAX_MODELS, "diary": 50},
 }
 PAID = ("pro", "max")
 # Extra points to buy once (12-08), when the month's points run out. Used after the plan's
@@ -82,16 +87,25 @@ PAID = ("pro", "max")
 # $20 -> 13,000 (~$6.10).
 CREDIT_PACKS = {500: 3000, 2000: 13000}          # price in cents -> points
 # What a Stripe subscription price means (cents a month -> plan). RELAY_PLAN_CENTS overrides.
-PLAN_CENTS = {1699: "pro", 10000: "max"}
+YEAR_CENTS = {17988: "pro", 106800: "max"}
+PLAN_CENTS = {1699: "pro", 10000: "max", **YEAR_CENTS}
 # USD per 1M tokens: input, output (incl. thinking), cached input. Set to the HIGHER
 # upcoming rates where Google announced a rise (Gemini 4: $4/$20 from 2026-12-01;
 # 3.8 Flash: $1.50/$7.50 from 2027-01-01), so plans don't lose money on the switch day.
 DEFAULT_PRICES = {
-    "gemini-3.5-flash-lite": [0.30, 2.50, 0.03],
+    FLASH_LITE: [0.30, 2.50, 0.03],
     "gemini-3.8-flash": [1.50, 7.50, 0.15],
     "gemini-4-argon": [4.00, 20.00, 0.20],
     "gemini-4-carbon": [4.00, 20.00, 0.20],
+    # 12-12, Anthropic's list prices (platform.claude.com/docs/en/about-claude/pricing).
+    # Cache writes cost 1.25x input (added in request_cost). Haiku 5.5 costs 5x for a
+    # prompt over 100,000 tokens (LONG_PROMPT below).
+    HAIKU: [0.10, 0.50, 0.01],
+    "claude-sonnet-5-5": [2.00, 10.00, 0.10],
+    "claude-opus-5-5": [4.00, 20.00, 0.20],
 }
+LONG_PROMPT = {HAIKU: (100_000, 5.0)}   # model: (prompt tokens over which, price x)
+MANUAL_MODELS = "claude-sonnet-5-5,claude-opus-5-5"
 
 
 def diary_limit(plan: dict) -> int:
@@ -139,7 +153,13 @@ def plans() -> dict:
 
 
 def prices() -> dict:
-    return json.loads(env("RELAY_PRICES")) if env("RELAY_PRICES") else DEFAULT_PRICES
+    """RELAY_PRICES changes or adds models; the rest keep the prices above (12-12: merged,
+    so a price set on Cloud Run for Gemini doesn't hide the new models)."""
+    return {**DEFAULT_PRICES, **(json.loads(env("RELAY_PRICES")) if env("RELAY_PRICES") else {})}
+
+
+def manual_models() -> set[str]:
+    return {m.strip() for m in env("RELAY_MANUAL_MODELS", MANUAL_MODELS).split(",") if m.strip()}
 
 
 def point_usd() -> float:
@@ -147,25 +167,64 @@ def point_usd() -> float:
 
 
 def request_cost(model: str, meta: dict) -> tuple[float, int]:
-    """(USD, points) of one answered request, from Gemini's usageMetadata."""
+    """(USD, points) of one answered request, from Gemini's usageMetadata (Claude's answers
+    are turned into the same shape, with cacheWriteTokenCount for prompt-cache writes)."""
     p_in, p_out, p_cached = (prices().get(model) or max(prices().values()))[:3]
     prompt = int(meta.get("promptTokenCount", 0))
     cached = min(prompt, int(meta.get("cachedContentTokenCount", 0)))
+    writes = min(prompt - cached, int(meta.get("cacheWriteTokenCount", 0)))
     out = int(meta.get("candidatesTokenCount", 0)) + int(meta.get("thoughtsTokenCount", 0))
-    usd = ((prompt - cached) * p_in + cached * p_cached + out * p_out) / 1e6
+    usd = ((prompt - cached) * p_in + writes * p_in * 0.25 + cached * p_cached + out * p_out) / 1e6
+    over, times = LONG_PROMPT.get(model, (0, 1.0))
+    if over and prompt > over:
+        usd *= times
     return usd, max(1, math.ceil(usd / point_usd() - 1e-9))
 
 
 def model_info(model: str) -> dict:
     p = prices().get(model) or [0, 0, 0]
-    lite = min(v[0] for v in prices().values()) or 1
-    return {"usd_per_m_in": p[0], "usd_per_m_out": p[1], "relative": round(p[0] / lite, 1)}
+    lite = (prices().get(cheapest_model()) or [1])[0] or 1
+    ps = plans()
+    needs = next((n for n in ("welcome", "pro", "max") if model in (ps.get(n) or {}).get("models", [])), "max")
+    return {"usd_per_m_in": p[0], "usd_per_m_out": p[1], "relative": round(p[0] / lite, 1),
+            "manual": model in manual_models(),       # 12-12: Auto in the app skips these
+            "plan": "max" if needs == "max" else "pro"}   # 12-12: the plan that unlocks it ("Max" for Opus)
 
 
 def cheapest_model() -> str:
-    """The diary always uses the cheapest model any plan offers."""
-    ms = allowed_models()
+    """Default for automatic requests."""
+    ms = [m for m in allowed_models() if m not in manual_models()] or allowed_models()
     return min(ms, key=lambda m: (prices().get(m) or [1e9])[0]) if ms else ""
+
+
+def sorted_models(models: list[str]) -> list[str]:
+    rates = prices()
+    return sorted(models, key=lambda m: tuple(rates.get(m, [float("inf")])[:2]))
+
+
+def selectable(plan: dict) -> list[str]:
+    models = sorted_models(plan["models"])
+    if plan["name"] != "max":
+        models = [m for m in models if m != "claude-opus-5-5"]
+    return models if plan["name"] in PAID else models[:1]
+
+
+def route_input(model: str, body: dict, plan: dict) -> str:
+    """Check each complete round, including history, tool definitions and results."""
+    if model != HAIKU:
+        return model
+    limit = LONG_PROMPT[HAIKU][0]
+    # Small prompts fit even at a token per UTF-8 byte. Leave room for framing.
+    size = len(json.dumps(body, ensure_ascii=False).encode())
+    if size < limit * 0.8:
+        return model
+    count = _anthropic().count_tokens(model, body, env("ANTHROPIC_API_KEY"))
+    if count is not None and count <= limit - 1000:
+        return model
+    # The count is an estimate. Keep a margin and fail over on counting errors.
+    if FLASH_LITE in plan["models"]:
+        return FLASH_LITE
+    raise HTTPException(413, "Long input requires a configured Gemini fallback")
 
 
 def allowed_models() -> list[str]:
@@ -173,7 +232,7 @@ def allowed_models() -> list[str]:
     out: list[str] = []
     for p in plans().values():
         out += [m for m in p["models"] if m not in out]
-    return out
+    return sorted_models(out)
 
 
 def welcome_days() -> float:
@@ -300,6 +359,24 @@ class Usage:
                         " inp INTEGER, out INTEGER, cached INTEGER DEFAULT 0, usd REAL DEFAULT 0,"
                         " PRIMARY KEY (user, month, model))")
 
+        self.db.execute("CREATE TABLE IF NOT EXISTS fulfilled (session TEXT PRIMARY KEY, ts REAL)")
+
+    def fulfill(self, session, user, now, apply):
+        # Acquire the database write lock before reading any balances or subscription.
+        with self.lock, self.db:
+            if not self.db.execute("INSERT OR IGNORE INTO fulfilled VALUES (?, ?)", (session, now)).rowcount:
+                return None
+            acct = self.get_account(user) or {"created": now}
+            points, customer, action = apply(acct)
+            if points:
+                self.db.execute("INSERT INTO usage VALUES (?, 'credits-bought', ?) ON CONFLICT(user,day) "
+                                "DO UPDATE SET n=n+excluded.n", (user, points))
+            self.db.execute("INSERT OR REPLACE INTO accounts VALUES (?, ?)", (user, json.dumps(acct)))
+            if customer:
+                self.db.execute("INSERT OR REPLACE INTO accounts VALUES (?, ?)",
+                                ("stripe:" + customer, json.dumps({"user": user})))
+            return action
+
     @staticmethod
     def today() -> str:
         return datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -346,7 +423,8 @@ class Usage:
 
     def count_accounts(self) -> int:
         return self.db.execute("SELECT COUNT(*) FROM accounts WHERE user NOT LIKE 'code:%'"
-                               " AND user NOT LIKE 'gone:%' AND user NOT LIKE 'stripe:%'").fetchone()[0]
+                               " AND user NOT LIKE 'gone:%' AND user NOT LIKE 'stripe:%'"
+                               " AND user NOT LIKE 'welcome-pc:%'").fetchone()[0]
 
     def delete_user(self, user: str) -> None:
         """Delete account (12-09): everything we keep about this user."""
@@ -414,6 +492,29 @@ class FirestoreUsage:
             client = firestore.Client()
         self.db = client
         self.col = client.collection("usage")
+
+    def fulfill(self, session, user, now, apply):
+        from google.cloud import firestore
+        receipt = self.db.collection("fulfilled").document(session)
+        accounts = self.db.collection("accounts")
+        account = accounts.document(user)
+        balance = self._ref(user, "credits-bought")
+
+        @firestore.transactional
+        def settle(tx):
+            if receipt.get(transaction=tx).exists:
+                return None
+            acct = account.get(transaction=tx).to_dict() or {"created": now}
+            points, customer, action = apply(acct)
+            if points:
+                prev = balance.get(transaction=tx).to_dict() or {}
+                tx.set(balance, {"user": user, "day": "credits-bought", "n": prev.get("n", 0) + points})
+            tx.set(account, acct)
+            if customer:
+                tx.set(accounts.document("stripe:" + customer), {"user": user})
+            tx.set(receipt, {"ts": now})
+            return action
+        return settle(self.db.transaction())
 
     today = staticmethod(Usage.today)
 
@@ -584,8 +685,18 @@ def get_vault():
 
 
 # ---- forwarding ---------------------------------------------------------------------------------
+def _anthropic():
+    import importlib
+    return importlib.import_module(f"{__package__}.anthropic" if __package__ else "anthropic")
+
+
 def forward(model: str, body: dict) -> tuple[int, dict]:
-    """Send to Gemini with OUR key. Returns (status, json). Replaced in tests."""
+    """Send to Gemini (or, 12-12, to Claude) with OUR key. Returns (status, json in Gemini's
+    shape). Replaced in tests."""
+    if model.startswith("claude-"):
+        if not env("ANTHROPIC_API_KEY"):
+            return 503, {"error": {"code": 503, "message": "Claude isn't set up on this server yet"}}
+        return _anthropic().forward(model, body, env("ANTHROPIC_API_KEY"))
     req = urllib.request.Request(
         f"{GEMINI}/models/{model}:generateContent", data=json.dumps(body).encode(),
         headers={"x-goog-api-key": env("GEMINI_API_KEY"), "Content-Type": "application/json"},
@@ -673,9 +784,10 @@ def _auth_call(fn):
 @app.post("/v1/auth/email-code")
 async def auth_email_code(request: Request):
     b = await _body(request)
-    if b.get("purpose") == "signup":
-        _invited(str(b.get("email", "")))
-    return _auth_call(lambda: get_auth().email_code(str(b.get("email", "")), str(b.get("purpose", ""))))
+    if b.get("purpose") == "signup" and not get_usage().get_account(str(b.get("email", "")).strip().lower()):
+        _invited(str(b.get("email", "")))      # 12-12: someone who has an account is told so instead
+    return _auth_call(lambda: get_auth().email_code(str(b.get("email", "")), str(b.get("purpose", "")),
+                                                    str(b.get("lang", "en"))[:20]))
 
 
 CODE_OK_S = 600       # a checked code allows deleting the account for 10 minutes
@@ -687,10 +799,11 @@ async def pin_code(request: Request, authorization: str | None = Header(None)):
     confirm deleting the memory / the account ({"for": "delete"})."""
     user = user_of(authorization)
     try:
-        purpose = "delete" if (await _body(request)).get("for") == "delete" else "pin"
+        b = await _body(request)
     except HTTPException:
-        purpose = "pin"
-    return _auth_call(lambda: get_auth().pin_code(user, purpose))
+        b = {}
+    purpose = "delete" if b.get("for") == "delete" else "pin"
+    return _auth_call(lambda: get_auth().pin_code(user, purpose, str(b.get("lang", "en"))[:20]))
 
 
 @app.post("/v1/pin/check")
@@ -801,6 +914,8 @@ def billing() -> dict:
     once it exists; until then the page shows "coming soon"."""
     packs = json.loads(env("RELAY_CREDIT_LINKS") or "[]")      # [{"points", "price", "url"}]
     return {"price": env("RELAY_PRO_PRICE"), "checkout": env("RELAY_CHECKOUT_URL"),
+            "pro_year": env("RELAY_PRO_YEAR_URL"), "max_year": env("RELAY_MAX_YEAR_URL"),
+            "intro": bool(env("RELAY_PRO_PRICE_ID") and env("RELAY_INTRO_COUPON") and env("STRIPE_SECRET_KEY")),
             "portal": env("RELAY_PORTAL_URL"),
             "max_price": env("RELAY_MAX_PRICE", "$100/month"), "max_checkout": env("RELAY_MAX_URL"),
             "credits": [p for p in packs if p.get("url")]}
@@ -1121,30 +1236,99 @@ def _set_pro(user: str, plan: str | None = None, **fields) -> None:
 
 def _plan_cents() -> dict:
     raw = env("RELAY_PLAN_CENTS")
-    return {int(k): v for k, v in json.loads(raw).items()} if raw else PLAN_CENTS
+    return {**YEAR_CENTS, **{int(k): v for k, v in json.loads(raw).items()}} if raw else PLAN_CENTS
 
 
 def _price_cents(obj: dict) -> int | None:
-    """The monthly price in an invoice line or a subscription item (cents)."""
+    """The monthly price in an invoice line or a subscription item (cents). 12-11: an upgrade
+    in the portal (Pro -> Max) bills a prorated invoice whose FIRST line is the credit for the
+    unused Pro time (a negative amount, Pro's price). That line said "pro" and moved the account
+    back down. Now credits are skipped, and a normal (not prorated) line wins over a prorated one."""
     rows = ((obj.get("lines") or {}).get("data") or []) + ((obj.get("items") or {}).get("data") or [])
+    found = []
     for row in rows:
+        if "amount" in row and (row.get("amount") or 0) < 0:
+            continue                                      # credit for unused time on the old plan
         price = row.get("price") or (row.get("pricing") or {}).get("price_details") or {}
         cents = price.get("unit_amount") if isinstance(price, dict) else None
         if cents:
-            return int(cents)
-    return None
+            parent = (row.get("parent") or {})
+            pror = row.get("proration") or ((parent.get("subscription_item_details") or {}).get("proration")) \
+                or ((parent.get("invoice_item_details") or {}).get("proration"))
+            found.append((bool(pror), int(cents)))
+    plain = [c for p, c in found if not p]
+    return (plain or [c for _, c in found] or [None])[0]
+
+
+def intro_eligible(acct):
+    return not any(acct.get(k) for k in ("paid_plan", "stripe_sub", "ever_subscribed")) and acct.get("why") != "paid"
+
+
+@app.post("/v1/billing/intro")
+def intro_checkout(authorization: str | None = Header(None)):
+    """An authenticated first Pro month. Never fall back to a full-price checkout."""
+    user = user_of(authorization)
+    if not billing()["intro"]:
+        raise HTTPException(503, "intro offer not configured")
+    acct = get_usage().get_account(user) or {}
+    if not intro_eligible(acct) or plan_of(user, acct)["name"] in PAID:
+        raise HTTPException(409, "offer unavailable")
+    ref = base64.urlsafe_b64encode(user.encode()).decode().rstrip("=")
+    price = env("RELAY_PRO_PRICE_ID")
+    coupon = env("RELAY_INTRO_COUPON")
+    # A one-time USD 8 discount on the regular $16.99 recurring price.
+    c = stripe_get("coupons/" + urllib.parse.quote(coupon))
+    if (c.get("duration") != "once" or c.get("amount_off") != 800
+            or c.get("currency") != "usd" or not c.get("valid")):
+        raise HTTPException(503, "intro coupon mismatch")
+    item = stripe_get("prices/" + urllib.parse.quote(price))
+    period = item.get("recurring") or {}
+    if (item.get("unit_amount") != 1699 or item.get("currency") != "usd"
+            or period.get("interval") != "month" or period.get("interval_count") != 1):
+        raise HTTPException(503, "intro price mismatch")
+    form = {"mode": "subscription", "line_items[0][price]": price, "line_items[0][quantity]": 1,
+            "discounts[0][coupon]": coupon, "metadata[dm_offer]": "first_pro",
+            "client_reference_id": ref, "customer_email": user,
+            "success_url": env("RELAY_CHECKOUT_SUCCESS") or "https://ronzma17.github.io/DeskMemory/thanks.html",
+            "cancel_url": env("RELAY_PORTAL_RETURN") or "https://ronzma17.github.io/DeskMemory/"}
+    session = stripe_api("checkout/sessions", form)
+    if session.get("amount_total") != 899 or not session.get("url"):
+        raise HTTPException(503, "intro checkout mismatch")
+    return {"url": session["url"]}
+
+
+def _year_end(now):
+    import calendar
+    start = datetime.fromtimestamp(now, timezone.utc)
+    return start.replace(year=start.year+1, day=min(start.day, calendar.monthrange(start.year+1, start.month)[1])).timestamp()
+
+
+def _terms(cents):
+    if cents in YEAR_CENTS:
+        return {"billing_cycle": "year"}
+    if cents in _plan_cents():
+        return {"billing_cycle": "month"}
+    return {}
 
 
 def _bought(obj: dict) -> str:
     """What a finished checkout bought: "pro", "max", "credits:N" or "". The Payment Link
     ids in RELAY_STRIPE_LINKS decide; without them, the amount does."""
     links = json.loads(env("RELAY_STRIPE_LINKS") or "{}")
-    if obj.get("payment_link") in links:
-        return links[obj["payment_link"]]
+    if (obj.get("metadata") or {}).get("dm_offer") == "first_pro":
+        return "pro" if (obj.get("amount_subtotal") == 1699 and obj.get("amount_total") == 899
+                         and obj.get("currency") == "usd") else ""
+    if links:
+        product = links.get(obj.get("payment_link"), "")
+        if product in ("pro_year", "max_year"):
+            return YEAR_CENTS.get(obj.get("amount_subtotal"), "") if YEAR_CENTS.get(obj.get("amount_subtotal")) == product[:-5] else ""
+        return product
+    if obj.get("currency", "usd") != "usd":
+        return ""
     cents = obj.get("amount_subtotal") or obj.get("amount_total")
     if obj.get("mode") == "payment":
         return f"credits:{CREDIT_PACKS[cents]}" if cents in CREDIT_PACKS else ""
-    return _plan_cents().get(cents, "pro")
+    return _plan_cents().get(cents, "") if obj.get("mode") == "subscription" else ""
 
 
 def stripe_api(path: str, form: dict, method: str = "POST") -> dict:
@@ -1162,6 +1346,32 @@ def stripe_api(path: str, form: dict, method: str = "POST") -> dict:
         raise HTTPException(502, f"Stripe said {e.code}") from None
     except (urllib.error.URLError, TimeoutError, OSError):
         raise HTTPException(503, "can't reach Stripe right now") from None
+
+
+def _cancel_quietly(sub: str) -> None:
+    try:
+        stripe_api(f"subscriptions/{sub}", {}, "DELETE")
+    except HTTPException as e:                            # it may be gone already
+        print(f"[stripe] couldn't cancel {sub}: {e.detail}")
+
+
+def _undo_double(sub: str, invoice: str) -> None:
+    """Cancel a second subscription right away and refund what it charged (12-11)."""
+    _cancel_quietly(sub)
+    if not invoice:
+        return
+    try:
+        inv = stripe_get(f"invoices/{invoice}", {"expand[]": "payments"})
+        pi = inv.get("payment_intent") or ""
+        if not pi:                                        # newer API versions list payments instead
+            for p in ((inv.get("payments") or {}).get("data") or []):
+                pi = ((p.get("payment") or {}).get("payment_intent")) or pi
+        if pi:
+            stripe_api("refunds", {"payment_intent": pi if isinstance(pi, str) else pi.get("id", ""), "reason": "duplicate"})
+        elif inv.get("charge"):
+            stripe_api("refunds", {"charge": inv["charge"], "reason": "duplicate"})
+    except HTTPException as e:
+        print(f"[stripe] couldn't refund invoice {invoice}: {e.detail}")
 
 
 def stripe_get(path: str, params: dict | None = None) -> dict:
@@ -1194,10 +1404,10 @@ def promo_info(code: str, now: float | None = None) -> dict:
     code = str(code or "").strip()
     if not code or len(code) > 40 or not all(ch.isalnum() or ch in "-_" for ch in code):
         return {"ok": False, "why": "invalid"}
-    found = stripe_get("promotion_codes", {"code": code, "limit": 1, "expand[]": "data.coupon"}).get("data") or []
+    found = stripe_get("promotion_codes", {"code": code, "limit": 10}).get("data") or []
     if not found:
         return {"ok": False, "why": "invalid"}
-    pc = found[0]
+    pc = next((item for item in found if item.get("active")), found[0])
     c = pc.get("coupon") or (pc.get("promotion") or {}).get("coupon") or {}
     if isinstance(c, str):
         c = stripe_get(f"coupons/{urllib.parse.quote(c)}")
@@ -1249,33 +1459,78 @@ async def stripe_webhook(request: Request):
     u = get_usage()
     customer = obj.get("customer") or ""
     user = (u.get_account("stripe:" + customer) or {}).get("user", "") if customer else ""
-    if kind == "checkout.session.completed":
-        user = _ref_user(obj.get("client_reference_id")) or \
-            str((obj.get("customer_details") or {}).get("email") or "").lower()
+    if kind in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
+        # Unpaid completion is not a receipt. Leave it eligible for delayed success.
+        status = obj.get("payment_status")
+        if status != "paid" and not (status == "no_payment_required" and obj.get("amount_total") == 0):
+            return {"ok": True, "note": "not paid"}
+        session = obj.get("id")
+        if not session:
+            raise HTTPException(400, "missing Checkout Session id")
+        user = _ref_user(obj.get("client_reference_id")) or (obj.get("customer_details") or {}).get("email", "")
+        user = (user or "").strip().lower()
         if not user:
             return {"ok": True, "note": "no account on this checkout"}
-        if customer:
-            u.set_account("stripe:" + customer, {"user": user})
         what = _bought(obj)
-        if what.startswith("credits:"):                  # a one-off pack of points
-            add_credits(user, int(what.split(":")[1]))
-        elif what:
-            _set_pro(user, plan=what, until=now + 35 * 86400, stripe_customer=customer,
-                     stripe_sub=obj.get("subscription") or "", cancels=False)
-    elif not user:
-        return {"ok": True, "note": "unknown customer"}       # not ours (or not linked yet)
-    elif kind == "invoice.paid":
+        pack = what.startswith("credits:") and obj.get("mode") == "payment"
+        if not pack and not (what in ("pro", "max") and obj.get("mode") == "subscription"):
+            return {"ok": True, "note": "unknown checkout product"}
+        new_sub = obj.get("subscription") or ""
+
+        def apply(acct):
+            # Pure transaction callback. Firestore can run it more than once.
+            if pack:
+                acct["credits_last"] = now
+                acct.pop("credits_until", None)
+                return int(what.split(":")[1]), customer, "granted"
+            old = acct.get("stripe_sub") or ""
+            live = acct.get("why") == "paid" and float(acct.get("until") or 0) > now and not acct.get("cancels")
+            if old and old == new_sub:
+                return 0, customer, "granted"
+            if live and old and new_sub and what == acct.get("paid_plan"):
+                acct["dup_refund"] = now
+                return 0, "", "refund"
+            if (obj.get("metadata") or {}).get("dm_offer") == "first_pro" and not intro_eligible(acct):
+                return 0, "", "refund"
+            annual = obj.get("amount_subtotal") in YEAR_CENTS
+            end = _year_end(now) if annual else now + 35 * 86400
+            acct.update(plan=what, paid_plan=what, why="paid", until=end, ever_subscribed=True,
+                        billing_cycle="year" if annual else "month",
+                        stripe_customer=customer, stripe_sub=new_sub, cancels=False)
+            return 0, customer, old if live and old and new_sub else "granted"
+
+        action = u.fulfill(session, user, now, apply)
+        if action is None:
+            return {"ok": True, "note": "already processed"}
+        if action == "refund":
+            _undo_double(new_sub, obj.get("invoice") or "")
+            return {"ok": True, "note": "duplicate subscription refunded"}
+        if action != "granted":
+            _cancel_quietly(action)
+        return {"ok": True}
+    if not user:
+        return {"ok": True, "note": "unknown customer"}
+    acct = u.get_account(user) or {}
+    sub = (obj.get("id") if kind.startswith("customer.subscription.") else
+           obj.get("subscription") or ((obj.get("parent") or {}).get("subscription_details") or {}).get("subscription"))
+    if acct.get("stripe_customer") != customer or (sub and acct.get("stripe_sub") and sub != acct["stripe_sub"]):
+        return {"ok": True, "note": "not the current subscription"}
+    if kind == "invoice.paid":
         if not obj.get("subscription") and not _period_end(obj):
             return {"ok": True, "note": "not a subscription invoice"}
         end = _period_end(obj)
-        _set_pro(user, plan=_plan_cents().get(_price_cents(obj)), until=(end or now + 31 * 86400) + GRACE)
+        cents = _price_cents(obj)
+        _set_pro(user, plan=_plan_cents().get(cents), until=(end or (_year_end(now) if cents in YEAR_CENTS else now + 31 * 86400)) + GRACE,
+                 **_terms(cents))
     elif kind == "customer.subscription.updated":
         status, end = obj.get("status"), _period_end(obj)
-        if status in ("active", "trialing", "past_due"):     # also Pro <-> Max switches in the portal
-            _set_pro(user, plan=_plan_cents().get(_price_cents(obj)), until=(end or now) + GRACE,
+        if status == "active":     # also Pro <-> Max switches in the portal
+            cents = _price_cents(obj)
+            _set_pro(user, plan=_plan_cents().get(cents), **_terms(cents),
+                     until=end + GRACE if end else acct.get("until", now),
                      cancels=bool(obj.get("cancel_at_period_end")))
         elif status in ("canceled", "unpaid", "incomplete_expired"):
-            _set_pro(user, until=end or now, cancels=False)
+            _set_pro(user, until=now, cancels=False)
     elif kind == "customer.subscription.deleted":
         _set_pro(user, until=now, cancels=False)
     return {"ok": True}
@@ -1322,11 +1577,13 @@ def me(authorization: str | None = Header(None)):
     acct = get_usage().get_account(user) or {}
     mem = acct.get("memory") or None
     return {"user": user, **_status(user, plan),
+            "intro_eligible": intro_eligible(acct), "billing_cycle": acct.get("billing_cycle", "month"),
             "memory": {**mem, "key": get_vault().get(user) is not None} if mem else
                       ({"key": True} if get_vault().get(user) is not None else None),   # 12-09: the account's memory
             "cancels": bool(acct.get("cancels")) and plan["name"] in PAID,   # renews off: paid plan to plan_until
+            "dup_refund": acct.get("dup_refund") or 0,   # 12-11: a second payment was refunded (when)
             "admin": user.lower() in admins,      # sees problem reports in a window of their own
-            "models": plan["models"],
+            "models": selectable(plan),
             "ai": bool(plan["models"]),            # False: the free plan (no AI features)
             "point_usd": point_usd(),
             "all_models": {m: model_info(m) for m in allowed_models()},
@@ -1341,12 +1598,40 @@ def _welcome_info(acct: dict, plan: dict) -> dict:
             "after_min": welcome_after(), "created": acct.get("created")}
 
 
+def welcome_per_ip_day() -> int:
+    """12-11: at most this many welcome gifts a day from one network address
+    (RELAY_WELCOME_PER_IP_DAY, default 3; 0 = no limit): a farm of fresh accounts made from
+    one place (virtual machines, scripts) stops there, a family or an office is fine."""
+    try:
+        return int(env("RELAY_WELCOME_PER_IP_DAY", "3"))
+    except ValueError:
+        return 3
+
+
+def client_ip(request: Request) -> str:
+    # Cloud Run puts the caller's address LAST in X-Forwarded-For; anything before it is
+    # whatever the caller sent, so it can't be trusted
+    fwd = [x.strip() for x in (request.headers.get("x-forwarded-for") or "").split(",") if x.strip()]
+    return fwd[-1] if fwd else (request.client.host if request.client else "?")
+
+
+def _hashed(kind: str, value: str) -> str:
+    return f"{kind}:" + hashlib.sha256(value.strip().lower().encode()).hexdigest()
+
+
 @app.post("/v1/welcome/claim")
-def welcome_claim(authorization: str | None = Header(None)):
+async def welcome_claim(request: Request, authorization: str | None = Header(None)):
     """12-10: the app says "10 minutes used" (it may have recorded before you signed up): the
     welcome gift starts now. Once per address (a deleted account's address gets none), never on
-    top of a paid plan. Claiming at once is what sign-up used to give, so nothing to abuse."""
+    top of a paid plan.
+    12-11: and once per computer (the app sends a hash of the PC's id: a new e-mail on the same
+    PC gets none), at most RELAY_WELCOME_PER_IP_DAY a day from one network. Only hashes are kept."""
     user = user_of(authorization)
+    try:
+        body = json.loads(await request.body() or b"{}")
+    except ValueError:
+        body = {}
+    pc = str(body.get("pc") or "")[:128] if isinstance(body, dict) else ""
     u = get_usage()
     acct = account(user)
     now = time.time()
@@ -1356,8 +1641,19 @@ def welcome_claim(authorization: str | None = Header(None)):
         acct["welcome_pending"] = False
         u.set_account(user, acct)
         return {"claimed": False, "why": "has_plan"}
+    pc_key = _hashed("welcome-pc", pc) if pc else ""
+    if pc_key and u.get_account(pc_key):
+        acct["welcome_pending"] = False              # this computer had its gift: for good
+        u.set_account(user, acct)
+        return {"claimed": False, "why": "pc_used"}
+    ip_key, day = _hashed("welcome-ip", client_ip(request)), period_key("day")
+    if welcome_per_ip_day() and u.used(ip_key, day) >= welcome_per_ip_day():
+        return {"claimed": False, "why": "busy"}     # still pending: another day, it goes through
     acct.update(plan="welcome", why="welcome", until=now + welcome_days() * 86400, welcome_pending=False, welcomed_at=now)
     u.set_account(user, acct)
+    if pc_key:
+        u.set_account(pc_key, {"at": now})
+    u.charge(ip_key, 1, day)
     w = plans().get("welcome") or {}
     return {"claimed": True, "days": welcome_days(), "points": w.get("points", 0), "until": acct["until"]}
 
@@ -1366,29 +1662,39 @@ def welcome_claim(authorization: str | None = Header(None)):
 async def step(request: Request, authorization: str | None = Header(None)):
     user = user_of(authorization)
     raw = await request.body()
-    if len(raw) > MAX_BODY:
+    if len(raw) > LONG_BODY:
         raise HTTPException(413, "request too large")
     try:
         body = json.loads(raw)
     except ValueError:
+        if len(raw) > MAX_BODY:
+            raise HTTPException(413, "request too large") from None
         raise HTTPException(400, "not JSON") from None
+    if not isinstance(body, dict):
+        raise HTTPException(400, "expected an object")
     plan = plan_of(user, account(user))
-    # The daily diary ("what you did today", the weekly report) is FREE for everyone
-    # (12-03 product decision): always the cheapest model, not counted against the
-    # plan's points, but capped per day so "free" can't be used as a free chatbot.
+    # Diary runs retain their daily cap and do not spend question points.
     diary = body.get("purpose") == "diary"
     if not plan["models"]:                     # the free plan: no AI (12-08)
         raise HTTPException(402, "AI features need Pro (your free plan has recording, search"
                                  " and the local day summary)")
-    if diary:
-        body["model"] = cheapest_model()
-        get_usage().take(user, diary_limit(plan), 1, "diary-" + period_key("day"))
-    model = body.get("model") or plan["models"][0]
+    choices = selectable(plan)
+    if not choices:
+        raise HTTPException(402, "No available model for this plan")
+    model = body.get("model")
+    if not model or model == "auto" or (diary and plan["name"] not in PAID):
+        model = choices[0]
     if model not in allowed_models():
         raise HTTPException(400, f"model not offered; use one of {allowed_models()}")
-    if model not in plan["models"]:
-        raise HTTPException(402, f"{model} needs Pro; your plan ({plan['name']}) has"
-                                 f" {', '.join(plan['models'])}")
+    if model not in choices:
+        if plan["name"] == "welcome":
+            model = choices[0]  # older clients may still send their previous selection
+        else:
+            raise HTTPException(402, f"{model} needs {model_info(model)['plan'].title()}")
+    if len(raw) > MAX_BODY and model not in (HAIKU, FLASH_LITE):
+        raise HTTPException(413, "request too large")
+    if diary:
+        get_usage().take(user, diary_limit(plan), 1, "diary-" + period_key("day"))
     # Only the fields Gemini needs pass through: nothing else can be smuggled upstream.
     upstream = {k: body[k] for k in ("systemInstruction", "contents", "tools", "generationConfig")
                 if k in body}
@@ -1405,6 +1711,16 @@ async def step(request: Request, authorization: str | None = Header(None)):
                                  " or go Pro.")
     if get_usage().used(user, "seen-" + day) == 0:          # active today (counts, not content)
         get_usage().charge(user, 1, "seen-" + day)
+    requested = model
+    model = route_input(requested, upstream, plan)
+    if requested == HAIKU and model != requested:
+        # Gemini needs a migration marker for tool calls made by another provider.
+        for turn in upstream.get("contents", []):
+            if turn.get("role") == "model":
+                for part in turn.get("parts", []):
+                    if "functionCall" in part:
+                        part.setdefault("thoughtSignature", "skip_thought_signature_validator")
+                        break
     status, data = forward(model, upstream)
     if status != 200:
         msg = (data.get("error") or {}).get("message", "upstream error")

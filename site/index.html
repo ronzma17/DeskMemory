@@ -80,8 +80,8 @@
   <h2 data-t="priceT"></h2>
   <div class="grid prices">
     <div class="price"><h3 data-t="free"></h3><p class="big">$0</p><ul id="freeList"></ul></div>
-    <div class="price pro"><h3>Pro</h3><p class="big"><span data-t="soon"></span><span class="per" data-t="perMonth"></span></p><ul id="proList"></ul><p class="note" data-t="trial"></p></div>
-    <div class="price max"><h3>Max</h3><p class="big">$100<span class="per" data-t="perMonth"></span></p><ul id="maxList"></ul><p class="note" data-t="credNote"></p></div>
+    <div class="price pro"><h3>Pro</h3><p class="big">$8.99<span class="per" data-t="firstMonth"></span></p><p class="note" data-t="annualPro"></p><ul id="proList"></ul><p class="note" data-t="trial"></p></div>
+    <div class="price max"><h3>Max</h3><p class="big">$100<span class="per" data-t="perMonth"></span></p><p class="note" data-t="annualMax"></p><ul id="maxList"></ul><p class="note" data-t="credNote"></p></div>
   </div>
 </div></section>
 
@@ -158,7 +158,9 @@ const T = {
     "p4": "Pause from the tray. Remove saved records by time, app or site.",
     "priceT": "Start free. Add AI when you need it.",
     "free": "Free",
-    "soon": "$16.99",
+    "firstMonth": " first month",
+    "annualPro": "Then $16.99/mo. Or $14.99/mo billed annually.",
+    "annualMax": "$89/mo billed annually.",
     "perMonth": "/ month",
     "freeList": [
       "Unlimited recording and search",
@@ -172,13 +174,16 @@ const T = {
       "Ask AI about your saved records, about 900 questions per month",
       "Your day and your week, written up for you",
       "To-dos found for you and ticked off when done",
-      "Choose an AI model for each question"
+      "Choose an AI model for each question",
+      "Claude Haiku 5.5",
+      "Claude Sonnet 5.5"
     ],
     "maxList": [
       "Everything in Pro",
       "About 6,000 questions a month",
       "50 written diary runs a day",
-      "For heavy daily use"
+      "For heavy daily use",
+      "Claude Opus 5.5 · Max only"
     ],
     "credNote": "Ran out mid-month? Pro and Max can buy extra points any time ($5 for 3,000).",
     "trial": "New accounts include 14 days to try paid features with 500 credits. No card required. Credit use varies by model.",
@@ -302,7 +307,9 @@ const T = {
     "p4": "从托盘一键暂停，或按时间、应用和网站删除已有记录。",
     "priceT": "搜索免费，按需选择 AI",
     "free": "免费版",
-    "soon": "$16.99",
+    "firstMonth": " 首月",
+    "annualPro": "之后 $16.99/月，或选年付，折合 $14.99/月。",
+    "annualMax": "年付折合 $89/月。",
     "perMonth": "/ 月",
     "freeList": [
       "不限量录制和搜索",
@@ -316,13 +323,16 @@ const T = {
       "用 AI 询问保存的记录，每月约 900 次",
       "每天的小结和周报，帮你写好",
       "自动找出待办，做完自动打勾",
-      "根据问题选择 AI 模型"
+      "根据问题选择 AI 模型",
+      "Claude Haiku 5.5",
+      "Claude Sonnet 5.5"
     ],
     "maxList": [
       "Pro 的全部功能",
       "每月约 6,000 次提问",
       "每天 50 次 AI 日记",
-      "适合每天大量使用"
+      "适合每天大量使用",
+      "Claude Opus 5.5 · Max 专属"
     ],
     "credNote": "月中用完了？Pro 和 Max 随时可以加购点数（$5 买 3,000 点）。",
     "trial": "新账号可体验 14 天付费功能，含 500 体验点数，无需绑卡。不同模型消耗的点数不同。",
@@ -446,7 +456,9 @@ const T = {
     "p4": "從系統匣一鍵暫停，或依時間、應用程式和網站刪除已有記錄。",
     "priceT": "搜尋免費，按需選擇 AI",
     "free": "免費版",
-    "soon": "$16.99",
+    "firstMonth": " 首月",
+    "annualPro": "之後 $16.99/月，或選年付，折合 $14.99/月。",
+    "annualMax": "年付折合 $89/月。",
     "perMonth": "/ 月",
     "freeList": [
       "不限量錄製和搜尋",
@@ -460,13 +472,16 @@ const T = {
       "用 AI 詢問儲存的記錄，每月約 900 次",
       "每天的小結和週報，幫你寫好",
       "自動找出待辦，做完自動打勾",
-      "依照問題選擇 AI 模型"
+      "依照問題選擇 AI 模型",
+      "Claude Haiku 5.5",
+      "Claude Sonnet 5.5"
     ],
     "maxList": [
       "Pro 的全部功能",
       "每月約 6,000 次提問",
       "每天 50 次 AI 日記",
-      "適合每天大量使用"
+      "適合每天大量使用",
+      "Claude Opus 5.5 · Max 專屬"
     ],
     "credNote": "月中用完了？Pro 和 Max 隨時可以加購點數（$5 買 3,000 點）。",
     "trial": "新帳號可體驗 14 天付費功能，含 500 體驗點數，無需綁卡。不同模型消耗的點數不同。",

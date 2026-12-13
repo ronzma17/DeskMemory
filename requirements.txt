@@ -23,3 +23,9 @@ winrt-Windows.Storage.Streams>=2.0; sys_platform == "win32"
 
 # development
 pytest>=8.0
+
+# macOS 14+ development preview. Never import these frameworks on Windows.
+keyring>=25.5; sys_platform == "darwin"
+pyobjc-framework-ScreenCaptureKit>=10.1; sys_platform == "darwin"
+pyobjc-framework-Vision>=10.1; sys_platform == "darwin"
+pyobjc-framework-Quartz>=10.1; sys_platform == "darwin"

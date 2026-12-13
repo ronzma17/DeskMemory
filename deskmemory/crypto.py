@@ -33,6 +33,9 @@ def _protect(data: bytes) -> bytes:
     if sys.platform == "win32":
         import win32crypt
         return win32crypt.CryptProtectData(data, "DeskMemory key", None, None, None, 0)
+    if sys.platform == "darwin":
+        from .mac_native import protect
+        return protect(data)
     return data  # dev/test machines without DPAPI: plain file (warned below)
 
 
@@ -40,6 +43,9 @@ def _unprotect(blob: bytes) -> bytes:
     if sys.platform == "win32":
         import win32crypt
         return win32crypt.CryptUnprotectData(blob, None, None, None, 0)[1]
+    if sys.platform == "darwin":
+        from .mac_native import unprotect
+        return unprotect(blob)
     return blob
 
 
@@ -55,7 +61,7 @@ def load_key(data_dir: Path | str, create: bool = True) -> bytes:
     tmp = path.with_suffix(".tmp")
     tmp.write_bytes(_protect(key))
     tmp.replace(path)
-    if sys.platform != "win32":
+    if sys.platform not in ("win32", "darwin"):
         print(f"[crypto] no DPAPI on this OS: key saved UNPROTECTED in {path}")
     return key
 

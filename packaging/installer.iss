@@ -1,0 +1,151 @@
+﻿; Inno Setup 6.5+ Unicode, per user. Build via build_installer.ps1.
+#ifndef AppVersion
+  #error AppVersion must be supplied by the build script
+#endif
+[Setup]
+AppId=DeskMemory.Desktop.User
+AppName=DeskMemory
+AppVersion={#AppVersion}
+AppPublisher=DeskMemory
+DefaultDirName={localappdata}\Programs\DeskMemory
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0
+WizardStyle=modern
+DisableWelcomePage=no
+DisableDirPage=no
+DisableProgramGroupPage=yes
+ShowLanguageDialog=yes
+SetupIconFile=deskmemory.ico
+UninstallDisplayIcon={app}\program\DeskMemory.exe
+OutputDir=..\dist
+OutputBaseFilename=DeskMemory-{#AppVersion}-windows-x64-Setup
+Compression=lzma2
+SolidCompression=yes
+CloseApplications=yes
+RestartApplications=no
+AllowNetworkDrive=no
+UsePreviousTasks=yes
+[Languages]
+Name: "en"; MessagesFile: "compiler:Default.isl"
+Name: "zh"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+[Messages]
+en.WelcomeLabel2=Find what you saw on your screen. DeskMemory saves your screen history encrypted on this PC. Optional AI and cloud features may send data off this device.%n%nClose DeskMemory before continuing.
+zh.WelcomeLabel2=找回你在屏幕上看过的内容。屏幕记忆加密保存在这台电脑上。使用可选的 AI 或云备份功能时，部分数据会发送到设备外。%n%n请先退出正在运行的 DeskMemory。
+[CustomMessages]
+en.Desktop=Create a desktop shortcut
+zh.Desktop=创建桌面快捷方式
+en.Start=Create a Start menu shortcut
+zh.Start=创建开始菜单快捷方式
+en.Launch=Launch DeskMemory now
+zh.Launch=立即启动 DeskMemory
+en.Terms=Terms of service
+zh.Terms=用户协议
+en.Privacy=Privacy policy
+zh.Privacy=隐私政策
+en.Accept=I agree to the terms and have read the privacy policy.
+zh.Accept=我同意用户协议并已阅读隐私政策。
+en.Review=Review how DeskMemory records, stores and uses your data.
+zh.Review=请了解 DeskMemory 如何记录、保存和使用你的数据。
+en.Keep=Uninstalling keeps your local memories and settings. To erase memories, cancel and use the app's privacy controls first. Continue uninstalling?
+zh.Keep=卸载会保留本机记忆和设置。如需删除记忆，请先取消，在应用的隐私设置中完成验证和删除。继续卸载吗？
+en.BadDir=Choose a new folder separate from your memory data and any existing programs.
+zh.BadDir=请选择独立的空目录，不要安装到记忆数据或其他程序所在的目录。
+[Tasks]
+Name: "desktop"; Description: "{cm:Desktop}"
+Name: "start"; Description: "{cm:Start}"
+[Files]
+; The updater swaps the whole program subdirectory. Uninstaller stays in its parent.
+Source: "..\dist\DeskMemory\*"; DestDir: "{app}\program"; Flags: recursesubdirs createallsubdirs ignoreversion
+[Icons]
+Name: "{userdesktop}\DeskMemory"; Filename: "{app}\program\DeskMemory.exe"; Tasks: desktop
+Name: "{userprograms}\DeskMemory"; Filename: "{app}\program\DeskMemory.exe"; Tasks: start
+[Run]
+Filename: "{app}\program\DeskMemory.exe"; Description: "{cm:Launch}"; Flags: nowait postinstall skipifsilent
+[UninstallDelete]
+Type: files; Name: "{app}\DeskMemory.setup"
+[Code]
+var
+  Review: TWizardPage;
+  Consent: TNewCheckBox;
+
+procedure OpenPolicy(Sender: TObject);
+var
+  Doc: String;
+  Code: Integer;
+begin
+  if TNewButton(Sender).Tag = 1 then Doc := 'terms' else Doc := 'privacy';
+  if not ShellExec('open', 'https://ronzma17.github.io/DeskMemory/' + Doc + '.html', '', '', SW_SHOWNORMAL, ewNoWait, Code) then
+    MsgBox(SysErrorMessage(Code), mbError, MB_OK);
+end;
+
+procedure PolicyButton(Id: Integer; CaptionText: String);
+var
+  B: TNewButton;
+begin
+  B := TNewButton.Create(Review);
+  B.Parent := Review.Surface;
+  B.SetBounds(0, ScaleY(36 * (Id - 1)), ScaleX(205), ScaleY(28));
+  B.Caption := CaptionText;
+  B.Tag := Id;
+  B.OnClick := @OpenPolicy;
+end;
+
+procedure InitializeWizard;
+begin
+  Review := CreateCustomPage(wpWelcome, CustomMessage('Terms') + ' / ' + CustomMessage('Privacy'), CustomMessage('Review'));
+  PolicyButton(1, CustomMessage('Terms'));
+  PolicyButton(2, CustomMessage('Privacy'));
+  Consent := TNewCheckBox.Create(Review);
+  Consent.Parent := Review.Surface;
+  Consent.SetBounds(0, ScaleY(90), Review.SurfaceWidth, ScaleY(32));
+  Consent.Caption := CustomMessage('Accept');
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  Dir, DataDir: String;
+begin
+  Result := True;
+  if CurPageID = Review.ID then begin
+    Result := Consent.Checked;
+    if not Result then MsgBox(CustomMessage('Accept'), mbInformation, MB_OK);
+  end;
+  if CurPageID = wpSelectDir then begin
+    Dir := AddBackslash(Lowercase(ExpandFileName(WizardDirValue)));
+    DataDir := AddBackslash(Lowercase(ExpandConstant('{localappdata}\DeskMemory')));
+    Result := (Pos(DataDir, Dir) <> 1) and (Pos(Dir, DataDir) <> 1) and
+      (not DirExists(Dir + 'program') or FileExists(Dir + 'DeskMemory.setup'));
+    if not Result then MsgBox(CustomMessage('BadDir'), mbError, MB_OK);
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Lang: String;
+begin
+  if CurStep = ssPostInstall then begin
+    if ActiveLanguage = 'zh' then Lang := 'zh-Hans' else Lang := 'en';
+    if not SaveStringToFile(ExpandConstant('{app}\DeskMemory.setup'), Lang, False) then
+      RaiseException('Could not save DeskMemory.setup');
+  end;
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  Result := UninstallSilent or (MsgBox(CustomMessage('Keep'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES);
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Command: String;
+  RunKey: String;
+begin
+  if CurUninstallStep = usUninstall then begin
+    RunKey := 'Software\Microsoft\Windows\CurrentVersion\Run';
+    if RegQueryStringValue(HKCU, RunKey, 'DeskMemory', Command) then
+      if CompareText(Command, '"' + ExpandConstant('{app}\program\DeskMemory.exe') + '" --login') = 0 then
+        RegDeleteValue(HKCU, RunKey, 'DeskMemory');
+  end;
+end;

@@ -167,16 +167,19 @@ def test_a_renamed_excluded_folder_is_followed(tmp_path):
     assert n[-1]["kind"] == "folder" and n[-1]["args"][1] == str(tmp_path / "Secret")
 
 
-def test_one_click_clean_up(tmp_path):
-    import subprocess, sys, time as _t
+def test_one_click_clean_up(tmp_path, monkeypatch):
+    import subprocess, sys
     home = tmp_path / "home"
-    subprocess.run([sys.executable, "tools/make_demo_data.py", str(home)], check=True, capture_output=True)
+    # Keep demo dates fixed for marketing screenshots, but use recent days here.
+    subprocess.run([sys.executable, "-c",
+                    "from tools import make_demo_data as demo; "
+                    "demo.DAY0 = demo.datetime.now() - demo.timedelta(days=3); "
+                    "raise SystemExit(demo.main())", str(home)], check=True, capture_output=True)
     from deskmemory.config import Config
-    import os
-    os.environ["DESKMEMORY_HOME"] = str(home)
+    monkeypatch.setenv("DESKMEMORY_HOME", str(home))
+    cfg = Config()
+    api = Api(Store(cfg.db_path, threads=True), cfg.data_dir)
     try:
-        cfg = Config()
-        api = Api(Store(cfg.db_path, threads=True), cfg.data_dir)
         st = api.storage()
         assert st["shots_full"] > 0 and st["shots_key"] == 0
         p = api.storage_plan()
@@ -184,10 +187,10 @@ def test_one_click_clean_up(tmp_path):
         assert set(by) == {7, 3, 1} and by[7]["shots"] == 0 and by[1]["shots"] > 0 and by[1]["free"] > 0
         r = api.storage_clean({"keep": 1})
         assert r["tidy"] is False and r["shots_full"] < st["shots_full"]   # once; no automatic clean-up
-        assert api.search("CMAU1234567")["hits"] or True          # text stays searchable
+        assert api.search("DMOU4471180")["hits"]          # text stays searchable
         assert api.storage_plan()["choices"][-1]["shots"] == 0
     finally:
-        os.environ.pop("DESKMEMORY_HOME", None)
+        api.store.close()
 
 
 def test_only_new_entries_show_on_the_privacy_page(tmp_path, monkeypatch):
@@ -209,7 +212,7 @@ def test_storage_settings(data):
     r = api.storage_settings({"every": 7, "keep_shots": 14, "keep_keys": 1095, "keep_text": 365, "warn_low": False})
     assert r["every"] == 7 and r["keep_shots"] == 14 and r["keep_keys"] == 1095 and r["keep_text"] == 365 and r["warn_low"] is False
     with pytest.raises(ValueError):
-        api.storage_settings({"every": 3})
+        api.storage_settings({"every": 2})
     from deskmemory import retention
     api.storage_auto({"on": True})
     assert not retention.auto_due(api.store, now=__import__("time").time() + 6 * 86400)
@@ -247,3 +250,18 @@ def test_cleanup_on_by_default_for_new_installs_only(tmp_path, data):
     assert not old.storage()["tidy"]
     old.storage_auto({"on": False}); old.storage_auto({"on": True})
     assert old.storage()["tidy"]                                # the user's choice sticks
+
+
+def test_clean_up_can_run_every_day_or_every_3_days(data):
+    """12-10: for computers short on space."""
+    import time
+    from deskmemory import retention
+    tmp_path, ids = data
+    api = api_of(tmp_path)
+    api.storage_auto({"on": True})
+    now = time.time()
+    for days in (1, 3):
+        assert api.storage_settings({"every": days})["every"] == days
+        api.store.set_meta(retention.LAST_AUTO, str(now))
+        assert not retention.auto_due(api.store, now=now + days * 86400 - 60)
+        assert retention.auto_due(api.store, now=now + days * 86400 + 60)

@@ -140,10 +140,13 @@ class Updater:
         self._ready()
 
     def _run(self, info: dict) -> None:
+        folder = self.data_dir / "update" / str(info.get("latest") or "x")
         try:
-            folder = self.data_dir / "update" / info["latest"]
             if folder.exists():
                 shutil.rmtree(folder, ignore_errors=True)
+            from . import jobs
+            # 12-11: the zip and what's in it, side by side for a moment; say so before downloading
+            jobs.need_room(folder, 3 * int(info.get("zip_size") or 150 * 1024 * 1024))
             folder.mkdir(parents=True, exist_ok=True)
             name = info["zip_url"].rsplit("/", 1)[-1]
             zpath = folder / name
@@ -180,7 +183,9 @@ class Updater:
             self.staged = app
             self._ready()
         except Exception as e:
-            self._set(phase="error", error=str(e)[:200])
+            from . import jobs
+            shutil.rmtree(folder, ignore_errors=True)       # no half download left taking space
+            self._set(phase="error", error="disk_full" if isinstance(e, jobs.DiskFull) else str(e)[:200])
 
     def _ready(self) -> None:
         self._set(phase="ready")

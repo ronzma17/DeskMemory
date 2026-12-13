@@ -138,10 +138,18 @@ def main(argv: list[str] | None = None) -> int:
     if moved:
         print(moved)
     cfg = Config()
-    from .restore import apply_pending
+    from .restore import apply_pending, wait_for_previous
+    wait_for_previous()                        # restarted by "Restart now": the old one must be gone first
     swapped = apply_pending(cfg.data_dir)      # 12-09: a restore prepared in Settings, before anything opens the database
     if swapped:
         print(swapped)
+    try:                                       # 12-10: what a killed backup / restore / merge left behind
+        from .cloud import sweep
+        gone = sweep(cfg.data_dir)
+        if gone:
+            print(f"[cloud] cleaned up after an unfinished backup or restore: {', '.join(gone)}")
+    except Exception as e:                     # never stops the app from starting
+        print(f"[cloud] clean-up skipped: {e}")
 
     if args.cmd == "login":
         return 0 if google_login(cfg, args.url) else 1
@@ -754,8 +762,7 @@ def ai_cmd(cfg: Config, args) -> int:
     elif args.action == "on":
         if s.ai_provider == "relay":
             print(AI_NOTICE.format(
-                who=f"the DeskMemory server ({s.ai_relay_url}), which passes it to Google"
-                    f" Gemini ({s.ai_model or 'model not set'})",
+                who=f"the DeskMemory server ({s.ai_relay_url}), which uses Anthropic Claude or Google Gemini",
                 terms="The server keeps no copy: it only counts how many requests you made."))
         else:
             print(AI_NOTICE.format(who=f"Google Gemini ({s.ai_model or 'model not set'})",
@@ -788,11 +795,13 @@ def auto_models(allowed: list[str], info: dict) -> dict:
     """Cheapest allowed model for simple questions; 3.8 Flash for hard ones if the plan
     has it (Gemini 4 only when the user picks it: one summary there costs ~$1)."""
     rel = lambda m: (info.get(m) or {}).get("relative", 99) if isinstance(info.get(m), dict) else 99
-    simple = min(allowed, key=rel) if allowed else ""
+    # 12-12: models the server marks "manual" (Claude, while it's new) only when picked by hand
+    pool = [m for m in allowed if not (isinstance(info.get(m), dict) and info[m].get("manual"))] or allowed
+    simple = min(pool, key=rel) if pool else ""
     return {"simple": simple, "hard": AUTO_HARD if AUTO_HARD in allowed else simple}
 
 
-def make_asker(cfg: Config, store, on_progress=None, dates: bool = True):
+def make_asker(cfg: Config, store, on_progress=None, dates: bool = True, *, relay_model: str | None = None):
     """An Asker ready to use, or a message saying what's missing."""
     from . import ask
     from .privacy import load_settings
@@ -800,9 +809,10 @@ def make_asker(cfg: Config, store, on_progress=None, dates: bool = True):
     if s.ai_provider == "relay":
         token = ask.load_ai_key(cfg.data_dir, ask.RELAY_TOKEN_FILE)
         if s.ai_enabled and token and s.ai_relay_url:
-            prov = ask.RelayProvider(s.ai_relay_url, token, s.ai_model)
+            model = s.ai_model if relay_model is None else relay_model
+            prov = ask.RelayProvider(s.ai_relay_url, token, model)
             auto = None
-            if s.ai_model == "auto":
+            if model == "auto":
                 try:
                     info = prov.me()
                 except ask.ProviderError as e:
@@ -949,7 +959,7 @@ def cloud_cmd(cfg: Config, store, action: str | None) -> int:
             action = "now"
         if action == "now":
             t0 = time.perf_counter()
-            r = cloud.cloud_backup(store, cfg.data_dir, cfg.db_path, s)
+            r = cloud.cloud_backup(store, cfg.data_dir, cfg.db_path, s, gentle=False)
             size = (f"{r['bytes'] / 1e6:,.0f} MB" if r["bytes"] >= 1e6
                     else f"{r['bytes'] / 1e3:,.0f} KB")
             print(f"Backed up to Google Drive: {r['name']}, {size}"

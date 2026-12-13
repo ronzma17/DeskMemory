@@ -152,6 +152,9 @@ def test_firestore_usage_counts_and_limits(relay, monkeypatch):
         u.take("a@x.com", 2)
     assert u.used("a@x.com") == 2 and u.used("b@x.com") == 0
     assert u.take("a@x.com", 10, cost=3, period="m2026-11") == 3     # points, a month
+    for expected in ("granted", None):
+        assert u.fulfill("cs_a", "a@x.com", 1, lambda a: (3000, "cus_a", "granted")) == expected
+    assert u.used("a@x.com", "credits-bought") == 3000
     u.set_account("a@x.com", {"plan": "pro", "until": 5})
     assert u.get_account("a@x.com")["until"] == 5 and u.get_account("z@x.com") is None
     u.add_tokens("a@x.com", "gemini-3.5-flash-lite", 100, 7)
@@ -246,7 +249,7 @@ def test_plans_comped_and_models(relay, monkeypatch):
 
 
 def test_new_account_gets_welcome_points_then_free(relay, monkeypatch):
-    """12-08: a new account gets 500 points (here 20) on every model for 14 days; used up
+    """12-08: a new account gets 500 points (here 20) on the default model for 14 days; used up
     or expired, it's a free account. Welcome usage counts toward the free daily budget."""
     r, c, _ = relay
     plans = json.loads(r.env("RELAY_PLANS"))
@@ -256,7 +259,7 @@ def test_new_account_gets_welcome_points_then_free(relay, monkeypatch):
     monkeypatch.setenv("RELAY_WELCOME_AFTER_MIN", "0")          # at sign-up (the 12-08 way)
     t = auth(r, "new@x.com")
     flash = json.dumps({"model": "gemini-3.5-flash", "contents": []})
-    monkeypatch.setattr(r, "forward", lambda m, b: (200, meta(3000)))
+    monkeypatch.setattr(r, "forward", lambda m, b: (200, meta(9000)))
     res = c.post("/v1/step", headers=t, content=flash).json()          # $0.009 -> 9 points
     assert res["plan"] == "welcome" and res["points"] == 9 and res["plan_until"] > r.time.time() + 13.9 * 86400
     assert r.get_usage().used("_free_usd", "usd-" + r.period_key("day")) > 0    # counted in the free budget
@@ -363,26 +366,43 @@ def _last_code(r, kind):
 
 def test_signup_login_and_password_rules(relay):
     r, c, _ = relay
-    # asking for a code says the same thing for any address: no "who has an account" leak
     assert c.post("/v1/auth/email-code", json={"email": "a@x.com", "purpose": "signup"}).json() == {"sent": True}
     assert c.post("/v1/auth/email-code", json={"email": "b@x.com", "purpose": "reset"}).json() == {"sent": True}
     code = _last_code(r, "email")
-    bad = c.post("/v1/auth/set-password", json={"email": "a@x.com", "code": "000000", "password": "longenough"})
+    bad = c.post("/v1/auth/set-password", json={"email": "a@x.com", "code": "000000", "password": "longenough1!"})
     assert bad.status_code == 400                                   # b's code, or a wrong one
     c.post("/v1/auth/email-code", json={"email": "a@x.com", "purpose": "signup"})
     code = _last_code(r, "email")
-    short = c.post("/v1/auth/set-password", json={"email": "a@x.com", "code": code, "password": "short"})
-    assert short.status_code == 400 and "8" in short.json()["detail"]
-    ok = c.post("/v1/auth/set-password", json={"email": "A@x.com ", "code": code, "password": "correct horse"})
+    # 12-12: at least 8 characters with a letter, a number and a symbol
+    for weak in ("short1!", "longenough", "longenough1", "longenough!", "12345678!", "abc 1234"):
+        res = c.post("/v1/auth/set-password", json={"email": "a@x.com", "code": code, "password": weak})
+        assert res.status_code == 400 and res.json()["need"] == "weak", weak
+    ok = c.post("/v1/auth/set-password", json={"email": "A@x.com ", "code": code, "password": "correct horse 7!"})
     assert ok.status_code == 200 and ok.json()["user"] == "a@x.com"
     stored = json.dumps(r.get_usage().get_account("a@x.com"))
     assert "correct horse" not in stored and "scrypt$" in stored           # only a hash is kept
     assert c.post("/v1/auth/set-password", json={"email": "a@x.com", "code": code,
-                                                 "password": "again12345"}).status_code == 400   # used once
-    wrong = c.post("/v1/auth/login", json={"email": "a@x.com", "password": "nope nope"})
-    nobody = c.post("/v1/auth/login", json={"email": "zz@x.com", "password": "nope nope"})
-    assert wrong.status_code == nobody.status_code == 401 and wrong.json() == nobody.json()
-    tok = c.post("/v1/auth/login", json={"email": "a@x.com", "password": "correct horse"}).json()["token"]
+                                                 "password": "again12345!"}).status_code == 400   # used once
+    # 12-12: wrong password, no account, and a Google-only account each say what to do
+    wrong = c.post("/v1/auth/login", json={"email": "a@x.com", "password": "nope nope 1!"})
+    assert wrong.status_code == 401 and wrong.json()["need"] == ""
+    nobody = c.post("/v1/auth/login", json={"email": "zz@x.com", "password": "nope nope 1!"})
+    assert nobody.status_code == 404 and nobody.json()["need"] == "signup"
+    r.get_usage().set_account("g@x.com", {"created": 1})                 # signed in with Google before
+    goog = c.post("/v1/auth/login", json={"email": "g@x.com", "password": "nope nope 1!"})
+    assert goog.status_code == 409 and goog.json()["need"] == "google"
+    assert not (r.get_usage().get_account("g@x.com").get("auth") or {}).get("fails")   # not a wrong try
+    # creating an account that exists: told to sign in (password) or to use Google
+    taken = c.post("/v1/auth/email-code", json={"email": "a@x.com", "purpose": "signup"})
+    assert taken.status_code == 409 and taken.json()["need"] == "signin"
+    taken = c.post("/v1/auth/email-code", json={"email": "G@x.com", "purpose": "signup"})
+    assert taken.status_code == 409 and taken.json()["need"] == "google"
+    # ...and a Google account can get a password by email ("forgot password"), then use either
+    assert c.post("/v1/auth/email-code", json={"email": "g@x.com", "purpose": "reset"}).json() == {"sent": True}
+    pw = c.post("/v1/auth/set-password", json={"email": "g@x.com", "code": _last_code(r, "email"), "password": "g00gle pass!"})
+    assert pw.status_code == 200
+    assert c.post("/v1/auth/login", json={"email": "g@x.com", "password": "g00gle pass!"}).status_code == 200
+    tok = c.post("/v1/auth/login", json={"email": "a@x.com", "password": "correct horse 7!"}).json()["token"]
     st = c.get("/v1/auth/status", headers={"Authorization": f"Bearer {tok}"}).json()
     assert st == {"user": "a@x.com", "has_password": True, "two_step": False, "backup_left": 0}
 
@@ -401,7 +421,7 @@ def test_change_password_signs_out_other_sessions_and_two_step_guards_it(relay, 
     r, c, _ = relay
     old_tok = _mint_at(r, "g@x.com", time.time() - 100)   # signed in with Google earlier, no password
     h = {"Authorization": f"Bearer {old_tok}"}
-    res = c.post("/v1/auth/change-password", json={"old": "", "new": "first pass 1"}, headers=h)
+    res = c.post("/v1/auth/change-password", json={"old": "", "new": "first pass 1!"}, headers=h)
     assert res.status_code == 200
     assert c.get("/v1/me", headers=h).status_code == 401           # the old session is out
     h = {"Authorization": f"Bearer {res.json()['token']}"}         # this PC got a fresh one
@@ -415,26 +435,26 @@ def test_change_password_signs_out_other_sessions_and_two_step_guards_it(relay, 
     on = c.post("/v1/auth/2fa-enable", json={"totp": code()}, headers=h).json()
     assert on["two_step"] and len(on["backup_codes"]) == 8
     # password sign-in now needs an app code too
-    need = c.post("/v1/auth/login", json={"email": "g@x.com", "password": "first pass 1"})
+    need = c.post("/v1/auth/login", json={"email": "g@x.com", "password": "first pass 1!"})
     assert need.status_code == 428 and need.json()["need"] == "totp"
     clock[0] += 30
-    ok = c.post("/v1/auth/login", json={"email": "g@x.com", "password": "first pass 1", "totp": code()})
+    ok = c.post("/v1/auth/login", json={"email": "g@x.com", "password": "first pass 1!", "totp": code()})
     assert ok.status_code == 200
-    again = c.post("/v1/auth/login", json={"email": "g@x.com", "password": "first pass 1", "totp": code()})
+    again = c.post("/v1/auth/login", json={"email": "g@x.com", "password": "first pass 1!", "totp": code()})
     assert again.status_code == 400                                 # each code works once
     # changing the password: needs one too
-    assert c.post("/v1/auth/change-password", json={"old": "first pass 1", "new": "second pass 2"},
+    assert c.post("/v1/auth/change-password", json={"old": "first pass 1!", "new": "second pass 2!"},
                   headers=h).status_code == 428
     clock[0] += 30
-    assert c.post("/v1/auth/change-password", json={"old": "first pass 1", "new": "second pass 2",
+    assert c.post("/v1/auth/change-password", json={"old": "first pass 1!", "new": "second pass 2!",
                                                     "totp": code()}, headers=h).status_code == 200
     # forgot password with two-step on: email code, then app code (a backup code works too)
     c.post("/v1/auth/email-code", json={"email": "g@x.com", "purpose": "reset"})
     mail = _last_code(r, "email")
-    step = c.post("/v1/auth/set-password", json={"email": "g@x.com", "code": mail, "password": "third pass 3"})
+    step = c.post("/v1/auth/set-password", json={"email": "g@x.com", "code": mail, "password": "third pass 3!"})
     assert step.status_code == 428
     backup = on["backup_codes"][0]
-    fin = c.post("/v1/auth/set-password", json={"email": "g@x.com", "code": mail, "password": "third pass 3",
+    fin = c.post("/v1/auth/set-password", json={"email": "g@x.com", "code": mail, "password": "third pass 3!",
                                                 "totp": backup})
     assert fin.status_code == 200
     h = {"Authorization": f"Bearer {fin.json()['token']}"}
@@ -453,10 +473,10 @@ def test_too_many_wrong_passwords_lock_for_a_while(relay):
     r, c, _ = relay
     c.post("/v1/auth/email-code", json={"email": "l@x.com", "purpose": "signup"})
     c.post("/v1/auth/set-password", json={"email": "l@x.com", "code": _last_code(r, "email"),
-                                          "password": "right one 1"})
+                                          "password": "right one 1!"})
     for _ in range(10):
         c.post("/v1/auth/login", json={"email": "l@x.com", "password": "wrong one"})
-    locked = c.post("/v1/auth/login", json={"email": "l@x.com", "password": "right one 1"})
+    locked = c.post("/v1/auth/login", json={"email": "l@x.com", "password": "right one 1!"})
     assert locked.status_code == 429
 
 
@@ -546,7 +566,7 @@ def test_stripe_payment_makes_pro_and_cancelling_ends_it(relay, monkeypatch):
     def post(body):
         raw, h = _signed(r, body)
         return c.post("/v1/stripe/webhook", content=raw, headers=h)
-    assert post({"type": "checkout.session.completed", "data": {"object": {
+    assert post({"type": "checkout.session.completed", "data": {"object": {"payment_status": "paid", "id": "cs_1", "mode": "subscription", "amount_total": 1699,
         "client_reference_id": ref, "customer": "cus_1", "subscription": "sub_1"}}}).json()["ok"]
     t = auth(r, "pay@x.com")
     assert c.get("/v1/me", headers=t).json()["plan"] == "pro"
@@ -588,14 +608,14 @@ def test_max_plan_and_credit_packs_through_stripe(relay, monkeypatch):
         return c.post("/v1/stripe/webhook", content=raw, headers=h)
     ref = base64.urlsafe_b64encode(b"big@x.com").decode().rstrip("=")
     t = auth(r, "big@x.com")
-    post({"type": "checkout.session.completed", "data": {"object": {
+    post({"type": "checkout.session.completed", "data": {"object": {"payment_status": "paid", "id": "cs_3",
         "client_reference_id": ref, "customer": "cus_9", "mode": "subscription", "amount_subtotal": 10000}}})
     assert c.get("/v1/me", headers=t).json()["plan"] == "max"
     post({"type": "customer.subscription.updated", "data": {"object": {"customer": "cus_9", "status": "active",
           "items": {"data": [{"price": {"unit_amount": 1699}, "current_period_end": r.time.time() + 86400 * 20}]}}}})
     assert c.get("/v1/me", headers=t).json()["plan"] == "pro"          # moved down to Pro in the portal
     # a $5 pack, then use more than the plan has (pro here: 10 points a month)
-    post({"type": "checkout.session.completed", "data": {"object": {
+    post({"type": "checkout.session.completed", "data": {"object": {"payment_status": "paid", "id": "cs_4",
         "client_reference_id": ref, "customer": "cus_9", "mode": "payment", "amount_subtotal": 500}}})
     assert c.get("/v1/me", headers=t).json()["credits"] == 3000
     monkeypatch.setattr(r, "forward", lambda m, b: (200, meta(3000)))   # 3 points each on lite
@@ -604,6 +624,37 @@ def test_max_plan_and_credit_packs_through_stripe(relay, monkeypatch):
     me = c.get("/v1/me", headers=t).json()
     assert me["points_used"] == 10 and me["credits"] == 3000 - 2
     assert c.get("/v1/me", headers=t).json()["plan"] == "pro"          # credits don't change the plan
+
+
+def test_upgrade_in_the_portal_stays_max_after_the_prorated_invoice(relay, monkeypatch):
+    """12-11: Pro -> Max in the portal. Stripe sends subscription.updated (Max) and then a
+    prorated invoice whose first line is the credit for unused Pro time. It must stay Max."""
+    import base64
+    r, c, _ = relay
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
+    plans = json.loads(r.env("RELAY_PLANS"))
+    plans["max"] = {"points": 20, "per": "month", "models": plans["pro"]["models"]}
+    monkeypatch.setenv("RELAY_PLANS", json.dumps(plans))
+
+    def post(body):
+        raw, h = _signed(r, body)
+        return c.post("/v1/stripe/webhook", content=raw, headers=h)
+    ref = base64.urlsafe_b64encode(b"up@x.com").decode().rstrip("=")
+    t = auth(r, "up@x.com")
+    post({"type": "checkout.session.completed", "data": {"object": {"payment_status": "paid", "id": "cs_5",
+        "client_reference_id": ref, "customer": "cus_u", "mode": "subscription", "amount_subtotal": 1699}}})
+    assert c.get("/v1/me", headers=t).json()["plan"] == "pro"
+    end = r.time.time() + 86400 * 30
+    post({"type": "customer.subscription.updated", "data": {"object": {"customer": "cus_u", "status": "active",
+          "items": {"data": [{"price": {"unit_amount": 10000}, "current_period_end": end}]}}}})
+    assert c.get("/v1/me", headers=t).json()["plan"] == "max"
+    post({"type": "invoice.paid", "data": {"object": {"customer": "cus_u", "subscription": "sub_u", "lines": {"data": [
+        {"amount": -1500, "proration": True, "price": {"unit_amount": 1699}, "period": {"end": end}},
+        {"amount": 8800, "proration": True, "price": {"unit_amount": 10000}, "period": {"end": end}}]}}}})
+    assert c.get("/v1/me", headers=t).json()["plan"] == "max"
+    post({"type": "invoice.paid", "data": {"object": {"customer": "cus_u", "subscription": "sub_u", "lines": {"data": [
+        {"amount": 10000, "price": {"unit_amount": 10000}, "period": {"end": end + 86400 * 30}}]}}}})
+    assert c.get("/v1/me", headers=t).json()["plan"] == "max"          # the next month's renewal
 
 
 def test_credits_add_up_and_never_expire(relay):
@@ -644,7 +695,7 @@ def test_delete_account_cancels_the_subscription_and_forgets_the_user(relay, mon
     stripe_calls = []
     monkeypatch.setattr(r, "stripe_api", lambda path, form, method="POST": stripe_calls.append((method, path)) or {})
     ref = base64.urlsafe_b64encode(b"del@x.com").decode().rstrip("=")
-    raw, h = _signed(r, {"type": "checkout.session.completed", "data": {"object": {
+    raw, h = _signed(r, {"type": "checkout.session.completed", "data": {"object": {"payment_status": "paid", "id": "cs_6", "mode": "subscription", "amount_total": 1699,
         "client_reference_id": ref, "customer": "cus_9", "subscription": "sub_9"}}})
     c.post("/v1/stripe/webhook", content=raw, headers=h)
     t = auth(r, "del@x.com")
@@ -770,3 +821,258 @@ def test_welcome_gift_is_earned_after_ten_minutes(relay, monkeypatch):
     me = c.get("/v1/me", headers=t).json()
     assert me["plan"] == "welcome" and not me["welcome"]["pending"] and me["plan_until"] > real() + 13.9 * 86400
     assert c.post("/v1/welcome/claim", headers=t).json() == {"claimed": False, "why": "not_pending"}
+
+
+def test_welcome_gift_once_per_computer_and_a_few_per_network(relay, monkeypatch):
+    """12-11: a second e-mail on the same computer gets no gift (and stops asking); one network
+    gets RELAY_WELCOME_PER_IP_DAY gifts a day, the next account waits (still pending)."""
+    r, c, _ = relay
+    plans = json.loads(r.env("RELAY_PLANS"))
+    plans["welcome"] = {"points": 500, "per": "gift", "models": plans["pro"]["models"]}
+    monkeypatch.setenv("RELAY_PLANS", json.dumps(plans))
+    monkeypatch.setenv("RELAY_WELCOME_AFTER_MIN", "10")
+    monkeypatch.setenv("RELAY_WELCOME_DAYS", "14")
+    monkeypatch.setenv("RELAY_WELCOME_PER_IP_DAY", "2")
+    a, b = auth(r, "a@x.com"), auth(r, "b@x.com")
+    assert c.post("/v1/welcome/claim", headers=a, json={"pc": "pc-1"}).json()["claimed"]
+    assert c.post("/v1/welcome/claim", headers=b, json={"pc": "pc-1"}).json() == {"claimed": False, "why": "pc_used"}
+    me = c.get("/v1/me", headers=b).json()
+    assert me["plan"] == "free" and not me["welcome"]["pending"]
+    ip = {"X-Forwarded-For": "6.6.6.6, 9.9.9.9"}                 # the last hop is the caller
+    d, e = auth(r, "d@x.com"), auth(r, "e@x.com")
+    assert c.post("/v1/welcome/claim", headers={**d, **ip}, json={"pc": "pc-2"}).json()["claimed"]
+    assert c.post("/v1/welcome/claim", headers={**e, **ip}, json={"pc": "pc-3"}).json()["claimed"]
+    f = auth(r, "f@x.com")
+    assert c.post("/v1/welcome/claim", headers={**f, "X-Forwarded-For": "1.2.3.4, 9.9.9.9"},
+                  json={"pc": "pc-4"}).json() == {"claimed": False, "why": "busy"}
+    assert c.get("/v1/me", headers=f).json()["welcome"]["pending"]
+    assert c.post("/v1/welcome/claim", headers={**f, "X-Forwarded-For": "8.8.8.8"}, json={"pc": "pc-4"}).json()["claimed"]
+    # an old app that sends no pc still works
+    g = auth(r, "g@x.com")
+    assert c.post("/v1/welcome/claim", headers={**g, "X-Forwarded-For": "7.7.7.7"}).json()["claimed"]
+
+
+def test_paying_twice_refunds_the_second_subscription(relay, monkeypatch):
+    """12-11: two payment pages were open and both were paid: the second subscription is
+    cancelled and its payment refunded at once; the first stays; /v1/me says so."""
+    import base64
+    r, c, _ = relay
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_x")
+    calls = []
+    monkeypatch.setattr(r, "stripe_api", lambda path, form, method="POST": calls.append((method, path, dict(form))) or {})
+    monkeypatch.setattr(r, "stripe_get", lambda path, params=None: {"id": "in_2", "payment_intent": "pi_2"})
+    ref = base64.urlsafe_b64encode(b"two@x.com").decode().rstrip("=")
+    def post(body):
+        raw, h = _signed(r, body)
+        return c.post("/v1/stripe/webhook", content=raw, headers=h).json()
+    post({"type": "checkout.session.completed", "data": {"object": {"payment_status": "paid", "id": "cs_7", "mode": "subscription", "client_reference_id": ref, "customer": "cus_A", "subscription": "sub_A", "amount_total": 1699}}})
+    assert calls == []
+    got = post({"type": "checkout.session.completed", "data": {"object": {"payment_status": "paid", "id": "cs_8", "mode": "subscription", "client_reference_id": ref, "customer": "cus_B",
+                "subscription": "sub_B", "invoice": "in_2", "amount_total": 1699}}})
+    assert got["note"] == "duplicate subscription refunded"
+    assert ("DELETE", "subscriptions/sub_B", {}) in calls and ("POST", "refunds", {"payment_intent": "pi_2", "reason": "duplicate"}) in calls
+    acct = r.get_usage().get_account("two@x.com")
+    assert acct["stripe_sub"] == "sub_A" and acct["plan"] == "pro"
+    assert c.get("/v1/me", headers=auth(r, "two@x.com")).json()["dup_refund"] > 0
+    # the same event delivered again by Stripe changes nothing more
+    calls.clear()
+    post({"type": "checkout.session.completed", "data": {"object": {"payment_status": "paid", "id": "cs_7", "mode": "subscription", "client_reference_id": ref, "customer": "cus_A", "subscription": "sub_A", "amount_total": 1699}}})
+    assert calls == [] and r.get_usage().get_account("two@x.com")["stripe_sub"] == "sub_A"
+
+
+def test_code_emails_are_designed_and_in_the_apps_language(relay, monkeypatch):
+    """12-12: every code email has a plain-text part and an HTML part, in the app's language,
+    and the code is in both (and in the subject)."""
+    from server import mail
+    r, c, _ = relay
+    sent = []
+    monkeypatch.setattr(r.get_auth().send, "email", lambda to, subject, text, html=None: sent.append((to, subject, text, html)))
+    assert c.post("/v1/auth/email-code", json={"email": "new@x.com", "purpose": "reset", "lang": "zh-Hans"}).json() == {"sent": True}
+    to, subject, text, html = sent[-1]
+    code = subject.split()[0]
+    assert to == "new@x.com" and len(code) == 6 and code.isdigit()
+    assert "重置密码" in text and code in text and "<html" in html and "重置密码" in html
+    assert all(f">{d}</div>" in html for d in code)                      # one box per digit
+    c.post("/v1/pin/code", headers=auth(r, "own@x.com"), json={"for": "delete"})
+    assert "Confirm deleting" in sent[-1][3] and "can't be undone" in sent[-1][2]   # no lang: English
+    for kind in ("signup", "reset", "pin", "delete"):
+        for lang in ("en", "zh-Hans", "zh-Hant", "fr", None):
+            s, t, h = mail.render(kind, "123456", lang)
+            assert "123456" in s and "123456" in t and h.count("<td style=\"padding:0 2px\">") == 6
+    assert mail.pick_lang("zh-TW") == "zh-Hant" and mail.pick_lang("zh-CN") == "zh-Hans"
+
+
+def test_a_failed_email_says_so_and_the_sender_is_fixed_up(relay, monkeypatch):
+    """12-12: Resend refusing (bad key, bad sender, not allowed) is a clear 503 + a log line,
+    not a crash; "Name addr@x" without <> is sent as "Name <addr@x>"."""
+    import io
+    import urllib.error
+    from server import auth
+    r, c, _ = relay
+    got = {}
+    envs = {"RELAY_MAIL_KEY": "re_test", "RELAY_MAIL_FROM": "DeskMemory onboarding@resend.dev"}
+
+    def refuse(req, timeout=0):
+        got["from"] = json.loads(req.data)["from"]
+        got["agent"] = req.get_header("User-agent")
+        raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, io.BytesIO(b'{"message":"not allowed"}'))
+    monkeypatch.setattr(auth.urllib.request, "urlopen", refuse)
+    s = auth.Senders(lambda k, d="": envs.get(k, d))
+    try:
+        s.email("x@y.com", "subj", "text", "<p>html</p>")
+        raise AssertionError("should refuse")
+    except auth.AuthError as e:
+        assert e.status == 503 and e.need == "mail"
+    assert got["from"] == "DeskMemory <onboarding@resend.dev>"
+    assert got["agent"].startswith("DeskMemory")              # not Python-urllib (Cloudflare 1010)
+
+
+def test_failed_sends_dont_use_up_the_hourly_codes(relay, monkeypatch):
+    """12-12: five emails that Resend refused must not lock the address out for an hour."""
+    from server import auth
+    r, c, _ = relay
+    def broken(to, subject, text, html=None):
+        raise auth.AuthError(503, "can't send", need="mail")
+    sender = r.get_auth().send
+    works = sender.email
+    monkeypatch.setattr(sender, "email", broken)
+    for _ in range(7):
+        res = c.post("/v1/auth/email-code", json={"email": "f@x.com", "purpose": "reset"})
+        assert res.status_code == 503 and res.json()["need"] == "mail"
+    monkeypatch.setattr(sender, "email", works)
+    assert c.post("/v1/auth/email-code", json={"email": "f@x.com", "purpose": "reset"}).json() == {"sent": True}
+
+
+def test_claude_speaks_geminis_format_both_ways(monkeypatch):
+    """12-12: a tool-using conversation in Gemini's shape goes to Claude as messages, and
+    Claude's answer comes back as Gemini parts (with the tool call's id), with token counts."""
+    import io
+    from server import anthropic as A
+    body = {"systemInstruction": {"parts": [{"text": "You are DeskMemory."}]},
+            "contents": [{"role": "user", "parts": [{"text": "power bill?"}]},
+                         {"role": "model", "parts": [{"text": "", "thought": True},
+                                                     {"functionCall": {"name": "search", "args": {"query": "bill"}, "id": "toolu_1"}}]},
+                         {"role": "user", "parts": [{"functionResponse": {"name": "search", "id": "toolu_1",
+                                                                          "response": {"result": "[12] Outlook $87.40"}}}]},
+                         {"role": "user", "parts": [{"text": "and the date?"}]}],
+            "tools": [{"functionDeclarations": [{"name": "search", "description": "find",
+                                                 "parameters": {"type": "object", "properties": {"query": {"type": "string"}}}}]}],
+            "generationConfig": {"thinkingConfig": {"thinkingLevel": "low"}}}
+    m = A.to_messages("claude-sonnet-5-5", body)
+    assert m["system"] == "You are DeskMemory." and m["tools"][0]["input_schema"]["properties"]["query"]
+    assert [x["role"] for x in m["messages"]] == ["user", "assistant", "user"]          # same roles merged
+    assert m["messages"][1]["content"] == [{"type": "tool_use", "id": "toolu_1", "name": "search", "input": {"query": "bill"}}]
+    assert m["messages"][2]["content"][0] == {"type": "tool_result", "tool_use_id": "toolu_1", "content": "[12] Outlook $87.40"}
+    assert m["messages"][2]["content"][1] == {"type": "text", "text": "and the date?"}
+    # no ids (a conversation that began on Gemini): made up, and the answer is paired by name
+    body2 = {"contents": [{"role": "model", "parts": [{"functionCall": {"name": "search", "args": {}}}]},
+                          {"role": "user", "parts": [{"functionResponse": {"name": "search", "response": {"result": "x"}}}]}]}
+    m2 = A.to_messages("claude-haiku-5-5", body2)
+    assert m2["messages"][1]["content"][0]["tool_use_id"] == m2["messages"][0]["content"][0]["id"]
+    out = A.from_message({"content": [{"type": "text", "text": "Dec 15."},
+                                      {"type": "tool_use", "id": "toolu_2", "name": "search", "input": {"query": "due"}}],
+                          "stop_reason": "tool_use",
+                          "usage": {"input_tokens": 100, "cache_read_input_tokens": 900, "cache_creation_input_tokens": 50, "output_tokens": 20}})
+    parts = out["candidates"][0]["content"]["parts"]
+    assert parts == [{"text": "Dec 15."}, {"functionCall": {"name": "search", "args": {"query": "due"}, "id": "toolu_2"}}]
+    assert out["usageMetadata"] == {"promptTokenCount": 1050, "cachedContentTokenCount": 900,
+                                    "cacheWriteTokenCount": 50, "candidatesTokenCount": 20}
+    # what goes over the wire, and an overloaded Claude is a 503 the app retries
+    seen = {}
+    def fake(req, timeout=0):
+        seen.update(headers=dict(req.headers), body=json.loads(req.data))
+        raise urllib.error.HTTPError(req.full_url, 529, "Overloaded", {}, io.BytesIO(b'{"error":{"message":"busy"}}'))
+    import urllib.error
+    monkeypatch.setattr(A.urllib.request, "urlopen", fake)
+    status, data = A.forward("claude-haiku-5-5", body, "sk-ant-test")
+    assert status == 503 and "busy" in data["error"]["message"]
+    assert seen["headers"]["X-api-key"] == "sk-ant-test" and seen["headers"]["User-agent"].startswith("DeskMemory")
+    assert seen["body"]["model"] == "claude-haiku-5-5" and seen["body"]["max_tokens"] > 0
+
+
+def test_claude_models_are_billed_and_offered_by_plan(relay, monkeypatch):
+    """12-12: Haiku / Sonnet on Pro, Opus on Max only; cache writes and Haiku's long prompts
+    cost more. Haiku is the default."""
+    r, c, _ = relay
+    usd, _ = r.request_cost("claude-sonnet-5-5", {"promptTokenCount": 1_000_000, "candidatesTokenCount": 0})
+    assert abs(usd - 2.0) < 1e-9
+    usd, _ = r.request_cost("claude-sonnet-5-5", {"promptTokenCount": 1_000_000, "cacheWriteTokenCount": 1_000_000})
+    assert abs(usd - 2.5) < 1e-9                                         # writes: 1.25x input
+    small, _ = r.request_cost("claude-haiku-5-5", {"promptTokenCount": 100_000, "candidatesTokenCount": 1000})
+    big, _ = r.request_cost("claude-haiku-5-5", {"promptTokenCount": 100_001, "candidatesTokenCount": 1000})
+    assert abs(big / small - 5.0) < 0.01                                 # over 100k: 5x
+    assert "claude-opus-5-5" in r.DEFAULT_PLANS["max"]["models"] and "claude-opus-5-5" not in r.DEFAULT_PLANS["pro"]["models"]
+    assert "claude-sonnet-5-5" in r.DEFAULT_PLANS["pro"]["models"]
+    monkeypatch.setenv("RELAY_PLANS", json.dumps(r.DEFAULT_PLANS))      # the real plans, not the test ones
+    assert r.cheapest_model() == r.HAIKU
+    assert not r.model_info(r.HAIKU)["manual"] and not r.model_info("gemini-3.8-flash")["manual"]
+    assert r.model_info(r.HAIKU)["relative"] == 1.0
+    monkeypatch.setenv("RELAY_MANUAL_MODELS", "")
+    assert r.cheapest_model() == "claude-haiku-5-5"
+    monkeypatch.delenv("RELAY_MANUAL_MODELS")
+
+
+def test_each_model_says_which_plan_unlocks_it(relay, monkeypatch):
+    """12-12: Opus is a Max model, so the app shows "Max" on it, not "Pro"."""
+    r, c, _ = relay
+    monkeypatch.setenv("RELAY_PLANS", json.dumps(r.DEFAULT_PLANS))
+    assert r.model_info("claude-opus-5-5")["plan"] == "max"
+    assert r.model_info("claude-sonnet-5-5")["plan"] == "pro" and r.model_info("gemini-3.8-flash")["plan"] == "pro"
+
+
+def test_selected_diary_and_ask_models(relay, monkeypatch):
+    r, c, sent = relay
+    monkeypatch.delenv("RELAY_PLANS")
+    monkeypatch.delenv("RELAY_PRICES")
+    for plan in ("welcome", "pro", "max"):
+        user = plan + "@example.com"
+        r.get_usage().set_account(user, {"plan": plan, "until": time.time() + 600})
+        headers = auth(r, user)
+        info = c.get("/v1/me", headers=headers).json()
+        assert list(info["all_models"]) == r.MAX_MODELS
+        assert info["models"] == {"welcome": [r.HAIKU], "pro": r.PRO_MODELS, "max": r.MAX_MODELS}[plan]
+        for purpose in ("diary", "ask"):
+            def send(model):
+                return c.post("/v1/step", headers=headers, json={"purpose": purpose, "contents": [], "model": model})
+            assert send("").json()["model"] == r.HAIKU
+            chosen = "claude-sonnet-5-5"
+            assert send(chosen).json()["model"] == (r.HAIKU if plan == "welcome" else chosen)
+            opus = send("claude-opus-5-5")
+            if plan == "pro":
+                assert opus.status_code == 402
+            else:
+                assert opus.json()["model"] == (r.HAIKU if plan == "welcome" else "claude-opus-5-5")
+
+
+@pytest.mark.parametrize("count, long", [(50000, False), (99999, True), (100001, True), (None, True)])
+def test_route_large_haiku_round(relay, monkeypatch, count, long):
+    r, c, sent = relay
+    monkeypatch.delenv("RELAY_PLANS")
+    r.get_usage().set_account("a@example.com", {"plan": "welcome", "until": time.time() + 600})
+    monkeypatch.setattr(r._anthropic(), "count_tokens", lambda *args: count)
+    body = {"contents": [{"role": "model", "parts": [{"functionCall": {"name": "search", "id": "id"}}]},
+                         {"role": "user", "parts": [{"functionResponse": {"id": "id", "name": "search",
+                                                    "response": {"result": "文" * 110000}}}]}]}
+    response = c.post("/v1/step", headers=auth(r), json=body).json()
+    expected = r.FLASH_LITE if long else r.HAIKU
+    assert response["model"] == expected and [m for m, _ in sent] == [expected]
+    assert ("thoughtSignature" in sent[0][1]["contents"][0]["parts"][0]) == long
+
+
+def test_count_input_includes_system_and_tools(monkeypatch):
+    import io
+    from server import anthropic
+    seen = {}
+    def count(req, timeout):
+        assert req.full_url.endswith("/messages/count_tokens")
+        seen.update(json.loads(req.data))
+        return io.BytesIO(b'{"input_tokens": 87654}')
+    monkeypatch.setattr(anthropic.urllib.request, "urlopen", count)
+    body = {"systemInstruction": {"parts": [{"text": "summary"}]},
+            "contents": [{"role": "user", "parts": [{"text": "question"}]}],
+            "tools": [{"functionDeclarations": [{"name": "search"}]}]}
+    assert anthropic.count_tokens("claude-haiku-5-5", body, "key") == 87654
+    assert seen["system"] == "summary" and seen["tools"][0]["name"] == "search"
+    assert seen["messages"][0]["content"][0]["text"] == "question"
+    assert "max_tokens" not in seen

@@ -138,6 +138,24 @@ CREATE TABLE IF NOT EXISTS pauses (start REAL NOT NULL, "end" REAL);
 -- Conversations with the AI (12-04), kept so the Chats page can list and reopen them.
 -- Same encrypted database as everything else. turns = JSON list of question + answer.
 CREATE TABLE IF NOT EXISTS chats (id TEXT PRIMARY KEY, title TEXT, created REAL, updated REAL, turns TEXT);
+
+-- 12-10: when something the user made or changed last changed (chats, favorites, to-dos,
+-- notes, reports, pins; a screenshot deleted), so the cloud backup goes up within 3 hours
+-- even when no new screenshot came in. Triggers: no writer can forget it.
+CREATE TRIGGER IF NOT EXISTS changed_chat_add AFTER INSERT ON chats BEGIN
+    INSERT OR REPLACE INTO meta (key, value) VALUES ('user_changed_at', (julianday('now') - 2440587.5) * 86400.0); END;
+CREATE TRIGGER IF NOT EXISTS changed_chat_edit AFTER UPDATE ON chats BEGIN
+    INSERT OR REPLACE INTO meta (key, value) VALUES ('user_changed_at', (julianday('now') - 2440587.5) * 86400.0); END;
+CREATE TRIGGER IF NOT EXISTS changed_chat_del AFTER DELETE ON chats BEGIN
+    INSERT OR REPLACE INTO meta (key, value) VALUES ('user_changed_at', (julianday('now') - 2440587.5) * 86400.0); END;
+CREATE TRIGGER IF NOT EXISTS changed_capture_del AFTER DELETE ON captures BEGIN
+    INSERT OR REPLACE INTO meta (key, value) VALUES ('user_changed_at', (julianday('now') - 2440587.5) * 86400.0); END;
+CREATE TRIGGER IF NOT EXISTS changed_meta AFTER INSERT ON meta
+    WHEN NEW.key IN ('favs', 'favs_items', 'favs_order', 'notes', 'todo_lists', 'dismissed-loops', 'pinned_chats',
+                     'day_pins', 'kept_shots', 'lib_pins')
+      OR NEW.key LIKE 'loops:%' OR NEW.key LIKE 'diary:%'
+BEGIN
+    INSERT OR REPLACE INTO meta (key, value) VALUES ('user_changed_at', (julianday('now') - 2440587.5) * 86400.0); END;
 """
 
 EPISODE_GAP_SEC = 10 * 60  # sightings closer than this are merged into one
@@ -238,12 +256,13 @@ class Store:
         # timeout: if another connection is writing, wait up to 10 s instead of failing.
         # threads=True: the web UI shares ONE connection between request threads (it
         # keeps the 64 MB cache warm); it then takes self.lock around every use.
-        self.conn = sqlcipher3.connect(str(self.db_path), timeout=10,
+        self.conn = sqlcipher3.connect(str(self.db_path), timeout=30,
                                        check_same_thread=not threads)
         self.lock = threading.RLock()
         # The key MUST be the first thing said to the database, before any read.
         if not plain:
             self.conn.execute(db_key_pragma(self.key))
+        self.conn.execute("PRAGMA busy_timeout = 30000")
         # Keep up to 64 MB of (decrypted) pages in memory. SQLCipher's default (~8 MB)
         # was too small: pages fell out and were decrypted again and again.
         # Measured 2026-11-24 on a 113 MB database (tools/bench_search.py):
@@ -277,6 +296,23 @@ class Store:
             capture_id = cur.lastrowid
             self._index_text(capture_id, text, window_title)
         return capture_id
+
+    def add_copied(self, *, ts: float, image_path: str, dhash: str, app: str, window_title: str,
+                   size: tuple[int, int], lines: list[str], ocr_ms: float | None = None) -> int:
+        """12-11: a screenshot copied from another memory (merge): its lines are already
+        normalized and cleaned, and the caller commits (in batches: one commit per screenshot
+        is most of a merge's time on Windows)."""
+        cur = self.conn.execute(
+            "INSERT INTO captures (ts, image_path, dhash, app, window_title,"
+            " width, height, ocr_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (ts, image_path, dhash, app, window_title, size[0], size[1], ocr_ms),
+        )
+        for line in dict.fromkeys(x for x in lines if x):
+            self.conn.execute(
+                "INSERT OR IGNORE INTO capture_lines (line_id, capture_id) VALUES (?, ?)",
+                (self._line_id(line), cur.lastrowid),
+            )
+        return cur.lastrowid
 
     def _index_text(self, capture_id: int, text: str, window_title: str | None) -> None:
         # Safe mode: sensitive content (card numbers, keys, codes) is replaced HERE, at
@@ -386,31 +422,37 @@ class Store:
                 "unique_lines": n_lines, "unique_chars": line_chars, "links": n_links}
 
     # ------------------------------------------------------------ file events
-    def add_file_events(self, events: Iterable, batch: int = 1000) -> int:
-        """Save FileEvents (see files.py). Returns how many were saved."""
+    def add_file_events(self, events: Iterable, batch: int = 500) -> int:
+        """Save FileEvents (see files.py). Returns how many were saved.
+        Prepares each batch outside the write transaction so walking disk and
+        normalizing text never hold the SQLite write lock."""
         n = 0
-        self.conn.execute("BEGIN")
-        try:
-            for ev in events:
-                if self.in_pause(ev.ts):
-                    continue
-                row_id = self.conn.execute(
-                    "INSERT INTO file_events (ts, kind, path, src_path, is_dir, size, mtime,"
-                    " search_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (ev.ts, ev.kind, norm_path(ev.path), norm_path(ev.src_path), int(ev.is_dir),
-                     ev.size, ev.mtime, _search_text(ev.path, ev.src_path)),
-                ).lastrowid
-                self.conn.execute(
-                    "INSERT INTO file_events_fts (rowid, search_text)"
-                    " SELECT id, search_text FROM file_events WHERE id = ?", (row_id,))
-                n += 1
-                if n % batch == 0:  # commit in chunks so a huge snapshot doesn't hold the lock
-                    self.conn.execute("COMMIT")
-                    self.conn.execute("BEGIN")
-            self.conn.execute("COMMIT")
-        except BaseException:
-            self.conn.execute("ROLLBACK")
-            raise
+        rows: list[tuple] = []
+
+        def flush() -> None:
+            nonlocal n
+            if not rows:
+                return
+            with self.conn:
+                for row in rows:
+                    row_id = self.conn.execute(
+                        "INSERT INTO file_events (ts, kind, path, src_path, is_dir, size, mtime,"
+                        " search_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", row,
+                    ).lastrowid
+                    self.conn.execute(
+                        "INSERT INTO file_events_fts (rowid, search_text) VALUES (?, ?)",
+                        (row_id, row[7]))
+                    n += 1
+            rows.clear()
+
+        for ev in events:
+            if self.in_pause(ev.ts):
+                continue
+            rows.append((ev.ts, ev.kind, norm_path(ev.path), norm_path(ev.src_path), int(ev.is_dir),
+                         ev.size, ev.mtime, _search_text(ev.path, ev.src_path)))
+            if len(rows) >= batch:
+                flush()
+        flush()
         return n
 
     def find_files(self, query: str, limit: int = 10) -> list[FileTrail]:
@@ -520,37 +562,63 @@ class Store:
         return trail
 
     # ---------------------------------------------------------- browser history
-    def add_web_visits(self, visits: Iterable) -> int:
+    def add_web_visits(self, visits: Iterable, batch: int = 500) -> int:
+        """Save browser visits in small write batches so a first-run import of tens
+        of thousands of visits never locks out the recorder or file watcher."""
         from .browser import page_text_for_search
         n = 0
-        with self.conn:
-            for v in visits:
-                if self.in_pause(v.ts):
-                    continue
-                if self.redact_enabled:
-                    v.title = redact(v.title or "")[0]
-                row_id = self.conn.execute(
-                    "INSERT INTO web_visits (ts, browser, url, title, domain, duration, search_text)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (v.ts, v.browser, v.url, v.title, v.domain, v.duration,
-                     normalize(page_text_for_search(v.title, v.url)))).lastrowid
-                self.conn.execute(
-                    "INSERT INTO web_visits_fts (rowid, search_text)"
-                    " SELECT id, search_text FROM web_visits WHERE id = ?", (row_id,))
-                n += 1
+        rows: list[tuple] = []
+
+        def flush() -> None:
+            nonlocal n
+            if not rows:
+                return
+            with self.conn:
+                for row in rows:
+                    row_id = self.conn.execute(
+                        "INSERT INTO web_visits (ts, browser, url, title, domain, duration, search_text)"
+                        " VALUES (?, ?, ?, ?, ?, ?, ?)", row).lastrowid
+                    self.conn.execute(
+                        "INSERT INTO web_visits_fts (rowid, search_text) VALUES (?, ?)",
+                        (row_id, row[6]))
+                    n += 1
+            rows.clear()
+
+        for v in visits:
+            if self.in_pause(v.ts):
+                continue
+            if self.redact_enabled:
+                v.title = redact(v.title or "")[0]
+            rows.append((v.ts, v.browser, v.url, v.title, v.domain, v.duration,
+                         normalize(page_text_for_search(v.title, v.url))))
+            if len(rows) >= batch:
+                flush()
+        flush()
         return n
 
-    def add_web_downloads(self, downloads: Iterable) -> int:
+    def add_web_downloads(self, downloads: Iterable, batch: int = 500) -> int:
         n = 0
-        with self.conn:
-            for d in downloads:
-                if self.in_pause(d.ts):
-                    continue
-                self.conn.execute(
-                    "INSERT INTO web_downloads (ts, browser, target_path, url, page_url, size)"
-                    " VALUES (?, ?, ?, ?, ?, ?)",
-                    (d.ts, d.browser, norm_path(d.target_path), d.url, d.page_url, d.size))
-                n += 1
+        rows: list[tuple] = []
+
+        def flush() -> None:
+            nonlocal n
+            if not rows:
+                return
+            with self.conn:
+                for row in rows:
+                    self.conn.execute(
+                        "INSERT INTO web_downloads (ts, browser, target_path, url, page_url, size)"
+                        " VALUES (?, ?, ?, ?, ?, ?)", row)
+                    n += 1
+            rows.clear()
+
+        for d in downloads:
+            if self.in_pause(d.ts):
+                continue
+            rows.append((d.ts, d.browser, norm_path(d.target_path), d.url, d.page_url, d.size))
+            if len(rows) >= batch:
+                flush()
+        flush()
         return n
 
     def search_web(self, query: str, limit: int = 15) -> list[WebHit]:

@@ -42,7 +42,7 @@ def call(method: str, path: str, form: dict | None = None) -> dict:
     data = urllib.parse.urlencode(form or {}, doseq=True)
     url = API + path + (f"?{data}" if method == "GET" and data else "")
     req = urllib.request.Request(url, method=method, data=data.encode() if method != "GET" else None,
-                                 headers={"Authorization": f"Bearer {key}"})
+                                 headers={"Authorization": f"Bearer {key}", "Stripe-Version": "2025-09-30.clover"})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             return json.loads(r.read())
@@ -72,7 +72,7 @@ def until_ts(s: str | None) -> int | None:
 
 
 def make_code(cid: str, code: str, max_uses: int | None = None, until: int | None = None) -> dict:
-    form = {"coupon": cid, "code": code}
+    form = {"promotion[type]": "coupon", "promotion[coupon]": cid, "code": code}
     if max_uses:
         form["max_redemptions"] = max_uses
     if until:
@@ -81,7 +81,9 @@ def make_code(cid: str, code: str, max_uses: int | None = None, until: int | Non
 
 
 def show(pc: dict) -> str:
-    c = pc.get("coupon") or {}
+    c = pc.get("coupon") or (pc.get("promotion") or {}).get("coupon") or {}
+    if isinstance(c, str):
+        c = call("GET", f"coupons/{urllib.parse.quote(c)}")
     off = f"{c.get('percent_off'):g}% off" if c.get("percent_off") else f"${(c.get('amount_off') or 0) / 100:g} off"
     dur = {"once": "first payment", "forever": "every payment"}.get(c.get("duration"), f"{c.get('duration_in_months')} months")
     left = "" if not pc.get("max_redemptions") else f" · used {pc.get('times_redeemed', 0)}/{pc['max_redemptions']}"
@@ -113,12 +115,14 @@ def main(argv=None) -> None:
     p = sub.add_parser("test-free"); p.add_argument("link", help="a subscription Payment Link id (plink_...)")
     args = ap.parse_args(argv)
     key = os.environ.get("STRIPE_SECRET_KEY", "")
-    if key.startswith("sk_live_") and not args.live:
+    if args.cmd == "test-free" and not key.startswith(("sk_test_", "rk_test_")):
+        sys.exit("test-free requires a sandbox key.")
+    if not key.startswith(("sk_test_", "rk_test_")) and not args.live:
         sys.exit("That's a LIVE key. Test with sk_test_... first, or add --live.")
 
     if args.cmd == "shared":
         pc = make_code(coupon(args), args.code.upper(), args.max, until_ts(args.until))
-        print("made:", show({**pc, "coupon": call("GET", f"coupons/{pc['coupon']['id'] if isinstance(pc['coupon'], dict) else pc['coupon']}")}))
+        print("made:", show(pc))
     elif args.cmd == "single":
         cid = coupon(args)
         for i in range(args.count):
@@ -127,7 +131,7 @@ def main(argv=None) -> None:
             pc = make_code(cid, code, 1, until_ts(args.until))
             print("made:", pc["code"], "(works once)")
     elif args.cmd == "list":
-        for pc in call("GET", "promotion_codes", {"limit": 100, "expand[]": "data.coupon"}).get("data", []):
+        for pc in call("GET", "promotion_codes", {"limit": 100}).get("data", []):
             print(show(pc))
     elif args.cmd == "links":
         for link in args.link:

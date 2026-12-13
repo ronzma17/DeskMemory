@@ -112,41 +112,67 @@ def snapshot_db(db_path: Path, master: bytes, target: Path) -> None:
 
 
 def export_all(data_dir: Path, db_path: Path, master: bytes, out: Path, *,
-               with_recovery: bool = True, key_shots_only: bool = False) -> dict:
+               with_recovery: bool = True, key_shots_only: bool = False, progress=None) -> dict:
     """Everything into one .smbak file (a zip). Works while recording (see snapshot_db).
 
     with_recovery=False: no key inside at all (cloud backups in convenient mode:
       the key comes back from the server's key vault instead).
     key_shots_only=True: only the small key screenshots, not the last 7 days of full
       ones (keeps a daily cloud backup a few hundred MB instead of 1-2 GB).
+    progress(done_bytes, total_bytes): called as files go in (12-10: the progress bar).
     """
     if with_recovery and not has_recovery(data_dir):
         raise RuntimeError("Set up a recovery code first: python -m deskmemory recovery")
-    snap = data_dir / "export-snapshot.db.tmp"
-    snapshot_db(db_path, master, snap)
+    from . import jobs
+    with jobs.heavy("backup"):
+        return _export_all(data_dir, db_path, master, out, with_recovery, key_shots_only, progress)
+
+
+def _export_all(data_dir, db_path, master, out, with_recovery, key_shots_only, progress) -> dict:
+    from . import jobs
+    from .uploads import BIG
     shots = sorted((data_dir / "shots").rglob("*.enc")) if (data_dir / "shots").exists() else []
     if key_shots_only:                # 12-10: pictures you uploaded are kept whole, like key screenshots
         shots = [f for f in shots if ".thumb." in f.name or f.name.startswith("up_")]
-    from .uploads import BIG
     ups = sorted((data_dir / "uploads").glob("*.enc")) if (data_dir / "uploads").exists() else []
     if key_shots_only:                # the cloud copy: files up to 50 MB (bigger ones stay in local backups)
         ups = [f for f in ups if f.stat().st_size <= BIG + 64]
     shots += ups
+    sizes = [f.stat().st_size for f in shots]
+    db_size = Path(db_path).stat().st_size if Path(db_path).exists() else 0
+    # 12-11: the snapshot and the zip both need room; say so before writing anything
+    jobs.need_room(data_dir, db_size)
+    jobs.need_room(out.parent, db_size + sum(sizes) + (db_size if Path(out.parent).resolve().drive == Path(data_dir).resolve().drive else 0))
+    snap = data_dir / f"export-snapshot-{out.name}.db.tmp"   # 12-10: own name: a local and a cloud backup can overlap
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(out.name + ".tmp")
-    # ZIP_STORED: no compression. Encrypted data looks random, so it can't shrink anyway.
-    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
-        z.writestr("FORMAT", "DeskMemory export v1\n")
-        if with_recovery:
-            z.write(data_dir / RECOVERY_FILE, RECOVERY_FILE)
-        z.write(snap, "screenmemory.db")
-        settings = data_dir / "settings.json"
-        if settings.exists():  # your exclusions can be private too: encrypt them
-            z.writestr("settings.json.enc", encrypt_bytes(master, settings.read_bytes()))
-        for f in shots:
-            z.write(f, f.relative_to(data_dir).as_posix())
-    tmp.replace(out)
-    snap.unlink(missing_ok=True)
+    try:
+        snapshot_db(db_path, master, snap)
+        total, done = snap.stat().st_size + sum(sizes), 0
+        if progress:
+            progress(0, total)
+        # ZIP_STORED: no compression. Encrypted data looks random, so it can't shrink anyway.
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
+            z.writestr("FORMAT", "DeskMemory export v1\n")
+            if with_recovery:
+                z.write(data_dir / RECOVERY_FILE, RECOVERY_FILE)
+            z.write(snap, "screenmemory.db")
+            done += snap.stat().st_size
+            settings = data_dir / "settings.json"
+            if settings.exists():  # your exclusions can be private too: encrypt them
+                z.writestr("settings.json.enc", encrypt_bytes(master, settings.read_bytes()))
+            for f, n in zip(shots, sizes):
+                try:
+                    z.write(f, f.relative_to(data_dir).as_posix())
+                except FileNotFoundError:     # deleted meanwhile (Delete from the viewer): it's gone anyway
+                    pass
+                done += n
+                if progress:
+                    progress(done, total)
+        tmp.replace(out)
+    finally:                          # a full disk or a quit half-way: no half files left behind
+        tmp.unlink(missing_ok=True)
+        snap.unlink(missing_ok=True)
     return {"screenshots": len(shots), "bytes": out.stat().st_size}
 
 
@@ -189,10 +215,10 @@ def read_export_key(archive: Path, code: str) -> bytes:
 
 
 def import_all(archive: Path, data_dir: Path, code: str | None = None, *,
-               master: bytes | None = None) -> dict:
+               master: bytes | None = None, progress=None) -> dict:
     """Unpack an export into an EMPTY data folder and make the key work on this PC.
     The key comes from the recovery `code`, or is given directly (`master`, from the
-    server's key vault in convenient mode)."""
+    server's key vault in convenient mode). progress(done_bytes, total_bytes) as it unpacks."""
     data_dir = Path(data_dir)
     if (data_dir / "screenmemory.db").exists():
         raise RuntimeError(f"{data_dir} already has data. Move it away first"
@@ -204,7 +230,13 @@ def import_all(archive: Path, data_dir: Path, code: str | None = None, *,
     data_dir.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(archive) as z:
         n = 0
-        for name in z.namelist():
+        infos = z.infolist()
+        total, done = sum(i.file_size for i in infos), 0
+        for info in infos:
+            name = info.filename
+            if progress:
+                progress(done, total)
+            done += info.file_size
             if name == "FORMAT":
                 continue
             target = (data_dir / name).resolve()

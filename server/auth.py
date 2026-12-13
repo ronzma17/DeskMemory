@@ -37,6 +37,12 @@ import secrets
 import time
 import urllib.request
 
+
+def _mail():
+    """mail.py sits next to this file: `mail` on Cloud Run, `server.mail` in the tests."""
+    import importlib
+    return importlib.import_module(f"{__package__}.mail" if __package__ else "mail")
+
 CODE_MINUTES = 10
 CODE_TRIES = 5
 SENDS_PER_HOUR = 5
@@ -74,9 +80,26 @@ def password_ok(pw: str, stored: str) -> bool:
         return False
 
 
-def check_new_password(pw: str, email: str) -> None:
+def password_misses(pw: str) -> list[str]:
+    """12-12: what a new password still needs: at least 8 characters, a letter, a number and a
+    symbol (like ! or @). The app shows the same four as a live checklist."""
+    pw = pw or ""
+    miss = []
     if len(pw) < MIN_PASSWORD:
-        raise AuthError(400, f"Use at least {MIN_PASSWORD} characters.")
+        miss.append("length")
+    if not any(c.isalpha() for c in pw):
+        miss.append("letter")
+    if not any(c.isdigit() for c in pw):
+        miss.append("number")
+    if not any(not c.isalnum() and not c.isspace() for c in pw):
+        miss.append("symbol")
+    return miss
+
+
+def check_new_password(pw: str, email: str) -> None:
+    if password_misses(pw):
+        raise AuthError(400, f"Use at least {MIN_PASSWORD} characters with a letter, a number and a symbol "
+                             "(like ! or @).", need="weak")
     if len(pw) > 200:
         raise AuthError(400, "That password is too long.")
     if pw.lower() == email.lower():
@@ -129,18 +152,37 @@ class Senders:
         self.env = env
         self.sent: list[tuple[str, str, str]] = []   # (kind, to, text): what dev mode "sent"
 
-    def email(self, to: str, subject: str, text: str) -> None:
+    def email(self, to: str, subject: str, text: str, html: str | None = None) -> None:
         key = self.env("RELAY_MAIL_KEY")
         if not key:
             self.sent.append(("email", to, text))
-            print(f"[auth] (dev) email to {to}: {text}")
+            # one line, flushed now: Cloud Run's log shows it at once (print() alone can sit in a buffer)
+            print(f"[auth] (dev) email to {to}: {subject}", flush=True)
             return
-        body = json.dumps({"from": self.env("RELAY_MAIL_FROM", "DeskMemory <hello@deskmemory.app>"),
-                           "to": [to], "subject": subject, "text": text}).encode()
+        sender = self.env("RELAY_MAIL_FROM", "DeskMemory <hello@deskmemory.app>").strip()
+        if "<" not in sender and " " in sender:          # "DeskMemory hi@x.com" -> "DeskMemory <hi@x.com>"
+            name, addr = sender.rsplit(" ", 1)
+            sender = f"{name.strip()} <{addr.strip()}>"
+        body = json.dumps({"from": sender,
+                           "to": [to], "subject": subject, "text": text,
+                           **({"html": html} if html else {})}).encode()
         req = urllib.request.Request("https://api.resend.com/emails", data=body, method="POST",
                                      headers={"Authorization": f"Bearer {key}",
-                                              "Content-Type": "application/json"})
-        urllib.request.urlopen(req, timeout=15).read()
+                                              "Content-Type": "application/json",
+                                              # 12-12: Resend sits behind Cloudflare, which turns away
+                                              # Python's default "Python-urllib" agent (403, "error code: 1010")
+                                              "User-Agent": "DeskMemory-relay/1.0"})
+        try:
+            urllib.request.urlopen(req, timeout=15).read()
+        except Exception as e:                       # 12-12: say why in the log, and a clear answer to the app
+            said = ""
+            if hasattr(e, "read"):
+                try:
+                    said = e.read().decode("utf-8", "replace")[:300]
+                except Exception:
+                    pass
+            print(f"[auth] email to {to} NOT sent: {getattr(e, 'code', '')} {e} {said}", flush=True)
+            raise AuthError(503, "We couldn't send the email just now. Try again in a few minutes.", need="mail") from None
 
 
 # ---- the logic, given a place to keep records (get/set) and senders -----------------------------
@@ -163,6 +205,7 @@ class Auth:
     # -- one-time codes --
     def _send_code(self, who: str, purpose: str, deliver) -> None:
         rec = self.get("code:" + who) or {}
+        before = dict(rec)
         now = self.now()
         recent = [t for t in rec.get("sends", []) if now - t < 3600]
         if len(recent) >= SENDS_PER_HOUR:
@@ -171,7 +214,13 @@ class Auth:
         rec.update(sends=recent + [now], purpose=purpose, exp=now + CODE_MINUTES * 60, tries=0,
                    h=hashlib.sha256(f"{who}|{purpose}|{code}".encode()).hexdigest())
         self.put("code:" + who, rec)
-        deliver(code)
+        try:
+            deliver(code)
+        except Exception:
+            # 12-12: an email that couldn't be sent doesn't count towards the 5 an hour
+            # (and its code isn't left waiting)
+            self.put("code:" + who, before)
+            raise
 
     def _use_code(self, who: str, purpose: str, code: str, consume: bool = True) -> None:
         rec = self.get("code:" + who) or {}
@@ -210,36 +259,41 @@ class Auth:
         raise AuthError(400, "That code isn't right.", need="totp")
 
     # -- what the endpoints call --
-    def email_code(self, email: str, purpose: str) -> dict:
+    def _mail_code(self, email: str, kind: str, lang: str):
+        """12-12: send the code as a designed email (mail.py), in the app's language."""
+        def send(c: str) -> None:
+            subject, text, html = _mail().render(kind, c, lang, CODE_MINUTES)
+            self.send.email(email, subject, text, html)
+        return send
+
+    def _not_taken(self, email: str) -> None:
+        """12-12: "create account" with an address that already has one says so (and how to get in)
+        instead of quietly sending a code: with a password -> sign in; Google only -> sign in with
+        Google, or set a password by email."""
+        acct = self._acct(email)
+        if acct is None:
+            return
+        if self._auth(email).get("pw"):
+            raise AuthError(409, "This email already has an account. Sign in instead.", need="signin")
+        raise AuthError(409, "This email already has an account that signs in with Google.", need="google")
+
+    def email_code(self, email: str, purpose: str, lang: str = "en") -> dict:
         """Step 1 of "create account" and "forgot password": prove you own the address."""
         email = normal_email(email)
         if purpose not in ("signup", "reset"):
             raise AuthError(400, "signup or reset")
-        what = "create your DeskMemory account" if purpose == "signup" else "reset your password"
-        self._send_code("mail:" + email, "email", lambda c: self.send.email(
-            email, f"Your DeskMemory code: {c}",
-            f"Your code is {c}. Type it in DeskMemory to {what}.\n"
-            f"It works for {CODE_MINUTES} minutes. If this wasn't you, ignore this email."))
+        if purpose == "signup":
+            self._not_taken(email)
+        self._send_code("mail:" + email, "email", self._mail_code(email, purpose, lang))
         return {"sent": True}            # the same answer whether or not the account exists
 
     # -- the app-lock PIN on a computer (12-09) --
-    def pin_code(self, email: str, purpose: str = "pin") -> dict:
+    def pin_code(self, email: str, purpose: str = "pin", lang: str = "en") -> dict:
         """Setting, changing or resetting the PIN in the app needs proof that it's the account's
         owner, not someone at their unlocked computer: a code sent to the sign-in email.
         12-09: the same code confirms deleting the memory or the account (purpose="delete")."""
         email = normal_email(email)
-        def send(c: str) -> None:
-            if purpose == "delete":
-                self.send.email(email, f"Confirm deleting in DeskMemory: {c}",
-                                f"Your code is {c}. Type it in DeskMemory to confirm deleting your memory or "
-                                f"your account. This can't be undone.\nIt works for {CODE_MINUTES} minutes.\n\n"
-                                f"If this wasn't you, don't share this code: someone may be using your computer.")
-            else:
-                self.send.email(email, f"Your DeskMemory PIN code: {c}",
-                                f"Your code is {c}. Type it in DeskMemory to set or reset the app PIN on your computer.\n"
-                                f"It works for {CODE_MINUTES} minutes.\n\nIf this wasn't you, someone may be using your "
-                                f"computer: don't share this code.")
-        self._send_code("pin:" + email, "pin", send)
+        self._send_code("pin:" + email, "pin", self._mail_code(email, "delete" if purpose == "delete" else "pin", lang))
         return {"sent": True}
 
     def pin_check(self, email: str, code: str) -> dict:
@@ -270,13 +324,17 @@ class Auth:
         if len(fails) >= FAILS_ALLOWED:
             raise AuthError(429, f"Too many wrong passwords. Try again in {LOCK_MINUTES} minutes,"
                                  " or reset your password.")
-        if not auth.get("pw") or not password_ok(password, auth["pw"]):
+        if self._acct(email) is None:                 # 12-12: say what to do instead of "wrong"
+            raise AuthError(404, "There's no account with this email yet.", need="signup")
+        if not auth.get("pw"):
+            raise AuthError(409, "This account signs in with Google. It has no password yet.", need="google")
+        if not password_ok(password, auth["pw"]):
             if self._acct(email) is not None:
                 auth["fails"] = fails + [now]
                 acct = self._acct(email)
                 acct["auth"] = auth
                 self.put(email, acct)
-            raise AuthError(401, "Wrong email or password.")
+            raise AuthError(401, "That password isn't right.")
         try:
             changed = self._need_2fa(email, auth, totp)
         except AuthError as e:

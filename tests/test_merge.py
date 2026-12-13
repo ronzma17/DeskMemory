@@ -45,6 +45,31 @@ def test_two_computers_become_one_memory(tmp_path):
         s.close()
 
 
+def test_this_computers_page_choices_and_settings_survive_signing_in(tmp_path):
+    """12-11: signing in brings the account's memory here; what you picked on this computer
+    (sort, Day / Week, the sidebar order, all settings) used to flip back to the account's."""
+    work, wd, _ = memory(tmp_path / "work", "acme", 1_795_000_000.0)
+    home, hd, _ = memory(tmp_path / "home", "zeta", 1_795_100_000.0)
+    work.set_meta("ui:prefs", '{"todayRank": "week"}')
+    work.set_meta("ui:nav_order", "nWeek,nToday")
+    home.set_meta("ui:prefs", '{"todayRank": "day"}')
+    merge.merge(home, hd, work, wd)                       # home = this computer, work = the account's
+    assert work.get_meta("ui:prefs") == '{"todayRank": "day"}'
+    assert work.get_meta("ui:nav_order") == "nWeek,nToday"           # nothing picked here: theirs stays
+    from deskmemory.privacy import load_settings, save_settings
+    from deskmemory.web import Api
+    mine, theirs = load_settings(hd), load_settings(wd)
+    mine.capture_every, mine.shortcuts, mine.exclude_apps = 10, '{"pause": "Ctrl+Alt+P"}', ["KeePass.exe"]
+    theirs.capture_every, theirs.exclude_apps = 3, ["Bank.exe"]
+    save_settings(wd, theirs)
+    Api(home, hd)._keep_this_pc_settings(wd, mine, cloud_on=True)
+    got = load_settings(wd)
+    assert got.capture_every == 10 and got.shortcuts == '{"pause": "Ctrl+Alt+P"}' and got.cloud_mode == "convenient"
+    assert got.exclude_apps == ["KeePass.exe", "Bank.exe"]           # kept out stays kept out
+    for s in (work, home):
+        s.close()
+
+
 def test_merge_into_a_memory_without_that_days_folder(tmp_path):
     """12-10: turning on cloud backup merges into the account's backup, which may have no
     folder for a day this computer has screenshots of. It used to fail: FileNotFoundError."""
@@ -81,5 +106,74 @@ def test_a_failed_account_merge_resumes_recording(tmp_path, monkeypatch):
     import pytest
     with pytest.raises(FileNotFoundError):
         api._link({})
-    assert paused == [True, False] and not restore.pending_dir(d).exists()
+    assert paused[-1] is False and not restore.pending_dir(d).exists()
+    st.close()
+
+
+def test_recording_carries_on_while_the_account_memory_downloads(tmp_path, monkeypatch):
+    """12-10: downloading can take minutes; recording only pauses for the merge itself. "Keep
+    separate" while it downloads stops it, removes the half-made folder and turns cloud off."""
+    import pytest
+    from deskmemory import ask, cloud, drive, restore
+    from deskmemory.web import Api, JobStopped, _meter
+    st, d, _ = memory(tmp_path / "pc", "acme", 1_795_000_000.0)
+    paused = []
+    api = Api(st, d, recorder=NS(pause=lambda on: paused.append(on)))
+    monkeypatch.setattr(ask, "load_ai_key", lambda *a: "tok")
+    monkeypatch.setattr(api, "_settings", lambda: NS(ai_relay_url="https://relay"))
+    monkeypatch.setattr(cloud, "drive_token", lambda *a: "dt")
+    monkeypatch.setattr(cloud, "get_key", lambda *a: b"k" * 32)
+    monkeypatch.setattr(cloud, "account_backups", lambda *a: [{"id": "x", "name": "b", "size": 10}])
+    job = {"running": True, "kind": "on"}
+    seen = []
+
+    def download(token, fid, dest, progress=None, total=0):
+        seen.append(list(paused))                        # nothing paused while it comes down
+        progress(5, 10)
+        job["stop"] = True                               # Keep separate, half-way
+        progress(10, 10)
+    monkeypatch.setattr(drive, "download", download)
+    with pytest.raises(JobStopped):
+        api._link(job)
+    assert seen == [[]] and True not in paused and not restore.pending_dir(d).exists()
+    st.close()
+    with pytest.raises(JobStopped):
+        _meter({"stop": True})("download", 1, 2)
+
+
+def test_the_account_merge_leaves_the_shared_database_free(tmp_path, monkeypatch):
+    """12-11: the merge reads this computer's memory through its own connection: the page (and
+    its progress bar) never waits minutes for it."""
+    import shutil
+    import threading
+    from deskmemory import ask, backup, cloud, drive, restore
+    from deskmemory.web import Api
+    acct, ad, _ = memory(tmp_path / "acct", "zeta", 1_795_100_000.0)
+    acct_key = acct.key
+    acct.close()
+    st, d, _ = memory(tmp_path / "pc", "acme", 1_795_000_000.0)
+    api = Api(st, d, recorder=NS(pause=lambda on: None))
+    monkeypatch.setattr(ask, "load_ai_key", lambda *a: "tok")
+    monkeypatch.setattr(api, "_settings", lambda: NS(ai_relay_url="https://relay"))
+    monkeypatch.setattr(api, "_my_email", lambda: "me@x.com")
+    monkeypatch.setattr(api, "_keep_this_pc_settings", lambda *a, **k: None)
+    monkeypatch.setattr(drive, "download", lambda *a, **k: 0)
+    monkeypatch.setattr(backup, "import_all", lambda tmp, target, **k: shutil.copytree(ad, target, dirs_exist_ok=True))
+    free = []
+    real = merge.merge
+
+    def watched(*a, **k):
+        got = []
+        th = threading.Thread(target=lambda: got.append(api.store.lock.acquire(timeout=1) and (api.store.lock.release() or True)))
+        th.start()
+        th.join()
+        free.append(got == [True])
+        return real(*a, **k)
+    monkeypatch.setattr(merge, "merge", watched)
+    job = {"running": True, "kind": "sync"}
+    api._link_merge(job, NS(), "dt", acct_key, {"id": "x", "name": "b", "size": 10})
+    assert free == [True] and job["result"]["merged"]["screens"] == 1
+    t = Store(restore.pending_dir(d) / "screenmemory.db", key=acct_key)
+    assert t.search("Quote for acme") and t.search("Quote for zeta")                 # both, searchable
+    t.close()
     st.close()

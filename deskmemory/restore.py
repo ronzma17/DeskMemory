@@ -107,17 +107,42 @@ def launch_command() -> tuple[list[str], str]:
         str(Path(__file__).resolve().parent.parent)
 
 
+WAIT_ENV = "DESKMEMORY_WAIT_PID"
+
+
 def relaunch() -> None:
-    """Start DeskMemory again once THIS process has exited (Windows: a small PowerShell
-    waits for our process id, then starts the app). The caller quits right after."""
+    """Start DeskMemory again; the new one waits for THIS process to exit (wait_for_previous)
+    before it touches the data folder. The caller quits right after.
+
+    12-10: it used to go through a hidden PowerShell started with DETACHED_PROCESS. PowerShell
+    needs a console, so it never ran: the app closed and didn't come back. Now the app itself
+    is started (pythonw / DeskMemory.exe need no console), and it breaks away from the
+    terminal's job when Windows allows it, so closing that terminal doesn't take it along."""
     if sys.platform != "win32":
         return
     cmd, cwd = launch_command()
-    q = lambda x: "'" + str(x).replace("'", "''") + "'"   # noqa: E731 (PowerShell single quotes)
-    args = ", ".join(q(a) for a in cmd[1:]) or "''"
-    ps = (f"Wait-Process -Id {os.getpid()} -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 800; "
-          f"Start-Process -FilePath {q(cmd[0])} -WorkingDirectory {q(cwd)}"
-          + (f" -ArgumentList @({args})" if len(cmd) > 1 else ""))
-    flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps],
-                     creationflags=flags, close_fds=True)
+    env = {**os.environ, WAIT_ENV: str(os.getpid())}
+    base = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    away = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
+    for flags in (base | away, base):
+        try:
+            subprocess.Popen(cmd, cwd=cwd, env=env, creationflags=flags, close_fds=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
+        except OSError as e:          # breakaway not allowed by this job: start it without
+            print(f"[restore] relaunch with flags {flags:#x} failed: {e}")
+
+
+def wait_for_previous(timeout_s: float = 40) -> None:
+    """Started by relaunch(): wait until the DeskMemory that started us has exited, so its
+    database and tray lock are free before the restore is swapped in."""
+    pid = os.environ.pop(WAIT_ENV, "")
+    if not pid.isdigit() or sys.platform != "win32":
+        return
+    import ctypes
+    k32 = ctypes.windll.kernel32
+    h = k32.OpenProcess(0x00100000, False, int(pid))      # SYNCHRONIZE
+    if h:
+        k32.WaitForSingleObject(h, int(timeout_s * 1000))
+        k32.CloseHandle(h)
+    time.sleep(0.5)                                       # Windows lets go of its files
