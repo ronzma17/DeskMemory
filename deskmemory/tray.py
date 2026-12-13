@@ -8,8 +8,8 @@ Two threads:
 They talk through a Control object (see recorder.py): the menu sets "paused" or
 "stop", the recorder reads them between screenshots.
 
-Icon colour = state:  green recording | blue recording in safe mode |
-                      grey paused     | orange not capturing (private window, lock...)
+The pink brain sleeps on pause, wears shades for privacy, raises a shield in
+safe mode and shows a red badge during errors.
 """
 from __future__ import annotations
 
@@ -54,16 +54,27 @@ def show_state(icon, old: str | None, new: str) -> None:
     from . import brainicon
     size = brainicon.tray_size()
     frames = brainicon.transition_frames(old, new) if old and brainicon.animations_on() else []
-    if not frames:
-        icon.icon = brainicon.icon(new, size)
-        return
+    # A newer state (or DPI change) supersedes any unfinished animation.
+    token = object()
+    with _anim_lock:
+        icon._desk_animation = token
+        if not frames:
+            icon.icon = brainicon.icon(new, size)
+            return
 
     def play() -> None:
-        with _anim_lock:
-            for px in frames:
+        start = time.monotonic()
+        for index, px in enumerate(frames):
+            with _anim_lock:
+                if icon._desk_animation is not token:
+                    return
                 icon.icon = brainicon.render(px, size)
-                time.sleep(0.09)
-            icon.icon = brainicon.icon(new, size)
+            deadline = start + (index + 1) / brainicon.TRAY_FPS
+            time.sleep(max(0, deadline - time.monotonic()))
+        with _anim_lock:
+            if icon._desk_animation is token:
+                icon.icon = brainicon.icon(new, size)
+
     threading.Thread(target=play, name="icon", daemon=True).start()
 
 
@@ -451,7 +462,7 @@ def run_tray(cfg: Config, login: bool = False) -> int:
             shown[1] = brainicon_size()
         elif brainicon_size() != shown[1]:      # scaling changed in Settings: redraw at the new size
             shown[1] = brainicon_size()
-            icon.icon = make_icon(st, shown[1])
+            show_state(icon, None, st)
         mode = "safe mode" if safe else "normal mode"
         title = ("DeskMemory: " + (error[0] if error else
                  f"{control.status} ({mode}), {control.kept} kept this session"))

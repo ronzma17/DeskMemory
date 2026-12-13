@@ -52,7 +52,7 @@ SHIELD = ["KKKKKKK",
           "...K..."]
 SHIELD_AT = (9, 7)
 SHIELD_COL = {"K": "#0c2a5c", "B": "#378add", "L": "#8fd0f5", "W": "#ffffff"}
-BADGE = [(x, y) for y in (11, 12, 13) for x in (12, 13, 14)]
+BADGE = [(x, y) for y in range(9, 16) for x in range(10, 16) if (x - 13)**2 + (y - 12)**2 <= 10]
 SPARK = [(7, 0), (6, 1), (8, 1)]
 # sunglasses (row 0 = where they sit, over the eyes): lenses, bridge, arms, a glint
 LENSES = [(x, y) for y in (0, 1) for x in (2, 3, 4, 5, 8, 9, 10, 11)]
@@ -60,11 +60,12 @@ FRAME = [(6, 0), (7, 0), (1, 0), (12, 0), (13, 0)]
 GLINT = [(3, 0), (9, 0)]
 GLASSES_ROW = 8
 
+TRAY_FPS = 12
 STATES = ("recording", "safe", "paused", "blocked", "error")
 
 
 def pixels(gray_rows: set[int] = frozenset(), eyes_shut=False, z=False, glasses=None,
-           shield=False, badge=False, spark=False) -> list[tuple[int, int, str]]:
+           shield=False, badge=False, spark=False, shield_drop=0, surprised=False) -> list[tuple[int, int, str]]:
     """The pixels of one picture: (x, y, '#rrggbb'). Options = the parts of each state.
     glasses: None = no sunglasses; 0 = on the eyes; -6 = 6 rows higher (sliding down)."""
     out = []
@@ -82,11 +83,16 @@ def pixels(gray_rows: set[int] = frozenset(), eyes_shut=False, z=False, glasses=
             out += [(x, top + dy, col) for x, dy in pts if 0 <= top + dy < 16]
     if z:
         out += [(x, y, "#8e8a99") for x, y in Z]
+    if surprised:
+        for x, y in EYES:
+            out.extend([(x, y - 1, PINK["e"]), (x - 1, y - 1, "#ffffff"), (x - 1, y, PINK["e"])])
     if shield:
         ox, oy = SHIELD_AT
-        out += [(ox + x, oy + y, SHIELD_COL[c]) for y, row in enumerate(SHIELD) for x, c in enumerate(row) if c != "."]
+        oy += shield_drop
+        out += [(ox + x, oy + y, SHIELD_COL[c]) for y, row in enumerate(SHIELD)
+                for x, c in enumerate(row) if c != "." and 0 <= oy + y < 16]
     if badge:
-        out += [(x, y, "#e24b4a") for x, y in BADGE] + [(13, 11, "#ffffff"), (13, 13, "#ffffff")]
+        out += [(x, y, "#e24b4a") for x, y in BADGE] + [(13, y, "#ffffff") for y in (10, 11, 12, 14)]
     if spark:
         out += [(x, y, "#ffd75e") for x, y in SPARK] + [(7, 1, "#fff3c0")]
     return out
@@ -98,7 +104,7 @@ LOOK = {
     "safe": {"shield": True},
     "paused": {"gray_rows": ALL, "eyes_shut": True, "z": True},
     "blocked": {"glasses": 0},
-    "error": {"badge": True},
+    "error": {"badge": True, "surprised": True},
 }
 
 
@@ -133,21 +139,28 @@ def save_ico(path, sizes=(16, 20, 24, 32, 40, 48, 64, 128, 256)) -> None:
 
 def transition_frames(old: str, new: str) -> list[list[tuple[int, int, str]]]:
     """The short animation between two states (empty = just switch)."""
-    if new == "paused" and old != "paused":     # colour drains top to bottom, then sleep
-        return ([pixels(gray_rows=set(range(k * 2))) for k in range(1, 9)]
-                + [pixels(gray_rows=ALL, eyes_shut=True)])
-    if old == "paused" and new != "paused":     # colour fills back up, a little spark
-        return ([pixels(gray_rows=ALL)] + [pixels(gray_rows=set(range(k * 2))) for k in range(7, -1, -1)]
-                + [pixels(spark=True), pixels(spark=True)])
-    if new == "blocked" and old != "blocked":     # puts the sunglasses on: they slide down
-        return [pixels(glasses=g) for g in (-8, -6, -4, -2, -1)]
-    if old == "blocked" and new != "blocked":     # and pushes them back up
-        return [pixels(glasses=g) for g in (-1, -3, -5, -8)]
-    if "safe" in (old, new) and {old, new} <= {"safe", "recording"}:   # the shield blinks
-        s = LOOK["safe"]
-        return [pixels(**s), pixels(), pixels(**s), pixels()] if new == "safe" else \
-               [pixels(), pixels(**s), pixels()]
-    return []
+    if old == new or new not in STATES or old not in STATES:
+        return []
+    if new == "error":
+        # Show the warning immediately, even during the surprised double take.
+        return [pixels(badge=True, surprised=wide) for wide in (True, True, False, True)]
+    if new == "paused":
+        return [pixels(gray_rows=set(range(n)), eyes_shut=n >= 10) for n in range(2, 17, 2)]
+    if new == "blocked":
+        return [pixels(glasses=g) for g in (-8, -7, -5, -3, -1, 0, -1)]
+    if new == "safe":
+        return [pixels(shield=True, shield_drop=d) for d in (8, 6, 4, 2, 0, -1, 0)]
+
+    # Back to recording: retract the previous accessory, then sparkle.
+    if old == "paused":
+        frames = [pixels(gray_rows=set(range(n)), eyes_shut=n > 10) for n in range(14, -1, -2)]
+    elif old == "blocked":
+        frames = [pixels(glasses=g) for g in (-1, -2, -4, -6, -8)]
+    elif old == "safe":
+        frames = [pixels(shield=True, shield_drop=d) for d in (1, 2, 4, 6, 8)]
+    else:
+        frames = [pixels()]
+    return frames + [pixels(spark=True)] * 2
 
 
 def svg(px: list[tuple[int, int, str]] | None = None, size: int = 26) -> str:

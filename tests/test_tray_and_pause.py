@@ -46,8 +46,15 @@ def test_icon_follows_state():
     assert len(set(looks.values())) == 5                       # five different pictures
     assert make_icon("recording", 64).size == (64, 64)
     assert make_icon("recording", 24).getpixel((0, 0))[3] == 0     # 24 px: 16 px brain, centred
-    assert brainicon.transition_frames("recording", "paused")   # a short animation...
-    assert brainicon.transition_frames("safe", "error") == []   # ...only where it means something
+    for old in brainicon.STATES:
+        for new in brainicon.STATES:
+            frames = brainicon.transition_frames(old, new)
+            assert bool(frames) == (old != new)
+            assert len(frames) < brainicon.TRAY_FPS
+            for frame in frames:
+                assert all(0 <= x < 16 and 0 <= y < 16 for x, y, _ in frame)
+                if new == "error":
+                    assert (13, 14, "#ffffff") in frame
 
 
 def test_lock_is_per_data_folder(tmp_path):

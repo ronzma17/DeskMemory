@@ -901,27 +901,41 @@
      like a "typing" indicator. --tb = how big one brain is; inside text it follows the text size. */
   .dots { display: inline-flex; align-items: flex-end; gap: .18em; margin-left: .45em; vertical-align: -0.25em;
           font-style: normal; --tb: 1.75em; height: calc(var(--tb) * 1.4); }
-  .dots svg { width: var(--tb); height: var(--tb); flex: none; animation: classicHop 1.5s steps(1,end) infinite; }
-  .dots svg:nth-child(2) { animation-delay: -1.25s; }
-  .dots svg:nth-child(3) { animation-delay: -1s; }
+  /* The shadow stays on the floor. One step per frame, with a three-frame stagger. */
+  .dots svg { width: var(--tb); height: var(--tb); flex: none; overflow: visible; --phase: 0s; }
+  .dots svg:nth-child(2) { --phase: -1.25s; }
+  .dots svg:nth-child(3) { --phase: -1s; }
+  .dots .hopHead { transform-box: view-box; transform-origin: 50% 100%; }
+  .dots .hopFloor { transform-box: fill-box; transform-origin: center; fill: #36223e; opacity: .22; }
+  .dots .hopHead, .dots .hopFloor { animation: classicHop 1.5s steps(1,end) var(--phase) infinite; }
+  .dots .hopFloor { animation-name: floorPulse; }
   @keyframes classicHop {
     0%, 61%, 100% { transform: none; }
-    5.5% { transform: translateY(3%); }
-    11.1% { transform: translateY(-7%); }
-    16.6% { transform: translateY(-18%); }
-    22.2% { transform: translateY(-26%); }
-    27.7% { transform: translateY(-30%); }
-    33.3% { transform: translateY(-27%); }
-    38.8% { transform: translateY(-19%); }
-    44.4% { transform: translateY(-9%); }
-    50% { transform: translateY(3%); }
-    55.5% { transform: translateY(1%); }
+    5.5% { transform: scale(1.06,.89); }
+    11.1% { transform: translateY(-8%) scale(.98,1.04); }
+    16.6% { transform: translateY(-20%); }
+    22.2% { transform: translateY(-31%); }
+    27.7% { transform: translateY(-36%); }
+    33.3% { transform: translateY(-33%); }
+    38.8% { transform: translateY(-24%); }
+    44.4% { transform: translateY(-12%); }
+    50% { transform: scale(1.09,.86); }
+    55.5% { transform: scale(.98,1.04); }
   }
+  @keyframes floorPulse {
+    0%, 61%, 100% { transform: none; opacity: .22; }
+    5.5%, 50% { transform: scaleX(1.06); opacity: .25; }
+    11.1%, 44.4% { transform: scaleX(.92); opacity: .2; }
+    16.6%, 38.8% { transform: scaleX(.84); opacity: .18; }
+    22.2%, 33.3% { transform: scaleX(.76); opacity: .16; }
+    27.7% { transform: scaleX(.7); opacity: .15; }
+  }
+  .empty .dots.big + .thinking { color: var(--ink); background: none; margin-top: 22px; }
   @keyframes hop { 0%, 55%, 100% { transform: translateY(0); } 25% { transform: translateY(-38%); } }
-  .dots.big { --tb: 60px; gap: 12px; margin: 0 0 8px; }
+  .dots.big { --tb: 60px; gap: 26px; margin: 0 0 8px; }
   button .dots { --tb: 1.4em; }
   .empty .thinking { font-size: 15px; }
-  @media (prefers-reduced-motion: reduce) { .dots svg { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .dots .hopHead, .dots .hopFloor { animation: none; } }
 
   /* ---- search results: a list on the left, one BIG picture on the right ---- */
   .sres { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
@@ -2015,7 +2029,18 @@
   body.welrun :is(header, .wrap) { transition: opacity .6s ease; }
   #wel { position: fixed; inset: 0; z-index: 85; background: transparent; transition: background .4s; }
   #wel.on { background: rgba(18, 10, 28, .5); } #wel.on.clear { background: transparent; }
-  #welFly { position: fixed; left: 50%; top: 44%; z-index: 87; transform: translate(-50%, -50%); pointer-events: none; }
+  #welIntro { position: absolute; inset: 0; overflow: hidden; pointer-events: none;
+    background: #fff0e9 radial-gradient(#e7cec5 1px, transparent 1.2px) center / 30px 30px; }
+  #welIntro b { position: absolute; width: 100%; top: 10%; text-align: center; font: bold 19px monospace;
+    letter-spacing: .36em; color: #756881; }
+  #welIntro i { position: absolute; width: 3px; height: 3px; background: #fff9e9;
+    box-shadow: -3px 0, 3px 0, 0 -3px, 0 3px; animation: welTwinkle 1.5s steps(6,end) infinite alternate; }
+  @keyframes welTwinkle { from { transform: scale(.5); opacity: .55; } to { transform: scale(1.5); opacity: 1; } }
+  #welFloor { position: absolute; left: 50%; top: calc(58% + 93px); width: 112px; height: 18px;
+    background: #36223e; opacity: .22; transform: translate(-50%,-50%); border-radius: 50%; pointer-events: none; }
+  #wel .paperBit { position: absolute; width: 7px; height: 5px; pointer-events: none; }
+  @media (prefers-reduced-motion: reduce) { #welIntro i { animation: none; } }
+  #welFly { position: fixed; left: 50%; top: 58%; z-index: 87; transform: translate(-50%, -50%); pointer-events: none; }
   #welFly canvas { position: absolute; width: calc(100% * 40 / 28); top: -12.5%; left: calc(-100% * 6 / 28);
     image-rendering: pixelated; pointer-events: none; }
   #welFly:has(canvas) svg { visibility: hidden; }
@@ -2025,7 +2050,17 @@
          box-shadow: 4px 4px 0 var(--hard); padding: 14px 18px; font-size: 16px; line-height: 1.55; max-width: 380px;
          transition: opacity .25s; }
   .say.gone { opacity: 0; }
-  .say.mid { left: 50%; top: calc(44% + 110px); transform: translateX(-50%); width: min(420px, 86vw); text-align: center; font-size: 18px; font-weight: 600; min-height: 56px; }
+  .say.mid { left: 50%; top: 28%; transform: translate(-50%,-50%); width: min(510px, 86vw);
+    max-width: none; text-align: center; font-size: 17px; font-weight: 500; min-height: 88px; white-space: pre-line;
+    border-radius: 2px; color: #675971; border-color: #302039; background: #fff9e9; box-shadow: 4px 4px #302039; }
+  .say.mid::first-line { color: #302039; font-size: 21px; font-weight: 800; }
+  .say.mid::after { content: ""; position: absolute; bottom: -8px; left: calc(50% - 10px); width: 20px;
+    height: 10px; background: #fff9e9; box-shadow: 0 4px #302039; }
+  @media (max-height: 560px) {
+    #welIntro b { top: 3%; font-size: 14px; }
+    .say.mid { top: 24%; font-size: 14px; padding: 8px; min-height: 68px; }
+    .say.mid::first-line { font-size: 16px; }
+  }
   .say.side { max-width: 320px; }
   .say.side::before { content: ""; position: absolute; left: -9px; bottom: 26px; width: 14px; height: 14px; background: var(--panel);
                       border-left: 2px solid var(--edge); border-bottom: 2px solid var(--edge); transform: rotate(45deg); }
@@ -2417,11 +2452,11 @@ const I18N = {
     qAsk: "Ask a question, e.g. {0}",
     qSearchEx: ["recipe, $28, Alex", "syllabus, final exam, Room 302", "invoice, contract no., $1,280", "tracking no., pickup code, address", "flight no., hotel, order no.", "teammate ID, lobby code, rank", "résumé, interview time, HR email", "homework, due date, slides"],
     qAskEx: ["where's the outline from yesterday's class?", "how much was last month's power bill?", "what was my teammate's ID last game?", "where's that recipe I saw on Tuesday?", "what price did the client quote last week?", "what did my boss ask me to do on Monday?", "when is this week's homework due?", "which shop had those shoes last night?", "what was that paper's title again?", "what was the page I just closed?"],
-    searching: "Searching…", found: "{0} sighting(s) in {1} ms", notSeen: "No matches found.",
+    searching: "Searching your memories…", found: "{0} sighting(s) in {1} ms", notSeen: "No matches found.",
     noShot: "Screenshot removed by the keep rules<br>(text kept)", onScreens: " · on {0} screens", keyShot: " · key screenshot",
     visits: " · {0} visits", nowAt: "now: ", maybeAt: "probably: ", gone: "gone", web: "Browser history", files: "Files",
     askHello: "Ask in your own words.<br>Only what's relevant is sent to the AI.",
-    thinking: "Searching your records…", noAnswer: "(no answer)", textOnly: "text only",
+    noAnswer: "(no answer)", textOnly: "text only",
     steps: "{0} steps", secs: "{0} s", points: "{0} pts", sent: "Sent to the AI: {0} piece(s), {1} characters",
     attached: "Attached: {0}", attRemove: "Remove", attachTooBig: "Only text files up to 300 KB for now.",
     auto: "Auto", autoHint: "Auto ({0} / {1})", locked: " (Pro)",
@@ -2504,11 +2539,11 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     qAsk: "直接提问，如：{0}",
     qSearchEx: ["菜谱、$28、张三", "大纲、期末考试、302 教室", "发票、合同编号、¥1,280", "快递单号、取件码、地址", "航班号、酒店、订单号", "队友 ID、房间号、战绩", "简历、面试时间、HR 邮箱", "作业、截止日期、PPT"],
     qAskEx: ["昨天会议里老师说的大纲在哪？", "上个月的电费账单多少钱来着？", "上把游戏的队友 ID 叫啥来着？", "前天看的那个红烧肉菜谱在哪？", "客户上周报的价是多少？", "老板周一让我做哪几件事？", "这周的作业哪天截止？", "昨晚看的那双鞋是哪家店的？", "那篇论文的标题叫什么来着？", "刚才关掉的那个网页是什么？"],
-    searching: "正在搜索…", found: "找到 {0} 处，用时 {1} 毫秒", notSeen: "未找到相关内容。",
+    searching: "正在翻找记忆…", found: "找到 {0} 处，用时 {1} 毫秒", notSeen: "未找到相关内容。",
     noShot: "截图已按保留规则删除<br>（文字还在）", onScreens: " · 出现在 {0} 屏", keyShot: " · 关键截图",
     visits: " · 访问 {0} 次", nowAt: "现在在：", maybeAt: "可能在：", gone: "已经不在了", web: "浏览器记录", files: "文件",
     askHello: "用自己的话提问。<br>只发送与问题相关的内容给 AI。",
-    thinking: "正在查找相关记录…", noAnswer: "（没有回答）", textOnly: "只剩文字",
+    noAnswer: "（没有回答）", textOnly: "只剩文字",
     steps: "{0} 步", secs: "{0} 秒", points: "{0} 点", sent: "发给 AI 的内容：{0} 段，共 {1} 字",
     attached: "附件：{0}", attRemove: "移除", attachTooBig: "目前只支持 300 KB 以内的文本文件。",
     auto: "自动", autoHint: "自动（{0} / {1}）", locked: "（Pro）",
@@ -2591,11 +2626,11 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     qAsk: "直接提問，如：{0}",
     qSearchEx: ["食譜、$28、張三", "大綱、期末考、302 教室", "發票、合約編號、NT$1,280", "包裹單號、取件碼、地址", "航班號、飯店、訂單號", "隊友 ID、房間號、戰績", "履歷、面試時間、HR 信箱", "作業、截止日期、簡報"],
     qAskEx: ["昨天會議裡老師說的大綱在哪？", "上個月的電費帳單多少錢來著？", "上一場遊戲的隊友 ID 叫什麼？", "前天看的那個紅燒肉食譜在哪？", "客戶上週報的價是多少？", "老闆週一要我做哪幾件事？", "這週的作業哪天截止？", "昨晚看的那雙鞋是哪家店的？", "那篇論文的標題叫什麼來著？", "剛才關掉的那個網頁是什麼？"],
-    searching: "正在搜尋…", found: "找到 {0} 處，用時 {1} 毫秒", notSeen: "未找到相關內容。",
+    searching: "正在翻找記憶…", found: "找到 {0} 處，用時 {1} 毫秒", notSeen: "未找到相關內容。",
     noShot: "截圖已依保留規則刪除<br>（文字還在）", onScreens: " · 出現在 {0} 個畫面", keyShot: " · 關鍵截圖",
     visits: " · 造訪 {0} 次", nowAt: "現在在：", maybeAt: "可能在：", gone: "已經不在了", web: "瀏覽器紀錄", files: "檔案",
     askHello: "用自己的話提問。<br>只傳送與問題相關的內容給 AI。",
-    thinking: "正在查詢相關記錄…", noAnswer: "（沒有回答）", textOnly: "只剩文字",
+    noAnswer: "（沒有回答）", textOnly: "只剩文字",
     steps: "{0} 步", secs: "{0} 秒", points: "{0} 點", sent: "傳給 AI 的內容：{0} 段，共 {1} 字",
     attached: "附件：{0}", attRemove: "移除", attachTooBig: "目前只支援 300 KB 以內的文字檔。",
     auto: "自動", autoHint: "自動（{0} / {1}）", locked: "（Pro）",
@@ -2786,6 +2821,7 @@ function friendly(msg, where) {
 }
 // "Searching…" -> "Searching" + three little brains hopping (12-08: the dots were too small to see)
 const loading = (text) => `<span class="thinking">${esc(String(text).replace(/(…|\.\.\.|……)$/, ""))}</span><i class="dots"></i>`;
+const memoryLoad = () => `<div class="empty" role="status">${brainLoad()}<div class="thinking">${esc(t("searching").replace(/(…|\.\.\.|……)$/, ""))}</div></div>`;
 const brainLoad = () => `<i class="dots big"></i>`;   // a whole page loading: the same three, big
 // The loader's brain: the same pixel brain as the pet (16 x 16), its own copy here because this
 // part of the script runs before the pet's. Faces are drawn on top.
@@ -2810,13 +2846,17 @@ function brainPaths(pixels) {
 }
 const loaderHead = brainPaths(LB_ROWS.flatMap((row, y) =>
   [...row].flatMap((c, x) => LB[c] ? [[x, y, c]] : [])));
-function faceBrain(face) {
-  return `<svg viewBox="0 0 16 16" data-mood="${face}" shape-rendering="crispEdges" aria-hidden="true">${loaderHead}${brainPaths(FACES[face])}</svg>`;
+function faceBrain(face, hopping = false) {
+  const head = loaderHead + brainPaths(FACES[face]);
+  const art = hopping
+    ? `<ellipse class="hopFloor" cx="8" cy="18.5" rx="7.5" ry="1.35"/><g class="hopHead">${head}</g>`
+    : head;
+  return `<svg viewBox="0 0 16 16" data-mood="${face}" shape-rendering="crispEdges" aria-hidden="true">${art}</svg>`;
 }
 function threeBrains() {                 // three DIFFERENT faces, picked at random each time
   const f = Object.keys(FACES);
   for (let i = f.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [f[i], f[j]] = [f[j], f[i]]; }
-  return f.slice(0, 3).map(faceBrain).join("");
+  return f.slice(0, 3).map(face => faceBrain(face, true)).join("");
 }
 // Every <i class="dots"> anywhere (pages, buttons, cards, even ones added later) gets its brains
 function fillDots(root) {
@@ -3066,7 +3106,7 @@ $("nFavs").onclick = () => { setPage("favs"); showFavs().catch(showErr); };
 
 // ---- search ---------------------------------------------------------------------------------
 async function search(q, noteKey, results) {
-  if (!results) $("main").innerHTML = `<div class="empty">${brainLoad()}<div class="thinking">${esc(t("searching").replace(/(…|\.\.\.|……)$/, ""))}</div></div>`;
+  if (!results) $("main").innerHTML = memoryLoad();
   const r = results || await api(`/api/search?q=${encodeURIComponent(q)}`);
   const when = (h) => {
     const span = h.frames > 1 && fmt(h.last_ts, false) !== fmt(h.ts, false) ? `–${fmt(h.last_ts, false)}` : "";
@@ -3258,7 +3298,7 @@ async function filesAt(q, ts, tab) {
 }
 function turnHtml(x, k) {
   const mine = `<div class="me">${esc(x.q)}${x.att ? `<span class="att">${esc(t("attached", x.att))}</span>` : ""}</div>`;
-  if (x.pending) return mine + `<div class="bot"><div class="answer">${loading(t("thinking"))}</div></div>`;
+  if (x.pending) return mine + `<div class="bot">${memoryLoad()}</div>`;
   if (x.error) return mine + `<div class="bot"><div class="answer">${esc(friendly(x.error, "ask"))}</div></div>`;
   const srcs = (x.sources || []).map(s => `<div class="src" data-id="${s.id}">
       ${picOr(s, 240, "thumb") || `<div class="noimg">${t("textOnly")}</div>`}
@@ -3309,7 +3349,7 @@ function renderChat(pending, typeLast) {
       <div class="chis">${list || `<div class="small" style="padding:10px 4px">${t("noChats")}</div>`}</div></aside>
     <section class="chatmain">
       <div class="chat" id="chatScroll">${turns || (pending ? "" : `<div class="empty">${t("askHello")}${needSignIn ? `<br><br><button class="btn dark" id="chatSignIn">${t("signIn")}</button>` : ""}</div>`)}
-        ${pending ? `<div class="me">${esc(pending)}</div><div class="bot"><div class="answer">${loading(t("thinking"))}</div></div>` : ""}</div>
+        ${pending ? `<div class="me">${esc(pending)}</div><div class="bot">${memoryLoad()}</div>` : ""}</div>
       <form class="composer" id="cForm">
         <div class="crow"><textarea id="cIn" rows="1" placeholder="${thread.length ? t("followUp") : phText("ask", phI)}"></textarea>
         <button class="go" id="cSend" aria-label="${t("send")}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
@@ -11603,6 +11643,36 @@ function greetMotion(fly) {
   draw();
   return canvas;
 }
+function welcomeStage(overlay) {
+  const intro = document.createElement("div"), floor = document.createElement("div");
+  intro.id = "welIntro"; floor.id = "welFloor";
+  intro.innerHTML = '<b>DESKMEMORY</b>';
+  for (let i = 0; i < 24; i++) {
+    const star = document.createElement("i");
+    Object.assign(star.style, { left: (4 + (i % 6) * 16 + Math.random() * 11) + "%",
+      top: (5 + Math.floor(i / 6) * 24 + Math.random() * 15) + "%",
+      color: i % 2 ? "#f28aaa" : "#ffca52", animationDelay: (-i / 8) + "s" });
+    intro.appendChild(star);
+  }
+  overlay.append(intro, floor);
+  return { intro, floor };
+}
+function welcomeConfetti(overlay, x, y) {
+  const colors = ["#ffd75e", "#f28aaa", "#72dfbc", "#b69af9", "#68baf7"];
+  for (let i = 0; i < 26; i++) {
+    const bit = document.createElement("i");
+    bit.className = "paperBit";
+    Object.assign(bit.style, { left: x + "px", top: y + "px", background: colors[i % colors.length] });
+    overlay.appendChild(bit);
+    const vx = (i % 2 ? 1 : -1) * (34 + Math.random() * 108), rise = 42 + Math.random() * 94;
+    const frames = Array.from({ length: 11 }, (_, n) => {
+      const u = n / 10, h = 4 * rise * u * (1 - u);
+      return { transform: `translate(${vx * u}px,${30 * u - h}px) rotate(${i * 53 + u * 360}deg)`,
+        opacity: Math.min(1, (1 - u) * 4) };
+    });
+    bit.animate(frames, { duration: 830, easing: "steps(10,end)" }).onfinish = () => bit.remove();
+  }
+}
 async function playWelcome() {
   if (welcoming) return;
   welcoming = true;
@@ -11618,6 +11688,7 @@ async function playWelcome() {
   const ov = document.createElement("div");
   ov.id = "wel";
   document.body.appendChild(ov);
+  const { intro, floor } = welcomeStage(ov);
   pet.classList.add("hide", "lift");
   const fly = document.createElement("div");
   fly.id = "welFly"; fly.innerHTML = petSvg(200); fly.dataset.act = "wave";
@@ -11631,22 +11702,31 @@ async function playWelcome() {
   const say = document.createElement("div");
   say.id = "welSay"; say.className = "say mid";
   document.body.appendChild(say);
-  await typeInto(say, t("welHi"), quick);
+  await typeInto(say, t("welHi").replace(/([。.]|brain\.)\s*/, "$1\n"), quick);
   await wait(1400);
   if (stop()) return;
   // 2 one big hop to the left, onto its spot: crouch, jump along an arc, land, bounce twice
   say.classList.add("gone");
   wave?.remove();
   fly.dataset.act = "";
+  intro.remove();
   document.body.classList.remove("prewel");      // the app fades in while it jumps
   const r = pet.getBoundingClientRect(), f = fly.getBoundingClientRect();
-  const dx = r.left + r.width / 2 - (f.left + f.width / 2), dy = r.top + r.height / 2 - (f.top + f.height / 2);
+  const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+  const dx = (r.left + r.width / 2 - (f.left + f.width / 2)) / zoom;
+  const dy = (r.top + r.height / 2 - (f.top + f.height / 2)) / zoom;
   const k = r.width / f.width;
   if (!quick) {
     const sq = (x, y) => ({ transform: `scale(${x},${y})` });
     await body.animate([sq(1, 1), sq(1.18, .72), sq(1.2, .7)], { duration: 320, easing: "ease-out", fill: "forwards" }).finished;
     if (stop()) return;
     // the arc: x goes evenly, y = straight line minus a parabola (higher in the middle)
+    const floorY = (r.bottom - floor.getBoundingClientRect().top) / zoom - 6;
+    const shadowAt = (u, scale) => ({
+      transform: `translate(calc(-50% + ${dx * u}px),calc(-50% + ${floorY * u}px)) scale(${scale})`
+    });
+    floor.animate([shadowAt(0, 1), shadowAt(.5, .4), shadowAt(1, k)],
+      { duration: 760, easing: "steps(10,end)", fill: "forwards" });
     const N = 20, peak = Math.max(170, Math.abs(dy) * .6), arc = [];   // rises first, then falls onto the spot
     for (let n = 0; n <= N; n++) {
       const u = n / N, x = dx * u, y = dy * u - peak * 4 * u * (1 - u), s = 1 + (k - 1) * u;
@@ -11657,6 +11737,9 @@ async function playWelcome() {
     if (stop()) return;
     // land: squash, then two little hops, smaller each time, and it stands still
     const at = (h) => ({ transform: `translate(calc(-50% + ${dx}px),calc(-50% + ${dy - h}px)) scale(${k})` });
+    welcomeConfetti(ov, (r.left + r.width / 2) / zoom, r.bottom / zoom - 8);
+    floor.animate([1, 1.08, .74, 1, .88, 1, 1].map(v => shadowAt(1, k * v)),
+      { duration: 820, easing: "steps(10,end)", fill: "forwards" });
     const h1 = 26, h2 = 10;
     body.animate([sq(1.3, .68), sq(.9, 1.12), sq(1, 1), sq(1.15, .82), sq(.96, 1.05), sq(1, 1), sq(1.08, .9), sq(1, 1)],
       { duration: 820, easing: "ease-out", fill: "forwards" });
@@ -11664,7 +11747,7 @@ async function playWelcome() {
       { duration: 820, easing: "steps(10,end)", fill: "forwards" }).finished;
   }
   if (stop()) return;
-  fly.remove(); say.remove();
+  fly.remove(); say.remove(); floor.remove();
   pet.classList.remove("hide");
   // 3 "I'm still empty" (the rest of the app a little darker now)
   ov.classList.add("on");
