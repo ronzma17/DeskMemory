@@ -2103,16 +2103,7 @@
            background: radial-gradient(ellipse 60% 55% at 50% 30%, rgba(34, 24, 52, .86), rgba(6, 4, 12, .97) 72%);
            perspective: 760px; perspective-origin: 50% 18%; }   /* horizon at the hoop: the floor runs up to it */
   #court.on { opacity: 1; }
-  #court .floor { position: absolute; left: 50%; bottom: -46%; width: 960px; height: 2400px; margin-left: -480px; overflow: hidden;
-                  transform-origin: 50% 100%; transform: rotateX(74deg); border: 5px solid rgba(255, 255, 255, .5); z-index: 1;
-                  background: repeating-linear-gradient(90deg, #6b4426 0 46px, #74492a 46px 92px); opacity: .78;
-                  box-shadow: 0 0 160px 60px rgba(232, 163, 61, .14); }
-  #court .floor i { position: absolute; border: 5px solid rgba(255, 255, 255, .5); box-sizing: border-box; }
-  #court .floor .paint { left: 50%; top: 0; width: 250px; height: 430px; margin-left: -125px; border-top: 0; background: rgba(232, 103, 58, .3); }
-  #court .floor .ft { left: 50%; top: 340px; width: 190px; height: 190px; margin-left: -95px; border-radius: 50%; }
-  #court .floor .arc { left: 50%; top: -470px; width: 940px; height: 940px; margin-left: -470px; border-radius: 50%; }
-  #court .floor .mid { left: 0; right: 0; top: 1500px; height: 0; border-width: 5px 0 0; }
-  #court .floor .circle { left: 50%; top: 1405px; width: 190px; height: 190px; margin-left: -95px; border-radius: 50%; }
+  #court > canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
   #court .hoop { position: absolute; z-index: 3; filter: drop-shadow(0 0 24px rgba(255, 220, 160, .25)); }
   #court .net.swish { animation: swish .5s ease-out 2; transform-origin: 60px 72px; }
   @keyframes swish { 40% { transform: scaleY(1.25) } 70% { transform: scaleY(.9) } }
@@ -2149,7 +2140,7 @@
   #court .actor svg { display: block; }
   #court.soccer .net.swish { animation: netShake .45s ease-out 2; }
   @keyframes netShake { 30% { transform: translateY(-3px) } 60% { transform: translateY(2px) } }
-  #court.basket #hoopBall { z-index: 4; }
+  #court .backboard { position: absolute; z-index: 1; }
 
   /* bowling: the brain spins so fast it reads as a round ball */
   #hoopBall .disc { display: none; position: absolute; left: 50%; top: 66.7%; width: 64px; height: 64px; margin: -32px 0 0 -32px;
@@ -11010,6 +11001,302 @@ function hoopMove(x, y) {
   if (hoop.game === "archery") return archeryAim(x, y);
   hoopPlace(x, y, 1, 0);
 }
+// Scenery has its own low-resolution clock. Keep live objects in CSS pixels
+// so that drawing the scenery never moves a target or changes the physics.
+function pixelCourt(h) {
+  const canvas = document.createElement('canvas');
+  const W = canvas.width = 384,
+    H = canvas.height = 216;
+  canvas.setAttribute('aria-hidden', 'true');
+  h.court.prepend(canvas);
+  const g = canvas.getContext('2d');
+  if (!g) return () => {};
+  const {
+    round,
+    abs,
+    sin,
+    cos,
+    PI
+  } = Math;
+  const mix = (a, b, u) => a + (b - a) * u;
+  const rand = n => {
+    const v = sin(n * 78.233 + 23) * 43758.54;
+    return v - Math.floor(v);
+  };
+  let t = 0,
+    f = -1;
+  const ink = '#302039',
+    pink = '#f28aaa',
+    paper = '#fff9e9',
+    white = '#fff',
+    gold = '#ffca52',
+    mint = '#72dfbc';
+  function r(x, y, w, h, c) {
+    g.fillStyle = c;
+    g.fillRect(round(x), round(y), round(w), round(h));
+  }
+  function box(x, y, w, h, c = white, b = ink, d = 1) {
+    r(x + 2, y, w - 4, h, b);
+    r(x, y + 2, w, h - 4, b);
+    r(x + d, y + 2, w - d * 2, h - 4, c);
+    r(x + 2, y + d, w - 4, h - d * 2, c);
+  }
+  function oval(x, y, a, b, c) {
+    if (a <= 0 || b <= 0) return;
+    for (let j = -Math.floor(b); j <= b; j++) {
+      let z = round(a * Math.sqrt(1 - (j / b) ** 2));
+      r(x - z, y + j, 2 * z + 1, 1, c);
+    }
+  }
+  const dot = (x, y, d, c) => oval(x, y, d, d, c);
+  function line(x, y, X, Y, c, w = 1) {
+    let n = Math.ceil(Math.max(abs(X - x), abs(Y - y))) || 1;
+    for (let i = 0; i <= n; i++) r(mix(x, X, i / n), mix(y, Y, i / n), w, w, c);
+  }
+  function text(s, x, y, z = 8, c = ink, align = 'center', weight = 700) {
+    g.fillStyle = c;
+    g.textAlign = align;
+    g.textBaseline = 'middle';
+    g.font = weight + ' ' + z + 'px Arial,"Noto Sans CJK SC","Microsoft YaHei",sans-serif';
+    g.fillText(s, round(x), round(y));
+  }
+  function star(x, y, d = 2, c = gold) {
+    d = round(d);
+    if (d < 1) return;
+    r(x - d, y, 2 * d + 1, 1, c);
+    r(x, y - d, 1, 2 * d + 1, c);
+    r(x, y, 1, 1, white);
+  }
+  function sprite(rows, x, y, k = 1, p = PAL) {
+    rows.forEach((a, j) => [...a].forEach((b, i) => {
+      if (p[b]) r(x + i * k, y + j * k, round(x + (i + 1) * k) - round(x + i * k), round(y + (j + 1) * k) - round(y + j * k), p[b]);
+    }));
+  }
+  function ground(x, y, k = 1, c = '#2d183638') {
+    oval(x, y, 8 * k, 1.6 * k, c);
+  }
+  function sky(colors, h = 216) {
+    for (let y = 0; y < h; y++) r(0, y, 384, 1, colors[Math.floor(y / h * colors.length)]);
+  }
+  function clouds(n = 5, c = '#fff1ca', spd = 3) {
+    for (let i = 0; i < n; i++) {
+      let x = (rand(i + 2) * 464 + t * spd) % 464 - 40,
+        y = 10 + rand(i + 3) * 55;
+      r(x - 20, y, 45, 2, c);
+      r(x - 13, y - 3, 31, 4, c);
+      r(x - 6, y - 6, 14, 5, c);
+      r(x + 29, y, 8, 1, c);
+    }
+  }
+  function skyline(h, night = false) {
+    for (let j = 0; j < 2; j++) for (let i = 0; i < 23; i++) {
+      let x = i * 19 - 8 - j * 6,
+        y = h - 12 - rand(i + 9 * j) * 48 + j * 11,
+        c = night ? ['#4b4782', '#2b325f'][j] : ['#be718c', '#734c81'][j];
+      r(x, y, 17, h - y, c);
+      r(x + 4, y - 4, 9, 4, c);
+      if (i % 3 === 0) r(x + 8, y - 12, 1, 10, c);
+      for (let a = 0; a < 3; a++) for (let b = 0; b < 9 && y + b * 5 < h - 5; b++) if (rand(i * 30 + a * 8 + b) > .46) r(x + 3 + a * 5, y + 4 + b * 5, 2, 2, (a + b) % 2 ? '#ffdc91' : '#ffb090');
+    }
+  }
+  function basket() {
+    sky(['#7c69b8', '#a67ac2', '#d685b3', '#f691a3', '#ffa481', '#ffc277', '#ffdb86'], 125);
+    dot(285, 66, 30, '#fff0a8');
+    for (let i = 0; i < 5; i++) r(250, 70 + i * 5, 74, i * .5 + 1, '#ffad81');
+    clouds(8, '#ffd494', 6);
+    skyline(128);
+    r(0, 125, 384, 91, '#553760');
+    for (let j = 0; j < 6; j++) {
+      let y = 127 + j * 10 + j * j;
+      r(0, y, 384, 1, '#85506c');
+    }
+    for (let i = -6; i <= 6; i++) line(192 + i * 25, 126, 192 + i * 62, 216, '#774765');
+    for (let i = 0; i < 390; i += 15) {
+      r(i, 89, 2, 39, '#392d52');
+      for (let j = 0; j < 3; j++) line(i, 91 + j * 10, i + 15, 101 + j * 10, '#54365d');
+    }
+    r(0, 88, 384, 2, '#382747');
+    r(0, 124, 384, 3, '#ffac83');
+    for (let j of [-1, 1]) {
+      line(192 + j * 45, 130, 192 + j * 80, 178, '#ffac83', 2);
+      line(192 + j * 130, 130, 192 + j * 205, 210, '#ffac83', 2);
+    }
+    oval(192, 178, 80, 19, '#ffac83');
+    oval(192, 178, 77, 17, '#744266');
+    ground(192, 132, 4);
+    const y = round(h.hy * H / h.H);
+    r(190, y, 5, 132 - y, ink);
+    r(191, y, 1, 132 - y, '#996281');
+    for (let i = 0; i < 8; i++) star(20 + rand(i) * 348, 15 + rand(i + 7) * 43, 1 + sin(t * 3 + i), '#fff1c2');
+  }
+  function forest() {
+    sky(['#639ed3', '#75b5dd', '#91cee6', '#ace1ed', '#d6f2ec', '#fff2cd'], 149);
+    dot(260, 40, 22, '#fff5c7');
+    clouds(9, white, 5);
+    for (let j = 0; j < 3; j++) for (let x = 0; x < W; x++) {
+      let y = 63 + j * 28 + abs((x + j * 60) % 156 - 78) * .59 + 3 * sin(x * .14) + sin(x * .45);
+      r(x, y, 1, 170 - y, ['#829ebd', '#5a999d', '#3c827a'][j]);
+      if (y < 78) r(x, y, 1, 3 + rand(x) * 6, '#f3f6ea');
+    }
+    r(0, 149, 384, 67, '#86c963');
+    r(0, 157, 384, 59, '#5bb464');
+    r(0, 180, 384, 36, '#39885e');
+    for (let i = 0; i < 200; i++) {
+      let x = rand(i) * 384,
+        y = 150 + rand(i + 230) * 66;
+      r(x, y, 2 + rand(i) * 6, 1, i % 2 ? '#abd96c' : '#318660');
+      if (i % 5 == 0) r(x, y - 2, 2, 2, i % 3 ? paper : gold);
+    }
+    for (let side of [0, 384]) {
+      let d = side ? -1 : 1;
+      line(side, 167, side + d * 12, 40, '#502f50', 12);
+      line(side, 92, side + d * 53, 41, '#502f50', 5);
+      for (let j = 0; j < 38; j++) {
+        let x = side + d * rand(j + 9) * 75,
+          y = rand(j + 2) * 62 - abs(x - side) * .29;
+        dot(x, y, 14, '#bb517a');
+        dot(x, y - 5, 14, j % 2 ? '#ffacc5' : '#ff86a7');
+        dot(x - 3, y - 12, 7, '#ffd0cc');
+      }
+    }
+    for (let i = 0; i < 40; i++) {
+      let y = (rand(i) * 210 + t * 18) % 214;
+      r((rand(i + 4) * 384 + sin(y / 14 + i) * 7 + t * 12) % 384, y, 3, 2, i % 2 ? pink : '#ffdfde');
+    }
+  }
+  function soccer() {
+    sky(['#151b48', '#292c68', '#464289', '#8065ae'], 82);
+    for (let i = 0; i < 65; i++) star(rand(i) * 384, rand(i + 2) * 43, rand(i) * 1.5, white);
+    for (let x of [43, 341]) {
+      r(x, 21, 3, 55, ink);
+      box(x - 25, 10, 52, 21, ink);
+      for (let j = 0; j < 3; j++) for (let i = 0; i < 8; i++) r(x - 22 + i * 6, 12 + j * 6, 4, 4, (i + j + f) % 9 ? '#fffdda' : '#a7f2ff');
+    }
+    for (let i = 0; i < 384; i++) {
+      let y = 38 + sin(PI * i / 384) * 16;
+      r(i, y, 1, 58, '#20234d');
+      r(i, y, 1, 2, '#ec88df');
+      for (let j = 0; j < 7; j++) if (i % 4 === 1) r(i, y + 5 + j * 6 + (f + i) % 3, 2, 3, [pink, '#53c9ce', white, gold, '#575bb2'][Math.floor(rand(i * j + j) * 5)]);
+    }
+    r(0, 81, W, 10, '#393769');
+    for (let i = 0; i < 7; i++) text('DM  ★  CLUB', i * 59 + 18, 86, 6, white);
+    // Leave a quiet patch behind the goal, even on narrow windows.
+    const half = Math.ceil((SOC.GW + 55) * SOC.F / (SOC.F + SOC.ZG) * W / h.W);
+    const top = Math.floor((h.hz - (h.G + SOC.BAR) * SOC.F / (SOC.F + SOC.ZG)) * H / h.H) - 3;
+    r(192 - half, top, 2 * half, 91 - top, '#20234d');
+    r(0, 91, W, 125, '#20795e');
+  }
+  function darts() {
+    r(0, 0, 384, 216, '#2c2149');
+    for (let j = 0; j < 15; j++) for (let i = -1; i < 13; i++) r(i * 33 + j % 2 * 16, j * 12, 31, 10, j % 3 ? '#493264' : '#3c2c5d');
+    r(0, 174, 384, 42, '#231b3f');
+    r(0, 172, 384, 3, '#f878bc');
+    for (let side of [-1, 1]) {
+      let x = 192 + side * 139;
+      for (let j = 0; j < 3; j++) {
+        let c = (j + Math.floor(t * 4)) % 3 === 0 ? paper : '#ed70af';
+        line(x + j * 11 * side, 66, x + (j * 11 - 12) * side, 84, c, 3);
+        line(x + j * 11 * side, 102, x + (j * 11 - 12) * side, 84, c, 3);
+      }
+      line(x, 0, x, 22, ink, 2);
+      dot(x, 28, 9, '#fac767');
+      r(x - 13, 19, 27, 10, ink);
+      box(x - 25, 125, 50, 24, ink, mint, 2);
+      text(side < 0 ? 'P1' : 'BULL', x, 137, 11, mint);
+    }
+  }
+  function office() {
+    g.save();
+    g.scale(1, .75);
+    r(0, 0, 384, 216, '#edc398');
+    for (let i = 0; i < 32; i++) r(i * 12, 0, 2, 138, '#e1b58f');
+    box(123, 7, 140, 87, '#677abe', ink, 3);
+    r(127, 39, 132, 50, '#f1949e');
+    dot(224, 46, 16, '#ffdc94');
+    g.save();
+    g.beginPath();
+    g.rect(127, 10, 132, 80);
+    g.clip();
+    skyline(92, true);
+    g.restore();
+    r(191, 9, 4, 85, ink);
+    r(120, 91, 146, 5, ink);
+    r(0, 136, 384, 154, '#ab6f65');
+    for (let j = 0; j < 13; j++) r(0, 139 + j * 12, 384, 1, '#834c54');
+    for (let i = -5; i <= 5; i++) line(192 + i * 50, 138, 192 + i * 98, 290, '#834c54');
+    box(281, 83, 112, 12, '#8a5054');
+    r(291, 95, 6, 52, ink);
+    r(369, 95, 6, 52, ink);
+    box(295, 26, 71, 47, ink);
+    box(298, 29, 65, 40, '#63539c');
+    const bob = round(2 * sin(t * 4));
+    sprite(BRAIN, 315, 31 + bob, 2);
+    r(323, 49 + bob, 2, 2, ink);
+    r(335, 49 + bob, 2, 2, ink);
+    r(326, 72, 10, 10, ink);
+    r(316, 80, 30, 3, ink);
+    box(12, 26, 77, 14, '#a76457');
+    for (let i = 0; i < 7; i++) r(16 + i * 8, 25 - i % 3 * 5, 7, 9 + i % 3 * 5, [pink, mint, gold][i % 3]);
+    for (let i = 0; i < 6; i++) oval(340 + sin(i) * 10, 127 + cos(i) * 10, 5, 11, i % 2 ? '#56905c' : '#37735b');
+    box(327, 136, 27, 21, '#e4815b');
+    g.restore();
+    const x = h.fan.x * W / h.W,
+      y = (h.fan.y - 170 * h.fan.s) * H / h.H;
+    for (let i = 0; i < 5; i++) {
+      const dx = Math.sign(h.wind) * (13 + (t * 34 * abs(h.wind) + i * 17) % 30);
+      r(x + dx - 4, y + i * 3 - 6, 8, 1, paper);
+    }
+  }
+  function bowling() {
+    r(0, 0, 384, 216, '#20183e');
+    for (let i = 0; i < 5; i++) {
+      r(0, 10 + i * 9, 384, 3, ['#633879', '#8b4189', '#ec5491', '#fa9861', gold][i]);
+      line(0, i * 11, 100, 81 + i * 3, '#352559', 4);
+      line(384, i * 11, 284, 81 + i * 3, '#352559', 4);
+    }
+    for (let i = 0; i < 3; i++) {
+      let x = 192 + (i - 1) * 127;
+      box(x - 49, 16, 98, 39, ink, i === 1 ? pink : mint, 2);
+      text(i === 1 ? 'B O W L' : i ? '09' : '07', x, 36, 15, paper);
+      for (let d of [-1, 1]) star(x + d * 38, 35, 2 + sin(t * 5), gold);
+    }
+    for (let i = 0; i < 3; i++) {
+      let x = 192 + (i - 1) * 127;
+      box(x - 56, 65, 112, 40, '#100f29', '#51376d', 2);
+      for (let j = 0; j < 10; j++) {
+        const lit = (j + i * 3 + f) % 10 < 2;
+        r(x - 49 + j * 10, 70, 8, 3, lit ? paper : i === 1 ? pink : mint);
+      }
+    }
+    for (let y = 0; y < 105; y++) {
+      const w = 48 + y * .48;
+      for (const side of [-1, 1]) {
+        const x = 192 + side * (127 + y * .75);
+        for (let k = 0; k < 14; k++) r(x - w + k * w / 7, 111 + y, w / 7 + 1, 1, k % 2 ? '#976078' : '#885071');
+        const lit = (y + 3 * f) % 36 < 7;
+        r(x - w - 5, 111 + y, 2, 1, lit ? paper : pink);
+        r(x + w + 3, 111 + y, 2, 1, lit ? paper : mint);
+      }
+    }
+  }
+  const draw = {
+    basket,
+    archery: forest,
+    soccer,
+    darts,
+    paper: office,
+    bowl: bowling
+  }[h.game];
+  const reduced = still();
+  return now => {
+    const frame = reduced ? 0 : Math.floor(now * 12 / 1000);
+    if (frame === f) return;
+    f = frame;
+    t = f / 12;
+    draw();
+  };
+}
+
 function gameStart(pet, e, game) {
   const old = $("court"); if (old) old.remove();
   stopIdleAct(pet); petSet("idle");
@@ -11023,10 +11310,16 @@ function gameStart(pet, e, game) {
   hoop = { game, pet, court, ball, cx, W, H, k: 1, actors: [] };
   ({ basket: basketScene, soccer: soccerScene, bowl: bowlScene, darts: dartsScene, archery: archeryScene, paper: paperScene })[game]();
 
+  const drawCourt = pixelCourt(hoop);
   court.appendChild(ball);                  // inside the court, so it can pass behind things
   pet.style.opacity = "0";
   requestAnimationFrame(() => court.classList.add("on"));
-  const live = (now) => { if (hoop && hoop.court === court) { hoop.tick && hoop.tick(now); requestAnimationFrame(live); } };
+  const live = (now) => {
+    if (!hoop || hoop.court !== court) return;
+    drawCourt(now);
+    if (hoop.tick) hoop.tick(now);
+    requestAnimationFrame(live);
+  };
   requestAnimationFrame(live);
   hoopMove(e.clientX, e.clientY);
 }
@@ -11045,12 +11338,12 @@ function placeActor(a) {
 function basketScene() {
   const h = hoop, hy = Math.round(h.H * 0.22);
   h.cy = h.H / 2; h.hy = hy;
-  h.court.innerHTML = `<div class="floor"><i class="paint"></i><i class="arc"></i><i class="ft"></i><i class="mid"></i><i class="circle"></i></div>
-    <svg class="hoop" width="120" height="150" viewBox="0 0 120 150" style="left:${h.cx - 60}px;top:${hy - 70}px" aria-hidden="true">
-      <rect x="57" y="78" width="6" height="72" fill="#3b3550"/>
-      <rect x="12" y="4" width="96" height="64" rx="3" fill="#f4f1ea" stroke="#2a2438" stroke-width="3"/>
-      <rect x="44" y="34" width="32" height="24" fill="none" stroke="#e8673a" stroke-width="3"/>
-      <g class="net"><path d="M42 72 L48 96 M52 72 L54 98 M60 72 L60 99 M68 72 L66 98 M78 72 L72 96 M44 80 L76 80 M47 89 L73 89" stroke="#f4f1ea" stroke-width="1.6" fill="none" opacity=".85"/></g>
+  h.court.innerHTML = `<svg class="backboard" overflow="visible" width="120" height="150" viewBox="0 0 120 150" style="left:${h.cx - 60}px;top:${hy - 70}px" aria-hidden="true">
+      <path d="M-14 0H134V68H-14Z" fill="#ffe3bc" stroke="#302039" stroke-width="5"/>
+      <path d="M-6 8H126V60H-6Z M38 36H82V60H38Z" fill="none" stroke="#e0746e" stroke-width="3"/>
+    </svg>
+    <svg class="hoop" overflow="visible" width="120" height="150" viewBox="0 0 120 150" style="left:${h.cx - 60}px;top:${hy - 70}px" aria-hidden="true">
+      <g class="net"><path d="M42 72 L48 96 M52 72 L54 98 M60 72 L60 99 M68 72 L66 98 M78 72 L72 96 M42 72L66 98M52 72L72 96M68 72L48 96M78 72L54 98 M44 80 L76 80 M47 89 L73 89" stroke="#f4f1ea" stroke-width="1.6" fill="none" opacity=".85"/></g>
       <ellipse cx="60" cy="71" rx="20" ry="4.5" fill="none" stroke="#e8673a" stroke-width="4"/>
     </svg>`;
 }
@@ -11107,10 +11400,10 @@ const DEFENDERS = [[750, -260, 230, 1900, 0, "h", 0], [750, 260, 230, 1900, 3.14
   [2700, -120, 200, 1500, 1.2, "c", 90], [2700, 120, 200, 1600, 4.0, "c", 90]];
 const person = (shirt, shorts, arms) => `<svg width="${arms ? 130 : 90}" height="${arms ? 230 : 200}" viewBox="0 0 ${arms ? 13 : 9} ${arms ? 23 : 20}" shape-rendering="crispEdges" aria-hidden="true">
   ${arms ? `<rect x="0" y="6" width="13" height="2" fill="${shirt}"/><rect x="0" y="5" width="1" height="2" fill="#f2c9a0"/><rect x="12" y="5" width="1" height="2" fill="#f2c9a0"/>` : ""}
-  <g transform="translate(${arms ? 2 : 0},${arms ? 2 : 0})"><rect x="3" y="0" width="3" height="3" fill="#f2c9a0"/><rect x="3" y="0" width="3" height="1" fill="#3a2a1a"/>
+  <g transform="translate(${arms ? 2 : 0},${arms ? 2 : 0})">
   <rect x="2" y="3" width="5" height="7" fill="${shirt}"/><rect x="1" y="4" width="1" height="4" fill="${shirt}"/><rect x="7" y="4" width="1" height="4" fill="${shirt}"/>
   <rect x="2" y="10" width="5" height="3" fill="${shorts}"/><rect x="2" y="13" width="2" height="5" fill="#f2c9a0"/><rect x="5" y="13" width="2" height="5" fill="#f2c9a0"/>
-  <rect x="2" y="18" width="2" height="2" fill="#1e1530"/><rect x="5" y="18" width="2" height="2" fill="#1e1530"/></g></svg>`;
+  <rect x="2" y="18" width="2" height="2" fill="#1e1530"/><rect x="5" y="18" width="2" height="2" fill="#1e1530"/><g transform="translate(.5 -2) scale(.5)">${pxRows(BRAIN)}${E_OPEN}</g></g></svg>`;
 function soccerScene() {
   const h = hoop;
   Object.assign(h, { F: SOC.F, hz: Math.round(h.H * 0.28), k: .55 });
@@ -11118,7 +11411,7 @@ function soccerScene() {
   const P = (X, Z) => proj(X, h.G, Z), L = 900, ZF = SOC.ZG + 260;
   let svg = "";
   for (let z = 0, k = 0; z < ZF; z += 300, k++)              // mown stripes
-    svg += poly([P(-L, z), P(L, z), P(L, Math.min(ZF, z + 300)), P(-L, Math.min(ZF, z + 300))], k % 2 ? "#2f7a3a" : "#348a41");
+    svg += poly([P(-L, z), P(L, z), P(L, Math.min(ZF, z + 300)), P(-L, Math.min(ZF, z + 300))], k % 2 ? "#228665" : "#269c74");
   const W = "rgba(255,255,255,.8)", box = (w, d) => [[-w, SOC.ZG], [-w, SOC.ZG - d], [w, SOC.ZG - d], [w, SOC.ZG]];
   for (const b of [box(700, 650), box(380, 230)]) for (let i = 0; i < 3; i++) svg += lineW(P(...b[i]), P(...b[i + 1]), 6, W);
   svg += lineW(P(-L, SOC.ZG), P(L, SOC.ZG), 6, W);
@@ -11211,7 +11504,7 @@ function bowlScene() {
   svg += poly([P(-Gt, 0), P(-Hf, 0), P(-Hf, ZE), P(-Gt, ZE)], "#15101f") + poly([P(Hf, 0), P(Gt, 0), P(Gt, ZE), P(Hf, ZE)], "#15101f");
   for (let i = 0; i < 14; i++) {                                                                         // boards
     const x0 = -Hf + i * 2 * Hf / 14, x1 = x0 + 2 * Hf / 14;
-    svg += poly([P(x0, 0), P(x1, 0), P(x1, ZE), P(x0, ZE)], i % 2 ? "#d9a96a" : "#e2b679");
+    svg += poly([P(x0, 0), P(x1, 0), P(x1, ZE), P(x0, ZE)], i % 2 ? "#f6b975" : "#ffc889");
   }
   svg += poly([P(-Hf, BOWL.ZP - 80), P(Hf, BOWL.ZP - 80), P(Hf, ZE), P(-Hf, ZE)], "rgba(255,240,210,.35)");   // pin deck
   for (const x of [-60, -30, 0, 30, 60]) { const a = P(x, 700), b = P(x - 8, 760), c = P(x + 8, 760); svg += poly([a, b, c], "#7a4a24"); }
@@ -11330,16 +11623,16 @@ function dartsScene() {
     const [x0, y0] = C(r0, a0), [x1, y1] = C(r1, a0), [x2, y2] = C(r1, a1), [x3, y3] = C(r0, a1);
     return `<path d="M${x0} ${y0} L${x1} ${y1} A${r1} ${r1} 0 0 1 ${x2} ${y2} L${x3} ${y3} A${r0} ${r0} 0 0 0 ${x0} ${y0}Z" fill="${fill}"/>`;
   };
-  let svg = `<circle cx="${h.cx}" cy="${by}" r="${r * 1.28}" fill="#1b1410" stroke="#5a4636" stroke-width="3"/>`;
+  let svg = `<circle cx="${h.cx}" cy="${by}" r="${r * 1.28}" fill="#302039" stroke="#72dfbc" stroke-width="3"/>`;
   const step = Math.PI * 2 / 20;
   DART_ORDER.forEach((n, i) => {
     const a0 = (i - .5) * step, a1 = (i + .5) * step, dark = i % 2 === 0;
-    svg += seg(DART.OUTER * s, r * .58, a0, a1, dark ? "#1e1b18" : "#efe4c8") + seg(r * .58, r * .63, a0, a1, dark ? "#c8342c" : "#2f8a4a")
-      + seg(r * .63, r * .95, a0, a1, dark ? "#1e1b18" : "#efe4c8") + seg(r * .95, r, a0, a1, dark ? "#c8342c" : "#2f8a4a");
+    svg += seg(DART.OUTER * s, r * .58, a0, a1, dark ? "#39334e" : "#ffeaca") + seg(r * .58, r * .63, a0, a1, dark ? "#ff4864" : "#40c8a3")
+      + seg(r * .63, r * .95, a0, a1, dark ? "#39334e" : "#ffeaca") + seg(r * .95, r, a0, a1, dark ? "#ff4864" : "#40c8a3");
     const [tx, ty] = C(r * 1.14, i * step);
     svg += `<text x="${tx}" y="${ty + 4}" text-anchor="middle" font-size="${Math.max(9, r * .12)}" font-weight="700" fill="#f4f1ea">${n}</text>`;
   });
-  svg += `<circle cx="${h.cx}" cy="${by}" r="${DART.OUTER * s}" fill="#2f8a4a"/><circle cx="${h.cx}" cy="${by}" r="${DART.BULL * s}" fill="#c8342c"/>`;
+  svg += `<circle cx="${h.cx}" cy="${by}" r="${DART.OUTER * s}" fill="#40c8a3"/><circle cx="${h.cx}" cy="${by}" r="${DART.BULL * s}" fill="#ff4864"/>`;
   h.court.innerHTML = `<svg class="field" width="${h.W}" height="${h.H}" aria-hidden="true">${svg}</svg><div class="score" aria-live="polite"></div>`;
 }
 function dartScore(dx, dy) {               // dx, dy in world units from the centre (up = +)
@@ -11395,7 +11688,6 @@ function archeryScene() {
   for (let i = 0; i < 10; i++) target += `<circle cx="${tx}" cy="${ty}" r="${ring(i)}" fill="${cols[i]}" stroke="rgba(0,0,0,.25)" stroke-width="1"/>`;
   target += `<circle cx="${tx}" cy="${ty}" r="1.6" fill="#2a2438"/>`;
   h.court.innerHTML = `<svg class="field" width="${h.W}" height="${h.H}" aria-hidden="true">
-      <rect x="0" y="${ground}" width="${h.W}" height="${h.H - ground}" fill="#2c6a35"/><rect x="0" y="${ground}" width="${h.W}" height="4" fill="#3f8a48"/>
       ${target}<g class="aim"></g></svg>
     <svg class="bow" width="${h.W}" height="${h.H}" aria-hidden="true"><g class="bowg"></g></svg>
     <div class="score" aria-live="polite"></div><div class="aimtext"></div>`;
@@ -11476,25 +11768,23 @@ function paperScene() {
   Object.assign(h, { F: PAPER.F, hz: Math.round(h.H * 0.28), k: .55 });
   h.G = -(h.H * 0.93 - h.hz);
   const P = (X, Z, Y = 0) => proj(X, h.G + Y, Z);
-  // a carpet, a wall far back, the bin (an open cylinder) and the fan on a stool
-  let svg = poly([P(-900, 0), P(900, 0), P(900, 3200), P(-900, 3200)], "#4b4a5a");
-  for (let z = 300; z < 3200; z += 300) svg += lineW(P(-900, z), P(900, z), 2, "rgba(255,255,255,.05)");
   const ZB = PAPER.ZB, r = PAPER.BINR, Hb = PAPER.BINH, top = P(0, ZB, Hb), bot = P(0, ZB, 0);
   const rx = r * top.s, ry = r * top.s * 0.32, rxb = r * .8 * bot.s, ryb = r * .8 * bot.s * .32;
   h.binTop = { x: top.x, y: top.y, rx, ry };
   const back = `<ellipse cx="${top.x}" cy="${top.y}" rx="${rx}" ry="${ry}" fill="#2a2732" stroke="#9aa0a6" stroke-width="2"/>`;
-  const front = `<path d="M${top.x - rx} ${top.y} L${bot.x - rxb} ${bot.y} A${rxb} ${ryb} 0 0 0 ${bot.x + rxb} ${bot.y} L${top.x + rx} ${top.y} A${rx} ${ry} 0 0 1 ${top.x - rx} ${top.y}Z" fill="#7b8794"/>
+  const front = `<path d="M${top.x - rx} ${top.y} L${bot.x - rxb} ${bot.y} A${rxb} ${ryb} 0 0 0 ${bot.x + rxb} ${bot.y} L${top.x + rx} ${top.y} A${rx} ${ry} 0 0 1 ${top.x - rx} ${top.y}Z" fill="#919ab8"/>
     <path d="M${top.x - rx} ${top.y} A${rx} ${ry} 0 0 0 ${top.x + rx} ${top.y}" fill="none" stroke="#c9d1d9" stroke-width="2.5"/>`;
   const side = Math.random() < .5 ? -1 : 1, strength = +(0.6 + Math.random() * 2.6).toFixed(1);
   h.wind = -side * strength;                                // it blows away from the fan
   const fp = P(side * 430, ZB - 200, 0), fs = fp.s;
+  h.fan = fp;
   const fan = `<g transform="translate(${fp.x},${fp.y}) scale(${fs})">
       <rect x="-6" y="-120" width="12" height="120" fill="#3a3646"/><rect x="-40" y="-8" width="80" height="8" rx="3" fill="#3a3646"/>
-      <g transform="translate(0,-170)"><circle r="52" fill="#d9dde3" stroke="#6b7380" stroke-width="4"/>
-        <g class="blades">${[0, 120, 240].map(a => `<ellipse rx="10" ry="40" cy="-24" fill="#9aa6b3" transform="rotate(${a})"/>`).join("")}</g>
-        <circle r="9" fill="#6b7380"/></g>
-      <text y="-240" text-anchor="middle" font-size="34" font-weight="800" fill="#f4f1ea">${side < 0 ? "→" : "←"} ${strength}</text></g>`;
-  h.court.innerHTML = `<svg class="field" width="${h.W}" height="${h.H}" aria-hidden="true">${svg}${back}${fan}</svg>
+      <g transform="translate(0,-170)"><circle r="52" fill="#edffed" stroke="#302039" stroke-width="4"/>
+        <g class="blades">${[0, 120, 240].map(a => `<ellipse rx="10" ry="40" cy="-24" fill="#39838b" transform="rotate(${a})"/>`).join("")}</g>
+        <circle r="9" fill="#302039"/></g>
+      <text y="-240" text-anchor="middle" font-size="40" font-weight="800" stroke="#302039" stroke-width="10" paint-order="stroke" fill="#fff9e9">${side < 0 ? "→" : "←"} ${strength}</text></g>`;
+  h.court.innerHTML = `<svg class="field" width="${h.W}" height="${h.H}" aria-hidden="true">${back}${fan}</svg>
     <svg class="goal" width="${h.W}" height="${h.H}" aria-hidden="true">${front}</svg>`;
   h.court.querySelector(".goal").style.zIndex = Math.round(5000 - ZB) + 1;
   h.court.querySelector(".blades").style.animationDuration = (0.5 / strength).toFixed(2) + "s";
