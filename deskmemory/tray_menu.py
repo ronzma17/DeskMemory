@@ -85,6 +85,8 @@ def _bitmap(image):
 
 def icon_class(base):
     """Preserve native shortcuts, check marks and callbacks. Other backends stay native."""
+    if sys.platform == "darwin" and hasattr(base, "_assert_image"):
+        return mac_icon_class(base)
     if sys.platform != "win32" or not hasattr(base, "_create_menu_item"):
         return base
 
@@ -121,3 +123,25 @@ def icon_class(base):
                 self._glyphs.clear()
 
     return MenuIcon
+
+
+def mac_icon_class(base):
+    """12-13: pystray on the Mac shrinks the icon to the menu bar's height in POINTS (22) as
+    PIXELS, so on a Retina screen the 22 px picture is stretched to 44: blurry next to other
+    apps. Here the 44 px picture is kept and only told to be 22 points tall: every real
+    pixel is drawn as is."""
+    class MacIcon(base):
+        def _assert_image(self):
+            if getattr(self, "_icon_image", None) is not None:
+                return
+            import io
+            import AppKit
+            import Foundation
+            points = float(self._status_bar.thickness())
+            b = io.BytesIO()
+            self._icon.save(b, "png")
+            image = AppKit.NSImage.alloc().initWithData_(Foundation.NSData(b.getvalue()))
+            image.setSize_((points, points))
+            self._icon_image = image
+            self._status_item.button().setImage_(image)
+    return MacIcon

@@ -121,3 +121,37 @@ def test_mac_menu_bar_brain_is_sharp():
     colours = {px[:3] for px in im.getdata() if px[3]}
     assert all(px[3] in (0, 255) for px in im.getdata())          # no blended (blurry) edges
     assert len(colours) <= 12
+
+
+def test_mac_menu_bar_keeps_the_retina_picture(monkeypatch):
+    """12-13: the 44 px picture is drawn 22 points tall, not shrunk to 22 px (blurry)."""
+    import io
+    from types import SimpleNamespace
+    from deskmemory import brainicon, tray_menu
+    made = []
+
+    class FakeImage:
+        def initWithData_(self, data):
+            self.data = data
+            return self
+
+        def setSize_(self, size):
+            self.size = size
+
+    monkeypatch.setitem(sys.modules, "AppKit", SimpleNamespace(NSImage=SimpleNamespace(alloc=lambda: made.append(FakeImage()) or made[-1])))
+    monkeypatch.setitem(sys.modules, "Foundation", SimpleNamespace(NSData=lambda raw: raw))
+    monkeypatch.setattr(tray_menu.sys, "platform", "darwin")
+
+    class Base:
+        def _assert_image(self):
+            raise AssertionError("pystray's own (shrinking) version")
+
+    shown = []
+    icon = tray_menu.icon_class(Base)()
+    icon._icon, icon._icon_image = brainicon.icon("recording", 44), None
+    icon._status_bar = SimpleNamespace(thickness=lambda: 22.0)
+    icon._status_item = SimpleNamespace(button=lambda: SimpleNamespace(setImage_=shown.append))
+    icon._assert_image()
+    from PIL import Image
+    assert made[0].size == (22.0, 22.0) and shown == [made[0]]
+    assert Image.open(io.BytesIO(made[0].data)).size == (44, 44)
