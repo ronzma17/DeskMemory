@@ -83,3 +83,17 @@ def test_mac_data_folder_is_application_support(monkeypatch):
 def test_mac_terminal_is_our_own_screen():
     from deskmemory import selfscreen
     assert selfscreen.own_terminal("Terminal", "(.venv) % python -m deskmemory record")
+
+
+def test_mac_front_window_is_the_first_normal_window(monkeypatch):
+    monkeypatch.setattr(mac_native, "_window_list", lambda: [
+        {"kCGWindowLayer": 24, "kCGWindowOwnerName": "Control Center"},
+        {"kCGWindowLayer": 0, "kCGWindowOwnerName": "Google Chrome", "kCGWindowName": "Gmail"},
+        {"kCGWindowLayer": 0, "kCGWindowOwnerName": "Terminal", "kCGWindowName": "x"}])
+    assert mac_native.active_window() == ("Google Chrome", "Gmail")
+
+
+def test_a_terminal_in_the_deskmemory_folder_is_still_recorded():
+    from deskmemory import selfscreen
+    assert not selfscreen.own_window("Terminal", "DeskMemory — -zsh — 80×24")
+    assert selfscreen.own_window("DeskMemory", "DeskMemory · Search")

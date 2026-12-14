@@ -199,17 +199,14 @@ def _window_list():
 
 
 def active_window() -> tuple[str, str]:
-    """(app name, window title) of the app in front. The title needs the screen recording
-    permission (macOS hides other apps' titles without it): empty then."""
-    from AppKit import NSWorkspace
-    app = NSWorkspace.sharedWorkspace().frontmostApplication()
-    if app is None:
-        return "", ""
-    name, pid = str(app.localizedName() or ""), app.processIdentifier()
-    for w in _window_list():                              # front to back
-        if w.get("kCGWindowOwnerPID") == pid and w.get("kCGWindowLayer", 0) == 0:
-            return name, str(w.get("kCGWindowName") or "")
-    return name, ""
+    """(app name, window title) of the window in front: the first normal window in the window
+    list, which is front to back and always current (12-13: NSWorkspace's "frontmost app"
+    doesn't update in a process without an event loop, like `record` in a terminal).
+    The title needs the screen recording permission (macOS hides it otherwise): empty then."""
+    for w in _window_list():
+        if w.get("kCGWindowLayer", 0) == 0 and w.get("kCGWindowAlpha", 1) > 0:
+            return str(w.get("kCGWindowOwnerName") or ""), str(w.get("kCGWindowName") or "")
+    return "", ""
 
 
 def visible_windows() -> list[tuple[str, str, tuple[int, int, int, int], int]]:

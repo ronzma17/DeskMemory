@@ -26,7 +26,11 @@ _TITLE = re.compile(r"^(DeskMemory|ScreenMemory)(\s|$|[-–|·:])")
 
 
 def own_window(app: str, title: str) -> bool:
-    """The DeskMemory window itself (web UI tab or the packaged app)."""
+    """The DeskMemory window itself (web UI tab or the packaged app). 12-13: not a terminal:
+    on a Mac its title is the folder it's in ("DeskMemory — -zsh"), which skipped every
+    screenshot while the recorder ran there; a terminal is judged by its text (own_terminal)."""
+    if (app or "").lower() in TERMINALS:
+        return False
     return bool(_TITLE.match(title or ""))
 
 
