@@ -70,6 +70,11 @@ class VisionOcr:
         return result
 
     async def read_bytes_async(self, data):
+        import objc
+        with objc.autorelease_pool():          # 12-13: see _pool below
+            return self._read(data)
+
+    def _read(self, data):
         import Vision
         from Foundation import NSData
         from PIL import Image
@@ -166,6 +171,14 @@ def _shareable(fresh: bool = False):
 
 def capture_once(fresh: bool = True):
     """One main-display frame on macOS 14+, in real pixels."""
+    import objc
+    # 12-13: the recorder runs on a plain thread, where nothing empties Cocoa's autorelease
+    # pool: every screenshot's image data stayed in memory (655 MB after a few minutes)
+    with objc.autorelease_pool():
+        return _capture(fresh)
+
+
+def _capture(fresh: bool):
     import Quartz
     import ScreenCaptureKit as sc
     if not Quartz.CGPreflightScreenCaptureAccess():

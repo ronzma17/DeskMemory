@@ -49,6 +49,8 @@ def test_no_screen_capture_without_permission(monkeypatch):
         CGPreflightScreenCaptureAccess=lambda: False, CGRequestScreenCaptureAccess=lambda: called.append(1)))
     monkeypatch.setitem(sys.modules, "ScreenCaptureKit", SimpleNamespace())
     monkeypatch.setitem(sys.modules, "AppKit", SimpleNamespace(NSBitmapImageRep=None, NSBitmapImageFileTypePNG=None))
+    import contextlib
+    monkeypatch.setitem(sys.modules, "objc", SimpleNamespace(autorelease_pool=contextlib.nullcontext))
     with pytest.raises(PermissionError):
         mac_native.capture_once()
     assert called == [1]

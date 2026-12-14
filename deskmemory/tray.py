@@ -44,6 +44,8 @@ _anim_lock = threading.Lock()
 
 
 def brainicon_size() -> int:
+    if sys.platform == "darwin":       # 12-13: the Mac's menu bar scales it to 22 points: 44 px is sharp on Retina
+        return 44
     from . import brainicon
     return brainicon.tray_size()
 
@@ -537,6 +539,9 @@ def run_tray(cfg: Config, login: bool = False) -> int:
         with ui_lock:
             if not ui:
                 ui.append(WebUI(cfg, recorder=RecorderHooks()).start())
+            if sys.platform == "darwin":   # 12-13: no app window on the Mac yet: the page in the browser
+                ui[0].open()
+                return
             running = window.proc and window.proc.poll() is None
             if mode == "toggle" and not running:
                 mode = "full" if load_settings(cfg.data_dir).quick_full else "mini"
@@ -673,6 +678,13 @@ def run_tray(cfg: Config, login: bool = False) -> int:
         signal.signal(signal.SIGINT, lambda *_: quit_(icon, None))
     except ValueError:
         pass                          # not the main thread (tests)
+    if sys.platform == "darwin":
+        try:                          # 12-13: only the menu bar icon, no Python rocket in the Dock
+            import AppKit
+            AppKit.NSApplication.sharedApplication().setActivationPolicy_(
+                AppKit.NSApplicationActivationPolicyAccessory)
+        except Exception:
+            pass
     icon.run(setup=setup)
     if quitting.is_set():
         # Everything is saved and closed. Leave now, instead of Python waiting for any
