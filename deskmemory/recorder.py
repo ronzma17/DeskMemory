@@ -56,6 +56,22 @@ def save_image(img: Image.Image, cfg: Config, ts: float, key: bytes) -> str:
     return str(path.relative_to(cfg.data_dir))
 
 
+def stored_size(img: Image.Image) -> Image.Image:
+    """12-13: on a Retina Mac the text is read at full resolution (small print stays sharp),
+    but the picture is saved at the screen's point size (3024 x 1964 -> 1512 x 982): about a
+    quarter of the bytes on disk, as sharp as a normal screen. Elsewhere: unchanged."""
+    if sys.platform != "darwin":
+        return img
+    try:
+        from .mac_native import main_scale
+        scale = main_scale()
+    except Exception:
+        return img
+    if scale <= 1.01:
+        return img
+    return img.resize((round(img.width / scale), round(img.height / scale)), Image.Resampling.LANCZOS)
+
+
 STATS_EVERY_SEC = 60
 CLEANUP_EVERY_SEC = 3600
 CLEANUP_FIRST_SEC = 10 * 60
@@ -360,9 +376,10 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                     if found:
                                         print("[privacy] redacted " + ", ".join(
                                             f"{n} {kind}" for kind, n in found.items()))
-                                    rel_path = save_image(img, cfg, ts, store.key)
+                                    kept = stored_size(img)
+                                    rel_path = save_image(kept, cfg, ts, store.key)
                                     cid = store.add(ts=ts, image_path=rel_path, dhash=str(h), app=app,
-                                                    window_title=title, size=img.size, text=text,
+                                                    window_title=title, size=kept.size, text=text,
                                                     ocr_ms=ocr_ms)
                                     st["kept"] += 1
                                     print(f"#{cid} {datetime.fromtimestamp(ts):%H:%M:%S} {app} | "

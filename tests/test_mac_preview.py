@@ -99,3 +99,14 @@ def test_a_terminal_in_the_deskmemory_folder_is_still_recorded():
     from deskmemory import selfscreen
     assert not selfscreen.own_window("Terminal", "DeskMemory — -zsh — 80×24")
     assert selfscreen.own_window("DeskMemory", "DeskMemory · Search")
+
+
+def test_mac_saves_the_picture_at_point_size(monkeypatch):
+    """12-13: read at full Retina resolution, saved at half: a quarter of the disk space."""
+    from PIL import Image
+    from deskmemory import recorder
+    monkeypatch.setattr(recorder.sys, "platform", "darwin")
+    monkeypatch.setattr(mac_native, "main_scale", lambda: 2.0)
+    assert recorder.stored_size(Image.new("RGB", (3024, 1964))).size == (1512, 982)
+    monkeypatch.setattr(mac_native, "main_scale", lambda: 1.0)
+    assert recorder.stored_size(Image.new("RGB", (1920, 1080))).size == (1920, 1080)
