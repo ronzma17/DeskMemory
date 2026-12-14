@@ -52,3 +52,34 @@ def test_no_screen_capture_without_permission(monkeypatch):
     with pytest.raises(PermissionError):
         mac_native.capture_once()
     assert called == [1]
+
+
+def test_mac_visible_windows_in_screenshot_pixels(monkeypatch):
+    """12-13: window boxes come in points; the screenshot is in real pixels (Retina: x2)."""
+    monkeypatch.setattr(mac_native, "main_scale", lambda: 2.0)
+    monkeypatch.setattr(mac_native, "_window_list", lambda: [
+        {"kCGWindowLayer": 25, "kCGWindowOwnerName": "Dock"},                     # not a window: skipped
+        {"kCGWindowLayer": 0, "kCGWindowOwnerName": "Safari", "kCGWindowName": "Bank",
+         "kCGWindowNumber": 7, "kCGWindowBounds": {"X": 10, "Y": 20, "Width": 100, "Height": 50}},
+        {"kCGWindowLayer": 0, "kCGWindowOwnerName": "Notes", "kCGWindowNumber": 8,
+         "kCGWindowBounds": {"X": 0, "Y": 0, "Width": 0, "Height": 50}}])          # empty: skipped
+    assert mac_native.visible_windows() == [("Safari", "Bank", (20, 40, 220, 140), 7)]
+
+
+def test_mac_raw_layouts():
+    # little-endian with alpha first is what ScreenCaptureKit hands back (BGRA)
+    assert mac_native._RAW[(True, True)] == "BGRX" and mac_native._RAW[(False, False)] == "RGBX"
+
+
+def test_mac_data_folder_is_application_support(monkeypatch):
+    from deskmemory import config
+    monkeypatch.delenv("DESKMEMORY_HOME", raising=False)
+    monkeypatch.delenv("SCREENMEMORY_HOME", raising=False)
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    monkeypatch.setattr(config.sys, "platform", "darwin")
+    assert config.default_data_dir().parts[-3:] == ("Library", "Application Support", "DeskMemory")
+
+
+def test_mac_terminal_is_our_own_screen():
+    from deskmemory import selfscreen
+    assert selfscreen.own_terminal("Terminal", "(.venv) % python -m deskmemory record")

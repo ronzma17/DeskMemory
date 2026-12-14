@@ -93,9 +93,6 @@ class Control:
 
 
 def record(cfg: Config, minutes: float | None = None, control: Control | None = None) -> None:
-    import sys
-    if sys.platform == "darwin":
-        raise RuntimeError("Mac preview supports one-shot capture only. Run python -m deskmemory.mac_preview --help")
     control = control or Control()
     lock = SingleInstance(cfg.data_dir)  # raises AlreadyRunning if one is recording
     try:
@@ -143,6 +140,11 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     me = psutil.Process()
     if sys.platform == "win32":
         me.nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
+    elif sys.platform == "darwin":
+        try:
+            me.nice(10)                      # 12-13: the Mac's "below normal"
+        except (psutil.Error, OSError):
+            pass
     cpu_start = me.cpu_times()
     wall_start = time.monotonic()
     pacer = Pace(*system_sensors(me))    # 12-10: slower on battery, in games, when the PC is busy

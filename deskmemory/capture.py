@@ -68,6 +68,10 @@ def grab_screen(monitor_index: int = FOLLOW) -> tuple[Image.Image, int, int]:
     With two screens it photographs the one you are working on (12-08: before, always
     the main one, so a window on screen 2 was saved with a picture of screen 1).
     """
+    import sys
+    if sys.platform == "darwin":            # 12-13: ScreenCaptureKit, the main display, real pixels
+        from .mac_native import grab_main
+        return grab_main()
     with new_mss() as sct:
         monitor = sct.monitors[pick_monitor(monitor_index, sct.monitors)]
         raw = sct.grab(monitor)

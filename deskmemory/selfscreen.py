@@ -10,14 +10,15 @@ Two kinds of own screens:
 * the web UI / app window: its title starts with "DeskMemory" (decided from the
   title alone, BEFORE the screenshot is taken);
 * a terminal showing our commands or output: the window title is just
-  "Windows PowerShell", so it's decided from the text after OCR.
+  "Windows PowerShell" (or "Terminal" on a Mac), so it's decided from the text after OCR.
 """
 from __future__ import annotations
 
 import re
 
 TERMINALS = {"windowsterminal.exe", "powershell.exe", "pwsh.exe", "cmd.exe",
-             "conhost.exe", "openconsole.exe", "wt.exe"}
+             "conhost.exe", "openconsole.exe", "wt.exe",
+             "terminal", "iterm2", "iterm", "warp", "ghostty"}    # 12-13: the Mac's
 # OCR may drop or add spaces: compare with spaces removed, case ignored.
 MARKERS = ("python-mdeskmemory", "deskmemory>", "python-mscreenmemory", "screenmemory>", "sighting(s)in", "askingtheai",
            "ask_eval", "pythontools\\", "pythontools/")

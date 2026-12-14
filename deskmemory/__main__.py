@@ -480,10 +480,14 @@ def show_cmd(cfg: Config, store, capture_id: int, rel_path: str) -> int:
         old.unlink(missing_ok=True)
     tmp = view_dir / f"{capture_id}.jpg"
     tmp.write_bytes(decrypt_bytes(store.key, path.read_bytes()))
-    if sys.platform != "win32":
+    if sys.platform == "darwin":             # 12-13: Preview opens it
+        import subprocess
+        subprocess.run(["open", str(tmp)], check=False)
+    elif sys.platform != "win32":
         print(tmp)
         return 0
-    os.startfile(tmp)
+    else:
+        os.startfile(tmp)
     print(f"Opened #{capture_id}. The decrypted temporary copy is deleted in {VIEW_SECONDS} s"
           " (the picture stays open in the viewer).")
     time.sleep(VIEW_SECONDS)

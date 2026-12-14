@@ -66,4 +66,6 @@ python -m deskmemory.mac_preview
 
 默认用生成的测试图跑 Vision、SQLCipher、Keychain 和重新打开后的搜索，不抓屏。首次使用会创建本机钥匙串包装密钥，钥匙串不可用时停止。不要删除正在使用的钥匙串条目。旧的开发明文文件需要从加密备份恢复。
 
-仅在测试桌面上执行 `python -m deskmemory.mac_preview --capture-once`。若被拒绝，在系统隐私设置允许录屏后重新打开终端。测试只在内存中识别一次主屏，输出尺寸和行数。连续录制暂未开放。签名应用还须验证钥匙串访问控制、重装、恢复、多屏、隐私窗口排除、菜单栏、通知、快捷键、公证和安装更新。
+仅在测试桌面上执行 `python -m deskmemory.mac_preview --capture-once`。若被拒绝，在系统隐私设置允许录屏后重新打开终端。测试只在内存中识别一次主屏，输出尺寸和行数。
+
+连续录制（12-13 起）：`python -m deskmemory record` 按真实像素截主屏、识别文字并加密保存，记下前台 App 和窗口标题，按 Ctrl+C 停止。数据在 `~/Library/Application Support/DeskMemory`。之后用 `python -m deskmemory search 关键词` 搜索，`python -m deskmemory show 编号` 用预览打开那张截图。暂不支持副屏、菜单栏和主窗口。签名应用还须验证钥匙串访问控制、重装、恢复、多屏、隐私窗口排除、菜单栏、通知、快捷键、公证和安装更新。

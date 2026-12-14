@@ -115,28 +115,115 @@ def _wait(start):
     return value
 
 
-def capture_once():
-    """One main-display frame on macOS 14+. Only called on explicit request."""
+def main_scale() -> float:
+    """Real pixels per point on the main display: 2.0 on a Retina MacBook (12-13: a 3024 x 1964
+    panel is 1512 x 982 points; screenshots were taken at the smaller size, small text suffered)."""
     import Quartz
-    import ScreenCaptureKit as sc
-    from AppKit import NSBitmapImageRep, NSBitmapImageFileTypePNG
-    from PIL import Image
-    from io import BytesIO
-    if not Quartz.CGPreflightScreenCaptureAccess():
-        Quartz.CGRequestScreenCaptureAccess()
-        raise PermissionError("Allow screen recording in Privacy & Security, then reopen the app.")
-    content = _wait(lambda cb: sc.SCShareableContent.getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler_(True, True, cb))
     main = Quartz.CGMainDisplayID()
-    display = next((d for d in content.displays() if d.displayID() == main), None)
-    if display is None:
-        raise RuntimeError("No main display available")
-    target = sc.SCContentFilter.alloc().initWithDisplay_excludingWindows_(display, [])
-    config = sc.SCStreamConfiguration.alloc().init()
-    config.setWidth_(Quartz.CGDisplayPixelsWide(main))
-    config.setHeight_(Quartz.CGDisplayPixelsHigh(main))
-    config.setShowsCursor_(False)
-    cg = _wait(lambda cb: sc.SCScreenshotManager.captureImageWithFilter_configuration_completionHandler_(target, config, cb))
+    points = Quartz.CGDisplayPixelsWide(main)
+    mode = Quartz.CGDisplayCopyDisplayMode(main)
+    pixels = Quartz.CGDisplayModeGetPixelWidth(mode) if mode else points
+    return (pixels / points) if points and pixels else 1.0
+
+
+# raw byte layouts of a 32-bit CGImage (bitmap info: byte order and where alpha sits) -> Pillow
+_RAW = {(True, True): "BGRX", (True, False): "XBGR", (False, True): "XRGB", (False, False): "RGBX"}
+
+
+def _to_pil(cg):
+    """CGImage -> Pillow RGB, straight from its pixel bytes (a PNG round trip took far longer)."""
+    import Quartz
+    from PIL import Image
+    w, h = Quartz.CGImageGetWidth(cg), Quartz.CGImageGetHeight(cg)
+    info = Quartz.CGImageGetBitmapInfo(cg)
+    alpha = info & 0x1F                                   # kCGBitmapAlphaInfoMask
+    little = (info & 0x7000) == 0x2000                    # kCGBitmapByteOrder32Little
+    if Quartz.CGImageGetBitsPerPixel(cg) == 32 and alpha in (1, 2, 3, 4, 5, 6):
+        first = alpha in (2, 4, 6)                        # alpha / padding before the colours
+        data = bytes(Quartz.CGDataProviderCopyData(Quartz.CGImageGetDataProvider(cg)))
+        return Image.frombytes("RGB", (w, h), data, "raw", _RAW[(little, first)],
+                               Quartz.CGImageGetBytesPerRow(cg), 1)
+    from AppKit import NSBitmapImageRep, NSBitmapImageFileTypePNG
+    from io import BytesIO
     rep = NSBitmapImageRep.alloc().initWithCGImage_(cg)
     png = rep.representationUsingType_properties_(NSBitmapImageFileTypePNG, {})
     with Image.open(BytesIO(bytes(png))) as image:
         return image.convert("RGB")
+
+
+_content = {"at": -1e9, "value": None}
+
+
+def _shareable(fresh: bool = False):
+    """What can be captured (displays, windows). Asked again every 30 s at most."""
+    import time
+    import ScreenCaptureKit as sc
+    if fresh or _content["value"] is None or time.monotonic() - _content["at"] > 30:
+        _content["value"] = _wait(lambda cb: sc.SCShareableContent.getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler_(True, True, cb))
+        _content["at"] = time.monotonic()
+    return _content["value"]
+
+
+def capture_once(fresh: bool = True):
+    """One main-display frame on macOS 14+, in real pixels."""
+    import Quartz
+    import ScreenCaptureKit as sc
+    if not Quartz.CGPreflightScreenCaptureAccess():
+        Quartz.CGRequestScreenCaptureAccess()
+        raise PermissionError("Allow screen recording in Privacy & Security, then reopen the app.")
+    main = Quartz.CGMainDisplayID()
+    display = next((d for d in _shareable(fresh).displays() if d.displayID() == main), None)
+    if display is None:                                   # displays changed: look again once
+        display = next((d for d in _shareable(True).displays() if d.displayID() == main), None)
+    if display is None:
+        raise RuntimeError("No main display available")
+    target = sc.SCContentFilter.alloc().initWithDisplay_excludingWindows_(display, [])
+    config = sc.SCStreamConfiguration.alloc().init()
+    scale = main_scale()
+    config.setWidth_(round(Quartz.CGDisplayPixelsWide(main) * scale))
+    config.setHeight_(round(Quartz.CGDisplayPixelsHigh(main) * scale))
+    config.setShowsCursor_(False)
+    cg = _wait(lambda cb: sc.SCScreenshotManager.captureImageWithFilter_configuration_completionHandler_(target, config, cb))
+    return _to_pil(cg)
+
+
+def grab_main():
+    """For the recorder (12-13): (image, left, top) like capture.grab_screen. The main display."""
+    return capture_once(fresh=False), 0, 0
+
+
+def _window_list():
+    import Quartz
+    opts = Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements
+    return Quartz.CGWindowListCopyWindowInfo(opts, Quartz.kCGNullWindowID) or []
+
+
+def active_window() -> tuple[str, str]:
+    """(app name, window title) of the app in front. The title needs the screen recording
+    permission (macOS hides other apps' titles without it): empty then."""
+    from AppKit import NSWorkspace
+    app = NSWorkspace.sharedWorkspace().frontmostApplication()
+    if app is None:
+        return "", ""
+    name, pid = str(app.localizedName() or ""), app.processIdentifier()
+    for w in _window_list():                              # front to back
+        if w.get("kCGWindowOwnerPID") == pid and w.get("kCGWindowLayer", 0) == 0:
+            return name, str(w.get("kCGWindowName") or "")
+    return name, ""
+
+
+def visible_windows() -> list[tuple[str, str, tuple[int, int, int, int], int]]:
+    """Like window.visible_windows on Windows: top-most first, in the screenshot's pixels."""
+    scale = main_scale()
+    found = []
+    for w in _window_list():
+        if w.get("kCGWindowLayer", 0) != 0 or not w.get("kCGWindowIsOnscreen", True):
+            continue
+        b = w.get("kCGWindowBounds") or {}
+        x, y, wd, ht = (float(b.get(k, 0)) for k in ("X", "Y", "Width", "Height"))
+        if wd <= 0 or ht <= 0:
+            continue
+        box = (round(x * scale), round(y * scale), round((x + wd) * scale), round((y + ht) * scale))
+        found.append((str(w.get("kCGWindowOwnerName") or ""), str(w.get("kCGWindowName") or ""),
+                      box, int(w.get("kCGWindowNumber", 0))))
+    return found

@@ -7,6 +7,7 @@ cloud-synced folder like OneDrive.
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -36,7 +37,11 @@ def default_data_dir() -> Path:
         # until the old folder could be renamed (e.g. the old recorder still had it
         # open), keep using it: never two half-memories
         return old if old.exists() and not new.exists() else new
-    # 3) Fallback for macOS/Linux (development only).
+    # 3) 12-13: the Mac keeps app data in ~/Library/Application Support (not backed up to
+    #    iCloud Drive, next to the Keychain lock mac_native already uses there)
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / APP
+    # 4) Fallback for Linux (development only).
     return Path.home() / ".deskmemory"
 
 

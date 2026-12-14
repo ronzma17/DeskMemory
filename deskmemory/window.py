@@ -4,6 +4,13 @@ from __future__ import annotations
 
 def active_window() -> tuple[str, str]:
     """Return (process_name, window_title). Empty strings if unknown."""
+    import sys
+    if sys.platform == "darwin":                    # 12-13: the Mac
+        try:
+            from .mac_native import active_window as mac
+            return mac()
+        except Exception:
+            return "", ""
     try:
         import psutil
         import win32gui
@@ -26,12 +33,20 @@ def active_window() -> tuple[str, str]:
 def visible_windows() -> list[tuple[str, str, tuple[int, int, int, int], int]]:
     """All windows you can see, TOP-MOST FIRST: [(process_name, title, (l, t, r, b), hwnd), ...].
 
-    hwnd is Windows' id number for the window; it stays the same until it is closed.
+    hwnd is Windows' id number for the window; it stays the same until it is closed
+    (on a Mac: the window number, and the box is in the screenshot's pixels).
 
     EnumWindows lists top-level windows in Z-order (what's on top comes first).
     We skip windows that are hidden, minimized, "cloaked" (Windows keeps some
     app windows alive but invisible, e.g. on another virtual desktop), or empty.
     """
+    import sys
+    if sys.platform == "darwin":
+        try:
+            from .mac_native import visible_windows as mac
+            return mac()
+        except Exception:
+            return []
     try:
         import ctypes
         import psutil

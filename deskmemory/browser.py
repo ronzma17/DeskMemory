@@ -125,11 +125,19 @@ class Download:
     size: int | None
 
 
+MAC_BROWSERS = {                      # 12-13: under ~/Library/Application Support
+    "Chrome": Path("Google") / "Chrome",
+    "Edge": Path("Microsoft Edge"),
+}
+
+
 def find_profiles(local_appdata: str | None = None) -> list[tuple[str, str, Path]]:
     """[(browser, profile_name, path_to_History_file), ...] that exist on this PC."""
-    base = Path(local_appdata or os.environ.get("LOCALAPPDATA", ""))
+    mac = sys.platform == "darwin" and not local_appdata
+    base = (Path.home() / "Library" / "Application Support" if mac
+            else Path(local_appdata or os.environ.get("LOCALAPPDATA", "")))
     found = []
-    for browser, rel in BROWSERS.items():
+    for browser, rel in (MAC_BROWSERS if mac else BROWSERS).items():
         user_data = base / rel
         if not user_data.is_dir():
             continue
