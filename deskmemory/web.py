@@ -637,6 +637,7 @@ class Api:
                 "intro_eligible": info.get("intro_eligible"), "billing_cycle": info.get("billing_cycle", "month"),
                 "points_used": info.get("points_used"), "points_limit": info.get("points_limit"),
                 "resets_at": info.get("resets_at"), "diary_used": info.get("diary_used"),
+                "diary_resets_at": info.get("diary_resets_at"),
                 "cancels": bool(info.get("cancels")),
                 "credits": info.get("credits") or 0, "credits_until": info.get("credits_until"),
                 "memory": info.get("memory"),       # 12-09: the account already has a memory (key, last upload)
@@ -2564,11 +2565,15 @@ class Api:
         try:
             a = asker.ask(full, history=history)
         except Exception as e:                       # ProviderError, or anything: never leave it "answering"
+            failure = {"error": str(e)}
+            if getattr(e, "quota", None) == "points":
+                failure["quota"] = "points"
+                failure["points"] = getattr(asker.provider, "spent", 0)
             if chat:
-                self._finish_turn(chat, {"q": question, "att": att_name, "ts": time.time(), "error": str(e)})
+                self._finish_turn(chat, {"q": question, "att": att_name, "ts": time.time(), **failure})
             if not isinstance(e, ProviderError):
                 raise
-            return {"error": str(e)}
+            return failure
         with self.store.lock:
             src = []
             for cid in a.sources:
@@ -2583,6 +2588,8 @@ class Api:
                "sent": a.sent, "steps": a.steps,
                "s": round(time.perf_counter() - t0, 1), "model": a.model,
                "points": getattr(asker.provider, "spent", None), "turn": len(turns) + 1}
+        if getattr(asker.provider, "quota_reached", None) == "points":
+            out["quota"] = "points"
         if chat:      # kept for the Chats page ("sent", the context shown once, is not kept)
             turn = {"q": question, "att": att_name, "ts": time.time(),
                     **{k: out[k] for k in ("answer", "sources", "files", "sites", "steps", "s", "model", "points")}}
@@ -3257,6 +3264,11 @@ class Api:
         prov.diary_task = task
         return prov, ""
 
+    def _diary_result(self, provider):
+        if getattr(provider, "usage", None):
+            self._me = None  # The next account view needs the latest daily counter.
+        return {"quota": "diary"} if getattr(provider, "quota_reached", None) == "diary" else {}
+
     @guard_refresh
     def check_loops(self) -> dict:
         """Ask the diary model, once, which open items are done (free: diary)."""
@@ -3270,10 +3282,12 @@ class Api:
         try:
             r = diary.check_loops(self.store, prov, diary.LANGS.get(self._settings().ui_lang, "English"))
         except (ProviderError, ValueError) as e:
+            if getattr(e, "quota", None) == "diary":
+                return {"error": "daily AI organization limit reached", "quota": "diary"}
             if getattr(e, "code", None) == 409:
                 return {"retry_after": getattr(e, "retry_after", 60)}
             return {"error": str(e), **self.loops()}
-        return {**r, **self.loops()}
+        return {**r, **self.loops(), **self._diary_result(prov)}
 
     def set_loops(self, body: dict) -> dict:
         from . import diary
@@ -3296,12 +3310,14 @@ class Api:
             s = diary.summarize(self.store, prov, d,
                                 diary.LANGS.get(self._settings().ui_lang, "English"))
         except (ProviderError, ValueError) as e:
+            if getattr(e, "quota", None) == "diary":
+                return {"error": "daily AI organization limit reached", "quota": "diary"}
             if getattr(e, "code", None) == 409:
                 return {"retry_after": getattr(e, "retry_after", 60)}
             return {"error": str(e)}
         s["s"] = round(time.perf_counter() - t0, 1)
         s["points"] = getattr(prov, "spent", None)
-        return {"summary": s}
+        return {"summary": s, **self._diary_result(prov)}
 
     def week(self, d: str) -> dict:
         from . import diary
@@ -3327,9 +3343,11 @@ class Api:
         if not prov:
             return {"error": why}
         try:
-            return {"report": diary.write_week(self.store, prov, d,
-                                               diary.LANGS.get(self._settings().ui_lang, "English"))}
+            report = diary.write_week(self.store, prov, d, diary.LANGS.get(self._settings().ui_lang, "English"))
+            return {"report": report, **self._diary_result(prov)}
         except (ProviderError, ValueError) as e:
+            if getattr(e, "quota", None) == "diary":
+                return {"error": "daily AI organization limit reached", "quota": "diary"}
             if getattr(e, "code", None) == 409:
                 return {"retry_after": getattr(e, "retry_after", 60)}
             return {"error": str(e)}

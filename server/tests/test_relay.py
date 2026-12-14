@@ -147,6 +147,9 @@ def test_firestore_usage_counts_and_limits(relay, monkeypatch):
     monkeypatch.setitem(sys.modules, "google.cloud", types.ModuleType("google.cloud"))
     sys.modules["google.cloud"].firestore = fake
     u = r.FirestoreUsage(Client())
+    assert u.settle_answer("end", "m", 1, 8) == 1
+    assert u.used("end", "credits-used") == 0
+    assert u.settle_answer("end", "m", 1, 8) == 0
     assert [u.take("a@x.com", 2), u.take("a@x.com", 2)] == [1, 2]
     with pytest.raises(r.HTTPException):
         u.take("a@x.com", 2)
@@ -1305,3 +1308,36 @@ def test_two_different_plans_paid_at_once_keep_the_better_one(relay, monkeypatch
     acct = r.get_usage().get_account("d@x.com"); acct["paid_at"] -= 3 * 3600; r.get_usage().set_account("d@x.com", acct)
     post("d@x.com", "cs_6", "sub_max3", 10000)
     assert ("DELETE", "subscriptions/sub_pro3", {}) in calls and not any(p == "refunds" for _, p, _ in calls)
+
+
+def test_last_answer_never_creates_credit_debt_and_diary_is_separate(relay, monkeypatch):
+    r, c, _ = relay
+    monkeypatch.setenv("RELAY_DIARY_DAILY", "1")
+    monkeypatch.setattr(r, "forward", lambda m, b: (200, meta(9000)))
+    user = "a@example.com"
+    r.add_credits(user, 2)
+    def step(**kw):
+        return c.post("/v1/step", headers=auth(r), json={"contents": [], **kw})
+
+    answer = step().json()
+    assert answer["points"] == 5 and answer["points_used"] == 3
+    assert answer["credits"] == 0 and answer["response"]
+    assert step().status_code == 429
+    report = step(purpose="diary", diary_task="day").json()
+    assert report["points"] == 0 and report["diary_used"] == 1
+    assert report["diary_resets_at"] == r.next_reset("day", None)
+    denied = step(purpose="diary", diary_task="week")
+    assert denied.status_code == 429 and "organization limit" in denied.json()["detail"]
+    r.add_credits(user, 3000)
+    assert r.credits_left(user) == 3000
+    assert step().json()["credits"] == 2991
+
+
+def test_simultaneous_answers_share_one_balance(relay, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    r, _, _ = relay
+    a, b = (r.Usage(str(tmp_path / "same.db")) for _ in range(2))
+    a.charge("u", 5, "credits-bought")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sum(pool.map(lambda db: db.settle_answer("u", "m", 10, 12), [a, b])) == 15
+    assert a.used("u", "m") == 10 and b.used("u", "credits-used") == 5

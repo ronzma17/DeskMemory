@@ -295,7 +295,7 @@ class GeminiProvider:
                 if e.code == 400 and self.thinking and "think" in str(e).lower():
                     self.thinking = None          # this model doesn't take thinkingLevel
                     continue
-                if e.code not in RETRY_CODES or attempt >= retries:
+                if getattr(e, "quota", None) or e.code not in RETRY_CODES or attempt >= retries:
                     # 404: Google retired the model ("no longer available to new users")
                     if e.code in (404, 503, 504) and self._switch_model():
                         return self.step(system, contents, tools, retries)
@@ -330,7 +330,15 @@ class RelayProvider(GeminiProvider):
                 msg = d.get("detail") or (d.get("error") or {}).get("message") or ""
             except ValueError:
                 msg = ""
-            hint = {401: "sign in again", 429: "points used up", 402: "needs Pro",
+            # A provider rate limit is transient. Only our relay's own quota
+            # responses should stop retries or prompt a points purchase.
+            if e.code == 429 and isinstance(msg, str) and (
+                    msg.startswith("daily AI organization limit reached") or
+                    ("points are used up" in msg and msg.startswith(("this month", "today", "the ")))):
+                error = ProviderError(msg, 429)
+                error.quota = "diary" if getattr(self, "purpose", "") == "diary" else "points"
+                raise error from None
+            hint = {401: "sign in again", 429: "busy", 402: "needs Pro",
                     413: "question too large"}.get(e.code, "")
             if e.code == 409 and msg == "diary refresh cooldown":
                 error = ProviderError(msg, 409)
@@ -345,6 +353,12 @@ class RelayProvider(GeminiProvider):
                                 504) from None
 
     def _generate(self, body: dict) -> dict:
+        # One question can require several search/tool rounds. If the last
+        # one consumed the balance, stop before making another model call.
+        if getattr(self, "quota_reached", None):
+            error = ProviderError("AI quota reached", 429)
+            error.quota = self.quota_reached
+            raise error
         extra = {"purpose": self.purpose} if getattr(self, "purpose", "") else {}
         if getattr(self, "diary_task", ""):
             extra["diary_task"] = self.diary_task
@@ -353,6 +367,11 @@ class RelayProvider(GeminiProvider):
         self.usage = (r.get("points_used", r.get("used_today")),
                       r.get("points_limit", r.get("daily_limit")))
         self.spent = getattr(self, "spent", 0) + int(r.get("points") or 0)   # this session
+        if getattr(self, "purpose", "") == "diary":
+            if r.get("diary_limit") and r.get("diary_used", 0) >= r["diary_limit"]:
+                self.quota_reached = "diary"
+        elif r.get("points_limit") and r.get("points_used", 0) >= r["points_limit"] and not r.get("credits"):
+            self.quota_reached = "points"
         return r["response"]
 
     def list_models(self) -> list[str]:
@@ -552,8 +571,10 @@ class Asker:
                 kind = "HARD" if "HARD" in "".join(
                     p.get("text", "") for p in r.get("parts", []) if not p.get("thought")
                 ).upper() else "SIMPLE"
-            except ProviderError:
-                pass                                    # can't sort: the cheap one tries
+            except ProviderError as e:
+                if getattr(e, "quota", None):
+                    raise
+                # Otherwise the cheap one tries.
             self.provider.model = self.auto["hard" if kind == "HARD" else "simple"]
             self.say(f"auto: {kind.lower()} question -> {self.provider.model}")
         ans.model = getattr(self.provider, "model", "")

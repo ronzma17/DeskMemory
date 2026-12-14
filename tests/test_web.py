@@ -416,3 +416,46 @@ def test_diary_refresh_guard(data, monkeypatch):
     assert api.today_summary("2026-12-01")["summary"]["summary"] == "done"
     assert 0 < api.today_summary("2026-12-01")["retry_after"] <= 60
     api.store.close()
+
+
+def test_interrupted_chat_keeps_question_and_charge(data, monkeypatch):
+    from types import SimpleNamespace
+    from deskmemory import __main__ as cli
+    from deskmemory.ask import ProviderError
+    d, _ = data
+    api = Api(Store(d / "screenmemory.db", threads=True), d)
+    def ask(*args, **kwargs):
+        error = ProviderError("quota reached", 429)
+        error.quota = "points"
+        raise error
+    fake = SimpleNamespace(provider=SimpleNamespace(spent=7), ask=ask, auto=None)
+    monkeypatch.setattr(cli, "make_asker", lambda *a, **k: (fake, ""))
+    assert api.ask("remember this", "c")["quota"] == "points"
+    saved = api.chat_get("c")["turns"][-1]
+    assert saved["points"] == 7 and saved["quota"] == "points"
+    assert saved["q"] == "remember this" and not saved.get("pending")
+    api.store.close()
+
+
+def test_organization_last_run_and_denials_are_separate_from_chat(data, monkeypatch):
+    from types import SimpleNamespace
+    from deskmemory import diary
+    from deskmemory.ask import ProviderError
+    d, _ = data
+    api = Api(Store(d / "screenmemory.db", threads=True), d)
+    provider = SimpleNamespace(quota_reached="diary", usage=(9000, 9000))
+    monkeypatch.setattr(api, "_diary_provider", lambda task: (provider, ""))
+    monkeypatch.setattr(api, "_settings", lambda: SimpleNamespace(ui_lang="en", auto_todos=True))
+    monkeypatch.setattr(diary, "summarize", lambda *a: {"summary": "kept"})
+    day = api.today_summary("2026-12-01")
+    assert day["summary"]["summary"] == "kept" and day["quota"] == "diary"
+
+    def full(*args):
+        e = ProviderError("daily limit", 429)
+        e.quota = "diary"
+        raise e
+    monkeypatch.setattr(diary, "write_week", full)
+    monkeypatch.setattr(diary, "check_loops", full)
+    for result in (api.week_report("2026-12-01"), api.check_loops()):
+        assert result["quota"] == "diary" and result["error"]
+    api.store.close()

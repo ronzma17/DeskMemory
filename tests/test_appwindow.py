@@ -216,3 +216,34 @@ def test_first_launch_respects_existing_startup_choice(tmp_path, monkeypatch):
     monkeypatch.setattr(tray, "_startup_blocked", lambda name: True)
     assert not tray.autostart_by_default(tmp_path / "blocked")
     assert not on
+
+
+def test_drag_each_edge_anchors_its_opposite():
+    rect = (-1200, 20, -200, 720)
+    for edge in ("l", "r", "t", "b", "tl", "tr", "bl", "br"):
+        x, y, w, h = appwindow._resize_rect(rect, edge, 32, 48, (420, 520))
+        assert x == -1200 + (32 if "l" in edge else 0)
+        assert y == 20 + (48 if "t" in edge else 0)
+        assert x + w == -200 + (32 if "r" in edge else 0)
+        assert y + h == 720 + (48 if "b" in edge else 0)
+
+
+def test_frameless_resize_tracks_pointer_at_150_percent(monkeypatch):
+    import types
+    positions = iter([(100, 50), (200, 70), (1400, 1000)])
+    down = iter([0x8000, 0x8000, 0])
+    placed = []
+    monkeypatch.setitem(sys.modules, "win32api", types.SimpleNamespace(
+        GetCursorPos=lambda: next(positions)))
+    monkeypatch.setitem(sys.modules, "win32gui", types.SimpleNamespace(
+        GetWindowRect=lambda h: (100, 50, 1300, 950), IsWindow=lambda h: True))
+    monkeypatch.setattr(appwindow, "work_area", lambda h: (0, 0, 1920, 1040))
+    monkeypatch.setattr(appwindow, "_user32", lambda: types.SimpleNamespace(
+        GetDpiForWindow=lambda h: 144, GetSystemMetrics=lambda key: 0,
+        GetAsyncKeyState=lambda key: next(down)))
+    monkeypatch.setattr(appwindow, "set_pos", lambda h, *a: placed.append(a[:4]))
+    bridge = appwindow.Bridge("http://127.0.0.1:1/")
+    bridge._hwnd, bridge._window = 42, object()
+    bridge.resize("tl")
+    assert placed == [(200, 70, 1100, 880), (670, 170, 630, 780)]
+    assert appwindow.SIZE == (1200, 820)

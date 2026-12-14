@@ -473,6 +473,19 @@ class Usage:
             self.db.commit()
             return self.used(user, period)
 
+    def settle_answer(self, user, period, limit, cost):
+        # The provider reports the price only after answering. Never turn the
+        # final step into debt against a future pack, even with concurrent chats.
+        with self.lock, self.db:
+            self.db.execute("INSERT OR IGNORE INTO usage VALUES (?, ?, 0)", (user, period))
+            plan, extra = _split_cost(cost, limit, self.used(user, period),
+                                      self.used(user, "credits-bought"), self.used(user, "credits-used"))
+            for key, n in ((period, plan), ("credits-used", extra)):
+                if n:
+                    self.db.execute("INSERT INTO usage VALUES (?, ?, ?) ON CONFLICT(user, day)"
+                                    " DO UPDATE SET n=n+excluded.n", (user, key, n))
+            return plan + extra
+
     def take(self, user: str, limit: int, cost: int = 1, period: str | None = None) -> int:
         """Spend `cost` points; raises 429 if that would go over the limit."""
         period = period or self.today()
@@ -558,7 +571,14 @@ class Usage:
                     (user, period_key("month")))}
 
 
+def _split_cost(cost, limit, used, bought, spent):
+    plan = min(cost, max(0, limit - used))
+    return plan, min(cost - plan, max(0, bought - spent))
+
+
 def _over(limit: int, period: str) -> str:
+    if period.startswith("diary-"):
+        return "daily AI organization limit reached (resets at 00:00 UTC)"
     if period == "gift":
         return f"the {limit} welcome points are used up; Pro has more"
     if period.startswith("m"):
@@ -623,6 +643,24 @@ class FirestoreUsage:
     def used(self, user: str, period: str | None = None) -> int:
         snap = self._ref(user, period).get()
         return (snap.to_dict() or {}).get("n", 0) if snap.exists else 0
+
+    def settle_answer(self, user, period, limit, cost):
+        from google.cloud import firestore
+
+        @firestore.transactional
+        def settle(tx):
+            def read(key):
+                return (self._ref(user, key).get(transaction=tx).to_dict() or {}).get("n", 0)
+            used = read(period)
+            spent = bought = 0
+            if used + cost > limit:
+                bought, spent = read("credits-bought"), read("credits-used")
+            plan, extra = _split_cost(cost, limit, used, bought, spent)
+            for key, current, n in ((period, used, plan), ("credits-used", spent, extra)):
+                if n:
+                    tx.set(self._ref(user, key), {"n": current + n, "user": user, "day": key})
+            return plan + extra
+        return settle(self.db.transaction())
 
     def take(self, user: str, limit: int, cost: int = 1, period: str | None = None) -> int:
         from google.cloud import firestore
@@ -1262,6 +1300,7 @@ def _status(user: str, plan: dict) -> dict:
             # 12-08: so the app can say "82% used, back on Jan 1" like Claude does
             "resets_at": next_reset(plan["per"], plan["until"]),
             "diary_used": get_usage().used(user, "diary-" + period_key("day")),
+            "diary_resets_at": next_reset("day", None),
             "diary_limit": diary_limit(plan) if plan["models"] else 0,
             "credits": credits_left(user),
             "credits_until": None,                 # 12-09: bought points never expire
@@ -2119,12 +2158,7 @@ async def step(request: Request, authorization: str | None = Header(None)):
     if diary:
         points = 0                                   # free; tokens still counted below
     else:                                            # the plan's points first, then bought ones
-        room = max(0, plan["points"] - get_usage().used(user, period))
-        from_plan = min(points, room)
-        if from_plan:
-            get_usage().charge(user, from_plan, period)
-        if points - from_plan:
-            get_usage().charge(user, points - from_plan, "credits-used")
+        points = get_usage().settle_answer(user, period, plan["points"], points)
     if free:
         get_usage().charge("_free_usd", round(usd * 1e6), "usd-" + day)   # micro-dollars
     try:

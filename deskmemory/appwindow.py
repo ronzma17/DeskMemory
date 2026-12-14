@@ -14,7 +14,7 @@ If pywebview or WebView2 is missing, we fall back to the web browser, like befor
 No Windows title bar (12-08): like Claude or VS Code, the page draws its own top bar
 (drag to move, double-click to maximize, its own minimize / maximize / close buttons)
 so the window looks like one piece. Windows still does the real work: the page only
-asks (Bridge.drag / Bridge.resize), and Windows runs its normal move / resize loop.
+asks (Bridge.drag / Bridge.resize), and Windows supplies the native pointer and window coordinates.
 """
 from __future__ import annotations
 
@@ -123,7 +123,21 @@ SC_SIZE, SC_DRAGMOVE = 0xF000, 0xF012          # SC_DRAGMOVE = SC_MOVE | HTCAPTI
 EDGES = {"l": 1, "r": 2, "t": 3, "tl": 4, "tr": 5, "b": 6, "bl": 7, "br": 8}
 # the same as "the mouse went down on the title bar / on an edge" (WM_NCLBUTTONDOWN + HT*)
 WM_NCLBUTTONDOWN, HTCAPTION = 0x00A1, 2
-HIT = {"l": 10, "r": 11, "t": 12, "tl": 13, "tr": 14, "b": 15, "bl": 16, "br": 17}
+
+def _resize_rect(rect, edge, dx, dy, minimum):
+    """Clamp the dragged edge, keeping the opposite edge fixed even on a left monitor."""
+    left, top, right, bottom = rect
+    mw, mh = minimum
+    if "l" in edge:
+        left = min(left + dx, right - mw)
+    if "r" in edge:
+        right = max(right + dx, left + mw)
+    if "t" in edge:
+        top = min(top + dy, bottom - mh)
+    if "b" in edge:
+        bottom = max(bottom + dy, top + mh)
+    return left, top, right - left, bottom - top
+
 
 
 # ---- talking to our own window from another thread (12-08 freeze fix) ----------------------
@@ -289,9 +303,34 @@ class Bridge:
     def resize(self, edge: str) -> None:
         """Mouse pressed on an edge or corner: Windows resizes until it is let go."""
         hwnd, code = self._hw(), EDGES.get(edge)
-        if hwnd and code and self._normal is None and not self._press(hwnd, HIT[edge]):
-            import win32api
+        if not hwnd or not code or self._normal is not None or self._mini.saved is not None:
+            return
+        import win32api
+        if not self._frameless or self._window is None:
             win32api.PostMessage(hwnd, WM_SYSCOMMAND, SC_SIZE + code, 0)
+            return
+        # A borderless WinForms window can ignore HTLEFT etc. Track the physical
+        # pointer on this bridge worker, never the UI thread. No saved geometry.
+        import time
+        import win32gui
+        from ctypes import c_void_p
+        user = _user32()
+        x, y = win32api.GetCursorPos()
+        rect = win32gui.GetWindowRect(hwnd)
+        dpi = user.GetDpiForWindow(c_void_p(hwnd)) or 96
+        left, top, right, bottom = work_area(hwnd)
+        minimum = (min(right - left, round(MIN_SIZE[0] * dpi / 96)),
+                   min(bottom - top, round(MIN_SIZE[1] * dpi / 96)))
+        button = 2 if user.GetSystemMetrics(23) else 1  # SM_SWAPBUTTON
+        previous = (x, y)
+        while (user.GetAsyncKeyState(button) & 0x8000 and win32gui.IsWindow(hwnd)
+               and self._normal is None and self._mini.saved is None):
+            pos = win32api.GetCursorPos()
+            if pos != previous:
+                bounds = _resize_rect(rect, edge, pos[0] - x, pos[1] - y, minimum)
+                set_pos(hwnd, *bounds, 0x0014)  # NOZORDER | NOACTIVATE
+                previous = pos
+            time.sleep(0.012)
 
     def minimize(self) -> None:
         if self._window is not None:
@@ -662,7 +701,7 @@ def run_window(url: str, data_dir: Path) -> int:
         w, h = fit(start_size(data_dir), area)     # 12-08: a 1080p laptop at 150% is only 672 tall
         set_app_id()
         bridge._window = webview.create_window(
-            TITLE, url, width=w, height=h,
+            TITLE, url, width=w, height=h, resizable=True,
             min_size=fit(MIN_SIZE, area),
             text_select=True,          # people copy booking numbers
             frameless=frameless, easy_drag=False, shadow=True,   # our own top bar (12-08)

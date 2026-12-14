@@ -272,3 +272,42 @@ def test_answer_lists_the_files_and_sites_it_talks_about(tmp_path):
     a = Asker(s, Fake()).ask("where is the quote?")
     assert [f["name"] for f in a.files] == ["quote final.xlsx"] and a.files[0]["path"].endswith("quote final.xlsx")
     assert a.sites == []
+
+
+def test_last_round_returns_then_stops_without_calling_model_again(monkeypatch):
+    import pytest
+    from deskmemory.ask import RelayProvider, ProviderError
+    for kind in ("points", "diary"):
+        provider = RelayProvider("https://example.invalid", "test")
+        provider.purpose = "diary" if kind == "diary" else ""
+        calls = []
+        def post(*args):
+            calls.append(1)
+            return {"points_limit": 1, "points_used": 1, "diary_limit": 1, "diary_used": 1,
+                    "response": {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}}
+        monkeypatch.setattr(provider, "_post", post)
+        assert provider.step("", [], None)["parts"][0]["text"] == "ok"
+        with pytest.raises(ProviderError) as e:
+            provider.step("", [], None)
+        assert e.value.quota == kind and len(calls) == 1
+
+
+def test_relay_limits_are_not_provider_throttling(monkeypatch):
+    import io
+    import pytest
+    import urllib.error
+    import urllib.request
+    from deskmemory.ask import RelayProvider, ProviderError
+    provider = RelayProvider("https://example.invalid", "test")
+    for purpose, body, expected in [
+        ("", {"detail": "this month's 9000 points are used up (resets on the 1st, UTC)"}, "points"),
+        ("diary", {"detail": "daily AI organization limit reached (resets at 00:00 UTC)"}, "diary"),
+        ("diary", {"error": {"message": "upstream busy"}}, None),
+    ]:
+        provider.purpose = purpose
+        def fail(req, timeout):
+            raise urllib.error.HTTPError(req.full_url, 429, "", {}, io.BytesIO(json.dumps(body).encode()))
+        monkeypatch.setattr(urllib.request, "urlopen", fail)
+        with pytest.raises(ProviderError) as e:
+            provider.step("", [], None, retries=0)
+        assert getattr(e.value, "quota", None) == expected
