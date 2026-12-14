@@ -41,8 +41,8 @@ const DeskPlans = (() => {
       [
         "Everything in <b>Pro</b>",
         "<b>60,000 points a month</b> for longer chats, more follow-ups and deeper analysis.",
-        "Exclusive access to <b>Claude Opus 5.5</b>, the highest-tier Claude model in DeskMemory.",
-        "<b>Upgraded AI answers.</b> Use our most powerful analysis tools to spot key differences across documents.",
+        "Exclusive <b>Claude Opus 5.5</b> and our <b>strongest analysis</b> to spot key differences across documents.",
+        "<b>Priority access</b> at busy times",
         "<b>Early access</b>: new features first, and your feedback handled first."
       ]
     ],
@@ -53,6 +53,7 @@ const DeskPlans = (() => {
       ["AI updates", "8/day during trial", "30/day", "50/day"],
       ["Auto model selection", "Usually Haiku during trial", "Usually Gemini 3.8 Flash", "Usually Gemini 4 Carbon"],
       ["Manual selection", "Haiku 5.5, Flash-Lite and Sonnet 5.5 during trial", "Trial models plus Gemini 3.8 Flash and Gemini 4 Carbon", "Pro models plus Claude Opus 5.5"],
+      ["Priority access at peak times", "—", "—", "Opus is reserved for Max, so you never compete with other users for it"],
       ["Daily / weekly summaries", "Haiku during trial", "Flash-Lite / 3.8 Flash by default. You can switch.", "3.8 Flash for both by default. Opus available."],
       ["Monthly", "$0", "$8.99 for the first eligible month, then $16.99/month", "$100/month"],
       ["Yearly", "$0", "$179.88/year ($14.99/month)", "$1,068/year ($89/month)"]
@@ -106,8 +107,8 @@ const DeskPlans = (() => {
       [
         "包含 <b>Pro 全部功能</b>",
         "<b>每月 60,000 点</b>，适合长对话、多轮追问和深度分析",
-        "独享 <b>Claude Opus 5.5</b>，用最高阶的 Claude 模型分析复杂问题",
-        "<b>智能问答升级</b>，解锁 DeskMemory <b style=\"white-space:nowrap\">最强分析能力</b>，一眼看清多份资料的关键差异",
+        "独享 <b>Claude Opus 5.5</b> 和<b style=\"white-space:nowrap\">最强分析能力</b>，一眼看清多份资料的关键差异",
+        "<b>高峰期优先访问</b>",
         "<b>抢先体验</b>，新功能第一批用上，反馈优先处理"
       ]
     ],
@@ -118,6 +119,7 @@ const DeskPlans = (() => {
       ["AI 整理", "体验期每天 8 次", "每天 30 次", "每天 50 次"],
       ["智能选择模型", "体验期优先用 Haiku", "优先用 Gemini 3.8 Flash", "优先用 Gemini 4 Carbon"],
       ["手动选择模型", "体验期可选 Haiku 5.5、Flash-Lite、Sonnet 5.5", "体验模型，另加 Gemini 3.8 Flash 和 Gemini 4 Carbon", "全部 Pro 模型，另加 Claude Opus 5.5"],
+      ["高峰期优先访问", "—", "—", "Opus 只对 Max 开放，高峰期也不用跟其他用户抢"],
       ["每日小结 / 周报", "体验期使用 Haiku", "默认 Flash-Lite / 3.8 Flash，可更换", "默认均为 3.8 Flash，可换用 Opus"],
       ["月付", "$0", "符合条件的首次月订阅首月 $8.99，之后 $16.99/月", "$100/月"],
       ["年付", "$0", "$179.88/年，折合 $14.99/月", "$1,068/年，折合 $89/月"]
@@ -171,8 +173,8 @@ const DeskPlans = (() => {
       [
         "包含 <b>Pro 全部功能</b>",
         "<b>每月 60,000 點</b>，適合長對話、多輪追問和深度分析",
-        "獨享 <b>Claude Opus 5.5</b>，用最高階的 Claude 模型分析複雜問題",
-        "<b>智慧問答升級</b>，解鎖 DeskMemory <b style=\"white-space:nowrap\">最強分析能力</b>，一眼看清多份資料的關鍵差異",
+        "獨享 <b>Claude Opus 5.5</b> 和<b style=\"white-space:nowrap\">最強分析能力</b>，一眼看清多份資料的關鍵差異",
+        "<b>高峰期優先訪問</b>",
         "<b>搶先體驗</b>，新功能第一批用上，回饋優先處理"
       ]
     ],
@@ -183,6 +185,7 @@ const DeskPlans = (() => {
       ["AI 整理", "體驗期每天 8 次", "每天 30 次", "每天 50 次"],
       ["智慧選擇模型", "體驗期優先用 Haiku", "優先用 Gemini 3.8 Flash", "優先用 Gemini 4 Carbon"],
       ["手動選擇模型", "體驗期可選 Haiku 5.5、Flash-Lite、Sonnet 5.5", "體驗模型，另加 Gemini 3.8 Flash 和 Gemini 4 Carbon", "全部 Pro 模型，另加 Claude Opus 5.5"],
+      ["高峰期優先訪問", "—", "—", "Opus 只對 Max 開放，高峰期也不用跟其他使用者搶"],
       ["每日小結 / 週報", "體驗期使用 Haiku", "預設 Flash-Lite / 3.8 Flash，可更換", "預設均為 3.8 Flash，可換用 Opus"],
       ["月付", "$0", "符合條件的首次月訂閱首月 $8.99，之後 $16.99/月", "$100/月"],
       ["年付", "$0", "$179.88/年，折合 $14.99/月", "$1,068/年，折合 $89/月"]
