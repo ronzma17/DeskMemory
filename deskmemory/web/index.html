@@ -3578,7 +3578,9 @@ const failureScene = (err, fallback) => {
     const now = performance.now();
     for (const el of active) {
       const f = Math.floor((now-el.start)*.012);
-      if (f >= 24 || document.hidden || reduced.matches) {
+      if (el.continuous && !document.hidden && !reduced.matches) {
+        el.paint(f % 24);
+      } else if (f >= 24 || document.hidden || reduced.matches) {
         active.delete(el);
         el.paint(6);
         if (!document.hidden && el.loop && el.visible && !reduced.matches)
@@ -3599,6 +3601,11 @@ const failureScene = (err, fallback) => {
     connectedCallback() {
       this.idNum = +this.dataset.scene;
       this.small = this.classList.contains("mini");
+      this.continuous = this.classList.contains("continuous");
+      if (this.continuous) {
+        document.addEventListener("visibilitychange", this.syncPlayback);
+        reduced.addEventListener("change", this.syncPlayback);
+      }
       this.loop = !this.small && this.idNum >= 16 && this.idNum <= 28;
       const cv = document.createElement("canvas"); cv.width=64; cv.height=32;
       this.replaceChildren(cv); this.ctx = cv.getContext("2d");
@@ -3610,6 +3617,10 @@ const failureScene = (err, fallback) => {
       }
       observer.observe(this);
     }
+    syncPlayback = () => {
+      if (this.visible && !document.hidden && !reduced.matches) this.play();
+      else { this.stop(); this.paint(6); }
+    };
     paint(frame) { if (this.ctx) drawStatus(this.ctx,this.idNum,frame); }
     play = () => {
       if (document.hidden || reduced.matches || !this.isConnected || active.has(this)) return;
@@ -3619,6 +3630,10 @@ const failureScene = (err, fallback) => {
     stop() { clearTimeout(this.next); active.delete(this); }
     disconnectedCallback() {
       observer.unobserve(this); this.stop();
+      if (this.continuous) {
+        document.removeEventListener("visibilitychange", this.syncPlayback);
+        reduced.removeEventListener("change", this.syncPlayback);
+      }
       this.trigger.removeEventListener("mouseenter",this.play);
       this.trigger.removeEventListener("focusin",this.play);
     }
@@ -4181,7 +4196,7 @@ function renderChat(pending, typeLast) {
     <aside class="chatlist"><button class="btn dark" id="cNew" style="width:100%">+ ${t("newChat")}</button>
       <div class="chis">${list || `<div class="small" style="padding:10px 4px">${t("noChats")}</div>`}</div></aside>
     <section class="chatmain">
-      <div class="chat" id="chatScroll">${turns || (pending ? "" : `<div class="empty">${statusArt(26)}${t("askHello")}${needSignIn ? `<br><br><button class="btn dark" id="chatSignIn">${t("signIn")}</button>` : ""}</div>`)}
+      <div class="chat" id="chatScroll">${turns || (pending ? "" : `<div class="empty">${statusArt(26, "continuous")}${t("askHello")}${needSignIn ? `<br><br><button class="btn dark" id="chatSignIn">${t("signIn")}</button>` : ""}</div>`)}
         ${pending ? `<div class="me">${esc(pending)}</div><div class="bot">${memoryLoad()}</div>` : ""}</div>
       <form class="composer" id="cForm">
         <div class="crow"><textarea id="cIn" rows="1" placeholder="${thread.length ? t("followUp") : phText("ask", phI)}"></textarea>
