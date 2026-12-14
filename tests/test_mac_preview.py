@@ -178,3 +178,11 @@ def test_mac_window_modes_through_a_file(tmp_path, monkeypatch):
     monkeypatch.setattr(quicksearch.sys, "platform", "darwin")
     quicksearch.WindowModes(tmp_path).request("mini")
     assert (tmp_path / "window-mode").read_text().startswith("mini ")
+
+
+def test_mac_dock_icon_is_a_tile_with_the_brain():
+    from deskmemory import brainicon
+    im = brainicon.app_icon(1024)
+    assert im.size == (1024, 1024)
+    assert im.getpixel((10, 10))[3] == 0                 # outside the tile: see-through
+    assert im.getpixel((150, 512))[3] == 255             # the tile itself

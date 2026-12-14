@@ -3626,9 +3626,12 @@ def make_handler(api: Api, token: str, port: int):
                 return
             try:
                 if url.path in ("/", "/index.html"):
+                    # 12-13: the Mac's window (pywebview on WebKit) builds window.pywebview.api with
+                    # new Function(), which needs 'unsafe-eval'; WebView2 on Windows doesn't.
+                    evals = " 'unsafe-eval'" if sys.platform == "darwin" else ""
                     return self._send(200, page_html(api.data_dir), "text/html; charset=utf-8", {
                         "Content-Security-Policy": "default-src 'self'; img-src 'self' blob:;"
-                        " style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'"})
+                        " style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'" + evals})
                 if url.path == "/api/lock":       # free: the lock screen needs language + state
                     from .privacy import load_settings
                     try:

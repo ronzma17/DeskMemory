@@ -136,6 +136,35 @@ def render(px: list[tuple[int, int, str]], size: int = 16) -> Image.Image:
     return big.resize((size, size), Image.Resampling.BOX)
 
 
+def app_icon(size: int = 512) -> Image.Image:
+    """12-13: the Mac Dock icon. Mac app icons are a rounded tile with a soft shadow, the
+    content inside it (Apple's grid: an 824 tile in a 1024 canvas); a bare brain looked out of
+    place next to the others. A warm paper tile (the app's own background) and the brain at
+    exactly 32 real pixels per square, so it stays crisp."""
+    from PIL import ImageDraw, ImageFilter
+    S, t0, t = 1024, 100, 824
+    r = round(t * 0.2237)                                  # the Mac's corner rounding
+    canvas = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    shadow = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    ImageDraw.Draw(shadow).rounded_rectangle((t0, t0 + 12, t0 + t, t0 + t + 12), r, (0, 0, 0, 70))
+    canvas.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(18)))
+    top, bottom = (255, 253, 248), (243, 234, 219)
+    grad = Image.new("RGBA", (1, t))
+    for y in range(t):
+        f = y / (t - 1)
+        grad.putpixel((0, y), tuple(round(a + (b - a) * f) for a, b in zip(top, bottom)) + (255,))
+    mask = Image.new("L", (t, t), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, t - 1, t - 1), r, 255)
+    tile = Image.new("RGBA", (t, t), (0, 0, 0, 0))
+    tile.paste(grad.resize((t, t)), (0, 0), mask)
+    ImageDraw.Draw(tile).rounded_rectangle((1, 1, t - 2, t - 2), r, outline=(58, 30, 60, 38), width=4)
+    canvas.alpha_composite(tile, (t0, t0))
+    brain = render(pixels(), 512)
+    brain = brain.crop(brain.getbbox())
+    canvas.alpha_composite(brain, ((S - brain.width) // 2, (S - brain.height) // 2 + 8))
+    return canvas if size == S else canvas.resize((size, size), Image.Resampling.LANCZOS)
+
+
 def icon(state: str, size: int = 16) -> Image.Image:
     return render(pixels(**LOOK.get(state, {})), size)
 

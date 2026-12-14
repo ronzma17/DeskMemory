@@ -275,9 +275,9 @@ def style_window(window, hex_bg: str) -> None:
             ns.setTitlebarAppearsTransparent_(True)
             ns.setTitleVisibility_(AppKit.NSWindowTitleHidden)
             ns.setBackgroundColor_(_colour(hex_bg))
-            from .brainicon import icon
+            from .brainicon import app_icon
             b = io.BytesIO()
-            icon("recording", 512).save(b, "png")
+            app_icon(1024).save(b, "png")
             image = AppKit.NSImage.alloc().initWithData_(Foundation.NSData(b.getvalue()))
             AppKit.NSApplication.sharedApplication().setApplicationIconImage_(image)
         except Exception as e:
