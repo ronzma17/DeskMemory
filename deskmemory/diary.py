@@ -159,13 +159,36 @@ def facts(store, d: str) -> dict:
     }
 
 
+# Screen text can be advice, example copy, or generated chat rather than a commitment.
+# Keep those screens in the activity timeline, but out of discovery and completion evidence.
+_ASSISTANT = re.compile(
+    r"(?<![a-z0-9])(?:chatgpt|openai|claude|gemini|copilot|perplexity|grok|deepseek|"
+    r"deskmemory|chat\.gpt|chat\.qwen|kimi\.com|poe\.com|aistudio\.google|chat\.openai|cursor|codex|doubao)(?![a-z0-9])"
+    r"|豆包|通义千问|通義千問|文心一言|腾讯元宝|騰訊元寶", re.I)
+_EXAMPLE = re.compile(
+    r"\b(?:tutorial|walkthrough|sample (?:email|reply|letter)|example(?!\.com)|template|how to|you (?:could|should|can also)|"
+    r"i (?:suggest|recommend)|suggested reply|unsubscribe|newsletter|sponsored)\b"
+    r"|例如|比如|示例|範例|模板|教程|教學|建议你|建議你|你可以|您可以|参考回复|參考回覆|退订|取消訂閱", re.I)
+_CHAT_UI = re.compile(r"chatgpt can make mistakes|claude (?:is ai|can make mistakes)|"
+                      r"gemini can make mistakes|ask chatgpt|message claude|新建对话.{0,16}历史对话", re.I)
+
+
+def _task_source(store, hit) -> bool:
+    title = hit.window_title or ""
+    if is_private(hit.app, title) or _ASSISTANT.search(f"{hit.app} {title}") or _EXAMPLE.search(title):
+        return False
+    if _EXAMPLE.search(hit.snippet) or _ASSISTANT.search(hit.snippet):
+        return False
+    return not _CHAT_UI.search(store.capture_text(hit.id) or "")
+
+
 def promise_lines(store, d: str, limit: int = 12) -> list[dict]:
     """Lines of that day that sound like a promise. Only CANDIDATES: the AI decides."""
     a, b = day_bounds(d)
     seen, out = set(), []
     for w in PROMISE_WORDS:
         for h in store.search(w, limit=6, since=a, until=b):
-            if is_private(h.app, h.window_title):
+            if not _task_source(store, h):
                 continue
             line = h.snippet.replace("[", "").replace("]", "").strip()
             if line.lower() in seen:
@@ -204,7 +227,10 @@ Reply with ONLY a JSON object, no other text:
                  "by_when": "YYYY-MM-DD or YYYY-MM-DD HH:MM, or \"\""}]}
 Rules: use only the given facts, never invent. Merge nothing, skip nothing important.
 open_loops: ONLY explicit promises the user made or clear requests still waiting, taken
-from promise_candidates; none is fine. The same promise seen several times (also with small
+from promise_candidates. Cite the exact candidate id as screen_id. Return [] if uncertain.
+Never turn AI replies, advice, draft or quoted messages, examples, tutorials, marketing,
+questions about hypothetical actions or another person's work into tasks. Require a direct
+commitment by the user or an outstanding request addressed to them personally. The same promise seen several times (also with small
 reading differences) is ONE loop. "who" is the person or company it is to / from, never an
 app or AI assistant (not Claude, ChatGPT, WeChat, Outlook, Chrome...): "" if not known.
 "text" is NOT a copy of the screen: the screen text is OCR, often broken. Write what has to
@@ -256,7 +282,7 @@ def _by_when(v) -> dict | None:
     return _suggest({"due": m[1], "time": m[2] or ""}) if m else None
 
 
-def summarize(store, provider, d: str, lang: str = "Simplified Chinese") -> dict:
+def summarize(store, provider, d: str, lang: str = "Simplified Chinese", *, discover=True) -> dict:
     """Ask the AI once and save the result for that day. Returns the saved part.
     The database is used only before and after the AI call (store.lock, if any, is
     not held while waiting for the AI, so the page stays responsive)."""
@@ -266,7 +292,9 @@ def summarize(store, provider, d: str, lang: str = "Simplified Chinese") -> dict
         f = facts(store, d)
         if not f["activities"]:
             return {"summary": "", "activities": [], "open_loops": [], "made_at": time.time()}
-        payload = digest(store, f, promise_lines(store, d))
+        candidates = promise_lines(store, d) if discover else []
+        sources = {h["id"] for h in candidates}
+        payload = digest(store, f, candidates)
     out = _ask_json(provider, SYSTEM.replace("{lang}", lang).replace("{day}", d), payload)
     keep = {"summary": str(out.get("summary", ""))[:800],
             "activities": [{"i": int(a.get("i", -1)), "label": str(a.get("label", ""))[:80],
@@ -275,7 +303,9 @@ def summarize(store, provider, d: str, lang: str = "Simplified Chinese") -> dict
             "open_loops": _dedupe([{"text": str(o.get("text", ""))[:200], "who": _who(o.get("who", "")),
                                     "quote": str(o.get("quote", ""))[:300], "screen_id": o.get("screen_id"),
                                     "suggest": _by_when(o.get("by_when"))}
-                                   for o in out.get("open_loops", []) if isinstance(o, dict)])[:6],
+                                   for o in out.get("open_loops", []) if isinstance(o, dict)
+                                   and type(o.get("screen_id")) is int and o["screen_id"] in sources
+                                   and not _EXAMPLE.search(str(o.get("quote", "")) + " " + str(o.get("text", "")))])[:3],
             "made_at": time.time(), "screens_then": f["screens"],
             "model": getattr(provider, "model", ""), "sent_chars": len(payload)}
     with lock:
@@ -334,6 +364,10 @@ def _dedupe(items: list[dict]) -> list[dict]:
 def _clean(o: dict) -> dict:
     """One item, with only known fields (the page sends these back)."""
     sid = o.get("screen_id")
+    # Original generated ids were ai0-YYYY-MM-DD. Preserve previous user edits and alerts.
+    untouched = bool(re.fullmatch(r"ai\d+-\d{4}-\d{2}-\d{2}", str(o.get("id")))) and not any(
+        o.get(k) for k in ("due", "when", "notes", "priority", "flag", "list", "tags", "subtasks", "url", "no_auto"))
+    pending = o.get("by") == "ai" and o.get("status") != "done" and bool(o.get("pending", untouched))
     ev = o.get("evidence") if isinstance(o.get("evidence"), dict) else None
     return {"id": str(o.get("id") or _new_id())[:16], "who": _who(o.get("who", "")),
             "text": str(o.get("text", "")).strip()[:300],
@@ -341,7 +375,7 @@ def _clean(o: dict) -> dict:
             # "tidy" = already in clean words (new items; old ones get tidied by the next check)
             "quote": str(o.get("quote", "")).strip()[:300], "tidy": bool(o.get("tidy")),
             "screen_id": sid if isinstance(sid, int) else None,
-            "by": "ai" if o.get("by") == "ai" else "you",
+            "by": "ai" if o.get("by") == "ai" else "you", "pending": pending,
             "status": "done" if o.get("status") == "done" else "open",
             "done_at": o.get("done_at") if isinstance(o.get("done_at"), (int, float)) else None,
             "done_by": o.get("done_by") if o.get("done_by") in ("auto", "you") else None,
@@ -527,7 +561,7 @@ def due_now(store, now: float | None = None) -> list[dict]:
     out = []
     for d in _days_with_loops(store):
         for o in loops(store, d):
-            if o["status"] != "open" or not o["due"]:
+            if o["pending"] or o["status"] != "open" or not o["due"]:
                 continue
             at = datetime.strptime(f"{o['due']} {o['time'] or '09:00'}", "%Y-%m-%d %H:%M").timestamp()
             k = f"{d}/{o['id']}@{o['due']} {o['time']}"
@@ -613,7 +647,7 @@ def when_check(store, now: float | None = None) -> list[dict]:
     states, out, live = _when_states(store), [], set()
     for d in _days_with_loops(store):
         for o in loops(store, d):
-            if o["status"] != "open" or not o["when"]:
+            if o["pending"] or o["status"] != "open" or not o["when"]:
                 continue
             k = f"{d}/{o['id']}"
             live.add(k)
@@ -644,7 +678,7 @@ def loops(store, d: str) -> list[dict]:
     day0 = day_bounds(d)[0]
     return [_clean({"id": f"ai{k}-{d}", "who": o.get("who", ""), "text": o.get("text", ""),
                     "quote": o.get("quote", ""), "tidy": bool(o.get("quote")),
-                    "screen_id": o.get("screen_id"), "by": "ai", "added": day0, "suggest": o.get("suggest")})
+                    "screen_id": o.get("screen_id"), "by": "ai", "pending": True, "added": day0, "suggest": o.get("suggest")})
             for k, o in enumerate((saved(store, d) or {}).get("open_loops", []))]
 
 
@@ -704,7 +738,8 @@ def all_loops(store, now: float | None = None, days_back: int = 60, ai: bool = T
         if o["by"] == "you" or any(same_loop(o["text"], k["text"]) for k in kept + finished):
             continue
         kept.append(o)
-    out["open"] = sorted(kept, key=lambda o: (o["day"], o["added"]), reverse=True)
+    out["suggestions"] = [o for o in kept if o["pending"]]
+    out["open"] = sorted((o for o in kept if not o["pending"]), key=lambda o: (o["day"], o["added"]), reverse=True)
     muted = when_muted(store)
     for o in out["open"]:
         o["when_muted"] = f"{o['day']}/{o['id']}" in muted
@@ -739,7 +774,7 @@ def _tick_copies(store, src: dict, now: float, skip: str) -> None:
         rows = loops(store, day)
         hit = False
         for x in rows:
-            if x["status"] == "open" and _same_tick(x, src):
+            if not x["pending"] and x["status"] == "open" and _same_tick(x, src):
                 x.update(status="done", done_at=now, done_by="you", archived=False)
                 hit = True
         if hit:
@@ -761,7 +796,7 @@ def update_loop(store, d: str, item_id: str, action: str, who: str = "", text: s
         return all_loops(store)
     if action == "unignore":
         _unforget(store, text)
-        items.append(_clean({"text": text, "by": "ai", "added": now, "tidy": True}))
+        items.append(_clean({"text": text, "by": "you", "added": now, "tidy": True}))
         set_loops(store, d, items)
         return all_loops(store)
     if action == "add":
@@ -774,8 +809,17 @@ def update_loop(store, d: str, item_id: str, action: str, who: str = "", text: s
     for o in items:
         if o["id"] != item_id:
             continue
+        if action == "accept" and text and text != o["text"]:
+            return all_loops(store)  # the summary was regenerated while this card was visible
+        if o["pending"] and action in ("accept", "set", "edit"):
+            o.update(by="you", pending=False, added=now)
+        elif o["pending"] and action != "delete":
+            raise ValueError("accept the suggestion first")
         when_reset(store, f"{d}/{item_id}")
-        if action == "done":
+        if action == "accept":
+            if o["by"] != "you":
+                raise ValueError("not a suggestion")
+        elif action == "done":
             was_open = o["status"] != "done"
             o.update(status="done", done_at=now, done_by="you", archived=False)
             # a repeating one: the next time comes in its place. Only from an open one, and only
@@ -789,7 +833,7 @@ def update_loop(store, d: str, item_id: str, action: str, who: str = "", text: s
                            "subtasks": [{**x, "done": False} for x in o["subtasks"]]}
                     items.append(_clean(nxt))
             for x in items:
-                if x is o or x["status"] != "open":
+                if x is o or x["pending"] or x["status"] != "open":
                     continue
                 if x["id"] == item_id or _same_tick(x, o):
                     x.update(status="done", done_at=now, done_by="you", archived=False)
@@ -856,7 +900,7 @@ def evidence_for(store, item: dict, per_item: int = 8) -> list[dict]:
     seen, out = set(), []
     for w in terms(f"{item.get('text', '')} {item.get('who', '')}"):
         for h in store.search(w, limit=5, since=start):
-            if h.id in seen or is_private(h.app, h.window_title):
+            if h.id in seen or not _task_source(store, h):
                 continue
             seen.add(h.id)
             out.append({"screen_id": h.id, "time": datetime.fromtimestamp(h.ts).strftime("%m-%d %H:%M"),
@@ -922,8 +966,10 @@ def check_loops(store, provider, lang: str = "English", now: float | None = None
                 continue                                   # an id we didn't ask about
             items = loops(store, d)
             for o in items:
-                if o["id"] == item_id and o["status"] == "open":
-                    sid = r.get("screen_id") if r.get("screen_id") in ok_ids[item_id] else None
+                if o["id"] == item_id and o["status"] == "open" and not o["pending"]:
+                    sid = r.get("screen_id")
+                    if type(sid) is not int or sid not in ok_ids[item_id]:
+                        continue
                     o.update(status="done", done_at=now, done_by="auto",
                              evidence={"what": str(r.get("what", ""))[:300], "screen_id": sid})
                     n += 1
@@ -1034,10 +1080,9 @@ def write_week(store, provider, d: str, lang: str = "Simplified Chinese") -> dic
                           "activities": [f"{a['name']} ({round(a['seconds'] / 60)} min)"
                                          for a in x["activities"]]}
                          for x in w["days"] if x["screens"]]}
-        loops = []
-        for x in w["days"]:
-            loops += [o["text"] for o in (saved(store, x["day"]) or {}).get("open_loops", [])]
-        body["open_loops_seen"] = loops[:10]
+        # Unconfirmed screen suggestions are not commitments in the weekly report.
+        body["open_loops_seen"] = [o["text"] for x in w["days"] for o in loops(store, x["day"])
+                                   if o["status"] == "open" and not o["pending"]][:10]
         payload = redact(json.dumps(body, ensure_ascii=False))[0]
     if not body["days"]:
         raise ValueError("nothing recorded that week")

@@ -448,6 +448,53 @@ def test_second_computer_merges_into_the_account_memory(data, monkeypatch, tmp_p
     cloud.cloud_backup(nb, b_dir, b_dir / "screenmemory.db", load_settings(b_dir))    # what the start-up upload does
     assert not cloud.safe_to_upload(a.store, "DT")                                  # A must merge before uploading
     nb.close()
+    # A discovers B's encrypted copy on its regular account heartbeat.
+    import time
+    import hashlib
+    downloads = []
+    def listing(token):
+        return [{"id": n, "name": n, "appProperties": props, "size": str(len(content)),
+                 "md5Checksum": hashlib.md5(content, usedforsecurity=False).hexdigest()}
+                for n, (content, props) in reversed(files.items())]
+    def fetch(token, fid, dest, **kwargs):
+        downloads.append(fid)
+        content = files[fid][0]
+        kwargs["progress"](len(content), len(content))
+        return dest.write_bytes(content)
+    monkeypatch.setattr(drive, "list_backups", listing)
+    monkeypatch.setattr(drive, "download", fetch)
+    def beat():
+        assert a.account_beat()["active"]
+        for _ in range(300):
+            if not a.incoming.running:
+                break
+            time.sleep(.01)
+        assert not a.incoming.running
+        return a.incoming.status()
+    notice = beat()
+    assert notice["phase"] == "ready" and len(downloads) == 1
+    assert not restore.is_ready(a_dir) and not a.store.search("Letter to the landlord")
+    assert beat() == notice and len(downloads) == 1
+    assert "phase" not in a.incoming.status(notice["version"])
+    from deskmemory.incoming import Incoming
+    a.incoming = Incoming(a)
+    assert "phase" not in beat() and len(downloads) == 1
+    newest = downloads[0]
+    files[newest + ".smbak"] = files[newest]
+    update = beat()
+    assert update["phase"] == "ready" and update["version"] != notice["version"]
+    assert len(downloads) == 2
+    assert a.account_sync(notice["version"])["error"] == "behind"
+    a.store.add(ts=1_795_300_000.0, image_path="", dhash="hc", app="word", window_title="Later",
+                size=(1, 1), text="Recorded after download")
+    st = {"incoming": update["version"]}
+    a._link(st)
+    assert st["result"]["incoming"] == update["version"] and len(downloads) == 2
+    a.store.close()
+    assert restore.apply_pending(a_dir)
+    merged = Store(a_dir / "screenmemory.db")
+    assert merged.search("Recorded after download") and merged.search("Letter to the landlord")
+    merged.close()
 
 
 def test_sign_out_and_switching_accounts_never_upload_to_the_wrong_one(data, monkeypatch):
@@ -804,4 +851,43 @@ def test_favorite_cover_uses_local_frame_without_changing_timeline_anchor(data):
     session = api.favs_list()["items"][0]
     assert session["id"] == a and session["cover"] == b and session["shots"] == 2
     assert session["preview"] == "ready"
+    api.store.close()
+
+
+def test_incoming_skips_self_and_rejects_partial_or_corrupt_downloads(data, monkeypatch):
+    from deskmemory import cloud, drive
+    from deskmemory.privacy import load_settings, save_settings
+    d, _ = data
+    api = api_of(d)
+    settings = load_settings(d)
+    settings.cloud_mode = "convenient"
+    save_settings(d, settings)
+    monkeypatch.setenv("DESKMEMORY_TEST_EMAIL", "owner@example.com")
+    api.store.set_meta(cloud.OWNER, "owner@example.com")
+    base = drive.PREFIX + "acct-01.smbak"
+    api.store.set_meta(cloud.ACCT_SYNCED, base)
+    api._claimed = True
+    newest = {"name": drive.PREFIX + "acct-02.smbak", "id": "2", "size": "3",
+              "appProperties": {"device": cloud.device(api.store)[0]}, "md5Checksum": "0" * 32}
+    monkeypatch.setattr(cloud, "drive_token", lambda *a: "token")
+    monkeypatch.setattr(cloud, "account_backups", lambda t: [newest, {"name": base}])
+    calls = []
+    def fetch(token, fid, dest, **kwargs):
+        calls.append(fid)
+        dest.write_bytes(b"a" if len(calls) == 1 else b"abc")
+    monkeypatch.setattr(drive, "download", fetch)
+    inc = api.incoming
+    inc.check(inc.generation)
+    assert not calls
+    newest["appProperties"]["device"] = "other"
+    monkeypatch.setenv("DESKMEMORY_TEST_EMAIL", "wrong@example.com")
+    inc.check(inc.generation)
+    assert not calls
+    monkeypatch.setenv("DESKMEMORY_TEST_EMAIL", "owner@example.com")
+    for _ in range(2):
+        inc.check(inc.generation)
+        assert inc.status()["phase"] == "error"
+        assert not list(inc.folder.iterdir())
+        assert api.store.get_meta(cloud.ACCT_SYNCED) == base
+    assert len(calls) == 2
     api.store.close()

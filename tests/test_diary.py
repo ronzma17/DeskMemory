@@ -495,7 +495,7 @@ def test_ai_suggests_a_date_but_does_not_set_it(tmp_path):
     s = day(tmp_path)
     ai = FakeAI(json.dumps({"summary": "x", "activities": [], "open_loops": [
         {"text": "send quote", "who": "Wang", "screen_id": 11, "by_when": "2026-11-26 15:00"},
-        {"text": "call back", "who": "", "by_when": "soon"}]}))
+        {"text": "call back", "who": "", "screen_id": 11, "by_when": "soon"}]}))
     systems = []
     step = ai.step
     ai.step = lambda system, *a, **k: (systems.append(system), step(system, *a, **k))[1]
@@ -525,3 +525,51 @@ def test_a_week_too_short_for_a_report_is_not_sent(tmp_path):
     with pytest.raises(diary.TooShort):
         diary.write_week(s, ai, "2026-11-25")
     assert ai.asked == []
+
+
+def test_screen_suggestions_need_confirmation_and_real_sources(tmp_path):
+    s, d = day(tmp_path), "2026-11-25"
+    for i, (app, title, line) in enumerate([
+        ("chrome.exe", "Budget - ChatGPT", "I'll send the file tomorrow"),
+        ("Claude.exe", "Plan", "我会发给你材料"),
+        ("msedge.exe", "Email tutorial", "I'll send the tutorial"),
+        ("chrome.exe", "Notes", "建议你这样回复：我会尽快发给你"),
+        ("chrome.exe", "Work", "I'll send the draft\nChatGPT can make mistakes"),
+    ]):
+        s.add(ts=T("15:00")+i, image_path="", dhash=str(20+i), app=app,
+              window_title=title, size=(1, 1), text=line)
+    candidates = diary.promise_lines(s, d)
+    assert {x["id"] for x in candidates} == {11}
+    reply = json.dumps({"open_loops": [
+        {"text":"Send the quote", "screen_id":11, "by_when":"2026-11-26 09:00"},
+        {"text":"Message from AI", "screen_id":15},
+        {"text":"Missing source"},
+        {"text":"建议你发邮件", "screen_id":11}]})
+    diary.summarize(s, FakeAI(reply), d)
+    result = diary.all_loops(s)
+    assert result["open"] == [] and result["done"] == []
+    only, = result["suggestions"]
+    assert only["text"] == "Send the quote"
+    assert diary.all_loops(s, ai=False)["suggestions"] == []
+    assert not diary.due_now(s, T("09:05")+86400)
+    assert diary.check_loops(s, FakeAI("unused"))["checked"] == 0
+    assert not diary.update_loop(s, d, only["id"], "accept", text="Stale text")["open"]
+    accepted = diary.update_loop(s, d, only["id"], "accept", text=only["text"])
+    assert not accepted["suggestions"]
+    task, = accepted["open"]
+    assert task["by"] == "you" and not task["due"] and not task["when"]
+    assert diary.all_loops(s, ai=False)["open"][0]["id"] == task["id"]
+    assert not diary.due_now(s, T("09:05")+86400)
+    s.close()
+
+
+def test_ignored_screen_item_never_pops_up_as_a_reminder(tmp_path):
+    s, d = day(tmp_path), "2026-11-25"
+    diary.set_loops(s, d, [{"id":"ai0-"+d, "by":"ai", "text":"Email team"},
+                           {"id":"manual", "text":"Meeting", "due":d, "time":"09:00"}])
+    assert [x["text"] for x in diary.all_loops(s)["open"]] == ["Meeting"]
+    assert [x["text"] for x in diary.due_now(s, T("09:05"))] == ["Meeting"]
+    assert not diary.update_loop(s, d, "ai0-"+d, "delete")["suggestions"]
+    diary.set_loops(s, "2026-11-26", [{"id":"ai0-2026-11-26", "by":"ai", "text":"Email team"}])
+    assert not diary.all_loops(s)["suggestions"]
+    s.close()

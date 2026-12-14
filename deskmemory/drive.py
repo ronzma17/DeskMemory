@@ -83,7 +83,7 @@ def list_backups(token: str) -> list[dict]:
     """Our backups in the app folder, newest first: [{id, name, size, createdTime}]."""
     query = {"spaces": "appDataFolder", "orderBy": "createdTime desc", "pageSize": 100,
              "q": f"name contains '{PREFIX}' and trashed = false",
-             "fields": "nextPageToken,files(id,name,size,createdTime,appProperties)"}
+             "fields": "nextPageToken,files(id,name,size,createdTime,appProperties,md5Checksum)"}
     files = []
     while True:
         with _call("GET", f"{API}?{urllib.parse.urlencode(query)}", token) as r:

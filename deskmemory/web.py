@@ -311,6 +311,8 @@ class Api:
         import collections
         self.problems = collections.deque(maxlen=200)
         self._me: tuple[float, dict] | None = None      # (when, /v1/me answer): 60 s cache
+        from .incoming import Incoming
+        self.incoming = Incoming(self)
         self._cloud: dict = {}                          # 12-09: turning on cloud backup, step by step
         self._restore: dict = {}                        # 12-09: Settings > Backup & restore, step by step
         self._refresh_lock = threading.Lock()
@@ -1115,6 +1117,7 @@ class Api:
             pass
         s.cloud_mode = "off"
         save_settings(self.data_dir, s)
+        self.incoming.clear()
         return {**self.cloud_status(), "removed": removed}
 
     # ---- restore (12-09): Settings > Backup & restore ----------------------------------------
@@ -1257,10 +1260,11 @@ class Api:
         self._restore = {}
         return self.restore_state()
 
-    def restore_apply(self) -> dict:
+    def restore_apply(self, incoming="") -> dict:
         """Restart DeskMemory; the prepared restore is swapped in as it starts."""
         from . import restore
-        if not restore.is_ready(self.data_dir):
+        ready = restore.is_ready(self.data_dir)
+        if not ready or (incoming and ready.get("incoming") != incoming):
             return {"error": "not_ready"}
         busy = self._busy()
         if busy:
@@ -1348,7 +1352,10 @@ class Api:
         if r.get("ok") or r.get("active") is True:
             self._claimed = True
             self._acct_by = None
-            return {"active": True, **self._acct_info()}
+            info = self._acct_info()
+            if info["cloud"] and not info["other_owner"]:
+                self.incoming.start()
+            return {"active": True, **info}
         if r.get("status") == 409 or r.get("active") is False:
             self._claimed = False
             by = (r.get("active") or {}).get("name") if isinstance(r.get("active"), dict) else (r.get("by") or {}).get("name")
@@ -1374,6 +1381,9 @@ class Api:
             self.recorder.pause(False)
             self._paused_for_other = False
         if self._settings().cloud_mode == "convenient":
+            if self.incoming.context():
+                self.incoming.start()
+                return {"active": True, "checking": True}
             return self.account_sync()
         return {"active": True, **self._acct_info()}
 
@@ -1402,10 +1412,14 @@ class Api:
         return {"owner": owner, "me": me, "other_owner": other, "local_screens": n,
                 "cloud": s.cloud_mode == "convenient"}
 
-    def account_sync(self) -> dict:
+    def account_sync(self, incoming: str = "") -> dict:
         """Bring this computer and the account memory together (in the background)."""
         import threading
-        busy = self._claim("_cloud", {"running": True, "kind": "sync", "step": "check", "error": None, "done": False, "result": None})
+        from . import restore
+        if incoming and (not isinstance(incoming, str) or restore.is_ready(self.data_dir)
+                         or self.incoming.status().get("version") != incoming):
+            return {"error": "behind"}
+        busy = self._claim("_cloud", {"running": True, "incoming": incoming, "kind": "sync", "step": "check", "error": None, "done": False, "result": None})
         if busy:
             return busy
 
@@ -1460,14 +1474,16 @@ class Api:
         backs = cloud.account_backups(dt)
         newest = backs[0] if backs else None
         mine = self.store.key
+        if st.get("incoming"):
+            # A stale notification must never start an upload or apply a different copy.
+            if not newest or key != mine or not self.incoming.cached(newest, st["incoming"]):
+                raise cloud.CloudError("Cloud memory changed")
         if key is None or newest is None:                 # this memory becomes the account's
             cloud.put_key(s.ai_relay_url, token, mine, replace=True)
             st["step"] = "backup"
             st["result"] = self._cloud_backup_once(s, progress=_meter(st))
             return
-        with self.store.lock:
-            ours = key == mine and cloud.safe_to_upload(self.store, dt)
-        if ours:
+        if not st.get("incoming") and key == mine and cloud.safe_to_upload(self.store, dt):
             st["step"] = "backup"
             st["result"] = self._cloud_backup_once(s, progress=_meter(st))
             return
@@ -1489,13 +1505,17 @@ class Api:
         target = restore.start_fresh(self.data_dir)
         tmp = Path(str(self.data_dir) + ".download.smbak")
         from . import jobs
-        jobs.need_room(tmp.parent, 2 * int(newest.get("size") or 0))   # the download, then it unpacked
+        cached = self.incoming.cached(newest, st.get("incoming"))
+        jobs.need_room(tmp.parent, (1 if cached else 2) * int(newest.get("size") or 0))
         try:
-            drive.download(dt, newest["id"], tmp, progress=lambda n, of: report("download", n, of),
-                           total=int(newest.get("size") or 0))
-            backup.import_all(tmp, target, master=key, progress=lambda n, of: report("unpack", n, of))
+            if not cached:
+                drive.download(dt, newest["id"], tmp, progress=lambda n, of: report("download", n, of),
+                               total=int(newest.get("size") or 0))
+            backup.import_all(cached or tmp, target, master=key, progress=lambda n, of: report("unpack", n, of))
         finally:
             tmp.unlink(missing_ok=True)
+        if st.get("incoming") and not self.incoming.cached(newest, st["incoming"]):
+            raise cloud.CloudError("Cloud memory changed")
         st["step"] = "merge"
         report("merge")
         # 12-10: recording carried on while it downloaded (that can take minutes); from here
@@ -1521,8 +1541,14 @@ class Api:
             t_store.close()
         self._keep_this_pc_settings(target, s, cloud_on=True)
         by = (newest.get("appProperties") or {}).get("device_name", "")
-        restore.finish_prepare(self.data_dir, target, {"from": by or "account", "merged": counts, "account": True})
+        info = {"from": by or "account", "merged": counts, "account": True}
+        if st.get("incoming"):
+            self.incoming.cached(newest, st["incoming"])  # recheck ownership after a long merge
+            info["incoming"] = st["incoming"]
+        restore.finish_prepare(self.data_dir, target, info)
         st["result"] = {"merged": counts, "restart": True, "from": by}
+        if st.get("incoming"):
+            st["result"]["incoming"] = st["incoming"]
 
     def _keep_this_pc_settings(self, target: Path, s, cloud_on: bool = False) -> None:
         """12-11: everything you set on this computer stays as it was after signing in (it was:
@@ -2200,6 +2226,7 @@ class Api:
 
     def logout(self) -> dict:
         self._stop_auto_upload()                # signing out never waits; this just stops it
+        self.incoming.clear()
         self.account_release()                  # 12-09: another computer may use the account right away
         if self.recorder and getattr(self, "_paused_for_other", False):
             self.recorder.pause(False)          # this computer records for itself again
@@ -3210,7 +3237,7 @@ class Api:
             and time.time() - s.get("made_at", 0) > 1800          # at most every 30 min
         can_write = self._ai_ok()
         with self.store.lock:
-            lp = diary.loops(self.store, d)
+            lp = [o for o in diary.loops(self.store, d) if not o["pending"]]
         if not self._settings().auto_todos:            # "Find to-dos for me" is off
             lp = [o for o in lp if not (o["by"] == "ai" and o["status"] == "open")]
         return {"facts": f, "summary": s, "stale": stale, "days": days, "can_write": can_write,
@@ -3328,8 +3355,9 @@ class Api:
             return {"error": why, **({"signin": True} if self._signin_needed() else {})}
         t0 = time.perf_counter()
         try:
-            s = diary.summarize(self.store, prov, d,
-                                diary.LANGS.get(self._settings().ui_lang, "English"))
+            settings = self._settings()
+            options = {} if settings.auto_todos else {"discover": False}
+            s = diary.summarize(self.store, prov, d, diary.LANGS.get(settings.ui_lang, "English"), **options)
         except (ProviderError, ValueError) as e:
             if getattr(e, "quota", None) == "diary":
                 return {"error": "daily AI organization limit reached", "quota": "diary"}
@@ -3529,8 +3557,10 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.account_beat())
                 if url.path == "/api/account/takeover":
                     return self._json(api.account_takeover())
+                if url.path == "/api/account/incoming":
+                    return self._json(api.incoming.status(body.get("dismiss")))
                 if url.path == "/api/account/sync":
-                    return self._json(api.account_sync())
+                    return self._json(api.account_sync(body.get("incoming", "")))
                 if url.path == "/api/account/separate":
                     return self._json(api.account_separate())
                 if url.path == "/api/cloud/folder":
@@ -3546,7 +3576,7 @@ def make_handler(api: Api, token: str, port: int):
                 if url.path == "/api/restore/cancel":
                     return self._json(api.restore_cancel())
                 if url.path == "/api/restore/apply":
-                    return self._json(api.restore_apply())
+                    return self._json(api.restore_apply(body.get("incoming", "")))
                 if url.path == "/api/capture/save":
                     return self._json(api.save_capture(body))
                 if url.path == "/api/lib/pins":
