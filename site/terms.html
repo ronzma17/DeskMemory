@@ -41,7 +41,7 @@ const T = {
       ['6. AI answers', ['AI answers can be wrong. Check anything important against the original screen, which every answer links to.']],
       ['7. Fair use', [['Don’t try to get around limits, share an account, resell the service or attack our server.', 'We may suspend accounts that do, after telling you why where we can.']]],
       ['8. No warranty and limits of liability', ['DeskMemory is provided “as is”. Keep your own backups of anything important. To the extent the law allows, our total liability is limited to what you paid us in the 12 months before the claim.']],
-      ['9. Changes and the law', ['We may update these terms; if a change matters, we tell you in the app first. These terms are governed by the laws of the State of California, USA. Questions: open an issue on {gh}.']],
+      ['9. Changes and the law', ['We may update these terms; if a change matters, we tell you in the app first. These terms are governed by the laws of the State of California, USA. Questions: email {mail} or open an issue on {gh}.']],
     ] },
   zhs: { back: '← 返回首页', title: '使用条款 · DeskMemory', home: '首页', terms: '隐私政策', h: '使用条款', upd: '最后更新：2026 年 12 月 8 日',
     box: '简单说：DeskMemory 在你自己的电脑上随便用。免费版一直免费。订阅按所选周期每月或每年自动续费，直到你取消；取消只要点两下。',
@@ -62,7 +62,7 @@ const T = {
       ['6. AI 的回答', ['AI 的回答可能会错。重要的事请对照原始屏幕确认，每个回答都附有原屏幕的链接。']],
       ['7. 合理使用', [['不要绕过限制、共用账号、转卖服务或攻击我们的服务器。', '这样做的账号可能会被暂停，能说明原因时我们会告诉你。']]],
       ['8. 免责和责任上限', ['DeskMemory 按“现状”提供。重要的东西请自己另外备份。在法律允许的范围内，我们的总责任以你在索赔前 12 个月里付给我们的金额为上限。']],
-      ['9. 条款变更和适用法律', ['我们可能会更新这些条款；重要的变化会先在 app 里告诉你。本条款适用美国加利福尼亚州法律。有问题请在 {gh} 上提 issue。']],
+      ['9. 条款变更和适用法律', ['我们可能会更新这些条款；重要的变化会先在 app 里告诉你。本条款适用美国加利福尼亚州法律。有问题请发邮件到 {mail}，或在 {gh} 上提 issue。']],
     ] },
   zht: { back: '← 返回首頁', title: '使用條款 · DeskMemory', home: '首頁', terms: '隱私權政策', h: '使用條款', upd: '最後更新：2026 年 12 月 8 日',
     box: '簡單說：DeskMemory 在你自己的電腦上隨便用。免費版一直免費。訂閱按所選週期每月或每年自動續訂，直到你取消；取消只要點兩下。',
@@ -83,11 +83,12 @@ const T = {
       ['6. AI 的回答', ['AI 的回答可能會錯。重要的事請對照原始畫面確認，每個回答都附有原畫面的連結。']],
       ['7. 合理使用', [['不要繞過限制、共用帳號、轉售服務或攻擊我們的伺服器。', '這樣做的帳號可能會被暫停，能說明原因時我們會告訴你。']]],
       ['8. 免責和責任上限', ['DeskMemory 按「現狀」提供。重要的東西請自己另外備份。在法律允許的範圍內，我們的總責任以你在求償前 12 個月裡付給我們的金額為上限。']],
-      ['9. 條款變更和準據法', ['我們可能會更新這些條款；重要的變化會先在 app 裡告訴你。本條款適用美國加州法律。有問題請在 {gh} 上開 issue。']],
+      ['9. 條款變更和準據法', ['我們可能會更新這些條款；重要的變化會先在 app 裡告訴你。本條款適用美國加州法律。有問題請寄信到 {mail}，或在 {gh} 上開 issue。']],
     ] },
 };
 const esc = DM.esc, C = window.DM_CONFIG;
 const link = (x) => esc(x).replace('{gh}', `<a href="${esc(C.github)}/issues" rel="noopener">GitHub</a>`)
+  .replace('{mail}', `<a href="mailto:${esc(C.support)}">${esc(C.support)}</a>`)
   .replace('{privacy}', `<a href="privacy.html">${document.documentElement.dataset.lang === 'en' ? 'privacy policy' : document.documentElement.dataset.lang === 'zht' ? '隱私權政策' : '隐私政策'}</a>`);
 const para = (x) => Array.isArray(x) ? `<ul>${x.map(li => `<li>${esc(li)}</li>`).join('')}</ul>` : `<p>${link(x)}</p>`;
 DM.start(T, (t) => {

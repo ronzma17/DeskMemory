@@ -99,6 +99,7 @@
   <a id="ghLink" href="#" data-t="github"></a>
   <a id="newsLink" href="#" data-t="news"></a>
   <a id="helpLink" href="#" data-t="help"></a>
+  <a id="mailLink" href="#" data-t="contact"></a>
   <span>© 2026 DeskMemory</span>
 </div></footer>
 
@@ -114,6 +115,7 @@ const T = {
     "navPricing": "Pricing",
     "download": "Get the app",
     "help": "Help",
+    "contact": "Contact",
     "policy": "Privacy policy",
     "terms": "Terms",
     "github": "GitHub",
@@ -236,6 +238,7 @@ const T = {
     "navPricing": "价格",
     "download": "获取应用",
     "help": "帮助",
+    "contact": "联系我们",
     "policy": "隐私政策",
     "terms": "使用条款",
     "github": "GitHub",
@@ -358,6 +361,7 @@ const T = {
     "navPricing": "價格",
     "download": "取得應用程式",
     "help": "說明",
+    "contact": "聯絡我們",
     "policy": "隱私權政策",
     "terms": "使用條款",
     "github": "GitHub",
@@ -684,6 +688,7 @@ DM.start(T, (strings, lang) => {
 el('ghLink').href = C.github;
 el('newsLink').href = 'changelog.html';
 el('helpLink').href = C.github + '/issues';
+el('mailLink').href = 'mailto:' + C.support;
 </script>
 </body>
 </html>

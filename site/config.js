@@ -9,6 +9,8 @@ window.DM_CONFIG = {
   // download. Empty: the line says the beta is coming soon. Can be the .exe or the Releases page:
   //   https://github.com/ronzma17/DeskMemory/releases
   beta: "",
+  // 12-14: where people write to us (a Resend inbox)
+  support: "support@mydeskmemory.com",
   github: "https://github.com/ronzma17/DeskMemory",
   version: "0.2.0",
 };

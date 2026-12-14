@@ -77,7 +77,8 @@ PRODUCT_FACTS = f"""Facts about DeskMemory (the only source for questions about 
   Smarter models use more Credits. Cancel any time: Settings > Subscription > Manage subscription.
 - Updates: Settings > What's new > Update now.
 - Links: privacy policy {SITE}/privacy.html · terms {SITE}/terms.html · what's new
-  {SITE}/changelog.html · website {SITE}/ · help: Settings > Help & feedback."""
+  {SITE}/changelog.html · website {SITE}/ · help: Settings > Help & feedback ·
+  email (account, billing, anything else): support@mydeskmemory.com."""
 
 SYSTEM = """You are DeskMemory, the user's second brain. Your main job: answer questions about
 what the user saw on their own computer screen, which files they handled and which web
