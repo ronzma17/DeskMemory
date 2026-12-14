@@ -1,6 +1,28 @@
 """Which app / window is in front right now (Windows only)."""
 from __future__ import annotations
 
+# 12-14: Chrome shows "Incognito" in a private window's title only on its new tab page:
+# once you open a site there, the title is just the site's. A window never changes between
+# private and normal, so once we have seen it as private, its window id (hwnd) is remembered
+# for as long as it is open, and every title it shows gets this tag. privacy.skip_reason and
+# privacy_mask then treat it as a private window, whatever the page.
+PRIVATE_TAG = " [Incognito]"
+_private: dict[tuple[int, int], bool] = {}         # (hwnd, pid) -> seen as private
+
+
+def tag_private(hwnd: int, pid: int, title: str) -> str:
+    from .privacy import PRIVATE_WINDOW_MARKERS
+    key = (int(hwnd or 0), int(pid or 0))
+    low = (title or "").lower()
+    if any(m.lower() in low for m in PRIVATE_WINDOW_MARKERS):
+        if key not in _private:
+            if len(_private) > 500:                # closed windows: forget the oldest
+                for k in list(_private)[:250]:
+                    del _private[k]
+            _private[key] = True
+        return title
+    return title + PRIVATE_TAG if key in _private else title
+
 
 def active_window() -> tuple[str, str]:
     """Return (process_name, window_title). Empty strings if unknown."""
@@ -27,7 +49,7 @@ def active_window() -> tuple[str, str]:
         app = psutil.Process(pid).name()
     except (psutil.Error, ValueError):
         app = ""
-    return app, title
+    return app, tag_private(hwnd, pid, title)
 
 
 def visible_windows() -> list[tuple[str, str, tuple[int, int, int, int], int]]:
@@ -77,7 +99,7 @@ def visible_windows() -> list[tuple[str, str, tuple[int, int, int, int], int]]:
                 names[pid] = psutil.Process(pid).name()
             except (psutil.Error, ValueError):
                 names[pid] = ""
-        found.append((names[pid], win32gui.GetWindowText(hwnd), (l, t, r, b), hwnd))
+        found.append((names[pid], tag_private(hwnd, pid, win32gui.GetWindowText(hwnd)), (l, t, r, b), hwnd))
         return True  # keep going
 
     win32gui.EnumWindows(callback, None)

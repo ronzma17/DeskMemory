@@ -269,3 +269,15 @@ def test_own_window_is_always_blacked_out():
             ("pythonw.exe", "DeskMemory", (800, 0, 1600, 900))]     # our window, right
     m = privacy_mask(wins, Settings(), (0, 0), (1600, 900))
     assert m is not None and m.getpixel((1000, 300)) == 255 and m.getpixel((100, 100)) == 0
+
+
+def test_a_private_window_stays_private_after_opening_a_site():
+    """12-14: Chrome says "Incognito" only on the new tab page; the window id remembers it."""
+    from deskmemory import window
+    window._private.clear()
+    assert window.tag_private(111, 9, "New Incognito Tab - Google Chrome") == "New Incognito Tab - Google Chrome"
+    t = window.tag_private(111, 9, "Some site - Google Chrome")          # same window, a site now
+    assert skip_reason("chrome.exe", t, EMPTY) == "private browser window"
+    assert window.tag_private(222, 9, "Some site - Google Chrome") == "Some site - Google Chrome"   # another window
+    assert window.tag_private(111, 10, "Some site - Google Chrome") == "Some site - Google Chrome"  # id reused by another program
+    window._private.clear()
