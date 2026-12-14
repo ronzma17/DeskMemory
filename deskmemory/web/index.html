@@ -708,18 +708,55 @@
   /* settings */
   .opt { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
   .opt:last-child { border-bottom: 0; }
-  .dmGroup { margin-top: 15px; }
-  .dmTitle { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; }
-  .dmTitle i { display: inline-block; width: 4px; height: 5px; background: currentColor; margin: 5px 12px 0 0; color: var(--accent); }
-  .dmTitle.taskMedium i { box-shadow: 6px -3px, 6px 0; }
-  .dmTitle.taskComplex i { box-shadow: 6px -3px, 6px 0, 12px -6px, 12px -3px, 12px 0; }
-  .dmOptions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-  .dmChoice { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 7px 9px;
-    border: 1px solid var(--line); cursor: pointer; }
-  .dmChoice input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
-  .dmChoice:has(:disabled) { color: var(--muted); cursor: default; }
-  .dmChoice:has(:checked), .dmChoice:has(:enabled):hover { border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  /* Keep the picker responsive to its settings column, including larger fonts. */
+  .dmPicker { container: dmPicker / inline-size; margin-top:16px; }
+  .dmGroup { display:grid; align-items:center; grid-template-columns: minmax(150px, 1fr) minmax(0, 3fr);
+    gap:12px; padding:14px 0; border-top:1px dashed var(--dash); }
+  .dmGroup:first-child { padding-top:0; border:0; }
+  .dmGroup:last-child { padding-bottom:2px; }
+  .dmTitle { display:flex; align-items:center; gap:8px; font-size:14px; font-weight:700; }
+  .dmBars { display:flex; align-items:flex-end; gap:2px; }
+  .dmBars i { width:4px; height:6px; background:var(--line); }
+  .dmBars i:nth-child(2) { height:10px; }
+  .dmBars i:last-child { height:14px; }
+  .taskEasy .dmBars i:first-child { background:#23ae88; }
+  .taskMedium .dmBars i:not(:last-child) { background:#648ff2; }
+  .taskComplex .dmBars i { background:#b479df; }
+  .dmHint { display:block; font-size:12.5px; color:var(--muted); line-height:1.45; margin-top:4px; }
+  .dmOptions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+  .dmChoice { display:flex; align-items:center; gap:9px; padding:11px 12px; min-height:48px; position:relative;
+    border:1px solid var(--dash); border-radius:8px; cursor:pointer; font-size:14px; line-height:1.4;
+    color:var(--ink); background:var(--paper); }
+  .dmChoice input { position:absolute; opacity:0; width:1px; height:1px; }
+  .dmChoice:has(input:focus-visible) { outline:2px solid var(--accent); outline-offset:3px; }
+  .dmChoice:has(:enabled):hover { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 5%,var(--panel)); }
+  .dmChoice:has(:checked) { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent), 2px 2px var(--hard);
+    background:color-mix(in srgb,var(--accent) 9%,var(--panel)); }
+  .dmChoice:has(:disabled) { cursor:default; }
+  .dmChoice:has(:disabled:not(:checked)) { color:var(--muted); background:var(--panel); }
+  .dmName { font-weight:650; overflow-wrap:anywhere; min-width:0; }
+  .dmChoice svg { flex:none; display:block; }
+  .dmChoice .tier { margin:0; font-size:10px; padding:2px 5px; flex:none; }
+  .dmPick { margin-left:auto; color:var(--muted); flex:none; }
+  span.dmPick { display:grid; place-items:center; width:17px; height:17px; border-radius:50%;
+    border:1.5px solid color-mix(in srgb,var(--muted) 68%,var(--line)); }
+  .dmChoice:has(:checked) .dmPick { background:var(--accent); border-color:var(--accent); color:var(--panel); }
+  .dmChoice:has(:checked) .dmPick::after { content:""; width:8px; height:4px; transform:translateY(-1px) rotate(-45deg);
+    border-bottom:2px solid; border-left:2px solid; }
+  .dmAuto { margin-bottom:16px; padding:13px 15px; gap:12px; }
+  .dmAuto .dmName { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:15px; }
+  .dmAuto .dmHint { margin-top:2px; }
+  .dmRec { border-radius:4px; background:#c7f4e2; color:#135944; padding:2px 6px; font-size:11px; }
+  @media (prefers-color-scheme:dark) { .dmRec { background:#1e493e; color:#92e9c7; } }
+  @container dmPicker (max-width:740px) {
+    .dmGroup { grid-template-columns:minmax(0,1fr); gap:8px; }
+    .dmLevel { display:flex; align-items:baseline; flex-wrap:wrap; gap:2px 10px; }
+    .dmHint { margin-top:0; }
+  }
+  @container dmPicker (max-width:555px) {
+    .dmOptions { grid-template-columns:1fr; gap:7px; }
+    .dmChoice { padding:10px; gap:7px; min-height:43px; }
+  }
   .opt input { width: 18px; height: 18px; }
 
   /* viewer */
@@ -2778,7 +2815,7 @@ const I18N = {
     ncH: "Welcome", ncT: "Hi! I'm still getting to know you", ncBody: "Nothing here yet. Use your computer for about 10 minutes and check back.", ncProg: "{0} screens remembered so far · about {1} min to go", ncTip: "Search works now: type any text you just saw on your screen.", ncTry: "Try it",
     bootT: "Start DeskMemory with Windows?", boot1: "Records continuously and builds your memory automatically, for free.", boot2: "Everything is encrypted and stored only on this computer.", boot3: "Doesn't slow start-up: it starts in the background once Windows has finished starting.", bootNote: "You can turn this off anytime in Settings.", keepT: "Keep it starting with Windows?", keepWhy: "If off, nothing is recorded until you open DeskMemory.", keepLight: "Very low resource use; everyday work and games are virtually unaffected.", keepNet: "Recording happens entirely on this computer and needs no internet.", keepOn: "Keep it on", keepOff: "Turn off anyway", bootOn: "Turn it on", bootLater: "Not now", bootBlocked: "Windows didn't allow it. Turn on DeskMemory in Task Manager > Startup apps.",
     todoT: "To-dos", autoTodo: "Find to-dos for me", autoTodoNote: "The AI records commitments you make and checks them off once done.",
-    diaryModel: "AI summaries and to-dos", diaryModelNote: "Daily summaries, weekly reports and to-dos.", saved: "Saved", plan: "Plan", free: "Free", pro: "Pro", trial: "Pro (free trial until {0})",
+    diaryModel: "AI model for summaries and to-dos", diaryModelNote: "Used for daily summaries, weekly reports and to-do checks.", saved: "Saved", plan: "Plan", free: "Free", pro: "Pro", trial: "Pro (free trial until {0})",
     comped: "Pro (complimentary)", usedToday: "{0} / {1} Credits today", usedMonth: "{0} / {1} Credits this month", usedGift: "{0} / {1} welcome Credits used", welPlan: "Welcome gift · Credits never expire", subWelcome: "Your {0} free Credits for Ask and Chat never expire. This is a one-time gift.",
     signInTitle: "Sign in to use Ask", signInBody: "Sign in with Google. Only content relevant to each question is sent, with passwords and card numbers masked first. Your recordings always stay on this computer.",
     cont: "Continue with Google", cancel: "Cancel", account: "Account", aiOff: "Sign in to use Ask.",
@@ -7372,23 +7409,59 @@ const modelLevels = new Map([
   ["gemini-3.5-flash-lite", "taskEasy"],
   ["gemini-3.8-flash", "taskMedium"],
   ["claude-sonnet-5-5", "taskMedium"],
+  ["gemini-4-argon", "taskComplex"],
   ["gemini-4-carbon", "taskComplex"],
   ["claude-opus-5-5", "taskComplex"]
 ]);
 const modelHint = id => modelLevels.has(id) ? t(modelLevels.get(id)) : "";
+// Pixel marks for the automatic setting and the two model families.
+function diaryMark(id) {
+  const svg = (size, art) => `<svg width="${size}" height="${size}" viewBox="0 0 16 16" aria-hidden="true">${art}</svg>`;
+  if (id === "auto") return svg(30, `<path fill="#a975ed" d="M6 1h2v3h1v2h2v1h2v2h-2v1H9v2H8v3H6v-3H5v-2H3V9H1V7h2V6h2V4h1Z"/>
+    <path fill="#f8b948" d="M13 0h1v2h2v1h-2v2h-1V3h-2V2h2Z"/><path fill="#f093bb" d="M13 10h1v2h2v1h-2v2h-1v-2h-2v-1h2Z"/>`);
+  if (id.startsWith("gemini-")) return svg(19, `<path fill="#638cf5" d="M7 1h2v3h1v2h2v1h3v2h-3v1h-2v2H9v3H7v-3H6v-2H4V9H1V7h3V6h2V4h1Z"/>
+    <path fill="#b47ceb" d="M1 7h6v2h2v6H7v-3H6v-2H4V9H1Z"/>`);
+  if (id.startsWith("claude-")) return svg(19, `<path fill="#ed8359" d="M7 1h2v4h1V4h1V3h2v2h-1v1h-1v1h4v2h-4v1h1v1h1v2h-2v-1h-1v-1H9v4H7v-4H6v1H5v1H3v-2h1v-1h1V9H1V7h4V6H4V5H3V3h2v1h1v1h1Z"/>`);
+  return "";
+}
 function diaryChoices(models, chosen, canChoose) {
-  const groups = [];
-  for (const m of models) {
-    const level = modelLevels.get(m.id) || "model";
-    if (groups.at(-1)?.level !== level) groups.push({level, items: []});
-    groups.at(-1).items.push(m);
-  }
-  return groups.map(({level, items}) => `<div class="dmGroup" role="group" aria-label="${t(level)}">
-    <div class="dmTitle ${level}"><i aria-hidden="true"></i>${t(level)}</div>
-    <div class="dmOptions">${items.map(m => `<label class="dmChoice">
-      <input type="radio" name="dm" value="${m.id === "auto" ? "" : esc(m.id)}" ${!canChoose || m.locked ? "disabled" : ""}
-        ${chosen === m ? "checked" : ""}>${esc(modelName(m.id))}${m.needs === "max" ? MAX : ""}</label>`).join("")}</div>
-  </div>`).join("");
+  if (!models.length) return "";
+  const auto = models.find(m => m.id === "auto");
+  const levels = [
+    ["taskEasy", localPrice("Quick recaps", "快速梳理日常记录", "快速梳理日常記錄")],
+    ["taskMedium", localPrice("Summaries and reports", "归纳重点、整理周报", "歸納重點、整理週報")],
+    ["taskComplex", localPrice("In-depth analysis", "综合分析多项记录", "綜合分析多項記錄")],
+    ["other", ""]
+  ];
+  const option = m => {
+    const isAuto = m === auto, selected = chosen === m, disabled = !canChoose || m.locked;
+    const name = isAuto ? localPrice("Auto", "智能选择", "智慧選擇") : modelName(m.id);
+    const mark = disabled && !selected
+      ? `<svg class="dmPick" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>`
+      : '<span class="dmPick" aria-hidden="true"></span>';
+    return `<label class="dmChoice${isAuto ? " dmAuto" : ""}">
+      <input type="radio" name="dm" value="${isAuto ? "" : esc(m.id)}" ${disabled ? "disabled" : ""} ${selected ? "checked" : ""}>
+      ${diaryMark(m.id)}<span><span class="dmName">${esc(name)}${isAuto ? `<span class="dmRec">${localPrice("Recommended", "推荐", "推薦")}</span>` : ""}</span>
+      ${isAuto ? `<span class="dmHint">${localPrice("Choose a model for each task.", "根据整理任务自动匹配模型", "依整理任務自動配對模型")}</span>` : ""}</span>
+      ${m.needs === "max" ? MAX : ""}${mark}</label>`;
+  };
+  // Keep a legacy selection visible, but avoid offering the old Carbon alias twice.
+  const carbon = models.find(m => m.id === "gemini-4-carbon");
+  const manual = models.filter(m => {
+    if (m === auto) return false;
+    if (m.id !== "gemini-4-argon" || !carbon) return true;
+    return chosen === m || !!m.locked !== !!carbon.locked;
+  });
+  const rows = levels.map(([level, hint]) => {
+    const items = manual.filter(m => (modelLevels.get(m.id) || "other") === level);
+    if (!items.length) return "";
+    const title = level === "other" ? localPrice("Other models", "其他模型", "其他模型") : t(level);
+    return `<div class="dmGroup ${level}" role="group" aria-label="${title}">
+      <div class="dmLevel"><div class="dmTitle">${hint ? '<span class="dmBars" aria-hidden="true"><i></i><i></i><i></i></span>' : ""}${title}</div>
+      ${hint ? `<div class="dmHint">${hint}</div>` : ""}</div>
+      <div class="dmOptions">${items.map(option).join("")}</div></div>`;
+  }).join("");
+  return `<div class="dmPicker" role="radiogroup" aria-label="${t("diaryModel")}">${auto ? option(auto) : ""}${rows}</div>`;
 }
 const modelName = id => id === "auto" ? t("auto") : short(id);
 function modelLabel(m) {
