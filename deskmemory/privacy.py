@@ -43,7 +43,7 @@ SETTINGS_VERSION = 2
 
 # ---- built-in rules (not settings) ------------------------------------------------
 LOCK_APPS = {"lockapp.exe", "logonui.exe"}
-PRIVATE_WINDOW_MARKERS = ["InPrivate", "Incognito", "无痕", "隐身"]
+PRIVATE_WINDOW_MARKERS = ["InPrivate", "Incognito", "Private Browsing", "无痕", "隐身", "無痕", "隱身"]
 PASSWORD_MANAGERS = {"1password.exe", "keepass.exe", "keepassxc.exe", "bitwarden.exe",
                      "dashlane.exe", "lastpass.exe"}
 
@@ -77,6 +77,7 @@ class Settings:
     ui_lang: str = "en"                # en | zh-Hans | zh-Hant (page and AI summaries)
     skip_login: bool = False           # "use without an account": don't open on the sign-in window
     theme: str = "system"              # system (follow Windows) | light | dark  (12-08)
+    record_private: bool = False       # 12-14: private browser windows are skipped unless you turn this on
     auto_todos: bool = True            # the AI finds to-dos in your day and ticks them off (12-09)
     font_size: str = "m"               # s | m | l | xl: how big the page's text is (12-09)
     quick_full: bool = False           # open the full app instead of the floating search bar
@@ -169,7 +170,7 @@ def load_settings(data_dir: Path) -> Settings:
             known[k] = data[k]
     if data.get("quick_limit") in (3, 5, 7):
         known["quick_limit"] = int(data["quick_limit"])
-    for k in ("ai_enabled", "skip_login", "auto_todos", "quick_full", "quick_clear"):
+    for k in ("ai_enabled", "skip_login", "auto_todos", "quick_full", "quick_clear", "record_private"):
         if isinstance(data.get(k), bool):
             known[k] = data[k]
     if data.get("capture_every") in CAPTURE_EVERY:
@@ -202,10 +203,11 @@ def skip_reason(app: str, title: str, s: Settings) -> str | None:
         return "no window (locked or switching)"
     if a in LOCK_APPS:
         return "lock screen"
+    # 12-14: private browser windows, in every mode (unless you chose to record them)
+    if (s.safe_mode or not s.record_private) and any(m.lower() in t for m in PRIVATE_WINDOW_MARKERS):
+        return "private browser window"
     # Safe mode only
     if s.safe_mode:
-        if any(m.lower() in t for m in PRIVATE_WINDOW_MARKERS):
-            return "private browser window"
         if a in PASSWORD_MANAGERS:
             return "password manager"
     # Yours (both modes)

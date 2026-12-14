@@ -24,6 +24,7 @@ from datetime import datetime, timedelta
 
 from .redact import redact
 from .selfscreen import own_window
+from .sensitive import is_private
 
 IDLE = 120            # seconds a screen can own at most
 SPAN_GAP = 600        # same activity again within 10 min = one time span
@@ -123,13 +124,18 @@ def facts(store, d: str) -> dict:
     rows = store.conn.execute("SELECT id, ts, app, window_title FROM captures"
                               " WHERE ts >= ? AND ts < ? ORDER BY ts", (a, b)).fetchall()
     acts: dict[tuple, Activity] = {}
-    active = 0.0
+    active = hidden = 0.0
+    hidden_n: set = set()
     for i, (cid, ts, app, title) in enumerate(rows):
         if own_window(app or "", title or ""):
             continue
         nxt = rows[i + 1][1] if i + 1 < len(rows) else ts + 30
         owned = max(5.0, min(IDLE, nxt - ts))
         active += owned
+        if is_private(app, title):          # 12-14: counted, never named (see sensitive.py)
+            hidden += owned
+            hidden_n.add(((app or "").lower(), (title or "").lower()))
+            continue
         name = activity_name(app, title)
         key = ((app or "").lower(), name.lower())
         acts.setdefault(key, Activity(name, app or "")).add(cid, ts, owned)
@@ -148,7 +154,7 @@ def facts(store, d: str) -> dict:
                         "screens": x.screens, "spans": [[round(s), round(e)] for s, e in x.spans],
                         "cover": x.ids[len(x.ids) // 2] if x.ids else None, "ids": x.ids[:12]}
                        for x in top],
-        "other_s": round(sum(x.seconds for x in rest)), "other_n": len(rest),
+        "other_s": round(sum(x.seconds for x in rest) + hidden), "other_n": len(rest) + len(hidden_n),
         "periods": periods(ranked),
     }
 
@@ -159,6 +165,8 @@ def promise_lines(store, d: str, limit: int = 12) -> list[dict]:
     seen, out = set(), []
     for w in PROMISE_WORDS:
         for h in store.search(w, limit=6, since=a, until=b):
+            if is_private(h.app, h.window_title):
+                continue
             line = h.snippet.replace("[", "").replace("]", "").strip()
             if line.lower() in seen:
                 continue
@@ -205,7 +213,11 @@ dates, fixing misread characters: e.g. "Send the packing list to Lily after ship
 "quote" is the original line, as seen (shortened if long).
 "by_when": only if the promise itself names when ("tomorrow", "by Friday 3pm", "下周一前"):
 that date (and time), counted from the day of these facts, {day}. Otherwise "".
-Write in {lang}."""
+Write in {lang}.
+Privacy (very important: people share these): never mention adult or sexual content, dating,
+violence or gore, or anything personal (own health, religion, politics, money troubles, anyone's
+private life), even if it is in the facts. Leave such things out; at most say "personal
+browsing". Never quote or name such a site, video, person or search."""
 
 
 def _parse(text: str) -> dict:
@@ -844,7 +856,7 @@ def evidence_for(store, item: dict, per_item: int = 8) -> list[dict]:
     seen, out = set(), []
     for w in terms(f"{item.get('text', '')} {item.get('who', '')}"):
         for h in store.search(w, limit=5, since=start):
-            if h.id in seen:
+            if h.id in seen or is_private(h.app, h.window_title):
                 continue
             seen.add(h.id)
             out.append({"screen_id": h.id, "time": datetime.fromtimestamp(h.ts).strftime("%m-%d %H:%M"),
@@ -862,7 +874,11 @@ Mark done ONLY with clear evidence (the promised email was sent, the file was de
 awaited reply arrived). When unsure, or with no evidence, done = false.
 Items with "tidy": true were copied straight from the screen (OCR, often broken): also give
 "title", what has to be done as a short, clean to-do (at most ~60 characters), keeping names,
-numbers and dates, fixing misread characters. Write "what" and "title" in {lang}."""
+numbers and dates, fixing misread characters. Write "what" and "title" in {lang}.
+Privacy (very important: people share these): never mention adult or sexual content, dating,
+violence or gore, or anything personal (own health, religion, politics, money troubles, anyone's
+private life), even if it is in the facts. Leave such things out; at most say "personal
+browsing". Never quote or name such a site, video, person or search."""
 
 
 def check_loops(store, provider, lang: str = "English", now: float | None = None) -> dict:
@@ -968,7 +984,12 @@ WEEK_SYSTEM = """You draft a short weekly work report from facts about the user'
 Reply with ONLY a JSON object: {"done": ["...", ...], "next": ["...", ...]}
 done: 3-6 bullets, what was achieved, concrete (names, numbers), most important first.
 next: 1-4 bullets, things clearly still open (promises, waiting for replies); none is fine.
-Use only the facts; never invent. Write in {lang}."""
+Use only the facts; never invent. Work only: leave out anything personal.
+Write in {lang}.
+Privacy (very important: people share these): never mention adult or sexual content, dating,
+violence or gore, or anything personal (own health, religion, politics, money troubles, anyone's
+private life), even if it is in the facts. Leave such things out; at most say "personal
+browsing". Never quote or name such a site, video, person or search."""
 
 
 EDIT_CHARS = 5000

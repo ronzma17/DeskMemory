@@ -462,7 +462,7 @@ class Api:
         except Exception:
             auto = None
         rec = self.recorder.state() if self.recorder else None
-        return {"recorder": rec, "safe_mode": s.safe_mode, "autostart": auto, "can_autostart": sys.platform == "win32" and auto is not None,
+        return {"recorder": rec, "safe_mode": s.safe_mode, "record_private": s.record_private, "autostart": auto, "can_autostart": sys.platform == "win32" and auto is not None,
                 "recovery": (Path(self.data_dir) / "key.recovery").exists(),
                 "backup_folder": s.backup_folder, "cloud": s.cloud_mode == "convenient",
                 "data_dir": str(self.data_dir), "pause_key": dict(hotkey.STATE) if self.recorder else None,
@@ -470,9 +470,12 @@ class Api:
 
     def set_system(self, body: dict) -> dict:
         from .privacy import save_settings
-        if "safe_mode" in body:
+        if "safe_mode" in body or "record_private" in body:
             s = self._settings()
-            s.safe_mode = bool(body["safe_mode"])
+            if "safe_mode" in body:
+                s.safe_mode = bool(body["safe_mode"])
+            if "record_private" in body:
+                s.record_private = bool(body["record_private"])
             save_settings(self.data_dir, s)         # the recorder notices the file change itself
         if "autostart" in body:
             from .tray import set_autostart

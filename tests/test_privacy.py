@@ -19,10 +19,12 @@ def test_defaults_exclude_nothing_of_yours():
     assert skip_reason("chrome.exe", "Chase Online - Google Chrome", EMPTY) is None
 
 
-def test_normal_mode_records_everything_but_the_lock_screen():
+def test_normal_mode_records_everything_but_the_lock_screen_and_private_windows():
     assert skip_reason("LockApp.exe", "", EMPTY) == "lock screen"
     assert skip_reason("", "", EMPTY) == "no window (locked or switching)"
-    assert skip_reason("msedge.exe", "New tab - [InPrivate] - Microsoft Edge", EMPTY) is None
+    # 12-14: private browser windows are skipped in normal mode too, unless you turn it on
+    assert skip_reason("msedge.exe", "New tab - [InPrivate] - Microsoft Edge", EMPTY) == "private browser window"
+    assert skip_reason("msedge.exe", "New tab - [InPrivate] - Microsoft Edge", Settings(record_private=True)) is None
     assert skip_reason("1Password.exe", "1Password", EMPTY) is None
 
 
@@ -214,9 +216,10 @@ def test_second_monitor_offset():
 def test_private_window_in_background_is_blacked_out_too():
     wins = [("chrome.exe", "Inbox", (0, 0, 500, 800)),
             ("msedge.exe", "Bank - [InPrivate] - Microsoft Edge", (500, 0, 1000, 800))]
-    assert privacy_mask(wins, EMPTY, (0, 0), SCREEN) is None          # normal mode
-    m = privacy_mask(wins, Settings(safe_mode=True), (0, 0), SCREEN)  # safe mode
-    assert m.getpixel((800, 400)) == 255
+    assert privacy_mask(wins, Settings(record_private=True), (0, 0), SCREEN) is None   # chose to record them
+    for s in (EMPTY, Settings(safe_mode=True)):                       # 12-14: normal mode too
+        m = privacy_mask(wins, s, (0, 0), SCREEN)
+        assert m.getpixel((800, 400)) == 255 and m.getpixel((100, 400)) == 0
 
 
 def test_apply_mask_really_removes_text():
