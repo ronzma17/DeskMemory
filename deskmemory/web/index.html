@@ -6608,21 +6608,34 @@ async function startBuy(kind) {
   if (kind.startsWith("pack:") && me.ai === false) return packNeedsPlan();
   const plan = kind === "pro" || kind === "max";
   const yearly = plan && annualPlans;
-  const intro = !yearly && kind === "pro" && introAvailable();
+  const checkIntro = !yearly && kind === "pro" && !hasAccountPromo();
   const url = yearly ? billing[yearKey(kind)] : kind === "pro" ? billing.checkout : kind === "max" ? billing.max_checkout : ((billing.credits || [])[+kind.slice(5)] || {}).url;
-  if (!url && !intro) return alertBox(t("buySoon"));
+  if (!url && !checkIntro) return alertBox(t("buySoon"));
   // 12-11: a payment page for a plan is already open: don't let a second click lead to paying twice
   if (!kind.startsWith("pack:") && payWait && !payWait.kind.startsWith("pack:") && Date.now() - payWait.at < 30 * 60e3
       && !(await confirmBox(t("payAgainT"), t("payAgain"), t("payReopen"), { cancel: t("payNo") }))) return;
   $("modal").classList.remove("on");
   if (yearly && !(await confirmBox(cycleText(true), yearNote(kind), t("upgrade")))) return;
-  if (intro) {
+  if (checkIntro) {
     if (openingIntro) return;
     openingIntro = true;
+    const owner = me.user;
+    const unavailable = () => alertBox(localPrice(
+      "We couldn't verify the first-month discount. Checkout stopped. Please try again later.",
+      "暂时无法确认首月优惠，已停止结账。请稍后再试。",
+      "暫時無法確認首月優惠，已停止結帳。請稍後再試。"));
     try {
-      const result = await api("/api/billing/intro", {}).catch(() => null);
-      if (!result?.url) return alertBox(t("tryLater"));
-      openExternal(result.url);
+      // A missing billing flag or stale account must never silently select full price.
+      const fresh = await api("/api/me?fresh=1").catch(() => null);
+      if (!fresh?.signed_in || !owner || fresh.user !== owner || me?.user !== owner ||
+          !["free", "welcome"].includes(fresh.plan) || hasAccountPromo() || annualPlans) return unavailable();
+      if (fresh.intro_eligible === true) {
+        const result = await api("/api/billing/intro", {}).catch(() => null);
+        if (!result?.url || me?.user !== owner || hasAccountPromo() || annualPlans) return unavailable();
+        openExternal(result.url);
+      } else if (fresh.intro_eligible === false && me.intro_eligible === false && url) {
+        openExternal(payUrl(url));
+      } else return unavailable();
     } finally { openingIntro = false; }
   } else openExternal(payUrl(url));
   toast(t("buyOpened"));
@@ -7859,7 +7872,8 @@ const yearNote = plan => localPrice(
   `Billed ${yearTotal(plan)} upfront each year. Renews yearly until canceled.`,
   `每年一次支付 ${yearTotal(plan)}，按年自动续费，可随时取消。`,
   `每年一次支付 ${yearTotal(plan)}，按年自動續訂，可隨時取消。`);
-const introAvailable = () => !!(billing.intro && me?.intro_eligible && !promo && !["pro","max"].includes(me?.plan));
+const hasAccountPromo = () => !!(promo?.code && promo.owner === me?.user);
+const introAvailable = () => me?.intro_eligible === true && !hasAccountPromo() && !["pro","max"].includes(me?.plan);
 const introNote = () => localPrice("First month $8.99, then $16.99/month until canceled.",
   "首月 $8.99，之后每月自动续费 $16.99，可随时取消。","首月 $8.99，之後每月自動續訂 $16.99，可隨時取消。");
 const yearKey = plan => plan === "max" ? "max_year" : "pro_year";

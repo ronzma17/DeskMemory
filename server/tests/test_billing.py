@@ -159,6 +159,12 @@ def test_intro_first_month_only(relay, monkeypatch):
     monkeypatch.setattr(r, "stripe_api", session)
     intro = lambda: c.post("/v1/billing/intro", headers=auth(r))
     assert intro().json()["url"].endswith("/intro")
+    with monkeypatch.context() as bad:
+        bad.setattr(r, "stripe_api", lambda *_: {"amount_total": 1699, "url": "https://example.invalid/full"})
+        rejected = intro()
+        assert rejected.status_code == 503 and "url" not in rejected.json()
+        bad.delenv("RELAY_INTRO_COUPON")
+        assert intro().status_code == 503
     coupon["duration"] = "forever"
     assert intro().status_code == 503
     coupon["duration"] = "once"

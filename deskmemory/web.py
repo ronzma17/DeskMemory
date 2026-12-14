@@ -626,7 +626,7 @@ class Api:
         return {**base, "signed_in": True, "user": info.get("user"), "plan": info.get("plan"),
                 "ai": info.get("ai", bool(allowed)),     # False: free plan, AI features show "Pro"
                 "why": info.get("why"), "plan_until": info.get("plan_until"),
-                "intro_eligible": bool(info.get("intro_eligible")), "billing_cycle": info.get("billing_cycle", "month"),
+                "intro_eligible": info.get("intro_eligible"), "billing_cycle": info.get("billing_cycle", "month"),
                 "points_used": info.get("points_used"), "points_limit": info.get("points_limit"),
                 "resets_at": info.get("resets_at"), "diary_used": info.get("diary_used"),
                 "cancels": bool(info.get("cancels")),
