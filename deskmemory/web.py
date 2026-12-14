@@ -527,11 +527,22 @@ class Api:
         if not (st.ai_enabled and st.ai_provider):
             return False
         if st.ai_provider != "relay":
-            return True
+            from . import ask
+            return ask.load_ai_key(self.data_dir, ask.AI_KEY_FILE) is not None
         m = self.me()
         if m.get("error"):
             return True
         return bool(m.get("signed_in")) and m.get("ai", True) is not False
+
+    def _signin_needed(self) -> bool:
+        """AI is off only because nobody is signed in (or the sign-in has expired)."""
+        st = self._settings()
+        if st.ai_provider != "relay":
+            return False
+        if not st.ai_enabled:
+            return True
+        m = self.me()
+        return not m.get("signed_in") and not m.get("error")
 
     def _no_ai(self, why: str) -> str:
         """Why AI can't answer, for the page: "signin" when nobody is signed in (it shows a sign-in button)."""
@@ -611,6 +622,8 @@ class Api:
             try:
                 info = ask.RelayProvider(s.ai_relay_url, token).me()
             except ask.ProviderError as e:
+                if getattr(e, "code", None) == 401:      # the server no longer accepts this sign-in
+                    return {**base, "signed_in": False, "expired": True}
                 return {**base, "signed_in": False, "error": str(e)}
             self._me = (time.time(), info)
         allowed = info.get("models") or []
@@ -3196,7 +3209,7 @@ class Api:
         if not self._settings().auto_todos:            # "Find to-dos for me" is off
             lp = [o for o in lp if not (o["by"] == "ai" and o["status"] == "open")]
         return {"facts": f, "summary": s, "stale": stale, "days": days, "can_write": can_write,
-                "loops": lp}
+                "signin": not can_write and self._signin_needed(), "loops": lp}
 
     def loops(self) -> dict:
         from . import diary
@@ -3278,7 +3291,7 @@ class Api:
         from .ask import ProviderError
         prov, why = self._diary_provider("todo")
         if not prov:
-            return {"error": why}
+            return {"error": why, **({"signin": True} if self._signin_needed() else {})}
         try:
             r = diary.check_loops(self.store, prov, diary.LANGS.get(self._settings().ui_lang, "English"))
         except (ProviderError, ValueError) as e:
@@ -3286,6 +3299,9 @@ class Api:
                 return {"error": "daily AI organization limit reached", "quota": "diary"}
             if getattr(e, "code", None) == 409:
                 return {"retry_after": getattr(e, "retry_after", 60)}
+            if getattr(e, "code", None) == 401:
+                self._me = None
+                return {"error": str(e), "signin": True}
             return {"error": str(e), **self.loops()}
         return {**r, **self.loops(), **self._diary_result(prov)}
 
@@ -3304,7 +3320,7 @@ class Api:
         from .ask import ProviderError
         prov, why = self._diary_provider("day")
         if not prov:
-            return {"error": why}
+            return {"error": why, **({"signin": True} if self._signin_needed() else {})}
         t0 = time.perf_counter()
         try:
             s = diary.summarize(self.store, prov, d,
@@ -3314,6 +3330,9 @@ class Api:
                 return {"error": "daily AI organization limit reached", "quota": "diary"}
             if getattr(e, "code", None) == 409:
                 return {"retry_after": getattr(e, "retry_after", 60)}
+            if getattr(e, "code", None) == 401:
+                self._me = None
+                return {"error": str(e), "signin": True}
             return {"error": str(e)}
         s["s"] = round(time.perf_counter() - t0, 1)
         s["points"] = getattr(prov, "spent", None)
@@ -3329,6 +3348,7 @@ class Api:
         w["first_day"] = datetime.fromtimestamp(lo).strftime("%Y-%m-%d") if lo else None
         w["last_day"] = datetime.fromtimestamp(hi).strftime("%Y-%m-%d") if hi else None
         w["can_write"] = self._ai_ok()
+        w["signin"] = not w["can_write"] and self._signin_needed()
         this_week = w["monday"] <= datetime.now().strftime("%Y-%m-%d") <= w["days"][-1]["day"]
         # the current week's report goes stale as the week goes on: rewrite every 6 h at most
         w["stale"] = bool(w["report"]) and this_week and not w["report"].get("edited") and \
@@ -3341,7 +3361,7 @@ class Api:
         from .ask import ProviderError
         prov, why = self._diary_provider("week")
         if not prov:
-            return {"error": why}
+            return {"error": why, **({"signin": True} if self._signin_needed() else {})}
         try:
             report = diary.write_week(self.store, prov, d, diary.LANGS.get(self._settings().ui_lang, "English"))
             return {"report": report, **self._diary_result(prov)}
@@ -3350,6 +3370,9 @@ class Api:
                 return {"error": "daily AI organization limit reached", "quota": "diary"}
             if getattr(e, "code", None) == 409:
                 return {"retry_after": getattr(e, "retry_after", 60)}
+            if getattr(e, "code", None) == 401:
+                self._me = None
+                return {"error": str(e), "signin": True}
             if isinstance(e, diary.TooShort):     # 12-14: nothing was sent to the AI
                 return {"error": str(e), "too_short": True, "need_s": diary.WEEK_MIN_S}
             return {"error": str(e)}

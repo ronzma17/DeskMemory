@@ -459,3 +459,46 @@ def test_organization_last_run_and_denials_are_separate_from_chat(data, monkeypa
     for result in (api.week_report("2026-12-01"), api.check_loops()):
         assert result["quota"] == "diary" and result["error"]
     api.store.close()
+
+
+def test_an_expired_sign_in_says_sign_in_instead_of_failing(data, monkeypatch):
+    from datetime import datetime
+    """12-14: with a token the server no longer accepts, Today and the week say "sign in",
+    and writing returns signin instead of a failure."""
+    from deskmemory import ask
+    from deskmemory.privacy import load_settings, save_settings
+    d, _ = data
+    st = load_settings(d)
+    st.ai_provider, st.ai_enabled, st.ai_relay_url = "relay", True, "https://relay.example"
+    save_settings(d, st)
+    ask.save_relay_token(d, "old-token")
+
+    def gone(self, *a, **k):
+        raise ask.ProviderError("Relay 401 (sign in again): bad token", 401)
+    monkeypatch.setattr(ask.RelayProvider, "_post", gone)
+    api = Api(Store(d / "screenmemory.db", threads=True), d)
+    assert api._ai_ok() is False
+    assert api.me()["signed_in"] is False and api.me()["expired"] is True
+    day = datetime.fromtimestamp(T0).strftime("%Y-%m-%d")
+    r = api.today(day)
+    assert r["can_write"] is False and r["signin"] is True
+    assert api.week(day)["signin"] is True
+    assert api.today_summary(day).get("signin") is True
+
+
+def test_an_unreachable_server_is_not_mistaken_for_signed_out(data, monkeypatch):
+    from datetime import datetime
+    from deskmemory import ask
+    from deskmemory.privacy import load_settings, save_settings
+    d, _ = data
+    st = load_settings(d)
+    st.ai_provider, st.ai_enabled, st.ai_relay_url = "relay", True, "https://relay.example"
+    save_settings(d, st)
+    ask.save_relay_token(d, "token")
+
+    def down(self, *a, **k):
+        raise ask.ProviderError("can't reach the DeskMemory server: offline")
+    monkeypatch.setattr(ask.RelayProvider, "_post", down)
+    api = Api(Store(d / "screenmemory.db", threads=True), d)
+    day = datetime.fromtimestamp(T0).strftime("%Y-%m-%d")
+    assert api.today(day)["signin"] is False
