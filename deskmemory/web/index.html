@@ -6641,7 +6641,6 @@ async function startBuy(kind) {
   if (!url && !checkIntro) return alertBox(t("buySoon"));
   if (!kind.startsWith("pack:") && !(await payPageFree())) return;
   $("modal").classList.remove("on");
-  if (yearly && !(await confirmBox(cycleText(true), yearNote(kind), t("upgrade")))) return;
   if (checkIntro) {
     if (openingIntro) return;
     openingIntro = true;
