@@ -17,6 +17,7 @@ const DeskPlans = (() => {
     intro: "First monthly subscription, then $16.99/month",
     monthlyNote: "Billed monthly. Cancel anytime.",
     annualNote: "Billed {0} upfront each year.",
+    annualShort: "Billed yearly. Cancel anytime.",
     gift: "Welcome gift",
     trial: "Get <strong>1,000 free points</strong> to try AI for up to 14 days. No card needed.",
     labels: ["Explore Free", "Explore Pro", "Explore Max"],
@@ -81,6 +82,7 @@ const DeskPlans = (() => {
     intro: "首次月订阅优惠，之后 $16.99/月",
     monthlyNote: "按月订阅，随时可取消续费",
     annualNote: "年付 {0}，每年一次扣款",
+    annualShort: "按年订阅，随时可取消续费",
     gift: "新人礼遇",
     trial: "免费领 <strong>1,000 点</strong>，体验 AI 最长 14 天，无需绑卡。",
     labels: ["看看免费版能做什么", "查看 Pro 权益", "查看 Max 权益"],
@@ -145,6 +147,7 @@ const DeskPlans = (() => {
     intro: "首次月訂閱優惠，之後 $16.99/月",
     monthlyNote: "按月訂閱，隨時可取消續費",
     annualNote: "年付 {0}，每年一次扣款",
+    annualShort: "按年訂閱，隨時可取消續費",
     gift: "新人禮遇",
     trial: "免費領 <strong>1,000 點</strong>，體驗 AI 最長 14 天，無需綁卡。",
     labels: ["看看免費版能做什麼", "檢視 Pro 權益", "檢視 Max 權益"],
@@ -211,9 +214,9 @@ const DeskPlans = (() => {
     const prices = ["$0", year ? "$14.99" : intro ? "$8.99" : app?.pro || "$16.99", year ? "$89" : app?.max || "$100"];
     const notes = [copy.freeNote, intro ? copy.intro : copy.monthlyNote, copy.monthlyNote];
     if (year) {
-      // 12-13: in the app the cards don't show the yearly total (the note under the button says it renews yearly)
-      notes[1] = app ? "" : copy.annualNote.replace("{0}", "$179.88");
-      notes[2] = app ? "" : copy.annualNote.replace("{0}", "$1,068");
+      // 12-13: in the app the cards don't show the yearly total
+      notes[1] = app ? copy.annualShort : copy.annualNote.replace("{0}", "$179.88");
+      notes[2] = app ? copy.annualShort : copy.annualNote.replace("{0}", "$1,068");
     }
     const cards = tiers.map((tier, i) => {
       const current = app?.current === tier;
@@ -226,9 +229,9 @@ const DeskPlans = (() => {
         ${ribbon}<div class="dp-top"><h3 class="dp-name">${names[i]}</h3>${label}${mascot(tier, app?.brain)}</div>
         <p class="dp-tagline">${copy.taglines[i]}</p>
         <div class="pprice"><strong>${prices[i]}</strong>${unit}</div>
-        <p class="dp-note">${notes[i]}</p>
+        ${app ? "" : `<p class="dp-note">${notes[i]}</p>`}
         <ul class="dp-list">${copy.benefits[i].map(text => `<li>${text}</li>`).join("")}</ul>
-        <div class="dp-footer">${app?.actions[tier] || compare}</div>
+        <div class="dp-footer">${app?.actions[tier] || compare}${app ? `<p class="dp-note dp-under">${notes[i]}</p>` : ""}</div>
       </article>`;
     });
     const rows = copy.rows.map(row => `<tr>${row.map(cell => `<td>${cell}</td>`).join("")}</tr>`).join("");

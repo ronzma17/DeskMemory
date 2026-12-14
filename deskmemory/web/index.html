@@ -7913,27 +7913,23 @@ function planCards() {
   const comped = me?.why === "comped";
   const maxPrice = String(billing.max_price || "$100").split("/")[0].trim();
   const waiting = (id) => payWait && payWait.kind === (id === "subMax" ? "max" : "pro");
-  const buy = (id, label, note) => comped ? "" : waiting(id)
+  const buy = (id, label) => comped ? "" : waiting(id)
     ? `<div class="paywait"><span class="pwspin"></span><div><b>${t("payT")}</b><span>${t("paySub")}</span></div></div>
         <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn sm" id="pwCheck">${t("payCheckB")}</button><button class="btn sm" id="${id}">${t("payReopen")}</button><button class="btn sm" id="pwStop">${t("payStop")}</button></div>`
-    : `<button class="dp-action" id="${id}">${label}</button>
-        <div class="arl">${note}</div><div class="arl">${t("agreeNote")} ${legalLinks()}</div>`;
+    : `<button class="dp-action" id="${id}">${label}</button>`;
   const actions = {};
   if (!["pro", "max"].includes(current)) {
-    actions.pro = buy("subGo", t("upgrade"), annualPlans ? yearNote("pro")
-      : introAvailable() ? introNote() : t("arlNote", esc(PRICE())));
+    actions.pro = buy("subGo", t("upgrade"));
   }
   // 12-13: someone already paying moves their own subscription (no second purchase): monthly ->
   // yearly on their own plan, and Pro -> Max (monthly or yearly, as the switch above the cards says)
   const paying = ["pro", "max"].includes(current) && me.why === "paid" && !comped;
   const toYear = paying && annualPlans && me.billing_cycle !== "year";
-  if (toYear) actions[current] = `<button class="dp-action" id="subToYear">${t("toYearly")}</button>
-      <div class="arl">${yearNote(current)}</div><div class="arl">${t("switchNote")}</div>`;
+  if (toYear) actions[current] = `<button class="dp-action" id="subToYear">${t("toYearly")}</button>`;
   if (current !== "max" && !comped) {
-    const note = annualPlans ? yearNote("max") : t("arlMax", esc(maxPrice));
     actions.max = current === "pro"
-      ? `<button class="dp-action" id="subMaxPortal">${t("toMax")}</button><div class="arl">${note}</div><div class="arl">${t("switchNote")}</div>`
-      : buy("subMax", t("upMax"), note);
+      ? `<button class="dp-action" id="subMaxPortal">${t("toMax")}</button>`
+      : buy("subMax", t("upMax"));
   }
   return DeskPlans.html(LANG, annualPlans, {
     current, currentLabel: t("curPlan"), brain: faceBrain("open"), actions,
