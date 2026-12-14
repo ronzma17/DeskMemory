@@ -1541,6 +1541,53 @@ async def promo_check(request: Request, authorization: str | None = Header(None)
     return promo_info(str(body.get("code", "")))
 
 
+def _switch_price(to: str) -> str:
+    """12-13: the Stripe price id of a plan ("pro", "max", "pro_year", "max_year"): from
+    RELAY_<TO>_PRICE_ID if set, else read off that plan's Payment Link (RELAY_STRIPE_LINKS)."""
+    pid = env(f"RELAY_{to.upper()}_PRICE_ID")
+    if pid:
+        return pid
+    for link, product in json.loads(env("RELAY_STRIPE_LINKS") or "{}").items():
+        if product == to:
+            rows = stripe_get(f"payment_links/{urllib.parse.quote(link)}/line_items").get("data") or []
+            price = (rows[0].get("price") or {}) if rows else {}
+            return price.get("id", "") if isinstance(price, dict) else str(price)
+    return ""
+
+
+@app.post("/v1/billing/switch")
+async def billing_switch(request: Request, authorization: str | None = Header(None)):
+    """12-13: a paying user moves their OWN subscription (monthly -> yearly, Pro -> Max) instead
+    of buying a second one: Stripe's portal opens straight on "confirm this change", with the
+    price and what's credited shown there. If Stripe won't do that, the plain portal opens."""
+    user = user_of(authorization)
+    to = str((await _body(request)).get("to", ""))
+    if to not in ("pro", "max", "pro_year", "max_year"):
+        raise HTTPException(400, "pro, max, pro_year or max_year")
+    acct = get_usage().get_account(user) or {}
+    customer, sub = acct.get("stripe_customer"), acct.get("stripe_sub")
+    if not customer or not env("STRIPE_SECRET_KEY"):
+        return {"url": env("RELAY_PORTAL_URL"), "direct": False}
+    form = {"customer": customer}
+    if env("RELAY_PORTAL_RETURN"):
+        form["return_url"] = env("RELAY_PORTAL_RETURN")
+    try:
+        price = _switch_price(to)
+        items = ((stripe_get(f"subscriptions/{urllib.parse.quote(sub)}").get("items") or {}).get("data") or []) if sub else []
+        if price and items:
+            flow = {"flow_data[type]": "subscription_update_confirm",
+                    "flow_data[subscription_update_confirm][subscription]": sub,
+                    "flow_data[subscription_update_confirm][items][0][id]": items[0]["id"],
+                    "flow_data[subscription_update_confirm][items][0][price]": price,
+                    "flow_data[subscription_update_confirm][items][0][quantity]": 1}
+            url = stripe_api("billing_portal/sessions", {**form, **flow}).get("url", "")
+            if url:
+                return {"url": url, "direct": True, "confirm": True}
+    except HTTPException as e:              # e.g. the portal doesn't offer that price: the plain portal
+        print(f"[stripe] switch to {to} for {user}: {e.detail}")
+    return {"url": stripe_api("billing_portal/sessions", form).get("url", ""), "direct": True}
+
+
 @app.post("/v1/billing/portal")
 def billing_portal(authorization: str | None = Header(None)):
     """Manage subscription (12-08): a one-time link straight into THIS user's Stripe customer

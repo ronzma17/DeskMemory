@@ -686,6 +686,35 @@ def test_manage_subscription_opens_the_users_own_portal(relay, monkeypatch):
     assert asked == [("billing_portal/sessions", {"customer": "cus_7"})]
 
 
+def test_switch_to_yearly_opens_the_confirm_page_for_the_users_own_subscription(relay, monkeypatch):
+    """12-13: Pro monthly -> Pro yearly (or -> Max) changes the existing subscription in the
+    portal's confirm step, with the price read off that plan's Payment Link."""
+    r, c, _ = relay
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_1")
+    monkeypatch.setenv("RELAY_STRIPE_LINKS", json.dumps({"plink_m": "pro", "plink_y": "pro_year"}))
+    r.get_usage().set_account("paid@x.com", {"plan": "pro", "until": r.time.time() + 86400,
+                                             "stripe_customer": "cus_7", "stripe_sub": "sub_7"})
+    gets = {"payment_links/plink_y/line_items": {"data": [{"price": {"id": "price_year"}}]},
+            "subscriptions/sub_7": {"items": {"data": [{"id": "si_1"}]}}}
+    monkeypatch.setattr(r, "stripe_get", lambda path, params=None: gets[path])
+    asked = []
+    monkeypatch.setattr(r, "stripe_api", lambda path, form: asked.append(dict(form)) or {"url": "https://billing.stripe.com/session/c"})
+    res = c.post("/v1/billing/switch", json={"to": "pro_year"}, headers=auth(r, "paid@x.com")).json()
+    assert res["url"] == "https://billing.stripe.com/session/c" and res.get("confirm")
+    assert asked[0]["flow_data[type]"] == "subscription_update_confirm"
+    assert asked[0]["flow_data[subscription_update_confirm][items][0][id]"] == "si_1"
+    assert asked[0]["flow_data[subscription_update_confirm][items][0][price]"] == "price_year"
+    assert c.post("/v1/billing/switch", json={"to": "gold"}, headers=auth(r, "paid@x.com")).status_code == 400
+    # Stripe says no (e.g. that price isn't allowed in the portal): the plain portal instead
+    def no(path, form):
+        if "flow_data[type]" in form:
+            raise r.HTTPException(400, "not allowed")
+        return {"url": "https://billing.stripe.com/session/plain"}
+    monkeypatch.setattr(r, "stripe_api", no)
+    res = c.post("/v1/billing/switch", json={"to": "pro_year"}, headers=auth(r, "paid@x.com")).json()
+    assert res == {"url": "https://billing.stripe.com/session/plain", "direct": True}
+
+
 def test_delete_account_cancels_the_subscription_and_forgets_the_user(relay, monkeypatch, tmp_path):
     """12-09: confirm with the email; Stripe subscription cancelled; usage, key, account gone;
     old sign-ins stop working; signing up again gets no second welcome gift."""

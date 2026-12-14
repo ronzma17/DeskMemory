@@ -1504,6 +1504,14 @@ class Api:
                 else {"ok": False, "why": "invalid"}
         return self._relay_post("/v1/promo/check", {"code": code})
 
+    def billing_switch(self, body: dict) -> dict:
+        """12-13: move the current subscription to another plan / to yearly, in Stripe's portal."""
+        to = str(body.get("to", ""))
+        if self._preview():
+            return {"url": "https://example.com/deskmemory-preview-portal", "direct": True}
+        r = self._relay_post("/v1/billing/switch", {"to": to})
+        return r if r.get("url") else self.billing_portal()
+
     def billing_portal(self) -> dict:
         """Manage subscription: a direct link into your own Stripe portal (no second sign-in)."""
         if self._preview():
@@ -3523,6 +3531,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.chat_delete(body))
                 if url.path == "/api/billing/portal":
                     return self._json(api.billing_portal())
+                if url.path == "/api/billing/switch":
+                    return self._json(api.billing_switch(body))
                 if url.path == "/api/update/start":
                     return self._json(api.update_start())
                 if url.path == "/api/update/install":
