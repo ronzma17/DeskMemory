@@ -20,9 +20,11 @@ python -m pytest -q server/tests/test_billing.py
 2. 创建美元月付订阅 Pro 16.99、Max 100，年付订阅 Pro 179.88、Max 1068。年付每年一次扣款，点数按月更新。点数包为一次性商品 5 和 20 美元。各建一个 Payment Link，在订阅管理门户配置可切换的价格。
 3. 参见 [配置样例](../server/env.example.yaml)。把测试链接 URL 填入 RELAY_CHECKOUT_URL、RELAY_MAX_URL、RELAY_PRO_YEAR_URL、RELAY_MAX_YEAR_URL 和 RELAY_CREDIT_LINKS。用 RELAY_STRIPE_LINKS 将六个 plink_ ID 分别对应 pro、max、pro_year、max_year、credits:3000、credits:13000。启用该映射后，漏配链接不会到账。
 4. 另建仅首笔减 8 美元的固定金额 Coupon，限定 Pro 月付。用 RELAY_INTRO_COUPON 填 coupon ID，RELAY_PRO_PRICE_ID 填正常月付 16.99 的 price ID。首月 8.99 只对该账号首次订阅 Pro 月付开放，之后 16.99。已订阅过、年付、Max 及已选手动码的购买不叠加。未配置时首月专用入口不会启用。设好 RELAY_CHECKOUT_SUCCESS 和 RELAY_PORTAL_RETURN。
-5. 将测试通知发往预发布服务的 /v1/stripe/webhook。订阅 checkout.session.completed、checkout.session.async_payment_succeeded、checkout.session.async_payment_failed、invoice.paid、customer.subscription.updated、customer.subscription.deleted。注意部署前已结算的订单没有新的去重记录。先核对历史订单，禁止把历史成功单整批重放到正式环境。
+5. 将测试通知发往预发布服务的 /v1/stripe/webhook。订阅 checkout.session.completed、checkout.session.async_payment_succeeded、checkout.session.async_payment_failed、invoice.paid、customer.subscription.updated、customer.subscription.deleted、charge.refunded、charge.dispute.created、charge.dispute.closed。注意部署前已结算的订单没有新的去重记录。先核对历史订单，禁止把历史成功单整批重放到正式环境。
 
 ## 3. 从优惠码走到到账
+
+续费、延迟付款、争议和多实例测试见 [Beta 账单验收](BETA_BILLING.md)。
 
 先在当前 PowerShell 进程安全加载测试密钥到 STRIPE_SECRET_KEY。占位符替换成沙盒链接 ID。以下命令会在沙盒中创建优惠和修改测试链接。使用新的后缀避免重复创建。
 

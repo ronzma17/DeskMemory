@@ -155,6 +155,10 @@ def test_firestore_usage_counts_and_limits(relay, monkeypatch):
     for expected in ("granted", None):
         assert u.fulfill("cs_a", "a@x.com", 1, lambda a: (3000, "cus_a", "granted")) == expected
     assert u.used("a@x.com", "credits-bought") == 3000
+    for expected in ("adjusted", None):
+        assert u.fulfill("dp_demo", "a@x.com", 2, lambda a, left: (-left, "", "adjusted"),
+                         adjustment="cs_a") == expected
+    assert u.used("a@x.com", "credits-bought") == 0
     u.set_account("a@x.com", {"plan": "pro", "until": 5})
     assert u.get_account("a@x.com")["until"] == 5 and u.get_account("z@x.com") is None
     u.add_tokens("a@x.com", "gemini-3.5-flash-lite", 100, 7)
@@ -574,7 +578,7 @@ def test_stripe_payment_makes_pro_and_cancelling_ends_it(relay, monkeypatch):
     t = auth(r, "pay@x.com")
     assert c.get("/v1/me", headers=t).json()["plan"] == "pro"
     end = r.time.time() + 30 * 86400
-    post({"type": "invoice.paid", "data": {"object": {"customer": "cus_1", "lines": {"data": [{"period": {"end": end}}]}}}})
+    post({"type": "invoice.paid", "data": {"object": {"customer": "cus_1", "subscription": "sub_1", "lines": {"data": [{"period": {"end": end}}]}}}})
     me = c.get("/v1/me", headers=t).json()
     assert me["plan"] == "pro" and abs(me["plan_until"] - (end + 86400)) < 2 and me["cancels"] is False
     post({"type": "customer.subscription.updated", "data": {"object": {"customer": "cus_1", "status": "active",

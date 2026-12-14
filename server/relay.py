@@ -323,6 +323,12 @@ def plan_of(user: str, acct: dict | None, now: float | None = None) -> dict:
         name, why = "pro", "comped"
     elif acct and acct.get("until", 0) > now:
         name, why, until = acct.get("plan", "pro"), acct.get("why", "paid"), acct["until"]
+    # A dispute affects only its invoice. Keep the underlying subscription and
+    # expiry so winning cannot revive a cancelled plan or extend its period.
+    if why == "paid" and any(d["sub"] == acct.get("stripe_sub") and
+                             d["invoice"] == acct.get("paid_invoice") and d["state"] != "won"
+                             for d in acct.get("invoice_disputes", {}).values()):
+        name, why, until = "free", "dispute", None
     if name == "welcome":                 # the 1000 used up early: a free account from then on
         w = plans().get("welcome")
         if not w or get_usage().used(user, period_key("gift")) >= w["points"]:
@@ -427,13 +433,19 @@ class Usage:
 
         self.db.execute("CREATE TABLE IF NOT EXISTS fulfilled (session TEXT PRIMARY KEY, ts REAL)")
 
-    def fulfill(self, session, user, now, apply):
+    def fulfill(self, session, user, now, apply, *, adjustment=""):
         # Acquire the database write lock before reading any balances or subscription.
         with self.lock, self.db:
             if not self.db.execute("INSERT OR IGNORE INTO fulfilled VALUES (?, ?)", (session, now)).rowcount:
                 return None
             acct = self.get_account(user) or {"created": now}
-            points, customer, action = apply(acct)
+            if adjustment:
+                if not self.db.execute("SELECT 1 FROM fulfilled WHERE session=?", (adjustment,)).fetchone():
+                    raise HTTPException(503, "waiting for original pack receipt")
+                left = max(0, self.used(user, "credits-bought") - self.used(user, "credits-used"))
+                points, customer, action = apply(acct, left)
+            else:
+                points, customer, action = apply(acct)
             if points:
                 self.db.execute("INSERT INTO usage VALUES (?, 'credits-bought', ?) ON CONFLICT(user,day) "
                                 "DO UPDATE SET n=n+excluded.n", (user, points))
@@ -571,7 +583,7 @@ class FirestoreUsage:
         self.db = client
         self.col = client.collection("usage")
 
-    def fulfill(self, session, user, now, apply):
+    def fulfill(self, session, user, now, apply, *, adjustment=""):
         from google.cloud import firestore
         receipt = self.db.collection("fulfilled").document(session)
         accounts = self.db.collection("accounts")
@@ -583,9 +595,18 @@ class FirestoreUsage:
             if receipt.get(transaction=tx).exists:
                 return None
             acct = account.get(transaction=tx).to_dict() or {"created": now}
-            points, customer, action = apply(acct)
-            if points:
+            if adjustment:
+                original = self.db.collection("fulfilled").document(adjustment)
+                if not original.get(transaction=tx).exists:
+                    raise HTTPException(503, "waiting for original pack receipt")
                 prev = balance.get(transaction=tx).to_dict() or {}
+                spent = self._ref(user, "credits-used").get(transaction=tx).to_dict() or {}
+                points, customer, action = apply(acct, max(0, prev.get("n", 0) - spent.get("n", 0)))
+            else:
+                points, customer, action = apply(acct)
+            if points:
+                if not adjustment:
+                    prev = balance.get(transaction=tx).to_dict() or {}
                 tx.set(balance, {"user": user, "day": "credits-bought", "n": prev.get("n", 0) + points})
             tx.set(account, acct)
             if customer:
@@ -1271,7 +1292,9 @@ def admin_stats(authorization: str | None = Header(None)):
 # The app opens the Payment Link with ?client_reference_id=<the account, base64url>, so the
 # first payment says WHO paid; after that we know them by their Stripe customer id.
 #   checkout.session.completed      -> Pro now (until the first invoice says the real date)
-#   invoice.paid                    -> Pro until the end of the paid month (+1 day grace)
+#   invoice.paid                    -> paid period end (+1 day grace)
+#   charge.refunded                 -> reduce the unspent pack balance
+#   charge.dispute.created / closed -> hold and settle only the affected purchase
 #   customer.subscription.updated   -> "cancels at the end of the month" on / off, or ended
 #   customer.subscription.deleted   -> Pro ends now
 STRIPE_TOLERANCE = 300        # seconds: an older signed event is refused (replay)
@@ -1665,6 +1688,8 @@ async def stripe_webhook(request: Request):
     u = get_usage()
     customer = obj.get("customer") or ""
     user = (u.get_account("stripe:" + customer) or {}).get("user", "") if customer else ""
+    if kind in ("charge.dispute.created", "charge.dispute.closed"):
+        return _dispute(obj, now, closed=kind.endswith(".closed"))
     if kind in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
         # Unpaid completion is not a receipt. Leave it eligible for delayed success.
         status = obj.get("payment_status")
@@ -1709,7 +1734,8 @@ async def stripe_webhook(request: Request):
             end = _year_end(now) if annual else now + 35 * 86400
             acct.update(plan=what, paid_plan=what, why="paid", until=end, ever_subscribed=True,
                         billing_cycle="year" if annual else "month", paid_at=now,
-                        stripe_customer=customer, stripe_sub=new_sub, cancels=False)
+                        stripe_customer=customer, stripe_sub=new_sub, cancels=False,
+                        paid_invoice=_stripe_id(obj.get("invoice")), invoice_end=0, ended=False)
             if double:                                    # the better one came second: the first is undone
                 acct["dup_refund"] = now
                 return 0, customer, "refund_old:" + old
@@ -1737,15 +1763,17 @@ async def stripe_webhook(request: Request):
     if acct.get("stripe_customer") != customer or (sub and acct.get("stripe_sub") and sub != acct["stripe_sub"]):
         return {"ok": True, "note": "not the current subscription"}
     if kind == "invoice.paid":
-        if not obj.get("subscription") and not _period_end(obj):
-            return {"ok": True, "note": "not a subscription invoice"}
         end = _period_end(obj)
+        if not sub or not end or obj.get("status", "paid") != "paid":
+            return {"ok": True, "note": "not a paid subscription period"}
+        if acct.get("ended") or end < acct.get("invoice_end", 0) or end <= now:
+            return {"ok": True, "note": "stale subscription invoice"}
         cents = _price_cents(obj)
-        _set_pro(user, plan=_plan_cents().get(cents), until=(end or (_year_end(now) if cents in YEAR_CENTS else now + 31 * 86400)) + GRACE,
-                 **_terms(cents))
+        _set_pro(user, plan=_plan_cents().get(cents), until=end + GRACE, invoice_end=end,
+                 paid_invoice=obj.get("id") or acct.get("paid_invoice", ""), **_terms(cents))
     elif kind == "customer.subscription.updated":
         status, end = obj.get("status"), _period_end(obj)
-        if status == "active":     # also Pro <-> Max switches in the portal
+        if status == "active" and not acct.get("ended") and (not end or end >= acct.get("invoice_end", 0)):     # also Pro <-> Max switches in the portal
             cents = _price_cents(obj)
             nxt = acct.get("next_plan") or {}
             if nxt and (_plan_cents().get(cents) == nxt.get("plan") or not obj.get("schedule")):
@@ -1757,7 +1785,7 @@ async def stripe_webhook(request: Request):
         elif status in ("canceled", "unpaid", "incomplete_expired"):
             _set_pro(user, until=now, cancels=False)
     elif kind == "customer.subscription.deleted":
-        _set_pro(user, until=now, cancels=False)
+        _set_pro(user, until=now, cancels=False, ended=True)
     return {"ok": True}
 
 
@@ -1778,19 +1806,116 @@ def _pack_refunded(charge: dict, now: float) -> dict:
     user = (_ref_user(session.get("client_reference_id")) or (session.get("customer_details") or {}).get("email", "")).strip().lower()
     if not user:
         return {"ok": True, "note": "no account on this checkout"}
-    target = int(what.split(":")[1]) * min(back, paid) // paid      # points this much refund takes back
-    left = credits_left(user, now)
-    key = charge.get("id", pi)
+    return _adjust_pack(user, session["id"], int(what.split(":")[1]), charge, now)
+
+
+def _stripe_id(value):
+    return value.get("id", "") if isinstance(value, dict) else value or ""
+
+
+def _adjust_pack(user, original, points, charge, now, dispute=None, state=""):
+    """One transactional adjustment per refund total / dispute phase.
+
+    Refunds absorb an existing hold first. Release only the points actually
+    withheld, never a spent balance. A later top-up must not inherit a debt.
+    """
+    key = charge.get("id") or _stripe_id(charge.get("payment_intent"))
+    paid = int(charge["amount"])
+    refunded = points * min(paid, int(charge.get("amount_refunded") or 0)) // paid
+    receipt = (f"dispute:{dispute['id']}:{state}" if dispute else
+               f"refund:{key}:{int(charge['amount_refunded'])}")
+
+    def apply(acct, left):
+        refunds = acct.setdefault("pack_refunds", {})
+        old = refunds.get(key, 0)
+        record = acct.setdefault("pack_adjustments", {}).setdefault(key, {"taken": old, "refund": old, "cases": {}})
+        cases = record["cases"]
+        def target():
+            held = sum(d["points"] for d in cases.values() if d["state"] != "won")
+            return min(points, record["refund"] + held)
+        before = target()
+        if dispute:
+            last = cases.get(dispute["id"], {})
+            if last.get("state") in ("won", "lost"):
+                return 0, "", "already settled"
+            cases[dispute["id"]] = {"state": state, "points": points * min(paid, dispute["amount"]) // paid}
+        record["refund"] = max(record["refund"], refunded)
+        # Debit only newly disputed/refunded amounts. Never collect a prior shortfall.
+        after = target()
+        delta = min(left, after - before) if after >= before else min(0, after - record["taken"])
+        record["taken"] += delta
+        refunds[key] = min(record["taken"], record["refund"])
+        return -delta, "", "adjusted"
+
+    if get_usage().fulfill(receipt, user, now, apply, adjustment=original) is None:
+        return {"ok": True, "note": "already processed"}
+    return {"ok": True, "note": "dispute " + state if dispute else "points taken back"}
+
+
+def _dispute(obj, now, closed):
+    """Resolve the signed Stripe event back to a specific charge, never by email alone."""
+    status = obj.get("status", "")
+    if status.startswith("warning_") or status == "prevented":
+        return {"ok": True, "note": "inquiry only"}
+    if closed and status not in ("won", "lost"):
+        return {"ok": True, "note": "unrecognized outcome"}
+    state = status if closed else "open"
+    charge_id = _stripe_id(obj.get("charge"))
+    if not charge_id or not obj.get("id") or not obj.get("amount"):
+        raise HTTPException(400, "incomplete dispute")
+    charge = stripe_get("charges/" + urllib.parse.quote(charge_id, safe=""))
+    pi = _stripe_id(charge.get("payment_intent"))
+    if not pi or not charge.get("amount") or charge.get("currency") != obj.get("currency"):
+        return {"ok": True, "note": "unmatched charge"}
+    inv_id = _stripe_id(charge.get("invoice"))
+    if not inv_id:
+        rows = stripe_get("checkout/sessions", {"payment_intent": pi}).get("data") or []
+        session = rows[0] if rows else {}
+        product = _bought(session) if session.get("mode") == "payment" else ""
+        if product.startswith("credits:"):
+            user = (_ref_user(session.get("client_reference_id")) or
+                    (session.get("customer_details") or {}).get("email", "")).strip().lower()
+            if not user or session.get("payment_status") != "paid":
+                return {"ok": True, "note": "unmatched pack"}
+            return _adjust_pack(user, session["id"], int(product.split(":")[1]), charge, now, obj, state)
+        # Newer Stripe versions associate charges with invoices through InvoicePayment.
+        rows = stripe_get("invoice_payments", {"payment[type]": "payment_intent",
+                          "payment[payment_intent]": pi, "status": "paid"}).get("data") or []
+        inv_id = _stripe_id(rows[0].get("invoice")) if len(rows) == 1 else ""
+    if not inv_id:
+        return {"ok": True, "note": "unmatched invoice"}
+    invoice = stripe_get("invoices/" + urllib.parse.quote(inv_id, safe=""))
+    sub = _stripe_id(invoice.get("subscription") or
+                     ((invoice.get("parent") or {}).get("subscription_details") or {}).get("subscription"))
+    customer = _stripe_id(invoice.get("customer"))
+    u = get_usage()
+    user = (u.get_account("stripe:" + customer) or {}).get("user") if customer else None
+    if not sub or customer != _stripe_id(charge.get("customer")):
+        return {"ok": True, "note": "unmatched subscription"}
+    if not user:
+        # A dispute can arrive before checkout.session.completed binds this customer.
+        raise HTTPException(503, "waiting for subscription receipt")
+    acct = u.get_account(user) or {}
+    if sub != acct.get("stripe_sub") or customer != acct.get("stripe_customer"):
+        return {"ok": True, "note": "not the current subscription"}
+    if acct.get("paid_invoice") != inv_id:
+        latest = stripe_get("subscriptions/" + urllib.parse.quote(sub, safe=""))
+        if _stripe_id(latest.get("latest_invoice")) != inv_id:
+            return {"ok": True, "note": "not the current invoice"}
+        if acct.get("paid_invoice"):
+            raise HTTPException(503, "waiting for subscription renewal")
 
     def apply(acct):
-        done = acct.setdefault("pack_refunds", {})
-        take = min(max(0, target - int(done.get(key, 0))), left)
-        done[key] = int(done.get(key, 0)) + take
-        return -take, "", "granted"
+        if acct.get("stripe_sub") != sub or (acct.get("paid_invoice") or inv_id) != inv_id:
+            return 0, "", "not the current invoice"
+        acct["paid_invoice"] = inv_id
+        cases = acct.setdefault("invoice_disputes", {})
+        if cases.get(obj["id"], {}).get("state") not in ("won", "lost"):
+            cases[obj["id"]] = {"state": state, "invoice": inv_id, "sub": sub}
+        return 0, "", "dispute " + state
 
-    if get_usage().fulfill(f"refund:{key}:{back}", user, now, apply) is None:
-        return {"ok": True, "note": "already processed"}
-    return {"ok": True, "note": "points taken back"}
+    result = u.fulfill(f"dispute:{obj['id']}:{state}", user, now, apply)
+    return {"ok": True, "note": result or "already processed"}
 
 
 @app.post("/v1/account/delete")

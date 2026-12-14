@@ -1,0 +1,83 @@
+# DeskMemory Beta · 第 3 步补测
+
+只操作 Google 个人账号 `ronzma17@gmail.com` 的 `deskmemory-beta`，以及 Stripe 的 **DeskMemory Beta** 沙盒。不要操作正式 relay。脚本固定访问 Beta，使用 `qa-随机值@example.invalid`，不需要新的 Google 测试用户。所有密钥由 Ron 在本机输入，勿粘进聊天、命令行、录屏或日志。
+
+## 1 · 本地回归
+
+在仓库根目录、原测试环境运行。脚本本身只使用 Python 3.10+ 标准库。测试还需要原有项目依赖、pytest、FastAPI、httpx。
+
+```powershell
+python -m pytest -q server/tests
+python -m pytest -q server/tests/test_beta_billing.py
+```
+
+第二条涵盖签名脚本、本地并发、UTC 跨月、延迟付款、发票重放、争议和退款。Stripe 查询使用模拟响应，不会发出真实扣款请求。
+
+## 2 · 部署 Beta
+
+在 [Cloud Run](https://console.cloud.google.com/run?project=deskmemory-beta) 核实服务名、区域、个人账号与测试数据库。确认 USAGE_BACKEND 为 firestore，计费密钥只指向沙盒。保持现有变量和密钥不变。只从包含 Dockerfile 和 relay.py 的 **server 目录** 部署。
+
+```powershell
+Set-Location E:\Others\DeskMemoryProject\deskmemory\server
+gcloud run deploy screenmemory-relay-beta --source . --region us-west1 --project deskmemory-beta --account ronzma17@gmail.com
+```
+
+核对新 revision 已就绪且获取全部 Beta 流量。在 Cloud Run 的日志中排除导入错误和 503。若只是跑合成的续费、延迟付款和去重测试，原本已有相应处理程序。争议处理和新发票检查要部署本次代码才能验证。
+
+## 3 · Stripe 事件清单
+
+到 [Stripe](https://dashboard.stripe.com/) 选 **DeskMemory Beta → Workbench → Webhooks**。检查目标为 `screenmemory-relay-beta-379240582992.us-west1.run.app/v1/stripe/webhook`，保留现有 7 项，新增最后两项。手工脚本直接请求 relay，不会出现在 Stripe 的事件列表中。
+
+- checkout.session.completed
+- checkout.session.async_payment_succeeded
+- checkout.session.async_payment_failed
+- invoice.paid
+- customer.subscription.updated
+- customer.subscription.deleted
+- charge.refunded
+- charge.dispute.created
+- charge.dispute.closed
+
+正式环境上线前要补两项 async、charge.refunded 和两项 dispute，最终核对九项。迁移到个人账号和批准正式收费前不操作 Live。年付不开放优惠码，门户换套餐不输入优惠码。
+
+## 4 · 签名测试与跨实例去重
+
+Google Cloud CLI 需已登录个人账号，能读取 Beta Firestore 和 Cloud Logging。使用普通 PowerShell 窗口，关闭终端转录，在 server 目录运行。
+
+```powershell
+python .\tools\beta_billing.py
+```
+
+看到隐藏输入提示后，只在本机输入该 Beta webhook 的签名密钥。脚本不接收命令行密钥，使用 gcloud 个人账号短期访问令牌读取测试记录，不打印令牌。没有 Stripe API 调用，不会在 Stripe 生成真实订单。每次运行都会在 Beta Firestore 留下隔离的合成账号、客户映射、用量和去重凭据。不要在正式数据库运行。
+
+| 输出 | 通过标准 |
+| --- | --- |
+| Unpaid / failed / delayed subscription | 未付或失败时没有发放记录。另一笔订单延迟成功后有 Pro |
+| Renewal + replay | 到期日等于模拟账期结束后 24 小时。重复通知没有额外延长 |
+| 12 concurrent deliveries | 失败点数包没有入账。另一笔 12 次并发中仅一次成功，其余 11 次已处理。余额 3000 且存在对应凭据 |
+| Distinct Cloud Run instances | 同一个 dmqa 标识的成功投递至少落在两个不同的 labels.instanceId |
+
+退出码 0 表示上述检查全部通过。2 表示去重结果正确，但日志未能证明两个实例。其他非零值需要排查。出现 400 时核对签名密钥和本机时间。403 先检查请求目标、个人账号及读取权限。不要关闭鉴权。
+
+在 [Logs Explorer](https://console.cloud.google.com/logs/query?project=deskmemory-beta) 粘贴脚本输出的过滤条件，选择最近 30 分钟。展开 HTTP 200 请求，比较 labels.instanceId。只看到一个时，先等日志入库。仍只有一个时记录 Beta 的原始设置，仅在 Beta 将每实例并发设为 1、允许至少两个实例，必要时临时预热 2 个，重新运行。验证后恢复原设置以免持续产生费用。没有两个不同的实例 ID 就不签字。若命中多个 revision，也记录 revision 名称。
+
+此测试证明同一订单的多实例投递结果，不能证明所有请求精确同时进入事务。需要单独验证重启后的情况时，在 Stripe 沙盒同一笔真实点数包详情重发原事件，核对原余额不变。不要整批重放历史订单。
+
+## 5 · 争议实测
+
+1. 进入 Beta，记录测试账号的套餐、订阅、原到期日、加购余额和月度已用点数。不要使用有其他测试依赖的订阅。
+2. 已付费的账号购买一个 5 美元点数包，Stripe 沙盒测试卡用 4061 2199 4639 3810，未来日期，任意有效格式的 CVC。在 Workbench 核对成功事件及随后的 charge.dispute.created。先入账 3000，再冻结相应未用余额。月度额度不变。模拟事件过快时可能需要等重投。
+3. 在 Stripe 沙盒争议详情提交测试证据 winning_evidence。核对 charge.dispute.closed 和实际余额，只有先前冻结的部分应返还，再重发不能再加。另建一单使用 losing_evidence，败诉不返还也不二次扣除。
+4. 在无有效订阅的测试账号重复月付测试，记录最新发票。当前发票争议时，/v1/me 返回 free 和 dispute；胜诉恢复原套餐剩余期限，已取消或过期的不恢复。败诉不恢复该发票对应的权限。下一期正常付款可以重新生效。旧账单不得冻结新账期。未确认结果前不要因看到 Free 就重新购买。
+5. 在 [Firestore](https://console.cloud.google.com/firestore/databases?project=deskmemory-beta) 核对 accounts 中的 invoice_disputes 或 pack_adjustments，以及 fulfilled 中的处理凭据。按同一个争议 ID 比较，不要只看 HTTP 200。未知关联、未到账、重复或 503 要核对响应。原订单尚未入账时，检查原事件成功后再重投争议事件。
+
+该策略只调整 DeskMemory 权益，不会自动退钱、撤销银行争议或取消 Stripe 自动续费。普通查询类 warning 不冻结。订阅争议即使是部分金额也暂停整个受影响账期的会员权限。点数包按争议金额比例计算，最多冻结当时加购余额。余额是合并计算的，不追踪每一笔点数的消耗来源。
+
+## 6 · 点数周期
+
+- Pro 每月 9000 点，Max 每月 60000 点。月付、年付都按 UTC 自然月计算，未使用额度不结转。
+- relay.py 的 period_key 计算月份，_status 读取当月用量，next_reset 返回下个 UTC 月初。没有月初定时任务。invoice.paid 延长订阅，不重置同一自然月内的已用点数。
+- 加购点数永久有效，使用当月套餐额度后才消耗。已退款或争议扣回的部分不计入可用余额。
+- 本地测试以 12 月 31 日 23:59:59 UTC、1 月 1 日 00:00:00 UTC 及 2 月 1 日核对 /v1/me。Stripe Test Clock 不会改变运行 relay 的系统时间。
+
+参考 [Stripe 测试卡和争议](https://docs.stripe.com/testing#disputes) · [Stripe 事件](https://docs.stripe.com/api/events/types) · [Cloud Run 日志字段](https://cloud.google.com/run/docs/logging)
