@@ -86,6 +86,7 @@
     <div id="store"></div>
     <p class="req" data-t="req"></p>
     <p class="alt" id="alt"></p>
+    <p class="alt beta" id="beta"></p>
   </div>
   <div class="secret"><img class="px" src="img/brain-paused.png" alt=""><p><span style="font-weight:600" data-t="petH"></span> <span data-t="pet"></span></p></div>
 </section>
@@ -154,8 +155,12 @@ const T = {
     "endT": "Give your PC a memory.",
     "endP": "Sign in to get 1,000 free Credits that never expire and 30 days of AI summaries and to-do updates. No card needed.",
     "req": "Windows 10 (1809 or newer) or Windows 11, 64-bit.",
-    "storeSoon": "Coming soon to the Microsoft Store",
-    "storeAlt": "Get it from Microsoft",
+    "dlSoon": "Windows download coming soon",
+    "dlGo": "Download for Windows",
+    "macSoon": "Mac version coming soon",
+    "betaGo": "Helping us test? {link}",
+    "betaLink": "Get the beta",
+    "betaSoon": "Beta for testers: coming soon",
     "altText": "Want to run it from source? See the {gh} setup guide (Python 3.10+).",
     "petH": "A little secret:",
     "pet": "the brain lives in the corner of the app. Try dragging it.",
@@ -180,7 +185,7 @@ const T = {
     "original": "View source",
     "found": "Here it is. You saw this on {app}, {when}.",
     "availability": "Windows version",
-    "prelaunch": "Store coming soon",
+    "prelaunch": "Download coming soon",
     "examples": [
       {
         "word": "Outline",
@@ -272,8 +277,12 @@ const T = {
     "endT": "让电脑帮你记住。",
     "endP": "新用户登录即送 1,000 点，免费领取，永久有效，另享 30 天 AI 整理体验，无需绑卡。",
     "req": "需要 Windows 10（1809 或更新）或 Windows 11，64 位。",
-    "storeSoon": "即将登陆 Microsoft Store",
-    "storeAlt": "从 Microsoft 获取",
+    "dlSoon": "Windows 版即将开放下载",
+    "dlGo": "下载 Windows 版",
+    "macSoon": "Mac 版即将开放下载",
+    "betaGo": "参与测试？{link}",
+    "betaLink": "下载 Beta 版",
+    "betaSoon": "Beta 测试版即将开放",
     "altText": "想先从源码运行？查看 {gh} 安装说明，需要 Python 3.10 或更高版本。",
     "petH": "一个小秘密：",
     "pet": "小脑子住在软件的角落里，试试拖动它。",
@@ -298,7 +307,7 @@ const T = {
     "original": "看原文",
     "found": "找到了。{when}，你在 {app} 上看到过。",
     "availability": "Windows 版",
-    "prelaunch": "商店版即将上线",
+    "prelaunch": "即将开放下载",
     "examples": [
       {
         "word": "复习大纲",
@@ -390,8 +399,12 @@ const T = {
     "endT": "讓電腦幫你記住。",
     "endP": "新用戶登入即送 1,000 點，免費領取，永久有效，另享 30 天 AI 整理體驗，無需綁卡。",
     "req": "需要 Windows 10（1809 或更新）或 Windows 11，64 位元。",
-    "storeSoon": "即將登上 Microsoft Store",
-    "storeAlt": "從 Microsoft 取得",
+    "dlSoon": "Windows 版即將開放下載",
+    "dlGo": "下載 Windows 版",
+    "macSoon": "Mac 版即將開放下載",
+    "betaGo": "參與測試？{link}",
+    "betaLink": "下載 Beta 版",
+    "betaSoon": "Beta 測試版即將開放",
     "altText": "想先從原始碼執行？查看 {gh} 安裝說明，需要 Python 3.10 或更新版本。",
     "petH": "一個小秘密：",
     "pet": "小腦袋住在軟體的角落裡，試試拖動它。",
@@ -416,7 +429,7 @@ const T = {
     "original": "看原文",
     "found": "找到了。{when}，你在 {app} 上看到過。",
     "availability": "Windows 版",
-    "prelaunch": "商店版即將推出",
+    "prelaunch": "即將開放下載",
     "examples": [
       {
         "word": "複習大綱",
@@ -462,7 +475,6 @@ const T = {
   }
 };
 const C = window.DM_CONFIG, esc = DM.esc;
-const BADGE = { en: 'en-us', zhs: 'zh-cn', zht: 'zh-tw' };
 const el = id => document.getElementById(id);
 const field = el('demoInput');
 let t, active = 1, asking = true;
@@ -646,7 +658,7 @@ function renderPricing(lang) {
 DM.start(T, (strings, lang) => {
   t = strings;
   if (el('tryIt').dataset.again) requestAnimationFrame(() => { el('tryIt').querySelector('span').textContent = t.tryAgain; el('tryIn').querySelector('span').textContent = t.tryInAgain; });
-  if (!C.storeId) {
+  if (!C.download) {
     document.querySelector('[data-t="download"]').textContent = t.availability;
     document.querySelector('[data-t="cta"]').textContent = t.prelaunch;
   }
@@ -658,10 +670,15 @@ DM.start(T, (strings, lang) => {
   el('steps').innerHTML = t.steps.map(s =>
     `<div class="step"><p class="n">${s.n}</p><h3>${esc(s.h)}</h3><p>${esc(s.p)}</p></div>`).join('');
   renderPricing(lang);
-  el('store').innerHTML = C.storeId
-    ? `<a class="store" href="https://apps.microsoft.com/detail/${encodeURIComponent(C.storeId)}?mode=direct" rel="noopener">
-         <img src="https://get.microsoft.com/images/${BADGE[lang]}%20dark.svg" alt="${esc(t.storeAlt)}"></a>`
-    : `<span class="store soon"><img class="px" src="img/brain.png" alt="" style="width:28px;height:28px">${esc(t.storeSoon)}</span>`;
+  // 12-14: straight download from this site; the Microsoft Store comes later
+  const soon = (text) => `<span class="store soon"><img class="px" src="img/brain.png" alt="" style="width:28px;height:28px">${esc(text)}</span>`;
+  el('store').innerHTML = (C.download
+    ? `<a class="btn-dark dlgo" href="${esc(C.download)}" rel="noopener">${esc(t.dlGo)}</a>`
+    : soon(t.dlSoon)) + soon(t.macSoon);
+  // 12-14: the beta, small and out of the way, for the people helping us test
+  el('beta').innerHTML = C.beta
+    ? esc(t.betaGo).replace('{link}', `<a href="${esc(C.beta)}" rel="noopener">${esc(t.betaLink)}</a>`)
+    : esc(t.betaSoon);
   el('alt').innerHTML = esc(t.altText).replace('{gh}', `<a href="${esc(C.github)}#quick-start" rel="noopener">GitHub</a>`);
 });
 el('ghLink').href = C.github;

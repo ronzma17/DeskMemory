@@ -290,3 +290,7 @@ footer .wrap > span:first-child { font-family: 'Pixelify Sans', sans-serif; font
              border-radius: 999px; color: var(--ink); text-decoration: none; font-weight: 600; font-size: 14px; background: #fff;
              box-shadow: 3px 3px 0 var(--ink); transition: transform .08s, box-shadow .08s; }
 .doc .back:hover { color: var(--rose); } .doc .back:active { transform: translate(3px, 3px); box-shadow: none; }
+.dlgo { display: inline-block; font-size: 16px; padding: 14px 22px; }
+#store { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+#store .store.soon + .store.soon, #store .dlgo + .store.soon { font-size: 14px; padding: 10px 16px; }
+.alt.beta { margin-top: 2px; font-size: 13px; opacity: .8; }
