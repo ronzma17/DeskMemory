@@ -1925,8 +1925,8 @@ async def stripe_webhook(request: Request):
 
 def _pack_refunded(charge: dict, now: float) -> dict:
     """12-13: a point pack refunded in Stripe takes its points back (a partial refund, its share),
-    but never more than are left: points already used stay used. Subscription refunds don't
-    change the plan here; cancelling the subscription in Stripe does that."""
+    but never more than are left: points already used stay used. 12-14: a subscription's
+    payment refunded in full ends the plan (see _sub_refunded)."""
     pi = charge.get("payment_intent") or ""
     pi = pi if isinstance(pi, str) else pi.get("id", "")
     paid, back = int(charge.get("amount") or 0), int(charge.get("amount_refunded") or 0)
@@ -1936,11 +1936,45 @@ def _pack_refunded(charge: dict, now: float) -> dict:
     session = rows[0] if rows else {}
     what = _bought(session) if session.get("mode") == "payment" else ""
     if not what.startswith("credits:"):
-        return {"ok": True, "note": "not a point pack"}
+        return _sub_refunded(charge, pi, now)
     user = (_ref_user(session.get("client_reference_id")) or (session.get("customer_details") or {}).get("email", "")).strip().lower()
     if not user:
         return {"ok": True, "note": "no account on this checkout"}
     return _adjust_pack(user, session["id"], int(what.split(":")[1]), charge, now)
+
+
+def _sub_refunded(charge: dict, pi: str, now: float) -> dict:
+    """12-14: the payment for the CURRENT period of someone's subscription refunded in full:
+    the plan ends now and the subscription is cancelled at Stripe (nothing charged again), so a
+    refund never comes with a free month. A partial refund, or one for an earlier period, changes
+    nothing. Same lookups as a dispute: charge -> invoice -> subscription -> account."""
+    paid, back = int(charge.get("amount") or 0), int(charge.get("amount_refunded") or 0)
+    if back < paid:
+        return {"ok": True, "note": "partial refund: plan kept"}
+    inv_id = _stripe_id(charge.get("invoice"))
+    if not inv_id:
+        rows = stripe_get("invoice_payments", {"payment[type]": "payment_intent",
+                          "payment[payment_intent]": pi, "status": "paid"}).get("data") or []
+        inv_id = _stripe_id(rows[0].get("invoice")) if len(rows) == 1 else ""
+    if not inv_id:
+        return {"ok": True, "note": "not a point pack or a subscription payment"}
+    invoice = stripe_get("invoices/" + urllib.parse.quote(inv_id, safe=""))
+    sub = _stripe_id(invoice.get("subscription") or
+                     ((invoice.get("parent") or {}).get("subscription_details") or {}).get("subscription"))
+    customer = _stripe_id(invoice.get("customer"))
+    u = get_usage()
+    user = (u.get_account("stripe:" + customer) or {}).get("user") if customer else None
+    acct = (u.get_account(user) or {}) if user else {}
+    if not sub or not user or sub != acct.get("stripe_sub"):
+        return {"ok": True, "note": "not the current subscription"}
+    current = acct.get("paid_invoice") or _stripe_id(
+        stripe_get("subscriptions/" + urllib.parse.quote(sub, safe="")).get("latest_invoice"))
+    if inv_id != current:
+        return {"ok": True, "note": "an earlier period refunded: plan kept"}
+    _cancel_quietly(sub)                     # already cancelled at Stripe: fine
+    _set_pro(user, until=now, cancels=False, ended=True)
+    print(f"[stripe] {user}: subscription payment refunded in full, plan ended", flush=True)
+    return {"ok": True, "note": "subscription refunded: plan ended"}
 
 
 def _stripe_id(value):

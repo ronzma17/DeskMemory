@@ -722,10 +722,10 @@ def test_refunding_a_point_pack_takes_its_points_back(relay, monkeypatch):
     r.get_usage().charge("pts@x.com", 1000, "credits-used")             # 500 left
     post(refund(500))                                                   # the rest refunded
     assert c.get("/v1/me", headers=t).json()["credits"] == 0
-    # a subscription's charge: not a pack, nothing changes
+    # a charge that is neither a pack nor a subscription payment: nothing changes
     monkeypatch.setattr(r, "stripe_get", lambda path, params=None: {"data": [{"mode": "subscription"}]})
     assert post({"type": "charge.refunded", "data": {"object": {"id": "ch_s", "payment_intent": "pi_s",
-                 "amount": 1699, "amount_refunded": 1699}}})["note"] == "not a point pack"
+                 "amount": 1699, "amount_refunded": 1699}}})["note"] == "not a point pack or a subscription payment"
 
 
 def test_upgrade_in_the_portal_stays_max_after_the_prorated_invoice(relay, monkeypatch):
@@ -1413,3 +1413,39 @@ def test_ids_stripe_no_longer_knows_are_forgotten_instead_of_the_email_sign_in_p
     # a plain Stripe error (not "no such ...") still keeps everything
     other = urllib.error.HTTPError("https://api.stripe.com/v1/x", 400, "Bad", {}, io.BytesIO(b'{"error": {"code": "parameter_invalid"}}'))
     assert not isinstance(r._stripe_error(other), r.StripeGone)
+
+
+
+def test_a_subscription_payment_refunded_in_full_ends_the_plan(relay, monkeypatch):
+    """12-14: refunding this period's Pro payment ends Pro now and cancels the subscription, so
+    a refund never comes with a free month. Half a refund, or last month's, keeps the plan."""
+    r, c, _ = relay
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_live_1")
+    u = r.get_usage()
+    until = r.time.time() + 20 * 86400
+    u.set_account("sub@x.com", {"plan": "pro", "paid_plan": "pro", "why": "paid", "until": until, "cancels": True,
+                                "stripe_customer": "cus_9", "stripe_sub": "sub_9", "paid_invoice": "in_now"})
+    u.set_account("stripe:cus_9", {"user": "sub@x.com"})
+    gets = {"invoices/in_now": {"subscription": "sub_9", "customer": "cus_9"},
+            "invoices/in_old": {"subscription": "sub_9", "customer": "cus_9"}}
+    def get(path, params=None):
+        if path == "checkout/sessions":
+            return {"data": []}                                   # a renewal has no checkout
+        if path == "invoice_payments":
+            return {"data": [{"invoice": {"pi_now": "in_now", "pi_old": "in_old"}[params["payment[payment_intent]"]]}]}
+        return gets[path]
+    monkeypatch.setattr(r, "stripe_get", get)
+    cancelled = []
+    monkeypatch.setattr(r, "stripe_api", lambda path, form, method="POST": cancelled.append((method, path)) or {})
+
+    def refund(pi, back):
+        raw, h = _signed(r, {"type": "charge.refunded", "data": {"object": {
+            "id": "ch_" + pi, "payment_intent": pi, "amount": 1699, "amount_refunded": back}}})
+        return c.post("/v1/stripe/webhook", content=raw, headers=h).json()["note"]
+    assert refund("pi_now", 800) == "partial refund: plan kept"
+    assert refund("pi_old", 1699) == "an earlier period refunded: plan kept"
+    assert u.get_account("sub@x.com")["until"] == until and not cancelled
+    assert refund("pi_now", 1699) == "subscription refunded: plan ended"
+    assert u.get_account("sub@x.com")["until"] <= r.time.time()
+    assert cancelled == [("DELETE", "subscriptions/sub_9")]
