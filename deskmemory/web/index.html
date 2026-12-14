@@ -78,22 +78,18 @@
     cursor: pointer; display: grid; place-items: center; padding: 0; flex: none; }
   .attx:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
   .acct { position: relative; flex-shrink: 0; display: flex; align-items: center; gap: 6px; }
-  .avatar { width: 36px; height: 36px; border-radius: 50%; border: 0; cursor: pointer; font-weight: 700; color: #fff;
-            background: var(--ai); display: grid; place-items: center; }
-  .avatar.plain { background: var(--line); color: var(--ink); }
-  /* 12-13: the avatar in the plan's colours (the same as the .tier badges in Subscription) */
-  .avatar { --av: 36px; position: relative; width: var(--av); height: var(--av); font-size: calc(var(--av) * .42); padding: 0; flex: none; }
-  .avatar b { font: inherit; }
-  .avatar.t-free { background: #111; color: #fff; }
-  .avatar.t-try { background: #FFF1C2; color: #7A4B00; box-shadow: inset 0 0 0 2px #F5B800; }
-  .avatar.t-pro { color: #fff; background: linear-gradient(100deg, #F28AAA 0%, #B57BFF 45%, #5AA9FF 100%); background-size: 200% 100%;
-                  animation: tierShine 6s ease-in-out infinite; text-shadow: 0 1px 0 rgba(0,0,0,.18); }
-  .avatar.t-max { color: #F5C451; background: linear-gradient(100deg, #1E1530, #4A3A7A 55%, #1E1530); background-size: 200% 100%;
-                  animation: tierShine 6s ease-in-out infinite; box-shadow: inset 0 0 0 1.5px rgba(245,196,81,.75); }
-  .avatar .crown { position: absolute; width: calc(var(--av) * .5); height: auto; top: calc(var(--av) * -.3); right: calc(var(--av) * -.14);
-                   transform: rotate(18deg); shape-rendering: crispEdges; pointer-events: none;
-                   filter: drop-shadow(1px 0 0 #1E1530) drop-shadow(-1px 0 0 #1E1530) drop-shadow(0 1px 0 #1E1530) drop-shadow(0 -1px 0 #1E1530); }
-  @media (prefers-reduced-motion: reduce) { .avatar.t-pro, .avatar.t-max { animation: none; } }
+  .avatar { --size:36px; width:var(--size); height:var(--size); flex:none; padding:0;
+    position:relative; display:grid; place-items:center; border:0; border-radius:50%;
+    font-weight:700; color:#fff; background:#666976; line-height:1; }
+  button.avatar { cursor:pointer; }
+  .avatar.large { --size:48px; font-size:20px; }
+  .avatar.av-trial { color:#103e34; background:linear-gradient(135deg,#a4f1d4,#57cba9); box-shadow:inset 0 0 0 1.5px #319b81; }
+  .avatar.av-pro { background:var(--ai); text-shadow:0 1px 2px #40205e80; }
+  .avatar.av-max { color:#ffe29a; background:linear-gradient(125deg,#bf832c,#fff0a2 38%,#d69734 78%,#ffdc77); }
+  .avatar.av-max::before { content:""; position:absolute; inset:2px; border-radius:50%; background:linear-gradient(135deg,#463622,#16141a 70%); }
+  .avatar .av-letter { position:relative; }
+  .avatar .av-crown { position:absolute; width:18px; height:12px; top:-6px; left:50%; transform:translateX(-50%); pointer-events:none; }
+  .avatar.large .av-crown { width:24px; height:16px; top:-8px; }
   .signin { border: 1px solid var(--line); background: var(--panel); border-radius: 99px; padding: 0 16px; min-height: 36px; cursor: pointer; font-weight: 600; }
   .menu { position: absolute; right: 0; top: 44px; width: 290px; background: var(--panel); border: 1px solid var(--line);
           border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.14); padding: 8px; display: none; z-index: 20; }
@@ -587,7 +583,7 @@
   .tier { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 4px; font: 700 10.5px/1 "Pixelify Sans", system-ui, sans-serif;
           letter-spacing: .6px; font-style: normal; vertical-align: middle; flex: none; white-space: nowrap; }
   .tier.free { background: #111; color: #fff; }
-  .tier.try { background: #FFF1C2; color: #7A4B00; box-shadow: inset 0 0 0 1.5px #F5B800; }
+  .tier.try { background:#bdf4e1; color:#104c3b; box-shadow:inset 0 0 0 1.5px #319b81; }
   .tier.max { color: #F5C451; background: linear-gradient(100deg, #1E1530, #4A3A7A 55%, #1E1530); background-size: 200% 100%;
               animation: tierShine 6s ease-in-out infinite; box-shadow: inset 0 0 0 1px rgba(245,196,81,.55); }
   .tier.pro { color: #fff; background: linear-gradient(100deg, #F28AAA 0%, #B57BFF 45%, #5AA9FF 100%); background-size: 200% 100%;
@@ -4262,7 +4258,8 @@ const giftPending = () => !!(me && me.signed_in && (!me.preview || me.preview ==
 // 12-10: only on a new install where nobody has signed in yet (the server-side me.gift_fresh)
 const giftGuest = () => !!(me && !me.signed_in && !me.own_key && me.gift_fresh);
 const giftOn = () => giftPending() || giftGuest();
-const giftLeft = () => Math.max(0, Math.ceil(giftAfter() - (giftMin || 0)));
+const giftSeconds = (m) => Math.min(giftAfter() * 60, Math.floor((m || 0) * 60 + 1e-7));
+const giftLeft = () => Math.ceil((giftAfter() * 60 - giftSeconds(giftMin)) / 60);
 // View as "new, before the gift" (12-10): a test run that starts at 9:40 and counts up every
 // second, so the bar filling, the badge and the congratulations window can be seen in 20 s.
 // Choosing it again in View as starts the run again. Nothing is claimed for real.
@@ -4270,15 +4267,19 @@ let giftSim = null, giftSimDone = false, giftPollSim = false;
 const giftIsSim = () => !!(me && me.preview === "gift");
 async function giftTick() {
   if (!giftOn()) return giftStop();
-  const was = giftMin;
+  const was = giftMin, oldLeft = giftLeft();
   if (giftIsSim()) {
     if (giftSim === null) giftSim = Date.now() - (giftAfter() * 60 - 20) * 1000;
     giftMin = Math.min(giftAfter(), (Date.now() - giftSim) / 60000);
   } else {
-    const r = await api("/api/welcome").catch(() => null); if (!r) return;
-    giftMin = r.minutes;
+    const r = await api("/api/welcome", document.hidden ? undefined : {}).catch(() => null);
+    if (!r || !giftOn() || giftIsSim() || giftMin !== was) return;
+    giftMin = Math.min(giftAfter(), (r.seconds ?? Math.floor(r.minutes * 60)) / 60);
   }
-  if (was !== giftMin) { renderAccount(); giftPaint(was); }
+  if (was !== giftMin) {
+    if (was === null || oldLeft !== giftLeft()) renderAccount();
+    giftPaint(was);
+  }
   if (giftIsSim()) { if (giftMin >= giftAfter() && !giftSimDone) { giftSimDone = true; claimGift(); } }
   else if (giftPending() && giftMin >= giftAfter()) claimGift();
 }
@@ -4286,26 +4287,25 @@ function giftStart() {
   if (!giftOn()) return;
   if (giftPoll && giftPollSim === giftIsSim()) return;
   giftStop(); giftPollSim = giftIsSim();
-  giftTick(); giftPoll = setInterval(giftTick, giftPollSim ? 1000 : 10000);
+  giftTick(); giftPoll = setInterval(giftTick, 1000);
 }
 function giftStop() { clearInterval(giftPoll); giftPoll = null; }
-// minutes as the card shows them: whole minutes, or m:ss in the test run
-const gfM = (m) => { const s = Math.floor(m * 60); return `${Math.floor(s / 60)}:${pad(s % 60)}`; };
-const gfPct = () => giftMin === null ? 0 : Math.min(100, 100 * giftMin / giftAfter());
-// 12-10: move the bar in place, gliding over the time until the next check, instead of redrawing the card
+const gfM = (s) => `${Math.floor(s / 60)}:${pad(s % 60)}`;
+const gfPct = () => 100 * giftSeconds(giftMin) / (giftAfter() * 60);
 function giftPaint(was) {
-  const card = $("giftCard"), wasDone = was !== null && was !== undefined && Math.max(0, Math.ceil(giftAfter() - was)) === 0;
-  const done = giftMin !== null && giftLeft() === 0;
-  if (card && was !== null && was !== undefined && done === wasDone) {
-    const glide = `width ${giftIsSim() ? 1 : 10}s linear`;
-    document.querySelectorAll("#giftCard .gfmeter i, #gfInfoMeter i").forEach(i => { i.style.transition = glide; i.style.width = gfPct() + "%"; });
-    const tx = card.querySelector(".gfrow .small"); if (tx && !done) tx.textContent = gfLeftTxt();
-    if ($("gfInfoLeft")) $("gfInfoLeft").textContent = gfLeftTxt();
-    return;
+  const card = $("giftCard"), done = giftLeft() === 0;
+  if (card && (was === null || done !== (giftSeconds(was) === giftAfter() * 60))) {
+    card.outerHTML = giftCard(); wireGift();
   }
-  if (card) { card.outerHTML = giftCard(); wireGift(); }
+  document.querySelectorAll("#giftCard .gfmeter i, #gfInfoMeter i").forEach(i => {
+    i.style.transition = "width 1s linear";
+    i.style.width = gfPct() + "%";
+  });
+  const tx = document.querySelector("#giftCard .gfrow .small");
+  if (tx && !done) tx.textContent = gfLeftTxt();
+  if ($("gfInfoLeft")) $("gfInfoLeft").textContent = gfLeftTxt();
 }
-const gfLeftTxt = () => t("gfLeft", gfM(giftMin || 0), giftAfter(), gfM(Math.max(0, giftAfter() - (giftMin || 0))));
+const gfLeftTxt = () => t("gfLeft", gfM(giftSeconds(giftMin)), giftAfter(), gfM(giftAfter() * 60 - giftSeconds(giftMin)));
 // 12-10: at 10 minutes, a "congratulations" window with one button, Claim. The gift is claimed
 // at the same moment the window opens; Claim, a click outside or Esc all just close it.
 let claiming = false, giftHold = 0;
@@ -6474,21 +6474,9 @@ async function showDay(d, at) {
 const freePlan = () => !!(me && me.signed_in && me.ai === false);
 const PRO = `<i class="tier pro">PRO</i>`, FREE = `<i class="tier free">FREE</i>`, MAX = `<i class="tier max">MAX</i>`, TRY = `<i class="tier try">TRIAL</i>`;
 const tagOf = (x) => !x || x.ai === false ? FREE : x.plan === "max" ? MAX : x.plan === "welcome" ? TRY : PRO;   // 12-10: the trial isn't Pro
-// 12-13: the avatar wears the plan, in the same colours as the PRO / MAX / TRIAL badges: the first
-// letter of the email, a pixel crown on Max. Yellow (trial) only once the new-user gift was claimed.
-const tierOf = (x) => !x || x.ai === false || (x.welcome && x.welcome.pending) ? "free"
-  : x.plan === "max" ? "max" : x.plan === "welcome" ? "try" : "pro";
-const CROWN = (() => {
-  const rows = ["G...G...G", "GG.GGG.GG", "GGGGGGGGG", "GRGGRGGRG", "GGGGGGGGG"], col = { G: "#F5C451", R: "#F28AAA" };
-  let r = "";
-  rows.forEach((row, y) => [...row].forEach((c, x) => { if (col[c]) r += `<rect x="${x}" y="${y}" width="1" height="1" fill="${col[c]}"/>`; }));
-  return `<svg class="crown" viewBox="0 0 9 5" aria-hidden="true">${r}</svg>`;
-})();
-function avatarHtml(tag, id, size) {
-  const x = me || {}, tier = tierOf(x), letter = esc((x.user || "?")[0].toUpperCase());
-  return `<${tag} class="avatar t-${tier}"${id ? ` id="${id}"` : ""}${size ? ` style="--av:${size}px"` : ""}${tag === "button"
-    ? ` title="${esc(x.user || "")}" aria-label="${t("account")}"` : ""}><b>${letter}</b>${tier === "max" ? CROWN : ""}</${tag}>`;
-}
+// Trial styling starts only after the welcome gift is claimed.
+const tierOf = x => !x || x.ai === false || x.welcome?.pending ? "free"
+  : x.plan === "welcome" ? "trial" : ["max", "pro"].includes(x.plan) ? x.plan : "free";
 // 12-09: signed out (and no key of your own): asking needs an account. Say so, with the button.
 function needSignIn() {
   if (!me || me.signed_in || me.own_key) return false;
@@ -6844,6 +6832,19 @@ const noticeIcon = (() => {
 })();
 
 var adminGame = "";        // the admin's pick in the box on the left ("" = today's game)
+function accountAvatar(large = false) {
+  const tier = tierOf(me);
+  const crown = tier === "max" ? `<svg class="av-crown" viewBox="0 0 18 12" shape-rendering="crispEdges" aria-hidden="true">
+    <path fill="#372333" d="M0 1h4v2h2v1h1V2h1V0h2v2h1v2h1V3h2V1h4v5h-1v3h-1v3H2V9H1V6H0z"/>
+    <path fill="#ffcc49" d="M1 2h2v2h2v1h3V3h1V1h1v3h1v1h2V4h2V2h2v3h-1v3h-1v3H3V8H2V5H1z"/>
+    <path fill="#fff1a6" d="M1 2h2v2H1zM8 2h2v2H8zM15 2h2v2h-2zM3 9h12v1H3z"/>
+    <path fill="#a55a20" d="M3 8h12v1H3z"/><path fill="#ce4e65" d="M8 5h2v2H8z"/></svg>` : "";
+  const cls = `avatar av-${tier}`;
+  const initial = Array.from((me.user || "").trim())[0] || "?";
+  const face = `<span class="av-letter">${esc(initial.toUpperCase())}</span>` + crown;
+  return large ? `<span class="${cls} large" aria-hidden="true">${face}</span>`
+    : `<button class="${cls}" id="av" title="${esc(me.user)}" aria-label="${t("account")}">${face}</button>`;
+}
 function renderAccount() {
   const box = $("acct");
   const bell = `<button class="gear bell" id="bellBtn" title="${t("ntT")}" aria-label="${t("ntT")}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 10.5v3a1 1 0 0 0 1 1h3.5L19 20V4L7.5 9.5H4a1 1 0 0 0-1 1z"/><path d="M7.5 14.5 9 20h3l-1.2-4.4"/></svg></button>`;   // 12-12: back to the black-and-white line speaker
@@ -6870,7 +6871,7 @@ function renderAccount() {
     box.innerHTML = `${viewAs}${giftPill()}<button class="signin" id="sIn" ${busy ? "disabled" : ""}>${busy ? loading(t("signingIn")) : t("signIn")}</button>${gear}`;
     $("sIn").onclick = openSignIn;
   } else {
-    box.innerHTML = `${viewAs}${giftPill()}${planBadge()}${avatarHtml("button", "av")}${gear}`;
+    box.innerHTML = `${viewAs}${giftPill()}${planBadge()}${accountAvatar()}${gear}`;
     $("planBadge").onclick = async (e) => {
       if (e.target.closest("#pvOff")) {               // 12-09: leave the preview from the window itself
         me = await api("/api/preview", { state: "off" }).catch(() => me);
@@ -6955,7 +6956,7 @@ function showAccount() {
   mainFor("set:account").innerHTML = `<div class="head"><h1>${t("secT")}</h1></div>
     <div class="cols"><section class="col-main">
       <div class="card"><div class="row" style="align-items:center;gap:14px">
-          ${avatarHtml("span", "", 48)}
+          ${accountAvatar(true)}
           <div style="min-width:0"><div style="font-weight:700;overflow-wrap:anywhere">${esc(me.user)}</div><div class="meta">${planText(me)}</div></div></div>
         <div class="meta" style="margin-top:12px">${t(me.per === "gift" ? "usedGift" : me.per === "month" ? "usedMonth" : "usedToday", used.toLocaleString(), lim.toLocaleString())}</div>
         <div class="meter ${lvOf(Math.round(100 * used / lim))}"><i style="width:${Math.min(100, 100 * used / lim)}%"></i></div></div>

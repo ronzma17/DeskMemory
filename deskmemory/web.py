@@ -295,6 +295,8 @@ class Api:
         # the tray's recorder (status, pause), when the page runs inside the tray;
         # None for `deskmemory ui` / `app` on their own
         self.recorder = recorder
+        self._gift_seen = None
+        self._gift_unsaved = 0.0
         from .applock import AppLock
         self.lock = AppLock(data_dir)          # 12-09: optional PIN / password for the window
         self._thumbs: dict = {}
@@ -640,12 +642,12 @@ class Api:
     # ---- the welcome gift (12-10): earned by 10 minutes of use, not handed out at sign-up ----
     WELCOME_GAP = 120   # a gap between screenshots counts as use up to this many seconds
 
-    def welcome_progress(self, now: float | None = None) -> dict:
-        """How long DeskMemory has been recording, in minutes with seconds.
+    def welcome_progress(self, now: float | None = None, *, visible: bool = False) -> dict:
+        """Count recorded time plus visible window use outside the recording intervals.
 
-        A static screen takes no new screenshots, so time is counted between
-        screenshots (each gap up to WELCOME_GAP), plus the time since the last
-        one. That makes the number grow smoothly and never go backwards."""
+        Local heartbeats supply no duration. Ignore long gaps (sleep or hidden
+        window), and count overlapping windows and recording only once.
+        """
         now = time.time() if now is None else now
         secs, prev = 0.0, None
         with self.store.lock:
@@ -653,11 +655,30 @@ class Api:
                 if prev is not None:
                     secs += min(max(0.0, ts - prev), self.WELCOME_GAP)
                 prev = ts
-                if secs >= 3600:                      # far past any goal: stop counting
+                if secs >= 3600:
                     break
-        if prev is not None and secs < 3600:
-            secs += min(max(0.0, now - prev), self.WELCOME_GAP)
+            if prev is not None and secs < 3600:
+                secs += min(max(0.0, now - prev), self.WELCOME_GAP)
+            extra = float(self.store.get_meta("gift:window_seconds") or 0)
+            if visible:
+                last, self._gift_seen = self._gift_seen, now
+                if last is not None and 0 < now - last <= 3 and secs + extra < 3600:
+                    covered = prev + self.WELCOME_GAP if prev is not None else last
+                    self._gift_unsaved += max(0.0, now - max(last, covered))
+                # Checkpoint in batches instead of writing to disk every second.
+                if self._gift_unsaved >= 10:
+                    extra += self._gift_unsaved
+                    self.store.set_meta("gift:window_seconds", str(extra))
+                    self._gift_unsaved = 0.0
+            secs += extra + self._gift_unsaved
         return {"minutes": round(secs / 60, 3), "seconds": int(secs)}
+
+    def flush_gift_time(self) -> None:
+        with self.store.lock:
+            if self._gift_unsaved:
+                saved = float(self.store.get_meta("gift:window_seconds") or 0)
+                self.store.set_meta("gift:window_seconds", str(saved + self._gift_unsaved))
+                self._gift_unsaved = 0.0
 
     def pc_id(self) -> str:
         """12-11: one id for this computer that a new data folder or another e-mail doesn't
@@ -3487,6 +3508,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.file_open(body))
                 if url.path == "/api/notes":
                     return self._json(api.notes_set(body))
+                if url.path == "/api/welcome":
+                    return self._json(api.welcome_progress(visible=True))
                 if url.path == "/api/welcome/claim":
                     return self._json(api.welcome_claim())
                 if url.path == "/api/daypins":
@@ -3793,6 +3816,7 @@ class WebUI:
     def stop(self) -> None:
         self.server.shutdown()
         self.server.server_close()
+        self.api.flush_gift_time()
         self.store.close()
 
 
