@@ -629,6 +629,37 @@ def test_max_plan_and_credit_packs_through_stripe(relay, monkeypatch):
     assert c.get("/v1/me", headers=t).json()["plan"] == "pro"          # credits don't change the plan
 
 
+def test_max_to_pro_waits_for_the_end_of_the_paid_period(relay, monkeypatch):
+    """12-13: a Max user picks Pro yearly: nothing charged now, a schedule keeps Max to the end
+    of the period, then Pro yearly; /v1/me says what's coming; Keep Max undoes it."""
+    r, c, _ = relay
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_1")
+    monkeypatch.setenv("RELAY_PRO_YEAR_PRICE_ID", "price_proy")
+    r.get_usage().set_account("m@x.com", {"plan": "max", "paid_plan": "max", "why": "paid",
+                                          "until": r.time.time() + 86400 * 20, "stripe_customer": "cus_m", "stripe_sub": "sub_m"})
+    gets = {"subscriptions/sub_m": {"items": {"data": [{"id": "si_m", "price": {"id": "price_max"}, "current_period_end": 2000}]},
+                                    "schedule": None},
+            "subscription_schedules/sch_1": {"phases": [{"start_date": 1000, "end_date": 2000}]}}
+    monkeypatch.setattr(r, "stripe_get", lambda path, params=None: gets[path])
+    calls = []
+    def api(path, form, method="POST"):
+        calls.append((path, dict(form)))
+        return {"id": "sch_1"} if path == "subscription_schedules" else {}
+    monkeypatch.setattr(r, "stripe_api", api)
+    t = auth(r, "m@x.com")
+    res = c.post("/v1/billing/switch", json={"to": "pro_year"}, headers=t).json()
+    assert res["scheduled"] and not res.get("url")
+    assert calls[0] == ("subscription_schedules", {"from_subscription": "sub_m"})
+    form = calls[1][1]
+    assert calls[1][0] == "subscription_schedules/sch_1" and form["phases[0][items][0][price]"] == "price_max"
+    assert form["phases[0][end_date]"] == 2000 and form["phases[1][items][0][price]"] == "price_proy"
+    me = c.get("/v1/me", headers=t).json()
+    assert me["plan"] == "max" and me["next_plan"] == {"plan": "pro", "cycle": "year", "at": 2000}
+    c.post("/v1/billing/switch", json={"to": "max"}, headers=t)          # Keep Max
+    assert calls[-1][0] == "subscription_schedules/sch_1/release"
+    assert c.get("/v1/me", headers=t).json()["next_plan"] is None
+
+
 def test_refunding_a_point_pack_takes_its_points_back(relay, monkeypatch):
     """12-13: refund a $5 pack in Stripe -> its 3,000 points go (half refund, half the points);
     the same event again changes nothing; points already used aren't taken below zero."""

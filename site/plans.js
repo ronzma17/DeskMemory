@@ -231,7 +231,7 @@ const DeskPlans = (() => {
         <div class="pprice"><strong>${prices[i]}</strong>${unit}</div>
         ${app ? "" : `<p class="dp-note">${notes[i]}</p>`}
         <ul class="dp-list">${copy.benefits[i].map(text => `<li>${text}</li>`).join("")}</ul>
-        <div class="dp-footer">${app?.actions[tier] || compare}${app ? `<p class="dp-note dp-under">${notes[i]}</p>` : ""}</div>
+        <div class="dp-footer">${current && app?.actions[tier] ? compare + `<div class="dp-extra">${app.actions[tier]}</div>` : app?.actions[tier] || compare}${app ? `<p class="dp-note dp-under">${notes[i]}</p>` : ""}</div>
       </article>`;
     });
     const rows = copy.rows.map(row => `<tr>${row.map(cell => `<td>${cell}</td>`).join("")}</tr>`).join("");

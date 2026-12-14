@@ -1555,6 +1555,52 @@ def _switch_price(to: str) -> str:
     return ""
 
 
+def _plan_next(user: str, sub: str, to: str) -> dict:
+    """A subscription schedule: this period as it is, then the new price."""
+    price = _switch_price(to)
+    s = stripe_get(f"subscriptions/{urllib.parse.quote(sub)}")
+    items = (s.get("items") or {}).get("data") or []
+    if not price or not items:
+        raise HTTPException(503, "this plan can't be chosen right now")
+    now_price = (items[0].get("price") or {}).get("id", "")
+    sched = s.get("schedule") or ""
+    sched = sched if isinstance(sched, str) else sched.get("id", "")
+    if not sched:
+        sched = stripe_api("subscription_schedules", {"from_subscription": sub}).get("id", "")
+    phase = (stripe_get(f"subscription_schedules/{sched}").get("phases") or [{}])[0]
+    start = phase.get("start_date") or s.get("current_period_start") or int(time.time())
+    end = phase.get("end_date") or items[0].get("current_period_end") or s.get("current_period_end")
+    form = {"end_behavior": "release",
+            "phases[0][items][0][price]": now_price, "phases[0][items][0][quantity]": 1,
+            "phases[0][start_date]": start, "phases[0][end_date]": end,
+            "phases[1][items][0][price]": price, "phases[1][items][0][quantity]": 1}
+    try:
+        stripe_api(f"subscription_schedules/{sched}", {**form, "phases[1][duration][interval]": "year" if to.endswith("_year") else "month"})
+    except HTTPException:                      # older Stripe API versions: iterations instead of duration
+        stripe_api(f"subscription_schedules/{sched}", {**form, "phases[1][iterations]": 1})
+    u = get_usage()
+    acct = u.get_account(user) or {}
+    acct["next_plan"] = {"plan": to.split("_")[0], "cycle": "year" if to.endswith("_year") else "month",
+                         "at": end, "schedule": sched}
+    u.set_account(user, acct)
+    return {"scheduled": True, "next_plan": acct["next_plan"]}
+
+
+def _keep_plan(user: str, sub: str) -> dict:
+    """Undo a planned change: the subscription goes on as it is."""
+    u = get_usage()
+    acct = u.get_account(user) or {}
+    sched = (acct.get("next_plan") or {}).get("schedule") or ""
+    if sched:
+        try:
+            stripe_api(f"subscription_schedules/{sched}/release", {})
+        except HTTPException as e:
+            print(f"[stripe] release {sched} for {user}: {e.detail}")
+    acct.pop("next_plan", None)
+    u.set_account(user, acct)
+    return {"scheduled": False}
+
+
 @app.post("/v1/billing/switch")
 async def billing_switch(request: Request, authorization: str | None = Header(None)):
     """12-13: a paying user moves their OWN subscription (monthly -> yearly, Pro -> Max) instead
@@ -1568,6 +1614,14 @@ async def billing_switch(request: Request, authorization: str | None = Header(No
     customer, sub = acct.get("stripe_customer"), acct.get("stripe_sub")
     if not customer or not env("STRIPE_SECRET_KEY"):
         return {"url": env("RELAY_PORTAL_URL"), "direct": False}
+    # 12-13: Max -> Pro (monthly or yearly) is a step down: Max stays to the end of what's paid,
+    # then Pro starts. Nothing is charged now; nothing to confirm. Asking for your own plan
+    # again (Keep Max) undoes a planned change.
+    current = acct.get("paid_plan") if acct.get("why") == "paid" else ""
+    if sub and current == "max" and to in ("pro", "pro_year"):
+        return _plan_next(user, sub, to)
+    if sub and acct.get("next_plan") and to.split("_")[0] == current:
+        return _keep_plan(user, sub)
     form = {"customer": customer}
     if env("RELAY_PORTAL_RETURN"):
         form["return_url"] = env("RELAY_PORTAL_RETURN")
@@ -1693,6 +1747,10 @@ async def stripe_webhook(request: Request):
         status, end = obj.get("status"), _period_end(obj)
         if status == "active":     # also Pro <-> Max switches in the portal
             cents = _price_cents(obj)
+            nxt = acct.get("next_plan") or {}
+            if nxt and (_plan_cents().get(cents) == nxt.get("plan") or not obj.get("schedule")):
+                acct.pop("next_plan", None)                   # 12-13: the planned change took place (or was dropped)
+                u.set_account(user, acct)
             _set_pro(user, plan=_plan_cents().get(cents), **_terms(cents),
                      until=end + GRACE if end else acct.get("until", now),
                      cancels=bool(obj.get("cancel_at_period_end")))
@@ -1782,6 +1840,7 @@ def me(authorization: str | None = Header(None)):
                       ({"key": True} if get_vault().get(user) is not None else None),   # 12-09: the account's memory
             "cancels": bool(acct.get("cancels")) and plan["name"] in PAID,   # renews off: paid plan to plan_until
             "dup_refund": acct.get("dup_refund") or 0,   # 12-11: a second payment was refunded (when)
+            "next_plan": {k: v for k, v in (acct.get("next_plan") or {}).items() if k != "schedule"} or None,  # 12-13
             "admin": user.lower() in admins,      # sees problem reports in a window of their own
             "models": choices,
             "auto_model": auto_model(plan, {}, choices),

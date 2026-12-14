@@ -1510,7 +1510,7 @@ class Api:
         if self._preview():
             return {"url": "https://example.com/deskmemory-preview-portal", "direct": True}
         r = self._relay_post("/v1/billing/switch", {"to": to})
-        return r if r.get("url") else self.billing_portal()
+        return r if r.get("url") or "scheduled" in r else self.billing_portal()   # 12-13: Max -> Pro is planned, no page
 
     def billing_portal(self) -> dict:
         """Manage subscription: a direct link into your own Stripe portal (no second sign-in)."""

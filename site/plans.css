@@ -45,6 +45,8 @@
 .dmPlans .dp-action { width:100%; border:2px solid var(--ink); border-radius:10px; padding:10px; background:#d5f4e6;
   box-shadow:2px 3px var(--ink); text-decoration:none; text-align:center; }
 .dmPlans .dp-action:hover { transform:translateY(-2px); }
+.dmPlans .dp-extra { margin-top:10px; }
+.dmPlans .dp-action:disabled { cursor:default; opacity:.75; transform:none; }
 .dmPlans .pro { background:linear-gradient(160deg,#ffdae7,#f5ecff 43%,#e0efff); isolation:isolate; }
 .dmPlans .pro:before { content:""; position:absolute; inset:-7px; z-index:-1; padding:5px; border-radius:22px;
   background:linear-gradient(150deg,#F28AAA,#B57BFF 45%,#5AA9FF); mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
