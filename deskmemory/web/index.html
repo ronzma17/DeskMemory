@@ -7931,13 +7931,12 @@ function planCards() {
   const toYear = paying && annualPlans && me.billing_cycle !== "year";
   if (toYear) actions[current] = `<button class="dp-action" id="subToYear">${t("toYearly")}</button>`;
   // 12-13: Max -> Pro (monthly or yearly): Max stays to the end of what's paid, then Pro. Said in a
-  // small line under the button, nothing pops up. Keep Max undoes it.
+  // small line under the button, nothing pops up.
   const nxt = paying && current === "max" && me.next_plan;
   if (paying && current === "max") {
     actions.pro = nxt && nxt.plan === "pro" && nxt.cycle === (annualPlans ? "year" : "month")
       ? `<button class="dp-action" disabled>${t("planSet")}</button><div class="dp-agree">${t("nextPlan", fmt(nxt.at).slice(0, 10), nextName(nxt))}</div>`
       : `<button class="dp-action" id="subToPro">${t(annualPlans ? "toProYear" : "toPro")}</button><div class="dp-agree">${t("toProNote")}</div>`;
-    if (nxt) actions.max = `<button class="dp-action" id="subKeepMax">${t("keepMax")}</button>`;
   }
   if (current !== "max" && !comped) {
     actions.max = current === "pro"
