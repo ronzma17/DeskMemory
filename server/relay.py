@@ -1898,6 +1898,8 @@ async def stripe_webhook(request: Request):
            obj.get("subscription") or ((obj.get("parent") or {}).get("subscription_details") or {}).get("subscription"))
     if acct.get("stripe_customer") != customer or (sub and acct.get("stripe_sub") and sub != acct["stripe_sub"]):
         return {"ok": True, "note": "not the current subscription"}
+    if kind == "invoice.upcoming":
+        return _renewal_reminder(user, acct, sub, obj, now)
     if kind == "invoice.paid":
         end = _period_end(obj)
         if not sub or not end or obj.get("status", "paid") != "paid":
@@ -1957,6 +1959,35 @@ def _welcome_mail(user: str, plan: str, cycle: str) -> None:
         get_auth().send.email(user, subject, text, html)
     except Exception as e:
         print(f"[mail] welcome to {plan} for {user} not sent: {e}", flush=True)
+
+
+def _renewal_reminder(user: str, acct: dict, sub: str, invoice: dict, now: float) -> dict:
+    """12-14: Stripe says a subscription renews soon ("Upcoming renewal events", set to 30 days).
+    A yearly plan gets one reminder email per renewal (California wants one 15-45 days before);
+    a monthly plan gets nothing. Stripe's own renewal emails stay off."""
+    if acct.get("why") != "paid" or acct.get("cancels") or not sub:
+        return {"ok": True, "note": "no renewal to remind of"}
+    yearly = acct.get("billing_cycle") == "year" or _price_cents(invoice) in YEAR_CENTS
+    if not yearly:
+        return {"ok": True, "note": "monthly: no reminder"}
+    lines = (invoice.get("lines") or {}).get("data") or []
+    at = (invoice.get("next_payment_attempt") or ((lines[0].get("period") or {}).get("start") if lines else 0)
+          or acct.get("invoice_end") or 0)
+    if not at or at <= now:
+        return {"ok": True, "note": "no renewal date"}
+    plan = acct.get("paid_plan") or "pro"
+    # one email per subscription and renewal day, however often Stripe sends the event
+    sent = get_usage().fulfill(f"renewal_notice:{sub}:{int(at) // 86400}", user, now, lambda a: (0, "", "send"))
+    if sent is None:
+        return {"ok": True, "note": "reminder already sent"}
+    import importlib
+    try:
+        mail = importlib.import_module(f"{__package__}.mail" if __package__ else "mail")
+        subject, text, html = mail.render_renewal(plan, at, acct.get("lang"))
+        get_auth().send.email(user, subject, text, html)
+    except Exception as e:
+        print(f"[mail] renewal reminder for {user} not sent: {e}", flush=True)
+    return {"ok": True, "note": "renewal reminder sent"}
 
 
 def _sub_refunded(charge: dict, pi: str, now: float) -> dict:

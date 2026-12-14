@@ -231,3 +231,67 @@ def _sub_html(parts: list[dict]) -> str:
 </td></tr></table>
 </body></html>"""
 
+
+# ---- 12-14: a yearly plan's reminder before it renews (California: 15-45 days before) ---------------
+RENEW = {
+    "en": {
+        "subject": "Your DeskMemory {plan} renews on {date}",
+        "title": "Your {plan} plan renews soon",
+        "line": "Just a heads-up: your yearly {plan} subscription renews automatically on {date}.",
+        "label": "Your subscription",
+        "price": "{plan} · {price} per year",
+        "renew": "Renews automatically on {date} at {price}. Nothing to do if you'd like to keep it.",
+        "cancel": "Don't want it to renew? Cancel before then in DeskMemory: Settings > Subscription > "
+                  "Manage subscription. You keep {plan} until the end of the year you paid for.",
+        "help": "Questions? Write to support@mydeskmemory.com.",
+        "tagline": "DeskMemory · your second brain",
+        "why": "You got this email because you have a yearly DeskMemory {plan} subscription.",
+    },
+    "zh-Hans": {
+        "subject": "你的 DeskMemory {plan} 将于{date}续费",
+        "title": "{plan} 年付即将续费",
+        "line": "提醒一下：你的 {plan} 年付订阅将于{date}自动续费。",
+        "label": "订阅信息",
+        "price": "{plan} · 每年 {price}",
+        "renew": "将于{date}自动续费 {price}。想继续使用的话，什么都不用做。",
+        "cancel": "不想续费的话，在此之前到 DeskMemory 里取消：设置 → 订阅 → 管理订阅。取消后，{plan} 可用到已付费的这一年结束。",
+        "help": "有问题请发邮件到 support@mydeskmemory.com。",
+        "tagline": "DeskMemory · 你的第二大脑",
+        "why": "你收到这封邮件，是因为你订阅了 DeskMemory {plan} 年付。",
+    },
+    "zh-Hant": {
+        "subject": "你的 DeskMemory {plan} 將於{date}續費",
+        "title": "{plan} 年付即將續費",
+        "line": "提醒一下：你的 {plan} 年付訂閱將於{date}自動續費。",
+        "label": "訂閱資訊",
+        "price": "{plan} · 每年 {price}",
+        "renew": "將於{date}自動續費 {price}。想繼續使用的話，什麼都不用做。",
+        "cancel": "不想續費的話，在此之前到 DeskMemory 裡取消：設定 → 訂閱 → 管理訂閱。取消後，{plan} 可用到已付費的這一年結束。",
+        "help": "有問題請寄信到 support@mydeskmemory.com。",
+        "tagline": "DeskMemory · 你的第二大腦",
+        "why": "你收到這封郵件，是因為你訂閱了 DeskMemory {plan} 年付。",
+    },
+}
+
+
+def _date(ts: float, code: str) -> str:
+    from datetime import datetime, timezone
+    d = datetime.fromtimestamp(ts, timezone.utc)
+    return f"{d.strftime('%B')} {d.day}, {d.year}" if code == "en" else f"{d.year}年{d.month}月{d.day}日"
+
+
+def render_renewal(plan: str, renews_at: float, lang: str | None = None) -> tuple[str, str, str]:
+    """(subject, text, html) for a yearly plan's renewal reminder. No language known: English,
+    then Simplified Chinese below it (as the welcome email)."""
+    name = "Max" if plan == "max" else "Pro"
+    price = RENEW_PRICE[("max" if plan == "max" else "pro", "year")]
+    langs = [pick_lang(lang)] if lang else ["en", "zh-Hans"]
+    parts = [{k: v.format(plan=name, price=price, date=_date(renews_at, code)) for k, v in RENEW[code].items()}
+             for code in langs]
+    first = parts[0]
+    subject = first["subject"] + (" · " + parts[1]["subject"] if len(parts) > 1 else "")
+    text = "\n\n----\n\n".join(
+        f"{p['title']}\n\n{p['line']}\n\n{p['label']}\n{p['price']}\n{p['renew']}\n{p['cancel']}\n\n{p['help']}"
+        for p in parts) + f"\n\n— {first['tagline']}\n{SITE}"
+    return subject, text, _sub_html(parts)
+

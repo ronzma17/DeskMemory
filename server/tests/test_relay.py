@@ -1482,3 +1482,31 @@ def test_welcome_email_wording_per_plan_and_language():
     subject, text, html = mail.render_subscribed("max", "year", "zh-Hant")
     assert subject == "歡迎使用 DeskMemory Max" and "Max · 每年 $1,068" in text and "每年自動續費" in text
     assert "$1,068" in html and "<script" not in html
+
+
+
+def test_a_yearly_plan_gets_one_reminder_before_it_renews_and_a_monthly_one_none(relay, monkeypatch):
+    """12-14: invoice.upcoming (30 days before) -> a yearly subscriber gets one reminder email with
+    the date, the price and how to cancel; redelivery sends no second one; monthly gets none."""
+    r, c, _ = relay
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
+    u = r.get_usage()
+    renew = 1828742400                                       # 2027-12-14 00:00 UTC
+    def setup(user, cycle, sub, customer):
+        u.set_account(user, {"plan": "pro", "paid_plan": "pro", "why": "paid", "until": renew + 86400,
+                             "billing_cycle": cycle, "stripe_customer": customer, "stripe_sub": sub})
+        u.set_account("stripe:" + customer, {"user": user})
+    setup("year@x.com", "year", "sub_y", "cus_y")
+    setup("month@x.com", "month", "sub_m", "cus_m")
+    monkeypatch.setattr(r.time, "time", lambda: renew - 30 * 86400)
+    def upcoming(customer, sub):
+        raw, h = _signed(r, {"type": "invoice.upcoming", "data": {"object": {
+            "customer": customer, "subscription": sub, "next_payment_attempt": renew}}})
+        return c.post("/v1/stripe/webhook", content=raw, headers=h).json()["note"]
+    mails = lambda who: [x for x in r.get_auth().send.sent if x[0] == "email" and x[1] == who]
+    assert upcoming("cus_y", "sub_y") == "renewal reminder sent"
+    text = mails("year@x.com")[0][2]
+    for must in ("December 14, 2027", "$179.88", "Settings > Subscription > Manage subscription", "2027年12月14日"):
+        assert must in text
+    assert upcoming("cus_y", "sub_y") == "reminder already sent" and len(mails("year@x.com")) == 1
+    assert upcoming("cus_m", "sub_m") == "monthly: no reminder" and not mails("month@x.com")
