@@ -13070,7 +13070,7 @@ function archeryFire() {
 }
 
 // ---------------------------------------------------------------- paper toss (with a fan)
-//  A bin on the floor a few steps away and a fan beside it. The fan's strength changes every
+//  A bin on the floor a few steps away and a fan halfway down the floor. The fan's strength changes every
 //  throw (the number on it). The brain has to drop INTO the bin: touching the rim bounces it out.
 const PAPER = { F: 900, ZB: 1500, BINR: 62, BINH: 150, g: 0.0036 };
 function paperScene() {
@@ -13096,7 +13096,7 @@ function paperScene() {
   </g></g>`;
   const side = Math.random() < .5 ? -1 : 1, strength = +(0.6 + Math.random() * 2.6).toFixed(1);
   h.wind = -side * strength;
-  const fp = h.fan = P(side * 430, ZB - 200, 0);
+  const fp = h.fan = P(side * 330, ZB * 0.4, 0);
   fp.x = h.cx + side * Math.min(Math.abs(fp.x-h.cx), h.cx-50);
   const fan = `<g transform="translate(${fp.x} ${fp.y})">
     <ellipse rx="44" ry="7" cy="3" fill="#42213f66"/>
