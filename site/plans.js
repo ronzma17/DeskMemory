@@ -42,8 +42,7 @@ const DeskPlans = (() => {
         "Everything in <b>Pro</b>",
         "<b>60,000 points a month</b> for longer chats, more follow-ups and deeper analysis.",
         "Exclusive access to <b>Claude Opus 5.5</b>, the highest-tier Claude model in DeskMemory.",
-        "<b>Upgraded AI answers.</b> Use our most powerful analysis tools to spot key differences across documents.",
-        "<b>Priority access</b> <small>Coming soon</small><br>Your AI requests will get priority at busy times."
+        "<b>Upgraded AI answers.</b> Use our most powerful analysis tools to spot key differences across documents."
       ]
     ],
     rows: [
@@ -107,8 +106,7 @@ const DeskPlans = (() => {
         "包含 <b>Pro 全部功能</b>",
         "<b>每月 60,000 点</b>，适合长对话、多轮追问和深度分析",
         "独享 <b>Claude Opus 5.5</b>，用最高阶的 Claude 模型分析复杂问题",
-        "<b>智能问答升级</b>，解锁 DeskMemory <b style=\"white-space:nowrap\">最强分析能力</b>，一眼看清多份资料的关键差异",
-        "<b>高峰期优先访问</b> <small>即将推出</small><br>使用高峰时，你的 AI 请求将优先处理"
+        "<b>智能问答升级</b>，解锁 DeskMemory <b style=\"white-space:nowrap\">最强分析能力</b>，一眼看清多份资料的关键差异"
       ]
     ],
     rows: [
@@ -172,8 +170,7 @@ const DeskPlans = (() => {
         "包含 <b>Pro 全部功能</b>",
         "<b>每月 60,000 點</b>，適合長對話、多輪追問和深度分析",
         "獨享 <b>Claude Opus 5.5</b>，用最高階的 Claude 模型分析複雜問題",
-        "<b>智慧問答升級</b>，解鎖 DeskMemory <b style=\"white-space:nowrap\">最強分析能力</b>，一眼看清多份資料的關鍵差異",
-        "<b>高峰期優先訪問</b> <small>即將推出</small><br>使用高峰時，你的 AI 請求將優先處理"
+        "<b>智慧問答升級</b>，解鎖 DeskMemory <b style=\"white-space:nowrap\">最強分析能力</b>，一眼看清多份資料的關鍵差異"
       ]
     ],
     rows: [
