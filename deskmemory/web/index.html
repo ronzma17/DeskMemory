@@ -2588,9 +2588,43 @@
   }
   @media (max-width: 640px) {
     main { padding-inline: 12px 24px; }
-    header .bar { padding-left: 10px; }
-    body.framed header .acct { margin-right: 0; flex-basis: 100%; min-height: 36px; }
-    header .brand { min-height: 34px; }
+    /* One identity and action row above Search, regardless of plan or gift status. */
+    header { container: compactHeader / inline-size; }
+    header .bar, body.framed header .bar { padding: 10px 12px; gap: 8px 10px; align-items: center; }
+    body.framed header .bar { padding-top: 42px; }
+    body.framed:not(.auth):not(:has(#viewer.on)) #winctl button { width: 34px; height: 42px; }
+    header .bar > .brand { min-height: 36px; gap: 0; }
+    header .bar > .acct, body.framed header .acct {
+      flex: 1 1 0; min-width: 0; min-height: 36px; margin: 0; flex-wrap: nowrap; justify-content: flex-start;
+    }
+    header #acct .planbox, header .giftpill, header #mAsk .tier { display: none; }
+    header #bellBtn { margin-left: auto; }
+    header #av { --size: 32px; }
+    header .gear { width: 34px; height: 34px; padding: 0; flex: none; }
+    header .signin { padding: 0 8px; min-height: 32px; font-size: 13px; white-space: nowrap; }
+    header #miniBtn { min-height: 34px; padding-inline: 7px; justify-content: center; }
+    header #safeBadge { position: absolute; right: -5px; top: -7px; transform-origin: bottom right; }
+    header #safeBadge.on { transform: scale(.8); }
+    header .netpill { position: absolute; left: 7px; top: 0; width: 20px; height: 20px;
+      justify-content: center; border: 0; padding: 0; background: none; font-size: 0; gap: 0; }
+    #npanel { max-width: calc(100vw / var(--z, 1) - 30px); }
+  }
+  @container compactHeader (min-width: 400px) {
+    body.framed header .bar { padding-top: 7px; }
+    body.framed header .acct { margin-right: 102px; }
+  }
+  @container compactHeader (max-width: 475px) {
+    header .bar > .brand { font-size: 14px; }
+    header .bar > .acct { gap: 5px; }
+    header #miniBtn { padding-inline: 5px; font-size: 12px; }
+    header .signin { padding-inline: 4px; font-size: 12px; }
+  }
+  @container compactHeader (min-width: 400px) and (max-width: 429px) {
+    body.framed header #miniBtn svg { display: none; }
+  }
+  @container compactHeader (max-width: 355px) {
+    header #miniBtn span { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
+    header #miniBtn { width: 34px; padding: 0; }
   }
 </style>
 <link rel="stylesheet" href="../../site/plans.css">
