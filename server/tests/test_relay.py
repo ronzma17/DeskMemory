@@ -1341,3 +1341,13 @@ def test_simultaneous_answers_share_one_balance(relay, tmp_path):
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sum(pool.map(lambda db: db.settle_answer("u", "m", 10, 12), [a, b])) == 15
     assert a.used("u", "m") == 10 and b.used("u", "credits-used") == 5
+
+
+def test_daily_organization_limit_follows_the_users_midnight():
+    """12-14: California (UTC-8) at 17:00 is still the 14th, the next reset is its midnight."""
+    from server import relay as r
+    now = 1797296400.0            # 2026-12-15 01:00 UTC = 2026-12-14 17:00 in UTC-8
+    assert r.diary_day(-8 * 3600, now) == "diary-2026-12-14"
+    assert r.diary_day(0, now) == "diary-2026-12-15"
+    assert r.diary_resets(-8 * 3600, now) == now + 7 * 3600     # 2026-12-15 00:00 local
+    assert r.tz_of("99999999") == 14 * 3600 and r.tz_of("junk") == 0

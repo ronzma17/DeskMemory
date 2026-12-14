@@ -23,6 +23,7 @@ or a local model later. Swapping one doesn't change anything else here.
 from __future__ import annotations
 
 import json
+import time
 import re
 import urllib.error
 import urllib.request
@@ -319,7 +320,9 @@ class RelayProvider(GeminiProvider):
     def _post(self, url: str, body: dict | None = None) -> dict:
         req = urllib.request.Request(
             url, data=json.dumps(body).encode() if body is not None else None,
-            headers={"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"},
+            headers={"Authorization": f"Bearer {self.key}", "Content-Type": "application/json",
+                     # 12-14: the daily AI organization limit resets at the user's own midnight
+                     "X-TZ-Offset": str(time.localtime().tm_gmtoff or 0)},
             method="POST" if body is not None else "GET")
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:

@@ -129,6 +129,26 @@ def next_reset(per: str, plan_until: float | None, now: float | None = None) -> 
     return plan_until
 
 
+def tz_of(value) -> int:
+    """12-14: the app's UTC offset in seconds (X-TZ-Offset), so the daily AI organization limit
+    resets at the user's own midnight, not 00:00 UTC (4 pm in California). Clamped to real zones."""
+    try:
+        return max(-14 * 3600, min(14 * 3600, int(float(value or 0))))
+    except (TypeError, ValueError):
+        return 0
+
+
+def diary_day(tz: int = 0, now: float | None = None) -> str:
+    """The usage key of today's AI organization runs, in the user's own day."""
+    return "diary-" + period_key("day", (now or time.time()) + tz)
+
+
+def diary_resets(tz: int = 0, now: float | None = None) -> float:
+    """The user's next local midnight."""
+    now = now or time.time()
+    return next_reset("day", None, now + tz) - tz
+
+
 def credits_left(user: str, now: float | None = None) -> int:
     """Bought points not used yet. They never expire (12-09)."""
     u = get_usage()
@@ -578,7 +598,7 @@ def _split_cost(cost, limit, used, bought, spent):
 
 def _over(limit: int, period: str) -> str:
     if period.startswith("diary-"):
-        return "daily AI organization limit reached (resets at 00:00 UTC)"
+        return "daily AI organization limit reached (resets at your midnight)"
     if period == "gift":
         return f"the {limit} welcome points are used up; Pro has more"
     if period.startswith("m"):
@@ -1293,14 +1313,14 @@ async def rename_device(request: Request, authorization: str | None = Header(Non
     return {"ok": True}
 
 
-def _status(user: str, plan: dict) -> dict:
+def _status(user: str, plan: dict, tz: int = 0) -> dict:
     used = get_usage().used(user, period_key(plan["per"]))
     return {"plan": plan["name"], "why": plan["why"], "plan_until": plan["until"],
             "points_used": used, "points_limit": plan["points"], "per": plan["per"],
             # 12-08: so the app can say "82% used, back on Jan 1" like Claude does
             "resets_at": next_reset(plan["per"], plan["until"]),
-            "diary_used": get_usage().used(user, "diary-" + period_key("day")),
-            "diary_resets_at": next_reset("day", None),
+            "diary_used": get_usage().used(user, diary_day(tz)),
+            "diary_resets_at": diary_resets(tz),
             "diary_limit": diary_limit(plan) if plan["models"] else 0,
             "credits": credits_left(user),
             "credits_until": None,                 # 12-09: bought points never expire
@@ -1991,14 +2011,14 @@ async def delete_account(request: Request, authorization: str | None = Header(No
 
 
 @app.get("/v1/me")
-def me(authorization: str | None = Header(None)):
+def me(authorization: str | None = Header(None), x_tz_offset: str | None = Header(None)):
     user = user_of(authorization)
     plan = plan_of(user, account(user))
     admins = [e.strip().lower() for e in env("RELAY_ADMINS").split(",") if e.strip()]
     acct = get_usage().get_account(user) or {}
     mem = acct.get("memory") or None
     choices = selectable(plan)
-    return {"user": user, **_status(user, plan),
+    return {"user": user, **_status(user, plan, tz_of(x_tz_offset)),
             "intro_eligible": intro_eligible(acct), "billing_cycle": acct.get("billing_cycle", "month"),
             "memory": {**mem, "key": get_vault().get(user) is not None} if mem else
                       ({"key": True} if get_vault().get(user) is not None else None),   # 12-09: the account's memory
@@ -2083,7 +2103,8 @@ async def welcome_claim(request: Request, authorization: str | None = Header(Non
 
 
 @app.post("/v1/step")
-async def step(request: Request, authorization: str | None = Header(None)):
+async def step(request: Request, authorization: str | None = Header(None),
+               x_tz_offset: str | None = Header(None)):
     user = user_of(authorization)
     raw = await request.body()
     if len(raw) > LONG_BODY:
@@ -2122,7 +2143,7 @@ async def step(request: Request, authorization: str | None = Header(None)):
     if len(raw) > MAX_BODY and model not in (HAIKU, FLASH_LITE):
         raise HTTPException(413, "request too large")
     if diary:
-        get_usage().take_diary(user, diary_limit(plan), "diary-" + period_key("day"), diary_slot(body))
+        get_usage().take_diary(user, diary_limit(plan), diary_day(tz_of(x_tz_offset)), diary_slot(body))
     # Only the fields Gemini needs pass through: nothing else can be smuggled upstream.
     upstream = {k: body[k] for k in ("systemInstruction", "contents", "tools", "generationConfig")
                 if k in body}
@@ -2168,7 +2189,7 @@ async def step(request: Request, authorization: str | None = Header(None)):
                                int(meta.get("cachedContentTokenCount", 0)), usd)
     except Exception:
         pass   # the statistics must never break an answer
-    return {"model": model, **_status(user, plan), "points": points, "usd": round(usd, 5),
+    return {"model": model, **_status(user, plan, tz_of(x_tz_offset)), "points": points, "usd": round(usd, 5),
             "response": data}
 
 
