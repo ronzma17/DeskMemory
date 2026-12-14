@@ -123,3 +123,111 @@ def _html(t: dict, title: str, line: str, code: str, valid: str, warn: str, aler
   </table>
 </td></tr></table>
 </body></html>"""
+
+
+# ---- 12-14: "welcome to Pro / Max": what was bought, that it renews and how to cancel ---------------
+# California's automatic renewal law wants this acknowledgment in a form the customer can keep.
+# Written as a friendly welcome; the subscription details sit in their own calm box.
+SUB = {
+    "en": {
+        "subject": "Welcome to DeskMemory {plan}",
+        "title": "You're on {plan}",
+        "line": "Thanks for subscribing. Everything in {plan} is unlocked and ready in the app.",
+        "label": "Your subscription",
+        "price": "{plan} · {price} per {unit}",
+        "unit": {"month": "month", "year": "year"},
+        "renew": "Renews automatically every {unit} until you cancel.",
+        "cancel": "Cancel anytime in DeskMemory: Settings > Subscription > Manage subscription. "
+                  "You keep {plan} until the end of the period you paid for.",
+        "help": "Questions? Write to support@mydeskmemory.com.",
+        "tagline": "DeskMemory · your second brain",
+        "why": "You got this email because you subscribed to DeskMemory {plan}.",
+    },
+    "zh-Hans": {
+        "subject": "欢迎使用 DeskMemory {plan}",
+        "title": "你已升级为 {plan}",
+        "line": "感谢订阅。{plan} 的全部功能已经解锁，回到 DeskMemory 就能用。",
+        "label": "订阅信息",
+        "price": "{plan} · 每{unit} {price}",
+        "unit": {"month": "月", "year": "年"},
+        "renew": "每{unit}自动续费，直到你取消。",
+        "cancel": "可随时在 DeskMemory 里取消：设置 → 订阅 → 管理订阅。取消后，{plan} 可用到已付费周期结束。",
+        "help": "有问题请发邮件到 support@mydeskmemory.com。",
+        "tagline": "DeskMemory · 你的第二大脑",
+        "why": "你收到这封邮件，是因为你订阅了 DeskMemory {plan}。",
+    },
+    "zh-Hant": {
+        "subject": "歡迎使用 DeskMemory {plan}",
+        "title": "你已升級為 {plan}",
+        "line": "感謝訂閱。{plan} 的全部功能已經解鎖，回到 DeskMemory 就能用。",
+        "label": "訂閱資訊",
+        "price": "{plan} · 每{unit} {price}",
+        "unit": {"month": "月", "year": "年"},
+        "renew": "每{unit}自動續費，直到你取消。",
+        "cancel": "可隨時在 DeskMemory 裡取消：設定 → 訂閱 → 管理訂閱。取消後，{plan} 可用到已付費週期結束。",
+        "help": "有問題請寄信到 support@mydeskmemory.com。",
+        "tagline": "DeskMemory · 你的第二大腦",
+        "why": "你收到這封郵件，是因為你訂閱了 DeskMemory {plan}。",
+    },
+}
+RENEW_PRICE = {("pro", "month"): "$16.99", ("max", "month"): "$100",
+               ("pro", "year"): "$179.88", ("max", "year"): "$1,068"}
+
+
+def render_subscribed(plan: str, cycle: str, lang: str | None = None) -> tuple[str, str, str]:
+    """(subject, text, html). No language known: English, then Simplified Chinese below it."""
+    name = "Max" if plan == "max" else "Pro"
+    cycle = "year" if cycle == "year" else "month"
+    price = RENEW_PRICE[("max" if plan == "max" else "pro", cycle)]
+    langs = [pick_lang(lang)] if lang else ["en", "zh-Hans"]
+    parts = []
+    for code in langs:
+        t = SUB[code]
+        unit = t["unit"][cycle]
+        parts.append({k: (v.format(plan=name, price=price, unit=unit) if isinstance(v, str) else v) for k, v in t.items()})
+    first = parts[0]
+    subject = first["subject"] + (" · " + parts[1]["subject"] if len(parts) > 1 else "")
+    text = "\n\n----\n\n".join(
+        f"{p['title']}\n\n{p['line']}\n\n{p['label']}\n{p['price']}\n{p['renew']}\n{p['cancel']}\n\n{p['help']}"
+        for p in parts) + f"\n\n— {first['tagline']}\n{SITE}"
+    return subject, text, _sub_html(parts)
+
+
+def _sub_html(parts: list[dict]) -> str:
+    e = escape
+    first = parts[0]
+    blocks = "".join(f"""
+    <tr><td style="background:#ffffff;border:2px solid {INK};border-right-width:6px;border-bottom-width:6px;border-radius:14px;padding:26px 20px 22px">
+      <h1 style="margin:0 0 10px;font:800 24px/1.3 {FONT};color:{INK}">{e(p['title'])}</h1>
+      <p style="margin:0 0 18px;font:400 16px/1.6 {FONT};color:{INK}">{e(p['line'])}</p>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td
+        style="background:{PAPER};border:1px solid #E5DCD3;border-radius:10px;padding:14px 16px">
+        <div style="font:700 13px {FONT};color:{MUTED};letter-spacing:.3px;margin-bottom:6px">{e(p['label'])}</div>
+        <div style="font:700 15px/1.6 {FONT};color:{INK}">{e(p['price'])}</div>
+        <div style="font:400 14px/1.6 {FONT};color:{INK}">{e(p['renew'])}</div>
+        <div style="font:400 14px/1.6 {FONT};color:{MUTED};margin-top:6px">{e(p['cancel'])}</div>
+      </td></tr></table>
+      <p style="margin:16px 0 0;font:400 14px/1.55 {FONT};color:{MUTED}">{e(p['help'])}</p>
+    </td></tr>
+    <tr><td style="height:14px"></td></tr>""" for p in parts)
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light">
+<title>{e(first['title'])}</title></head>
+<body style="margin:0;padding:0;background:{PAPER}">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:{PAPER}">
+<tr><td align="center" style="padding:32px 14px">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px">
+    <tr><td style="padding:0 4px 16px">
+      <table role="presentation" cellpadding="0" cellspacing="0"><tr>
+        <td style="vertical-align:middle"><img src="{LOGO}" width="38" height="38" alt="" style="display:block;image-rendering:pixelated"></td>
+        <td style="vertical-align:middle;padding-left:9px;font:800 20px {FONT};color:{INK};letter-spacing:-.3px">DeskMemory</td>
+      </tr></table>
+    </td></tr>{blocks}
+    <tr><td align="center" style="padding:6px 10px 0;font:600 13px {FONT};color:{INK}">
+      <a href="{SITE}" style="color:{INK};text-decoration:none">{e(first['tagline'])}</a></td></tr>
+    <tr><td align="center" style="padding:6px 10px 0;font:400 12px/1.5 {FONT};color:{MUTED}">{e(first['why'])}</td></tr>
+  </table>
+</td></tr></table>
+</body></html>"""
+

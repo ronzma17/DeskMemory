@@ -1449,3 +1449,36 @@ def test_a_subscription_payment_refunded_in_full_ends_the_plan(relay, monkeypatc
     assert refund("pi_now", 1699) == "subscription refunded: plan ended"
     assert u.get_account("sub@x.com")["until"] <= r.time.time()
     assert cancelled == [("DELETE", "subscriptions/sub_9")]
+
+
+def test_a_new_subscription_gets_a_welcome_email_with_its_renewal_terms(relay, monkeypatch):
+    """12-14: after paying, a "welcome to Pro" email says the price, that it renews until
+    cancelled and how to cancel (California's automatic renewal law). A point pack gets none."""
+    import base64
+    r, c, _ = relay
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
+    ref = base64.urlsafe_b64encode(b"new@x.com").decode().rstrip("=")
+    def post(obj):
+        raw, h = _signed(r, {"type": "checkout.session.completed", "data": {"object": obj}})
+        return c.post("/v1/stripe/webhook", content=raw, headers=h).json()
+    mails = lambda: [x for x in r.get_auth().send.sent if x[0] == "email" and x[1] == "new@x.com"]
+    post({"payment_status": "paid", "id": "cs_w1", "mode": "subscription", "amount_total": 899, "amount_subtotal": 1699,
+          "client_reference_id": ref, "customer": "cus_w", "subscription": "sub_w"})
+    assert len(mails()) == 1
+    text = mails()[0][2]
+    for must in ("Pro · $16.99 per month", "Renews automatically every month until you cancel",
+                 "Settings > Subscription > Manage subscription", "每月自动续费", "support@mydeskmemory.com"):
+        assert must in text
+    post({"payment_status": "paid", "id": "cs_w1", "mode": "subscription", "amount_total": 899, "amount_subtotal": 1699,
+          "client_reference_id": ref, "customer": "cus_w", "subscription": "sub_w"})
+    assert len(mails()) == 1                                    # redelivered: no second email
+    post({"payment_status": "paid", "id": "cs_w2", "mode": "payment", "amount_subtotal": 500,
+          "client_reference_id": ref, "payment_intent": "pi_w"})
+    assert len(mails()) == 1                                    # a point pack: no welcome email
+
+
+def test_welcome_email_wording_per_plan_and_language():
+    from server import mail
+    subject, text, html = mail.render_subscribed("max", "year", "zh-Hant")
+    assert subject == "歡迎使用 DeskMemory Max" and "Max · 每年 $1,068" in text and "每年自動續費" in text
+    assert "$1,068" in html and "<script" not in html

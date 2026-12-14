@@ -1886,6 +1886,8 @@ async def stripe_webhook(request: Request):
             return {"ok": True, "note": "earlier cheaper subscription refunded"}
         if action != "granted":
             _cancel_quietly(action)
+        if not pack:
+            _welcome_mail(user, what, "year" if obj.get("amount_subtotal") in YEAR_CENTS else "month")
         return {"ok": True}
     if kind == "charge.refunded":
         return _pack_refunded(obj, now)
@@ -1941,6 +1943,20 @@ def _pack_refunded(charge: dict, now: float) -> dict:
     if not user:
         return {"ok": True, "note": "no account on this checkout"}
     return _adjust_pack(user, session["id"], int(what.split(":")[1]), charge, now)
+
+
+def _welcome_mail(user: str, plan: str, cycle: str) -> None:
+    """12-14: the "welcome to Pro / Max" email with the subscription's renewal terms and how to
+    cancel (California's automatic renewal law asks for this in a form people can keep).
+    Never holds up the payment: a mail that fails is only logged."""
+    import importlib
+    try:
+        mail = importlib.import_module(f"{__package__}.mail" if __package__ else "mail")
+        lang = (get_usage().get_account(user) or {}).get("lang")
+        subject, text, html = mail.render_subscribed(plan, cycle, lang)
+        get_auth().send.email(user, subject, text, html)
+    except Exception as e:
+        print(f"[mail] welcome to {plan} for {user} not sent: {e}", flush=True)
 
 
 def _sub_refunded(charge: dict, pi: str, now: float) -> dict:
