@@ -3350,6 +3350,8 @@ class Api:
                 return {"error": "daily AI organization limit reached", "quota": "diary"}
             if getattr(e, "code", None) == 409:
                 return {"retry_after": getattr(e, "retry_after", 60)}
+            if isinstance(e, diary.TooShort):     # 12-14: nothing was sent to the AI
+                return {"error": str(e), "too_short": True, "need_s": diary.WEEK_MIN_S}
             return {"error": str(e)}
 
     def edit_week(self, body: dict) -> dict:

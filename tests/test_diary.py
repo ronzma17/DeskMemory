@@ -114,7 +114,8 @@ def test_day_api_has_the_simple_timeline(tmp_path):
     assert morning["start"] < morning["end"]
 
 
-def test_week_facts_and_report(tmp_path):
+def test_week_facts_and_report(tmp_path, monkeypatch):
+    monkeypatch.setattr(diary, "WEEK_MIN_S", 0)   # the fixture day is short
     s = day(tmp_path)                                   # data on Wed 2026-11-25
     w = diary.week_facts(s, "2026-11-27")
     assert w["monday"] == "2026-11-23" and len(w["days"]) == 7
@@ -133,7 +134,8 @@ def test_week_facts_and_report(tmp_path):
         diary.write_week(s, ai, "2026-12-03")
 
 
-def test_user_can_correct_the_weekly_report(tmp_path):
+def test_user_can_correct_the_weekly_report(tmp_path, monkeypatch):
+    monkeypatch.setattr(diary, "WEEK_MIN_S", 0)   # the fixture day is short
     import pytest
     from deskmemory.web import Api
     s = day(tmp_path)
@@ -512,3 +514,14 @@ def test_corner_text_says_why():
     from deskmemory.tray import remind_text
     o = {"text": "send the quote", "when": {"kind": "app", "value": "OUTLOOK.EXE"}, "when_hit": True}
     assert remind_text([o], "en")[0] == "Opened OUTLOOK: send the quote"
+
+
+def test_a_week_too_short_for_a_report_is_not_sent(tmp_path):
+    """12-14: under 30 minutes recorded: no AI call, and the page is told why."""
+    import pytest
+    from deskmemory.web import Api
+    s = day(tmp_path)
+    ai = FakeAI(json.dumps({"done": ["x"], "next": []}))
+    with pytest.raises(diary.TooShort):
+        diary.write_week(s, ai, "2026-11-25")
+    assert ai.asked == []

@@ -995,6 +995,13 @@ def edit_week(store, monday: str, text: str) -> dict:
     return rep
 
 
+WEEK_MIN_S = 30 * 60   # 12-14: under half an hour recorded, a week is too thin for a report
+
+
+class TooShort(ValueError):
+    """Too little recorded for a weekly report (the page says how much is needed)."""
+
+
 def write_week(store, provider, d: str, lang: str = "Simplified Chinese") -> dict:
     import contextlib
     lock = getattr(store, "lock", None) or contextlib.nullcontext()
@@ -1013,6 +1020,8 @@ def write_week(store, provider, d: str, lang: str = "Simplified Chinese") -> dic
         payload = redact(json.dumps(body, ensure_ascii=False))[0]
     if not body["days"]:
         raise ValueError("nothing recorded that week")
+    if w.get("active_s", 0) < WEEK_MIN_S:
+        raise TooShort("too little recorded this week")
     out = _ask_json(provider, WEEK_SYSTEM.replace("{lang}", lang), payload)
     keep = {"done": [str(x)[:200] for x in out.get("done", [])][:8],
             "next": [str(x)[:200] for x in out.get("next", [])][:6],
