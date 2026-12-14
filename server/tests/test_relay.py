@@ -629,6 +629,40 @@ def test_max_plan_and_credit_packs_through_stripe(relay, monkeypatch):
     assert c.get("/v1/me", headers=t).json()["plan"] == "pro"          # credits don't change the plan
 
 
+def test_refunding_a_point_pack_takes_its_points_back(relay, monkeypatch):
+    """12-13: refund a $5 pack in Stripe -> its 3,000 points go (half refund, half the points);
+    the same event again changes nothing; points already used aren't taken below zero."""
+    import base64
+    r, c, _ = relay
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_1")
+    ref = base64.urlsafe_b64encode(b"pts@x.com").decode().rstrip("=")
+    session = {"payment_status": "paid", "id": "cs_p1", "client_reference_id": ref, "mode": "payment",
+               "amount_subtotal": 500, "payment_intent": "pi_p1"}
+
+    def post(body):
+        raw, h = _signed(r, body)
+        return c.post("/v1/stripe/webhook", content=raw, headers=h).json()
+    post({"type": "checkout.session.completed", "data": {"object": session}})
+    t = auth(r, "pts@x.com")
+    assert c.get("/v1/me", headers=t).json()["credits"] == 3000
+    monkeypatch.setattr(r, "stripe_get", lambda path, params=None:
+                        {"data": [session]} if params == {"payment_intent": "pi_p1"} else {})
+    refund = lambda back: {"type": "charge.refunded", "data": {"object": {"id": "ch_p1", "payment_intent": "pi_p1",
+                                                                            "amount": 500, "amount_refunded": back}}}
+    post(refund(250))
+    assert c.get("/v1/me", headers=t).json()["credits"] == 1500
+    post(refund(250))                                                   # redelivered: nothing more
+    assert c.get("/v1/me", headers=t).json()["credits"] == 1500
+    r.get_usage().charge("pts@x.com", 1000, "credits-used")             # 500 left
+    post(refund(500))                                                   # the rest refunded
+    assert c.get("/v1/me", headers=t).json()["credits"] == 0
+    # a subscription's charge: not a pack, nothing changes
+    monkeypatch.setattr(r, "stripe_get", lambda path, params=None: {"data": [{"mode": "subscription"}]})
+    assert post({"type": "charge.refunded", "data": {"object": {"id": "ch_s", "payment_intent": "pi_s",
+                 "amount": 1699, "amount_refunded": 1699}}})["note"] == "not a point pack"
+
+
 def test_upgrade_in_the_portal_stays_max_after_the_prorated_invoice(relay, monkeypatch):
     """12-11: Pro -> Max in the portal. Stripe sends subscription.updated (Max) and then a
     prorated invoice whose first line is the credit for unused Pro time. It must stay Max."""

@@ -1673,6 +1673,8 @@ async def stripe_webhook(request: Request):
         if action != "granted":
             _cancel_quietly(action)
         return {"ok": True}
+    if kind == "charge.refunded":
+        return _pack_refunded(obj, now)
     if not user:
         return {"ok": True, "note": "unknown customer"}
     acct = u.get_account(user) or {}
@@ -1699,6 +1701,38 @@ async def stripe_webhook(request: Request):
     elif kind == "customer.subscription.deleted":
         _set_pro(user, until=now, cancels=False)
     return {"ok": True}
+
+
+def _pack_refunded(charge: dict, now: float) -> dict:
+    """12-13: a point pack refunded in Stripe takes its points back (a partial refund, its share),
+    but never more than are left: points already used stay used. Subscription refunds don't
+    change the plan here; cancelling the subscription in Stripe does that."""
+    pi = charge.get("payment_intent") or ""
+    pi = pi if isinstance(pi, str) else pi.get("id", "")
+    paid, back = int(charge.get("amount") or 0), int(charge.get("amount_refunded") or 0)
+    if not pi or not paid or not back:
+        return {"ok": True, "note": "nothing refunded"}
+    rows = stripe_get("checkout/sessions", {"payment_intent": pi}).get("data") or []
+    session = rows[0] if rows else {}
+    what = _bought(session) if session.get("mode") == "payment" else ""
+    if not what.startswith("credits:"):
+        return {"ok": True, "note": "not a point pack"}
+    user = (_ref_user(session.get("client_reference_id")) or (session.get("customer_details") or {}).get("email", "")).strip().lower()
+    if not user:
+        return {"ok": True, "note": "no account on this checkout"}
+    target = int(what.split(":")[1]) * min(back, paid) // paid      # points this much refund takes back
+    left = credits_left(user, now)
+    key = charge.get("id", pi)
+
+    def apply(acct):
+        done = acct.setdefault("pack_refunds", {})
+        take = min(max(0, target - int(done.get(key, 0))), left)
+        done[key] = int(done.get(key, 0)) + take
+        return -take, "", "granted"
+
+    if get_usage().fulfill(f"refund:{key}:{back}", user, now, apply) is None:
+        return {"ok": True, "note": "already processed"}
+    return {"ok": True, "note": "points taken back"}
 
 
 @app.post("/v1/account/delete")
