@@ -1901,14 +1901,25 @@
   .fpic { display: block; width: 100%; border: 0; padding: 0; background: var(--bg); cursor: zoom-in; border-bottom: 1.5px solid var(--edge); }
   .fpic img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top left; }
   .fpin, .fstar { position: absolute; top: 8px; width: 31px; height: 31px; padding: 0;
-    display: grid; place-items: center; cursor: pointer; border-radius: 6px; border: 1.5px solid #281d39;
-    box-shadow: 1.5px 2px #281d39, inset 0 2px #ffffff88; transition: transform .1s, box-shadow .1s; }
-  .fpin { right: 47px; background: #faf8ff; }
-  .fpin.on { background: #cab6ff; }
-  .fstar { right: 9px; background: #fff1b6; }
-  .fpin:hover, .fstar:hover { transform: translateY(-2px); box-shadow: 1.5px 4px #281d39; }
-  .fpin:active, .fstar:active { transform: translate(1px,2px); box-shadow: none; }
-  .fpin svg, .fstar svg { width: 20px; height: 20px; pointer-events: none; }
+    display: grid; place-items: center; cursor: pointer; border-radius: 10px; border: 1px solid #28203726;
+    background: #fffffff5; color: #514c60; box-shadow: 0 1px 4px #17132226; }
+  .fpin { right: 47px; }
+  .fpin.on { background: #f1ebff; color: #7346c1; }
+  .fstar { right: 9px; background: #fff7dc; color: #b47507; }
+  .fpin svg, .fstar svg { width: 18px; height: 18px; pointer-events: none; }
+  .fpin.on svg { fill: currentColor; }
+  .fstar svg { fill: #ffca42; }
+  @media (prefers-color-scheme: dark) {
+    .fpin, .fstar { border-color: #ffffff38; background: #24232bf5; color: #e1deed; }
+    .fpin.on { background: #352b4b; color: #c1a4ff; }
+    .fstar { background: #393122; color: #ffcf64; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .fpin, .fstar { transition: transform .12s, border-color .12s; }
+    .fpin:hover, .fstar:hover { transform: translateY(-1px); }
+    .fpin:active, .fstar:active { transform: scale(.94); }
+  }
+  .fpin:hover, .fstar:hover { border-color: currentColor; }
   .filecard.gone .finfo:has(.fnoteadd) { grid-template-columns: auto 1fr; }
   .filecard.gone .finfo .ellip { grid-column: 1 / -1; }
   .fpic .fkind { max-width: calc(100% - 94px); text-align: left; }
@@ -6330,14 +6341,10 @@ async function sessAt(start, end) {     // open the timeline at a stretch, and p
   if (row) { row.scrollIntoView({ block: "center" }); row.classList.remove("flash"); void row.offsetWidth; row.classList.add("flash"); }
 }
 const fileOpen = (p, how) => api("/api/files/open", { path: p, how }).then(r => r.error && toast(t("fMissing"))).catch(() => toast(t("fMissing")));
-// Pixel controls and illustrated states for Favorites. Keep the record accessible without an image.
-const favGlyph = (star, pinned = false) => `<svg viewBox="0 0 20 20" shape-rendering="crispEdges" aria-hidden="true">
-  ${star ? `<path fill="#302038" d="M8 1h4v3h2v2h5v4h-2v2h-2v3h1v4h-4v-2H8v2H4v-4h1v-3H3v-2H1V6h5V4h2z"/>
-    <path fill="#ffbd29" d="M9 3h2v3h2v2h4v1h-2v2h-2v3h1v2h-2v-1H8v1H6v-2h1v-3H5V9H3V8h4V6h2z"/>
-    <path fill="#fff9ba" d="M9 5h1v3H8v2H5V8h3V7h1z"/>`
-  : `<path fill="#302038" d="M4 1h12v5h-2v3h2v2h2v3h-7v5H9v-5H2v-3h2V9h2V6H4z"/>
-    <path fill="${pinned ? "#9652ec" : "#afa8ce"}" d="M6 3h8v2h-2v5h2v1h2v1H4v-1h2v-1h2V5H6z"/>
-    <path fill="#fff" d="M6 3h6v1H6zM8 6h1v4H8z"/>`}</svg>`;
+const favGlyph = star => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  ${star ? '<path d="M12 2.8l2.9 5.9 6.5.95-4.7 4.6 1.1 6.5-5.8-3.1-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.95Z"/>'
+    : '<path transform="rotate(35 12 12)" d="M7 3h10l-1.7 2.6v5L19 14v1H5v-1l3.7-3.4v-5Z M12 15v6"/>'}</svg>`;
 function favStatus(kind, state, name = "") {
   const file = state === "file", text = state === "text";
   const art = file ? `<path fill="#302038" d="M0 3h8v2h10v11H0z"/><path fill="#ffbf55" d="M1 4h6v2h10v9H1z"/>
@@ -6376,7 +6383,7 @@ function renderFavs(keepFocus) {
         <button class="btn sm dark" id="fnOk">${t("save")}</button></div>`
     : f.note ? `<button class="fnote" data-note="${esc(f.key)}" title="${t("edit")}">${esc(f.note)}</button>`
     : `<button class="btn sm ghost fnoteadd" data-note="${esc(f.key)}">${cxIcon("✎")}${t("favNote")}</button>`;
-  const star = (f) => `<button class="fpin${pinSet.has(f.key) ? " on" : ""}" data-pin="${esc(f.key)}" title="${t(pinSet.has(f.key) ? "chUnpin" : "chPin")}" aria-label="${t(pinSet.has(f.key) ? "chUnpin" : "chPin")}">${favGlyph(false, pinSet.has(f.key))}</button>
+  const star = (f) => `<button class="fpin${pinSet.has(f.key) ? " on" : ""}" data-pin="${esc(f.key)}" title="${t(pinSet.has(f.key) ? "chUnpin" : "chPin")}" aria-label="${t(pinSet.has(f.key) ? "chUnpin" : "chPin")}">${favGlyph(false)}</button>
     <button class="fstar" data-un="${esc(f.key)}" title="${t("favUnstar")}" aria-label="${t("favUnstar")}">${favGlyph(true)}</button>`;
   const card = (f) => {
     if (f.kind === "shot") return `<div class="fcard" data-sortable data-id="${f.id}" data-key="${esc(f.key)}">
@@ -7629,9 +7636,12 @@ function showSettings(msg) {
 }
 
 // ---- how often a screenshot is taken (12-10): 3 / 5 / 10 seconds, each saying what it means ----
+function highlightRecommended(text) {
+  return esc(text).replace(/recommended|推荐|推薦/i, '<span class="ceRecommended">$&</span>');
+}
 function captureLabel(seconds) {
-  const text = esc(t("ceNow", seconds, t("ce" + seconds)));
-  return seconds === 5 ? text.replace(/recommended|推荐|推薦/i, '<span class="ceRecommended">$&</span>') : text;
+  const text = t("ceNow", seconds, t("ce" + seconds));
+  return seconds === 5 ? highlightRecommended(text) : esc(text);
 }
 async function captureEveryBox() {
   const cur = settings.capture_every || 5, F = { 3: 1.5, 5: 1, 10: 0.6 };
@@ -7995,7 +8005,7 @@ async function loadSystem(sys) {
       ${keyOf("pause") ? `<div class="small" style="color:var(--muted);margin-top:4px">${t("pzKey", "")}${keyLabel(keyOf("pause"))}</div>` : ""}` : `<div class="meta">${t("recOff")}</div>`}
     <label class="opt"><input type="checkbox" id="sSafe" ${sys.safe_mode ? "checked" : ""}>${t("safeT")}</label><div class="small good">✓ ${t("safeGood")}</div><div class="small bad">✗ ${t("safeBad")}</div>
     <label class="opt"><input type="checkbox" id="sPriv" ${sys.record_private && !sys.safe_mode ? "checked" : ""} ${sys.safe_mode ? "disabled" : ""}>${t("privRecT")}</label><div class="small" style="color:var(--muted)">${t("privRecNote")}</div>
-    <label class="opt"><input type="checkbox" id="sAuto" ${sys.autostart ? "checked" : ""}>${t("autoT")}</label>`;
+    <label class="opt"><input type="checkbox" id="sAuto" ${sys.autostart ? "checked" : ""}>${highlightRecommended(t("autoT"))}</label>`;
   const set = async (body) => {
     const updated = await api("/api/system", body);
     loadSystem(updated);
@@ -11698,6 +11708,21 @@ const mini = (() => {
     list.replaceChildren(); msg.textContent = ""; foot.hidden = true;
     input.removeAttribute("aria-activedescendant"); input.setAttribute("aria-expanded", "false");
   }
+  // Keep the native resize and keyboard focus immediate, even on rapid toggles.
+  let transitions = [];
+  function revealMode(animate = true) {
+    for (const effect of transitions) effect.cancel();
+    transitions = [];
+    if (!animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const targets = active ? [$("miniPanel")] : document.querySelectorAll("body > header, body > .wrap");
+    for (const el of targets) {
+      const start = active ? "translateY(-2px) scale(1.015)" : "translateY(-5px) scale(.988)";
+      transitions.push(el.animate([
+        {opacity: .4, transform: start, transformOrigin: "top center"},
+        {opacity: 1, transform: "none", transformOrigin: "top center"}
+      ], {duration: active ? 125 : 155, easing: "cubic-bezier(.2,.75,.25,1)"}));
+    }
+  }
   function restore(resize = true, forget = false) {
     if (!resize) lastSize = "";
     if (forget) input.value = "";
@@ -11706,6 +11731,7 @@ const mini = (() => {
     if (settings?.quick_clear !== false) input.value = "";
     document.body.classList.remove("miniMode");
     if (resize) fit();
+    revealMode(resize && !forget);
     if (previous?.isConnected) previous.focus({preventScroll:true});
     document.body.scrollTop = scroll;
     requestAnimationFrame(() => { if (!active && page === previousPage) document.body.scrollTop = scroll; });
@@ -11729,6 +11755,7 @@ const mini = (() => {
       $("miniClear").ariaLabel = $("miniClear").title = t("qClear");
       $("miniExpand").ariaLabel = $("miniExpand").title = t("qsFull") + " (Esc)";
       onInput(pointer);
+      revealMode();
     }
     input.focus({preventScroll:true}); input.select();
   }
