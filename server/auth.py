@@ -159,7 +159,7 @@ class Senders:
             # one line, flushed now: Cloud Run's log shows it at once (print() alone can sit in a buffer)
             print(f"[auth] (dev) email to {to}: {subject}", flush=True)
             return
-        sender = self.env("RELAY_MAIL_FROM", "DeskMemory <hello@deskmemory.app>").strip()
+        sender = self.env("RELAY_MAIL_FROM", "DeskMemory <noreply@mydeskmemory.com>").strip()   # 12-14: own domain, verified in Resend
         if "<" not in sender and " " in sender:          # "DeskMemory hi@x.com" -> "DeskMemory <hi@x.com>"
             name, addr = sender.rsplit(" ", 1)
             sender = f"{name.strip()} <{addr.strip()}>"
