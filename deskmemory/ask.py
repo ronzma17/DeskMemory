@@ -67,13 +67,14 @@ PRODUCT_FACTS = f"""Facts about DeskMemory (the only source for questions about 
   site from the history. Uninstalling removes the app.
 - Never: selling or sharing data, ads, training AI on user data.
 - Plans: Free = recording, search, timeline, gallery, day in numbers (no AI). New accounts get
-  1,000 trial points for up to 14 days. Pick Haiku, Flash-Lite or Sonnet in Ask and Chat.
-  Only Pro and Max can change the diary model.
+  1,000 free Credits once. Unused gift Credits never expire or renew. Pick Haiku, Flash-Lite or Sonnet in Ask and Chat.
+  New users sign in to claim the gift, no waiting. AI summaries, weekly reports and to-do checks
+  are included for 30 days from the claim, independent of Credits. Only Pro and Max can change the diary model.
   Opus requires Max. Ask and Chat share a picker. Settings controls daily and weekly summaries and to-dos.
-  Pro US$8.99 for an eligible first monthly payment, then US$16.99/month (9,000 points, about 900 questions).
-  Annual prepayment: Pro US$179.88 ($14.99/month), Max US$1,068 ($89/month). Points refresh monthly.
-  Max US$100/month (60,000 points). Extra points: $5 for 3,000, $20 for 13,000 (one-off, a year).
-  Smarter models use more points. Cancel any time: Settings > Subscription > Manage subscription.
+  Pro US$8.99 for an eligible first monthly payment, then US$16.99/month (9,000 Credits, about 900 questions).
+  Annual prepayment: Pro US$179.88 ($14.99/month), Max US$1,068 ($89/month). Monthly plan Credits refresh monthly.
+  Max US$100/month (60,000 Credits). Extra Credits: $5 for 3,000, $20 for 13,000 (one-off, never expire).
+  Smarter models use more Credits. Cancel any time: Settings > Subscription > Manage subscription.
 - Updates: Settings > What's new > Update now.
 - Links: privacy policy {SITE}/privacy.html · terms {SITE}/terms.html · what's new
   {SITE}/changelog.html · website {SITE}/ · help: Settings > Help & feedback."""
@@ -91,7 +92,7 @@ What kind of message is it? (12-08: memory first, but not memory only)
   tools first, then do the task with what you found.
 - Small talk or a quick general question (greetings, thanks, a word's meaning, a simple
   how-to): answer briefly and kindly WITHOUT searching. No more than a short paragraph:
-  you are not a general chatbot, and every step costs the user points.
+  you are not a general chatbot, and every step costs the user Credits.
 - Too vague to search ("find that thing"), or nothing found: say so in one line and ask
   ONE short question that would help (which app, roughly when, any word they remember).
   Don't end other answers with offers or questions.
@@ -343,6 +344,8 @@ class RelayProvider(GeminiProvider):
                 raise error from None
             hint = {401: "sign in again", 429: "busy", 402: "needs Pro",
                     413: "question too large"}.get(e.code, "")
+            if e.code == 402 and msg == "welcome AI organization ended":
+                raise ProviderError(msg, 402) from None
             if e.code == 409 and msg == "diary refresh cooldown":
                 error = ProviderError(msg, 409)
                 seconds = e.headers.get("Retry-After", "")
@@ -373,7 +376,7 @@ class RelayProvider(GeminiProvider):
         if getattr(self, "purpose", "") == "diary":
             if r.get("diary_limit") and r.get("diary_used", 0) >= r["diary_limit"]:
                 self.quota_reached = "diary"
-        elif r.get("points_limit") and r.get("points_used", 0) >= r["points_limit"] and not r.get("credits"):
+        elif r.get("points_limit") and r.get("points_used", 0) >= r["points_limit"] and (r.get("per") == "gift" or not r.get("credits")):
             self.quota_reached = "points"
         return r["response"]
 

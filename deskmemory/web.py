@@ -203,14 +203,14 @@ def file_json(t) -> dict:
 # decides what you may really use (a "pro" preview on a free account still gets 402).
 PREVIEW_HELP = {
     "free": "Preview: FREE plan (no AI). Try: Ask, the Today summary, the week draft, Subscription.",
-    "welcome": "Preview: new account, Pro trial with 12 days and 880 of 1000 points left.",
-    "gift": "Preview: new account before its welcome gift: the 10-minute goal on Today and at the top.",
-    "pro": "Preview: Pro, 1,830 of 9,000 points used.",
-    "pro86": "Preview: Pro at 86% used: the notice bottom right, the orange 'points left'.",
-    "out": "Preview: Pro with no points left: try asking -> the 'out of points' card.",
-    "credits": "Preview: Pro, month used up, 2,998 bought points left.",
+    "welcome": "Preview: new account, 880 of 1,000 free Credits left. Gift Credits never expire.",
+    "gift": "Preview: new account before its welcome gift: sign in to claim on Today or from the top bar.",
+    "pro": "Preview: Pro, 1,830 of 9,000 Credits used.",
+    "pro86": "Preview: Pro at 86% used: the notice bottom right, the orange 'Credits left'.",
+    "out": "Preview: Pro with no Credits left: try asking -> the 'out of Credits' card.",
+    "credits": "Preview: Pro, month used up, 2,998 bought Credits left.",
     "cancel": "Preview: Pro with renewal switched off (Subscription page).",
-    "max": "Preview: Max, 12,000 of 60,000 points used (no Upgrade button).",
+    "max": "Preview: Max, 12,000 of 60,000 Credits used (no Upgrade button).",
     "whatsnew": "Next start shows the 'DeskMemory is now v...' card once.",
     "update": "Preview: GitHub has v9.9.9 (corner notice, red dot, Settings > What's new).",
     "store": "Preview: installed from the Microsoft Store (What's new says the Store updates it).",
@@ -239,9 +239,9 @@ def _preview_me(state: str, base: dict) -> dict:
                  "points_used": 0, "credits": 0, "diary_limit": 0, "plan_until": None},
         "gift": {"plan": "free", "why": "free", "ai": False, "per": "month", "points_limit": 0,
                  "points_used": 0, "credits": 0, "diary_limit": 0, "plan_until": None,
-                 "welcome": {"pending": True, "days": 14, "points": 1000, "after_min": 10}},
+                 "welcome": {"pending": True, "days": 30, "points": 1000, "after_min": 0}},
         "welcome": {**pro, "plan": "welcome", "why": "welcome", "per": "gift", "points_limit": 1000,
-                    "points_used": 120, "plan_until": now + 12.3 * 86400, "resets_at": now + 12.3 * 86400,
+                    "points_used": 120, "plan_until": None, "resets_at": None, "diary_until": now + 29 * 86400,
                     "diary_limit": 8, "diary_used": 2},
         "pro": pro,
         "pro86": {**pro, "points_used": 7740},
@@ -532,6 +532,8 @@ class Api:
         m = self.me()
         if m.get("error"):
             return True
+        if m.get("plan") == "welcome" and m.get("diary_until") and m["diary_until"] <= time.time():
+            return False
         return bool(m.get("signed_in")) and m.get("ai", True) is not False
 
     def _signin_needed(self) -> bool:
@@ -650,16 +652,16 @@ class Api:
                 "intro_eligible": info.get("intro_eligible"), "billing_cycle": info.get("billing_cycle", "month"),
                 "points_used": info.get("points_used"), "points_limit": info.get("points_limit"),
                 "resets_at": info.get("resets_at"), "diary_used": info.get("diary_used"),
-                "diary_resets_at": info.get("diary_resets_at"),
+                "diary_resets_at": info.get("diary_resets_at"), "diary_until": info.get("diary_until"),
                 "cancels": bool(info.get("cancels")),
                 "credits": info.get("credits") or 0, "credits_until": info.get("credits_until"),
                 "memory": info.get("memory"),       # 12-09: the account already has a memory (key, last upload)
-                "welcome": info.get("welcome") or {"pending": False},   # 12-10: the gift unlocked by 10 minutes of use
+                "welcome": info.get("welcome") or {"pending": False},
                 "diary_limit": info.get("diary_limit"),
                 "per": info.get("per"), "models": models, "auto_model": info.get("auto_model", ""),
                 "admin": bool(info.get("admin"))}
 
-    # ---- the welcome gift (12-10): earned by 10 minutes of use, not handed out at sign-up ----
+    # ---- legacy progress endpoint for older clients. Sign-in claims no longer use this timer ----
     WELCOME_GAP = 120   # a gap between screenshots counts as use up to this many seconds
 
     def welcome_progress(self, now: float | None = None, *, visible: bool = False) -> dict:

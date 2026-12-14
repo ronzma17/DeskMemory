@@ -62,9 +62,9 @@ def env(name: str, default: str = "") -> str:
 # 12-08 pricing (guide 7.49, 7.50):
 #   free     no AI at all: recording, search, timeline, gallery and the local day summary
 #            cost us nothing, so a free account can never lose money.
-#   welcome  a NEW account, its first 14 days: 1000 points shared across welcome models, plus the AI diary
+#   welcome  a NEW account: 1,000 non-expiring Credits and 30 days of AI organization
 #            (summary / weekly report / to-do checks, at most RELAY_DIARY_DAILY a day).
-#            Used up or 14 days over: a free account. (Replaces the uncapped 3-day Pro trial.)
+#            Only the organization allowance expires.
 #   pro      $16.99 a month (12-08, was $8.99): 9,000 points ($9 of AI at most) + 30 AI diary
 #            runs a day (~$4.50 a month at most). After Stripe (2.9% + $0.30, Billing 0.7%)
 #            about $16.08 is left: even a user who uses every last point leaves ~$2.50.
@@ -114,19 +114,21 @@ MANUAL_MODELS = "claude-sonnet-5-5,claude-opus-5-5"
 def diary_limit(plan: dict) -> int:
     """AI diary requests a day (summary / weekly report / to-do checks; no points) for this
     plan. 12-08: Pro 30 (30 x ~$0.005 x 30 days + 9,000 points stays under the ~$16.08 we keep), welcome 8; RELAY_DIARY_DAILY overrides plans without one."""
+    if plan.get("name") == "welcome" and plan.get("diary_expired"):
+        return 0
     return int(plan.get("diary") or diary_daily())
 
 
 def next_reset(per: str, plan_until: float | None, now: float | None = None) -> float | None:
     """When the points come back (UTC): the 1st of next month, tomorrow 00:00, or never
-    for the one-off welcome points (they end with the welcome days)."""
+    for the one-off welcome Credits."""
     d = datetime.fromtimestamp(now or time.time(), timezone.utc)
     if per == "month":
         y, m = (d.year + 1, 1) if d.month == 12 else (d.year, d.month + 1)
         return datetime(y, m, 1, tzinfo=timezone.utc).timestamp()
     if per == "day":
         return (datetime(d.year, d.month, d.day, tzinfo=timezone.utc) + timedelta(days=1)).timestamp()
-    return plan_until
+    return None if per == "gift" else plan_until
 
 
 def tz_of(value) -> int:
@@ -175,6 +177,9 @@ def plans() -> dict:
     if not env("RELAY_PLANS"):
         return DEFAULT_PLANS
     configured = json.loads(env("RELAY_PLANS"))
+    if "welcome" in configured:
+        # Ignore obsolete launch amounts in older Cloud Run configurations.
+        configured["welcome"].update(points=1000, per="gift")
     for plan in configured.values():
         plan["models"] = list(dict.fromkeys(CARBON if m == "gemini-4-argon" else m
                                             for m in plan.get("models", [])))
@@ -301,16 +306,23 @@ def allowed_models() -> list[str]:
     return sorted_models(out)
 
 
-def welcome_days() -> float:
-    """How long a new account's welcome points last (RELAY_WELCOME_DAYS, default 14)."""
-    return float(env("RELAY_WELCOME_DAYS", "14"))
+WELCOME_DIARY_DAYS = 30
 
 
-def welcome_after() -> float:
-    """12-10: minutes of using DeskMemory before a new account's welcome gift unlocks
-    (RELAY_WELCOME_AFTER_MIN, default 10; 0 = at sign-up, as before). A gift you earn by
-    trying it is noticed; one handed out silently at sign-up wasn't."""
-    return float(env("RELAY_WELCOME_AFTER_MIN", "10"))
+def welcome_days() -> int:
+    """Keep the old opt-out switch. Positive values now enable the 30-day gift."""
+    return WELCOME_DIARY_DAYS if float(env("RELAY_WELCOME_DAYS", "30")) > 0 else 0
+
+
+def welcome_diary_until(acct: dict) -> float | None:
+    # Old claims already recorded welcomed_at. For legacy automatic grants
+    # the account creation date was also the start of the gift.
+    start = acct.get("welcomed_at")
+    if not start and acct.get("plan") == "welcome":
+        start = acct.get("created")
+        if not start:
+            return acct.get("until") or None
+    return start + WELCOME_DIARY_DAYS * 86400 if start else None
 
 
 def comped() -> set[str]:
@@ -349,11 +361,19 @@ def plan_of(user: str, acct: dict | None, now: float | None = None) -> dict:
                              d["invoice"] == acct.get("paid_invoice") and d["state"] != "won"
                              for d in acct.get("invoice_disputes", {}).values()):
         name, why, until = "free", "dispute", None
-    if name == "welcome":                 # the 1000 used up early: a free account from then on
+    # Paid plans take priority without overwriting a previous gift. Only
+    # the daily organization entitlement uses the 30-day clock.
+    diary_end = welcome_diary_until(acct or {})
+    has_gift = acct and (acct.get("plan") == "welcome" or acct.get("welcomed_at"))
+    if name == "welcome" or (name == "free" and why == "free" and has_gift):
         w = plans().get("welcome")
-        if not w or get_usage().used(user, period_key("gift")) >= w["points"]:
+        if w and ((diary_end or 0) > now or get_usage().used(user, "gift") < w["points"]):
+            name, why, until = "welcome", "welcome", None
+        else:
             name, why, until = "free", "free", None
     p = dict(plans().get(name) or plans()["free"])
+    if name == "welcome":
+        p.update(diary_until=diary_end, diary_expired=(diary_end or 0) <= now)
     p.update(name=name, why=why, until=until)
     return p
 
@@ -365,18 +385,14 @@ def gone_key(user: str) -> str:
 
 
 def account(user: str, now: float | None = None) -> dict:
-    """The user's account; a NEW one gets the welcome points (12-08; was a 3-day Pro trial).
-    Accounts made before keep what they had until it runs out."""
+    """New accounts claim the welcome gift on sign-in, once the device hash is available."""
     u = get_usage()
     acct = u.get_account(user)
     if acct is None:
         now = now or time.time()
         if "welcome" in plans() and welcome_days() > 0 and not u.get_account(gone_key(user)):
-            if welcome_after() > 0:      # 12-10: a free account first; the gift after 10 minutes of use
-                acct = {"plan": "free", "why": "free", "until": 0, "created": now, "welcome_pending": True}
-            else:
-                acct = {"plan": "welcome", "why": "welcome", "until": now + welcome_days() * 86400,
-                        "created": now}
+            # The signed-in desktop claims immediately with its device hash.
+            acct = {"plan": "free", "why": "free", "until": 0, "created": now, "welcome_pending": True}
         else:
             acct = {"plan": "free", "why": "free", "until": 0, "created": now}
         u.set_account(user, acct)
@@ -499,7 +515,8 @@ class Usage:
         with self.lock, self.db:
             self.db.execute("INSERT OR IGNORE INTO usage VALUES (?, ?, 0)", (user, period))
             plan, extra = _split_cost(cost, limit, self.used(user, period),
-                                      self.used(user, "credits-bought"), self.used(user, "credits-used"))
+                                      0 if period == "gift" else self.used(user, "credits-bought"),
+                                      self.used(user, "credits-used"))
             for key, n in ((period, plan), ("credits-used", extra)):
                 if n:
                     self.db.execute("INSERT INTO usage VALUES (?, ?, ?) ON CONFLICT(user, day)"
@@ -673,7 +690,7 @@ class FirestoreUsage:
                 return (self._ref(user, key).get(transaction=tx).to_dict() or {}).get("n", 0)
             used = read(period)
             spent = bought = 0
-            if used + cost > limit:
+            if period != "gift" and used + cost > limit:
                 bought, spent = read("credits-bought"), read("credits-used")
             plan, extra = _split_cost(cost, limit, used, bought, spent)
             for key, current, n in ((period, used, plan), ("credits-used", spent, extra)):
@@ -1320,7 +1337,8 @@ def _status(user: str, plan: dict, tz: int = 0) -> dict:
             # 12-08: so the app can say "82% used, back on Jan 1" like Claude does
             "resets_at": next_reset(plan["per"], plan["until"]),
             "diary_used": get_usage().used(user, diary_day(tz)),
-            "diary_resets_at": diary_resets(tz),
+            "diary_until": plan.get("diary_until"),
+            "diary_resets_at": diary_resets(tz) if diary_limit(plan) else None,
             "diary_limit": diary_limit(plan) if plan["models"] else 0,
             "credits": credits_left(user),
             "credits_until": None,                 # 12-09: bought points never expire
@@ -1401,11 +1419,18 @@ def _period_end(obj: dict) -> float | None:
     return float(end) if end else None
 
 
+def _preserve_gift(acct: dict) -> None:
+    # Older auto-grants only stored the creation date. Keep it before changing plan.
+    if acct.get("plan") == "welcome" and not acct.get("welcomed_at"):
+        acct["welcomed_at"] = acct.get("created") or (acct.get("until") or time.time()) - 14 * 86400
+
+
 def _set_pro(user: str, plan: str | None = None, **fields) -> None:
     """Pro or Max (whichever they pay for), with the given until / cancels / ids."""
     u = get_usage()
     acct = u.get_account(user) or {"created": time.time()}
     name = plan or acct.get("paid_plan") or "pro"
+    _preserve_gift(acct)
     acct.update(plan=name, paid_plan=name, why="paid", **fields)
     u.set_account(user, acct)
 
@@ -1791,6 +1816,7 @@ async def stripe_webhook(request: Request):
                 return 0, "", "refund"
             annual = obj.get("amount_subtotal") in YEAR_CENTS
             end = _year_end(now) if annual else now + 35 * 86400
+            _preserve_gift(acct)
             acct.update(plan=what, paid_plan=what, why="paid", until=end, ever_subscribed=True,
                         billing_cycle="year" if annual else "month", paid_at=now,
                         stripe_customer=customer, stripe_sub=new_sub, cancels=False,
@@ -2037,9 +2063,9 @@ def me(authorization: str | None = Header(None), x_tz_offset: str | None = Heade
 
 def _welcome_info(acct: dict, plan: dict) -> dict:
     w = plans().get("welcome") or {}
-    pending = bool(acct.get("welcome_pending")) and plan["name"] == "free"
+    pending = bool(acct.get("welcome_pending")) and plan["name"] == "free" and not acct.get("ever_subscribed") and bool(w and welcome_days())
     return {"pending": pending, "days": welcome_days(), "points": w.get("points", 0),
-            "after_min": welcome_after(), "created": acct.get("created")}
+            "after_min": 0, "expires": False, "created": acct.get("created")}
 
 
 def welcome_per_ip_day() -> int:
@@ -2065,11 +2091,7 @@ def _hashed(kind: str, value: str) -> str:
 
 @app.post("/v1/welcome/claim")
 async def welcome_claim(request: Request, authorization: str | None = Header(None)):
-    """12-10: the app says "10 minutes used" (it may have recorded before you signed up): the
-    welcome gift starts now. Once per address (a deleted account's address gets none), never on
-    top of a paid plan.
-    12-11: and once per computer (the app sends a hash of the PC's id: a new e-mail on the same
-    PC gets none), at most RELAY_WELCOME_PER_IP_DAY a day from one network. Only hashes are kept."""
+    """Claim on sign-in. Keep account, device and network eligibility checks."""
     user = user_of(authorization)
     try:
         body = json.loads(await request.body() or b"{}")
@@ -2079,9 +2101,9 @@ async def welcome_claim(request: Request, authorization: str | None = Header(Non
     u = get_usage()
     acct = account(user)
     now = time.time()
-    if not acct.get("welcome_pending"):
+    if not acct.get("welcome_pending") or not welcome_days() or "welcome" not in plans():
         return {"claimed": False, "why": "not_pending"}
-    if plan_of(user, acct)["name"] != "free":
+    if plan_of(user, acct)["name"] != "free" or acct.get("ever_subscribed"):
         acct["welcome_pending"] = False
         u.set_account(user, acct)
         return {"claimed": False, "why": "has_plan"}
@@ -2093,13 +2115,13 @@ async def welcome_claim(request: Request, authorization: str | None = Header(Non
     ip_key, day = _hashed("welcome-ip", client_ip(request)), period_key("day")
     if welcome_per_ip_day() and u.used(ip_key, day) >= welcome_per_ip_day():
         return {"claimed": False, "why": "busy"}     # still pending: another day, it goes through
-    acct.update(plan="welcome", why="welcome", until=now + welcome_days() * 86400, welcome_pending=False, welcomed_at=now)
+    acct.update(plan="welcome", why="welcome", until=0, welcome_pending=False, welcomed_at=now)
     u.set_account(user, acct)
     if pc_key:
         u.set_account(pc_key, {"at": now})
     u.charge(ip_key, 1, day)
     w = plans().get("welcome") or {}
-    return {"claimed": True, "days": welcome_days(), "points": w.get("points", 0), "until": acct["until"]}
+    return {"claimed": True, "days": welcome_days(), "points": w.get("points", 0), "until": None, "diary_until": welcome_diary_until(acct)}
 
 
 @app.post("/v1/step")
@@ -2142,6 +2164,8 @@ async def step(request: Request, authorization: str | None = Header(None),
             raise HTTPException(402, f"{model} needs {model_info(model)['plan'].title()}")
     if len(raw) > MAX_BODY and model not in (HAIKU, FLASH_LITE):
         raise HTTPException(413, "request too large")
+    if diary and plan.get("diary_expired"):
+        raise HTTPException(402, "welcome AI organization ended")
     if diary:
         get_usage().take_diary(user, diary_limit(plan), diary_day(tz_of(x_tz_offset)), diary_slot(body))
     # Only the fields Gemini needs pass through: nothing else can be smuggled upstream.
@@ -2149,7 +2173,7 @@ async def step(request: Request, authorization: str | None = Header(None),
                 if k in body}
     period = period_key(plan["per"])
     used_now = get_usage().used(user, period)
-    if not diary and used_now >= plan["points"] and credits_left(user) <= 0:
+    if not diary and used_now >= plan["points"] and (period == "gift" or credits_left(user) <= 0):
         raise HTTPException(429, _over(plan["points"], period))
     day = period_key("day")
     # a ceiling on what FREE users may cost in one day, all of them together (12-04): if a

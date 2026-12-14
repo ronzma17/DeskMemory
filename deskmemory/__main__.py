@@ -752,7 +752,7 @@ def ai_cmd(cfg: Config, args) -> int:
                     rel = mi.get("relative", "?") if isinstance(mi, dict) else mi
                     print(f" {mark} {m:28} costs {rel}x the cheapest per token{lock}")
                 print(f" {'*' if s.ai_model == 'auto' else ' '} {'auto':28} based on task and plan (recommended)")
-                print("Points follow real cost: big models read more and cost more per word."
+                print("Credits follow real cost: big models read more and cost more per word."
                       "\nPick: python -m deskmemory ai model NAME")
                 return 0
         elif not args.name:
@@ -915,7 +915,7 @@ def print_token_usage(tokens: dict) -> None:
 
 def plan_line(info: dict) -> str:
     """'Pro (free trial until 11-30): 12/4000 points this month' and the like."""
-    name = {"pro": "Pro", "free": "Free", "welcome": "Welcome points"}.get(info.get("plan"), info.get("plan") or "?")
+    name = {"pro": "Pro", "free": "Free", "welcome": "Welcome Credits"}.get(info.get("plan"), info.get("plan") or "?")
     why = info.get("why")
     until = info.get("plan_until")
     extra = ""
@@ -928,7 +928,7 @@ def plan_line(info: dict) -> str:
     per = {"month": "this month", "gift": "so far"}.get(info.get("per"), "today")
     used = info.get("points_used", info.get("used_today", 0))
     limit = info.get("points_limit", info.get("daily_limit", 0))
-    return f"{name}{extra}: {used}/{limit} points used {per}."
+    return f"{name}{extra}: {used}/{limit} Credits used {per}."
 
 
 def cloud_cmd(cfg: Config, store, action: str | None) -> int:

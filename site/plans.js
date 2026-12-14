@@ -19,7 +19,7 @@ const DeskPlans = (() => {
     annualNote: "Billed {0} upfront each year.",
     annualShort: "Billed yearly. Cancel anytime.",
     gift: "Welcome gift",
-    trial: "Get <strong>1,000 free points</strong> to try AI for up to 14 days. No card needed.",
+    trial: "Sign in to get <strong>1,000 free Credits that never expire</strong> and 30 days of AI summaries and to-do updates. No card needed.",
     labels: ["Explore Free", "Explore Pro", "Explore Max"],
     compare: "Compare all features and prices",
     feature: "Feature",
@@ -33,14 +33,14 @@ const DeskPlans = (() => {
       ],
       [
         "Everything in Free, plus <b>AI chat and automatic summaries</b>",
-        "<b>9,000 points a month</b> for more questions and follow-ups.",
+        "<b>9,000 Credits a month</b> for more questions and follow-ups.",
         "<b>Only remember the gist?</b> Ask AI to find the answer and check the screenshots and files it cites.",
-        "<b>Daily AI updates included.</b> Summaries, weekly reports and to-do checks use no points.",
+        "<b>Daily AI updates included.</b> Summaries, weekly reports and to-do checks use no Credits.",
         "Unlock more Claude and Gemini models. <b>Auto</b> picks one for each question."
       ],
       [
         "Everything in <b>Pro</b>",
-        "<b>60,000 points a month</b> for longer chats, more follow-ups and deeper analysis.",
+        "<b>60,000 Credits a month</b> for longer chats, more follow-ups and deeper analysis.",
         "Exclusive <b>Claude Opus 5.5</b> and our <b>strongest analysis</b> to spot key differences across documents.",
         "<b>Priority access</b> at busy times",
         "<b>Early access</b>: new features first, and your feedback handled first."
@@ -49,20 +49,20 @@ const DeskPlans = (() => {
     rows: [
       ["Recording, search and timeline", "Unlimited", "Unlimited", "Unlimited"],
       ["Time stats, to-dos and encrypted backups", "Included", "Included", "Included"],
-      ["Ask and Chat", "Welcome trial only", "9,000 points/month", "60,000 points/month"],
-      ["AI updates", "8/day during trial", "30/day", "50/day"],
-      ["Auto model selection", "Usually Haiku during trial", "Usually Gemini 3.8 Flash", "Usually Gemini 4 Carbon"],
-      ["Manual selection", "Haiku 5.5, Flash-Lite and Sonnet 5.5 during trial", "Trial models plus Gemini 3.8 Flash and Gemini 4 Carbon", "Pro models plus Claude Opus 5.5"],
+      ["Ask and Chat", "1,000 free Credits · No expiry", "9,000 Credits/month", "60,000 Credits/month"],
+      ["AI updates", "8/day for 30 days", "30/day", "50/day"],
+      ["Auto model selection", "Usually Haiku", "Usually Gemini 3.8 Flash", "Usually Gemini 4 Carbon"],
+      ["Manual selection", "Haiku 5.5, Flash-Lite and Sonnet 5.5", "Free models plus Gemini 3.8 Flash and Gemini 4 Carbon", "Pro models plus Claude Opus 5.5"],
       ["Priority access at peak times", "—", "—", "Opus is reserved for Max, so you never compete with other users for it"],
-      ["Daily / weekly summaries", "Haiku during trial", "Flash-Lite / 3.8 Flash by default. You can switch.", "3.8 Flash for both by default. Opus available."],
+      ["Daily / weekly summaries", "Haiku for 30 days", "Flash-Lite / 3.8 Flash by default. You can switch.", "3.8 Flash for both by default. Opus available."],
       ["Monthly", "$0", "$8.99 for the first eligible month, then $16.99/month", "$100/month"],
       ["Yearly", "$0", "$179.88/year ($14.99/month)", "$1,068/year ($89/month)"]
     ],
     notes: [
       "<b>Search speed.</b> A local keyword benchmark on a 113 MB database took 73 ms. Results depend on the device, data and query. Opening files, loading pages and AI responses take additional time.",
-      "<b>Points.</b> Ask and Chat share points. Usage depends on the model and how much it reads and writes. Daily summaries, weekly reports and to-do checks share a separate daily limit.",
-      "<b>Welcome gift.</b> New accounts can claim it after 10 minutes of use. The trial ends after 14 days or when points run out. You return to Free with no automatic charge.",
-      "<b>Extra points.</b> Pro and Max can add 3,000 points for $5 or 13,000 for $20. They are used after your monthly points and never expire.",
+      "<b>Credits.</b> Ask and Chat share Credits. Usage depends on the model and how much it reads and writes. Daily summaries, weekly reports and to-do checks share a separate daily limit.",
+      "<b>Welcome gift.</b> New users receive 1,000 free Credits on sign-in, once per account and device. Credits never expire. AI summaries and to-do updates are included for 30 days and use no Credits. After 30 days, remaining Credits still work in Ask and Chat. No card or automatic billing.",
+      "<b>Extra Credits.</b> Pro and Max can add 3,000 Credits for $5 or 13,000 for $20. They are used after your monthly Credits and never expire.",
       "Prices are in USD. Subscriptions renew automatically on your chosen cycle until canceled."
     ],
   };
@@ -85,7 +85,7 @@ const DeskPlans = (() => {
     annualNote: "年付 {0}，每年一次扣款",
     annualShort: "按年订阅，随时可取消续费",
     gift: "新人礼遇",
-    trial: "免费领 <strong>1,000 点</strong>，体验 AI 最长 14 天，无需绑卡。",
+    trial: "新用户登录即送 <strong>1,000 点，免费领取，永久有效</strong>，另享 30 天 AI 整理体验，无需绑卡。",
     labels: ["看看免费版能做什么", "查看 Pro 权益", "查看 Max 权益"],
     compare: "查看完整套餐对比",
     feature: "功能",
@@ -115,10 +115,10 @@ const DeskPlans = (() => {
     rows: [
       ["录制、搜索、时间线", "不限次数", "不限次数", "不限次数"],
       ["时间统计、待办、加密备份", "包含", "包含", "包含"],
-      ["问 AI 和聊天", "仅新人体验期", "每月 9,000 点", "每月 60,000 点"],
-      ["AI 整理", "体验期每天 8 次", "每天 30 次", "每天 50 次"],
-      ["智能选择模型", "体验期优先用 Haiku", "优先用 Gemini 3.8 Flash", "优先用 Gemini 4 Carbon"],
-      ["手动选择模型", "体验期可选 Haiku 5.5、Flash-Lite、Sonnet 5.5", "体验模型，另加 Gemini 3.8 Flash 和 Gemini 4 Carbon", "全部 Pro 模型，另加 Claude Opus 5.5"],
+      ["问 AI 和聊天", "赠送 1,000 点，永久有效", "每月 9,000 点", "每月 60,000 点"],
+      ["AI 整理", "前 30 天每天 8 次", "每天 30 次", "每天 50 次"],
+      ["智能选择模型", "优先用 Haiku", "优先用 Gemini 3.8 Flash", "优先用 Gemini 4 Carbon"],
+      ["手动选择模型", "可选 Haiku 5.5、Flash-Lite、Sonnet 5.5", "免费版模型，另加 Gemini 3.8 Flash 和 Gemini 4 Carbon", "全部 Pro 模型，另加 Claude Opus 5.5"],
       ["高峰期优先访问", "—", "—", "Opus 只对 Max 开放，高峰期也不用跟其他用户抢"],
       ["每日小结 / 周报", "体验期使用 Haiku", "默认 Flash-Lite / 3.8 Flash，可更换", "默认均为 3.8 Flash，可换用 Opus"],
       ["月付", "$0", "符合条件的首次月订阅首月 $8.99，之后 $16.99/月", "$100/月"],
@@ -127,7 +127,7 @@ const DeskPlans = (() => {
     notes: [
       "<b>搜索速度</b> 项目在 113 MB 本地数据库上的一次关键词检索测试结果为 73 毫秒。实际速度取决于设备、数据量和关键词，不含打开文件、加载网页或 AI 回答的时间。",
       "<b>点数怎么算？</b> 问 AI 和聊天共用点数。用的模型不同、阅读的资料长短不同，每次花的点数也不同。每日小结、周报和待办检查共用整理次数，单独计算。",
-      "<b>新人如何领取？</b> 新账号使用满 10 分钟即可领取。1,000 点用完或满 14 天後回到免费版，不自动扣款。",
+      "<b>新人如何领取？</b> 新用户登录即免费领取 1,000 点，永久有效。每个账号、每台设备限领一次。另享 30 天 AI 整理体验，不消耗点数。体验结束后，剩余点数仍可用于问 AI 和聊天。无需绑卡，不自动扣费。",
       "<b>点数不够用？</b> Pro 和 Max 可加购 3,000 点（$5）或 13,000 点（$20）。加购点数用完当月额度后才会消耗，余额不会过期。",
       "价格均为美元。付费订阅按所选周期自动续费，可随时取消续费。"
     ],
@@ -151,7 +151,7 @@ const DeskPlans = (() => {
     annualNote: "年付 {0}，每年一次扣款",
     annualShort: "按年訂閱，隨時可取消續費",
     gift: "新人禮遇",
-    trial: "免費領 <strong>1,000 點</strong>，體驗 AI 最長 14 天，無需綁卡。",
+    trial: "新用戶登入即送 <strong>1,000 點，免費領取，永久有效</strong>，另享 30 天 AI 整理體驗，無需綁卡。",
     labels: ["看看免費版能做什麼", "檢視 Pro 權益", "檢視 Max 權益"],
     compare: "檢視完整方案比較",
     feature: "功能",
@@ -181,10 +181,10 @@ const DeskPlans = (() => {
     rows: [
       ["錄製、搜尋、時間線", "不限次數", "不限次數", "不限次數"],
       ["時間統計、待辦、加密備份", "包含", "包含", "包含"],
-      ["問 AI 和聊天", "僅新人體驗期", "每月 9,000 點", "每月 60,000 點"],
-      ["AI 整理", "體驗期每天 8 次", "每天 30 次", "每天 50 次"],
-      ["智慧選擇模型", "體驗期優先用 Haiku", "優先用 Gemini 3.8 Flash", "優先用 Gemini 4 Carbon"],
-      ["手動選擇模型", "體驗期可選 Haiku 5.5、Flash-Lite、Sonnet 5.5", "體驗模型，另加 Gemini 3.8 Flash 和 Gemini 4 Carbon", "全部 Pro 模型，另加 Claude Opus 5.5"],
+      ["問 AI 和聊天", "贈送 1,000 點，永久有效", "每月 9,000 點", "每月 60,000 點"],
+      ["AI 整理", "前 30 天每天 8 次", "每天 30 次", "每天 50 次"],
+      ["智慧選擇模型", "優先用 Haiku", "優先用 Gemini 3.8 Flash", "優先用 Gemini 4 Carbon"],
+      ["手動選擇模型", "可選 Haiku 5.5、Flash-Lite、Sonnet 5.5", "免費版模型，另加 Gemini 3.8 Flash 和 Gemini 4 Carbon", "全部 Pro 模型，另加 Claude Opus 5.5"],
       ["高峰期優先訪問", "—", "—", "Opus 只對 Max 開放，高峰期也不用跟其他使用者搶"],
       ["每日小結 / 週報", "體驗期使用 Haiku", "預設 Flash-Lite / 3.8 Flash，可更換", "預設均為 3.8 Flash，可換用 Opus"],
       ["月付", "$0", "符合條件的首次月訂閱首月 $8.99，之後 $16.99/月", "$100/月"],
@@ -193,7 +193,7 @@ const DeskPlans = (() => {
     notes: [
       "<b>搜尋速度</b> 專案在 113 MB 本地資料庫上的一次關鍵字檢索測試結果為 73 毫秒。實際速度取決於裝置、資料量和關鍵字，不含開啟檔案、載入網頁或 AI 回答的時間。",
       "<b>點數怎麼算？</b> 問 AI 和聊天共用點數。用的模型不同、閱讀的資料長短不同，每次花的點數也不同。每日小結、週報和待辦檢查共用整理次數，單獨計算。",
-      "<b>新人如何領取？</b> 新帳號使用滿 10 分鐘即可領取。1,000 點用完或滿 14 天後回到免費版，不自動扣款。",
+      "<b>新人如何領取？</b> 新用戶登入即免費領取 1,000 點，永久有效。每個帳號、每台裝置限領一次。另享 30 天 AI 整理體驗，不消耗點數。體驗結束後，剩餘點數仍可用於問 AI 和聊天。無需綁卡，不自動扣費。",
       "<b>點數不夠用？</b> Pro 和 Max 可加購 3,000 點（$5）或 13,000 點（$20）。加購點數用完當月額度後才會消耗，餘額不會過期。",
       "價格均為美元。付費訂閱按所選週期自動續費，可隨時取消續費。"
     ],

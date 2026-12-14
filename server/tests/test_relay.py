@@ -255,28 +255,55 @@ def test_plans_comped_and_models(relay, monkeypatch):
     assert c.get("/v1/me", headers=auth(r, "me@x.com")).json()["why"] == "comped"
 
 
-def test_new_account_gets_welcome_points_then_free(relay, monkeypatch):
-    """12-08: a new account gets 1000 points (here 20) on the default model for 14 days; used up
-    or expired, it's a free account. Welcome usage counts toward the free daily budget."""
+def test_gift_credits_outlive_organization_and_paid_plan(relay, monkeypatch):
     r, c, _ = relay
-    plans = json.loads(r.env("RELAY_PLANS"))
-    plans["welcome"] = {"points": 20, "per": "gift", "models": plans["pro"]["models"]}
-    monkeypatch.setenv("RELAY_PLANS", json.dumps(plans))
-    monkeypatch.setenv("RELAY_WELCOME_DAYS", "14")
-    monkeypatch.setenv("RELAY_WELCOME_AFTER_MIN", "0")          # at sign-up (the 12-08 way)
-    t = auth(r, "new@x.com")
-    flash = json.dumps({"model": "gemini-3.5-flash", "contents": []})
-    monkeypatch.setattr(r, "forward", lambda m, b: (200, meta(9000)))
-    res = c.post("/v1/step", headers=t, content=flash).json()          # $0.009 -> 9 points
-    assert res["plan"] == "welcome" and res["points"] == 9 and res["plan_until"] > r.time.time() + 13.9 * 86400
-    assert r.get_usage().used("_free_usd", "usd-" + r.period_key("day")) > 0    # counted in the free budget
-    c.post("/v1/step", headers=t, content=flash)                          # 18 of 20
-    c.post("/v1/step", headers=t, content=flash)                          # 27: over, so...
-    me = c.get("/v1/me", headers=t).json()
-    assert me["plan"] == "free" and me["models"] == ["gemini-3.5-flash-lite"]   # ...free now
-    acct = r.get_usage().get_account("new@x.com")                         # expiry works too
-    r.get_usage().set_account("other@x.com", dict(acct, until=r.time.time() - 1))
-    assert c.get("/v1/me", headers=auth(r, "other@x.com")).json()["plan"] == "free"
+    monkeypatch.delenv("RELAY_PLANS")
+    monkeypatch.setenv("RELAY_WELCOME_DAYS", "14")  # old deployment
+    start = now = time.time()
+    monkeypatch.setattr(r.time, "time", lambda: now)
+    user = "gift@x.com"
+    def me():
+        return c.get("/v1/me", headers=auth(r, user)).json()
+    def step(**kw):
+        return c.post("/v1/step", headers=auth(r, user), json={"contents": [], **kw})
+
+    assert me()["welcome"]["pending"]
+    got = c.post("/v1/welcome/claim", headers=auth(r, user), json={"pc": "A"}).json()
+    assert got["diary_until"] == start + 30 * 86400 and got["until"] is None
+    monkeypatch.setattr(r, "forward", lambda m, b: (200, meta(100)))
+    assert step().json()["points"] == 1
+    assert me()["points_limit"] == 1000 and me()["resets_at"] is None
+    assert r.get_usage().used("_free_usd", "usd-" + r.period_key("day")) > 0
+    now = start + 30 * 86400 - 1
+    assert step(purpose="diary", diary_task="day").status_code == 200
+    now += 1
+    assert me()["diary_limit"] == 0 and me()["diary_resets_at"] is None
+    for task in ["day", "week", "todo"]:
+        assert step(purpose="diary", diary_task=task).status_code == 402
+    assert me()["points_used"] == 1
+    assert step(model=r.SONNET).status_code == 200
+    r._set_pro(user, plan="pro", until=now + 86400)
+    assert me()["plan"] == "pro" and me()["diary_limit"] > 0
+    now += 400 * 86400
+    assert me()["plan"] == "welcome" and me()["points_used"] == 2
+    assert me()["diary_limit"] == 0 and step().status_code == 200
+    assert not c.post("/v1/welcome/claim", headers=auth(r, user)).json()["claimed"]
+
+
+@pytest.mark.parametrize("stamp", ["created", "welcomed_at"])
+def test_existing_gift_migration_preserves_spending(relay, monkeypatch, stamp):
+    r, c, _ = relay
+    monkeypatch.delenv("RELAY_PLANS")
+    user = "old@x.com"
+    start = time.time() - 21 * 86400
+    r.usage.set_account(user, {"plan": "welcome", stamp: start, "until": start + 14 * 86400})
+    r.usage.charge(user, 450, "gift")
+    info = c.get("/v1/me", headers=auth(r,user)).json()
+    assert info["plan"] == "welcome" and info["points_used"] == 450
+    assert info["diary_until"] == start + 30 * 86400 and info["resets_at"] is None
+    r._set_pro(user, until=time.time() - 1)
+    after = c.get("/v1/me", headers=auth(r, user)).json()
+    assert after["points_used"] == 450 and after["diary_until"] == info["diary_until"]
 
 
 def test_old_trial_accounts_keep_pro_until_it_ends(relay):
@@ -311,10 +338,10 @@ def test_app_shows_the_plan_and_model_list(relay, monkeypatch, tmp_path, capsys)
     from deskmemory.config import Config
     from deskmemory.privacy import Settings, save_settings
     r, c, _ = relay
-    assert "Free: 0/3 points used today." == cli.plan_line(c.get("/v1/me", headers=auth(r)).json())
+    assert "Free: 0/3 Credits used today." == cli.plan_line(c.get("/v1/me", headers=auth(r)).json())
     trial = {"plan": "pro", "why": "trial", "plan_until": 1796000000, "per": "month",
              "points_used": 12, "points_limit": 4000}
-    assert cli.plan_line(trial).startswith("Pro (free trial until ") and "12/4000 points used this month" in cli.plan_line(trial)
+    assert cli.plan_line(trial).startswith("Pro (free trial until ") and "12/4000 Credits used this month" in cli.plan_line(trial)
     # `ai model` lists every model with its cost, Pro ones marked; picking a Pro one on free is refused
     monkeypatch.setattr(ask.RelayProvider, "me", lambda self: c.get("/v1/me", headers=auth(r)).json())
     st = Settings()
@@ -553,7 +580,7 @@ def test_me_says_when_points_come_back(relay):
     t = 1796083200.0                                       # 2026-12-01 00:00 UTC
     assert r.next_reset("month", None, t + 5 * 86400) == 1798761600.0      # 2027-01-01
     assert r.next_reset("day", None, t + 3600) == t + 86400
-    assert r.next_reset("gift", 123.0, t) == 123.0                          # welcome: when it ends
+    assert r.next_reset("gift", 123.0, t) is None
     me = c.get("/v1/me", headers=auth(r)).json()
     assert me["resets_at"] > r.time.time() and me["diary_used"] == 0 and me["diary_limit"] >= 1
 
@@ -907,9 +934,7 @@ def test_one_computer_at_a_time(relay, monkeypatch):
     assert c.post("/v1/device/claim", headers=h, json={"device": "../x"}).status_code == 400
 
 
-def test_welcome_gift_is_earned_after_ten_minutes(relay, monkeypatch):
-    """12-10: a new account starts free; after 10 minutes of use the app claims the gift:
-    the welcome plan (days + points) starts then. Once, never over a paid plan, not too early."""
+def test_welcome_gift_on_login_without_timer(relay, monkeypatch):
     r, c, _ = relay
     plans = json.loads(r.env("RELAY_PLANS"))
     plans["welcome"] = {"points": 500, "per": "gift", "models": plans["pro"]["models"]}
@@ -918,12 +943,13 @@ def test_welcome_gift_is_earned_after_ten_minutes(relay, monkeypatch):
     monkeypatch.setenv("RELAY_WELCOME_AFTER_MIN", "10")
     t = auth(r, "gift@x.com")
     me = c.get("/v1/me", headers=t).json()
-    assert me["plan"] == "free" and me["welcome"]["pending"] and me["welcome"]["days"] == 14 and me["welcome"]["points"] > 0
+    assert me["plan"] == "free" and me["welcome"]["pending"] and me["welcome"]["days"] == 30 and me["welcome"]["points"] == 1000
+    assert me["welcome"]["after_min"] == 0 and not me["welcome"]["expires"]
     real = r.time.time
     got = c.post("/v1/welcome/claim", headers=t).json()
-    assert got["claimed"] and got["days"] == 14
+    assert got["claimed"] and got["days"] == 30
     me = c.get("/v1/me", headers=t).json()
-    assert me["plan"] == "welcome" and not me["welcome"]["pending"] and me["plan_until"] > real() + 13.9 * 86400
+    assert me["plan"] == "welcome" and not me["welcome"]["pending"] and me["diary_until"] > real() + 29.9 * 86400
     assert c.post("/v1/welcome/claim", headers=t).json() == {"claimed": False, "why": "not_pending"}
 
 
@@ -1187,7 +1213,7 @@ def test_count_input_includes_system_and_tools(monkeypatch):
     assert "max_tokens" not in seen
 
 
-def test_trial_sonnet_shares_gift_and_expires(relay, monkeypatch):
+def test_gift_empty_still_includes_diary(relay, monkeypatch):
     r, c, sent = relay
     monkeypatch.delenv("RELAY_PLANS")
     monkeypatch.delenv("RELAY_PRICES")
@@ -1200,9 +1226,11 @@ def test_trial_sonnet_shares_gift_and_expires(relay, monkeypatch):
     usage.take(user, 1000, 998, r.period_key("gift"))
     assert send(r.SONNET).json()["model"] == r.SONNET
     assert usage.used(user, r.period_key("gift")) == 1000
-    assert send(r.SONNET).status_code == 402
-    assert c.get("/v1/me", headers=auth(r)).json()["models"] == []
+    assert send(r.SONNET).status_code == 429
     assert len(sent) == 2
+    assert c.post("/v1/step", headers=auth(r), json={"contents": [], "purpose": "diary"}).status_code == 200
+    assert usage.used(user, "gift") == 1000
+    assert r.plan_of(user, usage.get_account(user), time.time() + 601)["name"] == "free"
 
 
 @pytest.mark.parametrize("plan", ["pro", "max"])
