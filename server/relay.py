@@ -1449,8 +1449,19 @@ def _cancel_quietly(sub: str) -> None:
         print(f"[stripe] couldn't cancel {sub}: {e.detail}")
 
 
+DOUBLE_S = 2 * 3600                  # 12-13: two plans paid within this long = two pages open at once
+PLAN_RANK = {"pro": 1, "max": 2}
+
+
 def _undo_double(sub: str, invoice: str) -> None:
-    """Cancel a second subscription right away and refund what it charged (12-11)."""
+    """Cancel a second subscription right away and refund what it charged (12-11). No invoice
+    given (12-13): the subscription's own latest invoice, looked up before cancelling."""
+    if not invoice:
+        try:
+            invoice = (stripe_get(f"subscriptions/{sub}") or {}).get("latest_invoice") or ""
+            invoice = invoice.get("id", "") if isinstance(invoice, dict) else invoice
+        except HTTPException as e:
+            print(f"[stripe] couldn't find the invoice of {sub}: {e.detail}")
     _cancel_quietly(sub)
     if not invoice:
         return
@@ -1584,13 +1595,23 @@ async def stripe_webhook(request: Request):
             if live and old and new_sub and what == acct.get("paid_plan"):
                 acct["dup_refund"] = now
                 return 0, "", "refund"
+            # 12-13: two payment pages for DIFFERENT plans, both paid within a short time (Max page
+            # still open, then Pro bought too): keep the better plan, refund the other in full.
+            # Before, the later one simply replaced the earlier, so paying Max then Pro lost the $100.
+            double = live and old and new_sub and now - float(acct.get("paid_at") or 0) < DOUBLE_S
+            if double and PLAN_RANK.get(what, 0) < PLAN_RANK.get(acct.get("paid_plan"), 0):
+                acct["dup_refund"] = now
+                return 0, "", "refund"                    # the cheaper one came second: undone
             if (obj.get("metadata") or {}).get("dm_offer") == "first_pro" and not intro_eligible(acct):
                 return 0, "", "refund"
             annual = obj.get("amount_subtotal") in YEAR_CENTS
             end = _year_end(now) if annual else now + 35 * 86400
             acct.update(plan=what, paid_plan=what, why="paid", until=end, ever_subscribed=True,
-                        billing_cycle="year" if annual else "month",
+                        billing_cycle="year" if annual else "month", paid_at=now,
                         stripe_customer=customer, stripe_sub=new_sub, cancels=False)
+            if double:                                    # the better one came second: the first is undone
+                acct["dup_refund"] = now
+                return 0, customer, "refund_old:" + old
             return 0, customer, old if live and old and new_sub else "granted"
 
         action = u.fulfill(session, user, now, apply)
@@ -1599,6 +1620,9 @@ async def stripe_webhook(request: Request):
         if action == "refund":
             _undo_double(new_sub, obj.get("invoice") or "")
             return {"ok": True, "note": "duplicate subscription refunded"}
+        if action.startswith("refund_old:"):
+            _undo_double(action.split(":", 1)[1], "")
+            return {"ok": True, "note": "earlier cheaper subscription refunded"}
         if action != "granted":
             _cancel_quietly(action)
         return {"ok": True}

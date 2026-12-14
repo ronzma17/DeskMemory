@@ -1165,3 +1165,45 @@ def test_claim_once_across_db_connections(tmp_path):
     with ThreadPoolExecutor(6) as pool:
         assert sorted(pool.map(claim, stores)) == [200] + [409] * 5
     assert stores[0].used("u", "diary-today") == 1
+
+
+def test_two_different_plans_paid_at_once_keep_the_better_one(relay, monkeypatch):
+    """12-13: the Max page and then the Pro page were both paid: Max stays, Pro is cancelled and
+    refunded (it used to replace Max, losing the $100). The other way round: Max replaces Pro,
+    and the earlier Pro is refunded. Hours later it's a real switch: nothing is refunded."""
+    import base64
+    r, c, _ = relay
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_x")
+    calls = []
+    monkeypatch.setattr(r, "stripe_api", lambda path, form, method="POST": calls.append((method, path, dict(form))) or {})
+    monkeypatch.setattr(r, "stripe_get", lambda path, params=None:
+                        {"latest_invoice": "in_old"} if path.startswith("subscriptions/") else {"id": path, "payment_intent": "pi_" + path.split("/")[-1]})
+
+    def post(who, sess, sub, cents, inv=""):
+        ref = base64.urlsafe_b64encode(who.encode()).decode().rstrip("=")
+        body = {"type": "checkout.session.completed", "data": {"object": {"payment_status": "paid", "id": sess, "mode": "subscription",
+                "client_reference_id": ref, "customer": "cus_" + sess, "subscription": sub, "invoice": inv, "amount_total": cents, "amount_subtotal": cents}}}
+        raw, h = _signed(r, body)
+        return c.post("/v1/stripe/webhook", content=raw, headers=h).json()
+    # Max first, then Pro: Pro is undone
+    post("a@x.com", "cs_1", "sub_max", 10000)
+    got = post("a@x.com", "cs_2", "sub_pro", 1699, "in_pro")
+    assert got["note"] == "duplicate subscription refunded"
+    assert ("DELETE", "subscriptions/sub_pro", {}) in calls and ("POST", "refunds", {"payment_intent": "pi_in_pro", "reason": "duplicate"}) in calls
+    acct = r.get_usage().get_account("a@x.com")
+    assert acct["plan"] == "max" and acct["stripe_sub"] == "sub_max" and acct["dup_refund"]
+    # Pro first, then Max: Max stays, the earlier Pro is cancelled and refunded
+    calls.clear()
+    post("b@x.com", "cs_3", "sub_pro2", 1699)
+    got = post("b@x.com", "cs_4", "sub_max2", 10000)
+    assert got["note"] == "earlier cheaper subscription refunded"
+    assert ("DELETE", "subscriptions/sub_pro2", {}) in calls and ("POST", "refunds", {"payment_intent": "pi_in_old", "reason": "duplicate"}) in calls
+    acct = r.get_usage().get_account("b@x.com")
+    assert acct["plan"] == "max" and acct["stripe_sub"] == "sub_max2"
+    # hours later: a real switch, the old one only stops (no refund)
+    calls.clear()
+    post("d@x.com", "cs_5", "sub_pro3", 1699)
+    acct = r.get_usage().get_account("d@x.com"); acct["paid_at"] -= 3 * 3600; r.get_usage().set_account("d@x.com", acct)
+    post("d@x.com", "cs_6", "sub_max3", 10000)
+    assert ("DELETE", "subscriptions/sub_pro3", {}) in calls and not any(p == "refunds" for _, p, _ in calls)
