@@ -2099,7 +2099,7 @@
          box-shadow: 4px 4px 0 var(--hard); padding: 14px 18px; font-size: 16px; line-height: 1.55; max-width: 380px;
          transition: opacity .25s; }
   .say.paidNotice { top: 22px; left: 50%; transform: translateX(-50%); display: flex; gap: 14px;
-    align-items: center; width: max-content; max-width: min(440px, 90vw); pointer-events: none; z-index: 200; }
+    align-items: center; width: max-content; max-width: min(440px, 90vw); cursor: pointer; z-index: 200; }
   .paidNotice svg { width: 42px; flex: none; }
   .paidNotice small { display: block; color: var(--muted); font-size: 13px; }
   .say.gone { opacity: 0; }
@@ -6677,7 +6677,10 @@ function showPurchase(m, previous, pack = false) {
     : upgradeMessage(m).slice(title.length).replace(/^ · /, "");
   box.innerHTML = faceBrain("happy") + "<div><b>" + esc(title) + "</b><small>" + esc(detail) + "</small></div>";
   document.body.appendChild(box);
-  setTimeout(() => box.remove(), 5500);
+  // 12-13: stays 10 seconds; a click closes it sooner
+  const close = () => { box.classList.add("gone"); setTimeout(() => box.remove(), 260); };
+  box.onclick = close;
+  setTimeout(close, 10000);
   if (still()) return;
   box.querySelector("svg").animate([{transform:"translateY(0)"},{transform:"translateY(-9px)"},{transform:"translateY(0)"}],
     {duration:440, easing:"steps(8)", iterations:2});
