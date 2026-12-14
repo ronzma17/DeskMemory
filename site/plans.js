@@ -211,8 +211,9 @@ const DeskPlans = (() => {
     const prices = ["$0", year ? "$14.99" : intro ? "$8.99" : app?.pro || "$16.99", year ? "$89" : app?.max || "$100"];
     const notes = [copy.freeNote, intro ? copy.intro : copy.monthlyNote, copy.monthlyNote];
     if (year) {
-      notes[1] = copy.annualNote.replace("{0}", "$179.88");
-      notes[2] = copy.annualNote.replace("{0}", "$1,068");
+      // 12-13: in the app the cards don't show the yearly total (the note under the button says it renews yearly)
+      notes[1] = app ? "" : copy.annualNote.replace("{0}", "$179.88");
+      notes[2] = app ? "" : copy.annualNote.replace("{0}", "$1,068");
     }
     const cards = tiers.map((tier, i) => {
       const current = app?.current === tier;

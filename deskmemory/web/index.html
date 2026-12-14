@@ -6639,10 +6639,7 @@ async function startBuy(kind) {
   const checkIntro = !yearly && kind === "pro" && !hasAccountPromo();
   const url = yearly ? billing[yearKey(kind)] : kind === "pro" ? billing.checkout : kind === "max" ? billing.max_checkout : ((billing.credits || [])[+kind.slice(5)] || {}).url;
   if (!url && !checkIntro) return alertBox(t("buySoon"));
-  // 12-11: a payment page for a plan is already open: don't let a second click lead to paying twice
-  // 12-13: one plain warning, whichever plan's page was opened first
-  if (!kind.startsWith("pack:") && payWait && !payWait.kind.startsWith("pack:") && Date.now() - payWait.at < 30 * 60e3
-      && !(await confirmBox(t("payOtherT"), t("payOther"), t("payOtherGo"), { cancel: t("payNo") }))) return;
+  if (!kind.startsWith("pack:") && !(await payPageFree())) return;
   $("modal").classList.remove("on");
   if (yearly && !(await confirmBox(cycleText(true), yearNote(kind), t("upgrade")))) return;
   if (checkIntro) {
@@ -6688,6 +6685,13 @@ function showPurchase(m, previous, pack = false) {
   welcomeConfetti(box, box.offsetWidth/2, box.offsetHeight);
 }
 let payWait = null;
+// 12-11/12-13: a payment or change-plan page (checkout, Stripe portal, switch to yearly / Max) is
+// already open: whatever is clicked next (any plan, monthly or yearly tab), one plain warning first,
+// so two pages can't both be paid
+async function payPageFree() {
+  if (!payWait || payWait.kind.startsWith("pack:") || Date.now() - payWait.at > 30 * 60e3) return true;
+  return !!(await confirmBox(t("payOtherT"), t("payOther"), t("payOtherGo"), { cancel: t("payNo") }));
+}
 function payWaitStart(kind) {
   const was = { user: me?.user, cycle: me?.billing_cycle, plan: me && me.plan, why: me && me.why, credits: (me && me.credits) || 0, cancels: !!(me && me.cancels) };
   clearInterval(payWait && payWait.timer);
@@ -7897,10 +7901,8 @@ let annualPlans = false;
 const localPrice = (en, cn, tw=cn) => LANG === "en" ? en : LANG === "zh-Hant" ? tw : cn;
 const cycleText = annual => annual ? localPrice("Yearly", "年付") : localPrice("Monthly", "月付");
 const yearTotal = plan => plan === "max" ? "$1,068" : "$179.88";
-const yearNote = plan => localPrice(
-  `Billed ${yearTotal(plan)} upfront each year. Renews yearly until canceled.`,
-  `每年一次支付 ${yearTotal(plan)}，按年自动续费，可随时取消。`,
-  `每年一次支付 ${yearTotal(plan)}，按年自動續訂，可隨時取消。`);
+// 12-13: no yearly total on the Subscription page, just how it renews
+const yearNote = plan => localPrice("Renews yearly until canceled.", "按年自动续费，可随时取消。", "按年自動續訂，可隨時取消。");
 const hasAccountPromo = () => !!(promo?.code && promo.owner === me?.user);
 const introAvailable = () => me?.intro_eligible === true && !hasAccountPromo() && !["pro","max"].includes(me?.plan);
 const introNote = () => localPrice("First month $8.99, then $16.99/month until canceled.",
@@ -7967,7 +7969,7 @@ function subscriptionHtml() {
     <div class="meter ${lvOf(Math.round(100 * used / lim))}"><i style="width:${Math.min(100, 100 * used / lim)}%"></i></div>
     ${me.resets_at && me.per !== "gift" ? `<div class="small" style="margin-top:4px">${t("resetsOn", esc(when(me.resets_at)))}</div>` : ""}
     ${me.diary_limit ? `<div class="small" style="margin-top:4px">${t("diaryLine", me.diary_used || 0, me.diary_limit)}</div>` : ""}` : ""}
-    ${paid ? `<div class="small" style="margin-top:12px">${me.cancels ? t("endsOn", until) : until ? t("renewOn", until, me.billing_cycle === "year" ? yearTotal(me.plan) : me.plan === "max" ? "$100" : esc(PRICE())) : t("subActive")}</div>` : ""}
+    ${paid ? `<div class="small" style="margin-top:12px">${me.cancels ? t("endsOn", until) : until ? me.billing_cycle === "year" ? t("subRenews", until) : t("renewOn", until, me.plan === "max" ? "$100" : esc(PRICE())) : t("subActive")}</div>` : ""}
     ${me.why === "comped" ? "" : `<div class="row" style="margin-top:12px;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn${paid ? " dark" : ""}" id="subManage">${t("manage")}</button>
       ${paid ? "" : `<span class="small meta">${t("manageAny")}</span>`}</div>`}`;
 }
@@ -7985,6 +7987,7 @@ function wireSub() {
   wirePromo();
   // Manage subscription (12-08): straight into YOUR Stripe portal, already signed in
   const portal = async (btn) => {
+    if (!(await payPageFree())) return;
     btn.disabled = true;
     const r = await api("/api/billing/portal", {}).catch(() => null);
     btn.disabled = false;
@@ -7996,6 +7999,7 @@ function wireSub() {
   if ($("subMax")) $("subMax").onclick = () => startBuy("max");
   // 12-13: straight to Stripe's "confirm this change" page for the plan asked for (else the portal)
   const switchTo = async (btn, to) => {
+    if (!(await payPageFree())) return;
     btn.disabled = true;
     const r = await api("/api/billing/switch", { to }).catch(() => null);
     btn.disabled = false;
