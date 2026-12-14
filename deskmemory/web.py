@@ -78,7 +78,13 @@ def _keys_of(raw: str) -> dict:
 def program_of(path: str) -> str:
     """A program the user picked in the file dialog -> its file name (WeChat.exe). A shortcut
     (.lnk, like the ones in the Start menu) is followed to the program it starts."""
-    from pathlib import PureWindowsPath
+    from pathlib import PurePosixPath, PureWindowsPath
+    if sys.platform == "darwin" or str(path).rstrip("/").endswith(".app"):
+        # 12-13: a Mac app (/Applications/WeChat.app) -> its name as the window list shows it
+        p = PurePosixPath(str(path).rstrip("/"))
+        if p.suffix.lower() != ".app":
+            raise ValueError("pick a program (.app)")
+        return p.stem
     p = PureWindowsPath(path)                     # Windows paths, also when tests run elsewhere
     if p.suffix.lower() == ".lnk" and sys.platform == "win32":
         import subprocess
@@ -2046,7 +2052,7 @@ class Api:
         elif kind == "app" and value:
             if "\\" in value or "/" in value:              # a file the user picked (12-09)
                 value = program_of(value)
-            elif "." not in value:
+            elif "." not in value and sys.platform != "darwin":   # 12-13: Mac app names have no .exe
                 value += ".exe"
         elif kind == "folder" and value:
             value = value.rstrip("\\/") or value

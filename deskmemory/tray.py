@@ -537,9 +537,11 @@ def run_tray(cfg: Config, login: bool = False) -> int:
         with ui_lock:
             if not ui:
                 ui.append(WebUI(cfg, recorder=RecorderHooks()).start())
-            if sys.platform == "darwin":   # 12-13: no app window on the Mac yet: the page in the browser
-                ui[0].open()
-                return
+            if sys.platform == "darwin":
+                import importlib.util
+                if importlib.util.find_spec("webview") is None:   # pywebview not installed: the browser
+                    ui[0].open()
+                    return
             running = window.proc and window.proc.poll() is None
             if mode == "toggle" and not running:
                 mode = "full" if load_settings(cfg.data_dir).quick_full else "mini"

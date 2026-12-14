@@ -155,3 +155,26 @@ def test_mac_menu_bar_keeps_the_retina_picture(monkeypatch):
     from PIL import Image
     assert made[0].size == (22.0, 22.0) and shown == [made[0]]
     assert Image.open(io.BytesIO(made[0].data)).size == (44, 44)
+
+
+def test_mac_picked_app_is_its_name(monkeypatch):
+    from deskmemory import web
+    monkeypatch.setattr(web.sys, "platform", "darwin")
+    assert web.program_of("/Applications/WeChat.app") == "WeChat"
+    with pytest.raises(ValueError):
+        web.program_of("/Users/me/notes.txt")
+
+
+def test_mac_quick_search_bar_bounds():
+    """12-13: 680 points wide, a fifth down the screen; later sizes keep the bar's top-left."""
+    x, y, w, h = mac_native.mini_bounds((0, 0, 1512, 945), 120)
+    assert (w, h) == (680, 120) and x == (1512 - 680) / 2 and y + h == 945 - 945 / 5
+    x2, y2, w2, h2 = mac_native.mini_bounds((0, 0, 1512, 945), 400, ((x, y), (w, h)))
+    assert (x2, y2 + h2, h2) == (x, y + h, 400)
+
+
+def test_mac_window_modes_through_a_file(tmp_path, monkeypatch):
+    from deskmemory import quicksearch
+    monkeypatch.setattr(quicksearch.sys, "platform", "darwin")
+    quicksearch.WindowModes(tmp_path).request("mini")
+    assert (tmp_path / "window-mode").read_text().startswith("mini ")

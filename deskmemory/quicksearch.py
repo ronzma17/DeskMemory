@@ -13,6 +13,10 @@ class WindowModes:
 
     def __init__(self, data_dir):
         self.events = {}
+        self.path = None
+        if sys.platform == "darwin":        # 12-13: no Windows events: a small file in the data folder
+            from pathlib import Path
+            self.path = Path(data_dir) / "window-mode"
         if sys.platform == "win32":
             import win32event
             for mode in ("mini", "toggle", "full"):
@@ -20,11 +24,19 @@ class WindowModes:
                 self.events[mode] = win32event.CreateEvent(None, False, False, name)
 
     def request(self, mode):
+        if self.path is not None:
+            import time
+            try:
+                self.path.write_text(f"{mode} {time.time()}", encoding="utf-8")
+            except OSError:
+                pass
         if self.events:
             import win32event
             win32event.SetEvent(self.events[mode])
 
     def listen(self, window):
+        if self.path is not None:
+            return self._listen_file(window)
         if not self.events:
             return
         import win32event
@@ -41,6 +53,36 @@ class WindowModes:
                     window.run_js(f'window.deskMode("{mode}")')
                 except Exception as e:
                     print(f"[window] {mode}: {e}", flush=True)
+
+        threading.Thread(target=run, daemon=True, name="window-mode").start()
+
+
+    def _listen_file(self, window):
+        path = self.path
+        try:
+            seen = path.read_text(encoding="utf-8")
+        except OSError:
+            seen = ""
+
+        def run():
+            nonlocal seen
+            window.events.loaded.wait()
+            import time
+            while True:
+                time.sleep(0.2)
+                try:
+                    now = path.read_text(encoding="utf-8")
+                except OSError:
+                    continue
+                if now == seen:
+                    continue
+                seen = now
+                mode = now.split(" ")[0]
+                if mode in ("mini", "toggle", "full"):
+                    try:
+                        window.run_js(f'window.deskMode("{mode}")')
+                    except Exception as e:
+                        print(f"[window] {mode}: {e}", flush=True)
 
         threading.Thread(target=run, daemon=True, name="window-mode").start()
 

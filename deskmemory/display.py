@@ -36,10 +36,23 @@ def make_dpi_aware() -> None:
         pass
 
 
+def _mac_work_area() -> tuple[int, int]:
+    """12-13: the main screen without the menu bar and Dock, in points (what window sizes use)."""
+    try:
+        import AppKit
+        f = AppKit.NSScreen.mainScreen().visibleFrame()
+        return int(f.size.width), int(f.size.height)
+    except Exception:
+        return 0, 0
+
+
 def logical_work_area() -> tuple[int, int]:
     """The main screen without the taskbar, in LOGICAL pixels (what window sizes use).
     Works whether or not this process is DPI aware: an unaware process is told logical
     sizes and 96 dpi, an aware one real sizes and the real dpi; dividing gives the same."""
+    import sys
+    if sys.platform == "darwin":
+        return _mac_work_area()
     try:
         import ctypes
         from ctypes import wintypes

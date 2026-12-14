@@ -2389,7 +2389,19 @@ function applyTheme(mode) {
   for (const [r, orig] of DARK_RULES) r.media.mediaText = mode === "dark" ? "all" : mode === "light" ? "not all" : orig;
   document.documentElement.dataset.theme = mode;
   document.documentElement.style.colorScheme = mode === "system" ? "light dark" : mode;   // scrollbars, date pickers, checkboxes
+  setTimeout(tellTitleColour, 0);
 }
+// 12-13 (Mac): the see-through title bar above the page takes the top bar's colour, also
+// after a switch to dark / light (here or in System Settings). Windows: no such method, nothing.
+function tellTitleColour() {
+  const api = window.pywebview && window.pywebview.api;
+  if (!api || !api.title_colour) return;
+  const el = document.querySelector("header") || document.body || document.documentElement;
+  const c = (getComputedStyle(el).backgroundColor.match(/\d+/g) || []).slice(0, 3);
+  if (c.length === 3) api.title_colour("#" + c.map(n => (+n).toString(16).padStart(2, "0")).join("")).catch(() => {});
+}
+window.addEventListener("pywebviewready", tellTitleColour);
+try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => setTimeout(tellTitleColour, 50)); } catch (e) {}
 applyTheme(document.documentElement.dataset.theme);
 </script>
 </head>

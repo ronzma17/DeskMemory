@@ -237,3 +237,136 @@ def visible_windows() -> list[tuple[str, str, tuple[int, int, int, int], int]]:
         found.append((str(w.get("kCGWindowOwnerName") or ""), str(w.get("kCGWindowName") or ""),
                       box, int(w.get("kCGWindowNumber", 0))))
     return found
+
+
+# ---- the app window (12-13) -----------------------------------------------------------
+# The same page and layout as on Windows. The Mac keeps its own title bar (traffic lights,
+# drag, double-click to zoom, green button for full screen), made see-through and the page's
+# colour, so it reads as part of the app instead of a grey strip.
+
+def ns_window(window):
+    """pywebview window -> its NSWindow."""
+    ns = window.native
+    if hasattr(ns, "setTitlebarAppearsTransparent_"):
+        return ns
+    inner = getattr(ns, "window", None)
+    return inner() if callable(inner) else inner
+
+
+def _on_main(fn) -> None:
+    from PyObjCTools import AppHelper
+    AppHelper.callAfter(fn)
+
+
+def _colour(hex_bg: str):
+    import AppKit
+    r, g, b = (int(hex_bg[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    return AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(r, g, b, 1.0)
+
+
+def style_window(window, hex_bg: str) -> None:
+    """See-through title bar in the page's colour, no title text, the brain in the Dock."""
+    def go():
+        try:
+            import io
+            import AppKit
+            import Foundation
+            ns = ns_window(window)
+            ns.setTitlebarAppearsTransparent_(True)
+            ns.setTitleVisibility_(AppKit.NSWindowTitleHidden)
+            ns.setBackgroundColor_(_colour(hex_bg))
+            from .brainicon import icon
+            b = io.BytesIO()
+            icon("recording", 512).save(b, "png")
+            image = AppKit.NSImage.alloc().initWithData_(Foundation.NSData(b.getvalue()))
+            AppKit.NSApplication.sharedApplication().setApplicationIconImage_(image)
+        except Exception as e:
+            print(f"[window] mac style: {e}", flush=True)
+    _on_main(go)
+
+
+def set_title_colour(window, hex_bg: str) -> None:
+    """The page switched light / dark: the title bar follows."""
+    def go():
+        try:
+            ns_window(window).setBackgroundColor_(_colour(hex_bg))
+        except Exception:
+            pass
+    _on_main(go)
+
+
+def dark_mode() -> bool:
+    """System Settings > Appearance is Dark."""
+    try:
+        import Foundation
+        return str(Foundation.NSUserDefaults.standardUserDefaults().stringForKey_("AppleInterfaceStyle") or "") == "Dark"
+    except Exception:
+        return False
+
+
+def activate(pid: int) -> bool:
+    """Bring another process's window to the front (a second click on Open DeskMemory)."""
+    try:
+        import AppKit
+        app = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+        if app is None:
+            return False
+        return bool(app.activateWithOptions_(AppKit.NSApplicationActivateIgnoringOtherApps))
+    except Exception:
+        return False
+
+
+def mini_bounds(area, height, frame=None):
+    """Quick Search bar, in points, Cocoa coordinates (origin bottom-left). area = (x, y, w, h)
+    of the screen without menu bar and Dock; frame = the bar's current frame to keep its top-left."""
+    ax, ay, aw, ah = area
+    width = min(680, aw)
+    h = min(max(56, min(height, 700)), ah)
+    if frame is None:
+        x = ax + (aw - width) / 2
+        top = ay + ah - ah / 5                      # a fifth down from the top, like Windows
+    else:
+        (fx, fy), (fw, fh) = frame
+        x, top = fx, fy + fh
+    top = min(top, ay + ah)
+    x = max(ax, min(x, ax + aw - width))
+    return x, max(ay, top - h), width, h
+
+
+class MacMini:
+    """Quick Search on the Mac: the same window becomes a floating bar without title bar
+    buttons, and goes back exactly as it was. Main thread only."""
+
+    def __init__(self):
+        self.saved = None
+
+    def apply(self, ns, height) -> None:
+        import AppKit
+        buttons = [ns.standardWindowButton_(i) for i in (0, 1, 2)]   # close, minimize, zoom
+        if not height:
+            if self.saved is not None:
+                frame, minimum, level, mask = self.saved
+                ns.setStyleMask_(mask)
+                ns.setLevel_(level)
+                ns.setMinSize_(minimum)
+                ns.setFrame_display_animate_(frame, True, False)
+                for b in buttons:
+                    if b is not None:
+                        b.setHidden_(False)
+                self.saved = None
+            return
+        first = self.saved is None
+        if first:
+            self.saved = (ns.frame(), ns.minSize(), ns.level(), ns.styleMask())
+            ns.setMinSize_((1, 1))
+            ns.setLevel_(AppKit.NSFloatingWindowLevel)
+            ns.setStyleMask_(ns.styleMask() | AppKit.NSWindowStyleMaskFullSizeContentView)
+            for b in buttons:
+                if b is not None:
+                    b.setHidden_(True)
+        screen = ns.screen() or AppKit.NSScreen.mainScreen()
+        v = screen.visibleFrame()
+        cur = None if first else ((ns.frame().origin.x, ns.frame().origin.y),
+                                  (ns.frame().size.width, ns.frame().size.height))
+        x, y, w, h = mini_bounds((v.origin.x, v.origin.y, v.size.width, v.size.height), height, cur)
+        ns.setFrame_display_animate_(((x, y), (w, h)), True, False)

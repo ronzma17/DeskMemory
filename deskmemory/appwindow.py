@@ -66,6 +66,9 @@ class AppWindow:
 
 def bring_to_front(pid: int) -> bool:
     """Find the window of that process and show it (restore it if minimized)."""
+    if sys.platform == "darwin":                       # 12-13
+        from .mac_native import activate
+        return activate(pid)
     hwnd = find_window(pid)
     if not hwnd:
         return False
@@ -323,6 +326,9 @@ class Bridge:
 
     def compact(self, height: int, scale: float, pointer: bool = False) -> bool:
         """12-11: resize THIS form. A zero height restores the full window."""
+        if sys.platform == "darwin":                   # 12-13: points already, no scale
+            return self._mac_compact(height)
+
         def apply():
             try:
                 self._mini.apply(self._window.native, height, scale, pointer)
@@ -336,6 +342,29 @@ class Bridge:
                     threading.Thread(target=self._window.run_js, args=("window.miniFailed()",),
                                      daemon=True).start()
         return self._on_ui_thread(apply)
+
+    def _mac_compact(self, height: int) -> bool:
+        import threading
+
+        from .mac_native import MacMini, _on_main, ns_window
+        if not isinstance(self._mini, MacMini):
+            self._mini = MacMini()
+
+        def apply():
+            try:
+                self._mini.apply(ns_window(self._window), height)
+            except Exception as e:
+                print(f"[window] mini layout: {e}", flush=True)
+                threading.Thread(target=self._window.run_js, args=("window.miniFailed()",),
+                                 daemon=True).start()
+        _on_main(apply)
+        return True
+
+    def title_colour(self, hex_bg: str) -> None:
+        """12-13 (Mac): the page changed light / dark; the see-through title bar follows."""
+        if sys.platform == "darwin" and self._window is not None and str(hex_bg).startswith("#"):
+            from .mac_native import set_title_colour
+            set_title_colour(self._window, str(hex_bg)[:7])
 
     def set_mode(self, mode: str) -> None:
         """"login": a small window with only the sign-in card; "app": the full app."""
@@ -356,6 +385,9 @@ class Bridge:
 
     def pick_programs(self) -> list:
         """Programs or their shortcuts (the Start menu is full of them: no need to know .exe)."""
+        if sys.platform == "darwin":                   # 12-13: apps in /Applications
+            return self._dialog("OPEN", allow_multiple=True, directory="/Applications",
+                                file_types=("Applications (*.app)",))
         start = os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"), r"Microsoft\Windows\Start Menu\Programs")
         return self._dialog("OPEN", allow_multiple=True, directory=start if os.path.isdir(start) else "",
                             file_types=("Programs and shortcuts (*.exe;*.lnk)", "All files (*.*)"))
@@ -575,7 +607,12 @@ def page_color(data_dir: Path | None = None) -> str:
             theme = load_settings(data_dir).theme
         except Exception:
             pass
-    dark = theme == "dark" or (theme not in ("light", "dark") and windows_dark())
+    if sys.platform == "darwin":
+        from .mac_native import dark_mode
+        system_dark = dark_mode()
+    else:
+        system_dark = windows_dark()
+    dark = theme == "dark" or (theme not in ("light", "dark") and system_dark)
     return DARK_BG if dark else LIGHT_BG
 
 
@@ -634,11 +671,19 @@ def run_window(url: str, data_dir: Path) -> int:
         from .quicksearch import WindowModes
         WindowModes(data_dir).listen(bridge._window)
         show_when_ready(bridge._window)
+        if sys.platform == "darwin":
+            from .mac_native import style_window
+            bg = page_color(data_dir)
+            bridge._window.events.shown += lambda *_: style_window(bridge._window, bg)
         if sys.platform == "win32" and getattr(sys.stdout, "fileno", None):
             watch_for_hangs(data_dir)
         # private_mode: WebView2 keeps no cache on disk, so decrypted screenshots
         # never end up as plain files in its cache folder.
-        webview.start(gui="edgechromium", private_mode=True, icon=icon_file(data_dir))
+        # 12-13: on the Mac pywebview uses the system's WebKit (no gui argument)
+        if sys.platform == "darwin":
+            webview.start(private_mode=True)
+        else:
+            webview.start(gui="edgechromium", private_mode=True, icon=icon_file(data_dir))
         if sys.platform == "win32":
             # The window is closed: end this process now. A page call still waiting on a
             # helper thread must not keep an invisible DeskMemory process alive (12-08).
