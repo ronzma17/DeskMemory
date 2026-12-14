@@ -7933,7 +7933,7 @@ function planCards() {
   }
   return DeskPlans.html(LANG, annualPlans, {
     current, currentLabel: t("curPlan"), brain: faceBrain("open"), actions,
-    waiting: !!payWait, intro: introAvailable(), pro: esc(PRICE()), max: esc(maxPrice),
+    intro: introAvailable(), pro: esc(PRICE()), max: esc(maxPrice),
     showGift: giftPending() || giftGuest()
   });
 }
