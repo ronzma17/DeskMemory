@@ -570,6 +570,40 @@ def test_welcome_gift_minutes_and_claim(data, monkeypatch):
     assert len(pc) == 64 and int(pc, 16) >= 0 and api.pc_id() == pc
 
 
+def test_gift_window_without_tray(data):
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    api.store.conn.execute("DELETE FROM captures")
+    for second in range(601):
+        assert api.welcome_progress(now=second, visible=True)["seconds"] == second
+    assert api.welcome_progress(now=900)["seconds"] == 600
+    assert api.welcome_progress(now=901, visible=True)["seconds"] == 600
+    assert api.welcome_progress(now=902, visible=True)["seconds"] == 601
+    api.flush_gift_time()
+    assert float(api.store.get_meta("gift:window_seconds")) == 601
+
+
+def test_gift_refresh_alignment(data):
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    api.store.conn.execute("DELETE FROM captures")
+    api.welcome_progress(now=1000, visible=True)
+    almost = api.welcome_progress(now=1000.995, visible=True)
+    assert (almost["seconds"], almost["next_ms"]) == (0, 5)
+    after = api.welcome_progress(now=1001.04, visible=True)
+    assert (after["seconds"], after["next_ms"]) == (1, 960)
+
+
+def test_gift_window_does_not_double_count_recording(data):
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    api.store.conn.execute("DELETE FROM captures")
+    api.store.conn.execute("INSERT INTO captures (ts, image_path, dhash) VALUES (1000, 'x.webp', '0')")
+    for second in range(131):
+        assert api.welcome_progress(now=1000 + second, visible=True)["seconds"] == second
+    assert float(api.store.get_meta("gift:window_seconds")) == 10
+
+
 def test_guest_gift_only_on_new_installs(data):
     """12-10: the sign-in gift invitation shows on a new install until someone signs in, then never again."""
     tmp_path, _ = data
