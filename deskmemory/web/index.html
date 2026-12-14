@@ -8410,7 +8410,7 @@ function drawLogin(mode, email) {
 // California's Automatic Renewal Law asks for exactly that, and it keeps refunds and
 // chargebacks (which can get a Stripe account closed) away.
 let billing = {};
-const SITE = "https://ronzma17.github.io/DeskMemory";   // GitHub forwards this to the own domain once it's set
+const SITE = "https://mydeskmemory.com";   // 12-14: own domain (the old github.io address forwards here)
 const PRICE = () => String(billing.price || "$16.99").split("/")[0].trim();
 function openExternal(url) {           // the app window hands real links to the web browser
   const a = document.createElement("a"); a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";

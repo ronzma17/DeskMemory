@@ -13,8 +13,8 @@ from __future__ import annotations
 
 from html import escape
 
-LOGO = "https://ronzma17.github.io/DeskMemory/img/brain.png"
-SITE = "https://ronzma17.github.io/DeskMemory/"
+LOGO = "https://mydeskmemory.com/img/brain.png"
+SITE = "https://mydeskmemory.com/"
 
 INK, PAPER, PINK, BLUSH, ROSE, MUTED = "#1E1530", "#FBF7F4", "#F28AAA", "#FFE3EC", "#A8325E", "#6B6078"
 FONT = "Inter,-apple-system,'Segoe UI',Roboto,'Microsoft YaHei','PingFang SC','Microsoft JhengHei',sans-serif"

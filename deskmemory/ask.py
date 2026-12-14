@@ -50,7 +50,7 @@ SCREEN_PAGE = 2500       # read_screen gives a screen in pages of this many char
 # much is Pro?": the AI must not guess or make things up about us, so it answers only from
 # here and links to the website. Keep this in step with site/privacy.html, site/terms.html
 # and the plans in server/relay.py when any of them change.
-SITE = "https://ronzma17.github.io/DeskMemory"
+SITE = "https://mydeskmemory.com"
 PRODUCT_FACTS = f"""Facts about DeskMemory (the only source for questions about the product):
 - Where data lives: screenshots and the text read from them stay on this PC, encrypted
   (database: SQLCipher; screenshots: AES-GCM). We (the makers) have no copy and can't read them.

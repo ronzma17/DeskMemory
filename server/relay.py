@@ -1490,8 +1490,8 @@ def intro_checkout(authorization: str | None = Header(None)):
     form = {"mode": "subscription", "line_items[0][price]": price, "line_items[0][quantity]": 1,
             "discounts[0][coupon]": coupon, "metadata[dm_offer]": "first_pro",
             "client_reference_id": ref, "customer_email": user,
-            "success_url": env("RELAY_CHECKOUT_SUCCESS") or "https://ronzma17.github.io/DeskMemory/thanks.html",
-            "cancel_url": env("RELAY_PORTAL_RETURN") or "https://ronzma17.github.io/DeskMemory/"}
+            "success_url": env("RELAY_CHECKOUT_SUCCESS") or "https://mydeskmemory.com/thanks.html",
+            "cancel_url": env("RELAY_PORTAL_RETURN") or "https://mydeskmemory.com/"}
     session = stripe_api("checkout/sessions", form)
     if session.get("amount_total") != 899 or not session.get("url"):
         raise HTTPException(503, "intro checkout mismatch")
