@@ -81,6 +81,19 @@
   .avatar { width: 36px; height: 36px; border-radius: 50%; border: 0; cursor: pointer; font-weight: 700; color: #fff;
             background: var(--ai); display: grid; place-items: center; }
   .avatar.plain { background: var(--line); color: var(--ink); }
+  /* 12-13: the avatar in the plan's colours (the same as the .tier badges in Subscription) */
+  .avatar { --av: 36px; position: relative; width: var(--av); height: var(--av); font-size: calc(var(--av) * .42); padding: 0; flex: none; }
+  .avatar b { font: inherit; }
+  .avatar.t-free { background: #111; color: #fff; }
+  .avatar.t-try { background: #FFF1C2; color: #7A4B00; box-shadow: inset 0 0 0 2px #F5B800; }
+  .avatar.t-pro { color: #fff; background: linear-gradient(100deg, #F28AAA 0%, #B57BFF 45%, #5AA9FF 100%); background-size: 200% 100%;
+                  animation: tierShine 6s ease-in-out infinite; text-shadow: 0 1px 0 rgba(0,0,0,.18); }
+  .avatar.t-max { color: #F5C451; background: linear-gradient(100deg, #1E1530, #4A3A7A 55%, #1E1530); background-size: 200% 100%;
+                  animation: tierShine 6s ease-in-out infinite; box-shadow: inset 0 0 0 1.5px rgba(245,196,81,.75); }
+  .avatar .crown { position: absolute; width: calc(var(--av) * .5); height: auto; top: calc(var(--av) * -.3); right: calc(var(--av) * -.14);
+                   transform: rotate(18deg); shape-rendering: crispEdges; pointer-events: none;
+                   filter: drop-shadow(1px 0 0 #1E1530) drop-shadow(-1px 0 0 #1E1530) drop-shadow(0 1px 0 #1E1530) drop-shadow(0 -1px 0 #1E1530); }
+  @media (prefers-reduced-motion: reduce) { .avatar.t-pro, .avatar.t-max { animation: none; } }
   .signin { border: 1px solid var(--line); background: var(--panel); border-radius: 99px; padding: 0 16px; min-height: 36px; cursor: pointer; font-weight: 600; }
   .menu { position: absolute; right: 0; top: 44px; width: 290px; background: var(--panel); border: 1px solid var(--line);
           border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.14); padding: 8px; display: none; z-index: 20; }
@@ -6461,6 +6474,21 @@ async function showDay(d, at) {
 const freePlan = () => !!(me && me.signed_in && me.ai === false);
 const PRO = `<i class="tier pro">PRO</i>`, FREE = `<i class="tier free">FREE</i>`, MAX = `<i class="tier max">MAX</i>`, TRY = `<i class="tier try">TRIAL</i>`;
 const tagOf = (x) => !x || x.ai === false ? FREE : x.plan === "max" ? MAX : x.plan === "welcome" ? TRY : PRO;   // 12-10: the trial isn't Pro
+// 12-13: the avatar wears the plan, in the same colours as the PRO / MAX / TRIAL badges: the first
+// letter of the email, a pixel crown on Max. Yellow (trial) only once the new-user gift was claimed.
+const tierOf = (x) => !x || x.ai === false || (x.welcome && x.welcome.pending) ? "free"
+  : x.plan === "max" ? "max" : x.plan === "welcome" ? "try" : "pro";
+const CROWN = (() => {
+  const rows = ["G...G...G", "GG.GGG.GG", "GGGGGGGGG", "GRGGRGGRG", "GGGGGGGGG"], col = { G: "#F5C451", R: "#F28AAA" };
+  let r = "";
+  rows.forEach((row, y) => [...row].forEach((c, x) => { if (col[c]) r += `<rect x="${x}" y="${y}" width="1" height="1" fill="${col[c]}"/>`; }));
+  return `<svg class="crown" viewBox="0 0 9 5" aria-hidden="true">${r}</svg>`;
+})();
+function avatarHtml(tag, id, size) {
+  const x = me || {}, tier = tierOf(x), letter = esc((x.user || "?")[0].toUpperCase());
+  return `<${tag} class="avatar t-${tier}"${id ? ` id="${id}"` : ""}${size ? ` style="--av:${size}px"` : ""}${tag === "button"
+    ? ` title="${esc(x.user || "")}" aria-label="${t("account")}"` : ""}><b>${letter}</b>${tier === "max" ? CROWN : ""}</${tag}>`;
+}
 // 12-09: signed out (and no key of your own): asking needs an account. Say so, with the button.
 function needSignIn() {
   if (!me || me.signed_in || me.own_key) return false;
@@ -6835,7 +6863,7 @@ function renderAccount() {
     box.innerHTML = `${viewAs}${giftPill()}<button class="signin" id="sIn" ${busy ? "disabled" : ""}>${busy ? loading(t("signingIn")) : t("signIn")}</button>${gear}`;
     $("sIn").onclick = openSignIn;
   } else {
-    box.innerHTML = `${viewAs}${giftPill()}${planBadge()}<button class="avatar" id="av" title="${esc(me.user)}" aria-label="${t("account")}">${esc((me.user || "?")[0].toUpperCase())}</button>${gear}`;
+    box.innerHTML = `${viewAs}${giftPill()}${planBadge()}${avatarHtml("button", "av")}${gear}`;
     $("planBadge").onclick = async (e) => {
       if (e.target.closest("#pvOff")) {               // 12-09: leave the preview from the window itself
         me = await api("/api/preview", { state: "off" }).catch(() => me);
@@ -6920,7 +6948,7 @@ function showAccount() {
   mainFor("set:account").innerHTML = `<div class="head"><h1>${t("secT")}</h1></div>
     <div class="cols"><section class="col-main">
       <div class="card"><div class="row" style="align-items:center;gap:14px">
-          <span class="avatar" style="width:48px;height:48px;font-size:20px">${esc((me.user || "?")[0].toUpperCase())}</span>
+          ${avatarHtml("span", "", 48)}
           <div style="min-width:0"><div style="font-weight:700;overflow-wrap:anywhere">${esc(me.user)}</div><div class="meta">${planText(me)}</div></div></div>
         <div class="meta" style="margin-top:12px">${t(me.per === "gift" ? "usedGift" : me.per === "month" ? "usedMonth" : "usedToday", used.toLocaleString(), lim.toLocaleString())}</div>
         <div class="meter ${lvOf(Math.round(100 * used / lim))}"><i style="width:${Math.min(100, 100 * used / lim)}%"></i></div></div>
