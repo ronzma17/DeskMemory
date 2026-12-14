@@ -1379,3 +1379,37 @@ def test_daily_organization_limit_follows_the_users_midnight():
     assert r.diary_day(0, now) == "diary-2026-12-15"
     assert r.diary_resets(-8 * 3600, now) == now + 7 * 3600     # 2026-12-15 00:00 local
     assert r.tz_of("99999999") == 14 * 3600 and r.tz_of("junk") == 0
+
+
+def test_ids_stripe_no_longer_knows_are_forgotten_instead_of_the_email_sign_in_page(relay, monkeypatch):
+    """12-14: an account that paid in the test sandbox, after the switch to the live keys: Stripe has
+    no such customer or subscription. Not the portal's email sign-in page: the stale ids and the
+    paid plan they gave are dropped, and the app is told ("gone") so it can show the real plan."""
+    import io
+    import urllib.error
+    r, c, _ = relay
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_live_1")
+    monkeypatch.setenv("RELAY_PORTAL_URL", "https://billing.stripe.com/p/login/xyz")
+    u = r.get_usage()
+    def sandboxed():
+        u.set_account("paid@x.com", {"plan": "max", "paid_plan": "max", "why": "paid", "until": r.time.time() + 86400,
+                                     "stripe_customer": "cus_test", "stripe_sub": "sub_test", "points_bought": 5})
+        u.set_account("stripe:cus_test", {"user": "paid@x.com"})
+    missing = urllib.error.HTTPError("https://api.stripe.com/v1/x", 404, "Not Found", {},
+                                     io.BytesIO(b'{"error": {"code": "resource_missing", "param": "customer"}}'))
+    assert isinstance(r._stripe_error(missing), r.StripeGone)
+    def gone(*a, **k):
+        raise r.StripeGone(409, "Stripe has no such customer or subscription")
+    monkeypatch.setattr(r, "stripe_api", gone)
+    monkeypatch.setattr(r, "stripe_get", gone)
+    for path, body in (("/v1/billing/portal", None), ("/v1/billing/switch", {"to": "pro"})):
+        sandboxed()
+        res = c.post(path, json=body, headers=auth(r, "paid@x.com")).json()
+        assert res == {"gone": True}
+        acct = u.get_account("paid@x.com")
+        assert not any(k in acct for k in ("stripe_customer", "stripe_sub", "paid_plan", "why", "plan", "until"))
+        assert acct["points_bought"] == 5                        # nothing else is touched
+        assert not u.get_account("stripe:cus_test")
+    # a plain Stripe error (not "no such ...") still keeps everything
+    other = urllib.error.HTTPError("https://api.stripe.com/v1/x", 400, "Bad", {}, io.BytesIO(b'{"error": {"code": "parameter_invalid"}}'))
+    assert not isinstance(r._stripe_error(other), r.StripeGone)

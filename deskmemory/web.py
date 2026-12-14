@@ -1583,6 +1583,9 @@ class Api:
         if self._preview():
             return {"url": "https://example.com/deskmemory-preview-portal", "direct": True}
         r = self._relay_post("/v1/billing/switch", {"to": to})
+        if r.get("gone"):                   # 12-14: Stripe doesn't know this subscription: no email sign-in page
+            self._me = None
+            return r
         return r if r.get("url") or "scheduled" in r else self.billing_portal()   # 12-13: Max -> Pro is planned, no page
 
     def billing_portal(self) -> dict:
@@ -1590,6 +1593,9 @@ class Api:
         if self._preview():
             return {"url": "https://example.com/deskmemory-preview-portal", "direct": True}
         r = self._relay_post("/v1/billing/portal", {})
+        if r.get("gone"):
+            self._me = None
+            return r
         return r if r.get("url") else {"url": self._billing_real().get("portal", ""), "direct": False}
 
     def _billing_real(self) -> dict:

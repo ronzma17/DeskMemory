@@ -1532,6 +1532,41 @@ def _bought(obj: dict) -> str:
     return _plan_cents().get(cents, "") if obj.get("mode") == "subscription" else ""
 
 
+class StripeGone(HTTPException):
+    """12-14: Stripe has no such customer / subscription. E.g. an account that paid in the test
+    sandbox, now that the server uses the live keys: the ids it kept don't exist there."""
+
+
+def _stripe_error(e) -> HTTPException:
+    try:
+        err = (json.loads(e.read() or b"{}") or {}).get("error") or {}
+    except (ValueError, OSError):
+        err = {}
+    if err.get("code") == "resource_missing" and err.get("param") in ("customer", "id", "subscription", ""):
+        return StripeGone(409, "Stripe has no such customer or subscription")
+    return HTTPException(502, f"Stripe said {e.code}")
+
+
+STRIPE_STATE = ("stripe_customer", "stripe_sub", "paid_plan", "cancels", "next_plan", "paid_invoice", "billing_cycle")
+
+
+def _forget_stripe(user: str) -> None:
+    """Drop the Stripe ids Stripe no longer knows, and the paid plan that came with them.
+    A plan given another way (trial, welcome gift, comped) is left as it is."""
+    u = get_usage()
+    acct = u.get_account(user) or {}
+    customer = acct.get("stripe_customer")
+    for k in STRIPE_STATE:
+        acct.pop(k, None)
+    if acct.get("why") == "paid":
+        for k in ("plan", "why", "until"):
+            acct.pop(k, None)
+    u.set_account(user, acct)
+    if customer:
+        u.delete_account("stripe:" + customer)
+    print(f"[stripe] {user}: ids unknown to Stripe, forgotten", flush=True)
+
+
 def stripe_api(path: str, form: dict, method: str = "POST") -> dict:
     """POST to Stripe's API with our secret key (STRIPE_SECRET_KEY, sk_live_... / sk_test_...)."""
     key = env("STRIPE_SECRET_KEY")
@@ -1544,7 +1579,7 @@ def stripe_api(path: str, form: dict, method: str = "POST") -> dict:
         with urllib.request.urlopen(req, timeout=20) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
-        raise HTTPException(502, f"Stripe said {e.code}") from None
+        raise _stripe_error(e) from None
     except (urllib.error.URLError, TimeoutError, OSError):
         raise HTTPException(503, "can't reach Stripe right now") from None
 
@@ -1598,7 +1633,7 @@ def stripe_get(path: str, params: dict | None = None) -> dict:
         with urllib.request.urlopen(req, timeout=20) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
-        raise HTTPException(502, f"Stripe said {e.code}") from None
+        raise _stripe_error(e) from None
     except (urllib.error.URLError, TimeoutError, OSError):
         raise HTTPException(503, "can't reach Stripe right now") from None
 
@@ -1710,11 +1745,19 @@ def _keep_plan(user: str, sub: str) -> dict:
 
 @app.post("/v1/billing/switch")
 async def billing_switch(request: Request, authorization: str | None = Header(None)):
+    user = user_of(authorization)
+    to = str((await _body(request)).get("to", ""))
+    try:
+        return _billing_switch(user, to)
+    except StripeGone:
+        _forget_stripe(user)
+        return {"gone": True}
+
+
+def _billing_switch(user: str, to: str) -> dict:
     """12-13: a paying user moves their OWN subscription (monthly -> yearly, Pro -> Max) instead
     of buying a second one: Stripe's portal opens straight on "confirm this change", with the
     price and what's credited shown there. If Stripe won't do that, the plain portal opens."""
-    user = user_of(authorization)
-    to = str((await _body(request)).get("to", ""))
     if to not in ("pro", "max", "pro_year", "max_year"):
         raise HTTPException(400, "pro, max, pro_year or max_year")
     acct = get_usage().get_account(user) or {}
@@ -1744,6 +1787,8 @@ async def billing_switch(request: Request, authorization: str | None = Header(No
             url = stripe_api("billing_portal/sessions", {**form, **flow}).get("url", "")
             if url:
                 return {"url": url, "direct": True, "confirm": True}
+    except StripeGone:
+        raise
     except HTTPException as e:              # e.g. the portal doesn't offer that price: the plain portal
         print(f"[stripe] switch to {to} for {user}: {e.detail}")
     return {"url": stripe_api("billing_portal/sessions", form).get("url", ""), "direct": True}
@@ -1761,7 +1806,11 @@ def billing_portal(authorization: str | None = Header(None)):
     form = {"customer": customer}
     if env("RELAY_PORTAL_RETURN"):
         form["return_url"] = env("RELAY_PORTAL_RETURN")
-    return {"url": stripe_api("billing_portal/sessions", form).get("url", ""), "direct": True}
+    try:
+        return {"url": stripe_api("billing_portal/sessions", form).get("url", ""), "direct": True}
+    except StripeGone:                      # 12-14: not the email sign-in page: say so, show the real plan
+        _forget_stripe(user)
+        return {"gone": True}
 
 
 @app.post("/v1/stripe/webhook")
@@ -2024,7 +2073,7 @@ async def delete_account(request: Request, authorization: str | None = Header(No
         try:
             stripe_api(f"subscriptions/{urllib.parse.quote(sub)}", {}, method="DELETE")
         except HTTPException as e:
-            if "404" not in str(e.detail):              # already gone at Stripe: fine
+            if not isinstance(e, StripeGone) and "404" not in str(e.detail):   # already gone at Stripe: fine
                 raise
     get_vault().delete(user)
     for dev in list((acct.get("devices") or {})):           # 12-09: every computer's key
