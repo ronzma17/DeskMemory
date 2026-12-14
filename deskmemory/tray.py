@@ -44,8 +44,6 @@ _anim_lock = threading.Lock()
 
 
 def brainicon_size() -> int:
-    if sys.platform == "darwin":       # 12-13: the Mac's menu bar scales it to 22 points: 44 px is sharp on Retina
-        return 44
     from . import brainicon
     return brainicon.tray_size()
 

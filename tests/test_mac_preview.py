@@ -110,3 +110,14 @@ def test_mac_saves_the_picture_at_point_size(monkeypatch):
     assert recorder.stored_size(Image.new("RGB", (3024, 1964))).size == (1512, 982)
     monkeypatch.setattr(mac_native, "main_scale", lambda: 1.0)
     assert recorder.stored_size(Image.new("RGB", (1920, 1080))).size == (1920, 1080)
+
+
+def test_mac_menu_bar_brain_is_sharp():
+    """12-13: 2 real pixels per grid square, centred in the 44 px bar, nothing resized."""
+    from deskmemory import brainicon
+    im = brainicon.icon("recording", brainicon.MAC_MENU_BAR)
+    assert im.size == (44, 44)
+    assert im.getbbox()[2] - im.getbbox()[0] <= 32
+    colours = {px[:3] for px in im.getdata() if px[3]}
+    assert all(px[3] in (0, 255) for px in im.getdata())          # no blended (blurry) edges
+    assert len(colours) <= 12

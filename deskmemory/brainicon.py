@@ -108,6 +108,9 @@ LOOK = {
 }
 
 
+MAC_MENU_BAR = 44   # 12-13: the Mac's menu bar is 22 points = 44 real pixels on Retina
+
+
 def render(px: list[tuple[int, int, str]], size: int = 16) -> Image.Image:
     """Pixels -> a square RGBA picture that FILLS the whole size, like other apps' icons.
 
@@ -116,6 +119,13 @@ def render(px: list[tuple[int, int, str]], size: int = 16) -> Image.Image:
     shrink with BOX (each new pixel = the average of the pixels it covers). Edges get a
     touch soft, but the brain is full size. (Before: a 16 px brain centred in a 24 px box,
     so it looked a third smaller than every other tray icon.)"""
+    if size == MAC_MENU_BAR:
+        # 12-13: the brain at exactly 2 pixels per grid square (32 px = 16 points, the size of
+        # other menu bar icons), centred in the 44 px bar: nothing is resized, so it stays sharp.
+        # (A 16 px picture stretched by the menu bar, or 48 shrunk to 44, came out blurry.)
+        canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        canvas.paste(render(px, 32), ((size - 32) // 2, (size - 32) // 2))
+        return canvas
     scale = max(1, -(-size // 16))            # ceil(size / 16)
     big = Image.new("RGBA", (16 * scale, 16 * scale), (0, 0, 0, 0))
     for x, y, hexcol in px:
@@ -186,7 +196,11 @@ def animations_on() -> bool:
 def tray_size() -> int:
     """The size Windows draws tray icons at: 16 at 100% scaling, 20 at 125%, 24 at 150%,
     32 at 200%. Asks the main screen's CURRENT scaling (the tray is on it), so a change in
-    Settings > Display shows up without signing out; GetDpiForSystem only changes then."""
+    Settings > Display shows up without signing out; GetDpiForSystem only changes then.
+    On a Mac: the menu bar's size (MAC_MENU_BAR)."""
+    import sys
+    if sys.platform == "darwin":
+        return MAC_MENU_BAR
     try:
         import ctypes
         from ctypes import wintypes
