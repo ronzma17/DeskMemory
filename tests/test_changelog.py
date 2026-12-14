@@ -33,3 +33,27 @@ def test_check_survives_being_offline(tmp_path):
     def boom(): raise OSError("offline")
     r = changelog.check(store, force=True, fetch=boom)
     assert r["error"] and r["newer"] is False
+
+
+def test_beta_versions_sit_between_releases():
+    """12-14: 0.2.0 < 0.3.0-beta.1 < 0.3.0-beta.2 < 0.3.0."""
+    assert changelog.is_newer("0.3.0-beta.1", "0.2.0")
+    assert changelog.is_newer("0.3.0-beta.2", "0.3.0-beta.1")
+    assert changelog.is_newer("0.3.0", "0.3.0-beta.2")
+    assert not changelog.is_newer("0.3.0-beta.9", "0.3.0")
+    assert changelog.is_beta("v0.3.0-beta.1") and not changelog.is_beta("0.3.0")
+
+
+def test_the_beta_channel_picks_the_highest_release_including_test_versions():
+    rel = [{"tag_name": "v0.3.0-beta.2", "prerelease": True}, {"tag_name": "v0.2.1"},
+           {"tag_name": "v0.4.0-beta.1", "draft": True}, {"tag_name": "v0.3.0-beta.10", "prerelease": True}]
+    assert changelog.newest_release(rel)["tag_name"] == "v0.3.0-beta.10"
+
+
+def test_switching_channel_asks_github_again(tmp_path):
+    store, calls = Store(tmp_path / "db.sqlite"), []
+    def fake(beta=False):
+        calls.append(beta); return {"latest": "9.0.0-beta.1" if beta else "9.0.0"}
+    assert changelog.check(store, fetch=fake)["latest"] == "9.0.0"
+    r = changelog.check(store, fetch=fake, beta=True)            # not the stable answer from the cache
+    assert r["latest"] == "9.0.0-beta.1" and r["beta_channel"] and calls == [False, True]

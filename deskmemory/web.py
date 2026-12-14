@@ -2646,7 +2646,7 @@ class Api:
     # "luck" (12-08): the day you sank the basketball easter egg, so the stamp shows all that day
     # seen: the version whose "what's new" you've already seen; upd_auto: "0" = don't check GitHub
     # upd_toast: the newer version we've already announced (the corner notice shows once per version)
-    FLAGS = ("welcomed", "luck", "game", "seen", "upd_auto", "upd_toast", "boot_ask", "signin_ask", "nudge", "mute_boot", "mute_signin",
+    FLAGS = ("welcomed", "luck", "game", "seen", "upd_auto", "upd_beta", "upd_toast", "boot_ask", "signin_ask", "nudge", "mute_boot", "mute_signin",
              "trial3", "trial1", "lowdisk", "cloud_ask", "owner_kept",
              "nav_order", "week_told", "week_seen", "prefs")   # prefs (12-11): the pages' choices, JSON; game: a test override (`deskmemory game soccer`)
 
@@ -2741,11 +2741,19 @@ class Api:
                     "notes": "(preview) - Faster search\n- A new game for the brain"}
         if not force and self.flag("upd_auto")["value"] == "0":
             return {"off": True}                     # automatic checks switched off: don't ask GitHub
-        out = check(self.store, force=force)
+        out = check(self.store, force=force, beta=self.beta_channel())
         self._last_update = out
         # one-click update: only the packaged app can swap its own folder (from source: git pull)
         out["self_update"] = self._updater().can_self_update() and bool(out.get("zip_url"))
         return out
+
+    def beta_channel(self) -> bool:
+        """12-14: test versions (GitHub pre-releases) for people helping test. On when chosen in
+        Settings > Updates, and by default on a copy that is itself a test version."""
+        from . import __version__
+        from .changelog import is_beta
+        v = self.flag("upd_beta")["value"]
+        return v == "1" or (v == "" and is_beta(__version__))
 
     # ---- one-click update (12-08, updater.py) ------------------------------------------------
     def _updater(self):

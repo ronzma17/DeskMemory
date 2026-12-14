@@ -79,23 +79,51 @@ CHANGES: list[dict] = [
 ]
 
 
+_BETA = re.compile(r"[-.]?(?:b|beta|rc)\.?(\d*)\s*$", re.I)
+
+
+def is_beta(v: str) -> bool:
+    """"0.3.0-beta.2" is a test version (a GitHub pre-release); "0.3.0" is not."""
+    return bool(_BETA.search(v or ""))
+
+
 def _ver(v: str) -> tuple:
-    """"v0.10.2" -> (0, 10, 2), so 0.10 sorts after 0.9 (comparing strings would not)."""
-    return tuple(int(x) for x in re.findall(r"\d+", v)[:3]) or (0,)
+    """"v0.10.2" -> (0, 10, 2, 1, 0), so 0.10 sorts after 0.9 (comparing strings would not).
+    12-14: a beta comes before its own release and after the one before:
+    0.2.0 < 0.3.0-beta.1 < 0.3.0-beta.2 < 0.3.0."""
+    v = (v or "").strip()
+    m = _BETA.search(v)
+    core = v[:m.start()] if m else v
+    nums = [int(x) for x in re.findall(r"\d+", core)[:3]]
+    nums += [0] * (3 - len(nums))
+    return (*nums, 0, int(m.group(1) or 0)) if m else (*nums, 1, 0)
 
 
 def is_newer(latest: str, current: str = __version__) -> bool:
     return _ver(latest) > _ver(current)
 
 
-def fetch_latest(timeout: float = 6.0) -> dict:
-    """Ask GitHub for the newest Release. Only the version number and its notes come back;
-    nothing about you is sent (a plain anonymous GET)."""
-    req = urllib.request.Request(f"https://api.github.com/repos/{REPO}/releases/latest",
-                                 headers={"Accept": "application/vnd.github+json",
-                                          "User-Agent": f"DeskMemory/{__version__}"})
+def _get(url: str, timeout: float):
+    req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
+                                               "User-Agent": f"DeskMemory/{__version__}"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        rel = json.loads(r.read().decode("utf-8"))
+        return json.loads(r.read().decode("utf-8"))
+
+
+def newest_release(releases: list) -> dict | None:
+    """12-14, beta channel: the highest version among the Releases, pre-releases included
+    (GitHub's "latest" never points at a pre-release)."""
+    ok = [r for r in releases if isinstance(r, dict) and not r.get("draft") and r.get("tag_name")]
+    return max(ok, key=lambda r: _ver(str(r["tag_name"])), default=None)
+
+
+def fetch_latest(timeout: float = 6.0, beta: bool = False) -> dict:
+    """Ask GitHub for the newest Release. Only the version number and its notes come back;
+    nothing about you is sent (a plain anonymous GET). beta: test versions count too."""
+    if beta:
+        rel = newest_release(_get(f"https://api.github.com/repos/{REPO}/releases?per_page=20", timeout)) or {}
+    else:
+        rel = _get(f"https://api.github.com/repos/{REPO}/releases/latest", timeout)
     tag = str(rel.get("tag_name") or "")
     out = {"latest": tag.lstrip("vV"), "url": rel.get("html_url") or f"{REPO_URL}/releases",
            "notes": str(rel.get("body") or "")[:4000], "date": str(rel.get("published_at") or "")[:10]}
@@ -109,7 +137,7 @@ def fetch_latest(timeout: float = 6.0) -> dict:
     return out
 
 
-def check(store, force: bool = False, fetch=fetch_latest) -> dict:
+def check(store, force: bool = False, fetch=fetch_latest, beta: bool = False) -> dict:
     """Is there a newer version? Remembered for a day (store meta), so opening the app ten
     times doesn't ask GitHub ten times. `force`: the user pressed the button."""
     now = time.time()
@@ -119,15 +147,15 @@ def check(store, force: bool = False, fetch=fetch_latest) -> dict:
         cached = json.loads(old) if old else None
     except ValueError:
         cached = None
-    if cached and not force and now - cached.get("at", 0) < CHECK_EVERY:
+    if cached and not force and now - cached.get("at", 0) < CHECK_EVERY and bool(cached.get("beta")) == beta:
         res = cached
     else:
         try:
-            res = {**fetch(), "at": now}
+            res = {**(fetch(beta=True) if beta else fetch()), "at": now, "beta": beta}
         except Exception as e:     # offline, GitHub down, repo still private (404)...
             res = {"error": str(e)[:200], "at": now}
         with store.lock:
             store.set_meta("update:last", json.dumps(res))
-    out = {"current": __version__, "repo": REPO_URL, **res}
+    out = {"current": __version__, "repo": REPO_URL, **res, "beta_channel": beta}
     out["newer"] = bool(res.get("latest")) and is_newer(res["latest"])
     return out
