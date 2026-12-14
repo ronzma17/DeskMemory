@@ -50,3 +50,5 @@ jobs:
             dist/*.msix
             dist/SHA256SUMS.txt
           generate_release_notes: true
+          # 12-14: a tag like v0.3.0-beta.1 is a test version: only apps on the beta channel get it
+          prerelease: ${{ contains(github.ref_name, '-') }}
