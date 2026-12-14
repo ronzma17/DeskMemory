@@ -603,7 +603,8 @@ def run_tray(cfg: Config, login: bool = False) -> int:
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Quit DeskMemory", quit_),
     )
-    icon = pystray.Icon("DeskMemory", make_icon("recording", brainicon_size()), "DeskMemory", menu)
+    from .tray_menu import icon_class
+    icon = icon_class(pystray.Icon)("DeskMemory", make_icon("recording", brainicon_size()), "DeskMemory", menu)
     worker = threading.Thread(target=recorder_main, name="recorder", daemon=True)
 
     def listen_for_show() -> None:

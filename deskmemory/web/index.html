@@ -4265,17 +4265,32 @@ const giftLeft = () => Math.ceil((giftAfter() * 60 - giftSeconds(giftMin)) / 60)
 // Choosing it again in View as starts the run again. Nothing is claimed for real.
 let giftSim = null, giftSimDone = false, giftPollSim = false;
 const giftIsSim = () => !!(me && me.preview === "gift");
+// Keep the next check just past the second boundary. A fixed 1s interval can
+// land on alternating sides of it and show the same second twice, then skip one.
+function scheduleGift(delay) {
+  clearTimeout(giftPoll);
+  giftPoll = setTimeout(() => {
+    scheduleGift(1000); // fallback if a request fails or the app locks
+    giftTick();
+  }, delay);
+}
 async function giftTick() {
   if (!giftOn()) return giftStop();
-  const was = giftMin, oldLeft = giftLeft();
+  const was = giftMin, oldLeft = giftLeft(), poll = giftPoll;
+  let nextMs;
   if (giftIsSim()) {
     if (giftSim === null) giftSim = Date.now() - (giftAfter() * 60 - 20) * 1000;
-    giftMin = Math.min(giftAfter(), (Date.now() - giftSim) / 60000);
+    const elapsed = Date.now() - giftSim;
+    giftMin = Math.min(giftAfter(), elapsed / 60000);
+    nextMs = 1000 - elapsed % 1000;
   } else {
     const r = await api("/api/welcome", document.hidden ? undefined : {}).catch(() => null);
     if (!r || !giftOn() || giftIsSim() || giftMin !== was) return;
+    nextMs = r.next_ms;
     giftMin = Math.min(giftAfter(), (r.seconds ?? Math.floor(r.minutes * 60)) / 60);
   }
+  if (poll && giftPoll === poll && !document.hidden && Number.isFinite(nextMs) && giftLeft() > 0)
+    scheduleGift(nextMs + 40);
   if (was !== giftMin) {
     if (was === null || oldLeft !== giftLeft()) renderAccount();
     giftPaint(was);
@@ -4287,9 +4302,9 @@ function giftStart() {
   if (!giftOn()) return;
   if (giftPoll && giftPollSim === giftIsSim()) return;
   giftStop(); giftPollSim = giftIsSim();
-  giftTick(); giftPoll = setInterval(giftTick, 1000);
+  scheduleGift(1000); giftTick();
 }
-function giftStop() { clearInterval(giftPoll); giftPoll = null; }
+function giftStop() { clearTimeout(giftPoll); giftPoll = null; }
 const gfM = (s) => `${Math.floor(s / 60)}:${pad(s % 60)}`;
 const gfPct = () => 100 * giftSeconds(giftMin) / (giftAfter() * 60);
 function giftPaint(was) {

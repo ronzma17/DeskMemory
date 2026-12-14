@@ -583,6 +583,17 @@ def test_gift_window_without_tray(data):
     assert float(api.store.get_meta("gift:window_seconds")) == 601
 
 
+def test_gift_refresh_alignment(data):
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    api.store.conn.execute("DELETE FROM captures")
+    api.welcome_progress(now=1000, visible=True)
+    almost = api.welcome_progress(now=1000.995, visible=True)
+    assert (almost["seconds"], almost["next_ms"]) == (0, 5)
+    after = api.welcome_progress(now=1001.04, visible=True)
+    assert (after["seconds"], after["next_ms"]) == (1, 960)
+
+
 def test_gift_window_does_not_double_count_recording(data):
     tmp_path, _ = data
     api = api_of(tmp_path)

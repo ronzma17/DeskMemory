@@ -671,7 +671,8 @@ class Api:
                     self.store.set_meta("gift:window_seconds", str(extra))
                     self._gift_unsaved = 0.0
             secs += extra + self._gift_unsaved
-        return {"minutes": round(secs / 60, 3), "seconds": int(secs)}
+        return {"minutes": round(secs / 60, 3), "seconds": int(secs),
+                "next_ms": round(1000 * (1 - secs % 1))}
 
     def flush_gift_time(self) -> None:
         with self.store.lock:
