@@ -7916,7 +7916,7 @@ function planCards() {
   const buy = (id, label) => comped ? "" : waiting(id)
     ? `<div class="paywait"><span class="pwspin"></span><div><b>${t("payT")}</b><span>${t("paySub")}</span></div></div>
         <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn sm" id="pwCheck">${t("payCheckB")}</button><button class="btn sm" id="${id}">${t("payReopen")}</button><button class="btn sm" id="pwStop">${t("payStop")}</button></div>`
-    : `<button class="dp-action" id="${id}">${label}</button>`;
+    : `<button class="dp-action" id="${id}">${label}</button><div class="dp-agree">${t("agreeNote")} ${legalLinks()}</div>`;
   const actions = {};
   if (!["pro", "max"].includes(current)) {
     actions.pro = buy("subGo", t("upgrade"));
