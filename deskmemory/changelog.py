@@ -26,6 +26,23 @@ CHECK_EVERY = 24 * 3600          # the automatic check asks GitHub at most once 
 
 # newest first. "items" per language; the page falls back to English.
 CHANGES: list[dict] = [
+    {"version": "0.3.0-beta.3", "date": "2026-12-14", "items": {
+        "en": [
+            "New welcome gifts include 1,000 Credits and AI organization for 30 days from the day you claim them. Check your expiration date in Subscription.",
+            "Previously granted lifetime Credits and purchased Credit packs still have no expiration date.",
+            "Improved checks to prevent duplicate welcome gifts.",
+        ],
+        "zh-Hans": [
+            "新领取的 1,000 点和 AI 整理体验自领取起 30 天内有效。可在「订阅」中查看到期时间。",
+            "此前已领取的永久赠送点数和加购点数仍然永久有效。",
+            "加强了新人礼包的重复领取检查。",
+        ],
+        "zh-Hant": [
+            "新領取的 1,000 點和 AI 整理體驗自領取起 30 天內有效。可在「訂閱」中查看到期時間。",
+            "先前已領取的永久贈送點數和加購點數仍然永久有效。",
+            "加強了新人禮包的重複領取檢查。",
+        ],
+    }},
     {"version": "0.3.0-beta.2", "date": "2026-12-14", "items": {
         "en": [
             "You can now restore a local backup with your recovery code even if Windows cannot read your saved sign-in.",
@@ -44,7 +61,7 @@ CHANGES: list[dict] = [
         "en": [
             "First beta. Thank you for helping us test!",
             "A Windows installer: choose English, Simplified or Traditional Chinese, where to install and which shortcuts; it adds Microsoft Edge WebView2 if your PC needs it.",
-            "Accounts: sign in with Google or email and password. New accounts get 1,000 free Credits that never expire, plus 30 days of AI organization.",
+            "Accounts: sign in with Google or email and password. New accounts get 1,000 free Credits valid for 30 days, plus 30 days of AI organization.",
             "Plans: Pro and Max, monthly or yearly, and Credit packs that never expire. Auto picks a suitable AI model for each question.",
             "To-dos work like iPhone Reminders: lists, dates and times, repeat, subtasks and reminders, and the AI can suggest to-dos from your screen.",
             "New pages: Week, Favorites, Files and a Timeline with Simple and Details views. Upload your own pictures and files to search them too.",
@@ -56,7 +73,7 @@ CHANGES: list[dict] = [
         "zh-Hans": [
             "第一个 Beta 测试版，谢谢你帮我们测试！",
             "Windows 安装程序：可选英文、简体或繁体中文，自选安装位置和快捷方式；电脑缺少 Microsoft Edge WebView2 时会自动补装。",
-            "账号：可用 Google 或邮箱密码登录。新账号赠送 1,000 点（永久有效），另享 30 天 AI 整理。",
+            "账号：可用 Google 或邮箱密码登录。新账号赠送 1,000 点（现行规则为领取后 30 天有效），另享 30 天 AI 整理。",
             "套餐：Pro 和 Max，可按月或按年订阅，另有永久有效的点数包。「自动」会为每个问题选择合适的 AI 模型。",
             "待办像 iPhone 提醒事项：清单、日期时间、重复、子任务和提醒，AI 还能从屏幕内容中建议待办。",
             "新页面：本周、收藏、文件，时间线分「简洁」和「详细」两种视图。可以上传自己的图片和文件，一起搜索。",
@@ -68,7 +85,7 @@ CHANGES: list[dict] = [
         "zh-Hant": [
             "第一個 Beta 測試版，謝謝你幫我們測試！",
             "Windows 安裝程式：可選英文、簡體或繁體中文，自選安裝位置和捷徑；電腦缺少 Microsoft Edge WebView2 時會自動補裝。",
-            "帳號：可用 Google 或電子郵件密碼登入。新帳號贈送 1,000 點（永久有效），另享 30 天 AI 整理。",
+            "帳號：可用 Google 或電子郵件密碼登入。新帳號贈送 1,000 點（現行規則為領取後 30 天有效），另享 30 天 AI 整理。",
             "方案：Pro 和 Max，可按月或按年訂閱，另有永久有效的點數包。「自動」會為每個問題選擇合適的 AI 模型。",
             "待辦像 iPhone 提醒事項：清單、日期時間、重複、子任務和提醒，AI 還能從畫面內容中建議待辦。",
             "新頁面：本週、收藏、檔案，時間軸分「簡潔」和「詳細」兩種檢視。可以上傳自己的圖片和檔案，一起搜尋。",

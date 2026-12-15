@@ -175,9 +175,22 @@ def test_restore_command_on_a_brand_new_pc(tmp_path, fake_cloud, monkeypatch, ca
     s2.close()
 
 
-def test_sign_in_asks_for_email_only_drive_when_backup_is_turned_on(monkeypatch):
-    """12-08: the first Google screen only shares the email address; the hidden Drive
-    folder is asked for when cloud backup is switched on (or a backup is restored)."""
+def test_desktop_login_with_drive_unchecked(tmp_path, monkeypatch):
+    from deskmemory import __main__ as cli, ask, cloud, login
+    from deskmemory.config import Config
+    def consent(url, scopes, progress):
+        assert login.DRIVE_APPDATA in scopes
+        return dict(token="session", user="test@example.org", refresh_token="email-only",
+                    no_drive=True, client_id="test", client_secret="")
+    monkeypatch.setattr(login, "login_to_relay", consent)
+    monkeypatch.setattr(ask.RelayProvider, "me", lambda self: {"plan": "free"})
+    assert cli.google_login(Config(data_dir=tmp_path), "https://relay", drive=True)
+    assert ask.load_ai_key(tmp_path, ask.RELAY_TOKEN_FILE) == "session"
+    assert cloud.load_google(tmp_path) is None
+
+
+def test_drive_consent_requires_backup_scope(monkeypatch):
+    """12-08: Email-only login is separate from consent for Drive backups."""
     from deskmemory import login
     assert login.DRIVE_APPDATA not in login.SCOPES and login.DRIVE_APPDATA in login.DRIVE_SCOPES
     seen = []
