@@ -253,7 +253,7 @@ def animations_on() -> bool:
     try:
         import ctypes
         SPI_GETCLIENTAREAANIMATION = 0x1042
-        on = ctypes.c_bool(True)
+        on = ctypes.c_int(1)
         ctypes.windll.user32.SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, ctypes.byref(on), 0)
         return bool(on.value)
     except Exception:

@@ -140,3 +140,42 @@ def test_a_screenshot_you_took_is_kept_in_the_library(data):
     row = api.store.conn.execute("SELECT image_path FROM captures WHERE id = ?", (cid,)).fetchone()
     assert "/sn_" in row[0] and (tmp_path / row[0]).is_file()
     assert retention is not None
+
+
+def test_snip_toolbar_icons_at_fractional_scaling():
+    from deskmemory import snip
+    for size in (20, 25, 30, 35, 40):
+        for tool in (*snip.ICONS, 'shape', 'mosaic'):
+            im = snip.icon_bitmap(tool, size, sd.INK)
+            assert im.size == (size, size)
+            assert im.getchannel('A').getextrema() == (0,255)
+
+
+def test_snip_flight_on_left_and_upper_monitors():
+    from deskmemory import snip
+    for l,t in [(-1920,0),(0,-1080),(0,0)]:
+        wa = (l,t,l+1920,t+1040)
+        for i in range(61):
+            x,y,w,h = snip.flight(i/60,(l+5,t+4),(l+1872,t+1004),(300,190),wa)
+            assert l<=x and t<=y and x+w<=wa[2] and y+h<=wa[3]
+
+
+def test_snip_fullscreen_popup_with_other_screen_below(monkeypatch):
+    from deskmemory import snip
+    monkeypatch.setattr(snip, "draw_icon", lambda *args: None)
+    class Canvas:
+        def __getattr__(self, key):
+            return lambda *a, **kw: None
+    screen=(0,0,1920,1080)
+    for scale in (1,1.25,1.5,2):
+        prefs=sd.default_prefs()
+        prefs['tool']='pen'
+        o=snip.Overlay.__new__(snip.Overlay)
+        o.c,o.s,o.prefs=Canvas(),scale,prefs
+        o.bounds,o.bar_screen=(0,0,1920,2160),screen
+        x,y=sd.place_bar(screen,(round(380*scale),round(46*scale)),screen,round(10*scale))
+        o.bar=(x,y,x+round(380*scale),y+round(46*scale))
+        o.hits=[('tool:pen',(x,y,x+30,y+30))]
+        o.panel('pen')
+        assert len(o.hits)>1
+        assert all(0 <= r[0] < r[2] <= 1920 and 0 <= r[1] < r[3] <= 1080 for _,r in o.hits)

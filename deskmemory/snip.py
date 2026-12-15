@@ -106,11 +106,25 @@ def list_windows(left: int, top: int) -> list:
     return out
 
 
-def work_area() -> tuple[int, int, int, int]:
-    """The main screen without the taskbar, in real pixels."""
+def work_area(center=None) -> tuple[int, int, int, int]:
+    """Work area on the monitor containing the selection, in physical pixels."""
     try:
         import ctypes
         from ctypes import wintypes
+        if center is not None:
+            class Info(ctypes.Structure):
+                _fields_ = [("size", wintypes.DWORD), ("monitor", wintypes.RECT),
+                            ("work", wintypes.RECT), ("flags", wintypes.DWORD)]
+            user = ctypes.windll.user32
+            nearest = user.MonitorFromPoint
+            nearest.argtypes = [wintypes.POINT, wintypes.DWORD]
+            nearest.restype = wintypes.HANDLE
+            info = Info()
+            info.size = ctypes.sizeof(info)
+            monitor = nearest(wintypes.POINT(*center), 2)
+            if monitor and user.GetMonitorInfoW(wintypes.HANDLE(monitor), ctypes.byref(info)):
+                r = info.work
+                return r.left, r.top, r.right, r.bottom
         r = wintypes.RECT()
         ctypes.windll.user32.SystemParametersInfoW(48, 0, ctypes.byref(r), 0)
         return r.left, r.top, r.right, r.bottom
@@ -226,42 +240,65 @@ def card(c, x0, y0, x1, y1, s: float, shadow: int = 3, fill=PAPER, radius: float
 
 
 ICONS = {
-    "pen": [[(4, 20), (8, 20), (19, 9), (15, 5), (4, 16), (4, 20)]],
-    "hl": [[(9, 15), (16, 4), (20, 8), (13, 17), (9, 15)], [(9, 15), (6, 18), (6, 20), (10, 20), (13, 17)]],
-    "arrow": [[(5, 19), (19, 5)], [(10, 5), (19, 5), (19, 14)]],
-    "text": [[(5, 6), (5, 4), (19, 4), (19, 6)], [(12, 4), (12, 20)], [(9, 20), (15, 20)]],
-    "undo": [[(9, 14), (4, 9), (9, 4)], [(4, 9), (14, 9), (17, 9.8), (19.2, 12), (20, 15), (19.2, 18), (17, 20.2), (14, 21), (11, 21)]],
-    "save": [[(12, 4), (12, 15)], [(8, 11), (12, 15), (16, 11)], [(5, 20), (19, 20)]],
-    "cancel": [[(6, 6), (18, 18)], [(18, 6), (6, 18)]],
-    "check": [[(5, 12.5), (9.5, 17), (19, 7.5)]],
+    "pen": [[(3,21),(4,16),(17,3),(19,3),(21,5),(21,7),(8,20),(3,21)],[(14,6),(18,10)]],
+    "hl": [[(6,14),(17,3),(21,7),(10,18),(6,14)],[(7,15),(4,18),(8,18),(9,17)]],
+    "arrow": [[(4,20),(20,4)],[(8,4),(20,4),(20,16)]],
+    "text": [[(4,8),(4,4),(20,4),(20,8)],[(12,4),(12,20)],[(8,20),(16,20)]],
+    "undo": [[(9,4),(3,10),(9,16)],[(3,10),(15,10),(17.5,10.5),(19.5,12),(20.5,14),(21,16),(21,19)]],
+    "save": [[(12,3),(12,15)],[(7,10),(12,15),(17,10)],[(3,16),(3,20),(21,20),(21,16)]],
+    "cancel": [[(5,5),(19,19)],[(19,5),(5,19)]],
+    "check": [[(3,12),(9,18),(21,5)]],
 }
 
 
-def draw_icon(c, name: str, cx, cy, s: float, color: str, kind: str = "rect", tags="ui"):
-    u = 16 * s / 24
-    ox, oy = cx - 12 * u, cy - 12 * u
-    lw = max(2, round(2.2 * u))
-    P = lambda x, y: (ox + x * u, oy + y * u)
-    if name == "shape":
-        x0, y0 = P(4, 5)
-        x1, y1 = P(20, 19)
-        if kind == "ellipse":
-            c.create_oval(x0, y0, x1, y1, outline=color, width=lw, tags=tags)
-        elif kind == "round":
-            rrect(c, x0, y0, x1, y1, 4 * u, outline=color, fill="", width=lw, tags=tags)
-        elif kind == "line":
-            c.create_line(*P(5, 19), *P(19, 5), fill=color, width=lw, capstyle="round", tags=tags)
-        else:
-            c.create_rectangle(x0, y0, x1, y1, outline=color, width=lw, tags=tags)
-        return
+def icon_bitmap(name, size, color, kind="rect"):
+    """Render once at the final physical size, with antialiased edges."""
+    from PIL import ImageDraw
+    im = Image.new("RGBA", (size * 6, size * 6))
+    d = ImageDraw.Draw(im)
+    u = size * 6 / 24
+    def point(x, y):
+        return round(x * u), round(y * u)
+    def stroke(coords, fill=color, weight=2):
+        width = round(weight * u)
+        pts = [point(*pair) for pair in coords]
+        d.line(pts, fill=fill, width=width, joint="curve")
+        for x, y in pts:
+            r = width // 2
+            d.ellipse((x-r, y-r, x+r-1, y+r-1), fill=fill)
     if name == "mosaic":
-        for x, y, solid in ((4, 4, 1), (14, 4, 0), (9, 9, 0), (4, 14, 0), (14, 14, 1)):
-            c.create_rectangle(*P(x, y), *P(x + 5, y + 5), fill=color if solid else LINE, outline="", tags=tags)
-        return
-    for line in ICONS[name]:
-        c.create_line(*[v for p in line for v in P(*p)], fill=color, width=lw, capstyle="round", joinstyle="round", tags=tags)
-    if name == "hl":
-        c.create_line(*P(4, 22), *P(13, 22), fill="#E8C53D", width=max(2, round(3 * u)), tags=tags)
+        for i in range(3):
+            for j in range(3):
+                x, y = point(3 + i * 6.5, 3 + j * 6.5)
+                q = round(5 * u)
+                d.rectangle((x, y, x+q-1, y+q-1), fill=color if (i+j)%2 == 0 else "#BBB4C6")
+    elif name == "shape":
+        if kind == "line":
+            stroke([(4,20),(20,4)])
+        else:
+            box = (*point(2,4), *point(22,20))
+            if kind == "ellipse":
+                d.ellipse(box, outline=color, width=round(2*u))
+            else:
+                d.rounded_rectangle(box, radius=round((6 if kind=="round" else 2)*u),
+                                    outline=color, width=round(2*u))
+    else:
+        for line in ICONS[name]:
+            stroke(line, weight=2.4 if name in ("check", "cancel") else 2)
+        if name == "hl":
+            stroke([(3,21),(16,21)], "#E8B32D", 3)
+    return im.resize((size, size), Image.Resampling.LANCZOS)
+
+
+def draw_icon(c, name: str, cx, cy, s: float, color: str, kind: str = "rect", tags="ui"):
+    from PIL import ImageTk
+    size = round(20 * s)
+    if not hasattr(c, "_snip_icons"):
+        c._snip_icons = {}
+    key = (name, size, color, kind)
+    if key not in c._snip_icons:
+        c._snip_icons[key] = ImageTk.PhotoImage(icon_bitmap(*key), master=c)
+    c.create_image(round(cx-size/2), round(cy-size/2), anchor="nw", image=c._snip_icons[key], tags=tags)
 
 
 # ---- the overlay -----------------------------------------------------------------------------
@@ -334,6 +371,7 @@ class Overlay:
             top.bind(k, lambda e: self.finish(to_file=True))
         top.deiconify()
         top.update_idletasks()
+        top.lift()
         bring_forward(top)
         px, py = top.winfo_pointerxy()
         self.on_move(type("E", (), {"x": px - self.left, "y": py - self.top})())
@@ -344,9 +382,12 @@ class Overlay:
             self.c.itemconfigure(self.sel_item, state="hidden")
             return
         x0, y0, x1, y1 = r
-        self.sel_ph.blank()
+        if r == getattr(self, "_shown", None):
+            self.c.itemconfigure(self.sel_item, state="normal")
+            return
         self.sel_ph.configure(width=x1 - x0, height=y1 - y0)
         self.c.tk.call(str(self.sel_ph), "copy", str(self.bright_ph), "-from", x0, y0, x1, y1, "-to", 0, 0)
+        self._shown = r
         self.c.coords(self.sel_item, x0, y0)
         self.c.itemconfigure(self.sel_item, state="normal")
 
@@ -356,6 +397,12 @@ class Overlay:
             return
         part = self.ImageTk.PhotoImage(self.work.crop(box), master=self.root)
         self.c.tk.call(str(self.bright_ph), "copy", str(part), "-to", box[0], box[1])
+        # Repaint only the changed pixels even when the selection is a full 4K desktop.
+        if getattr(self, "_shown", None):
+            x, y, right, bottom = sd.clip(box, self._shown)
+            if right > x and bottom > y:
+                self.c.tk.call(str(self.sel_ph), "copy", str(self.bright_ph),
+                               "-from", x, y, right, bottom, "-to", x-self._shown[0], y-self._shown[1])
 
     def frame(self, r, handles: bool) -> None:
         c, s = self.c, self.s
@@ -423,6 +470,7 @@ class Overlay:
         width = P + seg_w + G + 3 * (B + G) + done_w + P
         height = B + 2 * P + round(6 * s)
         screen = sd.monitor_at(self.screens, (self.sel[0] + self.sel[2]) // 2, (self.sel[1] + self.sel[3]) // 2, self.bounds)
+        self.bar_screen = screen
         bx, by = sd.place_bar(self.sel, (width, height), screen, round(10 * s))
         card(c, bx, by, bx + width, by + height, s)
         # the six tools, in a well like the app's Search / Ask switch
@@ -438,7 +486,7 @@ class Overlay:
                 rrect(c, x, y, x + B, y + B, 5 * s, fill="#FFFFFF", outline=INK, width=max(1, round(1.5 * s)), tags="ui")
             col = INK if on else MUTED
             if tool == "shape":
-                draw_icon(c, "shape", x + B / 2, y + B / 2, s, sd.color_of(p, "shape") if sd.color_of(p, "shape") != PAPER else INK, p["shape"]["k"])
+                draw_icon(c, "shape", x + B / 2, y + B / 2, s, col, p["shape"]["k"])
                 d = round(4 * s)
                 c.create_polygon(x + B - 3 * s, y + B - 3 * s - d, x + B - 3 * s, y + B - 3 * s, x + B - 3 * s - d, y + B - 3 * s, fill=INK, outline="", tags="ui")
             else:
@@ -453,8 +501,8 @@ class Overlay:
             x += B + G
         d = max(1, round(2 * s))
         rrect(c, x + d, ym - B / 2 + d, x + B + d, ym + B / 2 + d, 6 * s, fill=INK, outline=INK, tags="ui")
-        rrect(c, x, ym - B / 2, x + B, ym + B / 2, 6 * s, fill="#D14343", outline=INK, width=max(1, round(1.5 * s)), tags="ui")
-        draw_icon(c, "cancel", x + B / 2, ym, s * 0.9, PAPER)
+        rrect(c, x, ym - B / 2, x + B, ym + B / 2, 6 * s, fill="#FFE5E4", outline=INK, width=max(1, round(1.5 * s)), tags="ui")
+        draw_icon(c, "cancel", x + B / 2, ym, s * 0.9, "#A73249")
         self.hits.append(("cancel", (x, ym - B / 2, x + B, ym + B / 2)))
         x += B + G
         rrect(c, x + d, ym - B / 2 + d, x + done_w + d, ym + B / 2 + d, 6 * s, fill="#3D4FB8", outline="#3D4FB8", tags="ui")
@@ -481,10 +529,11 @@ class Overlay:
         width = max(rows_w) + 2 * P
         height = 2 * P + (B + round(10 * s) if tool == "shape" else 0) + sw + round(4 * s)
         bar = self.bar
-        x0 = min(max(tb[0] - P, self.bounds[0] + 4), self.bounds[2] - width - 8)
+        left, top, right, bottom = self.bar_screen
+        x0 = max(left + 4, min(tb[0] - P, right - width - 8))
         y0 = bar[3] + round(10 * s)
-        if y0 + height > self.bounds[3] - 4:
-            y0 = bar[1] - round(10 * s) - height
+        if y0 + height > bottom - 6:
+            y0 = max(top + 4, bar[1] - round(10 * s) - height)
         card(c, x0, y0, x0 + width, y0 + height, s, radius=8)
         y = y0 + P
         if tool == "shape":
@@ -510,6 +559,9 @@ class Overlay:
                 d = max(1, round(2 * s))
                 c.create_rectangle(x + d, cy - sw / 2 + d, x + sw + d, cy + sw / 2 + d, fill=INK, outline="", tags="ui")
             c.create_rectangle(x, cy - sw / 2, x + sw, cy + sw / 2, fill=col, outline=INK, width=o, tags="ui")
+            if on:
+                tick = PAPER if col in ("#D14343", "#2E8B57", "#3D4FB8", INK) else INK
+                draw_icon(c, "check", x + sw/2, cy, s * .62, tick)
             self.hits.append((f"color:{i}", (x - 3, cy - sw / 2 - 3, x + sw + 3, cy + sw / 2 + 3)))
             x += sw + gap
         if cols:
@@ -517,10 +569,12 @@ class Overlay:
             x += round(10 * s)
         for i, dot in enumerate((4, 7, 10)):
             d = round(dot * s)
+            cx = x + round(5 * s)
             on = p[tool].get("s", 1) == i
-            c.create_rectangle(x, cy - d / 2, x + d, cy + d / 2, fill=INK if on else MUTED, outline="", tags="ui")
             if on:
-                c.create_rectangle(x - 3, cy - d / 2 - 3, x + d + 3, cy + d / 2 + 3, outline=INK, width=o, tags="ui")
+                r = round(7.5 * s)
+                rrect(c, cx-r, cy-r, cx+r, cy+r, 3*s, outline=INK, fill=DESK, width=o, tags="ui")
+            c.create_rectangle(cx-d/2, cy-d/2, cx+d/2, cy+d/2, fill=INK if on else MUTED, outline="", tags="ui")
             self.hits.append((f"size:{i}", (x - 5, cy - sw / 2 - 3, x + max(d, round(10 * s)) + 5, cy + sw / 2 + 3)))
             x += round(10 * s) + gap
 
@@ -781,6 +835,7 @@ class Overlay:
         if self.ops:
             self.ops = []
             self.work = self.base.copy()
+            self._shown = None
             self.bright_ph = self.ImageTk.PhotoImage(self.work, master=self.root)
 
     # -- text --
@@ -861,46 +916,59 @@ class Overlay:
         self.on_close()
 
 
+def flight(t, start, end, size, wa):
+    """Position and scale depend on elapsed time, independent of the UI callback rate."""
+    t = min(1., max(0., t))
+    e = t*t*(3-2*t)
+    w, h = (max(1, round(n*(1-.88*e))) for n in size)
+    x = start[0] + (end[0]-start[0])*e
+    y = start[1] + (end[1]-start[1])*e - 4*e*(1-e)*min(64, abs(end[0]-start[0])*.12)
+    return (max(wa[0], min(round(x-w/2), wa[2]-w)),
+            max(wa[1], min(round(y-h/2), wa[3]-h)), w, h)
+
+
 def fly(root, img: Image.Image, sel, message: str, s: float) -> None:
-    """The picture shrinks and flies to the corner by the tray (where DeskMemory lives), then a
-    small note says it's copied. About a third of a second, so pasting right away still works."""
     import tkinter as tk
     from PIL import ImageTk
-    wa = work_area()
-    thumb = img.copy()
-    thumb.thumbnail((round(360 * s), round(240 * s)))
-    tw, th = thumb.size
-    cx0, cy0 = (sel[0] + sel[2]) / 2, (sel[1] + sel[3]) / 2
-    cx1, cy1 = wa[2] - round(48 * s), wa[3] - round(24 * s)
+    start = ((sel[0]+sel[2])//2, (sel[1]+sel[3])//2)
+    from . import brainicon
+    wa = work_area(start)
+    if not brainicon.animations_on():
+        note(root, message, s, wa)
+        return
+    end = (wa[2]-round(48*s), wa[3]-round(36*s))
+    factor = min(1., 300*s/img.width, 190*s/img.height, (wa[2]-wa[0]-8)/img.width,
+                 (wa[3]-wa[1]-8)/img.height)
+    size = tuple(max(1, round(v*factor)) for v in img.size)
+    thumb = img.resize(size, Image.Resampling.BILINEAR, reducing_gap=1.5)
     win = tk.Toplevel(root)
+    win.withdraw()
     win.overrideredirect(True)
     win.attributes("-topmost", True)
-    lab = tk.Label(win, bd=0, bg=INK)
-    lab.pack()
+    win.title("DeskMemory")
+    b = max(1, round(1.5*s))
+    lab = tk.Label(win, bd=0, highlightthickness=0, bg=INK, padx=0, pady=0)
+    lab.pack(padx=b, pady=b)
+    win.configure(bg=INK)
     no_activate(win)
-    steps = 10
-    frames = []
-    for i in range(steps + 1):
-        t = i / steps
-        e = t * t * (3 - 2 * t)                 # ease in and out
-        k = 1 - 0.86 * e
-        w, h = max(8, round(tw * k)), max(8, round(th * k))
-        im = thumb.resize((w, h), Image.Resampling.BILINEAR)
-        b = max(1, round(1.5 * s))
-        framed = Image.new("RGB", (w + 2 * b, h + 2 * b), sd._rgb(INK))
-        framed.paste(im, (b, b))
-        frames.append((ImageTk.PhotoImage(framed, master=root), cx0 + (cx1 - cx0) * e, cy0 + (cy1 - cy0) * e, framed.size))
+    started = time.perf_counter()
 
-    def step(i: int = 0) -> None:
-        if i >= len(frames):
+    def step():
+        t = (time.perf_counter()-started)/.34
+        if t >= 1:
             win.destroy()
             note(root, message, s, wa)
             return
-        ph, cx, cy, (w, h) = frames[i]
+        x, y, w, h = flight(t, start, end, size, wa)
+        im = thumb.resize((w,h), Image.Resampling.BILINEAR)
+        ph = ImageTk.PhotoImage(im, master=root)
         lab.configure(image=ph)
         lab.image = ph
-        win.geometry(f"{w}x{h}+{round(cx - w / 2)}+{round(cy - h / 2)}")
-        root.after(28, step, i + 1)
+        win.geometry(f"{w+2*b}x{h+2*b}+{x-b}+{y-b}")
+        if not win.winfo_viewable():
+            win.deiconify()
+        elapsed = time.perf_counter()-started
+        root.after(max(1, round(1000*((int(elapsed*60)+1)/60-elapsed))), step)
 
     step()
 
@@ -933,8 +1001,9 @@ def note(root, message: str, s: float, wa) -> None:
     win.geometry(f"{w + d}x{h + d}+{wa[2] - w - round(18 * s)}+{wa[3] - h - round(18 * s)}")
     no_activate(win)
     win.images = (open_eyes, shut)
-    root.after(260, lambda: c.itemconfigure(pic, image=shut))
-    root.after(420, lambda: c.itemconfigure(pic, image=open_eyes))
+    if brainicon.animations_on():
+        win.after(260, lambda: c.itemconfigure(pic, image=shut))
+        win.after(420, lambda: c.itemconfigure(pic, image=open_eyes))
     root.after(1700, win.destroy)
 
 
