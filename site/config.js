@@ -10,6 +10,8 @@ window.DM_CONFIG = {
   // 12-14: true while that download is a beta: the button says "beta", and the page tells
   // people sign-up is invite-only (email support) and how to get past the Windows warning.
   beta: true,
+  // Set only when the Mac build is available for public download.
+  macDownload: "",
   // 12-14: where people write to us (a Resend inbox)
   support: "support@mydeskmemory.com",
   github: "https://github.com/ronzma17/DeskMemory",
