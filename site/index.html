@@ -155,13 +155,12 @@ const T = {
     "p4h": "Pause or delete",
     "p4": "Pause from the tray. Remove saved records by time, app or site.",
     "endT": "Get DeskMemory",
-    "endP": "Sign in to get 1,000 free Credits valid for 30 days and 30 days of AI summaries and to-do updates. No card needed. (Invite-only during the beta.)",
+    "endP": "Sign in to get 1,000 free Credits valid for 30 days and 30 days of AI summaries and to-do updates. No card needed.",
     "req": "10 (1809+) or 11 · 64-bit",
     "dlSoon": "Coming soon",
     "dlGo": "Download",
     "macSoon": "In development",
     "dlBeta": "Download the Windows beta",
-    "betaInvite": "This is a beta. Sign-up is invite-only: email {mail} to request access. Recording and search work on your PC without an account.",
     "betaWarn": "If Windows shows “Windows protected your PC”, choose “More info”, then “Run anyway”.",
     "highlight": "Search it.",
     "tryIt": "Ask your second brain",
@@ -283,13 +282,12 @@ const T = {
     "p4h": "随时暂停或删除",
     "p4": "从托盘一键暂停，或按时间、应用和网站删除已有记录。",
     "endT": "下载 DeskMemory",
-    "endP": "新用户登录即送 1,000 点，30 天有效，另享 30 天 AI 整理体验，无需绑卡。（Beta 期间需邀请）",
+    "endP": "新用户登录即送 1,000 点，30 天有效，另享 30 天 AI 整理体验，无需绑卡。",
     "req": "10（1809+）或 11 · 64 位",
     "dlSoon": "即将开放",
     "dlGo": "下载",
     "macSoon": "开发中",
     "dlBeta": "下载 Windows Beta 版",
-    "betaInvite": "目前为 Beta 测试版，注册需要邀请：发邮件至 {mail} 申请。不注册也能在本机录制和搜索。",
     "betaWarn": "首次运行如出现「Windows 已保护你的电脑」，点「更多信息」→「仍要运行」。",
     "highlight": "搜一下。",
     "tryIt": "问问你的第二大脑",
@@ -411,13 +409,12 @@ const T = {
     "p4h": "隨時暫停或刪除",
     "p4": "從系統匣一鍵暫停，或依時間、應用程式和網站刪除已有記錄。",
     "endT": "下載 DeskMemory",
-    "endP": "新用戶登入即送 1,000 點，30 天有效，另享 30 天 AI 整理體驗，無需綁卡。（Beta 期間需邀請）",
+    "endP": "新用戶登入即送 1,000 點，30 天有效，另享 30 天 AI 整理體驗，無需綁卡。",
     "req": "10（1809+）或 11 · 64 位",
     "dlSoon": "即將開放",
     "dlGo": "下載",
     "macSoon": "開發中",
     "dlBeta": "下載 Windows Beta 版",
-    "betaInvite": "目前為 Beta 測試版，註冊需要邀請：寄信至 {mail} 申請。不註冊也能在本機錄製和搜尋。",
     "betaWarn": "首次執行如出現「Windows 已保護您的電腦」，點「其他資訊」→「仍要執行」。",
     "highlight": "搜一下。",
     "tryIt": "問問你的第二大腦",
@@ -727,10 +724,8 @@ DM.start(T, (strings, lang) => {
   const link = (url, label, platform) => `<a class="dlgo" href="${esc(url)}" aria-label="${esc(label)} · ${platform}" rel="noopener">${esc(label)}<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg></a>`;
   const soon = label => `<span class="soon">${esc(label)}</span>`;
   el('windows').innerHTML = C.download ? link(C.download, C.beta ? t.dlBeta : t.dlGo, 'Windows') : soon(t.dlSoon);
-  el('beta').hidden = !(C.download && C.beta);
-  el('beta').innerHTML = C.download && C.beta
-    ? esc(t.betaInvite).replace('{mail}', `<a href="mailto:${esc(C.support)}">${esc(C.support)}</a>`) + '<br>' + esc(t.betaWarn)
-    : '';
+  el('beta').hidden = !C.download;               // 12-15: the installer is unsigned, so the SmartScreen tip shows with any download
+  el('beta').innerHTML = C.download ? esc(t.betaWarn) : '';
   el('mac').innerHTML = C.macDownload ? link(C.macDownload, t.dlGo, 'macOS') : soon(t.macSoon);
   el('sourceGuide').href = C.github + '#quick-start';
 });

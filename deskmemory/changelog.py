@@ -26,6 +26,10 @@ CHECK_EVERY = 24 * 3600          # the automatic check asks GitHub at most once 
 
 # newest first. "items" per language; the page falls back to English.
 CHANGES: list[dict] = [
+    {"version": "0.3.0", "date": "2026-12-15", "items": {
+        "en": ["DeskMemory is now open to everyone: sign up with email or Google."],
+        "zh-Hans": ["DeskMemory 正式上线：现在所有人都可以用邮箱或 Google 账号注册。"],
+        "zh-Hant": ["DeskMemory 正式上線：現在所有人都可以用信箱或 Google 帳號註冊。"]}},
     {"version": "0.3.0-beta.3", "date": "2026-12-14", "items": {
         "en": [
             "The first-month Pro price now shows before you sign in.",
