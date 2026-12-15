@@ -405,7 +405,11 @@ def test_diary_choice_is_separate_sorted_and_plan_bound(data, monkeypatch):
 
 
 def test_diary_refresh_guard(data, monkeypatch):
-    from deskmemory import diary
+    from unittest.mock import Mock
+    from deskmemory import diary, web
+    clock = Mock(wraps=web.time)
+    clock.monotonic.return_value = 100.0
+    monkeypatch.setattr(web, "time", clock)
     d, _ = data
     api = Api(Store(d / "screenmemory.db", threads=True), d)
     monkeypatch.setattr(api, "_diary_provider", lambda task: (object(), ""))
@@ -414,7 +418,11 @@ def test_diary_refresh_guard(data, monkeypatch):
         return {"summary": "done"}
     monkeypatch.setattr(diary, "summarize", summarize)
     assert api.today_summary("2026-12-01")["summary"]["summary"] == "done"
-    assert 0 < api.today_summary("2026-12-01")["retry_after"] <= 60
+    assert api.today_summary("2026-12-01")["retry_after"] == 60
+    clock.monotonic.return_value = 159.75
+    assert api.today_summary("2026-12-01")["retry_after"] == 1
+    clock.monotonic.return_value = 160.0
+    assert api.today_summary("2026-12-01")["summary"]["summary"] == "done"
     api.store.close()
 
 

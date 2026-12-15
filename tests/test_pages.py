@@ -310,7 +310,12 @@ def test_restore_from_settings_swaps_at_next_start(data, tmp_path_factory, monke
     out = tmp_path_factory.mktemp("usb") / "b.smbak"
     backup.export_all(other, other / "screenmemory.db", st.key, out)
     st.close()
-    (tmp_path / "ai_relay_token.dpapi").write_bytes(b"this PC's sign-in")
+    from deskmemory import ask
+    ask.save_relay_token(tmp_path, "this PC's sign-in")
+    load_key_file = ask.load_ai_key
+    def unavailable(*args, **kwargs):
+        raise AssertionError("Local recovery must not read login credentials")
+    monkeypatch.setattr(ask, "load_ai_key", unavailable)
     api.restore_start({"file": str(out), "code": "wrong-code"})
     for _ in range(100):
         if not api.restore_state()["busy"]:
@@ -329,7 +334,7 @@ def test_restore_from_settings_swaps_at_next_start(data, tmp_path_factory, monke
     new = Store(tmp_path / "screenmemory.db")
     assert new.search("Quote from the old laptop")
     new.close()
-    assert (tmp_path / "ai_relay_token.dpapi").read_bytes() == b"this PC's sign-in"
+    assert load_key_file(tmp_path, ask.RELAY_TOKEN_FILE) == "this PC's sign-in"
     kept = [p for p in tmp_path.parent.iterdir() if p.name.startswith(tmp_path.name + ".before-restore-")]
     assert kept and (kept[0] / "screenmemory.db").exists()       # the old memory is kept, not deleted
     assert restore.take_done(tmp_path)["from"] == "b.smbak" and restore.take_done(tmp_path) is None

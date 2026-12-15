@@ -124,11 +124,13 @@ def test_picked_programs_and_editing_the_lists(tmp_path):
         program_of(r"C:\Users\me\notes.txt")
     api = api_of(tmp_path)
     api.set_privacy({"op": "add", "kind": "app", "value": r"C:\Program Files\Tencent\WeChat\WeChat.exe"})
-    api.set_privacy({"op": "add", "kind": "folder", "value": "D:\\Private\\"})
+    private = tmp_path / "Private"
+    private.mkdir()
+    api.set_privacy({"op": "add", "kind": "folder", "value": str(private) + "\\"})
     api.set_privacy({"op": "add", "kind": "title", "value": "Bank"})
     api.set_privacy({"op": "add", "kind": "title", "value": "Chase"})
     p = api.privacy()
-    assert p["apps"] == ["WeChat.exe"] and p["folders"] == ["D:\\Private"]
+    assert p["apps"] == ["WeChat.exe"] and p["folders"] == [str(private)]
     p = api.set_privacy({"op": "rename", "kind": "title", "value": "Bank", "to": "Bank of America"})
     assert p["titles"] == ["Bank of America", "Chase"]
     p = api.set_privacy({"op": "rename", "kind": "title", "value": "Chase", "to": "bank of america"})
