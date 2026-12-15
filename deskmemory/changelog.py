@@ -26,6 +26,44 @@ CHECK_EVERY = 24 * 3600          # the automatic check asks GitHub at most once 
 
 # newest first. "items" per language; the page falls back to English.
 CHANGES: list[dict] = [
+    {"version": "0.3.0-beta.1", "date": "2026-12-14", "items": {
+        "en": [
+            "First beta. Thank you for helping us test!",
+            "A Windows installer: choose English, Simplified or Traditional Chinese, where to install and which shortcuts; it adds Microsoft Edge WebView2 if your PC needs it.",
+            "Accounts: sign in with Google or email and password. New accounts get 1,000 free Credits that never expire, plus 30 days of AI organization.",
+            "Plans: Pro and Max, monthly or yearly, and Credit packs that never expire. Auto picks a suitable AI model for each question.",
+            "To-dos work like iPhone Reminders: lists, dates and times, repeat, subtasks and reminders, and the AI can suggest to-dos from your screen.",
+            "New pages: Week, Favorites, Files and a Timeline with Simple and Details views. Upload your own pictures and files to search them too.",
+            "Encrypted cloud backup to your Google Drive, and restore or merge your memory on another PC.",
+            "Quick Search: Alt+Shift+M opens a small search bar from anywhere.",
+            "Privacy: private browser windows aren't recorded by default, adult and similar sites stay out of AI summaries, and an app lock with a PIN or Windows Hello.",
+            "Dark mode, text size, your own shortcuts and Ctrl+K, automatic clean-up, and a beta update channel.",
+        ],
+        "zh-Hans": [
+            "第一个 Beta 测试版，谢谢你帮我们测试！",
+            "Windows 安装程序：可选英文、简体或繁体中文，自选安装位置和快捷方式；电脑缺少 Microsoft Edge WebView2 时会自动补装。",
+            "账号：可用 Google 或邮箱密码登录。新账号赠送 1,000 点（永久有效），另享 30 天 AI 整理。",
+            "套餐：Pro 和 Max，可按月或按年订阅，另有永久有效的点数包。「自动」会为每个问题选择合适的 AI 模型。",
+            "待办像 iPhone 提醒事项：清单、日期时间、重复、子任务和提醒，AI 还能从屏幕内容中建议待办。",
+            "新页面：本周、收藏、文件，时间线分「简洁」和「详细」两种视图。可以上传自己的图片和文件，一起搜索。",
+            "加密云备份到你的 Google 云端硬盘，换电脑时可以恢复或合并记忆。",
+            "快速搜索：在任何地方按 Alt+Shift+M 打开小搜索栏。",
+            "隐私：默认不录制无痕浏览窗口，成人等敏感网站不会写进 AI 小结；新增 PIN 或 Windows Hello 应用锁。",
+            "深色模式、字号调节、自定义快捷键和 Ctrl+K、自动清理，以及 Beta 更新通道。",
+        ],
+        "zh-Hant": [
+            "第一個 Beta 測試版，謝謝你幫我們測試！",
+            "Windows 安裝程式：可選英文、簡體或繁體中文，自選安裝位置和捷徑；電腦缺少 Microsoft Edge WebView2 時會自動補裝。",
+            "帳號：可用 Google 或電子郵件密碼登入。新帳號贈送 1,000 點（永久有效），另享 30 天 AI 整理。",
+            "方案：Pro 和 Max，可按月或按年訂閱，另有永久有效的點數包。「自動」會為每個問題選擇合適的 AI 模型。",
+            "待辦像 iPhone 提醒事項：清單、日期時間、重複、子任務和提醒，AI 還能從畫面內容中建議待辦。",
+            "新頁面：本週、收藏、檔案，時間軸分「簡潔」和「詳細」兩種檢視。可以上傳自己的圖片和檔案，一起搜尋。",
+            "加密雲端備份到你的 Google 雲端硬碟，換電腦時可以還原或合併記憶。",
+            "快速搜尋：在任何地方按 Alt+Shift+M 開啟小搜尋列。",
+            "隱私：預設不錄製無痕瀏覽視窗，成人等敏感網站不會寫進 AI 小結；新增 PIN 或 Windows Hello 應用程式鎖。",
+            "深色模式、字級調整、自訂快速鍵和 Ctrl+K、自動清理，以及 Beta 更新通道。",
+        ],
+    }},
     {"version": "0.2.0", "date": "2026-12-08", "items": {
         "en": [
             "A new look: the window is one piece with its own title bar, and the desktop icon is the little brain.",

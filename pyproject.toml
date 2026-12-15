@@ -1,6 +1,6 @@
 [project]
 name = "deskmemory"
-version = "0.2.0"
+version = "0.3.0b1"
 description = "A local, private, searchable memory of your screen (Windows)."
 requires-python = ">=3.10"
 
