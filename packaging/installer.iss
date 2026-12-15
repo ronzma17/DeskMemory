@@ -67,16 +67,23 @@ zht.Keep=解除安裝會保留本機記憶和設定。如需刪除記憶，請�
 en.BadDir=Choose a new folder separate from your memory data and any existing programs.
 zh.BadDir=请选择独立的空目录，不要安装到记忆数据或其他程序所在的目录。
 zht.BadDir=請選擇獨立的空資料夾，不要安裝到記憶資料或其他程式所在的資料夾。
+en.WebView=Installing Microsoft Edge WebView2, which DeskMemory needs to show its window…
+zh.WebView=正在安装 DeskMemory 显示窗口所需的 Microsoft Edge WebView2…
+zht.WebView=正在安裝 DeskMemory 顯示視窗所需的 Microsoft Edge WebView2…
 [Tasks]
 Name: "desktop"; Description: "{cm:Desktop}"
 Name: "start"; Description: "{cm:Start}"
 [Files]
 ; The updater swaps the whole program subdirectory. Uninstaller stays in its parent.
 Source: "..\dist\DeskMemory\*"; DestDir: "{app}\program"; Flags: recursesubdirs createallsubdirs ignoreversion
+; 12-14: Microsoft's small WebView2 installer (build_installer.ps1 downloads it), only on PCs without it
+Source: "..\build\redist\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: NeedsWebView2
 [Icons]
 Name: "{userdesktop}\DeskMemory"; Filename: "{app}\program\DeskMemory.exe"; Tasks: desktop
 Name: "{userprograms}\DeskMemory"; Filename: "{app}\program\DeskMemory.exe"; Tasks: start
 [Run]
+; 12-14: before the app starts. Without admin rights it installs for this user only.
+Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "{cm:WebView}"; Flags: waituntilterminated; Check: NeedsWebView2
 Filename: "{app}\program\DeskMemory.exe"; Description: "{cm:Launch}"; Flags: nowait postinstall skipifsilent
 [UninstallDelete]
 Type: files; Name: "{app}\DeskMemory.setup"
@@ -84,6 +91,24 @@ Type: files; Name: "{app}\DeskMemory.setup"
 var
   Review: TWizardPage;
   Consent: TNewCheckBox;
+
+// 12-14: DeskMemory's window is drawn by WebView2 (the Edge engine). Most Windows 10/11 PCs
+// have it; Windows Sandbox and some trimmed-down PCs don't, and then the window falls back to
+// the old IE engine and looks broken. Microsoft's documented check: the "pv" version value.
+function WebView2Version(Root: Integer; Key: String): String;
+begin
+  if not RegQueryStringValue(Root, Key, 'pv', Result) then Result := '';
+end;
+
+function NeedsWebView2: Boolean;
+var
+  V: String;
+begin
+  V := WebView2Version(HKLM32, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}');   // = WOW6432Node on 64-bit Windows
+  if (V = '') or (V = '0.0.0.0') then
+    V := WebView2Version(HKCU, 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}');
+  Result := (V = '') or (V = '0.0.0.0');
+end;
 
 procedure OpenPolicy(Sender: TObject);
 var

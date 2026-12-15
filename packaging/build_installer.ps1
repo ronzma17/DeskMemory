@@ -17,6 +17,18 @@ $version = python -c 'from deskmemory import __version__; print(__version__)'
 if ($LASTEXITCODE -ne 0 -or $version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$') { throw "Invalid version" }
 if (!$NoBuild) { & "$PSScriptRoot\build.ps1" }
 if (!(Test-Path 'dist\DeskMemory\DeskMemory.exe')) { throw "Missing app payload" }
+# 12-14: Microsoft's WebView2 bootstrapper (~2 MB), put into Setup for PCs that don't have
+# WebView2 (the window needs it). Downloaded once, and only kept if Microsoft signed it.
+$wv = "build\redist\MicrosoftEdgeWebview2Setup.exe"
+if (!(Test-Path $wv)) {
+  New-Item -ItemType Directory (Split-Path $wv) -Force | Out-Null
+  Invoke-WebRequest "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile $wv -UseBasicParsing
+}
+$sig = Get-AuthenticodeSignature $wv
+if ($sig.Status -ne "Valid" -or $sig.SignerCertificate.Subject -notmatch "O=Microsoft Corporation") {
+  Remove-Item $wv -Force
+  throw "The WebView2 installer isn't signed by Microsoft: not using it"
+}
 & $compiler "/DAppVersion=$version" "$PSScriptRoot\installer.iss"
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
 $setup = "dist\DeskMemory-$version-windows-x64-Setup.exe"

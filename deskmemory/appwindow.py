@@ -692,6 +692,13 @@ def run_window(url: str, data_dir: Path) -> int:
         print("pywebview is not installed: opening the web browser instead")
         webbrowser.open(url)
         return 0
+    if sys.platform == "win32" and not webview2_version():
+        # 12-14: without WebView2, pywebview would quietly use the old IE engine and the
+        # page looks broken (seen in Windows Sandbox). The browser shows it properly.
+        print("[window] WebView2 is missing: opening the web browser instead")
+        webbrowser.open(url)
+        ask_for_webview2(data_dir)
+        return 0
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True   # visited sites, Stripe...
     try:
         frameless = sys.platform == "win32" and os.environ.get("DESKMEMORY_FRAME") != "1"
@@ -735,6 +742,54 @@ def run_window(url: str, data_dir: Path) -> int:
         print(f"window failed ({e}): opening the web browser instead")
         webbrowser.open(url)
     return 0
+
+
+WEBVIEW2_KEY = r"Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+WEBVIEW2_DOWNLOAD = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+
+
+def webview2_version() -> str:
+    """The installed WebView2 runtime's version, "" if there is none (Microsoft's documented
+    check: the "pv" value, for all users or for this user only). The installer adds it when
+    missing (12-14); this catches the ZIP version and PCs where that didn't work."""
+    try:
+        import winreg
+    except ImportError:
+        return ""
+    places = ((winreg.HKEY_LOCAL_MACHINE, WEBVIEW2_KEY, winreg.KEY_WOW64_32KEY),
+              (winreg.HKEY_CURRENT_USER, WEBVIEW2_KEY, 0))
+    for root, key, view in places:
+        try:
+            with winreg.OpenKey(root, key, 0, winreg.KEY_READ | view) as k:
+                v = str(winreg.QueryValueEx(k, "pv")[0] or "")
+        except OSError:
+            continue
+        if v and v != "0.0.0.0":
+            return v
+    return ""
+
+
+WEBVIEW2_TEXT = {
+    "en": ("DeskMemory needs Microsoft Edge WebView2 to show its window, so it opened in your "
+           "browser for now.\n\nDownload WebView2 from Microsoft now? Then restart DeskMemory."),
+    "zh-Hans": "DeskMemory 需要 Microsoft Edge WebView2 才能显示窗口，现在先在浏览器中打开。\n\n"
+               "要现在从微软下载 WebView2 吗？装好后重新打开 DeskMemory 即可。",
+    "zh-Hant": "DeskMemory 需要 Microsoft Edge WebView2 才能顯示視窗，現在先在瀏覽器中開啟。\n\n"
+               "要現在從微軟下載 WebView2 嗎？裝好後重新開啟 DeskMemory 即可。",
+}
+
+
+def ask_for_webview2(data_dir: Path) -> None:
+    """A plain Windows message (no page can be shown): Yes opens Microsoft's download."""
+    try:
+        import ctypes
+        from .privacy import load_settings
+        text = WEBVIEW2_TEXT.get(load_settings(data_dir).ui_lang, WEBVIEW2_TEXT["en"])
+        MB_YESNO, MB_ICONINFORMATION, IDYES = 0x4, 0x40, 6
+        if ctypes.windll.user32.MessageBoxW(None, text, "DeskMemory", MB_YESNO | MB_ICONINFORMATION) == IDYES:
+            webbrowser.open(WEBVIEW2_DOWNLOAD)
+    except Exception as e:
+        print(f"[window] WebView2 message failed: {e}")
 
 
 def set_app_id() -> None:
