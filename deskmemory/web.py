@@ -37,6 +37,7 @@ import hmac
 import io
 import itertools
 import json
+import math
 import os
 import re
 import secrets
@@ -279,7 +280,7 @@ def guard_refresh(fn):
                 return {"refresh_busy": True}
             wait = self._refresh_until.get(name, 0) - time.monotonic()
             if wait > 0:
-                return {"retry_after": int(wait) + 1}
+                return {"retry_after": math.ceil(wait)}
             self._refresh_running.add(name)
         try:
             result = fn(self, *args, **kwargs)
@@ -1199,7 +1200,9 @@ class Api:
             target = restore.start_fresh(self.data_dir)
             try:
                 s = self._settings()
-                token = ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE)
+                # A local recovery code works even if this PC's sign-in cannot be decrypted.
+                if device or not code:
+                    token = ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE)
                 if device:
                     r = cloud.restore(target, token, s.ai_relay_url, s, device=str(device),
                                       drive_tok=cloud.drive_token(self.data_dir, s), progress=report)
