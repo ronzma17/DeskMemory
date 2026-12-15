@@ -19,7 +19,7 @@
 <body class="home">
 <header><div class="wrap">
   <a class="brand" href="#top"><img class="px" src="img/brain.png" alt=""><span>DeskMemory</span></a>
-  <nav><a href="#how" data-t="navHow"></a><a href="#privacy" data-t="navPrivacy"></a><a href="#pricing" data-t="navPricing"></a></nav>
+  <nav><a href="#demo" data-t="navDemo"></a><a href="#privacy" data-t="navPrivacy"></a><a href="#pricing" data-t="navPricing"></a></nav>
   <div id="langs" role="group" aria-label="Language"></div>
   <a class="btn-dark" href="#download" data-t="download"></a>
 </div></header>
@@ -61,10 +61,39 @@
   </div>
 </section>
 
-<section id="how" class="band"><div class="wrap sec">
-  <h2 data-t="howT"></h2>
-  <div class="grid steps" id="steps"></div>
-</div></section>
+<section id="download" class="band" aria-labelledby="downloadTitle">
+  <div class="wrap dl">
+    <div class="dl-copy">
+      <div class="dl-art" aria-hidden="true">
+        <img class="px" src="img/brain.png" alt="">
+        <svg viewBox="0 0 42 34" shape-rendering="crispEdges">
+          <path fill="#211932" d="M6 23h30v2h2v6h-2v2H6v-2H4v-6h2z"/>
+          <path fill="#9880ea" d="M6 25h30v6H6z"/><path fill="#cec2ff" d="M6 25h30v2H6z"/>
+          <path fill="#211932" d="M10 28h14v1H10z"/><path fill="#93ffd9" d="M31 28h3v2h-3z"/>
+          <path fill="#9953cb" d="M4 11h2v2h2v2H6v2H4v-2H2v-2h2zM37 17h2v2h-2z"/>
+          <path fill="#ed992a" d="M35 3h2v3h3v2h-3v3h-2V8h-3V6h3zM8 4h2v2H8z"/>
+        </svg>
+      </div>
+      <div><h2 id="downloadTitle" data-t="endT"></h2>
+        <p data-t="endP"></p>
+        <a id="sourceGuide" data-t="sourceGuide"></a>
+      </div>
+    </div>
+    <div id="store">
+      <div class="platform">
+        <svg class="os-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 2h9v9H2zM13 2h9v9h-9zM2 13h9v9H2zM13 13h9v9h-9z"/></svg>
+        <div><h3 id="winTitle">Windows</h3><small data-t="req"></small></div>
+        <div class="get" id="windows"></div>
+      </div>
+      <div class="platform">
+        <svg class="os-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.9 1c.1 2.6-1.9 5.3-4.8 5.3C12 3.8 14.3 1.2 16.9 1ZM20.6 8.4c-3.5 2.1-3.6 7 .6 8.8-1 2.5-2.9 5.8-5.1 5.8-1.5 0-2.1-1-4.2-1-2 0-2.8 1-4.1 1-2.4 0-5.9-5.6-5.9-10.4 0-3.9 2.6-6.4 5.8-6.4 1.7 0 3.2 1.1 4.3 1.1 1.2 0 2.9-1.2 4.7-1.2 1.4 0 2.9.7 3.9 2.3Z"/></svg>
+        <div><h3 id="macTitle">macOS</h3><small data-t="macReq"></small></div>
+        <div class="get" id="mac"></div>
+      </div>
+    </div>
+    <p id="beta" hidden></p>
+  </div>
+</section>
 
 <section id="privacy" class="wrap sec">
   <h2 data-t="privT"></h2>
@@ -79,21 +108,11 @@
 
 <section id="pricing" class="band"><div class="wrap" id="planPicker"></div></section>
 
-<section id="download" class="wrap dl">
-  <div>
-    <h2 data-t="endT"></h2>
-    <p class="endp" data-t="endP"></p>
-    <div id="store"></div>
-    <p class="req" data-t="req"></p>
-    <p class="alt" id="alt"></p>
-    <p class="alt beta" id="beta"></p>
-  </div>
-  <div class="secret"><img class="px" src="img/brain-paused.png" alt=""><p><span style="font-weight:600" data-t="petH"></span> <span data-t="pet"></span></p></div>
-</section>
 </main>
 
 <footer><div class="wrap">
   <span>DeskMemory</span>
+  <a href="#download" data-t="download"></a>
   <a href="privacy.html" data-t="policy"></a>
   <a href="terms.html" data-t="terms"></a>
   <a id="ghLink" href="#" data-t="github"></a>
@@ -110,10 +129,9 @@
 const T = {
   "en": {
     "title": "DeskMemory · Search what you saw on your PC",
-    "navHow": "How it works",
     "navPrivacy": "Privacy",
     "navPricing": "Pricing",
-    "download": "Get the app",
+    "download": "Downloads",
     "help": "Help",
     "contact": "Contact",
     "policy": "Privacy policy",
@@ -122,28 +140,10 @@ const T = {
     "news": "What’s new",
     "eyebrow": "Screen memory for Windows 10 & 11",
     "h1": "Can’t recall it?",
-    "lead": "DeskMemory remembers what you saw on your PC. Search a word to see the email, page, or document as it appeared on your screen. Only remember the gist? Ask AI.",
-    "cta": "Get it for Windows",
-    "fine": "Free local search · Encrypted on your PC · AI with Pro",
+    "lead": "Search a word to bring back an email, a page, or a file exactly as you saw it. Only remember the gist? Ask AI.",
+    "cta": "Get the app",
+    "fine": "Free local search · Encrypted on your PC",
     "bubble": "I remember!",
-    "howT": "From a word to the moment you saw it",
-    "steps": [
-      {
-        "n": "01",
-        "h": "Go about your day",
-        "p": "DeskMemory saves changing screens and reads the text on your PC. No bookmarks, file names or folders to remember."
-      },
-      {
-        "n": "02",
-        "h": "Search across apps",
-        "p": "Type a name or part of an order number. See when and where it appeared, even if the tab is closed."
-      },
-      {
-        "n": "03",
-        "h": "Ask in your own words",
-        "p": "With Pro, ask “When is that bill due?” AI uses your saved text to answer. Check the original screen for context."
-      }
-    ],
     "privT": "You decide what gets remembered",
     "privP": "Search runs on your PC. You choose what to exclude, when to pause, and whether to use AI or backup.",
     "p1h": "Encrypted on your PC",
@@ -154,18 +154,15 @@ const T = {
     "p3": "Safe mode helps mask sensitive text, such as card numbers and one-time codes, before saving the screen.",
     "p4h": "Pause or delete",
     "p4": "Pause from the tray. Remove saved records by time, app or site.",
-    "endT": "Give your PC a memory.",
+    "endT": "Get DeskMemory",
     "endP": "Sign in to get 1,000 free Credits that never expire and 30 days of AI summaries and to-do updates. No card needed. (Invite-only during the beta.)",
-    "req": "Windows 10 (1809 or newer) or Windows 11, 64-bit.",
-    "dlSoon": "Windows download coming soon",
-    "dlGo": "Download for Windows",
-    "macSoon": "Mac version coming soon",
+    "req": "10 (1809+) or 11 · 64-bit",
+    "dlSoon": "Coming soon",
+    "dlGo": "Download",
+    "macSoon": "In development",
     "dlBeta": "Download the Windows beta",
     "betaInvite": "This is a beta. Sign-up is invite-only: email {mail} to request access. Recording and search work on your PC without an account.",
     "betaWarn": "If Windows shows “Windows protected your PC”, choose “More info”, then “Run anyway”.",
-    "altText": "Want to run it from source? See the {gh} setup guide (Python 3.10+).",
-    "petH": "A little secret:",
-    "pet": "the brain lives in the corner of the app. Try dragging it.",
     "highlight": "Search it.",
     "tryIt": "Ask your second brain",
     "tryAgain": "Ask it another one",
@@ -175,19 +172,43 @@ const T = {
     "tryInAgain": "Ask another",
     "showOne": "Show me one it knows",
     "thinking": "Let me think…",
-    "tries": [[0, 0, "review outline"], [0, 0, "chapters 3 and 5"], [0, 1, "Which chapters did the teacher say to focus on in yesterday's class?"], [0, 1, "What did Dr. Chen put on screen about the final?"], [1, 0, "Westlake Electric"], [1, 0, "pay by"], [1, 1, "How much was the power bill in that email last week?"], [1, 1, "When did the electric company say I have to pay by?"], [2, 0, "NightOwl"], [2, 0, "match results"], [2, 1, "What was the name of the guy who carried us last night?"], [2, 1, "Who topped the scoreboard in my game last night?"], [3, 0, "rock sugar"], [3, 0, "pork belly"], [3, 1, "How much rock sugar did that braised pork video I watched on Tuesday use?"], [3, 1, "How long did that braised pork video say to simmer it?"], [4, 0, "Resume.pdf"], [4, 0, "Canva"], [4, 1, "Which site did I make my resume on?"], [4, 1, "When did I last download my resume?"]],
+    "tries": [
+      [0, 0, "review outline"],
+      [0, 0, "chapters 3 and 5"],
+      [0, 1, "Which chapters did the teacher say to focus on in yesterday's class?", "Chapters 3 and 5. All six are on the final."],
+      [0, 1, "What did Dr. Chen put on screen about the final?", "A review outline covering six chapters, with 3 and 5 highlighted."],
+      [1, 0, "Westlake Electric"],
+      [1, 0, "pay by"],
+      [1, 1, "How much was the power bill in that email last week?", "$87.40 on the Westlake Electric bill."],
+      [1, 1, "When did the electric company say I have to pay by?", "December 15. The amount due is $87.40."],
+      [2, 0, "NightOwl"],
+      [2, 0, "match results"],
+      [2, 1, "What was the name of the guy who carried us last night?", "NightOwl_0721, from last night’s Steam match."],
+      [2, 1, "Who topped the scoreboard in my game last night?", "NightOwl_0721 took first place with 4,820 points."],
+      [3, 0, "rock sugar"],
+      [3, 0, "pork belly"],
+      [3, 1, "How much rock sugar did that braised pork video I watched on Tuesday use?", "1 oz of rock sugar for 1 lb of pork belly."],
+      [3, 1, "How long did that braised pork video say to simmer it?", "Simmer for one hour over low heat."],
+      [4, 0, "Resume.pdf"],
+      [4, 0, "Canva"],
+      [4, 1, "Which site did I make my resume on?", "Canva. You saved the file as Resume.pdf."],
+      [4, 1, "When did I last download my resume?", "November 3, at 8:15 PM. You downloaded Resume.pdf from Canva."],
+      [0, 1, "How many chapters are on the final?", "All six chapters. Dr. Chen highlighted chapters 3 and 5."],
+      [1, 1, "Who sent my electric bill?", "Westlake Electric. You opened the email on November 28."],
+      [2, 1, "How many points did NightOwl get?", "NightOwl_0721 came first with 4,820 points."],
+      [3, 1, "How much pork belly was in the recipe?", "1 lb of pork belly, with 1 oz of rock sugar."],
+      [4, 1, "What did I save my resume as?", "Resume.pdf, downloaded from Canva on November 3."]
+    ],
     "sample": "Interactive demo",
     "byWord": "Search",
     "byAsk": "Ask AI",
     "clear": "Clear",
     "placeholder": "Try “bill” or “resume”",
     "askHint": "Ask about one of the examples",
-    "demoNote": "Five sample memories. Nothing you type here is sent or saved.",
+    "demoNote": "Pick an example again to try another phrase. Nothing you type is sent or saved.",
     "nomatch": "I'm just a demo, so I only remember these five things. Once DeskMemory is on your PC, I'll remember what you see there, and you can ask me just like this.",
     "original": "View source",
     "found": "Here it is. You saw this on {app}, {when}.",
-    "availability": "Windows version",
-    "prelaunch": "Download coming soon",
     "examples": [
       {
         "word": "Outline",
@@ -229,14 +250,16 @@ const T = {
         "answer": "Canva. You downloaded it there as Resume.pdf on the evening of November 3.",
         "source": "Chrome · Nov 3 8:15 PM"
       }
-    ]
+    ],
+    "navDemo": "Try it",
+    "macReq": "14 or later",
+    "sourceGuide": "Run from source ↗"
   },
   "zhs": {
     "title": "DeskMemory · 记住你看过的，想不起来就搜一下",
-    "navHow": "工作原理",
     "navPrivacy": "隐私",
     "navPricing": "价格",
-    "download": "获取应用",
+    "download": "下载",
     "help": "帮助",
     "contact": "联系我们",
     "policy": "隐私政策",
@@ -245,28 +268,10 @@ const T = {
     "news": "更新日志",
     "eyebrow": "适用于 Windows 10 和 11",
     "h1": "想不起来？",
-    "lead": "DeskMemory 帮你记住在电脑上看过的内容。忘了在哪封邮件、哪个网页或文件里？搜一个词，找回当时的画面。只记得大概，也可以直接问 AI。",
-    "cta": "获取 Windows 版",
-    "fine": "本地搜索免费 · 记录在电脑上加密保存 · Pro 可问 AI",
+    "lead": "忘了在哪封邮件、哪个网页或文件里见过？搜一个词，找回当时那一屏。只记得大概，就问 AI。",
+    "cta": "获取应用",
+    "fine": "本地搜索免费 · 记录在电脑上加密保存",
     "bubble": "我记得！",
-    "howT": "一个词，找回当时那一屏",
-    "steps": [
-      {
-        "n": "01",
-        "h": "照常用电脑",
-        "p": "屏幕内容变化时，DeskMemory 会定期保存画面，在电脑上识别文字。没加收藏也没关系。"
-      },
-      {
-        "n": "02",
-        "h": "跨应用搜一个词",
-        "p": "输入人名、金额或订单号的一部分。即使标签页早就关了，也能看到它出现的时间和画面。"
-      },
-      {
-        "n": "03",
-        "h": "只记得大概？问 AI",
-        "p": "用 Pro 直接问「那笔账单哪天到期？」AI 会根据保存的文字回答。点开来源，还能回看原画面。"
-      }
-    ],
     "privT": "记住什么，由你决定",
     "privP": "搜索在你的电脑上完成。你可以排除私密内容、暂停记录，也可以自己决定是否使用 AI 和云备份。",
     "p1h": "本地加密",
@@ -277,18 +282,15 @@ const T = {
     "p3": "安全模式可以在保存画面前，帮助遮挡银行卡号、验证码等敏感文字。",
     "p4h": "随时暂停或删除",
     "p4": "从托盘一键暂停，或按时间、应用和网站删除已有记录。",
-    "endT": "让电脑帮你记住。",
+    "endT": "下载 DeskMemory",
     "endP": "新用户登录即送 1,000 点，免费领取，永久有效，另享 30 天 AI 整理体验，无需绑卡。（Beta 期间需邀请）",
-    "req": "需要 Windows 10（1809 或更新）或 Windows 11，64 位。",
-    "dlSoon": "Windows 版即将开放下载",
-    "dlGo": "下载 Windows 版",
-    "macSoon": "Mac 版即将开放下载",
+    "req": "10（1809+）或 11 · 64 位",
+    "dlSoon": "即将开放",
+    "dlGo": "下载",
+    "macSoon": "开发中",
     "dlBeta": "下载 Windows Beta 版",
     "betaInvite": "目前为 Beta 测试版，注册需要邀请：发邮件至 {mail} 申请。不注册也能在本机录制和搜索。",
     "betaWarn": "首次运行如出现「Windows 已保护你的电脑」，点「更多信息」→「仍要运行」。",
-    "altText": "想先从源码运行？查看 {gh} 安装说明，需要 Python 3.10 或更高版本。",
-    "petH": "一个小秘密：",
-    "pet": "小脑子住在软件的角落里，试试拖动它。",
     "highlight": "搜一下。",
     "tryIt": "问问你的第二大脑",
     "tryAgain": "再问它一个",
@@ -298,19 +300,43 @@ const T = {
     "tryInAgain": "再问一个",
     "showOne": "看它答一个示例",
     "thinking": "我想想…",
-    "tries": [[0, 0, "期末大纲"], [0, 0, "第 3 章"], [0, 1, "昨天网课上老师说期末重点看哪几章？"], [0, 1, "陈老师昨天共享的屏幕上写了啥？"], [1, 0, "Westlake Electric"], [1, 0, "87.40"], [1, 1, "上周那封电费邮件里写的要交多少？"], [1, 1, "电力公司说电费哪天之前要交？"], [2, 0, "NightOwl"], [2, 0, "对局结算"], [2, 1, "昨晚带飞我们的那个人叫啥？想加他好友"], [2, 1, "昨晚那局谁拿了第一？"], [3, 0, "冰糖"], [3, 0, "五花肉"], [3, 1, "周二晚上看的那个红烧肉视频，冰糖放多少来着？"], [3, 1, "我前两天看的那个红烧肉视频说要炖多久？"], [4, 0, "Resume.pdf"], [4, 0, "Canva"], [4, 1, "我上次是在哪个网站做的简历？"], [4, 1, "我最后一次下载简历是哪天？"]],
+    "tries": [
+      [0, 0, "期末大纲"],
+      [0, 0, "第 3 章"],
+      [0, 1, "昨天网课上老师说期末重点看哪几章？", "重点是第 3 章和第 5 章，考试范围共 6 章。"],
+      [0, 1, "陈老师昨天共享的屏幕上写了啥？", "陈老师共享的是期末复习大纲，6 章都考，重点是第 3 章和第 5 章。"],
+      [1, 0, "Westlake Electric"],
+      [1, 0, "87.40"],
+      [1, 1, "上周那封电费邮件里写的要交多少？", "本期应付 $87.40，账单来自 Westlake Electric。"],
+      [1, 1, "电力公司说电费哪天之前要交？", "截止日是 12 月 15 日，本期应付 $87.40。"],
+      [2, 0, "NightOwl"],
+      [2, 0, "对局结算"],
+      [2, 1, "昨晚带飞我们的那个人叫啥？想加他好友", "他的 Steam ID 是 NightOwl_0721。"],
+      [2, 1, "昨晚那局谁拿了第一？", "NightOwl_0721 拿了第一，得分是 4,820。"],
+      [3, 0, "冰糖"],
+      [3, 0, "五花肉"],
+      [3, 1, "周二晚上看的那个红烧肉视频，冰糖放多少来着？", "冰糖放 1 盎司，配 1 磅五花肉。"],
+      [3, 1, "我前两天看的那个红烧肉视频说要炖多久？", "小火慢炖 1 小时。是周二晚上看的那条 YouTube 视频。"],
+      [4, 0, "Resume.pdf"],
+      [4, 0, "Canva"],
+      [4, 1, "我上次是在哪个网站做的简历？", "Canva。你在那里把简历下载成了 Resume.pdf。"],
+      [4, 1, "我最后一次下载简历是哪天？", "11 月 3 日晚上，你从 Canva 下载了 Resume.pdf。"],
+      [0, 1, "期末一共考几章？", "一共 6 章，陈老师特别标出了第 3 章和第 5 章。"],
+      [1, 1, "电费账单是谁发来的？", "Westlake Electric。你在 11 月 28 日打开了这封邮件。"],
+      [2, 1, "昨晚第一名拿了多少分？", "4,820 分，第一名是 NightOwl_0721。"],
+      [3, 1, "那道红烧肉用了多少五花肉？", "1 磅五花肉，搭配 1 盎司冰糖。"],
+      [4, 1, "我下载的简历文件叫什么？", "文件名是 Resume.pdf，11 月 3 日从 Canva 下载。"]
+    ],
     "sample": "互动演示",
     "byWord": "搜一下",
     "byAsk": "问 AI",
     "clear": "清空",
     "placeholder": "试试输入「电费」或「简历」",
     "askHint": "试着问一句「上个月电费多少？」",
-    "demoNote": "这里的 5 条记录都是示例。输入内容不会上传或保存。",
+    "demoNote": "再点同一个例子，换个问法。输入内容不会上传或保存。",
     "nomatch": "我现在只是演示，只记得这 5 件事。装上 DeskMemory 以后，你在电脑上看过的东西我都会记住，到时就能这样问我。",
     "original": "看原文",
     "found": "找到了。{when}，你在 {app} 上看到过。",
-    "availability": "Windows 版",
-    "prelaunch": "即将开放下载",
     "examples": [
       {
         "word": "复习大纲",
@@ -352,14 +378,16 @@ const T = {
         "answer": "Canva。你 11 月 3 日晚上在那里把简历下载成了 Resume.pdf。",
         "source": "Chrome · 11 月 3 日 晚上 8:15"
       }
-    ]
+    ],
+    "navDemo": "试一试",
+    "macReq": "14 或更高版本",
+    "sourceGuide": "从源码运行 ↗"
   },
   "zht": {
     "title": "DeskMemory · 記住你看過的，想不起來就搜一下",
-    "navHow": "運作原理",
     "navPrivacy": "隱私",
     "navPricing": "價格",
-    "download": "取得應用程式",
+    "download": "下載",
     "help": "說明",
     "contact": "聯絡我們",
     "policy": "隱私權政策",
@@ -368,28 +396,10 @@ const T = {
     "news": "更新日誌",
     "eyebrow": "適用於 Windows 10 和 11",
     "h1": "想不起來？",
-    "lead": "DeskMemory 幫你記住在電腦上看過的內容。忘了在哪封郵件、哪個網頁或檔案裡？搜一個詞，找回當時的畫面。只記得大概，也可以直接問 AI。",
-    "cta": "取得 Windows 版",
-    "fine": "本機搜尋免費 · 記錄在電腦上加密儲存 · Pro 可問 AI",
+    "lead": "忘了在哪封郵件、哪個網頁或檔案裡見過？搜尋一個詞，找回當時的畫面。只記得大概，就問 AI。",
+    "cta": "取得應用程式",
+    "fine": "本機搜尋免費 · 記錄在電腦上加密儲存",
     "bubble": "我記得！",
-    "howT": "一個詞，找回當時的畫面",
-    "steps": [
-      {
-        "n": "01",
-        "h": "照常用電腦",
-        "p": "畫面變化時，DeskMemory 會定期儲存螢幕畫面，在本機辨識文字。忘了加書籤也沒關係。"
-      },
-      {
-        "n": "02",
-        "h": "跨應用程式搜尋",
-        "p": "輸入人名、金額或訂單號碼的一部分。即使分頁早已關閉，也能看到它出現的時間與畫面。"
-      },
-      {
-        "n": "03",
-        "h": "只記得大概？問 AI",
-        "p": "用 Pro 直接問「那筆帳單哪天到期？」AI 會根據儲存的文字回答。點開來源，還能回看原本的畫面。"
-      }
-    ],
     "privT": "記住什麼，由你決定",
     "privP": "搜尋在你的電腦上完成。你可以排除私人內容、暫停記錄，也可以自行決定是否使用 AI 和雲端備份。",
     "p1h": "本機加密",
@@ -400,18 +410,15 @@ const T = {
     "p3": "安全模式可以在儲存畫面前，協助遮蔽信用卡號、驗證碼等敏感文字。",
     "p4h": "隨時暫停或刪除",
     "p4": "從系統匣一鍵暫停，或依時間、應用程式和網站刪除已有記錄。",
-    "endT": "讓電腦幫你記住。",
+    "endT": "下載 DeskMemory",
     "endP": "新用戶登入即送 1,000 點，免費領取，永久有效，另享 30 天 AI 整理體驗，無需綁卡。（Beta 期間需邀請）",
-    "req": "需要 Windows 10（1809 或更新）或 Windows 11，64 位元。",
-    "dlSoon": "Windows 版即將開放下載",
-    "dlGo": "下載 Windows 版",
-    "macSoon": "Mac 版即將開放下載",
+    "req": "10（1809+）或 11 · 64 位",
+    "dlSoon": "即將開放",
+    "dlGo": "下載",
+    "macSoon": "開發中",
     "dlBeta": "下載 Windows Beta 版",
     "betaInvite": "目前為 Beta 測試版，註冊需要邀請：寄信至 {mail} 申請。不註冊也能在本機錄製和搜尋。",
     "betaWarn": "首次執行如出現「Windows 已保護您的電腦」，點「其他資訊」→「仍要執行」。",
-    "altText": "想先從原始碼執行？查看 {gh} 安裝說明，需要 Python 3.10 或更新版本。",
-    "petH": "一個小秘密：",
-    "pet": "小腦袋住在軟體的角落裡，試試拖動它。",
     "highlight": "搜一下。",
     "tryIt": "問問你的第二大腦",
     "tryAgain": "再問它一個",
@@ -421,19 +428,43 @@ const T = {
     "tryInAgain": "再問一個",
     "showOne": "看它答一個示例",
     "thinking": "我想想…",
-    "tries": [[0, 0, "期末大綱"], [0, 0, "第 3 章"], [0, 1, "老師說期末重點複習哪幾章？"], [0, 1, "期末考試考幾章？"], [1, 0, "Westlake Electric"], [1, 0, "87.40"], [1, 1, "電費哪天之前要繳？"], [1, 1, "這個月電費要繳多少？"], [2, 0, "NightOwl"], [2, 0, "對戰結果"], [2, 1, "昨晚帶飛我們的那個玩家叫什麼？"], [2, 1, "我隊友的 Steam 名稱是什麼？"], [3, 0, "五花肉"], [3, 0, "冰糖"], [3, 1, "紅燒肉要燉多久？"], [3, 1, "那個食譜放多少冰糖？"], [4, 0, "Resume.pdf"], [4, 0, "Canva"], [4, 1, "我的履歷是在哪個網站下載的？"], [4, 1, "我上次匯出履歷是什麼時候？"]],
+    "tries": [
+      [0, 0, "期末大綱"],
+      [0, 0, "第 3 章"],
+      [0, 1, "老師說期末重點複習哪幾章？", "重點是第 3 章和第 5 章。"],
+      [0, 1, "期末考試考幾章？", "一共考 6 章。"],
+      [1, 0, "Westlake Electric"],
+      [1, 0, "87.40"],
+      [1, 1, "電費哪天之前要繳？", "截止日是 12 月 15 日。"],
+      [1, 1, "這個月電費要繳多少？", "應繳金額是 $87.40。"],
+      [2, 0, "NightOwl"],
+      [2, 0, "對戰結果"],
+      [2, 1, "昨晚帶飛我們的那個玩家叫什麼？", "玩家名稱是 NightOwl_0721。"],
+      [2, 1, "我隊友的 Steam 名稱是什麼？", "Steam ID 是 NightOwl_0721，他拿了第一。"],
+      [3, 0, "五花肉"],
+      [3, 0, "冰糖"],
+      [3, 1, "紅燒肉要燉多久？", "小火慢燉 1 小時。"],
+      [3, 1, "那個食譜放多少冰糖？", "冰糖放 1 盎司，配 1 磅五花肉。"],
+      [4, 0, "Resume.pdf"],
+      [4, 0, "Canva"],
+      [4, 1, "我的履歷是在哪個網站下載的？", "從 Canva 下載的。"],
+      [4, 1, "我上次匯出履歷是什麼時候？", "11 月 3 日匯出成 PDF。"],
+      [0, 1, "老師在哪裡分享了期末大綱？", "在 Zoom 課堂上，重點是第 3 和第 5 章。"],
+      [1, 1, "電費帳單是哪天打開的？", "11 月 28 日，應繳金額是 $87.40。"],
+      [2, 1, "昨晚隊友排第幾？", "NightOwl_0721 排名第一。"],
+      [3, 1, "紅燒肉用了多少五花肉？", "1 磅五花肉，搭配 1 盎司冰糖。"],
+      [4, 1, "下載的履歷是什麼格式？", "PDF 檔案，11 月 3 日從 Canva 下載。"]
+    ],
     "sample": "互動示範",
     "byWord": "搜一下",
     "byAsk": "問 AI",
     "clear": "清除",
     "placeholder": "試試輸入「電費」或「履歷」",
     "askHint": "試著問一句「上個月電費多少？」",
-    "demoNote": "這裡的 5 筆記錄都是範例。輸入內容不會上傳或儲存。",
+    "demoNote": "再點同一個例子，換個問法。輸入內容不會上傳或儲存。",
     "nomatch": "我現在只是示範，只記得這 5 件事。裝上 DeskMemory 以後，你在電腦上看過的東西我都會記住，到時就能這樣問我。",
     "original": "看原文",
     "found": "找到了。{when}，你在 {app} 上看到過。",
-    "availability": "Windows 版",
-    "prelaunch": "即將開放下載",
     "examples": [
       {
         "word": "複習大綱",
@@ -475,7 +506,10 @@ const T = {
         "answer": "是 Canva。你在 11 月 3 日把履歷下載成了 PDF。",
         "source": "Chrome · 11 月 3 日 晚上 8:15"
       }
-    ]
+    ],
+    "navDemo": "試一試",
+    "macReq": "14 或更新版本",
+    "sourceGuide": "從原始碼執行 ↗"
   }
 };
 const C = window.DM_CONFIG, esc = DM.esc;
@@ -496,6 +530,8 @@ function match(value) {
   // Prefer the literal example over a related term in a different record.
   const exact = t.examples.findIndex(q => simplify(q.ask) === key || simplify(q.word) === key);
   if (exact >= 0) return exact;
+  const prompt = t.tries.find(([, , text]) => simplify(text) === key);
+  if (prompt) return prompt[0];
   return t.examples.findIndex((q,i) => {
     const text = simplify([q.word, q.heading, q.snippet, q.ask, q.answer, q.source, extra[i]].join(' '));
     return text.includes(key) || [q.word, ...extra[i].split(' ')].some(word => key.includes(simplify(word)));
@@ -526,10 +562,14 @@ function result(index) {
   const [app, when0] = q.source.split(' · ');
   const when = when0.replace(/^(Yesterday|Last night)/, m => m.toLowerCase());
   const said = field.value.trim() || (asking ? q.ask : q.word);
-  const reply = asking ? q.answer : t.found.replace('{app}', app).replace('{when}', when);
+  const answer = asking && t.tries.find(([k, ask, text]) => k === index && ask && simplify(text) === simplify(said));
+  const excerpt = !asking && [q.snippet, q.heading].find(line => line.toLowerCase().includes(said.toLowerCase()));
+  const reply = asking ? esc(answer?.[3] || q.answer)
+    : excerpt ? highlighted(excerpt, said) + '<br>' + esc(q.source)
+    : esc(t.found.replace('{app}', app).replace('{when}', when));
   box.innerHTML = `<div class="msg me"><div class="bub">${esc(said)}</div></div>
     <div class="msg bot"><img class="px av" src="img/brain.png" alt="">
-      <div class="bub"><p>${esc(reply)}</p>
+      <div class="bub"><p>${reply}</p>
         <div class="shot"><img src="img/demo-${index}.jpg" alt="${esc(q.heading)}" width="960" height="480"></div></div></div>`;
 }
 function syncField() {
@@ -545,10 +585,11 @@ function setMode(askMode) {
   field.setAttribute('aria-label', field.placeholder);
   el('demoGo').setAttribute('aria-label', asking ? t.byAsk : t.byWord);
 }
-function show(index, askMode = ASKED[index]) {
+function show(index, askMode = ASKED[index], text) {
   if (typeof stopTyping === 'function') stopTyping();   // a click wins over the random one
   setMode(askMode);
-  field.value = asking ? t.examples[index].ask : t.examples[index].word;
+  bubble.textContent = t.bubble;
+  field.value = text ?? (asking ? t.examples[index].ask : t.examples[index].word);
   syncField();
   result(index);
 }
@@ -556,17 +597,30 @@ el('demoForm').onsubmit = e => {
   e.preventDefault();
   if (field.value.trim()) result(match(field.value));
 };
-field.oninput = syncField;
-el('demoClear').onclick = () => { field.value = ''; syncField(); field.focus(); };
+field.oninput = () => {
+  if (typing) { stopTyping(); bubble.textContent = t.bubble; }
+  syncField();
+};
+el('demoClear').onclick = () => { field.value = ''; field.oninput(); field.focus(); };
 function switchMode(askMode) {
   const index = match(field.value);
   show(index >= 0 ? index : active, askMode);
 }
 el('byWord').onclick = () => { switchMode(false); rotate(HOLD); };
 el('byAsk').onclick = () => { switchMode(true); rotate(HOLD); };
+// Each chip keeps its place independently in Search and Ask, even after visiting another chip.
+const cursors = new Map();
 el('examples').onclick = e => {
   const button = e.target.closest('button');
-  if (button) { show(+button.dataset.k, asking); rotate(HOLD); }     // keeps the way they picked
+  if (!button) return;
+  const k = +button.dataset.k, key = k + '/' + asking;
+  const options = [...new Set([asking ? t.examples[k].ask : t.examples[k].word,
+    ...t.tries.filter(([i, ask]) => i === k && !!ask === asking).map(([, , text]) => text)])];
+  let next = cursors.get(key) ?? 0;
+  if (options[next] === field.value.trim() || options[next] === el('result').querySelector('.me .bub')?.textContent) next = (next + 1) % options.length;
+  cursors.set(key, (next + 1) % options.length);
+  show(k, asking, options[next]);
+  rotate(HOLD);
 };
 // 12-11: the five examples take turns every 7 seconds, in the order of the buttons. One the
 // visitor picks stays for 10 seconds, then the turns go on. Nothing moves while they type
@@ -662,29 +716,23 @@ function renderPricing(lang) {
 DM.start(T, (strings, lang) => {
   t = strings;
   if (el('tryIt').dataset.again) requestAnimationFrame(() => { el('tryIt').querySelector('span').textContent = t.tryAgain; el('tryIn').querySelector('span').textContent = t.tryInAgain; });
-  if (!C.download) {
-    document.querySelector('[data-t="download"]').textContent = t.availability;
-    document.querySelector('[data-t="cta"]').textContent = t.prelaunch;
-  }
+  cursors.clear();
+  deck = [];
   el('demoClear').setAttribute('aria-label', t.clear);
   el('examples').innerHTML = [1,4,2,3,0].map(k => `<button type="button" data-k="${k}">${esc(t.examples[k].word)}</button>`).join('');
-  show(active);
+  show(active, asking);
   fitDemo();
   rotate(EVERY);
-  el('steps').innerHTML = t.steps.map(s =>
-    `<div class="step"><p class="n">${s.n}</p><h3>${esc(s.h)}</h3><p>${esc(s.p)}</p></div>`).join('');
   renderPricing(lang);
-  // 12-14: straight download from this site; the Microsoft Store comes later
-  const soon = (text) => `<span class="store soon"><img class="px" src="img/brain.png" alt="" style="width:28px;height:28px">${esc(text)}</span>`;
-  el('store').innerHTML = (C.download
-    ? `<a class="btn-dark dlgo" href="${esc(C.download)}" rel="noopener">${esc(C.beta ? t.dlBeta : t.dlGo)}</a>`
-    : soon(t.dlSoon)) + soon(t.macSoon);
-  // 12-14: while the download is a beta: sign-up is invite-only (email us), and the
-  // installer isn't signed yet, so Windows may warn on the first run
+  const link = (url, label, platform) => `<a class="dlgo" href="${esc(url)}" aria-label="${esc(label)} · ${platform}" rel="noopener">${esc(label)}<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg></a>`;
+  const soon = label => `<span class="soon">${esc(label)}</span>`;
+  el('windows').innerHTML = C.download ? link(C.download, C.beta ? t.dlBeta : t.dlGo, 'Windows') : soon(t.dlSoon);
+  el('beta').hidden = !(C.download && C.beta);
   el('beta').innerHTML = C.download && C.beta
     ? esc(t.betaInvite).replace('{mail}', `<a href="mailto:${esc(C.support)}">${esc(C.support)}</a>`) + '<br>' + esc(t.betaWarn)
     : '';
-  el('alt').innerHTML = esc(t.altText).replace('{gh}', `<a href="${esc(C.github)}#quick-start" rel="noopener">GitHub</a>`);
+  el('mac').innerHTML = C.macDownload ? link(C.macDownload, t.dlGo, 'macOS') : soon(t.macSoon);
+  el('sourceGuide').href = C.github + '#quick-start';
 });
 el('ghLink').href = C.github;
 el('newsLink').href = 'changelog.html';
