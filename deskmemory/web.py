@@ -302,6 +302,8 @@ class Api:
         # the tray's recorder (status, pause), when the page runs inside the tray;
         # None for `deskmemory ui` / `app` on their own
         self.recorder = recorder
+        self.snip_service = None
+        self.clips = None
         self._gift_seen = None
         self._gift_unsaved = 0.0
         from .applock import AppLock
@@ -344,7 +346,7 @@ class Api:
 
     def settings(self) -> dict:
         s = self._settings()
-        return {"lang": s.ui_lang or "en", "ai_enabled": s.ai_enabled,
+        return {"clipboard": self.clips is not None, "lang": s.ui_lang or "en", "ai_enabled": s.ai_enabled,
                 "provider": s.ai_provider, "diary_model": s.diary_model, "skip_login": s.skip_login,
                 "theme": s.theme if s.theme in THEMES else "system", "auto_todos": s.auto_todos,
                 "font": s.font_size if s.font_size in FONTS else "m", "shortcuts": _keys_of(s.shortcuts),
@@ -2293,7 +2295,8 @@ class Api:
             from . import uploads
             ups = uploads.search(self.store, q, 10)
             hj = with_near(self.store.conn, [hit_json(h) for h in hits])
-        return {"q": q, "ms": round((time.perf_counter() - t0) * 1000, 1),
+        return {"clips": self.clips.history.rows(q)[:10] if self.clips and q.strip() else [],
+                "q": q, "ms": round((time.perf_counter() - t0) * 1000, 1),
                 "hits": hj, "web": [web_json(w) for w in web],
                 "files": [file_json(f) for f in files], "notes": found, "uploads": ups}
 
@@ -2623,6 +2626,13 @@ class Api:
         if model and model != "auto":
             asker.auto = None
             asker.provider.model = model
+        clips = []
+        if self.clips and self.clips.history.prefs.get("ai") == "1":
+            clips = self.clips.history.matches(question)
+            if clips:
+                asker.clip_context = json.dumps([
+                    [time.strftime("%Y-%m-%d %H:%M", time.localtime(r["ts"])), r["app"], r["value"][:300]]
+                    for r in clips if r["kind"] in ("text","code","url")], ensure_ascii=False)
         full = question
         if attach and attach.get("text"):
             # an attached text file goes along with THIS question only (redacted by ask())
@@ -2658,7 +2668,7 @@ class Api:
                     src.append({"id": row[0], "ts": row[1], "image": _kind(row[2]),
                                 "app": row[3], "title": row[4]})
             with_near(self.store.conn, src)
-        out = {"answer": a.text, "sources": src, "files": getattr(a, "files", []), "sites": getattr(a, "sites", []),
+        out = {"clips": clips, "answer": a.text, "sources": src, "files": getattr(a, "files", []), "sites": getattr(a, "sites", []),
                "sent": a.sent, "steps": a.steps,
                "s": round(time.perf_counter() - t0, 1), "model": a.model,
                "points": getattr(asker.provider, "spent", None), "turn": len(turns) + 1}
@@ -2675,7 +2685,7 @@ class Api:
     # "luck" (12-08): the day you sank the basketball easter egg, so the stamp shows all that day
     # seen: the version whose "what's new" you've already seen; upd_auto: "0" = don't check GitHub
     # upd_toast: the newer version we've already announced (the corner notice shows once per version)
-    FLAGS = ("welcomed", "luck", "game", "seen", "upd_auto", "upd_beta", "upd_toast", "boot_ask", "signin_ask", "nudge", "mute_boot", "mute_signin",
+    FLAGS = ("guides", "welcomed", "luck", "game", "seen", "upd_auto", "upd_beta", "upd_toast", "boot_ask", "signin_ask", "nudge", "mute_boot", "mute_signin",
              "trial3", "trial1", "lowdisk", "cloud_ask", "owner_kept",
              "nav_order", "week_told", "week_seen", "prefs")   # prefs (12-11): the pages' choices, JSON; game: a test override (`deskmemory game soccer`)
 
@@ -2690,7 +2700,8 @@ class Api:
         name = str(body.get("name", ""))
         if name not in self.FLAGS:
             return {"error": "unknown"}
-        value = str(body.get("value", ""))[:4000 if name == "prefs" else 120] if "value" in body else ("1" if body.get("on", True) else "0")
+        limit = {"prefs": 4000, "guides": 500}.get(name, 120)
+        value = str(body.get("value", ""))[:limit] if "value" in body else ("1" if body.get("on", True) else "0")
         with self.store.lock:
             self.store.set_meta("ui:" + name, value)
         return self.flag(name)
@@ -3564,6 +3575,23 @@ def make_handler(api: Api, token: str, port: int):
                     raise ValueError("expected a JSON object")
                 if url.path.startswith("/api/lock/"):
                     return self._json(self._lock_post(url.path, body))
+                if url.path == "/api/clipboard":
+                    if not api.clips:
+                        return self._json({"available": False})
+                    snip = api.snip_service or getattr(api.recorder, "snipper", lambda: None)()
+                    action = body.get("action")
+                    if action == "snip" and snip:
+                        snip.trigger()
+                    result = api.clips.command(body, self.headers.get("X-Unlock", ""))
+                    result["available"] = True
+                    if action == "guide":
+                        from .tray import busy_now
+                        result["busy"] = busy_now() or bool(snip and snip.busy)
+                        result["snip"] = bool(snip and snip.ready.is_set())
+                        with api.store.lock:
+                            result["shot"] = (api.data_dir / "snip.used").exists() or bool(
+                                api.store.conn.execute("SELECT 1 FROM captures WHERE app='DeskMemory.Snip' LIMIT 1").fetchone())
+                    return self._json(result)
                 if url.path == "/api/pin/prove":
                     return self._json(api.pin_prove(body))
                 if url.path == "/api/storage/auto":
@@ -3735,6 +3763,10 @@ def make_handler(api: Api, token: str, port: int):
             if not self._allowed(qs):
                 return
             try:
+                if url.path == "/clipboard":
+                    return self._send(200, (Path(__file__).parent / "web" / "clipboard.html").read_bytes(),
+                                      "text/html; charset=utf-8", {"Content-Security-Policy":
+                                      "default-src 'self'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'"})
                 if url.path in ("/", "/index.html"):
                     # 12-13: the Mac's window (pywebview on WebKit) builds window.pywebview.api with
                     # new Function(), which needs 'unsafe-eval'; WebView2 on Windows doesn't.
@@ -3907,6 +3939,7 @@ class WebUI:
 
     def __init__(self, cfg: Config, port: int = PORT, recorder=None):
         self.store = Store(cfg.db_path, threads=True)
+        self.desktop = False
         self.api = Api(self.store, cfg.data_dir, recorder)
         self.token = secrets.token_urlsafe(24)   # new every start: an old link stops working
         for p in range(port, port + 20):          # 8765 busy? try the next ones
@@ -3927,6 +3960,12 @@ class WebUI:
         return f"http://127.0.0.1:{self.port}/?t={self.token}"
 
     def start(self) -> "WebUI":
+        if sys.platform == "win32" and (self.api.recorder or self.desktop):
+            try:
+                from .clipboard import Clipboard
+                self.api.clips = Clipboard(self.api, self.url)
+            except Exception as exc:
+                print("[clipboard] unavailable:", type(exc).__name__)
         self.thread.start()
         return self
 
@@ -3934,6 +3973,8 @@ class WebUI:
         webbrowser.open(self.url)
 
     def stop(self) -> None:
+        if self.api.clips:
+            self.api.clips.close()
         self.server.shutdown()
         self.server.server_close()
         self.api.flush_gift_time()

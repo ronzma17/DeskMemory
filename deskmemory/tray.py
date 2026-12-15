@@ -573,6 +573,9 @@ def run_tray(cfg: Config, login: bool = False) -> int:
 
     class RecorderHooks:
         """What the app's Settings page may see and do with the recorder in this tray."""
+        def snipper(self):
+            return snips[0] if snips else None
+
         def state(self) -> dict:
             return {"status": control.status, "paused": control.paused.is_set(), "kept": control.kept}
 
@@ -719,6 +722,14 @@ def run_tray(cfg: Config, login: bool = False) -> int:
             control.stop.wait(LOGIN_DELAY)
             if control.stop.is_set():
                 return
+        if sys.platform == "win32" and (cfg.data_dir / "clipboard.enabled").exists():
+            from .web import WebUI
+            try:
+                with ui_lock:
+                    if not ui:
+                        ui.append(WebUI(cfg, recorder=RecorderHooks()).start())
+            except Exception as exc:
+                print("[tray] clipboard unavailable:", type(exc).__name__)
         worker.start()
         threading.Thread(target=reminders, name="reminders", daemon=True).start()
         from . import hotkey

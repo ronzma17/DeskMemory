@@ -901,6 +901,10 @@ class Overlay:
                 print(f"[snip] couldn't save the file: {e}")
                 saved = None
         if self.lib is not None:
+            try:
+                (self.cfg.data_dir / "snip.used").touch()
+            except OSError:
+                pass
             self.lib.add(img, title or getattr(self, "hover_title", "") or "")
         if copied or saved:
             fly(self.root, img, sel, self.w["saved" if saved else "copied"], self.s)

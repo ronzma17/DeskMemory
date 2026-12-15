@@ -681,6 +681,19 @@ def show_when_ready(window) -> None:
 
 def run_window(url: str, data_dir: Path) -> int:
     """Show the page in a window and block until it is closed (main thread only)."""
+    if "/clipboard?" in url and sys.platform == "win32":
+        import webview
+        class Panel:
+            def pin(self, on):
+                panel.on_top = bool(on)
+
+            def close(self):
+                panel.destroy()
+
+        panel = webview.create_window(TITLE, url, js_api=Panel(), width=366, height=486,
+                                      min_size=(314, 320), frameless=True, easy_drag=False)
+        webview.start(gui="edgechromium", private_mode=True)
+        return 0
     if not only_window(data_dir):
         return 0
     log_window(data_dir)
@@ -851,7 +864,14 @@ def run_app(cfg) -> int:
     from . import hotkey
     from .privacy import load_settings
     from .quicksearch import WindowModes
-    ui = WebUI(cfg).start()
+    ui = WebUI(cfg)
+    ui.desktop = True
+    on_snip = None
+    if sys.platform == "win32":
+        from .snip import SnipService
+        ui.api.snip_service = SnipService(cfg, lambda: load_settings(cfg.data_dir).ui_lang).start()
+        on_snip = ui.api.snip_service.trigger
+    ui.start()
     modes = WindowModes(cfg.data_dir)
     stop = threading.Event()
 
@@ -861,8 +881,11 @@ def run_app(cfg) -> int:
 
     try:
         threading.Thread(target=hotkey.run, args=(lambda: load_settings(cfg.data_dir).shortcuts,
-                         None, stop, toggle), daemon=True, name="quick-key").start()
-        return run_window(ui.url, cfg.data_dir)
+                         None, stop, toggle, on_snip), daemon=True, name="quick-key").start()
+        result = run_window(ui.url, cfg.data_dir)
+        while ui.api.clips and ui.api.clips.opened():
+            stop.wait(.25)
+        return result
     finally:
         stop.set()
         ui.stop()

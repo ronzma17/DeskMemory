@@ -13,6 +13,7 @@ ROOT = SPECPATH + "\\.."
 
 datas = [(ROOT + "\\deskmemory\\web\\index.html", "deskmemory\\web")]
 datas += [(ROOT + "\\site\\plans." + ext, "site") for ext in ("js", "css")]
+datas += [(ROOT + "\\deskmemory\\web\\clipboard.html", "deskmemory\\web")]
 binaries = []
 hidden = ["pystray._win32"]
 

@@ -2626,6 +2626,35 @@
     header #miniBtn span { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
     header #miniBtn { width: 34px; padding: 0; }
   }
+#clipBtn{display:inline-flex;align-items:center;justify-content:center;position:relative;gap:5px;min-height:33px;padding:0 9px;font-size:13px;white-space:nowrap}
+#clipBtn[aria-pressed=true]{background:#dcd2ff;color:#251b35;box-shadow:inset 0 0 0 1px #453064;transform:translate(1px,1px)}
+#clipBtn[aria-pressed=true]::after{content:"";position:absolute;right:-4px;top:-4px;width:8px;height:8px;border:1.5px solid #241c32;background:#62d7aa;border-radius:50%}
+@media(max-width:1090px){#clipBtn span{display:none}#clipBtn{width:33px;padding:0;flex:none}}
+@container compactHeader (max-width:520px){
+  header #acct:has(#clipBtn) #miniBtn span{display:none}
+  body.framed header #acct:has(#clipBtn) #miniBtn svg{display:block}
+  header #acct:has(#clipBtn) #miniBtn{width:33px;padding:0}
+}
+@container compactHeader (min-width:400px) and (max-width:485px){
+  body.framed header .bar:has(#clipBtn){padding-top:34px}
+  body.framed header .bar .acct:has(#clipBtn){margin-right:0}
+}
+#toolGuide{position:fixed;z-index:180;right:18px;top:88px;width:min(320px,88vw);border:2px solid var(--ink);border-radius:13px;padding:16px;background:var(--paper);color:var(--ink);box-shadow:4px 4px var(--hard)}
+#toolGuide strong{font-size:17px}#toolGuide p{line-height:1.55;color:var(--ink2);margin:6px 0 14px;font-size:14px}
+.toolDemo{height:64px;position:relative;overflow:hidden;background:color-mix(in srgb,#9978ff 13%,transparent);margin-bottom:14px;border-radius:7px}
+.toolDemo>*{position:absolute;top:12px;left:calc(50% - 34px);width:68px;height:40px;background:#efeaff;border:2px solid #322747;box-shadow:3px 3px #322747}
+.toolDemo i{background:linear-gradient(#ae9ddd 8px,#fffdf6 8px)}
+.toolDemo.snip b{background:#71dbbb55;border:2px dashed #38947d;box-shadow:none;transform-origin:top left;animation:snArea 3.4s steps(24) infinite}
+.toolDemo.snip span{width:28px;height:4px;top:36px;left:47%;background:#df658f;box-shadow:none;border:0;animation:snMark 3.4s steps(24) infinite}
+.toolDemo.snip i{animation:snSave 3.4s steps(32) infinite}
+.toolDemo.clip b,.toolDemo.clip span{width:50px;height:29px;top:17px;background:repeating-linear-gradient(#c1b3eb 0 3px,#faf5ff 3px 8px);animation:clipStack 3.2s steps(26) infinite}
+.toolDemo.clip span{background:#ffd777;animation-delay:.35s;left:51%}
+.toolDemo.clip span:after{content:"1";color:#251b35;padding:4px;font-weight:bold}
+@keyframes snArea{0%,80%,100%{transform:scale(0)}35%,73%{transform:scale(1)}}
+@keyframes snMark{0%,35%,78%,100%{transform:scaleX(0)}56%,74%{transform:scaleX(1) rotate(-12deg)}}
+@keyframes snSave{0%,74%{transform:none;opacity:1}94%,100%{transform:translate(86px,16px) scale(.2);opacity:0}}
+@keyframes clipStack{0%,10%{transform:translate(-68px,-6px);opacity:0}44%,80%{transform:translate(12px,6px);opacity:1}100%{transform:translate(12px,-32px);opacity:0}}
+@media(prefers-reduced-motion:reduce){.toolDemo>*{animation:none!important}}
 </style>
 <link rel="stylesheet" href="../../site/plans.css">
 <script src="../../site/plans.js"></script>
@@ -4110,9 +4139,9 @@ async function search(q, noteKey, results) {
       ${n.kind === "shot" || n.kind === "sess" ? `<img data-scene="1" class="nthumb" loading="lazy" src="${img(n.id)}&w=240" alt="">` : n.kind === "file" ? `<span class="nthumb ic">${fileIcon(n.name || nameOf(n.path))}</span>` : `<span class="nthumb ic"><span class="savatar">${esc((n.domain || "?").replace(/^www\./, "")[0].toUpperCase())}</span></span>`}
       <div class="ntxt"><b>${esc(n.text)}</b><span class="ellip">${esc(nwhat(n))}</span></div>
       <button class="btn sm" data-ngo="${i}">${t("jOpen")}</button></div>`).join("")}</div>` : "";
-  $("main").innerHTML = `<div class="meta" style="margin-bottom:12px">${t("found", r.hits.length, r.ms)}</div>${notesHtml}
+  $("main").innerHTML = `<div class="meta" style="margin-bottom:12px">${t("found", r.hits.length + (r.clips?.length||0), r.ms)}</div>${clipResults(r.clips)}${notesHtml}
     ${r.hits.length ? `<div class="sres"><div class="slist">${hits}${extra}</div><div class="spv" id="spv"></div></div>`
-      : N.length || U.length || r.files.length || r.web.length ? extra : `<div class="empty">${statusArt(16)}${t("notSeen")}</div>${extra}`}`;
+      : r.clips?.length || N.length || U.length || r.files.length || r.web.length ? extra : `<div class="empty">${statusArt(16)}${t("notSeen")}</div>${extra}`}`;
   document.querySelectorAll("[data-uo]").forEach(b => b.onclick = () => upOpen(U[+b.dataset.uo].id, "open"));
   document.querySelectorAll("[data-uf]").forEach(b => b.onclick = () => { const u = U[+b.dataset.uf]; upFocus = u.id; filesTab = "files"; filesKind = "all"; filesQ = "";
     setPage("files"); showFiles(iso(new Date(u.ts * 1000))).catch(showErr); });
@@ -4301,7 +4330,7 @@ function turnHtml(x, k) {
         <div class="tools2"><button class="ic" data-speak="${k}" title="${t("readAloud")}" aria-label="${t("readAloud")}">${SPEAK}</button>
           <button class="ic" data-copy="${k}" title="${t("copy")}" aria-label="${t("copy")}">${COPY}</button>
           <span class="meta">${esc(x.model || "")} · ${t("secs", x.s)}${x.points != null ? " · " + t("points", x.points) : ""}</span></div>
-        ${jumpHtml(x, k)}${sent}
+        ${clipResults(x.clips)}${jumpHtml(x, k)}${sent}
       </div></div>`;
 }
 const SPEAK = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>`;
@@ -4790,6 +4819,7 @@ function giftClick() {
   else claimGift().catch(showErr);
 }
 function giftCongrats() {
+  reserveGuide().catch(()=>{});
   const ov = document.createElement("div"); ov.className = "errov gfov"; ov.id = "gfCongrats"; ov.setAttribute("role", "dialog");
   ov.innerHTML = `<div class="errbox gfmodal"><div class="gfburst" aria-hidden="true">${Array.from({length:12}, (_, i) => `<i style="--i:${i}"></i>`).join("")}</div>
     <div class="gfbig">${giftArt("open")}</div><div class="wnT">${t("gfCongT")}</div>
@@ -7390,10 +7420,110 @@ function accountAvatar(large = false) {
   return large ? `<span class="${cls} large" aria-hidden="true">${face}</span>`
     : `<button class="${cls}" id="av" title="${esc(me.user)}" aria-label="${t("account")}">${face}</button>`;
 }
+const clipName=()=>localPrice('Clipboard','剪贴板','剪貼簿');
+const clipIcon='<svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="M9 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3"/><rect x="9" y="2" width="6" height="5" rx="1.5"/><path d="M8 12h8m-8 5h5"/></svg>';
+let clipOpen=false,clipChecking=false,clipRequest=0;
+function clipButton(){
+  return settings.clipboard ? `<button type="button" id="clipBtn" class="btn" title="${clipName()} · Alt+Shift+V" aria-label="${clipName()}" aria-pressed="${clipOpen}">${clipIcon}<span>${clipName()}</span></button>` : '';
+}
+async function clipSync(action='status'){
+  if(!settings.clipboard || (action==='status' && (clipChecking||document.hidden||!$('clipBtn')||document.body.matches('.locked,.auth'))))return;
+  const request=++clipRequest;clipChecking=true;
+  try{
+    const r=await api('/api/clipboard',{action});
+    if(request!==clipRequest)return;
+    clipOpen=r.open;
+    $('clipBtn')?.setAttribute('aria-pressed',String(clipOpen));
+    if(clipOpen)$('toolGuide')?.remove();
+  }finally{clipChecking=false}
+}
+function clipResults(rows){
+  if(!rows?.length)return '';
+  return `<div class="nres-box"><div class="nres-h">${clipIcon} ${clipName()} · ${rows.length}</div>${rows.map(r=>`<div class="nres"><div class="ntxt"><b>${esc(r.value)}</b><span class="ellip">${esc(r.app)} · ${fmt(r.ts)}</span></div><button class="btn sm" data-clip-copy="${r.id}">${t('copy')}</button></div>`).join('')}</div>`;
+}
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-clip-copy]');if(!b)return;
+  const r=await api('/api/clipboard',{action:'copy',id:Number(b.dataset.clipCopy)}).catch(()=>null);
+  toast(r?.ok?localPrice('Copied','已复制','已複製'):localPrice('Could not copy','无法复制','無法複製'));
+});
+
+// A single schedule for nonessential prompts. Store local dates, not UTC days.
+let guideState,guideSaving=false,guideRunning=false,guideDay='',guideSeconds=0,lastTyping=0;
+document.addEventListener('input',()=>{lastTyping=Date.now()});
+function guideBusy(){
+  return bootBusy() || !document.hasFocus() || Date.now()-lastTyping<12000 || claiming ||
+    !!document.querySelector('.errov,.say,#wkPop,#updToast,#npanel,#toolGuide,.gameOverlay');
+}
+function nextTool(s,r,day){
+  if(s.tool===day||!r.available||r.busy||r.open)return '';
+  if(!s.snip&&!r.shot&&r.snip)return 'snip';
+  if(!s.clip&&!r.used&&day>s.first)return 'clip';
+  return '';
+}
+async function reserveGuide(tool=''){
+  if(guideSaving||!guideState||guideBusy())return false;
+  const day=iso(new Date()),now=Date.now(),s=guideState;
+  const count=s.day===day?s.count:0;
+  if(count>=2||now-(s.last||0)<7200000||tool&&s.tool===day)return false;
+  guideSaving=true;
+  try{
+    const next={...s,day,count:count+1,last:now};
+    if(tool){next.tool=day;next[tool]=1}
+    const r=await api('/api/flag',{name:'guides',value:JSON.stringify(next)});
+    if(!r||r.error)return false;
+    guideState=next;return !guideBusy();
+  }finally{guideSaving=false}
+}
+function toolCard(tool){
+  const sn=tool==='snip',el=document.createElement('section');
+  const title=sn?localPrice('Keep a screen worth remembering','随手一截，留在记忆里','隨手一截，留在記憶裡'):
+    localPrice('Find what you copied','复制过的内容，随时找回','複製過的內容，隨時找回');
+  const body=sn?localPrice('Capture and mark up a screen. Find it later in your gallery.','截图、标注，自动保存到截图库，随时搜索找回。','截圖、標註，自動儲存到截圖庫，隨時搜尋找回。'):
+    localPrice('Keep text, pictures and links on this PC. Paste by number with Alt + Shift + 1–9.','在本机保存文字、图片和链接。按 Alt + Shift + 1–9 直接粘贴。','在本機儲存文字、圖片和連結。按 Alt + Shift + 1–9 直接貼上。');
+  const go=sn?localPrice('Try a screenshot','试试截图','試試截圖'):localPrice('Open clipboard','打开剪贴板','開啟剪貼簿');
+  el.id='toolGuide';el.setAttribute('aria-live','polite');
+  el.innerHTML=`<div class="toolDemo ${tool}" aria-hidden="true"><i></i><b></b><span></span></div><strong>${title}</strong><p>${body}</p><div class="row"><button class="btn dark">${go}</button><button class="btn">${localPrice('Got it','知道了','知道了')}</button></div>`;
+  const z=parseFloat(getComputedStyle(document.documentElement).zoom)||1;
+  el.style.top=(document.querySelector('header').getBoundingClientRect().bottom/z+10)+'px';
+  document.body.appendChild(el);
+  el.querySelector('button').onclick=()=>{el.remove();clipSync(sn?'snip':'toggle').catch(showErr)};
+  el.querySelector('button:last-child').onclick=()=>el.remove();
+}
+async function guideTick(){
+  if(!settings.clipboard||!guideState||guideRunning||document.hidden||document.body.matches('.locked,.auth,.boot,.miniMode')||!document.hasFocus())return;
+  const day=iso(new Date());
+  if(guideDay!==day){guideDay=day;guideSeconds=0}
+  guideSeconds+=5;
+  if(guideSeconds<300||guideBusy()||guideState.tool===day||guideState.done===day||Date.now()-guideState.last<7200000)return;
+  guideRunning=true;
+  try{
+    const r=await api('/api/clipboard',{action:'guide'});
+    const tool=nextTool(guideState,r,day);
+    if(tool&&await reserveGuide(tool))toolCard(tool);
+    if((guideState.snip||r.shot)&&(guideState.clip||r.used) || (day===guideState.first&&(guideState.snip||r.shot)))guideState.done=day;
+  }finally{guideRunning=false}
+}
+async function startGuides(){
+  const f=await api('/api/flag?name=guides');
+  guideState=JSON.parse(f.value||'{}');
+  if(!guideState.first){
+    guideState.first=iso(new Date());
+    await api('/api/flag',{name:'guides',value:JSON.stringify(guideState)});
+  }
+  setInterval(()=>guideTick().catch(()=>{}),5000);
+  setInterval(()=>clipSync().catch(()=>{}),1500);
+  window.addEventListener('focus',()=>clipSync().catch(()=>{}));
+  const watch=new MutationObserver(()=>{
+    if($('toolGuide')&&(bootBusy()||document.querySelector('.errov,.say,#wkPop,#updToast,#npanel')))$('toolGuide').remove();
+  });
+  watch.observe(document.body,{childList:true,attributes:true,attributeFilter:['class']});
+  watch.observe($('modal'),{attributes:true,attributeFilter:['class']});
+}
+
 function renderAccount() {
   const box = $("acct");
   const bell = `<button class="gear bell" id="bellBtn" title="${t("ntT")}" aria-label="${t("ntT")}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 10.5v3a1 1 0 0 0 1 1h3.5L19 20V4L7.5 9.5H4a1 1 0 0 0-1 1z"/><path d="M7.5 14.5 9 20h3l-1.2-4.4"/></svg></button>`;   // 12-12: back to the black-and-white line speaker
-  const gear = bell + `<button type="button" class="btn" id="miniBtn" title="${t("qsTitle")}">
+  const gear = bell + clipButton() + `<button type="button" class="btn" id="miniBtn" title="${t("qsTitle")}">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="3"/><rect x="11" y="11" width="8" height="6" rx="1" fill="currentColor" stroke="none"/></svg>
     <span>${t("qsMini")}</span></button><button class="gear" id="gearBtn" title="${t("settings")}" aria-label="${t("settings")}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>`;
   // 12-12: admin tools sit plainly under the pages on the left (not in the top bar): who to view
@@ -7426,6 +7556,7 @@ function renderAccount() {
     };
     $("av").onclick = () => openSettings("account");
   }
+  if ($("clipBtn")) $("clipBtn").onclick=()=>clipSync("toggle").catch(showErr);
   const shortcut = keyOf("quick");
   if (shortcut) $("miniBtn").title += " (" + shortcut + ")";
   $("miniBtn").onclick = () => mini.mode("mini", false);
@@ -9029,6 +9160,7 @@ async function nudgeTick() {
   if (!nf || !signA?.value) return;
   const now = Math.round(Date.now()/1000), last = Number(String(nf.value || "").split(":")[0]);
   if (last && now-last < NUDGE_EVERY) return;
+  if (last && !await reserveGuide()) return;
   if (last) await noticeAdd("signin", ["r"]);
   await api("/api/flag", {name:"nudge",value:now+":signin"});
 }
@@ -9067,7 +9199,7 @@ async function weeklyCheck() {
   const nid = noticeAdd("weekly", [m]);
   weekDotFor = m; markWeekDot();
   if (page === "week" && weekDay === m) { weekDotOff(); nid.then(noticeRead); return; }
-  weekPop(m, nid);
+  if (!guideBusy()) weekPop(m, nid);
 }
 function weekPop(m, nid) {
   const bell = $("bellBtn"); if (!bell || $("wkPop")) return;
@@ -9093,6 +9225,7 @@ async function signinAsk() {
   if (!f || f.value) return;
   const st = await api("/api/stats").catch(() => null);
   if (!st || !st.first_ts || Date.now() / 1000 - st.first_ts < 7 * 86400) return;
+  if (!await reserveGuide()) return;
   api("/api/flag", { name: "signin_ask", value: "1" }).catch(() => {});
   promptNotice("signin");
   $("modalBody").innerHTML = `<div class="bootask"><h1>${t("siT")}</h1>
@@ -9136,7 +9269,7 @@ async function checkStartupReminder() {
   if (!plan) return;
   const save = value => api("/api/flag", {name:"boot_ask",value});
   if (plan.init) return save("v2:"+plan.due+":0");
-  if (now < plan.due || bootBusy()) return;
+  if (now < plan.due || bootBusy() || !await reserveGuide()) return;
   const weekly = plan.count > 0;
   const saved = await save("v2:"+(now+BOOT_WEEK)+":"+(plan.count+1));
   if (!saved || saved.error) return;
@@ -11004,6 +11137,7 @@ async function trialAsk() {
   const step = left <= 1 ? "trial1" : left <= 3 ? "trial3" : null; if (!step) return;
   const f = await api(`/api/flag?name=${step}`).catch(() => null);
   if (!f || f.value) return;
+  if (!await reserveGuide()) return;
   api("/api/flag", { name: step, value: "1" }).catch(() => {});
   if (step === "trial1") api("/api/flag", { name: "trial3", value: "1" }).catch(() => {});
   promptNotice("trial", [String(left)]);
@@ -11037,6 +11171,10 @@ async function cloudAsk(force) {
   const C = await api("/api/cloud").catch(() => null);
   if (!C || (C.on && !C.busy && !force)) return;
   if (C.busy) return force ? (jobs.cloud ? jobNudge("cloud") : jobResume()) : undefined;   // its bar is on the page already
+  if (!force && !C.drive) {
+    const st=await api("/api/stats").catch(()=>null);
+    if (!st?.first_ts || Date.now()/1000-st.first_ts<3*86400 || !await reserveGuide()) return;
+  }
   if (!force) api("/api/flag", { name: "cloud_ask", value: "1" }).catch(() => {});
   // 12-10: Google already gave the backup folder at sign-in, so it just starts: one memory per
   // account by default. If the account has one, it comes here ("Keep separate" while it downloads).
@@ -12087,6 +12225,7 @@ window.addEventListener("unhandledrejection", (e) => { if (e.reason && e.reason.
   petInit();                          // the little brain, bottom-left
   checkSafe();                        // the shield by the name if safe mode is on
   checkLuck();                        // sank the shot today? the gold stamp stays till midnight
+  startGuides().catch(()=>{});
   const startupTick = () => bootAsk().catch(() => {});
   startupTick();
   setInterval(startupTick, 60000);

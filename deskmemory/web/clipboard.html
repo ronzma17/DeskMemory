@@ -1,0 +1,138 @@
+<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DeskMemory</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px "Segoe UI","Microsoft YaHei",sans-serif;color:#251b35;background-color:#f2eee7;background-image:radial-gradient(#dcd6ce 1px,transparent 1px);background-size:18px 18px;display:grid;place-items:center;min-height:100vh;padding:22px 8px}main{width:min(364px,96vw)}article{border:2px solid;border-radius:16px;box-shadow:4px 5px #251b35;background:#fffdf8;overflow:hidden;position:relative}header,footer,.row,.meta,nav,.line,.center{display:flex;align-items:center}header{padding:11px 12px 9px;gap:5px}header img{width:32px;height:32px;image-rendering:pixelated;margin-right:3px}strong{font-size:16px}button,input,textarea{color:inherit;font:inherit}button{border:0;background:none;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border-radius:7px;padding:6px;gap:5px}button:hover{background:#eeeaf6}button:focus-visible{outline:2px solid #7960da}svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.85;fill:none;stroke-linecap:round;stroke-linejoin:round;flex:none}i{flex:1}header button{width:30px;height:30px}button.on{background:#e3daff;color:#382568;box-shadow:inset 0 0 0 1.5px #382568}nav{margin:0 13px 12px;border:1.6px solid #251b35;border-radius:9px;box-shadow:2px 2px #251b35;height:39px;background:white;padding:0 4px 0 10px;gap:7px}input{border:0;outline:none;min-width:0;width:100%;font-size:13px}nav button{font-size:12px;background:#f2eef9;white-space:nowrap}nav button svg{width:14px}
+#list{max-height:327px;overflow:auto;scrollbar-width:thin;scrollbar-color:#c7bfd3 transparent;overscroll-behavior:contain}.row{min-height:65px;gap:10px;padding:8px 12px 8px 14px;border-top:1px solid #e6e0d8;position:relative;cursor:pointer}.row.pinned{background:#fffae8}.row:hover,.row:focus-within{background:#f0edf9}.row:hover .more,.row:focus-within .more{display:flex}.row:hover time,.row:focus-within time{display:none}.row.pinned:before{position:absolute;content:'';left:0;top:10px;bottom:10px;background:#eab342;width:3px}.key,kbd{font:600 13px Consolas,monospace;background:white;box-shadow:0 2px #251b35;border:1.5px solid #251b35;border-radius:5px;display:inline-grid;place-items:center;min-width:25px;height:25px}.pinned .key{background:#ffe498}.content{min-width:0;flex:1}.summary{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:21px}.meta{font-size:11.5px;color:#71677d;gap:5px;margin-bottom:3px}.meta svg{width:14px;height:14px}.meta .badge{font-weight:600;display:flex;align-items:center;gap:4px}.meta time{margin-left:auto}.more{display:none;position:absolute;top:5px;right:42px;background:#f0edf9}.row button{padding:5px;color:#8d8397}.row button svg{width:16px;height:16px}.pinned .pin{color:#75520e}.pinned .pin svg{fill:#ffce5e}.pin svg{transform:rotate(31deg)}.mini{width:49px;height:37px;object-fit:cover;border-radius:5px;border:1px solid #594a70}footer{border-top:1.5px solid #251b35;padding:9px 13px;gap:5px;font-size:12px;background:#f6f3ee}kbd{font-size:11px;min-width:20px;padding:0 4px;height:19px;box-shadow:0 1px}footer button{color:#594f6a;font-size:12px}footer svg{width:14px}#pop{position:absolute;right:10px;top:50px;background:#fffdf8;border:1.6px solid;border-radius:10px;box-shadow:3px 3px;padding:6px;z-index:3;min-width:145px}#pop button{width:100%;justify-content:flex-start;display:flex;font-size:13px;padding:9px;gap:10px}#pop .sel{background:#ebe5ff}#pop small{padding:7px;display:block;color:#706481}#pop[hidden],article[hidden],button[hidden]{display:none}.empty{text-align:center;color:#746d82;padding:45px 0}#msg{color:#4f3a8b;font-weight:600}aside{margin:23px 0 0;padding:0 3px;font-size:12px;color:#6a6171;line-height:1.7}textarea{background:#fffdf8;border:1px dashed #978f9d;border-radius:8px;display:block;resize:vertical;width:100%;height:64px;padding:10px;margin-top:7px;font-size:14px}#open{border:2px solid;background:#fffdf8;box-shadow:2px 2px;padding:8px 14px}.center{gap:6px}body.fixed article{position:sticky;top:10px}.row.chosen{background:#dff6ec}.row.chosen .key{background:#8ce2bf}
+#hint[hidden]{display:none}
+body,main,article{width:100%;height:100vh;padding:0;display:block}
+article{display:flex;flex-direction:column;border-radius:9px;box-shadow:none}
+header,nav,footer{flex:none}
+header i,header strong{cursor:move}
+#list{max-height:none;flex:1}
+#pop{max-height:calc(100vh - 60px);overflow:auto}
+nav input{background:none}
+time{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:48vw}
+.empty{padding:32px 20px;line-height:1.7}
+#enable{margin-top:18px;background:#322647;color:white;padding:9px 20px}
+.dark article,.dark #pop{background:#201e28;color:#f4f1fe;border-color:#59536b}
+.dark nav,.dark footer,.dark .key{background:#16151d;color:#e4def8;border-color:#676174}
+.dark .row{border-color:#36313e}.dark .row.pinned{background:#332b23}
+.dark button:hover,.dark .row:hover,.dark #pop .sel,.dark nav button{background:#413850}
+.dark .badge{filter:brightness(1.65)}.dark .empty,.dark time,.dark #msg,.dark footer button{color:#ccc4de}
+@media(max-width:340px){footer{font-size:11px;padding:6px}header{padding:7px}}
+</style><article>
+<header><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABzElEQVR4nO2boU4DQRCGr4TgeAOCIGlC+gAIQKEqeALwKIpEIpBIWoVC8QQVqCqoQBNCQoIgvEEfAPT8F26Y7NI/ZP7PbW537s9k/rnt3rVphBBCCJGVXmmA3c39r8j8+ceDuWfp+lJWagb7jygBbAFsXD95Hn28u+lcv3d00nkd1y/mz53zh5PrzuvRHpG+ApQAtgA2Lb+g5z2Pe55F3l7ezbg/2Cqaj9dHs6kZez0hfQUoAWwBbHqe5z2PowcRz+N/HQ/3DdgT0leAEsAWwGa1NECpx3F97Xjjg0MzHs0a0/PSV4ASwBbAptUDos/9qGe9vbw3v/j6zA7TV4ASwBbApngfgER7RO3zgGhPSl8BSgBbAJtwD0CP7VxdmPHT+WWZIuB4emvjD2z86L4CSV8BSgBbABv3vcD96VlngPXPVzNebGzX0FXtfjoTdFAC2ALYtPYB6JHhxJ6h4Rlb06yZUb+Wsh9Az0ef+0j6ClAC2ALYuL8FsCfguToybrBHxMD3+634rR4UW4+krwAlgC2ATdXvbn+D991h1OOl3w6nrwAlgC2ATfX3Ah7R/wvU9jySvgKUALYANkvfB3hgT6jteSR9BSgBbAFsvgF6+5RF75BZYwAAAABJRU5ErkJggg==" alt=""><strong class="pywebview-drag-region">剪贴板</strong><i class="pywebview-drag-region" style="height:30px"></i><button id="top" title="窗口置顶"></button><button id="settings" title="设置"></button><button id="close" title="收起"></button></header>
+<nav><span class="center" id="lens"></span><input type="search" placeholder="搜索剪贴板" aria-label="搜索剪贴板"><button id="filter"></button></nav>
+<section id="list"></section><footer><div id="hint" class="center"><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>1–9</kbd> 直接粘贴</div><span id="msg" role="status"></span><i></i><button id="pause"></button></footer><div id="pop" hidden></div></article>
+<script>
+const $=s=>document.querySelector(s),icons={
+pin:'M7 3h10M9 3v7l-4 5h14l-4-5V3M12 15v7',settings:'M10 3h4l.7 2.4 2 .9L19 5.2l2 3.6-1.9 1.8v2.8l1.9 1.8-2 3.6-2.3-1.1-2 .9L14 21h-4l-.7-2.4-2-.9L5 18.8l-2-3.6 1.9-1.8v-2.8L3 8.8l2-3.6 2.3 1.1 2-.9ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+x:'M6 6l12 12M18 6 6 18',search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',filter:'M3 6h18M6 12h12M9 18h6',pause:'M8 5v14M16 5v14',play:'M6 4l13 8-13 8Z',text:'M4 7V4h16v3M12 4v16M8 20h8',link:'M9 15l6-6M8 10l-3 3a4.3 4.3 0 0 0 6 6l3-3M16 14l3-3a4.3 4.3 0 0 0-6-6l-3 3',code:'M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16',file:'M3 6V4h7l2 3h9v13H3Z',image:'M3 4h18v16H3ZM3 17l6-6 5 5 3-3 4 4M16 8h.2',trash:'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7',check:'M4 12l5 5L20 6',all:'M4 5h16M4 12h16M4 19h16'};const svg=k=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[k]+'"/></svg>';
+const strings={
+ en:['Clipboard','Search clipboard','All','Pinned','Text','Links','Images','Files','Code','Pin window','Settings','Close','Pause','Resume','Paste','Copied','Unavailable','Delete','Pin','Unpin','Clear unpinned items','Shortcuts','Allow AI lookup','No matching items','Save up to 100 recent copies plus pinned items, encrypted on this PC. Sensitive content may slip through. Recording continues when this window closes.','Enable history','Copy something to get started','When you ask about copied items, matching text may be sent to AI. Continue?','Shortcut unavailable','History paused'],
+ 'zh-Hans':['剪贴板','搜索剪贴板','全部','置顶','文本','链接','图片','文件','代码','窗口置顶','设置','关闭','暂停','继续','粘贴','已复制','暂时不可用','删除','置顶','取消置顶','清空未置顶记录','快捷键','允许 AI 检索','没有匹配的记录','在本机加密保存最近 100 条和置顶内容。敏感信息可能无法全部识别。关闭窗口后仍会记录。','开启剪贴板记录','复制一点内容试试','询问复制记录时，相关文字可能会发送给 AI。继续吗？','快捷键不可用','记录已暂停'],
+ 'zh-Hant':['剪貼簿','搜尋剪貼簿','全部','置頂','文字','連結','圖片','檔案','程式碼','視窗置頂','設定','關閉','暫停','繼續','貼上','已複製','暫時無法使用','刪除','置頂','取消置頂','清空未置頂紀錄','快速鍵','允許 AI 檢索','沒有符合的紀錄','在本機加密儲存最近 100 筆和置頂內容。敏感資訊可能無法全部辨識。關閉視窗後仍會記錄。','開啟剪貼簿紀錄','複製一些內容試試','詢問複製紀錄時，相關文字可能會傳送給 AI。繼續嗎？','快速鍵無法使用','已暫停記錄']
+};
+const token=new URLSearchParams(location.search).get('t'), unlock=location.hash.slice(1);
+const list=$('#list'),input=$('input'),pop=$('#pop'),hint=$('#hint');
+const types=['all','pin','text','url','image','file','code'], colors=['','','#7652b6','#346ba6','#167865','#95611c','#a34565'];
+let l=strings.en, rows=[], prefs={}, version=0, filter='all', timer, fetching=false, failed=[], misses=0;
+if(location.search)history.replaceState(null,'',location.pathname);
+function flash(msg){
+ clearTimeout(timer);$('#msg').textContent=msg;hint.style.display='none';
+ timer=setTimeout(()=>{$('#msg').textContent='';hint.style.display=''},2000);
+}
+async function call(action,body={}){
+ const r=await fetch('/api/clipboard',{method:'POST',headers:{'Content-Type':'application/json','X-Token':token,'X-Unlock':unlock},body:JSON.stringify({action,...body})});
+ if(r.status===423){list.replaceChildren();window.pywebview?.api.close();return {}}
+ if(!r.ok)throw Error();
+ return r.json();
+}
+async function change(action,body={}){
+ try{const result=await call(action,body);
+ if(action==='copy')flash(l[result.ok?15:16]);
+ else await refresh();
+ }catch{flash(l[16])}
+}
+function pinWindow(){window.pywebview?.api.pin(prefs.top==='1')}
+window.addEventListener('pywebviewready',pinWindow);
+async function refresh(){
+ if(fetching)return;
+ fetching=true;
+ try{
+ const r=await call('list',{version});
+ misses=0;
+ if(!r.rows)return;
+ if(!version)input.value=r.query;
+ rows=r.rows;prefs=r.prefs;version=r.version;failed=r.failed;
+ l=strings[r.lang]||strings.en;
+ document.documentElement.lang=r.lang;
+ document.body.classList.toggle('dark',r.theme==='dark'||(r.theme==='system'&&matchMedia('(prefers-color-scheme:dark)').matches));
+ pinWindow();draw();
+ }catch{
+   flash(l[16]);
+   if(++misses>=4){list.replaceChildren();window.pywebview?.api.close()}
+ }finally{fetching=false}
+}
+function draw(){
+ $('strong').textContent=l[0];input.placeholder=l[1];input.setAttribute('aria-label',l[1]);
+ for(const [k,n] of [['top',9],['settings',10],['close',11]]){
+   $('#'+k).title=l[n];$('#'+k).innerHTML=svg(k==='top'?'pin':k==='close'?'x':k);
+ }
+ $('#top').classList.toggle('on',prefs.top==='1');
+ $('#lens').innerHTML=svg('search');
+ $('#filter').innerHTML=svg('filter')+l[2+types.indexOf(filter)];
+ const paused=prefs.paused==='1',enabled=prefs.enabled==='1';
+ $('#pause').innerHTML=svg(paused?'play':'pause')+l[paused?13:12];
+ hint.innerHTML=paused?l[29]:failed.length?l[28]+' · '+failed.join(', '):prefs.keys==='0'?'':'<kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>1–9</kbd> '+l[14];
+ list.replaceChildren();
+ $('#pause').hidden=$('#settings').hidden=!enabled;
+ hint.hidden=!enabled;
+ if(!enabled){
+ list.innerHTML='<div class="empty">'+l[24]+'<br><label style="display:block;margin-top:14px"><input type="checkbox" style="width:auto" id="allow">'+l[22]+'</label><button id="enable">'+l[25]+'</button></div>';
+ $('#enable').onclick=async()=>{
+   if($('#allow').checked&&confirm(l[27]))await call('ai',{value:true});
+   await change('enabled',{value:true});
+ };return;
+ }
+ for(const r of rows){
+ if(filter==='pin'?!r.pin:filter!=='all'&&filter!==r.kind)continue;
+ if(!(r.value+' '+r.app).toLowerCase().includes(input.value.trim().toLowerCase()))continue;
+ const n=types.indexOf(r.kind), row=document.createElement('div');
+ row.className='row'+(r.pin?' pinned':'');row.tabIndex=0;row.title=r.value;
+ row.innerHTML='<span class="key">'+(r.slot<=9?r.slot:'·')+'</span>'+(n===4?'<img class="mini" alt="">':'')+
+ '<div class="content"><div class="meta"><span class="badge" style="color:'+colors[n]+'">'+svg(n===3?'link':r.kind)+l[2+n]+'</span><time></time></div><div class="summary"></div></div><button class="more" title="'+l[17]+'">'+svg('trash')+'</button><button class="pin" title="'+l[r.pin?19:18]+'">'+svg('pin')+'</button>';
+ row.querySelector('time').textContent=r.app+' · '+new Date(r.ts*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+ row.querySelector('.summary').textContent=r.value;
+ const data={id:r.id};
+ if(n===4)call('thumb',data).then(o=>{if(o.png)row.querySelector('img').src='data:image/png;base64,'+o.png}).catch(()=>{});
+ row.onclick=()=>change('copy',data);
+ row.onkeydown=e=>{if(e.target===row&&e.key==='Enter')row.click()};
+ for(const [cls,action] of [['.pin','pin'],['.more','delete']]){
+ row.querySelector(cls).onclick=e=>{e.stopPropagation();change(action,data)};
+ }
+ list.append(row);
+ }
+ if(!list.childElementCount)list.innerHTML='<div class="empty">'+l[rows.length?23:26]+'</div>';
+}
+function menu(items){
+ pop.replaceChildren();pop.hidden=false;
+ for(const [name,on,fn] of items){
+ const b=document.createElement('button');b.classList.toggle('sel',on);b.innerHTML=(on?svg('check'):'')+name;
+ b.onclick=()=>{pop.hidden=true;fn()};pop.append(b);
+ }
+}
+$('#filter').onclick=()=>menu(types.map((t,i)=>[l[i+2],filter===t,()=>{filter=t;draw()}]));
+$('#settings').onclick=()=>menu([
+ [l[21]+' · Alt+Shift+V / 1–9',prefs.keys!=='0',()=>change('keys',{value:prefs.keys==='0'})],
+ [l[22],prefs.ai==='1',()=>{if(prefs.ai==='1'||confirm(l[27]))change('ai',{value:prefs.ai!=='1'})}],
+ [l[20],false,()=>{if(confirm(l[20]+'?'))change('clear')}]
+]);
+document.addEventListener('pointerdown',e=>{if(!pop.contains(e.target))pop.hidden=true});
+$('#pause').onclick=()=>change('paused',{value:prefs.paused!=='1'});
+$('#top').onclick=()=>change('top',{value:prefs.top!=='1'});
+$('#close').onclick=()=>window.pywebview.api.close();
+document.onkeydown=e=>{if(e.key==='Escape'){if(pop.hidden)$('#close').click();else pop.hidden=true}};
+input.oninput=()=>{draw();call('query',{value:input.value}).catch(()=>{})};
+refresh();setInterval(refresh,650);
+</script>
