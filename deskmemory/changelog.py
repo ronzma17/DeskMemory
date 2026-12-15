@@ -28,19 +28,19 @@ CHECK_EVERY = 24 * 3600          # the automatic check asks GitHub at most once 
 CHANGES: list[dict] = [
     {"version": "0.3.0-beta.3", "date": "2026-12-14", "items": {
         "en": [
-            "New welcome gifts include 1,000 Credits and AI organization for 30 days from the day you claim them. Check your expiration date in Subscription.",
-            "Previously granted lifetime Credits and purchased Credit packs still have no expiration date.",
-            "Improved checks to prevent duplicate welcome gifts.",
+            "The first-month Pro price now shows before you sign in.",
+            "Mac: DeskMemory can open at login, and Open / Show in folder use Finder.",
+            "Stability and account security improvements.",
         ],
         "zh-Hans": [
-            "新领取的 1,000 点和 AI 整理体验自领取起 30 天内有效。可在「订阅」中查看到期时间。",
-            "此前已领取的永久赠送点数和加购点数仍然永久有效。",
-            "加强了新人礼包的重复领取检查。",
+            "未登录时也能看到 Pro 首月优惠价。",
+            "Mac：支持开机自动启动，「打开文件夹」等按钮会在 Finder 中打开。",
+            "提升了稳定性和账户安全。",
         ],
         "zh-Hant": [
-            "新領取的 1,000 點和 AI 整理體驗自領取起 30 天內有效。可在「訂閱」中查看到期時間。",
-            "先前已領取的永久贈送點數和加購點數仍然永久有效。",
-            "加強了新人禮包的重複領取檢查。",
+            "未登入時也能看到 Pro 首月優惠價。",
+            "Mac：支援開機自動啟動，「打開資料夾」等按鈕會在 Finder 中開啟。",
+            "提升了穩定性和帳戶安全。",
         ],
     }},
     {"version": "0.3.0-beta.2", "date": "2026-12-14", "items": {
