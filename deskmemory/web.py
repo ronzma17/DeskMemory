@@ -465,7 +465,14 @@ class Api:
         except Exception:
             auto = None
         rec = self.recorder.state() if self.recorder else None
-        return {"recorder": rec, "safe_mode": s.safe_mode, "record_private": s.record_private, "autostart": auto, "can_autostart": sys.platform in ("win32", "darwin") and auto is not None,
+        mac = None
+        if sys.platform == "darwin":                # 12-14: what macOS lets us do (see open_thing)
+            try:
+                from . import mac_native
+                mac = {"screen": mac_native.screen_access(), "accessibility": mac_native.accessibility_trusted()}
+            except Exception as e:
+                mac = {"error": str(e)}
+        return {"recorder": rec, "safe_mode": s.safe_mode, "record_private": s.record_private, "autostart": auto, "mac": mac, "can_autostart": sys.platform in ("win32", "darwin") and auto is not None,
                 "recovery": (Path(self.data_dir) / "key.recovery").exists(),
                 "backup_folder": s.backup_folder, "cloud": s.cloud_mode == "convenient",
                 "data_dir": str(self.data_dir), "pause_key": dict(hotkey.STATE) if self.recorder else None,
@@ -492,6 +499,12 @@ class Api:
         import os
         what = body.get("what")
         path = {"folder": Path(self.data_dir), "log": Path(self.data_dir) / "deskmemory.log"}.get(what)
+        if sys.platform == "darwin" and what in ("mac_screen", "mac_accessibility"):
+            from . import mac_native                # 12-14: the System Settings pane to allow it
+            if what == "mac_screen" and not mac_native.screen_access():
+                mac_native.screen_access(ask=True)   # macOS's own prompt adds us to the list
+            mac_native.open_privacy(what[4:])
+            return {"ok": True}
         if path is None:
             raise ValueError("folder or log")
         if not path.exists():

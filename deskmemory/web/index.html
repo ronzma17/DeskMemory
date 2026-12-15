@@ -1474,12 +1474,12 @@
   .tgy { left: 6px; color: #176756; opacity: 0; transform: scale(.4); }
   .tgn { right: 6px; color: #665e70; opacity: 1; }
   .tgknob { position: absolute; z-index: 1; top: 3px; left: 4px; width: 22px; height: 22px; box-sizing: border-box;
-    border: 1.5px solid transparent; transition: transform .28s steps(4,end), width .15s ease; }   /* 12-14: was .5s, felt slow */
+    border: 1.5px solid transparent; transition: transform .24s cubic-bezier(.3, 1.35, .5, 1), width .15s ease; }   /* 12-14: a smooth spring; the 6-step jump read as lag */
   .tgknob svg, .pgxball svg { position: absolute; width: 116%; height: 116%; left: -8%; top: -8%; pointer-events: none; }
   .tg input:not(:checked) + .tgtrack .tgknob { filter: grayscale(1); }
   .tg input:not(:checked) + .tgtrack [data-mood="happy"], .tg input:checked + .tgtrack [data-mood="shut"] { display: none; }
   @media (prefers-reduced-motion: no-preference) {
-    .tgtrack.pop .tgknob svg { animation: knobHop .28s steps(4,end); }
+    .tgtrack.pop .tgknob svg { animation: knobHop .3s ease-out; }
     @keyframes knobHop { 0% { transform: scaleY(.83); } 50% { transform: translateY(-3px); } 75% { transform: scale(1.1,.88); } }
   }
   .tg > input:checked + .tgtrack { --track: #72dfbc; }
@@ -3068,6 +3068,35 @@ proOnly: "Pro 功能", upT: "這是 Pro 功能", upSub: "錄製、搜尋、時�
     days: ["週日", "週一", "週二", "週三", "週四", "週五", "週六"],
   },
 };
+// 12-14: on the Mac, the words that named Windows name macOS instead, and the screen-recording
+// permission card (macPermCard) has its text. Merged over the normal strings at start.
+const IS_MAC = /Mac/.test(navigator.platform || navigator.userAgent || "");
+const MAC_TEXT = {
+  en: { autoT: "Open at login (recommended)", bootT: "Open DeskMemory at login?", boot3: "Doesn't slow start-up: it starts in the background after you log in.",
+    keepT: "Keep it opening at login?", bootBlocked: "macOS didn't allow it. Turn on DeskMemory in System Settings > General > Login Items.",
+    themeNote: "Light or dark. “Follow system” switches automatically with your macOS setting.", thSys: "Follow system",
+    pvBuiltIn: "Always skipped: the macOS lock screen.", kySys: "Reserved by macOS or the window, so it may not work",
+    erPriv: "Sent: only the details above, your note, the app version and macOS version. Never screenshots or screen text.",
+    kyTaken: "Allow DeskMemory in System Settings > Privacy & Security > Accessibility so this works in other apps.",
+    kyNeedMod: "Add Control or Option to it, so it doesn't get in the way of typing.",
+    macScrT: "Allow screen recording to start recording", macScrGo: "Open System Settings",
+    macScrBody: "macOS hasn't allowed DeskMemory to see the screen, so nothing is being saved. Turn on DeskMemory (or Python) under Screen & System Audio Recording, then quit and reopen DeskMemory." },
+  "zh-Hans": { boot3: "不影响开机速度：登录完成后才在后台启动。", bootBlocked: "macOS 没有允许。请在「系统设置 > 通用 > 登录项」中打开 DeskMemory。",
+    themeNote: "浅色或深色。选择「跟随系统」时会随 macOS 设置自动切换。", thSys: "跟随系统", pvBuiltIn: "始终不记录：macOS 锁屏。",
+    erPriv: "只会发送上面的详细信息、你写的说明、软件版本和 macOS 版本，绝不包含截图或屏幕上的文字。",
+    kyTaken: "请在「系统设置 > 隐私与安全性 > 辅助功能」中允许 DeskMemory，才能在其他 App 中使用。",
+    kyNeedMod: "请加上 Control 或 Option，以免打字时误触。",
+    macScrT: "需要屏幕录制权限才能开始记录", macScrGo: "打开系统设置",
+    macScrBody: "macOS 还没有允许 DeskMemory 读取屏幕，所以目前没有保存任何内容。请在「录屏与系统录音」中打开 DeskMemory（或 Python），然后退出并重新打开 DeskMemory。" },
+  "zh-Hant": { boot3: "不影響開機速度：登入完成後才在背景啟動。", bootBlocked: "macOS 沒有允許。請在「系統設定 > 一般 > 登入項目」中開啟 DeskMemory。",
+    themeNote: "淺色或深色。選擇「跟隨系統」時會隨 macOS 設定自動切換。", thSys: "跟隨系統", pvBuiltIn: "始終不記錄：macOS 鎖定畫面。",
+    erPriv: "只會傳送上面的詳細資訊、你寫的說明、軟體版本和 macOS 版本，絕不包含截圖或螢幕上的文字。",
+    kyTaken: "請在「系統設定 > 隱私權與安全性 > 輔助使用」中允許 DeskMemory，才能在其他 App 中使用。",
+    kyNeedMod: "請加上 Control 或 Option，以免打字時誤觸。",
+    macScrT: "需要螢幕錄製權限才能開始記錄", macScrGo: "打開系統設定",
+    macScrBody: "macOS 還沒有允許 DeskMemory 讀取螢幕，所以目前沒有儲存任何內容。請在「螢幕與系統錄音」中開啟 DeskMemory（或 Python），然後結束並重新開啟 DeskMemory。" },
+};
+if (IS_MAC) for (const [lang, words] of Object.entries(MAC_TEXT)) Object.assign(I18N[lang] || (I18N[lang] = {}), words);
 let LANG = "en";
 const t = (k, ...a) => { const v = (I18N[LANG] || I18N.en)[k] ?? I18N.en[k] ?? k;
   return Array.isArray(v) ? v : String(v).replace(/\{(\d)\}/g, (_, i) => a[+i] ?? ""); };
@@ -4642,6 +4671,7 @@ function renderToday(r, writing) {
         <button class="btn" id="tNext" ${i >= 0 && i < r.days.length - 1 ? "" : "disabled"}>${t("nextDay")}</button>
         ${dateBtn("tPick", f.day)}</div></div>
 
+    ${macPermCard()}
     ${giftOn() ? giftCard(fresh) : fresh ? newcomerCard(f) : ""}
     ${startedNow && !giftOn() ? `<div class="card sum"><div class="meta" style="font-size:14px">${esc(earlyLine)}</div></div>` : ""}
     ${f.activities.length && !fresh && !startedNow ? `<div class="card sum">${sumText}
@@ -4654,6 +4684,7 @@ function renderToday(r, writing) {
       <aside class="col-side"><h2>${t("openLoops")}</h2><div id="loops" class="col-side" style="flex:none"></div>
         ${r.signin ? signLine("loopsSignin", "lSignin") : freePlan() ? `<div class="lockline">${PRO}<span>${t("loopsPro")}</span><button class="linkbtn" id="lPro">${t("seePro")}</button></div>` : ""}</aside></div>`;
   ["tSignin", "lSignin"].forEach(id => { if ($(id)) $(id).onclick = openSignIn; });
+  if ($("macScrGo")) $("macScrGo").onclick = () => api("/api/system/open", { what: "mac_screen" }).catch(() => null);
   drawRank(r);
   document.querySelectorAll("#rankSeg [data-rank]").forEach(b => b.onclick = () => {
     if (todayRank === b.dataset.rank) return;
@@ -8072,6 +8103,7 @@ async function loadSystem(sys) {
   sys = sys || await api("/api/system").catch(() => null);
   if (sys) sysCache = sys;
   if (sys) showSafe(sys.safe_mode);
+  if (sys && IS_MAC) macPerm = sys.mac || null;
   if (!sys || !$("sysRec")) return;
   const rec = sys.recorder;
   $("sysRec").innerHTML = `<h2>${t("recT")}</h2>
@@ -8083,11 +8115,19 @@ async function loadSystem(sys) {
     <label class="opt"><input type="checkbox" id="sAuto" ${sys.autostart ? "checked" : ""}>${highlightRecommended(t("autoT"))}</label>`;
   const set = async (body) => {
     const updated = await api("/api/system", body);
-    // 12-14: redrawing the card dropped the focused switch, and the Mac's WebKit then jumped
-    // the page to the top. Keep where the page was.
-    const keep = [document.scrollingElement, $("main")].filter(Boolean).map(el => [el, el.scrollTop]);
-    await loadSystem(updated);
-    keep.forEach(([el, y]) => { el.scrollTop = y; });
+    // 12-14: the switches are updated where they are. Redrawing the whole card cut the knob's
+    // animation short (it looked stuck) and, on the Mac, threw the page back to the top.
+    if (!("paused" in body)) {
+      sysCache = updated;
+      if (IS_MAC) macPerm = updated.mac || null;
+      $("sSafe").checked = !!updated.safe_mode;
+      $("sPriv").checked = !!(updated.record_private && !updated.safe_mode); $("sPriv").disabled = !!updated.safe_mode;
+      $("sAuto").checked = !!updated.autostart;
+    } else {
+      const y = document.body.scrollTop;             // the page scrolls inside <body>
+      await loadSystem(updated);
+      document.body.scrollTop = y; requestAnimationFrame(() => { document.body.scrollTop = y; });
+    }
     if (body.autostart && !updated.autostart) toast(t("bootBlocked"));
   };
   if ($("sPause")) $("sPause").onclick = async () => { if (rec.paused || await askPause()) set({ paused: !rec.paused }); };
@@ -9607,6 +9647,13 @@ document.addEventListener("click", (e) => {
 document.addEventListener("change", (e) => {          // a little bounce when it flips
   const tr = e.target.matches && e.target.matches(".tg > input") && e.target.parentElement.querySelector(".tgtrack");
   if (tr) { tr.classList.remove("pop"); void tr.offsetWidth; tr.classList.add("pop"); }
+}, true);
+// 12-14: the Mac's WebKit could throw the page (it scrolls inside <body>) to the top when a
+// switch was clicked. Wherever the page was when the switch was pressed, it stays there.
+document.addEventListener("pointerdown", (e) => {
+  if (!e.target.closest || !e.target.closest(".tg")) return;
+  const y = document.body.scrollTop, back = () => { if (document.body.scrollTop !== y) document.body.scrollTop = y; };
+  for (const ms of [0, 50, 200, 600]) setTimeout(back, ms);
 }, true);
 // =================== 12-10: progress for long jobs (backup, restore, merge, uploads) ===================
 // The switch's knob runs along a green bar, with what's happening above it and how much is done
@@ -11496,7 +11543,7 @@ function comboOf(e) {
   return [...m, k.length === 1 ? k.toUpperCase() : k].join("+");
 }
 const isKey = (e, a) => { const k = keyOf(a); return !!k && comboOf(e) === k; };
-const keyLabel = (k) => k ? k.split("+").map(x => `<kbd>${esc({ ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓" }[x] || x)}</kbd>`).join("+") : `<span class="small" style="color:var(--muted)">${t("kyNone")}</span>`;
+const keyLabel = (k) => k ? k.split("+").map(x => `<kbd>${esc({ ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", ...(IS_MAC ? { Ctrl: "⌃", Alt: "⌥", Shift: "⇧" } : {}) }[x] || x)}</kbd>`).join("+") : `<span class="small" style="color:var(--muted)">${t("kyNone")}</span>`;
 function keyClashes() {                           // action -> what else uses its key
   const out = {};
   for (const [a, , , sc] of KEYDEF) {
@@ -12755,6 +12802,15 @@ function shieldWash(from) {
   setTimeout(() => fx.remove(), 1100);
 }
 // the little shield next to the name, as long as safe mode is on (Settings or the tray)
+// 12-14: the Mac without the Screen Recording permission records nothing, silently. Today says
+// so, with a button to the right System Settings pane (web.py open_thing "mac_screen").
+let macPerm = null;
+function macPermCard() {
+  if (!IS_MAC || !macPerm || macPerm.screen !== false) return "";
+  return `<div class="card sum"><div class="row" style="align-items:center;gap:12px">${statusArt(1, "mini")}
+    <div style="flex:1;min-width:0"><b>${esc(t("macScrT"))}</b><div class="small meta" style="margin-top:4px">${esc(t("macScrBody"))}</div></div>
+    <button class="btn dark" id="macScrGo">${esc(t("macScrGo"))}</button></div></div>`;
+}
 function showSafe(on) {
   const b = $("safeBadge"); if (!b) return;
   b.title = t("safeOnBadge");
@@ -12764,6 +12820,8 @@ async function checkSafe() {
   if (document.body.classList.contains("auth")) return;
   const s = await api("/api/system").catch(() => null);
   if (s) showSafe(s.safe_mode);
+  if (s && IS_MAC) { const was = macPerm && macPerm.screen; macPerm = s.mac || null;
+    if (macPerm && macPerm.screen !== was && page === "today" && todayR) renderToday(todayR); }
 }
 window.addEventListener("focus", checkSafe);
 setInterval(() => { if (!document.hidden) checkSafe(); }, 20000);

@@ -253,6 +253,38 @@ def ns_window(window):
     return inner() if callable(inner) else inner
 
 
+# ---- permissions (12-14): without Screen Recording nothing is recorded, and macOS doesn't
+# tell the user why. The page asks for it and opens the right System Settings pane.
+def _framework(name: str):
+    import ctypes
+    return ctypes.cdll.LoadLibrary(f"/System/Library/Frameworks/{name}.framework/{name}")
+
+
+def screen_access(ask: bool = False) -> bool:
+    """May we record the screen? ask=True also shows macOS's own request (once)."""
+    import ctypes
+    cg = _framework("CoreGraphics")
+    fn = cg.CGRequestScreenCaptureAccess if ask else cg.CGPreflightScreenCaptureAccess
+    fn.restype = ctypes.c_bool
+    return bool(fn())
+
+
+def accessibility_trusted() -> bool:
+    """Needed for the shortcuts that work anywhere (hotkey.run_mac)."""
+    import ctypes
+    ax = _framework("ApplicationServices")
+    ax.AXIsProcessTrusted.restype = ctypes.c_bool
+    return bool(ax.AXIsProcessTrusted())
+
+
+PRIVACY_PANES = {"screen": "Privacy_ScreenCapture", "accessibility": "Privacy_Accessibility"}
+
+
+def open_privacy(which: str) -> None:
+    import subprocess
+    subprocess.Popen(["open", "x-apple.systempreferences:com.apple.preference.security?" + PRIVACY_PANES[which]])
+
+
 def _on_main(fn) -> None:
     from PyObjCTools import AppHelper
     AppHelper.callAfter(fn)
