@@ -26,6 +26,20 @@ CHECK_EVERY = 24 * 3600          # the automatic check asks GitHub at most once 
 
 # newest first. "items" per language; the page falls back to English.
 CHANGES: list[dict] = [
+    {"version": "0.3.0-beta.2", "date": "2026-12-14", "items": {
+        "en": [
+            "You can now restore a local backup with your recovery code even if Windows cannot read your saved sign-in.",
+            "The AI summary refresh countdown now starts at 60 seconds instead of occasionally showing 61.",
+        ],
+        "zh-Hans": [
+            "即使 Windows 无法读取登录信息，也能用恢复码还原本地备份。",
+            "修复了 AI 小结刷新倒计时偶尔从 61 秒开始的问题，现在从 60 秒开始。",
+        ],
+        "zh-Hant": [
+            "即使 Windows 無法讀取登入資訊，也能用復原碼還原本機備份。",
+            "修正了 AI 摘要更新倒數偶爾從 61 秒開始的問題，現在從 60 秒開始。",
+        ],
+    }},
     {"version": "0.3.0-beta.1", "date": "2026-12-14", "items": {
         "en": [
             "First beta. Thank you for helping us test!",
