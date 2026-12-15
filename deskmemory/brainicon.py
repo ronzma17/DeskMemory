@@ -165,6 +165,44 @@ def app_icon(size: int = 512) -> Image.Image:
     return canvas if size == S else canvas.resize((size, size), Image.Resampling.LANCZOS)
 
 
+def desktop_icon(size: int = 256) -> Image.Image:
+    """12-14: the Windows icon (the .exe, desktop and Start menu shortcuts, the taskbar, the
+    installer). A bare brain lost its dark outline on dark wallpapers and looked thin next to
+    other programs, so: the warm paper tile of the Mac icon, but filling the square (Windows
+    icons have no Apple grid margin) with the brain at about three quarters of it.
+    Under 24 px there's no room for a tile: the plain brain (see save_desktop_ico)."""
+    from PIL import ImageDraw, ImageFilter
+    S, t0, t = 1024, 40, 944
+    r = round(t * 0.2)
+    canvas = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    shadow = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    ImageDraw.Draw(shadow).rounded_rectangle((t0, t0 + 14, t0 + t, t0 + t + 14), r, (0, 0, 0, 80))
+    canvas.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(16)))
+    top, bottom = (255, 253, 248), (243, 234, 219)
+    grad = Image.new("RGBA", (1, t))
+    for y in range(t):
+        f = y / (t - 1)
+        grad.putpixel((0, y), tuple(round(a + (b - a) * f) for a, b in zip(top, bottom)) + (255,))
+    mask = Image.new("L", (t, t), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, t - 1, t - 1), r, 255)
+    tile = Image.new("RGBA", (t, t), (0, 0, 0, 0))
+    tile.paste(grad.resize((t, t)), (0, 0), mask)
+    ImageDraw.Draw(tile).rounded_rectangle((2, 2, t - 3, t - 3), r, outline=(58, 30, 60, 90), width=10)
+    canvas.alpha_composite(tile, (t0, t0))
+    brain = render(pixels(), 1024)
+    brain = brain.crop(brain.getbbox())
+    brain = brain.resize((720, round(brain.height * 720 / brain.width)), Image.Resampling.NEAREST)
+    canvas.alpha_composite(brain, ((S - brain.width) // 2, (S - brain.height) // 2 + 6))
+    return canvas if size == S else canvas.resize((size, size), Image.Resampling.LANCZOS)
+
+
+def save_desktop_ico(path, sizes=(16, 20, 24, 32, 40, 48, 64, 128, 256)) -> None:
+    """The program's .ico: the tile from 24 px up, the plain brain at 16 and 20 (title bar,
+    small lists), where a tile would leave the brain a blur. The tray keeps its own icon."""
+    imgs = [icon("recording", n) if n < 24 else desktop_icon(n) for n in sizes]
+    imgs[-1].save(path, format="ICO", sizes=[(n, n) for n in sizes], append_images=imgs[:-1])
+
+
 def icon(state: str, size: int = 16) -> Image.Image:
     return render(pixels(**LOOK.get(state, {})), size)
 

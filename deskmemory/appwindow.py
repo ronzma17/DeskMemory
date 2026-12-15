@@ -82,13 +82,13 @@ def bring_to_front(pid: int) -> bool:
 
 
 def icon_file(data_dir: Path) -> str | None:
-    """The same dot as the tray icon, saved once as .ico for the title bar."""
-    path = data_dir / "app-brain.ico"          # new name: older copies held the old dot
+    """The program's icon (the same as the .exe), saved once as .ico for the title bar and taskbar."""
+    path = data_dir / "app-icon-tile.ico"      # 12-14: new name, older copies held the bare brain
     if not path.exists():
         try:
-            from .brainicon import save_ico
+            from .brainicon import save_desktop_ico
             data_dir.mkdir(parents=True, exist_ok=True)
-            save_ico(path)
+            save_desktop_ico(path)
         except Exception:
             return None
     return str(path)
