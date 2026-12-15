@@ -127,6 +127,7 @@ def main(argv: list[str] | None = None) -> int:
     p_game.add_argument("which", choices=["basket", "soccer", "bowl", "darts", "archery", "paper", "auto"],
                         help="auto = a different one each day (normal)")
 
+    sub.add_parser("snip", help="take one screenshot, like the Alt+Shift+S shortcut (Windows)")
     p_prev = sub.add_parser("preview", help="(testing) see the pages as another plan / state would")
     p_prev.add_argument("state", choices=["free", "gift", "welcome", "pro", "pro86", "out", "credits", "cancel", "max",
                                           "guest", "whatsnew", "update", "store", "off"],
@@ -179,6 +180,10 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         return run_window(url, cfg.data_dir)
 
+    if args.cmd == "snip":
+        from .privacy import load_settings
+        from .snip import run_once
+        return run_once(cfg, load_settings(cfg.data_dir).ui_lang)
     if args.cmd == "tray":
         from .tray import run_tray  # Windows-only packages
         return run_tray(cfg, login=args.login)

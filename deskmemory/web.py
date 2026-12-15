@@ -476,7 +476,8 @@ class Api:
                 "recovery": (Path(self.data_dir) / "key.recovery").exists(),
                 "backup_folder": s.backup_folder, "cloud": s.cloud_mode == "convenient",
                 "data_dir": str(self.data_dir), "pause_key": dict(hotkey.STATE) if self.recorder else None,
-                "quick_key": dict(hotkey.QUICK_STATE) if self.recorder else None}
+                "quick_key": dict(hotkey.QUICK_STATE) if self.recorder else None,
+                "snip_key": dict(hotkey.SNIP_STATE) if self.recorder and sys.platform == "win32" else None}
 
     def set_system(self, body: dict) -> dict:
         from .privacy import save_settings

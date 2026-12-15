@@ -1,0 +1,142 @@
+"""12-15: the screenshot tool. The window itself needs Windows; these check what it relies on:
+each tool's saved settings, the marks drawn onto the picture, where things go on screen, the
+shortcut, and that a screenshot you took lands in the library for good."""
+import json
+from types import SimpleNamespace as NS
+
+from PIL import Image
+
+from deskmemory import hotkey, retention, snipdraw as sd, uploads
+
+from test_forget import api_of
+from test_web import data  # noqa: F401  (fixture)
+
+
+def test_each_tool_remembers_its_choices(tmp_path):
+    p = sd.load_prefs(tmp_path)
+    assert p == sd.default_prefs() and p["tool"] == ""
+    p["tool"] = "shape"
+    p["shape"] = {"k": "ellipse", "c": 3, "s": 2}
+    p["hl"]["c"] = 2
+    sd.save_prefs(tmp_path, p)
+    again = sd.load_prefs(tmp_path)
+    assert again["tool"] == "shape" and again["shape"] == {"k": "ellipse", "c": 3, "s": 2} and again["hl"]["c"] == 2
+    op = sd.make_op("shape", again, [(1, 2), (30, 40)])
+    assert op["k"] == "ellipse" and op["c"] == sd.COLORS[3] and op["w"] == sd.SIZES["shape"][2]
+    # a damaged or odd file: the defaults, never a crash
+    (tmp_path / sd.PREFS_FILE).write_text(json.dumps({"tool": "laser", "hl": {"c": 99, "s": -1}, "shape": {"k": "star"}}))
+    odd = sd.load_prefs(tmp_path)
+    assert odd["tool"] == "" and odd["hl"] == {"c": 0, "s": 1} and odd["shape"]["k"] == "rect"
+    (tmp_path / sd.PREFS_FILE).write_text("{not json")
+    assert sd.load_prefs(tmp_path) == sd.default_prefs()
+
+
+def test_marks_are_drawn_onto_the_picture():
+    base = Image.new("RGB", (200, 120), "white")
+    prefs = sd.default_prefs()
+    pen = sd.make_op("pen", prefs, [(10, 10), (60, 10)])
+    out = sd.render(base, [pen])
+    assert out.getpixel((35, 10)) == (209, 67, 67)              # the app's red
+    assert base.getpixel((35, 10)) == (255, 255, 255)           # the screenshot itself is untouched
+    # the marker tints white and leaves black text black
+    base.putpixel((100, 60), (0, 0, 0))
+    hl = sd.make_op("hl", prefs, [(80, 60), (120, 60)])
+    out = sd.render(base, [hl])
+    assert out.getpixel((90, 60)) == (255, 228, 92) and out.getpixel((100, 60)) == (0, 0, 0)
+    # mosaic: the area becomes blocks of one colour each
+    noisy = Image.effect_noise((200, 120), 80).convert("RGB")
+    mo = sd.make_op("mosaic", prefs, [(50, 50), (90, 50)])
+    out = sd.render(noisy, [mo])
+    b = mo["w"]
+    x0 = (60 // b) * b
+    assert out.getpixel((x0, 48)) == out.getpixel((x0 + b - 1, 48))
+    assert out.getpixel((10, 110)) == noisy.getpixel((10, 110))  # far away: untouched
+    # shapes, arrow, text all draw something inside their box
+    for tool, extra in (("shape", {}), ("arrow", {}), ("text", {"text": "BKG7781"})):
+        op = sd.make_op(tool, prefs, [(20, 20), (150, 100)], **extra)
+        img = sd.render(Image.new("RGB", (200, 120), "white"), [op])
+        assert img.getbbox() is not None and img.convert("L").getextrema()[0] < 200, tool
+    for k in sd.SHAPES:
+        prefs["shape"]["k"] = k
+        img = sd.render(Image.new("RGB", (200, 120), "white"), [sd.make_op("shape", prefs, [(20, 20), (150, 100)])])
+        assert img.convert("L").getextrema()[0] < 200, k
+
+
+def test_undo_is_drawing_everything_but_the_last():
+    base = Image.new("RGB", (100, 60), "white")
+    prefs = sd.default_prefs()
+    a = sd.make_op("pen", prefs, [(5, 5), (50, 5)])
+    b = sd.make_op("pen", prefs, [(5, 40), (50, 40)])
+    both = sd.render(base, [a, b])
+    assert sd.render(base, [a]).tobytes() != both.tobytes()
+    assert sd.render(base, [a]).getpixel((20, 40)) == (255, 255, 255)
+    box = sd.op_box(b, base.size)
+    assert box[0] <= 5 and box[2] >= 50 and box[1] <= 40 <= box[3]
+
+
+def test_where_a_click_and_the_toolbar_go():
+    screens = [(0, 0, 1920, 1080), (1920, 0, 3840, 1080)]
+    bounds = (0, 0, 3840, 1080)
+    windows = [((100, 100, 900, 700), "Outlook"), ((50, 50, 1500, 1000), "Excel"), ((1800, 0, 2600, 500), "Chrome")]
+    assert sd.window_at(windows, screens, bounds, 200, 200) == ((100, 100, 900, 700), "Outlook")    # the top one
+    assert sd.window_at(windows, screens, bounds, 1000, 900) == ((50, 50, 1500, 1000), "Excel")
+    assert sd.window_at(windows, screens, bounds, 3000, 900) == ((1920, 0, 3840, 1080), "")          # the desktop: that screen
+    off = [((-200, -10, 400, 300), "Half off screen")]
+    assert sd.window_at(off, screens, bounds, 10, 10)[0] == (0, 0, 400, 300)
+    # toolbar: under the selection, right edges lined up; above it at the bottom of the screen
+    assert sd.place_bar((100, 100, 600, 400), (300, 40), screens[0], 10) == (300, 410)
+    assert sd.place_bar((100, 900, 600, 1070), (300, 40), screens[0], 10) == (300, 850)
+    assert sd.place_bar((0, 0, 1920, 1080), (300, 40), screens[0], 10)[1] == 1030                  # full screen: inside
+    assert sd.place_bar((10, 100, 60, 200), (300, 40), screens[0], 10)[0] == 10                   # kept on the screen
+    # resizing never turns a selection inside out; moving keeps it on screen
+    assert sd.resize((100, 100, 200, 200), "nw", 300, 300) == (196, 196, 200, 200)
+    assert sd.move((100, 100, 200, 200), -500, 50, bounds) == (0, 150, 100, 250)
+    assert sd.norm((50, 80), (10, 20)) == (10, 20, 50, 80)
+
+
+def test_the_shortcut_is_registered_with_the_others(monkeypatch):
+    class Windows:
+        def __init__(self):
+            self.keys = {}
+
+        def RegisterHotKey(self, hwnd, i, mod, vk):
+            if (mod, vk) in self.keys.values():
+                return False
+            self.keys[i] = (mod, vk)
+            return True
+
+        def UnregisterHotKey(self, hwnd, i):
+            self.keys.pop(i)
+
+    win, held = Windows(), {}
+    st = {1: ({}), 2: ({}), 3: ({})}
+    monkeypatch.setattr(hotkey, "BINDINGS", {1: ("pause", st[1]), 2: ("quick", st[2]), 3: ("snip", st[3])})
+    hotkey.register(win, "", held)
+    assert win.keys[3] == (hotkey.MOD_NOREPEAT | hotkey.MOD_ALT | hotkey.MOD_SHIFT, ord("S"))
+    assert st[3]["key"] == "Alt+Shift+S" and st[3]["ok"]
+    hotkey.register(win, json.dumps({"snip": "Ctrl+Alt+A"}), held)
+    assert win.keys[3] == (hotkey.MOD_NOREPEAT | hotkey.MOD_CONTROL | hotkey.MOD_ALT, ord("A"))
+    hotkey.register(win, json.dumps({"snip": ""}), held)
+    assert 3 not in win.keys and st[3]["ok"] is None
+    win.keys.clear()
+    hotkey.register(win, "", {}, pause=False, snip=False)                 # no tray: only Quick Search
+    assert list(win.keys) == [2]
+    assert hotkey.combo_of("", "snip") == "Alt+Shift+S"
+
+
+def test_a_screenshot_you_took_is_kept_in_the_library(data):
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    img = Image.new("RGB", (120, 80), "white")
+    with api.store.lock:
+        got = uploads.add_image(api.store, tmp_path, img, "Q4 quote — Outlook", 1_800_000_000.0,
+                                NS(recognize=lambda im: "LAX to Shanghai 2180"), app=sd.SNIP_APP)
+    cid = got["id"]
+    with api.store.lock:
+        assert cid in uploads.picture_ids(api.store)                   # clean-up never shrinks it
+        items = [x for x in uploads.listing(api.store, tmp_path) if x["kind"] == "picture"]
+    mine = [x for x in items if x["id"] == cid]
+    assert mine and mine[0]["origin"] == "snip" and mine[0]["app"] == "DeskMemory.Snip"
+    row = api.store.conn.execute("SELECT image_path FROM captures WHERE id = ?", (cid,)).fetchone()
+    assert "/sn_" in row[0] and (tmp_path / row[0]).is_file()
+    assert retention is not None

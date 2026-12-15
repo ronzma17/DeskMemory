@@ -23,6 +23,8 @@ from .crypto import decrypt_bytes, write_encrypted
 from .textnorm import normalize
 
 UPLOAD_APP = "DeskMemory.Upload"
+SNIP_APP = "DeskMemory.Snip"          # 12-15: screenshots you took with the shortcut (snip.py)
+MINE = (UPLOAD_APP, SNIP_APP)          # pictures you added on purpose: clean-up never touches them
 BIG = 50 * 1024 * 1024
 MAX = 1024 * 1024 * 1024
 PICTURE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".heic")
@@ -64,7 +66,7 @@ def is_picture(name: str) -> bool:
 
 def picture_ids(store) -> set[int]:
     """Uploaded pictures and screenshots kept in the screenshot library: clean-up keeps them as they are."""
-    return {i for (i,) in store.conn.execute("SELECT id FROM captures WHERE app = ?", (UPLOAD_APP,))} | kept_shots(store)
+    return {i for (i,) in store.conn.execute("SELECT id FROM captures WHERE app IN (?, ?)", MINE)} | kept_shots(store)
 
 
 # ---- 12-10: the screenshot library: screenshots you chose to keep for good (Gallery: "Keep") ----
@@ -114,10 +116,16 @@ def add_picture(store, data_dir: Path, raw: bytes, name: str, ts: float | None, 
     """A picture -> a screenshot of its own (JPEG, encrypted), its text read if OCR is here."""
     from PIL import Image, ImageOps
 
-    from .capture import DHash
     img = Image.open(io.BytesIO(raw))
     when = ts if ts else (taken_time(img) or fallback or time.time())      # set > taken > modified > now
     img = ImageOps.exif_transpose(img).convert("RGB")
+    return add_image(store, data_dir, img, name, when, ocr)
+
+
+def add_image(store, data_dir: Path, img, name: str, when: float, ocr=None, app: str = UPLOAD_APP) -> dict:
+    """A picture already open -> a screenshot of its own. 12-15: also the ones you take (app SNIP_APP)."""
+    from .capture import DHash
+    img = img.convert("RGB")
     text = ""
     if ocr is not None:
         try:
@@ -128,9 +136,9 @@ def add_picture(store, data_dir: Path, raw: bytes, name: str, ts: float | None, 
     img.save(buf, "JPEG", quality=92)
     day = datetime.fromtimestamp(when).strftime("%Y-%m-%d")
     stamp = datetime.fromtimestamp(when).strftime("%H%M%S")
-    rel = f"shots/{day}/up_{stamp}_{int(time.time() * 1000) % 100000:05d}.jpg.enc"
+    rel = f"shots/{day}/{'sn' if app == SNIP_APP else 'up'}_{stamp}_{int(time.time() * 1000) % 100000:05d}.jpg.enc"
     write_encrypted(store.key, Path(data_dir) / rel, buf.getvalue())
-    cid = store.add(ts=when, image_path=rel, dhash=str(DHash.of(img)), app=UPLOAD_APP,
+    cid = store.add(ts=when, image_path=rel, dhash=str(DHash.of(img)), app=app,
                     window_title=str(name)[:200], size=img.size, text=text)
     return {"kind": "picture", "id": cid, "ts": when, "name": name}
 
@@ -287,15 +295,15 @@ def listing(store, data_dir: Path) -> list[dict]:
     kept = _kept(store)
     marks = ",".join("?" * len(kept))
     for cid, ts, rel, app, title, w, h in store.conn.execute(
-            "SELECT id, ts, image_path, app, window_title, width, height FROM captures WHERE image_path != '' AND (app = ?"
-            + (f" OR id IN ({marks})" if kept else "") + ")", (UPLOAD_APP, *kept)):
+            "SELECT id, ts, image_path, app, window_title, width, height FROM captures WHERE image_path != '' AND (app IN (?, ?)"
+            + (f" OR id IN ({marks})" if kept else "") + ")", (*MINE, *kept)):
         try:
             disk = (Path(data_dir) / rel).stat().st_size if rel else 0
         except OSError:
             disk = 0
-        up = app == UPLOAD_APP
+        origin = "upload" if app == UPLOAD_APP else "snip" if app == SNIP_APP else "kept"
         out.append({"kind": "picture", "id": cid, "ts": ts, "name": title or "", "app": app or "", "size": disk, "disk": disk, "w": w, "h": h,
-                    "origin": "upload" if up else "kept", "added": kept.get(cid) or ts})
+                    "origin": origin, "added": kept.get(cid) or ts})
     return out
 
 

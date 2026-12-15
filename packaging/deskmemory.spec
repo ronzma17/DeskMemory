@@ -33,8 +33,9 @@ a = Analysis(
     binaries=binaries,
     datas=datas,
     hiddenimports=hidden,
-    # not needed on the PC; numpy/scipy/pywt came only from the old imagehash package
-    excludes=["tkinter", "pytest", "server", "fastapi", "uvicorn", "numpy", "scipy", "pywt"],
+    # not needed on the PC; numpy/scipy/pywt came only from the old imagehash package.
+    # 12-15: tkinter IS needed now: the screenshot tool's window (snip.py)
+    excludes=["pytest", "server", "fastapi", "uvicorn", "numpy", "scipy", "pywt"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)

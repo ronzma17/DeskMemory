@@ -616,6 +616,12 @@ def run_tray(cfg: Config, login: bool = False) -> int:
     def quick_key() -> None:
         show_mode("toggle")
 
+    snips: list = []        # 12-15: the screenshot tool (snip.py), made when the tray starts
+
+    def snip_now(*_) -> None:
+        if snips:
+            snips[0].trigger()
+
     def open_ui(icon, item) -> None:
         show_mode("full")
 
@@ -660,6 +666,7 @@ def run_tray(cfg: Config, login: bool = False) -> int:
     menu = pystray.Menu(
         pystray.MenuItem("Open DeskMemory", open_ui, default=True),  # = left-click
         pystray.MenuItem("Quick Search", lambda icon, item: show_mode("mini")),
+        *([pystray.MenuItem("Take a screenshot", snip_now)] if sys.platform == "win32" else []),
         pystray.MenuItem(lambda item: "Resume recording" if control.paused.is_set()
                          else "Pause recording", toggle_pause),
         pystray.MenuItem("Safe mode", toggle_safe, checked=lambda item: safe_now()),
@@ -715,7 +722,14 @@ def run_tray(cfg: Config, login: bool = False) -> int:
         worker.start()
         threading.Thread(target=reminders, name="reminders", daemon=True).start()
         from . import hotkey
-        threading.Thread(target=hotkey.run, args=(lambda: load_settings(cfg.data_dir).shortcuts, pause_key, control.stop, quick_key),
+        if sys.platform == "win32":
+            try:
+                from .snip import SnipService
+                snips.append(SnipService(cfg, lambda: load_settings(cfg.data_dir).ui_lang).start())
+            except Exception as e:      # noqa: BLE001 (everything else still works)
+                print(f"[tray] screenshots: {e}")
+        threading.Thread(target=hotkey.run, args=(lambda: load_settings(cfg.data_dir).shortcuts, pause_key, control.stop, quick_key,
+                                                  snip_now if snips else None),
                          name="hotkey", daemon=True).start()
         # started by you (double-click, Start menu): open the app too, not only a dot in
         # the tray. A second start just rings the doorbell (first_tray).

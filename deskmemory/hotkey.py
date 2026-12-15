@@ -14,6 +14,8 @@ from typing import Callable
 DEFAULT = "Ctrl+Alt+P"
 ACTION = "pause"
 QUICK = "Alt+Shift+M"
+SNIP = "Alt+Shift+S"          # 12-15: take a screenshot (snip.py), Windows only for now
+DEFAULTS = {ACTION: DEFAULT, "quick": QUICK, "snip": SNIP}
 
 MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x4000
 _NAMED = {"Space": 0x20, "Pause": 0x13, "Insert": 0x2D, "Delete": 0x2E, "Home": 0x24, "End": 0x23,
@@ -25,6 +27,7 @@ _PUNCT = {";": 0xBA, "=": 0xBB, ",": 0xBC, "-": 0xBD, ".": 0xBE, "/": 0xBF, "`":
 # what the Settings page shows: the combo in use, and whether Windows accepted it
 STATE: dict = {"key": "", "ok": None}
 QUICK_STATE: dict = {"key": "", "ok": None}
+SNIP_STATE: dict = {"key": "", "ok": None}
 
 
 def combo_of(shortcuts: str, action: str = ACTION) -> str:
@@ -35,7 +38,7 @@ def combo_of(shortcuts: str, action: str = ACTION) -> str:
         mine = {}
     if not isinstance(mine, dict):
         mine = {}
-    return str(mine.get(action, DEFAULT if action == ACTION else QUICK))
+    return str(mine.get(action, DEFAULTS.get(action, QUICK)))
 
 
 def parse(combo: str) -> tuple[int, int] | None:
@@ -69,12 +72,12 @@ def parse(combo: str) -> tuple[int, int] | None:
 
 
 # Application-defined identifiers must be below 0xC000.
-BINDINGS = {1: ("pause", STATE), 2: ("quick", QUICK_STATE)}
+BINDINGS = {1: ("pause", STATE), 2: ("quick", QUICK_STATE), 3: ("snip", SNIP_STATE)}
 
 
-def register(user32, shortcuts: str, held: dict, pause=True) -> None:
+def register(user32, shortcuts: str, held: dict, pause=True, snip=True) -> None:
     """Release changed bindings first, including when the two keys trade places."""
-    bindings = BINDINGS if pause else {2: BINDINGS[2]}
+    bindings = {i: b for i, b in BINDINGS.items() if (pause or b[0] != "pause") and (snip or b[0] != "snip")}
     wanted = {i: combo_of(shortcuts, action) for i, (action, _) in bindings.items()}
     if wanted == held:
         return
@@ -92,8 +95,8 @@ def register(user32, shortcuts: str, held: dict, pause=True) -> None:
 
 
 def run(read_shortcuts: Callable[[], str], on_press: Callable[[], None] | None, stop: threading.Event,
-        on_quick: Callable[[], None]) -> None:
-    """Register and receive both shortcuts on the same Windows message thread."""
+        on_quick: Callable[[], None], on_snip: Callable[[], None] | None = None) -> None:
+    """Register and receive the shortcuts on the same Windows message thread."""
     if sys.platform == "darwin":
         return run_mac(read_shortcuts, on_press, stop, on_quick)
     if sys.platform != "win32":
@@ -106,6 +109,8 @@ def run(read_shortcuts: Callable[[], str], on_press: Callable[[], None] | None, 
     callbacks = {2: on_quick}
     if on_press is not None:
         callbacks[1] = on_press
+    if on_snip is not None:
+        callbacks[3] = on_snip
     held, last_look = {}, float("-inf")
     try:
         while not stop.is_set():
@@ -113,7 +118,7 @@ def run(read_shortcuts: Callable[[], str], on_press: Callable[[], None] | None, 
             if now - last_look >= 1:
                 last_look = now
                 try:
-                    register(user32, read_shortcuts(), held, pause=on_press is not None)
+                    register(user32, read_shortcuts(), held, pause=on_press is not None, snip=on_snip is not None)
                 except Exception as e:
                     print(f"[hotkey] {e}")
             while user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, PM_REMOVE):

@@ -27,9 +27,12 @@ CHECK_EVERY = 24 * 3600          # the automatic check asks GitHub at most once 
 # newest first. "items" per language; the page falls back to English.
 CHANGES: list[dict] = [
     {"version": "0.3.0", "date": "2026-12-15", "items": {
-        "en": ["DeskMemory is now open to everyone: sign up with email or Google."],
-        "zh-Hans": ["DeskMemory 正式上线：现在所有人都可以用邮箱或 Google 账号注册。"],
-        "zh-Hant": ["DeskMemory 正式上線：現在所有人都可以用信箱或 Google 帳號註冊。"]}},
+        "en": ["DeskMemory is now open to everyone: sign up with email or Google.",
+               "New screenshot tool: press Alt+Shift+S, click a window or drag an area, and mark it up with a pen, highlighter, shapes, arrows, mosaic or text. It’s copied to the clipboard and kept in the Gallery under My screenshots."],
+        "zh-Hans": ["DeskMemory 正式上线：现在所有人都可以用邮箱或 Google 账号注册。",
+                    "新增截图：按 Alt+Shift+S，单击窗口或拖选区域，可用画笔、荧光笔、形状、箭头、马赛克和文字标注。截图自动复制到剪贴板，并保存在截图库的「我的截图」里。"],
+        "zh-Hant": ["DeskMemory 正式上線：現在所有人都可以用信箱或 Google 帳號註冊。",
+                    "新增截圖：按 Alt+Shift+S，單擊視窗或拖曳選取區域，可用畫筆、螢光筆、形狀、箭頭、馬賽克和文字標註。截圖自動複製到剪貼簿，並保存在截圖庫的「我的截圖」裡。"]}},
     {"version": "0.3.0-beta.3", "date": "2026-12-14", "items": {
         "en": [
             "The first-month Pro price now shows before you sign in.",
