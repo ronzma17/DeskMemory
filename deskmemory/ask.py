@@ -67,7 +67,7 @@ PRODUCT_FACTS = f"""Facts about DeskMemory (the only source for questions about 
   site from the history. Uninstalling removes the app.
 - Never: selling or sharing data, ads, training AI on user data.
 - Plans: Free = recording, search, timeline, gallery, day in numbers (no AI). New accounts get
-  1,000 free Credits once. Unused gift Credits never expire or renew. Pick Haiku, Flash-Lite or Sonnet in Ask and Chat.
+  1,000 free Credits once. New gift Credits expire 30 days after claiming. Earlier lifetime grants keep their terms. Pick Haiku, Flash-Lite or Sonnet in Ask and Chat.
   New users sign in to claim the gift, no waiting. AI summaries, weekly reports and to-do checks
   are included for 30 days from the claim, independent of Credits. Only Pro and Max can change the diary model.
   Opus requires Max. Ask and Chat share a picker. Settings controls daily and weekly summaries and to-dos.

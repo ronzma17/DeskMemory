@@ -62,7 +62,7 @@ def env(name: str, default: str = "") -> str:
 # 12-08 pricing (guide 7.49, 7.50):
 #   free     no AI at all: recording, search, timeline, gallery and the local day summary
 #            cost us nothing, so a free account can never lose money.
-#   welcome  a NEW account: 1,000 non-expiring Credits and 30 days of AI organization
+#   welcome  a NEW account: 1,000 Credits and AI organization for 30 days
 #            (summary / weekly report / to-do checks, at most RELAY_DIARY_DAILY a day).
 #            Only the organization allowance expires.
 #   pro      $16.99 a month (12-08, was $8.99): 9,000 points ($9 of AI at most) + 30 AI diary
@@ -361,14 +361,15 @@ def plan_of(user: str, acct: dict | None, now: float | None = None) -> dict:
                              d["invoice"] == acct.get("paid_invoice") and d["state"] != "won"
                              for d in acct.get("invoice_disputes", {}).values()):
         name, why, until = "free", "dispute", None
-    # Paid plans take priority without overwriting a previous gift. Only
-    # the daily organization entitlement uses the 30-day clock.
+    # Paid plans do not pause the gift clock. Unmarked legacy grants keep lifetime Credits.
+    gift_end = (acct or {}).get("gift_until")
     diary_end = welcome_diary_until(acct or {})
     has_gift = acct and (acct.get("plan") == "welcome" or acct.get("welcomed_at"))
     if name == "welcome" or (name == "free" and why == "free" and has_gift):
         w = plans().get("welcome")
-        if w and ((diary_end or 0) > now or get_usage().used(user, "gift") < w["points"]):
-            name, why, until = "welcome", "welcome", None
+        if w and (gift_end > now if gift_end is not None else
+                  (diary_end or 0) > now or get_usage().used(user, "gift") < w["points"]):
+            name, why, until = "welcome", "welcome", gift_end
         else:
             name, why, until = "free", "free", None
     p = dict(plans().get(name) or plans()["free"])
@@ -395,7 +396,7 @@ def account(user: str, now: float | None = None) -> dict:
             acct = {"plan": "free", "why": "free", "until": 0, "created": now, "welcome_pending": True}
         else:
             acct = {"plan": "free", "why": "free", "until": 0, "created": now}
-        u.set_account(user, acct)
+        acct = u.create_account(user, acct)
     return acct
 
 
@@ -456,7 +457,7 @@ def check_refresh(last, now):
 
 class Usage:
     def __init__(self, path: str):
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
         self.db = sqlite3.connect(path, check_same_thread=False)
         # "day" holds the period: 2026-11-27 (a day) or m2026-11 (a month)
         self.db.execute("CREATE TABLE IF NOT EXISTS usage (user TEXT, day TEXT, n INTEGER,"
@@ -468,6 +469,26 @@ class Usage:
                         " PRIMARY KEY (user, month, model))")
 
         self.db.execute("CREATE TABLE IF NOT EXISTS fulfilled (session TEXT PRIMARY KEY, ts REAL)")
+
+    def create_account(self, user, acct):
+        with self.lock, self.db:
+            self.db.execute("INSERT OR IGNORE INTO accounts VALUES (?, ?)", (user, json.dumps(acct)))
+            return self.get_account(user)
+
+    def claim_gift(self, user, pc, address, ip, day, now):
+        with self.lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            acct = self.get_account(user) or {}
+            result = _grant_gift(user, acct, self.get_account(pc), self.get_account(address),
+                                 self.used(ip, day), now)
+            if result["claimed"]:
+                for key in (pc, address):
+                    self.db.execute("INSERT INTO accounts VALUES (?, ?)", (key, json.dumps({"at": now})))
+                self.db.execute("INSERT INTO usage VALUES (?, ?, 1) ON CONFLICT(user,day) "
+                                "DO UPDATE SET n=n+1", (ip, day))
+            if result["claimed"] or result["why"] in ("pc_used", "has_plan", "already_claimed"):
+                self.db.execute("UPDATE accounts SET data=? WHERE user=?", (json.dumps(acct), user))
+            return result
 
     def fulfill(self, session, user, now, apply, *, adjustment=""):
         # Acquire the database write lock before reading any balances or subscription.
@@ -496,9 +517,10 @@ class Usage:
         return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
     def used(self, user: str, period: str | None = None) -> int:
-        row = self.db.execute("SELECT n FROM usage WHERE user = ? AND day = ?",
-                              (user, period or self.today())).fetchone()
-        return row[0] if row else 0
+        with self.lock:
+            row = self.db.execute("SELECT n FROM usage WHERE user = ? AND day = ?",
+                                  (user, period or self.today())).fetchone()
+            return row[0] if row else 0
 
     def charge(self, user: str, points: int, period: str) -> int:
         """Add points after an answer (may end a little over the limit, like prepaid
@@ -564,7 +586,7 @@ class Usage:
     def count_accounts(self) -> int:
         return self.db.execute("SELECT COUNT(*) FROM accounts WHERE user NOT LIKE 'code:%'"
                                " AND user NOT LIKE 'gone:%' AND user NOT LIKE 'stripe:%'"
-                               " AND user NOT LIKE 'welcome-pc:%'").fetchone()[0]
+                               " AND user NOT LIKE 'welcome-pc:%' AND user NOT LIKE 'welcome-email:%'").fetchone()[0]
 
     def delete_user(self, user: str) -> None:
         """Delete account (12-09): everything we keep about this user."""
@@ -583,8 +605,9 @@ class Usage:
         return [r.get("rating") for r in self.reports("feedback") if isinstance(r.get("rating"), int)]
 
     def get_account(self, user: str) -> dict | None:
-        row = self.db.execute("SELECT data FROM accounts WHERE user = ?", (user,)).fetchone()
-        return json.loads(row[0]) if row else None
+        with self.lock:
+            row = self.db.execute("SELECT data FROM accounts WHERE user = ?", (user,)).fetchone()
+            return json.loads(row[0]) if row else None
 
     def set_account(self, user: str, acct: dict) -> None:
         with self.lock:
@@ -639,6 +662,36 @@ class FirestoreUsage:
             client = firestore.Client()
         self.db = client
         self.col = client.collection("usage")
+
+    def create_account(self, user, acct):
+        from google.api_core.exceptions import AlreadyExists
+        try:
+            self.db.collection("accounts").document(user).create(acct)
+            return acct
+        except AlreadyExists:
+            return self.get_account(user) or {}
+
+    def claim_gift(self, user, pc, address, ip, day, now):
+        from google.cloud import firestore
+        accounts = self.db.collection("accounts")
+        owner, device, mailbox = (accounts.document(k) for k in (user, pc, address))
+        counter = self._ref(ip, day)
+
+        @firestore.transactional
+        def claim(tx):
+            acct = owner.get(transaction=tx).to_dict() or {}
+            count = (counter.get(transaction=tx).to_dict() or {}).get("n", 0)
+            result = _grant_gift(user, acct, device.get(transaction=tx).exists,
+                                 mailbox.get(transaction=tx).exists, count, now)
+            if result["claimed"]:
+                tx.set(device, {"at": now})
+                tx.set(mailbox, {"at": now})
+                tx.set(counter, {"user": ip, "day": day, "n": count + 1})
+            if result["claimed"] or result["why"] in ("pc_used", "has_plan", "already_claimed"):
+                tx.set(owner, acct)
+            return result
+
+        return claim(self.db.transaction())
 
     def fulfill(self, session, user, now, apply, *, adjustment=""):
         from google.cloud import firestore
@@ -2195,7 +2248,8 @@ def _welcome_info(acct: dict, plan: dict) -> dict:
     w = plans().get("welcome") or {}
     pending = bool(acct.get("welcome_pending")) and plan["name"] == "free" and not acct.get("ever_subscribed") and bool(w and welcome_days())
     return {"pending": pending, "days": welcome_days(), "points": w.get("points", 0),
-            "after_min": 0, "expires": False, "created": acct.get("created")}
+            "after_min": 0, "expires": pending or bool(acct.get("gift_until")),
+            "gift_until": acct.get("gift_until"), "created": acct.get("created")}
 
 
 def welcome_per_ip_day() -> int:
@@ -2227,31 +2281,39 @@ async def welcome_claim(request: Request, authorization: str | None = Header(Non
         body = json.loads(await request.body() or b"{}")
     except ValueError:
         body = {}
-    pc = str(body.get("pc") or "")[:128] if isinstance(body, dict) else ""
-    u = get_usage()
-    acct = account(user)
+    pc = body.get("pc") if isinstance(body, dict) else None
+    account(user)
+    if not isinstance(pc, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", pc):
+        return {"claimed": False, "why": "invalid_device"}
+    # Normalize consumer Gmail aliases for reward eligibility only, never for authentication.
+    local, _, domain = user.lower().rpartition("@")
+    mailbox = local.split("+", 1)[0].replace(".", "") + "@gmail.com" if domain in (
+        "gmail.com", "googlemail.com") else user
     now = time.time()
-    if not acct.get("welcome_pending") or not welcome_days() or "welcome" not in plans():
+    return get_usage().claim_gift(user, _hashed("welcome-pc", pc), _hashed("welcome-email", mailbox),
+                                  _hashed("welcome-ip", client_ip(request)), period_key("day", now), now)
+
+
+def _grant_gift(user, acct, device_used, mailbox_used, count, now):
+    """Called inside a single transaction. All reads must precede writes."""
+    w = plans().get("welcome")
+    if not acct.get("welcome_pending") or not welcome_days() or not w:
         return {"claimed": False, "why": "not_pending"}
-    if plan_of(user, acct)["name"] != "free" or acct.get("ever_subscribed"):
+    if acct.get("ever_subscribed") or acct.get("welcomed_at") or acct.get("plan") == "welcome" or (
+            plan_of(user, acct, now)["name"] != "free"):
         acct["welcome_pending"] = False
-        u.set_account(user, acct)
         return {"claimed": False, "why": "has_plan"}
-    pc_key = _hashed("welcome-pc", pc) if pc else ""
-    if pc_key and u.get_account(pc_key):
-        acct["welcome_pending"] = False              # this computer had its gift: for good
-        u.set_account(user, acct)
-        return {"claimed": False, "why": "pc_used"}
-    ip_key, day = _hashed("welcome-ip", client_ip(request)), period_key("day")
-    if welcome_per_ip_day() and u.used(ip_key, day) >= welcome_per_ip_day():
-        return {"claimed": False, "why": "busy"}     # still pending: another day, it goes through
-    acct.update(plan="welcome", why="welcome", until=0, welcome_pending=False, welcomed_at=now)
-    u.set_account(user, acct)
-    if pc_key:
-        u.set_account(pc_key, {"at": now})
-    u.charge(ip_key, 1, day)
-    w = plans().get("welcome") or {}
-    return {"claimed": True, "days": welcome_days(), "points": w.get("points", 0), "until": None, "diary_until": welcome_diary_until(acct)}
+    if device_used or mailbox_used:
+        acct["welcome_pending"] = False
+        return {"claimed": False, "why": "pc_used" if device_used else "already_claimed"}
+    cap = welcome_per_ip_day()
+    if cap and count >= cap:
+        return {"claimed": False, "why": "busy"}
+    end = now + WELCOME_DIARY_DAYS * 86400
+    acct.update(plan="welcome", why="welcome", until=0, welcome_pending=False,
+                welcomed_at=now, gift_until=end)
+    return {"claimed": True, "days": WELCOME_DIARY_DAYS, "points": w["points"],
+            "until": end, "diary_until": end}
 
 
 @app.post("/v1/step")

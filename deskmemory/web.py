@@ -204,7 +204,7 @@ def file_json(t) -> dict:
 # decides what you may really use (a "pro" preview on a free account still gets 402).
 PREVIEW_HELP = {
     "free": "Preview: FREE plan (no AI). Try: Ask, the Today summary, the week draft, Subscription.",
-    "welcome": "Preview: new account, 880 of 1,000 free Credits left. Gift Credits never expire.",
+    "welcome": "Preview: new account, 880 of 1,000 free Credits left. Gift Credits last 30 days.",
     "gift": "Preview: new account before its welcome gift: sign in to claim on Today or from the top bar.",
     "pro": "Preview: Pro, 1,830 of 9,000 Credits used.",
     "pro86": "Preview: Pro at 86% used: the notice bottom right, the orange 'Credits left'.",
@@ -242,7 +242,7 @@ def _preview_me(state: str, base: dict) -> dict:
                  "points_used": 0, "credits": 0, "diary_limit": 0, "plan_until": None,
                  "welcome": {"pending": True, "days": 30, "points": 1000, "after_min": 0}},
         "welcome": {**pro, "plan": "welcome", "why": "welcome", "per": "gift", "points_limit": 1000,
-                    "points_used": 120, "plan_until": None, "resets_at": None, "diary_until": now + 29 * 86400,
+                    "points_used": 120, "plan_until": now + 29 * 86400, "resets_at": None, "diary_until": now + 29 * 86400,
                     "diary_limit": 8, "diary_used": 2},
         "pro": pro,
         "pro86": {**pro, "points_used": 7740},
