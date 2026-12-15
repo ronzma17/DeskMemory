@@ -315,3 +315,15 @@ footer .wrap > span:first-child { font-family: 'Pixelify Sans', sans-serif; font
              border-radius: 999px; color: var(--ink); text-decoration: none; font-weight: 600; font-size: 14px; background: #fff;
              box-shadow: 3px 3px 0 var(--ink); transition: transform .08s, box-shadow .08s; }
 .doc .back:hover { color: var(--rose); } .doc .back:active { transform: translate(3px, 3px); box-shadow: none; }
+
+/* 12-15: questions people search for, answered (also read by search engines) */
+.faqs { display: grid; gap: 14px; max-width: 860px; }
+.faq { background: #fff; border: 2px solid var(--ink); border-radius: 8px; box-shadow: 3px 3px 0 var(--ink); }
+.faq summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 14px; padding: 16px 18px; font-weight: 700; font-size: 17px; line-height: 1.45; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: ""; flex: none; margin-left: auto; width: 14px; height: 14px; background:
+  linear-gradient(var(--ink), var(--ink)) center / 14px 3px no-repeat, linear-gradient(var(--ink), var(--ink)) center / 3px 14px no-repeat; }
+.faq[open] summary::after { background: linear-gradient(var(--ink), var(--ink)) center / 14px 3px no-repeat; }
+.faq[open] summary { border-bottom: 2px dashed var(--line); }
+.faq summary:hover { color: var(--rose); }
+.faq p { margin: 0; padding: 14px 18px 18px; color: var(--soft); font-size: 16px; line-height: 1.75; max-width: 72ch; }

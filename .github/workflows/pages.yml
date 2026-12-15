@@ -27,6 +27,7 @@ jobs:
           python-version: "3.12"
       # the website's "What's new" page = the app's update log (deskmemory/changelog.py)
       - run: python tools/export_changelog.py
+      - run: python tools/build_site.py
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

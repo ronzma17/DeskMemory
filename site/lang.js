@@ -9,6 +9,12 @@
     { id: 'zhs', short: '简', name: '简体中文', html: 'zh-Hans' },
   ];
   const KEY = 'deskmemory-lang';
+  // 12-15: the home page has one address per language, so search engines can find each:
+  // mydeskmemory.com/ (English) and /zh/ (中文). tools/build_site.py marks the page with
+  // <meta name="dm-lang">; there the language button goes to the other address.
+  const PAGES = { en: '/', zhs: '/zh/' };
+  const meta = document.querySelector('meta[name="dm-lang"]');
+  const fixed = meta && LANGS.some(l => l.id === meta.content) ? meta.content : '';
 
   function guess() {
     try { const s = localStorage.getItem(KEY); if (s === 'zht') return 'zhs'; if (LANGS.some(l => l.id === s)) return s; } catch (e) { /* blocked */ }
@@ -21,7 +27,9 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   function start(T, render) {
-    let lang = guess();
+    let lang = fixed || guess();
+    // English address, but this browser reads Chinese (or picked it before): the Chinese page
+    if (fixed === 'en' && guess() === 'zhs') { location.replace(PAGES.zhs + location.hash); return; }
     const box = document.getElementById('langs');
     function apply() {
       const t = T[lang] || T.en;
@@ -43,6 +51,7 @@
         const b = e.target.closest('button'); if (!b) return;
         lang = b.dataset.l;
         try { localStorage.setItem(KEY, lang); } catch (err) { /* fine */ }
+        if (fixed) { location.href = PAGES[lang] + location.hash; return; }
         apply();
       });
     }
