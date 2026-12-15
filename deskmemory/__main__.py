@@ -312,8 +312,9 @@ def main(argv: list[str] | None = None) -> int:
             path = cfg.data_dir / "settings.json"
             print(path)
             print(path.read_text(encoding="utf-8"))
-            if sys.platform == "win32":
-                os.startfile(path)  # opens in Notepad (or your default .json editor)
+            if sys.platform in ("win32", "darwin"):    # 12-14: TextEdit on the Mac
+                from .osopen import open_path
+                open_path(path)  # opens in Notepad (or your default .json editor)
         elif args.cmd == "show":
             row = store.get(args.id)
             if not row:
@@ -471,8 +472,9 @@ def show_cmd(cfg: Config, store, capture_id: int, rel_path: str) -> int:
         print("(a key screenshot: smaller copy kept after the full one expired)")
     if path.suffix != ".enc":
         print(path)
-        if sys.platform == "win32":
-            os.startfile(path)
+        if sys.platform in ("win32", "darwin"):        # 12-14: Preview on the Mac
+            from .osopen import open_path
+            open_path(path)
         return 0
     view_dir = Path(tempfile.gettempdir()) / "DeskMemory-view"
     view_dir.mkdir(exist_ok=True)

@@ -1474,12 +1474,12 @@
   .tgy { left: 6px; color: #176756; opacity: 0; transform: scale(.4); }
   .tgn { right: 6px; color: #665e70; opacity: 1; }
   .tgknob { position: absolute; z-index: 1; top: 3px; left: 4px; width: 22px; height: 22px; box-sizing: border-box;
-    border: 1.5px solid transparent; transition: transform .5s steps(6,end), width .15s ease; }
+    border: 1.5px solid transparent; transition: transform .28s steps(4,end), width .15s ease; }   /* 12-14: was .5s, felt slow */
   .tgknob svg, .pgxball svg { position: absolute; width: 116%; height: 116%; left: -8%; top: -8%; pointer-events: none; }
   .tg input:not(:checked) + .tgtrack .tgknob { filter: grayscale(1); }
   .tg input:not(:checked) + .tgtrack [data-mood="happy"], .tg input:checked + .tgtrack [data-mood="shut"] { display: none; }
   @media (prefers-reduced-motion: no-preference) {
-    .tgtrack.pop .tgknob svg { animation: knobHop .5s steps(6,end); }
+    .tgtrack.pop .tgknob svg { animation: knobHop .28s steps(4,end); }
     @keyframes knobHop { 0% { transform: scaleY(.83); } 50% { transform: translateY(-3px); } 75% { transform: scale(1.1,.88); } }
   }
   .tg > input:checked + .tgtrack { --track: #72dfbc; }
@@ -8077,7 +8077,11 @@ async function loadSystem(sys) {
     <label class="opt"><input type="checkbox" id="sAuto" ${sys.autostart ? "checked" : ""}>${highlightRecommended(t("autoT"))}</label>`;
   const set = async (body) => {
     const updated = await api("/api/system", body);
-    loadSystem(updated);
+    // 12-14: redrawing the card dropped the focused switch, and the Mac's WebKit then jumped
+    // the page to the top. Keep where the page was.
+    const keep = [document.scrollingElement, $("main")].filter(Boolean).map(el => [el, el.scrollTop]);
+    await loadSystem(updated);
+    keep.forEach(([el, y]) => { el.scrollTop = y; });
     if (body.autostart && !updated.autostart) toast(t("bootBlocked"));
   };
   if ($("sPause")) $("sPause").onclick = async () => { if (rec.paused || await askPause()) set({ paused: !rec.paused }); };
@@ -8463,7 +8467,9 @@ const yearTotal = plan => plan === "max" ? "$1,068" : "$179.88";
 // 12-13: no yearly total on the Subscription page, just how it renews
 const yearNote = plan => localPrice("Renews yearly until canceled.", "按年自动续费，可随时取消。", "按年自動續訂，可隨時取消。");
 const hasAccountPromo = () => !!(promo?.code && promo.owner === me?.user);
-const introAvailable = () => me?.intro_eligible === true && !hasAccountPromo() && !["pro","max"].includes(me?.plan);
+// 12-14: signed out, show the first-month price like the website does (before: $16.99, because
+// only a signed-in account knows whether it's eligible; the server checks again at checkout)
+const introAvailable = () => (!me?.signed_in || me?.intro_eligible === true) && !hasAccountPromo() && !["pro","max"].includes(me?.plan);
 const introNote = () => localPrice("First month $8.99, then $16.99/month until canceled.",
   "首月 $8.99，之后每月自动续费 $16.99，可随时取消。","首月 $8.99，之後每月自動續訂 $16.99，可隨時取消。");
 const yearKey = plan => plan === "max" ? "max_year" : "pro_year";

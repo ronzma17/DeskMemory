@@ -464,7 +464,7 @@ class Api:
         except Exception:
             auto = None
         rec = self.recorder.state() if self.recorder else None
-        return {"recorder": rec, "safe_mode": s.safe_mode, "record_private": s.record_private, "autostart": auto, "can_autostart": sys.platform == "win32" and auto is not None,
+        return {"recorder": rec, "safe_mode": s.safe_mode, "record_private": s.record_private, "autostart": auto, "can_autostart": sys.platform in ("win32", "darwin") and auto is not None,
                 "recovery": (Path(self.data_dir) / "key.recovery").exists(),
                 "backup_folder": s.backup_folder, "cloud": s.cloud_mode == "convenient",
                 "data_dir": str(self.data_dir), "pause_key": dict(hotkey.STATE) if self.recorder else None,
@@ -495,7 +495,8 @@ class Api:
             raise ValueError("folder or log")
         if not path.exists():
             return {"error": "There is no log yet." if what == "log" else "The data folder is missing."}
-        os.startfile(path)
+        from .osopen import open_path
+        open_path(path)                     # 12-14: Finder on the Mac (os.startfile is Windows-only)
         return {"ok": True}
 
     def backup_now(self) -> dict:
@@ -722,7 +723,17 @@ class Api:
                     raw = str(winreg.QueryValueEx(k, "MachineGuid")[0])
             except OSError:
                 raw = ""
-        else:
+        elif sys.platform == "darwin":              # 12-14: the Mac's hardware UUID
+            try:
+                import re
+                import subprocess
+                out = subprocess.run(["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"],
+                                     capture_output=True, text=True, timeout=5).stdout
+                m = re.search(r'"IOPlatformUUID" = "([^"]+)"', out)
+                raw = m.group(1) if m else ""
+            except (OSError, subprocess.SubprocessError):
+                raw = ""
+        if not raw:
             for f in ("/etc/machine-id", "/var/lib/dbus/machine-id"):
                 try:
                     raw = Path(f).read_text().strip()
@@ -2428,12 +2439,8 @@ class Api:
         while path.exists():
             path, n = folder / f"{stem} ({n}){ext}", n + 1
         path.write_bytes(raw)
-        if sys.platform == "win32":
-            if body.get("how") == "save":
-                import subprocess
-                subprocess.Popen(["explorer", "/select,", str(path)])
-            else:
-                os.startfile(str(path))                    # noqa: the user clicked Open
+        from .osopen import open_path, reveal               # 12-14: the Mac too
+        reveal(path) if body.get("how") == "save" else open_path(path)
         return {"path": str(path)}
 
     def upload_delete(self, body: dict) -> dict:
@@ -2517,9 +2524,8 @@ class Api:
         while path.exists():
             path, n = folder / f"{base} ({n}){ext}", n + 1
         path.write_bytes(data)
-        if sys.platform == "win32":
-            import subprocess
-            subprocess.Popen(["explorer", "/select,", str(path)])
+        from .osopen import reveal                          # 12-14: the Mac too
+        reveal(path)
         return {"path": str(path)}
 
     def gallery(self, d: str) -> dict:
@@ -2985,9 +2991,8 @@ class Api:
         while path.exists():
             path, n = folder / f"{name} ({n}).md", n + 1
         path.write_text(str(body.get("text", "")), encoding="utf-8")
-        if sys.platform == "win32":
-            import subprocess
-            subprocess.Popen(["explorer", "/select,", str(path)])
+        from .osopen import reveal                          # 12-14: the Mac too
+        reveal(path)
         return {"path": str(path)}
 
     # ---- Files page (12-09): what happened to files, what was downloaded, which sites ----------
@@ -3134,12 +3139,8 @@ class Api:
             raise ValueError("unknown file")
         if not os.path.exists(path):
             return {"error": "missing"}
-        if sys.platform == "win32":
-            import subprocess
-            if how == "reveal":
-                subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
-            else:
-                os.startfile(path)                      # noqa: the user clicked Open
+        from .osopen import open_path, reveal               # 12-14: the Mac too
+        reveal(path) if how == "reveal" else open_path(path)
         return {"ok": True}
 
     # ---- Favorites (12-09) ------------------------------------------------------------------

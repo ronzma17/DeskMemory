@@ -105,6 +105,50 @@ def launch_command() -> str:
     return f'"{pythonw}" "{script}" --login'
 
 
+# ---- start with the Mac (12-14): a LaunchAgent, what macOS starts when YOU log in --------------
+MAC_AGENT = "com.mydeskmemory.deskmemory"
+
+
+def mac_agent_path() -> Path:
+    return Path.home() / "Library" / "LaunchAgents" / f"{MAC_AGENT}.plist"
+
+
+def mac_launch_args() -> list[str]:
+    """The packaged app's program, or (from source) THIS Python with -m deskmemory tray."""
+    if frozen():
+        return [sys.executable, "--login"]
+    return [sys.executable, "-m", "deskmemory", "tray", "--login"]
+
+
+def _mac_agent() -> dict:
+    return {"Label": MAC_AGENT, "ProgramArguments": mac_launch_args(), "RunAtLoad": True,
+            "ProcessType": "Interactive", "LimitLoadToSessionType": "Aqua",
+            "WorkingDirectory": str(Path(__file__).resolve().parent.parent)}
+
+
+def _mac_autostart_enabled() -> bool:
+    import plistlib
+    try:
+        with open(mac_agent_path(), "rb") as f:
+            have = plistlib.load(f)
+    except (OSError, plistlib.InvalidFileException, ValueError):
+        return False
+    if have.get("ProgramArguments") != mac_launch_args():   # moved or reinstalled: point at THIS copy
+        _mac_set_autostart(True)
+    return not have.get("Disabled", False)
+
+
+def _mac_set_autostart(on: bool) -> None:
+    import plistlib
+    path = mac_agent_path()
+    if not on:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "wb") as f:
+        plistlib.dump(_mac_agent(), f)
+
+
 def _startup_blocked(name: str) -> bool:
     # Task Manager can disable the entry without deleting the Run value. Read only.
     import winreg
@@ -118,6 +162,8 @@ def _startup_blocked(name: str) -> bool:
 
 
 def autostart_enabled() -> bool:
+    if sys.platform == "darwin":
+        return _mac_autostart_enabled()
     if sys.platform != "win32":
         return False
     from .packaged import is_packaged, startup_enabled
@@ -169,6 +215,9 @@ def autostart_by_default(data_dir: Path) -> bool:
 
 def set_autostart(on: bool) -> None:
     """HKCU\\...\\Run: what Windows starts when YOU log in. No admin rights needed."""
+    if sys.platform == "darwin":                # 12-14: before, "import winreg" failed here
+        _mac_set_autostart(on)
+        return
     from .packaged import is_packaged, set_startup
     if is_packaged():                           # Store install: no Run key, a StartupTask
         set_startup(on)
@@ -191,6 +240,15 @@ def set_autostart(on: bool) -> None:
 # ---- a PowerShell window, for the few things that still need typing (recovery code) -------
 def open_terminal(command: str = "") -> None:
     """A PowerShell window in the program folder, optionally running a command."""
+    if sys.platform == "darwin":                # 12-14: a Terminal window on the Mac
+        import shlex
+        folder = Path(__file__).resolve().parent.parent
+        run = command.replace("python -m deskmemory", f"{shlex.quote(sys.executable)} -m deskmemory")
+        line = f"cd {shlex.quote(str(folder))}" + (f" && {run}" if run else "")
+        quoted = line.replace("\\", "\\\\").replace('"', '\\"')
+        subprocess.Popen(["osascript", "-e", f'tell application "Terminal" to do script "{quoted}"',
+                          "-e", 'tell application "Terminal" to activate'])
+        return
     if frozen():     # installed: the console twin deskmemory-cli.exe sits next to us
         folder = Path(sys.executable).parent
         command = command.replace("python -m deskmemory", "& '.\\deskmemory-cli.exe'")
