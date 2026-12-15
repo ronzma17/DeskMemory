@@ -155,14 +155,14 @@ const T = {
     "p4h": "Pause or delete",
     "p4": "Pause from the tray. Remove saved records by time, app or site.",
     "endT": "Give your PC a memory.",
-    "endP": "Sign in to get 1,000 free Credits that never expire and 30 days of AI summaries and to-do updates. No card needed.",
+    "endP": "Sign in to get 1,000 free Credits that never expire and 30 days of AI summaries and to-do updates. No card needed. (Invite-only during the beta.)",
     "req": "Windows 10 (1809 or newer) or Windows 11, 64-bit.",
     "dlSoon": "Windows download coming soon",
     "dlGo": "Download for Windows",
     "macSoon": "Mac version coming soon",
-    "betaGo": "Helping us test? {link}",
-    "betaLink": "Get the beta",
-    "betaSoon": "Beta for testers: coming soon",
+    "dlBeta": "Download the Windows beta",
+    "betaInvite": "This is a beta. Sign-up is invite-only: email {mail} to request access. Recording and search work on your PC without an account.",
+    "betaWarn": "If Windows shows “Windows protected your PC”, choose “More info”, then “Run anyway”.",
     "altText": "Want to run it from source? See the {gh} setup guide (Python 3.10+).",
     "petH": "A little secret:",
     "pet": "the brain lives in the corner of the app. Try dragging it.",
@@ -278,14 +278,14 @@ const T = {
     "p4h": "随时暂停或删除",
     "p4": "从托盘一键暂停，或按时间、应用和网站删除已有记录。",
     "endT": "让电脑帮你记住。",
-    "endP": "新用户登录即送 1,000 点，免费领取，永久有效，另享 30 天 AI 整理体验，无需绑卡。",
+    "endP": "新用户登录即送 1,000 点，免费领取，永久有效，另享 30 天 AI 整理体验，无需绑卡。（Beta 期间需邀请）",
     "req": "需要 Windows 10（1809 或更新）或 Windows 11，64 位。",
     "dlSoon": "Windows 版即将开放下载",
     "dlGo": "下载 Windows 版",
     "macSoon": "Mac 版即将开放下载",
-    "betaGo": "参与测试？{link}",
-    "betaLink": "下载 Beta 版",
-    "betaSoon": "Beta 测试版即将开放",
+    "dlBeta": "下载 Windows Beta 版",
+    "betaInvite": "目前为 Beta 测试版，注册需要邀请：发邮件至 {mail} 申请。不注册也能在本机录制和搜索。",
+    "betaWarn": "首次运行如出现「Windows 已保护你的电脑」，点「更多信息」→「仍要运行」。",
     "altText": "想先从源码运行？查看 {gh} 安装说明，需要 Python 3.10 或更高版本。",
     "petH": "一个小秘密：",
     "pet": "小脑子住在软件的角落里，试试拖动它。",
@@ -401,14 +401,14 @@ const T = {
     "p4h": "隨時暫停或刪除",
     "p4": "從系統匣一鍵暫停，或依時間、應用程式和網站刪除已有記錄。",
     "endT": "讓電腦幫你記住。",
-    "endP": "新用戶登入即送 1,000 點，免費領取，永久有效，另享 30 天 AI 整理體驗，無需綁卡。",
+    "endP": "新用戶登入即送 1,000 點，免費領取，永久有效，另享 30 天 AI 整理體驗，無需綁卡。（Beta 期間需邀請）",
     "req": "需要 Windows 10（1809 或更新）或 Windows 11，64 位元。",
     "dlSoon": "Windows 版即將開放下載",
     "dlGo": "下載 Windows 版",
     "macSoon": "Mac 版即將開放下載",
-    "betaGo": "參與測試？{link}",
-    "betaLink": "下載 Beta 版",
-    "betaSoon": "Beta 測試版即將開放",
+    "dlBeta": "下載 Windows Beta 版",
+    "betaInvite": "目前為 Beta 測試版，註冊需要邀請：寄信至 {mail} 申請。不註冊也能在本機錄製和搜尋。",
+    "betaWarn": "首次執行如出現「Windows 已保護您的電腦」，點「其他資訊」→「仍要執行」。",
     "altText": "想先從原始碼執行？查看 {gh} 安裝說明，需要 Python 3.10 或更新版本。",
     "petH": "一個小秘密：",
     "pet": "小腦袋住在軟體的角落裡，試試拖動它。",
@@ -677,12 +677,13 @@ DM.start(T, (strings, lang) => {
   // 12-14: straight download from this site; the Microsoft Store comes later
   const soon = (text) => `<span class="store soon"><img class="px" src="img/brain.png" alt="" style="width:28px;height:28px">${esc(text)}</span>`;
   el('store').innerHTML = (C.download
-    ? `<a class="btn-dark dlgo" href="${esc(C.download)}" rel="noopener">${esc(t.dlGo)}</a>`
+    ? `<a class="btn-dark dlgo" href="${esc(C.download)}" rel="noopener">${esc(C.beta ? t.dlBeta : t.dlGo)}</a>`
     : soon(t.dlSoon)) + soon(t.macSoon);
-  // 12-14: the beta, small and out of the way, for the people helping us test
-  el('beta').innerHTML = C.beta
-    ? esc(t.betaGo).replace('{link}', `<a href="${esc(C.beta)}" rel="noopener">${esc(t.betaLink)}</a>`)
-    : esc(t.betaSoon);
+  // 12-14: while the download is a beta: sign-up is invite-only (email us), and the
+  // installer isn't signed yet, so Windows may warn on the first run
+  el('beta').innerHTML = C.download && C.beta
+    ? esc(t.betaInvite).replace('{mail}', `<a href="mailto:${esc(C.support)}">${esc(C.support)}</a>`) + '<br>' + esc(t.betaWarn)
+    : '';
   el('alt').innerHTML = esc(t.altText).replace('{gh}', `<a href="${esc(C.github)}#quick-start" rel="noopener">GitHub</a>`);
 });
 el('ghLink').href = C.github;
