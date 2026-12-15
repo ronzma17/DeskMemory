@@ -67,9 +67,12 @@ zht.Keep=解除安裝會保留本機記憶和設定。如需刪除記憶，請�
 en.BadDir=Choose a new folder separate from your memory data and any existing programs.
 zh.BadDir=请选择独立的空目录，不要安装到记忆数据或其他程序所在的目录。
 zht.BadDir=請選擇獨立的空資料夾，不要安裝到記憶資料或其他程式所在的資料夾。
-en.WebView=Installing Microsoft Edge WebView2, which DeskMemory needs to show its window…
-zh.WebView=正在安装 DeskMemory 显示窗口所需的 Microsoft Edge WebView2…
-zht.WebView=正在安裝 DeskMemory 顯示視窗所需的 Microsoft Edge WebView2…
+en.WebView=Installing Microsoft Edge WebView2, which DeskMemory needs to show its window (it downloads, so this can take a few minutes)…
+zh.WebView=正在安装 DeskMemory 显示窗口所需的 Microsoft Edge WebView2（需要下载，可能要几分钟）…
+zht.WebView=正在安裝 DeskMemory 顯示視窗所需的 Microsoft Edge WebView2（需要下載，可能要幾分鐘）…
+en.Running=DeskMemory is still running. Right-click its brain icon in the system tray (bottom right of the screen), choose "Quit DeskMemory", then click Retry.
+zh.Running=DeskMemory 还在运行。请在屏幕右下角的托盘里右键点击 DeskMemory 图标，选择「Quit DeskMemory」，然后点「重试」。
+zht.Running=DeskMemory 仍在執行。請在螢幕右下角的系統匣中以右鍵點選 DeskMemory 圖示，選擇「Quit DeskMemory」，然後點「重試」。
 [Tasks]
 Name: "desktop"; Description: "{cm:Desktop}"
 Name: "start"; Description: "{cm:Start}"
@@ -82,11 +85,11 @@ Source: "..\build\redist\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flag
 Name: "{userdesktop}\DeskMemory"; Filename: "{app}\program\DeskMemory.exe"; Tasks: desktop
 Name: "{userprograms}\DeskMemory"; Filename: "{app}\program\DeskMemory.exe"; Tasks: start
 [Run]
-; 12-14: before the app starts. Without admin rights it installs for this user only.
-Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "{cm:WebView}"; Flags: waituntilterminated; Check: NeedsWebView2
 Filename: "{app}\program\DeskMemory.exe"; Description: "{cm:Launch}"; Flags: nowait postinstall skipifsilent
 [UninstallDelete]
 Type: files; Name: "{app}\DeskMemory.setup"
+; 12-14: what a one-click update may leave behind
+Type: filesandordirs; Name: "{app}\program.old"
 [Code]
 var
   Review: TWizardPage;
@@ -108,6 +111,38 @@ begin
   if (V = '') or (V = '0.0.0.0') then
     V := WebView2Version(HKCU, 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}');
   Result := (V = '') or (V = '0.0.0.0');
+end;
+
+// 12-14: run Microsoft's installer (before the app starts; without admin rights it installs
+// for this user only), but wait at most 5 minutes: it downloads ~150 MB. If it takes longer
+// we finish anyway, it keeps going in the background, and the app opens in the browser
+// with a download link until WebView2 is there.
+procedure InstallWebView2;
+var
+  Exe, Cmd: String;
+  Code: Integer;
+begin
+  Exe := ExpandConstant('{tmp}\MicrosoftEdgeWebview2Setup.exe');
+  if not FileExists(Exe) then exit;
+  WizardForm.StatusLabel.Caption := CustomMessage('WebView');
+  StringChangeEx(Exe, '''', '''''', True);
+  Cmd := '-NoProfile -NonInteractive -WindowStyle Hidden -Command "$p = Start-Process -FilePath ''' + Exe +
+    ''' -ArgumentList ''/silent'',''/install'' -PassThru; if (-not $p.WaitForExit(300000)) { exit 1 }"';
+  Exec('powershell.exe', Cmd, '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+// 12-14: uninstalling while the app runs leaves its locked files behind. We don't end it for
+// the user: we ask them to quit it from the tray (Retry), or to cancel.
+function DeskMemoryRunning: Boolean;
+var
+  Dir, Cmd: String;
+  Code: Integer;
+begin
+  Dir := ExpandConstant('{app}\program\');
+  StringChangeEx(Dir, '''', '''''', True);
+  Cmd := '-NoProfile -NonInteractive -WindowStyle Hidden -Command "if (Get-Process DeskMemory -ErrorAction SilentlyContinue | ' +
+    'Where-Object { $_.Path -and $_.Path.StartsWith(''' + Dir + ''', [StringComparison]::OrdinalIgnoreCase) }) { exit 1 }"';
+  Result := Exec('powershell.exe', Cmd, '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 1);
 end;
 
 procedure OpenPolicy(Sender: TObject);
@@ -166,6 +201,7 @@ var
   Lang: String;
 begin
   if CurStep = ssPostInstall then begin
+    InstallWebView2;
     if ActiveLanguage = 'zh' then Lang := 'zh-Hans'
     else if ActiveLanguage = 'zht' then Lang := 'zh-Hant'
     else Lang := 'en';
@@ -177,6 +213,12 @@ end;
 function InitializeUninstall(): Boolean;
 begin
   Result := UninstallSilent or (MsgBox(CustomMessage('Keep'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES);
+  if Result and not UninstallSilent then
+    while DeskMemoryRunning do
+      if MsgBox(CustomMessage('Running'), mbError, MB_RETRYCANCEL) = IDCANCEL then begin
+        Result := False;
+        exit;
+      end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
