@@ -14,17 +14,21 @@ Set-Location $repo
 if (-not (Test-Path "dist\DeskMemory\DeskMemory.exe")) { throw "dist\DeskMemory\DeskMemory.exe is missing: run .\packaging\build.ps1 first" }
 
 # version: deskmemory\__init__.py says 0.2.0 -> the package wants 0.2.0.0
-$m = Select-String -Path "deskmemory\__init__.py" -Pattern '__version__ = "(\d+)\.(\d+)\.(\d+)"'
+# 12-14: a beta (0.3.0-beta.1) packs as 0.3.0.0 too (the Store keeps the 4th number for
+# itself); the file name keeps "-beta.1". Upload only one package per x.y.z to the Store.
+$m = Select-String -Path "deskmemory\__init__.py" -Pattern '__version__ = "((\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.]+)?)"'
 if (-not $m) { throw "no __version__ in deskmemory\__init__.py" }
 $g = $m.Matches[0].Groups
-$version = "$($g[1].Value).$($g[2].Value).$($g[3].Value).0"
+$full = $g[1].Value
+$version = "$($g[2].Value).$($g[3].Value).$($g[4].Value).0"
 
 # who publishes it: from Partner Center (identity.json), or a local test identity
 $id = Get-Content "packaging\msix\identity.json" -Raw -Encoding UTF8 | ConvertFrom-Json
 if (-not $id.Name) {
     if (-not $TryLocal) { Write-Host "identity.json is empty: making a LOCAL TEST package (the Store will reject it)" -ForegroundColor Yellow }
-    $id = [pscustomobject]@{ Name = "DeskMemory.LocalTest"; Publisher = "CN=DeskMemoryLocalTest"; PublisherDisplayName = "DeskMemory (local test)" }
+    $id = [pscustomobject]@{ Name = "DeskMemory.LocalTest"; Publisher = "CN=DeskMemoryLocalTest"; PublisherDisplayName = "DeskMemory (local test)"; DisplayName = "DeskMemory" }
 }
+$display = if ($id.DisplayName) { $id.DisplayName } else { "DeskMemory" }
 
 # the pictures
 python packaging\msix\make_assets.py
@@ -40,7 +44,7 @@ New-Item -ItemType Directory $stage | Out-Null
 Copy-Item "dist\DeskMemory" "$stage\DeskMemory" -Recurse
 Copy-Item "packaging\msix\Assets" "$stage\Assets" -Recurse
 $xml = Get-Content "packaging\msix\AppxManifest.xml" -Raw -Encoding UTF8
-$xml = $xml.Replace("{{NAME}}", $id.Name).Replace("{{PUBLISHER}}", $id.Publisher).Replace("{{PUBLISHER_DISPLAY}}", $id.PublisherDisplayName).Replace("{{VERSION}}", $version)
+$xml = $xml.Replace("{{NAME}}", $id.Name).Replace("{{PUBLISHER}}", $id.Publisher).Replace("{{PUBLISHER_DISPLAY}}", $id.PublisherDisplayName).Replace("{{DISPLAY}}", $display).Replace("{{VERSION}}", $version)
 # UTF-8 without a BOM byte at the start (makeappx is picky)
 [IO.File]::WriteAllText((Join-Path $repo "$stage\AppxManifest.xml"), $xml, (New-Object Text.UTF8Encoding $false))
 
@@ -56,7 +60,7 @@ if ($TryLocal) {
 $tool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" -ErrorAction SilentlyContinue |
         Sort-Object FullName | Select-Object -Last 1
 if (-not $tool) { throw "makeappx.exe not found: install the Windows SDK (winget install Microsoft.WindowsSDK.10.0.26100)" }
-$out = "dist\DeskMemory-$($version.Substring(0, $version.Length - 2)).msix"
+$out = "dist\DeskMemory-$full.msix"
 & $tool.FullName pack /d $stage /p $out /o
 if ($LASTEXITCODE -ne 0) { throw "makeappx failed" }
 $mb = [math]::Round((Get-Item $out).Length / 1MB, 1)

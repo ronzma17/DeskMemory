@@ -1,4 +1,5 @@
 ﻿; Inno Setup 6.5+ Unicode, per user. Build via build_installer.ps1.
+; 12-14: the Chinese wizard texts ship in packaging\lang (Inno 6 has them only as unofficial files).
 #ifndef AppVersion
   #error AppVersion must be supplied by the build script
 #endif
@@ -6,7 +7,10 @@
 AppId=DeskMemory.Desktop.User
 AppName=DeskMemory
 AppVersion={#AppVersion}
-AppPublisher=DeskMemory
+AppPublisher=DeskMemory by R. Ma
+AppPublisherURL=https://mydeskmemory.com
+AppSupportURL=https://mydeskmemory.com
+AppContact=support@mydeskmemory.com
 DefaultDirName={localappdata}\Programs\DeskMemory
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -29,29 +33,40 @@ AllowNetworkDrive=no
 UsePreviousTasks=yes
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
-Name: "zh"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+Name: "zh"; MessagesFile: "lang\ChineseSimplified.isl"
+Name: "zht"; MessagesFile: "lang\ChineseTraditional.isl"
 [Messages]
 en.WelcomeLabel2=Find what you saw on your screen. DeskMemory saves your screen history encrypted on this PC. Optional AI and cloud features may send data off this device.%n%nClose DeskMemory before continuing.
 zh.WelcomeLabel2=找回你在屏幕上看过的内容。屏幕记忆加密保存在这台电脑上。使用可选的 AI 或云备份功能时，部分数据会发送到设备外。%n%n请先退出正在运行的 DeskMemory。
+zht.WelcomeLabel2=找回你在螢幕上看過的內容。螢幕記憶加密保存在這台電腦上。使用可選的 AI 或雲端備份功能時，部分資料會傳送到裝置外。%n%n請先結束正在執行的 DeskMemory。
 [CustomMessages]
 en.Desktop=Create a desktop shortcut
 zh.Desktop=创建桌面快捷方式
+zht.Desktop=建立桌面捷徑
 en.Start=Create a Start menu shortcut
 zh.Start=创建开始菜单快捷方式
+zht.Start=建立「開始」功能表捷徑
 en.Launch=Launch DeskMemory now
 zh.Launch=立即启动 DeskMemory
+zht.Launch=立即啟動 DeskMemory
 en.Terms=Terms of service
 zh.Terms=用户协议
+zht.Terms=使用條款
 en.Privacy=Privacy policy
 zh.Privacy=隐私政策
+zht.Privacy=隱私權政策
 en.Accept=I agree to the terms and have read the privacy policy.
 zh.Accept=我同意用户协议并已阅读隐私政策。
+zht.Accept=我同意使用條款，並已閱讀隱私權政策。
 en.Review=Review how DeskMemory records, stores and uses your data.
 zh.Review=请了解 DeskMemory 如何记录、保存和使用你的数据。
+zht.Review=請了解 DeskMemory 如何記錄、保存和使用你的資料。
 en.Keep=Uninstalling keeps your local memories and settings. To erase memories, cancel and use the app's privacy controls first. Continue uninstalling?
 zh.Keep=卸载会保留本机记忆和设置。如需删除记忆，请先取消，在应用的隐私设置中完成验证和删除。继续卸载吗？
+zht.Keep=解除安裝會保留本機記憶和設定。如需刪除記憶，請先取消，在應用程式的隱私設定中完成驗證和刪除。繼續解除安裝嗎？
 en.BadDir=Choose a new folder separate from your memory data and any existing programs.
 zh.BadDir=请选择独立的空目录，不要安装到记忆数据或其他程序所在的目录。
+zht.BadDir=請選擇獨立的空資料夾，不要安裝到記憶資料或其他程式所在的資料夾。
 [Tasks]
 Name: "desktop"; Description: "{cm:Desktop}"
 Name: "start"; Description: "{cm:Start}"
@@ -76,7 +91,7 @@ var
   Code: Integer;
 begin
   if TNewButton(Sender).Tag = 1 then Doc := 'terms' else Doc := 'privacy';
-  if not ShellExec('open', 'https://ronzma17.github.io/DeskMemory/' + Doc + '.html', '', '', SW_SHOWNORMAL, ewNoWait, Code) then
+  if not ShellExec('open', 'https://mydeskmemory.com/' + Doc + '.html', '', '', SW_SHOWNORMAL, ewNoWait, Code) then
     MsgBox(SysErrorMessage(Code), mbError, MB_OK);
 end;
 
@@ -126,7 +141,9 @@ var
   Lang: String;
 begin
   if CurStep = ssPostInstall then begin
-    if ActiveLanguage = 'zh' then Lang := 'zh-Hans' else Lang := 'en';
+    if ActiveLanguage = 'zh' then Lang := 'zh-Hans'
+    else if ActiveLanguage = 'zht' then Lang := 'zh-Hant'
+    else Lang := 'en';
     if not SaveStringToFile(ExpandConstant('{app}\DeskMemory.setup'), Lang, False) then
       RaiseException('Could not save DeskMemory.setup');
   end;

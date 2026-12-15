@@ -32,6 +32,14 @@ jobs:
       - name: Build
         shell: pwsh
         run: .\packaging\build.ps1
+      - name: Installer
+        shell: pwsh
+        run: |
+          # Inno Setup on the runner (12-14): the per-user DeskMemory-Setup.exe
+          $have = (Get-Command ISCC.exe -ErrorAction SilentlyContinue) -or
+            (Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue)
+          if (!$have) { choco install innosetup -y --no-progress }
+          .\packaging\build_installer.ps1 -NoBuild
       - name: Zip and MSIX
         shell: pwsh
         run: |
@@ -39,7 +47,7 @@ jobs:
           Compress-Archive dist\DeskMemory "dist\DeskMemory-$v-windows-x64.zip"
           .\packaging\msix\make_msix.ps1
           # fingerprints of what we publish: the app's one-click update checks the zip against this
-          Get-ChildItem dist\*.zip, dist\*.msix | ForEach-Object {
+          Get-ChildItem dist\*.zip, dist\*.msix, dist\*Setup.exe | ForEach-Object {
             "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } |
             Set-Content -Encoding ascii dist\SHA256SUMS.txt
       - name: GitHub Release
@@ -48,6 +56,7 @@ jobs:
           files: |
             dist/*.zip
             dist/*.msix
+            dist/*Setup.exe
             dist/SHA256SUMS.txt
           generate_release_notes: true
           # 12-14: a tag like v0.3.0-beta.1 is a test version: only apps on the beta channel get it

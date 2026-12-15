@@ -1,18 +1,26 @@
-# Run on Windows x64 with Inno Setup 6.5+ (include the Simplified Chinese language).
+# Run on Windows x64 with Inno Setup 6.5+ (or 7). The Chinese wizard texts ship in packaging\lang.
+#   .\packaging\build_installer.ps1            build the app, then the installer
+#   .\packaging\build_installer.ps1 -NoBuild   the app is already in dist\DeskMemory (the release workflow)
+param([switch]$NoBuild)
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot -Parent)
 $compiler = @((Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source,
   "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-  "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") |
+  "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+  "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
+  "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe",
+  "$env:ProgramFiles\Inno Setup 7\ISCC.exe") |
   Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
 if (!$compiler) { throw "Install Inno Setup 6.5+ first." }
-if (!(Test-Path (Join-Path (Split-Path $compiler) 'Languages\ChineseSimplified.isl'))) {
-  throw "The Simplified Chinese language for Inno Setup is required."
-}
 $version = python -c 'from deskmemory import __version__; print(__version__)'
-if ($LASTEXITCODE -ne 0 -or $version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid version" }
-& "$PSScriptRoot\build.ps1"
+# 12-14: test versions too, e.g. 0.3.0-beta.1
+if ($LASTEXITCODE -ne 0 -or $version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$') { throw "Invalid version" }
+if (!$NoBuild) { & "$PSScriptRoot\build.ps1" }
 if (!(Test-Path 'dist\DeskMemory\DeskMemory.exe')) { throw "Missing app payload" }
 & $compiler "/DAppVersion=$version" "$PSScriptRoot\installer.iss"
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
-Get-FileHash "dist\DeskMemory-$version-windows-x64-Setup.exe" -Algorithm SHA256
+$setup = "dist\DeskMemory-$version-windows-x64-Setup.exe"
+# 12-14: the same file under a fixed name, so the website can always link to
+# .../releases/latest/download/DeskMemory-Setup.exe
+Copy-Item $setup "dist\DeskMemory-Setup.exe" -Force
+Get-FileHash $setup -Algorithm SHA256

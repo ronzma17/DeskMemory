@@ -1,6 +1,7 @@
 {
-  "_help": "Fill these from Partner Center > your app > Product identity (after reserving the name). Empty = a local test package.",
-  "Name": "",
-  "Publisher": "",
-  "PublisherDisplayName": ""
+  "_help": "From Partner Center > DeskMemory App > Product identity (12-14). Not secrets: every Store package carries them. DisplayName must be a name reserved there (\"DeskMemory\" was taken).",
+  "Name": "DeskMemory.DeskMemoryApp",
+  "Publisher": "CN=04F735E6-B53B-4141-B4A9-065E1B2DFE8D",
+  "PublisherDisplayName": "DeskMemory",
+  "DisplayName": "DeskMemory App"
 }

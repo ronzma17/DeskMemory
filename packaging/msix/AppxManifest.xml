@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   The MSIX package description (12-08). make_msix.ps1 fills the {{...}} parts:
-    {{NAME}} {{PUBLISHER}} {{PUBLISHER_DISPLAY}}  from identity.json (Partner Center gives you these)
+    {{NAME}} {{PUBLISHER}} {{PUBLISHER_DISPLAY}} {{DISPLAY}}  from identity.json (Partner Center gives you these)
     {{VERSION}}                                   from deskmemory/__init__.py, as x.y.z.0
   The Store re-signs the package after review, so we never need our own certificate for it.
 -->
@@ -16,7 +16,9 @@
   <Identity Name="{{NAME}}" Publisher="{{PUBLISHER}}" Version="{{VERSION}}" ProcessorArchitecture="x64" />
 
   <Properties>
-    <DisplayName>DeskMemory</DisplayName>
+    <!-- 12-14: the Store checks this is a name reserved in Partner Center ("DeskMemory App");
+         the Start menu and the window still say DeskMemory (VisualElements below) -->
+    <DisplayName>{{DISPLAY}}</DisplayName>
     <PublisherDisplayName>{{PUBLISHER_DISPLAY}}</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
     <!-- 12-09: your memory lives in the REAL %LOCALAPPDATA%\DeskMemory, not in the package's

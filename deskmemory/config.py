@@ -105,4 +105,4 @@ def installer_language() -> str | None:
         lang = (folder.parent / "DeskMemory.setup").read_text(encoding="ascii").strip()
     except (OSError, UnicodeError):
         return None
-    return lang if lang in ("en", "zh-Hans") else None
+    return lang if lang in ("en", "zh-Hans", "zh-Hant") else None
