@@ -219,7 +219,7 @@ def test_mac_mini_removes_titlebar_then_restores_original_window(monkeypatch):
     monkeypatch.setitem(
         sys.modules,
         "AppKit",
-        NS(NSWindowStyleMaskBorderless=0, NSFloatingWindowLevel=3),
+        NS(NSWindowStyleMaskBorderless=0, NSFloatingWindowLevel=3, NSColor=NS(clearColor=lambda: 'clear')),
     )
 
     def rect(x, y, w, h):
@@ -234,7 +234,15 @@ def test_mac_mini_removes_titlebar_then_restores_original_window(monkeypatch):
         transparent=True,
         visibility=1,
     )
+    state.update(radius=0, clip=False, layered=False, opaque=True, shadow=False, bg="paper")
+    layer = NS(cornerRadius=lambda: state["radius"], masksToBounds=lambda: state["clip"],
+               setCornerRadius_=lambda r: state.update(radius=r), setMasksToBounds_=lambda c: state.update(clip=c))
+    view = NS(layer=lambda: layer, wantsLayer=lambda: state["layered"],
+              setWantsLayer_=lambda v: state.update(layered=v))
     ns = NS(
+        isOpaque=lambda: state["opaque"], hasShadow=lambda: state["shadow"], backgroundColor=lambda: state["bg"],
+        setOpaque_=lambda v: state.update(opaque=v), setHasShadow_=lambda v: state.update(shadow=v),
+        setBackgroundColor_=lambda v: state.update(bg=v), invalidateShadow=lambda: None,
         frame=lambda: state["frame"],
         minSize=lambda: state["minimum"],
         level=lambda: state["level"],
@@ -250,7 +258,7 @@ def test_mac_mini_removes_titlebar_then_restores_original_window(monkeypatch):
             frame=f if f is initial else rect(*f[0], *f[1])
         ),
         screen=lambda: NS(visibleFrame=lambda: rect(0, 0, 1440, 900)),
-        contentView=lambda: "WK",
+        contentView=lambda: view,
         makeKeyAndOrderFront_=lambda _: None,
         makeFirstResponder_=lambda v: state.update(focus=v),
     )
@@ -259,12 +267,21 @@ def test_mac_mini_removes_titlebar_then_restores_original_window(monkeypatch):
     assert (
         state["mask"] == 0
         and state["frame"].size.height == 66
-        and state["focus"] == "WK"
+        and state["focus"] is view
     )
+    assert state["clip"] and state["radius"] == 20 and state["shadow"]
+    assert not state["opaque"] and state["bg"] == "clear"
+    monkeypatch.setattr(native, "_on_main", lambda f: f())
+    monkeypatch.setattr(native, "_colour", lambda v: v)
+    native.set_title_colour(None, "#121212", mini)
+    assert state["bg"] == "clear"
     top = state["frame"].origin.y + 66
     mini.apply(ns, 275)
     assert state["frame"].origin.y + 275 == top and state["mask"] == 0
+    assert state["radius"] == 20 and state["clip"]
     mini.apply(ns, 0)
+    assert state["opaque"] and state["bg"] == "#121212"
+    assert not state["layered"] and not state["clip"] and not state["shadow"] and not state["radius"]
     assert (
         state["frame"] is initial
         and state["mask"] == 15
@@ -385,3 +402,15 @@ def test_mac_snip_without_tk(monkeypatch, native_ready, capsys):
     assert mac_snip.run(None, "en") == (0 if native_ready else 78)
     assert events == (["run", "wait"] if native_ready else [])
     assert not capsys.readouterr().err
+
+
+def test_system_capture_cancel_does_not_report_old_clipboard(monkeypatch):
+    board = NS(changeCount=lambda: 4, availableTypeFromArray_=lambda types: "public.png")
+    monkeypatch.setitem(sys.modules, "AppKit", NS(NSPasteboard=NS(generalPasteboard=lambda: board)))
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(native, "screen_access", lambda: True)
+    monkeypatch.setattr(mac_snip.subprocess, "call", lambda args, **kw: 78 if kw else 0)
+    assert mac_snip.launch() == "cancelled"
+    changes = iter([4, 5])
+    board.changeCount = lambda: next(changes)
+    assert mac_snip.launch() == "clipboard"

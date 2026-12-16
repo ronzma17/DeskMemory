@@ -151,13 +151,12 @@ def test_snip_toolbar_icons_at_fractional_scaling():
             assert im.getchannel('A').getextrema() == (0,255)
 
 
-def test_snip_flight_on_left_and_upper_monitors():
+def test_snip_notice_on_left_and_upper_monitors():
     from deskmemory import snip
     for l,t in [(-1920,0),(0,-1080),(0,0)]:
         wa = (l,t,l+1920,t+1040)
-        for i in range(61):
-            x,y,w,h = snip.flight(i/60,(l+5,t+4),(l+1872,t+1004),(300,190),wa)
-            assert l<=x and t<=y and x+w<=wa[2] and y+h<=wa[3]
+        assert snip.note_position(wa, 180, 40, 18) == (l+1722,t+982)
+    assert snip.note_position((0,0,150,50), 180, 40, 18) == (0,0)
 
 
 def test_snip_fullscreen_popup_with_other_screen_below(monkeypatch):
@@ -209,3 +208,24 @@ def test_single_click_window_shows_toolbar_before_copy():
     overlay.on_press(e)
     overlay.on_release(SimpleNamespace(x=161,y=104))
     assert calls[-1] == "toolbar"
+
+
+def test_static_notice_only_after_successful_capture(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from deskmemory import snip
+    notices = []
+    monkeypatch.setattr(sd, "save_prefs", lambda *args: None)
+    monkeypatch.setattr(snip.Path, "home", lambda: tmp_path)
+    for copied, save in [(False, False), (True, False), (False, True)]:
+        o = snip.Overlay.__new__(snip.Overlay)
+        o.cfg = SimpleNamespace(data_dir=tmp_path)
+        o.sel, o.left, o.top = (0,0,20,20), -100, 0
+        o.entry = o.original = o.lib = None
+        o.work = snip.Image.new("RGB", (20,20))
+        o.closed, o.w, o.prefs = False, snip.words("zh-Hans"), {"tool":"pen"}
+        o.close = lambda: setattr(o, "closed", True)
+        o.feedback = lambda sel, text: notices.append((sel, text))
+        monkeypatch.setattr(snip, "to_clipboard", lambda img: copied)
+        o.finish(to_file=save)
+        o.finish()
+    assert notices == [((-100,0,-80,20), "截图成功"), ((-100,0,-80,20), "截图已保存到「下载」")]

@@ -14,6 +14,8 @@ How to release a new version:
 from __future__ import annotations
 
 import json
+import sys
+import platform
 import re
 import time
 import urllib.request
@@ -193,23 +195,47 @@ def newest_release(releases: list) -> dict | None:
     return max(ok, key=lambda r: _ver(str(r["tag_name"])), default=None)
 
 
+def release_asset(rel: dict) -> dict:
+    """Use the matching official release only. Never use a local preview or another OS."""
+    tag = str(rel.get("tag_name") or "")
+    version = tag.lstrip("vV")
+    mac = sys.platform == "darwin"
+    suffixes = [f"macos-{platform.machine()}.dmg", "macos-universal.dmg"] if mac else ["windows-x64.zip"]
+    assets = {a["name"]: a for a in rel.get("assets") or [] if a.get("name")}
+    for suffix in suffixes:
+        name = f"DeskMemory-{version}-{suffix}"
+        if name not in assets:
+            continue
+        base = f"{REPO_URL}/releases/download/{tag}/"
+        sums = name + ".sha256" if mac and name + ".sha256" in assets else "SHA256SUMS.txt"
+        if assets[name].get("browser_download_url") != base + name:
+            continue
+        result = {"dmg_url" if mac else "zip_url": base + name, "zip_size": assets[name].get("size") or 0}
+        if assets.get(sums, {}).get("browser_download_url") == base + sums:
+            result["sums_url"] = base + sums
+        return result
+    return {}
+
+
 def fetch_latest(timeout: float = 6.0, beta: bool = False) -> dict:
     """Ask GitHub for the newest Release. Only the version number and its notes come back;
     nothing about you is sent (a plain anonymous GET). beta: test versions count too."""
-    if beta:
-        rel = newest_release(_get(f"https://api.github.com/repos/{REPO}/releases?per_page=20", timeout)) or {}
+    if beta or sys.platform == "darwin":
+        releases = _get(f"https://api.github.com/repos/{REPO}/releases?per_page=30", timeout)
+        if not beta:
+            releases = [r for r in releases if not r.get("prerelease")]
+        # Mac and Windows builds can ship independently.
+        releases = [r for r in releases if release_asset(r)]
+        rel = newest_release(releases) or {}
     else:
         rel = _get(f"https://api.github.com/repos/{REPO}/releases/latest", timeout)
+        if not release_asset(rel):
+            releases = _get(f"https://api.github.com/repos/{REPO}/releases?per_page=30", timeout)
+            rel = newest_release([r for r in releases if not r.get("prerelease") and release_asset(r)]) or {}
     tag = str(rel.get("tag_name") or "")
     out = {"latest": tag.lstrip("vV"), "url": rel.get("html_url") or f"{REPO_URL}/releases",
            "notes": str(rel.get("body") or "")[:4000], "date": str(rel.get("published_at") or "")[:10]}
-    # 12-08: what one-click update downloads (made by .github/workflows/release.yml)
-    for a in rel.get("assets") or []:
-        name = str(a.get("name") or "")
-        if name.endswith("-windows-x64.zip"):
-            out.update(zip_url=a.get("browser_download_url"), zip_size=a.get("size") or 0)
-        elif name == "SHA256SUMS.txt":
-            out["sums_url"] = a.get("browser_download_url")
+    out.update(release_asset(rel))
     return out
 
 
@@ -223,11 +249,12 @@ def check(store, force: bool = False, fetch=fetch_latest, beta: bool = False) ->
         cached = json.loads(old) if old else None
     except ValueError:
         cached = None
-    if cached and not force and now - cached.get("at", 0) < CHECK_EVERY and bool(cached.get("beta")) == beta:
+    channel = sys.platform + "-" + platform.machine()
+    if cached and cached.get("platform") == channel and not force and now - cached.get("at", 0) < CHECK_EVERY and bool(cached.get("beta")) == beta:
         res = cached
     else:
         try:
-            res = {**(fetch(beta=True) if beta else fetch()), "at": now, "beta": beta}
+            res = {**(fetch(beta=True) if beta else fetch()), "at": now, "beta": beta, "platform": channel}
         except Exception as e:     # offline, GitHub down, repo still private (404)...
             res = {"error": str(e)[:200], "at": now}
         with store.lock:

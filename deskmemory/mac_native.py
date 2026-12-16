@@ -333,11 +333,14 @@ def style_window(window, hex_bg: str) -> None:
     _on_main(go)
 
 
-def set_title_colour(window, hex_bg: str) -> None:
+def set_title_colour(window, hex_bg: str, mini=None) -> None:
     """The page switched light / dark: the title bar follows."""
     def go():
         try:
-            ns_window(window).setBackgroundColor_(_colour(hex_bg))
+            if isinstance(mini, MacMini) and mini.saved is not None:
+                mini.background = _colour(hex_bg)
+            else:
+                ns_window(window).setBackgroundColor_(_colour(hex_bg))
         except Exception:
             pass
     _on_main(go)
@@ -393,6 +396,15 @@ class MacMini:
         if not height:
             if self.saved is not None:
                 frame, minimum, level, mask, transparent, visibility = self.saved
+                view = ns.contentView()
+                layer = view.layer()
+                layer.setCornerRadius_(self.radius)
+                layer.setMasksToBounds_(self.clipped)
+                if not self.layered:
+                    view.setWantsLayer_(False)
+                ns.setBackgroundColor_(self.background)
+                ns.setOpaque_(self.opaque)
+                ns.setHasShadow_(self.shadow)
                 ns.setStyleMask_(mask)
                 ns.setTitlebarAppearsTransparent_(transparent)
                 ns.setTitleVisibility_(visibility)
@@ -407,7 +419,20 @@ class MacMini:
             # macOS versions. WindowHost can become key even when borderless.
             self.saved = (ns.frame(), ns.minSize(), ns.level(), ns.styleMask(),
                           ns.titlebarAppearsTransparent(), ns.titleVisibility())
+            self.background, self.opaque, self.shadow = ns.backgroundColor(), ns.isOpaque(), ns.hasShadow()
             ns.setStyleMask_(AppKit.NSWindowStyleMaskBorderless)
+            # Clip the whole web view, including the margin outside the search card.
+            view = ns.contentView()
+            self.layered = view.wantsLayer()
+            if not self.layered:
+                view.setWantsLayer_(True)
+            layer = view.layer()
+            self.radius, self.clipped = layer.cornerRadius(), layer.masksToBounds()
+            ns.setOpaque_(False)
+            ns.setBackgroundColor_(AppKit.NSColor.clearColor())
+            layer.setCornerRadius_(20.0)
+            layer.setMasksToBounds_(True)
+            ns.setHasShadow_(True)
             ns.setMinSize_((1, 1))
             ns.setLevel_(AppKit.NSFloatingWindowLevel)
         screen = ns.screen() or AppKit.NSScreen.mainScreen()
@@ -416,6 +441,7 @@ class MacMini:
                                   (ns.frame().size.width, ns.frame().size.height))
         x, y, w, h = mini_bounds((v.origin.x, v.origin.y, v.size.width, v.size.height), height, cur)
         ns.setFrame_display_animate_(((x, y), (w, h)), True, False)
+        ns.invalidateShadow()
         if first:
             ns.makeKeyAndOrderFront_(None)
             ns.makeFirstResponder_(ns.contentView())

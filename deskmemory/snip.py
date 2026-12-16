@@ -29,11 +29,11 @@ from .snipdraw import DESK, INK, LINE, MUTED, PAPER
 
 TEXT = {
     "en": {"hint": "Drag to select an area · Click a window to edit · Click again to copy · Esc to cancel",
-           "copied": "Copied to clipboard", "saved": "Saved to Downloads and copied", "done": "Done"},
+           "copied": "Screenshot taken", "saved": "Screenshot saved to Downloads", "done": "Done"},
     "zh-Hans": {"hint": "拖动选择区域 · 单击选窗口，再点一次复制 · Esc 取消",
-                "copied": "已复制到剪贴板", "saved": "已保存到「下载」，也已复制", "done": "完成"},
+                "copied": "截图成功", "saved": "截图已保存到「下载」", "done": "完成"},
     "zh-Hant": {"hint": "拖曳選取區域 · 點選視窗，再點一次複製 · Esc 取消",
-                "copied": "已複製到剪貼簿", "saved": "已儲存到「下載」，也已複製", "done": "完成"},
+                "copied": "截圖成功", "saved": "截圖已儲存至「下載」", "done": "完成"},
 }
 UI_FONT = "Helvetica Neue" if sys.platform=="darwin" else "Segoe UI"
 TEXT_FONT = "PingFang SC" if sys.platform=="darwin" else "Microsoft YaHei UI"
@@ -952,10 +952,11 @@ class Overlay:
                 pass
             self.lib.add(img, title or getattr(self, "hover_title", "") or "")
         if copied or saved:
-            self.feedback(img, sel, self.w["saved" if saved else "copied"])
+            self.feedback(sel, self.w["saved" if saved else "copied"])
 
-    def feedback(self, img, sel, message):
-        fly(self.root, img, sel, message, self.s)
+    def feedback(self, sel, message):
+        center = ((sel[0]+sel[2])//2, (sel[1]+sel[3])//2)
+        note(self.root, message, self.s, work_area(center))
 
     def close(self) -> None:
         if self.closed:
@@ -968,95 +969,36 @@ class Overlay:
         self.on_close()
 
 
-def flight(t, start, end, size, wa):
-    """Position and scale depend on elapsed time, independent of the UI callback rate."""
-    t = min(1., max(0., t))
-    e = t*t*(3-2*t)
-    w, h = (max(1, round(n*(1-.88*e))) for n in size)
-    x = start[0] + (end[0]-start[0])*e
-    y = start[1] + (end[1]-start[1])*e - 4*e*(1-e)*min(64, abs(end[0]-start[0])*.12)
-    return (max(wa[0], min(round(x-w/2), wa[2]-w)),
-            max(wa[1], min(round(y-h/2), wa[3]-h)), w, h)
-
-
-def fly(root, img: Image.Image, sel, message: str, s: float) -> None:
-    import tkinter as tk
-    from PIL import ImageTk
-    start = ((sel[0]+sel[2])//2, (sel[1]+sel[3])//2)
-    from . import brainicon
-    wa = work_area(start)
-    if not brainicon.animations_on():
-        note(root, message, s, wa)
-        return
-    end = (wa[2]-round(48*s), wa[3]-round(36*s))
-    factor = min(1., 300*s/img.width, 190*s/img.height, (wa[2]-wa[0]-8)/img.width,
-                 (wa[3]-wa[1]-8)/img.height)
-    size = tuple(max(1, round(v*factor)) for v in img.size)
-    thumb = img.resize(size, Image.Resampling.BILINEAR, reducing_gap=1.5)
-    win = tk.Toplevel(root)
-    win.withdraw()
-    win.overrideredirect(True)
-    win.attributes("-topmost", True)
-    win.title("DeskMemory")
-    b = max(1, round(1.5*s))
-    lab = tk.Label(win, bd=0, highlightthickness=0, bg=INK, padx=0, pady=0)
-    lab.pack(padx=b, pady=b)
-    win.configure(bg=INK)
-    no_activate(win)
-    started = time.perf_counter()
-
-    def step():
-        t = (time.perf_counter()-started)/.34
-        if t >= 1:
-            win.destroy()
-            note(root, message, s, wa)
-            return
-        x, y, w, h = flight(t, start, end, size, wa)
-        im = thumb.resize((w,h), Image.Resampling.BILINEAR)
-        ph = ImageTk.PhotoImage(im, master=root)
-        lab.configure(image=ph)
-        lab.image = ph
-        win.geometry(f"{w+2*b}x{h+2*b}+{x-b}+{y-b}")
-        if not win.winfo_viewable():
-            win.deiconify()
-        elapsed = time.perf_counter()-started
-        root.after(max(1, round(1000*((int(elapsed*60)+1)/60-elapsed))), step)
-
-    step()
+def note_position(wa, width, height, margin):
+    left, top, right, bottom = wa
+    return max(left, right-width-margin), max(top, bottom-height-margin)
 
 
 def note(root, message: str, s: float, wa) -> None:
-    """"Copied to clipboard", with the brain blinking once: remembered."""
+    """Static, non-activating desktop confirmation. Never display the captured image."""
     import tkinter as tk
     from tkinter import font as tkfont
-    from PIL import ImageTk
-    from . import brainicon
-    f = tkfont.Font(root=root, family=UI_FONT, size=-round(13 * s), weight="bold")
-    size = round(28 * s)
-    open_eyes = ImageTk.PhotoImage(brainicon.icon("recording", size), master=root)
-    shut = ImageTk.PhotoImage(brainicon.render(brainicon.pixels(eyes_shut=True), size), master=root)
-    w = f.measure(message) + size + round(44 * s)
-    h = round(46 * s)
-    d = max(2, round(3 * s))
+    f = tkfont.Font(root=root, family=UI_FONT, size=-round(13*s), weight="bold")
+    w, h = f.measure(message)+round(54*s), round(40*s)
+    d = max(2, round(3*s))
     win = tk.Toplevel(root)
+    root.snip_note = win
     win.overrideredirect(True)
     win.attributes("-topmost", True)
-    try:
+    bg = PAPER
+    if sys.platform == "win32":
         win.attributes("-transparentcolor", "#FF00FF")
-    except Exception:
-        pass
-    c = tk.Canvas(win, width=w + d, height=h + d, highlightthickness=0, bd=0, bg=PAPER if sys.platform=="darwin" else "#FF00FF")
+        bg = "#FF00FF"
+    c = tk.Canvas(win, width=w+d, height=h+d, highlightthickness=0, bd=0, bg=bg)
     c.pack()
-    card(c, 0, 0, w - 1, h - 1, s, tags="n")
-    pic = c.create_image(round(14 * s), h / 2, image=open_eyes, anchor="w")
-    c.create_text(round(20 * s) + size, h / 2, text=message, fill=INK, font=f, anchor="w")
-    win.geometry(f"{w + d}x{h + d}+{wa[2] - w - round(18 * s)}+{wa[3] - h - round(18 * s)}")
+    card(c, 0, 0, w-1, h-1, s, tags="n")
+    c.create_line(13*s,20*s,18*s,25*s,27*s,15*s, fill="#168356",
+                  width=max(2,round(2.5*s)), capstyle="round", joinstyle="round")
+    c.create_text(round(36*s), h/2, text=message, fill=INK, font=f, anchor="w")
+    x, y = note_position(wa, w+d, h+d, round(18*s))
+    win.geometry(f"{w+d}x{h+d}+{x}+{y}")
     no_activate(win)
-    win.images = (open_eyes, shut)
-    if brainicon.animations_on():
-        win.after(260, lambda: c.itemconfigure(pic, image=shut))
-        win.after(420, lambda: c.itemconfigure(pic, image=open_eyes))
-    root.after(1700, win.destroy)
+    win.after(1600, win.destroy)
 
 
 # ---- the service the tray runs -----------------------------------------------------------------
@@ -1098,6 +1040,10 @@ class SnipService:
             try:
                 from .mac_snip import launch
                 result = launch()
+                if result == "clipboard":
+                    from .mac_snip import fallback_notice
+                    if fallback_notice(words(self.lang())["copied"]):
+                        result = ""
             except Exception as exc:
                 print("[snip] launch failed:", type(exc).__name__)
             finally:
@@ -1131,6 +1077,9 @@ class SnipService:
     def open(self) -> None:
         self.busy = True
         try:
+            previous = getattr(self.root, "snip_note", None)
+            if previous and previous.winfo_exists():
+                previous.destroy()
             Overlay(self.root, self.cfg, self.lang(), self.library, self._closed)
         except Exception as e:                   # noqa: BLE001 (never take the tray down)
             print(f"[snip] {e}")

@@ -246,27 +246,6 @@ class Editor(snip.Overlay):
             self.win.orderOut_(None)
             self.app.stop_(None)
 
-    def feedback(self, img, sel, message):
-        from Foundation import NSDate, NSRunLoop
-        import time
-        from .mac_snip import work_area
-        start = ((sel[0]+sel[2])/2, (sel[1]+sel[3])/2)
-        wa = work_area(start)
-        end = (wa[2]-64, wa[3]-44)
-        preview = img.copy()
-        preview.thumbnail((360, 240))
-        height = ak.NSScreen.screens()[0].frame().size.height
-        view = ak.NSImageView.alloc().initWithFrame_(((0, 0), preview.size))
-        view.setImage_(image(preview))
-        self.win.setContentView_(view)
-        self.win.setIgnoresMouseEvents_(True)
-        self.win.setOpaque_(False)
-        self.win.setBackgroundColor_(ak.NSColor.clearColor())
-        begin = time.monotonic()
-        while (t := (time.monotonic()-begin)/0.45) < 1:
-            x, y, w, h = snip.flight(t, start, end, preview.size, wa)
-            self.win.setFrame_display_(((x, height-y-h), (w, h)), True)
-            self.win.setAlphaValue_(min(1, (1-t)*4))
-            self.win.orderFrontRegardless()
-            NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(1/60))
-        self.win.orderOut_(None)
+    def feedback(self, sel, message):
+        # Show after the editor event loop returns, without reactivating its window.
+        self.confirmation = (message, ((sel[0]+sel[2])/2, (sel[1]+sel[3])/2))

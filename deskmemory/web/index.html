@@ -2480,6 +2480,7 @@
   body.miniMode:not(.framed) #miniPane { max-width: 680px; margin: 0 auto; }
   #miniPanel { min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 1.5px solid var(--edge);
     border-radius: 12px; box-shadow: 2px 2px 0 var(--hard); overflow: hidden; }
+  body.miniMode.macMini #miniPanel { border-radius: 15px; }
   #miniBar, #miniFoot, .miniRow { display: flex; align-items: center; gap: 10px; }
   #miniBar { flex: none; height: 52px; padding: 0 11px 0 5px; gap: 8px; container-type: inline-size; }
   #miniBar, #miniFoot { cursor: grab; user-select: none; }
@@ -2896,6 +2897,15 @@ body.setmode #gearBtn,.btn.dmOn,#favQ:not(:placeholder-shown){border-color:#9675
 #browseOptions .gchip { font-size:13px; height:30px; padding:0 11px; border-radius:8px }
 @media(max-width:820px) { .browseTools { flex-basis:100%; max-width:none } }
 
+.releaseCard,#updToast.releaseCard { display:grid; gap:9px; background:var(--panel); color:var(--ink);
+  padding:14px; border:1.5px solid var(--edge); border-radius:12px; cursor:default; box-sizing:border-box }
+#updToast.releaseCard { width:min(340px,calc(100vw - 40px)); box-shadow:3px 4px 0 var(--edge) }
+.releaseCard>div:first-child { display:flex; align-items:center; gap:9px }
+.releaseCard .row { justify-content:flex-end; gap:8px }
+#updToast.releaseCard .btn { width:auto; height:auto; padding:6px 12px; opacity:1; border:1.5px solid var(--edge);
+  background:var(--panel); color:var(--ink); border-radius:8px; font-size:13px }
+#updToast.releaseCard .btn.dark { color:var(--panel); background:var(--ink) }
+#readyInBell { margin:8px 10px; background:color-mix(in srgb,var(--accent) 7%,var(--panel)) }
 </style>
 <link rel="stylesheet" href="../../site/plans.css">
 <script src="../../site/plans.js"></script>
@@ -4387,7 +4397,7 @@ $("nDay").onclick = () => { setPage("day"); tlShowing = tlView; showDay(currentD
 $("nChats").onclick = () => { setPage("chats"); showChats(chatId && thread.length ? chatId : null).catch(showErr); };
 $("nGallery").onclick = () => { setPage("gallery"); showGallery(gal.day).catch(showErr); };
 $("nFiles").onclick = () => { setPage("files"); showFiles(filesData && filesData.day).catch(showErr); };
-$("nTodos").onclick = () => { setPage("todos"); showTodos().catch(showErr); };
+$("nTodos").onclick = () => { restoreTodoLayout(); setPage("todos"); showTodos().catch(showErr); };
 $("nFavs").onclick = () => { setPage("favs"); showFavs().catch(showErr); };
 
 // ---- search ---------------------------------------------------------------------------------
@@ -6460,6 +6470,16 @@ const doneOf = (pred) => [...loopData.done, ...loopData.archived].filter(pred).s
 // what the main column shows: title, color, groups of to-dos, what a new one gets
 let tdMonth = "", tdDay = "", tdPrevious = "all", tdPreviousQuery = "";
 const tdUnscheduled = () => localPrice("Unscheduled","未安排","未安排");
+// Opening a task from Today is temporary. Only the view switch changes this preference.
+function restoreTodoLayout() {
+  if (pref("todoLayout","list")!=="calendar") return;
+  if (todoView!=="calendar") {
+    tdPrevious=todoView; tdPreviousQuery=todoQ;
+    todoView="calendar"; todoQ=""; todoSel=todoEdit=todoFocus=null;
+  }
+  tdDay="";
+  if (!tdMonth) tdMonth=todayIso().slice(0,7)+"-01";
+}
 const tdMonthLabel = () => localPrice("Month","月历","月曆");
 function tdModeSwitch(cal) {
   return `<div class="tdModes">
@@ -6534,10 +6554,12 @@ function wireTdCalendar() {
     $("main").scrollTop=0;
   }
   $("tdListMode").onclick=()=>{
+    setPref("todoLayout","list");
     if (todoView!=="calendar") return;
     todoView=tdPrevious; todoQ=tdPreviousQuery; todoSel=todoEdit=null; renderTodos();
   };
   $("tdMonthMode").onclick=()=>{
+    setPref("todoLayout","calendar");
     if (todoView==="calendar") return open();
     tdPrevious=todoView; tdPreviousQuery=todoQ; open("",todayIso());
   };
@@ -9933,7 +9955,7 @@ function updStatus(box, u) {
   if (u.newer) {
     box.innerHTML = `<div style="font-weight:700">${t("updNew", esc(u.latest))}${u.date ? ` <span class="meta" style="font-weight:400">· ${esc(u.date)}</span>` : ""}</div>
       ${u.notes ? `<div class="small meta" style="margin-top:8px">${t("updRel")}</div><div class="relnotes">${esc(u.notes)}</div>` : ""}
-      ${u.self_update ? `<div class="row" style="margin-top:12px;align-items:center;gap:12px;flex-wrap:wrap"><button class="btn dark" id="updOne">${t("updOne")}</button>
+      ${u.self_update ? `<div class="row" style="margin-top:12px;align-items:center;gap:12px;flex-wrap:wrap"><button class="btn dark" id="updOne">${downloadLabel()}</button>
           <a class="sbtn" href="${SITE}/changelog.html#v${esc(u.latest)}" target="_blank" rel="noopener">${t("updOnSite")}</a>
           <a class="sbtn" href="${esc(u.url)}" target="_blank" rel="noopener noreferrer">${t("updOnGh")}</a></div><div id="updProg"></div>`
         : `<div class="row" style="margin-top:10px;align-items:center;gap:12px;flex-wrap:wrap"><a class="btn dark" href="${SITE}/#download" target="_blank" rel="noopener">${t("updGetSite")}</a>
@@ -9944,7 +9966,7 @@ function updStatus(box, u) {
   else box.innerHTML = "";
 }
 async function showUpdates() {
-  const [log, auto, beta] = await Promise.all([getLog(), api("/api/flag?name=upd_auto").catch(() => ({ value: "" })),
+  const [log, download, auto, beta] = await Promise.all([getLog(), api("/api/flag?name=upd_download").catch(()=>({value:""})), api("/api/flag?name=upd_auto").catch(() => ({ value: "" })),
     api("/api/flag?name=upd_beta").catch(() => ({ value: "" }))]);
   const on = auto.value !== "0";
   const betaOn = beta.value === "1" || (beta.value === "" && /(b|beta|rc)\.?\d*$/i.test(log.version));
@@ -9960,6 +9982,8 @@ async function showUpdates() {
           <div id="updRes"></div>
           <label class="opt" style="margin-top:10px;border-top:1px solid var(--line);border-bottom:0;padding-top:12px"><input type="checkbox" id="updAuto" ${on ? "checked" : ""}>
             <span>${t("updAuto")}<div class="small meta" style="margin-top:2px">${t("updAutoNote")}</div></span></label>
+          ${log.can_download ? `<label class="opt"><input type="checkbox" id="updDownload" ${download.value!=="0"?"checked":""} ${on?"":"disabled"}>
+            <span>${localPrice("Download updates automatically","自动下载更新","自動下載更新")}<div class="small meta">${localPrice("Install when you restart or quit DeskMemory.","重启或退出 DeskMemory 时安装。","重新啟動或結束 DeskMemory 時安裝。")}</div></span></label>` : ""}
           <label class="opt" style="border-bottom:0"><input type="checkbox" id="updBeta" ${betaOn ? "checked" : ""}>
             <span>${t("updBeta")}<div class="small meta" style="margin-top:2px">${t("updBetaNote")}</div></span></label>`}</div>
         <div class="card"><h2>${t("updGh")}</h2><div class="meta">${t("updGhNote")}</div>
@@ -9969,16 +9993,21 @@ async function showUpdates() {
       </aside></div>`;
   if (log.store) return;                                     // Store install: nothing to check by hand
   updStatus($("updRes"), updInfo);
-  api("/api/update/progress").then(p => {                 // an update already running? show it
-    if (p && ["downloading", "checking", "ready", "installing"].includes(p.phase) && $("updOne")) watchUpdate();
-  }).catch(() => {});
+  watchUpdate();
   $("updGo").onclick = async () => {
     const b = $("updGo"); b.disabled = true; b.innerHTML = loading(t("updChecking"));
-    updInfo = await api("/api/update?force=1").catch(e => ({ error: e.message }));
-    b.disabled = false; b.textContent = t("updCheck");
-    updStatus($("updRes"), updInfo); markNew(!!updInfo.newer);
+    try { await checkReleases(true); }
+    finally { b.disabled = false; b.textContent = t("updCheck"); }
   };
-  $("updAuto").onchange = (e) => api("/api/flag", { name: "upd_auto", value: e.target.checked ? "1" : "0" }).catch(() => {});
+  for(const [id,name] of [["updAuto","upd_auto"],["updDownload","upd_download"]]) {
+    const input=$(id); if(!input) continue;
+    input.onchange=async()=>{
+      const r=await api("/api/flag",{name,value:input.checked?"1":"0"}).catch(()=>null);
+      if(!r || r.error){input.checked=!input.checked;toast(t("tryLater"),51);return;}
+      if($("updDownload")) $("updDownload").disabled=!$("updAuto").checked;
+      if(input.checked) checkReleases();
+    };
+  }
   $("updBeta").onchange = async (e) => {          // the other channel: ask GitHub again right away
     await api("/api/flag", { name: "upd_beta", value: e.target.checked ? "1" : "0" }).catch(() => {});
     $("updGo").click();
@@ -10000,15 +10029,7 @@ async function updatesOnBoot() {
     }
     if (updated) showWhatsNew(log);
   }
-  updInfo = await api("/api/update").catch(() => null);
-  if (updInfo && updInfo.newer) {
-    markNew(true);                                   // the red dot stays until you update (quiet)
-    const told = await api("/api/flag?name=upd_toast").catch(() => null);
-    if (told && !told.error && told.value !== updInfo.latest) {      // the corner notice: once per new version
-      updToast(updInfo.latest);
-      api("/api/flag", { name: "upd_toast", value: updInfo.latest }).catch(() => {});
-    }
-  }
+  if(!log?.store) await checkReleases();
 }
 let justWelcomed = false;
 function showWhatsNew(log) {
@@ -10021,45 +10042,118 @@ function showWhatsNew(log) {
   $("wnOk").onclick = () => $("modal").classList.remove("on");
   $("wnMore").onclick = () => { $("modal").classList.remove("on"); openSettings("upd"); };
 }
-// one click: download (progress bar) -> check -> install -> DeskMemory restarts by itself
-let updPoll = 0;
-async function runUpdate() {
-  const btn = $("updOne"); if (btn) { if (btn.disabled) return; btn.disabled = true; }
-  if (noNet()) { if (btn) btn.disabled = false; return; }
-  const r = await api("/api/update/start", {}).catch(() => null);
-  if (!r) { if (btn) btn.disabled = false; return toast(t("tryLater"),51); }
+// Downloads live in the tray. "Later" dismisses the prompt, never the pending release.
+let releaseState={}, releaseTimer=0, releaseSeq=0, releasePrompt="", releaseChecking=false;
+const restartLabel=()=>localPrice("Restart now","立即重启","立即重新啟動");
+const downloadLabel=()=>localPrice("Download update","下载更新","下載更新");
+const releaseLater=()=>localPrice("Later","稍后","稍後");
+const readyTitle=()=>localPrice("Update ready","新版本已准备好","新版本已準備好")+" · v"+esc(releaseState.version);
+const readyNote=()=>localPrice("Restart DeskMemory now or install when you quit.",
+  "重启 DeskMemory 即可更新，也可以等退出时自动安装。","重新啟動 DeskMemory 即可更新，也可以等結束時自動安裝。");
+function releaseCard(panel) {
+  const el=document.createElement("div");
+  el.className="releaseCard"; el.id=panel?"readyInBell":"updToast"; el.setAttribute("role","status");
+  el.innerHTML=`<div>${noticeIcon("update")}<strong>${readyTitle()}</strong></div>
+    <div class="meta">${releaseState.waiting?t("updWaitJob",t("jbK_"+releaseState.waiting)):readyNote()}</div>
+    <div class="row">${panel?"":`<button class="btn sm" data-later>${releaseLater()}</button>`}
+    <button class="btn sm dark" data-install ${releaseState.waiting?"disabled":""}>${restartLabel()}</button></div>`;
+  el.querySelector("[data-install]").onclick=restartUpdate;
+  if(!panel) el.querySelector("[data-later]").onclick=()=>el.remove();
+  return el;
+}
+function drawRelease() {
+  const panel=$("npanel"), ready=releaseState.phase==="ready";
+  if($("emptyNotices")) $("emptyNotices").hidden=ready || !!$("cloudIncoming");
+  markBell();
+  if(!ready || panel) $("updToast")?.classList.contains("releaseCard") && $("updToast").remove();
+  if(!ready) { $("readyInBell")?.remove(); return; }
+  if(panel) {
+    if($("readyInBell")?.dataset.wait===String(releaseState.waiting||"")) return;
+    $("readyInBell")?.remove();
+    const card=releaseCard(true); card.dataset.wait=releaseState.waiting||"";
+    panel.querySelector("h3").after(card);
+  } else if(!releaseState.waiting && releasePrompt!==releaseState.version && !bootBusy() &&
+            !guideBusy() && !$("cloudIncoming") && page!=="set:upd") {
+    releasePrompt=releaseState.version;
+    const card=releaseCard(false);document.body.append(card);
+    requestAnimationFrame(()=>card.classList.add("on"));
+    setTimeout(()=>card.remove(),20000);
+  }
+}
+async function restartUpdate(e) {
+  if(uploadsWouldStop()) return waitBox("upload");
+  const btn=e.currentTarget;
+  btn.disabled=true;
+  const r=await api("/api/update/install",{}).catch(()=>null);
+  if(!r || !["ready","installing"].includes(r.phase)) {
+    btn.disabled=false;toast(t("updFail"),51);watchUpdate();return;
+  }
+  $("updToast")?.remove(); closeNotices();
+  if(r.waiting) toast(t("updWaitJob", t("jbK_"+r.waiting)));
   watchUpdate();
 }
-// the tray does the work; this only draws it (also after the window was closed and reopened)
-function watchUpdate() {
-  const btn = $("updOne"); if (btn) { btn.disabled = true; btn.innerHTML = loading(t("updStarting")); }
-  clearInterval(updPoll);
-  const MB = (n) => (n / 1048576).toFixed(n > 10 * 1048576 ? 0 : 1);
-  const draw = async () => {
-    const p = await api("/api/update/progress").catch(() => null);
-    const box = $("updProg"); if (!p || !box) return;
-    const pct = p.total ? Math.min(100, Math.round(100 * p.done / p.total)) : 0;
-    if (p.phase === "downloading") {
-      box.innerHTML = `<div class="upbar"><i style="width:${pct}%"></i></div>
-        <div class="small">${t("updDl", esc(p.version), MB(p.done), p.total ? MB(p.total) : "?", pct)}</div>`;
-    } else if (p.phase === "checking") {
-      box.innerHTML = `<div class="upbar"><i style="width:100%"></i></div><div class="small">${loading(t("updCheck2"))}</div>`;
-    } else if (p.phase === "ready") {
-      clearInterval(updPoll);
-      box.innerHTML = `<div class="upbar done"><i style="width:100%"></i></div><div class="small">${p.waiting ? t("updWaitJob", t("jbK_" + p.waiting)) : t("updReady")}</div>`;
-      updPoll = setInterval(draw, 500);          // the tray installs by itself in a moment
-    } else if (p.phase === "installing") {
-      clearInterval(updPoll);
-      box.innerHTML = `<div class="upbar done"><i style="width:100%"></i></div>
-        <div class="small">${t(me && me.preview ? "updPrevDone" : "updInstalling")}</div>`;
-      if (btn) btn.remove();
-    } else if (p.phase === "error") {
-      clearInterval(updPoll);
-      box.innerHTML = `<div class="small err" style="margin-top:8px">${statusArt(p.error === "disk_full" ? 48 : 51,"inline")}${t(p.error === "disk_full" ? "updDisk" : "updFail")}</div>`;
-      if (btn) { btn.disabled = false; btn.textContent = t("updRetry"); }
+async function runUpdate() {
+  const btn=$("updOne");
+  if(btn?.disabled || noNet()) return;
+  if(btn) btn.disabled=true;
+  const r=await api("/api/update/start",{}).catch(()=>null);
+  if(!r || r.phase==="error") { if(btn) btn.disabled=false; toast(t("updFail"),51); }
+  watchUpdate();
+}
+function paintReleaseProgress(p) {
+  const btn=$("updOne"), box=$("updProg");
+  if(!btn || !box) return;
+  btn.disabled=true;
+  const MB=n=>(n/1048576).toFixed(n>10*1048576?0:1);
+  const pct=p.total?Math.min(100,Math.round(100*p.done/p.total)):0;
+  if(p.phase==="downloading" || p.phase==="checking") {
+    btn.textContent=t("updStarting");
+    box.innerHTML=`<div class="upbar"><i style="width:${p.phase==="checking"?100:pct}%"></i></div>
+      <div class="small">${p.phase==="checking"?loading(t("updCheck2")):t("updDl",esc(p.version),MB(p.done),p.total?MB(p.total):"?",pct)}</div>`;
+  } else if(p.phase==="ready") {
+    btn.disabled=!!p.waiting; btn.textContent=restartLabel(); btn.onclick=restartUpdate;
+    box.innerHTML=`<div class="small" style="margin-top:8px">${p.waiting?t("updWaitJob",t("jbK_"+p.waiting)):readyNote()}</div>`;
+  } else if(p.phase==="installing") {
+    btn.textContent=t(me?.preview?"updPrevDone":"updInstalling");
+  } else {
+    btn.disabled=false;btn.onclick=runUpdate;
+    btn.textContent=p.phase==="error"?t("updRetry"):downloadLabel();
+    box.innerHTML=p.phase==="error"?`<div class="small err">${statusArt(p.error==="disk_full"?48:51,"inline")}${t(p.error==="disk_full"?"updDisk":"updFail")}</div>`:"";
+  }
+}
+async function watchUpdate() {
+  clearTimeout(releaseTimer);
+  const seq=++releaseSeq;
+  const p=await api("/api/update/progress").catch(()=>null);
+  if(seq!==releaseSeq) return;
+  if(p?.phase) {
+    releaseState=p;
+    paintReleaseProgress(p);
+    drawRelease();
+    if(p.phase==="ready") markNew(true);
+  }
+  const active=["checking","downloading"].includes(releaseState.phase);
+  const pending=releaseState.phase==="ready" && (releaseState.waiting || releasePrompt!==releaseState.version);
+  if(releaseState.phase!=="installing")
+    releaseTimer=setTimeout(watchUpdate,active?($("updProg")?500:2500):pending?5000:60000);
+}
+async function checkReleases(force=false) {
+  if(releaseChecking) return;
+  releaseChecking=true;
+  try {
+    updInfo=await api("/api/update"+(force?"?force=1":"")).catch(()=>({error:true}));
+    if(!updInfo || updInfo.store) return;
+    if($("updRes")) updStatus($("updRes"),updInfo);
+    markNew(!!updInfo.newer);
+    await watchUpdate();
+    if(!force && updInfo.newer && ["idle","error"].includes(releaseState.phase)) {
+      const told=await api("/api/flag?name=upd_toast").catch(()=>null);
+      if(told && !told.error && told.value!==updInfo.latest) {
+        updToast(updInfo.latest);
+        api("/api/flag",{name:"upd_toast",value:updInfo.latest}).catch(()=>{});
+      }
     }
-  };
-  updPoll = setInterval(draw, 300); draw();
+  } finally {releaseChecking=false;}
 }
 function updToast(v) {
   if (sessionToast === v) return; sessionToast = v;
@@ -10069,7 +10163,7 @@ function updToast(v) {
   document.body.appendChild(el); requestAnimationFrame(() => el.classList.add("on"));
   const bye = () => { el.classList.remove("on"); setTimeout(() => el.remove(), 300); };
   el.querySelector("button").onclick = (e) => { e.stopPropagation(); nid.then(noticeRead); bye(); };
-  el.onclick = () => { nid.then(noticeRead); bye(); openSettings("upd"); setTimeout(() => { if ($("updOne")) runUpdate(); }, 400); };   // click = update now
+  el.onclick = () => { nid.then(noticeRead); bye(); openSettings("upd"); };
   setTimeout(bye, 12000);
 }
 let sessionToast = "";
@@ -10142,7 +10236,7 @@ const NT = {     // icon, title, text, the button to act on it again
     return [noticeIcon(k === "capture_every" ? "pcfit" : "network"), t("pfT_" + k), t("suit_" + (a[2] || "ram"), esc(a[3] || "")) + (/^zh/.test(LANG) ? "" : " ") + t("pfB_" + k, label),
       [t("pfGo"), () => k === "capture_every" ? goSetting("general", "ceCard") : goSetting("backup", "cloudCard")]]; },
   weekly: (a) => [noticeIcon("weekly"), t("wkRdyT"), esc(weekRange(a[0] || "")), [t("wkRdyGo"), () => openWeekReport(a[0])]],
-  update: (a) => [noticeIcon("update"), t("updNew", esc(a[0] || "")), t("ntUp"), [t("updOne"), () => { openSettings("upd"); setTimeout(() => { if ($("updOne")) runUpdate(); }, 400); }]],
+  update: (a) => [noticeIcon("update"), t("updNew", esc(a[0] || "")), t("ntUp"), [t("updT"), () => { openSettings("upd"); }]],
 };
 // 12-11: open Settings right at one card, scrolled into view and lit up for a moment
 async function goSetting(sec, cardId) {
@@ -10194,7 +10288,7 @@ function drawIncoming() {
   const show = s.phase && me?.signed_in && me.user === incomingOwner && !applyingVersion;
   $("cloudIncoming")?.remove();
   markBell();
-  if ($("emptyNotices")) $("emptyNotices").hidden = !!show;
+  if ($("emptyNotices")) $("emptyNotices").hidden = !!show || releaseState.phase==="ready";
   if (!show || !$("bellBtn")) return;
   const el = document.createElement("div");
   el.id = "cloudIncoming"; el.setAttribute("role", "status");
@@ -10233,7 +10327,7 @@ async function pollIncoming(dismiss) {
   incomingOwner = owner; incomingState = s; drawIncoming();
   if (s.checking) incomingTimer = setTimeout(() => pollIncoming(), 1000);
 }
-function markBell() { const b = $("bellBtn"); if (b) b.classList.toggle("hasnew", notices.unread > 0 || (incomingState.phase === "ready" && incomingOwner === me?.user && !!me?.signed_in)); }
+function markBell() { const b = $("bellBtn"); if (b) b.classList.toggle("hasnew", releaseState.phase==="ready" || notices.unread > 0 || (incomingState.phase === "ready" && incomingOwner === me?.user && !!me?.signed_in)); }
 async function loadNotices() { notices = await api("/api/notices").catch(() => notices); markBell(); popNew(); }
 async function noticeAdd(kind, args = []) {
   const r = await api("/api/notices", { op: "add", kind, args }).catch(() => null);
@@ -10255,7 +10349,7 @@ const ago = (ts) => { const m = Math.round((Date.now() / 1000 - ts) / 60);
 function toggleNotices() {
   if ($("npanel")) return closeNotices();
   const box = document.createElement("div"); box.id = "npanel";
-  const list = notices.items;
+  const list = notices.items.filter(n=>n.kind!=="update" || (releaseState.phase!=="ready" && updInfo?.newer && n.args?.[0]===updInfo.latest));
   box.innerHTML = `<h3>${t("ntT")}</h3>` + (list.length ? list.map((x, i) => {
     const [ic, tt, bd, act] = NT[x.kind](x.args || []);
     return `<div class="ni ${x.read ? "" : "unread"}"><div class="ic">${ic}</div><div style="min-width:0"><div class="tt">${tt}</div>
@@ -10263,7 +10357,7 @@ function toggleNotices() {
       ${act ? `<button class="btn" data-n="${i}">${act[0]}</button>` : ""}
       ${(x.args || [])[0] === "r" && !muted[x.kind] ? `<div><button class="linkbtn nmute" data-m="${x.kind}">${t("ntMute")}</button></div>` : ""}</div></div>`;
   }).join("") : `<div class="meta" id="emptyNotices" style="padding:10px">${t("ntNone")}</div>`);
-  document.body.appendChild(box); drawIncoming();
+  document.body.appendChild(box); drawIncoming(); drawRelease();
   box.querySelectorAll("button[data-n]").forEach(b => b.onclick = () => { const x = list[+b.dataset.n]; closeNotices(); NT[x.kind](x.args || [])[3][1](); });
   box.querySelectorAll("button[data-m]").forEach(b => b.onclick = () => {          // "don't remind me": that kind stops
     muted[b.dataset.m] = true; api("/api/flag", { name: "mute_" + b.dataset.m, value: "1" }).catch(() => {});
@@ -13078,6 +13172,7 @@ async function loadPrefs() {
   const r = await api("/api/flag?name=prefs").catch(() => null);
   try { if (r && r.value) Object.assign(PREFS, JSON.parse(r.value)); } catch (e) { /* a bad value: the defaults */ }
   Object.assign(todoSort, pref("todoSort", {}));
+  restoreTodoLayout();
   favSort = pref("favSort", "mine"); favTab = pref("favTab", "all");
   Object.assign(SL, pref("SL", {})); Object.assign(UM, pref("UM", {}));
   filesKind = pref("filesKind", "all"); todayRank = pref("todayRank", "week");
@@ -13214,7 +13309,7 @@ const mini = (() => {
     if (!active) return;
     active = false; composing = busy = false; clearResults();
     if (settings?.quick_clear !== false) input.value = "";
-    document.body.classList.remove("miniMode");
+    document.body.classList.remove("miniMode", "macMini");
     if (resize) fit();
     revealMode(resize && !forget);
     if (previous?.isConnected) previous.focus({preventScroll:true});
@@ -13237,6 +13332,7 @@ const mini = (() => {
       submit.title = t("search") + " (Enter)";
       askBtn.title = t("qsAsk") + (IS_MAC ? " (⌘ + Enter)" : " (Ctrl + Enter)");
       if (IS_MAC) {
+        document.body.classList.add("macMini");
         askBtn.querySelector("kbd").textContent = "⌘ + Enter";
         askBtn.setAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
       }

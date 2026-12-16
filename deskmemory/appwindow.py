@@ -428,7 +428,7 @@ class Bridge:
         """12-13 (Mac): the page changed light / dark; the see-through title bar follows."""
         if sys.platform == "darwin" and self._window is not None and str(hex_bg).startswith("#"):
             from .mac_native import set_title_colour
-            set_title_colour(self._window, str(hex_bg)[:7])
+            set_title_colour(self._window, str(hex_bg)[:7], self._mini)
 
     def set_mode(self, mode: str) -> None:
         """"login": a small window with only the sign-in card; "app": the full app."""

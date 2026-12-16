@@ -27,11 +27,22 @@ def launch():
     # Aqua Tk is optional in several Python distributions. Offer the built-in
     # selector instead of leaving a dead button. No temporary screenshot on disk.
     print(f"[snip] editor exited ({code}), using macOS selector", flush=True)
+    board = None
+    if sys.platform == "darwin":
+        try:
+            from AppKit import NSPasteboard
+            board = NSPasteboard.generalPasteboard()
+            before = board.changeCount()
+        except Exception:
+            board = None
     try:
         code = subprocess.call(["/usr/sbin/screencapture", "-i", "-c"])
     except OSError:
         return "failed"
-    return "clipboard" if code == 0 else "cancelled"
+    if code or (board is not None and (board.changeCount() == before or
+            not board.availableTypeFromArray_(["public.png", "public.tiff", "public.jpeg"]))):
+        return "cancelled"
+    return "clipboard"
 
 
 def acquire():
@@ -120,6 +131,55 @@ def work_area(center):
     return work_area(None)
 
 
+def desktop_notice(message, center=None):
+    import AppKit as ak
+    from .snip import note_position
+
+    label = ak.NSTextField.labelWithString_("✓  " + message)
+    label.setFont_(ak.NSFont.boldSystemFontOfSize_(13))
+    label.setTextColor_(ak.NSColor.labelColor())
+    label.sizeToFit()
+    size = label.frame().size
+    w, h = round(size.width)+32, 40
+    if center is None:
+        mouse = ak.NSEvent.mouseLocation()
+        center = (mouse.x, ak.NSScreen.screens()[0].frame().size.height-mouse.y)
+    x, y = note_position(work_area(center), w, h, 18)
+    height = ak.NSScreen.screens()[0].frame().size.height
+    panel = ak.NSPanel.alloc().initWithContentRect_styleMask_backing_defer_(
+        ((x, height-y-h), (w,h)), ak.NSWindowStyleMaskBorderless |
+        ak.NSWindowStyleMaskNonactivatingPanel, ak.NSBackingStoreBuffered, False)
+    panel.setHidesOnDeactivate_(False)
+    panel.setIgnoresMouseEvents_(True)
+    panel.setLevel_(ak.NSStatusWindowLevel)
+    panel.setCollectionBehavior_(ak.NSWindowCollectionBehaviorCanJoinAllSpaces |
+                                 ak.NSWindowCollectionBehaviorFullScreenAuxiliary)
+    panel.setOpaque_(False)
+    panel.setBackgroundColor_(ak.NSColor.clearColor())
+    panel.setHasShadow_(True)
+    view = panel.contentView()
+    view.setWantsLayer_(True)
+    view.layer().setCornerRadius_(10)
+    view.layer().setBackgroundColor_(ak.NSColor.windowBackgroundColor().CGColor())
+    label.setFrameOrigin_((16, round((h-size.height)/2)))
+    view.addSubview_(label)
+    panel.orderFrontRegardless()
+    return panel
+
+
+def fallback_notice(message):
+    # The tray owns the AppKit event loop when screencapture is used.
+    try:
+        from PyObjCTools import AppHelper
+        def show():
+            panel = desktop_notice(message)
+            AppHelper.callLater(1.6, panel.orderOut_, None)
+        AppHelper.callAfter(show)
+        return True
+    except Exception:
+        return False
+
+
 def focus_overlay(win):
     import AppKit as ak
 
@@ -152,6 +212,16 @@ def run(cfg, lang):
         print("[snip] native setup failed:", type(exc).__name__, flush=True)
     else:
         editor.run()
+        if getattr(editor, "confirmation", None):
+            try:
+                from Foundation import NSDate, NSRunLoop
+                editor.app.deactivate()
+                panel = desktop_notice(*editor.confirmation)
+                NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(1.6))
+                panel.orderOut_(None)
+            except Exception as exc:
+                # A notice failure must never start a second screenshot.
+                print("[snip] notice unavailable:", type(exc).__name__)
         lib.wait()
         return 0
     try:

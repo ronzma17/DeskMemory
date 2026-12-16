@@ -305,6 +305,7 @@ class Api:
         self.snip_service = None
         self.clips = None
         self._session_guard = threading.RLock()
+        self._update_guard = threading.RLock()
         self._switched = False
         self._gift_seen = None
         self._gift_unsaved = 0.0
@@ -2765,7 +2766,7 @@ class Api:
     # "luck" (12-08): the day you sank the basketball easter egg, so the stamp shows all that day
     # seen: the version whose "what's new" you've already seen; upd_auto: "0" = don't check GitHub
     # upd_toast: the newer version we've already announced (the corner notice shows once per version)
-    FLAGS = ("guides", "welcomed", "luck", "game", "seen", "upd_auto", "upd_beta", "upd_toast", "boot_ask", "signin_ask", "nudge", "mute_boot", "mute_signin",
+    FLAGS = ("guides", "welcomed", "luck", "game", "seen", "upd_auto", "upd_download", "upd_beta", "upd_toast", "boot_ask", "signin_ask", "nudge", "mute_boot", "mute_signin",
              "trial3", "trial1", "lowdisk", "cloud_ask", "owner_kept",
              "nav_order", "week_told", "week_seen", "prefs")   # prefs (12-11): the pages' choices, JSON; game: a test override (`deskmemory game soccer`)
 
@@ -2785,6 +2786,14 @@ class Api:
             return {"error": "unknown"}
         limit = {"prefs": 4000, "guides": 1600}.get(name, 120)
         value = str(body.get("value", ""))[:limit] if "value" in body else ("1" if body.get("on", True) else "0")
+        if name == "upd_beta":
+            with self._update_guard:
+                with self.store.lock:
+                    self.store.set_meta("ui:" + name, value)
+                self._last_update = None
+                if not self.beta_channel():
+                    self._updater().leave_beta()
+                return self.flag(name)
         with self.store.lock:
             if name == "luck" and value == datetime.now().strftime("%Y-%m-%d") and not self.store.get_meta("luck:first"):
                 self.store.set_meta("luck:first", "pending")
@@ -2852,9 +2861,14 @@ class Api:
         from .changelog import CHANGES, REPO_URL
         from .packaged import is_packaged
         return {"version": __version__, "repo": REPO_URL, "entries": CHANGES,
+                "can_download": self._preview() == "update" or self._updater().can_self_update(),
                 "store": is_packaged() or self._preview() == "store"}
 
     def update_check(self, force: bool = False) -> dict:
+        with self._update_guard:
+            return self._check_release(force)
+
+    def _check_release(self, force: bool) -> dict:
         from .changelog import check
         from .packaged import is_packaged
         p = self._preview()
@@ -2868,9 +2882,14 @@ class Api:
         if not force and self.flag("upd_auto")["value"] == "0":
             return {"off": True}                     # automatic checks switched off: don't ask GitHub
         out = check(self.store, force=force, beta=self.beta_channel())
+        u = self._updater()
+        asset = out.get("dmg_url" if sys.platform == "darwin" else "zip_url")
+        out["self_update"] = bool(asset and out.get("sums_url") and u.can_self_update())
         self._last_update = out
-        # one-click update: only the packaged app can swap its own folder (from source: git pull)
-        out["self_update"] = self._updater().can_self_update() and bool(out.get("zip_url"))
+        if (out["self_update"] and out.get("newer") and self.flag("upd_auto")["value"] != "0"
+                and self.flag("upd_download")["value"] != "0" and not self._busy_with(update=False)
+                and u.snapshot()["phase"] == "idle"):
+            u.start(out)
         return out
 
     def beta_channel(self) -> bool:
@@ -2883,50 +2902,76 @@ class Api:
 
     # ---- one-click update (12-08, updater.py) ------------------------------------------------
     def _updater(self):
-        if not getattr(self, "_upd", None):
-            from .updater import Updater
-            self._upd = Updater(self.data_dir)
-        return self._upd
+        with self._update_guard:
+            if not getattr(self, "_upd", None):
+                from .updater import Updater
+                self._upd = Updater(self.data_dir)
+            return self._upd
 
     def update_start(self) -> dict:
-        # 12-08: the tray finishes the job (download -> check -> install -> restart) even
-        # if the window is closed in the meantime; the page only shows the progress
-        if self._preview() == "update":
-            return self._updater().start({"latest": "9.9.9"}, preview=True, on_ready=self.update_install)
-        info = getattr(self, "_last_update", None) or self.update_check(force=True)
-        if not info.get("newer"):
-            return {"phase": "error", "error": "no-update"}
-        return self._updater().start(info, on_ready=self.update_install)
+        from .packaged import is_packaged
+        with self._update_guard:
+            if is_packaged():
+                return {"phase": "idle", "store": True}
+            if self._preview() == "update":
+                return self._updater().start({"latest": "9.9.9"}, preview=True)
+            info = getattr(self, "_last_update", None) or self.update_check(force=True)
+            if not info.get("newer") or not info.get("self_update") or not self._updater().can_self_update():
+                return {"phase": "error", "error": "no-update"}
+            return self._updater().start(info)
 
     def update_progress(self) -> dict:
         return self._updater().snapshot()
 
+    def background_update(self):
+        """Also runs when the tray is the only window. Retry a busy check on the next tick."""
+        from .packaged import is_packaged
+        if is_packaged() or not self._updater().can_self_update():
+            return
+        if self.update_progress()["phase"] not in ("idle", "error") or self._busy_with(update=False):
+            return
+        self.update_check()
+
+    def update_on_exit(self):
+        """Only for Quit in the tray. A restore relaunch and window close do not use this."""
+        u = getattr(self, "_upd", None)
+        if not u or u.preview or u.snapshot()["phase"] != "ready":
+            return
+        with self._job_lock:
+            if not self._busy_with(update=False):
+                u.install(None, restart=False)
+
     UPDATE_POLL = 5
 
     def update_install(self) -> dict:
-        """12-11: the restart would cut off a backup, a restore or a clean-up: install once it's
-        done (by itself; the page says what it waits for)."""
-        busy = self._busy_with(update=False)
-        if busy:
+        """An explicit restart waits for backup, restore and cleanup to finish."""
+        with self._job_lock:
             u = self._updater()
-            if not u.snapshot().get("waiting"):
-                u._set(waiting=busy)
+            state = u.snapshot()
+            if state["phase"] != "ready" or state.get("waiting"):
+                return state
+            busy = self._busy_with(update=False)
+            if not busy:
+                quit_app = getattr(self.recorder, "quit", None) if self.recorder else None
+                return u.install(quit_app or (lambda: os._exit(0)))
+            u._set(waiting=busy)
 
-                def later() -> None:
-                    end = time.time() + 6 * 3600
-                    while time.time() < end:
-                        time.sleep(self.UPDATE_POLL)
-                        what = self._busy_with(update=False)
-                        u._set(waiting=what or "")
-                        if not what:
-                            self.update_install()
-                            return
-                    u._set(waiting="")
-                import threading
-                threading.Thread(target=later, name="update-wait", daemon=True).start()
-            return u.snapshot()
-        quit_app = getattr(self.recorder, "quit", None) if self.recorder else None
-        return self._updater().install(quit_app or (lambda: os._exit(0)))
+        def later() -> None:
+            end = time.monotonic() + 6 * 3600
+            while time.monotonic() < end:
+                time.sleep(self.UPDATE_POLL)
+                if u.snapshot()["phase"] != "ready":
+                    return
+                what = self._busy_with(update=False)
+                u._set(waiting=what or "")
+                if not what:
+                    self.update_install()
+                    return
+            u._set(waiting="")
+
+        threading.Thread(target=later, name="update-wait", daemon=True).start()
+        return u.snapshot()
+
 
     # ---- chats (12-04): every conversation is kept and can be reopened ---------------------
     def _save_turn(self, chat: str, question: str, turn: dict) -> bool:
@@ -4090,7 +4135,18 @@ class WebUI:
         self.sessions_stop = threading.Event()
         if self.api.recorder:
             threading.Thread(target=self._sessions, name="account-watch", daemon=True).start()
+            if getattr(sys, "frozen", False):
+                threading.Thread(target=self._updates, name="release-watch", daemon=True).start()
         return self
+
+    def _updates(self):
+        delay = 20
+        while not self.sessions_stop.wait(delay):
+            try:
+                self.api.background_update()
+            except Exception as exc:
+                print("[update] check deferred:", type(exc).__name__)
+            delay = 900  # successful release lookups are cached for 24 hours
 
     def _sessions(self):
         # A tray process can outlive every webview. Never touch a closed store.
@@ -4112,7 +4168,7 @@ class WebUI:
             self.api.clips.close()
         self.server.shutdown()
         self.server.server_close()
-        with self.api._session_guard:
+        with self.api._session_guard, self.api._update_guard:
             self.api.flush_gift_time()
             self.store.close()
 

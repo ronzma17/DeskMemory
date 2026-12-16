@@ -650,10 +650,15 @@ def run_tray(cfg: Config, login: bool = False) -> int:
         if quitting.is_set():
             return                    # clicked twice, or Ctrl+C after Quit
         quitting.set()
-        threading.Thread(target=shut_down, args=(icon,), name="quit", daemon=True).start()
+        threading.Thread(target=shut_down, args=(icon, item is not None), name="quit", daemon=True).start()
 
-    def shut_down(icon) -> None:
+    def shut_down(icon, normal_exit) -> None:
         import faulthandler
+        if normal_exit and ui:
+            try:
+                ui[0].api.update_on_exit()
+            except Exception as exc:
+                print("[update] deferred:", type(exc).__name__)
         # If quitting still isn't done after 15 s, write where every thread is stuck to the
         # log (the clue to fix it for good), and after 25 s leave anyway: by then the
         # recorder has saved what it had, and SQLite is safe against a sudden exit.
@@ -767,8 +772,8 @@ def run_tray(cfg: Config, login: bool = False) -> int:
             if control.stop.is_set():
                 return
         from .ask import RELAY_TOKEN_FILE
-        if sys.platform in ("win32","darwin") and any((cfg.data_dir / marker).exists()
-                                                        for marker in ("clipboard.enabled", RELAY_TOKEN_FILE)):
+        if sys.platform in ("win32","darwin") and (getattr(sys, "frozen", False) or any((cfg.data_dir / marker).exists()
+                                                        for marker in ("clipboard.enabled", RELAY_TOKEN_FILE))):
             from .web import WebUI
             try:
                 with ui_lock:
