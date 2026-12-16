@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from deskmemory import backup, busy, cloud, drive
-from deskmemory.crypto import load_key, write_encrypted
+from deskmemory.crypto import load_key
 from deskmemory.privacy import Settings
 from deskmemory.store import Store
 
@@ -87,7 +87,9 @@ def google(monkeypatch):
     monkeypatch.setattr(drive, "MIN_RATE", 50 * 1024 * 1024)        # pacing on, but quick in tests
     monkeypatch.setattr(cloud, "drive_token", lambda d, s: "TOKEN")
     monkeypatch.setattr(drive, "list_backups", lambda t: [
-        {k: v for k, v in f.items() if k != "data"} for f in list(g.files.values())[::-1]])
+        {k: v for k, v in f.items() if k != "data"} for f in list(g.files.values())[::-1] if f["name"].endswith(".smbak")])
+    monkeypatch.setattr(drive, "list_packs", lambda t: [
+        {k: v for k, v in f.items() if k != "data"} for f in g.files.values() if f["name"].endswith(".smpack")])
     monkeypatch.setattr(drive, "delete", lambda t, fid: g.files.pop(fid))
     monkeypatch.setattr(busy, "busy", lambda: "")
     return g
@@ -97,13 +99,13 @@ def google(monkeypatch):
 def memory(tmp_path):
     d = tmp_path / "data"
     d.mkdir()
-    key = load_key(d)
+    load_key(d)
     s = Store(d / "screenmemory.db")
-    (d / "shots" / "d").mkdir(parents=True)
-    for i in range(3):                                   # ~1.2 MB of key screenshots: several pieces
-        write_encrypted(key, d / f"shots/d/k{i}.thumb.jpg.enc", os.urandom(400_000))
-        s.add(ts=1.0 + i, image_path=f"shots/d/k{i}.thumb.jpg.enc", dhash=str(i), app="a",
-              window_title="t", size=(8, 6), text=f"line {i}")
+    for i in range(3):
+        s.add(ts=1.0 + i, image_path="", dhash=str(i), app="a", window_title="t", size=(8, 6), text=f"line {i}")
+    # 12-16: screenshots go up separately as packs now; ~1.2 MB in the database itself makes the
+    # snapshot several pieces, which is what these tests cut off and carry on
+    s.set_meta("filler", os.urandom(600_000).hex())
     yield d, s
     s.close()
 
@@ -357,3 +359,20 @@ def test_upload_settings_full_speed_and_no_waiting(google, memory, monkeypatch, 
     prefs.wait_games, prefs.upload_half = False, False
     cloud.cloud_backup(s, d, d / "screenmemory.db", prefs, now=1e9)
     assert len(google.files) == 1 and paced == []
+
+
+def test_a_cut_off_picture_pack_leaves_nothing_behind_and_goes_next_time(google, memory):
+    """12-16: packs don't carry on (each is at most a few hundred MB): the next backup sends it whole."""
+    from deskmemory.crypto import write_encrypted
+    d, s = memory
+    (d / "shots" / "d").mkdir(parents=True)
+    write_encrypted(s.key, d / "shots/d/k.thumb.jpg.enc", os.urandom(700_000))
+    s.add(ts=9.0, image_path="shots/d/k.thumb.jpg.enc", dhash="9", app="a", window_title="t", size=(8, 6), text="x")
+    google.cut_at = 2
+    with pytest.raises(drive.DriveError):
+        cloud.cloud_backup(s, d, d / "screenmemory.db", Settings(), now=time.time())
+    assert not list(d.glob("cloud-screenmemory-pack-*")) and s.conn.execute("SELECT COUNT(*) FROM cloud_files").fetchone()[0] == 0
+    google.cut_at = None
+    cloud.cloud_backup(s, d, d / "screenmemory.db", Settings(), now=time.time() + 7200)
+    packs_up = [n for n in google.files if n.endswith(".smpack")]
+    assert len(packs_up) == 1 and s.conn.execute("SELECT pack FROM cloud_files").fetchone()[0] == packs_up[0]

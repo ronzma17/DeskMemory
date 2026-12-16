@@ -1,0 +1,364 @@
+"""Screenshots in Google Drive, uploaded once (12-16).
+
+Before, every cloud backup was one big file: the database AND every key screenshot, uploaded
+whole each time and kept twice. After a few months that is gigabytes, sent again and again,
+and the 15 GB free Drive fills up. Now:
+
+* The screenshots go up in "packs": each backup sends only the files that aren't up yet.
+  Key screenshots go as a smaller WebP copy (at most 1280 px wide, about a third of the
+  bytes); pictures and files you added go as they are. Everything in a pack is encrypted
+  with the account key, like on the PC.
+* Which pack holds which file is a table in the database itself (cloud_files), so the
+  database snapshot (cloud.py, "DeskMemory export v2") says where all its screenshots are.
+  Restore: the newest database, then the packs it needs (fill), WebP back to JPEG.
+* Tidy: a pack that holds deleted screenshots, or one of many small packs, is rebuilt from
+  the files on this PC and the old one deleted once two newer database snapshots no longer
+  need it. So what you delete leaves Drive too, within about two backups, and Drive doesn't
+  fill with hundreds of tiny files.
+
+Drive names: screenmemory-pack-<computer>-<YYYYMMDD_HHMMSS>-<hex>.smpack (not listed as
+backups: drive.list_backups only takes screenmemory-backup-*.smbak).
+"""
+from __future__ import annotations
+
+import io
+import json
+import secrets
+import time
+import zipfile
+from datetime import datetime
+from pathlib import Path
+
+from . import drive
+from .crypto import decrypt_bytes, encrypt_bytes, write_encrypted
+
+PACK_PREFIX = "screenmemory-pack-"
+WEBP_WIDTH = 1280            # px: the Drive copy of a key screenshot
+WEBP_QUALITY = 75
+PACK_MAX = 400_000_000       # bytes: a pack is closed at about this size
+SMALL = 50_000_000           # a pack under this counts as small (tidied when there are many)
+MANY_SMALL = 24              # this many small packs: combine them
+TIDY_MAX = 2_000_000_000     # at most this much rebuilt in one backup (the rest next time)
+RETIRED = "cloud_packs_retired"   # meta: [{"name", "at"}] packs to delete once no snapshot needs them
+TABLE = ("CREATE TABLE IF NOT EXISTS cloud_files "
+         "(rel TEXT PRIMARY KEY, pack TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, at REAL NOT NULL DEFAULT 0)")
+
+
+def ensure_table(store) -> None:
+    with store.lock:
+        store.conn.execute(TABLE)
+        store.conn.commit()
+
+
+def eligible(rel: str) -> bool:
+    """What goes to Drive: key screenshots, pictures you uploaded or took, files you added
+    (the last 7 days' full screenshots stay on this PC, as before)."""
+    name = rel.rsplit("/", 1)[-1]
+    if rel.startswith("uploads/"):
+        return True
+    return rel.startswith("shots/") and (".thumb." in name or name.startswith(("up_", "sn_")))
+
+
+def candidates(data_dir: Path) -> dict[str, int]:
+    """rel -> size of every file that belongs in Drive."""
+    from .uploads import BIG
+    data_dir = Path(data_dir)
+    out: dict[str, int] = {}
+    for folder in ("shots", "uploads"):
+        base = data_dir / folder
+        if not base.exists():
+            continue
+        for f in base.rglob("*.enc"):
+            rel = f.relative_to(data_dir).as_posix()
+            if not eligible(rel):
+                continue
+            try:
+                size = f.stat().st_size
+            except FileNotFoundError:
+                continue
+            if folder == "uploads" and size > BIG + 64:      # files over 50 MB stay in local backups
+                continue
+            out[rel] = size
+    return out
+
+
+def uploaded(store) -> dict[str, str]:
+    with store.lock:
+        return dict(store.conn.execute("SELECT rel, pack FROM cloud_files"))
+
+
+def missing(store, data_dir: Path) -> dict[str, int]:
+    """Files that belong in Drive and aren't up yet."""
+    ensure_table(store)
+    have = uploaded(store)
+    return {rel: n for rel, n in candidates(data_dir).items() if rel not in have}
+
+
+def _is_key_shot(rel: str) -> bool:
+    return rel.startswith("shots/") and ".thumb." in rel.rsplit("/", 1)[-1]
+
+
+def small_copy(master: bytes, blob: bytes) -> bytes:
+    """A key screenshot's Drive copy: WebP, at most WEBP_WIDTH wide, encrypted again."""
+    from PIL import Image
+    img = Image.open(io.BytesIO(decrypt_bytes(master, blob)))
+    img = img.convert("RGB")
+    if img.width > WEBP_WIDTH:
+        img = img.resize((WEBP_WIDTH, max(1, round(img.height * WEBP_WIDTH / img.width))), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    img.save(out, "WEBP", quality=WEBP_QUALITY, method=4)
+    return encrypt_bytes(master, out.getvalue())
+
+
+def as_jpeg(master: bytes, blob: bytes) -> bytes:
+    """A WebP copy back to what the app keeps on the PC: JPEG (4:4:4, like the recorder)."""
+    from PIL import Image
+    img = Image.open(io.BytesIO(decrypt_bytes(master, blob))).convert("RGB")
+    out = io.BytesIO()
+    img.save(out, "JPEG", quality=80, subsampling=0)
+    return out.getvalue()
+
+
+def build(data_dir: Path, master: bytes, rels: list[str], out: Path, progress=None, check=None) -> dict[str, int]:
+    """One pack file from these files. Returns rel -> bytes it takes in the pack (files that
+    vanished meanwhile, deleted from the viewer, are left out)."""
+    data_dir = Path(data_dir)
+    done: dict[str, int] = {}
+    tmp = out.with_name(out.name + ".tmp")
+    try:
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
+            z.writestr("FORMAT", "DeskMemory pack v1\n")
+            for k, rel in enumerate(rels):
+                if check:
+                    check()
+                try:
+                    blob = (data_dir / rel).read_bytes()
+                except FileNotFoundError:
+                    continue
+                name = rel
+                if _is_key_shot(rel):
+                    try:
+                        blob, name = small_copy(master, blob), rel + ".webp"
+                    except Exception:                  # odd file: send it as it is
+                        pass
+                z.writestr(name, blob)
+                done[rel] = len(blob)
+                if progress:
+                    progress(k + 1, len(rels))
+        tmp.replace(out)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return done
+
+
+def _groups(rels: dict[str, int]) -> list[list[str]]:
+    """Files into packs of about PACK_MAX bytes (key screenshots shrink about 3x on the way)."""
+    out, cur, size = [], [], 0
+    for rel in sorted(rels):
+        n = rels[rel] // (3 if _is_key_shot(rel) else 1)
+        if cur and size + n > PACK_MAX:
+            out.append(cur)
+            cur, size = [], 0
+        cur.append(rel)
+        size += n
+    if cur:
+        out.append(cur)
+    return out
+
+
+def pack_name(dev: str, now: float) -> str:
+    return f"{PACK_PREFIX}{dev}-{datetime.fromtimestamp(now):%Y%m%d_%H%M%S}-{secrets.token_hex(3)}.smpack"
+
+
+def send(store, data_dir: Path, token: str, dev: str, rels: list[str], now: float, *, upload_kw: dict,
+         progress=None, check=None) -> dict:
+    """Build packs from these files, upload them, and write down where each file now is.
+    upload_kw: pace / wait / check, passed on to drive.upload."""
+    from .cloud import check_room
+    data_dir = Path(data_dir)
+    sizes = {rel: (data_dir / rel).stat().st_size for rel in rels if (data_dir / rel).exists()}
+    sent = {"files": 0, "bytes": 0, "packs": []}
+    for group in _groups(sizes):
+        name = pack_name(dev, now)
+        tmp = data_dir / f"cloud-{name}.tmp"
+        try:
+            got = build(data_dir, store.key, group, tmp, check=check,
+                        progress=(lambda n, of: progress("pack", n, of)) if progress else None)
+            if not got:
+                continue
+            check_room(store, token, tmp.stat().st_size)
+            info = drive.upload(token, tmp, name, {"stream": "pack", "device": dev},
+                                progress=(lambda n, of: progress("upload", n, of)) if progress else None, **upload_kw)
+            with store.lock:
+                store.conn.executemany("INSERT OR REPLACE INTO cloud_files (rel, pack, size, at) VALUES (?, ?, ?, ?)",
+                                       [(rel, name, n, now) for rel, n in got.items()])
+                store.conn.commit()
+            sent["files"] += len(got)
+            sent["bytes"] += tmp.stat().st_size
+            sent["packs"].append({"name": name, "id": (info or {}).get("id", "")})
+        finally:
+            tmp.unlink(missing_ok=True)
+    return sent
+
+
+# ---- tidy: deleted screenshots leave Drive, small packs are combined -------------------------
+def _retired(store) -> list[dict]:
+    with store.lock:
+        try:
+            v = json.loads(store.get_meta(RETIRED) or "[]")
+        except ValueError:
+            v = []
+    return [x for x in v if isinstance(x, dict) and x.get("name")]
+
+
+def plan_tidy(store, data_dir: Path) -> list[str]:
+    """Packs worth rebuilding: ones holding files deleted from this PC, then (when there are
+    many) the small ones. Never more than TIDY_MAX at a time."""
+    data_dir = Path(data_dir)
+    with store.lock:
+        rows = store.conn.execute("SELECT rel, pack, size FROM cloud_files").fetchall()
+    per: dict[str, dict] = {}
+    for rel, pack, size in rows:
+        p = per.setdefault(pack, {"live": 0, "dead": 0, "bytes": 0})
+        p["bytes"] += size or 0
+        p["live" if (data_dir / rel).exists() else "dead"] += 1
+    gone = {x["name"] for x in _retired(store)}
+    dead = [p for p, v in per.items() if v["dead"] and p not in gone]
+    small = [p for p, v in per.items() if not v["dead"] and v["bytes"] < SMALL and p not in gone]
+    picked = dead + (small if len(small) >= MANY_SMALL else [])
+    out, total = [], 0
+    for p in picked:
+        if total and total + per[p]["bytes"] > TIDY_MAX:
+            break
+        out.append(p)
+        total += per[p]["bytes"]
+    return out
+
+
+def tidy(store, data_dir: Path, token: str, dev: str, now: float, *, upload_kw: dict, progress=None, check=None) -> dict:
+    """Rebuild the planned packs from the files still on this PC; the old ones are retired
+    (deleted by forget_retired once no kept database snapshot needs them)."""
+    old = plan_tidy(store, data_dir)
+    if not old:
+        return {"rebuilt": 0}
+    data_dir = Path(data_dir)
+    with store.lock:
+        marks = ",".join("?" * len(old))
+        rows = store.conn.execute(f"SELECT rel, pack FROM cloud_files WHERE pack IN ({marks})", old).fetchall()
+    live = [rel for rel, _ in rows if (data_dir / rel).exists()]
+    with store.lock:                               # deleted ones: no longer anywhere we point to
+        store.conn.executemany("DELETE FROM cloud_files WHERE rel = ?",
+                               [(rel,) for rel, _ in rows if not (data_dir / rel).exists()])
+        store.conn.commit()
+    sent = send(store, data_dir, token, dev, live, now, upload_kw=upload_kw, progress=progress, check=check) if live else {"files": 0}
+    with store.lock:
+        left = {p for (p,) in store.conn.execute(f"SELECT DISTINCT pack FROM cloud_files WHERE pack IN ({marks})", old)}
+        retired = _retired(store) + [{"name": p, "at": now} for p in old if p not in left]
+        store.set_meta(RETIRED, json.dumps(retired))
+    return {"rebuilt": len(old), "files": sent.get("files", 0)}
+
+
+def forget_retired(store, token: str, snapshots: list[dict]) -> int:
+    """Delete retired packs that no kept database snapshot points to any more: both kept
+    snapshots were made after the pack was retired. snapshots: account_backups(), newest first."""
+    from .cloud import KEEP_IN_DRIVE, snapshot_time
+    times = [snapshot_time(f) for f in snapshots[:KEEP_IN_DRIVE]]
+    if len(times) < KEEP_IN_DRIVE:
+        return 0
+    oldest_kept = min(times)
+    keep, gone = [], 0
+    ids = {f["name"]: f["id"] for f in drive.list_packs(token)}
+    for x in _retired(store):
+        if x.get("at", 0) <= oldest_kept:          # retired before (or by the run that made) the oldest kept snapshot
+            if x["name"] in ids:
+                drive.delete(token, ids[x["name"]])
+            gone += 1
+        else:
+            keep.append(x)
+    with store.lock:
+        store.set_meta(RETIRED, json.dumps(keep))
+    return gone
+
+
+# ---- restore: the packs a database snapshot needs ---------------------------------------------
+def needed(data_dir: Path, master: bytes) -> dict[str, list[str]]:
+    """pack -> files the restored database points to that aren't here yet."""
+    from .store import Store
+    data_dir = Path(data_dir)
+    s = Store(data_dir / "screenmemory.db", master)
+    try:
+        s.conn.execute(TABLE)
+        want = {r for (r,) in s.conn.execute("SELECT image_path FROM captures WHERE image_path != ''")}
+        try:
+            want |= {r for (r,) in s.conn.execute("SELECT rel FROM uploads WHERE rel != ''")}
+        except Exception:
+            pass
+        out: dict[str, list[str]] = {}
+        for rel, pack in s.conn.execute("SELECT rel, pack FROM cloud_files"):
+            if rel in want and not (data_dir / rel).exists():
+                out.setdefault(pack, []).append(rel)
+        return out
+    finally:
+        s.close()
+
+
+def fill(data_dir: Path, master: bytes, token: str, progress=None) -> dict:
+    """After a v2 database snapshot is unpacked: download its packs and put the screenshots
+    back (WebP copies become JPEG again). A pack that's gone: those screens stay text only."""
+    data_dir = Path(data_dir)
+    want = needed(data_dir, master)
+    if not want:
+        return {"screenshots": 0, "packs": 0}
+    ids = {f["name"]: f for f in drive.list_packs(token)}
+    total = sum(int(ids[p].get("size") or 0) for p in want if p in ids)
+    done, n = 0, 0
+    for pack, rels in want.items():
+        f = ids.get(pack)
+        if not f:
+            continue
+        tmp = data_dir / f"restore-{secrets.token_hex(4)}.smpack.tmp"
+        size = int(f.get("size") or 0)
+        try:
+            base = done
+            drive.download(token, f["id"], tmp, total=size,
+                           progress=(lambda got, of, b=base: progress("download", b + got, total or of)) if progress else None)
+            done += size
+            names = set(rels)
+            with zipfile.ZipFile(tmp) as z:
+                for info in z.infolist():
+                    name = info.filename
+                    rel = name[:-5] if name.endswith(".webp") else name
+                    if rel not in names:
+                        continue
+                    target = (data_dir / rel).resolve()
+                    if data_dir.resolve() not in target.parents:     # a crafted zip can't write elsewhere
+                        raise ValueError(f"bad path in pack: {name}")
+                    blob = z.read(name)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    if name.endswith(".webp"):
+                        write_encrypted(master, target, as_jpeg(master, blob))
+                    else:
+                        target.write_bytes(blob)
+                    n += 1
+        finally:
+            tmp.unlink(missing_ok=True)
+    return {"screenshots": n, "packs": len(want)}
+
+
+def delete_all(token: str, dev: str | None = None) -> int:
+    """Remove packs from Drive (all, or one computer's): with its backups, when cloud backup is
+    turned off for this computer or the account's memory is deleted."""
+    n = 0
+    for f in drive.list_packs(token):
+        if dev is None or (f.get("appProperties") or {}).get("device") == dev:
+            drive.delete(token, f["id"])
+            n += 1
+    return n
+
+
+def stats(store) -> dict:
+    ensure_table(store)
+    with store.lock:
+        files, size, packs = store.conn.execute(
+            "SELECT COUNT(*), COALESCE(SUM(size), 0), COUNT(DISTINCT pack) FROM cloud_files").fetchone()
+    return {"files": files, "bytes": size, "packs": packs, "checked": time.time()}

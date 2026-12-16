@@ -1163,6 +1163,8 @@ class Api:
                 if drive.device_of(f) == dev:
                     drive.delete(t, f["id"])
                     removed += 1
+            from . import packs
+            removed += packs.delete_all(t, dev)                     # 12-16: and its screenshot packs
         except (cloud.CloudError, drive.DriveError):
             pass
         s.cloud_mode = "off"
@@ -1257,6 +1259,11 @@ class Api:
                             try:
                                 key = cloud.get_key(s.ai_relay_url, token, None if dev == "main" else dev)
                                 r = backup.import_all(src, target, master=key, progress=unpack)
+                                try:
+                                    dtok = cloud.drive_token(self.data_dir, s)
+                                except Exception:
+                                    dtok = None
+                                r = cloud.finish_unpack(target, key, r, dtok, progress=report)   # 12-16: packs
                                 break
                             except (ValueError, cloud.CloudError):
                                 continue
@@ -1563,9 +1570,10 @@ class Api:
             if not cached:
                 drive.download(dt, newest["id"], tmp, progress=lambda n, of: report("download", n, of),
                                total=int(newest.get("size") or 0))
-            backup.import_all(cached or tmp, target, master=key, progress=lambda n, of: report("unpack", n, of))
+            got = backup.import_all(cached or tmp, target, master=key, progress=lambda n, of: report("unpack", n, of))
         finally:
             tmp.unlink(missing_ok=True)
+        cloud.finish_unpack(target, key, got, dt, progress=report)        # 12-16: its screenshots, from the packs
         if st.get("incoming") and not self.incoming.cached(newest, st["incoming"]):
             raise cloud.CloudError("Cloud memory changed")
         st["step"] = "merge"
@@ -2277,6 +2285,8 @@ class Api:
             for f in drive.list_backups(t):
                 drive.delete(t, f["id"])
                 n += 1
+            from . import packs
+            n += packs.delete_all(t)                                # 12-16: the screenshot packs too
             return n
         except (cloud.CloudError, drive.DriveError) as e:
             print(f"[delete] Drive backups not removed: {e}")

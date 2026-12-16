@@ -38,6 +38,46 @@ DRIVE_RESERVE = 500_000_000  # leave 500 MB for other Google services
 EVERY = 30 * 60          # 12-10: every 30 min when something new was recorded (was once a day:
                          # use one computer all day, open another tomorrow, and the cloud had nothing)
 EVERY_ANYWAY = 86400     # and once a day even if nothing was (settings change too)
+LAST_DB = "cloud_db_at"  # 12-16: when the database itself last went up (screenshots go as packs)
+DB_SMALL, DB_MID = 200_000_000, 1_000_000_000   # bytes: database size steps for how often it goes up
+
+
+def db_every(db_size: int, every: float) -> float:
+    """12-16: how often the database snapshot goes up. New screenshots still go every `every`
+    (30 min by default) as packs; the whole database each time only while it's small."""
+    if db_size < DB_SMALL:
+        return every
+    return max(every, 3 * 3600 if db_size < DB_MID else 86400)
+
+
+def snapshot_time(f: dict) -> float:
+    """When a database snapshot was made, from its name (screenmemory-backup-acct-2026-12-16_093000-ab12cd)."""
+    import re
+    m = re.search(r"acct-(\d{4}-\d{2}-\d{2}_\d{6})", f.get("name", ""))
+    if m:
+        try:
+            return datetime.strptime(m.group(1), "%Y-%m-%d_%H%M%S").timestamp()
+        except ValueError:
+            pass
+    return 0.0
+
+
+def finish_unpack(data_dir: Path, master: bytes, r: dict, token: str | None = None, progress=None) -> dict:
+    """After backup.import_all: a v2 snapshot's screenshots come from its Drive packs. Then the
+    screens whose picture isn't here become text only, as before."""
+    from . import backup, packs
+    if not isinstance(r, dict) or not r.get("packs"):
+        return r
+    got = {"screenshots": 0}
+    if token:
+        try:
+            got = packs.fill(data_dir, master, token, progress=progress)
+        except drive.DriveError as e:
+            print(f"[cloud] screenshots not brought back from Drive: {e}")
+    r = {**r, "screenshots": got["screenshots"]}
+    r["text_only"] = backup._forget_missing_images(Path(data_dir), master)
+    r.pop("packs", None)
+    return r
 USER_CHANGED = "user_changed_at"   # 12-10: set by triggers in store.py / uploads.py
 
 NOTICE = """Convenient mode - please read:
@@ -437,6 +477,30 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
         if waits and hold_on() and progress:       # back to the upload bar where it stopped
             progress("upload", last.get("done", 0), last.get("total", 0))
         check()
+    # 12-16: new key screenshots and files first, as packs (only what isn't in Drive yet)
+    sent = {"files": 0, "bytes": 0}
+    if not full:
+        from . import jobs, packs
+        kw = {"pace": pace_it, "wait": wait, "check": check if cancel else None}
+        with jobs.heavy("pack"):
+            new = packs.missing(store, data_dir)
+            if new:
+                sent = packs.send(store, data_dir, token, dev, sorted(new), now, upload_kw=kw, progress=progress, check=check)
+            if gentle:
+                packs.tidy(store, data_dir, token, dev, now, upload_kw=kw, progress=progress, check=check)
+        db_size = Path(db_path).stat().st_size if Path(db_path).exists() else 0
+        every = getattr(s, "cloud_every_min", 0) * 60 or EVERY
+        with store.lock:
+            last_db = float(store.get_meta(LAST_DB) or 0)
+            resuming = bool(_pending(store, data_dir, now))
+        if gentle and not resuming and last_db and now - last_db < db_every(db_size, every):
+            with store.lock:                          # the database goes up later: only the pictures now
+                store.set_meta(LAST_CLOUD, str(now))
+                store.set_meta(FULL_AT, "")
+                store.set_meta(RETRY_AT, "")
+            if progress:
+                progress("tidy", 0, 0)
+            return {"name": "", "bytes": sent["bytes"], "screenshots": sent["files"], "removed": 0, "pictures_only": True}
     # Serialize metadata writes with the UI, never hold the database lock
     # across archive creation, waits or network calls.
     with store.lock:
@@ -477,7 +541,7 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
             with jobs.heavy("pack"):
                 check()
                 r = export_all(data_dir, db_path, store.key, tmp, with_recovery=False, key_shots_only=not full,
-                               progress=pack_progress)
+                               progress=pack_progress, no_shots=not full)   # 12-16: pictures are in packs
         except BaseException:
             tmp.unlink(missing_ok=True)
             raise
@@ -521,14 +585,22 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
         progress("tidy", 0, 0)
     with store.lock:
         store.set_meta(ACCT_SYNCED, name)
-    old = account_backups(token)[KEEP_IN_DRIVE:]
+    kept = account_backups(token)
+    old = kept[KEEP_IN_DRIVE:]
     for f in old:
         drive.delete(token, f["id"])
+    try:                                           # 12-16: packs no kept snapshot needs any more
+        from . import packs
+        packs.forget_retired(store, token, kept[:KEEP_IN_DRIVE])
+    except drive.DriveError as e:
+        print(f"[cloud] old screenshot packs not removed yet: {e}")
     with store.lock:
         store.set_meta(LAST_CLOUD, str(now))           # when it was packed: anything after goes up next time
+        store.set_meta(LAST_DB, str(now))
         store.set_meta(FULL_AT, "")
         store.set_meta(RETRY_AT, "")
-    return {"name": name, "bytes": r["bytes"], "screenshots": r["screenshots"], "removed": len(old)}
+    return {"name": name, "bytes": r["bytes"] + sent["bytes"], "screenshots": r["screenshots"] + sent["files"],
+            "removed": len(old)}
 
 
 LINE_RATE = "net_up_rate"       # 12-11: bytes/s this PC last uploaded at (Settings suggests from it)
@@ -632,5 +704,6 @@ def restore(data_dir: Path, relay_token: str, relay_url: str, s, device: str | N
         r = import_all(tmp, data_dir, master=key, progress=_phase(progress, "unpack"))
     finally:
         tmp.unlink(missing_ok=True)
+    r = finish_unpack(data_dir, key, r, token, progress=progress)   # 12-16: the screenshots from the packs
     r["backup"] = newest["name"]
     return r

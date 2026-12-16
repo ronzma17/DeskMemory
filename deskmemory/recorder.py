@@ -460,7 +460,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                             if beat.get("active"):
                                 relay_post(cfg.data_dir, "/v1/device/beat", {"device": dev, "uploaded": True})
                             st.close()
-                            print(f"[cloud] {r['name']}: {r['bytes'] / 1e6:,.0f} MB to Google Drive")
+                            print(f"[cloud] {r['name'] or 'new screenshots only'}: {r['bytes'] / 1e6:,.0f} MB to Google Drive")
                         except Exception as e:
                             from . import drive
                             if drive.is_full(e):             # 12-09: say so in the app, retry tomorrow

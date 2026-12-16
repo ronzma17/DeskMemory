@@ -112,7 +112,8 @@ def snapshot_db(db_path: Path, master: bytes, target: Path) -> None:
 
 
 def export_all(data_dir: Path, db_path: Path, master: bytes, out: Path, *,
-               with_recovery: bool = True, key_shots_only: bool = False, progress=None) -> dict:
+               with_recovery: bool = True, key_shots_only: bool = False, progress=None,
+               no_shots: bool = False) -> dict:
     """Everything into one .smbak file (a zip). Works while recording (see snapshot_db).
 
     with_recovery=False: no key inside at all (cloud backups in convenient mode:
@@ -120,24 +121,31 @@ def export_all(data_dir: Path, db_path: Path, master: bytes, out: Path, *,
     key_shots_only=True: only the small key screenshots, not the last 7 days of full
       ones (keeps a daily cloud backup a few hundred MB instead of 1-2 GB).
     progress(done_bytes, total_bytes): called as files go in (12-10: the progress bar).
+    no_shots=True (12-16): the database and settings only, "DeskMemory export v2 packs": the
+      cloud backup, whose screenshots are already in Drive as packs (packs.py).
     """
     if with_recovery and not has_recovery(data_dir):
         raise RuntimeError("Set up a recovery code first: python -m deskmemory recovery")
     from . import jobs
     with jobs.heavy("backup"):
-        return _export_all(data_dir, db_path, master, out, with_recovery, key_shots_only, progress)
+        return _export_all(data_dir, db_path, master, out, with_recovery, key_shots_only, progress, no_shots)
 
 
-def _export_all(data_dir, db_path, master, out, with_recovery, key_shots_only, progress) -> dict:
+FORMAT_PACKS = "DeskMemory export v2 packs\n"   # 12-16: screenshots are in Drive packs, not inside
+
+
+def _export_all(data_dir, db_path, master, out, with_recovery, key_shots_only, progress, no_shots=False) -> dict:
     from . import jobs
     from .uploads import BIG
     shots = sorted((data_dir / "shots").rglob("*.enc")) if (data_dir / "shots").exists() else []
     if key_shots_only:                # 12-10: pictures you uploaded are kept whole, like key screenshots
-        shots = [f for f in shots if ".thumb." in f.name or f.name.startswith("up_")]
+        shots = [f for f in shots if ".thumb." in f.name or f.name.startswith(("up_", "sn_"))]   # 12-16: + screenshots you took
     ups = sorted((data_dir / "uploads").glob("*.enc")) if (data_dir / "uploads").exists() else []
     if key_shots_only:                # the cloud copy: files up to 50 MB (bigger ones stay in local backups)
         ups = [f for f in ups if f.stat().st_size <= BIG + 64]
     shots += ups
+    if no_shots:
+        shots = []
     sizes = [f.stat().st_size for f in shots]
     db_size = Path(db_path).stat().st_size if Path(db_path).exists() else 0
     # 12-11: the snapshot and the zip both need room; say so before writing anything
@@ -153,11 +161,13 @@ def _export_all(data_dir, db_path, master, out, with_recovery, key_shots_only, p
             progress(0, total)
         # ZIP_STORED: no compression. Encrypted data looks random, so it can't shrink anyway.
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
-            z.writestr("FORMAT", "DeskMemory export v1\n")
+            z.writestr("FORMAT", FORMAT_PACKS if no_shots else "DeskMemory export v1\n")
             if with_recovery:
                 z.write(data_dir / RECOVERY_FILE, RECOVERY_FILE)
             z.write(snap, "screenmemory.db")
             done += snap.stat().st_size
+            if progress:                  # 12-16: a database-only snapshot reports its end too
+                progress(done, total)
             settings = data_dir / "settings.json"
             if settings.exists():  # your exclusions can be private too: encrypt them
                 z.writestr("settings.json.enc", encrypt_bytes(master, settings.read_bytes()))
@@ -229,6 +239,10 @@ def import_all(archive: Path, data_dir: Path, code: str | None = None, *,
         _check_key(archive, master)                     # wrong key -> ValueError, nothing written
     data_dir.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(archive) as z:
+        try:
+            packed = z.read("FORMAT").decode(errors="replace") == FORMAT_PACKS
+        except KeyError:
+            packed = False
         n = 0
         infos = z.infolist()
         total, done = sum(i.file_size for i in infos), 0
@@ -253,6 +267,8 @@ def import_all(archive: Path, data_dir: Path, code: str | None = None, *,
     tmp = data_dir / (KEY_FILE + ".tmp")
     tmp.write_bytes(_protect(master))
     tmp.replace(data_dir / KEY_FILE)
+    if packed:          # 12-16: the screenshots come from Drive next (packs.fill), then finish_unpack
+        return {"screenshots": n, "text_only": 0, "packs": True}
     missing = _forget_missing_images(data_dir, master)
     return {"screenshots": n, "text_only": missing}
 

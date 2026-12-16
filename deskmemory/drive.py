@@ -95,6 +95,22 @@ def list_backups(token: str) -> list[dict]:
         query["pageToken"] = page["nextPageToken"]
 
 
+def list_packs(token: str) -> list[dict]:
+    """12-16: the screenshot packs (packs.py), oldest first: [{id, name, size, appProperties}]."""
+    query = {"spaces": "appDataFolder", "orderBy": "createdTime", "pageSize": 1000,
+             "q": "name contains 'screenmemory-pack-' and trashed = false",
+             "fields": "nextPageToken,files(id,name,size,createdTime,appProperties)"}
+    files = []
+    while True:
+        with _call("GET", f"{API}?{urllib.parse.urlencode(query)}", token) as r:
+            page = json.loads(r.read())
+        files.extend(f for f in page.get("files", [])
+                     if f.get("name", "").startswith("screenmemory-pack-") and f["name"].endswith(".smpack"))
+        if not page.get("nextPageToken"):
+            return files
+        query["pageToken"] = page["nextPageToken"]
+
+
 PROBE = 2 * 1024 * 1024        # 12-10: the first piece goes at full speed, to see what the line can do
 SHARE = 0.5                    # then at most this much of it: a game or a call keeps its room
 MIN_RATE = 256 * 1024          # bytes/s; never slower than this

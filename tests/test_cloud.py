@@ -22,10 +22,15 @@ def fake_cloud(monkeypatch):
     files, vault = {}, {}
     monkeypatch.setattr(drive, "free_bytes", lambda token: 15_000_000_000)
     monkeypatch.setattr(cloud, "drive_token", lambda d, s: "TOKEN")
-    monkeypatch.setattr(drive, "upload", lambda t, p, name, props=None, **kw: files.update({name: Path(p).read_bytes()}) or {"id": name})
-    monkeypatch.setattr(drive, "list_backups", lambda t: [{"id": n, "name": n} for n in list(files)[::-1]])   # newest first, like Drive
-    monkeypatch.setattr(drive, "download", lambda t, fid, dest, **kw: dest.write_bytes(files[fid]) and len(files[fid]))
+    props_of = {}
+    monkeypatch.setattr(drive, "upload", lambda t, p, name, props=None, **kw: files.update({name: Path(p).read_bytes()})
+                        or props_of.update({name: props or {}}) or {"id": name})
+    monkeypatch.setattr(drive, "list_backups", lambda t: [{"id": n, "name": n} for n in list(files)[::-1]
+                                                          if n.endswith(".smbak")])   # newest first, like Drive
+    monkeypatch.setattr(drive, "list_packs", lambda t: [{"id": n, "name": n, "size": len(files[n]), "appProperties": props_of.get(n, {})}
+                                                        for n in list(files) if n.endswith(".smpack")])
     monkeypatch.setattr(drive, "delete", lambda t, fid: files.pop(fid))
+    monkeypatch.setattr(drive, "download", lambda t, fid, dest, **kw: dest.write_bytes(files[fid]) and len(files[fid]))
     monkeypatch.setattr(cloud, "put_key", lambda url, tok, key, replace=False, **kw: vault.update(k=key))
     monkeypatch.setattr(cloud, "get_key", lambda url, tok, device=None: vault["k"])
     return files, vault
@@ -47,9 +52,12 @@ def test_old_pc_backs_up_new_pc_restores(tmp_path, fake_cloud):
     cloud.put_key("url", "tok", s.key)
     for day in range(3):                                   # three daily backups, keep 2
         r = cloud.cloud_backup(s, old, old / "screenmemory.db", Settings(), now=1e9 + day * 86400)
-    assert len(files) == cloud.KEEP_IN_DRIVE and r["screenshots"] == 1   # key screenshot only
-    blob = next(iter(files.values()))
-    assert b"CMAU1234567" not in blob and b"key.recovery" not in blob   # encrypted, no key inside
+    snaps = [n for n in files if n.endswith(".smbak")]
+    packed = [n for n in files if n.endswith(".smpack")]
+    assert len(snaps) == cloud.KEEP_IN_DRIVE and len(packed) == 1        # 12-16: the key screenshot went up once
+    assert r["screenshots"] == 0                                          # nothing new the third day
+    for blob in files.values():
+        assert b"CMAU1234567" not in blob and b"key.recovery" not in blob and b"ABC987654" not in blob   # encrypted, no key inside
     s.close()
 
     new = tmp_path / "new"
