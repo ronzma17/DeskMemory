@@ -598,7 +598,8 @@
   .tier.try { background:#bdf4e1; color:#104c3b; box-shadow:inset 0 0 0 1.5px #319b81; }
   .tier.max { color: #F5C451; background: linear-gradient(100deg, #1E1530, #4A3A7A 55%, #1E1530); background-size: 200% 100%;
               animation: tierShine 6s ease-in-out infinite; box-shadow: inset 0 0 0 1px rgba(245,196,81,.55); }
-  .tier.pro { color: #fff; background: linear-gradient(100deg, #F28AAA 0%, #B57BFF 45%, #5AA9FF 100%); background-size: 200% 100%;
+  :root { --pro-spectrum: linear-gradient(100deg, #F28AAA 0%, #B57BFF 45%, #5AA9FF 100%); }
+  .tier.pro { color: #fff; background: var(--pro-spectrum); background-size: 200% 100%;
               animation: tierShine 6s ease-in-out infinite; text-shadow: 0 1px 0 rgba(0,0,0,.18); }
   @keyframes tierShine { 50% { background-position: 100% 0; } }
   @media (prefers-reduced-motion: reduce) { .tier.pro { animation: none; } }
@@ -973,7 +974,6 @@
   /* ---- date picker: only days with recordings can be picked ---- */
   .datebtn { display: inline-flex; align-items: center; gap: 8px; }
   .datebtn.bigday { font-size: 20px; font-weight: 800; padding: 6px 14px; letter-spacing: -.01em; }
-  .datebtn.bigday small { font-size: 11px; font-weight: 700; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); border-radius: 999px; padding: 2px 8px; }
   .cal { position: fixed; z-index: 50; background: var(--panel); border: 1.5px solid var(--edge); border-radius: 10px;
          box-shadow: 4px 4px 0 var(--hard); padding: 10px; width: 266px; animation: pop .14s ease-out; }
   .cal .top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; font-weight: 700; font-size: 14px; }
@@ -2725,14 +2725,71 @@ body.setmode #gearBtn,.btn.dmOn,#favQ:not(:placeholder-shown){border-color:#9675
 .fgrid [data-note]:hover,.fgrid .fnoteed{background:#9876d42b;border-left-color:#9c6de0}
 .fgrid #fnIn{color:inherit;background:transparent;outline:none;box-shadow:none;border:0;padding:0}
 .btn.dmTiny,#tlSeg button,.daybar .btn,.head .btn.datebtn.bigday{padding:6px 9px;min-height:32px;font-size:14px;box-shadow:1px 2px 0 #24173240;display:inline-flex;align-items:center;justify-content:center;gap:6px}
-.datebtn.bigday small{background:none;border:0;box-shadow:none;padding:0;color:var(--accent)}
+.dayControls { display:inline-flex; align-items:center; gap:8px; max-width:100%; font-variant-numeric:tabular-nums; }
+.dayControls .dayNow { display:inline-flex; gap:5px; align-items:center; color:var(--accent); font-size:13px; font-weight:700; white-space:nowrap; padding-inline:4px }
+.dayNow::before { content:""; background:currentColor; width:6px; height:6px; border-radius:50% }
+.dayNow[aria-hidden="true"] { visibility:hidden }
+.dayControls .btn.datebtn.bigday { width:12.75em; white-space:nowrap; justify-content:space-between; }
+.head:has(.dayControls) > .row { margin-left:auto; justify-content:flex-end }
+@media(max-width:520px) {
+  .dayControls { gap:5px }
+  .dayControls .dayNow { font-size:12px; padding:0 }
+  .dayControls .btn.datebtn.bigday { font-size:12px; padding-inline:6px }
+  .dayControls .btn:not(.datebtn) { padding-inline:6px }
+}
 .dmWeek{display:inline-block;color:var(--accent);font-size:15px;vertical-align:middle;margin-left:10px}
 .picking [data-stack],.picking #dmFold{display:none!important}.uprow[data-up],.librow[data-lib]{cursor:pointer}.lkicon .dmGlyph,.iuicon .dmGlyph{width:1em;height:1em}.sicon .dmGlyph{width:21px;height:21px}.dmStack{position:relative;min-width:0}.dmStack .gtile{width:100%}
 .dmStack>button:last-child{position:absolute;bottom:29px;left:7px;border:1px solid #fff5;background:#231935ec;color:white;border-radius:7px;padding:5px 9px;font-size:12px;cursor:pointer;display:flex;align-items:center;gap:5px}
 .frow[data-p]:not(.gone){cursor:pointer}.fact [data-o="open"]{order:-1}
-.rtiles .rtile{border-radius:10px;border:1px solid color-mix(in srgb,var(--c) 38%,transparent);background:color-mix(in srgb,var(--c) 7%,transparent)}
-.rtiles .rtile.on{border-color:var(--c);box-shadow:inset 3px 0 var(--c);background:color-mix(in srgb,var(--c) 18%,transparent);color:inherit}
-.rtiles .rtile .rti{border-radius:7px}
+/* Keep category colors distinct from the user's custom list colors. */
+.rmd {
+  --td-today:#bb8aff; --td-sched:#ff819b; --td-all:#57d8df;
+  --td-flag:#ffb946; --td-done:#58df9d; --td-ai:#c496ff;
+  --td-mix:22%; --td-ink:41%; --td-deep:#231530;
+}
+@media (prefers-color-scheme:dark) {
+  .rmd { --td-mix:26%; --td-ink:74% }
+}
+.rtiles .rtile {
+  border-radius:10px; border:1.5px solid color-mix(in srgb,var(--c) 68%,var(--line));
+  background:color-mix(in srgb,var(--c) var(--td-mix),var(--panel)); box-shadow:none;
+}
+.rtiles .rtile b { color:color-mix(in srgb,var(--c) var(--td-ink),var(--ink)) }
+.rtiles .rtile .rtl { opacity:1 }
+.rtiles .rtile .rti { border-radius:7px; color:var(--td-deep) }
+.rtiles .rtile:hover { border-color:var(--c); box-shadow:0 2px 0 var(--c) }
+.rtiles .rtile.on {
+  background:var(--c); color:var(--td-deep); border-color:var(--edge);
+  box-shadow:2px 2px 0 var(--hard);
+}
+.rtiles .rtile.on b { color:inherit }
+.rtiles .rtile.on .rti { background:#ffffffbe }
+.rtiles .rtile[data-view="ai"], .rtiles .rtile[data-view="ai"] b { color:var(--td-deep) }
+.rtiles .rtile[data-view="ai"] {
+  background:var(--pro-spectrum); border-color:transparent;
+}
+.rtiles .rtile[data-view="ai"] .rti { background:#ffffffc9 }
+.rtiles .rtile[data-view="ai"].on { border-color:var(--edge); outline:2px solid var(--td-ai); outline-offset:2px }
+.rtiles .rtile[data-view="ai"].on .rti { background:var(--td-deep); color:#fff }
+.rmd .rtop h1 { color:color-mix(in srgb,var(--title-color) var(--td-ink),var(--ink)) }
+.rmd .rtop h1.foundTitle, .foundHead span {
+  width:fit-content; background:var(--pro-spectrum); background-clip:text; -webkit-background-clip:text;
+  color:transparent; filter:brightness(.7);
+}
+@media (prefers-color-scheme:dark) {
+  .rmd .rtop h1.foundTitle, .foundHead span { filter:brightness(1.15) }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .rtiles .rtile[data-view="ai"] { background-size:120% 100%; animation:tierShine 6s ease-in-out infinite }
+}
+@media (forced-colors:active) {
+  .rmd .rtop h1.foundTitle, .foundHead span { color:CanvasText; filter:none }
+  .rtiles .rtile.on { outline:2px solid Highlight }
+}
+.foundBox { background:color-mix(in srgb,#b57bff 9%,var(--panel)); border-color:color-mix(in srgb,#b57bff 70%,var(--line)) }
+.foundText { color:var(--ink) }
+.foundActions [data-accept] { background:color-mix(in srgb,#b57bff 17%,var(--panel)); border-radius:7px; padding-inline:9px }
+.rmd:has(.rtile.on) .rqgo:not(:disabled) { background:var(--c); color:var(--td-deep) }
 #dmPredict{position:fixed;z-index:999;background:var(--paper);color:var(--ink);border:1px solid currentColor;border-radius:9px;box-shadow:2px 3px #271d3940;padding:7px 11px;font-size:13px;pointer-events:none;max-width:calc(100vw - 24px)}
 @media(prefers-reduced-motion:no-preference){
 @keyframes dmPop{from{opacity:.45;transform:translateY(5px)}to{opacity:1;transform:none}}
@@ -4152,7 +4209,15 @@ function dayWords(d) {
   if (LANG.startsWith("zh")) return `${other ? x.getFullYear() + "年" : ""}${x.getMonth() + 1}月${x.getDate()}日 ${w}`;
   return `${w}, ${x.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(other ? { year: "numeric" } : {}) })}`;
 }
-const dateBtn = (id, d) => `<button class="btn datebtn bigday" id="${id}" aria-label="${t("pickDay")}" title="${d}">${dayWords(d)}${d === iso(new Date()) ? `<small>${t("today")}</small>` : ""}${CAL}</button>`;
+// Keep the status outside the picker. Reserve its space even on past dates.
+function dateControls(key, d, prev, next) {
+  const today = d === iso(new Date());
+  const mark = `<span class="dayNow" ${today ? "" : 'aria-hidden="true"'}>${t("today")}</span>`;
+  const arrow = (id, icon, enabled) => `<button class="btn" id="${key}${id}" ${enabled ? "" : "disabled"} title="${t(icon+"Day")}" aria-label="${t(icon+"Day")}">${dmIcon(icon)}</button>`;
+  const pick = `<button class="btn datebtn bigday" id="${key}Pick" aria-label="${t("pickDay")} · ${dayWords(d)}" title="${d}">${dayWords(d)}${CAL}</button>`;
+  const left = arrow("Prev","prev",prev), right = arrow("Next","next",next);
+  return `<div class="dayControls">${key === "d" ? left+pick+right+mark : mark+left+right+pick}</div>`;
+}
 
 // a new page slides in gently; re-drawing the same page (a summary arriving) doesn't
 let animNext = false, animTimer = null, loadTimer = null, placing = false;
@@ -4799,6 +4864,8 @@ async function loadRankWeek(r) {
 function renderToday(r, writing) {
   const f = r.facts, s = r.summary;
   const i = r.days.indexOf(f.day);
+  const prevDay = i > 0 ? r.days[i - 1] : r.days.filter(x => x < f.day).pop();
+  const nextDay = i >= 0 ? r.days[i + 1] : r.days.find(x => x > f.day);
   todayR = r;
   const sumText = writing ? `${loading(t("writingDay"))}` : s && s.summary ? md(esc(s.summary))
     : f.activities.length ? `<div>${localSummary(f)}</div>${r.signin ? signLine("dayNeedSignin", "tSignin") : freePlan() ? `<div class="lockline">${PRO}<span>${t("sumPro")}</span><button class="linkbtn" id="tPro">${t("seePro")}</button></div>`
@@ -4813,9 +4880,7 @@ function renderToday(r, writing) {
   const earlyLine = !startedNow ? "" : f.activities.length ? t("dayEarly", mins(f.active_s), mins(DAY_MIN_S)) : t("dayEmpty");
   mainFor("today").innerHTML = `<div class="head"><div><div class="meta">${f.last_ts ? t("upTo", fmt(f.last_ts, false)).replace(/^\s*·\s*/, "") : "&nbsp;"}</div>
       <h1>${t(fresh && !f.activities.length ? "ncH" : isToday ? "youDid" : r.early ? "lastTime" : "thatDay")}</h1></div>
-      <div class="row"><button class="btn" id="tPrev" ${i > 0 || (i < 0 && r.days.length) ? "" : "disabled"} title="${t("prevDay")}" aria-label="${t("prevDay")}">${dmIcon("prev")}</button>
-        <button class="btn" id="tNext" ${i >= 0 && i < r.days.length - 1 ? "" : "disabled"} title="${t("nextDay")}" aria-label="${t("nextDay")}">${dmIcon("next")}</button>
-        ${dateBtn("tPick", f.day)}</div></div>
+      <div class="row">${dateControls("t", f.day, prevDay, nextDay)}</div></div>
 
     ${macPermCard()}
     ${giftOn() ? giftCard(fresh) : fresh ? newcomerCard(f) : ""}
@@ -4837,9 +4902,6 @@ function renderToday(r, writing) {
     todayRank = b.dataset.rank; setPref("todayRank", todayRank); drawRank(r);
   });
   loadLoops();
-  const prevDay = i > 0 ? r.days[i - 1] : r.days.filter(x => x < f.day).pop();
-  const nextDay = i >= 0 ? r.days[i + 1] : r.days.find(x => x > f.day);
-  $("tPrev").disabled = !prevDay; $("tNext").disabled = !nextDay;
   $("tPrev").onclick = () => prevDay && showToday(prevDay).catch(showErr);
   $("tNext").onclick = () => nextDay && showToday(nextDay).catch(showErr);
   $("tPick").onclick = () => pickDate($("tPick"), f.day, r.days, (d) => showToday(d).catch(showErr));
@@ -5026,8 +5088,7 @@ function renderGallery() {
         : `<span class="keepbtn" role="button" data-keep="${x.id}" title="${esc(t("skTip"))}">${cxIcon("⤓")}${t("keepBtn")}</span>`}<div class="ellip"><b>${fmt(x.ts, false)}</b> <em>${esc(app(x.app))} — ${esc(x.title)}</em></div></button>`;
   mainFor("gallery").innerHTML = `<div class="head"><div><div class="meta">${t("nShots", shown.length)}</div>
       <h1>${t("gallery")}</h1></div>
-      <div class="row">${dmButton("dmFold","stack",localPrice("Group similar shots","折叠相似截图","摺疊相似截圖"),pref("dmFold",true))}<button class="btn" id="gUp">${cxIcon("⤒")}${t("ulBtn")}</button><button class="btn" id="gPrev" ${prev ? "" : "disabled"} title="${t("prevDay")}" aria-label="${t("prevDay")}">${dmIcon("prev")}</button>
-        <button class="btn" id="gNext" ${next ? "" : "disabled"} title="${t("nextDay")}" aria-label="${t("nextDay")}">${dmIcon("next")}</button>${dateBtn("gPick", r.day)}</div></div>
+      <div class="row">${dmButton("dmFold","stack",localPrice("Group similar shots","折叠相似截图","摺疊相似截圖"),pref("dmFold",true))}<button class="btn" id="gUp">${cxIcon("⤒")}${t("ulBtn")}</button>${dateControls("g", r.day, prev, next)}</div></div>
     <div class="ftabs"><button class="ftab on" id="gDayTab">${t("skDays")}</button><button class="ftab" id="gLibTab">${t("skTab")}${shotLib ? `<span>${shotLib.length}</span>` : ""}</button></div>
     ${r.shots.length ? `<div class="gfilters"><button class="gchip${gal.hour === null ? " on" : ""}" data-h="">${t("allDay")}</button>
         ${hours.map(h => `<button class="gchip${gal.hour === h ? " on" : ""}" data-h="${h}">${pad(h)}:00</button>`).join("")}
@@ -5111,7 +5172,7 @@ function foundSection(items, home = false) {
   const hint = localPrice("Suggestions only. No reminders unless you add and schedule one.",
     "仅供参考，不计入待办，也不会提醒。", "僅供參考，不計入待辦，也不會提醒。");
   return `<section class="foundBox" aria-label="${t("tdFound")}">
-    ${home ? `<div class="foundHead">${cxIcon("✨")} ${t("tdFound")}</div>` : ""}
+    ${home ? `<div class="foundHead">${cxIcon("✨")} <span>${t("tdFound")}</span></div>` : ""}
     <div class="foundHint">${hint}</div>
     ${items.slice(0,home ? 2 : items.length).map((o,i) => `<div class="foundRow">
       <div class="foundText">${o.who && !o.text.includes(o.who) ? esc(o.who)+" · " : ""}${esc(o.text)}</div>
@@ -5322,8 +5383,7 @@ function renderFiles(keepFocus) {
   const allDays = filesTab === "downloads" || filesTab === "library";
   mainFor("files").innerHTML = `<div class="head"><div><div class="meta">${filesTab === "downloads" ? t("dlAllDays") : filesTab === "library" ? t("libSub") : ""}</div>
       <h1>${t("files")}</h1></div>
-      <div class="row"><button class="btn" id="fUp">${cxIcon("⤒")}${t("ulBtn")}</button>${allDays ? "" : `<button class="btn" id="fPrev" ${prev ? "" : "disabled"} title="${t("prevDay")}" aria-label="${t("prevDay")}">${dmIcon("prev")}</button>
-        <button class="btn" id="fNext" ${next ? "" : "disabled"} title="${t("nextDay")}" aria-label="${t("nextDay")}">${dmIcon("next")}</button>${dateBtn("fPick", r.day)}`}</div></div>
+      <div class="row"><button class="btn" id="fUp">${cxIcon("⤒")}${t("ulBtn")}</button>${allDays ? "" : dateControls("f", r.day, prev, next)}</div></div>
     <div class="ftabs">${tab("files", t("fTabFiles"), r.files.length + (r.uploads || []).length)}${tab("library", t("libTab"), libData ? libData.length : null)}
       <input id="fQ" type="search" class="pvq" placeholder="${t(filesTab === "files" || filesTab === "library" ? "fSearch" : filesTab === "downloads" ? "fSearchDl" : "fSearchSite")}" value="${esc(filesQ)}" spellcheck="false"></div>
     ${body}
@@ -6008,7 +6068,7 @@ function tdView() {
   if (v === "today") {
     const items = O.filter(o => o.due && o.due <= td), late = items.filter(overdue), now = items.filter(o => !overdue(o));
     const at = (lo, hi) => now.filter(o => o.time && o.time >= lo && o.time < hi);
-    return { title: t("today"), color: "#8255BC", count: items.length, showList: true, add: { due: td }, empty: t("rmEmptyToday"),
+    return { title: t("today"), color: "var(--td-today)", count: items.length, showList: true, add: { due: td }, empty: t("rmEmptyToday"),
       groups: [{ label: t("rmOverdue"), items: tdSorted(late, "due"), cls: "bad" }, { label: t("rmAllDay"), items: now.filter(o => !o.time) },
         { label: t("rmMorning"), items: tdSorted(at("00:00", "12:00"), "due") }, { label: t("rmAfternoon"), items: tdSorted(at("12:00", "18:00"), "due") },
         { label: t("rmTonight"), items: tdSorted(at("18:00", "24:00"), "due") }] };
@@ -6020,27 +6080,27 @@ function tdView() {
       const g = groups[groups.length - 1];
       if (g.label === label && !g.cls) g.items.push(o); else groups.push({ label, items: [o] });
     }
-    return { title: t("rmSched"), color: "#FF3B30", count: items.length, showList: true, add: { due: td }, empty: t("rmEmptySched"), groups };
+    return { title: t("rmSched"), color: "var(--td-sched)", count: items.length, showList: true, add: { due: td }, empty: t("rmEmptySched"), groups };
   }
   if (v === "all") {
-    return { title: t("rmAll"), color: "var(--ink)", count: O.length, reorder: true, empty: t("tdNoneOpen"),
+    return { title: t("rmAll"), color: "var(--td-all)", count: O.length, reorder: true, empty: t("tdNoneOpen"),
       groups: withDone(() => true, tdLists().map(l => ({ label: (l.icon ? l.icon + " " : "") + l.name, color: l.color, list: l.id, always: false,
         items: tdSorted(O.filter(o => effList(o) === l.id), "all") }))) };
   }
   if (v === "flag") {
     const items = O.filter(o => o.flag);
-    return { title: t("rmFlag"), color: "#FF9500", count: items.length, showList: true, reorder: true, add: { flag: true }, empty: t("rmEmptyFlag"),
+    return { title: t("rmFlag"), color: "var(--td-flag)", count: items.length, showList: true, reorder: true, add: { flag: true }, empty: t("rmEmptyFlag"),
       groups: withDone(o => o.flag, [{ items: tdSorted(items, "flag") }]) };
   }
   if (v === "done") {
     const items = doneOf(() => true), groups = [];
     for (const o of items) { const d = o.done_at ? iso(new Date(o.done_at * 1000)) : o.day, label = dueDay(d), g = groups[groups.length - 1];
       if (g && g.label === label) g.items.push(o); else groups.push({ label, items: [o] }); }
-    return { title: t("rmDone"), color: "#8E8E93", count: items.length, showList: true, noAdd: true, noSort: true, empty: t("tdNoneOld"), groups };
+    return { title: t("rmDone"), color: "var(--td-done)", count: items.length, showList: true, noAdd: true, noSort: true, empty: t("tdNoneOld"), groups };
   }
   if (v === "ai") {
     const items = L.suggestions || [];
-    return { title: t("tdFound"), color: "var(--muted)", count: items.length, noAdd: true, noSort: true,
+    return { title: t("tdFound"), color: "var(--td-ai)", count: items.length, noAdd: true, noSort: true,
       empty: localPrice("No suggestions right now", "暂时没有建议", "暫時沒有建議"), groups: [], suggestions: items };
   }
   if (v.startsWith("tag:")) {
@@ -6259,8 +6319,8 @@ function renderTodos() {
   mainFor("todos").innerHTML = `<div class="rmd${sel ? " haspane" : ""}">
     <aside class="rside">
       <input id="tdQ" type="search" class="pvq rsearch" placeholder="${t("tdSearch")}" value="${esc(todoQ)}" spellcheck="false">
-      <div class="rtiles">${tile("today", `<span class="rcal">${new Date().getDate()}</span>`, "#8A51AE", t("today"))}${tile("sched", dmIcon("date"), "#BE5869", t("rmSched"))}
-        ${tile("all", dmIcon("lines"), "#52796F", t("rmAll"))}${tile("flag", FLAGSVG, "#FF9500", t("rmFlag"))}${tile("done", dmIcon("done"), "#32816C", t("rmDone"))}${tile("ai", dmIcon("spark"), "#7660AC", t("tdFound"))}</div>
+      <div class="rtiles">${tile("today", `<span class="rcal">${new Date().getDate()}</span>`, "var(--td-today)", t("today"))}${tile("sched", dmIcon("date"), "var(--td-sched)", t("rmSched"))}
+        ${tile("all", dmIcon("lines"), "var(--td-all)", t("rmAll"))}${tile("flag", FLAGSVG, "var(--td-flag)", t("rmFlag"))}${tile("done", dmIcon("done"), "var(--td-done)", t("rmDone"))}${tile("ai", dmIcon("spark"), "var(--td-ai)", t("tdFound"))}</div>
       <div class="rsec">${t("rmMyLists")}</div>
       <div class="rlists">${tdLists().map(l => `<button class="rlist${todoView === "list:" + l.id && !todoQ ? " on" : ""}" data-view="list:${esc(l.id)}" data-drop="list:${esc(l.id)}">
           <span class="rldot" style="background:${l.color}">${l.icon || LISTSVG}</span><span class="rlname">${esc(l.name)}</span><span class="rlcnt">${c["list:" + l.id]}</span></button>`).join("")}</div>
@@ -6268,7 +6328,7 @@ function renderTodos() {
       ${tags.length ? `<div class="rsec">${t("rmTags")}</div><div class="rtags">${tags.map(([x, n]) => `<button class="rtagb${todoView === "tag:" + x && !todoQ ? " on" : ""}" data-view="tag:${esc(x)}" data-drop="tag:${esc(x)}">#${esc(x)} <span>${n}</span></button>`).join("")}</div>` : ""}
     </aside>
     <section class="rmain">
-      <div class="rtop"><div><h1 style="color:${V.color}">${esc(V.title)}</h1><div class="meta">${t("rmCount", V.count)}</div></div>
+      <div class="rtop"><div><h1 class="${V.suggestions ? "foundTitle" : ""}" style="--title-color:${V.color}">${esc(V.title)}</h1><div class="meta">${t("rmCount", V.count)}</div></div>
         <div class="row" style="gap:8px">${L.can_check && L.open.length > 0 && ["all", "today"].includes(todoView) ? `<button class="btn" id="tdCheck" ${checking ? "disabled" : ""}>${checking ? loading(t("checkingDone")) : t("tdCheck")}</button>` : ""}
           ${V.noSort ? "" : `${sortBtn("tdSort", t("rmS_" + sortVal))}`}
           ${V.noAdd && todoView !== "ai" ? "" : `<button class="btn" id="tdMore" aria-label="${t("fMore")}" title="${t("fMore")}">⋯</button>`}</div></div>
@@ -7094,12 +7154,12 @@ async function showDay(d, at) {
   }
   if (!r.sessions.length) html = `<div class="empty">${statusArt(18)}${t("nothingOn", esc(r.day))}</div>`;
   const i = r.days.indexOf(r.day);
+  const prev = i > 0 ? r.days[i - 1] : r.days.filter(x => x < r.day).pop();
+  const next = i >= 0 ? r.days[i + 1] : r.days.find(x => x > r.day);
   if (at !== undefined && at !== "") tlShowing = "detail";
   mainFor("day").innerHTML = `<div id="tlWrap"><div class="daybar">
       <div class="seg tlseg" id="tlSeg" role="tablist">${["simple", "detail"].map(k => `<button data-tv="${k}" role="tab" title="${t(k==="simple"?"tsSimple":"tsDetail")}" aria-label="${t(k==="simple"?"tsSimple":"tsDetail")}">${dmIcon(k==="simple"?"simple":"lines")}</button>`).join("")}</div>
-      <button class="btn" id="dPrev" title="${t("prevDay")}" aria-label="${t("prevDay")}">${dmIcon("prev")}</button>
-      ${dateBtn("dPick", r.day)}
-      <button class="btn" id="dNext" title="${t("nextDay")}" aria-label="${t("nextDay")}">${dmIcon("next")}</button>
+      ${dateControls("d", r.day, prev, next)}
       <label style="position:absolute;left:-9999px" for="dHour">${t("pickTime")}</label>
       <select class="btn" id="dHour"><option value="">${t("pickTime")}</option>
         ${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${hours.includes(h) ? "" : "disabled"} ${String(at) === String(h) ? "selected" : ""}>${pad(h)}:00</option>`).join("")}</select>
@@ -7128,9 +7188,6 @@ async function showDay(d, at) {
   document.querySelectorAll(".hours button").forEach(el => el.onclick = () => {
     document.querySelectorAll(".hours button").forEach(b => b.classList.toggle("on", b === el));
     glideInto($("h-" + el.dataset.h), { block: "start" }); });
-  const prev = i > 0 ? r.days[i - 1] : r.days.filter(x => x < r.day).pop();
-  const next = i >= 0 ? r.days[i + 1] : r.days.find(x => x > r.day);
-  $("dPrev").disabled = !prev; $("dNext").disabled = !next;
   $("dPrev").onclick = () => prev && showDay(prev).catch(showErr);
   $("dNext").onclick = () => next && showDay(next).catch(showErr);
   $("dPick").onclick = () => pickDate($("dPick"), r.day, r.days, (d) => showDay(d, $("dHour").value).catch(showErr));
