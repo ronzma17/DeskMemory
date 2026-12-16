@@ -706,10 +706,10 @@ def run_tray(cfg: Config, login: bool = False) -> int:
         pystray.MenuItem(tool_label("Quick Search", "快速搜索", "快速搜尋") if sys.platform == "darwin" else "Quick Search", lambda icon, item: show_mode("mini")),
         pystray.MenuItem(pause_label, toggle_pause),
         pystray.MenuItem(tool_label("Safe mode", "安全模式", "安全模式") if sys.platform == "darwin" else "Safe mode", toggle_safe, checked=lambda item: safe_now()),
-        pystray.Menu.SEPARATOR,
-        pystray.MenuItem(tool_label("Quit DeskMemory", "退出 DeskMemory", "結束 DeskMemory") if sys.platform == "darwin" else "Quit DeskMemory", quit_),
         *([pystray.Menu.SEPARATOR, pystray.MenuItem(tool_label("Take a screenshot", "截图", "截圖"), snip_now),
            pystray.MenuItem(tool_label("Clipboard", "剪贴板", "剪貼簿"), open_clips)] if sys.platform in ("win32", "darwin") else []),
+        pystray.Menu.SEPARATOR,
+        pystray.MenuItem(tool_label("Quit DeskMemory", "退出 DeskMemory", "結束 DeskMemory") if sys.platform == "darwin" else "Quit DeskMemory", quit_),
     )
     from .tray_menu import icon_class
     icon = icon_class(pystray.Icon)("DeskMemory", make_icon("recording", brainicon_size()), "DeskMemory", menu)
