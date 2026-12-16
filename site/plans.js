@@ -31,8 +31,9 @@ const DeskPlans = (() => {
       [
         "<b>Unlimited</b> recording and search",
         "<b>Local keyword search in milliseconds.</b> Find screens, pages and files you saw.",
-        "<b>Daily timeline.</b> See what you did, when and for how long.",
-        "<b>Personal to-dos.</b> Save tasks, set reminders and tick them off.",
+        "<b>Timeline and to-dos.</b> See your day at a glance and get reminders.",
+        "<b>One-key screenshots</b>",
+        "<b>Clipboard stores multiple different texts</b>, quick to paste",
         "Keep your records encrypted on your PC and back them up to your own Google Drive."
       ],
       [
@@ -99,8 +100,9 @@ const DeskPlans = (() => {
       [
         "<b>不限次数</b>录制和搜索",
         "<b>本地关键词搜索，毫秒级响应</b>，找回当时的屏幕画面、网页和文件",
-        "<b>每日活动时间线</b>，几点做了什么、花了多久，一目了然",
-        "<b>个人待办清单</b>，随手记下任务，设置提醒，完成后一键勾选",
+        "<b>时间线和待办</b>，几点做了什么、花了多久一目了然；随手记任务，按时提醒",
+        "<b>一键截图</b>",
+        "<b>剪切板储存多个不同文案</b>，可快速粘贴",
         "记忆在本机加密保存，支持备份到自己的 Google Drive"
       ],
       [
@@ -167,8 +169,9 @@ const DeskPlans = (() => {
       [
         "<b>不限次數</b>錄製和搜尋",
         "<b>本地關鍵字搜尋，毫秒級響應</b>，找回當時的螢幕畫面、網頁和檔案",
-        "<b>每日活動時間線</b>，幾點做了什麼、花了多久，一目瞭然",
-        "<b>個人待辦清單</b>，隨手記下任務，設定提醒，完成後一鍵勾選",
+        "<b>時間線和待辦</b>，幾點做了什麼、花了多久一目瞭然；隨手記任務，按時提醒",
+        "<b>一鍵截圖</b>",
+        "<b>剪貼簿儲存多個不同文案</b>，可快速貼上",
         "記憶在本機加密儲存，支援備份到自己的 Google Drive"
       ],
       [
