@@ -1,247 +1,161 @@
-# DeskMemory
+<p align="center">
+  <img src="site/img/brain.png" width="96" alt="" style="image-rendering: pixelated">
+</p>
 
-A local, private, searchable memory of everything shown on your screen (Windows).
+<h1 align="center">DeskMemory</h1>
 
-Every few seconds DeskMemory takes a screenshot, skips it if nothing changed,
-reads the text with the OCR engine built into Windows, and adds it to a
-full-text index. Later you can search for a container number, a name, or a
-phrase and jump back to the exact screen where you saw it.
+<p align="center">
+  <b>Can't recall it? Search it.</b><br>
+  A private, searchable memory of what you saw on your computer.
+</p>
 
-> **Status:** prototype (weeks 1-3 of 6): screen text, file activity and browser
-> history are recorded and searchable from the command line, with normal/safe
-> modes and encrypted storage. Retention, a tray icon and a web UI are next.
-> See the [roadmap](#roadmap).
+<p align="center">
+  <a href="https://mydeskmemory.com">Website</a> ·
+  <a href="https://mydeskmemory.com/#download">Download for Windows</a> ·
+  <a href="https://mydeskmemory.com/changelog.html">What's new</a> ·
+  <a href="https://mydeskmemory.com/zh/">中文</a> ·
+  <a href="mailto:support@mydeskmemory.com">Support</a>
+</p>
 
-## Privacy first
+---
 
-A tool that records your screen is sensitive software, so privacy is part of
-the design, not an add-on:
+Forgot which email had that number, which site you saw that hotel on, or where a
+file went? DeskMemory keeps an encrypted record of your screen on your own PC.
+Search a word you remember and you're back on the exact screen, with the time and
+the app. Only remember the gist? Ask AI in plain words.
 
-- **Everything stays on your computer.** No network calls, no cloud, no telemetry.
-- Data is stored in `%LOCALAPPDATA%\DeskMemory`, outside the code folder and
-  outside OneDrive/Dropbox sync.
-- **File activity is metadata only**: names, folders, times and sizes of files in
-  Desktop, Documents and Downloads. File contents are never opened or read.
-- **Browser history** (Chrome/Edge) is read from the browser's own local history
-  file. Private/Incognito windows are never in it. URL query strings are dropped
-  before saving (they can contain login tokens or reset links); only search
-  words like `?q=` are kept, and one-time ids in URL paths become `:id` (both modes).
-- **Delete everything** at any time: close DeskMemory and delete that folder.
-- **Two modes.** People want different things, so you choose:
+## What it does
 
-  | | Normal (default) | Safe |
-  |---|---|---|
-  | What's on screen | recorded as is | recorded, minus the items below |
-  | Private / InPrivate browser windows, password managers | recorded | never captured (checked *before* the screenshot) |
-  | Card numbers, keys and passwords, verification codes | recorded | replaced in the text, blacked out on the screenshot |
-  | Your own exclusions (below) | apply | apply |
+- **Search what you saw.** Every app, every page, every document: type a word, a
+  name or an order number and get the screen where it appeared. Search runs on your
+  PC in milliseconds and works for English and Chinese.
+- **Ask AI.** "How much was that power bill, and when's it due?" AI answers from
+  your own screens and shows the screenshots it used.
+- **Your day at a glance.** A timeline of what you did and for how long, daily
+  summaries and weekly reports, and to-dos it can pick up for you.
+- **One-key screenshots.** `Alt+Shift+S`: click a window to copy it, or drag an
+  area and mark it up with a pen, highlighter, shapes, arrows, mosaic or text.
+- **A clipboard that keeps multiple copies.** Turn it on in Settings and paste
+  any of them again quickly.
+- **Quick Search anywhere.** `Alt+Shift+M` opens a small search bar over any app.
+- **Your library.** A gallery of screenshots by day, your own screenshots and
+  uploads, files, favorites and notes, all searchable.
 
-  ```powershell
-  python -m deskmemory safe on     # a running `record` switches within one frame
-  python -m deskmemory safe off
-  python -m deskmemory safe        # which mode am I in?
-  ```
+## Privacy
 
-  The lock screen and blank frames are skipped in both modes (nothing to read).
-  Safe mode is best effort: it works from OCR text, and very small text can be
-  misread (e.g. Chinese "验证码" in a tiny font), so a code next to it is then missed.
-- **Your exclusions (optional, empty by default)**: no block-list of "bad sites"
-  can ever be complete, so the main protection is redacting sensitive *content*
-  and encryption. On top of that you choose what you never want remembered:
+A tool that records your screen has to earn trust, so privacy is part of the design:
 
-  ```powershell
-  python -m deskmemory exclude app Code.exe        # VS Code is never captured
-  python -m deskmemory exclude title "Bank of America"
-  python -m deskmemory exclude site chase.com      # not imported from browser history
-  python -m deskmemory exclude folder "D:\Private" # file activity there is ignored
-  python -m deskmemory folders add "D:\Work"       # choose which folders are watched
-  ```
+- **On your PC, encrypted.** The database is SQLCipher (AES-256) and every
+  screenshot is AES-256-GCM encrypted before it touches the disk. The key is
+  protected by Windows (DPAPI), so only your Windows account on this PC can open it.
+- **You decide what's remembered.** Exclude apps, sites and folders, pause from the
+  tray (`Ctrl+Alt+P`), and delete records by time, app or site.
+- **Private windows stay private.** Private / InPrivate browser windows are skipped,
+  and private windows and sensitive sites are kept out of AI summaries and reports.
+- **Safe mode** masks card numbers, keys, passwords and one-time codes before the
+  screen is saved (best effort, it works from the recognized text).
+- **AI only sees what it needs.** Searching happens on your PC; when you ask AI,
+  only the relevant text is sent, with sensitive items redacted. No AI? Search,
+  timeline and screenshots work without it.
+- **Backups are yours.** Optional, encrypted backups go to a hidden app folder in
+  your own Google Drive. A recovery code lets you move your memory to a new PC.
 
-  When an excluded window is in front, nothing is captured. When it is only
-  *visible* (in a corner, behind another window), exactly the visible part is
-  blacked out before OCR and saving, so its content never reaches disk.
-  Adding an exclusion offers to delete what was already recorded. The lists live
-  in `%LOCALAPPDATA%\DeskMemory\settings.json` (not in this repo).
-- **Forget**: `python -m deskmemory forget --app X` / `--domain Y` deletes rows,
-  index entries and image files, then compacts the database so the data is
-  physically gone.
-- **Safe mode: sensitive content is redacted on any site or app**, before indexing, and blacked
-  out on the screenshot before it is saved: card numbers (network prefix + Luhn
-  checksum), API keys and tokens (known formats, `password: ...` labels, and
-  high-entropy random strings), and verification codes. Measured on fake data (`python tools/redact_eval.py`, 2,400 secrets and 3,200
-  look-alikes): 99.5% caught, 0.1% false alarms (all from random 16-digit numbers
-  that happen to pass the card checks). The look-alikes include shapes found on real
-  recordings: Gmail ids in the address bar, words joined by dashes, sentences whose spaces OCR lost,
-  and calendar rows.
-- **Known limitation**: Chrome only puts "Incognito" in the window title on the
-  New Incognito Tab page, so once a site is open, Chrome Incognito windows are NOT
-  recognised (Edge InPrivate windows always are). Chrome never writes Incognito
-  browsing into its history file, so browser history is unaffected.
-- **Encrypted at rest (both modes)**: the database is a SQLCipher file (AES-256,
-  full-text search still works) and every screenshot is AES-256-GCM encrypted
-  (`.jpg.enc`) before it touches the disk. The random key is wrapped with Windows
-  DPAPI, so only your Windows account on this PC can unlock it; there is no
-  password to type. This protects a lost disk, a copied folder or a backup; it
-  does not protect against a program running as you while you are logged in.
-  `show` decrypts into a temporary copy that is deleted again after 15 seconds.
-  Upgrading from an older version: stop `record`, then run
-  `python tools/encrypt_existing.py` once.
-- **Forgets on a schedule** (you choose; 0 = forever):
+More in the [privacy policy](https://mydeskmemory.com/privacy.html).
 
-  | | default |
-  |---|---|
-  | full screenshots | 7 days |
-  | key screenshots (first of each window, then one per 10 min, 640 px wide) | 1 year |
-  | text, file activity, browser history (what search uses) | 5 years |
+## Download
 
-  ```powershell
-  python -m deskmemory keep                     # show the rules
-  python -m deskmemory keep screenshots 30      # change one
-  python -m deskmemory cleanup                  # preview, then apply now
-  ```
+**Windows 10 (1809 or later) or Windows 11, 64-bit:**
+[DeskMemory-Setup.exe](https://mydeskmemory.com/#download). The installer is in
+English, 简体中文 and 繁體中文.
 
-  Nothing is deleted automatically until you have run `cleanup` once yourself;
-  after that `record` applies the rules every hour.
-- **Recovery code and backups** (no account, no server): the key only works on
-  this PC, so set up a recovery code once (20 characters, shown once, kept in your
-  password manager or on paper). A second copy of the key is locked with it.
+The installer isn't code-signed yet, so Windows may show "Windows protected your
+PC" the first time. Click **More info → Run anyway**.
 
-  ```powershell
-  python -m deskmemory recovery            # make the code (or --check / --new)
-  python -m deskmemory export              # one encrypted .smbak file with everything
-  python -m deskmemory import backup.smbak # on a new PC: file + code = all back
-  ```
+**macOS 14 or later:** in development. A preview runs from source (below).
 
-  The export holds the database and screenshots (already encrypted), your settings
-  (encrypted) and the code-locked key, never the PC-bound one.
+Installed copies update themselves from the app (Settings → What's new).
 
-  Automatic backups, so nobody has to remember: pick a folder on another disk or
-  in OneDrive, and the recorder / tray writes one every 7 days and keeps the newest 3
-  (it only ever deletes its own `DeskMemory-auto-*` files there). Backups work
-  while recording: the database is copied with SQLite's online backup.
+## Plans
 
-  ```powershell
-  python -m deskmemory autobackup set "$HOME\OneDrive\DeskMemory backups"
-  python -m deskmemory autobackup now      # or tray > Back up now
-  ```
+| | Free | Pro | Max |
+|---|---|---|---|
+| Recording, search, timeline, to-dos, screenshots, clipboard | ✓ | ✓ | ✓ |
+| AI chat, daily summaries, weekly reports | | ✓ | ✓ |
+| Credits each month | | 9,000 | 60,000 |
+| Claude Opus 5.5 | | | ✓ |
+| Price | $0 | $16.99/month ($8.99 first month) | $100/month |
 
-## How it works
-
-```
-screenshot (mss) ─► changed? (dHash) ─► OCR (Windows.Media.Ocr) ─► encrypted JPEG + SQLCipher FTS5
-                         │ no
-                         └─► skip
-```
-
-- **Change detection:** a 256-bit perceptual hash (dHash). If it differs from
-  the last kept frame by only a few bits, the frame is skipped.
-- **Search:** SQLite FTS5 with the `trigram` tokenizer, so substring search
-  works for both IDs like `CMAU1234567` and Chinese text with no spaces.
+New accounts get **1,000 free Credits** on sign-in. Yearly plans and extra Credits
+are on the [website](https://mydeskmemory.com/#pricing).
 
 ## Quick start
 
-Requires Windows 10/11 and Python 3.10+.
+To run from source instead of the installer.
+
+**Windows** (Python 3.10+):
 
 ```powershell
-git clone https://github.com/<your-username>/deskmemory.git
-cd deskmemory
+git clone https://github.com/ronzma17/DeskMemory.git
+cd DeskMemory
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
-pythonw -m deskmemory tray                 # runs in the tray, no console window
-python -m deskmemory record --minutes 10   # or in a terminal; Ctrl+C to stop early
-python -m deskmemory search CMAU1234567
-python -m deskmemory show 42               # open the screenshot for result #42
-python -m deskmemory where Booking         # where did a file go? (renames, moves)
-python -m deskmemory web resume            # which site was that on? (browser history)
-python -m deskmemory stats
+pythonw -m deskmemory tray     # records in the background, tray icon
+python -m deskmemory app       # opens the DeskMemory window
 ```
 
-### The DeskMemory window
-
-Tray > Open DeskMemory (also a left-click on the icon), or `python -m deskmemory app`,
-opens DeskMemory in its own window (WebView2, the Edge engine built into Windows;
-no browser tab, no disk cache). Closing the window keeps recording in the tray.
-`python -m deskmemory ui` still opens the same page in your web browser. It is a local page: search with highlighted matches and thumbnails, browser
-history and file trails next to them, a timeline of each day, and a viewer where
-← / → step through time and T shows the text read from that screen.
-It only listens on 127.0.0.1, every request needs a random token that changes on
-each start, and screenshots are decrypted in memory and sent with `no-store`.
-
-### Questions (optional, off by default)
+Windows reads text with its built-in OCR and the language packs you have. To add
+Chinese (PowerShell as Administrator):
 
 ```powershell
-python -m deskmemory ai setup     # paste a Gemini API key (stored with DPAPI)
-python -m deskmemory ai on        # shows exactly what will be sent, asks for "yes"
-python -m deskmemory ask "which shipment was the oversized one?"
-```
-
-The AI doesn't see your memory: it calls local tools (search the screen text,
-read one screen, search browser history, search files), our search runs on your
-PC, and only those results go back, redacted (card numbers, keys, codes). Answers
-cite the screens they came from (`[#4153]`, clickable in the ui), and every
-answer lists everything that was sent. Try it safely on invented data first:
-`python tools/make_demo_data.py`.
-
-#### Without your own key: the relay
-
-`server/relay.py` is a small FastAPI service that holds ONE Gemini key on the
-server: users sign in (a signed token; Google sign-in is next), get a daily
-allowance, and the relay forwards their requests. It stores no questions or
-answers, only a count per user per day, and passes through only the fields Gemini
-needs. The app side is the same question loop with a different provider:
-`python -m deskmemory ai relay https://...`.
-
-### Two modes for your data across PCs
-
-* **Convenient (default for most people)**: sign in with Google once (`login URL`,
-  then `cloud on`). Every day an encrypted backup (database + key screenshots,
-  a few hundred MB) goes to a hidden app folder in *your* Google Drive, and the key is
-  kept by the relay, encrypted with Cloud KMS and bound to your account. On a new
-  PC: `python -m deskmemory restore URL`, sign in, everything is back. Trade-off,
-  stated before you turn it on: the server could open your data.
-* **Private**: `cloud off`. The server forgets the key; only your recovery code
-  (`recovery`, `export`, `import`) can move your memory to another PC.
-
-### Tray icon
-
-`pythonw -m deskmemory tray` puts a dot in the notification area. Colour shows the
-state: green recording, blue recording in safe mode, orange not capturing right
-now (private window, lock screen, an excluded app), grey paused. Right-click:
-pause / resume (also left-click), safe mode, open a search terminal, open the data
-folder or log, start with Windows, quit. While paused, file activity and browser
-history from that time are not saved either. Only one recorder runs at a time.
-
-### OCR languages
-
-Windows OCR uses the language packs installed on your system. To check and add
-Chinese (run PowerShell as Administrator):
-
-```powershell
-Get-WindowsCapability -Online | Where-Object Name -like 'Language.OCR*'
 Add-WindowsCapability -Online -Name 'Language.OCR~~~zh-CN~0.0.1.0'
 ```
 
-## Tests
+**macOS 14+ preview** (Python 3.12, `brew install sqlcipher`): the same
+`pip install -r requirements.txt`, then `python -m deskmemory tray`. Grant Screen
+Recording and Accessibility when macOS asks. Quick Search is `Option+Shift+M`.
+
+### Command line
 
 ```powershell
-python -m pytest
+python -m deskmemory search CMAU1234567   # search screen text
+python -m deskmemory show 42              # open the screenshot for result #42
+python -m deskmemory where Booking        # where did a file go (renames, moves)
+python -m deskmemory web resume           # which site was it (browser history)
+python -m deskmemory snip                 # take one screenshot (Windows)
+python -m deskmemory stats
+python -m deskmemory --help               # everything else
 ```
 
-## Roadmap
+## How it works
 
-- [x] Week 1: capture, dHash de-duplication, Windows OCR, FTS5 search (CLI)
-- [x] Week 2: line de-duplication, file activity (`where`), browser history (`web`)
-- [x] Week 3: privacy layer: normal/safe mode, exclusions, redaction of secrets,
-      encryption (SQLCipher + DPAPI)
-- [ ] Week 4: faster encrypted search (page cache), auto-expiry with key screenshots,
-      tray icon with pause, key backup
-- [ ] Week 5: local web UI (127.0.0.1 only) ✓, questions with sources (Gemini) ✓,
-      then a small server so users don't need a key
-- [ ] Week 6: measurements, demo video
-- [ ] Later: semantic search, natural-language questions
+```
+screenshot ─► changed? (dHash) ─► OCR (Windows / Apple Vision) ─► encrypted JPEG + SQLCipher full-text index
+                   │ no                                                       │
+                   └─► skip                         search · timeline · AI answers (relevant text only)
+```
+
+- **Change detection:** a 256-bit perceptual hash; frames that barely changed are skipped.
+- **Search:** SQLite FTS5 with the trigram tokenizer, so IDs like `CMAU1234567`
+  and Chinese text without spaces both match.
+- **AI:** the model calls local tools (search the screen text, read one screen,
+  browser history, files). Requests go through a small relay (`server/`) that
+  holds the API keys, counts usage and stores no questions or answers.
+
+## Repository
+
+| Folder | What's in it |
+|---|---|
+| `deskmemory/` | the app: recorder, OCR, encrypted store, tray, window (`web/index.html`), AI, backups, screenshot tool |
+| `server/` | the relay (FastAPI on Cloud Run): sign-in, AI requests, plans and Stripe webhooks |
+| `site/` | mydeskmemory.com (GitHub Pages) |
+| `packaging/` | PyInstaller, the Inno Setup installer, MSIX |
+| `tools/` | evaluation, migration and website build scripts |
+| `tests/` | tests for the app and the server (`python -m pytest -q tests server/tests`) |
+
+Releases are built by GitHub Actions when a version tag is pushed.
 
 ## License
 
-MIT
+[MIT](LICENSE). Questions or feedback: [support@mydeskmemory.com](mailto:support@mydeskmemory.com).
