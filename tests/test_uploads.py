@@ -192,3 +192,20 @@ def test_library_pins(data):
     import pytest
     with pytest.raises(ValueError):
         api.lib_pins({"kind": "todo", "ids": [1]})
+
+
+def test_todo_links_uploaded_image_and_file_without_copying_contents(tmp_path, data):
+    api = api_of(tmp_path)
+    api._ai_ok = lambda: False
+    stamp = datetime.now()
+    picture = api.upload("sample.png", _png(), stamp.timestamp())
+    doc = api.upload("brief.txt", b"Example", stamp.timestamp())
+    result = api.update_loop({"day": stamp.date().isoformat(), "action": "add",
+                              "text": "Read\nReview", "item": {"attachments": [picture, doc]}})
+    task = next(x for x in result["open"] if x["text"] == "Read\nReview")
+    files = api.uploads_list()["items"]
+    for a in task["attachments"]:
+        assert any(all(row[k] == v for k, v in a.items()) and row["disk"] for row in files)
+    assert [a["kind"] for a in task["attachments"]] == ["picture", "file"]
+    api.update_loop({"day": task["day"], "id": task["id"], "action": "set", "item": {"attachments": []}})
+    assert uploads.read(api.store, tmp_path, doc["id"]) == ("brief.txt", b"Example")

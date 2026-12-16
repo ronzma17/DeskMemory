@@ -573,3 +573,20 @@ def test_ignored_screen_item_never_pops_up_as_a_reminder(tmp_path):
     diary.set_loops(s, "2026-11-26", [{"id":"ai0-2026-11-26", "by":"ai", "text":"Email team"}])
     assert not diary.all_loops(s)["suggestions"]
     s.close()
+
+
+def test_todo_attachment_references_and_line_breaks(tmp_path):
+    store = day(tmp_path)
+    d = "2026-11-25"
+    refs = [{"kind": "picture", "id": 3, "name": "a.png", "ts": T("09:00")},
+            {"kind": "file", "id": 8, "name": "report.pdf", "ts": T("10:00")}]
+    diary.update_loop(store, d, "", "add", text="First line\nSecond line",
+                      item={"attachments": [dict(refs[0], path="ignored"), refs[1], None, {"id": -1}]})
+    o = diary.loops(store, d)[-1]
+    assert o["text"] == "First line\nSecond line" and o["attachments"] == refs
+    diary.update_loop(store, d, o["id"], "set", item={"notes": "a\nb", "text": "c\nd"})
+    diary.update_loop(store, d, o["id"], "done")
+    saved = diary.loops(store, d)[-1]
+    assert (saved["text"], saved["notes"], saved["attachments"]) == ("c\nd", "a\nb", refs)
+    diary.update_loop(store, d, o["id"], "set", item={"attachments": refs[1:]})
+    assert diary.loops(store, d)[-1]["attachments"] == refs[1:]

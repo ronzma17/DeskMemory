@@ -406,7 +406,7 @@ def _clean(o: dict) -> dict:
 # ---- 12-10: like iPhone Reminders: notes, a date (and time), priority, flag, a list, tags,
 # subtasks, repeat, a link, and your own order ----------------------------------------------
 REPEATS = ("", "daily", "weekdays", "weekly", "biweekly", "monthly", "yearly")
-DETAILS = ("notes", "due", "time", "early", "priority", "flag", "list", "tags", "subtasks", "repeat", "url", "when", "suggest", "show_home")
+DETAILS = ("attachments", "notes", "due", "time", "early", "priority", "flag", "list", "tags", "subtasks", "repeat", "url", "when", "suggest", "show_home")
 # 12-10: remind me this many minutes BEFORE (a 3 pm dentist needs a heads-up, not a 3 pm alert)
 EARLY = (0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080)
 WHEN_KINDS = ("app", "site", "text")     # 12-10: "remind me when I open… / visit… / see… on screen"
@@ -443,6 +443,20 @@ def _hm(v) -> str:
     return f"{int(m[1]):02d}:{m[2]}" if m and int(m[1]) < 24 and int(m[2]) < 60 else ""
 
 
+def _attachments(value) -> list[dict]:
+    """Only store library references. Local paths and file contents never belong in a task."""
+    result = []
+    for a in value[:10] if isinstance(value, list) else []:
+        if not isinstance(a, dict) or a.get("kind") not in ("picture", "file"):
+            continue
+        if type(a.get("id")) is not int or a["id"] <= 0 or type(a.get("ts")) not in (int, float):
+            continue
+        if not isinstance(a.get("name"), str) or not a["name"].strip():
+            continue
+        result.append({"kind": a["kind"], "id": a["id"], "name": a["name"][:200], "ts": a["ts"]})
+    return result
+
+
 def _details(o: dict) -> dict:
     due = _date(o.get("due"))
     try:
@@ -463,7 +477,8 @@ def _details(o: dict) -> dict:
         early = int(o.get("early") or 0)
     except (TypeError, ValueError):
         early = 0
-    return {"notes": str(o.get("notes") or "").strip()[:2000], "due": due, "time": _hm(o.get("time")) if due else "",
+    return {"attachments": _attachments(o.get("attachments")),
+            "notes": str(o.get("notes") or "").strip()[:2000], "due": due, "time": _hm(o.get("time")) if due else "",
             "early": early if due and early in EARLY else 0,
             "priority": pri, "flag": bool(o.get("flag")), "list": str(o.get("list") or "")[:16], "tags": tags[:10],
             "subtasks": subs, "repeat": o.get("repeat") if o.get("repeat") in REPEATS and due else "",

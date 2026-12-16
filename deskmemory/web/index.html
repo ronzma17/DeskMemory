@@ -768,6 +768,10 @@
   .dmAuto .dmHint { margin-top:2px; }
   .dmRec { border-radius:4px; background:#c7f4e2; color:#135944; padding:2px 6px; font-size:11px; }
   @media (prefers-color-scheme:dark) { .dmRec { background:#1e493e; color:#92e9c7; } }
+  @container dmPicker (width > 555px) {
+    .dmOptions .dmChoice:has(input[value^="gemini-"]) { grid-column:1 }
+    .dmOptions .dmChoice:has(input[value^="claude-"]) { grid-column:2 }
+  }
   @container dmPicker (max-width:740px) {
     .dmGroup { grid-template-columns:minmax(0,1fr); gap:8px; }
     .dmLevel { display:flex; align-items:baseline; flex-wrap:wrap; gap:2px 10px; }
@@ -1228,6 +1232,7 @@
   .rrow.done .rtitle { color: var(--muted); }
   .rpri { color: var(--c, #D93025); font-weight: 900; margin-right: 6px; letter-spacing: -.5px; }
   .rtin { width: 100%; box-sizing: border-box; font: inherit; padding: 3px 6px; border: 1.5px solid var(--c); border-radius: 6px; background: var(--panel); color: var(--ink); }
+  .rnotes:empty { display:none }
   .rnotes { color: var(--muted); font-size: 13.5px; margin-top: 2px; white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .rbody .quote { margin-top: 4px; }
   .rmeta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 12.5px; color: var(--muted); margin-top: 6px; }
@@ -1286,8 +1291,10 @@
   .nvic { display: inline-flex; } .nvname { font-weight: 600; }
   .nvrow .ico:disabled { opacity: .25; }
   /* ---- To-dos 12-10 (2): the details panel, iOS-style grouped cards ---- */
-  .rpane { position: sticky; top: 0; max-height: calc(100vh / var(--z, 1) - var(--hdr, 0px) - 24px); overflow: auto; background: var(--bg); border: 1.5px solid var(--edge);
+  .rpane { position: sticky; top: calc(var(--hdr,0px) + 10px); max-height: calc(100vh / var(--z, 1) - var(--hdr, 0px) - 24px); overflow: auto; background: var(--bg); border: 1.5px solid var(--edge);
     border-radius: 16px; padding: 12px 12px 16px; display: grid; gap: 6px; align-content: start; box-shadow: 3px 3px 0 var(--hard, #1E1530); }
+  .rpane { padding-top:0; scroll-padding-top:54px }
+  .rpane .rphead { position:sticky; top:0; z-index:5; background:var(--bg); padding-block:10px; border-bottom:1px solid var(--line) }
   .rphead { display: flex; justify-content: space-between; align-items: center; padding: 2px 4px 6px; font-weight: 800; font-size: 15px; }
   .rpx { width: 28px; height: 28px; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--muted); display: grid;
     place-items: center; cursor: pointer; padding: 0; flex: none; } .rpx:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 12%, transparent); }
@@ -1350,7 +1357,7 @@
     transition: border-color .15s, box-shadow .15s; }
   .rqadd:focus-within { border-color: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 18%, transparent); }
   .rqring { width: 20px; height: 20px; border-radius: 50%; border: 2px dashed color-mix(in srgb, var(--c) 55%, var(--edge)); flex: none; }
-  .rqadd input { flex: 1 1 240px; border: 0 !important; outline: 0; background: none; font: inherit; padding: 7px 0; color: var(--ink); box-shadow: none !important; }
+  .rqadd textarea { flex: 1 1 100px; border: 0 !important; outline: 0; background: none; font: inherit; padding: 7px 0; color: var(--ink); box-shadow: none !important; }
   .rqgo { display: inline-flex; align-items: center; gap: 6px; } .rqgo svg { width: 15px; height: 15px; } .rqgo:disabled { opacity: .35; }
   .raddlist { display: flex; align-items: center; gap: 10px; width: 100%; border: 1.5px dashed var(--edge); background: none; border-radius: 10px; padding: 7px 8px;
     font: inherit; font-weight: 700; color: var(--muted); cursor: pointer; text-align: left; } .raddlist:hover { border-style: solid; color: var(--ink); background: var(--panel); }
@@ -1386,7 +1393,7 @@
   .hlbox { border: 1.5px solid var(--line); border-radius: 12px; padding: 6px 6px 8px; transition: border-color .15s, box-shadow .15s; }
   .hlbox:focus-within { border-color: #8255BC; box-shadow: 0 0 0 3px color-mix(in srgb, #8255BC 14%, transparent); }
   .hladd { display: flex; align-items: center; gap: 10px; padding: 0 0 0 8px; --c: #8255BC; }
-  .hladd input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; font-size: 14px; color: var(--ink); padding: 6px 0; }
+  .hladd textarea { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; font-size: 14px; color: var(--ink); padding: 6px 0; }
   .hlfoot { display: flex; justify-content: flex-end; }
   .hlfoot .btn { display: inline-flex; gap: 8px; align-items: center; }
   /* 12-10: the add row's option buttons and their little pickers */
@@ -2548,7 +2555,7 @@
   #loops { container: loops / inline-size; }
   .hlcard, .hllist { grid-template-columns: minmax(0, 1fr); }
   .hlstats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .hlstat, .hlbox, .hlrow, .hladd, .rqadd input, .rmain, .rside, .composer textarea { min-width: 0; }
+  .hlstat, .hlbox, .hlrow, .hladd, .rqadd textarea, .rmain, .rside, .composer textarea { min-width: 0; }
   .hlstat span:not(.hlsi), .hlt { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
   .hltx { flex-wrap: wrap; gap: 4px 8px; }
   .hlt { flex: 1 1 145px; line-height: 1.5; }
@@ -2587,7 +2594,7 @@
   .chatmain .chat, .sum, .rnotes, .rmeta { overflow-wrap: anywhere; }
   @container content (max-width: 910px) {
     .rmd.haspane { grid-template-columns: 200px minmax(0, 1fr); }
-    .rmd.haspane .rpane { grid-column: 2; grid-row: 1; position: static; max-height: none; }
+    .rmd.haspane .rpane { grid-column: 2; grid-row: 1; position: static; }
     .rmd.haspane .rmain { grid-column: 2; grid-row: 2; }
     .rmd.haspane .rside { grid-row: 1 / 3; }
   }
@@ -2737,6 +2744,22 @@ body.setmode #gearBtn,.btn.dmOn,#favQ:not(:placeholder-shown){border-color:#9675
   .dayControls .btn.datebtn.bigday { font-size:12px; padding-inline:6px }
   .dayControls .btn:not(.datebtn) { padding-inline:6px }
 }
+.rtitle,.hlt { white-space:pre-wrap }
+.rqadd textarea,.hladd textarea,.rtin { resize:none; max-height:150px; line-height:1.45; overflow-y:auto; box-sizing:border-box }
+.hladd { flex-wrap:wrap; gap:6px }
+.hladd textarea { flex:1 1 68px }
+.tdUpload { display:grid; place-items:center; width:31px; height:31px; padding:0; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--ink); cursor:pointer }
+.tdUpload svg { width:17px; height:17px }
+.tdUpload:hover,.tdFile button:hover { background:color-mix(in srgb,var(--accent) 12%,var(--panel)); color:var(--accent) }
+.tdQueue { order:5; flex:1 0 100%; display:flex; flex-wrap:wrap; gap:5px; min-width:0 }
+.tdQueue:empty { display:none }
+.tdQueue small { width:100%; color:var(--muted); font-size:12px }
+.tdFile,.tdFile button { display:inline-flex; align-items:center; min-width:0; gap:5px; max-width:100%; font:inherit; color:inherit }
+.tdFile { margin:3px 3px 0 0; background:color-mix(in srgb,#a683ed 11%,var(--panel)); padding:2px 5px; border:1px solid var(--line); border-radius:7px; font-size:12px; vertical-align:middle }
+.tdFile button { border:0; background:none; padding:4px; cursor:pointer; border-radius:4px }
+.tdFile svg { flex:none; width:14px; height:14px }
+.tdFile span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.tdFile button[data-td-remove],.tdQueue .tdFile button { flex:none }
 .dmWeek{display:inline-block;color:var(--accent);font-size:15px;vertical-align:middle;margin-left:10px}
 .picking [data-stack],.picking #dmFold{display:none!important}.uprow[data-up],.librow[data-lib]{cursor:pointer}.lkicon .dmGlyph,.iuicon .dmGlyph{width:1em;height:1em}.sicon .dmGlyph{width:21px;height:21px}.dmStack{position:relative;min-width:0}.dmStack .gtile{width:100%}
 .dmStack>button:last-child{position:absolute;bottom:29px;left:7px;border:1px solid #fff5;background:#231935ec;color:white;border-radius:7px;padding:5px 9px;font-size:12px;cursor:pointer;display:flex;align-items:center;gap:5px}
@@ -5196,6 +5219,137 @@ function wireFound(root, items) {
   const more = root.querySelector("[data-found-more]");
   if (more) more.onclick = () => goTodo(null, false, "ai");
 }
+// Keep files in memory until Add. Persist only references to the existing local libraries.
+const pendingTodoFiles = {hl:[], rq:[]};
+const todoSaving = new Set();
+function todoUploadButton() {
+  const keys = IS_MAC ? "⌘V" : "Ctrl+V";
+  const tip = localPrice("Upload images or files, or paste directly with "+keys,
+    "上传图片或文件，也可以直接按 "+keys+" 粘贴","上傳圖片或檔案，也可以直接按 "+keys+" 貼上");
+  return `<button type="button" class="tdUpload" title="${tip}" aria-label="${tip}">${cxIcon("⤒")}</button>
+    <input class="tdPicker" type="file" multiple hidden><div class="tdQueue"></div>`;
+}
+function todoFilesHtml(o, detail=false) {
+  const hint = localPrice("Remove from this to-do only","仅从待办移除","僅從待辦移除");
+  return (o.attachments || []).map((a,i)=>`<span class="tdFile">
+    <button type="button" data-td-open="${i}" title="${esc(a.name)}">${a.kind==="picture"?cxIcon("🖼"):CLIP}<span>${esc(a.name)}</span></button>
+    ${detail?`<button type="button" data-td-remove="${i}" title="${hint}" aria-label="${hint}">${cxIcon("✕")}</button>`:""}</span>`).join("");
+}
+function wireTodoFiles(root, getItem) {
+  root.querySelectorAll("[data-td-open]").forEach(b=>b.onclick=async e=>{
+    e.stopPropagation();
+    const a = getItem(b)?.attachments?.[+b.dataset.tdOpen];
+    if (!a) return;
+    try {
+      // A restore or library merge can renumber items. Never open an unrelated ID.
+      const library = await api("/api/uploads");
+      const matches = library.items.filter(x=>x.kind===a.kind && x.ts===a.ts && x.name===a.name && x.disk);
+      const row = matches.find(x=>x.id===a.id) || (matches.length===1 && matches[0]);
+      if (!row) return toast(t("fMissing"));
+      if (a.kind==="picture") await openViewer(row.id);
+      else await upOpen(row.id,"open");
+    } catch(err) { showErr(err); }
+  });
+  root.querySelectorAll("[data-td-remove]").forEach(b=>b.onclick=()=>{
+    const o=getItem(b);
+    tdSet(o,{attachments:o.attachments.filter((_,i)=>i!==+b.dataset.tdRemove)});
+  });
+}
+async function saveTodoFile(entry) {
+  if (entry.saved) return entry.saved;
+  const f = entry.file, q = new URLSearchParams({name:f.name,ts:String(Date.now()/1000)});
+  const res = await fetch("/api/upload?"+q,{method:"POST",body:f,
+    headers:{"Content-Type":"application/octet-stream","X-Token":TOKEN,...(UNLOCK?{"X-Unlock":UNLOCK}:{})}});
+  if (res.status===423) { UNLOCK=""; showLock(); }
+  const a = res.ok && await res.json();
+  if (!a || !a.id || !["picture","file"].includes(a.kind)) throw Error(t("fMissing"));
+  shotLib=null; libData=null;
+  return entry.saved={id:a.id,kind:a.kind,ts:a.ts,name:a.name};
+}
+function wireTodoAdd(prefix, day, base={}) {
+  const inp=$(prefix+"In"), go=$(prefix+"Go"), box=inp.parentElement;
+  const picker=box.querySelector(".tdPicker"), upload=box.querySelector(".tdUpload"), queue=box.querySelector(".tdQueue");
+  const C=makeComposer(inp,$(prefix+"Opts")), files=pendingTodoFiles[prefix];
+  const key=prefix==="hl"?"home-add":"todo-add";
+  function paint() {
+    const busy=todoSaving.has(prefix);
+    inp.disabled=upload.disabled=busy;
+    go.disabled=busy || (!inp.value.trim() && !files.length);
+    inp.style.height="auto"; inp.style.height=inp.scrollHeight+"px";
+    C.paint();
+  }
+  function renderFiles() {
+    queue.replaceChildren();
+    files.forEach((entry,i)=>{
+      const chip=document.createElement("span");
+      chip.className="tdFile";
+      const remove=localPrice("Remove attachment","移除附件","移除附件");
+      chip.innerHTML=`${CLIP}<span title="${esc(entry.file.name)}">${esc(entry.file.name)}</span><button type="button" title="${remove}" aria-label="${remove}">${cxIcon("✕")}</button>`;
+      const del=chip.querySelector("button");
+      del.disabled=todoSaving.has(prefix);
+      del.onclick=()=>{files.splice(i,1);renderFiles();inp.focus();};
+      queue.appendChild(chip);
+    });
+    if (files.length) {
+      const note=document.createElement("small");
+      note.textContent=todoSaving.has(prefix)?localPrice("Saving…","正在保存…","正在儲存…"):
+        localPrice("Also saved to Gallery or Files. Search and AI can find them.",
+        "同时保存到截图库或文件，可被搜索和 AI 检索。","同時儲存到截圖庫或檔案，可供搜尋和 AI 檢索。");
+      queue.appendChild(note);
+    }
+    paint();
+  }
+  function stage(incoming) {
+    if (!incoming.length || todoSaving.has(prefix)) return;
+    if (files.length+incoming.length>10) return toast(localPrice("Up to 10 attachments","最多添加 10 个附件","最多新增 10 個附件"));
+    if (incoming.some(f=>!f.size || f.size>1024**3)) return toast(localPrice("Choose non-empty files up to 1 GB each.","请选择非空文件，单个文件不能超过 1 GB。","請選擇非空檔案，單一檔案不可超過 1 GB。"));
+    files.push(...incoming.map(file=>({file})));
+    renderFiles(); inp.focus();
+  }
+  inp.onpaste=e=>{
+    const incoming=Array.from(e.clipboardData?.files || []);
+    if (incoming.length) { e.preventDefault(); stage(incoming); }
+  };
+  upload.onclick=()=>picker.click();
+  picker.onchange=()=>{stage(Array.from(picker.files));picker.value="";};
+  inp.oninput=paint;
+  keepDraft(inp,key);
+  renderFiles();
+  async function add() {
+    if (go.disabled || todoSaving.has(prefix)) return;
+    const c=C.item(), item={...base,...c.item,tags:[...(base.tags||[]),...(c.item.tags||[])]};
+    const text=c.text || files[0]?.file.name || "";
+    todoSaving.add(prefix);renderFiles();
+    try {
+      if (files.length) {
+        item.attachments=[];
+        for (const entry of files) item.attachments.push(await saveTodoFile(entry));
+      }
+      loopData=await api("/api/loops/update",{day,id:"",action:"add",who:c.who,text,item});
+      files.length=0; delete drafts[key];
+    } catch(err) {
+      if (files.some(x=>!x.saved)) toast(localPrice("Attachment not saved. Try again.","附件未保存，请重试。","附件未儲存，請重試。"));
+      else showErr(err);
+      return;
+    } finally {
+      todoSaving.delete(prefix);
+      if (inp.isConnected) renderFiles();
+      else if ($(prefix+"In") && files.length) afterLoops();
+    }
+    if (prefix==="rq" && $("rqIn")) todoFocusId="rqIn";
+    afterLoops();dmAdded(prefix+"In");
+    if (prefix==="hl") { $("hlIn")?.focus(); toast(t("hlAdded")); }
+  }
+  go.onclick=add;
+  inp.onkeydown=e=>{
+    if (e.isComposing || e.keyCode===229) return;
+    if (e.key==="Escape" && prefix==="rq") {
+      inp.value=""; delete drafts[key]; files.length=0; C.reset(); renderFiles();
+    }
+    if (e.key==="Enter" && !e.shiftKey) { e.preventDefault(); add(); }
+  };
+}
+
 function renderLoops() {
   // 12-09: Today shows the open to-dos as a short list; 12-10: a proper card: counts, a round
   // check to tick one off (with Undo), an add row that understands dates, and the way to all of them.
@@ -5213,10 +5367,10 @@ function renderLoops() {
     ${open.length ? `<div class="hllist">${open.map(o => `<div class="hlrow" data-k="${esc(key(o))}" style="--c:${listOf(o).color}">
         <button class="rck" data-done="${esc(key(o))}" aria-label="${t("markDone")}" title="${t("markDone")}"></button>
         <button class="hltx" data-k="${esc(key(o))}" title="${t("tdOpenIt")}"><span class="hlt">${o.priority ? `<span class="rpri">${"!".repeat(o.priority)}</span>` : ""}${o.who ? `<b>${esc(o.who)}</b> · ` : ""}${esc(o.text)}</span>
-          <span class="hlmeta">${o.flag ? `<span class="rflag">${FLAGSVG}</span>` : ""}${o.due ? `<span class="tdday${overdue(o) ? " late" : ""}">${cxIcon("📅")}<span>${esc(dueLabel(o))}</span>${repMark(o)}</span>` : ""}${o.by === "ai" ? `<span class="hlai">${cxIcon("✨")}</span>` : ""}</span></button></div>`).join("")}
+          <span class="hlmeta">${o.attachments?.length ? CLIP : ""}${o.flag ? `<span class="rflag">${FLAGSVG}</span>` : ""}${o.due ? `<span class="tdday${overdue(o) ? " late" : ""}">${cxIcon("📅")}<span>${esc(dueLabel(o))}</span>${repMark(o)}</span>` : ""}${o.by === "ai" ? `<span class="hlai">${cxIcon("✨")}</span>` : ""}</span></button></div>`).join("")}
         ${onHome.length > SHOW ? `<button class="hlmore" id="hlMore">${t("tdMore", onHome.length - SHOW)}</button>` : ""}</div>`
       : `<div class="hlempty">${statusArt(27)}<b>${t("hlEmptyT")}</b><span>${t("hlEmpty")}</span></div>`}
-    <div class="hlbox"><div class="hladd"><span class="rqring" aria-hidden="true"></span><input id="hlIn" placeholder="${t("hlAddPh")}" maxlength="300" spellcheck="false" aria-label="${t("tdAdd")}">
+    <div class="hlbox"><div class="hladd"><span class="rqring" aria-hidden="true"></span><textarea rows="1" id="hlIn" placeholder="${t("hlAddPh")}" maxlength="300" spellcheck="false" aria-label="${t("tdAdd")}"></textarea>${todoUploadButton()}
       <button class="btn dark sm rqgo" id="hlGo" disabled>${cxIcon("＋")}${t("rmAddBtn")}</button></div><div class="rqopts sm" id="hlOpts"></div></div>
     <div class="hlfoot"><button class="btn sm" id="tdAll">${t("tdAll")}<span aria-hidden="true">→</span></button></div></div>${foundSection(L.suggestions || [], true)}`;
   wireFound(box, L.suggestions || []);
@@ -5231,20 +5385,7 @@ function renderLoops() {
   });
   const inp = $("hlIn");
   if (keep !== null) { inp.value = keep; inp.focus(); }
-  const C = makeComposer(inp, $("hlOpts"));
-  inp.oninput = () => { C.paint(); $("hlGo").disabled = !inp.value.trim(); };
-  keepDraft(inp, "home-add");
-  inp.oninput();
-  const add = () => {
-    if (inp.disabled || !inp.value.trim()) return;
-    const c = C.item();
-    inp.disabled = true;
-    api("/api/loops/update", { day: td, id: "", action: "add", who: c.who, text: c.text, item: c.item })
-      .then(x => { delete drafts["home-add"]; loopData = x; afterLoops(); dmAdded("hlIn"); const i = $("hlIn"); if (i) { i.value = ""; i.focus(); } toast(t("hlAdded")); })
-      .catch(e => { inp.disabled = false; showErr(e); });
-  };
-  $("hlGo").onclick = add;
-  inp.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); add(); } };
+  wireTodoAdd("hl",td);
 }
 let todoFocus = null;
 function goTodo(k, add, view) {
@@ -5809,7 +5950,7 @@ const dueLabel = (o) => o.due ? dueDay(o.due) + (o.time ? " " + o.time : "") : "
 // "明天下午3点 给 Dana 发报价 !! #工作" → the words, plus the date, time, priority and tags in it
 function parseQuick(s) {
   const r = {}; let x = " " + s + " ";
-  const take = (re, fn) => { x = x.replace(re, (...m) => { fn(m); return " "; }); };
+  const take = (re, fn) => { x = x.replace(re, (...m) => { fn(m); return m[0].includes("\n") ? "\n" : " "; }); };
   const td = todayIso();
   take(/(?:^|\s)[!！]{1,3}(?=\s)|[!！]{2,3}(?=\s)/, m => r.priority = m[0].trim().length);
   take(/[#＃]([^\s#＃!！]{1,30})/g, m => (r.tags = r.tags || []).push(m[1]));
@@ -5839,7 +5980,7 @@ function parseQuick(s) {
   ];
   for (const [re, fn] of dates) { let hit = false; take(re, m => { if (!hit) { const d = fn(m); if (!isNaN(new Date(d + "T00:00:00"))) r.due = r.due || d; hit = true; } }); if (hit) break; }
   if (r.time && !r.due) r.due = r.time > nowHM() ? td : addDays(1);
-  r.text = x.replace(/\s+/g, " ").trim() || s.trim();
+  r.text = x.replace(/[^\S\n]+/g, " ").replace(/ *\n */g,"\n").trim() || s.trim();
   return r;
 }
 function quickChips(r) {
@@ -6131,9 +6272,10 @@ function tdRow(o, ctx) {
   return `<div class="rrow${done ? " done" : ""}${todoSel === k ? " sel" : ""}" data-k="${esc(k)}" ${ctx.drag && !done ? "data-sortable" : ""} style="--c:${l.color}">
     <button class="rck${done ? " on" : ""}" data-a="${done ? "undo" : "done"}" aria-label="${t(done ? "undo" : "markDone")}" title="${t(done ? "undo" : "markDone")}">${done ? ICON.done : ""}</button>
     <div class="rbody">
-      ${todoEdit === k ? `<input class="rtin" id="rtIn" value="${esc(o.text)}" maxlength="300">`
-        : `<div class="rtitle" data-a="title">${o.priority ? `<span class="rpri">${"!".repeat(o.priority)}</span>` : ""}${o.who ? `<b>${esc(o.who)}</b> · ` : ""}${esc(o.text)}</div>`}
-      ${o.notes ? `<div class="rnotes">${esc(o.notes)}</div>` : ""}
+      ${todoEdit === k ? `<textarea class="rtin" id="rtIn" rows="2" maxlength="300">${esc(o.text)}</textarea>`
+        : `<div class="rtitle" data-a="title">${o.priority ? `<span class="rpri">${"!".repeat(o.priority)}</span>` : ""}${o.who ? `<b>${esc(o.who)}</b> · ` : ""}<span data-td-text>${esc(o.text)}</span></div>`}
+      ${todoFilesHtml(o)}
+      <div class="rnotes">${esc(o.notes || "")}</div>
       ${o.by === "ai" && o.quote && o.quote !== o.text ? `<div class="quote" title="${esc(o.quote)}">“${esc(o.quote)}”</div>` : ""}
       ${meta ? `<div class="rmeta">${meta}</div>` : ""}
       ${subs.length && !done ? `<div class="rsubs"><div class="rsubh">${cxIcon("⊞")}<span>${esc(t("rmSubs"))}</span><b>${sd}/${subs.length}</b></div>${subs.map(x => `<label class="rsub${x.done ? " on" : ""}"><input type="checkbox" data-sub="${esc(x.id)}" ${x.done ? "checked" : ""}><i></i><span>${esc(x.text)}</span></label>`).join("")}</div>` : ""}
@@ -6164,6 +6306,7 @@ function tdPane(o) {
     <div class="rpcard rptop" style="--c:${l.color}">
       <textarea id="rpText" rows="1" class="rpt" maxlength="300" aria-label="${t("what")}">${esc(o.text)}</textarea>
       <textarea id="rpNotes" rows="1" class="rpn" placeholder="${t("rmNotes")}" maxlength="2000">${esc(o.notes || "")}</textarea>
+      ${todoFilesHtml(o,true)}
       <div class="rpurl">${rpIco("link", "#8E8E93")}<input id="rpUrl" placeholder="${t("rmUrl")}" value="${esc(o.url || "")}" spellcheck="false"></div>
     </div>
     <div class="rpgl">${t("rpWhenT")}</div>
@@ -6334,7 +6477,7 @@ function renderTodos() {
           ${V.noAdd && todoView !== "ai" ? "" : `<button class="btn" id="tdMore" aria-label="${t("fMore")}" title="${t("fMore")}">⋯</button>`}</div></div>
       ${todoView === "ai" ? (freePlan() ? `<div class="lockline" style="margin-bottom:14px">${PRO}<span>${t("loopsPro")}</span><button class="linkbtn" id="tdPro">${t("seePro")}</button></div>`
         : `<div class="tdai"><label class="opt"><input type="checkbox" id="tdAuto" ${L.auto !== false ? "checked" : ""}>✨ ${t("tdAuto")}</label><span class="small">${t(L.auto !== false ? "tdAutoOn" : "tdAutoOff")}</span></div>`) : ""}
-      ${V.noAdd ? "" : `<div class="rqadd" style="--c:${V.color}"><span class="rqring" aria-hidden="true"></span><input id="rqIn" placeholder="${t("rmNew")}" maxlength="300" spellcheck="false" aria-label="${t("tdAdd")}">
+      ${V.noAdd ? "" : `<div class="rqadd" style="--c:${V.color}"><span class="rqring" aria-hidden="true"></span><textarea rows="1" id="rqIn" placeholder="${t("rmNew")}" maxlength="300" spellcheck="false" aria-label="${t("tdAdd")}"></textarea>${todoUploadButton()}
           <button class="btn dark sm rqgo" id="rqGo" disabled>${cxIcon("＋")}${t("rmAddBtn")}</button></div>
         <div class="rqopts" id="rqOpts"></div>`}
       <div id="todoList">${groups || `<div class="fempty">${statusArt(!L.open.length && L.done?.length ? 27 : 28)}${esc(V.empty)}</div>`}</div>
@@ -6367,24 +6510,9 @@ function wireTodos(V, sel) {
   M.querySelectorAll("[data-ign]").forEach(b => b.onclick = () => api("/api/loops/update", { day: todayIso(), id: "", action: "unignore", text: loopData.ignored[+b.dataset.ign] })
     .then(x => { loopData = x; afterLoops(); toast(t("tdBack")); }).catch(showErr));
   // quick add: the words, plus a date / time / !! / #tag written in them
-  if ($("rqIn")) {
-    const inp = $("rqIn");
-    setTimeout(() => keepDraft(inp, "todo-add"));
-    const C = makeComposer(inp, $("rqOpts"));
-    inp.oninput = () => { C.paint(); $("rqGo").disabled = !inp.value.trim(); };
-    $("rqGo").onclick = () => inp.onkeydown({ key: "Enter", preventDefault() {} });
-    inp.onkeydown = (e) => {
-      if (e.key === "Escape") { inp.value = ""; C.reset(); $("rqGo").disabled = true; }
-      if (e.key !== "Enter" || inp.disabled || !inp.value.trim() || e.isComposing) return;
-      e.preventDefault();
-      const c = C.item(), base = V.add || {};
-      const item = { ...base, ...c.item, tags: [...(base.tags || []), ...(c.item.tags || [])] };
-      inp.disabled = true;
-      api("/api/loops/update", { day: todayIso(), id: "", action: "add", who: c.who, text: c.text, item })
-        .then(x => { delete drafts["todo-add"]; loopData = x; todoFocusId = "rqIn"; afterLoops(); dmAdded("rqIn"); }).catch(e2 => { inp.disabled = false; showErr(e2); });
-    };
-  }
+  if ($("rqIn")) wireTodoAdd("rq",todayIso(),V.add || {});
   const L2 = $("todoList");
+  wireTodoFiles(L2,b=>tdByKey(b.closest(".rrow").dataset.k));
   L2.querySelectorAll("a[data-id]").forEach(el => el.onclick = () => openShot(el.dataset.id));
   L2.querySelectorAll("[data-url]").forEach(el => el.onclick = () => openExternal(el.dataset.url));
   L2.querySelectorAll("[data-tag]").forEach(el => el.onclick = () => { todoView = "tag:" + el.dataset.tag; todoQ = ""; renderTodos(); });
@@ -6406,7 +6534,7 @@ function wireTodos(V, sel) {
     const i = $("rtIn"), o = tdByKey(todoEdit);
     let gone = false;
     const end = (save) => { if (gone) return; gone = true; todoEdit = null; if (save && i.value.trim() && i.value.trim() !== o.text) tdSet(o, { text: i.value.trim() }); else renderTodos(); };
-    i.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) end(true); if (e.key === "Escape") end(false); };
+    i.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); end(true); } if (e.key === "Escape") end(false); };
     i.onblur = () => end(true);
   }
   // drag: reorder in your own order, or drop onto a list, Today, Flagged or a tag
@@ -6433,14 +6561,38 @@ function wireTodos(V, sel) {
   todoFocusId = null;
 }
 
+// Only a genuine background click dismisses details. Popovers and form controls stay interactive.
+$("main").addEventListener("click",e=>{
+  if (page!=="todos" || !$("rPane") || e.target.closest("#rPane,.rqpop,button,input,textarea,select,a,label,.rrow,.rqadd,.rqopts")) return;
+  if (e.target.matches("#main,.rmd,.rmain,.rtop,.rside,.rgroup,.rlists,#todoList,.rtiles")) $("rpClose").click();
+});
 function wirePane(o) {
+  wireTodoFiles($("rPane"),()=>o);
   const set = (item, focus) => { todoFocusId = focus || null; return tdSet(o, item); };
   $("rpClose").onclick = () => { todoSel = null; renderTodos(); };
   const grow = (el) => { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; };
   ["rpText", "rpNotes"].forEach(id => { grow($(id)); $(id).addEventListener("input", () => grow($(id))); });
-  const onText = (id, field, max) => { const el = $(id); el.onchange = () => { const v = el.value.trim().slice(0, max); if (v !== (o[field] || "") && (v || field !== "text")) set({ [field]: v }); }; };
-  onText("rpText", "text", 300); onText("rpNotes", "notes", 2000); onText("rpWho", "who", 80);
-  $("rpText").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("rpText").blur(); } };
+  // Saving on blur must not rebuild the pane under a click on Notes or Close.
+  const onText = (id, field, target) => {
+    const el = $(id);
+    el.onchange = async () => {
+      const value = el.value.trim();
+      if (value === (o[field] || "")) return;
+      if (!value && field === "text") { el.value = o.text; grow(el); return; }
+      const key = tkey(o);
+      try {
+        await api("/api/loops/update", {day:o.day,id:o.id,action:"set",item:{[field]:value}});
+        const current = tdByKey(key);
+        if (!current) return;
+        current[field] = o[field] = value;
+        const cell = document.querySelector(`.rrow[data-k="${CSS.escape(key)}"] ${target}`);
+        if (cell) cell.textContent = value;
+      } catch(err) { showErr(err); }
+    };
+  };
+  onText("rpText","text","[data-td-text]");
+  onText("rpNotes","notes",".rnotes");
+  $("rpWho").onchange = e => set({who:e.target.value.trim().slice(0,80)});
   $("rpUrl").onchange = () => { let v = $("rpUrl").value.trim(); if (v && !/^https?:\/\//i.test(v)) v = "https://" + v; if (v !== (o.url || "")) set({ url: v }); };
   const noDate = { due: "", time: "", repeat: "" };
   $("rpDueOn").onchange = (e) => set(e.target.checked ? { due: todayIso() } : noDate);
@@ -8215,7 +8367,16 @@ function diaryChoices(models, chosen, canChoose) {
     return chosen === m || !!m.locked !== !!carbon.locked;
   });
   const rows = levels.map(([level, hint]) => {
-    const items = manual.filter(m => (modelLevels.get(m.id) || "other") === level);
+    const group = manual.filter(m => (modelLevels.get(m.id) || "other") === level);
+    // Match keyboard order to the columns even when a legacy Gemini choice remains visible.
+    const gemini = group.filter(m => m.id.startsWith("gemini-"));
+    const claude = group.filter(m => m.id.startsWith("claude-"));
+    const items = [];
+    for (let i = 0; i < Math.max(gemini.length, claude.length); i++) {
+      if (gemini[i]) items.push(gemini[i]);
+      if (claude[i]) items.push(claude[i]);
+    }
+    items.push(...group.filter(m => !/^(gemini|claude)-/.test(m.id)));
     if (!items.length) return "";
     const title = level === "other" ? localPrice("Other models", "其他模型", "其他模型") : t(level);
     return `<div class="dmGroup ${level}" role="group" aria-label="${title}">
