@@ -21,7 +21,7 @@ time{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:48vw}
 .dark .badge{filter:brightness(1.65)}.dark .empty,.dark time,.dark #msg,.dark footer button{color:#ccc4de}
 @media(max-width:340px){footer{font-size:11px;padding:6px}header{padding:7px}}
 </style><article>
-<header><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABzElEQVR4nO2boU4DQRCGr4TgeAOCIGlC+gAIQKEqeALwKIpEIpBIWoVC8QQVqCqoQBNCQoIgvEEfAPT8F26Y7NI/ZP7PbW537s9k/rnt3rVphBBCCJGVXmmA3c39r8j8+ceDuWfp+lJWagb7jygBbAFsXD95Hn28u+lcv3d00nkd1y/mz53zh5PrzuvRHpG+ApQAtgA2Lb+g5z2Pe55F3l7ezbg/2Cqaj9dHs6kZez0hfQUoAWwBbHqe5z2PowcRz+N/HQ/3DdgT0leAEsAWwGa1NECpx3F97Xjjg0MzHs0a0/PSV4ASwBbAptUDos/9qGe9vbw3v/j6zA7TV4ASwBbApngfgER7RO3zgGhPSl8BSgBbAJtwD0CP7VxdmPHT+WWZIuB4emvjD2z86L4CSV8BSgBbABv3vcD96VlngPXPVzNebGzX0FXtfjoTdFAC2ALYtPYB6JHhxJ6h4Rlb06yZUb+Wsh9Az0ef+0j6ClAC2ALYuL8FsCfguToybrBHxMD3+634rR4UW4+krwAlgC2ATdXvbn+D991h1OOl3w6nrwAlgC2ATfX3Ah7R/wvU9jySvgKUALYANkvfB3hgT6jteSR9BSgBbAFsvgF6+5RF75BZYwAAAABJRU5ErkJggg==" alt=""><strong class="pywebview-drag-region">剪贴板</strong><i class="pywebview-drag-region" style="height:30px"></i><button id="top" title="窗口置顶"></button><button id="settings" title="设置"></button><button id="close" title="收起"></button></header>
+<header><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABzElEQVR4nO2boU4DQRCGr4TgeAOCIGlC+gAIQKEqeALwKIpEIpBIWoVC8QQVqCqoQBNCQoIgvEEfAPT8F26Y7NI/ZP7PbW537s9k/rnt3rVphBBCCJGVXmmA3c39r8j8+ceDuWfp+lJWagb7jygBbAFsXD95Hn28u+lcv3d00nkd1y/mz53zh5PrzuvRHpG+ApQAtgA2Lb+g5z2Pe55F3l7ezbg/2Cqaj9dHs6kZez0hfQUoAWwBbHqe5z2PowcRz+N/HQ/3DdgT0leAEsAWwGa1NECpx3F97Xjjg0MzHs0a0/PSV4ASwBbAptUDos/9qGe9vbw3v/j6zA7TV4ASwBbApngfgER7RO3zgGhPSl8BSgBbAJtwD0CP7VxdmPHT+WWZIuB4emvjD2z86L4CSV8BSgBbABv3vcD96VlngPXPVzNebGzX0FXtfjoTdFAC2ALYtPYB6JHhxJ6h4Rlb06yZUb+Wsh9Az0ef+0j6ClAC2ALYuL8FsCfguToybrBHxMD3+634rR4UW4+krwAlgC2ATdXvbn+D991h1OOl3w6nrwAlgC2ATfX3Ah7R/wvU9jySvgKUALYANkvfB3hgT6jteSR9BSgBbAFsvgF6+5RF75BZYwAAAABJRU5ErkJggg==" alt=""><strong class="pywebview-drag-region">剪贴板</strong><i class="pywebview-drag-region" style="height:30px"></i><button id="top" title="窗口置顶"></button><button id="clear"></button><button id="settings" title="设置"></button><button id="close" title="收起"></button></header>
 <nav><span class="center" id="lens"></span><input type="search" placeholder="搜索剪贴板" aria-label="搜索剪贴板"><button id="filter"></button></nav>
 <section id="list"></section><footer><div id="hint" class="center"><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>1–9</kbd> 直接粘贴</div><span id="msg" role="status"></span><i></i><button id="pause"></button></footer><div id="pop" hidden></div></article>
 <script>
@@ -36,6 +36,7 @@ const strings={
 const token=new URLSearchParams(location.search).get('t'), unlock=location.hash.slice(1);
 const list=$('#list'),input=$('input'),pop=$('#pop'),hint=$('#hint');
 const types=['all','pin','text','url','image','file','code'], colors=['','','#7652b6','#346ba6','#167865','#95611c','#a34565'];
+let lesson=false;
 let l=strings.en, rows=[], prefs={}, version=0, filter='all', timer, fetching=false, failed=[], misses=0;
 if(location.search)history.replaceState(null,'',location.pathname);
 function flash(msg){
@@ -49,8 +50,11 @@ async function call(action,body={}){
  return r.json();
 }
 async function change(action,body={}){
- try{const result=await call(action,body);
- if(action==='copy')flash(l[result.ok?15:16]);
+ try{
+ if(action==='paste')await window.pywebview?.api.allow_paste?.();
+ const result=await call(action,body);
+ if(action==='paste'){if(!result.pasted)flash(l[result.ok?15:16]);}
+ else if(action==='copy')flash(l[result.ok?15:16]);
  else await refresh();
  }catch{flash(l[16])}
 }
@@ -64,7 +68,7 @@ async function refresh(){
  misses=0;
  if(!r.rows)return;
  if(!version)input.value=r.query;
- rows=r.rows;prefs=r.prefs;version=r.version;failed=r.failed;
+ lesson=r.lesson;rows=r.rows;prefs=r.prefs;version=r.version;failed=r.failed;
  l=strings[r.lang]||strings.en;
  document.documentElement.lang=r.lang;
  document.body.classList.toggle('dark',r.theme==='dark'||(r.theme==='system'&&matchMedia('(prefers-color-scheme:dark)').matches));
@@ -74,7 +78,27 @@ async function refresh(){
    if(++misses>=4){list.replaceChildren();window.pywebview?.api.close()}
  }finally{fetching=false}
 }
+function tr(en,cn,tw){return l===strings.en?en:l===strings['zh-Hant']?tw:cn}
+async function editClip(data){
+ const r=await call('read',data);
+ if(!r.value)return flash(l[16]);
+ const d=document.createElement('dialog');
+ d.style.cssText='border:1px solid #967ec9;border-radius:12px;width:80%;color:inherit;background:'+(document.body.classList.contains('dark')?'#201e28':'#fffaf4');
+ d.innerHTML='<textarea maxlength="64000" style="width:98%;height:140px;background:transparent;color:inherit"></textarea><button>'+tr('Cancel','取消','取消')+'</button><button>'+tr('Save','保存','儲存')+'</button>';
+ list.parentElement.append(d);
+ d.querySelector('textarea').value=r.value;
+ d.onclose=()=>d.remove();
+ d.querySelector('button').onclick=()=>d.close();
+ d.lastChild.onclick=async()=>{
+ const res=await call('edit',{...data,value:d.firstChild.value}).catch(()=>null);
+ if(res?.ok){d.close();refresh()}else alert(tr('Check for duplicate or sensitive text.','请检查重复或敏感内容。','請檢查重複或敏感內容。'))
+ };
+ d.showModal()
+}
 function draw(){
+ $('#clear').innerHTML=svg('trash');$('#clear').title=l[20];
+ $('#clear').hidden=prefs.enabled!=='1';
+ $('#clear').onclick=()=>{if(confirm(l[20]+'?'))change('clear')};
  $('strong').textContent=l[0];input.placeholder=l[1];input.setAttribute('aria-label',l[1]);
  for(const [k,n] of [['top',9],['settings',10],['close',11]]){
    $('#'+k).title=l[n];$('#'+k).innerHTML=svg(k==='top'?'pin':k==='close'?'x':k);
@@ -88,6 +112,21 @@ function draw(){
  list.replaceChildren();
  $('#pause').hidden=$('#settings').hidden=!enabled;
  hint.hidden=!enabled;
+ if(lesson){
+   const en=l===strings.en,tw=l===strings['zh-Hant'];
+   const title=en?'50–100 Credits · 30 days':tw?'50–100 點 · 30 天有效':'50–100 点 · 30 天有效';
+   const note=en?'Tap the sample to copy it. This replaces your current clipboard.':tw?'點一下範例即可完成，會取代目前剪貼簿的內容。':'点击示例即可完成，会替换当前剪贴板内容。';
+   list.innerHTML='<div class="empty"><strong>'+title+'</strong><p>'+note+'</p><button id="enable">'+svg('text')+' DeskMemory · '+(en?'Copy':tw?'複製':'复制')+'</button><br><button id="skipLesson" style="margin-top:8px;font-size:12px">'+(en?"Don't remind me":'不再提醒')+'</button></div>';
+   $('#skipLesson').onclick=()=>change('stopLesson');
+   $('#enable').onclick=async e=>{
+     const b=e.currentTarget;b.disabled=true;
+     const r=await call('practice').catch(()=>null);
+     if(!r?.ok){b.disabled=false;flash(l[16]);return}
+     await refresh();
+     flash(en?'Copied · Lesson complete':tw?'已複製 · 教學完成':'已复制 · 教学完成');
+   };
+   return;
+ }
  if(!enabled){
  list.innerHTML='<div class="empty">'+l[24]+'<br><label style="display:block;margin-top:14px"><input type="checkbox" style="width:auto" id="allow">'+l[22]+'</label><button id="enable">'+l[25]+'</button></div>';
  $('#enable').onclick=async()=>{
@@ -106,7 +145,13 @@ function draw(){
  row.querySelector('.summary').textContent=r.value;
  const data={id:r.id};
  if(n===4)call('thumb',data).then(o=>{if(o.png)row.querySelector('img').src='data:image/png;base64,'+o.png}).catch(()=>{});
- row.onclick=()=>change('copy',data);
+ row.onclick=()=>change('paste',data);
+ row.oncontextmenu=e=>{
+ e.preventDefault();
+ menu([[tr('Paste','粘贴','貼上'),false,row.onclick],[tr('Copy','复制','複製'),false,()=>change('copy',data)],
+ ...([2,3,6].includes(n)?[[tr('Edit','编辑','編輯'),false,()=>editClip(data)]]:[]),
+ [l[r.pin?19:18],false,()=>change('pin',data)],[l[17],false,()=>change('delete',data)]]);
+ };
  row.onkeydown=e=>{if(e.target===row&&e.key==='Enter')row.click()};
  for(const [cls,action] of [['.pin','pin'],['.more','delete']]){
  row.querySelector(cls).onclick=e=>{e.stopPropagation();change(action,data)};

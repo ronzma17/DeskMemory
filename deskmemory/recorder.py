@@ -51,7 +51,9 @@ def save_image(img: Image.Image, cfg: Config, ts: float, key: bytes) -> str:
     buf = io.BytesIO()
     # subsampling=0 (4:4:4): full colour detail. The usual 4:2:0 halves colour resolution,
     # which blurs coloured text and links, exactly what people zoom in to read.
-    img.save(buf, "JPEG", quality=cfg.jpeg_quality, subsampling=0)
+    win = sys.platform == "win32"
+    quality = min(cfg.jpeg_quality, 80) if win else cfg.jpeg_quality
+    img.save(buf, "JPEG", quality=quality, subsampling=0, optimize=win)
     write_encrypted(key, path, buf.getvalue())
     return str(path.relative_to(cfg.data_dir))
 
@@ -59,7 +61,11 @@ def save_image(img: Image.Image, cfg: Config, ts: float, key: bytes) -> str:
 def stored_size(img: Image.Image) -> Image.Image:
     """12-13: on a Retina Mac the text is read at full resolution (small print stays sharp),
     but the picture is saved at the screen's point size (3024 x 1964 -> 1512 x 982): about a
-    quarter of the bytes on disk, as sharp as a normal screen. Elsewhere: unchanged."""
+    quarter of the bytes on disk. Bound automatic Windows captures after OCR."""
+    if sys.platform == "win32" and img.width * img.height > 4096000:
+        scale = (4096000 / (img.width * img.height)) ** .5
+        return img.resize((max(1,int(img.width*scale)),max(1,int(img.height*scale))),
+                          Image.Resampling.LANCZOS, reducing_gap=2.0)
     if sys.platform != "darwin":
         return img
     try:

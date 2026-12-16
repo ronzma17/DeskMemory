@@ -118,7 +118,23 @@ def periods(acts) -> list[dict]:
     return blocks
 
 
-def facts(store, d: str) -> dict:
+def timeline_blocks(acts):
+    """Group sustained work by topic, independent of weekly chart buckets."""
+    ranked = sorted(acts, key=lambda a: -a.seconds)
+    if not ranked:
+        return []
+    selected = [a for a in ranked if a.seconds >= 60][:7] or ranked[:1]
+    out = []
+    for a in selected:
+        start, end = max(a.spans, key=lambda span: span[1]-span[0])
+        part = {"name": a.name, "app": a.app, "seconds": round(a.seconds),
+                "cover": a.ids[len(a.ids)//2] if a.ids else None}
+        out.append({"start": round(start), "end": round(end), "active_s": round(a.seconds),
+                    "parts": [part], "top": [part], "other_s": 0})
+    return sorted(out, key=lambda block: block["start"])
+
+
+def facts(store, d: str, *, timeline=False) -> dict:
     """Everything the page shows that needs no AI."""
     a, b = day_bounds(d)
     rows = store.conn.execute("SELECT id, ts, app, window_title FROM captures"
@@ -155,7 +171,7 @@ def facts(store, d: str) -> dict:
                         "cover": x.ids[len(x.ids) // 2] if x.ids else None, "ids": x.ids[:12]}
                        for x in top],
         "other_s": round(sum(x.seconds for x in rest) + hidden), "other_n": len(rest) + len(hidden_n),
-        "periods": periods(ranked),
+        "periods": timeline_blocks(ranked) if timeline else periods(ranked),
     }
 
 

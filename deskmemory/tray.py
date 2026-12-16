@@ -666,15 +666,32 @@ def run_tray(cfg: Config, login: bool = False) -> int:
 
     # Only what people use every day (12-04): open, pause, safe mode (12-08: a tick shows
     # it's on). Start with Windows, backup, the data folder and the log live in Settings.
+    def tool_label(en, cn, tw):
+        def text(item):
+            return {"zh-Hans": cn, "zh-Hant": tw}.get(load_settings(cfg.data_dir).ui_lang, en)
+        return text
+
+    def open_clips(icon, item):
+        from .web import WebUI
+        with ui_lock:
+            if not ui:
+                ui.append(WebUI(cfg, recorder=RecorderHooks()).start())
+            clips = ui[0].api.clips
+        if clips and clips.api.lock.valid(clips.key):
+            clips.toggle()
+        else:
+            show_mode("full")
+
     menu = pystray.Menu(
         pystray.MenuItem("Open DeskMemory", open_ui, default=True),  # = left-click
         pystray.MenuItem("Quick Search", lambda icon, item: show_mode("mini")),
-        *([pystray.MenuItem("Take a screenshot", snip_now)] if sys.platform == "win32" else []),
         pystray.MenuItem(lambda item: "Resume recording" if control.paused.is_set()
                          else "Pause recording", toggle_pause),
         pystray.MenuItem("Safe mode", toggle_safe, checked=lambda item: safe_now()),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Quit DeskMemory", quit_),
+        *([pystray.Menu.SEPARATOR, pystray.MenuItem(tool_label("Take a screenshot", "截图", "截圖"), snip_now),
+           pystray.MenuItem(tool_label("Clipboard", "剪贴板", "剪貼簿"), open_clips)] if sys.platform == "win32" else []),
     )
     from .tray_menu import icon_class
     icon = icon_class(pystray.Icon)("DeskMemory", make_icon("recording", brainicon_size()), "DeskMemory", menu)

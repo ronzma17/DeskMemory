@@ -1,4 +1,5 @@
 """12-09: the Files page, favorites, and "file names containing" in Never record."""
+import time
 from datetime import datetime
 from types import SimpleNamespace as NS
 from pathlib import Path
@@ -264,7 +265,7 @@ def test_drive_full_is_said_once_and_retried_tomorrow(data, monkeypatch):
     err = drive.DriveError('Google Drive 403: {"error": {"errors": [{"reason": "storageQuotaExceeded"}]}}')
     assert drive.is_full(err) and not drive.is_full("Google Drive 500: oops")
     s = Settings(cloud_mode="convenient")
-    now = T0 + 10 * 86400
+    now = time.time()
     assert cloud.cloud_due(api.store, s, now)
     cloud.note_full(api.store, now)
     cloud.note_full(api.store, now + 60)                                # one note a day, not one an hour

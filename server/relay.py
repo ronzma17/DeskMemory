@@ -375,6 +375,13 @@ def plan_of(user: str, acct: dict | None, now: float | None = None) -> dict:
     p = dict(plans().get(name) or plans()["free"])
     if name == "welcome":
         p.update(diary_until=diary_end, diary_expired=(diary_end or 0) <= now)
+    # Remaining tutorial Credits never revive expired welcome Credits or diary access.
+    if name == "free" and why == "free" and not p["models"] and acct and not acct.get("welcome_pending"):
+        w = plans().get("welcome")
+        if w and get_usage().used(user, "lesson-left"):
+            name, why = "welcome", "lesson"
+            p = dict(w, points=get_usage().used(user, "gift"), per="gift",
+                     diary_until=None, diary_expired=True)
     p.update(name=name, why=why, until=until)
     return p
 
@@ -455,6 +462,24 @@ def check_refresh(last, now):
         raise HTTPException(409, "diary refresh cooldown", headers={"Retry-After": str(remaining)})
 
 
+LESSON_TTL = 30 * 86400
+
+
+def _live_rewards(lots, now=None):
+    now = time.time() if now is None else now
+    return {k: n for k, n in lots.items() if n > 0 and int(k) > now}
+
+
+def _spend_rewards(lots, cost):
+    """Consume the earliest expiring grant first. Never touch a paid pack here."""
+    remaining = cost
+    for expiry in sorted(lots, key=int):
+        debit = min(remaining, lots[expiry])
+        lots[expiry] -= debit
+        remaining -= debit
+    return cost - remaining
+
+
 class Usage:
     def __init__(self, path: str):
         self.lock = threading.RLock()
@@ -474,6 +499,24 @@ class Usage:
         with self.lock, self.db:
             self.db.execute("INSERT OR IGNORE INTO accounts VALUES (?, ?)", (user, json.dumps(acct)))
             return self.get_account(user)
+
+    def _reward_lots(self, user):
+        rows = self.db.execute("SELECT day,n FROM usage WHERE user=? AND day LIKE 'lesson:%'", (user,))
+        return _live_rewards({day[7:]: n for day, n in rows})
+
+    def award_lesson(self, user, receipts, network, day, amount):
+        with self.lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            old = [self.used(k, "receipt") for k in receipts]
+            result = _lesson_result(old, self.used(network, day), amount)
+            if result["claimed"]:
+                for k in receipts:
+                    self.db.execute("INSERT INTO usage VALUES (?, 'receipt', ?)", (k, amount))
+                result["expires_at"] = int(time.time()) + LESSON_TTL
+                for k, period, n in ((network, day, 1), (user, "lesson:" + str(result["expires_at"]), amount)):
+                    self.db.execute("INSERT INTO usage VALUES (?,?,?) ON CONFLICT(user,day) "
+                                    "DO UPDATE SET n=n+excluded.n", (k, period, n))
+            return result
 
     def claim_gift(self, user, pc, address, ip, day, now):
         with self.lock, self.db:
@@ -518,6 +561,8 @@ class Usage:
 
     def used(self, user: str, period: str | None = None) -> int:
         with self.lock:
+            if period == "lesson-left":
+                return sum(self._reward_lots(user).values())
             row = self.db.execute("SELECT n FROM usage WHERE user = ? AND day = ?",
                                   (user, period or self.today())).fetchone()
             return row[0] if row else 0
@@ -536,14 +581,21 @@ class Usage:
         # final step into debt against a future pack, even with concurrent chats.
         with self.lock, self.db:
             self.db.execute("INSERT OR IGNORE INTO usage VALUES (?, ?, 0)", (user, period))
-            plan, extra = _split_cost(cost, limit, self.used(user, period),
+            used = self.used(user, period)
+            overflow = max(0, cost - max(0, limit - used))
+            lots = self._reward_lots(user) if overflow else {}
+            bonus = _spend_rewards(lots, overflow)
+            if bonus:
+                self.db.executemany("UPDATE usage SET n=? WHERE user=? AND day=?",
+                                    [(n, user, "lesson:" + k) for k, n in lots.items()])
+            plan, extra = _split_cost(cost - bonus, limit, used,
                                       0 if period == "gift" else self.used(user, "credits-bought"),
                                       self.used(user, "credits-used"))
             for key, n in ((period, plan), ("credits-used", extra)):
                 if n:
                     self.db.execute("INSERT INTO usage VALUES (?, ?, ?) ON CONFLICT(user, day)"
                                     " DO UPDATE SET n=n+excluded.n", (user, key, n))
-            return plan + extra
+            return plan + bonus + extra
 
     def take(self, user: str, limit: int, cost: int = 1, period: str | None = None) -> int:
         """Spend `cost` points; raises 429 if that would go over the limit."""
@@ -671,6 +723,31 @@ class FirestoreUsage:
         except AlreadyExists:
             return self.get_account(user) or {}
 
+    def award_lesson(self, user, receipts, network, day, amount):
+        from google.cloud import firestore
+
+        @firestore.transactional
+        def award(tx):
+            def read(k, period):
+                return (self._ref(k, period).get(transaction=tx).to_dict() or {}).get("n", 0)
+            def put(k, period, n):
+                tx.set(self._ref(k, period), {"user": k, "day": period, "n": n})
+            old = [read(k, "receipt") for k in receipts]
+            count = read(network, day)
+            result = _lesson_result(old, count, amount)
+            if result["claimed"]:
+                ref = self._ref(user, "lesson-left")
+                lots = _live_rewards((ref.get(transaction=tx).to_dict() or {}).get("lots", {}))
+                result["expires_at"] = int(time.time()) + LESSON_TTL
+                key = str(result["expires_at"])
+                lots[key] = lots.get(key, 0) + amount
+                for k in receipts:
+                    put(k, "receipt", amount)
+                put(network, day, count + 1)
+                tx.set(ref, {"user": user, "day": "lesson-left", "lots": lots})
+            return result
+        return award(self.db.transaction())
+
     def claim_gift(self, user, pc, address, ip, day, now):
         from google.cloud import firestore
         accounts = self.db.collection("accounts")
@@ -732,6 +809,8 @@ class FirestoreUsage:
 
     def used(self, user: str, period: str | None = None) -> int:
         snap = self._ref(user, period).get()
+        if period == "lesson-left":
+            return sum(_live_rewards((snap.to_dict() or {}).get("lots", {})).values())
         return (snap.to_dict() or {}).get("n", 0) if snap.exists else 0
 
     def settle_answer(self, user, period, limit, cost):
@@ -743,13 +822,20 @@ class FirestoreUsage:
                 return (self._ref(user, key).get(transaction=tx).to_dict() or {}).get("n", 0)
             used = read(period)
             spent = bought = 0
-            if period != "gift" and used + cost > limit:
+            overflow = max(0, cost - max(0, limit - used))
+            ref = self._ref(user, "lesson-left")
+            lots = _live_rewards((ref.get(transaction=tx).to_dict() or {}).get("lots", {})) if overflow else {}
+            bonus = _spend_rewards(lots, overflow)
+            if period != "gift" and overflow > bonus:
                 bought, spent = read("credits-bought"), read("credits-used")
-            plan, extra = _split_cost(cost, limit, used, bought, spent)
-            for key, current, n in ((period, used, plan), ("credits-used", spent, extra)):
+            plan, extra = _split_cost(cost - bonus, limit, used, bought, spent)
+            if bonus:
+                tx.set(ref, {"user": user, "day": "lesson-left", "lots": lots})
+            for key, current, n in ((period, used, plan),
+                                    ("credits-used", spent, extra)):
                 if n:
                     tx.set(self._ref(user, key), {"n": current + n, "user": user, "day": key})
-            return plan + extra
+            return plan + bonus + extra
         return settle(self.db.transaction())
 
     def take(self, user: str, limit: int, cost: int = 1, period: str | None = None) -> int:
@@ -1385,8 +1471,9 @@ async def rename_device(request: Request, authorization: str | None = Header(Non
 
 def _status(user: str, plan: dict, tz: int = 0) -> dict:
     used = get_usage().used(user, period_key(plan["per"]))
+    reward = get_usage().used(user, "lesson-left")
     return {"plan": plan["name"], "why": plan["why"], "plan_until": plan["until"],
-            "points_used": used, "points_limit": plan["points"], "per": plan["per"],
+            "points_used": used, "points_limit": plan["points"] + reward, "lesson_left": reward, "per": plan["per"],
             # 12-08: so the app can say "82% used, back on Jan 1" like Claude does
             "resets_at": next_reset(plan["per"], plan["until"]),
             "diary_used": get_usage().used(user, diary_day(tz)),
@@ -2273,6 +2360,41 @@ def _hashed(kind: str, value: str) -> str:
     return f"{kind}:" + hashlib.sha256(value.strip().lower().encode()).hexdigest()
 
 
+def _lesson_result(old, count, amount):
+    # Receipt zero identifies the account. Replays return the original draw.
+    if old[0]:
+        return {"claimed": False, "why": "already", "points": old[0]}
+    if any(old):
+        return {"claimed": False, "why": "ineligible"}
+    cap = welcome_per_ip_day()
+    if cap > 0 and count >= cap:
+        return {"claimed": False, "why": "later"}
+    return {"claimed": True, "points": amount}
+
+
+@app.post("/v1/lesson")
+async def lesson(request: Request, authorization: str | None = Header(None)):
+    import secrets
+    user = user_of(authorization)
+    body = await _body(request)
+    tool, pc = body.get("tool"), body.get("pc")
+    if tool not in ("snip", "clip") or not isinstance(pc, str) or not re.fullmatch("[0-9a-fA-F]{64}", pc):
+        raise HTTPException(400, "invalid lesson or device")
+    acct = account(user)
+    if acct.get("welcome_pending") and plan_of(user, acct)["name"] not in PAID:
+        return {"claimed": False, "why": "later"}
+    if not plans()["free"]["models"] and not plans().get("welcome") and plan_of(user, acct)["name"] not in PAID:
+        return {"claimed": False, "why": "later"}
+    local, _, domain = user.lower().rpartition("@")
+    mailbox = local.split("+", 1)[0].replace(".", "") + "@gmail.com" if domain in (
+        "gmail.com", "googlemail.com") else user.lower()
+    prefix = "lesson-" + tool + "-"
+    receipts = [_hashed(prefix + k, value) for k, value in
+                (("user", user.lower()), ("mail", mailbox), ("pc", pc.lower()))]
+    return get_usage().award_lesson(user, receipts, _hashed(prefix + "ip", client_ip(request)),
+                                    period_key("day"), secrets.choice((50, 60, 70, 80, 90, 100)))
+
+
 @app.post("/v1/welcome/claim")
 async def welcome_claim(request: Request, authorization: str | None = Header(None)):
     """Claim on sign-in. Keep account, device and network eligibility checks."""
@@ -2365,7 +2487,8 @@ async def step(request: Request, authorization: str | None = Header(None),
                 if k in body}
     period = period_key(plan["per"])
     used_now = get_usage().used(user, period)
-    if not diary and used_now >= plan["points"] and (period == "gift" or credits_left(user) <= 0):
+    if (not diary and used_now >= plan["points"] and not get_usage().used(user, "lesson-left")
+            and (period == "gift" or credits_left(user) <= 0)):
         raise HTTPException(429, _over(plan["points"], period))
     day = period_key("day")
     # a ceiling on what FREE users may cost in one day, all of them together (12-04): if a
