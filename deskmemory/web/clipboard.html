@@ -44,21 +44,38 @@ function flash(msg){
  timer=setTimeout(()=>{$('#msg').textContent='';hint.style.display=''},2000);
 }
 async function call(action,body={}){
- const r=await fetch('/api/clipboard',{method:'POST',headers:{'Content-Type':'application/json','X-Token':token,'X-Unlock':unlock},body:JSON.stringify({action,...body})});
+ const r=await fetch('/api/clipboard',{signal:AbortSignal.timeout(8000),method:'POST',headers:{'Content-Type':'application/json','X-Token':token,'X-Unlock':unlock},body:JSON.stringify({action,...body})});
  if(r.status===423){list.replaceChildren();window.pywebview?.api.close();return {}}
  if(!r.ok)throw Error();
  return r.json();
 }
 async function change(action,body={}){
  try{
- if(action==='paste')await window.pywebview?.api.allow_paste?.();
+ if(action==='paste'&&window.pywebview?.api?.allow_paste){
+   // A blocked foreground handoff may only fall back to copy, never a late paste.
+   const allowed=await Promise.race([window.pywebview.api.allow_paste().catch(()=>false),
+                                   new Promise(resolve=>setTimeout(()=>resolve(false),900))]);
+   if(!allowed)action='copy';
+ }
  const result=await call(action,body);
  if(action==='paste'){if(!result.pasted)flash(l[result.ok?15:16]);}
  else if(action==='copy')flash(l[result.ok?15:16]);
  else await refresh();
  }catch{flash(l[16])}
 }
-function pinWindow(){window.pywebview?.api.pin(prefs.top==='1')}
+// A normal window starts unpinned. Only post real changes to WinForms.
+let pinned=false, pinPending=false;
+async function pinWindow(){
+ const on=prefs.top==='1',api=window.pywebview?.api;
+ if(!api?.pin||!version||pinPending||pinned===on)return;
+ pinPending=true;
+ try{
+   if(await api.pin(on)===false){flash(l[16]);return}
+   pinned=on;
+ }catch{flash(l[16])}
+ finally{pinPending=false}
+ if(pinned!==(prefs.top==='1'))pinWindow();
+}
 window.addEventListener('pywebviewready',pinWindow);
 async function refresh(){
  if(fetching)return;
@@ -66,7 +83,7 @@ async function refresh(){
  try{
  const r=await call('list',{version});
  misses=0;
- if(!r.rows)return;
+ if(!r.rows){pinWindow();return}
  if(!version)input.value=r.query;
  lesson=r.lesson;rows=r.rows;prefs=r.prefs;version=r.version;failed=r.failed;
  l=strings[r.lang]||strings.en;

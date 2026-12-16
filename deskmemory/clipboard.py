@@ -233,7 +233,7 @@ class Clipboard:
     def place(self, proc, anchor):
         import win32gui as g
         import win32api
-        from .appwindow import find_window
+        from .appwindow import find_window, set_pos
         try:
             for _ in range(80):
                 if not proc or self.window.proc is not proc or self.stop.wait(.05):
@@ -249,8 +249,9 @@ class Clipboard:
             w,h = x1-x0,y1-y0
             x = z+10 if z+w+10<=r else a-w-10 if a-w-10>=l else r-w-14
             if g.GetForegroundWindow() in (anchor,hwnd) and self.window.proc is proc:
-                g.SetWindowPos(hwnd,0,max(l,min(x,r-w)),max(t,min(y,b-h)),0,0,1)
-                g.SetForegroundWindow(hwnd)
+                # Queue positioning on the panel thread and preserve its pin state.
+                # SWP_ASYNCWINDOWPOS | SWP_NOZORDER | SWP_NOSIZE
+                set_pos(hwnd, max(l,min(x,r-w)), max(t,min(y,b-h)), 0, 0, 0x4005)
         except Exception:
             return  # An anchor can close during WebView startup.
 

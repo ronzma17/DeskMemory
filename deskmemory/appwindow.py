@@ -679,6 +679,22 @@ def show_when_ready(window) -> None:
     t.start()
 
 
+def _queue_panel_action(panel, action):
+    """WinForms controls belong to the UI thread. Never block a bridge worker on Invoke."""
+    form = getattr(panel, "native", None)
+    if form is None or form.IsDisposed or not form.IsHandleCreated:
+        return False
+    try:
+        from System import Action
+        def apply():
+            if not form.IsDisposed and not form.Disposing:
+                action(form)
+        form.BeginInvoke(Action(apply))
+        return True
+    except Exception:
+        return False
+
+
 def run_window(url: str, data_dir: Path) -> int:
     """Show the page in a window and block until it is closed (main thread only)."""
     if "/clipboard?" in url and sys.platform == "win32":
@@ -690,10 +706,10 @@ def run_window(url: str, data_dir: Path) -> int:
                 return bool(ctypes.windll.user32.AllowSetForegroundWindow(os.getppid()))
 
             def pin(self, on):
-                panel.on_top = bool(on)
+                return _queue_panel_action(panel, lambda form: setattr(form, "TopMost", bool(on)))
 
             def close(self):
-                panel.destroy()
+                return _queue_panel_action(panel, lambda form: form.Close())
 
         panel = webview.create_window(TITLE, url, js_api=Panel(), width=366, height=486,
                                       min_size=(314, 320), frameless=True, easy_drag=False)

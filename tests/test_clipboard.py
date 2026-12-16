@@ -209,3 +209,43 @@ def test_lesson_must_copy_and_does_not_enable_monitoring(tmp_path, monkeypatch):
         assert not panel.history.rows()
     finally:
         panel.close()
+
+
+def test_panel_actions_are_queued_and_ignore_closed_forms(monkeypatch):
+    import sys
+    from deskmemory.appwindow import _queue_panel_action
+
+    pending = []
+    form = SimpleNamespace(IsDisposed=False, Disposing=False, IsHandleCreated=True,
+                           TopMost=False, BeginInvoke=pending.append)
+    panel = SimpleNamespace(native=form)
+    monkeypatch.setitem(sys.modules, "System", SimpleNamespace(Action=lambda fn: fn))
+    assert _queue_panel_action(panel, lambda f: setattr(f, "TopMost", True))
+    assert not form.TopMost
+    pending.pop()()
+    assert form.TopMost
+    assert _queue_panel_action(panel, lambda f: setattr(f, "TopMost", False))
+    form.Disposing = True
+    pending.pop()()
+    assert form.TopMost
+    form.IsDisposed = True
+    assert not _queue_panel_action(panel, lambda f: pytest.fail("disposed"))
+
+
+def test_panel_placement_is_async_and_preserves_pin(monkeypatch):
+    import sys
+    from deskmemory import appwindow
+
+    moves = []
+    monkeypatch.setattr(appwindow, "find_window", lambda pid: 2)
+    monkeypatch.setattr(appwindow, "set_pos", lambda *args: moves.append(args))
+    gui = SimpleNamespace(IsWindowVisible=lambda h: True, GetForegroundWindow=lambda: 2,
+                          GetWindowRect=lambda h: (0, 0, 1000, 800) if h == 1 else (0, 0, 366, 486))
+    api = SimpleNamespace(MonitorFromWindow=lambda *args: 0,
+                          GetMonitorInfo=lambda m: {"Work": (0, 0, 1600, 900)})
+    monkeypatch.setitem(sys.modules, "win32gui", gui)
+    monkeypatch.setitem(sys.modules, "win32api", api)
+    proc = SimpleNamespace(pid=42)
+    panel = SimpleNamespace(window=SimpleNamespace(proc=proc), stop=SimpleNamespace(wait=lambda n: False))
+    Clipboard.place(panel, proc, 1)
+    assert moves == [(2, 1010, 0, 0, 0, 0x4005)]

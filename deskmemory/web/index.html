@@ -2691,7 +2691,7 @@ body.setmode #gearBtn,.btn.dmOn,#favQ:not(:placeholder-shown){border-color:#9675
 .rtiles .rtile{border-radius:10px;border:1px solid color-mix(in srgb,var(--c) 38%,transparent);background:color-mix(in srgb,var(--c) 7%,transparent)}
 .rtiles .rtile.on{border-color:var(--c);box-shadow:inset 3px 0 var(--c);background:color-mix(in srgb,var(--c) 18%,transparent);color:inherit}
 .rtiles .rtile .rti{border-radius:7px}
-#dmPredict{position:fixed;z-index:999;background:var(--paper);color:var(--ink);border:1px solid currentColor;border-radius:9px;box-shadow:2px 3px #271d3940;padding:9px 13px;cursor:pointer}
+#dmPredict{position:fixed;z-index:999;background:var(--paper);color:var(--ink);border:1px solid currentColor;border-radius:9px;box-shadow:2px 3px #271d3940;padding:7px 11px;font-size:13px;pointer-events:none;max-width:calc(100vw - 24px)}
 @media(prefers-reduced-motion:no-preference){
 @keyframes dmPop{from{opacity:.45;transform:translateY(5px)}to{opacity:1;transform:none}}
 @keyframes dmHint{50%{box-shadow:0 0 0 5px #a474ef55}}
@@ -7764,25 +7764,35 @@ function stackTiles(rows,tile){
 }
 // Complete public vocabulary only. Never inspect a title, message, history or clipboard.
 (function(){
- const input=$("q"),tip=document.createElement("button");
- tip.id="dmPredict";tip.hidden=true;document.body.append(tip);
- input.autocomplete="off";
- const hide=()=>tip.hidden=true;
+ const tip=document.createElement("div");
+ tip.id="dmPredict";tip.hidden=true;tip.setAttribute("role","status");
+ document.body.append(tip);
+ $("q").autocomplete="off";
+ const hide=()=>{tip.hidden=true;tip.textContent=""};
  function update(e){
-   hide();const text=input.value.toLowerCase();
-   if(mode==="ask"||e.isComposing||text.length<2||input.selectionStart!==text.length||document.activeElement!==input)return;
+   hide();
+   const input=e.target;
+   if(!input.matches("#q,#cIn")||e.isComposing||document.activeElement!==input)return;
+   const text=input.value.toLowerCase();
+   if(text.length<2||input.selectionStart!==text.length||input.selectionEnd!==text.length)return;
    const word=["DeskMemory","Excel","PowerPoint","Microsoft Word","Google Docs","GitHub","Outlook","meeting notes","project plan","会议纪要","會議紀要","项目计划","專案計畫","工作周报","工作週報"].find(w=>w.toLowerCase().startsWith(text)&&w.length>text.length);
    if(!word)return;
    const box=input.getBoundingClientRect();
-   if(box.bottom+54>innerHeight)return;
-   tip.textContent=word+'   ·   Tab';tip.hidden=false;
-   tip.style.left=Math.max(6,Math.min(innerWidth-tip.offsetWidth-8,box.left))+'px';tip.style.top=box.bottom+9+'px';
-   tip.onclick=()=>{input.value=word;input.focus();input.dispatchEvent(new Event("input",{bubbles:true}));hide()};
+   tip.textContent=localPrice("Suggestion · ","建议 · ","建議 · ")+word;
+   tip.hidden=false;
+   const h=tip.offsetHeight;
+   const top=input.id==="cIn"||box.bottom+h+12>innerHeight?box.top-h-8:box.bottom+8;
+   if(top<4||top+h>innerHeight){hide();return}
+   tip.style.left=Math.max(6,Math.min(innerWidth-tip.offsetWidth-8,box.left))+'px';
+   tip.style.top=top+'px';
  }
- tip.onmousedown=e=>e.preventDefault();
- input.addEventListener('input',update);input.addEventListener('blur',hide);
- input.addEventListener('keydown',e=>{if(e.key==='Tab'&&!e.shiftKey&&!tip.hidden){e.preventDefault();tip.click()}else if(e.key!=='Shift')hide()});
+ // Chat recreates its composer after each response. Never capture Tab or change a draft.
+ document.addEventListener('input',update);
+ document.addEventListener('compositionend',update);
+ for(const name of ['focusout','pointerdown','keydown','compositionstart','scroll'])
+   document.addEventListener(name,hide,true);
  window.addEventListener('resize',hide);
+ window.addEventListener('blur',hide);
 })();
 
 function renderAccount() {
