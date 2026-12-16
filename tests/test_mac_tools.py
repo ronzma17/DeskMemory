@@ -355,3 +355,33 @@ def test_mac_editor_shared_window_selection_without_tk(cocoa, monkeypatch, tmp_p
     editor.on_press(e)
     editor.on_release(e)
     assert done == [{"title": "Editor"}]
+
+
+def test_mac_screens_log_uses_native_coordinates(monkeypatch):
+    from deskmemory import appwindow
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(native, "screen_map", lambda: {5: (-1440, 0, 1440, 900)})
+    monkeypatch.setattr(native, "display_scale", lambda display: 2)
+    assert appwindow.screens_line() == "1440x900 pt @2x at (-1440,0)"
+
+
+@pytest.mark.parametrize("native_ready", [True, False])
+def test_mac_snip_without_tk(monkeypatch, native_ready, capsys):
+    from deskmemory import snip
+
+    events = []
+
+    def editor(*args):
+        if not native_ready:
+            raise RuntimeError("No AppKit")
+        return NS(run=lambda: events.append("run"))
+
+    monkeypatch.setitem(sys.modules, "deskmemory.mac_overlay", NS(Editor=editor))
+    monkeypatch.setitem(sys.modules, "tkinter", None)
+    monkeypatch.setattr(native, "screen_access", lambda: True)
+    monkeypatch.setattr(mac_snip, "acquire", lambda: object())
+    monkeypatch.setattr(snip, "Library", lambda cfg: NS(wait=lambda: events.append("wait")))
+    assert mac_snip.run(None, "en") == (0 if native_ready else 78)
+    assert events == (["run", "wait"] if native_ready else [])
+    assert not capsys.readouterr().err

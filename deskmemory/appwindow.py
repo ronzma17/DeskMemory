@@ -571,6 +571,12 @@ def screens_line() -> str:
     """Every screen: real size, scaling, position. For the log, when a window misbehaves
     on one particular PC (3 screens, a 4K one at 150%, a sideways one...)."""
     try:
+        if sys.platform == "darwin":
+            from . import mac_native
+            return " | ".join(
+                f"{w}x{h} pt @{mac_native.display_scale(display):g}x at ({x},{y})"
+                for display, (x, y, w, h) in mac_native.screen_map().items()
+            )
         import ctypes
 
         import win32api

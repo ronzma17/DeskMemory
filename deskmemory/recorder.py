@@ -521,7 +521,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
         seen = f["seen"]
         print(f"\nFrames seen: {seen}, kept: {f['kept']}, skipped as unchanged: "
               f"{f['skipped_same']} ({100 * f['skipped_same'] / seen if seen else 0:.1f}%), "
-              f"blank: {f['skipped_blank']}")
+              f"blank: {f['skipped_blank']}, DeskMemory terminal: {f.get('skipped_self', 0)}")
         print(f"Not captured for privacy: {f['skipped_privacy']} times; "
               f"partly blacked out: {f['masked']} screenshots; "
               f"sensitive items redacted: {f['redacted']}")

@@ -154,8 +154,17 @@ def run(cfg, lang):
         editor.run()
         lib.wait()
         return 0
-    import tkinter as tk
-    root = tk.Tk()
+    try:
+        import tkinter as tk
+    except ImportError:
+        # Homebrew's Tk extension is optional. Let the parent use screencapture.
+        print("[snip] Tk unavailable; skipping backup editor", flush=True)
+        return 78
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        print("[snip] Tk could not start; skipping backup editor", flush=True)
+        return 78
     root.withdraw()
     Overlay(root, cfg, lang, lib, lambda: root.after(1900, root.quit), mac_frame=frame)
     root.mainloop()
