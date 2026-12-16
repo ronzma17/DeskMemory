@@ -19,7 +19,7 @@
 <body class="home">
 <header><div class="wrap">
   <a class="brand" href="#top"><img class="px" src="img/brain.png" alt=""><span>DeskMemory</span></a>
-  <nav><a href="#demo" data-t="navDemo"></a><a href="#privacy" data-t="navPrivacy"></a><a href="#pricing" data-t="navPricing"></a><a href="#faq" data-t="navFaq"></a></nav>
+  <nav><a href="#demo" data-t="navDemo"></a><a href="#privacy" data-t="navPrivacy"></a><a href="#pricing" data-t="navPricing"></a><a href="/guides/" data-t="navGuides"></a><a href="#faq" data-t="navFaq"></a></nav>
   <div id="langs" role="group" aria-label="Language"></div>
   <a class="btn-dark" href="#download" data-t="download"></a>
 </div></header>
@@ -120,15 +120,19 @@
 <section id="faq" class="wrap sec" aria-labelledby="faqTitle">
   <h2 id="faqTitle" data-t="faqT"></h2>
   <div class="faqs">
-    <details class="faq"><summary data-t="faq1q"></summary><p data-t="faq1a"></p></details>
-    <details class="faq"><summary data-t="faq2q"></summary><p data-t="faq2a"></p></details>
-    <details class="faq"><summary data-t="faq3q"></summary><p data-t="faq3a"></p></details>
-    <details class="faq"><summary data-t="faq4q"></summary><p data-t="faq4a"></p></details>
-    <details class="faq"><summary data-t="faq5q"></summary><p data-t="faq5a"></p></details>
-    <details class="faq"><summary data-t="faq6q"></summary><p data-t="faq6a"></p></details>
+    <details class="faq"><summary data-t="faq1q"></summary><p data-t="faq1a"></p><a class="guideRead" href="/guides/computer-activity-history/" data-t="guideRead"></a></details>
+    <details class="faq"><summary data-t="faq2q"></summary><p data-t="faq2a"></p><a class="guideRead" href="/guides/find-lost-files/" data-t="guideRead"></a></details>
+    <details class="faq"><summary data-t="faq3q"></summary><p data-t="faq3a"></p><a class="guideRead" href="/guides/reopen-closed-tabs/" data-t="guideRead"></a></details>
+    <details class="faq"><summary data-t="faq4q"></summary><p data-t="faq4a"></p><a class="guideRead" href="/guides/clipboard-history/" data-t="guideRead"></a></details>
+    <details class="faq"><summary data-t="faq5q"></summary><p data-t="faq5a"></p><a class="guideRead" href="/guides/stop-forgetting-things/" data-t="guideRead"></a></details>
+    <details class="faq"><summary data-t="faq6q"></summary><p data-t="faq6a"></p><a class="guideRead" href="/guides/automatic-work-reports/" data-t="guideRead"></a></details>
     <details class="faq"><summary data-t="faq7q"></summary><p data-t="faq7a"></p></details>
     <details class="faq"><summary data-t="faq8q"></summary><p data-t="faq8a"></p></details>
     <details class="faq"><summary data-t="faq9q"></summary><p data-t="faq9a"></p></details>
+    <details class="faq"><summary data-t="faq10q"></summary><p data-t="faq10a"></p></details>
+    <details class="faq"><summary data-t="faq11q"></summary><p data-t="faq11a"></p></details>
+    <details class="faq"><summary data-t="faq12q"></summary><p data-t="faq12a"></p></details>
+    <a class="guideMore" href="/guides/" data-t="guideMore"></a>
   </div>
 </section>
 
@@ -137,6 +141,7 @@
 <footer><div class="wrap">
   <span>DeskMemory</span>
   <a href="#download" data-t="download"></a>
+  <a href="/guides/" data-t="navGuides"></a>
   <a href="privacy.html" data-t="policy"></a>
   <a href="terms.html" data-t="terms"></a>
   <a id="ghLink" href="#" data-t="github"></a>
@@ -155,25 +160,34 @@ const T = {
     "title": "DeskMemory · Search what you saw on your PC",
     "desc": "DeskMemory keeps a private, searchable history of your PC screen. Search a word to find an email, page, file or screenshot you saw before, or ask AI. Encrypted on Windows 10 and 11.",
     "navFaq": "FAQ",
-    "faqT": "Questions people ask",
-    "faq1q": "How do I find something I saw on my computer earlier?",
-    "faq1a": "DeskMemory keeps a private, searchable history of your screen. Type any word you remember, like a name, an order number or a line from an email, and you'll see the screen where it appeared, with the time and the app.",
-    "faq2q": "I forgot what I was working on, or where I saw it. What can I do?",
-    "faq2a": "If you only remember the gist, ask AI in plain words, like “the shipping quote from last Tuesday”. You can also look back through your day, hour by hour, in the Gallery.",
-    "faq3q": "How do I find a file or screenshot I had open but can't find now?",
-    "faq3a": "Search a word that was on the screen: the file name, the window title or a line inside it. DeskMemory shows that screen and when you saw it, so you know which app and file it was. Screenshots you take with DeskMemory are kept in the Gallery under My screenshots.",
-    "faq4q": "Can I search my computer's history, not just my browser history?",
-    "faq4a": "Yes. Browser history only keeps page titles and links. DeskMemory remembers the text on your screen in every app, including emails, chats, documents, spreadsheets and web pages, so you can search what was in them.",
-    "faq5q": "Is DeskMemory an alternative to Microsoft Recall or Rewind?",
-    "faq5a": "It does the same kind of job. Microsoft Recall needs a new Copilot+ PC; DeskMemory runs on most Windows 10 and 11 PCs. Rewind for Mac shut down in December 2025. A Mac version of DeskMemory is in development.",
-    "faq6q": "Does it upload my screen? Is it private?",
-    "faq6a": "Your screenshots and their text are encrypted and stay on your PC, and search runs on your PC. Backups to your own Google Drive are optional and encrypted. When you ask AI, only the relevant text is sent. You can exclude apps and sites, pause, or delete records any time.",
-    "faq7q": "Is there a screenshot tool with mosaic, highlighter and arrows?",
-    "faq7a": "Yes, it's built in. Press Alt+Shift+S, then click a window to copy it at once, or drag an area and mark it up with a pen, highlighter, shapes, arrows, mosaic or text. It goes to your clipboard and into My screenshots.",
-    "faq8q": "How do I find something I copied before?",
-    "faq8a": "Windows clipboard history (Win+V) keeps a short list that's cleared when you restart. Turn on DeskMemory's clipboard history in Settings to keep the text and images you copy, encrypted on your PC, ready to search and paste again.",
-    "faq9q": "Is it free, and which computers does it run on?",
-    "faq9a": "Search on your PC is free. AI features use Credits: new accounts get free Credits to try them, and Pro includes more. DeskMemory runs on 64-bit Windows 10 (1809 or later) and Windows 11. The Mac version is in development.",
+    "navGuides": "Guides",
+    "faqT": "Frequently asked questions",
+    "guideMore": "Browse all step-by-step guides →",
+    "guideRead": "See illustrated steps →",
+    "faq1q": "How can I see what I did on my computer this morning?",
+    "faq1a": "Start with browser history and recent files. If DeskMemory was running, open Timeline, choose today and filter by hour or app to see what was on screen.",
+    "faq2q": "How do I find a file if I forgot its name?",
+    "faq2a": "Check Downloads and sort by date. If you remember a line in the document, search for it in DeskMemory. A recorded screen can show the file name or app even when you forgot the folder.",
+    "faq3q": "Can I find a website I closed without bookmarking it?",
+    "faq3a": "In Chrome or Edge on Windows, press Ctrl + Shift + T to reopen a recent tab. For older pages, try Ctrl + H or search DeskMemory for a phrase you saw on the page.",
+    "faq4q": "How do I find something I copied earlier?",
+    "faq4a": "Press Win + V if Windows clipboard history was already on. If you enabled DeskMemory clipboard history, open Clipboard and search for part of the text or filter by type.",
+    "faq5q": "How can I stop forgetting to follow up on emails?",
+    "faq5a": "When you promise a reply, make a task with a specific action and reminder time. Add a link to the email so you can pick up where you left off.",
+    "faq6q": "How do I write a weekly report when I forgot what I worked on?",
+    "faq6a": "Check your calendar, sent mail and finished tasks. In DeskMemory, use Week to review the days in order. If AI summaries are available, check the draft against what you actually delivered.",
+    "faq7q": "Can I search across emails, screenshots and documents?",
+    "faq7a": "DeskMemory reads visible text on recorded screens using OCR. A project name or order number can lead you back across apps. Small or blurry text can be missed, so try a shorter phrase or browse by time.",
+    "faq8q": "Can I see screens from before I installed DeskMemory?",
+    "faq8a": "No. DeskMemory can only show screen captures it saved or that you restored from a backup. For older activity, check your browser history and recently opened files.",
+    "faq9q": "Is there a Microsoft Recall alternative for Windows 10 and 11?",
+    "faq9a": "DeskMemory offers searchable screen history on supported 64-bit Windows 10 and 11 PCs without requiring a Copilot+ PC. You can pause recording and exclude apps and sites.",
+    "faq10q": "Where do my screenshots go? Can I mark them up?",
+    "faq10a": "Open Gallery and look under My screenshots. With the screenshot tool you can select an area and add arrows, text or mosaic before copying.",
+    "faq11q": "Does DeskMemory upload my screen?",
+    "faq11a": "Screen history is encrypted locally and keyword search runs on your computer. Google Drive backup is optional and encrypted. Using cloud AI sends relevant content for processing. You can pause recording or exclude apps and sites.",
+    "faq12q": "Is DeskMemory free? Can I use it on a Mac?",
+    "faq12a": "Local recording and keyword search are free. AI questions and chats use credits. Check the download section for Windows and macOS availability.",
     "navPrivacy": "Privacy",
     "navPricing": "Pricing",
     "download": "Downloads",
@@ -305,25 +319,34 @@ const T = {
     "title": "DeskMemory · 记住你看过的，想不起来就搜一下",
     "desc": "DeskMemory 在你的电脑上保存可搜索的屏幕记录：搜一个词，就能找回之前看过的邮件、网页、文件和截图；只记得大概，也可以问 AI。本地加密，支持 Windows 10 和 11。",
     "navFaq": "常见问题",
+    "navGuides": "使用指南",
     "faqT": "常见问题",
-    "faq1q": "之前在电脑上看到过的东西，怎么找回来？",
-    "faq1a": "DeskMemory 会在你的电脑上保存一份可搜索的屏幕记录。输入任何你还记得的词，比如人名、单号、邮件里的一句话，就能看到它出现时的那一屏，还有时间和应用。",
-    "faq2q": "忘了之前在做什么、在哪里看到的，怎么办？",
-    "faq2a": "只记得大概的话，就用平常说话的方式问 AI，比如「上周二那份运费报价」。也可以在截图库里按小时回看那一天。",
-    "faq3q": "之前打开过的文件或截图，现在找不到了怎么办？",
-    "faq3a": "搜一个当时屏幕上出现过的词：文件名、窗口标题，或者里面的一句话。DeskMemory 会显示那一屏和看到的时间，你就知道是哪个软件、哪个文件了。用 DeskMemory 截的图都保存在截图库的「我的截图」里。",
-    "faq4q": "能像浏览器历史一样，搜索整台电脑的历史记录吗？",
-    "faq4a": "可以。浏览器历史只记网页标题和链接，DeskMemory 记住的是每个软件里屏幕上的文字，包括邮件、聊天、文档、表格和网页，所以能搜到里面的内容。",
-    "faq5q": "DeskMemory 能替代 Microsoft Recall 或 Rewind 吗？",
-    "faq5a": "做的是同一类事。Microsoft Recall 需要新的 Copilot+ PC，DeskMemory 在大多数 Windows 10 和 11 电脑上都能用。Mac 上的 Rewind 已在 2025 年 12 月停止服务，DeskMemory 的 Mac 版正在开发中。",
-    "faq6q": "会上传我的屏幕吗？隐私安全吗？",
-    "faq6a": "截图和里面的文字都加密保存在你的电脑上，搜索也在本机完成。备份到你自己的 Google Drive 是可选的，而且是加密的。问 AI 时只发送相关的文字。你可以排除应用和网站，随时暂停或删除记录。",
-    "faq7q": "有能打马赛克、加箭头、荧光笔标注的截图工具吗？",
-    "faq7a": "有，软件自带。按 Alt+Shift+S，单击窗口直接截取；或者拖选区域，用画笔、荧光笔、形状、箭头、马赛克和文字标注。截图自动复制到剪贴板，并保存在「我的截图」里。",
-    "faq8q": "之前复制过的内容怎么找？",
-    "faq8a": "Windows 自带的剪贴板历史（Win+V）只保留一小段，重启就清空。在设置里打开 DeskMemory 的剪贴板历史，复制过的文字和图片都会加密保存在电脑上，随时搜索、再次粘贴。",
-    "faq9q": "免费吗？支持哪些电脑？",
-    "faq9a": "本机搜索免费。AI 功能使用点数：新用户送免费点数体验，Pro 包含更多点数。支持 64 位 Windows 10（1809 及以上）和 Windows 11，Mac 版正在开发中。",
+    "guideMore": "查看全部图文指南 →",
+    "guideRead": "查看图文步骤 →",
+    "faq1q": "怎么查电脑使用记录，看看今天上午做了什么？",
+    "faq1a": "先查浏览器历史和最近打开的文件。如果当时开着 DeskMemory 记录，进入「时间线」，选择今天，再按小时或应用筛选，就能回看当时的画面。",
+    "faq2q": "忘了文件名，也不记得保存在哪里，怎么找？",
+    "faq2a": "先到「下载」文件夹按日期排序。如果还记得文档里的一句话，可以在 DeskMemory 里搜这句话，从当时的画面确认文件名和打开它的软件。",
+    "faq3q": "网页关了没收藏，只记得里面几个字，怎么找回来？",
+    "faq3a": "在 Windows 的 Chrome 或 Edge 里，按 Ctrl + Shift + T 可以重开刚关闭的标签页。更早的网页可以按 Ctrl + H 查历史，或者在 DeskMemory 里搜网页正文中的词。",
+    "faq4q": "刚复制的内容被覆盖了，怎么找回上一条？",
+    "faq4a": "按 Win + V 查看之前是否开启了 Windows 剪贴板历史。如果已开启 DeskMemory 的剪贴板历史，也可以打开「剪贴板」，搜一段文字或按类型筛选。",
+    "faq5q": "工作中总忘事，怎么避免忘记回邮件？",
+    "faq5a": "答应回复时就建一条待办，写清楚要做什么、几点提醒，再附上邮件链接。提醒响起时，点开就能接着处理。",
+    "faq6q": "忘了这周干了什么，怎么写周报？",
+    "faq6a": "先核对日历、已发送邮件和完成的待办，再在 DeskMemory 的「这周」逐天回顾。能使用 AI 整理时，可以先生成草稿，再确认哪些工作真的完成了。",
+    "faq7q": "能同时搜索邮件、截图和文档里的文字吗？",
+    "faq7a": "可以。DeskMemory 会识别已记录画面上的文字。搜项目名或订单号，就能跨应用查找。小字或模糊文字可能识别不准，可以缩短关键词，或按时间回看。",
+    "faq8q": "安装之前的电脑屏幕记录也能查到吗？",
+    "faq8a": "只能查看已经保存或从备份恢复的画面。想找安装前的线索，可以先查浏览器历史和最近打开的文件。",
+    "faq9q": "普通 Windows 电脑有 Microsoft Recall 的替代工具吗？",
+    "faq9a": "DeskMemory 在支持的 64 位 Windows 10 和 11 电脑上提供屏幕记录和搜索功能，无需 Copilot+ PC。可以暂停记录，也可以排除指定应用和网站。",
+    "faq10q": "手动截的图在哪里？能加箭头和打码吗？",
+    "faq10a": "打开「截图库」里的「我的截图」。用截图工具选好区域后，可以先加箭头、文字或马赛克，再复制。",
+    "faq11q": "屏幕画面会上传吗？能保护隐私吗？",
+    "faq11a": "屏幕记录在本机加密保存，关键词搜索也在本机完成。可以选择加密备份到自己的 Google Drive。使用云端 AI 时会发送相关内容进行处理。你可以随时暂停记录或排除应用和网站。",
+    "faq12q": "DeskMemory 免费吗？Mac 可以用吗？",
+    "faq12a": "本地记录和关键词搜索免费，问 AI 和聊天会消耗点数。Windows 和 Mac 版本的开放情况请看本页下载区。",
     "navPrivacy": "隐私",
     "navPricing": "价格",
     "download": "下载",
@@ -695,7 +718,7 @@ el('examples').onclick = e => {
 // visitor picks stays for 10 seconds, then the turns go on. Nothing moves while they type
 // in the box, or while the tab is hidden.
 const ORDER = [1,4,2,3,0], EVERY = 7000, HOLD = 10000;
-ORDER.forEach(k => { new Image().src = `img/demo-${k}.jpg`; });      // ready before their turn
+ORDER.forEach(k => { new Image().src = `/img/demo-${k}.jpg`; });      // ready before their turn
 let rotTimer = null;
 function rotate(ms) {
   clearTimeout(rotTimer); rotTimer = null;
@@ -783,6 +806,9 @@ function renderPricing(lang) {
   DeskPlans.wire(picker, year => { yearlyPricing = year; renderPricing(lang); return picker; });
 }
 DM.start(T, (strings, lang) => {
+  document.querySelectorAll('a[data-t^="guide"],a[data-t="navGuides"]').forEach(a => {
+    a.href = a.pathname.replace(/^\/(zh\/)?guides\//, lang === "en" ? "/guides/" : "/zh/guides/");
+  });
   t = strings;
   if (el('tryIt').dataset.again) requestAnimationFrame(() => { el('tryIt').querySelector('span').textContent = t.tryAgain; el('tryIn').querySelector('span').textContent = t.tryInAgain; });
   cursors.clear();

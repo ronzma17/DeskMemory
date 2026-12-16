@@ -24,7 +24,7 @@ from pathlib import Path
 ORIGIN = "https://mydeskmemory.com"
 PAGES = {"en": ("/", "en", "en_US", "img/og-en.png"), "zhs": ("/zh/", "zh-Hans", "zh_CN", "img/og-zh.png")}
 OTHER_PAGES = ("changelog.html", "privacy.html", "terms.html")
-FAQ_COUNT = 9
+FAQ_COUNT = 12
 
 
 def strings(page: str) -> dict:
@@ -112,10 +112,111 @@ def version_of(site: Path) -> str:
     return m.group(1) if m else ""
 
 
+GUIDES = json.loads(Path(__file__).with_name("guides.json").read_text(encoding="utf-8"))
+SOURCES = {
+    "chrome": ("Google Chrome", "https://support.google.com/chrome/answer/157179?hl="),
+    "files": ("Microsoft", "https://support.microsoft.com/en-gb/windows/experience/storage-filemanagement/find-your-files-and-apps-in-windows"),
+    "clip": ("Microsoft", "https://support.microsoft.com/en-us/windows/apps/using-the-clipboard"),
+}
+
+
+def guide_path(lang, slug=""):
+    return PAGES[lang][0] + "guides/" + (slug + "/" if slug else "")
+
+
+def guide_page(lang, slug, t):
+    zh = lang == "zhs"
+    home, code, locale, cover = PAGES[lang]
+    other = "en" if zh else "zhs"
+    hub = guide_path(lang)
+    path = guide_path(lang, slug)
+    url = ORIGIN + path
+    title = "电脑使用记录与工作回顾指南" if zh else "Guides to finding your computer history"
+    intro = ("找回刚关掉的网页、昨天的文件，或这一周做过的事。从你还记得的那一点开始。"
+             if zh else "Find a closed tab, a missing file or the work you did this week. Start with the detail you still remember.")
+    if slug:
+        guide = GUIDES[slug]
+        data = guide[lang]
+        title, intro = data["title"], data["intro"]
+        cover = "img/guides/" + guide["image"] + ("-zh.jpg" if zh else "-en.jpg")
+        content = '<ol class="steps">'
+        for i, (heading, body) in enumerate(data["steps"]):
+            content += f'<li><h2>{esc(heading)}</h2><p>{esc(body)}</p></li>'
+        content += '</ol>'
+        content += f"""<figure><a href="/{cover}"><img src="/{cover}" alt="{esc(data['caption'])}"></a>
+<figcaption>{esc(data['caption'])} {'示例数据 · 点击放大，界面以安装版本为准。' if zh else 'Sample data · Click to enlarge. Features vary by version.'}</figcaption></figure>
+<aside><b>{'举个例子' if zh else 'Example'}</b><p>{esc(data['example'])}</p></aside>"""
+        if guide.get("source"):
+            name, link = SOURCES[guide["source"]]
+            if guide["source"] == "chrome":
+                link += "zh-Hans" if zh else "en"
+            content += f'<p class="ref">{"参考资料" if zh else "Reference"} · <a href="{link}">{name}</a></p>'
+        nxt = guide["related"]
+        content += f'<a class="next" href="{hub}{nxt}/">{"接着读" if zh else "Read next"} · {esc(GUIDES[nxt][lang]["title"])} →</a>'
+    else:
+        content = '<div class="guideGrid">'
+        for i, (key, guide) in enumerate(GUIDES.items(), 1):
+            data = guide[lang]
+            content += f"""<a href="{hub}{key}/"><span aria-hidden="true">0{i}</span>
+<h2>{esc(data['title'])}</h2><p>{esc(data['intro'])}</p><strong>{esc(t['guideRead'])}</strong></a>"""
+        content += '</div>'
+    alternates = ''.join(f'<link rel="alternate" hreflang="{v[1]}" href="{ORIGIN}{guide_path(k, slug)}">\n'
+                         for k, v in PAGES.items())
+    crumbs = [("DeskMemory", home), (t["navGuides"], hub)]
+    if slug:
+        crumbs.append((title, path))
+    graph = {"@context": "https://schema.org", "@graph": [
+        {"@type": "Article" if slug else "CollectionPage", "url": url, "headline": title,
+         "description": intro, "image": ORIGIN + "/" + cover, "inLanguage": code,
+         "author": {"@type": "Organization", "name": "DeskMemory", "url": ORIGIN + "/"}},
+        {"@type": "BreadcrumbList", "itemListElement": [
+            {"@type": "ListItem", "position": i, "name": name, "item": ORIGIN + href}
+            for i, (name, href) in enumerate(crumbs, 1)]}]}
+    ld = json.dumps(graph, ensure_ascii=False).replace("</", "<\\/")
+    back = hub if slug else home + "#faq"
+    label = t["navGuides" if slug else "navFaq"]
+    return f"""<!doctype html>
+<html lang="{code}" data-lang="{lang}"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{esc(title)} · DeskMemory</title>
+<meta name="description" content="{esc(intro)}">
+<link rel="canonical" href="{url}">
+{alternates}<link rel="alternate" hreflang="x-default" href="{ORIGIN}{guide_path('en', slug)}">
+<meta property="og:url" content="{url}"><meta property="og:locale" content="{locale}">
+<meta property="og:type" content="{'article' if slug else 'website'}">
+<meta property="og:title" content="{esc(title)}"><meta property="og:description" content="{esc(intro)}">
+<meta property="og:image" content="{ORIGIN}/{cover}"><meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/img/favicon-32.png"><link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@700&amp;display=swap">
+<script type="application/ld+json">{ld}</script></head>
+<body class="reading">
+<header><div class="wrap">
+<a class="brand" href="{home}"><img class="px" src="/img/brain.png" alt=""><span>DeskMemory</span></a>
+<a id="switch" href="{guide_path(other, slug)}" lang="{PAGES[other][1]}">{'English' if zh else '中文'}</a>
+<a class="btn-dark" href="{home}#download">{esc(t['download'])}</a></div></header>
+<main class="wrap{' article' if slug else ''}">
+<a href="{back}">← {esc(label)}</a>
+<h1>{esc(title)}</h1><p class="lead">{esc(intro)}</p>
+{content}
+</main>
+<footer><div class="wrap"><span>DeskMemory</span><a href="{hub}">{esc(t['navGuides'])}</a>
+<a href="{home}#faq">{esc(t['navFaq'])}</a><a href="{home}#download">{esc(t['download'])}</a></div></footer>
+<script>
+document.getElementById("switch").addEventListener("click", () => {{
+  try {{ localStorage.setItem("deskmemory-lang", "{other}"); }} catch (e) {{}}
+}});
+</script></body></html>
+"""
+
+
 def sitemap(site: Path) -> str:
     today = date.today().isoformat()
     alts = "".join(f'<xhtml:link rel="alternate" hreflang="{c}" href="{ORIGIN}{p}"/>' for p, c, _, _ in PAGES.values())
     urls = [f"<url><loc>{ORIGIN}{p}</loc><lastmod>{today}</lastmod>{alts}</url>" for p, _, _, _ in PAGES.values()]
+    for slug in ("", *GUIDES):
+        links = "".join(f'<xhtml:link rel="alternate" hreflang="{v[1]}" href="{ORIGIN}{guide_path(k, slug)}"/>'
+                        for k, v in PAGES.items())
+        urls.extend(f"<url><loc>{ORIGIN}{guide_path(k, slug)}</loc>{links}</url>" for k in PAGES)
     urls += [f"<url><loc>{ORIGIN}/{name}</loc><lastmod>{today}</lastmod></url>" for name in OTHER_PAGES if (site / name).exists()]
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n'
@@ -128,6 +229,11 @@ def build(site: Path) -> None:
     version = version_of(site)
     for lang, (path, *_rest) in PAGES.items():
         page = head(fill(src, T[lang]), T[lang], lang, version)
+        for slug in ("", *GUIDES):
+            target = site / guide_path(lang, slug).strip("/") / "index.html"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(guide_page(lang, slug, T[lang]), encoding="utf-8")
+        page = page.replace('href="/guides/', f'href="{guide_path(lang)}')
         if path == "/":
             (site / "index.html").write_text(page, encoding="utf-8")
         else:

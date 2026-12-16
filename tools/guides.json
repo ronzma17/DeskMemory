@@ -1,0 +1,162 @@
+{
+  "computer-activity-history": {
+    "image": "activity",
+    "related": "automatic-work-reports",
+    "source": "chrome",
+    "en": {
+      "title": "How to check what you did on your PC this morning",
+      "intro": "Start with a time you remember. A sent email at 9:20 can anchor the search for the spreadsheet you opened just before it.",
+      "steps": [
+        ["Check the timestamps you already have", "In Chrome or Edge on Windows, press Ctrl + H to see visited pages. Compare the morning entries with sent mail and recent documents. A visit tells you when you opened a page, not how long you worked on it."],
+        ["Narrow the timeline to an hour", "If DeskMemory was recording, open Timeline, choose the date and open the filters. Select 09:00 to review the hour before 10. Leave the app filter clear at first so you can see switches between email, browser and spreadsheet."],
+        ["Verify what happened next", "Open a matching screen and check the next few entries. If the trail stops, clear the filters and check the adjacent hour. Pauses, exclusions and unchanged screens can leave gaps. DeskMemory cannot recreate a screen it never captured."]
+      ],
+      "caption": "Timeline filtered to the 9 AM hour.",
+      "example": "To check whether you sent a quote, use the timeline to find the client name, then confirm the message in Sent."
+    },
+    "zhs": {
+      "title": "怎么查电脑使用记录？回看今天上午做了什么",
+      "intro": "只记得上午 9 点 20 分回过一封邮件？从这个时间往前找，往往就能找到刚才还在看的表格。",
+      "steps": [
+        ["先找一个有时间的线索", "在 Windows 的 Chrome 或 Edge 里按 Ctrl + H 查看访问记录，对照邮箱的「已发送」和最近打开的文档。网页访问时间只能说明当时打开过页面，无法确定一直在用它。"],
+        ["把时间线缩小到一小时", "如果当时 DeskMemory 正在记录，打开「时间线」，选好日期，展开筛选，选择 09:00 查看上午 9 点到 10 点的记录。先不选应用，这样能看到邮件、网页和表格之间的切换。"],
+        ["打开画面核对前后顺序", "找到相关画面后，顺着看前后几条。找不到时先清空筛选，再查相邻时段。暂停记录、排除应用或画面长时间没变，都可能让记录看起来有空档。没有保存过的画面无法补录。"]
+      ],
+      "caption": "时间线按小时筛选，只看上午 9 点这一段。",
+      "example": "想确认报价有没有发出去？先从时间线找到客户名称，再到邮箱「已发送」里核对。"
+    }
+  },
+  "find-lost-files": {
+    "image": "files",
+    "related": "reopen-closed-tabs",
+    "source": "files",
+    "en": {
+      "title": "How to find a file when you forgot its name or folder",
+      "intro": "If all you remember is a PDF from yesterday, use the file type, the download time or a line from the document.",
+      "steps": [
+        ["Look where the file arrived", "For a browser download, press Ctrl + J in Chrome or Edge on Windows. Find the entry and open its folder if available. For an attachment, check the original email in case you only previewed it."],
+        ["Search by type and date", "Open File Explorer with Win + E. Start in Downloads or Documents, search for *.pdf or *.xlsx and sort by date modified. If you are unsure of the folder, broaden the search to This PC."],
+        ["Use words from inside the document", "In DeskMemory, open Files and filter by date or file type. If the name is unfamiliar, use the main search for a visible phrase or invoice number. Check the recorded title bar and folder. A screenshot can identify a document, but cannot restore a deleted original."]
+      ],
+      "caption": "The Files view groups documents by date and type.",
+      "example": "Instead of searching for “contract”, try a distinctive phrase from the page, like “delivery by 18 May”."
+    },
+    "zhs": {
+      "title": "忘了文件名和保存位置，怎么找到昨天的文件？",
+      "intro": "哪怕只记得昨天看过一份 PDF，也能从下载时间、文件类型或文档里的一句话开始找。",
+      "steps": [
+        ["先查文件从哪里来", "在 Windows 的 Chrome 或 Edge 里按 Ctrl + J 看下载记录，找到对应条目后尝试打开所在文件夹。如果来自邮件，回到原邮件看看，当时可能只预览了附件。"],
+        ["按文件类型和日期缩小范围", "按 Win + E 打开文件资源管理器。先在「下载」或「文档」里搜 *.pdf 或 *.xlsx，再按修改日期排序。完全不记得文件夹时，可以从「此电脑」扩大搜索范围。"],
+        ["用文档正文反查文件名", "在 DeskMemory 的「文件」里按日期或类型筛选。文件名看不出来时，回到顶部搜索框，输入当时屏幕上出现过的句子或发票号，从画面的标题栏核对文件名和位置。截图可以帮你辨认文件，无法还原已删除的原件。"]
+      ],
+      "caption": "在「文件」里按日期和文件类型缩小范围。",
+      "example": "同名合同太多时，试试搜正文里的「5 月 18 日前交付」，比搜「合同」更容易区分。"
+    }
+  },
+  "reopen-closed-tabs": {
+    "image": "browser",
+    "related": "computer-activity-history",
+    "source": "chrome",
+    "en": {
+      "title": "How to find a closed tab when you only remember a phrase",
+      "intro": "You remember a recipe called for orange peel, but the tab is gone. Try reopening the tab first, then search by time or text.",
+      "steps": [
+        ["Reopen the last closed tab", "In Chrome or Edge on Windows, press Ctrl + Shift + T. Repeat to step back through recently closed tabs. Check that you are using the same browser profile."],
+        ["Look through browser history", "Press Ctrl + H. Try the site name or part of the page title. If you only remember words from the article, browse entries around the time you were reading it."],
+        ["Search the text you saw", "If DeskMemory captured the page, search for a distinctive phrase. In Timeline, filter by browser and date. Read the saved screen for the title or domain, then search browser history again. Private or excluded pages may have no record."]
+      ],
+      "caption": "Timeline narrowed to Chrome for the selected day.",
+      "example": "Search for “orange peel” to recognize the recipe, then use its title to reopen the live page and check the quantities."
+    },
+    "zhs": {
+      "title": "网页关了没收藏，只记得正文几个字，怎么找回来？",
+      "intro": "刚看的红烧肉做法找不到了，只记得里面放了陈皮。可以先恢复标签页，再按时间或正文找线索。",
+      "steps": [
+        ["先恢复刚关掉的标签页", "在 Windows 的 Chrome 或 Edge 里按 Ctrl + Shift + T。多按几次可以继续往前恢复。使用多个浏览器账号时，先切回当时的个人资料。"],
+        ["按网站名或时间查历史", "按 Ctrl + H 打开历史记录，先搜网站名或标题里可能有的词。如果「陈皮」只出现在正文里，试试按当时看菜谱的时间翻找。"],
+        ["用页面里的一句话找原画面", "如果 DeskMemory 当时记录了网页，在顶部搜索框输入「陈皮」，或进入「时间线」按日期和浏览器筛选。从画面里找标题和域名，再回浏览器历史定位原网页。无痕窗口或已排除的网站可能没有记录。"]
+      ],
+      "caption": "在时间线里选 Chrome，只看这一天的浏览器记录。",
+      "example": "搜「陈皮」认出是哪篇红烧肉菜谱，再用完整标题打开网页，核对配料用量。"
+    }
+  },
+  "clipboard-history": {
+    "image": "clip",
+    "related": "find-lost-files",
+    "source": "clip",
+    "en": {
+      "title": "How to find something you copied before your last copy",
+      "intro": "Copied a link over an important number? Check which clipboard history was enabled before you copied it.",
+      "steps": [
+        ["Check Windows clipboard history", "Place the cursor in a private draft and press Win + V. Select the earlier item to paste it. If Windows asks you to turn history on, enabling it now only helps with future copies."],
+        ["Search saved clips", "If DeskMemory clipboard history was on, open Clipboard. Search a few characters or filter by type. Check the preview and destination before pasting. Pin an item you reuse often."],
+        ["Go back to the source", "If neither history has the item, reopen the email, file or page it came from. If it was visible on a recorded screen, try searching nearby words. A screen alone cannot tell you whether you copied something."]
+      ],
+      "caption": "Search and type filters above saved clips.",
+      "example": "For a quick test, copy “Confirm delivery date”, then “Friday”. Open history and look for the first message. Avoid testing with passwords."
+    },
+    "zhs": {
+      "title": "复制的内容被覆盖了，怎么找回上一条剪贴板记录？",
+      "intro": "刚复制完单号，又复制了一条链接。能不能找回单号，关键在于当时有没有开启剪贴板历史。",
+      "steps": [
+        ["先按 Win + V", "把光标放在自己的草稿里，按 Win + V，找到上一条内容后点一下粘贴。如果 Windows 提示开启历史记录，现在开启只能帮你保留之后复制的内容。"],
+        ["搜索已经保存的剪贴板内容", "如果之前开了 DeskMemory 剪贴板历史，打开「剪贴板」，搜几位数字或按类型筛选。确认预览内容和粘贴位置后再点击，常用的内容可以置顶。"],
+        ["没有记录就回到来源", "重新打开原来的邮件、文件或网页。如果内容出现在当时保存的画面中，可以搜附近的文字。仅凭一张画面无法判断你当时复制的是哪一段。"]
+      ],
+      "caption": "在剪贴板顶部搜索，也可以按文字、图片等类型筛选。",
+      "example": "用「确认送货日期」和「星期五」依次复制两次，再从历史里找第一条。测试时避开密码等敏感信息。"
+    }
+  },
+  "stop-forgetting-things": {
+    "image": "tasks",
+    "related": "clipboard-history",
+    "en": {
+      "title": "How to stop forgetting work tasks and email follow-ups",
+      "intro": "Before you switch tabs, save three things together. What you promised, when you will act and where to find the original conversation.",
+      "steps": [
+        ["Write the next action", "Flag the email or make a task in your usual calendar. Replace a vague label like “delivery” with “Ask the supplier to confirm Friday delivery”. You should know what to do without rereading the thread."],
+        ["Pick a time you can act", "If you need an answer by noon, set a reminder early enough to follow up. In DeskMemory, open To-dos, add the action and choose a date and reminder. Add the email link or a useful phrase to the details."],
+        ["Close the loop", "Before finishing work, compare open tasks with sent messages. Mark replies you sent as done. If you are waiting on someone else, set a new check-in time so the task does not disappear into your inbox."]
+      ],
+      "caption": "A short task list with dates and next actions.",
+      "example": "“Tuesday 9 AM · Confirm Friday delivery with Sam · Email subject: Revised schedule” gives you a time, an action and a way back."
+    },
+    "zhs": {
+      "title": "工作中总忘事怎么办？怎么防止忘回邮件、漏跟进？",
+      "intro": "切走窗口前，给自己留三个线索。答应了什么、什么时候做、去哪里接着做。",
+      "steps": [
+        ["把承诺写成下一步动作", "先给邮件加星标，或在日历里建一条任务。把「送货」写成「问供应商周五能不能送到」。下次看到就知道要做什么，不用把整串邮件重读一遍。"],
+        ["选一个来得及处理的提醒时间", "中午前要给客户答复，就把提醒设在上午。在 DeskMemory 的「待办」里写下动作，选日期并设置提醒。打开详细信息，附上邮件链接或标题里好搜的一句话。"],
+        ["下班前核对一次", "把未完成的事项和「已发送」对照一下。回过的邮件勾掉，等对方确认的事情再约一个跟进时间，第二天就不用从头翻收件箱。"]
+      ],
+      "caption": "待办列表直接写明下一步动作和日期。",
+      "example": "「周二上午 9 点，问小林周五能不能送货，邮件标题是配送时间调整。」提醒响起时，直接搜标题就能继续。"
+    }
+  },
+  "automatic-work-reports": {
+    "image": "week",
+    "related": "stop-forgetting-things",
+    "en": {
+      "title": "How to write a weekly report when you forgot what you did",
+      "intro": "Rebuild the week one day at a time. A useful report tells your team what changed, what is waiting and what happens next.",
+      "steps": [
+        ["Collect one result per day", "Look at sent emails, calendar events and files modified that day. Copy one concrete result into a draft. A meeting title alone is a clue, so check the decision in your notes."],
+        ["Fill the gaps from your activity", "Open Week in DeskMemory and choose the right week. Use the chart to spot projects you missed. Check the relevant day in Timeline. Time in an app helps you find the work but does not prove it was finished."],
+        ["Edit the draft before sharing", "Group your notes into completed work, open questions and next steps. If your plan includes AI summaries, start with the weekly draft. Check names, dates and delivery status against the originals and remove private details."]
+      ],
+      "caption": "Week shows activity alongside a report draft.",
+      "example": "“Compared three quotes. Waiting for the revised delivery date. Will confirm the supplier on Friday.”"
+    },
+    "zhs": {
+      "title": "忘了这周做了什么，怎么用电脑记录整理工作周报？",
+      "intro": "想不起来一整周的事，就一天一天回看。最后只留下三类内容，完成了什么、还在等什么、下一步做什么。",
+      "steps": [
+        ["每天先找一个结果", "从周一开始，查看当天发出的邮件、日历安排和修改过的文件。先写下一件有结果的事。看到会议标题后，再翻一下会议记录，找出具体决定。"],
+        ["用时间分布补漏", "在 DeskMemory 打开「这周」，切到要写周报的那一周。对照时间图找出漏掉的项目，再到「时间线」核对当时的画面。应用用时可以帮你定位工作，不能证明已经交付。"],
+        ["整理成可以发出去的周报", "把记录分成已完成、待确认和下一步。如果有 AI 整理权限，可以从周报草稿开始修改。发送前核对人名、日期和交付状态，并删掉不该分享的客户信息。"]
+      ],
+      "caption": "「这周」把时间分布和周报草稿放在一起，方便核对。",
+      "example": "「已对比三家供应商的报价。还在等最新交货日期。计划周五确认最终供应商。」"
+    }
+  }
+}

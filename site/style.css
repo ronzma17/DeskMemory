@@ -327,3 +327,42 @@ footer .wrap > span:first-child { font-family: 'Pixelify Sans', sans-serif; font
 .faq[open] summary { border-bottom: 2px dashed var(--line); }
 .faq summary:hover { color: var(--rose); }
 .faq p { margin: 0; padding: 14px 18px 18px; color: var(--soft); font-size: 16px; line-height: 1.75; max-width: 72ch; }
+
+/* Illustrated help pages and links from the home FAQ. */
+.guideRead, .guideMore { display:inline-block; font-weight:700; text-underline-offset:4px }
+.guideRead { margin:0 18px 18px }
+.guideMore { justify-self:start; margin-top:14px }
+.reading main { padding-block:48px 72px }
+.reading .article { max-width:810px }
+.reading h1 { font:800 clamp(30px,4vw,48px)/1.22 var(--ff); letter-spacing:-.025em; margin:24px 0 14px; text-wrap:balance }
+.reading p { font-size:17px; line-height:1.75; color:var(--soft); margin:8px 0 }
+.reading .lead { font-size:19px; max-width:66ch; margin-bottom:36px }
+.reading h2 { font:750 22px/1.4 var(--ff); margin:0 }
+.guideGrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,302px),1fr)); gap:24px }
+.guideGrid a, .reading figure, .reading aside { background:white; border:2px solid var(--ink); border-radius:12px; box-shadow:4px 4px var(--ink) }
+.guideGrid a { padding:24px; display:flex; flex-direction:column; color:var(--ink); text-decoration:none }
+.guideGrid a:hover { background:#fff7fa; box-shadow:4px 4px var(--rose) }
+.guideGrid strong { margin-top:auto; padding-top:12px; color:var(--rose) }
+.guideGrid span, .steps li::before { display:grid; width:44px; height:34px; place-items:center; border:2px solid var(--ink); border-radius:7px; font:700 21px var(--fd); background:var(--blush); margin-bottom:18px }
+.guideGrid a:nth-child(3n+2) span, .steps li:nth-child(2)::before { background:#c3f3e5 }
+.guideGrid a:nth-child(3n) span, .steps li:nth-child(3)::before { background:#ffe4a8 }
+.steps { list-style:none; padding:0; counter-reset:guide }
+.steps li { padding:24px 0 18px 64px; border-top:1px dashed var(--line); position:relative; counter-increment:guide }
+.steps li::before { content:counter(guide,decimal-leading-zero); position:absolute; left:0 }
+.reading figure { margin:0 0 28px; padding:9px; text-align:center }
+.reading figure img { display:block; max-width:100%; margin:auto; cursor:zoom-in }
+.reading figcaption, .reading .ref { font-size:14px; color:var(--muted); line-height:1.6; padding:10px 4px 3px }
+.reading aside { background:#fff1cd; padding:20px 24px; margin-bottom:24px }
+.reading aside p { margin-bottom:0 }
+.reading .next { display:block; font-weight:700; margin-top:32px; line-height:1.6 }
+@media(max-width:580px) {
+  .reading .wrap { padding-inline:16px }
+  .reading header .wrap { gap:10px }
+  .reading .brand { gap:4px }
+  .reading .brand span { font-size:18px }
+  .reading .brand img { width:26px; height:26px }
+  .reading .btn-dark { font-size:14px; padding:8px 10px }
+  .reading main { padding-block:28px 40px }
+  .steps li { padding-left:0 }
+  .steps h2 { margin-left:56px; min-height:38px; font-size:20px }
+}

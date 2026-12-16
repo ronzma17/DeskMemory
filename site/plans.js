@@ -202,10 +202,10 @@ const DeskPlans = (() => {
 
   const tiers = ["free", "pro", "max"];
   function mascot(tier, brain) {
-    const head = brain || '<img src="img/brain.png" alt="">';
+    const head = brain || '<img src="/img/brain.png" alt="">';
     const shades = brain
       ? '<svg viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="#1e1530" d="M0 8h16v1h-2v2h-4V9H6v2H2V9H0z"/><path fill="#9087be" d="M3 9h1v1H3zM11 9h1v1h-1z"/></svg>'
-      : '<img src="img/sunglasses.png" alt="">';
+      : '<img src="/img/sunglasses.png" alt="">';
     const accessory = tier === "max" ? shades + crown : tier === "pro" ? "<i>✦</i><i>✦</i>" : "";
     return `<div class="dp-mascot" aria-hidden="true">${head}${accessory}</div>`;
   }
