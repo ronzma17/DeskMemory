@@ -1,0 +1,31 @@
+# Desktop release checklist
+
+## Windows website and Microsoft Store
+
+1. On Windows use the personal GitHub account and a clean main checkout. Run the tests and check that pyproject.toml, deskmemory/__init__.py and the top changelog entry agree. Fetch tags and confirm the release tag is new.
+2. Push the reviewed commit as the version tag. For example, after updating main, run `git push origin HEAD:refs/tags/v0.3.0`. This starts the existing Windows workflow and publishes a public GitHub release. Do not move a published tag.
+3. Check Actions → release. Test the new Setup on a clean machine and upgrade a previous installation. Verify recording, search, encrypted data, updates and uninstall. Run `python tools/verify_download.py windows 0.3.0` to verify the public installer, updater ZIP and MSIX against SHA256SUMS.txt. Review and push only site/config.js to change the website download.
+4. In Partner Center → DeskMemory App → new submission, upload DeskMemory-0.3.0.msix. Use the stable package only. Confirm product identity and a version higher than the previous submission. Start with a private audience. Check availability, properties, age ratings, listing, privacy URL, screenshots and reviewer instructions for full-trust access, capture controls and optional AI. Verify Store install, upgrade and uninstall separately. Never publish an unsigned MSIX as the website's Store button.
+5. Once public, verify https://apps.microsoft.com/detail/9ND8D8X546VZ while signed out. Set storePublic to true in site/config.js, check the link and push. Each new Store version needs its own submission.
+
+## Mac website only
+
+Use a clean checkout of the same release tag, macOS 14+, the venv from docs/BETA.md, Xcode tools and PyInstaller. First test `bash packaging/macos/build.sh` locally. Its ad-hoc ZIP must stay private.
+
+Use an Apple Developer account and a Developer ID Application certificate with private key in Keychain. Set up a notarytool keychain profile locally. Never put credentials into the repository or shell history.
+
+```bash
+security find-identity -v -p codesigning
+xcrun notarytool store-credentials DeskMemory
+export DM_NOTARY_PROFILE=DeskMemory
+export DM_SIGN_IDENTITY='Developer ID Application: replace with the exact identity from Keychain'
+bash packaging/macos/build.sh --release
+```
+
+The signing identity is public in the app signature. Review it before distribution. Build separately for arm64 and x86_64 with matching Python. The release script submits the app and DMG to Apple, staples both tickets and produces a matching checksum. Test the downloaded DMG on a separate Mac, including first launch from Applications, screen permission, recording, keychain access, screenshot, clipboard and an upgrade from a signed installation.
+
+Upload only the tested DMG and its .dmg.sha256 alongside the existing Windows assets on the matching GitHub release. Keep SHA256SUMS.txt unchanged. Run `python tools/verify_download.py arm64 0.3.0` or use x86_64 for Intel. Review and push site/config.js. Leave any untested architecture disabled. No Mac App Store submission.
+
+## Website
+
+Check the website workflow and https://mydeskmemory.com/#download after each config push. Test the direct links while signed out. To undo a website change, restore the previous known good URLs and availability flags. A website rollback does not retract a published updater package.

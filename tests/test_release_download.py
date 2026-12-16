@@ -1,0 +1,38 @@
+import hashlib
+import io
+
+import pytest
+
+from tools import verify_download as downloads
+
+
+@pytest.mark.parametrize("platform", ["windows", "arm64", "x86_64"])
+def test_only_enable_verified_download(monkeypatch, tmp_path, platform):
+    config = tmp_path / "site/config.js"
+    config.parent.mkdir()
+    original = (downloads.ROOT / "site/config.js").read_text(encoding="utf-8")
+    config.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(downloads, "ROOT", tmp_path)
+    monkeypatch.setattr("sys.argv", ["verify_download.py", platform, "8.1.2"])
+    names = ["DeskMemory-Setup.exe", "DeskMemory-8.1.2-windows-x64.zip", "DeskMemory-8.1.2.msix"]
+    if platform != "windows":
+        names = [f"DeskMemory-8.1.2-macos-{platform}.dmg"]
+    payload = b"checked"
+    sums = "".join(f"{hashlib.sha256(payload).hexdigest()}  {name}\n" for name in names)
+    def fake_fetch(url, timeout):
+        if url.endswith((".txt", ".sha256")):
+            return io.BytesIO(sums.encode())
+        assert url.rsplit("/", 1)[1] in names
+        return io.BytesIO(payload)
+    monkeypatch.setattr(downloads.urllib.request, "urlopen", fake_fetch)
+    payload = b"corrupt"
+    with pytest.raises(ValueError, match="Checksum mismatch"):
+        downloads.main()
+    assert config.read_text(encoding="utf-8") == original
+    payload = b"checked"
+    downloads.main()
+    updated = config.read_text(encoding="utf-8")
+    assert "/v8.1.2/" + names[0] in updated
+    assert [s for s in updated.splitlines() if 'storePublic:' in s] == [s for s in original.splitlines() if 'storePublic:' in s]
+    if platform == "windows":
+        assert "beta: false" in updated and 'version: "8.1.2"' in updated
