@@ -36,6 +36,7 @@ const strings={
 const token=new URLSearchParams(location.search).get('t'), unlock=location.hash.slice(1);
 const list=$('#list'),input=$('input'),pop=$('#pop'),hint=$('#hint');
 const types=['all','pin','text','url','image','file','code'], colors=['','','#7652b6','#346ba6','#167865','#95611c','#a34565'];
+let lesson=false;
 let l=strings.en, rows=[], prefs={}, version=0, filter='all', timer, fetching=false, failed=[], misses=0;
 if(location.search)history.replaceState(null,'',location.pathname);
 function flash(msg){
@@ -64,7 +65,7 @@ async function refresh(){
  misses=0;
  if(!r.rows)return;
  if(!version)input.value=r.query;
- rows=r.rows;prefs=r.prefs;version=r.version;failed=r.failed;
+ lesson=r.lesson;rows=r.rows;prefs=r.prefs;version=r.version;failed=r.failed;
  l=strings[r.lang]||strings.en;
  document.documentElement.lang=r.lang;
  document.body.classList.toggle('dark',r.theme==='dark'||(r.theme==='system'&&matchMedia('(prefers-color-scheme:dark)').matches));
@@ -88,6 +89,21 @@ function draw(){
  list.replaceChildren();
  $('#pause').hidden=$('#settings').hidden=!enabled;
  hint.hidden=!enabled;
+ if(lesson){
+   const en=l===strings.en,tw=l===strings['zh-Hant'];
+   const title=en?'50–100 Credits · 30 days':tw?'50–100 點 · 30 天有效':'50–100 点 · 30 天有效';
+   const note=en?'Tap the sample to copy it. This replaces your current clipboard.':tw?'點一下範例即可完成，會取代目前剪貼簿的內容。':'点击示例即可完成，会替换当前剪贴板内容。';
+   list.innerHTML='<div class="empty"><strong>'+title+'</strong><p>'+note+'</p><button id="enable">'+svg('text')+' DeskMemory · '+(en?'Copy':tw?'複製':'复制')+'</button><br><button id="skipLesson" style="margin-top:8px;font-size:12px">'+(en?"Don't remind me":'不再提醒')+'</button></div>';
+   $('#skipLesson').onclick=()=>change('stopLesson');
+   $('#enable').onclick=async e=>{
+     const b=e.currentTarget;b.disabled=true;
+     const r=await call('practice').catch(()=>null);
+     if(!r?.ok){b.disabled=false;flash(l[16]);return}
+     await refresh();
+     flash(en?'Copied · Lesson complete':tw?'已複製 · 教學完成':'已复制 · 教学完成');
+   };
+   return;
+ }
  if(!enabled){
  list.innerHTML='<div class="empty">'+l[24]+'<br><label style="display:block;margin-top:14px"><input type="checkbox" style="width:auto" id="allow">'+l[22]+'</label><button id="enable">'+l[25]+'</button></div>';
  $('#enable').onclick=async()=>{

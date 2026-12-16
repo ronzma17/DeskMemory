@@ -120,21 +120,33 @@ def test_guide_order_busy_and_days():
     if not shutil.which("node"):
         pytest.skip("node unavailable")
     html = (Path(__file__).parents[1] / "deskmemory/web/index.html").read_text("utf8")
-    code = html[html.index("function nextTool(") : html.index("async function reserveGuide(")]
+    code = html[html.index("function toolDots(") : html.index("async function reserveGuide(")]
     subprocess.run(
         [
             "node",
             "-e",
             code + """
 const assert=require("node:assert/strict");
-const today="2026-12-15",tomorrow="2026-12-16",s={first:today},r={available:true,snip:true};
-assert.equal(nextTool(s,r,today),"snip");
-assert.equal(nextTool(s,{...r,busy:true},today),"");
-assert.equal(nextTool(s,{...r,shot:true},today),"");
-assert.equal(nextTool({...s,tool:today,snip:1},r,today),"");
-assert.equal(nextTool({...s,tool:today,snip:1},r,tomorrow),"clip");
-assert.equal(nextTool(s,{...r,shot:true,used:true},tomorrow),"");
-assert.equal(nextTool({...s,snip:1,clip:1},r,tomorrow),"");
+const today="2026-12-15",tomorrow="2026-12-16",s={first:today},now=Date.now();
+countGuideTime(s,today,180,'');
+assert.deepEqual(toolDots(s,today),{snip:true,clip:false});
+const resumed=JSON.parse(JSON.stringify(s));
+countGuideTime(resumed,tomorrow,180,'');
+assert.deepEqual(toolDots(resumed,tomorrow),{snip:true,clip:true});
+resumed.snipClicked=true;
+assert.deepEqual(toolDots(resumed,"2027-01-17"),{snip:false,clip:true});
+resumed.clipClicked=true;
+assert.deepEqual(toolDots(resumed,"2027-02-17"),{snip:false,clip:false});
+countGuideTime(s,today,420,'abc');
+assert.equal(s.days,1);
+assert.equal(guideAllowed(s,119,false,today,now),false);
+assert.equal(guideAllowed(s,120,false,today,now),true);
+assert.equal(guideAllowed(s,180,true,today,now),false);
+assert.equal(guideAllowed({...s,day:today,count:2},180,false,today,now),false);
+assert.equal(guideAllowed({...s,last:now-7100000},180,false,today,now),false);
+countGuideTime(s,tomorrow,300,'abc');
+countGuideTime(s,"2027-03-01",120,'abc');
+assert.deepEqual([s.seconds,s.signedDays,s.days],[900,3,3]);
 """,
         ],
         check=True,
@@ -169,3 +181,31 @@ def test_ask_queries_only_with_opt_in(tmp_path, history, monkeypatch):
         assert api.search("specific")["clips"][0]["slot"] == 1
     finally:
         store.close()
+
+
+def test_lesson_must_copy_and_does_not_enable_monitoring(tmp_path, monkeypatch):
+    monkeypatch.setattr(Clipboard, "run", lambda self: None)
+    api = SimpleNamespace(data_dir=tmp_path, store=SimpleNamespace(key=os.urandom(32)),
+                          lock=SimpleNamespace(valid=lambda key: True))
+    panel = Clipboard(api, "http://127.0.0.1:8765/?t=test")
+    panel.toggle = lambda: None
+    try:
+        def action(name):
+            return panel.command({"action":name}, "")
+        action("teach")
+        assert action("list")["lesson"]
+        assert not panel.history.prefs.get("learned")
+        action("stopLesson")
+        assert action("status")["stopClip"]
+        assert not action("practice")["ok"]
+        action("teach")
+        panel.copy = lambda i: False
+        assert not action("practice")["ok"]
+        assert not panel.history.prefs.get("learned")
+        panel.copy = lambda i: i == 0
+        assert action("practice")["ok"]
+        assert panel.history.prefs["learned"] == "1"
+        assert not panel.history.prefs.get("enabled")
+        assert not panel.history.rows()
+    finally:
+        panel.close()

@@ -2626,16 +2626,27 @@
     header #miniBtn span { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
     header #miniBtn { width: 34px; padding: 0; }
   }
-#clipBtn{display:inline-flex;align-items:center;justify-content:center;position:relative;gap:5px;min-height:33px;padding:0 9px;font-size:13px;white-space:nowrap}
+#snipBtn,#clipBtn{display:inline-flex;align-items:center;justify-content:center;position:relative;gap:5px;min-height:33px;padding:0 9px;font-size:13px;white-space:nowrap}
 #clipBtn[aria-pressed=true]{background:#dcd2ff;color:#251b35;box-shadow:inset 0 0 0 1px #453064;transform:translate(1px,1px)}
+#snipBtn.lessonDot::after,#clipBtn.lessonDot::after{content:"";position:absolute;right:-4px;top:-4px;width:8px;height:8px;border:1px solid var(--paper);border-radius:50%;background:#eb504d}
 #clipBtn[aria-pressed=true]::after{content:"";position:absolute;right:-4px;top:-4px;width:8px;height:8px;border:1.5px solid #241c32;background:#62d7aa;border-radius:50%}
-@media(max-width:1090px){#clipBtn span{display:none}#clipBtn{width:33px;padding:0;flex:none}}
+@media(max-width:1250px){#snipBtn span,#clipBtn span{display:none}#snipBtn,#clipBtn{width:33px;padding:0;flex:none}}
+@container compactHeader (max-width:399px){
+  header .bar:has(#snipBtn){gap:5px;padding-inline:6px}
+  header #acct:has(#snipBtn){gap:3px}
+  header #acct:has(#snipBtn) :is(#clipBtn,#snipBtn,#miniBtn,.gear){width:29px}
+  header #acct:has(#snipBtn) #av{--size:28px}
+}
+@container compactHeader (max-width:345px){
+  header .bar:has(#snipBtn) .brand{font-size:12px}
+  header #acct:has(#snipBtn) :is(#clipBtn,#snipBtn,#miniBtn,.gear){width:26px}
+}
 @container compactHeader (max-width:520px){
   header #acct:has(#clipBtn) #miniBtn span{display:none}
   body.framed header #acct:has(#clipBtn) #miniBtn svg{display:block}
   header #acct:has(#clipBtn) #miniBtn{width:33px;padding:0}
 }
-@container compactHeader (min-width:400px) and (max-width:485px){
+@container compactHeader (min-width:400px) and (max-width:530px){
   body.framed header .bar:has(#clipBtn){padding-top:34px}
   body.framed header .bar .acct:has(#clipBtn){margin-right:0}
 }
@@ -4819,7 +4830,7 @@ function giftClick() {
   else claimGift().catch(showErr);
 }
 function giftCongrats() {
-  reserveGuide().catch(()=>{});
+  $("toolGuide")?.remove();
   const ov = document.createElement("div"); ov.className = "errov gfov"; ov.id = "gfCongrats"; ov.setAttribute("role", "dialog");
   ov.innerHTML = `<div class="errbox gfmodal"><div class="gfburst" aria-hidden="true">${Array.from({length:12}, (_, i) => `<i style="--i:${i}"></i>`).join("")}</div>
     <div class="gfbig">${giftArt("open")}</div><div class="wnT">${t("gfCongT")}</div>
@@ -7423,6 +7434,11 @@ function accountAvatar(large = false) {
 const clipName=()=>localPrice('Clipboard','剪贴板','剪貼簿');
 const clipIcon='<svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="M9 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3"/><rect x="9" y="2" width="6" height="5" rx="1.5"/><path d="M8 12h8m-8 5h5"/></svg>';
 let clipOpen=false,clipChecking=false,clipRequest=0;
+function snipButton(){
+  const label=localPrice("Snip","截图","截圖"),key=keyOf("snip");
+  return settings.clipboard ? `<button type="button" class="btn" id="snipBtn" aria-label="${label}" title="${label}${key?' · '+esc(key):''}">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 8V4h5m8 0h5v4M3 16v4h5m8 0h5v-4"/><circle cx="12" cy="12" r="4.25"/></svg><span>${label}</span></button>` : '';
+}
 function clipButton(){
   return settings.clipboard ? `<button type="button" id="clipBtn" class="btn" title="${clipName()} · Alt+Shift+V" aria-label="${clipName()}" aria-pressed="${clipOpen}">${clipIcon}<span>${clipName()}</span></button>` : '';
 }
@@ -7433,6 +7449,7 @@ async function clipSync(action='status'){
     const r=await api('/api/clipboard',{action});
     if(request!==clipRequest)return;
     clipOpen=r.open;
+    if(action==='status')lessonStatus(r).catch(()=>{});
     $('clipBtn')?.setAttribute('aria-pressed',String(clipOpen));
     if(clipOpen)$('toolGuide')?.remove();
   }finally{clipChecking=false}
@@ -7447,69 +7464,152 @@ document.addEventListener('click',async e=>{
   toast(r?.ok?localPrice('Copied','已复制','已複製'):localPrice('Could not copy','无法复制','無法複製'));
 });
 
-// A single schedule for nonessential prompts. Store local dates, not UTC days.
-let guideState,guideSaving=false,guideRunning=false,guideDay='',guideSeconds=0,lastTyping=0;
+// Only foreground time counts. Missed reminders are never queued.
+let guideState,guideSaving=false,guideRunning=false,guideShown=false,lastTyping=0;
+let guideSession=0,lastGuideTick=performance.now(),nextGuideCheck=0,guideWrites=Promise.resolve();
+
 document.addEventListener('input',()=>{lastTyping=Date.now()});
 function guideBusy(){
   return bootBusy() || !document.hasFocus() || Date.now()-lastTyping<12000 || claiming ||
     !!document.querySelector('.errov,.say,#wkPop,#updToast,#npanel,#toolGuide,.gameOverlay');
 }
-function nextTool(s,r,day){
-  if(s.tool===day||!r.available||r.busy||r.open)return '';
-  if(!s.snip&&!r.shot&&r.snip)return 'snip';
-  if(!s.clip&&!r.used&&day>s.first)return 'clip';
-  return '';
+const learnedTools={snip:false,clip:false};
+function toolDots(s,day){
+  return {snip:!s.stopSnip&&!s.snipClicked,clip:day>s.first&&!s.stopClip&&!s.clipClicked};
 }
-async function reserveGuide(tool=''){
+function paintDots(){
+  if(!guideState)return;
+  const dots=toolDots(guideState,iso(new Date()));
+  for(const tool of ['snip','clip'])$(tool+'Btn')?.classList.toggle('lessonDot',dots[tool]);
+}
+function openTool(tool){
+  const card=$('toolGuide'),same=card?.dataset.tool===tool;
+  card?.remove();
+  const teach=$(tool+'Btn').classList.contains('lessonDot')&&!(tool==='clip'&&clipOpen);
+  if(guideState){
+    guideState[tool+'Clicked']=true;
+    guideState[tool]=1;
+    paintDots();saveGuides().catch(showErr);
+  }
+  if(teach&&!learnedTools[tool]){toolCard(tool);return}
+  if(!same)clipSync(tool==='snip'?'snip':'toggle').catch(showErr);
+}
+function countGuideTime(s,day,seconds,user){
+  s.seconds=Math.min(900,(s.seconds||0)+seconds);
+  if(day!==s.activeDay){s.activeDay=day;s.days=Math.min(3,(s.days||0)+1)}
+  if(user){
+    if(s.owner!==user){s.owner=user;s.signedDays=0;s.signedDay=''}
+    if(day!==s.signedDay){s.signedDay=day;s.signedDays=Math.min(3,s.signedDays+1)}
+  }
+}
+function guideAllowed(s,session,shown,day,now){
+  return session>=120&&!shown&&(s.day!==day||s.count<2)&&now-(s.last||0)>=7200000;
+}
+function saveGuides(){
+  const value=JSON.stringify(guideState);
+  guideWrites=guideWrites.catch(()=>{}).then(()=>api('/api/flag',{name:'guides',value}));
+  return guideWrites;
+}
+async function reserveGuide(){
   if(guideSaving||!guideState||guideBusy())return false;
   const day=iso(new Date()),now=Date.now(),s=guideState;
-  const count=s.day===day?s.count:0;
-  if(count>=2||now-(s.last||0)<7200000||tool&&s.tool===day)return false;
+  if(!guideAllowed(s,guideSession,guideShown,day,now))return false;
   guideSaving=true;
   try{
-    const next={...s,day,count:count+1,last:now};
-    if(tool){next.tool=day;next[tool]=1}
-    const r=await api('/api/flag',{name:'guides',value:JSON.stringify(next)});
-    if(!r||r.error)return false;
-    guideState=next;return !guideBusy();
+    const before={...s};
+    s.count=(s.day===day?s.count:0)+1;s.day=day;s.last=now;
+    const r=await saveGuides();
+    if(!r||r.error||guideBusy()){guideState=before;await saveGuides();return false}
+    guideShown=true;return true;
   }finally{guideSaving=false}
 }
+const tryLabel=()=>localPrice('Try & earn Credits','试用拿点数','試用拿點數');
 function toolCard(tool){
   const sn=tool==='snip',el=document.createElement('section');
-  const title=sn?localPrice('Keep a screen worth remembering','随手一截，留在记忆里','隨手一截，留在記憶裡'):
-    localPrice('Find what you copied','复制过的内容，随时找回','複製過的內容，隨時找回');
-  const body=sn?localPrice('Capture and mark up a screen. Find it later in your gallery.','截图、标注，自动保存到截图库，随时搜索找回。','截圖、標註，自動儲存到截圖庫，隨時搜尋找回。'):
-    localPrice('Keep text, pictures and links on this PC. Paste by number with Alt + Shift + 1–9.','在本机保存文字、图片和链接。按 Alt + Shift + 1–9 直接粘贴。','在本機儲存文字、圖片和連結。按 Alt + Shift + 1–9 直接貼上。');
-  const go=sn?localPrice('Try a screenshot','试试截图','試試截圖'):localPrice('Open clipboard','打开剪贴板','開啟剪貼簿');
-  el.id='toolGuide';el.setAttribute('aria-live','polite');
-  el.innerHTML=`<div class="toolDemo ${tool}" aria-hidden="true"><i></i><b></b><span></span></div><strong>${title}</strong><p>${body}</p><div class="row"><button class="btn dark">${go}</button><button class="btn">${localPrice('Got it','知道了','知道了')}</button></div>`;
+  const title=sn?localPrice('Save a screenshot','随手截图','隨手截圖'):clipName();
+  const body=sn?localPrice('Click once to edit, then again to copy.','点一下选窗口，再点一下复制。','點一下選視窗，再點一下複製。'):
+    localPrice('Copy the sample to try it.','复制一条示例就会了。','複製一筆範例就會了。');
+  const reward=localPrice('50–100 Credits · Valid for 30 days','首次使用送 50–100 点，有效期 30 天','首次使用送 50–100 點，有效期 30 天');
+  const login=me?.signed_in?'':localPrice(' · Sign in to collect',' · 登录领取',' · 登入領取');
+  el.id='toolGuide';el.dataset.tool=tool;el.setAttribute('aria-live','polite');
+  el.innerHTML=`<div class="toolDemo ${tool}" aria-hidden="true"><i></i><b></b><span></span></div><strong>${title}</strong><p>${body}<br><b>${reward}${login}</b></p><div class="row" style="flex-wrap:wrap;gap:9px"><button class="btn dark">${tryLabel()}</button><button class="btn">${localPrice('Later','稍后','稍後')}</button></div>`;
   const z=parseFloat(getComputedStyle(document.documentElement).zoom)||1;
-  el.style.top=(document.querySelector('header').getBoundingClientRect().bottom/z+10)+'px';
+  const rect=$(tool+'Btn').getBoundingClientRect();
+  el.style.top=(document.querySelector('header').getBoundingClientRect().bottom/z+8)+'px';
+  el.style.right=Math.max(12,Math.min(innerWidth/z-335,(innerWidth-rect.right)/z))+'px';
   document.body.appendChild(el);
-  el.querySelector('button').onclick=()=>{el.remove();clipSync(sn?'snip':'toggle').catch(showErr)};
-  el.querySelector('button:last-child').onclick=()=>el.remove();
+  const [go,later]=el.querySelectorAll('button');
+  go.onclick=()=>{el.remove();clipSync(sn?'snip':'teach').catch(showErr)};
+  later.onclick=()=>el.remove();
+}
+let claimRunning=false,claimAfter=0;
+async function lessonStatus(r){
+  if(!guideState||!r.available||me?.preview)return;
+  if(r.stopClip&&!guideState.stopClip){guideState.stopClip=true;saveGuides().catch(()=>{})}
+  learnedTools.snip=!!r.shot;
+  learnedTools.clip=!!r.learned;
+  paintDots();
+  const s=guideState;
+
+  if(claimRunning||Date.now()<claimAfter||guideBusy())return;
+  const tool=r.shot&&!s.wonSnip?'snip':r.learned&&!s.wonClip?'clip':'';
+  if(!tool)return;
+  const won=tool==='snip'?'wonSnip':'wonClip';
+  if(!me?.signed_in){
+    if(!s[tool]||me?.has_token)return;
+    if(!s[won+'Guest']){
+      s[won+'Guest']=true;await saveGuides();
+      toast(localPrice('First use complete. Sign in to collect Credits.','首次使用完成，登录即可领取点数。','首次使用完成，登入即可領取點數。'));
+    }
+    return;
+  }
+  claimRunning=true;
+  try{
+    const res=await api('/api/lesson',{tool});
+    if(res.claimed||['already','ineligible'].includes(res.why)){
+      s[won]=true;await saveGuides();
+      if(res.claimed){
+        toast((tool==='snip'?localPrice('Screenshot','截图','截圖'):clipName())+' · +'+res.points+localPrice(' Credits · 30 days',' 点 · 30 天有效',' 點 · 30 天有效'));
+        await loadMe(true);
+      }
+    }else {
+      if(!s[won+'Pending']){
+        s[won+'Pending']=true;await saveGuides();
+        toast(localPrice("Lesson complete. We'll retry your reward.","教学已完成，点数稍后自动补领。","教學已完成，點數稍後自動補領。"));
+      }
+      claimAfter=Date.now()+300000;
+    }
+  }catch{claimAfter=Date.now()+300000}finally{claimRunning=false}
 }
 async function guideTick(){
-  if(!settings.clipboard||!guideState||guideRunning||document.hidden||document.body.matches('.locked,.auth,.boot,.miniMode')||!document.hasFocus())return;
-  const day=iso(new Date());
-  if(guideDay!==day){guideDay=day;guideSeconds=0}
-  guideSeconds+=5;
-  if(guideSeconds<300||guideBusy()||guideState.tool===day||guideState.done===day||Date.now()-guideState.last<7200000)return;
-  guideRunning=true;
+  const now=performance.now(),delta=Math.min(5,Math.max(0,(now-lastGuideTick)/1000));
+  lastGuideTick=now;
+  if(!guideState||document.hidden||document.body.matches('.locked,.auth,.boot,.miniMode')||!document.hasFocus())return;
+  const day=iso(new Date()),s=guideState;
+  paintDots();
+  guideSession+=delta;
+  const before=JSON.stringify(s);
+  countGuideTime(s,day,delta,me?.signed_in?me.user:'');
+  if(before!==JSON.stringify(s))saveGuides().catch(()=>{});
+  if(guideRunning||now<nextGuideCheck||guideBusy()||!guideAllowed(s,guideSession,guideShown,day,Date.now()))return;
+  guideRunning=true;nextGuideCheck=now+30000;
   try{
-    const r=await api('/api/clipboard',{action:'guide'});
-    const tool=nextTool(guideState,r,day);
-    if(tool&&await reserveGuide(tool))toolCard(tool);
-    if((guideState.snip||r.shot)&&(guideState.clip||r.used) || (day===guideState.first&&(guideState.snip||r.shot)))guideState.done=day;
+    const r=settings.clipboard?await api('/api/clipboard',{action:'guide'}):{};
+    if(r.busy||r.open)return;
+    await trialAsk();
+    if(!guideShown&&s.seconds>=900&&!s.bootShown)await bootAsk();
+    if(!guideShown&&s.days>=3)await signinAsk();
+    if(!guideShown&&s.signedDays>=3)await cloudAsk();
+    if(!guideShown&&s.seconds>=900&&s.bootShown)await bootAsk();
+    if(!guideShown)await nudgeTick();
   }finally{guideRunning=false}
 }
 async function startGuides(){
   const f=await api('/api/flag?name=guides');
   guideState=JSON.parse(f.value||'{}');
-  if(!guideState.first){
-    guideState.first=iso(new Date());
-    await api('/api/flag',{name:'guides',value:JSON.stringify(guideState)});
-  }
+  guideState.first ||= iso(new Date());
+  paintDots();await saveGuides();
+  lastGuideTick=performance.now();
   setInterval(()=>guideTick().catch(()=>{}),5000);
   setInterval(()=>clipSync().catch(()=>{}),1500);
   window.addEventListener('focus',()=>clipSync().catch(()=>{}));
@@ -7523,7 +7623,7 @@ async function startGuides(){
 function renderAccount() {
   const box = $("acct");
   const bell = `<button class="gear bell" id="bellBtn" title="${t("ntT")}" aria-label="${t("ntT")}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 10.5v3a1 1 0 0 0 1 1h3.5L19 20V4L7.5 9.5H4a1 1 0 0 0-1 1z"/><path d="M7.5 14.5 9 20h3l-1.2-4.4"/></svg></button>`;   // 12-12: back to the black-and-white line speaker
-  const gear = bell + clipButton() + `<button type="button" class="btn" id="miniBtn" title="${t("qsTitle")}">
+  const gear = bell + snipButton() + clipButton() + `<button type="button" class="btn" id="miniBtn" title="${t("qsTitle")}">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="3"/><rect x="11" y="11" width="8" height="6" rx="1" fill="currentColor" stroke="none"/></svg>
     <span>${t("qsMini")}</span></button><button class="gear" id="gearBtn" title="${t("settings")}" aria-label="${t("settings")}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>`;
   // 12-12: admin tools sit plainly under the pages on the left (not in the top bar): who to view
@@ -7556,7 +7656,11 @@ function renderAccount() {
     };
     $("av").onclick = () => openSettings("account");
   }
-  if ($("clipBtn")) $("clipBtn").onclick=()=>clipSync("toggle").catch(showErr);
+  if ($("clipBtn")) {
+    paintDots();
+    $("snipBtn").onclick=()=>openTool("snip");
+    $("clipBtn").onclick=()=>openTool("clip");
+  }
   const shortcut = keyOf("quick");
   if (shortcut) $("miniBtn").title += " (" + shortcut + ")";
   $("miniBtn").onclick = () => mini.mode("mini", false);
@@ -9220,11 +9324,10 @@ function weekPop(m, nid) {
 // it stays in the speaker after that.
 async function signinAsk() {
   if (welcoming || document.body.classList.contains("auth") || $("modal").classList.contains("on")) return;
-  if (!me || me.signed_in || me.has_token) return;
+  if (!me || me.signed_in || me.has_token || muted.signin) return;
   const f = await api("/api/flag?name=signin_ask").catch(() => null);
   if (!f || f.value) return;
-  const st = await api("/api/stats").catch(() => null);
-  if (!st || !st.first_ts || Date.now() / 1000 - st.first_ts < 7 * 86400) return;
+  if (!guideState || guideState.days<3) return;
   if (!await reserveGuide()) return;
   api("/api/flag", { name: "signin_ask", value: "1" }).catch(() => {});
   promptNotice("signin");
@@ -9268,12 +9371,12 @@ async function checkStartupReminder() {
   const now = Math.floor(Date.now()/1000), plan = bootSchedule(f.value, now);
   if (!plan) return;
   const save = value => api("/api/flag", {name:"boot_ask",value});
-  if (plan.init) return save("v2:"+plan.due+":0");
-  if (now < plan.due || bootBusy() || !await reserveGuide()) return;
+  if (!guideState || guideState.seconds<900 || (plan.count && now<plan.due) || bootBusy() || !await reserveGuide()) return;
   const weekly = plan.count > 0;
   const saved = await save("v2:"+(now+BOOT_WEEK)+":"+(plan.count+1));
   if (!saved || saved.error) return;
   if (bootBusy()) { await save(f.value); return; }
+  guideState.bootShown=true;saveGuides().catch(()=>{});
   promptNotice("boot",weekly ? ["r"] : []);
   $("modalBody").innerHTML = `<div class="bootask"><h1>${t("bootT")}</h1>
       <div class="pt">${noticeIcon("check")} <b>${t("boot1")}</b></div>
@@ -9377,7 +9480,7 @@ async function openViewer(id) {
 }
 // 12-10: what right-click offers, as buttons at the top of the screenshot window
 function renderVActs(c) {
-  const skip = [t("cxOpen"), t("cxFav"), t("cxUnfav"), t("cxCopyText")], leave = [t("cxTimeline"), t("cxGallery")];
+  const skip = [t("cxOpen"), t("cxFav"), t("cxUnfav"), t("cxCopyText"), t("skKeepMenu")], leave = [t("cxTimeline"), t("cxGallery")];
   const items = shotItems(c.id, c.ts, c.app).filter(x => x && x !== "-" && !skip.includes(x.label))
     .map(x => x.label === t("cxCopyImg") ? { ...x, icon: "⧉" } : x);
   $("vActs").innerHTML = (c.image ? `<button class="vbtn vedit" id="vEdit" title="${esc(t("edEditTip"))}">${cxIcon("✎")}${t("edEdit")}</button>` : "")
@@ -11172,8 +11275,7 @@ async function cloudAsk(force) {
   if (!C || (C.on && !C.busy && !force)) return;
   if (C.busy) return force ? (jobs.cloud ? jobNudge("cloud") : jobResume()) : undefined;   // its bar is on the page already
   if (!force && !C.drive) {
-    const st=await api("/api/stats").catch(()=>null);
-    if (!st?.first_ts || Date.now()/1000-st.first_ts<3*86400 || !await reserveGuide()) return;
+    if (!guideState || !(guideState.signedDays>=3) || !await reserveGuide()) return;
   }
   if (!force) api("/api/flag", { name: "cloud_ask", value: "1" }).catch(() => {});
   // 12-10: Google already gave the backup folder at sign-in, so it just starts: one memory per
@@ -12226,17 +12328,11 @@ window.addEventListener("unhandledrejection", (e) => { if (e.reason && e.reason.
   checkSafe();                        // the shield by the name if safe mode is on
   checkLuck();                        // sank the shot today? the gold stamp stays till midnight
   startGuides().catch(()=>{});
-  const startupTick = () => bootAsk().catch(() => {});
-  startupTick();
-  setInterval(startupTick, 60000);
-  document.addEventListener("visibilitychange", startupTick);
-  setTimeout(() => signinAsk().catch(() => {}), 20000);  // a week in and never signed in? (asked once)
-  setTimeout(() => trialAsk().catch(() => {}), 16000);   // AI organization ends in 3 days / 1 day
   setTimeout(() => cloudAsk().catch(() => {}), 9000);    // signed in, cloud backup off, never asked
   acctStart();                                            // one computer at a time
   setTimeout(() => jobResume().catch(() => {}), 2500);    // a backup / restore still running, or a restore waiting for the restart
   setTimeout(() => diskAsk().catch(() => {}), 40000);    // the drive is nearly full
-  setTimeout(() => nudgeTick().catch(() => {}), 30000);  // later: a quiet reminder every 2 weeks, in the speaker
+
   setTimeout(() => weeklyTick().catch(() => {}), 7000);  // from Sunday: this week's report is ready
   setInterval(() => weeklyTick().catch(() => {}), 10 * 60000);
   loadNotices();

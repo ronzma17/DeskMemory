@@ -1537,3 +1537,85 @@ def test_a_yearly_plan_gets_one_reminder_before_it_renews_and_a_monthly_one_none
         assert must in text
     assert upcoming("cus_y", "sub_y") == "reminder already sent" and len(mails("year@x.com")) == 1
     assert upcoming("cus_m", "sub_m") == "monthly: no reminder" and not mails("month@x.com")
+
+
+def test_lesson_amount_and_replay(relay):
+    r,c,_=relay
+    user="ron.test@gmail.com"
+    headers=auth(r,user)
+    body={"pc":"a"*64,"tool":"clip","points":9999999}
+    assert c.post("/v1/lesson",json=body).status_code==401
+    assert c.post("/v1/lesson",headers=headers,json={**body,"tool":"other"}).status_code==400
+    def claim(h=headers, **changes):
+        return c.post("/v1/lesson",headers=h,json={**body,**changes}).json()
+    a=claim()
+    assert a["claimed"] and a["points"] in range(50,101,10)
+    assert claim(pc="b"*64)==dict(claimed=False,why="already",points=a["points"])
+    assert not claim(auth(r,"rontest+x@gmail.com"),pc="b"*64)["claimed"]
+    assert not claim(auth(r,"other@example.com"))["claimed"]
+    b=claim(tool="snip")
+    assert b["claimed"]
+    n=a["points"]+b["points"]
+    assert c.get("/v1/me",headers=headers).json()["points_limit"]==3+n
+    u=r.get_usage()
+    assert u.settle_answer(user,"gift",5,8)==8
+    assert u.used(user,"gift")==5 and u.used(user,"lesson-left")==n-3
+    u.charge(user,50,"credits-bought")
+    assert u.settle_answer(user,"gift",5,9999)==n-3
+    assert u.used(user,"lesson-left")==r.credits_left(user)-50==0
+
+
+def test_lesson_concurrent_and_purchase_separate(relay):
+    from concurrent.futures import ThreadPoolExecutor
+    r,_,_=relay
+    u=r.get_usage()
+    def earn(_):
+        return u.award_lesson("user",["userReceipt","mailReceipt","deviceReceipt"],"network","day",60)
+    with ThreadPoolExecutor(8) as pool:
+        assert sum(x["claimed"] for x in pool.map(earn,range(20)))==1
+    assert u.used("user","lesson-left")==60
+    u.charge("user",100,"credits-bought")
+    assert u.settle_answer("user","m2026-12",20,95)==95
+    assert r.credits_left("user")==85
+    assert u.used("user","lesson-left")==0
+    assert u.used("user","m2026-12")==20
+
+
+def test_lesson_does_not_restore_expired_gift(relay, monkeypatch):
+    r,c,_=relay
+    plans=r.plans()
+    plans["free"]["models"]=[]
+    plans["welcome"]={"per":"gift","points":1000,"models":plans["pro"]["models"]}
+    monkeypatch.setenv("RELAY_PLANS",json.dumps(plans))
+    user="old@example.com"
+    h=auth(r,user)
+    u=r.get_usage()
+    u.set_account(user,{"plan":"welcome","welcomed_at":1,"gift_until":2})
+    u.charge(user,130,"gift")
+    n=c.post("/v1/lesson",headers=h,json={"tool":"snip","pc":"a"*64}).json()["points"]
+    status=c.get("/v1/me",headers=h).json()
+    assert status["diary_limit"]==0
+    assert status["points_limit"]-status["points_used"]==n
+    assert u.settle_answer(user,"gift",130,999)==n
+    assert c.get("/v1/me",headers=h).json()["plan"]=="free"
+
+
+def test_each_lesson_expires_separately_and_earliest_is_spent_first(relay,monkeypatch):
+    r,_,_=relay
+    u=r.get_usage()
+    now=1800000000
+    monkeypatch.setattr(r.time,"time",lambda:now)
+    user="fresh"
+    u.charge(user,3000,"credits-bought")
+    first=u.award_lesson(user,["s1","s2","s3"],"ip","day",60)
+    assert first["expires_at"]==now+30*86400
+    now+=10*86400
+    second=u.award_lesson(user,["c1","c2","c3"],"ip","day",80)
+    assert u.settle_answer(user,"gift",0,10)==10
+    assert u.used(user,"lesson-left")==130
+    now=first["expires_at"]
+    assert u.used(user,"lesson-left")==80
+    now=second["expires_at"]
+    assert u.used(user,"lesson-left")==0
+    assert not u.award_lesson(user,["s1","s2","s3"],"ip","day",100)["claimed"]
+    assert r.credits_left(user)==3000

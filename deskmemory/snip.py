@@ -1,7 +1,7 @@
 """Take a screenshot (12-15), like WeChat's: press the shortcut (Alt+Shift+S by default), the
 screen freezes and dims, and
 
-* click a window (it lights up under the mouse), or the desktop for the whole screen: copied at once;
+* click a window (it lights up under the mouse), or the desktop for the whole screen: edit, then click again to copy;
 * or drag an area, then mark it up with the toolbar (pen, marker, shapes, arrow, mosaic, text)
   and press Enter, double-click or Done.
 
@@ -28,11 +28,11 @@ from . import snipdraw as sd
 from .snipdraw import DESK, INK, LINE, MUTED, PAPER
 
 TEXT = {
-    "en": {"hint": "Drag to select an area · Click a window to copy it · Esc to cancel",
+    "en": {"hint": "Drag to select an area · Click a window to edit · Click again to copy · Esc to cancel",
            "copied": "Copied to clipboard", "saved": "Saved to Downloads and copied", "done": "Done"},
-    "zh-Hans": {"hint": "拖动选择区域 · 单击直接截取窗口 · Esc 取消",
+    "zh-Hans": {"hint": "拖动选择区域 · 单击选窗口，再点一次复制 · Esc 取消",
                 "copied": "已复制到剪贴板", "saved": "已保存到「下载」，也已复制", "done": "完成"},
-    "zh-Hant": {"hint": "拖曳選取區域 · 單擊直接擷取視窗 · Esc 取消",
+    "zh-Hant": {"hint": "拖曳選取區域 · 點選視窗，再點一次複製 · Esc 取消",
                 "copied": "已複製到剪貼簿", "saved": "已儲存到「下載」，也已複製", "done": "完成"},
 }
 UI_FONT = "Segoe UI"
@@ -633,6 +633,7 @@ class Overlay:
             return
         name = self.hit(x, y)
         if name:
+            self.window_pick = False
             self.drag = None
             self.click_ui(name)
             return
@@ -696,10 +697,15 @@ class Overlay:
         if not drag:
             return
         kind = drag[0]
-        if kind == "maybe" and self.mode == "pick":           # a click: the window (or screen) under it, done
+        if kind == "maybe" and self.mode == "pick":
             if self.hover and sd.area(self.hover) > 0:
                 self.sel = self.hover
-                self.finish(title=getattr(self, "hover_title", ""))
+                self.mode = "edit"
+                self.prefs["tool"] = ""
+                self.window_pick = True
+                self.hint(e.x, e.y)
+                self.c.configure(cursor="fleur")
+                self.redraw()
             return
         if kind == "new":
             r = sd.norm(self.press, (max(0, min(e.x, self.W)), max(0, min(e.y, self.H))))
@@ -707,10 +713,16 @@ class Overlay:
                 self.mode, self.hover = "pick", None
                 self.on_move(e)
                 return
+            self.window_pick = False
             self.sel, self.mode, self.hover_title = r, "edit", ""
             self.c.configure(cursor="fleur")
             self.redraw()
         elif kind in ("move", "handle"):
+            if (kind == "move" and getattr(self, "window_pick", False)
+                    and abs(e.x - self.press[0]) + abs(e.y - self.press[1]) < round(5 * self.s)):
+                self.sel = drag[1]
+                self.finish(title=self.hover_title)
+                return
             self.redraw()
         elif kind == "draw":
             self.end_draw()

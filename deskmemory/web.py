@@ -764,6 +764,28 @@ class Api:
                 raw = "dev:" + cloud.device(self.store)[0]
         return hashlib.sha256(("deskmemory-pc:" + raw).encode()).hexdigest()
 
+    def learned(self, tool):
+        if tool == "clip":
+            return bool(self.clips and self.clips.history.prefs.get("learned") == "1")
+        if tool != "snip":
+            return False
+        if (self.data_dir / "snip.used").exists():
+            return True
+        if not hasattr(self, "_prior_snip"):
+            with self.store.lock:
+                self._prior_snip = bool(self.store.conn.execute(
+                    "SELECT 1 FROM captures WHERE app='DeskMemory.Snip' LIMIT 1").fetchone())
+        return self._prior_snip
+
+    def lesson(self, tool):
+        if not self.learned(tool):
+            return {"claimed": False, "why": "incomplete"}
+        # Never send copied content or a screenshot as proof.
+        result = self._relay_post("/v1/lesson", {"tool": tool, "pc": self.pc_id()})
+        if result.get("claimed") or result.get("why") == "already":
+            self._me = None
+        return result
+
     def welcome_claim(self) -> dict:
         r = self._relay_post("/v1/welcome/claim", {"pc": self.pc_id()})
         self._me = None                               # the plan just changed
@@ -2700,7 +2722,7 @@ class Api:
         name = str(body.get("name", ""))
         if name not in self.FLAGS:
             return {"error": "unknown"}
-        limit = {"prefs": 4000, "guides": 500}.get(name, 120)
+        limit = {"prefs": 4000, "guides": 1600}.get(name, 120)
         value = str(body.get("value", ""))[:limit] if "value" in body else ("1" if body.get("on", True) else "0")
         with self.store.lock:
             self.store.set_meta("ui:" + name, value)
@@ -3575,6 +3597,8 @@ def make_handler(api: Api, token: str, port: int):
                     raise ValueError("expected a JSON object")
                 if url.path.startswith("/api/lock/"):
                     return self._json(self._lock_post(url.path, body))
+                if url.path == "/api/lesson":
+                    return self._json(api.lesson(body.get("tool")))
                 if url.path == "/api/clipboard":
                     if not api.clips:
                         return self._json({"available": False})
@@ -3588,9 +3612,8 @@ def make_handler(api: Api, token: str, port: int):
                         from .tray import busy_now
                         result["busy"] = busy_now() or bool(snip and snip.busy)
                         result["snip"] = bool(snip and snip.ready.is_set())
-                        with api.store.lock:
-                            result["shot"] = (api.data_dir / "snip.used").exists() or bool(
-                                api.store.conn.execute("SELECT 1 FROM captures WHERE app='DeskMemory.Snip' LIMIT 1").fetchone())
+                    if action in ("guide", "status"):
+                        result.update(shot=api.learned("snip"), learned=api.learned("clip"))
                     return self._json(result)
                 if url.path == "/api/pin/prove":
                     return self._json(api.pin_prove(body))

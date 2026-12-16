@@ -179,3 +179,33 @@ def test_snip_fullscreen_popup_with_other_screen_below(monkeypatch):
         o.panel('pen')
         assert len(o.hits)>1
         assert all(0 <= r[0] < r[2] <= 1920 and 0 <= r[1] < r[3] <= 1080 for _,r in o.hits)
+
+
+def test_single_click_window_shows_toolbar_before_copy():
+    from types import SimpleNamespace
+    from deskmemory import snip
+
+    overlay = snip.Overlay.__new__(snip.Overlay)
+    overlay.mode = "pick"
+    overlay.entry = None
+    overlay.prefs = {"tool":"pen"}
+    overlay.hover = (0,0,1920,1080)
+    overlay.hover_title = "Editor"
+    overlay.s = 1
+    overlay.hits = []
+    overlay.hint = lambda *_: None
+    overlay.c = SimpleNamespace(configure=lambda **kwargs: None)
+    calls = []
+    overlay.redraw = lambda: calls.append("toolbar")
+    overlay.finish = lambda title="": calls.append(title)
+    e = SimpleNamespace(x=123, y=100)
+    overlay.on_press(e)
+    overlay.on_release(e)
+    assert overlay.mode == "edit" and overlay.sel == overlay.hover
+    assert calls == ["toolbar"] and not overlay.prefs["tool"]
+    overlay.on_press(e)
+    overlay.on_release(e)
+    assert calls == ["toolbar", "Editor"]
+    overlay.on_press(e)
+    overlay.on_release(SimpleNamespace(x=161,y=104))
+    assert calls[-1] == "toolbar"

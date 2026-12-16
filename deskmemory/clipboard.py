@@ -64,6 +64,9 @@ class History:
             )
             self.db.execute("""DELETE FROM clips WHERE id IN
                 (SELECT id FROM clips WHERE pin=0 ORDER BY ts DESC,id DESC LIMIT -1 OFFSET 100)""")
+            if self.prefs.get("learned") != "1":
+                self.db.execute("REPLACE INTO prefs VALUES('learned','1')")
+                self.prefs["learned"] = "1"
             self.version += 1
 
     def edit(self, action, i):
@@ -184,6 +187,9 @@ class Clipboard:
         self.key = self.query = ""
         self.marker = api.data_dir / "clipboard.enabled"
         self.used = self.history.prefs.get("used") == "1"
+        if self.history.rows() and not self.history.prefs.get("learned"):
+            self.history.setting("learned", "1")
+        self.lesson = False
         self.failed = []
         self.seq = None
         self.thread = threading.Thread(target=self.run, daemon=True, name="clipboard")
@@ -214,7 +220,7 @@ class Clipboard:
         import win32clipboard as c
 
         with self.mu:
-            row = self.history.get(i)
+            row = self.history.get(i) if i else ("text", "DeskMemory", b"")
             if not row:
                 return False
             c.OpenClipboard()
@@ -229,14 +235,33 @@ class Clipboard:
         h = self.history
         action = body.get("action")
         i = int(body.get("id", 0))
-        if action == "toggle":
+        if action == "stopLesson":
+            self.lesson = False
+            h.setting("stopLesson", "1")
+        if action == "practice":
+            # A deliberate sample copy, even if passive history is disabled.
+            if not self.lesson:
+                return {"ok": False}
+            if not self.copy(0):
+                return {"ok": False}
+            h.setting("learned", "1")
+            self.lesson = False
+            return {"ok": True}
+        if action == "teach":
+            self.key = key
+            self.lesson = True
+            h.version += 1
+            if not self.opened():
+                self.toggle()
+        elif action == "toggle":
+            self.lesson = False
             self.key = key
             self.toggle()
         elif action == "status":
             self.key = key
         elif action == "copy":
             try:
-                return {"ok": self.copy(i)}
+                return {"ok": i > 0 and self.copy(i)}
             except Exception:
                 return {"ok": False}
         elif action in ("clear", "pin", "delete"):
@@ -266,12 +291,14 @@ class Clipboard:
         out = {
             "open": self.opened(),
             "used": self.used or self.opened(),
+            "stopClip": h.prefs.get("stopLesson") == "1",
             "version": h.version,
             "failed": list(self.failed),
         }
         if action == "list" and body.get("version") != out["version"]:
             settings = privacy.load_settings(self.api.data_dir)
             out.update(
+                lesson=self.lesson and not h.prefs.get("learned"),
                 rows=h.rows(),
                 prefs=h.prefs,
                 query=self.query,
