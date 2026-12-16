@@ -5,6 +5,7 @@ import ctypes
 import hashlib
 import io
 import re
+import sys
 import threading
 import time
 
@@ -68,6 +69,19 @@ class History:
                 self.db.execute("REPLACE INTO prefs VALUES('learned','1')")
                 self.prefs["learned"] = "1"
             self.version += 1
+
+    def replace_text(self, i, value):
+        if not value.strip() or len(value)>64000 or sensitive(value) or "\0" in value:
+            return False
+        kind = classify(value)
+        digest = hashlib.sha256(kind.encode()+b"\0"+value.encode()).hexdigest()
+        with self.mu, self.db:
+            row = self.db.execute("""UPDATE OR IGNORE clips SET hash=?,kind=?,value=?
+                WHERE id=? AND kind IN ('text','url','code')""", (digest,kind,value,i))
+            if not row.rowcount:
+                return False
+            self.version += 1
+            return True
 
     def edit(self, action, i):
         with self.mu, self.db:
@@ -190,6 +204,7 @@ class Clipboard:
         if self.history.rows() and not self.history.prefs.get("learned"):
             self.history.setting("learned", "1")
         self.lesson = False
+        self.target = None
         self.failed = []
         self.seq = None
         self.thread = threading.Thread(target=self.run, daemon=True, name="clipboard")
@@ -204,10 +219,68 @@ class Clipboard:
                 self.window.close()
                 self.window.proc = None
             elif self.api.lock.valid(self.key):
+                anchor = None
+                if sys.platform == "win32":
+                    import win32gui
+                    anchor = win32gui.GetForegroundWindow()
                 self.window.show(self.url + "#" + self.key)
+                if anchor:
+                    threading.Thread(target=self.place, args=(self.window.proc, anchor), daemon=True).start()
                 if not self.used:
                     self.used = True
                     self.history.setting("used", "1")
+
+    def place(self, proc, anchor):
+        import win32gui as g
+        import win32api
+        from .appwindow import find_window
+        try:
+            for _ in range(80):
+                if not proc or self.window.proc is not proc or self.stop.wait(.05):
+                    return
+                hwnd = find_window(proc.pid)
+                if hwnd and g.IsWindowVisible(hwnd):
+                    break
+            else:
+                return
+            l,t,r,b = win32api.GetMonitorInfo(win32api.MonitorFromWindow(anchor,2))['Work']
+            a,y,z,_ = g.GetWindowRect(anchor)
+            x0,y0,x1,y1 = g.GetWindowRect(hwnd)
+            w,h = x1-x0,y1-y0
+            x = z+10 if z+w+10<=r else a-w-10 if a-w-10>=l else r-w-14
+            if g.GetForegroundWindow() in (anchor,hwnd) and self.window.proc is proc:
+                g.SetWindowPos(hwnd,0,max(l,min(x,r-w)),max(t,min(y,b-h)),0,0,1)
+                g.SetForegroundWindow(hwnd)
+        except Exception:
+            return  # An anchor can close during WebView startup.
+
+    def paste(self, i):
+        import win32gui as g
+        import win32process
+        u = ctypes.windll.user32
+        target = self.target
+        if i<=0 or not self.copy(i):
+            return {"ok":False}
+        result = {"ok":True,"pasted":False}
+        try:
+            if not target or not self.opened():
+                return result
+            hwnd, pid = target
+            owner = win32process.GetWindowThreadProcessId
+            if (owner(g.GetForegroundWindow())[1] != self.window.proc.pid
+                    or owner(hwnd)[1] != pid or not g.IsWindowVisible(hwnd) or g.IsIconic(hwnd)):
+                return result
+            g.SetForegroundWindow(hwnd)
+            time.sleep(.06)
+            if (g.GetForegroundWindow()==hwnd and owner(hwnd)[1]==pid
+                    and self.api.lock.valid(self.key) and u.GetClipboardSequenceNumber()==self.seq
+                    and not any(u.GetAsyncKeyState(k)&0x8000 for k in (16,17,18,91,92))):
+                for code, flag in ((17,0),(86,0),(86,2),(17,2)):
+                    u.keybd_event(code,0,flag,0)
+                result["pasted"] = True
+        except Exception:
+            pass
+        return result
 
     def close(self):
         self.stop.set()
@@ -259,6 +332,14 @@ class Clipboard:
             self.toggle()
         elif action == "status":
             self.key = key
+        elif action == "paste":
+            with self.mu:
+                return self.paste(i)
+        elif action == "read":
+            row = h.get(i)
+            return {"value":row[1]} if row and row[0] in ("text","code","url") else {}
+        elif action == "edit":
+            return {"ok":h.replace_text(i,str(body.get("value","")))}
         elif action == "copy":
             try:
                 return {"ok": i > 0 and self.copy(i)}
@@ -288,12 +369,15 @@ class Clipboard:
                 im.save(out, "PNG")
                 return {"png": base64.b64encode(out.getvalue()).decode()}
             return {}
+        from .hotkey import SNIP_STATE
         out = {
+            "snipKey": dict(SNIP_STATE),
             "open": self.opened(),
             "used": self.used or self.opened(),
             "stopClip": h.prefs.get("stopLesson") == "1",
             "version": h.version,
             "failed": list(self.failed),
+            "shortcuts": h.prefs.get("enabled")=="1" and h.prefs.get("keys","1")=="1",
         }
         if action == "list" and body.get("version") != out["version"]:
             settings = privacy.load_settings(self.api.data_dir)
@@ -358,6 +442,15 @@ class Clipboard:
                     if not valid and self.opened():
                         self.window.close()
                     enabled = valid and prefs.get("enabled") == "1"
+                    if enabled:
+                        import win32gui, win32process
+                        fg = win32gui.GetForegroundWindow()
+                        if fg:
+                            pid = win32process.GetWindowThreadProcessId(fg)[1]
+                            if not self.opened() or self.window.proc.pid != pid:
+                                self.target = fg,pid
+                    else:
+                        self.target = None
                     keys = enabled and prefs.get("keys", "1") == "1"
                     if keys != previous:
                         previous = keys

@@ -684,6 +684,11 @@ def run_window(url: str, data_dir: Path) -> int:
     if "/clipboard?" in url and sys.platform == "win32":
         import webview
         class Panel:
+            def allow_paste(self):
+                # Only the foreground panel can grant its launcher a focus handoff.
+                import ctypes
+                return bool(ctypes.windll.user32.AllowSetForegroundWindow(os.getppid()))
+
             def pin(self, on):
                 panel.on_top = bool(on)
 

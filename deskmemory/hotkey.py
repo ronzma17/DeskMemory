@@ -87,7 +87,8 @@ def register(user32, shortcuts: str, held: dict, pause=True, snip=True) -> None:
     for i, (_, state) in bindings.items():
         combo = wanted[i]
         pair = parse(combo)
-        ok = bool(pair and user32.RegisterHotKey(None, i, *pair))
+        reserved = pair and pair[0] == (MOD_ALT | MOD_SHIFT | MOD_NOREPEAT) and chr(pair[1]) in "V123456789"
+        ok = bool(pair and not reserved and user32.RegisterHotKey(None, i, *pair))
         state.update(key=combo, ok=ok if combo else None)
         if combo and not ok:
             print(f"[hotkey] {combo} couldn't be registered (another program has it?)")

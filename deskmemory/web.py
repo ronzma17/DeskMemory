@@ -2577,7 +2577,7 @@ class Api:
         a, b = start.timestamp(), (start + timedelta(days=1)).timestamp()
         with self.store.lock:
             rows = self.store.conn.execute(
-                "SELECT id, ts, app, window_title, image_path FROM captures"
+                "SELECT id, ts, app, window_title, image_path, dhash FROM captures"
                 " WHERE ts >= ? AND ts < ? AND image_path != '' ORDER BY ts DESC", (a, b)).fetchall()
             days = [r[0] for r in self.store.conn.execute(
                 "SELECT DISTINCT date(ts, 'unixepoch', 'localtime') FROM captures"
@@ -2585,8 +2585,8 @@ class Api:
         from . import uploads
         with self.store.lock:
             kept = uploads.kept_shots(self.store)
-        shots = [{"id": cid, "ts": ts, "app": app or "", "title": title or "", "image": _kind(rel), "kept": cid in kept}
-                 for cid, ts, app, title, rel in rows if not own_window(app or "", title or "")]
+        shots = [{"id": cid, "ts": ts, "app": app or "", "title": title or "", "image": _kind(rel), "kept": cid in kept, "hash": dhash}
+                 for cid, ts, app, title, rel, dhash in rows if not own_window(app or "", title or "")]
         return {"day": d, "days": days, "shots": shots}
 
     def shots_keep(self, body: dict) -> dict:
@@ -2620,7 +2620,7 @@ class Api:
                                  "title": title, "cover": cid if rel else None})
         from . import diary
         with self.store.lock:
-            blocks = diary.facts(self.store, d)["periods"]     # 12-11: the simple timeline
+            blocks = diary.facts(self.store, d, timeline=True)["periods"]     # 12-11: the simple timeline
         return {"day": d, "days": days, "sessions": sessions, "periods": blocks}
 
     def day_find(self, d: str, q: str) -> dict:
@@ -2667,7 +2667,11 @@ class Api:
         if chat:
             # 12-09: the question is saved the moment you send it (the chat shows up in the list
             # right away, "answering…"), so leaving the page and coming back never loses it
-            self._save_turn(chat, question, {"q": question, "att": att_name, "ts": time.time(), "pending": True})
+            if not self._save_turn(chat, question, {"q": question, "att": att_name, "ts": time.time(), "pending": True}):
+                lang = self._settings().ui_lang
+                return {"error": {"zh-Hans": "已达 300 个对话。请继续已有对话或删除不用的对话。",
+                                  "zh-Hant": "已達 300 個對話。請繼續現有對話或刪除不用的對話。"
+                                  }.get(lang, "300 chats reached. Continue an existing chat or delete an old one.")}
         try:
             a = asker.ask(full, history=history)
         except Exception as e:                       # ProviderError, or anything: never leave it "answering"
@@ -2757,7 +2761,8 @@ class Api:
     def _shown(items: list) -> list:
         """12-11: a note held back ("after": a new user, see jobs.settled_at) shows from then on."""
         now = time.time()
-        return [x for x in items if float(x.get("after") or 0) <= now]
+        return [x for x in items if float(x.get("after") or 0) <= now
+                and now - max(float(x.get("after") or 0), float(x.get("ts") or 0)) < 14*86400]
 
     def notice_op(self, body: dict) -> dict:
         op = body.get("op")
@@ -2865,10 +2870,12 @@ class Api:
         return self._updater().install(quit_app or (lambda: os._exit(0)))
 
     # ---- chats (12-04): every conversation is kept and can be reopened ---------------------
-    def _save_turn(self, chat: str, question: str, turn: dict) -> None:
+    def _save_turn(self, chat: str, question: str, turn: dict) -> bool:
         now = time.time()
         with self.store.lock:
             row = self.store.conn.execute("SELECT turns FROM chats WHERE id = ?", (chat,)).fetchone()
+            if not row and self.store.conn.execute("SELECT count(*) FROM chats").fetchone()[0] >= 300:
+                return False
             turns = (json.loads(row[0]) if row else []) + [turn]
             with self.store.conn:
                 if row:
@@ -2878,6 +2885,8 @@ class Api:
                     self.store.conn.execute("INSERT INTO chats VALUES (?, ?, ?, ?, ?)",
                                             (chat, question.strip()[:80], now, now,
                                              json.dumps(turns, ensure_ascii=False)))
+
+            return True
 
     PENDING_MAX = 300      # an "answering…" turn older than this: the app was closed while it waited
 
@@ -2913,11 +2922,16 @@ class Api:
     def chat_list(self) -> dict:
         with self.store.lock:
             rows = self.store.conn.execute(
-                "SELECT id, title, updated, turns FROM chats ORDER BY updated DESC LIMIT 300").fetchall()
+                "SELECT id, title, updated FROM chats ORDER BY updated DESC LIMIT 300").fetchall()
             pins = json.loads(self.store.get_meta("pinned_chats") or "[]")
         out = []
-        for i, t, u, x in rows:
-            turns = self._settle(json.loads(x or "[]"))
+        for i, t, u in rows:
+            # Bound peak memory even when many long answers contain source lists.
+            with self.store.lock:
+                row = self.store.conn.execute("SELECT turns FROM chats WHERE id=?", (i,)).fetchone()
+            if not row:
+                continue
+            turns = self._settle(json.loads(row[0] or "[]"))
             out.append({"id": i, "title": t, "updated": u, "n": len(turns),
                         "busy": any(y.get("pending") for y in turns),       # still answering
                         "pinned": i in pins})

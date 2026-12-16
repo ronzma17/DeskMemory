@@ -30,6 +30,16 @@ def glyph(label: str, size: int = 16) -> Image.Image | None:
         d.rounded_rectangle((34, 81, 59, 114), 5, "#ac97ed")
         stroke([(76, 86), (119, 86)], ink, 10)
         stroke([(76, 108), (102, 108)], ink, 10)
+    elif label in ("Clipboard", "剪贴板", "剪貼簿"):
+        d.rounded_rectangle((22,25,138,150),18,"#e3dafb",ink,12)
+        d.rounded_rectangle((48,8,112,47),12,"#a889ed",ink,10)
+        stroke([(49,78),(111,78)],ink,10)
+        stroke([(49,107),(90,107)],ink,10)
+    elif label in ("Take a screenshot", "截图", "截圖"):
+        for x,dx in [(16,34),(144,-34)]:
+            for y,dy in [(22,30),(138,-30)]:
+                stroke([(x+dx,y),(x,y),(x,y+dy)],ink,14)
+        d.ellipse((46,46,114,114),"#8fe0ce",ink,12)
     elif label == "Quick Search":
         stroke([(103, 103), (139, 139)], ink, 21)
         d.ellipse((10, 10, 121, 121), "#b6e1ff", ink, 16)
