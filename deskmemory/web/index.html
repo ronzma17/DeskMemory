@@ -2833,6 +2833,54 @@ body.setmode #gearBtn,.btn.dmOn,#favQ:not(:placeholder-shown){border-color:#9675
 .wkBrowsers { display:flex; align-items:center; gap:7px 12px; flex-wrap:wrap; font-size:12px; color:var(--muted) }
 .wkBrowsers b { display:inline-flex; align-items:center; gap:6px; border-radius:8px; padding:4px 8px;
   background:color-mix(in srgb,var(--accent) 9%,var(--panel)); color:var(--ink) }
+.tdModes,.tdNav { display:flex; align-items:center; gap:6px; flex-wrap:wrap }
+.tdModes { padding:3px; border:1px solid var(--edge); background:var(--panel); border-radius:10px; gap:2px }
+.tdModes button { display:flex; gap:6px; align-items:center; padding:7px 11px; font:inherit; font-weight:650; font-size:13px;
+  background:transparent; color:var(--muted); border:0; border-radius:7px; cursor:pointer }
+.tdModes button:hover { color:var(--ink) }
+.tdModes button[aria-pressed=true] { color:var(--td-deep); background:linear-gradient(110deg,#e1ccff,#c9baff) }
+.tdModes svg,.tdNav svg,#tdBackMonth svg { width:16px; height:16px }
+.tdFold { margin-top:20px; border-top:1px dashed var(--line) }
+.tdFold summary { cursor:pointer; color:var(--muted); font-size:13px; padding:13px 4px; width:fit-content }
+.tdFold summary:hover { color:var(--ink) }
+.tdFold[open] .tdShow,.tdFold:not([open]) .tdHide { display:none }
+.rmd.tdCalendar { display:block }
+.tdCalendar #todoList { container-type:inline-size }
+.tdCalendar>.rside { display:none }
+.tdCalendar .rtop { align-items:center; margin-bottom:18px }
+.tdCalendar .rtop h1 { font-size:24px; color:var(--ink) }
+.tdNav .btn { min-height:34px; padding:5px 10px; box-sizing:border-box }
+.tdJump { position:relative; overflow:hidden }
+.tdJump input,.tdJump input::-webkit-calendar-picker-indicator { position:absolute; inset:0; width:100%; height:100%; margin:0; padding:0; opacity:0; cursor:pointer }
+.tdJump:focus-within { outline:2px solid var(--accent) }
+.tdGrid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:1px; background:var(--line);
+  border:1.5px solid var(--edge); border-radius:14px; overflow:hidden; box-shadow:3px 3px 0 var(--edge) }
+.tdGrid>b { text-align:center; font-size:13px; color:var(--muted); padding:10px 0; background:color-mix(in srgb,var(--panel) 92%,var(--td-today)) }
+.tdCell { position:relative; min-width:0; height:clamp(104px,14vh,150px); box-sizing:border-box; padding:34px 5px 2px; background:var(--panel) }
+.tdCell.outside { background:color-mix(in srgb,var(--panel) 85%,var(--line)); color:var(--muted) }
+.tdCell.current,.tdCell:hover { background:color-mix(in srgb,var(--td-today) 12%,var(--panel)) }
+.tdCell.current { box-shadow:inset 0 0 0 2px var(--td-today) }
+.tdDate,.tdEvent { display:block; font:inherit; border:0; color:inherit; text-align:left; cursor:pointer }
+.tdDate { position:absolute; inset:0; width:100%; height:100%; background:transparent; padding:0; font-size:13px }
+.tdDate:focus-visible { outline-offset:-3px }
+.tdDate b { position:absolute; left:5px; top:5px; min-width:25px; line-height:25px; text-align:center; border-radius:8px }
+.current .tdDate b { background:#7043be; color:white }
+.tdDate small { display:none }
+.tdEvent { position:relative; width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; line-height:18px;
+  border-radius:5px; border-left:3px solid var(--ec); background:color-mix(in srgb,var(--ec) 18%,var(--panel)); padding:2px 4px; margin-bottom:3px }
+.tdEvent:hover { background:color-mix(in srgb,var(--ec) 33%,var(--panel)) }
+.tdEvent time { font-weight:700; font-variant-numeric:tabular-nums }
+.tdCell>span { pointer-events:none; font-size:12px; color:var(--muted); display:block; line-height:15px }
+@container(max-width:760px) {
+  .tdCell { height:96px; padding:33px 2px 0 }
+  .tdEvent { font-size:11px; padding:1px 2px; margin-bottom:2px }
+}
+@container(max-width:560px) {
+  .tdCell { height:70px }
+  .tdCell>.tdEvent,.tdCell>span { display:none }
+  .tdDate small { display:block; position:absolute; left:6px; bottom:9px; background:#dec7ff; color:#362147; border-radius:7px; padding:2px 6px; font-weight:bold }
+  .tdGrid>b {font-size:11px}
+}
 </style>
 <link rel="stylesheet" href="../../site/plans.css">
 <script src="../../site/plans.js"></script>
@@ -4015,6 +4063,8 @@ const failureScene = (err, fallback) => {
 }
 function previewState(id, cls="", compact=false) {
   const label = sceneText(id);
+  if (id === 4 && cls.split(" ").includes("sthumb"))
+    return `<span class="missingPic ${cls} tiny" role="img" aria-label="${esc(label)}">${statusArt(id,"mini")}</span>`;
   return `<span class="missingPic ${cls} ${compact ? "tiny" : ""}" role="img" aria-label="${esc(label)}" title="${esc(label)}">
     ${statusArt(id, compact ? "mini" : "")}<span>${esc(label)}</span></span>`;
 }
@@ -5366,7 +5416,7 @@ document.addEventListener("paste",e=>{
 function wireTodoAdd(prefix, day, base={}) {
   const inp=$(prefix+"In"), go=$(prefix+"Go"), box=inp.parentElement;
   const picker=box.querySelector(".tdPicker"), upload=box.querySelector(".tdUpload"), queue=box.querySelector(".tdQueue");
-  const C=makeComposer(inp,$(prefix+"Opts")), files=pendingTodoFiles[prefix];
+  const C=makeComposer(inp,$(prefix+"Opts"),null,prefix==="rq" && todoView==="calendar" ? base.due : ""), files=pendingTodoFiles[prefix];
   const key=prefix==="hl"?"home-add":"todo-add";
   function paint() {
     const busy=todoSaving.has(prefix);
@@ -5991,12 +6041,12 @@ const upManage = goLibrary;
 // Smart lists (Today, Scheduled, All, Flagged, Completed, Found on screen), your own lists with a
 // color and an icon, tags; each to-do: notes, a date and time (a corner reminder when it comes),
 // repeat, priority, a flag, subtasks, a link. Drag to reorder, or onto a list / Today / Flagged.
-let todoView = "today", todoQ = "", todoSel = null, todoEdit = null, todoShowDone = false, todoDrag = null, todoFocusId = null;
+let todoView = "today", todoQ = "", todoSel = null, todoEdit = null, todoDrag = null, todoFocusId = null;
 let todoWhen = { for: null, kind: null }, whenChoices = null;       // the "remind me when…" being set up, and its suggestions
 const prettyExe = (v) => { const x = String(v).replace(/\.exe$/i, ""); return x.length > 3 && x === x.toUpperCase() ? x[0] + x.slice(1).toLowerCase() : x; };
 const whenLabel = (w) => t("wh_" + w.kind + "L", w.kind === "app" ? prettyExe(w.value) : w.value);
 const todoSort = {};
-const saveTodoPrefs = () => { setPref("todoSort", { ...todoSort }); setPref("todoShowDone", todoShowDone); };
+const saveTodoPrefs = () => { setPref("todoSort", { ...todoSort }); };
 const LIST_COLORS = ["#FF3B30", "#FF9500", "#F5B800", "#34C759", "#30B0C7", "#8255BC", "#5856D6", "#AF52DE", "#FF2D55", "#A2845E", "#8E8E93"];
 const LIST_ICONS = ["💼", "🏠", "🛒", "✈️", "💡", "📞", "💰", "🎓", "❤️", "⭐", "📦", "🚚"];
 const REPS = ["", "daily", "weekdays", "weekly", "biweekly", "monthly", "yearly"];
@@ -6039,7 +6089,7 @@ function dueDay(d) {
 const dueLabel = (o) => o.due ? dueDay(o.due) + (o.time ? " " + o.time : "") : "";
 
 // "明天下午3点 给 Dana 发报价 !! #工作" → the words, plus the date, time, priority and tags in it
-function parseQuick(s) {
+function parseQuick(s, defaultDay="") {
   const r = {}; let x = " " + s + " ";
   const take = (re, fn) => { x = x.replace(re, (...m) => { fn(m); return m[0].includes("\n") ? "\n" : " "; }); };
   const td = todayIso();
@@ -6070,7 +6120,7 @@ function parseQuick(s) {
     [/(?<![\d/])(\d{1,2})\/(\d{1,2})(?![\d/])/, (m) => { let y = +td.slice(0, 4); const d = `${y}-${pad(+m[1])}-${pad(+m[2])}`; return d < td ? `${y + 1}-${pad(+m[1])}-${pad(+m[2])}` : d; }],
   ];
   for (const [re, fn] of dates) { let hit = false; take(re, m => { if (!hit) { const d = fn(m); if (!isNaN(new Date(d + "T00:00:00"))) r.due = r.due || d; hit = true; } }); if (hit) break; }
-  if (r.time && !r.due) r.due = r.time > nowHM() ? td : addDays(1);
+  if (r.time && !r.due) r.due = defaultDay || (r.time > nowHM() ? td : addDays(1));
   r.text = x.replace(/[^\S\n]+/g, " ").replace(/ *\n */g,"\n").trim() || s.trim();
   return r;
 }
@@ -6146,11 +6196,11 @@ function wireWheel(box, v, onPick) {
   }
 }
 
-function makeComposer(inp, box, onChange) {
+function makeComposer(inp, box, onChange, defaultDay="") {
   let pick = {};                                         // what was chosen with the buttons
-  const typed = () => inp.value.trim() ? parseQuick(inp.value) : {};
+  const typed = () => inp.value.trim() ? parseQuick(inp.value,defaultDay) : {};
   const now = () => {
-    const r = { ...typed(), ...pick };
+    const r = { ...(defaultDay ? {due:defaultDay} : {}), ...typed(), ...pick };
     r.tags = [...new Set([...(typed().tags || []), ...(pick.tags || [])])];
     if (!r.due) { r.time = ""; r.early = 0; }
     else if (!("early" in pick)) r.early = r.time ? 15 : 0;   // a time: a heads-up 15 minutes before, unless changed
@@ -6288,9 +6338,108 @@ function tdTags() { const m = {}; loopData.open.forEach(o => (o.tags || []).forE
 const doneOf = (pred) => [...loopData.done, ...loopData.archived].filter(pred).sort((a, b) => (b.done_at || 0) - (a.done_at || 0));
 
 // what the main column shows: title, color, groups of to-dos, what a new one gets
+let tdMonth = "", tdDay = "", tdPrevious = "all", tdPreviousQuery = "";
+const tdUnscheduled = () => localPrice("Unscheduled","未安排","未安排");
+const tdMonthLabel = () => localPrice("Month","月历","月曆");
+function tdModeSwitch(cal) {
+  return `<div class="tdModes">
+    <button id="tdListMode" aria-pressed="${!cal}">${dmIcon("lines")}${localPrice("List","列表","列表")}</button>
+    <button id="tdMonthMode" aria-pressed="${cal}">${dmIcon("date")}${tdMonthLabel()}</button></div>`;
+}
+// Use local wall time, matching diary.due_now. A heads-up may fall on a different date.
+function tdSchedule(items) {
+  const dates = new Map();
+  // Combine same-day reminders in the agenda so each task gets just one chip per day.
+  function put(date, time, o, early) {
+    if (!dates.has(date)) dates.set(date, []);
+    dates.get(date).push({time, o, early});
+  }
+  for (const o of items) {
+    if (!o.due) continue;
+    const time = o.time || "09:00";
+    put(o.due, time, o, false);
+    if (o.early > 0) {
+      const at = new Date(o.due + "T" + time);
+      at.setTime(at.getTime() - o.early * 60000);
+      if (iso(at)!==o.due) put(iso(at), pad(at.getHours()) + ":" + pad(at.getMinutes()), o, true);
+    }
+  }
+  for (const rows of dates.values()) rows.sort((a,b) => a.time.localeCompare(b.time));
+  return dates;
+}
+function tdCalendarView(items, withDone) {
+  const dates = tdSchedule(items), undated = items.filter(o => !o.due);
+  const none = tdDay === "none", date = tdDay && !none ? tdDay : tdMonth;
+  const title = none ? tdUnscheduled() : new Date(date+"T12:00:00").toLocaleDateString(LANG,
+    {year:"numeric", month:"long", ...(tdDay ? {day:"numeric", weekday:"short"} : {})});
+  const rows = none ? undated : (dates.get(tdDay)||[]).map(r=>r.o);
+  const match = o => none ? !o.due : o.due === tdDay;
+  return {title, color:"var(--td-today)", showList:true, noSort:true, noAdd:!tdDay,
+    count:rows.length, dates, unscheduled:undated.length, add:none ? {} : {due:tdDay},
+    empty: none ? t("tdNoneOpen") : localPrice("Nothing scheduled","当天没有安排","當天沒有安排"),
+    groups:tdDay ? withDone(match,[{items:rows}]) : []};
+}
+function tdCalendar(V) {
+  const first = new Date(tdMonth+"T12:00:00"), offset = (first.getDay()+6)%7;
+  const end = new Date(first.getFullYear(),first.getMonth()+1,0).getDate();
+  const size = Math.ceil((offset+end)/7)*7, today = todayIso();
+  const week = Array.from({length:7},(_,i)=>`<b>${t("days")[(i+1)%7]}</b>`).join("");
+  const days = Array.from({length:size},(_,i)=>{
+    const date = addDays(i-offset,tdMonth), rows = V.dates.get(date)||[];
+    const events = rows.slice(0,2).map(({time,o,early})=>{
+      const color = early ? "var(--td-flag)" : o.flag ? "var(--td-sched)" : listOf(o)?.color || "var(--td-today)";
+      const txt = (early ? t("rqEarly")+" · " : "") + o.text;
+      return `<button class="tdEvent" data-cal-task="${esc(tkey(o))}" style="--ec:${esc(color)}" aria-label="${esc(time+" "+txt)}"><time>${esc(time)}</time> ${early ? esc(t("rqEarly"))+" · " : ""}<span>${esc(o.text)}</span></button>`;
+    }).join("");
+    return `<div class="tdCell${i<offset || i>=offset+end ? " outside" : ""}${date===today ? " current" : ""}">
+      <button class="tdDate" data-cal-day="${date}" aria-label="${date} · ${t("rmCount",rows.length)}" ${date===today?'aria-current="date"':""}><b>${+date.slice(-2)}</b>${rows.length ? `<small>${rows.length}</small>` : ""}</button>
+      ${events}${rows.length>2 ? `<span>+${rows.length-2}</span>` : ""}</div>`;
+  }).join("");
+  return `<div class="tdGrid">${week}${days}</div>`;
+}
+function tdCalTools(V) {
+  if (tdDay) return `<button class="btn sm" id="tdBackMonth">${dmIcon("prev")}${tdMonthLabel()}</button>`;
+  return `<div class="tdNav">
+    <button class="btn sm" data-step="-1" aria-label="${localPrice("Previous month","上个月","上個月")}">${dmIcon("prev")}</button>
+    <button class="btn sm" id="tdCalToday">${t("today")}</button>
+    <button class="btn sm" data-step="1" aria-label="${localPrice("Next month","下个月","下個月")}">${dmIcon("next")}</button>
+    <label class="btn sm tdJump">${dmIcon("date")}<input type="date" min="1000-01-01" max="9999-12-31" value="${tdMonth}" aria-label="${t("rqPickDate")}"></label>
+    <button class="btn sm" data-cal-day="none">${tdUnscheduled()} · ${V.unscheduled}</button></div>`;
+}
+function wireTdCalendar() {
+  function open(day="", month=tdMonth) {
+    todoView="calendar"; todoQ=""; todoSel=todoEdit=null; tdDay=day;
+    tdMonth=(day && day!=="none" ? day : month).slice(0,7)+"-01";
+    renderTodos();
+    $("main").scrollTop=0;
+  }
+  $("tdListMode").onclick=()=>{
+    if (todoView!=="calendar") return;
+    todoView=tdPrevious; todoQ=tdPreviousQuery; todoSel=todoEdit=null; renderTodos();
+  };
+  $("tdMonthMode").onclick=()=>{
+    if (todoView==="calendar") return open();
+    tdPrevious=todoView; tdPreviousQuery=todoQ; open("",todayIso());
+  };
+  if (todoView!=="calendar") return;
+  if (tdDay) { $("tdBackMonth").onclick=()=>open(); return; }
+  $("tdCalToday").onclick=()=>open("",todayIso());
+  const picker=document.querySelector(".tdJump input");
+  picker.onchange=()=>{if(picker.value && picker.validity.valid) open(picker.value);};
+  document.querySelectorAll(".tdNav [data-step]").forEach(b=>b.onclick=()=>{
+    const m=new Date(tdMonth+"T12:00:00"); m.setMonth(m.getMonth()+Number(b.dataset.step));
+    if (m.getFullYear()>=1000 && m.getFullYear()<=9999) open("",iso(m));
+  });
+  document.querySelectorAll("[data-cal-day]").forEach(b=>b.onclick=()=>open(b.dataset.calDay));
+  document.querySelectorAll("[data-cal-task]").forEach(b=>b.onclick=()=>{
+    todoSel=b.dataset.calTask; renderTodos(); $("rpClose")?.focus({preventScroll:true});
+  });
+}
+
 function tdView() {
   const L = loopData, v = todoView, td = todayIso(), O = L.open, q = todoQ.trim().toLowerCase();
-  const withDone = (pred, groups) => todoShowDone ? [...groups, { label: t("rmDone"), items: doneOf(pred), cls: "dim" }] : groups;
+  const withDone = (pred, groups) => [...groups, { label: t("rmDone"), items: doneOf(pred), cls: "dim" }];
+  if (v === "calendar") return tdCalendarView(O,withDone);
   if (q) {
     const hit = (o) => [o.text, o.who, o.notes, o.quote, ...(o.tags || []).map(x => "#" + x)].some(x => (x || "").toLowerCase().includes(q));
     const all = tdAll().filter(hit);
@@ -6301,9 +6450,9 @@ function tdView() {
     const items = O.filter(o => o.due && o.due <= td), late = items.filter(overdue), now = items.filter(o => !overdue(o));
     const at = (lo, hi) => now.filter(o => o.time && o.time >= lo && o.time < hi);
     return { title: t("today"), color: "var(--td-today)", count: items.length, showList: true, add: { due: td }, empty: t("rmEmptyToday"),
-      groups: [{ label: t("rmOverdue"), items: tdSorted(late, "due"), cls: "bad" }, { label: t("rmAllDay"), items: now.filter(o => !o.time) },
+      groups: withDone(o => o.due === td || (o.done_at && iso(new Date(o.done_at*1000)) === td), [{ label: t("rmOverdue"), items: tdSorted(late, "due"), cls: "bad" }, { label: t("rmAllDay"), items: now.filter(o => !o.time) },
         { label: t("rmMorning"), items: tdSorted(at("00:00", "12:00"), "due") }, { label: t("rmAfternoon"), items: tdSorted(at("12:00", "18:00"), "due") },
-        { label: t("rmTonight"), items: tdSorted(at("18:00", "24:00"), "due") }] };
+        { label: t("rmTonight"), items: tdSorted(at("18:00", "24:00"), "due") }]) };
   }
   if (v === "sched") {
     const items = tdSorted(O.filter(o => o.due), "due"), groups = [{ label: t("rmOverdue"), items: items.filter(o => o.due < td), cls: "bad" }];
@@ -6312,7 +6461,7 @@ function tdView() {
       const g = groups[groups.length - 1];
       if (g.label === label && !g.cls) g.items.push(o); else groups.push({ label, items: [o] });
     }
-    return { title: t("rmSched"), color: "var(--td-sched)", count: items.length, showList: true, add: { due: td }, empty: t("rmEmptySched"), groups };
+    return { title: t("rmSched"), color: "var(--td-sched)", count: items.length, showList: true, add: { due: td }, empty: t("rmEmptySched"), groups:withDone(o=>!!o.due,groups) };
   }
   if (v === "all") {
     return { title: t("rmAll"), color: "var(--td-all)", count: O.length, reorder: true, empty: t("tdNoneOpen"),
@@ -6345,10 +6494,17 @@ function tdView() {
     groups: withDone(o => effList(o) === l.id, [{ items: tdSorted(items, v), list: l.id }]) };
 }
 
+function tdCalendarLabel(o) {
+  const time = o.time || "09:00";
+  const label = dueDay(o.due)+" "+time;
+  if (!o.early) return label;
+  const at = new Date(new Date(o.due+"T"+time).getTime()-o.early*60000);
+  return label+" · "+t("rqEarly")+" "+(iso(at)===o.due ? "" : dueDay(iso(at))+" ")+pad(at.getHours())+":"+pad(at.getMinutes());
+}
 function tdRow(o, ctx) {
   const l = listOf(o), done = o.status !== "open", k = tkey(o), subs = o.subtasks || [], sd = subs.filter(x => x.done).length;
   const meta = [
-    o.due ? `<span class="rdue${overdue(o) ? " late" : ""}">${cxIcon("📅")}<span>${esc(dueLabel(o))}</span>${repMark(o)}</span>` : "",
+    o.due ? `<span class="rdue${overdue(o) ? " late" : ""}">${cxIcon("📅")}<span>${esc(todoView==="calendar" && !done ? tdCalendarLabel(o) : dueLabel(o))}</span>${repMark(o)}</span>` : "",
     o.when ? `<span class="rwhen${o.when_muted ? " muted" : ""}" title="${o.when_muted ? esc(t("whMuted")) : ""}">${cxIcon(o.when_muted ? "🔕" : "📍")}<span>${esc(whenLabel(o.when))}</span></span>` : "",
     !done && o.suggest && !o.due ? `<span class="rsug"><button class="linkbtn" data-a="suggest">${cxIcon("✨")} ${esc(t("sgSet", dueLabel(o.suggest)))}</button><button class="ico" data-a="unsuggest" aria-label="${t("sgNo")}" title="${t("sgNo")}">${cxIcon("✕")}</button></span>` : "",
     ctx.showList ? `<span class="rlchip" style="color:${l.color}">${esc((l.icon ? l.icon + " " : "") + l.name)}</span>` : "",
@@ -6510,16 +6666,7 @@ function todoSideMenu(e, el) {
   }
   const canAdd = ["today", "sched", "all", "flag"].includes(v) || v.startsWith("tag:");
   return ctxMenu(e, [{ icon: "↗", label: t("cxOpen"), act: () => tdOpenView(v) },
-    canAdd ? { icon: "＋", label: t("rmAddHere"), act: () => tdOpenView(v, true) } : null,
-    v !== "done" ? { icon: todoShowDone ? "☐" : "☑", label: t(todoShowDone ? "rmHideDone" : "rmShowDone"), act: () => { todoShowDone = !todoShowDone; saveTodoPrefs(); tdOpenView(v); } } : null]);
-}
-async function tdMoreMenu(e) {
-  const V = tdView(), l = V.list, items = [];
-  if (!V.noAdd || todoView === "ai") items.push({ icon: todoShowDone ? "☐" : "☑", label: t(todoShowDone ? "rmHideDone" : "rmShowDone"), act: () => { todoShowDone = !todoShowDone; saveTodoPrefs(); renderTodos(); } });
-  if (l && l.id) items.push("-", { icon: "✎", label: t("rmEditList") + "…", act: () => tdEditList(l) },
-    { icon: "🗑", label: t("rmDelList") + "…", bad: true, act: () => tdDeleteList(l) });
-  const b = e.currentTarget.getBoundingClientRect();
-  ctxMenu({ preventDefault() {}, clientX: b.left, clientY: b.bottom + 4 }, items);
+    canAdd ? { icon: "＋", label: t("rmAddHere"), act: () => tdOpenView(v, true) } : null]);
 }
 async function tdMove(from, to, after) {
   const grp = document.querySelector(`.rrow[data-k="${CSS.escape(to)}"]`).closest(".rgroup");
@@ -6551,10 +6698,17 @@ function renderTodos() {
   const tile = (v, icon, color, label) => `<button class="rtile${todoView === v && !todoQ ? " on" : ""}" data-view="${v}" ${["today", "flag"].includes(v) ? `data-drop="${v}"` : ""} style="--c:${color}">
       <span class="rti">${icon}</span><b>${c[v]}</b><span class="rtl">${label}</span></button>`;
   const sortVal = todoSort[todoView] || (todoView === "today" || todoView === "sched" ? "due" : "manual");
-  const groups = V.suggestions ? foundSection(V.suggestions) : V.groups.filter(g => g.items.length).map(g => `<div class="rgroup"${g.list !== undefined ? ` data-list="${esc(g.list)}"` : ""}>
+  const cal = todoView==="calendar", month = cal && !tdDay;
+  const completed = V.groups.find(g=>g.cls==="dim")?.items || [];
+  const foldKey = JSON.stringify([todoView,todoQ,cal ? tdDay : ""]);
+  const foldOpen = $("tdFold")?.dataset.key===foldKey && $("tdFold").open;
+  const fold = completed.length ? `<details id="tdFold" class="tdFold" data-key="${esc(foldKey)}" ${foldOpen?"open":""}>
+    <summary><span class="tdShow">${t("rmShowDone")}</span><span class="tdHide">${t("rmHideDone")}</span> · ${completed.length}</summary>
+    <div class="rgroup">${completed.map(o=>tdRow(o,{drag:false,showList:V.showList})).join("")}</div></details>` : "";
+  const groups = V.suggestions ? foundSection(V.suggestions) : V.groups.filter(g => g.cls!=="dim" && g.items.length).map(g => `<div class="rgroup"${g.list !== undefined ? ` data-list="${esc(g.list)}"` : ""}>
       ${g.label ? `<div class="rglabel${g.cls ? " " + g.cls : ""}"${g.color ? ` style="color:${g.color}"` : ""}>${esc(g.label)}<span>${g.items.length}</span></div>` : ""}
       ${g.items.map(o => tdRow(o, { drag, showList: V.showList })).join("")}</div>`).join("");
-  mainFor("todos").innerHTML = `<div class="rmd">
+  mainFor("todos").innerHTML = `<div class="rmd${cal?" tdCalendar":""}">
     <aside class="rside">
       <input id="tdQ" type="search" class="pvq rsearch" placeholder="${t("tdSearch")}" value="${esc(todoQ)}" spellcheck="false">
       <div class="rtiles">${tile("today", `<span class="rcal">${new Date().getDate()}</span>`, "var(--td-today)", t("today"))}${tile("sched", dmIcon("date"), "var(--td-sched)", t("rmSched"))}
@@ -6566,16 +6720,17 @@ function renderTodos() {
       ${tags.length ? `<div class="rsec">${t("rmTags")}</div><div class="rtags">${tags.map(([x, n]) => `<button class="rtagb${todoView === "tag:" + x && !todoQ ? " on" : ""}" data-view="tag:${esc(x)}" data-drop="tag:${esc(x)}">#${esc(x)} <span>${n}</span></button>`).join("")}</div>` : ""}
     </aside>
     <section class="rmain">
-      <div class="rtop"><div><h1 class="${V.suggestions ? "foundTitle" : ""}" style="--title-color:${V.color}">${esc(V.title)}</h1><div class="meta">${t("rmCount", V.count)}</div></div>
-        <div class="row" style="gap:8px">${L.can_check && L.open.length > 0 && ["all", "today"].includes(todoView) ? `<button class="btn" id="tdCheck" ${checking ? "disabled" : ""}>${checking ? loading(t("checkingDone")) : t("tdCheck")}</button>` : ""}
+      <div class="rtop"><div><h1 class="${V.suggestions ? "foundTitle" : ""}" style="--title-color:${V.color}">${esc(V.title)}</h1>${month?"":`<div class="meta">${t("rmCount", V.count)}</div>`}</div>
+        ${cal ? tdCalTools(V) : ""}
+        <div class="row" style="gap:8px">${L.can_check && V.suggestions ? `<button class="btn" id="tdCheck" ${checking || !L.open.length ? "disabled" : ""}>${checking ? loading(t("checkingDone")) : t("tdCheck")}</button>` : ""}
           ${V.noSort ? "" : `${sortBtn("tdSort", t("rmS_" + sortVal))}`}
-          ${V.noAdd && todoView !== "ai" ? "" : `<button class="btn" id="tdMore" aria-label="${t("fMore")}" title="${t("fMore")}">⋯</button>`}</div></div>
+          ${tdModeSwitch(cal)}</div></div>
       ${todoView === "ai" ? (freePlan() ? `<div class="lockline" style="margin-bottom:14px">${PRO}<span>${t("loopsPro")}</span><button class="linkbtn" id="tdPro">${t("seePro")}</button></div>`
         : `<div class="tdai"><label class="opt"><input type="checkbox" id="tdAuto" ${L.auto !== false ? "checked" : ""}>✨ ${t("tdAuto")}</label><span class="small">${t(L.auto !== false ? "tdAutoOn" : "tdAutoOff")}</span></div>`) : ""}
       ${V.noAdd ? "" : `<div class="rqadd" style="--c:${V.color}"><span class="rqring" aria-hidden="true"></span><textarea rows="1" id="rqIn" placeholder="${t("rmNew")}" maxlength="300" spellcheck="false" aria-label="${t("tdAdd")}"></textarea>${todoUploadButton()}
           <button class="btn dark sm rqgo" id="rqGo" disabled>${cxIcon("＋")}${t("rmAddBtn")}</button></div>
         <div class="rqopts" id="rqOpts"></div>`}
-      <div id="todoList">${groups || `<div class="fempty">${statusArt(!L.open.length && L.done?.length ? 27 : 28)}${esc(V.empty)}</div>`}</div>
+      <div id="todoList">${month ? tdCalendar(V) : groups || (completed.length ? "" : `<div class="fempty">${statusArt(!L.open.length && L.done?.length ? 27 : 28)}${esc(V.empty)}</div>`)}${fold}</div>
       ${todoView === "ai" && (L.ignored || []).length ? `<details class="tdign"><summary>${t("tdIgnored", L.ignored.length)}</summary><div class="small" style="color:var(--muted);margin:6px 0">${t("tdIgnoredNote")}</div>
         ${L.ignored.map((x, i) => `<div class="tdignrow"><span>${esc(x)}</span><button class="linkbtn" data-ign="${i}">${localPrice("Add to to-dos","加入待办","加入待辦")}</button></div>`).join("")}</details>` : ""}
     </section>
@@ -6594,7 +6749,7 @@ function wireTodos(V, sel) {
   if ($("tdSort")) $("tdSort").onclick = () => sortMenu($("tdSort"), [["manual", "shManual"], ["due", "shDue"], ["pri", "shPri"], ["new", "shNew"], ["title", "shTitle"]]
     .map(([v, h]) => ({ v, label: t("rmS_" + v), hint: t(h) })), todoSort[todoView] || (todoView === "today" || todoView === "sched" ? "due" : "manual"),
     (v) => { todoSort[todoView] = v; saveTodoPrefs(); renderTodos(); });
-  if ($("tdMore")) $("tdMore").onclick = (e) => tdMoreMenu(e);
+  wireTdCalendar();
   if ($("tdCheck")) $("tdCheck").onclick = runCheck;
   if ($("tdPro")) $("tdPro").onclick = needPro;
   if ($("tdAuto")) $("tdAuto").onchange = async (e) => {
@@ -6724,6 +6879,10 @@ function wirePane(o) {
         current[field] = o[field] = value;
         const cell = document.querySelector(`.rrow[data-k="${CSS.escape(key)}"] ${target}`);
         if (cell) cell.textContent = value;
+        if (field==="text") document.querySelectorAll(`.tdEvent[data-cal-task="${CSS.escape(key)}"]`).forEach(btn=>{
+          btn.querySelector("span").textContent=value;
+          btn.setAttribute("aria-label",btn.textContent);
+        });
       } catch(err) { showErr(err); }
     };
   };
@@ -12782,7 +12941,7 @@ function applyNavOrder(order) {
 async function loadPrefs() {
   const r = await api("/api/flag?name=prefs").catch(() => null);
   try { if (r && r.value) Object.assign(PREFS, JSON.parse(r.value)); } catch (e) { /* a bad value: the defaults */ }
-  Object.assign(todoSort, pref("todoSort", {})); todoShowDone = !!pref("todoShowDone", false);
+  Object.assign(todoSort, pref("todoSort", {}));
   favSort = pref("favSort", "mine"); favTab = pref("favTab", "all");
   Object.assign(SL, pref("SL", {})); Object.assign(UM, pref("UM", {}));
   filesKind = pref("filesKind", "all"); todayRank = pref("todayRank", "week");
