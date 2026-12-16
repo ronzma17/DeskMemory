@@ -250,8 +250,8 @@ h2 { margin: 0 0 48px; font-family: var(--fd); font-size: clamp(32px, 4.5vw, 44p
   .platform small, .get { font-size:12px; }
   .dlgo { padding:9px 10px; gap:5px; }
 }
-@media (max-width: 375px) {
-  .platform:has(.dlgo) .get { grid-column:2/-1; justify-self:start; display:flex; align-items:center; }
+@media (max-width: 485px) {
+  .platform:has(.dlgo) .get { grid-column:2/-1; justify-self:start; display:flex; flex-wrap:wrap; align-items:center; }
 }
 
 footer { border-top: 2px solid var(--ink); }

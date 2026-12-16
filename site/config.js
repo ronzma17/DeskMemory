@@ -7,11 +7,14 @@ window.DM_CONFIG = {
   //   https://github.com/ronzma17/DeskMemory/releases/latest/download/DeskMemory-Setup.exe
   // Empty: the page says "download coming soon" instead of the button.
   download: "https://github.com/ronzma17/DeskMemory/releases/download/v0.3.0-beta.3/DeskMemory-Setup.exe",
-  // 12-14: true while that download is a beta: the button says "beta", and the page tells
-  // people sign-up is invite-only (email support) and how to get past the Windows warning.
+  // Keep the beta label until the stable installer has been verified.
   beta: true,
   // Set only when the Mac build is available for public download.
-  macDownload: "",
+  macDownload: "", // Apple silicon
+  macIntelDownload: "",
+  // Enable only after public listing verification. Private audiences cannot use this link.
+  storePublic: false,
+  storeId: "9ND8D8X546VZ",
   // 12-14: where people write to us (a Resend inbox)
   support: "support@mydeskmemory.com",
   github: "https://github.com/ronzma17/DeskMemory",
