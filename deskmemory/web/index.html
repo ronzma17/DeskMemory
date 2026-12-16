@@ -13529,7 +13529,7 @@ setTimeout(() => document.body.classList.remove("boot"), 2500);    // never stay
 //  Drawn in pixels on the same 16 x 16 grid as the tray icon (brainicon.py), with room around it
 //  for props. 12 idle actions; click = pet (hearts); 20 quick pets = dizzy until you stop, then it
 //  shakes it off; 100 = white flag and tears for 5 s (clicks don't count), then it tidies up.
-const PAL = { o: "#3a1e3c", p: "#f28aaa", h: "#ffc4d6", s: "#cd6088", e: "#281428", r: "#ff6e82",
+const PAL = { O: "#fc873c", A: "#ffbb63", l: "#22846b", L: "#7fe3b0", o: "#3a1e3c", p: "#f28aaa", h: "#ffc4d6", s: "#cd6088", e: "#281428", r: "#ff6e82",
   k: "#1e1530", w: "#ffffff", g: "#b9b6c2", G: "#6b6478", y: "#ffd75e", b: "#7ec8f2", B: "#378add",
   c: "#8b5a2b", C: "#c58b4a", t: "#5ab8f0", m: "#f4efe4", f: "#ffd9b8", v: "#d9d4e0" };
 const BRAIN = ["................", "................", "....ooo.ooo.....", "..oohhoohppoo...",
@@ -13660,8 +13660,11 @@ function petSvg(size) {
       : `<g class="x-${k} fr fr${v.frames.length}" style="--fd:${v.ms}ms">${v.frames.map(f => `<g class="f">${f}</g>`).join("")}</g>`).join("")}</g></svg>`;
 }
 // what each idle action shows (CSS turns these parts on per data-act)
-const ACTS = ["lift", "phone", "coffee", "sleep", "wave", "jump", "book", "shades", "music", "gum", "look", "laptop"];
-const ACT_MS = { lift: 3900, phone: 5200, coffee: 5600, sleep: 5400, wave: 2700, jump: 2400, book: 6400,
+const EXTRA_ACTS = {dribble:4500, salon:6000, sneak:4500, juggle:4900, sprout:4200,
+  photo:3900, noodles:4500, butterfly:4400, magic:4400, parcel:4000};
+const RARE_ACTS = {popstar:3600, airmail:4100, skywrite:4200};
+const ACTS = [...Object.keys(EXTRA_ACTS), "lift", "phone", "coffee", "sleep", "wave", "jump", "book", "shades", "music", "gum", "look", "laptop"];
+const ACT_MS = { ...EXTRA_ACTS, ...RARE_ACTS, lift: 3900, phone: 5200, coffee: 5600, sleep: 5400, wave: 2700, jump: 2400, book: 6400,
   shades: 4200, music: 4500, gum: 3600, look: 4800, laptop: 4300 };      // whole loops of each scene's frames
 const HAND = (() => {   // the cursor over the brain: an open hand, ready to pet
   const rows = ["....oo.oo.......", "...offoffo......", "...offoffoo.....", ".oo.offoffoffo..", "offo.offffoffo..",
@@ -13710,8 +13713,12 @@ const paintIdleAct = (() => {
     tau = 2 * Math.PI;
   return function paint(canvas, a, time) {
     const ctx = canvas.getContext('2d'),
-      s = canvas.width / 40;
+      s = 8;
+    // The extra margins keep sparks and trails inside the canvas.
+    const reach = canvas.width/s - 42, rise = canvas.height/s - 36;
+    ctx.resetTransform();
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.translate(0,canvas.height-32*s);
     const clamp = x => Math.min(1, Math.max(0, x)),
       ease = x => (1 - Math.cos(Math.PI * clamp(x))) / 2;
     // u runs through the gesture, on eases its props in and out at the edges.
@@ -13863,6 +13870,179 @@ const paintIdleAct = (() => {
       add(pxRows(['cc', 'cc'], 0, 0), i + 2.5, j + 7);
       hand(i + 1.5, j + 8);
       add(pxRows(['yyy', '..y', '.y.', '...', '.y.'], 18, -4), 0, 0, pulse(.48, .59, .72, .85), 19, 0);
+    } else if (a === 'dribble') {
+      // Three low bounces, then cross over and balance it on one finger.
+      const f = Math.min(3,u*4.6)%1, cross=ramp(.65,.91), bounce=(1-Math.abs(2*f-1))**2;
+      const bx=18-21*cross, by=4+9*bounce-9*sin(cross/2);
+      gaze=1-2*cross;
+      y=.75*sin(f/2)*(1-cross)-1.2*sin(cross/2);
+      eyes=cross>.94?E_HAPPY:E_OPEN;
+      const ball=pxRows(['..ooo..','.oAAOo.','oAAOOOo','occccco','oOOOOCo','.oCCCo.','..ooo..'],-3,-3);
+      add(ball,bx,by-y,1,0,0);
+      add(pxRows(['C','c','c','c','c'],0,-2),bx+Math.round(1.6*sin(10*u)),by-y,1,0,0);
+      hand(15+1.4*sin(f/2),-1+4*sin(f/2)+10*cross);
+      if(bounce>.42)for(const side of [-1,1])add(pxRows(['CC']),17+side*5,16,bounce,0,0);
+      hand(-3,10-3.5*cross);
+      star(-6,0,pulse(.84,.9,.92,1));
+    } else if (a === 'salon') {
+      const grow=pulse(.18,.48,.83,.96), stroke=(1-cos(3*u))/2;
+      x=-1; gaze=1; y=.4*sin(3*u);
+      const sway=sin(2*u)*grow;
+      const hair=pxRows(['....oooo.oooo....','..oocCCCoCCCcoo..','.ocCyyyCCcyyCCco.','ocCyCCoccCoCCyCco','oCCcoo.ooo.oocCCo','occo..........cco','oco............co'],-1,-2);
+      for(const side of [-1,1]){
+        for(let i=0;i<7;i++){
+          const d=clamp(grow*7-i);
+          add(pxRows(['ocCo','oCco','occ.'],-2,0),7.5+side*(6+2*grow+sin(i/5)) + sway*i*.36,4+1.7*i,d,0,0);
+        }
+      }
+      add(hair,0,0,Math.sqrt(grow),7,4);
+      add(pxRows(['..ooo..','.oyyyo.','oybwwyo','oybwbyo','oybttyo','.oyyyo.','..ooo..','...c...','...c...','...o...']),17,2+sin(u)*.5,1,3,5);
+      hand(18,10);
+      const comb=pxRows(['oooooooo','oyyyyyyo','.o.o.o.o']);
+      const i=5-10*stroke, j=-3+7*stroke*stroke;
+      if(u<.68){add(comb,i,j,1,4,1);hand(i-2,j-1)}
+      else {hand(-4,9);eyes=grow>.7?E_HAPPY:E_OPEN}
+      star(14,-3,pulse(.44,.52,.57,.7));star(-4,0,pulse(.65,.72,.76,.85));
+    } else if (a === 'sneak') {
+      const duck=pulse(.05,.28,.78,.98), peek=pulse(.33,.46,.58,.72);
+      y=(17*duck-10*peek); x=3*sin(u);
+      gaze=sin(3*u);eyes=peek>.75?E_WIDE:E_OPEN;
+      for(const i of [0,12]) hand(i,10+4*duck-y);
+    } else if (a === 'juggle') {
+      const fail=ramp(.64,.77);
+      gaze=.85*sin(3*u); y=.5*sin(6*u)+1.3*pulse(.7,.74,.75,.83);
+      eyes=u>.68 && u<.79?E_STRAIN:u>.79?E_WIDE:E_OPEN;
+      for(let n=0;n<3;n++){
+        const f=(Math.min(u,.64)*1.37+n/3)%1, h=(2*f)%1;
+        const i=-2+19*(f<.5?h:1-h), j=9-(f<.5?17:13)*4*h*(1-h);
+        const p=ramp(.64,.74+n*.05);
+        const dest=[-5,7,20][n];
+        const bx=i+(dest-i)*p, by=j+((n===1?0:14)-j)*p+(n===1?-4*Math.abs(sin(3*(u-.79)))*ramp(.79,.83):0);
+        const col=['B','r','y'][n];
+        add(pxRows(['.oo.','ow'+col+'o','o'+col+col+'o','.oo.'],-2,-2),bx,by,1,0,0);
+      }
+      hand(-3,10+sin(u*5)-3*fail); hand(15,10-sin(u*5)-3*fail);
+      star(2,-2,pulse(.75,.79,.83,.9));star(13,-3,pulse(.78,.82,.86,.96));
+    } else if (a === 'sprout') {
+      const h=pulse(.17,.46,.82,.99), bloom=pulse(.46,.58,.78,.9);
+      const bend=1.4*sin(2*u)*h;
+      y=.7*sin(2*u); eyes=bloom>.6?E_HAPPY:E_OPEN;
+      add(pxRows(['...l...','...l...','ll.l...','lLl..ll','.llllLl','...ll..','...l...','...l...'],-3,-8),8,3,h,0,0);
+      add(pxRows(['.rr.rr.','rhhrrhr','.rywyr.','rhhyrhr','.rr.rr.'],-3,-2),8+bend*.45,3-8*h,bloom,0,0);
+      for(const side of [-1,1]){hand(6+side*9,10-4*bloom);star(8+side*7,-3,bloom)}
+    } else if (a === 'photo') {
+      const lift=pulse(.1,.29,.48,.67), flash=pulse(.32,.36,.37,.44), print=ramp(.55,.86);
+      const j=10-4*lift;eyes=flash>.4?E_CLOSED:print>.6?E_HAPPY:E_OPEN;
+      y=-.8*flash;
+      add(pxRows(['..ooo......','.owwwooooo.','owwwwwwwywo','ovvvooovvvo','orrrobworro','oooookooooo','.ogggggggo.','.ooooooooo.']),2,j,1,5,4);
+      star(11,j+1,flash*2.3);
+      add(pxRows(['wwwwww','wbbbbw','wbrrbw','wbssbw','wwwwww','wwwwww'], -3,0),8+9*print,j+5-4*print,print,0,0);
+      hand(0,j+3);hand(11+7*print,j+3);
+    } else if (a === 'noodles') {
+      const lift=pulse(.12,.35,.47,.62)+pulse(.63,.78,.85,.97);
+      gaze=.4; eyes=lift>.78?E_SIP:E_DOWN;
+      y=.6*lift;
+      for(let n=0;n<3;n++)add(pxRows(['y','C','y','y']),7+n,14-lift*3,1,0,0);
+      add(pxRows(['.wwwwwwwww.','orrrrrrrrro','.owwwwwwwo.','..ooooooo..','....ooo....']),2,13,1,5,2);
+      for(let n=0;n<2;n++)add(pxRows(['......cc','...ccc..','ccc.....']),8,11-3*lift+n,1,4,1);
+      hand(14,10-3*lift);hand(0,13);
+      if(u>.83)add(BLUSH);
+    } else if (a === 'butterfly') {
+      const land=pulse(.29,.54,.68,.92), flap=.25+.75*Math.abs(sin(6*u));
+      const i=19-11*land+2*sin(u*2)*(1-land),j=1-6*sin(u/2)+5*land;
+      gaze=1-land; eyes=land>.97?E_HAPPY:E_OPEN;
+      y=.8*land;hand(14,10-6*(1-land));
+      for(const d of [-1,1]){
+        const w=Math.ceil(3*flap);
+        add(pxRows(['B'.repeat(w),'b'.repeat(w),'t'.repeat(w),'B'.repeat(w)],0,-2),i+(d<0?-w:1),j,1,0,0);
+      }
+      add(pxRows(['o.o','.o.','.o.','.o.'],-1,-2),i,j,1,0,0);
+      star(i+4,j+3,.7*sin(u/2));
+    } else if (a === 'magic') {
+      const pop=pulse(.35,.48,.75,.94), hop=pop*Math.abs(sin(3*u));
+      eyes=pop>.6?E_WIDE:E_OPEN;gaze=.9; x=-2;
+      add(pxRows(['.oo..oo.','owo..owo','oho..oho','owoooowo','owwwwwo.','owewwewo','owwrwwwo','.owwwwo.','..oooo..'],-4,-8),17,11-4*hop,pop,0,0);
+      add(pxRows(['ooooooooooo','.okkkkkkko.','..orrrrro..','..okkkkko..','...ooooo...']),12,11,1,5,2);
+      const tip=8*sin(u/2);add(pxRows(['.......ww','......ww.','.....kk..','....kk...','...kk....','..kk.....','.kk......']),-3+tip,1-3*pop,1,3,3);
+      hand(-4+tip,6-3*pop);hand(13,13);
+      star(22,0,pop);star(12,-1,hop);
+    } else if (a === 'parcel') {
+      const open=ramp(.25,.38), surprise=pulse(.36,.4,.49,.6);
+      eyes=surprise>.4?E_WIDE:open>.8?E_HAPPY:E_OPEN;
+      y=-2*surprise;
+      add(pxRows(['ooooooooooo','oBBByyyBBBo','otttyyyttto','oBBByyyBBBo','oBBByyyBBBo','ooooooooooo']),2,12,1,5,3);
+      add(pxRows(['..yy...yy..','..y.yyy.y..','ooooooooooo','otttyyyttto','ooooooooooo']),2+11*open,9-12*sin(open/2)+2*open,1,5,3);
+      hand(0,12);hand(11+9*open,11-12*sin(open/2));
+      for(let n=0;n<5;n++){
+        const p=clamp((u-.33-.038*n)/.46);
+        add(heart,7+5*(n-2)*p,11-p*(16+n%2*4),(.5+n%2*.26)*sin(p/2),0,0);
+      }
+    } else if (a === 'popstar') {
+      // A toy star popper and a soda bottle that bursts into candy-coloured pixels.
+      const lob=clamp((u-.11)/.38), hit=.49, shot=clamp((u-.39)/.1);
+      const recoil=pulse(.38,.41,.42,.5);
+      x=-1.8*recoil; gaze=1; eyes=u>.63?E_HAPPY:E_OPEN;
+      hand(-2,10-7*pulse(.04,.11,.12,.26));
+      const X=reach*.93, Y=-rise*.79;
+      if(u<hit){
+        const i=1+(X-1)*lob, j=9+(Y-9)*lob-.53*rise*4*lob*(1-lob);
+        add(pxRows(['.rrr.','.olo.','.owo.','olwLo','olwLo','orwro','orwro','olLlo','.ooo.'],-2,-4),i,j,1,0,0);
+        star(i-4,j-3,.8*sin(lob/2));
+      }
+      const show=pulse(.18,.3,.56,.7);
+      add(pxRows(['..ooo..oo.','.obbbboyyo','obwyyboyyo','.oByBBooyo','..oBoo.oo.','..ooo.....']),13,6-2*recoil,show,2,4);
+      hand(13,9-2*show);
+      if(u>=.39 && u<hit){
+        for(let n=0;n<4;n++){
+          const p=clamp(shot-.045*n);
+          star(22+(X-22)*p,8+(Y-8)*p,1.5-.32*n);
+        }
+      }
+      star(23,7,1.65*recoil);
+      star(X,Y,3.6*pulse(.475,.5,.51,.56));
+      for(let n=0;n<22;n++){
+        const p=clamp((u-hit)/(.26+.04*(n%5))), d=(10+n%6*3)*Math.sqrt(p);
+        const i=X+d*cos(n/22), j=Y+d*sin(n/22)+28*p*p;
+        if(p>0 && p<1) {
+          if(n%4===0)star(i,j,1.2*(1-p));
+          else add(pxRows([['hl','yC','wB','Lw','rh'][n%5]]),i,j,1.5*(1-p*p),0,0);
+        }
+      }
+    } else if (a === 'airmail') {
+      const p=clamp((u-.09)/.78), back=p>.5;
+      const path=v=>[14+(reach-14)*sin(v/2),8-rise*(.65*sin(v/2)+.24*sin(v))];
+      const [i,j]=path(p);
+      gaze=sin(p/2); eyes=p>.94?E_HAPPY:E_OPEN;
+      y=-1.8*pulse(.8,.85,.87,.94);
+      for(let n=1;n<10;n++){
+        const q=p-n*.014;
+        if(q>0) {const [a,b]=path(q);add(pxRows(['b']),a,b,(1-n/11)*1.6*(1-p**12),0,0)}
+      }
+      const plane=['o..........','owwo.......','.owwwwo....','.obbbwwwoo.','..oBbwwooo.','..owwoo....','..ooo......'];
+      add(pxRows(back?plane.map(r=>r.split('').reverse().join('')):plane,-5,-3),i,j,1-.4*pulse(.39,.49,.51,.61),0,0);
+      hand(11+4*sin(p/2),10-3*cos(2*p));hand(-1,10);
+      add(heart,17,0,pulse(.86,.9,.95,1),0,0);
+    } else if (a === 'skywrite') {
+      const p=clamp((u-.09)/.42), fade=1-ramp(.79,.98);
+      gaze=1;y=1.4*pulse(.05,.12,.13,.22);
+      eyes=p===1?E_HAPPY:E_OPEN;
+      hand(13,10-4*p);hand(-1,10);
+      const path=v=>[18+(reach-18)*v*v,8-rise*(1-(1-v)**3)];
+      for(let n=0;n<14;n++){
+        const q=p-.022*n;
+        if(q>0 && p<1) {const [i,j]=path(q);star(i,j,(1-n/14)*(.5+.45*sin(n+u*8)))}
+      }
+      const [i,j]=path(p);
+      if(p<1)add(pxRows(['.....oo','...owro','..owwwo','.owBwo.','orrowo.','.oroo..','y..o...'],-3,-3),i,j,1,0,0);
+      const constellation=[[0,0],[-5,-5],[-11,-5],[-15,-1],[-15,4],[-10,10],[0,18],[10,10],[15,4],[15,-1],[11,-5],[5,-5],[0,0]];
+      for(let n=1;n<constellation.length;n++){
+        const [ax,ay]=constellation[n-1],[bx,by]=constellation[n];
+        const k=ramp(.49+n*.016,.53+n*.016)*fade;
+        if(!k)continue;
+        for(let l=1;l<5;l++)add(pxRows(['r']),i+ax+(bx-ax)*l/5,j+ay+(by-ay)*l/5,k,0,0);
+        star(i+bx,j+by,k*(1+.2*sin(n*.21+u*6)));
+      }
+      add(heart,i,j+5,1.4*pulse(.7,.78,.8,.95),0,0);
     } else if (a === 'laptop') {
       let j = 4 * (1 - on),
         busy = 1 - pulse(.4, .45, .57, .62);
@@ -13897,13 +14077,23 @@ function playIdleAct(el, action) {
   const canvas = document.createElement("canvas");
   canvas.width = 320;
   canvas.height = 256;
+  const wide = action in RARE_ACTS;
+  if (wide) {
+    const r=el.getBoundingClientRect(), unit=r.width/28;
+    const w=42+Math.min(440,Math.round((innerWidth*.51-r.left)/unit));
+    const h=36+Math.min(260,Math.round(innerHeight*.45/unit));
+    // Extend the transparent, click-through drawing surface from the original pet anchor.
+    canvas.width=w*8; canvas.height=h*8;
+    canvas.style.width=(w*100/28)+"%";
+    canvas.style.top=((29-h)*100/24)+"%";
+  }
   canvas.className = "idle-act";
   canvas.setAttribute("aria-hidden", "true");
   el.prepend(canvas);
   const start = performance.now(), duration = ACT_MS[action], step = 1000 / 12;
   function tick() {
     const elapsed = performance.now() - start;
-    if (elapsed >= duration || document.hidden || still() || !canvas.isConnected) {
+    if (elapsed >= duration || (wide && !rareQuiet(el)) || document.hidden || still() || !canvas.isConnected) {
       stopIdleAct(el);
       scheduleAct();
       return;
@@ -13922,10 +14112,24 @@ function scheduleAct(ms) {
   $("pet")?.querySelector(".idle-act")?.remove();
   actT = setTimeout(doAct, ms ?? 7000 + Math.random() * 9000);
 }
+// Quiet surprises only in the full, idle desktop. Touching the UI ends them immediately.
+let lastInteraction=performance.now(), nextRare=lastInteraction+12*60000, lastRare="";
+function rareQuiet(el) {
+  return !hoop && !petHover && !guideBusy() && !document.body.matches(".wide,.setmode") &&
+    performance.now()-lastInteraction>10000 && el.getBoundingClientRect().width>=100 &&
+    !document.querySelector("input:focus, textarea:focus, [contenteditable=true]:focus, #viewer.on");
+}
+for(const name of ["pointerdown","keydown","wheel","scroll","resize","blur"]) {
+  window.addEventListener(name,()=>{lastInteraction=performance.now()}, {capture:true,passive:true});
+}
 function doAct() {
   const el = $("pet");
   if (!el || still() || petMode !== "idle" || petHover || document.hidden || el.classList.contains("hide")) return scheduleAct();
   let a; do a = ACTS[Math.floor(Math.random() * ACTS.length)]; while (a === el.dataset.last && ACTS.length > 1);
+  if (performance.now()>=nextRare && Math.random()<1/50 && rareQuiet(el)) {
+    a=rnd(Object.keys(RARE_ACTS).filter(k=>k!==lastRare));
+    lastRare=a; nextRare=performance.now()+25*60000;
+  }
   el.dataset.last = a;
   playIdleAct(el, a);
 }
