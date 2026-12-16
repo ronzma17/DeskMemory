@@ -434,6 +434,57 @@ def sweep(data_dir: Path, keep: str | None = None, min_age: float = 3600) -> lis
     return gone
 
 
+class NewerMemory(CloudError):
+    """A different snapshot needs to be merged before publication."""
+
+
+class _Writer:
+    def __init__(self, store, data_dir, settings, drive_token):
+        from . import ask
+        self.store, self.drive_token = store, drive_token
+        self.device, self.name = device(store)
+        self.ticket = None
+        self.url = settings.ai_relay_url
+        self.auth = ask.load_ai_key(data_dir, ask.RELAY_TOKEN_FILE)
+        if not self.auth:
+            raise CloudError("sign in first")
+        claim = self.call("claim", name=self.name)
+        with store.lock:
+            owner = store.get_meta(OWNER)
+        if owner and owner.casefold() != str(claim.get("user", "")).casefold():
+            raise CloudError("account mismatch")
+        if not claim.get("ok"):
+            raise CloudError("server 409: other_pc")
+        self.check_base()
+
+    def call(self, action, **extra):
+        return relay_call(self.url, self.auth, "POST", {"device": self.device, **extra},
+                          path="/v1/device/" + action)
+
+    def check_base(self):
+        if get_key(self.url, self.auth) != self.store.key:
+            raise NewerMemory("Cloud key changed")
+        if not safe_to_upload(self.store, self.drive_token):
+            with self.store.lock:
+                self.store.set_meta("acct_behind", "1")
+            raise NewerMemory("Cloud memory changed")
+
+    def begin(self):
+        if not self.ticket:
+            self.ticket = self.call("publish").get("id")
+            if not self.ticket:
+                raise CloudError("could not confirm backup ownership")
+        self.check_base()
+
+    def finish(self):
+        if self.ticket:
+            try:
+                self.call("finish", id=self.ticket)
+            except CloudError:
+                pass  # the short server lock expires even if the client loses power
+            self.ticket = None
+
+
 def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, progress, gentle: bool, cancel) -> dict:
     """12-10, if it is cut off (the app closed or killed, the PC asleep, the network gone):
     the packed copy and Google's upload link are kept (PENDING), and the next automatic backup
@@ -451,6 +502,10 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
     check()
     token = drive_token(data_dir, s)
     dev, dev_name = device(store)
+    writer = _Writer(store, data_dir, s, token) if s.ai_provider == "relay" or s.ai_relay_url else None
+    with store.lock:
+        base = store.get_meta(ACCT_SYNCED) or ""
+        merged = store.get_meta(UPLOAD_PENDING) == "1"
     # gentle (the automatic ones): wait while a game is full screen or a call is on, before
     # packing and between upload pieces, and send at most about half as fast as the line.
     # "Upload now" goes straight ahead: the user asked for it right then (and for what's new now).
@@ -493,7 +548,7 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
         with store.lock:
             last_db = float(store.get_meta(LAST_DB) or 0)
             resuming = bool(_pending(store, data_dir, now))
-        if gentle and not resuming and last_db and now - last_db < db_every(db_size, every):
+        if gentle and not merged and not resuming and last_db and now - last_db < db_every(db_size, every):
             with store.lock:                          # the database goes up later: only the pictures now
                 store.set_meta(LAST_CLOUD, str(now))
                 store.set_meta(FULL_AT, "")
@@ -506,7 +561,7 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
     with store.lock:
         p = _pending(store, data_dir, now) if gentle and not full else None
         # A full upload is a one-time decision. Never resume one as an automatic backup.
-        if p and p.get("full"):
+        if p and (p.get("full") or merged or p.get("base", "") != base):
             p = None
         check()
         if p is None:
@@ -545,7 +600,7 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
         except BaseException:
             tmp.unlink(missing_ok=True)
             raise
-        p = {"file": tmp.name, "name": name, "at": now, "full": full, "session": "",
+        p = {"file": tmp.name, "base": base, "name": name, "at": now, "full": full, "session": "",
              "bytes": r["bytes"], "screenshots": r["screenshots"]}
         with store.lock:
             store.set_meta(PENDING, json.dumps(p))
@@ -564,10 +619,10 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
         wait()
         check_room(store, token, tmp.stat().st_size)
         check()
-        drive.upload(token, tmp, name, {"stream": "account", "device": dev, "device_name": dev_name,
+        outcome = drive.upload(token, tmp, name, {"stream": "account", "device": dev, "device_name": dev_name,
                                         "full": "1" if p.get("full") else "0"}, progress=up_progress,
                      pace=pace_it, wait=wait, session=p.get("session", ""), on_session=keep_session,
-                     check=check if cancel else None)
+                     check=check if cancel else None, **({"before_commit": writer.begin} if writer else {}))
     except drive.DriveError as e:
         if drive.is_full(e) or isinstance(e, LowSpace) or not gentle:         # not worth carrying on: start afresh next time
             with store.lock:
@@ -577,15 +632,22 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
         with store.lock:
             _drop_pending(store, data_dir)
         raise
+    finally:
+        if writer:
+            writer.finish()
     with store.lock:
         _drop_pending(store, data_dir)
         if drive.LINE["rate"]:
             store.set_meta(LINE_RATE, str(int(drive.LINE["rate"])))
     if progress:
         progress("tidy", 0, 0)
+    kept = account_backups(token)
+    if writer and (not kept or kept[0].get("name") != name or
+                   (outcome.get("id") and kept[0].get("id") != outcome["id"])):
+        raise NewerMemory("Cloud memory changed")
     with store.lock:
         store.set_meta(ACCT_SYNCED, name)
-    kept = account_backups(token)
+        store.set_meta(UPLOAD_PENDING, "")
     old = kept[KEEP_IN_DRIVE:]
     for f in old:
         drive.delete(token, f["id"])

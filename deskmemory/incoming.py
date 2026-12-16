@@ -69,8 +69,7 @@ class Incoming:
             props = newest.get("appProperties") or {}
             # The old snapshot may already have rolled out of Drive retention.
             if (not name.startswith(drive.PREFIX + "acct-") or not props.get("device")
-                    or props["device"] == dev or name == base
-                    or (not any(f["name"] == base for f in copies) and name <= base)):
+                    or props["device"] == dev or name == base):
                 if generation == self.generation:
                     self.clear()
                 return

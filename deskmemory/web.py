@@ -304,6 +304,8 @@ class Api:
         self.recorder = recorder
         self.snip_service = None
         self.clips = None
+        self._session_guard = threading.RLock()
+        self._switched = False
         self._gift_seen = None
         self._gift_unsaved = 0.0
         from .applock import AppLock
@@ -765,6 +767,9 @@ class Api:
         return hashlib.sha256(("deskmemory-pc:" + raw).encode()).hexdigest()
 
     def learned(self, tool):
+        if tool == "luck":
+            with self.store.lock:
+                return self.store.get_meta("luck:first") == "pending"
         if tool == "clip":
             return bool(self.clips and self.clips.history.prefs.get("learned") == "1")
         if tool != "snip":
@@ -782,6 +787,9 @@ class Api:
             return {"claimed": False, "why": "incomplete"}
         # Never send copied content or a screenshot as proof.
         result = self._relay_post("/v1/lesson", {"tool": tool, "pc": self.pc_id()})
+        if tool == "luck" and (result.get("claimed") or result.get("why") in ("already", "ineligible")):
+            with self.store.lock:
+                self.store.set_meta("luck:first", "done")
         if result.get("claimed") or result.get("why") == "already":
             self._me = None
         return result
@@ -933,6 +941,8 @@ class Api:
 
     def _cloud_why(self, e: Exception) -> str:
         from . import cloud, drive
+        if isinstance(e, cloud.NewerMemory):
+            return "behind"
         if isinstance(e, cloud.Stopped):
             return "stopped"
         if isinstance(e, cloud.LowSpace):
@@ -1143,34 +1153,16 @@ class Api:
         return self.cloud_status()
 
     def cloud_off(self) -> dict:
-        """Cloud backup off for THIS computer: the server forgets its key and its backups
-        are removed from Drive (nobody could open them anymore). Other computers keep theirs."""
-        from . import ask, cloud, drive
+        """Disconnect this device. Other devices can still reference its packs."""
         from .privacy import save_settings
         busy = self._stop_auto_upload()
         if busy:
             return busy
         s = self._settings()
-        token = ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE)
-        with self.store.lock:
-            dev, _ = cloud.device(self.store)
-        if token and s.ai_relay_url:
-            cloud.delete_key(s.ai_relay_url, token, dev)
-        removed = 0
-        try:
-            t = cloud.drive_token(self.data_dir, s)
-            for f in drive.list_backups(t):
-                if drive.device_of(f) == dev:
-                    drive.delete(t, f["id"])
-                    removed += 1
-            from . import packs
-            removed += packs.delete_all(t, dev)                     # 12-16: and its screenshot packs
-        except (cloud.CloudError, drive.DriveError):
-            pass
         s.cloud_mode = "off"
         save_settings(self.data_dir, s)
         self.incoming.clear()
-        return {**self.cloud_status(), "removed": removed}
+        return {**self.cloud_status(), "removed": 0}
 
     # ---- restore (12-09): Settings > Backup & restore ----------------------------------------
     def restore_list(self) -> dict:
@@ -1362,9 +1354,13 @@ class Api:
         from . import cloud
         time.sleep(delay)
         st = {"running": True, "kind": "merged_up", "step": "backup", "error": None, "done": False, "result": None}
-        shown = self._claim("_cloud", st) is None
+        if self._claim("_cloud", st) is not None:
+            return
         try:
-            st["result"] = self._cloud_backup_once(self._settings(), gentle=True, progress=_meter(st) if shown else None)
+            settings = self._settings()
+            if settings.cloud_mode != "convenient":
+                return
+            st["result"] = self._cloud_backup_once(settings, gentle=True, progress=_meter(st))
             st["done"] = True
             with self.store.lock:
                 self.store.set_meta(cloud.UPLOAD_PENDING, "")
@@ -1394,23 +1390,37 @@ class Api:
         return {"bytes": r["bytes"], "screenshots": r["screenshots"], "name": r["name"], "full": full}
 
     # ---- one account, one memory, one computer at a time (12-09) -------------------------------
-    def account_beat(self) -> dict:
-        """The page asks every couple of minutes: is this computer the one using the account?
-        Another one took over: recording pauses here and the page says where it's in use.
-        Can't reach the server: carry on (unknown), never block the user for that."""
+    def account_beat(self, *, background=False) -> dict:
+        with self._session_guard:
+            return self._check_device(background)
+
+    def _check_device(self, background):
         from . import ask, cloud
         s = self._settings()
-        if s.ai_provider != "relay" or not ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE):
-            return {"active": None, "signed_in": False}
+        token = ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE) if s.ai_provider == "relay" else None
+        if not token:
+            return {"active": None, "signed_in": False, "switched": self._switched}
+        if self.login_state.get("running"):
+            return {"active": None}
+        self._switched = False
         with self.store.lock:
             dev, name = cloud.device(self.store)
-        if not getattr(self, "_claimed", False):
-            r = self._relay_post("/v1/device/claim", {"device": dev, "name": name})
-        else:
-            r = self._relay_post("/v1/device/beat", {"device": dev})
+        claimed = getattr(self, "_claimed", False)
+        r = self._relay_post("/v1/device/beat" if claimed else "/v1/device/claim",
+                             {"device": dev} if claimed else {"device": dev, "name": name})
+        if self.login_state.get("running") or token != ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE):
+            return {"active": None}
+        if r.get("status") == 401 and r.get("error") == "device_switched":
+            self.logout(remote=True)
+            return {"active": None, "signed_in": False, "switched": True}
+        if claimed and r.get("active") is False and not r.get("by"):
+            self._claimed = False
+            return self._check_device(background)
         if r.get("ok") or r.get("active") is True:
             self._claimed = True
             self._acct_by = None
+            if background:
+                return {"active": True}
             info = self._acct_info()
             if info["cloud"] and not info["other_owner"]:
                 self.incoming.start()
@@ -1426,7 +1436,11 @@ class Api:
         return {"active": None}                             # offline or the server is busy
 
     def account_takeover(self) -> dict:
-        """"Use it on this computer": the other one pauses at its next beat; then this memory
+        with self._session_guard:
+            return self._takeover()
+
+    def _takeover(self) -> dict:
+        """"Use it on this computer": the old session is revoked; then this memory
         and the account's are brought together."""
         from . import cloud
         with self.store.lock:
@@ -1522,6 +1536,10 @@ class Api:
         token = ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE)
         if not token or not s.ai_relay_url:
             raise cloud.CloudError("sign in first")
+        with self.store.lock:
+            owner = self.store.get_meta(cloud.OWNER)
+        if owner and owner.casefold() != self._my_email().casefold():
+            raise cloud.CloudError("sign in with the account that owns this memory")
         dt = cloud.drive_token(self.data_dir, s)
         st["step"] = "check"
         try:
@@ -1537,8 +1555,13 @@ class Api:
             # A stale notification must never start an upload or apply a different copy.
             if not newest or key != mine or not self.incoming.cached(newest, st["incoming"]):
                 raise cloud.CloudError("Cloud memory changed")
-        if key is None or newest is None:                 # this memory becomes the account's
-            cloud.put_key(s.ai_relay_url, token, mine, replace=True)
+        if key is None and newest:
+            raise cloud.CloudError("The cloud backup key is unavailable. No records were replaced.")
+        if newest is None:
+            dev, name = cloud.device(self.store)
+            if not self._relay_post("/v1/device/claim", {"device": dev, "name": name}).get("ok"):
+                raise cloud.CloudError("server 409: other_pc")
+            cloud.put_key(s.ai_relay_url, token, mine, replace=False)
             st["step"] = "backup"
             st["result"] = self._cloud_backup_once(s, progress=_meter(st))
             return
@@ -1558,7 +1581,8 @@ class Api:
             raise
 
     def _link_merge(self, st: dict, s, dt: str, key: bytes, newest: dict) -> None:
-        from . import backup, cloud, drive, merge, restore
+        from . import ask, backup, cloud, drive, merge, restore
+        token = ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE)
         st["step"] = "download"
         report = _meter(st)
         target = restore.start_fresh(self.data_dir)
@@ -1605,6 +1629,13 @@ class Api:
         if st.get("incoming"):
             self.incoming.cached(newest, st["incoming"])  # recheck ownership after a long merge
             info["incoming"] = st["incoming"]
+        current = (cloud.account_backups(dt) or [{}])[0]
+        if (current.get("id"), current.get("name")) != (newest.get("id"), newest.get("name")):
+            raise cloud.NewerMemory("Cloud memory changed")
+        if token != ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE):
+            raise cloud.CloudError("sign in again")
+        if not self._relay_post("/v1/device/claim", {"device": dev, "name": name}).get("ok"):
+            raise cloud.CloudError("server 409: other_pc")
         restore.finish_prepare(self.data_dir, target, info)
         st["result"] = {"merged": counts, "restart": True, "from": by}
         if st.get("incoming"):
@@ -1696,6 +1727,7 @@ class Api:
                     # account's memory can come to this computer right after signing in
                     ok = google_login(Config(data_dir=self.data_dir), url, drive=True, progress=stage)
                 if ok:
+                    self._claimed = self._switched = False
                     s = self._settings()
                     s.ai_enabled = True          # signing in from the page = wants Ask
                     save_settings(self.data_dir, s)
@@ -1717,7 +1749,9 @@ class Api:
         from .config import DEFAULT_RELAY
         from .privacy import save_settings
         if r.get("token"):
-            ask.save_relay_token(self.data_dir, r["token"])
+            with self._session_guard:
+                ask.save_relay_token(self.data_dir, r["token"])
+                self._claimed = self._switched = False
             s = self._settings()
             s.ai_provider, s.ai_enabled = "relay", True
             s.ai_relay_url = s.ai_relay_url or DEFAULT_RELAY
@@ -2294,10 +2328,18 @@ class Api:
             print(f"[delete] Drive backups not removed: {e}")
             return 0
 
-    def logout(self) -> dict:
+    def logout(self, *, remote=False) -> dict:
+        with self._session_guard:
+            return self._sign_out(remote)
+
+    def _sign_out(self, remote):
         self._stop_auto_upload()                # signing out never waits; this just stops it
         self.incoming.clear()
-        self.account_release()                  # 12-09: another computer may use the account right away
+        self._switched = remote
+        if not remote:
+            self.account_release()
+        self._claimed = False
+        self._acct_by = None
         if self.recorder and getattr(self, "_paused_for_other", False):
             self.recorder.pause(False)          # this computer records for itself again
             self._paused_for_other = False
@@ -2732,7 +2774,10 @@ class Api:
             return {"error": "unknown"}
         with self.store.lock:
             v = self.store.get_meta("ui:" + name) or ""
-        return {"name": name, "on": v not in ("", "0"), "value": v}
+        result = {"name": name, "on": v not in ("", "0"), "value": v}
+        if name == "luck":
+            result["pending"] = self.learned("luck")
+        return result
 
     def set_flag(self, body: dict) -> dict:
         name = str(body.get("name", ""))
@@ -2741,6 +2786,8 @@ class Api:
         limit = {"prefs": 4000, "guides": 1600}.get(name, 120)
         value = str(body.get("value", ""))[:limit] if "value" in body else ("1" if body.get("on", True) else "0")
         with self.store.lock:
+            if name == "luck" and value == datetime.now().strftime("%Y-%m-%d") and not self.store.get_meta("luck:first"):
+                self.store.set_meta("luck:first", "pending")
             self.store.set_meta("ui:" + name, value)
         return self.flag(name)
 
@@ -2764,7 +2811,7 @@ class Api:
         if note is not None:                                    # once, after a restore swapped in (12-09)
             self._restored_note = None
             return self.notice_op({"op": "add", "kind": "restored",
-                                   "args": [note.get("from", ""), note.get("old", "")[-40:]]})
+                                   "args": []})
         with self.store.lock:
             items = self._shown(self._notices_raw())
         return {"items": items[::-1], "unread": sum(1 for x in items if not x.get("read"))}
@@ -4040,18 +4087,34 @@ class WebUI:
             except Exception as exc:
                 print("[clipboard] unavailable:", type(exc).__name__)
         self.thread.start()
+        self.sessions_stop = threading.Event()
+        if self.api.recorder:
+            threading.Thread(target=self._sessions, name="account-watch", daemon=True).start()
         return self
+
+    def _sessions(self):
+        # A tray process can outlive every webview. Never touch a closed store.
+        while not self.sessions_stop.wait(30):
+            try:
+                with self.api._session_guard:
+                    if self.sessions_stop.is_set():
+                        return
+                    self.api.account_beat(background=True)
+            except Exception as exc:
+                print("[session] check deferred:", type(exc).__name__)
 
     def open(self) -> None:
         webbrowser.open(self.url)
 
     def stop(self) -> None:
+        self.sessions_stop.set()
         if self.api.clips:
             self.api.clips.close()
         self.server.shutdown()
         self.server.server_close()
-        self.api.flush_gift_time()
-        self.store.close()
+        with self.api._session_guard:
+            self.api.flush_gift_time()
+            self.store.close()
 
 
 def run_ui(cfg: Config, open_browser: bool = True) -> int:

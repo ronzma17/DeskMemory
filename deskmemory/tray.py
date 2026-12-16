@@ -766,7 +766,9 @@ def run_tray(cfg: Config, login: bool = False) -> int:
             control.stop.wait(LOGIN_DELAY)
             if control.stop.is_set():
                 return
-        if sys.platform in ("win32","darwin") and (cfg.data_dir / "clipboard.enabled").exists():
+        from .ask import RELAY_TOKEN_FILE
+        if sys.platform in ("win32","darwin") and any((cfg.data_dir / marker).exists()
+                                                        for marker in ("clipboard.enabled", RELAY_TOKEN_FILE)):
             from .web import WebUI
             try:
                 with ui_lock:

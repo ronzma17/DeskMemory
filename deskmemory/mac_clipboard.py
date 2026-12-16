@@ -117,19 +117,19 @@ def paste(panel, i, direct=False):
         if not i or not panel.api.lock.valid(panel.key) or not copy(panel, i):
             return {"ok": False}
         result = {"ok": True, "pasted": False}
-        if not source or not target or not mac_native.accessibility_trusted():
+        if not source or not target:
+            return result
+        if not mac_native.accessibility_trusted():
             result["access"] = False
             return result
         if panel.opened() and target[0] == panel.window.proc.pid:
             return result
         if not direct:
-            if (
-                not panel.opened()
-                or source[0] != panel.window.proc.pid
-                or front() != source
-            ):
+            if not panel.opened() or front() != source:
                 return result
-            if not mac_native.activate(target[0]):
+            # A nonactivating panel leaves the insertion point in the source.
+            # Only hand focus back if the panel itself took it for text entry.
+            if source != target and (source[0] != panel.window.proc.pid or not mac_native.activate(target[0])):
                 return result
         for _ in range(20):
             time.sleep(0.025)
@@ -263,83 +263,122 @@ def run(panel):
 
 
 def show_panel(url, data_dir):
+    """Standalone nonactivating panel. WebKit renders the existing clipboard UI."""
     import AppKit as ak
-    from Foundation import NSNotificationCenter
-    import webview
-
+    import objc
+    import WebKit as wk
+    from Foundation import NSObject, NSURL, NSURLRequest
     from . import clip_size
 
-    def current_screen():
-        point = ak.NSEvent.mouseLocation()
-        return next((s for s in ak.NSScreen.screens() if ak.NSMouseInRect(point, s.frame(), False)),
-                    ak.NSScreen.mainScreen())
+    app = ak.NSApplication.sharedApplication()
+    app.setActivationPolicy_(ak.NSApplicationActivationPolicyAccessory)
+    point = ak.NSEvent.mouseLocation()
+    screen = next((s for s in ak.NSScreen.screens() if ak.NSMouseInRect(point, s.frame(), False)),
+                  ak.NSScreen.mainScreen())
+    area = screen.visibleFrame()
+    (w, h), minimum = clip_size.dimensions(data_dir, (int(area.size.width), int(area.size.height)))
+    x = point.x + 12 if point.x + w + 12 <= (area.origin.x + area.size.width) else point.x - w - 12
+    x = max(area.origin.x, min(x, (area.origin.x + area.size.width) - w))
+    y = max(area.origin.y, min(point.y + 32 - h, (area.origin.y + area.size.height) - h))
 
-    bounds = current_screen().visibleFrame().size
-    (width, height), minimum = clip_size.dimensions(data_dir, (int(bounds.width), int(bounds.height)))
+    class DMClipPanel(ak.NSPanel):
+        def canBecomeKeyWindow(self):
+            return bool(getattr(self, "editing", False))
 
-    def resized(note):
-        size = note.object().frame().size
-        clip_size.remember(data_dir, (round(size.width), round(size.height)))
+        def canBecomeMainWindow(self):
+            return False
 
-    class Panel:
-        def accessibility(self):
-            mac_native.open_privacy("accessibility")
+    class DMClipWebView(wk.WKWebView):
+        def acceptsFirstMouse_(self, event):
             return True
 
-        def pin(self, on):
-            def change():
-                ns = mac_native.ns_window(panel)
-                if ns:
-                    ns.setLevel_(
-                        ak.NSFloatingWindowLevel if on else ak.NSNormalWindowLevel
-                    )
+    class DMClipDelegate(NSObject, protocols=[objc.protocolNamed("WKScriptMessageHandler"),
+                                              objc.protocolNamed("NSWindowDelegate")]):
+        def windowDidEndLiveResize_(self, note):
+            size = note.object().frame().size
+            clip_size.remember(data_dir, (round(size.width), round(size.height)))
 
-            mac_native._on_main(change)
-            return True
+        def windowWillClose_(self, note):
+            app.stop_(None)
 
-        def close(self):
-            mac_native._on_main(lambda: mac_native.ns_window(panel).close())
+        def userContentController_didReceiveScriptMessage_(self, controller, message):
+            if not message.frameInfo().isMainFrame():
+                return
+            origin = message.frameInfo().securityOrigin()
+            if str(origin.host()) != "127.0.0.1" or origin.port() != int(endpoint.port()):
+                return
+            action = message.body()
+            if action == "close":
+                panel.close()
+            elif action == "accessibility":
+                mac_native.open_privacy("accessibility")
+            elif action in ("pin", "unpin"):
+                panel.setLevel_(ak.NSFloatingWindowLevel if action == "pin" else ak.NSNormalWindowLevel)
+            elif action == "edit":
+                panel.editing = True
+                panel.makeKeyWindow()
+                panel.makeFirstResponder_(view)
+            elif action == "release" and panel.editing:
+                panel.editing = False
+                panel.makeFirstResponder_(None)
+                panel.resignKeyWindow()
 
-    def place():
-        ns = mac_native.ns_window(panel)
-        if not ns:
-            return
-        point = ak.NSEvent.mouseLocation()
-        area = current_screen().visibleFrame()
-        ns.setStyleMask_(ns.styleMask() | ak.NSWindowStyleMaskResizable)
-        if not observers:
-            observers.append(NSNotificationCenter.defaultCenter().addObserverForName_object_queue_usingBlock_(
-                ak.NSWindowDidEndLiveResizeNotification, ns, None, resized))
-        size = ns.frame().size
-        x = (
-            point.x + 12
-            if point.x + size.width + 12 < area.origin.x + area.size.width
-            else point.x - size.width - 12
-        )
-        y = min(
-            point.y + 32 - size.height, area.origin.y + area.size.height - size.height
-        )
-        ns.setFrameOrigin_((max(area.origin.x, x), max(area.origin.y, y)))
-        ns.setCollectionBehavior_(
-            ak.NSWindowCollectionBehaviorMoveToActiveSpace
-            | ak.NSWindowCollectionBehaviorFullScreenAuxiliary
-        )
-        ns.makeKeyAndOrderFront_(None)
-        ak.NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
+    endpoint = NSURL.URLWithString_(url)
+    flags = (ak.NSWindowStyleMaskNonactivatingPanel | ak.NSWindowStyleMaskResizable |
+             ak.NSWindowStyleMaskBorderless)
+    panel = DMClipPanel.alloc().initWithContentRect_styleMask_backing_defer_(
+        ak.NSMakeRect(x, y, w, h), flags, ak.NSBackingStoreBuffered, False)
+    panel.editing = False
+    panel.setTitle_("DeskMemory")
+    panel.setMinSize_(ak.NSMakeSize(*minimum))
+    panel.setReleasedWhenClosed_(False)
+    panel.setHidesOnDeactivate_(False)
+    panel.setBecomesKeyOnlyIfNeeded_(True)
+    panel.setLevel_(ak.NSNormalWindowLevel)
+    panel.setCollectionBehavior_(ak.NSWindowCollectionBehaviorMoveToActiveSpace |
+                                 ak.NSWindowCollectionBehaviorFullScreenAuxiliary)
+    delegate = DMClipDelegate.alloc().init()
+    panel.setDelegate_(delegate)
+    config = wk.WKWebViewConfiguration.alloc().init()
+    config.setWebsiteDataStore_(wk.WKWebsiteDataStore.nonPersistentDataStore())
+    controller = config.userContentController()
+    controller.addScriptMessageHandler_name_(delegate, "desk")
+    bridge = """
+    (() => {
+      const send = action => window.webkit.messageHandlers.desk.postMessage(action);
+      window.pywebview = {api:{
+        pin: async on => send(on ? 'pin' : 'unpin'),
+        close: () => send('close'), accessibility: () => send('accessibility')
+      }};
+      const field = el => el?.matches('input[type=search],textarea');
+      document.addEventListener('focusin', e => { if(field(e.target)) send('edit'); });
+      document.addEventListener('focusout', e => { if(field(e.target)) send('release'); });
+      document.addEventListener('pointerdown', e => {
+        if(field(e.target)) send('edit');
+        else if(field(document.activeElement)) document.activeElement.blur();
+      }, true);
+    })();
+    """
+    controller.addUserScript_(wk.WKUserScript.alloc().initWithSource_injectionTime_forMainFrameOnly_(
+        bridge, wk.WKUserScriptInjectionTimeAtDocumentStart, True))
+    view = DMClipWebView.alloc().initWithFrame_configuration_(ak.NSMakeRect(0, 0, w, h), config)
+    panel.setContentView_(view)
 
-    observers = []
-    panel = webview.create_window(
-        "DeskMemory",
-        url,
-        js_api=Panel(),
-        width=width,
-        height=height,
-        min_size=minimum,
-        resizable=True,
-        frameless=True,
-        easy_drag=False,
-        shadow=True,
-    )
-    panel.events.shown += lambda *_: mac_native._on_main(place)
-    webview.start(private_mode=True)
+    def drag(event):
+        if event.window() == panel:
+            loc = event.locationInWindow()
+            size = panel.frame().size
+            if 8 < size.height - loc.y < 39 and 8 < loc.x < size.width - 146:
+                panel.performWindowDragWithEvent_(event)
+                return None
+        return event
+
+    monitor = ak.NSEvent.addLocalMonitorForEventsMatchingMask_handler_(ak.NSEventMaskLeftMouseDown, drag)
+    view.loadRequest_(NSURLRequest.requestWithURL_(endpoint))
+    panel.orderFrontRegardless()
+    try:
+        app.run()
+    finally:
+        ak.NSEvent.removeMonitor_(monitor)
+        controller.removeScriptMessageHandlerForName_("desk")
     return 0

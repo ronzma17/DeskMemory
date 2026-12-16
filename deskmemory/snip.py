@@ -304,6 +304,8 @@ def icon_bitmap(name, size, color, kind="rect"):
 
 
 def draw_icon(c, name: str, cx, cy, s: float, color: str, kind: str = "rect", tags="ui"):
+    if hasattr(c, "native_icon"):
+        return c.native_icon(name, cx, cy, s, color, kind, tags)
     from PIL import ImageTk
     size = round(20 * s)
     if not hasattr(c, "_snip_icons"):
@@ -325,36 +327,7 @@ class Overlay:
 
         self.tk_mod, self.ImageTk = tk, ImageTk
         self.root, self.cfg, self.lib, self.on_close = root, cfg, library, on_close
-        self.w = words(lang)
-        self.s = system_scale()
-        self.prefs = sd.load_prefs(cfg.data_dir)
-        self.original = None
-        if mac_frame is not None:
-            self.original,(self.left,self.top),size,self.windows=mac_frame
-            self.base=self.original.resize(size, Image.Resampling.LANCZOS)
-            self.screens=[(0,0,*size)]
-        else:
-            self.base, (self.left, self.top), self.screens = grab_all()
-            self.windows = list_windows(self.left, self.top)
-        self.W, self.H = self.base.size
-        self.bounds = (0, 0, self.W, self.H)
-        self.work = self.base.copy()                     # the picture with the marks on it
-        self.ops: list = []
-        self.mode = "pick"                               # pick -> (drag) -> edit
-        self.sel = None
-        self.hover = None
-        self.press = None
-        self.drag = None                                 # what the mouse is doing: new / move / handle / draw
-        self.temp = None                                 # the mark being drawn, before it's on the picture
-        self.entry = None
-        self.panel_for = ""
-        self.hits: list = []
-        self.closed = False
-        self.before = None                               # the picture before a marker / mosaic stroke
-        self.last_live = 0.0
-        self.hover_title = ""
-        self.hint_on = None
-
+        self._prepare(cfg, lang, library, mac_frame)
         dim = Image.blend(self.base, Image.new("RGB", self.base.size, sd._rgb(INK)), 0.55)
         dim = ImageEnhance.Color(dim).enhance(0.85)
         self.dim_ph = ImageTk.PhotoImage(dim, master=root)
@@ -399,6 +372,38 @@ class Overlay:
         bring_forward(top)
         px, py = top.winfo_pointerxy()
         self.on_move(type("E", (), {"x": px - self.left, "y": py - self.top})())
+
+    def _prepare(self, cfg, lang, library, mac_frame):
+        self.cfg, self.lib = cfg, library
+        self.w = words(lang)
+        self.s = system_scale()
+        self.prefs = sd.load_prefs(cfg.data_dir)
+        self.original = None
+        if mac_frame is not None:
+            self.original,(self.left,self.top),size,self.windows=mac_frame
+            self.base=self.original.resize(size, Image.Resampling.LANCZOS)
+            self.screens=[(0,0,*size)]
+        else:
+            self.base, (self.left, self.top), self.screens = grab_all()
+            self.windows = list_windows(self.left, self.top)
+        self.W, self.H = self.base.size
+        self.bounds = (0, 0, self.W, self.H)
+        self.work = self.base.copy()                     # the picture with the marks on it
+        self.ops: list = []
+        self.mode = "pick"                               # pick -> (drag) -> edit
+        self.sel = None
+        self.hover = None
+        self.press = None
+        self.drag = None                                 # what the mouse is doing: new / move / handle / draw
+        self.temp = None                                 # the mark being drawn, before it's on the picture
+        self.entry = None
+        self.panel_for = ""
+        self.hits: list = []
+        self.closed = False
+        self.before = None                               # the picture before a marker / mosaic stroke
+        self.last_live = 0.0
+        self.hover_title = ""
+        self.hint_on = None
 
     # -- what's on the canvas --
     def show_region(self, r) -> None:
@@ -947,7 +952,10 @@ class Overlay:
                 pass
             self.lib.add(img, title or getattr(self, "hover_title", "") or "")
         if copied or saved:
-            fly(self.root, img, sel, self.w["saved" if saved else "copied"], self.s)
+            self.feedback(img, sel, self.w["saved" if saved else "copied"])
+
+    def feedback(self, img, sel, message):
+        fly(self.root, img, sel, message, self.s)
 
     def close(self) -> None:
         if self.closed:

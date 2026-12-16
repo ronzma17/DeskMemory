@@ -159,6 +159,8 @@ def test_the_account_merge_leaves_the_shared_database_free(tmp_path, monkeypatch
     monkeypatch.setattr(api, "_keep_this_pc_settings", lambda *a, **k: None)
     monkeypatch.setattr(drive, "download", lambda *a, **k: 0)
     monkeypatch.setattr(backup, "import_all", lambda tmp, target, **k: shutil.copytree(ad, target, dirs_exist_ok=True))
+    monkeypatch.setattr(cloud, "account_backups", lambda t: [{"id": "x", "name": "b"}])
+    monkeypatch.setattr(api, "_relay_post", lambda *a: {"ok": True})
     free = []
     real = merge.merge
 
@@ -177,3 +179,35 @@ def test_the_account_merge_leaves_the_shared_database_free(tmp_path, monkeypatch
     assert t.search("Quote for acme") and t.search("Quote for zeta")                 # both, searchable
     t.close()
     st.close()
+
+
+def test_returning_device_preserves_original_and_divergent_chat(tmp_path):
+    local, ld, _ = memory(tmp_path / "local", "abc", 10000000)
+    remote, rd, _ = memory(tmp_path / "remote", "abc", 10000000)
+    rel = "shots/2026-12-01/a.jpg.enc"
+    (rd / rel).unlink()
+    for db, branch in ((local, "left"), (remote, "right")):
+        with db.conn:
+            db.conn.execute("UPDATE chats SET turns=?", (json.dumps(["common", branch]),))
+    for _ in range(2):
+        merge.merge(local, ld, remote, rd)
+    assert remote.conn.execute("SELECT count(*) FROM captures").fetchone()[0] == 1
+    assert decrypt_bytes(remote.key, (rd / rel).read_bytes()).endswith(b"abc")
+    assert sorted(json.loads(r[0])[-1] for r in remote.conn.execute("SELECT turns FROM chats")) == ["left", "right"]
+    local.close()
+    remote.close()
+
+
+def test_restart_after_remote_signout_does_not_restore_old_login(tmp_path):
+    from deskmemory import restore
+    home = tmp_path / "home"
+    home.mkdir()
+    target = restore.start_fresh(home)
+    target.mkdir()
+    for marker in restore.KEEP_HERE[:3:2]:
+        (home / marker).write_bytes(b"dummy")
+    restore.finish_prepare(home, target, {"account": True})
+    for marker in restore.KEEP_HERE[:3:2]:
+        (home / marker).unlink()
+    assert restore.apply_pending(home) and not target.exists()
+    assert not any((home / marker).exists() for marker in restore.KEEP_HERE[:3:2])

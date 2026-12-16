@@ -40,13 +40,19 @@ def start_fresh(data_dir: Path) -> Path:
     return target
 
 
-def finish_prepare(data_dir: Path, target: Path, info: dict) -> None:
-    """Copy this PC's sign-in / lock files in, then mark the folder ready (last, so a crash
-    half-way leaves nothing that would be swapped in)."""
+def _keep_local_state(data_dir: Path, target: Path) -> None:
     for name in KEEP_HERE:
         src = Path(data_dir) / name
         if src.exists():
             shutil.copy2(src, target / name)
+        else:
+            (target / name).unlink(missing_ok=True)
+
+
+def finish_prepare(data_dir: Path, target: Path, info: dict) -> None:
+    """Copy this PC's sign-in / lock files in, then mark the folder ready (last, so a crash
+    half-way leaves nothing that would be swapped in)."""
+    _keep_local_state(data_dir, target)
     (target / READY).write_text(json.dumps({**info, "prepared": time.time()}), encoding="utf-8")
 
 
@@ -72,6 +78,8 @@ def apply_pending(data_dir: Path) -> str | None:
     old = Path(f"{data_dir}.before-restore-{datetime.now():%Y%m%d-%H%M%S}")
     try:
         if data_dir.exists():
+            # A takeover/logout may have removed credentials after preparation.
+            _keep_local_state(data_dir, target)
             os.replace(data_dir, old)
         os.replace(target, data_dir)
     except OSError as e:

@@ -590,3 +590,32 @@ def test_todo_attachment_references_and_line_breaks(tmp_path):
     assert (saved["text"], saved["notes"], saved["attachments"]) == ("c\nd", "a\nb", refs)
     diary.update_loop(store, d, o["id"], "set", item={"attachments": refs[1:]})
     assert diary.loops(store, d)[-1]["attachments"] == refs[1:]
+
+
+def test_week_groups_foreground_browser_time_and_keeps_smaller_activities(tmp_path):
+    s = Store(tmp_path / "w.db", KEY)
+    def capture(i, app, title):
+        s.add(ts=T("10:00")+i*60, image_path="", dhash=str(i), app=app,
+              window_title=title, size=(1,1), text="")
+    for i in range(60):
+        if i < 46:
+            capture(i, "Claude.exe", "Claude")
+        elif i < 56:
+            capture(i, "chrome.exe", f"Inbox ({i}) - sample@domain.com - Gmail - Google Chrome")
+        elif i < 59:
+            capture(i, "Google Chrome", "Shipping calendar - Google Chrome")
+        else:
+            capture(i, "chrome.exe", "New tab - Google Chrome")
+    with s.conn:
+        s.conn.execute("INSERT INTO web_visits(ts,browser,url,domain,title,duration,search_text) "
+                       "VALUES (?, 'Chrome','https://example.org', 'example.org','Shipping calendar',99999,'')",
+                       (T("10:56"),))
+    w = diary.week_facts(s, "2026-11-25")
+    assert w["browsers"] == {"Chrome": 810}
+    assert w["top_s"]["Gmail"] == 600 and w["top_s"]["example.org"] == 180
+    assert w["active_s"] == sum(w["top_s"].values()) == 3570
+    assert "Gmail" in [part["name"] for part in w["days"][2]["periods"][0]["parts"]]
+    assert "sample@domain" not in json.dumps(w)
+    assert "example.org" not in json.dumps(diary.week_facts(s, "2026-11-25", for_report=True))
+    assert diary._week_label("Chrome", "Inbox (32)", {}) == "Inbox"
+    s.close()

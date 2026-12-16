@@ -80,7 +80,7 @@ PART_SHARE = 0.25         # an activity gets its own slice of a block from this 
 PARTS = 3
 
 
-def periods(acts) -> list[dict]:
+def periods(acts, *, weekly=False) -> list[dict]:
     """The day as a few blocks of time ("13:00-14:30: mostly League, some Chrome"), for the
     week chart. Not every window switch: activities less than PERIOD_GAP apart are one
     block, and a block shows at most PARTS things, the rest as "other"."""
@@ -107,6 +107,8 @@ def periods(acts) -> list[dict]:
             continue
         ranked = sorted(p["by"].values(), key=lambda kv: -kv[1])
         big = [(x, sec) for x, sec in ranked if sec >= PART_SHARE * active][:PARTS] or ranked[:1]
+        if weekly:
+            big = [(x, sec) for x, sec in ranked if sec >= min(300, active * .08)][:5] or ranked[:1]
         other = active - sum(sec for _, sec in big)
         blocks.append({"start": round(p["start"]), "end": round(p["end"]), "active_s": round(active),
                        "parts": [{"name": x.name, "app": x.app, "seconds": round(sec),
@@ -134,11 +136,62 @@ def timeline_blocks(acts):
     return sorted(out, key=lambda block: block["start"])
 
 
-def facts(store, d: str, *, timeline=False) -> dict:
+_BROWSERS = {"chrome": "Chrome", "google chrome": "Chrome", "msedge": "Edge",
+             "microsoft edge": "Edge", "edge": "Edge", "firefox": "Firefox",
+             "safari": "Safari", "brave": "Brave", "arc": "Arc", "opera": "Opera"}
+_SITE_NAMES = {"mail.google.com": "Gmail", "github.com": "GitHub", "claude.ai": "Claude",
+               "docs.google.com": "Google Docs", "drive.google.com": "Google Drive",
+               "chatgpt.com": "ChatGPT", "youtube.com": "YouTube", "grok.com": "Grok"}
+
+
+def _browser(app):
+    return _BROWSERS.get((app or "").lower().removesuffix(".exe").removesuffix(".app"))
+
+
+def _tab(title):
+    title = re.sub(r"\s+(?:and \d+ more pages?|和其他\s*\d+\s*个页面)\s*$", "", title, flags=re.I)
+    return _COUNTS.sub("", title).strip().casefold()
+
+
+def _week_sites(store, start, end):
+    # Only associate titles with an unambiguous site in the same browser.
+    # Never add browser history duration: background tabs would count twice.
+    sites = {}
+    for app, title, domain in store.conn.execute(
+            "SELECT browser,title,domain FROM web_visits WHERE ts >= ? AND ts < ?", (start, end)):
+        browser = _browser(app)
+        if not browser or not title or not domain or is_private(domain, title):
+            continue
+        domain = domain.lower().removeprefix("www.")
+        if not re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}", domain):
+            continue
+        key = browser, _tab(title)
+        if sites.setdefault(key, domain) != domain:
+            sites[key] = None
+    return sites
+
+
+def _week_label(browser, name, sites):
+    tab = _tab(name)
+    domain = sites.get((browser, tab))
+    if domain:
+        return _SITE_NAMES.get(domain, domain)
+    if re.search(r"(?:^|[-|–—]\s*)(?:gmail|google mail)(?:\s*[-|–—]|$)", tab):
+        return "Gmail"
+    if re.match(r"^(?:inbox|收件箱|收件匣)(?:$|\s*[-–—])", tab):
+        return "Gmail" if "@gmail.com" in tab else "Inbox"
+    for site in _SITE_NAMES.values():
+        if tab == site.casefold() or tab.endswith((" - " + site.casefold(), " · " + site.casefold(), " | " + site.casefold())):
+            return site
+    return browser
+
+
+def facts(store, d: str, *, timeline=False, weekly=False) -> dict:
     """Everything the page shows that needs no AI."""
     a, b = day_bounds(d)
     rows = store.conn.execute("SELECT id, ts, app, window_title FROM captures"
                               " WHERE ts >= ? AND ts < ? ORDER BY ts", (a, b)).fetchall()
+    tabs = _week_sites(store, a, b) if weekly else {}
     acts: dict[tuple, Activity] = {}
     active = hidden = 0.0
     hidden_n: set = set()
@@ -153,10 +206,12 @@ def facts(store, d: str, *, timeline=False) -> dict:
             hidden_n.add(((app or "").lower(), (title or "").lower()))
             continue
         name = activity_name(app, title)
+        if weekly and (browser := _browser(app)):
+            name = _week_label(browser, name, tabs)
         key = ((app or "").lower(), name.lower())
         acts.setdefault(key, Activity(name, app or "")).add(cid, ts, owned)
     ranked = sorted(acts.values(), key=lambda x: -x.seconds)
-    top, rest = ranked[:TOP], ranked[TOP:]
+    top, rest = (ranked, []) if weekly else (ranked[:TOP], ranked[TOP:])
     files = store.conn.execute(
         "SELECT COUNT(DISTINCT path) FROM file_events WHERE ts >= ? AND ts < ?"
         " AND kind IN ('created', 'modified', 'moved', 'downloaded')", (a, b)).fetchone()[0]
@@ -171,7 +226,7 @@ def facts(store, d: str, *, timeline=False) -> dict:
                         "cover": x.ids[len(x.ids) // 2] if x.ids else None, "ids": x.ids[:12]}
                        for x in top],
         "other_s": round(sum(x.seconds for x in rest) + hidden), "other_n": len(rest) + len(hidden_n),
-        "periods": timeline_blocks(ranked) if timeline else periods(ranked),
+        "periods": timeline_blocks(ranked) if timeline else periods(ranked, weekly=weekly),
     }
 
 
@@ -1020,15 +1075,17 @@ def saved(store, d: str) -> dict | None:
 
 # ---- the week (design C): time per day + a weekly report draft ------------------------------
 
-def week_facts(store, d: str) -> dict:
+def week_facts(store, d: str, *, for_report=False) -> dict:
     """Monday-Sunday of the week holding day d: each day's top activities, and the
     week's biggest activities overall (they get the colours on the page)."""
     day = datetime.strptime(d, "%Y-%m-%d")
     monday = day - timedelta(days=day.weekday())
-    days, total, acts = [], {}, {}
+    days, total, acts, browsers = [], {}, {}, {}
     for k in range(7):
         ds = (monday + timedelta(days=k)).strftime("%Y-%m-%d")
-        f = facts(store, ds)
+        # Site grouping is local to the chart. Never expand the AI report payload
+        # with domains inferred from browser history.
+        f = facts(store, ds, weekly=not for_report)
         days.append({"day": ds, "active_s": f["active_s"], "screens": f["screens"],
                      "n": len(f["activities"]) + f["other_n"],
                      "activities": [{"name": a["name"], "seconds": a["seconds"],
@@ -1036,6 +1093,9 @@ def week_facts(store, d: str) -> dict:
                      "summary": (saved(store, ds) or {}).get("summary", ""),
                      "periods": f["periods"]})
         for a in f["activities"]:
+            browser = _browser(a["app"])
+            if browser:
+                browsers[browser] = browsers.get(browser, 0) + a["seconds"]
             total[a["name"]] = total.get(a["name"], 0) + a["seconds"]
             k = ((a["app"] or "").lower(), a["name"].lower())
             w = acts.setdefault(k, {"name": a["name"], "app": a["app"], "seconds": 0, "days": 0,
@@ -1045,13 +1105,13 @@ def week_facts(store, d: str) -> dict:
             w["spans"] += a["spans"]
             if a["seconds"] > w["best"]:          # its picture: from the day it ran longest
                 w["best"], w["cover"] = a["seconds"], a["cover"]
-    top = [n for n, _ in sorted(total.items(), key=lambda x: -x[1])[:6]]
+    top = [n for n, _ in sorted(total.items(), key=lambda x: -x[1])[:6 if for_report else 10]]
     # 12-11: the week's ranking for Today's "By activity" (Week, the default; or Day)
     ranked = sorted(acts.values(), key=lambda x: -x["seconds"])
     for w in ranked:
         del w["best"]
     return {"monday": monday.strftime("%Y-%m-%d"), "days": days, "top": top,
-            "top_s": {n: round(total[n]) for n in top},
+            "top_s": {n: round(total[n]) for n in top}, "browsers": browsers,
             "acts": ranked[:TOP], "acts_more": len(ranked[TOP:]),
             "acts_more_s": round(sum(x["seconds"] for x in ranked[TOP:])),
             "active_s": sum(x["active_s"] for x in days)}
@@ -1104,7 +1164,7 @@ def write_week(store, provider, d: str, lang: str = "Simplified Chinese") -> dic
     import contextlib
     lock = getattr(store, "lock", None) or contextlib.nullcontext()
     with lock:
-        w = week_facts(store, d)
+        w = week_facts(store, d, for_report=True)
         body = {"week_of": w["monday"], "top_activities_minutes":
                 {n: round(s / 60) for n, s in w["top_s"].items()},
                 "days": [{"day": x["day"], "summary": x["summary"],

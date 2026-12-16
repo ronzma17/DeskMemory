@@ -425,7 +425,9 @@ def _sign(payload: str) -> str:
 
 
 def mint(user: str, days: int = TOKEN_DAYS) -> str:
-    payload = f"{_b64(user.encode())}.{int(time.time()) + days * 86400}"
+    now = time.time()
+    # Distinguish sign-ins even when both machines log in during the same second.
+    payload = f"{_b64(user.encode())}~{int(now*1e6)}~{os.urandom(12).hex()}.{int(now) + days * 86400}"
     return f"{payload}.{_sign(payload)}"
 
 
@@ -438,6 +440,7 @@ def check_token(token: str) -> str:
             raise ValueError("bad signature")
         if int(exp) < time.time():
             raise ValueError("expired")
+        user_b64 = user_b64.partition("~")[0]
         return base64.urlsafe_b64decode(user_b64 + "=" * (-len(user_b64) % 4)).decode()
     except (ValueError, UnicodeDecodeError):
         raise HTTPException(401, "sign in again (missing, wrong or expired token)") from None
@@ -621,6 +624,19 @@ class Usage:
             self.db.commit()
             return self.used(user, period)
 
+    def device_update(self, user, change):
+        key = _device_key(user)
+        with self.lock, self.db:
+            self.db.execute("INSERT OR IGNORE INTO accounts VALUES (?, '{}')", (key,))
+            state = self.get_account(key)
+            acct = self.get_account(user) or {}
+            result, memory = change(state, acct)
+            self.db.execute("UPDATE accounts SET data=? WHERE user=?", (json.dumps(state), key))
+            if memory:
+                acct["memory"] = memory
+                self.db.execute("UPDATE accounts SET data=? WHERE user=?", (json.dumps(acct), user))
+            return result
+
     def lease(self, user, ticket, reservation=None):
         key = _hashed("inflight", user)
         with self.lock, self.db:
@@ -694,6 +710,7 @@ class Usage:
     def count_accounts(self) -> int:
         return self.db.execute("SELECT COUNT(*) FROM accounts WHERE user NOT LIKE 'code:%'"
                                " AND user NOT LIKE 'gone:%' AND user NOT LIKE 'stripe:%'"
+                               " AND user NOT LIKE 'device-session:%'"
                                " AND user NOT LIKE 'inflight:%' AND user NOT LIKE 'delete-refund:%'"
                                " AND user NOT LIKE 'welcome-pc:%' AND user NOT LIKE 'welcome-email:%'").fetchone()[0]
 
@@ -869,6 +886,22 @@ class FirestoreUsage:
         if period == "lesson-left":
             return sum(_live_rewards((snap.to_dict() or {}).get("lots", {})).values())
         return (snap.to_dict() or {}).get("n", 0) if snap.exists else 0
+
+    def device_update(self, user, change):
+        from google.cloud import firestore
+        accounts = self.db.collection("accounts")
+        ref, owner = accounts.document(_device_key(user)), accounts.document(user)
+
+        @firestore.transactional
+        def update(tx):
+            state = ref.get(transaction=tx).to_dict() or {}
+            legacy = owner.get(transaction=tx).to_dict() or {} if not state else {}
+            result, memory = change(state, legacy)
+            tx.set(ref, state)
+            if memory:
+                tx.set(owner, {"memory": memory}, merge=True)
+            return result
+        return update(self.db.transaction())
 
     def lease(self, user, ticket, reservation=None):
         from google.cloud import firestore
@@ -1133,7 +1166,8 @@ def user_of(authorization: str | None) -> str:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "sign in first")
     user = check_token(authorization[7:])
-    issued = int(authorization.rsplit(".", 2)[1]) - TOKEN_DAYS * 86400
+    issued, fingerprint = _session(authorization)
+    _check_switch(get_usage().get_account(_device_key(user)) or {}, issued, fingerprint)
     if not get_auth().session_ok(user, issued):       # signed in before the password changed
         raise HTTPException(401, "sign in again (your password was changed)")
     gone = get_usage().get_account(gone_key(user))
@@ -1465,68 +1499,103 @@ def list_devices(authorization: str | None = Header(None)):
 ACTIVE_TTL = 10 * 60
 
 
-def _active(user: str) -> dict | None:
-    a = (get_usage().get_account(user) or {}).get("active")
-    return a if a and time.time() - float(a.get("seen") or 0) < ACTIVE_TTL else None
+def _device_key(user):
+    return _hashed("device-session", user)
 
 
-def _set_active(user: str, value: dict | None) -> None:
-    u = get_usage()
-    acct = u.get_account(user) or {"created": time.time()}
-    if value is None:
-        acct.pop("active", None)
-    else:
-        acct["active"] = value
-    u.set_account(user, acct)
+def _session(authorization):
+    token = authorization[7:]
+    identity, exp, _ = token.split(".")
+    parts = identity.split("~")
+    issued = int(parts[1]) / 1e6 if len(parts) == 3 else int(exp) - TOKEN_DAYS * 86400
+    return issued, hashlib.sha256(token.encode()).hexdigest()
+
+
+def _check_switch(state, issued, fingerprint):
+    if issued <= state.get("revoked_through", 0) and state.get("owner") != fingerprint:
+        raise HTTPException(401, "device_switched")
+
+
+def _device_action(authorization, body, action):
+    user = user_of(authorization)
+    issued, fingerprint = _session(authorization)
+    dev = str(body.get("device", ""))[:32]
+    if not dev.isalnum():
+        raise HTTPException(400, "bad device id")
+
+    def update(state, legacy):
+        # Recheck under the same lock/transaction as the write. An old beat
+        # arriving after a takeover must never overwrite the new owner.
+        _check_switch(state, issued, fingerprint)
+        now = time.time()
+        if not state:
+            state["active"] = legacy.get("active")
+        active = state.get("active") or {}
+        cur = active if now - float(active.get("seen") or 0) < ACTIVE_TTL else {}
+        same = cur.get("device") == dev and cur.get("session", fingerprint) == fingerprint
+        publishing = state.get("publish") or {}
+        busy = publishing.get("until", 0) > now
+        if action == "finish":
+            if publishing.get("owner") == fingerprint and publishing.get("id") == body.get("id"):
+                state.pop("publish", None)
+            return {"ok": True}, None
+        if action == "publish":
+            if not same or cur.get("session") != fingerprint or busy:
+                raise HTTPException(409, "other_pc")
+            ticket = os.urandom(16).hex()
+            state["publish"] = {"id": ticket, "owner": fingerprint, "until": now + 360}
+            cur["seen"] = now
+            return {"id": ticket}, None
+        if busy and action == "claim" and (not same or publishing["owner"] != fingerprint):
+            if body.get("force") or not cur:
+                raise HTTPException(409, "finishing_backup")
+        if action == "release":
+            if same and cur.get("session", fingerprint) == fingerprint:
+                state["active"] = None
+            return {"ok": True}, None
+        if action == "beat":
+            if not same:
+                return {"active": False, "by": {"name": cur.get("name", ""), "since": cur.get("since")} if cur else None}, None
+            cur["seen"] = now
+            memory = {"by": cur.get("name", ""), "at": now} if body.get("uploaded") else None
+            return {"active": True}, memory
+        force = body.get("force") is True
+        if cur and not same and not force:
+            return JSONResponse({"error": "in_use", "active": {k: cur.get(k) for k in
+                                 ("name", "since", "seen")}}, status_code=409), None
+        if force or (active and (active.get("device") != dev or active.get("session", fingerprint) != fingerprint)):
+            state.update(revoked_through=now, owner=fingerprint)
+        state["active"] = {"device": dev, "session": fingerprint, "name": str(body.get("name", ""))[:60],
+                           "since": cur["since"] if same else now, "seen": now}
+        return {"ok": True, "user": user, "took_over": cur.get("name") if not same else None}, None
+
+    return get_usage().device_update(user, update)
 
 
 @app.post("/v1/device/claim")
 async def device_claim(request: Request, authorization: str | None = Header(None)):
-    """Use the account on this computer. Another computer in use: 409 with its name, unless
-    {"force": true} (the user chose "use it here"); then that one pauses at its next beat."""
-    user = user_of(authorization)
-    b = await _body(request)
-    dev = str(b.get("device", ""))[:32]
-    if not dev.isalnum():
-        raise HTTPException(400, "bad device id")
-    cur = _active(user)
-    if cur and cur.get("device") != dev and not b.get("force"):
-        return JSONResponse({"error": "in_use", "active": {"name": cur.get("name", ""), "since": cur.get("since"),
-                                                           "seen": cur.get("seen")}}, status_code=409)
-    now = time.time()
-    since = cur["since"] if cur and cur.get("device") == dev else now
-    _set_active(user, {"device": dev, "name": str(b.get("name", ""))[:60], "since": since, "seen": now})
-    return {"ok": True, "took_over": (cur or {}).get("name") if cur and cur.get("device") != dev else None}
+    return _device_action(authorization, await _body(request), "claim")
 
 
 @app.post("/v1/device/beat")
 async def device_beat(request: Request, authorization: str | None = Header(None)):
-    """Every few minutes: am I still the computer using this account?"""
-    user = user_of(authorization)
-    b = await _body(request)
-    dev = str(b.get("device", ""))[:32]
-    cur = _active(user)
-    if cur and cur.get("device") == dev:
-        cur["seen"] = time.time()
-        _set_active(user, cur)
-        if b.get("uploaded"):                               # the account memory was just uploaded from here
-            u = get_usage()
-            acct = u.get_account(user) or {}
-            acct["memory"] = {"by": cur.get("name", ""), "at": time.time()}
-            u.set_account(user, acct)
-        return {"active": True}
-    return {"active": False, "by": {"name": cur.get("name", ""), "since": cur.get("since")} if cur else None}
+    return _device_action(authorization, await _body(request), "beat")
+
+
+@app.post("/v1/device/publish")
+async def begin_publish(request: Request, authorization: str | None = Header(None)):
+    """Fence the final Drive chunk against simultaneous ownership changes."""
+    return _device_action(authorization, await _body(request), "publish")
+
+
+@app.post("/v1/device/finish")
+async def finish_publish(request: Request, authorization: str | None = Header(None)):
+    return _device_action(authorization, await _body(request), "finish")
 
 
 @app.post("/v1/device/release")
 async def device_release(request: Request, authorization: str | None = Header(None)):
-    """Signing out (or quitting): free the account for another computer right away."""
-    user = user_of(authorization)
-    dev = str((await _body(request)).get("device", ""))[:32]
-    cur = (get_usage().get_account(user) or {}).get("active")
-    if cur and cur.get("device") == dev:
-        _set_active(user, None)
-    return {"ok": True}
+    return _device_action(authorization, await _body(request), "release")
 
 
 @app.post("/v1/devices/rename")
@@ -2537,6 +2606,7 @@ async def delete_account(request: Request, authorization: str | None = Header(No
     for dev in list((acct.get("devices") or {})):           # 12-09: every computer's key
         get_vault().delete(_key_name(user, dev))
     u.delete_user(user)
+    u.delete_account(_device_key(user))
     if acct.get("stripe_customer"):
         u.delete_account("stripe:" + acct["stripe_customer"])
     if refunded:
@@ -2616,7 +2686,7 @@ async def lesson(request: Request, authorization: str | None = Header(None)):
     user = user_of(authorization)
     body = await _body(request)
     tool, pc = body.get("tool"), body.get("pc")
-    if tool not in ("snip", "clip") or not isinstance(pc, str) or not re.fullmatch("[0-9a-fA-F]{64}", pc):
+    if tool not in ("snip", "clip", "luck") or not isinstance(pc, str) or not re.fullmatch("[0-9a-fA-F]{64}", pc):
         raise HTTPException(400, "invalid lesson or device")
     acct = account(user)
     if get_usage().get_account(gone_key(user)):
@@ -2632,7 +2702,7 @@ async def lesson(request: Request, authorization: str | None = Header(None)):
     receipts = [_hashed(prefix + k, value) for k, value in
                 (("user", user.lower()), ("mail", mailbox), ("pc", pc.lower()))]
     return get_usage().award_lesson(user, receipts, _hashed(prefix + "ip", client_ip(request)),
-                                    period_key("day"), secrets.choice((50, 60, 70, 80, 90, 100)))
+                                    period_key("day"), 100 if tool == "luck" else secrets.choice((50, 60, 70, 80, 90, 100)))
 
 
 @app.post("/v1/welcome/claim")

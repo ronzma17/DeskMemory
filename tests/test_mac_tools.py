@@ -85,7 +85,8 @@ def test_clipboard_classification(cocoa):
 @pytest.mark.parametrize(
     "condition", ["denied", "lost_focus", "locked", "changed", "ok"]
 )
-def test_paste_requires_current_target_and_permission(cocoa, monkeypatch, condition):
+@pytest.mark.parametrize("direct", [False, True])
+def test_paste_requires_current_target_and_permission(cocoa, monkeypatch, condition, direct):
     app = (123, "test", "TextEdit")
     other = (456, "other", "Other")
     seq = iter([app, app, other if condition == "lost_focus" else app, app])
@@ -113,7 +114,12 @@ def test_paste_requires_current_target_and_permission(cocoa, monkeypatch, condit
         key="",
         api=NS(lock=NS(valid=lambda _: condition != "locked")),
     )
-    result = clips.paste(panel, 1, direct=True)
+    if not direct:
+        panel.opened = lambda: True
+        panel.target = app
+        panel.window = NS(proc=NS(pid=999))
+        seq = iter([app, app, other if condition == "lost_focus" else app, app])
+    result = clips.paste(panel, 1, direct=direct)
     assert result["ok"] == (condition != "locked")
     assert events == (
         [(123, (9, True)), (123, (9, False))] if condition == "ok" else []
@@ -317,3 +323,35 @@ def test_screenshot_service_handles_busy_and_delivers_error_once(monkeypatch):
     assert not service.busy
     assert service.take_notice() == "failed"
     assert service.take_notice() == ""
+
+
+def test_mac_editor_shared_window_selection_without_tk(cocoa, monkeypatch, tmp_path):
+    import importlib.util
+    from pathlib import Path
+    ak = sys.modules["AppKit"]
+    ak.NSWindow = ak.NSView = object
+    sys.modules["objc"].IBAction = sys.modules["objc"].python_method = lambda f: f
+    sys.modules["Foundation"].NSData = sys.modules["Foundation"].NSString = object
+    spec = importlib.util.spec_from_file_location("deskmemory._overlay_test",
+                                                  Path(mac_snip.__file__).with_name("mac_overlay.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    editor = module.Editor.__new__(module.Editor)
+    area = (100, 100, 800, 650)
+    frame = (Image.new("RGB", (1800, 1400)), (0, 0), (900, 700), [(area, "Editor")])
+    editor._prepare(NS(data_dir=tmp_path), "zh-Hans", None, frame)
+    editor.c = module.Canvas()
+    editor.f_done = editor.f_ui = NS(measure=lambda text: len(text)*10)
+    monkeypatch.setattr(module, "icon", lambda *a: object())
+    monkeypatch.setattr(editor.c, "configure", lambda **kw: None)
+    e = NS(x=300, y=300)
+    editor.on_move(e)
+    editor.on_press(e)
+    editor.on_release(e)
+    assert editor.mode == "edit" and editor.sel == area
+    assert any(kind == "icon" for kind, _, _ in editor.c.items)
+    done = []
+    monkeypatch.setattr(editor, "finish", lambda **kw: done.append(kw))
+    editor.on_press(e)
+    editor.on_release(e)
+    assert done == [{"title": "Editor"}]

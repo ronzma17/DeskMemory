@@ -445,7 +445,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                 print("[cloud] signed in as another account than this memory's: no upload")
                                 return
                             beat = relay_post(cfg.data_dir, "/v1/device/beat", {"device": dev})
-                            if beat.get("active") is False:
+                            if beat.get("active") is not True:
                                 cloud.hold(st)
                                 st.close()
                                 print("[cloud] the account is in use on another computer: no upload")

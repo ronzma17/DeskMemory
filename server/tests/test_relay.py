@@ -147,6 +147,16 @@ def test_firestore_usage_counts_and_limits(relay, monkeypatch):
     monkeypatch.setitem(sys.modules, "google.cloud", types.ModuleType("google.cloud"))
     sys.modules["google.cloud"].firestore = fake
     u = r.FirestoreUsage(Client())
+    with monkeypatch.context() as patch:
+        patch.setattr(r, "usage", u)
+        old, new = auth(r)["Authorization"], auth(r)["Authorization"]
+        assert r._device_action(old, {"device": "pc"}, "claim")["ok"]
+        patch.setattr(r, "usage", r.FirestoreUsage(Client()))
+        assert r._device_action(new, {"device": "mac", "force": True}, "claim")["ok"]
+        patch.setattr(r, "usage", u)
+        with pytest.raises(r.HTTPException) as denied:
+            r.user_of(old)
+        assert denied.value.status_code == 401
     u.lease("test", "one", ("m", 10, 9))
     with pytest.raises(r.HTTPException):
         r.FirestoreUsage(Client()).lease("test", "two", ("m", 10, 9))
@@ -1803,3 +1813,36 @@ def test_stop_renewal_requires_comment_only_for_other(relay, monkeypatch):
     sub["customer"] = "different"
     assert stop().status_code == 409
     assert len(calls) == 2
+
+
+def test_switch_revokes_previous_session_and_waits_for_drive(relay):
+    r, c, _ = relay
+    win, mac, third = [auth(r) for _ in range(3)]
+    def send(h, action="claim", **extra):
+        return c.post("/v1/device/" + action, headers=h,
+                      json={"device": "win" if h == win else "mac" if h == mac else "other", **extra})
+    assert send(win).status_code == 200
+    assert send(mac).status_code == 409
+    assert send(mac, device="win").status_code == 409  # a restored copy can share a device id
+    lease = send(win, "publish").json()["id"]
+    assert send(mac, force=True).status_code == 409
+    assert send(win, "finish", id=lease).status_code == 200
+    assert send(mac, force=True).status_code == 200
+    for action in ("beat", "release", "claim", "publish"):
+        assert send(win, action, force=True).status_code == 401
+    assert c.get("/v1/me", headers=win).status_code == 401
+    assert c.post("/v1/step", headers=win, json={}).status_code == 401
+    assert send(third).status_code == 401
+    assert send(auth(r)).status_code == 409
+    assert send(mac, "beat").json()["active"]
+
+
+def test_first_luck_reward_is_fixed_and_only_once(relay):
+    r, c, _ = relay
+    user = "winner@example.com"
+    def win(pc):
+        return c.post("/v1/lesson", headers=auth(r,user),
+                      json={"tool":"luck","pc":pc*64,"points":5000}).json()
+    assert win("a")["points"] == 100
+    assert not win("a")["claimed"] and not win("b")["claimed"]
+    assert r.get_usage().used(user, "lesson-left") == 100

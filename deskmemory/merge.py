@@ -57,6 +57,13 @@ def merge(src, src_dir: Path, dst, dst_dir: Path, progress=None) -> dict:
             hit = have.get((round(ts, 3), dh))
             if hit:
                 ids[cid] = hit
+                if rel and (src_dir / rel).is_file():
+                    existing = dst.conn.execute("SELECT image_path FROM captures WHERE id=?", (hit,)).fetchone()[0]
+                    if not existing or not (dst_dir / existing).is_file():
+                        restored = _copy_picture(src_dir, src.key, rel, dst_dir, dst.key)
+                        if restored:
+                            dst.conn.execute("UPDATE captures SET image_path=? WHERE id=?", (restored, hit))
+                            moved.append((rel, restored))
                 continue
             new_rel = _copy_picture(src_dir, src.key, rel, dst_dir, dst.key)
             if new_rel:
@@ -101,6 +108,18 @@ def merge(src, src_dir: Path, dst, dst_dir: Path, progress=None) -> dict:
     have_chats = {i for (i,) in dst.conn.execute("SELECT id FROM chats")}
     with dst.conn:
         for row in src.conn.execute("SELECT id, title, created, updated, turns FROM chats"):
+            if row[0] in have_chats:
+                import hashlib
+                remote = json.loads(dst.conn.execute("SELECT turns FROM chats WHERE id=?", (row[0],)).fetchone()[0])
+                local = json.loads(row[4])
+                if local == remote[:len(local)]:
+                    continue
+                if remote == local[:len(remote)]:
+                    dst.conn.execute("UPDATE chats SET updated=?, turns=? WHERE id=?", (row[3], row[4], row[0]))
+                    continue
+                # Independently extended histories. Stable id makes retries idempotent.
+                fork = hashlib.sha256(json.dumps([row[0], local], sort_keys=True).encode()).hexdigest()[:32]
+                row = (fork, *row[1:])
             if row[0] not in have_chats:
                 dst.conn.execute("INSERT INTO chats (id, title, created, updated, turns) VALUES (?, ?, ?, ?, ?)", row)
                 counts["chats"] += 1

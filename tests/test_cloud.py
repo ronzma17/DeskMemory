@@ -136,7 +136,10 @@ def test_drive_resumable_upload_in_pieces(tmp_path, monkeypatch):
     f = tmp_path / "b.smbak"
     f.write_bytes(bytes(range(256)) * 3000)                # ~750 KB -> 3 pieces
     seen = []
-    assert drive.upload("T", f, "screenmemory-backup-x.smbak", progress=lambda n, of: seen.append((n, of)))["id"] == "F1"
+    commits = []
+    assert drive.upload("T", f, "screenmemory-backup-x.smbak", progress=lambda n, of: seen.append((n, of)),
+                        before_commit=lambda: commits.append(len(got)))["id"] == "F1"
+    assert commits == [512 * 1024]
     assert bytes(got) == f.read_bytes()
     size = f.stat().st_size
     assert seen == [(0, size), (256 * 1024, size), (512 * 1024, size), (size, size)]   # a step per piece

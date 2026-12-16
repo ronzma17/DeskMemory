@@ -407,6 +407,7 @@ def test_second_computer_merges_into_the_account_memory(data, monkeypatch, tmp_p
     from deskmemory.store import Store
     from deskmemory.privacy import load_settings, save_settings
     files, vault = {}, {}
+    monkeypatch.setattr(cloud, "relay_call", lambda *a, **kw: {"ok": True, "user": "me@x.com", "id": "ticket"})
     monkeypatch.setattr(cloud, "drive_token", lambda d, s: "DT")
     monkeypatch.setattr(drive, "free_bytes", lambda token: 15_000_000_000)
     monkeypatch.setattr(drive, "upload", lambda t, p, name, props=None, **kw: files.update({name: (P(p).read_bytes(), props or {})}) or {"id": name})
@@ -897,3 +898,86 @@ def test_incoming_skips_self_and_rejects_partial_or_corrupt_downloads(data, monk
         assert api.store.get_meta(cloud.ACCT_SYNCED) == base
     assert len(calls) == 2
     api.store.close()
+
+
+def test_offline_then_revoked_keeps_local_memory(data, monkeypatch):
+    from deskmemory import ask, cloud
+    from deskmemory.privacy import load_settings, save_settings
+    home, _ = data
+    api = api_of(home)
+    s = load_settings(home)
+    s.cloud_mode, s.ai_provider = "convenient", "relay"
+    save_settings(home, s)
+    ask.save_relay_token(home, "old")
+    (home / cloud.REFRESH_FILE).write_bytes(b"drive")
+    reply = {"status": 503}
+    monkeypatch.setattr(api, "_relay_post", lambda *a: reply)
+    assert api.account_beat(background=True)["active"] is None
+    assert ask.load_ai_key(home, ask.RELAY_TOKEN_FILE) == "old"
+    reply.update(status=401, error="device_switched")
+    assert api.account_beat(background=True)["switched"]
+    assert not (home / cloud.REFRESH_FILE).exists()
+    assert not (home / ask.RELAY_TOKEN_FILE).exists()
+    assert load_settings(home).cloud_mode == "off"
+    assert api.store.search("CMAU1234567")
+
+
+def test_drive_changed_during_upload_blocks_commit(data, monkeypatch):
+    import pytest
+    from deskmemory import ask, cloud
+    from deskmemory.privacy import load_settings
+    home, _ = data
+    store = api_of(home).store
+    store.set_meta(cloud.ACCT_SYNCED, "base")
+    monkeypatch.setattr(ask, "load_ai_key", lambda *a: "auth")
+    monkeypatch.setattr(cloud, "get_key", lambda *a: store.key)
+    latest = {"name": "base"}
+    monkeypatch.setattr(cloud, "account_backups", lambda t: [latest])
+    calls = []
+    def relay(*a, path):
+        calls.append(path)
+        return {"ok": True, "id": "ticket"}
+    monkeypatch.setattr(cloud, "relay_call", relay)
+    writer = cloud._Writer(store, home, load_settings(home), "drive")
+    latest["name"] = "Mac"
+    with pytest.raises(cloud.NewerMemory):
+        writer.begin()
+    writer.finish()
+    assert calls[-1] == "/v1/device/finish"
+    assert store.get_meta(cloud.ACCT_SYNCED) == "base"
+    assert store.get_meta("acct_behind") == "1"
+
+
+def test_stop_backup_does_not_remove_shared_packs_or_keys(data, monkeypatch):
+    import pytest
+    from deskmemory import cloud, drive, packs
+    from deskmemory.privacy import load_settings, save_settings
+    home, _ = data
+    api = api_of(home)
+    settings = load_settings(home)
+    settings.cloud_mode = "convenient"
+    save_settings(home, settings)
+    def forbidden(*args, **kwargs):
+        pytest.fail("Disabling one computer must not delete shared data")
+    monkeypatch.setattr(cloud, "delete_key", forbidden)
+    monkeypatch.setattr(drive, "delete", forbidden)
+    monkeypatch.setattr(packs, "delete_all", forbidden)
+    monkeypatch.setattr(cloud, "drive_token", forbidden)
+    assert api.cloud_off()["removed"] == 0
+    assert load_settings(home).cloud_mode == "off"
+    assert api.store.search("CMAU1234567")
+
+
+def test_luck_first_win_waits_for_confirmation(data, monkeypatch):
+    home, _ = data
+    api = api_of(home)
+    assert not api.lesson("luck")["claimed"]
+    win = {"name":"luck", "value": datetime.now().strftime("%Y-%m-%d")}
+    assert api.set_flag(win)["pending"]
+    monkeypatch.setattr(api, "pc_id", lambda: "a"*64)
+    results = iter([{"why":"later"}, {"claimed":True, "points":100}])
+    monkeypatch.setattr(api, "_relay_post", lambda *a: next(results))
+    assert api.lesson("luck")["why"] == "later" and api.flag("luck")["pending"]
+    assert api.lesson("luck")["points"] == 100
+    assert not api.set_flag(win)["pending"]
+    assert not api.lesson("luck")["claimed"]

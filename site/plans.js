@@ -1,7 +1,5 @@
 // Shared public pricing and desktop subscription UI. Only trusted, static translations contain markup.
 const DeskPlans = (() => {
-  // 12-15: pictures next to this file, also from site/zh/ (where "img/..." would be zh/img/...)
-  const HERE = (document.currentScript && document.currentScript.src || '').replace(/[^/]*$/, '');
   const en = {
     title: "Your PC <mark>remembers</mark>. AI sorts it out.",
     sub: "Find what you saw for free. Upgrade to ask questions, summarize your week and compare documents.",
@@ -21,8 +19,6 @@ const DeskPlans = (() => {
     annualNote: "{0} a year, renews yearly until you cancel.",
     annualShort: "Renews yearly until you cancel. Cancel anytime.",
     gift: "Welcome gift",
-    was: "Regular price",
-    tk: ["Welcome gift", "1,000 free Credits", "Sign in · valid for 30 days", "+ 30 days of AI summaries & to\u2011dos", "No card"],
     trial: "Sign in to get <strong>1,000 free Credits valid for 30 days</strong> and 30 days of AI summaries and to-do updates. No card needed.",
     labels: ["Explore Free", "Explore Pro", "Explore Max"],
     compare: "Compare all features and prices",
@@ -31,9 +27,8 @@ const DeskPlans = (() => {
       [
         "<b>Unlimited</b> recording and search",
         "<b>Local keyword search in milliseconds.</b> Find screens, pages and files you saw.",
-        "<b>Timeline and to-dos.</b> See your day at a glance and get reminders.",
-        "<b>One-key screenshots</b>",
-        "<b>Clipboard stores multiple different texts</b>, quick to paste",
+        "<b>Daily timeline.</b> See what you did, when and for how long.",
+        "<b>Personal to-dos.</b> Save tasks, set reminders and tick them off.",
         "Keep your records encrypted on your PC and back them up to your own Google Drive."
       ],
       [
@@ -41,7 +36,7 @@ const DeskPlans = (() => {
         "<b>9,000 Credits a month</b> for more questions and follow-ups.",
         "<b>Only remember the gist?</b> Ask AI to find the answer and check the screenshots and files it cites.",
         "<b>Daily AI updates included.</b> Summaries, weekly reports and to-do checks use no Credits.",
-        "Unlock more Claude and Gemini models, <b>smartly matched</b> to each question by AI."
+        "Unlock more Claude and Gemini models. <b>Auto</b> picks one for each question."
       ],
       [
         "Everything in <b>Pro</b>",
@@ -90,8 +85,6 @@ const DeskPlans = (() => {
     annualNote: "每年 {0}，自动续费，可随时取消",
     annualShort: "每年自动续费，可随时取消",
     gift: "新人礼遇",
-    was: "原价",
-    tk: ["新人礼遇", "免费送 1,000 点", "登录即领 · 30 天有效", "+ 30 天 AI 整理体验", "无需绑卡"],
     trial: "新用户登录即送 <strong>1,000 点，30 天有效</strong>，另享 30 天 AI 整理体验，无需绑卡。",
     labels: ["看看免费版能做什么", "查看 Pro 权益", "查看 Max 权益"],
     compare: "查看完整套餐对比",
@@ -100,9 +93,8 @@ const DeskPlans = (() => {
       [
         "<b>不限次数</b>录制和搜索",
         "<b>本地关键词搜索，毫秒级响应</b>，找回当时的屏幕画面、网页和文件",
-        "<b>时间线和待办</b>，几点做了什么、花了多久一目了然；随手记任务，按时提醒",
-        "<b>一键截图</b>",
-        "<b>剪切板储存多个不同文案</b>，可快速粘贴",
+        "<b>每日活动时间线</b>，几点做了什么、花了多久，一目了然",
+        "<b>个人待办清单</b>，随手记下任务，设置提醒，完成后一键勾选",
         "记忆在本机加密保存，支持备份到自己的 Google Drive"
       ],
       [
@@ -159,8 +151,6 @@ const DeskPlans = (() => {
     annualNote: "每年 {0}，自動續費，可隨時取消",
     annualShort: "每年自動續費，可隨時取消",
     gift: "新人禮遇",
-    was: "原價",
-    tk: ["新人禮遇", "免費送 1,000 點", "登入即領 · 30 天有效", "+ 30 天 AI 整理體驗", "無需綁卡"],
     trial: "新用戶登入即送 <strong>1,000 點，30 天有效</strong>，另享 30 天 AI 整理體驗，無需綁卡。",
     labels: ["看看免費版能做什麼", "檢視 Pro 權益", "檢視 Max 權益"],
     compare: "檢視完整方案比較",
@@ -169,9 +159,8 @@ const DeskPlans = (() => {
       [
         "<b>不限次數</b>錄製和搜尋",
         "<b>本地關鍵字搜尋，毫秒級響應</b>，找回當時的螢幕畫面、網頁和檔案",
-        "<b>時間線和待辦</b>，幾點做了什麼、花了多久一目瞭然；隨手記任務，按時提醒",
-        "<b>一鍵截圖</b>",
-        "<b>剪貼簿儲存多個不同文案</b>，可快速貼上",
+        "<b>每日活動時間線</b>，幾點做了什麼、花了多久，一目瞭然",
+        "<b>個人待辦清單</b>，隨手記下任務，設定提醒，完成後一鍵勾選",
         "記憶在本機加密儲存，支援備份到自己的 Google Drive"
       ],
       [
@@ -211,23 +200,12 @@ const DeskPlans = (() => {
   };
   const crown = '<svg class="dp-crown" viewBox="0 0 15 10" shape-rendering="crispEdges"><path fill="#281830" d="M0 2h2v1h2v1h1V2h1V0h3v2h1v2h1V3h2V2h2v5h-1v3H1V7H0z"/><path fill="#ffcb31" d="M1 4h2v1h3V3h1V1h1v2h1v2h3V4h2v2h-1v3H2V6H1z"/><path fill="#fd6383" d="M7 5h1v2H7z"/></svg>';
 
-  // 12-15 website: the welcome gift as a coupon taped onto the Free card (the app keeps its own line)
-  const giftBox = '<svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true"><path fill="#261c37" d="M2 5h12v4h-1v6H3V9H2z"/><path fill="#ff96b8" d="M3 6h10v2H3zM4 9h8v5H4z"/><path fill="#ffd34d" d="M7 6h2v8H7z"/><path fill="#261c37" d="M4 1h3v1h1v3H5V4H4zM9 1h3v3h-1v1H8V2h1z"/><path fill="#ffd34d" d="M5 2h1v1h1v1H5zM10 2h1v2H9V3h1z"/><path fill="#fff" d="M4 9h2v1H4z" opacity=".6"/></svg>';
-  function ticket(copy) {
-    const [kicker, big, when, plus, card] = copy.tk;
-    return `<div class="dp-ticket" role="note" aria-label="${kicker}">
-      <div class="dp-tstub">${giftBox}<i></i><i></i></div>
-      <div class="dp-tbody"><span class="dp-tkick">${kicker}</span><strong>${big}</strong>
-        <span>${when}<br>${plus}</span></div><em class="dp-tstamp">${card}</em>
-    </div>`;
-  }
-
   const tiers = ["free", "pro", "max"];
   function mascot(tier, brain) {
-    const head = brain || '<img src="' + HERE + 'img/brain.png" alt="">';
+    const head = brain || '<img src="img/brain.png" alt="">';
     const shades = brain
       ? '<svg viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="#1e1530" d="M0 8h16v1h-2v2h-4V9H6v2H2V9H0z"/><path fill="#9087be" d="M3 9h1v1H3zM11 9h1v1h-1z"/></svg>'
-      : '<img src="' + HERE + 'img/sunglasses.png" alt="">';
+      : '<img src="img/sunglasses.png" alt="">';
     const accessory = tier === "max" ? shades + crown : tier === "pro" ? "<i>✦</i><i>✦</i>" : "";
     return `<div class="dp-mascot" aria-hidden="true">${head}${accessory}</div>`;
   }
@@ -236,7 +214,8 @@ const DeskPlans = (() => {
     const copy = lang === "en" ? en : ["zht", "zh-Hant"].includes(lang) ? zht : zhs;
     const intro = !year && (!app || app.intro);
     const names = [copy.free, "Pro", "Max"];
-    const prices = ["$0", year ? "$14.99" : intro ? "$8.99" : app?.pro || "$16.99", year ? "$89" : app?.max || "$100"];
+    const monthly = ["$0", app?.pro || "$16.99", app?.max || "$100"];
+    const prices = year ? ["$0", "$14.99", "$89"] : ["$0", intro ? "$8.99" : monthly[1], monthly[2]];
     const notes = [copy.freeNote, intro ? copy.intro : copy.monthlyNote, copy.monthlyNote];
     if (year) {
       // 12-13: in the app the cards don't show the yearly total
@@ -253,9 +232,9 @@ const DeskPlans = (() => {
       return `<article class="plan ${tier}${current ? " cur" : ""}">
         ${ribbon}<div class="dp-top"><h3 class="dp-name">${names[i]}</h3>${label}${mascot(tier, app?.brain)}</div>
         <p class="dp-tagline">${copy.taglines[i]}</p>
-        <div class="pprice"><strong>${prices[i]}</strong>${i === 1 && intro ? `<s class="dp-was" aria-label="${copy.was || "was"} ${app?.pro || "$16.99"}">${app?.pro || "$16.99"}</s>` : ""}${unit}</div>
+        <div class="pprice"><strong>${prices[i]}</strong>${unit}${year && i ? `<s class="dp-monthly" aria-label="${copy.monthly} ${monthly[i]}">${monthly[i]}</s>` : ""}</div>
         ${app ? "" : `<p class="dp-note">${notes[i]}</p>`}
-        ${!i && !app ? '<div class="dp-listwrap">' : ""}<ul class="dp-list">${copy.benefits[i].map(text => `<li>${text}</li>`).join("")}</ul>${!i && !app ? ticket(copy) + "</div>" : ""}
+        <ul class="dp-list">${copy.benefits[i].map(text => `<li>${text}</li>`).join("")}</ul>
         <div class="dp-footer">${current && app?.actions[tier] ? compare + `<div class="dp-extra">${app.actions[tier]}</div>` : app?.actions[tier] || compare}${app ? `<p class="dp-note dp-under">${notes[i]}</p>` : ""}</div>
       </article>`;
     });
@@ -268,7 +247,7 @@ const DeskPlans = (() => {
           ${i ? copy.annual + " <small>" + copy.save + "</small>" : copy.monthly}</button>`).join("")}
       </div>
       <div class="plans prices">${cards.join("")}</div>
-      ${app && app.showGift ? `<div class="dp-gift"><b>${copy.gift}</b><span>${copy.trial}</span></div>` : ""}
+      ${!app || app.showGift ? `<div class="dp-gift"><b>${copy.gift}</b><span>${copy.trial}</span></div>` : ""}
       <details><summary>${copy.compare}</summary>
         <div class="dp-scroll" tabindex="0" role="region" aria-label="${copy.compare}">
           <table><thead><tr>${[copy.feature, ...names].map(name => `<th scope="col">${name}</th>`).join("")}</tr></thead>

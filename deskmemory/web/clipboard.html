@@ -111,7 +111,7 @@ async function change(action,body={}){
    if(!allowed)action='copy';
  }
  const result=await call(action,body);
- if(action==='paste'){if(isMac && result.ok && !result.pasted)flash(tr("Copied · press ⌘V to paste","已复制 · 按 ⌘V 粘贴","已複製 · 按 ⌘V 貼上"));else if(!result.pasted)flash(l[result.ok?15:16]);}
+ if(action==='paste'){if(isMac && result.ok && result.access===false)flash(tr("Copied · Allow Accessibility for direct paste","已复制 · 开启辅助功能权限即可直接粘贴","已複製 · 開啟輔助使用權限即可直接貼上"));else if(isMac && result.ok && !result.pasted)flash(tr("Copied · press ⌘V to paste","已复制 · 按 ⌘V 粘贴","已複製 · 按 ⌘V 貼上"));else if(!result.pasted)flash(l[result.ok?15:16]);}
  else if(action==='copy')flash(l[result.ok?15:16]);
  else await refresh();
  }catch{flash(l[16])}

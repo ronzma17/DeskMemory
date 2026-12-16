@@ -168,7 +168,7 @@ def start_session(token: str, size: int, name: str, props: dict | None = None) -
 
 
 def upload(token: str, path: Path, name: str, props: dict | None = None, progress=None,
-           pace: bool = False, wait=None, session: str = "", on_session=None, check=None) -> dict:
+           pace: bool = False, wait=None, session: str = "", on_session=None, check=None, before_commit=None) -> dict:
     """Resumable upload of `path` into the app folder. Returns the new file's info.
     props: small labels kept with the file (12-09: which computer it is from).
     progress(sent_bytes, total_bytes): after each 8 MB piece Google has stored.
@@ -207,6 +207,8 @@ def upload(token: str, path: Path, name: str, props: dict | None = None, progres
                 wait()
             piece = f.read(PROBE if pace and rate is None else CHUNK)
             end = sent + len(piece) - 1
+            if before_commit and end + 1 >= size:
+                before_commit()
             headers = {"Content-Length": str(len(piece)),
                        "Content-Range": f"bytes {sent}-{end}/{size}" if piece else f"bytes */{size}"}
             t0 = time.monotonic()

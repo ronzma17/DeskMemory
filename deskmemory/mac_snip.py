@@ -1,4 +1,4 @@
-"""Run Aqua Tk on the main thread of its own process. No unencrypted capture files."""
+"""Run the DeskMemory editor on the main thread of its own process. No unencrypted capture files."""
 
 from __future__ import annotations
 
@@ -38,6 +38,15 @@ def acquire():
     screens = mac_native.screen_map()
     windows = mac_native._window_list()
     display = mac_native.choose_screen(screens, -1, windows)
+    try:
+        import Quartz
+        mouse = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
+        for sid, (x, y, width, height) in screens.items():
+            if x <= mouse.x < x+width and y <= mouse.y < y+height:
+                display = sid
+                break
+    except (ImportError, AttributeError, TypeError):
+        pass
     left, top, w, h = screens[display]
     image = mac_native._capture(True, display)
     if screens != mac_native.screen_map():
@@ -132,14 +141,22 @@ def run(cfg, lang):
     if not mac_native.screen_access() and not mac_native.screen_access(ask=True):
         mac_native.open_privacy("screen")
         return 77
-    import tkinter as tk
-
     from .snip import Library, Overlay
     # Capture before Tk can become frontmost or put an empty root window on the display.
     frame = acquire()
+    lib = Library(cfg)
+    try:
+        from .mac_overlay import Editor
+        editor = Editor(cfg, lang, lib, frame)
+    except Exception as exc:
+        print("[snip] native setup failed:", type(exc).__name__, flush=True)
+    else:
+        editor.run()
+        lib.wait()
+        return 0
+    import tkinter as tk
     root = tk.Tk()
     root.withdraw()
-    lib = Library(cfg)
     Overlay(root, cfg, lang, lib, lambda: root.after(1900, root.quit), mac_frame=frame)
     root.mainloop()
     lib.wait()

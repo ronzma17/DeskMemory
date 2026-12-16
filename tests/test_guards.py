@@ -262,6 +262,10 @@ def test_the_upload_after_a_merge_is_a_job_the_page_shows(tmp_path, monkeypatch)
     monkeypatch.setattr(api, "_cloud_backup_once", once)
     with api.store.lock:
         api.store.set_meta(cloud.UPLOAD_PENDING, "1")
+    monkeypatch.setattr(api, "_settings", lambda: Settings(cloud_mode="off"))
+    api._upload_merged(delay=0)
+    assert not seen and api.store.get_meta(cloud.UPLOAD_PENDING) == "1"
+    monkeypatch.setattr(api, "_settings", lambda: Settings(cloud_mode="convenient"))
     api._upload_merged(delay=0)
     st, busy, gentle = seen[0]
     assert st["kind"] == "merged_up" and st["running"] and st["n"] == 5 and busy == "merged_up" and gentle

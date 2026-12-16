@@ -963,8 +963,12 @@ def cloud_cmd(cfg: Config, store, action: str | None) -> int:
                 except LoginError as e:
                     print(e)
                     return 1
-            dev, dev_name = cloud.device(store)            # 12-09: one key per computer
-            cloud.put_key(s.ai_relay_url, token, store.key, device=dev, name=dev_name)
+            if cloud.account_backups(cloud.drive_token(cfg.data_dir, s)):
+                if cloud.get_key(s.ai_relay_url, token) != store.key:
+                    print("Open DeskMemory to merge the existing backup first.")
+                    return 1
+            else:
+                cloud.put_key(s.ai_relay_url, token, store.key)
             s.cloud_mode = "convenient"
             save_settings(cfg.data_dir, s)
             print("Convenient mode ON. Making the first backup now...")
@@ -979,21 +983,9 @@ def cloud_cmd(cfg: Config, store, action: str | None) -> int:
                   f" {r['removed']} older removed.")
             return 0
         if action == "off":
-            dev, _ = cloud.device(store)
-            cloud.delete_key(s.ai_relay_url, token, dev)
-            removed = 0
-            try:   # without the key those backups can't be opened by anyone: tidy them up
-                t = cloud.drive_token(cfg.data_dir, s)
-                for f in drive.list_backups(t):
-                    if drive.device_of(f) == dev:          # only THIS computer's
-                        drive.delete(t, f["id"])
-                        removed += 1
-            except (cloud.CloudError, drive.DriveError):
-                pass
             s.cloud_mode = "off"
             save_settings(cfg.data_dir, s)
-            print(f"Private mode: the server forgot your key; {removed} Drive backup(s) deleted."
-                  " Use a recovery code to move to a new PC (python -m deskmemory recovery).")
+            print("Backup is off on this device. Existing Drive backups are retained.")
             return 0
     except (cloud.CloudError, drive.DriveError) as e:
         print(e)
