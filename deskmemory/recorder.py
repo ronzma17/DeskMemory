@@ -69,8 +69,8 @@ def stored_size(img: Image.Image) -> Image.Image:
     if sys.platform != "darwin":
         return img
     try:
-        from .mac_native import main_scale
-        scale = main_scale()
+        from .mac_native import recording_scale
+        scale = recording_scale()
     except Exception:
         return img
     if scale <= 1.01:
@@ -338,6 +338,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
             else:
                 try:
                     img, ox, oy = grab_screen(cfg.monitor)
+                    windows = visible_windows()
                 except Exception as e:  # e.g. UAC prompt
                     print(f"[skip] capture failed: {e}")
                     img = None
@@ -346,7 +347,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                     # An excluded window may still be VISIBLE behind / beside the one
                     # in front. Black out exactly the part you can see, BEFORE OCR,
                     # dHash and saving, so its content never reaches disk or the index.
-                    mask = privacy_mask(visible_windows(), settings, (ox, oy), img.size)
+                    mask = privacy_mask(windows, settings, (ox, oy), img.size)
                     if mask is not None:
                         img = apply_mask(img, mask)
                         st["masked"] += 1

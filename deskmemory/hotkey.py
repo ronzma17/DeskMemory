@@ -1,6 +1,6 @@
 """Tray shortcuts for pause / resume and Quick Search.
 
-The tray registers both combinations with Windows. Settings > Shortcuts can change
+The tray registers shortcuts with Windows or macOS. Settings > Shortcuts can change
 or clear either one without restarting DeskMemory.
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ from typing import Callable
 DEFAULT = "Ctrl+Alt+P"
 ACTION = "pause"
 QUICK = "Alt+Shift+M"
-SNIP = "Alt+Shift+S"          # 12-15: take a screenshot (snip.py), Windows only for now
+SNIP = "Alt+Shift+S"          # 12-15: take a screenshot (snip.py)
 DEFAULTS = {ACTION: DEFAULT, "quick": QUICK, "snip": SNIP}
 
 MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x4000
@@ -99,7 +99,8 @@ def run(read_shortcuts: Callable[[], str], on_press: Callable[[], None] | None, 
         on_quick: Callable[[], None], on_snip: Callable[[], None] | None = None) -> None:
     """Register and receive the shortcuts on the same Windows message thread."""
     if sys.platform == "darwin":
-        return run_mac(read_shortcuts, on_press, stop, on_quick)
+        from .mac_keys import run as run_mac
+        return run_mac(read_shortcuts, on_press, stop, on_quick, on_snip)
     if sys.platform != "win32":
         return
     import ctypes
@@ -136,9 +137,7 @@ def run(read_shortcuts: Callable[[], str], on_press: Callable[[], None] | None, 
 
 
 # ---- the Mac (12-14) ---------------------------------------------------------------------
-# macOS has no RegisterHotKey: an NSEvent monitor sees the keys pressed in other apps (needs
-# the Accessibility permission, System Settings > Privacy & Security), a local one those in our
-# own window. Same combos as Windows: Alt is the Option key (⌥), Ctrl the Control key (⌃).
+# Legacy combo helpers for settings. Native registration lives in mac_keys.
 _MAC_SHIFT, _MAC_CTRL, _MAC_OPT, _MAC_CMD = 1 << 17, 1 << 18, 1 << 19, 1 << 20
 
 
@@ -164,44 +163,3 @@ def mac_matches(want: tuple[int, str] | None, flags: int, chars: str) -> bool:
         return False
     mods = flags & (_MAC_SHIFT | _MAC_CTRL | _MAC_OPT | _MAC_CMD)
     return mods == want[0] and (chars or "").lower() == want[1]
-
-
-_MONITORS: list = []                          # kept alive as long as DeskMemory runs
-
-
-def run_mac(read_shortcuts, on_press, stop, on_quick) -> None:
-    from . import mac_native
-    wanted: dict = {}
-
-    def fire(cb):
-        threading.Thread(target=cb, name="hotkey-press", daemon=True).start()
-
-    def handle(event):
-        try:
-            flags, chars = int(event.modifierFlags()), str(event.charactersIgnoringModifiers() or "")
-            if on_press is not None and mac_matches(wanted.get("pause"), flags, chars):
-                fire(on_press)
-            elif mac_matches(wanted.get("quick"), flags, chars):
-                fire(on_quick)
-        except Exception as e:
-            print(f"[hotkey] {e}")
-
-    def install():
-        from AppKit import NSEvent
-        mask = 1 << 10                        # NSEventMaskKeyDown
-        _MONITORS.append(NSEvent.addGlobalMonitorForEventsMatchingMask_handler_(mask, handle))
-        _MONITORS.append(NSEvent.addLocalMonitorForEventsMatchingMask_handler_(mask, lambda e: (handle(e), e)[1]))
-
-    mac_native._on_main(install)
-    while not stop.is_set():
-        try:
-            text, trusted = read_shortcuts(), mac_native.accessibility_trusted()
-            for action, state in (("pause", STATE), ("quick", QUICK_STATE)):
-                if action == "pause" and on_press is None:
-                    continue
-                combo = combo_of(text, action)
-                wanted[action] = mac_parse(combo)
-                state.update(key=combo, ok=(bool(wanted[action]) and trusted) if combo else None)
-        except Exception as e:
-            print(f"[hotkey] {e}")
-        stop.wait(2)

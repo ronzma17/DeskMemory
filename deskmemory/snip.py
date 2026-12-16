@@ -10,7 +10,7 @@ The picture goes to the clipboard and into Gallery > Screenshot library > "My sc
 
 The window is Tk (part of Python): it opens in a fraction of a second, where a web window would
 take about one. It runs on its own thread in the tray, made once and hidden until needed.
-Windows only for now. The drawing itself is in snipdraw.py.
+Aqua Tk runs on a separate main thread on macOS. The drawing itself is in snipdraw.py.
 """
 from __future__ import annotations
 
@@ -35,8 +35,8 @@ TEXT = {
     "zh-Hant": {"hint": "拖曳選取區域 · 點選視窗，再點一次複製 · Esc 取消",
                 "copied": "已複製到剪貼簿", "saved": "已儲存到「下載」，也已複製", "done": "完成"},
 }
-UI_FONT = "Segoe UI"
-TEXT_FONT = "Microsoft YaHei UI"
+UI_FONT = "Helvetica Neue" if sys.platform=="darwin" else "Segoe UI"
+TEXT_FONT = "PingFang SC" if sys.platform=="darwin" else "Microsoft YaHei UI"
 
 
 def words(lang: str) -> dict:
@@ -107,7 +107,10 @@ def list_windows(left: int, top: int) -> list:
 
 
 def work_area(center=None) -> tuple[int, int, int, int]:
-    """Work area on the monitor containing the selection, in physical pixels."""
+    """Work area on the monitor containing the selection."""
+    if sys.platform == "darwin":
+        from .mac_snip import work_area as mac_area
+        return mac_area(center)
     try:
         import ctypes
         from ctypes import wintypes
@@ -133,7 +136,13 @@ def work_area(center=None) -> tuple[int, int, int, int]:
 
 
 def to_clipboard(img: Image.Image) -> bool:
-    """As a bitmap (what every program can paste) and as PNG (sharper in the ones that take it)."""
+    """Use PNG on macOS and supply a bitmap fallback on Windows."""
+    if sys.platform == "darwin":
+        from .mac_snip import put_image
+        try:
+            return put_image(img)
+        except Exception:
+            return False
     try:
         import win32clipboard
     except ImportError:
@@ -174,6 +183,10 @@ def no_activate(win) -> None:
 
 
 def bring_forward(win) -> None:
+    if sys.platform == "darwin":
+        from .mac_snip import focus_overlay
+        focus_overlay(win)
+        return
     try:
         import ctypes
         ctypes.windll.user32.SetForegroundWindow(int(win.wm_frame(), 16))
@@ -207,7 +220,7 @@ class Library:
                 if self.store is None:
                     from .store import Store
                     self.store = Store(self.cfg.db_path, threads=True)
-                if self.ocr is None and sys.platform == "win32":
+                if self.ocr is None and sys.platform in ("win32","darwin"):
                     try:
                         from .ocr import MultiOcr
                         self.ocr = MultiOcr()
@@ -305,7 +318,7 @@ def draw_icon(c, name: str, cx, cy, s: float, color: str, kind: str = "rect", ta
 class Overlay:
     """One screenshot: from the frozen, dimmed screen to the copied picture."""
 
-    def __init__(self, root, cfg, lang: str, library: Library | None, on_close) -> None:
+    def __init__(self, root, cfg, lang: str, library: Library | None, on_close, mac_frame=None) -> None:
         import tkinter as tk
         from tkinter import font as tkfont
         from PIL import ImageEnhance, ImageTk
@@ -315,8 +328,14 @@ class Overlay:
         self.w = words(lang)
         self.s = system_scale()
         self.prefs = sd.load_prefs(cfg.data_dir)
-        self.base, (self.left, self.top), self.screens = grab_all()       # first: the screen as it is now
-        self.windows = list_windows(self.left, self.top)
+        self.original = None
+        if mac_frame is not None:
+            self.original,(self.left,self.top),size,self.windows=mac_frame
+            self.base=self.original.resize(size, Image.Resampling.LANCZOS)
+            self.screens=[(0,0,*size)]
+        else:
+            self.base, (self.left, self.top), self.screens = grab_all()
+            self.windows = list_windows(self.left, self.top)
         self.W, self.H = self.base.size
         self.bounds = (0, 0, self.W, self.H)
         self.work = self.base.copy()                     # the picture with the marks on it
@@ -369,6 +388,11 @@ class Overlay:
             top.bind(k, lambda e: self.finish())
         for k in ("<Control-s>", "<Control-S>"):
             top.bind(k, lambda e: self.finish(to_file=True))
+        if sys.platform == "darwin":
+            top.bind("<Command-z>", lambda e: self.undo() if self.entry is None else None)
+            top.bind("<Command-c>", lambda e: self.finish() if self.entry is None else None)
+            top.bind("<Command-s>", lambda e: self.finish(to_file=True))
+            c.bind("<ButtonPress-2>", self.on_right)
         top.deiconify()
         top.update_idletasks()
         top.lift()
@@ -896,7 +920,11 @@ class Overlay:
             return
         if self.prefs["tool"] in ("hl", "mosaic") and self.temp:
             self.end_draw()
-        img = self.work.crop(self.sel)
+        if self.original is not None:
+            from .mac_snip import render
+            img=render(self.original,self.base.size,self.sel,self.ops)
+        else:
+            img = self.work.crop(self.sel)
         sel = (self.sel[0] + self.left, self.sel[1] + self.top, self.sel[2] + self.left, self.sel[3] + self.top)
         self.prefs["uses"] = self.prefs.get("uses", 0) + 1
         sd.save_prefs(self.cfg.data_dir, self.prefs)
@@ -1009,7 +1037,7 @@ def note(root, message: str, s: float, wa) -> None:
         win.attributes("-transparentcolor", "#FF00FF")
     except Exception:
         pass
-    c = tk.Canvas(win, width=w + d, height=h + d, highlightthickness=0, bd=0, bg="#FF00FF")
+    c = tk.Canvas(win, width=w + d, height=h + d, highlightthickness=0, bd=0, bg=PAPER if sys.platform=="darwin" else "#FF00FF")
     c.pack()
     card(c, 0, 0, w - 1, h - 1, s, tags="n")
     pic = c.create_image(round(14 * s), h / 2, image=open_eyes, anchor="w")
@@ -1031,16 +1059,32 @@ class SnipService:
         self.cfg, self.lang = cfg, lang          # lang: a function, the language can change
         self.want = threading.Event()
         self.busy = False
-        self.library = Library(cfg)
+        self.library = None if sys.platform=="darwin" else Library(cfg)
+        self._guard=threading.Lock()
         self.ready = threading.Event()
 
     def start(self) -> "SnipService":
         if sys.platform == "win32":
             threading.Thread(target=self._run, name="snip", daemon=True).start()
+        elif sys.platform=="darwin":
+            self.ready.set()
         return self
 
     def trigger(self) -> None:
-        self.want.set()
+        if sys.platform=="darwin":
+            if not self._guard.acquire(blocking=False):
+                return
+            self.busy=True
+            def take():
+                from .mac_snip import launch
+                try:
+                    launch()
+                finally:
+                    self.busy=False
+                    self._guard.release()
+            threading.Thread(target=take,daemon=True,name="mac-snip").start()
+        else:
+            self.want.set()
 
     def _run(self) -> None:
         try:
@@ -1077,8 +1121,11 @@ class SnipService:
 
 def run_once(cfg, lang: str = "zh-Hans") -> int:
     """`deskmemory snip`: one screenshot from the terminal (to try it without the tray)."""
+    if sys.platform=="darwin":
+        from .mac_snip import run
+        return run(cfg,lang)
     if sys.platform != "win32":
-        print("Screenshots are Windows-only for now.")
+        print("Screenshots require macOS or Windows.")
         return 1
     import tkinter as tk
     from .display import make_dpi_aware

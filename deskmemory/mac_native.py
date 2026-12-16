@@ -124,7 +124,11 @@ def main_scale() -> float:
     """Real pixels per point on the main display: 2.0 on a Retina MacBook (12-13: a 3024 x 1964
     panel is 1512 x 982 points; screenshots were taken at the smaller size, small text suffered)."""
     import Quartz
-    main = Quartz.CGMainDisplayID()
+    return display_scale(Quartz.CGMainDisplayID())
+
+
+def display_scale(main):
+    import Quartz
     points = Quartz.CGDisplayPixelsWide(main)
     mode = Quartz.CGDisplayCopyDisplayMode(main)
     pixels = Quartz.CGDisplayModeGetPixelWidth(mode) if mode else points
@@ -178,13 +182,14 @@ def capture_once(fresh: bool = True):
         return _capture(fresh)
 
 
-def _capture(fresh: bool):
+def _capture(fresh: bool, display_id=None):
     import Quartz
     import ScreenCaptureKit as sc
     if not Quartz.CGPreflightScreenCaptureAccess():
-        Quartz.CGRequestScreenCaptureAccess()
+        if fresh:
+            Quartz.CGRequestScreenCaptureAccess()
         raise PermissionError("Allow screen recording in Privacy & Security, then reopen the app.")
-    main = Quartz.CGMainDisplayID()
+    main = display_id if display_id is not None else Quartz.CGMainDisplayID()
     display = next((d for d in _shareable(fresh).displays() if d.displayID() == main), None)
     if display is None:                                   # displays changed: look again once
         display = next((d for d in _shareable(True).displays() if d.displayID() == main), None)
@@ -192,7 +197,7 @@ def _capture(fresh: bool):
         raise RuntimeError("No main display available")
     target = sc.SCContentFilter.alloc().initWithDisplay_excludingWindows_(display, [])
     config = sc.SCStreamConfiguration.alloc().init()
-    scale = main_scale()
+    scale = display_scale(main)
     config.setWidth_(round(Quartz.CGDisplayPixelsWide(main) * scale))
     config.setHeight_(round(Quartz.CGDisplayPixelsHigh(main) * scale))
     config.setShowsCursor_(False)
@@ -208,7 +213,10 @@ def grab_main():
 def _window_list():
     import Quartz
     opts = Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements
-    return Quartz.CGWindowListCopyWindowInfo(opts, Quartz.kCGNullWindowID) or []
+    windows = Quartz.CGWindowListCopyWindowInfo(opts, Quartz.kCGNullWindowID)
+    if not windows:
+        raise RuntimeError("Window metadata unavailable")
+    return windows
 
 
 def active_window() -> tuple[str, str]:
@@ -216,7 +224,11 @@ def active_window() -> tuple[str, str]:
     list, which is front to back and always current (12-13: NSWorkspace's "frontmost app"
     doesn't update in a process without an event loop, like `record` in a terminal).
     The title needs the screen recording permission (macOS hides it otherwise): empty then."""
-    for w in _window_list():
+    return _front_window(_window_list())
+
+
+def _front_window(windows):
+    for w in windows:
         if w.get("kCGWindowLayer", 0) == 0 and w.get("kCGWindowAlpha", 1) > 0:
             return str(w.get("kCGWindowOwnerName") or ""), str(w.get("kCGWindowName") or "")
     return "", ""
@@ -224,9 +236,13 @@ def active_window() -> tuple[str, str]:
 
 def visible_windows() -> list[tuple[str, str, tuple[int, int, int, int], int]]:
     """Like window.visible_windows on Windows: top-most first, in the screenshot's pixels."""
-    scale = main_scale()
+    scale = recording_scale()
     found = []
     for w in _window_list():
+        if (str(w.get("kCGWindowOwnerName") or "").casefold() in
+                {"loginwindow", "screensaverengine", "securityagent"} and w.get("kCGWindowAlpha",1)>0
+                and w.get("kCGWindowIsOnscreen", True)):
+            raise RuntimeError("Protected desktop")
         if w.get("kCGWindowLayer", 0) != 0 or not w.get("kCGWindowIsOnscreen", True):
             continue
         b = w.get("kCGWindowBounds") or {}
@@ -270,7 +286,7 @@ def screen_access(ask: bool = False) -> bool:
 
 
 def accessibility_trusted() -> bool:
-    """Needed for the shortcuts that work anywhere (hotkey.run_mac)."""
+    """Only automatic paste needs Accessibility. Copying works without it."""
     import ctypes
     ax = _framework("ApplicationServices")
     ax.AXIsProcessTrusted.restype = ctypes.c_bool
@@ -402,3 +418,93 @@ class MacMini:
                                   (ns.frame().size.width, ns.frame().size.height))
         x, y, w, h = mini_bounds((v.origin.x, v.origin.y, v.size.width, v.size.height), height, cur)
         ns.setFrame_display_animate_(((x, y), (w, h)), True, False)
+
+
+# Use the selected screen's backing scale for both the image and the privacy mask.
+from threading import local as _local
+_frame = _local()
+
+
+def recording_scale():
+    return getattr(_frame, "scale", None) or main_scale()
+
+
+def screen_map():
+    import Quartz as q
+    status, ids, count = q.CGGetActiveDisplayList(64, None, None)
+    if status or not count:
+        raise RuntimeError("Display list unavailable")
+    screens = {}
+    for display in sorted(ids[:count], key=lambda x: x != q.CGMainDisplayID()):
+        b = q.CGDisplayBounds(display)
+        screens[display] = tuple(round(x) for x in (b.origin.x,b.origin.y,b.size.width,b.size.height))
+    return screens
+
+
+def choose_screen(screens, index, windows):
+    ids = list(screens)
+    if index > 0:
+        return ids[index-1] if index <= len(ids) else ids[0]
+    for w in windows:
+        if w.get("kCGWindowLayer",0)!=0 or w.get("kCGWindowAlpha",1)<=0:
+            continue
+        b = w.get("kCGWindowBounds") or {}
+        if not b.get("Width") or not b.get("Height"):
+            continue
+        x,y = b["X"]+b["Width"]/2,b["Y"]+b["Height"]/2
+        for display,(l,t,width,height) in screens.items():
+            if l<=x<l+width and t<=y<t+height:
+                return display
+        break
+    return ids[0]
+
+
+def fullscreen():
+    """Compare a normal window with its own display in points, including negative origins."""
+    import objc
+    with objc.autorelease_pool():
+        screens = screen_map()
+        for window in _window_list():
+            if window.get("kCGWindowLayer", 0) or not window.get("kCGWindowAlpha", 1):
+                continue
+            b = window.get("kCGWindowBounds") or {}
+            if not b.get("Width") or not b.get("Height"):
+                continue
+            left, top, width, height = screens[choose_screen(screens, -1, [window])]
+            return (b["X"] <= left and b["Y"] <= top and b["X"]+b["Width"] >= left+width
+                    and b["Y"]+b["Height"] >= top+height)
+    return False
+
+
+def grab_display(index):
+    import objc
+    from PIL import Image
+    with objc.autorelease_pool():
+        screens=screen_map()
+        if index==0 and len(screens)>1:
+            # A common scale is necessary for rectangular masks across Retina and standard screens.
+            l=min(x for x,y,w,h in screens.values())
+            t=min(y for x,y,w,h in screens.values())
+            r=max(x+w for x,y,w,h in screens.values())
+            b=max(y+h for x,y,w,h in screens.values())
+            scale=max(display_scale(d) for d in screens)
+            if (r-l)*(b-t)*scale**2 > 32000000:
+                scale=1
+            if (r-l)*(b-t)>32000000:
+                raise ValueError("Desktop too large for one capture")
+            img=Image.new("RGB",(round((r-l)*scale),round((b-t)*scale)))
+            for d,(x,y,w,h) in screens.items():
+                frame=_capture(False,d)
+                size=(round(w*scale),round(h*scale))
+                if frame.size!=size:
+                    frame=frame.resize(size, Image.Resampling.LANCZOS)
+                img.paste(frame,(round((x-l)*scale),round((y-t)*scale)))
+        else:
+            d=choose_screen(screens,index,_window_list())
+            l,t,w,h=screens[d]
+            img=_capture(False,d)
+            scale=img.width/w
+        if screen_map()!=screens:
+            raise RuntimeError("Display layout changed during capture")
+        _frame.scale=scale
+        return img,round(l*scale),round(t*scale)

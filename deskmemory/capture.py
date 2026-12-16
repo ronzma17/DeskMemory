@@ -70,8 +70,8 @@ def grab_screen(monitor_index: int = FOLLOW) -> tuple[Image.Image, int, int]:
     """
     import sys
     if sys.platform == "darwin":            # 12-13: ScreenCaptureKit, the main display, real pixels
-        from .mac_native import grab_main
-        return grab_main()
+        from .mac_native import grab_display
+        return grab_display(monitor_index)
     with new_mss() as sct:
         monitor = sct.monitors[pick_monitor(monitor_index, sct.monitors)]
         raw = sct.grab(monitor)

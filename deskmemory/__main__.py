@@ -134,6 +134,20 @@ def main(argv: list[str] | None = None) -> int:
                         help="off = back to your real account")
 
     args = parser.parse_args(argv)
+    # Window helpers must never sweep a backup or apply a pending restore.
+    if args.cmd == "window":
+        from .appwindow import URL_ENV, run_window
+        url = os.environ.get(URL_ENV, "")
+        if not url.startswith("http://127.0.0.1:"):
+            print("Start DeskMemory from the tray icon, or use: python -m deskmemory app")
+            return 2
+        return run_window(url, Config().data_dir)
+
+    if args.cmd == "snip":
+        from .privacy import load_settings
+        from .snip import run_once
+        cfg = Config()
+        return run_once(cfg, load_settings(cfg.data_dir).ui_lang)
     from .config import migrate_old_name
     moved = migrate_old_name()                 # ScreenMemory -> DeskMemory (12-04), once
     if moved:
@@ -172,18 +186,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "app":
         from .appwindow import run_app
         return run_app(cfg)
-    if args.cmd == "window":
-        from .appwindow import URL_ENV, run_window
-        url = os.environ.get(URL_ENV, "")
-        if not url.startswith("http://127.0.0.1:"):
-            print("Start DeskMemory from the tray icon, or use: python -m deskmemory app")
-            return 2
-        return run_window(url, cfg.data_dir)
-
-    if args.cmd == "snip":
-        from .privacy import load_settings
-        from .snip import run_once
-        return run_once(cfg, load_settings(cfg.data_dir).ui_lang)
     if args.cmd == "tray":
         from .tray import run_tray  # Windows-only packages
         return run_tray(cfg, login=args.login)

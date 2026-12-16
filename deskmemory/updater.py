@@ -108,13 +108,16 @@ class Updater:
             return dict(self.state)
 
     def can_self_update(self) -> bool:
-        return frozen()
+        return sys.platform != "darwin" and frozen()
 
     # ---- 1-3: download, check, unpack (in a thread) -------------------------------------------
     def start(self, info: dict, preview: bool = False, on_ready=None) -> dict:
         """on_ready: called when the download is checked and unpacked. The app passes
         "install now", so the update finishes even if the window was closed meanwhile:
         everything here runs in the tray, not in the page."""
+        if sys.platform == "darwin" and not preview:
+            self._set(phase="error", error="no-asset")
+            return self.snapshot()
         self.on_ready = on_ready
         if self.snapshot()["phase"] in ("downloading", "checking", "installing"):
             return self.snapshot()
@@ -201,7 +204,7 @@ class Updater:
     # ---- 4: swap the folders after we quit ---------------------------------------------------
     def install(self, quit_app) -> dict:
         """Start the swap script, then quit DeskMemory (quit_app). Preview: just say so."""
-        if self.snapshot()["phase"] != "ready":
+        if sys.platform == "darwin" or self.snapshot()["phase"] != "ready":
             return self.snapshot()
         self._set(phase="installing")
         if self.preview:

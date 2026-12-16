@@ -256,6 +256,9 @@ class Clipboard:
             return  # An anchor can close during WebView startup.
 
     def paste(self, i):
+        if sys.platform == "darwin":
+            from .mac_clipboard import paste
+            return paste(self, i)
         import win32gui as g
         import win32process
         u = ctypes.windll.user32
@@ -291,6 +294,9 @@ class Clipboard:
             self.history.db.close()
 
     def copy(self, i):
+        if sys.platform == "darwin":
+            from .mac_clipboard import copy
+            return copy(self, i)
         import win32clipboard as c
 
         with self.mu:
@@ -422,6 +428,9 @@ class Clipboard:
             self.history.add(source, *item)
 
     def run(self):
+        if sys.platform == "darwin":
+            from .mac_clipboard import run
+            return run(self)
         from ctypes import wintypes
         import win32clipboard as c
 

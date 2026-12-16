@@ -118,10 +118,13 @@ def relaunch() -> None:
     needs a console, so it never ran: the app closed and didn't come back. Now the app itself
     is started (pythonw / DeskMemory.exe need no console), and it breaks away from the
     terminal's job when Windows allows it, so closing that terminal doesn't take it along."""
-    if sys.platform != "win32":
+    if sys.platform not in ("win32", "darwin"):
         return
     cmd, cwd = launch_command()
     env = {**os.environ, WAIT_ENV: str(os.getpid())}
+    if sys.platform == "darwin":
+        subprocess.Popen(cmd, cwd=cwd, env=env, start_new_session=True, close_fds=True)
+        return
     base = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     away = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
     for flags in (base | away, base):
@@ -137,6 +140,15 @@ def wait_for_previous(timeout_s: float = 40) -> None:
     """Started by relaunch(): wait until the DeskMemory that started us has exited, so its
     database and tray lock are free before the restore is swapped in."""
     pid = os.environ.pop(WAIT_ENV, "")
+    if sys.platform == "darwin" and pid.isdigit() and int(pid) > 0:
+        import psutil
+        try:
+            psutil.Process(int(pid)).wait(timeout=timeout_s)
+        except psutil.NoSuchProcess:
+            pass
+        except psutil.TimeoutExpired:
+            raise SystemExit("Previous DeskMemory process is still running")
+        return
     if not pid.isdigit() or sys.platform != "win32":
         return
     import ctypes

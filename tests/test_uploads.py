@@ -57,7 +57,9 @@ def test_a_file_is_kept_encrypted_and_found_by_its_words(data, monkeypatch, tmp_
     tmp_path, _ = data
     api = api_of(tmp_path)
     when = datetime(2026, 12, 2, 10, 0).timestamp()
-    r = api.upload("Quote Harborline.docx", _docx("Ocean freight USD 2,450 per 40HC"), when)
+    # Preserve the original ZIP bytes. Rebuilding the DOCX can change its timestamp.
+    original = _docx("Ocean freight USD 2,450 per 40HC")
+    r = api.upload("Quote Harborline.docx", original, when)
     assert r["kind"] == "file" and r["text"]
     stored = tmp_path / f"uploads/{r['id']}.enc"
     assert stored.exists() and b"Ocean freight" not in stored.read_bytes()          # encrypted at rest
@@ -72,7 +74,7 @@ def test_a_file_is_kept_encrypted_and_found_by_its_words(data, monkeypatch, tmp_
     home = tmp_path_factory.mktemp("home"); (home / "Downloads").mkdir()
     monkeypatch.setattr(Path, "home", lambda: home)
     out = api.upload_open({"id": r["id"], "how": "save"})
-    assert Path(out["path"]).read_bytes() == _docx("Ocean freight USD 2,450 per 40HC")
+    assert Path(out["path"]).read_bytes() == original
     # the AI finds it too
     from deskmemory.ask import Asker
     got = Asker(api.store, None)._run_tool("search_files", {"query": "freight"})["results"]

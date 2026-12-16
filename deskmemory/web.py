@@ -479,7 +479,7 @@ class Api:
                 "backup_folder": s.backup_folder, "cloud": s.cloud_mode == "convenient",
                 "data_dir": str(self.data_dir), "pause_key": dict(hotkey.STATE) if self.recorder else None,
                 "quick_key": dict(hotkey.QUICK_STATE) if self.recorder else None,
-                "snip_key": dict(hotkey.SNIP_STATE) if self.recorder and sys.platform == "win32" else None}
+                "snip_key": dict(hotkey.SNIP_STATE) if (self.recorder or self.snip_service) and sys.platform in ("win32","darwin") else None}
 
     def set_system(self, body: dict) -> dict:
         from .privacy import save_settings
@@ -3626,6 +3626,10 @@ def make_handler(api: Api, token: str, port: int):
                     snip = api.snip_service or getattr(api.recorder, "snipper", lambda: None)()
                     action = body.get("action")
                     if action == "snip" and snip:
+                        if sys.platform == "darwin":
+                            from .mac_native import screen_access
+                            if not screen_access(ask=True):
+                                return self._json({"screen_denied": True})
                         snip.trigger()
                     result = api.clips.command(body, self.headers.get("X-Unlock", ""))
                     result["available"] = True
@@ -4004,7 +4008,7 @@ class WebUI:
         return f"http://127.0.0.1:{self.port}/?t={self.token}"
 
     def start(self) -> "WebUI":
-        if sys.platform == "win32" and (self.api.recorder or self.desktop):
+        if sys.platform in ("win32","darwin") and (self.api.recorder or self.desktop):
             try:
                 from .clipboard import Clipboard
                 self.api.clips = Clipboard(self.api, self.url)

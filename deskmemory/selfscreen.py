@@ -31,7 +31,7 @@ def own_window(app: str, title: str) -> bool:
     screenshot while the recorder ran there; a terminal is judged by its text (own_terminal)."""
     if (app or "").lower() in TERMINALS:
         return False
-    return bool(_TITLE.match(title or ""))
+    return (app or "").casefold() == "deskmemory" or bool(_TITLE.match(title or ""))
 
 
 def own_terminal(app: str, text: str) -> bool:

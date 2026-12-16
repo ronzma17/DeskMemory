@@ -3167,22 +3167,22 @@ const MAC_TEXT = {
     themeNote: "Light or dark. “Follow system” switches automatically with your macOS setting.", thSys: "Follow system",
     pvBuiltIn: "Always skipped: the macOS lock screen.", kySys: "Reserved by macOS or the window, so it may not work",
     erPriv: "Sent: only the details above, your note, the app version and macOS version. Never screenshots or screen text.",
-    kyTaken: "Allow DeskMemory in System Settings > Privacy & Security > Accessibility so this works in other apps.",
-    kyNeedMod: "Add Control or Option to it, so it doesn't get in the way of typing.",
+    kyNeedMod: "Add Control, Command or Option to it, so it doesn't get in the way of typing.",
+    privRecNote: "When off, DeskMemory skips recognizable private windows. If your browser hides this status, exclude the app or pause recording.",
     macScrT: "Allow screen recording to start recording", macScrGo: "Open System Settings",
     macScrBody: "macOS hasn't allowed DeskMemory to see the screen, so nothing is being saved. Turn on DeskMemory (or Python) under Screen & System Audio Recording, then quit and reopen DeskMemory." },
   "zh-Hans": { boot3: "不影响开机速度：登录完成后才在后台启动。", bootBlocked: "macOS 没有允许。请在「系统设置 > 通用 > 登录项」中打开 DeskMemory。",
     themeNote: "浅色或深色。选择「跟随系统」时会随 macOS 设置自动切换。", thSys: "跟随系统", pvBuiltIn: "始终不记录：macOS 锁屏。",
     erPriv: "只会发送上面的详细信息、你写的说明、软件版本和 macOS 版本，绝不包含截图或屏幕上的文字。",
-    kyTaken: "请在「系统设置 > 隐私与安全性 > 辅助功能」中允许 DeskMemory，才能在其他 App 中使用。",
-    kyNeedMod: "请加上 Control 或 Option，以免打字时误触。",
+    kyNeedMod: "请加上 Control、Command 或 Option，以免打字时误触。",
+    privRecNote: "关闭时会跳过能识别的隐私窗口。如果浏览器隐藏了隐私标识，请排除该应用或暂停录制。",
     macScrT: "需要屏幕录制权限才能开始记录", macScrGo: "打开系统设置",
     macScrBody: "macOS 还没有允许 DeskMemory 读取屏幕，所以目前没有保存任何内容。请在「录屏与系统录音」中打开 DeskMemory（或 Python），然后退出并重新打开 DeskMemory。" },
   "zh-Hant": { boot3: "不影響開機速度：登入完成後才在背景啟動。", bootBlocked: "macOS 沒有允許。請在「系統設定 > 一般 > 登入項目」中開啟 DeskMemory。",
     themeNote: "淺色或深色。選擇「跟隨系統」時會隨 macOS 設定自動切換。", thSys: "跟隨系統", pvBuiltIn: "始終不記錄：macOS 鎖定畫面。",
     erPriv: "只會傳送上面的詳細資訊、你寫的說明、軟體版本和 macOS 版本，絕不包含截圖或螢幕上的文字。",
-    kyTaken: "請在「系統設定 > 隱私權與安全性 > 輔助使用」中允許 DeskMemory，才能在其他 App 中使用。",
-    kyNeedMod: "請加上 Control 或 Option，以免打字時誤觸。",
+    kyNeedMod: "請加上 Control、Command 或 Option，以免打字時誤觸。",
+    privRecNote: "關閉時會略過可辨識的私密視窗。如果瀏覽器隱藏了私密標示，請排除該應用程式或暫停錄製。",
     macScrT: "需要螢幕錄製權限才能開始記錄", macScrGo: "打開系統設定",
     macScrBody: "macOS 還沒有允許 DeskMemory 讀取螢幕，所以目前沒有儲存任何內容。請在「螢幕與系統錄音」中開啟 DeskMemory（或 Python），然後結束並重新開啟 DeskMemory。" },
 };
@@ -7018,7 +7018,10 @@ const APP_NAMES = { outlook: "Outlook", olk: "Outlook", excel: "Excel", winword:
 const prettyApp = (a) => { if (a === "DeskMemory.Upload") return esc(t("ulApp")); if (a === "DeskMemory.Snip") return esc(t("snApp")); const n = String(a || "").replace(/\.exe$/i, ""); return esc(APP_NAMES[n.toLowerCase()] || n); };
 function appKind(a) {
   const n = String(a || "").toLowerCase().replace(/\.exe$/, "");
-  const k = APP_KINDS.find(([re]) => re.test(n));
+  const macName = IS_MAC && {mail:"outlook",finder:"explorer",preview:"pdf",messages:"messenger",facetime:"zoom",
+    "microsoft edge":"msedge","microsoft word":"winword","microsoft powerpoint":"powerpnt",textedit:"notepad",
+    terminal:"windowsterminal",iterm2:"windowsterminal",xcode:"code","visual studio code":"code",notes:"onenote"}[n];
+  const k = APP_KINDS.find(([re]) => re.test(macName || n));
   return k ? { icon: dmIcon(k[3]), color: k[2], label: t(k[3]) } : { icon: esc((n[0] || "?").toUpperCase()), color: "#77746D", label: "" };
 }
 async function showDay(d, at) {
@@ -7512,23 +7515,27 @@ function accountAvatar(large = false) {
 const clipName=()=>localPrice('Clipboard','剪贴板','剪貼簿');
 const clipIcon='<svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="M9 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3"/><rect x="9" y="2" width="6" height="5" rx="1.5"/><path d="M8 12h8m-8 5h5"/></svg>';
 let clipOpen=false,clipChecking=false,clipRequest=0;
+function platformKey(key){
+  return IS_MAC && key ? key.split("+").map(k=>({Ctrl:"⌃",Alt:"⌥",Shift:"⇧",Cmd:"⌘"}[k]||k)).join("") : key;
+}
 function snipButton(){
-  const label=localPrice("Snip","截图","截圖"),key=keyOf("snip");
+  const label=localPrice("Snip","截图","截圖"),key=platformKey(keyOf("snip"));
   return settings.clipboard ? `<button type="button" class="btn" id="snipBtn" aria-label="${label}" title="${label}${key?' · '+esc(key):''}">
     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 8V4h5m8 0h5v4M3 16v4h5m8 0h5v-4"/><circle cx="12" cy="12" r="4.25"/></svg><span>${label}</span></button>` : '';
 }
 function clipButton(){
-  return settings.clipboard ? `<button type="button" id="clipBtn" class="btn" title="${clipName()} · Alt+Shift+V" aria-label="${clipName()}" aria-pressed="${clipOpen}">${clipIcon}<span>${clipName()}</span></button>` : '';
+  return settings.clipboard ? `<button type="button" id="clipBtn" class="btn" title="${clipName()} · ${platformKey("Alt+Shift+V")}" aria-label="${clipName()}" aria-pressed="${clipOpen}">${clipIcon}<span>${clipName()}</span></button>` : '';
 }
 async function clipSync(action='status'){
   if(!settings.clipboard || (action==='status' && (clipChecking||document.hidden||!$('clipBtn')||document.body.matches('.locked,.auth'))))return;
   const request=++clipRequest;clipChecking=true;
   try{
     const r=await api('/api/clipboard',{action});
+    if(r.screen_denied){toast(t("macScrBody"));return}
     if(request!==clipRequest)return;
     clipOpen=r.open;
-    if($("clipBtn"))$("clipBtn").title=clipName()+" · Alt+Shift+V"+(r.failed?.includes("V")?" · "+t("kyTaken"):r.shortcuts===false?" · "+localPrice("Off","未启用","未啟用"):"");
-    if($("snipBtn"))$("snipBtn").title=$("snipBtn").getAttribute("aria-label")+" · "+(keyOf("snip")||localPrice("Off","未启用","未啟用"))+(r.snipKey?.ok===false?" · "+t("kyTaken"):"");
+    if($("clipBtn"))$("clipBtn").title=clipName()+" · "+platformKey("Alt+Shift+V")+(r.failed?.includes("V")?" · "+t("kyTaken"):r.shortcuts===false?" · "+localPrice("Off","未启用","未啟用"):"");
+    if($("snipBtn"))$("snipBtn").title=$("snipBtn").getAttribute("aria-label")+" · "+(platformKey(keyOf("snip"))||localPrice("Off","未启用","未啟用"))+(r.snipKey?.ok===false?" · "+t("kyTaken"):"");
     if(action==='status')lessonStatus(r).catch(()=>{});
     $('clipBtn')?.setAttribute('aria-pressed',String(clipOpen));
     if(clipOpen)$('toolGuide')?.remove();
@@ -11939,7 +11946,7 @@ async function showAbout() {
 // ---- keyboard shortcuts: the list (?) ----
 function showKeys() {
   $("modalBody").innerHTML = `<h1 style="font-size:19px;margin:0 0 12px">${t("skT")}</h1>
-    <table class="keys">${KEYDEF.filter(([a]) => keyOf(a)).map(([a, , label]) => `<tr><td>${keyLabel(keyOf(a))}</td><td>${t(label)}</td></tr>`).join("")}
+    <table class="keys">${KEYDEF.filter(([a]) => keyOf(a)).map(([a, , label]) => `<tr><td>${actionKeyLabel(a)}</td><td>${t(label)}</td></tr>`).join("")}
       <tr><td>${keyLabel("Esc")}</td><td>${t("skEsc")}</td></tr></table>
     <div class="row" style="justify-content:space-between;margin-top:14px"><button class="btn" id="skEdit">${t("kyCustom")}</button>
       <button class="btn dark" id="skOk">${t("welGo")}</button></div>`;
@@ -11956,7 +11963,7 @@ const KEYDEF = [                                   // [action, default, label, s
   ["vPrev", "ArrowLeft", "skPrev", "viewer"], ["vNext", "ArrowRight", "skNext", "viewer"],
   ["vText", "T", "skT2", "viewer"], ["vDel", "Delete", "skDel", "viewer"], ["vPick", "Space", "skPick", "viewer"],
   ["quick", "Alt+Shift+M", "qsTitle", "os"],
-  ["snip", "Alt+Shift+S", "snipKey", "os"],       // 12-15: the screenshot tool (snip.py), Windows only for now
+  ["snip", "Alt+Shift+S", "snipKey", "os"],       // snip.py
   ["pause", "Ctrl+Alt+P", "pauseRec", "os"],      // 12-11: registered with Windows by the tray (hotkey.py)
 ];
 // taken by Windows, the window or text boxes: may not work, or would break something
@@ -11964,19 +11971,25 @@ const KEY_RESERVED = ["Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+Z", "Ctrl+Y", "Ctrl+A"
   "F5", "F11", "F12", "Alt+F4", "Alt+Tab", "Escape", "Enter", "Tab", "Backspace"];
 let capturingKey = false;
 const keyOf = (a) => { const u = (settings && settings.shortcuts) || {}; const d = KEYDEF.find(x => x[0] === a); return a in u ? u[a] : d ? d[1] : ""; };
-function comboOf(e) {
+function comboOf(e, globalKey=false) {
   let k = e.key;
+  if(IS_MAC && e.altKey && /^(Key[A-Z]|Digit[0-9])$/.test(e.code)) k=e.code.slice(-1);
   if (!k || ["Control", "Shift", "Alt", "Meta", "AltGraph", "CapsLock"].includes(k)) return "";
   if (k === " ") k = "Space";
   const sym = k.length === 1 && !/[a-z0-9]/i.test(k);    // "?" "/" ",": Shift is part of the key itself
   const m = [];
-  if (e.ctrlKey || e.metaKey) m.push("Ctrl");
+  if (e.ctrlKey || (e.metaKey && !(IS_MAC && globalKey))) m.push("Ctrl");
+  if (IS_MAC && globalKey && e.metaKey) m.push("Cmd");
   if (e.altKey) m.push("Alt");
   if (e.shiftKey && !sym) m.push("Shift");
   return [...m, k.length === 1 ? k.toUpperCase() : k].join("+");
 }
 const isKey = (e, a) => { const k = keyOf(a); return !!k && comboOf(e) === k; };
-const keyLabel = (k) => k ? k.split("+").map(x => `<kbd>${esc({ ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", ...(IS_MAC ? { Ctrl: "⌃", Alt: "⌥", Shift: "⇧" } : {}) }[x] || x)}</kbd>`).join("+") : `<span class="small" style="color:var(--muted)">${t("kyNone")}</span>`;
+const keyLabel = (k) => k ? k.split("+").map(x => `<kbd>${esc({ ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", ...(IS_MAC ? { Ctrl: "⌃", Alt: "⌥", Shift: "⇧", Cmd: "⌘" } : {}) }[x] || x)}</kbd>`).join("+") : `<span class="small" style="color:var(--muted)">${t("kyNone")}</span>`;
+function actionKeyLabel(a){
+  const key=keyOf(a);
+  return keyLabel(IS_MAC && key && !KEYDEF.some(x=>x[0]===a && x[3]==="os") ? key.replace("Ctrl+","Cmd+") : key);
+}
 function keyClashes() {                           // action -> what else uses its key
   const out = {};
   for (const [a, , , sc] of KEYDEF) {
@@ -11987,22 +12000,22 @@ function keyClashes() {                           // action -> what else uses it
     if (others.length) out[a] = t("kyClash", others.join("、"));
     else if (sc === "os" && !osKeyOk(k)) out[a] = t("kyNeedMod");
     else if (sc === "os" && pk && pk.key === k && pk.ok === false) out[a] = t("kyTaken");
-    else if (KEY_RESERVED.includes(k)) out[a] = t("kySys");
+    else if (KEY_RESERVED.includes(k) || (IS_MAC && KEY_RESERVED.includes(k.replace("Cmd+", "Ctrl+")))) out[a] = t("kySys");
   }
   return out;
 }
 // what hotkey.parse accepts: Ctrl or Alt with a key, or F1-F24 / Pause alone
-const osKeyOk = (k) => /(^|\+)(Ctrl|Alt)\+/.test(k) || /^(Shift\+)?(F([1-9]|1[0-9]|2[0-4])|Pause)$/.test(k);
+const osKeyOk = (k) => (IS_MAC && k.split("+").includes("Cmd")) || /(^|\+)(Ctrl|Alt)\+/.test(k) || /^(Shift\+)?(F([1-9]|1[0-9]|2[0-4])|Pause)$/.test(k);
 let keyCheck;
 function showKeysPage(note) {
   const clash = keyClashes();
   const row = ([a, , label]) => `<div class="kyrow${clash[a] ? " clash" : ""}" data-a="${a}"><span class="kylab">${t(label)}</span>
-      <span class="kykey">${keyLabel(keyOf(a))}</span>
+      <span class="kykey">${actionKeyLabel(a)}</span>
       <button class="btn kych">${t("kyChange")}</button><button class="btn kycl" ${keyOf(a) ? "" : "disabled"}>${t("kyClear")}</button>
       ${clash[a] ? `<div class="kyclash">⚠ ${esc(clash[a])}</div>` : ""}</div>`;
   mainFor("set:keys").innerHTML = `<div class="head"><h1>${t("setKeys")}</h1><div class="row"><button class="btn" id="kyReset">${t("kyReset")}</button></div></div>
     <div class="cols"><section class="col-main"><div class="meta" style="margin:-6px 0 14px">${t("kyNote")}</div>
-    <div class="card"><h2>${t("kyAny")}</h2><div class="small" style="color:var(--muted);margin:-4px 0 6px">${t("kyAnyNote")}</div>${KEYDEF.filter(x => x[3] === "os" && !(IS_MAC && x[0] === "snip")).map(row).join("")}</div>
+    <div class="card"><h2>${t("kyAny")}</h2><div class="small" style="color:var(--muted);margin:-4px 0 6px">${t("kyAnyNote")}</div>${KEYDEF.filter(x => x[3] === "os").map(row).join("")}</div>
     <div class="card"><button class="btn" id="qsConfig">${t("qsConfigure")}</button></div>
     <div class="card"><h2>${t("kyInApp")}</h2>${KEYDEF.filter(x => x[3] === "all").map(row).join("")}</div>
     <div class="card"><h2>${t("kyViewer")}</h2>${KEYDEF.filter(x => x[3] === "viewer").map(row).join("")}
@@ -12058,7 +12071,7 @@ function showKeysPage(note) {
       const grab = (e) => {
         e.preventDefault(); e.stopPropagation();
         if (e.key === "Escape") { done(); return showKeysPage(); }
-        const c = comboOf(e); if (!c) return;               // only a modifier so far: keep waiting
+        const c = comboOf(e, KEYDEF.some(x=>x[0]===a && x[3]==="os")); if (!c) return; // only a modifier so far: keep waiting
         done();
         const d = KEYDEF.find(x => x[0] === a)[1], m = mine();
         if (c === d) delete m[a]; else m[a] = c;

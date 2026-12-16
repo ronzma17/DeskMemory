@@ -1,0 +1,209 @@
+"""Mac adapter contracts without requiring access to a user's desktop or clipboard."""
+
+import contextlib
+import sys
+import threading
+from types import SimpleNamespace as NS
+
+import pytest
+from PIL import Image
+
+from deskmemory import mac_clipboard as clips
+from deskmemory import mac_keys as keys
+from deskmemory import mac_native as native
+from deskmemory import mac_snip, privacy, tray, updater
+
+
+@pytest.fixture
+def cocoa(monkeypatch):
+    monkeypatch.setitem(
+        sys.modules, "objc", NS(autorelease_pool=contextlib.nullcontext)
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "AppKit",
+        NS(
+            NSPasteboardTypePNG="png",
+            NSPasteboardTypeTIFF="tiff",
+            NSPasteboardTypeString="text",
+        ),
+    )
+    monkeypatch.setitem(sys.modules, "Foundation", NS(NSURL=object))
+    monkeypatch.setitem(sys.modules, "Quartz", NS())
+    monkeypatch.setattr(native, "_frame", threading.local())
+
+
+def test_register_only_intended_keys(monkeypatch):
+    for k in ("V", "F", "Shift+S", "Ctrl+Ctrl+K", "Meta+Q", "F21", ""):
+        assert keys.combo(k) is None
+    assert keys.combo("Alt+Shift+S") == (1, 2560)
+    assert keys.combo("Alt+Shift+V") == (9, 2560)
+    assert keys.combo("Alt+Shift+M") == (46, 2560)
+    assert keys.combo("Cmd+V") is None
+    assert keys.combo("Cmd+K") == (40, 256)
+    assert keys.combo("F12") == (111, 0)
+    monkeypatch.setattr(native, "_on_main", lambda f: f())
+    k = keys.Bindings("Test", lambda n: None)
+    k.handler.value = 1
+    k.target = 1
+    calls = []
+    k.lib = NS(
+        RegisterEventHotKey=lambda code, *args: int(code == 1),
+        UnregisterEventHotKey=lambda ref: calls.append(ref),
+    )
+    reports = []
+    k.update({1: "Alt+Shift+S", 2: "Alt+Shift+M"}, reports.append)
+    k.update({}, reports.append)
+    assert reports == [{2}, set()] and len(calls) == 1
+
+
+@pytest.mark.parametrize("kind", sorted(clips.PRIVATE_TYPES))
+def test_confidential_data_never_read(cocoa, kind):
+    assert clips.read(NS(pasteboardItems=list, types=lambda: {"text", kind})) is None
+
+
+def test_clipboard_classification(cocoa):
+    assert clips.read(
+        NS(
+            pasteboardItems=list,
+            types=lambda: {"text"},
+            stringForType_=lambda t: "https://example.org",
+        )
+    ) == ("url", "https://example.org", b"")
+    assert (
+        clips.read(
+            NS(
+                pasteboardItems=list,
+                types=lambda: {"text"},
+                stringForType_=lambda t: "a" * 64001,
+            )
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "condition", ["denied", "lost_focus", "locked", "changed", "ok"]
+)
+def test_paste_requires_current_target_and_permission(cocoa, monkeypatch, condition):
+    app = (123, "test", "TextEdit")
+    other = (456, "other", "Other")
+    seq = iter([app, app, other if condition == "lost_focus" else app, app])
+    monkeypatch.setattr(clips, "front", lambda: next(seq))
+    monkeypatch.setattr(clips, "copy", lambda *a: True)
+    monkeypatch.setattr(native, "accessibility_trusted", lambda: condition != "denied")
+    board = NS(changeCount=lambda: 2 if condition == "changed" else 1)
+    sys.modules["AppKit"].NSPasteboard = NS(generalPasteboard=lambda: board)
+    events = []
+    monkeypatch.setitem(
+        sys.modules,
+        "Quartz",
+        NS(
+            CGEventSourceFlagsState=lambda s: 0,
+            CGEventCreateKeyboardEvent=lambda s, k, down: (k, down),
+            kCGEventFlagMaskCommand=1,
+            CGEventSetFlags=lambda *a: None,
+            CGEventPostToPid=lambda pid, ev: events.append((pid, ev)),
+        ),
+    )
+    panel = NS(
+        mu=threading.RLock(),
+        seq=1,
+        opened=lambda: False,
+        key="",
+        api=NS(lock=NS(valid=lambda _: condition != "locked")),
+    )
+    result = clips.paste(panel, 1, direct=True)
+    assert result["ok"] == (condition != "locked")
+    assert events == (
+        [(123, (9, True)), (123, (9, False))] if condition == "ok" else []
+    )
+
+
+def test_display_scale_and_fullscreen(cocoa, monkeypatch):
+    screens = {1: (0, 0, 10, 8), 2: (-12, 0, 12, 8)}
+    bounds = {"X": -12, "Y": 0, "Width": 12, "Height": 8}
+    monkeypatch.setattr(native, "screen_map", lambda: screens)
+    monkeypatch.setattr(native, "_window_list", lambda: [{"kCGWindowBounds": bounds}])
+    monkeypatch.setattr(native, "display_scale", lambda d: 2 if d == 1 else 1)
+    monkeypatch.setattr(
+        native,
+        "_capture",
+        lambda fresh, d: (
+            Image.new("RGB", (20, 16), "red")
+            if d == 1
+            else Image.new("RGB", (12, 8), "blue")
+        ),
+    )
+    assert native.fullscreen()
+    bounds["Height"] = 7
+    assert not native.fullscreen()
+    img, x, y = native.grab_display(-1)
+    assert (img.size, x, y, native.recording_scale()) == ((12, 8), -12, 0, 1)
+    img, x, y = native.grab_display(0)
+    assert (img.size, x, y, native.recording_scale()) == ((44, 16), -24, 0, 2)
+    assert img.getpixel((23, 0)) == (0, 0, 255)
+    assert img.getpixel((24, 0)) == (255, 0, 0)
+    assert native.visible_windows()[0][2] == (-24, 0, 0, 14)
+    assert native.choose_screen(screens, 3, []) == 1
+
+
+def test_hot_unplug_discards_capture(cocoa, monkeypatch):
+    maps = iter([{1: (0, 0, 10, 8)}, {1: (0, 0, 8, 8)}])
+    monkeypatch.setattr(native, "screen_map", lambda: next(maps))
+    monkeypatch.setattr(native, "_window_list", list)
+    monkeypatch.setattr(native, "_capture", lambda *a: Image.new("RGB", (10, 8)))
+    with pytest.raises(RuntimeError):
+        native.grab_display(1)
+
+
+def test_retina_crop_and_drawing():
+    img = Image.new("RGB", (100, 80), "white")
+    ops = [dict(t="pen", pts=[(10, 10), (20, 10)], c="#000000", w=2)]
+    out = mac_snip.render(img, (50, 40), (5, 5, 25, 15), ops)
+    assert out.size == (40, 20) and out.getpixel((20, 10)) == (0, 0, 0)
+    assert img.getpixel((30, 20)) == (255, 255, 255)
+
+
+def test_recording_does_not_prompt_in_loop(cocoa, monkeypatch):
+    sys.modules["Quartz"].CGPreflightScreenCaptureAccess = lambda: False
+    monkeypatch.setitem(sys.modules, "ScreenCaptureKit", NS())
+    with pytest.raises(PermissionError):
+        native._capture(False)
+
+
+def test_mac_privacy():
+    s = privacy.Settings()
+    assert privacy.skip_reason("Safari", "", s)
+    assert privacy.skip_reason("Safari", "私人瀏覽", s)
+    assert privacy.skip_reason("loginwindow", "", s)
+    assert not privacy.skip_reason("Safari", "Manual", s)
+    assert privacy.skip_reason("Passwords", "", privacy.Settings(safe_mode=True))
+
+
+def test_no_windows_installer_on_mac(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    u = updater.Updater(tmp_path)
+    assert not u.can_self_update()
+    assert u.start(dict(zip_url="win", sums_url="sum"))["error"] == "no-asset"
+    u._set(phase="ready")
+    assert u.install(None)["phase"] == "ready"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX tray lock")
+def test_mac_tray_reopen(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    lock, bell = tray.first_tray(tmp_path)
+    try:
+        assert not bell.exists()
+        assert tray.first_tray(tmp_path) is None
+        assert bell.exists()
+    finally:
+        lock.close()
+
+
+def test_clipboard_checks_all_items(cocoa):
+    child = NS(types=lambda: ["org.nspasteboard.ConcealedType"])
+    assert (
+        clips.read(NS(types=lambda: {"text"}, pasteboardItems=lambda: [child])) is None
+    )

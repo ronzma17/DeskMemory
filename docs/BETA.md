@@ -70,4 +70,24 @@ python -m deskmemory.mac_preview
 
 仅在测试桌面上执行 `python -m deskmemory.mac_preview --capture-once`。若被拒绝，在系统隐私设置允许录屏后重新打开终端。测试只在内存中识别一次主屏，输出尺寸和行数。
 
-连续录制（12-13 起）：`python -m deskmemory record` 按真实像素截主屏、识别文字并加密保存，记下前台 App 和窗口标题，按 Ctrl+C 停止。数据在 `~/Library/Application Support/DeskMemory`。之后用 `python -m deskmemory search 关键词` 搜索，`python -m deskmemory show 编号` 用预览打开那张截图。暂不支持副屏、菜单栏和主窗口。签名应用还须验证钥匙串访问控制、重装、恢复、多屏、隐私窗口排除、菜单栏、通知、快捷键、公证和安装更新。
+如需从源码编译 SQLCipher，请先安装 Xcode Command Line Tools、Homebrew 的 sqlcipher、支持 Tk 的 Python 3.12。安装 requirements 前可设置以下变量。
+
+```sh
+export CFLAGS="-I$(brew --prefix sqlcipher)/include -I$(brew --prefix sqlcipher)/include/sqlcipher"
+export LDFLAGS="-L$(brew --prefix sqlcipher)/lib"
+export PKG_CONFIG_PATH="$(brew --prefix sqlcipher)/lib/pkgconfig"
+```
+
+在独立 macOS 测试账户中运行以下命令。临时目录只隔离本地记忆，钥匙串与登录项仍属于当前系统账户。只在测试桌面授权录屏。
+
+```sh
+export DESKMEMORY_HOME="$(mktemp -d)"
+python -m deskmemory tray
+```
+
+- 先拒绝录屏，确认没有截图，授权并重启后搜一段测试文字。换到左侧副屏、Retina 和全屏应用，测试跟随前台、热插拔、隐私遮罩及锁屏。分别检查 Safari 和 Chrome 无痕窗口，窗口标题不一定能反映隐私状态。
+- ⌥⇧S 截图。第一次单击选择窗口或屏幕，出现工具栏，再单击复制。检查框选、画笔、马赛克、中英文、⌘Z、⌘S、截图库与 OCR。单次手动截图限前台所在屏幕。
+- 菜单栏打开剪贴板并主动启用。测试文本、图、文件、置顶、搜索、删除、清空、锁定和暂停。⌥⇧V 开关面板，⌥⇧1–9 按顺序使用。不给辅助功能权限时仅复制，手动 ⌘V。授权后在文本编辑器验证，切换焦点不能误粘贴。验证剪贴板历史默认不进入 AI。
+- ⌥⇧M 呼出搜索，⌃⌥P 暂停与恢复。测试快捷键冲突、关闭主窗口保留面板、重复启动、登录项、提醒、浅深色与三种语言。
+- 用隔离的测试数据检查加密数据库、钥匙串拒绝、重启、恢复、Drive、问答与聊天。勿连接生产账户。测试结束后关闭登录项并从菜单栏退出。
+- 本机打包需先在虚拟环境安装 `python -m pip install 'pyinstaller>=6.10'`，再运行 `bash packaging/macos/build.sh`。在 dist/mac-架构 下解压开发包，验证启动与授权；分别在 Apple Silicon 和 Intel 上构建测试。仅限本机临时签名，未公证，不能公开分发。发布前需稳定签名、独立更新源、升级测试和公证。

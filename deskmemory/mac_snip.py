@@ -1,0 +1,141 @@
+"""Run Aqua Tk on the main thread of its own process. No unencrypted capture files."""
+
+from __future__ import annotations
+
+import io
+import subprocess
+import sys
+from pathlib import Path
+
+from . import mac_native, snipdraw
+
+
+def launch():
+    args = (
+        [sys.executable, "snip"]
+        if getattr(sys, "frozen", False)
+        else [sys.executable, "-m", "deskmemory.mac_snip"]
+    )
+    return subprocess.call(args, cwd=Path(__file__).resolve().parent.parent)
+
+
+def acquire():
+    screens = mac_native.screen_map()
+    windows = mac_native._window_list()
+    display = mac_native.choose_screen(screens, -1, windows)
+    left, top, w, h = screens[display]
+    image = mac_native._capture(True, display)
+    if screens != mac_native.screen_map():
+        raise RuntimeError("Display layout changed")
+    matches = []
+    for window in windows:
+        if window.get("kCGWindowLayer", 0) or not window.get("kCGWindowAlpha", 1):
+            continue
+        b = window.get("kCGWindowBounds") or {}
+        if not b.get("Width") or not b.get("Height"):
+            continue
+        x, y = round(b["X"]) - left, round(b["Y"]) - top
+        matches.append(
+            (
+                (x, y, x + round(b["Width"]), y + round(b["Height"])),
+                str(window.get("kCGWindowName") or ""),
+            )
+        )
+    return image, (left, top), (w, h), matches
+
+
+def render(original, size, selection, ops):
+    sx, sy = original.width / size[0], original.height / size[1]
+
+    def point(x, y):
+        return round(x * sx), round(y * sy)
+
+    scaled = [
+        dict(op, pts=[point(x, y) for x, y in op["pts"]], w=max(1, round(op["w"] * sx)))
+        for op in ops
+    ]
+    x, y, r, b = selection
+    return snipdraw.render(original, scaled).crop((*point(x, y), *point(r, b)))
+
+
+def put_image(img):
+    from AppKit import NSPasteboard, NSPasteboardTypePNG
+    from Foundation import NSData
+
+    out = io.BytesIO()
+    img.save(out, "PNG", compress_level=2)
+    data = out.getvalue()
+    board = NSPasteboard.generalPasteboard()
+    board.clearContents()
+    return bool(
+        board.setData_forType_(
+            NSData.dataWithBytes_length_(data, len(data)), NSPasteboardTypePNG
+        )
+    )
+
+
+def work_area(center):
+    import AppKit
+
+    screens = AppKit.NSScreen.screens()
+    height = screens[0].frame().size.height
+    for screen in screens:
+        if not center or AppKit.NSMouseInRect(
+            (center[0], height - center[1]), screen.frame(), False
+        ):
+            f = screen.visibleFrame()
+            return tuple(
+                round(x)
+                for x in (
+                    f.origin.x,
+                    height - f.origin.y - f.size.height,
+                    f.origin.x + f.size.width,
+                    height - f.origin.y,
+                )
+            )
+    return work_area(None)
+
+
+def focus_overlay(win):
+    import AppKit as ak
+
+    app = ak.NSApplication.sharedApplication()
+    for window in app.windows():
+        if window.title() == win.title():
+            window.setCollectionBehavior_(
+                ak.NSWindowCollectionBehaviorMoveToActiveSpace
+                | ak.NSWindowCollectionBehaviorFullScreenAuxiliary
+            )
+            window.setLevel_(ak.NSStatusWindowLevel)
+            window.makeKeyAndOrderFront_(None)
+            break
+    app.activateIgnoringOtherApps_(True)
+    win.focus_force()
+
+
+def run(cfg, lang):
+    import tkinter as tk
+
+    from .snip import Library, Overlay
+
+    if not mac_native.screen_access(ask=True):
+        mac_native.open_privacy("screen")
+        return 1
+    # Capture before Tk can become frontmost or put an empty root window on the display.
+    frame = acquire()
+    root = tk.Tk()
+    root.withdraw()
+    lib = Library(cfg)
+    Overlay(root, cfg, lang, lib, lambda: root.after(1900, root.quit), mac_frame=frame)
+    root.mainloop()
+    lib.wait()
+    root.destroy()
+    return 0
+
+
+if __name__ == "__main__":
+    from .config import Config
+    from .privacy import load_settings
+
+    cfg = Config()
+    raise SystemExit(run(cfg, load_settings(cfg.data_dir).ui_lang))

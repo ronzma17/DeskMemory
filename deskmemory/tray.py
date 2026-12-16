@@ -430,7 +430,19 @@ def first_tray(data_dir: Path):
 
     Yes: returns an "event" (a Windows doorbell) that a later start rings.
     No:  rings the running tray's doorbell, so IT opens its window, and returns None.
-    Not on Windows: True (no doorbell)."""
+    On macOS keep a separate tray lock even when recording is paused."""
+    if sys.platform == "darwin":
+        import fcntl
+        data_dir.mkdir(parents=True, exist_ok=True)
+        lock = (data_dir / "tray.lock").open("a")
+        bell = data_dir / "tray.show"
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            lock.close()
+            bell.touch()
+            return None
+        return lock, bell
     if sys.platform != "win32":
         return True
     import win32api
@@ -682,16 +694,22 @@ def run_tray(cfg: Config, login: bool = False) -> int:
         else:
             show_mode("full")
 
+    def pause_label(item):
+        if sys.platform != "darwin":
+            return "Resume recording" if control.paused.is_set() else "Pause recording"
+        if control.paused.is_set():
+            return tool_label("Resume recording", "继续录制", "繼續錄製")(item)
+        return tool_label("Pause recording", "暂停录制", "暫停錄製")(item)
+
     menu = pystray.Menu(
-        pystray.MenuItem("Open DeskMemory", open_ui, default=True),  # = left-click
-        pystray.MenuItem("Quick Search", lambda icon, item: show_mode("mini")),
-        pystray.MenuItem(lambda item: "Resume recording" if control.paused.is_set()
-                         else "Pause recording", toggle_pause),
-        pystray.MenuItem("Safe mode", toggle_safe, checked=lambda item: safe_now()),
+        pystray.MenuItem(tool_label("Open DeskMemory", "打开 DeskMemory", "開啟 DeskMemory") if sys.platform == "darwin" else "Open DeskMemory", open_ui, default=True),  # = left-click
+        pystray.MenuItem(tool_label("Quick Search", "快速搜索", "快速搜尋") if sys.platform == "darwin" else "Quick Search", lambda icon, item: show_mode("mini")),
+        pystray.MenuItem(pause_label, toggle_pause),
+        pystray.MenuItem(tool_label("Safe mode", "安全模式", "安全模式") if sys.platform == "darwin" else "Safe mode", toggle_safe, checked=lambda item: safe_now()),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Quit DeskMemory", quit_),
+        pystray.MenuItem(tool_label("Quit DeskMemory", "退出 DeskMemory", "結束 DeskMemory") if sys.platform == "darwin" else "Quit DeskMemory", quit_),
         *([pystray.Menu.SEPARATOR, pystray.MenuItem(tool_label("Take a screenshot", "截图", "截圖"), snip_now),
-           pystray.MenuItem(tool_label("Clipboard", "剪贴板", "剪貼簿"), open_clips)] if sys.platform == "win32" else []),
+           pystray.MenuItem(tool_label("Clipboard", "剪贴板", "剪貼簿"), open_clips)] if sys.platform in ("win32", "darwin") else []),
     )
     from .tray_menu import icon_class
     icon = icon_class(pystray.Icon)("DeskMemory", make_icon("recording", brainicon_size()), "DeskMemory", menu)
@@ -699,6 +717,15 @@ def run_tray(cfg: Config, login: bool = False) -> int:
 
     def listen_for_show() -> None:
         """Someone started DeskMemory again (Start menu, desktop icon): show OUR window."""
+        if sys.platform == "darwin":
+            _, bell = show_event
+            while not control.stop.wait(.4):
+                try:
+                    bell.unlink()
+                except FileNotFoundError:
+                    continue
+                open_ui(icon, None)
+            return
         import win32event
         while not control.stop.is_set():
             if win32event.WaitForSingleObject(show_event, 1000) == win32event.WAIT_OBJECT_0:
@@ -739,7 +766,7 @@ def run_tray(cfg: Config, login: bool = False) -> int:
             control.stop.wait(LOGIN_DELAY)
             if control.stop.is_set():
                 return
-        if sys.platform == "win32" and (cfg.data_dir / "clipboard.enabled").exists():
+        if sys.platform in ("win32","darwin") and (cfg.data_dir / "clipboard.enabled").exists():
             from .web import WebUI
             try:
                 with ui_lock:
@@ -750,7 +777,7 @@ def run_tray(cfg: Config, login: bool = False) -> int:
         worker.start()
         threading.Thread(target=reminders, name="reminders", daemon=True).start()
         from . import hotkey
-        if sys.platform == "win32":
+        if sys.platform in ("win32","darwin"):
             try:
                 from .snip import SnipService
                 snips.append(SnipService(cfg, lambda: load_settings(cfg.data_dir).ui_lang).start())

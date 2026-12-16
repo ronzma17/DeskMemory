@@ -58,7 +58,7 @@ async function change(action,body={}){
    if(!allowed)action='copy';
  }
  const result=await call(action,body);
- if(action==='paste'){if(!result.pasted)flash(l[result.ok?15:16]);}
+ if(action==='paste'){if(isMac && result.ok && !result.pasted)flash(tr("Copied · press ⌘V to paste","已复制 · 按 ⌘V 粘贴","已複製 · 按 ⌘V 貼上"));else if(!result.pasted)flash(l[result.ok?15:16]);}
  else if(action==='copy')flash(l[result.ok?15:16]);
  else await refresh();
  }catch{flash(l[16])}
@@ -95,6 +95,7 @@ async function refresh(){
    if(++misses>=4){list.replaceChildren();window.pywebview?.api.close()}
  }finally{fetching=false}
 }
+const isMac=/Mac/.test(navigator.platform);
 function tr(en,cn,tw){return l===strings.en?en:l===strings['zh-Hant']?tw:cn}
 async function editClip(data){
  const r=await call('read',data);
@@ -125,7 +126,7 @@ function draw(){
  $('#filter').innerHTML=svg('filter')+l[2+types.indexOf(filter)];
  const paused=prefs.paused==='1',enabled=prefs.enabled==='1';
  $('#pause').innerHTML=svg(paused?'play':'pause')+l[paused?13:12];
- hint.innerHTML=paused?l[29]:failed.length?l[28]+' · '+failed.join(', '):prefs.keys==='0'?'':'<kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>1–9</kbd> '+l[14];
+ hint.innerHTML=paused?l[29]:failed.length?l[28]+' · '+failed.join(', '):prefs.keys==='0'?'':(isMac?'<kbd>⌥⇧</kbd> <kbd>1–9</kbd> ':'<kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>1–9</kbd> ')+l[14];
  list.replaceChildren();
  $('#pause').hidden=$('#settings').hidden=!enabled;
  hint.hidden=!enabled;
@@ -186,7 +187,8 @@ function menu(items){
 }
 $('#filter').onclick=()=>menu(types.map((t,i)=>[l[i+2],filter===t,()=>{filter=t;draw()}]));
 $('#settings').onclick=()=>menu([
- [l[21]+' · Alt+Shift+V / 1–9',prefs.keys!=='0',()=>change('keys',{value:prefs.keys==='0'})],
+ ...(isMac?[[tr("Direct paste · Accessibility settings","直接粘贴 · 辅助功能设置","直接貼上 · 輔助使用設定"),false,()=>window.pywebview.api.accessibility()]]:[]),
+ [l[21]+(isMac?' · ⌥⇧V / 1–9':' · Alt+Shift+V / 1–9'),prefs.keys!=='0',()=>change('keys',{value:prefs.keys==='0'})],
  [l[22],prefs.ai==='1',()=>{if(prefs.ai==='1'||confirm(l[27]))change('ai',{value:prefs.ai!=='1'})}],
  [l[20],false,()=>{if(confirm(l[20]+'?'))change('clear')}]
 ]);

@@ -30,7 +30,9 @@ def active_window() -> tuple[str, str]:
     if sys.platform == "darwin":                    # 12-13: the Mac
         try:
             from .mac_native import active_window as mac
-            return mac()
+            import objc
+            with objc.autorelease_pool():
+                return mac()
         except Exception:
             return "", ""
     try:
@@ -64,11 +66,11 @@ def visible_windows() -> list[tuple[str, str, tuple[int, int, int, int], int]]:
     """
     import sys
     if sys.platform == "darwin":
-        try:
-            from .mac_native import visible_windows as mac
+        # A missing window list cannot be treated as a desktop with no exclusions.
+        from .mac_native import visible_windows as mac
+        import objc
+        with objc.autorelease_pool():
             return mac()
-        except Exception:
-            return []
     try:
         import ctypes
         import psutil

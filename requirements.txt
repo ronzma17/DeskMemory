@@ -30,3 +30,4 @@ pyobjc-framework-ScreenCaptureKit>=10.1; sys_platform == "darwin"
 pyobjc-framework-Vision>=10.1; sys_platform == "darwin"
 pyobjc-framework-Quartz>=10.1; sys_platform == "darwin"
 pywebview>=6.0; sys_platform == "darwin"     # 12-13: the app window (WKWebView)
+pyobjc-framework-Cocoa>=10.1; sys_platform == "darwin"

@@ -42,10 +42,12 @@ from .selfscreen import own_window
 SETTINGS_VERSION = 2
 
 # ---- built-in rules (not settings) ------------------------------------------------
-LOCK_APPS = {"lockapp.exe", "logonui.exe"}
-PRIVATE_WINDOW_MARKERS = ["InPrivate", "Incognito", "Private Browsing", "无痕", "隐身", "無痕", "隱身"]
+LOCK_APPS = {"lockapp.exe", "logonui.exe", "loginwindow", "screensaverengine", "securityagent"}
+PRIVATE_WINDOW_MARKERS = ["InPrivate", "Incognito", "Private Browsing", "Private Window", "私人浏览", "私密浏览", "私密瀏覽", "私人瀏覽", "无痕", "隐身", "無痕", "隱身"]
 PASSWORD_MANAGERS = {"1password.exe", "keepass.exe", "keepassxc.exe", "bitwarden.exe",
-                     "dashlane.exe", "lastpass.exe"}
+                     "dashlane.exe", "lastpass.exe", "1password", "1password 7", "bitwarden",
+                     "keepassxc", "dashlane", "lastpass", "passwords", "keychain access",
+                     "密码", "密碼", "钥匙串访问", "鑰匙圈存取"}
 
 
 @dataclass
@@ -198,6 +200,10 @@ def load_settings(data_dir: Path) -> Settings:
 def skip_reason(app: str, title: str, s: Settings) -> str | None:
     """Why this window must not be captured, or None if it's fine."""
     a, t = (app or "").lower(), (title or "").lower()
+    if not t and (s.safe_mode or not s.record_private) and a in {
+        "safari", "google chrome", "firefox", "microsoft edge", "brave browser", "arc", "opera"
+    }:
+        return "browser title unavailable"
     # Always: there's nothing to remember on the lock screen.
     if not app and not title:
         return "no window (locked or switching)"

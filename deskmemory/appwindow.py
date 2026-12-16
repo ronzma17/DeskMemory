@@ -697,6 +697,9 @@ def _queue_panel_action(panel, action):
 
 def run_window(url: str, data_dir: Path) -> int:
     """Show the page in a window and block until it is closed (main thread only)."""
+    if "/clipboard?" in url and sys.platform == "darwin":
+        from .mac_clipboard import show_panel
+        return show_panel(url)
     if "/clipboard?" in url and sys.platform == "win32":
         import webview
         class Panel:
@@ -888,7 +891,7 @@ def run_app(cfg) -> int:
     ui = WebUI(cfg)
     ui.desktop = True
     on_snip = None
-    if sys.platform == "win32":
+    if sys.platform in ("win32","darwin"):
         from .snip import SnipService
         ui.api.snip_service = SnipService(cfg, lambda: load_settings(cfg.data_dir).ui_lang).start()
         on_snip = ui.api.snip_service.trigger

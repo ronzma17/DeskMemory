@@ -7,7 +7,7 @@ online game's ping or a video call stutters. So a backup:
   * sends at most about half of what the line can carry (see drive.upload);
   * packs and sends at Windows' background priority (CPU, disk and memory).
 
-Windows only; elsewhere nothing is ever "busy" and priorities stay as they are.
+Full-screen detection also runs on macOS. Microphone and priority controls are Windows-only.
 """
 from __future__ import annotations
 
@@ -20,6 +20,12 @@ MIC_KEY = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\Co
 
 def fullscreen_in_front() -> bool:
     """The window in front covers its whole monitor (and isn't the desktop itself)."""
+    if sys.platform == "darwin":
+        try:
+            from .mac_native import fullscreen
+            return fullscreen()
+        except Exception:
+            return False
     if not IS_WIN:
         return False
     import ctypes
