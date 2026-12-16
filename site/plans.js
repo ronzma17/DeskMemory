@@ -21,6 +21,8 @@ const DeskPlans = (() => {
     annualNote: "{0} a year, renews yearly until you cancel.",
     annualShort: "Renews yearly until you cancel. Cancel anytime.",
     gift: "Welcome gift",
+    was: "Regular price",
+    tk: ["Welcome gift", "1,000 free Credits", "Sign in · valid for 30 days", "+ 30 days of AI summaries & to\u2011dos", "No card"],
     trial: "Sign in to get <strong>1,000 free Credits valid for 30 days</strong> and 30 days of AI summaries and to-do updates. No card needed.",
     labels: ["Explore Free", "Explore Pro", "Explore Max"],
     compare: "Compare all features and prices",
@@ -38,7 +40,7 @@ const DeskPlans = (() => {
         "<b>9,000 Credits a month</b> for more questions and follow-ups.",
         "<b>Only remember the gist?</b> Ask AI to find the answer and check the screenshots and files it cites.",
         "<b>Daily AI updates included.</b> Summaries, weekly reports and to-do checks use no Credits.",
-        "Unlock more Claude and Gemini models. <b>Auto</b> picks one for each question."
+        "Unlock more Claude and Gemini models, <b>smartly matched</b> to each question by AI."
       ],
       [
         "Everything in <b>Pro</b>",
@@ -87,6 +89,8 @@ const DeskPlans = (() => {
     annualNote: "每年 {0}，自动续费，可随时取消",
     annualShort: "每年自动续费，可随时取消",
     gift: "新人礼遇",
+    was: "原价",
+    tk: ["新人礼遇", "免费送 1,000 点", "登录即领 · 30 天有效", "+ 30 天 AI 整理体验", "无需绑卡"],
     trial: "新用户登录即送 <strong>1,000 点，30 天有效</strong>，另享 30 天 AI 整理体验，无需绑卡。",
     labels: ["看看免费版能做什么", "查看 Pro 权益", "查看 Max 权益"],
     compare: "查看完整套餐对比",
@@ -153,6 +157,8 @@ const DeskPlans = (() => {
     annualNote: "每年 {0}，自動續費，可隨時取消",
     annualShort: "每年自動續費，可隨時取消",
     gift: "新人禮遇",
+    was: "原價",
+    tk: ["新人禮遇", "免費送 1,000 點", "登入即領 · 30 天有效", "+ 30 天 AI 整理體驗", "無需綁卡"],
     trial: "新用戶登入即送 <strong>1,000 點，30 天有效</strong>，另享 30 天 AI 整理體驗，無需綁卡。",
     labels: ["看看免費版能做什麼", "檢視 Pro 權益", "檢視 Max 權益"],
     compare: "檢視完整方案比較",
@@ -202,6 +208,17 @@ const DeskPlans = (() => {
   };
   const crown = '<svg class="dp-crown" viewBox="0 0 15 10" shape-rendering="crispEdges"><path fill="#281830" d="M0 2h2v1h2v1h1V2h1V0h3v2h1v2h1V3h2V2h2v5h-1v3H1V7H0z"/><path fill="#ffcb31" d="M1 4h2v1h3V3h1V1h1v2h1v2h3V4h2v2h-1v3H2V6H1z"/><path fill="#fd6383" d="M7 5h1v2H7z"/></svg>';
 
+  // 12-15 website: the welcome gift as a coupon taped onto the Free card (the app keeps its own line)
+  const giftBox = '<svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true"><path fill="#261c37" d="M2 5h12v4h-1v6H3V9H2z"/><path fill="#ff96b8" d="M3 6h10v2H3zM4 9h8v5H4z"/><path fill="#ffd34d" d="M7 6h2v8H7z"/><path fill="#261c37" d="M4 1h3v1h1v3H5V4H4zM9 1h3v3h-1v1H8V2h1z"/><path fill="#ffd34d" d="M5 2h1v1h1v1H5zM10 2h1v2H9V3h1z"/><path fill="#fff" d="M4 9h2v1H4z" opacity=".6"/></svg>';
+  function ticket(copy) {
+    const [kicker, big, when, plus, card] = copy.tk;
+    return `<div class="dp-ticket" role="note" aria-label="${kicker}">
+      <div class="dp-tstub">${giftBox}<i></i><i></i></div>
+      <div class="dp-tbody"><span class="dp-tkick">${kicker}</span><strong>${big}</strong>
+        <span>${when}<br>${plus}</span></div><em class="dp-tstamp">${card}</em>
+    </div>`;
+  }
+
   const tiers = ["free", "pro", "max"];
   function mascot(tier, brain) {
     const head = brain || '<img src="' + HERE + 'img/brain.png" alt="">';
@@ -233,9 +250,9 @@ const DeskPlans = (() => {
       return `<article class="plan ${tier}${current ? " cur" : ""}">
         ${ribbon}<div class="dp-top"><h3 class="dp-name">${names[i]}</h3>${label}${mascot(tier, app?.brain)}</div>
         <p class="dp-tagline">${copy.taglines[i]}</p>
-        <div class="pprice"><strong>${prices[i]}</strong>${unit}</div>
+        <div class="pprice"><strong>${prices[i]}</strong>${i === 1 && intro ? `<s class="dp-was" aria-label="${copy.was || "was"} ${app?.pro || "$16.99"}">${app?.pro || "$16.99"}</s>` : ""}${unit}</div>
         ${app ? "" : `<p class="dp-note">${notes[i]}</p>`}
-        <ul class="dp-list">${copy.benefits[i].map(text => `<li>${text}</li>`).join("")}</ul>
+        ${!i && !app ? '<div class="dp-listwrap">' : ""}<ul class="dp-list">${copy.benefits[i].map(text => `<li>${text}</li>`).join("")}</ul>${!i && !app ? ticket(copy) + "</div>" : ""}
         <div class="dp-footer">${current && app?.actions[tier] ? compare + `<div class="dp-extra">${app.actions[tier]}</div>` : app?.actions[tier] || compare}${app ? `<p class="dp-note dp-under">${notes[i]}</p>` : ""}</div>
       </article>`;
     });
@@ -248,7 +265,7 @@ const DeskPlans = (() => {
           ${i ? copy.annual + " <small>" + copy.save + "</small>" : copy.monthly}</button>`).join("")}
       </div>
       <div class="plans prices">${cards.join("")}</div>
-      ${!app || app.showGift ? `<div class="dp-gift"><b>${copy.gift}</b><span>${copy.trial}</span></div>` : ""}
+      ${app && app.showGift ? `<div class="dp-gift"><b>${copy.gift}</b><span>${copy.trial}</span></div>` : ""}
       <details><summary>${copy.compare}</summary>
         <div class="dp-scroll" tabindex="0" role="region" aria-label="${copy.compare}">
           <table><thead><tr>${[copy.feature, ...names].map(name => `<th scope="col">${name}</th>`).join("")}</tr></thead>

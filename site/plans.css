@@ -184,3 +184,33 @@
   html[data-theme] .dmPlans [data-tier=pro] :is(th,td):nth-child(3) { background:#322842; color:#e6d6ff; }
   html[data-theme] .dmPlans :focus-visible { outline-color:#baadff; }
 }
+
+/* 12-15 website: the welcome gift is a coupon taped onto the Free card, tilted like it was stuck on by hand */
+.dmPlans .dp-listwrap { display:flex; flex-direction:column; }
+.dmPlans .dp-listwrap .dp-list { flex:none; margin-bottom:12px; }
+.dmPlans .dp-ticket { position:relative; display:grid; grid-template-columns:54px 1fr; margin:8px 6px 20px 2px; text-align:left;
+  background:#fff0b6; color:#261c37; border:2px solid #261c37; border-radius:10px; box-shadow:4px 4px #261c37;
+  transform:rotate(-2deg); transition:transform .18s cubic-bezier(.3,1.4,.5,1); }
+.dmPlans .dp-ticket:hover { transform:rotate(0deg) translateY(-3px); }
+.dmPlans .dp-ticket:before { content:""; position:absolute; left:46%; top:-10px; width:66px; height:18px; transform:translateX(-50%) rotate(3deg);
+  background:repeating-linear-gradient(135deg,#ffc6d8d9 0 6px,#ffb3cbd9 6px 12px); }
+.dmPlans .dp-tstub { position:relative; display:grid; place-items:center; border-right:2px dashed #261c37; background:#ffe27a; border-radius:8px 0 0 8px; }
+.dmPlans .dp-tstub svg { width:34px; height:34px; image-rendering:pixelated; }
+.dmPlans .dp-tstub i { position:absolute; right:-9px; width:16px; height:16px; border-radius:50%; background:#fff; border:2px solid #261c37; }
+.dmPlans .dp-tstub i:first-of-type { top:-9px; clip-path:inset(50% 0 0 0); }
+.dmPlans .dp-tstub i + i { bottom:-9px; clip-path:inset(0 0 50% 0); }
+.dmPlans .dp-tbody { display:flex; flex-direction:column; padding:9px 12px 10px 13px; line-height:1.45; font-size:12.5px; color:#4a3f5c; }
+.dmPlans .dp-tkick { font-size:11px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; color:#a02954; }
+.dmPlans .dp-tbody strong { font:800 21px/1.2 Inter, 'Noto Sans SC', sans-serif; letter-spacing:-.5px; margin:1px 0 3px; color:#261c37; }
+.dmPlans .dp-tstamp { position:absolute; right:-10px; top:-14px; font-style:normal; font-size:11px; font-weight:800; white-space:nowrap;
+  padding:2px 8px; border:2px solid #2a7a5c; color:#2a7a5c; background:#effbf4; border-radius:6px; transform:rotate(7deg);
+  box-shadow:2px 2px #261c37; }
+@media (prefers-reduced-motion:no-preference) {
+  .dmPlans .dp-ticket svg { animation:dpGift 2.4s steps(2) infinite; }
+}
+@keyframes dpGift { 0%, 70%, 100% { transform:none; } 80% { transform:translateY(-3px) rotate(-6deg); } 90% { transform:translateY(-1px) rotate(5deg); } }
+
+/* 12-15: the first-month price with the regular price beside it, crossed out with one slash */
+.dmPlans .dp-was { position:relative; font:800 28px/1.2 Arial,sans-serif; letter-spacing:-1px; color:#8d849a; text-decoration:none; padding:0 2px; }
+.dmPlans .dp-was:after { content:""; position:absolute; left:-3px; right:-3px; top:52%; height:3px; background:#d2457a; border-radius:2px; transform:rotate(-12deg); }
+.dmPlans .dp-tbody { overflow-wrap:normal; }
