@@ -238,12 +238,15 @@ function draw(){
  if(filter==='pin'?!r.pin:filter!=='all'&&filter!==r.kind)continue;
  if(!(r.value+' '+r.app).toLowerCase().includes(input.value.trim().toLowerCase()))continue;
  const n=types.indexOf(r.kind), row=document.createElement('div');
- row.className='row'+(r.pin?' pinned':'');row.tabIndex=0;row.title=r.value;
+ row.className='row'+(r.pin?' pinned':'');row.tabIndex=0;
  row.innerHTML='<span class="key">'+(r.slot<=9?r.slot:'·')+'</span>'+(n===4?'<img class="mini" alt="">':'')+
  '<div class="content"><div class="meta"><span class="badge" style="color:'+colors[n]+'">'+svg(n===3?'link':r.kind)+l[2+n]+'</span><time></time></div><div class="summary"></div></div><button class="more" title="'+l[17]+'">'+svg('trash')+'</button><button class="pin" title="'+l[r.pin?19:18]+'">'+svg('pin')+'</button>';
  row.querySelector('time').textContent=r.app+' · '+new Date(r.ts*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
  const source=row.querySelector('time');
- source.title=source.textContent;
+ source.onpointerenter=()=>{
+   if(source.scrollWidth>source.clientWidth+1)source.title=source.textContent;
+   else source.removeAttribute('title');
+ };
  row.querySelector('.summary').textContent=r.value;
  const data={id:r.id};
  if(n===4)call('thumb',data).then(o=>{if(o.png)row.querySelector('img').src='data:image/png;base64,'+o.png}).catch(()=>{});

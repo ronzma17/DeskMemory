@@ -150,8 +150,8 @@ def load_settings(data_dir: Path) -> Settings:
     """Read settings.json; create it (all lists empty) if it doesn't exist yet."""
     path = settings_path(data_dir)
     if not path.exists():
-        from .config import installer_language
-        s = Settings(ui_lang=installer_language() or "en")
+        from .config import installer_language, windows_language
+        s = Settings(ui_lang=installer_language() or windows_language())
         save_settings(data_dir, s)
         return s
     data = json.loads(path.read_text(encoding="utf-8"))

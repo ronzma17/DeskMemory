@@ -2263,7 +2263,9 @@ class Api:
         busy = self._stop_auto_upload()
         if busy:
             return busy
-        r = self._relay_post("/v1/account/delete", {"confirm": str(body.get("confirm", ""))[:200]})
+        r = self._relay_post("/v1/account/delete", {"confirm": str(body.get("confirm", ""))[:200],
+                                               "feedback": str(body.get("feedback", ""))[:40],
+                                               "comment": str(body.get("comment", ""))[:300]})
         if r.get("error"):
             return r
         self._drive_backups_gone()            # 12-09: nobody can open them now; don't leave them taking space
@@ -3760,6 +3762,14 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.rating_answer(body))
                 if url.path == "/api/chats/delete":
                     return self._json(api.chat_delete(body))
+                if url.path == "/api/billing/stop":
+                    if api._preview():
+                        return self._json({"error": "preview"})
+                    result = api._relay_post("/v1/billing/stop", {
+                        "feedback": body.get("feedback"), "comment": body.get("comment")})
+                    if result.get("cancels"):
+                        api._me = None
+                    return self._json(result)
                 if url.path == "/api/billing/portal":
                     return self._json(api.billing_portal())
                 if url.path == "/api/billing/switch":
@@ -3835,7 +3845,7 @@ def make_handler(api: Api, token: str, port: int):
                     # new Function(), which needs 'unsafe-eval'; WebView2 on Windows doesn't.
                     evals = " 'unsafe-eval'" if sys.platform == "darwin" else ""
                     return self._send(200, page_html(api.data_dir), "text/html; charset=utf-8", {
-                        "Content-Security-Policy": "default-src 'self'; img-src 'self' blob:;"
+                        "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:;"
                         " style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'" + evals})
                 if url.path == "/api/lock":       # free: the lock screen needs language + state
                     from .privacy import load_settings

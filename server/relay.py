@@ -387,8 +387,7 @@ def plan_of(user: str, acct: dict | None, now: float | None = None) -> dict:
 
 
 def gone_key(user: str) -> str:
-    """A deleted account leaves only this: a hash of the address and when. So the free
-    welcome points aren't handed out again, and old sign-ins stop working (12-09)."""
+    """Hash-keyed deletion time and subscription-history flag prevent repeat offers."""
     return "gone:" + hashlib.sha256(user.strip().lower().encode()).hexdigest()
 
 
@@ -398,11 +397,14 @@ def account(user: str, now: float | None = None) -> dict:
     acct = u.get_account(user)
     if acct is None:
         now = now or time.time()
-        if "welcome" in plans() and welcome_days() > 0 and not u.get_account(gone_key(user)):
+        gone = u.get_account(gone_key(user))
+        if "welcome" in plans() and welcome_days() > 0 and not gone:
             # The signed-in desktop claims immediately with its device hash.
             acct = {"plan": "free", "why": "free", "until": 0, "created": now, "welcome_pending": True}
         else:
             acct = {"plan": "free", "why": "free", "until": 0, "created": now}
+        if gone and gone.get("ever_subscribed", True):
+            acct["ever_subscribed"] = True
         acct = u.create_account(user, acct)
     return acct
 
@@ -478,6 +480,49 @@ def _spend_rewards(lots, cost):
         lots[expiry] -= debit
         remaining -= debit
     return cost - remaining
+
+
+def _lease_change(active, ticket, reservation, read):
+    # Leases expire if a worker dies. Never store prompts or AI responses here.
+    now = time.time()
+    live = {k: v for k, v in active.items() if v["expires"] > now and k != ticket}
+    if reservation is None:
+        return live
+    period, limit, cost = reservation
+    busy = HTTPException(503, "Another answer is in progress. Please try again shortly.")
+    if len(live) >= 2:
+        raise busy
+    if cost:
+        balance = max(0, limit - read(period))
+        if balance < cost or live:
+            balance += read("lesson-left")
+            if period != "gift":
+                balance += max(0, read("credits-bought") - read("credits-used"))
+        if balance <= 0:
+            raise HTTPException(429, _over(limit, period))
+        held = sum(v["cost"] for v in live.values())
+        # Preserve the last-answer policy, but that answer must run alone.
+        if held and held + cost > balance:
+            raise busy
+    live[ticket] = {"expires": now + 240, "cost": cost}
+    return live
+
+
+def _output_limit(upstream):
+    config = upstream.get("generationConfig", {})
+    if not isinstance(config, dict):
+        raise HTTPException(400, "invalid generation config")
+    n = config.get("maxOutputTokens", 8192)
+    if type(n) is not int or n < 1:
+        raise HTTPException(400, "invalid output limit")
+    clean = {k: config[k] for k in ("temperature", "topP", "topK", "stopSequences",
+                                    "responseMimeType", "responseSchema") if k in config}
+    thinking = config.get("thinkingConfig")
+    if isinstance(thinking, dict) and "thinkingLevel" in thinking:
+        clean["thinkingConfig"] = {"thinkingLevel": thinking["thinkingLevel"]}
+    clean["maxOutputTokens"] = min(n, 8192)
+    upstream["generationConfig"] = clean
+    return clean["maxOutputTokens"]
 
 
 class Usage:
@@ -576,6 +621,17 @@ class Usage:
             self.db.commit()
             return self.used(user, period)
 
+    def lease(self, user, ticket, reservation=None):
+        key = _hashed("inflight", user)
+        with self.lock, self.db:
+            # Take the SQLite writer lock before reading balances.
+            self.db.execute("INSERT OR IGNORE INTO accounts VALUES (?, '{}')", (key,))
+            live = _lease_change(self.get_account(key), ticket, reservation, lambda k: self.used(user, k))
+            if live:
+                self.db.execute("UPDATE accounts SET data=? WHERE user=?", (json.dumps(live), key))
+            else:
+                self.db.execute("DELETE FROM accounts WHERE user=?", (key,))
+
     def settle_answer(self, user, period, limit, cost):
         # The provider reports the price only after answering. Never turn the
         # final step into debt against a future pack, even with concurrent chats.
@@ -638,6 +694,7 @@ class Usage:
     def count_accounts(self) -> int:
         return self.db.execute("SELECT COUNT(*) FROM accounts WHERE user NOT LIKE 'code:%'"
                                " AND user NOT LIKE 'gone:%' AND user NOT LIKE 'stripe:%'"
+                               " AND user NOT LIKE 'inflight:%' AND user NOT LIKE 'delete-refund:%'"
                                " AND user NOT LIKE 'welcome-pc:%' AND user NOT LIKE 'welcome-email:%'").fetchone()[0]
 
     def delete_user(self, user: str) -> None:
@@ -812,6 +869,22 @@ class FirestoreUsage:
         if period == "lesson-left":
             return sum(_live_rewards((snap.to_dict() or {}).get("lots", {})).values())
         return (snap.to_dict() or {}).get("n", 0) if snap.exists else 0
+
+    def lease(self, user, ticket, reservation=None):
+        from google.cloud import firestore
+        ref = self._ref(user, "inflight")
+
+        @firestore.transactional
+        def change(tx):
+            def read(key):
+                data = self._ref(user, key).get(transaction=tx).to_dict() or {}
+                if key == "lesson-left":
+                    return sum(_live_rewards(data.get("lots", {})).values())
+                return data.get("n", 0)
+            active = (ref.get(transaction=tx).to_dict() or {}).get("leases", {})
+            live = _lease_change(active, ticket, reservation, read)
+            tx.set(ref, {"user": user, "day": "inflight", "leases": live})
+        change(self.db.transaction())
 
     def settle_answer(self, user, period, limit, cost):
         from google.cloud import firestore
@@ -1707,7 +1780,7 @@ def _forget_stripe(user: str) -> None:
     print(f"[stripe] {user}: ids unknown to Stripe, forgotten", flush=True)
 
 
-def stripe_api(path: str, form: dict, method: str = "POST") -> dict:
+def stripe_api(path: str, form: dict, method: str = "POST", *, idempotency_key=None) -> dict:
     """POST to Stripe's API with our secret key (STRIPE_SECRET_KEY, sk_live_... / sk_test_...)."""
     key = env("STRIPE_SECRET_KEY")
     if not key:
@@ -1715,6 +1788,8 @@ def stripe_api(path: str, form: dict, method: str = "POST") -> dict:
     req = urllib.request.Request(f"https://api.stripe.com/v1/{path}", method=method,
                                  data=urllib.parse.urlencode(form).encode(),
                                  headers={"Authorization": f"Bearer {key}"})
+    if idempotency_key:
+        req.add_header("Idempotency-Key", idempotency_key)
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
             return json.loads(r.read())
@@ -1975,6 +2050,7 @@ async def stripe_webhook(request: Request):
         user = (user or "").strip().lower()
         if not user:
             return {"ok": True, "note": "no account on this checkout"}
+        gone = u.get_account(gone_key(user))
         what = _bought(obj)
         pack = what.startswith("credits:") and obj.get("mode") == "payment"
         if not pack and not (what in ("pro", "max") and obj.get("mode") == "subscription"):
@@ -1982,7 +2058,9 @@ async def stripe_webhook(request: Request):
         new_sub = obj.get("subscription") or ""
 
         def apply(acct):
-            # Pure transaction callback. Firestore can run it more than once.
+            # Receipt deduplication runs first. Unseen old payments need manual review.
+            if gone and obj.get("created", 0) <= gone["at"]:
+                raise HTTPException(409, "Checkout predates deletion. Review payment before fulfillment.")
             if pack:
                 acct["credits_last"] = now
                 acct.pop("credits_until", None)
@@ -2273,6 +2351,171 @@ def _dispute(obj, now, closed):
     return {"ok": True, "note": result or "already processed"}
 
 
+CANCEL_REASONS = ("too_expensive", "missing_features", "switched_service", "other")
+
+
+def _cancel_feedback(body):
+    choice = body.get("feedback")
+    if choice not in CANCEL_REASONS:
+        return {}
+    form = {"cancellation_details[feedback]": choice}
+    comment = body.get("comment")
+    if choice == "other":
+        if not isinstance(comment, str) or not comment.strip():
+            raise HTTPException(400, "Please describe the other reason or skip the survey")
+        form["cancellation_details[comment]"] = comment.strip()[:300]
+    return form
+
+
+@app.post("/v1/billing/stop")
+async def stop_renewal(request: Request, authorization: str | None = Header(None)):
+    user = user_of(authorization)
+    form = _cancel_feedback(await _body(request))
+    acct = get_usage().get_account(user) or {}
+    sub = acct.get("stripe_sub")
+    if not sub or not acct.get("stripe_customer") or acct.get("next_plan"):
+        raise HTTPException(409, "Use Manage subscription")
+    path = "subscriptions/" + urllib.parse.quote(sub, safe="")
+    current = stripe_get(path)
+    if (current.get("id") != sub or _stripe_id(current.get("customer")) != acct["stripe_customer"]
+            or current.get("schedule") or current.get("status") not in ("active", "trialing", "past_due")):
+        raise HTTPException(409, "Use Manage subscription")
+    if not current.get("cancel_at_period_end"):
+        result = stripe_api(path, {**form, "cancel_at_period_end": "true"})
+        if result.get("id") != sub or not result.get("cancel_at_period_end"):
+            raise HTTPException(502, "Cancellation not confirmed")
+    # The signed subscription webhook updates local state, including a later reactivation.
+    return {"cancels": True}
+
+
+def _unused_months(start, end, now):
+    """Count unstarted billing months, keeping the UTC anniversary across short months."""
+    import calendar
+    from datetime import datetime, timezone
+    anchor = datetime.fromtimestamp(start, timezone.utc)
+
+    def boundary(i):
+        y, m = divmod(anchor.month - 1 + i, 12)
+        year, month = anchor.year + y, m + 1
+        day = min(anchor.day, calendar.monthrange(year, month)[1])
+        return anchor.replace(year=year, month=month, day=day).timestamp()
+
+    if abs(boundary(12) - end) > 86400 or start > now:
+        raise HTTPException(409, "Check the annual billing period before deleting")
+    return sum(now <= boundary(i) < end for i in range(12))
+
+
+def _annual_refund(sub, now):
+    problem = HTTPException(409, "Annual payment needs review before deleting. Please contact support.")
+    if sub.get("status") in ("incomplete", "incomplete_expired", "trialing"):
+        return {}
+    items = (sub.get("items") or {}).get("data") or []
+    if len(items) != 1:
+        raise problem
+    item = items[0]
+    price = item.get("price") or {}
+    recurring = price.get("recurring") or {}
+    if recurring.get("interval") == "month" and recurring.get("interval_count", 1) == 1:
+        return {}
+    cents = price.get("unit_amount")
+    if (price.get("currency") != "usd" or cents not in YEAR_CENTS or
+            recurring.get("interval") != "year" or recurring.get("interval_count", 1) != 1):
+        raise problem
+    start = item.get("current_period_start") or sub.get("current_period_start")
+    end = _period_end(sub)
+    if not start or not end:
+        raise problem
+    if end <= now:
+        return {}
+    months = _unused_months(start, end, now)
+    if not months:
+        return {}
+    invoice = _stripe_id(sub.get("latest_invoice"))
+    if not invoice:
+        raise problem
+    inv = stripe_get("invoices/" + invoice, {"expand[]": "payments"})
+    owner = inv.get("subscription") or ((inv.get("parent") or {}).get("subscription_details") or {}).get("subscription")
+    if (_stripe_id(owner) != sub["id"] or _stripe_id(inv.get("customer")) != _stripe_id(sub["customer"])
+            or inv.get("currency") != "usd" or inv.get("id") != invoice):
+        raise problem
+    if inv.get("amount_paid") == 0 and inv.get("status") in ("paid", "open", "uncollectible", "void"):
+        return {}
+    if inv.get("status") != "paid" or not inv.get("amount_paid"):
+        raise problem
+    if not any((line.get("period") or {}).get("end") == end and line.get("amount", 0) > 0
+               for line in (inv.get("lines") or {}).get("data", [])):
+        raise problem
+    charge = _stripe_id(inv.get("charge"))
+    if not charge:
+        pi = _stripe_id(inv.get("payment_intent"))
+        if not pi:
+            payments = inv.get("payments") or {}
+            paid = [p for p in payments.get("data", []) if p.get("status") == "paid"]
+            if len(paid) != 1 or payments.get("has_more"):
+                raise problem
+            pi = _stripe_id(paid[0].get("payment", {}).get("payment_intent"))
+        if not pi:
+            raise problem
+        charge = _stripe_id(stripe_get("payment_intents/" + pi).get("latest_charge"))
+    if not charge:
+        raise problem
+    ch = stripe_get("charges/" + charge)
+    if (ch.get("id") != charge or not ch.get("paid") or ch.get("disputed") or ch.get("currency") != "usd"
+            or _stripe_id(ch.get("customer")) != _stripe_id(sub["customer"])):
+        raise problem
+    net = min(inv["amount_paid"], ch["amount_captured"]) - ch["amount_refunded"]
+    amount = min(months * (cents // 12), net)
+    return {"charge": charge, "amount": amount, "at": now} if amount > 0 else {}
+
+
+def _end_membership(user, acct, now, body):
+    sub = acct.get("stripe_sub")
+    if not sub:
+        return 0
+    u = get_usage()
+    key = _hashed("delete-refund", user + ":" + sub)
+    pending = u.get_account(key)
+    path = "subscriptions/" + urllib.parse.quote(sub, safe="")
+    try:
+        current = stripe_get(path)
+    except StripeGone:
+        if pending or (acct.get("billing_cycle") == "year" and acct.get("until", 0) > now):
+            raise
+        return 0
+    if (current.get("id") != sub or not acct.get("stripe_customer") or
+            _stripe_id(current.get("customer")) != acct["stripe_customer"]):
+        raise HTTPException(409, "Subscription needs review before deleting")
+    if current.get("status") not in ("canceled", "incomplete_expired"):
+        if not pending:
+            refund = _annual_refund(current, now)
+            if refund:
+                pending = u.create_account(key, refund)
+        form = _cancel_feedback(body) if not acct.get("cancels") else {}
+        try:
+            canceled = stripe_api(path, form, method="DELETE")
+        except HTTPException as error:
+            # An unsupported survey field must never prevent cancellation.
+            if not form or error.detail != "Stripe said 400":
+                raise
+            canceled = stripe_api(path, {}, method="DELETE")
+        if canceled.get("status") != "canceled" or canceled.get("id") != sub:
+            raise HTTPException(502, "Cancellation not confirmed")
+    if not pending:
+        return 0
+    # The cancellation and refund are distinct operations. A lost response must
+    # not turn a retry into a second refund, even after Stripe's key retention.
+    if now - pending["at"] >= 23 * 3600:
+        rows = stripe_get("refunds", {"charge": pending["charge"], "limit": 100})
+        result = next((r for r in rows.get("data", []) if
+                       (r.get("metadata") or {}).get("dm_delete") == key), {})
+    else:
+        result = stripe_api("refunds", {"charge": pending["charge"], "amount": pending["amount"],
+                            "metadata[dm_delete]": key}, idempotency_key=key)
+    if result.get("status") not in ("succeeded", "pending") or result.get("amount") != pending["amount"]:
+        raise HTTPException(502, "Annual refund not confirmed. Contact support before deleting.")
+    return pending["amount"]
+
+
 @app.post("/v1/account/delete")
 async def delete_account(request: Request, authorization: str | None = Header(None)):
     """Delete account (12-09). The app asks the user to type their email first. A running
@@ -2287,23 +2530,18 @@ async def delete_account(request: Request, authorization: str | None = Header(No
     if time.time() - float(acct.get("code_ok_at") or 0) > CODE_OK_S:   # 12-09: the emailed code too
         raise HTTPException(403, "confirm with the code from your email first")
     now = time.time()
-    sub = acct.get("stripe_sub")
-    if sub and acct.get("until", 0) > now:
-        if not env("STRIPE_SECRET_KEY"):
-            raise HTTPException(503, "can't cancel the subscription right now; try again later")
-        try:
-            stripe_api(f"subscriptions/{urllib.parse.quote(sub)}", {}, method="DELETE")
-        except HTTPException as e:
-            if not isinstance(e, StripeGone) and "404" not in str(e.detail):   # already gone at Stripe: fine
-                raise
+    _cancel_feedback(body)  # Validate before any billing or account changes.
+    refunded = _end_membership(user, acct, now, body)
+    u.set_account(gone_key(user), {"at": time.time(), "ever_subscribed": not intro_eligible(acct)})
     get_vault().delete(user)
     for dev in list((acct.get("devices") or {})):           # 12-09: every computer's key
         get_vault().delete(_key_name(user, dev))
     u.delete_user(user)
     if acct.get("stripe_customer"):
         u.delete_account("stripe:" + acct["stripe_customer"])
-    u.set_account(gone_key(user), {"at": now})        # sign-ins from before (to the second) stop
-    return {"deleted": True}
+    if refunded:
+        u.delete_account(_hashed("delete-refund", user + ":" + acct["stripe_sub"]))
+    return {"deleted": True, "refund_cents": refunded}
 
 
 @app.get("/v1/me")
@@ -2381,6 +2619,8 @@ async def lesson(request: Request, authorization: str | None = Header(None)):
     if tool not in ("snip", "clip") or not isinstance(pc, str) or not re.fullmatch("[0-9a-fA-F]{64}", pc):
         raise HTTPException(400, "invalid lesson or device")
     acct = account(user)
+    if get_usage().get_account(gone_key(user)):
+        return {"claimed": False, "why": "already"}
     if acct.get("welcome_pending") and plan_of(user, acct)["name"] not in PAID:
         return {"claimed": False, "why": "later"}
     if not plans()["free"]["models"] and not plans().get("welcome") and plan_of(user, acct)["name"] not in PAID:
@@ -2480,8 +2720,6 @@ async def step(request: Request, authorization: str | None = Header(None),
         raise HTTPException(413, "request too large")
     if diary and plan.get("diary_expired"):
         raise HTTPException(402, "welcome AI organization ended")
-    if diary:
-        get_usage().take_diary(user, diary_limit(plan), diary_day(tz_of(x_tz_offset)), diary_slot(body))
     # Only the fields Gemini needs pass through: nothing else can be smuggled upstream.
     upstream = {k: body[k] for k in ("systemInstruction", "contents", "tools", "generationConfig")
                 if k in body}
@@ -2499,6 +2737,23 @@ async def step(request: Request, authorization: str | None = Header(None),
                                  " or go Pro.")
     if get_usage().used(user, "seen-" + day) == 0:          # active today (counts, not content)
         get_usage().charge(user, 1, "seen-" + day)
+    output = _output_limit(upstream)
+    prompt = len(raw) + 256
+    meta = {"promptTokenCount": prompt, "cacheWriteTokenCount": prompt, "candidatesTokenCount": output}
+    routes = [model, FLASH_LITE] if model == HAIKU and FLASH_LITE in plan["models"] else [model]
+    reserve = 0 if diary else max(request_cost(m, meta)[1] for m in routes)
+    ticket = os.urandom(16).hex()
+    usage = get_usage()
+    usage.lease(user, ticket, (period, plan["points"], reserve))
+    try:
+        if diary:
+            usage.take_diary(user, diary_limit(plan), diary_day(tz_of(x_tz_offset)), diary_slot(body))
+        return _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset)
+    finally:
+        usage.lease(user, ticket)
+
+
+def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset):
     requested = model
     model = route_input(requested, upstream, plan)
     if requested == HAIKU and model != requested:

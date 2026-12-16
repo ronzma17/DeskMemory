@@ -147,6 +147,12 @@ def test_firestore_usage_counts_and_limits(relay, monkeypatch):
     monkeypatch.setitem(sys.modules, "google.cloud", types.ModuleType("google.cloud"))
     sys.modules["google.cloud"].firestore = fake
     u = r.FirestoreUsage(Client())
+    u.lease("test", "one", ("m", 10, 9))
+    with pytest.raises(r.HTTPException):
+        r.FirestoreUsage(Client()).lease("test", "two", ("m", 10, 9))
+    u.lease("test", "one")
+    u.lease("test", "two", ("m", 10, 9))
+    u.lease("test", "two")
     monkeypatch.setenv("RELAY_WELCOME_DAYS", "30")
     monkeypatch.delenv("RELAY_PLANS")
     for who in ("alice", "bob"):
@@ -829,11 +835,18 @@ def test_delete_account_cancels_the_subscription_and_forgets_the_user(relay, mon
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
     monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_x")
     stripe_calls = []
-    monkeypatch.setattr(r, "stripe_api", lambda path, form, method="POST": stripe_calls.append((method, path)) or {})
+    monkeypatch.setattr(r, "stripe_get", lambda path: {
+        "id": "sub_9", "customer": "cus_9", "status": "past_due",
+        "items": {"data": [{"price": {"recurring": {"interval": "month"}}}]}})
+    monkeypatch.setattr(r, "stripe_api", lambda path, form, method="POST":
+                        stripe_calls.append((method, path)) or {"id": "sub_9", "status": "canceled"})
     ref = base64.urlsafe_b64encode(b"del@x.com").decode().rstrip("=")
     raw, h = _signed(r, {"type": "checkout.session.completed", "data": {"object": {"payment_status": "paid", "id": "cs_6", "mode": "subscription", "amount_total": 1699,
         "client_reference_id": ref, "customer": "cus_9", "subscription": "sub_9"}}})
     c.post("/v1/stripe/webhook", content=raw, headers=h)
+    acct = r.get_usage().get_account("del@x.com")
+    acct["until"] = 1  # past the local grace period, Stripe can still retry
+    r.get_usage().set_account("del@x.com", acct)
     t = auth(r, "del@x.com")
     c.post("/v1/step", headers=t, content=json.dumps({"contents": []}))
     c.put("/v1/key", headers=t, content=json.dumps({"key": base64.b64encode(b"k" * 32).decode()}))
@@ -851,7 +864,8 @@ def test_delete_account_cancels_the_subscription_and_forgets_the_user(relay, mon
     monkeypatch.setenv("RELAY_WELCOME_DAYS", "14")
     monkeypatch.setattr(r.time, "time", lambda real=r.time.time: real() + 5)
     again = c.get("/v1/me", headers=auth(r, "del@x.com")).json()
-    assert again["plan"] == "free"                                       # no second welcome gift
+    assert again["plan"] == "free" and not again["intro_eligible"]
+    assert not r.account("del@x.com").get("welcome_pending")
 
 
 def test_pin_code_goes_to_the_sign_in_email_and_works_once(relay):
@@ -1619,3 +1633,173 @@ def test_each_lesson_expires_separately_and_earliest_is_spent_first(relay,monkey
     assert u.used(user,"lesson-left")==0
     assert not u.award_lesson(user,["s1","s2","s3"],"ip","day",100)["claimed"]
     assert r.credits_left(user)==3000
+
+
+def test_output_guard_and_failed_request_release(relay, monkeypatch):
+    r, c, sent = relay
+    def post(n):
+        return c.post("/v1/step", headers=auth(r), json={"contents": [], "generationConfig": {
+            "maxOutputTokens": n, "max_output_tokens": 999999, "candidateCount": 10}})
+    assert post(False).status_code == post(-1).status_code == 400
+    assert post(999999).status_code == 200
+    assert sent[0][1]["generationConfig"] == {"maxOutputTokens": 8192}
+    monkeypatch.setattr(r, "forward", lambda *_: (502, {}))
+    assert post(12).status_code == post(12).status_code == 502
+    assert not r.get_usage().get_account(r._hashed("inflight", "a@example.com"))
+
+
+def test_concurrent_leases_across_workers(relay, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    r, _, _ = relay
+    workers = [r.Usage(str(tmp_path / "shared.db")) for _ in range(10)]
+
+    def enter(i):
+        try:
+            workers[i].lease("u", str(i), ("m", 10, 9))
+            return True
+        except r.HTTPException as e:
+            assert e.status_code == 503
+            return False
+
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        assert sum(pool.map(enter, range(10))) == 1
+    for i in range(2):
+        workers[i].lease("other", str(i), ("m", 100, 1))
+    with pytest.raises(r.HTTPException):
+        workers[2].lease("other", "3", ("m", 100, 1))
+
+
+@pytest.mark.parametrize("cents,expected", [(17988, 13491), (106800, 80100)])
+def test_delete_annual_retry(relay, monkeypatch, cents, expected):
+    from datetime import datetime, timezone
+    r, _, _ = relay
+    def ts(m, day, year=2024):
+        return datetime(year, m, day, tzinfo=timezone.utc).timestamp()
+    start, end, now = ts(1, 31), ts(1, 31, 2025), ts(4, 1)
+    assert r._unused_months(start, end, ts(2, 29)) == 11
+    assert r._unused_months(start, end, ts(2, 29) + 1) == 10
+    assert r._unused_months(start, end, ts(3, 30)) == 10
+    assert r._unused_months(start, end, end - 1) == 0
+    sub = {"id": "sub", "customer": "cus", "latest_invoice": "inv", "status": "active",
+           "items": {"data": [{"current_period_start": start, "current_period_end": end,
+                     "price": {"unit_amount": cents, "currency": "usd", "recurring": {"interval": "year"}}}]}}
+    invoice = {"id": "inv", "status": "paid", "customer": "cus", "currency": "usd",
+               "parent": {"subscription_details": {"subscription": "sub"}}, "amount_paid": cents,
+               "payments": {"data": [{"status": "paid", "payment": {"payment_intent": "pi"}}]},
+               "lines": {"data": [{"period": {"end": end}, "amount": cents}]}}
+    charge = {"paid": True, "currency": "usd", "id": "ch", "customer": "cus",
+              "amount_captured": cents, "amount_refunded": cents-1200}
+    data = {"subscriptions/sub": sub, "invoices/inv": invoice, "payment_intents/pi": {"latest_charge": "ch"},
+            "charges/ch": charge}
+    monkeypatch.setattr(r, "stripe_get", lambda path, *args: data[path])
+    assert r._annual_refund(sub, now)["amount"] == 1200
+    charge["amount_refunded"] = 0
+    charge["disputed"] = True
+    with pytest.raises(r.HTTPException):
+        r._annual_refund(sub, now)
+    charge["disputed"] = False
+    called = []
+    def api(path, form, method="POST", idempotency_key=None):
+        if method == "DELETE":
+            assert form == {"cancellation_details[feedback]": "other", "cancellation_details[comment]": "test"}
+            sub["status"] = "canceled"
+            return sub
+        assert sub["status"] == "canceled" and path == "refunds" and idempotency_key
+        called.append((form, idempotency_key))
+        if len(called) == 1:
+            raise r.HTTPException(502, "timeout")
+        return {"status": "succeeded", "amount": form["amount"]}
+    monkeypatch.setattr(r, "stripe_api", api)
+    acct = {"stripe_sub": "sub", "stripe_customer": "cus"}
+    with pytest.raises(r.HTTPException):
+        r._end_membership("u", acct, now, {"feedback": "other", "comment": " test "})
+    assert r._end_membership("u", acct, now+1, {}) == expected
+    assert called[0] == called[1] and called[1][0]["amount"] == expected
+
+
+def test_survey_only_changes_selected_portal(relay, monkeypatch):
+    from server.tools import cancel_survey as tool
+    r, _, _ = relay
+    portal = {"active": True, "livemode": False, "id": "bpc_test", "features": {"subscription_cancel": {
+        "enabled": True, "mode": "at_period_end", "cancellation_reason": {"enabled": True, "options": r.CANCEL_REASONS}}}}
+    monkeypatch.setattr(tool, "stripe_get", lambda *_: {"data": [portal]})
+    calls = []
+    monkeypatch.setattr(tool, "stripe_api", lambda path, form: calls.append(form) or portal)
+    tool.configure("test")
+    with pytest.raises(SystemExit):
+        tool.configure("live", "bpc_test")
+    assert not calls
+    tool.configure("test", "bpc_test")
+    assert len(calls) == 1 and "other" in calls[0].values()
+    assert r._cancel_feedback({"feedback": "missing_features", "comment": "discard"}) == {"cancellation_details[feedback]": "missing_features"}
+    assert r._cancel_feedback({"feedback": "unused"}) == {}
+    assert "unused" not in calls[0].values()
+    assert r._cancel_feedback({}) == {}
+
+
+def test_parallel_step_holds_last_balance_until_settlement(relay, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    r, c, _ = relay
+    started, finish = Event(), Event()
+    r.get_usage().set_account("a@example.com", {"plan": "pro", "why": "paid", "until": time.time()+10000})
+    calls = []
+    def answer(model, body):
+        calls.append(model)
+        started.set()
+        assert finish.wait(10)
+        return 200, {"usageMetadata": {"promptTokenCount": 1000, "candidatesTokenCount": 8000}}
+    monkeypatch.setattr(r, "forward", answer)
+    headers = auth(r)
+    def step():
+        return c.post("/v1/step", headers=headers, json={"model": "gemini-3.5-flash-lite", "contents": []})
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        first = pool.submit(step)
+        try:
+            assert started.wait(5)
+            replies = [pool.submit(step) for _ in range(9)]
+            assert all(x.result().status_code == 503 for x in replies)
+        finally:
+            finish.set()
+        assert first.result().json()["points"] == 9
+    assert len(calls) == 1
+
+
+def test_monthly_cancellation_survey_is_optional(relay, monkeypatch):
+    r, _, _ = relay
+    sub = {"customer": "cus", "id": "s", "status": "active",
+           "items": {"data": [{"price": {"recurring": {"interval": "month"}}}]}}
+    monkeypatch.setattr(r, "stripe_get", lambda path: sub)
+    forms = []
+    def cancel(path, form, method):
+        forms.append(form)
+        assert method == "DELETE"
+        if form:
+            raise r.HTTPException(502, "Stripe said 400")
+        return {"status": "canceled", "id": "s"}
+    monkeypatch.setattr(r, "stripe_api", cancel)
+    assert not r._end_membership("u", {"stripe_sub": "s", "stripe_customer": "cus"}, time.time(),
+                                 {"feedback": "missing_features"})
+    assert forms == [{"cancellation_details[feedback]": "missing_features"}, {}]
+
+
+def test_stop_renewal_requires_comment_only_for_other(relay, monkeypatch):
+    r, client, _ = relay
+    r.get_usage().set_account("a@example.com", {"stripe_sub": "sub_1", "stripe_customer": "cus_1"})
+    sub = {"id": "sub_1", "customer": "cus_1", "status": "active"}
+    calls = []
+    monkeypatch.setattr(r, "stripe_get", lambda path: sub)
+    monkeypatch.setattr(r, "stripe_api", lambda path, form:
+                        calls.append((path, form)) or dict(sub, cancel_at_period_end=True))
+    def stop(**values):
+        return client.post("/v1/billing/stop", headers=auth(r), json=values)
+    for comment in (None, "", "   "):
+        assert stop(feedback="other", comment=comment).status_code == 400
+    assert not calls
+    assert stop(feedback="other", comment=" 1 ").json()["cancels"]
+    assert calls[-1] == ("subscriptions/sub_1", {"cancel_at_period_end": "true",
+                         "cancellation_details[feedback]": "other", "cancellation_details[comment]": "1"})
+    assert stop().status_code == 200 and calls[-1][1] == {"cancel_at_period_end": "true"}
+    sub["customer"] = "different"
+    assert stop().status_code == 409
+    assert len(calls) == 2

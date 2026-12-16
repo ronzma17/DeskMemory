@@ -106,3 +106,18 @@ def installer_language() -> str | None:
     except (OSError, UnicodeError):
         return None
     return lang if lang in ("en", "zh-Hans", "zh-Hant") else None
+
+
+def windows_language() -> str:
+    """First run without an installer choice. Use display language, not region."""
+    import sys
+    if sys.platform != "win32":
+        return "en"
+    import ctypes
+    try:
+        language = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+    except (AttributeError, OSError):
+        return "en"
+    return {0x804: "zh-Hans", 0x1004: "zh-Hans", 0x004: "zh-Hans",
+            0x404: "zh-Hant", 0xc04: "zh-Hant", 0x1404: "zh-Hant",
+            0x7c04: "zh-Hant"}.get(language, "en")

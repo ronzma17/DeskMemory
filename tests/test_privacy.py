@@ -281,3 +281,15 @@ def test_a_private_window_stays_private_after_opening_a_site():
     assert window.tag_private(222, 9, "Some site - Google Chrome") == "Some site - Google Chrome"   # another window
     assert window.tag_private(111, 10, "Some site - Google Chrome") == "Some site - Google Chrome"  # id reused by another program
     window._private.clear()
+
+
+def test_first_start_language_priority(monkeypatch, tmp_path):
+    from deskmemory import config, privacy
+    monkeypatch.setattr(config, "windows_language", lambda: "zh-Hans")
+    monkeypatch.setattr(config, "installer_language", lambda: None)
+    assert privacy.load_settings(tmp_path).ui_lang == "zh-Hans"
+    monkeypatch.setattr(config, "installer_language", lambda: "zh-Hant")
+    assert privacy.load_settings(tmp_path).ui_lang == "zh-Hans"
+    folder = tmp_path / "new"
+    folder.mkdir()
+    assert privacy.load_settings(folder).ui_lang == "zh-Hant"
