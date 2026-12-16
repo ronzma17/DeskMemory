@@ -250,3 +250,44 @@ def test_a_sign_in_only_google_permission_asks_again_for_drive(tmp_path, monkeyp
         cloud.drive_token(tmp_path, s)
     monkeypatch.setattr(login, "refresh_access", lambda *a: {"access_token": "A", "scope": "openid " + login.DRIVE_APPDATA})
     assert cloud.has_drive(tmp_path, s) is True and cloud.drive_token(tmp_path, s) == "A"
+
+
+@pytest.mark.parametrize("claim,profile,error,lookups", [
+    ({"ok": True}, {"user": "SAME@example.org"}, None, 1),
+    ({"ok": True, "user": "same@example.org"}, {}, None, 0),
+    ({"ok": True, "user": "other@example.org"}, {"user": "same@example.org"}, "account_mismatch", 0),
+    ({"ok": True}, {"user": "other@example.org"}, "account_mismatch", 1),
+    ({"ok": True}, {}, "identity_unavailable", 1),
+    ({"ok": False}, {}, "other_pc", 0),
+])
+def test_backup_owner_with_older_relay(monkeypatch, tmp_path, claim, profile, error, lookups):
+    import threading
+    from types import SimpleNamespace
+    from deskmemory import ask
+    from deskmemory.web import Api
+
+    calls = []
+    def relay(url, token, method, body=None, path=None):
+        assert token == "session"
+        calls.append((method, path))
+        if path == "/v1/device/claim":
+            return claim
+        assert method == "GET" and path == "/v1/auth/status"
+        return profile
+
+    monkeypatch.setattr(ask, "load_ai_key", lambda *args: "session")
+    monkeypatch.setattr(cloud, "device", lambda store: ("device", "Mac"))
+    monkeypatch.setattr(cloud, "relay_call", relay)
+    checked = []
+    monkeypatch.setattr(cloud._Writer, "check_base", lambda self: checked.append(True))
+    store = SimpleNamespace(lock=threading.Lock(), get_meta=lambda k: "same@example.org")
+    settings = SimpleNamespace(ai_relay_url="https://relay.invalid")
+    if error:
+        with pytest.raises(cloud.CloudError) as exc:
+            cloud._Writer(store, tmp_path, settings, "drive")
+        assert Api._cloud_why(None, exc.value) == error
+        assert not checked
+    else:
+        cloud._Writer(store, tmp_path, settings, "drive")
+        assert checked == [True]
+    assert len(calls) == 1 + lookups

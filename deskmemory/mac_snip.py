@@ -135,12 +135,16 @@ def desktop_notice(message, center=None):
     import AppKit as ak
     from .snip import note_position
 
-    label = ak.NSTextField.labelWithString_("✓  " + message)
+    from .brainicon import screenshot_badge
+    from Foundation import NSData
+    from io import BytesIO
+
+    label = ak.NSTextField.labelWithString_(message)
     label.setFont_(ak.NSFont.boldSystemFontOfSize_(13))
     label.setTextColor_(ak.NSColor.labelColor())
     label.sizeToFit()
     size = label.frame().size
-    w, h = round(size.width)+32, 40
+    w, h = round(size.width)+89, 52
     if center is None:
         mouse = ak.NSEvent.mouseLocation()
         center = (mouse.x, ak.NSScreen.screens()[0].frame().size.height-mouse.y)
@@ -161,7 +165,15 @@ def desktop_notice(message, center=None):
     view.setWantsLayer_(True)
     view.layer().setCornerRadius_(10)
     view.layer().setBackgroundColor_(ak.NSColor.windowBackgroundColor().CGColor())
-    label.setFrameOrigin_((16, round((h-size.height)/2)))
+    buf = BytesIO()
+    screenshot_badge(2).save(buf, "PNG")
+    raw = buf.getvalue()
+    badge = ak.NSImage.alloc().initWithData_(NSData.dataWithBytes_length_(raw, len(raw)))
+    badge.setSize_((52, 32))
+    icon = ak.NSImageView.alloc().initWithFrame_(((11, 10), (52, 32)))
+    icon.setImage_(badge)
+    view.addSubview_(icon)
+    label.setFrameOrigin_((71, round((h-size.height)/2)))
     view.addSubview_(label)
     panel.orderFrontRegardless()
     return panel

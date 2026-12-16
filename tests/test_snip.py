@@ -155,7 +155,7 @@ def test_snip_notice_on_left_and_upper_monitors():
     from deskmemory import snip
     for l,t in [(-1920,0),(0,-1080),(0,0)]:
         wa = (l,t,l+1920,t+1040)
-        assert snip.note_position(wa, 180, 40, 18) == (l+1722,t+982)
+        assert snip.note_position(wa, 180, 40, 18) == (l+870,t+865)
     assert snip.note_position((0,0,150,50), 180, 40, 18) == (0,0)
 
 
@@ -229,3 +229,12 @@ def test_static_notice_only_after_successful_capture(tmp_path, monkeypatch):
         o.finish(to_file=save)
         o.finish()
     assert notices == [((-100,0,-80,20), "截图成功"), ((-100,0,-80,20), "截图已保存到「下载」")]
+
+
+def test_screenshot_badge_for_desktop_and_retina():
+    from deskmemory.brainicon import screenshot_badge
+    for scale in (1, 1.25, 2):
+        badge = screenshot_badge(scale)
+        assert badge.size == (52*scale, 32*scale)
+        assert badge.getpixel((0, 0))[3] == 0
+        assert (120, 237, 189, 255) in {color for _, color in badge.getcolors()}

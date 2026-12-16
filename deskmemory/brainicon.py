@@ -136,6 +136,23 @@ def render(px: list[tuple[int, int, str]], size: int = 16) -> Image.Image:
     return big.resize((size, size), Image.Resampling.BOX)
 
 
+def screenshot_badge(scale=1):
+    """Our smiling brain holding a mint check sign. 26 x 16 logical pixels."""
+    from PIL import ImageDraw
+
+    badge = Image.new("RGBA", (26, 16))
+    badge.paste(render(pixels()), (0, 0))
+    draw = ImageDraw.Draw(badge)
+    for x in (4, 10):
+        draw.line([(x-1, 9), (x, 8), (x+1, 9)], fill=PINK["e"])
+    draw.line([(6, 10), (7, 11), (8, 11), (9, 10)], fill=PINK["e"])
+    draw.line((20, 10, 20, 14), fill=PINK["o"])
+    draw.rounded_rectangle((14, 0, 25, 11), radius=3, fill="#78edbd", outline=PINK["o"])
+    draw.polygon([(16, 5), (17, 4), (19, 6), (22, 3), (23, 4), (19, 8)], fill="#154538")
+    draw.rounded_rectangle((16, 11, 20, 13), radius=1, fill=PINK["h"], outline=PINK["o"])
+    return badge.resize((round(52*scale), round(32*scale)), Image.Resampling.NEAREST)
+
+
 def app_icon(size: int = 512) -> Image.Image:
     """12-13: the Mac Dock icon. Mac app icons are a rounded tile with a soft shadow, the
     content inside it (Apple's grid: an 824 tile in a 1024 canvas); a bare brain looked out of

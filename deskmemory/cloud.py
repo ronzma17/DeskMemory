@@ -434,6 +434,29 @@ def sweep(data_dir: Path, keep: str | None = None, min_age: float = 3600) -> lis
     return gone
 
 
+class AccountMismatch(CloudError):
+    """The authenticated account does not own the local memory."""
+
+
+class IdentityUnavailable(CloudError):
+    """The relay did not identify the session. Do not publish."""
+
+
+def verify_owner(owner, claim, url, token):
+    if not owner:
+        return
+    user = claim.get("user")
+    if not isinstance(user, str) or not user.strip():
+        # Older relays acknowledge a claim without echoing the authenticated user.
+        # Check the same bearer directly, never a cached profile or a Drive email.
+        status = relay_call(url, token, "GET", path="/v1/auth/status")
+        user = status.get("user") if isinstance(status, dict) else None
+    if not isinstance(user, str) or not user.strip():
+        raise IdentityUnavailable("cannot verify backup account")
+    if user.strip().casefold() != owner.strip().casefold():
+        raise AccountMismatch("account mismatch")
+
+
 class NewerMemory(CloudError):
     """A different snapshot needs to be merged before publication."""
 
@@ -451,10 +474,9 @@ class _Writer:
         claim = self.call("claim", name=self.name)
         with store.lock:
             owner = store.get_meta(OWNER)
-        if owner and owner.casefold() != str(claim.get("user", "")).casefold():
-            raise CloudError("account mismatch")
-        if not claim.get("ok"):
+        if claim.get("ok") is not True:
             raise CloudError("server 409: other_pc")
+        verify_owner(owner, claim, self.url, self.auth)
         self.check_base()
 
     def call(self, action, **extra):

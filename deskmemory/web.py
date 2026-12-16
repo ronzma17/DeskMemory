@@ -942,6 +942,10 @@ class Api:
 
     def _cloud_why(self, e: Exception) -> str:
         from . import cloud, drive
+        if isinstance(e, cloud.AccountMismatch):
+            return "account_mismatch"
+        if isinstance(e, cloud.IdentityUnavailable):
+            return "identity_unavailable"
         if isinstance(e, cloud.NewerMemory):
             return "behind"
         if isinstance(e, cloud.Stopped):
@@ -1539,8 +1543,8 @@ class Api:
             raise cloud.CloudError("sign in first")
         with self.store.lock:
             owner = self.store.get_meta(cloud.OWNER)
-        if owner and owner.casefold() != self._my_email().casefold():
-            raise cloud.CloudError("sign in with the account that owns this memory")
+        if owner:
+            cloud.verify_owner(owner, {"user": self._my_email()}, s.ai_relay_url, token)
         dt = cloud.drive_token(self.data_dir, s)
         st["step"] = "check"
         try:

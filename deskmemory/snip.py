@@ -971,7 +971,8 @@ class Overlay:
 
 def note_position(wa, width, height, margin):
     left, top, right, bottom = wa
-    return max(left, right-width-margin), max(top, bottom-height-margin)
+    gap = max(margin, round((bottom-top) * 0.13))
+    return left + max(0, (right-left-width)//2), max(top, bottom-height-gap)
 
 
 def note(root, message: str, s: float, wa) -> None:
@@ -979,7 +980,7 @@ def note(root, message: str, s: float, wa) -> None:
     import tkinter as tk
     from tkinter import font as tkfont
     f = tkfont.Font(root=root, family=UI_FONT, size=-round(13*s), weight="bold")
-    w, h = f.measure(message)+round(54*s), round(40*s)
+    w, h = f.measure(message)+round(89*s), round(52*s)
     d = max(2, round(3*s))
     win = tk.Toplevel(root)
     root.snip_note = win
@@ -992,9 +993,11 @@ def note(root, message: str, s: float, wa) -> None:
     c = tk.Canvas(win, width=w+d, height=h+d, highlightthickness=0, bd=0, bg=bg)
     c.pack()
     card(c, 0, 0, w-1, h-1, s, tags="n")
-    c.create_line(13*s,20*s,18*s,25*s,27*s,15*s, fill="#168356",
-                  width=max(2,round(2.5*s)), capstyle="round", joinstyle="round")
-    c.create_text(round(36*s), h/2, text=message, fill=INK, font=f, anchor="w")
+    from PIL import ImageTk
+    from .brainicon import screenshot_badge
+    win.badge = ImageTk.PhotoImage(screenshot_badge(s), master=win)
+    c.create_image(round(11*s), h/2, image=win.badge, anchor="w")
+    c.create_text(round(71*s), h/2, text=message, fill=INK, font=f, anchor="w")
     x, y = note_position(wa, w+d, h+d, round(18*s))
     win.geometry(f"{w+d}x{h+d}+{x}+{y}")
     no_activate(win)
