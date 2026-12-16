@@ -186,7 +186,7 @@
   .actmore { border-top: 1px solid var(--line); padding: 10px 18px 8px 102px; font-size: 13px; color: var(--muted); }
   .act .actmain { flex: 1; min-width: 0; }
   #q::placeholder { transition: opacity .28s ease; } #q.phout::placeholder { opacity: 0; }
-  #tlWrap.simple .tl, #tlWrap.simple .tlfound, #tlWrap.simple #dHour { display: none; }
+  #tlWrap.simple .tl, #tlWrap.simple .tlfound { display: none; }
   #tlWrap:not(.simple) .tlsimple { display: none; }
   .tlseg { padding: 3px; background: var(--panel); border: 1px solid var(--edge); }
   .tlseg button { padding: 5px 14px; font-weight: 600; } .tlseg button.on { background: var(--ink); color: var(--panel); box-shadow: none; }
@@ -1606,9 +1606,9 @@
   .cbevery { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 10px; font-size: 13.5px; font-weight: 650; }
   .cbevery .segx span { padding: 5px 12px; font-size: 12.5px; }
   .cbevnote { margin-top: 6px; line-height: 1.55; } .cbevnote b { color: #B25E00; font-weight: 650; }
-  .cbic { display: inline-grid; place-items: center; width: 24px; height: 24px; margin: -4px 7px -4px -4px; border-radius: 7px; color: #fff; }
+  .cbic { display: inline-grid; place-items: center; width: 24px; height: 24px; vertical-align:middle; flex:none; margin:0 5px 0 0; border-radius:7px; color:#fff; }
   .cbic.dn { background: linear-gradient(160deg, #4DA3FF, #0A6CFF); } .cbic.up { background: linear-gradient(160deg, #34D07B, #13A35A); }
-  .cbic svg { width: 17px; height: 17px; stroke-width: 2.1; overflow: visible; } .cbic .arw { transition: transform .2s ease; }
+  .cbic svg { display:block; width:20px; height:20px; margin:0; stroke-width:1.9; } .cbic .arw { transition:transform .2s ease; }
   .btn:hover .cbic.dn .arw { transform: translateY(1.5px); } .btn:hover .cbic.up .arw { transform: translateY(-1.5px); }
   .cbmore { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
   .cbmore > summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--ink2); list-style: none; display: inline-flex; align-items: center; gap: 6px; }
@@ -2881,6 +2881,21 @@ body.setmode #gearBtn,.btn.dmOn,#favQ:not(:placeholder-shown){border-color:#9675
   .tdDate small { display:block; position:absolute; left:6px; bottom:9px; background:#dec7ff; color:#362147; border-radius:7px; padding:2px 6px; font-weight:bold }
   .tdGrid>b {font-size:11px}
 }
+.browseTools { margin-left:auto; display:flex; align-items:center; gap:7px; flex:1 1 245px; max-width:330px; min-width:0 }
+.browseTools .tlfind { min-width:0; height:34px; box-sizing:border-box; border:1.5px solid var(--line); border-radius:9px }
+.browseTools .tlfind.has { border-color:#9470dc; background:color-mix(in srgb,#9872e5 8%,var(--panel)) }
+.browseTools .x { display:grid; place-items:center; padding:0 }
+.browseTools .x svg { opacity:1 }
+#dmFold,#browseFilter,.btn.browseUpload { min-width:34px; height:34px; padding:0 7px; gap:4px; flex:none }
+#dmFold,.btn.browseUpload { width:34px }
+#browseFilter b:empty,.gfilters[hidden] { display:none }
+#browseFilter b { font-size:12px; color:var(--accent) }
+#browseOptions { padding:10px; border:1px solid var(--line); border-radius:11px; background:color-mix(in srgb,var(--panel) 78%,transparent) }
+#browseOptions select { margin:0; max-width:min(240px,100%); color:var(--ink) }
+#browseOptions .linkbtn { margin-left:auto; font-size:13px }
+#browseOptions .gchip { font-size:13px; height:30px; padding:0 11px; border-radius:8px }
+@media(max-width:820px) { .browseTools { flex-basis:100%; max-width:none } }
+
 </style>
 <link rel="stylesheet" href="../../site/plans.css">
 <script src="../../site/plans.js"></script>
@@ -5147,6 +5162,91 @@ function newcomerCard(f) {
       <div class="nb-tip">${cxIcon("🔍")} ${t("ncTip")} <button class="linkbtn" id="ncSearch">${t("ncTry")}</button></div></div></div>`;
 }
 
+// Shared compact search and filter controls for local history views.
+let filterPanel = "";
+function browseUpload(id) {
+  const label = esc(t("ulBtn"));
+  return `<button class="btn dmTiny browseUpload" id="${id}" title="${label}" aria-label="${label}">${dmIcon("sendFile")}</button>`;
+}
+function browseSearch(id, hint, value) {
+  const clear = id==="dFind" ? "dClear" : id+"Clear";
+  return `<div class="browseTools"><div class="tlfind${value?" has":""}">${dmIcon("lens")}
+    <input id="${id}" type="text" autocomplete="off" spellcheck="false" placeholder="${esc(hint)}" aria-label="${esc(hint)}" value="${esc(value)}">
+    <button class="x" id="${clear}" type="button" title="${t("tlClear")}" aria-label="${t("tlClear")}">${cxIcon("✕")}</button></div>
+    <button class="btn dmTiny" id="browseFilter" aria-controls="browseOptions" aria-label="${localPrice("Filter","筛选","篩選")}" title="${localPrice("Filter","筛选","篩選")}">${dmIcon("sliders")}<b></b></button></div>`;
+}
+function wireFilters(key, count, reset) {
+  const btn=$("browseFilter"), panel=$("main").querySelector(".gfilters");
+  if(!btn) return;
+  if(!panel) { btn.remove(); return; }
+  panel.id="browseOptions";
+  const paint=()=>{
+    const open=filterPanel===key;
+    panel.hidden=!open;
+    btn.setAttribute("aria-expanded",String(open));
+    btn.classList.toggle("dmOn",open||!!count);
+    btn.querySelector("b").textContent=count||"";
+  };
+  btn.onclick=()=>{ filterPanel=filterPanel===key?"":key; paint(); };
+  if(count) {
+    const clear=document.createElement("button");
+    clear.className="linkbtn"; clear.textContent=localPrice("Reset filters","重置筛选","重設篩選");
+    clear.onclick=reset; panel.appendChild(clear);
+  }
+  paint();
+}
+function wireSearch(id, change) {
+  const box=$(id);
+  let timer;
+  const run=()=>{
+    clearTimeout(timer);
+    if(!box.isConnected) return;
+    const start=box.selectionStart, end=box.selectionEnd, focus=document.activeElement===box;
+    change(box.value);
+    const fresh=$(id);
+    if(focus && fresh) { fresh.focus({preventScroll:true}); fresh.setSelectionRange(start,end); }
+  };
+  box.oninput=e=>{
+    clearTimeout(timer);
+    box.parentElement.classList.toggle("has",!!box.value);
+    if(!e.isComposing) timer=setTimeout(run,150);
+  };
+  box.oncompositionstart=()=>{box.dataset.composing="1"; clearTimeout(timer);};
+  box.oncompositionend=()=>{delete box.dataset.composing; box.oninput({});};
+  $(id+"Clear").onclick=()=>{ box.value=""; box.focus(); run(); };
+  box.onkeydown=e=>{
+    if(e.isComposing) return;
+    if(e.key==="Escape") { e.stopPropagation(); $(id+"Clear").click(); }
+    if(e.key==="Enter") run();
+  };
+}
+const gallerySearch={day:"",library:"",matches:null};
+function galleryMatches(day,q) {
+  if(!q) return null;
+  const state=gallerySearch.matches;
+  if(state && state.day===day && state.q===q) return state;
+  const pending=gallerySearch.matches={day,q,ids:new Set(),busy:true};
+  api(`/api/day/find?d=${day}&q=${encodeURIComponent(q)}`).then(r=>{
+    pending.failed=!Array.isArray(r?.hits);
+    if(!pending.failed) pending.ids=new Set(r.hits.map(x=>x.id));
+  }).catch(()=>{ pending.failed=true; }).finally(()=>{
+    pending.busy=false;
+    if(page!=="gallery" || gal.lib || gal.day!==day || gallerySearch.matches!==pending || $("gQ")?.value.trim().toLowerCase()!==q) return;
+    const box=$("gQ"), focus=document.activeElement===box;
+    if(!box || box.dataset.composing || box.value!==gallerySearch.day) return;
+    renderGallery();
+    if(focus) { $("gQ").focus({preventScroll:true}); $("gQ").setSelectionRange(box.selectionStart,box.selectionEnd); }
+  });
+  return pending;
+}
+function timelineFilters() {
+  const app=$("dApp"), hour=$("dHour");
+  const count=Number(!!app.value)+Number(!!hour.value);
+  $("browseOptions")?.querySelector(".linkbtn")?.remove();
+  wireFilters("day",count,()=>{app.value=hour.value="";app.onchange();});
+}
+
+
 // ---- gallery: just the screenshots. Pick a day (only days with pictures), an hour, an app ----
 const gal = { day: null, hour: null, app: "", lib: false };
 const keptSet = new Set();            // 12-10: screenshots in the screenshot library
@@ -5154,7 +5254,9 @@ async function showGallery(d) {
   let r = await api(`/api/gallery${d ? "?d=" + d : ""}`);
   // nothing yet today (or this is a new day): show the last day that has screenshots instead
   if (!d && !r.shots.length && r.days.length) r = await api(`/api/gallery?d=${r.days[r.days.length - 1]}`);
-  if (r.day !== gal.day) { dmExpanded.clear(); gal.hour = null; gal.app = ""; }
+  if (page !== "gallery") return;
+  if (r.day !== gal.day) { dmExpanded.clear(); gal.hour = null; gal.app = ""; gallerySearch.day = ""; }
+  gallerySearch.matches=null;
   gal.day = r.day; gal.data = r;
   r.shots.forEach(x => x.kept ? keptSet.add(x.id) : keptSet.delete(x.id));
   renderGallery();
@@ -5166,10 +5268,12 @@ function renderGallery() {
   const prev = i > 0 ? r.days[i - 1] : r.days.filter(x => x < r.day).pop();
   const next = i >= 0 ? r.days[i + 1] : r.days.find(x => x > r.day);
   const hourOf = (ts) => new Date(ts * 1000).getHours();
-  const apps = {}; r.shots.forEach(x => { const a = app(x.app) || "?"; apps[a] = (apps[a] || 0) + 1; });
+  const apps = Object.create(null); r.shots.forEach(x => { const a = app(x.app) || "?"; apps[a] = (apps[a] || 0) + 1; });
   const byApp = r.shots.filter(x => !gal.app || (app(x.app) || "?") === gal.app);
   const hours = [...new Set(byApp.map(x => hourOf(x.ts)))].sort((a, b) => a - b);
-  const shown = byApp.filter(x => gal.hour === null || hourOf(x.ts) === gal.hour);
+  const q=gallerySearch.day.trim().toLowerCase(), match=galleryMatches(r.day,q);
+  const shown = byApp.filter(x => (gal.hour === null || hourOf(x.ts) === gal.hour) &&
+    (!q || match.ids.has(x.id) || [x.title,x.app,prettyApp(x.app)].some(v=>v?.toLowerCase().includes(q))));
   dmParents.clear();
   const groups = {}; shown.forEach(x => (groups[hourOf(x.ts)] = groups[hourOf(x.ts)] || []).push(x));
   const order = Object.keys(groups).map(Number).sort((a, b) => b - a);       // newest hour first
@@ -5180,15 +5284,21 @@ function renderGallery() {
         : `<span class="keepbtn" role="button" data-keep="${x.id}" title="${esc(t("skTip"))}">${cxIcon("⤓")}${t("keepBtn")}</span>`}<div class="ellip"><b>${fmt(x.ts, false)}</b> <em>${esc(app(x.app))} — ${esc(x.title)}</em></div></button>`;
   mainFor("gallery").innerHTML = `<div class="head"><div><div class="meta">${t("nShots", shown.length)}</div>
       <h1>${t("gallery")}</h1></div>
-      <div class="row">${dmButton("dmFold","stack",localPrice("Group similar shots","折叠相似截图","摺疊相似截圖"),pref("dmFold",true))}<button class="btn" id="gUp">${cxIcon("⤒")}${t("ulBtn")}</button>${dateControls("g", r.day, prev, next)}</div></div>
-    <div class="ftabs"><button class="ftab on" id="gDayTab">${t("skDays")}</button><button class="ftab" id="gLibTab">${t("skTab")}${shotLib ? `<span>${shotLib.length}</span>` : ""}</button></div>
+      <div class="row">${dmButton("dmFold","stack",localPrice("Group similar shots","折叠相似截图","摺疊相似截圖"),pref("dmFold",true))}${browseUpload("gUp")}${dateControls("g", r.day, prev, next)}</div></div>
+    <div class="ftabs"><button class="ftab on" id="gDayTab">${t("skDays")}</button><button class="ftab" id="gLibTab">${t("skTab")}${shotLib ? `<span>${shotLib.length}</span>` : ""}</button>
+      ${browseSearch("gQ",localPrice("Search screens or apps","搜索画面文字或应用","搜尋畫面文字或應用程式"),gallerySearch.day)}</div>
     ${r.shots.length ? `<div class="gfilters"><button class="gchip${gal.hour === null ? " on" : ""}" data-h="">${t("allDay")}</button>
         ${hours.map(h => `<button class="gchip${gal.hour === h ? " on" : ""}" data-h="${h}">${pad(h)}:00</button>`).join("")}
         <select id="gApp" aria-label="${t("allApps")}"><option value="">${t("allApps")}</option>
           ${Object.entries(apps).sort((a, b) => b[1] - a[1]).map(([a, n]) => `<option value="${esc(a)}" ${gal.app === a ? "selected" : ""}>${esc(a)} (${n})</option>`).join("")}</select></div>
+      ${match?.busy ? `<div class="meta">${loading(t("tlLooking"))}</div>` : match?.failed ? `<div id="gRetry"></div>` :
+          !shown.length ? `<div class="fempty">${statusArt(28)}${t("fNoneQ")}</div>` : ""}
       ${order.map(h => `<div class="ghour">${pad(h)}:00<span>${t("nShots", groups[h].length)}</span></div><div class="ggrid">${stackTiles(groups[h],tile)}</div>`).join("")}`
       : `<div class="empty">${statusArt(20)}${t("noShotsDay")}</div>`}`;
   $("gUp").onclick = () => upPick();
+  wireSearch("gQ",v=>{ gallerySearch.day=v; renderGallery(); });
+  wireFilters("gallery",Number(gal.hour!==null)+Number(!!gal.app),()=>{gal.hour=null;gal.app="";renderGallery();});
+  if($("gRetry")) showLoadFailure($("gRetry"),()=>{gallerySearch.matches=null;renderGallery();});
   $("dmFold").onclick=()=>{setPref("dmFold",!pref("dmFold",true));renderGallery()};
   document.querySelectorAll("[data-stack]").forEach(b=>b.onclick=()=>{
     const id=b.dataset.stack; if(dmExpanded.has(id))dmExpanded.delete(id);else dmExpanded.add(id);
@@ -5601,7 +5711,7 @@ async function loadDownloads() {
     return;
   }
   dlData = result; dlQ = q;
-  if (page === "files" && filesTab === "downloads") renderFiles(true);
+  if (page === "files" && filesTab === "downloads") renderFiles();
 }
 const KINDS_F = ["created", "modified", "renamed", "moved", "downloaded", "deleted"];
 function fileRow(f, opts = {}) {
@@ -5626,7 +5736,7 @@ function siteRow(s) {
       <details class="spages"><summary>${t("sPages", s.pages.length)}</summary>${s.pages.map(p => `<div class="spage"><a href="#" class="sbtn" data-url="${esc(p.url)}" title="${esc(p.url)}">${esc(p.title)}</a><span>${esc(fmt(p.last, false))}</span></div>`).join("")}</details></div>
     <div class="fact"><button class="btn sm" data-o="nosite">${t("fNoSiteShort")}</button></div></div>`;
 }
-function renderFiles(keepFocus) {
+function renderFiles() {
   const r = filesData; if (!r) return;
   if (filesTab !== "files" && filesTab !== "library") filesTab = "files";     // 12-10: Downloads and Websites tabs removed
   if (!libData && filesTab !== "library" && !libLoad.busy) { libLoad.busy = true; libLoad().finally(() => { libLoad.busy = false; }); }
@@ -5634,7 +5744,7 @@ function renderFiles(keepFocus) {
   const prev = before[before.length - 1], next = after[0];
   const q = filesQ.trim().toLowerCase();
   const files = r.files.filter(f => (filesKind === "all" || (f.kinds || []).includes(filesKind) || (filesKind === "moved" && (f.kinds || []).includes("renamed")))
-    && (!q || f.name.toLowerCase().includes(q) || (f.folder || "").toLowerCase().includes(q) || (f.site || "").includes(q)));
+    && (!q || f.name.toLowerCase().includes(q) || (f.folder || "").toLowerCase().includes(q) || (f.site || "").toLowerCase().includes(q)));
   const sites = r.sites.filter(s => !q || s.domain.includes(q) || s.pages.some(p => (p.title || "").toLowerCase().includes(q)));
   const ups = (r.uploads || []).filter(u => !q || u.name.toLowerCase().includes(q));
   const count = {}; r.files.forEach(f => (f.kinds || []).forEach(k => { const kk = k === "renamed" ? "moved" : k; count[kk] = (count[kk] || 0) + 1; }));
@@ -5665,9 +5775,9 @@ function renderFiles(keepFocus) {
   const allDays = filesTab === "downloads" || filesTab === "library";
   mainFor("files").innerHTML = `<div class="head"><div><div class="meta">${filesTab === "downloads" ? t("dlAllDays") : filesTab === "library" ? t("libSub") : ""}</div>
       <h1>${t("files")}</h1></div>
-      <div class="row"><button class="btn" id="fUp">${cxIcon("⤒")}${t("ulBtn")}</button>${allDays ? "" : dateControls("f", r.day, prev, next)}</div></div>
+      <div class="row">${browseUpload("fUp")}${allDays ? "" : dateControls("f", r.day, prev, next)}</div></div>
     <div class="ftabs">${tab("files", t("fTabFiles"), r.files.length + (r.uploads || []).length)}${tab("library", t("libTab"), libData ? libData.length : null)}
-      <input id="fQ" type="search" class="pvq" placeholder="${t(filesTab === "files" || filesTab === "library" ? "fSearch" : filesTab === "downloads" ? "fSearchDl" : "fSearchSite")}" value="${esc(filesQ)}" spellcheck="false"></div>
+      ${browseSearch("fQ",t("fSearch"),filesQ)}</div>
     ${body}
     <div class="fhint">${dmIcon("lock")} ${t("fHint")} <button class="linkbtn" id="fPriv">${t("fHintGo")}</button></div>
     <div class="meta" id="setMsg"></div>`;
@@ -5675,8 +5785,12 @@ function renderFiles(keepFocus) {
     $("fPick").onclick = () => pickDate($("fPick"), r.day, days, (d) => showFiles(d).catch(showErr)); }
   document.querySelectorAll(".ftab").forEach(b => b.onclick = () => { filesTab = b.dataset.tab; if (filesTab === "library") libData = null; renderFiles(); });
   document.querySelectorAll(".gfilters .gchip").forEach(b => b.onclick = () => { filesKind = b.dataset.k; setPref("filesKind", filesKind); renderFiles(); });
-  let tq; $("fQ").oninput = () => { filesQ = $("fQ").value; clearTimeout(tq); tq = setTimeout(() => { renderFiles(true); }, filesTab === "downloads" ? 300 : 0); };
-  if (keepFocus) { const i = $("fQ"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+  wireSearch("fQ",v=>{filesQ=v;renderFiles();});
+  wireFilters(filesTab,Number((filesTab==="library"?UM.kind:filesKind)!=="all"),()=>{
+    if(filesTab==="library"){ UM.kind="all";setPref("UM",{...UM}); }
+    else {filesKind="all";setPref("filesKind",filesKind);}
+    renderFiles();
+  });
   $("fPriv").onclick = () => openSettings("priv");
   $("fUp").onclick = () => upPick();
   if (filesTab === "library") wireLibrary();
@@ -5897,7 +6011,9 @@ function shotLibMenu(e, id) {
 function renderShotLib() {
   if (!shotLib) { mainFor("gallery").innerHTML = `<div class="empty">${loading(t("loadingPage"))}</div>`; shotLibLoad(); return; }
   const all = shotLib, sum = (xs) => xs.reduce((n, x) => n + x.disk, 0);
-  const shown = all.filter(x => SL.kind === "all" || x.origin === SL.kind);
+  const q=gallerySearch.library.trim().toLowerCase();
+  const shown = all.filter(x => (SL.kind === "all" || x.origin === SL.kind) &&
+    (!q || [x.name,x.app,prettyApp(x.app)].some(v=>v?.toLowerCase().includes(q))));
   const S = libSections(shown, "picture");
   S.rest.sort(libSort(SL.sort));
   const chip = (k, n) => `<button class="gchip${SL.kind === k ? " on" : ""}" data-slk="${k}">${t("sl_" + k)} · ${n}</button>`;
@@ -5906,18 +6022,22 @@ function renderShotLib() {
       <div class="ellip sltx"><b>${fmt(x.ts).slice(5, 16)}</b> <em>${esc(prettyApp(x.app))}${x.name ? " — " + esc(x.name) : ""}</em></div>
       <div class="slfoot"><span class="slsz">${fmtBytes(x.disk)}</span>${pinned ? grip() : ""}</div></button>`;
   mainFor("gallery").innerHTML = `<div class="head"><div><div class="meta">${t("skSub")}</div><h1>${t("gallery")}</h1></div>
-      <div class="row"><button class="btn" id="gUp">${cxIcon("⤒")}${t("ulBtn")}</button></div></div>
-    <div class="ftabs"><button class="ftab" id="gDayTab">${t("skDays")}</button><button class="ftab on" id="gLibTab">${t("skTab")}<span>${all.length}</span></button></div>
+      <div class="row">${browseUpload("gUp")}</div></div>
+    <div class="ftabs"><button class="ftab" id="gDayTab">${t("skDays")}</button><button class="ftab on" id="gLibTab">${t("skTab")}<span>${all.length}</span></button>
+      ${browseSearch("gQ",localPrice("Search names or apps","搜索名称或应用","搜尋名稱或應用程式"),gallerySearch.library)}</div>
     <div class="libintro">${t("skIntro2")}${all.length ? ` <b>${t("skCount", all.length, fmtBytes(sum(all)))}</b>` : ""}</div>
     ${all.length ? `<div class="gfilters">${chip("all", all.length)}${all.some(x => x.origin === "snip") || SL.kind === "snip" ? chip("snip", all.filter(x => x.origin === "snip").length) : ""}${chip("kept", all.filter(x => x.origin === "kept").length)}${chip("upload", all.filter(x => x.origin === "upload").length)}
         <select id="slSort" class="libsort" aria-label="${t("rmSort")}">${[["new", "umNew"], ["old", "umOld"], ["big", "umBig"], ["small", "umSmall"]].map(([v, k]) => `<option value="${v}" ${SL.sort === v ? "selected" : ""}>${t(k)}</option>`).join("")}</select></div>
       ${S.pinned.length ? `<h2 class="fsec">${cxIcon("📌")}${t("favSecPin")}<span>${S.pinned.length}</span></h2><div class="ggrid" data-slpins>${S.pinned.map(x => tile(x, true)).join("")}</div>
         <h2 class="fsec">${t("libRest")}<span>${S.rest.length}</span></h2>` : ""}
+      ${!shown.length ? `<div class="fempty">${statusArt(28)}${t("fNoneQ")}</div>` : ""}
       <div class="ggrid">${S.rest.map(x => tile(x, false)).join("")}</div>
       <div class="small fhint" style="text-align:left">${t("libHint")}</div>`
       : `<div class="fempty">${statusArt(all.length ? 28 : 25)}${t("skNone")}</div>`}`;
   $("gDayTab").onclick = () => { gal.lib = false; renderGallery(); };
   $("gUp").onclick = () => upPick();
+  wireSearch("gQ",v=>{gallerySearch.library=v;renderShotLib();});
+  wireFilters("shots",Number(SL.kind!=="all"),()=>{SL.kind="all";setPref("SL",{...SL});renderShotLib();});
   document.querySelectorAll("[data-slk]").forEach(b => b.onclick = () => { SL.kind = b.dataset.slk; setPref("SL", { ...SL }); renderShotLib(); });
   if ($("slSort")) $("slSort").onchange = (e) => { SL.sort = e.target.value; setPref("SL", { ...SL }); renderShotLib(); };
   document.querySelectorAll(".sltile").forEach(b => b.onclick = () => openViewer(+b.dataset.id));
@@ -7113,7 +7233,7 @@ async function showFavs() {
 }
 async function sessAt(start, end) {     // open the timeline at a stretch, and point at it
   const d = new Date(start * 1000);
-  setPage("day");
+  tlQuery=""; setPage("day");
   await showDay(iso(d), d.getHours());
   const row = [...document.querySelectorAll(".sess[data-ts]")].find(r => +r.dataset.ts <= end && +r.dataset.end >= start);
   if (row) { row.scrollIntoView({ block: "center" }); row.classList.remove("flash"); void row.offsetWidth; row.classList.add("flash"); }
@@ -7512,56 +7632,65 @@ const markIn = (text, q) => {               // escape first, then wrap every mat
 const snipHtml = (sn) => esc(sn).replace(/\[/g, "<mark>").replace(/\]/g, "</mark>");   // the server marks hits as [word]
 function setupFind(day) {
   const box = $("dFind"); if (!box) return;
+  clearTimeout(tlTimer); ++tlSeq;
   const run = () => {
+    stopPicking(); ++tlSeq;
     tlQuery = box.value.trim();
     box.parentElement.classList.toggle("has", !!box.value);
     clearTimeout(tlTimer);
     applyFind(tlQuery, null);                                  // titles and app names: instantly
     if (tlQuery) tlTimer = setTimeout(() => findText(day, tlQuery), 220);
   };
-  box.oninput = () => { if (box.value && tlShowing === "simple") { tlShowing = "detail"; paintTlView(); } run(); };
+  box.oninput = () => {
+    tlShowing=(box.value.trim() || $("dHour").value || $("dApp").value) ? "detail" : tlView;
+    paintTlView(); run();
+  };
   box.onkeydown = (e) => {
-    if (e.key === "Escape") { e.stopPropagation(); box.value = ""; run(); }
+    if (e.key === "Escape") { e.stopPropagation(); box.value = ""; box.oninput(); }
     if (e.key === "Enter") { const first = document.querySelector(".sess:not(.hide)"); if (first) glideInto(first); }
   };
-  $("dClear").onclick = () => { box.value = ""; run(); box.focus(); };
-  if (tlQuery) run();                                          // a new day keeps the same search
+  $("dClear").onclick = () => { box.value = ""; box.oninput(); box.focus(); };
+  if (tlQuery) box.oninput();                                          // a new day keeps the same search
 }
 document.addEventListener("keydown", (e) => {        // Ctrl+F on the timeline: jump into its search box
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && page === "day" && $("dFind")) { e.preventDefault(); $("dFind").focus(); $("dFind").select(); }
+  if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase()!=="f" || cur || $("modal").classList.contains("on")) return;
+  const id={day:"dFind",gallery:"gQ",files:"fQ"}[page];
+  if (id && $(id)) { e.preventDefault(); $(id).focus(); $(id).select(); }
 });
 async function findText(day, q) {
+  if (page!=="day" || !$("dFound") || day!==currentDay) return;
   const seq = ++tlSeq;
   $("dFound").innerHTML = `<span class="meta">${loading(t("tlLooking"))}</span>`;
   const r = await api(`/api/day/find?d=${day}&q=${encodeURIComponent(q)}`).catch(() => null);
-  if (seq !== tlSeq || q !== tlQuery || day !== currentDay) return;   // the user kept typing: drop old answers
+  if (page!=="day" || !$("dFound") || seq !== tlSeq || q !== tlQuery || day !== currentDay) return;   // the user kept typing: drop old answers
   if (!r || r.error) return showLoadFailure($("dFound"),()=>findText(day,q));
   applyFind(q, r.hits || []);
 }
 function applyFind(q, hits) {
   const rows = [...document.querySelectorAll(".sess")];
+  const aFilter=$("dApp").value, hFilter=$("dHour").value, filtered=!!(aFilter || hFilter);
   let n = 0;
   for (const el of rows) {
     const a = +el.dataset.ts, b = +el.dataset.end;
     const inName = !!q && (el._app + " " + el._title).toLowerCase().includes(q.toLowerCase());
     const hit = q && hits ? hits.find(x => x.ts <= b + 1 && (x.last_ts || x.ts) >= a - 1) : null;
-    const show = !q || inName || !!hit || (hits === null && el.classList.contains("found"));   // keep text hits while typing
+    const show = (!aFilter || el.dataset.app===aFilter) && (!hFilter || el.dataset.h===hFilter) && (!q || inName || !!hit);
     el.classList.toggle("hide", !show);
-    el.classList.toggle("found", !!hit || (hits === null && el.classList.contains("found") && show));
+    el.classList.toggle("found", !!hit);
     el.querySelector(".t2").innerHTML = markIn(el._app, q); el.querySelector(".tt").innerHTML = markIn(el._title, q);
     let sn = el.querySelector(".snip");
     if (hit && !inName) { if (!sn) { sn = document.createElement("div"); sn.className = "snip"; el.querySelector(".sbody").appendChild(sn); } sn.innerHTML = snipHtml(hit.snippet); }
-    else if (hits !== null && sn) sn.remove();
-    if (hit) el.dataset.hit = hit.id; else if (hits !== null) delete el.dataset.hit;
+    else if (sn) sn.remove();
+    if (hit) el.dataset.hit = hit.id; else delete el.dataset.hit;
     if (show) n++;
   }
   if (!q) { document.querySelectorAll(".sess .snip").forEach(x => x.remove()); rows.forEach(el => { el.classList.remove("found"); delete el.dataset.hit; }); }
   // hour headers and the quick-hour buttons follow what is left
   const left = new Set(rows.filter(el => !el.classList.contains("hide")).map(el => el.dataset.h));
-  document.querySelectorAll(".hour").forEach(h => h.classList.toggle("hide", !!q && !left.has(h.id.slice(2))));
-  document.querySelectorAll(".hours button").forEach(b => b.classList.toggle("off", !!q && !left.has(b.dataset.h)));
+  document.querySelectorAll(".hour").forEach(h => h.classList.toggle("hide", (filtered || !!q) && !left.has(h.id.slice(2))));
+  document.querySelectorAll(".hours button").forEach(b => b.classList.toggle("off", (filtered || !!q) && !left.has(b.dataset.h)));
   const f = $("dFound"); if (!f) return;
-  if (!q) { f.innerHTML = ""; return; }
+  if (!q) { f.textContent = filtered ? (n?t("tlFound",n):t("fNoneQ")) : ""; return; }
   if (hits === null) return;                                   // still looking inside the screens
   f.innerHTML = (n ? t("tlFound", n) : t("tlNone", esc(q))) + `<button class="linkbtn" id="dAll">${t("tlAll")}</button>`;
   $("dAll").onclick = () => { setMode("search"); $("q").value = q; $("f").requestSubmit(); };
@@ -7590,6 +7719,7 @@ function appKind(a) {
   return k ? { icon: dmIcon(k[3]), color: k[2], label: t(k[3]) } : { icon: esc((n[0] || "?").toUpperCase()), color: "#77746D", label: "" };
 }
 async function showDay(d, at) {
+  stopPicking();
   const r = await api(`/api/day${d ? "?d=" + d : ""}`);
   currentDay = r.day;
   const hours = [];
@@ -7614,18 +7744,22 @@ async function showDay(d, at) {
   mainFor("day").innerHTML = `<div id="tlWrap"><div class="daybar">
       <div class="seg tlseg" id="tlSeg" role="tablist">${["simple", "detail"].map(k => `<button data-tv="${k}" role="tab" title="${t(k==="simple"?"tsSimple":"tsDetail")}" aria-label="${t(k==="simple"?"tsSimple":"tsDetail")}">${dmIcon(k==="simple"?"simple":"lines")}</button>`).join("")}</div>
       ${dateControls("d", r.day, prev, next)}
-      <label style="position:absolute;left:-9999px" for="dHour">${t("pickTime")}</label>
-      <select class="btn" id="dHour"><option value="">${t("pickTime")}</option>
-        ${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${hours.includes(h) ? "" : "disabled"} ${String(at) === String(h) ? "selected" : ""}>${pad(h)}:00</option>`).join("")}</select>
-      <label class="tlfind${tlQuery ? " has" : ""}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input id="dFind" type="text" autocomplete="off" spellcheck="false" placeholder="${t("tlFind")}" aria-label="${t("tlFind")}" value="${esc(tlQuery)}">
-        <button class="x" id="dClear" type="button" title="${t("tlClear")}" aria-label="${t("tlClear")}">✕</button></label></div>
+      ${browseSearch("dFind",t("tlFind"),tlQuery)}</div>
+    <div class="gfilters">
+      <select id="dApp" aria-label="${t("allApps")}"><option value="">${t("allApps")}</option>
+        ${[...new Set(r.sessions.map(x=>x.app).filter(Boolean))].sort().map(a=>`<option value="${esc(a)}">${prettyApp(a)}</option>`).join("")}</select>
+      <select id="dHour" aria-label="${t("pickTime")}"><option value="">${t("allDay")}</option>
+        ${hours.map(h=>`<option value="${h}">${pad(h)}:00</option>`).join("")}</select></div>
     <div class="tlfound" id="dFound" aria-live="polite"></div>
     <div class="tlsimple">${simpleDay(r)}</div>
     <div class="tl"><div class="tl-main">${html}</div>
       ${hours.length ? `<nav class="hours" aria-label="${t("quickHours")}">${hours.map(h => `<button data-h="${h}">${pad(h)}:00</button>`).join("")}</nav>` : ""}</div></div>`;
   paintTlView();
   document.querySelectorAll("#tlSeg [data-tv]").forEach(b => b.onclick = () => {
+    if(b.dataset.tv==="simple") {
+      $("dFind").value=$("dHour").value=$("dApp").value="";
+      $("dApp").onchange();
+    }
     tlShowing = tlView = b.dataset.tv; setPref("tlView", tlView); paintTlView();
   });
   document.querySelectorAll(".tsimg").forEach(el => el.onclick = (e) => { e.stopPropagation(); openShot(el.dataset.id); });
@@ -7650,7 +7784,10 @@ async function showDay(d, at) {
     document.querySelectorAll(".hours button").forEach(b => b.classList.toggle("on", b.dataset.h === String(h)));
     glideInto($("h-" + h), { block: "start" });
   };
-  $("dHour").onchange = (e) => go(e.target.value);
+  $("dHour").onchange = $("dApp").onchange = () => {
+    timelineFilters(); $("dFind").oninput({});
+  };
+  timelineFilters();
   if (at !== undefined && at !== "") setTimeout(() => go(at), 50);
   dayPinsMount();
 }
@@ -8352,6 +8489,9 @@ async function startGuides(){
 
 function dmIcon(k){
  const d={
+ lens:'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM16 16l5 5',
+ sliders:'M3 7h3m5 0h10M3 17h10m5 0h3M11 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Zm7 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Z',
+ sendFile:'M12 15V3m-5 5 5-5 5 5M3 14v4a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-4',
  bulb:'M9 18h6m-5 3h4M9 15C8 13 5 12 5 8a7 7 0 0 1 14 0c0 4-3 5-4 7z',
  ticket:'M3 5h18v5a2 2 0 0 0 0 4v5H3v-5a2 2 0 0 0 0-4zM15 8v2m0 4v2',
  unlock:'M6 10V7a6 6 0 0 1 12 0M4 10h16v11H4zM12 14v3',
@@ -10399,7 +10539,7 @@ async function galleryFocus(id, open) {
     const c = await api(`/api/capture/${id}`).catch(() => null);
     if (!c) return open && openViewer(id);
     const day = iso(new Date(c.ts * 1000));
-    gal.hour = null; gal.app = "";
+    gal.hour = null; gal.app = ""; gallerySearch.day = ""; gallerySearch.matches=null;
     if (page !== "gallery") {
       const from = document.querySelector("#mainNav button.on");
       setPage("gallery"); galBack = from ? from.id : null;
@@ -11398,7 +11538,7 @@ function startPicking(o) {   // o: {sel, key(el), group: {head, items(head)}, on
   stopPicking();
   const P = picker = { ...o, keys: new Set(), last: -1, drag: null };
   document.body.classList.add("picking");
-  const items = () => [...document.querySelectorAll(P.sel)];
+  const items = () => [...document.querySelectorAll(P.sel)].filter(el=>!el.classList.contains("hide"));
   P.items = items;
   const bar = document.createElement("div"); bar.id = "pickBar"; document.body.appendChild(bar);
   P.paint = () => {
@@ -11451,7 +11591,7 @@ function stopPicking() {
     const grp = e.target.closest(".pickgrp");
     if (grp) {                                     // "select this hour"
       e.preventDefault();
-      const els = picker.group.items(grp.closest(picker.group.head));
+      const els = picker.group.items(grp.closest(picker.group.head)).filter(el=>!el.classList.contains("hide"));
       const on = !els.every(el => picker.keys.has(picker.key(el)));
       els.forEach(el => on ? picker.keys.add(picker.key(el)) : picker.keys.delete(picker.key(el)));
       picker.paint(); return;
@@ -11533,12 +11673,8 @@ document.addEventListener("keydown", (e) => {
   if (isKey(e, "vPick") && picker && picker.byId) { e.preventDefault(); $("vPick").click(); }
 });
 
-// ---- the gallery: 🗑 Delete -> choose (click / drag / an hour / all) -> Delete ----
-function galleryDeleteButton() {
-  const head = document.querySelector("#main .head .row"); if (!head || !gal.data || !gal.data.shots.length) return;
-  if ($("gDelMode")) return;
-  head.insertAdjacentHTML("afterbegin", `<button class="btn" id="gDelMode">${cxIcon("🗑")} ${t("vDel")}</button>`);
-  $("gDelMode").onclick = () => {
+// ---- the gallery: right-click -> choose (click / drag / an hour / all) -> Delete ----
+function pickGalleryRows() {
     if(picker)return stopPicking();
     if(document.querySelector("[data-stack]")){
       for(const parent of dmParents.values())dmExpanded.add(parent);
@@ -11549,12 +11685,17 @@ function galleryDeleteButton() {
     group: { head: ".ghour", items: (h) => [...h.nextElementSibling.querySelectorAll(".gtile")] },
     onDelete: async (keys) => { if (!(await forgetAsk({ ids: keys.map(Number) }))) return false; showGallery(gal.day).catch(showErr); return true; },
     });
-  };
 }
 let galBack = null;                              // came here from a "See the screen" link: go back there
 const _renderGallery = renderGallery;
 renderGallery = function () {
-  const keep = picker && picker.sel === ".gtile" ? picker : null; _renderGallery(); galleryDeleteButton(); if (keep) picker.paint();
+  const keep = picker && picker.sel === ".gtile" ? picker : null;
+  _renderGallery();
+  if (keep) {
+    const visible=new Set(keep.items().map(keep.key));
+    for(const id of keep.keys) if(!visible.has(id)) keep.keys.delete(id);
+    keep.paint();
+  }
   if (galBack && $(galBack)) {
     document.querySelector("#main .head > div").insertAdjacentHTML("afterbegin", backBtn("gBack"));
     $("gBack").onclick = () => { const id = galBack; galBack = null; $(id).click(); };
@@ -11634,14 +11775,9 @@ function dayPinsPaint(pg, d) {
       dayPinSet(pg, d, { op: "order", keys }); };
   });
 }
-// ---- the timeline: 🗑 Delete -> choose stretches (click / drag / an hour / all) -> Delete ----
-const _showDay = showDay;
-showDay = async function (d, at) {
-  stopPicking();
-  await _showDay(d, at);
-  if (!document.querySelector(".sess")) return;
-  document.querySelector(".daybar").insertAdjacentHTML("beforeend", `<button class="btn" id="dDelMode" style="margin-left:auto">${cxIcon("🗑")} ${t("vDel")}</button>`);
-  $("dDelMode").onclick = () => picker ? stopPicking() : startPicking({
+// ---- the timeline: right-click -> choose stretches (click / drag / an hour / all) -> Delete ----
+function pickTimelineRows() {
+  return startPicking({
     sel: ".sess", key: (el) => `${el.dataset.ts}-${el.dataset.end}`, peekId: (el) => +el.dataset.id,
     group: { head: ".hour", items: (h) => { const out = []; let n = h.nextElementSibling; while (n && n.classList.contains("sess")) { out.push(n); n = n.nextElementSibling; } return out; } },
     onDelete: async (keys) => {
@@ -11684,8 +11820,8 @@ const CXI = {
   "≡": `<path d="M5 8h14M5 12h14M5 16h14"/>`,
   "⤒": `<path d="M12 20V8M7 13l5-5 5 5M5 4h14"/>`,
   "✂": `<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.6 7.6 20 18M8.6 16.4 20 6"/>`,
-  "☁↓": `<path d="M8 17.5H7a4.5 4.5 0 0 1-.9-8.9 6 6 0 0 1 11.5-1A4.5 4.5 0 0 1 17 17.5h-1"/><g class="arw"><path d="M12 11v10"/><path d="M9 18l3 3 3-3"/></g>`,
-  "☁↑": `<path d="M8 17.5H7a4.5 4.5 0 0 1-.9-8.9 6 6 0 0 1 11.5-1A4.5 4.5 0 0 1 17 17.5h-1"/><g class="arw"><path d="M12 21V11"/><path d="M9 14l3-3 3 3"/></g>`,
+  "☁↓": `<path d="M7.5 17H7a5 5 0 0 1-1-9.9C8 1.4 16 1.4 18 7.1A5 5 0 0 1 17 17h-.5"/><g class="arw"><path d="M12 10v11"/><path d="m8.5 17.5 3.5 3.5 3.5-3.5"/></g>`,
+  "☁↑": `<path d="M7.5 17H7a5 5 0 0 1-1-9.9C8 1.4 16 1.4 18 7.1A5 5 0 0 1 17 17h-.5"/><g class="arw"><path d="M12 21V10"/><path d="m8.5 13.5 3.5-3.5 3.5 3.5"/></g>`,
   "▬": `<path d="M4 15l8-8 5 5-8 8H4z" /><path d="M14 20h6"/>`,
   "⌫": `<path d="M8 20h12M5.5 15.5l7-7a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L12 19H9z"/><path d="M9.5 11.5l5 5"/>`,
   "↶": `<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>`,
@@ -11852,7 +11988,7 @@ document.addEventListener("contextmenu", (e) => {
     return ctxMenu(e, [picking ? { icon: on ? "☐" : "☑", label: t(on ? "cxUnpick" : "cxPick"), act: () => { on ? picker.keys.delete(String(id)) : picker.keys.add(String(id)); picker.paint(); } } : null,
       picking ? "-" : null, ...shotItems(id, x.ts, x.app), "-",
       dayPinItem("gallery", gal.day, { key: "shot:" + id, kind: "shot", id, ts: x.ts, app: x.app || "", title: x.title || "" }),
-      picking ? null : { icon: "☑", label: t("cxSelect"), act: () => { $("gDelMode").click(); picker.keys.add(String(id)); picker.paint(); } },
+      picking ? null : { icon: "☑", label: t("cxSelect"), act: () => { pickGalleryRows(); picker.keys.add(String(id)); picker.paint(); } },
       { icon: "🗑", label: t("cxDel"), bad: true, act: async () => { if (await forgetAsk({ ids: [id] })) showGallery(gal.day).catch(showErr); } }]);
   }
   if (sess) {
@@ -11868,7 +12004,7 @@ document.addEventListener("contextmenu", (e) => {
       { icon: "⧉", label: t("cxCopyTitle"), act: () => copyText((sess.querySelector(".tt") || {}).textContent || "") },
       noteItem("sess", { start: +sess.dataset.ts, end: +sess.dataset.end, app: a, title: (sess.querySelector(".tt") || {}).textContent || "" }, prettyApp(a) + " · " + fmt(+sess.dataset.ts)), "-",
       a ? { icon: "🚫", label: t("cxNoApp", prettyApp(a)), act: () => neverRecordApp(a) } : null,
-      picking ? null : { icon: "☑", label: t("cxSelectSess"), act: () => { $("dDelMode").click(); picker.keys.add(k); picker.paint(); } },
+      picking ? null : { icon: "☑", label: t("cxSelectSess"), act: () => { pickTimelineRows(); picker.keys.add(k); picker.paint(); } },
       { icon: "🗑", label: t("cxDelSess"), bad: true, act: async () => { if (await forgetAsk({ ranges: [[+sess.dataset.ts, +sess.dataset.end + 1]] })) showDay(currentDay).catch(showErr); } }]);
   }
   if (frow) return frowMenu(e, frow);
@@ -12147,7 +12283,7 @@ function drawStorageCards() {
     ${(S.top_days || []).length ? `<div class="tdlist">${S.top_days.map(d => `<div class="tdrow"><span>${esc(d.day)}</span>
       <span class="tdbar"><i style="width:${Math.max(4, 100 * d.bytes / S.top_days[0].bytes).toFixed(0)}%"></i></span><b>${fmtBytes(d.bytes)}</b>
       <button class="btn" data-day="${esc(d.day)}">${t("tdOpen")}</button></div>`).join("")}</div>` : `<div class="small" style="color:var(--muted);margin-top:8px">${t("pvNone")}</div>`}`;
-  document.querySelectorAll("#daysCard [data-day]").forEach(b => b.onclick = () => { closeSettings(); setPage("gallery"); gal.hour = null; gal.app = ""; showGallery(b.dataset.day).catch(showErr); });
+  document.querySelectorAll("#daysCard [data-day]").forEach(b => b.onclick = () => { closeSettings(); setPage("gallery"); gal.hour = null; gal.app = ""; gallerySearch.day = ""; gallerySearch.matches=null; showGallery(b.dataset.day).catch(showErr); });
   // where it's kept + a warning when the drive gets full
   $("whereCard").innerHTML = `<h2>${t("abData")}</h2><div class="meta" style="word-break:break-all">${esc((sysCache && sysCache.data_dir) || "")}</div>
     <div class="small" style="margin-top:6px;color:var(--muted)">${dmIcon("lock")} ${t("abFixed")}</div>
