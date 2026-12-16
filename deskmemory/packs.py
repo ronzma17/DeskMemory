@@ -41,13 +41,49 @@ MANY_SMALL = 24              # this many small packs: combine them
 TIDY_MAX = 2_000_000_000     # at most this much rebuilt in one backup (the rest next time)
 RETIRED = "cloud_packs_retired"   # meta: [{"name", "at"}] packs to delete once no snapshot needs them
 TABLE = ("CREATE TABLE IF NOT EXISTS cloud_files "
-         "(rel TEXT PRIMARY KEY, pack TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, at REAL NOT NULL DEFAULT 0)")
+         "(rel TEXT PRIMARY KEY, pack TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, at REAL NOT NULL DEFAULT 0,"
+         " entry TEXT NOT NULL DEFAULT '')")
+# entry: the file's name inside the pack when it isn't rel: a merge copied it here under a new
+# name (merge.py renames on a clash, uploads get new numbers), but the bytes in Drive are the same.
+
+
+def ensure_conn(conn) -> None:
+    conn.execute(TABLE)
+    if "entry" not in {r[1] for r in conn.execute("PRAGMA table_info(cloud_files)")}:
+        conn.execute("ALTER TABLE cloud_files ADD COLUMN entry TEXT NOT NULL DEFAULT ''")
 
 
 def ensure_table(store) -> None:
     with store.lock:
-        store.conn.execute(TABLE)
+        ensure_conn(store.conn)
         store.conn.commit()
+
+
+def carry(src, dst, moved: list[tuple[str, str]]) -> int:
+    """12-16: two computers' memories merged. The pictures copied over from src are already in
+    Drive (src's packs): the merged memory points at the same packs instead of uploading them a
+    second time. Only when both use the same key (the packs are encrypted with it); otherwise
+    they simply go up again. moved: [(rel in src, rel in dst)]."""
+    if not moved or src.key != dst.key:
+        return 0
+    try:
+        rows = {r: (p, n, a, e) for r, p, n, a, e in src.conn.execute("SELECT rel, pack, size, at, entry FROM cloud_files")}
+    except Exception:
+        try:
+            rows = {r: (p, n, a, "") for r, p, n, a in src.conn.execute("SELECT rel, pack, size, at FROM cloud_files")}
+        except Exception:                          # src never backed up to Drive
+            return 0
+    out = []
+    for old, new in moved:
+        hit = rows.get(old)
+        if new and hit:
+            pack, n, at, entry = hit
+            out.append((new, pack, n, at, entry or old))
+    if out:
+        ensure_conn(dst.conn)
+        dst.conn.executemany("INSERT OR REPLACE INTO cloud_files (rel, pack, size, at, entry) VALUES (?, ?, ?, ?, ?)", out)
+        dst.conn.commit()
+    return len(out)
 
 
 def eligible(rel: str) -> bool:
@@ -190,7 +226,7 @@ def send(store, data_dir: Path, token: str, dev: str, rels: list[str], now: floa
             info = drive.upload(token, tmp, name, {"stream": "pack", "device": dev},
                                 progress=(lambda n, of: progress("upload", n, of)) if progress else None, **upload_kw)
             with store.lock:
-                store.conn.executemany("INSERT OR REPLACE INTO cloud_files (rel, pack, size, at) VALUES (?, ?, ?, ?)",
+                store.conn.executemany("INSERT OR REPLACE INTO cloud_files (rel, pack, size, at, entry) VALUES (?, ?, ?, ?, '')",
                                        [(rel, name, n, now) for rel, n in got.items()])
                 store.conn.commit()
             sent["files"] += len(got)
@@ -281,22 +317,23 @@ def forget_retired(store, token: str, snapshots: list[dict]) -> int:
 
 
 # ---- restore: the packs a database snapshot needs ---------------------------------------------
-def needed(data_dir: Path, master: bytes) -> dict[str, list[str]]:
-    """pack -> files the restored database points to that aren't here yet."""
+def needed(data_dir: Path, master: bytes) -> dict[str, dict[str, str]]:
+    """pack -> {name in the pack: rel here} for the files the restored database points to that
+    aren't here yet."""
     from .store import Store
     data_dir = Path(data_dir)
     s = Store(data_dir / "screenmemory.db", master)
     try:
-        s.conn.execute(TABLE)
+        ensure_conn(s.conn)
         want = {r for (r,) in s.conn.execute("SELECT image_path FROM captures WHERE image_path != ''")}
         try:
             want |= {r for (r,) in s.conn.execute("SELECT rel FROM uploads WHERE rel != ''")}
         except Exception:
             pass
-        out: dict[str, list[str]] = {}
-        for rel, pack in s.conn.execute("SELECT rel, pack FROM cloud_files"):
+        out: dict[str, dict[str, str]] = {}
+        for rel, pack, entry in s.conn.execute("SELECT rel, pack, entry FROM cloud_files"):
             if rel in want and not (data_dir / rel).exists():
-                out.setdefault(pack, []).append(rel)
+                out.setdefault(pack, {})[entry or rel] = rel
         return out
     finally:
         s.close()
@@ -323,12 +360,11 @@ def fill(data_dir: Path, master: bytes, token: str, progress=None) -> dict:
             drive.download(token, f["id"], tmp, total=size,
                            progress=(lambda got, of, b=base: progress("download", b + got, total or of)) if progress else None)
             done += size
-            names = set(rels)
             with zipfile.ZipFile(tmp) as z:
                 for info in z.infolist():
                     name = info.filename
-                    rel = name[:-5] if name.endswith(".webp") else name
-                    if rel not in names:
+                    rel = rels.get(name[:-5] if name.endswith(".webp") else name)
+                    if not rel:
                         continue
                     target = (data_dir / rel).resolve()
                     if data_dir.resolve() not in target.parents:     # a crafted zip can't write elsewhere

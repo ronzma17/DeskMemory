@@ -166,3 +166,47 @@ def test_turning_backup_off_takes_the_packs_too(tmp_path, fake_cloud):
     assert packs.delete_all("TOKEN", "another-computer") == 0 and pack_files(files)
     assert packs.delete_all("TOKEN", dev) == 1 and not pack_files(files)
     assert drive.list_packs("TOKEN") == []
+
+
+def test_two_computers_merged_dont_upload_the_same_screenshots_twice(tmp_path, fake_cloud):
+    """12-16: a merge copies the other computer's pictures (renamed when the name is taken) and
+    points at its packs: nothing goes up a second time, and a new PC still gets everything."""
+    from deskmemory import merge
+    files, _ = fake_cloud
+    a_dir, key, a = memory(tmp_path, "laptop")
+    shot(a_dir, key, a, 1.0, "shots/d1/x.thumb.jpg.enc", "Laptop flight AA100")
+    shot(a_dir, key, a, 2.0, "shots/d1/y.thumb.jpg.enc", "Laptop hotel booking")
+    cloud.cloud_backup(a, a_dir, a_dir / "screenmemory.db", Settings(), now=T0)
+    assert len(pack_files(files)) == 1
+    b_dir = tmp_path / "desktop"                         # the other computer: same account, same key
+    b_dir.mkdir()
+    b = Store(b_dir / "screenmemory.db", key=a.key)
+    shot(b_dir, key, b, 5.0, "shots/d1/x.thumb.jpg.enc", "Desktop spreadsheet")   # same file name: a clash
+    merge.merge(a, a_dir, b, b_dir)
+    rows = dict(b.conn.execute("SELECT rel, entry FROM cloud_files"))
+    assert rows == {"shots/d1/m2-x.thumb.jpg.enc": "shots/d1/x.thumb.jpg.enc", "shots/d1/y.thumb.jpg.enc": "shots/d1/y.thumb.jpg.enc"}
+    r = cloud.cloud_backup(b, b_dir, b_dir / "screenmemory.db", Settings(), now=T0 + DAY)
+    assert r["screenshots"] == 1                          # only the desktop's own one went up
+    assert len(pack_files(files)) == 2
+    a.close()
+    b.close()
+    out = cloud.restore(tmp_path / "new", "tok", "url", Settings())
+    assert out["screenshots"] == 3 and out["text_only"] == 0
+    s = Store(tmp_path / "new/screenmemory.db")
+    assert s.search("AA100") and s.search("spreadsheet")
+    renamed = dict(s.conn.execute("SELECT ts, image_path FROM captures"))[1.0]
+    assert renamed == "shots/d1/m2-x.thumb.jpg.enc" and open_image(key, tmp_path / "new" / renamed).width == packs.WEBP_WIDTH
+    s.close()
+
+
+def test_different_keys_just_upload_again(tmp_path, fake_cloud):
+    files, _ = fake_cloud
+    a_dir, key, a = memory(tmp_path, "one")
+    shot(a_dir, key, a, 1.0, "shots/d1/x.thumb.jpg.enc", "one")
+    cloud.cloud_backup(a, a_dir, a_dir / "screenmemory.db", Settings(), now=T0)
+    b_dir = tmp_path / "two"
+    b_dir.mkdir()
+    b = Store(b_dir / "screenmemory.db", key=load_key(b_dir))
+    assert packs.carry(a, b, [("shots/d1/x.thumb.jpg.enc", "shots/d1/x.thumb.jpg.enc")]) == 0
+    a.close()
+    b.close()

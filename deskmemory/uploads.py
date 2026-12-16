@@ -265,6 +265,7 @@ def merge(src, src_dir: Path, dst, dst_dir: Path) -> int:
     ensure(dst)
     have = {(n, s, round(t)) for n, s, t in dst.conn.execute("SELECT name, size, ts FROM uploads")}
     n = 0
+    moved = []                                                # 12-16: for packs.carry
     for uid, ts, added, name, size, rel, text in src.conn.execute(f"SELECT {COLS} FROM uploads ORDER BY id").fetchall():
         if (name, size, round(ts)) in have or not (Path(src_dir) / rel).exists():
             continue
@@ -277,7 +278,10 @@ def merge(src, src_dir: Path, dst, dst_dir: Path) -> int:
             dst.conn.execute("UPDATE uploads SET rel = ? WHERE id = ?", (f"uploads/{nid}.enc", nid))
             dst.conn.execute("INSERT INTO uploads_fts (rowid, search_text) VALUES (?, ?)", (nid, normalize(f"{name}\n{text}")))
         write_encrypted(dst.key, Path(dst_dir) / f"uploads/{nid}.enc", raw)
+        moved.append((rel, f"uploads/{nid}.enc"))
         n += 1
+    from .packs import carry                                  # already in Drive: not uploaded twice
+    carry(src, dst, moved)
     return n
 
 

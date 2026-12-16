@@ -51,6 +51,7 @@ def merge(src, src_dir: Path, dst, dst_dir: Path, progress=None) -> dict:
                             " FROM captures ORDER BY ts").fetchall()
     # 12-11: one commit per 200 screenshots, not per screenshot (thousands of forced disk writes
     # took minutes on Windows). dst is a folder being prepared: a crash half-way throws it away.
+    moved: list[tuple[str, str]] = []                        # 12-16: pictures copied: old name -> new name
     try:
         for k, (cid, ts, rel, dh, app, title, w, h, ocr) in enumerate(rows):
             hit = have.get((round(ts, 3), dh))
@@ -58,6 +59,8 @@ def merge(src, src_dir: Path, dst, dst_dir: Path, progress=None) -> dict:
                 ids[cid] = hit
                 continue
             new_rel = _copy_picture(src_dir, src.key, rel, dst_dir, dst.key)
+            if new_rel:
+                moved.append((rel, new_rel))
             ids[cid] = dst.add_copied(ts=ts, image_path=new_rel, dhash=dh, app=app or "", window_title=title or "",
                                       size=(w or 0, h or 0), lines=src.capture_text(cid).split("\n"), ocr_ms=ocr)
             counts["screens"] += 1
@@ -69,6 +72,8 @@ def merge(src, src_dir: Path, dst, dst_dir: Path, progress=None) -> dict:
     except BaseException:
         dst.conn.rollback()
         raise
+    from .packs import carry                                 # already in Drive: not uploaded twice
+    carry(src, dst, moved)
     # file activity
     seen = set(dst.conn.execute("SELECT ts, kind, path FROM file_events"))
     ev = [FileEvent(ts, kind, path, src_path, bool(is_dir), size, mtime)
