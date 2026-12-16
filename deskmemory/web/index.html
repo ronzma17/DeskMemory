@@ -2751,6 +2751,12 @@ body.setmode #gearBtn,.btn.dmOn,#favQ:not(:placeholder-shown){border-color:#9675
 .tdUpload { display:grid; place-items:center; width:31px; height:31px; padding:0; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--ink); cursor:pointer }
 .tdUpload svg { width:17px; height:17px }
 .tdUpload:hover,.tdFile button:hover { background:color-mix(in srgb,var(--accent) 12%,var(--panel)); color:var(--accent) }
+.tdPaneFiles { margin-top:10px; padding-top:9px; border-top:1px solid var(--line) }
+.tdFileHead { display:flex; align-items:center; justify-content:space-between; gap:6px; font-size:13px; font-weight:650 }
+.tdFileHead .tdUpload { display:inline-flex; width:auto; padding:4px 9px; gap:5px; color:var(--accent); font:inherit; background:color-mix(in srgb,var(--accent) 9%,var(--panel)); border-color:color-mix(in srgb,var(--accent) 35%,var(--line)) }
+.tdFileHead .tdUpload:hover { background:color-mix(in srgb,var(--accent) 17%,var(--panel)) }
+.tdFileNote { font-size:12px; color:var(--muted); margin-top:6px; line-height:1.45 }
+.tdLinks:empty { display:none }
 .tdQueue { order:5; flex:1 0 100%; display:flex; flex-wrap:wrap; gap:5px; min-width:0 }
 .tdQueue:empty { display:none }
 .tdQueue small { width:100%; color:var(--muted); font-size:12px }
@@ -5222,12 +5228,12 @@ function wireFound(root, items) {
 // Keep files in memory until Add. Persist only references to the existing local libraries.
 const pendingTodoFiles = {hl:[], rq:[]};
 const todoSaving = new Set();
-function todoUploadButton() {
+function todoUploadButton(detail=false) {
   const keys = IS_MAC ? "⌘V" : "Ctrl+V";
   const tip = localPrice("Upload images or files, or paste directly with "+keys,
     "上传图片或文件，也可以直接按 "+keys+" 粘贴","上傳圖片或檔案，也可以直接按 "+keys+" 貼上");
-  return `<button type="button" class="tdUpload" title="${tip}" aria-label="${tip}">${cxIcon("⤒")}</button>
-    <input class="tdPicker" type="file" multiple hidden><div class="tdQueue"></div>`;
+  return `<button type="button" class="tdUpload" title="${tip}" aria-label="${tip}">${cxIcon("⤒")}${detail ? t("ulBtn") : ""}</button>
+    <input class="tdPicker" type="file" multiple hidden>${detail ? "" : '<div class="tdQueue"></div>'}`;
 }
 function todoFilesHtml(o, detail=false) {
   const hint = localPrice("Remove from this to-do only","仅从待办移除","僅從待辦移除");
@@ -5252,7 +5258,7 @@ function wireTodoFiles(root, getItem) {
   });
   root.querySelectorAll("[data-td-remove]").forEach(b=>b.onclick=()=>{
     const o=getItem(b);
-    tdSet(o,{attachments:o.attachments.filter((_,i)=>i!==+b.dataset.tdRemove)});
+    if (o) changePaneFiles(tkey(o),null,+b.dataset.tdRemove);
   });
 }
 async function saveTodoFile(entry) {
@@ -5266,6 +5272,84 @@ async function saveTodoFile(entry) {
   shotLib=null; libData=null;
   return entry.saved={id:a.id,kind:a.kind,ts:a.ts,name:a.name};
 }
+function validTodoFiles(files, count) {
+  if (count + files.length > 10) {
+    toast(localPrice("Up to 10 attachments","最多添加 10 个附件","最多新增 10 個附件"));
+    return false;
+  }
+  if (files.some(f=>!f.size || f.size>1024**3)) {
+    toast(localPrice("Choose non-empty files up to 1 GB each.","请选择非空文件，单个文件不能超过 1 GB。","請選擇非空檔案，單一檔案不可超過 1 GB。"));
+    return false;
+  }
+  return files.length > 0;
+}
+function todoFileNote() {
+  return localPrice("Also saved to Gallery or Files. Search and AI can find them.",
+    "同时保存到截图库或文件，可被搜索和 AI 检索。","同時儲存到截圖庫或檔案，可供搜尋和 AI 檢索。");
+}
+function todoFilePaste(e, receive) {
+  const files=Array.from(e.clipboardData?.files || []);
+  if (files.length) { e.preventDefault(); receive(files); }
+}
+// Patch only the attachment chips. Rebuilding the pane here would discard unblurred edits.
+const busyTodoFiles = new Set();
+function paintPaneFiles(key) {
+  const pane=$("rPane"), item=loopData && tdByKey(key);
+  if (!item) return;
+  const row=document.querySelector(`.rrow[data-k="${CSS.escape(key)}"] .tdLinks`);
+  if (row) {
+    row.innerHTML=todoFilesHtml(item);
+    wireTodoFiles(row,()=>tdByKey(key));
+  }
+  if (pane?.dataset.k!==key) return;
+  const busy=busyTodoFiles.has(key), links=pane.querySelector(".tdLinks");
+  links.innerHTML=todoFilesHtml(item,true);
+  wireTodoFiles(links,()=>tdByKey(key));
+  pane.querySelectorAll(".tdUpload,[data-td-remove]").forEach(b=>b.disabled=busy);
+  pane.querySelector(".tdStatus").textContent=busy ? localPrice("Saving…","正在保存…","正在儲存…")
+    : localPrice("Attachments","附件","附件")+" · "+(item.attachments||[]).length;
+}
+async function changePaneFiles(key, files, removeIndex) {
+  const item=tdByKey(key);
+  if (!item) return;
+  if (busyTodoFiles.has(key)) return toast(localPrice("Still saving attachments","正在保存附件，请稍候","正在儲存附件，請稍候"));
+  const previous=item.attachments||[];
+  if (files && !validTodoFiles(files,previous.length)) return;
+  busyTodoFiles.add(key);
+  paintPaneFiles(key);
+  try {
+    const refs=previous.filter((_,i)=>i!==removeIndex);
+    const failed=[];
+    for (const file of files || []) {
+      try { refs.push(await saveTodoFile({file})); }
+      catch (err) { failed.push(file.name); if (document.body.classList.contains("locked")) return; }
+    }
+    if (refs.length!==previous.length) {
+      const result=await api("/api/loops/update",{day:item.day,id:item.id,action:"set",item:{attachments:refs}});
+      const saved=[...result.open,...result.done,...result.archived].find(x=>tkey(x)===key);
+      if (!saved) return toast(t("fMissing"));
+      const current=loopData && tdByKey(key);
+      if (current) current.attachments=saved.attachments;
+    }
+    if (failed.length) toast(localPrice("Could not attach ","未能添加附件 ","無法新增附件 ")+failed.join(", "));
+  } catch (err) { showErr(err); }
+  finally { busyTodoFiles.delete(key); paintPaneFiles(key); }
+}
+function wirePaneUpload(o) {
+  const key=tkey(o), pane=$("rPane"), picker=pane.querySelector(".tdPicker");
+  const add=files=>changePaneFiles(key,files);
+  pane.querySelector(".tdUpload").onclick=()=>picker.click();
+  picker.onchange=()=>{add(Array.from(picker.files)); picker.value="";};
+  pane.onpaste=e=>todoFilePaste(e,add);
+  paintPaneFiles(key);
+}
+// Clicking the info icon replaces the focused row, leaving focus on the document.
+document.addEventListener("paste",e=>{
+  const pane=$("rPane");
+  if (page!=="todos" || !pane || e.defaultPrevented || e.target!==document.body ||
+      document.body.matches(".locked,.auth") || document.querySelector("#modal.on,dialog[open],#viewer.on,.rqpop")) return;
+  todoFilePaste(e,files=>changePaneFiles(pane.dataset.k,files));
+});
 function wireTodoAdd(prefix, day, base={}) {
   const inp=$(prefix+"In"), go=$(prefix+"Go"), box=inp.parentElement;
   const picker=box.querySelector(".tdPicker"), upload=box.querySelector(".tdUpload"), queue=box.querySelector(".tdQueue");
@@ -5293,23 +5377,17 @@ function wireTodoAdd(prefix, day, base={}) {
     if (files.length) {
       const note=document.createElement("small");
       note.textContent=todoSaving.has(prefix)?localPrice("Saving…","正在保存…","正在儲存…"):
-        localPrice("Also saved to Gallery or Files. Search and AI can find them.",
-        "同时保存到截图库或文件，可被搜索和 AI 检索。","同時儲存到截圖庫或檔案，可供搜尋和 AI 檢索。");
+        todoFileNote();
       queue.appendChild(note);
     }
     paint();
   }
   function stage(incoming) {
-    if (!incoming.length || todoSaving.has(prefix)) return;
-    if (files.length+incoming.length>10) return toast(localPrice("Up to 10 attachments","最多添加 10 个附件","最多新增 10 個附件"));
-    if (incoming.some(f=>!f.size || f.size>1024**3)) return toast(localPrice("Choose non-empty files up to 1 GB each.","请选择非空文件，单个文件不能超过 1 GB。","請選擇非空檔案，單一檔案不可超過 1 GB。"));
+    if (todoSaving.has(prefix) || !validTodoFiles(incoming,files.length)) return;
     files.push(...incoming.map(file=>({file})));
     renderFiles(); inp.focus();
   }
-  inp.onpaste=e=>{
-    const incoming=Array.from(e.clipboardData?.files || []);
-    if (incoming.length) { e.preventDefault(); stage(incoming); }
-  };
+  inp.onpaste=e=>todoFilePaste(e,stage);
   upload.onclick=()=>picker.click();
   picker.onchange=()=>{stage(Array.from(picker.files));picker.value="";};
   inp.oninput=paint;
@@ -6274,7 +6352,7 @@ function tdRow(o, ctx) {
     <div class="rbody">
       ${todoEdit === k ? `<textarea class="rtin" id="rtIn" rows="2" maxlength="300">${esc(o.text)}</textarea>`
         : `<div class="rtitle" data-a="title">${o.priority ? `<span class="rpri">${"!".repeat(o.priority)}</span>` : ""}${o.who ? `<b>${esc(o.who)}</b> · ` : ""}<span data-td-text>${esc(o.text)}</span></div>`}
-      ${todoFilesHtml(o)}
+      <div class="tdLinks">${todoFilesHtml(o)}</div>
       <div class="rnotes">${esc(o.notes || "")}</div>
       ${o.by === "ai" && o.quote && o.quote !== o.text ? `<div class="quote" title="${esc(o.quote)}">“${esc(o.quote)}”</div>` : ""}
       ${meta ? `<div class="rmeta">${meta}</div>` : ""}
@@ -6306,7 +6384,11 @@ function tdPane(o) {
     <div class="rpcard rptop" style="--c:${l.color}">
       <textarea id="rpText" rows="1" class="rpt" maxlength="300" aria-label="${t("what")}">${esc(o.text)}</textarea>
       <textarea id="rpNotes" rows="1" class="rpn" placeholder="${t("rmNotes")}" maxlength="2000">${esc(o.notes || "")}</textarea>
-      ${todoFilesHtml(o,true)}
+      <div class="tdPaneFiles">
+        <div class="tdFileHead"><span class="tdStatus" aria-live="polite"></span>${todoUploadButton(true)}</div>
+        <div class="tdLinks"></div>
+        <div class="tdFileNote">${todoFileNote()}</div>
+      </div>
       <div class="rpurl">${rpIco("link", "#8E8E93")}<input id="rpUrl" placeholder="${t("rmUrl")}" value="${esc(o.url || "")}" spellcheck="false"></div>
     </div>
     <div class="rpgl">${t("rpWhenT")}</div>
@@ -6567,7 +6649,7 @@ $("main").addEventListener("click",e=>{
   if (e.target.matches("#main,.rmd,.rmain,.rtop,.rside,.rgroup,.rlists,#todoList,.rtiles")) $("rpClose").click();
 });
 function wirePane(o) {
-  wireTodoFiles($("rPane"),()=>o);
+  wirePaneUpload(o);
   const set = (item, focus) => { todoFocusId = focus || null; return tdSet(o, item); };
   $("rpClose").onclick = () => { todoSel = null; renderTodos(); };
   const grow = (el) => { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; };
