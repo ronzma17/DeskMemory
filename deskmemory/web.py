@@ -3574,6 +3574,13 @@ def make_handler(api: Api, token: str, port: int):
         def do_POST(self) -> None:  # noqa: N802
             url = urlparse(self.path)
             if not self._allowed(parse_qs(url.query)):
+                # 12-15: read what was sent before saying no. Closing with it unread makes
+                # Windows reset the connection, and the 403 / 423 reply is lost with it.
+                n = int(self.headers.get("Content-Length") or 0)
+                if 0 < n <= MAX_POST:
+                    self.rfile.read(n)
+                else:
+                    self.close_connection = True
                 return
             n = int(self.headers.get("Content-Length") or 0)
             if url.path == "/api/upload":                 # 12-10: the file itself is the body
