@@ -625,9 +625,7 @@
   #usage .ux { grid-area: 1 / 2; }
   #usage .usageDate { display: block; color: var(--muted); }
   #usage .usageAction { justify-self: start; }
-  body:has(#modal.on) #usage { display: none; }
-  .ptsleft { flex-wrap: wrap; gap: 2px 4px; max-width: 100%; text-align: left; }
-  .ptsleft .usageDate { flex-basis: 100%; color: var(--muted); }
+  body:has(#chatUsage:not([hidden])) #usage, body:has(#modal.on) #usage { display: none; }
   #usage.on { transform: none; opacity: 1; }
   body:has(#usage) #updToast { bottom: calc(var(--usage-h, 144px) + 30px); }
   /* the Upgrade button, bottom right (12-08, like Claude's): not shown on Max */
@@ -649,14 +647,35 @@
   #usage.full .ubar i { background: #C2410C; }
   #usage .ux { border: 0; background: none; color: inherit; opacity: .5; cursor: pointer; width: 22px; height: 22px; border-radius: 6px; flex: none; }
   #usage .ux:hover { opacity: 1; background: rgba(0,0,0,.06); }
-  .ptsleft { color: var(--muted); font-size: 12px; border: 0; background: none; cursor: pointer; }
-  .ptsleft.low { color: #C2410C; font-weight: 600; }
   /* usage colours (12-08, like Claude): green under 70%, yellow from 70%, red from 90% */
   :root { --lv-ok: #2E8B57; --lv-warn: #D4A017; --lv-bad: #D14343; }
   .lv-ok { --lv: var(--lv-ok); } .lv-warn { --lv: var(--lv-warn); } .lv-bad { --lv: var(--lv-bad); }
   .meter.lv-ok i, .meter.lv-warn i, .meter.lv-bad i, #usage .ubar i { background: var(--lv) !important; transition: width .4s, background .4s; }
-  .ptsleft .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--lv); margin-right: 6px; vertical-align: 0; }
-  .ptsleft.lv-warn, .ptsleft.lv-bad { color: var(--lv); font-weight: 600; }
+  .askModelGroup { display:inline-flex; align-items:center; gap:6px; max-width:100%; min-width:0 }
+  .usageMeter { display:grid; place-items:center; flex:0 0 32px; width:32px; height:32px; cursor:pointer;
+    padding:0; border:0; border-radius:50%; background:transparent; color:var(--ink) }
+  .usageMeter:hover, .usageMeter.open, .usageMeter:focus-visible { background:color-mix(in srgb,var(--ink) 7%,transparent) }
+  .creditArc { --ring:#8558d5; display:block; flex:none; transform:rotate(-90deg); fill:none; stroke-width:3; stroke:var(--ring) }
+  .creditArc[data-level="80"] { --ring:#d9a009 }
+  .creditArc[data-level="90"] { --ring:#de434d }
+  .creditArc .track { stroke:color-mix(in srgb,var(--ink) 16%,transparent) }
+  .creditArc .fill { transition:stroke-dashoffset .3s ease-out,stroke .25s }
+  @media (prefers-color-scheme:dark) {
+    .creditArc { --ring:#b99aff }
+    .creditArc[data-level="80"] { --ring:#ffcc4d }
+    .creditArc[data-level="90"] { --ring:#ff777f }
+  }
+  @media (prefers-reduced-motion:reduce){.creditArc .fill{transition:none}}
+  #askUsageTip { position:fixed; z-index:81; pointer-events:none; white-space:nowrap; font-size:12px;
+    background:var(--ink); color:var(--panel); border-radius:7px; padding:5px 9px; font-weight:650 }
+  #ctxBox.askUsageInfo { padding:16px; width:278px; color:var(--ink); line-height:1.5; font-size:13px; overflow:auto }
+  .askUsageInfo .amount { display:flex; gap:12px; align-items:center; font-variant-numeric:tabular-nums }
+  .askUsageInfo strong { font-size:18px; display:block }
+  .askUsageInfo .detail { color:var(--muted); overflow-wrap:anywhere }
+  .askUsageInfo .balance { padding-top:10px; margin:12px 0 3px; border-top:1px solid var(--line); font-weight:650 }
+  #ctxBox.askUsageInfo button { justify-content:space-between; padding:0 10px; margin-top:12px; font-weight:650; font-size:13px;
+    background:color-mix(in srgb,var(--accent) 10%,var(--panel)); color:var(--accent) }
+  #ctxBox.askUsageInfo button:is(:hover,:focus-visible){background:color-mix(in srgb,var(--accent) 18%,var(--panel))}
   #usage.lv-warn { border-color: var(--lv-warn); } #usage.lv-bad { border-color: var(--lv-bad); }
   .pctline { display: flex; justify-content: space-between; align-items: baseline; margin-top: 10px; }
   .pctline b { color: var(--lv); font-size: 15px; }
@@ -2001,7 +2020,8 @@
                        line-height: 1.5; padding: 6px 6px; max-height: 180px; color: var(--ink); }
   .composer .go { background: var(--ai); color: #fff; }
   .composer .crow { display: flex; gap: 8px; align-items: flex-end; }
-  .composer .ctools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 4px 2px 2px; }
+  .composer .composerFoot { display:flex; align-items:flex-end; gap:4px }
+  .composer .ctools { flex:1; min-width:0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 4px 2px 2px; }
   .tools2 { display: flex; align-items: center; gap: 2px; margin-top: 6px; }
   .tools2 .meta { margin-left: 6px; font-size: 12px; }
   .caret { display: inline-block; width: 8px; height: 1.05em; background: var(--ink); vertical-align: -2px; margin-left: 2px;
@@ -2384,9 +2404,8 @@
   .go:not(:disabled):hover { filter: brightness(1.16); transform: translateY(-1px); }
   .go:not(:disabled):active { transform: translateY(0); }
   .tool:hover { border-color: var(--edge); color: var(--ink); background: color-mix(in srgb, var(--ink) 5%, var(--panel)); }
-  .tool[hidden], .ptsleft[hidden] { display: none; }
+  .tool[hidden], .usageMeter[hidden] { display: none; }
   .chipx:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 12%, transparent); border-radius: 4px; }
-  .ptsleft:hover { color: var(--ink); text-decoration: underline; background: color-mix(in srgb, var(--ink) 6%, transparent); }
   #acct .planbox:hover { color: var(--ink); filter: brightness(1.08); }
   /* 12-14: offline / service unreachable, in the top bar until it's back */
   .netpill { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px;
@@ -2788,12 +2807,12 @@ applyTheme(document.documentElement.dataset.theme);
           <span data-t="attach"></span></button>
         <input id="file" type="file" accept=".txt,.md,.csv,.json,.log,.tsv,.xml,.html" hidden>
         <span id="attached"></span>
-        <button type="button" class="asktool" id="modelBtn" aria-haspopup="menu" aria-expanded="false">
+        <div class="askModelGroup"><button type="button" class="asktool" id="modelBtn" aria-haspopup="menu" aria-expanded="false">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></svg>
           <span class="sk" data-t="model"></span><b data-modelname></b>
           <svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
         <select id="model" hidden aria-hidden="true" tabindex="-1"></select>
-        <button type="button" class="tool ptsleft" id="ptsLeft" hidden></button>
+        <button type="button" class="usageMeter" id="ptsLeft" aria-haspopup="dialog" hidden></button></div>
       </div>
     </div>
     <button type="button" class="netpill" id="netPill" hidden></button>
@@ -4019,6 +4038,7 @@ const showErr = (e) => {
 // ---- the search / ask box -------------------------------------------------------------------
 let mode = "search", page = "today", wideNext = false;
 function setMode(m) {
+  if (m !== "ask") hideAskTip();
   mode = m;
   $("mSearch").classList.toggle("on", m === "search");
   $("mAsk").classList.toggle("on", m === "ask");
@@ -4423,6 +4443,8 @@ function wireChatDrag() {
   });
 }
 function renderChat(pending, typeLast) {
+  hideAskTip();
+  if (ctxOpen?.dataset.for === "chatUsage") closeCtx();
   const needSignIn = me && !me.signed_in && !me.own_key;
   const firstOther = chatList.findIndex(c => !c.pinned);
   const list = chatList.map((c, i) => `${i === 0 && c.pinned ? `<div class="chgrp" title="${t("chDragHint")}">${cxIcon("📌")}${t("chPinned")}</div>` : ""}${i === firstOther && firstOther > 0 ? `<div class="chgrp">${t("chRecent")}</div>` : ""}<div class="chi${c.id === chatId ? " on" : ""}${unseen[c.id] ? " fresh" : ""}${c.pinned ? " pinned" : ""}" data-id="${esc(c.id)}"${c.pinned ? " data-sortable" : ""}><button class="cht" data-open="${esc(c.id)}">
@@ -4438,10 +4460,13 @@ function renderChat(pending, typeLast) {
       <form class="composer" id="cForm">
         <div class="crow"><textarea id="cIn" rows="1" placeholder="${thread.length ? t("followUp") : phText("ask", phI)}"></textarea>
         <button class="go" id="cSend" aria-label="${t("send")}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
-        <div class="ctools"><button type="button" class="asktool" id="cAttach">${CLIP}<span>${t("attach")}</span></button>
+        <div class="composerFoot"><div class="ctools"><button type="button" class="asktool" id="cAttach">${CLIP}<span>${t("attach")}</span></button>
           <button type="button" class="asktool" id="cModelBtn" aria-haspopup="menu" aria-expanded="false">${MODELSVG}<span class="sk">${t("model")}</span><b data-modelname></b>${ASKCHEV}</button>
-          <span id="cAtt"></span></div></form>
+          <span id="cAtt"></span></div>
+          <button type="button" class="usageMeter" id="chatUsage" aria-haspopup="dialog" hidden></button>
+        </div></form>
     </section></div>`;
+  paintAskUsage($("chatUsage"), usageState(), usagePeriod);
   if ($("chatSignIn")) $("chatSignIn").onclick = openSignIn;
   // same model and attachment as the top bar: picking one here picks it there too
   $("cAttach").onclick = () => $("file").click();
@@ -7141,8 +7166,7 @@ function localSummary(f) {
 }
 
 // ---- usage (12-08): how much is left and when it comes back, like Claude's notice ---------
-// Shown bottom-right from 80% used; at 100% it says when the points come back. The Ask row
-// always shows "N points left". Hiding it with ✕ lasts until the next level (80 -> 95 -> 100).
+// Ask and Chats share a quiet meter from 70%. The separate low-balance reminders still start at 80%.
 const LOCALE = { en: "en-US", "zh-Hans": "zh-CN", "zh-Hant": "zh-TW" };
 const lvOf = (pct) => pct >= 90 ? "lv-bad" : pct >= 70 ? "lv-warn" : "lv-ok";
 const when = (ts) => ts ? new Date(ts * 1000).toLocaleString(LOCALE[LANG] || "en-US",
@@ -7175,6 +7199,87 @@ function usagePacks() {
   $("usageLater").onclick = () => $("modal").classList.remove("on");
   wirePacks();
 }
+const creditLevel = pct => pct >= 90 ? 90 : pct >= 80 ? 80 : 70;
+function creditArc(pct, size) {
+  const level = creditLevel(pct);
+  return `<svg class="creditArc" data-level="${level}" aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24">
+    <circle class="track" cx="12" cy="12" r="9"/>
+    <circle class="fill" cx="12" cy="12" r="9" pathLength="100" stroke-dasharray="100" stroke-dashoffset="${100-pct}"/></svg>`;
+}
+function placeAskUsage(el, btn) {
+  const z = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+  const r = btn.getBoundingClientRect(), w = innerWidth/z, h = innerHeight/z;
+  el.style.maxWidth = (w - 16) + "px";
+  el.style.maxHeight = (h - 16) + "px";
+  el.style.left = Math.max(8, Math.min((r.left+r.width/2)/z - el.offsetWidth/2, w-el.offsetWidth-8)) + "px";
+  const y = r.bottom/z + 6;
+  const composer = el.id === "ctxBox" && btn.closest(".composer");
+  const above = (composer ? composer.getBoundingClientRect().top : r.top)/z - el.offsetHeight - 6;
+  const up = btn.id === "chatUsage" || y + el.offsetHeight > h - 8;
+  el.style.top = Math.max(8, Math.min(up && above >= 8 ? above : y, h-el.offsetHeight-8)) + "px";
+}
+function hideAskTip() { $("askUsageTip")?.remove(); }
+function askUsageDetails(btn, u) {
+  hideAskTip();
+  if (ctxOpen?.dataset.for === btn.id) return closeCtx();
+  if (sortShut.btn === btn.id && performance.now()-sortShut.at < 300) return;
+  closeCtx();
+  const m = document.createElement("div");
+  m.id = "ctxBox"; m.tabIndex = -1; m.dataset.for = btn.id; m.className = "askUsageInfo";
+  m.setAttribute("role","dialog"); m.setAttribute("aria-label",localPrice("Credit usage","点数用量","點數用量"));
+  const fmt = n => n.toLocaleString(LOCALE[LANG]);
+  const used = t(u.gift ? "usedGift" : me.per === "month" ? "usedMonth" : "usedToday",fmt(u.used),fmt(u.lim));
+  const date = usageDate(u), topUp = canTopUp(u);
+  m.innerHTML = `<div class="amount">${creditArc(u.pct,42)}<div><strong>${esc(t("pctUsed",u.pct))}</strong>
+    <div class="detail">${esc(used)}</div></div></div>
+    <div class="balance">${esc(t(u.gift ? "ptsLeftGift" : "ptsLeft",fmt(u.left)))}</div>
+    ${date ? `<div class="detail">${esc(date)}</div>` : ""}
+    ${u.credits ? `<div class="detail">${esc(t("credBal",fmt(u.credits)))}</div>` : ""}
+    <button type="button">${esc(t(topUp ? "credT" : "comparePlans"))}<span aria-hidden="true">→</span></button>`;
+  document.body.appendChild(m); ctxOpen = m;
+  btn.classList.add("open"); btn.setAttribute("aria-expanded","true");
+  placeAskUsage(m,btn);
+  const go = m.querySelector("button");
+  go.onclick = () => { closeCtx(); topUp ? usagePacks() : openSettings("sub"); };
+  m.onkeydown = ev => {
+    if(ev.key === "Escape"){ ev.preventDefault(); ev.stopPropagation(); closeCtx(); btn.focus({preventScroll:true}); }
+  };
+  m.onfocusout = ev => { if(ctxOpen === m && !m.contains(ev.relatedTarget))closeCtx(); };
+  go.focus({preventScroll:true});
+}
+function paintAskUsage(btn,u,period) {
+  const visible = u && !u.comped && u.pct >= 70;
+  const key = visible ? JSON.stringify([period,me.plan,me.per,u.used,u.lim,u.credits,LANG,usageDate(u)]) : "";
+  if (btn._meterKey === key) return;
+  btn._meterKey = key;
+  hideAskTip();
+  if (ctxOpen?.dataset.for === btn.id) closeCtx();
+  btn.hidden = !visible;
+  if (!visible) {
+    btn.replaceChildren(); btn.removeAttribute("aria-label");
+    btn.onclick = btn.onmouseenter = btn.onfocus = null;
+    return;
+  }
+  const label = t("pctUsed",u.pct);
+  btn.setAttribute("aria-label",localPrice("Credit usage","点数用量","點數用量")+" · "+label);
+  if (!btn.firstElementChild) btn.innerHTML = creditArc(u.pct,22);
+  else {
+    btn.firstElementChild.dataset.level = creditLevel(u.pct);
+    btn.querySelector(".fill").setAttribute("stroke-dashoffset",100-u.pct);
+  }
+  btn.onmouseenter = btn.onfocus = () => {
+    if (btn.classList.contains("open") || !btn.getClientRects().length) return;
+    hideAskTip();
+    const tip = document.createElement("div");
+    tip.id="askUsageTip"; tip.textContent=label; tip.setAttribute("role","tooltip");
+    document.body.appendChild(tip); placeAskUsage(tip,btn);
+  };
+  btn.onmouseleave = btn.onblur = hideAskTip;
+  btn.onclick = () => askUsageDetails(btn,u);
+}
+window.addEventListener("resize",hideAskTip);
+window.addEventListener("blur",hideAskTip);
+$("tools").addEventListener("scroll",hideAskTip);
 function showUsage() {
   const u = usageState(), old = $("usage"), pl = $("ptsLeft");
   const period = u ? JSON.stringify([me.user, me.plan, me.resets_at]) : "";
@@ -7182,24 +7287,14 @@ function showUsage() {
   usagePeriod = period;
   const date = u && usageDate(u), low = u && !u.comped && u.pct >= 80;
   clearTimeout(usageResetTimer);
-  if (low && me.resets_at * 1000 > Date.now()) {
+  if (u && !u.comped && u.pct >= 70 && me.resets_at * 1000 > Date.now()) {
     // One refresh at the boundary, including when the window stays open overnight.
     const untilReset = me.resets_at * 1000 - Date.now() + 1200;
     usageResetTimer = setTimeout(() => loadMe(true), Math.min(untilReset, 2147483647));
   }
-  if (pl) {
-    pl.hidden = !u || u.comped;
-    if (u) {
-      const txt = u.credits ? t("ptsLeft", t("ptsPlus", u.planLeft.toLocaleString(), u.credits.toLocaleString()))
-        : t(u.gift ? "ptsLeftGift" : "ptsLeft", u.left.toLocaleString());
-      pl.innerHTML = `<i class="dot"></i>${esc(txt)} · ${t("pctUsed", u.pct)}
-        ${low ? `<span class="usageDate">${esc(date)} ${canTopUp(u) ? t("credT") + " →" : ""}</span>` : ""}`;
-      pl.className = "tool ptsleft " + (u.credits ? "lv-ok" : lvOf(u.pct));
-      pl.onclick = low && canTopUp(u) ? usagePacks : () => openSettings("sub");
-    }
-  }
-  // With a healthy top-up balance, keep the reset date inline. Warn again as
-  // the last 300 bought points run down, then once more at absolute zero.
+  if (pl) paintAskUsage(pl, u, period);
+  if ($("chatUsage")) paintAskUsage($("chatUsage"), u, period);
+  // With a healthy top-up, warn again only for the last 300 Credits or at zero.
   const level = !low || u.credits > 300 ? 0 : !u.left ? 100 : !u.planLeft ? 99 : u.pct >= 95 ? 95 : 80;
   upPill();
   if (u?.credits > 300 || (u?.credits && usageHidden === 100)) usageHidden = 0;

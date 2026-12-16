@@ -269,3 +269,52 @@ def test_history_activation_resets_old_pause_and_requires_fresh_ai_consent(tmp_p
         assert h.prefs["ai"] == "0" and h.rows()[0]["value"] == "keep this"
     finally:
         panel.close()
+
+
+def test_panel_size_is_local_and_survives_a_smaller_monitor(tmp_path):
+    from deskmemory import clip_size
+    area = (1440, 900)
+    assert clip_size.dimensions(tmp_path, area)[0] == (293, 486)
+    clip_size.remember(tmp_path, (653, 731))
+    assert clip_size.dimensions(tmp_path, (500, 600))[0] == (500, 600)
+    clip_size.remember(tmp_path, (0, 0))
+    assert clip_size.dimensions(tmp_path, area)[0] == (653, 731)
+    assert clip_size.dimensions(tmp_path / "other", area)[0] == (293, 486)
+    (tmp_path / clip_size.FILE).write_text("[", encoding="utf8")
+    assert clip_size.dimensions(tmp_path, area)[0] == (293, 486)
+    clip_size.remember(tmp_path, (12, 23))
+    assert clip_size.dimensions(tmp_path, area)[0] == clip_size.MINIMUM
+
+
+def test_clipboard_resize_windows_150_percent(tmp_path, monkeypatch):
+    import sys
+    from deskmemory import appwindow, clip_size
+    windows = []
+    positions = iter([(440, 729), (600, 900)])
+    down = iter([0x8000, 0])
+    rect = [0, 0, 440, 729]
+
+    def create(title, url, **kwargs):
+        windows.append(kwargs)
+        return SimpleNamespace()
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setitem(sys.modules, "webview", SimpleNamespace(create_window=create, start=lambda **kw: None))
+    monkeypatch.setitem(sys.modules, "win32api", SimpleNamespace(GetCursorPos=lambda: next(positions)))
+    monkeypatch.setitem(sys.modules, "win32gui", SimpleNamespace(
+        GetWindowRect=lambda h: tuple(rect), IsWindow=lambda h: True))
+    monkeypatch.setattr(appwindow, "find_window", lambda pid: 42)
+    monkeypatch.setattr(appwindow, "work_area", lambda hwnd: (0, 0, 1920, 1080))
+    monkeypatch.setattr(appwindow, "_user32", lambda: SimpleNamespace(
+        GetDpiForWindow=lambda hwnd: 144, GetSystemMetrics=lambda k: 0,
+        GetAsyncKeyState=lambda k: next(down), IsIconic=lambda hwnd: False))
+    monkeypatch.setattr(appwindow, "set_pos", lambda hwnd, x, y, w, h, flags: rect.__setitem__(slice(None), [x,y,x+w,y+h]))
+    from deskmemory import display
+    monkeypatch.setattr(display, "logical_work_area", lambda: (1280,720))
+    url = "http://127.0.0.1:8765/clipboard?t=test"
+    appwindow.run_window(url, tmp_path)
+    assert (windows[0]["width"], windows[0]["height"]) == clip_size.DEFAULT
+    windows[0]["js_api"].resize("br")
+    appwindow.run_window(url, tmp_path)
+    assert (windows[1]["width"], windows[1]["height"]) == (400,600)
+    assert appwindow.SIZE == (1200,820)

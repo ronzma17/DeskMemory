@@ -320,8 +320,12 @@ class Bridge:
         if not self._frameless or self._window is None:
             win32api.PostMessage(hwnd, WM_SYSCOMMAND, SC_SIZE + code, 0)
             return
+        self._resize_drag(hwnd, edge, MIN_SIZE)
+
+    def _resize_drag(self, hwnd, edge, limits, *, remember=False):
+        import win32api
         # A borderless WinForms window can ignore HTLEFT etc. Track the physical
-        # pointer on this bridge worker, never the UI thread. No saved geometry.
+        # pointer on this bridge worker, never the UI thread. Return the final logical size only after a drag.
         import time
         import win32gui
         from ctypes import c_void_p
@@ -330,9 +334,10 @@ class Bridge:
         rect = win32gui.GetWindowRect(hwnd)
         dpi = user.GetDpiForWindow(c_void_p(hwnd)) or 96
         left, top, right, bottom = work_area(hwnd)
-        minimum = (min(right - left, round(MIN_SIZE[0] * dpi / 96)),
-                   min(bottom - top, round(MIN_SIZE[1] * dpi / 96)))
+        minimum = (min(right - left, round(limits[0] * dpi / 96)),
+                   min(bottom - top, round(limits[1] * dpi / 96)))
         button = 2 if user.GetSystemMetrics(23) else 1  # SM_SWAPBUTTON
+        changed = False
         previous = (x, y)
         while (user.GetAsyncKeyState(button) & 0x8000 and win32gui.IsWindow(hwnd)
                and self._normal is None and self._mini.saved is None):
@@ -340,8 +345,12 @@ class Bridge:
             if pos != previous:
                 bounds = _resize_rect(rect, edge, pos[0] - x, pos[1] - y, minimum)
                 set_pos(hwnd, *bounds, 0x0014)  # NOZORDER | NOACTIVATE
+                changed = True
                 previous = pos
             time.sleep(0.012)
+        if remember and changed and win32gui.IsWindow(hwnd) and not user.IsIconic(c_void_p(hwnd)):
+            l, t, r, b = win32gui.GetWindowRect(hwnd)
+            return round((r - l) * 96 / dpi), round((b - t) * 96 / dpi)
 
     def minimize(self) -> None:
         if self._window is not None:
@@ -715,10 +724,23 @@ def run_window(url: str, data_dir: Path) -> int:
     """Show the page in a window and block until it is closed (main thread only)."""
     if "/clipboard?" in url and sys.platform == "darwin":
         from .mac_clipboard import show_panel
-        return show_panel(url)
+        return show_panel(url, data_dir)
     if "/clipboard?" in url and sys.platform == "win32":
         import webview
+        from . import clip_size, display
+        (width, height), minimum = clip_size.dimensions(data_dir, display.logical_work_area())
+        drag = Bridge(url)
+
         class Panel:
+            def resize(self, edge):
+                if edge not in EDGES:
+                    return
+                hwnd = drag._hw()
+                if hwnd:
+                    size = drag._resize_drag(hwnd, edge, minimum, remember=True)
+                    if size:
+                        clip_size.remember(data_dir, size)
+
             def allow_paste(self):
                 # Only the foreground panel can grant its launcher a focus handoff.
                 import ctypes
@@ -730,8 +752,8 @@ def run_window(url: str, data_dir: Path) -> int:
             def close(self):
                 return _queue_panel_action(panel, lambda form: form.Close())
 
-        panel = webview.create_window(TITLE, url, js_api=Panel(), width=366, height=486,
-                                      min_size=(314, 320), frameless=True, easy_drag=False)
+        panel = webview.create_window(TITLE, url, js_api=Panel(), width=width, height=height,
+                                      min_size=minimum, resizable=True, frameless=True, easy_drag=False)
         webview.start(gui="edgechromium", private_mode=True)
         return 0
     if not only_window(data_dir):

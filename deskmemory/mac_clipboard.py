@@ -262,9 +262,24 @@ def run(panel):
         keys.close()
 
 
-def show_panel(url):
+def show_panel(url, data_dir):
     import AppKit as ak
+    from Foundation import NSNotificationCenter
     import webview
+
+    from . import clip_size
+
+    def current_screen():
+        point = ak.NSEvent.mouseLocation()
+        return next((s for s in ak.NSScreen.screens() if ak.NSMouseInRect(point, s.frame(), False)),
+                    ak.NSScreen.mainScreen())
+
+    bounds = current_screen().visibleFrame().size
+    (width, height), minimum = clip_size.dimensions(data_dir, (int(bounds.width), int(bounds.height)))
+
+    def resized(note):
+        size = note.object().frame().size
+        clip_size.remember(data_dir, (round(size.width), round(size.height)))
 
     class Panel:
         def accessibility(self):
@@ -290,15 +305,11 @@ def show_panel(url):
         if not ns:
             return
         point = ak.NSEvent.mouseLocation()
-        screen = next(
-            (
-                s
-                for s in ak.NSScreen.screens()
-                if ak.NSMouseInRect(point, s.frame(), False)
-            ),
-            ak.NSScreen.mainScreen(),
-        )
-        area = screen.visibleFrame()
+        area = current_screen().visibleFrame()
+        ns.setStyleMask_(ns.styleMask() | ak.NSWindowStyleMaskResizable)
+        if not observers:
+            observers.append(NSNotificationCenter.defaultCenter().addObserverForName_object_queue_usingBlock_(
+                ak.NSWindowDidEndLiveResizeNotification, ns, None, resized))
         size = ns.frame().size
         x = (
             point.x + 12
@@ -316,13 +327,15 @@ def show_panel(url):
         ns.makeKeyAndOrderFront_(None)
         ak.NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
 
+    observers = []
     panel = webview.create_window(
         "DeskMemory",
         url,
         js_api=Panel(),
-        width=366,
-        height=486,
-        min_size=(314, 320),
+        width=width,
+        height=height,
+        min_size=minimum,
+        resizable=True,
         frameless=True,
         easy_drag=False,
         shadow=True,

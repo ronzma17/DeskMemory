@@ -56,6 +56,23 @@ dialog{max-width:calc(100% - 32px);width:310px;background:#fffdf8;color:inherit;
 dialog::backdrop{background:#0a081565}
 .actions{display:flex;gap:8px;justify-content:flex-end}.actions button{padding:7px 10px;font-size:13px}
 @media(max-width:340px){#filters{padding-inline:6px;gap:1px}#filters button{padding:3px 2px;font-size:11.5px}}
+.sizeEdge{position:fixed;z-index:5;touch-action:none;user-select:none}
+.sizeEdge[data-edge=l],.sizeEdge[data-edge=r]{top:10px;bottom:10px;width:5px;cursor:ew-resize}
+.sizeEdge[data-edge=t],.sizeEdge[data-edge=b]{left:10px;right:10px;height:5px;cursor:ns-resize}
+.sizeEdge[data-edge^=t]{top:0}.sizeEdge[data-edge^=b]{bottom:0}
+.sizeEdge[data-edge$=l]{left:0}.sizeEdge[data-edge$=r]{right:0}
+.sizeEdge[data-edge=tl],.sizeEdge[data-edge=br]{width:11px;height:11px;cursor:nwse-resize}
+.sizeEdge[data-edge=tr],.sizeEdge[data-edge=bl]{width:11px;height:11px;cursor:nesw-resize}
+article:after{content:"";position:absolute;pointer-events:none;bottom:4px;right:4px;width:9px;height:9px;
+ background:linear-gradient(135deg,transparent 35%,currentColor 36% 45%,transparent 46% 65%,currentColor 66% 75%,transparent 76%);opacity:.46}
+@media(max-width:315px){
+ header{gap:3px;padding:8px}header img{width:26px;height:26px}header strong{font-size:14px}
+ header button{width:27px;height:28px}
+ nav{margin:0 9px 6px}
+ #filters{padding:0 6px 7px;gap:1px}#filters button{font-size:11px;padding:3px 1px;min-height:26px}
+ .row{padding-inline:9px;gap:7px}.more{right:36px}.meta time{max-width:34vw}
+ .summary{font-size:13px}#pop button{font-size:12px}
+}
 </style><article>
 <header><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABzElEQVR4nO2boU4DQRCGr4TgeAOCIGlC+gAIQKEqeALwKIpEIpBIWoVC8QQVqCqoQBNCQoIgvEEfAPT8F26Y7NI/ZP7PbW537s9k/rnt3rVphBBCCJGVXmmA3c39r8j8+ceDuWfp+lJWagb7jygBbAFsXD95Hn28u+lcv3d00nkd1y/mz53zh5PrzuvRHpG+ApQAtgA2Lb+g5z2Pe55F3l7ezbg/2Cqaj9dHs6kZez0hfQUoAWwBbHqe5z2PowcRz+N/HQ/3DdgT0leAEsAWwGa1NECpx3F97Xjjg0MzHs0a0/PSV4ASwBbAptUDos/9qGe9vbw3v/j6zA7TV4ASwBbApngfgER7RO3zgGhPSl8BSgBbAJtwD0CP7VxdmPHT+WWZIuB4emvjD2z86L4CSV8BSgBbABv3vcD96VlngPXPVzNebGzX0FXtfjoTdFAC2ALYtPYB6JHhxJ6h4Rlb06yZUb+Wsh9Az0ef+0j6ClAC2ALYuL8FsCfguToybrBHxMD3+634rR4UW4+krwAlgC2ATdXvbn+D991h1OOl3w6nrwAlgC2ATfX3Ah7R/wvU9jySvgKUALYANkvfB3hgT6jteSR9BSgBbAFsvgF6+5RF75BZYwAAAABJRU5ErkJggg==" alt=""><strong class="pywebview-drag-region">剪贴板</strong><i class="pywebview-drag-region" style="height:30px"></i><button id="top" title="窗口置顶"></button><button id="clear"></button><button id="settings" title="设置"></button><button id="close" title="收起"></button></header>
 <nav><span class="center" id="lens"></span><input type="search" placeholder="搜索剪贴板" aria-label="搜索剪贴板"></nav><div id="filters" role="group" hidden></div>
@@ -262,5 +279,16 @@ $('#top').onclick=()=>change('top',{value:prefs.top!=='1'});
 $('#close').onclick=()=>window.pywebview.api.close();
 document.onkeydown=e=>{if(e.key==='Escape'&&!$('dialog[open]')){if(pop.hidden)$('#close').click();else pop.hidden=true}};
 input.oninput=()=>{draw();call('query',{value:input.value}).catch(()=>{})};
+// Cocoa supplies native resize edges. Windows uses the borderless main window drag routine.
+if(!isMac)for(const edge of ['l','r','t','b','tl','tr','bl','br']){
+ const handle=document.createElement('div');
+ handle.className='sizeEdge';handle.dataset.edge=edge;
+ handle.onpointerdown=e=>{
+   if(e.button!==0||!window.pywebview?.api?.resize)return;
+   e.preventDefault();
+   window.pywebview.api.resize(edge).catch(()=>flash(l[16]));
+ };
+ $('article').append(handle);
+}
 refresh();setInterval(refresh,650);
 </script>
