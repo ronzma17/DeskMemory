@@ -7531,7 +7531,21 @@ async function clipSync(action='status'){
   const request=++clipRequest;clipChecking=true;
   try{
     const r=await api('/api/clipboard',{action});
-    if(r.screen_denied){toast(t("macScrBody"));return}
+    if(r.snipNotice){
+      if(r.snipNotice==='permission'){
+        toastLink(localPrice("Allow screen recording, then reopen DeskMemory.","请允许屏幕录制，然后重新打开 DeskMemory。","請允許螢幕錄製，然後重新開啟 DeskMemory。"),t("macScrGo"),
+          ()=>api("/api/system/open",{what:"mac_screen"}).catch(showErr));
+      }else{
+        const message={
+          clipboard:localPrice("macOS capture · Clipboard only","已用系统截图，仅复制到剪贴板","已用系統截圖，僅複製到剪貼簿"),
+          busy:localPrice("Screenshot tool already open","截图工具已打开","截圖工具已開啟"),
+          failed:localPrice("Could not open the screenshot tool","无法打开截图工具","無法開啟截圖工具"),
+          cancelled:localPrice("No screenshot taken","未截取画面","未擷取畫面")
+        }[r.snipNotice];
+        if(message)toast(message);
+      }
+      if(action==='snip')return;
+    }
     if(request!==clipRequest)return;
     clipOpen=r.open;
     if($("clipBtn"))$("clipBtn").title=clipName()+" · "+platformKey("Alt+Shift+V")+(r.failed?.includes("V")?" · "+t("kyTaken"):r.shortcuts===false?" · "+localPrice("Off","未启用","未啟用"):"");
@@ -7579,7 +7593,7 @@ function openTool(tool){
     paintDots();saveGuides().catch(showErr);
   }
   if(teach&&!learnedTools[tool]){toolCard(tool);return}
-  if(!same)clipSync(tool==='snip'?'snip':'toggle').catch(showErr);
+  if(!same || tool==='snip')clipSync(tool==='snip'?'snip':'toggle').catch(showErr);
 }
 function countGuideTime(s,day,seconds,user){
   s.seconds=Math.min(900,(s.seconds||0)+seconds);
@@ -12353,7 +12367,11 @@ const mini = (() => {
       handle.innerHTML = grip() + document.querySelector(".brand .logo").innerHTML;
       handle.title = t("dragMove");
       submit.title = t("search") + " (Enter)";
-      askBtn.title = t("qsAsk") + " (Ctrl + Enter)";
+      askBtn.title = t("qsAsk") + (IS_MAC ? " (⌘ + Enter)" : " (Ctrl + Enter)");
+      if (IS_MAC) {
+        askBtn.querySelector("kbd").textContent = "⌘ + Enter";
+        askBtn.setAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
+      }
       input.ariaLabel = input.placeholder = t("qsPlaceholder");
       $("miniClear").ariaLabel = $("miniClear").title = t("qClear");
       $("miniExpand").ariaLabel = $("miniExpand").title = t("qsFull") + " (Esc)";
@@ -12487,7 +12505,7 @@ const mini = (() => {
     else if (e.target === input && e.key === "Enter") {
       e.preventDefault();
       if (e.repeat) return;
-      if (e.ctrlKey) run("ask");
+      if (e.ctrlKey || (IS_MAC && e.metaKey)) run("ask");
       else if (rows.length) run("pick");
       else lookup();
     } else if (rows.length && ["ArrowDown", "ArrowUp"].includes(e.key)) {

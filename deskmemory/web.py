@@ -3625,18 +3625,23 @@ def make_handler(api: Api, token: str, port: int):
                         return self._json({"available": False})
                     snip = api.snip_service or getattr(api.recorder, "snipper", lambda: None)()
                     action = body.get("action")
-                    if action == "snip" and snip:
+                    if action == "snip":
+                        if not snip or not snip.ready.is_set():
+                            return self._json({"snipNotice": "failed"})
                         if sys.platform == "darwin":
                             from .mac_native import screen_access
-                            if not screen_access(ask=True):
-                                return self._json({"screen_denied": True})
-                        snip.trigger()
+                            if not screen_access() and not screen_access(ask=True):
+                                return self._json({"snipNotice": "permission"})
+                        if snip.trigger() is False:
+                            return self._json({"snipNotice": "busy"})
                     result = api.clips.command(body, self.headers.get("X-Unlock", ""))
                     result["available"] = True
                     if action == "guide":
                         from .tray import busy_now
                         result["busy"] = busy_now() or bool(snip and snip.busy)
                         result["snip"] = bool(snip and snip.ready.is_set())
+                    if action == "status" and sys.platform == "darwin" and snip:
+                        result["snipNotice"] = snip.take_notice()
                     if action in ("guide", "status"):
                         result.update(shot=api.learned("snip"), learned=api.learned("clip"))
                     return self._json(result)

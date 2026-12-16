@@ -390,34 +390,35 @@ class MacMini:
 
     def apply(self, ns, height) -> None:
         import AppKit
-        buttons = [ns.standardWindowButton_(i) for i in (0, 1, 2)]   # close, minimize, zoom
         if not height:
             if self.saved is not None:
-                frame, minimum, level, mask = self.saved
+                frame, minimum, level, mask, transparent, visibility = self.saved
                 ns.setStyleMask_(mask)
+                ns.setTitlebarAppearsTransparent_(transparent)
+                ns.setTitleVisibility_(visibility)
                 ns.setLevel_(level)
                 ns.setMinSize_(minimum)
                 ns.setFrame_display_animate_(frame, True, False)
-                for b in buttons:
-                    if b is not None:
-                        b.setHidden_(False)
                 self.saved = None
             return
         first = self.saved is None
         if first:
-            self.saved = (ns.frame(), ns.minSize(), ns.level(), ns.styleMask())
+            # FullSizeContentView still leaves the titlebar above WKWebView on some
+            # macOS versions. WindowHost can become key even when borderless.
+            self.saved = (ns.frame(), ns.minSize(), ns.level(), ns.styleMask(),
+                          ns.titlebarAppearsTransparent(), ns.titleVisibility())
+            ns.setStyleMask_(AppKit.NSWindowStyleMaskBorderless)
             ns.setMinSize_((1, 1))
             ns.setLevel_(AppKit.NSFloatingWindowLevel)
-            ns.setStyleMask_(ns.styleMask() | AppKit.NSWindowStyleMaskFullSizeContentView)
-            for b in buttons:
-                if b is not None:
-                    b.setHidden_(True)
         screen = ns.screen() or AppKit.NSScreen.mainScreen()
         v = screen.visibleFrame()
         cur = None if first else ((ns.frame().origin.x, ns.frame().origin.y),
                                   (ns.frame().size.width, ns.frame().size.height))
         x, y, w, h = mini_bounds((v.origin.x, v.origin.y, v.size.width, v.size.height), height, cur)
         ns.setFrame_display_animate_(((x, y), (w, h)), True, False)
+        if first:
+            ns.makeKeyAndOrderFront_(None)
+            ns.makeFirstResponder_(ns.contentView())
 
 
 # Use the selected screen's backing scale for both the image and the privacy mask.

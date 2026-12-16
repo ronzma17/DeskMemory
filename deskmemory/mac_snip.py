@@ -16,7 +16,22 @@ def launch():
         if getattr(sys, "frozen", False)
         else [sys.executable, "-m", "deskmemory.mac_snip"]
     )
-    return subprocess.call(args, cwd=Path(__file__).resolve().parent.parent)
+    try:
+        code = subprocess.call(args, cwd=Path(__file__).resolve().parent.parent)
+    except OSError:
+        code = -1
+    if code == 0:  # includes Esc in the editor
+        return ""
+    if code == 77 or not mac_native.screen_access():
+        return "permission"
+    # Aqua Tk is optional in several Python distributions. Offer the built-in
+    # selector instead of leaving a dead button. No temporary screenshot on disk.
+    print(f"[snip] editor exited ({code}), using macOS selector", flush=True)
+    try:
+        code = subprocess.call(["/usr/sbin/screencapture", "-i", "-c"])
+    except OSError:
+        return "failed"
+    return "clipboard" if code == 0 else "cancelled"
 
 
 def acquire():
@@ -114,13 +129,12 @@ def focus_overlay(win):
 
 
 def run(cfg, lang):
+    if not mac_native.screen_access() and not mac_native.screen_access(ask=True):
+        mac_native.open_privacy("screen")
+        return 77
     import tkinter as tk
 
     from .snip import Library, Overlay
-
-    if not mac_native.screen_access(ask=True):
-        mac_native.open_privacy("screen")
-        return 1
     # Capture before Tk can become frontmost or put an empty root window on the display.
     frame = acquire()
     root = tk.Tk()

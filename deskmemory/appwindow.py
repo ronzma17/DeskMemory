@@ -268,6 +268,17 @@ class Bridge:
 
     def drag(self) -> None:
         """Mouse pressed on the top bar: Windows moves the window until it is let go."""
+        if sys.platform == "darwin":
+            from .mac_native import _on_main, ns_window
+            def move():
+                import AppKit
+                ns = ns_window(self._window)
+                event = AppKit.NSApplication.sharedApplication().currentEvent()
+                if (ns and event and event.window() == ns and AppKit.NSEvent.pressedMouseButtons() & 1
+                        and event.type() in (AppKit.NSEventTypeLeftMouseDown, AppKit.NSEventTypeLeftMouseDragged)):
+                    ns.performWindowDragWithEvent_(event)
+            _on_main(move)
+            return
         hwnd = self._hw()
         if not hwnd:
             return
@@ -373,6 +384,11 @@ class Bridge:
                 self._mini.apply(self._window.native, height, scale, pointer)
             except Exception as e:
                 print(f"[window] mini layout: {e}", flush=True)
+                if height and self._mini.saved is not None:
+                    try:
+                        self._mini.apply(ns_window(self._window), 0)
+                    except Exception:
+                        pass
                 try:
                     self._mini.apply(self._window.native, 0, 1)
                 finally:

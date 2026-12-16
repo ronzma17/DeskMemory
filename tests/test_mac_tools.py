@@ -207,3 +207,113 @@ def test_clipboard_checks_all_items(cocoa):
     assert (
         clips.read(NS(types=lambda: {"text"}, pasteboardItems=lambda: [child])) is None
     )
+
+
+def test_mac_mini_removes_titlebar_then_restores_original_window(monkeypatch):
+    monkeypatch.setitem(
+        sys.modules,
+        "AppKit",
+        NS(NSWindowStyleMaskBorderless=0, NSFloatingWindowLevel=3),
+    )
+
+    def rect(x, y, w, h):
+        return NS(origin=NS(x=x, y=y), size=NS(width=w, height=h))
+
+    initial = rect(20, 20, 1000, 650)
+    state = dict(
+        frame=initial,
+        mask=15,
+        minimum=(420, 520),
+        level=0,
+        transparent=True,
+        visibility=1,
+    )
+    ns = NS(
+        frame=lambda: state["frame"],
+        minSize=lambda: state["minimum"],
+        level=lambda: state["level"],
+        styleMask=lambda: state["mask"],
+        titlebarAppearsTransparent=lambda: state["transparent"],
+        titleVisibility=lambda: state["visibility"],
+        setLevel_=lambda n: state.update(level=n),
+        setStyleMask_=lambda n: state.update(mask=n),
+        setMinSize_=lambda n: state.update(minimum=n),
+        setTitlebarAppearsTransparent_=lambda n: state.update(transparent=n),
+        setTitleVisibility_=lambda n: state.update(visibility=n),
+        setFrame_display_animate_=lambda f, *args: state.update(
+            frame=f if f is initial else rect(*f[0], *f[1])
+        ),
+        screen=lambda: NS(visibleFrame=lambda: rect(0, 0, 1440, 900)),
+        contentView=lambda: "WK",
+        makeKeyAndOrderFront_=lambda _: None,
+        makeFirstResponder_=lambda v: state.update(focus=v),
+    )
+    mini = native.MacMini()
+    mini.apply(ns, 66)
+    assert (
+        state["mask"] == 0
+        and state["frame"].size.height == 66
+        and state["focus"] == "WK"
+    )
+    top = state["frame"].origin.y + 66
+    mini.apply(ns, 275)
+    assert state["frame"].origin.y + 275 == top and state["mask"] == 0
+    mini.apply(ns, 0)
+    assert (
+        state["frame"] is initial
+        and state["mask"] == 15
+        and state["minimum"] == (420, 520)
+    )
+    assert state["level"] == 0 and mini.saved is None
+
+
+@pytest.mark.parametrize(
+    "code,allowed,expected",
+    [
+        (0, True, ""),
+        (77, False, "permission"),
+        (1, False, "permission"),
+        (1, True, "clipboard"),
+        (-6, True, "clipboard"),
+    ],
+)
+def test_mac_editor_exit_and_native_fallback(monkeypatch, code, allowed, expected):
+    calls = []
+
+    def run(args, **kwargs):
+        calls.append(args)
+        return code if len(calls) == 1 else 0
+
+    monkeypatch.setattr(mac_snip.subprocess, "call", run)
+    monkeypatch.setattr(native, "screen_access", lambda: allowed)
+    assert mac_snip.launch() == expected
+    assert len(calls) == (2 if expected == "clipboard" else 1)
+    if len(calls) == 2:
+        assert calls[-1] == ["/usr/sbin/screencapture", "-i", "-c"]
+
+
+def test_screenshot_service_handles_busy_and_delivers_error_once(monkeypatch):
+    from deskmemory import snip
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    gate = threading.Event()
+    done = threading.Event()
+
+    def fail():
+        gate.wait(2)
+        raise OSError()
+
+    monkeypatch.setattr(mac_snip, "launch", fail)
+    service = snip.SnipService(None, None).start()
+    assert service.trigger()
+    try:
+        assert service.trigger() is False
+    finally:
+        gate.set()
+    for _ in range(100):
+        if not service.busy:
+            break
+        done.wait(0.01)
+    assert not service.busy
+    assert service.take_notice() == "failed"
+    assert service.take_notice() == ""

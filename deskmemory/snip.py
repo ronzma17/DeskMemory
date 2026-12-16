@@ -1061,6 +1061,7 @@ class SnipService:
         self.busy = False
         self.library = None if sys.platform=="darwin" else Library(cfg)
         self._guard=threading.Lock()
+        self._notice = ""
         self.ready = threading.Event()
 
     def start(self) -> "SnipService":
@@ -1070,21 +1071,33 @@ class SnipService:
             self.ready.set()
         return self
 
-    def trigger(self) -> None:
-        if sys.platform=="darwin":
-            if not self._guard.acquire(blocking=False):
-                return
-            self.busy=True
-            def take():
-                from .mac_snip import launch
-                try:
-                    launch()
-                finally:
-                    self.busy=False
-                    self._guard.release()
-            threading.Thread(target=take,daemon=True,name="mac-snip").start()
-        else:
+    def take_notice(self):
+        with self._guard:
+            notice, self._notice = self._notice, ""
+            return notice
+
+    def trigger(self):
+        if sys.platform != "darwin":
             self.want.set()
+            return True
+        with self._guard:
+            if self.busy:
+                return False
+            self.busy, self._notice = True, ""
+
+        def take():
+            result = "failed"
+            try:
+                from .mac_snip import launch
+                result = launch()
+            except Exception as exc:
+                print("[snip] launch failed:", type(exc).__name__)
+            finally:
+                with self._guard:
+                    self.busy, self._notice = False, result
+
+        threading.Thread(target=take, daemon=True, name="mac-snip").start()
+        return True
 
     def _run(self) -> None:
         try:
