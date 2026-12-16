@@ -53,6 +53,16 @@ class History:
             self.prefs[k] = value
             self.version += 1
 
+    def set_history(self, enabled: bool, ai: bool):
+        # Consent belongs to this activation. Never inherit AI access or a legacy pause.
+        values = {"enabled": "1" if enabled else "0", "paused": "0",
+                  "ai": "1" if enabled and ai else "0"}
+        with self.mu:
+            with self.db:
+                self.db.executemany("REPLACE INTO prefs VALUES(?,?)", values.items())
+            self.prefs.update(values)
+            self.version += 1
+
     def add(self, app, kind, value, data=b"", ts=None):
         if len(value) > 64000 or len(data) > 4194304 or sensitive(value):
             return
@@ -357,13 +367,17 @@ class Clipboard:
         elif action == "query":
             self.query = str(body.get("value", ""))[:200]
             return {}
-        elif action in ("enabled", "paused", "ai", "top", "keys"):
-            h.setting(action, "1" if body.get("value") else "0")
-            if action == "enabled":
-                if body.get("value"):
+        elif action == "enabled":
+            enabled = body.get("value") is True
+            with self.mu:
+                h.set_history(enabled, body.get("ai") is True)
+                if enabled:
                     self.marker.touch()
                 else:
                     self.marker.unlink(missing_ok=True)
+        elif action in ("paused", "ai", "top", "keys"):
+            if action != "ai" or h.prefs.get("enabled") == "1":
+                h.setting(action, "1" if body.get("value") else "0")
         elif action == "thumb":
             import base64
             from PIL import Image
@@ -507,7 +521,7 @@ class Clipboard:
                         if seq != self.seq:
                             self.seq = seq
                             if (
-                                enabled
+                                enabled and prefs.get("enabled") == "1"
                                 and prefs.get("paused") != "1"
                                 and not (self.api.recorder and self.api.recorder.state()["paused"])
                             ):

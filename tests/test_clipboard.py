@@ -249,3 +249,23 @@ def test_panel_placement_is_async_and_preserves_pin(monkeypatch):
     panel = SimpleNamespace(window=SimpleNamespace(proc=proc), stop=SimpleNamespace(wait=lambda n: False))
     Clipboard.place(panel, proc, 1)
     assert moves == [(2, 1010, 0, 0, 0, 0x4005)]
+
+
+def test_history_activation_resets_old_pause_and_requires_fresh_ai_consent(tmp_path, monkeypatch):
+    monkeypatch.setattr(Clipboard, "run", lambda self: None)
+    api = SimpleNamespace(data_dir=tmp_path, store=SimpleNamespace(key=os.urandom(32)))
+    panel = Clipboard(api, "http://127.0.0.1:8765/?t=test")
+    try:
+        h = panel.history
+        h.add("Demo", "text", "keep this")
+        h.setting("paused", "1")
+        panel.command({"action": "enabled", "value": True, "ai": True}, "")
+        assert panel.marker.exists() and h.prefs["paused"] == "0" and h.prefs["ai"] == "1"
+        panel.command({"action": "enabled", "value": False}, "")
+        assert not panel.marker.exists() and h.prefs["enabled"] == h.prefs["ai"] == "0"
+        panel.command({"action": "ai", "value": True}, "")
+        assert h.prefs["ai"] == "0"
+        panel.command({"action": "enabled", "value": True}, "")
+        assert h.prefs["ai"] == "0" and h.rows()[0]["value"] == "keep this"
+    finally:
+        panel.close()

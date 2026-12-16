@@ -20,18 +20,54 @@ time{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:48vw}
 .dark button:hover,.dark .row:hover,.dark #pop .sel,.dark nav button{background:#413850}
 .dark .badge{filter:brightness(1.65)}.dark .empty,.dark time,.dark #msg,.dark footer button{color:#ccc4de}
 @media(max-width:340px){footer{font-size:11px;padding:6px}header{padding:7px}}
+[hidden]{display:none!important}
+nav{margin-bottom:8px}
+nav:focus-within{border-color:#8464cc}
+#filters{display:flex;flex:none;padding:0 10px 9px;gap:2px;justify-content:space-between;flex-wrap:wrap}
+#filters button{font-size:12px;font-weight:600;flex:1 0 auto;min-height:28px;padding:4px;color:#625870}
+#filters button[aria-pressed=true]{background:#ebe4fc;color:#52368a;box-shadow:inset 0 0 0 1px #b3a2df}
+.dark #filters button{color:#cdc6dd}
+.dark #filters button[aria-pressed=true]{background:#453960;color:#faf7ff;box-shadow:inset 0 0 0 1px #917cc1}
+.dark kbd,.dark .key{background:#332f40;color:#faf8ff;border:1px solid #8c829e;box-shadow:0 2px #0c0a12}
+.dark .pinned .key{background:#4f4026;color:#ffe19b;border-color:#b69150}
+.dark .row:focus-within,.dark .more{background:#413850}
+.dark .row button{color:#c1b8d5}
+.dark input::placeholder{color:#a69db9}
+footer{justify-content:center;min-height:42px}
+footer:has(#hint[hidden]):has(#msg:empty){display:none}
+#hint{gap:6px;font-weight:500}kbd{font-size:12px;height:22px;padding:0 6px}
+#pop{max-width:calc(100% - 20px);box-shadow:2px 3px 0 #17131f55}
+#pop button{line-height:1.4;text-align:left}
+#pop .stop{margin-top:5px;border-top:1px solid #9686a755;color:#ae3044}
+.dark #pop .stop{color:#ffadba}
+#setup{padding:12px 18px 18px;line-height:1.5}
+#setup p,dialog p{margin:6px 0 14px;color:#655c74;font-size:13px}
+.dark #setup p,.dark dialog p{color:#cdc6dd}
+#setup label{display:flex;gap:9px;cursor:pointer;align-items:flex-start;padding:11px;border-radius:9px;background:#8c72cc14;border:1px solid #9182bc66}
+#setup label:has(:checked){border-color:#a483ed;background:#9175da24}
+#allow{width:16px;height:16px;flex:none;accent-color:#7652bc;margin:2px 0 0}
+#setup small{display:block;font-size:12px;margin-top:3px}
+#setup button,.primary{font-weight:600;background:#443064;color:white}
+#setup button{width:100%;margin-top:14px}
+.dark #enable,.dark .primary{background:#d6c6ff;color:#251b38}
+#setup button:hover,.primary:hover{filter:brightness(1.1)}
+dialog{max-width:calc(100% - 32px);width:310px;background:#fffdf8;color:inherit;border:1px solid #9083ab;border-radius:12px;line-height:1.5}
+.dark dialog{background:#282531}
+dialog::backdrop{background:#0a081565}
+.actions{display:flex;gap:8px;justify-content:flex-end}.actions button{padding:7px 10px;font-size:13px}
+@media(max-width:340px){#filters{padding-inline:6px;gap:1px}#filters button{padding:3px 2px;font-size:11.5px}}
 </style><article>
 <header><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABzElEQVR4nO2boU4DQRCGr4TgeAOCIGlC+gAIQKEqeALwKIpEIpBIWoVC8QQVqCqoQBNCQoIgvEEfAPT8F26Y7NI/ZP7PbW537s9k/rnt3rVphBBCCJGVXmmA3c39r8j8+ceDuWfp+lJWagb7jygBbAFsXD95Hn28u+lcv3d00nkd1y/mz53zh5PrzuvRHpG+ApQAtgA2Lb+g5z2Pe55F3l7ezbg/2Cqaj9dHs6kZez0hfQUoAWwBbHqe5z2PowcRz+N/HQ/3DdgT0leAEsAWwGa1NECpx3F97Xjjg0MzHs0a0/PSV4ASwBbAptUDos/9qGe9vbw3v/j6zA7TV4ASwBbApngfgER7RO3zgGhPSl8BSgBbAJtwD0CP7VxdmPHT+WWZIuB4emvjD2z86L4CSV8BSgBbABv3vcD96VlngPXPVzNebGzX0FXtfjoTdFAC2ALYtPYB6JHhxJ6h4Rlb06yZUb+Wsh9Az0ef+0j6ClAC2ALYuL8FsCfguToybrBHxMD3+634rR4UW4+krwAlgC2ATdXvbn+D991h1OOl3w6nrwAlgC2ATfX3Ah7R/wvU9jySvgKUALYANkvfB3hgT6jteSR9BSgBbAFsvgF6+5RF75BZYwAAAABJRU5ErkJggg==" alt=""><strong class="pywebview-drag-region">剪贴板</strong><i class="pywebview-drag-region" style="height:30px"></i><button id="top" title="窗口置顶"></button><button id="clear"></button><button id="settings" title="设置"></button><button id="close" title="收起"></button></header>
-<nav><span class="center" id="lens"></span><input type="search" placeholder="搜索剪贴板" aria-label="搜索剪贴板"><button id="filter"></button></nav>
-<section id="list"></section><footer><div id="hint" class="center"><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>1–9</kbd> 直接粘贴</div><span id="msg" role="status"></span><i></i><button id="pause"></button></footer><div id="pop" hidden></div></article>
+<nav><span class="center" id="lens"></span><input type="search" placeholder="搜索剪贴板" aria-label="搜索剪贴板"></nav><div id="filters" role="group" hidden></div>
+<section id="list"></section><footer><div id="hint" class="center" hidden></div><span id="msg" role="status"></span></footer><div id="pop" hidden></div></article>
 <script>
 const $=s=>document.querySelector(s),icons={
 pin:'M7 3h10M9 3v7l-4 5h14l-4-5V3M12 15v7',settings:'M10 3h4l.7 2.4 2 .9L19 5.2l2 3.6-1.9 1.8v2.8l1.9 1.8-2 3.6-2.3-1.1-2 .9L14 21h-4l-.7-2.4-2-.9L5 18.8l-2-3.6 1.9-1.8v-2.8L3 8.8l2-3.6 2.3 1.1 2-.9ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
-x:'M6 6l12 12M18 6 6 18',search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',filter:'M3 6h18M6 12h12M9 18h6',pause:'M8 5v14M16 5v14',play:'M6 4l13 8-13 8Z',text:'M4 7V4h16v3M12 4v16M8 20h8',link:'M9 15l6-6M8 10l-3 3a4.3 4.3 0 0 0 6 6l3-3M16 14l3-3a4.3 4.3 0 0 0-6-6l-3 3',code:'M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16',file:'M3 6V4h7l2 3h9v13H3Z',image:'M3 4h18v16H3ZM3 17l6-6 5 5 3-3 4 4M16 8h.2',trash:'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7',check:'M4 12l5 5L20 6',all:'M4 5h16M4 12h16M4 19h16'};const svg=k=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[k]+'"/></svg>';
+x:'M6 6l12 12M18 6 6 18',search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',text:'M4 7V4h16v3M12 4v16M8 20h8',link:'M9 15l6-6M8 10l-3 3a4.3 4.3 0 0 0 6 6l3-3M16 14l3-3a4.3 4.3 0 0 0-6-6l-3 3',code:'M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16',file:'M3 6V4h7l2 3h9v13H3Z',image:'M3 4h18v16H3ZM3 17l6-6 5 5 3-3 4 4M16 8h.2',trash:'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7',check:'M4 12l5 5L20 6',all:'M4 5h16M4 12h16M4 19h16'};const svg=k=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[k]+'"/></svg>';
 const strings={
- en:['Clipboard','Search clipboard','All','Pinned','Text','Links','Images','Files','Code','Pin window','Settings','Close','Pause','Resume','Paste','Copied','Unavailable','Delete','Pin','Unpin','Clear unpinned items','Shortcuts','Allow AI lookup','No matching items','Save up to 100 recent copies plus pinned items, encrypted on this PC. Sensitive content may slip through. Recording continues when this window closes.','Enable history','Copy something to get started','When you ask about copied items, matching text may be sent to AI. Continue?','Shortcut unavailable','History paused'],
- 'zh-Hans':['剪贴板','搜索剪贴板','全部','置顶','文本','链接','图片','文件','代码','窗口置顶','设置','关闭','暂停','继续','粘贴','已复制','暂时不可用','删除','置顶','取消置顶','清空未置顶记录','快捷键','允许 AI 检索','没有匹配的记录','在本机加密保存最近 100 条和置顶内容。敏感信息可能无法全部识别。关闭窗口后仍会记录。','开启剪贴板记录','复制一点内容试试','询问复制记录时，相关文字可能会发送给 AI。继续吗？','快捷键不可用','记录已暂停'],
- 'zh-Hant':['剪貼簿','搜尋剪貼簿','全部','置頂','文字','連結','圖片','檔案','程式碼','視窗置頂','設定','關閉','暫停','繼續','貼上','已複製','暫時無法使用','刪除','置頂','取消置頂','清空未置頂紀錄','快速鍵','允許 AI 檢索','沒有符合的紀錄','在本機加密儲存最近 100 筆和置頂內容。敏感資訊可能無法全部辨識。關閉視窗後仍會記錄。','開啟剪貼簿紀錄','複製一些內容試試','詢問複製紀錄時，相關文字可能會傳送給 AI。繼續嗎？','快速鍵無法使用','已暫停記錄']
+ en:['Clipboard','Search clipboard','All','Pinned','Text','Links','Images','Files','Code','Pin window','Settings','Close','Pause','Resume','Paste','Copied','Unavailable','Delete','Pin','Unpin','Clear unpinned items','Shortcuts','Allow AI lookup','No matching items','Save up to 100 recent copies plus pinned items, encrypted on this PC. Sensitive content may slip through. Recording continues when this window closes.','Enable history','Copy something to get started','When you ask about copied items, DeskMemory may send matching text to AI.','Shortcut unavailable','History paused'],
+ 'zh-Hans':['剪贴板','搜索剪贴板','全部','置顶','文本','链接','图片','文件','代码','窗口置顶','设置','关闭','暂停','继续','粘贴','已复制','暂时不可用','删除','置顶','取消置顶','清空未置顶记录','快捷键','允许 AI 检索','没有匹配的记录','在本机加密保存最近 100 条和置顶内容。敏感信息可能无法全部识别。关闭窗口后仍会记录。','开启剪贴板记录','复制一点内容试试','询问复制记录时，相关文字可能会发送给 AI。','快捷键不可用','记录已暂停'],
+ 'zh-Hant':['剪貼簿','搜尋剪貼簿','全部','置頂','文字','連結','圖片','檔案','程式碼','視窗置頂','設定','關閉','暫停','繼續','貼上','已複製','暫時無法使用','刪除','置頂','取消置頂','清空未置頂紀錄','快速鍵','允許 AI 檢索','沒有符合的紀錄','在本機加密儲存最近 100 筆和置頂內容。敏感資訊可能無法全部辨識。關閉視窗後仍會記錄。','開啟剪貼簿紀錄','複製一些內容試試','詢問複製紀錄時，相關文字可能會傳送給 AI。','快速鍵無法使用','已暫停記錄']
 };
 const token=new URLSearchParams(location.search).get('t'), unlock=location.hash.slice(1);
 const list=$('#list'),input=$('input'),pop=$('#pop'),hint=$('#hint');
@@ -84,7 +120,7 @@ async function refresh(){
  const r=await call('list',{version});
  misses=0;
  if(!r.rows){pinWindow();return}
- if(!version)input.value=r.query;
+ if(!version)input.value=r.query||'';
  lesson=r.lesson;rows=r.rows;prefs=r.prefs;version=r.version;failed=r.failed;
  l=strings[r.lang]||strings.en;
  document.documentElement.lang=r.lang;
@@ -109,27 +145,55 @@ async function editClip(data){
  d.querySelector('button').onclick=()=>d.close();
  d.lastChild.onclick=async()=>{
  const res=await call('edit',{...data,value:d.firstChild.value}).catch(()=>null);
- if(res?.ok){d.close();refresh()}else alert(tr('Check for duplicate or sensitive text.','请检查重复或敏感内容。','請檢查重複或敏感內容。'))
+ if(res?.ok){d.close();refresh()}else {
+   const error=d.querySelector('p')||d.appendChild(document.createElement('p'));
+   error.textContent=tr('Check for duplicate or sensitive text.','请检查重复或敏感内容。','請檢查重複或敏感內容。')
+   }
  };
  d.showModal()
 }
+function ask(title,detail,action,accept){
+ const d=document.createElement('dialog');
+ d.innerHTML='<strong></strong><p></p><div class="actions"><button></button><button class="primary"></button></div>';
+ d.querySelector('strong').textContent=title;
+ d.querySelector('p').textContent=detail;
+ const [cancel,ok]=d.querySelectorAll('button');
+ cancel.textContent=tr('Cancel','取消','取消');ok.textContent=action;
+ cancel.onclick=()=>d.close();ok.onclick=()=>{d.close();accept()};
+ d.onclose=()=>d.remove();list.parentElement.append(d);d.showModal();
+}
+function clearHistory(){
+ ask(l[20],tr("Pinned items will stay. This can't be undone.","置顶内容会保留，清空后无法恢复。","置頂內容會保留，清空後無法復原。"),tr('Clear','清空','清空'),()=>change('clear'));
+}
+function showFilters(){
+ const group=$('#filters');
+ group.setAttribute('aria-label',tr('Filter by type','按类型筛选','依類型篩選'));
+ types.forEach((type,i)=>{
+   let b=group.children[i];
+   if(!b){
+     b=document.createElement('button');
+     b.onclick=()=>{filter=type;list.scrollTop=0;draw()};
+     group.append(b);
+   }
+   b.textContent=l[i+2];b.setAttribute('aria-pressed',String(filter===type));
+ });
+}
 function draw(){
  $('#clear').innerHTML=svg('trash');$('#clear').title=l[20];
- $('#clear').hidden=prefs.enabled!=='1';
- $('#clear').onclick=()=>{if(confirm(l[20]+'?'))change('clear')};
+ $('#clear').onclick=clearHistory;
  $('strong').textContent=l[0];input.placeholder=l[1];input.setAttribute('aria-label',l[1]);
  for(const [k,n] of [['top',9],['settings',10],['close',11]]){
    $('#'+k).title=l[n];$('#'+k).innerHTML=svg(k==='top'?'pin':k==='close'?'x':k);
  }
  $('#top').classList.toggle('on',prefs.top==='1');
  $('#lens').innerHTML=svg('search');
- $('#filter').innerHTML=svg('filter')+l[2+types.indexOf(filter)];
- const paused=prefs.paused==='1',enabled=prefs.enabled==='1';
- $('#pause').innerHTML=svg(paused?'play':'pause')+l[paused?13:12];
- hint.innerHTML=paused?l[29]:failed.length?l[28]+' · '+failed.join(', '):prefs.keys==='0'?'':(isMac?'<kbd>⌥⇧</kbd> <kbd>1–9</kbd> ':'<kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>1–9</kbd> ')+l[14];
+ const enabled=prefs.enabled==='1' && prefs.paused!=='1';
+ const active=enabled&&!lesson;
+ $('nav').hidden=$('#filters').hidden=$('#clear').hidden=$('#settings').hidden=!active;
+ if(active)showFilters();
+ hint.innerHTML=failed.length?l[28]+' · '+failed.join(', '):(isMac?'<kbd>⌥</kbd> + <kbd>⇧</kbd> + <kbd>1–9</kbd> ':'<kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>1–9</kbd> ')+l[14];
+ hint.hidden=!active||prefs.keys==='0';
  list.replaceChildren();
- $('#pause').hidden=$('#settings').hidden=!enabled;
- hint.hidden=!enabled;
  if(lesson){
    const en=l===strings.en,tw=l===strings['zh-Hant'];
    const title=en?'50–100 Credits · 30 days':tw?'50–100 點 · 30 天有效':'50–100 点 · 30 天有效';
@@ -146,10 +210,11 @@ function draw(){
    return;
  }
  if(!enabled){
- list.innerHTML='<div class="empty">'+l[24]+'<br><label style="display:block;margin-top:14px"><input type="checkbox" style="width:auto" id="allow">'+l[22]+'</label><button id="enable">'+l[25]+'</button></div>';
- $('#enable').onclick=async()=>{
-   if($('#allow').checked&&confirm(l[27]))await call('ai',{value:true});
-   await change('enabled',{value:true});
+ list.innerHTML='<div id="setup"><strong>'+tr('Clipboard history','剪贴板记录','剪貼簿紀錄')+'</strong><p>'+l[24]+'</p><label><input type="checkbox" id="allow"><span><b>'+l[22]+'</b><small>'+l[27]+'</small></span></label><button id="enable">'+l[25]+'</button></div>';
+ $('#enable').onclick=async e=>{
+   const b=e.currentTarget;b.disabled=true;
+   await change('enabled',{value:true,ai:$('#allow').checked});
+   b.disabled=false;
  };return;
  }
  for(const r of rows){
@@ -180,23 +245,22 @@ function draw(){
 }
 function menu(items){
  pop.replaceChildren();pop.hidden=false;
- for(const [name,on,fn] of items){
- const b=document.createElement('button');b.classList.toggle('sel',on);b.innerHTML=(on?svg('check'):'')+name;
+ for(const [name,on,fn,style] of items){
+ const b=document.createElement('button');if(style)b.classList.add(style);b.classList.toggle('sel',on);b.innerHTML=(on?svg('check'):'')+name;
  b.onclick=()=>{pop.hidden=true;fn()};pop.append(b);
  }
 }
-$('#filter').onclick=()=>menu(types.map((t,i)=>[l[i+2],filter===t,()=>{filter=t;draw()}]));
 $('#settings').onclick=()=>menu([
  ...(isMac?[[tr("Direct paste · Accessibility settings","直接粘贴 · 辅助功能设置","直接貼上 · 輔助使用設定"),false,()=>window.pywebview.api.accessibility()]]:[]),
  [l[21]+(isMac?' · ⌥⇧V / 1–9':' · Alt+Shift+V / 1–9'),prefs.keys!=='0',()=>change('keys',{value:prefs.keys==='0'})],
- [l[22],prefs.ai==='1',()=>{if(prefs.ai==='1'||confirm(l[27]))change('ai',{value:prefs.ai!=='1'})}],
- [l[20],false,()=>{if(confirm(l[20]+'?'))change('clear')}]
+ [l[22],prefs.ai==='1',()=>prefs.ai==='1'?change('ai',{value:false}):ask(l[22],l[27],tr('Allow','允许','允許'),()=>change('ai',{value:true}))],
+ [tr('Turn off history','关闭剪贴板记录','關閉剪貼簿紀錄'),false,()=>ask(tr('Turn off history?','关闭剪贴板记录？','關閉剪貼簿紀錄？'),tr('Stops recording and AI lookup. Saved items stay on this device.','停止记录和 AI 检索，已保存的内容仍保留在本机。','停止記錄和 AI 檢索，已儲存的內容仍保留在本機。'),tr('Turn off','关闭记录','關閉紀錄'),()=>{filter='all';change('enabled',{value:false})}),'stop']
 ]);
 document.addEventListener('pointerdown',e=>{if(!pop.contains(e.target))pop.hidden=true});
-$('#pause').onclick=()=>change('paused',{value:prefs.paused!=='1'});
+
 $('#top').onclick=()=>change('top',{value:prefs.top!=='1'});
 $('#close').onclick=()=>window.pywebview.api.close();
-document.onkeydown=e=>{if(e.key==='Escape'){if(pop.hidden)$('#close').click();else pop.hidden=true}};
+document.onkeydown=e=>{if(e.key==='Escape'&&!$('dialog[open]')){if(pop.hidden)$('#close').click();else pop.hidden=true}};
 input.oninput=()=>{draw();call('query',{value:input.value}).catch(()=>{})};
 refresh();setInterval(refresh,650);
 </script>
