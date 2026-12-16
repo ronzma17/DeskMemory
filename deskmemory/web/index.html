@@ -2292,7 +2292,7 @@
   nav.side .ngroup { display: contents; }
   #setNav, body.setmode #mainNav { display: none; }
   body.setmode #setNav { display: contents; }
-  nav.side button.back { color: var(--muted); margin-bottom: 8px; }
+  body:not(.setmode) #sBack { display:none; }
   /* settings gear beside the avatar; the name top-left takes you back */
   .gear { width: 36px; height: 36px; border-radius: 50%; border: 1.5px solid transparent; background: none; color: var(--ink);
           display: grid; place-items: center; cursor: pointer; transition: transform .3s ease, background .15s; }
@@ -2687,7 +2687,30 @@
 @media(prefers-reduced-motion:reduce){.toolDemo>*{animation:none!important}}
 
 .dmGlyph{width:17px;height:17px;vertical-align:middle;flex:none}
-body.setmode nav:has(#setNav){overflow-y:auto;scrollbar-width:thin}
+body.setmode #sBack {
+  flex:none; color:var(--ink); font-weight:700; margin-bottom:6px;
+  background:color-mix(in srgb,#9772ed 16%,var(--panel));
+  border-color:color-mix(in srgb,#9976ee 66%,var(--edge));
+  box-shadow:2px 2px 0 var(--hard);
+}
+body.setmode #sBack:hover { background:color-mix(in srgb,#9772ed 26%,var(--panel)) }
+body.setmode #sBack:active { transform:translate(1px,1px); box-shadow:none }
+@media (min-width:761px) {
+  body.setmode nav.side { padding-bottom:6px; scrollbar-width:thin }
+  body.setmode #mainNav { flex:none }
+  body.setmode #setNav {
+    display:flex; flex-direction:column; gap:2px; min-height:80px;
+    overflow-y:auto; overflow-x:hidden; margin:0 -9px 0 -3px; padding:3px 9px 5px 3px;
+    scrollbar-width:thin; scrollbar-color:var(--faint) transparent;
+    user-select:none; -webkit-user-select:none; touch-action:pan-y;
+  }
+  #setNav button { flex:none; min-height:35px; padding-block:6px; overflow-wrap:anywhere }
+  #setNav.dragScroll, #setNav.dragScroll * { cursor:grabbing }
+}
+@media (min-width:761px) and (min-height:621px) {
+  body.setmode nav.side { max-height:calc(100vh / var(--z,1) - var(--hdr,0px) - 152px) }
+}
+@media (max-height:620px) { body.setmode .pet { display:none } }
 body.setmode #mainNav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:4px 3px 10px;border-bottom:1px solid color-mix(in srgb,currentColor 19%,transparent);margin-bottom:6px}
 body.setmode #mainNav button{min-width:0;width:auto;justify-content:center;padding:7px;min-height:31px}
 body.setmode #mainNav button>:not(svg){display:none!important}
@@ -2849,8 +2872,8 @@ applyTheme(document.documentElement.dataset.theme);
       <span data-t="chats"></span><i class="tier pro" aria-hidden="true">PRO</i><span class="nbusy" aria-hidden="true"><i class="dots"></i></span></button>
    </div>
    <div class="adminbox" id="adminBox" hidden></div>
+    <button id="sBack" class="back"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg><span data-t="back"></span></button>
    <div class="ngroup" id="setNav">
-    <button id="sBack" class="back"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span data-t="back"></span></button>
     <button id="sGeneral"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span data-t="general"></span></button>
     <button id="sStore"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg><span data-t="spT"></span></button>
     <button id="sBackup"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.4 1.5A3.8 3.8 0 0 1 17 18z"/><path d="M12 15V10M9.5 12.5L12 10l2.5 2.5"/></svg><span data-t="brT"></span></button>
@@ -7994,6 +8017,9 @@ function openSettings(sec) {
   setSec = sec;
   setPage("set:" + sec);
   for (const [id, k] of [["sGeneral", "general"], ["sStore", "storage"], ["sBackup", "backup"], ["sAccount", "account"], ["sSub", "sub"], ["sPriv", "priv"], ["sKeys", "keys"], ["sHelp", "help"], ["sUpd", "upd"], ["sAbout", "about"]]) $(id).classList.toggle("on", k === sec);
+  const current = $("setNav").querySelector(".on");
+  if (current && $("setNav").scrollHeight > $("setNav").clientHeight)
+    current.scrollIntoView({block:"nearest",behavior:"instant"});
   ({ general: showSettings, account: showAccount, sub: showSubscription, priv: () => showPrivacy().catch(showErr), keys: () => showKeysPage(), storage: showStorage, backup: showBackup, help: showHelp, upd: showUpdates, about: () => showAbout().catch(showErr) })[sec]();
 }
 function closeSettings() {
@@ -8001,6 +8027,33 @@ function closeSettings() {
   document.body.classList.remove("setmode");
   ($(backTo) || $("nToday")).click();
 }
+// Let a vertical mouse drag scroll settings without activating the row on release.
+(() => {
+  const list = $("setNav");
+  let start, dragged = false;
+  list.addEventListener("pointerdown", e => {
+    dragged = false;
+    if (e.pointerType !== "mouse" || e.button !== 0 || !e.target.closest("button") ||
+        list.scrollHeight <= list.clientHeight) return;
+    start = { id:e.pointerId, y:e.clientY, top:list.scrollTop };
+  });
+  list.addEventListener("pointermove", e => {
+    if (!start || e.pointerId !== start.id || !(e.buttons & 1)) return;
+    const dy = start.y - e.clientY;
+    if (!dragged && Math.abs(dy) < 5) return;
+    if (!dragged) {
+      dragged = true;
+      list.setPointerCapture(e.pointerId);
+      list.classList.add("dragScroll");
+    }
+    list.scrollTop = start.top + dy / (parseFloat(getComputedStyle(document.documentElement).zoom) || 1);
+  });
+  function finish() { start = null; list.classList.remove("dragScroll"); }
+  for (const kind of ["pointerup","pointercancel","lostpointercapture"]) list.addEventListener(kind,finish);
+  list.addEventListener("click", e => {
+    if (dragged && e.detail) { e.preventDefault(); e.stopPropagation(); }
+  },true);
+})();
 $("sBack").onclick = closeSettings;
 $("sGeneral").onclick = () => openSettings("general");
 $("sAccount").onclick = () => openSettings("account");
