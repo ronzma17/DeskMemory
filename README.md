@@ -98,8 +98,10 @@ Installed copies update themselves from the app (Settings → What's new).
 | Claude Opus 5.5 | | | ✓ |
 | Price | $0 | $16.99/month ($8.99 first month) | $100/month |
 
-New accounts get **1,000 free Credits** on sign-in. Yearly plans and extra Credits
-are on the [website](https://mydeskmemory.com/#pricing).
+After 10 minutes of total use, new users can claim **1,000 free Credits** in the
+app while signed in. Time before sign-in counts too. The gift includes AI summaries,
+weekly reports and to-do checks. All benefits last 30 days from the time you claim.
+See the [website](https://mydeskmemory.com/#pricing) for yearly plans and extra Credits.
 
 ## Quick start
 

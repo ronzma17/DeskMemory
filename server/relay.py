@@ -380,6 +380,7 @@ def allowed_models() -> list[str]:
     return sorted_models(out)
 
 
+WELCOME_AFTER_MIN = 10
 WELCOME_DIARY_DAYS = 30
 
 
@@ -474,14 +475,13 @@ def gone_key(user: str) -> str:
 
 
 def account(user: str, now: float | None = None) -> dict:
-    """New accounts claim the welcome gift on sign-in, once the device hash is available."""
+    """Eligible accounts stay free until the user claims their welcome gift."""
     u = get_usage()
     acct = u.get_account(user)
     if acct is None:
         now = now or time.time()
         gone = u.get_account(gone_key(user))
         if "welcome" in plans() and welcome_days() > 0 and not gone:
-            # The signed-in desktop claims immediately with its device hash.
             acct = {"plan": "free", "why": "free", "until": 0, "created": now, "welcome_pending": True}
         else:
             acct = {"plan": "free", "why": "free", "until": 0, "created": now}
@@ -3602,7 +3602,7 @@ def _welcome_info(acct: dict, plan: dict) -> dict:
     w = plans().get("welcome") or {}
     pending = bool(acct.get("welcome_pending")) and plan["name"] == "free" and not acct.get("ever_subscribed") and bool(w and welcome_days())
     return {"pending": pending, "days": welcome_days(), "points": w.get("points", 0),
-            "after_min": 0, "expires": pending or bool(acct.get("gift_until")),
+            "after_min": WELCOME_AFTER_MIN, "expires": pending or bool(acct.get("gift_until")),
             "gift_until": acct.get("gift_until"), "created": acct.get("created")}
 
 
@@ -3666,16 +3666,18 @@ async def lesson(request: Request, authorization: str | None = Header(None)):
 
 @app.post("/v1/welcome/claim")
 async def welcome_claim(request: Request, authorization: str | None = Header(None)):
-    """Claim on sign-in. Keep account, device and network eligibility checks."""
+    """Accept only an explicit claim after ten minutes of local use."""
     user = user_of(authorization)
-    try:
-        body = json.loads(await request.body() or b"{}")
-    except ValueError:
-        body = {}
-    pc = body.get("pc") if isinstance(body, dict) else None
-    account(user)
+    body = await _body(request)
+    pc = body.get("pc")
     if not isinstance(pc, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", pc):
         return {"claimed": False, "why": "invalid_device"}
+    # The desktop counts usage locally, including time before sign-in. It reports
+    # only the threshold reached. Older clients auto-post just the device hash.
+    seconds = body.get("used_seconds")
+    if body.get("manual") is not True or type(seconds) is not int or seconds < WELCOME_AFTER_MIN * 60:
+        return {"claimed": False, "why": "not_ready"}
+    account(user)
     # Normalize consumer Gmail aliases for reward eligibility only, never for authentication.
     local, _, domain = user.lower().rpartition("@")
     mailbox = local.split("+", 1)[0].replace(".", "") + "@gmail.com" if domain in (

@@ -1,0 +1,135 @@
+"""Run the desktop welcome gift controls with a local clock and a delayed claim response."""
+from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
+
+
+@pytest.fixture(scope="module")
+def gift_js():
+    if not shutil.which("node"):
+        pytest.skip("node unavailable")
+    html = (Path(__file__).parents[1] / "deskmemory/web/index.html").read_text(encoding="utf8")
+    start = html.index("const giftArt =")
+    return html[start:html.index("// ---- a first-day guide", start)] + r"""
+const assert = require("node:assert/strict");
+const fresh = user => ({signed_in:true, user, plan:"free", welcome:{pending:true, days:30}});
+let me = fresh("demo"), seconds = 599, resolveRequest, finishAnimation;
+let calls = [], animations = 0, signs = 0, progressReads = 0;
+const elements = Object.fromEntries(["giftPill","gfIn","gfTitle","gfBar","gfProgress","gfWhy"].map(id=>[id,{}]));
+const $ = key => elements[key];
+elements.gfBar.style = {};
+elements.giftPill.classList = {toggle(){}};
+elements.giftPill.querySelector = () => ({});
+const pad = n => String(n).padStart(2,"0"), t = key => key, esc = String, page = "week";
+const renderAccount = () => {syncGiftClock(); paintGift();};
+const openSignIn = () => { signs++; }, toast = () => {}, loadMe = async () => {};
+function api(path, body) {
+  if (path === "/api/welcome") { progressReads++; return Promise.resolve({seconds}); }
+  assert.equal(path, "/api/welcome/claim");
+  calls.push(body);
+  return new Promise(resolve => { resolveRequest = resolve; });
+}
+giftCongrats = () => { animations++; return new Promise(resolve => { finishAnimation = resolve; }); };
+"""
+
+
+def run_gift(js, checks):
+    stub = """
+const setTimeout = () => 1, clearTimeout = () => {};
+const document = {addEventListener(){}, body:{matches:()=>false}};
+"""
+    # Unresolved promises alone don't keep Node running. Require an explicit finish.
+    script = stub + js + "\nprocess.exitCode=1; (async()=>{\n" + checks + "\nprocess.exitCode=0; })();"
+    subprocess.run(["node"], input=script, text=True, encoding="utf8", check=True, timeout=10)
+
+
+def test_claim_requires_click_and_receipt_waits_for_animation(gift_js):
+    run_gift(gift_js, """
+renderAccount();
+await giftTick();
+assert.equal($("gfProgress").textContent, "9:59 / 10:00");
+assert.ok($("gfIn").disabled && $("giftPill").disabled);
+await claimGift();
+seconds = 600;
+await giftTick();
+renderAccount();
+assert.ok(!$("gfIn").disabled && !$("giftPill").disabled);
+assert.deepEqual(calls, []);
+assert.equal(animations, 0);
+const pending = claimGift();
+giftClick();
+assert.ok($("gfIn").disabled && $("giftPill").disabled);
+assert.deepEqual(calls, [{manual:true, owner:"demo"}]);
+assert.equal(animations, 0);
+resolveRequest({claimed:true});
+await Promise.resolve(); await Promise.resolve();
+assert.equal(animations, 1);
+// A background account refresh sees the server grant before the popup closes.
+me = {...me, plan:"welcome", welcome:{pending:false, days:30}, diary_until:Date.now()/1000 + 30*86400};
+renderAccount();
+assert.doesNotMatch(giftPill(), /giftReceipt/);
+finishAnimation();
+await pending;
+assert.match(giftPill(), /giftReceipt/);
+assert.equal(calls.length, 1);
+""")
+
+
+def test_guest_login_errors_and_account_switch_never_claim(gift_js):
+    run_gift(gift_js, """
+me = {signed_in:false, gift_fresh:true};
+seconds = 600;
+renderAccount();
+document.hidden = true;
+await giftTick();
+assert.equal(progressReads, 0);
+document.hidden = false;
+await giftTick();
+giftClick();
+assert.equal(signs, 1);
+me = fresh("demo");
+renderAccount();
+await giftTick();
+assert.equal(calls.length, 0);
+let pending = claimGift();
+resolveRequest({claimed:false, why:"busy"});
+await pending;
+assert.ok(!$("gfIn").disabled);
+pending = claimGift();
+me = fresh("other");
+renderAccount();
+resolveRequest({claimed:true});
+await pending;
+assert.equal(animations, 0);
+assert.equal(giftRemaining(), 0);
+await giftTick();
+pending = claimGift();
+resolveRequest({claimed:false, why:"not_ready"});
+await pending;
+assert.ok($("gfIn").disabled && $("giftPill").disabled);
+assert.equal(animations, 0);
+""")
+
+
+def test_admin_preview_only_animates_after_manual_claim(gift_js):
+    run_gift(gift_js, """
+me.preview = "gift";
+renderAccount();
+await giftTick();
+assert.equal($("gfProgress").textContent, "9:40 / 10:00");
+giftClock.start -= 20000;
+await giftTick();
+assert.equal(animations, 0);
+const pending = claimGift();
+assert.equal(animations, 1);
+finishAnimation();
+await pending;
+assert.match(giftPill(), /giftReceipt/);
+assert.equal(progressReads, 0);
+assert.deepEqual(calls, []);
+me = fresh("demo");
+renderAccount();
+assert.equal(giftRemaining(), 0);
+""")

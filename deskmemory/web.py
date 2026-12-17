@@ -64,6 +64,7 @@ MAX_PICTURE = 40_000_000  # bytes: an edited screenshot being saved (12-10)
 DRAIN_MAX = 5_000_000  # bytes: a too-large body up to this size is read and thrown away first
 PAGE = Path(__file__).with_name("web") / "index.html"
 THEMES = ("system", "light", "dark")
+WELCOME_AFTER_MIN = 10
 
 
 FONTS = ("s", "m", "l", "xl")     # text size (12-09)
@@ -216,7 +217,7 @@ def file_json(t) -> dict:
 PREVIEW_HELP = {
     "free": "Preview: FREE plan (no AI). Try: Ask, the Today summary, the week draft, Subscription.",
     "welcome": "Preview: new account, 880 of 1,000 free Credits left. Gift Credits last 30 days.",
-    "gift": "Preview: new account before its welcome gift: sign in to claim on Today or from the top bar.",
+    "gift": "Preview: reach 10 minutes, then claim the gift on Today or from the top bar.",
     "pro": "Preview: Pro, 1,830 of 9,000 Credits used.",
     "pro86": "Preview: Pro at 86% used: the notice bottom right, the orange 'Credits left'.",
     "out": "Preview: Pro with no Credits left: try asking -> the 'out of Credits' card.",
@@ -251,7 +252,8 @@ def _preview_me(state: str, base: dict) -> dict:
                  "points_used": 0, "credits": 0, "diary_limit": 0, "plan_until": None},
         "gift": {"plan": "free", "why": "free", "ai": False, "per": "month", "points_limit": 0,
                  "points_used": 0, "credits": 0, "diary_limit": 0, "plan_until": None,
-                 "welcome": {"pending": True, "days": 30, "points": 1000, "after_min": 0}},
+                 "diary_until": None,
+                 "welcome": {"pending": True, "days": 30, "points": 1000, "after_min": WELCOME_AFTER_MIN}},
         "welcome": {**pro, "plan": "welcome", "why": "welcome", "per": "gift", "points_limit": 1000,
                     "points_used": 120, "plan_until": now + 29 * 86400, "resets_at": None, "diary_until": now + 29 * 86400,
                     "diary_limit": 8, "diary_used": 2},
@@ -672,11 +674,13 @@ class Api:
         installed recently (first screenshot under GIFT_FRESH_DAYS ago). Once anyone
         signs in, it never comes back, even after signing out, so a returning user
         isn't promised a gift their account can't get."""
+        from .uploads import UPLOAD_APP
         now = time.time() if now is None else now
         with self.store.lock:
             if self.store.get_meta("acct:ever") == "1":
                 return False
-            (first,) = self.store.conn.execute("SELECT MIN(ts) FROM captures").fetchone()
+            (first,) = self.store.conn.execute(
+                "SELECT MIN(ts) FROM captures WHERE app IS NOT ?", (UPLOAD_APP,)).fetchone()
         return first is None or now - first < self.GIFT_FRESH_DAYS * 86400
 
     def me(self) -> dict:
@@ -768,7 +772,7 @@ class Api:
                 "per": info.get("per"), "models": models, "auto_model": info.get("auto_model", ""),
                 "admin": bool(info.get("admin"))}
 
-    # ---- legacy progress endpoint for older clients. Sign-in claims no longer use this timer ----
+    # ---- Local usage toward the welcome gift includes time before sign-in. ----
     WELCOME_GAP = 120   # a gap between screenshots counts as use up to this many seconds
 
     def welcome_progress(self, now: float | None = None, *, visible: bool = False) -> dict:
@@ -777,10 +781,13 @@ class Api:
         Local heartbeats supply no duration. Ignore long gaps (sleep or hidden
         window), and count overlapping windows and recording only once.
         """
-        now = time.time() if now is None else now
+        from .uploads import UPLOAD_APP
         secs, prev = 0.0, None
         with self.store.lock:
-            for (ts,) in self.store.conn.execute("SELECT ts FROM captures ORDER BY ts"):
+            now = time.time() if now is None else now
+            # Imported photos carry their original timestamps, sometimes years ago.
+            for (ts,) in self.store.conn.execute(
+                    "SELECT ts FROM captures WHERE ts <= ? AND app IS NOT ? ORDER BY ts", (now, UPLOAD_APP)):
                 if prev is not None:
                     secs += min(max(0.0, ts - prev), self.WELCOME_GAP)
                 prev = ts
@@ -794,8 +801,9 @@ class Api:
                 if last is not None and 0 < now - last <= 3 and secs + extra < 3600:
                     covered = prev + self.WELCOME_GAP if prev is not None else last
                     self._gift_unsaved += max(0.0, now - max(last, covered))
-                # Checkpoint in batches instead of writing to disk every second.
-                if self._gift_unsaved >= 10:
+                # Persist the last partial batch at unlock, when heartbeats stop.
+                unlock = secs + extra < WELCOME_AFTER_MIN * 60 <= secs + extra + self._gift_unsaved
+                if self._gift_unsaved >= 10 or unlock:
                     extra += self._gift_unsaved
                     self.store.set_meta("gift:window_seconds", str(extra))
                     self._gift_unsaved = 0.0
@@ -876,8 +884,16 @@ class Api:
             self._me = None
         return result
 
-    def welcome_claim(self) -> dict:
-        r = self._relay_post("/v1/welcome/claim", {"pc": self.pc_id()})
+    def welcome_claim(self, *, manual: bool = False, owner: str = "") -> dict:
+        # Old pages post {} at sign-in. Only a new manual action can claim, and
+        # only this local clock decides readiness. Report the threshold alone.
+        required = WELCOME_AFTER_MIN * 60
+        if manual is not True or self._preview() or self.welcome_progress()["seconds"] < required:
+            return {"claimed": False, "why": "not_ready"}
+        # A second window may have signed into a different account.
+        if not owner or owner != self._me_real().get("user"):
+            return {"claimed": False, "why": "account_changed"}
+        r = self._relay_post("/v1/welcome/claim", {"pc": self.pc_id(), "manual": True, "used_seconds": required})
         self._me = None                               # the plan just changed
         return r if isinstance(r, dict) else {"claimed": False}
 
@@ -3998,7 +4014,7 @@ def make_handler(api: Api, token: str, port: int):
                 if url.path == "/api/welcome":
                     return self._json(api.welcome_progress(visible=True))
                 if url.path == "/api/welcome/claim":
-                    return self._json(api.welcome_claim())
+                    return self._json(api.welcome_claim(manual=body.get("manual"), owner=body.get("owner")))
                 if url.path == "/api/daypins":
                     return self._json(api.daypins_set(body))
                 if url.path == "/api/favs/order":

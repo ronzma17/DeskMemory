@@ -305,6 +305,10 @@ def test_plans_comped_and_models(relay, monkeypatch):
     assert c.get("/v1/me", headers=auth(r, "me@x.com")).json()["why"] == "comped"
 
 
+def gift_claim(device):
+    return {"pc": device * 64, "manual": True, "used_seconds": 600}
+
+
 def test_new_gift_expires_with_organization_and_cannot_revive_after_paid_plan(relay, monkeypatch):
     r, c, _ = relay
     monkeypatch.delenv("RELAY_PLANS")
@@ -318,7 +322,7 @@ def test_new_gift_expires_with_organization_and_cannot_revive_after_paid_plan(re
         return c.post("/v1/step", headers=auth(r, user), json={"contents": [], **kw})
 
     assert me()["welcome"]["pending"]
-    got = c.post("/v1/welcome/claim", headers=auth(r, user), json={"pc": "a" * 64}).json()
+    got = c.post("/v1/welcome/claim", headers=auth(r, user), json=gift_claim("a")).json()
     assert got["diary_until"] == start + 30 * 86400 and got["until"] == got["diary_until"]
     monkeypatch.setattr(r, "forward", lambda m, b: (200, meta(100)))
     assert step().json()["points"] == 1
@@ -335,7 +339,7 @@ def test_new_gift_expires_with_organization_and_cannot_revive_after_paid_plan(re
     assert me()["plan"] == "pro" and me()["diary_limit"] > 0
     now += 400 * 86400
     assert me()["plan"] == "free" and step().status_code == 402
-    assert not c.post("/v1/welcome/claim", headers=auth(r, user)).json()["claimed"]
+    assert not c.post("/v1/welcome/claim", headers=auth(r, user), json=gift_claim("a")).json()["claimed"]
 
 
 @pytest.mark.parametrize("stamp", ["created", "welcomed_at"])
@@ -1105,23 +1109,58 @@ def test_one_computer_at_a_time(relay, monkeypatch):
     assert c.post("/v1/device/claim", headers=h, json={"device": "../x"}).status_code == 400
 
 
-def test_welcome_gift_on_login_without_timer(relay, monkeypatch):
+def test_welcome_gift_waits_for_manual_claim_after_ten_minutes(relay, monkeypatch):
     r, c, _ = relay
     plans = json.loads(r.env("RELAY_PLANS"))
     plans["welcome"] = {"points": 500, "per": "gift", "models": plans["pro"]["models"]}
     monkeypatch.setenv("RELAY_PLANS", json.dumps(plans))
     monkeypatch.setenv("RELAY_WELCOME_DAYS", "14")
-    monkeypatch.setenv("RELAY_WELCOME_AFTER_MIN", "10")
+    monkeypatch.setenv("RELAY_WELCOME_AFTER_MIN", "0")  # no immediate gift on old deployments
+    monkeypatch.setenv("RELAY_WELCOME_PER_IP_DAY", "1")
+    now = time.time()
+    monkeypatch.setattr(r.time, "time", lambda: now)
     t = auth(r, "gift@x.com")
+
+    def claim(payload):
+        return c.post("/v1/welcome/claim", headers=t, json=payload).json()
+
     me = c.get("/v1/me", headers=t).json()
-    assert me["plan"] == "free" and me["welcome"]["pending"] and me["welcome"]["days"] == 30 and me["welcome"]["points"] == 1000
-    assert me["welcome"]["after_min"] == 0 and me["welcome"]["expires"]
-    real = r.time.time
-    got = c.post("/v1/welcome/claim", headers=t, json={"pc": "a"*64}).json()
-    assert got["claimed"] and got["days"] == 30
+    assert me["plan"] == "free" and me["welcome"]["pending"]
+    assert me["welcome"]["days"] == 30 and me["welcome"]["points"] == 1000
+    assert me["welcome"]["after_min"] == 10 and me["welcome"]["expires"]
+    # Account age alone never unlocks the gift. Auto-posts from old clients
+    # and early clicks must leave the device, mailbox and IP allowance intact.
+    now += 3600
+    ready = gift_claim("a")
+    for payload in [{"pc": ready["pc"]}, {"pc": ready["pc"], "manual": True},
+                    {"pc": ready["pc"], "used_seconds": 600},
+                    *[dict(ready, manual=x) for x in (False, 1, "true")],
+                    *[dict(ready, used_seconds=x) for x in (599, -1, None, True, "600", 600.1)]]:
+        assert claim(payload) == {"claimed": False, "why": "not_ready"}
+    assert c.get("/v1/me", headers=t).json()["welcome"] == me["welcome"]
+    got = claim(ready)
+    assert got["claimed"] and got["days"] == 30 and got["points"] == 1000
+    assert got["until"] == got["diary_until"] == now + 30 * 86400
+    now += 60
+    assert claim(ready) == {"claimed": False, "why": "not_pending"}
     me = c.get("/v1/me", headers=t).json()
-    assert me["plan"] == "welcome" and not me["welcome"]["pending"] and me["diary_until"] > real() + 29.9 * 86400
-    assert c.post("/v1/welcome/claim", headers=t, json={"pc": "a"*64}).json() == {"claimed": False, "why": "not_pending"}
+    assert me["plan"] == "welcome" and not me["welcome"]["pending"]
+    assert me["welcome"]["gift_until"] == me["diary_until"] == got["until"]
+
+
+def test_welcome_gift_rechecks_plan_on_click(relay, monkeypatch):
+    r, c, _ = relay
+    monkeypatch.delenv("RELAY_PLANS")
+    monkeypatch.setenv("RELAY_WELCOME_DAYS", "30")
+    user = "new@x.com"
+    t = auth(r, user)
+    assert c.get("/v1/me", headers=t).json()["welcome"]["pending"]
+    # A subscription may have been purchased while the gift card was open.
+    r._set_pro(user, plan="pro", until=time.time() + 86400, ever_subscribed=True)
+    assert c.post("/v1/welcome/claim", headers=t, json=gift_claim("a")).json() == {
+        "claimed": False, "why": "has_plan"}
+    me = c.get("/v1/me", headers=t).json()
+    assert me["plan"] == "pro" and not me["welcome"]["pending"] and not me["welcome"]["gift_until"]
 
 
 def test_welcome_gift_once_per_computer_and_a_few_per_network(relay, monkeypatch):
@@ -1135,19 +1174,19 @@ def test_welcome_gift_once_per_computer_and_a_few_per_network(relay, monkeypatch
     monkeypatch.setenv("RELAY_WELCOME_DAYS", "14")
     monkeypatch.setenv("RELAY_WELCOME_PER_IP_DAY", "2")
     a, b = auth(r, "a@x.com"), auth(r, "b@x.com")
-    assert c.post("/v1/welcome/claim", headers=a, json={"pc": "1" * 64}).json()["claimed"]
-    assert c.post("/v1/welcome/claim", headers=b, json={"pc": "1" * 64}).json() == {"claimed": False, "why": "pc_used"}
+    assert c.post("/v1/welcome/claim", headers=a, json=gift_claim("1")).json()["claimed"]
+    assert c.post("/v1/welcome/claim", headers=b, json=gift_claim("1")).json() == {"claimed": False, "why": "pc_used"}
     me = c.get("/v1/me", headers=b).json()
     assert me["plan"] == "free" and not me["welcome"]["pending"]
     ip = {"X-Forwarded-For": "6.6.6.6, 9.9.9.9"}                 # the last hop is the caller
     d, e = auth(r, "d@x.com"), auth(r, "e@x.com")
-    assert c.post("/v1/welcome/claim", headers={**d, **ip}, json={"pc": "2" * 64}).json()["claimed"]
-    assert c.post("/v1/welcome/claim", headers={**e, **ip}, json={"pc": "3" * 64}).json()["claimed"]
+    assert c.post("/v1/welcome/claim", headers={**d, **ip}, json=gift_claim("2")).json()["claimed"]
+    assert c.post("/v1/welcome/claim", headers={**e, **ip}, json=gift_claim("3")).json()["claimed"]
     f = auth(r, "f@x.com")
     assert c.post("/v1/welcome/claim", headers={**f, "X-Forwarded-For": "1.2.3.4, 9.9.9.9"},
-                  json={"pc": "4" * 64}).json() == {"claimed": False, "why": "busy"}
+                  json=gift_claim("4")).json() == {"claimed": False, "why": "busy"}
     assert c.get("/v1/me", headers=f).json()["welcome"]["pending"]
-    assert c.post("/v1/welcome/claim", headers={**f, "X-Forwarded-For": "8.8.8.8"}, json={"pc": "4" * 64}).json()["claimed"]
+    assert c.post("/v1/welcome/claim", headers={**f, "X-Forwarded-For": "8.8.8.8"}, json=gift_claim("4")).json()["claimed"]
     g = auth(r, "g@x.com")
     for body in [{}, {"pc": "bad"}, {"pc": None}]:
         assert c.post("/v1/welcome/claim", headers=g, json=body).json()["why"] == "invalid_device"
@@ -1161,7 +1200,7 @@ def test_gift_races_and_gmail_aliases(relay, monkeypatch):
     monkeypatch.delenv("RELAY_PLANS")
     monkeypatch.setenv("RELAY_WELCOME_PER_IP_DAY", "2")
     def claim(email, device):
-        return c.post("/v1/welcome/claim", headers=auth(r, email), json={"pc": device * 64}).json()
+        return c.post("/v1/welcome/claim", headers=auth(r, email), json=gift_claim(device)).json()
     assert claim("t.est+1@gmail.com", "a")["claimed"]
     assert claim("test@gmail.com", "b")["why"] == "already_claimed"
     with ThreadPoolExecutor(6) as pool:

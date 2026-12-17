@@ -67,10 +67,12 @@ PRODUCT_FACTS = f"""Facts about DeskMemory (the only source for questions about 
   and download imports. They cannot guarantee that a site won't appear on screen.
   Delete an hour, app or site from history. Uninstalling removes the app.
 - Never: selling or sharing data, ads, training AI on user data.
-- Plans: Free = recording, search, timeline, gallery, day in numbers (no AI). New accounts get
-  1,000 free Credits once. New gift Credits expire 30 days after claiming. Earlier lifetime grants keep their terms. Pick Haiku, Flash-Lite or Sonnet in Ask and Chat.
-  New users sign in to claim the gift, no waiting. AI summaries, weekly reports and to-do checks
-  are included for 30 days from the claim, independent of Credits. Only Pro and Max can change the diary model.
+- Plans: Free = recording, search, timeline, gallery, day in numbers (no AI). After 10 minutes of
+  total use, including time before sign-in, new users can click the gift button while signed in
+  to claim 1,000 free Credits once per account and device. Gift Credits expire 30 days after
+  claiming. Earlier lifetime grants keep their terms. AI summaries, weekly reports and to-do checks
+  are included for 30 days from the claim, independent of Credits. Pick Haiku, Flash-Lite or Sonnet
+  in Ask and Chat. Only Pro and Max can change the diary model.
   Opus requires Max. Ask and Chat share a picker. Settings controls daily and weekly summaries and to-dos.
   Pro US$8.99 for an eligible first monthly payment, then US$16.99/month (9,000 Credits, about 900 questions).
   Annual prepayment: Pro US$179.88 ($14.99/month), Max US$1,068 ($89/month). Monthly plan Credits refresh monthly.

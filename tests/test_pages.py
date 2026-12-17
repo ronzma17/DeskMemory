@@ -607,10 +607,10 @@ def test_notes_on_anything_are_found_by_search_and_the_ai(data):
 
 
 def test_welcome_gift_minutes_and_claim(data, monkeypatch):
-    """12-10: minutes with a screenshot count toward the gift; claiming asks the server."""
+    """Recorded and visible use add up locally. Only the threshold and device hash leave the PC."""
     tmp_path, _ = data
     api = api_of(tmp_path)
-    assert api.welcome_progress()["minutes"] > 0
+    assert api.welcome_progress(now=T0 + 120)["seconds"] == 120   # ignore future records
     with api.store.lock:
         api.store.conn.execute("DELETE FROM captures")
     assert api.welcome_progress()["minutes"] == 0
@@ -619,10 +619,66 @@ def test_welcome_gift_minutes_and_claim(data, monkeypatch):
     assert api.welcome_progress(now=1430)["seconds"] == 10 + 120 + 30
     assert api.welcome_progress(now=9999)["seconds"] == 10 + 120 + 120   # away: stops growing
     sent = []
-    monkeypatch.setattr(api, "_relay_post", lambda path, body: (sent.append((path, body)), {"claimed": True, "days": 14})[1])
-    assert api.welcome_claim()["claimed"] and [p for p, _ in sent] == ["/v1/welcome/claim"]
-    pc = sent[0][1]["pc"]                    # 12-11: only a hash of the computer's id, the same every time
+    monkeypatch.setattr(api, "_relay_post", lambda path, body: (sent.append((path, body)), {"claimed": True, "days": 30})[1])
+    assert api.welcome_claim(manual=True) == {"claimed": False, "why": "not_ready"}
+    for second in range(360):
+        api.welcome_progress(now=10000 + second, visible=True)
+    assert api.welcome_progress()["seconds"] == 609 and not sent
+    monkeypatch.setattr(api, "_me_real", lambda: {"user": "active@example.invalid"})
+    assert api.welcome_claim(manual=True, owner="other@example.invalid") == {"claimed": False, "why": "account_changed"}
+    assert not sent
+    assert api.welcome_claim(manual=True, owner="active@example.invalid") == {"claimed": True, "days": 30}
+    pc = sent[0][1]["pc"]
     assert len(pc) == 64 and int(pc, 16) >= 0 and api.pc_id() == pc
+    assert sent == [("/v1/welcome/claim", {"pc": pc, "manual": True, "used_seconds": 600})]
+
+
+def test_welcome_http_requires_ten_minutes_and_explicit_claim(data, monkeypatch):
+    from deskmemory.config import Config
+    from deskmemory.web import WebUI, _preview_me
+    from test_web import post
+
+    ui = WebUI(Config(), port=18771).start()
+    url, headers = f"http://127.0.0.1:{ui.port}/api/welcome", {"X-Token": ui.token}
+    sent = []
+    monkeypatch.setattr(ui.api, "_relay_post", lambda path, body: (sent.append(body), {"claimed": True})[1])
+    monkeypatch.setattr(ui.api, "pc_id", lambda: "a" * 64)
+    monkeypatch.setattr(ui.api, "_me_real", lambda: {"user": "active@example.invalid"})
+    click = {"manual": True, "owner": "active@example.invalid"}
+    blocked = {"claimed": False, "why": "not_ready"}
+    try:
+        with ui.store.lock:
+            ui.store.conn.execute("DELETE FROM captures")
+            ui.store.set_meta("gift:window_seconds", "599.999")
+        # Even if minutes round to ten, only 600 whole seconds unlock the button.
+        assert post(url, {"seconds": 600}, headers)[1]["seconds"] == 599
+        assert post(url + "/claim", {**click, "used_seconds": 600}, headers)[1] == blocked
+        with ui.store.lock:
+            ui.store.set_meta("gift:window_seconds", "600")
+        for body in ({}, {"manual": False}, {"manual": 1}, {"manual": "true"}):
+            assert post(url + "/claim", body, headers)[1] == blocked
+        preview = _preview_me("gift", {"diary_until": time.time() + 86400})
+        assert preview["welcome"]["after_min"] == 10 and preview["diary_until"] is None
+        with ui.store.lock:
+            ui.store.set_meta("dev:preview", "gift")
+        assert post(url + "/claim", click, headers)[1] == blocked
+        assert not sent
+        with ui.store.lock:
+            ui.store.set_meta("dev:preview", "")
+        assert post(url + "/claim", click, headers)[1] == {"claimed": True}
+        assert sent == [{"pc": "a" * 64, "manual": True, "used_seconds": 600}]
+    finally:
+        ui.stop()
+
+
+def test_imported_photo_dates_do_not_count_as_gift_usage(data):
+    from deskmemory.uploads import UPLOAD_APP
+    api = api_of(data[0])
+    api.store.conn.execute("DELETE FROM captures")
+    api.store.conn.executemany("INSERT INTO captures (ts, image_path, dhash, app) VALUES (?, ?, ?, ?)",
+                               [(i * 300, "photo.webp", "0", UPLOAD_APP) for i in range(1, 7)])
+    assert api.gift_fresh(now=30 * 86400)
+    assert api.welcome_progress(now=30 * 86400)["seconds"] == 0
 
 
 def test_gift_window_without_tray(data):
@@ -631,6 +687,7 @@ def test_gift_window_without_tray(data):
     api.store.conn.execute("DELETE FROM captures")
     for second in range(601):
         assert api.welcome_progress(now=second, visible=True)["seconds"] == second
+        assert api.welcome_progress(now=second, visible=True)["seconds"] == second  # second window
     assert api.welcome_progress(now=900)["seconds"] == 600
     assert api.welcome_progress(now=901, visible=True)["seconds"] == 600
     assert api.welcome_progress(now=902, visible=True)["seconds"] == 601
@@ -647,6 +704,16 @@ def test_gift_refresh_alignment(data):
     assert (almost["seconds"], almost["next_ms"]) == (0, 5)
     after = api.welcome_progress(now=1001.04, visible=True)
     assert (after["seconds"], after["next_ms"]) == (1, 960)
+
+
+def test_gift_unlock_checkpoints_final_partial_batch(data):
+    tmp_path, _ = data
+    api = api_of(tmp_path)
+    api.store.conn.execute("DELETE FROM captures")
+    api.store.set_meta("gift:window_seconds", "599.5")
+    api.welcome_progress(now=1000, visible=True)
+    assert api.welcome_progress(now=1000.5, visible=True)["seconds"] == 600
+    assert float(api.store.get_meta("gift:window_seconds")) == 600
 
 
 def test_gift_window_does_not_double_count_recording(data):
