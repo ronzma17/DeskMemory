@@ -1,0 +1,162 @@
+"""Optional, device-local fault counters. Never ingest manual reports or credentials."""
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+import sys
+import threading
+import time
+import urllib.request
+from contextlib import closing, contextmanager
+from pathlib import Path
+
+from . import __version__
+from .config import DEFAULT_RELAY
+
+MODULES = {"app", "recorder", "web", "script", "capture", "ocr", "database",
+           "backup", "settings", "login", "billing", "ai"}
+CODES = {"failure", "fatal", "timeout", "denied", "busy", "storage", "network",
+         "invalid", "missing", "type", "index", "runtime", "service"}
+SOURCES = {"__main__", "web", "tray", "recorder", "store", "crypto", "privacy", "files",
+           "backup", "drive", "cloud", "snip", "mac_snip", "mac_overlay", "uploads",
+           "login", "ocr", "ask", "diary", "capture", "mac_native", "clipboard"}
+FILE = "diagnostics-v1.sqlite"
+_lock = threading.RLock()
+_flush = threading.Lock()
+
+
+@contextmanager
+def _state(folder):
+    with _lock, closing(sqlite3.connect(Path(folder) / FILE, timeout=1)) as db, db:
+        db.execute("CREATE TABLE IF NOT EXISTS choice (enabled INTEGER)")
+        db.execute("CREATE TABLE IF NOT EXISTS queue (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                   "module TEXT, code TEXT, version TEXT, os TEXT, site TEXT, n INTEGER, created REAL,"
+                   "UNIQUE(module, code, version, os, site))")
+        yield db
+
+
+def choice(folder):
+    if not (Path(folder) / FILE).is_file():
+        return None
+    with _state(folder) as db:
+        row = db.execute("SELECT enabled FROM choice").fetchone()
+        return bool(row[0]) if row else None
+
+
+def configure(folder, enabled):
+    if type(enabled) is not bool:
+        raise ValueError("expected a boolean")
+    with _state(folder) as db:
+        db.execute("DELETE FROM choice")
+        db.execute("INSERT INTO choice VALUES (?)", (enabled,))
+        if not enabled:
+            db.execute("DELETE FROM queue")
+    return enabled
+
+
+def _site(exc):
+    # Only a known source module and a line number. Never copy a traceback filename.
+    site = ""
+    tb = getattr(exc, "__traceback__", None)
+    while tb:
+        name = tb.tb_frame.f_globals.get("__name__", "")
+        module = name.removeprefix("deskmemory.")
+        if name.startswith("deskmemory.") and module in SOURCES and 0 < tb.tb_lineno < 100000:
+            site = f"{module}.py:{tb.tb_lineno}"
+        tb = tb.tb_next
+    return site
+
+
+def _valid_site(site):
+    return site == "" or (isinstance(site, str) and site.split(".")[0] in SOURCES
+                          and re.fullmatch(r"[a-z_]+\.py:[1-9][0-9]{0,4}", site))
+
+
+def _code(exc):
+    if getattr(exc, "winerror", None) in (32, 33):
+        return "busy"
+    for cls, code in ((TimeoutError, "timeout"), (PermissionError, "denied"),
+                      (ConnectionError, "network"), (OSError, "storage"),
+                      (KeyError, "missing"), (IndexError, "index"), (TypeError, "type"),
+                      (ValueError, "invalid"), (RuntimeError, "runtime")):
+        if isinstance(exc, cls):
+            return code
+    return "failure"
+
+
+def record(folder, module, exc=None, *, code=None):
+    """Fail closed. Only enums, never exception strings, frames, paths or UI values."""
+    try:
+        if folder is None or not (Path(folder) / FILE).is_file():
+            return False
+        code = code or _code(exc)
+        system = {"win32": "Windows", "darwin": "macOS"}.get(sys.platform, "other")
+        if module not in MODULES or code not in CODES:
+            return False
+        with _state(folder) as db:
+            if db.execute("SELECT enabled FROM choice").fetchone() != (1,):
+                return False
+            db.execute("DELETE FROM queue WHERE created < ?", (time.time() - 7 * 86400,))
+            db.execute("INSERT INTO queue(module,code,version,os,site,n,created) VALUES(?,?,?,?,?,1,?) "
+                       "ON CONFLICT(module,code,version,os,site) DO UPDATE SET n=min(n+1,1000)",
+                       (module, code, __version__, system, _site(exc), time.time()))
+            return True
+    except Exception:
+        return False
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def _post(event):
+    # Never use the authenticated relay_post, a user-supplied endpoint, or redirects.
+    req = urllib.request.Request(DEFAULT_RELAY.rstrip("/") + "/v1/diagnostics",
+                                 data=json.dumps(event).encode(),
+                                 headers={"Content-Type": "application/json"})
+    opener = urllib.request.build_opener(_NoRedirect())
+    with opener.open(req, timeout=6) as response:
+        return json.loads(response.read(256)).get("ok") is True
+
+
+def flush(folder):
+    if not (Path(folder) / FILE).is_file() or not _flush.acquire(False):
+        return
+    try:
+        with _state(folder) as db:
+            db.execute("DELETE FROM queue WHERE created < ?", (time.time() - 7 * 86400,))
+            ids = db.execute("SELECT id FROM queue ORDER BY id LIMIT 12").fetchall()
+        for (key,) in ids:
+            with _state(folder) as db:
+                if db.execute("SELECT enabled FROM choice").fetchone() != (1,):
+                    return
+                row = db.execute("SELECT module,code,version,os,site,n FROM queue WHERE id=?", (key,)).fetchone()
+                if not row:
+                    continue
+                module, code, version, system, site, n = row
+                if not (module in MODULES and code in CODES and system in {"Windows", "macOS", "other"}
+                        and re.fullmatch(r"[0-9]{1,3}(\.[0-9]{1,3}){2}", version)
+                        and _valid_site(site) and type(n) is int and 1 <= n <= 1000):
+                    db.execute("DELETE FROM queue WHERE id=?", (key,))
+                    continue
+            if not _post(dict(module=module, code=code, version=version, os=system, site=site, count=n)):
+                return
+            with _state(folder) as db:
+                db.execute("UPDATE queue SET n=n-? WHERE id=?", (n, key))
+                db.execute("DELETE FROM queue WHERE id=? AND n<=0", (key,))
+    finally:
+        _flush.release()
+
+
+def start(folder, stop):
+    def worker():
+        delay = 5
+        while not stop.wait(delay):
+            try:
+                flush(folder)
+                delay = 60
+            except Exception:
+                delay = min(1800, max(60, delay * 2))
+    threading.Thread(target=worker, name="diagnostics", daemon=True).start()

@@ -147,6 +147,10 @@ def test_firestore_usage_counts_and_limits(relay, monkeypatch):
     monkeypatch.setitem(sys.modules, "google.cloud", types.ModuleType("google.cloud"))
     sys.modules["google.cloud"].firestore = fake
     u = r.FirestoreUsage(Client())
+    event = dict(module="app", site="", code="fatal", version="0.3.0", os="macOS", count=1)
+    assert r._diag_save(u, event, "2026-12-15") == (1, True)
+    assert r._diag_save(u, event, "2026-12-15") == (2, False)
+    assert r._diag_save(u, event, "2026-12-16") == (1, True)
     with monkeypatch.context() as patch:
         patch.setattr(r, "usage", u)
         old, new = auth(r)["Authorization"], auth(r)["Authorization"]
@@ -1944,3 +1948,30 @@ def test_guest_and_account_reply_addresses(relay, monkeypatch):
     assert notices[1][2] == "a@example.com" and "a@example.com" in notices[1][1]
     assert c.post("/v1/report", headers=auth(r), json=dict(body, contact="bad")).status_code == 400
     assert len(notices) == 2
+
+
+def test_diagnostics_contract_and_notices(relay, monkeypatch):
+    from deskmemory import diagnostics as diag
+    r, client, _ = relay
+    assert r.DIAG_SOURCES == diag.SOURCES
+    assert r.DIAG_MODULES == diag.MODULES and r.DIAG_CODES == diag.CODES
+    monkeypatch.setenv("RELAY_REPORT_TO", "support@example.invalid")
+    monkeypatch.setenv("RELAY_MAIL_KEY", "test")
+    mail = []
+    monkeypatch.setattr(r.get_auth().send, "email", lambda *a, **k: mail.append(a))
+    event = dict(module="settings", site="privacy.py:23", code="busy", version="0.3.0", os="Windows", count=1)
+    url = "/v1/diagnostics"
+    for patch in [dict(email="guest@example.org"), dict(count=True), dict(code=[]),
+                  dict(site="user.py:1"), dict(site="/Users/me/web.py:1"), dict(version="user@example.org"), dict(os="/home/x"), dict(count=1001)]:
+        assert client.post(url, json={**event, **patch}).status_code == 400
+    assert client.post(url, content=b"x" * 300).status_code == 413
+    for n in (1, 1, 8, 2):
+        assert client.post(url, json={**event, "count": n}, headers=auth(r)).json() == {"ok": True}
+    assert len(mail) == 2 and "10 次" in mail[-1][-1]
+    assert "a@example.com" not in str(mail)
+    assert r.usage.db.execute("SELECT n FROM diagnostics WHERE id != 'budget'").fetchone() == (12,)
+    assert not r.usage.reports("crash")
+    monkeypatch.setattr(r, "DIAG_MAIL_LIMIT", 2)
+    assert client.post(url, json={**event, "code": "fatal"}).is_success
+    assert len(mail) == 2
+    assert r._diag_save(r.usage, event, "2099-01-01") == (1, True)

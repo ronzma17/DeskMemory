@@ -885,6 +885,9 @@ def google_login(cfg: Config, url: str, drive: bool = False, progress=None) -> b
         r = login_to_relay(url, scopes=DRIVE_SCOPES if drive else SCOPES, progress=progress)
         info = ask.RelayProvider(url, r["token"]).me()
     except (LoginError, ask.ProviderError) as e:
+        from . import diagnostics
+        if isinstance(e.__context__, OSError) and (getattr(e.__context__, "code", None) or 500) >= 500:
+            diagnostics.record(cfg.data_dir, "login", code="service")
         print(e)
         return False
     ask.save_relay_token(cfg.data_dir, r["token"])

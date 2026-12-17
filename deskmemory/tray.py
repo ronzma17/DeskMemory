@@ -413,9 +413,13 @@ def stopped_box(data_dir: Path, reason: str) -> None:
 
     from . import crash
     MB_YESNO, MB_ICONERROR, MB_TOPMOST, MB_SETFOREGROUND, IDYES = 0x4, 0x10, 0x40000, 0x10000, 6
+    ids = [r["id"] for r in crash.to_ask(data_dir)]
+    if not ids:
+        ctypes.windll.user32.MessageBoxW(None, body.split("\n\n")[0], title,
+                                        MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND)
+        return
     answer = ctypes.windll.user32.MessageBoxW(None, body.format(reason[:300]), title,
                                               MB_YESNO | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND)
-    ids = [r["id"] for r in crash.to_ask(data_dir)]
     crash.mark_asked(data_dir, ids)            # asked now: the window won't ask again
     if answer == IDYES and ids:
         print(f"[tray] sending {len(ids)} report(s): {crash.send(data_dir, ids)}")
@@ -520,6 +524,8 @@ def run_tray(cfg: Config, login: bool = False) -> int:
     except Exception:
         pass
     control = Control()
+    from . import diagnostics
+    diagnostics.start(cfg.data_dir, control.stop)
     error: list[str] = []          # set if the recorder thread dies
 
     def recorder_main() -> None:

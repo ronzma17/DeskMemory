@@ -65,7 +65,12 @@ def record(data_dir: Path, exc: BaseException, where: str, fatal: bool = False) 
     try:
         d = Path(data_dir) / DIR
         d.mkdir(parents=True, exist_ok=True)
+        from . import diagnostics
+        module = where if where in {"web", "recorder", "database", "settings"} else "app"
+        queued = diagnostics.record(data_dir, module, exc, code="fatal" if fatal else None)
         rep = make_report(exc, where)
+        if queued:
+            rep["auto_counted"] = True
         rep["fatal"] = bool(fatal)
         stem = f"{time.strftime('%Y%m%d-%H%M%S')}-{where}"
         path, n = d / f"{stem}.json", 1
@@ -130,7 +135,7 @@ def _asked(data_dir: Path) -> set[str]:
 def to_ask(data_dir: Path) -> list[dict]:
     """FATAL reports of a kind we have not asked about yet."""
     asked = _asked(data_dir)
-    return [r for r in pending(data_dir) if r.get("fatal") and signature(r) not in asked]
+    return [r for r in pending(data_dir) if r.get("fatal") and not r.get("auto_counted") and signature(r) not in asked]
 
 
 def relay_post(data_dir: Path, path: str, body: dict | None) -> dict:

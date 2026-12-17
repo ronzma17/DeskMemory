@@ -3162,6 +3162,7 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     fbNote: "Tell us what works well and what could be better.", rate: "Rating", topic: "About",
     tBug: "Something isn't working", tIdea: "Suggestion", tOther: "Something else", fbText: "Feedback", fbContact: "Reply email", fbEmailErr: "Enter a valid email address.", fbAccountNote: "Support also sees your account email.", subGone: "No active subscription was found, so your plan has been updated.", mailUs: "Email us", mailUsNote: "Questions, account or billing: write to us and we'll reply by email.",
     send: "Send", thanks: "Thank you for your feedback. We read every message.", dontSend: "Don't send",
+    diagTitle: "Automatic error reports", diagAsk: "Help improve DeskMemory?", diagBody: "Send the app version, operating system, affected feature, code location, error category and count to DeskMemory to help fix bugs. No screenshots, screen text, file paths or account details. Turn this off anytime in Settings → Privacy.", diagNo: "Keep off", diagYes: "Allow automatic reports", diagErr: "Could not save this choice. Please try again.",
     crashTitle: "DeskMemory encountered a problem", crashBody: "{0} error report(s) are saved on this computer. Send them to help us fix it? They contain only the error location and type, never screenshots or screen text.",
     crashSee: "View what will be sent",
     faq1q: "What does DeskMemory record?", faq1a: "The screen when something changes, the text read from it, which files you touched and which sites you visited. Everything stays on this PC, encrypted.",
@@ -3259,6 +3260,7 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     fbNote: "告诉我们哪些地方好用、哪些需要改进。", rate: "评分", topic: "关于",
     tBug: "功能异常", tIdea: "建议", tOther: "其他", fbText: "反馈内容", fbContact: "回复邮箱", fbEmailErr: "请填写有效的邮箱地址。", fbAccountNote: "客服也会看到你的账号邮箱。", subGone: "未找到有效订阅，套餐已按实际情况更新。", mailUs: "发邮件给我们", mailUsNote: "使用问题、账号或付费相关，发邮件给我们，我们会邮件回复。",
     send: "发送", thanks: "感谢反馈，我们会认真阅读每一条。", dontSend: "不发送",
+    diagTitle: "自动发送错误报告", diagAsk: "愿意帮我们改进 DeskMemory 吗？", diagBody: "遇到问题时，自动将软件版本、操作系统、出错功能、代码位置、错误类别和次数发送给 DeskMemory，帮助我们修复问题。不包含截图、屏幕文字、文件路径或账号信息。可随时在设置 → 隐私中关闭。", diagNo: "暂不允许", diagYes: "允许自动发送", diagErr: "未能保存选择，请重试。",
     crashTitle: "DeskMemory 遇到了问题", crashBody: "本机保存了 {0} 份错误报告，是否发送给我们以帮助修复？报告仅包含出错位置和错误类型，不含截图或屏幕文字。",
     crashSee: "查看将发送的内容",
     faq1q: "DeskMemory 会记录什么？", faq1a: "屏幕有变化时的画面、从中识别出的文字、你动过哪些文件、上过哪些网站。全部加密存在这台电脑上。",
@@ -3356,6 +3358,7 @@ proOnly: "Pro 功能", upT: "這是 Pro 功能", upSub: "錄製、搜尋、時�
     fbNote: "告訴我們哪些地方好用、哪些需要改進。", rate: "評分", topic: "關於",
     tBug: "功能異常", tIdea: "建議", tOther: "其他", fbText: "反饋內容", fbContact: "回覆信箱", fbEmailErr: "請填寫有效的電子郵件地址。", fbAccountNote: "客服也會看到你的帳號信箱。", subGone: "未找到有效訂閱，方案已依實際情況更新。", mailUs: "寄信給我們", mailUsNote: "使用問題、帳號或付費相關，寄信給我們，我們會以電子郵件回覆。",
     send: "傳送", thanks: "感謝反饋，我們會認真閱讀每一條。", dontSend: "不傳送",
+    diagTitle: "自動傳送錯誤報告", diagAsk: "願意幫我們改進 DeskMemory 嗎？", diagBody: "遇到問題時，自動將軟體版本、作業系統、出錯功能、程式碼位置、錯誤類別和次數傳送給 DeskMemory，協助我們修正問題。不包含截圖、畫面文字、檔案路徑或帳號資訊。可隨時在設定 → 隱私中關閉。", diagNo: "暫不允許", diagYes: "允許自動傳送", diagErr: "無法儲存選擇，請重試。",
     crashTitle: "DeskMemory 遇到了問題", crashBody: "本機儲存了 {0} 份錯誤報告，是否傳送給我們以幫助修復？報告僅包含出錯位置和錯誤類型，不含截圖或螢幕文字。",
     crashSee: "檢視將傳送的內容",
     faq1q: "DeskMemory 會記錄什麼？", faq1a: "螢幕有變化時的畫面、從中辨識出的文字、你動過哪些檔案、上過哪些網站。全部加密存在這台電腦上。",
@@ -3531,6 +3534,7 @@ const md = (s) => s.split("\n").map(line => {
 const TECHNICAL = /Error\b|Exception|Traceback|errno|WinError|line \d+|column \d+|char \d+|[{}<>]|HTTP|server said 5|internal error/i;
 function report(where, e) {
   const message = String((e && e.message) || e || "").slice(0, 600);
+  if (where === "script" && !errSkip(message)) api("/api/diagnostics/script", {}).catch(() => {});
   api("/api/problem", { where, message }).catch(() => {});
   if (me && me.admin) { const b = bridge(); if (b) b.show_problems().catch(() => {}); else window.open("/?t=" + encodeURIComponent(TOKEN) + "&view=problems", "dmproblems"); }
 }
@@ -10568,6 +10572,57 @@ function keepBoot(box) {
     }
   };
 }
+const diagDetails = () => `<div class="meta" style="line-height:1.65;margin-top:8px">${t("diagBody")}
+  <a href="${SITE}/privacy.html" target="_blank" rel="noopener">${t("privacyL")}</a></div>`;
+async function saveDiagnostics(enabled) {
+  const r = await api("/api/diagnostics", {enabled});
+  if (r.enabled !== enabled) throw new Error("diagnostics");
+  if ($("autoDiag")) $("autoDiag").checked = enabled;
+}
+async function askDiagnostics() {
+  if (params.get("view")) return;
+  const state = await api("/api/diagnostics");
+  if (state.enabled !== null) return;
+  if (guideBusy() || document.body.matches(".prewel,.welrun") || page === "set:priv") {
+    setTimeout(() => askDiagnostics().catch(() => {}), 5000);
+    return;
+  }
+  $("modalBody").innerHTML = `<h1 style="font-size:20px">${t("diagAsk")}</h1>${diagDetails()}
+    <div class="row" style="justify-content:flex-end;margin-top:16px;flex-wrap:wrap">
+    <button class="btn" id="diagNo">${t("diagNo")}</button>
+    <button class="btn dark" id="diagYes">${t("diagYes")}</button></div>
+    <div class="small err" role="alert" id="diagErr"></div>`;
+  $("modal").classList.add("on");
+  const no = $("diagNo"), yes = $("diagYes"), err = $("diagErr");
+  async function choose(enabled) {
+    no.disabled = yes.disabled = true;
+    try {
+      await saveDiagnostics(enabled);
+      if (yes.isConnected) $("modal").classList.remove("on");
+    } catch {
+      no.disabled = yes.disabled = false;
+      err.textContent = t("diagErr");
+    }
+  }
+  no.onclick = () => choose(false);
+  yes.onclick = () => choose(true);
+}
+function wireDiagnostics() {
+  const box = $("autoDiag"), err = $("autoDiagErr");
+  api("/api/diagnostics").then(r => {
+    if (!box.isConnected) return;
+    box.checked = r.enabled === true;
+    box.disabled = false;
+  }).catch(() => { err.textContent = t("diagErr"); });
+  box.onchange = async () => {
+    const enabled = box.checked;
+    box.disabled = true;
+    err.textContent = "";
+    try { await saveDiagnostics(enabled); }
+    catch { box.checked = !enabled; err.textContent = t("diagErr"); }
+    finally { box.disabled = false; }
+  };
+}
 async function checkCrashes() {
   const r = await api("/api/crashes").catch(() => ({ reports: [] }));
   if (!r.reports.length) return;
@@ -12298,6 +12353,9 @@ async function showPrivacy(note) {
   const SHOW = 3;                                 // only what you just added (a day); the rest is in Manage
   mainFor("set:priv").innerHTML = `<div class="head"><h1>${t("pvT")}</h1></div><div class="cols"><section class="col-main">
     <div class="meta" style="margin:-6px 0 14px">${t("pvNote")}</div>
+    <div class="card pvcard"><div class="pvhead"><h2 id="autoDiagTitle">${t("diagTitle")}</h2>
+      <label class="tg"><input id="autoDiag" type="checkbox" aria-labelledby="autoDiagTitle" disabled>${TG}</label></div>
+      ${diagDetails()}<div class="small err" role="alert" id="autoDiagErr"></div></div>
     ${PKINDS.map(([k, list, title, note2, ph]) => `<div class="card pvcard"><div class="pvhead"><h2>${t(title)}</h2>
         ${P[list].length ? `<button class="btn pvmanage" data-k="${k}">${t("pvManage", P[list].length)} ›</button>` : ""}</div>
       <div class="meta">${t(note2)}</div>
@@ -12313,6 +12371,7 @@ async function showPrivacy(note) {
         <div class="pvlist">${P.seen.map(s => `<button class="pvseen" data-a="${esc(s.app)}">+ ${esc(app(s.app))}</button>`).join("")}</div>` : ""}</div>`).join("")}
     <div class="small" style="color:var(--muted)">${t("pvBuiltIn")}</div>
     <div class="meta" id="setMsg" style="margin-top:10px">${esc(note || "")}</div></section></div>`;
+  wireDiagnostics();
   wirePrivAdd(showPrivacy);
   document.querySelectorAll(".pvseen").forEach(b => b.onclick = async () => { const n = await privAdd("app", b.dataset.a); if (n) showPrivacy(n); });
   document.querySelectorAll(".pvmanage").forEach(b => b.onclick = () => { showPrivList(b.dataset.k); toTop(); });
@@ -13594,6 +13653,7 @@ window.addEventListener("unhandledrejection", (e) => { if (e.reason && e.reason.
   document.body.classList.remove("boot");
   if ((me && (me.signed_in || me.has_token)) || settings.skip_login) mini.resume();
   checkCrashes();
+  setTimeout(() => askDiagnostics().catch(() => {}), 4500);
   petInit();                          // the little brain, bottom-left
   checkSafe();                        // the shield by the name if safe mode is on
   checkLuck();                        // sank the shot today? the gold stamp stays till midnight

@@ -25,6 +25,7 @@ from pathlib import Path
 from PIL import Image
 
 from . import snipdraw as sd
+from . import diagnostics
 from .snipdraw import DESK, INK, LINE, MUTED, PAPER
 
 TEXT = {
@@ -225,11 +226,13 @@ class Library:
                         from .ocr import MultiOcr
                         self.ocr = MultiOcr()
                     except Exception as e:                       # noqa: BLE001 (kept without its text)
+                        diagnostics.record(getattr(self.cfg, "data_dir", None), "ocr", e)
                         print(f"[snip] no OCR: {e}")
                         self.ocr = False
                 with self.store.lock:
                     uploads.add_image(self.store, Path(self.cfg.data_dir), img, title, ts, self.ocr or None, app=sd.SNIP_APP)
             except Exception as e:                               # noqa: BLE001 (it's on the clipboard anyway)
+                diagnostics.record(getattr(self.cfg, "data_dir", None), "capture", e)
                 print(f"[snip] couldn't keep it in the library: {e}")
                 self.store = None
             finally:
@@ -937,6 +940,8 @@ class Overlay:
         sd.save_prefs(self.cfg.data_dir, self.prefs)
         self.close()
         copied = to_clipboard(img)
+        if not copied:
+            diagnostics.record(getattr(self.cfg, "data_dir", None), "capture")
         saved = None
         if to_file:
             try:
@@ -945,6 +950,7 @@ class Overlay:
                 saved = folder / f"DeskMemory {datetime.now():%Y-%m-%d %H%M%S}.png"
                 img.save(saved, "PNG")
             except OSError as e:
+                diagnostics.record(getattr(self.cfg, "data_dir", None), "capture", e)
                 print(f"[snip] couldn't save the file: {e}")
                 saved = None
         if self.lib is not None:
@@ -1045,11 +1051,14 @@ class SnipService:
             try:
                 from .mac_snip import launch
                 result = launch()
+                if result == "failed":
+                    diagnostics.record(getattr(self.cfg, "data_dir", None), "capture")
                 if result == "clipboard":
                     from .mac_snip import fallback_notice
                     if fallback_notice(words(self.lang())["copied"]):
                         result = ""
             except Exception as exc:
+                diagnostics.record(getattr(self.cfg, "data_dir", None), "capture", exc)
                 print("[snip] launch failed:", type(exc).__name__)
             finally:
                 with self._guard:
@@ -1087,6 +1096,7 @@ class SnipService:
                 previous.destroy()
             Overlay(self.root, self.cfg, self.lang(), self.library, self._closed)
         except Exception as e:                   # noqa: BLE001 (never take the tray down)
+            diagnostics.record(getattr(self.cfg, "data_dir", None), "capture", e)
             print(f"[snip] {e}")
             self.busy = False
 

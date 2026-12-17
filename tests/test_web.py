@@ -539,3 +539,26 @@ def test_storage_location_resolves_temporary_directory(tmp_path, monkeypatch):
     assert web._data_location(tmp_path / "temp" / "tmp.example") == "temporary"
     assert web._data_location(tmp_path / "temp-other") == "custom"
     assert web._data_location(web.Path.home() / "Library/Application Support/DeskMemory") == "default"
+
+
+def test_diagnostics_local_permission(data, monkeypatch):
+    from deskmemory import diagnostics
+    sent = []
+    monkeypatch.setattr(diagnostics, "_post", lambda event: sent.append(event) or True)
+    ui = WebUI(Config()).start()
+    url = f"http://127.0.0.1:{ui.port}/api/diagnostics"
+    headers = {"X-Token": ui.token}
+    try:
+        with pytest.raises(urllib.error.HTTPError):
+            post(url, {"enabled": True})
+        assert json.loads(get(url, headers)[1]) == {"enabled": None}
+        assert post(url, {"enabled": True}, headers)[1]["enabled"]
+        post(url + "/script", {"message": "secret"}, headers)
+        diagnostics.flush(data[0])
+        assert sent[0]["module"] == "script" and "secret" not in str(sent)
+        assert not post(url, {"enabled": False}, headers)[1]["enabled"]
+        post(url + "/script", {}, headers)
+        diagnostics.flush(data[0])
+        assert len(sent) == 1
+    finally:
+        ui.stop()

@@ -1408,6 +1408,117 @@ def _report_notice(to: str, kind: str, rating: int | None, link: str | None, rec
         print(f"[reports] notification failed ({type(exc).__name__})", flush=True)
 
 
+# Automatic diagnostics have no user field, arbitrary text, request headers or raw traces.
+# Keep the schema in sync with deskmemory/diagnostics.py (the server ships separately).
+DIAG_MODULES = {"app", "recorder", "web", "script", "capture", "ocr", "database",
+                "backup", "settings", "login", "billing", "ai"}
+DIAG_CODES = {"failure", "fatal", "timeout", "denied", "busy", "storage", "network",
+              "invalid", "missing", "type", "index", "runtime", "service"}
+DIAG_SOURCES = {"__main__", "web", "tray", "recorder", "store", "crypto", "privacy", "files",
+           "backup", "drive", "cloud", "snip", "mac_snip", "mac_overlay", "uploads",
+           "login", "ocr", "ask", "diary", "capture", "mac_native", "clipboard"}
+DIAG_MAIL_LIMIT = 50
+_diag_lock = threading.Lock()
+_diag_budget = {}
+
+
+def _diag_allowed():
+    # Limit work per instance without recording network or device identifiers.
+    minute = int(time.monotonic() // 60)
+    with _diag_lock:
+        if minute not in _diag_budget:
+            _diag_budget.clear()
+            _diag_budget[minute] = 0
+        _diag_budget[minute] += 1
+        return _diag_budget[minute] <= 300
+
+
+def _diag_increment(previous, event, date):
+    old = previous.get("n", 0) if previous.get("date") == date else 0
+    total = old + event["count"]
+    notify = not old or any(old < threshold <= total for threshold in (10, 100, 1000))
+    return {"date": date, "n": total}, notify
+
+
+def _diag_save(backend, event, date):
+    # One rolling UTC-day counter per signature, plus one shared notification budget.
+    key = "-".join(event[k] for k in ("module", "code", "os", "version", "site"))
+    if isinstance(backend, Usage):
+        with backend.lock, backend.db as db:
+            db.execute("CREATE TABLE IF NOT EXISTS diagnostics (id TEXT PRIMARY KEY, day TEXT, n INTEGER)")
+            db.execute("DELETE FROM diagnostics WHERE day <> ?", (date,))
+            row = db.execute("SELECT n FROM diagnostics WHERE id=?", (key,)).fetchone()
+            value, notify = _diag_increment({"date": date, "n": row[0] if row else 0}, event, date)
+            db.execute("INSERT OR REPLACE INTO diagnostics VALUES (?,?,?)", (key, date, value["n"]))
+            if notify:
+                row = db.execute("SELECT n FROM diagnostics WHERE id='budget'").fetchone()
+                sent = row[0] if row else 0
+                notify = sent < DIAG_MAIL_LIMIT
+                if notify:
+                    db.execute("INSERT OR REPLACE INTO diagnostics VALUES ('budget',?,?)", (date, sent + 1))
+            return value["n"], notify
+
+    from google.cloud import firestore
+    counters = backend.db.collection("diagnostics")
+    ref, budget = counters.document(key), counters.document("budget")
+
+    @firestore.transactional
+    def add(tx):
+        value, notify = _diag_increment(ref.get(transaction=tx).to_dict() or {}, event, date)
+        if notify:
+            quota = budget.get(transaction=tx).to_dict() or {}
+            sent = quota.get("n", 0) if quota.get("date") == date else 0
+            notify = sent < DIAG_MAIL_LIMIT
+            if notify:
+                tx.set(budget, {"date": date, "n": sent + 1})
+        tx.set(ref, value)
+        return value["n"], notify
+
+    return add(backend.db.transaction())
+
+
+def _diag_mail(to, event, date, total):
+    title = "崩溃" if event["code"] == "fatal" else "自动诊断"
+    subject = f"[DeskMemory] {title} · {event['module']} · {event['code']}"
+    text = (f"模块  {event['module']}\n错误类型  {event['code']}\n"
+            f"代码位置  {event['site'] or '未知'}\n系统  {event['os']}\n版本  {event['version']}\n"
+            f"{date} UTC 累计收到 {total} 次。次数为客户端报告的估计值，并非用户数。")
+    try:
+        get_auth().send.email(to, subject, text, private=True)
+    except Exception as exc:
+        print(f"[diagnostics] notification failed ({type(exc).__name__})", flush=True)
+
+
+@app.post("/v1/diagnostics")
+async def diagnostics(request: Request, background: BackgroundTasks):
+    if not _diag_allowed():
+        raise HTTPException(429, "busy")
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > 256:
+            raise HTTPException(413, "too large")
+        raw.extend(chunk)
+    try:
+        event = json.loads(raw)
+    except ValueError:
+        raise HTTPException(400, "invalid diagnostics") from None
+    if not (isinstance(event, dict) and set(event) == {"module", "code", "version", "os", "site", "count"}
+            and all(isinstance(event[k], str) for k in ("module", "code", "version", "os", "site"))
+            and event["module"] in DIAG_MODULES and event["code"] in DIAG_CODES
+            and (event["site"] == "" or (event["site"].split(".")[0] in DIAG_SOURCES
+                 and re.fullmatch(r"[a-z_]+\.py:[1-9][0-9]{0,4}", event["site"])))
+            and event["os"] in {"Windows", "macOS", "other"}
+            and re.fullmatch(r"[0-9]{1,3}(\.[0-9]{1,3}){2}", event["version"])
+            and type(event["count"]) is int and 1 <= event["count"] <= 1000):
+        raise HTTPException(400, "invalid diagnostics")
+    date = datetime.now(timezone.utc).date().isoformat()
+    total, notify = _diag_save(get_usage(), event, date)
+    to = env("RELAY_REPORT_TO").strip()
+    if notify and env("RELAY_MAIL_KEY").strip() and re.fullmatch(r"[^\s@,;<>]+@[^\s@,;<>]+", to):
+        background.add_task(_diag_mail, to, event, date, total)
+    return {"ok": True}
+
+
 @app.post("/v1/report")
 async def report(request: Request, background: BackgroundTasks, authorization: str | None = Header(None)):
     """Feedback from the help page, or a crash report the user chose to send.

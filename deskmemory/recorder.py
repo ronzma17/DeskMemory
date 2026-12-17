@@ -19,7 +19,7 @@ from .ocr import LangPlan, MultiOcr
 from .privacy import (apply_mask, is_blank, load_settings, privacy_mask, settings_path,
                       skip_reason)
 from .redact import redact, sensitive_boxes
-from . import advice, backup, busy, cloud, jobs, retention, selfscreen
+from . import advice, backup, busy, cloud, diagnostics, jobs, retention, selfscreen
 from .pace import Pace, announce, system_sensors, TELL_AFTER
 from .crypto import write_encrypted
 from .instance import SingleInstance
@@ -244,6 +244,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                     print(f"[backup] {r['path'].name}: {r['bytes'] / 1e6:,.0f} MB,"
                           f" {r['removed']} older removed")
                 except Exception as e:
+                    diagnostics.record(cfg.data_dir, "backup", e)
                     print(f"[backup] failed, will retry in an hour: {e}")
         finally:
             st2.close()
@@ -340,6 +341,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                     img, ox, oy = grab_screen(cfg.monitor)
                     windows = visible_windows()
                 except Exception as e:  # e.g. UAC prompt
+                    diagnostics.record(cfg.data_dir, "capture", e)
                     print(f"[skip] capture failed: {e}")
                     img = None
                 if img is not None:
@@ -359,10 +361,13 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                         if not is_new:
                             st["skipped_same"] += 1
                         else:
+                            phase = "capture"
                             try:
                                 ts = time.time()
                                 t0 = time.perf_counter()
+                                phase = "ocr"
                                 text, lines = ocr.recognize_full(img, langs.pick(title))
+                                phase = "database"
                                 ocr_ms = (time.perf_counter() - t0) * 1000
                                 langs.learn(getattr(ocr, "last_by_lang", {}) or {})
                                 if selfscreen.own_terminal(app, text):
@@ -393,6 +398,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                           f"{title[:50]} | {len(text)} chars, OCR {ocr_ms:.0f} ms")
                                 pacer.took(time.monotonic() - started)
                             except Exception as e:   # the database busy for a moment, the disk full: skip this one, keep going
+                                diagnostics.record(cfg.data_dir, phase, e)
                                 print(f"[skip] couldn't save this screenshot: {e}")
 
             st["peak_rss"] = max(st["peak_rss"], me.memory_info().rss)
@@ -463,6 +469,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                             print(f"[cloud] {r['name'] or 'new screenshots only'}: {r['bytes'] / 1e6:,.0f} MB to Google Drive")
                         except Exception as e:
                             from . import drive
+                            if not isinstance(e, cloud.Stopped):
+                                diagnostics.record(cfg.data_dir, "backup", e)
                             if drive.is_full(e):             # 12-09: say so in the app, retry tomorrow
                                 try:
                                     st2 = Store(cfg.db_path)

@@ -50,6 +50,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from . import diagnostics
 from . import notes as notes_mod
 from .config import Config
 from .crypto import decrypt_bytes
@@ -554,6 +555,7 @@ class Api:
             from . import jobs
             if isinstance(e, jobs.Busy):
                 return {"error": "busy", "busy_with": e.what}
+            diagnostics.record(self.data_dir, "backup", e)
             return {"error": f"{type(e).__name__}: {e}"}
         return {"error": "no_backup_place"}
 
@@ -820,7 +822,12 @@ class Api:
     # ---- help: feedback and crash reports (12-03) --------------------------------------------
     def _relay_post(self, path: str, body: dict) -> dict:
         from . import crash
-        return crash.relay_post(self.data_dir, path, body)
+        result = crash.relay_post(self.data_dir, path, body)
+        if (path.startswith(("/v1/auth/", "/v1/billing/")) and result.get("error")
+                and (not result.get("status") or result["status"] >= 500)):
+            module = "login" if path.startswith("/v1/auth/") else "billing"
+            diagnostics.record(self.data_dir, module, code="service" if result.get("status") else "network")
+        return result
 
     def feedback(self, body: dict) -> dict:
         import platform
@@ -958,6 +965,14 @@ class Api:
                 "wait_for": self._waiting_for() if self._cloud.get("phase") == "wait" else None}
 
     def _cloud_why(self, e: Exception) -> str:
+        reason = Api._classify_cloud_error(e)
+        if self is not None and reason in {"publish_unavailable", "identity_unavailable", "offline", "failed"}:
+            codes = {"publish_unavailable": "service", "identity_unavailable": "service", "offline": "network"}
+            diagnostics.record(self.data_dir, "backup", e, code=codes.get(reason))
+        return reason
+
+    @staticmethod
+    def _classify_cloud_error(e: Exception) -> str:
         from . import cloud, drive
         if isinstance(e, cloud.PublishUnavailable):
             return "publish_unavailable"
@@ -1722,7 +1737,8 @@ class Api:
         try:
             with urllib.request.urlopen(url, timeout=10) as r:
                 return json.loads(r.read()).get("billing") or {}
-        except (OSError, ValueError):
+        except (OSError, ValueError) as exc:
+            diagnostics.record(self.data_dir, "billing", exc)
             return {}
 
     def login(self) -> dict:
@@ -1761,6 +1777,7 @@ class Api:
                                         "error": out.getvalue().strip().splitlines()[-1:][0]
                                         if out.getvalue().strip() else "sign-in failed"}
             except Exception as e:                  # never kill the server
+                diagnostics.record(self.data_dir, "login", e)
                 self.login_state = {"running": False, "error": str(e)}
             self._me = None
         threading.Thread(target=run, name="login", daemon=True).start()
@@ -2603,6 +2620,7 @@ class Api:
                 ocr = self._ocr = MultiOcr()
             lines = ocr.best_words(pic)
         except Exception as e:                              # noqa: BLE001 (no OCR here: the page says so)
+            diagnostics.record(self.data_dir, "ocr", e)
             print(f"[words] {e}")
             return {"error": "no_ocr", "lines": []}
         out = {"w": pic.width, "h": pic.height,
@@ -2753,6 +2771,8 @@ class Api:
         try:
             a = asker.ask(full, history=history)
         except Exception as e:                       # ProviderError, or anything: never leave it "answering"
+            if not getattr(e, "quota", None):
+                diagnostics.record(self.data_dir, "ai", e)
             failure = {"error": str(e)}
             if getattr(e, "quota", None) == "points":
                 failure["quota"] = "points"
@@ -3871,6 +3891,11 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.set_settings(body))
                 if url.path == "/api/feedback":
                     return self._json(api.feedback(body))
+                if url.path == "/api/diagnostics":
+                    return self._json({"enabled": diagnostics.configure(api.data_dir, body.get("enabled"))})
+                if url.path == "/api/diagnostics/script":
+                    diagnostics.record(api.data_dir, "script")
+                    return self._json({"ok": True})
                 if url.path == "/api/crashes/send":
                     return self._json(api.send_crashes(body))
                 if url.path == "/api/rating":
@@ -3933,6 +3958,7 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.logout())
                 return self._send(404, b"not found", "text/plain")
             except SettingsBusy:
+                diagnostics.record(api.data_dir, "settings", code="busy")
                 return self._json({"error": "settings_busy"}, 409)
             except PermissionError as e:               # a deletion without the PIN / Windows check
                 if e.errno is not None:
@@ -3945,7 +3971,11 @@ def make_handler(api: Api, token: str, port: int):
                 return
             except Exception as e:                      # a bug: report it, keep serving
                 from . import crash
-                crash.record(api.data_dir, e, "web")
+                module = "settings" if url.path in ("/api/settings", "/api/storage/settings") else "web"
+                if type(e).__module__.startswith(("sqlite3", "sqlcipher3")):
+                    module = "database"
+                if not url.path.startswith("/api/diagnostics"):
+                    crash.record(api.data_dir, e, module)
                 return self._json({"error": f"internal error ({type(e).__name__}); a crash"
                                             " report was saved"}, 500)
 
@@ -4050,6 +4080,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.restore_list())
                 if url.path == "/api/restore/state":
                     return self._json(api.restore_state())
+                if url.path == "/api/diagnostics":
+                    return self._json({"enabled": diagnostics.choice(api.data_dir)})
                 if url.path == "/api/crashes":
                     return self._json(api.crashes())
                 if url.path == "/api/billing":
@@ -4081,6 +4113,7 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.stats())
                 return self._send(404, b"not found", "text/plain")
             except SettingsBusy:
+                diagnostics.record(api.data_dir, "settings", code="busy")
                 return self._json({"error": "settings_busy"}, 409)
             except PermissionError as e:               # a deletion without the PIN / Windows check
                 if e.errno is not None:
@@ -4093,7 +4126,11 @@ def make_handler(api: Api, token: str, port: int):
                 return
             except Exception as e:                      # a bug: report it, keep serving
                 from . import crash
-                crash.record(api.data_dir, e, "web")
+                module = "settings" if url.path in ("/api/settings", "/api/storage/settings") else "web"
+                if type(e).__module__.startswith(("sqlite3", "sqlcipher3")):
+                    module = "database"
+                if not url.path.startswith("/api/diagnostics"):
+                    crash.record(api.data_dir, e, module)
                 return self._json({"error": f"internal error ({type(e).__name__}); a crash"
                                             " report was saved"}, 500)
 
@@ -4164,6 +4201,8 @@ class WebUI:
                 print("[clipboard] unavailable:", type(exc).__name__)
         self.thread.start()
         self.sessions_stop = threading.Event()
+        if not self.api.recorder:
+            diagnostics.start(self.api.data_dir, self.sessions_stop)
         if self.api.recorder:
             threading.Thread(target=self._sessions, name="account-watch", daemon=True).start()
             if getattr(sys, "frozen", False):
