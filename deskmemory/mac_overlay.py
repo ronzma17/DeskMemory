@@ -123,6 +123,12 @@ class DMSnipView(ak.NSView):
     def acceptsFirstResponder(self):
         return True
 
+    def resetCursorRects(self):
+        # AppKit reinstalls its cursor after the overlay becomes key or the pointer re-enters.
+        editor = getattr(self, "editor", None)
+        if editor and editor.mode in ("pick", "drag"):
+            self.addCursorRect_cursor_(self.bounds(), ak.NSCursor.crosshairCursor())
+
     def drawRect_(self, rect):
         ed = self.editor
         blit(ed.photo, self.bounds())
@@ -139,7 +145,10 @@ class DMSnipView(ak.NSView):
         point = SimpleNamespace(x=round(p.x), y=round(p.y))
         if action == "press" and self.editor.mode == "pick":
             self.editor.on_move(point)
+        was_selecting = self.editor.mode in ("pick", "drag")
         getattr(self.editor, "on_" + action)(point)
+        if was_selecting != (self.editor.mode in ("pick", "drag")) and self.window():
+            self.window().invalidateCursorRectsForView_(self)
         self.setNeedsDisplay_(True)
 
     def mouseDown_(self, e):
@@ -208,6 +217,7 @@ class Editor(snip.Overlay):
         self.win.makeKeyAndOrderFront_(None)
         self.win.makeFirstResponder_(self.view)
         self.app.activateIgnoringOtherApps_(True)
+        self.c.configure(cursor="crosshair")
         self.app.run()
 
     def show_region(self, r):

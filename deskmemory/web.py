@@ -113,6 +113,16 @@ def mask_email(e: str) -> str:
     return (name[0] + "***" + (name[-1] if len(name) > 2 else "") if name else "") + "@" + dom
 
 
+def _data_location(folder) -> str:
+    import tempfile
+    path = Path(folder).resolve()
+    if path.is_relative_to(Path(tempfile.gettempdir()).resolve()):
+        return "temporary"
+    if sys.platform == "darwin" and path != (Path.home() / "Library/Application Support/DeskMemory").resolve():
+        return "custom"
+    return "default"
+
+
 def page_html(data_dir) -> bytes:
     """The page, told the chosen theme BEFORE it draws anything (<html data-theme=...>):
     asking for it afterwards would show the wrong colours for a moment."""
@@ -485,6 +495,7 @@ class Api:
         return {"recorder": rec, "safe_mode": s.safe_mode, "record_private": s.record_private, "autostart": auto, "mac": mac, "can_autostart": sys.platform in ("win32", "darwin") and auto is not None,
                 "recovery": (Path(self.data_dir) / "key.recovery").exists(),
                 "backup_folder": s.backup_folder, "cloud": s.cloud_mode == "convenient",
+                "data_location": _data_location(self.data_dir),
                 "data_dir": str(self.data_dir), "pause_key": dict(hotkey.STATE) if self.recorder else None,
                 "quick_key": dict(hotkey.QUICK_STATE) if self.recorder else None,
                 "snip_key": dict(hotkey.SNIP_STATE) if (self.recorder or self.snip_service) and sys.platform in ("win32","darwin") else None}
@@ -947,6 +958,8 @@ class Api:
 
     def _cloud_why(self, e: Exception) -> str:
         from . import cloud, drive
+        if isinstance(e, cloud.PublishUnavailable):
+            return "publish_unavailable"
         if isinstance(e, cloud.AccountMismatch):
             return "account_mismatch"
         if isinstance(e, cloud.IdentityUnavailable):

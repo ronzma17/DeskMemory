@@ -291,3 +291,22 @@ def test_backup_owner_with_older_relay(monkeypatch, tmp_path, claim, profile, er
         cloud._Writer(store, tmp_path, settings, "drive")
         assert checked == [True]
     assert len(calls) == 1 + lookups
+
+
+def test_missing_publish_endpoint_blocks_upload(monkeypatch):
+    import urllib.error
+    from deskmemory.web import Api
+
+    def missing(req, timeout):
+        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, io.BytesIO(b'{"detail":"Not Found"}'))
+
+    monkeypatch.setattr(cloud.urllib.request, "urlopen", missing)
+    writer = object.__new__(cloud._Writer)
+    writer.ticket, writer.url, writer.auth, writer.device = None, "https://relay.invalid", "session", "dev"
+    with pytest.raises(cloud.PublishUnavailable) as exc:
+        writer.begin()
+    assert not writer.ticket
+    assert Api._cloud_why(None, exc.value) == "publish_unavailable"
+    with pytest.raises(cloud.CloudError) as other:
+        cloud.get_key(writer.url, writer.auth)
+    assert not isinstance(other.value, cloud.PublishUnavailable)

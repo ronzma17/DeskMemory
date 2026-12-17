@@ -632,6 +632,7 @@ class Overlay:
     def on_move(self, e) -> None:
         x, y = e.x, e.y
         if self.mode == "pick":
+            self.c.configure(cursor="crosshair")
             r, title = sd.window_at(self.windows, self.screens, self.bounds, x, y)
             if r != self.hover:
                 self.hover, self.hover_title = r, title
@@ -649,7 +650,7 @@ class Overlay:
                     if sd.inside(self.sel, x, y):
                         cur = "xterm" if self.prefs["tool"] == "text" else "crosshair" if self.prefs["tool"] else "fleur"
                     else:
-                        cur = "arrow"
+                        cur = "arrow" if self.ops else "crosshair"
             self.c.configure(cursor=cur)
 
     def on_press(self, e) -> None:
@@ -699,6 +700,7 @@ class Overlay:
             if abs(x - self.press[0]) + abs(y - self.press[1]) >= round(5 * self.s):
                 self.drag = ("new",)
                 self.mode, self.sel = "drag", None
+                self.c.configure(cursor="crosshair")
                 self.hint(x, y)
                 self.c.delete("ui")
             else:

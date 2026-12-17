@@ -528,3 +528,13 @@ def test_shortcut_busy_is_not_a_pin_challenge(data, monkeypatch):
         assert json.loads(exc.value.read()) == {"error": "settings_busy"}
     finally:
         ui.stop()
+
+
+def test_storage_location_resolves_temporary_directory(tmp_path, monkeypatch):
+    import tempfile
+    from deskmemory import web
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path / "temp"))
+    monkeypatch.setattr(web.sys, "platform", "darwin")
+    assert web._data_location(tmp_path / "temp" / "tmp.example") == "temporary"
+    assert web._data_location(tmp_path / "temp-other") == "custom"
+    assert web._data_location(web.Path.home() / "Library/Application Support/DeskMemory") == "default"

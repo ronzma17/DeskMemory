@@ -94,6 +94,10 @@ class CloudError(RuntimeError):
     pass
 
 
+class PublishUnavailable(CloudError):
+    """The relay cannot fence a Drive upload. Never fall back to an unlocked write."""
+
+
 # ---- secrets on this PC (DPAPI, like every other one) -------------------------------------------
 def save_google(data_dir: Path, refresh_token: str) -> None:
     path = Path(data_dir) / REFRESH_FILE
@@ -174,6 +178,8 @@ def relay_call(url: str, token: str, method: str, body: dict | None = None, path
         with urllib.request.urlopen(req, timeout=30) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
+        if e.code == 404 and path == "/v1/device/publish":
+            raise PublishUnavailable("server 404: POST /v1/device/publish") from None
         detail = e.read().decode(errors="replace")[:200]
         raise CloudError(f"server {e.code}: {detail}") from None
     except (urllib.error.URLError, TimeoutError, OSError) as e:

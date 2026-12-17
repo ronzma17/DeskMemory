@@ -238,3 +238,22 @@ def test_screenshot_badge_for_desktop_and_retina():
         assert badge.size == (52*scale, 32*scale)
         assert badge.getpixel((0, 0))[3] == 0
         assert (120, 237, 189, 255) in {color for _, color in badge.getcolors()}
+
+
+def test_crosshair_while_picking_and_reselecting():
+    from deskmemory import snip
+    o = snip.Overlay.__new__(snip.Overlay)
+    cursors = []
+    o.c = NS(configure=lambda cursor: cursors.append(cursor), delete=lambda _: None)
+    o.bounds = o.hover = (0, 0, 200, 200)
+    o.screens, o.windows = [o.bounds], []
+    o.hint = o.frame = o.show_region = lambda *args: None
+    o.mode, o.W, o.H, o.s = "pick", 200, 200, 1
+    point = NS(x=90, y=90)
+    o.on_move(point)
+    assert cursors == ["crosshair"]
+    o.mode, o.sel, o.ops, o.hits = "edit", (0, 0, 40, 40), [], []
+    o.on_move(point)
+    o.drag, o.press = ("restart",), (70, 70)
+    o.on_drag(point)
+    assert o.mode == "drag" and cursors == ["crosshair"] * 3
