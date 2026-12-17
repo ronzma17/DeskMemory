@@ -104,7 +104,9 @@ def test_beta_real_loopback_ui(tmp_path, monkeypatch):
         cli.google_login(None, beta.BETA, drive=True)
         login.assert_called_once_with(None, beta.BETA, drive=False, progress=None)
         assert b"DeskMemory BETA / TEST ONLY" in web.page_html(folder)
+        assert b"<html data-beta-window " in web.page_html(folder)
         assert ui.thread.is_alive()
+    assert b"<html data-beta-window " not in web.page_html(folder)
     assert config.DEFAULT_RELAY == diagnostics.DEFAULT_RELAY == original
     assert tray.set_autostart is original_start and not ui.thread.is_alive()
     with pytest.raises(RuntimeError, match="empty"):

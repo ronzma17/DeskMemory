@@ -103,6 +103,31 @@ def test_today_api(tmp_path, monkeypatch):
     assert api.today("2026-11-01")["facts"]["activities"] == []
 
 
+def test_today_reports_recording_without_changing_consent(tmp_path):
+    from unittest.mock import Mock
+    from deskmemory.web import Api
+    store = day(tmp_path)
+    try:
+        api = Api(store, tmp_path)
+        def recording():
+            return api.today("2026-11-25")["recording"]
+
+        assert recording() == "unavailable"
+        api.recorder = Mock()
+        api.recorder.state.return_value = {"paused": True, "generation": 1}
+        assert recording() == "off"
+        assert not api.capture_allowed()
+        api.set_capture({"enabled": True})
+        assert recording() == "paused"
+        api.recorder.state.return_value = {"paused": False}
+        assert recording() == "enabled"
+        api.set_capture({"enabled": False})
+        assert recording() == "off"
+        api.recorder.pause.assert_not_called()
+    finally:
+        store.close()
+
+
 def test_day_api_has_the_simple_timeline(tmp_path):
     """12-11: the timeline opens simple: the day in blocks, each with what was done in it."""
     from deskmemory.web import Api

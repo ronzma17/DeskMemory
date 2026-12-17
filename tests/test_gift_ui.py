@@ -192,3 +192,29 @@ await giftTick();
 assert.equal($("gfTitle").textContent, "gfReadyT");
 assert.doesNotMatch($("gfWhy").textContent, /gfVisible/);
 """)
+
+
+def test_first_day_only_counts_recorded_activity_and_keeps_the_gift_clock(gift_js):
+    html = (Path(__file__).parents[1] / "deskmemory/web/index.html").read_text(encoding="utf8")
+    guide = html[html.index("const NEW_USER_S ="):html.index("// Shared compact search")]
+    run_gift(gift_js + guide + "\nconst faceBrain = () => '', noticeIcon = () => '';\n", """
+const empty = {screens:0,active_s:0}, recent = {screens:3,active_s:180};
+const beta = newcomerCard(empty, "unavailable", true);
+assert.match(beta, /ncBetaBody/);
+assert.match(beta, /data-section="sub"/);
+assert.doesNotMatch(beta, /meter|ncProg|ncSearch|ncWaiting/);
+assert.match(giftCard(false), /gfBar/);
+assert.doesNotMatch(giftCard(false), /ncSearch/);
+assert.match(giftCard(true), /nb-eye/);
+for (const [state, title] of [["unavailable","ncViewer"],["paused","ncPaused"],["off","ncOff"]]) {
+  const card = newcomerCard(empty, state, false);
+  assert.ok(card.includes(title));
+  assert.doesNotMatch(card, /meter|ncSearch|ncBeta/);
+  assert.match(newcomerCard(recent, state, false), /ncSearch/);
+  assert.doesNotMatch(newcomerCard(recent, state, false), /meter/);
+}
+assert.match(newcomerCard(empty, "enabled", false), /ncWaiting/);
+assert.doesNotMatch(newcomerCard(empty, "enabled", false), /meter|ncSearch/);
+assert.match(newcomerCard(recent, "enabled", false), /width:30%/);
+assert.match(newcomerCard({...recent,active_s:599}, "enabled", false), /width:99%/);
+""")

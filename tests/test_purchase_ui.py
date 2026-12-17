@@ -13,15 +13,18 @@ def receipts():
     html = (Path(__file__).parents[1] / "deskmemory/web/index.html").read_text(encoding="utf8")
     start = html.index("async function openCheckout(")
     return (html[html.index("const paidPlan ="):html.index("const PRO = `<i class=")]
+            + html[html.index("const payRef ="):html.index("function promoText(")]
+            + html[html.index("const hasAccountPromo ="):html.index("\n", html.index("const hasAccountPromo ="))]
             + html[start:html.index('window.addEventListener("focus"', start)] + r"""
 const assert = require("node:assert/strict");
 const free={user:"tester",signed_in:true,why:"free",plan:"free",credits:0};
 const pro={...free,plan:"pro",why:"paid"}, max={...pro,plan:"max"};
-const billing={checkout:"test",credits:[{url:"test"}]}, billingOwner=()=>me.user;
+const billing={checkout:"test",credits:[{url:"test"}]}, billingOwner=()=>me.user, billingPending=()=>false;
 let me=free, account, locked=false, reduce=false, receipt, observer, creates=0;
 let billingSeq=0, billingIssue=null, billingAction=null, annualPlans=false;
 const page="today", still=()=>reduce, esc=String, t=(...args)=>args.join(" "), localPrice=s=>s, faceBrain=()=>"";
-const payUrl=url=>url, openExternal=()=>{}, toast=()=>{}, $=id=>id==="billingFlash"?null:({classList:{remove(){}}});
+let opened;
+const openExternal=url=>{opened=url;}, toast=()=>{}, $=id=>id==="billingFlash"?null:({classList:{remove(){}}});
 const api=async path=>{assert.equal(path,"/api/me?fresh=1"); return account;};
 const changedBilling=(a,b)=>a.plan!==b.plan, updateSubscriber=m=>{me=m;syncPurchase?.();};
 const setInterval=()=>1, clearInterval=()=>{}, setTimeout=()=>assert.fail("Receipt must not auto-dismiss");
@@ -90,6 +93,20 @@ assert.match(receipt.innerHTML,/payPoints/);
 assert.ok(receipt.innerHTML.includes("+"+(3000).toLocaleString()));
 updateSubscriber({...free,user:"second"});
 assert.ok(!receipt && !observer);
+""")
+
+
+def test_subscription_promo_does_not_follow_the_buyer_to_credit_packs(receipts):
+    run(receipts, """
+me=account={...free,user:"tester+alias@example.invalid"};
+promo={code:"TEST20",owner:me.user};
+await openCheckout("pro");
+assert.match(opened,/prefilled_promo_code=TEST20/);
+me=account={...pro,user:me.user};
+opened=null;
+await openCheckout("pack:0");
+assert.match(opened,/prefilled_email=tester%2Balias%40example.invalid/);
+assert.ok(!opened.includes("prefilled_promo_code"));
 """)
 
 

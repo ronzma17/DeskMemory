@@ -53,6 +53,7 @@ def marked_page(body):
              b'pointer-events:none;background:#4b247e;color:white;border-radius:5px;'
              b'padding:4px 10px;font:600 12px system-ui">DeskMemory BETA / TEST ONLY</div>')
     page = body.replace(b"<title>DeskMemory</title>", b"<title>[BETA] DeskMemory</title>", 1)
+    page = page.replace(b"<html ", b"<html data-beta-window ", 1)
     return page.replace(b"</body>", label + b"</body>", 1)
 
 

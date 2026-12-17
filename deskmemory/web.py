@@ -3621,7 +3621,14 @@ class Api:
             lp = [o for o in diary.loops(self.store, d) if not o["pending"]]
         if not self._settings().auto_todos:            # "Find to-dos for me" is off
             lp = [o for o in lp if not (o["by"] == "ai" and o["status"] == "open")]
-        return {"facts": f, "summary": s, "stale": stale, "days": days, "can_write": can_write,
+        # Today's first-run guide needs live tray state, including pauses made outside the UI.
+        if self.recorder is None:
+            recording = "unavailable"
+        elif not self.capture_allowed():
+            recording = "off"
+        else:
+            recording = "paused" if self.recorder.state().get("paused") else "enabled"
+        return {"facts": f, "recording": recording, "summary": s, "stale": stale, "days": days, "can_write": can_write,
                 "signin": not can_write and self._signin_needed(), "loops": lp}
 
     def loops(self) -> dict:
