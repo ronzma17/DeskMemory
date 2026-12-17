@@ -40,7 +40,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 GEMINI = "https://generativelanguage.googleapis.com/v1beta"
@@ -693,7 +693,7 @@ class Usage:
             self.db.execute("INSERT INTO usage VALUES (?, ?, 1) ON CONFLICT(user, day)"
                             " DO UPDATE SET n=n+1", (user, period))
 
-    def add_report(self, kind: str, user: str, data: dict) -> None:
+    def add_report(self, kind: str, user: str, data: dict) -> str | None:
         with self.lock:
             self.db.execute("INSERT INTO reports VALUES (?, ?, ?, ?)",
                             (time.time(), kind, user, json.dumps(data, ensure_ascii=False)))
@@ -987,8 +987,10 @@ class FirestoreUsage:
             return n
         return bump(self.db.transaction())
 
-    def add_report(self, kind: str, user: str, data: dict) -> None:
-        self.db.collection("reports").add({"ts": time.time(), "kind": kind, "user": user, **data})
+    def add_report(self, kind: str, user: str, data: dict) -> str | None:
+        _, ref = self.db.collection("reports").add({"ts": time.time(), "kind": kind, "user": user, **data})
+        return (f"https://console.cloud.google.com/firestore/databases?project={self.db.project}"
+                f"\n(default) → reports → {ref.id}")
 
     def count_period(self, period: str) -> int:
         return self.col.where("day", "==", period).count().get()[0][0].value
@@ -1362,8 +1364,26 @@ REPORT_MAX = 20_000          # bytes
 REPORTS_DAILY = 20           # per user (or per anonymous sender) per day
 
 
+def _report_notice(to: str, kind: str, rating: int | None, link: str | None, received: str):
+    # No sender identity, links from users, free text or diagnostics go through email.
+    category = "错误报告" if kind == "crash" else "用户反馈"
+    if rating is not None:
+        category = f"{rating} 星评价"
+    subject = f"[DeskMemory] 新增{category}"
+    text = f"DeskMemory 收到一条{category}。\n收到时间 {received} UTC\n"
+    if link:
+        text += f"\n登录管理员账号查看原文\n{link}\n"
+    else:
+        text += "\n请在服务器的 reports 表中查看原文。\n"
+    try:
+        get_auth().send.email(to, subject, text, private=True)
+    except Exception as exc:
+        # The report is already durable. Never induce resubmission on mail failure.
+        print(f"[reports] notification failed ({type(exc).__name__})", flush=True)
+
+
 @app.post("/v1/report")
-async def report(request: Request, authorization: str | None = Header(None)):
+async def report(request: Request, background: BackgroundTasks, authorization: str | None = Header(None)):
     """Feedback from the help page, or a crash report the user chose to send.
     Signed-in users are known; others may send too (smaller abuse surface: size and
     a daily cap). Only the fields below are stored, nothing else in the body."""
@@ -1385,14 +1405,21 @@ async def report(request: Request, authorization: str | None = Header(None)):
     keep = {"version": str(body.get("version", ""))[:20], "os": str(body.get("os", ""))[:60]}
     if kind == "feedback":
         rating = body.get("rating")
-        keep.update(rating=rating if rating in (1, 2, 3, 4, 5) else None,
+        keep.update(rating=rating if type(rating) is int and 1 <= rating <= 5 else None,
                     text=str(body.get("text", ""))[:4000], topic=str(body.get("topic", ""))[:40],
                     contact=str(body.get("contact", ""))[:120])
     else:
         keep.update(where=str(body.get("where", ""))[:40], type=str(body.get("type", ""))[:80],
                     message=str(body.get("message", ""))[:400], python=str(body.get("python", ""))[:20],
                     frames=[str(f)[:160] for f in (body.get("frames") or [])[:15]])
-    get_usage().add_report(kind, user, keep)
+    received = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    link = get_usage().add_report(kind, user, keep)
+    to = env("RELAY_REPORT_TO").strip()
+    if to:
+        if not env("RELAY_MAIL_KEY").strip() or not re.fullmatch(r"[^\s@,;<>]+@[^\s@,;<>]+", to):
+            print("[reports] check RELAY_REPORT_TO and RELAY_MAIL_KEY", flush=True)
+        else:
+            background.add_task(_report_notice, to, kind, keep.get("rating"), link, received)
     return {"ok": True}
 
 

@@ -152,7 +152,7 @@ class Senders:
         self.env = env
         self.sent: list[tuple[str, str, str]] = []   # (kind, to, text): what dev mode "sent"
 
-    def email(self, to: str, subject: str, text: str, html: str | None = None) -> None:
+    def email(self, to: str, subject: str, text: str, html: str | None = None, *, private: bool = False) -> None:
         key = self.env("RELAY_MAIL_KEY")
         if not key:
             self.sent.append(("email", to, text))
@@ -175,6 +175,8 @@ class Senders:
         try:
             urllib.request.urlopen(req, timeout=15).read()
         except Exception as e:                       # 12-12: say why in the log, and a clear answer to the app
+            if private:
+                raise AuthError(503, "Notification delivery failed", need="mail") from None
             said = ""
             if hasattr(e, "read"):
                 try:

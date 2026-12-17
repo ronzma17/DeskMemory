@@ -1846,3 +1846,72 @@ def test_first_luck_reward_is_fixed_and_only_once(relay):
     assert win("a")["points"] == 100
     assert not win("a")["claimed"] and not win("b")["claimed"]
     assert r.get_usage().used(user, "lesson-left") == 100
+
+
+@pytest.mark.parametrize("kind,rating,title", [
+    ("feedback", 5, "5 星评价"), ("feedback", None, "用户反馈"), ("crash", None, "错误报告")
+])
+def test_report_notice_after_storage(relay, monkeypatch, kind, rating, title):
+    r, c, _ = relay
+    monkeypatch.setenv("RELAY_REPORT_TO", "admin@example.invalid")
+    monkeypatch.setenv("RELAY_MAIL_KEY", "fake")
+    calls = []
+
+    def deliver(req, timeout):
+        import io
+        assert r.get_usage().reports(kind)
+        calls.append(json.loads(req.data))
+        return io.BytesIO(b"{}")
+
+    monkeypatch.setattr(r.urllib.request, "urlopen", deliver)
+    result = c.post("/v1/report", headers=auth(r), json={
+        "kind": kind, "rating": rating, "contact": "private@example.invalid",
+        "message": "private", "text": "private", "frames": ["private"],
+        "to": "private@example.invalid", "os": "private"})
+    assert result.json() == {"ok": True}
+    assert len(calls) == 1 and calls[0]["to"] == ["admin@example.invalid"]
+    assert title in calls[0]["subject"] and "UTC" in calls[0]["text"]
+    assert "private" not in str(calls) and "a@example.com" not in str(calls)
+
+
+def test_report_delivery_failure_still_saves(relay, monkeypatch, capsys):
+    r, c, _ = relay
+    monkeypatch.setenv("RELAY_REPORT_TO", "admin@example.invalid")
+    monkeypatch.setenv("RELAY_MAIL_KEY", "fake")
+
+    def fail(*args, **kwargs):
+        raise OSError("private transport details")
+
+    monkeypatch.setattr(r.urllib.request, "urlopen", fail)
+    assert c.post("/v1/report", json={"kind": "crash", "message": "private"}).json() == {"ok": True}
+    assert len(r.get_usage().reports("crash")) == 1
+    output = capsys.readouterr().out
+    assert "notification failed" in output and "private" not in output and "admin@" not in output
+
+
+def test_reports_disabled_or_invalid(relay, monkeypatch):
+    r, c, _ = relay
+    sent = []
+    monkeypatch.setattr(r.get_auth().send, "email", lambda *a, **kw: sent.append(a))
+    monkeypatch.setenv("RELAY_MAIL_KEY", "fake")
+    for to in ("", "one@example.org,two@example.org"):
+        monkeypatch.setenv("RELAY_REPORT_TO", to)
+        assert c.post("/v1/report", json={"kind": "feedback"}).status_code == 200
+    monkeypatch.setenv("RELAY_REPORT_TO", "admin@example.org")
+    assert c.post("/v1/report", json={"kind": "spam"}).status_code == 400
+    monkeypatch.delenv("RELAY_MAIL_KEY")
+    assert c.post("/v1/report", json={"kind": "crash"}).status_code == 200
+    assert not sent
+
+
+def test_firestore_report_identifies_record(relay):
+    from types import SimpleNamespace
+    r, _, _ = relay
+    docs = []
+    def add(data):
+        docs.append(data)
+        return None, SimpleNamespace(id="abc123")
+    db = SimpleNamespace(project="example-project", collection=lambda name: SimpleNamespace(add=add))
+    link = r.FirestoreUsage(db).add_report("feedback", "anonymous", {"text": "private"})
+    assert docs[0]["text"] == "private"
+    assert "project=example-project" in link and "reports → abc123" in link and "private" not in link
