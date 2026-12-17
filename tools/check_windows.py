@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 CASES = (
     "tests/test_windows_launch_intent.py",
     "tests/test_windows_storage_smoke.py",
+    "tests/test_windows_update_apply.py",
+    "tests/test_windows_bundle.py",
     "tests/test_capture_consent.py::test_login_tray_starts_recorder_only_after_consent",
     "tests/test_appwindow.py::test_login_start_is_quiet",
     "tests/test_appwindow.py::test_launcher_starts_the_tray_without_arguments",
@@ -35,25 +37,49 @@ CASES = (
     "tests/test_windows_preflight.py",
 )
 
+# Both tests execute OS primitives that only exist on POSIX. All other skips,
+# including an absent relay dependency or Node runtime, block a Windows build.
+POSIX_ONLY = {
+    ("tests.test_mac_tools", "test_mac_tray_reopen"),
+    ("tests.test_updater", "test_mac_quit_swap_without_reopening"),
+}
+
 
 def test_environment(scratch):
     env = os.environ.copy()
     for k in list(env):
-        if k.upper().startswith(("DESKMEMORY_", "SCREENMEMORY_", "PYTEST_", "PYTHON")):
+        if k.upper().startswith(("DESKMEMORY_", "SCREENMEMORY_", "PYTEST_", "PYTHON",
+                                 "RELAY_", "STRIPE_", "GOOGLE_", "GEMINI_", "ANTHROPIC_")):
             del env[k]
     profile = scratch / "profile"
     profile.mkdir()
     env.update(DESKMEMORY_HOME=str(profile), PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
+               RELAY_USAGE_DB=str(scratch / "usage.db"), USAGE_BACKEND="sqlite",
+               RELAY_VAULT_DB=str(scratch / "vault.db"), VAULT_BACKEND="local",
                PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1", PYTHONNOUSERSITE="1")
     return env
 
 
-def passed_count(report):
+def passed_count(report, full=False):
     cases = ET.parse(report).findall(".//testcase")
-    if not cases or any(c.find(tag) is not None for c in cases
-                        for tag in ("skipped", "failure", "error")):
-        raise RuntimeError("Incomplete Windows checks. Review all skips and failures above.")
-    return len(cases)
+    passed = []
+    for case in cases:
+        name = (case.get("classname", ""), case.get("name", ""))
+        if case.find("failure") is not None or case.find("error") is not None:
+            raise RuntimeError("Incomplete Windows checks. Review test failures above.")
+        if case.find("skipped") is not None:
+            if full and name in POSIX_ONLY:
+                continue
+            raise RuntimeError(f"Incomplete Windows checks. Unexpected skip: {name}")
+        passed.append(name[0])
+    if not passed:
+        raise RuntimeError("Incomplete Windows checks. No tests passed.")
+    if full:
+        relay = sum(name.startswith("server.tests.") for name in passed)
+        if not relay or not any(name.startswith("tests.") for name in passed):
+            raise RuntimeError("Incomplete Windows checks. Both desktop and relay tests must run.")
+        print(f"Desktop: {len(passed) - relay}, relay: {relay}, POSIX only: {len(cases) - len(passed)}.")
+    return len(passed)
 
 
 def tools_status():
@@ -65,7 +91,7 @@ def tools_status():
     print("No packaging, registration, desktop interaction or WACK performed.", flush=True)
 
 
-def run(scratch, current=False, beta=False):
+def run(scratch, current=False, beta=False, full=False):
     env = test_environment(scratch)
     python = Path(sys.executable)
 
@@ -77,11 +103,12 @@ def run(scratch, current=False, beta=False):
         execute("-m", "venv", str(scratch / "venv"))
         python = scratch / "venv/Scripts/python.exe"
         execute("-m", "pip", "install", "--no-input", "--disable-pip-version-check",
-                "--quiet", "-r", "requirements.txt")
+                "--quiet", "-r", "requirements.txt", *(["fastapi>=0.110", "httpx"] if full else []))
     report = scratch / "tests.xml"
+    cases = ("tests", "server/tests") if full else CASES
     execute("-m", "pytest", "-q", "--tb=short", "-rs", "-p", "no:cacheprovider",
-            "--junitxml", str(report), *CASES)
-    print(f"Windows preflight passed ({passed_count(report)} tests).", flush=True)
+            "--junitxml", str(report), *cases)
+    print(f"Windows preflight passed ({passed_count(report, full)} tests).", flush=True)
     tools_status()
     if beta:
         execute("tools/beta_desktop.py")
@@ -93,6 +120,8 @@ def main():
                         help="Use the active interpreter, with requirements already installed.")
     parser.add_argument("--beta", action="store_true",
                         help="After checks, open the isolated Beta billing UI in the browser.")
+    parser.add_argument("--full", action="store_true",
+                        help="Run desktop and relay suites. Requires Node and the relay test dependencies.")
     args = parser.parse_args()
     if (sys.platform != "win32" or sys.maxsize <= 2**32
             or platform.machine().lower() not in {"amd64", "x86_64"}
@@ -104,7 +133,7 @@ def main():
             sys.exit("Tracked files differ from HEAD. Check git status before certifying this build.")
     try:
         with tempfile.TemporaryDirectory(prefix="DM-check-") as folder:
-            run(Path(folder), args.current, args.beta)
+            run(Path(folder), args.current, args.beta, args.full)
     except KeyboardInterrupt:
         sys.exit("Stopped by user.")
     except subprocess.CalledProcessError as exc:

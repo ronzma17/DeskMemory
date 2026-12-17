@@ -116,3 +116,24 @@ def test_package_check_before_success():
     script = (preflight.ROOT / "packaging/msix/make_msix.ps1").read_text(encoding="utf8")
     assert script.index("$tool.FullName pack") < script.index("verify_msix.py $out")
     assert script.index("verify_msix.py $out") < script.index("MSIX verification failed") < script.index("Verified $out")
+
+
+def test_full_suite_requires_desktop_and_relay(tmp_path, monkeypatch):
+    report = tmp_path / "tests.xml"
+    app = '<testcase classname="tests.test_appwindow" name="test_launch"/>'
+    relay = '<testcase classname="server.tests.test_billing" name="test_payment"/>'
+    skipped = '<testcase classname="tests.test_mac_tools" name="test_mac_tray_reopen"><skipped/></testcase>'
+    for body in (app, relay, app + relay + skipped.replace("test_mac_tray_reopen", "test_other"),
+                 app + relay + '<testcase classname="server.tests.test_relay"><skipped/></testcase>'):
+        report.write_text(f"<testsuite>{body}</testsuite>")
+        with pytest.raises(RuntimeError, match="Incomplete"):
+            preflight.passed_count(report, full=True)
+    report.write_text(f"<testsuite>{app}{relay}{skipped}</testsuite>")
+    assert preflight.passed_count(report, full=True) == 2
+    with pytest.raises(RuntimeError, match="Unexpected skip"):
+        preflight.passed_count(report)
+    run = Mock()
+    monkeypatch.setattr(preflight.subprocess, "run", run)
+    preflight.run(tmp_path, full=True)
+    assert "httpx" in run.call_args_list[1].args[0]
+    assert run.call_args.args[0][-2:] == ["tests", "server/tests"]

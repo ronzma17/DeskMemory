@@ -94,6 +94,12 @@ if (Test-Path -LiteralPath $bak) { exit 1 }
 try {
     Move-Item -LiteralPath $old -Destination $bak
     Move-Item -LiteralPath $new -Destination $old
+    # An update may sit staged for days. Its files can disappear before a quiet exit.
+    # Match the required payload in packaging/build_manifest.py before discarding the backup.
+    foreach ($name in "DeskMemory.exe", "deskmemory-cli.exe", "_internal\deskmemory\web\index.html") {
+        $file = Get-Item -LiteralPath (Join-Path $old $name)
+        if ($file.PSIsContainer -or $file.Length -eq 0) { throw "Incomplete Windows update" }
+    }
     if ($restart -eq "yes") { Start-Process (Join-Path $old "DeskMemory.exe") }
 } catch {
     if (Test-Path -LiteralPath $bak) {

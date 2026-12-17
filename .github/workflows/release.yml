@@ -13,50 +13,35 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          architecture: x64
       - name: Version in the tag must match the code
         shell: pwsh
         run: |
-          $tag = "${{ github.ref_name }}".TrimStart("v")
-          $code = (Select-String deskmemory\__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
-          if ($tag -ne $code) { throw "tag v$tag but deskmemory\__init__.py says $code" }
-      - name: Tests
-        shell: pwsh
-        run: |
-          python -m pip install -r requirements.txt
-          python -m pytest -q
-      - name: Build
-        shell: pwsh
-        run: .\packaging\build.ps1
-      - name: Installer
-        shell: pwsh
-        run: |
-          # Inno Setup on the runner (12-14): the per-user DeskMemory-Setup.exe
-          $have = (Get-Command ISCC.exe -ErrorAction SilentlyContinue) -or
-            (Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue)
-          if (!$have) { choco install innosetup -y --no-progress }
-          .\packaging\build_installer.ps1 -NoBuild
-      - name: Zip and MSIX
-        shell: pwsh
-        run: |
-          $v = "${{ github.ref_name }}".TrimStart("v")
-          Compress-Archive dist\DeskMemory "dist\DeskMemory-$v-windows-x64.zip"
-          .\packaging\msix\make_msix.ps1
-          # fingerprints of what we publish: the app's one-click update checks the zip against this
-          Get-ChildItem dist\*.zip, dist\*.msix, dist\*Setup.exe | ForEach-Object {
-            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } |
-            Set-Content -Encoding ascii dist\SHA256SUMS.txt
+          $code = python -c 'from deskmemory import __version__; print(__version__)'
+          if ($LASTEXITCODE -ne 0 -or $env:GITHUB_REF_NAME -cne "v$code") { throw "Tag does not match the app version" }
+          "DM_VERSION=$code" >> $env:GITHUB_ENV
+      - name: Run desktop and relay tests in a disposable environment
+        run: python -X utf8 tools/check_windows.py --full
+      - uses: ./.github/actions/windows-build
       - name: GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          fail_on_unmatched_files: true
           files: |
-            dist/*.zip
-            dist/*.msix
-            dist/*Setup.exe
+            dist/DeskMemory-${{ env.DM_VERSION }}-windows-x64.zip
+            dist/DeskMemory-${{ env.DM_VERSION }}.msix
+            dist/DeskMemory-${{ env.DM_VERSION }}-windows-x64-Setup.exe
+            dist/DeskMemory-Setup.exe
             dist/SHA256SUMS.txt
           generate_release_notes: true
           # 12-14: a tag like v0.3.0-beta.1 is a test version: only apps on the beta channel get it

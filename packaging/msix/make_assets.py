@@ -1,4 +1,6 @@
 """Generate Windows shell, Store and launch assets from the desktop icon."""
+import argparse
+import shutil
 import sys
 from pathlib import Path
 
@@ -13,14 +15,22 @@ TARGETS = (16, 20, 24, 30, 32, 36, 40, 44, 48, 60, 64, 72, 80, 96, 256)
 FORMS = ("", "_altform-unplated", "_altform-lightunplated")
 
 
-def main(out: Path = OUT) -> None:
+def main(out: Path = OUT, *, stage: Path | None = None) -> None:
     out.mkdir(exist_ok=True, parents=True)
+    if stage is not None:
+        stage.mkdir()  # Require a fresh directory, even for local registration.
+
+    def save(image, name):
+        image.save(out / name)
+        if stage is not None:
+            # Only stage this run's output, leaving any unrelated local files alone.
+            shutil.copyfile(out / name, stage / name)
 
     count = 0
     for n in TARGETS:
         pic = desktop_icon(n)
         for form in FORMS:
-            pic.save(out / f"Square44x44Logo.targetsize-{n}{form}.png")
+            save(pic, f"Square44x44Logo.targetsize-{n}{form}.png")
             count += 1
 
     for name, w, h, side in (
@@ -35,10 +45,12 @@ def main(out: Path = OUT) -> None:
             canvas = Image.new("RGBA", (width, height))
             canvas.alpha_composite(desktop_icon(size), ((width - size) // 2, (height - size) // 2))
             suffix = "" if scale == 100 else f".scale-{scale}"
-            canvas.save(out / f"{name}{suffix}.png")
+            save(canvas, f"{name}{suffix}.png")
             count += 1
     print(f"wrote {count} pictures to {out}")
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--stage", type=Path, help="Also copy generated images to a new package Assets directory.")
+    main(stage=parser.parse_args().stage)

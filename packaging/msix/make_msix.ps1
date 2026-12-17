@@ -24,13 +24,15 @@ $version = "$($g[2].Value).$($g[3].Value).$($g[4].Value).0"
 python packaging\build_manifest.py verify $full
 if ($LASTEXITCODE -ne 0) { throw "Run .\packaging\build.ps1 before packaging" }
 
-# who publishes it: from Partner Center (identity.json), or a local test identity
+# Only developer registration may fall back to a local identity.
 $id = Get-Content "packaging\msix\identity.json" -Raw -Encoding UTF8 | ConvertFrom-Json
-if (-not $id.Name) {
-    if (-not $TryLocal) { Write-Host "identity.json is empty: making a LOCAL TEST package (the Store will reject it)" -ForegroundColor Yellow }
+if ([string]::IsNullOrWhiteSpace($id.Name) -or [string]::IsNullOrWhiteSpace($id.Publisher) -or
+    [string]::IsNullOrWhiteSpace($id.PublisherDisplayName) -or [string]::IsNullOrWhiteSpace($id.DisplayName) -or
+    $id.Name.Trim() -eq "DeskMemory.LocalTest" -or $id.Publisher.Trim() -eq "CN=DeskMemoryLocalTest") {
+    if (-not $TryLocal) { throw "Missing Store identity. Set packaging\msix\identity.json from Partner Center." }
     $id = [pscustomobject]@{ Name = "DeskMemory.LocalTest"; Publisher = "CN=DeskMemoryLocalTest"; PublisherDisplayName = "DeskMemory (local test)"; DisplayName = "DeskMemory" }
 }
-$display = if ($id.DisplayName) { $id.DisplayName } else { "DeskMemory" }
+$display = $id.DisplayName
 
 $localRoot = [IO.Path]::GetFullPath((Join-Path $repo "build\msix"))
 function Assert-DeskMemoryLocalTarget {
@@ -51,15 +53,12 @@ function Assert-DeskMemoryLocalTarget {
 }
 if ($TryLocal) { Assert-DeskMemoryLocalTarget }
 
-# the pictures
-python packaging\msix\make_assets.py
-if ($LASTEXITCODE -ne 0) { throw "make_assets failed" }
-
 # Never build over a registered folder, even when making just the Store package.
 $stage = "build\msix-$([IO.Path]::GetRandomFileName())"
 New-Item -ItemType Directory $stage | Out-Null
 try {
-    Copy-Item "packaging\msix\Assets" "$stage\Assets" -Recurse
+    python packaging\msix\make_assets.py --stage "$stage\Assets"
+    if ($LASTEXITCODE -ne 0) { throw "make_assets failed" }
     $xml = Get-Content "packaging\msix\AppxManifest.xml" -Raw -Encoding UTF8
     $xml = $xml.Replace("{{NAME}}", $id.Name).Replace("{{PUBLISHER}}", $id.Publisher).Replace("{{PUBLISHER_DISPLAY}}", $id.PublisherDisplayName).Replace("{{DISPLAY}}", $display).Replace("{{VERSION}}", $version)
     # UTF-8 without a BOM byte at the start (makeappx is picky)
@@ -110,17 +109,11 @@ try {
     $out = "dist\DeskMemory-$full.msix"
     & $tool.FullName pack /d $stage /p $out /o
     if ($LASTEXITCODE -ne 0) { throw "makeappx failed" }
-    if ($id.Name -ne "DeskMemory.LocalTest") {
-        python packaging\verify_msix.py $out
-        if ($LASTEXITCODE -ne 0) { throw "MSIX verification failed. Do not upload this package." }
-    }
+    python packaging\verify_msix.py $out
+    if ($LASTEXITCODE -ne 0) { throw "MSIX verification failed. Do not upload this package." }
     $mb = [math]::Round((Get-Item $out).Length / 1MB, 1)
     Write-Host ""
-    if ($id.Name -eq "DeskMemory.LocalTest") {
-        Write-Host "Made $out  ($mb MB) for local testing only." -ForegroundColor Yellow
-    } else {
-        Write-Host "Verified $out  ($mb MB). Run Windows installation tests and WACK before submission." -ForegroundColor Green
-    }
+    Write-Host "Verified $out  ($mb MB). Run Windows installation tests and WACK before submission." -ForegroundColor Green
 } finally {
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
     if (Test-Path -LiteralPath "$stage.xml") { Remove-Item -LiteralPath "$stage.xml" -Force }

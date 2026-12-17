@@ -1,0 +1,24 @@
+name: Assemble DeskMemory for Windows
+description: Build and verify the desktop packages without installing or publishing.
+runs:
+  using: composite
+  steps:
+    - name: Build the Windows executables
+      shell: pwsh
+      run: ./packaging/build.ps1
+    - name: Check the Store package
+      shell: pwsh
+      run: ./packaging/msix/make_msix.ps1
+    - name: Compile Setup with the Microsoft-signed WebView2 bootstrapper
+      shell: pwsh
+      run: |
+        $have = (Get-Command ISCC.exe -ErrorAction SilentlyContinue) -or
+          (Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue)
+        if (!$have) {
+          choco install innosetup -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed" }
+        }
+        ./packaging/build_installer.ps1 -NoBuild
+    - name: Verify the updater ZIP and run both bundled executables offline
+      shell: pwsh
+      run: python -X utf8 -m tools.check_windows_bundle

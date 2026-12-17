@@ -95,6 +95,37 @@ def test_pack_and_local_registration_are_guarded():
     assert second < script.index("Assert-DeskMemoryLocalTarget", second) < script.index("::Move($root, $localRoot)")
     assert "::Move($previous, $localRoot)" in script
     assert second < script.index("$tool.FullName pack")
+    assert script.index("Missing Store identity") < script.index("make_assets.py --stage")
+    assert "DeskMemory.LocalTest" not in script[script.index("$tool.FullName pack"):]
+
+
+def test_local_identity_only_allowed_for_developer_registration(tmp_path):
+    shell = shutil.which("pwsh") or shutil.which("powershell")
+    if not shell:
+        pytest.skip("needs PowerShell to execute the isolated identity check")
+    script = PACK.read_text()
+    guard = script[script.index("if ([string]::IsNullOrWhiteSpace($id.Name)"):script.index("$localRoot =")]
+    check = r'''
+$ErrorActionPreference = "Stop"
+function Resolve-Identity($id, $TryLocal) {
+''' + guard + r'''
+    return $id.Name
+}
+$valid = [pscustomobject]@{Name="Test"; Publisher="CN=Test"; DisplayName="Test"; PublisherDisplayName="Test"}
+if ((Resolve-Identity $valid $false) -ne "Test") { throw "Rejected valid Store identity" }
+foreach ($field in @("Name", "Publisher", "DisplayName", "PublisherDisplayName", "LocalName", "LocalPublisher")) {
+    $bad = $valid.psobject.Copy()
+    if ($field -eq "LocalName") { $bad.Name = "DeskMemory.LocalTest" }
+    elseif ($field -eq "LocalPublisher") { $bad.Publisher = "CN=DeskMemoryLocalTest" }
+    else { $bad.$field = " " }
+    $blocked = $false
+    try { Resolve-Identity $bad $false } catch { $blocked = $_.Exception.Message -like "Missing Store identity*" }
+    if (!$blocked) { throw "Store build allowed invalid $field" }
+    if ((Resolve-Identity $bad $true) -ne "DeskMemory.LocalTest") { throw "Local fallback failed for $field" }
+}
+'''
+    subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", check],
+                   check=True, cwd=tmp_path, timeout=15)
 
 
 def test_local_target_uses_only_matching_developer_registration(tmp_path):

@@ -79,6 +79,14 @@ def test_real_manifest_assets_and_default_cli(package, tmp_path):
     (b'Publisher="CN=', b'Publisher="CN=Other-'), (b'Version="1.2.3.0"', b'Version="1.2.4.0"'),
     (b'ProcessorArchitecture="x64"', b'ProcessorArchitecture="arm64"'),
     (b'Language="zh-tw"', b'Language="de-de"'), (b"StoreLogo.png", b"Missing.png"),
+    (b">disabled</desktop6:", b">enabled</desktop6:"),
+    (b'Name="unvirtualizedResources"', b'Name="wrong"'),
+    (b'Name="runFullTrust"', b'Name="wrong"'),
+    (b'EntryPoint="Windows.FullTrustApplication">', b'EntryPoint="wrong">'),
+    (b'Category="windows.startupTask"', b'Category="wrong"'),
+    (b'Category="windows.startupTask" Executable="DeskMemory', b'Category="windows.startupTask" Executable="Other'),
+    (b'TaskId="DeskMemoryStartup"', b'TaskId="wrong"'),
+    (b'Enabled="true"', b'Enabled="false"'),
 ])
 def test_wrong_manifest(package, tmp_path, old, new):
     files, write = package
@@ -86,6 +94,58 @@ def test_wrong_manifest(package, tmp_path, old, new):
     files["AppxManifest.xml"] = files["AppxManifest.xml"].replace(old, new)
     with pytest.raises(ValueError):
         verify(write(), root=tmp_path)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("Name", "DeskMemory.LocalTest"), ("Publisher", "CN=DeskMemoryLocalTest"),
+    ("DisplayName", " "), ("PublisherDisplayName", ""),
+])
+def test_non_store_identity_rejected_even_if_manifest_matches(package, tmp_path, field, value):
+    files, write = package
+    config = tmp_path / "packaging/msix/identity.json"
+    identity = json.loads(config.read_text())
+    old = identity[field]
+    identity[field] = value
+    config.write_text(json.dumps(identity))
+    manifest = files["AppxManifest.xml"]
+    if field in ("Name", "Publisher"):
+        manifest = manifest.replace(f'{field}="{old}"'.encode(), f'{field}="{value}"'.encode())
+    else:
+        manifest = manifest.replace(f"<{field}>{old}</{field}>".encode(), f"<{field}>{value}</{field}>".encode())
+    assert manifest != files["AppxManifest.xml"]
+    files["AppxManifest.xml"] = manifest
+    with pytest.raises(ValueError, match="Store package identity"):
+        verify(write(), root=tmp_path)
+
+
+@pytest.mark.parametrize("name", ["Assets/old.png", "Assets/notes.txt"])
+def test_stale_assets_rejected_even_when_local_folder_matches(package, tmp_path, name):
+    files, write = package
+    files[name] = b"left over from an earlier build"
+    (tmp_path / "packaging/msix" / name).write_bytes(files[name])
+    with pytest.raises(ValueError, match="Unexpected file"):
+        verify(write(), root=tmp_path)
+
+
+def test_missing_asset_rejected_even_when_local_folder_matches(package, tmp_path):
+    files, write = package
+    name = "Assets/SplashScreen.scale-400.png"
+    del files[name]
+    (tmp_path / "packaging/msix" / name).unlink()
+    with pytest.raises(ValueError, match="Missing local"):
+        verify(write(), root=tmp_path)
+
+
+def test_stage_gets_only_generated_assets(tmp_path, assets):
+    out, stage = tmp_path / "existing", tmp_path / "stage"
+    out.mkdir()
+    (out / "other.png").write_bytes(b"unrelated")
+    generate = runpy.run_path(str(MSIX / "make_assets.py"))["main"]
+    generate(out, stage=stage)
+    assert (out / "other.png").read_bytes() == b"unrelated"
+    assert {"Assets/" + f.name: f.read_bytes() for f in stage.iterdir()} == assets
+    with pytest.raises(FileExistsError):
+        generate(out, stage=stage)
 
 
 @pytest.mark.parametrize("name", ["AppxBlockMap.xml", "[Content_Types].xml", "resources.pri",

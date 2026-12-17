@@ -16,6 +16,12 @@ CHUNK = 256 * 1024
 MANIFEST = "appxmanifest.xml"
 REQUIRED = {MANIFEST, "appxblockmap.xml", "[content_types].xml", "resources.pri"}
 METADATA = REQUIRED | {"appxsignature.p7x", "appxmetadata/codeintegrity.cat"}
+NS = {
+    "appx": "http://schemas.microsoft.com/appx/manifest/foundation/windows10",
+    "desktop": "http://schemas.microsoft.com/appx/manifest/desktop/windows10",
+    "desktop6": "http://schemas.microsoft.com/appx/manifest/desktop/windows10/6",
+    "rescap": "http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities",
+}
 PRIVATE = {"key.recovery", "settings.json", "settings.json.enc", "settings.v1-backup.json",
            "applock.json", "capture-consent-v1.json", "clipboard.enabled", "clipboard-size.json",
            "snip.json", "api key.txt", ".env", "env.yaml", "deskmemory.log", "window.log",
@@ -55,23 +61,53 @@ def _check_x64(path):
             raise ValueError(f"Expected x64 executable: {path.name}")
 
 
+def _asset_names():
+    # Independently require the complete shell asset set, even if the local
+    # generation folder and the archive both contain the same stale files.
+    for size in (16, 20, 24, 30, 32, 36, 40, 44, 48, 60, 64, 72, 80, 96, 256):
+        for form in ("", "_altform-unplated", "_altform-lightunplated"):
+            yield f"Square44x44Logo.targetsize-{size}{form}.png"
+    for name in ("StoreLogo", "Square44x44Logo", "Square150x150Logo", "Wide310x150Logo", "SplashScreen"):
+        for suffix in ("", ".scale-125", ".scale-150", ".scale-200", ".scale-400"):
+            yield f"{name}{suffix}.png"
+
+
 def _check_manifest(raw, identity, version, members):
     doc = ET.fromstring(raw)
-    ids = doc.findall("{*}Identity")
+    ids = doc.findall("appx:Identity", NS)
+    fields = ("Name", "Publisher", "DisplayName", "PublisherDisplayName")
+    if (len(ids) != 1 or not isinstance(identity, dict)
+            or any(not isinstance(identity.get(k), str) or not identity[k].strip() for k in fields)
+            or identity["Name"].strip().casefold() == "deskmemory.localtest"
+            or identity["Publisher"].strip().casefold() == "cn=deskmemorylocaltest"):
+        raise ValueError("Missing Store package identity")
     expected = {"Name": identity["Name"], "Publisher": identity["Publisher"],
                 "ProcessorArchitecture": "x64", "Version": version.split("-")[0] + ".0"}
-    if len(ids) != 1 or not expected["Name"] or not expected["Publisher"]:
-        raise ValueError("Missing Store package identity")
     for field, value in expected.items():
         if ids[0].get(field) != value:
             raise ValueError(f"Manifest {field} mismatch")
     for field in ("DisplayName", "PublisherDisplayName"):
-        if doc.findtext("{*}Properties/{*}" + field) != identity[field]:
+        if doc.findtext("appx:Properties/appx:" + field, namespaces=NS) != identity[field]:
             raise ValueError(f"Manifest {field} mismatch")
-    apps = doc.findall("{*}Applications/{*}Application")
-    if (len(apps) != 1 or apps[0].get("Id") != "DeskMemory"
-            or _key(apps[0].get("Executable", "")) != "deskmemory/deskmemory.exe"):
+    # Keep encrypted history outside the package so uninstall does not remove it.
+    caps = {c.get("Name") for c in doc.findall("appx:Capabilities/rescap:Capability", NS)}
+    virtualization = doc.findtext("appx:Properties/desktop6:FileSystemWriteVirtualization", namespaces=NS)
+    if virtualization != "disabled" or not {"unvirtualizedResources", "runFullTrust"} <= caps:
+        raise ValueError("Missing desktop capabilities or persistent storage setting")
+    apps = doc.findall("appx:Applications/appx:Application", NS)
+    if len(apps) != 1 or apps[0].get("Id") != "DeskMemory":
         raise ValueError("Unexpected application entry point")
+    startup = apps[0].findall("appx:Extensions/desktop:Extension[@Category='windows.startupTask']", NS)
+    if len(startup) != 1:
+        raise ValueError("Expected one startup extension")
+    for node in (apps[0], startup[0]):
+        if (node.get("EntryPoint") != "Windows.FullTrustApplication"
+                or _key(node.get("Executable", "")) != "deskmemory/deskmemory.exe"):
+            raise ValueError("Unexpected application entry point")
+    tasks = startup[0].findall("desktop:StartupTask", NS)
+    if (len(tasks) != 1 or tasks[0].get("TaskId") != "DeskMemoryStartup"
+            or tasks[0].get("Enabled") != "true"):
+        raise ValueError("Unexpected startup task")
     languages = {r.get("Language", "").lower() for r in doc.findall("{*}Resources/{*}Resource")}
     if not {"en-us", "zh-cn", "zh-tw"} <= languages:
         raise ValueError("Missing language resource")
@@ -82,9 +118,6 @@ def _check_manifest(raw, identity, version, members):
         ref = images.get(field)
         if not ref or _key(ref) not in members:
             raise ValueError("Missing manifest image")
-    for size in (16, 24, 32, 48, 256):
-        if f"assets/square44x44logo.targetsize-{size}_altform-unplated.png" not in members:
-            raise ValueError(f"Missing unplated shell icon at {size}px")
 
 
 def verify_msix(package=None, *, root=ROOT):
@@ -101,14 +134,13 @@ def verify_msix(package=None, *, root=ROOT):
     bundle = root / "dist/DeskMemory"
     for program in ("DeskMemory.exe", "deskmemory-cli.exe"):
         _check_x64(bundle / program)
-    expected = {}
-    for folder in (bundle, msix / "Assets"):
-        for path in folder.rglob("*"):
-            if path.is_file():
-                key = _key(path.relative_to(folder.parent).as_posix())
-                if key in expected:
-                    raise ValueError("Ambiguous local file names")
-                expected[key] = path
+    expected = {_key("Assets/" + name): msix / "Assets" / name for name in _asset_names()}
+    for path in bundle.rglob("*"):
+        if path.is_file():
+            key = _key(path.relative_to(bundle.parent).as_posix())
+            if key in expected:
+                raise ValueError("Ambiguous local file names")
+            expected[key] = path
     with package.open("rb") as stream:
         with ZipFile(stream) as archive:
             members = {}
