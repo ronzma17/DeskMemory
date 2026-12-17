@@ -1,0 +1,68 @@
+name: macOS preview checks
+on:
+  push:
+    branches: [feature/opt-in-diagnostics]
+    paths:
+      - .github/workflows/macos-preflight.yml
+      - packaging/macos/**
+      - packaging/launcher.py
+      - deskmemory/mac_*.py
+      - tests/test_mac_*.py
+      - requirements.txt
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install preview dependencies
+        run: |
+          if ! python -m pip install --only-binary=:all: 'sqlcipher3>=0.6'; then
+            brew install sqlcipher
+            prefix="$(brew --prefix sqlcipher)"
+            export CFLAGS="-I$prefix/include -I$prefix/include/sqlcipher"
+            export LDFLAGS="-L$prefix/lib"
+            export PKG_CONFIG_PATH="$prefix/lib/pkgconfig"
+          fi
+          python -m pip install -r requirements.txt 'pyinstaller>=6'
+      - name: Test Mac behavior with synthetic data
+        run: |
+          export DESKMEMORY_HOME="$(mktemp -d)"
+          python -m pytest -q -rs tests/test_mac_*.py
+          # Uses only the fresh hosted runner's Keychain. No display capture.
+          python -m deskmemory.mac_preview
+      - name: Build a local ad-hoc preview
+        run: bash packaging/macos/build.sh --preview
+      - name: Verify the extracted preview without starting the tray
+        run: |
+          version="$(python -c 'from deskmemory import __version__; print(__version__)')"
+          out="dist/mac-$(uname -m)"
+          archive="DeskMemory-$version-$(uname -m)-local.zip"
+          (cd "$out" && shasum -a 256 -c "$archive.sha256")
+          unpack="$(mktemp -d)"
+          ditto -x -k "$out/$archive" "$unpack"
+          app="$unpack/DeskMemory.app"
+          codesign --verify --deep --strict "$app"
+          [[ "$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")" == com.mydeskmemory.deskmemory ]]
+          [[ "$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")" == "${version%%-*}" ]]
+          for asset in deskmemory/web/{index,clipboard}.html site/plans.{css,js}; do
+            cmp "$asset" "$app/Contents/Resources/$asset"
+          done
+          export DESKMEMORY_HOME="$(mktemp -d)"
+          cd "$unpack"
+          python - <<'PY'
+          import subprocess
+          subprocess.run(["DeskMemory.app/Contents/MacOS/DeskMemory", "--help"],
+                         check=True, timeout=45)
+          PY

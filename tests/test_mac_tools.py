@@ -302,6 +302,10 @@ def test_mac_mini_removes_titlebar_then_restores_original_window(monkeypatch):
 )
 def test_mac_editor_exit_and_native_fallback(monkeypatch, code, allowed, expected):
     calls = []
+    changes = iter([4, 5])
+    board = NS(changeCount=lambda: next(changes), availableTypeFromArray_=lambda types: "public.png")
+    monkeypatch.setitem(sys.modules, "AppKit", NS(NSPasteboard=NS(generalPasteboard=lambda: board)))
+    monkeypatch.setattr(sys, "platform", "darwin")
 
     def run(args, **kwargs):
         calls.append(args)

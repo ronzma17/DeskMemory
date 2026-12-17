@@ -18,7 +18,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export PYTHONPATH="$PWD"
 python - "$work" <<'PY'
-import sys, platform, tkinter, sqlcipher3
+import sys, platform, sqlcipher3
 from pathlib import Path
 assert int(platform.mac_ver()[0].split('.')[0]) >= 14
 if not sqlcipher3.connect(':memory:').execute('PRAGMA cipher_version').fetchone():
@@ -97,7 +97,7 @@ fi
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 mkdir -p "$out"
-archive="$out/DeskMemory-$(python -c 'from deskmemory import __version__;print(__version__)')-$(uname -m)-local.zip"
-ditto -c -k --keepParent "$app" "$archive"
-shasum -a 256 "$archive" > "$archive.sha256"
-echo "Local test only (ad hoc, not notarized): $archive"
+archive="DeskMemory-$version-$(uname -m)-local.zip"
+ditto -c -k --keepParent "$app" "$out/$archive"
+(cd "$out" && shasum -a 256 "$archive" > "$archive.sha256")
+echo "Local test only (ad hoc, not notarized): $out/$archive"
