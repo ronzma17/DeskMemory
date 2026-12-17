@@ -429,11 +429,11 @@ def stopped_box(data_dir: Path, reason: str) -> None:
 _keep: list = []   # Windows handles that must stay open while the tray runs
 
 
-def first_tray(data_dir: Path):
+def first_tray(data_dir: Path, *, notify: bool = True):
     """Are we the first tray for this data folder?
 
     Yes: returns an "event" (a Windows doorbell) that a later start rings.
-    No:  rings the running tray's doorbell, so IT opens its window, and returns None.
+    No:  rings the running tray's doorbell unless this is a quiet Windows startup.
     On macOS keep a separate tray lock even when recording is paused."""
     if sys.platform == "darwin":
         import fcntl
@@ -452,8 +452,8 @@ def first_tray(data_dir: Path):
     import win32api
     import win32event
     import winerror
-    from .instance import mutex_name
-    lock_name = mutex_name(data_dir, "Local\\DeskMemoryTray")
+    from .instance import TRAY_NAME, mutex_name
+    lock_name = mutex_name(data_dir, TRAY_NAME)
     bell_name = mutex_name(data_dir, "Local\\DeskMemoryShow")
     lock = win32event.CreateMutex(None, False, lock_name)
     # GetLastError RIGHT after CreateMutex: any Windows call in between (even working out a
@@ -461,6 +461,8 @@ def first_tray(data_dir: Path):
     existed = win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS
     if existed:
         win32api.CloseHandle(lock)
+        if not notify:
+            return None
         try:
             bell = win32event.OpenEvent(win32event.EVENT_MODIFY_STATE, False, bell_name)
             win32event.SetEvent(bell)
@@ -484,12 +486,16 @@ def is_store() -> bool:
         return False
 
 
-def just_booted(limit_s: int = 240) -> bool:
-    """The Store version can't pass "--login" (a StartupTask has no arguments): started in
-    the first 4 minutes after Windows started = started at login."""
+def _store_startup() -> bool:
+    """Only the manifest's StartupTask should be silent. Unknown activations open the UI."""
+    if not is_store():
+        return False
     try:
-        import ctypes
-        return ctypes.windll.kernel32.GetTickCount64() < limit_s * 1000
+        from winrt.windows.applicationmodel import AppInstance
+        from winrt.windows.applicationmodel.activation import ActivationKind
+
+        args = AppInstance.get_activated_event_args()
+        return args is not None and args.kind == ActivationKind.STARTUP_TASK
     except Exception:
         return False
 
@@ -498,26 +504,25 @@ def run_tray(cfg: Config, login: bool = False) -> int:
     """login=True: Windows started us at login. Then (12-09, "it doesn't slow your PC's
     start-up"): only the tray icon at first, no window, and recording starts LOGIN_DELAY
     seconds later, when the rush of start-up is over."""
+    # WinRT supplies activation arguments just once. Read them before initializing the tray.
+    quiet = login or _store_startup()
     import pystray
 
     from .display import make_dpi_aware
     make_dpi_aware()        # before ANY window (the tray icon is one): real pixels, see display.py
     from .recorder import Control, record
 
-    log_path = cfg.data_dir / "deskmemory.log"
-    if sys.stdout is None:  # started with pythonw: no console, so print() goes to a file
-        cfg.data_dir.mkdir(parents=True, exist_ok=True)
-        log = open(log_path, "a", encoding="utf-8", buffering=1)  # 1 = flush every line
-        sys.stdout = sys.stderr = log
-
-    from . import crash
+    from . import crash, sessionlog
+    sessionlog.install(cfg.data_dir, "deskmemory.log")
     crash.install(cfg.data_dir, "tray")
-    show_event = first_tray(cfg.data_dir)
-    if show_event is None:      # a tray is already running: it opened its window, we leave
+    if sys.platform == "win32":
+        show_event = first_tray(cfg.data_dir, notify=not quiet)
+    else:
+        show_event = first_tray(cfg.data_dir)
+    if show_event is None:      # a tray is already running
         return 0
     try:
         autostart_enabled()      # also repairs the entry if the program folder was renamed
-        autostart_by_default(cfg.data_dir)
         if installer_language() is None:  # Setup manages the desktop shortcut
             from .appwindow import desktop_shortcut
             desktop_shortcut(cfg.data_dir)
@@ -529,7 +534,12 @@ def run_tray(cfg: Config, login: bool = False) -> int:
     error: list[str] = []          # set if the recorder thread dies
 
     def recorder_main() -> None:
-        keep_recording(lambda: record(cfg, control=control), control,
+        def collect():
+            while not gate.enabled:
+                if control.stop.wait(.25):
+                    return
+            record(cfg, control=control)
+        keep_recording(collect, control,
                        lambda e, fatal: crash.record(cfg.data_dir, e, "recorder", fatal=fatal), error)
 
     def safe_now() -> bool:
@@ -565,15 +575,17 @@ def run_tray(cfg: Config, login: bool = False) -> int:
 
     # -- menu actions (pystray calls them with (icon, item)) --
     def toggle_pause(icon, item) -> None:
-        if control.paused.is_set():
-            control.paused.clear()
-        else:
-            control.paused.set()
+        if not gate.enabled:
+            show_mode("full")
+            return
+        gate.pause(not control.paused.is_set())
         refresh(icon)
 
     def pause_key() -> None:
         """12-11: the shortcut that works anywhere (hotkey.py): no question asked, a notice says it."""
         toggle_pause(icon, None)
+        if not gate.enabled:
+            return
         from . import hotkey
         try:
             icon.notify(*pause_text(control.paused.is_set(), load_settings(cfg.data_dir).ui_lang, hotkey.STATE.get("key") or ""))
@@ -595,10 +607,16 @@ def run_tray(cfg: Config, login: bool = False) -> int:
             return snips[0] if snips else None
 
         def state(self) -> dict:
-            return {"status": control.status, "paused": control.paused.is_set(), "kept": control.kept}
+            return {"status": control.status, "paused": not gate.enabled or control.paused.is_set(),
+                    "generation": control.paused.generation, "resumed_at": control.paused.resumed_at,
+                    "kept": control.kept}
+
+        def consent_changed(self):
+            gate.refresh()
+            refresh(icon)
 
         def pause(self, on: bool) -> None:
-            (control.paused.set if on else control.paused.clear)()
+            gate.pause(on)
             refresh(icon)
 
         def quit(self) -> None:
@@ -611,6 +629,18 @@ def run_tray(cfg: Config, login: bool = False) -> int:
     window, modes = AppWindow(), WindowModes(cfg.data_dir)
     ui_lock = threading.Lock()
 
+    def desktop_closed(proc):
+        # Called with ui_lock held. A late exit must never invalidate a newer window.
+        if window.proc is proc:
+            window.proc = None
+            if ui and ui[0].api.clips:
+                ui[0].api.clips.desktop_closed()
+
+    def watch_desktop(proc):
+        proc.wait()
+        with ui_lock:
+            desktop_closed(proc)
+
     def show_mode(mode):
         from .web import WebUI
         with ui_lock:
@@ -622,10 +652,16 @@ def run_tray(cfg: Config, login: bool = False) -> int:
                     ui[0].open()
                     return
             running = window.proc and window.proc.poll() is None
+            if window.proc and not running:
+                desktop_closed(window.proc)
             if mode == "toggle" and not running:
                 mode = "full" if load_settings(cfg.data_dir).quick_full else "mini"
             try:
+                old = window.proc
                 window.show(ui[0].url)
+                if window.proc and window.proc is not old:
+                    threading.Thread(target=watch_desktop, args=(window.proc,),
+                                     name="desktop-exit", daemon=True).start()
                 # A new window starts full. Don't queue a redundant "full" command
                 # that could undo a Quick Search click during startup.
                 if running or mode != "full":
@@ -659,7 +695,6 @@ def run_tray(cfg: Config, login: bool = False) -> int:
         threading.Thread(target=shut_down, args=(icon, item is not None), name="quit", daemon=True).start()
 
     def shut_down(icon, normal_exit) -> None:
-        import faulthandler
         if normal_exit and ui:
             try:
                 ui[0].api.update_on_exit()
@@ -669,7 +704,7 @@ def run_tray(cfg: Config, login: bool = False) -> int:
         # log (the clue to fix it for good), and after 25 s leave anyway: by then the
         # recorder has saved what it had, and SQLite is safe against a sudden exit.
         try:
-            faulthandler.dump_traceback_later(15, repeat=False, file=sys.stdout)
+            sessionlog.arm_traceback(15)
         except Exception:
             pass
         hard = threading.Timer(25, lambda: (print("[tray] quit took too long: leaving now"), os._exit(0)))
@@ -680,7 +715,7 @@ def run_tray(cfg: Config, login: bool = False) -> int:
         except Exception:
             pass
         for step in (window.close, (lambda: ui and ui[0].stop()), control.stop.set,
-                     lambda: worker.join(timeout=20)):    # finish the screenshot, save stats
+                     lambda: worker.ident is not None and worker.join(timeout=20)):    # finish the screenshot, save stats
             try:
                 step()
             except Exception as e:
@@ -705,7 +740,22 @@ def run_tray(cfg: Config, login: bool = False) -> int:
         else:
             show_mode("full")
 
+    worker = threading.Thread(target=recorder_main, name="recorder", daemon=True)
+
+    from .consent import RecordingGate
+
+    def start_capture():
+        try:
+            autostart_by_default(cfg.data_dir)
+        except Exception:
+            pass
+        worker.start()
+
+    gate = RecordingGate(cfg.data_dir, control, start_capture)
+
     def pause_label(item):
+        if not gate.enabled:
+            return tool_label("Recording off · Open DeskMemory", "录制未开启 · 打开 DeskMemory", "錄製未開啟 · 開啟 DeskMemory")(item)
         if sys.platform != "darwin":
             return "Resume recording" if control.paused.is_set() else "Pause recording"
         if control.paused.is_set():
@@ -723,8 +773,7 @@ def run_tray(cfg: Config, login: bool = False) -> int:
         pystray.MenuItem(tool_label("Quit DeskMemory", "退出 DeskMemory", "結束 DeskMemory") if sys.platform == "darwin" else "Quit DeskMemory", quit_),
     )
     from .tray_menu import icon_class
-    icon = icon_class(pystray.Icon)("DeskMemory", make_icon("recording", brainicon_size()), "DeskMemory", menu)
-    worker = threading.Thread(target=recorder_main, name="recorder", daemon=True)
+    icon = icon_class(pystray.Icon)("DeskMemory", make_icon("paused", brainicon_size()), "DeskMemory", menu)
 
     def listen_for_show() -> None:
         """Someone started DeskMemory again (Start menu, desktop icon): show OUR window."""
@@ -741,8 +790,6 @@ def run_tray(cfg: Config, login: bool = False) -> int:
         while not control.stop.is_set():
             if win32event.WaitForSingleObject(show_event, 1000) == win32event.WAIT_OBJECT_0:
                 open_ui(icon, None)
-
-    quiet = login or (is_store() and just_booted())
 
     def reminders() -> None:
         """12-10: a to-do with a date (and time) pops up in the corner when its time comes,
@@ -787,7 +834,7 @@ def run_tray(cfg: Config, login: bool = False) -> int:
                         ui.append(WebUI(cfg, recorder=RecorderHooks()).start())
             except Exception as exc:
                 print("[tray] clipboard unavailable:", type(exc).__name__)
-        worker.start()
+        gate.refresh()
         threading.Thread(target=reminders, name="reminders", daemon=True).start()
         from . import hotkey
         if sys.platform in ("win32","darwin"):
@@ -805,6 +852,7 @@ def run_tray(cfg: Config, login: bool = False) -> int:
             open_ui(icon, None)
         # Keep icon and tooltip up to date (privacy pauses, `safe on` typed in a terminal).
         while not control.stop.is_set():
+            gate.refresh()
             refresh(icon)
             if error:      # recording can't work: say so plainly and close, rather than
                 stopped_box(cfg.data_dir, error[0])   # sit in the tray looking fine

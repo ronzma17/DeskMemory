@@ -22,7 +22,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from .redact import redact
+from .redact import redact_data, redact_for_ai, redact_snippet
 from .selfscreen import own_window
 from .sensitive import is_private
 
@@ -261,11 +261,11 @@ def promise_lines(store, d: str, limit: int = 12) -> list[dict]:
         for h in store.search(w, limit=6, since=a, until=b):
             if not _task_source(store, h):
                 continue
-            line = h.snippet.replace("[", "").replace("]", "").strip()
+            line = redact_snippet(h.snippet).strip()
             if line.lower() in seen:
                 continue
             seen.add(line.lower())
-            out.append({"id": h.id, "time": datetime.fromtimestamp(h.ts).strftime("%H:%M"),
+            out.append({"id": h.id, "time": datetime.fromtimestamp(h.last_ts or h.ts).strftime("%H:%M"),
                         "program": h.app, "window": h.window_title, "line": line[:200]})
             if len(out) >= limit:
                 return out
@@ -276,7 +276,7 @@ def digest(store, f: dict, promises: list[dict]) -> str:
     """What the AI gets: small (a few thousand characters) and redacted."""
     acts = []
     for i, x in enumerate(f["activities"]):
-        text = store.capture_text(x["cover"]) if x["cover"] else ""
+        text = redact_for_ai(store.capture_text(x["cover"])) if x["cover"] else ""
         lines = [ln for ln in text.splitlines() if len(ln.strip()) > 3]
         spans = ", ".join(f"{datetime.fromtimestamp(s):%H:%M}-{datetime.fromtimestamp(e):%H:%M}"
                           for s, e in x["spans"][:4])
@@ -285,7 +285,7 @@ def digest(store, f: dict, promises: list[dict]) -> str:
                      "sample_text": " | ".join(lines)[:SNIPPET]})
     body = {"day": f["day"], "active_minutes": round(f["active_s"] / 60), "files_touched": f["files"],
             "activities": acts, "promise_candidates": promises}
-    return redact(json.dumps(body, ensure_ascii=False))[0]
+    return json.dumps(redact_data(body), ensure_ascii=False)
 
 
 SYSTEM = """You write a short work diary from facts about one day on the user's computer.
@@ -339,11 +339,11 @@ def _ask_json(provider, system: str, payload: str) -> dict:
         reply = provider.step(system, contents, None, retries=1)
         text = "".join(p.get("text", "") for p in reply.get("parts", []) if not p.get("thought"))
         try:
-            return _parse(text)
+            return redact_data(_parse(text))
         except ValueError as e:
             if attempt:
                 raise
-            contents = contents + [{"role": "model", "parts": [{"text": text[:4000]}]},
+            contents = contents + [{"role": "model", "parts": [{"text": redact_for_ai(text)[:4000]}]},
                                    {"role": "user", "parts": [{"text":
                                     f"That wasn't valid JSON ({e}). Reply again with ONLY the JSON object."}]}]
 
@@ -989,8 +989,9 @@ def evidence_for(store, item: dict, per_item: int = 8) -> list[dict]:
             if h.id in seen or not _task_source(store, h):
                 continue
             seen.add(h.id)
-            out.append({"screen_id": h.id, "time": datetime.fromtimestamp(h.ts).strftime("%m-%d %H:%M"),
-                        "window": h.window_title[:80], "line": h.snippet[:220]})
+            out.append({"screen_id": h.id, "time": datetime.fromtimestamp(h.last_ts or h.ts).strftime("%m-%d %H:%M"),
+                        "window": redact_for_ai(h.window_title)[:80],
+                        "line": redact_snippet(h.snippet)[:220]})
     return out[:per_item]
 
 
@@ -1028,7 +1029,7 @@ def check_loops(store, provider, lang: str = "English", now: float | None = None
         store.set_meta(LOOPS_CHECKED, str(now))
     if not batch:
         return {"checked": 0, "done": 0}
-    payload = redact(json.dumps(batch, ensure_ascii=False))[0]
+    payload = json.dumps(redact_data(batch), ensure_ascii=False)
     out = _ask_json(provider, CHECK_SYSTEM.replace("{lang}", lang), payload)
     results = {str(r.get("id")): r for r in out.get("results", []) if isinstance(r, dict)}
     found = {i: r for i, r in results.items() if r.get("done") is True}
@@ -1174,7 +1175,7 @@ def write_week(store, provider, d: str, lang: str = "Simplified Chinese") -> dic
         # Unconfirmed screen suggestions are not commitments in the weekly report.
         body["open_loops_seen"] = [o["text"] for x in w["days"] for o in loops(store, x["day"])
                                    if o["status"] == "open" and not o["pending"]][:10]
-        payload = redact(json.dumps(body, ensure_ascii=False))[0]
+        payload = json.dumps(redact_data(body), ensure_ascii=False)
     if not body["days"]:
         raise ValueError("nothing recorded that week")
     if w.get("active_s", 0) < WEEK_MIN_S:

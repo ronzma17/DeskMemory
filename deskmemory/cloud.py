@@ -62,20 +62,20 @@ def snapshot_time(f: dict) -> float:
     return 0.0
 
 
-def finish_unpack(data_dir: Path, master: bytes, r: dict, token: str | None = None, progress=None) -> dict:
+def finish_unpack(data_dir: Path, master: bytes, r: dict, token: str | None = None, progress=None, *,
+                  allow_text_only: bool = False) -> dict:
     """After backup.import_all: a v2 snapshot's screenshots come from its Drive packs. Then the
     screens whose picture isn't here become text only, as before."""
     from . import backup, packs
     if not isinstance(r, dict) or not r.get("packs"):
         return r
-    got = {"screenshots": 0}
-    if token:
-        try:
-            got = packs.fill(data_dir, master, token, progress=progress)
-        except drive.DriveError as e:
-            print(f"[cloud] screenshots not brought back from Drive: {e}")
+    # Propagate a download failure before dropping any paths or marking a
+    # restore ready. Even explicit text recovery must not ignore network errors.
+    got = packs.fill(data_dir, master, token, progress=progress, allow_text_only=allow_text_only)
     r = {**r, "screenshots": got["screenshots"]}
-    r["text_only"] = backup._forget_missing_images(Path(data_dir), master)
+    if got.get("incomplete"):
+        r["incomplete"] = True
+    r["text_only"] = backup._forget_missing_images(Path(data_dir), master, packs_complete=not got.get("incomplete"))
     r.pop("packs", None)
     return r
 USER_CHANGED = "user_changed_at"   # 12-10: set by triggers in store.py / uploads.py
@@ -402,9 +402,14 @@ def _drop_pending(store, data_dir: Path) -> None:
         p = json.loads(store.get_meta(PENDING) or "null") or {}
     except ValueError:
         p = {}
-    if isinstance(p, dict) and p.get("file") and "/" not in p["file"] and "\\" not in p["file"]:
-        (Path(data_dir) / p["file"]).unlink(missing_ok=True)
     store.set_meta(PENDING, "")
+    name = p.get("file") if isinstance(p, dict) else None
+    if (isinstance(name, str) and name.startswith("cloud-upload-") and name.endswith(".smbak.tmp")
+            and "/" not in name and "\\" not in name):
+        try:
+            (Path(data_dir) / name).unlink(missing_ok=True)
+        except OSError:
+            pass  # sweep() can retry later. The snapshot must no longer be resumable.
 
 
 def sweep(data_dir: Path, keep: str | None = None, min_age: float = 3600) -> list[str]:
@@ -519,8 +524,11 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
     carries on from where Google stopped receiving instead of packing and sending it all again.
     Nothing half-sent ever shows up in Drive (Google only makes the file once it's all there),
     and the older copies are deleted only after the new one is complete."""
-    from .backup import export_all
+    from .backup import PACKS_PENDING, export_all
     import secrets
+    with store.lock:
+        if store.get_meta(PACKS_PENDING):
+            raise drive.DriveError("Drive backup incomplete: restore the missing files before uploading")
     now = now or time.time()
     def check():
         _check_stop()
@@ -772,11 +780,16 @@ def computers(drive_tok: str, relay_url: str, relay_token: str) -> list[dict]:
 
 
 def restore(data_dir: Path, relay_token: str, relay_url: str, s, device: str | None = None,
-            drive_tok: str | None = None, progress=None) -> dict:
+            drive_tok: str | None = None, progress=None, *, allow_text_only: bool = False) -> dict:
     """New PC (or Settings > Restore): that computer's newest Drive backup + its key from the
     server -> a working data folder. device=None: the newest backup of any computer.
-    progress(phase, done, total), phase = "download" | "unpack"."""
+    progress(phase, done, total), phase = "download" | "unpack".
+    allow_text_only: explicitly salvage a copy missing Drive packs. That copy cannot upload."""
+    import tempfile
     from .backup import import_all
+    data_dir = Path(data_dir)
+    if (data_dir / "screenmemory.db").exists():
+        raise RuntimeError("This folder already has data. Restore only into a fresh folder.")
     token = drive_tok or drive_token(data_dir, s)
     backups = drive.list_backups(token)
     if device:
@@ -786,14 +799,27 @@ def restore(data_dir: Path, relay_token: str, relay_url: str, s, device: str | N
     newest = backups[0]
     dev = drive.device_of(newest)
     key = get_key(relay_url, relay_token, None if dev == "main" else dev)
-    tmp = Path(data_dir).parent / f"deskmemory-restore-{int(time.time())}.smbak"
     from . import jobs
-    jobs.need_room(tmp.parent, 2 * int(newest.get("size") or 0))   # the download, then it unpacked
-    try:
+    data_dir.parent.mkdir(parents=True, exist_ok=True)
+    jobs.need_room(data_dir.parent, 2 * int(newest.get("size") or 0))
+    # The CLI restores alongside login files. Stage the entire download so a
+    # disconnect cannot leave a live partial database that prevents a retry.
+    with tempfile.TemporaryDirectory(dir=data_dir.parent, prefix=".dm-download-") as work:
+        tmp, stage = Path(work) / "backup.smbak", Path(work) / "restore"
         drive.download(token, newest["id"], tmp, progress=_phase(progress, "download"), total=int(newest.get("size") or 0))
-        r = import_all(tmp, data_dir, master=key, progress=_phase(progress, "unpack"))
-    finally:
-        tmp.unlink(missing_ok=True)
-    r = finish_unpack(data_dir, key, r, token, progress=progress)   # 12-16: the screenshots from the packs
+        r = import_all(tmp, stage, master=key, progress=_phase(progress, "unpack"))
+        tmp.unlink()
+        r = finish_unpack(stage, key, r, token, progress=progress, allow_text_only=allow_text_only)
+        if not data_dir.exists():
+            stage.rename(data_dir)
+        else:
+            # Preserve sign-in and the instance lock. Publish the database last.
+            items = sorted(stage.iterdir(), key=lambda p: p.name == "screenmemory.db")
+            for item in items:
+                dst = data_dir / item.name
+                if dst.exists() and (item.is_dir() or item.name == "screenmemory.db"):
+                    raise RuntimeError("Restore would replace existing data")
+            for item in items:
+                item.replace(data_dir / item.name)
     r["backup"] = newest["name"]
     return r

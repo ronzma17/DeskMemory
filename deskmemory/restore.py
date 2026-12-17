@@ -23,10 +23,12 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from . import consent
+
 READY = "RESTORE_READY"
 DONE = "restored.json"
 # this PC's own things, copied into the restored folder: still signed in, same app lock
-KEEP_HERE = ("ai_relay_token.dpapi", "ai_key.dpapi", "google_refresh.dpapi", "applock.json")
+KEEP_HERE = ("ai_relay_token.dpapi", "ai_key.dpapi", "google_refresh.dpapi", "applock.json", consent.FILE)
 
 
 def pending_dir(data_dir: Path) -> Path:
@@ -70,7 +72,21 @@ def is_ready(data_dir: Path) -> dict | None:
 
 def apply_pending(data_dir: Path) -> str | None:
     """At start-up: swap in a prepared restore. Returns a line for the log, or None."""
+    from .instance import AlreadyRunning, restore_access
+
     data_dir = Path(data_dir)
+    if not (pending_dir(data_dir) / READY).is_file():
+        return None
+    try:
+        with restore_access(data_dir):
+            # Re-read READY under the lock. A concurrent launch may have finished
+            # the swap, or the running app may have cancelled it.
+            return _apply_locked(data_dir)
+    except AlreadyRunning:
+        return None    # keep READY for the next real restart
+
+
+def _apply_locked(data_dir: Path) -> str | None:
     info = is_ready(data_dir)
     if info is None:
         return None
@@ -148,21 +164,14 @@ def wait_for_previous(timeout_s: float = 40) -> None:
     """Started by relaunch(): wait until the DeskMemory that started us has exited, so its
     database and tray lock are free before the restore is swapped in."""
     pid = os.environ.pop(WAIT_ENV, "")
-    if sys.platform == "darwin" and pid.isdigit() and int(pid) > 0:
-        import psutil
-        try:
-            psutil.Process(int(pid)).wait(timeout=timeout_s)
-        except psutil.NoSuchProcess:
-            pass
-        except psutil.TimeoutExpired:
-            raise SystemExit("Previous DeskMemory process is still running")
+    if sys.platform not in ("darwin", "win32") or not pid.isdigit() or int(pid) <= 0:
         return
-    if not pid.isdigit() or sys.platform != "win32":
-        return
-    import ctypes
-    k32 = ctypes.windll.kernel32
-    h = k32.OpenProcess(0x00100000, False, int(pid))      # SYNCHRONIZE
-    if h:
-        k32.WaitForSingleObject(h, int(timeout_s * 1000))
-        k32.CloseHandle(h)
-    time.sleep(0.5)                                       # Windows lets go of its files
+    import psutil
+    try:
+        psutil.Process(int(pid)).wait(timeout=timeout_s)
+    except psutil.NoSuchProcess:
+        pass
+    except (psutil.TimeoutExpired, psutil.AccessDenied):
+        raise SystemExit("Previous DeskMemory process has not confirmed exit") from None
+    if sys.platform == "win32":
+        time.sleep(0.5)                                   # Windows lets go of its files

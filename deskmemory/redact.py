@@ -81,12 +81,21 @@ _KNOWN_KEYS = re.compile(
     r"|eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"  # JWT login token
     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----")       # PEM private key header
 
-# "password: hunter2", "API_KEY=abc", "密码：123456" -> group "value" is the secret.
+# Keep quotes and field names intact. Quoted values can include whitespace,
+# non-Latin characters, commas and JSON escapes. A clipped input may have no
+# closing quote, so redact to the end of that line in that case.
+_SECRET_NAME = re.compile(
+    r"password|passwd|pwd|passcode|secret|token|api[_ -]?key|access[_ -]?key"
+    r"|client[_ -]?secret|密[码碼]|口令|密[钥鑰]|金鑰", re.I)
 _LABELLED = re.compile(
-    r"(?i)(?:password|passwd|pwd|passcode|secret|token|api[_ -]?key|access[_ -]?key"
-    r"|client[_ -]?secret|密码|口令|密钥)"
-    # The value ends at a space, comma, or Chinese character (no spaces in Chinese).
-    r"\s*[:=：]\s*(?P<value>[^\s,;，；\u2e80-\u9fff\u3000-\u303f\uff00-\uffef]{4,})")
+    rf"""(?:{_SECRET_NAME.pattern})(?:\\?["'])?\s*[:=：]\s*"""
+    r'''(?:"(?P<double>(?:\\.|[^"\\\r\n])*)'''
+    r"""|'(?P<single>(?:\\.|[^'\\\r\n])*)"""
+    r'''|\\"(?P<escaped>(?:\\.|[^"\\\r\n])*?)(?=\\"|[\r\n]|\Z)'''
+    r"""|(?P<plain>[^\s,;，；"'}\u2e80-\u9fff\u3000-\u303f\uff00-\uffef]{4,}"""
+    r"|[\u2e80-\u9fff][^\s,;，；。]+))", re.I)
+_AUTH = re.compile(r"(?i)\b(?:bearer|authorization:\s*basic)\s+(?P<value>[a-z0-9_+/=.\-]{6,})")
+_SESSION = re.compile(r"(?i)[?&](?:t|session(?:_id)?|auth)=(?P<value>[\w.+%~-]{8,})")
 
 # '=' only at the end (base64 padding), so "API_KEY=abc..." splits into name and value.
 _TOKENISH = re.compile(r"[A-Za-z0-9_\-+/]{24,}={0,2}")
@@ -167,16 +176,19 @@ def _in_url_path(text: str, start: int) -> bool:
 
 
 # ---- verification codes -----------------------------------------------------------
+_ZH_CODE = r"(?:验证码|驗證碼|校验码|校驗碼|动态码|動態碼|动态密码|動態密碼|一次性密[码碼]|安全[码碼])"
+_GAP = r"[^\S\r\n]{0,3}(?:[-‐‑–—−－][^\S\r\n]{0,3})?"
+_DIGITS = rf"(?P<value>(?<!\d)\d(?:{_GAP}\d){{3,7}}(?!\d))"
 _CODE = re.compile(
-    r"(?i)(?:验证码|校验码|动态码|动态密码|verification code|security code|confirmation code"
-    r"|one[- ]time (?:pass)?code|\botp\b|\b2fa\b|your code is|code is)"
-    r"[^0-9\n]{0,16}?(?P<value>(?<!\d)\d{4,8}(?!\d))")
+    rf"(?i)(?:{_ZH_CODE}|verification code|security code|confirmation code"
+    r"|one[- ]time (?:pass(?:word|code)|code)|(?<![a-z])(?:otp|2fa)(?![a-z])|your code\b|code is)"
+    r"[^\d\r\n]{0,16}?(?:\r?\n[ \t]*)?" + _DIGITS)
 
 
 # ...and the other word order: "482913 is your one-time passcode".
 _CODE_BEFORE = re.compile(
-    r"(?i)(?P<value>(?<!\d)\d{4,8}(?!\d))\s+is your\s+(?:[\w-]+\s+){0,2}"
-    r"(?:code|passcode|otp|verification code)")
+    _DIGITS + r"(?:\s+is your\s+(?:[\w-]+\s+){0,2}(?:code|passcode|otp|verification code)"
+    rf"|\s*是(?:您|你)的{_ZH_CODE})", re.I)
 
 
 def find_sensitive(text: str) -> list[Finding]:
@@ -187,8 +199,11 @@ def find_sensitive(text: str) -> list[Finding]:
             found.append(Finding(m.start(), m.end(), "card"))
     for m in _KNOWN_KEYS.finditer(text):
         found.append(Finding(m.start(), m.end(), "secret"))
-    for m in _LABELLED.finditer(text):
-        found.append(Finding(m.start("value"), m.end("value"), "secret"))
+    for pattern in (_LABELLED, _AUTH, _SESSION):
+        for m in pattern.finditer(text):
+            value = m.lastgroup
+            if m.group(value):
+                found.append(Finding(m.start(value), m.end(value), "secret"))
     for m in _TOKENISH.finditer(text):
         if _in_url_path(text, m.start()):
             continue
@@ -212,7 +227,7 @@ def _merge(found: list[Finding]) -> list[Finding]:
     return out
 
 
-def _echoes(text: str, findings: list[Finding]) -> list[Finding]:
+def _echoes(text: str, values: set[tuple[str, str]]) -> list[Finding]:
     """The same values again, wherever else they appear in this text.
 
     We run three OCR engines on one screen. Only one of them may read the
@@ -221,26 +236,105 @@ def _echoes(text: str, findings: list[Finding]) -> list[Finding]:
     (Found on a live test, 2026-11-20.)
     """
     out = []
-    for value, kind in {(text[f.start:f.end], f.kind) for f in findings}:
+    for value, kind in values:
         if len(value) < 4 or value.startswith("["):
             continue
-        for m in re.finditer(r"(?<![\w])" + re.escape(value) + r"(?![\w])", text):
+        if kind == "code":
+            # OCR engines disagree about digit grouping and full-width digits.
+            digits = [int(ch) for ch in value if ch.isdecimal()]
+            number = _GAP.join(f"[{n}{chr(0xff10+n)}]" for n in digits)
+            pattern = r"(?<![a-zA-Z0-9])" + number + r"(?![a-zA-Z0-9])"
+        elif value in text:
+            pattern = r"(?<!\w)" + re.escape(value) + r"(?!\w)"
+        else:
+            continue
+        for m in re.finditer(pattern, text):
             out.append(Finding(m.start(), m.end(), kind))
     return out
 
 
+def _with_echoes(text: str) -> list[Finding]:
+    findings = find_sensitive(text)
+    values = {(text[f.start:f.end], f.kind) for f in findings}
+    return _merge(findings + _echoes(text, values))
+
+
 def redact(text: str) -> tuple[str, Counter]:
     """Replace every finding with its tag. Returns (new_text, counts by kind)."""
-    findings = find_sensitive(text)
-    findings = _merge(findings + _echoes(text, findings))
-    counts = Counter(f.kind for f in findings)
+    findings = _with_echoes(text)
+    return _replace(text, findings), Counter(f.kind for f in findings)
+
+
+def _replace(text: str, findings: list[Finding]) -> str:
     parts, pos = [], 0
     for f in findings:
         parts.append(text[pos:f.start])
         parts.append(TAGS[f.kind])
         pos = f.end
     parts.append(text[pos:])
-    return "".join(parts), counts
+    return "".join(parts)
+
+
+_HOME = re.compile(
+    r"""(?i)(?:[a-z]:[\\/]+users[\\/]+|(?<![\w/])/(?:users|home)/)[^\\/\r\n"'<>|:]+""")
+
+
+def redact_for_ai(text: str) -> str:
+    """Keep filenames useful while hiding the local user in common home paths."""
+    return _HOME.sub("~", redact(text)[0])
+
+
+def redact_snippet(snippet: str) -> str:
+    """Strip search highlights that can split a label or value, e.g. [password]."""
+    return redact_for_ai(snippet.replace("[", "").replace("]", ""))
+
+
+def _map_text(value, transform):
+    if isinstance(value, str):
+        return transform(value)
+    if isinstance(value, (list, tuple)):
+        return [_map_text(x, transform) for x in value]
+    if isinstance(value, dict):
+        return {_map_text(k, transform): TAGS["secret"] if isinstance(k, str) and _SECRET_NAME.fullmatch(k)
+                else _map_text(v, transform) for k, v in value.items()}
+    return value
+
+
+def redact_data(value):
+    """Redact JSON-compatible content before quoting, escaping or clipping it.
+
+    A secret may be embedded in a string, a key (weekly report titles), or
+    the value of a credential field. Leave ordinary numbers and IDs intact.
+    """
+    # A title can label a code that also occurs on its own in an OCR excerpt.
+    # Apply these echoes only to strings, never to numeric IDs or timestamps.
+    matches = {}
+
+    def collect(text):
+        if text not in matches:
+            matches[text] = find_sensitive(text)
+        return text
+
+    _map_text(value, collect)
+    known = {(s[f.start:f.end], f.kind) for s, hits in matches.items() for f in hits}
+    masked = {s: _HOME.sub("~", _replace(s, _merge(hits + _echoes(s, known))))
+              for s, hits in matches.items()}
+    return _map_text(value, masked.__getitem__)
+
+
+_EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w.-]+\.\w+")
+_LOCAL_PATH = re.compile(
+    r"""(?i)(?:file:/+|(?<![a-z0-9])[a-z]:[\\/]|\\\\|~[/\\]|(?<![\w/])/(?!/))"""
+    r"""[^\r\n"'<>|:]*""")
+_QUERY = re.compile(r"""([?&#][\w.%~-]+=)[^&#\s"')]*?(?=:\d+:\d+\b|[&#\s"')]|\Z)""")
+
+
+def redact_report(text: str) -> str:
+    """Additional masking for manual diagnostics, not a user's contact field."""
+    text = _QUERY.sub(r"\1[redacted]", text)
+    text = _LOCAL_PATH.sub("[PATH]", text)
+    text = _EMAIL.sub("[EMAIL]", text)
+    return redact(text)[0]
 
 
 def _short_random(seg: str) -> bool:
@@ -282,28 +376,21 @@ def join_words(words) -> tuple[str, list]:
 def sensitive_boxes(lines, pad: int = 3) -> list[tuple[int, int, int, int]]:
     """Rectangles (left, top, right, bottom) on the screenshot to black out.
 
-    `lines` comes from ALL OCR engines. Pass 1 finds sensitive values line by
-    line; pass 2 also boxes those values where another engine read them without
-    their keyword (see _echoes).
+    Keep line breaks so a code on the line after its label is still detected.
+    Apply the same rules to all OCR engines as we do to stored text.
     """
     joined = [join_words(words) for words in lines]
-    values = set()
-    hits = []  # (line index, Finding)
-    for i, (text, _) in enumerate(joined):
-        for f in find_sensitive(text):
-            hits.append((i, f))
-            values.add(text[f.start:f.end])
-    for i, (text, _) in enumerate(joined):
-        for v in values:
-            if len(v) < 4:
-                continue
-            for m in re.finditer(r"(?<![\w])" + re.escape(v) + r"(?![\w])", text):
-                hits.append((i, Finding(m.start(), m.end(), "echo")))
-    boxes = []
-    for i, f in hits:
-        for start, end, (x, y, w, h) in joined[i][1]:
-            if start < f.end and f.start < end:  # this word is (part of) the finding
-                box = (int(x) - pad, int(y) - pad, int(x + w) + pad, int(y + h) + pad)
-                if box not in boxes:  # pass 2 finds pass 1's hits again
-                    boxes.append(box)
-    return boxes
+    hits = iter(_with_echoes("\n".join(text for text, _ in joined)))
+    hit = next(hits, None)
+    boxes = {}
+    offset = 0
+    for text, spans in joined:
+        for start, end, (x, y, w, h) in spans:
+            while hit and hit.end <= offset + start:
+                hit = next(hits, None)
+            if hit is None:
+                return list(boxes)
+            if hit.start < offset + end:
+                boxes[(int(x) - pad, int(y) - pad, int(x + w) + pad, int(y + h) + pad)] = None
+        offset += len(text) + 1
+    return list(boxes)

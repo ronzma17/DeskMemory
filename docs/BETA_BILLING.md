@@ -26,19 +26,25 @@ gcloud run deploy screenmemory-relay-beta --source . --region us-west1 --project
 
 ## 3 · Stripe 事件清单
 
-到 [Stripe](https://dashboard.stripe.com/) 选 **DeskMemory Beta → Workbench → Webhooks**。检查目标为 `screenmemory-relay-beta-379240582992.us-west1.run.app/v1/stripe/webhook`，保留现有 7 项，新增最后两项。手工脚本直接请求 relay，不会出现在 Stripe 的事件列表中。
+到 [Stripe](https://dashboard.stripe.com/) 选 **DeskMemory Beta → Workbench → Webhooks**。检查目标为 `screenmemory-relay-beta-379240582992.us-west1.run.app/v1/stripe/webhook`，对照下列 13 项，缺少的补上。手工脚本直接请求 relay，不会出现在 Stripe 的事件列表中。
 
 - checkout.session.completed
 - checkout.session.async_payment_succeeded
 - checkout.session.async_payment_failed
 - invoice.paid
+- invoice.payment_failed
+- invoice.payment_action_required
+- invoice.voided
+- customer.subscription.pending_update_expired
 - customer.subscription.updated
 - customer.subscription.deleted
 - charge.refunded
 - charge.dispute.created
 - charge.dispute.closed
 
-正式环境上线前要补两项 async、charge.refunded 和两项 dispute，最终核对九项。迁移到个人账号和批准正式收费前不操作 Live。年付不开放优惠码，门户换套餐不输入优惠码。
+若需测试年付续费提醒，另加 `invoice.upcoming`。在沙盒按 [订阅验收表](BETA.md) 逐一核对付款、发票、套餐和到期日。请勿在 Live 或正式服务运行这些测试。
+
+Stripe 测试时钟只会推进 Stripe 侧的时间。服务端使用当前时间验证报价和处理未来账期。Webhook 返回 200 只表示收到了事件。若切换日期尚未到达，核对服务端的预约状态，并将到期切换列为待实测。
 
 ## 4 · 签名测试与跨实例去重
 

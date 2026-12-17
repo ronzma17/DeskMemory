@@ -45,6 +45,20 @@ def test_two_computers_become_one_memory(tmp_path):
         s.close()
 
 
+def test_kept_screenshots_follow_the_new_capture_id(tmp_path):
+    from deskmemory import uploads
+    work, wd, _ = memory(tmp_path / "work", "acme", 1_795_000_000.0)
+    home, hd, original = memory(tmp_path / "home", "zeta", 1_795_100_000.0)
+    try:
+        uploads.keep_shots(home, [original])
+        merge.merge(home, hd, work, wd)
+        copied = work.conn.execute("SELECT id FROM captures WHERE dhash='hzeta'").fetchone()[0]
+        assert original != copied and uploads.kept_shots(work) == {copied}
+    finally:
+        work.close()
+        home.close()
+
+
 def test_this_computers_page_choices_and_settings_survive_signing_in(tmp_path):
     """12-11: signing in brings the account's memory here; what you picked on this computer
     (sort, Day / Week, the sidebar order, all settings) used to flip back to the account's."""

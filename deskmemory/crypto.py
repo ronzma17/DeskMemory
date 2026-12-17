@@ -112,6 +112,22 @@ def decrypt_bytes(master: bytes, blob: bytes) -> bytes:
     return AESGCM(subkey(master, "images")).decrypt(nonce, blob[len(_MAGIC) + _NONCE:], _MAGIC)
 
 
+def encrypt_stream(master: bytes, target, chunks) -> None:
+    """Same SMe1 format as encrypt_bytes, for a private staged file only.
+    The caller discards the entire file on any read, write or finalization error.
+    """
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+    nonce = os.urandom(_NONCE)
+    enc = Cipher(algorithms.AES(subkey(master, "images")), modes.GCM(nonce)).encryptor()
+    enc.authenticate_additional_data(_MAGIC)
+    target.write(_MAGIC + nonce)
+    for chunk in chunks:
+        target.write(enc.update(chunk))
+    target.write(enc.finalize())
+    target.write(enc.tag)
+
+
 def write_encrypted(master: bytes, path: Path, data: bytes) -> None:
     # 12-10: the day's folder may not exist yet (merging into an account backup that only
     # carried key screenshots, so it has no folder for that day): make it

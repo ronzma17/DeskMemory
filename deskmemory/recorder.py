@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import secrets
 import sys
 import threading
 import time
@@ -11,19 +12,19 @@ from pathlib import Path
 import psutil
 from PIL import Image, ImageDraw
 
-from .capture import ChangeDetector, grab_screen
+from .capture import ChangeDetector, FrameRetries, grab_screen
 from .config import Config
 from .browser import BrowserWatcher, find_profiles
 from .files import FileWatcher, default_watch_roots
 from .ocr import LangPlan, MultiOcr
 from .privacy import (apply_mask, is_blank, load_settings, privacy_mask, settings_path,
                       skip_reason)
-from .redact import redact, sensitive_boxes
+from .redact import sensitive_boxes
 from . import advice, backup, busy, cloud, diagnostics, jobs, retention, selfscreen
 from .pace import Pace, announce, system_sensors, TELL_AFTER
 from .crypto import write_encrypted
 from .instance import SingleInstance
-from .store import Store
+from .store import Store, redact_capture
 from .window import active_window, visible_windows
 
 
@@ -47,15 +48,21 @@ def save_image(img: Image.Image, cfg: Config, ts: float, key: bytes) -> str:
     dt = datetime.fromtimestamp(ts)
     folder = cfg.shots_dir / dt.strftime("%Y-%m-%d")
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / (dt.strftime("%H%M%S_") + f"{int(ts * 1000) % 1000:03d}.jpg.enc")
+    # Give each attempt its own output and temporary file, even if the clock
+    # repeats or a previous write left its temporary file behind.
+    path = folder / (dt.strftime("%H%M%S_") + f"{int(ts * 1000) % 1000:03d}-{secrets.token_hex(10)}.jpg.enc")
     buf = io.BytesIO()
     # subsampling=0 (4:4:4): full colour detail. The usual 4:2:0 halves colour resolution,
     # which blurs coloured text and links, exactly what people zoom in to read.
     win = sys.platform == "win32"
     quality = min(cfg.jpeg_quality, 80) if win else cfg.jpeg_quality
     img.save(buf, "JPEG", quality=quality, subsampling=0, optimize=win)
-    write_encrypted(key, path, buf.getvalue())
-    return str(path.relative_to(cfg.data_dir))
+    try:
+        write_encrypted(key, path, buf.getvalue())
+    except Exception:
+        path.with_name(path.name + ".tmp").unlink(missing_ok=True)
+        raise
+    return path.relative_to(cfg.data_dir).as_posix()
 
 
 def stored_size(img: Image.Image) -> Image.Image:
@@ -100,6 +107,74 @@ def describe(s) -> str:
     return ", ".join(parts)
 
 
+class PauseEvent(threading.Event):
+    """Capture both edges, even if a complete pause occurred during one OCR call.
+
+    The recorder is the only consumer of the timestamps. Setting the flag from
+    the tray never waits for OCR, a disk write or a database lock.
+    """
+    def __init__(self):
+        super().__init__()
+        self.generation = 0
+        self.since = self.resumed_at = 0.0
+        self._edges = []
+        self._edge_lock = threading.Lock()
+
+    def set(self):
+        with self._edge_lock:
+            if not self.is_set():
+                self.since = time.time()
+                self.generation += 1
+                self._edges.append((True, self.since))
+                super().set()
+
+    def clear(self):
+        with self._edge_lock:
+            if self.is_set():
+                self.resumed_at = time.time()
+                self.generation += 1
+                self._edges.append((False, self.resumed_at))
+                super().clear()
+
+    def persist(self, store):
+        with self._edge_lock:
+            edges = self._edges[:]
+        for paused, at in edges:
+            (store.pause_start if paused else store.pause_end)(at)
+        if edges:
+            with self._edge_lock:
+                del self._edges[:len(edges)]
+
+
+class _FrameCancelled(Exception):
+    """The user's privacy rules or recording state changed during a capture."""
+
+
+def _revision(path):
+    st = path.stat()
+    return st.st_mtime_ns, st.st_size, st.st_ino
+
+
+def _check_failed_write(store, cfg, rel_path, revision):
+    """A failed return is not proof that the commit failed. Never delete on doubt."""
+    if not rel_path or revision is None:
+        return
+    try:
+        path = cfg.data_dir / rel_path
+        if (path.parent.parent != cfg.shots_dir or path.parent.is_symlink() or path.is_symlink()
+                or path.parent.name in ("", "..") or not path.name.endswith(".jpg.enc")):
+            return
+        row = store.conn.execute("SELECT id FROM captures WHERE image_path=? LIMIT 1", (rel_path,)).fetchone()
+        if row:
+            return row[0] if not store.conn.in_transaction else None
+        if _revision(path) == revision:
+            path.unlink(missing_ok=True)
+    except Exception:
+        # A database or filesystem outage may prevent verification. Preserve
+        # the file and let the caller handle the original failure.
+        return
+
+
 class Control:
     """How the tray (another thread) talks to a running recorder.
 
@@ -109,7 +184,7 @@ class Control:
 
     def __init__(self) -> None:
         self.stop = threading.Event()
-        self.paused = threading.Event()
+        self.paused = PauseEvent()
         self.status = "starting"
         self.kept = 0      # screenshots kept in this run
 
@@ -127,6 +202,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     store = Store(cfg.db_path)
     settings = load_settings(cfg.data_dir)
     detector = ChangeDetector(cfg.hash_size, cfg.hash_threshold)
+    retries = FrameRetries()
     ocr = MultiOcr(cfg.ocr_languages)
     import json as _json
     try:
@@ -135,26 +211,35 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
         lang_seen = {}
     langs = LangPlan(ocr.languages, lang_seen, save=lambda d: store.set_meta(LANG_SEEN, _json.dumps(d)))
     print(f"Recording every {cfg.interval_sec if cfg.interval_fixed else settings.capture_every}s (and at each window switch) | OCR engines: {', '.join(ocr.languages)}")
-    print(f"Data folder: {cfg.data_dir}")
+    if sys.stdout is sys.__stdout__:
+        print(f"Data folder: {cfg.data_dir}")
     print(mode_line(settings))
     store.redact_enabled = settings.safe_mode
     print(f"Your exclusions: {describe(settings)}  (change: python -m deskmemory exclude ...)")
 
+    store.pause_end(time.time())  # a pause left open by a crash ends now, before import
+    control.paused.persist(store)
+    if control.paused.is_set():
+        store.pause_start(control.paused.since)
+    if cfg.watch_files or cfg.browser_history:
+        from .consent import since as consent_since
+        since = consent_since(cfg.data_dir) or time.time()  # standalone record starts now
     watcher = None
     if cfg.watch_files:
         roots = ([Path(r) for r in settings.watch_folders] or [Path(r) for r in cfg.watch_roots]
                  or default_watch_roots())
         watcher = FileWatcher(cfg.db_path, roots, exclude_folders=settings.exclude_folders,
-                              exclude_file_words=settings.exclude_file_words)
+                              exclude_file_words=settings.exclude_file_words, settings=settings,
+                              control=control, since=since)
         watcher.start()
-        print("Watching files in: " + " | ".join(str(r) for r in roots))
+        print(f"Watching files in {len(roots)} folders")
     browser = None
     if cfg.browser_history:
         profiles = find_profiles()
         if profiles:
-            browser = BrowserWatcher(cfg.db_path, settings=settings)
+            browser = BrowserWatcher(cfg.db_path, settings=settings, control=control, since=since)
             browser.start()
-            print("Browser history from: " + ", ".join(f"{b}/{p}" for b, p, _ in profiles))
+            print(f"Browser history from {len(profiles)} profiles")
     print("Press Ctrl+C to stop.\n")
 
     # Run at "below normal" priority: when you're using the computer, Windows
@@ -179,7 +264,43 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     last_saved = time.monotonic()
     last_reason = None
     settings_file = settings_path(cfg.data_dir)
-    settings_mtime = settings_file.stat().st_mtime
+    settings_revision = None  # force a fresh read before the first capture
+
+    def refresh_rules(force):
+        nonlocal settings_revision, settings
+        try:
+            current = _revision(settings_file)
+            if force or current != settings_revision:
+                updated = load_settings(cfg.data_dir)
+                if current != _revision(settings_file):
+                    return False  # replaced during the read: retry before any capture
+                if updated.safe_mode != settings.safe_mode:
+                    print(f"[mode] {mode_line(updated)}")
+                settings, settings_revision = updated, current
+                store.redact_enabled = settings.safe_mode
+                if watcher:
+                    watcher.exclude_folders = list(settings.exclude_folders)
+                    watcher.exclude_file_words = list(settings.exclude_file_words)
+                if browser:
+                    browser.settings = settings
+                detector.last_kept = None
+                retries.reset()
+            return True
+        except (OSError, ValueError, TypeError, AttributeError):
+            return False  # never capture on stale rules when settings are unreadable
+
+    def permitted():
+        if control.stop.is_set() or control.paused.is_set() or control.paused.generation != generation:
+            return False
+        try:
+            return _revision(settings_file) == settings_revision
+        except OSError:
+            return False
+
+    def require_permitted():
+        if not permitted():
+            raise _FrameCancelled()
+
     # keep rules: 12-11: not right at start (it made every page wait while the app was opening,
     # e.g. just after a merge brought thousands of old screenshots to shrink), then once an hour
     next_cleanup = time.monotonic() + CLEANUP_FIRST_SEC
@@ -237,7 +358,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                               f" {r['dropped']} images and {r['captures_deleted']}"
                               " old screenshots removed")
                 except Exception as e:  # never stop recording because of cleanup
-                    print(f"[keep] cleanup failed, will retry next time: {e}")
+                    print(f"[keep] cleanup failed, will retry next time: {type(e).__name__}")
             if do_backup:
                 try:
                     r = backup.auto_backup(st2, cfg.data_dir, cfg.db_path, s)
@@ -245,7 +366,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                           f" {r['removed']} older removed")
                 except Exception as e:
                     diagnostics.record(cfg.data_dir, "backup", e)
-                    print(f"[backup] failed, will retry in an hour: {e}")
+                    print(f"[backup] failed, will retry in an hour: {type(e).__name__}")
         finally:
             st2.close()
 
@@ -255,24 +376,24 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     last_grab, last_win, video_run = -1e9, None, 0
     disk_at, disk_low = -1e9, False
     deadline = time.monotonic() + minutes * 60 if minutes else None
-    store.pause_end(time.time())  # a pause left open by a crash ends now
-    was_paused = False
+    previous_generation = -1
     try:
         while (deadline is None or time.monotonic() < deadline) and not control.stop.is_set():
-            # Paused from the tray: take nothing, and remember the time span so
-            # file / browser activity from inside it isn't saved either.
+            control.paused.persist(store)
+            generation = control.paused.generation
             if control.paused.is_set():
-                if not was_paused:
-                    store.pause_start(time.time())
-                    print("[pause] recording paused")
-                    control.status = "paused"
-                    was_paused = True
+                last_win = None
+                control.status = "paused"
                 control.stop.wait(1.0)
                 continue
-            if was_paused:
-                store.pause_end(time.time())
-                print("[pause] recording resumed")
-                was_paused = False
+            resumed = generation != previous_generation
+            if not refresh_rules(resumed):
+                control.status = "not capturing: settings unavailable"
+                control.stop.wait(1.0)
+                continue
+            if resumed:
+                last_grab, last_win, video_run = -1e9, None, 0
+                previous_generation = generation
             started = time.monotonic()
             app, title = active_window()  # read BEFORE the grab so they match
             every = cfg.interval_sec if cfg.interval_fixed else float(settings.capture_every)
@@ -308,11 +429,11 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 except Exception:
                     pass
             new_app = last_win is not None and app != last_win[0]
-            switched = new_app or (last_win is not None and title != last_win[1] and started - last_grab >= 2)
+            switched = new_app or (last_win is not None and hash(title) != last_win[1] and started - last_grab >= 2)
             if new_app:
                 video_run = 0
                 langs.switch()
-            last_win = (app, title)
+            last_win = (app, hash(title))
             if slow in ("fullscreen", "busy", "slow", "paused", "paused_fullscreen"):
                 switched = False          # the PC needs the room: window switches wait their turn too
             if slow.startswith("paused"):
@@ -320,6 +441,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                   else "not capturing: the disk is almost full" if slow == "paused_disk"
                                   else "not capturing: the computer is busy")
             if slow.startswith("paused") or (not switched and started - last_grab < every):
+                title = None
                 control.stop.wait(max(0.0, TICK_SEC - (time.monotonic() - started)))
                 continue
             last_grab = started
@@ -329,20 +451,26 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
             reason = skip_reason(app, title, settings)
             if not reason and selfscreen.own_window(app, title):
                 reason = "DeskMemory's own window"
+            if reason and reason.startswith("excluded "):
+                reason = "excluded window"
             control.status = (f"not capturing: {reason}" if reason else
                               f"recording, slower: {SLOW_SAY[slow]}" if slow else "recording")
             if reason != last_reason:  # print only when the state changes
                 print(f"[privacy] paused: {reason}" if reason else "[privacy] resumed")
                 last_reason = reason
-            if reason:
+            if reason or not permitted():
+                retries.reset()
                 st["skipped_privacy"] += 1
             else:
                 try:
                     img, ox, oy = grab_screen(cfg.monitor)
                     windows = visible_windows()
+                    if not permitted() or active_window() != (app, title):
+                        st["skipped_privacy"] += 1
+                        img = None
                 except Exception as e:  # e.g. UAC prompt
                     diagnostics.record(cfg.data_dir, "capture", e)
-                    print(f"[skip] capture failed: {e}")
+                    print(f"[skip] capture failed: {type(e).__name__}")
                     img = None
                 if img is not None:
                     st["seen"] += 1
@@ -356,17 +484,20 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                     if is_blank(img):
                         st["skipped_blank"] += 1
                     else:
-                        is_new, h = detector.check(img)
+                        is_new, h = detector.candidate(img)
+                        can_try = retries.ready(h, started)
                         video_run = video_run + 1 if is_new and detector.last_change >= VIDEO_BITS else 0
                         if not is_new:
                             st["skipped_same"] += 1
-                        else:
+                        elif can_try:
                             phase = "capture"
                             try:
+                                require_permitted()
                                 ts = time.time()
                                 t0 = time.perf_counter()
                                 phase = "ocr"
                                 text, lines = ocr.recognize_full(img, langs.pick(title))
+                                require_permitted()
                                 phase = "database"
                                 ocr_ms = (time.perf_counter() - t0) * 1000
                                 langs.learn(getattr(ocr, "last_by_lang", {}) or {})
@@ -376,32 +507,54 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                 else:
                                     # Safe mode: black out sensitive content on the image BEFORE
                                     # saving, and replace it in the text (the store does this too).
-                                    found = {}
+                                    saved_title = title
+                                    keep_picture = True
                                     if settings.safe_mode:
                                         boxes = sensitive_boxes(lines)
                                         if boxes:
                                             draw = ImageDraw.Draw(img)
                                             for box in boxes:
                                                 draw.rectangle(box, fill=(0, 0, 0))
-                                        text, found = redact(text)
-                                    st["redacted"] += sum(found.values())
-                                    if found:
-                                        print("[privacy] redacted " + ", ".join(
-                                            f"{n} {kind}" for kind, n in found.items()))
-                                    kept = stored_size(img)
-                                    rel_path = save_image(kept, cfg, ts, store.key)
-                                    cid = store.add(ts=ts, image_path=rel_path, dhash=str(h), app=app,
-                                                    window_title=title, size=kept.size, text=text,
-                                                    ocr_ms=ocr_ms)
+                                        saved_title, text, found = redact_capture(title, text)
+                                        st["redacted"] += sum(found.values())
+                                        # Missing word positions or an unlocated secret:
+                                        # keep only the cleaned text, never the unmasked image.
+                                        keep_picture = (bool(text.strip() and any(lines)) and saved_title == title
+                                                        and (not found or bool(boxes)))
+                                    kept = stored_size(img) if keep_picture else img
+                                    require_permitted()
+                                    rel_path = save_image(kept, cfg, ts, store.key) if keep_picture else ""
+                                    revision = (_revision(cfg.data_dir / rel_path)
+                                                if rel_path and rel_path.startswith("shots/") else None)
+                                    try:
+                                        require_permitted()
+                                        cid = store.add(ts=ts, image_path=rel_path, dhash=str(h), app=app,
+                                                        window_title=saved_title, size=kept.size, text=text,
+                                                        ocr_ms=ocr_ms, before_commit=require_permitted)
+                                    except Exception:
+                                        cid = _check_failed_write(store, cfg, rel_path, revision)
+                                        if cid is None:
+                                            raise
+                                    detector.last_kept = h
+                                    retries.reset()
                                     st["kept"] += 1
-                                    print(f"#{cid} {datetime.fromtimestamp(ts):%H:%M:%S} {app} | "
-                                          f"{title[:50]} | {len(text)} chars, OCR {ocr_ms:.0f} ms")
+                                    print(f"#{cid} {datetime.fromtimestamp(ts):%H:%M:%S} | "
+                                          f"{len(text)} chars, OCR {ocr_ms:.0f} ms")
                                 pacer.took(time.monotonic() - started)
-                            except Exception as e:   # the database busy for a moment, the disk full: skip this one, keep going
+                            except _FrameCancelled:
+                                retries.reset()
+                                st["skipped_privacy"] += 1
+                            except Exception as e:   # retry an unchanged screen after an OCR or write failure
+                                retries.failed(h, time.monotonic())
                                 diagnostics.record(cfg.data_dir, phase, e)
-                                print(f"[skip] couldn't save this screenshot: {e}")
+                                print(f"[skip] couldn't save this screenshot: {type(e).__name__}")
 
             st["peak_rss"] = max(st["peak_rss"], me.memory_info().rss)
+            # A pause or a full-screen game may last hours. Do not keep the last
+            # screenshots, OCR results or drawing buffers alive for that whole time.
+            img = kept = mask = draw = windows = text = lines = saved_title = title = None
+            if getattr(ocr, "last_by_lang", None):
+                ocr.last_by_lang.clear()
             if time.monotonic() - last_saved >= STATS_EVERY_SEC:
                 save_stats()
                 last_saved = time.monotonic()
@@ -418,7 +571,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                         print(f"[keep] disk space: clean-up {fit}")
                     advice.tell(store, cfg.data_dir, settings, after=settle)
                 except Exception as e:
-                    print(f"[keep] disk check: {e}")
+                    print(f"[keep] disk check: {type(e).__name__}")
                 do_keep = retention.auto_due(store)
                 do_backup = backup.backup_due(store, settings, time.time())
                 if (do_keep or do_backup) and b is not None and b < UPKEEP_MIN_BATTERY:
@@ -478,7 +631,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                     st2.close()
                                 except Exception:
                                     pass
-                                print(f"[cloud] Google Drive is full; told the user, retry tomorrow: {e}")
+                                print(f"[cloud] Google Drive is full; told the user, retry tomorrow: {type(e).__name__}")
                             else:
                                 try:
                                     st2 = Store(cfg.db_path)
@@ -486,29 +639,10 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                     st2.close()
                                 except Exception:
                                     pass
-                                print(f"[cloud] backup failed, will retry in an hour: {e}")
+                                print(f"[cloud] backup failed, will retry in an hour: {type(e).__name__}")
                         finally:
                             cloud_busy.clear()
                     threading.Thread(target=run_cloud, name="cloud", daemon=True).start()
-            # Settings changed (`safe on`, `exclude app ...` in another window)? Re-read
-            # right away: one file-time check per frame costs nothing.
-            try:
-                mtime = settings_file.stat().st_mtime
-            except OSError:
-                mtime = settings_mtime
-            if mtime != settings_mtime:
-                settings_mtime = mtime
-                was_safe = settings.safe_mode
-                settings = load_settings(cfg.data_dir)
-                store.redact_enabled = settings.safe_mode
-                if watcher:
-                    watcher.exclude_folders = list(settings.exclude_folders)
-                    watcher.exclude_file_words = list(settings.exclude_file_words)
-                if browser:
-                    browser.settings = settings
-                if settings.safe_mode != was_safe:
-                    print(f"[mode] {mode_line(settings)}")
-                print(f"[settings] reloaded: {describe(settings)}")
             control.kept = st["kept"]
             # Sleep only what's left of the interval (OCR time counts toward it).
             # wait() instead of sleep(): returns at once when the tray says "quit".
@@ -516,6 +650,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        control.paused.persist(store)
         store.pause_end(time.time())  # quitting while paused ends the pause
         control.status = "stopped"
         if browser:

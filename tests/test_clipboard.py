@@ -96,7 +96,7 @@ def test_toggle_persists_query_and_items(tmp_path, monkeypatch):
     )
     panel = Clipboard(api, "http://127.0.0.1:8765/?t=test")
 
-    def launch(url):
+    def launch(url, **kwargs):
         assert "/clipboard?" in url and url.endswith("#valid")
         panel.window.proc = SimpleNamespace(poll=lambda: None, terminate=lambda: None)
 
@@ -232,23 +232,106 @@ def test_panel_actions_are_queued_and_ignore_closed_forms(monkeypatch):
     assert not _queue_panel_action(panel, lambda f: pytest.fail("disposed"))
 
 
-def test_panel_placement_is_async_and_preserves_pin(monkeypatch):
+def test_position_before_show_and_never_move_visible_window(monkeypatch):
     import sys
-    from deskmemory import appwindow
-
+    from deskmemory import appwindow, clip_window
     moves = []
-    monkeypatch.setattr(appwindow, "find_window", lambda pid: 2)
-    monkeypatch.setattr(appwindow, "set_pos", lambda *args: moves.append(args))
-    gui = SimpleNamespace(IsWindowVisible=lambda h: True, GetForegroundWindow=lambda: 2,
-                          GetWindowRect=lambda h: (0, 0, 1000, 800) if h == 1 else (0, 0, 366, 486))
+    visible = []
+    rect = [(0, 0, 366, 486)]
+    def position(hwnd, x, y, w, h, flags):
+        moves.append((hwnd, x, y, flags))
+        rect[0] = (x, y, x + 366, y + 486)
+    monkeypatch.setattr(appwindow, "set_pos", position)
+    gui = SimpleNamespace(IsWindowVisible=lambda h: bool(visible), GetForegroundWindow=lambda: 1,
+                          IsIconic=lambda h: False,
+                          GetWindowRect=lambda h: (0, 0, 1000, 800) if h == 1 else rect[0])
     api = SimpleNamespace(MonitorFromWindow=lambda *args: 0,
                           GetMonitorInfo=lambda m: {"Work": (0, 0, 1600, 900)})
     monkeypatch.setitem(sys.modules, "win32gui", gui)
     monkeypatch.setitem(sys.modules, "win32api", api)
-    proc = SimpleNamespace(pid=42)
-    panel = SimpleNamespace(window=SimpleNamespace(proc=proc), stop=SimpleNamespace(wait=lambda n: False))
-    Clipboard.place(panel, proc, 1)
-    assert moves == [(2, 1010, 0, 0, 0, 0x4005)]
+    def show():
+        assert moves == [(2, 1010, 0, 0x15)]  # no z-order, size or focus change
+        visible.append(True)
+    form = SimpleNamespace(Show=show, Activate=lambda: None)
+    monkeypatch.setattr(appwindow, "_queue_panel_action", lambda w, f: f(form) or True)
+    controller = clip_window.PanelController(SimpleNamespace(),
+                                              SimpleNamespace(wanted=lambda: True), lambda: 2)
+    controller.epoch = 2
+    controller.ready(1)
+    assert not visible  # a late response from an earlier toggle
+    controller.ready(2)
+    assert visible
+    rect[0] = (1200, 20, 1566, 506)
+    clip_window.position_hidden(2)
+    assert len(moves) == 1
+
+
+def test_clip_placement_left_fullscreen_and_negative_monitor():
+    from deskmemory.clip_window import placement
+    area = (-1920, -150, 0, 900)
+    assert placement(area, (-1200, 800, -20, 900), (300, 500)) == (-1510, 400)
+    assert placement(area, area, (300, 500)) == (-314, -150)
+    assert placement((0, 0, 280, 300), (0, 0, 280, 300), (280, 300)) == (0, 0)
+
+
+def test_windows_warm_clipboard_has_no_open_or_history_side_effect(tmp_path, monkeypatch):
+    import sys
+    from deskmemory import clip_window
+    monkeypatch.setattr(Clipboard, "run", lambda self: None)
+    class FakeSignal:
+        name = "example"
+        on = False
+        def request(self, on):
+            self.on = on
+        def wanted(self):
+            return self.on
+    monkeypatch.setattr(clip_window, "PanelSignal", FakeSignal)
+    unlocked = [True]
+    api = SimpleNamespace(data_dir=tmp_path, store=SimpleNamespace(key=os.urandom(32)),
+                          lock=SimpleNamespace(valid=lambda k: unlocked[0]))
+    panel = Clipboard(api, "http://127.0.0.1:8765/?t=test")
+    launches, stops = [], []
+    def launch(url, *, panel_signal):
+        launches.append(url)
+        panel.window.proc = SimpleNamespace(poll=lambda: None, terminate=lambda: stops.append(True))
+    panel.window.show = launch
+    monkeypatch.setattr(sys, "platform", "win32")
+    try:
+        panel._maintain(False)
+        assert not launches
+        panel._maintain(True)
+        assert len(launches) == 1 and "standby=1" in launches[0]
+        assert not panel.opened() and not panel.used
+        for _ in range(4):
+            panel.toggle()
+            assert panel.opened()
+            panel.toggle()
+            assert not panel.opened()
+        assert len(launches) == 1 and not stops
+        unlocked[0] = False
+        panel._maintain(False)
+        panel.toggle()
+        assert len(stops) == len(launches) == 1 and not panel.opened()
+    finally:
+        panel.close()
+
+
+def test_clipboard_icon_variants_and_brain_grid(tmp_path):
+    import json
+    from pathlib import Path
+    from PIL import Image
+    from deskmemory import appwindow, brainicon
+    icon = appwindow.icon_file(tmp_path, clipboard=True)
+    assert icon and icon != appwindow.icon_file(tmp_path)
+    with Image.open(icon) as ico:
+        for n in [16, 20, 24, 32, 40, 48, 64, 128, 256]:
+            assert (n,n) in ico.ico.sizes()
+            assert ico.ico.getimage((n,n)).tobytes() == brainicon.clipboard_icon(n).tobytes()
+    web = Path(appwindow.__file__).parent / "web"
+    header = (web / "clipboard.html").read_text(encoding="utf8")
+    main = (web / "index.html").read_text(encoding="utf8")
+    assert json.loads(header.split("const clipGrid=")[1].split(";")[0]) == json.loads(
+        main.split("const LB_ROWS = ")[1].split(";")[0])
 
 
 def test_history_activation_resets_old_pause_and_requires_fresh_ai_consent(tmp_path, monkeypatch):
@@ -313,8 +396,78 @@ def test_clipboard_resize_windows_150_percent(tmp_path, monkeypatch):
     monkeypatch.setattr(display, "logical_work_area", lambda: (1280,720))
     url = "http://127.0.0.1:8765/clipboard?t=test"
     appwindow.run_window(url, tmp_path)
+    assert windows[0]["hidden"] is True
     assert (windows[0]["width"], windows[0]["height"]) == clip_size.DEFAULT
     windows[0]["js_api"].resize("br")
     appwindow.run_window(url, tmp_path)
     assert (windows[1]["width"], windows[1]["height"]) == (400,600)
     assert appwindow.SIZE == (1200,820)
+
+
+def test_desktop_close_revokes_only_its_clipboard_session(tmp_path, monkeypatch):
+    from deskmemory.applock import AppLock
+    lock = AppLock(tmp_path)
+    monkeypatch.setattr(lock, "_read", lambda: {"hash": "fixture", "lock": True})
+    key, other = lock._new_key(), lock._new_key()
+    monkeypatch.setattr(Clipboard, "run", lambda self: None)
+    panel = Clipboard(SimpleNamespace(data_dir=tmp_path, store=SimpleNamespace(key=os.urandom(32)),
+                                      lock=lock), "http://127.0.0.1:8765/?t=test")
+    stopped = []
+    try:
+        panel.window.proc = SimpleNamespace(poll=lambda: None, terminate=lambda: stopped.append(True))
+        panel.key, panel.query = key, "fixture"
+        panel.desktop_closed()
+        assert stopped and not panel.key and not panel.query
+        assert not lock.valid(key) and lock.valid(other)
+    finally:
+        panel.close()
+
+
+def test_windows_late_clipboard_ready_does_not_show_or_steal_focus(monkeypatch):
+    from deskmemory import appwindow, clip_window
+    queue = []
+    monkeypatch.setattr(appwindow, "_queue_panel_action", lambda w, f: queue.append(f) or True)
+    c = clip_window.PanelController(None, SimpleNamespace(wanted=lambda: True), lambda: None)
+    c.epoch = 1
+    assert c.ready(1)
+    c.epoch = 3
+    queue[0](SimpleNamespace(Show=lambda: pytest.fail("late show")))
+    assert c.displayed == 0
+
+
+@pytest.mark.parametrize("loaded", [True, False])
+def test_windows_unresponsive_clipboard_does_not_stay_wedged(monkeypatch, loaded):
+    import sys
+    from deskmemory import clip_window
+    waits, calls = [], []
+    results = iter([1, 258])
+    def wait(handles, all_handles, timeout):
+        waits.append(timeout)
+        return next(results)
+    monkeypatch.setitem(sys.modules, "win32api", SimpleNamespace(OpenProcess=lambda *a: 7))
+    monkeypatch.setitem(sys.modules, "win32event", SimpleNamespace(
+        WaitForMultipleObjects=wait, WAIT_TIMEOUT=258, WAIT_OBJECT_0=0, INFINITE=-1))
+    window = SimpleNamespace(events=SimpleNamespace(loaded=SimpleNamespace(wait=lambda t: loaded)),
+                             run_js=calls.append, destroy=lambda: calls.append("destroyed"))
+    signal = SimpleNamespace(changed=8, wanted=lambda: True, request=calls.append)
+    clip_window.PanelController(window, signal, lambda: 9)._listen()
+    assert calls[-2:] == [False, "destroyed"]
+    assert waits == ([-1, 10000] if loaded else [])
+
+
+def test_prewarm_style_is_restored_before_reveal(monkeypatch):
+    import sys
+    from deskmemory import appwindow, clip_window
+    styles = []
+    orig = 0x40000
+    fake = SimpleNamespace(GetWindowLong=lambda *args: orig, SetWindowLong=lambda h, i, s: styles.append(s))
+    monkeypatch.setitem(sys.modules, "win32gui", fake)
+    form = SimpleNamespace(Handle=SimpleNamespace(ToInt64=lambda: 1), Show=lambda: styles.append("show"),
+                           Activate=lambda: styles.append("activate"))
+    monkeypatch.setattr(appwindow, "_queue_panel_action", lambda w, f: f(form) or True)
+    monkeypatch.setattr(clip_window, "position_hidden", lambda h: styles.append("position"))
+    c = clip_window.PanelController(SimpleNamespace(native=form), SimpleNamespace(wanted=lambda: True), lambda: 1)
+    c.prepare_hidden()
+    c.epoch = 1
+    assert c.ready(1)
+    assert styles == [0x08000080, orig, "position", "show", "activate"]

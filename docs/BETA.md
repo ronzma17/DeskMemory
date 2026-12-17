@@ -17,10 +17,13 @@ python -m pytest -q server/tests/test_billing.py
 ## 2. 创建隔离的 Stripe 沙盒
 
 1. 使用独立的 Stripe 沙盒、测试邮箱、临时 Firestore 项目、独立的 relay 和 Webhook secret。不要让正式站点指向测试数据库。测试客户端使用独立的 DESKMEMORY_HOME，核实 settings.json 的 ai_relay_url 和实际登录服务器。不要贴出任何密钥或完整付款链接。
-2. 创建美元月付订阅 Pro 16.99、Max 100，年付订阅 Pro 179.88、Max 1068。年付每年一次扣款，点数按月更新。点数包为一次性商品 5 和 20 美元。各建一个 Payment Link，在订阅管理门户配置可切换的价格。
+2. 创建美元月付订阅 Pro 16.99、Max 100，年付订阅 Pro 179.88、Max 1068。年付每年一次扣款，点数按月更新。点数包为一次性商品 5 和 20 美元。各建一个 Payment Link。核对四个订阅价格 ID 与对应链接一致。
 3. 参见 [配置样例](../server/env.example.yaml)。把测试链接 URL 填入 RELAY_CHECKOUT_URL、RELAY_MAX_URL、RELAY_PRO_YEAR_URL、RELAY_MAX_YEAR_URL 和 RELAY_CREDIT_LINKS。用 RELAY_STRIPE_LINKS 将六个 plink_ ID 分别对应 pro、max、pro_year、max_year、credits:3000、credits:13000。启用该映射后，漏配链接不会到账。
 4. 另建仅首笔减 8 美元的固定金额 Coupon，限定 Pro 月付。用 RELAY_INTRO_COUPON 填 coupon ID，RELAY_PRO_PRICE_ID 填正常月付 16.99 的 price ID。首月 8.99 只对该账号首次订阅 Pro 月付开放，之后 16.99。已订阅过、年付、Max 及已选手动码的购买不叠加。未配置时首月专用入口不会启用。设好 RELAY_CHECKOUT_SUCCESS 和 RELAY_PORTAL_RETURN。
-5. 将测试通知发往预发布服务的 /v1/stripe/webhook。订阅 checkout.session.completed、checkout.session.async_payment_succeeded、checkout.session.async_payment_failed、invoice.paid、customer.subscription.updated、customer.subscription.deleted、charge.refunded、charge.dispute.created、charge.dispute.closed。注意部署前已结算的订单没有新的去重记录。先核对历史订单，禁止把历史成功单整批重放到正式环境。
+5. 将测试通知发往预发布服务的 /v1/stripe/webhook。订阅 checkout.session.completed、checkout.session.async_payment_succeeded、checkout.session.async_payment_failed、invoice.paid、invoice.payment_failed、invoice.payment_action_required、invoice.voided、customer.subscription.pending_update_expired、customer.subscription.updated、customer.subscription.deleted、charge.refunded、charge.dispute.created、charge.dispute.closed。注意部署前已结算的订单没有新的去重记录。先核对历史订单，禁止把历史成功单整批重放到正式环境。
+
+6. 在默认门户和邮件登录入口关闭跨套餐切换。给 RELAY_MANAGE_PORTAL_CONFIG 指定仅允许查发票、改卡及到期取消的门户。RELAY_PRO_PORTAL_CONFIG 和 RELAY_MAX_PORTAL_CONFIG 各自只开放本套餐的月付、年付价格。未填配置 ID 时会使用 Stripe 默认门户，需检查它开放了哪些操作。
+7. 先部署 Beta 服务端，再连接新版测试客户端。只有 App 内的“升级”和“降级”会走这个流程。逐一检查官网、旧客户端、旧付款链接和门户，避免已订阅用户绕开确认页重复下单。点数包的公开付款链接仍可能被直接访问。
 
 ## 3. 从优惠码走到到账
 
@@ -45,9 +48,14 @@ test-free 只创建一个独立结账页检查金额。它没有替代原链接�
 | 全免 | 新账号 C 使用 BETA100，走原始链接 | 应付 0，检查是否需要银行卡。完成后收到 no_payment_required 且金额为 0，只开通一次。另一个用户再次兑换失败 |
 | 失效 | 停用或耗尽优惠，尝试过期码，下单前撤销 | 最终金额重新确认，取消后无新增权益 |
 | 年付 | 两个新测试号分别点 Pro 和 Max 年付 | 确认页与结账页同价，年付到期日正确，点数按月刷新。取消不抹掉当期余额 |
+| Pro 升 Max | 在已付费 Pro 当期中途，分别测试月转月、月转年、年转月、年转年 | 先看剩余时间折抵后的应付金额，返回不扣费。确认后沿用同一订阅 ID，按确认时刻重算一个月或一年，核对扣款、发票起止和下次续费日。账单付清才切换。单独测试抵扣后应付为零 |
+| 验证与拒付 | 触发额外验证，测试付款失败、验证过期、网络超时和重复点击 | 未付保留原 Pro 到期日和权益，继续付款使用同一账单。验证过期可重试。付款成功后重放旧发票不得回退套餐 |
+| Max 降 Pro | 同样覆盖四种周期，预约后再撤销一次，并模拟撤销失败 | 当下保留 Max 且无新扣款。撤销成功才清除预约。到原 Max 实际期末，首张 Pro 发票付清才开通 Pro。不能把续费宽限期加到切换日 |
+| 停止续费 | 确认后立即刷新，再从门户恢复 | 状态与 Stripe 一致，已付费时长不变 |
+| 余额与退款 | 订阅到期后用加购余额提问。模拟重复下单并让退款第一次失败 | 余额仍可用于基础模型，不解锁订阅权益。退款未确认时显示处理中。核对 Stripe 重试、告警和账单，确认只退一次 |
 | 重投 | 购买一笔 5 美元点数包，重发同一测试通知，重启服务再重发 | 总共只增加 3000，核对会话、发票、事件与余额。另购第二笔应再加 3000 |
 | 未付款 | 模拟 unpaid，随后分别模拟延迟失败和成功 | 未付或延迟失败不发权益；延迟成功只发一次 |
-| 收尾 | 用测试时钟或测试订阅推进续费，测试拒付、退款和门户升级 | 对账后再开放收费。人工核实历史重复发放、异常退款和漏发队列 |
+| 收尾 | 用测试时钟或测试订阅推进续费，测试拒付、退款和同套餐月付转年付 | 对账后再开放收费。人工核实历史重复发放、异常退款和漏发队列 |
 
 [Stripe 测试说明](https://docs.stripe.com/testing) · [支付状态](https://docs.stripe.com/api/checkout/sessions/object) · [回调重投](https://docs.stripe.com/webhooks)
 

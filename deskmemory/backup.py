@@ -132,20 +132,53 @@ def export_all(data_dir: Path, db_path: Path, master: bytes, out: Path, *,
 
 
 FORMAT_PACKS = "DeskMemory export v2 packs\n"   # 12-16: screenshots are in Drive packs, not inside
+PACKS_PENDING = "cloud_restore_incomplete"
+
+
+def media_path(rel: str) -> str:
+    """Portable internal names only. Reject unsafe Windows paths even on a Mac."""
+    rel = rel.replace("\\", "/")
+    parts = rel.split("/")
+    if (len(parts) < 2 or parts[0] not in ("shots", "uploads")
+            or any(not p or p.endswith((".", " ")) or ":" in p or "\0" in p for p in parts)):
+        raise ValueError("bad path in backup")
+    return rel
+
+
+def _prepare_import(data_dir: Path, master: bytes, packed: bool) -> None:
+    """Older Windows captures use backslashes. Migrate only the restored database,
+    never browsing history, original file paths, or the live database."""
+    from .store import Store
+    s = Store(data_dir / "screenmemory.db", master)
+    try:
+        with s.conn:
+            for table, fields in (("captures", ("image_path",)), ("uploads", ("rel",)),
+                                  ("cloud_files", ("rel", "entry"))):
+                columns = {r[1] for r in s.conn.execute(f"PRAGMA table_info({table})")}
+                for field in fields:
+                    if field not in columns:
+                        continue
+                    for (rel,) in s.conn.execute(f"SELECT {field} FROM {table} WHERE {field} != ''"):
+                        media_path(rel)
+                    s.conn.execute(f"UPDATE {table} SET {field} = replace({field}, ?, '/') "
+                                   f"WHERE instr({field}, ?) > 0", ("\\", "\\"))
+            if packed:
+                # A partial download must never be treated as a user's deletion.
+                s.conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, '1')", (PACKS_PENDING,))
+    finally:
+        s.close()
 
 
 def _export_all(data_dir, db_path, master, out, with_recovery, key_shots_only, progress, no_shots=False) -> dict:
     from . import jobs
     from .uploads import BIG
-    shots = sorted((data_dir / "shots").rglob("*.enc")) if (data_dir / "shots").exists() else []
+    shots = [] if no_shots else sorted((data_dir / "shots").rglob("*.enc"))
     if key_shots_only:                # 12-10: pictures you uploaded are kept whole, like key screenshots
         shots = [f for f in shots if ".thumb." in f.name or f.name.startswith(("up_", "sn_"))]   # 12-16: + screenshots you took
-    ups = sorted((data_dir / "uploads").glob("*.enc")) if (data_dir / "uploads").exists() else []
+    ups = [] if no_shots else sorted((data_dir / "uploads").glob("*.enc"))
     if key_shots_only:                # the cloud copy: files up to 50 MB (bigger ones stay in local backups)
         ups = [f for f in ups if f.stat().st_size <= BIG + 64]
     shots += ups
-    if no_shots:
-        shots = []
     sizes = [f.stat().st_size for f in shots]
     db_size = Path(db_path).stat().st_size if Path(db_path).exists() else 0
     # 12-11: the snapshot and the zip both need room; say so before writing anything
@@ -253,16 +286,26 @@ def import_all(archive: Path, data_dir: Path, code: str | None = None, *,
             done += info.file_size
             if name == "FORMAT":
                 continue
+            if name not in ("screenmemory.db", "settings.json.enc", RECOVERY_FILE):
+                name = media_path(name)
             target = (data_dir / name).resolve()
             if data_dir.resolve() not in target.parents:  # a crafted zip can't write elsewhere
                 raise ValueError(f"bad path in archive: {name}")
             if name == "settings.json.enc":
-                (data_dir / "settings.json").write_bytes(decrypt_bytes(master, z.read(name)))
+                # Restoring another machine's preferences cannot authorize AI requests here.
+                import json
+                prefs = json.loads(decrypt_bytes(master, z.read(name)))
+                if not isinstance(prefs, dict):
+                    raise ValueError("invalid settings in backup")
+                prefs["ai_enabled"] = prefs["ai_opt_in"] = False
+                (data_dir / "settings.json").write_text(
+                    json.dumps(prefs, indent=2, ensure_ascii=False), encoding="utf-8")
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
-            with z.open(name) as src, open(target, "wb") as dst:
+            with z.open(info) as src, open(target, "wb") as dst:
                 shutil.copyfileobj(src, dst)
             n += name.startswith("shots/")
+    _prepare_import(data_dir, master, packed)
     # The key, locked to THIS Windows account (DPAPI) like a fresh install.
     tmp = data_dir / (KEY_FILE + ".tmp")
     tmp.write_bytes(_protect(master))
@@ -292,14 +335,18 @@ def _check_key(archive: Path, master: bytes) -> None:
             conn.close()
 
 
-def _forget_missing_images(data_dir: Path, master: bytes) -> int:
+def _forget_missing_images(data_dir: Path, master: bytes, *, packs_complete: bool = False) -> int:
     """A cloud backup carries only key screenshots: point the rest at '' (text only),
     the same as screenshots the keep rules removed. Returns how many."""
     from .store import Store
     s = Store(data_dir / "screenmemory.db", master)
-    rows = s.conn.execute("SELECT id, image_path FROM captures WHERE image_path != ''").fetchall()
-    gone = [cid for cid, rel in rows if not (data_dir / rel).exists()]
-    with s.conn:
-        s.conn.executemany("UPDATE captures SET image_path = '' WHERE id = ?", [(i,) for i in gone])
-    s.close()
-    return len(gone)
+    try:
+        rows = s.conn.execute("SELECT id, image_path FROM captures WHERE image_path != ''")
+        gone = [cid for cid, rel in rows if not (data_dir / media_path(rel)).is_file()]
+        with s.conn:
+            s.conn.executemany("UPDATE captures SET image_path = '' WHERE id = ?", [(i,) for i in gone])
+            if packs_complete:
+                s.conn.execute("DELETE FROM meta WHERE key = ?", (PACKS_PENDING,))
+        return len(gone)
+    finally:
+        s.close()

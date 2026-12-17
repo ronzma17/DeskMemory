@@ -1,0 +1,173 @@
+"""Exercise the shipped subscription JS with a fake desktop API. Never contact a billing provider."""
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+
+@pytest.fixture(scope="module")
+def js():
+    if not shutil.which("node"):
+        pytest.skip("node unavailable")
+    root = Path(__file__).parents[1]
+    app = (root / "deskmemory/web/index.html").read_text(encoding="utf8")
+
+    def part(a, b):
+        start = app.index(a)
+        return app[start:app.index(b, start)]
+
+    return "\n".join([
+        (root / "site/plans.js").read_text(encoding="utf8"),
+        part("const I18N =", "// a change that didn't go through"),
+        part("const freePlan =", "// 12-09: signed out"),
+        part("const LOCALE =", "let usageHidden"),
+        part("function usageDate(", "function usagePacks("),
+        part("let payWait =", 'window.addEventListener("focus"'),
+        part("const PRICE = ", "function openExternal("),
+        part("const diaryEnded =", "function wireSub()"),
+        r"""
+const assert = require('node:assert/strict');
+const base = {signed_in:true,user:'demo',ai:true,plan:'pro',why:'paid',credits:3000,
+  points_used:0,points_limit:9000,billing_cycle:'month',billing_until:172800,plan_until:259200};
+let me={...base}, api, approve=true, openingCheckout=false;
+const billing={}, calls=[], confirmations=[], opened=[], notices=[], purchases=[];
+const fmt = ts => new Date(ts*1000).toISOString().slice(0,10), esc = String;
+const planText = m => m.plan, faceBrain = () => '', packsHtml = () => '<packs>';
+const giftPending = () => false, giftGuest = () => false, giftText = t, promo = null;
+const page = 'today', SITE = 'https://example.invalid';
+const setInterval=()=>1, clearInterval=()=>{}, setTimeout=()=>{}, renderAccount=()=>{}, fillModels=()=>{};
+const confirmBox=(...args)=>{ confirmations.push(args);return approve; };
+const openExternal=url=>opened.push(url), toast=text=>notices.push(text), showPurchase=m=>purchases.push(m.plan);
+const same = (a,b) => JSON.stringify(a)===JSON.stringify(b);
+const post = (...answers) => { api=async(path,data)=>{calls.push({path,data});return answers.shift();}; };
+const run = (to, resume=false) => changeBilling({isConnected:true},mine=>switchPlan(mine,to,resume));
+const quote = {preview:true,to:'max_year',amount_due:105967,currency:'usd',confirmation:'test-quote',billing_until:31536000};
+""",
+    ])
+
+
+def check(js, test):
+    subprocess.run(["node"], text=True, input=js+"\n(async()=>{\n"+test+"\n})().catch(e=>{console.error(e);process.exitCode=1});",
+                   encoding="utf8", check=True, timeout=10)
+
+
+def test_switch_quote_and_paid_activation(js):
+    check(js, r"""
+approve=false;
+post(quote);
+await run('max_year');
+assert.equal(calls.length,1);
+assert.match(confirmations[0][1],/1059\.67/);
+assert.match(confirmations[0][1],/1,068/);
+assert.match(confirmations[0][1],/1971-01-01/);
+approve=true;
+post({...quote,currency:'eur'});
+await run('max_year');
+assert.equal(calls.length,2);
+assert.equal(confirmations.length,1);
+post(quote,{pending:true,url:'https://invoice.stripe.com/example'});
+await run('max_year');
+assert.deepEqual(calls.at(-1).data,{to:'max_year',confirmation:quote.confirmation});
+assert.equal(me.plan,'pro');
+assert.match(billingStatus(),/subContinue/);
+assert.doesNotMatch(planCards(),/id="subMaxPortal"/);
+assert.equal(opened.length,1);
+post({...base,payment_failed:true,payment_pending:true,pending_to:'max_year'});
+await payCheck();
+assert.equal(me.plan,'pro');
+assert.deepEqual(purchases,[]);
+assert.match(billingStatus(),/Payment failed/);
+post({upgraded:true},{...base,plan:'max',billing_cycle:'year'});
+await run('max_year',true);
+assert.equal(me.plan,'pro');
+await payCheck();
+assert.equal(me.plan,'max');
+assert.deepEqual(purchases,['max']);
+""")
+
+
+def test_schedule_change_cancel_and_stale_status(js):
+    check(js, r"""
+me={...base,plan:'max',billing_cycle:'year'};
+const next={at:172800,plan:'pro',cycle:'month'};
+assert.match(subscriptionHtml(),/1970-01-03/);
+assert.doesNotMatch(subscriptionHtml(),/1970-01-04/);
+let resolve;
+api=async()=>new Promise(r=>{resolve=r});
+const previous = {...me}, read=refreshSubscription();
+post({scheduled:true,next_plan:next});
+await run('pro');
+assert.deepEqual(me.next_plan,next);
+resolve(previous);
+await read;
+for (LANG of ['en','zh-Hans','zh-Hant']) {
+  assert.match(billingStatus(),/1970-01-03/);
+  assert.match(billingStatus(),/subKeepMax/);
+  assert.doesNotMatch(planCards(),/subToYear/);
+}
+post({error:'failed',url:'https://example.invalid'});
+await run('max_year');
+assert.deepEqual(me.next_plan,next);
+assert.deepEqual(opened,[]);
+post({scheduled:false});
+await run('max_year');
+assert.equal(me.next_plan,null);
+post({...me,next_plan:next,dup_refund_pending:true});
+await refreshSubscription();
+assert.deepEqual(me.next_plan,next);
+assert.match(billingStatus(),/subKeepMax/);
+""")
+
+
+def test_purchased_credits_are_available_after_gift(js):
+    check(js, r"""
+me={...base,plan:'welcome',why:'welcome',per:'gift',points_limit:1000,points_used:1000};
+assert.equal(usageState().left,3000);
+assert.equal(usageState().planLeft,0);
+assert.equal(usageDate(usageState()),'');
+assert.equal(canTopUp(usageState()),false);
+assert.doesNotMatch(creditsCard(),/<packs>/);
+me={...me,plan:'free',why:'credits',per:'credits',points_limit:0,points_used:0};
+assert.equal(freePlan(),false);
+assert.equal(needsDiaryPlan(),true);
+assert.equal(usageState().left,3000);
+assert.equal(tagOf(me),FREE);
+assert.doesNotMatch(creditsCard(),/<packs>/);
+me={...base};
+assert.match(creditsCard(),/<packs>/);
+""")
+
+
+def test_switch_is_single_flight_and_does_not_cross_accounts(js):
+    check(js, r"""
+let respond;
+api=async(path,data)=>new Promise(resolve=>{calls.push({path,data}); respond=resolve;});
+const first=run('max_year');
+await run('max_year');
+assert.equal(calls.length,1);
+me={...me,user:'someone-else'};
+respond(quote);
+await first;
+assert.equal(confirmations.length,0);
+assert.equal(calls.length,1);
+assert.deepEqual(opened,[]);
+me={...base,cancels:true};
+assert.match(subscriptionHtml(),/1970-01-03/);
+assert.doesNotMatch(planCards(),/id="subMaxPortal"/);
+me={...base,dup_refund_pending:true};
+assert.match(billingStatus(),/refund is not confirmed/);
+""")
+
+
+def test_monthly_upgrade_shows_the_term_and_accepts_a_zero_balance(js):
+    check(js, r"""
+post({...quote,to:'max',amount_due:0},{pending:true});
+await run('max');
+assert.match(confirmations[0][1],/full month/);
+assert.match(confirmations[0][1],/US\$0\.00/);
+assert.match(confirmations[0][1],/\$100 per month/);
+assert.equal(me.plan,'pro');
+assert.match(billingStatus(),/subContinue/);
+assert.deepEqual(opened,[]);
+""")

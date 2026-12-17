@@ -143,21 +143,30 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         return run_window(url, Config().data_dir)
 
+    from .instance import data_access
     if args.cmd == "snip":
         from .privacy import load_settings
         from .snip import run_once
         cfg = Config()
-        return run_once(cfg, load_settings(cfg.data_dir).ui_lang)
+        with data_access(cfg.data_dir):
+            return run_once(cfg, load_settings(cfg.data_dir).ui_lang)
+    from .restore import apply_pending, wait_for_previous
+    wait_for_previous()                        # restarted by "Restart now": wait before touching any data
     from .config import migrate_old_name
     moved = migrate_old_name()                 # ScreenMemory -> DeskMemory (12-04), once
     if moved:
         print(moved)
     cfg = Config()
-    from .restore import apply_pending, wait_for_previous
-    wait_for_previous()                        # restarted by "Restart now": the old one must be gone first
     swapped = apply_pending(cfg.data_dir)      # 12-09: a restore prepared in Settings, before anything opens the database
     if swapped:
         print(swapped)
+    # Hold through shutdown, including idle time before the recorder starts.
+    # A second launch may still enter here and ring the running tray's doorbell.
+    with data_access(cfg.data_dir):
+        return _run(cfg, args)
+
+
+def _run(cfg: Config, args: argparse.Namespace) -> int:
     try:                                       # 12-10: what a killed backup / restore / merge left behind
         from .cloud import sweep
         gone = sweep(cfg.data_dir)
@@ -242,7 +251,7 @@ def main(argv: list[str] | None = None) -> int:
             settings = load_settings(cfg.data_dir)
             roots = watched_folders(cfg, settings)
             t0 = time.perf_counter()
-            n = store.add_file_events(snapshot(roots, settings.exclude_folders))
+            n = store.add_file_events(snapshot(roots, settings.exclude_folders, settings.exclude_file_words))
             store.set_meta("snapshot_done", str(time.time()))
             print(f"Indexed {n} files in {time.perf_counter() - t0:.1f} s from:")
             for r in roots:

@@ -92,10 +92,42 @@ class ChangeDetector:
         self.last_kept: DHash | None = None
         self.last_change = 0      # how different the last new frame was (bits): video-like if big
 
-    def check(self, img: Image.Image) -> tuple[bool, DHash]:
+    def candidate(self, img: Image.Image) -> tuple[bool, DHash]:
+        """Compare without advancing the baseline. The recorder commits after storage."""
         h = DHash.of(img, self.hash_size)
         if self.last_kept is not None and (h - self.last_kept) <= self.threshold:
             return False, h  # `h1 - h2` = Hamming distance (number of differing bits)
         self.last_change = (h - self.last_kept) if self.last_kept is not None else 0
-        self.last_kept = h
         return True, h
+
+    def check(self, img: Image.Image) -> tuple[bool, DHash]:
+        """Immediate acceptance for callers that don't need a storage transaction."""
+        changed, h = self.candidate(img)
+        if changed:
+            self.last_kept = h
+        return changed, h
+
+
+class FrameRetries:
+    """Bound work on a failing static display. Never retain pixels or OCR output."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.failed_hash = None
+        self.failures = 0
+        self.retry_at = 0.0
+
+    def ready(self, h: DHash, now: float) -> bool:
+        if self.failed_hash is not None and h - self.failed_hash:
+            self.reset()
+        return now >= self.retry_at
+
+    def failed(self, h: DHash, now: float) -> None:
+        self.failed_hash = h
+        self.failures += 1
+        # Two retries on normal capture ticks. Then allow at most one fresh
+        # probe per minute so recovery does not require a visible screen change.
+        if self.failures >= 3:
+            self.retry_at = now + 60.0

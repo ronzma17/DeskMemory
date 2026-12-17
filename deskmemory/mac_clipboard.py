@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from . import mac_native, privacy
-from .clipboard import classify
+from .clipboard import allowed_item, allowed_source, classify, recording_session, sample_change
 from .mac_keys import CLIP, Bindings
 
 PRIVATE_TYPES = {
@@ -77,6 +77,8 @@ def copy(panel, i):
     from Foundation import NSURL, NSData
 
     with panel.mu, objc.autorelease_pool():
+        if not panel.api.lock.valid(panel.key):
+            return False
         row = panel.history.get(i) if i else ("text", "DeskMemory", b"")
         if not row:
             return False
@@ -93,6 +95,9 @@ def copy(panel, i):
         if kind == "file" and len(urls) != len(value.splitlines()):
             return False
         board = NSPasteboard.generalPasteboard()
+        if not panel.api.lock.valid(panel.key):
+            return False
+        panel.seq = None  # Don't recapture our own partial write on a pasteboard failure.
         board.clearContents()
         if kind == "image":
             ok = board.setData_forType_(
@@ -154,32 +159,35 @@ def paste(panel, i, direct=False):
         return result
 
 
-def capture(panel, board, seq, source):
-    if not source or source[2].casefold() in privacy.PASSWORD_MANAGERS:
+def capture(panel, board, seq, source, session=None):
+    session = recording_session(panel, session)
+    if session is None or not source or source[2].casefold() in privacy.PASSWORD_MANAGERS:
         return
     app, title = mac_native.active_window()
     s = privacy.load_settings(panel.api.data_dir)
     if (
         not app
         or app.casefold() != source[2].casefold()
-        or privacy.skip_reason(app, title, s)
-        or (
-            not title
-            and (s.exclude_title_words or s.exclude_domains or not s.record_private)
-        )
-        or any(d and d.casefold() in title.casefold() for d in s.exclude_domains)
+        or not allowed_source(app, title, s)
+        or (not title and not s.record_private)
+        or seq != panel.seq or int(board.changeCount()) != seq
+        or recording_session(panel) != session
     ):
         return
     item = read(board)
+    if not item or not allowed_item(item, s):
+        return
     with panel.mu:
+        current = privacy.load_settings(panel.api.data_dir)
         if (
-            item
-            and panel.api.lock.valid(panel.key)
-            and panel.history.prefs.get("enabled") == "1"
-            and panel.history.prefs.get("paused") != "1"
+            allowed_source(app, title, current)
+            and (title or current.record_private)
+            and allowed_item(item, current)
+            and mac_native.active_window() == (app, title)
             and front() == source
             and int(board.changeCount()) == seq
             and seq == panel.seq
+            and recording_session(panel) == session
         ):
             panel.history.add(app, *item)
 
@@ -212,7 +220,7 @@ def run(panel):
 
     keys = Bindings("DsCp", pressed)
     enabled = None
-    watching = False
+    panel._observed = None
     try:
         while not panel.stop.wait(0.18):
             try:
@@ -232,31 +240,20 @@ def run(panel):
                         )
                     if not active:
                         panel.target = None
-                        watching = False
+                        panel._observed = None
                         continue
                     source = front()
                     if source and (
                         not panel.opened() or source[0] != panel.window.proc.pid
                     ):
                         panel.target = source
-                    if prefs.get("paused") == "1":
-                        watching = False
-                        continue
                     board = NSPasteboard.generalPasteboard()
-                    seq = int(board.changeCount())
-                    with panel.mu:
-                        changed = (
-                            watching
-                            and seq != panel.seq
-                            and int(board.changeCount()) == seq
-                        )
-                        if changed or not watching:
-                            panel.seq = seq
-                        watching = True
-                    if changed:
-                        capture(panel, board, seq, source)
+                    change = sample_change(panel, lambda: int(board.changeCount()))
+                    if change:
+                        seq, session = change
+                        capture(panel, board, seq, source, session)
             except Exception:
-                watching = False
+                panel._observed = None
                 panel.stop.wait(0.5)
     finally:
         keys.close()
@@ -267,7 +264,7 @@ def show_panel(url, data_dir):
     import AppKit as ak
     import objc
     import WebKit as wk
-    from Foundation import NSObject, NSURL, NSURLRequest
+    from Foundation import NSObject, NSTimer, NSURL, NSURLRequest
     from . import clip_size
 
     app = ak.NSApplication.sharedApplication()
@@ -308,7 +305,11 @@ def show_panel(url, data_dir):
             if str(origin.host()) != "127.0.0.1" or origin.port() != int(endpoint.port()):
                 return
             action = message.body()
-            if action == "close":
+            if action == "ready":
+                if fallback.isValid():
+                    fallback.invalidate()
+                    panel.orderFrontRegardless()
+            elif action == "close":
                 panel.close()
             elif action == "accessibility":
                 mac_native.open_privacy("accessibility")
@@ -347,6 +348,7 @@ def show_panel(url, data_dir):
     (() => {
       const send = action => window.webkit.messageHandlers.desk.postMessage(action);
       window.pywebview = {api:{
+        ready: async () => send('ready'),
         pin: async on => send(on ? 'pin' : 'unpin'),
         close: () => send('close'), accessibility: () => send('accessibility')
       }};
@@ -374,11 +376,16 @@ def show_panel(url, data_dir):
         return event
 
     monitor = ak.NSEvent.addLocalMonitorForEventsMatchingMask_handler_(ak.NSEventMaskLeftMouseDown, drag)
-    view.loadRequest_(NSURLRequest.requestWithURL_(endpoint))
-    panel.orderFrontRegardless()
+    # Keep the already positioned panel hidden until its first themed list is
+    # drawn. Only fall back if WebKit never sends the ready message.
+    fallback = NSTimer.scheduledTimerWithTimeInterval_repeats_block_(
+        2.0, False, lambda _: panel.orderFrontRegardless()
+    )
     try:
+        view.loadRequest_(NSURLRequest.requestWithURL_(endpoint))
         app.run()
     finally:
+        fallback.invalidate()
         ak.NSEvent.removeMonitor_(monitor)
         controller.removeScriptMessageHandlerForName_("desk")
     return 0

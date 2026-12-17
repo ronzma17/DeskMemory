@@ -48,7 +48,11 @@ def test_api_search_capture_image_day(data):
     assert day["sessions"][0]["cover"] == a
     dd = datetime.fromtimestamp(T0).strftime("%Y-%m-%d")
     found = api.day_find(dd, "CMAU1234567")                          # words inside the screens
-    assert [h["id"] for h in found["hits"]] == [a] and "[CMAU1234567]" in found["hits"][0]["snippet"]
+    # The newest frame represents the sighting. The previous image remains
+    # available as the nearest surviving picture of the same window.
+    assert [h["id"] for h in found["hits"]] == [b] and "[CMAU1234567]" in found["hits"][0]["snippet"]
+    assert (found["hits"][0]["ts"], found["hits"][0]["last_ts"]) == (T0, T0 + 60)
+    assert r["hits"][0]["id"] == b and r["hits"][0]["near"]["id"] == a
     assert api.day_find(dd, "")["hits"] == []
     assert api.day_find("2001-01-01", "CMAU1234567")["hits"] == []   # only that day
 

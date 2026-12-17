@@ -47,7 +47,7 @@ class AppWindow:
     def __init__(self) -> None:
         self.proc: subprocess.Popen | None = None
 
-    def show(self, url: str) -> None:
+    def show(self, url: str, *, panel_signal: str = "") -> None:
         if self.proc and self.proc.poll() is None:     # still open (or still starting up:
             bring_to_front(self.proc.pid)              # a window takes ~1 s to appear)
             return                                     # never a second window
@@ -56,6 +56,9 @@ class AppWindow:
             folder = Path(sys.executable).parent
         else:
             folder = Path(__file__).resolve().parent.parent   # the repo, for -m deskmemory
+        if panel_signal:
+            from .clip_window import PANEL_ENV
+            env[PANEL_ENV] = panel_signal
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         self.proc = subprocess.Popen(child_command(), env=env, cwd=folder, creationflags=flags)
 
@@ -81,14 +84,14 @@ def bring_to_front(pid: int) -> bool:
     return True
 
 
-def icon_file(data_dir: Path) -> str | None:
-    """The program's icon (the same as the .exe), saved once as .ico for the title bar and taskbar."""
-    path = data_dir / "app-icon-tile.ico"      # 12-14: new name, older copies held the bare brain
+def icon_file(data_dir: Path, *, clipboard=False) -> str | None:
+    """Keep the clipboard window distinct from the main application in the taskbar."""
+    path = data_dir / ("clipboard-tile-v1.ico" if clipboard else "app-icon-tile.ico")
     if not path.exists():
         try:
-            from .brainicon import save_desktop_ico
+            from .brainicon import save_clipboard_ico, save_desktop_ico
             data_dir.mkdir(parents=True, exist_ok=True)
-            save_desktop_ico(path)
+            (save_clipboard_ico if clipboard else save_desktop_ico)(path)
         except Exception:
             return None
     return str(path)
@@ -555,16 +558,8 @@ HANG_SEC = 6          # the window didn't answer Windows for this long = frozen
 
 
 def log_window(data_dir: Path) -> None:
-    """The window runs under pythonw (no console): print() went nowhere, so a problem at
-    start-up left no trace. Now it goes to window.log in the data folder."""
-    if sys.stdout is not None:
-        return
-    try:
-        Path(data_dir).mkdir(parents=True, exist_ok=True)
-        f = open(Path(data_dir) / WINDOW_LOG, "a", encoding="utf-8", buffering=1)
-        sys.stdout = sys.stderr = f
-    except OSError:
-        pass
+    from . import sessionlog
+    sessionlog.install(data_dir, WINDOW_LOG)
 
 
 def screens_line() -> str:
@@ -612,7 +607,7 @@ def watch_for_hangs(data_dir: Path) -> None:
     why). Every 2 s it asks the window "still there?" (WM_NULL, the message that does
     nothing). No answer for HANG_SEC = frozen: write what every thread was doing at that
     moment to window.log, once. That stack is the clue we were missing."""
-    import faulthandler
+    from . import sessionlog
     import time
 
     def run() -> None:
@@ -624,26 +619,23 @@ def watch_for_hangs(data_dir: Path) -> None:
                              wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t)]
             started, res = time.monotonic(), ctypes.c_size_t()
             while True:
-                # Dead man's switch: if even THIS thread stops (the whole Python is stuck, e.g.
-                # two threads each waiting for the other while one holds the GIL), faulthandler's
-                # own C thread, which needs no GIL, writes every thread's stack after 20 s.
-                # Re-arming it every loop pushes that moment back while all is well.
-                faulthandler.dump_traceback_later(20, repeat=False, file=sys.stdout)
+                # Write only application code locations, never local paths or raw tracebacks.
+                sessionlog.arm_traceback(20)
                 time.sleep(2)
                 hwnd = our_form(os.getpid())
                 if not hwnd:
                     if time.monotonic() - started > 60:      # no window after a minute
                         print(f"[window] {time.strftime('%H:%M:%S')} still no window after 60 s")
-                        faulthandler.dump_traceback(sys.stdout, all_threads=True)
-                        faulthandler.cancel_dump_traceback_later()
+                        sessionlog.dump_stacks()
+                        sessionlog.cancel_traceback()
                         return
                     continue
                 # SMTO_ABORTIFHUNG | SMTO_BLOCK: give up at once if Windows already calls it hung
                 if not send(hwnd, 0, 0, 0, 0x0002 | 0x0001, HANG_SEC * 1000, ctypes.byref(res)):
                     print(f"[window] {time.strftime('%H:%M:%S')} FROZEN (no answer for {HANG_SEC} s)."
                           f" Screens: {screens_line()}. What each thread was doing:")
-                    faulthandler.dump_traceback(sys.stdout, all_threads=True)
-                    faulthandler.cancel_dump_traceback_later()
+                    sessionlog.dump_stacks()
+                    sessionlog.cancel_traceback()
                     return                                   # once per run is enough
         except Exception as e:
             print(f"[window] hang guard stopped: {e}")
@@ -734,6 +726,14 @@ def run_window(url: str, data_dir: Path) -> int:
     if "/clipboard?" in url and sys.platform == "win32":
         import webview
         from . import clip_size, display
+        from .clip_window import PANEL_ENV, PanelController, PanelSignal, position_hidden
+        name = os.environ.pop(PANEL_ENV, "")
+        signal = PanelSignal(name) if name else None
+        if signal and not webview2_version():
+            if signal.wanted():
+                ask_for_webview2(data_dir)
+            return 1
+        set_app_id("DeskMemory.Clipboard")
         (width, height), minimum = clip_size.dimensions(data_dir, display.logical_work_area())
         drag = Bridge(url)
 
@@ -755,12 +755,33 @@ def run_window(url: str, data_dir: Path) -> int:
             def pin(self, on):
                 return _queue_panel_action(panel, lambda form: setattr(form, "TopMost", bool(on)))
 
+            def ready(self, epoch=0):
+                if signal:
+                    return controller.ready(epoch)
+                elif not shown.is_set():
+                    shown.set()
+                    try:
+                        position_hidden(drag._hw())
+                    except Exception:
+                        pass
+                    panel.show()
+
             def close(self):
+                if signal:
+                    signal.request(False)
+                    return True
                 return _queue_panel_action(panel, lambda form: form.Close())
 
+        import threading
+        shown = threading.Event()
         panel = webview.create_window(TITLE, url, js_api=Panel(), width=width, height=height,
-                                      min_size=minimum, resizable=True, frameless=True, easy_drag=False)
-        webview.start(gui="edgechromium", private_mode=True)
+                                      min_size=minimum, resizable=True, frameless=True, easy_drag=False,
+                                      hidden=True, background_color=page_color(data_dir))
+        if signal:
+            controller = PanelController(panel, signal, drag._hw)
+            panel.events.before_show += controller.prepare_hidden
+            controller.start()
+        webview.start(gui="edgechromium", private_mode=True, icon=icon_file(data_dir, clipboard=True))
         return 0
     if not only_window(data_dir):
         return 0
@@ -802,7 +823,7 @@ def run_window(url: str, data_dir: Path) -> int:
             from .mac_native import style_window
             bg = page_color(data_dir)
             bridge._window.events.shown += lambda *_: style_window(bridge._window, bg)
-        if sys.platform == "win32" and getattr(sys.stdout, "fileno", None):
+        if sys.platform == "win32":
             watch_for_hangs(data_dir)
         # private_mode: WebView2 keeps no cache on disk, so decrypted screenshots
         # never end up as plain files in its cache folder.
@@ -873,12 +894,12 @@ def ask_for_webview2(data_dir: Path) -> None:
         print(f"[window] WebView2 message failed: {e}")
 
 
-def set_app_id() -> None:
+def set_app_id(app_id: str = "DeskMemory.App") -> None:
     """Our own name in the taskbar, so Windows shows the brain and doesn't group the
     window with other Python programs."""
     try:
         import ctypes
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("DeskMemory.App")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
     except Exception:
         pass
 

@@ -14,12 +14,15 @@ from __future__ import annotations
 
 import io
 import re
+import secrets
+import tempfile
 import time
 import zipfile
 from datetime import datetime
 from pathlib import Path
 
-from .crypto import decrypt_bytes, write_encrypted
+from .crypto import decrypt_bytes, encrypt_stream, write_encrypted
+from .store import next_id_sql
 from .textnorm import normalize
 
 UPLOAD_APP = "DeskMemory.Upload"
@@ -28,6 +31,8 @@ MINE = (UPLOAD_APP, SNIP_APP)          # pictures you added on purpose: clean-up
 BIG = 50 * 1024 * 1024
 MAX = 1024 * 1024 * 1024
 PICTURE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".heic")
+TEXT_FORMATS = (".txt", ".csv", ".tsv", ".md", ".json", ".log", ".xml", ".html", ".htm", ".ini", ".yaml", ".yml")
+DOCUMENT_FORMATS = (".docx", ".xlsx", ".pptx", ".pdf")
 TEXT_MAX = 400_000           # characters kept from one file's text
 
 SCHEMA = """
@@ -130,28 +135,40 @@ def add_image(store, data_dir: Path, img, name: str, when: float, ocr=None, app:
     if ocr is not None:
         try:
             text = ocr.recognize(img)
-        except Exception as e:                                       # noqa: BLE001 (stored without text)
-            print(f"[upload] OCR: {e}")
+        except Exception:  # noqa: BLE001 (stored without text)
+            print("[upload] Text recognition failed. Image saved without search text.")
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=92)
     day = datetime.fromtimestamp(when).strftime("%Y-%m-%d")
     stamp = datetime.fromtimestamp(when).strftime("%H%M%S")
-    rel = f"shots/{day}/{'sn' if app == SNIP_APP else 'up'}_{stamp}_{int(time.time() * 1000) % 100000:05d}.jpg.enc"
-    write_encrypted(store.key, Path(data_dir) / rel, buf.getvalue())
-    cid = store.add(ts=when, image_path=rel, dhash=str(DHash.of(img)), app=app,
-                    window_title=str(name)[:200], size=img.size, text=text)
+    # A batch can include photos taken in the same second and imported in the
+    # same millisecond. A shared filename would lose both on a single delete.
+    from .retention import managed_media
+    rel = f"shots/{day}/{'sn' if app == SNIP_APP else 'up'}_{stamp}_{secrets.token_hex(10)}.jpg.enc"
+    path = managed_media(data_dir, rel)
+    try:
+        write_encrypted(store.key, path, buf.getvalue())
+        cid = store.add(ts=when, image_path=rel, dhash=str(DHash.of(img)), app=app,
+                        window_title=str(name)[:200], size=img.size, text=text)
+    except Exception:
+        path.unlink(missing_ok=True)
+        path.with_name(path.name + ".tmp").unlink(missing_ok=True)
+        raise
     return {"kind": "picture", "id": cid, "ts": when, "name": name}
 
 
-def extract_text(name: str, raw: bytes) -> str:
+def extract_text(name: str, raw: bytes, *, truncated=False) -> str:
     """The words in a file, where that's easy and safe: plain text, Office files (their XML),
     PDF (if pypdf is installed). Anything else: no text, it's still kept and found by name."""
     ext = Path(name).suffix.lower()
     try:
-        if ext in (".txt", ".csv", ".tsv", ".md", ".json", ".log", ".xml", ".html", ".htm", ".ini", ".yaml", ".yml"):
+        if ext in TEXT_FORMATS:
             for enc in ("utf-8-sig", "gb18030", "latin-1"):
                 try:
-                    text = raw.decode(enc)
+                    # A prefix can end mid-character. Let the decoder defer that
+                    # suffix rather than falling back to the wrong encoding.
+                    import codecs
+                    text = codecs.getincrementaldecoder(enc)().decode(raw, final=not truncated)
                     break
                 except UnicodeDecodeError:
                     continue
@@ -174,24 +191,90 @@ def extract_text(name: str, raw: bytes) -> str:
             from pypdf import PdfReader                              # optional: pip install pypdf
             pages = PdfReader(io.BytesIO(raw)).pages
             return "\n".join((p.extract_text() or "") for p in pages[:300])[:TEXT_MAX]
-    except Exception as e:                                           # noqa: BLE001 (kept without text)
-        print(f"[upload] no text from {name}: {e}")
+    except Exception:  # noqa: BLE001 (kept without text)
+        print("[upload] Text extraction failed. Keeping the original file.")
     return ""
+
+
+def _store_file(store, data_dir: Path, raw: bytes, name: str, ts: float, added: float, text: str, src: str) -> int:
+    """Finish encryption before taking the database write lock. A failed write or
+    rename must never leave a visible row, text index entry or partial file."""
+    with tempfile.TemporaryDirectory(prefix=".upload-", dir=data_dir) as tmp:
+        staged = Path(tmp) / "copy"
+        if len(raw) > BIG:
+            # Seekable formats (Office, PDF) need their input for parsing.
+            # Avoid also constructing a single equally large ciphertext object.
+            view = memoryview(raw)
+            with staged.open("xb") as out:
+                encrypt_stream(store.key, out, (view[i:i + (1 << 20)] for i in range(0, len(raw), 1 << 20)))
+        else:
+            write_encrypted(store.key, staged, raw)
+        return _commit_file(store, data_dir, staged, len(raw), name, ts, added, text, src)
+
+
+def _commit_file(store, data_dir, staged, size, name, ts, added, text, src):
+    from .retention import managed_media
+    search_text = normalize(f"{name}\n{text}")
+    moved = None
+    try:
+        with store.conn:
+            cur = store.conn.execute(
+                "INSERT INTO uploads (id, ts, added, name, size, rel, text, search_text, src) "
+                f"VALUES ({next_id_sql('uploads')}, ?, ?, ?, ?, '', ?, ?, ?)",
+                (ts, added, str(name)[:260], size, text, search_text, src))
+            uid = cur.lastrowid
+            rel = f"uploads/{uid}.enc"
+            dst = managed_media(data_dir, rel)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            store.conn.execute("UPDATE uploads SET rel=? WHERE id=?", (rel, uid))
+            store.conn.execute("INSERT INTO uploads_fts (rowid, search_text) VALUES (?, ?)", (uid, search_text))
+            staged.replace(dst)
+            moved = dst
+    except Exception:
+        if moved is not None:                      # COMMIT itself failed
+            moved.unlink(missing_ok=True)
+        raise
+    return uid
+
+
+def import_stream(store, data_dir: Path, stream, size: int, name: str, ts: float | None) -> dict:
+    """Stream large opaque and plain-text attachments without plaintext temp files.
+    Only a bounded prefix of a text attachment is needed for the search index.
+    """
+    if size <= 0 or size > MAX:
+        raise ValueError("empty" if size <= 0 else "too_big")
+    name = str(name)
+    prefix = bytearray()
+    budget = 4 * TEXT_MAX if Path(name).suffix.lower() in TEXT_FORMATS else 0
+
+    def chunks():
+        left = size
+        while left:
+            chunk = stream.read(min(left, 1 << 20))
+            if not chunk or len(chunk) > left:
+                raise ValueError("incomplete_upload")
+            left -= len(chunk)
+            if len(prefix) < budget:
+                prefix.extend(chunk[:budget - len(prefix)])
+            yield chunk
+
+    with tempfile.TemporaryDirectory(prefix=".upload-", dir=data_dir) as tmp:
+        staged = Path(tmp) / "copy"
+        with staged.open("xb") as out:
+            encrypt_stream(store.key, out, chunks())
+        text = extract_text(name, prefix, truncated=len(prefix) < size) if prefix else ""
+        when = ts or time.time()
+        with store.lock:
+            ensure(store)
+            uid = _commit_file(store, data_dir, staged, size, name, when, time.time(), text, "")
+    return {"kind": "file", "id": uid, "ts": when, "name": name, "size": size, "text": bool(text)}
 
 
 def add_file(store, data_dir: Path, raw: bytes, name: str, ts: float | None, src: str = "") -> dict:
     ensure(store)
     text = extract_text(name, raw)
     when = ts or time.time()
-    with store.conn:
-        cur = store.conn.execute(
-            "INSERT INTO uploads (ts, added, name, size, rel, text, search_text, src) VALUES (?, ?, ?, ?, '', ?, ?, ?)",
-            (when, time.time(), str(name)[:260], len(raw), text, normalize(f"{name}\n{text}"), src))
-        uid = cur.lastrowid
-        rel = f"uploads/{uid}.enc"
-        store.conn.execute("UPDATE uploads SET rel = ? WHERE id = ?", (rel, uid))
-        store.conn.execute("INSERT INTO uploads_fts (rowid, search_text) VALUES (?, ?)", (uid, normalize(f"{name}\n{text}")))
-    write_encrypted(store.key, Path(data_dir) / rel, raw)
+    uid = _store_file(store, data_dir, raw, name, when, time.time(), text, src)
     return {"kind": "file", "id": uid, "ts": when, "name": name, "size": len(raw), "text": bool(text)}
 
 
@@ -251,10 +334,14 @@ def delete(store, data_dir: Path, uid: int) -> bool:
     r = store.conn.execute("SELECT rel, search_text FROM uploads WHERE id = ?", (uid,)).fetchone()
     if not r:
         return False
+    from .retention import managed_media
+    path = managed_media(data_dir, r[0])
     with store.conn:
+        store.retire_ids("uploads")
         store.conn.execute("INSERT INTO uploads_fts (uploads_fts, rowid, search_text) VALUES ('delete', ?, ?)", (uid, r[1]))
         store.conn.execute("DELETE FROM uploads WHERE id = ?", (uid,))
-    (Path(data_dir) / r[0]).unlink(missing_ok=True)
+        store.prune_references()
+    path.unlink(missing_ok=True)
     return True
 
 
@@ -270,14 +357,7 @@ def merge(src, src_dir: Path, dst, dst_dir: Path) -> int:
         if (name, size, round(ts)) in have or not (Path(src_dir) / rel).exists():
             continue
         raw = decrypt_bytes(src.key, (Path(src_dir) / rel).read_bytes())
-        with dst.conn:
-            cur = dst.conn.execute(
-                "INSERT INTO uploads (ts, added, name, size, rel, text, search_text) VALUES (?, ?, ?, ?, '', ?, ?)",
-                (ts, added, name, size, text, normalize(f"{name}\n{text}")))
-            nid = cur.lastrowid
-            dst.conn.execute("UPDATE uploads SET rel = ? WHERE id = ?", (f"uploads/{nid}.enc", nid))
-            dst.conn.execute("INSERT INTO uploads_fts (rowid, search_text) VALUES (?, ?)", (nid, normalize(f"{name}\n{text}")))
-        write_encrypted(dst.key, Path(dst_dir) / f"uploads/{nid}.enc", raw)
+        nid = _store_file(dst, dst_dir, raw, name, ts, added, text, "")
         moved.append((rel, f"uploads/{nid}.enc"))
         n += 1
     from .packs import carry                                  # already in Drive: not uploaded twice

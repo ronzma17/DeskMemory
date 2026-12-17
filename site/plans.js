@@ -62,7 +62,7 @@ const DeskPlans = (() => {
       "<b>Search speed.</b> A local keyword benchmark on a 113 MB database took 73 ms. Results depend on the device, data and query. Opening files, loading pages and AI responses take additional time.",
       "<b>Credits.</b> Ask and Chat share Credits. Usage depends on the model and how much it reads and writes. Daily summaries, weekly reports and to-do checks share a separate daily limit.",
       "<b>Welcome gift.</b> New users receive 1,000 free Credits on sign-in, once per account and device. Gift Credits expire 30 days after you claim them. AI summaries and to-do updates are included for the same 30 days and use no Credits. Previously granted lifetime Credits keep their original terms. No card or automatic billing.",
-      "<b>Extra Credits.</b> Pro and Max can add 3,000 Credits for $5 or 13,000 for $20. They are used after your monthly Credits and never expire.",
+      "<b>Extra Credits.</b> Pro and Max can add 3,000 Credits for $5 or 13,000 for $20. Gift or monthly Credits are used first. Purchased Credits never expire and remain usable for Ask and Chat with the entry model after your plan ends.",
       "Prices are in USD. Subscriptions renew automatically on your chosen cycle until canceled."
     ],
   };
@@ -128,7 +128,7 @@ const DeskPlans = (() => {
       "<b>搜索速度</b> 项目在 113 MB 本地数据库上的一次关键词检索测试结果为 73 毫秒。实际速度取决于设备、数据量和关键词，不含打开文件、加载网页或 AI 回答的时间。",
       "<b>点数怎么算？</b> 问 AI 和聊天共用点数。用的模型不同、阅读的资料长短不同，每次花的点数也不同。每日小结、周报和待办检查共用整理次数，单独计算。",
       "<b>新人如何领取？</b> 新用户登录即免费领取 1,000 点，领取后 30 天有效。每个账号、每台设备限领一次。另享 30 天 AI 整理体验，不消耗点数。到期后未用完的赠送点数失效。此前已领取的永久礼包不受影响。无需绑卡，不自动扣费。",
-      "<b>点数不够用？</b> Pro 和 Max 可加购 3,000 点（$5）或 13,000 点（$20）。加购点数用完当月额度后才会消耗，余额不会过期。",
+      "<b>点数不够用？</b> Pro 和 Max 可加购 3,000 点（$5）或 13,000 点（$20）。优先使用赠送或每月点数。加购点数不会过期，套餐到期后仍可通过基础模型提问和聊天。",
       "价格均为美元。付费订阅按所选周期自动续费，可随时取消续费。"
     ],
   };
@@ -149,7 +149,7 @@ const DeskPlans = (() => {
     intro: "首月優惠，之後每月自動續費 $16.99，可隨時取消",
     monthlyNote: "每月自動續費，可隨時取消",
     annualNote: "每年 {0}，自動續費，可隨時取消",
-    annualShort: "每年自動續費，可隨時取消",
+    annualShort: "每年自動續訂，可隨時取消",
     gift: "新人禮遇",
     trial: "新用戶登入即送 <strong>1,000 點，30 天有效</strong>，另享 30 天 AI 整理體驗，無需綁卡。",
     labels: ["看看免費版能做什麼", "檢視 Pro 權益", "檢視 Max 權益"],
@@ -194,7 +194,7 @@ const DeskPlans = (() => {
       "<b>搜尋速度</b> 專案在 113 MB 本地資料庫上的一次關鍵字檢索測試結果為 73 毫秒。實際速度取決於裝置、資料量和關鍵字，不含開啟檔案、載入網頁或 AI 回答的時間。",
       "<b>點數怎麼算？</b> 問 AI 和聊天共用點數。用的模型不同、閱讀的資料長短不同，每次花的點數也不同。每日小結、週報和待辦檢查共用整理次數，單獨計算。",
       "<b>新人如何領取？</b> 新用戶登入即免費領取 1,000 點，領取後 30 天有效。每個帳號、每台裝置限領一次。另享 30 天 AI 整理體驗，不消耗點數。到期後未用完的贈送點數失效。先前已領取的永久禮包不受影響。無需綁卡，不自動扣費。",
-      "<b>點數不夠用？</b> Pro 和 Max 可加購 3,000 點（$5）或 13,000 點（$20）。加購點數用完當月額度後才會消耗，餘額不會過期。",
+      "<b>點數不夠用？</b> Pro 和 Max 可加購 3,000 點（$5）或 13,000 點（$20）。優先使用贈送或每月點數。加購點數不會過期，方案到期後仍可透過基礎模型提問和聊天。",
       "價格均為美元。付費訂閱按所選週期自動續費，可隨時取消續費。"
     ],
   };
@@ -223,7 +223,7 @@ const DeskPlans = (() => {
       notes[2] = app ? copy.annualShort : copy.annualNote.replace("{0}", "$1,068");
     }
     const cards = tiers.map((tier, i) => {
-      const current = app?.current === tier;
+      const current = app?.current === tier && (!app.currentCycle || app.currentCycle === (year ? "year" : "month"));
       const label = current ? `<span class="dp-current">${app.currentLabel}</span>` : "";
       const ribbon = tier === "pro" && !["pro","max"].includes(app?.current)
         ? `<span class="dp-ribbon">${copy.recommend}</span>` : "";

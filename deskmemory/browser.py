@@ -113,6 +113,7 @@ class Visit:
     title: str
     domain: str
     duration: float   # seconds the page was open (0 if unknown)
+    source_id: int = 0  # profile cursor, not saved in the activity row
 
 
 @dataclass
@@ -123,6 +124,7 @@ class Download:
     url: str          # where it came from (cleaned)
     page_url: str     # the page you were on when you clicked it (cleaned)
     size: int | None
+    source_id: int = 0
 
 
 MAC_BROWSERS = {                      # 12-13: under ~/Library/Application Support
@@ -163,98 +165,181 @@ def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
     return {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
 
 
-def read_history(history: Path, browser: str, after_visit: int = 0, after_download: int = 0):
+def _excluded_url(url: str, settings) -> bool:
+    if not url or settings is None:
+        return False
+    from .privacy import domain_excluded, in_folder, name_excluded
+    try:
+        parts = urlsplit(url[5:] if url.lower().startswith("blob:") else url)
+        host = (parts.hostname or "").rstrip(".")
+    except ValueError:
+        return True
+    if domain_excluded(host, settings):
+        return True
+    if parts.scheme == "file":
+        path = unquote(parts.path)
+        if host and host.lower() != "localhost":
+            path = "//" + host + path
+        elif path.startswith("/") and path[2:3] == ":":  # file:///C:/...
+            path = path[1:]
+        return in_folder(path, settings.exclude_folders) or name_excluded(path, settings.exclude_file_words)
+    return False
+
+
+def _time_bounds(column, since, before):
+    """Keep pre-consent rows out of the query results, including on the first poll."""
+    import math
+    sql, args = "", []
+    for op, value in ((">=", since), ("<", before)):
+        if value:
+            sql += f" AND {column} {op} ?"
+            args.append(WEBKIT_TO_UNIX_SEC * 1_000_000 + math.ceil(value * 1_000_000))
+    return sql, args
+
+
+def read_history(history: Path, browser: str, after_visit: int = 0, after_download: int = 0,
+                 *, since=0, before=None, settings=None, active=None):
     """Read visits/downloads newer than the given ids.
 
     Returns (visits, downloads, last_visit_id, last_download_id).
     """
+    from .privacy import in_folder, name_excluded
     with tempfile.TemporaryDirectory() as tmp:
         conn = _open_copy(history, tmp)
         try:
+            if active:
+                conn.set_progress_handler(lambda: int(not active()), 5000)
             visits, last_v = [], after_visit
             has_duration = "visit_duration" in _columns(conn, "visits")
+            bounds, args = _time_bounds("v.visit_time", since, before)
             for vid, vtime, trans, dur, url, title, hidden in conn.execute(
                     f"""SELECT v.id, v.visit_time, v.transition,
                                {'v.visit_duration' if has_duration else '0'},
                                u.url, u.title, u.hidden
                         FROM visits v JOIN urls u ON u.id = v.url
-                        WHERE v.id > ? ORDER BY v.id""", (after_visit,)):
+                        WHERE v.id > ? {bounds} ORDER BY v.id""", (after_visit, *args)):
                 last_v = vid
                 if hidden or (trans & 0xFF) in SUBFRAME_TYPES:
                     continue
                 if not url.startswith(("http://", "https://", "file://")):
                     continue  # chrome://settings and friends
-                if is_noise_page(url, title):
+                if _excluded_url(url, settings) or is_noise_page(url, title):
                     continue  # login redirects
                 ts = webkit_to_unix(vtime)
                 if ts is None:
                     continue
                 clean = clean_url(url)
                 visits.append(Visit(ts, browser, clean, title or "", domain_of(clean),
-                                    (dur or 0) / 1_000_000))
+                                    (dur or 0) / 1_000_000, vid))
 
             downloads, last_d = [], after_download
             if "downloads" in {r[0] for r in conn.execute(
                     "SELECT name FROM sqlite_master WHERE type = 'table'")}:
                 cols = _columns(conn, "downloads")
-                page = "tab_url" if "tab_url" in cols else ("referrer" if "referrer" in cols else "''")
-                for did, target, start, total, page_url in conn.execute(
-                        f"SELECT id, target_path, start_time, total_bytes, {page}"
-                        f" FROM downloads WHERE id > ? ORDER BY id", (after_download,)):
+                page = "tab_url" if "tab_url" in cols else "''"
+                referrer = "referrer" if "referrer" in cols else "''"
+                bounds, args = _time_bounds("start_time", since, before)
+                for did, target, start, total, page_url, ref in conn.execute(
+                        f"SELECT id, target_path, start_time, total_bytes, {page}, {referrer}"
+                        f" FROM downloads WHERE id > ? {bounds} ORDER BY id", (after_download, *args)):
                     last_d = did
-                    # The real file URL is the last link of the redirect chain.
-                    row = conn.execute(
-                        "SELECT url FROM downloads_url_chains WHERE id = ?"
-                        " ORDER BY chain_index DESC LIMIT 1", (did,)).fetchone()
                     ts = webkit_to_unix(start)
                     if not target or ts is None:
                         continue
-                    downloads.append(Download(ts, browser, target, clean_url(row[0]) if row else "",
-                                              clean_url(page_url or ""), total))
+                    if settings and (in_folder(target, settings.exclude_folders)
+                                     or name_excluded(target, settings.exclude_file_words)):
+                        continue
+                    chain = [r[0] for r in conn.execute(
+                        "SELECT url FROM downloads_url_chains WHERE id = ? ORDER BY chain_index", (did,))]
+                    if any(_excluded_url(u, settings) for u in (page_url, ref, *chain)):
+                        continue
+                    downloads.append(Download(ts, browser, target, clean_url(chain[-1] or "") if chain else "",
+                                              clean_url(page_url or ref or ""), total, did))
             return visits, downloads, last_v, last_d
         finally:
             conn.close()
 
 
-def import_all(store, local_appdata: str | None = None, settings=None) -> tuple[int, int]:
+def _save_import(store, key, rows, last, add, active, *, past=False):
+    """Commit a bounded batch, then checkpoint it before checking for a pause again."""
+    from .store import norm_path
+    saved = 0
+    for start in range(0, len(rows), 250):
+        if active and not active():
+            return saved
+        batch = rows[start:start + 250]
+        cursor = batch[-1].source_id
+        # A previous install or another PC may have imported these already.
+        if past and key.endswith(":visit"):
+            batch = [v for v in batch if not store.conn.execute(
+                "SELECT 1 FROM web_visits WHERE ts=? AND browser=? AND url=? LIMIT 1",
+                (v.ts, v.browser, v.url)).fetchone()]
+        elif past:
+            batch = [d for d in batch if not store.conn.execute(
+                "SELECT 1 FROM web_downloads WHERE target_path=? AND ts=? AND browser=? LIMIT 1",
+                (norm_path(d.target_path), d.ts, d.browser)).fetchone()]
+        if active and not active():
+            return saved
+        if batch:
+            saved += add(batch)
+        store.set_meta(key, str(cursor))
+    # Advance past filtered rows too, so removing an exclusion cannot bring them back.
+    if (not rows or last != rows[-1].source_id) and last and (not active or active()):
+        store.set_meta(key, str(last))
+    return saved
+
+
+def import_all(store, local_appdata: str | None = None, settings=None, *,
+               since=0, before=None, active=None) -> tuple[int, int]:
     """Import everything new from every browser profile. Returns (visits, downloads).
 
     `settings` (privacy.Settings): visits/downloads from excluded sites are skipped.
     """
-    from .privacy import domain_excluded, name_excluded
     n_visits = n_downloads = 0
+    if active and not active():
+        return 0, 0
     for browser, profile, hist in find_profiles(local_appdata):
+        if active and not active():
+            break
         key = f"browser:{browser}:{profile}"
+        if before:
+            key += ":past"
         after_v = int(store.get_meta(key + ":visit") or 0)
         after_d = int(store.get_meta(key + ":download") or 0)
         try:
-            visits, downloads, last_v, last_d = read_history(hist, browser, after_v, after_d)
+            visits, downloads, last_v, last_d = read_history(
+                hist, browser, after_v, after_d, since=since, before=before, settings=settings, active=active)
         except (OSError, sqlite3.Error) as e:
+            if active and not active():
+                break
             print(f"[browser] could not read {browser}/{profile}: {e}", file=sys.stderr)
             continue
-        if last_v < after_v or last_d < after_d:
-            # History was cleared (ids restarted). Start over for this profile.
-            visits, downloads, last_v, last_d = read_history(hist, browser, 0, 0)
-        if settings is not None:
-            visits = [v for v in visits if not domain_excluded(v.domain, settings)]
-            downloads = [d for d in downloads
-                         if not domain_excluded(domain_of(d.url), settings)
-                         and not domain_excluded(domain_of(d.page_url), settings)
-                         and not name_excluded(d.target_path, settings.exclude_file_words)]
-        n_visits += store.add_web_visits(visits)
-        store.set_meta(key + ":visit", str(last_v))
-        n_downloads += store.add_web_downloads(downloads)
-        store.set_meta(key + ":download", str(last_d))
+        if last_v != after_v:
+            n_visits += _save_import(store, key + ":visit", visits, last_v, store.add_web_visits,
+                                     active, past=bool(before))
+        if last_d != after_d:
+            n_downloads += _save_import(store, key + ":download", downloads, last_d, store.add_web_downloads,
+                                        active, past=bool(before))
     return n_visits, n_downloads
+
+
+def import_past(store, *, since: float, settings, local_appdata: str | None = None, active=None) -> tuple[int, int]:
+    """Explicitly import visits and downloads from before consent. Never advance the live cursor."""
+    if not since or since <= 0 or settings is None or (active and not active()):
+        return 0, 0
+    store.redact_enabled = settings.safe_mode
+    return import_all(store, local_appdata, settings, before=since, active=active)
 
 
 class BrowserWatcher:
     """Imports browser history now, then every few minutes, on its own thread."""
 
-    def __init__(self, db_path: Path, every: float = IMPORT_EVERY_SEC, settings=None) -> None:
+    def __init__(self, db_path: Path, every: float = IMPORT_EVERY_SEC, settings=None, *,
+                 control=None, since: float = 0) -> None:
         self.db_path = db_path
         self.settings = settings
         self.every = every
+        self.control, self.since = control, since
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="browser-import", daemon=True)
         self.visits = self.downloads = 0
@@ -266,6 +351,44 @@ class BrowserWatcher:
         self._stop.set()
         self._thread.join(timeout=30)
 
+    def _poll(self, store) -> tuple[int, int]:
+        from .privacy import load_settings, settings_path
+        pause = getattr(self.control, "paused", None)
+        generation = getattr(pause, "generation", 0)
+        path = settings_path(Path(self.db_path).parent)
+
+        def inactive():
+            return self._stop.is_set() or (pause is not None and (
+                pause.is_set() or generation != getattr(pause, "generation", 0)))
+
+        if inactive():
+            return 0, 0
+        def revision():
+            if not path.exists():
+                return None
+            st = path.stat()
+            return (st.st_ino, st.st_mtime_ns, st.st_size)
+
+        try:
+            stamp = revision()
+            settings = load_settings(path.parent) if stamp is not None else self.settings
+        except (OSError, ValueError):
+            return 0, 0
+
+        def active():
+            try:
+                return not inactive() and stamp == revision()
+            except OSError:
+                return False
+
+        store.redact_enabled = bool(settings and settings.safe_mode)
+        since = self.since
+        resumed = getattr(pause, "resumed_at", 0)
+        if resumed and not store.in_pause(resumed):
+            # A quick pause/resume can precede the recorder writing its interval.
+            since = max(since, resumed)
+        return import_all(store, settings=settings, since=since, active=active)
+
     def _run(self) -> None:
         from .store import Store
 
@@ -273,9 +396,8 @@ class BrowserWatcher:
         try:
             first = True
             while True:
-                store.redact_enabled = bool(self.settings and self.settings.safe_mode)
                 try:
-                    v, d = import_all(store, settings=self.settings)
+                    v, d = self._poll(store)
                 except Exception as e:
                     if "locked" not in str(e).lower():
                         raise

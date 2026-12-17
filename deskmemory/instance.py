@@ -9,11 +9,15 @@ automatically when the owner exits, even if it crashes, so it can't get stuck.
 from __future__ import annotations
 
 import hashlib
+import os
 import sys
+import time
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 NAME = "Local\\DeskMemoryRecorder"   # Local\ = per Windows login session
 OLD_NAME = "Local\\ScreenMemoryRecorder"   # before the rename (12-04): an old tray may still run
+TRAY_NAME = "Local\\DeskMemoryTray"
 
 
 def mutex_name(data_dir: Path, base: str = NAME) -> str:
@@ -25,6 +29,84 @@ def mutex_name(data_dir: Path, base: str = NAME) -> str:
 
 class AlreadyRunning(RuntimeError):
     pass
+
+
+@contextmanager
+def data_access(data_dir: Path, *, exclusive: bool = False):
+    """Pin the data folder for a command, or reserve it for a restore.
+
+    Keep this file beside the directory. An in-folder lock would move away with
+    the old database. Never unlink the file: all processes must lock the same
+    inode, including ones that start between the two renames.
+
+    Readers coexist (including the second launch that opens the existing tray).
+    A restore defers immediately if busy. A new reader waits for a swap to finish.
+    """
+    directory = Path(data_dir).resolve()
+    lock = directory.with_name(f".{directory.name}.access.lock")
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        import pywintypes
+        import win32con
+        import win32file
+        import winerror
+
+        share = 0 if exclusive else win32con.FILE_SHARE_READ | win32con.FILE_SHARE_WRITE
+        deadline = time.monotonic() + 15
+        while True:
+            try:
+                handle = win32file.CreateFile(
+                    str(lock), win32con.GENERIC_READ | win32con.GENERIC_WRITE, share, None,
+                    win32con.OPEN_ALWAYS, win32con.FILE_ATTRIBUTE_NORMAL, None)
+                break
+            except pywintypes.error as exc:
+                if exc.winerror != winerror.ERROR_SHARING_VIOLATION:
+                    raise
+                if exclusive:
+                    raise AlreadyRunning("Data folder is in use") from None
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("DeskMemory is still restoring") from exc
+                time.sleep(.05)
+        try:
+            yield
+        finally:
+            handle.Close()
+    else:
+        import fcntl
+        with lock.open("a") as f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB if exclusive else fcntl.LOCK_SH)
+            except BlockingIOError:
+                raise AlreadyRunning("Data folder is in use") from None
+            yield
+
+
+@contextmanager
+def restore_access(data_dir: Path):
+    """Reserve a swap, checking tray and recorder locks held by older builds too."""
+    with data_access(data_dir, exclusive=True), ExitStack() as held:
+        if os.name == "nt":
+            import win32api
+            import win32event
+            import winerror
+            for base in (TRAY_NAME, NAME, OLD_NAME):
+                handle = win32event.CreateMutex(None, False, mutex_name(data_dir, base))
+                existed = win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS
+                held.callback(win32api.CloseHandle, handle)
+                if existed:
+                    raise AlreadyRunning(_message())
+        else:
+            import fcntl
+            for name in ("tray.lock", "recorder.lock"):
+                try:
+                    f = held.enter_context((data_dir / name).open("r"))
+                except FileNotFoundError:
+                    continue
+                try:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    raise AlreadyRunning(_message()) from None
+        yield
 
 
 class SingleInstance:

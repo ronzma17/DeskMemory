@@ -2,10 +2,12 @@
 goes by its size; what you delete leaves Drive; a new PC gets everything back."""
 import io
 import zipfile
+from pathlib import PureWindowsPath
 
+import pytest
 from PIL import Image
 
-from deskmemory import cloud, drive, packs
+from deskmemory import backup, cloud, drive, favs, packs, uploads
 from deskmemory.crypto import decrypt_bytes, load_key, open_image, write_encrypted
 from deskmemory.privacy import Settings
 from deskmemory.store import Store
@@ -141,7 +143,7 @@ def test_many_small_packs_are_combined(tmp_path, fake_cloud, monkeypatch):
     assert out["screenshots"] == 4
 
 
-def test_a_missing_pack_leaves_text_and_never_breaks_a_restore(tmp_path, fake_cloud):
+def test_missing_pack_requires_explicit_text_recovery_and_cannot_replace_drive(tmp_path, fake_cloud):
     files, _ = fake_cloud
     d, key, s = memory(tmp_path)
     shot(d, key, s, 1.0, "shots/d1/a.thumb.jpg.enc", "Invoice 4471")
@@ -149,11 +151,145 @@ def test_a_missing_pack_leaves_text_and_never_breaks_a_restore(tmp_path, fake_cl
     s.close()
     for name in pack_files(files):
         files.pop(name)
-    out = cloud.restore(tmp_path / "new", "tok", "url", Settings())
-    assert out["text_only"] == 1 and out["screenshots"] == 0
-    s2 = Store(tmp_path / "new/screenmemory.db")
-    assert s2.search("Invoice 4471")
-    s2.close()
+    new = tmp_path / "new"
+    with pytest.raises(drive.DriveError, match="pack is missing"):
+        cloud.restore(new, "tok", "url", Settings())
+    assert not new.exists()
+    out = cloud.restore(new, "tok", "url", Settings(), allow_text_only=True)
+    assert out["incomplete"] and out["text_only"] == 1 and out["screenshots"] == 0
+    s2 = Store(new / "screenmemory.db")
+    try:
+        assert s2.search("Invoice 4471")
+        assert not packs.plan_tidy(s2, new)
+        for full in (False, True):
+            with pytest.raises(drive.DriveError, match="restore the missing files"):
+                cloud.cloud_backup(s2, new, new / "screenmemory.db", Settings(), full=full)
+        assert len(snaps(files)) == 1
+    finally:
+        s2.close()
+
+
+@pytest.mark.parametrize("failure", ["list", "download", "missing_entry", "damaged", "wrong_key"])
+def test_failed_pack_restore_leaves_no_database_and_can_retry(tmp_path, fake_cloud, monkeypatch, failure):
+    files, _ = fake_cloud
+    d, key, s = memory(tmp_path)
+    rel = "shots/day/sn_a.jpg.enc"
+    shot(d, key, s, 1., rel, "saved")
+    cloud.cloud_backup(s, d, d / "screenmemory.db", Settings(), now=T0)
+    s.close()
+    new = tmp_path / "new"
+    new.mkdir()
+    (new / "settings.json").write_bytes(b"unchanged")
+    pack = pack_files(files)[0]
+    with monkeypatch.context() as bad:
+        def fail(*args):
+            raise drive.DriveError("offline")
+        if failure == "list":
+            bad.setattr(drive, "list_packs", fail)
+        elif failure == "download":
+            download = drive.download
+            bad.setattr(drive, "download", lambda token, fid, *a, **kw:
+                        fail() if fid == pack else download(token, fid, *a, **kw))
+        else:
+            blob = io.BytesIO()
+            if failure in ("missing_entry", "wrong_key"):
+                with zipfile.ZipFile(blob, "w") as z:
+                    z.writestr("FORMAT", "DeskMemory pack v1\n")
+                    if failure == "wrong_key":
+                        from deskmemory.crypto import encrypt_bytes
+                        z.writestr(rel, encrypt_bytes(b"0" * 32, picture()))
+            bad.setitem(files, pack, blob.getvalue())
+        with pytest.raises(drive.DriveError):
+            cloud.restore(new, "tok", "url", Settings())
+    assert list(new.iterdir()) == [new / "settings.json"]
+    assert (new / "settings.json").read_bytes() == b"unchanged"
+    assert cloud.restore(new, "tok", "url", Settings())["screenshots"] == 1
+    assert open_image(key, new / rel).width == 1600
+
+
+def test_backslashes_in_legacy_pack_are_only_normalized_for_lookup(tmp_path, fake_cloud):
+    files, _ = fake_cloud
+    d, key, s = memory(tmp_path)
+    rel = "shots/day/sn_x.jpg.enc"
+    shot(d, key, s, 1., rel, "saved")
+    cloud.cloud_backup(s, d, d / "screenmemory.db", Settings(), now=T0)
+    s.close()
+    blob = io.BytesIO()
+    with zipfile.ZipFile(blob, "w") as z:
+        z.writestr("FORMAT", "DeskMemory pack v1\n")
+        z.writestr(str(PureWindowsPath(rel)), (d / rel).read_bytes())
+    files[pack_files(files)[0]] = blob.getvalue()
+    new = tmp_path / "new"
+    assert cloud.restore(new, "tok", "url", Settings())["screenshots"] == 1
+    assert (new / rel).read_bytes() == (d / rel).read_bytes()
+
+
+def test_unpack_without_drive_permission_never_forgets_required_files(tmp_path, fake_cloud):
+    files, _ = fake_cloud
+    d, key, s = memory(tmp_path)
+    rel = "shots/day/a.thumb.jpg.enc"
+    shot(d, key, s, 1., rel, "saved")
+    cloud.cloud_backup(s, d, d / "screenmemory.db", Settings(), now=T0)
+    s.close()
+    stage = tmp_path / "stage"
+    archive = tmp_path / "local.smbak"
+    archive.write_bytes(files[snaps(files)[0]])
+    r = backup.import_all(archive, stage, master=key)
+    with pytest.raises(drive.DriveError, match="sign in again"):
+        cloud.finish_unpack(stage, key, r)
+    staged = Store(stage / "screenmemory.db")
+    try:
+        assert staged.conn.execute("SELECT image_path FROM captures").fetchone()[0] == rel
+        assert staged.get_meta(backup.PACKS_PENDING)
+        assert packs.plan_tidy(staged, stage) == []
+    finally:
+        staged.close()
+    assert cloud.finish_unpack(stage, key, r, "tok")["screenshots"] == 1
+
+
+def test_missing_local_file_does_not_retire_a_pack_still_referenced(tmp_path, fake_cloud):
+    files, _ = fake_cloud
+    d, key, s = memory(tmp_path)
+    rel = "shots/day/a.thumb.jpg.enc"
+    shot(d, key, s, 1., rel, "saved")
+    cloud.cloud_backup(s, d, d / "screenmemory.db", Settings(), now=T0)
+    pack = pack_files(files)[0]
+    (d / rel).unlink()
+    for day in (1, 2):
+        cloud.cloud_backup(s, d, d / "screenmemory.db", Settings(), now=T0 + day * DAY)
+    assert pack in files and packs.uploaded(s)[rel] == pack
+    s.close()
+    assert cloud.restore(tmp_path / "new", "tok", "url", Settings())["screenshots"] == 1
+
+
+def test_old_windows_paths_and_protected_full_images_round_trip(tmp_path, fake_cloud):
+    d, key, s = memory(tmp_path)
+    rels = ["shots/day/a.thumb.jpg.enc", "shots/day/kept.jpg.enc", "shots/day/star.jpg.enc",
+            "shots/day/ordinary.jpg.enc", "shots/day/sn_x.jpg.enc"]
+    for i, rel in enumerate(rels, 1):
+        cid = shot(d, key, s, float(i), rel, str(i))
+        if i < 5:
+            s.conn.execute("UPDATE captures SET image_path=? WHERE id=?", (str(PureWindowsPath(rel)), cid))
+    uploads.keep_shots(s, [2])
+    favs.set_fav(s, 3, True)
+    favs.set_item(s, "sess", {"start": 3.5, "end": 4.5}, True)
+    assert favs.ids(s) == {3, 4}
+    sent = cloud.cloud_backup(s, d, d / "screenmemory.db", Settings(), now=T0)
+    assert sent["screenshots"] == 3
+    s.close()
+    new = tmp_path / "new"
+    restored = cloud.restore(new, "tok", "url", Settings())
+    assert restored["screenshots"] == 3 and restored["text_only"] == 2
+    s2 = Store(new / "screenmemory.db")
+    try:
+        assert uploads.kept_shots(s2) == {2} and favs.ids(s2) == {3, 4}
+        assert [r for (r,) in s2.conn.execute("SELECT image_path FROM captures ORDER BY id")] == rels[:2] + ["", "", rels[4]]
+        assert (new / rels[1]).read_bytes() == (d / rels[1]).read_bytes()
+        assert not (new / rels[2]).exists() and not (new / rels[3]).exists()
+        assert not packs.plan_tidy(s2, new)
+        assert not s2.get_meta(backup.PACKS_PENDING)
+    finally:
+        s2.close()
 
 
 def test_turning_backup_off_takes_the_packs_too(tmp_path, fake_cloud):
@@ -210,3 +346,15 @@ def test_different_keys_just_upload_again(tmp_path, fake_cloud):
     assert packs.carry(a, b, [("shots/d1/x.thumb.jpg.enc", "shots/d1/x.thumb.jpg.enc")]) == 0
     a.close()
     b.close()
+
+
+def test_explicit_full_upload_still_restores_ordinary_screenshots(tmp_path, fake_cloud):
+    d, key, s = memory(tmp_path)
+    rel = "shots/day/ordinary.jpg.enc"
+    shot(d, key, s, 4.0, rel, "ordinary")
+    assert rel not in packs.missing(s, d)
+    cloud.cloud_backup(s, d, d / "screenmemory.db", Settings(), now=T0, full=True)
+    s.close()
+    new = tmp_path / "new"
+    cloud.restore(new, "tok", "url", Settings())
+    assert (new / rel).read_bytes() == (d / rel).read_bytes()

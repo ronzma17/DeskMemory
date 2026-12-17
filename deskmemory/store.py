@@ -15,11 +15,13 @@ Queries shorter than 3 characters fall back to a LIKE scan.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import threading
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
-from typing import Iterable
+from typing import Callable, Iterable
 
 import sqlcipher3  # SQLite with encryption built in; same API as the sqlite3 module
 
@@ -158,13 +160,13 @@ BEGIN
     INSERT OR REPLACE INTO meta (key, value) VALUES ('user_changed_at', (julianday('now') - 2440587.5) * 86400.0); END;
 """
 
-EPISODE_GAP_SEC = 10 * 60  # sightings closer than this are merged into one
+EPISODE_GAP_SEC = 10 * 60  # maximum span of a sighting within one app and local day
 
 
 @dataclass
 class Hit:
     """One "sighting": a run of screenshots that showed the matching text."""
-    id: int                 # first screenshot of the sighting (use with `show`)
+    id: int                 # latest matching screenshot in this sighting
     ts: float               # when it first appeared
     image_path: str
     app: str
@@ -178,6 +180,28 @@ def line_hash(text: str) -> int:
     """Stable 64-bit fingerprint. (Python's built-in hash() changes every run.)"""
     digest = hashlib.blake2b(text.encode("utf-8"), digest_size=8).digest()
     return int.from_bytes(digest, "big", signed=True)  # SQLite integers are signed
+
+
+def redact_capture(title: str, text: str):
+    """Treat a title and its OCR as one reading. A labelled secret in either
+    must also mask unlabelled repetitions in the other, including the title column."""
+    raw = (title or "").replace("\n", " ") + "\n" + (text or "")
+    cleaned, counts = redact(raw)
+    safe_title, _, safe_text = cleaned.partition("\n")
+    return safe_title, safe_text, counts
+
+
+def _safe_url(url: str) -> str:
+    """An openable URL must not contain a credential or a sensitive search query."""
+    from urllib.parse import unquote_plus, urlsplit
+    from .browser import clean_url
+    try:
+        cleaned = clean_url(url or "")
+        if urlsplit(cleaned).username is not None or redact(unquote_plus(cleaned))[1]:
+            return ""
+        return cleaned
+    except ValueError:
+        return ""
 
 
 def split_lines(text: str) -> list[str]:
@@ -235,6 +259,16 @@ def _under(path: str, folder: str) -> bool:
     return path.startswith(folder) and path[len(folder):len(folder) + 1] in ("\\", "/")
 
 
+# Ordinary SQLite rowids are reused after deleting the last row. Bookmarks, links
+# in chats and pack names must never start pointing at a different capture/file.
+# Keep the highest retired id without rewriting large existing tables. Compute
+# the next id *inside* INSERT so a second writer cannot claim it in between.
+def next_id_sql(table: str) -> str:
+    assert table in ("uploads", "captures")
+    return (f"max(coalesce((SELECT max(id) FROM {table}), 0), "
+            f"coalesce((SELECT CAST(value AS INTEGER) FROM meta WHERE key='retired:{table}'), 0)) + 1")
+
+
 CACHE_MB = 64  # see Store.__init__
 
 
@@ -280,21 +314,103 @@ class Store:
             if col not in run_cols:
                 self.conn.execute(f"ALTER TABLE runs ADD COLUMN {col} INTEGER DEFAULT 0")
 
+        self._repair_history()
+
+    def _repair_history(self) -> None:
+        """One upgrade for old installs: retention used to leave stale FTS postings."""
+        marker = "history_repaired_v1"
+        if self.get_meta(marker):
+            return
+        with self.conn:
+            # Serialise upgrades from the recorder, file writer and UI connections.
+            if not self.conn.execute("INSERT OR IGNORE INTO meta VALUES (?, '1')", (marker,)).rowcount:
+                return
+            for fts in ("file_events_fts", "web_visits_fts"):
+                self.conn.execute(f"INSERT INTO {fts} ({fts}) VALUES ('rebuild')")
+            self.prune_references()
+
+    def retire_ids(self, table: str) -> None:
+        """Called in the transaction removing rows. Preserve the old high-water mark."""
+        assert table in ("uploads", "captures")
+        key = "retired:" + table
+        self.conn.execute(
+            f"INSERT OR REPLACE INTO meta (key, value) SELECT ?, max(id) FROM {table} "
+            "HAVING max(id) > coalesce((SELECT CAST(value AS INTEGER) FROM meta WHERE key=?), 0)",
+            (key, key))
+
+    def prune_references(self) -> None:
+        """Prune only orphaned references, in the caller's transaction. set_meta would commit."""
+        def alive(cid, table="captures"):
+            if not isinstance(cid, (int, str)):
+                return False
+            return self.conn.execute(f"SELECT 1 FROM {table} WHERE id=?", (str(cid),)).fetchone() is not None
+
+        def keep(key, item):
+            if key.startswith("shot:"):
+                return alive(key[5:])
+            if key.startswith("sess:") and "start" in item and "end" in item:
+                return self.conn.execute("SELECT 1 FROM captures WHERE ts BETWEEN ? AND ? LIMIT 1",
+                                         (item["start"], item["end"])).fetchone() is not None
+            return True
+
+        def read(key):
+            try:
+                data = json.loads(self.get_meta(key) or "{}")
+            except ValueError:
+                return {}
+            return data if isinstance(data, dict) else {}
+
+        def save(key, old, new):
+            if new != old:
+                self.conn.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)",
+                                  (key, json.dumps(new, ensure_ascii=False)))
+
+        for name in ("favs", "kept_shots"):
+            data = read(name)
+            save(name, data, {k: v for k, v in data.items() if alive(k)})
+        for name in ("notes", "favs_items"):
+            data = read(name)
+            save(name, data, {k: v for k, v in data.items() if isinstance(v, dict) and keep(k, v)})
+
+        items = read("favs_items")
+        order = read("favs_order")
+        save("favs_order", order, {
+            k: [x for x in keys if isinstance(x, str) and (x in items if x.startswith("sess:") else keep(x, {}))]
+            for k, keys in order.items() if isinstance(keys, list)
+        })
+        days = read("day_pins")
+        save("day_pins", days, {
+            k: [v for v in pins if isinstance(v, dict) and
+                (v.get("kind") not in ("shot", "sess") or alive(v.get("id")))]
+            for k, pins in days.items() if isinstance(pins, list)
+        })
+        pins = read("lib_pins")
+        if pins:
+            has_uploads = self.conn.execute("SELECT 1 FROM sqlite_master WHERE name='uploads'").fetchone()
+            save("lib_pins", pins, {
+                k: [i for i in ids if (alive(i) if k == "picture" else has_uploads and alive(i, "uploads"))]
+                for k, ids in pins.items() if isinstance(ids, list)
+            })
+
     def close(self) -> None:
         self.conn.close()
 
     # ---------------------------------------------------------------- writing
     def add(self, *, ts: float, image_path: str, dhash: str, app: str,
             window_title: str, size: tuple[int, int], text: str,
-            ocr_ms: float | None = None) -> int:
+            ocr_ms: float | None = None, before_commit: Callable[[], None] | None = None) -> int:
+        if self.redact_enabled:
+            window_title, text, _ = redact_capture(window_title, text)
         with self.conn:  # one transaction: everything is written, or nothing
             cur = self.conn.execute(
-                "INSERT INTO captures (ts, image_path, dhash, app, window_title,"
-                " width, height, ocr_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO captures (id, ts, image_path, dhash, app, window_title,"
+                f" width, height, ocr_ms) VALUES ({next_id_sql('captures')}, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (ts, image_path, dhash, app, window_title, size[0], size[1], ocr_ms),
             )
             capture_id = cur.lastrowid
             self._index_text(capture_id, text, window_title)
+            if before_commit:
+                before_commit()  # cancel atomically if privacy changed during a slow write
         return capture_id
 
     def add_copied(self, *, ts: float, image_path: str, dhash: str, app: str, window_title: str,
@@ -302,9 +418,12 @@ class Store:
         """12-11: a screenshot copied from another memory (merge): its lines are already
         normalized and cleaned, and the caller commits (in batches: one commit per screenshot
         is most of a merge's time on Windows)."""
+        if self.redact_enabled:
+            window_title, text, _ = redact_capture(window_title, "\n".join(lines))
+            lines = text.splitlines()
         cur = self.conn.execute(
-            "INSERT INTO captures (ts, image_path, dhash, app, window_title,"
-            " width, height, ocr_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO captures (id, ts, image_path, dhash, app, window_title,"
+            f" width, height, ocr_ms) VALUES ({next_id_sql('captures')}, ?, ?, ?, ?, ?, ?, ?, ?)",
             (ts, image_path, dhash, app, window_title, size[0], size[1], ocr_ms),
         )
         for line in dict.fromkeys(x for x in lines if x):
@@ -345,61 +464,76 @@ class Store:
                until: float | None = None) -> list[Hit]:
         """Find sightings of `query`, newest first; optionally only since <= time < until."""
         query = normalize(query).strip()  # same rules as stored text
-        if not query:
+        if not query or limit <= 0:
             return []
 
-        # Step 1: which distinct lines contain the query?
         if len(query) >= 3:
-            phrase = '"' + query.replace('"', '""') + '"'  # phrase search
-            matches = self.conn.execute(
-                "SELECT rowid, snippet(lines_fts, 0, '[', ']', '…', 64)"
-                " FROM lines_fts WHERE lines_fts MATCH ?", (phrase,)).fetchall()
+            arg = '"' + query.replace('"', '""') + '"'
+            source = "SELECT rowid AS lid FROM lines_fts WHERE lines_fts MATCH ?"
         else:
-            like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-            matches = [(line_id, make_snippet(text, query)) for line_id, text in
-                       self.conn.execute("SELECT id, text FROM lines WHERE text LIKE ? ESCAPE '\\'",
-                                         (like,))]
-        if not matches:
+            arg = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            source = "SELECT id AS lid FROM lines WHERE text LIKE ? ESCAPE '\\'"
+        lo = since if since is not None else float("-inf")
+        hi = until if until is not None else float("inf")
+        if lo >= hi:
             return []
 
-        # Step 2: which screenshots showed those lines? A temp table holds the
-        # matched ids (could be thousands, too many for an IN (...) list).
-        # Writing the temp table opens a transaction by itself; left open, it pins this
-        # connection to an old snapshot and its next write fails with "database is locked"
-        # once the recorder has saved a screenshot (12-10: the day summary, after the AI call).
-        opened = not self.conn.in_transaction
-        try:
-            self.conn.execute("CREATE TEMP TABLE IF NOT EXISTS _matched"
-                              " (line_id INTEGER PRIMARY KEY, snippet TEXT)")
-            self.conn.execute("DELETE FROM _matched")
-            self.conn.executemany("INSERT OR IGNORE INTO _matched VALUES (?, ?)", matches)
+        # Sparse matches (typically an exact reference number) can jump straight
+        # from the trigram index to the few captures involved. Bound the probe by
+        # *links*, not distinct lines: a single menu label can occur on every frame.
+        probe = self.conn.execute(
+            f"SELECT cl.capture_id, cl.line_id FROM ({source}) AS m"
+            " CROSS JOIN capture_lines cl ON cl.line_id = m.lid LIMIT 769", (arg,)).fetchall()
+        if not probe:
+            return []
+        if len(probe) <= 768:
+            matched = {}
+            for cid, lid in probe:
+                matched[cid] = min(lid, matched.get(cid, lid))
+            slots = ",".join("?" for _ in matched)
             rows = self.conn.execute(
-                """
-                SELECT c.id, c.ts, c.image_path, c.app, c.window_title, m.snippet
-                FROM _matched m
-                JOIN capture_lines cl ON cl.line_id = m.line_id
-                JOIN captures c       ON c.id = cl.capture_id
-                WHERE c.ts >= ? AND c.ts < ?
-                ORDER BY c.ts, m.line_id
-                """, (since if since is not None else float("-inf"),
-                      until if until is not None else float("inf"))).fetchall()
-        finally:
-            if opened and self.conn.in_transaction:
-                self.conn.commit()
+                f"SELECT id, ts, app FROM captures WHERE id IN ({slots}) AND ts >= ? AND ts < ?"
+                " ORDER BY ts DESC, id DESC", (*matched, lo, hi))
+            frames = ((cid, ts, app, matched[cid]) for cid, ts, app in rows)
+        else:
+            # Drive a *streaming* query from the timestamp index. Unary + keeps
+            # the IN subquery a membership test rather than a loop over every
+            # matching line for each capture. The reverse index covers both ids.
+            rows = self.conn.execute(
+                "SELECT c.id, c.ts, c.app, cl.line_id FROM captures c INDEXED BY idx_captures_ts"
+                " CROSS JOIN capture_lines cl INDEXED BY idx_capture_lines_capture ON cl.capture_id = c.id"
+                f" WHERE c.ts >= ? AND c.ts < ? AND +cl.line_id IN ({source})"
+                " ORDER BY c.ts DESC, c.id DESC", (lo, hi, arg))
+            frames = rows
 
-        # Step 3: merge screenshots that are close in time into one sighting.
+        # Build groups newest-first. Keep the latest image, but retain both
+        # ends of the interval for the timeline. Finish the last visible group.
         hits: list[Hit] = []
-        last_id = None
-        for cid, ts, path, app, title, snip in rows:
-            if cid == last_id:  # same screenshot matched two lines
-                continue
-            last_id = cid
-            if hits and ts - hits[-1].last_ts <= EPISODE_GAP_SEC:
-                hits[-1].last_ts = ts
-                hits[-1].frames += 1
-            else:
-                hits.append(Hit(cid, ts, path, app or "", title or "", snip, ts, 1))
-        return hits[::-1][:limit]
+        last_id = last_day = None
+        try:
+            for cid, ts, app, lid in frames:
+                if cid == last_id:
+                    continue
+                last_id = cid
+                app = app or ""
+                day = date.fromtimestamp(ts)
+                if (hits and hits[-1].app == app and last_day == day
+                        and hits[-1].last_ts - ts <= EPISODE_GAP_SEC):
+                    hits[-1].ts = ts
+                    hits[-1].frames += 1
+                    continue
+                if len(hits) == limit:
+                    break
+                last_day = day
+                # Avoid loading titles, paths and highlighted text for every
+                # occurrence. One result needs only the representative frame.
+                path, title, text = self.conn.execute(
+                    "SELECT c.image_path, c.window_title, l.text FROM captures c, lines l"
+                    " WHERE c.id = ? AND l.id = ?", (cid, lid)).fetchone()
+                hits.append(Hit(cid, ts, path, app, title or "", make_snippet(text, query), ts, 1))
+        finally:
+            rows.close()
+        return hits
 
     def capture_text(self, capture_id: int) -> str:
         """Rebuild a screenshot's text (lines in first-ever-seen order)."""
@@ -447,6 +581,9 @@ class Store:
 
         for ev in events:
             if self.in_pause(ev.ts):
+                continue
+            # A redacted path could open an unrelated file. Omit the whole event instead.
+            if self.redact_enabled and any(redact(path)[1] for path in (ev.path, ev.src_path) if path):
                 continue
             rows.append((ev.ts, ev.kind, norm_path(ev.path), norm_path(ev.src_path), int(ev.is_dir),
                          ev.size, ev.mtime, _search_text(ev.path, ev.src_path)))
@@ -587,10 +724,14 @@ class Store:
         for v in visits:
             if self.in_pause(v.ts):
                 continue
+            title, url = v.title, v.url
             if self.redact_enabled:
-                v.title = redact(v.title or "")[0]
-            rows.append((v.ts, v.browser, v.url, v.title, v.domain, v.duration,
-                         normalize(page_text_for_search(v.title, v.url))))
+                title = redact(title or "")[0]
+                url = _safe_url(url)
+                if not url:
+                    continue
+            rows.append((v.ts, v.browser, url, title, v.domain, v.duration,
+                         normalize(page_text_for_search(title, url))))
             if len(rows) >= batch:
                 flush()
         flush()
@@ -615,7 +756,12 @@ class Store:
         for d in downloads:
             if self.in_pause(d.ts):
                 continue
-            rows.append((d.ts, d.browser, norm_path(d.target_path), d.url, d.page_url, d.size))
+            url, page = d.url, d.page_url
+            if self.redact_enabled:
+                if redact(d.target_path or "")[1]:
+                    continue
+                url, page = _safe_url(url), _safe_url(page)
+            rows.append((d.ts, d.browser, norm_path(d.target_path), url, page, d.size))
             if len(rows) >= batch:
                 flush()
         flush()
@@ -696,12 +842,16 @@ class Store:
             self.conn.execute("CREATE TEMP TABLE IF NOT EXISTS _del (id INTEGER PRIMARY KEY)")
             self.conn.execute("DELETE FROM _del")
             self.conn.executemany("INSERT OR IGNORE INTO _del VALUES (?)", [(i,) for i in capture_ids])
+            self.retire_ids("captures")
             paths = [p for (p,) in self.conn.execute(
                 "SELECT image_path FROM captures WHERE id IN (SELECT id FROM _del)")]
             touched = [l for (l,) in self.conn.execute(
                 "SELECT DISTINCT line_id FROM capture_lines WHERE capture_id IN (SELECT id FROM _del)")]
             self.conn.execute("DELETE FROM capture_lines WHERE capture_id IN (SELECT id FROM _del)")
             self.conn.execute("DELETE FROM captures WHERE id IN (SELECT id FROM _del)")
+            if self.has_legacy_table():
+                self.conn.execute("DELETE FROM captures_fts WHERE rowid IN (SELECT id FROM _del)")
+            self.prune_references()
             # Lines that now belong to no screenshot at all are removed too
             # (otherwise their text would still be searchable).
             for line_id in touched:
@@ -723,28 +873,38 @@ class Store:
         n = 0
         with self.conn:
             for table, fts in (("file_events", "file_events_fts"), ("web_visits", "web_visits_fts")):
-                rows = self.conn.execute(f"SELECT id, search_text FROM {table} WHERE ts >= ? AND ts < ?",
-                                         (start, end)).fetchall()
-                for row_id, st in rows:
-                    self.conn.execute(f"INSERT INTO {fts} ({fts}, rowid, search_text) VALUES ('delete', ?, ?)",
-                                      (row_id, st))
-                self.conn.execute(f"DELETE FROM {table} WHERE ts >= ? AND ts < ?", (start, end))
-                n += len(rows)
+                self.conn.execute(f"INSERT INTO {fts} ({fts}, rowid, search_text) "
+                                  f"SELECT 'delete', id, search_text FROM {table} WHERE ts >= ? AND ts < ?",
+                                  (start, end))
+                n += self.conn.execute(f"DELETE FROM {table} WHERE ts >= ? AND ts < ?", (start, end)).rowcount
             n += self.conn.execute("DELETE FROM web_downloads WHERE ts >= ? AND ts < ?", (start, end)).rowcount
         return n
 
     def delete_everything(self) -> list[str]:
         """Every recording (screens, text, files, browser history, day notes, chats).
         Settings, sign-in and the app's own flags stay. Returns image paths to delete."""
-        paths = [p for (p,) in self.conn.execute("SELECT image_path FROM captures WHERE image_path != ''")]
         with self.conn:
+            self.retire_ids("captures")
+            if self.conn.execute("PRAGMA table_info(cloud_files)").fetchone():
+                self.conn.execute("DELETE FROM cloud_files")
+            self.conn.execute("DELETE FROM meta WHERE key IN ('cloud_packs_retired', 'cloud_db_at')")
+            paths = [p for (p,) in self.conn.execute("SELECT image_path FROM captures WHERE image_path != ''")]
+            if self.conn.execute("SELECT 1 FROM sqlite_master WHERE name='uploads'").fetchone():
+                self.retire_ids("uploads")
+                paths.extend(p for (p,) in self.conn.execute("SELECT rel FROM uploads WHERE rel != ''"))
+                self.conn.execute("DELETE FROM uploads")
+                self.conn.execute("INSERT INTO uploads_fts (uploads_fts) VALUES ('delete-all')")
             for t in ("capture_lines", "captures", "lines", "file_events", "web_visits",
                       "web_downloads", "runs", "pauses", "chats"):
                 self.conn.execute(f"DELETE FROM {t}")
+            if self.has_legacy_table():
+                self.conn.execute("DELETE FROM captures_fts")
             for fts in ("lines_fts", "file_events_fts", "web_visits_fts"):
                 self.conn.execute(f"INSERT INTO {fts} ({fts}) VALUES ('delete-all')")
             self.conn.execute("DELETE FROM meta WHERE key LIKE 'diary:%' OR key LIKE 'loops:%'"
-                              " OR key IN ('dismissed-loops', 'loops_checked_at')")
+                              " OR key IN ('dismissed-loops', 'loops_checked_at', 'todo_lists', 'todo_when',"
+                              " 'todo_when_cursor', 'todo_alerted', 'notes', 'favs', 'favs_items', 'favs_order',"
+                              " 'kept_shots', 'day_pins', 'lib_pins', 'pinned_chats', 'notices')")
         return paths
 
     def captures_of_app(self, app: str) -> list[int]:
@@ -814,12 +974,12 @@ class Store:
 
     def reredact_web(self) -> int:
         """Apply today's URL/title cleaning to browser history saved earlier."""
-        from .browser import clean_url, page_text_for_search
+        from .browser import page_text_for_search
         changed = 0
         rows = self.conn.execute("SELECT id, url, title, search_text FROM web_visits").fetchall()
         with self.conn:
             for row_id, url, title, st in rows:
-                new_url, new_title = clean_url(url), redact(title or "")[0]
+                new_url, new_title = _safe_url(url), redact(title or "")[0]
                 if (new_url, new_title) == (url, title or ""):
                     continue
                 new_st = normalize(page_text_for_search(new_title, new_url))
@@ -874,6 +1034,9 @@ class Store:
             "SELECT rowid, text, window_title FROM captures_fts").fetchall()
         with self.conn:
             for capture_id, text, title in rows:
+                if self.redact_enabled:
+                    title, text, _ = redact_capture(title, text)
+                    self.conn.execute("UPDATE captures SET window_title=? WHERE id=?", (title, capture_id))
                 self._index_text(capture_id, text or "", title)
             self.conn.execute("DROP TABLE captures_fts")
         return len(rows)
@@ -887,6 +1050,11 @@ class Store:
             self.conn.execute("DELETE FROM lines")
             self.conn.execute("INSERT INTO lines_fts (lines_fts) VALUES ('delete-all')")
             for cid, text in texts:
+                if self.redact_enabled:
+                    title = self.conn.execute("SELECT window_title FROM captures WHERE id=?", (cid,)).fetchone()[0]
+                    safe, text, _ = redact_capture(title, text)
+                    if safe != title:
+                        self.conn.execute("UPDATE captures SET window_title=? WHERE id=?", (safe, cid))
                 self._index_text(cid, text, None)  # title is already one of the lines
         return len(texts)
 

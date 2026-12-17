@@ -20,6 +20,7 @@ import sys
 import threading
 import time
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
 
 # Folder names that are never interesting (anywhere in the path).
@@ -38,6 +39,7 @@ DOWNLOAD_SUFFIXES = (".crdownload", ".part", ".partial", ".download")
 
 PAIR_WINDOW_SEC = 2.0        # delete + create of the same name within this = a move
 MODIFIED_DEBOUNCE_SEC = 60   # at most one "modified" per file per minute
+SNAPSHOT_BATCH_SIZE = 500    # matches one Store.add_file_events transaction
 
 
 def is_ignored(path: str) -> bool:
@@ -296,24 +298,32 @@ def renamed_exclusions(events, folders) -> list[tuple[str, str]]:
             if e.kind == "moved" and e.is_dir and e.src_path and norm(e.src_path) in mine]
 
 
-def snapshot(roots: list[Path], exclude_folders: list[str] = ()):
+def snapshot(roots: list[Path], exclude_folders: list[str] = (), exclude_file_words: list[str] = (),
+             *, since: float = 0, active=None):
     """Yield one 'snapshot' event per existing file, so pre-existing files are findable."""
-    from .privacy import in_folder
+    from .privacy import in_folder, name_excluded
     now = time.time()
     for root in roots:
+        if in_folder(str(root), exclude_folders):
+            continue
         for dirpath, dirnames, filenames in os.walk(root):
+            if active and not active():
+                return
             # Editing dirnames in place tells os.walk not to go into those folders.
             dirnames[:] = [d for d in dirnames if d not in IGNORE_DIRS
-                           and not in_folder(os.path.join(dirpath, d), list(exclude_folders))]
+                           and not in_folder(os.path.join(dirpath, d), exclude_folders)]
             for name in filenames:
+                if active and not active():
+                    return
                 path = os.path.join(dirpath, name)
-                if is_ignored(path):
+                if is_ignored(path) or name_excluded(path, exclude_file_words):
                     continue
                 try:
                     st = os.stat(path)
                 except OSError:
                     continue
-                yield FileEvent(now, "snapshot", path, size=st.st_size, mtime=st.st_mtime)
+                if not since or st.st_mtime >= since:
+                    yield FileEvent(now, "snapshot", path, size=st.st_size, mtime=st.st_mtime)
 
 
 class FileWatcher:
@@ -322,10 +332,14 @@ class FileWatcher:
 
     def __init__(self, db_path: Path, roots: list[Path], take_snapshot: bool = True,
                  keep_raw: bool = False, exclude_folders: list[str] | None = None,
-                 exclude_file_words: list[str] | None = None) -> None:
+                 exclude_file_words: list[str] | None = None, *, control=None,
+                 since: float = 0, settings=None) -> None:
         # Can be replaced while running (the recorder re-reads settings every minute).
-        self.exclude_folders = list(exclude_folders or [])
-        self.exclude_file_words = list(exclude_file_words or [])
+        self.exclude_folders = list(exclude_folders or getattr(settings, "exclude_folders", ()))
+        self.exclude_file_words = list(exclude_file_words or getattr(settings, "exclude_file_words", ()))
+        self.control, self.since = control, since
+        self._safe = getattr(settings, "safe_mode", False)
+        self._settings_revision = None
         self.db_path = db_path
         # keep_raw: also remember the raw OS events (for debugging / tests).
         # Setting DESKMEMORY_DEBUG_FILES=1 prints them as they arrive.
@@ -345,9 +359,12 @@ class FileWatcher:
         from watchdog.observers import Observer
 
         q = self.q
+        watching = self._active
 
         class Handler(FileSystemEventHandler):
             def on_any_event(self, event):  # runs on watchdog's thread: just enqueue
+                if not watching():
+                    return
                 q.put((time.time(), event.event_type, os.fsdecode(event.src_path),
                        os.fsdecode(event.dest_path) if getattr(event, "dest_path", "") else None,
                        event.is_directory))
@@ -364,6 +381,72 @@ class FileWatcher:
             self._observer.join(timeout=5)
         self._stop.set()
         self._writer.join(timeout=10)
+
+    def _generation(self):
+        return getattr(getattr(self.control, "paused", None), "generation", 0)
+
+    def _active(self, generation=None):
+        pause = getattr(self.control, "paused", None)
+        return (pause is None or not pause.is_set()) and (generation is None or generation == self._generation())
+
+    def _since(self):
+        return max(self.since, getattr(getattr(self.control, "paused", None), "resumed_at", 0))
+
+    def _refresh(self, store):
+        """Recheck privacy before each write, even on resume and locked-DB retries."""
+        from .privacy import load_settings, settings_path
+        if self.control is not None:
+            path = settings_path(Path(self.db_path).parent)
+            try:
+                if path.exists():
+                    stat = path.stat()
+                    revision = (stat.st_mtime_ns, stat.st_size, stat.st_ino)
+                    if self._settings_revision != revision:
+                        settings = load_settings(path.parent)
+                        self.exclude_folders = list(settings.exclude_folders)
+                        self.exclude_file_words = list(settings.exclude_file_words)
+                        self._safe = settings.safe_mode
+                        self._settings_revision = revision
+            except (OSError, ValueError):
+                return False
+        store.redact_enabled = self._safe
+        return True
+
+    def _initial_snapshot(self, store):
+        generation = self._generation()
+
+        def active():
+            return self._active(generation) and not self._stop.is_set()
+
+        if not active() or not self._refresh(store):
+            return
+        options = {}
+        if self.control is not None or self.since or self.exclude_file_words:
+            options = dict(exclude_file_words=self.exclude_file_words, since=self._since(), active=active)
+        events = iter(snapshot(self.roots, self.exclude_folders, **options))
+        saved = 0
+        while active():
+            chunk = list(islice(events, SNAPSHOT_BATCH_SIZE))
+            while active():
+                if not self._refresh(store) or not active():
+                    return
+                try:
+                    if not chunk:
+                        store.set_meta("snapshot_done", str(time.time()))
+                        print(f"[files] first-run snapshot: {saved} existing files indexed")
+                        return
+                    # Recheck after a locked DB, including locks on the pause query.
+                    batch = [e for e in chunk if e.mtime is None or not store.in_pause(e.mtime)]
+                    allowed = apply_folder_exclusion(batch, self.exclude_folders, self.exclude_file_words)
+                    if allowed and active():
+                        saved += store.add_file_events(allowed)
+                    # Don't keep this batch alive while islice builds the next one.
+                    del chunk, batch, allowed
+                    break
+                except Exception as e:
+                    if "locked" not in str(e).lower():
+                        raise
+                    self._stop.wait(1)
 
     def _follow_renames(self, events, store) -> None:
         """12-09: an excluded folder got a new name: the exclusion follows it, and the app's
@@ -395,45 +478,35 @@ class FileWatcher:
 
         store = Store(self.db_path)
         co = Coalescer()
+        generation = self._generation()
         pending: list = []
         try:
             if self.take_snapshot and not store.get_meta("snapshot_done"):
-                snap = list(snapshot(self.roots, self.exclude_folders))
-                done, saved = 0, 0
-                while done < len(snap) and not self._stop.is_set():
-                    chunk = snap[done:done + 500]
-                    try:
-                        saved += store.add_file_events(chunk)
-                        done += len(chunk)
-                    except Exception as e:
-                        if "locked" not in str(e).lower():
-                            raise
-                        self._stop.wait(1)
-                if done >= len(snap):
-                    for _ in range(10):
-                        try:
-                            store.set_meta("snapshot_done", str(time.time()))
-                            break
-                        except Exception as e:
-                            if "locked" not in str(e).lower():
-                                raise
-                            self._stop.wait(1)
-                    print(f"[files] first-run snapshot: {saved} existing files indexed")
+                self._initial_snapshot(store)
             while not (self._stop.is_set() and self.q.empty()):
                 try:
                     raw = self.q.get(timeout=0.5)
+                except queue.Empty:
+                    raw = None
+                if not self._active(generation):
+                    # Never pair moves, pending saves or debounced writes across a pause.
+                    co, pending, generation = Coalescer(), [], self._generation()
+                if not self._active(generation) or (raw and raw[0] < self._since()):
+                    continue
+                ready = []
+                if raw:
                     if self.keep_raw:
                         self.raw.append(raw)
                     if self.debug:
                         print("[files raw]", raw[1], raw[2], "->" if raw[3] else "", raw[3] or "")
                     ready = co.feed(*raw)
-                except queue.Empty:
-                    ready = []
                 ready += co.flush(time.time())
+                if not (ready or pending) or not self._active(generation) or not self._refresh(store):
+                    continue
                 self._follow_renames(ready, store)
-                ready = pending + apply_folder_exclusion(ready, self.exclude_folders, self.exclude_file_words)
+                ready = apply_folder_exclusion(pending + ready, self.exclude_folders, self.exclude_file_words)
                 pending = []
-                if ready:
+                if ready and self._active(generation):
                     try:
                         self.saved += store.add_file_events(ready)
                     except Exception as e:             # 12-09: the database is busy (a big delete):
@@ -441,12 +514,15 @@ class FileWatcher:
                             raise
                         pending = ready[-20000:]
                         time.sleep(1)
-            leftover = pending + apply_folder_exclusion(co.flush(float("inf")), self.exclude_folders,
-                                                       self.exclude_file_words)
+            leftover = pending + co.flush(float("inf"))
             if leftover:
                 for _ in range(5):
+                    if not self._active(generation) or not self._refresh(store):
+                        break
                     try:
-                        self.saved += store.add_file_events(leftover)
+                        allowed = apply_folder_exclusion(leftover, self.exclude_folders, self.exclude_file_words)
+                        if allowed and self._active(generation):
+                            self.saved += store.add_file_events(allowed)
                         break
                     except Exception as e:
                         if "locked" not in str(e).lower():

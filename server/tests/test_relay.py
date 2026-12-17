@@ -177,6 +177,17 @@ def test_firestore_usage_counts_and_limits(relay, monkeypatch):
     assert u.settle_answer("end", "m", 1, 8) == 1
     assert u.used("end", "credits-used") == 0
     assert u.settle_answer("end", "m", 1, 8) == 0
+    # A welcome account can cross the gift, tutorial and pack boundaries in
+    # one Firestore transaction. A later request can use the remaining pack.
+    u.charge("trial", 998, "gift")
+    u.award_lesson("trial", ["one", "two", "three"], "network2", "day", 3)
+    u.charge("trial", 10, "credits-bought")
+    assert u.settle_answer("trial", "gift", 1000, 8, breakdown=True) == (8, 3)
+    assert u.used("trial", "gift") == 1000 and u.used("trial", "lesson-left") == 0
+    u.lease("trial", "last", ("gift", 1000, 8))
+    assert u.settle_answer("trial", "gift", 1000, 8, breakdown=True) == (7, 7)
+    u.lease("trial", "last")
+    assert u.used("trial", "credits-used") == 10
     assert [u.take("a@x.com", 2), u.take("a@x.com", 2)] == [1, 2]
     with pytest.raises(r.HTTPException):
         u.take("a@x.com", 2)
@@ -629,17 +640,17 @@ def test_stripe_payment_makes_pro_and_cancelling_ends_it(relay, monkeypatch):
         raw, h = _signed(r, body)
         return c.post("/v1/stripe/webhook", content=raw, headers=h)
     assert post({"type": "checkout.session.completed", "data": {"object": {"payment_status": "paid", "id": "cs_1", "mode": "subscription", "amount_total": 1699,
-        "client_reference_id": ref, "customer": "cus_1", "subscription": "sub_1"}}}).json()["ok"]
+        "client_reference_id": ref, "customer": "cus_1", "subscription": "sub_1", "invoice": "in_initial"}}}).json()["ok"]
     t = auth(r, "pay@x.com")
     assert c.get("/v1/me", headers=t).json()["plan"] == "pro"
     end = r.time.time() + 30 * 86400
-    post({"type": "invoice.paid", "data": {"object": {"customer": "cus_1", "subscription": "sub_1", "lines": {"data": [{"period": {"end": end}}]}}}})
+    post({"type": "invoice.paid", "data": {"object": {"customer": "cus_1", "subscription": "sub_1", "status": "paid", "id": "in_initial", "lines": {"data": [{"period": {"end": end}}]}}}})
     me = c.get("/v1/me", headers=t).json()
     assert me["plan"] == "pro" and abs(me["plan_until"] - (end + 86400)) < 2 and me["cancels"] is False
-    post({"type": "customer.subscription.updated", "data": {"object": {"customer": "cus_1", "status": "active",
+    post({"type": "customer.subscription.updated", "data": {"object": {"customer": "cus_1", "id": "sub_1", "status": "active",
           "cancel_at_period_end": True, "items": {"data": [{"current_period_end": end}]}}}})
     assert c.get("/v1/me", headers=t).json()["cancels"] is True          # still Pro until the end
-    post({"type": "customer.subscription.deleted", "data": {"object": {"customer": "cus_1"}}})
+    post({"type": "customer.subscription.deleted", "data": {"object": {"customer": "cus_1", "id": "sub_1"}}})
     assert c.get("/v1/me", headers=t).json()["plan"] == "free"
 
 
@@ -657,7 +668,7 @@ def test_stripe_webhook_refuses_bad_or_old_signatures(relay, monkeypatch):
 
 def test_max_plan_and_credit_packs_through_stripe(relay, monkeypatch):
     """12-08: a $100 checkout -> Max; a $5 one-off -> 3,000 points that are used only
-    after the month's points are gone; switching plans in the portal follows the price."""
+    after the month's points are gone. A lower tier cannot displace a paid Max term early."""
     import base64
     r, c, _ = relay
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
@@ -671,11 +682,22 @@ def test_max_plan_and_credit_packs_through_stripe(relay, monkeypatch):
     ref = base64.urlsafe_b64encode(b"big@x.com").decode().rstrip("=")
     t = auth(r, "big@x.com")
     post({"type": "checkout.session.completed", "data": {"object": {"payment_status": "paid", "id": "cs_3",
-        "client_reference_id": ref, "customer": "cus_9", "mode": "subscription", "amount_subtotal": 10000}}})
+        "client_reference_id": ref, "customer": "cus_9", "subscription": "sub_9", "mode": "subscription", "amount_subtotal": 10000}}})
     assert c.get("/v1/me", headers=t).json()["plan"] == "max"
-    post({"type": "customer.subscription.updated", "data": {"object": {"customer": "cus_9", "status": "active",
+    post({"type": "customer.subscription.updated", "data": {"object": {"customer": "cus_9", "id": "sub_9", "status": "active",
           "items": {"data": [{"price": {"unit_amount": 1699}, "current_period_end": r.time.time() + 86400 * 20}]}}}})
-    assert c.get("/v1/me", headers=t).json()["plan"] == "pro"          # moved down to Pro in the portal
+    assert c.get("/v1/me", headers=t).json()["plan"] == "max"
+    # Advance to the paid Max boundary and settle the new Pro invoice.
+    from types import SimpleNamespace
+    cutoff = int(r.time.time()) + 60
+    post({"type": "invoice.paid", "data": {"object": {"id": "in_max", "customer": "cus_9",
+          "subscription": "sub_9", "status": "paid", "lines": {"data": [
+          {"price": {"unit_amount": 10000}, "period": {"end": cutoff}}]}}}})
+    monkeypatch.setattr(r, "time", SimpleNamespace(time=lambda: cutoff))
+    post({"type": "invoice.paid", "data": {"object": {"id": "in_pro", "customer": "cus_9",
+          "subscription": "sub_9", "status": "paid", "lines": {"data": [
+          {"price": {"unit_amount": 1699}, "period": {"start": cutoff, "end": r._month_end(cutoff)}}]}}}})
+    assert c.get("/v1/me", headers=t).json()["plan"] == "pro"
     # a $5 pack, then use more than the plan has (pro here: 10 points a month)
     post({"type": "checkout.session.completed", "data": {"object": {"payment_status": "paid", "id": "cs_4",
         "client_reference_id": ref, "customer": "cus_9", "mode": "payment", "amount_subtotal": 500}}})
@@ -696,14 +718,16 @@ def test_max_to_pro_waits_for_the_end_of_the_paid_period(relay, monkeypatch):
     monkeypatch.setenv("RELAY_PRO_YEAR_PRICE_ID", "price_proy")
     r.get_usage().set_account("m@x.com", {"plan": "max", "paid_plan": "max", "why": "paid",
                                           "until": r.time.time() + 86400 * 20, "stripe_customer": "cus_m", "stripe_sub": "sub_m"})
-    gets = {"subscriptions/sub_m": {"items": {"data": [{"id": "si_m", "price": {"id": "price_max"}, "current_period_end": 2000}]},
-                                    "schedule": None},
-            "subscription_schedules/sch_1": {"phases": [{"start_date": 1000, "end_date": 2000}]}}
+    end = int(r.time.time()) + 20 * 86400
+    gets = {"subscriptions/sub_m": {"id": "sub_m", "customer": "cus_m", "status": "active",
+                                     "items": {"data": [{"id": "si_m", "price": {"id": "price_max", "unit_amount": 10000},
+                                                         "current_period_end": end}]}, "schedule": None},
+            "subscription_schedules/sch_1": {"id": "sch_1", "current_phase": {"start_date": end - 30 * 86400, "end_date": end}}}
     monkeypatch.setattr(r, "stripe_get", lambda path, params=None: gets[path])
     calls = []
-    def api(path, form, method="POST"):
+    def api(path, form, method="POST", **opts):
         calls.append((path, dict(form)))
-        return {"id": "sch_1"} if path == "subscription_schedules" else {}
+        return {"id": "sch_1", "status": "released" if path.endswith("release") else "active"}
     monkeypatch.setattr(r, "stripe_api", api)
     t = auth(r, "m@x.com")
     res = c.post("/v1/billing/switch", json={"to": "pro_year"}, headers=t).json()
@@ -711,9 +735,9 @@ def test_max_to_pro_waits_for_the_end_of_the_paid_period(relay, monkeypatch):
     assert calls[0] == ("subscription_schedules", {"from_subscription": "sub_m"})
     form = calls[1][1]
     assert calls[1][0] == "subscription_schedules/sch_1" and form["phases[0][items][0][price]"] == "price_max"
-    assert form["phases[0][end_date]"] == 2000 and form["phases[1][items][0][price]"] == "price_proy"
+    assert form["phases[0][end_date]"] == end and form["phases[1][items][0][price]"] == "price_proy"
     me = c.get("/v1/me", headers=t).json()
-    assert me["plan"] == "max" and me["next_plan"] == {"plan": "pro", "cycle": "year", "at": 2000}
+    assert me["plan"] == "max" and me["next_plan"] == {"plan": "pro", "cycle": "year", "at": end}
     c.post("/v1/billing/switch", json={"to": "max"}, headers=t)          # Keep Max
     assert calls[-1][0] == "subscription_schedules/sch_1/release"
     assert c.get("/v1/me", headers=t).json()["next_plan"] is None
@@ -753,9 +777,9 @@ def test_refunding_a_point_pack_takes_its_points_back(relay, monkeypatch):
                  "amount": 1699, "amount_refunded": 1699}}})["note"] == "not a point pack or a subscription payment"
 
 
-def test_upgrade_in_the_portal_stays_max_after_the_prorated_invoice(relay, monkeypatch):
+def test_upgrade_waits_for_the_paid_invoice_and_ignores_credit_lines(relay, monkeypatch):
     """12-11: Pro -> Max in the portal. Stripe sends subscription.updated (Max) and then a
-    prorated invoice whose first line is the credit for unused Pro time. It must stay Max."""
+    prorated invoice whose first line credits unused Pro time. Payment starts Max."""
     import base64
     r, c, _ = relay
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
@@ -769,17 +793,18 @@ def test_upgrade_in_the_portal_stays_max_after_the_prorated_invoice(relay, monke
     ref = base64.urlsafe_b64encode(b"up@x.com").decode().rstrip("=")
     t = auth(r, "up@x.com")
     post({"type": "checkout.session.completed", "data": {"object": {"payment_status": "paid", "id": "cs_5",
-        "client_reference_id": ref, "customer": "cus_u", "mode": "subscription", "amount_subtotal": 1699}}})
+        "client_reference_id": ref, "customer": "cus_u", "subscription": "sub_u", "mode": "subscription", "amount_subtotal": 1699}}})
     assert c.get("/v1/me", headers=t).json()["plan"] == "pro"
-    end = r.time.time() + 86400 * 30
-    post({"type": "customer.subscription.updated", "data": {"object": {"customer": "cus_u", "status": "active",
+    start = int(r.time.time())
+    end = r._month_end(start)
+    post({"type": "customer.subscription.updated", "data": {"object": {"customer": "cus_u", "id": "sub_u", "status": "active",
           "items": {"data": [{"price": {"unit_amount": 10000}, "current_period_end": end}]}}}})
+    assert c.get("/v1/me", headers=t).json()["plan"] == "pro"
+    post({"type": "invoice.paid", "data": {"object": {"id": "in_u", "status": "paid", "customer": "cus_u", "subscription": "sub_u", "lines": {"data": [
+        {"amount": -1500, "proration": True, "price": {"unit_amount": 1699}, "period": {"end": start + 3600}},
+        {"amount": 10000, "price": {"unit_amount": 10000}, "period": {"start": start, "end": end}}]}}}})
     assert c.get("/v1/me", headers=t).json()["plan"] == "max"
-    post({"type": "invoice.paid", "data": {"object": {"customer": "cus_u", "subscription": "sub_u", "lines": {"data": [
-        {"amount": -1500, "proration": True, "price": {"unit_amount": 1699}, "period": {"end": end}},
-        {"amount": 8800, "proration": True, "price": {"unit_amount": 10000}, "period": {"end": end}}]}}}})
-    assert c.get("/v1/me", headers=t).json()["plan"] == "max"
-    post({"type": "invoice.paid", "data": {"object": {"customer": "cus_u", "subscription": "sub_u", "lines": {"data": [
+    post({"type": "invoice.paid", "data": {"object": {"id": "in_next", "status": "paid", "customer": "cus_u", "subscription": "sub_u", "lines": {"data": [
         {"amount": 10000, "price": {"unit_amount": 10000}, "period": {"end": end + 86400 * 30}}]}}}})
     assert c.get("/v1/me", headers=t).json()["plan"] == "max"          # the next month's renewal
 
@@ -1045,8 +1070,16 @@ def test_paying_twice_refunds_the_second_subscription(relay, monkeypatch):
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
     monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_x")
     calls = []
-    monkeypatch.setattr(r, "stripe_api", lambda path, form, method="POST": calls.append((method, path, dict(form))) or {})
-    monkeypatch.setattr(r, "stripe_get", lambda path, params=None: {"id": "in_2", "payment_intent": "pi_2"})
+    def send(path, form, method="POST", *, idempotency_key=None):
+        calls.append((method, path, dict(form)))
+        if method == "DELETE":
+            return {"id": "sub_B", "status": "canceled"}
+        assert idempotency_key == form["metadata[dm_duplicate]"]
+        return {"id": "re_2", "payment_intent": "pi_2", "amount": 1699, "status": "succeeded"}
+    monkeypatch.setattr(r, "stripe_api", send)
+    monkeypatch.setattr(r, "stripe_get", lambda path, params=None: {
+        "id": "in_2", "subscription": "sub_B", "customer": "cus_B", "payment_intent": "pi_2",
+        "status": "paid", "amount_paid": 1699})
     ref = base64.urlsafe_b64encode(b"two@x.com").decode().rstrip("=")
     def post(body):
         raw, h = _signed(r, body)
@@ -1056,7 +1089,9 @@ def test_paying_twice_refunds_the_second_subscription(relay, monkeypatch):
     got = post({"type": "checkout.session.completed", "data": {"object": {"payment_status": "paid", "id": "cs_8", "mode": "subscription", "client_reference_id": ref, "customer": "cus_B",
                 "subscription": "sub_B", "invoice": "in_2", "amount_total": 1699}}})
     assert got["note"] == "duplicate subscription refunded"
-    assert ("DELETE", "subscriptions/sub_B", {}) in calls and ("POST", "refunds", {"payment_intent": "pi_2", "reason": "duplicate"}) in calls
+    assert ("DELETE", "subscriptions/sub_B", {}) in calls
+    assert any(p == "refunds" and f["payment_intent"] == "pi_2" and f["reason"] == "duplicate"
+               for method, p, f in calls if method == "POST")
     acct = r.get_usage().get_account("two@x.com")
     assert acct["stripe_sub"] == "sub_A" and acct["plan"] == "pro"
     assert c.get("/v1/me", headers=auth(r, "two@x.com")).json()["dup_refund"] > 0
@@ -1360,9 +1395,24 @@ def test_two_different_plans_paid_at_once_keep_the_better_one(relay, monkeypatch
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
     monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_x")
     calls = []
-    monkeypatch.setattr(r, "stripe_api", lambda path, form, method="POST": calls.append((method, path, dict(form))) or {})
-    monkeypatch.setattr(r, "stripe_get", lambda path, params=None:
-                        {"latest_invoice": "in_old"} if path.startswith("subscriptions/") else {"id": path, "payment_intent": "pi_" + path.split("/")[-1]})
+    def send(path, form, method="POST", *, idempotency_key=None):
+        calls.append((method, path, dict(form)))
+        if method == "DELETE":
+            return {"id": path.split("/")[-1], "status": "canceled"}
+        assert idempotency_key == form["metadata[dm_duplicate]"]
+        return {"id": "re_2", "payment_intent": form["payment_intent"], "amount": 1699, "status": "succeeded"}
+    def get(path, params=None):
+        if path.startswith("subscriptions/"):
+            return {"id": "sub_pro2", "customer": "cus_cs_3", "latest_invoice": "in_old"}
+        invoice = path.split("/")[-1]
+        return {"id": invoice, "payment_intent": "pi_" + invoice, "status": "paid", "amount_paid": 1699,
+                "subscription": "sub_pro2" if invoice == "in_old" else "sub_pro",
+                "customer": "cus_cs_3" if invoice == "in_old" else "cus_cs_2"}
+    monkeypatch.setattr(r, "stripe_api", send)
+    monkeypatch.setattr(r, "stripe_get", get)
+    def refunded(payment):
+        return any(p == "refunds" and f["payment_intent"] == payment and f["reason"] == "duplicate"
+                   for method, p, f in calls if method == "POST")
 
     def post(who, sess, sub, cents, inv=""):
         ref = base64.urlsafe_b64encode(who.encode()).decode().rstrip("=")
@@ -1374,7 +1424,7 @@ def test_two_different_plans_paid_at_once_keep_the_better_one(relay, monkeypatch
     post("a@x.com", "cs_1", "sub_max", 10000)
     got = post("a@x.com", "cs_2", "sub_pro", 1699, "in_pro")
     assert got["note"] == "duplicate subscription refunded"
-    assert ("DELETE", "subscriptions/sub_pro", {}) in calls and ("POST", "refunds", {"payment_intent": "pi_in_pro", "reason": "duplicate"}) in calls
+    assert ("DELETE", "subscriptions/sub_pro", {}) in calls and refunded("pi_in_pro")
     acct = r.get_usage().get_account("a@x.com")
     assert acct["plan"] == "max" and acct["stripe_sub"] == "sub_max" and acct["dup_refund"]
     # Pro first, then Max: Max stays, the earlier Pro is cancelled and refunded
@@ -1382,7 +1432,7 @@ def test_two_different_plans_paid_at_once_keep_the_better_one(relay, monkeypatch
     post("b@x.com", "cs_3", "sub_pro2", 1699)
     got = post("b@x.com", "cs_4", "sub_max2", 10000)
     assert got["note"] == "earlier cheaper subscription refunded"
-    assert ("DELETE", "subscriptions/sub_pro2", {}) in calls and ("POST", "refunds", {"payment_intent": "pi_in_old", "reason": "duplicate"}) in calls
+    assert ("DELETE", "subscriptions/sub_pro2", {}) in calls and refunded("pi_in_old")
     acct = r.get_usage().get_account("b@x.com")
     assert acct["plan"] == "max" and acct["stripe_sub"] == "sub_max2"
     # hours later: a real switch, the old one only stops (no refund)
@@ -1589,8 +1639,8 @@ def test_lesson_amount_and_replay(relay):
     assert u.settle_answer(user,"gift",5,8)==8
     assert u.used(user,"gift")==5 and u.used(user,"lesson-left")==n-3
     u.charge(user,50,"credits-bought")
-    assert u.settle_answer(user,"gift",5,9999)==n-3
-    assert u.used(user,"lesson-left")==r.credits_left(user)-50==0
+    assert u.settle_answer(user,"gift",5,9999)==n-3+50
+    assert u.used(user,"lesson-left")==r.credits_left(user)==0
 
 
 def test_lesson_concurrent_and_purchase_separate(relay):

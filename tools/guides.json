@@ -63,7 +63,7 @@
       "steps": [
         ["Reopen the last closed tab", "In Chrome or Edge on Windows, press Ctrl + Shift + T. Repeat to step back through recently closed tabs. Check that you are using the same browser profile."],
         ["Look through browser history", "Press Ctrl + H. Try the site name or part of the page title. If you only remember words from the article, browse entries around the time you were reading it."],
-        ["Search the text you saw", "If DeskMemory captured the page, search for a distinctive phrase. In Timeline, filter by browser and date. Read the saved screen for the title or domain, then search browser history again. Private or excluded pages may have no record."]
+        ["Search the text you saw", "If DeskMemory captured the page, search for a distinctive phrase. In Timeline, filter by browser and date. Read the saved screen for the title or domain, then search browser history again. A site exclusion filters imported visits and downloads. Saved screenshots can still show the page."]
       ],
       "caption": "Timeline narrowed to Chrome for the selected day.",
       "example": "Search for “orange peel” to recognize the recipe, then use its title to reopen the live page and check the quantities."
@@ -74,7 +74,7 @@
       "steps": [
         ["先恢复刚关掉的标签页", "在 Windows 的 Chrome 或 Edge 里按 Ctrl + Shift + T。多按几次可以继续往前恢复。使用多个浏览器账号时，先切回当时的个人资料。"],
         ["按网站名或时间查历史", "按 Ctrl + H 打开历史记录，先搜网站名或标题里可能有的词。如果「陈皮」只出现在正文里，试试按当时看菜谱的时间翻找。"],
-        ["用页面里的一句话找原画面", "如果 DeskMemory 当时记录了网页，在顶部搜索框输入「陈皮」，或进入「时间线」按日期和浏览器筛选。从画面里找标题和域名，再回浏览器历史定位原网页。无痕窗口或已排除的网站可能没有记录。"]
+        ["用页面里的一句话找原画面", "如果 DeskMemory 当时记录了网页，在顶部搜索框输入「陈皮」，或进入「时间线」按日期和浏览器筛选。从画面里找标题和域名，再回浏览器历史定位原网页。排除网站只会过滤导入的访问和下载记录，已保存的截图中仍可能看到该网页。"]
       ],
       "caption": "在时间线里选 Chrome，只看这一天的浏览器记录。",
       "example": "搜「陈皮」认出是哪篇红烧肉菜谱，再用完整标题打开网页，核对配料用量。"

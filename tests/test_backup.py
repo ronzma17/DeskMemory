@@ -90,6 +90,41 @@ def test_export_while_another_connection_writes(tmp_path):
     s.close()
 
 
+def test_local_restore_migrates_old_windows_capture_paths(tmp_path):
+    old, new = tmp_path / "old", tmp_path / "new"
+    old.mkdir()
+    key, rel = make_data(old)
+    s = Store(old / "screenmemory.db")
+    with s.conn:
+        s.conn.execute("UPDATE captures SET image_path = ?", (rel.replace("/", "\\"),))
+    s.close()
+    archive = tmp_path / "local.smbak"
+    backup.export_all(old, old / "screenmemory.db", key, archive, with_recovery=False)
+    assert backup.import_all(archive, new, master=key)["text_only"] == 0
+    restored = Store(new / "screenmemory.db")
+    try:
+        assert restored.conn.execute("SELECT image_path FROM captures").fetchone()[0] == rel
+        assert open_image(key, new / rel).size == (8, 6)
+    finally:
+        restored.close()
+
+
+@pytest.mark.parametrize("bad", [r"shots\..\escape.enc", r"uploads\C:\outside", "/shots/a.enc",
+                                 r"\\server\shots\a", "shots/../settings.json", "settings.json"])
+def test_unsafe_media_path_is_never_migrated(tmp_path, bad):
+    old, new = tmp_path / "old", tmp_path / "new"
+    old.mkdir()
+    key, _ = make_data(old)
+    s = Store(old / "screenmemory.db")
+    with s.conn:
+        s.conn.execute("UPDATE captures SET image_path = ?", (bad,))
+    s.close()
+    archive = tmp_path / "local.smbak"
+    backup.export_all(old, old / "screenmemory.db", key, archive, with_recovery=False)
+    with pytest.raises(ValueError, match="bad path"):
+        backup.import_all(archive, new, master=key)
+
+
 def test_auto_backup_due_and_rotation(tmp_path):
     from deskmemory.privacy import Settings
     d = tmp_path / "d"

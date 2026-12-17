@@ -6,7 +6,7 @@ program itself crashes), a small report is written to <data>/crashes/<time>.json
     where it happened, the exception TYPE, the code locations (file:line function),
     the app version, Windows / Python versions
 
-and the message, REDACTED and cut short. What it never holds: screenshots, the
+and a fixed error category instead of the exception text. What it never holds: screenshots, the
 text read from screens, your settings or keys. Even so the user sees the whole
 report before it goes anywhere ("Send" or "Don't send").
 
@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import platform
+import re
 import sys
 import threading
 import time
@@ -26,11 +28,46 @@ import traceback
 from pathlib import Path
 
 from . import __version__
-from .redact import redact
+from .sessionlog import MAX_AGE
 
 DIR = "crashes"
 KEEP = 20                   # newest reports kept; older ones are deleted
-MESSAGE_CHARS = 300
+MAX_REPORT_BYTES = 16 * 1024
+_AREAS = {"tray", "tray-thread", "web", "recorder", "settings", "database", "app"}
+_REASONS = ("no such column", "no such table", "database is locked", "database is busy",
+            "database disk image is malformed", "file is not a database", "disk is full",
+            "no space left on device", "permission denied", "access is denied", "winerror 32",
+            "winerror 33", "no such file or directory", "connection refused", "timed out",
+            "account mismatch", "missing permission", "invalid argument")
+_FRAME = re.compile(r"(?:deskmemory/)?[a-zA-Z_][a-zA-Z_0-9]{0,55}\.py:[0-9]{1,6} "
+                    r"(?:[a-zA-Z_][a-zA-Z_0-9]{0,55}|<module>|<lambda>)")
+_reports = threading.RLock()
+
+
+def _safe_report(raw: dict) -> dict:
+    """Recheck old reports on read as well. Never forward unknown fields."""
+    def field(name, pattern, fallback=""):
+        value = raw.get(name)
+        return value if isinstance(value, str) and re.fullmatch(pattern, value) else fallback
+
+    message = str(raw.get("message", ""))[:4096].lower()
+    frames = raw.get("frames")
+    stamp = raw.get("time")
+    rep = {
+        "where": raw.get("where") if str(raw.get("where")) in _AREAS else "app",
+        "version": field("version", r"\d{1,5}\.\d{1,5}\.\d{1,5}(?:-[A-Za-z0-9.]{1,30})?"),
+        "time": stamp if type(stamp) in (int, float) and 0 <= stamp < 10**11 else 0,
+        "type": field("type", r"[a-zA-Z_][a-zA-Z0-9_]{0,59}", "Exception"),
+        "message": next((reason for reason in _REASONS if reason in message), "Details withheld"),
+        "frames": [f for f in frames[-12:] if isinstance(f, str) and _FRAME.fullmatch(f)]
+                  if isinstance(frames, list) else [],
+        "os": field("os", r"(?:Windows|Darwin|Linux)(?: [0-9.]{1,24})?", "Other"),
+        "python": field("python", r"[0-9.]{1,20}"),
+    }
+    for key in ("fatal", "auto_counted"):
+        if type(raw.get(key)) is bool:
+            rep[key] = raw[key]
+    return rep
 
 
 def _frames(tb) -> list[str]:
@@ -47,13 +84,34 @@ def _frames(tb) -> list[str]:
 
 
 def make_report(exc: BaseException, where: str) -> dict:
-    msg = redact(str(exc))[0][:MESSAGE_CHARS]
-    home = str(Path.home())
-    if home and home in msg:
-        msg = msg.replace(home, "~")                  # no user name from paths
-    return {"version": __version__, "where": where, "time": time.time(),
-            "type": type(exc).__name__, "message": msg, "frames": _frames(exc.__traceback__),
-            "os": f"{platform.system()} {platform.release()}", "python": platform.python_version()}
+    return _safe_report({"version": __version__, "where": where, "time": time.time(),
+                         "type": type(exc).__name__, "message": str(exc), "frames": _frames(exc.__traceback__),
+                         "os": f"{platform.system()} {platform.release()}", "python": platform.python_version()})
+
+
+def _recent(d: Path) -> list[Path]:
+    files = []
+    cutoff = time.time() - MAX_AGE
+    try:
+        paths = list(d.glob("*.json"))
+    except OSError:
+        return []
+    for p in paths:
+        try:
+            stat = p.stat()
+            if p.is_symlink() or stat.st_size > MAX_REPORT_BYTES or stat.st_mtime <= cutoff:
+                p.unlink(missing_ok=True)
+            else:
+                files.append((stat.st_mtime_ns, p))
+        except OSError:
+            continue
+    files.sort()
+    for _, old in files[:-KEEP]:
+        try:
+            old.unlink(missing_ok=True)
+        except OSError:
+            continue
+    return [p for _, p in files[-KEEP:]]
 
 
 def record(data_dir: Path, exc: BaseException, where: str, fatal: bool = False) -> Path | None:
@@ -72,21 +130,22 @@ def record(data_dir: Path, exc: BaseException, where: str, fatal: bool = False) 
         if queued:
             rep["auto_counted"] = True
         rep["fatal"] = bool(fatal)
-        stem = f"{time.strftime('%Y%m%d-%H%M%S')}-{where}"
-        path, n = d / f"{stem}.json", 1
-        while path.exists():                       # two in the same second: keep both
-            n += 1
-            path = d / f"{stem}-{n}.json"
-        path.write_text(json.dumps(rep, indent=1), encoding="utf-8")
-        for old in sorted(d.glob("*.json"))[:-KEEP]:
-            old.unlink(missing_ok=True)
-        return path
+        stem = f"{time.strftime('%Y%m%d-%H%M%S')}-{rep['where']}"
+        with _reports:
+            path, n = d / f"{stem}.json", 1
+            while path.exists():
+                n += 1
+                path = d / f"{stem}-{n}.json"
+            path.write_text(json.dumps(rep, indent=1), encoding="utf-8")
+            _recent(d)
+            return path
     except Exception:
         return None
 
 
 def install(data_dir: Path, where: str) -> None:
     """Catch crashes that nobody else catches, in the main thread and in threads."""
+    pending(data_dir)  # prune expired reports and minimize legacy messages on upgrade
     old_hook, old_thread_hook = sys.excepthook, threading.excepthook
 
     def hook(t, e, tb):
@@ -104,11 +163,21 @@ def install(data_dir: Path, where: str) -> None:
 def pending(data_dir: Path) -> list[dict]:
     d = Path(data_dir) / DIR
     out = []
-    for p in sorted(d.glob("*.json")) if d.exists() else []:
-        try:
-            out.append({"id": p.stem, **json.loads(p.read_text(encoding="utf-8"))})
-        except (OSError, ValueError):
-            p.unlink(missing_ok=True)
+    with _reports:
+        for p in _recent(d):
+            try:
+                raw = json.loads(p.read_text(encoding="utf-8"))
+                if not isinstance(raw, dict):
+                    continue
+                safe = _safe_report(raw)
+                if safe != raw:
+                    stat = p.stat()
+                    p.write_text(json.dumps(safe, indent=1), encoding="utf-8")
+                    # A format migration must not extend a report's retention.
+                    os.utime(p, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+                out.append({"id": p.stem, **safe})
+            except (OSError, ValueError, RecursionError):
+                continue
     return out
 
 

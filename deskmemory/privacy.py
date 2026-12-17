@@ -146,7 +146,8 @@ class SettingsBusy(OSError):
 def save_settings(data_dir: Path, s: Settings) -> None:
     path = settings_path(data_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = {**HELP, "version": SETTINGS_VERSION, "keep_v": 2, **asdict(s)}
+    data = {**HELP, "version": SETTINGS_VERSION, "keep_v": 2, **asdict(s),
+            "ai_opt_in": s.ai_enabled is True}
     # Separate staging files even when the tray and the UI run in different processes.
     stream = tempfile.NamedTemporaryFile(dir=path.parent, prefix=".settings-", suffix=".tmp",
                                          mode="w", encoding="utf-8", delete=False)
@@ -201,7 +202,9 @@ def load_settings(data_dir: Path) -> Settings:
             known[k] = data[k]
     if data.get("quick_limit") in (3, 5, 7):
         known["quick_limit"] = int(data["quick_limit"])
-    for k in ("ai_enabled", "skip_login", "auto_todos", "quick_full", "quick_clear", "record_private"):
+    # Older sign-ins wrote ai_enabled without a choice. Only honor an explicit opt-in.
+    known["ai_enabled"] = data.get("ai_opt_in") is True and data.get("ai_enabled") is True
+    for k in ("skip_login", "auto_todos", "quick_full", "quick_clear", "record_private"):
         if isinstance(data.get(k), bool):
             known[k] = data[k]
     if data.get("capture_every") in CAPTURE_EVERY:

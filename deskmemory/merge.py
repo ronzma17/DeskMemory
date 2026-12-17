@@ -138,7 +138,12 @@ def merge(src, src_dir: Path, dst, dst_dir: Path, progress=None) -> dict:
             dst.set_meta(key, value)
         elif key.startswith("ui:") and value not in (None, ""):
             dst.set_meta(key, value)          # 12-11: the page's choices made on this computer win
-    from . import favs
+    from . import favs, uploads
+    # Capture ids change on a merge. Keep the local library selection on the
+    # matching copies so retention and the next cloud backup still protect it.
+    kept = uploads.kept_shots(src)
+    if kept:
+        uploads.keep_shots(dst, [ids[i] for i in kept if i in ids])
     theirs = favs.load(src)
     if theirs:
         mine = favs.load(dst)

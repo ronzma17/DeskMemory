@@ -1,0 +1,155 @@
+"""Synthetic desktop events only. No access to the system clipboard or real windows."""
+import ctypes
+import os
+import sys
+from contextlib import nullcontext
+from types import SimpleNamespace as NS
+from unittest.mock import Mock
+
+import pytest
+
+from deskmemory import clipboard, mac_clipboard, privacy, window
+
+
+@pytest.fixture
+def panel(tmp_path, monkeypatch):
+    state = {"paused": False, "generation": 0}
+    api = NS(data_dir=tmp_path, store=NS(key=os.urandom(32)), consent=True, unlocked=True,
+             recorder=NS(state=lambda: state), capture_allowed=lambda: api.consent,
+             lock=NS(valid=lambda key: api.unlocked))
+    monkeypatch.setattr(clipboard.Clipboard, "run", lambda _: None)
+    p = clipboard.Clipboard(api, "http://127.0.0.1:8765/?t=fixture")
+    p.history.set_history(True, False)
+    p.key = "session"
+    try:
+        yield p
+    finally:
+        p.close()
+
+
+@pytest.fixture(params=["windows", "mac"])
+def device(request, panel, monkeypatch):
+    """Synthetic board with the real polling, capture, and manual-copy code."""
+    d = NS(number=1, title="Public", read=Mock(return_value=("text", "visible", b"")))
+    d.sequence = lambda: d.number
+    d.sample = lambda: clipboard.sample_change(panel, d.sequence)
+    d.write = lambda *args: setattr(d, "number", d.number + 1) or True
+    active = lambda: ("Notes", d.title)
+    if request.param == "windows":
+        user = NS(GetClipboardSequenceNumber=d.sequence, GetClipboardOwner=lambda: 0)
+        monkeypatch.setattr(ctypes, "windll", NS(user32=user), raising=False)
+        board = NS(OpenClipboard=Mock(), CloseClipboard=Mock(), EmptyClipboard=Mock(),
+                   SetClipboardData=d.write)
+        monkeypatch.setitem(sys.modules, "win32clipboard", board)
+        monkeypatch.setattr(window, "active_window", active)
+        monkeypatch.setattr(clipboard, "read_clip", d.read)
+        monkeypatch.setattr(clipboard, "sys", NS(platform="win32"))
+        d.capture = lambda seq, session: panel.capture(board, seq, session)
+        d.copy = panel.copy
+    else:
+        board = NS(changeCount=d.sequence, clearContents=Mock(), setString_forType_=d.write)
+        monkeypatch.setitem(sys.modules, "objc", NS(autorelease_pool=nullcontext))
+        monkeypatch.setitem(sys.modules, "AppKit", NS(NSPasteboard=NS(generalPasteboard=lambda: board),
+                                                  NSPasteboardTypePNG="png", NSPasteboardTypeString="text"))
+        monkeypatch.setitem(sys.modules, "Foundation", NS(NSURL=object, NSData=object))
+        source = (1, "fixture.notes", "Notes")
+        monkeypatch.setattr(mac_clipboard, "front", lambda: source)
+        monkeypatch.setattr(mac_clipboard.mac_native, "active_window", active)
+        monkeypatch.setattr(mac_clipboard, "read", d.read)
+        d.capture = lambda seq, session: mac_clipboard.capture(panel, board, seq, source, session)
+        d.copy = lambda i: mac_clipboard.copy(panel, i)
+    assert d.sample() is None
+    return d
+
+
+def interrupt(panel, reason, on):
+    if reason == "pause":
+        state = panel.api.recorder.state()
+        state.update(paused=on, generation=state["generation"] + 1)
+    elif reason == "locked":
+        panel.api.unlocked = not on
+        panel.key = "" if on else "new session"
+    elif reason == "consent":
+        panel.api.consent = not on
+    elif reason == "disabled":
+        panel.history.set_history(not on, False)
+    elif reason == "local":
+        panel.history.setting("paused", "1" if on else "0")
+    else:
+        raise AssertionError(reason)
+
+
+@pytest.mark.parametrize("reason", ["pause", "locked", "disabled", "local", "consent"])
+def test_interruption_skips_pending_and_resumes_at_new_baseline(panel, device, reason):
+    device.write()
+    pending = device.sample()
+    interrupt(panel, reason, True)
+    device.capture(*pending)
+    device.write()
+    assert device.sample() is None
+    interrupt(panel, reason, False)
+    device.write()
+    assert device.sample() is None
+    device.read.assert_not_called()
+    device.write()
+    device.capture(*device.sample())
+    assert [r["value"] for r in panel.history.rows()] == ["visible"]
+
+
+@pytest.mark.parametrize("reason", ["pause", "locked", "disabled", "local"])
+def test_pause_and_resume_between_polls_ignores_manual_and_external_copies(panel, device, reason):
+    panel.history.add("Notes", "text", "saved")
+    before = panel.history.rows()
+    interrupt(panel, reason, True)
+    assert device.copy(before[0]["id"]) == (reason != "locked")
+    device.write()
+    interrupt(panel, reason, False)
+    assert device.sample() is None
+    assert device.copy(before[0]["id"])
+    assert device.sample() is None
+    assert panel.history.rows() == before
+    device.write()
+    device.capture(*device.sample())
+    device.read.assert_called_once()
+
+
+@pytest.mark.parametrize("reason", [
+    "pause", "local", "locked", "disabled", "consent", "quick_pause", "quick_local",
+    "new_rule", "focus", "replaced", "stop",
+])
+def test_inflight_decode_rechecks_before_commit(panel, device, reason):
+    def decode(_):
+        if reason == "new_rule":
+            privacy.save_settings(panel.api.data_dir, privacy.Settings(exclude_apps=["notes"]))
+        elif reason == "focus":
+            device.title = "Another document"
+        elif reason == "replaced":
+            device.write()
+        elif reason == "stop":
+            panel.stop.set()
+        elif reason.startswith("quick_"):
+            kind = reason.removeprefix("quick_")
+            interrupt(panel, kind, True)
+            interrupt(panel, kind, False)
+        else:
+            interrupt(panel, reason, True)
+        return "text", "do not save", b""
+    device.read.side_effect = decode
+    device.write()
+    device.capture(*device.sample())
+    device.read.assert_called_once()
+    assert panel.history.rows() == []
+
+
+@pytest.mark.parametrize("item", [
+    ("file", "/ok/sample.txt\n/private/doc.txt", b""),
+    ("file", "/ok/Contracts.doc", b""),
+    ("url", "https://office.example.org/path", b""),
+])
+def test_excluded_files_and_urls_apply_to_copies(panel, device, item):
+    privacy.save_settings(panel.api.data_dir, privacy.Settings(
+        exclude_folders=["/private"], exclude_file_words=["contract"], exclude_domains=["example.org"]))
+    device.read.return_value = item
+    device.write()
+    device.capture(*device.sample())
+    assert panel.history.rows() == []

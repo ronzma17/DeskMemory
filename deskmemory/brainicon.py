@@ -303,3 +303,30 @@ def tray_size() -> int:
             return int(u.GetSystemMetrics(49)) or 16
     except Exception:
         return 16
+
+
+def clipboard_icon(size: int = 32) -> Image.Image:
+    """A paper clipboard with a pink clip. Snap the small variants to the pixel grid."""
+    from PIL import ImageDraw
+    n = size if size <= 32 else size * 3
+    board = Image.new("RGBA", (n, n))
+    draw = ImageDraw.Draw(board)
+
+    def box(x0, y0, x1, y1, radius, color):
+        a, b, c, d = (round(v * n / 16) for v in (x0, y0, x1, y1))
+        draw.rounded_rectangle((a, b, c-1, d-1), round(radius * n / 16), fill=color)
+
+    ink = PINK["o"]
+    box(1, 1, 15, 16, 2.5, ink)
+    box(2, 2, 14, 15, 1.7, "#b4a0f9")
+    box(3.3, 3.7, 12.7, 13.7, .7, "#fffaf4")
+    box(4.2, 0, 11.8, 5.4, 1.5, ink)
+    box(5.2, 1, 10.8, 4.4, .8, PINK["p"])
+    box(5, 7, 11, 8.3, .5, ink)
+    box(5, 10, 9, 11.3, .5, ink)
+    return board if size == n else board.resize((size, size), Image.Resampling.LANCZOS)
+
+
+def save_clipboard_ico(path, sizes=(16, 20, 24, 32, 40, 48, 64, 128, 256)) -> None:
+    icons = [clipboard_icon(n) for n in sizes]
+    icons[-1].save(path, format="ICO", sizes=[(n, n) for n in sizes], append_images=icons[:-1])

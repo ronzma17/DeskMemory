@@ -8,6 +8,7 @@ import re
 import sys
 import threading
 import time
+from urllib.parse import urlsplit
 
 import sqlcipher3
 from . import crypto, privacy, redact
@@ -46,10 +47,13 @@ class History:
         """)
         self.prefs = dict(self.db.execute("SELECT * FROM prefs"))
         self.version = 1
+        self.watch_generation = 0
 
     def setting(self, k, value):
         with self.mu, self.db:
             self.db.execute("REPLACE INTO prefs VALUES(?,?)", (k, value))
+            if k in ("enabled", "paused") and self.prefs.get(k) != value:
+                self.watch_generation += 1
             self.prefs[k] = value
             self.version += 1
 
@@ -61,6 +65,7 @@ class History:
             with self.db:
                 self.db.executemany("REPLACE INTO prefs VALUES(?,?)", values.items())
             self.prefs.update(values)
+            self.watch_generation += 1
             self.version += 1
 
     def add(self, app, kind, value, data=b"", ts=None):
@@ -198,6 +203,66 @@ def write_clip(c, row):
     c.SetClipboardData(fmt, payload)
 
 
+def recording_session(panel, expected=None):
+    """None while capture is forbidden. Count even pauses shorter than one poll."""
+    prefs = panel.history.prefs
+    key = panel.key
+    stopped = getattr(getattr(panel, "stop", None), "is_set", None)
+    if (prefs.get("enabled") != "1" or prefs.get("paused") == "1"
+            or (stopped and stopped()) or not panel.api.lock.valid(key)):
+        return None
+    recorder = getattr(panel.api, "recorder", None)
+    state = recorder.state() if recorder is not None else {}
+    if state.get("paused"):
+        return None
+    allowed = getattr(panel.api, "capture_allowed", None)
+    if allowed is not None and not allowed():
+        return None
+    session = key, getattr(panel.history, "watch_generation", 0), state.get("generation", 0)
+    return session if expected is None or expected == session else None
+
+
+def sample_change(panel, sequence):
+    """Establish a baseline after start, pause, lock or reactivation. Never read its contents."""
+    with panel.mu:
+        session = recording_session(panel)
+        previous = getattr(panel, "_observed", None)
+        panel._observed = session
+        if session is None:
+            return None
+        seq = sequence()
+        if seq is None:
+            panel._observed = None
+            return None
+        last, panel.seq = panel.seq, seq
+        if session == previous and last is not None and seq != last:
+            return seq, session
+    return None
+
+
+def allowed_source(app, title, settings):
+    if not app or app.casefold() in privacy.PASSWORD_MANAGERS or privacy.skip_reason(app, title, settings):
+        return False
+    if not title and (settings.exclude_title_words or settings.exclude_domains):
+        return False
+    return not any(d and d.casefold() in title.casefold() for d in settings.exclude_domains)
+
+
+def allowed_item(item, settings):
+    kind, value, _ = item
+    if kind == "file":
+        return not any(privacy.in_folder(p, settings.exclude_folders)
+                       or privacy.name_excluded(p, settings.exclude_file_words)
+                       for p in value.splitlines())
+    if kind == "url":
+        try:
+            domain = (urlsplit(value.strip()).hostname or "").rstrip(".")
+        except ValueError:
+            return False
+        return not privacy.domain_excluded(domain, settings)
+    return True
+
+
 class Clipboard:
     def __init__(self, api, url):
         from .appwindow import AppWindow
@@ -206,6 +271,9 @@ class Clipboard:
         self.url = url.replace("/?", "/clipboard?")
         self.history = History(api.data_dir / "clipboard.db", api.store.key)
         self.window = AppWindow()
+        self._signal = None
+        self._panel_key = None
+        self._warm_after = 0.
         self.mu = threading.RLock()
         self.stop = threading.Event()
         self.key = self.query = ""
@@ -217,53 +285,89 @@ class Clipboard:
         self.target = None
         self.failed = []
         self.seq = None
+        self._observed = None
         self.thread = threading.Thread(target=self.run, daemon=True, name="clipboard")
         self.thread.start()
 
-    def opened(self):
+    def _running(self):
         return bool(self.window.proc and self.window.proc.poll() is None)
+
+    def opened(self):
+        signal = self._signal
+        return self._running() and (signal is None or signal.wanted())
+
+    def _dispose(self):
+        self.window.close()
+        self.window.proc = None
+        self._signal = self._panel_key = None
+
+    def _launch(self, show):
+        if sys.platform == "win32":
+            from .clip_window import PanelSignal
+            # Only prewarm a shell for users who enabled clipboard hotkeys.
+            # A unique event pair prevents delayed commands reaching the next login.
+            self._warm_after = time.monotonic() + 10
+            signal = PanelSignal()
+            if show:
+                signal.request(True)
+            self.window.show(self.url + "&standby=1#" + self.key, panel_signal=signal.name)
+            self._signal, self._panel_key = signal, self.key
+        else:
+            self.window.show(self.url + "#" + self.key)
+
+    def desktop_closed(self):
+        """A PIN-unlocked desktop may not leave an unlocked clipboard in the tray."""
+        with self.mu:
+            if self.key:
+                self.api.lock.revoke(self.key)
+            if self.api.lock.on:
+                self._forget_session()
+
+    def _forget_session(self):
+        self.key = self.query = ""
+        self._observed = None
+        self.target = None
+        self.lesson = False
+        if self._running():
+            self._dispose()
+
+    def _maintain(self, keys):
+        """Called by the Windows listener. A locked or changed session loses its helper."""
+        with self.mu:
+            if self.stop.is_set():
+                return
+            if not self.api.lock.valid(self.key):
+                self._forget_session()
+                return
+            if self._signal and not self._running():
+                # An initialization failure must not start a background respawn loop.
+                # The next explicit shortcut can always launch a new process.
+                self._signal = self._panel_key = None
+                self._warm_after = float("inf")
+            if self._running() and (self.key != self._panel_key or (not keys and not self.opened())):
+                self._dispose()
+            if keys and not self._running() and time.monotonic() >= self._warm_after:
+                self._launch(False)
 
     def toggle(self):
         with self.mu:
+            if self.stop.is_set():
+                return
             if self.opened():
-                self.window.close()
-                self.window.proc = None
+                if self._signal:
+                    self._signal.request(False)
+                else:
+                    self._dispose()
             elif self.api.lock.valid(self.key):
-                anchor = None
-                if sys.platform == "win32":
-                    import win32gui
-                    anchor = win32gui.GetForegroundWindow()
-                self.window.show(self.url + "#" + self.key)
-                if anchor:
-                    threading.Thread(target=self.place, args=(self.window.proc, anchor), daemon=True).start()
+                if self._running() and self._panel_key != self.key:
+                    self._dispose()
+                if self._running() and self._signal:
+                    self._signal.request(True)
+                else:
+                    self._launch(True)
                 if not self.used:
                     self.used = True
                     self.history.setting("used", "1")
-
-    def place(self, proc, anchor):
-        import win32gui as g
-        import win32api
-        from .appwindow import find_window, set_pos
-        try:
-            for _ in range(80):
-                if not proc or self.window.proc is not proc or self.stop.wait(.05):
-                    return
-                hwnd = find_window(proc.pid)
-                if hwnd and g.IsWindowVisible(hwnd):
-                    break
-            else:
-                return
-            l,t,r,b = win32api.GetMonitorInfo(win32api.MonitorFromWindow(anchor,2))['Work']
-            a,y,z,_ = g.GetWindowRect(anchor)
-            x0,y0,x1,y1 = g.GetWindowRect(hwnd)
-            w,h = x1-x0,y1-y0
-            x = z+10 if z+w+10<=r else a-w-10 if a-w-10>=l else r-w-14
-            if g.GetForegroundWindow() in (anchor,hwnd) and self.window.proc is proc:
-                # Queue positioning on the panel thread and preserve its pin state.
-                # SWP_ASYNCWINDOWPOS | SWP_NOZORDER | SWP_NOSIZE
-                set_pos(hwnd, max(l,min(x,r-w)), max(t,min(y,b-h)), 0, 0, 0x4005)
-        except Exception:
-            return  # An anchor can close during WebView startup.
 
     def paste(self, i):
         if sys.platform == "darwin":
@@ -273,7 +377,7 @@ class Clipboard:
         import win32process
         u = ctypes.windll.user32
         target = self.target
-        if i<=0 or not self.copy(i):
+        if i <= 0 or not self.opened() or not self.api.lock.valid(self.key) or not self.copy(i):
             return {"ok":False}
         result = {"ok":True,"pasted":False}
         try:
@@ -298,7 +402,8 @@ class Clipboard:
 
     def close(self):
         self.stop.set()
-        self.window.close()
+        with self.mu:
+            self._dispose()
         self.thread.join(2)
         if not self.thread.is_alive():
             self.history.db.close()
@@ -310,11 +415,16 @@ class Clipboard:
         import win32clipboard as c
 
         with self.mu:
+            if not self.api.lock.valid(self.key):
+                return False
             row = self.history.get(i) if i else ("text", "DeskMemory", b"")
             if not row:
                 return False
             c.OpenClipboard()
             try:
+                if not self.api.lock.valid(self.key):
+                    return False
+                self.seq = None  # On a partial write the next poll must only rebase.
                 write_clip(c, row)
             finally:
                 c.CloseClipboard()
@@ -376,8 +486,9 @@ class Clipboard:
                 else:
                     self.marker.unlink(missing_ok=True)
         elif action in ("paused", "ai", "top", "keys"):
-            if action != "ai" or h.prefs.get("enabled") == "1":
-                h.setting(action, "1" if body.get("value") else "0")
+            with self.mu:
+                if action != "ai" or h.prefs.get("enabled") == "1":
+                    h.setting(action, "1" if body.get("value") else "0")
         elif action == "thumb":
             import base64
             from PIL import Image
@@ -412,9 +523,13 @@ class Clipboard:
             )
         return out
 
-    def capture(self, c, seq):
+    def capture(self, c, seq, session=None):
         from .window import active_window
 
+        session = recording_session(self, session)
+        if session is None or self.seq != seq:
+            return
+        u = ctypes.windll.user32
         app, title = active_window()
         s = privacy.load_settings(self.api.data_dir)
         # The source may have lost focus before the watcher woke up.
@@ -429,17 +544,25 @@ class Clipboard:
                 return
         else:
             source = app
-        if not app or app.lower() in privacy.PASSWORD_MANAGERS or privacy.skip_reason(app, title, s):
+        if not allowed_source(app, title, s):
             return
         c.OpenClipboard()
         try:
-            if ctypes.windll.user32.GetClipboardSequenceNumber() != seq:
+            if u.GetClipboardSequenceNumber() != seq or recording_session(self) != session:
                 return
             item = read_clip(c)
         finally:
             c.CloseClipboard()
-        if item and self.api.lock.valid(self.key) and self.history.prefs.get("paused") != "1":
-            self.history.add(source, *item)
+        if not item or not allowed_item(item, s):
+            return
+        # Conversion can be slow. Revalidate the original window and the latest rules.
+        with self.mu:
+            current = privacy.load_settings(self.api.data_dir)
+            if (active_window() == (app, title) and allowed_source(app, title, current)
+                    and not privacy.skip_reason(source, title, current) and allowed_item(item, current)
+                    and self.seq == seq == u.GetClipboardSequenceNumber()
+                    and recording_session(self) == session):
+                self.history.add(source, *item)
 
     def run(self):
         if sys.platform == "darwin":
@@ -453,29 +576,31 @@ class Clipboard:
         registered = set()
         pending = None
         prefs = self.history.prefs
-        self.seq = ctypes.windll.user32.GetClipboardSequenceNumber()
         next_log = 0
         previous = None
         try:
-            while not self.stop.wait(0.065):
+            while not self.stop.is_set():
+                # Wake on WM_HOTKEY immediately. Keep the existing capture interval otherwise.
+                u.MsgWaitForMultipleObjectsEx(0, None, 65, 0x0080, 0x0004)  # QS_HOTKEY, MWMO_INPUTAVAILABLE
+                if self.stop.is_set():
+                    break
                 try:
                     if prefs.get("enabled") != "1":
                         self.stop.wait(0.3)
-                        self.seq = u.GetClipboardSequenceNumber()
                     valid = self.api.lock.valid(self.key)
-                    if not valid and self.opened():
-                        self.window.close()
                     enabled = valid and prefs.get("enabled") == "1"
                     if enabled:
                         import win32gui, win32process
                         fg = win32gui.GetForegroundWindow()
                         if fg:
                             pid = win32process.GetWindowThreadProcessId(fg)[1]
-                            if not self.opened() or self.window.proc.pid != pid:
+                            proc = self.window.proc
+                            if not proc or proc.pid != pid:
                                 self.target = fg,pid
                     else:
                         self.target = None
                     keys = enabled and prefs.get("keys", "1") == "1"
+                    self._maintain(keys)
                     if keys != previous:
                         previous = keys
                         for i in registered:
@@ -513,23 +638,27 @@ class Clipboard:
                             pending = None
                         elif not any(u.GetAsyncKeyState(k) & 0x8000 for k in (16, 17, 18, 91, 92)):
                             pending = None
-                            if self.copy(i) and target == u.GetForegroundWindow():
-                                for code, flag in ((17, 0), (86, 0), (86, 2), (17, 2)):
-                                    u.keybd_event(code, 0, flag, 0)
-                    with self.mu:
-                        seq = ctypes.windll.user32.GetClipboardSequenceNumber()
-                        if seq != self.seq:
-                            self.seq = seq
-                            if (
-                                enabled and prefs.get("enabled") == "1"
-                                and prefs.get("paused") != "1"
-                                and not (self.api.recorder and self.api.recorder.state()["paused"])
-                            ):
-                                try:
-                                    self.capture(c, seq)
-                                except c.error:
-                                    self.seq = None
+                            with self.mu:
+                                if (self.api.lock.valid(self.key) and target == u.GetForegroundWindow()
+                                        and self.copy(i) and target == u.GetForegroundWindow()
+                                        and self.api.lock.valid(self.key)
+                                        and self.seq == u.GetClipboardSequenceNumber()):
+                                    for code, flag in ((17, 0), (86, 0), (86, 2), (17, 2)):
+                                        u.keybd_event(code, 0, flag, 0)
+                    previous_seq = self.seq
+                    # A Windows desktop without clipboard access reports zero.
+                    change = sample_change(self, lambda: u.GetClipboardSequenceNumber() or None)
+                    if change:
+                        seq, session = change
+                        try:
+                            self.capture(c, seq, session)
+                        except c.error:
+                            # Retry a busy clipboard only if no manual copy intervened.
+                            with self.mu:
+                                if self.seq == seq:
+                                    self.seq = previous_seq
                 except Exception as exc:
+                    self._observed = None
                     # Never log clipboard values or window titles.
                     if time.monotonic() >= next_log:
                         print("[clipboard] skipped update:", type(exc).__name__)

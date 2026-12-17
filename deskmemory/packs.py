@@ -30,6 +30,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import drive
+from .backup import PACKS_PENDING, media_path
 from .crypto import decrypt_bytes, encrypt_bytes, write_encrypted
 
 PACK_PREFIX = "screenmemory-pack-"
@@ -75,8 +76,11 @@ def carry(src, dst, moved: list[tuple[str, str]]) -> int:
             return 0
     out = []
     for old, new in moved:
+        if not old or not new:
+            continue
+        old, new = media_path(old), media_path(new)
         hit = rows.get(old)
-        if new and hit:
+        if hit:
             pack, n, at, entry = hit
             out.append((new, pack, n, at, entry or old))
     if out:
@@ -95,7 +99,21 @@ def eligible(rel: str) -> bool:
     return rel.startswith("shots/") and (".thumb." in name or name.startswith(("up_", "sn_")))
 
 
-def candidates(data_dir: Path) -> dict[str, int]:
+def kept_images(store) -> set[str]:
+    """Only explicitly kept screenshots. A favourite interval is not an upload request."""
+    from . import uploads
+    out = set()
+    with store.lock:
+        ids = list(uploads.kept_shots(store))
+        for start in range(0, len(ids), 500):
+            batch = ids[start:start + 500]
+            marks = ",".join("?" * len(batch))
+            rows = store.conn.execute(f"SELECT image_path FROM captures WHERE id IN ({marks})", batch)
+            out.update(media_path(rel) for (rel,) in rows if rel)
+    return out
+
+
+def candidates(data_dir: Path, protected: set[str] | None = None) -> dict[str, int]:
     """rel -> size of every file that belongs in Drive."""
     from .uploads import BIG
     data_dir = Path(data_dir)
@@ -106,7 +124,7 @@ def candidates(data_dir: Path) -> dict[str, int]:
             continue
         for f in base.rglob("*.enc"):
             rel = f.relative_to(data_dir).as_posix()
-            if not eligible(rel):
+            if not eligible(rel) and not (protected and rel in protected):
                 continue
             try:
                 size = f.stat().st_size
@@ -127,7 +145,7 @@ def missing(store, data_dir: Path) -> dict[str, int]:
     """Files that belong in Drive and aren't up yet."""
     ensure_table(store)
     have = uploaded(store)
-    return {rel: n for rel, n in candidates(data_dir).items() if rel not in have}
+    return {rel: n for rel, n in candidates(data_dir, kept_images(store)).items() if rel not in have}
 
 
 def _is_key_shot(rel: str) -> bool:
@@ -247,11 +265,21 @@ def _retired(store) -> list[dict]:
     return [x for x in v if isinstance(x, dict) and x.get("name")]
 
 
+def _referenced(conn) -> set[str]:
+    """Logical file references, even when the image isn't on this computer."""
+    refs = {media_path(r) for (r,) in conn.execute("SELECT image_path FROM captures WHERE image_path != ''")}
+    if conn.execute("PRAGMA table_info(uploads)").fetchone():
+        refs.update(media_path(r) for (r,) in conn.execute("SELECT rel FROM uploads WHERE rel != ''"))
+    return refs
+
+
 def plan_tidy(store, data_dir: Path) -> list[str]:
     """Packs worth rebuilding: ones holding files deleted from this PC, then (when there are
     many) the small ones. Never more than TIDY_MAX at a time."""
     data_dir = Path(data_dir)
     with store.lock:
+        if store.get_meta(PACKS_PENDING):
+            return []
         rows = store.conn.execute("SELECT rel, pack, size FROM cloud_files").fetchall()
     per: dict[str, dict] = {}
     for rel, pack, size in rows:
@@ -281,11 +309,15 @@ def tidy(store, data_dir: Path, token: str, dev: str, now: float, *, upload_kw: 
     with store.lock:
         marks = ",".join("?" * len(old))
         rows = store.conn.execute(f"SELECT rel, pack FROM cloud_files WHERE pack IN ({marks})", old).fetchall()
-    live = [rel for rel, _ in rows if (data_dir / rel).exists()]
-    with store.lock:                               # deleted ones: no longer anywhere we point to
-        store.conn.executemany("DELETE FROM cloud_files WHERE rel = ?",
-                               [(rel,) for rel, _ in rows if not (data_dir / rel).exists()])
-        store.conn.commit()
+    live = [rel for rel, _ in rows if (data_dir / rel).is_file()]
+    if len(live) != len(rows):
+        missing = {rel for rel, _ in rows} - set(live)
+        with store.lock:
+            # A lost local copy may still be retrievable from Drive. Keep that
+            # mapping (and thus its whole pack) while the database refers to it.
+            deleted = missing - _referenced(store.conn)
+            store.conn.executemany("DELETE FROM cloud_files WHERE rel = ?", [(rel,) for rel in deleted])
+            store.conn.commit()
     sent = send(store, data_dir, token, dev, live, now, upload_kw=upload_kw, progress=progress, check=check) if live else {"files": 0}
     with store.lock:
         left = {p for (p,) in store.conn.execute(f"SELECT DISTINCT pack FROM cloud_files WHERE pack IN ({marks})", old)}
@@ -298,6 +330,9 @@ def forget_retired(store, token: str, snapshots: list[dict]) -> int:
     """Delete retired packs that no kept database snapshot points to any more: both kept
     snapshots were made after the pack was retired. snapshots: account_backups(), newest first."""
     from .cloud import KEEP_IN_DRIVE, snapshot_time
+    with store.lock:
+        if store.get_meta(PACKS_PENDING):
+            return 0
     times = [snapshot_time(f) for f in snapshots[:KEEP_IN_DRIVE]]
     if len(times) < KEEP_IN_DRIVE:
         return 0
@@ -325,28 +360,35 @@ def needed(data_dir: Path, master: bytes) -> dict[str, dict[str, str]]:
     s = Store(data_dir / "screenmemory.db", master)
     try:
         ensure_conn(s.conn)
-        want = {r for (r,) in s.conn.execute("SELECT image_path FROM captures WHERE image_path != ''")}
-        try:
-            want |= {r for (r,) in s.conn.execute("SELECT rel FROM uploads WHERE rel != ''")}
-        except Exception:
-            pass
+        want = _referenced(s.conn)
         out: dict[str, dict[str, str]] = {}
         for rel, pack, entry in s.conn.execute("SELECT rel, pack, entry FROM cloud_files"):
-            if rel in want and not (data_dir / rel).exists():
-                out.setdefault(pack, {})[entry or rel] = rel
+            rel = media_path(rel)
+            if rel in want and not (data_dir / rel).is_file():
+                entries = out.setdefault(pack, {})
+                name = media_path(entry or rel)
+                if name in entries and entries[name] != rel:
+                    raise drive.DriveError("Drive backup incomplete: ambiguous pack entry")
+                entries[name] = rel
         return out
     finally:
         s.close()
 
 
-def fill(data_dir: Path, master: bytes, token: str, progress=None) -> dict:
+def fill(data_dir: Path, master: bytes, token: str | None, progress=None, *, allow_text_only=False) -> dict:
     """After a v2 database snapshot is unpacked: download its packs and put the screenshots
-    back (WebP copies become JPEG again). A pack that's gone: those screens stay text only."""
+    back (WebP copies become JPEG again). Only an explicit recovery may skip a missing pack."""
+    from cryptography.exceptions import InvalidTag
     data_dir = Path(data_dir)
     want = needed(data_dir, master)
     if not want:
         return {"screenshots": 0, "packs": 0}
+    if not token:
+        raise drive.DriveError("Drive backup incomplete: sign in again to download the pictures")
     ids = {f["name"]: f for f in drive.list_packs(token)}
+    missing = want.keys() - ids.keys()
+    if missing and not allow_text_only:
+        raise drive.DriveError("Drive backup incomplete: a required pack is missing")
     total = sum(int(ids[p].get("size") or 0) for p in want if p in ids)
     done, n = 0, 0
     for pack, rels in want.items():
@@ -362,23 +404,32 @@ def fill(data_dir: Path, master: bytes, token: str, progress=None) -> dict:
             done += size
             with zipfile.ZipFile(tmp) as z:
                 for info in z.infolist():
-                    name = info.filename
-                    rel = rels.get(name[:-5] if name.endswith(".webp") else name)
+                    if info.filename == "FORMAT":
+                        continue
+                    name = media_path(info.filename)
+                    entry = name.removesuffix(".webp")
+                    rel = rels.get(entry)
                     if not rel:
                         continue
                     target = (data_dir / rel).resolve()
                     if data_dir.resolve() not in target.parents:     # a crafted zip can't write elsewhere
                         raise ValueError(f"bad path in pack: {name}")
-                    blob = z.read(name)
+                    blob = z.read(info)
                     target.parent.mkdir(parents=True, exist_ok=True)
                     if name.endswith(".webp"):
                         write_encrypted(master, target, as_jpeg(master, blob))
                     else:
+                        decrypt_bytes(master, blob)     # authenticate before accepting an original
                         target.write_bytes(blob)
+                    del rels[entry]
                     n += 1
+                if rels:
+                    raise drive.DriveError("Drive backup incomplete: a pack is missing an expected file")
+        except (zipfile.BadZipFile, InvalidTag):
+            raise drive.DriveError("Drive backup incomplete: damaged pack") from None
         finally:
             tmp.unlink(missing_ok=True)
-    return {"screenshots": n, "packs": len(want)}
+    return {"screenshots": n, "packs": len(want) - len(missing), "incomplete": bool(missing)}
 
 
 def delete_all(token: str, dev: str | None = None) -> int:

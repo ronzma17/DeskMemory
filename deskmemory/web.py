@@ -50,7 +50,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import diagnostics
+from . import consent, diagnostics
 from . import notes as notes_mod
 from .config import Config
 from .crypto import decrypt_bytes
@@ -195,7 +195,7 @@ def with_near(conn, items: list[dict]) -> list[dict]:
     """Adds "near" (see near_shot) to the ones without a picture of their own."""
     for x in items:
         if not x.get("image") and x.get("ts"):
-            x["near"] = near_shot(conn, x["ts"], x.get("app") or "", x.get("title") or "")
+            x["near"] = near_shot(conn, x.get("last_ts") or x["ts"], x.get("app") or "", x.get("title") or "")
     return items
 
 
@@ -313,6 +313,9 @@ class Api:
         # the tray's recorder (status, pause), when the page runs inside the tray;
         # None for `deskmemory ui` / `app` on their own
         self.recorder = recorder
+        self._capture = consent.choice(data_dir)
+        self._sync_clips = None
+        self._history_import = threading.Lock()
         self.snip_service = None
         self.clips = None
         self._session_guard = threading.RLock()
@@ -323,6 +326,9 @@ class Api:
         from .applock import AppLock
         self.lock = AppLock(data_dir)          # 12-09: optional PIN / password for the window
         self._thumbs: dict = {}
+        self._words_cache: dict = {}
+        self._ocr = None
+        self._ocr_guard = threading.Lock()
         # problems the page ran into but got past (12-04): never shown in the app; kept here
         # and in the log, and shown to an admin in a window of its own
         import collections
@@ -359,9 +365,57 @@ class Api:
         from .privacy import load_settings
         return load_settings(self.data_dir)
 
+    def capture_allowed(self) -> bool:
+        return self._capture is True
+
+    def set_capture(self, body: dict) -> dict:
+        enabled = body.get("enabled")
+        if type(enabled) is not bool:
+            raise ValueError("recording choice required")
+        with self._settings_lock:
+            consent.configure(self.data_dir, enabled)
+            self._capture = enabled
+            if self.recorder:
+                self.recorder.consent_changed()
+            if self._sync_clips:
+                self._sync_clips()
+        return {"capture_enabled": enabled, "clipboard": self.clips is not None}
+
+    def import_past(self, body: dict) -> dict:
+        """Separate affirmative action, limited to history before the *first* agreement."""
+        from . import browser
+        cutoff = consent.first(self.data_dir)
+        session = consent.since(self.data_dir)
+        if not cutoff or body.get("confirmed") is not True or not self.capture_allowed():
+            return {"error": "consent"}
+        generation = self.recorder.state().get("generation") if self.recorder else None
+        settings = self._settings()
+        def active():
+            state = self.recorder.state() if self.recorder else {}
+            return (self.capture_allowed() and not state.get("paused") and state.get("generation") == generation
+                    and consent.first(self.data_dir) == cutoff and consent.since(self.data_dir) == session
+                    and self._settings() == settings)
+        if not active():
+            return {"error": "paused"}
+        if not self._history_import.acquire(blocking=False):
+            return {"error": "busy"}
+        try:
+            # A long import must not monopolize the UI connection.
+            store = Store(self.store.db_path, self.store.key)
+            try:
+                visits, downloads = browser.import_past(store, since=cutoff, settings=settings, active=active)
+            finally:
+                store.close()
+            if not active():
+                return {"error": "paused"}
+            return {"visits": visits, "downloads": downloads}
+        finally:
+            self._history_import.release()
+
     def settings(self) -> dict:
         s = self._settings()
-        return {"clipboard": self.clips is not None, "lang": s.ui_lang or "en", "ai_enabled": s.ai_enabled,
+        return {"capture_enabled": self._capture, "capture_supported": bool(self.recorder or self._sync_clips),
+                "clipboard": self.clips is not None, "lang": s.ui_lang or "en", "ai_enabled": s.ai_enabled,
                 "provider": s.ai_provider, "diary_model": s.diary_model, "skip_login": s.skip_login,
                 "theme": s.theme if s.theme in THEMES else "system", "auto_todos": s.auto_todos,
                 "font": s.font_size if s.font_size in FONTS else "m", "shortcuts": _keys_of(s.shortcuts),
@@ -400,6 +454,8 @@ class Api:
             if account.get("plan") in ("pro", "max") and (not choice or any(
                     m["id"] == choice and not m.get("locked") for m in account["models"])):
                 s.diary_model = choice
+        if type(body.get("ai_enabled")) is bool:
+            s.ai_enabled = body["ai_enabled"]
         if isinstance(body.get("skip_login"), bool):
             s.skip_login = body["skip_login"]
         if body.get("theme") in THEMES:
@@ -469,10 +525,11 @@ class Api:
         return {"ok": True}
 
     def add_problem(self, body: dict) -> dict:
-        p = {"time": time.time(), "where": str(body.get("where", ""))[:60],
-             "message": str(body.get("message", ""))[:600]}
+        from .redact import redact_report
+        p = {"time": time.time(), "where": redact_report(str(body.get("where", "")))[:60],
+             "message": redact_report(str(body.get("message", "")))[:600]}
         self.problems.appendleft(p)
-        print(f"[page] problem in {p['where']}: {p['message']}")      # -> deskmemory.log
+        print("[page] problem")
         return {"ok": True}
 
     def problem_list(self) -> dict:
@@ -587,7 +644,8 @@ class Api:
         if st.ai_provider != "relay":
             return False
         if not st.ai_enabled:
-            return True
+            from . import ask
+            return not ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE)
         m = self.me()
         return not m.get("signed_in") and not m.get("error")
 
@@ -597,8 +655,8 @@ class Api:
         s = self._settings()
         if s.ai_provider == "relay" and not ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE):
             return "signin"
-        if s.ai_provider == "relay" and not s.ai_enabled:
-            return "signin"
+        if not s.ai_enabled:
+            return "ai_disabled"
         return why
 
     def _preview(self) -> str:
@@ -698,7 +756,11 @@ class Api:
                 "points_used": info.get("points_used"), "points_limit": info.get("points_limit"),
                 "resets_at": info.get("resets_at"), "diary_used": info.get("diary_used"),
                 "diary_resets_at": info.get("diary_resets_at"), "diary_until": info.get("diary_until"),
-                "cancels": bool(info.get("cancels")),
+                "cancels": bool(info.get("cancels")), "next_plan": info.get("next_plan"),
+                "billing_until": info.get("billing_until"), "payment_pending": bool(info.get("payment_pending")),
+                "pending_to": info.get("pending_to"), "payment_failed": bool(info.get("payment_failed")),
+                "dup_refund_pending": bool(info.get("dup_refund_pending")), "dup_refund": info.get("dup_refund") or 0,
+                "lesson_left": info.get("lesson_left") or 0,
                 "credits": info.get("credits") or 0, "credits_until": info.get("credits_until"),
                 "memory": info.get("memory"),       # 12-09: the account already has a memory (key, last upload)
                 "welcome": info.get("welcome") or {"pending": False},
@@ -843,22 +905,26 @@ class Api:
             "contact": body.get("contact", ""), "version": __version__,
             "os": f"{platform.system()} {platform.release()}"})
 
-    def report_error(self, body: dict) -> dict:
-        """12-10: an error the user saw in a window, sent with one click ("Send it to us").
-        Only what the window showed (and the note they typed), the version and the system."""
+    @staticmethod
+    def error_preview(body: dict) -> dict:
+        """One rendering for both the local preview and the final, independently cleaned send."""
         import platform
-
         from . import __version__
-        detail = re.sub(r"(?i)([?&]t=)[^&\s:#)]+", r"\1[redacted]", str(body.get("detail", "")))[:2000]
-        note = str(body.get("note", "")).strip()[:600]
+        from .redact import redact_report
+        def clean(field):
+            return redact_report(str(body.get(field, "")))
+        detail = clean("detail")[:2000]
+        note = clean("note").strip()[:600]
         lines = [x for x in detail.splitlines()[1:] if x.strip()]
         frames = ([f"note: {note[i:i + 150]}" for i in range(0, len(note), 150)][:4]
                   + [x.strip()[:160] for x in lines])[:15]
-        r = self._relay_post("/v1/report", {
-            "kind": "crash", "where": "window:" + str(body.get("where", ""))[:30],
-            "type": str(body.get("title", ""))[:80], "message": (detail.splitlines() or [""])[0][:400],
-            "frames": frames, "version": __version__, "python": platform.python_version(),
-            "os": f"{platform.system()} {platform.release()}"})
+        return {"kind": "crash", "where": "window:" + clean("where")[:30],
+                "type": clean("title")[:80], "message": (detail.splitlines() or [""])[0][:400],
+                "frames": frames, "version": __version__, "python": platform.python_version(),
+                "os": f"{platform.system()} {platform.release()}"}
+
+    def report_error(self, body: dict) -> dict:
+        r = self._relay_post("/v1/report", self.error_preview(body))
         return {"sent": isinstance(r, dict) and not r.get("error")}
 
     def crashes(self) -> dict:
@@ -947,7 +1013,7 @@ class Api:
                 behind = self.store.get_meta("acct_behind") == "1"
                 try:
                     st = self.storage()
-                    estimate = int(st.get("shots_key", 0) + st.get("data", 0))   # key screenshots + text only
+                    estimate = int(st.get("drive_files", st.get("shots_key", 0)) + st.get("data", 0))
                 except Exception:
                     estimate = None
             finally:
@@ -987,6 +1053,8 @@ class Api:
         if isinstance(e, cloud.LowSpace):
             return "drive_low"
         text = str(e)
+        if text.startswith("Drive backup incomplete"):
+            return "incomplete"
         if drive.is_full(text):
             return "drive_full"
         if "not enough free disk space" in text:          # 12-11: this PC's disk (jobs.need_room)
@@ -1290,14 +1358,13 @@ class Api:
                             try:
                                 key = cloud.get_key(s.ai_relay_url, token, None if dev == "main" else dev)
                                 r = backup.import_all(src, target, master=key, progress=unpack)
-                                try:
-                                    dtok = cloud.drive_token(self.data_dir, s)
-                                except Exception:
-                                    dtok = None
-                                r = cloud.finish_unpack(target, key, r, dtok, progress=report)   # 12-16: packs
-                                break
                             except (ValueError, cloud.CloudError):
                                 continue
+                            # The key worked. A missing pack must abort staging, not try another
+                            # key or let an incomplete database pass through as a successful restore.
+                            dtok = cloud.drive_token(self.data_dir, s) if r.get("packs") else None
+                            r = cloud.finish_unpack(target, key, r, dtok, progress=report)
+                            break
                         if r is None:
                             raise PermissionError("need_code")
                     label = src.name
@@ -1708,15 +1775,16 @@ class Api:
         return self._relay_post("/v1/promo/check", {"code": code})
 
     def billing_switch(self, body: dict) -> dict:
-        """12-13: move the current subscription to another plan / to yearly, in Stripe's portal."""
-        to = str(body.get("to", ""))
+        """Forward quotes, confirmation and pending invoices without opening a second checkout."""
         if self._preview():
             return {"url": "https://example.com/deskmemory-preview-portal", "direct": True}
-        r = self._relay_post("/v1/billing/switch", {"to": to})
-        if r.get("gone"):                   # 12-14: Stripe doesn't know this subscription: no email sign-in page
+        payload = {"to": str(body.get("to", ""))}
+        if "confirmation" in body:
+            payload["confirmation"] = body["confirmation"]
+        result = self._relay_post("/v1/billing/switch", payload)
+        if not result.get("preview"):
             self._me = None
-            return r
-        return r if r.get("url") or "scheduled" in r else self.billing_portal()   # 12-13: Max -> Pro is planned, no page
+        return result
 
     def billing_portal(self) -> dict:
         """Manage subscription: a direct link into your own Stripe portal (no second sign-in)."""
@@ -1747,7 +1815,6 @@ class Api:
             return {"started": False, **self.login_state}
         from .__main__ import google_login
         from .config import DEFAULT_RELAY
-        from .privacy import save_settings
         url = self._settings().ai_relay_url or DEFAULT_RELAY
         # stage (12-09), so the page can say what's happening: opening the browser ->
         # "pick your account in the browser" -> "signed in, getting things ready"
@@ -1768,9 +1835,6 @@ class Api:
                     ok = google_login(Config(data_dir=self.data_dir), url, drive=True, progress=stage)
                 if ok:
                     self._claimed = self._switched = False
-                    s = self._settings()
-                    s.ai_enabled = True          # signing in from the page = wants Ask
-                    save_settings(self.data_dir, s)
                     self.login_state = {"running": False, "error": ""}
                 else:
                     self.login_state = {"running": False,
@@ -1794,7 +1858,7 @@ class Api:
                 ask.save_relay_token(self.data_dir, r["token"])
                 self._claimed = self._switched = False
             s = self._settings()
-            s.ai_provider, s.ai_enabled = "relay", True
+            s.ai_provider = "relay"
             s.ai_relay_url = s.ai_relay_url or DEFAULT_RELAY
             save_settings(self.data_dir, s)
             self._me = None
@@ -1818,14 +1882,34 @@ class Api:
         return self._signed_in(r) if "token" in r else r
 
     # ---- forgetting (12-09): one screen, several, some hours, some days, or everything ----------
+    def _invalidate_previews(self) -> None:
+        with self.store.lock:
+            self._thumbs.clear()
+            self._words_cache.clear()
+            self._storage = None
+
     def _gone_files(self, paths) -> int:
+        from .retention import managed_media
         n = 0
+        parents = set()
+        base = self.data_dir.resolve()
         for rel in paths:
             if not rel:
                 continue
             try:
-                (Path(self.data_dir) / rel).unlink()
-                n += 1
+                path = managed_media(base, rel)
+                path.unlink()
+                parents.add(path.parent)
+                if path.is_relative_to(base / "shots"):
+                    n += 1
+            except (OSError, ValueError):
+                continue
+        # Do not recursively erase a folder named by an image row. A new capture
+        # might already be there, or a user might have saved another file there.
+        for folder in sorted(parents | {base / "shots", base / "uploads"},
+                             key=lambda path: len(path.parts), reverse=True):
+            try:
+                folder.rmdir()
             except OSError:
                 pass
         return n
@@ -1895,7 +1979,9 @@ class Api:
         hit = getattr(self, "_storage", None)
         if hit and time.time() - hit[0] < 60:
             return hit[1]
-        total = full = keys = up_bytes = 0
+        from . import packs, uploads
+        total = full = keys = up_bytes = drive_files = 0
+        kept = {os.path.join(self.data_dir, rel) for rel in packs.kept_images(self.store)}
         per_day: dict = {}
         stack = [str(self.data_dir)]
         shots = os.path.join(str(self.data_dir), "shots")
@@ -1910,6 +1996,11 @@ class Api:
                             elif e.is_file(follow_symlinks=False):
                                 n = e.stat(follow_symlinks=False).st_size
                                 total += n
+                                if (e.path.endswith(".enc") and (
+                                        (e.path.startswith(ups) and n <= uploads.BIG + 64)
+                                        or (e.path.startswith(shots + os.sep) and
+                                            (e.path in kept or packs.eligible("shots/" + e.name))))):
+                                    drive_files += n
                                 if e.path.startswith(ups) or (e.path.startswith(shots) and e.name.startswith("up_")):
                                     up_bytes += n                   # 12-10: what you uploaded, on its own
                                 elif e.path.startswith(shots):      # screenshots: full or key
@@ -1940,12 +2031,11 @@ class Api:
             free, disk = du.free, du.total
         except OSError:
             free = disk = 0
-        from . import uploads
         with self.store.lock:
             lst = uploads.listing(self.store, Path(self.data_dir))
         up_n = sum(1 for x in lst if x["kind"] == "file")
         pic = [x for x in lst if x["kind"] == "picture"]
-        r = {"bytes": total, "shots_full": full, "shots_key": keys, "data": total - full - keys - up_bytes,
+        r = {"bytes": total, "drive_files": drive_files, "shots_full": full, "shots_key": keys, "data": total - full - keys - up_bytes,
              "uploads": sum(x["disk"] for x in lst if x["kind"] == "file"), "uploads_n": up_n,
              "pics_n": len(pic), "pics": sum(x["disk"] for x in pic),
              "per_day": int(total / days), "free": free, "disk": disk, "tidy": on,
@@ -2002,8 +2092,7 @@ class Api:
                 r = retention.apply_plan(self.store, Path(self.data_dir), retention.make_plan(self.store, Path(self.data_dir), s))
         except jobs.Busy as e:
             return {"error": "busy", "busy_with": e.what}
-        self._thumbs.clear()
-        self._storage = None
+        self._invalidate_previews()
         print(f"[clean] kept {k} days: {r['keyframes']} key screenshots made, {r['dropped']} removed")
         return {**r, **self.storage()}
 
@@ -2142,10 +2231,12 @@ class Api:
                 screens = st.conn.execute("SELECT COUNT(*) FROM captures").fetchone()[0]
                 if preview:
                     return {"screens": screens, "cloud": self._settings().cloud_mode == "convenient"}
+                # On a partial Drive failure keep the local source intact for retry.
+                if body.get("cloud") and self._drive_backups_gone() is None:
+                    return {"error": "cloud_delete"}
                 paths = st.delete_everything()
                 start = end = None
-                if body.get("cloud"):                       # 12-09: the copies in Google Drive too
-                    self._drive_backups_gone()
+                if body.get("cloud"):
                     st.set_meta("acct_synced", "")
                 elif self._settings().cloud_mode == "convenient":
                     # kept in Drive on purpose: stop uploading from here, or an empty memory would
@@ -2182,12 +2273,15 @@ class Api:
                     st.conn.execute("DELETE FROM meta WHERE key = ?", (diary.META + "week:" + monday,))
                 st.conn.commit()
                 screens = len(ids)
-        self._thumbs.clear()
+            # A staged upload may contain the deleted records. Never resume it.
+            from . import cloud
+            if st.get_meta(cloud.PENDING):
+                cloud._drop_pending(st, self.data_dir)
+        self._invalidate_previews()
         files = self._gone_files(paths)
         if body.get("all"):
             import shutil
-            for top in {Path(p).parts[0] for p in paths if p and len(Path(p).parts) > 1}:
-                shutil.rmtree(Path(self.data_dir) / top, ignore_errors=True)
+            shutil.rmtree(self.data_dir / "opened", ignore_errors=True)
         print(f"[forget] deleted {screens} screens, {files} pictures")
         return {"deleted": screens, "pictures": files}
 
@@ -2327,7 +2421,7 @@ class Api:
                 else:
                     deleted = self.store.delete_file_events_under(value)
                     paths = []
-            self._thumbs.clear()
+            self._invalidate_previews()
             self._gone_files(paths)
         return {**self.privacy(), "deleted": deleted}
 
@@ -2353,7 +2447,7 @@ class Api:
             self.forget({"all": True}, ticket_ok=True)     # the typed email was the check
         return {"deleted": True}
 
-    def _drive_backups_gone(self) -> int:
+    def _drive_backups_gone(self) -> int | None:
         """Delete this app's backups in the user's Google Drive (the hidden folder)."""
         from . import cloud, drive
         try:
@@ -2366,8 +2460,8 @@ class Api:
             n += packs.delete_all(t)                                # 12-16: the screenshot packs too
             return n
         except (cloud.CloudError, drive.DriveError) as e:
-            print(f"[delete] Drive backups not removed: {e}")
-            return 0
+            print(f"[delete] Drive backups not removed: {type(e).__name__}")
+            return None
 
     def logout(self, *, remote=False) -> dict:
         with self._session_guard:
@@ -2442,6 +2536,11 @@ class Api:
     def notes_set(self, body: dict) -> dict:
         kind = str(body.get("kind", ""))
         with self.store.lock:
+            if kind == "shot" and body.get("text"):
+                key = body.get("key") or notes_mod.key_of(kind, body)
+                if not self.store.conn.execute("SELECT 1 FROM captures WHERE id=?",
+                                               (str(key).removeprefix("shot:"),)).fetchone():
+                    raise ValueError("no such screenshot")
             notes_mod.set_note(self.store, kind, body, str(body.get("text", "")))
         return self.notes_all()
 
@@ -2471,11 +2570,22 @@ class Api:
                 "title": row[4], "text": text, "prev": prev and prev[0], "next": nxt and nxt[0],
                 "strip": strip, "near": near}
 
+    def _picture_key(self, cid: int) -> tuple | None:
+        # The recorder's automatic cleanup may run on a different connection.
+        # Recheck both before serving a hit and after a slow decode/OCR.
+        row = self.store.conn.execute(
+            "SELECT id, ts, image_path, dhash FROM captures WHERE id=? AND image_path != ''", (cid,)).fetchone()
+        return row if row and (self.data_dir / row[2]).is_file() else None
+
     def thumb(self, cid: int, width: int) -> bytes | None:
         """A small copy for the film strip (full screenshots are 1-2 MB each)."""
-        key = (cid, width)
-        if key in self._thumbs:
-            return self._thumbs[key]
+        with self.store.lock:
+            pic = self._picture_key(cid)
+            if pic is None:
+                return None
+            key = (pic, width)
+            if key in self._thumbs:
+                return self._thumbs[key]
         data = self.image(cid)
         if data is None:
             return None
@@ -2486,10 +2596,13 @@ class Api:
         im.thumbnail((width, width * 2))
         buf = io.BytesIO()
         im.convert("RGB").save(buf, "JPEG", quality=75)
-        if len(self._thumbs) > 300:                  # a small cache, in memory only
-            self._thumbs.clear()
-        self._thumbs[key] = buf.getvalue()
-        return self._thumbs[key]
+        with self.store.lock:
+            if self._picture_key(cid) != pic:
+                return None
+            if len(self._thumbs) >= 300:
+                self._thumbs.clear()
+            self._thumbs[key] = buf.getvalue()
+            return self._thumbs[key]
 
     def image(self, cid: int) -> bytes | None:
         with self.store.lock:
@@ -2498,17 +2611,26 @@ class Api:
         if not row or not row[0]:
             return None
         path = self.data_dir / row[0]
-        if not path.exists():
+        try:
+            data = path.read_bytes()
+        except FileNotFoundError:
             return None
-        data = path.read_bytes()
         return decrypt_bytes(self.store.key, data) if path.suffix == ".enc" else data
 
     # ---- 12-10: pictures and files you add by hand (uploads.py) ----------------------------
+    def _local_ocr(self):
+        """Share this window's local OCR engine across imports and text selection."""
+        with self._ocr_guard:
+            if self._ocr is None and sys.platform in ("darwin", "win32"):
+                from .ocr import MultiOcr
+                self._ocr = MultiOcr()   # Vision on macOS, Windows.Media.Ocr on Windows
+            return self._ocr
+
     def upload(self, name: str, raw: bytes, ts: float | None, mt: float | None = None) -> dict:
         """One picture or file, sent as the request body. ts: put it on this time ("today");
         otherwise its own time: a photo's "taken" time, else the file's modified time (mt)."""
         from . import uploads
-        name = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", str(name)).strip()[:200] or "file"
+        name = _upload_name(name)
         if not raw:
             raise ValueError("empty")
         if len(raw) > uploads.MAX:
@@ -2516,18 +2638,16 @@ class Api:
         self._storage = None                                # the room it takes shows at once
         if uploads.is_picture(name):
             try:
-                ocr = getattr(self, "_ocr", None)
-                if ocr is None and sys.platform == "win32":
-                    from .ocr import MultiOcr
-                    ocr = self._ocr = MultiOcr()
+                ocr = self._local_ocr()
             except Exception as e:                          # noqa: BLE001 (kept without text)
-                print(f"[upload] no OCR: {e}")
+                diagnostics.record(self.data_dir, "ocr", e)
                 ocr = None
+            from PIL import UnidentifiedImageError
             try:
                 with self.store.lock:
                     return uploads.add_picture(self.store, Path(self.data_dir), raw, name, ts, ocr, fallback=mt)
-            except Exception as e:                          # noqa: BLE001 (not a picture after all: keep it as a file)
-                print(f"[upload] {name} isn't a picture we can open: {e}")
+            except UnidentifiedImageError:                  # mislabeled file, not a failed write
+                pass
         with self.store.lock:
             return uploads.add_file(self.store, Path(self.data_dir), raw, name, ts or mt)
 
@@ -2601,35 +2721,38 @@ class Api:
             uploads.set_lib_pins(self.store, str(body.get("kind", "")), body.get("ids") or [])
         return self.uploads_list()
 
-    _words_cache: dict = {}
-
     def capture_words(self, cid: int) -> dict:
         """12-10: the words in a screenshot and where they are, to select and copy a bit of it
-        (read again from the picture with Windows' OCR: the recorder keeps only the text)."""
-        if cid in self._words_cache:
-            return self._words_cache[cid]
+        (read again from the picture with local OCR: the recorder keeps only the text)."""
+        with self.store.lock:
+            key = self._picture_key(cid)
+            if key is None:
+                return {"error": "no_picture", "lines": []}
+            if key in self._words_cache:
+                return self._words_cache[key]
         data = self.image(cid)
         if data is None:
             return {"error": "no_picture", "lines": []}
         try:
             from PIL import Image
             pic = Image.open(io.BytesIO(data)).convert("RGB")
-            ocr = getattr(self, "_ocr", None)
+            ocr = self._local_ocr()
             if ocr is None:
-                from .ocr import MultiOcr
-                ocr = self._ocr = MultiOcr()
+                return {"error": "no_ocr", "lines": []}
             lines = ocr.best_words(pic)
         except Exception as e:                              # noqa: BLE001 (no OCR here: the page says so)
             diagnostics.record(self.data_dir, "ocr", e)
-            print(f"[words] {e}")
             return {"error": "no_ocr", "lines": []}
         out = {"w": pic.width, "h": pic.height,
                "lines": [[{"t": t, "x": round(x, 1), "y": round(y, 1), "w": round(w, 1), "h": round(h, 1)} for t, (x, y, w, h) in line]
                          for line in lines if line]}
-        if len(self._words_cache) > 40:
-            self._words_cache.clear()
-        self._words_cache[cid] = out
-        return out
+        with self.store.lock:
+            if self._picture_key(cid) != key:
+                return {"error": "no_picture", "lines": []}
+            if len(self._words_cache) >= 40:
+                self._words_cache.clear()
+            self._words_cache[key] = out
+            return out
 
     def save_capture(self, body: dict) -> dict:
         """Right-click > Save as picture (12-09): a normal .jpg in Downloads (decrypted: the
@@ -2737,7 +2860,7 @@ class Api:
         from .__main__ import make_asker
         from .ask import ProviderError
         from .config import Config
-        asker, why = make_asker(Config(), self.store, relay_model="" if model == "auto" else model)
+        asker, why = make_asker(Config(data_dir=self.data_dir), self.store, relay_model="" if model == "auto" else model)
         if not asker:
             return {"error": self._no_ai(why)}
         t0 = time.perf_counter()
@@ -3519,15 +3642,17 @@ class Api:
     def _diary_provider(self, task=""):
         from .__main__ import make_asker
         from .config import Config
-        choice = self._settings().diary_model
+        cfg = self._settings()
+        # make_asker enforces the saved AI setting. Never query entitlements when off.
+        choice = cfg.diary_model if cfg.ai_enabled else ""
         if choice:
             account = self._me_real()
             if account.get("plan") not in ("pro", "max") or not any(
                     m["id"] == choice and not m.get("locked") for m in account.get("models", [])):
                 choice = ""
-        asker, why = make_asker(Config(), self.store, relay_model=choice)
+        asker, why = make_asker(Config(data_dir=self.data_dir), self.store, relay_model=choice)
         if not asker:
-            return None, why
+            return None, self._no_ai(why)
         prov = asker.provider
         if asker.auto:  # direct Gemini key
             prov.model = asker.auto["simple"]
@@ -3649,7 +3774,12 @@ class Api:
 
 
 # ---- HTTP ------------------------------------------------------------------------------------
+def _upload_name(name):
+    return re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", str(name)).strip()[:200] or "file"
+
+
 def make_handler(api: Api, token: str, port: int):
+    large_upload = threading.Lock()
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     # free of the lock: the lock screen itself, and "forgot the PIN" (proof of who you are instead)
@@ -3736,19 +3866,31 @@ def make_handler(api: Api, token: str, port: int):
                 if n > uploads.MAX:
                     self.close_connection = True
                     return self._json({"error": "too_big"}, 413)
-                raw, left = bytearray(), n
-                while left > 0:
-                    chunk = self.rfile.read(min(left, 1 << 20))
-                    if not chunk:
-                        break
-                    raw += chunk
-                    left -= len(chunk)
+                if n <= 0:
+                    return self._json({"error": "empty"}, 400)
+                from contextlib import nullcontext
+                name = _upload_name(q.get("name", ["file"])[0])
                 try:
                     ts = float(q.get("ts", ["0"])[0] or 0) or None
                     mt = float(q.get("mt", ["0"])[0] or 0) or None
-                    return self._json(api.upload(q.get("name", ["file"])[0], bytes(raw), ts, mt))
+                    with large_upload if n > uploads.BIG else nullcontext():
+                        if (n > uploads.BIG and not uploads.is_picture(name)
+                                and Path(name).suffix.lower() not in uploads.DOCUMENT_FORMATS):
+                            result = uploads.import_stream(api.store, Path(api.data_dir), self.rfile, n, name, ts or mt)
+                            api._storage = None
+                        else:
+                            raw = self.rfile.read(n)
+                            if len(raw) != n:
+                                raise ValueError("incomplete_upload")
+                            result = api.upload(name, raw, ts, mt)
+                    return self._json(result)
                 except ValueError as e:
-                    return self._json({"error": str(e)}, 400)
+                    self.close_connection = True
+                    reason = str(e) if str(e) in ("incomplete_upload", "empty", "too_big") else "invalid_upload"
+                    return self._json({"error": reason}, 400)
+                except OSError:
+                    self.close_connection = True
+                    return self._json({"error": "upload_write_failed"}, 500)
             if n > (MAX_PICTURE if url.path == "/api/capture/save" else MAX_POST):
                 self.close_connection = True
                 if n <= DRAIN_MAX:     # read it first, or Windows resets the connection before
@@ -3887,6 +4029,12 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.ask(str(body.get("q", "")), str(body.get("c", ""))[:40],
                                               str(body.get("model", ""))[:60],
                                               body.get("attach") if isinstance(body.get("attach"), dict) else None))
+                if url.path == "/api/capture/consent":
+                    return self._json(api.set_capture(body))
+                if url.path == "/api/history/import-past":
+                    return self._json(api.import_past(body))
+                if url.path == "/api/error/preview":
+                    return self._json(api.error_preview(body))
                 if url.path == "/api/settings":
                     return self._json(api.set_settings(body))
                 if url.path == "/api/feedback":
@@ -4192,13 +4340,22 @@ class WebUI:
     def url(self) -> str:
         return f"http://127.0.0.1:{self.port}/?t={self.token}"
 
-    def start(self) -> "WebUI":
-        if sys.platform in ("win32","darwin") and (self.api.recorder or self.desktop):
+    def _sync_clipboard(self):
+        if not self.api.capture_allowed():
+            panel, self.api.clips = self.api.clips, None
+            if panel:
+                panel.close()
+        elif self.api.clips is None:
             try:
                 from .clipboard import Clipboard
                 self.api.clips = Clipboard(self.api, self.url)
             except Exception as exc:
                 print("[clipboard] unavailable:", type(exc).__name__)
+
+    def start(self) -> "WebUI":
+        if sys.platform in ("win32", "darwin") and (self.api.recorder or self.desktop):
+            self.api._sync_clips = self._sync_clipboard
+            self._sync_clipboard()
         self.thread.start()
         self.sessions_stop = threading.Event()
         if not self.api.recorder:

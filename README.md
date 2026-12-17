@@ -26,9 +26,9 @@ the app. Only remember the gist? Ask AI in plain words.
 
 ## What it does
 
-- **Search what you saw.** Every app, every page, every document: type a word, a
+- **Search what you saw.** Type a word, a
   name or an order number and get the screen where it appeared. Search runs on your
-  PC in milliseconds and works for English and Chinese.
+  PC and works for English and Chinese.
 - **Ask AI.** "How much was that power bill, and when's it due?" AI answers from
   your own screens and shows the screenshots it used.
 - **Your day at a glance.** A timeline of what you did and for how long, daily
@@ -43,22 +43,35 @@ the app. Only remember the gist? Ask AI in plain words.
 
 ## Privacy
 
-A tool that records your screen has to earn trust, so privacy is part of the design:
-
-- **On your PC, encrypted.** The database is SQLCipher (AES-256) and every
-  screenshot is AES-256-GCM encrypted before it touches the disk. The key is
-  protected by Windows (DPAPI), so only your Windows account on this PC can open it.
-- **You decide what's remembered.** Exclude apps, sites and folders, pause from the
-  tray (`Ctrl+Alt+P`), and delete records by time, app or site.
-- **Private windows stay private.** Private / InPrivate browser windows are skipped,
-  and private windows and sensitive sites are kept out of AI summaries and reports.
-- **Safe mode** masks card numbers, keys, passwords and one-time codes before the
-  screen is saved (best effort, it works from the recognized text).
-- **AI only sees what it needs.** Searching happens on your PC; when you ask AI,
-  only the relevant text is sent, with sensitive items redacted. No AI? Search,
-  timeline and screenshots work without it.
-- **Backups are yours.** Optional, encrypted backups go to a hidden app folder in
-  your own Google Drive. A recovery code lets you move your memory to a new PC.
+- **Recording is your choice.** Allow desktop recording on each device. You can
+  change your mind in Settings → Privacy. Closing the window leaves the tray
+  running. Use Pause or Quit to stop recording. Running
+  `python -m deskmemory record` starts a session directly.
+- **What's recorded.** Screenshots, recognized text, app names and window titles
+  may include open documents. File activity includes paths, times and sizes.
+  The desktop app reads temporary copies of supported browser history databases.
+  Importing earlier visits and downloads is a separate action.
+- **Exclusions.** Site rules filter browser history and downloads. Folder and
+  filename rules filter file activity and download destinations. These rules
+  still allow screenshots of open content. Pause recording or exclude the app
+  to keep that content off the record. Both modes skip recognized private
+  windows by default. Safe mode also tries to mask sensitive information.
+  Window detection and text recognition can miss sensitive content.
+- **Local storage.** DeskMemory encrypts the database with SQLCipher and
+  screenshots with AES-256-GCM. Windows DPAPI or macOS Keychain protects the
+  local key. Other programs running as you may have access. The defaults are
+  `%LOCALAPPDATA%\DeskMemory` on Windows and
+  `~/Library/Application Support/DeskMemory` on macOS. `DESKMEMORY_HOME`
+  overrides the location. Clipboard history uses a separate encrypted database
+  and stays out of DeskMemory backups.
+- **Optional online features.** Signing in leaves cloud AI off until you enable
+  it. Google Drive backups and automatic diagnostics are separate choices.
+  Automatic diagnostics are off by default. They send error categories,
+  counts and technical details such as version, OS and code location.
+  Manual reports may be linked to your account or network address.
+- **Backups and deletion.** Store your recovery code separately from backups.
+  Deleting visits does not delete screenshots. Existing backups may retain
+  copies of deleted information.
 
 More in the [privacy policy](https://mydeskmemory.com/privacy.html).
 
@@ -101,7 +114,7 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
-pythonw -m deskmemory tray     # records in the background, tray icon
+pythonw -m deskmemory tray     # opens the tray and asks before first recording
 python -m deskmemory app       # opens the DeskMemory window
 ```
 
@@ -136,7 +149,7 @@ screenshot ─► changed? (dHash) ─► OCR (Windows / Apple Vision) ─► en
                    └─► skip                         search · timeline · AI answers (relevant text only)
 ```
 
-- **Change detection:** a 256-bit perceptual hash; frames that barely changed are skipped.
+- **Change detection:** A 256-bit perceptual hash helps skip frames that barely changed.
 - **Search:** SQLite FTS5 with the trigram tokenizer, so IDs like `CMAU1234567`
   and Chinese text without spaces both match.
 - **AI:** the model calls local tools (search the screen text, read one screen,

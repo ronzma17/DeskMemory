@@ -172,20 +172,29 @@ def make_keyframe(key: bytes, src: Path, width: int = THUMB_WIDTH) -> tuple[Path
     return dst, dst.stat().st_size
 
 
+def managed_media(data_dir: Path, rel: str) -> Path:
+    """Resolve only managed files. Never follow a linked directory out of the data folder."""
+    from .backup import media_path
+    path = Path(data_dir).resolve() / media_path(rel)
+    if path.resolve() != path:
+        raise ValueError("linked media path")
+    return path
+
+
 def apply_plan(store, data_dir: Path, plan: Plan) -> dict:
     """Carry out a plan. Same crash-safe order as encrypt_existing: new file first,
     then the database points at it, THEN the old file is deleted."""
     made = freed_files = 0
     bytes_after = 0
     for cid, rel in plan.to_keyframe:
-        src = data_dir / rel
+        src = managed_media(data_dir, rel)
         if not src.exists():
             store.conn.execute("UPDATE captures SET image_path = '' WHERE id = ?", (cid,))
             continue
         if rel.endswith(".enc"):
             dst, n = make_keyframe(store.key, src, plan.width)
             store.conn.execute("UPDATE captures SET image_path = ? WHERE id = ?",
-                               (str(dst.relative_to(data_dir)), cid))
+                               (dst.relative_to(data_dir.resolve()).as_posix(), cid))
             store.conn.commit()
             bytes_after += n
             made += 1
@@ -196,13 +205,13 @@ def apply_plan(store, data_dir: Path, plan: Plan) -> dict:
     for cid, rel in plan.to_drop:
         store.conn.execute("UPDATE captures SET image_path = '' WHERE id = ?", (cid,))
         store.conn.commit()
-        (data_dir / rel).unlink(missing_ok=True)
+        managed_media(data_dir, rel).unlink(missing_ok=True)
         freed_files += 1
     texts = 0
     if plan.old_captures:
         for rel in store.delete_captures(plan.old_captures):
             if rel:
-                (data_dir / rel).unlink(missing_ok=True)
+                managed_media(data_dir, rel).unlink(missing_ok=True)
         texts = len(plan.old_captures)
     store.conn.commit()
     _remove_empty_day_folders(data_dir / "shots")
@@ -214,11 +223,9 @@ def delete_old_events(store, s, now: float | None = None) -> int:
     if not s.keep_text_days:
         return 0
     cutoff = (now or time.time()) - s.keep_text_days * DAY
-    n = 0
-    with store.conn:
-        for table in ("file_events", "web_visits", "web_downloads"):
-            n += store.conn.execute(f"DELETE FROM {table} WHERE ts < ?", (cutoff,)).rowcount
-    return n
+    # FTS5 uses external content. Deleting the backing rows alone leaves old
+    # words searchable when a later visit or file event is assigned the same id.
+    return store.delete_activity_between(float("-inf"), cutoff)
 
 
 def _remove_empty_day_folders(shots: Path) -> None:
