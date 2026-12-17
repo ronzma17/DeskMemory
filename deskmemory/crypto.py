@@ -21,6 +21,7 @@ import hashlib
 import io
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 KEY_FILE = "key.dpapi"
@@ -58,9 +59,23 @@ def load_key(data_dir: Path | str, create: bool = True) -> bytes:
         raise FileNotFoundError(path)
     key = os.urandom(32)  # the operating system's cryptographic random generator
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_bytes(_protect(key))
-    tmp.replace(path)
+    # Publish a complete key exactly once, even across concurrent first launches.
+    # Windows rename refuses an existing destination. POSIX rename overwrites it.
+    wrapped = _protect(key)
+    f = tempfile.NamedTemporaryFile(dir=path.parent, prefix=".dm-key-", delete=False)
+    tmp = Path(f.name)
+    try:
+        with f:
+            f.write(wrapped)
+        try:
+            if sys.platform == "win32":
+                tmp.rename(path)
+            else:
+                os.link(tmp, path)
+        except FileExistsError:
+            return _unprotect(path.read_bytes())
+    finally:
+        tmp.unlink(missing_ok=True)
     if sys.platform not in ("win32", "darwin"):
         print(f"[crypto] no DPAPI on this OS: key saved UNPROTECTED in {path}")
     return key
