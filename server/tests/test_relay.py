@@ -147,6 +147,18 @@ def test_firestore_usage_counts_and_limits(relay, monkeypatch):
     monkeypatch.setitem(sys.modules, "google.cloud", types.ModuleType("google.cloud"))
     sys.modules["google.cloud"].firestore = fake
     u = r.FirestoreUsage(Client())
+    # New Cloud Run workers share verification state through the same Firestore document.
+    with monkeypatch.context() as patch:
+        patch.delenv("RELAY_MAIL_KEY", raising=False)
+        patch.setattr(r, "usage", u)
+        assert r.get_auth().email_code("a@x.com", "signup") == {"sent": True}
+        code = _last_code(r, "email")
+        patch.setattr(r, "usage", r.FirestoreUsage(Client()))
+        with pytest.raises(r._authmod().AuthError) as duplicate:
+            r.get_auth().email_code("a@x.com", "reset")
+        assert duplicate.value.need == "cooldown" and not r.get_auth().send.sent
+        r.get_auth()._use_code("mail:a@x.com", "email", code)
+        assert "h" not in u.get_account("code:mail:a@x.com")
     event = dict(module="app", site="", code="fatal", version="0.3.0", os="macOS", count=1)
     assert r._diag_save(u, event, "2026-12-15") == (1, True)
     assert r._diag_save(u, event, "2026-12-15") == (2, False)
@@ -440,12 +452,13 @@ def _last_code(r, kind):
 def test_signup_login_and_password_rules(relay):
     r, c, _ = relay
     assert c.post("/v1/auth/email-code", json={"email": "a@x.com", "purpose": "signup"}).json() == {"sent": True}
+    code = _last_code(r, "email")
     assert c.post("/v1/auth/email-code", json={"email": "b@x.com", "purpose": "reset"}).json() == {"sent": True}
-    code = _last_code(r, "email")
-    bad = c.post("/v1/auth/set-password", json={"email": "a@x.com", "code": "000000", "password": "longenough1!"})
-    assert bad.status_code == 400                                   # b's code, or a wrong one
-    c.post("/v1/auth/email-code", json={"email": "a@x.com", "purpose": "signup"})
-    code = _last_code(r, "email")
+    wrong = "000000" if code != "000000" else "000001"
+    bad = c.post("/v1/auth/set-password", json={"email": "a@x.com", "code": wrong, "password": "longenough1!"})
+    assert bad.status_code == 400
+    dup = c.post("/v1/auth/email-code", json={"email": "a@x.com", "purpose": "signup"})
+    assert dup.status_code == 429 and dup.json()["need"] == "cooldown"  # original code still works
     # 12-12: at least 8 characters with a letter, a number and a symbol
     for weak in ("short1!", "longenough", "longenough1", "longenough!", "12345678!", "abc 1234"):
         res = c.post("/v1/auth/set-password", json={"email": "a@x.com", "code": code, "password": weak})
@@ -478,6 +491,105 @@ def test_signup_login_and_password_rules(relay):
     tok = c.post("/v1/auth/login", json={"email": "a@x.com", "password": "correct horse 7!"}).json()["token"]
     st = c.get("/v1/auth/status", headers={"Authorization": f"Bearer {tok}"}).json()
     assert st == {"user": "a@x.com", "has_password": True, "two_step": False, "backup_left": 0}
+
+
+def test_code_cooldown_and_rolling_hour(relay, monkeypatch):
+    r, c, _ = relay
+    clock = 0
+    service = r.get_auth()
+    monkeypatch.setattr(service, "now", lambda: clock)
+    monkeypatch.delenv("RELAY_MAIL_KEY", raising=False)
+
+    def request_code(purpose="signup"):
+        return c.post("/v1/auth/email-code", json={"email": " Test@x.com ", "purpose": purpose})
+
+    def limited(need, wait):
+        res = request_code("reset")
+        assert res.status_code == 429 and res.json()["need"] == need
+        assert res.json()["retry_after"] == wait and res.headers["Retry-After"] == str(wait)
+
+    assert request_code().json() == {"sent": True}
+    first = r.usage.get_account("code:mail:test@x.com")
+    limited("cooldown", 60)
+    clock = 59.2
+    limited("cooldown", 1)
+    assert len(service.send.sent) == 1 and r.usage.get_account("code:mail:test@x.com") == first
+    for clock in (60, 120, 180, 240):
+        assert request_code().json() == {"sent": True}
+    limited("rate_limit", 3360)
+    clock = 3599
+    limited("rate_limit", 1)
+    assert len(service.send.sent) == 5
+    clock = 3600
+    assert request_code().json() == {"sent": True}
+    assert r.usage.get_account("code:mail:test@x.com")["sends"] == [60, 120, 180, 240, 3600]
+
+
+def test_concurrent_code_send_and_consumption(tmp_path):
+    import re
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from server import auth as a, relay as r
+    stores = [r.Usage(str(tmp_path / "codes.db")) for _ in range(2)]
+    outbox = a.Senders(lambda _: "")
+    workers = [a.Auth(u.get_account, u.set_account, outbox, now=lambda: 10, code_update=u.code_update)
+               for u in stores]
+    gate = Barrier(2, timeout=5)
+
+    def race(operation):
+        def run(worker):
+            gate.wait()
+            try:
+                operation(worker)
+                return 200
+            except a.AuthError as exc:
+                return exc.status
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            return sorted(pool.map(run, workers))
+
+    try:
+        assert race(lambda w: w.pin_code("a@x.com")) == [200, 429]
+        assert len(outbox.sent) == 1
+        code = re.search(r"\d{6}", outbox.sent[0][2]).group()
+        assert race(lambda w: w.pin_check("a@x.com", code)) == [200, 400]
+    finally:
+        for store in stores:
+            store.db.close()
+
+
+def test_failed_resend_preserves_prior_or_newer_code(relay, monkeypatch):
+    r, _, _ = relay
+    service = r.get_auth()
+    clock = 0
+    monkeypatch.setattr(service, "now", lambda: clock)
+    who, key = "mail:a@x.com", "code:mail:a@x.com"
+    sent = []
+    numbers = iter(range(10))
+    monkeypatch.setattr(r._authmod().secrets, "randbelow", lambda _: next(numbers))
+    service._send_code(who, "email", sent.append)
+    original = r.usage.get_account(key)
+
+    def fail(_):
+        raise RuntimeError("provider offline")
+
+    clock = 60
+    with pytest.raises(RuntimeError, match="offline"):
+        service._send_code(who, "email", fail)
+    assert r.usage.get_account(key) == original
+
+    def late_failure(_):
+        nonlocal clock
+        clock += 60
+        service._send_code(who, "email", sent.append)
+        fail(None)
+
+    with pytest.raises(RuntimeError, match="offline"):
+        service._send_code(who, "email", late_failure)
+    with pytest.raises(r._authmod().AuthError, match="isn't right"):
+        service._use_code(who, "email", sent[0])
+    assert r.usage.get_account(key)["tries"] == 1
+    service._use_code(who, "email", sent[-1])
 
 
 def test_authenticator_codes_match_the_standard():
@@ -913,9 +1025,10 @@ def test_pin_code_goes_to_the_sign_in_email_and_works_once(relay):
     h = auth(r, "own@x.com")
     assert c.post("/v1/pin/code").status_code == 401                     # signed in only
     assert c.post("/v1/pin/code", headers=h).json() == {"sent": True}
-    to = [x for x in r.get_auth().send.sent if x[0] == "email"][-1]
+    assert c.post("/v1/pin/code", headers=h, json={"for": "delete"}).json()["need"] == "cooldown"
     code = _last_code(r, "email")
-    assert c.post("/v1/pin/check", headers=h, json={"code": "000000"}).status_code == 400
+    wrong = "000000" if code != "000000" else "000001"
+    assert c.post("/v1/pin/check", headers=h, json={"code": wrong}).status_code == 400
     assert c.post("/v1/pin/check", headers=auth(r, "other@x.com"), json={"code": code}).status_code == 400
     assert c.post("/v1/pin/check", headers=h, json={"code": code}).json() == {"ok": True}
     assert c.post("/v1/pin/check", headers=h, json={"code": code}).status_code == 400   # once

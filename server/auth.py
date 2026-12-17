@@ -11,7 +11,8 @@ account however they sign in. What is stored (inside the account record):
 
 Email codes (6 digits) live in their own record "code:<who>", so asking
 for a code for some random address creates no account. A code is stored hashed, lasts
-10 minutes, allows 5 tries, and at most 5 can be sent per hour per address.
+10 minutes, allows 5 tries, and at most 5 can be sent per hour per address and
+code type, at least 60 seconds apart. Signup and reset share one code.
 
 Rules that keep strangers out:
 * An email address is proved by a code sent TO it, before a password is set on it.
@@ -32,6 +33,7 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import re
 import secrets
 import time
@@ -46,6 +48,7 @@ def _mail():
 CODE_MINUTES = 10
 CODE_TRIES = 5
 SENDS_PER_HOUR = 5
+RESEND_SECONDS = 60
 FAILS_ALLOWED = 10
 LOCK_MINUTES = 15
 MIN_PASSWORD = 8
@@ -58,9 +61,10 @@ BACKUP_CODES = 8
 class AuthError(Exception):
     """status: the HTTP status to answer with; need: what else the client must send."""
 
-    def __init__(self, status: int, message: str, need: str = ""):
+    def __init__(self, status: int, message: str, need: str = "", *, retry_after: int = 0):
         super().__init__(message)
         self.status, self.need = status, need
+        self.retry_after = retry_after
 
 
 # ---- passwords -------------------------------------------------------------------------------
@@ -146,7 +150,7 @@ def otpauth_uri(email: str, secret: str) -> str:
 # ---- senders: email and text messages ----------------------------------------------------------
 class Senders:
     """Real email when configured (RELAY_MAIL_KEY, RELAY_MAIL_FROM: Resend, resend.com),
-    otherwise "dev": the code is printed in the server log, to test without an account."""
+    otherwise "dev": tests can inspect the in-memory outbox."""
 
     def __init__(self, env):
         self.env = env
@@ -157,8 +161,8 @@ class Senders:
         key = self.env("RELAY_MAIL_KEY")
         if not key:
             self.sent.append(("email", to, text))
-            # one line, flushed now: Cloud Run's log shows it at once (print() alone can sit in a buffer)
-            print(f"[auth] (dev) email to {to}: {subject}", flush=True)
+            # The subject contains a verification code. Keep it out of server logs.
+            print("[auth] (dev) email saved to test outbox", flush=True)
             return
         sender = self.env("RELAY_MAIL_FROM", "DeskMemory <noreply@mydeskmemory.com>").strip()   # 12-14: own domain, verified in Resend
         if "<" not in sender and " " in sender:          # "DeskMemory hi@x.com" -> "DeskMemory <hi@x.com>"
@@ -191,8 +195,9 @@ class Senders:
 
 # ---- the logic, given a place to keep records (get/set) and senders -----------------------------
 class Auth:
-    def __init__(self, get, put, senders: Senders, now=time.time):
+    def __init__(self, get, put, senders: Senders, now=time.time, *, code_update):
         self.get, self.put, self.send, self.now = get, put, senders, now
+        self.code_update = code_update
 
     # -- records --
     def _acct(self, email: str) -> dict | None:
@@ -208,39 +213,58 @@ class Auth:
 
     # -- one-time codes --
     def _send_code(self, who: str, purpose: str, deliver) -> None:
-        rec = self.get("code:" + who) or {}
-        before = dict(rec)
-        now = self.now()
-        recent = [t for t in rec.get("sends", []) if now - t < 3600]
-        if len(recent) >= SENDS_PER_HOUR:
-            raise AuthError(429, "Too many codes asked for. Try again in an hour.")
+        key = "code:" + who
         code = f"{secrets.randbelow(10 ** 6):06d}"
-        rec.update(sends=recent + [now], purpose=purpose, exp=now + CODE_MINUTES * 60, tries=0,
-                   h=hashlib.sha256(f"{who}|{purpose}|{code}".encode()).hexdigest())
-        self.put("code:" + who, rec)
+        digest = hashlib.sha256(f"{who}|{purpose}|{code}".encode()).hexdigest()
+        ticket = secrets.token_hex(16)
+
+        def reserve(rec):
+            now = self.now()
+            recent = sorted(t for t in rec.get("sends", []) if now - t < 3600)
+            earliest = recent[-1] + RESEND_SECONDS if recent else now
+            if len(recent) >= SENDS_PER_HOUR:
+                retry = max(earliest, recent[-SENDS_PER_HOUR] + 3600)
+                raise AuthError(429, "Too many codes requested. Try again later.", "rate_limit",
+                                retry_after=math.ceil(retry - now))
+            if now < earliest:
+                raise AuthError(429, "Please wait before requesting another code.", "cooldown",
+                                retry_after=math.ceil(earliest - now))
+            return dict(sends=recent + [now], purpose=purpose, exp=now + CODE_MINUTES * 60,
+                        tries=0, h=digest, ticket=ticket), rec
+
+        # Firestore may retry a transaction. Send exactly once, after it commits.
+        before = self.code_update(key, reserve)
         try:
             deliver(code)
         except Exception:
-            # 12-12: an email that couldn't be sent doesn't count towards the 5 an hour
-            # (and its code isn't left waiting)
-            self.put("code:" + who, before)
+            # Refund a failed send without overwriting a later send or undoing a consumption.
+            def undo(rec):
+                if rec.get("ticket") == ticket and rec.get("h"):
+                    return before, None
+                return None, None
+
+            self.code_update(key, undo)
             raise
 
     def _use_code(self, who: str, purpose: str, code: str, consume: bool = True) -> None:
-        rec = self.get("code:" + who) or {}
-        if not rec.get("h") or rec.get("purpose") != purpose or self.now() > rec.get("exp", 0):
-            raise AuthError(400, "That code has expired. Ask for a new one.")
-        if rec.get("tries", 0) >= CODE_TRIES:
-            raise AuthError(429, "Too many wrong codes. Ask for a new one.")
-        good = hmac.compare_digest(rec["h"], hashlib.sha256(
-            f"{who}|{purpose}|{str(code).strip()}".encode()).hexdigest())
-        if not good:
-            rec["tries"] = rec.get("tries", 0) + 1
-            self.put("code:" + who, rec)
+        digest = hashlib.sha256(f"{who}|{purpose}|{str(code).strip()}".encode()).hexdigest()
+
+        def check(rec):
+            if not rec.get("h") or rec.get("purpose") != purpose or self.now() >= rec.get("exp", 0):
+                raise AuthError(400, "That code has expired. Ask for a new one.")
+            if rec.get("tries", 0) >= CODE_TRIES:
+                raise AuthError(429, "Too many wrong codes. Ask for a new one.")
+            if not hmac.compare_digest(rec["h"], digest):
+                rec["tries"] = rec.get("tries", 0) + 1
+                return rec, False
+            if not consume:
+                return None, True
+            rec.pop("h")
+            return rec, True
+
+        # Commit a failed attempt before raising. Stale attempts cannot revive a prior code.
+        if not self.code_update("code:" + who, check):
             raise AuthError(400, "That code isn't right.")
-        if consume:
-            rec.pop("h")                              # one use only
-            self.put("code:" + who, rec)
 
     def _need_2fa(self, email: str, auth: dict, code: str) -> bool:
         """Two-step on: an app code (or one backup code) is needed too. Returns True when

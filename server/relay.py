@@ -845,6 +845,15 @@ class Usage:
             self.db.execute("INSERT OR REPLACE INTO accounts VALUES (?, ?)", (user, json.dumps(acct)))
             self.db.commit()
 
+    def code_update(self, key, change):
+        """Atomically apply change(record) -> (replacement or None for no write, result)."""
+        with self.lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            record, result = change(self.get_account(key) or {})
+            if record is not None:
+                self.db.execute("INSERT OR REPLACE INTO accounts VALUES (?, ?)", (key, json.dumps(record)))
+            return result
+
     def add_tokens(self, user: str, model: str, inp: int, out: int, cached: int = 0,
                    usd: float = 0.0) -> None:
         with self.lock:
@@ -1136,6 +1145,18 @@ class FirestoreUsage:
     def set_account(self, user: str, acct: dict) -> None:
         self.db.collection("accounts").document(user).set(acct)
 
+    def code_update(self, key, change):
+        from google.cloud import firestore
+        ref = self.db.collection("accounts").document(key)
+
+        @firestore.transactional
+        def update(tx):
+            record, result = change(ref.get(transaction=tx).to_dict() or {})
+            if record is not None:
+                tx.set(ref, record)
+            return result
+        return update(self.db.transaction())
+
     def add_tokens(self, user: str, model: str, inp: int, out: int, cached: int = 0,
                    usd: float = 0.0) -> None:
         from google.cloud import firestore
@@ -1309,7 +1330,7 @@ def get_auth():
     if _auth is None or _auth.get.__self__ is not get_usage():   # usage swapped (tests)
         m = _authmod()
         u = get_usage()
-        _auth = m.Auth(u.get_account, u.set_account, m.Senders(env))
+        _auth = m.Auth(u.get_account, u.set_account, m.Senders(env), code_update=u.code_update)
     return _auth
 
 
@@ -1332,6 +1353,9 @@ def _auth_call(fn):
     try:
         return fn()
     except AuthError as e:
+        if e.retry_after:
+            return JSONResponse({"detail": str(e), "need": e.need, "retry_after": e.retry_after},
+                                status_code=e.status, headers={"Retry-After": str(e.retry_after)})
         return JSONResponse({"detail": str(e), "need": e.need}, status_code=e.status)
 
 

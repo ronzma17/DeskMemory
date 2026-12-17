@@ -235,6 +235,9 @@ def relay_post(data_dir: Path, path: str, body: dict | None) -> dict:
         detail = said.get("detail") if isinstance(said.get("detail"), str) else ""
         out = {"error": detail or said.get("error") or f"server said {e.code}", "need": said.get("need", ""),
                "status": e.code}
+        wait = said.get("retry_after")
+        if e.code == 429 and type(wait) is int and 0 < wait <= 3600:
+            out["retry_after"] = wait
         if isinstance(said.get("active"), dict):          # 12-09: "in use on <computer>"
             out["active"] = said["active"]
         return out
