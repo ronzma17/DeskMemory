@@ -52,6 +52,80 @@ def env(name: str, default: str = "") -> str:
     return os.environ.get(name, default)
 
 
+def _beta_service() -> bool:
+    # K_SERVICE is supplied by Cloud Run, never by the client.
+    return env("K_SERVICE") == "screenmemory-relay-beta"
+
+
+def _test_key() -> bool:
+    return bool(re.fullmatch(r"(?:sk|rk)_test_[A-Za-z0-9_-]+", env("STRIPE_SECRET_KEY")))
+
+
+def _stripe_key() -> str:
+    if _beta_service() and not _test_key():
+        raise HTTPException(503, "Beta requires a Stripe sandbox key")
+    key = env("STRIPE_SECRET_KEY")
+    if not key:
+        raise HTTPException(503, "payments are not set up yet")
+    return key
+
+
+# Public Payment Links bypass our API key entirely. Only accept Stripe's
+# canonical sandbox paths. A host or a query parameter containing "test"
+# alone says nothing about the checkout's mode.
+_TEST_LINKS = {
+    "payment": r"https://buy\.stripe\.com/test_[A-Za-z0-9_-]+",
+    "login": r"https://billing\.stripe\.com/p/login/test_[A-Za-z0-9_-]+",
+}
+
+
+def _test_link(url, kind):
+    return isinstance(url, str) and bool(re.fullmatch(_TEST_LINKS[kind], url))
+
+
+def _sandbox_session(session, url, kind):
+    # Only for a resource obtained from Stripe with the sandbox key. Hosted
+    # invoice URLs are opaque, and portal tokens can be in the query or path.
+    if (not _test_key() or session.get("livemode") is not False or not isinstance(url, str)
+            or any(c.isspace() or ord(c) < 32 for c in url) or "\\" in url):
+        return False
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return False
+    host = {"portal": "billing", "invoice": "invoice", "checkout": "checkout"}[kind]
+    return (parts.scheme == "https" and parts.netloc == host + ".stripe.com"
+            and bool(parts.path.strip("/")) and not re.search(r"(?:[/=_])live_", url))
+
+
+def _session_url(session, kind):
+    url = session.get("url", "")
+    if _beta_service() and not _sandbox_session(session, url, kind):
+        raise HTTPException(503, "Beta requires a Stripe sandbox session")
+    return url
+
+
+def _portal_login():
+    url = env("RELAY_PORTAL_URL")
+    if _beta_service() and not (_test_key() and _test_link(url, "login")):
+        return ""
+    return url
+
+
+def _billing_return(name, default=""):
+    """A success/cancel page must not forward a sandbox buyer to another checkout."""
+    url = env(name)
+    if _beta_service() and url:
+        try:
+            parts = urllib.parse.urlsplit(url)
+            host = (parts.hostname or "").rstrip(".")
+        except ValueError:
+            return default
+        if parts.scheme != "https" or not host or host == "stripe.com" or host.endswith(".stripe.com"):
+            return default
+    return url or default
+
+
 # ---- plans (week 5, step 8) -----------------------------------------------------------------
 # A POINT is a fixed slice of real AI cost (RELAY_POINT_USD, default $0.001), worked out
 # from the tokens Google reports for each request. So a big model costs what it really
@@ -1392,13 +1466,58 @@ def billing() -> dict:
     """Where "Upgrade" and "Manage subscription" go. Payment is NOT built in yet: set
     RELAY_CHECKOUT_URL / RELAY_PORTAL_URL (e.g. Stripe Payment Link + customer portal)
     once it exists; until then the page shows "coming soon"."""
-    packs = json.loads(env("RELAY_CREDIT_LINKS") or "[]")      # [{"points", "price", "url"}]
-    return {"price": env("RELAY_PRO_PRICE"), "checkout": env("RELAY_CHECKOUT_URL"),
-            "pro_year": env("RELAY_PRO_YEAR_URL"), "max_year": env("RELAY_MAX_YEAR_URL"),
-            "intro": bool(env("RELAY_PRO_PRICE_ID") and env("RELAY_INTRO_COUPON") and env("STRIPE_SECRET_KEY")),
-            "portal": env("RELAY_PORTAL_URL"),
-            "max_price": env("RELAY_MAX_PRICE", "$100/month"), "max_checkout": env("RELAY_MAX_URL"),
-            "credits": [p for p in packs if p.get("url")]}
+    try:
+        packs = json.loads(env("RELAY_CREDIT_LINKS") or "[]")      # [{"points", "price", "url"}]
+    except ValueError:
+        if not _beta_service():
+            raise
+        packs = []
+    result = {"price": env("RELAY_PRO_PRICE"), "checkout": env("RELAY_CHECKOUT_URL"),
+              "pro_year": env("RELAY_PRO_YEAR_URL"), "max_year": env("RELAY_MAX_YEAR_URL"),
+              "intro": bool(env("RELAY_PRO_PRICE_ID") and env("RELAY_INTRO_COUPON") and env("STRIPE_SECRET_KEY")),
+              "portal": _portal_login(),
+              "max_price": env("RELAY_MAX_PRICE", "$100/month"), "max_checkout": env("RELAY_MAX_URL")}
+    if _beta_service():
+        enabled = _test_key()
+        result["intro"] = enabled and result["intro"]
+        for field in ("checkout", "max_checkout", "pro_year", "max_year"):
+            if not enabled or not _test_link(result[field], "payment"):
+                result[field] = ""
+        if not enabled or not isinstance(packs, list):
+            packs = []
+        packs = [p for p in packs if isinstance(p, dict) and _test_link(p.get("url"), "payment")]
+    result["credits"] = [p for p in packs if p.get("url")]
+    return result
+
+
+if _beta_service():
+    @app.get("/v1/beta/readiness", include_in_schema=False)
+    def beta_readiness():
+        """Local configuration checks only. Never contact Stripe or return configured values."""
+        try:
+            links = json.loads(env("RELAY_STRIPE_LINKS") or "{}")
+        except ValueError:
+            links = None
+        if not isinstance(links, dict):
+            links = {}
+        products = {v for k, v in links.items() if k.startswith("plink_") and isinstance(v, str)}
+        tiers = {"pro", "max", "pro_year", "max_year"}
+
+        def priced(tier):
+            price = env(f"RELAY_{tier.upper()}_PRICE_ID")
+            return price.startswith("price_") if price else tier in products
+
+        ready = (_test_key() and env("STRIPE_WEBHOOK_SECRET").startswith("whsec_")
+                 and env("USAGE_BACKEND") == "firestore" and all(priced(tier) for tier in tiers))
+        b = billing()
+        urls = [b[k] for k in ("checkout", "max_checkout", "pro_year", "max_year")]
+        urls.extend(p["url"] for p in b["credits"])
+        full = (ready and b["intro"] and all(urls) and len(set(urls)) == 6 and len(urls) == 6
+                and {str(p.get("points")) for p in b["credits"]} == {"3000", "13000"}
+                and products >= (tiers | {"credits:3000", "credits:13000"})
+                and all(env(f"RELAY_{kind}_PORTAL_CONFIG").startswith("bpc_")
+                        for kind in ("MANAGE", "PRO", "MAX")))
+        return {"beta": True, "stripe_test": _test_key(), "billing_ready": ready, "full_checkout_ready": full}
 
 
 REPORT_KINDS = {"feedback", "crash"}
@@ -1888,7 +2007,15 @@ def stripe_event(raw: bytes, header: str, secret: str, now: float | None = None)
     want = hmac.new(secret.encode(), f"{t}.".encode() + raw, hashlib.sha256).hexdigest()
     if not any(hmac.compare_digest(want, v) for v in sigs):
         raise HTTPException(400, "bad Stripe signature")
-    return json.loads(raw)
+    event = json.loads(raw)
+    if _beta_service():
+        if not isinstance(event, dict) or event.get("livemode") is not False:
+            raise HTTPException(400, "Beta requires a Stripe sandbox event")
+        data = event.get("data")
+        obj = data.get("object") if isinstance(data, dict) else None
+        if not isinstance(obj, dict) or obj.get("livemode", False) is not False:
+            raise HTTPException(400, "Beta requires a Stripe sandbox object")
+    return event
 
 
 def _ref_user(ref: str | None) -> str:
@@ -2044,12 +2171,12 @@ def intro_checkout(authorization: str | None = Header(None)):
     form = {"mode": "subscription", "line_items[0][price]": price, "line_items[0][quantity]": 1,
             "discounts[0][coupon]": coupon, "metadata[dm_offer]": "first_pro",
             "client_reference_id": ref, "customer_email": user,
-            "success_url": env("RELAY_CHECKOUT_SUCCESS") or "https://mydeskmemory.com/thanks.html",
-            "cancel_url": env("RELAY_PORTAL_RETURN") or "https://mydeskmemory.com/"}
+            "success_url": _billing_return("RELAY_CHECKOUT_SUCCESS", "https://mydeskmemory.com/thanks.html"),
+            "cancel_url": _billing_return("RELAY_PORTAL_RETURN", "https://mydeskmemory.com/")}
     session = stripe_api("checkout/sessions", form)
     if session.get("amount_total") != 899 or not session.get("url"):
         raise HTTPException(503, "intro checkout mismatch")
-    return {"url": session["url"]}
+    return {"url": _session_url(session, "checkout")}
 
 
 def _year_end(now):
@@ -2126,9 +2253,7 @@ def _forget_stripe(user: str) -> None:
 
 def stripe_api(path: str, form: dict, method: str = "POST", *, idempotency_key=None) -> dict:
     """POST to Stripe's API with our secret key (STRIPE_SECRET_KEY, sk_live_... / sk_test_...)."""
-    key = env("STRIPE_SECRET_KEY")
-    if not key:
-        raise HTTPException(503, "payments are not set up yet")
+    key = _stripe_key()
     req = urllib.request.Request(f"https://api.stripe.com/v1/{path}", method=method,
                                  data=urllib.parse.urlencode(form).encode(),
                                  headers={"Authorization": f"Bearer {key}"})
@@ -2326,9 +2451,7 @@ def _undo_double(user, session):
 
 def stripe_get(path: str, params: dict | None = None) -> dict:
     """GET from Stripe's API (query string), same key and errors as stripe_api."""
-    key = env("STRIPE_SECRET_KEY")
-    if not key:
-        raise HTTPException(503, "payments are not set up yet")
+    key = _stripe_key()
     q = urllib.parse.urlencode(params or {}, doseq=True)
     req = urllib.request.Request(f"https://api.stripe.com/v1/{path}" + (f"?{q}" if q else ""),
                                  headers={"Authorization": f"Bearer {key}"})
@@ -2520,6 +2643,8 @@ def _pending_payment(user, acct, to, invoice, pending, target):
         current["pending_upgrade"] = {**target, "invoice": inv, "to": to, "created": now,
                                       "expires": pending.get("expires_at") or now + 86400}
         link = invoice.get("hosted_invoice_url") or ""
+        if _beta_service() and not _sandbox_session(invoice, link, "invoice"):
+            link = ""
         if invoice.get("status") != "open" or not link.startswith("https://invoice.stripe.com/"):
             link = ""
         return {"pending": True, "url": link}
@@ -2672,8 +2797,8 @@ def _billing_switch(user: str, to: str, confirmation=None) -> dict:
     config = env(f"RELAY_{current.upper()}_PORTAL_CONFIG")
     if config:
         form["configuration"] = config
-    if env("RELAY_PORTAL_RETURN"):
-        form["return_url"] = env("RELAY_PORTAL_RETURN")
+    if return_url := _billing_return("RELAY_PORTAL_RETURN"):
+        form["return_url"] = return_url
     try:
         price = _switch_price(to)
         items = ((stripe_get(f"subscriptions/{urllib.parse.quote(sub)}").get("items") or {}).get("data") or []) if sub else []
@@ -2683,16 +2808,18 @@ def _billing_switch(user: str, to: str, confirmation=None) -> dict:
                     "flow_data[subscription_update_confirm][items][0][id]": items[0]["id"],
                     "flow_data[subscription_update_confirm][items][0][price]": price,
                     "flow_data[subscription_update_confirm][items][0][quantity]": 1}
-            url = stripe_api("billing_portal/sessions", {**form, **flow}).get("url", "")
+            url = _session_url(stripe_api("billing_portal/sessions", {**form, **flow}), "portal")
             if url:
                 return {"url": url, "direct": True, "confirm": True}
     except StripeGone:
         raise
     except HTTPException as e:              # e.g. the portal doesn't offer that price: the plain portal
+        if _beta_service() and e.status_code == 503:
+            raise
         print(f"[stripe] switch to {to} for {user}: {e.detail}")
     if env("RELAY_MANAGE_PORTAL_CONFIG"):
         form["configuration"] = env("RELAY_MANAGE_PORTAL_CONFIG")
-    return {"url": stripe_api("billing_portal/sessions", form).get("url", ""), "direct": True}
+    return {"url": _session_url(stripe_api("billing_portal/sessions", form), "portal"), "direct": True}
 
 
 @app.post("/v1/billing/portal")
@@ -2703,14 +2830,14 @@ def billing_portal(authorization: str | None = Header(None)):
     user = user_of(authorization)
     customer = (get_usage().get_account(user) or {}).get("stripe_customer")
     if not customer or not env("STRIPE_SECRET_KEY"):
-        return {"url": env("RELAY_PORTAL_URL"), "direct": False}
+        return {"url": _portal_login(), "direct": False}
     form = {"customer": customer}
     if env("RELAY_MANAGE_PORTAL_CONFIG"):
         form["configuration"] = env("RELAY_MANAGE_PORTAL_CONFIG")
-    if env("RELAY_PORTAL_RETURN"):
-        form["return_url"] = env("RELAY_PORTAL_RETURN")
+    if return_url := _billing_return("RELAY_PORTAL_RETURN"):
+        form["return_url"] = return_url
     try:
-        return {"url": stripe_api("billing_portal/sessions", form).get("url", ""), "direct": True}
+        return {"url": _session_url(stripe_api("billing_portal/sessions", form), "portal"), "direct": True}
     except StripeGone:
         # A missing portal configuration must not erase a paid account.
         try:

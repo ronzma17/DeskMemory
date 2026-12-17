@@ -29,6 +29,7 @@ def windows(monkeypatch):
     monkeypatch.setitem(sys.modules, "winrt.windows.applicationmodel.activation",
                         NS(ActivationKind=NS(STARTUP_TASK="startup")))
     monkeypatch.setattr(tray, "is_store", lambda: True)
+    monkeypatch.setattr(tray, "set_autostart", Mock())
     monkeypatch.setattr(tray, "sys", NS(platform="win32"))
     monkeypatch.setitem(sys.modules, "pystray", Mock())
     monkeypatch.setattr(display, "make_dpi_aware", Mock())

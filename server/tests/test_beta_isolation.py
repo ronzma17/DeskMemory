@@ -1,0 +1,181 @@
+"""Exercise the Cloud Run Beta boundary with local ASGI clients and no Stripe I/O."""
+import importlib.util
+import io
+import json
+from pathlib import Path
+
+import pytest
+
+from server.tests.test_relay import TestClient, _signed, auth
+
+
+BETA = "screenmemory-relay-beta"
+PROBE = "/v1/beta/readiness"
+PLANS = ("pro", "max", "pro_year", "max_year")
+
+
+def service(monkeypatch, tmp_path, name):
+    # Load an independent ASGI app so route registration sees the real boot
+    # environment, without reloading the module used by the other tests.
+    monkeypatch.setenv("K_SERVICE", name)
+    monkeypatch.setenv("RELAY_SECRET", "offline-only-for-isolation")
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_offline")
+    monkeypatch.setenv("USAGE_BACKEND", "firestore")
+    monkeypatch.setenv("RELAY_STRIPE_LINKS", "{}")
+    monkeypatch.setenv("RELAY_CREDIT_LINKS", "[]")
+    monkeypatch.delenv("RELAY_INTRO_COUPON", raising=False)
+    for tier in PLANS:
+        monkeypatch.setenv("RELAY_" + tier.upper() + "_PRICE_ID", "price_" + tier)
+    spec = importlib.util.spec_from_file_location("server._offline_beta", Path(__file__).parents[1] / "relay.py")
+    r = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(r)
+    r.usage = r.Usage(str(tmp_path / "usage.sqlite"))
+    monkeypatch.setattr(r.urllib.request, "urlopen", lambda *a, **kw: pytest.fail("unexpected HTTP"))
+    return r, TestClient(r.app)
+
+
+@pytest.fixture
+def beta(monkeypatch, tmp_path):
+    return service(monkeypatch, tmp_path, BETA)
+
+
+def test_probe_checks_switches_separately_from_optional_checkout(beta, monkeypatch):
+    _, client = beta
+    expected = {"beta": True, "stripe_test": True, "billing_ready": True, "full_checkout_ready": False}
+    assert client.get(PROBE).json() == expected
+    monkeypatch.delenv("RELAY_PRO_YEAR_PRICE_ID")
+    assert client.get(PROBE).json() == dict(expected, billing_ready=False)
+    products = (*PLANS, "credits:3000", "credits:13000")
+    monkeypatch.setenv("RELAY_STRIPE_LINKS", json.dumps({f"plink_{i}": p for i, p in enumerate(products)}))
+    assert client.get(PROBE).json() == expected
+    for i, field in enumerate(("CHECKOUT", "MAX", "PRO_YEAR", "MAX_YEAR")):
+        monkeypatch.setenv(f"RELAY_{field}_URL", f"https://buy.stripe.com/test_plan{i}")
+    monkeypatch.setenv("RELAY_CREDIT_LINKS", json.dumps([
+        {"points": n, "url": f"https://buy.stripe.com/test_pack{n}"} for n in (3000, 13000)]))
+    monkeypatch.setenv("RELAY_INTRO_COUPON", "discount")
+    for portal in ("MANAGE", "PRO", "MAX"):
+        monkeypatch.setenv(f"RELAY_{portal}_PORTAL_CONFIG", "bpc_" + portal)
+    assert client.get(PROBE).json() == dict(expected, full_checkout_ready=True)
+    monkeypatch.setenv("RELAY_CREDIT_LINKS", "bad JSON")
+    assert client.get(PROBE).json() == expected
+    monkeypatch.delenv("STRIPE_WEBHOOK_SECRET")
+    assert client.get(PROBE).json() == dict(expected, billing_ready=False)
+
+
+@pytest.mark.parametrize("key", ["sk_live_offline", "rk_live_offline", "pk_test_offline", "", "sk_test_"])
+def test_live_or_unknown_key_cannot_read_write_delete_or_advertise_links(beta, monkeypatch, key):
+    r, client = beta
+    monkeypatch.setenv("STRIPE_SECRET_KEY", key)
+    monkeypatch.setenv("RELAY_CHECKOUT_URL", "https://buy.stripe.com/test_demo")
+    monkeypatch.setenv("RELAY_INTRO_COUPON", "discount")
+    for call in (lambda: r.stripe_get("prices"), lambda: r.stripe_api("checkout/sessions", {}),
+                 lambda: r.stripe_api("subscriptions/sub_mock", {}, "DELETE")):
+        with pytest.raises(r.HTTPException) as err:
+            call()
+        assert err.value.status_code == 503
+    assert not r.billing()["checkout"] and not r.billing()["intro"]
+    assert client.get(PROBE).json() == {
+        "beta": True, "stripe_test": False, "billing_ready": False, "full_checkout_ready": False}
+
+
+def test_only_static_test_links_reach_app_including_portal_fallback(beta, monkeypatch):
+    r, client = beta
+    good = "https://buy.stripe.com/test_Sandbox"
+    monkeypatch.setenv("RELAY_CHECKOUT_URL", good)
+    monkeypatch.setenv("RELAY_PRO_YEAR_URL", good + "/unexpected")
+    monkeypatch.setenv("RELAY_MAX_URL", "https://buy.stripe.com/normal?test_demo")
+    monkeypatch.setenv("RELAY_MAX_YEAR_URL", "https://buy.stripe.com.example.invalid/test_fake")
+    monkeypatch.setenv("RELAY_PORTAL_URL", "https://billing.stripe.com/p/login/normal")
+    monkeypatch.setenv("RELAY_CREDIT_LINKS", json.dumps([{"url": good}, {"url": "https://buy.stripe.com/paid"}]))
+    b = client.get("/v1/config").json()["billing"]
+    assert b["checkout"] == good and b["credits"] == [{"url": good}]
+    assert not any(b[k] for k in ("max_checkout", "pro_year", "max_year", "portal"))
+    assert not client.post("/v1/billing/portal", headers=auth(r)).json()["url"]
+    good_portal = "https://billing.stripe.com/p/login/test_demo"
+    monkeypatch.setenv("RELAY_PORTAL_URL", good_portal)
+    assert client.post("/v1/billing/portal", headers=auth(r)).json()["url"] == good_portal
+
+
+@pytest.mark.parametrize("mode", [True, None, 0, "false", "absent", False])
+def test_signed_webhook_requires_explicit_sandbox_event(beta, mode):
+    r, client = beta
+    event = {"type": "checkout.session.completed", "data": {"object": {"payment_status": "unpaid"}}}
+    if mode != "absent":
+        event["livemode"] = mode
+    raw, headers = _signed(r, event)
+    response = client.post("/v1/stripe/webhook", content=raw, headers=headers)
+    assert response.status_code == (200 if mode is False else 400)
+    event["livemode"] = False
+    event["data"]["object"]["livemode"] = True
+    raw, headers = _signed(r, event)
+    assert client.post("/v1/stripe/webhook", content=raw, headers=headers).status_code == 400
+
+
+@pytest.mark.parametrize("path,mode,ok", [
+    ("/p/session?secret=test_mock", False, True),
+    ("/p/session/test_mock", False, True),
+    ("/p/session?secret=live_mock", False, False),
+    ("/p/session/test_mock", True, False),
+    ("/p/session/test_mock", None, False),
+    (".example.invalid/p/session/test_mock", False, False),
+])
+def test_generated_portal_requires_sandbox_session_and_correct_host(beta, monkeypatch, path, mode, ok):
+    r, client = beta
+    r.usage.set_account("a@example.com", {"stripe_customer": "cus_mock"})
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "rk_test_offline")
+    url = "https://billing.stripe.com" + path
+    session = json.dumps({"url": url, "livemode": mode}).encode()
+    monkeypatch.setattr(r.urllib.request, "urlopen", lambda *a, **kw: io.BytesIO(session))
+    response = client.post("/v1/billing/portal", headers=auth(r))
+    assert response.status_code == (200 if ok else 503)
+    assert response.json().get("url") == (url if ok else None)
+
+
+def test_pending_invoice_requires_test_mode_and_allows_opaque_paths(beta):
+    from server.tests.test_plan_transitions import invoice
+    r, _ = beta
+    acct = {"stripe_customer": "cus_test", "stripe_sub": "sub_test", "paid_plan": "pro"}
+    r.usage.set_account("a@example.com", acct)
+    doc = invoice("in_test", "max", 100, 200, paid=False)
+    url = "https://invoice.stripe.com/i/acct_123/opaque"
+    for live in (True, False):
+        doc.update(livemode=live, hosted_invoice_url=url)
+        result = r._pending_payment("a@example.com", acct, "max", doc, {},
+                                    {"price": "price_max", "cycle": "month"})
+        assert result == {"pending": True, "url": "" if live else url}
+
+
+def test_intro_requires_sandbox_session_and_does_not_forward_to_another_checkout(beta, monkeypatch):
+    r, client = beta
+    checkout = "https://checkout.stripe.com/c/pay/cs_test_mock#opaque"
+    monkeypatch.setenv("RELAY_INTRO_COUPON", "first")
+    monkeypatch.setenv("RELAY_CHECKOUT_SUCCESS", "https://buy.stripe.com/paid")
+    monkeypatch.setenv("RELAY_PORTAL_RETURN", "https://billing.stripe.com/p/login/live_mock")
+    replies = {"coupons/first": {"duration": "once", "amount_off": 800, "currency": "usd", "valid": True},
+               "prices/price_pro": {"unit_amount": 1699, "currency": "usd",
+                                    "recurring": {"interval": "month", "interval_count": 1}}}
+    monkeypatch.setattr(r, "stripe_get", replies.__getitem__)
+    reply = {"url": checkout, "livemode": False, "amount_total": 899}
+
+    def create(path, form):
+        assert path == "checkout/sessions"
+        assert all("stripe.com" not in form[key] for key in ("success_url", "cancel_url"))
+        return reply
+
+    monkeypatch.setattr(r, "stripe_api", create)
+    assert client.post("/v1/billing/intro", headers=auth(r)).json() == {"url": checkout}
+    reply["url"] = checkout.replace("cs_test_", "cs_live_")
+    assert client.post("/v1/billing/intro", headers=auth(r)).status_code == 503
+
+
+def test_production_has_no_probe_or_new_sandbox_restrictions(monkeypatch, tmp_path):
+    r, client = service(monkeypatch, tmp_path, "screenmemory-relay")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_live_mock")
+    monkeypatch.setenv("RELAY_CHECKOUT_URL", "https://buy.stripe.com/normal")
+    monkeypatch.setattr(r.urllib.request, "urlopen", lambda *a, **kw: io.BytesIO(b'{"livemode":true}'))
+    assert client.get(PROBE).status_code == 404
+    assert r.billing()["checkout"] == "https://buy.stripe.com/normal"
+    assert r.stripe_api("checkout/sessions", {}) == r.stripe_get("prices") == {"livemode": True}
+    raw, headers = _signed(r, {"type": "mock", "livemode": True, "data": {"object": {}}})
+    assert client.post("/v1/stripe/webhook", content=raw, headers=headers).status_code == 200

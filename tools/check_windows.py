@@ -1,0 +1,117 @@
+"""Run the pre-package Windows checks in a disposable environment, without installing the app."""
+import argparse
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+from xml.etree import ElementTree as ET
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CASES = (
+    "tests/test_windows_launch_intent.py",
+    "tests/test_windows_storage_smoke.py",
+    "tests/test_capture_consent.py::test_login_tray_starts_recorder_only_after_consent",
+    "tests/test_appwindow.py::test_login_start_is_quiet",
+    "tests/test_appwindow.py::test_launcher_starts_the_tray_without_arguments",
+    "tests/test_appwindow.py::test_first_launch_respects_existing_startup_choice",
+    "tests/test_appwindow_webview2.py",
+    "tests/test_snip.py::test_crosshair_while_picking_and_reselecting",
+    "tests/test_settings_busy.py",
+    "tests/test_clipboard.py::test_position_before_show_and_never_move_visible_window",
+    "tests/test_clipboard.py::test_clip_placement_left_fullscreen_and_negative_monitor",
+    "tests/test_clipboard.py::test_windows_warm_clipboard_has_no_open_or_history_side_effect",
+    "tests/test_clipboard.py::test_clipboard_icon_variants_and_brain_grid",
+    "tests/test_clipboard.py::test_clipboard_resize_windows_150_percent",
+    "tests/test_clipboard.py::test_windows_late_clipboard_ready_does_not_show_or_steal_focus",
+    "tests/test_clipboard.py::test_windows_unresponsive_clipboard_does_not_stay_wedged",
+    "tests/test_clipboard.py::test_prewarm_style_is_restored_before_reveal",
+    "tests/test_msix_icons.py",
+    "tests/test_msix_release_guards.py",
+    "tests/test_msix_artifact.py",
+    "tests/test_windows_preflight.py",
+)
+
+
+def test_environment(scratch):
+    env = os.environ.copy()
+    for k in list(env):
+        if k.upper().startswith(("DESKMEMORY_", "SCREENMEMORY_", "PYTEST_", "PYTHON")):
+            del env[k]
+    profile = scratch / "profile"
+    profile.mkdir()
+    env.update(DESKMEMORY_HOME=str(profile), PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
+               PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1", PYTHONNOUSERSITE="1")
+    return env
+
+
+def passed_count(report):
+    cases = ET.parse(report).findall(".//testcase")
+    if not cases or any(c.find(tag) is not None for c in cases
+                        for tag in ("skipped", "failure", "error")):
+        raise RuntimeError("Incomplete Windows checks. Review all skips and failures above.")
+    return len(cases)
+
+
+def tools_status():
+    kit = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Windows Kits/10"
+    for name in ("makeappx.exe", "makepri.exe", "appcertui.exe"):
+        pattern = "App Certification Kit/" if name == "appcertui.exe" else "bin/*/x64/"
+        found = any(p.is_file() for p in kit.glob(pattern + name))
+        print(name, "found" if found else "MISSING - install before packaging or WACK")
+    print("No packaging, registration, desktop interaction or WACK performed.", flush=True)
+
+
+def run(scratch, current=False, beta=False):
+    env = test_environment(scratch)
+    python = Path(sys.executable)
+
+    def execute(*args):
+        subprocess.run([str(python), "-X", "utf8", *args], cwd=ROOT, env=env, check=True)
+
+    if not current:
+        print("Installing test dependencies in a temporary virtual environment...", flush=True)
+        execute("-m", "venv", str(scratch / "venv"))
+        python = scratch / "venv/Scripts/python.exe"
+        execute("-m", "pip", "install", "--no-input", "--disable-pip-version-check",
+                "--quiet", "-r", "requirements.txt")
+    report = scratch / "tests.xml"
+    execute("-m", "pytest", "-q", "--tb=short", "-rs", "-p", "no:cacheprovider",
+            "--junitxml", str(report), *CASES)
+    print(f"Windows preflight passed ({passed_count(report)} tests).", flush=True)
+    tools_status()
+    if beta:
+        execute("tools/beta_desktop.py")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--current", action="store_true",
+                        help="Use the active interpreter, with requirements already installed.")
+    parser.add_argument("--beta", action="store_true",
+                        help="After checks, open the isolated Beta billing UI in the browser.")
+    args = parser.parse_args()
+    if (sys.platform != "win32" or sys.maxsize <= 2**32
+            or platform.machine().lower() not in {"amd64", "x86_64"}
+            or sys.version_info[:2] != (3, 12)):
+        sys.exit(r"Use Python 3.12 x64 on Windows: py -3.12 -X utf8 tools\check_windows.py")
+    if shutil.which("git") and (ROOT / ".git").exists():
+        subprocess.run(["git", "log", "-1", "--oneline"], cwd=ROOT, check=True)
+        if subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], cwd=ROOT).returncode:
+            sys.exit("Tracked files differ from HEAD. Check git status before certifying this build.")
+    try:
+        with tempfile.TemporaryDirectory(prefix="DM-check-") as folder:
+            run(Path(folder), args.current, args.beta)
+    except KeyboardInterrupt:
+        sys.exit("Stopped by user.")
+    except subprocess.CalledProcessError as exc:
+        sys.exit(f"Windows check stopped (exit {exc.returncode}). See output above.")
+    except (OSError, RuntimeError, ET.ParseError) as exc:
+        sys.exit(f"Windows check stopped: {exc}")
+
+
+if __name__ == "__main__":
+    main()

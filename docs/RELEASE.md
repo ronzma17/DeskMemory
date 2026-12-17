@@ -1,5 +1,36 @@
 # Desktop release checklist
 
+## Windows preflight on a candidate branch
+
+Run `py -3.12 -X utf8 tools\check_windows.py` from a clean Windows x64 checkout.
+The command installs the desktop requirements into a temporary environment.
+Use `python -X utf8 tools\check_windows.py --current` in a prepared Python 3.12 x64 venv
+to skip the install. The checks use disposable data. A skipped check blocks a pass.
+SDK and App Certification Kit availability are reported separately.
+
+To test billing, use a matching Beta revision and run the preflight again with `--beta`.
+It checks sandbox configuration before opening the browser. This does not verify payment
+or receipt of webhooks. A warning about optional checkout settings means that discounts,
+one-time purchases or portal changes may be unavailable.
+Use a dedicated test account in the browser tab marked **DeskMemory BETA / TEST ONLY**.
+Close the tab and press Ctrl+C when done. This discards the local profile.
+The test account and its orders stay in the sandbox.
+
+For Windows desktop acceptance, use an isolated Windows account. Build with
+`./packaging/build.ps1` and `./packaging/msix/make_msix.ps1`. Save the printed SHA256.
+Recheck it with `python packaging/verify_msix.py` before upload. The verifier needs
+the build folder under dist and the generated MSIX assets from the same build.
+Use `./packaging/msix/make_msix.ps1 -TryLocal` for a separate developer registration.
+This tests the unpacked app. Also test the Store-signed installation before a public release.
+
+- Start from the Start menu and after signing back into Windows. Check first-run permission,
+  quiet sign-in, recording and pause behavior.
+- Change shortcuts repeatedly, exit the tray app and reopen it. Verify persistence.
+- Open the clipboard repeatedly beside the main window and on a second monitor at 150% scale.
+  Look for a visible jump, focus theft or a mismatched icon. Check the capture crosshair.
+- Run Windows App Certification Kit (WACK) on the intended registered app and keep its report.
+  Preflight and archive checks cannot substitute for these manual checks.
+
 ## Windows website and Microsoft Store
 
 1. On Windows use the personal GitHub account and a clean main checkout. Run the tests and check that pyproject.toml, deskmemory/__init__.py and the top changelog entry agree. Fetch tags and confirm the release tag is new.

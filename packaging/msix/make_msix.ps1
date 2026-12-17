@@ -110,9 +110,17 @@ try {
     $out = "dist\DeskMemory-$full.msix"
     & $tool.FullName pack /d $stage /p $out /o
     if ($LASTEXITCODE -ne 0) { throw "makeappx failed" }
+    if ($id.Name -ne "DeskMemory.LocalTest") {
+        python packaging\verify_msix.py $out
+        if ($LASTEXITCODE -ne 0) { throw "MSIX verification failed. Do not upload this package." }
+    }
     $mb = [math]::Round((Get-Item $out).Length / 1MB, 1)
     Write-Host ""
-    Write-Host "Made $out  ($mb MB): upload it in Partner Center > Packages" -ForegroundColor Green
+    if ($id.Name -eq "DeskMemory.LocalTest") {
+        Write-Host "Made $out  ($mb MB) for local testing only." -ForegroundColor Yellow
+    } else {
+        Write-Host "Verified $out  ($mb MB). Run Windows installation tests and WACK before submission." -ForegroundColor Green
+    }
 } finally {
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
     if (Test-Path -LiteralPath "$stage.xml") { Remove-Item -LiteralPath "$stage.xml" -Force }
