@@ -107,6 +107,7 @@ def test_ai_opt_in_toggle_is_persistent_and_ask_stops_before_reading_data(api, m
         assert api.set_settings({"ai_enabled": invalid})["ai_enabled"] is False
     reply = Mock(return_value={"role": "model", "parts": [{"text": "Synthetic answer"}]})
     monkeypatch.setattr(ask.RelayProvider, "step", reply)
+    monkeypatch.setattr(ask.RelayProvider, "me", lambda self: {"plan": "pro", "models": ["test"]})
     assert api.set_settings({"ai_enabled": True})["ai_enabled"] is True
     assert privacy.load_settings(api.data_dir).ai_enabled is True
     assert api.ask("permitted", model="test")["answer"] == "Synthetic answer"

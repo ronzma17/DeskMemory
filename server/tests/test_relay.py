@@ -1148,6 +1148,48 @@ def test_welcome_gift_waits_for_manual_claim_after_ten_minutes(relay, monkeypatc
     assert me["welcome"]["gift_until"] == me["diary_until"] == got["until"]
 
 
+def test_pending_gift_blocks_legacy_free_ai_until_claim(relay, monkeypatch):
+    r, c, sent = relay
+    plans = r.plans()  # The fixture's free plan has both points and a model.
+    plans["welcome"] = r.DEFAULT_PLANS["welcome"]
+    monkeypatch.setenv("RELAY_PLANS", json.dumps(plans))
+    monkeypatch.setenv("RELAY_WELCOME_DAYS", "30")
+    headers = auth(r)
+    me = c.get("/v1/me", headers=headers).json()
+    assert me["welcome"]["pending"] and me["plan"] == "free"
+    assert not me["ai"] and me["models"] == [] and me["points_limit"] == me["diary_limit"] == 0
+    bodies = ({"contents": []}, {"contents": [], "model": r.FLASH_LITE},
+              {"contents": [], "purpose": "diary"})
+    for body in bodies:
+        assert c.post("/v1/step", headers=headers, json=body).status_code == 402
+    assert not sent
+    assert c.post("/v1/welcome/claim", headers=headers, json=gift_claim("a")).json()["claimed"]
+    me = c.get("/v1/me", headers=headers).json()
+    assert me["ai"] and me["plan"] == "welcome" and me["points_limit"] == 1000
+    for body in bodies:
+        assert c.post("/v1/step", headers=headers, json=body).status_code == 200
+    assert len(sent) == len(bodies)
+
+
+def test_pending_gift_preserves_purchased_questions_only(relay, monkeypatch):
+    r, c, sent = relay
+    plans = r.plans()
+    plans["welcome"] = r.DEFAULT_PLANS["welcome"]
+    monkeypatch.setenv("RELAY_PLANS", json.dumps(plans))
+    monkeypatch.setenv("RELAY_WELCOME_DAYS", "30")
+    user = "pack@example.invalid"
+    headers = auth(r, user)
+    assert r.account(user)["welcome_pending"]
+    r.add_credits(user, 3000)
+    me = c.get("/v1/me", headers=headers).json()
+    assert me["welcome"]["pending"] and me["why"] == "credits" and me["ai"]
+    assert len(me["models"]) == 1 and me["points_limit"] == me["diary_limit"] == 0
+    assert c.post("/v1/step", headers=headers, json={"contents": [], "purpose": "diary"}).status_code == 402
+    response = c.post("/v1/step", headers=headers, json={"contents": []}).json()
+    assert len(sent) == 1 and r.credits_left(user) == 3000 - response["points"] < 3000
+    assert r.account(user)["welcome_pending"] and r.get_usage().used(user, "gift") == 0
+
+
 def test_welcome_gift_rechecks_plan_on_click(relay, monkeypatch):
     r, c, _ = relay
     monkeypatch.delenv("RELAY_PLANS")

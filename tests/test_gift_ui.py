@@ -12,7 +12,8 @@ def gift_js():
         pytest.skip("node unavailable")
     html = (Path(__file__).parents[1] / "deskmemory/web/index.html").read_text(encoding="utf8")
     start = html.index("const giftArt =")
-    return html[start:html.index("// ---- a first-day guide", start)] + r"""
+    plans = html[html.index("const freePlan ="):html.index("// 12-09: signed out")]
+    return plans + html[start:html.index("// ---- a first-day guide", start)] + r"""
 const assert = require("node:assert/strict");
 const fresh = user => ({signed_in:true, user, plan:"free", welcome:{pending:true, days:30}});
 let me = fresh("demo"), seconds = 599, resolveRequest, finishAnimation;
@@ -25,6 +26,7 @@ elements.giftPill.querySelector = () => ({});
 const pad = n => String(n).padStart(2,"0"), t = key => key, esc = String, page = "week";
 const renderAccount = () => {syncGiftClock(); paintGift();};
 const openSignIn = () => { signs++; }, toast = () => {}, loadMe = async () => {};
+function needSignIn() { return !me.signed_in && !me.own_key; }
 function api(path, body) {
   if (path === "/api/welcome") { progressReads++; return Promise.resolve({seconds}); }
   assert.equal(path, "/api/welcome/claim");
@@ -69,11 +71,48 @@ assert.equal(animations, 1);
 // A background account refresh sees the server grant before the popup closes.
 me = {...me, plan:"welcome", welcome:{pending:false, days:30}, diary_until:Date.now()/1000 + 30*86400};
 renderAccount();
+assert.equal(blockAI(), true);
 assert.doesNotMatch(giftPill(), /giftReceipt/);
 finishAnimation();
 await pending;
 assert.match(giftPill(), /giftReceipt/);
 assert.equal(calls.length, 1);
+""")
+
+
+def test_ai_controls_wait_for_a_manual_claim_even_with_a_legacy_free_model(gift_js):
+    run_gift(gift_js, """
+let opened = 0;
+showGiftGate = () => { opened++; };
+me.ai = true;
+renderAccount();
+await giftTick();
+assert.equal(blockAI(), true);
+assert.equal(blockAI({history:true}), true);
+seconds = 600;
+await giftTick();
+assert.ok(giftReady());
+assert.equal(blockAI(), true);
+assert.equal(blockAI({history:true}), true);
+assert.equal(opened, 4);
+assert.deepEqual(calls, []);
+me = {signed_in:false,gift_fresh:true};
+assert.equal(blockAI(), true);
+assert.equal(opened, 5);
+assert.equal(signs, 0);
+""")
+
+
+def test_gift_gate_respects_existing_access(gift_js):
+    run_gift(gift_js, """
+for (const x of [{plan:"welcome"},{plan:"pro",why:"comped"},{plan:"max"},
+                 {plan:"free",why:"credits",credits:10,welcome:{pending:true}},
+                 {signed_in:false,own_key:true,gift_fresh:true}]) {
+  me = {signed_in:true,ai:true,...x};
+  assert.equal(blockAI(), false);
+  assert.equal(blockAI({history:true}), false);
+}
+assert.deepEqual(calls, []);
 """)
 
 

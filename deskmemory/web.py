@@ -239,6 +239,11 @@ def zipfile_error():
     return zipfile.BadZipFile
 
 
+def _pending_gift(account: dict) -> bool:
+    return bool(account.get("signed_in") and account.get("plan") == "free"
+                and (account.get("welcome") or {}).get("pending"))
+
+
 def _preview_me(state: str, base: dict) -> dict:
     now = time.time()
     month = datetime.now().replace(day=1)
@@ -634,6 +639,8 @@ class Api:
             from . import ask
             return ask.load_ai_key(self.data_dir, ask.AI_KEY_FILE) is not None
         m = self.me()
+        if _pending_gift(m) or (m.get("preview") and _pending_gift(self._me_real())):
+            return False
         if m.get("error"):
             return True
         if m.get("plan") == "welcome" and m.get("diary_until") and m["diary_until"] <= time.time():
@@ -2876,6 +2883,13 @@ class Api:
         from .__main__ import make_asker
         from .ask import ProviderError
         from .config import Config
+        # Check the real plan before reading private context or writing a turn.
+        # A preview never grants access, and a paid pack works independently.
+        cfg = self._settings()
+        if cfg.ai_enabled and cfg.ai_provider == "relay":
+            account = self._me_real()
+            if self._preview() == "gift" or (_pending_gift(account) and account.get("why") != "credits"):
+                return {"error": "gift_pending"}
         asker, why = make_asker(Config(data_dir=self.data_dir), self.store, relay_model="" if model == "auto" else model)
         if not asker:
             return {"error": self._no_ai(why)}
@@ -3660,12 +3674,14 @@ class Api:
         from .config import Config
         cfg = self._settings()
         # make_asker enforces the saved AI setting. Never query entitlements when off.
-        choice = cfg.diary_model if cfg.ai_enabled else ""
-        if choice:
+        choice = ""
+        if cfg.ai_enabled and cfg.ai_provider == "relay":
             account = self._me_real()
-            if account.get("plan") not in ("pro", "max") or not any(
-                    m["id"] == choice and not m.get("locked") for m in account.get("models", [])):
-                choice = ""
+            if self._preview() == "gift" or _pending_gift(account):
+                return None, "gift_pending"
+            if cfg.diary_model and account.get("plan") in ("pro", "max") and any(
+                    m["id"] == cfg.diary_model and not m.get("locked") for m in account.get("models", [])):
+                choice = cfg.diary_model
         asker, why = make_asker(Config(data_dir=self.data_dir), self.store, relay_model=choice)
         if not asker:
             return None, self._no_ai(why)

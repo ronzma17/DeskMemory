@@ -451,6 +451,10 @@ def plan_of(user: str, acct: dict | None, now: float | None = None) -> dict:
     p = dict(plans().get(name) or plans()["free"])
     if name == "welcome":
         p.update(diary_until=diary_end, diary_expired=(diary_end or 0) <= now)
+    elif name == "free" and acct and acct.get("welcome_pending"):
+        # Older RELAY_PLANS may include a free AI allowance. Until the user
+        # claims, only independently purchased Credits can unlock questions.
+        p.update(models=[], points=0, diary_until=None, diary_expired=True)
     # Remaining tutorial Credits never revive expired welcome Credits or diary access.
     if name == "free" and why == "free" and not p["models"] and acct and not acct.get("welcome_pending"):
         w = plans().get("welcome")
