@@ -1364,19 +1364,45 @@ REPORT_MAX = 20_000          # bytes
 REPORTS_DAILY = 20           # per user (or per anonymous sender) per day
 
 
-def _report_notice(to: str, kind: str, rating: int | None, link: str | None, received: str):
-    # No sender identity, links from users, free text or diagnostics go through email.
+def _reply_address(value) -> str:
+    """Accept one plain mailbox only, never a display name, list or header."""
+    if not isinstance(value, str):
+        return ""
+    value = value.strip(" ")
+    if not value.isascii() or len(value) > 254 or value.count("@") != 1:
+        return ""
+    local, domain = value.split("@")
+    if not re.fullmatch(r"[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}", local):
+        return ""
+    if local.startswith(".") or local.endswith(".") or ".." in local:
+        return ""
+    labels = domain.split(".")
+    if len(labels) < 2 or len(labels[-1]) < 2 or any(
+            not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", part)
+            for part in labels):
+        return ""
+    return local + "@" + domain.lower()
+
+
+def _report_notice(to: str, kind: str, rating: int | None, link: str | None, received: str,
+                   contact: str, account: str):
+    # Customer addresses never control the sender or notification recipient.
     category = "错误报告" if kind == "crash" else "用户反馈"
     if rating is not None:
         category = f"{rating} 星评价"
     subject = f"[DeskMemory] 新增{category}"
     text = f"DeskMemory 收到一条{category}。\n收到时间 {received} UTC\n"
+    if kind == "feedback":
+        subject += f" · {contact}"
+        text += f"回复邮箱  {contact}\n账号邮箱  {account or '未登录'}\n"
+        if not account or account.lower() != contact.lower():
+            text += "回复邮箱由用户填写，未经验证。\n"
     if link:
         text += f"\n登录管理员账号查看原文\n{link}\n"
     else:
         text += "\n请在服务器的 reports 表中查看原文。\n"
     try:
-        get_auth().send.email(to, subject, text, private=True)
+        get_auth().send.email(to, subject, text, private=True, reply_to=contact or None)
     except Exception as exc:
         # The report is already durable. Never induce resubmission on mail failure.
         print(f"[reports] notification failed ({type(exc).__name__})", flush=True)
@@ -1394,20 +1420,27 @@ async def report(request: Request, background: BackgroundTasks, authorization: s
         body = json.loads(raw)
     except ValueError:
         raise HTTPException(400, "not JSON") from None
-    kind = body.get("kind")
-    if kind not in REPORT_KINDS:
+    kind = body.get("kind") if isinstance(body, dict) else None
+    if not isinstance(kind, str) or kind not in REPORT_KINDS:
         raise HTTPException(400, "kind must be feedback or crash")
     try:
         user = user_of(authorization)
     except HTTPException:
         user = "anonymous:" + (request.client.host if request.client else "?")
+    contact = account = ""
+    if kind == "feedback":
+        account = _reply_address(user)
+        raw_contact = body.get("contact", "")
+        contact = account if raw_contact == "" else _reply_address(raw_contact)
+        if not contact:
+            raise HTTPException(400, "invalid_reply_email")
     get_usage().take(user, REPORTS_DAILY, 1, "reports-" + period_key("day"))
     keep = {"version": str(body.get("version", ""))[:20], "os": str(body.get("os", ""))[:60]}
     if kind == "feedback":
         rating = body.get("rating")
         keep.update(rating=rating if type(rating) is int and 1 <= rating <= 5 else None,
                     text=str(body.get("text", ""))[:4000], topic=str(body.get("topic", ""))[:40],
-                    contact=str(body.get("contact", ""))[:120])
+                    contact=contact)
     else:
         keep.update(where=str(body.get("where", ""))[:40], type=str(body.get("type", ""))[:80],
                     message=str(body.get("message", ""))[:400], python=str(body.get("python", ""))[:20],
@@ -1419,7 +1452,7 @@ async def report(request: Request, background: BackgroundTasks, authorization: s
         if not env("RELAY_MAIL_KEY").strip() or not re.fullmatch(r"[^\s@,;<>]+@[^\s@,;<>]+", to):
             print("[reports] check RELAY_REPORT_TO and RELAY_MAIL_KEY", flush=True)
         else:
-            background.add_task(_report_notice, to, kind, keep.get("rating"), link, received)
+            background.add_task(_report_notice, to, kind, keep.get("rating"), link, received, contact, account)
     return {"ok": True}
 
 

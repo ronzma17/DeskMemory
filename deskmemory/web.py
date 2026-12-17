@@ -459,6 +459,7 @@ class Api:
             if stars not in (1, 2, 3, 4, 5):
                 raise ValueError("rating 1-5")
             r = self._relay_post("/v1/report", {"kind": "feedback", "rating": stars, "topic": "rating",
+                                                "contact": body.get("contact", ""),
                                                 "text": str(body.get("text", ""))[:2000]})
             if r.get("error"):
                 return r
@@ -832,7 +833,7 @@ class Api:
         return self._relay_post("/v1/report", {
             "kind": "feedback", "rating": rating if rating in (1, 2, 3, 4, 5) else None,
             "text": text[:4000], "topic": str(body.get("topic", ""))[:40],
-            "contact": str(body.get("contact", ""))[:120], "version": __version__,
+            "contact": body.get("contact", ""), "version": __version__,
             "os": f"{platform.system()} {platform.release()}"})
 
     def report_error(self, body: dict) -> dict:

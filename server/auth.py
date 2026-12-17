@@ -152,7 +152,8 @@ class Senders:
         self.env = env
         self.sent: list[tuple[str, str, str]] = []   # (kind, to, text): what dev mode "sent"
 
-    def email(self, to: str, subject: str, text: str, html: str | None = None, *, private: bool = False) -> None:
+    def email(self, to: str, subject: str, text: str, html: str | None = None, *, private: bool = False,
+              reply_to: str | None = None) -> None:
         key = self.env("RELAY_MAIL_KEY")
         if not key:
             self.sent.append(("email", to, text))
@@ -165,6 +166,7 @@ class Senders:
             sender = f"{name.strip()} <{addr.strip()}>"
         body = json.dumps({"from": sender,
                            "to": [to], "subject": subject, "text": text,
+                           **({"reply_to": reply_to} if reply_to else {}),
                            **({"html": html} if html else {})}).encode()
         req = urllib.request.Request("https://api.resend.com/emails", data=body, method="POST",
                                      headers={"Authorization": f"Bearer {key}",

@@ -249,7 +249,8 @@ def test_rating_is_asked_rarely_and_never_again_once_answered(tmp_path, monkeypa
     assert api.rating_status(now + 46 * 86400)["due"] is True          # ...but after 45 days
     sent = []
     monkeypatch.setattr(api, "_relay_post", lambda path, body: sent.append(body) or {"ok": True})
-    api.rating_answer({"action": "rated", "rating": 5, "text": "great"})
+    api.rating_answer({"action": "rated", "rating": 5, "text": "great", "contact": "user@example.org"})
+    assert sent[0]["contact"] == "user@example.org"
     assert sent[0]["rating"] == 5 and sent[0]["topic"] == "rating"
     assert api.rating_status(now + 400 * 86400)["due"] is False        # rated: never again
 

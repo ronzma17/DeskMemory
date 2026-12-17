@@ -1865,13 +1865,20 @@ def test_report_notice_after_storage(relay, monkeypatch, kind, rating, title):
 
     monkeypatch.setattr(r.urllib.request, "urlopen", deliver)
     result = c.post("/v1/report", headers=auth(r), json={
-        "kind": kind, "rating": rating, "contact": "private@example.invalid",
+        "kind": kind, "rating": rating, "contact": "reply+test@example.invalid",
         "message": "private", "text": "private", "frames": ["private"],
         "to": "private@example.invalid", "os": "private"})
     assert result.json() == {"ok": True}
     assert len(calls) == 1 and calls[0]["to"] == ["admin@example.invalid"]
     assert title in calls[0]["subject"] and "UTC" in calls[0]["text"]
-    assert "private" not in str(calls) and "a@example.com" not in str(calls)
+    assert "private" not in str(calls)
+    if kind == "feedback":
+        assert calls[0]["reply_to"] == "reply+test@example.invalid"
+        assert "reply+test@example.invalid" in calls[0]["subject"]
+        assert "a@example.com" in calls[0]["text"] and "reply+test@example.invalid" in calls[0]["text"]
+        assert "reply+test@example.invalid" not in calls[0]["from"]
+    else:
+        assert "reply_to" not in calls[0] and "a@example.com" not in str(calls)
 
 
 def test_report_delivery_failure_still_saves(relay, monkeypatch, capsys):
@@ -1896,7 +1903,7 @@ def test_reports_disabled_or_invalid(relay, monkeypatch):
     monkeypatch.setenv("RELAY_MAIL_KEY", "fake")
     for to in ("", "one@example.org,two@example.org"):
         monkeypatch.setenv("RELAY_REPORT_TO", to)
-        assert c.post("/v1/report", json={"kind": "feedback"}).status_code == 200
+        assert c.post("/v1/report", json={"kind": "feedback", "contact": "guest@example.org"}).status_code == 200
     monkeypatch.setenv("RELAY_REPORT_TO", "admin@example.org")
     assert c.post("/v1/report", json={"kind": "spam"}).status_code == 400
     monkeypatch.delenv("RELAY_MAIL_KEY")
@@ -1915,3 +1922,25 @@ def test_firestore_report_identifies_record(relay):
     link = r.FirestoreUsage(db).add_report("feedback", "anonymous", {"text": "private"})
     assert docs[0]["text"] == "private"
     assert "project=example-project" in link and "reports → abc123" in link and "private" not in link
+
+
+def test_guest_and_account_reply_addresses(relay, monkeypatch):
+    r, c, _ = relay
+    monkeypatch.setenv("RELAY_REPORT_TO", "admin@example.org")
+    monkeypatch.setenv("RELAY_MAIL_KEY", "fake")
+    notices = []
+    monkeypatch.setattr(r.get_auth().send, "email",
+                        lambda to, subject, text, **kw: notices.append((to, text, kw["reply_to"])))
+    body = {"kind": "feedback", "topic": "rating", "rating": 4, "user": "spoof@example.org"}
+    for address in ("", "missing", "a@b", "a@b.com,c@d.com", "a@b.com\r\nBcc:x@y.com",
+                    "A <a@b.com>", ".a@example.org", None, ["a@example.org"]):
+        res = c.post("/v1/report", json=dict(body, contact=address))
+        assert res.status_code == 400 and res.json()["detail"] == "invalid_reply_email"
+    assert not notices and not r.get_usage().reports("feedback")
+    assert c.post("/v1/report", json=dict(body, contact=" guest@example.org ")).status_code == 200
+    assert notices[0][2] == "guest@example.org" and "未登录" in notices[0][1]
+    assert "spoof" not in notices[0][1] and "anonymous:" not in notices[0][1]
+    assert c.post("/v1/report", headers=auth(r), json=body).status_code == 200
+    assert notices[1][2] == "a@example.com" and "a@example.com" in notices[1][1]
+    assert c.post("/v1/report", headers=auth(r), json=dict(body, contact="bad")).status_code == 400
+    assert len(notices) == 2
