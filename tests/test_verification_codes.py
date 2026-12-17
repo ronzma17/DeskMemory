@@ -38,6 +38,7 @@ def test_login_code_button(mode):
     script += r"""
 const assert = require("node:assert/strict");
 const pad = n => String(n).padStart(2, '0');
+const esc = String, dmIcon = () => "";
 let now = 100, id = 0, response, error, calls = 0;
 Date.now = () => now;
 const timers = new Map();
@@ -49,7 +50,8 @@ function advance(ms) {
   run.forEach(f => f());
 }
 const fields = {};
-const $ = name => fields[name] ??= {isConnected:true,style:{},dataset:{},value:"",focus(){}};
+const $ = name => fields[name] ??= {isConnected:true,style:{},dataset:{},value:"",focus(){},
+  classList:{toggle(key,on){this[key]=on;}}};
 const send = $("lgSend"), email = $("lgEmail"), step = $("lgStep2"), code = $("lgCode");
 const authCall = (action, body) => {
   assert.equal(action, "email-code");
@@ -58,6 +60,18 @@ const authCall = (action, body) => {
   return new Promise(resolve => response = resolve);
 };
 async function run() {
+  const intro = /<strong>.*<\/strong>/;
+  for (LANG of ["en","zh-Hans","zh-Hant"]) {
+    const hint = codeInboxHint("lgInbox");
+    assert.match(hint, intro);
+    for (const folder of ["Junk", "Spam", "Other"]) assert.ok(hint.includes(folder));
+    assert.ok(hint.includes("DeskMemory"));
+    const repeat = codeInboxHint("lgInbox", true);
+    assert.match(repeat,/code-inbox repeat/);
+    for (const folder of ["Junk","Spam","Other","DeskMemory"]) assert.ok(repeat.includes(folder));
+    assert.match(repeat,/<b>.*<\/b>/);
+  }
+  LANG = "en";
   email.value = " USER@Example.invalid ";
   wireLoginCode(mode, () => false, m => error = m, () => {});
   const pending = send.onclick();
@@ -67,11 +81,12 @@ async function run() {
   response({sent:true}); await pending;
   assert.equal(send.disabled, true);
   assert.match(send.textContent,/1:00/);
-  assert.equal(step.style.display, "flex");
+  assert.equal(step.hidden, false);
+  assert.equal($("lgInbox").classList.repeat, false);
   code.value = "123";
   email.value = "other@example.invalid"; email.oninput();
   assert.equal(code.value,"");
-  assert.equal(step.style.display, "none");
+  assert.equal(step.hidden, true);
   assert.equal(send.disabled, false);
   email.value = "user@example.invalid"; email.oninput();
   advance(59999);
@@ -81,9 +96,18 @@ async function run() {
   advance(1);
   assert.equal(send.disabled,false);
   code.value = "123";
+  const second = send.onclick();
+  assert.equal($("lgInbox").classList.repeat, true);
+  response({sent:true}); await second;
+  assert.match($("lgInbox").innerHTML, /Not junk/);
+  assert.equal(code.value,"");
+  advance(60000);
+  code.value = "123";
   const retry = send.onclick();
   response({status:429,need:"cooldown",error:"Wait",retry_after:23}); await retry;
   assert.match(send.textContent,/0:23/);
+  assert.equal($("lgInbox").classList.repeat, true);
+  assert.equal(repeatCodeRequest("mail:other@example.invalid"), false);
   assert.match($("lgSent").textContent,/No new email/);
   assert.equal(code.value,"123");
   advance(23000);
@@ -101,6 +125,7 @@ async function run() {
   response({sent:true}); await next;
   assert.equal(code.value,"");
   assert.equal(send.disabled,true);
+  assert.equal($("lgInbox").classList.repeat, true);
   send.isConnected = false;
   advance(1000);
   assert.equal(timers.size,0);
