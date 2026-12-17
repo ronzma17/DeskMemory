@@ -108,7 +108,7 @@ def one_folder_down(page: str) -> str:
 
 
 def version_of(site: Path) -> str:
-    m = re.search(r'version:\s*"([^"]+)"', (site / "config.js").read_text(encoding="utf-8"))
+    m = re.search(r'^\s*version:\s*"([^"]+)"', (site / "config.js").read_text(encoding="utf-8"), re.M)
     return m.group(1) if m else ""
 
 

@@ -39,7 +39,7 @@ DM.start(T, (t, lang) => {
         <h2>v${esc(e.version)} <span class="vdate">${esc(e.date)}</span>${i === 0 ? ` <span class="vnew">${esc(t.latest)}</span>` : ''}</h2>
         <ul>${(e.items[LANGKEY[lang]] || e.items.en || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul></section>`).join('')}
       <p style="margin-top:36px"><a class="btn-pink" href="./#download">${esc(t.get)}</a></p>`;
-    if (location.hash) { const el = document.querySelector(location.hash); if (el) el.scrollIntoView(); }
+    if (location.hash) { const el = document.getElementById(location.hash.slice(1)); if (el) el.scrollIntoView(); }
   };
   draw();
   if (!data) fetch('changelog.json').then(r => r.json()).then(j => { data = j; draw(); }).catch(() => { data = { error: 1 }; draw(); });

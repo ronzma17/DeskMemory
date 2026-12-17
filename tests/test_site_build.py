@@ -56,3 +56,23 @@ def test_structured_data_matches_the_page(tmp_path):
     sitemap = (site / "sitemap.xml").read_text(encoding="utf-8")
     assert "<loc>https://mydeskmemory.com/zh/</loc>" in sitemap and "privacy.html" in sitemap
     assert "Sitemap: https://mydeskmemory.com/sitemap.xml" in (ROOT / "site" / "robots.txt").read_text()
+
+
+def test_public_changelog_follows_the_download(tmp_path, monkeypatch):
+    from tools import export_changelog
+    import pytest
+
+    entries = [{"version": v} for v in ("1.0.0", "1.0.0-beta.3", "0.9.0")]
+    monkeypatch.setattr(export_changelog, "CHANGES", entries)
+    output = tmp_path / "changelog.json"
+    config = tmp_path / "config.js"
+    for index, entry in enumerate(entries):
+        version = entry["version"]
+        config.write_text(f'// version: "9.9.9"\n  version: "{version}",\n')
+        export_changelog.export(tmp_path)
+        assert json.loads(output.read_text()) == {"version": version, "entries": entries[index:]}
+    previous = output.read_bytes()
+    config.write_text('  version: "9.9.9",\n')
+    with pytest.raises(ValueError, match="Missing website changelog"):
+        export_changelog.export(tmp_path)
+    assert output.read_bytes() == previous

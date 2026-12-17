@@ -2,11 +2,31 @@
 
 ## Windows preflight on a candidate branch
 
-Run `py -3.12 -X utf8 tools\check_windows.py` from a clean Windows x64 checkout.
-The command installs the desktop requirements into a temporary environment.
-Use `python -X utf8 tools\check_windows.py --current` in a prepared Python 3.12 x64 venv
-to skip the install. The checks use disposable data. A skipped check blocks a pass.
+From a clean Windows x64 checkout with Python 3.12 and Node.js, run
+`py -3.12 -X utf8 tools\check_windows.py --full`. This installs desktop and relay
+test dependencies into a temporary environment. It checks both suites ran and
+rejects unexpected skips. Two POSIX tests run separately on Unix.
+Omit `--full` for the shorter Windows checks. Use `--current` to reuse a prepared
+virtual environment. The full suite also needs FastAPI and httpx in that environment.
 SDK and App Certification Kit availability are reported separately.
+
+The Windows preflight runs the full suite and packaging in parallel on GitHub.
+Check **both** jobs on the candidate commit. A tag build runs the same checks
+before publishing. The preflight itself does not publish or retain packages.
+To reproduce packaging from a clean checkout with the Windows SDK and Inno Setup,
+run these commands in PowerShell and stop on any error.
+
+```powershell
+./packaging/build.ps1
+./packaging/msix/make_msix.ps1
+./packaging/build_installer.ps1 -NoBuild
+python -X utf8 -m tools.check_windows_bundle
+```
+
+The final command recreates the updater ZIP, compares its unpacked contents with
+the build and runs both packaged executables against a disposable profile. It
+checks encrypted storage and search, compares the two Setup copies and writes
+`dist/SHA256SUMS.txt`. Keep the hashes from the exact build under test.
 
 To test billing, use a matching Beta revision and run the preflight again with `--beta`.
 It checks sandbox configuration before opening the browser. This does not verify payment
@@ -16,9 +36,10 @@ Use a dedicated test account in the browser tab marked **DeskMemory BETA / TEST 
 Close the tab and press Ctrl+C when done. This discards the local profile.
 The test account and its orders stay in the sandbox.
 
-For Windows desktop acceptance, use an isolated Windows account. Build with
-`./packaging/build.ps1` and `./packaging/msix/make_msix.ps1`. Save the printed SHA256.
-Recheck it with `python packaging/verify_msix.py` before upload. The verifier needs
+For desktop acceptance, use an isolated Windows account for each install type.
+Install Setup, upgrade over a previous test install, uninstall and reinstall.
+Check the shortcut choices, first-run language, and whether test data survives.
+Recheck the Store package with `python packaging/verify_msix.py` before upload. The verifier needs
 the build folder under dist and the generated MSIX assets from the same build.
 Use `./packaging/msix/make_msix.ps1 -TryLocal` for a separate developer registration.
 This tests the unpacked app. Also test the Store-signed installation before a public release.
@@ -40,6 +61,12 @@ This tests the unpacked app. Also test the Store-signed installation before a pu
 5. Once public, verify https://apps.microsoft.com/detail/9ND8D8X546VZ while signed out. Set storePublic to true in site/config.js, check the link and push. Each new Store version needs its own submission.
 
 ## Mac website only
+
+The macOS preview workflow uses a fresh Apple Silicon runner. It checks synthetic
+Vision OCR, Keychain storage, and encrypted search. It builds an ad-hoc ZIP, checks
+the extracted bundle and runs its help command. Verify actual capture, UI and
+permissions in a separate test account. Developer ID signing, notarization and
+Intel validation are separate steps.
 
 Use a clean checkout of the same release tag, macOS 14+, the venv from docs/BETA.md, Xcode tools and PyInstaller. First test `bash packaging/macos/build.sh` locally. Its ad-hoc ZIP must stay private.
 

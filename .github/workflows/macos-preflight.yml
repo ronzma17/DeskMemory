@@ -6,8 +6,10 @@ on:
       - .github/workflows/macos-preflight.yml
       - packaging/macos/**
       - packaging/launcher.py
-      - deskmemory/mac_*.py
+      - deskmemory/**
+      - site/plans.*
       - tests/test_mac_*.py
+      - tests/test_updater.py
       - requirements.txt
 permissions:
   contents: read
@@ -39,7 +41,7 @@ jobs:
       - name: Test Mac behavior with synthetic data
         run: |
           export DESKMEMORY_HOME="$(mktemp -d)"
-          python -m pytest -q -rs tests/test_mac_*.py
+          python -m pytest -q -rs tests/test_mac_*.py tests/test_updater.py::test_mac_quit_swap_without_reopening
           # Uses only the fresh hosted runner's Keychain. No display capture.
           python -m deskmemory.mac_preview
       - name: Build a local ad-hoc preview

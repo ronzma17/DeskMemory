@@ -1,18 +1,26 @@
-"""Write site/changelog.json from deskmemory/changelog.py (12-08), so the website's
-"What's new" page shows exactly what the app shows. The website workflow runs this
-before publishing; run it by hand to preview the site locally:
-    python tools/export_changelog.py
-"""
+"""Export website release notes up to the version available for download."""
 import json
-import sys
 from pathlib import Path
+import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from deskmemory import __version__  # noqa: E402
 from deskmemory.changelog import CHANGES  # noqa: E402
+from tools.build_site import version_of  # noqa: E402
 
-out = ROOT / "site" / "changelog.json"
-out.write_text(json.dumps({"version": __version__, "entries": CHANGES}, ensure_ascii=False, indent=1),
-               encoding="utf-8")
-print(f"wrote {out} ({len(CHANGES)} versions)")
+
+def export(site):
+    version = version_of(site)
+    # App development can be ahead of the public installer. CHANGES is newest first.
+    start = next((i for i, entry in enumerate(CHANGES) if entry["version"] == version), None)
+    if start is None:
+        raise ValueError(f"Missing website changelog entry for configured download {version!r}")
+    entries = CHANGES[start:]
+    out = site / "changelog.json"
+    out.write_text(json.dumps({"version": version, "entries": entries}, ensure_ascii=False, indent=1),
+                   encoding="utf-8")
+    print(f"wrote {out} ({len(entries)} versions)")
+
+
+if __name__ == "__main__":
+    export(ROOT / "site")

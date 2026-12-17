@@ -102,12 +102,15 @@ def run(scratch, current=False, beta=False, full=False):
         print("Installing test dependencies in a temporary virtual environment...", flush=True)
         execute("-m", "venv", str(scratch / "venv"))
         python = scratch / "venv/Scripts/python.exe"
+        extras = ["fastapi>=0.110", "httpx", "pytest-timeout"] if full else []
         execute("-m", "pip", "install", "--no-input", "--disable-pip-version-check",
-                "--quiet", "-r", "requirements.txt", *(["fastapi>=0.110", "httpx"] if full else []))
+                "--quiet", "-r", "requirements.txt", *extras)
     report = scratch / "tests.xml"
     cases = ("tests", "server/tests") if full else CASES
-    execute("-m", "pytest", "-q", "--tb=short", "-rs", "-p", "no:cacheprovider",
-            "--junitxml", str(report), *cases)
+    # Print a stack trace for a stalled native call before CI kills the whole job.
+    limits = ["-p", "pytest_timeout", "--timeout=90"] if full and not current else []
+    execute("-m", "pytest", "-q", "--tb=short", "-rfEs", "-p", "no:cacheprovider",
+            "--durations=10", "--junitxml", str(report), *limits, *cases)
     print(f"Windows preflight passed ({passed_count(report, full)} tests).", flush=True)
     tools_status()
     if beta:
