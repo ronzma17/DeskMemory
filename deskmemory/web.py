@@ -53,7 +53,7 @@ from urllib.parse import parse_qs, urlparse
 from . import notes as notes_mod
 from .config import Config
 from .crypto import decrypt_bytes
-from .privacy import PACE_PREFS
+from .privacy import PACE_PREFS, SettingsBusy
 from .selfscreen import own_window
 from .store import Store
 
@@ -324,6 +324,7 @@ class Api:
         self._refresh_lock = threading.Lock()
         self._refresh_running = set()
         self._refresh_until = {}
+        self._settings_lock = threading.Lock()
         self._job_lock = threading.Lock()               # 12-10: claiming the one long job (see _claim)
         import shutil
         shutil.rmtree(Path(data_dir) / "opened", ignore_errors=True)   # 12-10: uploaded files opened last time
@@ -373,6 +374,10 @@ class Api:
         return val
 
     def set_settings(self, body: dict) -> dict:
+        with self._settings_lock:
+            return self._apply_settings(body)
+
+    def _apply_settings(self, body: dict) -> dict:
         from .diary import LANGS
         from .privacy import save_settings
         s = self._settings()
@@ -825,7 +830,7 @@ class Api:
         import platform
 
         from . import __version__
-        detail = str(body.get("detail", ""))[:2000]
+        detail = re.sub(r"(?i)([?&]t=)[^&\s:#)]+", r"\1[redacted]", str(body.get("detail", "")))[:2000]
         note = str(body.get("note", "")).strip()[:600]
         lines = [x for x in detail.splitlines()[1:] if x.strip()]
         frames = ([f"note: {note[i:i + 150]}" for i in range(0, len(note), 150)][:4]
@@ -3913,7 +3918,11 @@ def make_handler(api: Api, token: str, port: int):
                 if url.path == "/api/logout":
                     return self._json(api.logout())
                 return self._send(404, b"not found", "text/plain")
+            except SettingsBusy:
+                return self._json({"error": "settings_busy"}, 409)
             except PermissionError as e:               # a deletion without the PIN / Windows check
+                if e.errno is not None:
+                    return self._json({"error": "file_access_denied"}, 500)
                 return self._json({"error": str(e), "need_ticket": True}, 403)
             except (ValueError, KeyError) as e:
                 return self._json({"error": str(e)}, 400)
@@ -4057,7 +4066,11 @@ def make_handler(api: Api, token: str, port: int):
                 if url.path == "/api/stats":
                     return self._json(api.stats())
                 return self._send(404, b"not found", "text/plain")
+            except SettingsBusy:
+                return self._json({"error": "settings_busy"}, 409)
             except PermissionError as e:               # a deletion without the PIN / Windows check
+                if e.errno is not None:
+                    return self._json({"error": "file_access_denied"}, 500)
                 return self._json({"error": str(e), "need_ticket": True}, 403)
             except (ValueError, KeyError) as e:
                 return self._json({"error": str(e)}, 400)

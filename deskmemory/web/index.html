@@ -4152,7 +4152,7 @@ function busy(...ids) {
 const errSeen = new Set(), errSent = new Set();
 let errOpen = false;
 function errorBox({ title, message, detail, where, retry }) {
-  detail = String(detail || "").trim();
+  detail = String(detail || "").trim().replace(/([?&]t=)[^&\s:#)]+/gi, "$1[redacted]");
   const id = (where || "") + "|" + detail.split("\n")[0];
   if (errOpen || (detail && errSeen.has(id) && !retry)) return;
   errSeen.add(id); errOpen = true;
@@ -13037,7 +13037,15 @@ function showKeysPage(note) {
     }
   }, 1400);
   const update = async patch => {
-    settings = await api("/api/settings", patch);
+    try {
+      settings = await api("/api/settings", patch);
+    } catch (e) {
+      if (page === "set:keys") showKeysPage();
+      if (!String(e.message).includes("settings_busy")) return showErr(e);
+      return errorBox({message:localPrice("Settings are in use. Your change wasn’t saved. Try again.",
+        "设置文件正在使用中，本次更改未保存。请重试。","設定檔正在使用中，本次變更未儲存。請重試。"),
+        retry:()=>update(patch)});
+    }
     if (page === "set:keys") showKeysPage(t("saved"));
   };
   $("qsConfig").onclick = () => {

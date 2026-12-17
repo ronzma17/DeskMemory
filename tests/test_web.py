@@ -510,3 +510,21 @@ def test_an_unreachable_server_is_not_mistaken_for_signed_out(data, monkeypatch)
     api = Api(Store(d / "screenmemory.db", threads=True), d)
     day = datetime.fromtimestamp(T0).strftime("%Y-%m-%d")
     assert api.today(day)["signin"] is False
+
+
+def test_shortcut_busy_is_not_a_pin_challenge(data, monkeypatch):
+    from deskmemory import privacy
+
+    privacy.load_settings(data[0])
+    ui = WebUI(Config(), port=18765).start()
+    def busy(*args):
+        raise privacy.SettingsBusy("settings_busy")
+    try:
+        monkeypatch.setattr(privacy, "save_settings", busy)
+        with pytest.raises(urllib.error.HTTPError) as exc:
+            post(f"http://127.0.0.1:{ui.port}/api/settings", {"shortcuts": {"quick": "Ctrl+K"}},
+                 {"X-Token": ui.token})
+        assert exc.value.code == 409
+        assert json.loads(exc.value.read()) == {"error": "settings_busy"}
+    finally:
+        ui.stop()

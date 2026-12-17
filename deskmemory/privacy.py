@@ -32,6 +32,8 @@ from __future__ import annotations
 
 import json
 import re
+import tempfile
+import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -137,13 +139,40 @@ def settings_path(data_dir: Path) -> Path:
     return Path(data_dir) / "settings.json"
 
 
+class SettingsBusy(OSError):
+    """The previous settings remain in place after a Windows sharing conflict."""
+
+
 def save_settings(data_dir: Path, s: Settings) -> None:
     path = settings_path(data_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     data = {**HELP, "version": SETTINGS_VERSION, "keep_v": 2, **asdict(s)}
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(path)  # write-then-rename: a crash never leaves a half-written file
+    # Separate staging files even when the tray and the UI run in different processes.
+    stream = tempfile.NamedTemporaryFile(dir=path.parent, prefix=".settings-", suffix=".tmp",
+                                         mode="w", encoding="utf-8", delete=False)
+    tmp = Path(stream.name)
+    try:
+        with stream:
+            json.dump(data, stream, indent=2, ensure_ascii=False)
+        # Windows readers can briefly deny rename. Never truncate or delete the live file.
+        delays = (0.02, 0.04, 0.08, 0.16, 0.32, 0.48)
+        for attempt in range(len(delays) + 1):
+            try:
+                tmp.replace(path)
+                return
+            except OSError as exc:
+                if getattr(exc, "winerror", None) not in (5, 32, 33):
+                    raise
+                if attempt == len(delays):
+                    if exc.winerror == 5:
+                        raise
+                    raise SettingsBusy("settings_busy") from exc
+                time.sleep(delays[attempt])
+    finally:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass  # don't mask the original error if another process still holds the file
 
 
 def load_settings(data_dir: Path) -> Settings:
