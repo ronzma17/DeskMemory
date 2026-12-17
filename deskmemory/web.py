@@ -1802,6 +1802,8 @@ class Api:
         if self._preview():
             return {"url": "https://example.com/deskmemory-preview-portal", "direct": True}
         payload = {"to": str(body.get("to", ""))}
+        if body.get("from_plan") in ("pro", "max"):
+            payload["from_plan"] = body["from_plan"]
         if "confirmation" in body:
             payload["confirmation"] = body["confirmation"]
         result = self._relay_post("/v1/billing/switch", payload)

@@ -2056,7 +2056,7 @@ def _ref_user(ref: str | None) -> str:
         return ""
 
 
-def _price_of(row):
+def _price_of(row, *, verified=None):
     """Read the recurring list price, never the net amount after an unused-time credit."""
     from decimal import Decimal, InvalidOperation
     pricing = row.get("pricing") or {}
@@ -2081,7 +2081,13 @@ def _price_of(row):
         configured = env(f"RELAY_{name.upper()}_PRICE_ID")
         if pid and configured and pid != configured:
             continue
-        if value != cents and not (value is None and pid and pid == configured):
+        # Modern invoice lines can carry just a Price ID. Trust only a configured
+        # ID or the exact, validated Payment Link price for this upgrade.
+        if value is None:
+            linked = verified and pid == verified.get("price") and cents == verified.get("verified_cents")
+            if not pid or not (pid == configured or linked):
+                continue
+        elif value != cents:
             continue
         recurring = price.get("recurring") or {}
         interval = "year" if cents in YEAR_CENTS else "month"
@@ -2096,7 +2102,7 @@ def _subscription_id(obj):
                       ((obj.get("parent") or {}).get("subscription_details") or {}).get("subscription"))
 
 
-def _term_line(obj):
+def _term_line(obj, *, verified=None):
     """Select one positive recurring line. Never combine dates and prices across rows."""
     rows = (obj.get("lines") or obj.get("items") or {}).get("data") or []
     candidates = []
@@ -2109,7 +2115,7 @@ def _term_line(obj):
         prorated = bool(row.get("proration") or detail.get("proration"))
         if (row.get("type") == "invoiceitem" or parent.get("type") == "invoice_item_details") and not prorated:
             continue
-        cents = _price_of(row)
+        cents = _price_of(row, verified=verified)
         if cents is None:
             continue
         candidates.append((prorated, row, cents))
@@ -2141,7 +2147,8 @@ def _month_end(now):
 
 def _clear_switch(acct):
     for field in ("next_plan", "scheduled_payment", "pending_upgrade", "failed_invoice",
-                  "invoice_start", "invoice_created", "previous_invoices", "sub_updated_at", "switch_request"):
+                  "invoice_start", "invoice_created", "previous_invoices", "sub_updated_at", "switch_request",
+                  "verified_max_price"):
         acct.pop(field, None)
 
 
@@ -2537,6 +2544,13 @@ async def promo_check(request: Request, authorization: str | None = Header(None)
     return promo_info(str(body.get("code", "")))
 
 
+class _PlanProblem(HTTPException):
+    """Stable client reason alongside the human-readable API detail."""
+    def __init__(self, status, reason, detail):
+        super().__init__(status, detail)
+        self.reason = reason
+
+
 def _switch_price(to: str) -> str:
     """12-13: the Stripe price id of a plan ("pro", "max", "pro_year", "max_year"): from
     RELAY_<TO>_PRICE_ID if set, else read off that plan's Payment Link (RELAY_STRIPE_LINKS)."""
@@ -2545,15 +2559,18 @@ def _switch_price(to: str) -> str:
         return pid
     for link, product in json.loads(env("RELAY_STRIPE_LINKS") or "{}").items():
         if product == to:
-            rows = stripe_get(f"payment_links/{urllib.parse.quote(link)}/line_items").get("data") or []
-            price = (rows[0].get("price") or {}) if rows else {}
-            return price.get("id", "") if isinstance(price, dict) else str(price)
+            page = stripe_get(f"payment_links/{urllib.parse.quote(link, safe='')}/line_items")
+            rows = page.get("data") or []
+            if page.get("has_more") or len(rows) != 1 or rows[0].get("quantity", 1) != 1:
+                raise _PlanProblem(502, "max_price", "Invalid plan link")
+            return _price_id(rows[0])
     return ""
 
 
-def _managed_subscription(acct):
+def _managed_subscription(acct, *, with_invoice=False):
     sub, customer = acct["stripe_sub"], acct["stripe_customer"]
-    s = stripe_get("subscriptions/" + urllib.parse.quote(sub, safe=""))
+    path = "subscriptions/" + urllib.parse.quote(sub, safe="")
+    s = stripe_get(path, {"expand[]": "latest_invoice"}) if with_invoice else stripe_get(path)
     items = (s.get("items") or {}).get("data") or []
     if (s.get("id") != sub or _stripe_id(s.get("customer")) != customer or
             s.get("status") != "active" or s.get("cancel_at_period_end") or s.get("cancel_at")
@@ -2635,27 +2652,51 @@ def _keep_plan(user: str, sub: str) -> dict:
     return {"scheduled": False}
 
 
-def _upgrade_preview(acct, item, target, at):
+def _upgrade_target(to):
+    pid = _switch_price(to)
+    if not pid:
+        raise _PlanProblem(502, "max_price", "Missing Max price")
+    target = {"price": pid, "cycle": "year" if to.endswith("_year") else "month"}
+    if not env(f"RELAY_{to.upper()}_PRICE_ID"):
+        # A link alone does not prove the amount or renewal interval. Look up
+        # the immutable Price before accepting an invoice without a unit amount.
+        price = stripe_get("prices/" + urllib.parse.quote(pid, safe=""))
+        recurring = price.get("recurring") or {}
+        cents = _price_of({"price": price})
+        if (price.get("id") != pid or price.get("currency") != "usd" or price.get("active") is False
+                or recurring.get("interval") != target["cycle"] or recurring.get("interval_count", 1) != 1
+                or _plan_cents().get(cents) != "max" or _terms(cents).get("billing_cycle") != target["cycle"]):
+            raise _PlanProblem(502, "max_price", "Invalid Max price")
+        target["verified_cents"] = cents
+    return target
+
+
+# Stripe rejects proration_date when the anchor is "now". Set the same policy
+# on both calls and re-quote at confirmation, before reserving an update.
+_UPGRADE_TERMS = {"billing_cycle_anchor": "now", "proration_behavior": "always_invoice"}
+
+
+def _upgrade_preview(acct, item, target):
     form = {"subscription": acct["stripe_sub"], "customer": acct["stripe_customer"],
             "subscription_details[items][0][id]": item["id"],
             "subscription_details[items][0][price]": target["price"],
             "subscription_details[items][0][quantity]": 1,
-            "subscription_details[billing_cycle_anchor]": "now",
-            "subscription_details[proration_behavior]": "always_invoice",
-            "subscription_details[proration_date]": at}
+            **{f"subscription_details[{k}]": v for k, v in _UPGRADE_TERMS.items()}}
     doc = stripe_api("invoices/create_preview", form)
     due = doc.get("amount_due")
-    row, cents = _term_line(doc)
+    row, cents = _term_line(doc, verified=target)
     if (_stripe_id(doc.get("customer")) != acct["stripe_customer"] or doc.get("currency") != "usd"
+            or (_subscription_id(doc) and _subscription_id(doc) != acct["stripe_sub"])
+            or (doc.get("lines") or {}).get("has_more") or row.get("quantity", 1) != 1
             or type(due) is not int or due < 0 or _price_id(row) != target["price"]
             or _plan_cents().get(cents) != "max" or _terms(cents).get("billing_cycle") != target["cycle"]):
-        raise HTTPException(502, "Could not verify the upgrade price")
+        raise _PlanProblem(502, "max_quote", "Could not verify the upgrade price")
     return due, (row.get("period") or {}).get("end")
 
 
 def _pending_payment(user, acct, to, invoice, pending, target):
     inv = invoice.get("id")
-    row, cents = _term_line(invoice)
+    row, cents = _term_line(invoice, verified=target)
     if (not inv or not target["price"] or _price_id(row) != target["price"]
             or _plan_cents().get(cents) != "max" or _terms(cents).get("billing_cycle") != target["cycle"]
             or _subscription_id(invoice) != acct["stripe_sub"] or
@@ -2682,20 +2723,20 @@ def _pending_payment(user, acct, to, invoice, pending, target):
 def _upgrade(user, acct, to, confirmation):
     """Quote first, then update the same subscription. Old clients cannot silently charge a card."""
     sub = acct["stripe_sub"]
-    snapshot, item = _managed_subscription(acct)
+    snapshot, item = _managed_subscription(acct, with_invoice=True)
     last = snapshot.get("latest_invoice")
     if isinstance(last, str):
         last = stripe_get("invoices/" + urllib.parse.quote(last, safe=""))
     if not last or not last.get("id") or _subscription_id(last) != sub or _stripe_id(last.get("customer")) != acct["stripe_customer"]:
-        raise HTTPException(409, "Cannot verify the existing invoice")
-    target = {"price": _switch_price(to), "cycle": "year" if to.endswith("_year") else "month"}
+        raise _PlanProblem(409, "current_invoice", "Cannot verify the existing invoice")
+    target = _upgrade_target(to)
     if snapshot.get("pending_update"):
         prior = acct.get("pending_upgrade") or {}
-        cents = _price_cents(last)
+        _, cents = _term_line(last, verified=target)
         actual = "max_year" if cents in YEAR_CENTS else "max"
         if (actual != to or _plan_cents().get(cents) != "max" or prior.get("invoice", last["id"]) != last["id"]
                 or prior.get("to", to) != to):
-            raise HTTPException(409, "Another payment is pending. Review it in Manage subscription")
+            raise _PlanProblem(409, "pending_invoice", "Another payment is pending. Review it in Manage subscription")
         return _pending_payment(user, acct, to, last, snapshot["pending_update"], target)
     latest_id = last["id"]
     # When an authentication challenge expires, the void invoice can remain
@@ -2712,8 +2753,8 @@ def _upgrade(user, acct, to, confirmation):
                 or not _price_id(item) or _price_id(previous_row) != _price_id(item)):
             raise HTTPException(409, "Please refresh the current billing period")
         last = previous
-    if not target["price"] or snapshot.get("schedule") or last.get("status") != "paid":
-        raise HTTPException(409, "Check the current invoice and schedule first")
+    if snapshot.get("schedule") or last.get("status") != "paid":
+        raise _PlanProblem(409, "current_invoice", "Check the current invoice and schedule first")
     if _plan_cents().get(_price_of(item)) != "pro":
         # Recover from a lost response without making another purchase.
         if _price_id(item) == target["price"] and _paid_receipt(user, last, time.time(), expected=target):
@@ -2724,11 +2765,13 @@ def _upgrade(user, acct, to, confirmation):
         stamp, _, signature = str(confirmation).partition(".")
         if not (stamp.isascii() and stamp.isdigit() and len(stamp) <= 12 and signature.isascii()
                 and 0 <= now - int(stamp) <= 300):
-            raise HTTPException(409, "Refresh the price before confirming")
+            raise _PlanProblem(409, "quote_changed", "Refresh the price before confirming")
         at = int(stamp)
     else:
         at = now
-    due, end = _upgrade_preview(acct, item, target, at)
+    # The original timestamp authenticates the quote and limits its lifetime.
+    # It must not override the actual billing time on either Stripe request.
+    due, end = _upgrade_preview(acct, item, target)
     # Bind the confirmation to the user, previous period, exact item, price and total.
     key = _switch_key("upgrade", user, sub, latest_id, last["id"], item["id"], _price_id(item), target, due, at)
     token = f"{at}.{_sign(key)}"
@@ -2736,14 +2779,14 @@ def _upgrade(user, acct, to, confirmation):
         return {"preview": True, "confirmation": token, "currency": "usd", "amount_due": due,
                 "to": to, "billing_until": end}
     if not hmac.compare_digest(token, str(confirmation)):
-        raise HTTPException(409, "The price or selection changed. Review the new quote")
+        raise _PlanProblem(409, "quote_changed", "The price or selection changed. Review the new quote")
 
     def reserve(current):
         lock = current.get("switch_request") or {}
         if (current.get("stripe_sub") != sub or current.get("paid_plan") != "pro" or current.get("ended")
                 or current.get("cancels") or current.get("next_plan") or
                 (lock.get("until", 0) > now and lock.get("key") != key)):
-            raise HTTPException(409, "Another subscription update is in progress")
+            raise _PlanProblem(409, "pending_invoice", "Another subscription update is in progress")
         if (current.get("pending_upgrade") or {}).get("invoice", latest_id) != latest_id:
             raise HTTPException(409, "Refresh the pending payment")
         current.pop("pending_upgrade", None)
@@ -2752,8 +2795,7 @@ def _upgrade(user, acct, to, confirmation):
     if not _update_account(user, reserve):
         raise HTTPException(409, "Account changed")
     form = {"items[0][id]": item["id"], "items[0][price]": target["price"], "items[0][quantity]": 1,
-            "proration_date": at, "billing_cycle_anchor": "now", "proration_behavior": "always_invoice",
-            "payment_behavior": "pending_if_incomplete", "expand[]": "latest_invoice"}
+            **_UPGRADE_TERMS, "payment_behavior": "pending_if_incomplete", "expand[]": "latest_invoice"}
     try:
         result = stripe_api("subscriptions/" + urllib.parse.quote(sub, safe=""), form, idempotency_key=key)
     except HTTPException as exc:
@@ -2775,7 +2817,7 @@ def _upgrade(user, acct, to, confirmation):
         raise HTTPException(502, "The new invoice has not been confirmed")
     if result.get("pending_update") or receipt.get("status") != "paid":
         return _pending_payment(user, acct, to, receipt, result.get("pending_update") or {}, target)
-    if (result.get("status") != "active" or _price_id(_term_line(result)[0]) != target["price"]
+    if (result.get("status") != "active" or _price_id(_term_line(result, verified=target)[0]) != target["price"]
             or not _paid_receipt(user, receipt, time.time(), expected=target)):
         raise HTTPException(502, "Checking the paid period. Refresh your subscription")
     return {"upgraded": True}
@@ -2787,7 +2829,8 @@ async def billing_switch(request: Request, authorization: str | None = Header(No
     from starlette.concurrency import run_in_threadpool
     body = await _body(request)
     try:
-        return await run_in_threadpool(_billing_switch, user, str(body.get("to", "")), body.get("confirmation"))
+        return await run_in_threadpool(_billing_switch, user, str(body.get("to", "")), body.get("confirmation"),
+                                       body.get("from_plan"))
     except StripeGone:
         # A missing price, invoice or schedule does not invalidate a paid account.
         # Only reset the link if the subscription itself is gone.
@@ -2799,9 +2842,18 @@ async def billing_switch(request: Request, authorization: str | None = Header(No
                 _forget_stripe(user)
                 return {"gone": True}
         raise HTTPException(409, "Verify the subscription before trying again")
+    except HTTPException as exc:
+        if body.get("to") not in ("max", "max_year"):
+            raise
+        reason = getattr(exc, "reason", "billing_service" if exc.status_code >= 500 else "subscription")
+        # Never log a customer ID, address, raw provider response or confirmation.
+        if _beta_service():
+            print(json.dumps({"severity": "WARNING", "message": "Max plan change stopped", "reason": reason,
+                              "confirmed": bool(body.get("confirmation")), "status": exc.status_code}), flush=True)
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail, "need": reason})
 
 
-def _billing_switch(user: str, to: str, confirmation=None) -> dict:
+def _billing_switch(user: str, to: str, confirmation=None, from_plan=None) -> dict:
     if to not in ("pro", "max", "pro_year", "max_year"):
         raise HTTPException(400, "pro, max, pro_year or max_year")
     acct = get_usage().get_account(user) or {}
@@ -2812,6 +2864,9 @@ def _billing_switch(user: str, to: str, confirmation=None) -> dict:
     if (plan_of(user, acct)["why"] != "paid" or current not in PAID or acct.get("ended") or acct.get("until", 0) <= time.time()
             or acct.get("why", "paid") != "paid"):
         raise HTTPException(409, "Please check your active subscription")
+    # A stale Pro tab must never open a portal or undo a scheduled downgrade.
+    if from_plan is not None and from_plan != current:
+        return {"unchanged": True}
     if current == "pro" and to in ("max", "max_year"):
         return _upgrade(user, acct, to, confirmation)
     if confirmation:
@@ -2820,6 +2875,8 @@ def _billing_switch(user: str, to: str, confirmation=None) -> dict:
         return _plan_next(user, acct, to)
     if acct.get("next_plan") and to.split("_")[0] == current:
         return _keep_plan(user, sub)
+    if to == current + ("_year" if acct.get("billing_cycle") == "year" else ""):
+        return {"unchanged": True}
     # Isolate same-tier billing interval changes from managed upgrades.
     form = {"customer": customer}
     config = env(f"RELAY_{current.upper()}_PORTAL_CONFIG")
@@ -2906,7 +2963,14 @@ def _paid_receipt(user, invoice, now, *, expected=None):
     """Only a paid period can change the tier. Compare starts, not just ends:
     a new Max month can end before the Pro year it replaced."""
     sub, customer = _subscription_id(invoice), _stripe_id(invoice.get("customer"))
-    row, cents = _term_line(invoice)
+    row, cents = _term_line(invoice, verified=expected)
+    if not row and not expected:
+        # A signed webhook may arrive before the HTTP response, or after 3DS.
+        # Only reuse the exact linked price validated by the confirmed switch.
+        saved = get_usage().get_account(user) or {}
+        verified = saved.get("pending_upgrade") or saved.get("switch_request") or saved.get("verified_max_price")
+        if verified and verified.get("verified_cents") and saved.get("stripe_sub") == sub:
+            row, cents = _term_line(invoice, verified=verified)
     period = row.get("period") or {}
     start, end = period.get("start") or 0, period.get("end") or 0
     inv = invoice.get("id") or ""
@@ -2969,6 +3033,14 @@ def _paid_receipt(user, invoice, now, *, expected=None):
         fields = dict(plan=target, paid_plan=target, why="paid", billing_cycle=cycle or acct.get("billing_cycle", "month"),
                       invoice_start=start, invoice_end=end, invoice_created=created, until=end + GRACE,
                       paid_invoice=inv or prev or "")
+        # Keep the exact price for later renewal lines without a unit amount.
+        # Never carry it to a different tier, Price or subscription.
+        linked = expected or pending or request or acct.get("verified_max_price") or {}
+        fields["verified_max_price"] = (
+            {"price": linked["price"], "verified_cents": cents}
+            if target == "max" and cents and linked.get("verified_cents") == cents
+            and linked.get("price") == _price_id(row) else None
+        )
         if start > now:
             if nxt and start == cutoff and target == nxt["plan"]:
                 acct["scheduled_payment"] = fields

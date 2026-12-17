@@ -17,6 +17,7 @@ def gift_js():
 const assert = require("node:assert/strict");
 const fresh = user => ({signed_in:true, user, plan:"free", welcome:{pending:true, days:30}});
 let me = fresh("demo"), seconds = 599, resolveRequest, finishAnimation;
+const settings = {capture_enabled:false}, sysCache = {recorder:{paused:false}};
 let calls = [], animations = 0, signs = 0, progressReads = 0;
 const elements = Object.fromEntries(["giftPill","gfIn","gfTitle","gfBar","gfProgress","gfWhy"].map(id=>[id,{}]));
 const $ = key => elements[key];
@@ -171,4 +172,23 @@ assert.deepEqual(calls, []);
 me = fresh("demo");
 renderAccount();
 assert.equal(giftRemaining(), 0);
+""")
+
+
+def test_gift_explains_when_window_must_stay_visible(gift_js):
+    run_gift(gift_js, """
+syncGiftClock();
+await giftTick();
+assert.equal($("gfTitle").textContent, "gfT");
+assert.match($("gfWhy").textContent, /gfVisible/);
+settings.capture_enabled = true;
+paintGift();
+assert.doesNotMatch($("gfWhy").textContent, /gfVisible/);
+sysCache.recorder.paused = true;
+paintGift();
+assert.match($("gfWhy").textContent, /gfVisible/);
+seconds = 600;
+await giftTick();
+assert.equal($("gfTitle").textContent, "gfReadyT");
+assert.doesNotMatch($("gfWhy").textContent, /gfVisible/);
 """)

@@ -35,7 +35,7 @@ const billing={}, calls=[], confirmations=[], opened=[], notices=[], purchases=[
 const fmt = ts => new Date(ts*1000).toISOString().slice(0,10), esc = String;
 const planText = m => m.plan, faceBrain = () => '', packsHtml = () => '<packs>';
 const giftPending = () => false, giftGuest = () => false, giftText = t, promo = null;
-const page = 'today', SITE = 'https://example.invalid';
+const page = 'today', SITE = 'https://example.invalid', $ = () => null;
 const setInterval=()=>1, clearInterval=()=>{}, setTimeout=()=>{}, renderAccount=()=>{}, fillModels=()=>{};
 const confirmBox=(...args)=>{ confirmations.push(args);return approve; };
 const openExternal=url=>opened.push(url), toast=text=>notices.push(text), showPurchase=m=>purchases.push(m.plan);
@@ -68,7 +68,7 @@ assert.equal(calls.length,2);
 assert.equal(confirmations.length,1);
 post(quote,{pending:true,url:'https://invoice.stripe.com/example'});
 await run('max_year');
-assert.deepEqual(calls.at(-1).data,{to:'max_year',confirmation:quote.confirmation});
+assert.deepEqual(calls.at(-1).data,{to:'max_year',confirmation:quote.confirmation,from_plan:'pro'});
 assert.equal(me.plan,'pro');
 assert.match(billingStatus(),/subContinue/);
 assert.doesNotMatch(planCards(),/id="subMaxPortal"/);
@@ -170,4 +170,52 @@ assert.match(confirmations[0][1],/\$100 per month/);
 assert.equal(me.plan,'pro');
 assert.match(billingStatus(),/subContinue/);
 assert.deepEqual(opened,[]);
+""")
+
+
+def test_quote_failure_does_not_submit_payment_or_expose_details(js):
+    check(js, r"""
+post({status:502, error:"private customer error",need:"billing_service"});
+await run("max");
+assert.equal(calls.length,1);
+assert.deepEqual(calls[0].data,{to:"max",from_plan:"pro"});
+assert.match(billingStatus(),/upgrade price.*No payment was submitted/);
+assert.doesNotMatch(billingStatus(),/private customer/);
+assert.equal(confirmations.length,0);
+assert.equal(opened.length,0);
+assert.equal(purchases.length,0);
+post({error:"not confirmed", status:409, need:"current_invoice"});
+await run("max");
+assert.match(billingStatus(),/current invoice/);
+post(quote,{status:409,error:"expired",need:"quote_changed"},base);
+await run("max_year");
+assert.match(billingStatus(),/quote changed or expired/);
+assert.equal(me.plan,"pro");
+assert.equal(calls.at(-1).path,"/api/me?fresh=1");
+assert.equal(calls.filter(x=>x.data?.confirmation).length,1);
+""")
+
+
+def test_confirmation_loss_reads_back_and_never_replays_payment(js):
+    check(js, r"""
+const max={...base,plan:"max",billing_cycle:"year",points_limit:60000};
+post(quote,null,max);
+await run("max_year");
+assert.equal(calls.length,3);
+assert.equal(calls.at(-1).path,"/api/me?fresh=1");
+assert.equal(me.plan,"max");
+assert.deepEqual(purchases,["max"]);
+me={...base};
+post({unchanged:true},max);
+await run("max_year");
+assert.equal(me.plan,"max");
+assert.deepEqual(purchases,["max"]);
+assert.equal(calls.filter(x=>x.data?.confirmation).length,1);
+me={...base};
+post(quote,{error:"timeout"},base);
+await run("max_year");
+assert.match(billingStatus(),/payment is unconfirmed/);
+assert.deepEqual(opened,[]);
+assert.deepEqual(purchases,["max"]);
+assert.equal(me.plan,"pro");
 """)

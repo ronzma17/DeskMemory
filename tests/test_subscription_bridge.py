@@ -41,7 +41,7 @@ def test_client_keeps_preview_and_confirmation_separate(api):
     api._relay_post.assert_called_once_with("/v1/billing/switch", {"to": "max_year"})
     assert api._me
     api._relay_post.return_value = {"upgraded": True}
-    request = {"to": "max_year", "confirmation": quote["confirmation"]}
+    request = {"to": "max_year", "from_plan": "pro", "confirmation": quote["confirmation"]}
     assert api.billing_switch(dict(request, amount_due=0)) == {"upgraded": True}
     api._relay_post.assert_called_with("/v1/billing/switch", request)
     assert api._me is None
