@@ -47,6 +47,15 @@ jobs:
             tests/test_diagnostics.py tests/test_manual_reports.py tests/test_settings_save_feedback.py
           # Uses only the fresh hosted runner's Keychain. No display capture.
           python -m deskmemory.mac_preview
+      - name: Test sign-in, welcome gifts and simulated purchases
+        run: |
+          export DESKMEMORY_HOME="$(mktemp -d)"
+          # The UI tests use Node with a local clock and mocked relay responses.
+          # A missing JS runtime must not silently skip this part of acceptance.
+          node --version
+          python -m pytest -q -rs \
+            tests/test_verification_codes.py tests/test_gift_access.py tests/test_gift_ui.py \
+            tests/test_subscription_bridge.py tests/test_subscription_ui.py tests/test_purchase_ui.py
       - name: Build a local ad-hoc preview
         run: bash packaging/macos/build.sh --preview
       - name: Verify the extracted preview without starting the tray
