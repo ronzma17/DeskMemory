@@ -1,0 +1,38 @@
+name: Windows preflight
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/opt-in-diagnostics]
+    paths:
+      - .github/workflows/windows-preflight.yml
+      - tools/check_windows.py
+      - packaging/verify_msix.py
+      - packaging/msix/**
+      - packaging/build.ps1
+      - requirements.txt
+      - tests/test_windows*.py
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+      - name: Provision dependencies
+        run: python -m pip install --no-input --disable-pip-version-check -r requirements.txt
+      - name: Verify Windows behavior with synthetic data
+        run: python -X utf8 tools/check_windows.py --current
+      - name: Build and verify an unsigned MSIX without publishing
+        shell: pwsh
+        run: |
+          ./packaging/build.ps1
+          ./packaging/msix/make_msix.ps1
