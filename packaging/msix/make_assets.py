@@ -1,8 +1,4 @@
-"""Draw the Start-menu / Store pictures for the MSIX package from the pixel brain (12-08).
-
-Every picture is drawn on its own whole-number pixel grid (no blurry resizing), the same
-way the .ico is. Output: packaging/msix/Assets/ (made at build time, not kept in git).
-"""
+"""Generate Windows shell, Store and launch assets from the desktop icon."""
 import sys
 from pathlib import Path
 
@@ -10,36 +6,38 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from PIL import Image  # noqa: E402
 
-from deskmemory.brainicon import icon  # noqa: E402
+from deskmemory.brainicon import desktop_icon  # noqa: E402
 
 OUT = Path(__file__).with_name("Assets")
+TARGETS = (16, 20, 24, 30, 32, 36, 40, 44, 48, 60, 64, 72, 80, 96, 256)
+FORMS = ("", "_altform-unplated", "_altform-lightunplated")
 
 
-def brain_on(w: int, h: int, brain: int) -> Image.Image:
-    """A canvas w x h (transparent) with the brain drawn at `brain` px, centred."""
-    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    b = icon("recording", brain)
-    img.alpha_composite(b, ((w - brain) // 2, (h - brain) // 2))
-    return img
+def main(out: Path = OUT) -> None:
+    out.mkdir(exist_ok=True, parents=True)
 
+    count = 0
+    for n in TARGETS:
+        pic = desktop_icon(n)
+        for form in FORMS:
+            pic.save(out / f"Square44x44Logo.targetsize-{n}{form}.png")
+            count += 1
 
-def main() -> None:
-    OUT.mkdir(exist_ok=True)
-    pics = {
-        "StoreLogo.png": brain_on(50, 50, 48),
-        "Square44x44Logo.png": brain_on(44, 44, 32),
-        "Square150x150Logo.png": brain_on(150, 150, 96),
-        "Wide310x150Logo.png": brain_on(310, 150, 96),
-        "SplashScreen.png": brain_on(620, 300, 192),
-    }
-    # taskbar / Start list sizes: Windows picks the exact size, no scaling
-    for n in (16, 24, 32, 48, 256):
-        pic = brain_on(n, n, n if n % 16 == 0 else 16)
-        pics[f"Square44x44Logo.targetsize-{n}.png"] = pic
-        pics[f"Square44x44Logo.targetsize-{n}_altform-unplated.png"] = pic   # no coloured plate behind it
-    for name, img in pics.items():
-        img.save(OUT / name)
-    print(f"wrote {len(pics)} pictures to {OUT}")
+    for name, w, h, side in (
+        ("StoreLogo", 50, 50, 50),
+        ("Square44x44Logo", 44, 44, 44),
+        ("Square150x150Logo", 150, 150, 150),
+        ("Wide310x150Logo", 310, 150, 150),
+        ("SplashScreen", 620, 300, 192),
+    ):
+        for scale in (100, 125, 150, 200, 400):
+            width, height, size = ((x * scale + 50) // 100 for x in (w, h, side))
+            canvas = Image.new("RGBA", (width, height))
+            canvas.alpha_composite(desktop_icon(size), ((width - size) // 2, (height - size) // 2))
+            suffix = "" if scale == 100 else f".scale-{scale}"
+            canvas.save(out / f"{name}{suffix}.png")
+            count += 1
+    print(f"wrote {count} pictures to {out}")
 
 
 if __name__ == "__main__":

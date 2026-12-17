@@ -41,12 +41,28 @@ if (Test-Path $stage) {
     Remove-Item $stage -Recurse -Force
 }
 New-Item -ItemType Directory $stage | Out-Null
-Copy-Item "dist\DeskMemory" "$stage\DeskMemory" -Recurse
 Copy-Item "packaging\msix\Assets" "$stage\Assets" -Recurse
 $xml = Get-Content "packaging\msix\AppxManifest.xml" -Raw -Encoding UTF8
 $xml = $xml.Replace("{{NAME}}", $id.Name).Replace("{{PUBLISHER}}", $id.Publisher).Replace("{{PUBLISHER_DISPLAY}}", $id.PublisherDisplayName).Replace("{{DISPLAY}}", $display).Replace("{{VERSION}}", $version)
 # UTF-8 without a BOM byte at the start (makeappx is picky)
 [IO.File]::WriteAllText((Join-Path $repo "$stage\AppxManifest.xml"), $xml, (New-Object Text.UTF8Encoding $false))
+
+# Index the shell assets before copying Python and its dependencies. Without a PRI,
+# Windows may only see the fallback PNG and add a system-coloured plate.
+$pri = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makepri.exe" -ErrorAction SilentlyContinue |
+    Sort-Object FullName | Select-Object -Last 1
+if (-not $pri) { throw "makepri.exe not found: install the Windows SDK packaging tools" }
+$priConfig = Join-Path $repo "build\msix-priconfig.xml"
+$root = Join-Path $repo $stage
+& $pri.FullName createconfig /cf $priConfig /dq en-US /o
+if ($LASTEXITCODE -ne 0) { throw "makepri createconfig failed" }
+# All scales ship together in the single MSIX, not separate resource packages.
+[xml]$config = Get-Content -Raw $priConfig
+foreach ($node in $config.SelectNodes("//packaging")) { [void]$node.ParentNode.RemoveChild($node) }
+$config.Save($priConfig)
+& $pri.FullName new /pr $root /cf $priConfig /mn "$root\AppxManifest.xml" /of "$root\resources.pri" /o
+if ($LASTEXITCODE -ne 0 -or !(Test-Path "$root\resources.pri")) { throw "makepri new failed" }
+Copy-Item "dist\DeskMemory" "$stage\DeskMemory" -Recurse
 
 if ($TryLocal) {
     # developer mode: register the folder as an installed app, no signing needed
