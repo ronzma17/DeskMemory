@@ -8,6 +8,7 @@ on:
       - packaging/launcher.py
       - deskmemory/**
       - site/plans.*
+      - server/**
       - tests/**
       - requirements.txt
 permissions:
@@ -80,3 +81,10 @@ jobs:
           subprocess.run(["DeskMemory.app/Contents/MacOS/DeskMemory", "--help"],
                          check=True, timeout=45)
           PY
+      - name: Check signed events, subscription schedules and credits offline
+        run: |
+          # Install the relay test dependencies only after packaging the desktop app.
+          export DESKMEMORY_HOME="$(mktemp -d)"
+          python -m pip install 'fastapi>=0.110' httpx
+          python -m pytest -q -rs server/tests/test_billing.py server/tests/test_beta_billing.py \
+            server/tests/test_plan_transitions.py server/tests/test_paid_downgrade.py

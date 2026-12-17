@@ -113,11 +113,10 @@ def test_google_sign_in_checks(relay, monkeypatch):
     assert c.get("/v1/config").json()["google_client_id"] == "our-app.apps.googleusercontent.com"
 
 
-def test_firestore_usage_counts_and_limits(relay, monkeypatch):
+def fake_firestore_client(monkeypatch):
     """FirestoreUsage against a tiny stand-in for google.cloud.firestore."""
     import sys
     import types
-    r, _, _ = relay
     store = {}
 
     class Snap:
@@ -129,9 +128,11 @@ def test_firestore_usage_counts_and_limits(relay, monkeypatch):
         def __init__(self, key): self.key = key
         def get(self, transaction=None): return Snap(store.get(self.key))
         def set(self, data): store[self.key] = data
+        def delete(self): store.pop(self.key, None)
 
     class Tx:
         def set(self, ref, data): store[ref.key] = data
+        def delete(self, ref): ref.delete()
 
     class Col:
         def document(self, key): return Ref(key)
@@ -146,6 +147,12 @@ def test_firestore_usage_counts_and_limits(relay, monkeypatch):
     monkeypatch.setitem(sys.modules, "google.cloud.firestore", fake)
     monkeypatch.setitem(sys.modules, "google.cloud", types.ModuleType("google.cloud"))
     sys.modules["google.cloud"].firestore = fake
+    return Client
+
+
+def test_firestore_usage_counts_and_limits(relay, monkeypatch):
+    r, _, _ = relay
+    Client = fake_firestore_client(monkeypatch)
     u = r.FirestoreUsage(Client())
     # New Cloud Run workers share verification state through the same Firestore document.
     with monkeypatch.context() as patch:
@@ -838,12 +845,23 @@ def test_max_to_pro_waits_for_the_end_of_the_paid_period(relay, monkeypatch):
     gets = {"subscriptions/sub_m": {"id": "sub_m", "customer": "cus_m", "status": "active",
                                      "items": {"data": [{"id": "si_m", "price": {"id": "price_max", "unit_amount": 10000},
                                                          "current_period_end": end}]}, "schedule": None},
-            "subscription_schedules/sch_1": {"id": "sch_1", "current_phase": {"start_date": end - 30 * 86400, "end_date": end}}}
+            "subscription_schedules/sch_1": {"id": "sch_1", "customer": "cus_m", "subscription": "sub_m",
+                "status": "active", "end_behavior": "release",
+                "current_phase": {"start_date": end - 30 * 86400, "end_date": end},
+                "phases": [{"start_date": end - 30 * 86400, "end_date": end,
+                            "items": [{"price": "price_max", "quantity": 1}]}]}}
     monkeypatch.setattr(r, "stripe_get", lambda path, params=None: gets[path])
     calls = []
     def api(path, form, method="POST", **opts):
         calls.append((path, dict(form)))
-        return {"id": "sch_1", "status": "released" if path.endswith("release") else "active"}
+        if path.endswith("release"):
+            return {"id": "sch_1", "status": "released", "released_subscription": "sub_m"}
+        schedule = gets["subscription_schedules/sch_1"]
+        gets["subscriptions/sub_m"]["schedule"] = "sch_1"
+        if path == "subscription_schedules/sch_1":
+            schedule["phases"].append({"start_date": end, "end_date": int(r._year_end(end)),
+                                       "items": [{"price": "price_proy", "quantity": 1}]})
+        return schedule
     monkeypatch.setattr(r, "stripe_api", api)
     t = auth(r, "m@x.com")
     res = c.post("/v1/billing/switch", json={"to": "pro_year"}, headers=t).json()

@@ -46,6 +46,14 @@ gcloud run deploy screenmemory-relay-beta --source . --region us-west1 --project
 
 Stripe 测试时钟只会推进 Stripe 侧的时间。服务端使用当前时间验证报价和处理未来账期。Webhook 返回 200 只表示收到了事件。若切换日期尚未到达，核对服务端的预约状态，并将到期切换列为待实测。
 
+### 只读核账
+
+- 先确认沙盒名称和 `livemode=false`。按 Stripe 的[测试订阅保留规则](https://support.stripe.com/questions/data-retention-policy-for-test-subscriptions)，测试订阅通常在创建 90 天后自动取消。单独核对 Dashboard 的 **Test auto-cancellation**、订阅的 `cancel_at`、`cancel_at_period_end` 和 `schedule`。不要为核账更改这些设置。
+- Max 预约降级时，核实 Schedule 的 `end_behavior=release`，Max 阶段结束时间、Pro 阶段开始时间和 Firestore 账号中的 `next_plan.at` 应一致。取消预约后须确认 Schedule 已释放、Max 仍有效、没有新扣款。降级实际生效后，再测一次 Pro 升级报价和期末停止续费。
+- 核对已付发票的服务期和账号的 `paid_invoice`、`invoice_start`、`invoice_end`。以 UTC 时间戳比较。正常付费账号的 `until` 含 24 小时宽限，实际账期以 `invoice_end` 为准。首次结算后若该值仍为 0，需排查两类事件的投递与匹配，不能只看套餐名称。
+- 在 Beta Firestore 的 `usage` 集合按 `user` 精确匹配登录邮箱（小写，保留加号后缀），查看 `day` 为 `credits-bought` 和 `credits-used` 的两条数据。加购余额为 `max(0, bought.n - used.n)`，缺少已用记录按 0 处理。与本人 `/v1/me` 的 `credits` 交叉核对。`credits_last` 只表示时间。核对每个已付点数包在 `fulfilled` 中各有一条对应的 Checkout 凭据，另查退款和争议调整。零初始余额且无消费、退款或冻结时，5 美元和 20 美元两包合计 16,000 点。
+- 只汇报账号代称、金额、账期、余额与核对结果。不要转发密钥、验证码、凭据 ID 或完整支付链接。
+
 ## 4 · 签名测试与跨实例去重
 
 Google Cloud CLI 需已登录个人账号，能读取 Beta Firestore 和 Cloud Logging。使用普通 PowerShell 窗口，关闭终端转录，在 server 目录运行。
@@ -59,6 +67,7 @@ python .\tools\beta_billing.py
 | 输出 | 通过标准 |
 | --- | --- |
 | Unpaid / failed / delayed subscription | 未付或失败时没有发放记录。另一笔订单延迟成功后有 Pro |
+| First invoice before paid checkout | 首张已付发票先到不会单独开通会员。已付 Checkout 到达后，不等重试即可核对准确账期。续费后重放首张发票，账期保持不变 |
 | Renewal + replay | 到期日等于模拟账期结束后 24 小时。重复通知没有额外延长 |
 | 12 concurrent deliveries | 失败点数包没有入账。另一笔 12 次并发中仅一次成功，其余 11 次已处理。余额 3000 且存在对应凭据 |
 | Distinct Cloud Run instances | 同一个 dmqa 标识的成功投递至少落在两个不同的 labels.instanceId |

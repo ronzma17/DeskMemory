@@ -678,7 +678,7 @@ class Usage:
                 self.db.execute("UPDATE accounts SET data=? WHERE user=?", (json.dumps(acct), user))
             return result
 
-    def fulfill(self, session, user, now, apply, *, adjustment=""):
+    def fulfill(self, session, user, now, apply, *, adjustment="", first_key=""):
         # Acquire the database write lock before reading any balances or subscription.
         with self.lock, self.db:
             if not self.db.execute("INSERT OR IGNORE INTO fulfilled VALUES (?, ?)", (session, now)).rowcount:
@@ -691,6 +691,10 @@ class Usage:
                 points, customer, action = apply(acct, left)
             else:
                 points, customer, action = apply(acct)
+            if first_key and (first := self.get_account(first_key)):
+                if customer:
+                    _refine_first_term(acct, first, now)
+                self.db.execute("DELETE FROM accounts WHERE user=?", (first_key,))
             if points:
                 self.db.execute("INSERT INTO usage VALUES (?, 'credits-bought', ?) ON CONFLICT(user,day) "
                                 "DO UPDATE SET n=n+excluded.n", (user, points))
@@ -964,7 +968,7 @@ class FirestoreUsage:
 
         return claim(self.db.transaction())
 
-    def fulfill(self, session, user, now, apply, *, adjustment=""):
+    def fulfill(self, session, user, now, apply, *, adjustment="", first_key=""):
         from google.cloud import firestore
         receipt = self.db.collection("fulfilled").document(session)
         accounts = self.db.collection("accounts")
@@ -985,6 +989,10 @@ class FirestoreUsage:
                 points, customer, action = apply(acct, max(0, prev.get("n", 0) - spent.get("n", 0)))
             else:
                 points, customer, action = apply(acct)
+            pending = accounts.document(first_key) if first_key else None
+            first = pending.get(transaction=tx).to_dict() if pending is not None else None
+            if first and customer:
+                _refine_first_term(acct, first, now)
             if points:
                 if not adjustment:
                     prev = balance.get(transaction=tx).to_dict() or {}
@@ -992,6 +1000,8 @@ class FirestoreUsage:
             tx.set(account, acct)
             if customer:
                 tx.set(accounts.document("stripe:" + customer), {"user": user})
+            if first:
+                tx.delete(pending)
             tx.set(receipt, {"ts": now})
             return action
         return settle(self.db.transaction())
@@ -2146,7 +2156,7 @@ def _month_end(now):
 
 
 def _clear_switch(acct):
-    for field in ("next_plan", "scheduled_payment", "pending_upgrade", "failed_invoice",
+    for field in ("next_plan", "scheduled_payment", "paid_downgrade", "pending_upgrade", "failed_invoice",
                   "invoice_start", "invoice_created", "previous_invoices", "sub_updated_at", "switch_request",
                   "verified_max_price"):
         acct.pop(field, None)
@@ -2584,6 +2594,45 @@ def _switch_key(*parts):
     return "dm-" + hashlib.sha256(json.dumps(parts, separators=(",", ":")).encode()).hexdigest()
 
 
+def _phase_matches(phase, start, end, price):
+    items = phase.get("items") or []
+    return (bool(price) and phase.get("start_date") == start and phase.get("end_date") == end
+            and len(items) == 1 and _price_id(items[0]) == price and items[0].get("quantity") == 1)
+
+
+def _active_schedule(doc, acct, sched, start, end):
+    current = doc.get("current_phase") or {}
+    return (doc.get("id") == sched and doc.get("status") == "active" and doc.get("end_behavior") == "release"
+            and _stripe_id(doc.get("subscription")) == acct["stripe_sub"]
+            and _stripe_id(doc.get("customer")) == acct["stripe_customer"]
+            and current.get("start_date") == start and current.get("end_date") == end)
+
+
+def _release_schedule(sub, sched):
+    result = stripe_api(f"subscription_schedules/{sched}/release", {},
+                        idempotency_key=_switch_key("release", sub, sched))
+    if (result.get("id") != sched or result.get("status") != "released"
+            or _stripe_id(result.get("released_subscription")) != sub):
+        raise HTTPException(502, "Schedule release was not confirmed")
+
+
+def _check_max_phase(acct, schedule, sched, current_price, end):
+    start = (schedule.get("current_phase") or {}).get("start_date")
+    phases = schedule.get("phases") or []
+    nxt = acct.get("next_plan")
+    if (not start or not end or not start <= time.time() < end
+            or not _active_schedule(schedule, acct, sched, start, end)
+            or len(phases) != (2 if nxt else 1) or not _phase_matches(phases[0], start, end, current_price)):
+        raise HTTPException(409, "Invalid subscription schedule")
+    if nxt:
+        old_to = "pro_year" if nxt["cycle"] == "year" else "pro"
+        old_end = (_year_end if nxt["cycle"] == "year" else _month_end)(end)
+        if (nxt["at"] != end or nxt.get("schedule") != sched
+                or not _phase_matches(phases[1], end, old_end, _switch_price(old_to))):
+            raise HTTPException(409, "Schedule changed. Refresh your subscription")
+    return start
+
+
 def _plan_next(user, acct, to):
     """Keep the existing paid Max item through its actual end, excluding renewal grace."""
     sub = acct["stripe_sub"]
@@ -2596,18 +2645,14 @@ def _plan_next(user, acct, to):
         raise HTTPException(409, "Cannot schedule a plan change right now")
     sched = _stripe_id(s.get("schedule"))
     prior = (acct.get("next_plan") or {}).get("schedule")
-    if prior and prior != sched:
+    if (prior or sched) and prior != sched:
         raise HTTPException(409, "Schedule changed. Refresh your subscription")
     if not sched:
         sched = stripe_api("subscription_schedules", {"from_subscription": sub}).get("id")
     if not sched:
         raise HTTPException(502, "Missing subscription schedule")
     schedule = stripe_get(f"subscription_schedules/{sched}")
-    phase = schedule.get("current_phase") or {}
-    start = phase.get("start_date") or item.get("current_period_start") or s.get("current_period_start")
-    if (not start or start >= end or schedule.get("id") != sched or
-            _stripe_id(schedule.get("subscription")) not in ("", sub)):
-        raise HTTPException(409, "Invalid subscription schedule")
+    start = _check_max_phase(acct, schedule, sched, current_price, end)
     form = {"end_behavior": "release", "proration_behavior": "none",
             "phases[0][items][0][price]": current_price, "phases[0][items][0][quantity]": 1,
             "phases[0][start_date]": start, "phases[0][end_date]": end,
@@ -2615,13 +2660,31 @@ def _plan_next(user, acct, to):
             "phases[1][billing_cycle_anchor]": "phase_start",
             "phases[1][items][0][price]": price, "phases[1][items][0][quantity]": 1,
             "phases[1][duration][interval]": cycle, "phases[1][duration][interval_count]": 1}
-    result = stripe_api(f"subscription_schedules/{sched}", form)
-    if result.get("id") != sched:
-        raise HTTPException(502, "Schedule update was not confirmed")
+
+    def confirmed(result):
+        updated = result.get("phases") or []
+        pro_end = (_year_end if cycle == "year" else _month_end)(end)
+        return (_active_schedule(result, acct, sched, start, end) and len(updated) == 2
+                and _phase_matches(updated[0], start, end, current_price)
+                and _phase_matches(updated[1], end, pro_end, price))
+
+    try:
+        result = stripe_api(f"subscription_schedules/{sched}", form)
+        if not confirmed(result):
+            raise HTTPException(502, "Schedule update was not confirmed")
+    except HTTPException:
+        # A timeout may have committed the change. Never release an existing,
+        # externally modified or already transitioning schedule on an error.
+        latest = stripe_get(f"subscription_schedules/{sched}")
+        if not confirmed(latest):
+            if (not prior and latest == schedule and time.time() < end):
+                _release_schedule(sub, sched)
+            raise
     upcoming = {"plan": "pro", "cycle": cycle, "at": end}
 
     def record(current):
-        if current.get("stripe_sub") != sub or current.get("paid_plan") != "max" or current.get("ended"):
+        if (current.get("stripe_sub") != sub or current.get("stripe_customer") != acct["stripe_customer"]
+                or current.get("paid_plan") != "max" or current.get("ended")):
             raise HTTPException(409, "Subscription changed")
         current["next_plan"] = dict(upcoming, schedule=sched)
         current.pop("scheduled_payment", None)
@@ -2634,15 +2697,22 @@ def _keep_plan(user: str, sub: str) -> dict:
     """Retain the local schedule until Stripe confirms the release."""
     acct = get_usage().get_account(user) or {}
     sched = (acct.get("next_plan") or {}).get("schedule")
-    if not sched or acct.get("stripe_sub") != sub:
+    if not sched or acct.get("stripe_sub") != sub or acct.get("scheduled_payment"):
         raise HTTPException(409, "No matching scheduled change")
     try:
-        result = stripe_api(f"subscription_schedules/{sched}/release", {},
-                            idempotency_key=_switch_key("release", sub, sched))
+        schedule = stripe_get(f"subscription_schedules/{sched}")
+        if schedule.get("status") == "released":
+            if schedule.get("id") != sched or _stripe_id(schedule.get("released_subscription")) != sub:
+                raise HTTPException(409, "Could not verify this schedule")
+        else:
+            snapshot, item = _managed_subscription(acct)
+            end = item.get("current_period_end") or snapshot.get("current_period_end")
+            if _stripe_id(snapshot.get("schedule")) != sched or _plan_cents().get(_price_of(item)) != "max":
+                raise HTTPException(409, "Schedule changed. Refresh your subscription")
+            _check_max_phase(acct, schedule, sched, _price_id(item), end)
+            _release_schedule(sub, sched)
     except StripeGone as exc:
         raise HTTPException(409, "Could not verify this schedule") from exc
-    if result.get("id") != sched or result.get("status") != "released":
-        raise HTTPException(502, "Schedule release was not confirmed")
 
     def clear(current):
         if current.get("stripe_sub") == sub and (current.get("next_plan") or {}).get("schedule") == sched:
@@ -2720,13 +2790,71 @@ def _pending_payment(user, acct, to, invoice, pending, target):
     return _update_account(user, record)
 
 
+def _check_paid_downgrade(acct, snapshot, item, invoice):
+    """Recognize only the final paid Pro phase of our own two-phase downgrade."""
+    sched = _stripe_id(snapshot.get("schedule"))
+    start, end = acct.get("invoice_start"), acct.get("invoice_end")
+    cycle = acct.get("billing_cycle")
+    error = _PlanProblem(409, "current_invoice", "Check the current invoice and schedule first")
+    if (not sched or acct.get("paid_downgrade") != sched or acct.get("paid_plan") != "pro"
+            or acct.get("next_plan") or acct.get("ended") or acct.get("pending_upgrade")
+            or snapshot.get("pending_update") or not start or not end or not start <= time.time() < end
+            or cycle not in ("year", "month") or end != (_year_end if cycle == "year" else _month_end)(start)
+            or (item.get("current_period_start") or snapshot.get("current_period_start")) != start
+            or (item.get("current_period_end") or snapshot.get("current_period_end")) != end
+            or not invoice.get("id") or invoice["id"] != acct.get("paid_invoice")
+            or _subscription_id(invoice) != acct["stripe_sub"]
+            or _stripe_id(invoice.get("customer")) != acct["stripe_customer"]
+            or invoice.get("status") != "paid" or invoice.get("paid") is False or invoice.get("amount_remaining")
+            or (invoice.get("lines") or {}).get("has_more")):
+        raise error
+    price = _switch_price("pro_year" if cycle == "year" else "pro")
+    line, cents = _term_line(invoice)
+    period = line.get("period") or {}
+    if (not price or _price_id(item) != price or _price_id(line) != price or _plan_cents().get(cents) != "pro"
+            or period.get("start") != start or period.get("end") != end or line.get("quantity", 1) != 1):
+        raise error
+    schedule = stripe_get(f"subscription_schedules/{sched}")
+    phases = schedule.get("phases") or []
+    if (not _active_schedule(schedule, acct, sched, start, end) or len(phases) != 2
+            or phases[0].get("end_date") != start or not _phase_matches(phases[1], start, end, price)):
+        raise error
+    return sched
+
+
+def _subscription_with_invoice(acct):
+    snapshot, item = _managed_subscription(acct, with_invoice=True)
+    invoice = snapshot.get("latest_invoice") or {}
+    if isinstance(invoice, str):
+        invoice = stripe_get("invoices/" + urllib.parse.quote(invoice, safe=""))
+    return snapshot, item, invoice
+
+
+def _release_paid_downgrade(user, acct, *, quoted_item=None):
+    # Release only after an explicit cancellation or authenticated upgrade.
+    # No preview, webhook or account refresh can trigger a Stripe write.
+    latest = get_usage().get_account(user) or {}
+    keys = ("stripe_sub", "stripe_customer", "paid_invoice", "paid_downgrade", "invoice_start", "invoice_end")
+    if any(latest.get(k) != acct.get(k) for k in keys):
+        raise HTTPException(409, "Subscription changed")
+    snapshot, item, invoice = _subscription_with_invoice(acct)
+    if quoted_item is not None and quoted_item != item["id"]:
+        raise HTTPException(409, "Subscription changed")
+    sched = _check_paid_downgrade(latest, snapshot, item, invoice)
+    _release_schedule(acct["stripe_sub"], sched)
+    current, active = _managed_subscription(acct)
+    if (current.get("schedule") or current.get("pending_update") or active.get("id") != item.get("id")
+            or _price_id(active) != _price_id(item) or _stripe_id(current.get("latest_invoice")) != invoice["id"]
+            or (active.get("current_period_start") or current.get("current_period_start")) != acct["invoice_start"]
+            or (active.get("current_period_end") or current.get("current_period_end")) != acct["invoice_end"]):
+        raise HTTPException(409, "Subscription changed")
+    return current
+
+
 def _upgrade(user, acct, to, confirmation):
     """Quote first, then update the same subscription. Old clients cannot silently charge a card."""
     sub = acct["stripe_sub"]
-    snapshot, item = _managed_subscription(acct, with_invoice=True)
-    last = snapshot.get("latest_invoice")
-    if isinstance(last, str):
-        last = stripe_get("invoices/" + urllib.parse.quote(last, safe=""))
+    snapshot, item, last = _subscription_with_invoice(acct)
     if not last or not last.get("id") or _subscription_id(last) != sub or _stripe_id(last.get("customer")) != acct["stripe_customer"]:
         raise _PlanProblem(409, "current_invoice", "Cannot verify the existing invoice")
     target = _upgrade_target(to)
@@ -2753,8 +2881,10 @@ def _upgrade(user, acct, to, confirmation):
                 or not _price_id(item) or _price_id(previous_row) != _price_id(item)):
             raise HTTPException(409, "Please refresh the current billing period")
         last = previous
-    if snapshot.get("schedule") or last.get("status") != "paid":
+    if last.get("status") != "paid":
         raise _PlanProblem(409, "current_invoice", "Check the current invoice and schedule first")
+    if snapshot.get("schedule"):
+        _check_paid_downgrade(acct, snapshot, item, last)
     if _plan_cents().get(_price_of(item)) != "pro":
         # Recover from a lost response without making another purchase.
         if _price_id(item) == target["price"] and _paid_receipt(user, last, time.time(), expected=target):
@@ -2794,6 +2924,19 @@ def _upgrade(user, acct, to, confirmation):
         return True
     if not _update_account(user, reserve):
         raise HTTPException(409, "Account changed")
+    if snapshot.get("schedule"):
+        try:
+            _release_paid_downgrade(user, acct, quoted_item=item["id"])
+            if _upgrade_preview(acct, item, target)[0] != due:
+                raise _PlanProblem(409, "quote_changed", "Review the new quote")
+        except HTTPException:
+            # We have not submitted a subscription update. A failed release
+            # or changed quote must not block a fresh, explicit confirmation.
+            def undo(current):
+                if (current.get("switch_request") or {}).get("key") == key:
+                    current.pop("switch_request")
+            _update_account(user, undo)
+            raise
     form = {"items[0][id]": item["id"], "items[0][price]": target["price"], "items[0][quantity]": 1,
             **_UPGRADE_TERMS, "payment_behavior": "pending_if_incomplete", "expand[]": "latest_invoice"}
     try:
@@ -2936,6 +3079,14 @@ def billing_portal(authorization: str | None = Header(None)):
 
 def _apply_payment(acct, fields):
     previous = acct.get("paid_invoice")
+    nxt = acct.get("next_plan") or {}
+    acct.pop("paid_downgrade", None)
+    if (acct.get("paid_plan") == "max" and fields["paid_plan"] == nxt.get("plan") == "pro"
+            and fields["billing_cycle"] == nxt.get("cycle") and fields["invoice_start"] == nxt.get("at")
+            and nxt.get("schedule")):
+        # The already-paid Pro item remains bound for one whole period. Retain
+        # its identity privately even though the UI no longer has a pending plan.
+        acct["paid_downgrade"] = nxt["schedule"]
     if previous and previous != fields["paid_invoice"]:
         acct["previous_invoices"] = (acct.get("previous_invoices", []) + [previous])[-16:]
     acct.update(fields)
@@ -3107,6 +3258,61 @@ def _billing_event(user, sub, customer, obj, kind, created, now):
     return {"ok": True}
 
 
+def _first_key(customer, sub):
+    # Stripe creates one subscription_create invoice per subscription. The
+    # rendezvous key contains neither a billing email nor an account identifier.
+    if customer and sub:
+        return "first-invoice:" + hashlib.sha256(f"{customer}\0{sub}".encode()).hexdigest()
+    return ""
+
+
+def _refine_first_term(acct, first, now):
+    """Refine Checkout's provisional dates only. Never change a tier or clear a pending switch."""
+    if (acct.get("ended") or acct.get("why") != "paid" or acct.get("invoice_end")
+            or acct.get("paid_invoice") not in (None, "", first["id"])
+            or acct.get("paid_plan") != first["plan"] or acct.get("billing_cycle") != first["cycle"]
+            or first["end"] <= now):
+        return False
+    acct.update(paid_invoice=first["id"], invoice_start=first["start"], invoice_end=first["end"],
+                invoice_created=first["created"], until=first["end"] + GRACE)
+    return True
+
+
+def _first_invoice(u, invoice, customer, sub, now):
+    """Join two independently signed events in either order, including on different workers."""
+    key = _first_key(customer, sub)
+    row, cents = _term_line(invoice)
+    period = row.get("period") or {}
+    start, end = period.get("start"), period.get("end")
+    name = _plan_cents().get(cents)
+    if (not key or not invoice.get("id") or not name or invoice.get("status") != "paid"
+            or invoice.get("paid") is False or invoice.get("amount_remaining")
+            or invoice.get("currency", "usd") != "usd" or (invoice.get("lines") or {}).get("has_more")
+            or type(start) not in (int, float) or type(end) not in (int, float)
+            or not 0 < start <= now < end or not math.isfinite(end)):
+        return {"ok": True, "note": "unmatched or stale first invoice"}
+    first = {"id": invoice["id"], "plan": name, "cycle": _terms(cents)["billing_cycle"],
+             "start": start, "end": end, "created": invoice.get("created") or 0}
+
+    # Persist only the validated term. Checkout reads and consumes it in its
+    # fulfillment transaction. Re-read the customer AFTER writing, in case the
+    # Checkout transaction committed just before this write. Never use an
+    # invoice email to choose the owner, even when it matches a known account.
+    u.set_account(key, first)
+    user = (u.get_account("stripe:" + customer) or {}).get("user")
+
+    def reconcile(acct):
+        if acct.get("stripe_customer") != customer or acct.get("stripe_sub") != sub:
+            return None
+        return _refine_first_term(acct, first, now)
+
+    applied = _update_account(user, reconcile) if user else None
+    if applied is None:
+        return {"ok": True, "note": "first invoice saved for checkout"}
+    u.delete_account(key)
+    return {"ok": True} if applied else {"ok": True, "note": "duplicate or mismatched first invoice"}
+
+
 @app.post("/v1/stripe/webhook")
 async def stripe_webhook(request: Request):
     raw = await request.body()
@@ -3114,7 +3320,8 @@ async def stripe_webhook(request: Request):
     kind, obj, now = ev.get("type", ""), (ev.get("data") or {}).get("object") or {}, time.time()
     u = get_usage()
     customer = _stripe_id(obj.get("customer"))
-    user = (u.get_account("stripe:" + customer) or {}).get("user", "") if customer else ""
+    if kind == "invoice.paid" and obj.get("billing_reason") == "subscription_create":
+        return _first_invoice(u, obj, customer, _subscription_id(obj), now)
     if kind in ("charge.dispute.created", "charge.dispute.closed"):
         return _dispute(obj, now, closed=kind.endswith(".closed"))
     if kind in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
@@ -3187,7 +3394,7 @@ async def stripe_webhook(request: Request):
                 return 0, customer, "refund"
             return 0, customer, old if live and old and new_sub else "granted"
 
-        action = u.fulfill(session, user, now, apply)
+        action = u.fulfill(session, user, now, apply, first_key="" if pack else _first_key(customer, new_sub))
         if action == "refund":
             return _undo_double(user, session)
         if action is None and not pack:
@@ -3207,14 +3414,8 @@ async def stripe_webhook(request: Request):
         return {"ok": True}
     if kind == "charge.refunded":
         return _pack_refunded(obj, now)
+    user = (u.get_account("stripe:" + customer) or {}).get("user", "") if customer else ""
     if not user:
-        # An initial invoice may arrive before Checkout associates the customer
-        # with the app account. Retry for a limited time, never grant by email.
-        created = ev.get("created") or 0
-        if (kind == "invoice.paid" and obj.get("billing_reason") == "subscription_create"
-                and customer and _subscription_id(obj) and obj.get("id") and 0 <= now - created < 86400
-                and _price_cents(obj) in _plan_cents()):
-            raise HTTPException(503, "Waiting for subscription checkout")
         return {"ok": True, "note": "unknown customer"}
     acct = u.get_account(user) or {}
     sub = obj.get("id") if kind.startswith("customer.subscription.") else _subscription_id(obj)
@@ -3464,8 +3665,12 @@ def _stop_renewal(user, form):
     path = "subscriptions/" + urllib.parse.quote(sub, safe="")
     current = stripe_get(path)
     if (current.get("id") != sub or _stripe_id(current.get("customer")) != acct["stripe_customer"]
-            or current.get("schedule") or current.get("status") not in ("active", "trialing", "past_due")):
+            or current.get("status") not in ("active", "trialing", "past_due")):
         raise HTTPException(409, "Use Manage subscription")
+    if current.get("schedule"):
+        if not acct.get("paid_downgrade") or (acct.get("switch_request") or {}).get("until", 0) > started:
+            raise HTTPException(409, "Use Manage subscription")
+        current = _release_paid_downgrade(user, acct)
     if not current.get("cancel_at_period_end"):
         result = stripe_api(path, {**form, "cancel_at_period_end": "true"})
         if result.get("id") != sub or not result.get("cancel_at_period_end"):

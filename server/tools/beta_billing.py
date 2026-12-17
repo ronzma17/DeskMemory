@@ -85,7 +85,9 @@ def run(secret, read, run_id, send=request):
         return read("accounts", uid)
 
     def balance():
-        return int(read("usage", uid + "|credits-bought").get("n", 0))
+        bought = int(read("usage", uid + "|credits-bought").get("n", 0))
+        used = int(read("usage", uid + "|credits-used").get("n", 0))
+        return max(0, bought - used)
 
     def emit(kind, obj, parallel=False):
         event = {"id": "evt_dmqa_" + secrets.token_hex(12), "type": kind, "livemode": False,
@@ -110,9 +112,22 @@ def run(secret, read, run_id, send=request):
         require(not account().get("paid_plan") and not read("fulfilled", failed["id"]), "Unpaid grant")
     emit("checkout.session.completed", checkout)
     require(not account().get("paid_plan") and not read("fulfilled", checkout["id"]), "Pending grant")
-    emit("checkout.session.async_payment_succeeded", dict(checkout, payment_status="paid"))
+    # Force the invoice to arrive before Checkout reports the delayed payment.
+    # Withhold any redelivery until AFTER inspecting the exact paid dates.
+    start = int(time.time()) - 60
+    first_end = start + 30 * 86400
+    first = {"id": "in_first_" + run_id, "customer": customer, "status": "paid", "subscription": sub,
+             "billing_reason": "subscription_create", "currency": "usd", "created": start,
+             "lines": {"data": [{"price": {"unit_amount": 1699}, "period": {"start": start, "end": first_end}}]}}
+    emit("invoice.paid", first)
+    require(not account().get("paid_plan") and not read("fulfilled", checkout["id"]), "Invoice alone granted access")
+    emit("checkout.session.async_payment_succeeded", dict(checkout, invoice=first["id"], payment_status="paid"))
     before = account()
     require(before.get("plan") == "pro" and before.get("stripe_sub") == sub, "Delayed Pro grant missing")
+    require(before.get("paid_invoice") == first["id"] and int(before["invoice_start"]) == start
+            and int(before["invoice_end"]) == first_end and float(before["until"]) == first_end + 86400,
+            "First paid term was not matched without redelivery")
+    print("PASS  First invoice before paid checkout, exact term without redelivery")
     print("PASS  Unpaid / failed / delayed subscription")
     end = int(time.time()) + 61 * 86400
     invoice = {"id": "in_dmqa_" + run_id, "customer": customer, "status": "paid",
@@ -123,6 +138,10 @@ def run(secret, read, run_id, send=request):
         renewed = account()
         require(renewed.get("plan") == "pro" and float(renewed["until"]) == end + 86400
                 and float(renewed["until"]) > float(before["until"]), "Renewal date mismatch")
+    emit("invoice.paid", first)
+    after = account()
+    require(after.get("paid_invoice") == invoice["id"] and float(after["until"]) == end + 86400,
+            "Late first invoice replaced a renewal")
     print("PASS  Renewal + replay: paid period end + 24 h, no extra month")
     pack = dict(checkout, id=checkout["id"] + "_pack", mode="payment", payment_link=PACK,
                 amount_subtotal=500, amount_total=500)

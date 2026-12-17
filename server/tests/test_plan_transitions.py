@@ -126,16 +126,21 @@ class Billing:
         if path == "subscription_schedules":
             self.current["schedule"] = "sub_sched_test"
             period = {"start_date": self.start, "end_date": self.end}
+            items = [{"price": self.current["items"]["data"][0]["price"]["id"], "quantity": 1}]
             self.schedule = {"id": "sub_sched_test", "status": "active", "subscription": "sub_test",
-                             "customer": "cus_test", "current_phase": period, "phases": [period]}
+                             "customer": "cus_test", "end_behavior": "release",
+                             "current_phase": period, "phases": [dict(period, items=items)]}
             return deepcopy(self.schedule)
         if path == SCHEDULE:
             if self.outcome == "schedule_error":
                 raise self.r.HTTPException(502, "Change failed")
+            term = self.r._year_end if form["phases[1][duration][interval]"] == "year" else self.r._month_end
+            self.schedule["end_behavior"] = form["end_behavior"]
             self.schedule["phases"] = [
                 {"start_date": self.start, "end_date": self.end,
-                 "items": [{"price": form["phases[0][items][0][price]"]}]},
-                {"start_date": self.end, "items": [{"price": form["phases[1][items][0][price]"]}]},
+                 "items": [{"price": form["phases[0][items][0][price]"], "quantity": 1}]},
+                {"start_date": self.end, "end_date": int(term(self.end)),
+                 "items": [{"price": form["phases[1][items][0][price]"], "quantity": 1}]},
             ]
             return deepcopy(self.schedule)
         if path == SCHEDULE + "/release":
@@ -143,7 +148,7 @@ class Billing:
                 raise self.r.HTTPException(502, "Release failed")
             self.current["schedule"] = None
             self.schedule = None
-            return {"id": "sub_sched_test", "status": "released"}
+            return {"id": "sub_sched_test", "status": "released", "released_subscription": "sub_test"}
         raise AssertionError(f"Unexpected Stripe POST {path}")
 
     def event(self, kind, obj, key, created=None):
@@ -673,19 +678,156 @@ def test_expired_verification_allows_a_fresh_upgrade(billing, webhook, monkeypat
     b.check("max_year", NEW_END["max_year"] + 601, "in_new")
 
 
-def test_initial_paid_event_before_checkout_can_be_retried(billing):
+def first_purchase(plan="max"):
+    doc = invoice("in_first", plan, NOW, NEW_END["max_year" if cycle(plan) == "year" else "max"])
+    doc.update(billing_reason="subscription_create", customer_email="untrusted@example.invalid")
+    checkout = pack(mode="subscription", customer="cus_test", subscription="sub_test", invoice="in_first",
+                    amount_subtotal=CENTS[plan], amount_total=CENTS[plan], currency="usd")
+    return doc, checkout
+
+
+@pytest.mark.parametrize("plan", ["pro", "max", "pro_year", "max_year"])
+@pytest.mark.parametrize("first", ["invoice", "checkout", "existing_customer"])
+def test_first_payment_order_does_not_need_redelivery(billing, monkeypatch, plan, first):
     b = billing
-    doc = invoice("in_first", "max", NOW, NEW_END["max"])
-    doc["billing_reason"] = "subscription_create"
-    raw, headers = _signed(b.r, {"type": "invoice.paid", "id": "evt_first",
-                                 "created": NOW, "data": {"object": doc}})
-    assert b.client.post("/v1/stripe/webhook", content=raw, headers=headers).status_code == 503
-    assert not (b.r.usage.get_account(USER) or {}).get("paid_plan")
-    b.event("checkout.session.completed", pack(mode="subscription", customer="cus_test",
-            subscription="sub_test", invoice="in_first", amount_subtotal=10000, amount_total=10000,
-            currency="usd"), "delayed")
+    doc, checkout = first_purchase(plan)
+    welcome = []
+    monkeypatch.setattr(b.r, "_welcome_mail", lambda *a: welcome.append(a))
+    if first == "existing_customer":
+        b.r.usage.set_account("stripe:cus_test", {"user": USER})
+        b.r.usage.set_account(USER, {"stripe_customer": "cus_test", "stripe_sub": "sub_old", "ended": True})
+    if first != "checkout":
+        b.event("invoice.paid", doc, "first")
+        b.event("invoice.paid", doc, "again")
+        assert not (b.r.usage.get_account(USER) or {}).get("paid_plan")
+        assert not b.r.usage.get_account(doc["customer_email"])
+        assert not welcome
+    b.now += 120
+    b.event("checkout.session.completed", checkout, "checkout")
+    if first == "checkout":
+        b.event("invoice.paid", doc, "first")
+    end = doc["lines"]["data"][0]["period"]["end"]
+    b.check(plan, end, "in_first")
+    b.event("invoice.paid", doc, "replayed")
+    b.event("checkout.session.completed", checkout, "replayed_checkout")
+    b.check(plan, end, "in_first")
+    assert len(welcome) == 1
+
+
+@pytest.mark.parametrize("case", ["open", "outstanding", "wrong_invoice", "currency", "different_tier",
+                                  "different_term", "incomplete", "future", "other_customer", "other_subscription"])
+def test_invalid_or_unrelated_first_invoice_never_makes_a_paid_term(billing, case):
+    b = billing
+    doc, checkout = first_purchase()
+    if case == "open":
+        doc["status"] = "open"
+    elif case == "outstanding":
+        doc["amount_remaining"] = 10
+    elif case == "wrong_invoice":
+        doc["id"] = "in_other"
+    elif case == "currency":
+        doc["currency"] = "eur"
+    elif case == "different_tier":
+        doc, _ = first_purchase("pro")
+    elif case == "different_term":
+        doc, _ = first_purchase("max_year")
+    elif case == "incomplete":
+        doc["lines"]["has_more"] = True
+    elif case == "future":
+        doc["lines"]["data"][0]["period"]["start"] = NOW + 300
+    elif case == "other_customer":
+        doc["customer"] = "cus_other"
+    else:
+        doc["subscription"] = doc["lines"]["data"][0]["subscription"] = "sub_other"
+    b.event("invoice.paid", doc, "early")
+    b.event("checkout.session.completed", checkout, "checkout")
+    b.event("invoice.paid", doc, "late")
+    a = b.r.usage.get_account(USER)
+    assert a["paid_plan"] == "max" and a["billing_cycle"] == "month"
+    assert a["invoice_end"] == 0 and a["paid_invoice"] == "in_first"
+
+
+def test_initial_invoice_waits_for_delayed_success_across_workers(billing, tmp_path, monkeypatch):
+    b = billing
+    doc, checkout = first_purchase("pro")
+    doc.update(amount_due=1359, amount_paid=1359, total=1359)
+    doc["parent"] = {"subscription_details": {"subscription": doc.pop("subscription")}}
+    other = b.r.Usage(str(tmp_path / "u.db"))
+    try:
+        b.event("invoice.paid", doc, "early")
+        monkeypatch.setattr(b.r, "usage", other)
+        b.event("checkout.session.completed", dict(checkout, payment_status="unpaid"), "unpaid")
+        assert not (other.get_account(USER) or {}).get("paid_plan")
+        b.event("checkout.session.async_payment_succeeded", dict(checkout, amount_total=1359), "late")
+        b.check("pro", NEW_END["max"], "in_first")
+    finally:
+        other.db.close()
+
+
+def test_late_first_invoice_cannot_clear_renewal_choices_or_replace_upgrade(billing):
+    b = billing
+    doc, checkout = first_purchase("pro")
+    b.event("checkout.session.completed", checkout, "checkout")
+    a = b.r.usage.get_account(USER)
+    a.update(cancels=True, failed_invoice="in_renew", switch_request={"price": "price_max"})
+    b.r.usage.set_account(USER, a)
     b.event("invoice.paid", doc, "first")
-    b.check("max", NEW_END["max"], "in_first")
+    current = b.r.usage.get_account(USER)
+    assert current["invoice_end"] == NEW_END["max"] and current["cancels"]
+    assert current.get("failed_invoice") == "in_renew" and current.get("switch_request") == a["switch_request"]
+    current.update(paid_plan="max", plan="max", paid_invoice="in_upgrade", invoice_end=NEW_END["max"]+60)
+    b.r.usage.set_account(USER, current)
+    b.event("invoice.paid", doc, "late")
+    assert b.r.usage.get_account(USER) == current
+
+
+@pytest.mark.parametrize("when", ["before", "after", "checkout_first", "invoice_first"])
+def test_initial_invoice_and_checkout_cross_worker_interleavings(billing, monkeypatch, when):
+    from server.tests.test_relay import fake_firestore_client
+    b = billing
+    Client = fake_firestore_client(monkeypatch)
+    worker, other = b.r.FirestoreUsage(Client()), b.r.FirestoreUsage(Client())
+    monkeypatch.setattr(b.r, "usage", worker)
+    doc, checkout = first_purchase()
+    key = b.r._first_key(checkout["customer"], checkout["subscription"])
+    original = worker.set_account
+
+    def finish():
+        with monkeypatch.context() as change:
+            change.setattr(b.r, "usage", other)
+            b.event("checkout.session.completed", checkout, "payment")
+
+    def handoff(name, record):
+        if name == key and when == "before":
+            finish()
+        original(name, record)
+        if name == key and when == "after":
+            finish()
+
+    monkeypatch.setattr(worker, "set_account", handoff)
+    if when == "checkout_first":
+        finish()
+    b.event("invoice.paid", doc, "invoice")
+    if when == "invoice_first":
+        assert not worker.get_account(USER)
+        receipt = other.get_account(key)
+        assert receipt and set(receipt) == {"id", "plan", "cycle", "start", "end", "created"}
+        finish()
+    acct = worker.get_account(USER)
+    assert acct["paid_invoice"] == doc["id"] and acct["invoice_end"] == NEW_END["max"]
+    assert acct["until"] == NEW_END["max"] + b.r.GRACE and not other.get_account(key)
+
+
+def test_initial_invoice_persistence_failure_is_not_acknowledged(billing, monkeypatch):
+    b = billing
+    doc, _ = first_purchase()
+    def unavailable(*args):
+        raise b.r.HTTPException(503, "storage unavailable")
+    monkeypatch.setattr(b.r.usage, "set_account", unavailable)
+    raw, headers = _signed(b.r, {"type": "invoice.paid", "created": NOW, "data": {"object": doc}})
+    result = b.client.post("/v1/stripe/webhook", content=raw, headers=headers)
+    assert result.status_code == 503 and "storage unavailable" in result.text
+    assert not b.r.usage.get_account(USER)
 
 
 def test_portal_configuration_failure_keeps_paid_account(billing, monkeypatch):
