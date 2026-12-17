@@ -340,6 +340,9 @@ class FileWatcher:
         self.control, self.since = control, since
         self._safe = getattr(settings, "safe_mode", False)
         self._settings_revision = None
+        # Old names of excluded folders can still appear in delayed watchdog events.
+        # These apply only to the current writer's queue, never to saved settings.
+        self._renamed: dict[str, tuple[str, float]] = {}
         self.db_path = db_path
         # keep_raw: also remember the raw OS events (for debugging / tests).
         # Setting DESKMEMORY_DEBUG_FILES=1 prints them as they arrive.
@@ -454,6 +457,9 @@ class FileWatcher:
         moved = renamed_exclusions(events, self.exclude_folders)
         if not moved:
             return
+        until = max(e.ts for e in events if e.kind == "moved" and e.is_dir) + PAIR_WINDOW_SEC
+        for old, new in moved:
+            self._renamed[old] = new, until
         import json
         import secrets
         from .privacy import load_settings, save_settings
@@ -469,9 +475,35 @@ class FileWatcher:
                 items.append({"id": secrets.token_hex(4), "kind": "folder", "args": [old[:300], new[:300]],
                               "ts": time.time(), "read": False})
             store.set_meta("notices", json.dumps(items[-50:]))
-            print(f"[files] excluded folder renamed: {moved}")
+            print("[files] followed an excluded folder rename")
         except Exception as e:                       # never stop recording files over this
-            print(f"[files] couldn't follow a renamed folder: {e}")
+            print(f"[files] couldn't follow a renamed folder: {type(e).__name__}")
+
+    def _retire_names(self, ts, kind, src, dest, is_dir):
+        # A new directory can immediately reuse the old name. Older events may
+        # still be queued for a full pairing window after their timestamp.
+        target = {"created": src, "moved": dest}.get(kind) if is_dir else None
+        for old, (new, until) in list(self._renamed.items()):
+            if target and os.path.normcase(target) == os.path.normcase(old):
+                self._renamed[old] = "", min(until, ts)
+            elif new not in self.exclude_folders and ts > until + PAIR_WINDOW_SEC:
+                del self._renamed[old]
+
+    def _filter_events(self, events):
+        if not self._renamed:
+            return apply_folder_exclusion(events, self.exclude_folders, self.exclude_file_words)
+        from .privacy import in_folder
+        # Use the event timestamp, not the flush time. A locked database or shutdown
+        # can delay a queued create/delete until long after the folder was renamed.
+        # Recursive child moves may arrive much later for large directories. Hide
+        # their sources only when the destination is still an excluded directory.
+        allowed = []
+        for event in events:
+            old = [path for path, (new, until) in self._renamed.items()
+                   if event.ts < until or (event.kind == "moved" and new in self.exclude_folders
+                                          and in_folder(event.path, [new]))]
+            allowed.extend(apply_folder_exclusion([event], self.exclude_folders + old, self.exclude_file_words))
+        return allowed
 
     def _run_writer(self) -> None:
         from .store import Store
@@ -495,6 +527,8 @@ class FileWatcher:
                     continue
                 ready = []
                 if raw:
+                    if self._renamed:
+                        self._retire_names(*raw)
                     if self.keep_raw:
                         self.raw.append(raw)
                     if self.debug:
@@ -504,7 +538,7 @@ class FileWatcher:
                 if not (ready or pending) or not self._active(generation) or not self._refresh(store):
                     continue
                 self._follow_renames(ready, store)
-                ready = apply_folder_exclusion(pending + ready, self.exclude_folders, self.exclude_file_words)
+                ready = self._filter_events(pending + ready)
                 pending = []
                 if ready and self._active(generation):
                     try:
@@ -520,7 +554,7 @@ class FileWatcher:
                     if not self._active(generation) or not self._refresh(store):
                         break
                     try:
-                        allowed = apply_folder_exclusion(leftover, self.exclude_folders, self.exclude_file_words)
+                        allowed = self._filter_events(leftover)
                         if allowed and self._active(generation):
                             self.saved += store.add_file_events(allowed)
                         break

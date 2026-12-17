@@ -57,3 +57,53 @@ const toast=()=>{},drawStorageCards=()=>selected=spaceCache.every;
 })().catch(e=>{console.error(e);process.exitCode=1});
 """])
     subprocess.run(["node"], input=code, text=True, encoding="utf8", check=True, timeout=10)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node unavailable")
+def test_record_private_persists_independently_of_privacy_navigation():
+    ui = (Path(__file__).parents[1] / "deskmemory/web/index.html").read_text("utf8")
+    assert ui.count('id="sPriv"') == 1
+    start = ui.index("async function loadSystem(sys)")
+    handler = ui[start:ui.index("// ---- account and security", start)]
+    code = r"""
+const assert = require("node:assert/strict");
+const nav = {disabled:false}, controls = {sPriv:nav}, $ = id => controls[id];
+const t = key => key, highlightRecommended = t, showSafe = ()=>{}, petSafe = ()=>{};
+const errors = [], toast = key => errors.push(key);
+let IS_MAC, sysCache, macPerm, api;
+controls.sysRec = {set innerHTML(html){
+  for (const [,id] of html.matchAll(/<input [^>]*id="([^"]+)"/g))
+    controls[id] = {isConnected:true,disabled:false,checked:false};
+}};
+""" + handler + r"""
+(async()=>{
+  for (IS_MAC of [true,false]) {
+    await loadSystem({record_private:false,safe_mode:false});
+    const priv = $("sRecordPrivate"), safe = $("sSafe");
+    priv.checked = true;
+    api = async()=>{throw new Error("offline")};
+    await priv.onchange();
+    assert.equal(errors.pop(),"saveChoiceError");
+    assert.equal(priv.checked,false);
+    priv.checked = true;
+    let finish;
+    api = (_,body) => new Promise(resolve => finish = () => resolve({...sysCache,...body}));
+    const pending = priv.onchange();
+    assert.equal(safe.disabled,true);
+    finish();
+    await pending;
+    assert.equal(sysCache.record_private,true);
+    api = async(_,body)=>({...sysCache,...body});
+    safe.checked = true;
+    await safe.onchange();
+    assert.equal(priv.disabled,true);
+    assert.equal(priv.checked,false);
+    assert.deepEqual(nav,{disabled:false});
+    safe.checked = false;
+    await safe.onchange();
+    assert.equal(priv.disabled,false);
+    assert.equal(priv.checked,true);
+  }
+})().catch(e=>{console.error(e);process.exitCode=1});
+"""
+    subprocess.run(["node"], input=code, text=True, encoding="utf8", check=True, timeout=10)

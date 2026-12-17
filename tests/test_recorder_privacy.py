@@ -14,6 +14,8 @@ from test_capture_timing import Clock, Stop
 
 @pytest.fixture
 def loop(tmp_path, monkeypatch):
+    from deskmemory import mac_native
+    monkeypatch.setattr(mac_native, "recording_scale", lambda: 1.0)
     cfg = Config(data_dir=tmp_path, watch_files=False, browser_history=False)
     clock, control = Clock(), recorder.Control()
     monkeypatch.setattr(recorder, "time", clock)
@@ -214,6 +216,67 @@ def test_change_of_active_window_during_capture_discards_frame(loop, monkeypatch
     loop.run()
     assert loop.ocr == 0
     assert_private(loop)
+
+
+@pytest.mark.parametrize("change", ["closed", "opened", "moved", "covered"])
+def test_changed_private_region_during_grab_discards_frame(loop, monkeypatch, change):
+    settings = load_settings(loop.cfg.data_dir)
+    settings.exclude_apps = ["private.exe"]
+    save_settings(loop.cfg.data_dir, settings)
+    hidden = ("private.exe", "private", (20, 0, 40, 20), 7)
+    before = [] if change == "opened" else [hidden]
+    after = {"closed": [], "opened": [hidden],
+             "moved": [("private.exe", "private", (15, 0, 35, 20), 7)],
+             "covered": [("other.exe", "ok", (20, 0, 40, 20), 9), hidden]}[change]
+    monkeypatch.setattr(recorder, "visible_windows", lambda: after if loop.grabs else before)
+    loop.run()
+    assert loop.grabs == 1 and loop.ocr == 0
+    assert_private(loop)
+
+
+def test_excluded_and_unidentified_app_do_not_reach_ocr(loop, monkeypatch):
+    settings = load_settings(loop.cfg.data_dir)
+    settings.exclude_apps = ["private.exe"]
+    save_settings(loop.cfg.data_dir, settings)
+    monkeypatch.setattr(recorder, "active_window", lambda: ("", "unidentified foreground"))
+    loop.run()
+    assert loop.grabs == 0
+    monkeypatch.setattr(recorder, "active_window", lambda: ("example.exe", "public"))
+    monkeypatch.setattr(recorder, "visible_windows", lambda: [
+        ("private.exe", "private", (10, 0, 20, 20), 7),
+        ("", "unidentified", (25, 0, 40, 20), 8)])
+    seen = []
+    def recognize(image, *_):
+        seen.append([image.getpixel((x, 5)) for x in (5, 15, 35)])
+        return "public", []
+    monkeypatch.setattr(recorder, "MultiOcr", lambda langs: NS(languages=["fake"], recognize_full=recognize))
+    loop.run()
+    assert seen == [[(255, 255, 255), (0, 0, 0), (0, 0, 0)]]
+
+
+@pytest.mark.parametrize("case", ["missing", "wrong", "punctuation", "outside", "empty", "repeated"])
+def test_uncertain_sensitive_positions_save_only_redacted_text(loop, case):
+    settings = load_settings(loop.cfg.data_dir)
+    settings.safe_mode = True
+    save_settings(loop.cfg.data_dir, settings)
+    box = (12, 3, 14, 6)
+    first = [("OTP:", (1, 3, 9, 6)), ("123456", box)]
+    loop.text = "OTP: 123456\nOTP: 654321"
+    loop.lines = [first]
+    if case == "wrong":
+        loop.lines.append([("OTP:", (1, 12, 9, 6)), ("123456", (12, 12, 14, 6))])
+    if case == "repeated":
+        loop.text = "OTP: 123456\n123456"
+    if case in ("outside", "empty"):
+        rect = (60, 60, 10, 4) if case == "outside" else (12, 12, 0, 4)
+        loop.lines.append([("OTP:", (1, 12, 9, 6)), ("654321", rect)])
+    if case == "punctuation":
+        loop.text = "password:demo.tail"
+        loop.lines = [[(w, (i * 7, 3, 6, 6)) for i, w in enumerate(["password", ":", "demo", ".", "tail"])]]
+    loop.run()
+    assert loop.db.conn.execute("SELECT image_path FROM captures").fetchall() == [("",)]
+    assert not list(loop.cfg.data_dir.rglob("*.jpg.enc"))
+    assert not any(loop.db.search(s) for s in ("123456", "654321", "demo", "tail"))
 
 
 def test_frame_released_before_idle_wait(loop, monkeypatch):

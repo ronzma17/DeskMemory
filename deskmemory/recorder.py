@@ -463,11 +463,22 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 st["skipped_privacy"] += 1
             else:
                 try:
+                    before = visible_windows()
+                    if not permitted():
+                        raise _FrameCancelled()
                     img, ox, oy = grab_screen(cfg.monitor)
                     windows = visible_windows()
                     if not permitted() or active_window() != (app, title):
-                        st["skipped_privacy"] += 1
-                        img = None
+                        raise _FrameCancelled()
+                    # A background window can close, move, or be covered during
+                    # the grab without changing the foreground app. Only use a
+                    # frame if both observations agree on the private region.
+                    mask = privacy_mask(windows, settings, (ox, oy), img.size)
+                    if before != windows and privacy_mask(before, settings, (ox, oy), img.size) != mask:
+                        raise _FrameCancelled()
+                except _FrameCancelled:
+                    st["skipped_privacy"] += 1
+                    img = None
                 except Exception as e:  # e.g. UAC prompt
                     diagnostics.record(cfg.data_dir, "capture", e)
                     print(f"[skip] capture failed: {type(e).__name__}")
@@ -477,7 +488,6 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                     # An excluded window may still be VISIBLE behind / beside the one
                     # in front. Black out exactly the part you can see, BEFORE OCR,
                     # dHash and saving, so its content never reaches disk or the index.
-                    mask = privacy_mask(windows, settings, (ox, oy), img.size)
                     if mask is not None:
                         img = apply_mask(img, mask)
                         st["masked"] += 1
@@ -510,17 +520,23 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                     saved_title = title
                                     keep_picture = True
                                     if settings.safe_mode:
-                                        boxes = sensitive_boxes(lines)
+                                        saved_title, cleaned, found = redact_capture(title, text)
+                                        # Include the title because it may supply the label
+                                        # identifying an otherwise unlabelled value in OCR.
+                                        boxes = sensitive_boxes(
+                                            lines, size=img.size,
+                                            source=((title or "").replace("\n", " ") + "\n" + (text or ""))
+                                            if found else None)
+                                        text = cleaned
                                         if boxes:
                                             draw = ImageDraw.Draw(img)
                                             for box in boxes:
                                                 draw.rectangle(box, fill=(0, 0, 0))
-                                        saved_title, text, found = redact_capture(title, text)
                                         st["redacted"] += sum(found.values())
                                         # Missing word positions or an unlocated secret:
                                         # keep only the cleaned text, never the unmasked image.
-                                        keep_picture = (bool(text.strip() and any(lines)) and saved_title == title
-                                                        and (not found or bool(boxes)))
+                                        keep_picture = (boxes is not None and bool(text.strip() and any(lines))
+                                                        and saved_title == title and (not found or bool(boxes)))
                                     kept = stored_size(img) if keep_picture else img
                                     require_permitted()
                                     rel_path = save_image(kept, cfg, ts, store.key) if keep_picture else ""
@@ -552,7 +568,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
             st["peak_rss"] = max(st["peak_rss"], me.memory_info().rss)
             # A pause or a full-screen game may last hours. Do not keep the last
             # screenshots, OCR results or drawing buffers alive for that whole time.
-            img = kept = mask = draw = windows = text = lines = saved_title = title = None
+            img = kept = mask = draw = before = windows = text = lines = saved_title = title = cleaned = None
             if getattr(ocr, "last_by_lang", None):
                 ocr.last_by_lang.clear()
             if time.monotonic() - last_saved >= STATS_EVERY_SEC:

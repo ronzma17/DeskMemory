@@ -2,7 +2,9 @@
 import json
 from types import SimpleNamespace as NS
 
-from deskmemory import favs, merge
+import pytest
+
+from deskmemory import consent, favs, merge, recorder
 from deskmemory.crypto import load_key, write_encrypted, decrypt_bytes
 from deskmemory.files import FileEvent
 from deskmemory.store import Store
@@ -99,40 +101,55 @@ def test_merge_into_a_memory_without_that_days_folder(tmp_path):
         s.close()
 
 
-def test_a_failed_account_merge_resumes_recording(tmp_path, monkeypatch):
-    """12-10: if merging with the account's backup fails, recording starts again and the
-    half-made folder is removed (it used to stay paused until the next start)."""
-    from deskmemory import ask, cloud, restore
+def recording_gate(folder):
+    consent.configure(folder, True)
+    gate = consent.RecordingGate(folder, recorder.Control(), lambda: None)
+    gate.refresh()
+    return gate
+
+
+@pytest.mark.parametrize("manual", ["no", "before", "during"])
+def test_a_failed_account_merge_releases_only_its_own_pause(tmp_path, monkeypatch, manual):
+    """Preserve pauses requested before or during a merge and remove the incomplete backup."""
+    from deskmemory import ask, backup, cloud, drive, restore
     from deskmemory.web import Api
     st, d, _ = memory(tmp_path / "pc", "acme", 1_795_000_000.0)
-    paused = []
-    api = Api(st, d, recorder=NS(pause=lambda on: paused.append(on)))
+    gate = recording_gate(d)
+    api = Api(st, d, recorder=gate)
+    if manual == "before":
+        gate.pause(True)
     monkeypatch.setattr(ask, "load_ai_key", lambda *a: "tok")
     monkeypatch.setattr(api, "_settings", lambda: NS(ai_relay_url="https://relay"))
     monkeypatch.setattr(cloud, "drive_token", lambda *a: "dt")
     monkeypatch.setattr(cloud, "get_key", lambda *a: b"k" * 32)             # the account has another memory
     monkeypatch.setattr(cloud, "account_backups", lambda *a: [{"id": "x", "name": "b"}])
 
-    def boom(*a):
-        restore.start_fresh(d).mkdir()
+    monkeypatch.setattr(drive, "download", lambda *a, **kw: None)
+    monkeypatch.setattr(backup, "import_all", lambda tmp, target, **kw: target.mkdir())
+
+    def boom(*a, **kw):
+        assert gate.control.paused.is_set()
+        if manual == "during":
+            gate.pause(True)
         raise FileNotFoundError("shots/2026-11-06/a.thumb.jpg.enc.tmp")
-    monkeypatch.setattr(api, "_link_merge", boom)
-    import pytest
+    monkeypatch.setattr(merge, "merge", boom)
     with pytest.raises(FileNotFoundError):
         api._link({})
-    assert paused[-1] is False and not restore.pending_dir(d).exists()
+    assert gate.control.paused.is_set() == (manual != "no")
+    assert not restore.pending_dir(d).exists()
+    gate.pause(False)
+    assert not gate.control.paused.is_set()
     st.close()
 
 
 def test_recording_carries_on_while_the_account_memory_downloads(tmp_path, monkeypatch):
     """12-10: downloading can take minutes; recording only pauses for the merge itself. "Keep
     separate" while it downloads stops it, removes the half-made folder and turns cloud off."""
-    import pytest
     from deskmemory import ask, cloud, drive, restore
     from deskmemory.web import Api, JobStopped, _meter
     st, d, _ = memory(tmp_path / "pc", "acme", 1_795_000_000.0)
     paused = []
-    api = Api(st, d, recorder=NS(pause=lambda on: paused.append(on)))
+    api = Api(st, d, recorder=NS(pause=lambda on, **kw: paused.append(on)))
     monkeypatch.setattr(ask, "load_ai_key", lambda *a: "tok")
     monkeypatch.setattr(api, "_settings", lambda: NS(ai_relay_url="https://relay"))
     monkeypatch.setattr(cloud, "drive_token", lambda *a: "dt")
@@ -149,7 +166,7 @@ def test_recording_carries_on_while_the_account_memory_downloads(tmp_path, monke
     monkeypatch.setattr(drive, "download", download)
     with pytest.raises(JobStopped):
         api._link(job)
-    assert seen == [[]] and True not in paused and not restore.pending_dir(d).exists()
+    assert seen == [[]] and not paused and not restore.pending_dir(d).exists()
     st.close()
     with pytest.raises(JobStopped):
         _meter({"stop": True})("download", 1, 2)
@@ -166,7 +183,8 @@ def test_the_account_merge_leaves_the_shared_database_free(tmp_path, monkeypatch
     acct_key = acct.key
     acct.close()
     st, d, _ = memory(tmp_path / "pc", "acme", 1_795_000_000.0)
-    api = Api(st, d, recorder=NS(pause=lambda on: None))
+    gate = recording_gate(d)
+    api = Api(st, d, recorder=gate)
     monkeypatch.setattr(ask, "load_ai_key", lambda *a: "tok")
     monkeypatch.setattr(api, "_settings", lambda: NS(ai_relay_url="https://relay"))
     monkeypatch.setattr(api, "_my_email", lambda: "me@x.com")
@@ -192,6 +210,12 @@ def test_the_account_merge_leaves_the_shared_database_free(tmp_path, monkeypatch
     t = Store(restore.pending_dir(d) / "screenmemory.db", key=acct_key)
     assert t.search("Quote for acme") and t.search("Quote for zeta")                 # both, searchable
     t.close()
+    assert gate.control.paused.is_set()
+    gate.pause(True)
+    assert not api.restore_cancel()["ready"]
+    assert gate.control.paused.is_set()
+    gate.pause(False)
+    assert not gate.control.paused.is_set()
     st.close()
 
 

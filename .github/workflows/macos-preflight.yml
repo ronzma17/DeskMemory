@@ -8,8 +8,7 @@ on:
       - packaging/launcher.py
       - deskmemory/**
       - site/plans.*
-      - tests/test_mac_*.py
-      - tests/test_updater.py
+      - tests/**
       - requirements.txt
 permissions:
   contents: read
@@ -42,6 +41,10 @@ jobs:
         run: |
           export DESKMEMORY_HOME="$(mktemp -d)"
           python -m pytest -q -rs tests/test_mac_*.py tests/test_updater.py::test_mac_quit_swap_without_reopening
+          python -m pytest -q -rs \
+            tests/test_capture_consent.py tests/test_recorder_privacy.py tests/test_merge.py \
+            tests/test_privacy*.py tests/test_watcher_privacy.py tests/test_clipboard_privacy.py \
+            tests/test_diagnostics.py tests/test_manual_reports.py tests/test_settings_save_feedback.py
           # Uses only the fresh hosted runner's Keychain. No display capture.
           python -m deskmemory.mac_preview
       - name: Build a local ad-hoc preview

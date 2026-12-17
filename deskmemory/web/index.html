@@ -3716,6 +3716,7 @@ function report(where, e) {
 }
 function friendly(msg, where) {
   msg = String(msg || "");
+  if (msg === "report_unconfirmed") return localPrice("We couldn't confirm delivery. Please try again.", "暂时无法确认是否送达，请重试。", "暫時無法確認是否送達，請重試。");
   if (msg === "ai_disabled") return t("aiOff");
   if (msg === "signin") return t("askSignBody");
   if (/isn't invited/i.test(msg)) return t("notInvited");      // 12-14: beta invite list (Google sign-in too)
@@ -9014,7 +9015,20 @@ function stackTiles(rows,tile){
  window.addEventListener('blur',hide);
 })();
 
+let feedbackOwner = "";
 function renderAccount() {
+  // The form auto-fills the signed-in address. Never reuse a previous account's
+  // address or unsent message after an account switch in the same window.
+  const owner = me?.signed_in && !me.preview ? me.user || "" : "";
+  if (owner !== feedbackOwner) {
+    feedbackOwner = owner;
+    delete drafts.feedback;
+    if (page === "set:help" && $("fb")) showHelp();
+    if ($("rContact")) {
+      $("modal").classList.remove("on");
+      $("modalBody").replaceChildren();
+    }
+  }
   syncPurchase?.();
   syncGiftClock();
   if (giftBlocksAI()) {
@@ -9843,32 +9857,43 @@ async function loadSystem(sys) {
       <button class="btn sm${rec.paused ? " dark" : " ghost"}" id="sPause">${t(settings.capture_enabled === false || settings.capture_enabled === null ? "pvT" : rec.paused ? "resumeRec" : "pauseRec")}</button></div>
       ${keyOf("pause") ? `<div class="small" style="color:var(--muted);margin-top:4px">${t("pzKey", "")}${keyLabel(keyOf("pause"))}</div>` : ""}` : `<div class="meta">${t("recOff")}</div>`}
     <label class="opt"><input type="checkbox" id="sSafe" ${sys.safe_mode ? "checked" : ""}>${t("safeT")}</label><div class="small good">✓ ${t("safeGood")}</div><div class="small bad">✗ ${t("safeBad")}</div>
-    <label class="opt"><input type="checkbox" id="sPriv" ${sys.record_private && !sys.safe_mode ? "checked" : ""} ${sys.safe_mode ? "disabled" : ""}>${t("privRecT")}</label><div class="small" style="color:var(--muted)">${t("privRecNote")}</div>
+    <label class="opt"><input type="checkbox" id="sRecordPrivate" ${sys.record_private && !sys.safe_mode ? "checked" : ""} ${sys.safe_mode ? "disabled" : ""}>${t("privRecT")}</label><div class="small" style="color:var(--muted)">${t("privRecNote")}</div>
     <label class="opt"><input type="checkbox" id="sAuto" ${sys.autostart ? "checked" : ""}>${highlightRecommended(t("autoT"))}</label>`;
+  const safe = $("sSafe"), privateWindow = $("sRecordPrivate"), auto = $("sAuto"), pause = $("sPause");
   const set = async (body) => {
-    const updated = await api("/api/system", body);
-    // 12-14: the switches are updated where they are. Redrawing the whole card cut the knob's
-    // animation short (it looked stuck) and, on the Mac, threw the page back to the top.
-    if (!("paused" in body)) {
-      sysCache = updated;
-      if (IS_MAC) macPerm = updated.mac || null;
-      $("sSafe").checked = !!updated.safe_mode;
-      $("sPriv").checked = !!(updated.record_private && !updated.safe_mode); $("sPriv").disabled = !!updated.safe_mode;
-      $("sAuto").checked = !!updated.autostart;
-    } else {
-      const y = document.body.scrollTop;             // the page scrolls inside <body>
-      await loadSystem(updated);
+    const controls = [safe, privateWindow, auto, pause].filter(Boolean);
+    for (const el of controls) el.disabled = true;
+    let updated;
+    try {
+      updated = await api("/api/system", body);
+      if (typeof updated?.safe_mode !== "boolean" || typeof updated.record_private !== "boolean") throw new Error("system");
+      sysCache = sys = updated;
+      if (IS_MAC) macPerm = sys.mac || null;
+      showSafe(sys.safe_mode);
+    } catch {
+      if (safe.isConnected) toast(t("saveChoiceError"));
+      return;
+    } finally {
+      // Update in place to keep the scroll position on Mac. On failure put
+      // both switches back to the last confirmed state, even after a retry.
+      for (const el of controls) el.disabled = false;
+      safe.checked = sys.safe_mode;
+      privateWindow.checked = sys.record_private && !sys.safe_mode;
+      privateWindow.disabled = sys.safe_mode;
+      auto.checked = !!sys.autostart;
+    }
+    if (!safe.isConnected) return;
+    if ("paused" in body) {
+      const y = document.body.scrollTop;
+      await loadSystem(sys);
       document.body.scrollTop = y; requestAnimationFrame(() => { document.body.scrollTop = y; });
     }
-    if (body.autostart && !updated.autostart) toast(t("bootBlocked"));
+    if (body.safe_mode && sys.safe_mode) petSafe();
+    if (body.autostart && !sys.autostart) toast(t("bootBlocked"));
   };
-  if ($("sPause")) $("sPause").onclick = async () => { if (settings.capture_enabled !== true) return openSettings("priv"); if (rec.paused || await askPause()) set({ paused: !rec.paused }); };
-  $("sSafe").onchange = () => {
-    const on = $("sSafe").checked;
-    if (on) { petSafe(); setTimeout(() => showSafe(true), 1200); } else showSafe(false);
-    set({ safe_mode: on });
-  };
-  $("sPriv").onchange = () => set({ record_private: $("sPriv").checked });
+  if (pause) pause.onclick = async () => { if (settings.capture_enabled !== true) return openSettings("priv"); if (rec.paused || await askPause()) set({ paused: !rec.paused }); };
+  safe.onchange = () => set({ safe_mode: safe.checked });
+  privateWindow.onchange = () => set({ record_private: privateWindow.checked });
   $("sAuto").onchange = () => $("sAuto").checked ? set({ autostart: true }) : ($("sAuto").checked = true, keepBoot($("sAuto")));
 }
 
@@ -10973,7 +10998,7 @@ function showHelp(done) {
         <label class="small" for="fbTopic">${t("topic")}</label>
         <select class="btn" id="fbTopic" style="width:100%;margin-bottom:8px"><option value="bug">${t("tBug")}</option><option value="idea">${t("tIdea")}</option><option value="other">${t("tOther")}</option></select>
         <label class="small" for="fbText">${t("fbText")}</label>
-        <textarea id="fbText" rows="5" style="width:100%;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--panel);margin-bottom:8px"></textarea>
+        <textarea id="fbText" maxlength="4000" rows="5" style="width:100%;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--panel);margin-bottom:8px"></textarea>
         ${replyEmailField("fbContact")}
         <button class="btn dark" id="fbSend">${t("send")}</button><div class="small err" id="fbErr" role="alert"></div>`}</div>
         <div class="card"><h2>${t("mailUs")}</h2><div class="meta">${t("mailUsNote")}</div>
@@ -10990,8 +11015,10 @@ function showHelp(done) {
     const r = await api("/api/feedback", { rating: rating || null, topic: $("fbTopic").value, text: $("fbText").value,
       contact: contact.value }).catch(e => ({ error: e.message }));
     if (!contact.isConnected) return;
-    if (r.error === "invalid_reply_email") return replyEmailValid($("fbContact"), $("fbErr"), true);
-    if (r.error) { $("fbErr").innerHTML = statusLine(57,friendly(r.error, "feedback")); $("fbSend").disabled = false; } else showHelp(true);
+    if (r?.error === "invalid_reply_email") return replyEmailValid($("fbContact"), $("fbErr"), true);
+    if (r?.ok !== true || r.error) {
+      $("fbErr").innerHTML = statusLine(57, friendly(r?.error || "report_unconfirmed", "feedback"));
+    } else showHelp(true);
   };
   busy("fbSend");
 }
@@ -11401,9 +11428,16 @@ async function checkCrashes() {
   $("modal").classList.add("on");
   api("/api/crashes/seen", { ids }).catch(() => {});   // asked once: not again on every start
   $("crNo").onclick = async () => { await api("/api/crashes/dismiss", { ids }); $("modal").classList.remove("on"); };
-  $("crYes").onclick = async () => { $("crYes").disabled = true;
+  $("crYes").onclick = async () => {
+    const button = $("crYes");
+    button.disabled = true;
     const x = await api("/api/crashes/send", { ids }).catch(e => ({ error: e.message }));
-    if (x.error) { $("crErr").textContent = friendly(x.error, "crash-send"); $("crYes").disabled = false; } else $("modal").classList.remove("on"); };
+    if (!button.isConnected) return;
+    if (x?.error || !Number.isInteger(x?.sent)) {
+      $("crErr").textContent = friendly(x?.error || "report_unconfirmed", "crash-send");
+      button.disabled = false;
+    } else $("modal").classList.remove("on");
+  };
 }
 
 // ---- viewer: one screenshot, step through time with ← → -------------------------------------
@@ -13177,6 +13211,7 @@ async function setCapture(enabled) {
   Object.assign(settings, r);
   privCache = sysCache = null;
   renderAccount();
+  if (page === "today" && document.querySelector(".newbie")) showToday(todayDay).catch(showErr);
 }
 async function setOnlineAI(enabled) {
   const r = await api("/api/settings", { ai_enabled: enabled });
@@ -17258,7 +17293,7 @@ setTimeout(async () => {
     <div class="row" role="group" aria-label="${t("rate")}" style="justify-content:center;gap:4px" id="rStars">
       ${[1, 2, 3, 4, 5].map(n => `<button class="star" data-n="${n}" aria-label="${n}" style="font-size:28px;border:0;background:none;cursor:pointer;color:var(--line)">★</button>`).join("")}</div>
     <div id="rContactRow" style="margin-top:10px" hidden>${replyEmailField("rContact")}</div>
-    <textarea id="rText" rows="3" placeholder="${t("ratePh")}" style="width:100%;box-sizing:border-box;margin-top:10px;font:inherit;padding:8px;display:none"></textarea>
+    <textarea id="rText" maxlength="2000" rows="3" placeholder="${t("ratePh")}" style="width:100%;box-sizing:border-box;margin-top:10px;font:inherit;padding:8px;display:none"></textarea>
     <div class="row" style="justify-content:space-between;margin-top:12px;align-items:center">
       <button class="auth-link" id="rNever" style="color:var(--muted)">${t("rateNever")}</button>
       <span class="row"><button class="btn" id="rLater">${t("rateLater")}</button><button class="btn dark" id="rSend" disabled>${t("send")}</button></span></div>
@@ -17277,8 +17312,8 @@ setTimeout(async () => {
     if (!replyEmailValid(contact, $("rMsg"))) return;
     const x = await api("/api/rating", { action: "rated", rating: stars, contact: contact.value, text: $("rText").value }).catch(e => ({ error: e.message }));
     if (!contact.isConnected || !$("modal").classList.contains("on")) return;
-    if (x.error === "invalid_reply_email") return replyEmailValid($("rContact"), $("rMsg"), true);
-    if (x.error) { $("rMsg").textContent = friendly(x.error, "rating"); return; }
+    if (x?.error === "invalid_reply_email") return replyEmailValid($("rContact"), $("rMsg"), true);
+    if (x?.ok !== true || x.error) { $("rMsg").textContent = friendly(x?.error || "report_unconfirmed", "rating"); return; }
     $("modalBody").innerHTML = `<div style="text-align:center">${brain}<h1 style="font-size:20px;margin:6px 0">${t("rateThanks")}</h1></div>`;
     setTimeout(close, 1600);
   };

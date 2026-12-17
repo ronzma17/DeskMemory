@@ -916,18 +916,18 @@ class Store:
         return [i for i, t in self.conn.execute("SELECT id, window_title FROM captures")
                 if t and contains_word(t, word)]
 
-    def delete_file_events_under(self, folder: str) -> int:
-        """Forget file activity inside `folder` (the folder itself included)."""
+    def file_rows_under(self, folder: str) -> tuple[list, list]:
+        """Match either end of a move and downloads saved inside the folder."""
         from .privacy import in_folder
         rows = [(i, st) for i, path, src, st in self.conn.execute(
             "SELECT id, path, src_path, search_text FROM file_events")
             if in_folder(path, [folder]) or (src and in_folder(src, [folder]))]
-        with self.conn:
-            for row_id, st in rows:
-                self.conn.execute("INSERT INTO file_events_fts (file_events_fts, rowid, search_text)"
-                                  " VALUES ('delete', ?, ?)", (row_id, st))
-                self.conn.execute("DELETE FROM file_events WHERE id = ?", (row_id,))
-        return len(rows)
+        downloads = [i for i, target in self.conn.execute("SELECT id, target_path FROM web_downloads")
+                     if target and in_folder(target, [folder])]
+        return rows, downloads
+
+    def delete_file_events_under(self, folder: str) -> int:
+        return self._delete_file_rows(*self.file_rows_under(folder))
 
     def file_rows_named(self, word: str) -> tuple[list, list]:
         """12-09: file events and downloads whose file NAME contains `word` (any case)."""
@@ -941,7 +941,9 @@ class Store:
 
     def delete_files_named(self, word: str) -> int:
         """Forget file activity and downloads of files whose name contains `word`."""
-        ev, dl = self.file_rows_named(word)
+        return self._delete_file_rows(*self.file_rows_named(word))
+
+    def _delete_file_rows(self, ev, dl) -> int:
         with self.conn:
             for row_id, st in ev:
                 self.conn.execute("INSERT INTO file_events_fts (file_events_fts, rowid, search_text)"
@@ -951,19 +953,33 @@ class Store:
                 self.conn.execute("DELETE FROM web_downloads WHERE id = ?", (row_id,))
         return len(ev) + len(dl)
 
-    def delete_web_by_domains(self, domains: list[str]) -> int:
-        """Forget visits and downloads for these sites (and their sub-domains)."""
-        from .browser import domain_of
+    def web_rows_by_domains(self, domains: list[str]) -> tuple[list, list]:
+        """Match visits and either saved source of a download, once per row."""
+        from urllib.parse import urlsplit
+        rules = {d.lower().rstrip(".") for d in domains if d.rstrip(".")}
 
         def hit(d: str) -> bool:
-            d = (d or "").lower()
-            return any(d == x.lower() or d.endswith("." + x.lower()) for x in domains)
+            d = (d or "").lower().rstrip(".")
+            return d in rules or any(d.endswith("." + rule) for rule in rules)
+
+        def source(url):
+            if not url:
+                return False
+            try:
+                return hit(urlsplit(url[5:] if url.lower().startswith("blob:") else url).hostname)
+            except ValueError:
+                return False  # A malformed URL cannot establish a match for deletion.
 
         visits = [(i, st) for i, dom, st in self.conn.execute(
             "SELECT id, domain, search_text FROM web_visits") if hit(dom)]
         downloads = [i for i, url, page in self.conn.execute(
             "SELECT id, url, page_url FROM web_downloads")
-            if hit(domain_of(url or "")) or hit(domain_of(page or ""))]
+            if source(url) or source(page)]
+        return visits, downloads
+
+    def delete_web_by_domains(self, domains: list[str]) -> int:
+        """Forget visits and downloads for these sites (and their sub-domains)."""
+        visits, downloads = self.web_rows_by_domains(domains)
         with self.conn:
             for row_id, st in visits:
                 self.conn.execute("INSERT INTO web_visits_fts (web_visits_fts, rowid, search_text)"

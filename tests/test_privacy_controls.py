@@ -27,6 +27,17 @@ def api(tmp_path, monkeypatch):
         store.close()
 
 
+@pytest.mark.parametrize("field,invalid", [("paused", None), ("safe_mode", 0), ("record_private", "false")])
+def test_malformed_recording_changes_leave_all_choices_untouched(api, field, invalid):
+    api.recorder = Mock()
+    initial = api._settings()
+    body = {"record_private": True, "safe_mode": not initial.safe_mode, "paused": False, field: invalid}
+    with pytest.raises(ValueError, match=field):
+        api.set_system(body)
+    assert api._settings() == initial
+    api.recorder.pause.assert_not_called()
+
+
 def test_error_preview_is_local_and_matches_the_sent_report(api):
     body = {
         "where": "storage qa@example.org",

@@ -373,24 +373,43 @@ def join_words(words) -> tuple[str, list]:
     return text, spans
 
 
-def sensitive_boxes(lines, pad: int = 3) -> list[tuple[int, int, int, int]]:
+def sensitive_boxes(lines, pad: int = 3, *, source: str | None = None,
+                    size: tuple[int, int] | None = None) -> list[tuple[int, int, int, int]] | None:
     """Rectangles (left, top, right, bottom) on the screenshot to black out.
 
     Keep line breaks so a code on the line after its label is still detected.
-    Apply the same rules to all OCR engines as we do to stored text.
+    Return None if a sensitive value in the original OCR cannot be located
+    reliably. The recorder can still save cleaned text in that case.
     """
     joined = [join_words(words) for words in lines]
-    hits = iter(_with_echoes("\n".join(text for text, _ in joined)))
+    positioned = "\n".join(text for text, _ in joined)
+    located = _with_echoes(positioned)
+    if source is not None and source != positioned:
+        # The engine's text may combine words differently, omit positions, or
+        # repeat a value across languages. Match the values and multiplicities,
+        # not the number of rectangles (one card can occupy four rectangles).
+        required = Counter((f.kind, source[f.start:f.end]) for f in _with_echoes(source))
+        covered = Counter((f.kind, positioned[f.start:f.end]) for f in located)
+        if required - covered:
+            return None
+    hits = iter(located)
     hit = next(hits, None)
     boxes = {}
     offset = 0
     for text, spans in joined:
-        for start, end, (x, y, w, h) in spans:
+        for start, end, rect in spans:
             while hit and hit.end <= offset + start:
                 hit = next(hits, None)
             if hit is None:
                 return list(boxes)
             if hit.start < offset + end:
+                if not rect or len(rect) != 4:
+                    return None
+                x, y, w, h = rect
+                if not (w > 0 and h > 0 and x >= 0 and y >= 0):
+                    return None
+                if size and not (x + w <= size[0] and y + h <= size[1]):
+                    return None
                 boxes[(int(x) - pad, int(y) - pad, int(x + w) + pad, int(y + h) + pad)] = None
         offset += len(text) + 1
     return list(boxes)

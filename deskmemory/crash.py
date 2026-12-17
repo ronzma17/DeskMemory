@@ -222,9 +222,11 @@ def relay_post(data_dir: Path, path: str, body: dict | None) -> dict:
     headers = {"Content-Type": "application/json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    data = None if body is None else json.dumps(body).encode()
-    req = urllib.request.Request(url, data=data, headers=headers, method="GET" if body is None else "POST")
     try:
+        # The report endpoint caps the encoded body at 20 KB. Escaping every
+        # Chinese character would put a valid 4,000-character message over it.
+        data = None if body is None else json.dumps(body, ensure_ascii=path != "/v1/report").encode("utf-8")
+        req = urllib.request.Request(url, data=data, headers=headers, method="GET" if body is None else "POST")
         # A plan change verifies the subscription, gets a quote and may also
         # wait for the payment provider. Never replay a timed-out confirmation.
         with urllib.request.urlopen(req, timeout=60 if path == "/v1/billing/switch" else 20) as r:
@@ -233,6 +235,8 @@ def relay_post(data_dir: Path, path: str, body: dict | None) -> dict:
         try:
             said = json.loads(e.read() or b"{}")
         except ValueError:
+            said = {}
+        if not isinstance(said, dict):
             said = {}
         detail = said.get("detail") if isinstance(said.get("detail"), str) else ""
         out = {"error": detail or said.get("error") or f"server said {e.code}", "need": said.get("need", ""),
@@ -247,13 +251,24 @@ def relay_post(data_dir: Path, path: str, body: dict | None) -> dict:
         return {"error": f"couldn't reach the server ({e})"}
 
 
+def submit_report(post, body: dict) -> dict:
+    """Only an explicit relay acknowledgement permits discarding a manual report."""
+    result = post("/v1/report", body)
+    if isinstance(result, dict):
+        if isinstance(result.get("error"), str) and result["error"]:
+            return result
+        if result.get("ok") is True and not result.get("error"):
+            return {"ok": True}
+    return {"error": "report_unconfirmed"}
+
+
 def send(data_dir: Path, ids: list[str], post=None) -> dict:
     """Send these reports (the user said yes), then delete them from this PC."""
     post = post or (lambda path, body: relay_post(data_dir, path, body))
     sent = 0
     for rep in pending(data_dir):
         if rep["id"] in ids:
-            r = post("/v1/report", {"kind": "crash", **{k: v for k, v in rep.items() if k != "id"}})
+            r = submit_report(post, {"kind": "crash", **{k: v for k, v in rep.items() if k != "id"}})
             if r.get("error"):
                 return {"error": r["error"], "sent": sent}
             remove(data_dir, [rep["id"]])

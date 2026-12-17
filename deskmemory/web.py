@@ -53,6 +53,7 @@ from urllib.parse import parse_qs, urlparse
 from . import consent, diagnostics
 from . import notes as notes_mod
 from .config import Config
+from .crash import submit_report
 from .crypto import decrypt_bytes
 from .privacy import PACE_PREFS, SettingsBusy
 from .selfscreen import own_window
@@ -522,9 +523,9 @@ class Api:
             stars = body.get("rating")
             if stars not in (1, 2, 3, 4, 5):
                 raise ValueError("rating 1-5")
-            r = self._relay_post("/v1/report", {"kind": "feedback", "rating": stars, "topic": "rating",
-                                                "contact": body.get("contact", ""),
-                                                "text": str(body.get("text", ""))[:2000]})
+            r = submit_report(self._relay_post, {
+                "kind": "feedback", "rating": stars, "topic": "rating",
+                "contact": body.get("contact", ""), "text": str(body.get("text", ""))[:2000]})
             if r.get("error"):
                 return r
             with self.store.lock:
@@ -568,18 +569,23 @@ class Api:
 
     def set_system(self, body: dict) -> dict:
         from .privacy import save_settings
+        # Reject the whole request before applying any change. In particular,
+        # a string such as "false" must never enable private-window capture.
+        for key in ("safe_mode", "record_private", "paused"):
+            if key in body and not isinstance(body[key], bool):
+                raise ValueError(f"{key} must be a boolean")
         if "safe_mode" in body or "record_private" in body:
             s = self._settings()
             if "safe_mode" in body:
-                s.safe_mode = bool(body["safe_mode"])
+                s.safe_mode = body["safe_mode"]
             if "record_private" in body:
-                s.record_private = bool(body["record_private"])
+                s.record_private = body["record_private"]
             save_settings(self.data_dir, s)         # the recorder notices the file change itself
         if "autostart" in body:
             from .tray import set_autostart
             set_autostart(bool(body["autostart"]))
         if "paused" in body and self.recorder:
-            self.recorder.pause(bool(body["paused"]))
+            self.recorder.pause(body["paused"])
         return self.system()
 
     def open_thing(self, body: dict) -> dict:
@@ -922,7 +928,7 @@ class Api:
         rating = body.get("rating")
         if not text and rating not in (1, 2, 3, 4, 5):
             raise ValueError("write something or pick a rating")
-        return self._relay_post("/v1/report", {
+        return submit_report(self._relay_post, {
             "kind": "feedback", "rating": rating if rating in (1, 2, 3, 4, 5) else None,
             "text": text[:4000], "topic": str(body.get("topic", ""))[:40],
             "contact": body.get("contact", ""), "version": __version__,
@@ -947,8 +953,8 @@ class Api:
                 "os": f"{platform.system()} {platform.release()}"}
 
     def report_error(self, body: dict) -> dict:
-        r = self._relay_post("/v1/report", self.error_preview(body))
-        return {"sent": isinstance(r, dict) and not r.get("error")}
+        r = submit_report(self._relay_post, self.error_preview(body))
+        return {"sent": r.get("ok") is True and not r.get("error")}
 
     def crashes(self) -> dict:
         from . import crash
@@ -1436,7 +1442,10 @@ class Api:
         busy = self._busy()
         if busy:                                        # it would delete the folder being written
             return busy
+        merged = (restore.is_ready(self.data_dir) or {}).get("account")
         restore.cancel(self.data_dir)
+        if merged and self.recorder and not restore.is_ready(self.data_dir):
+            self.recorder.pause(False, reason="merge")
         self._restore = {}
         return self.restore_state()
 
@@ -1547,7 +1556,8 @@ class Api:
             return self._check_device(background)
         if r.get("ok") or r.get("active") is True:
             self._claimed = True
-            self._acct_by = None
+            if self.recorder:
+                self.recorder.pause(False, reason="device")
             if background:
                 return {"active": True}
             info = self._acct_info()
@@ -1557,11 +1567,9 @@ class Api:
         if r.get("status") == 409 or r.get("active") is False:
             self._claimed = False
             by = (r.get("active") or {}).get("name") if isinstance(r.get("active"), dict) else (r.get("by") or {}).get("name")
-            self._acct_by = by or ""
-            if self.recorder and not getattr(self, "_paused_for_other", False):
-                self.recorder.pause(True)
-                self._paused_for_other = True
-            return {"active": False, "by": self._acct_by}
+            if self.recorder:
+                self.recorder.pause(True, reason="device")
+            return {"active": False, "by": by or ""}
         return {"active": None}                             # offline or the server is busy
 
     def account_takeover(self) -> dict:
@@ -1578,10 +1586,8 @@ class Api:
         if not r.get("ok"):
             return {"error": r.get("error") or "failed"}
         self._claimed = True
-        self._acct_by = None
-        if self.recorder and getattr(self, "_paused_for_other", False):
-            self.recorder.pause(False)
-            self._paused_for_other = False
+        if self.recorder:
+            self.recorder.pause(False, reason="device")
         if self._settings().cloud_mode == "convenient":
             if self.incoming.context():
                 self.incoming.start()
@@ -1702,11 +1708,11 @@ class Api:
         try:
             self._link_merge(st, s, dt, key, newest)
         except BaseException:
-            # 12-10: it failed half-way: drop the half-made folder and record again (it used to
-            # stay paused, silently, until the next start)
+            # A failed download never paused recording. A failed merge can
+            # release only its own pause, even if the user paused mid-merge.
             restore.cancel(self.data_dir)
-            if self.recorder:
-                self.recorder.pause(False)
+            if self.recorder and st.get("step") == "merge":
+                self.recorder.pause(False, reason="merge")
             raise
 
     def _link_merge(self, st: dict, s, dt: str, key: bytes, newest: dict) -> None:
@@ -1734,7 +1740,7 @@ class Api:
         # 12-10: recording carried on while it downloaded (that can take minutes); from here
         # nothing new until the swap, so nothing recorded after the merge is lost
         if self.recorder:
-            self.recorder.pause(True)
+            self.recorder.pause(True, reason="merge")
         from .store import Store
         t_store = Store(target / "screenmemory.db", key=key)
         # 12-11: this computer's memory is read through a connection of its own, so the merge
@@ -2407,16 +2413,12 @@ class Api:
                 if ids is not None:
                     return {"past": len(ids)}
                 if kind == "file":
-                    ev, dl = self.store.file_rows_named(value)
-                    return {"past": len(ev) + len(dl)}
-                if kind == "site":
-                    n = sum(1 for (d,) in self.store.conn.execute("SELECT domain FROM web_visits")
-                            if (d or "").lower() == value.lower() or (d or "").lower().endswith("." + value.lower()))
+                    rows, downloads = self.store.file_rows_named(value)
+                elif kind == "site":
+                    rows, downloads = self.store.web_rows_by_domains([value])
                 else:
-                    from .privacy import in_folder
-                    n = sum(1 for (pth,) in self.store.conn.execute("SELECT path FROM file_events")
-                            if in_folder(pth, [value]))
-            return {"past": n}
+                    rows, downloads = self.store.file_rows_under(value)
+                return {"past": len(rows) + len(downloads)}
         s = self._settings()
         items = getattr(s, self.PRIV_KINDS[kind])
         lowered = [x.lower() for x in items]
@@ -2499,10 +2501,8 @@ class Api:
         if not remote:
             self.account_release()
         self._claimed = False
-        self._acct_by = None
-        if self.recorder and getattr(self, "_paused_for_other", False):
-            self.recorder.pause(False)          # this computer records for itself again
-            self._paused_for_other = False
+        if self.recorder:
+            self.recorder.pause(False, reason="device")
         # 12-09: the Drive connection and cloud backup are the account's: signing in as someone
         # else must never upload this memory into THEIR Drive. Signing in again offers it again.
         from . import cloud

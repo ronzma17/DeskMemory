@@ -615,9 +615,9 @@ def run_tray(cfg: Config, login: bool = False) -> int:
             gate.refresh()
             refresh(icon)
 
-        def pause(self, on: bool) -> None:
-            gate.pause(on)
-            refresh(icon)
+        def pause(self, on: bool, *, reason: str = "manual") -> None:
+            if gate.pause(on, reason=reason):
+                refresh(icon)
 
         def quit(self) -> None:
             """One-click update (12-08): close everything so the new version can move in."""

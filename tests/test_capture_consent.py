@@ -28,7 +28,7 @@ def desktop(tmp_path, monkeypatch):
     control = recorder.Control()
     gate = consent.RecordingGate(tmp_path, control, worker)
     gate.refresh()
-    hooks = NS(consent_changed=gate.refresh, state=lambda: {
+    hooks = NS(consent_changed=gate.refresh, pause=gate.pause, state=lambda: {
         "paused": control.paused.is_set(), "generation": control.paused.generation})
     api = web.Api(store, tmp_path, hooks)
     monkeypatch.setattr(api, "_suits", lambda: {})
@@ -119,6 +119,64 @@ def test_repeated_grants_preserve_pause_and_reactivation_skips_gap(desktop, tmp_
     assert consent.first(tmp_path) == first and consent.since(tmp_path) == desktop.clock.now
     assert not control.paused.is_set() and api.clips is not panel
     assert desktop.panel.call_count == 2
+    desktop.worker.assert_called_once()
+
+
+@pytest.mark.parametrize("manual", [False, True])
+@pytest.mark.parametrize("resolution", ["takeover", "heartbeat", "logout", "remote_logout"])
+def test_resolving_a_device_conflict_releases_only_its_own_pause(desktop, monkeypatch, manual, resolution):
+    from deskmemory import ask, cloud
+
+    api, gate, paused = desktop.api, desktop.gate, desktop.control.paused
+    privacy.save_settings(api.data_dir, privacy.Settings(ai_provider="relay"))
+    monkeypatch.setattr(ask, "load_ai_key", lambda *_: "synthetic")
+    monkeypatch.setattr(cloud, "device", lambda *_: ("local", "current"))
+    monkeypatch.setattr(api, "_my_email", lambda: "test@example.invalid")
+    response = {"status": 409, "by": {"name": "other"}}
+    monkeypatch.setattr(api, "_relay_post", lambda *_: response)
+    api.set_capture({"enabled": True})
+    if manual:
+        gate.pause(True)
+    assert api.account_beat(background=True) == {"active": False, "by": "other"}
+    assert paused.is_set()
+    generation = paused.generation
+    assert api.account_beat(background=True)["active"] is False
+    assert api.account_takeover().get("error") and paused.is_set()
+    response.clear()
+    response["ok"] = True
+    if resolution == "takeover":
+        assert api.account_takeover()["active"]
+    elif resolution == "heartbeat":
+        assert api.account_beat(background=True)["active"]
+    elif resolution == "logout":
+        api.logout()
+    else:
+        response.clear()
+        response.update(status=401, error="device_switched")
+        assert api.account_beat(background=True)["switched"]
+    assert paused.is_set() is manual
+    assert paused.generation == generation + int(not manual)
+    gate.pause(False)
+    assert not paused.is_set()
+
+
+def test_independent_pauses_never_override_recording_permission(desktop):
+    api, gate, paused = desktop.api, desktop.gate, desktop.control.paused
+    gate.pause(True, reason="device")
+    desktop.worker.assert_not_called()
+    api.set_capture({"enabled": True})
+    assert paused.is_set()
+    generation = paused.generation
+    gate.pause(True, reason="merge")
+    gate.pause(True)
+    gate.pause(False, reason="device")
+    gate.pause(False)
+    assert paused.is_set() and paused.generation == generation
+    api.set_capture({"enabled": False})
+    gate.pause(False, reason="merge")
+    assert paused.is_set() and paused.generation == generation
+    api.set_capture({"enabled": True})
+    assert not paused.is_set() and paused.generation == generation + 1
     desktop.worker.assert_called_once()
 
 

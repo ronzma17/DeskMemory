@@ -78,27 +78,42 @@ class RecordingGate:
         self._mu = threading.RLock()
         self.enabled = False
         self.started = False
+        self._pauses: set[str] = set()
         if choice(folder) is not True:
             self.control.paused.set()
 
+    def _sync_pause(self):
+        if not self.enabled or self._pauses:
+            self.control.paused.set()
+        else:
+            self.control.paused.clear()
+
     def refresh(self):
         with self._mu:
-            allowed = choice(self.folder) is True
+            permission = choice(self.folder)
+            allowed = permission is True
+            if permission is False:
+                # Turning recording off ends this manual session. Device and
+                # merge holds still apply if recording is enabled again.
+                self._pauses.discard("manual")
             if allowed == self.enabled and (not allowed or self.started):
                 return
             self.enabled = allowed
-            if not allowed:
-                self.control.paused.set()
+            if allowed and self.control.stop.is_set():
                 return
-            if self.control.stop.is_set():
-                return
-            self.control.paused.clear()
-            if not self.started:
+            self._sync_pause()
+            if allowed and not self.started:
                 self.start()
                 self.started = True
 
-    def pause(self, on):
+    def pause(self, on: bool, *, reason: str = "manual") -> bool:
+        """Each caller can only release its own pause. Repeated device checks are idempotent."""
         with self._mu:
-            if not self.enabled:
-                return
-            (self.control.paused.set if on else self.control.paused.clear)()
+            if (reason == "manual" and not self.enabled) or on == (reason in self._pauses):
+                return False
+            if on:
+                self._pauses.add(reason)
+            else:
+                self._pauses.discard(reason)
+            self._sync_pause()
+            return True

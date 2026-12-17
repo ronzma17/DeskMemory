@@ -239,6 +239,8 @@ def skip_reason(app: str, title: str, s: Settings) -> str | None:
     # Always: there's nothing to remember on the lock screen.
     if not app and not title:
         return "no window (locked or switching)"
+    if not app and (s.exclude_apps or s.safe_mode):
+        return "app identity unavailable"
     if a in LOCK_APPS:
         return "lock screen"
     # 12-14: private browser windows, in every mode (unless you chose to record them)
@@ -314,7 +316,7 @@ def privacy_mask(windows, s: Settings, origin: tuple[int, int],
     any_hidden = False
     for w in reversed(windows):
         app, title, (l, t, r, b) = w[0], w[1], w[2]
-        if not app and not title:
+        if not app and not title and not (s.exclude_apps or s.safe_mode):
             continue  # invisible helper windows without a name
         # DeskMemory's own window too, ALWAYS (12-08): even when you work on another window or
         # another screen, it is visible, and reading our own to-do list back made new to-dos

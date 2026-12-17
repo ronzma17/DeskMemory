@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from deskmemory import browser, files
-from deskmemory.privacy import Settings, save_settings
+from deskmemory.privacy import Settings, load_settings, save_settings
 from deskmemory.store import Store
 from test_browser import T0, fake_chrome, wk
 
@@ -213,3 +213,63 @@ def test_file_observer_drops_paused_events_and_writer_rechecks_rules(local, tmp_
     watcher._run_writer()
     rows = store.conn.execute("SELECT path FROM file_events").fetchall()
     assert len(rows) == 1 and rows[0][0].endswith("allowed.txt")
+
+
+@pytest.mark.parametrize("reused", [False, True])
+def test_renaming_excluded_folder_keeps_old_names_out_of_activity(local, tmp_path, reused, capsys, monkeypatch):
+    store, _ = local
+    root = tmp_path / "watched"
+    old, new = root / "hidden", root / "renamed"
+    settings = Settings(exclude_folders=[str(old)])
+    save_settings(tmp_path, settings)
+    watcher = files.FileWatcher(store.db_path, [root], take_snapshot=False, control=control(), settings=settings)
+    monkeypatch.setattr(files, "time", SimpleNamespace(time=lambda: T0 + .6))
+
+    def event(offset, kind, src, dest=None, directory=False):
+        watcher.q.put((T0 + offset, kind, str(src), str(dest) if dest else None, directory))
+
+    # Pending creates and deletes don't flush until the watcher stops.
+    event(0, "created", old / "pending.pdf")
+    event(.1, "moved", old, new, True)
+    event(.2, "moved", old / "secret.pdf", new / "secret.pdf")
+    event(.3, "deleted", old / "delayed.pdf")
+    event(.4, "modified", new / "other.pdf")
+    if reused:
+        event(.5, "created", old, directory=True)
+        event(.55, "created", old / "public.pdf")
+    event(.6, "created", root / "visible.pdf")
+    watcher._stop.set()
+    watcher._run_writer()  # includes the final coalescer flush
+
+    assert load_settings(tmp_path).exclude_folders == [str(new)]
+    assert str(old) not in capsys.readouterr().out
+    rows = store.conn.execute("SELECT kind, path, src_path FROM file_events").fetchall()
+    assert all(kind == "created" and src is None for kind, _, src in rows)
+    expected = {"visible.pdf", "public.pdf"} if reused else {"visible.pdf"}
+    assert sorted(os.path.basename(path) for _, path, _ in rows) == sorted(expected)
+
+
+def test_late_child_move_is_private_but_removing_exclusion_takes_effect(local, tmp_path, monkeypatch):
+    store, _ = local
+    old, new = tmp_path / "private", tmp_path / "renamed"
+    settings = Settings(exclude_folders=[str(old)])
+    save_settings(tmp_path, settings)
+    watcher = files.FileWatcher(store.db_path, [tmp_path], take_snapshot=False, control=control(), settings=settings)
+    watcher.q.put((T0, "moved", str(old), str(new), True))
+    # Watchdog recursively emits a child move for each file in the renamed folder.
+    watcher.q.put((T0 + 15, "moved", str(old / "late.pdf"), str(new / "late.pdf"), False))
+    watcher.q.put((T0 + 16, "modified", str(new / "allowed.pdf"), None, False))
+    get = watcher.q.get
+
+    def next_event(timeout):
+        event = get(timeout=timeout)
+        if event[1] == "modified":
+            save_settings(tmp_path, Settings())  # explicitly remove the new exclusion
+        return event
+
+    monkeypatch.setattr(watcher.q, "get", next_event)
+    watcher._stop.set()
+    watcher._run_writer()
+    assert load_settings(tmp_path).exclude_folders == []
+    rows = store.conn.execute("SELECT kind, path FROM file_events").fetchall()
+    assert [(kind, os.path.basename(path)) for kind, path in rows] == [("modified", "allowed.pdf")]
