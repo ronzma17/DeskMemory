@@ -1,7 +1,7 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from threading import Barrier
+from threading import Barrier, Lock
 
 import pytest
 
@@ -49,20 +49,31 @@ def test_settings_busy_no_loss(tmp_path, monkeypatch):
     assert not list(tmp_path.glob("*.tmp"))
 
 
-def test_simultaneous_settings_writers(tmp_path, monkeypatch):
+@pytest.mark.parametrize("force_retry", [False, True], ids=["normal", "one_writer_busy"])
+def test_simultaneous_settings_writers(tmp_path, monkeypatch, force_retry):
     meet = Barrier(2)
     replace = Path.replace
-    paths = set()
+    attempts = {}
+    lock = Lock()
 
     def overlap(src, dest):
-        paths.add(src)
-        meet.wait(timeout=5)
+        with lock:
+            attempts[src] = attempts.get(src, 0) + 1
+            first = attempts[src] == 1
+        # Only the first attempts must overlap. A Windows retry may have no peer left.
+        if first:
+            slot = meet.wait(timeout=5)
+            if force_retry and slot == 0:
+                raise blocked(32)
         return replace(src, dest)
+
     monkeypatch.setattr(Path, "replace", overlap)
     with ThreadPoolExecutor(2) as pool:
         list(pool.map(lambda theme: privacy.save_settings(tmp_path, privacy.Settings(theme=theme)),
                       ["light", "dark"]))
-    assert len(paths) == 2
+    assert len(attempts) == 2
+    if force_retry:
+        assert max(attempts.values()) >= 2
     assert privacy.load_settings(tmp_path).theme in ("light", "dark")
     assert not list(tmp_path.glob("*.tmp"))
 
