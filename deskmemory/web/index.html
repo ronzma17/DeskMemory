@@ -1001,6 +1001,7 @@
   #lgSend:disabled { opacity: 1; background: var(--bg); color: var(--ink2); border-color: var(--muted); font-variant-numeric: tabular-nums; }
   .spark { position: absolute; width: 4px; height: 4px; background: currentColor; z-index: 0;
            box-shadow: 0 -4px, 0 -8px, 0 4px, 0 8px, -4px 0, -8px 0, 4px 0, 8px 0; animation: twinkle 3.2s steps(2) infinite; }
+  .auth-page .spark.auth-corner { position: fixed; pointer-events: none; }
   .spark.s { box-shadow: 0 -4px, 0 4px, -4px 0, 4px 0; }
   @keyframes twinkle { 50% { opacity: .25; } }
   @media (prefers-reduced-motion: reduce) { .spark { animation: none; } }
@@ -10170,7 +10171,7 @@ async function leaveAuth() {
   acctStart();
 }
 // pixel sparkles in the corners (amber, teal, indigo: no pink besides the brain)
-const SPARKS = [["16px", "18px", "#E8A33D", ""], ["calc(100% - 26px)", "14px", "#2BA39A", " s"],
+const SPARKS = [["16px", "18px", "#E8A33D", ""], ["calc(100% - 21px)", "54px", "#2BA39A", " s auth-corner"],
   ["calc(100% - 22px)", "calc(100% - 30px)", "#3D4FB8", ""], ["14px", "calc(100% - 24px)", "#2BA39A", " s"],
   ["50%", "8px", "#3D4FB8", " s"]];
 // Google sign-in (12-09): the moment you click, the card says what's going on, step by step,
