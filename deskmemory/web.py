@@ -141,6 +141,8 @@ def page_html(data_dir) -> bytes:
     # Embed both shared assets locally. The desktop WebView never contacts the website.
     assets = PAGE.parents[2] / "site"
     page = PAGE.read_bytes()
+    if not getattr(sys, "frozen", False):
+        page = page.replace(b"<head>", b"<head data-source-run>", 1)
     page = page.replace(b'<link rel="stylesheet" href="../../site/plans.css">',
                         b"<style>" + (assets / "plans.css").read_bytes() + b"</style>")
     page = page.replace(b'<script src="../../site/plans.js"></script>',

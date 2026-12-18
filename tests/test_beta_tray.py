@@ -12,6 +12,14 @@ from tools import beta_desktop as beta
 
 
 class BetaTray(unittest.TestCase):
+    def test_source_billing_marker_is_not_packaged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            with patch.object(web.sys, "frozen", False, create=True):
+                self.assertIn(b"<head data-source-run>", web.page_html(folder))
+            with patch.object(web.sys, "frozen", True, create=True):
+                self.assertNotIn(b"<head data-source-run>", web.page_html(folder))
+
     def test_cli_dispatches_before_normal_startup(self):
         with patch.object(beta, "run_beta_tray", return_value=0) as start, \
                 patch.object(config, "migrate_old_name", side_effect=AssertionError):

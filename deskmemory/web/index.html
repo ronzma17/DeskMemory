@@ -8490,6 +8490,8 @@ async function startBuy(kind) {
 }
 async function openCheckout(kind) {
   const buyer = billingOwner();
+  if (me?.why === "dispute") return openSettings("sub");
+  if (sourceBillingWarning() && (!(await confirmSourceBilling()) || buyer !== billingOwner() || billingAction)) return;
   if (!billing.checkout && !billing.max_checkout) billing = (await api("/api/billing").catch(() => null)) || billing;
   if (buyer !== billingOwner() || billingAction) return;
   if (kind.startsWith("pack:") && !paidPlan(me)) return packNeedsPlan();
@@ -8505,6 +8507,10 @@ async function openCheckout(kind) {
     const fresh = await api("/api/me?fresh=1").catch(() => null);
     if (buyer !== billingOwner() || !fresh?.signed_in || fresh.user !== me.user ||
         fresh.preview !== me.preview || billingAction || (plan && yearly !== annualPlans)) return toast(t("tryLater"));
+    if (fresh.why === "dispute") {
+      updateSubscriber(fresh);
+      return openSettings("sub");
+    }
     if ((plan && (!["free","welcome"].includes(fresh.plan) || fresh.payment_pending)) ||
         (!plan && !paidPlan(fresh))) {
       updateSubscriber(fresh);
@@ -8528,6 +8534,10 @@ async function openCheckout(kind) {
     const fresh = await api("/api/me?fresh=1").catch(() => null);
     if (!fresh?.signed_in || !owner || fresh.user !== owner || me?.user !== owner ||
         fresh.payment_pending || buyer !== billingOwner() || !["free", "welcome"].includes(fresh.plan) || hasAccountPromo() || annualPlans) return unavailable();
+    if (fresh.why === "dispute") {
+      updateSubscriber(fresh);
+      return openSettings("sub");
+    }
     if (fresh.intro_eligible === true) {
       const result = await api("/api/billing/intro", {}).catch(() => null);
       if (!result?.url || me?.user !== owner || hasAccountPromo() || annualPlans) return unavailable();
@@ -8602,6 +8612,19 @@ function showPurchase(m, previous, pack = false) {
   sync();
 }
 let payWait = null;
+// Bare source launches use the normal relay. Only the isolated launcher marks Beta.
+function sourceBillingWarning() {
+  return !!globalThis.document?.head?.hasAttribute("data-source-run") &&
+    !document.documentElement.matches("[data-beta-window],[data-beta-tray]");
+}
+function confirmSourceBilling() {
+  return confirmBox(localPrice("Real payments enabled", "当前为真实付款环境", "目前為真實付款環境"),
+    localPrice("This window can make real charges. For testing, quit the tray and run:",
+      "此窗口可能产生真实扣款。如需测试，请退出托盘后运行：",
+      "此視窗可能產生真實扣款。如需測試，請退出選單列程式後執行：") +
+      "\npython -m deskmemory tray --beta",
+    localPrice("Continue to live billing", "继续前往正式账单", "繼續前往正式帳單"), {cancel:t("back")});
+}
 // 12-11/12-13: a payment or change-plan page (checkout, Stripe portal, switch to yearly / Max) is
 // already open: whatever is clicked next (any plan, monthly or yearly tab), one plain warning first,
 // so two pages can't both be paid
@@ -10624,6 +10647,12 @@ function billingStatus() {
   if (!me?.signed_in) return "";
   const messages = [], actions = [];
   const btn = (id, text) => `<button type="button" class="btn sm" id="${id}">${esc(text)}</button>`;
+  if (me.why === "dispute") {
+    messages.push(localPrice(
+      "Paid access is paused because of a payment dispute. Your subscription may still renew. Check your billing or cancel renewal in Manage subscription.",
+      "因付款争议，付费权益已暂停。订阅仍可能续费，请在「管理订阅」中查看账单或取消续费。",
+      "因付款爭議，付費權益已暫停。訂閱仍可能續費，請在「管理訂閱」中查看帳單或取消續費。"));
+  }
   if (me.next_plan?.plan === "pro" && paidPlan(me) && me.plan === "max") {
     messages.push(scheduledLine(me.next_plan));
     actions.push(btn("subKeepMax", t("keepMax")));
@@ -10641,7 +10670,7 @@ function billingStatus() {
     if (["max","max_year"].includes(me.pending_to) && me.plan === "pro")
       actions.push(btn("subContinue", t("payReopen")));
   }
-  if (me.payment_failed || billingPending()) actions.push(btn("subBillingPortal",t("manage")));
+  if (me.why === "dispute" || me.payment_failed || billingPending()) actions.push(btn("subBillingPortal",t("manage")));
   if (billingIssue?.owner === billingOwner()) messages.push(billingIssue.text);
   if (!messages.length) return "";
   actions.push(btn("subRefresh", localPrice("Check status","刷新状态","重新整理狀態")));
@@ -10662,7 +10691,8 @@ function planCards() {
         <p>${t("paySub")}</p></div>`
     : `<button class="dp-action" id="${id}">${label}</button><div class="dp-agree">${t("agreeNote")} ${legalLinks()}</div>`;
   const actions = {};
-  if (!["pro", "max"].includes(current)) {
+  const newBuyer = !["pro","max"].includes(current) && me?.why !== "dispute";
+  if (newBuyer) {
     actions.pro = buy("subGo", t("upgrade"));
   }
   const paying = paidPlan(me), changeable = paying && !me.cancels && !billingPending();
@@ -10695,7 +10725,7 @@ function planCards() {
     const note = localPrice("Review your Pro credit and the amount due before confirming.",
       "确认升级前可查看 Pro 抵扣金额和本次应付金额。","確認升級前可查看 Pro 折抵金額和本次應付金額。");
     actions.max = `<button class="dp-action" id="subMaxPortal">${t("toMax")}</button><div class="dp-agree">${note}</div>`;
-  } else if (!["max","pro"].includes(current) && !comped) {
+  } else if (newBuyer && !comped) {
     actions.max = buy("subMax", t("upMax"));
   }
   return DeskPlans.html(LANG, annualPlans, {
@@ -10827,6 +10857,7 @@ function upgradeProblem(result, submitted) {
 }
 async function switchPlan(mine, to, resume = false) {
   if (!paidPlan(me) || (!resume && !(await payPageFree())) || !mine()) return;
+  if (sourceBillingWarning() && (!(await confirmSourceBilling()) || !mine())) return;
   const upgrade = me.plan === "pro" && ["max","max_year"].includes(to);
   const down = me.plan === "max" && ["pro","pro_year"].includes(to);
   const keep = me.plan === "max" && !!me.next_plan && !down;
@@ -10926,6 +10957,7 @@ function wireSub() {
     if (btn) btn.onclick = () => changeBilling(btn,task);
   };
   const portal = async mine => {
+    if (sourceBillingWarning() && (!(await confirmSourceBilling()) || !mine())) return;
     const r = await api("/api/billing/portal", {});
     if (!mine()) return;
     if (r?.gone) return subGone();
@@ -10967,7 +10999,7 @@ function renderSubscription() {
     ${billingStatus()}
     ${wel ? `<div class="card welbar"><span>${giftText("welBanner", (me.points_used || 0).toLocaleString(), (me.points_limit || 0).toLocaleString())} ${diaryGiftLine()}</span></div>` : ""}
     ${planCards()}
-    ${paidPlan(me) ? "" : promoHtml()}
+    ${paidPlan(me) || me?.why === "dispute" ? "" : promoHtml()}
     <div class="cols" style="margin-top:18px"><section class="col-main"><div class="card" id="sub"><h2>${t("yourPlan")}</h2>${subscriptionHtml()}</div></section>
       <aside class="col-side">${creditsCard()}</aside></div>`;
   wireSub();

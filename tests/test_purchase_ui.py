@@ -196,3 +196,50 @@ assert.match(packsHtml(),/data-pack/);
 await openCheckout("pack:0");
 assert.ok(opened);
 """)
+
+
+def test_source_live_billing_requires_explicit_confirmation(receipts):
+    run(receipts, """
+globalThis.document = document;
+document.head = {hasAttribute: name=>name==="data-source-run"};
+let mode = "", warnings = 0;
+document.documentElement = {matches: selector=>!!mode && selector.includes("["+mode+"]")};
+globalThis.confirmBox = async (title, body, label, options)=>{
+  warnings++;
+  assert.match(body,/tray --beta/);
+  assert.equal(options.cancel,"back");
+  return false;
+};
+me=account=pro;
+await openCheckout("pack:0");
+assert.equal(warnings,1);
+assert.equal(opened,undefined);
+assert.equal(payWait,null);
+for (mode of ["data-beta-window","data-beta-tray"]) {
+  await openCheckout("pack:0");
+  assert.ok(opened);
+  payWaitStop();
+  opened=null;
+}
+assert.equal(warnings,1);
+mode="";
+document.head.hasAttribute=()=>false;
+assert.equal(sourceBillingWarning(),false);
+""")
+
+
+def test_disputed_subscription_cannot_checkout_again_from_stale_free_page(receipts):
+    run(receipts, """
+let shown=0;
+billing.max_checkout="test";
+globalThis.openSettings=section=>{assert.equal(section,"sub");shown++};
+me=free;
+account={...free,why:"dispute",intro_eligible:false};
+for (const kind of ["max","pro"]) {
+  me=free;
+  await openCheckout(kind);
+  assert.equal(opened,undefined);
+  assert.equal(payWait,null);
+}
+assert.equal(shown,2);
+""")

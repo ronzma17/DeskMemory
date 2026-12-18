@@ -487,3 +487,18 @@ assert.ok(other.hidden && other.disabled);
 $("cbYes").onclick();
 assert.deepEqual(await result, {feedback:"too_expensive",comment:""});
 """)
+
+
+def test_dispute_keeps_portal_and_blocks_duplicate_purchase(js):
+    check(js, """
+me={...base,plan:"free",why:"dispute"};
+assert.match(billingStatus(),/may still renew/);
+assert.match(billingStatus(),/subBillingPortal/);
+assert.match(billingStatus(),/subRefresh/);
+assert.doesNotMatch(planCards(),/id="sub(Go|Max|MaxPortal)"/);
+me={...base,plan:"free",why:"free"};
+assert.match(planCards(),/id="subGo"/);
+me=base;
+assert.doesNotMatch(billingStatus(),/dispute/);
+assert.match(planCards(),/id="subMaxPortal"/);
+""")
