@@ -10370,8 +10370,24 @@ function drawLogin(mode, email) {
     return false;
   };
   const done = async () => { await loadMe(); await leaveAuth(); };
+  const account = $("lgEmail"), totp = $("lgTotp");
+  // Use the visible step's existing button so cooldowns and click guards also apply to Enter.
+  const onEnter = (fields, advance) => {
+    for (const field of fields) field.onkeydown = e => {
+      if (e.key !== "Enter" || e.defaultPrevented || e.isComposing || e.keyCode === 229 ||
+          e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      e.preventDefault();
+      if (e.repeat || account.readOnly) return;
+      if (!account.value.trim()) return account.focus();
+      advance();
+    };
+  };
+  const finish = button => {
+    if ($("lgTotpBox").style.display !== "none" && !totp.value.trim()) return totp.focus();
+    if (!button.disabled) button.click();
+  };
   if (mode === "signin") {
-    const account = $("lgEmail"), password = $("lgPw"), totp = $("lgTotp"), submit = $("lgGo");
+    const password = $("lgPw"), submit = $("lgGo");
     $("lgGoogle").onclick = () => googleWait();
     submit.onclick = async () => {
       const r = await authCall("login", { email: account.value, password: password.value, totp: totp.value });
@@ -10382,16 +10398,11 @@ function drawLogin(mode, email) {
       if (r.error) return err(r.error);
       await done();
     };
-    account.onkeydown = password.onkeydown = totp.onkeydown = e => {
-      if (e.key !== "Enter" || e.defaultPrevented || e.isComposing || e.keyCode === 229 ||
-          e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-      e.preventDefault();
-      if (e.repeat || submit.disabled) return;
-      if (!account.value.trim()) return account.focus();
+    onEnter([account, password, totp], () => {
+      if (submit.disabled) return;
       if (!password.value) return password.focus();
-      if ($("lgTotpBox").style.display !== "none" && !totp.value.trim()) return totp.focus();
-      submit.click();
-    };
+      finish(submit);
+    });
     $("lgForgot").onclick = () => showLogin("forgot", $("lgEmail").value);
     $("lgNew").onclick = () => showLogin("signup", $("lgEmail").value);
     busy("lgGoogle", "lgGo");
@@ -10399,18 +10410,30 @@ function drawLogin(mode, email) {
     return;
   }
   $("lgBack").onclick = () => showLogin("signin", $("lgEmail").value);
-  $("lgSet").onclick = async () => {
-    const r = await authCall("set-password", { email: $("lgEmail").value, code: $("lgCode").value,
-      password: $("lgNewPw").value, totp: $("lgTotp").value });
-    if (r.need === "totp") { err(r.error); $("lgTotpBox").style.display = ""; $("lgTotp").focus(); return; }
+  const code = $("lgCode"), password = $("lgNewPw"), submit = $("lgSet"), send = $("lgSend");
+  const rules = () => { submit.disabled = account.readOnly || !pwRulesOk("lgR", password.value); };
+  password.oninput = rules; rules();
+  wireLoginCode(mode, answer, err, rules);
+  onEnter([account, code, password, totp], () => {
+    if (submit.dataset.busy || !account.reportValidity()) return;
+    if ($("lgStep2").hidden) {
+      if (!send.disabled) send.click();
+      return;
+    }
+    if (!/^\d{6}$/.test(code.value)) return code.focus();
+    rules();
+    if (submit.disabled) return password.focus();
+    finish(submit);
+  });
+  submit.onclick = async () => {
+    const r = await authCall("set-password", { email: account.value, code: code.value,
+      password: password.value, totp: totp.value });
+    if (!submit.isConnected) return;
+    if (r.need === "totp") { err(r.error); $("lgTotpBox").style.display = ""; totp.focus(); return; }
     if (answer(r)) return;
     if (r.error) return err(r.error);
-    done();
+    await done();
   };
-  // the four rules tick as you type; the button waits until all four are met
-  const rules = () => { $("lgSet").disabled = $("lgEmail").readOnly || !pwRulesOk("lgR", $("lgNewPw").value); };
-  $("lgNewPw").oninput = rules; rules();
-  wireLoginCode(mode, answer, err, rules);
   busy("lgSet");
 }
 

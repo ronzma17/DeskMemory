@@ -192,3 +192,57 @@ run().catch(e => { console.error(e); process.exitCode = 1; });
 """
     subprocess.run(["node"], input=f"const mode = {json.dumps(mode)};\n" + script,
                    text=True, encoding="utf8", check=True, timeout=10)
+
+
+@pytest.mark.parametrize("mode", ["signup", "forgot"])
+def test_enter_follows_the_visible_password_step(mode):
+    if not shutil.which("node"):
+        pytest.skip("node unavailable")
+    source = (Path(__file__).parents[1] / "deskmemory/web/index.html").read_text(encoding="utf8")
+
+    def part(start, end):
+        index = source.index(start)
+        return source[index:source.index(end, index)]
+
+    script = part("function busy(...ids)", "// ---- 12-10: when something goes wrong")
+    script += part("const PW_RULES =", "const authCall =")
+    script += part("const CODE_WAIT_S =", "// subscription (12-08)")
+    script += r"""
+const assert = require("node:assert/strict");
+const document={querySelector:()=>({innerHTML:""})}, SPARKS=[], fields={}, calls=[];
+const t=String, esc=String, pad=String, giftArt=()=>"", dmIcon=()=>"", setPage=()=>{},
+      pref=()=>false, giftGuest=()=>false, inviteCopy=()=>{}, setTimeout=()=>0;
+let focus, pending, respond, leave;
+const $=id=>fields[id]??={value:"",style:{},dataset:{},classList:{toggle(){}},isConnected:true,
+ reportValidity:()=>true, querySelectorAll:()=>[],focus(){focus=id},
+ click(){if(!this.disabled)pending=this.onclick()}};
+const authCall=(name,data)=>{calls.push(name);return new Promise(resolve=>respond=resolve)};
+const loadMe=async()=>{}, leaveAuth=()=>new Promise(resolve=>leave=resolve);
+const enter=(id,extra={})=>$(id).onkeydown({key:"Enter",preventDefault(){},...extra});
+async function run(){
+ drawLogin(mode,"");
+ $("lgStep2").hidden=true;
+ $("lgTotpBox").style.display="none";
+ $("lgEmail").value="test@example.invalid";
+ for(const e of [{repeat:true},{isComposing:true},{keyCode:229},{shiftKey:true}]) enter("lgEmail",e);
+ assert.equal(calls.length,0);
+ enter("lgEmail");enter("lgEmail");
+ assert.deepEqual(calls,["email-code"]);
+ respond({sent:true});await pending;
+ $("lgSend").disabled=false; // Even after cooldown, Enter must not resend.
+ $("lgCode").value="123";enter("lgEmail");assert.equal(focus,"lgCode");
+ $("lgCode").value="123456";enter("lgCode");assert.equal(focus,"lgNewPw");
+ $("lgNewPw").value="bad";enter("lgNewPw");assert.equal(calls.length,1);
+ $("lgNewPw").value="Example!2";enter("lgNewPw");enter("lgNewPw");
+ assert.deepEqual(calls,["email-code","set-password"]);
+ respond({need:"totp"});await pending;
+ enter("lgNewPw");assert.equal(focus,"lgTotp");assert.equal(calls.length,2);
+ $("lgTotp").value="123456";enter("lgTotp",{code:"NumpadEnter"});
+ respond({});await Promise.resolve();await Promise.resolve();enter("lgTotp");
+ assert.equal(calls.length,3);leave();await pending;
+}
+process.exitCode=1;
+run().then(()=>{process.exitCode=0}).catch(console.error);
+"""
+    subprocess.run(["node"], input=f"const mode = {json.dumps(mode)};\n" + script,
+                   text=True, encoding="utf8", check=True, timeout=10)
