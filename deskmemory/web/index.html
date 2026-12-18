@@ -886,6 +886,34 @@
   /* modal */
   .modal { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: none; place-items: center; z-index: 40; padding: 16px; }
   .modal.on { display: grid; }
+  #modalBody:has(.planReceipt) { width:min(490px,100%); max-width:490px; padding:20px; border-radius:18px; }
+  #modalBody:has(.planReceipt) h1 { line-height:1.35; }
+  .planReceipt { font-size:13px; line-height:1.45; overflow-wrap:anywhere; }
+  .planReceipt .prHero { margin:13px 0; padding:14px 18px; display:flex; align-items:center; justify-content:space-between;
+    background:radial-gradient(#13735715 1px,transparent 1px) right top/14px 14px,linear-gradient(112deg,#d2f8e8,#fff4cc);
+    color:#174537; border:1px solid #19563f33; border-radius:13px; font-weight:650; }
+  .prHero strong { display:block; font-size:clamp(24px,6vw,34px); line-height:1.25; font-weight:850; letter-spacing:-.035em; }
+  .prHero b { display:inline-block; padding:3px 9px; margin-top:5px; border-radius:12px; background:#12614b; color:white; font-size:12px; }
+  .prHero i { width:56px; flex:none; margin-left:6px; transform:rotate(7deg); }
+  .prHero svg { width:100%; display:block; }
+  .planReceipt dl { margin:0; font-variant-numeric:tabular-nums; }
+  .planReceipt dl > div { display:flex; flex-wrap:wrap; gap:3px 12px; padding:4px 0; }
+  .planReceipt dd { margin:0 0 0 auto; font-weight:750; }
+  .prCredit dd { color:#10664e; }
+  @media (prefers-color-scheme: dark) { .prCredit dd { color:#82e6bf; } }
+  .planReceipt p { margin:5px 0; color:var(--muted); }
+  .prTerms { margin:12px 0 0; padding-top:6px; border-top:1px dashed var(--line); }
+  .prTerms strong { display:block; margin:6px 0 2px; }
+  #modalBody:has(.planReceipt) .row { padding-top:9px; }
+  #modalBody:has(.planReceipt) #cbNo { background:var(--panel); color:var(--ink); }
+  #modalBody:has(.planReceipt) #cbYes { background:linear-gradient(105deg,#ffe091,#ffbd59); color:#251733; font-weight:750; }
+  #modalBody:has(.planReceipt) .btn:hover { filter:brightness(.96); }
+  @media (max-height:610px), (max-width:480px) {
+    #modalBody:has(.planReceipt) { padding:13px 15px; }
+    .planReceipt .prHero { padding:9px 13px; margin:8px 0; }
+    .planReceipt { font-size:12px; }
+    .prHero i { width:42px; }
+  }
   .modal .card { max-width: 460px; width: 100%; }
 
   /* ==== "pixel desk" look (12-04): paper, ink outlines, hard shadows; pink only on the brain ==== */
@@ -10676,6 +10704,36 @@ function renewalTerms(plan, year) {
         `之后每月自动续费 ${price}，另加适用税费，可随时取消。`,
         `之後每月自動續訂 ${price}，另加適用稅費，可隨時取消。`);
 }
+// The difference from list price is not necessarily all Pro credit (tax, discounts,
+// or an existing balance can affect the invoice). Always keep those figures separate.
+function planReceipt({year,quote,term,renewal,terms,lookup}) {
+  const down = !quote, price = priceFor(down ? "pro" : "max",year);
+  const regular = /^\$(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2})?$/.test(price)
+    ? Number(price.replace(/[$,.]/g,"")) * (price.includes(".") ? 1 : 100) : null;
+  const due = down ? 0 : quote.amount_due;
+  const annual = !down && quote.pro_credit !== undefined;
+  const diff = !down && Number.isSafeInteger(regular) && regular > due ? regular - due : 0;
+  const row = (label,value,style="") => `<div class="${style}"><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`;
+  const note = s => s ? `<p>${esc(s)}</p>` : "";
+  const n = quote?.unused_months;
+  const credit = annual ? localPrice(`Pro credit · ${n} full ${n===1?"month":"months"}`,`Pro 抵扣 · ${n} 个完整月`,`Pro 折抵 · ${n} 個完整月`) : "";
+  const badge = diff ? localPrice(`${billingUSD(diff)} below list price`,`比原价少付 ${billingUSD(diff)}`,`比原價少付 ${billingUSD(diff)}`) : "";
+  const rule = down ? "" : annual
+    ? localPrice("Started Pro months are excluded.","已开始的 Pro 订阅月不参与抵扣。","已開始的 Pro 訂閱月不列入折抵。")
+    : localPrice("Unused Pro time is credited in the amount due.","本次应付已计入 Pro 剩余时间的抵扣。","本次應付已計入 Pro 剩餘時間的折抵。");
+  const carry = quote?.remaining_credit ? localPrice("This balance applies automatically to future invoices. It won't be refunded to your card.",
+    "结余自动抵扣后续账单，不退回银行卡。","餘額自動折抵後續帳單，不退回原付款卡。") : "";
+  return `<section class="planReceipt">
+    <div class="prHero"><div>${localPrice("Due today","本次应付","本次應付")}<strong>${billingUSD(due)}</strong>
+      ${badge ? `<b>${esc(badge)}</b>` : ""}</div><i aria-hidden="true">${faceBrain("happy")}</i></div>
+    <dl>${row((down?"Pro":"Max")+" · "+cycleText(year),price)}
+      ${annual ? row(credit,billingUSD(quote.pro_credit),"prCredit") : ""}
+      ${quote?.remaining_credit ? row(localPrice("Balance after upgrade","升级后可用余额","升級後可用餘額"),billingUSD(quote.remaining_credit),"prCredit") : ""}
+    </dl>
+    ${note([rule,carry].filter(Boolean).join(" "))}
+    <div class="prTerms">${note(term)}${renewal ? `<strong>${esc(renewal)}</strong>` : ""}${note(terms)}</div>
+    ${note(lookup)}</section>`;
+}
 async function confirmUpgrade(quote, to) {
   if (quote.to !== to || quote.currency !== "usd" || !Number.isSafeInteger(quote.amount_due) ||
       quote.amount_due < 0 || typeof quote.confirmation !== "string" || !quote.confirmation) return null;
@@ -10712,9 +10770,12 @@ async function confirmUpgrade(quote, to) {
     : localPrice("The new billing period runs for a full month from confirmation. Max activates once payment succeeds.",
     "新账期从确认下单时起算一个月。付款成功后，Max 立即生效。", "新帳期從確認下單時起算一個月。付款成功後，Max 立即生效。");
   const date = billingDate(quote.billing_until);
+  const renewal = date && localPrice(`Your next renewal is expected on ${date}.`,`预计续费日为 ${date}。`,`預計續訂日為 ${date}。`), terms = renewalTerms("max",year);
   return confirmBox(t("toMax") + " · " + cycleText(year),
-    [summary, carry, term, date && localPrice(`Your next renewal is expected on ${date}.`,`预计续费日为 ${date}。`,`預計續訂日為 ${date}。`), renewalTerms("max",year), lookup].filter(Boolean).join("\n\n"),
-    localPrice(`Confirm ${due}`, `确认支付 ${due}`, `確認支付 ${due}`), {billing:true,cancel:t("back")});
+    [summary, carry, term, renewal, terms, lookup].filter(Boolean).join("\n\n"),
+    quote.amount_due ? localPrice(`Confirm ${due}`, `确认支付 ${due}`, `確認支付 ${due}`)
+      : localPrice(`Confirm upgrade · ${due}`, `确认升级 · ${due}`, `確認升級 · ${due}`), {billing:true,cancel:t("back"),
+      planCard:planReceipt({year,quote,term,renewal,terms,lookup})});
 }
 let billingAction = null, billingIssue = null, billingSeq = 0;
 const billingOwner = () => JSON.stringify([me?.user,me?.preview]);
@@ -11008,7 +11069,8 @@ async function switchPlan(mine, to, resume = false) {
     const start = date && localPrice(`Pro would start on ${date}.`, `Pro 将于 ${date} 生效。`, `Pro 將於 ${date} 生效。`);
     const summary = [t("toProNote"), start, renewalTerms("pro",year)].filter(Boolean).join("\n\n");
     const label = t(year ? "toProYear" : "toPro");
-    if (!await confirmBox(label,summary,label,{billing:true,cancel:t("back")}) || !mine()) return;
+    if (!await confirmBox(label,summary,label,{billing:true,cancel:t("back"),
+      planCard:planReceipt({year,term:t("toProNote"),renewal:start,terms:renewalTerms("pro",year)})}) || !mine()) return;
   }
   const before = me;
   const post = data => api("/api/billing/switch", {...data,from_plan:before.plan}).catch(() => null);
@@ -12736,7 +12798,7 @@ function confirmBox(title, body, okLabel, word) {
   if (typeof word !== "string") word = null;
   return new Promise((done) => {
     $("modalBody").innerHTML = `<h1 style="font-size:19px;margin:0 0 8px">${esc(title)}</h1>
-      <p class="meta" style="margin:0 0 12px;white-space:pre-line">${esc(body)}</p>
+      ${o.planCard || `<p class="meta" style="margin:0 0 12px;white-space:pre-line">${esc(body)}</p>`}
       ${o.survey ? surveyFields(true) : ""}
       ${word ? `<label class="small" for="cbWord">${esc(t("dlType", word))}</label>
         <input id="cbWord" autocomplete="off" style="width:100%;box-sizing:border-box;margin:4px 0 12px;padding:8px 10px;font:inherit;border:1.5px solid var(--edge);border-radius:8px;background:var(--panel);color:var(--ink)">` : ""}

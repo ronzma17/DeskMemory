@@ -252,6 +252,36 @@ assert.match(confirmations.at(-1)[2],/US\$100\.00/);
 """)
 
 
+def test_receipt_separates_list_price_difference_from_credit_and_carry(js):
+    check(js, r"""
+approve=false;
+const annual={...quote,unused_months:11,pro_credit:16489,remaining_credit:6489};
+const card=()=>confirmations.at(-1)[3].planCard;
+post({...quote,to:"max",amount_due:9101});
+await run("max");
+assert.match(card(),/US\$8\.99 below list price/);
+assert.match(card(),/US\$91\.01/);
+assert.doesNotMatch(card(),/Balance after upgrade/);
+me={...base,billing_cycle:"year"};
+post({...annual,to:"max",amount_due:0});
+await run("max");
+assert.match(card(),/US\$100\.00 below list price/);
+assert.match(card(),/US\$164\.89/);
+assert.match(card(),/US\$64\.89/);
+assert.match(card(),/US\$0\.00/);
+assert.doesNotMatch(card(),/164\.89 below/);
+post({...annual,amount_due:90311,remaining_credit:0});
+await run("max_year");
+assert.match(card(),/US\$164\.89 below list price/);
+assert.match(card(),/US\$903\.11/);
+me={...base,plan:"max"};
+await run("pro");
+assert.match(card(),/US\$0\.00/);
+assert.match(card(),/1970-01-03/);
+assert.doesNotMatch(card(),/below list price/);
+""")
+
+
 def test_annual_pro_never_accepts_a_legacy_quote_even_when_nothing_is_due(js):
     check(js, r"""
 me={...base,billing_cycle:'year'};
