@@ -2800,16 +2800,25 @@ def _upgrade_terms(credit, *, preview):
     terms = {"billing_cycle_anchor": "now", "proration_behavior": "none" if credit else "always_invoice"}
     if preview:
         terms = {f"subscription_details[{key}]": value for key, value in terms.items()}
-    if credit and credit["pro_credit"]:
-        name = "invoice_items" if preview else "add_invoice_items"
-        terms.update({f"{name}[0][price_data][product]": credit["credit_product"],
-                      f"{name}[0][price_data][currency]": "usd",
-                      f"{name}[0][price_data][unit_amount]": -credit["pro_credit"],
-                      f"{name}[0][quantity]": 1})
+    if not credit or not credit["pro_credit"]:
+        return terms
+    # Clover previews require a non-negative inline Price. Use a flat invoice
+    # credit instead, without quantity. This request creates no pending items.
+    if preview:
+        terms.update({"invoice_items[0][amount]": -credit["pro_credit"],
+                      "invoice_items[0][currency]": "usd",
+                      "invoice_items[0][metadata][dm_pro_credit_product]": credit["credit_product"]})
+    else:
+        # Subscription updates use a different schema: add_invoice_items
+        # supports negative inline prices, and ties the credit to this update.
+        terms.update({"add_invoice_items[0][price_data][product]": credit["credit_product"],
+                      "add_invoice_items[0][price_data][currency]": "usd",
+                      "add_invoice_items[0][price_data][unit_amount]": -credit["pro_credit"],
+                      "add_invoice_items[0][quantity]": 1})
     return terms
 
 
-def _matches_upgrade_credit(doc, row, cents, request):
+def _matches_upgrade_credit(doc, row, cents, request, *, preview=False):
     """Reject extra, missing or duplicate adjustments, even on a zero-due invoice."""
     lines = doc.get("lines") or {}
     if row.get("amount") != cents or lines.get("has_more"):
@@ -2821,14 +2830,22 @@ def _matches_upgrade_credit(doc, row, cents, request):
         return False
     line = others[0]
     parent = line.get("parent") or {}
-    details = (line.get("pricing") or {}).get("price_details") or {}
-    price = line.get("price")
-    product = details.get("product") or (price.get("product") if isinstance(price, dict) else None)
+    if preview:
+        # A flat preview item need not have a Price or quantity. Its marker
+        # must never substitute for the product on a real subscription invoice.
+        if (line.get("metadata") or {}).get("dm_pro_credit_product") != request["credit_product"]:
+            return False
+    else:
+        details = (line.get("pricing") or {}).get("price_details") or {}
+        price = line.get("price")
+        product = details.get("product") or (price.get("product") if isinstance(price, dict) else None)
+        if product and _stripe_id(product) != request["credit_product"]:
+            return False
     return (line.get("amount") == -request["pro_credit"] and line.get("currency", "usd") == "usd"
-            and line.get("quantity", 1) == 1 and line.get("type", "invoiceitem") == "invoiceitem"
+            and (line.get("quantity", 1) == 1 or (preview and line.get("quantity") is None))
+            and line.get("type", "invoiceitem") == "invoiceitem"
             and parent.get("type", "invoice_item_details") == "invoice_item_details"
-            and not line.get("proration") and not (parent.get("invoice_item_details") or {}).get("proration")
-            and (not product or _stripe_id(product) == request["credit_product"]))
+            and not line.get("proration") and not (parent.get("invoice_item_details") or {}).get("proration"))
 
 
 def _invoice_credit_after(doc):
@@ -2860,7 +2877,7 @@ def _upgrade_preview(acct, item, target, credit):
     quote = {"amount_due": due}
     if credit:
         balance = _invoice_credit_after(doc)
-        if balance is None or not _matches_upgrade_credit(doc, row, cents, credit):
+        if balance is None or not _matches_upgrade_credit(doc, row, cents, credit, preview=True):
             raise _PlanProblem(502, "max_quote", "Could not verify the Pro credit")
         quote.update(unused_months=credit["unused_months"], pro_credit=credit["pro_credit"],
                      remaining_credit=balance)

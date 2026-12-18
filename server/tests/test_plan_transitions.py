@@ -116,19 +116,31 @@ class Billing:
             adjustments = {k: v for k, v in form.items() if "invoice_items" in k}
             if adjustments:
                 assert annual
-                line = "invoice_items[0]" if preview else "add_invoice_items[0]"
-                annual_credit = -adjustments[line + "[price_data][unit_amount]"]
+                if preview:
+                    # Stripe rejects a negative invoice_items[][price_data][unit_amount].
+                    annual_credit = -adjustments["invoice_items[0][amount]"]
+                    assert adjustments == {"invoice_items[0][currency]": "usd",
+                                           "invoice_items[0][amount]": -annual_credit,
+                                           "invoice_items[0][metadata][dm_pro_credit_product]": "prod_pro"}
+                else:
+                    annual_credit = -adjustments["add_invoice_items[0][price_data][unit_amount]"]
+                    assert adjustments == {"add_invoice_items[0][price_data][currency]": "usd",
+                                           "add_invoice_items[0][price_data][product]": "prod_pro",
+                                           "add_invoice_items[0][price_data][unit_amount]": -annual_credit,
+                                           "add_invoice_items[0][quantity]": 1}
                 assert annual_credit > 0
-                assert adjustments == {line + "[price_data][currency]": "usd",
-                                       line + "[price_data][product]": "prod_pro",
-                                       line + "[price_data][unit_amount]": -annual_credit,
-                                       line + "[quantity]": 1}
             old_paid = self.invoices["in_old"]["amount_paid"]
         if path == "invoices/create_preview":
             target = form["subscription_details[items][0][price]"].removeprefix("price_")
             end = NEW_END[target] + (self.now - NOW)
             doc = invoice("upcoming_in_test", target, self.now, end, old=self.original, old_paid=old_paid,
                           paid=False, annual_credit=annual_credit)
+            if annual_credit:
+                doc["lines"]["data"][0] = {
+                    "parent": {"type": "invoice_item_details", "invoice_item_details": {"proration": False}},
+                    "amount": -annual_credit, "currency": "usd", "quantity": None, "pricing": None,
+                    "metadata": {"dm_pro_credit_product": form["invoice_items[0][metadata][dm_pro_credit_product]"]}}
+                doc.update(ending_balance=None, starting_balance=0)
             return dict(doc, status="draft", hosted_invoice_url=None)
         if path == SUB:
             if self.outcome == "decline":
@@ -381,7 +393,7 @@ def test_rejected_credit_preview_does_not_retry_at_full_price(billing, monkeypat
 
     def reject(path, form, **options):
         b.post(path, form, **options)
-        assert path == "invoices/create_preview" and form["invoice_items[0][price_data][unit_amount]"] == -4497
+        assert path == "invoices/create_preview" and form["invoice_items[0][amount]"] == -4497
         raise b.r.HTTPException(502, "Automatic tax rejected the negative item")
 
     monkeypatch.setattr(b.r, "stripe_api", reject)
@@ -526,14 +538,15 @@ def test_annual_months_retain_the_original_anniversary_after_february(billing):
 
 
 @pytest.mark.parametrize("change", ["missing", "duplicate", "mispriced", "duplicate_on_receipt",
-                                    "wrong_product", "wrong_currency", "extra_proration"])
+                                    "missing_marker", "wrong_marker", "wrong_product_on_receipt",
+                                    "wrong_quantity", "wrong_currency", "extra_proration"])
 def test_annual_upgrade_rejects_incorrect_invoice_adjustments(billing, monkeypatch, change):
     b = billing
     b.paid_account("pro_year", (NOW, NEW_END["max_year"]))
 
     def changed(path, form, **options):
         result = b.post(path, form, **options)
-        if change == "duplicate_on_receipt" and path != SUB:
+        if change.endswith("_on_receipt") and path != SUB:
             return result
         doc = result["latest_invoice"] if path == SUB else result
         lines = doc["lines"]["data"]
@@ -541,8 +554,15 @@ def test_annual_upgrade_rejects_incorrect_invoice_adjustments(billing, monkeypat
             lines.pop(0)
         elif change.startswith("duplicate"):
             lines.append(deepcopy(lines[0]))
-        elif change == "wrong_product":
+        elif change == "missing_marker":
+            lines[0].pop("metadata")
+        elif change == "wrong_marker":
+            lines[0]["metadata"]["dm_pro_credit_product"] = "prod_unrelated"
+        elif change == "wrong_product_on_receipt":
+            lines[0]["metadata"] = {"dm_pro_credit_product": "prod_pro"}
             lines[0]["pricing"] = {"price_details": {"product": "prod_unrelated"}}
+        elif change == "wrong_quantity":
+            lines[0]["quantity"] = 2
         elif change == "wrong_currency":
             lines[0]["currency"] = "eur"
         elif change == "extra_proration":
@@ -554,7 +574,7 @@ def test_annual_upgrade_rejects_incorrect_invoice_adjustments(billing, monkeypat
         return result
 
     monkeypatch.setattr(b.r, "stripe_api", changed)
-    if change == "duplicate_on_receipt":
+    if change.endswith("_on_receipt"):
         token = b.preview("max", months=11)
         assert b.switch("max", confirmation=token).status_code == 502
         b.event("invoice.paid", b.invoices["in_new"], "bad_adjustment")
