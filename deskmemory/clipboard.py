@@ -1,5 +1,6 @@
 """Local Windows clipboard. A separate encrypted DB keeps clips out of backups."""
 
+import base64
 import datetime as dt
 import ctypes
 import hashlib
@@ -35,6 +36,21 @@ def classify(text):
     return "text"
 
 
+def _source_icon(pid, app):
+    """Only resolve a process observed during capture, never a path supplied by the UI."""
+    try:
+        if sys.platform == "darwin":
+            from .mac_clipboard import icon_png
+        elif sys.platform == "win32":
+            from .win_clip_icon import icon_png
+        else:
+            return ""
+        png = icon_png(pid, app)
+        return base64.b64encode(png).decode("ascii") if png else ""
+    except Exception:
+        return ""  # Icons are optional, even if a native module is unavailable.
+
+
 class History:
     def __init__(self, path, key):
         self.mu = threading.RLock()
@@ -48,6 +64,8 @@ class History:
         self.prefs = dict(self.db.execute("SELECT * FROM prefs"))
         self.version = 1
         self.watch_generation = 0
+        # Session only. Never put process IDs or icons in the DB, searches or AI context.
+        self._sources: dict[str, tuple[int, str | None]] = {}
 
     def setting(self, k, value):
         with self.mu, self.db:
@@ -68,7 +86,7 @@ class History:
             self.watch_generation += 1
             self.version += 1
 
-    def add(self, app, kind, value, data=b"", ts=None):
+    def add(self, app, kind, value, data=b"", ts=None, *, source_pid=None):
         if len(value) > 64000 or len(data) > 4194304 or sensitive(value):
             return
         digest = hashlib.sha256(kind.encode() + b"\0" + value.encode() + data).hexdigest()
@@ -83,7 +101,28 @@ class History:
             if self.prefs.get("learned") != "1":
                 self.db.execute("REPLACE INTO prefs VALUES('learned','1')")
                 self.prefs["learned"] = "1"
+            if source_pid:
+                pid, icon = self._sources.pop(app, (None, None))
+                self._sources[app] = (source_pid, icon if source_pid == pid else None)
+                if len(self._sources) > 100:
+                    self._sources.pop(next(iter(self._sources)))
             self.version += 1
+
+    def source_icons(self, rows):
+        """Resolve once per source on panel refresh, outside capture and database locks."""
+        apps = {r["app"] for r in rows}
+        with self.mu:
+            sources = {a: entry for a, entry in self._sources.items() if a in apps}
+        icons = {}
+        for app, (pid, icon) in sources.items():
+            if icon is None:
+                icon = _source_icon(pid, app)
+                with self.mu:
+                    if self._sources.get(app) == (pid, None):
+                        self._sources[app] = (pid, icon)
+            if icon:
+                icons[app] = icon
+        return icons
 
     def replace_text(self, i, value):
         if not value.strip() or len(value)>64000 or sensitive(value) or "\0" in value:
@@ -110,6 +149,9 @@ class History:
                   (SELECT COALESCE(MAX(pin),0)+1 FROM clips) END WHERE id=?""",
                     (i,),
                 )
+            if action in ("clear", "delete") and self._sources:
+                retained = {a for (a,) in self.db.execute("SELECT DISTINCT app FROM clips")}
+                self._sources = {a: entry for a, entry in self._sources.items() if a in retained}
             self.version += 1
 
     def rows(self, query=""):
@@ -490,7 +532,6 @@ class Clipboard:
                 if action != "ai" or h.prefs.get("enabled") == "1":
                     h.setting(action, "1" if body.get("value") else "0")
         elif action == "thumb":
-            import base64
             from PIL import Image
 
             row = h.get(i)
@@ -513,9 +554,11 @@ class Clipboard:
         }
         if action == "list" and body.get("version") != out["version"]:
             settings = privacy.load_settings(self.api.data_dir)
+            rows = h.rows()
             out.update(
                 lesson=self.lesson and not h.prefs.get("learned"),
-                rows=h.rows(),
+                rows=rows,
+                icons=h.source_icons(rows),
                 prefs=h.prefs,
                 query=self.query,
                 theme=settings.theme,
@@ -544,6 +587,7 @@ class Clipboard:
                 return
         else:
             source = app
+            pid = self.target[1] if self.target else None
         if not allowed_source(app, title, s):
             return
         c.OpenClipboard()
@@ -562,7 +606,7 @@ class Clipboard:
                     and not privacy.skip_reason(source, title, current) and allowed_item(item, current)
                     and self.seq == seq == u.GetClipboardSequenceNumber()
                     and recording_session(self) == session):
-                self.history.add(source, *item)
+                self.history.add(source, *item, source_pid=pid)
 
     def run(self):
         if sys.platform == "darwin":

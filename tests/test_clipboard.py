@@ -316,8 +316,9 @@ def test_windows_warm_clipboard_has_no_open_or_history_side_effect(tmp_path, mon
         panel.close()
 
 
-def test_clipboard_icon_variants_and_brain_grid(tmp_path):
-    import json
+def test_clipboard_taskbar_and_panel_share_a_distinct_icon(tmp_path):
+    import base64
+    import io
     from pathlib import Path
     from PIL import Image
     from deskmemory import appwindow, brainicon
@@ -329,9 +330,11 @@ def test_clipboard_icon_variants_and_brain_grid(tmp_path):
             assert ico.ico.getimage((n,n)).tobytes() == brainicon.clipboard_icon(n).tobytes()
     web = Path(appwindow.__file__).parent / "web"
     header = (web / "clipboard.html").read_text(encoding="utf8")
-    main = (web / "index.html").read_text(encoding="utf8")
-    assert json.loads(header.split("const clipGrid=")[1].split(";")[0]) == json.loads(
-        main.split("const LB_ROWS = ")[1].split(";")[0])
+    data = header.split('class="clipMark"', 1)[1].split("data:image/png;base64,", 1)[1].split('"', 1)[0]
+    with Image.open(io.BytesIO(base64.b64decode(data))) as mark:
+        assert mark.tobytes() == brainicon.clipboard_icon(32).tobytes()
+        assert mark.tobytes() != brainicon.desktop_icon(32).tobytes()
+        assert mark.tobytes() != brainicon.app_icon(32).tobytes()
 
 
 def test_history_activation_resets_old_pause_and_requires_fresh_ai_consent(tmp_path, monkeypatch):
@@ -471,3 +474,30 @@ def test_prewarm_style_is_restored_before_reveal(monkeypatch):
     c.epoch = 1
     assert c.ready(1)
     assert styles == [0x08000080, orig, "position", "show", "activate"]
+
+
+def test_windows_clip_icon_rejects_untrusted_sources(monkeypatch):
+    from deskmemory import win_clip_icon as icons
+
+    owner = SimpleNamespace(name=lambda: "editor.exe", exe=lambda: path)
+    monkeypatch.setattr(icons.psutil, "Process", lambda pid: owner)
+    monkeypatch.setattr(icons.ctypes, "WinDLL", lambda name: SimpleNamespace(
+        GetDriveTypeW=lambda root: 4 if root == "Z:\\" else 3), raising=False)
+    monkeypatch.setattr(icons, "_extract", lambda file: pytest.fail("unexpected icon access"))
+    for path in (r"\\host\share\editor.exe", r"Z:\editor.exe", r"C:\other.exe", "editor.exe"):
+        assert icons.icon_png(42, "editor.exe") == b""
+    path = r"C:\editor.exe"
+    assert icons.icon_png(42, "different.exe") == b""
+
+
+@pytest.mark.skipif(os.name != "nt", reason="native Windows icon resources")
+def test_windows_clip_icon_uses_current_python_only():
+    import io
+    import psutil
+    from deskmemory.win_clip_icon import icon_png
+
+    owner = psutil.Process()
+    png = icon_png(owner.pid, owner.name().upper())
+    with Image.open(io.BytesIO(png)) as image:
+        assert (image.format, image.mode, image.size) == ("PNG", "RGBA", (32, 32))
+        assert image.getchannel("A").getextrema() == (0, 255)

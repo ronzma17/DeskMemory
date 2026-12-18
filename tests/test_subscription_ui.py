@@ -219,3 +219,61 @@ assert.deepEqual(opened,[]);
 assert.deepEqual(purchases,["max"]);
 assert.equal(me.plan,"pro");
 """)
+
+
+def test_cancel_renewal_requires_a_visible_reason_and_other_details(js):
+    app = (Path(__file__).parents[1] / "deskmemory/web/index.html").read_text(encoding="utf8")
+    survey = app[app.index("function toastMsg("):app.index("function choiceBox(")]
+    check(js, survey + r"""
+const reasons = ["too_expensive", "missing_features", "switched_service", "other"];
+for (LANG of ["en", "zh-Hans", "zh-Hant"]) {
+  const fields = surveyFields(true);
+  assert.doesNotMatch(fields + t("stopRenewBody"), /<select\b|\bskip\b|optional|跳过|略過|选填|選填/i);
+  const radios = fields.match(/<input\b[^>]*\btype=["']radio["'][^>]*>/gi) || [];
+  assert.equal(radios.length, 4);
+  for (const tag of radios) {
+    assert.match(tag, /\bname=["']ecReason["']/);
+    assert.doesNotMatch(tag, /\schecked\b/);
+  }
+  assert.deepEqual(radios.map(tag => tag.match(/\bvalue=["']([^"']+)["']/)[1]), reasons);
+}
+let selected = null;
+const group = {querySelector: () => selected};
+const other = {value:"",setAttribute(){}};
+const elements = {ecReason:group, ecOther:other, ecReasonError:{}, cbYes:{}, cbNo:{focus(){}},
+  modalBody:{},modal:{classList:{add(){},remove(){}}}};
+const $ = id => elements[id];
+const MutationObserver = class {observe(){} disconnect(){}};
+assert.equal(surveyValid(true), false);
+assert.equal(surveyValid(false), true);  // Account deletion keeps feedback optional.
+selected = {value:"other"};
+for (const blank of ["", "   ", "\t\n", "　"]) {
+  other.value = blank;
+  assert.equal(surveyValid(true), false);
+}
+other.value = "  personal note  ";
+assert.equal(surveyValid(true), true);
+assert.deepEqual(surveyAnswer(), {feedback:"other",comment:"personal note"});
+for (const feedback of reasons.slice(0,3)) {
+  selected = {value:feedback};
+  assert.equal(surveyValid(true), true);
+  assert.deepEqual(surveyAnswer(), {feedback,comment:""});
+}
+selected = null;
+const result = confirmBox(t("stopRenew"), t("stopRenewBody"), t("stopRenew"), {survey:true,cancel:t("back")});
+assert.match($("modalBody").innerHTML, /type="radio"/);
+assert.ok($("cbYes").disabled && other.hidden && $("ecReasonError").textContent);
+$("cbYes").onclick(); // A synthetic click must also respect the guard.
+selected = {value:"other"};
+group.onchange();
+assert.ok($("cbYes").disabled && !other.hidden && !other.disabled);
+assert.equal($("ecReasonError").textContent, t("renewalDescribe"));
+other.value = "  one reason  ";
+other.oninput();
+assert.ok(!$("cbYes").disabled && !$("ecReasonError").textContent);
+selected = {value:"too_expensive"};
+group.onchange();
+assert.ok(other.hidden && other.disabled);
+$("cbYes").onclick();
+assert.deepEqual(await result, {feedback:"too_expensive",comment:""});
+""")

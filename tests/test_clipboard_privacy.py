@@ -139,6 +139,7 @@ def test_inflight_decode_rechecks_before_commit(panel, device, reason):
     device.capture(*device.sample())
     device.read.assert_called_once()
     assert panel.history.rows() == []
+    assert not panel.history._sources
 
 
 @pytest.mark.parametrize("item", [
@@ -153,3 +154,49 @@ def test_excluded_files_and_urls_apply_to_copies(panel, device, item):
     device.write()
     device.capture(*device.sample())
     assert panel.history.rows() == []
+    assert not panel.history._sources
+
+
+def test_source_icons_are_local_lazy_and_only_sent_with_visible_history(panel, monkeypatch):
+    icon = Mock(return_value="encoded")
+    monkeypatch.setattr(clipboard, "_source_icon", icon)
+    history = panel.history
+    history.add("Hidden", "text", "123456", source_pid=99)
+    history.add("EXCEL.EXE", "text", "sample row", source_pid=5)
+    history.add("EXCEL.EXE", "text", "another sample", source_pid=5)
+    icon.assert_not_called()
+    assert set(history._sources) == {"EXCEL.EXE"}
+    assert not any({"source_pid", "icon", "icons"} & row.keys() for row in history.rows("sample"))
+    listing = panel.command({"action": "list"}, "")
+    assert listing["icons"] == {"EXCEL.EXE": "encoded"}
+    icon.assert_called_once_with(5, "EXCEL.EXE")
+    assert "icons" not in panel.command({"action": "list", "version": listing["version"]}, "")
+    assert "icons" not in panel.command({"action": "status"}, "")
+    history.edit("pin", listing["rows"][0]["id"])
+    assert panel.command({"action": "list"}, "")["icons"] == listing["icons"]
+    icon.assert_called_once()
+
+    # Recopy the same item from another app, then clear all but the pinned item.
+    history.add("chrome.exe", "text", "sample row", source_pid=8)
+    icon.return_value = "other-icon"
+    changed = panel.command({"action": "list"}, "")
+    assert len(changed["rows"]) == 2 and changed["rows"][1]["app"] == "chrome.exe"
+    assert changed["icons"] == {"EXCEL.EXE": "encoded", "chrome.exe": "other-icon"}
+    history.edit("clear", 0)
+    assert panel.command({"action": "list"}, "")["icons"] == listing["icons"]
+    history.edit("delete", listing["rows"][0]["id"])
+    assert not history._sources
+
+
+def test_missing_or_changed_source_does_not_break_history(panel, monkeypatch):
+    icon = Mock(return_value="")
+    monkeypatch.setattr(clipboard, "_source_icon", icon)
+    panel.history.add("Notes", "text", "example", source_pid=10)
+    panel.history.add("Old app", "text", "legacy")
+    page = panel.command({"action": "list"}, "")
+    assert page["icons"] == {} and len(page["rows"]) == 2
+    icon.assert_called_once_with(10, "Notes")
+    icon.return_value = "fresh"
+    panel.history.add("Notes", "text", "example", source_pid=11)
+    assert panel.command({"action": "list"}, "")["icons"] == {"Notes": "fresh"}
+    icon.assert_called_with(11, "Notes")

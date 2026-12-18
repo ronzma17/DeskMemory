@@ -952,6 +952,18 @@
   .code-inbox.repeat strong { font-size:15px; font-weight:800; line-height:1.35; margin-bottom:5px; }
   .code-inbox.repeat .dmGlyph { margin-top:1px; }
   .code-inbox.repeat b { font-weight:750; }
+  #modalBody:has(.renewalReasons) { min-width:0; max-height:calc(100vh / var(--z, 1) - 36px); overflow-y:auto; }
+  .renewalReasons { margin:0; padding:0; min-width:0; border:0; }
+  .renewalReasons legend { padding:0; margin-bottom:8px; font-weight:700; }
+  .renewalReasons .ceopt { gap:10px; align-items:center; padding:9px 12px; border:1.5px solid var(--line); border-radius:8px; }
+  .renewalReasons .ceopt + .ceopt { margin-top:6px; }
+  .renewalReasons .ceopt input { margin:0; width:16px; height:16px; accent-color:var(--accent); }
+  .renewalReasons .ceopt:has(:checked) { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 8%,var(--panel)); }
+  .renewalReasons .ceopt:has(:focus-visible) { outline:2px solid var(--accent); outline-offset:2px; }
+  .renewalReasons textarea.cdin { margin-top:6px; resize:vertical; }
+  #ecReasonError { color:var(--err); font-size:13px; font-weight:600; line-height:1.5; min-height:1.5em; margin:8px 0 12px; }
+  #modalBody:has(.renewalReasons) .row { flex-wrap:wrap; }
+  #modalBody:has(.renewalReasons) #cbYes:disabled { background:#E6E6E9; color:#605F69; border-color:#B9B8BF; box-shadow:none; opacity:1; cursor:not-allowed; }
   #modalBody:has(#ecCode,#idCode), #lock .lkbox:has(#idCode) { max-height:calc(100vh / var(--z, 1) - 34px); overflow-y:auto; }
   #ecInbox { margin-bottom:12px; }
   @media (prefers-color-scheme: dark) {
@@ -3208,7 +3220,8 @@ const I18N = {
     acctGoogle: "This email is already registered with Google.", acctExists: "This email already has an account. Just sign in.", acctNone: "There's no account with this email yet.", wrongPw: "That password isn't right. Try again, or reset it with “Forgot password?”.", pwWeak: "Use at least 8 characters, with a letter, a number and a symbol.", pwLetter: "A letter", pwDigit: "A number", pwSymbol: "A symbol, like ! @ #", useGoogle: "Continue with Google", setPwByMail: "Set a password by email", notInvited: "This email can't sign up right now. Email support@mydeskmemory.com and we'll help.", mailFail: "We couldn't send the email just now. Please try again in a few minutes.", payT: "Awaiting payment", paySub: "Already paid? Your plan updates automatically.", payReopen: "Continue", payNo: "Don't open it", payDone: "You're on {0} now. Thank you!", payPoints: "Credits added. Thank you!", payUnlockPro: "All Pro features are unlocked: Ask AI, daily summaries, weekly reports and automatic to-dos.", payUnlockMax: "Everything is unlocked, including the strongest models and priority access at busy times.", payDup: "We canceled the duplicate subscription and issued a refund. Your bank may take a few days to post it.", payOtherT: "A payment page is still open", payOther: "Please close the payment page first.", payOtherGo: "Open it anyway", manageAny: "Invoices, payment method, cancelling", subUpdated: "Your subscription has been updated.", pvT: "Never record", pvPickApp: "Choose a program…", pvPickFolder: "Choose a folder…", pvOrType: "or type", pvManage: "Manage ({0})", pvMore: "+{0} more", pvSearch: "Search", pvCount: "{0} items", pvNoMatch: "No matching items.", pvBadLnk: "This shortcut doesn't point to a program. Choose the program itself or another shortcut.", pvBadExe: "Choose a program (.exe) or its shortcut.",  pvNote: "Items on these lists are not recorded from now on, whether or not safe mode is on.", pvApps: "Apps", pvAppsNote: "While one of these is in front, nothing is captured.", pvTitles: "Window titles containing", pvTitlesNote: "For example a bank's name, a project, a person.", pvSites: "Websites", pvSitesNote: "Browsing history for these sites (including sub-domains) isn't recorded.", pvFolders: "Folders", pvFoldersNote: "File activity inside these folders is ignored.", pvAdd: "Add", pvNone: "Nothing yet.", pvSeen: "Recently used programs (click to add):", pvPhApp: "e.g. WeChat.exe", pvPhTitle: "e.g. Bank of America", pvPhSite: "e.g. chase.com", pvPhFolder: "e.g. D:\\Private", pvPast: "{0} existing records match. Delete them as well?", pvPastYes: "Delete them and add", pvPastNo: "Keep them", pvAdded: "Added. It won't be recorded from now on.", pvAddedDel: "Added, and {0} existing records were deleted.", pvRemove: "Remove", pvBuiltIn: "Always skipped: the Windows lock screen.",
     dlT: "Delete records", dlNote: "Deleted for good: screenshots, their text, and file and browser history.", dlQuick: "Recent", dl15: "Last 15 minutes", dl1h: "Last hour", dl24h: "Last 24 hours", dlToday: "Today", dl7d: "Last 7 days", dlHours: "A stretch of time", dlDays: "Whole days", dlFrom: "From", dlTo: "to", dlGo: "Delete…", dlAll: "Delete memory", dlAllNote: "Includes local recordings, imported copies, notes, tasks and chats. Original files and clipboard history stay.", dlAllDone: "Local memory deleted.", dlConfirmT: "Delete {0} screens?", dlConfirm: "Screenshots, the text in them, and file and browser history from that time.\nThis can't be undone.", dlNone: "Nothing was recorded in that time.", dlDone: "Deleted {0} screens.", dlType: "Type “{0}” to confirm", dlWord: "DELETE", dlOther: "You can also delete screenshots from the Gallery or Timeline.", dlBadRange: "Choose a start and an end time. The end must be after the start.",
     vDel: "Delete", vDelSure: "Delete for good?", gSelect: "Select", gSelN: "{0} selected", gSelHour: "Select this hour", gSelAll: "Select all", gDelSel: "Delete",
-    stopRenew: "Cancel renewal", stopRenewBody: "Your membership stays active until the end of the paid period. You can skip the survey.", stopDone: "Renewal canceled", stopFailed: "Couldn’t confirm cancellation. Check Manage subscription.",
+    stopRenew: "Cancel renewal", stopRenewBody: "Your membership stays active until the end of the paid period.", stopDone: "Renewal canceled", stopFailed: "Couldn’t confirm cancellation. Check Manage subscription.",
+    renewalQuestion: "Why are you canceling?", renewalChoose: "Please select a reason to cancel renewal.", renewalDescribe: "Please enter a reason for choosing “Other”.",
     cancelSurvey: ["Why are you leaving? (optional)", "Skip", "Too expensive", "Missing features", "Switched to another app", "Other", "Required for Other. Please omit private details."], adT: "Delete account", adNote: "Deletes your account on our server, including your plan, Credits (including purchased ones) and backup key. Your subscription ends immediately. Monthly plans are non-refundable. Annual plans refund only full unused months at $14.99 per month for Pro or $89 for Max, up to the remaining payment. Signing up again won’t restore your plan or Credits. Records on this computer are kept unless selected below.", adLocal: "Also delete everything recorded on this computer", adType: "Type your email to confirm", adGo: "Delete my account", adDone: "Your account is deleted.", adOpen: "Delete account…", adBad: "The email address doesn't match.",
     abT: "About DeskMemory", abVer: "Version {0}", abWhat: "DeskMemory remembers what was on your screen so you can find it again. Everything stays on this computer, encrypted. Only what you ask the AI is sent, with sensitive details removed first.", abData: "Where your memory is kept", abOpen: "Open folder", abSince: "Recording since", abKeys: "Keyboard shortcuts", abShow: "Show",
     fontT: "Text size", fontS: "Small", fontM: "Standard", fontL: "Large", fontXL: "Extra large",
@@ -3312,7 +3325,8 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     acctGoogle: "这个邮箱已经用 Google 注册过了。", acctExists: "这个邮箱已经有账号了，直接登录就行。", acctNone: "这个邮箱还没有账号。", wrongPw: "密码不对。可以再试一次，或者点「忘记密码？」重新设置。", pwWeak: "密码至少 8 个字符，并且要包含字母、数字和符号。", pwLetter: "包含字母", pwDigit: "包含数字", pwSymbol: "包含符号，比如 ! @ #", useGoogle: "用 Google 继续", setPwByMail: "用邮件验证码设置密码", notInvited: "这个邮箱暂时无法注册，请发邮件至 support@mydeskmemory.com 联系我们。", mailFail: "邮件暂时发不出去，请过几分钟再试。", payT: "等待付款", paySub: "付款后自动开通会员，无需重复支付。", payReopen: "继续付款", payNo: "不用了", payDone: "已升级为 {0}，谢谢支持！", payPoints: "点数已到账，谢谢支持！", payUnlockPro: "已解锁全部 Pro 功能：AI 提问、每日小结、周报和自动待办。", payUnlockMax: "已解锁全部功能，包括最强模型和高峰期优先访问。", payDup: "重复订阅已取消，退款已发出。到账时间取决于银行。", payOtherT: "付款页还开着", payOther: "请先关闭付款页面。", payOtherGo: "仍要打开", manageAny: "账单、付款方式、取消订阅", subUpdated: "订阅已更新。", pvT: "不记录这些", pvPickApp: "选择程序…", pvPickFolder: "选择文件夹…", pvOrType: "或手动输入", pvManage: "管理（{0}）", pvMore: "等 {0} 项", pvSearch: "搜索", pvCount: "共 {0} 项", pvNoMatch: "没有匹配的项目。", pvBadLnk: "此快捷方式没有指向程序，请选择程序本身或其他快捷方式。", pvBadExe: "请选择程序（.exe）或其快捷方式。",  pvNote: "以下内容从现在起不再记录，与是否开启安全模式无关。", pvApps: "程序", pvAppsNote: "这些程序在最前面时，不截图、不记录。", pvTitles: "窗口标题包含这些词", pvTitlesNote: "比如银行名、某个项目、某个人的名字。", pvSites: "网站", pvSitesNote: "不记录这些网站的浏览历史（包括子域名）。", pvFolders: "文件夹", pvFoldersNote: "这些文件夹里的文件变动不记录。", pvAdd: "添加", pvNone: "还没有。", pvSeen: "最近使用的程序（点击添加）：", pvPhApp: "例如 WeChat.exe", pvPhTitle: "例如 Bank of America", pvPhSite: "例如 chase.com", pvPhFolder: "例如 D:\\私人", pvPast: "已有 {0} 条相关记录，是否一并删除？", pvPastYes: "删除记录并添加", pvPastNo: "保留", pvAdded: "已添加，此后不再记录。", pvAddedDel: "已添加，并删除了 {0} 条历史记录。", pvRemove: "移除", pvBuiltIn: "始终不记录：Windows 锁屏。",
     dlT: "删除记录", dlNote: "永久删除：截图、文字、文件和浏览记录。", dlQuick: "最近", dl15: "过去 15 分钟", dl1h: "过去 1 小时", dl24h: "过去 24 小时", dlToday: "今天", dl7d: "过去 7 天", dlHours: "某个时间段", dlDays: "某几天（整天）", dlFrom: "从", dlTo: "到", dlGo: "删除…", dlAll: "删除记忆", dlAllNote: "删除本机记录、导入的副本、笔记、待办和对话等。保留原文件和剪贴板历史。", dlAllDone: "已删除本机记忆。", dlConfirmT: "删除 {0} 个屏幕记录？", dlConfirm: "截图、截图里的文字、那段时间的文件和浏览器记录。\n删除后无法恢复。", dlNone: "这段时间没有记录。", dlDone: "已删除 {0} 个屏幕记录。", dlType: "输入「{0}」确认", dlWord: "删除", dlOther: "也可以在截图库或时间线里删除。", dlBadRange: "请选择开始和结束时间，结束时间须晚于开始时间。",
     vDel: "删除", vDelSure: "确定永久删除？", gSelect: "选择", gSelN: "已选 {0} 张", gSelHour: "选中这一小时", gSelAll: "全选", gDelSel: "删除",
-    stopRenew: "取消续费", stopRenewBody: "会员可用到本期结束。你可以跳过问卷。", stopDone: "已取消续费", stopFailed: "暂时无法确认结果，请在「管理订阅」里查看。",
+    stopRenew: "取消续费", stopRenewBody: "会员可用到本期结束。", stopDone: "已取消续费", stopFailed: "暂时无法确认结果，请在「管理订阅」里查看。",
+    renewalQuestion: "为什么取消续费？", renewalChoose: "请先选择取消续费的原因。", renewalDescribe: "选择「其他」后，请填写具体原因。",
     cancelSurvey: ["为什么取消订阅？（选填）", "跳过", "价格太高", "缺少需要的功能", "换了其他软件", "其他", "请填写原因（必填），请勿填写隐私信息。"], adT: "删除账号", adNote: "将删除你在服务器上的账号，包括套餐、点数（含已购买）和备份密钥。订阅立即终止，月付不退款。年付仅退剩余完整月份，Pro 每月 $14.99，Max 每月 $89，不超过尚未退回的实付金额。重新注册不会恢复套餐或点数。本机记录默认保留。", adLocal: "同时删除这台电脑上的所有记录", adType: "输入你的邮箱确认", adGo: "永久删除我的账号", adDone: "账号已删除。", adOpen: "删除账号…", adBad: "邮箱不正确。",
     abT: "关于 DeskMemory", abVer: "版本 {0}", abWhat: "DeskMemory 帮你记住屏幕上出现过的东西，需要时再找回来。所有内容都加密保存在这台电脑上。只有你问 AI 的内容会发出去，而且会先去掉敏感信息。", abData: "记忆保存在哪里", abOpen: "打开文件夹", abSince: "开始记录于", abKeys: "快捷键", abShow: "查看",
     fontT: "文字大小", fontS: "小", fontM: "标准", fontL: "大", fontXL: "特大",
@@ -3416,7 +3430,8 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     acctGoogle: "這個信箱已經用 Google 註冊過了。", acctExists: "這個信箱已經有帳號了，直接登入就行。", acctNone: "這個信箱還沒有帳號。", wrongPw: "密碼不對。可以再試一次，或者點「忘記密碼？」重新設定。", pwWeak: "密碼至少 8 個字元，並且要包含字母、數字和符號。", pwLetter: "包含字母", pwDigit: "包含數字", pwSymbol: "包含符號，比如 ! @ #", useGoogle: "用 Google 繼續", setPwByMail: "用郵件驗證碼設定密碼", notInvited: "這個信箱暫時無法註冊，請寄信至 support@mydeskmemory.com 聯絡我們。", mailFail: "郵件暫時寄不出去，請過幾分鐘再試。", payT: "等待付款", paySub: "付款後自動開通會員，無需重複付款。", payReopen: "繼續付款", payNo: "不用了", payDone: "已升級為 {0}，謝謝支持！", payPoints: "點數已到帳，謝謝支持！", payUnlockPro: "已解鎖全部 Pro 功能：AI 提問、每日小結、週報和自動待辦。", payUnlockMax: "已解鎖全部功能，包括最強模型和高峰期優先訪問。", payDup: "重複訂閱已取消，退款已發出。入帳時間取決於銀行。", payOtherT: "付款頁還開著", payOther: "請先關閉付款頁面。", payOtherGo: "仍要開啟", manageAny: "帳單、付款方式、取消訂閱", subUpdated: "訂閱已更新。", pvT: "不記錄這些", pvPickApp: "選擇程式…", pvPickFolder: "選擇資料夾…", pvOrType: "或手動輸入", pvManage: "管理（{0}）", pvMore: "等 {0} 項", pvSearch: "搜尋", pvCount: "共 {0} 項", pvNoMatch: "沒有符合的項目。", pvBadLnk: "此捷徑沒有指向程式，請選擇程式本身或其他捷徑。", pvBadExe: "請選擇程式（.exe）或其捷徑。",  pvNote: "以下內容從現在起不再記錄，與是否開啟安全模式無關。", pvApps: "程式", pvAppsNote: "這些程式在最前面時，不截圖、不記錄。", pvTitles: "視窗標題包含這些詞", pvTitlesNote: "比如銀行名、某個專案、某個人的名字。", pvSites: "網站", pvSitesNote: "不記錄這些網站的瀏覽歷史（包括子網域）。", pvFolders: "資料夾", pvFoldersNote: "這些資料夾裡的檔案變動不記錄。", pvAdd: "新增", pvNone: "還沒有。", pvSeen: "最近使用的程式（點選新增）：", pvPhApp: "例如 WeChat.exe", pvPhTitle: "例如 Bank of America", pvPhSite: "例如 chase.com", pvPhFolder: "例如 D:\\私人", pvPast: "已有 {0} 條相關記錄，是否一併刪除？", pvPastYes: "刪除記錄並新增", pvPastNo: "保留", pvAdded: "已新增，此後不再記錄。", pvAddedDel: "已新增，並刪除了 {0} 條歷史記錄。", pvRemove: "移除", pvBuiltIn: "始終不記錄：Windows 鎖定畫面。",
     dlT: "刪除記錄", dlNote: "永久刪除：截圖、文字、檔案和瀏覽記錄。", dlQuick: "最近", dl15: "過去 15 分鐘", dl1h: "過去 1 小時", dl24h: "過去 24 小時", dlToday: "今天", dl7d: "過去 7 天", dlHours: "某個時間段", dlDays: "某幾天（整天）", dlFrom: "從", dlTo: "到", dlGo: "刪除…", dlAll: "刪除記憶", dlAllNote: "刪除本機記錄、匯入的副本、筆記、待辦和對話等。保留原始檔案和剪貼簿歷史。", dlAllDone: "已刪除本機記憶。", dlConfirmT: "刪除 {0} 個螢幕記錄？", dlConfirm: "截圖、截圖裡的文字、那段時間的檔案和瀏覽器記錄。\n刪除後無法復原。", dlNone: "這段時間沒有記錄。", dlDone: "已刪除 {0} 個螢幕記錄。", dlType: "輸入「{0}」確認", dlWord: "刪除", dlOther: "也可以在截圖庫或時間線裡刪除。", dlBadRange: "請選擇開始和結束時間，結束時間須晚於開始時間。",
     vDel: "刪除", vDelSure: "確定永久刪除？", gSelect: "選擇", gSelN: "已選 {0} 張", gSelHour: "選取這一小時", gSelAll: "全選", gDelSel: "刪除",
-    stopRenew: "取消續訂", stopRenewBody: "會員可用到本期結束。你可以略過問卷。", stopDone: "已取消續訂", stopFailed: "暫時無法確認結果，請在「管理訂閱」查看。",
+    stopRenew: "取消續訂", stopRenewBody: "會員可用到本期結束。", stopDone: "已取消續訂", stopFailed: "暫時無法確認結果，請在「管理訂閱」查看。",
+    renewalQuestion: "為什麼取消續訂？", renewalChoose: "請先選擇取消續訂的原因。", renewalDescribe: "選擇「其他」後，請填寫具體原因。",
     cancelSurvey: ["為什麼取消訂閱？（選填）", "略過", "價格太高", "缺少需要的功能", "改用其他軟體", "其他", "請填寫原因（必填），請勿填寫隱私資訊。"], adT: "刪除帳號", adNote: "將刪除你在伺服器上的賬號，包括套餐、點數（含已購買）和備份金鑰。訂閱立即終止，月付不退款。年付僅退剩餘完整月份，Pro 每月 $14.99，Max 每月 $89，不超過尚未退回的實付金額。重新註冊不會恢復方案或點數。本機記錄預設保留。", adLocal: "同時刪除這台電腦上的所有記錄", adType: "輸入你的電子郵件確認", adGo: "永久刪除我的帳號", adDone: "帳號已刪除。", adOpen: "刪除帳號…", adBad: "郵箱不正確。",
     abT: "關於 DeskMemory", abVer: "版本 {0}", abWhat: "DeskMemory 幫你記住螢幕上出現過的東西，需要時再找回來。所有內容都加密儲存在這台電腦上。只有你問 AI 的內容會送出，而且會先去掉敏感資訊。", abData: "記憶儲存在哪裡", abOpen: "開啟資料夾", abSince: "開始記錄於", abKeys: "快速鍵", abShow: "查看",
     fontT: "文字大小", fontS: "小", fontM: "標準", fontL: "大", fontXL: "特大",
@@ -12268,51 +12283,69 @@ document.addEventListener("keydown", (e) => {
 
 // ==== 12-09: privacy list, delete records, delete account, about, shortcuts, Ctrl+K, text size ====
 function toastMsg(text) { if (typeof toast === "function") toast(text); }
-// a confirm box in the page's own style; resolves true / false. word: the user must type it
-function surveyFields() {
-  return `<div style="margin:10px 0 14px"><label class="small" for="ecReason">${esc(t("cancelSurvey")[0])}</label>
-          <select id="ecReason" class="cdin">${["","too_expensive","missing_features","switched_service","other"].map((k,i)=>
-            `<option value="${k}">${esc(t("cancelSurvey")[i+1])}</option>`).join("")}</select>
-          <textarea id="ecOther" class="cdin" hidden rows="2" maxlength="300" aria-label="${esc(t("cancelSurvey")[5])}" required placeholder="${esc(t("cancelSurvey")[6])}"></textarea></div>`;
+// Cancel renewal requires a reason. Account deletion keeps the optional survey.
+const surveyReasons = ["too_expensive","missing_features","switched_service","other"];
+function surveyFields(required = false) {
+  const labels = t("cancelSurvey");
+  const other = `<textarea id="ecOther" class="cdin" hidden disabled rows="2" maxlength="300" aria-label="${esc(labels[5])}" required placeholder="${esc(labels[6])}"></textarea>`;
+  if (required) return `<fieldset id="ecReason" class="renewalReasons" aria-describedby="ecReasonError">
+      <legend>${esc(t("renewalQuestion"))}</legend>
+      ${surveyReasons.map((k,i) => `<label class="ceopt"><input type="radio" name="ecReason" value="${k}" required><span>${esc(labels[i+2])}</span></label>`).join("")}
+      ${other}
+      <div id="ecReasonError" role="status" aria-live="polite"></div>
+    </fieldset>`;
+  return `<div style="margin:10px 0 14px"><label class="small" for="ecReason">${esc(labels[0])}</label>
+          <select id="ecReason" class="cdin">${["",...surveyReasons].map((k,i)=>
+            `<option value="${k}">${esc(labels[i+1])}</option>`).join("")}</select>
+          ${other}</div>`;
 }
 function surveyAnswer() {
-  const feedback = $("ecReason").value;
+  const reason = $("ecReason");
+  const feedback = reason.querySelector("input:checked")?.value || reason.value || "";
   return {feedback, comment: feedback === "other" ? $("ecOther").value.trim() : ""};
 }
-function surveyValid() {
+function surveyValid(required = false) {
   const {feedback,comment} = surveyAnswer();
-  return feedback !== "other" || !!comment;
+  if (!feedback) return !required;
+  return surveyReasons.includes(feedback) && (feedback !== "other" || !!comment);
 }
 function wireSurvey(opts,refresh) {
-  const reason = $("ecReason"), other = $("ecOther");
-  reason.value = opts.feedback || "";
+  const reason = $("ecReason"), other = $("ecOther"), error = $("ecReasonError");
+  if (!error) reason.value = opts.feedback || "";
   other.value = opts.comment || "";
-  reason.onchange = () => {
-    other.hidden = other.disabled = reason.value !== "other";
+  const update = () => {
+    const {feedback,comment} = surveyAnswer();
+    other.hidden = other.disabled = feedback !== "other";
+    if (error) {
+      const missing = feedback === "other" && !comment;
+      other.setAttribute("aria-invalid", String(missing));
+      error.textContent = !feedback ? t("renewalChoose") : missing ? t("renewalDescribe") : "";
+    }
     refresh();
   };
-  other.oninput = refresh;
-  reason.onchange();
+  reason.onchange = other.oninput = update;
+  update();
 }
+// a confirm box in the page's own style; resolves true / false. word: the user must type it
 function confirmBox(title, body, okLabel, word) {
   const o = word && typeof word === "object" ? word : {};      // 12-10: { cancel: label }: the safe choice is the main button
   if (typeof word !== "string") word = null;
   return new Promise((done) => {
     $("modalBody").innerHTML = `<h1 style="font-size:19px;margin:0 0 8px">${esc(title)}</h1>
       <p class="meta" style="margin:0 0 12px;white-space:pre-line">${esc(body)}</p>
-      ${o.survey ? surveyFields() : ""}
+      ${o.survey ? surveyFields(true) : ""}
       ${word ? `<label class="small" for="cbWord">${esc(t("dlType", word))}</label>
         <input id="cbWord" autocomplete="off" style="width:100%;box-sizing:border-box;margin:4px 0 12px;padding:8px 10px;font:inherit;border:1.5px solid var(--edge);border-radius:8px;background:var(--panel);color:var(--ink)">` : ""}
       <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn${o.cancel ? " dark" : ""}" id="cbNo">${esc(o.cancel || t("cancel"))}</button>
-        <button class="btn${o.billing ? "" : " danger"}" id="cbYes" ${word ? "disabled" : ""}>${esc(okLabel)}</button></div>`;
+        <button class="btn${o.billing ? "" : " danger"}" id="cbYes" ${word || o.survey ? "disabled" : ""}>${esc(okLabel)}</button></div>`;
     $("modal").classList.add("on", "top");
     let ended = false;
     const end = (v) => { if (ended) return; ended = true; obs.disconnect(); $("modal").classList.remove("on", "top"); done(v); };
     const obs = new MutationObserver(() => { if (!$("modal").classList.contains("on")) end(false); });
     obs.observe($("modal"), { attributes: true, attributeFilter: ["class"] });
     $("cbNo").onclick = () => end(false);
-    if (o.survey) wireSurvey({}, () => { $("cbYes").disabled = !surveyValid(); });
-    $("cbYes").onclick = () => { if (!o.survey || surveyValid()) end(o.survey ? surveyAnswer() : true); };
+    if (o.survey) wireSurvey({}, () => { $("cbYes").disabled = !surveyValid(true); });
+    $("cbYes").onclick = () => { if (!o.survey || surveyValid(true)) end(o.survey ? surveyAnswer() : true); };
     if (word) { $("cbWord").oninput = () => { $("cbYes").disabled = $("cbWord").value.trim().toLowerCase() !== word.toLowerCase(); }; $("cbWord").focus(); }
     else (o.cancel ? $("cbNo") : $("cbYes")).focus({preventScroll:true});
   });

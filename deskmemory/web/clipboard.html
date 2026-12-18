@@ -1,24 +1,43 @@
 <!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DeskMemory</title>
 <style>
-*{box-sizing:border-box}body{margin:0;font:14px "Segoe UI","Microsoft YaHei",sans-serif;color:#251b35;background-color:#f2eee7;background-image:radial-gradient(#dcd6ce 1px,transparent 1px);background-size:18px 18px;display:grid;place-items:center;min-height:100vh;padding:22px 8px}main{width:min(364px,96vw)}article{border:2px solid;border-radius:16px;box-shadow:4px 5px #251b35;background:#fffdf8;overflow:hidden;position:relative}header,footer,.row,.meta,nav,.line,.center{display:flex;align-items:center}header{padding:11px 12px 9px;gap:5px}header .clipBrain{flex:none;width:32px;height:32px;stroke:none;margin-right:3px}strong{font-size:16px}button,input,textarea{color:inherit;font:inherit}button{border:0;background:none;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border-radius:7px;padding:6px;gap:5px}button:hover{background:#eeeaf6}button:focus-visible{outline:2px solid #7960da}svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.85;fill:none;stroke-linecap:round;stroke-linejoin:round;flex:none}i{flex:1}header button{width:30px;height:30px}button.on{background:#e3daff;color:#382568;box-shadow:inset 0 0 0 1.5px #382568}nav{margin:0 13px 12px;border:1.6px solid #251b35;border-radius:9px;box-shadow:2px 2px #251b35;height:39px;background:white;padding:0 4px 0 10px;gap:7px}input{border:0;outline:none;min-width:0;width:100%;font-size:13px}nav button{font-size:12px;background:#f2eef9;white-space:nowrap}nav button svg{width:14px}
-#list{max-height:327px;overflow:auto;scrollbar-width:thin;scrollbar-color:#c7bfd3 transparent;overscroll-behavior:contain}.row{min-height:65px;gap:10px;padding:8px 12px 8px 14px;border-top:1px solid #e6e0d8;position:relative;cursor:pointer}.row.pinned{background:#fffae8}.row:hover,.row:focus-within{background:#f0edf9}.row:hover .more,.row:focus-within .more{visibility:visible}.row.pinned:before{position:absolute;content:'';left:0;top:10px;bottom:10px;background:#eab342;width:3px}.key,kbd{font:600 13px Consolas,monospace;background:white;box-shadow:0 2px #251b35;border:1.5px solid #251b35;border-radius:5px;display:inline-grid;place-items:center;min-width:25px;height:25px}.pinned .key{background:#ffe498}.content{min-width:0;flex:1}.summary{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:21px}.meta{font-size:11.5px;color:#71677d;gap:5px;margin-bottom:3px}.meta svg{width:14px;height:14px}.meta .badge{flex:none;white-space:nowrap;font-weight:600;display:flex;align-items:center;gap:4px}.meta time{min-width:0;margin-left:auto}.more{visibility:hidden;display:flex;margin-right:-8px}.row button,.row .mini,.row .key{flex:none}.row button{padding:5px;color:#8d8397}.row button svg{width:16px;height:16px}.pinned .pin{color:#75520e}.pinned .pin svg{fill:#ffce5e}.pin svg{transform:rotate(31deg)}.mini{width:49px;height:37px;object-fit:cover;border-radius:5px;border:1px solid #594a70}footer{border-top:1.5px solid #251b35;padding:9px 13px;gap:5px;font-size:12px;background:#f6f3ee}kbd{font-size:11px;min-width:20px;padding:0 4px;height:19px;box-shadow:0 1px}footer button{color:#594f6a;font-size:12px}footer svg{width:14px}#pop{position:absolute;right:10px;top:50px;background:#fffdf8;border:1.6px solid;border-radius:10px;box-shadow:3px 3px;padding:6px;z-index:3;min-width:145px}#pop button{width:100%;justify-content:flex-start;display:flex;font-size:13px;padding:9px;gap:10px}#pop .sel{background:#ebe5ff}#pop small{padding:7px;display:block;color:#706481}#pop[hidden],article[hidden],button[hidden]{display:none}.empty{text-align:center;color:#746d82;padding:45px 0}#msg{color:#4f3a8b;font-weight:600}aside{margin:23px 0 0;padding:0 3px;font-size:12px;color:#6a6171;line-height:1.7}textarea{background:#fffdf8;border:1px dashed #978f9d;border-radius:8px;display:block;resize:vertical;width:100%;height:64px;padding:10px;margin-top:7px;font-size:14px}#open{border:2px solid;background:#fffdf8;box-shadow:2px 2px;padding:8px 14px}.center{gap:6px}body.fixed article{position:sticky;top:10px}.row.chosen{background:#dff6ec}.row.chosen .key{background:#8ce2bf}
+*{box-sizing:border-box}body{margin:0;font:14px "Segoe UI","Microsoft YaHei",sans-serif;color:#251b35;background-color:#f2eee7;background-image:radial-gradient(#dcd6ce 1px,transparent 1px);background-size:18px 18px;display:grid;place-items:center;min-height:100vh;padding:22px 8px}main{width:min(364px,96vw)}article{border:2px solid;border-radius:16px;box-shadow:4px 5px #251b35;background:#fffdf8;overflow:hidden;position:relative}header,footer,.row,.meta,nav,.line,.center{display:flex;align-items:center}header{padding:11px 12px 9px;gap:5px}header .clipMark{flex:none;width:28px;height:28px;margin-right:3px}strong{font-size:16px}button,input,textarea{color:inherit;font:inherit}button{border:0;background:none;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border-radius:7px;padding:6px;gap:5px}button:hover{background:#eeeaf6}button:focus-visible{outline:2px solid #7960da}svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.85;fill:none;stroke-linecap:round;stroke-linejoin:round;flex:none}i{flex:1}header button{width:30px;height:30px}button.on{background:#e3daff;color:#382568;box-shadow:inset 0 0 0 1.5px #382568}nav{margin:0 13px 12px;border:1.6px solid #251b35;border-radius:9px;box-shadow:2px 2px #251b35;height:39px;background:white;padding:0 4px 0 10px;gap:7px}input{border:0;outline:none;min-width:0;width:100%;font-size:13px}nav button{font-size:12px;background:#f2eef9;white-space:nowrap}nav button svg{width:14px}
+.row{min-height:65px;gap:10px;padding:8px 12px 8px 14px;border-top:1px solid #e6e0d8;position:relative;cursor:pointer}.row.pinned{background:#fffae8}.row:hover,.row:focus-within{background:#f0edf9}.row:hover .more,.row:focus-within .more{visibility:visible}.row.pinned:before{position:absolute;content:'';left:0;top:10px;bottom:10px;background:#eab342;width:3px}.key,kbd{font:600 13px Consolas,monospace;background:white;box-shadow:0 2px #251b35;border:1.5px solid #251b35;border-radius:5px;display:inline-grid;place-items:center;min-width:25px;height:25px}.pinned .key{background:#ffe498}.content{min-width:0;flex:1}.summary{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:21px}.meta{font-size:11.5px;color:#71677d;gap:5px;margin-bottom:3px}.meta svg{width:14px;height:14px}.meta .badge{flex:none;white-space:nowrap;font-weight:600;display:flex;align-items:center;gap:4px}.meta time{min-width:0;flex:1}.more{visibility:hidden;display:flex;margin-right:-8px}.row button,.row .mini,.row .key{flex:none}.row button{padding:5px;color:#8d8397}.row button svg{width:16px;height:16px}.pinned .pin{color:#75520e}.pinned .pin svg{fill:#ffce5e}.pin svg{transform:rotate(31deg)}.mini{width:49px;height:37px;object-fit:cover;border-radius:5px;border:1px solid #594a70}footer{border-top:1.5px solid #251b35;padding:9px 13px;gap:5px;font-size:12px;background:#f6f3ee}kbd{font-size:11px;min-width:20px;padding:0 4px;height:19px;box-shadow:0 1px}footer button{color:#594f6a;font-size:12px}footer svg{width:14px}#pop{position:absolute;right:10px;top:50px;background:#fffdf8;border:1.6px solid;border-radius:10px;box-shadow:3px 3px;padding:6px;z-index:3;min-width:145px}#pop button{width:100%;justify-content:flex-start;display:flex;font-size:13px;padding:9px;gap:10px}#pop .sel{background:#ebe5ff}#pop small{padding:7px;display:block;color:#706481}#pop[hidden],article[hidden],button[hidden]{display:none}.empty{text-align:center;color:#746d82;padding:45px 0}#msg{color:#4f3a8b;font-weight:600}aside{margin:23px 0 0;padding:0 3px;font-size:12px;color:#6a6171;line-height:1.7}textarea{background:#fffdf8;border:1px dashed #978f9d;border-radius:8px;display:block;resize:vertical;width:100%;height:64px;padding:10px;margin-top:7px;font-size:14px}#open{border:2px solid;background:#fffdf8;box-shadow:2px 2px;padding:8px 14px}.center{gap:6px}body.fixed article{position:sticky;top:10px}.row.chosen{background:#dff6ec}.row.chosen .key{background:#8ce2bf}
 #hint[hidden]{display:none}
 body,main,article{width:100%;height:100vh;padding:0;display:block}
 article{display:flex;flex-direction:column;border-radius:9px;box-shadow:none}
 header,nav,footer{flex:none}
 header i,header strong{cursor:move}
-#list{max-height:none;flex:1}
+/* Only the search field rolls out. The title and filter buttons stay in reach. */
+#list{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding-top:42px;
+ margin-right:4px;--thumb:#b3a8c8;--surface:#fffdf8}
+.dark #list{--thumb:#817797;--surface:#201e28}
+#list::-webkit-scrollbar{width:6px}
+#list::-webkit-scrollbar-thumb{background:var(--thumb);border-radius:6px}
+#list::-webkit-scrollbar-thumb:hover{background:#8662cb}
+#list::-webkit-scrollbar-track{background:transparent}
+@supports not selector(::-webkit-scrollbar){#list{scrollbar-width:thin;scrollbar-color:var(--thumb) transparent}}
+#list nav{margin-top:2px}
+#filters{position:sticky;top:0;z-index:1;background:var(--surface)}
 #pop{max-height:calc(100vh - 60px);overflow:auto}
 nav input{background:none}
-time{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:48vw}
+.content{container-type:inline-size}
+time{display:flex;white-space:nowrap;overflow:hidden;gap:4px}
+.appName{overflow:hidden;text-overflow:ellipsis}
+.copyTime{flex:none}
+.appIcon svg{stroke:none}
+.appIcon{flex:none;display:grid;place-items:center;width:17px;height:17px}
+.appIcon img,.appIcon svg{width:100%;height:100%;display:block}
+.meta .badge{margin-left:auto}
+@container (max-width:189px){.meta .badge span{display:none}}
+@container (max-width:156px){.copyTime{display:none}}
 .empty{padding:32px 20px;line-height:1.7}
 #enable{margin-top:18px;background:#322647;color:white;padding:9px 20px}
 .dark article,.dark #pop{background:#201e28;color:#f4f1fe;border-color:#59536b}
 .dark nav,.dark footer,.dark .key{background:#16151d;color:#e4def8;border-color:#676174}
 .dark .row{border-color:#36313e}.dark .row.pinned{background:#332b23}
 .dark button:hover,.dark .row:hover,.dark #pop .sel,.dark nav button{background:#413850}
-.dark .badge{filter:brightness(1.65)}.dark .empty,.dark time,.dark #msg,.dark footer button{color:#ccc4de}
+.dark .badge{filter:brightness(1.65)}.dark .empty,.dark time,.dark .appIcon,.dark #msg,.dark footer button{color:#ccc4de}
 @media(max-width:340px){footer{font-size:11px;padding:6px}header{padding:7px}}
 [hidden]{display:none!important}
 nav{margin-bottom:8px}
@@ -66,17 +85,17 @@ dialog::backdrop{background:#0a081565}
 article:after{content:"";position:absolute;pointer-events:none;bottom:4px;right:4px;width:9px;height:9px;
  background:linear-gradient(135deg,transparent 35%,currentColor 36% 45%,transparent 46% 65%,currentColor 66% 75%,transparent 76%);opacity:.46}
 @media(max-width:315px){
- header{gap:3px;padding:8px}header .clipBrain{width:26px;height:26px}header strong{font-size:14px}
+ header{gap:3px;padding:8px}header .clipMark{width:26px;height:26px}header strong{font-size:14px}
  header button{width:27px;height:28px}
  nav{margin:0 9px 6px}
  #filters{padding:0 6px 7px;gap:1px}#filters button{font-size:11px;padding:3px 1px;min-height:26px}
- .row{padding-inline:9px;gap:7px}.more{margin-right:-6px}.meta time{max-width:34vw}
+ .row{padding-inline:9px;gap:7px}.more{margin-right:-6px}
  .summary{font-size:13px}#pop button{font-size:12px}
 }
 </style><article>
-<header><svg class="clipBrain" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true"></svg><strong class="pywebview-drag-region">剪贴板</strong><i class="pywebview-drag-region" style="height:30px"></i><button id="top" title="窗口置顶"></button><button id="clear"></button><button id="settings" title="设置"></button><button id="close" title="收起"></button></header>
-<nav><span class="center" id="lens"></span><input type="search" placeholder="搜索剪贴板" aria-label="搜索剪贴板"></nav><div id="filters" role="group" hidden></div>
-<section id="list"></section><footer><div id="hint" class="center" hidden></div><span id="msg" role="status"></span></footer><div id="pop" hidden></div></article>
+<header><img class="clipMark" alt="" draggable="false" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAABHklEQVR4nGNkIBJYydn8J1YtAwMDw7FHRxiJUcdEC8tJ0YPVlbg078jJI8pyjymTsIpjCxWMEKDUcnxqsZnNhEtBVdNehqqmvURbigugm4PuCCZsEtSwGJtDsNmFEQW0sByf2UTlAloCvA7wjvoNZ+NK2dgAslpkM7ABFkKGHb2zg8FaxYNkR8D0EgJERQExBpGrh2AIUOIIYsDgToT0AERHAQMDAzwxEgKkRBfRIUCs5aSqJdoBpPiKFLUkRQEtcsKAJ8IBdwBVcgElUUOVXEBKqifbAfh8SUkIjOaCwe2ArctYKbaAkBkE0wA1HIEPYIRAW50zzSzDZjbcAcjdJlo4AtlMZLsw+mrkdERJAej9Q4woILZbTQ3LGRgYGADtPWpg5SbpIwAAAABJRU5ErkJggg=="><strong class="pywebview-drag-region">剪贴板</strong><i class="pywebview-drag-region" style="height:30px"></i><button id="top" title="窗口置顶"></button><button id="clear"></button><button id="settings" title="设置"></button><button id="close" title="收起"></button></header>
+<div id="list"><nav><span class="center" id="lens"></span><input type="search" placeholder="搜索剪贴板" aria-label="搜索剪贴板"></nav><div id="filters" role="group" hidden></div>
+<section id="clipRows"></section></div><footer><div id="hint" class="center" hidden></div><span id="msg" role="status"></span></footer><div id="pop" hidden></div></article>
 <script>
 const $=s=>document.querySelector(s),icons={
 pin:'M7 3h10M9 3v7l-4 5h14l-4-5V3M12 15v7',settings:'M10 3h4l.7 2.4 2 .9L19 5.2l2 3.6-1.9 1.8v2.8l1.9 1.8-2 3.6-2.3-1.1-2 .9L14 21h-4l-.7-2.4-2-.9L5 18.8l-2-3.6 1.9-1.8v-2.8L3 8.8l2-3.6 2.3 1.1 2-.9ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
@@ -86,18 +105,14 @@ const strings={
  'zh-Hans':['剪贴板','搜索剪贴板','全部','置顶','文本','链接','图片','文件','代码','窗口置顶','设置','关闭','暂停','继续','粘贴','已复制','暂时不可用','删除','置顶','取消置顶','清空未置顶记录','快捷键','允许 AI 检索','没有匹配的记录','在本机加密保存最近 100 条和置顶内容。敏感信息可能无法全部识别。关闭窗口后仍会记录。','开启剪贴板记录','复制一点内容试试','询问复制记录时，相关文字可能会发送给 AI。','快捷键不可用','记录已暂停'],
  'zh-Hant':['剪貼簿','搜尋剪貼簿','全部','置頂','文字','連結','圖片','檔案','程式碼','視窗置頂','設定','關閉','暫停','繼續','貼上','已複製','暫時無法使用','刪除','置頂','取消置頂','清空未置頂紀錄','快速鍵','允許 AI 檢索','沒有符合的紀錄','在本機加密儲存最近 100 筆和置頂內容。敏感資訊可能無法全部辨識。關閉視窗後仍會記錄。','開啟剪貼簿紀錄','複製一些內容試試','詢問複製紀錄時，相關文字可能會傳送給 AI。','快速鍵無法使用','已暫停記錄']
 };
-// The UI sprite used by faceBrain("open"). No thumbnail resampling at fractional DPI.
-const clipGrid=["................","................","....ooo.ooo.....","..oohhoohppoo...",".ohhpppsppspso..","ohppsspppsspppo.","ohpppppsppppspso","oppsppppsspppppo","oppspsppppspsppo","opppppppppppppso",".opprpppppprppo.","..osspppppppsso.","...oossssoossoo.",".......oosso....","........oso.....",".........o......"];
-const ink={o:'#3a1e3c',p:'#f28aaa',h:'#ffc4d6',s:'#cd6088',r:'#ff6e82',e:'#281428'};
-$('.clipBrain').innerHTML=clipGrid.map((row,y)=>[...row].map((c,x)=>{
- const fill=ink[y===9&&(x===4||x===10)?'e':c];
- return fill?'<rect x="'+x+'" y="'+y+'" width="1" height="1" fill="'+fill+'"/>':'';
-}).join('')).join('');
+// The panel uses the same 32px paper clipboard as its Windows taskbar icon.
+const favicon=document.createElement('link');
+favicon.rel='icon';favicon.href=$('.clipMark').src;document.head.append(favicon);
 const standby=new URLSearchParams(location.search).has('standby');
 const token=new URLSearchParams(location.search).get('t'), unlock=location.hash.slice(1);
-const list=$('#list'),input=$('input'),pop=$('#pop'),hint=$('#hint');
+const scroller=$('#list'),list=$('#clipRows'),input=$('input'),pop=$('#pop'),hint=$('#hint');
 const types=['all','pin','text','url','image','file','code'], colors=['','','#7652b6','#346ba6','#167865','#95611c','#a34565'];
-let lesson=false;
+let lesson=false, sourceIcons={};
 let l=strings.en, rows=[], prefs={}, version=0, filter='all', timer, fetching=false, failed=[], misses=0;
 if(location.search)history.replaceState(null,'',location.pathname);
 function flash(msg){
@@ -161,7 +176,7 @@ async function refresh(){
  misses=0;
  if(!r.rows){pinWindow();reveal();return}
  if(!version)input.value=r.query||'';
- lesson=r.lesson;rows=r.rows;prefs=r.prefs;version=r.version;failed=r.failed;
+ lesson=r.lesson;rows=r.rows;sourceIcons=r.icons||{};prefs=r.prefs;version=r.version;failed=r.failed;
  l=strings[r.lang]||strings.en;
  document.documentElement.lang=r.lang;
  document.body.classList.toggle('dark',r.theme==='dark'||(r.theme==='system'&&matchMedia('(prefers-color-scheme:dark)').matches));
@@ -215,11 +230,33 @@ function showFilters(){
    let b=group.children[i];
    if(!b){
      b=document.createElement('button');
-     b.onclick=()=>{filter=type;list.scrollTop=0;draw()};
+     b.onclick=()=>{filter=type;scroller.scrollTop=0;draw()};
      group.append(b);
    }
    b.textContent=l[i+2];b.setAttribute('aria-pressed',String(filter===type));
  });
+}
+// Old entries may only have a process name. Use local marks, never a network lookup.
+function showSourceIcon(node,app){
+ const name=String(app||'').trim().toLowerCase().replace(/\.(exe|app)$/,'');
+ node.title=app||'';
+ const fallback=()=>{
+   let mark;
+   if(name==='chrome'||name==='google chrome'){
+     mark='<circle cx="12" cy="12" r="11" fill="#e94335"/><path d="M12 7h9.8A11 11 0 0 1 11.5 23L7.7 14.5Z" fill="#fbbc04"/><path d="M2.8 6 7.7 14.5A5 5 0 0 0 16.3 14.5L11.5 23A11 11 0 0 1 2.8 6Z" fill="#28a657"/><circle cx="12" cy="12" r="4.6" fill="#4285f4" stroke="white" stroke-width="1.2"/>';
+   }else if(name==='excel'||name==='microsoft excel'){
+     mark='<rect x="6" y="2" width="17" height="20" rx="2" fill="#185c37"/><path fill="#33c481" d="M7 2h9v5H7z"/><path fill="#21a366" d="M16 2h6v5h-6zM7 7h9v5H7zM16 12h7v5h-7z"/><rect x="1" y="5" width="14" height="14" rx="2" fill="#107c41"/><path d="m5.5 8 5 8m-5 0 5-8" stroke="white" stroke-width="2"/>';
+   }else{
+     mark='<g fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2.5" y="3.5" width="19" height="17" rx="3"/><path d="M3 9h18M6 6h2m2 0h2"/></g>';
+   }
+   node.innerHTML='<svg viewBox="0 0 24 24">'+mark+'</svg>';
+ };
+ const png=sourceIcons[app];
+ if(typeof png!=='string'||!png)return fallback();
+ const img=new Image();
+ img.alt='';img.draggable=false;img.onerror=fallback;
+ img.src='data:image/png;base64,'+png;
+ node.replaceChildren(img);
 }
 function draw(){
  $('#clear').innerHTML=svg('trash');$('#clear').title=l[20];
@@ -266,16 +303,16 @@ function draw(){
  const n=types.indexOf(r.kind), row=document.createElement('div');
  row.className='row'+(r.pin?' pinned':'');row.tabIndex=0;
  row.innerHTML='<span class="key">'+(r.slot<=9?r.slot:'·')+'</span>'+(n===4?'<img class="mini" alt="">':'')+
- '<div class="content"><div class="meta"><span class="badge" style="color:'+colors[n]+'">'+svg(n===3?'link':r.kind)+l[2+n]+'</span><time></time></div><div class="summary"></div></div><button class="more" title="'+l[17]+'">'+svg('trash')+'</button><button class="pin" title="'+l[r.pin?19:18]+'">'+svg('pin')+'</button>';
- row.querySelector('time').textContent=r.app+' · '+new Date(r.ts*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
- const source=row.querySelector('time');
- source.onpointerenter=()=>{
-   if(source.scrollWidth>source.clientWidth+1)source.title=source.textContent;
-   else source.removeAttribute('title');
- };
+ '<div class="content"><div class="meta"><span class="appIcon" aria-hidden="true"></span><time><span class="appName"></span><span class="copyTime"></span></time><span class="badge" style="color:'+colors[n]+'">'+svg(n===3?'link':r.kind)+'<span>'+l[2+n]+'</span></span></div><div class="summary"></div></div><button class="more" title="'+l[17]+'">'+svg('trash')+'</button><button class="pin" title="'+l[r.pin?19:18]+'">'+svg('pin')+'</button>';
+ showSourceIcon(row.querySelector('.appIcon'),r.app);
+ row.querySelector('.badge').title=l[2+n];
+ const stamp=new Date(r.ts*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+ row.querySelector('.appName').textContent=r.app;
+ row.querySelector('.copyTime').textContent='· '+stamp;
+ row.querySelector('time').title=r.app+' · '+stamp;
  row.querySelector('.summary').textContent=r.value;
  const data={id:r.id};
- if(n===4)call('thumb',data).then(o=>{if(o.png)row.querySelector('img').src='data:image/png;base64,'+o.png}).catch(()=>{});
+ if(n===4)call('thumb',data).then(o=>{if(o.png)row.querySelector('img.mini').src='data:image/png;base64,'+o.png}).catch(()=>{});
  row.onclick=()=>change('paste',data);
  row.oncontextmenu=e=>{
  e.preventDefault();
@@ -309,7 +346,8 @@ document.addEventListener('pointerdown',e=>{if(!pop.contains(e.target))pop.hidde
 $('#top').onclick=()=>change('top',{value:prefs.top!=='1'});
 $('#close').onclick=()=>window.pywebview.api.close();
 document.onkeydown=e=>{if(e.key==='Escape'&&!$('dialog[open]')){if(pop.hidden)$('#close').click();else pop.hidden=true}};
-input.oninput=()=>{draw();call('query',{value:input.value}).catch(()=>{})};
+input.onfocus=()=>{scroller.scrollTop=0};
+input.oninput=()=>{scroller.scrollTop=0;draw();call('query',{value:input.value}).catch(()=>{})};
 // Cocoa supplies native resize edges. Windows uses the borderless main window drag routine.
 if(!isMac)for(const edge of ['l','r','t','b','tl','tr','bl','br']){
  const handle=document.createElement('div');
@@ -328,7 +366,7 @@ window.clipVisibility=(generation,on)=>{
  epoch=generation;visible=!!on;fetching=drawn=shown=false;
  clearInterval(interval);clearTimeout(timer);version=0;misses=0;
  for(const d of document.querySelectorAll('dialog')){d.close();d.remove()}
- rows=[];filter='all';input.value='';pop.hidden=true;pop.replaceChildren();
+ scroller.scrollTop=0;rows=[];sourceIcons={};filter='all';input.value='';pop.hidden=true;pop.replaceChildren();
  list.replaceChildren();$('#msg').textContent='';hint.style.display='';
  if(visible){refresh();interval=setInterval(refresh,650)}
 };

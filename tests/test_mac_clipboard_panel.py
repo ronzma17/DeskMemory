@@ -1,5 +1,6 @@
 """Mac clipboard contracts using a synthetic pasteboard and no real desktop."""
 
+import io
 import sys
 import threading
 from contextlib import nullcontext
@@ -7,6 +8,7 @@ from types import SimpleNamespace as NS
 from unittest.mock import Mock, call
 
 import pytest
+from PIL import Image
 
 from deskmemory import mac_clipboard as clips
 
@@ -55,8 +57,60 @@ def test_pause_skips_reads_and_rebases_on_resume(monkeypatch, tmp_path, pause):
     clips.run(panel)
     assert reads == [2, 3, 6]
     assert panel.history.add.call_args_list == [
-        call("Notes", "text", "2", b""), call("Notes", "text", "6", b"")
+        call("Notes", "text", "2", b"", source_pid=12),
+        call("Notes", "text", "6", b"", source_pid=12),
     ]
+
+
+def _copy_source(monkeypatch, icon):
+    source = Mock()
+    source.processIdentifier.return_value = 12
+    source.localizedName.return_value = "Microsoft Excel"
+    source.icon.return_value = icon
+    lookup = Mock(return_value=source)
+    api = NS(runningApplicationWithProcessIdentifier_=lookup)
+    monkeypatch.setitem(sys.modules, "AppKit", NS(NSRunningApplication=api))
+    return source, lookup
+
+
+def test_icon_only_reads_the_matching_source_and_tolerates_failure(monkeypatch):
+    monkeypatch.setitem(sys.modules, "objc", NS(autorelease_pool=nullcontext))
+    source, lookup = _copy_source(monkeypatch, None)
+    assert not clips.icon_png(0, "Microsoft Excel")
+    lookup.assert_not_called()
+    assert not clips.icon_png(12, "Google Chrome")
+    lookup.assert_called_once_with(12)
+    assert not clips.icon_png(11, "Microsoft Excel")
+    source.icon.assert_not_called()
+    assert not clips.icon_png(12, "Microsoft Excel")
+    source.icon.return_value = NS(TIFFRepresentation=lambda: b"bad image")
+    assert not clips.icon_png(12, "Microsoft Excel")
+    lookup.side_effect = RuntimeError("process exited")
+    assert not clips.icon_png(12, "Microsoft Excel")
+
+
+@pytest.mark.parametrize("native", [False, True] if sys.platform == "darwin" else [False])
+def test_source_icon_is_small_transparent_png(monkeypatch, native):
+    image = Image.new("RGBA", (64, 64))
+    image.paste((40, 160, 80, 255), (12, 12, 52, 52))
+    buf = io.BytesIO()
+    image.save(buf, "PNG" if native else "TIFF")
+    if native:
+        from AppKit import NSImage
+        from Foundation import NSData
+
+        raw = buf.getvalue()
+        icon = NSImage.alloc().initWithData_(NSData.dataWithBytes_length_(raw, len(raw)))
+    else:
+        monkeypatch.setitem(sys.modules, "objc", NS(autorelease_pool=nullcontext))
+        icon = NS(TIFFRepresentation=buf.getvalue)
+    _, lookup = _copy_source(monkeypatch, icon)
+    png = clips.icon_png(12, "microsoft excel")
+    lookup.assert_called_once_with(12)
+    with Image.open(io.BytesIO(png)) as result:
+        assert (result.format, result.size, result.mode) == ("PNG", (32, 32), "RGBA")
+        assert result.getpixel((0, 0))[3] == 0
+        assert result.getpixel((16, 16))[3] == 255
 
 
 @pytest.mark.parametrize("fallback_first", [False, True])

@@ -35,6 +35,39 @@ def front():
     )
 
 
+def icon_png(pid: int, app: str) -> bytes:
+    """Resolve only the copying process. A missing icon must never block a copy."""
+    if not isinstance(pid, int) or pid <= 0 or not app:
+        return b""
+    try:
+        import objc
+        from AppKit import NSRunningApplication
+        from PIL import Image, ImageOps
+
+        with objc.autorelease_pool():
+            source = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+            if (
+                not source
+                or source.processIdentifier() != pid
+                or str(source.localizedName() or "").casefold() != app.casefold()
+            ):
+                return b""
+            icon = source.icon()
+            data = icon.TIFFRepresentation() if icon else None
+            if not data or len(data) > 16 * 1024 * 1024:
+                return b""
+            raw = bytes(data)
+        with Image.open(io.BytesIO(raw), formats=("TIFF",)) as image:
+            if max(image.size) > 2048:
+                return b""
+            tile = ImageOps.pad(image.convert("RGBA"), (32, 32), method=Image.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            tile.save(buf, "PNG")
+            return buf.getvalue()
+    except Exception:
+        return b""
+
+
 def read(board):
     from AppKit import NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeTIFF
     from Foundation import NSURL
@@ -189,7 +222,7 @@ def capture(panel, board, seq, source, session=None):
             and seq == panel.seq
             and recording_session(panel) == session
         ):
-            panel.history.add(app, *item)
+            panel.history.add(app, *item, source_pid=source[0])
 
 
 def run(panel):
