@@ -63,10 +63,46 @@ class PanelSignal:
         events.SetEvent(self.changed)
 
 
+CLIP_APP_ID = "DeskMemory.Clipboard"
+
+
+def taskbar_button(form, icon):
+    """Configure the actual WinForms HWND while hidden, after the prewarm Show/Hide."""
+    import win32gui
+    hwnd = form.Handle.ToInt64()
+    ex = win32gui.GetWindowLong(hwnd, -20)
+    win32gui.SetWindowLong(hwnd, -20, (ex | 0x40000) & ~0x08000080)
+    # Keep the borderless panel minimizable via the taskbar.
+    style = win32gui.GetWindowLong(hwnd, -16)
+    win32gui.SetWindowLong(hwnd, -16, style | 0x00020000 | 0x00080000)
+    if icon:
+        try:
+            from System.Drawing import Icon
+            form.Icon = Icon(icon)
+            form.ShowIcon = True
+        except Exception:
+            pass  # pywebview also receives the ICO at startup
+    try:
+        # Set the window identity as well: packaged windows share the same executable.
+        from win32com.propsys import propsys, pscon
+        store = propsys.SHGetPropertyStoreForWindow(hwnd, propsys.IID_IPropertyStore)
+        key = pscon.PKEY_AppUserModel_ID
+        store.SetValue(key, propsys.PROPVARIANTType(CLIP_APP_ID))
+        def clear_identity(*_):
+            try:
+                store.SetValue(key, propsys.PROPVARIANTType())
+            except Exception:
+                pass
+        form.FormClosed += clear_identity
+    except Exception:
+        pass  # the helper process already has a distinct AppUserModelID
+
+
 class PanelController:
     """The helper waits without polling. A late web response cannot reopen a closed panel."""
 
-    def __init__(self, window, signal, hwnd):
+    def __init__(self, window, signal, hwnd, icon=None):
+        self.icon = icon
         self.window, self.signal, self.hwnd = window, signal, hwnd
         self.epoch = 0
         self.displayed = 0
@@ -127,9 +163,13 @@ class PanelController:
         def reveal(form):
             if not active():
                 return
-            if self._startup_style is not None:
-                import win32gui
-                win32gui.SetWindowLong(form.Handle.ToInt64(), -20, self._startup_style)
+            if not self.displayed and hasattr(form, "Handle"):
+                try:
+                    taskbar_button(form, self.icon)
+                except Exception:
+                    if self._startup_style is not None:
+                        import win32gui
+                        win32gui.SetWindowLong(form.Handle.ToInt64(), -20, self._startup_style)
                 self._startup_style = None
             try:
                 position_hidden(self.hwnd())

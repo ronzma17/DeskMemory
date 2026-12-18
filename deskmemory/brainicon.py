@@ -327,6 +327,18 @@ def clipboard_icon(size: int = 32) -> Image.Image:
     return board if size == n else board.resize((size, size), Image.Resampling.LANCZOS)
 
 
+def clipboard_tile(size: int) -> Image.Image:
+    """White Windows tile. Keep the in-panel mark transparent."""
+    from PIL import ImageDraw
+    n = size * 4
+    tile = Image.new("RGBA", (n, n))
+    ImageDraw.Draw(tile).rounded_rectangle((0, 0, n-1, n-1), n//5, fill="white")
+    mark = clipboard_icon(round(n * .75))
+    offset = (n - mark.width) // 2
+    tile.alpha_composite(mark, (offset, offset))
+    return tile.resize((size, size), Image.Resampling.LANCZOS)
+
+
 def save_clipboard_ico(path, sizes=(16, 20, 24, 32, 40, 48, 64, 128, 256)) -> None:
-    icons = [clipboard_icon(n) for n in sizes]
+    icons = [clipboard_tile(n) for n in sizes]
     icons[-1].save(path, format="ICO", sizes=[(n, n) for n in sizes], append_images=icons[:-1])

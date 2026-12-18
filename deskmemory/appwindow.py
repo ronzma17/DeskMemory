@@ -86,7 +86,7 @@ def bring_to_front(pid: int) -> bool:
 
 def icon_file(data_dir: Path, *, clipboard=False) -> str | None:
     """Keep the clipboard window distinct from the main application in the taskbar."""
-    path = data_dir / ("clipboard-tile-v1.ico" if clipboard else "app-icon-tile.ico")
+    path = data_dir / ("clipboard-tile-v2.ico" if clipboard else "app-icon-tile.ico")
     if not path.exists():
         try:
             from .brainicon import save_clipboard_ico, save_desktop_ico
@@ -733,11 +733,16 @@ def run_window(url: str, data_dir: Path) -> int:
             if signal.wanted():
                 ask_for_webview2(data_dir)
             return 1
-        set_app_id("DeskMemory.Clipboard")
+        from .clip_window import taskbar_button, CLIP_APP_ID
+        set_app_id(CLIP_APP_ID)
+        icon = icon_file(data_dir, clipboard=True)
         (width, height), minimum = clip_size.dimensions(data_dir, display.logical_work_area())
         drag = Bridge(url)
 
         class Panel:
+            def drag(self):
+                drag.drag()
+
             def resize(self, edge):
                 if edge not in EDGES:
                     return
@@ -764,6 +769,7 @@ def run_window(url: str, data_dir: Path) -> int:
                         position_hidden(drag._hw())
                     except Exception:
                         pass
+                    _queue_panel_action(panel, lambda form: taskbar_button(form, icon))
                     panel.show()
 
             def close(self):
@@ -777,11 +783,12 @@ def run_window(url: str, data_dir: Path) -> int:
         panel = webview.create_window(TITLE, url, js_api=Panel(), width=width, height=height,
                                       min_size=minimum, resizable=True, frameless=True, easy_drag=False,
                                       hidden=True, background_color=page_color(data_dir))
+        drag._window = panel  # Release mouse capture on this WinForms UI thread.
         if signal:
-            controller = PanelController(panel, signal, drag._hw)
+            controller = PanelController(panel, signal, drag._hw, icon)
             panel.events.before_show += controller.prepare_hidden
             controller.start()
-        webview.start(gui="edgechromium", private_mode=True, icon=icon_file(data_dir, clipboard=True))
+        webview.start(gui="edgechromium", private_mode=True, icon=icon)
         return 0
     native_beta = os.environ.get("DESKMEMORY_BETA_TRAY") == "1"
     if not only_window(data_dir):

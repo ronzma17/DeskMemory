@@ -438,12 +438,17 @@ def test_interrupted_chat_keeps_question_and_charge(data, monkeypatch):
     d, _ = data
     api = Api(Store(d / "screenmemory.db", threads=True), d)
     def ask(*args, **kwargs):
+        fake.on_stage("search_notes")
+        fake.on_stage("review")
+        assert api.chat_progress("c") == {"stage": "review", "last": "search_notes", "tools": 1}
+        assert api.chat_progress("other") == {}
         error = ProviderError("quota reached", 429)
         error.quota = "points"
         raise error
     fake = SimpleNamespace(provider=SimpleNamespace(spent=7), ask=ask, auto=None)
     monkeypatch.setattr(cli, "make_asker", lambda *a, **k: (fake, ""))
     assert api.ask("remember this", "c")["quota"] == "points"
+    assert api.chat_progress("c") == {}
     saved = api.chat_get("c")["turns"][-1]
     assert saved["points"] == 7 and saved["quota"] == "points"
     assert saved["q"] == "remember this" and not saved.get("pending")

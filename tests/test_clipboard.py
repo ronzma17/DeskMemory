@@ -327,7 +327,8 @@ def test_clipboard_taskbar_and_panel_share_a_distinct_icon(tmp_path):
     with Image.open(icon) as ico:
         for n in [16, 20, 24, 32, 40, 48, 64, 128, 256]:
             assert (n,n) in ico.ico.sizes()
-            assert ico.ico.getimage((n,n)).tobytes() == brainicon.clipboard_icon(n).tobytes()
+            assert ico.ico.getimage((n,n)).tobytes() == brainicon.clipboard_tile(n).tobytes()
+            assert min(ico.ico.getimage((n,n)).getpixel((n//2, 1))) > 220
     web = Path(appwindow.__file__).parent / "web"
     header = (web / "clipboard.html").read_text(encoding="utf8")
     data = header.split('class="clipMark"', 1)[1].split("data:image/png;base64,", 1)[1].split('"', 1)[0]
@@ -400,6 +401,10 @@ def test_clipboard_resize_windows_150_percent(tmp_path, monkeypatch):
     url = "http://127.0.0.1:8765/clipboard?t=test"
     appwindow.run_window(url, tmp_path)
     assert windows[0]["hidden"] is True
+    dragged = []
+    monkeypatch.setattr(appwindow.Bridge, "drag", lambda self: dragged.append(self._window))
+    windows[0]["js_api"].drag()
+    assert len(dragged) == 1 and dragged[0] is not None
     assert (windows[0]["width"], windows[0]["height"]) == clip_size.DEFAULT
     windows[0]["js_api"].resize("br")
     appwindow.run_window(url, tmp_path)
@@ -462,7 +467,7 @@ def test_prewarm_style_is_restored_before_reveal(monkeypatch):
     import sys
     from deskmemory import appwindow, clip_window
     styles = []
-    orig = 0x40000
+    orig = 0
     fake = SimpleNamespace(GetWindowLong=lambda *args: orig, SetWindowLong=lambda h, i, s: styles.append(s))
     monkeypatch.setitem(sys.modules, "win32gui", fake)
     form = SimpleNamespace(Handle=SimpleNamespace(ToInt64=lambda: 1), Show=lambda: styles.append("show"),
@@ -473,7 +478,7 @@ def test_prewarm_style_is_restored_before_reveal(monkeypatch):
     c.prepare_hidden()
     c.epoch = 1
     assert c.ready(1)
-    assert styles == [0x08000080, orig, "position", "show", "activate"]
+    assert styles == [0x08000080, 0x40000, 0xa0000, "position", "show", "activate"]
 
 
 def test_windows_clip_icon_rejects_untrusted_sources(monkeypatch):

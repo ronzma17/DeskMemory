@@ -36,7 +36,11 @@ def test_ask_loop_tools_citations_and_what_was_sent(tmp_path):
     big = s.add(ts=2.0, image_path="", dhash="1", app="outlook.exe", window_title="RE: Machine",
                 size=(1, 1), text="must go on a FLAT RACK, over-width\ncard 4111 1111 1111 1111")
     fake = FakeGemini()
-    a = Asker(s, fake).ask("有一单好像是很大件的？")
+    stages = []
+    asker = Asker(s, fake)
+    asker.on_stage = stages.append
+    a = asker.ask("有一单好像是很大件的？")
+    assert stages == ["request", "search_screen", "search_screen", "review", "read_screen", "review"]
     assert a.sources == [big] and "TGHU8841230" in a.text and a.steps == 3
     # the model's turns go back exactly as received, signatures included
     assert fake.seen[2][1]["parts"][0]["thoughtSignature"] == "SIG-A"

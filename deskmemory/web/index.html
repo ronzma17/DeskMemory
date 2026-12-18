@@ -1118,6 +1118,14 @@
   .dots.big { --tb: 60px; gap: 26px; margin: 0 0 8px; }
   button .dots { --tb: 1.4em; }
   .empty .thinking { font-size: 15px; }
+  .chatWait { display:inline-flex; align-items:center; gap:14px; padding:10px 15px;
+    max-width:100%; box-sizing:border-box; border-radius:14px; border:1px solid var(--line);
+    background:linear-gradient(110deg,#ea87bc18,#948bff10),var(--panel); }
+  .chatWait .dots { --tb:20px; margin:0; flex:none; gap:2px; }
+  .waitLabel { font-size:14px; font-weight:650; line-height:1.5; }
+  .waitMeta { font-size:12px; color:var(--muted); line-height:1.6; }
+  .waitAction:not(:empty)::after { content:" · "; }
+  .waitMeta time { font-variant-numeric:tabular-nums; white-space:nowrap; }
   @media (prefers-reduced-motion: reduce) { .dots .hopHead, .dots .hopFloor { animation: none; } }
 
   /* ---- search results: a list on the left, one BIG picture on the right ---- */
@@ -2574,11 +2582,11 @@
   header .acct { margin-left: auto; }
   #miniBtn, #miniExpand { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; padding: 0 9px; min-height: 33px; font-size: 13px; }
   #miniBtn svg, #miniExpand svg { width: 17px; height: 17px; }
-  @media (max-width: 950px) {
+  @media (max-width: 1100px) {
     header .bar { gap: 6px 12px; }
-    header .center { order: 3; flex-basis: 100%; max-width: none; }
+    header .center { order: -1; flex-basis: 100%; max-width: none; }
     body.framed header .bar { padding-right: 16px; }
-    body.framed header .acct { margin-right: 134px; }
+    body.framed header .center { margin-right: 138px; flex-basis: calc(100% - 138px); }
     header .acct { flex-wrap: wrap; flex-shrink: 1; justify-content: end; }
   }
   #miniPane { display: none; }
@@ -2715,10 +2723,11 @@
   }
   @media (max-width: 640px) {
     main { padding-inline: 12px 24px; }
-    /* One identity and action row above Search, regardless of plan or gift status. */
+    /* One identity and action row below Search, regardless of plan or gift status. */
     header { container: compactHeader / inline-size; }
     header .bar, body.framed header .bar { padding: 10px 12px; gap: 8px 10px; align-items: center; }
-    body.framed header .bar { padding-top: 42px; }
+    body.framed header .bar { padding-top: 44px; }
+    body.framed header .center { margin-right: 0; flex-basis: 100%; }
     body.framed:not(.auth):not(:has(#viewer.on)) #winctl button { width: 34px; height: 42px; }
     header .bar > .brand { min-height: 36px; gap: 0; }
     header .bar > .acct, body.framed header .acct {
@@ -2736,9 +2745,9 @@
       justify-content: center; border: 0; padding: 0; background: none; font-size: 0; gap: 0; }
     #npanel { max-width: calc(100vw / var(--z, 1) - 30px); }
   }
-  @container compactHeader (min-width: 400px) {
+  @container compactHeader (min-width: 460px) {
     body.framed header .bar { padding-top: 7px; }
-    body.framed header .acct { margin-right: 102px; }
+    body.framed header .center { margin-right: 102px; flex-basis: calc(100% - 102px); }
   }
   @container compactHeader (max-width: 475px) {
     header .bar > .brand { font-size: 14px; }
@@ -2773,10 +2782,7 @@
   body.framed header #acct:has(#clipBtn) #miniBtn svg{display:block}
   header #acct:has(#clipBtn) #miniBtn{width:33px;padding:0}
 }
-@container compactHeader (min-width:400px) and (max-width:530px){
-  body.framed header .bar:has(#clipBtn){padding-top:34px}
-  body.framed header .bar .acct:has(#clipBtn){margin-right:0}
-}
+
 #toolGuide{position:fixed;z-index:180;right:18px;top:88px;width:min(320px,88vw);border:2px solid var(--ink);border-radius:13px;padding:16px;background:var(--paper);color:var(--ink);box-shadow:4px 4px var(--hard)}
 #toolGuide strong{font-size:17px}#toolGuide p{line-height:1.55;color:var(--ink2);margin:6px 0 14px;font-size:14px}
 .toolDemo{height:64px;position:relative;overflow:hidden;background:color-mix(in srgb,#9978ff 13%,transparent);margin-bottom:14px;border-radius:7px}
@@ -4844,9 +4850,67 @@ async function filesAt(q, ts, tab) {
   const row = [...document.querySelectorAll(".frow")].find(r => (r.dataset.p || r.dataset.s || "").toLowerCase().includes(String(q).toLowerCase()));
   if (row) { row.scrollIntoView({ block: "center" }); row.classList.remove("flash"); void row.offsetWidth; row.classList.add("flash"); }
 }
+function chatWaitText(stage) {
+  const labels = {
+    prepare: ["Preparing your question", "正在准备问题", "正在準備問題"],
+    select: ["Choosing a model", "正在选择合适的模型", "正在選擇合適的模型"],
+    request: ["Waiting for the AI to respond", "正在等待 AI 回复", "正在等候 AI 回覆"],
+    search_screen: ["Searching screen history", "正在查找屏幕记录", "正在搜尋螢幕記錄"],
+    read_screen: ["Reading a screen record", "正在读取屏幕内容", "正在讀取螢幕內容"],
+    search_files: ["Looking for files", "正在查找相关文件", "正在搜尋相關檔案"],
+    search_web: ["Checking browsing history", "正在查找浏览记录", "正在搜尋瀏覽記錄"],
+    search_notes: ["Searching notes", "正在查找笔记", "正在搜尋筆記"],
+    review: ["Reviewing results", "正在整理查找结果", "正在整理搜尋結果"]
+  };
+  return localPrice(...(labels[stage] || labels.prepare));
+}
+function chatWait(ts) {
+  return `<div class="chatWait" data-start="${Number(ts) || Date.now()/1000}">
+    <i class="dots" aria-hidden="true"></i>
+    <div><div class="waitLabel" role="status">${chatWaitText("prepare")}</div>
+    <div class="waitMeta"><span class="waitAction"></span><time></time></div></div></div>`;
+}
+function watchChatWait(cid) {
+  const box = document.querySelector("#chatScroll .chatWait");
+  if (!box) return;
+  const label = box.querySelector(".waitLabel"), detail = box.querySelector(".waitAction");
+  const clock = box.querySelector("time"), start = Number(box.dataset.start);
+  let state = {}, fetching = false;
+  const current = () => box.isConnected && page === "chats" && cid === chatId;
+  function tick() {
+    if (!current()) { clearInterval(timer); return; }
+    if (document.hidden) return;
+    const seconds = Math.max(0, Math.floor(Date.now()/1000-start));
+    const time = localPrice(seconds+"s", seconds+" 秒");
+    if (clock.textContent !== time) clock.textContent = time;
+    if (fetching) return;
+    fetching = true;
+    api("/api/chat/progress?id="+encodeURIComponent(cid)).then(next => {
+      if (!current()) return;
+      if (next?.stage) state = next;
+      const text = chatWaitText(state.stage || (seconds >= 3 ? "request" : "prepare"));
+      if (label.textContent !== text) label.textContent = text;
+      const notes = [];
+      if (state.last && state.stage === "review") {
+        const source = {
+          search_screen: ["Screen history","屏幕记录","螢幕記錄"], read_screen: ["Screen content","屏幕内容","螢幕內容"],
+          search_files: ["Files","文件","檔案"], search_web: ["Browsing history","浏览记录","瀏覽記錄"],
+          search_notes: ["Notes","笔记","筆記"]
+        }[state.last];
+        if (source) notes.push(localPrice(...source));
+      }
+      if (state.tools) notes.push(localPrice(`${state.tools} lookup${state.tools===1?"":"s"}`, `已查找 ${state.tools} 次`));
+      if (seconds >= 12) notes.push(localPrice("You can switch chats", "可以先看其他对话", "可以先看其他對話"));
+      const info = notes.join(" · ");
+      if (detail.textContent !== info) detail.textContent = info;
+    }).catch(()=>{}).finally(()=>{ fetching = false; });
+  }
+  const timer = setInterval(tick, 900);
+  tick();
+}
 function turnHtml(x, k) {
   const mine = `<div class="me">${esc(x.q)}${x.att ? `<span class="att">${esc(t("attached", x.att))}</span>` : ""}</div>`;
-  if (x.pending) return mine + `<div class="bot">${memoryLoad()}</div>`;
+  if (x.pending) return mine + `<div class="bot">${chatWait(x.ts)}</div>`;
   if (x.error && x.quota === "points") {
     const message = x.points
       ? localPrice(`Credits ran out before the answer finished (${x.points} used). Your question is saved.`,
@@ -4907,7 +4971,7 @@ function renderChat(pending, typeLast) {
       <div class="chis">${list || `<div class="small" style="padding:10px 4px">${t("noChats")}</div>`}</div></aside>
     <section class="chatmain">
       <div class="chat" id="chatScroll">${turns || (pending ? "" : `<div class="empty">${statusArt(26)}${t("askHello")}${needSignIn ? `<br><br><button class="btn dark" id="chatSignIn">${t("signIn")}</button>` : ""}</div>`)}
-        ${pending ? `<div class="me">${esc(pending)}</div><div class="bot">${memoryLoad()}</div>` : ""}</div>
+        ${pending ? `<div class="me">${esc(pending)}</div><div class="bot">${chatWait()}</div>` : ""}</div>
       <form class="composer" id="cForm">
         <div class="crow"><textarea id="cIn" rows="1" placeholder="${thread.length ? t("followUp") : phText("ask", phI)}"></textarea>
         <button class="go" id="cSend" aria-label="${t("send")}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
@@ -4917,6 +4981,7 @@ function renderChat(pending, typeLast) {
           <button type="button" class="usageMeter" id="chatUsage" aria-haspopup="dialog" hidden></button>
         </div></form>
     </section></div>`;
+  watchChatWait(chatId);
   paintAskUsage($("chatUsage"), usageState(), usagePeriod);
   if ($("chatSignIn")) $("chatSignIn").onclick = openSignIn;
   // same model and attachment as the top bar: picking one here picks it there too
@@ -5740,8 +5805,7 @@ function renderGallery() {
         : x.app === "DeskMemory.Snip" ? `<span class="upbadge snbadge">${cxIcon("✂")}${t("snApp")}</span>`
         : keptSet.has(x.id) ? `<span class="keepbadge" role="button" data-unkeep="${x.id}" title="${esc(t("skIn"))}">${cxIcon("✓")}${t("keepDone")}</span>`
         : `<span class="keepbtn" role="button" data-keep="${x.id}" title="${esc(t("skTip"))}">${cxIcon("⤓")}${t("keepBtn")}</span>`}<div class="ellip"><b>${fmt(x.ts, false)}</b> <em>${esc(app(x.app))} — ${esc(x.title)}</em></div></button>`;
-  mainFor("gallery").innerHTML = `<div class="head"><div><div class="meta">${t("nShots", shown.length)}</div>
-      <h1>${t("gallery")}</h1></div>
+  mainFor("gallery").innerHTML = `<div class="head"><div><div class="meta">${t("nShots", shown.length)}</div></div>
       <div class="row">${dmButton("dmFold","stack",localPrice("Group similar shots","折叠相似截图","摺疊相似截圖"),pref("dmFold",true))}${browseUpload("gUp")}${dateControls("g", r.day, prev, next)}</div></div>
     <div class="ftabs"><button class="ftab on" id="gDayTab">${t("skDays")}</button><button class="ftab" id="gLibTab">${t("skTab")}${shotLib ? `<span>${shotLib.length}</span>` : ""}</button>
       ${browseSearch("gQ",localPrice("Search screens or apps","搜索画面文字或应用","搜尋畫面文字或應用程式"),gallerySearch.day)}</div>
@@ -6231,8 +6295,7 @@ function renderFiles() {
     body = sites.length ? `<div class="flist">${sites.map(siteRow).join("")}</div>` : `<div class="fempty">${statusArt(r.sites.length ? 28 : 23)}${t(r.sites.length ? "fNoneQ" : "sNone")}</div>`;
   }
   const allDays = filesTab === "downloads" || filesTab === "library";
-  mainFor("files").innerHTML = `<div class="head"><div><div class="meta">${filesTab === "downloads" ? t("dlAllDays") : filesTab === "library" ? t("libSub") : ""}</div>
-      <h1>${t("files")}</h1></div>
+  mainFor("files").innerHTML = `<div class="head"><div><div class="meta">${filesTab === "downloads" ? t("dlAllDays") : filesTab === "library" ? t("libSub") : ""}</div></div>
       <div class="row">${browseUpload("fUp")}${allDays ? "" : dateControls("f", r.day, prev, next)}</div></div>
     <div class="ftabs">${tab("files", t("fTabFiles"), r.files.length + (r.uploads || []).length)}${tab("library", t("libTab"), libData ? libData.length : null)}
       ${browseSearch("fQ",t("fSearch"),filesQ)}</div>
@@ -6479,7 +6542,7 @@ function renderShotLib() {
       <img data-scene="3" loading="lazy" src="${img(x.id)}&w=360" alt="">${x.origin === "upload" ? `<span class="upbadge">${cxIcon("⤒")}${t("ulApp")}</span>` : x.origin === "snip" ? `<span class="upbadge snbadge">${cxIcon("✂")}${t("snApp")}</span>` : ""}
       <div class="ellip sltx"><b>${fmt(x.ts).slice(5, 16)}</b> <em>${esc(prettyApp(x.app))}${x.name ? " — " + esc(x.name) : ""}</em></div>
       <div class="slfoot"><span class="slsz">${fmtBytes(x.disk)}</span>${pinned ? grip() : ""}</div></button>`;
-  mainFor("gallery").innerHTML = `<div class="head"><div><div class="meta">${t("skSub")}</div><h1>${t("gallery")}</h1></div>
+  mainFor("gallery").innerHTML = `<div class="head"><div><div class="meta">${t("skSub")}</div></div>
       <div class="row">${browseUpload("gUp")}</div></div>
     <div class="ftabs"><button class="ftab" id="gDayTab">${t("skDays")}</button><button class="ftab on" id="gLibTab">${t("skTab")}<span>${all.length}</span></button>
       ${browseSearch("gQ",localPrice("Search names or apps","搜索名称或应用","搜尋名稱或應用程式"),gallerySearch.library)}</div>
@@ -7780,8 +7843,7 @@ function renderFavs(keepFocus) {
           <button class="btn sm" data-freveal="${esc(f.key)}">${t("fReveal")}</button>`}</div>${note(f)}</div></div>`;
   };
   const tab = (k) => `<button class="ftab${favTab === k ? " on" : ""}" data-ftab="${k}">${t("favT_" + k)}<span>${counts[k]}</span></button>`;
-  mainFor("favs").innerHTML = `<div class="head"><div><h1>${t("favs")}</h1></div></div>
-    ${all.length ? `<div class="ftabs">${tab("all")}${tab("shot")}${tab("sess")}${tab("file")}
+  mainFor("favs").innerHTML = `${all.length ? `<div class="ftabs">${tab("all")}${tab("shot")}${tab("sess")}${tab("file")}
         <span style="margin-left:auto;display:flex;align-items:center;gap:7px">${dmButton("favLayout","grid",localPrice("Compact cards","紧凑布局","緊湊排列"),compact)}${sortBtn("favSort", t({ mine: "favSortMine", at: "favSortAt", ts: "favSortTs2" }[favSort]))}</span>
         <input id="favQ" autocomplete="off" type="search" class="pvq" style="margin-left:0" placeholder="${t("favSearch")}" value="${esc(favQ)}" spellcheck="false">${favQ?`<button class="btn sm" id="favClear">${localPrice("Clear search","清除搜索","清除搜尋")} ×</button>`:""}</div>
       ${list.length ? `${pinList.length ? `<h2 class="fsec">${cxIcon("📌")}${t("favSecPin")}<span>${pinList.length}</span></h2>

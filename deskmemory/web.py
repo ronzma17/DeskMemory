@@ -350,6 +350,8 @@ class Api:
         self.incoming = Incoming(self)
         self._cloud: dict = {}                          # 12-09: turning on cloud backup, step by step
         self._restore: dict = {}                        # 12-09: Settings > Backup & restore, step by step
+        self._chat_progress = {}
+        self._progress_lock = threading.Lock()
         self._refresh_lock = threading.Lock()
         self._refresh_running = set()
         self._refresh_until = {}
@@ -2910,6 +2912,10 @@ class Api:
                                   "snippet": h.snippet} for h in hits
                                  if not own_window(h.app, h.window_title)]}
 
+    def chat_progress(self, chat):
+        with self._progress_lock:
+            return dict(self._chat_progress.get(chat, {}))
+
     def ask(self, question: str, chat: str = "", model: str = "", attach: dict | None = None) -> dict:
         from .__main__ import make_asker
         from .ask import ProviderError
@@ -2952,6 +2958,20 @@ class Api:
                 return {"error": {"zh-Hans": "已达 300 个对话。请继续已有对话或删除不用的对话。",
                                   "zh-Hant": "已達 300 個對話。請繼續現有對話或刪除不用的對話。"
                                   }.get(lang, "300 chats reached. Continue an existing chat or delete an old one.")}
+        if chat:
+            # Only the current request may update/clear its own in-memory snapshot.
+            progress = {"stage": "prepare", "tools": 0}
+            with self._progress_lock:
+                self._chat_progress[chat] = progress
+
+            def stage(code):
+                with self._progress_lock:
+                    progress["stage"] = code
+                    if code.startswith(("search_", "read_")):
+                        progress["last"] = code
+                        progress["tools"] += 1
+
+            asker.on_stage = stage
         try:
             a = asker.ask(full, history=history)
         except Exception as e:                       # ProviderError, or anything: never leave it "answering"
@@ -2966,6 +2986,11 @@ class Api:
             if not isinstance(e, ProviderError):
                 raise
             return failure
+        finally:
+            if chat:
+                with self._progress_lock:
+                    if self._chat_progress.get(chat) is progress:
+                        del self._chat_progress[chat]
         with self.store.lock:
             src = []
             for cid in a.sources:
@@ -4318,6 +4343,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.chat_list())
                 if url.path == "/api/flag":
                     return self._json(api.flag(qs.get("name", [""])[0]))
+                if url.path == "/api/chat/progress":
+                    return self._json(api.chat_progress(qs.get("id", [""])[0][:40]))
                 if url.path == "/api/chat":
                     c = api.chat_get(qs.get("id", [""])[0][:40])
                     return self._json(c) if c else self._json({"error": "not found"}, 404)

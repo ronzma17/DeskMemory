@@ -473,6 +473,7 @@ class Asker:
             self.tools = json.loads(json.dumps(TOOLS))
             for k in ("since", "until"):
                 del self.tools[0]["parameters"]["properties"][k]
+        self.on_stage = lambda stage: None  # fixed stage codes only, no question or tool arguments
         self.say = on_progress or (lambda text: None)
         if hasattr(provider, "on_switch"):
             provider.on_switch = lambda old, new: self.say(f"    {old} is busy, switching to {new}")
@@ -590,6 +591,7 @@ class Asker:
         contents.append({"role": "user", "parts": [{"text": q}]})
         ans.sent.append({"what": "question", "text": q})
         if self.auto:
+            self.on_stage("select")
             self.provider.model = self.auto["simple"]
             kind = "SIMPLE"
             try:
@@ -627,6 +629,7 @@ class Asker:
                 contents.append({"role": "user", "parts": [{"text":
                     "Stop searching now and answer with what you found (cite [#ID])."}]})
             t0 = time.monotonic()
+            self.on_stage("request" if step == 1 else "review")
             self.say(f"[{step}] asking the AI...")
             reply = self.provider.step(system, contents, self.tools if step < MAX_STEPS else None,
                                        retries=1)
@@ -642,7 +645,10 @@ class Asker:
             parts = []
             for c in calls:
                 self.say(f"    {c.get('name')} {json.dumps(c.get('args') or {}, ensure_ascii=False)}")
-                result = self._run_tool(c.get("name", ""), c.get("args") or {})
+                tool = c.get("name", "")
+                if tool in ("search_screen", "read_screen", "search_web", "search_files", "search_notes"):
+                    self.on_stage(tool)
+                result = self._run_tool(tool, c.get("args") or {})
                 text = json.dumps(redact_data(result), ensure_ascii=False)[:MAX_RESULT_CHARS]
                 ans.sent.append({"what": f"{c.get('name')}({json.dumps(c.get('args') or {}, ensure_ascii=False)})",
                                  "text": text})

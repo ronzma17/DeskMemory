@@ -7,7 +7,7 @@
 body,main,article{width:100%;height:100vh;padding:0;display:block}
 article{display:flex;flex-direction:column;border-radius:9px;box-shadow:none}
 header,nav,footer{flex:none}
-header i,header strong{cursor:move}
+header{cursor:move;user-select:none}header button{cursor:pointer}
 /* Only the search field rolls out. The title and filter buttons stay in reach. */
 #list{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding-top:42px;
  margin-right:4px;--thumb:#b3a8c8;--surface:#fffdf8}
@@ -95,7 +95,7 @@ article:after{content:"";position:absolute;pointer-events:none;bottom:4px;right:
  .summary{font-size:13px}#pop button{font-size:12px}
 }
 </style><article>
-<header><img class="clipMark" alt="" draggable="false" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAABHklEQVR4nGNkIBJYydn8J1YtAwMDw7FHRxiJUcdEC8tJ0YPVlbg078jJI8pyjymTsIpjCxWMEKDUcnxqsZnNhEtBVdNehqqmvURbigugm4PuCCZsEtSwGJtDsNmFEQW0sByf2UTlAloCvA7wjvoNZ+NK2dgAslpkM7ABFkKGHb2zg8FaxYNkR8D0EgJERQExBpGrh2AIUOIIYsDgToT0AERHAQMDAzwxEgKkRBfRIUCs5aSqJdoBpPiKFLUkRQEtcsKAJ8IBdwBVcgElUUOVXEBKqifbAfh8SUkIjOaCwe2ArctYKbaAkBkE0wA1HIEPYIRAW50zzSzDZjbcAcjdJlo4AtlMZLsw+mrkdERJAej9Q4woILZbTQ3LGRgYGADtPWpg5SbpIwAAAABJRU5ErkJggg=="><strong class="pywebview-drag-region">剪贴板</strong><i class="pywebview-drag-region" style="height:30px"></i><button id="top" title="窗口置顶"></button><button id="clear"></button><button id="settings" title="设置"></button><button id="close" title="收起"></button></header>
+<header><img class="clipMark" alt="" draggable="false" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAABHklEQVR4nGNkIBJYydn8J1YtAwMDw7FHRxiJUcdEC8tJ0YPVlbg078jJI8pyjymTsIpjCxWMEKDUcnxqsZnNhEtBVdNehqqmvURbigugm4PuCCZsEtSwGJtDsNmFEQW0sByf2UTlAloCvA7wjvoNZ+NK2dgAslpkM7ABFkKGHb2zg8FaxYNkR8D0EgJERQExBpGrh2AIUOIIYsDgToT0AERHAQMDAzwxEgKkRBfRIUCs5aSqJdoBpPiKFLUkRQEtcsKAJ8IBdwBVcgElUUOVXEBKqifbAfh8SUkIjOaCwe2ArctYKbaAkBkE0wA1HIEPYIRAW50zzSzDZjbcAcjdJlo4AtlMZLsw+mrkdERJAej9Q4woILZbTQ3LGRgYGADtPWpg5SbpIwAAAABJRU5ErkJggg=="><strong>剪贴板</strong><i style="height:30px"></i><button id="top" title="窗口置顶"></button><button id="clear"></button><button id="settings" title="设置"></button><button id="close" title="收起"></button></header>
 <div id="list"><nav><span class="center" id="lens"></span><input type="search" placeholder="搜索剪贴板" aria-label="搜索剪贴板"></nav><div id="filters" role="group" hidden></div>
 <section id="clipRows"></section></div><footer><div id="hint" class="center" hidden></div><span id="msg" role="status"></span></footer><div id="pop" hidden></div></article>
 <script>
@@ -368,6 +368,13 @@ $('#close').onclick=()=>window.pywebview.api.close();
 document.onkeydown=e=>{if(e.key==='Escape'&&!$('dialog[open]')){if(pop.hidden)$('#close').click();else pop.hidden=true}};
 input.onfocus=()=>{scroller.scrollTop=0};
 input.oninput=()=>{scroller.scrollTop=0;draw();call('query',{value:input.value}).catch(()=>{})};
+// Cocoa handles the header in its native mouse monitor. On Windows use the
+// same native move loop as the main window, including mixed-DPI monitors.
+if(!isMac)$('header').addEventListener('mousedown',e=>{
+ if(e.button!==0||e.target.closest('button')||!window.pywebview?.api?.drag)return;
+ e.preventDefault();
+ window.pywebview.api.drag().catch(()=>flash(l[16]));
+});
 // Cocoa supplies native resize edges. Windows uses the borderless main window drag routine.
 if(!isMac)for(const edge of ['l','r','t','b','tl','tr','bl','br']){
  const handle=document.createElement('div');

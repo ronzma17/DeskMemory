@@ -28,6 +28,16 @@ CHECK_EVERY = 24 * 3600          # the automatic check asks GitHub at most once 
 
 # newest first. "items" per language; the page falls back to English.
 CHANGES: list[dict] = [
+    {"version": "0.3.2", "date": "2026-12-18", "items": {
+        "en": [
+            "Drag Clipboard by its title bar on Windows. Its own white taskbar icon brings it back into view.",
+            "In narrow windows, search stays above your profile. Chats show elapsed time and what DeskMemory is looking up."],
+        "zh-Hans": [
+            "在 Windows 上，拖动标题栏即可移动剪贴板。点击任务栏里独立的白底剪贴板图标就能切回来。",
+            "窗口变窄时，搜索栏始终在头像上方。聊天时可以看到已用时间和正在查找的内容类型。"],
+        "zh-Hant": [
+            "在 Windows 上，拖曳標題列即可移動剪貼簿。點選工作列中獨立的白底剪貼簿圖示就能切回來。",
+            "視窗變窄時，搜尋列始終在頭像上方。聊天時可以看到經過的時間和正在搜尋的內容類型。"]}},
     {"version": "0.3.1", "date": "2026-12-18", "items": {
         "en": [
             "App icons help you spot familiar apps in Today, Timeline, and Week. Clipboard history also shows where each item came from.",
