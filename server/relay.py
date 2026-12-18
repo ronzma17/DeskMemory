@@ -3685,9 +3685,29 @@ def _sub_refunded(charge: dict, pi: str, now: float) -> dict:
         stripe_get("subscriptions/" + urllib.parse.quote(sub, safe="")).get("latest_invoice"))
     if inv_id != current:
         return {"ok": True, "note": "an earlier period refunded: plan kept"}
-    _cancel_quietly(sub)                     # already cancelled at Stripe: fine
-    _set_pro(user, until=now, cancels=False, ended=True)
-    print(f"[stripe] {user}: subscription payment refunded in full, plan ended", flush=True)
+    # A lost DELETE response may mean Stripe has already canceled the subscription.
+    # Do not acknowledge a refund while renewal could still be active.
+    path = "subscriptions/" + urllib.parse.quote(sub, safe="")
+    try:
+        stripe_api(path, {}, "DELETE")
+    except HTTPException:
+        try:
+            confirmed = stripe_get(path)
+        except HTTPException:
+            confirmed = {}
+        if confirmed.get("id") != sub or confirmed.get("status") != "canceled":
+            raise HTTPException(503, "subscription cancellation not confirmed") from None
+
+    def end_refunded_term(latest):
+        if latest.get("stripe_sub") != sub or (latest.get("paid_invoice") or inv_id) != inv_id:
+            return False
+        if not latest.get("ended"):
+            _clear_switch(latest)
+            latest.update(until=now, cancels=False, ended=True)
+        return True
+
+    if not _update_account(user, end_refunded_term):
+        return {"ok": True, "note": "subscription changed during refund"}
     return {"ok": True, "note": "subscription refunded: plan ended"}
 
 
