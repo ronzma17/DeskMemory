@@ -138,3 +138,41 @@ for (const change of [{payment_pending:true},{payment_failed:true},{dup_refund_p
   assert.equal(creates,0);
 }
 """)
+
+
+def test_pending_authentication_keeps_polling_until_paid(receipts):
+    run(receipts, """
+me=pro;
+payWaitStart("upgrade");
+account={...pro,payment_pending:true,payment_failed:true,pending_to:"max"};
+await payCheck();
+assert.equal(creates,0);
+assert.ok(payWait, "Authentication is still pending");
+account=max;
+await Promise.all([payCheck(),payCheck()]);
+assert.equal(payWait,null);
+assert.ok(receipt.open && receipt.bits.length>0);
+assert.match(receipt.innerHTML,/payDone Max/);
+assert.equal(creates,1);
+""")
+
+
+def test_idle_mascot_respects_gift_and_receipt(receipts):
+    app = (Path(__file__).parents[1] / "deskmemory/web/index.html").read_text(encoding="utf8")
+    run(receipts, app[app.index("function guideBusy()"):app.index("const learnedTools=")]
+        + app[app.index("function rareQuiet("):app.index("\n}", app.index("function rareQuiet("))+2]
+        + """
+const bootBusy=()=>false, lastTyping=0, lastInteraction=-20000, hoop=false, petHover=false;
+const pet={getBoundingClientRect:()=>({width:120})};
+let giftClaim=null, claimRunning=false;
+document.hasFocus=()=>true;
+document.querySelector=s=>receipt && s.includes("#purchaseSuccess") ? receipt : null;
+assert.ok(rareQuiet(pet));
+giftClaim={};
+assert.ok(!rareQuiet(pet));
+giftClaim=null;
+showPurchase(max,pro);
+assert.ok(!rareQuiet(pet));
+receipt.button.onclick();
+assert.ok(rareQuiet(pet));
+""")

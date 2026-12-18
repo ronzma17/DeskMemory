@@ -8632,7 +8632,10 @@ async function payCheck() {
     : k === "portal" ? updated
     : k === "upgrade" ? paid && m.plan === "max"
     : paid && m.plan === k && (m.plan !== w.plan || w.why !== "paid");
-  const failed = !pack && (m.payment_failed || m.dup_refund_pending || (m.dup_refund && m.dup_refund !== w.dup_refund));
+  // A 3DS challenge can flag the invoice while the same upgrade is still payable.
+  const awaitingAuth = k === "upgrade" && m.payment_pending && m.pending_to === (pending.yearly ? "max_year" : "max");
+  const failed = !pack && ((m.payment_failed && !awaitingAuth) || m.dup_refund_pending ||
+    (m.dup_refund && m.dup_refund !== w.dup_refund));
   if (!expired && (done || failed)) payWaitStop();
   if (done || failed || changedBilling(me,m)) {
     billingIssue = null;
@@ -8818,8 +8821,8 @@ let guideSession=0,lastGuideTick=performance.now(),nextGuideCheck=0,guideWrites=
 
 document.addEventListener('input',()=>{lastTyping=Date.now()});
 function guideBusy(){
-  return bootBusy() || !document.hasFocus() || Date.now()-lastTyping<12000 || claiming ||
-    !!document.querySelector('.errov,.say,#wkPop,#updToast,#npanel,#toolGuide,.gameOverlay');
+  return bootBusy() || !document.hasFocus() || Date.now()-lastTyping<12000 || !!giftClaim || claimRunning ||
+    !!document.querySelector('.errov,.say,#wkPop,#updToast,#npanel,#toolGuide,.gameOverlay,#purchaseSuccess');
 }
 const learnedTools={snip:false,clip:false};
 function toolDots(s,day){
@@ -10618,7 +10621,7 @@ function billingStatus() {
   if (me.dup_refund_pending) messages.push(localPrice(
     "We're checking a duplicate payment. Your refund is not confirmed yet.",
     "正在核对重复付款，退款尚未确认。", "正在核對重複付款，退款尚未確認。"));
-  if (me.payment_failed) messages.push(localPrice(
+  if (me.payment_failed && !me.payment_pending) messages.push(localPrice(
     "Payment failed. Check your invoice or update your payment method in Manage subscription.",
     "付款失败。请在「管理订阅」中查看账单或更新付款方式。",
     "付款失敗。請在「管理訂閱」中查看帳單或更新付款方式。"));
