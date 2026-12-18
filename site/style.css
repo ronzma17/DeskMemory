@@ -398,3 +398,13 @@ footer .wrap > span:first-child { font-family: 'Pixelify Sans', sans-serif; font
   .steps li { padding-left:0 }
   .steps h2 { margin-left:56px; min-height:38px; font-size:20px }
 }
+
+/* Welcome gift in the public Free plan */
+.dmPlans .free .dp-list .dp-free-gift::before { content:none; }
+.dmPlans .free .dp-list .dp-free-gift {
+  display:grid; gap:2px; margin:12px 0 0; padding:10px 14px;
+  background:#fff4cc; border:1.5px solid #30213e; border-radius:12px;
+  box-shadow:2px 2px #30213e; color:#30213e; font-size:13px; line-height:1.45;
+}
+.dmPlans .dp-free-gift b { font-size:14px; }
+.dmPlans .dp-free-gift strong { font-size:18px; font-weight:800; }

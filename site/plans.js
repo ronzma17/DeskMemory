@@ -20,6 +20,7 @@ const DeskPlans = (() => {
     annualNote: "{0} a year, renews yearly until you cancel.",
     annualShort: "Renews yearly until you cancel. Cancel anytime.",
     gift: "Welcome gift",
+    webGift: { title: "Free Gift", amount: "1,000 free Credits", term: "For new users · Valid for 30 days" },
     trial: "After 10 minutes of use, new users can claim <strong>1,000 free Credits</strong> while signed in. Enjoy your Credits, AI summaries and to-do updates for 30 days. No card needed.",
     labels: ["Explore Free", "Explore Pro", "Explore Max"],
     compare: "Compare all features and prices",
@@ -62,7 +63,9 @@ const DeskPlans = (() => {
     notes: [
       "<b>Search speed.</b> A local keyword benchmark on a 113 MB database took 73 ms. Results depend on the device, data and query. Opening files, loading pages and AI responses take additional time.",
       "<b>Credits.</b> Ask and Chat share Credits. Usage depends on the model and how much it reads and writes. Daily summaries, weekly reports and to-do checks share a separate daily limit.",
-      "<b>Welcome gift.</b> After 10 minutes of total use, new users can click the gift button while signed in to claim 1,000 free Credits. Time before sign-in counts too. One gift per account and device. Gift Credits expire 30 days after you claim them. AI summaries and to-do updates are included for the same 30 days and use no Credits. Previously granted lifetime Credits keep their original terms. No card or automatic billing.",
+      { app: "<b>Welcome gift.</b> After 10 minutes of total use, new users can click the gift button while signed in to claim 1,000 free Credits. Time before sign-in counts too. ",
+        web: "<b>Free Gift.</b> New users can sign in and click the gift icon in the app to claim 1,000 free Credits. ",
+        common: "One gift per account and device. Gift Credits expire 30 days after you claim them. AI summaries and to-do updates are included for the same 30 days and use no Credits. Previously granted lifetime Credits keep their original terms. No card or automatic billing." },
       "<b>Extra Credits.</b> Pro and Max can add 3,000 Credits for $5 or 13,000 for $20. Gift or monthly Credits are used first. Purchased Credits never expire and remain usable for Ask and Chat with the entry model after your plan ends.",
       "Prices are in USD. Subscriptions renew automatically on your chosen cycle until canceled."
     ],
@@ -87,6 +90,7 @@ const DeskPlans = (() => {
     annualNote: "每年 {0}，自动续费，可随时取消",
     annualShort: "每年自动续费，可随时取消",
     gift: "新人礼遇",
+    webGift: { title: "新人礼包", amount: "免费领取 1,000 点", term: "领取后 30 天有效" },
     trial: "新用户累计使用满 10 分钟，登录后可手动领取 <strong>1,000 点</strong>和 AI 整理体验。领取后 30 天有效，无需绑卡。",
     labels: ["看看免费版能做什么", "查看 Pro 权益", "查看 Max 权益"],
     compare: "查看完整套餐对比",
@@ -129,7 +133,9 @@ const DeskPlans = (() => {
     notes: [
       "<b>搜索速度</b> 项目在 113 MB 本地数据库上的一次关键词检索测试结果为 73 毫秒。实际速度取决于设备、数据量和关键词，不含打开文件、加载网页或 AI 回答的时间。",
       "<b>点数怎么算？</b> 问 AI 和聊天共用点数。用的模型不同、阅读的资料长短不同，每次花的点数也不同。每日小结、周报和待办检查共用整理次数，单独计算。",
-      "<b>新人如何领取？</b> 新用户累计使用 DeskMemory 满 10 分钟后，可在登录状态下点击礼包按钮，免费领取 1,000 点，领取后 30 天有效。登录前的使用时间也计入进度。每个账号、每台设备限领一次。另享 30 天 AI 整理体验，不消耗点数。到期后未用完的赠送点数失效。此前已领取的永久礼包不受影响。无需绑卡，不自动扣费。",
+      { app: "<b>新人如何领取？</b> 新用户累计使用 DeskMemory 满 10 分钟后，可在登录状态下点击礼包按钮，免费领取 1,000 点，领取后 30 天有效。登录前的使用时间也计入进度。",
+        web: "<b>新人礼包</b> 新用户登录后可在应用内点击礼物图标领取 1,000 点，领取后 30 天有效。",
+        common: "每个账号、每台设备限领一次。另享 30 天 AI 整理体验，不消耗点数。到期后未用完的赠送点数失效。此前已领取的永久礼包不受影响。无需绑卡，不自动扣费。" },
       "<b>点数不够用？</b> Pro 和 Max 可加购 3,000 点（$5）或 13,000 点（$20）。优先使用赠送或每月点数。加购点数不会过期，套餐到期后仍可通过基础模型提问和聊天。",
       "价格均为美元。付费订阅按所选周期自动续费，可随时取消续费。"
     ],
@@ -154,6 +160,7 @@ const DeskPlans = (() => {
     annualNote: "每年 {0}，自動續費，可隨時取消",
     annualShort: "每年自動續訂，可隨時取消",
     gift: "新人禮遇",
+    webGift: { title: "新人禮包", amount: "免費領取 1,000 點", term: "領取後 30 天有效" },
     trial: "新用戶累計使用滿 10 分鐘，登入後可手動領取 <strong>1,000 點</strong>和 AI 整理體驗。領取後 30 天有效，無需綁卡。",
     labels: ["看看免費版能做什麼", "檢視 Pro 權益", "檢視 Max 權益"],
     compare: "檢視完整方案比較",
@@ -196,7 +203,9 @@ const DeskPlans = (() => {
     notes: [
       "<b>搜尋速度</b> 專案在 113 MB 本地資料庫上的一次關鍵字檢索測試結果為 73 毫秒。實際速度取決於裝置、資料量和關鍵字，不含開啟檔案、載入網頁或 AI 回答的時間。",
       "<b>點數怎麼算？</b> 問 AI 和聊天共用點數。用的模型不同、閱讀的資料長短不同，每次花的點數也不同。每日小結、週報和待辦檢查共用整理次數，單獨計算。",
-      "<b>新人如何領取？</b> 新用戶累計使用 DeskMemory 滿 10 分鐘後，可在登入狀態下點選禮包按鈕，免費領取 1,000 點，領取後 30 天有效。登入前的使用時間也計入進度。每個帳號、每台裝置限領一次。另享 30 天 AI 整理體驗，不消耗點數。到期後未用完的贈送點數失效。先前已領取的永久禮包不受影響。無需綁卡，不自動扣費。",
+      { app: "<b>新人如何領取？</b> 新用戶累計使用 DeskMemory 滿 10 分鐘後，可在登入狀態下點選禮包按鈕，免費領取 1,000 點，領取後 30 天有效。登入前的使用時間也計入進度。",
+        web: "<b>新人禮包</b> 新用戶登入後可在應用程式內點選禮物圖示領取 1,000 點，領取後 30 天有效。",
+        common: "每個帳號、每台裝置限領一次。另享 30 天 AI 整理體驗，不消耗點數。到期後未用完的贈送點數失效。先前已領取的永久禮包不受影響。無需綁卡，不自動扣費。" },
       "<b>點數不夠用？</b> Pro 和 Max 可加購 3,000 點（$5）或 13,000 點（$20）。優先使用贈送或每月點數。加購點數不會過期，方案到期後仍可透過基礎模型提問和聊天。",
       "價格均為美元。付費訂閱按所選週期自動續費，可隨時取消續費。"
     ],
@@ -239,7 +248,11 @@ const DeskPlans = (() => {
         <p class="dp-tagline">${copy.taglines[i]}</p>
         <div class="pprice"><strong>${prices[i]}</strong>${original}${unit}${year && i ? `<s class="dp-monthly" aria-label="${copy.monthly} ${monthly[i]}">${monthly[i]}</s>` : ""}</div>
         ${app ? "" : `<p class="dp-note">${notes[i]}</p>`}
-        <ul class="dp-list">${copy.benefits[i].map(text => `<li>${text}</li>`).join("")}</ul>
+        <ul class="dp-list">${copy.benefits[i].map(text => `<li>${text}</li>`).join("")}
+        ${!app && tier === "free" ? `<li class="dp-free-gift">
+          <b><span aria-hidden="true">🎁</span> ${copy.webGift.title}</b>
+          <strong>${copy.webGift.amount}</strong><span>${copy.webGift.term}</span>
+        </li>` : ""}</ul>
         <div class="dp-footer">${current && app?.actions[tier] ? compare + `<div class="dp-extra">${app.actions[tier]}</div>` : app?.actions[tier] || compare}${app ? `<p class="dp-note dp-under">${notes[i]}</p>` : ""}</div>
       </article>`;
     });
@@ -252,13 +265,13 @@ const DeskPlans = (() => {
           ${i ? copy.annual + " <small>" + copy.save + "</small>" : copy.monthly}</button>`).join("")}
       </div>
       <div class="plans prices">${cards.join("")}</div>
-      ${!app || app.showGift ? `<div class="dp-gift"><b>${copy.gift}</b><span>${copy.trial}</span></div>` : ""}
+      ${app?.showGift ? `<div class="dp-gift"><b>${copy.gift}</b><span>${copy.trial}</span></div>` : ""}
       <details><summary>${copy.compare}</summary>
         <div class="dp-scroll" tabindex="0" role="region" aria-label="${copy.compare}">
           <table><thead><tr>${[copy.feature, ...names].map(name => `<th scope="col">${name}</th>`).join("")}</tr></thead>
           <tbody>${rows}</tbody></table>
         </div>
-        ${copy.notes.map(note => `<p>${note}</p>`).join("")}
+        ${copy.notes.map(note => `<p>${typeof note === "string" ? note : (app ? note.app : note.web) + note.common}</p>`).join("")}
       </details>
     </div>`;
   }
