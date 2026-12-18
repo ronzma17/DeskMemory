@@ -14,6 +14,7 @@ It changes the files in place, on the build machine; the files in the repository
 """
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import re
@@ -225,6 +226,10 @@ def sitemap(site: Path) -> str:
 
 def build(site: Path) -> None:
     src = (site / "index.html").read_text(encoding="utf-8")
+    # Both home pages must load the assets that match their markup, even on a warm cache.
+    for asset in ("style.css", "plans.css", "plans.js", "lang.js", "config.js"):
+        digest = hashlib.sha256((site / asset).read_bytes()).hexdigest()[:12]
+        src = src.replace(f'"{asset}"', f'"{asset}?v={digest}"')
     T = strings(src)
     version = version_of(site)
     for lang, (path, *_rest) in PAGES.items():

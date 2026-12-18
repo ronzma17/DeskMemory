@@ -64,9 +64,9 @@
 <section class="wrap recall" aria-labelledby="recallTitle">
   <div class="recall-art" aria-hidden="true">
     <div class="recall-mail">
-      <div class="recall-query"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span data-t="room"></span></div>
+      <div class="recall-query"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span data-t="room"></span></div>
       <div class="recall-hit">
-        <svg viewBox="0 0 32 26" fill="#ffb3ce" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><rect x="1.5" y="2" width="29" height="22" rx="4"/><path d="m2 5 14 10L30 5" fill="#ffe2ed"/></svg>
+        <svg width="32" height="26" viewBox="0 0 32 26" fill="#ffb3ce" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><rect x="1.5" y="2" width="29" height="22" rx="4"/><path d="m2 5 14 10L30 5" fill="#ffe2ed"/></svg>
         <div><b data-t="classMail"></b><span><mark data-t="room"></mark></span></div>
       </div>
       <img class="px" src="img/brain.png" alt="">
@@ -681,17 +681,20 @@ function result(index) {
     return;
   }
   active = index;
+  box.innerHTML = replyMarkup(index, asking, field.value.trim());
+}
+function replyMarkup(index, ask, typed) {
   const q = t.examples[index];
   // 12-11: shown as a short chat: what you typed, and the reply with the screen it came from
   const [app, when0] = q.source.split(' · ');
   const when = when0.replace(/^(Yesterday|Last night)/, m => m.toLowerCase());
-  const said = field.value.trim() || (asking ? q.ask : q.word);
-  const answer = asking && t.tries.find(([k, ask, text]) => k === index && ask && simplify(text) === simplify(said));
-  const excerpt = !asking && [q.snippet, q.heading].find(line => line.toLowerCase().includes(said.toLowerCase()));
-  const reply = asking ? esc(answer?.[3] || q.answer)
+  const said = typed || (ask ? q.ask : q.word);
+  const answer = ask && t.tries.find(([k, ask, text]) => k === index && ask && simplify(text) === simplify(said));
+  const excerpt = !ask && [q.snippet, q.heading].find(line => line.toLowerCase().includes(said.toLowerCase()));
+  const reply = ask ? esc(answer?.[3] || q.answer)
     : excerpt ? highlighted(excerpt, said) + '<br>' + esc(q.source)
     : esc(t.found.replace('{app}', app).replace('{when}', when));
-  box.innerHTML = `<div class="msg me"><div class="bub">${esc(said)}</div></div>
+  return `<div class="msg me"><div class="bub">${esc(said)}</div></div>
     <div class="msg bot"><img class="px av" src="img/brain.png" alt="">
       <div class="bub"><p>${reply}</p>
         <div class="shot"><img src="img/demo-${index}.jpg" alt="${esc(q.heading)}" width="960" height="480"></div></div></div>`;
@@ -774,19 +777,35 @@ document.addEventListener('visibilitychange', () => rotate(EVERY));
 let deck = [], typing = null, tryRun = 0;
 // 12-11: the demo keeps ONE height (the tallest reply at this width), so a longer or shorter
 // reply never moves the window or the text beside it. Measured before anything is painted.
+let fittedWidth = 0, fitTimer;
 function fitDemo() {
-  const box = el('result'), keep = [box.innerHTML, field.value, asking, active];
-  box.style.minHeight = '';
+  const box = el('result');
+  fittedWidth = box.clientWidth;
+  // Measure in a hidden copy. Never replace the live reply or edit the user's input.
+  const probe = document.createElement('div');
+  probe.setAttribute('aria-hidden', 'true');
+  probe.className = 'demo-probe';
+  box.append(probe);
   let most = 0;
-  const measure = () => { most = Math.max(most, box.offsetHeight); };
-  for (const [k, a, text] of t.tries) { asking = !!a; field.value = text; result(k); measure(); }
-  for (const k of ORDER) for (const a of [true, false]) { asking = a; field.value = ''; result(k); measure(); }
-  [box.innerHTML, field.value, asking, active] = keep;
-  el('examples').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.k === active)));
+  function measure(k, ask, text) {
+    probe.innerHTML = replyMarkup(k, ask, text);
+    most = Math.max(most, probe.offsetHeight);
+  }
+  try {
+    for (const [k, ask, text] of t.tries) measure(k, !!ask, text);
+    for (const k of ORDER) for (const ask of [true, false]) measure(k, ask, '');
+  } finally {
+    probe.remove();
+  }
   box.style.minHeight = most + 'px';
 }
-let fitTimer = null;
-addEventListener('resize', () => { clearTimeout(fitTimer); fitTimer = setTimeout(fitDemo, 150); });
+// Mobile browser chrome changes the viewport height during scrolling.
+function refitOnWidthChange() {
+  clearTimeout(fitTimer);
+  if (el('result').clientWidth !== fittedWidth) fitTimer = setTimeout(fitDemo, 150);
+}
+if ('ResizeObserver' in window) new ResizeObserver(refitOnWidthChange).observe(el('result'));
+else addEventListener('resize', refitOnWidthChange);
 function stopTyping() { tryRun++; clearInterval(typing); typing = null; el('result').classList.remove('wait'); }
 const bubble = document.querySelector('.hello .bubble');
 const lit = on => {
