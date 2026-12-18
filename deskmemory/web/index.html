@@ -10464,7 +10464,8 @@ async function confirmUpgrade(quote, to) {
     const path = [t("settings"), t("subscription"), balanceLabel()].join(" → ");
     lookup = localPrice(`After upgrading, see ${path}.`, `升级后可在「${path}」查看。`, `升級後可在「${path}」查看。`);
   } else {
-    // Monthly Pro and older relays only return the amount due.
+    // Only monthly Pro may proceed without an annual credit breakdown.
+    if (me?.billing_cycle !== "month") return null;
     summary = localPrice(`After credit for unused Pro time, you pay ${due} today.`,
       `抵扣 Pro 剩余时间后，本次应付 ${due}。`, `折抵 Pro 剩餘時間後，本次應付 ${due}。`);
   }
@@ -10533,6 +10534,9 @@ function wireBalance() {
     const html = balanceHtml(data);
     loaded = !!html;
     if (loaded) result.innerHTML = html;
+    else if (data?.status === 404) result.textContent = localPrice(
+      "Billing credit details aren't available on this server yet. Please try again later.",
+      "当前服务器暂不支持查询账单抵扣明细，请稍后再试。", "目前伺服器暫不支援查詢帳單折抵明細，請稍後再試。");
     else result.textContent = localPrice("Couldn't load your billing credit. Please try again.",
       "暂时无法查询账单余额，请重试。", "暫時無法查詢帳單餘額，請再試一次。");
     refresh.textContent = loaded ? balanceRefresh() : t("retry");
@@ -10757,6 +10761,12 @@ async function switchPlan(mine, to, resume = false) {
   let result = await post({to}), confirmed = false;
   if (!mine()) return;
   if (upgrade && result?.preview === true && !result.error && !resume) {
+    // A legacy quote can also be $0 while carrying a different amount to the next invoice.
+    if (before.billing_cycle === "year" && !validProCredit(result))
+      return billingProblem(localPrice(
+        "We couldn't verify your yearly Pro credit and remaining balance. No payment was submitted. Please try again later.",
+        "暂时无法核实 Pro 年付抵扣金额和剩余账单余额。本次未提交付款，请稍后重试。",
+        "暫時無法核對 Pro 年繳折抵金額和剩餘帳單餘額。本次未提交付款，請稍後再試。"));
     const approved = await confirmUpgrade(result,to);
     if (!mine() || approved === false) return;
     if (approved !== true || me.plan !== "pro" || !paidPlan(me))

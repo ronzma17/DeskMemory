@@ -53,6 +53,20 @@ def check(js, test):
                    encoding="utf8", check=True, timeout=10)
 
 
+def test_website_pro_intro_shows_the_regular_monthly_price(js):
+    check(js, r"""
+for (const [lang, label] of [["en", "Regular price"], ["zhs", "原价"], ["zht", "原價"]]) {
+  const monthly = DeskPlans.html(lang, false);
+  assert.equal(monthly.match(/class="dp-was"/g)?.length, 1);
+  assert.ok(monthly.includes(`<strong>$8.99</strong><s class="dp-was" aria-label="${label} $16.99">$16.99</s>`));
+  const annual = DeskPlans.html(lang, true);
+  assert.doesNotMatch(annual, /dp-was/);
+  assert.equal(annual.match(/class="dp-monthly"/g)?.length, 2);
+  assert.doesNotMatch(DeskPlans.html(lang, false, {intro:true, actions:{}}), /dp-was/);
+}
+""")
+
+
 def test_switch_quote_and_paid_activation(js):
     check(js, r"""
 approve=false;
@@ -215,10 +229,22 @@ post({...annual,amount_due:10000,unused_months:0,pro_credit:0,remaining_credit:0
 await run('max');
 assert.match(confirmations.at(-1)[1],/0 full months of Pro.*US\$0\.00/);
 assert.match(confirmations.at(-1)[2],/US\$100\.00/);
-post(quote); // Older relays cannot supply a breakdown.
-await run('max_year');
-assert.match(confirmations.at(-1)[1],/US\$1059\.67/);
-assert.doesNotMatch(confirmations.at(-1)[1],/NaN|undefined|full months|remaining/);
+""")
+
+
+def test_annual_pro_never_accepts_a_legacy_quote_even_when_nothing_is_due(js):
+    check(js, r"""
+me={...base,billing_cycle:'year'};
+for (const legacy of [quote, {...quote,to:'max',amount_due:0}]) {
+  post(legacy);
+  await run(legacy.to);
+  assert.match(billingStatus(),/yearly Pro credit and remaining balance.*No payment was submitted/);
+}
+assert.equal(confirmations.length,0);
+assert.equal(calls.length,2);
+assert.ok(calls.every(c=>!c.data.confirmation));
+assert.deepEqual(opened,[]);
+assert.equal(me.plan,'pro');
 """)
 
 
@@ -310,6 +336,10 @@ assert.match(result.textContent,/Couldn't load/);
 assert.doesNotMatch(result.textContent,/US\$|private/);
 assert.equal(refresh.disabled,false);
 assert.equal(refresh.textContent,t('retry'));
+post({status:404,error:'private details'});
+await refresh.onclick();
+assert.match(result.textContent,/aren't available on this server/);
+assert.doesNotMatch(result.textContent,/US\$|private/);
 for (const change of [{currency:'cad'},{remaining_credit:-1},{remaining_credit:'0'},{last_upgrade:{}},
                       {last_upgrade:undefined},{error:'private details',remaining_credit:0}]) {
   post({...balance,...change});

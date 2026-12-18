@@ -13,6 +13,7 @@ const DeskPlans = (() => {
     permanent: "Free forever",
     per: "/ month",
     first: "first month",
+    was: "Regular price",
     freeNote: "Unlimited recording and search. No card needed.",
     intro: "First month, then renews at $16.99/month until you cancel",
     monthlyNote: "Renews monthly until you cancel. Cancel anytime.",
@@ -79,6 +80,7 @@ const DeskPlans = (() => {
     permanent: "永久免费",
     per: "/ 月",
     first: "首月",
+    was: "原价",
     freeNote: "无需绑卡，录制和搜索不限次数",
     intro: "首月优惠，之后每月自动续费 $16.99，可随时取消",
     monthlyNote: "每月自动续费，可随时取消",
@@ -145,6 +147,7 @@ const DeskPlans = (() => {
     permanent: "永久免費",
     per: "/ 月",
     first: "首月",
+    was: "原價",
     freeNote: "無需綁卡，錄製和搜尋不限次數",
     intro: "首月優惠，之後每月自動續費 $16.99，可隨時取消",
     monthlyNote: "每月自動續費，可隨時取消",
@@ -229,10 +232,12 @@ const DeskPlans = (() => {
         ? `<span class="dp-ribbon">${copy.recommend}</span>` : "";
       const compare = `<button type="button" class="dp-action" data-compare="${tier}">${copy.labels[i]}</button>`;
       const unit = !i ? copy.permanent : i === 1 && intro ? copy.first : copy.per;
+      const original = !app && tier === "pro" && intro
+        ? `<s class="dp-was" aria-label="${copy.was} ${monthly[i]}">${monthly[i]}</s>` : "";
       return `<article class="plan ${tier}${current ? " cur" : ""}">
         ${ribbon}<div class="dp-top"><h3 class="dp-name">${names[i]}</h3>${label}${mascot(tier, app?.brain)}</div>
         <p class="dp-tagline">${copy.taglines[i]}</p>
-        <div class="pprice"><strong>${prices[i]}</strong>${unit}${year && i ? `<s class="dp-monthly" aria-label="${copy.monthly} ${monthly[i]}">${monthly[i]}</s>` : ""}</div>
+        <div class="pprice"><strong>${prices[i]}</strong>${original}${unit}${year && i ? `<s class="dp-monthly" aria-label="${copy.monthly} ${monthly[i]}">${monthly[i]}</s>` : ""}</div>
         ${app ? "" : `<p class="dp-note">${notes[i]}</p>`}
         <ul class="dp-list">${copy.benefits[i].map(text => `<li>${text}</li>`).join("")}</ul>
         <div class="dp-footer">${current && app?.actions[tier] ? compare + `<div class="dp-extra">${app.actions[tier]}</div>` : app?.actions[tier] || compare}${app ? `<p class="dp-note dp-under">${notes[i]}</p>` : ""}</div>
