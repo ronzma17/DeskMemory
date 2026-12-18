@@ -12,7 +12,8 @@ def receipts():
         pytest.skip("node unavailable")
     html = (Path(__file__).parents[1] / "deskmemory/web/index.html").read_text(encoding="utf8")
     start = html.index("async function openCheckout(")
-    return (html[html.index("const paidPlan ="):html.index("const PRO = `<i class=")]
+    return (html[html.index("function packReviewText()"):html.index("function wirePacks()")]
+            + html[html.index("const paidPlan ="):html.index("const PRO = `<i class=")]
             + html[html.index("const balanceLabel ="):html.index("const nextName =")]
             + html[html.index("const payRef ="):html.index("function promoText(")]
             + html[html.index("const hasAccountPromo ="):html.index("\n", html.index("const hasAccountPromo ="))]
@@ -175,4 +176,23 @@ showPurchase(max,pro);
 assert.ok(!rareQuiet(pet));
 receipt.button.onclick();
 assert.ok(rareQuiet(pet));
+""")
+
+
+def test_fresh_review_blocks_stale_pack_link_only(receipts):
+    run(receipts, """
+let notice;
+globalThis.alertBox = text => {notice=text};
+me=pro;
+account={...pro,pack_review:true,credits:3000};
+await openCheckout("pack:0");
+assert.equal(opened,undefined);
+assert.equal(payWait,null);
+assert.match(notice,/support@mydeskmemory.com/);
+assert.doesNotMatch(packsHtml(),/data-pack/);
+assert.equal(me.credits,3000);
+me=account=pro;
+assert.match(packsHtml(),/data-pack/);
+await openCheckout("pack:0");
+assert.ok(opened);
 """)

@@ -8466,7 +8466,13 @@ function wirePromo() {
   };
 }
 const PACKS0 = [{ points: 3000, price: "$5" }, { points: 13000, price: "$20" }];     // until the server lists its own
+function packReviewText() {
+  return localPrice("Credit purchases are paused for review. Contact support@mydeskmemory.com. You can still use your existing Credits.",
+    "点数加购暂时需要审核。已有点数仍可使用，请联系 support@mydeskmemory.com。",
+    "點數加購暫時需要審核。已有點數仍可使用，請聯絡 support@mydeskmemory.com。");
+}
 function packsHtml() {
+  if (me?.pack_review) return `<p role="status">${esc(packReviewText())}</p>`;
   return `<div class="packs">${((billing.credits || []).length ? billing.credits : PACKS0).map((p, i) =>
     `<button class="pack" data-pack="${i}"><b>${esc(p.price)}</b><span>${t("credPack", Number(p.points).toLocaleString())}</span></button>`).join("")}</div>`;
 }
@@ -8503,6 +8509,10 @@ async function openCheckout(kind) {
         (!plan && !paidPlan(fresh))) {
       updateSubscriber(fresh);
       return toast(t("subUpdated"));
+    }
+    if (kind.startsWith("pack:") && fresh.pack_review) {
+      updateSubscriber(fresh);
+      return alertBox(packReviewText());
     }
     // An old on-screen balance must not count as a new pack when Checkout opens.
     before = fresh;
@@ -10740,7 +10750,7 @@ function billingProblem(text) {
 }
 function changedBilling(previous,m) {
   const account = a => [a.plan,a.why,a.billing_cycle,a.billing_until,a.next_plan,a.cancels,a.payment_failed,
-    a.payment_pending,a.pending_to,a.dup_refund,a.dup_refund_pending];
+    a.payment_pending,a.pending_to,a.pack_review,a.dup_refund,a.dup_refund_pending];
   return !same(account(m),account(previous));
 }
 function noticeRefund() {

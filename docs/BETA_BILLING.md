@@ -97,3 +97,12 @@ python .\tools\beta_billing.py
 - 本地测试以 12 月 31 日 23:59:59 UTC、1 月 1 日 00:00:00 UTC 及 2 月 1 日核对 /v1/me。Stripe Test Clock 不会改变运行 relay 的系统时间。
 
 参考 [Stripe 测试卡和争议](https://docs.stripe.com/testing#disputes) · [Stripe 事件](https://docs.stripe.com/api/events/types) · [Cloud Run 日志字段](https://cloud.google.com/run/docs/logging)
+
+## 7 · 点数加购审核
+
+在 Beta 使用独立的测试账号。两笔不同点数订单在最近 90 天内均被裁定商家败诉时，更新后的桌面端暂停打开新的点数付款页。仅按有结案时间的订单计数。同一订单多个争议只算一次。退款、待处理、胜诉及订阅争议不计入此门槛。该标记供人工复核，不代表已确认欺诈。
+
+- 从 Stripe Charge 匹配账号的 `pack_adjustments`。核对 `paid_minor`（最小货币单位）、`currency`、`pack_points`、`taken`、`refund` 及各争议的 `reason`、`amount_minor`、`opened_at`、`closed_at`。时间为 Unix 秒。`unrecovered_points` 表示应扣和实际扣回的差额。点数共用余额，不能据此断言某笔订单消费了多少。后续加购不会追扣差额。
+- 在第二笔败诉前打开订阅页，结案后尝试从旧页面加购。应提示联系支持，不打开 Stripe。刷新后仍可使用已有点数、管理订阅和取消续费。检查 Windows 和 macOS 两端。
+- 审核通过后，由获授权的管理员仅将相应 `pack_adjustments[charge].cases[dispute].review_cleared` 设为布尔值 true，保留结果和账本。不得覆写整个账号。刷新后，若计入的订单少于两笔，恢复加购。旧记录超出时间窗口也会自动移出计数。
+- 旧版客户端、已打开的结账页和共享 Payment Link 仍可能产生付款。正常履行已付款订单。该检查不阻断 Stripe 侧交易，也不会自动提交争议证据。

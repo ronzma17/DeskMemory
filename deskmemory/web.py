@@ -781,6 +781,7 @@ class Api:
                 "diary_resets_at": info.get("diary_resets_at"), "diary_until": info.get("diary_until"),
                 "cancels": bool(info.get("cancels")), "next_plan": info.get("next_plan"),
                 "last_upgrade": info.get("last_upgrade"),
+                "pack_review": info.get("pack_review") is True,
                 "billing_until": info.get("billing_until"), "payment_pending": bool(info.get("payment_pending")),
                 "pending_to": info.get("pending_to"), "payment_failed": bool(info.get("payment_failed")),
                 "dup_refund_pending": bool(info.get("dup_refund_pending")), "dup_refund": info.get("dup_refund") or 0,

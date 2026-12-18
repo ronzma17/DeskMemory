@@ -3489,7 +3489,7 @@ async def stripe_webhook(request: Request):
     if kind == "invoice.paid" and obj.get("billing_reason") == "subscription_create":
         return _first_invoice(u, obj, customer, _subscription_id(obj), now)
     if kind in ("charge.dispute.created", "charge.dispute.closed"):
-        return _dispute(obj, now, closed=kind.endswith(".closed"))
+        return _dispute(obj, now, closed=kind.endswith(".closed"), event_at=ev.get("created"))
     if kind in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
         # Unpaid completion is not a receipt. Leave it eligible for delayed success.
         status = obj.get("payment_status")
@@ -3695,7 +3695,35 @@ def _stripe_id(value):
     return value.get("id", "") if isinstance(value, dict) else value or ""
 
 
-def _adjust_pack(user, original, points, charge, now, dispute=None, state=""):
+PACK_REVIEW_WINDOW = 90 * 86400
+PACK_REVIEW_LOSSES = 2
+
+
+def _pack_review(acct, now):
+    """Count distinct charges, never webhook deliveries. No retroactive holds on undated cases."""
+    losses = 0
+    for record in acct.get("pack_adjustments", {}).values():
+        if any(case.get("state") == "lost" and not case.get("review_cleared")
+               and now - PACK_REVIEW_WINDOW < case.get("closed_at", 0) <= now
+               and case.get("points", 0) > 0
+               for case in record.get("cases", {}).values()):
+            losses += 1
+            if losses >= PACK_REVIEW_LOSSES:
+                return True
+    return False
+
+
+def _case_evidence(previous, dispute, state, event_at):
+    # Keep only billing facts. Never persist the raw webhook or customer-submitted text.
+    case = {**previous, "state": state, "amount_minor": dispute["amount"],
+            "currency": dispute.get("currency", ""), "reason": dispute.get("reason", "")}
+    case["opened_at"] = dispute.get("created") or previous.get("opened_at") or event_at
+    if state in ("won", "lost"):
+        case["closed_at"] = event_at
+    return case
+
+
+def _adjust_pack(user, original, points, charge, now, dispute=None, state="", event_at=None):
     """One transactional adjustment per refund total / dispute phase.
 
     Refunds absorb an existing hold first. Release only the points actually
@@ -3720,12 +3748,18 @@ def _adjust_pack(user, original, points, charge, now, dispute=None, state=""):
             last = cases.get(dispute["id"], {})
             if last.get("state") in ("won", "lost"):
                 return 0, "", "already settled"
-            cases[dispute["id"]] = {"state": state, "points": points * min(paid, dispute["amount"]) // paid}
+            case = _case_evidence(last, dispute, state, event_at or now)
+            case["points"] = points * min(paid, dispute["amount"]) // paid
+            cases[dispute["id"]] = case
         record["refund"] = max(record["refund"], refunded)
         # Debit only newly disputed/refunded amounts. Never collect a prior shortfall.
         after = target()
         delta = min(left, after - before) if after >= before else min(0, after - record["taken"])
         record["taken"] += delta
+        record.update(pack_points=points, paid_minor=paid, currency=charge.get("currency", ""),
+                      adjusted_at=now, unrecovered_points=max(0, after - record["taken"]))
+        if charge.get("created"):
+            record["charged_at"] = charge["created"]
         refunds[key] = min(record["taken"], record["refund"])
         return -delta, "", "adjusted"
 
@@ -3734,7 +3768,7 @@ def _adjust_pack(user, original, points, charge, now, dispute=None, state=""):
     return {"ok": True, "note": "dispute " + state if dispute else "points taken back"}
 
 
-def _dispute(obj, now, closed):
+def _dispute(obj, now, closed, event_at=None):
     """Resolve the signed Stripe event back to a specific charge, never by email alone."""
     status = obj.get("status", "")
     if status.startswith("warning_") or status == "prevented":
@@ -3759,7 +3793,7 @@ def _dispute(obj, now, closed):
                     (session.get("customer_details") or {}).get("email", "")).strip().lower()
             if not user or session.get("payment_status") != "paid":
                 return {"ok": True, "note": "unmatched pack"}
-            return _adjust_pack(user, session["id"], int(product.split(":")[1]), charge, now, obj, state)
+            return _adjust_pack(user, session["id"], int(product.split(":")[1]), charge, now, obj, state, event_at)
         # Newer Stripe versions associate charges with invoices through InvoicePayment.
         rows = stripe_get("invoice_payments", {"payment[type]": "payment_intent",
                           "payment[payment_intent]": pi, "status": "paid"}).get("data") or []
@@ -3793,7 +3827,8 @@ def _dispute(obj, now, closed):
         acct["paid_invoice"] = inv_id
         cases = acct.setdefault("invoice_disputes", {})
         if cases.get(obj["id"], {}).get("state") not in ("won", "lost"):
-            cases[obj["id"]] = {"state": state, "invoice": inv_id, "sub": sub}
+            case = _case_evidence(cases.get(obj["id"], {}), obj, state, event_at or now)
+            cases[obj["id"]] = {**case, "invoice": inv_id, "sub": sub}
         return 0, "", "dispute " + state
 
     result = u.fulfill(f"dispute:{obj['id']}:{state}", user, now, apply)
@@ -4036,6 +4071,7 @@ def me(authorization: str | None = Header(None), x_tz_offset: str | None = Heade
             "billing_until": ((acct.get("next_plan") or {}).get("at") or acct.get("invoice_end")
                               or acct.get("until")) if plan["why"] == "paid" else None,
             "payment_failed": bool(acct.get("failed_invoice")), "payment_pending": waiting,
+            "pack_review": _pack_review(acct, time.time()),
             "pending_to": pending.get("to") if waiting else None,
             "dup_refund_pending": bool(acct.get("dup_refund_jobs")),
             "last_upgrade": acct.get("last_upgrade"),
