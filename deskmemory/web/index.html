@@ -1524,7 +1524,14 @@
   #pgBar:hover .pgthumb, #pgBar.drag .pgthumb { width: 18px; margin-left: -10px; background: color-mix(in srgb, #FFD84D 35%, var(--panel)); }
   #pgBar.drag .pgthumb { cursor: grabbing; box-shadow: 1px 1px 0 var(--hard, #1E1530); }
   /* the welcome is a full-window scene: no scroll bar, and the page doesn't move under the brain */
-  body:is(.boot, .prewel, .welrun) #pgBar { display: none !important; }
+  /* Reserve the rail geometry while hidden, so the thumb is correct on its first frame. */
+  body:is(.boot,.auth,.locked,.prewel,.welrun,.fading,.arriving,.miniMode) #pgBar {
+    visibility:hidden; pointer-events:none; opacity:0; transition:none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    #pgBar { transition:opacity .12s ease-out; }
+    body.arriving :is(header,.wrap) { transition:opacity .26s cubic-bezier(.2,.65,.3,1); }
+  }
   body:is(.prewel, .welrun) { overflow: hidden; }
   main { padding-right: 40px; }
 
@@ -2321,7 +2328,10 @@
   /* ==== the welcome (12-08) ==== */
   /* boot: hidden until we know whether the welcome plays; prewel: only the brain is on screen */
   body.boot :is(header, .wrap), body.prewel :is(header, .wrap, #pet) { opacity: 0; }
-  body.welrun :is(header, .wrap) { transition: opacity .6s ease; }
+  @media (prefers-reduced-motion: no-preference) {
+    body.welrun :is(header, .wrap) { transition: opacity .42s ease-out; }
+    #welFly, #welFloor { will-change: transform; }
+  }
   #wel { position: fixed; inset: 0; z-index: 85; background: transparent; transition: background .4s; }
   #wel.on { background: rgba(18, 10, 28, .5); } #wel.on.clear { background: transparent; }
   #welIntro { position: absolute; inset: 0; overflow: hidden; pointer-events: none;
@@ -4584,6 +4594,9 @@ new MutationObserver(() => {
   clearTimeout(loadTimer);
   if (!animNext) return;
   animNext = false;
+  // The entire shell fades as a unit on launch. Avoid a forced layout and a
+  // second staggered entrance on the large Today cards during the same frames.
+  if (document.body.matches(".boot,.fading,.arriving,.prewel,.welrun")) return;
   const m = $("main"); m.classList.remove("enter"); void m.offsetWidth; m.classList.add("enter");
   clearTimeout(animTimer); animTimer = setTimeout(() => m.classList.remove("enter"), 320);
 }).observe($("main"), { childList: true });
@@ -10298,16 +10311,32 @@ document.addEventListener("mouseup", () => { press = null; });
 document.addEventListener("dblclick", (e) => {
   if (framed && !document.body.classList.contains("auth") && onBar(e.target) && !e.target.closest(".brand")) bridge().toggle_max().then(onWinMax);
 });
+// Let the first data and layout settle before one compositor fade. The time limit
+// keeps navigation available even if local history is slow to open.
+let arrivalTimer;
+function revealShell(hiddenClass) {
+  const body = document.body;
+  if (!body.classList.contains(hiddenClass)) return;
+  if (!body.matches(".auth,.locked,.prewel,.welrun,.miniMode") &&
+      !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    body.classList.add("arriving");
+    clearTimeout(arrivalTimer);
+    arrivalTimer = setTimeout(() => body.classList.remove("arriving"), 300);
+  }
+  body.classList.remove(hiddenClass);
+}
 // switching between the sign-in window and the app: fade out, resize the window, fade in
 async function switchWindow(toAuth, draw) {
   if (toAuth) mini.restore(true, true);
   const was = document.body.classList.contains("auth");
   if (was === toAuth) { draw(); return; }
-  document.body.classList.add("fading"); await wait(170);
-  document.body.classList.toggle("auth", toAuth);
-  draw();
-  await windowMode(toAuth ? "login" : "app");
-  document.body.classList.remove("fading");
+  document.body.classList.add("fading");
+  try {
+    if (!document.body.classList.contains("boot") && !matchMedia("(prefers-reduced-motion: reduce)").matches) await wait(165);
+    await windowMode(toAuth ? "login" : "app");
+    document.body.classList.toggle("auth", toAuth);
+    draw();
+  } finally { revealShell("fading"); }
 }
 async function leaveAuth() {
   await switchWindow(false, () => { setPage("today"); showToday().catch(showErr); });
@@ -10454,7 +10483,7 @@ function wireLoginCode(mode, answer, err, rules) {
   };
 }
 function showLogin(mode = "signin", email = "") {
-  switchWindow(true, () => drawLogin(mode, email));
+  return switchWindow(true, () => drawLogin(mode, email));
 }
 function drawLogin(mode, email) {
   setPage(null);
@@ -12212,15 +12241,17 @@ async function editSave() {
   let raf = 0;
   const paint = () => {
     raf = 0;
-    const sh = sc.scrollHeight, ch = sc.clientHeight, H = bar.clientHeight;
+    const sh = sc.scrollHeight, ch = sc.clientHeight;
     const show = sh > ch + 2 && !document.body.classList.contains("auth");
     bar.classList.toggle("on", show); if (!show) return;
+    const H = bar.clientHeight;
     const h = Math.max(44, H * ch / sh), top = (H - h) * sc.scrollTop / (sh - ch);
     th.style.height = `${h}px`; th.style.transform = `translateY(${top}px)`;
   };
   const later = () => { if (!raf) raf = requestAnimationFrame(paint); };
   sc.addEventListener("scroll", () => { later(); bar.classList.add("moving"); clearTimeout(bar._t); bar._t = setTimeout(() => bar.classList.remove("moving"), 900); }, { passive: true });
   window.addEventListener("resize", later);
+  new MutationObserver(later).observe(sc, { attributes:true, attributeFilter:["class"] });
   new MutationObserver(later).observe($("main"), { childList: true, subtree: true });
   if (window.ResizeObserver) new ResizeObserver(later).observe($("main"));
   // drag the handle; click the groove to jump there
@@ -15006,10 +15037,15 @@ window.addEventListener("unhandledrejection", (e) => { if (e.reason && e.reason.
   loadNotes().catch(() => {});
   api("/api/loops").then(x => { if (x && !loopData) { loopData = x; paintTodoCount(); } }).catch(() => {});
   // not signed in on this PC, and didn't choose "use without an account": the sign-in window
-  if (!(me && (me.signed_in || me.has_token)) && !settings.skip_login) showLogin();
-  else { await maybeWelcome(); showToday(null).catch(showErr); popSoon(); }   // first time: the welcome first
+  if (!(me && (me.signed_in || me.has_token)) && !settings.skip_login) await showLogin();
+  else {
+    await maybeWelcome();
+    const firstPage = showToday(null).catch(showErr);
+    if (document.body.matches(".boot:not(.prewel)")) await Promise.race([firstPage, wait(300)]);
+    popSoon();
+  }
   updatesOnBoot().catch(() => {});
-  document.body.classList.remove("boot");
+  revealShell("boot");
   if ((me && (me.signed_in || me.has_token)) || settings.skip_login) mini.resume();
   checkCrashes();
   setTimeout(() => askDiagnostics().catch(() => {}), 4500);
@@ -15027,7 +15063,7 @@ window.addEventListener("unhandledrejection", (e) => { if (e.reason && e.reason.
   loadNotices();
   setInterval(() => { if (!document.hidden) loadNotices(); }, 2 * 60000);   // notes the recorder leaves (slowed down, ...)
 })();
-setTimeout(() => document.body.classList.remove("boot"), 2500);    // never stay hidden by mistake
+setTimeout(() => revealShell("boot"), 2500);    // never stay hidden by mistake
 
 // ==== the little brain (12-08): lives bottom-left, does things now and then, likes being petted ====
 //  Drawn in pixels on the same 16 x 16 grid as the tray icon (brainicon.py), with room around it
@@ -17549,6 +17585,10 @@ async function playWelcome() {
   fly.id = "welFly"; fly.innerHTML = petSvg(200); fly.dataset.act = "wave";
   document.body.appendChild(fly);
   const wave = quick ? null : greetMotion(fly);
+  if (!quick) {
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    if (stop()) return;
+  }
   const body = fly.firstElementChild;            // the svg: squash and stretch happen on it
   if (!quick) await fly.animate([{ transform: "translate(-50%,-50%) scale(.06)", opacity: 0 },
     { transform: "translate(-50%,-50%) scale(1.12)", opacity: 1, offset: .7 },
@@ -17564,7 +17604,11 @@ async function playWelcome() {
   say.classList.add("gone");
   wave?.remove();
   fly.dataset.act = "";
-  intro.remove();
+  if (quick) intro.remove();
+  else {
+    const fade = intro.animate([{opacity:1},{opacity:0}], {duration:220,easing:"ease-out",fill:"forwards"});
+    fade.onfinish = () => intro.remove();
+  }
   document.body.classList.remove("prewel");      // the app fades in while it jumps
   const r = pet.getBoundingClientRect(), f = fly.getBoundingClientRect();
   const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;

@@ -493,12 +493,21 @@ class Bridge:
         try:
             place = self._placer(w, h)
             w0, h0, w1, h1 = place.start
-            steps = list(range(1, RESIZE_STEPS + 1)) if animations_on() and (w0, h0) != (w1, h1) else [RESIZE_STEPS]
-            for k in steps:
-                f = 1 - (1 - k / RESIZE_STEPS) ** 3                # ease-out: fast, then settles
+            if not animations_on() or (w0, h0) == (w1, h1):
+                place(w1, h1)
+                return
+            # Budget includes SetWindowPos + WebView layout. Skip missed frames
+            # instead of adding a full sleep after every expensive native resize.
+            start = time.perf_counter()
+            k = 1
+            while k < RESIZE_STEPS:
+                f = 1 - (1 - k / RESIZE_STEPS) ** 3
                 place(round(w0 + (w1 - w0) * f), round(h0 + (h1 - h0) * f))
-                if k < RESIZE_STEPS:
-                    time.sleep(0.016)                            # ~60 frames a second
+                delay = start + k / 60 - time.perf_counter()
+                if delay > 0:
+                    time.sleep(delay)
+                k = max(k + 1, round((time.perf_counter() - start) * 60) + 1)
+            place(w1, h1)
         except Exception:
             pass
 

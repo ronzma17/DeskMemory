@@ -119,6 +119,24 @@ def test_window_grows_smoothly_and_ends_centred(monkeypatch):
     assert [x for x in sizes if x[0] != "at"] == [appwindow.LOGIN_SIZE]   # animations off: one jump
 
 
+def test_native_resize_skips_overdue_frames(monkeypatch):
+    import types
+    now, sizes = [0.0], []
+    def resize(w, h):
+        sizes.append((w, h))
+        now[0] += .043  # Simulate a slow WebView layout
+    monkeypatch.setattr("deskmemory.brainicon.animations_on", lambda: True)
+    monkeypatch.setattr("time.perf_counter", lambda: now[0])
+    monkeypatch.setattr("time.sleep", lambda s: now.__setitem__(0, now[0] + s))
+    resize.start = (*appwindow.LOGIN_SIZE, *appwindow.SIZE)
+    bridge = appwindow.Bridge("http://127.0.0.1:1/?t=x")
+    bridge._window = types.SimpleNamespace()
+    monkeypatch.setattr(bridge, "_placer", lambda w, h: resize)
+    bridge.set_mode("app")
+    assert 1 < len(sizes) < appwindow.RESIZE_STEPS
+    assert sizes == sorted(sizes) and sizes[-1] == appwindow.SIZE
+
+
 def test_own_title_bar_asks_windows_to_move_and_resize(monkeypatch):
     """The page's top bar only asks; Windows runs its own move / resize loop (12-08)."""
     import types
