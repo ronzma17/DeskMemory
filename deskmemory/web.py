@@ -3849,6 +3849,8 @@ def _upload_name(name):
 
 
 def make_handler(api: Api, token: str, port: int):
+    from .activity_icons import ActivityIcons
+    activity_icons = ActivityIcons()
     large_upload = threading.Lock()
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
@@ -4156,6 +4158,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.backup_now())
                 if url.path == "/api/system/recovery":
                     return self._json(api.setup_recovery())
+                if url.path == "/api/activity-icons":
+                    return self._json(activity_icons.resolve(body.get("apps")))
                 if url.path == "/api/week/edit":
                     return self._json(api.edit_week(body))
                 if url.path == "/api/crashes/seen":
@@ -4261,16 +4265,16 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.day_find(d, qs.get("q", [""])[0]))
                 if url.path == "/api/day":
                     d = qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0]
-                    return self._json(api.day(d))
+                    return self._json(activity_icons.observe(api.day(d)))
                 if url.path == "/api/today":
-                    return self._json(api.today(qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0]))
+                    return self._json(activity_icons.observe(api.today(qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0])))
                 if url.path == "/api/today/summary":
                     return self._json(api.today_summary(
                         qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0]))
                 if url.path == "/api/ask":
                     return self._json(api.ask(qs.get("q", [""])[0], qs.get("c", [""])[0][:40]))
                 if url.path == "/api/week":
-                    return self._json(api.week(qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0]))
+                    return self._json(activity_icons.observe(api.week(qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0])))
                 if url.path == "/api/week/report":
                     return self._json(api.week_report(
                         qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0]))

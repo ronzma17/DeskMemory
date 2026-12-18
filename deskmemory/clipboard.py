@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 import sqlcipher3
 from . import crypto, privacy, redact
+from .activity_icons import source_icon as _source_icon
 
 
 def sensitive(text):
@@ -34,21 +35,6 @@ def classify(text):
     ):
         return "code"
     return "text"
-
-
-def _source_icon(pid, app):
-    """Only resolve a process observed during capture, never a path supplied by the UI."""
-    try:
-        if sys.platform == "darwin":
-            from .mac_clipboard import icon_png
-        elif sys.platform == "win32":
-            from .win_clip_icon import icon_png
-        else:
-            return ""
-        png = icon_png(pid, app)
-        return base64.b64encode(png).decode("ascii") if png else ""
-    except Exception:
-        return ""  # Icons are optional, even if a native module is unavailable.
 
 
 class History:
