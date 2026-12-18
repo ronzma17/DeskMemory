@@ -101,3 +101,48 @@ def test_key_screenshot_width_is_a_setting(tmp_path):
     assert open_image(KEY, tmp_path / paths(s)[a]).width == 960
     assert retention.thumb_estimate(640) == retention.THUMB_ESTIMATE
     assert 2.5 < retention.thumb_estimate(1280) / retention.THUMB_ESTIMATE < 3.5
+
+
+def test_manual_clean_does_not_block_readers_or_discard_new_favorites(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+    from deskmemory.web import Api
+    from deskmemory import favs
+
+    s = Store(tmp_path / "screenmemory.db", KEY, threads=True)
+    cid = shot(tmp_path, s, DAY)
+    other = shot(tmp_path, s, DAY * 2)
+    api = Api(s, tmp_path)
+    start, release = threading.Event(), threading.Event()
+    original = retention.make_keyframe
+
+    def slow(*args):
+        start.set()
+        assert release.wait(10)
+        return original(*args)
+
+    monkeypatch.setattr(retention, "make_keyframe", slow)
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            task = pool.submit(api.storage_clean, {"keep": 1})
+            try:
+                assert start.wait(5)
+                state = api.clean_status()
+                assert state["running"] and state["done"] == 0 and state["total"] == 2
+                assert api.storage_clean({"keep": 1}) == {"error": "busy", "busy_with": "clean"}
+                assert s.lock.acquire(timeout=1)
+                try:
+                    favs.set_fav(s, cid, True)
+                finally:
+                    s.lock.release()
+            finally:
+                release.set()
+            result = task.result(timeout=10)
+        assert result["keyframes"] == 1
+        assert not api.clean_status()["running"]
+        assert paths(s)[cid] == f"shots/d/{DAY}.jpg.enc"
+        assert retention.is_keyframe_path(paths(s)[other])
+        assert (tmp_path / paths(s)[cid]).exists()
+        assert not (tmp_path / f"shots/d/{DAY}.thumb.jpg.enc").exists()
+    finally:
+        s.close()

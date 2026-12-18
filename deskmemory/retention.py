@@ -97,12 +97,14 @@ def is_keyframe_path(rel: str) -> bool:
     return ".thumb." in rel
 
 
-def make_plan(store, data_dir: Path, s, now: float | None = None) -> Plan:
+def make_plan(store, data_dir: Path, s, now: float | None = None, *, measure=True) -> Plan:
     now = now or time.time()
     plan = Plan()
     plan.width = max(320, getattr(s, "keyframe_width", THUMB_WIDTH) or THUMB_WIDTH)
 
     def size(rel: str) -> int:
+        if not measure:
+            return 0
         try:
             return (data_dir / rel).stat().st_size
         except OSError:
@@ -179,6 +181,62 @@ def managed_media(data_dir: Path, rel: str) -> Path:
     if path.resolve() != path:
         raise ValueError("linked media path")
     return path
+
+
+def apply_screenshots(store, data_dir: Path, plan: Plan, progress) -> dict:
+    """One-off clean only. jobs.heavy excludes other writers of the same thumbnail.
+    Never hold the shared UI connection during image or directory work."""
+    from itertools import chain
+    from . import favs, uploads
+    if plan.old_captures or plan.old_events:
+        raise ValueError("Manual cleanup cannot remove history")
+    made = dropped = before = after = 0
+    total = len(plan.to_keyframe) + len(plan.to_drop)
+    protected = set()
+    previous = None
+
+    def eligible(cid, rel):
+        # The user may have deleted, favorited or kept this shot during compression.
+        nonlocal previous, protected
+        snapshot = tuple(store.get_meta(k) for k in (favs.KEY, favs.ITEMS, uploads.KEPT_SHOTS))
+        if snapshot != previous:
+            protected = favs.ids(store) | uploads.picture_ids(store)
+            previous = snapshot
+        return cid not in protected and store.conn.execute(
+            "SELECT 1 FROM captures WHERE id=? AND image_path=?", (cid, rel)).fetchone() is not None
+
+    progress(0, total)
+    for i, (cid, rel) in enumerate(chain(plan.to_keyframe, plan.to_drop)):
+        src = managed_media(data_dir, rel)
+        dst = None
+        n = size = 0
+        try:
+            size = src.stat().st_size
+            if i < len(plan.to_keyframe) and rel.endswith(".enc"):
+                dst, n = make_keyframe(store.key, src, plan.width)
+        except FileNotFoundError:
+            if src.exists():
+                raise
+        new = dst.relative_to(data_dir.resolve()).as_posix() if dst else ""
+        with store.lock:
+            keep = not eligible(cid, rel)
+            if not keep:
+                with store.conn:
+                    store.conn.execute("UPDATE captures SET image_path=? WHERE id=? AND image_path=?",
+                                       (new, cid, rel))
+        if keep:
+            if dst:
+                dst.unlink(missing_ok=True)
+        else:
+            src.unlink(missing_ok=True)
+            before += size
+            after += n
+            made += int(dst is not None)
+            dropped += int(dst is None)
+        progress(i + 1, total)
+    _remove_empty_day_folders(data_dir / "shots")
+    return {"keyframes": made, "dropped": dropped, "captures_deleted": 0,
+            "bytes_before": before, "bytes_after": after}
 
 
 def apply_plan(store, data_dir: Path, plan: Plan) -> dict:

@@ -23,7 +23,13 @@ def test_a_pin_alone_doesnt_lock_the_window(tmp_path):
     assert lk.status()["has_pin"] is False and lk.valid("")
     lk.setup("4821", "pin")
     assert lk.has_pin and not lk.on and lk.valid("")          # PIN set, lock mode off: open
-    assert "4821" not in (tmp_path / "applock.json").read_text()
+    # Four digits can appear by chance in the random salt or digest. Check
+    # the full stored record and its encoding, not substrings of random hex.
+    import re
+    saved = json.loads((tmp_path / "applock.json").read_text())
+    encoded = saved.pop("hash")
+    assert saved == {"kind": "pin", "lock": False}
+    assert re.fullmatch(r"scrypt\$[0-9a-f]{32}\$[0-9a-f]{64}", encoded)
     assert lk.set_mode("0000", True)["error"] == "wrong"
     k = lk.set_mode("4821", True)["key"]
     assert lk.on and lk.valid(k) and not lk.valid("")

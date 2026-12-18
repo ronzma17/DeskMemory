@@ -12476,10 +12476,10 @@ const flowHtml = (names, at, bad) => `<ol class="flow">${names.map((n, i) =>
 // that page is open, else in a small panel at the top right, and goes away by itself when done.
 // The server runs one cloud / restore job at a time; asked for another, it answers
 // {error: "busy", busy_with} and the page says what to wait for.
-const LANES = { cloud: { slot: "cloudJob", url: "/api/cloud" }, restore: { slot: "rsJob", url: "/api/restore/state" }, upload: { slot: null } };
+const LANES = { clean: { slot:"cleanJob" }, cloud: { slot: "cloudJob", url: "/api/cloud" }, restore: { slot: "rsJob", url: "/api/restore/state" }, upload: { slot: null } };
 const jobs = {};
 let jobTimer = null, jobSeq = 0;
-const laneOf = (what) => what === "upload" ? "upload" : ["restore", "google"].includes(what) ? "restore" : "cloud";
+const laneOf = (what) => ["clean","upload"].includes(what) ? what : ["restore", "google"].includes(what) ? "restore" : "cloud";
 function jobHost(lane) {
   const inl = LANES[lane].slot && $(LANES[lane].slot);
   let dock = $("jobDock"), card = dock && dock.querySelector(`.jobcard[data-lane="${lane}"]:not(.out)`);
@@ -12490,7 +12490,7 @@ function jobHost(lane) {
     card = document.createElement("div"); card.className = "jobcard"; card.dataset.lane = lane;
     card.innerHTML = `<div class="jobhd"><span class="grow"></span>${lane !== "upload" ? `<button class="linkbtn" data-open>${t("jbOpen")} ›</button>` : ""}<button class="jbx" data-hide title="${t("jbHide")}" aria-label="${t("jbHide")}">✕</button></div><div class="jobbody"></div>`;
     const o = card.querySelector("[data-open]");
-    if (o) o.onclick = (e) => { e.stopPropagation(); openSettings("backup"); };
+    if (o) o.onclick = (e) => { e.stopPropagation(); openSettings(lane === "clean" ? "storage" : "backup"); };
     card.querySelector("[data-hide]").onclick = (e) => { e.stopPropagation(); const J = jobs[lane]; if (J) J.hidden = true; jobPaint(lane);
       if (J && J.view === "run") toast(t("jbHidden")); };
     dock.appendChild(card);
@@ -12572,6 +12572,7 @@ function jobWatch() {
 }
 // at start, or when the page didn't know: is a job already running (or a restore ready)?
 async function jobResume() {
+  resumeClean();
   const [C, R] = await Promise.all([api("/api/cloud").catch(() => null), api("/api/restore/state").catch(() => null)]);
   if (C && C.busy) jobFrom("cloud", C, true);
   if (R && (R.busy || R.ready)) jobFrom("restore", R, true);
@@ -13873,6 +13874,7 @@ function showStorage() {
     <div class="card" id="whereCard"></div>
     <div class="meta" id="setMsg" role="status" style="margin-top:10px"></div></section></div>`;
   drawSpace();
+  resumeClean();
 }
 const shortDate = (ts) => new Date(ts * 1000).toLocaleDateString(LOCALE[LANG] || "en-US", { month: "short", day: "numeric" });
 function drawStorageCards() {
@@ -14431,24 +14433,111 @@ function drawSpace() {
         <button class="btn spup">${cxIcon("📂")}${t("spUpMg")}${S.uploads_n ? ` <span class="spupn">${S.uploads_n} · ${fmtBytes(S.uploads || 0)}</span>` : ""}</button>
         <button class="btn spup spshots">${cxIcon("🖼")}${t("spPicMg")}${S.pics_n ? ` <span class="spupn">${S.pics_n} · ${fmtBytes(S.pics || 0)}</span>` : ""}</button><span class="small spmsg">${esc(spaceNote)}</span></div>`;
   })();
-  boxes.forEach(b => { b.innerHTML = html; });
-  document.querySelectorAll(".spgo").forEach(btn => btn.onclick = () => cleanUp(btn));
+  boxes.forEach(b => { b.innerHTML = html + '<div id="cleanJob" aria-live="off"></div>'; });
+  document.querySelectorAll(".spgo").forEach(btn => btn.onclick = () => cleanUp());
   document.querySelectorAll(".spup").forEach(btn => btn.onclick = () => btn.classList.contains("spshots") ? goShotLib() : upManage());
   drawStorageCards();
+  cleanControls();
+  if (cleaning && S) { jobPaint("clean"); return; }
+  if (cleaning) jobPaint("clean");
   if (!drawSpace.busy) {
     drawSpace.busy = true;
     const version = storageVersion;
     api("/api/storage").then(x => { drawSpace.busy = false; if (version === storageVersion && x && !x.error && !same(x, spaceCache)) { spaceCache = x; drawSpace(); } }).catch(() => { drawSpace.busy = false; });
   }
 }
-async function cleanUp(btn) {
-  const msg = btn.parentElement.querySelector(".spmsg");
-  btn.disabled = true; msg.innerHTML = loading("");
+// Space cleanup is owned by the local server, not by the current Settings card.
+let cleaning = null, estimating = false;
+function cleanControls() {
+  document.querySelectorAll(".spgo").forEach(btn => {
+    btn.disabled = !!cleaning || estimating;
+    const label = cleaning ? t("spCleaning") : t("spClean");
+    if (btn.dataset.cleanLabel !== label) {
+      btn.dataset.cleanLabel = label;
+      btn.innerHTML = dmIcon("clean")+" "+esc(label);
+    }
+    const msg = btn.parentElement.querySelector(".spmsg");
+    if (msg) msg.textContent = estimating ? localPrice("Checking screenshots…","正在估算可释放空间…","正在估算可釋放空間…") : spaceNote;
+  });
+}
+function paintClean(st) {
+  const elapsed = Math.max(0, Math.floor(Date.now()/1000 - st.start));
+  const what = st.phase === "scan" ? localPrice("Scanning…","正在扫描…","正在掃描…")
+    : st.phase === "finish" ? localPrice("Updating storage…","正在统计空间…","正在統計空間…") : t("spCleaning");
+  const sub = (st.total ? st.done.toLocaleString()+" / "+st.total.toLocaleString()+" · " : "") + localPrice(elapsed+"s",elapsed+" 秒");
+  const pct = st.total ? 100*st.done/st.total : 0;
+  jobSet("clean", {view:"run", label:t("spClean"), draw:box=>{
+    progInto(box, {what, pct, exact:!!st.total, sub});
+    const bar = box.querySelector(".pgxbar");
+    bar.setAttribute("aria-label", what);
+    if (!st.total) bar.removeAttribute("aria-valuenow");
+  }});
+  cleanControls();
+}
+function cleanEnded(job, result) {
+  if (job !== cleaning) return;
+  cleaning = null;
+  clearTimeout(job.timer);
+  jobClear("clean");
+  ++storageVersion;
+  if (result?.bytes != null) spaceCache = result;
+  else spaceCache = null;
+  const note = !Number.isSafeInteger(result?.freed) ? t("tryLater")
+    : t("spDone", result.freed ? fmtBytes(result.freed) : "0 B");
+  spaceNote = note;
+  drawSpace();
+  if (!$("spaceCard")) toast(note);
+  setTimeout(() => { if (spaceNote === note) { spaceNote = ""; cleanControls(); } }, 15000);
+}
+function followClean(st, request) {
+  if (cleaning) return;
+  const job = cleaning = {start:st.start, attached:!!st.running, detached:!request, misses:0};
+  spaceNote = "";
+  paintClean(st);
+  const poll = async () => {
+    const state = await api("/api/storage/progress").catch(()=>null);
+    if (cleaning !== job) return;
+    if (state?.running) {
+      job.misses = 0;
+      job.attached = true;
+      job.start = state.start;
+      paintClean(state);
+    } else if (job.attached && state?.start === job.start && state.running === false) {
+      return cleanEnded(job,state);
+    } else if (job.detached && state?.running === false) {
+      return cleanEnded(job, state.start >= job.start - 1 ? state : null);
+    } else if (!state && job.detached && ++job.misses >= 5) {
+      return cleanEnded(job,null);
+    }
+    job.timer = setTimeout(poll, 650);
+  };
+  job.timer = setTimeout(poll, 300);
+  if (request) request.then(result=>{
+    if (job !== cleaning) return;
+    if (result?.busy_with === "clean" || !result) {
+      job.detached = true; job.misses = 0;
+      return; // The request disconnected or a different window started the cleanup.
+    }
+    cleanEnded(job,result);
+    if (result?.error === "busy") waitBox(result.busy_with);
+  });
+}
+async function resumeClean() {
+  if (cleaning) return;
+  const st = await api("/api/storage/progress").catch(()=>null);
+  if (st?.running && !cleaning) followClean(st);
+}
+async function cleanUp() {
+  if (cleaning || estimating) return;
+  estimating = true;
+  spaceNote = "";
+  cleanControls();
   const P = await api("/api/storage/plan").catch(() => null);
-  btn.disabled = false; msg.textContent = "";
-  if (!P) return;
-  const opts = P.choices.filter(c => c.shots > 0);
-  if (!opts.length) { msg.textContent = t("spNothing"); return; }
+  estimating = false;
+  cleanControls();
+  if (cleaning || !$("spaceCard") || $("modal").classList.contains("on")) return;
+  const opts = P?.choices?.filter(c => c.shots > 0);
+  if (!opts?.length) { spaceNote = t(opts ? "spNothing" : "tryLater"); cleanControls(); return; }
   const keep = await new Promise((done) => {
     $("modalBody").innerHTML = `<h1 style="font-size:19px;margin:0 0 10px">${t("spCleanT")}</h1>
       <div class="spexp"><p>${t("spWhat")}</p><p>${t("spEffect")}</p><p>${t("spAfter")}</p></div>
@@ -14466,16 +14555,8 @@ async function cleanUp(btn) {
     $("spYes").onclick = () => end(document.querySelector("input[name=spKeep]:checked").value);
     $("spYes").focus();
   });
-  if (!keep) return;
-  const before = P.bytes;
-  btn.disabled = true; msg.innerHTML = loading(t("spCleaning"));
-  const r = await api("/api/storage/clean", { keep: +keep }).catch(() => null);
-  btn.disabled = false;
-  if (!r) { msg.textContent = t("tryLater"); return; }
-  if (r.error === "busy") { msg.textContent = ""; waitBox(r.busy_with); return; }
-  spaceNote = t("spDone", fmtBytes(Math.max(0, before - r.bytes)));
-  spaceCache = r; drawSpace();
-  setTimeout(() => { spaceNote = ""; }, 15000);
+  if (!keep || cleaning) return;
+  followClean({phase:"scan",start:Date.now()/1000}, api("/api/storage/clean", {keep:+keep}).catch(()=>null));
 }
 async function showAbout() {
   const draw = (sys, log) => {

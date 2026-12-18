@@ -31,14 +31,17 @@ CHANGES: list[dict] = [
     {"version": "0.3.2", "date": "2026-12-18", "items": {
         "en": [
             "Drag Clipboard by its title bar on Windows. Its own white taskbar icon brings it back into view.",
+            "Track storage cleanup while browsing other pages. Plan changes show today’s payment and any credit left over.",
             "The startup animation now finishes before the scroll bar appears. Favorites, Gallery and Files have more room for your content.",
             "In narrow windows, search stays above your profile. Chats show elapsed time and what DeskMemory is looking up."],
         "zh-Hans": [
             "在 Windows 上，拖动标题栏即可移动剪贴板。点击任务栏里独立的白底剪贴板图标就能切回来。",
+            "释放空间时可切换页面并查看进度。变更套餐时可查看本次应付和剩余抵扣金额。",
             "启动动画结束后才显示滚动条。收藏、截图库和文件页去掉了重复标题。",
             "窗口变窄时，搜索栏始终在头像上方。聊天时可以看到已用时间和正在查找的内容类型。"],
         "zh-Hant": [
             "在 Windows 上，拖曳標題列即可移動剪貼簿。點選工作列中獨立的白底剪貼簿圖示就能切回來。",
+            "釋放空間時可切換頁面並查看進度。變更方案時可查看本次應付和剩餘折抵金額。",
             "啟動動畫結束後才顯示捲軸。收藏、截圖庫和檔案頁移除了重複標題。",
             "視窗變窄時，搜尋列始終在頭像上方。聊天時可以看到經過的時間和正在搜尋的內容類型。"]}},
     {"version": "0.3.1", "date": "2026-12-18", "items": {

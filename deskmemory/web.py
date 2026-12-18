@@ -350,6 +350,7 @@ class Api:
         self.incoming = Incoming(self)
         self._cloud: dict = {}                          # 12-09: turning on cloud backup, step by step
         self._restore: dict = {}                        # 12-09: Settings > Backup & restore, step by step
+        self._clean_status = {"running": False}
         self._chat_progress = {}
         self._progress_lock = threading.Lock()
         self._refresh_lock = threading.Lock()
@@ -2116,47 +2117,65 @@ class Api:
         return [x for x in sorted({k, 3, 1}, reverse=True) if x <= k]
 
     def storage_plan(self) -> dict:
-        """What each choice would free: keep full screenshots for N days (text always stays)."""
+        """Read candidates under the lock, then estimate sizes outside it, once per file."""
         import dataclasses
         from . import retention
         s = self._settings()
-        out = []
-        with self.store.lock:
-            for k in self._keeps():
-                plan = retention.make_plan(self.store, Path(self.data_dir), dataclasses.replace(s, keep_screenshots_days=k, keep_keyframes_days=0, keep_text_days=0))
-                est = retention.thumb_estimate(plan.width)
+        out, sizes = [], {}
+        for k in self._keeps():
+            with self.store.lock:
+                plan = retention.make_plan(self.store, Path(self.data_dir), dataclasses.replace(
+                    s, keep_screenshots_days=k, keep_keyframes_days=0, keep_text_days=0), measure=False)
+            est = retention.thumb_estimate(plan.width)
 
-                def size(rel):
+            def size(rel):
+                if rel not in sizes:
                     try:
-                        return (Path(self.data_dir) / rel).stat().st_size
+                        sizes[rel] = (Path(self.data_dir) / rel).stat().st_size
                     except OSError:
-                        return 0
-                free = sum(size(r) for _, r in plan.to_drop) + sum(max(0, size(r) - est) for _, r in plan.to_keyframe)
-                out.append({"keep": k, "shots": len(plan.to_keyframe) + len(plan.to_drop), "free": free})
+                        sizes[rel] = 0
+                return sizes[rel]
+            free = sum(size(r) for _, r in plan.to_drop) + sum(max(0, size(r) - est) for _, r in plan.to_keyframe)
+            out.append({"keep": k, "shots": len(plan.to_keyframe) + len(plan.to_drop), "free": free})
         return {"choices": out, **self.storage()}
 
+    def clean_status(self) -> dict:
+        # Snapshots are replaced as a unit, never blocked behind a database query.
+        return dict(self._clean_status)
+
     def storage_clean(self, body: dict) -> dict:
-        """Clean up once, now, with the chosen days. (Automatic clean-up is a separate switch.)"""
+        """The request worker owns the job even if the user navigates away."""
         import dataclasses
-        from . import retention
+        from . import jobs, retention
         k = int(body.get("keep", 0))
         if k not in self._keeps():
             raise ValueError("keep")
-        # 12-09: once, now: only full screenshots shrink. How long key screenshots and text are
-        # kept applies only to automatic clean-up (Settings > Storage).
         s = dataclasses.replace(self._settings(), keep_screenshots_days=k, keep_keyframes_days=0, keep_text_days=0)
-        from . import jobs
         busy = self._busy()
         if busy and busy["busy_with"] != "auto_upload":
             return busy
         try:
-            with jobs.heavy("clean", wait=False), self.store.lock:
-                r = retention.apply_plan(self.store, Path(self.data_dir), retention.make_plan(self.store, Path(self.data_dir), s))
+            with jobs.heavy("clean", wait=False):
+                start = time.time()
+                def report(done, total, phase="clean"):
+                    self._clean_status = dict(running=True, phase=phase, done=done, total=total, start=start)
+                report(0, 0, "scan")
+                try:
+                    with self.store.lock:
+                        plan = retention.make_plan(self.store, Path(self.data_dir), s, measure=False)
+                    r = retention.apply_screenshots(self.store, Path(self.data_dir), plan, report)
+                    self._invalidate_previews()
+                    report(self._clean_status["done"], self._clean_status["total"], "finish")
+                    result = {**r, **self.storage()}
+                except Exception:
+                    self._clean_status = dict(running=False, start=start, error="failed")
+                    self._invalidate_previews()
+                    raise
+                freed = max(0, r["bytes_before"] - r["bytes_after"])
+                self._clean_status = dict(running=False, start=start, freed=freed)
+                return {**result, "freed": freed}
         except jobs.Busy as e:
             return {"error": "busy", "busy_with": e.what}
-        self._invalidate_previews()
-        print(f"[clean] kept {k} days: {r['keyframes']} key screenshots made, {r['dropped']} removed")
-        return {**r, **self.storage()}
 
     KEEP_SHOTS, KEEP_KEYS, KEEP_TEXT = (3, 7, 14, 30), (365, 1095, 1825), (365, 1825, 0)
 
@@ -4258,6 +4277,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.pin_who())
                 if url.path == "/api/storage":
                     return self._json(api.storage())
+                if url.path == "/api/storage/progress":
+                    return self._json(api.clean_status())
                 if url.path == "/api/storage/plan":
                     return self._json(api.storage_plan())
                 if url.path == "/api/search":
