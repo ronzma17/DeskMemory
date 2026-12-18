@@ -136,6 +136,36 @@ html[lang="en"] .hero h1 { font-size:clamp(45px,5.05vw,68px); line-height:1.1; }
 #flip { display:block; margin:12px 0 0 43px; font-size:13px; font-weight:600; color:var(--rose); padding:5px 11px; background:white; border:1.5px solid #e7bccb; border-radius:99px; text-align:left; cursor:pointer; }
 #flip:hover { background:var(--blush); border-color:var(--rose); }
 #demoNote { margin:21px auto 0; text-align:center; font-size:13px; color:var(--muted); line-height:1.5; }
+/* A static example of finding a remembered phrase in an email. */
+.recall { display:grid; grid-template-columns: 40% 1fr; gap:6%; align-items:center; padding-block:64px;
+  position:relative; }
+.recall::before { content:""; position:absolute; inset:0 24px auto; border-top:2px dashed #d8cedf; }
+.recall h2 { font:800 clamp(28px,3.4vw,42px)/1.22 var(--ff); letter-spacing:-.04em; margin:0 0 16px; text-wrap:balance; }
+.recall p { color:var(--soft); font-size:clamp(17px,1.6vw,19px); line-height:1.75; margin:0; text-wrap:pretty; }
+.recall p span { display:block; }
+.recall-art { display:grid; place-items:center; padding:36px 20px; position:relative; isolation:isolate; }
+.recall-art::before { content:""; position:absolute; inset:0; z-index:-2;
+  background:radial-gradient(#b79bdf 1.3px, transparent 1.5px) center/11px 11px;
+  mask-image:radial-gradient(ellipse,#000 45%,transparent 73%); }
+.recall-mail { position:relative; width:min(100%,316px); background:white; border:2px solid; border-radius:14px;
+  box-shadow:4px 4px var(--ink); }
+.recall-mail::before { content:""; position:absolute; inset:-4px 6px -5px -6px; z-index:-1; background:#cbb8ff;
+  border:2px solid; border-radius:14px; transform:rotate(-7deg); }
+.recall-mail img { position:absolute; width:62px; top:-34px; right:12px; transform:rotate(9deg); }
+.recall-query, .recall-hit { display:flex; align-items:center; gap:12px; font-size:16px; }
+.recall-query { background:#daf8ed; border-radius:12px 12px 0 0; padding:12px 18px; border-bottom:2px solid; font-weight:600; }
+.recall-query svg { width:20px; }
+.recall-hit { padding:18px; line-height:1.5; }
+.recall-hit svg { width:32px; flex:none; }
+.recall-hit span { display:block; margin-top:4px; font-size:14px; }
+.recall-hit mark { background:#ffe38a; color:inherit; padding:1px 4px; border-radius:3px; }
+@media (max-width:800px) {
+  .recall { grid-template-columns:1fr; gap:16px; padding-block:44px 32px; }
+  .recall > div { width:min(100%,590px); margin:auto; }
+  .recall-art { order:1; padding-inline:12px; }
+  .recall-hit { padding:14px; font-size:15px; }
+}
+
 .home .sec { padding-block:72px; }
 .home .sec h2 { font-family:var(--ff); letter-spacing:-.035em; margin-bottom:38px; }
 .home .privp { margin-top:-20px; }

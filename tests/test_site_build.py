@@ -25,7 +25,8 @@ def test_every_language_has_its_own_page_with_the_words_in_it(tmp_path):
     assert not re.search(r'data-t="\w+"[^>]*>\s*</', body(en)), "an empty tag was left"
     for page, t, code in ((en, T["en"], "en"), (zh, T["zhs"], "zh-Hans")):
         assert f'<html lang="{code}"' in page
-        for k in ("h1", "lead", "faq1q", "faq9a", "p3"):
+        assert page.index('id="demo"') < page.index('id="recallTitle"') < page.index('id="download"') < page.index('id="privacy"')
+        for k in ("h1", "lead", "recallTitle", "recallBody", "recallExample", "room", "classMail", "faq1q", "faq9a", "p3"):
             assert build_site.esc(t[k]) in body(page), k
         assert 'hreflang="zh-Hans" href="https://mydeskmemory.com/zh/"' in page and 'hreflang="x-default"' in page
     assert '<link rel="canonical" href="https://mydeskmemory.com/zh/">' in zh
@@ -44,7 +45,15 @@ def test_structured_data_matches_the_page(tmp_path):
     assert app["offers"]["price"] == "0" and "Windows" in app["operatingSystem"]
     assert app["image"] == "https://mydeskmemory.com/img/og-zh.png"
     assert (ROOT / "site" / "img" / "og-zh.png").is_file() and (ROOT / "site" / "img" / "og-en.png").is_file()
-    assert [q["name"] for q in faq["mainEntity"]] == [T["zhs"][f"faq{i}q"] for i in range(1, 10)]
+    # Use the visible questions as the source of truth, so adding one cannot
+    # leave either the rendered answers or search metadata out of sync.
+    faq_ids = re.findall(r'<summary data-t="faq(\d+)q">', page)
+    assert len(faq_ids) >= 12 and len(faq_ids) == len(set(faq_ids))
+    expected = [(T["zhs"][f"faq{i}q"], T["zhs"][f"faq{i}a"]) for i in faq_ids]
+    assert [(q["name"], q["acceptedAnswer"]["text"]) for q in faq["mainEntity"]] == expected
+    for i, (question, answer) in zip(faq_ids, expected):
+        assert f'<summary data-t="faq{i}q">{build_site.esc(question)}</summary>' in page
+        assert f'<p data-t="faq{i}a">{build_site.esc(answer)}</p>' in page
     sitemap = (site / "sitemap.xml").read_text(encoding="utf-8")
     assert "<loc>https://mydeskmemory.com/zh/</loc>" in sitemap and "privacy.html" in sitemap
     assert "Sitemap: https://mydeskmemory.com/sitemap.xml" in (ROOT / "site" / "robots.txt").read_text()

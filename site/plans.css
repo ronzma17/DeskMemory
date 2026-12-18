@@ -30,6 +30,14 @@
 .dmPlans .dp-mascot i+i { font-size:15px; left:-3px; top:6px; color:#9b5cf0; }
 .dmPlans .pprice { display:flex; align-items:baseline; gap:7px; margin:16px 0 0; font-weight:bold; flex-wrap:wrap; }
 .dmPlans .pprice strong { font:800 40px/1.2 Arial,sans-serif; letter-spacing:-1.6px; }
+.dmPlans .dp-was { position:relative; padding:0 2px; color:#776b84; font:800 28px/1.2 Arial,sans-serif;
+  letter-spacing:-1px; text-decoration:none; white-space:nowrap; }
+.dmPlans .dp-was::after { content:""; position:absolute; left:-2px; right:-2px; top:52%; height:3px;
+  border-radius:2px; background:#d92d47; transform:rotate(-12deg); }
+@container plan-area (max-width:340px) or (660px <= width <= 1100px) {
+  .dmPlans .pprice:has(.dp-was) { gap:4px; font-size:13px; }
+  .dmPlans .dp-was { font-size:20px; }
+}
 .dmPlans .dp-note { font-size:13px; min-height:23px; margin:3px 0 16px; color:var(--muted); }
 /* 12-13 app: the billing line sits under the button; the price gets the space instead */
 .dmPlans .dp-monthly { color:var(--muted); font:600 16px/1.2 Arial,sans-serif; white-space:nowrap;
