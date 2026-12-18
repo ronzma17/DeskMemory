@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import os
 import re
 import sys
 from datetime import date
@@ -249,5 +250,22 @@ def build(site: Path) -> None:
     print(f"site: {', '.join(p for p, *_ in PAGES.values())} + sitemap.xml")
 
 
+def verify_public_download(site: Path):
+    config = (site / "config.js").read_text(encoding="utf-8")
+    if not re.search(r"^  beta: false,", config, re.M):
+        return
+    if __package__:
+        from .verify_download import verify
+    else:
+        from verify_download import verify
+    url = verify("windows", version_of(site))
+    if f'  download: "{url}",' not in config.splitlines():
+        raise ValueError("Windows button does not match the verified release")
+
+
 if __name__ == "__main__":
-    build(Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / "site")
+    site = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / "site"
+    # Keep offline previews local. Verify public files before Pages replaces the live site.
+    if os.environ.get("GITHUB_WORKFLOW") == "website":
+        verify_public_download(site)
+    build(site)
