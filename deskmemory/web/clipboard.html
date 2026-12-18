@@ -2,7 +2,7 @@
 <title>DeskMemory</title>
 <style>
 *{box-sizing:border-box}body{margin:0;font:14px "Segoe UI","Microsoft YaHei",sans-serif;color:#251b35;background-color:#f2eee7;background-image:radial-gradient(#dcd6ce 1px,transparent 1px);background-size:18px 18px;display:grid;place-items:center;min-height:100vh;padding:22px 8px}main{width:min(364px,96vw)}article{border:2px solid;border-radius:16px;box-shadow:4px 5px #251b35;background:#fffdf8;overflow:hidden;position:relative}header,footer,.row,.meta,nav,.line,.center{display:flex;align-items:center}header{padding:11px 12px 9px;gap:5px}header .clipMark{flex:none;width:28px;height:28px;margin-right:3px}strong{font-size:16px}button,input,textarea{color:inherit;font:inherit}button{border:0;background:none;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border-radius:7px;padding:6px;gap:5px}button:hover{background:#eeeaf6}button:focus-visible{outline:2px solid #7960da}svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.85;fill:none;stroke-linecap:round;stroke-linejoin:round;flex:none}i{flex:1}header button{width:30px;height:30px}button.on{background:#e3daff;color:#382568;box-shadow:inset 0 0 0 1.5px #382568}nav{margin:0 13px 12px;border:1.6px solid #251b35;border-radius:9px;box-shadow:2px 2px #251b35;height:39px;background:white;padding:0 4px 0 10px;gap:7px}input{border:0;outline:none;min-width:0;width:100%;font-size:13px}nav button{font-size:12px;background:#f2eef9;white-space:nowrap}nav button svg{width:14px}
-.row{min-height:65px;gap:10px;padding:8px 12px 8px 14px;border-top:1px solid #e6e0d8;position:relative;cursor:pointer}.row.pinned{background:#fffae8}.row:hover,.row:focus-within{background:#f0edf9}.row:hover .more,.row:focus-within .more{visibility:visible}.row.pinned:before{position:absolute;content:'';left:0;top:10px;bottom:10px;background:#eab342;width:3px}.key,kbd{font:600 13px Consolas,monospace;background:white;box-shadow:0 2px #251b35;border:1.5px solid #251b35;border-radius:5px;display:inline-grid;place-items:center;min-width:25px;height:25px}.pinned .key{background:#ffe498}.content{min-width:0;flex:1}.summary{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:21px}.meta{font-size:11.5px;color:#71677d;gap:5px;margin-bottom:3px}.meta svg{width:14px;height:14px}.meta .badge{flex:none;white-space:nowrap;font-weight:600;display:flex;align-items:center;gap:4px}.meta time{min-width:0;flex:1}.more{visibility:hidden;display:flex;margin-right:-8px}.row button,.row .mini,.row .key{flex:none}.row button{padding:5px;color:#8d8397}.row button svg{width:16px;height:16px}.pinned .pin{color:#75520e}.pinned .pin svg{fill:#ffce5e}.pin svg{transform:rotate(31deg)}.mini{width:49px;height:37px;object-fit:cover;border-radius:5px;border:1px solid #594a70}footer{border-top:1.5px solid #251b35;padding:9px 13px;gap:5px;font-size:12px;background:#f6f3ee}kbd{font-size:11px;min-width:20px;padding:0 4px;height:19px;box-shadow:0 1px}footer button{color:#594f6a;font-size:12px}footer svg{width:14px}#pop{position:absolute;right:10px;top:50px;background:#fffdf8;border:1.6px solid;border-radius:10px;box-shadow:3px 3px;padding:6px;z-index:3;min-width:145px}#pop button{width:100%;justify-content:flex-start;display:flex;font-size:13px;padding:9px;gap:10px}#pop .sel{background:#ebe5ff}#pop small{padding:7px;display:block;color:#706481}#pop[hidden],article[hidden],button[hidden]{display:none}.empty{text-align:center;color:#746d82;padding:45px 0}#msg{color:#4f3a8b;font-weight:600}aside{margin:23px 0 0;padding:0 3px;font-size:12px;color:#6a6171;line-height:1.7}textarea{background:#fffdf8;border:1px dashed #978f9d;border-radius:8px;display:block;resize:vertical;width:100%;height:64px;padding:10px;margin-top:7px;font-size:14px}#open{border:2px solid;background:#fffdf8;box-shadow:2px 2px;padding:8px 14px}.center{gap:6px}body.fixed article{position:sticky;top:10px}.row.chosen{background:#dff6ec}.row.chosen .key{background:#8ce2bf}
+.row{min-height:65px;gap:10px;padding:8px 12px 8px 14px;border-top:1px solid #e6e0d8;position:relative;cursor:pointer}.row.pinned{background:#fffae8}.row:hover,.row:focus-within{background:#f0edf9}.row:hover .more,.row:focus-within .more{visibility:visible}.row.pinned:before{position:absolute;content:'';left:0;top:10px;bottom:10px;background:#eab342;width:3px}.key,kbd{font:600 13px Consolas,monospace;background:white;box-shadow:0 2px #251b35;border:1.5px solid #251b35;border-radius:5px;display:inline-grid;place-items:center;min-width:25px;height:25px}.pinned .key{background:#ffe498}.content{min-width:0;flex:1}.summary{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:21px}.meta{font-size:11.5px;color:#71677d;gap:5px;margin-bottom:3px}.meta svg{width:14px;height:14px}.meta .badge{flex:none;white-space:nowrap;font-weight:600;display:flex;align-items:center;gap:4px}.meta time{min-width:0;flex:1}.more{visibility:hidden;display:flex;margin-right:-8px}.row button,.row .mini,.row .key{flex:none}.row button{padding:5px;color:#8d8397}.row button svg{width:16px;height:16px}.pinned .pin{color:#75520e}.pinned .pin svg{fill:#ffce5e}.pin svg{transform:rotate(31deg)}.mini{width:49px;height:37px;object-fit:cover;border-radius:5px;border:1px solid #594a70}footer{border-top:1.5px solid #251b35;padding:9px 13px;gap:5px;font-size:12px;background:#f6f3ee}kbd{font-size:11px;min-width:20px;padding:0 4px;height:19px;box-shadow:0 1px}footer button{color:#594f6a;font-size:12px}footer svg{width:14px}#pop{position:absolute;right:10px;top:50px;background:#fffdf8;border:1.6px solid;border-radius:10px;box-shadow:3px 3px;padding:6px;z-index:3;min-width:145px}#pop button{width:100%;justify-content:flex-start;display:flex;font-size:13px;padding:9px;gap:10px}#pop .sel{background:#ebe5ff}#pop small{padding:7px;display:block;color:#706481}#pop[hidden],article[hidden],button[hidden]{display:none}.empty{text-align:center;color:#746d82;padding:45px 0}#msg{color:#4f3a8b;font-weight:600}aside{margin:23px 0 0;padding:0 3px;font-size:12px;color:#6a6171;line-height:1.7}textarea{background:#fffdf8;border:1px dashed #978f9d;border-radius:8px;display:block;resize:vertical;width:100%;height:64px;padding:10px;margin-top:7px;font-size:14px}#open{border:2px solid;background:#fffdf8;box-shadow:2px 2px;padding:8px 14px}.center{gap:6px}body.fixed article{position:sticky;top:10px}.row.chosen{background:#dff6ec}.row.chosen .key{background:#8ce2bf}
 #hint[hidden]{display:none}
 body,main,article{width:100%;height:100vh;padding:0;display:block}
 article{display:flex;flex-direction:column;border-radius:9px;box-shadow:none}
@@ -123,13 +123,16 @@ function flash(msg){
 }
 async function call(action,body={}){
  const r=await fetch('/api/clipboard',{signal:AbortSignal.timeout(8000),method:'POST',headers:{'Content-Type':'application/json','X-Token':token,'X-Unlock':unlock},body:JSON.stringify({action,...body})});
- if(r.status===423){list.replaceChildren();window.pywebview?.api.close();return {}}
+ if(r.status===423){window.clipVisibility(epoch,false);window.pywebview?.api.close();throw Error('locked')}
  if(!r.ok)throw Error();
  return r.json();
 }
+let pendingTransfer=false;
 async function change(action,body={}){
  const request=epoch;
- if(!visible)return;
+ const transfer=action==='paste'||action==='copy';
+ if(!visible||(transfer&&pendingTransfer))return;
+ if(transfer)pendingTransfer=true;
  try{
  if(action==='paste'&&window.pywebview?.api?.allow_paste){
    // A blocked foreground handoff may only fall back to copy, never a late paste.
@@ -143,7 +146,10 @@ async function change(action,body={}){
  if(action==='paste'){if(isMac && result.ok && result.access===false)flash(tr("Copied · Allow Accessibility for direct paste","已复制 · 开启辅助功能权限即可直接粘贴","已複製 · 開啟輔助使用權限即可直接貼上"));else if(isMac && result.ok && !result.pasted)flash(tr("Copied · press ⌘V to paste","已复制 · 按 ⌘V 粘贴","已複製 · 按 ⌘V 貼上"));else if(!result.pasted)flash(l[result.ok?15:16]);}
  else if(action==='copy')flash(l[result.ok?15:16]);
  else await refresh();
- }catch{if(request===epoch&&visible)flash(l[16])}
+ }catch(e){
+   if(request===epoch&&visible)flash(e.name==='TimeoutError'?
+     tr('Timed out. Check before retrying.','操作超时，请先检查结果再重试。','操作逾時，請先檢查結果再重試。'):l[16]);
+ }finally{if(transfer&&request===epoch)pendingTransfer=false}
 }
 // A normal window starts unpinned. Only post real changes to WinForms.
 let pinned=false, pinPending=false;
@@ -175,6 +181,8 @@ async function refresh(){
  try{
  const r=await call('list',{version});
  if(request!==epoch||!visible)return;
+ if(!r || (r.rows===undefined ? !version || r.version!==version : !Array.isArray(r.rows) || !r.prefs || !Array.isArray(r.failed)))throw Error('list');
+ if(misses){clearTimeout(timer);$('#msg').textContent='';hint.style.display=''}
  misses=0;
  if(!r.rows){pinWindow();reveal();return}
  if(!version)input.value=r.query||'';
@@ -185,8 +193,9 @@ async function refresh(){
  pinWindow();draw();drawn=true;reveal();
  }catch{
    if(request!==epoch||!visible)return;
-   flash(l[16]);drawn=true;reveal();
-   if(++misses>=4){list.replaceChildren();window.pywebview?.api.close()}
+   if(!misses)flash(tr('Reconnecting to clipboard…','正在重新连接剪贴板…','正在重新連線剪貼簿…'));
+   drawn=true;reveal();
+   if(++misses===4){version=0;rows=[];sourceIcons={};list.replaceChildren();window.pywebview?.api.close()}
  }finally{if(request===epoch)fetching=false}
 }
 const isMac=/Mac/.test(navigator.platform);
@@ -239,6 +248,15 @@ function showFilters(){
  });
 }
 // Old entries may only have a process name. Use local marks, never a network lookup.
+const appLabels=new Map(Object.entries({
+ chrome:'Chrome','google chrome':'Chrome',excel:'Excel','microsoft excel':'Excel',
+ winword:'Word',powerpnt:'PowerPoint',msedge:'Edge',outlook:'Outlook',firefox:'Firefox',
+ notepad:'Notepad',code:'VS Code',explorer:'File Explorer',safari:'Safari',finder:'Finder'
+}));
+function sourceName(app){
+ const name=String(app||'').trim().split(/[\\/]/).pop().replace(/\.(exe|app)$/i,'');
+ return appLabels.get(name.toLowerCase())||name||tr('Unknown app','未知应用','未知應用');
+}
 function showSourceIcon(node,app){
  const name=String(app||'').trim().toLowerCase().replace(/\.(exe|app)$/,'');
  node.title=app||'';
@@ -301,7 +319,7 @@ function draw(){
  }
  for(const r of rows){
  if(filter==='pin'?!r.pin:filter!=='all'&&filter!==r.kind)continue;
- if(!(r.value+' '+r.app).toLowerCase().includes(input.value.trim().toLowerCase()))continue;
+ if(!(r.value+' '+r.app+' '+sourceName(r.app)).toLowerCase().includes(input.value.trim().toLowerCase()))continue;
  const n=types.indexOf(r.kind), row=document.createElement('div');
  row.className='row'+(r.pin?' pinned':'');row.tabIndex=0;
  row.innerHTML='<span class="key">'+(r.slot<=9?r.slot:'·')+'</span>'+(n===4?'<img class="mini" alt="">':'')+
@@ -309,7 +327,7 @@ function draw(){
  showSourceIcon(row.querySelector('.appIcon'),r.app);
  row.querySelector('.badge').title=l[2+n];
  const stamp=new Date(r.ts*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
- row.querySelector('.appName').textContent=r.app;
+ row.querySelector('.appName').textContent=sourceName(r.app);
  row.querySelector('.copyTime').textContent='· '+stamp;
  row.querySelector('time').title=r.app+' · '+stamp;
  row.querySelector('.summary').textContent=r.value;
@@ -365,7 +383,7 @@ if(!isMac)for(const edge of ['l','r','t','b','tl','tr','bl','br']){
 // ignore late responses and render a fresh list before showing the next time.
 window.clipVisibility=(generation,on)=>{
  if(generation<epoch)return;
- epoch=generation;visible=!!on;fetching=drawn=shown=false;
+ epoch=generation;pendingTransfer=false;visible=!!on;fetching=drawn=shown=false;
  clearInterval(interval);clearTimeout(timer);version=0;misses=0;
  for(const d of document.querySelectorAll('dialog')){d.close();d.remove()}
  scroller.scrollTop=0;rows=[];sourceIcons={};filter='all';input.value='';pop.hidden=true;pop.replaceChildren();

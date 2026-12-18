@@ -3705,6 +3705,7 @@ async function api(path, body, signal) {
     if (path === "/api/welcome" || path === "/api/welcome/claim") return null;
     return new Promise(() => {});
   }
+  if (!r.ok && path === "/api/ask") throw new Error("HTTP " + r.status);
   if (!r.ok) throw new Error(await r.text());
   return r.json();
 }
@@ -3739,6 +3740,28 @@ function report(where, e) {
   if (where === "script" && !errSkip(message)) api("/api/diagnostics/script", {}).catch(() => {});
   api("/api/problem", { where, message }).catch(() => {});
   if (me && me.admin) { const b = bridge(); if (b) b.show_problems().catch(() => {}); else window.open("/?t=" + encodeURIComponent(TOKEN) + "&view=problems", "dmproblems"); }
+}
+// Rendering or exporting an old turn must never change connectivity or trigger a request.
+function askFailure(reason) {
+  const msg = String(reason || "");
+  if (msg === "offline") return [37, netMsg("offline")];
+  if (msg === "signin") return [29, t("askSignBody")];
+  if (/^(Relay|HTTP) 401\b/i.test(msg)) return [29, t("signExpired")];
+  if (msg === "ai_disabled") return [29, t("aiOff")];
+  if (/^(Relay|HTTP) 413\b|question too large/i.test(msg)) return [29, localPrice(
+    "Shorten your question or use a smaller attachment.", "请缩短问题或换用较小的附件。", "請縮短問題或換用較小的附件。")];
+  if (/timeout|timed out|didn't answer within|\b(408|504)\b/i.test(msg)) return [30, localPrice(
+    "The reply timed out. Check this chat before sending again.",
+    "等待回复超时。请先查看对话，避免重复发送。", "等待回覆逾時。請先查看對話，避免重複傳送。")];
+  if (/\b(429|503)\b|overloaded|server busy/i.test(msg)) return [31, localPrice(
+    "AI is busy. Wait a moment before trying again.", "AI 服务繁忙，请稍后再试。", "AI 服務忙碌，請稍後再試。")];
+  if (/failed to fetch|load failed|networkerror|couldn't reach|can't reach|connection refused|getaddrinfo|\b(500|502)\b/i.test(msg))
+    return [38, netMsg("server")];
+  return [29, !msg || TECHNICAL.test(msg) || /^(Relay|Gemini|Claude) \d+\b/i.test(msg) ? t("tryLater") : msg];
+}
+function summaryFailure(reason, fallback) {
+  const [scene, message] = askFailure(reason);
+  return [30, 31, 38].includes(scene) ? message : sceneText(fallback);
 }
 function friendly(msg, where) {
   msg = String(msg || "");
@@ -4821,7 +4844,7 @@ function turnHtml(x, k) {
       : localPrice("Not enough Credits. Your question is saved.", "点数不足，问题已保留。", "點數不足，問題已保留。");
     return mine + `<div class="bot"><div class="answer">${statusLine(32, message)}</div></div>`;
   }
-  if (x.error) return mine + `<div class="bot"><div class="answer">${statusLine(failureScene(x.error,29),friendly(x.error, "ask"))}</div></div>`;
+  if (x.error) return mine + `<div class="bot"><div class="answer">${statusLine(...askFailure(x.error))}</div></div>`;
   const srcs = (x.sources || []).map(s => `<div class="src" data-id="${s.id}">
       ${picOr(s, 240, "thumb", false, 6) || `<div class="noimg">${t("textOnly")}</div>`}
       <div style="margin-top:6px">#${s.id} · ${fmt(s.ts)}</div><div class="ellip">${app(s.app)} — ${esc(s.title)}</div></div>`).join("");
@@ -5006,7 +5029,15 @@ async function ask(q, fromQuick = false) {
       return;
     }
     turn = { q, att: att && att.name, ...r };
-  } catch (e) { turn = { q, error: e.message }; }
+    if (!r.error && (typeof r.answer !== "string" || !r.answer.trim())) turn.error = "Invalid response error";
+  } catch (e) { turn = { q, error: e.message || "Request error" }; }
+  if (turn.error && owner === me?.user && preview === me?.preview && !turn.quota) {
+    const kind = netKind(turn.error);
+    const scene = askFailure(turn.error)[0];
+    if (kind === "offline" && [30, 37, 38].includes(scene)) turn.error = "offline";
+    if (scene === 38 || turn.error === "offline") setNet(kind || "server");
+    if (/^Relay 401\b/i.test(turn.error)) loadMe(true).catch(() => {});
+  }
   const i = mine.indexOf(wait); if (i >= 0) mine[i] = turn; else mine.push(turn);
   if (chatId === cid && thread !== mine) {                  // you reopened it meanwhile: same answer there
     const j = thread.findIndex(x => x.pending && x.q === q); if (j >= 0) thread[j] = turn;
@@ -5145,7 +5176,7 @@ async function showToday(d, again = false) {
       renderToday(r, false);
       const k = failedDay[f.day];
       if (typeof k === "string") toast(netWait(k), 33);   // the summary's own picture, the reason in words
-      else if (k) toast(sceneText(33), 33);
+      else if (k) toast(summaryFailure(w.error, 33), 33);
       return;
     }
     showToday(f.day);
@@ -7854,7 +7885,7 @@ async function showWeek(d, rewrite = false) {
       renderWeek(w, false);
       const k = failedWeek[w.monday];
       if (typeof k === "string") toast(netWait(k), 34);   // the report's own picture
-      else if (k) toast(sceneText(34), 34);
+      else if (k) toast(summaryFailure(r.error, 34), 34);
       return;
     }
     showWeek(w.monday);
@@ -13252,7 +13283,7 @@ async function chatText(id) {
   const c = id === chatId ? { title: (chatList.find(x => x.id === id) || {}).title, turns: thread } : await api(`/api/chat?id=${encodeURIComponent(id)}`);
   const title = c.title || (chatList.find(x => x.id === id) || {}).title || "DeskMemory";
   return { title, text: `# ${title}\n\n` + (c.turns || []).filter(x => !x.pending).map(x =>
-    `**${t("chYou")}:** ${x.q}\n\n**DeskMemory:** ${clean(x.answer || friendly(x.error || "", "ask"))}`).join("\n\n---\n\n") + "\n" };
+    `**${t("chYou")}:** ${x.q}\n\n**DeskMemory:** ${clean(x.answer || askFailure(x.error)[1])}`).join("\n\n---\n\n") + "\n" };
 }
 function chatMenu(btn) {
   closeChatMenu();
