@@ -100,8 +100,10 @@ html[lang="en"] .hero h1 { font-size:clamp(45px,5.05vw,68px); line-height:1.1; }
 #examples button.tick::after { content:""; position:absolute; left:0; bottom:0; height:2px; width:100%; background:#be5274;
   transform-origin:left; animation:tick var(--rot,7s) linear forwards; }
 @keyframes tick { from { transform:scaleX(0); } to { transform:scaleX(1); } }
-#result { border-top:1px solid var(--line); padding-top:15px; min-height:149px; }
-/* 12-11: the saved screen itself, above what was found in it */
+#result { position:relative; border-top:1px solid var(--line); padding-top:15px; min-height:149px; }
+#result .demo-probe { position:absolute; inset:0 0 auto; visibility:hidden; pointer-events:none;
+  padding-top:inherit; border-top:inherit; }
+#result .demo-probe .msg { animation:none; }
 /* 12-11: the result is a short chat: your words on the right, the reply (with the screen) on the left */
 #result .msg { display:flex; gap:9px; align-items:flex-end; animation:msgIn .3s ease both; }
 #result .msg + .msg { margin-top:12px; }

@@ -1,4 +1,5 @@
 """12-15: the website as search engines read it (tools/build_site.py)."""
+import hashlib
 import json
 import re
 import shutil
@@ -31,7 +32,10 @@ def test_every_language_has_its_own_page_with_the_words_in_it(tmp_path):
         assert 'hreflang="zh-Hans" href="https://mydeskmemory.com/zh/"' in page and 'hreflang="x-default"' in page
     assert '<link rel="canonical" href="https://mydeskmemory.com/zh/">' in zh
     # one folder down: its own files are reached with ../ ; in-page and full links are left alone
-    assert 'href="../style.css"' in zh and 'src="../img/brain.png"' in zh and 'href="../changelog.html"' in zh
+    for asset in ("style.css", "plans.css", "plans.js", "lang.js", "config.js"):
+        digest = hashlib.sha256((site / asset).read_bytes()).hexdigest()[:12]
+        assert f'"{asset}?v={digest}"' in en and f'"../{asset}?v={digest}"' in zh
+    assert 'src="../img/brain.png"' in zh and 'href="../changelog.html"' in zh
     assert 'href="#faq"' in zh and 'href="https://fonts.googleapis.com' in zh
     assert not re.search(r'(?:src|href)="(?:img|style|plans|lang|config)\b', zh)
 
