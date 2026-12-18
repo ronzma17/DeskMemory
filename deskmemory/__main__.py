@@ -117,7 +117,9 @@ def main(argv: list[str] | None = None) -> int:
     p_ui.add_argument("--no-browser", action="store_true", help="just print the link")
 
     p_tray = sub.add_parser("tray", help="run in the background with a tray icon (pause, safe mode, quit)")
-    p_tray.add_argument("--login", action="store_true", help="started by Windows at login: quiet, no window")
+    tray_mode = p_tray.add_mutually_exclusive_group()
+    tray_mode.add_argument("--beta", action="store_true", help="source checkout only: isolated native tray using Stripe test mode")
+    tray_mode.add_argument("--login", action="store_true", help="started by Windows at login: quiet, no window")
     sub.add_parser("app", help="open the DeskMemory window (without the tray)")
     sub.add_parser("shortcut", help="put the DeskMemory icon (the brain) on the Desktop again")
     sub.add_parser("window", help="(used by the tray) the window for a running page server")
@@ -134,6 +136,13 @@ def main(argv: list[str] | None = None) -> int:
                         help="off = back to your real account")
 
     args = parser.parse_args(argv)
+    # Enter the sandbox before migration, pending restores or any normal profile access.
+    if args.cmd == "tray" and args.beta:
+        if getattr(sys, "frozen", False):
+            parser.error("--beta requires the source checkout")
+        from importlib import import_module
+        return import_module("tools.beta_desktop").run_beta_tray()
+
     # Window helpers must never sweep a backup or apply a pending restore.
     if args.cmd == "window":
         from .appwindow import URL_ENV, run_window

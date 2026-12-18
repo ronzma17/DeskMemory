@@ -1,4 +1,4 @@
-"""Disposable browser UI for testing accounts and subscriptions against DeskMemory Beta only."""
+"""Native tray and disposable browser UI for testing accounts and subscriptions against DeskMemory Beta only."""
 from contextlib import contextmanager, ExitStack
 import json
 import os
@@ -48,17 +48,19 @@ def check_beta():
     return info.get("full_checkout_ready") is True
 
 
-def marked_page(body):
+def marked_page(body, *, native=False):
     label = (b'<div style="position:fixed;bottom:3px;right:6px;z-index:2147483647;'
              b'pointer-events:none;background:#4b247e;color:white;border-radius:5px;'
              b'padding:4px 10px;font:600 12px system-ui">DeskMemory BETA / TEST ONLY</div>')
     page = body.replace(b"<title>DeskMemory</title>", b"<title>[BETA] DeskMemory</title>", 1)
-    page = page.replace(b"<html ", b"<html data-beta-window ", 1)
+    # Only the disposable browser has no recorder or native permission flow.
+    attr = b"data-beta-tray" if native else b"data-beta-window"
+    page = page.replace(b"<html ", b"<html " + attr + b" ", 1)
     return page.replace(b"</body>", label + b"</body>", 1)
 
 
 @contextmanager
-def isolated_ui(folder):
+def _beta_config(folder, *, persistent=False):
     from deskmemory import config, diagnostics, tray, web, __main__ as cli
     from deskmemory.privacy import Settings, load_settings, save_settings
 
@@ -72,27 +74,111 @@ def isolated_ui(folder):
         return login(cfg, BETA, drive=False, progress=progress)
 
     def no_startup_change(*args):
-        raise ValueError("Autostart unavailable in the Beta browser test")
+        raise ValueError("System integration unavailable in Beta")
 
     with ExitStack() as stack:
         stack.enter_context(patch.object(config, "DEFAULT_RELAY", BETA))
         stack.enter_context(patch.object(diagnostics, "DEFAULT_RELAY", BETA))
         stack.enter_context(patch.object(tray, "autostart_enabled", lambda: None))
         stack.enter_context(patch.object(tray, "set_autostart", no_startup_change))
+        stack.enter_context(patch.object(tray, "autostart_by_default", lambda *_: False))
+        stack.enter_context(patch.object(tray, "open_terminal", no_startup_change))
         stack.enter_context(patch.object(cli, "google_login", test_login))
-        stack.enter_context(patch.object(web, "page_html", lambda path: marked_page(render(path))))
-        if config.default_data_dir() != folder or any(folder.iterdir()):
+        stack.enter_context(patch.object(web, "page_html", lambda path: marked_page(render(path), native=persistent)))
+        if config.default_data_dir() != folder or (not persistent and any(folder.iterdir())):
             raise RuntimeError("Expected an empty, isolated Beta profile.")
-        save_settings(folder, Settings(ai_provider="relay", ai_relay_url=BETA))
-        diagnostics.configure(folder, False)
-        if load_settings(folder).ai_relay_url != BETA or diagnostics.choice(folder) is not False:
+        if persistent:
+            for method in ("update_start", "update_install", "restore_apply"):
+                stack.enter_context(patch.object(web.Api, method, lambda *_a, **_k: {"error": "beta_disabled"}))
+            stack.enter_context(patch.object(web.Api, "update_on_exit", lambda *_: None))
+        if not (folder / "settings.json").exists():
+            save_settings(folder, Settings(ai_provider="relay", ai_relay_url=BETA))
+        if diagnostics.choice(folder) is None:
+            diagnostics.configure(folder, False)
+        settings = load_settings(folder)
+        if settings.ai_provider != "relay" or settings.ai_relay_url != BETA or (
+                not persistent and diagnostics.choice(folder) is not False):
             raise RuntimeError("Unable to isolate Beta settings.")
-        cfg = config.Config(data_dir=folder, watch_files=False, browser_history=False)
+        yield config.Config(data_dir=folder, watch_files=False, browser_history=False)
+
+
+@contextmanager
+def isolated_ui(folder):
+    from deskmemory import web
+    with _beta_config(folder) as cfg:
         ui = web.WebUI(cfg).start()  # no desktop recorder, global shortcuts or clipboard
         try:
             yield ui
         finally:
             ui.stop()
+
+
+def _tray_folder():
+    if sys.platform == "win32":
+        root = Path(os.environ["LOCALAPPDATA"])
+    elif sys.platform == "darwin":
+        root = Path.home() / "Library" / "Application Support"
+    else:
+        raise RuntimeError("Beta tray requires Windows or macOS.")
+    if not root.is_absolute():
+        raise RuntimeError("Missing local application directory.")
+    return root / "DeskMemory-Beta"
+
+
+def _prepare_folder(folder):
+    # Do not adopt a random folder or follow a junction into the regular profile.
+    if folder.resolve() != folder.parent.resolve() / folder.name:
+        raise RuntimeError("Unexpected Beta profile location.")
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    marker = folder / ".beta-relay"
+    if not any(folder.iterdir()):
+        marker.write_text(BETA, encoding="utf8")
+    if not marker.is_file() or marker.read_text(encoding="utf8") != BETA:
+        raise RuntimeError("Unrecognized Beta profile.")
+
+
+def _start_native(folder):
+    from deskmemory import tray
+    from deskmemory.instance import data_access
+
+    with patch.dict(os.environ, {"DESKMEMORY_HOME": str(folder), "DESKMEMORY_BETA_TRAY": "1"}):
+        for key in ("DESKMEMORY_TEST_EMAIL", "DESKMEMORY_TEST_HELLO", "SCREENMEMORY_HOME"):
+            os.environ.pop(key, None)
+        with data_access(folder):
+            _prepare_folder(folder)
+            with _beta_config(folder, persistent=True) as cfg:
+                return tray.run_tray(cfg, beta_label=True)
+
+
+def run_beta_tray():
+    """Source-only entry point. An audit hook deliberately lasts for this process."""
+    from importlib.util import find_spec
+    message = "Check the local Beta profile folder."
+    try:
+        folder = _tray_folder()
+        message = "Install desktop dependencies with python -m pip install -r requirements.txt."
+        if find_spec("webview") is None or find_spec("pystray") is None:
+            raise RuntimeError("Install the desktop dependencies from requirements.txt.")
+        if sys.platform == "win32":
+            from deskmemory.appwindow import webview2_version
+            message = "Install Microsoft Edge WebView2 first."
+            if not webview2_version():
+                raise RuntimeError("Install Microsoft Edge WebView2 first.")
+        message = "Check the connection and all four Beta readiness flags."
+        sys.addaudithook(restrict_requests)
+        if check_beta() is not True:
+            raise RuntimeError("Beta checkout configuration is incomplete.")
+        message = "Check the isolated DeskMemory-Beta folder and desktop dependencies."
+        return _start_native(folder)
+    except Exception as exc:
+        # pythonw has no stderr. Never include a URL, local token or server body.
+        message = f"DeskMemory Beta could not start ({type(exc).__name__}). {message}"
+        if sys.stderr is not None:
+            print(message, file=sys.stderr)
+        if sys.platform == "win32":
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, message, "DeskMemory BETA", 0x10)
+        return 1
 
 
 def main():

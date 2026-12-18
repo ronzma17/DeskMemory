@@ -500,12 +500,13 @@ def _store_startup() -> bool:
         return False
 
 
-def run_tray(cfg: Config, login: bool = False) -> int:
+def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> int:
     """login=True: Windows started us at login. Then (12-09, "it doesn't slow your PC's
     start-up"): only the tray icon at first, no window, and recording starts LOGIN_DELAY
     seconds later, when the rush of start-up is over."""
     # WinRT supplies activation arguments just once. Read them before initializing the tray.
-    quiet = login or _store_startup()
+    name = "DeskMemory BETA" if beta_label else "DeskMemory"
+    quiet = not beta_label and (login or _store_startup())
     import pystray
 
     from .display import make_dpi_aware
@@ -523,7 +524,7 @@ def run_tray(cfg: Config, login: bool = False) -> int:
         return 0
     try:
         autostart_enabled()      # also repairs the entry if the program folder was renamed
-        if installer_language() is None:  # Setup manages the desktop shortcut
+        if not beta_label and installer_language() is None:  # Setup manages the desktop shortcut
             from .appwindow import desktop_shortcut
             desktop_shortcut(cfg.data_dir)
     except Exception:
@@ -569,7 +570,7 @@ def run_tray(cfg: Config, login: bool = False) -> int:
             shown[1] = brainicon_size()
             show_state(icon, None, st)
         mode = "safe mode" if safe else "normal mode"
-        title = ("DeskMemory: " + (error[0] if error else
+        title = (name + ": " + (error[0] if error else
                  f"{control.status} ({mode}), {control.kept} kept this session"))
         icon.title = title[:120]  # Windows allows at most 127 characters here
 
@@ -646,7 +647,7 @@ def run_tray(cfg: Config, login: bool = False) -> int:
         with ui_lock:
             if not ui:
                 ui.append(WebUI(cfg, recorder=RecorderHooks()).start())
-            if sys.platform == "darwin":
+            if not beta_label and sys.platform == "darwin":
                 import importlib.util
                 if importlib.util.find_spec("webview") is None:   # pywebview not installed: the browser
                     ui[0].open()
@@ -668,7 +669,8 @@ def run_tray(cfg: Config, login: bool = False) -> int:
                     modes.request(mode)
             except Exception as e:
                 print(f"[tray] window failed: {e}")
-                ui[0].open()
+                if not beta_label:
+                    ui[0].open()
 
     def quick_key() -> None:
         show_mode("toggle")
@@ -763,17 +765,17 @@ def run_tray(cfg: Config, login: bool = False) -> int:
         return tool_label("Pause recording", "暂停录制", "暫停錄製")(item)
 
     menu = pystray.Menu(
-        pystray.MenuItem(tool_label("Open DeskMemory", "打开 DeskMemory", "開啟 DeskMemory") if sys.platform == "darwin" else "Open DeskMemory", open_ui, default=True),  # = left-click
+        pystray.MenuItem(tool_label("Open " + name, "打开 " + name, "開啟 " + name) if sys.platform == "darwin" else "Open " + name, open_ui, default=True),  # = left-click
         pystray.MenuItem(tool_label("Quick Search", "快速搜索", "快速搜尋") if sys.platform == "darwin" else "Quick Search", lambda icon, item: show_mode("mini")),
         pystray.MenuItem(pause_label, toggle_pause),
         pystray.MenuItem(tool_label("Safe mode", "安全模式", "安全模式") if sys.platform == "darwin" else "Safe mode", toggle_safe, checked=lambda item: safe_now()),
         *([pystray.Menu.SEPARATOR, pystray.MenuItem(tool_label("Take a screenshot", "截图", "截圖"), snip_now),
            pystray.MenuItem(tool_label("Clipboard", "剪贴板", "剪貼簿"), open_clips)] if sys.platform in ("win32", "darwin") else []),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem(tool_label("Quit DeskMemory", "退出 DeskMemory", "結束 DeskMemory") if sys.platform == "darwin" else "Quit DeskMemory", quit_),
+        pystray.MenuItem(tool_label("Quit " + name, "退出 " + name, "結束 " + name) if sys.platform == "darwin" else "Quit " + name, quit_),
     )
     from .tray_menu import icon_class
-    icon = icon_class(pystray.Icon)("DeskMemory", make_icon("paused", brainicon_size()), "DeskMemory", menu)
+    icon = icon_class(pystray.Icon)(name, make_icon("paused", brainicon_size()), name, menu)
 
     def listen_for_show() -> None:
         """Someone started DeskMemory again (Start menu, desktop icon): show OUR window."""

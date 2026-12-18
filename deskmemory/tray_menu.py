@@ -20,6 +20,7 @@ def glyph(label: str, size: int = 16) -> Image.Image | None:
         for x, y in points:
             d.ellipse((x-r, y-r, x+r, y+r), color)
 
+    label = label.removesuffix(" BETA")
     if label == "Open DeskMemory":
         d.rounded_rectangle((10, 20, 149, 139), 24, "#faf8ff", ink, 13)
         d.rounded_rectangle((23, 33, 136, 58), 10, "#a08be7")

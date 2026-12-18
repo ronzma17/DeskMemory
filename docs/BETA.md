@@ -31,6 +31,12 @@ python -m pytest -q server/tests/test_billing.py server/tests/test_plan_transiti
 2. 累计使用未满 10 分钟时不能领取。满 10 分钟后先不点领取，切换页面并重新登录，确认礼包仍待领取，点数和 AI 整理体验都没有开始。浏览器测试时保持 Beta 页面可见，结束测试进程会清除临时资料和本地进度。
 3. 手动点击领取。确认成功后播放动画，动画结束后才显示「已领取礼包」（Gift claimed）。核对只增加 1,000 点，赠送点数和 AI 整理体验都从领取成功时起算 30 天。重复点击、刷新或重新登录不会再次发放或延长有效期。
 
+### 用桌面托盘测试付款
+
+从源码仓库根目录运行 `python -m deskmemory tray --beta`。Windows 也可以用 `pythonw -m deskmemory tray --beta` 隐藏终端。需要安装桌面依赖，Windows 还需要 WebView2。只有 Beta 的四项 readiness 全为 true 才会启动。请确认托盘标识为 DeskMemory BETA，窗口右下角显示 BETA / TEST ONLY，只使用测试账号和 Stripe 测试卡。
+
+Windows 使用 %LOCALAPPDATA%\DeskMemory-Beta，Mac 使用 ~/Library/Application Support/DeskMemory-Beta。退出后保留 Beta 登录和本地记录。录制仍需同意，启用后可能保存真实屏幕内容，请使用测试桌面。为避免全局快捷键冲突，建议先退出普通托盘。Beta 不设置开机启动和桌面快捷方式，不提供 Drive 或应用升级。测试完请从托盘退出 Beta。只想临时验收付款且不运行录制器时，使用 `python tools/beta_desktop.py`。
+
 ## 3. 从优惠码走到到账
 
 续费、延迟付款、争议和多实例测试见 [Beta 账单验收](BETA_BILLING.md)。

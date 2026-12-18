@@ -783,6 +783,7 @@ def run_window(url: str, data_dir: Path) -> int:
             controller.start()
         webview.start(gui="edgechromium", private_mode=True, icon=icon_file(data_dir, clipboard=True))
         return 0
+    native_beta = os.environ.get("DESKMEMORY_BETA_TRAY") == "1"
     if not only_window(data_dir):
         return 0
     log_window(data_dir)
@@ -791,12 +792,16 @@ def run_window(url: str, data_dir: Path) -> int:
     try:
         import webview
     except ImportError:
+        if native_beta:
+            return 1
         print("pywebview is not installed: opening the web browser instead")
         webbrowser.open(url)
         return 0
     if sys.platform == "win32" and not webview2_version():
         # 12-14: without WebView2, pywebview would quietly use the old IE engine and the
         # page looks broken (seen in Windows Sandbox). The browser shows it properly.
+        if native_beta:
+            return 1
         print("[window] WebView2 is missing: opening the web browser instead")
         webbrowser.open(url)
         ask_for_webview2(data_dir)
@@ -841,6 +846,9 @@ def run_window(url: str, data_dir: Path) -> int:
                 pass
             os._exit(0)
     except Exception as e:     # e.g. the WebView2 runtime is missing (rare on Windows 10/11)
+        if native_beta:
+            print("[beta] Native window failed:", type(e).__name__)
+            return 1
         print(f"window failed ({e}): opening the web browser instead")
         webbrowser.open(url)
     return 0
