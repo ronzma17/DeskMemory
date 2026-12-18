@@ -10666,6 +10666,18 @@ function planCards() {
     const note = localPrice("Your complimentary Pro plan can’t be upgraded here.",
       "当前为赠送的 Pro，暂不支持直接升级。", "目前為贈送的 Pro，暫不支援直接升級。");
     actions.max = `<button type="button" class="dp-action" data-compare="max">${label}</button><div class="dp-agree">${note}</div>`;
+  } else if (current === "pro" && paying && billingPending()) {
+    const known = me.payment_pending && ["max","max_year"].includes(me.pending_to);
+    const yearly = me.pending_to === "max_year";
+    const sameCycle = known && yearly === annualPlans;
+    const label = !known ? localPrice("Check status","刷新状态","重新整理狀態")
+      : sameCycle ? localPrice("Continue payment","继续付款","繼續付款")
+      : yearly ? localPrice("View yearly payment","查看年付账单","查看年繳帳單")
+      : localPrice("View monthly payment","查看月付账单","查看月繳帳單");
+    const note = localPrice("Pro stays active until your Max payment succeeds.",
+      "Max 付款成功前，你仍可使用 Pro。","Max 付款成功前，你仍可使用 Pro。");
+    const id = !known ? "subMaxCheck" : sameCycle ? "subMaxContinue" : "subMaxCycle";
+    actions.max = `<button type="button" class="dp-action" id="${id}">${label}</button><div class="dp-agree">${note}</div>`;
   } else if (current === "pro" && changeable) {
     const note = localPrice("Review your Pro credit and the amount due before confirming.",
       "确认升级前可查看 Pro 抵扣金额和本次应付金额。","確認升級前可查看 Pro 折抵金額和本次應付金額。");
@@ -10925,6 +10937,13 @@ function wireSub() {
   bind("subToPro", mine => switchPlan(mine, annualPlans ? "pro_year" : "pro"));
   bind("subKeepMax", mine => switchPlan(mine, me.billing_cycle === "year" ? "max_year" : "max"));
   bind("subContinue", mine => switchPlan(mine, me.pending_to, true));
+  if ($("subMaxContinue")) $("subMaxContinue").onclick = () => $("subContinue")?.click();
+  if ($("subMaxCheck")) $("subMaxCheck").onclick = refreshSubscription;
+  if ($("subMaxCycle")) $("subMaxCycle").onclick = () => {
+    annualPlans = me.pending_to === "max_year";
+    renderSubscription();
+    $("subStatus")?.scrollIntoView({block:"center"});
+  };
   wirePacks();
   lockBilling();
 }

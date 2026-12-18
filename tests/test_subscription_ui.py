@@ -67,6 +67,24 @@ for (const [lang, label] of [["en", "Regular price"], ["zhs", "原价"], ["zht",
 """)
 
 
+def test_pending_max_card_only_resumes_the_existing_cycle(js):
+    check(js, r"""
+for (const yearly of [false, true]) {
+  me = {...base,payment_pending:true,pending_to:yearly ? "max_year" : "max"};
+  annualPlans = yearly;
+  assert.match(planCards(), /id="subMaxContinue">Continue payment/);
+  assert.doesNotMatch(planCards(), /Explore Max|subMaxPortal/);
+  annualPlans = !yearly;
+  assert.match(planCards(), yearly ? /View yearly payment/ : /View monthly payment/);
+  assert.doesNotMatch(planCards(), /subMaxContinue|subMaxPortal/);
+}
+me = {...base,payment_pending:true};
+assert.match(planCards(), /id="subMaxCheck"/);
+me = {...base};
+assert.match(planCards(), /id="subMaxPortal"/);
+""")
+
+
 def test_switch_quote_and_paid_activation(js):
     check(js, r"""
 approve=false;
