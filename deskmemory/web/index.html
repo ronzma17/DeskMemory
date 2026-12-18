@@ -2923,6 +2923,8 @@ body.setmode #gearBtn,.btn.dmOn,#favQ:not(:placeholder-shown){border-color:#9675
 .rmd #rPane { position:fixed; z-index:33; top:calc(var(--hdr,0px) + 12px); right:15px; bottom:15px;
   width:min(396px,calc(100vw / var(--z,1) - 30px)); max-height:none; box-sizing:border-box;
   box-shadow:0 10px 36px #15112626, 3px 3px 0 var(--hard); padding:0 17px 20px;
+  /* The cards clip their rounded corners. Size rows to their content so the pane scrolls. */
+  grid-auto-rows:max-content; overflow-y:auto; scroll-padding-top:64px;
   gap:10px; overscroll-behavior:contain; scrollbar-gutter:stable; grid-template-columns:minmax(0,1fr) }
 .rmd #rPane .rphead { padding:14px 0 12px; font-size:16px }
 #rPane .rpx { width:30px; height:30px; color:var(--ink) }
