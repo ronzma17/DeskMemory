@@ -13,6 +13,7 @@ def receipts():
     html = (Path(__file__).parents[1] / "deskmemory/web/index.html").read_text(encoding="utf8")
     start = html.index("async function openCheckout(")
     return (html[html.index("const paidPlan ="):html.index("const PRO = `<i class=")]
+            + html[html.index("const balanceLabel ="):html.index("const nextName =")]
             + html[html.index("const payRef ="):html.index("function promoText(")]
             + html[html.index("const hasAccountPromo ="):html.index("\n", html.index("const hasAccountPromo ="))]
             + html[start:html.index('window.addEventListener("focus"', start)] + r"""
@@ -75,6 +76,22 @@ assert.match(receipt.innerHTML,/payDone Max/);
 receipt.onpointerdown({target:receipt});
 receipt.onclick({target:receipt});
 assert.ok(!receipt && !observer);
+""")
+
+
+def test_paid_annual_upgrade_shows_its_receipt_and_where_to_find_it(receipts):
+    run(receipts, """
+const last={at:1700000000,cycle:"month",unused_months:11,pro_credit:16489,amount_due:0,remaining_credit:6489};
+for (const stale of [false,true]) {
+  me={...pro,billing_cycle:"year",last_upgrade:stale ? last : null};
+  account={...max,billing_cycle:"month",last_upgrade:last};
+  payWaitStart("upgrade");
+  await payCheck();
+  assert.ok(receipt.open);
+  for (const text of ["164.89","0.00","64.89","Billing credit & details"])
+    assert.equal(receipt.innerHTML.includes(text),!stale);
+  receipt.button.onclick();
+}
 """)
 
 

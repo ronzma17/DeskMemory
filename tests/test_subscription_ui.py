@@ -35,7 +35,8 @@ const billing={}, calls=[], confirmations=[], opened=[], notices=[], purchases=[
 const fmt = ts => new Date(ts*1000).toISOString().slice(0,10), esc = String;
 const planText = m => m.plan, faceBrain = () => '', packsHtml = () => '<packs>';
 const giftPending = () => false, giftGuest = () => false, giftText = t, promo = null;
-const page = 'today', SITE = 'https://example.invalid', $ = () => null;
+let page = 'today';
+const elements = {}, SITE = 'https://example.invalid', $ = id => elements[id] || null;
 const setInterval=()=>1, clearInterval=()=>{}, setTimeout=()=>{}, renderAccount=()=>{}, fillModels=()=>{};
 const confirmBox=(...args)=>{ confirmations.push(args);return approve; };
 const openExternal=url=>opened.push(url), toast=text=>notices.push(text), showPurchase=m=>purchases.push(m.plan);
@@ -169,6 +170,165 @@ assert.match(confirmations[0][1],/US\$0\.00/);
 assert.match(confirmations[0][1],/\$100 per month/);
 assert.equal(me.plan,'pro');
 assert.match(billingStatus(),/subContinue/);
+assert.deepEqual(opened,[]);
+""")
+
+
+def test_yearly_pro_upgrade_shows_whole_months_and_remaining_invoice_credit(js):
+    check(js, r"""
+me={...base,billing_cycle:'year'};
+approve=false;
+const annual={...quote,to:'max',amount_due:0,unused_months:11,pro_credit:16489,remaining_credit:6489};
+for (const [lang,rule,carry,card] of [
+  ['en', /already started/, /automatically apply to future invoices/, /refunded to your card/],
+  ['zh-Hans', /已开始/, /自动抵扣后续账单/, /不会退回原支付卡/],
+  ['zh-Hant', /已開始/, /自動折抵後續帳單/, /不會退回原付款卡/],
+]) {
+  LANG=lang;
+  post(annual);
+  await run('max');
+  const [,body,button]=confirmations.at(-1);
+  for (const expected of [rule,carry,card,/11/,/US\$164\.89/,/US\$64\.89/,/US\$0\.00/,/\$100/,/1971-01-01/]) {
+    assert.match(body,expected);
+  }
+  assert.match(button,/US\$0\.00/);
+  assert.doesNotMatch(planCards(),/unused Pro time|Pro 剩余时间|Pro 剩餘時間/);
+}
+assert.equal(calls.length,3);
+assert.ok(calls.every(c=>!c.data.confirmation));
+LANG='en';
+// Discounted Pro and an existing invoice credit. The UI must display the server's figures.
+post({...annual,pro_credit:13191,remaining_credit:4191});
+await run('max');
+assert.match(confirmations.at(-1)[1],/US\$131\.91/);
+assert.match(confirmations.at(-1)[1],/US\$41\.91/);
+post({...annual,to:'max_year',amount_due:105301,unused_months:1,pro_credit:1499,remaining_credit:0});
+await run('max_year');
+const [,body,button]=confirmations.at(-1);
+assert.match(body,/1 full month of Pro/);
+assert.match(body,/US\$14\.99/);
+assert.match(body,/full year/);
+assert.match(body,/\$1,068 per year/);
+assert.match(button,/US\$1053\.01/);
+assert.doesNotMatch(body,/remaining|refunded/);
+post({...annual,amount_due:10000,unused_months:0,pro_credit:0,remaining_credit:0});
+await run('max');
+assert.match(confirmations.at(-1)[1],/0 full months of Pro.*US\$0\.00/);
+assert.match(confirmations.at(-1)[2],/US\$100\.00/);
+post(quote); // Older relays cannot supply a breakdown.
+await run('max_year');
+assert.match(confirmations.at(-1)[1],/US\$1059\.67/);
+assert.doesNotMatch(confirmations.at(-1)[1],/NaN|undefined|full months|remaining/);
+""")
+
+
+def test_invalid_annual_credit_breakdown_never_confirms(js):
+    check(js, r"""
+me={...base,billing_cycle:'year'};
+const annual={...quote,to:'max',amount_due:0,unused_months:11,pro_credit:16489,remaining_credit:6489};
+for (const change of [{unused_months:12},{unused_months:-1},{pro_credit:5.1},
+                      {remaining_credit:-1},{remaining_credit:'0'},{pro_credit:undefined}]) {
+  post({...annual,...change});
+  await run('max');
+}
+assert.equal(confirmations.length,0);
+assert.equal(calls.length,6);
+assert.ok(calls.every(c=>!c.data.confirmation));
+assert.equal(me.plan,'pro');
+""")
+
+
+def test_billing_balance_is_discoverable_and_separate_from_ai_credits(js):
+    check(js, r"""
+const last={at:172800,cycle:'month',unused_months:11,pro_credit:16489,amount_due:0,remaining_credit:6489};
+const balance={currency:'usd',remaining_credit:1200,last_upgrade:last};
+const annual={...quote,to:'max',...last};
+for (const [lang,title,current,after] of [
+  ['en','Billing credit & details','Available billing credit','Balance after upgrade'],
+  ['zh-Hans','账单余额与抵扣明细','当前可用账单余额','升级时结余'],
+  ['zh-Hant','帳單餘額與折抵明細','目前可用帳單餘額','升級時結餘'],
+]) {
+  LANG=lang;
+  const heading=subscriptionHeading();
+  assert.match(heading,/id="subBalance"/);
+  assert.ok(heading.includes(title) && heading.includes(t('manage')));
+  await confirmUpgrade(annual,'max');
+  assert.ok(confirmations.at(-1)[1].includes([t('settings'),t('subscription'),title].join(' → ')));
+  const body=balanceHtml(balance);
+  for (const part of [current,'US$12.00','AI','1970-01-03','Pro '+cycleText(true)+' → Max '+cycleText(false),
+                      '11','US$164.89','US$0.00',after,'US$64.89']) assert.ok(body.includes(part),part);
+  assert.doesNotMatch(body,/3,000|3000/);
+  const zero=balanceHtml({...balance,remaining_credit:0,last_upgrade:null});
+  assert.ok(zero.includes('US$0.00') && !zero.includes(after));
+}
+LANG='en';
+const yearly=balanceHtml({...balance,last_upgrade:{...last,cycle:'year',unused_months:1,pro_credit:1499,
+  remaining_credit:0,amount_due:105301}});
+assert.match(yearly,/Max Yearly/);
+assert.match(yearly,/1 full month of Pro/);
+assert.match(yearly,/US\$1053\.01/);
+me={...base,plan:'free',why:'credits'};
+assert.match(subscriptionHeading(),/id="subBalance"/);
+for (me of [null,{signed_in:false},{...base,preview:true}]) assert.doesNotMatch(subscriptionHeading(),/subBalance/);
+assert.equal(calls.length,0);
+""")
+
+
+def test_balance_reads_are_on_demand_retryable_and_account_scoped(js):
+    check(js, r"""
+page='set:sub';
+const setup=()=>{
+  const button=elements.subBalance={isConnected:true,setAttribute(k,v){this[k]=v}};
+  const pane=elements.subBalanceDetails={hidden:true};
+  const result=elements.subBalanceResult={
+    set textContent(v){this.innerHTML=v}, get textContent(){return this.innerHTML}
+  };
+  const refresh=elements.subBalanceRefresh={disabled:false};
+  wireBalance();
+  return {button,pane,result,refresh};
+};
+const balance={currency:'usd',remaining_credit:6489,last_upgrade:null};
+const {button,pane,result,refresh}=setup();
+assert.equal(calls.length,0);
+let finish;
+api=(path,data)=>new Promise(resolve=>{calls.push({path,data});finish=resolve;});
+const read=button.onclick();
+assert.equal(button['aria-expanded'],'true');
+assert.equal(pane.hidden,false);
+assert.equal(refresh.disabled,true);
+assert.equal(billingAction,null);
+assert.match(subscriptionHtml(),/id="subStop"/);
+await button.onclick(); await button.onclick(); await refresh.onclick();
+assert.deepEqual(calls,[{path:'/api/billing/balance',data:{}}]);
+finish(balance); await read;
+assert.match(result.innerHTML,/US\$64\.89/);
+await button.onclick(); await button.onclick();
+assert.equal(calls.length,1);
+api=async()=>{throw Error('private details')};
+await refresh.onclick();
+assert.match(result.textContent,/Couldn't load/);
+assert.doesNotMatch(result.textContent,/US\$|private/);
+assert.equal(refresh.disabled,false);
+assert.equal(refresh.textContent,t('retry'));
+for (const change of [{currency:'cad'},{remaining_credit:-1},{remaining_credit:'0'},{last_upgrade:{}},
+                      {last_upgrade:undefined},{error:'private details',remaining_credit:0}]) {
+  post({...balance,...change});
+  await refresh.onclick();
+  assert.doesNotMatch(result.textContent,/US\$|private/);
+  assert.equal(refresh.disabled,false);
+}
+post({...balance,remaining_credit:0});
+await refresh.onclick();
+assert.match(result.innerHTML,/US\$0\.00/);
+for (const change of [b=>{b.isConnected=false},()=>{page='today'},()=>{me={...base,user:'other'}}]) {
+  page='set:sub';me={...base};
+  const view=setup();
+  api=()=>new Promise(resolve=>{finish=resolve});
+  const pending=view.button.onclick();
+  change(view.button);finish(balance);await pending;
+  assert.doesNotMatch(view.result.textContent,/US\$/);
+}
+assert.ok(calls.every(c=>c.path==='/api/billing/balance'));
 assert.deepEqual(opened,[]);
 """)
 

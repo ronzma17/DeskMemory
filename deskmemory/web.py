@@ -33,6 +33,7 @@ Security, because "a local server" is still a server:
 """
 from __future__ import annotations
 
+import hashlib
 import hmac
 import io
 import itertools
@@ -284,7 +285,8 @@ def _preview_me(state: str, base: dict) -> dict:
             plan == "welcome" and m["id"] in ("claude-haiku-5-5", "gemini-3.5-flash-lite", "claude-sonnet-5-5"))
         models.append({**m, "locked": not allowed})
     return {**base, "signed_in": True, "user": base.get("user") or "preview@deskmemory.app", "intro_eligible": True,
-            "models": models or [{"id": "auto"}], "auto_model": primary, **states[state], "preview": state}
+            "models": models or [{"id": "auto"}], "auto_model": primary, "last_upgrade": None,
+            **states[state], "preview": state}
 
 
 def guard_refresh(fn):
@@ -341,7 +343,7 @@ class Api:
         # and in the log, and shown to an admin in a window of its own
         import collections
         self.problems = collections.deque(maxlen=200)
-        self._me: tuple[float, dict] | None = None      # (when, /v1/me answer): 60 s cache
+        self._me: tuple[float, bytes, dict] | None = None  # 60 s cache per relay session
         from .incoming import Incoming
         self.incoming = Incoming(self)
         self._cloud: dict = {}                          # 12-09: turning on cloud backup, step by step
@@ -738,8 +740,10 @@ class Api:
         token = ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE)
         if not token:
             return {**base, "signed_in": False}
-        if self._me and time.time() - self._me[0] < 60:
-            info = self._me[1]
+        session = hashlib.sha256(f"{s.ai_relay_url}\0{token}".encode()).digest()
+        cached = self._me
+        if cached and time.time() - cached[0] < 60 and cached[1] == session:
+            info = cached[2]
         else:
             try:
                 info = ask.RelayProvider(s.ai_relay_url, token).me()
@@ -747,7 +751,9 @@ class Api:
                 if getattr(e, "code", None) == 401:      # the server no longer accepts this sign-in
                     return {**base, "signed_in": False, "expired": True}
                 return {**base, "signed_in": False, "error": str(e)}
-            self._me = (time.time(), info)
+            if token != ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE):
+                return {**base, "signed_in": False, "error": "session_changed"}
+            self._me = (time.time(), session, info)
         allowed = info.get("models") or []
         everything = info.get("all_models") or {}
         def price(m):
@@ -774,6 +780,7 @@ class Api:
                 "resets_at": info.get("resets_at"), "diary_used": info.get("diary_used"),
                 "diary_resets_at": info.get("diary_resets_at"), "diary_until": info.get("diary_until"),
                 "cancels": bool(info.get("cancels")), "next_plan": info.get("next_plan"),
+                "last_upgrade": info.get("last_upgrade"),
                 "billing_until": info.get("billing_until"), "payment_pending": bool(info.get("payment_pending")),
                 "pending_to": info.get("pending_to"), "payment_failed": bool(info.get("payment_failed")),
                 "dup_refund_pending": bool(info.get("dup_refund_pending")), "dup_refund": info.get("dup_refund") or 0,
@@ -835,7 +842,6 @@ class Api:
         """12-11: one id for this computer that a new data folder or another e-mail doesn't
         change (Windows' MachineGuid; else /etc/machine-id; else the app's own device id).
         Only a hash leaves the PC: the server keeps one welcome gift per computer."""
-        import hashlib
         raw = ""
         if sys.platform == "win32":
             try:
@@ -1816,6 +1822,26 @@ class Api:
         if not result.get("preview"):
             self._me = None
         return result
+
+    def billing_balance(self) -> dict:
+        """Fetch the signed-in customer's current invoice credit without caching it."""
+        from . import ask
+        if self._preview():
+            return {"error": "preview"}
+        s = self._settings()
+        token = ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE) if s.ai_provider == "relay" else None
+        if not token or self.login_state.get("running"):
+            return {"error": "sign_in"}
+        result = self._relay_post("/v1/billing/balance", {})
+        if (self._preview() or self.login_state.get("running")
+                or token != ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE)):
+            return {"error": "session_changed"}
+        if result.get("error"):
+            return result
+        balance = result.get("remaining_credit")
+        if result.get("currency") != "usd" or type(balance) is not int or balance < 0:
+            return {"error": "balance_unavailable"}
+        return {"currency": "usd", "remaining_credit": balance, "last_upgrade": result.get("last_upgrade")}
 
     def billing_portal(self) -> dict:
         """Manage subscription: a direct link into your own Stripe portal (no second sign-in)."""
@@ -4101,6 +4127,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(result)
                 if url.path == "/api/billing/portal":
                     return self._json(api.billing_portal())
+                if url.path == "/api/billing/balance":
+                    return self._json(api.billing_balance())
                 if url.path == "/api/billing/switch":
                     return self._json(api.billing_switch(body))
                 if url.path == "/api/update/start":

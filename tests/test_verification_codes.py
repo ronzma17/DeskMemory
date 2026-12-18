@@ -12,6 +12,64 @@ import pytest
 from deskmemory import crash
 
 
+def test_sign_in_enter_focus_ime_and_one_request_at_a_time():
+    if not shutil.which("node"):
+        pytest.skip("node unavailable")
+    source = (Path(__file__).parents[1] / "deskmemory/web/index.html").read_text(encoding="utf8")
+    script = source[source.index("function busy(...ids)"):source.index("// ---- 12-10: when something goes wrong")]
+    script += source[source.index("function drawLogin("):source.index("// subscription (12-08)")]
+    script += r"""
+const assert = require("node:assert/strict");
+const document = {querySelector: () => ({innerHTML:""})}, SPARKS = [];
+const setPage = () => {}, pref = () => false, giftGuest = () => false, esc = String, t = String;
+const inviteCopy = () => {}, fields = {}, calls = [];
+let focus, request, reload, transition, pending;
+const $ = id => fields[id] ??= {style:{}, dataset:{}, value:"", isConnected:true,
+  querySelectorAll:()=>[], focus(){focus=id;}, click(){if(!this.disabled) pending=this.onclick();}};
+const authCall = (action,data) => {
+  calls.push([action,data]);
+  return new Promise(resolve => request=resolve);
+};
+const loadMe = () => new Promise(resolve => reload=resolve);
+const leaveAuth = () => new Promise(resolve => transition=resolve);
+function enter(id, extra={}) {
+  $(id).onkeydown({key:"Enter", preventDefault(){}, ...extra});
+}
+async function run(){
+  drawLogin("signin","");
+  $("lgTotpBox").style.display = "none";
+  enter("lgPw"); assert.equal(focus,"lgEmail");
+  $("lgEmail").value = "sample@example.invalid";
+  enter("lgEmail"); assert.equal(focus,"lgPw");
+  $("lgPw").value = " demo ";
+  for (const event of [{isComposing:true},{keyCode:229},{repeat:true},{ctrlKey:true},{shiftKey:true},
+                       {altKey:true},{metaKey:true},{defaultPrevented:true},{key:"Tab"}]) enter("lgPw",event);
+  assert.equal(calls.length,0);
+  enter("lgEmail");
+  enter("lgPw");
+  assert.deepEqual(calls,[["login",{email:"sample@example.invalid",password:" demo ",totp:""}]]);
+  request({need:"totp"}); await pending;
+  assert.equal($("lgTotpBox").style.display,"");
+  assert.equal(focus,"lgTotp");
+  enter("lgPw"); assert.equal(calls.length,1);
+  $("lgTotp").value="demo";
+  enter("lgTotp",{code:"NumpadEnter"});
+  assert.equal(calls[1][1].totp,"demo");
+  request({}); await Promise.resolve();
+  enter("lgPw"); assert.equal(calls.length,2);
+  reload(); await Promise.resolve();
+  enter("lgEmail"); assert.equal(calls.length,2);
+  transition(); await pending;
+  assert.equal($("lgGo").disabled,false);
+  enter("lgPw"); assert.equal(calls.length,3);
+  request({}); await Promise.resolve(); reload(); await Promise.resolve(); transition(); await pending;
+}
+process.exitCode=1;
+run().then(()=>{process.exitCode=0;}).catch(console.error);
+"""
+    subprocess.run(["node"], input=script, text=True, encoding="utf8", check=True, timeout=10)
+
+
 def test_code_retry_delay_reaches_form(tmp_path, monkeypatch):
     def limited(req, **kwargs):
         data = {"detail": "Wait", "need": "cooldown", "retry_after": 17, "unused": "private"}

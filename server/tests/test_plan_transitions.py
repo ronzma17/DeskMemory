@@ -12,6 +12,7 @@ USER = "a@example.com"
 CENTS = {"pro": 1699, "max": 10000, "pro_year": 17988, "max_year": 106800}
 SUB = "subscriptions/sub_test"
 SCHEDULE = "subscription_schedules/sub_sched_test"
+BALANCE = "/v1/billing/balance"
 
 
 def stamp(year, month, day=1):
@@ -31,7 +32,8 @@ def cycle(plan):
 
 
 def price(plan):
-    return {"id": "price_" + plan, "unit_amount": CENTS[plan], "currency": "usd",
+    return {"id": "price_" + plan, "product": "prod_" + plan.split("_")[0],
+            "unit_amount": CENTS[plan], "currency": "usd",
             "recurring": {"interval": cycle(plan), "interval_count": 1}}
 
 
@@ -44,11 +46,14 @@ def subscription(plan, start, end, invoice):
                                 "current_period_start": start, "current_period_end": end}]}}
 
 
-def invoice(key, plan, start, end, *, old=None, old_paid=None, paid=True):
+def invoice(key, plan, start, end, *, old=None, old_paid=None, paid=True, annual_credit=None):
     lines = [{"type": "subscription", "subscription": "sub_test", "price": price(plan),
               "amount": CENTS[plan], "currency": "usd", "quantity": 1, "subscription_item": "si_test",
               "period": {"start": start, "end": end}}]
-    if old:
+    if annual_credit:
+        lines.insert(0, {"type": "invoiceitem", "currency": "usd", "amount": -annual_credit,
+                         "quantity": 1, "price": {"product": "prod_pro", "unit_amount": -annual_credit}})
+    elif old and annual_credit is None:
         item = old["items"]["data"][0]
         remainder = item["current_period_end"] - start
         full = item["current_period_end"] - item["current_period_start"]
@@ -100,14 +105,30 @@ class Billing:
         if path in ("invoices/create_preview", SUB):
             # Stripe rejects an explicit proration_date with billing_cycle_anchor=now.
             assert not any("proration_date" in key for key in form)
-            prefix = "subscription_details[{}]" if path == "invoices/create_preview" else "{}"
+            preview = path == "invoices/create_preview"
+            prefix = "subscription_details[{}]" if preview else "{}"
             assert form[prefix.format("billing_cycle_anchor")] == "now"
-            assert form[prefix.format("proration_behavior")] == "always_invoice"
+            annual = self.original["items"]["data"][0]["price"]["recurring"]["interval"] == "year"
+            assert form[prefix.format("proration_behavior")] == ("none" if annual else "always_invoice")
+            # Echo the actual adjustment submitted to Stripe, never calculate a
+            # second credit in the stub. An exhausted year has no adjustment.
+            annual_credit = 0 if annual else None
+            adjustments = {k: v for k, v in form.items() if "invoice_items" in k}
+            if adjustments:
+                assert annual
+                line = "invoice_items[0]" if preview else "add_invoice_items[0]"
+                annual_credit = -adjustments[line + "[price_data][unit_amount]"]
+                assert annual_credit > 0
+                assert adjustments == {line + "[price_data][currency]": "usd",
+                                       line + "[price_data][product]": "prod_pro",
+                                       line + "[price_data][unit_amount]": -annual_credit,
+                                       line + "[quantity]": 1}
             old_paid = self.invoices["in_old"]["amount_paid"]
         if path == "invoices/create_preview":
             target = form["subscription_details[items][0][price]"].removeprefix("price_")
             end = NEW_END[target] + (self.now - NOW)
-            doc = invoice("upcoming_in_test", target, self.now, end, old=self.original, old_paid=old_paid, paid=False)
+            doc = invoice("upcoming_in_test", target, self.now, end, old=self.original, old_paid=old_paid,
+                          paid=False, annual_credit=annual_credit)
             return dict(doc, status="draft", hosted_invoice_url=None)
         if path == SUB:
             if self.outcome == "decline":
@@ -116,7 +137,8 @@ class Billing:
             target = form["items[0][price]"].removeprefix("price_")
             paid = self.outcome == "paid"
             end = NEW_END[target] + (self.now - NOW)
-            doc = invoice("in_new", target, self.now, end, old=self.original, old_paid=old_paid, paid=paid)
+            doc = invoice("in_new", target, self.now, end, old=self.original, old_paid=old_paid, paid=paid,
+                          annual_credit=annual_credit)
             self.invoices["in_new"] = doc
             if paid:
                 self.current = subscription(target, self.now, end, "in_new")
@@ -157,7 +179,7 @@ class Billing:
         response = self.client.post("/v1/stripe/webhook", content=raw, headers=headers)
         assert response.status_code == 200, response.text
 
-    def paid_account(self, plan, period=None, *, intro=False):
+    def paid_account(self, plan, period=None, *, intro=False, discount=0):
         self.start, self.end = period or (OLD_YEAR if cycle(plan) == "year" else OLD_MONTH)
         self.now = self.start
         self.original = subscription(plan, self.start, self.end, "in_old")
@@ -166,6 +188,12 @@ class Billing:
         if intro:
             assert plan == "pro"
             self.invoices["in_old"].update(total=899, amount_paid=899, amount_due=899)
+        if discount:
+            paid = CENTS[plan] - discount
+            doc = self.invoices["in_old"]
+            doc.update(total=paid, amount_paid=paid, amount_due=paid,
+                       total_discount_amounts=[{"amount": discount, "discount": "di_test"}])
+            doc["lines"]["data"][0]["discount_amounts"] = doc["total_discount_amounts"]
         self.event("checkout.session.completed", pack(
             mode="subscription", customer="cus_test", subscription="sub_test", invoice="in_old",
             amount_subtotal=CENTS[plan], amount_total=self.invoices["in_old"]["amount_paid"], currency="usd",
@@ -177,13 +205,17 @@ class Billing:
     def switch(self, to, **extra):
         return self.client.post("/v1/billing/switch", headers=auth(self.r), json={"to": to, **extra})
 
-    def preview(self, target):
+    def preview(self, target, *, months=None):
         result = self.switch(target)
         assert result.status_code == 200, result.text
         quote = result.json()
         assert quote["preview"] is True and quote["to"] == target and quote["confirmation"]
-        doc = invoice("in_new", target, NOW, NEW_END[target], old=self.original)
+        credit = None if months is None else 1499 * months
+        doc = invoice("in_new", target, NOW, NEW_END[target], old=self.original, annual_credit=credit)
         assert quote["currency"] == "usd" and quote["amount_due"] == doc["amount_due"]
+        if months is not None:
+            assert quote["unused_months"] == months and quote["pro_credit"] == credit
+            assert quote["remaining_credit"] == -doc["ending_balance"]
         assert [path for path, *_ in self.calls] == ["invoices/create_preview"]
         form = self.calls[0][1]
         assert form["subscription"] == "sub_test"
@@ -231,7 +263,7 @@ def test_confirmed_paid_upgrade_starts_a_full_new_term(billing, before, target):
     b.paid_account(before)
     b.r.usage.charge(USER, 300, b.r.period_key("month"))
     b.r.add_credits(USER, 500)
-    token = b.preview(target)
+    token = b.preview(target, months=3 if before == "pro_year" else None)
     b.check(before, b.end, "in_old")
     b.now += 30  # The payable amount has not changed while the user reviewed the quote.
     response = b.switch(target, confirmation=token)
@@ -239,7 +271,9 @@ def test_confirmed_paid_upgrade_starts_a_full_new_term(billing, before, target):
     assert [path for path, *_ in b.calls] == ["invoices/create_preview", "invoices/create_preview", SUB]
     (form, options), = [(form, opts) for path, form, opts in b.calls if path == SUB]
     assert form["items[0][id]"] == "si_test" and form["items[0][price]"] == "price_" + target
-    assert form["billing_cycle_anchor"] == "now" and form["proration_behavior"] == "always_invoice"
+    assert form["billing_cycle_anchor"] == "now"
+    if before == "pro_year":
+        assert b.invoices["in_new"]["amount_paid"] == {"max": 5503, "max_year": 102303}[target]
     assert form["payment_behavior"] == "pending_if_incomplete" and options["idempotency_key"]
     assert form["expand[]"] == "latest_invoice"
     assert b.current["billing_cycle_anchor"] == b.now
@@ -296,13 +330,239 @@ def test_stale_pro_upgrade_does_not_open_max_portal_or_cancel_downgrade(billing,
 def test_paid_zero_due_from_annual_credit_still_buys_full_max_month(billing):
     b = billing
     b.paid_account("pro_year", period=(stamp(2027, 3, 15), stamp(2028, 3, 15)))
-    token = b.preview("max")
+    token = b.preview("max", months=10)
     b.check("pro_year", b.end, "in_old")
     result = b.switch("max", confirmation=token)
     assert result.status_code == 200 and result.json()["upgraded"], result.text
     receipt = b.invoices["in_new"]
-    assert receipt["total"] < 0 and receipt["amount_paid"] == receipt["amount_due"] == 0
+    assert receipt["total"] == -4990 and receipt["amount_paid"] == receipt["amount_due"] == 0
     b.check("max", NEW_END["max"], "in_new")
+
+
+@pytest.mark.parametrize("target,discount,months,credit,due,balance", [
+    ("max", 0, 11, 16489, 0, 6489),
+    ("max_year", 0, 11, 16489, 90311, 0),
+    ("max_year", 3598, 11, 13190, 93610, 0),  # $143.90 paid × 11/12, rounded down
+    ("max", 17988, 11, 0, 10000, 0),
+    ("max", 0, 0, 0, 10000, 0),
+])
+def test_annual_upgrade_credits_only_whole_unstarted_months(billing, target, discount, months, credit, due, balance):
+    b = billing
+    start = stamp(2027, 4, 14) if months else stamp(2026, 5, 14)
+    end = stamp(2028, 4, 14) if months else stamp(2027, 5, 14)
+    b.paid_account("pro_year", (start, end), discount=discount)
+    quote = b.switch(target).json()
+    assert (quote["unused_months"], quote["pro_credit"]) == (months, credit)
+    assert (quote["amount_due"], quote["remaining_credit"]) == (due, balance)
+    assert b.switch(target, confirmation=quote["confirmation"]).json()["upgraded"]
+    doc = b.invoices["in_new"]
+    assert doc["amount_paid"] == due and doc["ending_balance"] == -balance
+    expected = [-credit, CENTS[target]] if credit else [CENTS[target]]
+    assert [line["amount"] for line in doc["lines"]["data"]] == expected
+    me = b.check(target, NEW_END[target], "in_new")
+    assert me["last_upgrade"] == {"at": NOW, "cycle": cycle(target), "unused_months": months,
+                                  "pro_credit": credit, "amount_due": due, "remaining_credit": balance}
+
+
+@pytest.mark.parametrize("field", ["pre_payment_credit_notes_amount", "post_payment_credit_notes_amount"])
+def test_annual_upgrade_stops_before_quoting_a_credited_invoice(billing, field):
+    b = billing
+    b.paid_account("pro_year")
+    b.invoices["in_old"][field] = 1
+    assert b.switch("max").status_code == 409
+    assert not b.calls
+    assert b.check("pro_year", b.end, "in_old")["last_upgrade"] is None
+
+
+def test_rejected_credit_preview_does_not_retry_at_full_price(billing, monkeypatch):
+    b = billing
+    b.paid_account("pro_year")
+    b.current["automatic_tax"] = {"enabled": True}
+
+    def reject(path, form, **options):
+        b.post(path, form, **options)
+        assert path == "invoices/create_preview" and form["invoice_items[0][price_data][unit_amount]"] == -4497
+        raise b.r.HTTPException(502, "Automatic tax rejected the negative item")
+
+    monkeypatch.setattr(b.r, "stripe_api", reject)
+    assert b.switch("max").status_code == 502
+    assert [path for path, *_ in b.calls] == ["invoices/create_preview"]
+    assert b.check("pro_year", b.end, "in_old")["last_upgrade"] is None
+
+
+def test_live_balance_changes_but_the_paid_upgrade_record_survives_renewal(billing, monkeypatch):
+    b = billing
+    b.paid_account("pro_year", (NOW, NEW_END["max_year"]))
+    token = b.preview("max", months=11)
+    b.now += 15
+    assert b.switch("max", confirmation=token).json()["upgraded"]
+    record = {"at": b.now, "cycle": "month", "unused_months": 11, "pro_credit": 16489,
+              "amount_due": 0, "remaining_credit": 6489}
+    for event in ("paid", "paid", "replayed"):
+        b.event("invoice.paid", b.invoices["in_new"], event)
+    credit = 6489
+
+    def customer(path, params=None):
+        assert path == "customers/cus_test" and "invoice_credit_balance" in params["expand[]"]
+        return {"id": "cus_test", "currency": "usd", "invoice_credit_balance": {"usd": credit}}
+
+    monkeypatch.setattr(b.r, "stripe_get", customer)
+    expected = {"currency": "usd", "remaining_credit": 6489, "last_upgrade": record}
+    assert b.client.post(BALANCE, headers=auth(b.r)).json() == expected
+    b.now = NEW_END["max"] + 15
+    end = stamp(2027, 6, 15) + 15
+    b.current = subscription("max", b.now, end, "in_renewed")
+    doc = invoice("in_renewed", "max", b.now, end)
+    doc.update(starting_balance=-6489, ending_balance=0, amount_due=3511, amount_paid=3511)
+    b.event("invoice.paid", doc, "renewed")
+    credit = 0
+    assert b.client.post(BALANCE, headers=auth(b.r)).json() == dict(expected, remaining_credit=0)
+    assert b.check("max", end, "in_renewed")["last_upgrade"] == record
+
+
+def test_balance_requires_auth_and_is_zero_before_any_customer_exists(billing):
+    b = billing
+    assert b.client.post(BALANCE).status_code == 401
+    assert b.client.post(BALANCE, headers=auth(b.r)).json() == {
+        "currency": "usd", "remaining_credit": 0, "last_upgrade": None}
+
+
+@pytest.mark.parametrize("fields,available", [
+    ({"invoice_credit_balance": {"usd": 651, "eur": 900}}, 651),
+    ({"invoice_credit_balance": {"usd": -651}}, 0),
+    ({"invoice_credit_balance": {"eur": 900}}, 0),
+    ({"currency": "usd", "balance": -651}, 651),
+    ({"currency": "usd", "balance": 651}, 0),
+])
+def test_balance_is_scoped_to_authenticated_customer_and_usd(billing, monkeypatch, fields, available):
+    b = billing
+    b.paid_account("pro_year")
+
+    def customer(path, params=None):
+        assert path == "customers/cus_test"
+        return {"id": "cus_test", **fields}
+
+    monkeypatch.setattr(b.r, "stripe_get", customer)
+    response = b.client.post(BALANCE, headers=auth(b.r),
+                             json={"customer": "cus_other", "stripe_customer": "cus_other"})
+    assert response.json() == {"currency": "usd", "remaining_credit": available, "last_upgrade": None}
+
+
+@pytest.mark.parametrize("customer", [None, "missing", {"id": "cus_test"}, {"id": "cus_test", "deleted": True},
+                                      {"id": "cus_test", "invoice_credit_balance": {"usd": "bad"}},
+                                      {"id": "cus_other", "balance": -999, "currency": "usd"},
+                                      {"id": "cus_test", "balance": -800, "currency": "eur"}])
+def test_balance_lookup_never_guesses_zero_on_failure(billing, monkeypatch, customer):
+    b = billing
+    b.paid_account("pro")
+
+    def read(path, params=None):
+        assert path == "customers/cus_test"
+        if customer is None:
+            raise b.r.HTTPException(503, "Stripe unavailable")
+        if customer == "missing":
+            raise b.r.StripeGone(409, "Customer not found")
+        return customer
+
+    monkeypatch.setattr(b.r, "stripe_get", read)
+    result = b.client.post(BALANCE, headers=auth(b.r))
+    assert result.status_code >= 400 and "remaining_credit" not in result.json()
+    b.check("pro", b.end, "in_old")
+
+
+def test_beta_balance_refuses_live_customer_data(billing, monkeypatch):
+    b = billing
+    b.paid_account("pro")
+    monkeypatch.setattr(b.r, "_beta_service", lambda: True)
+    customer = {"id": "cus_test", "invoice_credit_balance": {"usd": 651}, "livemode": True}
+    monkeypatch.setattr(b.r, "stripe_get", lambda path, params: customer)
+    assert b.client.post(BALANCE, headers=auth(b.r)).status_code == 409
+    customer["livemode"] = False
+    assert b.client.post(BALANCE, headers=auth(b.r)).json()["remaining_credit"] == 651
+
+
+def test_change_of_billing_month_invalidates_a_zero_due_quote(billing):
+    b = billing
+    b.paid_account("pro_year", (stamp(2027, 3, 15), stamp(2028, 3, 15)))
+    b.now = NOW - 1
+    quote = b.switch("max").json()
+    assert (quote["amount_due"], quote["remaining_credit"]) == (0, 6489)
+    b.now = NOW  # One second later a new subscription month has begun.
+    rejected = b.switch("max", confirmation=quote["confirmation"])
+    assert rejected.status_code == 409 and rejected.json()["need"] == "quote_changed"
+    assert all(path != SUB for path, *_ in b.calls)
+    b.check("pro_year", b.end, "in_old")
+    fresh = b.switch("max").json()
+    assert (fresh["amount_due"], fresh["remaining_credit"]) == (0, 4990)
+    assert b.switch("max", confirmation=fresh["confirmation"]).json()["upgraded"]
+    assert b.invoices["in_new"]["ending_balance"] == -4990
+
+
+def test_draft_includes_existing_credit_and_requires_consent_if_it_changes(billing, monkeypatch):
+    b = billing
+    b.paid_account("pro_year", (NOW, NEW_END["max_year"]))
+    balance = -500
+
+    def draft(path, form, **options):
+        assert path == "invoices/create_preview"
+        return dict(b.post(path, form, **options), starting_balance=balance, ending_balance=None)
+
+    monkeypatch.setattr(b.r, "stripe_api", draft)
+    quote = b.switch("max").json()
+    assert (quote["amount_due"], quote["pro_credit"], quote["remaining_credit"]) == (0, 16489, 6989)
+    balance = -499
+    result = b.switch("max", confirmation=quote["confirmation"])
+    assert result.status_code == 409 and result.json()["need"] == "quote_changed"
+    b.check("pro_year", b.end, "in_old")
+
+
+def test_annual_months_retain_the_original_anniversary_after_february(billing):
+    b = billing
+    b.paid_account("pro_year", (stamp(2027, 1, 31), stamp(2028, 1, 31)))
+    for at, left in [(stamp(2027, 2, 28), 10), (stamp(2027, 3, 31) - 1, 10), (stamp(2027, 3, 31), 9)]:
+        b.now = at
+        quote = b.switch("max_year").json()
+        assert (quote["unused_months"], quote["pro_credit"]) == (left, left * 1499)
+
+
+@pytest.mark.parametrize("change", ["missing", "duplicate", "mispriced", "duplicate_on_receipt",
+                                    "wrong_product", "wrong_currency", "extra_proration"])
+def test_annual_upgrade_rejects_incorrect_invoice_adjustments(billing, monkeypatch, change):
+    b = billing
+    b.paid_account("pro_year", (NOW, NEW_END["max_year"]))
+
+    def changed(path, form, **options):
+        result = b.post(path, form, **options)
+        if change == "duplicate_on_receipt" and path != SUB:
+            return result
+        doc = result["latest_invoice"] if path == SUB else result
+        lines = doc["lines"]["data"]
+        if change == "missing":
+            lines.pop(0)
+        elif change.startswith("duplicate"):
+            lines.append(deepcopy(lines[0]))
+        elif change == "wrong_product":
+            lines[0]["pricing"] = {"price_details": {"product": "prod_unrelated"}}
+        elif change == "wrong_currency":
+            lines[0]["currency"] = "eur"
+        elif change == "extra_proration":
+            lines[0]["parent"] = {"type": "invoice_item_details", "invoice_item_details": {"proration": True}}
+        else:
+            lines[0]["amount"] += 1
+        if path == SUB:
+            b.invoices["in_new"] = doc
+        return result
+
+    monkeypatch.setattr(b.r, "stripe_api", changed)
+    if change == "duplicate_on_receipt":
+        token = b.preview("max", months=11)
+        assert b.switch("max", confirmation=token).status_code == 502
+        b.event("invoice.paid", b.invoices["in_new"], "bad_adjustment")
+    else:
+        response = b.switch("max")
+        assert response.status_code == 502 and response.json()["need"] == "max_quote"
+        assert all(path != SUB for path, *_ in b.calls)
+    b.check("pro_year", b.end, "in_old")
 
 
 @pytest.mark.parametrize("history", ["legacy_account", "same_second"])
@@ -318,7 +578,7 @@ def test_new_max_month_can_end_before_preexisting_pro_year(billing, history, out
         b.r.usage.set_account(USER, acct)
     else:
         b.paid_account("pro_year", period=(NOW, NEW_END["max_year"]))
-    token = b.preview("max")
+    token = b.preview("max", months=3 if history == "legacy_account" else 11)
     b.outcome = outcome
     result = b.switch("max", confirmation=token)
     assert result.status_code == 200, result.text
@@ -327,7 +587,8 @@ def test_new_max_month_can_end_before_preexisting_pro_year(billing, history, out
         b.check("pro_year", b.end, "in_old")
         b.now += 30
         b.current = subscription("max", NOW, NEW_END["max"], "in_new")
-        b.invoices["in_new"] = invoice("in_new", "max", NOW, NEW_END["max"], old=b.original)
+        doc = b.invoices["in_new"]
+        doc.update(status="paid", paid=True, amount_remaining=0, amount_paid=doc["amount_due"])
         b.event("invoice.paid", b.invoices["in_new"], "payment")
     else:
         assert result.json()["upgraded"]
@@ -357,12 +618,13 @@ def test_declined_charge_keeps_original_paid_pro(billing):
 def test_pending_requires_paid_invoice_then_tolerates_reordered_events(billing, order):
     b = billing
     b.paid_account("pro_year")
-    token = b.preview("max")
+    token = b.preview("max", months=3)
     b.outcome = "pending"
     result = b.switch("max", confirmation=token)
     assert result.status_code == 200 and result.json()["pending"] and not result.json().get("upgraded")
     assert result.json()["url"] == b.invoices["in_new"]["hosted_invoice_url"]
     waiting = b.check("pro_year", b.end, "in_old")
+    assert waiting["last_upgrade"] is None
     assert waiting["payment_pending"] and waiting["pending_to"] == "max"
     # Retrying an unconfirmed update must resume the existing Stripe invoice.
     resumed = b.switch("max").json()
@@ -370,17 +632,21 @@ def test_pending_requires_paid_invoice_then_tolerates_reordered_events(billing, 
     assert b.switch("max_year").status_code == 409
     assert [path for path, *_ in b.calls].count(SUB) == 1
     b.event("invoice.payment_failed", b.invoices["in_new"], "declined")
-    assert b.check("pro_year", b.end, "in_old")["payment_failed"]
+    failed = b.check("pro_year", b.end, "in_old")
+    assert failed["payment_failed"] and failed["last_upgrade"] is None
     b.now += 120
     b.current = subscription("max", NOW, NEW_END["max"], "in_new")
     if order == "update_first":
         b.event("customer.subscription.updated", b.current, "updated")
         b.check("pro_year", b.end, "in_old")
-    b.invoices["in_new"] = invoice("in_new", "max", NOW, NEW_END["max"], old=b.original)
+    doc = b.invoices["in_new"]
+    doc.update(status="paid", paid=True, amount_remaining=0, amount_paid=doc["amount_due"])
     b.event("invoice.paid", b.invoices["in_new"], "paid")
     if order == "paid_first":
         b.event("customer.subscription.updated", b.current, "updated")
     paid = b.check("max", NEW_END["max"], "in_new")
+    assert paid["last_upgrade"] == {"at": NOW, "cycle": "month", "unused_months": 3,
+                                    "pro_credit": 4497, "amount_due": 5503, "remaining_credit": 0}
     assert not paid["payment_pending"] and not paid["payment_failed"] and not paid["pending_to"]
     b.event("invoice.paid", b.invoices["in_old"], "late_old", created=b.start)
     b.check("max", NEW_END["max"], "in_new")
@@ -455,7 +721,7 @@ def test_invalidated_quote_cannot_trigger_a_subscription_update(billing, monkeyp
 def test_lost_response_recovers_paid_receipt_without_a_second_charge(billing, monkeypatch):
     b = billing
     b.paid_account("pro_year")
-    token = b.preview("max")
+    token = b.preview("max", months=3)
 
     def lose_response(path, form, **options):
         doc = b.post(path, form, **options)
@@ -473,6 +739,7 @@ def test_lost_response_recovers_paid_receipt_without_a_second_charge(billing, mo
     b.switch("max", confirmation=token)
     b.check("max", NEW_END["max"], "in_new")
     assert [path for path, *_ in b.calls].count(SUB) == 1
+    assert [line["amount"] for line in b.invoices["in_new"]["lines"]["data"]] == [-4497, 10000]
 
 
 def test_paid_webhook_overtaking_pending_response_wins(billing, monkeypatch):

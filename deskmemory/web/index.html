@@ -618,6 +618,17 @@
     background: linear-gradient(100deg, rgba(242,138,170,.14), rgba(181,123,255,.14) 50%, rgba(90,169,255,.14)); }
   .subtry .tier { flex: none; height: 20px; font-size: 11px; padding: 0 7px; }
   .credcard .packs { margin-top: 12px; }
+  #subBalance { display:inline-flex; align-items:center; gap:12px; padding:6px 12px; min-height:34px; font-size:13px; }
+  #subBalance::after { content:""; width:7px; height:7px; border:solid currentColor; border-width:0 2px 2px 0;
+    transform:translateY(-2px) rotate(45deg); }
+  #subBalance[aria-expanded="true"]::after { transform:translateY(2px) rotate(225deg); }
+  #subBalanceDetails { margin-bottom:18px; font-size:14px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+  #subBalanceResult { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap:16px 32px; }
+  #subBalanceResult strong { display:block; margin:4px 0; font-size:24px; color:var(--accent); }
+  #subBalanceResult dl { display:grid; grid-template-columns:1fr auto; gap:5px 12px; margin:10px 0 0; font-size:13px; }
+  #subBalanceResult dd { margin:0; text-align:right; font-weight:650; }
+  #subBalanceDetails footer { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; justify-content:space-between;
+    margin-top:14px; padding-top:12px; border-top:1px dashed var(--dash); }
   .btn.wide { width: 100%; justify-content: center; }
   .arl { font-size: 12px; line-height: 1.6; color: var(--muted); margin-top: 8px; } .arl a { color: inherit; }
   .welbar { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; font-size: 14px; }
@@ -952,7 +963,7 @@
   .code-inbox.repeat strong { font-size:15px; font-weight:800; line-height:1.35; margin-bottom:5px; }
   .code-inbox.repeat .dmGlyph { margin-top:1px; }
   .code-inbox.repeat b { font-weight:750; }
-  #modalBody:has(.renewalReasons) { min-width:0; max-height:calc(100vh / var(--z, 1) - 36px); overflow-y:auto; }
+  #modalBody:has(.renewalReasons, #cbYes:not(.danger)) { min-width:0; max-height:calc(100vh / var(--z, 1) - 36px); overflow-y:auto; }
   .renewalReasons { margin:0; padding:0; min-width:0; border:0; }
   .renewalReasons legend { padding:0; margin-bottom:8px; font-weight:700; }
   .renewalReasons .ceopt { gap:10px; align-items:center; padding:9px 12px; border:1.5px solid var(--line); border-radius:8px; }
@@ -962,7 +973,7 @@
   .renewalReasons .ceopt:has(:focus-visible) { outline:2px solid var(--accent); outline-offset:2px; }
   .renewalReasons textarea.cdin { margin-top:6px; resize:vertical; }
   #ecReasonError { color:var(--err); font-size:13px; font-weight:600; line-height:1.5; min-height:1.5em; margin:8px 0 12px; }
-  #modalBody:has(.renewalReasons) .row { flex-wrap:wrap; }
+  #modalBody:has(.renewalReasons, #cbYes:not(.danger)) .row { flex-wrap:wrap; }
   #modalBody:has(.renewalReasons) #cbYes:disabled { background:#E6E6E9; color:#605F69; border-color:#B9B8BF; box-shadow:none; opacity:1; cursor:not-allowed; }
   #modalBody:has(#ecCode,#idCode), #lock .lkbox:has(#idCode) { max-height:calc(100vh / var(--z, 1) - 34px); overflow-y:auto; }
   #ecInbox { margin-bottom:12px; }
@@ -2328,7 +2339,7 @@
   #purchaseSuccess svg { width: 66px; display: block; margin: auto; }
   #purchaseSuccess h2 { font-size: 20px; font-weight: 800; color: var(--ink); letter-spacing: 0; text-transform: none;
     line-height: 1.3; margin: 12px 0 8px; text-wrap: balance; }
-  #purchaseSuccess p { margin: 0 0 18px; line-height: 1.6; font-size: 14px; text-wrap: pretty; }
+  #purchaseSuccess p { margin: 0 0 18px; line-height: 1.6; font-size: 14px; text-wrap: pretty; white-space:pre-line; }
   #purchaseSuccess button { min-width: 140px; justify-content: center; }
   #purchaseSuccess .paperBit { position: absolute; z-index: -1; top: 0; width: 9px; height: 6px; pointer-events: none;
     animation: purchaseRain linear infinite; }
@@ -8494,8 +8505,20 @@ function showPurchase(m, previous, pack = false) {
   box.setAttribute("aria-labelledby", "purchaseTitle");
   box.setAttribute("aria-describedby", "purchaseDetail");
   const title = pack ? t("payPoints") : t("payDone", m.plan === "max" ? "Max" : "Pro");
-  const detail = pack ? "+" + (m.credits - (previous.credits || 0)).toLocaleString() + localPrice(" Credits", " 点", " 點")
+  let detail = pack ? "+" + (m.credits - (previous.credits || 0)).toLocaleString() + localPrice(" Credits", " 点", " 點")
     : t(m.plan === "max" ? "payUnlockMax" : "payUnlockPro");
+  // Only the new, settled upgrade receipt belongs in this celebration.
+  const last = m.last_upgrade;
+  if (!pack && previous.plan === "pro" && previous.billing_cycle === "year" && m.plan === "max" &&
+      last?.at && last.at !== previous.last_upgrade?.at && last.cycle === m.billing_cycle &&
+      validProCredit(last) && billingAmount(last.amount_due)) {
+    const credit = billingUSD(last.pro_credit), due = billingUSD(last.amount_due), left = billingUSD(last.remaining_credit);
+    const path = [t("settings"), t("subscription"), balanceLabel()].join(" → ");
+    detail = localPrice(
+      `Pro credit ${credit} · Due today ${due}\nBilling credit left ${left}\n\nView details in ${path}.`,
+      `Pro 抵扣 ${credit}，本次应付 ${due}。\n剩余账单余额 ${left}。\n\n可在「${path}」查看。`,
+      `Pro 折抵 ${credit}，本次應付 ${due}。\n剩餘帳單餘額 ${left}。\n\n可在「${path}」查看。`);
+  }
   box.innerHTML = `<div class="errbox">${faceBrain("happy")}<h2 id="purchaseTitle">${esc(title)}</h2>
     <p id="purchaseDetail">${esc(detail)}</p><button type="button" class="btn dark" autofocus>${esc(t("ok"))}</button></div>`;
   // Reuse a fixed set of pieces. Removing the dialog cancels all animations, without timers.
@@ -10313,18 +10336,29 @@ function drawLogin(mode, email) {
     if (r.need === "mail") { err(t("mailFail")); return true; }
     return false;
   };
-  const done = async () => { await loadMe(); leaveAuth(); };
+  const done = async () => { await loadMe(); await leaveAuth(); };
   if (mode === "signin") {
+    const account = $("lgEmail"), password = $("lgPw"), totp = $("lgTotp"), submit = $("lgGo");
     $("lgGoogle").onclick = () => googleWait();
-    $("lgGo").onclick = async () => {
-      const r = await authCall("login", { email: $("lgEmail").value, password: $("lgPw").value, totp: $("lgTotp").value });
-      if (r.need === "totp") { err(r.error); $("lgTotpBox").style.display = ""; $("lgTotp").focus(); return; }
+    submit.onclick = async () => {
+      const r = await authCall("login", { email: account.value, password: password.value, totp: totp.value });
+      if (!submit.isConnected) return;
+      if (r.need === "totp") { err(r.error); $("lgTotpBox").style.display = ""; totp.focus(); return; }
       if (answer(r)) return;
       if (r.status === 401) return err(t("wrongPw"));
       if (r.error) return err(r.error);
-      done();
+      await done();
     };
-    $("lgPw").onkeydown = $("lgTotp").onkeydown = (e) => { if (e.key === "Enter") $("lgGo").click(); };
+    account.onkeydown = password.onkeydown = totp.onkeydown = e => {
+      if (e.key !== "Enter" || e.defaultPrevented || e.isComposing || e.keyCode === 229 ||
+          e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      e.preventDefault();
+      if (e.repeat || submit.disabled) return;
+      if (!account.value.trim()) return account.focus();
+      if (!password.value) return password.focus();
+      if ($("lgTotpBox").style.display !== "none" && !totp.value.trim()) return totp.focus();
+      submit.click();
+    };
     $("lgForgot").onclick = () => showLogin("forgot", $("lgEmail").value);
     $("lgNew").onclick = () => showLogin("signup", $("lgEmail").value);
     busy("lgGoogle", "lgGo");
@@ -10385,12 +10419,21 @@ const introNote = () => localPrice("First month $8.99, then $16.99/month until c
 const yearKey = plan => plan === "max" ? "max_year" : "pro_year";
 // Billing dates use the end of the paid period. plan_until can include grace time.
 const billingDate = ts => Number.isFinite(ts) && ts > 0 ? fmt(ts).slice(0, 10) : "";
+const balanceLabel = () => localPrice("Billing credit & details", "账单余额与抵扣明细", "帳單餘額與折抵明細");
+const balanceRefresh = () => localPrice("Refresh", "刷新", "重新整理");
+const billingUSD = cents => "US$" + (cents / 100).toFixed(2);
+const billingAmount = n => Number.isSafeInteger(n) && n >= 0;
+const validProCredit = row => [row.unused_months,row.pro_credit,row.remaining_credit].every(billingAmount) && row.unused_months <= 11;
 const nextName = n => "Pro · " + cycleText(n.cycle === "year");
 const scheduledLine = n => t("nextPlan", billingDate(n.at), nextName(n));
 const priceFor = (plan, year) => year ? yearTotal(plan) : plan === "max"
   ? String(billing.max_price || "$100").split("/")[0].trim() : PRICE();
 function renewalTerms(plan, year) {
   const price = priceFor(plan, year);
+  if (plan === "max") return localPrice(
+    `The standard renewal rate is ${price} per ${year ? "year" : "month"} before taxes and credits. Renews automatically until canceled.`,
+    `标准续费价为每${year ? "年" : "月"} ${price}，实际金额会计入适用税费和可用抵扣。自动续费，可随时取消。`,
+    `標準續訂價為每${year ? "年" : "月"} ${price}，實際金額會計入適用稅費和可用折抵。自動續訂，可隨時取消。`);
   return year
     ? localPrice(`Renews at ${price} per year plus applicable taxes until canceled.`,
         `之后每年自动续费 ${price}，另加适用税费，可随时取消。`,
@@ -10402,21 +10445,107 @@ function renewalTerms(plan, year) {
 async function confirmUpgrade(quote, to) {
   if (quote.to !== to || quote.currency !== "usd" || !Number.isSafeInteger(quote.amount_due) ||
       quote.amount_due < 0 || typeof quote.confirmation !== "string" || !quote.confirmation) return null;
-  const year = to === "max_year", due = "US$" + (quote.amount_due / 100).toFixed(2);
-  const credit = localPrice(`After credit for unused Pro time, you pay ${due} today.`,
-    `抵扣 Pro 剩余时间后，本次应付 ${due}。`, `折抵 Pro 剩餘時間後，本次應付 ${due}。`);
-  const term = year ? localPrice("The new billing period runs for a full year from confirmation. Max activates once payment succeeds.",
+  const usd = billingUSD;
+  const year = to === "max_year", due = usd(quote.amount_due);
+  // The relay supplies the actual annual-plan credit, including any discount. Never infer it from the list price.
+  const {unused_months: months, pro_credit: credit, remaining_credit: balance} = quote;
+  let summary, carry, lookup;
+  if ([months, credit, balance].some(v => v !== undefined)) {
+    if (!validProCredit(quote)) return null;
+    const maxPrice = priceFor("max", year);
+    summary = localPrice(
+      `We exclude Pro months that have already started.\nMax ${year ? "yearly" : "monthly"} · ${maxPrice}\nCredit for ${months} full ${months === 1 ? "month" : "months"} of Pro · ${usd(credit)}\nDue today · ${due}`,
+      `已开始的 Pro 订阅月不参与抵扣。\nMax ${year ? "年付" : "月付"} · ${maxPrice}\n剩余 ${months} 个完整月可抵扣 ${usd(credit)}。\n本次应付 ${due}。`,
+      `已開始的 Pro 訂閱月不列入折抵。\nMax ${year ? "年付" : "月付"} · ${maxPrice}\n剩餘 ${months} 個完整月可折抵 ${usd(credit)}。\n本次應付 ${due}。`);
+    if (balance) carry = localPrice(
+      `Your remaining ${usd(balance)} will automatically apply to future invoices. It won’t be refunded to your card.`,
+      `账单余额 ${usd(balance)} 将自动抵扣后续账单，不会退回原支付卡。`,
+      `帳單餘額 ${usd(balance)} 將自動折抵後續帳單，不會退回原付款卡。`);
+    const path = [t("settings"), t("subscription"), balanceLabel()].join(" → ");
+    lookup = localPrice(`After upgrading, see ${path}.`, `升级后可在「${path}」查看。`, `升級後可在「${path}」查看。`);
+  } else {
+    // Monthly Pro and older relays only return the amount due.
+    summary = localPrice(`After credit for unused Pro time, you pay ${due} today.`,
+      `抵扣 Pro 剩余时间后，本次应付 ${due}。`, `折抵 Pro 剩餘時間後，本次應付 ${due}。`);
+  }
+  const term = !quote.amount_due ? localPrice(
+    `Max starts on confirmation and runs for a full ${year ? "year" : "month"}.`,
+    `确认升级后 Max 立即生效，新账期从确认时起算${year ? "一年" : "一个月"}。`,
+    `確認升級後 Max 立即生效，新帳期從確認時起算${year ? "一年" : "一個月"}。`)
+    : year ? localPrice("The new billing period runs for a full year from confirmation. Max activates once payment succeeds.",
     "新账期从确认下单时起算一年。付款成功后，Max 立即生效。", "新帳期從確認下單時起算一年。付款成功後，Max 立即生效。")
     : localPrice("The new billing period runs for a full month from confirmation. Max activates once payment succeeds.",
     "新账期从确认下单时起算一个月。付款成功后，Max 立即生效。", "新帳期從確認下單時起算一個月。付款成功後，Max 立即生效。");
   const date = billingDate(quote.billing_until);
   return confirmBox(t("toMax") + " · " + cycleText(year),
-    [credit, term, date && localPrice(`Your next renewal is expected on ${date}.`,`预计续费日为 ${date}。`,`預計續訂日為 ${date}。`), renewalTerms("max",year)].filter(Boolean).join("\n\n"),
+    [summary, carry, term, date && localPrice(`Your next renewal is expected on ${date}.`,`预计续费日为 ${date}。`,`預計續訂日為 ${date}。`), renewalTerms("max",year), lookup].filter(Boolean).join("\n\n"),
     localPrice(`Confirm ${due}`, `确认支付 ${due}`, `確認支付 ${due}`), {billing:true,cancel:t("back")});
 }
 let billingAction = null, billingIssue = null, billingSeq = 0;
 const billingOwner = () => JSON.stringify([me?.user,me?.preview]);
 const billingPending = () => me?.payment_pending || (payWait?.kind === "upgrade" && payWait.was.user === me?.user);
+function subscriptionHeading() {
+  const title = `<div class="head"><h1>${t("subscription")}</h1>`;
+  if (!me?.signed_in || me.preview) return title + "</div>";
+  const invoices = localPrice("View invoices in Manage subscription.",
+    "可在「管理订阅」中查看发票。", "可在「管理訂閱」中查看發票。");
+  return `${title}<button id="subBalance" type="button" class="btn" aria-expanded="false"
+    aria-controls="subBalanceDetails">${esc(balanceLabel())}</button></div>
+    <section class="card" id="subBalanceDetails" aria-labelledby="subBalance" hidden>
+      <div id="subBalanceResult" role="status" aria-live="polite"></div>
+      <footer><span class="meta">${me.why === "comped" ? "" : invoices}</span>
+        <button id="subBalanceRefresh" type="button" class="btn sm">${balanceRefresh()}</button>
+      </footer></section>`;
+}
+function balanceHtml(data) {
+  if (data?.error || data?.currency !== "usd" || !billingAmount(data.remaining_credit)) return "";
+  const last = data.last_upgrade;
+  if (last !== null && (!last || !Number.isSafeInteger(last.at) || last.at <= 0 || last.at >= 253402300800 ||
+    !["month","year"].includes(last.cycle) || !validProCredit(last) || !billingAmount(last.amount_due))) return "";
+  const current = `<div><b>${localPrice("Available billing credit", "当前可用账单余额", "目前可用帳單餘額")}</b>
+    <strong>${billingUSD(data.remaining_credit)}</strong>
+    <div class="meta">${localPrice("This balance applies automatically to future invoices. AI Credits are separate.",
+      "余额将自动抵扣后续账单，与 AI 点数分开计算。", "餘額將自動折抵後續帳單，與 AI 點數分開計算。")}</div></div>`;
+  if (!last) return current;
+  const n = last.unused_months;
+  const months = localPrice(`Credit for ${n} full ${n === 1 ? "month" : "months"} of Pro`,
+    `剩余 ${n} 个完整月抵扣`, `剩餘 ${n} 個完整月折抵`);
+  const row = (label, cents) => `<dt>${label}</dt><dd>${billingUSD(cents)}</dd>`;
+  return current + `<div><b>${localPrice("Last upgrade from annual Pro", "最近一次 Pro 年付升级", "最近一次 Pro 年付升級")}</b>
+    <div class="meta">${billingDate(last.at)} · Pro ${cycleText(true)} → Max ${cycleText(last.cycle === "year")}</div>
+    <dl>${row(months, last.pro_credit)}
+      ${row(localPrice("Due at upgrade", "升级时应付", "升級時應付"), last.amount_due)}
+      ${row(localPrice("Balance after upgrade", "升级时结余", "升級時結餘"), last.remaining_credit)}</dl></div>`;
+}
+// A balance lookup never locks plan changes. Keep the response local to this account and page.
+function wireBalance() {
+  const toggle = $("subBalance");
+  if (!toggle) return;
+  const panel = $("subBalanceDetails"), result = $("subBalanceResult"), refresh = $("subBalanceRefresh");
+  const owner = billingOwner(), active = () => toggle.isConnected && page === "set:sub" && me?.signed_in && owner === billingOwner();
+  let loaded = false;
+  const load = async () => {
+    if (!active() || refresh.disabled || billingAction) return;
+    refresh.disabled = true;
+    result.textContent = t("loadingPage") + "…";
+    const data = await api("/api/billing/balance", {}).catch(() => null);
+    if (!active()) return;
+    const html = balanceHtml(data);
+    loaded = !!html;
+    if (loaded) result.innerHTML = html;
+    else result.textContent = localPrice("Couldn't load your billing credit. Please try again.",
+      "暂时无法查询账单余额，请重试。", "暫時無法查詢帳單餘額，請再試一次。");
+    refresh.textContent = loaded ? balanceRefresh() : t("retry");
+    refresh.disabled = !!billingAction;
+  };
+  toggle.onclick = () => {
+    if (!active()) return;
+    panel.hidden = !panel.hidden;
+    toggle.setAttribute("aria-expanded", String(!panel.hidden));
+    if (!panel.hidden && !loaded) return load();
+  };
+  refresh.onclick = load;
+}
 function billingStatus() {
   if (!me?.signed_in) return "";
   const messages = [], actions = [];
@@ -10477,8 +10606,8 @@ function planCards() {
       "当前为赠送的 Pro，暂不支持直接升级。", "目前為贈送的 Pro，暫不支援直接升級。");
     actions.max = `<button type="button" class="dp-action" data-compare="max">${label}</button><div class="dp-agree">${note}</div>`;
   } else if (current === "pro" && changeable) {
-    const note = localPrice("Review the credit for unused Pro time before confirming your payment.",
-      "确认付款前可查看抵扣 Pro 剩余时间后的金额。","確認付款前可查看折抵 Pro 剩餘時間後的金額。");
+    const note = localPrice("Review your Pro credit and the amount due before confirming.",
+      "确认升级前可查看 Pro 抵扣金额和本次应付金额。","確認升級前可查看 Pro 折抵金額和本次應付金額。");
     actions.max = `<button class="dp-action" id="subMaxPortal">${t("toMax")}</button><div class="dp-agree">${note}</div>`;
   } else if (!["max","pro"].includes(current) && !comped) {
     actions.max = buy("subMax", t("upMax"));
@@ -10698,6 +10827,7 @@ function wireSub() {
   if ($("subGo")) $("subGo").onclick = () => startBuy("pro");
   if ($("subMax")) $("subMax").onclick = () => startBuy("max");
   if ($("subRefresh")) $("subRefresh").onclick = refreshSubscription;
+  wireBalance();
   wirePromo();
   const bind = (id, task) => {
     const btn = $(id);
@@ -10734,7 +10864,7 @@ function wireSub() {
 function renderSubscription() {
   if (promo && promo.owner !== me?.user) promo = null;
   const wel = me?.plan === "welcome";
-  mainFor("set:sub").innerHTML = `<div class="head"><h1>${t("subscription")}</h1></div>
+  mainFor("set:sub").innerHTML = `${subscriptionHeading()}
     ${billingStatus()}
     ${wel ? `<div class="card welbar"><span>${giftText("welBanner", (me.points_used || 0).toLocaleString(), (me.points_limit || 0).toLocaleString())} ${diaryGiftLine()}</span></div>` : ""}
     ${planCards()}
@@ -14588,6 +14718,7 @@ const mini = (() => {
   askBtn.onclick = () => run("ask");
   window.addEventListener("keydown", e => {
     if (capturingKey || composing || e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Enter" && e.target?.closest?.(".auth-card input")) return;
     // Windows consumes a registered hotkey. This also works in a focused browser tab.
     if (isKey(e, "quick")) {
       e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) mode("toggle", false); return;

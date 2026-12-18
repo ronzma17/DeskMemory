@@ -51,6 +51,7 @@ Stripe 测试时钟只会推进 Stripe 侧的时间。服务端使用当前时�
 - 先确认沙盒名称和 `livemode=false`。按 Stripe 的[测试订阅保留规则](https://support.stripe.com/questions/data-retention-policy-for-test-subscriptions)，测试订阅通常在创建 90 天后自动取消。单独核对 Dashboard 的 **Test auto-cancellation**、订阅的 `cancel_at`、`cancel_at_period_end` 和 `schedule`。不要为核账更改这些设置。
 - Max 预约降级时，核实 Schedule 的 `end_behavior=release`，Max 阶段结束时间、Pro 阶段开始时间和 Firestore 账号中的 `next_plan.at` 应一致。取消预约后须确认 Schedule 已释放、Max 仍有效、没有新扣款。降级实际生效后，再测一次 Pro 升级报价和期末停止续费。
 - 核对已付发票的服务期和账号的 `paid_invoice`、`invoice_start`、`invoice_end`。以 UTC 时间戳比较。正常付费账号的 `until` 含 24 小时宽限，实际账期以 `invoice_end` 为准。首次结算后若该值仍为 0，需排查两类事件的投递与匹配，不能只看套餐名称。
+- 按 [Pro 年付升级验收表](BETA.md#pro-年付升级的抵扣验收) 核对报价、发票明细和 [Stripe 客户账单余额](https://docs.stripe.com/billing/customer/balance)。例如年费 179.88 美元，首月升 Max 月付，在无税、无原余额时应有一笔 100 美元的 Max 费用和一笔 −164.89 美元的抵扣。核对发票 `total=-6489`、`amount_due=0`、`ending_balance=-6489`（美分）及 `status=paid`。余下 64.89 美元用于抵扣后续账单，不退回银行卡，也不增加 DeskMemory 点数。重复投递后余额与账期均不变。
 - 在 Beta Firestore 的 `usage` 集合按 `user` 精确匹配登录邮箱（小写，保留加号后缀），查看 `day` 为 `credits-bought` 和 `credits-used` 的两条数据。加购余额为 `max(0, bought.n - used.n)`，缺少已用记录按 0 处理。与本人 `/v1/me` 的 `credits` 交叉核对。`credits_last` 只表示时间。核对每个已付点数包在 `fulfilled` 中各有一条对应的 Checkout 凭据，另查退款和争议调整。零初始余额且无消费、退款或冻结时，5 美元和 20 美元两包合计 16,000 点。
 - 只汇报账号代称、金额、账期、余额与核对结果。不要转发密钥、验证码、凭据 ID 或完整支付链接。
 

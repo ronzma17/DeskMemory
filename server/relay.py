@@ -2275,7 +2275,8 @@ def _stripe_error(e) -> HTTPException:
     return HTTPException(502, f"Stripe said {e.code}")
 
 
-STRIPE_STATE = ("stripe_customer", "stripe_sub", "paid_plan", "cancels", "next_plan", "paid_invoice", "billing_cycle")
+STRIPE_STATE = ("stripe_customer", "stripe_sub", "paid_plan", "cancels", "next_plan", "paid_invoice", "billing_cycle",
+                "last_upgrade")
 
 
 def _forget_stripe(user: str) -> None:
@@ -2741,17 +2742,112 @@ def _upgrade_target(to):
     return target
 
 
-# Stripe rejects proration_date when the anchor is "now". Set the same policy
-# on both calls and re-quote at confirmation, before reserving an update.
-_UPGRADE_TERMS = {"billing_cycle_anchor": "now", "proration_behavior": "always_invoice"}
+def _annual_upgrade_credit(snapshot, item, invoice, now):
+    """Value only unstarted months of the paid Pro year, in whole cents."""
+    if _price_of(item) not in YEAR_CENTS:
+        return None
+    error = _PlanProblem(409, "current_invoice", "Check the current Pro year before upgrading")
+    start = item.get("current_period_start") or snapshot.get("current_period_start")
+    end = item.get("current_period_end") or snapshot.get("current_period_end")
+    line, cents = _term_line(invoice)
+    period = line.get("period") or {}
+    source = (line.get("parent") or {}).get("subscription_item_details") or {}
+    price = item.get("price")
+    product = _stripe_id(price.get("product")) if isinstance(price, dict) else ""
+    amount = line.get("amount")
+    if (not product or type(start) is not int or type(end) is not int or not 0 < start <= now < end
+            or invoice.get("currency") != "usd" or invoice.get("paid") is False or invoice.get("amount_remaining")
+            or (invoice.get("lines") or {}).get("has_more") or invoice.get("pre_payment_credit_notes_amount")
+            or invoice.get("post_payment_credit_notes_amount")
+            or not _price_id(item) or _price_id(line) != _price_id(item) or cents != _price_of(item)
+            or line.get("quantity", 1) != 1 or line.get("proration") or source.get("proration")
+            or _stripe_id(source.get("subscription_item") or line.get("subscription_item")) not in ("", item["id"])
+            or period.get("start") != start or period.get("end") != end
+            or type(amount) is not int or not 0 <= amount <= cents):
+        raise error
+    # Discounts are allocated per line. A prior invoice balance, taxes and
+    # unrelated items change amount_paid, but do not change the Pro price.
+    discounts = line.get("discount_amounts") or []
+    if not discounts and invoice.get("total_discount_amounts"):
+        if len(invoice["lines"]["data"]) != 1:
+            raise error
+        discounts = invoice["total_discount_amounts"]
+    for discount in discounts:
+        if (not isinstance(discount, dict) or type(discount.get("amount")) is not int
+                or not 0 <= discount["amount"] <= amount):
+            raise error
+        amount -= discount["amount"]
+    # On a single-line invoice the net subtotal also caps the credit when
+    # older Stripe payloads omit the discount allocation.
+    if len(invoice["lines"]["data"]) == 1:
+        net = invoice.get("total_excluding_tax")
+        if net is None:
+            net = invoice.get("total")
+        if type(net) is not int or net < 0:
+            raise error
+        amount = min(amount, net)
+    try:
+        months = _unused_months(start, end, now, include_boundary=False)
+    except HTTPException:
+        raise error from None
+    return {"start": start, "end": end, "credit_product": product,
+            "unused_months": months, "pro_credit": amount * months // 12}
 
 
-def _upgrade_preview(acct, item, target):
+def _upgrade_terms(credit, *, preview):
+    # Stripe rejects proration_date together with "now". An annual credit
+    # replaces automatic proration in the same atomic subscription change.
+    terms = {"billing_cycle_anchor": "now", "proration_behavior": "none" if credit else "always_invoice"}
+    if preview:
+        terms = {f"subscription_details[{key}]": value for key, value in terms.items()}
+    if credit and credit["pro_credit"]:
+        name = "invoice_items" if preview else "add_invoice_items"
+        terms.update({f"{name}[0][price_data][product]": credit["credit_product"],
+                      f"{name}[0][price_data][currency]": "usd",
+                      f"{name}[0][price_data][unit_amount]": -credit["pro_credit"],
+                      f"{name}[0][quantity]": 1})
+    return terms
+
+
+def _matches_upgrade_credit(doc, row, cents, request):
+    """Reject extra, missing or duplicate adjustments, even on a zero-due invoice."""
+    lines = doc.get("lines") or {}
+    if row.get("amount") != cents or lines.get("has_more"):
+        return False
+    others = [line for line in lines.get("data", []) if line is not row]
+    if not request["pro_credit"]:
+        return not others
+    if len(others) != 1:
+        return False
+    line = others[0]
+    parent = line.get("parent") or {}
+    details = (line.get("pricing") or {}).get("price_details") or {}
+    price = line.get("price")
+    product = details.get("product") or (price.get("product") if isinstance(price, dict) else None)
+    return (line.get("amount") == -request["pro_credit"] and line.get("currency", "usd") == "usd"
+            and line.get("quantity", 1) == 1 and line.get("type", "invoiceitem") == "invoiceitem"
+            and parent.get("type", "invoice_item_details") == "invoice_item_details"
+            and not line.get("proration") and not (parent.get("invoice_item_details") or {}).get("proration")
+            and (not product or _stripe_id(product) == request["credit_product"]))
+
+
+def _invoice_credit_after(doc):
+    # Draft invoices may have no ending_balance until finalization.
+    ending = doc.get("ending_balance")
+    if ending is None:
+        starting, total = doc.get("starting_balance", 0), doc.get("total")
+        if type(starting) is not int or type(total) is not int:
+            return None
+        ending = starting + total
+    return max(0, -ending) if type(ending) is int else None
+
+
+def _upgrade_preview(acct, item, target, credit):
     form = {"subscription": acct["stripe_sub"], "customer": acct["stripe_customer"],
             "subscription_details[items][0][id]": item["id"],
             "subscription_details[items][0][price]": target["price"],
             "subscription_details[items][0][quantity]": 1,
-            **{f"subscription_details[{k}]": v for k, v in _UPGRADE_TERMS.items()}}
+            **_upgrade_terms(credit, preview=True)}
     doc = stripe_api("invoices/create_preview", form)
     due = doc.get("amount_due")
     row, cents = _term_line(doc, verified=target)
@@ -2761,7 +2857,14 @@ def _upgrade_preview(acct, item, target):
             or type(due) is not int or due < 0 or _price_id(row) != target["price"]
             or _plan_cents().get(cents) != "max" or _terms(cents).get("billing_cycle") != target["cycle"]):
         raise _PlanProblem(502, "max_quote", "Could not verify the upgrade price")
-    return due, (row.get("period") or {}).get("end")
+    quote = {"amount_due": due}
+    if credit:
+        balance = _invoice_credit_after(doc)
+        if balance is None or not _matches_upgrade_credit(doc, row, cents, credit):
+            raise _PlanProblem(502, "max_quote", "Could not verify the Pro credit")
+        quote.update(unused_months=credit["unused_months"], pro_credit=credit["pro_credit"],
+                     remaining_credit=balance)
+    return quote, (row.get("period") or {}).get("end")
 
 
 def _pending_payment(user, acct, to, invoice, pending, target):
@@ -2769,6 +2872,7 @@ def _pending_payment(user, acct, to, invoice, pending, target):
     row, cents = _term_line(invoice, verified=target)
     if (not inv or not target["price"] or _price_id(row) != target["price"]
             or _plan_cents().get(cents) != "max" or _terms(cents).get("billing_cycle") != target["cycle"]
+            or ("pro_credit" in target and not _matches_upgrade_credit(invoice, row, cents, target))
             or _subscription_id(invoice) != acct["stripe_sub"] or
             _stripe_id(invoice.get("customer")) != acct["stripe_customer"]):
         raise HTTPException(502, "Could not verify payment")
@@ -2865,6 +2969,9 @@ def _upgrade(user, acct, to, confirmation):
         if (actual != to or _plan_cents().get(cents) != "max" or prior.get("invoice", last["id"]) != last["id"]
                 or prior.get("to", to) != to):
             raise _PlanProblem(409, "pending_invoice", "Another payment is pending. Review it in Manage subscription")
+        prior_request = prior or acct.get("switch_request") or {}
+        if "pro_credit" in prior_request:
+            target.update({k: prior_request[k] for k in ("pro_credit", "credit_product", "unused_months")})
         return _pending_payment(user, acct, to, last, snapshot["pending_update"], target)
     latest_id = last["id"]
     # When an authentication challenge expires, the void invoice can remain
@@ -2901,15 +3008,20 @@ def _upgrade(user, acct, to, confirmation):
         at = now
     # The original timestamp authenticates the quote and limits its lifetime.
     # It must not override the actual billing time on either Stripe request.
-    due, end = _upgrade_preview(acct, item, target)
-    # Bind the confirmation to the user, previous period, exact item, price and total.
-    key = _switch_key("upgrade", user, sub, latest_id, last["id"], item["id"], _price_id(item), target, due, at)
+    credit = _annual_upgrade_credit(snapshot, item, last, now)
+    quote, end = _upgrade_preview(acct, item, target, credit)
+    # Two quotes can both be $0 but leave different balances across an anniversary.
+    key = _switch_key("upgrade", user, sub, latest_id, last["id"], item["id"], _price_id(item),
+                      target, credit, quote, at)
     token = f"{at}.{_sign(key)}"
     if not confirmation:
-        return {"preview": True, "confirmation": token, "currency": "usd", "amount_due": due,
+        return {"preview": True, "confirmation": token, "currency": "usd", **quote,
                 "to": to, "billing_until": end}
     if not hmac.compare_digest(token, str(confirmation)):
         raise _PlanProblem(409, "quote_changed", "The price or selection changed. Review the new quote")
+
+    if credit:
+        target.update({k: credit[k] for k in ("pro_credit", "credit_product", "unused_months")})
 
     def reserve(current):
         lock = current.get("switch_request") or {}
@@ -2924,21 +3036,24 @@ def _upgrade(user, acct, to, confirmation):
         return True
     if not _update_account(user, reserve):
         raise HTTPException(409, "Account changed")
-    if snapshot.get("schedule"):
-        try:
+    try:
+        if snapshot.get("schedule"):
             _release_paid_downgrade(user, acct, quoted_item=item["id"])
-            if _upgrade_preview(acct, item, target)[0] != due:
+            if _upgrade_preview(acct, item, target, credit)[0] != quote:
                 raise _PlanProblem(409, "quote_changed", "Review the new quote")
-        except HTTPException:
-            # We have not submitted a subscription update. A failed release
-            # or changed quote must not block a fresh, explicit confirmation.
-            def undo(current):
-                if (current.get("switch_request") or {}).get("key") == key:
-                    current.pop("switch_request")
-            _update_account(user, undo)
-            raise
+        if credit and _annual_upgrade_credit(snapshot, item, last, int(time.time())) != credit:
+            raise _PlanProblem(409, "quote_changed", "Review the new quote")
+    except HTTPException:
+        # We have not submitted a subscription update. A failed release
+        # or changed quote must not block a fresh, explicit confirmation.
+        def undo(current):
+            if (current.get("switch_request") or {}).get("key") == key:
+                current.pop("switch_request")
+        _update_account(user, undo)
+        raise
     form = {"items[0][id]": item["id"], "items[0][price]": target["price"], "items[0][quantity]": 1,
-            **_UPGRADE_TERMS, "payment_behavior": "pending_if_incomplete", "expand[]": "latest_invoice"}
+            **_upgrade_terms(credit, preview=False), "payment_behavior": "pending_if_incomplete",
+            "expand[]": "latest_invoice"}
     try:
         result = stripe_api("subscriptions/" + urllib.parse.quote(sub, safe=""), form, idempotency_key=key)
     except HTTPException as exc:
@@ -3050,6 +3165,30 @@ def _billing_switch(user: str, to: str, confirmation=None, from_plan=None) -> di
     return {"url": _session_url(stripe_api("billing_portal/sessions", form), "portal"), "direct": True}
 
 
+@app.post("/v1/billing/balance")
+def billing_balance(authorization: str | None = Header(None)):
+    """Read the signed-in customer's available USD credit only on request."""
+    user = user_of(authorization)
+    usage = get_usage()
+    acct = usage.get_account(user) or {}
+    customer = acct.get("stripe_customer")
+    if not customer:
+        return {"currency": "usd", "remaining_credit": 0, "last_upgrade": None}
+    doc = stripe_get("customers/" + urllib.parse.quote(customer, safe=""), {"expand[]": "invoice_credit_balance"})
+    if (doc.get("id") != customer or doc.get("deleted") or (_beta_service() and doc.get("livemode") is not False)
+            or (usage.get_account(user) or {}).get("stripe_customer") != customer):
+        raise HTTPException(409, "Refresh the billing account")
+    # Stripe's per-currency credit is positive. Its legacy default-currency
+    # balance uses the opposite sign. A failed read is never a zero balance.
+    balances = doc.get("invoice_credit_balance")
+    credit = balances.get("usd", 0) if isinstance(balances, dict) else None
+    if balances is None and doc.get("currency") == "usd" and type(doc.get("balance")) is int:
+        credit = -doc["balance"]
+    if type(credit) is not int:
+        raise HTTPException(502, "Could not verify invoice credit")
+    return {"currency": "usd", "remaining_credit": max(0, credit), "last_upgrade": acct.get("last_upgrade")}
+
+
 @app.post("/v1/billing/portal")
 def billing_portal(authorization: str | None = Header(None)):
     """Manage subscription (12-08): a one-time link straight into THIS user's Stripe customer
@@ -3148,10 +3287,12 @@ def _paid_receipt(user, invoice, now, *, expected=None):
         # the remaining Pro year. Require a new, verified upgrade in that case.
         request = acct.get("switch_request") or {}
         pending = acct.get("pending_upgrade") or {}
+        requested = pending or request
         if name == "max" and acct.get("paid_plan") == "pro":
-            requested = pending or request
             if requested and (_price_id(row) != requested.get("price") or
                               cycle != requested.get("cycle", cycle) or inv != requested.get("invoice", inv)):
+                return False
+            if "pro_credit" in requested and not _matches_upgrade_credit(invoice, row, cents, requested):
                 return False
         replacement = (name == "max" and acct.get("paid_plan") == "pro" and start and inv and inv != prev
                        and (expected or inv == pending.get("invoice") or
@@ -3198,6 +3339,14 @@ def _paid_receipt(user, invoice, now, *, expected=None):
             return False
         if nxt and start < cutoff and target == active:
             return False
+        if active == "pro" and target == "max" and "pro_credit" in requested:
+            # Only record a settled conversion. A replay or a later renewal
+            # must not replace this receipt with a quote or a current balance.
+            balance, due = _invoice_credit_after(invoice), invoice.get("amount_due")
+            if balance is not None and type(due) is int and due >= 0:
+                fields["last_upgrade"] = {
+                    "at": start, "cycle": cycle, "unused_months": requested["unused_months"],
+                    "pro_credit": requested["pro_credit"], "amount_due": due, "remaining_credit": balance}
         _apply_payment(acct, fields)
         return True
 
@@ -3386,6 +3535,8 @@ async def stripe_webhook(request: Request):
             end = _year_end(start) if annual else _month_end(start)
             _preserve_gift(acct)
             _clear_switch(acct)
+            if acct.get("stripe_customer") != customer:
+                acct.pop("last_upgrade", None)
             acct.update(plan=what, paid_plan=what, why="paid", until=end, ever_subscribed=True,
                         billing_cycle="year" if annual else "month", paid_at=now,
                         stripe_customer=customer, stripe_sub=new_sub, cancels=False,
@@ -3688,7 +3839,7 @@ def _stop_renewal(user, form):
     return {"cancels": True}
 
 
-def _unused_months(start, end, now):
+def _unused_months(start, end, now, *, include_boundary=True):
     """Count unstarted billing months, keeping the UTC anniversary across short months."""
     import calendar
     from datetime import datetime, timezone
@@ -3702,7 +3853,10 @@ def _unused_months(start, end, now):
 
     if abs(boundary(12) - end) > 86400 or start > now:
         raise HTTPException(409, "Check the annual billing period before deleting")
-    return sum(now <= boundary(i) < end for i in range(12))
+    # Upgrading consumes the current month even at its first second. Account
+    # deletion retains its existing inclusive boundary for refund calculations.
+    boundaries = (boundary(i) for i in range(12))
+    return sum((now <= t if include_boundary else now < t) and t < end for t in boundaries)
 
 
 def _annual_refund(sub, now):
@@ -3867,6 +4021,7 @@ def me(authorization: str | None = Header(None), x_tz_offset: str | None = Heade
             "payment_failed": bool(acct.get("failed_invoice")), "payment_pending": waiting,
             "pending_to": pending.get("to") if waiting else None,
             "dup_refund_pending": bool(acct.get("dup_refund_jobs")),
+            "last_upgrade": acct.get("last_upgrade"),
             "dup_refund": acct.get("dup_refund") or 0,   # 12-11: a second payment was refunded (when)
             "next_plan": {k: v for k, v in (acct.get("next_plan") or {}).items() if k != "schedule"} or None,  # 12-13
             "admin": user.lower() in admins,      # sees problem reports in a window of their own

@@ -1,10 +1,14 @@
 """Check the desktop/relay handoff without opening Stripe or reading a real token."""
+import io
 from unittest.mock import Mock
 
 import pytest
 
 from deskmemory import ask, privacy, web
 from deskmemory.store import Store
+
+UPGRADE = {"at": 1797570000, "cycle": "month", "unused_months": 11, "pro_credit": 16489,
+           "amount_due": 0, "remaining_credit": 6489}
 
 
 @pytest.fixture
@@ -24,7 +28,7 @@ def api(tmp_path, monkeypatch):
 def test_account_retains_payment_details_for_app(api, monkeypatch):
     status = {"billing_until": 123, "dup_refund_pending": True, "dup_refund": 55, "payment_failed": True,
               "payment_pending": True, "pending_to": "max_year", "lesson_left": 50, "cancels": False,
-              "next_plan": {"plan": "pro", "cycle": "year", "at": 123}}
+              "next_plan": {"plan": "pro", "cycle": "year", "at": 123}, "last_upgrade": UPGRADE}
     monkeypatch.setattr(ask.RelayProvider, "me", lambda *_: dict(status, user="test@example.invalid",
                                                                plan="max", why="paid", plan_until=86523))
     view = api.me()
@@ -33,9 +37,60 @@ def test_account_retains_payment_details_for_app(api, monkeypatch):
     assert view["billing_until"] != view["plan_until"]
 
 
+def test_upgrade_history_is_scoped_to_the_signed_in_session(api, monkeypatch):
+    replies = Mock(side_effect=[{"last_upgrade": UPGRADE, "admin": True}, {"last_upgrade": None}])
+    monkeypatch.setattr(ask.RelayProvider, "me", replies)
+    assert api.me()["last_upgrade"] == UPGRADE
+    assert api.set_preview({"state": "max"})["last_upgrade"] is None
+    assert api.billing_balance() == {"error": "preview"}
+    api._relay_post.assert_not_called()
+    assert api.set_preview({"state": "off"})["last_upgrade"] == UPGRADE
+    replies.assert_called_once()
+    monkeypatch.setattr(ask, "load_ai_key", lambda *args: "other-session")
+    assert api.me()["last_upgrade"] is None
+    assert replies.call_count == 2
+
+
+def test_balance_route_uses_only_relay_identity_and_refreshes_current_credit(api):
+    handler = web.make_handler(api, "local", 8765)
+    request = object.__new__(handler)
+    data = b'{"user":"other","customer":"other","remaining_credit":123}'
+    request.path = "/api/billing/balance"
+    request.headers = {"Host": "localhost:8765", "X-Token": "local", "Content-Length": str(len(data))}
+    request.rfile = io.BytesIO(data)
+    request._json = Mock()
+    result = {"currency": "usd", "remaining_credit": 6489, "last_upgrade": UPGRADE}
+    api._relay_post.return_value = result
+    request.do_POST()
+    api._relay_post.assert_called_once_with("/v1/billing/balance", {})
+    request._json.assert_called_once_with(result)
+    api._relay_post.return_value = dict(result, remaining_credit=0)
+    assert api.billing_balance() == dict(result, remaining_credit=0)
+
+
+def test_balance_rejects_missing_or_changed_session(api, monkeypatch):
+    monkeypatch.setattr(ask, "load_ai_key", Mock(side_effect=[None, "first", "second"]))
+    assert api.billing_balance().get("error")
+    api._relay_post.assert_not_called()
+    api._relay_post.return_value = {"currency": "usd", "remaining_credit": 6489, "last_upgrade": UPGRADE}
+    assert api.billing_balance() == {"error": "session_changed"}
+
+
+@pytest.mark.parametrize("response", [
+    {"error": "timeout", "status": 503}, {}, {"currency": "usd", "remaining_credit": False},
+    {"currency": "eur", "remaining_credit": 123}, {"currency": "usd", "remaining_credit": -1},
+])
+def test_unavailable_balance_is_not_zero(api, response):
+    api._relay_post.return_value = response
+    result = api.billing_balance()
+    assert result.get("error") and "remaining_credit" not in result
+    if response.get("error"):
+        assert result == response
+
+
 def test_client_keeps_preview_and_confirmation_separate(api):
     quote = dict(preview=True, to="max_year", confirmation="signed", amount_due=106000, currency="usd")
-    api._me = (0, {})
+    api._me = (0, b"", {})
     api._relay_post.return_value = quote
     assert api.billing_switch({"to": "max_year", "customer": "ignored"}) == quote
     api._relay_post.assert_called_once_with("/v1/billing/switch", {"to": "max_year"})
@@ -52,7 +107,7 @@ def test_client_keeps_preview_and_confirmation_separate(api):
     {"gone": True}, {"scheduled": False}, {"scheduled": True, "next_plan": {"plan": "pro"}},
 ])
 def test_error_or_pending_never_opens_a_new_checkout(api, response):
-    api._me = (0, {})
+    api._me = (0, b"", {})
     api._relay_post.return_value = response
     assert api.billing_switch({"to": "pro"}) == response
     assert api._me is None
