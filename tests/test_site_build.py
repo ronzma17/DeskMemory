@@ -25,7 +25,7 @@ def test_every_language_has_its_own_page_with_the_words_in_it(tmp_path):
     assert not re.search(r'data-t="\w+"[^>]*>\s*</', body(en)), "an empty tag was left"
     for page, t, code in ((en, T["en"], "en"), (zh, T["zhs"], "zh-Hans")):
         assert f'<html lang="{code}"' in page
-        assert page.index('id="download"') < page.index('id="recallTitle"') < page.index('id="privacy"')
+        assert page.index('id="demo"') < page.index('id="recallTitle"') < page.index('id="download"') < page.index('id="privacy"')
         for k in ("h1", "lead", "recallTitle", "recallBody", "recallExample", "room", "classMail", "faq1q", "faq9a", "p3"):
             assert build_site.esc(t[k]) in body(page), k
         assert 'hreflang="zh-Hans" href="https://mydeskmemory.com/zh/"' in page and 'hreflang="x-default"' in page

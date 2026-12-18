@@ -139,7 +139,7 @@ html[lang="en"] .hero h1 { font-size:clamp(45px,5.05vw,68px); line-height:1.1; }
 /* A static example of finding a remembered phrase in an email. */
 .recall { display:grid; grid-template-columns: 40% 1fr; gap:6%; align-items:center; padding-block:64px;
   position:relative; }
-.recall::after { content:""; position:absolute; inset:auto 24px 0; border-bottom:2px dashed #d8cedf; }
+.recall::before { content:""; position:absolute; inset:0 24px auto; border-top:2px dashed #d8cedf; }
 .recall h2 { font:800 clamp(28px,3.4vw,42px)/1.22 var(--ff); letter-spacing:-.04em; margin:0 0 16px; text-wrap:balance; }
 .recall p { color:var(--soft); font-size:clamp(17px,1.6vw,19px); line-height:1.75; margin:0; text-wrap:pretty; }
 .recall p span { display:block; }
