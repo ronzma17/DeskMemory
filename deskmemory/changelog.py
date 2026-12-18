@@ -28,6 +28,19 @@ CHECK_EVERY = 24 * 3600          # the automatic check asks GitHub at most once 
 
 # newest first. "items" per language; the page falls back to English.
 CHANGES: list[dict] = [
+    {"version": "0.3.1", "date": "2026-12-18", "items": {
+        "en": [
+            "App icons help you spot familiar apps in Today, Timeline, and Week. Clipboard history also shows where each item came from.",
+            "Press Enter to send a code, sign in, or set a password. You can now scroll through long to-do details in smaller windows.",
+            "Review your Pro credit before upgrading to Max and resume a payment that needs verification."],
+        "zh-Hans": [
+            "今天、时间线和本周新增应用图标，剪贴板历史也会显示内容来源。",
+            "按回车即可发送验证码、登录或设置密码。小窗口里也能滚动查看完整的待办详情。",
+            "升级到 Max 前可查看 Pro 抵扣金额，需要验证时可继续付款。"],
+        "zh-Hant": [
+            "今天、時間軸和本週新增應用程式圖示，剪貼簿記錄也會顯示內容來源。",
+            "按 Enter 即可傳送驗證碼、登入或設定密碼。小視窗裡也能捲動查看完整的待辦詳情。",
+            "升級至 Max 前可查看 Pro 折抵金額，需要驗證時可繼續付款。"]}},
     {"version": "0.3.0", "date": "2026-12-15", "items": {
         "en": ["DeskMemory is now open to everyone: sign up with email or Google.",
                "New screenshot tool: press Alt+Shift+S, click a window or drag an area, and mark it up with a pen, highlighter, shapes, arrows, mosaic or text. It’s copied to the clipboard and kept in the Gallery under My screenshots."],

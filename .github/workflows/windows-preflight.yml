@@ -45,3 +45,12 @@ jobs:
           python-version: "3.12"
           architecture: x64
       - uses: ./.github/actions/windows-build
+      - name: Keep the verified Store candidate for Partner Center
+        if: github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Prepare Store MSIX ')
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeskMemory-Store-x64-${{ github.sha }}
+          path: dist/DeskMemory-*.msix
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

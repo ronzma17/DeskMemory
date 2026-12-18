@@ -12,7 +12,7 @@ SDK and App Certification Kit availability are reported separately.
 
 The Windows preflight runs the full suite and packaging in parallel on GitHub.
 Check **both** jobs on the candidate commit. A tag build runs the same checks
-before publishing. The preflight itself does not publish or retain packages.
+before publishing. Preflight does not publish a release. For a push whose head commit message starts with `Prepare Store MSIX `, the packages job keeps the verified MSIX as a GitHub Actions artifact for seven days. Check both jobs before using it.
 To reproduce packaging from a clean checkout with the Windows SDK and Inno Setup,
 run these commands in PowerShell and stop on any error.
 
@@ -57,7 +57,7 @@ This tests the unpacked app. Also test the Store-signed installation before a pu
 1. On Windows use the personal GitHub account and a clean main checkout. Run the tests and check that pyproject.toml, deskmemory/__init__.py and the top changelog entry agree. Fetch tags and confirm the release tag is new.
 2. Push the reviewed commit as the version tag. For example, after updating main, run `git push origin HEAD:refs/tags/v0.3.0`. This starts the existing Windows workflow and publishes a public GitHub release. Do not move a published tag.
 3. Check Actions → release. Test the new Setup on a clean machine and upgrade a previous installation. Verify recording, search, encrypted data, updates and uninstall. Run `python tools/verify_download.py windows 0.3.0` to verify the public installer, updater ZIP and MSIX against SHA256SUMS.txt. Review and push only site/config.js to change the website download.
-4. In Partner Center → DeskMemory App → new submission, upload DeskMemory-0.3.0.msix. Use the stable package only. Confirm product identity and a version higher than the previous submission. Start with a private audience. Check availability, properties, age ratings, listing, privacy URL, screenshots and reviewer instructions for full-trust access, capture controls and optional AI. Verify Store install, upgrade and uninstall separately. Never publish an unsigned MSIX as the website's Store button.
+4. In Partner Center → DeskMemory App → new submission, upload DeskMemory-0.3.1.msix. Use the stable package only. Confirm product identity and a version higher than the previous submission. Start with a private audience. Check availability, properties, age ratings, listing, privacy URL, screenshots and reviewer instructions for full-trust access, capture controls and optional AI. Verify Store install, upgrade and uninstall separately. Never publish an unsigned MSIX as the website's Store button.
 5. Once public, verify https://apps.microsoft.com/detail/9ND8D8X546VZ while signed out. Set storePublic to true in site/config.js, check the link and push. Each new Store version needs its own submission.
 
 ## Mac website only
