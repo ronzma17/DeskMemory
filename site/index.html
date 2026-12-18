@@ -104,6 +104,23 @@
   </div>
 </section>
 
+<section class="wrap recall" aria-labelledby="recallTitle">
+  <div class="recall-art" aria-hidden="true">
+    <div class="recall-mail">
+      <div class="recall-query"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span data-t="room"></span></div>
+      <div class="recall-hit">
+        <svg viewBox="0 0 32 26" fill="#ffb3ce" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><rect x="1.5" y="2" width="29" height="22" rx="4"/><path d="m2 5 14 10L30 5" fill="#ffe2ed"/></svg>
+        <div><b data-t="classMail"></b><span><mark data-t="room"></mark></span></div>
+      </div>
+      <img class="px" src="img/brain.png" alt="">
+    </div>
+  </div>
+  <div>
+    <h2 id="recallTitle" data-t="recallTitle"></h2>
+    <p><span data-t="recallBody"></span> <span data-t="recallExample"></span></p>
+  </div>
+</section>
+
 <section id="privacy" class="wrap sec">
   <h2 data-t="privT"></h2>
   <p class="privp" data-t="privP"></p>
@@ -203,6 +220,11 @@ const T = {
     "cta": "Get the app",
     "fine": "Free local search · Encrypted on your PC",
     "bubble": "I remember!",
+    "recallTitle": "Search your screen history",
+    "recallBody": "With your permission, DeskMemory takes screenshots at regular intervals and saves them encrypted on your computer.",
+    "recallExample": "Search for “Room 302” to find the email where you saw it.",
+    "room": "Room 302",
+    "classMail": "Tomorrow’s class",
     "privT": "You decide what gets remembered",
     "privP": "Automatic recording starts with your permission. Cloud AI, backups and automatic error reports each have their own setting.",
     "p1h": "Encrypted on your PC",
@@ -362,6 +384,11 @@ const T = {
     "cta": "获取应用",
     "fine": "本地搜索免费 · 记录在电脑上加密保存",
     "bubble": "我记得！",
+    "recallTitle": "搜几个字，找回当时的画面",
+    "recallBody": "开启记录后，DeskMemory 会定时截屏，把画面和文字加密保存在你的电脑上。",
+    "recallExample": "搜「302 教室」，就能找回通知上课地点的那封邮件。",
+    "room": "302 教室",
+    "classMail": "明天的上课地点",
     "privT": "记住什么，由你决定",
     "privP": "你同意后才会开始自动录制。云端 AI、云备份和自动错误报告都可以单独选择。",
     "p1h": "本地加密",
@@ -491,6 +518,11 @@ const T = {
     "cta": "取得應用程式",
     "fine": "本機搜尋免費 · 記錄在電腦上加密儲存",
     "bubble": "我記得！",
+    "recallTitle": "搜尋幾個字，找回當時的畫面",
+    "recallBody": "開啟記錄後，DeskMemory 會定時擷取螢幕畫面，將畫面和文字加密儲存在你的電腦上。",
+    "recallExample": "搜尋「302 教室」，就能找回通知上課地點的那封郵件。",
+    "room": "302 教室",
+    "classMail": "明天的上課地點",
     "privT": "記住什麼，由你決定",
     "privP": "你同意後才會開始自動錄製。雲端 AI、雲端備份和自動錯誤報告都可以單獨選擇。",
     "p1h": "本機加密",
