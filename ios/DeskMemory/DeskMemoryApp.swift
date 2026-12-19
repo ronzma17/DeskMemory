@@ -39,6 +39,13 @@ private struct PrivacyGate: View {
     @State private var checking = false
     @State private var failed = false
 
+    // On resume, the previous unlock state can still be visible for a frame
+    // before the scene-phase handler evaluates the biometric timeout.
+    private var presenceSession: UUID? {
+        guard phase == .active, unlocked, left == nil, connection.cloudOnline else { return nil }
+        return connection.modeID
+    }
+
     var body: some View {
         Group {
             if unlocked {
@@ -74,6 +81,12 @@ private struct PrivacyGate: View {
                 if value == .background { left = Date() }
             }
         }
+        // Publish only after local unlock. Switching accounts, locking the app
+        // or leaving the foreground cancels both the timer and its HTTP task.
+        .task(id: presenceSession) {
+            guard presenceSession != nil, let snapshot = connection.presenceSnapshot else { return }
+            await reportActivity(snapshot)
+        }
         .task(id: phase) {
             guard phase == .active else { return }
             while !Task.isCancelled {
@@ -85,6 +98,28 @@ private struct PrivacyGate: View {
                 guard !Task.isCancelled, phase == .active else { return }
                 if unlocked && connection.isSnapshot { await connection.refreshSnapshot() }
             }
+        }
+    }
+
+    @MainActor private func reportActivity(_ snapshot: Snapshot) async {
+        var marker: PhoneDrive.PresenceMarker?
+        var backoff = 5
+        while !Task.isCancelled, connection.presenceSnapshot === snapshot {
+            let delay: Int
+            do {
+                let previous = marker
+                marker = try await snapshot.withDrive { try await $0.publishPresence(previous) }
+                delay = ProcessInfo.processInfo.isLowPowerModeEnabled ? 23 : 15
+                backoff = 5
+            } catch {
+                // An optional status light must never interfere with offline
+                // search, ask for a login or leave a network retry spinning.
+                if Task.isCancelled { return }
+                marker = nil
+                delay = backoff
+                backoff = min(90, backoff * 2)
+            }
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
         }
     }
 

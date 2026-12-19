@@ -82,6 +82,62 @@ struct PhoneDrive {
         _ = try await DriveTransport.send(req, session: http, maxBytes: 4096)
     }
 
+    /// Scoped to one foreground session. No device ID, name or account leaves
+    /// the app. Retain only the Drive ID of our own zero-byte foreground marker.
+    struct PresenceMarker {
+        fileprivate let label, id: String
+    }
+
+    func publishPresence(_ cached: PresenceMarker?) async throws -> PresenceMarker {
+        try Task.checkCancellation()
+        let label = prefix + "d-" + ImportReceipt.presence(channel: channel, key: key)
+        var existing: String?
+        if let cached, cached.label == label {
+            existing = cached.id
+        } else {
+            // First launch (or a lost reply) reuses the marker from the last
+            // session. Reject an unexpected response before touching any file.
+            struct Candidate: Decodable {
+                let id, name: String
+                let size, description: String?
+            }
+            struct Matches: Decodable { let files: [Candidate] }
+            var query = try request(Self.api, [
+                "spaces": "appDataFolder", "q": "trashed = false and name = '" + label + "'",
+                "fields": "files(id,name,description,size)", "pageSize": "1", "orderBy": "modifiedTime desc"
+            ])
+            query.timeoutInterval = 8
+            let reply = try await DriveTransport.send(query, session: http, maxBytes: 4096)
+            let rows = try JSONDecoder().decode(Matches.self, from: reply.data).files
+            if let row = rows.first {
+                guard rows.count == 1, row.name == label, DriveEnvelope.validID(row.id),
+                      (row.size ?? "0") == "0", let proof = row.description,
+                      let stamp = Int64(proof.prefix(while: { $0 != ":" })),
+                      proof == ImportReceipt.presence(channel: channel, key: key, at: stamp)
+                else { throw PhoneError("invalid") }
+                existing = row.id
+            }
+        }
+        let stamp = Int64(Date().timeIntervalSince1970)
+        var body: [String: Any] = ["description": ImportReceipt.presence(channel: channel, key: key, at: stamp)]
+        if existing == nil {
+            body["parents"] = ["appDataFolder"]
+            body["name"] = label
+            body["mimeType"] = "application/octet-stream"
+        }
+        var req = try request(Self.api + (existing.map { "/" + $0 } ?? ""), ["fields": "id"])
+        req.httpMethod = existing == nil ? "POST" : "PATCH"
+        req.timeoutInterval = 8
+        req.setValue("application/json; charset=UTF-8", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let reply = try await DriveTransport.send(req, session: http, maxBytes: 4096)
+        struct Ack: Decodable { let id: String }
+        let identifier = try JSONDecoder().decode(Ack.self, from: reply.data).id
+        guard DriveEnvelope.validID(identifier), existing == nil || existing == identifier
+        else { throw PhoneError("invalid") }
+        return PresenceMarker(label: label, id: identifier)
+    }
+
     func snapshot() async throws -> Data {
         guard let result = try await snapshot(ifChanged: nil) else { throw PhoneError("drive_missing") }
         return result.bytes

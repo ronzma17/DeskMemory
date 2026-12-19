@@ -57,9 +57,7 @@ struct PhoneError: LocalizedError {
     var errorDescription: String? {
         let zh = Locale.preferredLanguages.first?.hasPrefix("zh") ?? false
         switch code {
-        case "icloud_unavailable": return zh ? "请在 iPhone 设置中开启 iCloud 云盘，并确认此版本支持 iCloud。" : "Turn on iCloud Drive in Settings and check that this build supports iCloud."
-        case "icloud_wait": return zh ? "还没收到 Mac 的记录。请确认两端使用同一 Apple 账户，并已开启 iCloud 云盘。" : "Still waiting for your Mac. Check that both devices use the same Apple Account with iCloud Drive on."
-        case "icloud_changed": return zh ? "iCloud 账户已更改。请切回原账户或重新扫码配对。" : "Your iCloud account changed. Switch back or scan a new code to pair."
+        case "drive_required": return zh ? "请在电脑端打开「iPhone」并连接 Google Drive，然后扫描新二维码。" : "Open iPhone in DeskMemory on your computer, connect Google Drive, then scan the new code."
         case "drive_config": return zh ? "此版本未配置 Google 登录，请安装支持 Google Drive 的版本。" : "This build needs Google sign-in configured. Install a version with Google Drive support."
         case "drive_auth": return zh ? "请用电脑端相同的 Google 账号重新授权。" : "Sign in again with the Google account used on your computer."
         case "drive_missing": return zh ? "还没收到记录。请确认两端使用同一个 Google 账号。" : "No records received yet. Check that both devices use the same Google account."
@@ -74,8 +72,6 @@ struct PhoneError: LocalizedError {
         case "too_large": return zh ? "文件超过传输大小限制。" : "This file exceeds the transfer limit."
         case "keychain": return zh ? "无法安全读取或保存配对。请先解锁 iPhone。" : "Can’t access the saved pairing. Unlock your iPhone and try again."
         case "storage": return zh ? "无法保存文件。请检查两台设备的可用空间。" : "Couldn’t save the file. Check available space on both devices."
-        case "folder_missing": return zh ? "请在同步目录中确认 To iPhone 和 From iPhone 都存在。部分云盘不会同步空文件夹。" : "Check that To iPhone and From iPhone both exist in the sync folder. Some providers skip empty folders."
-        case "folder_access": return zh ? "无法访问同步目录。请在「文件」中确认云盘已登录并重新选择文件夹。" : "Check the provider in Files, then select the sync folder again."
         case "local_file": return zh ? "无法读取所选文件。请先下载到本机再试。" : "Can’t read this file. Download it to your iPhone and try again."
         case "bad_question": return zh ? "请换一个简短的问题。" : "Try a shorter question."
         case "ai_disabled": return zh ? "请先在电脑上允许手机使用 AI。" : "Enable AI for this phone on your computer first."

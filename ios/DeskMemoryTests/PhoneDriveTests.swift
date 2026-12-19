@@ -2,6 +2,8 @@ import XCTest
 @testable import DeskMemory
 
 private let sampleChannel = String(repeating: "a", count: 32)
+private let presenceLabel = "dm1-" + sampleChannel + "-d-6fa2ad46c9f17f75e3d835d36b6b41a6"
+private let presenceValue = "1700000000:977e70e5197653efa4930107917bf126"
 private let sampleLabel = "dm1-" + sampleChannel + "-p-" + String(repeating: "b", count: 32)
 
 // Synthetic desktop bytes produced by deskmemory.phone_drive with bytes(range(32)).
@@ -40,6 +42,11 @@ private final class DriveFixtureProtocol: URLProtocol {
             if args["q"]?.contains("name = 'dm1-" + sampleChannel + "-s'") == true {
                 let row = ["id": "snapshot", "name": "dm1-" + sampleChannel + "-s", "version": "9", "size": "64"]
                 json(["files": [row]])
+            } else if args["q"]?.contains("name = '" + presenceLabel + "'") == true {
+                if auth == "Bearer sample" { json(["files": []]); return }
+                let marker = ["name": presenceLabel, "id": "presence", "size": "0",
+                              "description": auth == "Bearer damaged" ? presenceValue + "x" : presenceValue]
+                json(["files": [marker]])
             } else if args["q"]?.contains("name contains 'dm1-" + sampleChannel + "-p-'") == true {
                 var altered = entry
                 altered["name"] = sampleLabel.replacingOccurrences(of: "-p-", with: "-d-")
@@ -58,7 +65,12 @@ private final class DriveFixtureProtocol: URLProtocol {
         case ("GET", "/drive/v3/files/snapshot") where args["alt"] == "media":
             send(200, Data(repeating: 7, count: 64))
         case ("POST", "/drive/v3/files") where args["fields"] == "id":
+            guard auth == "Bearer sample" else { send(400, Data()); return }
             json(["id": "confirmation"])
+        case ("PATCH", "/drive/v3/files/confirmation") where auth == "Bearer sample":
+            json(["id": "confirmation"])
+        case ("PATCH", "/drive/v3/files/presence") where auth == "Bearer revised":
+            json(["id": "presence"])
         case ("POST", "/upload/drive/v3/files") where args["uploadType"] == "resumable":
             guard request.value(forHTTPHeaderField: "X-Upload-Content-Length") == "40" else {
                 send(400, Data())
@@ -80,6 +92,27 @@ final class PhoneDriveTests: XCTestCase {
         let drive = PhoneDrive(channel: sampleChannel, key: sampleKey, token: "sample", http: http)
         XCTAssertEqual(ImportReceipt.tag(channel: sampleChannel, key: sampleKey), "bd26a542129eb4699a97855328ba90bf")
         try await drive.acknowledgeImport()
+    }
+
+    func testPresenceMatchesDesktopAndReusesOnlyItsOwnMarker() async throws {
+        let http = DriveTransport.makeSession(protocols: [DriveFixtureProtocol.self])
+        defer { http.invalidateAndCancel() }
+        XCTAssertEqual("dm1-" + sampleChannel + "-d-" + ImportReceipt.presence(channel: sampleChannel, key: sampleKey),
+                       presenceLabel)
+        XCTAssertEqual(ImportReceipt.presence(channel: sampleChannel, key: sampleKey, at: 1700000000), presenceValue)
+        XCTAssertNotEqual(ImportReceipt.presence(channel: sampleChannel, key: sampleKey, at: 1700000001), presenceValue)
+        let first = PhoneDrive(channel: sampleChannel, key: sampleKey, token: "sample", http: http)
+        let created = try await first.publishPresence(nil)
+        _ = try await first.publishPresence(created)
+        let resumed = PhoneDrive(channel: sampleChannel, key: sampleKey, token: "revised", http: http)
+        _ = try await resumed.publishPresence(nil)
+        let unrelated = PhoneDrive(channel: sampleChannel, key: sampleKey, token: "damaged", http: http)
+        do {
+            _ = try await unrelated.publishPresence(nil)
+            XCTFail("A marker without a valid timestamp proof must never be modified")
+        } catch let error as PhoneError {
+            XCTAssertEqual(error.code, "invalid")
+        }
     }
 
     @MainActor

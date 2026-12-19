@@ -40,6 +40,7 @@ final class CompanionUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Choose sync folder"].exists)
         XCTAssertFalse(app.buttons["Import one file"].exists)
         XCTAssertFalse(app.buttons["Sync now"].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'iCloud'")).firstMatch.exists)
     }
 
     @MainActor
@@ -112,6 +113,31 @@ final class CompanionUITests: XCTestCase {
         chat.tap()
         XCTAssertTrue(app.staticTexts["Where should I start?"].waitForExistence(timeout: 5))
         snapshot("en-chat")
+    }
+
+    @MainActor
+    func testCompactTransferAndConnectionTips() {
+        let app = launchDemo()
+        app.tabBars.buttons["Transfer"].tap()
+        let firstShare = app.buttons.matching(identifier: "transfer.share").firstMatch
+        XCTAssertTrue(firstShare.waitForExistence(timeout: 6))
+        XCTAssertTrue(firstShare.isHittable)
+        XCTAssertTrue(app.buttons["transfer.files"].exists)
+        XCTAssertFalse(app.buttons["transfer.files"].isEnabled, "Sending must stay disabled in the demo")
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "transfer.photos").firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["Tap to open. Touch and hold to copy, share or save."].exists)
+        let advice = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS 'cellular data'")
+        ).firstMatch
+        XCTAssertFalse(advice.exists)
+        app.buttons["transfer.settings"].tap()
+        let tips = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == 'Transfer tips'")
+        ).firstMatch
+        XCTAssertTrue(tips.waitForExistence(timeout: 5))
+        tips.tap()
+        XCTAssertTrue(advice.waitForExistence(timeout: 5))
+        snapshot("en-transfer-tips")
     }
 
     @MainActor

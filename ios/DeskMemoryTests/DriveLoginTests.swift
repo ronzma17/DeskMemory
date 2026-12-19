@@ -2,13 +2,17 @@ import XCTest
 @testable import DeskMemory
 
 final class DriveLoginTests: XCTestCase {
-    func testOnlyLegacyQRUsesFilePicker() {
+    func testOnlyDriveAndLiveCodesCanStartPairing() throws {
         let key = Data(repeating: 17, count: 32).base64EncodedString()
         let channel = String(repeating: "b", count: 32)
-        XCTAssertEqual(PairSource("dmicloud1:\(channel):\(key)"), .iCloud)
-        XCTAssertEqual(PairSource("dmcloud1:\(channel):\(key)"), .google)
-        XCTAssertEqual(PairSource("dmsnap1:\(key)"), .legacy)
-        XCTAssertEqual(PairSource(#"{"v":1}"#), .live)
+        XCTAssertEqual(try PairSource("dmcloud1:\(channel):\(key)"), .google)
+        XCTAssertEqual(try PairSource(#"{"v":1}"#), .live)
+        for retired in ["dmicloud1:\(channel):\(key)", "dmsnap1:\(key)"] {
+            XCTAssertThrowsError(try PairSource(retired)) { error in
+                XCTAssertEqual((error as? PhoneError)?.code, "drive_required")
+                XCTAssertTrue(error.localizedDescription.contains("Google Drive"))
+            }
+        }
     }
 
     func testAuthorizationUsesConfiguredClientAndPKCE() throws {

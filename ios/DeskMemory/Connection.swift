@@ -56,16 +56,8 @@ typealias ProgressUpdate = @MainActor (Double) -> Void
 // connection authenticated against a previous QR.
 private final class PinnedDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     let endpoint: Endpoint
-    private let progress: ProgressUpdate?
-    private let limit: Int64
-    private let progressLock = NSLock()
-    private var lastPercent = 0
-    private var observation: NSKeyValueObservation?
-
-    init(_ endpoint: Endpoint, progress: ProgressUpdate? = nil, limit: Int = 0) {
+    init(_ endpoint: Endpoint) {
         self.endpoint = endpoint
-        self.progress = progress
-        self.limit = Int64(limit)
         super.init()
     }
 
@@ -89,44 +81,9 @@ private final class PinnedDelegate: NSObject, URLSessionTaskDelegate, @unchecked
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)
     }
-
-    private func report(_ bytes: Int64, of total: Int64) {
-        guard let progress, total > 0 else { return }
-        let percent = min(99, Int(100 * Double(bytes) / Double(total)))
-        // Coalesce callbacks from large transfers to one per percentage point.
-        progressLock.lock()
-        defer { progressLock.unlock() }
-        guard percent > lastPercent else { return }
-        lastPercent = percent
-        Task { @MainActor in progress(Double(percent) / 100) }
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
-                    totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
-        if task is URLSessionUploadTask { report(totalBytesSent, of: totalBytesExpectedToSend) }
-    }
-
-    // The async URLSession download owns the output file. Observe byte counts
-    // without also installing a second file-producing download delegate.
-    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
-        guard let download = task as? URLSessionDownloadTask else { return }
-        let owner = (download.delegate as? PinnedDelegate) ?? self
-        guard owner.progress != nil else { return }
-        owner.observation = download.progress.observe(\.completedUnitCount, options: [.new]) {
-            [weak owner, weak download] value, _ in
-            guard let owner, let download else { return }
-            let maximum = max(owner.limit, 4096)
-            guard value.completedUnitCount <= maximum, value.totalUnitCount <= maximum else {
-                download.cancel()
-                return
-            }
-            owner.report(value.completedUnitCount, of: value.totalUnitCount)
-        }
-    }
 }
 
 private struct PairResponse: Decodable { let token: String; let session: SessionInfo }
-private struct FileList: Decodable { let files: [DropFile] }
 private struct Failure: Decodable { let error: String }
 
 private final class Bridge {
@@ -151,7 +108,7 @@ private final class Bridge {
 
     deinit { http.invalidateAndCancel() }
 
-    private func request(_ route: String, _ token: String, body: [String: Any]?) throws -> URLRequest {
+    private func request(_ route: String, _ token: String, body: [String: Any]) throws -> URLRequest {
         var address = URLComponents()
         address.scheme = "https"
         address.host = endpoint.host
@@ -161,14 +118,9 @@ private final class Bridge {
         var request = URLRequest(url: url)
         request.timeoutInterval = route == "ask" ? 180 : (route == "disconnect" ? 5 : 30)
         if !token.isEmpty { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
-        if let body {
-            request.httpMethod = "POST"
-            request.httpBody = try JSONSerialization.data(withJSONObject: body)
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        } else {
-            request.httpMethod = "PUT"
-            request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-        }
+        request.httpMethod = "POST"
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         return request
     }
 
@@ -194,39 +146,6 @@ private final class Bridge {
     func json<T: Decodable>(_ route: String, _ token: String, _ body: [String: Any]) async throws -> T {
         let data = try await post(route, token, body)
         return try JSONDecoder().decode(T.self, from: data)
-    }
-
-    func upload(_ url: URL, token: String, limit: Int, progress: @escaping ProgressUpdate) async throws -> DropFile {
-        guard url.isFileURL else { throw PhoneError("local_file") }
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
-        guard values.isRegularFile == true, values.isSymbolicLink != true,
-              let bytes = values.fileSize, bytes >= 0 else { throw PhoneError("local_file") }
-        guard bytes <= limit else { throw PhoneError("too_large") }
-        var request = try request("upload", token, body: nil)
-        let name = Data(url.lastPathComponent.utf8).base64EncodedString()
-        request.setValue(name, forHTTPHeaderField: "X-DM-Name")
-        request.setValue(String(bytes), forHTTPHeaderField: "Content-Length")
-        let delegate = PinnedDelegate(endpoint, progress: progress)
-        let (data, response) = try await http.upload(for: request, fromFile: url, delegate: delegate)
-        try validate(response, data: data)
-        let file = try JSONDecoder().decode(DropFile.self, from: data)
-        guard bytes == file.size else { throw PhoneError("incomplete") }
-        return file
-    }
-
-    func download(_ file: DropFile, token: String, limit: Int, progress: @escaping ProgressUpdate) async throws -> Download {
-        guard (0...limit).contains(file.size) else { throw PhoneError("too_large") }
-        let request = try request("download", token, body: ["id": file.id])
-        let delegate = PinnedDelegate(endpoint, progress: progress, limit: file.size)
-        let (url, response) = try await http.download(for: request, delegate: delegate)
-        let download = Download(url)
-        let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
-        let errorBody = (size ?? Int.max) <= 4096 ? try Data(contentsOf: url) : Data()
-        try validate(response, data: errorBody)
-        guard size == file.size else { throw PhoneError("incomplete") }
-        return download
     }
 }
 
@@ -322,14 +241,14 @@ final class Connection: ObservableObject {
     private var pairing: Pairing?
     private var client: Bridge?
     private var expiry: Task<Void, Never>?
-    private var cancelFolderTransfer: (() -> Void)?
+    private var cancelDriveTransfer: (() -> Void)?
     private var pending = false
     private(set) var modeID = UUID()
 
     var isDemo: Bool { session != nil && pairing == nil && snapshot == nil }
     var isSnapshot: Bool { snapshot != nil }
     var isCloud: Bool { snapshot?.isCloud ?? false }
-    var isICloud: Bool { snapshot?.iCloud != nil }
+    var presenceSnapshot: Snapshot? { isCloud ? snapshot : nil }
     var cloudOnline: Bool { isCloud && DriveLogin.configured }
     var hasSnapshot: Bool { snapshot != nil || Snapshot.hasSavedSession }
     var hasLive: Bool { pairing != nil || Pairing.exists }
@@ -338,7 +257,6 @@ final class Connection: ObservableObject {
     var inboxHistory: InboxHistory? { snapshot?.inboxHistory }
     var snapshotDate: Date? { snapshot?.date }
     var snapshotProblem: String? { snapshot?.problem }
-    var snapshotFolder: Bool { snapshot?.hasFolder ?? false }
 
     init() {
         // A previous process may have terminated while a share sheet was open.
@@ -432,32 +350,13 @@ final class Connection: ObservableObject {
         }
     }
 
-    func openSnapshot(_ url: URL, key: String) async throws {
-        guard !pending, !isDemo else { throw PhoneError("busy") }
-        pending = true
-        let previous = modeID
-        defer { pending = false }
-        let opened = try await Snapshot.open(url, key: key)
-        guard previous == modeID else { throw CancellationError() }
-        pauseLive()
-        displaySnapshot(opened)
-    }
-
-    func pairICloud(_ qr: String) async throws {
-        try await replaceSnapshot { try await Snapshot.openICloud(qr) }
-    }
-
     func pairCloud(_ qr: String) async throws {
-        try await replaceSnapshot { try await Snapshot.openCloud(qr) }
-    }
-
-    private func replaceSnapshot(_ open: () async throws -> Snapshot) async throws {
         guard !pending, !isDemo else { throw PhoneError("busy") }
         pending = true
         let previous = modeID
         defer { pending = false }
         do {
-            let opened = try await open()
+            let opened = try await Snapshot.openCloud(qr)
             guard previous == modeID else { throw CancellationError() }
             pauseLive()
             displaySnapshot(opened)
@@ -465,7 +364,7 @@ final class Connection: ObservableObject {
     }
 
     private func displayLive(_ saved: Pairing, bridge: Bridge? = nil) {
-        cancelFolderTransfer?()
+        cancelDriveTransfer?()
         client?.http.invalidateAndCancel()
         snapshot = nil
         modeID = UUID()
@@ -509,20 +408,20 @@ final class Connection: ObservableObject {
     }
 
     private func displaySnapshot(_ opened: Snapshot) {
-        cancelFolderTransfer?()
+        cancelDriveTransfer?()
         snapshot = opened
         modeID = UUID()
         session = opened.session
     }
 
     func refreshSnapshot() async {
-        guard let opened = snapshot, !pending, !snapshotRefreshing, !Task.isCancelled else { return }
+        guard let opened = snapshot, opened.isCloud, !pending, !snapshotRefreshing, !Task.isCancelled else { return }
         snapshotRefreshing = true
         defer { snapshotRefreshing = false }
         let updated = await opened.refresh()
         guard opened === snapshot else { return }
         if updated { session = opened.session }
-        else { objectWillChange.send() } // folder access and sync status can change independently
+        else { objectWillChange.send() } // The latest Drive request may have changed the sync status.
     }
 
     func demo() {
@@ -543,7 +442,7 @@ final class Connection: ObservableObject {
     }
 
     func disconnect() {
-        cancelFolderTransfer?()
+        cancelDriveTransfer?()
         let fallback = (pairing != nil && hasSnapshot) || (snapshot != nil && hasLive)
         endLive()
         if snapshot != nil { Snapshot.remove() }
@@ -635,32 +534,32 @@ final class Connection: ObservableObject {
         }
     }
 
+    // A live session may be for a different computer. Never send a file to
+    // either endpoint until the user has selected the Drive-backed session.
+    private func transferSnapshot() throws -> Snapshot {
+        guard !isDemo else { throw PhoneError("demo") }
+        guard let snapshot, snapshot.isCloud else { throw PhoneError("drive_required") }
+        return snapshot
+    }
+
     func files() async throws -> [DropFile] {
         if isDemo { return [] }
-        if let opened = snapshot {
-            let files: [DropFile]
-            if opened.isCloud {
-                files = try await opened.withDrive { try await $0.files() }
-            } else { files = try await opened.files() }
-            guard opened === snapshot else { throw CancellationError() }
-            return files
-        }
-        let response: FileList = try await perform { bridge, saved in
-            try await bridge.json("files", saved.token, [:])
-        }
-        return response.files
+        let opened = try transferSnapshot()
+        let files = try await opened.withDrive { try await $0.files() }
+        guard opened === snapshot else { throw CancellationError() }
+        return files
     }
 
     // Selecting another computer, removing a profile or cancelling in the
     // transfer tab must also cancel a provider operation still awaiting access.
-    private func folderTransfer<T>(_ operation: @escaping @MainActor () async throws -> T) async throws -> T {
-        guard cancelFolderTransfer == nil else { throw PhoneError("busy") }
+    private func driveTransfer<T>(_ operation: @escaping @MainActor () async throws -> T) async throws -> T {
+        guard cancelDriveTransfer == nil else { throw PhoneError("busy") }
         let work = Task { @MainActor in
             try Task.checkCancellation()
             return try await operation()
         }
-        cancelFolderTransfer = { work.cancel() }
-        defer { cancelFolderTransfer = nil }
+        cancelDriveTransfer = { work.cancel() }
+        defer { cancelDriveTransfer = nil }
         return try await withTaskCancellationHandler(operation: {
             try await work.value
         }, onCancel: {
@@ -669,44 +568,23 @@ final class Connection: ObservableObject {
     }
 
     func upload(_ url: URL, progress: @escaping ProgressUpdate) async throws -> DropFile {
-        guard !isDemo else { throw PhoneError("demo") }
-        if let opened = snapshot {
-            let file = try await folderTransfer {
-                if opened.isCloud {
-                    return try await opened.withDrive { try await $0.upload(url, progress: progress) }
-                }
-                return try await opened.upload(url, progress: progress)
-            }
-            guard opened === snapshot else { throw CancellationError() }
-            return file
+        let opened = try transferSnapshot()
+        let file = try await driveTransfer {
+            try await opened.withDrive { try await $0.upload(url, progress: progress) }
         }
-        let result: DropFile = try await perform { bridge, saved in
-            try await bridge.upload(url, token: saved.token, limit: saved.session.maxBytes, progress: progress)
-        }
-        progress(1)
-        return result
+        guard opened === snapshot else { throw CancellationError() }
+        return file
     }
 
     func download(_ file: DropFile, progress: @escaping ProgressUpdate) async throws -> URL {
-        guard !isDemo else { throw PhoneError("demo") }
-        if let opened = snapshot {
-            let url = try await folderTransfer {
-                if opened.isCloud {
-                    return try await opened.withDrive { try await $0.download(file, progress: progress) }
-                }
-                return try await opened.download(file, progress: progress)
-            }
-            guard opened === snapshot else {
-                try? FileManager.default.removeItem(at: url)
-                throw CancellationError()
-            }
-            return url
+        let opened = try transferSnapshot()
+        let url = try await driveTransfer {
+            try await opened.withDrive { try await $0.download(file, progress: progress) }
         }
-        let download: Download = try await perform { bridge, saved in
-            try await bridge.download(file, token: saved.token, limit: saved.session.maxBytes, progress: progress)
+        guard opened === snapshot else {
+            try? FileManager.default.removeItem(at: url)
+            throw CancellationError()
         }
-        let url = try download.stage(named: file.name)
-        progress(1)
         return url
     }
 }

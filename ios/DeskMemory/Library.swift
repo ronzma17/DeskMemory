@@ -154,9 +154,10 @@ struct RecordFeed: View {
                            "请检查电脑端是否已开启剪贴板记录。")
         }
         if kind == "timeline" { return wording("Try another date.", "选择其他日期试试。") }
-        if connection.isSnapshot && connection.snapshotFolder {
+        if connection.isCloud {
             return wording("New records will appear automatically after sync.", "下一次同步后会自动显示新记录。")
         }
+        if connection.isSnapshot { return wording("No saved records here.", "本机还没有这类记录。") }
         return wording("Pull down to refresh.", "下拉即可刷新。")
     }
     var body: some View {

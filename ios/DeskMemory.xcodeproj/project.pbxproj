@@ -23,12 +23,6 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
-		BA0B713AE9E0C60596110F76 /* DeskMemory.entitlements */ = {
-			isa = PBXFileReference;
-			lastKnownFileType = text.plist.entitlements;
-			path = DeskMemory.entitlements;
-			sourceTree = "<group>";
-		};
 		04C8CD780D26784EF373906D /* DeskMemory.app */ = {
 			isa = PBXFileReference;
 			explicitFileType = wrapper.application;
@@ -105,7 +99,6 @@
 				BC1100B81EB68F5F55EFA05D /* DeskMemoryTests */,
 				EE8AFED5CBA1D5EC3B4FD67D /* DeskMemoryUITests */,
 				CFB348B7D9A0FEEB177C4DAF /* Info.plist */,
-				BA0B713AE9E0C60596110F76 /* DeskMemory.entitlements */,
 				B6379E0507FD181E660C26AC /* Products */,
 			);
 			sourceTree = "<group>";
@@ -196,11 +189,6 @@
 				TargetAttributes = {
 					95468F8AEB32687FF5D93073 = {
 						CreatedOnToolsVersion = 16.2;
-						SystemCapabilities = {
-							com.apple.iCloud = {
-								enabled = 1;
-							};
-						};
 					};
 					9A698EBB748937D0EEFD98D4 = {
 						CreatedOnToolsVersion = 16.2;
@@ -332,8 +320,6 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				CODE_SIGN_ENTITLEMENTS = DeskMemory.entitlements;
-				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = "";
 				DESKMEMORY_GOOGLE_IOS_ID = "disabled-deskmemory";
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.mydeskmemory.companion;
@@ -352,8 +338,6 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				CODE_SIGN_ENTITLEMENTS = DeskMemory.entitlements;
-				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = "";
 				DESKMEMORY_GOOGLE_IOS_ID = "disabled-deskmemory";
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.mydeskmemory.companion;

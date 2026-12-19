@@ -27,24 +27,40 @@ final class OfflineTests: XCTestCase {
         XCTAssertTrue(index.page(kind: "all", q: "", day: "2012-01-01", cursor: "").items.isEmpty)
     }
 
+    private let channel = String(repeating: "7f", count: 16)
+
+    @MainActor
+    private func sample() async throws -> Snapshot {
+        try await Snapshot.installCloud(channel: channel, key: key, bytes: first, version: "a") { try $0() }
+    }
+
+    // Construct an actual previous-version plist around synthetic data with
+    // its own keychain entry. The retired fields must never be used for I/O.
+    @MainActor
+    private func legacy(native: Bool) async throws -> Snapshot {
+        let initial = try await sample()
+        let file = InboxHistory.file.deletingLastPathComponent().appendingPathComponent("records.plist")
+        var fields: [String: Any] = ["folder": true, "keyID": initial.inboxHistory.pair, "bytes": first]
+        if native {
+            fields["iCloud"] = ["channel": channel, "identity": Data(repeating: 3, count: 32)] as [String: Any]
+        } else {
+            fields["bookmark"] = Data("obsolete".utf8)
+        }
+        try PropertyListSerialization.data(fromPropertyList: fields, format: .binary, options: 0)
+            .write(to: file, options: [.atomic, .completeFileProtection])
+        let restored = try await Snapshot.resume()
+        return try XCTUnwrap(restored)
+    }
+
     @MainActor
     func testColdStartWithoutComputerOrDrive() async throws {
-        let fm = FileManager.default
-        let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
-        let file = folder.appendingPathComponent("DeskMemory.dmsnap")
-        try first.write(to: file)
-        // Do not replace local records if a developer runs this on their everyday phone.
         try XCTSkipIf(Snapshot.hasSavedSession, "Use a clean simulator")
-        defer { Snapshot.remove(); try? fm.removeItem(at: folder) }
-        let opened = try await Snapshot.open(folder, key: "dmsnap1:" + key.base64EncodedString())
+        defer { Snapshot.remove() }
+        let opened = try await sample()
         XCTAssertEqual(opened.session.name, "Test Mac")
         XCTAssertTrue(Snapshot.hasSavedSession)
-        try fm.removeItem(at: folder)
         let resumed = try await Snapshot.resume()
         let local = try XCTUnwrap(resumed)
-        let changed = await local.refresh()
-        XCTAssertFalse(changed)
         let results = await local.list(kind: "all", q: "苹果", day: "", cursor: "")
         XCTAssertEqual(results.items.count, 3)
         let chat = try XCTUnwrap(results.items.first { $0.kind == "chat" })
@@ -57,21 +73,20 @@ final class OfflineTests: XCTestCase {
     @MainActor
     func testUpdateRemovesDeletedRowsAndRejectsRollback() async throws {
         try XCTSkipIf(Snapshot.hasSavedSession, "Use a clean simulator")
-        let fm = FileManager.default
-        let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { Snapshot.remove(); try? fm.removeItem(at: dir) }
-        let file = dir.appendingPathComponent("DeskMemory.dmsnap")
-        try first.write(to: file)
-        let opened = try await Snapshot.open(dir, key: "dmsnap1:" + key.base64EncodedString())
+        defer { Snapshot.remove() }
+        let opened = try await sample()
         let oldRows = await opened.list(kind: "clip", q: "", day: "", cursor: "")
         let deleted = try XCTUnwrap(oldRows.items.first)
-        try replacement.write(to: file, options: .atomic)
-        let changed = await opened.refresh()
+        let changed = await opened.refresh { version in
+            XCTAssertEqual(version, "a")
+            return (self.replacement, "b")
+        }
         XCTAssertTrue(changed)
         XCTAssertThrowsError(try opened.detail(deleted))
-        try first.write(to: file, options: .atomic)
-        let rolledBack = await opened.refresh()
+        let rolledBack = await opened.refresh { version in
+            XCTAssertEqual(version, "b")
+            return (self.first, "c")
+        }
         XCTAssertFalse(rolledBack)
         let restored = try await Snapshot.resume()
         let after = await restored?.list(kind: "clip", q: "", day: "", cursor: "")
@@ -79,42 +94,25 @@ final class OfflineTests: XCTestCase {
     }
 
     @MainActor
-    func testSavedFolderTransfersAfterReopening() async throws {
+    func testRemovingCopyWhileDriveRefreshesPreventsResurrection() async throws {
         try XCTSkipIf(Snapshot.hasSavedSession, "Use a clean simulator")
-        let fm = FileManager.default
-        let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let inbox = dir.appendingPathComponent("To iPhone", isDirectory: true)
-        let outbox = dir.appendingPathComponent("From iPhone", isDirectory: true)
-        try fm.createDirectory(at: inbox, withIntermediateDirectories: true)
-        defer { Snapshot.remove(); try? fm.removeItem(at: dir) }
-        try fm.createDirectory(at: outbox, withIntermediateDirectories: true)
-        try first.write(to: dir.appendingPathComponent("DeskMemory.dmsnap"))
-        let data = Data(repeating: 42, count: 4 * 1024 * 1024 + 1)
-        try data.write(to: inbox.appendingPathComponent("样本.bin"))
-        _ = try await Snapshot.open(dir, key: "dmsnap1:" + key.base64EncodedString())
-        let saved = try await Snapshot.resume()
-        let local = try XCTUnwrap(saved)
-        let list = try await local.files()
-        XCTAssertEqual(list.count, 1)
-        let item = try XCTUnwrap(list.first)
-        let downloaded = try await local.download(item) { _ in }
-        defer { try? fm.removeItem(at: downloaded.deletingLastPathComponent()) }
-        XCTAssertEqual(try Data(contentsOf: downloaded), data)
-        let sent = try await local.upload(downloaded) { _ in }
-        XCTAssertEqual(sent.name, "样本.bin")
-        XCTAssertEqual(try Data(contentsOf: outbox.appendingPathComponent(sent.name)), data)
+        defer { Snapshot.remove() }
+        let opened = try await sample()
+        let changed = await opened.refresh { _ in
+            Snapshot.remove()
+            return (self.replacement, "b")
+        }
+        XCTAssertFalse(changed)
+        XCTAssertFalse(Snapshot.hasSavedSession)
     }
 
     @MainActor
     func testOfflineQuestionWithNoModelOrProvider() async throws {
         let connection = Connection()
         try XCTSkipIf(connection.hasSavedSession, "Use a clean simulator")
-        let fm = FileManager.default
-        let file = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try first.write(to: file)
-        defer { connection.disconnect(); try? fm.removeItem(at: file) }
-        try await connection.openSnapshot(file, key: "dmsnap1:" + key.base64EncodedString())
-        try fm.removeItem(at: file)
+        defer { connection.disconnect(); Snapshot.remove() }
+        _ = try await legacy(native: false)
+        await connection.resume()
         let answer = try await connection.ask("Meeting")
         let turn = try XCTUnwrap(answer.sources.first { $0.kind == "chat" })
         XCTAssertNil(answer.points)
@@ -167,8 +165,7 @@ final class OfflineTests: XCTestCase {
         var accepted = false
         let initial = try await Snapshot.installCloud(channel: channel, key: key, bytes: first,
                                                        version: "a") { save in try save(); accepted = true }
-        XCTAssertTrue(accepted && initial.isCloud && initial.hasFolder)
-        XCTAssertNil(initial.bookmark)
+        XCTAssertTrue(accepted && initial.isCloud)
         do {
             _ = try await Snapshot.installCloud(channel: channel, key: key, bytes: Data("wrong".utf8),
                                                 version: "b") { _ in XCTFail("Unverified data committed") }
@@ -187,169 +184,92 @@ final class OfflineTests: XCTestCase {
     }
 
     @MainActor
-    func testVisibleTransferPollsForAFileAndCanOpenItAfterLosingTheProvider() async throws {
+    func testUpgradedNativeCopyStaysLocalAndCachedFileOpensOffline() async throws {
         let connection = Connection()
         try XCTSkipIf(connection.hasSavedSession, "Use a clean simulator")
-        let fm = FileManager.default
-        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let inbox = root.appendingPathComponent("To iPhone", isDirectory: true)
-        try fm.createDirectory(at: inbox, withIntermediateDirectories: true)
-        defer { connection.disconnect(); try? fm.removeItem(at: root) }
-        try fm.createDirectory(at: root.appendingPathComponent("From iPhone"), withIntermediateDirectories: true)
-        try first.write(to: root.appendingPathComponent("DeskMemory.dmsnap"))
-        try await connection.openSnapshot(root, key: "dmsnap1:" + key.base64EncodedString())
-        let cache = try XCTUnwrap(connection.inboxCache)
-        let receiver = TransferInbox()
-        let watch = TransferInbox.Watch(connection, active: true, visible: true)
-        let task = Task { await receiver.watch(watch, connection: connection) }
-        defer { task.cancel(); receiver.clear() }
-        for _ in 0..<100 where !receiver.state.known {
-            try await Task.sleep(for: .milliseconds(30))
-        }
-        XCTAssertTrue(receiver.state.known)
+        defer { connection.disconnect(); Snapshot.remove() }
+        let local = try await legacy(native: true)
+        XCTAssertFalse(local.isCloud)
+        let changed = await local.refresh { _ in XCTFail("Legacy data fetched from the network"); return nil }
+        XCTAssertFalse(changed)
+
         let data = Data(repeating: 17, count: 1024 * 1024 + 1)
-        try data.write(to: inbox.appendingPathComponent("即时接收.bin"), options: .atomic)
-        for _ in 0..<160 where receiver.received == nil {
-            try await Task.sleep(for: .milliseconds(30))
-        }
-        let file = try XCTUnwrap(receiver.received)
-        XCTAssertEqual(file.name, "即时接收.bin")
-        XCTAssertTrue(cache.available(file))
-        XCTAssertEqual(receiver.fraction, 1)
-        XCTAssertEqual(receiver.local.count, 1)
-        task.cancel()
-        await task.value
-        try fm.removeItem(at: root)
+        let file = DropFile(id: "old", name: "收件.bin", size: data.count, ts: 12)
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: path) }
+        try data.write(to: path)
+        try await local.inboxCache.store(file, from: path)
+        await connection.resume()
+        XCTAssertTrue(connection.isSnapshot)
+        XCTAssertNil(connection.presenceSnapshot)
+        XCTAssertFalse(connection.cloudOnline)
+        let receiver = TransferInbox()
+        defer { receiver.clear() }
+        let watch = TransferInbox.Watch(connection, active: true, visible: true)
+        guard !watch.connected else { return XCTFail("Must not poll any provider for an old copy") }
+        await receiver.watch(watch, connection: connection)
+        XCTAssertEqual(receiver.rows(for: connection.modeID), [file])
         let offline = try await receiver.prepare(file, connection: connection) { _ in }
         XCTAssertEqual(try Data(contentsOf: offline.url), data)
-        connection.disconnect()
-        XCTAssertFalse(cache.available(file))
-    }
-}
-
-extension OfflineTests {
-    func testICloudQRIsAChannelAndKeyOnly() throws {
-        let channel = String(repeating: "01af", count: 8)
-        let qr = "dmicloud1:" + channel + ":" + key.base64EncodedString()
-        let pair = try ICloudLocation.parse(qr)
-        XCTAssertEqual(pair.0, channel)
-        XCTAssertEqual(pair.1, key)
-        for wrong in ["../" + channel, channel.uppercased(), " ", String(channel.dropFirst()), channel + ":dir"] {
-            XCTAssertThrowsError(try ICloudLocation.parse("dmicloud1:" + wrong + ":" + key.base64EncodedString()))
-        }
-        XCTAssertThrowsError(try ICloudLocation.parse(qr + ":more"))
-        XCTAssertThrowsError(try ICloudLocation.parse("dmicloud1:" + channel + ":AAAA"))
-        XCTAssertThrowsError(try ICloudLocation.parse("dmcloud1:" + channel + ":" + key.base64EncodedString()))
+        do {
+            _ = try await connection.upload(path) { _ in XCTFail("Stale pairing uploaded data") }
+            XCTFail("Stale pairing accepted")
+        } catch let issue as PhoneError { XCTAssertEqual(issue.code, "drive_required") }
     }
 
     @MainActor
-    func testNativeICloudJoinsWithQRAndOnlyReadsItsContainer() async throws {
+    func testFolderCopyNeedsNoBookmarkAndNeverUsesDriveBeforePairing() async throws {
         try XCTSkipIf(Snapshot.hasSavedSession, "Use a clean simulator")
-        let fm = FileManager.default
-        let container = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let channel = String(repeating: "42", count: 16)
-        let root = container.appendingPathComponent("Channels/" + channel + "/DeskMemory Sync", isDirectory: true)
-        let inbox = root.appendingPathComponent("To iPhone", isDirectory: true)
-        try fm.createDirectory(at: inbox, withIntermediateDirectories: true)
-        defer { Snapshot.remove(); try? fm.removeItem(at: container) }
-        let qr = "dmicloud1:" + channel + ":" + key.base64EncodedString()
-        let file = root.appendingPathComponent("DeskMemory.dmsnap")
-        let stub = root.appendingPathComponent(".DeskMemory.dmsnap.icloud")
-        let initial = first
-        try Data().write(to: stub)
-        let provider = ICloudProvider(account: { "Alice" as NSString }, container: {
-            XCTAssertFalse(Thread.isMainThread)
-            return container
-        }, request: { url in
-            XCTAssertEqual(url.path, file.path)
-            try initial.write(to: url, options: .atomic)
-            try fm.removeItem(at: stub)
-        })
-        let original = try await Snapshot.openICloud(qr, service: provider)
-        XCTAssertEqual(original.session.name, "Test Mac")
-        XCTAssertTrue(original.hasFolder)
-        XCTAssertFalse(original.isCloud)
-        XCTAssertNotNil(original.iCloud)
-        XCTAssertNil(original.bookmark)
-        // Cross-language receipt fixture from the desktop HMAC for this channel.
-        let receipt = root.appendingPathComponent("Imported-7e66470882939013320241ef1f89d411")
-        for _ in 0..<100 where !fm.fileExists(atPath: receipt.path) {
-            try await Task.sleep(for: .milliseconds(30))
-        }
-        XCTAssertEqual(try Data(contentsOf: receipt), Data([1]))
-
-        let restored = try await Snapshot.resume(service: provider)
-        let copy = try XCTUnwrap(restored)
-        let payload = Data("跨网传输".utf8)
-        try payload.write(to: inbox.appendingPathComponent("test.txt"))
-        let incoming = try await copy.files()
-        let item = try XCTUnwrap(incoming.first)
-        XCTAssertEqual(item.name, "test.txt")
-        let downloaded = try await copy.download(item) { _ in }
-        defer { try? fm.removeItem(at: downloaded.deletingLastPathComponent()) }
-        XCTAssertEqual(try Data(contentsOf: downloaded), payload)
-        let sent = try await copy.upload(downloaded) { _ in }
-        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("From iPhone/" + sent.name)), payload)
-        try replacement.write(to: file, options: .atomic)
-        let changed = await copy.refresh()
-        XCTAssertTrue(changed)
-        let clips = await copy.list(kind: "clip", q: "", day: "", cursor: "")
-        XCTAssertTrue(clips.items.isEmpty)
-
-        let other = ICloudProvider(account: { "Bob" as NSString }, container: {
-            XCTFail("Accessed another Apple account")
-            return container
-        }, request: { _ in XCTFail("Downloaded from another Apple account") })
-        let saved = try await Snapshot.resume(service: other)
-        let switched = try XCTUnwrap(saved)
-        let didRead = await switched.refresh()
-        XCTAssertFalse(didRead)
-        XCTAssertNotNil(switched.problem)
+        defer { Snapshot.remove() }
+        let local = try await legacy(native: false)
+        XCTAssertFalse(local.isCloud)
+        let changed = await local.refresh { _ in XCTFail("Unexpected request"); return nil }
+        XCTAssertFalse(changed)
+        XCTAssertNil(local.problem)
+        let records = await local.list(kind: "all", q: "苹果", day: "", cursor: "")
+        XCTAssertEqual(records.items.count, 3)
         do {
-            _ = try await switched.upload(downloaded) { _ in }
-            XCTFail("Sent to another Apple account")
-        } catch let error as PhoneError { XCTAssertEqual(error.code, "icloud_changed") }
-        let unavailable = ICloudProvider(account: { nil }, container: { nil }, request: { _ in })
-        let offline = try await Snapshot.resume(service: unavailable)
-        XCTAssertEqual(offline?.session.name, "Test Mac")
-        let offlineChanged = await offline?.refresh()
-        XCTAssertEqual(offlineChanged, false)
+            _ = try await local.withDrive { _ in XCTFail("Unexpected Drive access"); return true }
+            XCTFail("Legacy session incorrectly treated as a Drive account")
+        } catch let issue as PhoneError { XCTAssertEqual(issue.code, "drive_required") }
     }
 
     @MainActor
-    func testNativeICloudCancelsOrRejectsCorruptPairWithoutReplacingCache() async throws {
+    func testFailedMigrationPreservesOldSnapshotAndInboxUntilImportSucceeds() async throws {
         try XCTSkipIf(Snapshot.hasSavedSession, "Use a clean simulator")
-        let fm = FileManager.default
-        let container = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let channel = String(repeating: "76", count: 16)
-        let root = container.appendingPathComponent("Channels/" + channel + "/DeskMemory Sync", isDirectory: true)
-        try fm.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { Snapshot.remove(); try? fm.removeItem(at: container) }
-        let qr = "dmicloud1:" + channel + ":" + key.base64EncodedString()
-        let file = root.appendingPathComponent("DeskMemory.dmsnap")
-        let provider = ICloudProvider(account: { "Alice" as NSString }, container: { container }, request: { _ in })
-        try first.write(to: container.appendingPathComponent("DeskMemory.dmsnap"))
-        let original = try await Snapshot.open(container, key: "dmsnap1:" + key.base64EncodedString())
-        let pending = Task { try await Snapshot.openICloud(qr, service: provider) }
-        try await Task.sleep(for: .milliseconds(50))
-        pending.cancel()
+        defer { Snapshot.remove() }
+        let local = try await legacy(native: true)
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: path) }
+        try Data("test".utf8).write(to: path)
+        let file = DropFile(id: "legacy", name: "saved.txt", size: 4, ts: 10)
+        try await local.inboxCache.store(file, from: path)
         do {
-            _ = try await pending.value
-            XCTFail("Canceled pairing was accepted")
-        } catch is CancellationError {}
-        try Data("invalid".utf8).write(to: file)
+            _ = try await Snapshot.installCloud(channel: channel, key: key, bytes: replacement,
+                                                version: "b") { _ in throw PhoneError("drive_auth") }
+            XCTFail("Replaced old copy without auth")
+        } catch let issue as PhoneError { XCTAssertEqual(issue.code, "drive_auth") }
+        let stillLocal = try await Snapshot.resume()
+        XCTAssertEqual(stillLocal?.inboxHistory.pair, local.inboxHistory.pair)
+        XCTAssertTrue(local.inboxCache.available(file))
+        let synced = try await sample()
+        XCTAssertTrue(synced.isCloud)
+        XCTAssertNotEqual(synced.inboxHistory.pair, local.inboxHistory.pair)
+        XCTAssertFalse(local.inboxCache.available(file))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: path.path))
+    }
+
+    @MainActor
+    func testOlderDrivePairCannotRollBackNewerSnapshot() async throws {
+        try XCTSkipIf(Snapshot.hasSavedSession, "Use a clean simulator")
+        defer { Snapshot.remove() }
+        let current = try await Snapshot.installCloud(channel: channel, key: key, bytes: replacement,
+                                                      version: "b") { try $0() }
         do {
-            _ = try await Snapshot.openICloud(qr, service: provider)
-            XCTFail("Invalid iCloud archive accepted")
-        } catch let error as PhoneError { XCTAssertEqual(error.code, "invalid") }
+            _ = try await sample()
+            XCTFail("Replaced a newer copy from the same channel")
+        } catch let issue as PhoneError { XCTAssertEqual(issue.code, "invalid") }
         let saved = try await Snapshot.resume()
-        XCTAssertEqual(saved?.inboxHistory.pair, original.inboxHistory.pair)
-        let files = try fm.contentsOfDirectory(atPath: root.path)
-        XCTAssertTrue(files.filter { $0.hasPrefix("Imported-") }.isEmpty)
-        XCTAssertNil(saved?.iCloud)
-        try fm.removeItem(at: root)
-        try fm.createSymbolicLink(at: root, withDestinationURL: container)
-        let access = ICloudAccess(try provider.location(channel), provider: provider)
-        XCTAssertThrowsError(try access.folder())
+        XCTAssertEqual(saved?.inboxHistory.pair, current.inboxHistory.pair)
     }
 }
