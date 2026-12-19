@@ -167,6 +167,51 @@ private struct PairControl: View {
     }
 }
 
+// Switching modes keeps the pairing so a traveler can return to live access
+// without needing a second QR scan at home.
+struct SavedCopyButton: View {
+    @EnvironmentObject private var connection: Connection
+    @State private var switching = false
+    @State private var failure: String?
+    var allowLive = false
+
+    private var available: Bool {
+        if connection.isDemo { return false }
+        if connection.isSnapshot { return allowLive && connection.hasLive }
+        return connection.hasSnapshot
+    }
+
+    var body: some View {
+        if available {
+            VStack(spacing: 10) {
+                if switching { ProgressView() }
+                else {
+                    Button {
+                        let toLive = connection.isSnapshot
+                        switching = true
+                        failure = nil
+                        Task { @MainActor in
+                            defer { switching = false }
+                            do {
+                                if toLive { try await connection.useLive() }
+                                else { try await connection.useOfflineCopy() }
+                            } catch { failure = error.localizedDescription }
+                        }
+                    } label: {
+                        if connection.isSnapshot {
+                            Label(wording("Switch to live", "切换到实时连接"), systemImage: "desktopcomputer")
+                        } else {
+                            Label(wording("Use offline copy", "使用离线副本"), systemImage: "internaldrive")
+                        }
+                    }
+                    .buttonStyle(DeskButton())
+                }
+                if let failure { Text(failure).font(.footnote).foregroundStyle(Paper.error) }
+            }
+        }
+    }
+}
+
 private struct ConnectionSheet: View {
     @EnvironmentObject private var connection: Connection
     @Environment(\.dismiss) private var dismiss
@@ -193,8 +238,8 @@ private struct ConnectionSheet: View {
                         Text(connection.snapshotFolder
                              ? wording("Pull down to check the folder for updates. Recent records remain available offline.",
                                        "下拉检查文件夹更新。已同步的近期记录可以离线查看。")
-                             : wording("This copy won’t update automatically. Scan again to select a sync folder.",
-                                       "单个文件不会自动更新。再次扫码可选择同步文件夹。"))
+                             : wording("A single file may stop updating. Scan again to select a sync folder.",
+                                       "单个文件可能无法持续更新。再次扫码可选择同步文件夹。"))
                         Text(wording("Deleted records may remain in an older copy. Remove it here to clear this phone.",
                                      "旧副本可能保留电脑已删除的记录。可在此移除手机上的副本。"))
                         if let problem = connection.snapshotProblem { Text(problem).foregroundStyle(Paper.error) }
@@ -208,6 +253,7 @@ private struct ConnectionSheet: View {
                 }
                 if !connection.isDemo {
                     Section(wording("Connection options", "连接选项")) {
+                        SavedCopyButton(allowLive: true).disabled(pairing)
                         Text(connection.isSnapshot
                              ? wording("For Ask AI and full history, enable Tailscale on both devices and scan the live code. Keep the computer awake.",
                                        "需要问 AI 和完整历史时，请在两端开启 Tailscale 并扫描实时连接码，保持电脑唤醒。")
@@ -368,6 +414,7 @@ private struct Home: View {
                 } else if let failure {
                     DeskNotice(symbol: "exclamationmark.bubble", title: wording("Couldn’t answer", "暂时无法回答"),
                                message: failure)
+                    SavedCopyButton()
                 } else if let answer {
                     Text(confirmedQuestion).font(.headline)
                     Text(answer.answer).textSelection(.enabled)

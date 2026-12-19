@@ -131,6 +131,7 @@ struct RecordFeed: View {
     @State private var records: [Record] = []
     @State private var cursor = ""
     @State private var loading = false
+    @State private var loadID = UUID()
     @State private var errorText: String?
     @State private var refreshID = UUID()
     @State private var updated: Date?
@@ -140,7 +141,10 @@ struct RecordFeed: View {
 
     private var heading: String {
         if !query.isEmpty { return wording("Results", "搜索结果") }
-        if kind == "timeline" { return wording("Computer day · Local time", "按电脑日期 · 显示手机时间") }
+        if kind == "timeline" {
+            return connection.isSnapshot ? wording("iPhone local time", "按手机时间显示")
+                                         : wording("Computer day · Local time", "按电脑日期 · 显示手机时间")
+        }
         return wording("Recent", "最近记录")
     }
     private var emptyMessage: String {
@@ -169,6 +173,7 @@ struct RecordFeed: View {
                                message: errorText) {
                         Task { await load(more: failedPage) }
                     }.outlined()
+                    SavedCopyButton()
                 } else if !loading && records.isEmpty {
                     DeskNotice(symbol: "tray", title: wording("No records found", "没有找到记录"), message: emptyMessage)
                 }
@@ -201,29 +206,45 @@ struct RecordFeed: View {
         .onAppear { visible = true }
         .onDisappear { visible = false }
         .onChange(of: phase) { _, newPhase in
+            if newPhase == .background && !connection.isSnapshot && !connection.isDemo {
+                clearRecords()
+            }
             if visible && newPhase == .active {
                 hasMorePages = false
                 refreshID = UUID()
             }
         }
         .onChange(of: connection.snapshotDate) { _, _ in
-            hasMorePages = false
+            clearRecords()
             if visible { refreshID = UUID() }
         }
     }
 
+    private func clearRecords() {
+        loadID = UUID()
+        loading = false
+        records = []
+        updated = nil
+        cursor = ""
+        errorText = nil
+        hasMorePages = false
+    }
+
     @MainActor private func load(more: Bool = false) async {
-        guard !loading else { return }
+        guard !loading || !more else { return }
         guard query.unicodeScalars.count <= 256 else {
             errorText = wording("Use up to 256 characters for a search.", "搜索词不能超过 256 个字符。")
             return
         }
+        let id = UUID()
+        loadID = id
         loading = true
         errorText = nil
-        defer { loading = false }
+        defer { if loadID == id { loading = false } }
         do {
             let page = try await connection.list(kind: kind, q: query, day: day, cursor: more ? cursor : "")
             try Task.checkCancellation()
+            guard loadID == id else { return }
             var keys: Set<String> = more ? Set(records.map(\.rowID)) : []
             let rows = page.items.filter { keys.insert($0.rowID).inserted }
             records = more ? records + rows : rows
@@ -231,7 +252,8 @@ struct RecordFeed: View {
             cursor = page.next
             updated = .now
         } catch {
-            if !Task.isCancelled {
+            if loadID == id && !Task.isCancelled {
+                if !more { records = []; cursor = "" }
                 failedPage = more
                 errorText = error.localizedDescription
             }
@@ -304,6 +326,22 @@ struct RecordLink: View {
 
 private struct RecordDetail: View {
     @EnvironmentObject private var connection: Connection
+    @Environment(\.scenePhase) private var phase
+    let summary: Record
+
+    var body: some View {
+        // Discard old detail state, including a zoomed image, on a new export.
+        // Live records are revalidated whenever the app returns from the background.
+        if phase == .background && !connection.isSnapshot && !connection.isDemo {
+            DeskPaper()
+        } else {
+            RecordDetailBody(summary: summary).id(connection.snapshotDate)
+        }
+    }
+}
+
+private struct RecordDetailBody: View {
+    @EnvironmentObject private var connection: Connection
     let summary: Record
     @State private var detail: Record?
     @State private var failure: String?
@@ -316,6 +354,7 @@ private struct RecordDetail: View {
                 if let failure {
                     DeskNotice(symbol: "exclamationmark.triangle", title: wording("Record unavailable", "记录不可用"),
                                message: failure) { retry += 1 }
+                    SavedCopyButton()
                 } else if let detail {
                     if !detail.title.isEmpty {
                         Text(detail.title).font(.title3.bold()).textSelection(.enabled)
@@ -367,7 +406,8 @@ private struct RecordDetail: View {
         }
         .deskPage()
         .navigationTitle(Category(rawValue: summary.kind)?.label ?? "")
-        .onChange(of: connection.snapshotDate) { _, _ in
+        .refreshable {
+            if connection.isSnapshot { await connection.refreshSnapshot() }
             detail = nil
             copied = false
             retry += 1
@@ -375,8 +415,11 @@ private struct RecordDetail: View {
         .task(id: retry) {
             guard detail == nil else { return }
             failure = nil
-            do { detail = try await connection.detail(summary) }
-            catch { if !Task.isCancelled { failure = error.localizedDescription } }
+            do {
+                let loaded = try await connection.detail(summary)
+                try Task.checkCancellation()
+                detail = loaded
+            } catch { if !Task.isCancelled { failure = error.localizedDescription } }
         }
     }
 }

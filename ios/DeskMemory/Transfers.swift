@@ -11,6 +11,10 @@ private final class PickedMedia: Transferable, @unchecked Sendable {
 
     private init(source: URL) throws {
         let fileManager = FileManager.default
+        let attributes = try source.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+        guard attributes.isRegularFile == true, attributes.isSymbolicLink != true,
+              let size = attributes.fileSize, size >= 0 else { throw PhoneError("local_file") }
+        guard size <= 512 * 1024 * 1024 else { throw PhoneError("too_large") }
         staging = Download.folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
         url = staging.appendingPathComponent(source.lastPathComponent)
         do {
@@ -167,6 +171,7 @@ struct Transfers: View {
         if let listError {
             DeskNotice(symbol: "wifi.exclamationmark", title: wording("Can’t load files", "暂时无法加载"),
                        message: listError) { refreshID = UUID() }
+            if task == nil { SavedCopyButton() }
         } else if incoming.isEmpty && !loading {
             DeskNotice(symbol: "tray", title: wording("No files yet", "暂无文件"),
                        message: connection.isSnapshot

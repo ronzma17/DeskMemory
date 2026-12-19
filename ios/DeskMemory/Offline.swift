@@ -259,7 +259,10 @@ final class Snapshot {
         }.value
     }
 
-    func detail(_ record: Record) -> Record { index.record(record.rowID) ?? record }
+    func detail(_ record: Record) throws -> Record {
+        guard let found = index.record(record.rowID) else { throw PhoneError("missing") }
+        return found
+    }
 
     func image(_ record: Record, thumb: Bool) throws -> Data {
         guard let data = index.archive.images[record.rowID] else { throw PhoneError("missing") }

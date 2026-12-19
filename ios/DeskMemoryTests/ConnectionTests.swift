@@ -95,3 +95,59 @@ final class ConnectionTests: XCTestCase {
         }
     }
 }
+
+extension ConnectionTests {
+    func testFolderTransfersKeepEarlierCopyAndIgnoreNestedFiles() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let toPhone = root.appendingPathComponent("To iPhone", isDirectory: true)
+        let fromPhone = root.appendingPathComponent("From iPhone", isDirectory: true)
+        let manager = FileManager.default
+        try manager.createDirectory(at: toPhone, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: root) }
+        XCTAssertThrowsError(try FolderTransfer.subfolder("From iPhone", under: root))
+        try manager.createDirectory(at: fromPhone, withIntermediateDirectories: true)
+        let outgoing = try FolderTransfer.subfolder("From iPhone", under: root)
+        let incoming = try FolderTransfer.subfolder("To iPhone", under: root)
+        let source = incoming.appendingPathComponent("报价.pdf")
+        let first = Data(repeating: 8, count: 1024 * 1024 + 1)
+        try first.write(to: source)
+        let entry = try FolderTransfer.send(source, to: outgoing) { _ in }
+        XCTAssertEqual(entry.name, "报价.pdf")
+        try Data("new".utf8).write(to: source)
+        let updated = try FolderTransfer.send(source, to: outgoing) { _ in }
+        XCTAssertEqual(updated.name, "报价 (1).pdf")
+        XCTAssertEqual(try Data(contentsOf: outgoing.appendingPathComponent(entry.name)), first)
+        XCTAssertEqual(try Data(contentsOf: outgoing.appendingPathComponent(updated.name)), Data("new".utf8))
+        let nested = incoming.appendingPathComponent("nested")
+        try manager.createDirectory(at: nested, withIntermediateDirectories: true)
+        try first.write(to: nested.appendingPathComponent("nested.pdf"))
+        let items = try FolderTransfer.list(incoming)
+        XCTAssertEqual(items.map(\.name), ["报价.pdf"])
+        XCTAssertEqual(items.first?.size, 3)
+        XCTAssertThrowsError(try FolderTransfer.copy(source, size: 4, to: outgoing) { _ in })
+        XCTAssertEqual(try manager.contentsOfDirectory(atPath: outgoing.path).count, 2)
+    }
+
+    func testFolderRejectsLinksInvalidNamesAndOversize() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let manager = FileManager.default
+        try manager.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: root) }
+        for invalid in [".hidden", "../outside", "Desktop/other", "AUX.txt", "file:", "test?.jpg", "x\n"] {
+            XCTAssertFalse(FolderTransfer.validName(invalid))
+        }
+        XCTAssertThrowsError(try FolderTransfer.subfolder("../From iPhone", under: root))
+        XCTAssertThrowsError(try FolderTransfer.copy(root, size: 512 * 1024 * 1024 + 1, to: root) { _ in })
+        let real = root.appendingPathComponent("actual")
+        let alias = root.appendingPathComponent("To iPhone")
+        try manager.createDirectory(at: real, withIntermediateDirectories: true)
+        try manager.createSymbolicLink(at: alias, withDestinationURL: real)
+        XCTAssertThrowsError(try FolderTransfer.subfolder("To iPhone", under: root))
+        let file = root.appendingPathComponent("file.txt")
+        let link = real.appendingPathComponent("link.txt")
+        try Data("test".utf8).write(to: file)
+        try manager.createSymbolicLink(at: link, withDestinationURL: file)
+        XCTAssertTrue(try FolderTransfer.list(real).isEmpty)
+        XCTAssertThrowsError(try FolderTransfer.copy(link, size: 4, to: real) { _ in })
+    }
+}

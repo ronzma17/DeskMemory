@@ -54,10 +54,13 @@ typealias ProgressUpdate = @MainActor (Double) -> Void
 
 // A transport has its own session, so a later pairing never reuses a TLS
 // connection authenticated against a previous QR.
-private final class PinnedDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+private final class PinnedDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     let endpoint: Endpoint
     private let progress: ProgressUpdate?
     private let limit: Int64
+    private let progressLock = NSLock()
+    private var lastPercent = 0
+    private var observation: NSKeyValueObservation?
 
     init(_ endpoint: Endpoint, progress: ProgressUpdate? = nil, limit: Int = 0) {
         self.endpoint = endpoint
@@ -89,8 +92,13 @@ private final class PinnedDelegate: NSObject, URLSessionDownloadDelegate, @unche
 
     private func report(_ bytes: Int64, of total: Int64) {
         guard let progress, total > 0 else { return }
-        let value = min(0.99, Double(bytes) / Double(total))
-        Task { @MainActor in progress(value) }
+        let percent = min(99, Int(100 * Double(bytes) / Double(total)))
+        // Coalesce callbacks from large transfers to one per percentage point.
+        progressLock.lock()
+        defer { progressLock.unlock() }
+        guard percent > lastPercent else { return }
+        lastPercent = percent
+        Task { @MainActor in progress(Double(percent) / 100) }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
@@ -98,18 +106,22 @@ private final class PinnedDelegate: NSObject, URLSessionDownloadDelegate, @unche
         if task is URLSessionUploadTask { report(totalBytesSent, of: totalBytesExpectedToSend) }
     }
 
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
-                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        if totalBytesWritten > max(limit, 4096) || totalBytesExpectedToWrite > max(limit, 4096) {
-            downloadTask.cancel()
-            return
+    // The async URLSession download owns the output file. Observe byte counts
+    // without also installing a second file-producing download delegate.
+    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        guard let download = task as? URLSessionDownloadTask else { return }
+        let owner = (download.delegate as? PinnedDelegate) ?? self
+        guard owner.progress != nil else { return }
+        owner.observation = download.progress.observe(\.completedUnitCount, options: [.new]) {
+            [weak owner, weak download] value, _ in
+            guard let owner, let download else { return }
+            let maximum = max(owner.limit, 4096)
+            guard value.completedUnitCount <= maximum, value.totalUnitCount <= maximum else {
+                download.cancel()
+                return
+            }
+            owner.report(value.completedUnitCount, of: value.totalUnitCount)
         }
-        report(totalBytesWritten, of: totalBytesExpectedToWrite)
-    }
-
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
-                    didFinishDownloadingTo location: URL) {
-        // The async download(for:delegate:) caller owns the temporary URL.
     }
 }
 
@@ -249,6 +261,7 @@ private struct Pairing: Codable {
     let endpoint: Endpoint
     let token: String
     let session: SessionInfo
+    var preferOffline: Bool? = nil
 
     static let item: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,
@@ -275,7 +288,12 @@ private struct Pairing: Codable {
         var query = Self.item
         query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         query[kSecValueData as String] = try JSONEncoder().encode(self)
-        guard SecItemAdd(query as CFDictionary, nil) == errSecSuccess else { throw PhoneError("keychain") }
+        let status = SecItemAdd(query as CFDictionary, nil)
+        if status == errSecDuplicateItem {
+            let change = [kSecValueData as String: try JSONEncoder().encode(self)]
+            guard SecItemUpdate(Self.item as CFDictionary, change as CFDictionary) == errSecSuccess
+            else { throw PhoneError("keychain") }
+        } else if status != errSecSuccess { throw PhoneError("keychain") }
     }
 
     static func remove() {
@@ -284,7 +302,8 @@ private struct Pairing: Codable {
 
     var valid: Bool {
         endpoint.valid && Endpoint.validToken(token) && (0...536_870_912).contains(session.maxBytes) &&
-            session.expires > Date().timeIntervalSince1970
+            session.expires > Date().timeIntervalSince1970 &&
+            session.expires <= Date().timeIntervalSince1970 + 7 * 86_400 + 600
     }
 
     func revoke() {
@@ -302,13 +321,15 @@ final class Connection: ObservableObject {
     private var pairing: Pairing?
     private var client: Bridge?
     private var expiry: Task<Void, Never>?
+    private var cancelFolderTransfer: (() -> Void)?
     private var pending = false
     private(set) var modeID = UUID()
 
     var isDemo: Bool { session != nil && pairing == nil && snapshot == nil }
     var isSnapshot: Bool { snapshot != nil }
     var hasSnapshot: Bool { snapshot != nil || Snapshot.hasSavedSession }
-    var hasSavedSession: Bool { Pairing.exists || hasSnapshot }
+    var hasLive: Bool { pairing != nil || Pairing.exists }
+    var hasSavedSession: Bool { hasLive || hasSnapshot }
     var snapshotDate: Date? { snapshot?.date }
     var snapshotProblem: String? { snapshot?.problem }
     var snapshotFolder: Bool { snapshot?.hasFolder ?? false }
@@ -322,9 +343,11 @@ final class Connection: ObservableObject {
         session = info
         expiry?.cancel()
         let left = info.expires - Date().timeIntervalSince1970
+        let current = modeID
         expiry = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(max(0, left))) }
             catch { return }
+            guard !Task.isCancelled, self?.modeID == current else { return }
             self?.disconnect()
         }
     }
@@ -339,10 +362,11 @@ final class Connection: ObservableObject {
             do {
                 let saved = try Pairing.read()
                 if let saved, saved.valid {
-                    modeID = UUID()
-                    pairing = saved
-                    client = Bridge(saved.endpoint)
-                    show(saved.session)
+                    if saved.preferOffline == true, let local = try? await Snapshot.resume(), previous == modeID {
+                        displaySnapshot(local)
+                    } else if previous == modeID {
+                        displayLive(saved)
+                    }
                 } else {
                     if saved != nil { Pairing.remove() }
                     if let local = try await Snapshot.resume(), previous == modeID {
@@ -375,10 +399,10 @@ final class Connection: ObservableObject {
     }
 
     func pair(_ qr: String) async throws {
-        guard !pending, pairing == nil, !isDemo else { throw PhoneError("busy") }
-        guard !Pairing.exists else { throw PhoneError("keychain") }
+        guard !pending, !isDemo else { throw PhoneError("busy") }
         let previous = modeID
         let (endpoint, code) = try Endpoint.parse(qr)
+        let old = try Pairing.read()
         pending = true
         defer { pending = false }
         let bridge = Bridge(endpoint)
@@ -395,11 +419,8 @@ final class Connection: ObservableObject {
                 throw error
             }
             // Keep the encrypted snapshot for use after this live session.
-            snapshot = nil
-            modeID = UUID()
-            pairing = saved
-            client = bridge
-            show(result.session)
+            if let old, old.valid, old.token != saved.token { old.revoke() }
+            displayLive(saved, bridge: bridge)
         } catch {
             throw Self.friendly(error)
         }
@@ -412,11 +433,56 @@ final class Connection: ObservableObject {
         defer { pending = false }
         let opened = try await Snapshot.open(url, key: key)
         guard previous == modeID else { throw CancellationError() }
-        endLive()
+        pauseLive()
         displaySnapshot(opened)
     }
 
+    private func displayLive(_ saved: Pairing, bridge: Bridge? = nil) {
+        cancelFolderTransfer?()
+        client?.http.invalidateAndCancel()
+        snapshot = nil
+        modeID = UUID()
+        pairing = saved
+        client = bridge ?? Bridge(saved.endpoint)
+        show(saved.session)
+    }
+
+    // Switching while travelling keeps both pairings. Only the explicit
+    // disconnect/remove controls (or expiration) revoke credentials.
+    func useLive() async throws {
+        guard !pending, snapshot != nil else { throw PhoneError("busy") }
+        guard var saved = try Pairing.read(), saved.valid else {
+            Pairing.remove()
+            objectWillChange.send()
+            throw PhoneError("unauthorized")
+        }
+        saved.preferOffline = false
+        try saved.save()
+        displayLive(saved)
+        await resume()
+    }
+
+    func useOfflineCopy() async throws {
+        guard !pending, pairing != nil else { throw PhoneError("busy") }
+        pending = true
+        let previous = modeID
+        defer { pending = false }
+        guard let local = try await Snapshot.resume() else { throw PhoneError("missing") }
+        guard previous == modeID else { throw CancellationError() }
+        pauseLive()
+        displaySnapshot(local)
+        Task { await refreshSnapshot() }
+    }
+
+    private func pauseLive() {
+        guard var saved = pairing else { return }
+        saved.preferOffline = true
+        try? saved.save()
+        endLive(revoke: false)
+    }
+
     private func displaySnapshot(_ opened: Snapshot) {
+        cancelFolderTransfer?()
         snapshot = opened
         modeID = UUID()
         session = opened.session
@@ -436,10 +502,10 @@ final class Connection: ObservableObject {
         session = Demo.session
     }
 
-    private func endLive() {
+    private func endLive(revoke: Bool = true) {
         expiry?.cancel()
         client?.http.invalidateAndCancel()
-        if let pairing {
+        if revoke, let pairing {
             Pairing.remove()
             pairing.revoke()
         }
@@ -448,7 +514,8 @@ final class Connection: ObservableObject {
     }
 
     func disconnect() {
-        let fallback = pairing != nil && hasSnapshot
+        cancelFolderTransfer?()
+        let fallback = (pairing != nil && hasSnapshot) || (snapshot != nil && hasLive)
         endLive()
         if snapshot != nil { Snapshot.remove() }
         try? FileManager.default.removeItem(at: Download.folder)
@@ -497,8 +564,9 @@ final class Connection: ObservableObject {
     func list(kind: String, q: String = "", day: String = "", cursor: String = "") async throws -> RecordPage {
         if isDemo { return Demo.list(kind: kind, q: q, day: day, cursor: cursor) }
         if let opened = snapshot {
+            let version = opened.date
             let page = await opened.list(kind: kind, q: q, day: day, cursor: cursor)
-            guard opened === snapshot else { throw CancellationError() }
+            guard opened === snapshot, version == opened.date else { throw CancellationError() }
             return page
         }
         return try await perform { bridge, saved in
@@ -508,7 +576,7 @@ final class Connection: ObservableObject {
 
     func detail(_ record: Record) async throws -> Record {
         if isDemo { return Demo.detail(record) }
-        if let snapshot { return snapshot.detail(record) }
+        if let snapshot { return try snapshot.detail(record) }
         return try await perform { bridge, saved in
             try await bridge.json("detail", saved.token, ["kind": record.kind, "id": record.id])
         }
@@ -543,10 +611,27 @@ final class Connection: ObservableObject {
         return response.files
     }
 
+    // Selecting another computer, removing a profile or cancelling in the
+    // transfer tab must also cancel a provider operation still awaiting access.
+    private func folderTransfer<T>(_ operation: @escaping @MainActor () async throws -> T) async throws -> T {
+        guard cancelFolderTransfer == nil else { throw PhoneError("busy") }
+        let work = Task { @MainActor in
+            try Task.checkCancellation()
+            return try await operation()
+        }
+        cancelFolderTransfer = { work.cancel() }
+        defer { cancelFolderTransfer = nil }
+        return try await withTaskCancellationHandler(operation: {
+            try await work.value
+        }, onCancel: {
+            work.cancel()
+        })
+    }
+
     func upload(_ url: URL, progress: @escaping ProgressUpdate) async throws -> DropFile {
         guard !isDemo else { throw PhoneError("demo") }
         if let opened = snapshot {
-            let file = try await opened.upload(url, progress: progress)
+            let file = try await folderTransfer { try await opened.upload(url, progress: progress) }
             guard opened === snapshot else { throw CancellationError() }
             return file
         }
@@ -560,8 +645,11 @@ final class Connection: ObservableObject {
     func download(_ file: DropFile, progress: @escaping ProgressUpdate) async throws -> URL {
         guard !isDemo else { throw PhoneError("demo") }
         if let opened = snapshot {
-            let url = try await opened.download(file, progress: progress)
-            guard opened === snapshot else { throw CancellationError() }
+            let url = try await folderTransfer { try await opened.download(file, progress: progress) }
+            guard opened === snapshot else {
+                try? FileManager.default.removeItem(at: url)
+                throw CancellationError()
+            }
             return url
         }
         let download: Download = try await perform { bridge, saved in

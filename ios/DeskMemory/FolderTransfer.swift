@@ -160,6 +160,7 @@ enum FolderTransfer {
             try Task.checkCancellation()
             let name = i == 0 ? original.name : stem + " (" + String(i) + ")" + suffix
             let target = folder.appendingPathComponent(name, isDirectory: false)
+            if FileManager.default.fileExists(atPath: target.path) { continue }
             do {
                 // moveItem within this folder publishes only a complete file,
                 // and fails on a name collision. Never remove the existing file.
@@ -180,7 +181,7 @@ enum FolderTransfer {
         let input = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? input.close() }
         var info = stat()
-        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
+        guard fstat(fd, &info) == 0, (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG),
               info.st_nlink == 1, info.st_size == size else { throw PhoneError("local_file") }
         let temp = folder.appendingPathComponent(".dm-" + UUID().uuidString + ".partial")
         let out = open(temp.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)

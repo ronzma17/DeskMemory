@@ -62,7 +62,9 @@ private struct PrivacyGate: View {
         .task { if phase == .active { await enter() } }
         .onChange(of: phase) { _, value in
             if value == .active {
-                if let left, Date().timeIntervalSince(left) >= 60, !connection.isDemo {
+                if failed && !checking { cover.hide(); return }
+                if let left, Date().timeIntervalSince(left) >= 60, !connection.isDemo,
+                   connection.hasSavedSession || connection.session != nil {
                     unlocked = false
                 }
                 self.left = nil
