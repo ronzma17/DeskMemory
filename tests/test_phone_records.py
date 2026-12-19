@@ -46,6 +46,20 @@ def test_no_first_run_no_restore_no_migrations(tmp_path):
     assert not list(tmp_path.iterdir())
 
 
+def test_ask_picker_rejects_unknown_ids_and_ignores_private_preferences(tmp_path, desktop):
+    records = PhoneRecords(tmp_path)
+    assert records.ask_model() == "auto"
+    for value in ("{", "[]", "[" * 1400, '{"askModel":["claude-haiku-5-5"]}',
+                  '{"askModel":"custom-provider.example"}',
+                  '{"previewModel":"claude-sonnet-5-5","keyModel":"gemini-3.8-flash"}'):
+        desktop.set_meta("ui:prefs", value)
+        assert records.ask_model() == "auto"
+    for model in ("claude-haiku-5-5", "gemini-3.5-flash-lite", "gemini-3.8-flash",
+                  "claude-sonnet-5-5", "gemini-4-carbon", "claude-opus-5-5", "auto"):
+        desktop.set_meta("ui:prefs", json.dumps({"askModel": model}))
+        assert records.ask_model() == model
+
+
 def test_ro_connection_and_wal(tmp_path, desktop):
     records = PhoneRecords(tmp_path)
     with records.reader() as reader:
@@ -320,6 +334,9 @@ def test_full_chat_list_shares_record_budget_without_crowding_out_timeline(tmp_p
     reader = PhoneRecords(tmp_path)
 
     class Full:
+        def ask_model(self):
+            return "auto"
+
         def recent(self, kind, limit):
             if kind == "chat":
                 return reader.recent(kind, limit)
@@ -379,6 +396,9 @@ def test_snapshot_bounds_missing_media_attempts():
     attempts = Counter()
 
     class PartialRestore:
+        def ask_model(self):
+            return "auto"
+
         def recent(self, kind, limit):
             if kind not in ("screen", "clip"):
                 return []

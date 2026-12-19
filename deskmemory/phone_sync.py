@@ -166,7 +166,11 @@ def collect(reader, allowed):
                         count += 1
             items.append(row)
     items.sort(key=lambda x: x["ts"], reverse=True)
-    return {"items": items, "images": images}
+    if not allowed():
+        raise PermissionError
+    # Include the preference in the encrypted content digest so a model-only
+    # change syncs on the next regular refresh, without new polling or requests.
+    return {"items": items, "images": images, "askModel": reader.ask_model()}
 
 
 def _chunks(payload):

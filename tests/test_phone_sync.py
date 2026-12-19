@@ -170,6 +170,29 @@ def test_disabled_then_export_cloud_copy_and_reopen_after_exit(fixture, monkeypa
         second.suspend()
 
 
+def test_ask_picker_change_alone_updates_encrypted_copy(fixture, monkeypatch):
+    api, drive, _ = fixture
+    mirror, target = _start(api, drive, monkeypatch)
+    assert _read(target, mirror.current)["askModel"] == "auto"
+    prefs = {"askModel": "claude-sonnet-5-5", "keyModel": "private-provider", "sort": "recent"}
+    api.set_flag({"name": "prefs", "value": json.dumps(prefs)})
+    mirror.refresh()
+    selected = target.read_bytes()
+    data = _read(target, mirror.current)
+    assert data["askModel"] == "claude-sonnet-5-5"
+    assert b"claude-sonnet-5-5" not in selected
+    assert "private-provider" not in json.dumps(data)
+    # Other UI preferences must not trigger a redundant upload.
+    prefs["sort"] = "name"
+    api.set_flag({"name": "prefs", "value": json.dumps(prefs)})
+    mirror.refresh()
+    assert target.read_bytes() == selected
+    prefs["askModel"] = "auto"
+    api.set_flag({"name": "prefs", "value": json.dumps(prefs)})
+    mirror.refresh()
+    assert _read(target, mirror.current)["askModel"] == "auto"
+
+
 def test_failures_leave_last_good_copy_and_lock_revokes_access(fixture, monkeypatch):
     api, drive, clips = fixture
     mirror, target = _start(api, drive, monkeypatch)

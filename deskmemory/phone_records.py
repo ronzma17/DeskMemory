@@ -44,6 +44,10 @@ _SOURCES = {**{k: (k,) for k in ("screen", "clip", "chat", "web", "todo")},
             "timeline": ("screen",), "file": ("file", "upload", "download"),
             "all": (*_TABLES, "todo")}
 _PREFIX = {"upload": "u.", "download": "d."}
+# Only public DeskMemory model IDs may leave the desktop. Never copy an
+# arbitrary preference string, a private provider override or a preview model.
+_ASK_MODELS = ("claude-haiku-5-5", "gemini-3.5-flash-lite", "gemini-3.8-flash",
+               "claude-sonnet-5-5", "gemini-4-carbon", "claude-opus-5-5")
 
 
 def _settings(data_dir):
@@ -332,7 +336,7 @@ def _meta(store, key, default):
     # that migration from the phone's read-only connection.
     try:
         value = json.loads(store.get_meta(key) or "null")
-    except ValueError:
+    except (ValueError, RecursionError):
         return default
     return value if isinstance(value, type(default)) else default
 
@@ -456,6 +460,12 @@ class PhoneRecords:
     def reader(self, seconds: float = 1.0):
         with self._connect(self.db_path, self._key, seconds) as conn:
             yield _Reader(self.db_path, self._key, conn)
+
+    def ask_model(self) -> str:
+        """Read the shared Ask/Chat picker. The phone checks its own entitlements."""
+        with self.reader() as store:
+            model = _meta(store, "ui:prefs", {}).get("askModel")
+        return model if model in _ASK_MODELS else "auto"
 
     @contextmanager
     def _clips(self):
