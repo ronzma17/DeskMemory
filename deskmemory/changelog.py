@@ -28,6 +28,10 @@ CHECK_EVERY = 24 * 3600          # the automatic check asks GitHub at most once 
 
 # newest first. "items" per language; the page falls back to English.
 CHANGES: list[dict] = [
+    {"version": "0.3.3", "date": "2026-12-18", "items": {
+        "en": ["On Mac, the first recording setup now lets you open DeskMemory in the background at login. The option is selected by default. Existing settings stay unchanged."],
+        "zh-Hans": ["Mac 首次设置录制时，默认勾选登录后在后台启动 DeskMemory。可以取消勾选，已有用户的设置保持不变。"],
+        "zh-Hant": ["Mac 首次設定錄製時，預設勾選登入後在背景啟動 DeskMemory。可以取消勾選，現有使用者的設定維持不變。"]}},
     {"version": "0.3.2", "date": "2026-12-18", "items": {
         "en": [
             "Drag Clipboard by its title bar on Windows. Its own white taskbar icon brings it back into view.",

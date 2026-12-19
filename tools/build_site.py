@@ -261,9 +261,16 @@ def verify_public_download(site: Path):
     version = version_of(site)
     for field, platform in (("download", "windows"), ("macDownload", "arm64"),
                             ("macIntelDownload", "x86_64")):
-        if platform != "windows" and re.search(rf'^  {field}: "",', config, re.M):
-            continue
-        url = verify(platform, version)
+        # A notarized Mac release can ship independently of the Windows installer.
+        pinned = version
+        if platform != "windows":
+            if re.search(rf'^  {field}: "",', config, re.M):
+                continue
+            tag = re.search(rf'^  {field}: "[^"]+/releases/download/v([0-9]+[.][0-9]+[.][0-9]+)/', config, re.M)
+            if not tag:
+                raise ValueError(f"Missing release tag for {field}")
+            pinned = tag.group(1)
+        url = verify(platform, pinned)
         if not re.search(rf'^  {field}: "{re.escape(url)}",', config, re.M):
             raise ValueError(f"{field} does not match the verified release")
 
