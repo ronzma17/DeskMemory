@@ -2,6 +2,56 @@ import Foundation
 import CryptoKit
 import Darwin
 
+/// One producer operation may run across a provider queue and URLSession's
+/// delegate queue. Keep one pending UI callback, drop stale progress after an
+/// error or cancellation, and reserve 100% for the verified final result.
+final class TransferProgress: @unchecked Sendable {
+    private let callback: ProgressUpdate
+    private let lock = NSLock()
+    private var latest = 0
+    private var scheduled = false
+    private var closed = false
+    private var lastUpdate: ContinuousClock.Instant?
+
+    init(_ callback: @escaping ProgressUpdate) { self.callback = callback }
+
+    func report(_ bytes: Int64, of total: Int64, range: ClosedRange<Int> = 0...99) {
+        guard bytes > 0, total > 0 else { return }
+        let fraction = Double(min(bytes, total)) / Double(total)
+        let value = min(99, range.lowerBound + Int(fraction * Double(range.upperBound - range.lowerBound)))
+        lock.lock()
+        defer { lock.unlock() }
+        guard !closed, value > latest else { return }
+        latest = value
+        guard !scheduled else { return }
+        let now = ContinuousClock.now
+        if let lastUpdate, value < 99, lastUpdate.duration(to: now) < .milliseconds(80) { return }
+        lastUpdate = now
+        scheduled = true
+        Task { @MainActor [weak self] in self?.publish() }
+    }
+
+    @MainActor private func publish() {
+        lock.lock()
+        let value = closed ? nil : latest
+        scheduled = false
+        lock.unlock()
+        if let value { callback(Double(value) / 100) }
+    }
+
+    @discardableResult func close() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        let active = !closed
+        closed = true
+        return active
+    }
+
+    @MainActor func complete() {
+        if close() && !Task.isCancelled { callback(1) }
+    }
+}
+
 // Only cancel() crosses executor boundaries. A fresh coordinator handles a
 // single operation on one worker, with cancellation from its parent task.
 private final class FileOperation: @unchecked Sendable {
@@ -71,7 +121,7 @@ extension Snapshot {
             guard let result else { throw PhoneError("folder_access") }
             return try result.get()
         }
-        progress(1)
+        if !Task.isCancelled { progress(1) }
         return file
     }
 
@@ -82,7 +132,9 @@ extension Snapshot {
             let source = folder.appendingPathComponent(file.name, isDirectory: false)
             return try FolderTransfer.read(source, via: coordinator, options: .withoutChanges) { url -> Download in
                 try FolderTransfer.check(url.deletingLastPathComponent(), expected: folder)
-                guard url.lastPathComponent == file.name, try FolderTransfer.entry(url) == file
+                var fresh = url
+                fresh.removeAllCachedResourceValues()
+                guard fresh.lastPathComponent == file.name, try FolderTransfer.entry(fresh) == file
                 else { throw PhoneError("missing") }
                 let local = Download.folder
                 try FileManager.default.createDirectory(at: local, withIntermediateDirectories: true)
@@ -91,7 +143,7 @@ extension Snapshot {
         }
         try Task.checkCancellation()
         let url = try temp.stage(named: file.name)
-        progress(1)
+        if !Task.isCancelled { progress(1) }
         return url
     }
 }
@@ -186,6 +238,13 @@ enum FolderTransfer {
         throw PhoneError("storage")
     }
 
+    static func verifyUnchanged(_ fd: Int32, from start: stat) throws {
+        var end = stat()
+        guard fstat(fd, &end) == 0, end.st_size == start.st_size, end.st_nlink == 1,
+              end.st_mtimespec.tv_sec == start.st_mtimespec.tv_sec,
+              end.st_mtimespec.tv_nsec == start.st_mtimespec.tv_nsec else { throw PhoneError("incomplete") }
+    }
+
     static func copy(_ source: URL, size: Int, to folder: URL,
                      progress: @escaping ProgressUpdate) throws -> Download {
         guard (0...limit).contains(size) else { throw PhoneError("too_large") }
@@ -204,20 +263,18 @@ enum FolderTransfer {
         let output = FileHandle(fileDescriptor: out, closeOnDealloc: true)
         do {
             var copied = 0
-            var percent = 0
+            let meter = TransferProgress(progress)
+            defer { meter.close() }
             while copied < size {
                 try Task.checkCancellation()
                 guard let chunk = try input.read(upToCount: min(256 * 1024, size - copied)), !chunk.isEmpty
                 else { throw PhoneError("incomplete") }
                 try output.write(contentsOf: chunk)
                 copied += chunk.count
-                let next = copied * 100 / size
-                if next > percent && next < 100 {
-                    percent = next
-                    Task { @MainActor in progress(Double(next) / 100) }
-                }
+                meter.report(Int64(copied), of: Int64(size))
             }
             guard (try input.read(upToCount: 1))?.isEmpty ?? true else { throw PhoneError("incomplete") }
+            try verifyUnchanged(fd, from: info)
             try output.synchronize()
             try output.close()
             try Task.checkCancellation()

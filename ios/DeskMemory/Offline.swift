@@ -145,7 +145,10 @@ private struct LocalCopy: Codable {
         return key
     }
 
-    func clearKey() { SecItemDelete(item as CFDictionary) }
+    func clearKey() {
+        SecItemDelete(item as CFDictionary)
+        InboxCache.remove(pair: keyID)
+    }
 
     static func fromProvider(_ picked: URL, id: String) throws -> LocalCopy {
         let scoped = picked.startAccessingSecurityScopedResource()
@@ -241,7 +244,12 @@ final class Snapshot {
         return SessionInfo(name: index.archive.name, ai: false, today: f.string(from: date),
                            maxBytes: 512 * 1024 * 1024, expires: 0, tzOffset: index.archive.tzOffset)
     }
-    private init(_ copy: LocalCopy, _ contents: OfflineIndex) { local = copy; index = contents }
+    let inboxCache: InboxCache
+    private init(_ copy: LocalCopy, _ contents: OfflineIndex) {
+        local = copy
+        index = contents
+        inboxCache = InboxCache(pair: copy.keyID)
+    }
 
     static var hasSavedSession: Bool { FileManager.default.fileExists(atPath: LocalCopy.url.path) }
 
@@ -261,6 +269,7 @@ final class Snapshot {
             do { try staged.publish() } catch { copy.clearKey(); throw error }
             generation = UUID()
             old?.clearKey()
+            try? FileManager.default.removeItem(at: InboxHistory.file)
             if old?.channel != nil { DriveLogin.shared.forget() }
             return Snapshot(copy, content)
         } catch is CryptoKitError { throw PhoneError("qr") }
@@ -309,6 +318,7 @@ final class Snapshot {
         catch { copy.clearKey(); throw error }
         generation = UUID()
         old?.clearKey()
+        try? FileManager.default.removeItem(at: InboxHistory.file)
         return Snapshot(copy, index)
     }
 

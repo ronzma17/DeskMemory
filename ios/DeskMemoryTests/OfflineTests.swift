@@ -185,4 +185,44 @@ final class OfflineTests: XCTestCase {
         let rows = await local.list(kind: "all", q: "苹果", day: "", cursor: "")
         XCTAssertEqual(rows.items.count, 3)
     }
+
+    @MainActor
+    func testVisibleTransferPollsForAFileAndCanOpenItAfterLosingTheProvider() async throws {
+        let connection = Connection()
+        try XCTSkipIf(connection.hasSavedSession, "Use a clean simulator")
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let inbox = root.appendingPathComponent("To iPhone", isDirectory: true)
+        try fm.createDirectory(at: inbox, withIntermediateDirectories: true)
+        defer { connection.disconnect(); try? fm.removeItem(at: root) }
+        try fm.createDirectory(at: root.appendingPathComponent("From iPhone"), withIntermediateDirectories: true)
+        try first.write(to: root.appendingPathComponent("DeskMemory.dmsnap"))
+        try await connection.openSnapshot(root, key: "dmsnap1:" + key.base64EncodedString())
+        let cache = try XCTUnwrap(connection.inboxCache)
+        let receiver = TransferInbox()
+        let watch = TransferInbox.Watch(connection, active: true, visible: true)
+        let task = Task { await receiver.watch(watch, connection: connection) }
+        defer { task.cancel(); receiver.clear() }
+        for _ in 0..<100 where !receiver.state.known {
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        XCTAssertTrue(receiver.state.known)
+        let data = Data(repeating: 17, count: 1024 * 1024 + 1)
+        try data.write(to: inbox.appendingPathComponent("即时接收.bin"), options: .atomic)
+        for _ in 0..<160 where receiver.received == nil {
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        let file = try XCTUnwrap(receiver.received)
+        XCTAssertEqual(file.name, "即时接收.bin")
+        XCTAssertTrue(cache.available(file))
+        XCTAssertEqual(receiver.fraction, 1)
+        XCTAssertEqual(receiver.local.count, 1)
+        task.cancel()
+        await task.value
+        try fm.removeItem(at: root)
+        let offline = try await receiver.prepare(file, connection: connection) { _ in }
+        XCTAssertEqual(try Data(contentsOf: offline.url), data)
+        connection.disconnect()
+        XCTAssertFalse(cache.available(file))
+    }
 }

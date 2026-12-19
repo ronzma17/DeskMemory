@@ -28,12 +28,13 @@ private final class DriveFixtureProtocol: URLProtocol {
         func json(_ object: [String: Any]) {
             send(200, try! JSONSerialization.data(withJSONObject: object))
         }
-        guard request.value(forHTTPHeaderField: "Authorization") == "Bearer sample" else {
+        let auth = request.value(forHTTPHeaderField: "Authorization") ?? ""
+        guard ["Bearer sample", "Bearer revised", "Bearer damaged"].contains(auth) else {
             send(401, Data())
             return
         }
-        let entry: [String: String] = ["name": sampleLabel, "id": "incoming", "size": "40",
-                                       "description": sealedDescription]
+        let entry = ["name": sampleLabel, "id": "incoming", "size": "40",
+                     "description": sealedDescription, "version": "6"]
         switch (request.httpMethod, url.path) {
         case ("GET", "/drive/v3/files") where args["spaces"] == "appDataFolder":
             if args["q"]?.contains("name = 'dm1-" + sampleChannel + "-s'") == true {
@@ -45,8 +46,15 @@ private final class DriveFixtureProtocol: URLProtocol {
                 json(["files": [entry, altered]])
             } else { send(400, Data()) }
         case ("GET", "/drive/v3/files/incoming"):
-            if args["alt"] == "media" { send(200, Data(base64Encoded: sealedContent)!) }
-            else { json(entry) }
+            if args["alt"] == "media" {
+                var content = Data(base64Encoded: sealedContent)!
+                if auth == "Bearer damaged" { content[31] ^= 1 }
+                send(200, content)
+            } else {
+                var current = entry
+                if auth == "Bearer revised" { current["version"] = "7" }
+                json(current)
+            }
         case ("GET", "/drive/v3/files/snapshot") where args["alt"] == "media":
             send(200, Data(repeating: 7, count: 64))
         case ("POST", "/upload/drive/v3/files") where args["uploadType"] == "resumable":
@@ -56,7 +64,7 @@ private final class DriveFixtureProtocol: URLProtocol {
             }
             send(200, Data(), ["Location": "https://www.googleapis.com/upload/drive/v3/files?upload_id=test"])
         case ("PUT", "/upload/drive/v3/files") where args["upload_id"] == "test":
-            json(["id": "outgoing", "size": "40"])
+            json(["id": "outgoing", "size": auth == "Bearer damaged" ? "39" : "40"])
         default:
             send(400, Data())
         }
@@ -64,6 +72,7 @@ private final class DriveFixtureProtocol: URLProtocol {
 }
 
 final class PhoneDriveTests: XCTestCase {
+    @MainActor
     func testDriveQueriesTransferAndSkipUnchangedSnapshot() async throws {
         let http = DriveTransport.makeSession(protocols: [DriveFixtureProtocol.self])
         defer { http.invalidateAndCancel() }
@@ -79,13 +88,69 @@ final class PhoneDriveTests: XCTestCase {
         XCTAssertEqual(file.name, "报价.txt")
         XCTAssertEqual(file.size, 12)
         XCTAssertEqual(file.ts, 1700000000.5)
-        let path = try await drive.download(file) { _ in }
+        var received = [Double]()
+        let path = try await drive.download(file) { received.append($0) }
         defer { try? FileManager.default.removeItem(at: path.deletingLastPathComponent()) }
         XCTAssertEqual(try Data(contentsOf: path), Data("Hello 苹果".utf8))
-        let receipt = try await drive.upload(path) { _ in }
+        var sent = [Double]()
+        let receipt = try await drive.upload(path) { sent.append($0) }
         XCTAssertEqual(receipt.id, "outgoing")
         XCTAssertEqual(receipt.size, file.size)
         XCTAssertEqual(receipt.name, file.name)
+        await Task.yield()
+        for updates in [sent, received] {
+            XCTAssertEqual(updates.last, 1)
+            XCTAssertTrue(updates.dropLast().allSatisfy { $0 < 1 })
+            XCTAssertEqual(updates, updates.sorted())
+        }
+    }
+
+    @MainActor
+    func testFailedTransfersNeverReachOne() async throws {
+        let http = DriveTransport.makeSession(protocols: [DriveFixtureProtocol.self])
+        defer { http.invalidateAndCancel() }
+        var updates = [Double]()
+        for (mode, expected) in [("revised", "missing"), ("damaged", "invalid")] {
+            let drive = PhoneDrive(channel: sampleChannel, key: sampleKey, token: mode, http: http)
+            let rows = try await drive.files()
+            let file = try XCTUnwrap(rows.first)
+            do {
+                _ = try await drive.download(file) { updates.append($0) }
+                XCTFail("Only the listed, authenticated revision can be received")
+            } catch let issue as PhoneError { XCTAssertEqual(issue.code, expected) }
+        }
+        let drive = PhoneDrive(channel: sampleChannel, key: sampleKey, token: "damaged", http: http)
+        let source = try DriveEnvelope.temp()
+        defer { withExtendedLifetime(source) {} }
+        try Data("Hello 苹果".utf8).write(to: source.url)
+        do {
+            _ = try await drive.upload(source.url) { updates.append($0) }
+            XCTFail("A mismatched receipt size must not mark the upload complete")
+        } catch let issue as PhoneError { XCTAssertEqual(issue.code, "incomplete") }
+        await Task.yield()
+        XCTAssertFalse(updates.contains(1))
+    }
+
+    @MainActor
+    func testProgressCoalescesAndDiscardsLateEvents() async {
+        let first = expectation(description: "Coalesced progress")
+        var values = [Double]()
+        let meter = TransferProgress { value in
+            values.append(value)
+            if values.count == 1 { first.fulfill() }
+        }
+        for n in 1...10_000 { meter.report(Int64(n), of: 10_000) }
+        await fulfillment(of: [first], timeout: 2)
+        XCTAssertEqual(values, [0.99])
+        meter.complete()
+        meter.complete()
+        meter.report(50, of: 100)
+        let canceled = TransferProgress { _ in XCTFail("Discard pending updates on cancel") }
+        canceled.report(80, of: 100)
+        canceled.close()
+        canceled.complete()
+        await Task.yield()
+        XCTAssertEqual(values, [0.99, 1])
     }
 
     func testDriveRejectsInvalidCredentialsAndLabels() async throws {

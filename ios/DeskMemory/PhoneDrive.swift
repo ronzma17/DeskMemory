@@ -96,7 +96,11 @@ struct PhoneDrive {
               let sealed = row.description else { throw PhoneError("invalid") }
         let metadata = try DriveEnvelope.openMetadata(sealed, label: row.name, key: key)
         guard row.size == String(DriveEnvelope.wireBytes(metadata.size)) else { throw PhoneError("invalid") }
-        return DropFile(id: row.id, name: metadata.name, size: metadata.size, ts: metadata.ts)
+        // A same-name, same-size replacement must invalidate the preview cache.
+        // Keep the remote ID separate from the opaque local revision marker.
+        let marker = [row.name, row.version ?? row.modifiedTime ?? "", sealed].joined(separator: "\u{0}")
+        let digest = Data(SHA256.hash(data: Data(marker.utf8))).base64EncodedString()
+        return DropFile(id: row.id + ":" + digest, name: metadata.name, size: metadata.size, ts: metadata.ts)
     }
 
     func files() async throws -> [DropFile] {
@@ -106,8 +110,12 @@ struct PhoneDrive {
     }
 
     func download(_ file: DropFile, progress: @escaping ProgressUpdate) async throws -> URL {
-        guard DriveEnvelope.validID(file.id) else { throw PhoneError("invalid") }
-        let url = Self.api + "/" + file.id
+        let components = file.id.split(separator: ":", maxSplits: 1)
+        guard components.count == 2, DriveEnvelope.validID(String(components[0]))
+        else { throw PhoneError("invalid") }
+        let url = Self.api + "/" + String(components[0])
+        let meter = TransferProgress(progress)
+        defer { meter.close() }
         let meta = try request(url, ["fields": Self.fields])
         let response = try await DriveTransport.send(meta, session: http, maxBytes: 16384)
         guard let item = try? JSONDecoder().decode(Entry.self, from: response.data),
@@ -117,13 +125,13 @@ struct PhoneDrive {
         defer { withExtendedLifetime(encrypted) {} }
         let bytes = DriveEnvelope.wireBytes(file.size)
         _ = try await DriveTransport.send(req, session: http, maxBytes: bytes, output: encrypted.url,
-                                          progress: progress)
+                                          progress: meter)
         try Task.checkCancellation()
         let decoded = try DriveEnvelope.transform(encrypted.url, size: file.size, label: item.name,
-                                                  key: key, encrypt: false)
+                                                  key: key, encrypt: false, progress: meter)
         try Task.checkCancellation()
         let result = try decoded.stage(named: file.name)
-        await progress(1)
+        await meter.complete()
         return result
     }
 
@@ -133,7 +141,9 @@ struct PhoneDrive {
         let label = prefix + "d-" + identifier
         var start = try request(Self.uploadURL, ["uploadType": "resumable", "fields": "id,size"])
         try Task.checkCancellation()
-        let (metadata, encrypted) = try await prepare(url, label: label)
+        let meter = TransferProgress(progress)
+        defer { meter.close() }
+        let (metadata, encrypted) = try await prepare(url, label: label, progress: meter)
         defer { withExtendedLifetime(encrypted) {} }
         let description = try DriveEnvelope.sealMetadata(metadata, label: label, key: key)
         let bytes = DriveEnvelope.wireBytes(metadata.size)
@@ -154,12 +164,12 @@ struct PhoneDrive {
         put.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         put.setValue(String(bytes), forHTTPHeaderField: "Content-Length")
         let finished = try await DriveTransport.send(put, session: http, maxBytes: 16384,
-                                                     upload: encrypted.url, progress: progress)
+                                                     upload: encrypted.url, progress: meter)
         struct Receipt: Decodable { let id, size: String }
         guard let result = try? JSONDecoder().decode(Receipt.self, from: finished.data),
               DriveEnvelope.validID(result.id), result.size == String(bytes)
         else { throw PhoneError("incomplete") }
-        await progress(1)
+        await meter.complete()
         return DropFile(id: result.id, name: metadata.name, size: metadata.size, ts: metadata.ts)
     }
 
@@ -167,7 +177,8 @@ struct PhoneDrive {
         let coordinator = NSFileCoordinator(filePresenter: nil)
     }
 
-    private func prepare(_ url: URL, label: String) async throws -> (DriveEnvelope.Metadata, Download) {
+    private func prepare(_ url: URL, label: String, progress: TransferProgress)
+        async throws -> (DriveEnvelope.Metadata, Download) {
         // Providers may block while fetching the original. Hold file access only
         // during staging and stream the encrypted result to Drive afterwards.
         let op = ReadOperation()
@@ -182,7 +193,8 @@ struct PhoneDrive {
                 let name = entry.name.precomposedStringWithCanonicalMapping
                 let info = DriveEnvelope.Metadata(name: name, size: entry.size, ts: Date().timeIntervalSince1970)
                 guard info.valid else { throw PhoneError("invalid") }
-                let sealed = try DriveEnvelope.transform(current, size: entry.size, label: label, key: key, encrypt: true)
+                let sealed = try DriveEnvelope.transform(current, size: entry.size, label: label,
+                                                         key: key, encrypt: true, progress: progress)
                 return (info, sealed)
             }
         }
@@ -250,7 +262,8 @@ enum DriveEnvelope {
         return Download(url)
     }
 
-    static func transform(_ input: URL, size: Int, label: String, key: Data, encrypt: Bool) throws -> Download {
+    static func transform(_ input: URL, size: Int, label: String, key: Data, encrypt: Bool,
+                          progress: TransferProgress? = nil) throws -> Download {
         guard (0...FolderTransfer.limit).contains(size), key.count == 32 else { throw PhoneError("invalid") }
         let sourceFD = open(input.path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW)
         guard sourceFD >= 0 else { throw PhoneError("local_file") }
@@ -285,8 +298,11 @@ enum DriveEnvelope {
                 }
             }
             offset += count
+            // The local encryption or verification pass accounts for 10%.
+            progress?.report(Int64(max(1, offset)), of: Int64(max(1, size)), range: encrypt ? 0...10 : 90...99)
         } while offset < size
         guard (try source.read(upToCount: 1))?.isEmpty ?? true else { throw PhoneError("incomplete") }
+        try FolderTransfer.verifyUnchanged(sourceFD, from: facts)
         try out.synchronize()
         try out.close()
         return result
@@ -322,25 +338,16 @@ final class DriveTransport: NSObject, URLSessionDataDelegate, @unchecked Sendabl
     private final class Sink {
         let maximum: Int
         let output: FileHandle?
-        let progress: ProgressUpdate?
+        let progress: TransferProgress?
         let result = AsyncThrowingStream<Reply, Error>.makeStream()
         var data = Data()
         var count = 0
         var failure: PhoneError?
-        var percent = 0
 
-        init(maximum: Int, output: URL?, progress: ProgressUpdate?) throws {
+        init(maximum: Int, output: URL?, progress: TransferProgress?) throws {
             self.maximum = maximum
             self.progress = progress
             self.output = try output.map { try FileHandle(forWritingTo: $0) }
-        }
-
-        func update(_ current: Int64, of total: Int64) {
-            guard let progress, total > 0 else { return }
-            let next = Int(min(99, 100 * Double(current) / Double(total)))
-            guard next > percent else { return }
-            percent = next
-            Task { @MainActor in progress(Double(next) / 100) }
         }
     }
 
@@ -361,7 +368,7 @@ final class DriveTransport: NSObject, URLSessionDataDelegate, @unchecked Sendabl
     }
 
     static func send(_ request: URLRequest, session: URLSession, maxBytes: Int, output: URL? = nil,
-                     upload: URL? = nil, progress: ProgressUpdate? = nil) async throws -> Reply {
+                     upload: URL? = nil, progress: TransferProgress? = nil) async throws -> Reply {
         try Task.checkCancellation()
         guard let delegate = session.delegate as? DriveTransport else { throw PhoneError("invalid") }
         let task: URLSessionTask
@@ -414,7 +421,7 @@ final class DriveTransport: NSObject, URLSessionDataDelegate, @unchecked Sendabl
         if let out = sink.output, !forbidden {
             do { try out.write(contentsOf: data) }
             catch { sink.failure = PhoneError("storage"); dataTask.cancel(); return }
-            sink.update(Int64(sink.count), of: Int64(sink.maximum))
+            sink.progress?.report(Int64(sink.count), of: Int64(sink.maximum), range: 0...90)
         } else {
             sink.data.append(data)
         }
@@ -422,7 +429,10 @@ final class DriveTransport: NSObject, URLSessionDataDelegate, @unchecked Sendabl
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
                     totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
-        if task is URLSessionUploadTask { sink(for: task)?.update(totalBytesSent, of: totalBytesExpectedToSend) }
+        guard let meter = sink(for: task)?.progress else { return }
+        let length = task.originalRequest?.value(forHTTPHeaderField: "Content-Length")
+        let total = length.flatMap { Int64($0) } ?? totalBytesExpectedToSend
+        meter.report(totalBytesSent, of: total, range: 10...99)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {

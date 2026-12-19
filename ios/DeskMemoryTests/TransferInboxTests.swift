@@ -47,11 +47,69 @@ final class TransferInboxTests: XCTestCase {
     }
 
     func testLowerPowerAndFailedRequestsSlowPolling() {
-        XCTAssertEqual(InboxState.interval(visible: true, lowPower: false, errors: 0), 3)
+        XCTAssertEqual(InboxState.interval(visible: true, lowPower: false, errors: 0), 1)
         XCTAssertEqual(InboxState.interval(visible: false, lowPower: false, errors: 0), 15)
-        XCTAssertEqual(InboxState.interval(visible: true, lowPower: true, errors: 0), 9)
-        XCTAssertEqual(InboxState.interval(visible: true, lowPower: false, errors: 2), 12)
+        XCTAssertEqual(InboxState.interval(visible: true, lowPower: true, errors: 0), 1)
+        XCTAssertEqual(InboxState.interval(visible: true, lowPower: false, errors: 2), 4)
         XCTAssertEqual(InboxState.interval(visible: false, lowPower: true, errors: 99), 120)
+    }
+
+    func testColdStartLimitsAndExplicitOldFiles() {
+        let now = Date(timeIntervalSince1970: 2_000_000)
+        let recent = (0..<12).map { index in
+            DropFile(id: String(index), name: "Same.jpg", size: 41, ts: now.timeIntervalSince1970)
+        }
+        let old = file("old")
+        var first = ReceiptPlan()
+        first.observe([old] + recent, viewed: [], established: false, local: [], now: now)
+        XCTAssertEqual(first.pending, Array(recent.prefix(5)))
+        XCTAssertTrue(first.acknowledged([old] + recent).contains(old))
+        // Skipped backlog stays manual even after a metadata change.
+        first.finish(recent[0])
+        first.observe(recent, viewed: [], established: true, local: [], now: now)
+        XCTAssertEqual(first.pending, Array(recent[1...4]))
+
+        var resumed = ReceiptPlan()
+        resumed.observe(recent, viewed: [recent[0].id], established: true, local: [recent[1]], now: now)
+        XCTAssertEqual(resumed.pending, Array(recent[2...]))
+        XCTAssertEqual(resumed.acknowledged(recent), Array(recent.prefix(2)))
+    }
+
+    func testFullSizeFirstArrivalAndBoundedSessionQueue() {
+        let now = Date()
+        let movie = DropFile(id: "movie", name: "demo.mov", size: 512 * 1024 * 1024, ts: now.timeIntervalSince1970)
+        var plan = ReceiptPlan()
+        plan.observe([movie], viewed: [], established: false, local: [], now: now)
+        XCTAssertEqual(plan.pending, [movie])
+        let large = DropFile(id: "large", name: "x", size: movie.size + 1, ts: movie.ts)
+        let invalid = DropFile(id: "invalid", name: "x", size: -1, ts: movie.ts)
+        let lots = (0..<120).map { file(String($0)) }
+        plan.observe([movie, large, invalid] + lots, viewed: [], established: true, local: [])
+        XCTAssertEqual(plan.pending.count, 20)
+        XCTAssertEqual(plan.pending.first, movie)
+        XCTAssertFalse(plan.pending.contains(large))
+        XCTAssertFalse(plan.pending.contains(invalid))
+    }
+
+    func testLeavingTheTabAndRestartingWhileReceiving() {
+        let saved = file("old"), finished = file("v1"), inProgress = file("v2"), canceled = file("v3")
+        let batch = [saved, finished, inProgress, canceled]
+        var plan = ReceiptPlan()
+        plan.observe([saved], viewed: [saved.id], established: true, local: [saved])
+        plan.observe(batch, viewed: [], established: true, local: [saved])
+        XCTAssertEqual(plan.pending, [finished, inProgress, canceled])
+        plan.finish(finished)
+        plan.finish(canceled)
+        for _ in 0..<20 {
+            plan.observe(batch, viewed: [], established: true, local: [saved, finished])
+        }
+        XCTAssertEqual(plan.pending, [inProgress])
+        let seen = Set(plan.acknowledged(batch).map(\.id))
+        var restart = ReceiptPlan()
+        restart.observe(batch, viewed: seen, established: true, local: [saved, finished])
+        XCTAssertEqual(restart.pending, [inProgress])
+        restart.observe([saved, canceled], viewed: seen, established: true, local: [saved, finished])
+        XCTAssertTrue(restart.pending.isEmpty)
     }
 
     @MainActor
