@@ -6,6 +6,7 @@ web API, initialises a Store, watches a folder or touches the system pasteboard.
 from __future__ import annotations
 
 import base64
+import hashlib
 import heapq
 import io
 import json
@@ -19,14 +20,16 @@ from pathlib import Path
 import sqlcipher3
 from PIL import Image
 
-from . import clipboard, crypto, diary, privacy
+from . import clipboard, crypto, diary, favs, notes, privacy
 from .config import Config
 from .retention import managed_media
 from .store import Store, make_snippet
 from .textnorm import normalize
 
 PAGE_SIZE = 24
-_RECENT_LIMITS = {"screen": 1800, "web": 500, "file": 400, "clip": 100, "chat": 100, "todo": 100}
+# Match desktop's conversation list. Web fills the remaining slots when all
+# categories are full so that the timeline and clipboard keep their allotment.
+RECENT_LIMITS = {"chat": 300, "todo": 100, "clip": 100, "file": 400, "screen": 1800, "web": 500}
 # All SQL identifiers come from this table. Query text and IDs are bound values.
 _TABLES = {
     "screen": ("captures", "app,window_title,image_path,dhash"),
@@ -215,23 +218,28 @@ def _turns(conn, key, snapshot):
     # Never hold hundreds of thousands of discarded characters per chat
     # while building the bounded phone snapshot.
     result, remaining = [], 16_000 if snapshot else 300_000
+    truncated = False
     rows = conn.execute("""
         SELECT json_extract(t.value,'$.q'),json_extract(t.value,'$.answer'),
                json_extract(t.value,'$.ts')
         FROM chats JOIN json_each(chats.turns) t WHERE chats.id=?
-        ORDER BY t.key DESC LIMIT ?""", (key, 64 if snapshot else 500))
+        ORDER BY t.key DESC LIMIT ?""", (key, 65 if snapshot else 500))
     for question, answer, ts in rows:
         question, answer = str(question or ""), str(answer or "")
         if snapshot:
+            if len(result) >= 64 or remaining <= 0:
+                truncated = True
+                break
+            truncated |= len(question) > 2000 or len(question) + len(answer) > remaining
             question = question[:2000]
         elif result and len(question) + len(answer) > remaining:
             break
         result.append(dict(q=question[:remaining], answer=answer[:max(0, remaining - len(question))],
                            ts=float(ts or 0)))
         remaining -= len(question) + len(answer)
-        if remaining <= 0:
+        if remaining <= 0 and not snapshot:
             break
-    return result[::-1]
+    return {"turns": result[::-1], **({"chatTruncated": True} if truncated else {})}
 
 
 def _record(conn, source, row, *, detail=False, q="", snapshot=False):
@@ -263,7 +271,7 @@ def _record(conn, source, row, *, detail=False, q="", snapshot=False):
         app, kind, value, _ = fields
         return _item(source, key, ts, app, value if detail else value[:300], app, kind == "image")
     if source == "chat":
-        turns = {"turns": _turns(conn, key, snapshot)} if detail else {}
+        turns = _turns(conn, key, snapshot) if detail else {}
         return _item(source, key, ts, fields[0], **turns)
     if source == "web":
         browser, title, url, domain = fields
@@ -317,6 +325,102 @@ def _thumb(raw, thumb):
         out = io.BytesIO()
         img.convert("RGB").save(out, "JPEG", quality=78)
         return "image/jpeg", out.getvalue()
+
+
+def _meta(store, key, default):
+    # In particular, notes.load can migrate data on first access. Never run
+    # that migration from the phone's read-only connection.
+    try:
+        value = json.loads(store.get_meta(key) or "null")
+    except ValueError:
+        return default
+    return value if isinstance(value, type(default)) else default
+
+
+def _favorite_screen(conn, key, value, settings):
+    fields = "SELECT id,ts,app,window_title,image_path,dhash FROM captures "
+    if key.startswith("shot:"):
+        rows = conn.execute(fields + "WHERE id=?", (_key("screen", key[5:]),))
+    else:
+        # A starred timeline stretch gets one surviving, visible cover
+        # instead of expanding a whole day's worth of screenshots.
+        start, end = float(value["start"]), float(value["end"])
+        if not 0 <= start <= end <= 32_503_680_000:
+            return None
+        if (value.get("app") or value.get("title")) and privacy.skip_reason(
+                str(value.get("app") or ""), str(value.get("title") or ""), settings):
+            return None
+        rows = conn.execute(fields + "WHERE ts BETWEEN ? AND ? ORDER BY ts,id LIMIT ?",
+                            (start, end, PAGE_SIZE))
+    visible = [r for r in rows if _visible("screen", r, settings)]
+    return next((r for r in visible if r[4]), visible[0] if visible else None)
+
+
+def _favorites(store, kind, records, settings, limit):
+    """Prioritize older favorites without duplicating recent records or their media."""
+    entries = {"shot:" + k: v for k, v in _meta(store, favs.KEY, {}).items()
+               if k.isdigit() and isinstance(v, dict)}
+    entries.update({k: v for k, v in _meta(store, favs.ITEMS, {}).items()
+                    if isinstance(v, dict) and v.get("kind") in ("sess", "file")})
+    if not entries:
+        return records
+    order = favs.load_order(store)
+    placed = set(order["pinned"] + order["rest"])
+
+    def added(key):
+        stamp = entries[key].get("at")
+        return stamp if type(stamp) in (float, int) and 0 < stamp <= 32_503_680_000 else 0
+
+    fresh = sorted((key for key in entries if key not in placed), key=added, reverse=True)
+    keys = dict.fromkeys(order["pinned"] + fresh + order["rest"])
+    comments = _meta(store, notes.KEY, {})
+    legacy = store.get_meta("notes_from_favs") != "1"
+    by_id = {r["id"]: r for r in records}
+    paths = {r["text"]: r for r in reversed(records) if kind == "file" and not r["id"].startswith("u.")}
+    marked = {}
+    attempts = 0
+    for rank, key in enumerate(keys):
+        value = entries.get(key)
+        if not value or (value.get("kind") == "file") != (kind == "file"):
+            continue
+        # Limit stale/deleted references as well as hits. Keep ordinary
+        # timeline and file history available even for huge collections.
+        if attempts >= 400 or len(marked) >= min(limit, 200):
+            break
+        attempts += 1
+        if kind == "screen":
+            try:
+                row = _favorite_screen(store.conn, key, value, settings)
+            except (KeyError, TypeError, ValueError, OverflowError):
+                continue
+            if row is None:
+                continue
+            record = by_id.get(str(row[0])) or _record(store.conn, kind, row, snapshot=True)
+        else:
+            path = value.get("path")
+            if not isinstance(path, str) or not path or len(path) > 1000:
+                continue
+            record = paths.get(path)
+            if record is None:
+                # Desktop keeps a starred path even if its file is absent.
+                # Apply the same exclusions and never touch the actual file.
+                row = store.conn.execute("SELECT id,ts,kind,path,src_path FROM file_events "
+                                         "WHERE path=? AND is_dir=0 ORDER BY id DESC LIMIT 1", (path,)).fetchone()
+                if row is None:
+                    ident = "f." + hashlib.sha256(path.encode()).hexdigest()[:24]
+                    row = (ident, added(key), "", path, "")
+                if not _visible(kind, row, settings):
+                    continue
+                record = _record(store.conn, kind, row, snapshot=True)
+        if record["id"] in marked:
+            continue
+        record.update(favorite=True, sectionOrder=rank)
+        comment = comments.get(key)
+        note = comment.get("text") if isinstance(comment, dict) else (value.get("note") if legacy else "")
+        if isinstance(note, str) and note:
+            record["favoriteNote"] = note[:1000]
+        marked[record["id"]] = record
+    return (list(marked.values()) + [r for r in records if r["id"] not in marked])[:limit]
 
 
 class PhoneRecords:
@@ -383,9 +487,9 @@ class PhoneRecords:
 
     def recent(self, kind: str, limit: int) -> list[dict]:
         """Bounded offline export. Let other desktop work run between pages."""
-        if kind not in _RECENT_LIMITS or type(limit) is not int or limit < 0:
+        if kind not in RECENT_LIMITS or type(limit) is not int or limit < 0:
             raise ValueError("Invalid recent request")
-        limit = min(limit, _RECENT_LIMITS[kind])
+        limit = min(limit, RECENT_LIMITS[kind])
         items, before = [], None
         settings = _settings(self.data_dir)
         while len(items) < limit:
@@ -396,6 +500,17 @@ class PhoneRecords:
                 break
             if len(items) < limit:
                 time.sleep(.003)
+        if limit and kind in ("screen", "file"):
+            with self.reader() as store:
+                store.conn.execute("BEGIN")
+                items = _favorites(store, kind, items, settings, limit)
+        if kind == "chat" and items:
+            with self.reader() as store:
+                pins = _meta(store, "pinned_chats", [])
+            ranks = {key: i for i, key in enumerate(reversed(pins[-50:])) if isinstance(key, str)}
+            for item in items:
+                if item["id"] in ranks:
+                    item["sectionOrder"] = ranks[item["id"]]
         if _settings(self.data_dir) != settings:
             raise PermissionError("Privacy settings changed during export")
         if kind == "clip" and items:

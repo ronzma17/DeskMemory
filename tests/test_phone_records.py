@@ -7,7 +7,7 @@ import pytest
 import sqlcipher3
 from PIL import Image
 
-from deskmemory import clipboard, crypto, diary, phone_records, privacy, uploads
+from deskmemory import clipboard, crypto, diary, favs, notes, phone_records, phone_sync, privacy, uploads
 from deskmemory.browser import Visit, Download
 from deskmemory.files import FileEvent
 from deskmemory.phone_records import PAGE_SIZE, PhoneRecords
@@ -245,6 +245,97 @@ def test_recent_is_bounded_paged_and_includes_ocr_and_chat(tmp_path, desktop):
     assert records.recent("web", 0) == []
     with pytest.raises(ValueError):
         records.recent("settings", 100)
+
+
+def test_snapshot_favorites_keep_order_old_covers_and_notes_without_writes(tmp_path, desktop):
+    first = _capture(desktop, TS, "first")
+    second = _capture(desktop, TS + 5, "second")
+    for n in range(50):
+        _capture(desktop, TS + 10 + n, f"newest {n}", path="")
+    crypto.write_encrypted(desktop.key, tmp_path / "shots/day/a.jpg.enc", _image())
+    favs.set_fav(desktop, first, True, "original")
+    stretch = favs.set_item(desktop, "sess", {"start": TS + 4, "end": TS + 6}, True, "session")
+    event = {"path": "/work/report.pdf"}
+    desktop.add_file_events([FileEvent(TS, "created", event["path"])])
+    path = favs.set_item(desktop, "file", event, True)
+    favs.save_order(desktop, [path], [stretch, f"shot:{first}"])
+    notes.save(desktop, {f"shot:{first}": {"kind": "shot", "text": "my note"}})
+    before = desktop.conn.execute("SELECT * FROM meta ORDER BY key").fetchall()
+    records = PhoneRecords(tmp_path)
+    assert [r["id"] for r in records.recent("screen", 2)] == [str(second), str(first)]
+    payload = phone_sync.collect(records, lambda: True)
+    assert desktop.conn.execute("SELECT * FROM meta ORDER BY key").fetchall() == before
+    items = payload["items"]
+    assert len(items) == 53
+    assert len({(row["kind"], row["id"]) for row in items}) == len(items)
+    marked = sorted((r for r in items if r.get("favorite")), key=lambda r: r["sectionOrder"])
+    assert [r["kind"] for r in marked] == ["file", "screen", "screen"]
+    assert marked[0]["text"] == event["path"]
+    assert [r["favoriteNote"] for r in marked[1:]] == ["session", "my note"]
+    assert set(payload["images"]) == {f"screen/{first}", f"screen/{second}"}
+    favs.set_fav(desktop, first, False)
+    with desktop.conn:
+        desktop.conn.execute("DELETE FROM captures WHERE id=?", (second,))
+    assert not any(r.get("favorite") for r in records.recent("screen", 100))
+
+
+def test_favorites_respect_window_and_file_exclusions_and_missing_paths(tmp_path, desktop):
+    first = _capture(desktop)
+    favs.set_fav(desktop, first, True, "excluded note")
+    favs.set_item(desktop, "sess", {"start": TS - 1, "end": TS + 1}, True)
+    favs.set_item(desktop, "file", {"path": "/hidden/file.pdf"}, True)
+    favs.set_item(desktop, "file", {"path": "/docs/private.jpg"}, True)
+    favs.set_item(desktop, "file", {"path": "/docs/manual.xlsx"}, True)
+    privacy.save_settings(tmp_path, privacy.Settings(
+        exclude_apps=["Mail"], exclude_folders=["/hidden"], exclude_file_words=["private"]))
+    records = PhoneRecords(tmp_path)
+    payload = phone_sync.collect(records, lambda: True)
+    assert not payload["images"]
+    item, = payload["items"]
+    assert item["favorite"] and item["title"] == "manual.xlsx"
+    assert records.recent("file", 3) == [item]
+    assert "excluded note" not in json.dumps(payload)
+
+
+def test_snapshot_caps_chat_turns_and_preserves_pin_order(tmp_path, desktop):
+    turns = [{"q": str(i), "answer": "OK", "ts": TS + i} for i in range(65)]
+    with desktop.conn:
+        desktop.conn.executemany("INSERT INTO chats VALUES (?,?,?,?,?)",
+                                 [("one", "first", TS, TS, json.dumps(turns[:64])),
+                                  ("two", "second", TS, TS + 1, json.dumps(turns)),
+                                  ("long", "long", TS, TS + 2, json.dumps([{"q": "q", "answer": "x" * 17000}]))])
+    desktop.set_meta("pinned_chats", json.dumps(["two", "one"]))
+    long, second, first = PhoneRecords(tmp_path).recent("chat", 300)
+    assert "sectionOrder" not in long and long["chatTruncated"]
+    assert first["sectionOrder"] == 0 and "chatTruncated" not in first
+    assert second["sectionOrder"] == 1 and second["chatTruncated"]
+    assert [t["q"] for t in second["turns"]] == [str(i) for i in range(1, 65)]
+
+
+def test_full_chat_list_shares_record_budget_without_crowding_out_timeline(tmp_path, desktop):
+    turns = json.dumps([{"q": "会议", "answer": "全文" * 7000, "ts": TS}], ensure_ascii=False)
+    with desktop.conn:
+        desktop.conn.executemany("INSERT INTO chats VALUES (?,?,?,?,?)",
+                                 ((str(i), str(i), TS, TS + i, turns) for i in range(300)))
+    reader = PhoneRecords(tmp_path)
+
+    class Full:
+        def recent(self, kind, limit):
+            if kind == "chat":
+                return reader.recent(kind, limit)
+            return [dict(kind=kind, id=str(i), text="test", ts=i, image=False) for i in range(limit)]
+
+    payload = phone_sync.collect(Full(), lambda: True)
+    items = payload["items"]
+    assert len(items) == 3000
+    chats = [r for r in items if r["kind"] == "chat"]
+    assert len(chats) == 300
+    assert all(r["turns"][0]["answer"].startswith("全文") for r in chats)
+    assert len(chats[0]["turns"][0]["answer"]) == 14000
+    assert chats[-1]["chatTruncated"]
+    assert len(phone_sync._json(chats)) <= 2 * phone_sync.MIB + 1
+    assert sum(r["kind"] == "screen" for r in items) == 1800
+    assert sum(r["kind"] == "clip" for r in items) == 100
 
 
 def test_dense_term_pagination_and_new_exclusions(tmp_path, desktop):

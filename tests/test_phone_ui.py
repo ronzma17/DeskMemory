@@ -45,7 +45,14 @@ def ui(browser, tmp_path):
         window.transfers = [];
         window.inboxItems = [];
         window.inboxCalls = [];
+        window.pasteCalls = [];
+        window.pasteResult = {ok:true,names:["copied file.pdf"]};
         window.fetch = async (url, opts) => {
+            if (url === "/api/phone/paste") {
+                pasteCalls.push({method:opts.method, headers:opts.headers, body:JSON.parse(opts.body)});
+                if (window.delayPaste) await new Promise(resolve => {window.completePaste = resolve});
+                return Response.json(window.pasteResult);
+            }
             if (url === "/api/phone/inbox") {
                 const body = JSON.parse(opts.body);
                 inboxCalls.push(body);
@@ -272,8 +279,9 @@ def test_drag_transfer_is_explicit_and_respects_mode(ui):
         assert ui.inner_text("#phoneProgress b") == "报价 + #.txt"
         assert "received" not in ui.inner_text("#phoneProgress")
         ui.click("#phoneProgress button")
-    _drag(ui, '#dropOv [data-send=""]')
-    ui.wait_for_selector("#upGo")
+    # No second destination. Importing to the library stays an explicit file-picker action.
+    assert not ui.locator('#dropOv [data-send=""]').count()
+    assert not ui.is_visible("#upGo")
     assert len(sent) == 1
 
 
@@ -610,3 +618,131 @@ def test_phone_page_direct_drop_and_narrow_window(ui):
     assert len(sent) == 1 and sent[0][1]["name"] == ["start.txt"]
     assert not ui.is_visible("#phoneDialog") and not ui.is_visible("#dropOv")
     assert "start.txt" in ui.inner_text("#deviceProgress")
+
+
+def _open_transfer(ui):
+    ui.evaluate("""() => {
+        Object.assign(statusData,{syncing:true,nativeDrive:true,paired:true});
+        mini.resume(); window.deskMode("phone");
+    }""")
+    ui.wait_for_selector("#devicePaste")
+
+
+def test_tray_shortcut_restores_full_window_and_obeys_lock(ui):
+    ui.evaluate("""() => {
+        Object.assign(statusData,{syncing:true,nativeDrive:true,paired:true});
+        mini.resume(); window.deskMode("mini"); window.deskMode("phone");
+    }""")
+    ui.wait_for_selector("#devicePaste")
+    assert not ui.locator(".miniMode").count()
+    ui.evaluate("document.body.classList.add('locked')")
+    ui.wait_for_selector("#devicePage",state="detached")
+    ui.evaluate("window.deskMode('phone')")
+    assert not ui.locator("#devicePage").count()
+    ui.evaluate("document.body.classList.remove('locked');mini.resume()")
+    ui.wait_for_selector("#devicePaste")
+    assert not ui.evaluate("pasteCalls.length")
+
+
+def test_explicit_native_paste_and_shortcut_without_clipboard_contents(ui):
+    _open_transfer(ui)
+    ui.evaluate("window.delayPaste = true")
+    ui.click("#devicePaste")
+    ui.wait_for_selector("#deviceProgress progress")
+    assert ui.is_disabled("#devicePaste")
+    assert "Preparing" in ui.inner_text("#deviceProgress")
+    data, = ui.evaluate("pasteCalls")
+    assert data["method"]=="POST" and data["body"] == {}
+    assert data["headers"]["X-Token"] == "fixture" and data["headers"]["X-Unlock"] == "desktop-only"
+    ui.evaluate("window.delayPaste=false;window.completePaste()")
+    playwright.expect(ui.locator("#deviceProgress")).to_contain_text("copied file.pdf")
+    ui.evaluate("window.pasteResult={ok:false,error:'empty',names:[]}")
+    ui.keyboard.press("Control+v")
+    playwright.expect(ui.locator("#deviceProgress")).to_contain_text("Copy a file")
+    assert ui.evaluate("pasteCalls.length")==2
+
+
+def test_keyboard_file_paste_once_and_text_fields_not_intercepted(ui):
+    sent = _mock_send(ui)
+    _open_transfer(ui)
+    ui.evaluate("""() => {
+        const data = new DataTransfer();
+        data.items.add(new File(['abc'],'from paste.txt'));
+        const input = document.createElement('textarea'); document.body.append(input);
+        input.focus();
+        input.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,clipboardData:data}));
+        input.remove();
+        document.body.dispatchEvent(new KeyboardEvent("keydown",{key:"v",metaKey:true,bubbles:true}));
+        document.body.dispatchEvent(new ClipboardEvent("paste",{bubbles:true,clipboardData:data}));
+    }""")
+    playwright.expect(ui.locator("#deviceProgress")).to_contain_text("from paste.txt")
+    ui.wait_for_timeout(250)
+    assert len(sent)==1 and sent[0][3]==b"abc" and not ui.evaluate("pasteCalls.length")
+    ui.evaluate("document.body.classList.add('locked')")
+    ui.wait_for_selector("#devicePage",state="detached")
+    ui.keyboard.press("Control+v")
+    ui.wait_for_timeout(225)
+    assert not ui.evaluate("pasteCalls.length")
+
+
+def test_drop_anywhere_with_no_local_import_even_for_fast_drop(ui):
+    sent = _mock_send(ui)
+    ui.evaluate("""() => {
+        Object.assign(statusData,{nativeDrive:true,syncing:true,paired:true});
+        const dt = new DataTransfer(); dt.items.add(new File(['ok'],'anywhere.txt'));
+        for (let type of ['dragenter','dragover','drop']) {
+          document.querySelector('#nPhone').dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer:dt}));
+        }
+    }""")
+    playwright.expect(ui.locator("#phoneProgress")).to_contain_text("anywhere.txt")
+    assert len(sent)==1 and sent[0][1]["mode"]==["drive"]
+    assert not ui.is_visible("#upGo") and not ui.is_visible("#dropOv")
+
+
+def test_live_progress_warns_on_stall_and_recovers_without_resending(ui):
+    _open_transfer(ui)
+    ui.evaluate("""() => {
+        transfers.push({id:"slow",direction:"send",name:"video.mov",state:"active",progress:0.025,at:Date.now()/1000});
+        window.dispatchEvent(new Event("focus"));
+    }""")
+    row=ui.locator("#phoneProgress .phoneUpload")
+    playwright.expect(row).to_contain_text("2%")
+    playwright.expect(row).to_contain_text("Check your connection",timeout=9500)
+    ui.evaluate("transfers[0].progress=.25; window.dispatchEvent(new Event('focus'))")
+    playwright.expect(row).to_contain_text("25%")
+    ui.evaluate("transfers[0].state='done'; window.dispatchEvent(new Event('focus'))")
+    playwright.expect(row).to_contain_text("Uploaded")
+    assert not ui.evaluate("pasteCalls.length")
+
+
+def test_retry_only_unqueued_files(ui):
+    _open_transfer(ui)
+    sent = []
+    def intake(route):
+        sent.append(route.request.post_data_buffer)
+        if len(sent) == 2:
+            return route.fulfill(status=503, json={"error":"busy"})
+        route.fulfill(json={"ok":True, "mode":"drive"})
+    ui.route("**/api/phone/send?*", intake)
+    with ui.expect_file_chooser() as picker:
+        ui.click("#deviceChoose")
+    picker.value.set_files([{"name":name+".txt", "mimeType":"text/plain", "buffer":name.encode()}
+                            for name in ("one", "two", "three")])
+    ui.click("#phoneProgress .linkbtn")
+    playwright.expect(ui.locator("#phoneProgress")).to_contain_text("2 queued")
+    assert sent == [b"one", b"two", b"two", b"three"]
+
+
+def test_locked_mid_paste_discards_names_and_next_paste_works(ui):
+    _open_transfer(ui)
+    ui.evaluate("window.delayPaste = true")
+    ui.click("#devicePaste")
+    ui.wait_for_function("window.completePaste !== undefined")
+    ui.evaluate("document.body.classList.add('locked')")
+    ui.wait_for_selector("#devicePage",state="detached")
+    ui.evaluate("window.completePaste(); window.delayPaste=false")
+    assert not ui.locator("#phoneProgress").count()
+    ui.evaluate("document.body.classList.remove('locked')")
+    ui.wait_for_selector("#devicePaste")
+    ui.click("#devicePaste")
+    playwright.expect(ui.locator("#phoneProgress")).to_contain_text("copied file.pdf")

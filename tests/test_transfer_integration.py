@@ -10,7 +10,7 @@ import time
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from deskmemory import cloud, phone_delivery, phone_drive, web
+from deskmemory import cloud, phone_delivery, phone_drive, phone_paste, web
 import test_phone_drive as drive_fixture
 from test_phone_sync import fixture as profile, _add
 from test_phone_ui import browser, _native_drag, playwright
@@ -62,14 +62,14 @@ def test_window_drag_delivery_and_return(browser, profile, tmp_path, monkeypatch
             # unmodified production server, authentication, CSP and HTTP body.
             page.add_init_script("""
                 const originalFetch = window.fetch.bind(window);
-                window.fetch = (url, opts) => ['/api/phone','/api/phone/transfers','/api/phone/inbox'].includes(url)
+                window.fetch = (url, opts) => ['/api/phone','/api/phone/transfers','/api/phone/inbox','/api/phone/paste'].includes(url)
                   ? originalFetch(url, opts) : new Promise(() => {});
             """)
-            page.goto(f"http://127.0.0.1:{server.server_port}/?t=test-only")
+            page.goto(f"http://127.0.0.1:{server.server_port}/?t=test-only&page=phone")
             page.evaluate("""() => {
-                applyLang(); document.body.classList.remove('boot'); openSettings('general');
+                applyLang(); document.body.classList.remove('boot'); mini.resume();
             }""")
-            page.click("#nPhone")
+            page.wait_for_selector("#devicePage")
             page.click("#deviceConnect")
             page.wait_for_selector("#phoneQR")
             page.click("#phoneClose")
@@ -103,6 +103,20 @@ def test_window_drag_delivery_and_return(browser, profile, tmp_path, monkeypatch
             assert len(events) == 2
             assert all(e["progress"] == 1 and e["state"] == "done" for e in events)
             assert {e["direction"] for e in events} == {"send", "receive"}
+            # Finder/Explorer is the only system stub in this path. The hotkey and
+            # paste button both reach the authenticated handler and encrypted queue.
+            copied = tmp_path / "粘贴.txt"
+            copied.write_bytes(b"copied contents")
+            monkeypatch.setattr(phone_paste, "_clipboard_files", lambda: [str(copied)])
+            page.click("#devicePaste")
+            _until(lambda: any(e["name"] == copied.name and e["state"] == "done"
+                               for e in api.phone().transfers("")["transfers"]))
+            playwright.expect(page.locator(".phoneUpload").filter(has_text=copied.name)).to_contain_text("Uploaded")
+            _until(lambda: delivery.status()["drivePending"] == 0)
+            row, = [r for r in fake.files.values() if "-p-" in r["name"] and
+                    phone_drive._metadata(delivery.box.cipher, r)[0] == copied.name]
+            assert copied.name not in json.dumps(row, ensure_ascii=False)
+            assert copied.read_bytes() not in fake.content[row["id"]]
             assert api.store.conn.total_changes == before
             assert not errors
         finally:

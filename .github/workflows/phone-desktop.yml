@@ -7,6 +7,8 @@ on:
       - packaging/macos/**
       - deskmemory/phone_*.py
       - deskmemory/tray.py
+      - deskmemory/tray_menu.py
+      - deskmemory/quicksearch.py
       - deskmemory/web.py
       - deskmemory/web/index.html
       - tests/test_phone*.py
@@ -55,7 +57,7 @@ jobs:
         shell: bash
         run: |
           export DESKMEMORY_HOME="$RUNNER_TEMP/PhoneTests"
-          python -m pytest -q tests/test_phone_{records,sync,icloud,mac_packaging,drive,send,delivery,arrivals}.py tests/test_transfer_notification.py tests/test_applock.py tests/test_gift_access.py
+          python -m pytest -q tests/test_phone_{records,sync,icloud,mac_packaging,drive,send,delivery,arrivals,paste,tray}.py tests/test_transfer_notification.py tests/test_applock.py tests/test_gift_access.py
       - name: Build and verify Mac preview
         if: runner.os == 'macOS'
         shell: bash

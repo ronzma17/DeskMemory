@@ -550,6 +550,33 @@ def _store_startup() -> bool:
         return False
 
 
+def _show_desktop(window, modes, url, mode, *, beta_label=False):
+    """Focus without reloading. A new window reads its destination on first load."""
+    import webbrowser
+
+    if mode == "phone":
+        url += "&page=phone"
+    if not beta_label and sys.platform == "darwin":
+        import importlib.util
+        if importlib.util.find_spec("webview") is None:
+            webbrowser.open(url)
+            return False
+    try:
+        old = window.proc
+        window.show(url)
+        opened = window.proc is not None and window.proc is not old
+        # Don't navigate again on startup. On macOS a command sent before
+        # the new window starts listening would also be lost.
+        if not opened or mode not in ("full", "phone"):
+            modes.request(mode)
+        return opened
+    except Exception as e:
+        print(f"[tray] window failed: {e}")
+        if not beta_label:
+            webbrowser.open(url)
+        return False
+
+
 def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> int:
     """login=True: Windows started us at login. Then (12-09, "it doesn't slow your PC's
     start-up"): only the tray icon at first, no window, and recording starts LOGIN_DELAY
@@ -701,30 +728,14 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
         with ui_lock:
             if not ui:
                 ui.append(WebUI(cfg, recorder=RecorderHooks()).start())
-            if not beta_label and sys.platform == "darwin":
-                import importlib.util
-                if importlib.util.find_spec("webview") is None:   # pywebview not installed: the browser
-                    ui[0].open()
-                    return
             running = window.proc and window.proc.poll() is None
             if window.proc and not running:
                 desktop_closed(window.proc)
             if mode == "toggle" and not running:
                 mode = "full" if load_settings(cfg.data_dir).quick_full else "mini"
-            try:
-                old = window.proc
-                window.show(ui[0].url)
-                if window.proc and window.proc is not old:
-                    threading.Thread(target=watch_desktop, args=(window.proc,),
-                                     name="desktop-exit", daemon=True).start()
-                # A new window starts full. Don't queue a redundant "full" command
-                # that could undo a Quick Search click during startup.
-                if running or mode != "full":
-                    modes.request(mode)
-            except Exception as e:
-                print(f"[tray] window failed: {e}")
-                if not beta_label:
-                    ui[0].open()
+            if _show_desktop(window, modes, ui[0].url, mode, beta_label=beta_label):
+                threading.Thread(target=watch_desktop, args=(window.proc,),
+                                 name="desktop-exit", daemon=True).start()
 
     def quick_key() -> None:
         show_mode("toggle")
@@ -821,6 +832,7 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
     menu = pystray.Menu(
         pystray.MenuItem(tool_label("Open " + name, "打开 " + name, "開啟 " + name) if sys.platform == "darwin" else "Open " + name, open_ui, default=True),  # = left-click
         pystray.MenuItem(tool_label("Quick Search", "快速搜索", "快速搜尋") if sys.platform == "darwin" else "Quick Search", lambda icon, item: show_mode("mini")),
+        pystray.MenuItem(tool_label("iPhone Transfer", "iPhone 快传", "iPhone 快傳"), lambda icon, item: show_mode("phone")),
         pystray.MenuItem(pause_label, toggle_pause),
         pystray.MenuItem(tool_label("Safe mode", "安全模式", "安全模式") if sys.platform == "darwin" else "Safe mode", toggle_safe, checked=lambda item: safe_now()),
         *([pystray.Menu.SEPARATOR, pystray.MenuItem(tool_label("Take a screenshot", "截图", "截圖"), snip_now),

@@ -23,7 +23,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from . import busy, crypto, jobs
 from .phone_drop import _check_dir
-from .phone_records import PhoneRecords
+from .phone_records import RECENT_LIMITS, PhoneRecords
 
 CONFIG = "phone-sync-v1.dpapi"
 FILE = "DeskMemory.dmsnap"
@@ -31,7 +31,7 @@ MAGIC = b"DMSNAP1\n"
 INTERVAL = 15 * 60
 RESUME_DELAY = 5
 RETRY_DELAY = 20
-LIMITS = {"chat": 100, "todo": 100, "clip": 100, "file": 400, "web": 500, "screen": 1800}
+MAX_RECORDS = 3000  # Existing iPhone versions reject larger archives.
 MIB = 1024 * 1024
 
 
@@ -86,10 +86,32 @@ def _shrink(record):
     return record
 
 
+def _fit_chat(row, target):
+    """Keep the newest complete turns. At minimum include a readable excerpt."""
+    turns = row["turns"]
+    row.update(turns=[], chatTruncated=True)
+    left = target - len(_json(row)) - 1
+    for turn in reversed(turns):
+        size = len(_json(turn)) + 1
+        if size > left:
+            if not row["turns"]:
+                excerpt = dict(turn)
+                while size > left and (excerpt["q"] or excerpt["answer"]):
+                    field = "q" if len(excerpt["q"]) > len(excerpt["answer"]) else "answer"
+                    excerpt[field] = excerpt[field][:len(excerpt[field]) // 2]
+                    size = len(_json(excerpt)) + 1
+                row["turns"].append(excerpt)
+            break
+        row["turns"].append(turn)
+        left -= size
+    row["turns"].reverse()
+    return len(_json(row)) + 1
+
+
 def collect(reader, allowed):
     items, images = [], {}
     spent = 0
-    for kind, limit in LIMITS.items():
+    for kind, limit in RECENT_LIMITS.items():
         if not allowed():
             raise PermissionError
         # Reserve room for every category even when many chats are very long.
@@ -97,7 +119,15 @@ def collect(reader, allowed):
         count = attempts = 0
         seen = set()
         max_images, max_attempts = (8, 12) if kind == "clip" else (40, 60)
-        for i, row in enumerate(reader.recent(kind, limit)):
+        rows = reader.recent(kind, min(limit, MAX_RECORDS - len(items)))
+        if kind == "screen":
+            # Give a handful of favorite covers priority while reserving
+            # most preview slots for the latest timeline frames.
+            favorites = [r for r in rows if r.get("favorite")]
+            if len(favorites) > 12:
+                regular = [r for r in rows if not r.get("favorite")]
+                rows = favorites[:12] + regular[:40] + favorites[12:] + regular[40:]
+        for i, row in enumerate(rows):
             if i % 64 == 0:
                 if not allowed():
                     raise PermissionError
@@ -109,6 +139,12 @@ def collect(reader, allowed):
             seen.add(row["id"])
             has_image, row["image"] = row["image"], False
             size = len(_json(_shrink(row))) + 1
+            if kind == "chat":
+                # Reserve space for every remaining desktop conversation
+                # rather than dropping older chats after one big transcript.
+                target = budget - 6144 * (len(rows) - i - 1)
+                if size > target:
+                    size = _fit_chat(row, target)
             if size > budget:
                 continue
             budget -= size

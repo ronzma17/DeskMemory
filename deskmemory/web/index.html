@@ -2463,8 +2463,22 @@
   #deviceDrop { cursor:pointer; text-align:left; transition:background .15s ease,border-color .15s ease }
   #deviceDrop:is(:hover,:focus-visible,.over) { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 10%,var(--panel)) }
   #deviceDrop.over { border-style:solid; box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 15%,transparent) }
-  #deviceDrop > * { pointer-events:none }
-  #deviceDrop .btn { margin-left:auto; flex:none }
+  .deviceActions { display:flex; align-items:center; flex-wrap:wrap; justify-content:center; gap:10px; margin-left:auto }
+  #deviceDrop .btn { flex:none; white-space:nowrap; justify-content:center; min-height:42px }
+  #deviceDrop .btn svg { width:18px; height:18px }
+  #devicePaste { background:var(--panel); color:var(--ink) }
+  #devicePaste kbd { color:var(--muted); font:inherit; font-size:12px; font-weight:500 }
+  @container content (max-width:750px) {
+    #deviceDrop { flex-wrap:wrap; gap:15px; padding:22px }
+    #devicePaste kbd { display:none }
+    .deviceActions { flex-wrap:wrap }
+    #deviceDrop .btn { padding-inline:11px }
+  }
+  @container content (max-width:610px) {
+    .deviceActions { margin-left:0; flex-basis:100% }
+    #deviceDrop .btn { flex:1 0 auto }
+    #deviceDrop { justify-content:center }
+  }
   .devicePrompt b { display:block; font-size:19px }
   .devicePrompt small,.deviceSetup small { display:block; color:var(--muted); margin-top:5px; font-size:13px }
   .deviceArt { flex:none }
@@ -2514,7 +2528,7 @@
   }
   @container content (max-width:400px) {
     #deviceDrop { flex-direction:column; text-align:center }
-    #deviceDrop .btn { margin-left:0 }
+    #deviceDrop .btn { min-width:min(100%,118px) }
     #deviceFolder { font-size:12px; gap:4px }
     #deviceList .deviceOpen small { font-size:11px; overflow-wrap:anywhere }
   }
@@ -2552,11 +2566,10 @@
   @keyframes phoneBeat { 0%,65%,100% {opacity:.35} 32% {opacity:1; transform:translateY(-3px)} }
   #phonePanel > b { display:block; margin-top:13px }
   #phonePanel .linkbtn { margin:6px 8px 0 0 }
-  #dropOv .dropGrid { pointer-events:auto; width:min(92%, 680px); display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; align-items:stretch; }
+  #dropOv .dropGrid { pointer-events:auto; width:min(86%,405px); display:grid }
   #dropOv .dropbox { padding:24px 12px; text-align:center; align-content:center; min-height:146px; border-radius:12px; border-width:2px }
   #dropOv .dropbox b { font-size:16px }
-  #phoneTargets { display:grid; gap:12px }
-  #phoneTargets .dropbox + .dropbox { margin-top:2px }
+  #dropOv.on::before { content:""; position:absolute; inset:12px; border:2px dashed var(--accent); border-radius:14px }
   #phonePick { margin-top:14px; display:flex; text-align:left; align-items:center; gap:12px; padding:16px; width:100%;
     border:1.5px dashed var(--accent); color:var(--ink); background:var(--panel); border-radius:9px; font:inherit; cursor:pointer; }
   #phonePick svg { width:28px; height:28px; color:var(--accent); flex:none }
@@ -3397,7 +3410,14 @@ const I18N = {
     phoneReceivedTitle: "From iPhone",
     phoneSelect: "Choose files",
     phoneOpenFolder: "Open folder",
-    phoneDropHint: "Drop files anywhere on this page",
+    phoneDropHint: "Drop files anywhere in the window",
+    phonePaste: "Paste",
+    phonePasteEmpty: "Copy a file first, then paste it here.",
+    phonePreparing: "Preparing files…",
+    phoneSlow: "No progress yet. Check your connection.",
+    phoneOffline: "Offline. Will resume when connected.",
+    phoneWaitLocal: "Still preparing. Check your disk space.",
+    phoneRelease: "Release anywhere to send",
     phonePaired: "Paired",
     phoneRebind: "Your Google account changed. Stop this pairing before connecting again.",
     phoneOnline: "Online",
@@ -3423,15 +3443,14 @@ const I18N = {
     phoneFiles: "iPhone transfer",
     phonePick: "Drop files here or click to choose",
     phoneConnectFirst: "Connect first to send files",
-    phoneVia_drive: "Google Drive · Built in",
     phoneSending: "Preparing {0} of {1} · {2}%",
     phoneDone_drive: "{0} queued for upload to iPhone.",
     phoneUploading: "Uploading to Google Drive · {0}%",
     phoneDownloading: "Downloading from iPhone · {0}%",
     phoneUploaded: "Uploaded to Google Drive · Available for download",
     phoneDownloaded: "Saved from iPhone",
-    phoneUploadFailed: "Upload failed. Check your connection and Drive storage.",
-    phoneDownloadFailed: "Download failed. Check your connection and disk space.",
+    phoneUploadFailed: "Upload failed. Retrying automatically. Check network and Drive space.",
+    phoneDownloadFailed: "Download failed. Retrying automatically. Check network and disk space.",
     phonePartial: "{0}/{1} prepared. {2}",
     phoneCanceled: "Stopped. Files already queued may still arrive.",
     phoneLarge: "Maximum size is 512 MiB per file.",
@@ -3575,7 +3594,14 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     phoneReceivedTitle: "来自 iPhone",
     phoneSelect: "选择文件",
     phoneOpenFolder: "打开文件夹",
-    phoneDropHint: "拖到本页即可发送",
+    phoneDropHint: "拖到窗口任意位置即可发送",
+    phonePaste: "粘贴",
+    phonePasteEmpty: "请先复制文件，再粘贴。",
+    phonePreparing: "正在准备文件…",
+    phoneSlow: "传输暂未推进，请检查网络。",
+    phoneOffline: "网络已断开，联网后自动继续。",
+    phoneWaitLocal: "仍在准备，请检查磁盘空间。",
+    phoneRelease: "松开即可发送",
     phonePaired: "已配对",
     phoneRebind: "Google 账号授权已更改。请先停止原配对，再重新连接。",
     phoneOnline: "在线",
@@ -3601,15 +3627,14 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     phoneFiles: "iPhone 秒传",
     phonePick: "拖到此处或点选文件",
     phoneConnectFirst: "先连接，再发送文件",
-    phoneVia_drive: "内置 Google Drive",
     phoneSending: "正在准备 {0}/{1} · {2}%",
     phoneDone_drive: "{0} 项已排队，等待上传至 iPhone。",
     phoneUploading: "正在上传到 Google Drive · {0}%",
     phoneDownloading: "正在接收 iPhone 文件 · {0}%",
     phoneUploaded: "已上传到 Google Drive，iPhone 可下载",
     phoneDownloaded: "已保存来自 iPhone 的文件",
-    phoneUploadFailed: "上传失败，请检查网络和云盘空间。",
-    phoneDownloadFailed: "接收失败，请检查网络和磁盘空间。",
+    phoneUploadFailed: "上传失败，自动重试中。请检查网络和云盘空间。",
+    phoneDownloadFailed: "接收失败，自动重试中。请检查网络和磁盘空间。",
     phonePartial: "已准备 {0}/{1} 项。{2}",
     phoneCanceled: "已停止，已排队的文件仍可能送达。",
     phoneLarge: "单个文件不能超过 512 MiB。",
@@ -3753,7 +3778,14 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     phoneReceivedTitle: "來自 iPhone",
     phoneSelect: "選擇檔案",
     phoneOpenFolder: "開啟資料夾",
-    phoneDropHint: "拖到本頁即可傳送",
+    phoneDropHint: "拖到視窗任意位置即可傳送",
+    phonePaste: "貼上",
+    phonePasteEmpty: "請先複製檔案再貼上。",
+    phonePreparing: "正在準備檔案…",
+    phoneSlow: "傳輸暫無進度，請檢查網路。",
+    phoneOffline: "網路已中斷，連線後自動繼續。",
+    phoneWaitLocal: "仍在準備，請檢查磁碟空間。",
+    phoneRelease: "放開即可傳送",
     phonePaired: "已配對",
     phoneRebind: "Google 帳號授權已變更。請先停止原配對，再重新連接。",
     phoneOnline: "在線",
@@ -3779,15 +3811,14 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     phoneFiles: "iPhone 秒傳",
     phonePick: "拖曳到這裡或點選檔案",
     phoneConnectFirst: "先連接，再傳送檔案",
-    phoneVia_drive: "內建 Google Drive",
     phoneSending: "正在準備 {0}/{1} · {2}%",
     phoneDone_drive: "{0} 項已排入佇列，等候上傳至 iPhone。",
     phoneUploading: "正在上傳到 Google Drive · {0}%",
     phoneDownloading: "正在接收 iPhone 檔案 · {0}%",
     phoneUploaded: "已上傳到 Google Drive，iPhone 可下載",
     phoneDownloaded: "已儲存來自 iPhone 的檔案",
-    phoneUploadFailed: "上傳失敗，請檢查網路及雲端硬碟空間。",
-    phoneDownloadFailed: "接收失敗，請檢查網路及磁碟空間。",
+    phoneUploadFailed: "上傳失敗，自動重試中。請檢查網路及雲端硬碟空間。",
+    phoneDownloadFailed: "接收失敗，自動重試中。請檢查網路及磁碟空間。",
     phonePartial: "已準備 {0}/{1} 項。{2}",
     phoneCanceled: "已停止，已排入佇列的檔案仍可能送達。",
     phoneLarge: "單個檔案不得超過 512 MiB。",
@@ -4139,7 +4170,7 @@ async function api(path, body, signal) {
   if (r.status === 423) {
     UNLOCK = ""; showLock();
     // Let the gift timer resume and release the single-click guard after a lock.
-    if (path === "/api/welcome" || path === "/api/welcome/claim") return null;
+    if (path === "/api/phone/paste" || path === "/api/welcome" || path === "/api/welcome/claim") return null;
     return new Promise(() => {});
   }
   if (!r.ok && path === "/api/ask") throw new Error("HTTP " + r.status);
@@ -7039,11 +7070,18 @@ const phonePage = (() => {
       $("deviceConnect").onclick = () => phoneBox("driveStart",!!r.driveReady);
       return;
     }
-    send.innerHTML = `<button type="button" id="deviceDrop" data-send="drive">
+    send.innerHTML = `<div id="deviceDrop" data-send="drive">
         ${phoneArt}<span class="devicePrompt"><b>${t("phoneSend")}</b><small>${t("phoneDropHint")}</small></span>
-        <span class="btn dark">${dmIcon("sendFile")} ${t("phoneSelect")}</span></button>
+        <div class="deviceActions">
+          <button class="btn" type="button" id="devicePaste" aria-keyshortcuts="Meta+V Control+V">
+            ${dmIcon("pasteFile")} ${t("phonePaste")}<kbd>${IS_MAC ? "⌘V" : "Ctrl+V"}</kbd></button>
+          <button class="btn dark" type="button" id="deviceChoose">${dmIcon("sendFile")} ${t("phoneSelect")}</button>
+        </div></div>
         <input type="file" multiple id="devicePicker" hidden>`;
-    $("deviceDrop").onclick = () => $("devicePicker").click();
+    $("deviceDrop").onclick = e => {
+      if (e.target.closest("#devicePaste")) { pastePhoneFiles(); return; }
+      $("devicePicker").click();
+    };
     $("devicePicker").onchange = e => {
       const files = [...e.target.files]; e.target.value = "";
       if (current() && files.length) phoneFiles(files,"drive");
@@ -7148,7 +7186,7 @@ const phoneService = r => r.nativeDrive ? "Google Drive" : "";
 const phoneDots = '<span class="phoneDots" aria-hidden="true"><i></i><i></i><i></i></span>';
 const phoneSyncLabel = r => r.syncError || r.driveError ? "phoneSyncIssue" : r.syncBusy ? "phoneSyncing" : "phoneAutomatic";
 const phoneBlocked = () => document.body.matches(".auth,.locked,.miniMode,.boot");
-let phoneBatch = null;
+let phoneBatch = null, phonePaste = null;
 function phoneProgressHost() {
   const bar = $("phoneProgress"), slot = ($("phoneProgressSlot") || $("deviceProgress"));
   if (bar) (slot || document.body).appendChild(bar);
@@ -7213,6 +7251,7 @@ const phoneActivity = (() => {
     events.clear();
     queued = null;
     phoneBatch?.cancel();
+    phonePaste?.cancel();
     removePhoneItem(document.querySelector("#phoneProgress .phoneLocal.drive"));
   }
   function show(entry, item) {
@@ -7260,7 +7299,14 @@ const phoneActivity = (() => {
       ? active ? "phoneUploading" : failed ? "phoneUploadFailed" : "phoneUploaded"
       : active ? "phoneDownloading" : failed ? "phoneDownloadFailed"
       : "phoneDownloaded";
-    const text = materializing ? t("phoneSyncing") : t(label,pct);
+    // Compare bytes reported by Drive, not rounded percentages or page activity.
+    const now = performance.now();
+    if (entry.last !== item.progress || entry.changedAt == null || !active) {
+      entry.last = item.progress; entry.changedAt = now;
+    }
+    const stale = active && now-entry.changedAt >= 5500;
+    const text = active && !navigator.onLine ? t("phoneOffline") : stale ? t("phoneSlow") :
+      materializing ? t("phoneSyncing") : t(label,pct);
     if (note.textContent !== text) note.textContent = text;
   }
   function updateQueue() {
@@ -7271,10 +7317,14 @@ const phoneActivity = (() => {
       return;
     }
     queued.row.querySelector("b").textContent = queued.names.at(-1);
-    queued.row.querySelector("span").textContent = t("phoneDone_drive",queued.names.length);
+    const waiting = Date.now()/1000 - queued.waitingSince > 5.5 && !document.querySelector("#phoneProgress .phoneUpload progress");
+    const message = !navigator.onLine ? t("phoneOffline") : waiting ? t("phoneSlow") : t("phoneDone_drive",queued.names.length);
+    const status = queued.row.querySelector("span");
+    if (status.textContent !== message) status.textContent = message;
   }
   function staging(row, names, started) {
-    queued = {row,names,started};
+    if (queued && queued.row !== row) removePhoneItem(queued.row);
+    queued = {row,names,started,waitingSince:Date.now()/1000};
     for (const item of events.values()) match(item);
     updateQueue();
     refresh();
@@ -7335,6 +7385,12 @@ const phoneActivity = (() => {
       } else update(r.transfers);
       report(r);
     } else if (r?.active === false) { reset(); report(r); }
+    else if (!r) {
+      document.querySelectorAll("#phoneProgress :is(.phoneUpload,.phoneReceive) progress").forEach(el => {
+        el.parentElement.querySelector("span").textContent = t("phoneSlow");
+      });
+      updateQueue();
+    }
     if (recheck) { recheck = false; refresh(); }
     // A saved pairing can resume on a worker after the page has opened.
     // When inactive, check at most once a minute apart from focus or pairing changes.
@@ -7361,8 +7417,52 @@ const phoneActivity = (() => {
     if (visible()) refresh(); else { pause(); phonePage.presence(false); }
   });
   window.addEventListener("focus",refresh);
+  window.addEventListener("online",refresh);
+  window.addEventListener("offline",refresh);
   return {staging,pairing,paintCard};
 })();
+
+function phoneStageError(reason) {
+  return ({unpaired:"phoneConnectFirst", busy:"phoneBusy", too_large:"phoneLarge", empty:"phonePasteEmpty",
+    invalid:"phoneInvalid", storage:"phoneStorage"})[reason] || "phoneSendFailed";
+}
+
+// Only the explicit Paste action or its shortcut asks the local host for copied files.
+// It reads native file references itself, never a path or text supplied by the page.
+async function pastePhoneFiles() {
+  const button = $("devicePaste");
+  if (phonePaste || !button || phoneBlocked() || page !== "phone") return;
+  if (phoneBatch) { toast(t("phoneBusy")); return; }
+  const bar = phoneItem("phoneLocal drive"), ctrl = new AbortController();
+  const note = bar.querySelector("span"), close = bar.querySelector("button");
+  button.disabled = close.hidden = true;
+  note.textContent = t("phonePreparing");
+  const started = Date.now()/1000;
+  const slow = setTimeout(() => {note.textContent=t("phoneWaitLocal");},5500);
+  const job = phonePaste = {cancel() { ctrl.abort(); removePhoneItem(bar); }};
+  const result = await api("/api/phone/paste",{},ctrl.signal).catch(() => null);
+  clearTimeout(slow);
+  if (phonePaste === job) phonePaste = null;
+  button.disabled = close.hidden = false;
+  if (!bar.isConnected || phoneBlocked() || ctrl.signal.aborted) { removePhoneItem(bar); return; }
+  close.textContent = t("close");
+  close.onclick = () => removePhoneItem(bar);
+  const names = Array.isArray(result?.names) ? result.names : [];
+  if (!result?.ok || !names.length) {
+    const reason = t(phoneStageError(result?.error));
+    if (names.length) toast(reason);
+    else {
+      bar.querySelector("progress").remove();
+      bar.classList.add("failed");
+      note.textContent = reason;
+      setTimeout(() => removePhoneItem(bar),8000);
+      return;
+    }
+  }
+  bar.querySelector("b").textContent = names.at(-1);
+  phoneActivity.staging(bar,names,started);
+  setTimeout(() => removePhoneItem(bar),15000);
+}
 
 async function phoneFiles(files, mode) {
   if (!files.length || phoneBlocked() || mode !== "drive") return;
@@ -7375,7 +7475,7 @@ async function phoneFiles(files, mode) {
     return;
   }
   const batch = phoneBatch = {mode,files,canceled:false,cancel};
-  removePhoneItem(document.querySelector("#phoneProgress .phoneLocal"));
+  if (!phonePaste) removePhoneItem(document.querySelector("#phoneProgress .phoneLocal"));
   const bar = phoneItem("phoneLocal "+mode), started = Date.now()/1000, staged = [];
   const title = bar.querySelector("b"), note = bar.querySelector("span"), meter = bar.querySelector("progress");
   const stop = bar.querySelector("button");
@@ -7390,7 +7490,10 @@ async function phoneFiles(files, mode) {
   observer.observe(document.body, {attributes:true, attributeFilter:["class"]});
   stop.textContent = t("cancel");
   stop.onclick = cancel;
+  let slow;
   const progress = pct => {
+    clearTimeout(slow);
+    slow = setTimeout(() => { if (!batch.canceled) note.textContent = t("phoneWaitLocal"); },5500);
     note.textContent = t("phoneSending",completed+1,files.length,pct);
     meter.value = (completed + pct/100) / files.length * 100;
   };
@@ -7419,8 +7522,7 @@ async function phoneFiles(files, mode) {
       if (f.size > 512*1024*1024) { reason = "phoneLarge"; break; }
       const r = await send(f);
       if (r.error) {
-        reason = ({unpaired:"phoneConnectFirst",busy:"phoneBusy",too_large:"phoneLarge",
-          invalid:"phoneInvalid",storage:"phoneStorage"})[r.error] || "phoneSendFailed";
+        reason = phoneStageError(r.error);
         break;
       }
       title.textContent = r.name || f.name;
@@ -7428,6 +7530,7 @@ async function phoneFiles(files, mode) {
       completed++;
     }
   } catch (_) { reason = "phoneSendFailed"; }
+  clearTimeout(slow);
   current = null;
   phoneBatch = null;
   if (phoneBlocked()) { locked(); return; }
@@ -7440,68 +7543,110 @@ async function phoneFiles(files, mode) {
   stop.textContent = t("close");
   stop.onclick = () => { observer.disconnect(); removePhoneItem(bar); };
   if (mode === "drive" && completed && !reason) phoneActivity.staging(bar,staged,started);
-  // Release file references as soon as the local transfer is complete.
+  // Retry only the remaining unqueued items, and only on explicit user action.
+  if (["phoneSendFailed","phoneStorage","phoneBusy"].includes(reason)) {
+    const remaining = files.slice(completed);
+    const retry = document.createElement("button");
+    retry.className = "linkbtn";
+    retry.textContent = t("retry");
+    retry.onclick = () => {
+      if (phoneBlocked() || !bar.isConnected) return;
+      observer.disconnect(); removePhoneItem(bar); phoneFiles(remaining,mode);
+    };
+    bar.firstElementChild.appendChild(retry);
+  }
+  // Release all successfully staged inputs immediately.
   files.length = 0;
-  setTimeout(() => { observer.disconnect(); removePhoneItem(bar); }, reason ? 15000 : 8000);
+  setTimeout(() => { observer.disconnect(); removePhoneItem(bar); }, 15000);
 }
 
-// Only the labelled phone zones send. Every other normal drop still opens
-// the original local library import dialog, with no transfer side effects.
+// A file dropped on the unlocked main window always targets iPhone. Local
+// library import stays available through the explicit Files picker.
 (() => {
   const ov = document.createElement("div"); ov.id = "dropOv";
   document.body.appendChild(ov);
-  let n = 0, generation = 0;
+  let n = 0, eligibility = null, shortcut;
   const isFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+  const canHere = () => !phoneBlocked() && !document.querySelector("dialog[open],.modal.on,#viewer.on,.rqpop,.privacyChoice[open]");
+  const canPaste = target => page === "phone" && !!$("devicePaste") && canHere() &&
+    !target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]');
   function reset() {
-    generation++; n = 0; ov.classList.remove("on");
+    n = 0; eligibility = null; ov.classList.remove("on");
     $("phonePick")?.classList.remove("over");
     $("deviceDrop")?.classList.remove("over");
   }
-  async function show() {
-    const id = ++generation;
-    const box = (mode,label,sub) => `<div class="dropbox" data-send="${mode}">${dmIcon(mode ? "iphone" : "sendFile")}<b>${label}</b><span>${sub}</span></div>`;
-    ov.innerHTML = `<div class="dropGrid">${box("",t("ulDropT"),t("ulDropSub"))}<div id="phoneTargets">${box("setup",t("phoneFiles"),t("loadingPage"))}</div></div>`;
-    ov.classList.add("on");
-    const r = await api("/api/phone",{action:"status"}).catch(() => null);
-    if (generation !== id || phoneBlocked()) return;
-    $("phoneTargets").innerHTML = r?.nativeDrive && r.syncing && r.driveBound !== false
-      ? box("drive",t("phoneSend"),t("phoneVia_drive")) : box("setup",t("phoneFiles"),t("phoneConnectFirst"));
+  async function eligible() {
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(),4500);
+    const r = await api("/api/phone",{action:"status"},ctrl.signal).catch(() => null);
+    clearTimeout(timer);
+    return !r || r.error ? "error" : r.nativeDrive && r.syncing && r.driveBound !== false ? "drive" : "setup";
   }
-  const canHere = () => !phoneBlocked() && !document.querySelector("dialog[open],.modal.on");
+  function show() {
+    const check = eligibility = eligible();
+    const box = (mode,sub) => `<div class="dropGrid"><div class="dropbox over" data-send="${mode}">${dmIcon("iphone")}<b>${t("phoneSend")}</b><span>${t(sub)}</span></div></div>`;
+    ov.innerHTML = box("pending","loadingPage");
+    ov.classList.add("on");
+    check.then(mode => {
+      if (eligibility === check && canHere()) ov.innerHTML = box(mode,mode === "drive" ? "phoneRelease" : mode === "setup" ? "phoneConnectFirst" : "phoneError");
+    });
+  }
+  function take(dt) {
+    if ([...(dt.items || [])].some(i => i.webkitGetAsEntry?.()?.isDirectory)) {
+      toast(t("phoneInvalid")); return null;
+    }
+    return [...dt.files];
+  }
   document.addEventListener("dragenter", e => {
     if (!isFiles(e)) return;
     if (n++ === 0 && canHere() && page !== "phone") show();
   });
   document.addEventListener("dragleave", e => { if (n && !--n) reset(); });
   document.addEventListener("dragend",reset);
+  window.addEventListener("blur",reset);
   document.addEventListener("dragover", e => {
     if (!isFiles(e)) return;
     e.preventDefault();
-    $("deviceDrop")?.classList.toggle("over",canHere() && $("main").contains(e.target));
-    for (const zone of document.querySelectorAll("#phonePick, #dropOv .dropbox")) {
-      zone.classList.toggle("over",zone.contains(e.target));
-    }
+    $("deviceDrop")?.classList.toggle("over",canHere());
+    const pick = $("phonePick");
+    pick?.classList.toggle("over",pick.contains(e.target));
   });
-  document.addEventListener("drop", e => {
+  document.addEventListener("drop", async e => {
     if (!isFiles(e)) return;
     e.preventDefault();
-    const target = e.target.closest?.("#phonePick,#dropOv.on .dropbox")
-      || (page === "phone" && $("main").contains(e.target) ? $("deviceDrop") : null);
+    const insidePair = e.target.closest?.("#phonePick");
+    const check = eligibility;
     reset();
-    if (phoneBlocked() || (target?.id !== "phonePick" && !canHere()) || target?.disabled) return;
-    const mode = target?.dataset.send;
-    if (mode === "setup") return phoneBox();
-    if (page === "phone" && !target) { toast(t("phoneConnectFirst")); return; }
-    const files = [...e.dataTransfer.files];
-    if (!files.length) return;
-    if (mode) {
-      if ([...e.dataTransfer.items].some(i => i.webkitGetAsEntry?.()?.isDirectory)) {
-        if ($("phoneError")) $("phoneError").textContent = t("phoneInvalid");
-        else toast(t("phoneInvalid"));
-        return;
-      }
-      phoneFiles(files,mode);
-    } else upDialog(files);
+    if (phoneBlocked() || (!insidePair && !canHere()) || insidePair?.disabled) return;
+    const files = take(e.dataTransfer);
+    if (!files?.length) return;
+    if (!insidePair && !$("deviceDrop")) {
+      const mode = await (check || eligible());
+      if (!canHere()) return;
+      if (mode === "setup") return phoneBox();
+      if (mode !== "drive") return toast(t("phoneError"));
+    }
+    phoneFiles(files,"drive");
+  });
+
+  // Prefer the actual paste event. Some desktop webviews expose no File objects
+  // for Finder/Explorer selections, so fall back to the local file clipboard.
+  document.addEventListener("keydown", e => {
+    if (e.defaultPrevented || e.repeat || e.altKey || e.shiftKey || !(e.metaKey || e.ctrlKey) ||
+        e.key?.toLowerCase() !== "v" || !canPaste(e.target)) return;
+    clearTimeout(shortcut);
+    shortcut = setTimeout(() => {
+      shortcut = null;
+      if (document.hasFocus() && canPaste(document.activeElement)) pastePhoneFiles();
+    },160);
+  });
+  document.addEventListener("paste", e => {
+    const fromKey = !!shortcut;
+    clearTimeout(shortcut); shortcut = null;
+    if (e.defaultPrevented || !canPaste(e.target)) return;
+    const files = e.clipboardData ? take(e.clipboardData) : [];
+    if (files === null) { e.preventDefault(); return; }
+    if (files.length) { e.preventDefault(); phoneFiles(files,"drive"); }
+    else if (fromKey || e.isTrusted) { e.preventDefault(); pastePhoneFiles(); }
   });
 })();
 // ---- 12-10: the screenshot library (Gallery > Screenshot library): screenshots you kept for good
@@ -10149,6 +10294,7 @@ function dmIcon(k){
  const d={
  lens:'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM16 16l5 5',
  sliders:'M3 7h3m5 0h10M3 17h10m5 0h3M11 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Zm7 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Z',
+ pasteFile:'M8 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 2h6v5H9zM9 12h6m-6 5h5',
  copyFile:'M9 8h11v13H9zM15 5V3H4v13h2',
  deviceMore:'M4 11h1v1H4zM11.5 11h1v1h-1zM19 11h1v1h-1z',
  scanCode:'M3 9V4h5M16 4h5v5M21 15v5h-5M8 20H3v-5M7 12h10',
@@ -16097,7 +16243,8 @@ function navArrange() {
 // input independent from the full window's search / AI draft and attachments.
 const mini = (() => {
   const input = $("miniQuery"), list = $("miniResults"), foot = $("miniFoot"), msg = $("miniMsg");
-  let active = false, ready = false, pending = "", composing = false, busy = false;
+  let active = false, ready = false, pending = params.get("page") === "phone" ? "phone" : "";
+  let composing = false, busy = false;
   const submit = $("miniSearch"), askBtn = $("miniAsk"), handle = $("miniGrip"), pane = $("miniPane");
   let seq = 0, request = null, results = null, rows = [], index = 0, scroll = 0, previous, lastSize = "";
   let sizing = Promise.resolve();
@@ -16188,6 +16335,15 @@ const mini = (() => {
       pending = which; return;
     }
     pending = "";
+    if (which === "phone") {
+      restore();
+      if (document.body.matches(".boot")) { pending = "phone"; return; }
+      if (page !== "phone" || !$("devicePage")) phonePage.open();
+      else phonePage.refresh();
+      // Leave text editing behind so the next file paste reaches Transfer.
+      if (document.activeElement?.matches("input,textarea,[contenteditable]")) document.activeElement.blur();
+      return;
+    }
     if (which === "full" || (which === "toggle" && active)) return restore();
     if (!active) {
       previous = document.activeElement; previousPage = page; scroll = document.body.scrollTop;
@@ -16373,7 +16529,7 @@ window.addEventListener("unhandledrejection", (e) => { if (e.reason && e.reason.
   if (!(me && (me.signed_in || me.has_token)) && !settings.skip_login) await showLogin();
   else {
     await maybeWelcome();
-    const firstPage = showToday(null).catch(showErr);
+    const firstPage = params.get("page") === "phone" ? Promise.resolve() : showToday(null).catch(showErr);
     if (document.body.matches(".boot:not(.prewel)")) await Promise.race([firstPage, wait(300)]);
     popSoon();
   }
