@@ -1,3 +1,2 @@
-"NSCameraUsageDescription" = "Scan the pairing code on your computer to connect to DeskMemory.";
+"NSCameraUsageDescription" = "Scan the DeskMemory code on your computer to pair with Google Drive.";
 "NSFaceIDUsageDescription" = "Unlock DeskMemory to view your computer’s private records.";
-"NSLocalNetworkUsageDescription" = "Use Tailscale to search your computer’s full history and ask AI.";

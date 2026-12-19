@@ -3,154 +3,9 @@ import Combine
 import CryptoKit
 import Security
 
-// The QR carries no URL, path, or arbitrary request parameters. Keep only the
-// endpoint and pin after the single-use code is exchanged.
-struct Endpoint: Equatable, Codable {
-    let host: String
-    let port: Int
-    let pin: String
-
-    private struct QR: Decodable {
-        let v, port: Int
-        let host, pin, code: String
-    }
-
-    static func parse(_ text: String) throws -> (endpoint: Endpoint, code: String) {
-        guard text.utf8.count <= 1024,
-              let qr = try? JSONDecoder().decode(QR.self, from: Data(text.utf8)),
-              qr.v == 1, validToken(qr.code)
-        else { throw PhoneError("qr") }
-        let endpoint = Endpoint(host: qr.host, port: qr.port, pin: qr.pin)
-        guard endpoint.valid else { throw PhoneError("qr") }
-        return (endpoint, qr.code)
-    }
-
-    var valid: Bool {
-        (1...65535).contains(port) && Self.isTailnet(host) && pin.utf8.count == 64 &&
-            pin.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
-    }
-
-    static func validToken(_ s: String) -> Bool {
-        s.utf8.count == 43 && s.utf8.allSatisfy {
-            (48...57).contains($0) || (65...90).contains($0) ||
-            (97...122).contains($0) || $0 == 45 || $0 == 95
-        }
-    }
-
-    private static func isTailnet(_ host: String) -> Bool {
-        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
-        guard parts.count == 4 else { return false }
-        let octets = parts.compactMap { UInt8($0) }
-        guard octets.count == 4, octets.map({ String($0) }).joined(separator: ".") == host else { return false }
-        return octets[0] == 100 && (64...127).contains(octets[1])
-    }
-
-    func matches(_ der: Data) -> Bool {
-        SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined() == pin
-    }
-}
-
 typealias ProgressUpdate = @MainActor (Double) -> Void
 
-// A transport has its own session, so a later pairing never reuses a TLS
-// connection authenticated against a previous QR.
-private final class PinnedDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    let endpoint: Endpoint
-    init(_ endpoint: Endpoint) {
-        self.endpoint = endpoint
-        super.init()
-    }
-
-    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
-                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        let space = challenge.protectionSpace
-        guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-              space.host == endpoint.host, space.port == endpoint.port,
-              let trust = space.serverTrust,
-              let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
-              let leaf = chain.first, endpoint.matches(SecCertificateCopyData(leaf) as Data)
-        else {
-            completionHandler(.cancelAuthenticationChallenge, nil)
-            return
-        }
-        // The self-signed certificate is trusted only through the physical QR.
-        completionHandler(.useCredential, URLCredential(trust: trust))
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(nil)
-    }
-}
-
-private struct PairResponse: Decodable { let token: String; let session: SessionInfo }
-private struct Failure: Decodable { let error: String }
-
-private final class Bridge {
-    let endpoint: Endpoint
-    let http: URLSession
-
-    init(_ endpoint: Endpoint) {
-        self.endpoint = endpoint
-        let config = URLSessionConfiguration.ephemeral
-        config.urlCache = nil
-        config.urlCredentialStorage = nil
-        config.httpCookieStorage = nil
-        config.httpShouldSetCookies = false
-        config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        config.connectionProxyDictionary = [:]
-        config.allowsCellularAccess = true
-        config.waitsForConnectivity = false
-        config.httpMaximumConnectionsPerHost = 4
-        config.timeoutIntervalForResource = 1800
-        http = URLSession(configuration: config, delegate: PinnedDelegate(endpoint), delegateQueue: nil)
-    }
-
-    deinit { http.invalidateAndCancel() }
-
-    private func request(_ route: String, _ token: String, body: [String: Any]) throws -> URLRequest {
-        var address = URLComponents()
-        address.scheme = "https"
-        address.host = endpoint.host
-        address.port = endpoint.port
-        address.path = "/v1/" + route
-        guard let url = address.url else { throw PhoneError("qr") }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = route == "ask" ? 180 : (route == "disconnect" ? 5 : 30)
-        if !token.isEmpty { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
-        request.httpMethod = "POST"
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        return request
-    }
-
-    private func validate(_ response: URLResponse, data: Data) throws {
-        guard let http = response as? HTTPURLResponse else { throw PhoneError("unavailable") }
-        switch http.statusCode {
-        case 200...299: return
-        case 401: throw PhoneError("unauthorized")
-        case 423: throw PhoneError("locked")
-        default:
-            let reason = try? JSONDecoder().decode(Failure.self, from: data)
-            throw PhoneError(reason?.error ?? "unavailable")
-        }
-    }
-
-    func post(_ route: String, _ token: String, _ body: [String: Any]) async throws -> Data {
-        let request = try request(route, token, body: body)
-        let (data, response) = try await http.data(for: request)
-        try validate(response, data: data)
-        return data
-    }
-
-    func json<T: Decodable>(_ route: String, _ token: String, _ body: [String: Any]) async throws -> T {
-        let data = try await post(route, token, body)
-        return try JSONDecoder().decode(T.self, from: data)
-    }
-}
-
-// Delete even if the session is revoked in between URLSession completing and
-// the caller resuming. Only explicitly exported copies survive a disconnect.
+// Keep temporary file data only until the share or copy operation ends.
 final class Download {
     static let folder = FileManager.default.temporaryDirectory.appendingPathComponent("DeskMemoryTransfers", isDirectory: true)
     let url: URL
@@ -176,83 +31,22 @@ final class Download {
     }
 }
 
-private struct Pairing: Codable {
-    let endpoint: Endpoint
-    let token: String
-    let session: SessionInfo
-    var preferOffline: Bool? = nil
-
-    static let item: [String: Any] = [
-        kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "com.mydeskmemory.companion.pairing.v1",
-        kSecAttrAccount as String: "desktop",
-        kSecAttrSynchronizable as String: false
-    ]
-
-    static var exists: Bool {
-        SecItemCopyMatching(item as CFDictionary, nil) != errSecItemNotFound
-    }
-
-    static func read() throws -> Pairing? {
-        var query = item
-        query[kSecReturnData as String] = true
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let data = result as? Data else { throw PhoneError("keychain") }
-        return try JSONDecoder().decode(Self.self, from: data)
-    }
-
-    func save() throws {
-        var query = Self.item
-        query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        query[kSecValueData as String] = try JSONEncoder().encode(self)
-        let status = SecItemAdd(query as CFDictionary, nil)
-        if status == errSecDuplicateItem {
-            let change = [kSecValueData as String: try JSONEncoder().encode(self)]
-            guard SecItemUpdate(Self.item as CFDictionary, change as CFDictionary) == errSecSuccess
-            else { throw PhoneError("keychain") }
-        } else if status != errSecSuccess { throw PhoneError("keychain") }
-    }
-
-    static func remove() {
-        SecItemDelete(item as CFDictionary)
-    }
-
-    var valid: Bool {
-        endpoint.valid && Endpoint.validToken(token) && (0...536_870_912).contains(session.maxBytes) &&
-            session.expires > Date().timeIntervalSince1970 &&
-            session.expires <= Date().timeIntervalSince1970 + 7 * 86_400 + 600
-    }
-
-    func revoke() {
-        Task.detached {
-            let client = Bridge(endpoint)
-            _ = try? await client.post("disconnect", token, [:])
-        }
-    }
-}
-
 @MainActor
 final class Connection: ObservableObject {
     @Published private(set) var session: SessionInfo?
     @Published private(set) var snapshotRefreshing = false
     private var snapshot: Snapshot?
-    private var pairing: Pairing?
-    private var client: Bridge?
-    private var expiry: Task<Void, Never>?
     private var cancelDriveTransfer: (() -> Void)?
     private var pending = false
     private(set) var modeID = UUID()
 
-    var isDemo: Bool { session != nil && pairing == nil && snapshot == nil }
+    var isDemo: Bool { session != nil && snapshot == nil }
     var isSnapshot: Bool { snapshot != nil }
     var isCloud: Bool { snapshot?.isCloud ?? false }
     var presenceSnapshot: Snapshot? { isCloud ? snapshot : nil }
     var cloudOnline: Bool { isCloud && DriveLogin.configured }
     var hasSnapshot: Bool { snapshot != nil || Snapshot.hasSavedSession }
-    var hasLive: Bool { pairing != nil || Pairing.exists }
-    var hasSavedSession: Bool { hasLive || hasSnapshot }
+    var hasSavedSession: Bool { hasSnapshot }
     var inboxCache: InboxCache? { snapshot?.inboxCache }
     var inboxHistory: InboxHistory? { snapshot?.inboxHistory }
     var snapshotDate: Date? { snapshot?.date }
@@ -263,91 +57,35 @@ final class Connection: ObservableObject {
         try? FileManager.default.removeItem(at: Download.folder)
     }
 
-    private func show(_ info: SessionInfo) {
-        session = info
-        expiry?.cancel()
-        let left = info.expires - Date().timeIntervalSince1970
-        let current = modeID
-        expiry = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(max(0, left))) }
-            catch { return }
-            guard !Task.isCancelled, self?.modeID == current else { return }
-            self?.disconnect()
-        }
+    // A previous installation may have a desktop session in addition to
+    // its local copy. Discard that credential without reading it or contacting
+    // its issuer. Drive tokens and snapshot keys have separate service names.
+    private static func removeRetiredCredential() async {
+        await Task.detached(priority: .utility) {
+            let item: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: "com.mydeskmemory.companion.pairing.v1",
+                kSecAttrAccount as String: "desktop",
+                kSecAttrSynchronizable as String: false
+            ]
+            _ = SecItemDelete(item as CFDictionary)
+        }.value
     }
 
-    // Called only after the app's local authentication gate. No saved record
-    // contents are needed to resume a paired desktop.
+    // The local, authenticated copy is ready for searches before any Drive refresh.
     func resume() async {
         guard !pending, !isDemo else { return }
         if session == nil {
             pending = true
             let previous = modeID
-            do {
-                let saved = try Pairing.read()
-                if let saved, saved.valid {
-                    if saved.preferOffline == true, let local = try? await Snapshot.resume(), previous == modeID {
-                        displaySnapshot(local)
-                    } else if previous == modeID {
-                        displayLive(saved)
-                    }
-                } else {
-                    if saved != nil { Pairing.remove() }
-                    if let local = try await Snapshot.resume(), previous == modeID {
-                        displaySnapshot(local)
-                    }
-                }
-            } catch {
-                // Keep inaccessible protected items intact. A damaged snapshot
-                // can be replaced from the import screen.
+            await Self.removeRetiredCredential()
+            // Leave protected or damaged copies intact for a later retry or re-pair.
+            if let local = try? await Snapshot.resume(), previous == modeID {
+                displaySnapshot(local)
             }
             pending = false
         }
-        if snapshot != nil {
-            Task { await refreshSnapshot() }
-            return
-        }
-        guard pairing != nil else { return }
-        Task {
-            do {
-                let info: SessionInfo = try await perform { bridge, saved in
-                    try await bridge.json("status", saved.token, [:])
-                }
-                if let pairing, info.expires <= pairing.session.expires {
-                    show(info)
-                }
-            } catch {
-                // perform() clears revoked sessions. Keep the pairing if offline.
-            }
-        }
-    }
-
-    func pair(_ qr: String) async throws {
-        guard !pending, !isDemo else { throw PhoneError("busy") }
-        let previous = modeID
-        let (endpoint, code) = try Endpoint.parse(qr)
-        let old = try Pairing.read()
-        pending = true
-        defer { pending = false }
-        let bridge = Bridge(endpoint)
-        do {
-            let result: PairResponse = try await bridge.json("pair", "", ["code": code])
-            let saved = Pairing(endpoint: endpoint, token: result.token, session: result.session)
-            guard saved.valid else { throw PhoneError("unauthorized") }
-            do {
-                try Task.checkCancellation()
-                guard previous == modeID else { throw CancellationError() }
-                try saved.save()
-            } catch {
-                saved.revoke()
-                throw error
-            }
-            // Keep the encrypted snapshot for use after this live session.
-            if let old, old.valid, old.token != saved.token { old.revoke() }
-            displayLive(saved, bridge: bridge)
-        } catch {
-            throw Self.friendly(error)
-        }
+        if isCloud { Task { await refreshSnapshot() } }
     }
 
     func pairCloud(_ qr: String) async throws {
@@ -358,53 +96,8 @@ final class Connection: ObservableObject {
         do {
             let opened = try await Snapshot.openCloud(qr)
             guard previous == modeID else { throw CancellationError() }
-            pauseLive()
             displaySnapshot(opened)
         } catch is CryptoKitError { throw PhoneError("qr") }
-    }
-
-    private func displayLive(_ saved: Pairing, bridge: Bridge? = nil) {
-        cancelDriveTransfer?()
-        client?.http.invalidateAndCancel()
-        snapshot = nil
-        modeID = UUID()
-        pairing = saved
-        client = bridge ?? Bridge(saved.endpoint)
-        show(saved.session)
-    }
-
-    // Switching while travelling keeps both pairings. Only the explicit
-    // disconnect/remove controls (or expiration) revoke credentials.
-    func useLive() async throws {
-        guard !pending, snapshot != nil else { throw PhoneError("busy") }
-        guard var saved = try Pairing.read(), saved.valid else {
-            Pairing.remove()
-            objectWillChange.send()
-            throw PhoneError("unauthorized")
-        }
-        saved.preferOffline = false
-        try saved.save()
-        displayLive(saved)
-        await resume()
-    }
-
-    func useOfflineCopy() async throws {
-        guard !pending, pairing != nil else { throw PhoneError("busy") }
-        pending = true
-        let previous = modeID
-        defer { pending = false }
-        guard let local = try await Snapshot.resume() else { throw PhoneError("missing") }
-        guard previous == modeID else { throw CancellationError() }
-        pauseLive()
-        displaySnapshot(local)
-        Task { await refreshSnapshot() }
-    }
-
-    private func pauseLive() {
-        guard var saved = pairing else { return }
-        saved.preferOffline = true
-        try? saved.save()
-        endLive(revoke: false)
     }
 
     private func displaySnapshot(_ opened: Snapshot) {
@@ -430,112 +123,47 @@ final class Connection: ObservableObject {
         session = Demo.session
     }
 
-    private func endLive(revoke: Bool = true) {
-        expiry?.cancel()
-        client?.http.invalidateAndCancel()
-        if revoke, let pairing {
-            Pairing.remove()
-            pairing.revoke()
-        }
-        pairing = nil
-        client = nil
-    }
-
     func disconnect() {
         cancelDriveTransfer?()
-        let fallback = (pairing != nil && hasSnapshot) || (snapshot != nil && hasLive)
-        endLive()
         if snapshot != nil { Snapshot.remove() }
         try? FileManager.default.removeItem(at: Download.folder)
         snapshot = nil
         modeID = UUID()
         session = nil
-        if fallback { Task { await resume() } }
-    }
-
-    private static func friendly(_ error: Error) -> Error {
-        if Task.isCancelled || error is CancellationError { return CancellationError() }
-        if error is PhoneError { return error }
-        if let url = error as? URLError {
-            switch url.code {
-            case .timedOut: return PhoneError("timeout")
-            case .cancelled, .userCancelledAuthentication, .serverCertificateUntrusted,
-                 .serverCertificateHasUnknownRoot, .secureConnectionFailed: return PhoneError("trust")
-            case .cannotWriteToFile, .cannotCreateFile, .dataLengthExceedsMaximum: return PhoneError("storage")
-            case .fileDoesNotExist, .noPermissionsToReadFile: return PhoneError("local_file")
-            default: return PhoneError("offline")
-            }
-        }
-        if error is CocoaError { return PhoneError("local_file") }
-        return PhoneError("unavailable")
-    }
-
-    private func perform<T>(_ operation: (Bridge, Pairing) async throws -> T) async throws -> T {
-        guard let bridge = client, let saved = pairing else { throw PhoneError("unauthorized") }
-        do {
-            try Task.checkCancellation()
-            guard saved.valid else { throw PhoneError("unauthorized") }
-            let result = try await operation(bridge, saved)
-            try Task.checkCancellation()
-            guard bridge === client else { throw CancellationError() }
-            guard saved.valid else { throw PhoneError("unauthorized") }
-            return result
-        } catch {
-            guard bridge === client else { throw CancellationError() }
-            if let e = error as? PhoneError, ["unauthorized", "locked"].contains(e.code) {
-                disconnect()
-            }
-            throw Self.friendly(error)
-        }
     }
 
     func list(kind: String, q: String = "", day: String = "", cursor: String = "") async throws -> RecordPage {
         if isDemo { return Demo.list(kind: kind, q: q, day: day, cursor: cursor) }
-        if let opened = snapshot {
-            let version = opened.date
-            let page = await opened.list(kind: kind, q: q, day: day, cursor: cursor)
-            guard opened === snapshot, version == opened.date else { throw CancellationError() }
-            return page
-        }
-        return try await perform { bridge, saved in
-            try await bridge.json("list", saved.token, ["kind": kind, "q": q, "day": day, "cursor": cursor])
-        }
+        guard let opened = snapshot else { throw PhoneError("unauthorized") }
+        let version = opened.date
+        let page = await opened.list(kind: kind, q: q, day: day, cursor: cursor)
+        guard opened === snapshot, version == opened.date else { throw CancellationError() }
+        return page
     }
 
     func detail(_ record: Record) async throws -> Record {
         if isDemo { return Demo.detail(record) }
-        if let snapshot { return try snapshot.detail(record) }
-        return try await perform { bridge, saved in
-            try await bridge.json("detail", saved.token, ["kind": record.kind, "id": record.id])
-        }
+        guard let snapshot else { throw PhoneError("unauthorized") }
+        return try snapshot.detail(record)
     }
 
     func image(_ record: Record, thumb: Bool) async throws -> Data {
         if isDemo { return Demo.image(record, thumb: thumb) }
-        if let snapshot { return try snapshot.image(record, thumb: thumb) }
-        return try await perform { bridge, saved in
-            try await bridge.post("image", saved.token, ["kind": record.kind, "id": record.id, "thumb": thumb])
-        }
+        guard let snapshot else { throw PhoneError("unauthorized") }
+        return try snapshot.image(record, thumb: thumb)
     }
 
     func ask(_ question: String, useOnDeviceModel: Bool = false) async throws -> Answer {
-        if let opened = snapshot {
-            let version = opened.date
-            let rows = await opened.evidence(question)
-            guard opened === snapshot, version == opened.date else { throw CancellationError() }
-            let result = try await OnDeviceAnswer.answer(question, sources: rows, useModel: useOnDeviceModel)
-            guard opened === snapshot, version == opened.date else { throw CancellationError() }
-            return result
-        }
         if isDemo { return Demo.ask(question) }
-        guard session?.ai == true, !isSnapshot else { throw PhoneError("ai_disabled") }
-        return try await perform { bridge, saved in
-            try await bridge.json("ask", saved.token, ["question": question])
-        }
+        guard let opened = snapshot else { throw PhoneError("unauthorized") }
+        let version = opened.date
+        let rows = await opened.evidence(question)
+        guard opened === snapshot, version == opened.date else { throw CancellationError() }
+        let result = try await OnDeviceAnswer.answer(question, sources: rows, useModel: useOnDeviceModel)
+        guard opened === snapshot, version == opened.date else { throw CancellationError() }
+        return result
     }
 
-    // A live session may be for a different computer. Never send a file to
-    // either endpoint until the user has selected the Drive-backed session.
     private func transferSnapshot() throws -> Snapshot {
         guard !isDemo else { throw PhoneError("demo") }
         guard let snapshot, snapshot.isCloud else { throw PhoneError("drive_required") }

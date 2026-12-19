@@ -1,4 +1,5 @@
 import XCTest
+import Security
 @testable import DeskMemory
 
 final class OfflineTests: XCTestCase {
@@ -107,6 +108,36 @@ final class OfflineTests: XCTestCase {
     }
 
     @MainActor
+    func testUpgradeDiscardsRetiredCredentialAndPreservesSearchableCopy() async throws {
+        let connection = Connection()
+        try XCTSkipIf(connection.hasSavedSession, "Use a clean simulator")
+        let item: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.mydeskmemory.companion.pairing.v1",
+            kSecAttrAccount as String: "desktop",
+            kSecAttrSynchronizable as String: false
+        ]
+        try XCTSkipUnless(SecItemCopyMatching(item as CFDictionary, nil) == errSecItemNotFound,
+                          "Use a clean simulator")
+        var old = item
+        old[kSecValueData as String] = Data("obsolete".utf8)
+        guard SecItemAdd(old as CFDictionary, nil) == errSecSuccess else {
+            return XCTFail("Could not create the test credential")
+        }
+        defer {
+            _ = SecItemDelete(item as CFDictionary)
+            connection.disconnect()
+            Snapshot.remove()
+        }
+        _ = try await legacy(native: false)
+        await connection.resume()
+        XCTAssertEqual(SecItemCopyMatching(item as CFDictionary, nil), errSecItemNotFound)
+        XCTAssertTrue(connection.isSnapshot)
+        let chat = try await connection.list(kind: "chat", q: "Meeting")
+        XCTAssertEqual(chat.items.first?.title, "Notes")
+    }
+
+    @MainActor
     func testOfflineQuestionWithNoModelOrProvider() async throws {
         let connection = Connection()
         try XCTSkipIf(connection.hasSavedSession, "Use a clean simulator")
@@ -115,7 +146,7 @@ final class OfflineTests: XCTestCase {
         await connection.resume()
         let answer = try await connection.ask("Meeting")
         let turn = try XCTUnwrap(answer.sources.first { $0.kind == "chat" })
-        XCTAssertNil(answer.points)
+        XCTAssertEqual(answer.model, wording("Offline search", "离线检索"))
         XCTAssertEqual(try OnDeviceAnswer.prompt("Meeting", sources: [turn]).contains("Meeting 苹果"), true)
         let detail = try await connection.detail(turn)
         XCTAssertEqual(detail.title, "Notes")

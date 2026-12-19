@@ -25,7 +25,7 @@ final class DemoTests: XCTestCase {
         XCTAssertEqual(pdf.items.first?.title, "Résumé.pdf")
         let today = Demo.list(kind: "timeline", q: "", day: Demo.session.today, cursor: "")
         let result = Demo.ask("What did I work on today?")
-        XCTAssertEqual(result.points, 0)
+        XCTAssertFalse(result.model.isEmpty)
         XCTAssertFalse(result.sources.isEmpty)
         XCTAssertEqual(today.items.count, 3)
         XCTAssertEqual(result.sources.first, today.items.first)

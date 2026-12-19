@@ -24,15 +24,22 @@ final class DriveLoginTests: XCTestCase {
         XCTAssertEqual(try client.exchange(callback, for: attempt)["code"], "test")
     }
 
-    func testOnlyDriveAndLiveCodesCanStartPairing() throws {
-        let key = Data(repeating: 17, count: 32).base64EncodedString()
+    @MainActor
+    func testOnlyDriveCodesCanStartPairing() async throws {
+        let key = Data(repeating: 17, count: 32)
         let channel = String(repeating: "b", count: 32)
-        XCTAssertEqual(try PairSource("dmcloud1:\(channel):\(key)"), .google)
-        XCTAssertEqual(try PairSource(#"{"v":1}"#), .live)
-        for retired in ["dmicloud1:\(channel):\(key)", "dmsnap1:\(key)"] {
-            XCTAssertThrowsError(try PairSource(retired)) { error in
+        let (decodedChannel, decodedKey) = try Snapshot.cloudPair("dmcloud1:\(channel):\(key.base64EncodedString())")
+        XCTAssertEqual(decodedChannel, channel)
+        XCTAssertEqual(decodedKey, key)
+        for retired in [#"{"v":1}"#, "dmicloud1:\(channel):\(key.base64EncodedString())", "dmsnap1:\(key.base64EncodedString())"] {
+            XCTAssertThrowsError(try Snapshot.cloudPair(retired)) { error in
                 XCTAssertEqual((error as? PhoneError)?.code, "drive_required")
                 XCTAssertTrue(error.localizedDescription.contains("Google Drive"))
+            }
+        }
+        for invalid in ["", "https://example.org/", "dmcloud1:\(channel):invalid"] {
+            XCTAssertThrowsError(try Snapshot.cloudPair(invalid)) { error in
+                XCTAssertEqual((error as? PhoneError)?.code, "qr")
             }
         }
     }

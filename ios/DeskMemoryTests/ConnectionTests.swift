@@ -2,44 +2,27 @@ import XCTest
 @testable import DeskMemory
 
 final class ConnectionTests: XCTestCase {
-    private let digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-    private let code = String(repeating: "A", count: 41) + "_-"
-
-    private func qr(_ host: String, port: Int = 44201) throws -> String {
-        let input: [String: Any] = ["v": 1, "host": host, "port": port, "pin": digest, "code": code]
-        return String(decoding: try JSONSerialization.data(withJSONObject: input), as: UTF8.self)
+    func testAppHasNoLocalNetworkAccessDeclaration() {
+        let info = Bundle.main.infoDictionary
+        XCTAssertNil(info?["NSLocalNetworkUsageDescription"])
+        let exceptions = info?["NSAppTransportSecurity"] as? [String: Any]
+        XCTAssertNotEqual(exceptions?["NSAllowsLocalNetworking"] as? Bool, true)
     }
 
-    func testOnlyCanonicalTailnetIPsAndExpectedFingerprint() throws {
-        for host in ["100.64.0.1", "100.100.1.51", "100.127.255.254"] {
-            let parsed = try Endpoint.parse(qr(host))
-            XCTAssertEqual(parsed.code, code)
-            XCTAssertEqual(parsed.endpoint.port, 44201)
-            XCTAssertEqual(parsed.endpoint.host, host)
-            XCTAssertTrue(parsed.endpoint.matches(Data("abc".utf8)))
-            XCTAssertFalse(parsed.endpoint.matches(Data("abd".utf8)))
+    @MainActor
+    func testRetiredInvitationCannotStartAPairing() async throws {
+        let connection = Connection()
+        let originalMode = connection.modeID
+        let oldCode = #"{"v":1,"host":"100.64.0.1","port":44201,"code":"retired"}"#
+        do {
+            try await connection.pairCloud(oldCode)
+            XCTFail("Retired invitations must be rejected before authorization")
+        } catch let error as PhoneError {
+            XCTAssertEqual(error.code, "drive_required")
         }
-        for host in ["100.63.255.255", "100.128.0.0", "127.0.0.1", "10.0.0.1", "192.168.1.1",
-                     "100.64.1.256", "100.064.1.2", "100.64.01.1", "100.64..2", "100.64.1.2.",
-                     "100.64.1.2@invalid.test", "100.64.1.2:99", "100.64.1.2/other",
-                     "100.64.1.2?token=x", "100.64.1.2\n", "::1", "localhost", "example.test"] {
-            XCTAssertThrowsError(try Endpoint.parse(qr(host)), host)
-        }
-    }
-
-    func testRejectBadPairingFields() throws {
-        let host = "100.64.1.1"
-        let text = try qr(host)
-        for port in [-1, 0, 65536] {
-            XCTAssertThrowsError(try Endpoint.parse(qr(host, port: port)))
-        }
-        for input in [text.replacingOccurrences(of: digest, with: digest.uppercased()),
-                      text.replacingOccurrences(of: code, with: code + "="),
-                      text.replacingOccurrences(of: code, with: "invalid"),
-                      text.replacingOccurrences(of: code, with: String(repeating: "/", count: 43)),
-                      text + String(repeating: " ", count: 1025), "https://100.64.1.1/", "{}"] {
-            XCTAssertThrowsError(try Endpoint.parse(input))
-        }
+        XCTAssertNil(connection.session)
+        XCTAssertEqual(connection.modeID, originalMode)
+        XCTAssertNil(connection.presenceSnapshot)
     }
 
     func testDownloadedFilesAreContainedAndNeverOverwriteOneAnother() throws {
@@ -89,7 +72,7 @@ final class ConnectionTests: XCTestCase {
         XCTAssertNil(connection.session)
         do {
             _ = try await connection.list(kind: "all")
-            XCTFail("No live requests without pairing")
+            XCTFail("Reads must stop after disconnecting")
         } catch let error as PhoneError {
             XCTAssertEqual(error.code, "unauthorized")
         }

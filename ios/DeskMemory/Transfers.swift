@@ -145,7 +145,6 @@ final class TransferInbox: ObservableObject {
     private var workerID = UUID()
     private var manual = false
     private var cachedLoaded = false
-    private var live: [TransferFile] = []
 
     func clear() {
         workerID = UUID()
@@ -153,7 +152,6 @@ final class TransferInbox: ObservableObject {
         worker = nil
         plan = ReceiptPlan()
         local = []
-        live.removeAll()
         cachedLoaded = false
         retries = [:]
         receiving = nil
@@ -331,12 +329,8 @@ final class TransferInbox: ObservableObject {
     func prepare(_ file: DropFile, connection: Connection, automatic: Bool = false,
                  progress: @escaping ProgressUpdate) async throws -> TransferFile {
         let mode = connection.modeID
-        let cache = connection.inboxCache
-        if let saved = live.first(where: { $0.record == file && FileManager.default.fileExists(atPath: $0.url.path) }) {
-            ready(file, connection: connection)
-            return saved
-        }
-        if let cache, let url = try await cache.retrieve(file) {
+        guard let cache = connection.inboxCache else { throw PhoneError("drive_required") }
+        if let url = try await cache.retrieve(file) {
             let staged = TransferFile(file, at: url)
             guard owner?.mode == mode, mode == connection.modeID else { throw CancellationError() }
             local.insert(file)
@@ -350,18 +344,10 @@ final class TransferInbox: ObservableObject {
         let staged = TransferFile(file, at: url)
         try Task.checkCancellation()
         guard owner?.mode == mode, mode == connection.modeID else { throw CancellationError() }
-        if let cache {
-            try await cache.store(file, from: url)
-            let saved = await cache.list()
-            guard owner?.mode == mode, mode == connection.modeID else { throw CancellationError() }
-            local = Set(saved)
-        } else {
-            live.insert(staged, at: 0)
-            while live.count > 12 || live.reduce(0, { $0 + $1.record.size }) > 1024 * 1024 * 1024 {
-                live.removeLast()
-            }
-            local = Set(live.map(\.record))
-        }
+        try await cache.store(file, from: url)
+        let saved = await cache.list()
+        guard owner?.mode == mode, mode == connection.modeID else { throw CancellationError() }
+        local = Set(saved)
         ready(file, connection: connection)
         return staged
     }
@@ -527,8 +513,6 @@ struct Transfers: View {
             LazyVStack(alignment: .leading, spacing: 12) {
                 if enabled || connection.isDemo {
                     sendPanel.disabled(!enabled || inbox.receiving != nil || task != nil)
-                } else if !connection.isSnapshot && connection.hasSnapshot {
-                    SavedCopyButton(forTransfer: true)
                 } else {
                     Button(action: openSettings) {
                         Label(wording("Connect Google Drive", "连接 Google Drive"), systemImage: "qrcode.viewfinder")
@@ -724,7 +708,6 @@ struct Transfers: View {
         } else if let issue = inbox.problem, !demo {
             DeskNotice(symbol: "wifi.exclamationmark", title: wording("Can’t update files", "暂时无法更新文件"),
                        message: issue) { Task { await inbox.refresh(connection, manual: true) } }
-            if task == nil { SavedCopyButton() }
         } else if incoming.isEmpty && enabled && inbox.state.known {
             DeskNotice(symbol: "tray", title: wording("No files yet", "暂无文件"))
         }

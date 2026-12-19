@@ -16,9 +16,7 @@ enum Demo {
     }
 
     static let session = SessionInfo(
-        name: wording("Sample computer", "示例电脑"), ai: true, today: dayString(now),
-        maxBytes: 0, expires: now.addingTimeInterval(86_400).timeIntervalSince1970,
-        tzOffset: TimeZone.current.secondsFromGMT(for: now)
+        name: wording("Sample computer", "示例电脑"), today: dayString(now), maxBytes: 0
     )
 
     private static let records: [Record] = {
@@ -114,6 +112,6 @@ enum Demo {
         let id = previous ? "resume" : "outline"
         return Answer(answer: wording("Sample answer", "示例回答") + "\n\n" + response,
                       model: wording("Demo · No AI request", "演示模式 · 未调用 AI"),
-                      points: 0, sources: records.filter { $0.id == id })
+                      sources: records.filter { $0.id == id })
     }
 }

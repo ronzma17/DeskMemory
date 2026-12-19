@@ -13,7 +13,7 @@ struct RootView: View {
                                                 visible: selected == 3)
                 TabView(selection: $selected) {
                     NavigationStack {
-                        Home(session: session)
+                        Home()
                             .toolbar {
                                 ToolbarItem(placement: .principal) {
                                     HStack(spacing: 7) {
@@ -32,7 +32,7 @@ struct RootView: View {
                             }
                     }
                     .tabItem { Label(wording("Search", "搜索"), systemImage: "magnifyingglass") }.tag(0)
-                    NavigationStack { Timeline(today: session.today, offset: connection.isSnapshot ? nil : session.tzOffset) }
+                    NavigationStack { Timeline(today: session.today) }
                         .tabItem { Label(wording("Timeline", "时间线"), systemImage: "clock") }.tag(1)
                     NavigationStack { Library() }
                         .tabItem { Label(wording("Library", "记录库"), systemImage: "books.vertical") }.tag(2)
@@ -97,38 +97,20 @@ private struct Welcome: View {
     }
 }
 
-enum PairSource: Equatable {
-    case google, live
-
-    init(_ qr: String) throws {
-        // Retired codes must not reopen Files or fall through to a live request.
-        if qr.hasPrefix("dmicloud1:") || qr.hasPrefix("dmsnap1:") {
-            throw PhoneError("drive_required")
-        }
-        self = qr.hasPrefix("dmcloud1:") ? .google : .live
-    }
-}
-
 private struct PairProgress: View {
     @ObservedObject var login = DriveLogin.shared
-    let source: PairSource
     var body: some View {
         VStack(spacing: 8) {
-            switch source {
-            case .google:
-                switch login.firstSyncStep {
-                case .signIn:
-                    SyncActivity(title: wording("Connecting Google Drive", "正在连接 Google Drive"))
-                    Text(wording("Choose the Google account you used on your computer.",
-                                 "请选择电脑端使用的 Google 账号。"))
-                case .download:
-                    SyncActivity(title: wording("Syncing from Google Drive", "正在同步 Google Drive 记录"))
-                case .waiting:
-                    SyncActivity(title: wording("Waiting for Google Drive", "正在等待 Google Drive"))
-                    Text(wording("We’ll keep checking for your records.", "正在自动重试，无需再次扫码。"))
-                }
-            case .live:
-                SyncActivity(title: wording("Connecting to your computer", "正在连接电脑"))
+            switch login.firstSyncStep {
+            case .signIn:
+                SyncActivity(title: wording("Connecting Google Drive", "正在连接 Google Drive"))
+                Text(wording("Choose the Google account you used on your computer.",
+                             "请选择电脑端使用的 Google 账号。"))
+            case .download:
+                SyncActivity(title: wording("Syncing from Google Drive", "正在同步 Google Drive 记录"))
+            case .waiting:
+                SyncActivity(title: wording("Waiting for Google Drive", "正在等待 Google Drive"))
+                Text(wording("We’ll keep checking for your records.", "正在自动重试，无需再次扫码。"))
             }
         }
         .font(.subheadline)
@@ -146,7 +128,6 @@ private struct PairControl: View {
     @State private var scanning = false
     @State private var code: String?
     @State private var failure: String?
-    @State private var source = PairSource.live
     @State private var attempt: Task<Void, Never>?
     @State private var retryCode: String?
 
@@ -157,7 +138,7 @@ private struct PairControl: View {
                     .accessibilityIdentifier("pair.error")
             }
             if pairing {
-                PairProgress(source: source)
+                PairProgress()
                 Button(wording("Cancel", "取消")) { attempt?.cancel() }
                     .buttonStyle(.borderless).frame(maxWidth: .infinity, minHeight: 44)
             } else {
@@ -197,8 +178,6 @@ private struct PairControl: View {
             failure = PhoneError("qr").localizedDescription
             return
         }
-        do { source = try PairSource(value) }
-        catch { failure = error.localizedDescription; return }
         retryCode = nil
         failure = nil
         pairing = true
@@ -206,15 +185,12 @@ private struct PairControl: View {
             defer { pairing = false; attempt = nil }
             do {
                 try Task.checkCancellation()
-                switch source {
-                case .google: try await connection.pairCloud(value)
-                case .live: try await connection.pair(value)
-                }
+                try await connection.pairCloud(value)
             } catch is CancellationError {
                 // Closing the permission sheet or cancelling is not a pairing failure.
             } catch {
                 guard !Task.isCancelled else { return }
-                if source == .google, (error as? PhoneError)?.code == "offline" {
+                if (error as? PhoneError)?.code == "offline" {
                     failure = wording("Check your connection and try Google sign-in again.",
                                       "请检查网络后重新登录 Google。")
                 } else {
@@ -222,59 +198,11 @@ private struct PairControl: View {
                 }
                 // Retain only in this foreground view so a transient issue or
                 // wrong account never requires finding the computer again.
-                if source == .google, phase != .background,
+                if phase != .background,
                    let issue = error as? PhoneError,
-                   !["qr", "drive_config", "invalid"].contains(issue.code) {
+                   !["qr", "drive_required", "drive_config", "invalid"].contains(issue.code) {
                     retryCode = value
                 }
-            }
-        }
-    }
-}
-
-// Switching modes keeps the pairing so a traveler can return to live access
-// without needing a second QR scan at home.
-struct SavedCopyButton: View {
-    @EnvironmentObject private var connection: Connection
-    @State private var switching = false
-    @State private var failure: String?
-    var allowLive = false
-    var forTransfer = false
-
-    private var available: Bool {
-        if connection.isDemo { return false }
-        if connection.isSnapshot { return allowLive && connection.hasLive }
-        return connection.hasSnapshot
-    }
-
-    var body: some View {
-        if available {
-            VStack(spacing: 10) {
-                if switching { ProgressView() }
-                else {
-                    Button {
-                        let toLive = connection.isSnapshot
-                        switching = true
-                        failure = nil
-                        Task { @MainActor in
-                            defer { switching = false }
-                            do {
-                                if toLive { try await connection.useLive() }
-                                else { try await connection.useOfflineCopy() }
-                            } catch { failure = error.localizedDescription }
-                        }
-                    } label: {
-                        if connection.isSnapshot {
-                            Label(wording("Switch to live", "切换到实时连接"), systemImage: "desktopcomputer")
-                        } else if forTransfer {
-                            Label(wording("Open saved inbox", "打开已保存的收件箱"), systemImage: "tray")
-                        } else {
-                            Label(wording("Use offline copy", "使用离线副本"), systemImage: "internaldrive")
-                        }
-                    }
-                    .buttonStyle(DeskButton())
-                }
-                if let failure { Text(failure).font(.footnote).foregroundStyle(Paper.error) }
             }
         }
     }
@@ -287,10 +215,7 @@ private struct ConnectionSheet: View {
     @State private var removing = false
     let session: SessionInfo
     private var disconnectLabel: String {
-        if connection.isDemo { return wording("Exit demo", "退出演示") }
-        if connection.isSnapshot { return wording("Remove offline copy", "移除离线副本") }
-        return connection.hasSnapshot ? wording("Disconnect and use offline copy", "断开实时连接并使用离线副本")
-                                      : wording("Disconnect", "断开连接")
+        connection.isDemo ? wording("Exit demo", "退出演示") : wording("Remove offline copy", "移除离线副本")
     }
 
     var body: some View {
@@ -309,22 +234,12 @@ private struct ConnectionSheet: View {
                                          "当前副本仅供离线查看。请扫描电脑端「iPhone」里的 Google Drive 二维码以恢复同步。"))
                         }
                         if let problem = connection.snapshotProblem { Text(problem).foregroundStyle(Paper.error) }
-                    } else if !connection.isDemo {
-                        LabeledContent(wording("Live until", "实时连接到期"),
-                                       value: Date(timeIntervalSince1970: session.expires)
-                                        .formatted(date: .abbreviated, time: .shortened))
-                    }
-                    if connection.isSnapshot {
                         LabeledContent(wording("On-device AI", "本机 AI"), value: OnDeviceAnswer.available
                                        ? wording("Available", "可用") : wording("Search only", "仅检索"))
-                    } else {
-                        LabeledContent(wording("Ask AI", "问 AI"), value: session.ai
-                                       ? wording("Enabled", "已开启") : wording("Off", "已关闭"))
                     }
                 }
                 if !connection.isDemo {
                     Section(wording("Connection options", "连接选项")) {
-                        SavedCopyButton(allowLive: true).disabled(pairing)
                         if connection.hasSnapshot {
                             Text(wording("Pairing a new Google Drive code replaces this copy and inbox. Save important files first.",
                                          "重新绑定 Google Drive 会替换离线副本和收件缓存。请先另存重要文件。"))
@@ -337,11 +252,9 @@ private struct ConnectionSheet: View {
                         TransferTips(limit: session.maxBytes)
                     }
                     if !connection.isDemo {
-                        DisclosureGroup(wording("Sync and live access", "同步与实时连接")) {
+                        DisclosureGroup(wording("Google Drive sync", "Google Drive 同步")) {
                             Text(wording("Google Drive syncs while DeskMemory is open. You can search saved records offline. Deleted records disappear after the next successful sync.",
                                          "打开应用时通过 Google Drive 自动同步。已保存的记录支持离线搜索。电脑删除的记录会在下次同步成功后消失。"))
-                            Text(wording("For desktop AI and the full history, use Tailscale on both devices and scan the live code. Keep your computer awake. File transfers use Google Drive.",
-                                         "使用电脑端 AI 和完整历史时，需在两端开启 Tailscale、扫描实时连接码并保持电脑唤醒。秒传使用 Google Drive。"))
                         }
                     }
                 }.font(.callout)
@@ -411,11 +324,9 @@ private struct SnapshotStatus: View {
 
 private struct Home: View {
     @EnvironmentObject private var connection: Connection
-    let session: SessionInfo
     @State private var ai = false
     @State private var localAI = false
     @Environment(\.scenePhase) private var phase
-    private var canAsk: Bool { session.ai || connection.isSnapshot }
     private var askTitle: String {
         if !connection.isSnapshot { return wording("Ask AI", "问 AI") }
         return localAI ? wording("Ask on iPhone", "本机问答") : wording("Find related", "相关记录")
@@ -424,7 +335,6 @@ private struct Home: View {
     @State private var submitted = ""
     @State private var question = ""
     @State private var confirmedQuestion = ""
-    @State private var confirm = false
     @State private var answer: Answer?
     @State private var failure: String?
     @State private var request: Task<Void, Never>?
@@ -437,8 +347,7 @@ private struct Home: View {
                     if connection.isSnapshot {
                         SnapshotStatus()
                     } else {
-                        Label(connection.isDemo ? wording("Demo", "演示模式") : session.name,
-                              systemImage: connection.isDemo ? "sparkles.rectangle.stack" : "desktopcomputer")
+                        Label(wording("Demo", "演示模式"), systemImage: "sparkles.rectangle.stack")
                             .lineLimit(1)
                     }
                     Spacer()
@@ -455,22 +364,20 @@ private struct Home: View {
                     mode(false, wording("Search", "搜索"), "magnifyingglass")
                     mode(true, askTitle, connection.isSnapshot && !localAI ? "text.magnifyingglass" : "sparkles")
                 }
-                if !ai || canAsk {
-                    SearchField(text: ai ? $question : $search, ai: ai, actionLabel: askTitle) {
-                        if ai {
-                            let query = question.trimmingCharacters(in: .whitespacesAndNewlines)
-                            guard !query.isEmpty, request == nil else { return }
-                            if query.unicodeScalars.count > 2_000 {
-                                failure = wording("Use up to 2,000 characters per question.", "问题不能超过 2,000 字。")
-                                return
-                            }
-                            if connection.isDemo || connection.isSnapshot { ask(query) } else { confirm = true }
-                        } else {
-                            submitted = search.trimmingCharacters(in: .whitespacesAndNewlines)
+                SearchField(text: ai ? $question : $search, ai: ai, actionLabel: askTitle) {
+                    if ai {
+                        let query = question.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !query.isEmpty, request == nil else { return }
+                        if query.unicodeScalars.count > 2_000 {
+                            failure = wording("Use up to 2,000 characters per question.", "问题不能超过 2,000 字。")
+                            return
                         }
+                        ask(query)
+                    } else {
+                        submitted = search.trimmingCharacters(in: .whitespacesAndNewlines)
                     }
-                    .disabled(request != nil && ai)
                 }
+                .disabled(request != nil && ai)
             }
             .padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 8)
             if ai {
@@ -481,15 +388,6 @@ private struct Home: View {
             }
         }
         .deskPage()
-        .alert(wording("Ask using your computer’s AI?", "使用电脑上的 AI 提问？"), isPresented: $confirm) {
-            Button(wording("Cancel", "取消"), role: .cancel) {}
-            Button(wording("Send", "发送")) {
-                ask(question.trimmingCharacters(in: .whitespacesAndNewlines))
-            }
-        } message: {
-            Text(wording("Your question and relevant excerpts will be sent to the configured AI provider after redaction. This may use credits. No chat will be saved on your computer.",
-                         "问题和相关记录会经脱敏后发送给电脑设置的 AI 服务商，可能消耗点数。对话不会保存到电脑。"))
-        }
         .task(id: phase) {
             if phase == .active && connection.isSnapshot { localAI = OnDeviceAnswer.available }
             if phase == .background && connection.isSnapshot { stopWaiting() }
@@ -525,33 +423,19 @@ private struct Home: View {
     private var askPanel: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if !canAsk {
-                    DeskNotice(symbol: "lock", title: wording("Ask AI is off", "问 AI 已关闭"),
-                               message: wording("Enable it on your computer and pair again.", "在电脑上开启后重新配对。"))
-                } else if request != nil {
+                if request != nil {
                     ProgressView(wording("Searching memories…", "正在翻找记忆…")).frame(maxWidth: .infinity)
                     Button(wording("Stop waiting", "停止等待")) { stopWaiting() }
                         .buttonStyle(DeskButton())
-                    if !connection.isSnapshot {
-                        Text(wording("Your computer may still finish this request and use credits.",
-                                     "电脑可能仍会完成本次请求并消耗点数。")).font(.footnote).foregroundStyle(Paper.muted)
-                    }
                 } else if let failure {
                     DeskNotice(symbol: "exclamationmark.bubble", title: wording("Couldn’t answer", "暂时无法回答"),
                                message: failure)
-                    SavedCopyButton()
                 } else if let answer {
                     Text(confirmedQuestion).font(.headline)
                     Text(answer.answer).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding().outlined()
-                    HStack {
-                        Text(answer.model)
-                        Spacer()
-                        if let points = answer.points {
-                            Text(wording("\(points) credits", "\(points) 点"))
-                        }
-                    }.font(.footnote).foregroundStyle(Paper.muted)
+                    Text(answer.model).font(.footnote).foregroundStyle(Paper.muted)
                     if !answer.sources.isEmpty {
                         Text(wording("Sources", "来源")).font(.headline)
                         ForEach(answer.sources, id: \.rowID) { RecordLink(record: $0) }
@@ -565,8 +449,8 @@ private struct Home: View {
                                       "用一句话查找已同步的内容。本机 AI 暂不可用，将直接列出相关记录。"))
                     } else {
                         DeskNotice(symbol: "sparkles", title: wording("Ask about your memories", "问问你的记忆"),
-                                   message: wording("Each question stands alone. Your desktop chats won’t change.",
-                                                    "每次独立提问，不会更改电脑上的聊天记录。"))
+                                   message: wording("Try a sample question using the records in this demo.",
+                                                    "试着用演示记录回答一个示例问题。"))
                     }
                     ForEach([wording("What did I work on today?", "我今天做了什么？"),
                              wording("Which documents did I open yesterday?", "我昨天打开了哪些文件？")], id: \.self) { sample in

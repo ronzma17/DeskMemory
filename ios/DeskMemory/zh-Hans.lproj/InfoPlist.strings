@@ -1,3 +1,2 @@
-"NSCameraUsageDescription" = "扫描电脑上的配对二维码，连接 DeskMemory。";
+"NSCameraUsageDescription" = "扫描电脑上的 DeskMemory 二维码，通过 Google Drive 配对。";
 "NSFaceIDUsageDescription" = "解锁 DeskMemory，查看电脑上的私人记录。";
-"NSLocalNetworkUsageDescription" = "通过 Tailscale 连接已配对的电脑，搜索完整记录和使用电脑端 AI。";

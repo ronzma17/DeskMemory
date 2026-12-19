@@ -214,8 +214,8 @@ final class Snapshot {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd"
-        return SessionInfo(name: index.archive.name, ai: false, today: f.string(from: date),
-                           maxBytes: 512 * 1024 * 1024, expires: 0, tzOffset: index.archive.tzOffset)
+        return SessionInfo(name: index.archive.name, today: f.string(from: date),
+                           maxBytes: 512 * 1024 * 1024)
     }
     let inboxCache: InboxCache
     private init(_ copy: LocalCopy, _ contents: OfflineIndex) {
@@ -227,6 +227,11 @@ final class Snapshot {
     static var hasSavedSession: Bool { FileManager.default.fileExists(atPath: LocalCopy.url.path) }
 
     static func cloudPair(_ qr: String) throws -> (String, Data) {
+        guard qr.utf8.count <= 1024 else { throw PhoneError("qr") }
+        // Retired folder, native cloud and desktop invitations cannot start authorization.
+        if qr.hasPrefix("dmicloud1:") || qr.hasPrefix("dmsnap1:") || qr.hasPrefix("{") {
+            throw PhoneError("drive_required")
+        }
         let parts = qr.split(separator: ":", omittingEmptySubsequences: false)
         guard parts.count == 3, parts[0] == "dmcloud1", DriveEnvelope.hexID(String(parts[1])),
               parts[2].utf8.count == 44, let key = Data(base64Encoded: String(parts[2])),

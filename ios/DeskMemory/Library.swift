@@ -84,15 +84,8 @@ struct Timeline: View {
         return formatter
     }
 
-    init(today: String, offset: Int?) {
-        // A live session can run across midnight. Snapshot dates refer to the export.
-        var day = today
-        if let offset, let zone = TimeZone(secondsFromGMT: offset) {
-            let formatter = Self.dayFormat
-            formatter.timeZone = zone
-            day = formatter.string(from: Date())
-        }
-        _date = State(initialValue: Self.dayFormat.date(from: day) ?? Date())
+    init(today: String) {
+        _date = State(initialValue: Self.dayFormat.date(from: today) ?? Date())
     }
     var body: some View {
         let day = Self.dayFormat.string(from: date)
@@ -100,7 +93,7 @@ struct Timeline: View {
             HStack {
                 shift(-1)
                 Spacer()
-                DatePicker(wording("Day on computer", "电脑日期"), selection: $date, displayedComponents: [.date])
+                DatePicker(wording("Date", "日期"), selection: $date, displayedComponents: [.date])
                     .labelsHidden().datePickerStyle(.compact)
                 Spacer()
                 shift(1)
@@ -134,7 +127,6 @@ struct RecordFeed: View {
     @State private var loadID = UUID()
     @State private var errorText: String?
     @State private var refreshID = UUID()
-    @State private var updated: Date?
     @State private var visible = false
     @State private var failedPage = false
     @State private var hasMorePages = false
@@ -142,8 +134,7 @@ struct RecordFeed: View {
     private var heading: String {
         if !query.isEmpty { return wording("Results", "搜索结果") }
         if kind == "timeline" {
-            return connection.isSnapshot ? wording("iPhone local time", "按手机时间显示")
-                                         : wording("Computer day · Local time", "按电脑日期 · 显示手机时间")
+            return wording("iPhone local time", "按手机时间显示")
         }
         return wording("Recent", "最近记录")
     }
@@ -157,8 +148,7 @@ struct RecordFeed: View {
         if connection.isCloud {
             return wording("New records will appear automatically after sync.", "下一次同步后会自动显示新记录。")
         }
-        if connection.isSnapshot { return wording("No saved records here.", "本机还没有这类记录。") }
-        return wording("Pull down to refresh.", "下拉即可刷新。")
+        return wording("No saved records here.", "本机还没有这类记录。")
     }
     var body: some View {
         ScrollView {
@@ -170,17 +160,12 @@ struct RecordFeed: View {
                     else if kind != "all" && connection.snapshotRefreshing {
                         SyncActivity(title: wording("Syncing", "正在同步")).font(.caption)
                     }
-                    else if !connection.isSnapshot, let updated {
-                        Text(updated, style: .time).font(.caption.monospacedDigit()).foregroundStyle(Paper.muted)
-                            .accessibilityLabel(wording("Refreshed", "上次刷新"))
-                    }
                 }
                 if let errorText {
                     DeskNotice(symbol: "exclamationmark.triangle", title: wording("Couldn’t load records", "无法加载记录"),
                                message: errorText) {
                         Task { await load(more: failedPage) }
                     }.outlined()
-                    SavedCopyButton()
                 } else if !loading && records.isEmpty {
                     DeskNotice(symbol: "tray", title: wording("No records found", "没有找到记录"), message: emptyMessage)
                 }
@@ -214,9 +199,6 @@ struct RecordFeed: View {
         .onAppear { visible = true }
         .onDisappear { visible = false }
         .onChange(of: phase) { _, newPhase in
-            if newPhase == .background && !connection.isSnapshot && !connection.isDemo {
-                clearRecords()
-            }
             if visible && newPhase == .active {
                 hasMorePages = false
                 refreshID = UUID()
@@ -232,7 +214,6 @@ struct RecordFeed: View {
         loadID = UUID()
         loading = false
         records = []
-        updated = nil
         cursor = ""
         errorText = nil
         hasMorePages = false
@@ -258,7 +239,6 @@ struct RecordFeed: View {
             records = more ? records + rows : rows
             hasMorePages = more
             cursor = page.next
-            updated = .now
         } catch {
             if loadID == id && !Task.isCancelled {
                 if !more { records = []; cursor = "" }
@@ -358,10 +338,6 @@ private struct RowPreview: View {
             .accessibilityHidden(true)
             .task(id: connection.snapshotDate) {
                 picture = nil
-                if !connection.isDemo && !connection.isSnapshot {
-                    // Don't queue network work for rows flicked past.
-                    try? await Task.sleep(for: .milliseconds(160))
-                }
                 guard !Task.isCancelled, let data = try? await connection.image(record, thumb: true),
                       let decoded = UIImage(data: data) else { return }
                 let ready = await decoded.byPreparingForDisplay() ?? decoded
@@ -373,17 +349,11 @@ private struct RowPreview: View {
 
 private struct RecordDetail: View {
     @EnvironmentObject private var connection: Connection
-    @Environment(\.scenePhase) private var phase
     let summary: Record
 
     var body: some View {
         // Discard old detail state, including a zoomed image, on a new export.
-        // Live records are revalidated whenever the app returns from the background.
-        if phase == .background && !connection.isSnapshot && !connection.isDemo {
-            DeskPaper()
-        } else {
-            RecordDetailBody(summary: summary).id(connection.snapshotDate)
-        }
+        RecordDetailBody(summary: summary).id(connection.snapshotDate)
     }
 }
 
@@ -401,7 +371,6 @@ private struct RecordDetailBody: View {
                 if let failure {
                     DeskNotice(symbol: "exclamationmark.triangle", title: wording("Record unavailable", "记录不可用"),
                                message: failure) { retry += 1 }
-                    SavedCopyButton()
                 } else if let detail {
                     if !detail.title.isEmpty {
                         Text(detail.title).font(.title3.bold()).textSelection(.enabled)
