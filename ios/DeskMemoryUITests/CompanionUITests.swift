@@ -29,6 +29,20 @@ final class CompanionUITests: XCTestCase {
     }
 
     @MainActor
+    func testWelcomeHasOneScanActionAndNoFolderChoice() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(\"en\")", "-AppleLocale", "en_US"]
+        app.launch()
+        let scan = app.buttons["welcome.scan"]
+        XCTAssertTrue(scan.waitForExistence(timeout: 12))
+        XCTAssertTrue(scan.isHittable)
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "welcome.autoSync").firstMatch.exists)
+        XCTAssertFalse(app.buttons["Choose sync folder"].exists)
+        XCTAssertFalse(app.buttons["Import one file"].exists)
+        XCTAssertFalse(app.buttons["Sync now"].exists)
+    }
+
+    @MainActor
     func testDemoNavigationAndDisconnect() {
         let app = launchDemo()
         for name in ["Timeline", "Library", "Transfer", "Search"] {

@@ -54,35 +54,51 @@ final class TransferProgress: @unchecked Sendable {
 
 // Only cancel() crosses executor boundaries. A fresh coordinator handles a
 // single operation on one worker, with cancellation from its parent task.
-private final class FileOperation: @unchecked Sendable {
+final class FileOperation: @unchecked Sendable {
     let coordinator = NSFileCoordinator(filePresenter: nil)
     func cancel() { coordinator.cancel() }
 }
 
-// An offline copy can read records without Files access. The selected folder's
-// security scope is reacquired only for an explicit listing or transfer.
+// Native iCloud derives its folder from the verified QR channel. Only legacy
+// Files-provider pairings need to resolve and acquire a security-scoped bookmark.
 extension Snapshot {
-    private func inFolder<T>(_ body: @escaping (URL, NSFileCoordinator) throws -> T) async throws -> T {
-        guard hasFolder, let bookmark else { throw PhoneError("folder_access") }
+    private func inFolder<T>(downloading: String? = nil,
+                             _ body: @escaping (URL, NSFileCoordinator) throws -> T) async throws -> T {
+        let native = iCloud
+        let saved = bookmark
+        guard hasFolder, native != nil || saved != nil else { throw PhoneError("folder_access") }
         let operation = FileOperation()
         let job = Task.detached(priority: .userInitiated) { () throws -> T in
             try Task.checkCancellation()
-            var stale = false
-            guard let root = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI],
-                                      relativeTo: nil, bookmarkDataIsStale: &stale),
-                  root.isFileURL
-            else { throw PhoneError("folder_access") }
-            // Already-accessible locations (including the app sandbox) do not
-            // issue a security scope. All URLs still come from the picked bookmark.
-            let scoped = root.startAccessingSecurityScopedResource()
+            let root: URL
+            if let native {
+                root = try native.folder()
+                if let downloading {
+                    let folder = try FolderTransfer.subfolder("To iPhone", under: root)
+                    let source = folder.appendingPathComponent(downloading, isDirectory: false)
+                    try await native.waitForFile(source, until: ContinuousClock.now.advanced(by: .seconds(600)))
+                }
+            } else {
+                var stale = false
+                guard let saved, let url = try? URL(resolvingBookmarkData: saved, options: [.withoutUI],
+                                                    relativeTo: nil, bookmarkDataIsStale: &stale), url.isFileURL
+                else { throw PhoneError("folder_access") }
+                root = url
+            }
+            let scoped = native == nil && root.startAccessingSecurityScopedResource()
             defer { if scoped { root.stopAccessingSecurityScopedResource() } }
             do {
+                try native?.verify()
                 let result = try body(root, operation.coordinator)
+                try native?.verify()
                 return result
             } catch {
                 try Task.checkCancellation()
+                if native != nil, let e = error as? PhoneError, ["folder_access", "folder_missing"].contains(e.code) {
+                    throw PhoneError("icloud_wait")
+                }
                 if error is PhoneError || error is CancellationError { throw error }
-                throw PhoneError("folder_access")
+                throw PhoneError(native == nil ? "folder_access" : "icloud_wait")
             }
         }
         return try await withTaskCancellationHandler(operation: {
@@ -94,18 +110,30 @@ extension Snapshot {
     }
 
     func files() async throws -> [DropFile] {
-        try await inFolder { root, coordinator in
+        let native = iCloud != nil
+        return try await inFolder { root, coordinator in
+            if native && !FileManager.default.fileExists(atPath: root.appendingPathComponent("To iPhone").path) {
+                return []  // an empty iCloud subfolder need not have arrived yet
+            }
             let folder = try FolderTransfer.subfolder("To iPhone", under: root)
             return try FolderTransfer.read(folder, via: coordinator, options: .immediatelyAvailableMetadataOnly) { url in
                 try FolderTransfer.check(url, expected: folder)
-                return try FolderTransfer.list(url)
+                return try FolderTransfer.list(url, native: native)
             }
         }
     }
 
     func upload(_ url: URL, progress: @escaping ProgressUpdate) async throws -> DropFile {
         guard url.isFileURL else { throw PhoneError("local_file") }
+        let native = iCloud
         let file = try await inFolder { root, coordinator in
+            if let native {
+                let target = root.appendingPathComponent("From iPhone", isDirectory: true)
+                if !FileManager.default.fileExists(atPath: target.path) {
+                    try native.verify()
+                    try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
+                }
+            }
             let folder = try FolderTransfer.subfolder("From iPhone", under: root)
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -115,7 +143,7 @@ extension Snapshot {
                                    writingItemAt: folder, options: [], error: &error) { source, target in
                 result = Result {
                     try FolderTransfer.check(target, expected: folder)
-                    return try FolderTransfer.send(source, to: target, progress: progress)
+                    return try FolderTransfer.send(source, to: target, native: native, progress: progress)
                 }
             }
             guard let result else { throw PhoneError("folder_access") }
@@ -127,7 +155,7 @@ extension Snapshot {
 
     func download(_ file: DropFile, progress: @escaping ProgressUpdate) async throws -> URL {
         guard FolderTransfer.validName(file.name) else { throw PhoneError("invalid") }
-        let temp = try await inFolder { root, coordinator in
+        let temp = try await inFolder(downloading: file.name) { root, coordinator in
             let folder = try FolderTransfer.subfolder("To iPhone", under: root)
             let source = folder.appendingPathComponent(file.name, isDirectory: false)
             return try FolderTransfer.read(source, via: coordinator, options: .withoutChanges) { url -> Download in
@@ -202,17 +230,27 @@ enum FolderTransfer {
         return DropFile(id: id, name: name, size: bytes, ts: stamp)
     }
 
-    static func list(_ directory: URL) throws -> [DropFile] {
+    static func list(_ directory: URL, native: Bool = false) throws -> [DropFile] {
         let items = try FileManager.default.contentsOfDirectory(at: directory,
-            includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)
-        let files: [DropFile] = try items.compactMap { url in
+            includingPropertiesForKeys: Array(keys), options: native ? [] : .skipsHiddenFiles)
+        var files = [String: DropFile]()
+        for item in items {
             try Task.checkCancellation()
-            return try? entry(url)
+            let name = item.lastPathComponent
+            let url: URL
+            if native && name.hasPrefix(".") && name.hasSuffix(".icloud") {
+                // Never expose the stub or use its size as the file size.
+                let original = String(name.dropFirst().dropLast(7))
+                guard validName(original) else { continue }
+                url = directory.appendingPathComponent(original, isDirectory: false)
+            } else { url = item }
+            if let file = try? entry(url) { files[file.id] = file }
         }
-        return Array(files.sorted { $0.ts > $1.ts }.prefix(250))
+        return Array(files.values.sorted { $0.ts == $1.ts ? $0.name < $1.name : $0.ts > $1.ts }.prefix(250))
     }
 
-    static func send(_ source: URL, to folder: URL, progress: @escaping ProgressUpdate) throws -> DropFile {
+    static func send(_ source: URL, to folder: URL, native: ICloudAccess? = nil,
+                     progress: @escaping ProgressUpdate) throws -> DropFile {
         // The picker can reuse a URL after the file has changed. Read its
         // current length before validating it against the open file descriptor.
         var fresh = source
@@ -230,6 +268,11 @@ enum FolderTransfer {
             do {
                 // moveItem within this folder publishes only a complete file,
                 // and fails on a name collision. Never remove the existing file.
+                if let native {
+                    let stub = folder.appendingPathComponent("." + name + ".icloud")
+                    if FileManager.default.fileExists(atPath: stub.path) { continue }
+                    try native.verify()
+                }
                 try FileManager.default.moveItem(at: staged.url, to: target)
                 return DropFile(id: UUID().uuidString, name: name, size: original.size,
                                 ts: Date().timeIntervalSince1970)

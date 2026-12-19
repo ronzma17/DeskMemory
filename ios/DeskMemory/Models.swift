@@ -57,9 +57,12 @@ struct PhoneError: LocalizedError {
     var errorDescription: String? {
         let zh = Locale.preferredLanguages.first?.hasPrefix("zh") ?? false
         switch code {
-        case "drive_config": return zh ? "此测试包未配置 Google 登录。请改用同步文件夹配对。" : "Google sign-in is unavailable in this build. Pair with a sync folder."
-        case "drive_auth": return zh ? "请重新扫描电脑上的二维码，并授权同一个 Google 账号。" : "Scan the desktop code again and authorize the same Google account."
-        case "drive_missing": return zh ? "未找到副本。请核对 Google 账号，并在电脑上点「立即同步」。" : "Check your Google account and use Sync now on your computer."
+        case "icloud_unavailable": return zh ? "请在 iPhone 设置中开启 iCloud 云盘，并确认此版本支持 iCloud。" : "Turn on iCloud Drive in Settings and check that this build supports iCloud."
+        case "icloud_wait": return zh ? "还没收到 Mac 的记录。请确认两端使用同一 Apple 账户，并已开启 iCloud 云盘。" : "Still waiting for your Mac. Check that both devices use the same Apple Account with iCloud Drive on."
+        case "icloud_changed": return zh ? "iCloud 账户已更改。请切回原账户或重新扫码配对。" : "Your iCloud account changed. Switch back or scan a new code to pair."
+        case "drive_config": return zh ? "此版本未配置 Google 登录，请安装支持 Google Drive 的版本。" : "This build needs Google sign-in configured. Install a version with Google Drive support."
+        case "drive_auth": return zh ? "请用电脑端相同的 Google 账号重新授权。" : "Sign in again with the Google account used on your computer."
+        case "drive_missing": return zh ? "还没收到记录。请确认两端使用同一个 Google 账号。" : "No records received yet. Check that both devices use the same Google account."
         case "drive_quota": return zh ? "请检查 Google 云端硬盘剩余空间，稍后再试。" : "Check your Drive storage and try again."
         case "cloud_offline": return zh ? "暂时无法连接云端。联网后重试，已保存的记录仍可查阅。" : "Check your connection and retry. Saved records remain available."
         case "qr": return zh ? "请扫描电脑上最新的 DeskMemory 二维码。" : "Scan the current DeskMemory QR code on your computer."

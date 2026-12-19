@@ -57,6 +57,8 @@ private final class DriveFixtureProtocol: URLProtocol {
             }
         case ("GET", "/drive/v3/files/snapshot") where args["alt"] == "media":
             send(200, Data(repeating: 7, count: 64))
+        case ("POST", "/drive/v3/files") where args["fields"] == "id":
+            json(["id": "confirmation"])
         case ("POST", "/upload/drive/v3/files") where args["uploadType"] == "resumable":
             guard request.value(forHTTPHeaderField: "X-Upload-Content-Length") == "40" else {
                 send(400, Data())
@@ -72,6 +74,14 @@ private final class DriveFixtureProtocol: URLProtocol {
 }
 
 final class PhoneDriveTests: XCTestCase {
+    func testReceiptMatchesDesktopAndDoesNotRequireAFileUpload() async throws {
+        let http = DriveTransport.makeSession(protocols: [DriveFixtureProtocol.self])
+        defer { http.invalidateAndCancel() }
+        let drive = PhoneDrive(channel: sampleChannel, key: sampleKey, token: "sample", http: http)
+        XCTAssertEqual(ImportReceipt.tag(channel: sampleChannel, key: sampleKey), "bd26a542129eb4699a97855328ba90bf")
+        try await drive.acknowledgeImport()
+    }
+
     @MainActor
     func testDriveQueriesTransferAndSkipUnchangedSnapshot() async throws {
         let http = DriveTransport.makeSession(protocols: [DriveFixtureProtocol.self])

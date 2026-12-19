@@ -94,6 +94,127 @@ struct OfflineIndex {
     }
 }
 
+// Only the 128-bit channel name comes from the QR code. Neither paths nor
+// container identifiers can be supplied by the other device.
+struct ICloudLocation: Codable, Sendable {
+    let channel: String
+    let identity: Data
+
+    static func parse(_ qr: String) throws -> (String, Data) {
+        let parts = qr.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[0] == "dmicloud1", DriveEnvelope.hexID(String(parts[1])),
+              parts[2].utf8.count == 44, let key = Data(base64Encoded: String(parts[2])),
+              key.count == 32, key.base64EncodedString() == parts[2] else { throw PhoneError("qr") }
+        return (String(parts[1]), key)
+    }
+}
+
+struct ICloudProvider: Sendable {
+    let account: @Sendable () -> NSObject?
+    let container: @Sendable () -> URL?
+    let request: @Sendable (URL) throws -> Void
+
+    static let system = Self(
+        account: { FileManager.default.ubiquityIdentityToken as? NSObject },
+        container: {
+            FileManager.default.url(forUbiquityContainerIdentifier: "iCloud.com.mydeskmemory.companion")
+        },
+        request: { try FileManager.default.startDownloadingUbiquitousItem(at: $0) }
+    )
+
+    static func fingerprint(_ token: NSObject) throws -> Data {
+        // Match the Mac implementation. Never persist or unarchive Apple's
+        // opaque NSCoding object. The digest is local to the protected cache.
+        let data = try NSKeyedArchiver.archivedData(withRootObject: token, requiringSecureCoding: false)
+        return Data(SHA256.hash(data: data))
+    }
+
+    func location(_ channel: String) throws -> ICloudLocation {
+        guard let token = account() else { throw PhoneError("icloud_unavailable") }
+        return ICloudLocation(channel: channel, identity: try Self.fingerprint(token))
+    }
+}
+
+// One cache per authenticated snapshot. A fresh app launch needs no iCloud
+// access to open the offline index. Revalidate identity before any provider I/O.
+final class ICloudAccess: @unchecked Sendable {
+    let location: ICloudLocation
+    private let provider: ICloudProvider
+    private let lock = NSLock()
+    private var cached: (token: NSObject, container: URL)?
+
+    init(_ location: ICloudLocation, provider: ICloudProvider) {
+        self.location = location
+        self.provider = provider
+    }
+
+    func verify() throws {
+        try Task.checkCancellation()
+        guard let token = provider.account() else { throw PhoneError("icloud_unavailable") }
+        lock.lock()
+        let saved = cached?.token
+        lock.unlock()
+        if let saved {
+            guard token.isEqual(saved) else { throw PhoneError("icloud_changed") }
+        } else {
+            guard try ICloudProvider.fingerprint(token) == location.identity
+            else { throw PhoneError("icloud_changed") }
+        }
+    }
+
+    func folder() throws -> URL {
+        guard DriveEnvelope.hexID(location.channel) else { throw PhoneError("invalid") }
+        try verify()
+        lock.lock()
+        let saved = cached?.container
+        lock.unlock()
+        var root: URL
+        if let saved {
+            root = saved
+        } else {
+            guard let token = provider.account(), let base = provider.container(), base.isFileURL,
+                  let current = provider.account() else { throw PhoneError("icloud_unavailable") }
+            guard token.isEqual(current), try ICloudProvider.fingerprint(current) == location.identity
+            else { throw PhoneError("icloud_changed") }
+            lock.lock()
+            cached = (token, base)
+            lock.unlock()
+            root = base
+        }
+        for component in ["Channels", location.channel, "DeskMemory Sync"] {
+            root = root.appendingPathComponent(component, isDirectory: true)
+            guard FileManager.default.fileExists(atPath: root.path) else { throw PhoneError("icloud_wait") }
+            do { try FolderTransfer.check(root, expected: root) }
+            catch { throw PhoneError("invalid") }
+        }
+        return root
+    }
+
+    // A placeholder may be visible before the bytes or even the final path.
+    // Prompt the provider once and wait outside the UI executor. A stale copy
+    // never counts as a successful refresh.
+    func waitForFile(_ url: URL, until deadline: ContinuousClock.Instant) async throws {
+        let stub = url.deletingLastPathComponent().appendingPathComponent("." + url.lastPathComponent + ".icloud")
+        var requested = false
+        repeat {
+            try verify()
+            var item = url
+            item.removeAllCachedResourceValues()
+            let values = try? item.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey,
+                .ubiquitousItemDownloadingStatusKey, .ubiquitousItemIsDownloadingKey])
+            if values?.isSymbolicLink == true { throw PhoneError("invalid") }
+            let status = values?.ubiquitousItemDownloadingStatus
+            if values?.isRegularFile == true && (status == nil || status == .current) { return }
+            if !requested && values?.ubiquitousItemIsDownloading != true &&
+                (status == .notDownloaded || FileManager.default.fileExists(atPath: stub.path)) {
+                do { try provider.request(item); requested = true } catch { /* metadata still arriving */ }
+            }
+            try await Task.sleep(for: .milliseconds(500))
+        } while ContinuousClock.now < deadline
+        throw PhoneError("icloud_wait")
+    }
+}
+
 private struct LocalCopy: Codable {
     let keyID: String
     let bytes: Data
@@ -101,6 +222,7 @@ private struct LocalCopy: Codable {
     let folder: Bool
     var channel: String? = nil
     var driveVersion: String? = nil
+    var iCloud: ICloudLocation? = nil
 
     static let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("DeskMemoryOffline", isDirectory: true).appendingPathComponent("records.plist")
@@ -150,19 +272,70 @@ private struct LocalCopy: Codable {
         InboxCache.remove(pair: keyID)
     }
 
-    static func fromProvider(_ picked: URL, id: String) throws -> LocalCopy {
-        let scoped = picked.startAccessingSecurityScopedResource()
+    // A provider can take time to propagate a new channel or block inside a
+    // coordination request. Bound both, and never let a timed-out read publish.
+    static func fromICloud(_ access: ICloudAccess, id: String, initial: Bool) async throws -> LocalCopy {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(initial ? 60 : 15))
+        let stream = AsyncThrowingStream<LocalCopy, Error>.makeStream()
+        let operation = FileOperation()
+        let worker = Task.detached(priority: initial ? .userInitiated : .utility) {
+            do {
+                while true {
+                    try Task.checkCancellation()
+                    do {
+                        let root = try access.folder()
+                        try await access.waitForFile(root.appendingPathComponent("DeskMemory.dmsnap"), until: deadline)
+                        let copy = try fromProvider(root, id: id, native: access.location, coordinator: operation.coordinator)
+                        try access.verify()
+                        stream.continuation.yield(copy)
+                        stream.continuation.finish()
+                        return
+                    } catch let error as PhoneError where error.code != "icloud_wait" { throw error }
+                    catch is CancellationError { throw CancellationError() }
+                    catch {
+                        try await Task.sleep(for: .seconds(1))
+                    }
+                }
+            } catch { stream.continuation.finish(throwing: error) }
+        }
+        let timeout = Task {
+            do { try await ContinuousClock().sleep(until: deadline) } catch { return }
+            stream.continuation.finish(throwing: PhoneError("icloud_wait"))
+        }
+        defer {
+            timeout.cancel()
+            worker.cancel()
+            operation.cancel()
+        }
+        for try await copy in stream.stream {
+            try Task.checkCancellation()
+            return copy
+        }
+        throw CancellationError()
+    }
+
+    static func fromProvider(_ picked: URL, id: String, native: ICloudLocation? = nil,
+                             coordinator: NSFileCoordinator = NSFileCoordinator()) throws -> LocalCopy {
+        let scoped = native == nil && picked.startAccessingSecurityScopedResource()
         defer { if scoped { picked.stopAccessingSecurityScopedResource() } }
         let facts = try picked.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
         guard facts.isSymbolicLink != true else { throw PhoneError("invalid") }
         let folder = facts.isDirectory == true
         let file = folder ? picked.appendingPathComponent("DeskMemory.dmsnap") : picked
-        let bookmark = try? picked.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil,
+        var bookmark: Data?
+        if native == nil {
+            bookmark = try? picked.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil,
                                                 relativeTo: nil)
+        }
         var issue: NSError?
         var result: Result<Data, Error>?
-        NSFileCoordinator().coordinate(readingItemAt: file, options: [], error: &issue) { input in
+        coordinator.coordinate(readingItemAt: file, options: [], error: &issue) { input in
             result = Result {
+                if native != nil {
+                    guard input.lastPathComponent == file.lastPathComponent,
+                          input.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path ==
+                            picked.resolvingSymlinksInPath().standardizedFileURL.path else { throw PhoneError("invalid") }
+                }
                 let v = try input.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
                 guard v.isRegularFile == true, v.isSymbolicLink != true,
                       (v.fileSize ?? 0) <= Archive.maxFile else { throw PhoneError("invalid") }
@@ -173,7 +346,7 @@ private struct LocalCopy: Codable {
         }
         if let issue { throw issue }
         guard let result else { throw PhoneError("local_file") }
-        return LocalCopy(keyID: id, bytes: try result.get(), bookmark: bookmark, folder: folder)
+        return LocalCopy(keyID: id, bytes: try result.get(), bookmark: bookmark, folder: folder, iCloud: native)
     }
 }
 
@@ -236,7 +409,8 @@ final class Snapshot {
     var bookmark: Data? { local.bookmark }
     var isCloud: Bool { local.channel != nil }
     var inboxHistory: InboxHistory { InboxHistory(pair: local.keyID) }
-    var hasFolder: Bool { isCloud || (local.folder && bookmark != nil) }
+    let iCloud: ICloudAccess?
+    var hasFolder: Bool { isCloud || iCloud != nil || (local.folder && bookmark != nil) }
     var session: SessionInfo {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
@@ -245,7 +419,8 @@ final class Snapshot {
                            maxBytes: 512 * 1024 * 1024, expires: 0, tzOffset: index.archive.tzOffset)
     }
     let inboxCache: InboxCache
-    private init(_ copy: LocalCopy, _ contents: OfflineIndex) {
+    private init(_ copy: LocalCopy, _ contents: OfflineIndex, service: ICloudProvider = .system) {
+        iCloud = copy.iCloud.map { ICloudAccess($0, provider: service) }
         local = copy
         index = contents
         inboxCache = InboxCache(pair: copy.keyID)
@@ -283,6 +458,20 @@ final class Snapshot {
         return (String(parts[1]), key)
     }
 
+    static func openICloud(_ qr: String, service: ICloudProvider = .system) async throws -> Snapshot {
+        let (channel, key) = try ICloudLocation.parse(qr)
+        let expected = generation
+        let access = ICloudAccess(try service.location(channel), provider: service)
+        let copy = try await LocalCopy.fromICloud(access, id: UUID().uuidString, initial: true)
+        guard expected == generation else { throw CancellationError() }
+        let opened = try await installRemote(copy, key: key, service: service) { save in
+            try access.verify()
+            try save()
+        }
+        Task.detached(priority: .utility) { try? ImportReceipt.send(to: access, key: key) }
+        return opened
+    }
+
     static func openCloud(_ qr: String) async throws -> Snapshot {
         let (channel, key) = try cloudPair(qr)
         let expected = generation
@@ -290,22 +479,29 @@ final class Snapshot {
         let token = try await auth.authorize()
         defer { auth.discard(accessToken: token) }
         let remote = PhoneDrive(channel: channel, key: key, token: token)
-        guard let result = try await remote.snapshot(ifChanged: nil) else { throw PhoneError("drive_missing") }
+        let result = try await auth.fetchFirstSnapshot(remote)
         guard expected == generation else { throw CancellationError() }
-        return try await installCloud(channel: channel, key: key, bytes: result.bytes, version: result.version) { save in
+        let opened = try await installCloud(channel: channel, key: key, bytes: result.bytes, version: result.version) { save in
             try auth.accept(accessToken: token, publish: save)
         }
+        Task { try? await remote.acknowledgeImport() }
+        return opened
     }
 
     static func installCloud(channel: String, key: Data, bytes: Data, version: String,
                              commit: (() throws -> Void) throws -> Void) async throws -> Snapshot {
-        let expected = generation
         let copy = LocalCopy(keyID: UUID().uuidString, bytes: bytes, bookmark: nil, folder: false,
                              channel: channel, driveVersion: version)
+        return try await installRemote(copy, key: key, service: .system, commit: commit)
+    }
+
+    private static func installRemote(_ copy: LocalCopy, key: Data, service: ICloudProvider,
+                                      commit: (() throws -> Void) throws -> Void) async throws -> Snapshot {
+        let expected = generation
         let (index, staged, old) = try await Task.detached(priority: .userInitiated) {
-            let archive = try Archive.decode(bytes, key: key)
+            let archive = try Archive.decode(copy.bytes, key: key)
             let previous = try? LocalCopy.read()
-            if let previous, previous.channel == channel,
+            if let previous, previous.channel == copy.channel, previous.iCloud?.channel == copy.iCloud?.channel,
                let saved = try? Archive.decode(previous.bytes, key: key), saved.created > archive.created {
                 throw PhoneError("invalid")
             }
@@ -319,7 +515,8 @@ final class Snapshot {
         generation = UUID()
         old?.clearKey()
         try? FileManager.default.removeItem(at: InboxHistory.file)
-        return Snapshot(copy, index)
+        if old?.channel != nil && copy.channel == nil { DriveLogin.shared.forget() }
+        return Snapshot(copy, index, service: service)
     }
 
     func withDrive<T>(_ operation: (PhoneDrive) async throws -> T) async throws -> T {
@@ -337,13 +534,13 @@ final class Snapshot {
         }
     }
 
-    static func resume() async throws -> Snapshot? {
+    static func resume(service: ICloudProvider = .system) async throws -> Snapshot? {
         guard hasSavedSession else { return nil }
         let (copy, content) = try await Task.detached(priority: .userInitiated) {
             let copy = try LocalCopy.read()
             return (copy, OfflineIndex(try Archive.decode(copy.bytes, key: copy.key())))
         }.value
-        return Snapshot(copy, content)
+        return Snapshot(copy, content, service: service)
     }
 
     static func remove() {
@@ -356,14 +553,16 @@ final class Snapshot {
     }
 
     func refresh() async -> Bool {
-        guard !refreshing, bookmark != nil || isCloud else { return false }
+        guard !refreshing, bookmark != nil || isCloud || iCloud != nil else { return false }
         refreshing = true
         defer { refreshing = false }
         let existing = local
         let expected = Self.generation
         do {
             var fetched: LocalCopy?
-            if let channel = existing.channel {
+            if let iCloud {
+                fetched = try await LocalCopy.fromICloud(iCloud, id: existing.keyID, initial: false)
+            } else if let channel = existing.channel {
                 let remote = try await withDrive { try await $0.snapshot(ifChanged: existing.driveVersion) }
                 guard let remote else { problem = nil; return false }
                 fetched = LocalCopy(keyID: existing.keyID, bytes: remote.bytes, bookmark: nil,
@@ -389,13 +588,18 @@ final class Snapshot {
             guard content.archive.created > index.archive.created,
                   Self.generation == expected else { throw PhoneError("invalid") }
             try Task.checkCancellation()
+            try iCloud?.verify()
             try staged.publish()
             Self.generation = UUID()
             local = copy
             index = content
             return true
+        } catch is CancellationError { return false }
+        catch let issue as PhoneError where ["icloud_unavailable", "icloud_changed", "drive_auth", "drive_config", "drive_quota"].contains(issue.code) {
+            problem = issue.localizedDescription
+            return false
         } catch {
-            problem = wording("Couldn’t update. Searching the saved copy.", "同步暂未完成，仍可搜索上次保存的记录。")
+            problem = wording("Sync will retry automatically. Saved records are still available.", "将自动重试同步，仍可搜索上次保存的记录。")
             return false
         }
     }

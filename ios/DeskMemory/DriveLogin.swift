@@ -1,5 +1,6 @@
 import AuthenticationServices
 import CryptoKit
+import Combine
 import Security
 import UIKit
 
@@ -184,7 +185,10 @@ private final class DriveBrowser: NSObject, ASWebAuthenticationPresentationConte
 }
 
 @MainActor
-final class DriveLogin {
+final class DriveLogin: ObservableObject {
+    enum FirstSyncStep { case signIn, download, waiting }
+    @Published private(set) var firstSyncStep = FirstSyncStep.signIn
+
     private static let client = DriveOAuth(identifier: Bundle.main.object(forInfoDictionaryKey: "DMGoogleIOSID") as? String)
     static var configured: Bool { client != nil }
     static let shared = DriveLogin(client: client, fetch: DriveTokenDelegate.fetch)
@@ -242,16 +246,49 @@ final class DriveLogin {
         guard let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
             .first(where: { $0.activationState == .foregroundActive })?.keyWindow
         else { throw PhoneError("drive_auth") }
+        firstSyncStep = .signIn
         let flow = DriveBrowser(anchor: window)
         browser = flow
         candidate = nil
         defer { if browser === flow { browser = nil } }
         let attempt = DriveOAuth.Attempt()
         let callback = try await flow.show(oauth.start(attempt), scheme: oauth.scheme)
+        firstSyncStep = .download
         let grant = try await fetch(oauth.exchange(callback, for: attempt))
         try Task.checkCancellation()
         guard browser === flow else { throw CancellationError() }
         return try stage(grant)
+    }
+
+    // Drive listings can lag behind a finished upload. Keep the single OAuth
+    // grant in memory while retrying. A new account is only saved after the
+    // encrypted snapshot validates in Snapshot.openCloud.
+    typealias FirstSnapshot = (bytes: Data, version: String)
+    func fetchFirstSnapshot(_ remote: PhoneDrive) async throws -> FirstSnapshot {
+        try await waitForSnapshot { try await remote.snapshot(ifChanged: nil) }
+    }
+
+    func waitForSnapshot(delays: [Duration] = [.seconds(1), .seconds(2), .seconds(4)],
+                         read: () async throws -> FirstSnapshot?) async throws -> FirstSnapshot {
+        var remaining = delays[...]
+        while true {
+            try Task.checkCancellation()
+            firstSyncStep = .download
+            do {
+                guard let snapshot = try await read() else { throw PhoneError("drive_missing") }
+                try Task.checkCancellation()
+                return snapshot
+            } catch let error as PhoneError {
+                try Task.checkCancellation()
+                guard ["drive_missing", "missing", "cloud_offline", "incomplete"].contains(error.code),
+                      let delay = remaining.popFirst() else {
+                    if error.code == "missing" { throw PhoneError("drive_missing") }
+                    throw error
+                }
+                firstSyncStep = .waiting
+                try await Task.sleep(for: delay)
+            }
+        }
     }
 
     func stage(_ grant: DriveOAuth.Grant) throws -> String {

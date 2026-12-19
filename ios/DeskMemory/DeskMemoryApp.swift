@@ -77,7 +77,12 @@ private struct PrivacyGate: View {
         .task(id: phase) {
             guard phase == .active else { return }
             while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(180)) } catch { return }
+                // resume() checks immediately after unlocking or returning to the
+                // foreground. Retry automatically if the previous fetch failed.
+                let retrying = connection.snapshotProblem != nil
+                let seconds = retrying ? 45 : 180
+                do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+                guard !Task.isCancelled, phase == .active else { return }
                 if unlocked && connection.isSnapshot { await connection.refreshSnapshot() }
             }
         }

@@ -154,6 +154,9 @@ struct RecordFeed: View {
                            "请检查电脑端是否已开启剪贴板记录。")
         }
         if kind == "timeline" { return wording("Try another date.", "选择其他日期试试。") }
+        if connection.isSnapshot && connection.snapshotFolder {
+            return wording("New records will appear automatically after sync.", "下一次同步后会自动显示新记录。")
+        }
         return wording("Pull down to refresh.", "下拉即可刷新。")
     }
     var body: some View {
@@ -163,6 +166,9 @@ struct RecordFeed: View {
                     Text(heading).font(.subheadline.bold())
                     Spacer()
                     if loading { ProgressView().controlSize(.small) }
+                    else if kind != "all" && connection.snapshotRefreshing {
+                        SyncActivity(title: wording("Syncing", "正在同步")).font(.caption)
+                    }
                     else if !connection.isSnapshot, let updated {
                         Text(updated, style: .time).font(.caption.monospacedDigit()).foregroundStyle(Paper.muted)
                             .accessibilityLabel(wording("Refreshed", "上次刷新"))

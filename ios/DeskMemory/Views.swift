@@ -62,39 +62,30 @@ private struct Welcome: View {
     var body: some View {
         GeometryReader { proxy in
             ScrollView {
-                VStack(spacing: 20) {
+                VStack(spacing: 22) {
                     VStack(spacing: 8) {
                         PixelBrain(side: 80)
                         Text("DeskMemory").font(.largeTitle.weight(.heavy))
-                        Text(wording("Search your computer’s memories, even offline.",
-                                     "电脑不在线，也能搜索同步过的记忆。"))
+                        Text(wording("Search offline. Send files both ways.",
+                                     "离线查记录，随时互传文件。"))
                             .font(.subheadline).foregroundStyle(Paper.muted)
                     }.multilineTextAlignment(.center)
                     VStack(alignment: .leading, spacing: 16) {
-                        Text(wording("Sync your iPhone", "同步到 iPhone")).font(.title3.bold())
+                        Text(wording("Connect your computer", "连接电脑")).font(.title3.bold())
                         Label(wording("On your computer, open DeskMemory → Settings → General → iPhone.",
                                       "在电脑端 DeskMemory 打开「设置 → 通用 → iPhone」。"), systemImage: "desktopcomputer")
-                        if DriveLogin.configured {
-                            Label(wording("Choose Google Drive and scan your computer’s QR code below.",
-                                          "选择内置 Google Drive，然后在下方扫描电脑二维码。"), systemImage: "qrcode")
-                            Label(wording("Sign in to the same Google account. No Drive app is needed.",
-                                          "登录同一个 Google 账号。无需安装云盘客户端。"), systemImage: "lock.icloud")
-                        } else {
-                        Label(wording("Save the encrypted copy to a folder in iCloud Drive or another synced drive.",
-                                      "将加密副本存入 iCloud 云盘或其他同步文件夹。"), systemImage: "icloud")
-                        Label(wording("Scan the code, then choose that folder in Files.",
-                                      "扫描电脑上的二维码，在「文件」中选择该文件夹。"), systemImage: "folder")
-                        }
+                        Label(wording("Choose iCloud or Google Drive and scan the code shown there.",
+                                      "选择 iCloud 或 Google Drive，扫描电脑显示的二维码。"), systemImage: "qrcode")
                         PairControl(pairing: $pairing)
                     }
                     .font(.callout).padding(20).outlined(depth: 4)
+                    Label(wording("Records sync automatically and stay read-only.",
+                                  "记录自动同步，手机端只读。"), systemImage: "lock.icloud")
+                        .font(.footnote).foregroundStyle(Paper.muted)
+                        .accessibilityIdentifier("welcome.autoSync")
                     Button(wording("Explore with sample data", "体验演示数据")) { connection.demo() }
                         .font(.headline).frame(minHeight: 44)
                         .disabled(pairing).accessibilityIdentifier("welcome.demo")
-                    Label(wording("Records are read-only. A live QR code also works for direct access with Tailscale.",
-                                  "电脑记录只读。也可用 Tailscale 扫描实时连接码，直接访问电脑。"),
-                          systemImage: "lock")
-                        .font(.footnote).foregroundStyle(Paper.muted)
                 }
                 .padding(24)
                 .frame(maxWidth: 475, minHeight: proxy.size.height)
@@ -104,8 +95,56 @@ private struct Welcome: View {
     }
 }
 
+enum PairSource: Equatable {
+    case iCloud, google, legacy, live
+
+    init(_ qr: String) {
+        if qr.hasPrefix("dmicloud1:") { self = .iCloud }
+        else if qr.hasPrefix("dmcloud1:") { self = .google }
+        else if qr.hasPrefix("dmsnap1:") { self = .legacy }
+        else { self = .live }
+    }
+}
+
+private struct PairProgress: View {
+    @ObservedObject var login = DriveLogin.shared
+    let source: PairSource
+    var body: some View {
+        VStack(spacing: 8) {
+            switch source {
+            case .iCloud:
+                SyncActivity(title: wording("Syncing with iCloud", "正在同步 iCloud 记录"))
+                Text(wording("The first sync can take a moment. Use the same Apple Account as your Mac.",
+                             "首次同步可能需要一点时间。请与 Mac 使用同一 Apple 账户。"))
+            case .google:
+                switch login.firstSyncStep {
+                case .signIn:
+                    SyncActivity(title: wording("Connecting Google Drive", "正在连接 Google Drive"))
+                    Text(wording("Choose the Google account you used on your computer.",
+                                 "请选择电脑端使用的 Google 账号。"))
+                case .download:
+                    SyncActivity(title: wording("Syncing from Google Drive", "正在同步 Google Drive 记录"))
+                case .waiting:
+                    SyncActivity(title: wording("Waiting for Google Drive", "正在等待 Google Drive"))
+                    Text(wording("We’ll keep checking for your records.", "正在自动重试，无需再次扫码。"))
+                }
+            case .legacy:
+                SyncActivity(title: wording("Opening encrypted records", "正在打开加密记录"))
+            case .live:
+                SyncActivity(title: wording("Connecting to your computer", "正在连接电脑"))
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(Paper.muted)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity, minHeight: 48)
+        .accessibilityIdentifier("pair.progress")
+    }
+}
+
 private struct PairControl: View {
     @EnvironmentObject private var connection: Connection
+    @Environment(\.scenePhase) private var phase
     @Binding var pairing: Bool
     @State private var scanning = false
     @State private var code: String?
@@ -113,28 +152,45 @@ private struct PairControl: View {
     @State private var openFiles = false
     @State private var folder = true
     @State private var failure: String?
+    @State private var source = PairSource.live
+    @State private var attempt: Task<Void, Never>?
+    @State private var retryCode: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             if let failure {
                 Text(failure).foregroundStyle(Paper.error).font(.callout)
+                    .accessibilityIdentifier("pair.error")
             }
             if pairing {
-                ProgressView(wording("Connecting…", "正在连接…")).frame(maxWidth: .infinity, minHeight: 48)
+                PairProgress(source: source)
+                Button(wording("Cancel", "取消")) { attempt?.cancel() }
+                    .buttonStyle(.borderless).frame(maxWidth: .infinity, minHeight: 44)
             } else {
+                if let retryCode {
+                    Button(wording("Try again", "重试")) { start(retryCode) }
+                        .buttonStyle(DeskButton(primary: true))
+                        .accessibilityIdentifier("pair.retry")
+                }
                 Button {
                     code = nil
+                    retryCode = nil
                     failure = nil
                     scanning = true
                 } label: {
-                    Label(wording("Scan QR code", "扫描二维码"), systemImage: "qrcode.viewfinder")
+                    Label(wording("Scan QR code", "扫码连接电脑"), systemImage: "qrcode.viewfinder")
                 }
-                .buttonStyle(DeskButton(primary: true)).accessibilityIdentifier("welcome.scan")
+                .buttonStyle(DeskButton(primary: retryCode == nil)).accessibilityIdentifier("welcome.scan")
             }
         }
+        .onChange(of: phase) { _, next in
+            if next == .background { retryCode = nil }
+        }
+        .onDisappear { attempt?.cancel(); retryCode = nil }
         .fullScreenCover(isPresented: $scanning, onDismiss: scanned) {
             QRScanner { value in code = value }
         }
+        // Only legacy user-selected folder codes need Files access.
         .confirmationDialog(wording("Open encrypted records", "打开加密记录"), isPresented: $chooseSource,
                             titleVisibility: .visible) {
             Button(wording("Choose sync folder", "选择同步文件夹")) {
@@ -155,32 +211,60 @@ private struct PairControl: View {
             code = nil
             switch result {
             case .failure(let error): failure = error.localizedDescription
-            case .success(let url):
-                pairing = true
-                Task { @MainActor in
-                    defer { pairing = false }
-                    do { try await connection.openSnapshot(url, key: key) }
-                    catch { failure = error.localizedDescription }
-                }
+            case .success(let url): start(key, file: url)
             }
         }
     }
 
     private func scanned() {
         guard let value = code else { return }
-        if value.hasPrefix("dmsnap1:") {
+        if PairSource(value) == .legacy {
             chooseSource = true
             return
         }
         code = nil
+        start(value)
+    }
+
+    private func start(_ value: String, file: URL? = nil) {
+        guard !pairing, value.utf8.count <= 1024 else {
+            failure = PhoneError("qr").localizedDescription
+            return
+        }
+        source = PairSource(value)
+        retryCode = nil
+        failure = nil
         pairing = true
-        Task { @MainActor in
-            defer { pairing = false }
+        attempt = Task { @MainActor in
+            defer { pairing = false; attempt = nil }
             do {
-                if value.hasPrefix("dmcloud1:") { try await connection.pairCloud(value) }
-                else { try await connection.pair(value) }
+                try Task.checkCancellation()
+                switch source {
+                case .iCloud: try await connection.pairICloud(value)
+                case .google: try await connection.pairCloud(value)
+                case .legacy:
+                    guard let file else { throw PhoneError("local_file") }
+                    try await connection.openSnapshot(file, key: value)
+                case .live: try await connection.pair(value)
+                }
+            } catch is CancellationError {
+                // Closing the permission sheet or cancelling is not a pairing failure.
+            } catch {
+                guard !Task.isCancelled else { return }
+                if source == .google, (error as? PhoneError)?.code == "offline" {
+                    failure = wording("Check your connection and try Google sign-in again.",
+                                      "请检查网络后重新登录 Google。")
+                } else {
+                    failure = error.localizedDescription
+                }
+                // Retain only in this foreground view so a transient issue or
+                // wrong account never requires finding the computer again.
+                if (source == .google || source == .iCloud), phase != .background,
+                   let issue = error as? PhoneError,
+                   !["qr", "drive_config", "invalid"].contains(issue.code) {
+                    retryCode = value
+                }
             }
-            catch { failure = error.localizedDescription }
         }
     }
 }
@@ -253,16 +337,13 @@ private struct ConnectionSheet: View {
                             LabeledContent(wording("Copy created", "副本生成于"),
                                            value: date.formatted(date: .abbreviated, time: .shortened))
                         }
-                        if connection.isCloud {
-                            Label(wording("Google Drive · Encrypted", "内置 Google Drive · 已加密"), systemImage: "lock.icloud")
-                            Text(wording("Pull down for updates. Files appear in Transfer while DeskMemory is open.",
-                                         "下拉可检查记录更新。打开应用时，接收的文件会出现在「秒传」。"))
+                        if connection.snapshotFolder {
+                            SnapshotStatus(showDate: false)
+                            Text(wording("Records update automatically while this app is open. You can search saved records offline.",
+                                         "打开应用时自动同步。没有网络也能查已保存的记录。"))
                         } else {
-                        Text(connection.snapshotFolder
-                             ? wording("Pull down to check the folder for updates. Recent records remain available offline.",
-                                       "下拉检查文件夹更新。已同步的近期记录可以离线查看。")
-                             : wording("A single file may stop updating. Scan again to select a sync folder.",
-                                       "单个文件可能无法持续更新。再次扫码可选择同步文件夹。"))
+                            Text(wording("A single file may stop updating. Scan your computer’s new code to enable automatic sync.",
+                                         "单次导入的文件可能无法持续更新。重新扫描电脑端的新二维码即可自动同步。"))
                         }
                         Text(wording("Deleted records may remain in an older copy. Remove it here to clear this phone.",
                                      "旧副本可能保留电脑已删除的记录。可在此移除手机上的副本。"))
@@ -329,6 +410,38 @@ private struct ConnectionSheet: View {
     }
 }
 
+private struct SnapshotStatus: View {
+    @EnvironmentObject private var connection: Connection
+    var showDate = true
+
+    private var service: String {
+        if connection.isICloud { return "iCloud" }
+        if connection.isCloud { return "Google Drive" }
+        return wording("Offline copy", "离线副本")
+    }
+
+    var body: some View {
+        if connection.snapshotRefreshing {
+            SyncActivity(title: wording("Syncing records", "正在同步记录"))
+        } else {
+            HStack(spacing: 5) {
+                if connection.snapshotProblem != nil || !connection.snapshotFolder {
+                    Label(wording("Offline copy", "离线副本"), systemImage: "internaldrive")
+                } else {
+                    Image(systemName: "checkmark.icloud").foregroundStyle(Paper.success)
+                        .accessibilityLabel(wording("Saved offline", "已保存到本机"))
+                    Text(service)
+                }
+                if showDate, let date = connection.snapshotDate {
+                    Text(date.formatted(date: .numeric, time: .shortened)).lineLimit(1)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("sync.status")
+        }
+    }
+}
+
 private struct Home: View {
     @EnvironmentObject private var connection: Connection
     let session: SessionInfo
@@ -355,10 +468,7 @@ private struct Home: View {
             VStack(spacing: 10) {
                 HStack {
                     if connection.isSnapshot {
-                        Label(wording("Offline copy", "离线副本"), systemImage: "internaldrive")
-                        if let date = connection.snapshotDate {
-                            Text(date.formatted(date: .numeric, time: .shortened)).lineLimit(1)
-                        }
+                        SnapshotStatus()
                     } else {
                         Label(connection.isDemo ? wording("Demo", "演示模式") : session.name,
                               systemImage: connection.isDemo ? "sparkles.rectangle.stack" : "desktopcomputer")
@@ -369,7 +479,7 @@ private struct Home: View {
                 }
                 .font(.caption.weight(.medium)).foregroundStyle(Paper.muted)
                 if connection.isSnapshot {
-                    if let problem = connection.snapshotProblem {
+                    if !connection.snapshotRefreshing, let problem = connection.snapshotProblem {
                         Label(problem, systemImage: "exclamationmark.triangle")
                             .font(.footnote).foregroundStyle(Paper.error)
                     }

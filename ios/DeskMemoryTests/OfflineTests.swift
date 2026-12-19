@@ -226,3 +226,130 @@ final class OfflineTests: XCTestCase {
         XCTAssertFalse(cache.available(file))
     }
 }
+
+extension OfflineTests {
+    func testICloudQRIsAChannelAndKeyOnly() throws {
+        let channel = String(repeating: "01af", count: 8)
+        let qr = "dmicloud1:" + channel + ":" + key.base64EncodedString()
+        let pair = try ICloudLocation.parse(qr)
+        XCTAssertEqual(pair.0, channel)
+        XCTAssertEqual(pair.1, key)
+        for wrong in ["../" + channel, channel.uppercased(), " ", String(channel.dropFirst()), channel + ":dir"] {
+            XCTAssertThrowsError(try ICloudLocation.parse("dmicloud1:" + wrong + ":" + key.base64EncodedString()))
+        }
+        XCTAssertThrowsError(try ICloudLocation.parse(qr + ":more"))
+        XCTAssertThrowsError(try ICloudLocation.parse("dmicloud1:" + channel + ":AAAA"))
+        XCTAssertThrowsError(try ICloudLocation.parse("dmcloud1:" + channel + ":" + key.base64EncodedString()))
+    }
+
+    @MainActor
+    func testNativeICloudJoinsWithQRAndOnlyReadsItsContainer() async throws {
+        try XCTSkipIf(Snapshot.hasSavedSession, "Use a clean simulator")
+        let fm = FileManager.default
+        let container = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let channel = String(repeating: "42", count: 16)
+        let root = container.appendingPathComponent("Channels/" + channel + "/DeskMemory Sync", isDirectory: true)
+        let inbox = root.appendingPathComponent("To iPhone", isDirectory: true)
+        try fm.createDirectory(at: inbox, withIntermediateDirectories: true)
+        defer { Snapshot.remove(); try? fm.removeItem(at: container) }
+        let qr = "dmicloud1:" + channel + ":" + key.base64EncodedString()
+        let file = root.appendingPathComponent("DeskMemory.dmsnap")
+        let stub = root.appendingPathComponent(".DeskMemory.dmsnap.icloud")
+        let initial = first
+        try Data().write(to: stub)
+        let provider = ICloudProvider(account: { "Alice" as NSString }, container: {
+            XCTAssertFalse(Thread.isMainThread)
+            return container
+        }, request: { url in
+            XCTAssertEqual(url.path, file.path)
+            try initial.write(to: url, options: .atomic)
+            try fm.removeItem(at: stub)
+        })
+        let original = try await Snapshot.openICloud(qr, service: provider)
+        XCTAssertEqual(original.session.name, "Test Mac")
+        XCTAssertTrue(original.hasFolder)
+        XCTAssertFalse(original.isCloud)
+        XCTAssertNotNil(original.iCloud)
+        XCTAssertNil(original.bookmark)
+        // Cross-language receipt fixture from the desktop HMAC for this channel.
+        let receipt = root.appendingPathComponent("Imported-7e66470882939013320241ef1f89d411")
+        for _ in 0..<100 where !fm.fileExists(atPath: receipt.path) {
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        XCTAssertEqual(try Data(contentsOf: receipt), Data([1]))
+
+        let restored = try await Snapshot.resume(service: provider)
+        let copy = try XCTUnwrap(restored)
+        let payload = Data("跨网传输".utf8)
+        try payload.write(to: inbox.appendingPathComponent("test.txt"))
+        let incoming = try await copy.files()
+        let item = try XCTUnwrap(incoming.first)
+        XCTAssertEqual(item.name, "test.txt")
+        let downloaded = try await copy.download(item) { _ in }
+        defer { try? fm.removeItem(at: downloaded.deletingLastPathComponent()) }
+        XCTAssertEqual(try Data(contentsOf: downloaded), payload)
+        let sent = try await copy.upload(downloaded) { _ in }
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("From iPhone/" + sent.name)), payload)
+        try replacement.write(to: file, options: .atomic)
+        let changed = await copy.refresh()
+        XCTAssertTrue(changed)
+        let clips = await copy.list(kind: "clip", q: "", day: "", cursor: "")
+        XCTAssertTrue(clips.items.isEmpty)
+
+        let other = ICloudProvider(account: { "Bob" as NSString }, container: {
+            XCTFail("Accessed another Apple account")
+            return container
+        }, request: { _ in XCTFail("Downloaded from another Apple account") })
+        let saved = try await Snapshot.resume(service: other)
+        let switched = try XCTUnwrap(saved)
+        let didRead = await switched.refresh()
+        XCTAssertFalse(didRead)
+        XCTAssertNotNil(switched.problem)
+        do {
+            _ = try await switched.upload(downloaded) { _ in }
+            XCTFail("Sent to another Apple account")
+        } catch let error as PhoneError { XCTAssertEqual(error.code, "icloud_changed") }
+        let unavailable = ICloudProvider(account: { nil }, container: { nil }, request: { _ in })
+        let offline = try await Snapshot.resume(service: unavailable)
+        XCTAssertEqual(offline?.session.name, "Test Mac")
+        let offlineChanged = await offline?.refresh()
+        XCTAssertEqual(offlineChanged, false)
+    }
+
+    @MainActor
+    func testNativeICloudCancelsOrRejectsCorruptPairWithoutReplacingCache() async throws {
+        try XCTSkipIf(Snapshot.hasSavedSession, "Use a clean simulator")
+        let fm = FileManager.default
+        let container = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let channel = String(repeating: "76", count: 16)
+        let root = container.appendingPathComponent("Channels/" + channel + "/DeskMemory Sync", isDirectory: true)
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { Snapshot.remove(); try? fm.removeItem(at: container) }
+        let qr = "dmicloud1:" + channel + ":" + key.base64EncodedString()
+        let file = root.appendingPathComponent("DeskMemory.dmsnap")
+        let provider = ICloudProvider(account: { "Alice" as NSString }, container: { container }, request: { _ in })
+        try first.write(to: container.appendingPathComponent("DeskMemory.dmsnap"))
+        let original = try await Snapshot.open(container, key: "dmsnap1:" + key.base64EncodedString())
+        let pending = Task { try await Snapshot.openICloud(qr, service: provider) }
+        try await Task.sleep(for: .milliseconds(50))
+        pending.cancel()
+        do {
+            _ = try await pending.value
+            XCTFail("Canceled pairing was accepted")
+        } catch is CancellationError {}
+        try Data("invalid".utf8).write(to: file)
+        do {
+            _ = try await Snapshot.openICloud(qr, service: provider)
+            XCTFail("Invalid iCloud archive accepted")
+        } catch let error as PhoneError { XCTAssertEqual(error.code, "invalid") }
+        let saved = try await Snapshot.resume()
+        XCTAssertEqual(saved?.inboxHistory.pair, original.inboxHistory.pair)
+        let files = try fm.contentsOfDirectory(atPath: root.path)
+        XCTAssertTrue(files.filter { $0.hasPrefix("Imported-") }.isEmpty)
+        XCTAssertNil(saved?.iCloud)
+        try fm.removeItem(at: root)
+        try fm.createSymbolicLink(at: root, withDestinationURL: container)
+        let access = ICloudAccess(try provider.location(channel), provider: provider)
+        XCTAssertThrowsError(try access.folder())
+    }
+}

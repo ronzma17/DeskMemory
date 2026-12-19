@@ -317,6 +317,7 @@ private struct Pairing: Codable {
 @MainActor
 final class Connection: ObservableObject {
     @Published private(set) var session: SessionInfo?
+    @Published private(set) var snapshotRefreshing = false
     private var snapshot: Snapshot?
     private var pairing: Pairing?
     private var client: Bridge?
@@ -328,6 +329,7 @@ final class Connection: ObservableObject {
     var isDemo: Bool { session != nil && pairing == nil && snapshot == nil }
     var isSnapshot: Bool { snapshot != nil }
     var isCloud: Bool { snapshot?.isCloud ?? false }
+    var isICloud: Bool { snapshot?.iCloud != nil }
     var cloudOnline: Bool { isCloud && DriveLogin.configured }
     var hasSnapshot: Bool { snapshot != nil || Snapshot.hasSavedSession }
     var hasLive: Bool { pairing != nil || Pairing.exists }
@@ -441,13 +443,21 @@ final class Connection: ObservableObject {
         displaySnapshot(opened)
     }
 
+    func pairICloud(_ qr: String) async throws {
+        try await replaceSnapshot { try await Snapshot.openICloud(qr) }
+    }
+
     func pairCloud(_ qr: String) async throws {
+        try await replaceSnapshot { try await Snapshot.openCloud(qr) }
+    }
+
+    private func replaceSnapshot(_ open: () async throws -> Snapshot) async throws {
         guard !pending, !isDemo else { throw PhoneError("busy") }
         pending = true
         let previous = modeID
         defer { pending = false }
         do {
-            let opened = try await Snapshot.openCloud(qr)
+            let opened = try await open()
             guard previous == modeID else { throw CancellationError() }
             pauseLive()
             displaySnapshot(opened)
@@ -506,7 +516,9 @@ final class Connection: ObservableObject {
     }
 
     func refreshSnapshot() async {
-        guard let opened = snapshot, !pending else { return }
+        guard let opened = snapshot, !pending, !snapshotRefreshing, !Task.isCancelled else { return }
+        snapshotRefreshing = true
+        defer { snapshotRefreshing = false }
         let updated = await opened.refresh()
         guard opened === snapshot else { return }
         if updated { session = opened.session }

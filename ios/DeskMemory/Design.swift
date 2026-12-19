@@ -193,3 +193,35 @@ struct SearchField: View {
         submit()
     }
 }
+
+// Three pixel dots echo the paper pattern. Keep their layout fixed and keep
+// the label stable for VoiceOver. Stop animating while the app is inactive.
+struct SyncActivity: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Text(title)
+            if reduceMotion || phase != .active {
+                Text("…").accessibilityHidden(true)
+            } else {
+                TimelineView(.periodic(from: .now, by: 0.3)) { time in
+                    let step = Int(time.date.timeIntervalSinceReferenceDate / 0.3) % 3
+                    HStack(spacing: 3) {
+                        ForEach(0..<3, id: \.self) { index in
+                            RoundedRectangle(cornerRadius: 1)
+                                .frame(width: 5, height: 5)
+                                .opacity(index == step ? 1 : 0.32)
+                        }
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+        }
+        .foregroundStyle(Paper.accent)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+    }
+}

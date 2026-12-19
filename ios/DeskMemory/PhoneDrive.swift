@@ -66,6 +66,22 @@ struct PhoneDrive {
         return listing.files
     }
 
+    // Best-effort acknowledgement, sent after the keychain and archive commit.
+    // Use the existing desktop inbox query, with no extra polling or user data.
+    func acknowledgeImport() async throws {
+        var req = try request(Self.api, ["fields": "id"])
+        req.httpMethod = "POST"
+        req.timeoutInterval = 12
+        req.setValue("application/json; charset=UTF-8", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: [
+            "parents": ["appDataFolder"],
+            "name": prefix + "d-" + ImportReceipt.tag(channel: channel, key: key),
+            "description": "dm-import-v1",
+            "mimeType": "application/octet-stream"
+        ])
+        _ = try await DriveTransport.send(req, session: http, maxBytes: 4096)
+    }
+
     func snapshot() async throws -> Data {
         guard let result = try await snapshot(ifChanged: nil) else { throw PhoneError("drive_missing") }
         return result.bytes

@@ -564,7 +564,7 @@ struct Transfers: View {
                 HStack(spacing: 10) { sendButtons.fixedSize(horizontal: true, vertical: false) }
                 VStack(spacing: 10) { sendButtons }
             }
-            if connection.isCloud {
+            if connection.isCloud || connection.isICloud {
                 Label(wording("Your computer receives files when it’s online and DeskMemory is running.",
                               "电脑联网并运行 DeskMemory 后自动接收文件。"),
                       systemImage: "icloud").foregroundStyle(Paper.muted).font(.footnote)
@@ -880,6 +880,8 @@ struct Transfers: View {
                 if connection.isCloud {
                     notice = wording("Uploaded \(count). Waiting for your computer to collect them.",
                                      "已上传 \(count) 项，等待电脑接收。")
+                } else if connection.isICloud {
+                    notice = wording("Queued \(count) for iCloud sync.", "已将 \(count) 项交给 iCloud 同步。")
                 } else if connection.isSnapshot {
                     notice = wording("Saved \(count) to the sync folder.", "已将 \(count) 项存入同步文件夹。")
                 } else {

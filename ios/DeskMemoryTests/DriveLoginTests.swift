@@ -2,6 +2,15 @@ import XCTest
 @testable import DeskMemory
 
 final class DriveLoginTests: XCTestCase {
+    func testOnlyLegacyQRUsesFilePicker() {
+        let key = Data(repeating: 17, count: 32).base64EncodedString()
+        let channel = String(repeating: "b", count: 32)
+        XCTAssertEqual(PairSource("dmicloud1:\(channel):\(key)"), .iCloud)
+        XCTAssertEqual(PairSource("dmcloud1:\(channel):\(key)"), .google)
+        XCTAssertEqual(PairSource("dmsnap1:\(key)"), .legacy)
+        XCTAssertEqual(PairSource(#"{"v":1}"#), .live)
+    }
+
     func testAuthorizationUsesConfiguredClientAndPKCE() throws {
         for id in [nil, "", "disabled-deskmemory", "123.invalid", "bad/123", "123\n"] as [String?] {
             XCTAssertNil(DriveOAuth(identifier: id))
@@ -90,5 +99,65 @@ final class DriveLoginTests: XCTestCase {
         } catch let error as PhoneError {
             XCTAssertEqual(error.code, "drive_auth")
         }
+    }
+
+    @MainActor
+    func testFirstSyncToleratesCloudListingLagWithoutLoggingInAgain() async throws {
+        let login = DriveLogin(client: nil) { _ in
+            XCTFail("Waiting for a new snapshot must not request new credentials")
+            throw PhoneError("drive_auth")
+        }
+        var reads = 0
+        let first = try await login.waitForSnapshot(delays: [.zero, .zero, .zero]) {
+            reads += 1
+            switch reads {
+            case 1: throw PhoneError("drive_missing")
+            case 2: throw PhoneError("cloud_offline")
+            case 3: return nil
+            default: return (Data([1, 2]), "v1")
+            }
+        }
+        XCTAssertEqual(reads, 4)
+        XCTAssertEqual(first.bytes, Data([1, 2]))
+        XCTAssertEqual(first.version, "v1")
+    }
+
+    @MainActor
+    func testFirstSyncRetriesAreBoundedAndNeverRetryRejectedAuthorization() async {
+        let login = DriveLogin(client: nil) { _ in throw PhoneError("drive_auth") }
+        for (code, expected) in [("drive_missing", 3), ("drive_auth", 1), ("invalid", 1), ("drive_quota", 1)] {
+            var reads = 0
+            do {
+                _ = try await login.waitForSnapshot(delays: [.zero, .zero]) {
+                    reads += 1
+                    throw PhoneError(code)
+                }
+                XCTFail("Must report sync failure")
+            } catch {
+                XCTAssertEqual((error as? PhoneError)?.code, code)
+            }
+            XCTAssertEqual(reads, expected)
+        }
+    }
+
+    @MainActor
+    func testCancelFirstSyncStopsPolling() async {
+        let login = DriveLogin(client: nil) { _ in throw PhoneError("drive_auth") }
+        var reads = 0
+        let task = Task { @MainActor in
+            try await login.waitForSnapshot(delays: [.seconds(2)]) {
+                reads += 1
+                throw PhoneError("drive_missing")
+            }
+        }
+        for _ in 0..<100 where reads == 0 { await Task.yield() }
+        task.cancel()
+        do {
+            _ = try await task.value
+            XCTFail("Cancellation should not return a snapshot")
+        } catch {
+            XCTAssertTrue(error is CancellationError)
+        }
+        XCTAssertEqual(reads, 1)
     }
 }
