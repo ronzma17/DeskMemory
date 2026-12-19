@@ -5,13 +5,23 @@ cd "$(dirname "$0")/../.."
 [[ $(uname -s) == Darwin ]] || { echo "Requires macOS 14+."; exit 1; }
 mode=${1:---preview}
 case "$mode" in
-    --preview|--release|--icloud-dev|--icloud-release) ;;
-    *) echo "Use --preview, --release, --icloud-dev [--launch] or --icloud-release"; exit 2 ;;
+    --preview|--release|--icloud-dev|--icloud-local|--icloud-release) ;;
+    *) echo "Use --preview, --release, --icloud-dev [--launch], --icloud-local [--launch] or --icloud-release"; exit 2 ;;
 esac
-if [[ $# -gt 1 && ( "$mode" != --icloud-dev || "$2" != --launch || $# -ne 2 ) ]]; then
-    echo "--launch applies only to --icloud-dev"; exit 2
+if [[ $# -gt 1 && ( ( "$mode" != --icloud-dev && "$mode" != --icloud-local ) || "${2:-}" != --launch || $# -ne 2 ) ]]; then
+    echo "--launch applies only to --icloud-dev and --icloud-local"; exit 2
 fi
 identity=""
+hook=""
+if [[ "$mode" == --icloud-local ]]; then
+    # Local QA with an existing Developer ID profile. No notary submission or release artifact.
+    DM_ICLOUD_PROFILE=${DM_ICLOUD_PROFILE:-"$HOME/Downloads/DeskMemory.provisionprofile"}
+    hook="$PWD/packaging/macos/pairtest_runtime.py"
+    if [[ ! -f "$DM_ICLOUD_PROFILE" ]]; then
+        echo "Missing DeskMemory.provisionprofile in Downloads. Set DM_ICLOUD_PROFILE to the downloaded file path." >&2
+        exit 2
+    fi
+fi
 if [[ "$mode" == --release || "$mode" == --icloud-release ]]; then
     identity=${DM_SIGN_IDENTITY:?Set the Developer ID Application identity from your login keychain}
     [[ "$identity" == "Developer ID Application: "* ]] || { echo "Expected Developer ID Application"; exit 2; }
@@ -30,6 +40,9 @@ if [[ "$mode" == --icloud-* ]]; then
     # Stage the exact profile being validated. It must remain in the signed app.
     cp "$DM_ICLOUD_PROFILE" "$work/embedded.provisionprofile"
     identity=$(python packaging/macos/icloud_signing.py "$work" "$mode" "$identity")
+    if [[ "$mode" == --icloud-local ]]; then
+        echo "Developer ID and iCloud profile match. Building the local DeskMemory test app…"
+    fi
 fi
 export PYTHONPATH="$PWD"
 python - "$work" <<'PY'
@@ -50,6 +63,7 @@ iconutil -c icns "$work/DeskMemory.iconset"
 out="$PWD/dist/mac-$(uname -m)"
 version=$(python -c 'from deskmemory import __version__;print(__version__)')
 python -m PyInstaller --clean --onedir --windowed --name DeskMemory ${identity:+--codesign-identity "$identity"} \
+    ${hook:+--runtime-hook "$hook"} \
     --distpath "$work/dist" --workpath "$work/build" --specpath "$work" \
     --osx-bundle-identifier com.mydeskmemory.deskmemory --icon "$work/DeskMemory.icns" \
     --add-data "$PWD/deskmemory/web:deskmemory/web" \
@@ -75,7 +89,7 @@ PY
 if [[ "$mode" == --icloud-* ]]; then
     cp "$work/embedded.provisionprofile" "$app/Contents/"
     stamp=--timestamp=none
-    if [[ "$mode" == --icloud-release ]]; then stamp=--timestamp; fi
+    if [[ "$mode" == --icloud-release || "$mode" == --icloud-local ]]; then stamp=--timestamp; fi
     codesign --force --options runtime "$stamp" --sign "$identity" --entitlements "$work/icloud.entitlements" "$app"
     codesign --verify --deep --strict "$app"
     codesign -d --entitlements - --xml "$app" > "$work/claimed.plist"
@@ -86,12 +100,17 @@ work = Path(sys.argv[1])
 if plistlib.loads((work / "claimed.plist").read_bytes()) != plistlib.loads((work / "icloud.entitlements").read_bytes()):
     raise SystemExit("Unexpected entitlements in the signed iCloud application.")
 CHECK
-    if [[ "$mode" == --icloud-dev ]]; then
+    if [[ "$mode" == --icloud-dev || "$mode" == --icloud-local ]]; then
         mkdir -p "$out"
-        devdir=$(mktemp -d "$out/icloud-dev.XXXXXX")
+        devdir=$(mktemp -d "$out/${mode#--}.XXXXXX")
         ditto "$app" "$devdir/DeskMemory.app"
-        echo "Registered test Macs only. Signed app at $devdir/DeskMemory.app"
-        if [[ ${2:-} == --launch ]]; then open "$devdir/DeskMemory.app"; fi
+        if [[ "$mode" == --icloud-local ]]; then
+            echo "Local test only, not notarized. Uses DeskMemory-PairTest. Signed app at $devdir/DeskMemory.app"
+            if [[ ${2:-} == --launch ]]; then open -n "$devdir/DeskMemory.app"; fi
+        else
+            echo "Registered test Macs only. Signed app at $devdir/DeskMemory.app"
+            if [[ ${2:-} == --launch ]]; then open "$devdir/DeskMemory.app"; fi
+        fi
         exit 0
     fi
 elif [[ "$mode" == --release ]]; then

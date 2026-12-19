@@ -63,7 +63,20 @@ git -C "$HOME/DeskMemory-iPhone" merge --ff-only FETCH_HEAD
 
 同一 Apple 开发团队需为两端开启 [iCloud Documents](https://developer.apple.com/documentation/xcode/configuring-icloud-services)，把两个 App ID 都关联到 `iCloud.com.mydeskmemory.companion`。只需这个容器，无需创建用户文件夹。打开 Xcode，检查目标的 Signing & Capabilities 中已勾选 iCloud Documents 和共享容器，默认 iOS Bundle ID 为 `com.mydeskmemory.companion`。模拟器不带该权限。
 
-Mac App ID 为 `com.mydeskmemory.deskmemory`。将匹配的 Apple Development 签名证书和私钥安装到登录钥匙串，下载包含此测试 Mac 的 Mac 开发描述文件。以下命令假设文件名是 `DeskMemory.provisionprofile`，已有开发环境包含 PyInstaller。脚本会核对团队、应用、容器、有效期和证书，签名后验证实际授权，再自动启动。
+Mac App ID 为 `com.mydeskmemory.deskmemory`。两种本机签名方式任选其一。先退出运行中的 DeskMemory，避免测试时打开旧窗口。
+
+**用 Developer ID 在当前 Mac 上测试**。开发者后台在 Profiles → Distribution → Developer ID 选择上述 Mac App ID 和本机持有私钥的 Developer ID Application 证书。把下载的描述文件保留在 `~/Downloads/DeskMemory.provisionprofile`。在现有测试工作目录下执行以下命令。
+
+```bash
+source "$HOME/DeskMemory/.venv/bin/activate"
+bash packaging/macos/build.sh --icloud-local --launch
+```
+
+脚本会自动匹配钥匙串中的签名身份。如文件改过名，请在运行前用 `export DM_ICLOUD_PROFILE="/实际路径/文件名.provisionprofile"` 指向下载的文件。只需本机签名，无需注册这台 Mac。生成的 App 位于 `dist/mac-*/icloud-local.*/DeskMemory.app`，验证签名与权限后启动。再次打开时可直接双击该 App。此包仅供本机测试，不提交公证、不生成安装镜像，请勿分发。
+
+应用使用 `~/Library/Application Support/DeskMemory-PairTest` 里的登录状态和本地记录，不会改写正常版本的登录启动项。首次使用这个目录可能需要登录。该目录与主库独立，云账号和收件目录仍可能共用。测试时请用无敏感信息的文件。换到新配对前先将手机上的重要收件另存。
+
+**用 Apple Development 在已注册的 Mac 上测试**。将匹配的 Apple Development 签名证书和私钥安装到登录钥匙串，下载包含此测试 Mac 的 Mac 开发描述文件。以下命令假设文件名是 `DeskMemory.provisionprofile`，已有开发环境包含 PyInstaller。脚本会核对团队、应用、容器、有效期和证书，签名后验证实际授权，再自动启动。
 
 ```bash
 cd "$HOME/DeskMemory-iPhone"

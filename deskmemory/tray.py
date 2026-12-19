@@ -115,7 +115,7 @@ def mac_agent_path() -> Path:
 
 def offer_mac_login() -> bool:
     """Offer the login default only for an installed app, never a mounted DMG or source run."""
-    if sys.platform != "darwin" or not frozen():
+    if sys.platform != "darwin" or not frozen() or os.environ.get("DESKMEMORY_PAIR_TEST") == "1":
         return False
     exe = Path(sys.executable).resolve()
     bundle = exe.parents[2] if len(exe.parents) >= 3 else None
@@ -137,8 +137,11 @@ def _mac_agent() -> dict:
             "WorkingDirectory": str(Path(__file__).resolve().parent.parent)}
 
 
-def _mac_autostart_enabled() -> bool:
+def _mac_autostart_enabled() -> bool | None:
     import plistlib
+    # Do not redirect the regular app's login item to a temporary test build.
+    if os.environ.get("DESKMEMORY_PAIR_TEST") == "1":
+        return None
     try:
         with open(mac_agent_path(), "rb") as f:
             have = plistlib.load(f)
@@ -151,6 +154,8 @@ def _mac_autostart_enabled() -> bool:
 
 def _mac_set_autostart(on: bool) -> None:
     import plistlib
+    if os.environ.get("DESKMEMORY_PAIR_TEST") == "1":
+        raise ValueError("Login items are unavailable in this test build.")
     path = mac_agent_path()
     if not on:
         path.unlink(missing_ok=True)
@@ -172,7 +177,7 @@ def _startup_blocked(name: str) -> bool:
     return isinstance(value, bytes) and value[:1] in (b"\x03", b"\x07")
 
 
-def autostart_enabled() -> bool:
+def autostart_enabled() -> bool | None:
     if sys.platform == "darwin":
         return _mac_autostart_enabled()
     if sys.platform != "win32":

@@ -71,6 +71,9 @@ def main(work, release, requested):
 
 if __name__ == "__main__":
     try:
-        main(Path(sys.argv[1]), sys.argv[2] == "--icloud-release", sys.argv[3])
+        mode = sys.argv[2]
+        if mode not in ("--icloud-dev", "--icloud-local", "--icloud-release"):
+            raise ValueError("Unknown iCloud signing mode.")
+        main(Path(sys.argv[1]), mode in ("--icloud-local", "--icloud-release"), sys.argv[3])
     except (ValueError, TypeError, OSError, subprocess.CalledProcessError, plistlib.InvalidFileException) as exc:
         sys.exit(f"iCloud signing failed. {exc}")
