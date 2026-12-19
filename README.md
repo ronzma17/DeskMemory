@@ -24,6 +24,10 @@ file went? DeskMemory keeps an encrypted record of your screen on your own PC.
 Search a word you remember and you're back on the exact screen, with the time and
 the app. Only remember the gist? Ask AI in plain words.
 
+## iPhone preview
+
+[Set up offline search, read-only history and file transfer on iPhone · 内测与安装指南](docs/iphone.md)
+
 ## What it does
 
 - **Search what you saw.** Type a word, a
