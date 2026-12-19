@@ -408,3 +408,22 @@ def test_simultaneous_lanes_share_one_refresh_without_holding_transport_guard(en
             release.set()
         assert [f.result(timeout=3) for f in futures] == [TOKEN] * 3
         assert refreshed == [True]
+
+
+def test_import_confirmation_is_not_a_file_and_does_not_block_receipt(env):
+    api, new, _ = env
+    client = new()
+    assert client.import_tag == "bd26a542129eb4699a97855328ba90bf"
+    api.insert(PREFIX + "d-" + "b" * 32, b"", "dm-import-v1")
+    assert client.receive(LIVE) == 0 and not client.paired_at
+    name = PREFIX + "d-" + client.import_tag
+    api.insert(name, b"", "dm-import-v1")
+    api.deny_delete = True
+    assert client.receive(LIVE) == 0
+    confirmed = client.paired_at
+    assert confirmed > 0 and not client.inbox.exists()
+    api.deny_delete = False
+    api.phone(b"still delivered", "hello.txt")
+    assert client.receive(LIVE) == 1 and client.paired_at == confirmed
+    assert name in api.deleted
+    assert (client.inbox / "hello.txt").read_bytes() == b"still delivered"

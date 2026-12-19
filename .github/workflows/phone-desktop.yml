@@ -4,12 +4,14 @@ on:
     branches: [feature/ios-companion]
     paths:
       - .github/workflows/phone-desktop.yml
+      - packaging/macos/**
       - deskmemory/phone_*.py
       - deskmemory/tray.py
       - deskmemory/web.py
       - deskmemory/web/index.html
       - tests/test_phone*.py
       - tests/test_transfer_notification.py
+      - tests/test_transfer_integration.py
 permissions:
   contents: read
 concurrency:
@@ -53,7 +55,7 @@ jobs:
         shell: bash
         run: |
           export DESKMEMORY_HOME="$RUNNER_TEMP/PhoneTests"
-          python -m pytest -q tests/test_phone_{ask,live,records,sync,drive,send,delivery,arrivals}.py tests/test_transfer_notification.py tests/test_applock.py tests/test_gift_access.py
+          python -m pytest -q tests/test_phone_{ask,live,records,sync,icloud,mac_packaging,drive,send,delivery,arrivals}.py tests/test_transfer_notification.py tests/test_applock.py tests/test_gift_access.py
       - name: Build and verify Mac preview
         if: runner.os == 'macOS'
         shell: bash
@@ -78,3 +80,22 @@ jobs:
             dist/mac-*/*.sha256
           if-no-files-found: error
           retention-days: 7
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Exercise QR codes, consent, automatic receipt and cross-device transfer with synthetic accounts
+        run: |
+          python -m pip install -r requirements.txt playwright zxing-cpp
+          python -m playwright install chromium
+          export DESKMEMORY_HOME="$RUNNER_TEMP/PhoneTests"
+          python -m pytest -q tests/test_phone_ui.py tests/test_phone_google_ui.py tests/test_transfer_integration.py

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -161,17 +162,95 @@ def _fsync_folder(folder):
             os.close(fd)
 
 
-class DriveBox:
-    """One opt-in channel. The caller schedules one inbox reader and one writer."""
+class ReceiptInbox:
+    """Publish completed files without overwrites, including after a crash.
 
-    def __init__(self, root, channel, key, inbox, get_token):
+    iCloud and Drive both keep this encrypted journal in the local profile.
+    No network request or cloud credential is needed for local publication.
+    """
+
+    def __init__(self, root, channel, key, inbox):
         if not _HEX.fullmatch(channel) or len(key) != 32:
             raise ValueError("Invalid transfer channel")
-        self.prefix = "dm1-" + channel + "-"
+        # Sent only after an iPhone has opened and committed this channel.
+        # This optional UI signal never grants access to records or files.
+        self.import_tag = hmac.digest(key, b"DeskMemory:imported:v1:" + channel.encode("ascii"),
+                                      "sha256")[:16].hex()
         self.cipher = AESGCM(key)
         self.inbox = Path(inbox)
         self.receipts = Path(root) / ("phone-receipts-" + channel)
+
+    def _write_receipt(self, path, label, state):
+        data = _seal(self.cipher, label + ":receipt", json.dumps(state, ensure_ascii=False).encode())
+        with tempfile.NamedTemporaryFile(dir=self.receipts, delete=False) as f:
+            tmp = Path(f.name)
+            try:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+                f.close()
+                os.replace(tmp, path)
+                _fsync_folder(self.receipts)
+            finally:
+                f.close()
+                tmp.unlink(missing_ok=True)
+
+    def _received(self, receipt, label):
+        if not receipt.exists():
+            return False
+        if receipt.is_symlink() or receipt.stat().st_size > 4096:
+            raise OSError("Invalid receipt")
+        state = json.loads(_open(self.cipher, label + ":receipt", receipt.read_bytes()))
+        if state == "done":
+            return True
+        # A process may have exited between the atomic publish and marking it
+        # complete. Only the exact staged inode proves that the move succeeded.
+        candidate = self.inbox / _name(state["name"])
+        try:
+            if _stamp(candidate.lstat()) != state["stamp"]:
+                return False
+        except FileNotFoundError:
+            return False
+        self._write_receipt(receipt, label, "done")
+        return True
+
+    def _publish_received(self, tmp, name, receipt, label, active, original):
+        stamp = _stamp(tmp.lstat())
+        for n in range(1000):
+            _check(active)
+            candidate = self.inbox / name
+            if n:
+                candidate = candidate.with_name(f"{candidate.stem} ({n}){candidate.suffix}")
+            if candidate.exists() or candidate.is_symlink():
+                continue
+            self._write_receipt(receipt, label, {"name": candidate.name, "stamp": stamp})
+            _check(active)
+            _check_dir(self.inbox.parent)
+            _check_dir(self.inbox)
+            if not os.path.samestat(self.inbox.stat(), original) or _stamp(tmp.lstat()) != stamp:
+                raise OSError("Transfer folder changed")
+            try:
+                if os.name == "nt":
+                    tmp.rename(candidate)   # Windows rename never overwrites
+                else:
+                    os.link(tmp, candidate)
+            except FileExistsError:
+                continue
+            _fsync_folder(self.inbox)
+            self._write_receipt(receipt, label, "done")
+            return candidate.name
+        raise OSError("Too many duplicates")
+
+
+class DriveBox(ReceiptInbox):
+    """One opt-in channel. The caller schedules one inbox reader and one writer."""
+
+    def __init__(self, root, channel, key, inbox, get_token):
+        super().__init__(root, channel, key, inbox)
+        self.prefix = "dm1-" + channel + "-"
         self.get_token = get_token
+        self.paired_at = 0.0
+        self._last_confirmation = None
         self._token = None
         self._expiry = 0.0
         self._guard = threading.Lock()
@@ -350,67 +429,6 @@ class DriveBox:
                 break
         self._next_cleanup = time.monotonic() + (60 if removed == MAX_BATCH else 6 * 3600)
 
-    def _write_receipt(self, path, label, state):
-        data = _seal(self.cipher, label + ":receipt", json.dumps(state, ensure_ascii=False).encode())
-        with tempfile.NamedTemporaryFile(dir=self.receipts, delete=False) as f:
-            tmp = Path(f.name)
-            try:
-                f.write(data)
-                f.flush()
-                os.fsync(f.fileno())
-                f.close()
-                os.replace(tmp, path)
-                _fsync_folder(self.receipts)
-            finally:
-                f.close()
-                tmp.unlink(missing_ok=True)
-
-    def _received(self, receipt, label):
-        if not receipt.exists():
-            return False
-        if receipt.is_symlink() or receipt.stat().st_size > 4096:
-            raise OSError("Invalid receipt")
-        state = json.loads(_open(self.cipher, label + ":receipt", receipt.read_bytes()))
-        if state == "done":
-            return True
-        # A process may have exited between the atomic publish and marking it
-        # complete. Only the exact staged inode proves that the move succeeded.
-        candidate = self.inbox / _name(state["name"])
-        try:
-            if _stamp(candidate.lstat()) != state["stamp"]:
-                return False
-        except FileNotFoundError:
-            return False
-        self._write_receipt(receipt, label, "done")
-        return True
-
-    def _publish_received(self, tmp, name, receipt, label, active, original):
-        stamp = _stamp(tmp.lstat())
-        for n in range(1000):
-            _check(active)
-            candidate = self.inbox / name
-            if n:
-                candidate = candidate.with_name(f"{candidate.stem} ({n}){candidate.suffix}")
-            if candidate.exists() or candidate.is_symlink():
-                continue
-            self._write_receipt(receipt, label, {"name": candidate.name, "stamp": stamp})
-            _check(active)
-            _check_dir(self.inbox.parent)
-            _check_dir(self.inbox)
-            if not os.path.samestat(self.inbox.stat(), original) or _stamp(tmp.lstat()) != stamp:
-                raise OSError("Transfer folder changed")
-            try:
-                if os.name == "nt":
-                    tmp.rename(candidate)   # Windows rename never overwrites
-                else:
-                    os.link(tmp, candidate)
-            except FileExistsError:
-                continue
-            _fsync_folder(self.inbox)
-            self._write_receipt(receipt, label, "done")
-            return candidate.name
-        raise OSError("Too many duplicates")
-
     def _download(self, row, name, size, receipt, active):
         if shutil.disk_usage(self.inbox).free < size + 128 * BLOCK:
             raise OSError("Storage space")
@@ -458,6 +476,18 @@ class DriveBox:
         count = processed = 0
         for row in rows:
             _check(active)
+            # The normal queue listing carries a single metadata-only receipt.
+            # No additional Google polling, user file or phone identifier.
+            if (row["name"] == prefix + self.import_tag and row.get("description") == "dm-import-v1"
+                    and str(row.get("size", 0)) == "0"):
+                if self._last_confirmation != row["id"]:
+                    self.paired_at = time.time()
+                    self._last_confirmation = row["id"]
+                try:
+                    self._delete(row, active)
+                except drive.DriveError:
+                    pass  # A stale marker must never hold up the file queue.
+                continue
             try:
                 name, size = _metadata(self.cipher, row)
             except (InvalidTag, ValueError):

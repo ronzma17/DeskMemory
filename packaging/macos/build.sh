@@ -4,9 +4,15 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 [[ $(uname -s) == Darwin ]] || { echo "Requires macOS 14+."; exit 1; }
 mode=${1:---preview}
-[[ "$mode" == --preview || "$mode" == --release ]] || { echo "Use --preview or --release"; exit 2; }
+case "$mode" in
+    --preview|--release|--icloud-dev|--icloud-release) ;;
+    *) echo "Use --preview, --release, --icloud-dev [--launch] or --icloud-release"; exit 2 ;;
+esac
+if [[ $# -gt 1 && ( "$mode" != --icloud-dev || "$2" != --launch || $# -ne 2 ) ]]; then
+    echo "--launch applies only to --icloud-dev"; exit 2
+fi
 identity=""
-if [[ "$mode" == --release ]]; then
+if [[ "$mode" == --release || "$mode" == --icloud-release ]]; then
     identity=${DM_SIGN_IDENTITY:?Set the Developer ID Application identity from your login keychain}
     [[ "$identity" == "Developer ID Application: "* ]] || { echo "Expected Developer ID Application"; exit 2; }
     profile=${DM_NOTARY_PROFILE:?Set the notarytool keychain profile name}
@@ -16,6 +22,11 @@ if [[ "$mode" == --release ]]; then
 fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+if [[ "$mode" == --icloud-* ]]; then
+    # Stage the exact profile being validated. It must remain in the signed app.
+    cp "${DM_ICLOUD_PROFILE:?Set DM_ICLOUD_PROFILE to the Mac provisioning profile}" "$work/embedded.provisionprofile"
+    identity=$(python packaging/macos/icloud_signing.py "$work" "$mode" "$identity")
+fi
 export PYTHONPATH="$PWD"
 python - "$work" <<'PY'
 import sys, platform, sqlcipher3
@@ -57,9 +68,33 @@ info.update(LSMinimumSystemVersion="14.0", NSHighResolutionCapable=True,
 p.write_bytes(plistlib.dumps(info))
 PY
 # PyInstaller signs nested binaries first. Reseal the outer bundle after plist edits.
-if [[ "$mode" == --release ]]; then
+if [[ "$mode" == --icloud-* ]]; then
+    cp "$work/embedded.provisionprofile" "$app/Contents/"
+    stamp=--timestamp=none
+    if [[ "$mode" == --icloud-release ]]; then stamp=--timestamp; fi
+    codesign --force --options runtime "$stamp" --sign "$identity" --entitlements "$work/icloud.entitlements" "$app"
+    codesign --verify --deep --strict "$app"
+    codesign -d --entitlements - --xml "$app" > "$work/claimed.plist"
+    python - "$work" <<'CHECK'
+from pathlib import Path
+import plistlib, sys
+work = Path(sys.argv[1])
+if plistlib.loads((work / "claimed.plist").read_bytes()) != plistlib.loads((work / "icloud.entitlements").read_bytes()):
+    raise SystemExit("Unexpected entitlements in the signed iCloud application.")
+CHECK
+    if [[ "$mode" == --icloud-dev ]]; then
+        mkdir -p "$out"
+        devdir=$(mktemp -d "$out/icloud-dev.XXXXXX")
+        ditto "$app" "$devdir/DeskMemory.app"
+        echo "Registered test Macs only. Signed app at $devdir/DeskMemory.app"
+        if [[ ${2:-} == --launch ]]; then open "$devdir/DeskMemory.app"; fi
+        exit 0
+    fi
+elif [[ "$mode" == --release ]]; then
     codesign --force --options runtime --timestamp --sign "$identity" "$app"
     codesign --verify --deep --strict "$app"
+fi
+if [[ "$mode" == --release || "$mode" == --icloud-release ]]; then
     # Staple the app itself too. The in-app updater copies it out of the DMG.
     ditto -c -k --keepParent "$app" "$work/submit.zip"
     notarize() {

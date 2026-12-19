@@ -2448,7 +2448,27 @@
   #phoneDialog .meta { margin:4px 0; overflow-wrap:anywhere }
   #phoneDialog select { margin-left:10px; padding:7px; color:var(--ink); background:var(--panel); border:1px solid var(--line); border-radius:6px }
   #phoneControls { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:14px }
-  #phoneRoot { flex:1 1 180px; min-width:0; height:40px; padding:6px 10px; color:var(--ink); background:var(--input); border:1px solid var(--dash); border-radius:6px; font-size:14px }
+  .phoneChoice { display:flex; gap:13px; align-items:center; width:100%; padding:15px; margin:10px 0; background:var(--panel);
+    text-align:left; border:1.5px solid var(--edge); border-radius:9px; box-shadow:2px 2px 0 var(--hard); cursor:pointer; color:var(--ink); font:inherit }
+  .phoneChoice:enabled:is(:hover,:focus-visible) { background:color-mix(in srgb,var(--accent) 7%,var(--panel)); border-color:var(--accent) }
+  .phoneChoice span { flex:1; min-width:0 }
+  .phoneChoice svg { width:16px; height:16px; flex:none }
+  .phoneChoice svg:first-child, .phoneWait svg { width:26px; height:26px; color:var(--accent) }
+  .phoneChoice small { display:block; margin-top:3px; font-size:13px; color:var(--muted) }
+  .phoneWait { display:grid; justify-items:center; text-align:center; gap:9px; padding:28px 8px }
+  #phoneDialog .phoneWait .meta { margin:0 }
+  #phoneDialog .phoneDetails { font-size:13px; margin-top:16px; line-height:1.55 }
+  #phoneSyncStatus { display:flex; align-items:center; gap:8px; font-weight:650; margin:10px 0 5px }
+  #phoneSyncStatus svg { color:var(--accent); width:18px; flex:none }
+  #phoneSyncStatus.issue { color:var(--err) }
+  .phoneDots { display:inline-flex; margin-left:5px; gap:3px; vertical-align:middle }
+  .phoneDots i { width:4px; height:4px; border-radius:50%; background:currentColor }
+  @media (prefers-reduced-motion:no-preference) {
+    .phoneDots i { animation:phoneBeat 1.05s ease-in-out infinite }
+    .phoneDots i:nth-child(2) { animation-delay:140ms }
+    .phoneDots i:nth-child(3) { animation-delay:280ms }
+  }
+  @keyframes phoneBeat { 0%,65%,100% {opacity:.35} 32% {opacity:1; transform:translateY(-3px)} }
   #phonePanel > b { display:block; margin-top:13px }
   #phonePanel .linkbtn { margin:6px 8px 0 0 }
   #dropOv .dropGrid { pointer-events:auto; width:min(92%, 680px); display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; align-items:stretch; }
@@ -2462,8 +2482,6 @@
   #phonePick small { display:block; font-size:13px; margin-top:4px; color:var(--muted); overflow-wrap:anywhere }
   #dropOv .dropbox.over,#phonePick.over,#phonePick:enabled:hover { border-color:var(--accent); border-style:solid;
     background:color-mix(in srgb, var(--accent) 10%, var(--panel)); color:var(--accent) }
-  #phoneDriveIntro { margin:14px 0; padding:14px; border:1px solid var(--line); border-radius:8px; background:var(--bg) }
-  #phoneDriveIntro button { margin-top:8px }
   #phoneTransfer { margin-top:8px; font-size:13px; color:var(--muted) }
   #phoneProgress { display:flex; flex-direction:column; max-height:min(42vh,290px); overflow:auto;
     border:1.5px solid var(--edge); border-radius:9px; margin:12px 0 0; box-shadow:2px 2px 0 var(--hard);
@@ -3317,25 +3335,37 @@ const I18N = {
     phoneInvalid: "Choose individual files with valid names.",
     phoneStorage: "Check available storage and try again.",
     phoneSendFailed: "Transfer interrupted. Check the destination before retrying.",
-    phoneOtherFolder: "Use a synced folder instead",
-    phoneDriveStart: "Sync with Google Drive",
-    phoneDriveInfo: "Sync encrypted records and transfer files inside DeskMemory. No Google Drive app required.",
+    phoneWaiting: "Waiting for iPhone confirmation",
+    phoneConfirmed: "iPhone paired. Records will sync automatically.",
+    phoneICloudLoading: "Receiving from iCloud…",
+    phoneChoose: "Choose a service, then scan the code on your iPhone.",
+    phoneApple: "Use the Apple Account on this Mac",
+    phoneGoogleReady: "Use your connected Google account",
+    phoneGoogle: "Sign in once in your browser",
+    phoneConsent: "Waiting for Google authorization",
+    phoneConsentHint: "Choose your account in the browser. Your QR code will appear here.",
+    phonePairWait: "Your QR code will appear here once the encrypted copy is ready.",
+    phonePairBusy: "Preparing {0} sync",
+    phoneSyncing: "Syncing records",
+    phoneAutomatic: "Automatic sync is on",
+    phoneSyncIssue: "Sync needs attention",
+    phoneAppleScan: "Scan in DeskMemory on an iPhone using the same Apple Account.",
+    phoneAppleError: "Enable iCloud Drive on this Mac and iPhone. Use a signed DeskMemory build with iCloud access.",
+    phoneAppleAccount: "Check that this Mac uses the original Apple Account with iCloud Drive enabled.",
+    phoneAppleFiles: "iCloud protects transferred files.",
+    phoneSnapInfo: "Search up to 3,000 recent records offline and send files from anywhere. The encrypted copy includes some screenshot previews and clipboard history if enabled.",
+    phoneSchedule: "Records update automatically while DeskMemory is running and unlocked. Deletions appear after the next refresh.",
     phoneDriveScan: "Scan in DeskMemory on iPhone and authorize the same Google account.",
     phoneDriveError: "Couldn’t sync with Google Drive. Check your connection, account and available space.",
     phoneDrivePending: "Waiting to sync · {0}",
-    phoneDriveBeta: "The iPhone test build must have Google sign-in configured.",
     phoneDriveAuth: "Google Drive access is missing. Reconnect your Google account.",
-    phoneDriveLink: "Authorize Google Drive in Settings → Backup & restore to sync without the Drive app.",
     phoneInbox: "Open received files",
     phoneExpiry: "Encrypted files sent to iPhone expire on Drive after 7 days.",
     phoneFolder: "Open transfer folder",
     phoneExists: "A copy already exists here. Choose a different parent folder to keep the old copy.", phoneConfirm: "Stop sync and forget this key?",
-    phoneLive: "Live + Ask AI", phoneOffline: "Offline sync", phoneExport: "Start sync", phoneExporting: "Encrypting records…",
-    phoneSnapInfo: "Search up to 3,000 recent records offline, including selected screenshot previews and clipboard history if enabled. While running and unlocked, DeskMemory updates the encrypted copy about every 15 minutes. Deleted records may remain until your iPhone refreshes.",
-    phoneRoot: "Choose an iCloud Drive or Google Drive folder synced to this computer.", phoneBrowse: "Browse…", phonePathHint: "Enter a local folder path",
+    phoneLive: "Live + Ask AI", phoneOffline: "Offline sync",
     phoneSnapReady: "Scan in DeskMemory on iPhone. Then choose the DeskMemory Sync folder in Files.", phoneSnapSecret: "Anyone with this code can read the copy. Keep it private.",
-    phoneTransferNote: "DeskMemory doesn’t encrypt files in To iPhone or From iPhone. Use a private folder.",
-    phoneSynced: "Last export · {0}", phoneSyncNow: "Sync now", phoneSyncStop: "Stop sync", phoneStay: "This computer will forget the sync key. Existing copies stay on your devices and in the cloud.",
+    phoneSynced: "Last export · {0}", phoneSyncStop: "Stop sync", phoneStay: "This computer will forget the sync key. Existing copies stay on your devices and in the cloud.",
     phoneSyncError: "Couldn’t export records. Check the folder and available space, then try again.", phoneHide: "Hide code",
     phoneTeaser: "Search records and transfer files from anywhere.", phoneManage: "Manage connection",
     phoneTitle: "Connect your iPhone", phoneNote: "Sign in to Tailscale on both devices with the same account. Keep this computer awake and DeskMemory running. One iPhone can view your records, including enabled clipboard history, for up to 7 days.",
@@ -3345,7 +3375,7 @@ const I18N = {
     phoneConnected: "iPhone connected", phoneUntil: "Read-only access ends at {0}.", phoneAIOn: "Ask AI is on.", phoneAIOff: "Ask AI is off.",
     phoneStop: "Disconnect", phoneCancel: "Cancel pairing", phoneEnded: "Session ended. You can pair again.",
     phoneNoNet: "Connect this computer to Tailscale, then try again. Offline sync works without Tailscale.", phoneBusy: "DeskMemory is busy. Try again shortly.",
-    phoneError: "Couldn’t verify the connection. Check the status again.", phoneFolderError: "Couldn’t open the folder. Use the path above.",
+    phoneError: "Couldn’t verify the connection. Check the status again.", phoneFolderError: "Couldn’t open the folder. Check access and try again.",
     codeCheckFirst: "Check Junk, Spam, and Other first", codeSearch: "Search all folders for DeskMemory. If the email is in Junk or Spam, mark it as “Not junk”.", codeLatest: "Use only the latest code.",
     codeWait: "Resend in {0}", codeRecent: "A code was requested recently. No new email was sent.",
     codeLimit: "You’ve reached the limit of 5 emails per hour. A code expires after 10 minutes.",
@@ -3475,25 +3505,37 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     phoneInvalid: "请选择名称有效的单个或多个文件。",
     phoneStorage: "请检查存储空间后重试。",
     phoneSendFailed: "传输中断，请检查接收端后重试。",
-    phoneOtherFolder: "改用同步文件夹",
-    phoneDriveStart: "使用 Google Drive 同步",
-    phoneDriveInfo: "在 DeskMemory 内同步加密记录和传送文件，无需安装 Google Drive。",
+    phoneWaiting: "等待 iPhone 确认配对",
+    phoneConfirmed: "iPhone 已配对，记录将自动同步。",
+    phoneICloudLoading: "正在从 iCloud 接收…",
+    phoneChoose: "选一个云端服务，用 iPhone 扫码即可自动同步。",
+    phoneApple: "使用这台 Mac 的 Apple 账户",
+    phoneGoogleReady: "使用已连接的 Google 账号",
+    phoneGoogle: "在浏览器中登录并授权",
+    phoneConsent: "正在等待 Google 授权",
+    phoneConsentHint: "在浏览器中选择账号并允许访问，完成后这里会显示二维码。",
+    phonePairWait: "加密副本准备好后，这里会显示二维码。",
+    phonePairBusy: "正在准备 {0} 同步",
+    phoneSyncing: "正在同步记录",
+    phoneAutomatic: "已开启自动同步",
+    phoneSyncIssue: "同步遇到问题",
+    phoneAppleScan: "在同一 Apple 账户的 iPhone 上打开 DeskMemory 扫码。",
+    phoneAppleError: "请在两端开启 iCloud 云盘，并使用已签名且有 iCloud 权限的 DeskMemory 版本。",
+    phoneAppleAccount: "请确认这台 Mac 已登录配对时的 Apple 账户，并开启了 iCloud 云盘。",
+    phoneAppleFiles: "传输文件由 iCloud 保护。",
+    phoneSnapInfo: "离线可查最近 3,000 条记录，联网可互传文件。加密副本包含部分截图预览和已启用的剪贴板历史。",
+    phoneSchedule: "运行并解锁后自动更新记录。删除的内容会在 iPhone 下次刷新后消失。",
     phoneDriveScan: "用 iPhone 上的 DeskMemory 扫码，并授权同一 Google 账号。",
     phoneDriveError: "Google Drive 同步失败，请检查网络、账号和剩余空间。",
     phoneDrivePending: "等待同步 · {0} 项",
-    phoneDriveBeta: "iPhone 测试版需已配置 Google 登录。",
     phoneDriveAuth: "尚未获得 Google Drive 权限，请重新授权。",
-    phoneDriveLink: "在「设置 → 备份与恢复」授权 Google Drive，无需安装云盘客户端。",
     phoneInbox: "打开接收文件夹",
     phoneExpiry: "发往 iPhone 的加密文件在云端保留 7 天。",
     phoneFolder: "打开传输文件夹",
     phoneExists: "此处已有副本。请选择其他上级文件夹，以保留旧副本。", phoneConfirm: "停止同步并清除本机的同步密钥？",
-    phoneLive: "实时连接 · 问 AI", phoneOffline: "离线同步", phoneExport: "开始同步", phoneExporting: "正在加密记录…",
-    phoneSnapInfo: "离线可查最近 3,000 条记录，包括部分截图预览和已启用的剪贴板历史。DeskMemory 在运行且已解锁时，约每 15 分钟更新加密副本。电脑上删除的记录在 iPhone 刷新后才会消失。",
-    phoneRoot: "选择已同步到本机的 iCloud 云盘或 Google 云端硬盘文件夹。", phoneBrowse: "选择文件夹", phonePathHint: "输入本机文件夹路径",
+    phoneLive: "实时连接 · 问 AI", phoneOffline: "离线同步",
     phoneSnapReady: "在 iPhone 上用 DeskMemory 扫码，然后在「文件」中选择 DeskMemory Sync 文件夹。", phoneSnapSecret: "持码人能读取副本，请勿分享二维码。",
-    phoneTransferNote: "DeskMemory 不会加密 To iPhone 和 From iPhone 中的传输文件。请使用私人文件夹。",
-    phoneSynced: "上次导出 · {0}", phoneSyncNow: "立即同步", phoneSyncStop: "停止同步", phoneStay: "设备和云端已有的副本仍会保留。",
+    phoneSynced: "上次导出 · {0}", phoneSyncStop: "停止同步", phoneStay: "设备和云端已有的副本仍会保留。",
     phoneSyncError: "导出失败，请检查文件夹和剩余空间后重试。", phoneHide: "隐藏二维码",
     phoneTeaser: "随时查电脑记录、互传文件。", phoneManage: "管理连接",
     phoneTitle: "连接 iPhone", phoneNote: "两台设备用同一账号登录 Tailscale，电脑保持唤醒并运行 DeskMemory。一次仅允许一部 iPhone 只读查看记录，最长 7 天。已启用的剪贴板历史也会显示。",
@@ -3503,7 +3545,7 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     phoneConnected: "iPhone 已连接", phoneUntil: "只读访问将在 {0} 结束。", phoneAIOn: "已允许问 AI。", phoneAIOff: "未允许问 AI。",
     phoneStop: "断开连接", phoneCancel: "取消配对", phoneEnded: "连接已结束，可以重新配对。",
     phoneNoNet: "请先在电脑上连接 Tailscale，再重试。离线同步无需 Tailscale。", phoneBusy: "DeskMemory 正忙，请稍后重试。",
-    phoneError: "暂时无法确认连接状态，请重试。", phoneFolderError: "无法打开文件夹，请使用上方路径。",
+    phoneError: "暂时无法确认连接状态，请重试。", phoneFolderError: "无法打开文件夹，请检查访问权限后重试。",
     codeCheckFirst: "先看垃圾邮件和「其他」", codeSearch: "搜索 DeskMemory，查看 Junk、Spam 和 Other。若在垃圾邮件中找到，请标记为“非垃圾邮件”。", codeLatest: "只用最新的验证码。",
     codeWait: "{0} 后重新发送", codeRecent: "刚刚申请过验证码，本次未重复发送。",
     codeLimit: "已达到每小时 5 封的上限。验证码有效期为 10 分钟。",
@@ -3633,25 +3675,37 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     phoneInvalid: "請選擇名稱有效的單個或多個檔案。",
     phoneStorage: "請檢查儲存空間後重試。",
     phoneSendFailed: "傳輸中斷，請檢查接收端後重試。",
-    phoneOtherFolder: "改用同步資料夾",
-    phoneDriveStart: "使用 Google Drive 同步",
-    phoneDriveInfo: "在 DeskMemory 內同步加密記錄及傳送檔案，無須安裝 Google Drive。",
+    phoneWaiting: "等候 iPhone 確認配對",
+    phoneConfirmed: "iPhone 已配對，記錄將自動同步。",
+    phoneICloudLoading: "正在從 iCloud 接收…",
+    phoneChoose: "選擇雲端服務，用 iPhone 掃碼即可自動同步。",
+    phoneApple: "使用這台 Mac 的 Apple 帳號",
+    phoneGoogleReady: "使用已連結的 Google 帳號",
+    phoneGoogle: "在瀏覽器中登入並授權",
+    phoneConsent: "正在等候 Google 授權",
+    phoneConsentHint: "在瀏覽器中選擇帳號並允許存取，完成後這裡會顯示 QR 碼。",
+    phonePairWait: "加密副本準備好後，這裡會顯示 QR 碼。",
+    phonePairBusy: "正在準備 {0} 同步",
+    phoneSyncing: "正在同步記錄",
+    phoneAutomatic: "已開啟自動同步",
+    phoneSyncIssue: "同步遇到問題",
+    phoneAppleScan: "在同一 Apple 帳號的 iPhone 上開啟 DeskMemory 掃碼。",
+    phoneAppleError: "請在兩端開啟 iCloud 雲碟，並使用已簽署且有 iCloud 權限的 DeskMemory 版本。",
+    phoneAppleAccount: "請確認這台 Mac 已登入配對時的 Apple 帳號，並開啟 iCloud 雲碟。",
+    phoneAppleFiles: "傳送檔案由 iCloud 保護。",
+    phoneSnapInfo: "離線可查詢最近 3,000 筆記錄，連網可互傳檔案。加密副本包含部分螢幕截圖預覽和已啟用的剪貼簿記錄。",
+    phoneSchedule: "執行並解鎖後自動更新記錄。刪除的內容會在 iPhone 下次重新整理後消失。",
     phoneDriveScan: "用 iPhone 上的 DeskMemory 掃碼，並授權同一 Google 帳號。",
     phoneDriveError: "Google Drive 同步失敗，請檢查網路、帳號和剩餘空間。",
     phoneDrivePending: "等候同步 · {0} 項",
-    phoneDriveBeta: "iPhone 測試版須已設定 Google 登入。",
     phoneDriveAuth: "尚未取得 Google Drive 權限，請重新授權。",
-    phoneDriveLink: "在「設定 → 備份與還原」授權 Google Drive，無須安裝雲端硬碟應用程式。",
     phoneInbox: "開啟接收資料夾",
     phoneExpiry: "傳送至 iPhone 的加密檔案會在雲端保留 7 天。",
     phoneFolder: "開啟傳輸資料夾",
     phoneExists: "此處已有副本。請選擇其他上層資料夾，以保留舊副本。", phoneConfirm: "停止同步並清除本機的同步金鑰？",
-    phoneLive: "即時連線 · 問 AI", phoneOffline: "離線同步", phoneExport: "開始同步", phoneExporting: "正在加密記錄…",
-    phoneSnapInfo: "離線可查詢最近 3,000 筆記錄，包括部分螢幕截圖預覽和已啟用的剪貼簿記錄。DeskMemory 在執行且已解鎖時，約每 15 分鐘更新加密副本。電腦上刪除的記錄在 iPhone 重新整理後才會消失。",
-    phoneRoot: "選擇已同步到本機的 iCloud 雲碟或 Google 雲端硬碟資料夾。", phoneBrowse: "選擇資料夾", phonePathHint: "輸入本機資料夾路徑",
+    phoneLive: "即時連線 · 問 AI", phoneOffline: "離線同步",
     phoneSnapReady: "在 iPhone 上用 DeskMemory 掃描，接著在「檔案」中選擇 DeskMemory Sync 資料夾。", phoneSnapSecret: "持有此碼的人能讀取副本，請勿分享 QR 碼。",
-    phoneTransferNote: "DeskMemory 不會加密 To iPhone 和 From iPhone 中的傳輸檔案。請使用私人資料夾。",
-    phoneSynced: "上次匯出 · {0}", phoneSyncNow: "立即同步", phoneSyncStop: "停止同步", phoneStay: "裝置與雲端已有的副本仍會保留。",
+    phoneSynced: "上次匯出 · {0}", phoneSyncStop: "停止同步", phoneStay: "裝置與雲端已有的副本仍會保留。",
     phoneSyncError: "匯出失敗，請檢查資料夾和剩餘空間後重試。", phoneHide: "隱藏 QR 碼",
     phoneTeaser: "隨時查詢電腦記錄、互傳檔案。", phoneManage: "管理連線",
     phoneTitle: "連接 iPhone", phoneNote: "兩台裝置使用同一帳號登入 Tailscale，電腦保持喚醒並執行 DeskMemory。一次僅允許一部 iPhone 唯讀查看記錄，最長 7 天。已啟用的剪貼簿記錄也會顯示。",
@@ -3661,7 +3715,7 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     phoneConnected: "iPhone 已連線", phoneUntil: "唯讀存取將在 {0} 結束。", phoneAIOn: "已允許問 AI。", phoneAIOff: "未允許問 AI。",
     phoneStop: "中斷連線", phoneCancel: "取消配對", phoneEnded: "連線已結束，可以重新配對。",
     phoneNoNet: "請先在電腦上連接 Tailscale，再重試。離線同步無需 Tailscale。", phoneBusy: "DeskMemory 正忙，請稍後重試。",
-    phoneError: "暫時無法確認連線狀態，請重試。", phoneFolderError: "無法開啟資料夾，請使用上方路徑。",
+    phoneError: "暫時無法確認連線狀態，請重試。", phoneFolderError: "無法開啟資料夾，請檢查存取權限後再試。",
     codeCheckFirst: "先看垃圾郵件和「其他」", codeSearch: "搜尋 DeskMemory，查看 Junk、Spam 和 Other。若在垃圾郵件中找到，請標示為「非垃圾郵件」。", codeLatest: "只用最新的驗證碼。",
     codeWait: "{0} 後重新傳送", codeRecent: "剛剛申請過驗證碼，本次未重複傳送。",
     codeLimit: "已達到每小時 5 封的上限。驗證碼有效期限為 10 分鐘。",
@@ -6734,6 +6788,9 @@ function upDialog(files) {
 }
 // A send writes a file to the selected queue. Only the phone can confirm receipt.
 const phoneMode = r => r.nativeDrive ? "drive" : "folder";
+const phoneService = r => r.nativeICloud ? "iCloud" : r.nativeDrive ? "Google Drive" : "";
+const phoneDots = '<span class="phoneDots" aria-hidden="true"><i></i><i></i><i></i></span>';
+const phoneSyncLabel = r => r.syncError || r.driveError ? "phoneSyncIssue" : r.syncBusy ? "phoneSyncing" : "phoneAutomatic";
 const phoneBlocked = () => document.body.matches(".auth,.locked,.miniMode,.boot");
 let phoneBatch = null;
 function phoneProgressHost() {
@@ -6767,6 +6824,21 @@ function removePhoneItem(row) {
 
 const phoneActivity = (() => {
   const events = new Map();
+  let status = null;
+  function paintCard() {
+    const node = $("phoneSummary");
+    if (!node) return;
+    const label = status ? status.service + " · " + t(status.label) : t("phoneTeaser");
+    if (node.textContent !== label) {
+      node.textContent = label;
+      if (status?.label === "phoneSyncing") node.insertAdjacentHTML("beforeend",phoneDots);
+    }
+  }
+  function report(r) {
+    status = phoneService(r) ? {service:phoneService(r),label:phoneSyncLabel(r)} : null;
+    paintCard();
+    $("phoneDialog")?.dispatchEvent(new CustomEvent("phoneStatus",{detail:r}));
+  }
   let timer, request, recheck = false, enabled = false, queued = null;
   let since = Date.now()/1000 - 15;
   const visible = () => !document.hidden && !phoneBlocked();
@@ -6778,6 +6850,7 @@ const phoneActivity = (() => {
   }
   function reset() {
     enabled = false;
+    status = null; paintCard();
     since = Date.now()/1000;
     for (const entry of events.values()) dismiss(entry);
     events.clear();
@@ -6820,12 +6893,14 @@ const phoneActivity = (() => {
     const title = row.querySelector("b"), note = row.querySelector("span");
     if (title.textContent !== item.name) title.textContent = title.title = item.name;
     const pct = Math.max(0,Math.min(99,Math.floor((item.progress || 0)*100)));
-    if (active) row.querySelector("progress").value = pct;
+    const materializing = active && item.mode === "folder" && item.progress == null;
+    if (materializing) row.querySelector("progress").removeAttribute("value");
+    else if (active) row.querySelector("progress").value = pct;
     const label = upload
       ? active ? "phoneUploading" : failed ? "phoneUploadFailed" : "phoneUploaded"
       : active ? "phoneDownloading" : failed ? "phoneDownloadFailed"
       : item.mode === "folder" ? "phoneInFolder" : "phoneDownloaded";
-    const text = t(label,pct);
+    const text = t(materializing ? "phoneICloudLoading" : label,pct);
     if (note.textContent !== text) note.textContent = text;
   }
   function updateQueue() {
@@ -6850,7 +6925,6 @@ const phoneActivity = (() => {
     if (index >= 0) queued.names.splice(index,1);
   }
   function update(items) {
-    let queueChanged = false;
     const current = new Set(items.map(item => item.id));
     for (const [id, entry] of events) {
       if (!current.has(id)) { dismiss(entry); events.delete(id); }
@@ -6864,12 +6938,9 @@ const phoneActivity = (() => {
         events.set(item.id,entry);
         match(entry);
       }
-      if (item.direction === "send" && item.state !== "active" && item.state !== entry.state)
-        queueChanged = true;
       show(entry,item);
     }
     updateQueue();
-    if (queueChanged) $("phoneDialog")?.dispatchEvent(new Event("phoneQueued"));
     const box = $("phoneProgress");
     if (box) box.classList.toggle("failed",!!box.querySelector(".failed"));
   }
@@ -6895,7 +6966,8 @@ const phoneActivity = (() => {
     if (r?.active && Array.isArray(r.transfers)) {
       enabled = true;
       update(r.transfers);
-    } else if (r?.active === false) reset();
+      report(r);
+    } else if (r?.active === false) { reset(); report(r); }
     if (recheck) { recheck = false; refresh(); }
     // A saved pairing can resume on a worker after the page has opened.
     // When inactive, check at most once a minute apart from focus or pairing changes.
@@ -6903,6 +6975,8 @@ const phoneActivity = (() => {
   }
   function pairing(r, op) {
     if (!r || r.error || phoneBlocked()) return;
+    // Ignore any transfer response from before this code was issued.
+    if (r.snapshotQR) pause();
     if ((op === "syncStop" && !r.syncing) || (op === "stop" && r.state === "off")) {
       pause(); reset();
       removePhoneItem(document.querySelector("#phoneProgress .phoneLocal"));
@@ -6918,7 +6992,7 @@ const phoneActivity = (() => {
   }).observe(document.body,{attributes:true,attributeFilter:["class"]});
   document.addEventListener("visibilitychange",() => visible() ? refresh() : pause());
   window.addEventListener("focus",refresh);
-  return {staging,pairing};
+  return {staging,pairing,paintCard};
 })();
 
 async function phoneFiles(files, mode) {
@@ -6994,10 +7068,7 @@ async function phoneFiles(files, mode) {
   note.textContent = reason ? t("phonePartial",completed,files.length,t(reason)) : t("phoneDone_"+mode,completed);
   stop.textContent = t("close");
   stop.onclick = () => { observer.disconnect(); removePhoneItem(bar); };
-  if (mode === "drive" && completed) {
-    if (!reason) phoneActivity.staging(bar,staged,started);
-    $("phoneDialog")?.dispatchEvent(new Event("phoneQueued"));
-  }
+  if (mode === "drive" && completed && !reason) phoneActivity.staging(bar,staged,started);
   // Release file references as soon as the local transfer is complete.
   files.length = 0;
   setTimeout(() => { observer.disconnect(); removePhoneItem(bar); }, reason ? 15000 : 8000);
@@ -7022,10 +7093,10 @@ async function phoneFiles(files, mode) {
     const r = await api("/api/phone",{action:"status"}).catch(() => null);
     if (generation !== id || phoneBlocked()) return;
     const modes = [];
-    if (r?.syncing) modes.push(phoneMode(r));
+    if (r?.syncing && (!r.nativeICloud || r.snapshotFolder && r.syncError !== "icloud_unavailable")) modes.push(phoneMode(r));
     if (r?.state === "connected") modes.push("live");
     $("phoneTargets").innerHTML = modes.length
-      ? modes.map(mode => box(mode,t("phoneSend"),t("phoneVia_"+mode))).join("")
+      ? modes.map(mode => box(mode,t("phoneSend"),mode === "folder" && r.nativeICloud ? "iCloud" : t("phoneVia_"+mode))).join("")
       : box("setup",t("phoneFiles"),t("phoneConnectFirst"));
   }
   const canHere = () => !phoneBlocked() && !document.querySelector("dialog[open],.modal.on");
@@ -9707,6 +9778,8 @@ function dmIcon(k){
  const d={
  lens:'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM16 16l5 5',
  sliders:'M3 7h3m5 0h10M3 17h10m5 0h3M11 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Zm7 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Z',
+ iCloud:'M7 19a5 5 0 0 1-1.8-9.7A7 7 0 0 1 18.8 10a4.5 4.5 0 0 1-1.3 9H7z',
+ googleDrive:'M9 3h6l7 12-3.5 6h-13L2 15zM9 3l7 12M15 3 5.5 21M2 15h20',
  iphone:'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2M10 18h4M12 14V7m-3 3 3-3 3 3',
  sendFile:'M12 15V3m-5 5 5-5 5 5M3 14v4a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-4',
  bulb:'M9 18h6m-5 3h4M9 15C8 13 5 12 5 8a7 7 0 0 1 14 0c0 4-3 5-4 7z',
@@ -10193,7 +10266,7 @@ function showSettings(msg) {
     <div class="cols"><section class="col-main">
       <div class="card"><h2>${t("lang")}</h2><div class="meta">${t("langNote")}</div>
         ${langs.map(([k, name]) => `<label class="opt"><input type="radio" name="lang" value="${k}" ${LANG === k ? "checked" : ""}>${name}</label>`).join("")}</div>
-      <div class="card" id="phoneCard"><div><h2>iPhone</h2><div class="meta">${t("phoneTeaser")}</div></div>
+      <div class="card" id="phoneCard"><div><h2>iPhone</h2><div class="meta" id="phoneSummary">${t("phoneTeaser")}</div></div>
         <button class="btn" id="phoneOpen" aria-haspopup="dialog">${t("phoneManage")}</button></div>
       <div class="card"><h2>${t("themeT")}</h2><div class="meta">${t("themeNote")}</div>
         ${[["system", t("thSys")], ["light", t("thLight")], ["dark", t("thDark")]].map(([k, name]) =>
@@ -10250,6 +10323,7 @@ function showSettings(msg) {
       if (note.request === request && note.isConnected) choiceFeedback(note,ok ? "saved" : "saveChoiceError");
     });
   }
+  phoneActivity.paintCard();
   $("phoneOpen").onclick = phoneBox;
   $("nvOpen").onclick = navArrange;
   $("ceOpen").onclick = () => captureEveryBox().then(v => { if (v) showSettings(t("ceSaved", v)); });
@@ -10282,7 +10356,7 @@ function phoneBox() {
     inp.value = "";
   };
   let live = false, version = 0, polling, ticking, qrURL = "", paused = false;
-  let state = "", requested = "", parent, lastExpiry = 0;
+  let state = "", requested = "", pairedAt = 0, lastExpiry = 0;
   const active = () => d.open && !document.hidden && document.hasFocus();
   function clearTimer() { clearTimeout(polling); clearInterval(ticking); }
   function forgetQR() {
@@ -10297,62 +10371,94 @@ function phoneBox() {
   }
   const image = `<img id="phoneQR" draggable="false" alt="${t("phoneScan")}">`;
   const button = (id, key, cls="dark") => `<button class="btn ${cls}" id="phone${id}">${t(key)}</button>`;
-  const folder = (path,mode) => `<button type="button" id="phonePick" data-send="${mode}">
+  const folder = (path,mode,apple=false) => `<button type="button" id="phonePick" data-send="${mode}">
     ${dmIcon("iphone")}<span><b>${t("phoneSend")}</b><small>${t("phonePick")}</small></span></button>
-    <div id="phoneTransfer">${t("phoneVia_"+mode)}<div class="meta" id="phonePath">${esc(path)}</div>
-    <button class="linkbtn" id="phoneFolder">${t(mode === "drive" ? "phoneInbox" : "phoneFolder")}</button>
-    ${mode === "drive" ? `<div class="meta">${t("phoneExpiry")}</div>` : ""}</div>`;
-  function offlinePanel(r) {
-    if (r.snapshotQR) {
-      panel.innerHTML = `<b>${t(r.nativeDrive ? "phoneDriveScan" : "phoneSnapReady")}</b>${image}<div class="meta">${t("phoneSnapSecret")}</div>${folder(r.snapshotFolder,phoneMode(r))}`;
-      showQR(r.snapshotQR);
-      action.innerHTML = button("Hide","phoneHide");
-    } else if (r.syncing) {
-      panel.innerHTML = `<b>${t("phoneSynced",r.synced ? fmt(r.synced) : "—")}</b>
-        ${folder(r.snapshotFolder,phoneMode(r))}
-        <div id="phoneControls">${button("Now","phoneSyncNow","")}${button("Show","phoneStart")}</div>`;
-      action.innerHTML = button("SyncStop","phoneSyncStop","danger");
+    <div id="phoneTransfer">
+    ${apple || mode === "drive" ? "" : `${t("phoneVia_"+mode)}<div class="meta" id="phonePath">${esc(path)}</div>`}
+    <button class="linkbtn" id="phoneFolder">${t(mode === "drive" || apple ? "phoneInbox" : "phoneFolder")}</button>
+    ${apple || mode === "drive" ? `<div class="meta">${t(apple ? "phoneAppleFiles" : "phoneExpiry")}</div>` : ""}</div>`;
+  function syncStatus(r) {
+    const line = get("SyncStatus");
+    if (!line) return;
+    const label = get("QR") && phoneService(r) ? "phoneWaiting" : phoneSyncLabel(r);
+    const text = (phoneService(r) ? phoneService(r) + " · " : "") + t(label);
+    if (line.textContent !== text) {
+      line.textContent = text;
+      line.classList.toggle("issue", label === "phoneSyncIssue");
+      if (label === "phoneSyncing" || label === "phoneWaiting") line.insertAdjacentHTML("beforeend",phoneDots);
+      if (label === "phoneAutomatic") line.insertAdjacentHTML("afterbegin",dmIcon("done"));
+    }
+    const last = r.synced ? t("phoneSynced",fmt(r.synced)) : "";
+    if (get("Last").textContent !== last) get("Last").textContent = last;
+    const queue = r.drivePending > 0 ? t("phoneDrivePending", Number(r.drivePending)) : "";
+    if (get("Queue").textContent !== queue) get("Queue").textContent = queue;
+  }
+  // Reuse foreground transfer updates. The receipt confirms an import, not current connectivity.
+  d.addEventListener("phoneStatus",e => {
+    const line = get("SyncStatus");
+    if (!line || !d.open || live || requested || !line.dataset.service) return;
+    const r = e.detail;
+    if (line.dataset.service !== phoneService(r) || line.classList.contains("issue") !== !!(r.syncError || r.driveError)
+        || !get("QR") && !get("Pick") && !r.syncBusy && !r.syncError) {
+      forgetQR();
+      send("status");
+    } else if (get("QR") && r.pairedAt > pairedAt) {
+      forgetQR();
+      offlinePanel({...r,syncing:true},true);
+      d.scrollTop = 0;
+    } else syncStatus(r);
+  });
+  function offlinePanel(r,confirmed=false) {
+    if (r.syncing) {
+      const qr = r.snapshotQR && !r.syncError && !r.driveError && !r.error;
+      const service = phoneService(r);
+      const ready = !r.nativeICloud || (r.syncError !== "icloud_unavailable" && (!!r.snapshotFolder || confirmed));
+      pairedAt = r.pairedAt || 0;
+      panel.innerHTML = `<div id="phoneSyncStatus" data-service="${service}"></div>
+        <div class="meta" id="phoneLast"></div>
+        ${confirmed ? `<b role="status">${t("phoneConfirmed")}</b>` : ""}
+        ${qr ? `<b>${t(r.nativeDrive ? "phoneDriveScan" : r.nativeICloud ? "phoneAppleScan" : "phoneSnapReady")}</b>
+          ${image}<div class="meta">${t("phoneSnapSecret")}</div>` : ""}
+        ${ready && (!qr || !service) ? folder(r.snapshotFolder,phoneMode(r),r.nativeICloud) : ""}
+        <div id="phoneQueue" class="meta"></div>
+        ${qr ? "" : `<div class="meta phoneDetails">${t("phoneSchedule")}</div>
+          ${ready && !r.syncError && !r.driveError ? `<div id="phoneControls">${button("Show","phoneStart")}</div>` : ""}`}`;
+      if (qr) showQR(r.snapshotQR);
+      action.innerHTML = qr ? button("Hide","phoneHide") : button("SyncStop","phoneSyncStop","danger");
+      syncStatus(r);
     } else {
-      panel.innerHTML = `<div class="meta">${t("phoneSnapInfo")}</div>
-        ${typeof r.driveReady === "boolean" ? `<div id="phoneDriveIntro"><b>${t("phoneVia_drive")}</b>
-          ${r.driveReady ? `<div class="meta">${t("phoneDriveInfo")} ${t("phoneDriveBeta")}</div>${button("DriveStart","phoneDriveStart")}`
-          : `<div class="meta">${t("phoneDriveLink")}</div>${button("Backup","brT","")}`}</div>
-          <div class="meta">${t("phoneOtherFolder")}</div>` : ""}
-        <b><label for="phoneRoot">${t("phoneRoot")}</label></b>
-        <div id="phoneControls"><input id="phoneRoot" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="${t("phonePathHint")}">
-        ${bridge()?.pick_folder ? button("Browse","phoneBrowse","") : ""}</div>
-        <div class="meta" style="margin-top:12px">${t("phoneTransferNote")}</div>`;
-      action.innerHTML = button("Export","phoneExport",r.driveReady ? "" : "dark");
-      const input = get("Root");
-      input.value = parent ?? r.parent ?? "";
-      input.oninput = () => { parent = input.value; get("Export").disabled = !input.value.trim(); };
-      input.oninput();
-      if (get("Browse")) get("Browse").onclick = async () => {
-        const paths = await bridge().pick_folder().catch(() => []);
-        if (paths?.[0] && input.isConnected) { input.value = paths[0]; input.oninput(); }
-      };
-    }
-    if (r.nativeDrive) {
-      panel.insertAdjacentHTML("beforeend", '<div id="phoneQueue" class="meta"></div>');
-      queueStatus(r);
+      const option = (id,icon,title,subtitle) => `<button class="phoneChoice" id="phone${id}" type="button">
+        ${dmIcon(icon)}<span><b>${title}</b><small>${t(subtitle)}</small></span>${dmIcon("next")}</button>`;
+      panel.innerHTML = `<b>${t("phoneChoose")}</b>
+        ${r.iCloudSupported ? option("ICloudStart","iCloud","iCloud","phoneApple") : ""}
+        ${option("DriveStart","googleDrive","Google Drive",r.driveReady ? "phoneGoogleReady" : "phoneGoogle")}
+        <div class="meta phoneDetails">${t("phoneSnapInfo")}</div>`;
+      get("DriveStart").dataset.auth = r.driveReady ? "ready" : "needed";
+      action.textContent = "";
     }
   }
-  // Only a visible dialog with outgoing files needs progress updates. Updating
-  // this node alone keeps the current pairing code and file picker in place.
-  function queueStatus(r) {
-    clearTimeout(polling);
-    get("Queue").textContent = r.drivePending > 0 ? t("phoneDrivePending", Number(r.drivePending)) : "";
-    if (r.driveError) error.textContent = t("phoneDriveError");
-    else if (error.textContent === t("phoneDriveError")) error.textContent = "";
-    if (active() && r.drivePending > 0) polling = setTimeout(refreshQueue, 10000);
+  function waitForPairing(apple,consent=false) {
+    panel.innerHTML = `<div class="phoneWait" role="status">${dmIcon(apple ? "iCloud" : "googleDrive")}
+      <b>${consent ? t("phoneConsent") : t("phonePairBusy",apple ? "iCloud" : "Google Drive")}${phoneDots}</b>
+      <div class="meta">${t(consent ? "phoneConsentHint" : "phonePairWait")}</div></div>`;
+    action.textContent = "";
   }
-  async function refreshQueue() {
-    const slot = get("Queue");
-    if (!slot || !active() || requested || live) return;
-    const r = await api("/api/phone",{action:"status"}).catch(() => null);
-    if (slot.isConnected && slot === get("Queue") && active() && !requested && r?.nativeDrive) queueStatus(r);
+  // Consent only. Full backups and account merges have separate entry points.
+  async function authorizeDrive(request) {
+    const valid = () => d.open && version === request && !phoneBlocked();
+    let job = await api("/api/restore/google",{}).catch(() => null);
+    const timeout = Date.now() + 240000;
+    while (valid() && job?.busy && job.step === "google" && !job.error && Date.now() < timeout) {
+      await new Promise(done => setTimeout(done,900));
+      if (!valid()) return false;
+      job = await api("/api/restore/state").catch(() => null);
+    }
+    if (!valid()) return false;
+    if (job?.step === "listed" && !job.busy && !job.error) return true;
+    await send("status");
+    if (d.open && version === request+1) error.textContent = t(job?.error === "busy" ? "phoneBusy" : "phoneDriveAuth");
+    return false;
   }
-  d.addEventListener("phoneQueued",refreshQueue);
   function livePanel(r) {
     if (r.state === "waiting") {
       panel.innerHTML = `<b>${t("phoneScan")}</b><div class="meta">${t("phonePrivate")}</div>${image}<div id="phoneTimer" role="timer" aria-live="off"></div>`;
@@ -10377,7 +10483,7 @@ function phoneBox() {
     if (get("Timer")) get("Timer").textContent = t("phoneTimer",Math.floor(left/60) + ":" + pad(left % 60));
     if (!left) { forgetQR(); clearInterval(ticking); }
   }
-  async function send(op, extra={}) {
+  async function send(op, extra={}, consent=false) {
     const request = ++version;
     clearTimer();
     error.textContent = "";
@@ -10385,7 +10491,13 @@ function phoneBox() {
     const writing = op !== "status";
     if (writing) {
       d.querySelectorAll("button:not(#phoneClose, #phoneProgress button),input:not(#phonePicker),select").forEach(b => b.disabled = true);
-      action.textContent = t(["syncNow","driveStart","export"].includes(op) ? "phoneExporting" : "loadingPage");
+      if (op === "driveStart" || op === "icloudStart") {
+        if (consent) {
+          waitForPairing(false,true);
+          if (!await authorizeDrive(request)) return;
+        }
+        waitForPairing(op === "icloudStart");
+      } else action.textContent = t("loadingPage");
     }
     const r = await api("/api/phone",{action:op,...extra}).catch(() => null);
     phoneActivity.pairing(r,op);
@@ -10411,7 +10523,8 @@ function phoneBox() {
     const reason = !r ? "unavailable" : live ? r.error : (r.error !== "network" && r.error) || r.syncError;
     if (reason) error.textContent = t(reason === "network" ? "phoneNoNet" : reason === "busy" ? "phoneBusy" :
       reason === "exists" ? "phoneExists" : !live && r ? "phoneSyncError" : "phoneError");
-    if (!live && reason === "drive_auth") error.textContent = t("phoneDriveAuth");
+    if (!live && reason === "icloud_unavailable") error.textContent = t(r?.syncing ? "phoneAppleAccount" : "phoneAppleError");
+    else if (!live && reason === "drive_auth") error.textContent = t("phoneDriveAuth");
     else if (!live && (r?.driveError || (reason && (op === "driveStart" || r?.nativeDrive) && reason !== "busy")))
       error.textContent = t("phoneDriveError");
     if (!active() || !live || !r) return;
@@ -10439,14 +10552,12 @@ function phoneBox() {
       case "phoneLive": return switchTab(true);
       case "phoneStart": return send("start", {ai:get("AI").checked, ...(get("Host") ? {host:get("Host").value} : {})});
       case "phoneStop": forgetQR(); return send("stop");
-      case "phoneBackup": d.close(); return openSettings("backup");
-      case "phoneDriveStart": return send("driveStart");
+      case "phoneICloudStart": return send("icloudStart");
+      case "phoneDriveStart": return send("driveStart",{},target.dataset.auth !== "ready");
       case "phonePick":
         get("Picker").dataset.send = target.dataset.send;
         return get("Picker").click();
-      case "phoneExport": return send("export", {parent: get("Root").value.trim()});
       case "phoneShow": return send("syncQR");
-      case "phoneNow": return send("syncNow");
       case "phoneSyncStop":
         panel.innerHTML = `<b>${t("phoneConfirm")}</b><div class="meta">${t("phoneStay")}</div>`;
         error.textContent = "";
@@ -10471,7 +10582,6 @@ function phoneBox() {
     else if (paused) {
       paused = false;
       if (!requested && live && (state === "waiting" || state === "connected")) send("status");
-      else if (!live) refreshQueue();
     }
   }
   const observer = new MutationObserver(() => { if (document.body.matches(".locked,.auth,.miniMode")) d.close(); });
