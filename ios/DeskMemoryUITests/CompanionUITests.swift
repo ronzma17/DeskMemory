@@ -156,10 +156,26 @@ final class CompanionUITests: XCTestCase {
         input.typeText("Next lesson")
         app.buttons["search.submit"].tap()
         XCTAssertTrue(app.staticTexts["Next lesson"].waitForExistence(timeout: 6))
-        XCTAssertTrue(app.buttons["chat.actions"].waitForExistence(timeout: 5))
-        app.buttons["chat.actions"].tap()
-        app.buttons["Find in chat"].tap()
-        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "chat.find").firstMatch.waitForExistence(timeout: 5))
+        let actions = app.buttons["chat.actions"]
+        XCTAssertTrue(actions.waitForExistence(timeout: 5))
+        snapshot("en-follow-up")
+        // Older iOS exposes a SwiftUI Menu as two nested buttons. Tap the
+        // visible center and verify that the actual menu opens on both OSes.
+        let bounds = actions.frame
+        XCTAssertTrue(app.frame.contains(bounds))
+        XCTAssertGreaterThanOrEqual(bounds.width, 44)
+        XCTAssertGreaterThanOrEqual(bounds.height, 44)
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: bounds.midX, dy: bounds.midY)).tap()
+        let find = app.buttons["Find in chat"]
+        XCTAssertTrue(find.waitForExistence(timeout: 5))
+        snapshot("en-chat-actions")
+        find.tap()
+        let field = app.descendants(matching: .any).matching(identifier: "chat.find").firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("lesson")
+        XCTAssertTrue(app.staticTexts["1/1"].waitForExistence(timeout: 5))
         app.buttons["chat.new"].tap()
         for id in ["chat.mic", "chat.camera", "chat.attach", "chat.model"] {
             XCTAssertTrue(app.descendants(matching: .any).matching(identifier: id).firstMatch.waitForExistence(timeout: 4), id)

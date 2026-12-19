@@ -21,7 +21,15 @@ final class ChatSession: ObservableObject {
     private var request: Task<Void, Never>?
     private var ticket = UUID()
     private var consent: String?
-    private var drafts = [String: String]()
+    // Drafts and prepared media are bounded and in memory only.
+    private struct Draft {
+        var text: String
+        var files: [ChatAttachment]
+        let date = Date()
+    }
+    private var drafts = [String: Draft]()
+    private var draftKey: String { selected ?? "new" }
+    var canSwitch: Bool { sending == nil && unsaved == nil }
 
     init(id: String? = nil) { self.selected = id }
 
@@ -45,11 +53,20 @@ final class ChatSession: ObservableObject {
             problem = wording("Save the last answer before switching chats.", "请先保存上次回答，再切换聊天。")
             return
         }
-        stop()
-        if let selected, !draft.isEmpty { drafts[selected] = draft }
+        guard sending == nil else {
+            problem = wording("Stop the reply before switching chats.", "请先停止回答再切换聊天。")
+            return
+        }
+        if !draft.isEmpty || !attachments.isEmpty {
+            drafts[draftKey] = Draft(text: draft, files: attachments)
+        }
         selected = id
-        draft = id.flatMap { drafts.removeValue(forKey: $0) } ?? ""
-        attachments = []
+        let restored = drafts.removeValue(forKey: draftKey)
+        draft = restored?.text ?? ""
+        attachments = restored?.files ?? []
+        if drafts.count > 8, let oldest = drafts.min(by: { $0.value.date < $1.value.date }) {
+            drafts.removeValue(forKey: oldest.key)
+        }
         consent = nil
         includeRecords = false
         problem = nil
@@ -62,6 +79,7 @@ final class ChatSession: ObservableObject {
             stop()
             unsaved = nil
             draft = ""
+            attachments = []
             open(nil)
         }
     }
@@ -87,6 +105,7 @@ final class ChatSession: ObservableObject {
         if let pending = sending {
             draft = pending.q
             attachments = pending.attachments
+            if !onPhone { problem = CloudProblem.incomplete.localizedDescription }
         }
         sending = nil
     }
@@ -179,6 +198,7 @@ final class ChatSession: ObservableObject {
                 updated.turns.append(ChatTurn(q: input.q, answer: result.answer, model: result.model,
                                               attachments: input.attachments, sources: result.sources, ts: input.ts))
                 updated.updated = input.ts
+                problem = nil
                 // Retain the completed result on a disk error. Retry saving,
                 // never automatically repeat a billable model request.
                 sending = nil

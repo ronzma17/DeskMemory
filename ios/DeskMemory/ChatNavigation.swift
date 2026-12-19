@@ -34,6 +34,7 @@ struct SearchAndAsk: View {
                 }
                 .accessibilityLabel(wording("Chat history", "聊天记录"))
                 .accessibilityIdentifier("chat.history")
+                .disabled(!session.canSwitch)
             }
             ToolbarItem(placement: .principal) {
                 HStack(spacing: 2) {
@@ -50,6 +51,7 @@ struct SearchAndAsk: View {
                 } label: { Image(systemName: "square.and.pencil") }
                     .accessibilityLabel(wording("New chat", "新建聊天"))
                     .accessibilityIdentifier("chat.new")
+                    .disabled(!session.canSwitch)
             }
         }
         .sheet(isPresented: $history) {
@@ -106,6 +108,7 @@ struct ChatDestination: View {
                     Button { session.open(nil) } label: { Image(systemName: "square.and.pencil") }
                         .accessibilityLabel(wording("New chat", "新建聊天"))
                         .accessibilityIdentifier("chat.new")
+                        .disabled(!session.canSwitch)
                 }
             }
             .sheet(isPresented: $history) {

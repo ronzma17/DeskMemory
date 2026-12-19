@@ -2245,3 +2245,35 @@ def test_diagnostics_contract_and_notices(relay, monkeypatch):
     assert client.post(url, json={**event, "code": "fatal"}).is_success
     assert len(mail) == 2
     assert r._diag_save(r.usage, event, "2099-01-01") == (1, True)
+
+
+def test_phone_followup_shares_usage_without_replacing_desktop(relay):
+    from server.auth import hash_password
+
+    r, client, sent = relay
+    user, password = "phone@example.test", "sample-mobile-password"
+    r.get_usage().set_account(user, {"created": 1, "auth": {"pw": hash_password(password)}})
+    pc = auth(r, user)
+    assert client.post("/v1/device/claim", headers=pc, json={"device": "pc"}).json()["ok"]
+    login = client.post("/v1/auth/login", json={"email": user, "password": password, "totp": ""})
+    assert login.status_code == 200
+    phone = {"Authorization": "Bearer " + login.json()["token"]}
+    status = client.get("/v1/me", headers=phone).json()
+    assert status["user"] == user
+    body = {
+        "model": status["models"][0],
+        "contents": [
+            {"role": "user", "parts": [{"text": "Hello"}]},
+            {"role": "model", "parts": [{"text": "Hi"}]},
+            {"role": "user", "parts": [{"text": "Explain this"},
+                                       {"inlineData": {"mimeType": "image/jpeg", "data": "/9j//9k="}}]},
+        ],
+        "systemInstruction": {"parts": [{"text": "Answer the follow-up."}]},
+        "generationConfig": {"maxOutputTokens": 4096},
+    }
+    response = client.post("/v1/step", json=body, headers=phone)
+    assert response.status_code == 200
+    assert sent[0][1]["contents"] == body["contents"]
+    assert client.post("/v1/device/beat", headers=pc, json={"device": "pc"}).json()["active"]
+    used = client.get("/v1/me", headers=pc).json()["points_used"]
+    assert used == response.json()["points_used"] > status["points_used"]

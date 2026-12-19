@@ -15,6 +15,11 @@ struct ChatTranscript: View {
     @State private var nearBottom = true
     @FocusState private var searching: Bool
     private let bottom = "chat-end"
+    private struct FindKey: Equatable {
+        let text: String
+        let ids: [String]
+    }
+    private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var selectedHit: String? {
         finding && hits.indices.contains(match) ? hits[match] : nil
@@ -34,7 +39,7 @@ struct ChatTranscript: View {
                             }
                             ForEach(thread.turns) { turn in
                                 ChatMessage(turn: turn, voice: voice,
-                                            highlight: turn.id == selectedHit ? query : "")
+                                            highlight: turn.id == selectedHit ? term : "")
                                     .id(turn.id)
                             }
                         } else if session.sending == nil {
@@ -55,6 +60,7 @@ struct ChatTranscript: View {
                     }
                     .padding(.horizontal, 16).padding(.top, 16)
                 }
+                .contentShape(Rectangle())
                 .scrollDismissesKeyboard(.interactively)
                 .overlay(alignment: .bottomTrailing) {
                     if !nearBottom && thread != nil {
@@ -87,8 +93,8 @@ struct ChatTranscript: View {
             searching = enabled
             if !enabled { query = ""; hits = []; match = 0 }
         }
-        .task(id: query) {
-            let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        .task(id: FindKey(text: term, ids: finding ? (thread?.turns.map(\.id) ?? []) : [])) {
+            let text = term
             guard !text.isEmpty else { hits = []; match = 0; return }
             try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled else { return }
@@ -135,6 +141,17 @@ struct ChatTranscript: View {
                 if cloud.signedIn && !cloud.models.isEmpty {
                     Button(wording("Use cloud AI", "切换至云端 AI")) { session.model = "auto" }
                         .font(.subheadline.bold()).frame(minHeight: 44)
+                } else if cloud.signedIn {
+                    if cloud.loading {
+                        ProgressView()
+                    } else if cloud.me.isEmpty || cloud.issue != nil {
+                        Button(wording("Refresh models", "刷新模型")) {
+                            Task { await cloud.refresh(); session.problem = cloud.issue }
+                        }.frame(minHeight: 44)
+                    } else {
+                        Text(wording("No cloud models on this plan", "当前套餐暂无云端模型"))
+                            .font(.footnote).foregroundStyle(Paper.muted)
+                    }
                 } else {
                     Button(wording("Offline search · Sign in for AI", "当前为离线检索，登录使用 AI"), action: showAccount)
                         .font(.footnote.weight(.medium)).frame(minHeight: 44)
@@ -190,7 +207,7 @@ private struct ChatMessage: View {
                         copyButton
                         speakButton
                         ShareLink(item: turn.answer) {
-                            Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
+                            Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44).contentShape(Rectangle())
                         }
                         .accessibilityLabel(wording("Share answer", "分享回答"))
                     }
@@ -218,7 +235,7 @@ private struct ChatMessage: View {
 
     private var copyButton: some View {
         Button(action: copy) {
-            Image(systemName: copied ? "checkmark" : "doc.on.doc").frame(width: 44, height: 44)
+            Image(systemName: copied ? "checkmark" : "doc.on.doc").frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel(copied ? wording("Copied", "已复制") : wording("Copy answer", "复制回答"))
         .accessibilityIdentifier("chat.copy")
@@ -233,7 +250,7 @@ private struct ChatMessage: View {
         Button(action: speak) {
             Image(systemName: speaking ? "stop.circle.fill" : "speaker.wave.2")
                 .foregroundStyle(speaking ? Paper.accent : Paper.muted)
-                .frame(width: 44, height: 44)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel(speaking ? wording("Stop reading", "停止朗读") : wording("Read aloud", "朗读"))
         .accessibilityIdentifier("chat.play")

@@ -137,7 +137,7 @@ enum MembershipBilling {
         return parts.url
     }
 
-    // The current relay advertises monthly rates and annual checkout links. A
+    // Earlier relays advertise monthly rates and annual checkout links. A
     // link is not a quote. Never infer a renewal amount from a prorated invoice.
     static func rate(_ target: String, config: [String: Any]) -> String? {
         let fields = ["pro": "price", "max": "max_price", "pro_year": "pro_year_price", "max_year": "max_year_price"]
@@ -358,7 +358,7 @@ private struct MembershipDetails: View {
             }
             LabeledContent(wording("Purchased credits", "加购点数"), value: member.extra.formatted())
             if let diary = member.diaryLeft {
-                LabeledContent(wording("Organizations left today", "今日整理剩余次数"), value: diary.formatted())
+                LabeledContent(wording("Daily summaries left", "今日整理剩余次数"), value: diary.formatted())
             }
             if member.pendingGift {
                 Text(wording("Claim your welcome gift on the computer.", "请在电脑端领取新手礼包。")).font(.callout)

@@ -64,6 +64,9 @@ final class MembershipTests: XCTestCase {
         XCTAssertEqual(query.first?.value, ref)
         XCTAssertNil(MembershipBilling.checkout("max", config: config, user: user))
         XCTAssertNil(MembershipBilling.rate("max_year", config: config))
+        XCTAssertNil(MembershipBilling.rate("max_year", config: ["max_year_price": "$100/month"]))
+        let yearly = try XCTUnwrap(MembershipBilling.rate("max_year", config: ["max_year_price": "$1068.00/year"]))
+        XCTAssertTrue(yearly.hasPrefix("$1068.00"))
         XCTAssertTrue(try XCTUnwrap(MembershipBilling.rate("pro", config: config)).contains("$12.34"))
         XCTAssertNil(MembershipBilling.rate("max", config: ["max_price": "$12.34/year"]))
         for invalid in ["http://buy.stripe.com/test_abc", "https://buy.stripe.com.evil.example/a",

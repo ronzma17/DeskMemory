@@ -35,10 +35,29 @@ final class ChatSessionTests: XCTestCase {
         session.draft = "Unsent"
         session.open(nil)
         XCTAssertTrue(session.draft.isEmpty)
+        let file = ChatAttachment(name: "example.txt", mimeType: "text/plain", data: Data(), text: "Notes")
+        session.draft = "Not sent yet"
+        session.attachments = [file]
         session.open(original.id)
         XCTAssertEqual(session.draft, "Unsent")
+        XCTAssertTrue(session.attachments.isEmpty)
         session.removed(original.id)
         XCTAssertNil(session.selected)
+        XCTAssertEqual(session.draft, "Not sent yet")
+        XCTAssertEqual(session.attachments, [file])
+        session.reset()
         XCTAssertTrue(session.draft.isEmpty)
+        XCTAssertTrue(session.attachments.isEmpty)
+    }
+
+    func testNoFalseSuccessWhenLocalModelCannotProcessAttachment() async throws {
+        let file = ChatAttachment(name: "notes.txt", mimeType: "text/plain", data: Data(), text: "Notes")
+        do {
+            _ = try await OnDeviceAnswer.answer(String(repeating: "文", count: 901), sources: [],
+                                               useModel: true, attachments: [file])
+            XCTFail("The draft needs to be restored")
+        } catch {
+            XCTAssertFalse(error.localizedDescription.isEmpty)
+        }
     }
 }

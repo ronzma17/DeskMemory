@@ -23,7 +23,7 @@ struct ChatRoom: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            controls
+            controls.zIndex(1)
             Divider()
             ChatTranscript(thread: thread, session: session, voice: voice, finding: $finding,
                            showAccount: { showAccount = true })
@@ -37,6 +37,7 @@ struct ChatRoom: View {
                     if session.needsConsent { showConsent = true }
                     else { session.send(connection, store: store, cloud: cloud, approved: false) }
                 }
+                .id(session.selected ?? "new")
             }
             .padding(.horizontal, 12).padding(.vertical, 6)
             .background(Paper.background)
@@ -95,9 +96,9 @@ struct ChatRoom: View {
                     HStack(spacing: 5) {
                         if item.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Paper.accent) }
                         Text(item.title).lineLimit(1).font(.subheadline.weight(.medium))
-                    }.frame(minHeight: 44)
+                    }.frame(minHeight: 44).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).accessibilityIdentifier("chat.title")
+                .buttonStyle(.plain).accessibilityIdentifier("chat.title").disabled(!session.canSwitch)
                 more(item)
             } else if !connection.isDemo && cloud.signedIn && !cloud.me.isEmpty {
                 Text("\(cloud.remaining.formatted()) " + wording("credits", "点"))
@@ -175,16 +176,16 @@ struct ChatRoom: View {
                 Label(wording("Delete", "删除"), systemImage: "trash")
             }.disabled(active)
         } label: {
-            Image(systemName: "ellipsis").font(.headline).foregroundStyle(Paper.ink)
+            Label(wording("Chat actions", "聊天操作"), systemImage: "ellipsis")
+                .labelStyle(.iconOnly).font(.headline).foregroundStyle(Paper.ink)
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
-        .accessibilityLabel(wording("Chat actions", "聊天操作"))
         .accessibilityIdentifier("chat.actions")
     }
 
     private var disclosure: String {
-        var lines = [wording("DeskMemory will send your message and recent turns in this chat to the selected AI provider. This uses credits.",
-                             "DeskMemory 会将本次提问和本聊天的近期对话发给所选 AI 服务，消耗账号点数。")]
+        var lines = [wording("Each send in this chat shares the message and recent turns with the selected cloud model and uses credits.",
+                             "本聊天每次发送都会将消息和近期对话发给所选云端模型，并消耗点数。")]
         if session.includeRecords {
             lines.append(wording("Includes up to five matching text excerpts. Clipboard and other chats are excluded.",
                                  "包含最多五条相关文字节选，不含剪贴板和其他聊天。"))
@@ -222,6 +223,7 @@ private struct ChatComposer: View {
     @Binding var preparing: Bool
     let submit: () -> Void
     @State private var picker: ChatMediaPicker?
+    @State private var pickingFor: String?
     @FocusState private var editing: Bool
 
     private var listening: Bool { voice.isListening || voice.isRequesting }
@@ -286,6 +288,7 @@ private struct ChatComposer: View {
         .padding(.horizontal, 4).padding(.vertical, 3)
         .outlined(depth: 2, radius: 16)
         .chatMediaPicker($picker, existing: session.attachments, busy: $preparing) { result in
+            guard pickingFor == session.selected else { return }
             switch result {
             case .success(let files): session.attachments.append(contentsOf: files)
             case .failure(let error): session.problem = error.localizedDescription
@@ -297,6 +300,7 @@ private struct ChatComposer: View {
         voice.stop()
         editing = false
         session.problem = nil
+        pickingFor = session.selected
         picker = type
     }
 
