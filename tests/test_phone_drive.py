@@ -301,3 +301,21 @@ def test_lock_during_download_cancels_before_publication(env, monkeypatch):
     with pytest.raises(PermissionError):
         client.receive(lambda: permitted)
     assert not api.deleted and not list(client.inbox.iterdir())
+
+
+def test_inbox_early_flush_failure_never_acknowledges_or_exposes_partial(env, monkeypatch):
+    from deskmemory import phone_drop
+    api, new, _ = env
+    client = new()
+    payload = b"d" * (phone_drop.FLUSH_BYTES + 123)
+    fid = api.phone(payload, name="report.pdf")
+    with monkeypatch.context() as patch:
+        def fail(fd):
+            assert pd.os.fstat(fd).st_size == phone_drop.FLUSH_BYTES
+            raise OSError("simulated disk error")
+        patch.setattr(pd.os, "fsync", fail)
+        with pytest.raises(OSError):
+            client.receive(LIVE)
+    assert fid in api.files and not list(client.inbox.iterdir())
+    assert client.receive(LIVE) == 1
+    assert (client.inbox / "report.pdf").read_bytes() == payload and fid not in api.files

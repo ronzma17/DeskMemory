@@ -12,8 +12,21 @@ import unicodedata
 
 MAX_BYTES = 512 * 1024**2
 BLOCK = 256 * 1024
+FLUSH_BYTES = 8 * 1024**2
 TO_PHONE = "To iPhone"
 FROM_PHONE = "From iPhone"
+
+
+def _write_chunk(stream, data, pending, *, final):
+    # Bound the amount of dirty data competing with recorder commits on the
+    # same disk. Keep the temporary name private until the final sync succeeds.
+    stream.write(data)
+    pending += len(data)
+    if not final and pending >= FLUSH_BYTES:
+        stream.flush()
+        os.fsync(stream.fileno())
+        return 0
+    return pending
 
 
 def _check_dir(path):
@@ -111,14 +124,15 @@ class Drop:
             tmp = Path(out.name)
             try:
                 left = size
+                pending = 0
                 while left:
                     if not active():
                         raise TransferEnded("Session ended")
                     data = stream.read(min(BLOCK, left))
                     if not data or len(data) > left:
                         raise IncompleteUpload("Incomplete upload")
-                    out.write(data)
                     left -= len(data)
+                    pending = _write_chunk(out, data, pending, final=not left)
                 out.flush()
                 os.fsync(out.fileno())
                 out.close()

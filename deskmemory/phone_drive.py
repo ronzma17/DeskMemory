@@ -28,7 +28,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from . import drive
-from .phone_drop import MAX_BYTES, _check_dir, _name
+from .phone_drop import MAX_BYTES, _check_dir, _name, _write_chunk
 
 BLOCK = 1024 * 1024
 OVERHEAD = 12 + 16  # AES.GCM combined nonce, ciphertext and tag
@@ -396,13 +396,15 @@ class DriveBox:
             with tempfile.NamedTemporaryFile(dir=self.inbox, prefix=".dmreceive-", delete=False) as f:
                 tmp = Path(f.name)
                 try:
+                    pending = 0
                     for index in range(_blocks(size)):
                         _check(active)
                         count = min(BLOCK, size - index * BLOCK) + OVERHEAD
                         chunk = response.read(count)
                         if len(chunk) != count:
                             raise OSError("Interrupted transfer")
-                        f.write(_open(self.cipher, f"{label}:{index}:{size}", chunk))
+                        plain = _open(self.cipher, f"{label}:{index}:{size}", chunk)
+                        pending = _write_chunk(f, plain, pending, final=index + 1 == _blocks(size))
                     if response.read(1):
                         raise ValueError("Unexpected trailing data")
                     f.flush()

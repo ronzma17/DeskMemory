@@ -211,3 +211,16 @@ def test_actual_live_handoff_requires_paired_phone(fresh_profile, tmp_path, monk
     assert client.call("v1/download", {"id": received["id"]}) == (200, raw)
     assert client.call("v1/disconnect") == (200, {})
     assert _post(api, query, io.BytesIO(raw), len(raw))[0] == 409
+
+
+def test_large_drop_flushes_progress_before_publishing(target, monkeypatch):
+    interval = phone_drop.FLUSH_BYTES
+    checkpoints = []
+    def sync(fd):
+        checkpoints.append(phone_drop.os.fstat(fd).st_size)
+        assert not (target.dest / "sample.txt").exists()
+    monkeypatch.setattr(phone_drop.os, "fsync", sync)
+    raw = b"x" * (2 * interval + 7)
+    assert _post(target, _query(), io.BytesIO(raw), len(raw))[0] == 200
+    assert checkpoints == [interval, 2 * interval, len(raw)]
+    assert (target.dest / "sample.txt").read_bytes() == raw
