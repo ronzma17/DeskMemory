@@ -1524,6 +1524,13 @@ def billing() -> dict:
         if not enabled or not isinstance(packs, list):
             packs = []
         packs = [p for p in packs if isinstance(p, dict) and _test_link(p.get("url"), "payment")]
+    # Expose the regular yearly price separately from the upgrade invoice.
+    # Respect disabled checkout links, including beta isolation, and keep config
+    # free of Stripe requests. Old clients ignore these optional display fields.
+    for cents, tier in YEAR_CENTS.items():
+        product = tier + "_year"
+        if result.get(product):
+            result[product + "_price"] = f"${cents // 100}.{cents % 100:02d}/year"
     result["credits"] = [p for p in packs if p.get("url")]
     return result
 
