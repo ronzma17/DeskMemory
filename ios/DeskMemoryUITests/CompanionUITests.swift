@@ -163,8 +163,9 @@ final class CompanionUITests: XCTestCase {
         // visible center and verify that the actual menu opens on both OSes.
         let bounds = actions.frame
         XCTAssertTrue(app.frame.contains(bounds))
-        XCTAssertGreaterThanOrEqual(bounds.width, 44)
-        XCTAssertGreaterThanOrEqual(bounds.height, 44)
+        // Allow fractional-point rounding in the accessibility frame.
+        XCTAssertGreaterThanOrEqual(bounds.width, 44 - 0.001)
+        XCTAssertGreaterThanOrEqual(bounds.height, 44 - 0.001)
         app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: bounds.midX, dy: bounds.midY)).tap()
         let find = app.buttons["Find in chat"]
