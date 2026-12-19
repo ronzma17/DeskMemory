@@ -34,6 +34,16 @@ class RefundRetryTest(unittest.TestCase):
         self.refund(r.HTTPException(502, "already canceled"), "canceled", now=200)
         self.assertEqual(self.db.get_account("demo")["until"], 100)
         self.assertTrue(self.db.get_account("demo")["ended"])
+        self.assertEqual(self.db.get_account("demo")["refunded_term"],
+                         {"sub": "sub_a", "invoice": "in_a", "at": 100})
+
+    def test_deleted_webhook_arrives_before_the_refund_handler(self):
+        old = self.db.get_account("demo")
+        self.db.set_account("demo", dict(old, ended=True, until=88))
+        self.refund(lambda *args: {"status": "canceled"})
+        acct = self.db.get_account("demo")
+        self.assertEqual(acct["until"], 88)
+        self.assertEqual(acct["refunded_term"], {"sub": "sub_a", "invoice": "in_a", "at": 100})
 
     def test_replacement_is_not_revoked(self):
         def replace(path, form, method):

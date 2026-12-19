@@ -400,8 +400,13 @@ def welcome_diary_until(acct: dict) -> float | None:
     return start + WELCOME_DIARY_DAYS * 86400 if start else None
 
 
+def admins() -> set[str]:
+    """Trusted server configuration only. Never infer an admin from a plan or invoice."""
+    return {e.strip().lower() for e in env("RELAY_ADMINS").split(",") if e.strip()}
+
+
 def comped() -> set[str]:
-    """Accounts that are always Pro: you, testers. RELAY_COMPED=a@x.com,b@y.com"""
+    """Complimentary Pro accounts, separate from administrators."""
     return {e.strip().lower() for e in env("RELAY_COMPED").split(",") if e.strip()}
 
 
@@ -424,6 +429,14 @@ def period_key(per: str, now: float | None = None) -> str:
 
 def plan_of(user: str, acct: dict | None, now: float | None = None) -> dict:
     """Which plan applies right now, with its name, why, and until when."""
+    if user.lower() in admins():
+        # Access follows the verified account, independent of Stripe. Keep the
+        # real subscription intact so removing the role restores normal rules.
+        maximum = plans().get("max")
+        if not maximum:
+            # Legacy configurations can omit Max. Respect their model allowlist.
+            maximum = dict(DEFAULT_PLANS["max"], models=allowed_models())
+        return dict(maximum, name="max", why="admin", until=None)
     now = now or time.time()
     name, why, until = "free", "free", None
     if user in comped():
@@ -2002,8 +2015,7 @@ def _status(user: str, plan: dict, tz: int = 0) -> dict:
 def admin_stats(authorization: str | None = Header(None)):
     """For admins (RELAY_ADMINS): how many people, how active, what free costs, ratings."""
     user = user_of(authorization)
-    admins = [e.strip().lower() for e in env("RELAY_ADMINS").split(",") if e.strip()]
-    if user.lower() not in admins:
+    if user.lower() not in admins():
         raise HTTPException(403, "admins only")
     u = get_usage()
     days = [period_key("day", time.time() - k * 86400) for k in range(7)]
@@ -2276,7 +2288,7 @@ def _stripe_error(e) -> HTTPException:
 
 
 STRIPE_STATE = ("stripe_customer", "stripe_sub", "paid_plan", "cancels", "next_plan", "paid_invoice", "billing_cycle",
-                "last_upgrade")
+                "last_upgrade", "refunded_term")
 
 
 def _forget_stripe(user: str) -> None:
@@ -3701,6 +3713,11 @@ def _sub_refunded(charge: dict, pi: str, now: float) -> dict:
     def end_refunded_term(latest):
         if latest.get("stripe_sub") != sub or (latest.get("paid_invoice") or inv_id) != inv_id:
             return False
+        # Record the reason even when subscription.deleted arrived first. Replays
+        # for this invoice must not move the event or apply to a replacement.
+        term = latest.get("refunded_term") or {}
+        if term.get("sub") != sub or term.get("invoice") != inv_id:
+            latest["refunded_term"] = {"sub": sub, "invoice": inv_id, "at": now}
         if not latest.get("ended"):
             _clear_switch(latest)
             latest.update(until=now, cancels=False, ended=True)
@@ -4077,17 +4094,18 @@ async def delete_account(request: Request, authorization: str | None = Header(No
 def me(authorization: str | None = Header(None), x_tz_offset: str | None = Header(None)):
     user = user_of(authorization)
     plan = plan_of(user, account(user))
-    admins = [e.strip().lower() for e in env("RELAY_ADMINS").split(",") if e.strip()]
+    admin = user.lower() in admins()
     acct = get_usage().get_account(user) or {}
     mem = acct.get("memory") or None
     choices = selectable(plan)
     pending = acct.get("pending_upgrade") or {}
     waiting = pending.get("expires", 0) > time.time() and plan["why"] == "paid"
     return {"user": user, **_status(user, plan, tz_of(x_tz_offset)),
-            "intro_eligible": intro_eligible(acct), "billing_cycle": acct.get("billing_cycle", "month"),
+            "intro_eligible": not admin and intro_eligible(acct),
+            "billing_cycle": None if admin else acct.get("billing_cycle", "month"),
             "memory": {**mem, "key": get_vault().get(user) is not None} if mem else
                       ({"key": True} if get_vault().get(user) is not None else None),   # 12-09: the account's memory
-            "cancels": bool(acct.get("cancels")) and plan["name"] in PAID,   # renews off: paid plan to plan_until
+            "cancels": not admin and bool(acct.get("cancels")) and plan["name"] in PAID,
             "billing_until": ((acct.get("next_plan") or {}).get("at") or acct.get("invoice_end")
                               or acct.get("until")) if plan["why"] == "paid" else None,
             "payment_failed": bool(acct.get("failed_invoice")), "payment_pending": waiting,
@@ -4096,8 +4114,9 @@ def me(authorization: str | None = Header(None), x_tz_offset: str | None = Heade
             "dup_refund_pending": bool(acct.get("dup_refund_jobs")),
             "last_upgrade": acct.get("last_upgrade"),
             "dup_refund": acct.get("dup_refund") or 0,   # 12-11: a second payment was refunded (when)
-            "next_plan": {k: v for k, v in (acct.get("next_plan") or {}).items() if k != "schedule"} or None,  # 12-13
-            "admin": user.lower() in admins,      # sees problem reports in a window of their own
+            "next_plan": None if admin else {k: v for k, v in (acct.get("next_plan") or {}).items()
+                                             if k != "schedule"} or None,
+            "admin": admin,      # sees problem reports in a window of their own
             "models": choices,
             "auto_model": auto_model(plan, {}, choices),
             "ai": bool(plan["models"]),            # False: the free plan (no AI features)

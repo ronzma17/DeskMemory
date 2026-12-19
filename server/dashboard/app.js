@@ -5,8 +5,8 @@ const money = v => "$" + Number(v).toFixed(2);
 const cost = v => v > 0 && v < .01 ? "<$0.01" : money(v);
 const utc = ts => ts ? new Date(ts*1000).toISOString().slice(0,16).replace("T"," ") : "—";
 const titles = {home:"运营概览",users:"用户列表",events:"近期动态",billing:"付款与退款"};
-const actions = {created:"注册账号",gift:"领取新人礼包",checkout:"订阅结账",upgrade:"年付 Pro 升级",feedback:"提交反馈",crash:"提交错误报告"};
-const states = {free:"免费",paid:"订阅中",comped:"赠送权益",failed:"付款异常",pending:"等待付款",ending:"订阅已结束",stopping:"已关续费",dispute:"争议冻结"};
+const actions = {created:"注册账号",gift:"领取新人礼包",checkout:"订阅结账",upgrade:"年付 Pro 升级",refund:"订阅全额退款",feedback:"提交反馈",crash:"提交错误报告"};
+const states = {free:"免费",paid:"订阅中",admin:"管理员",comped:"赠送权益",failed:"付款异常",pending:"等待付款",ending:"订阅已结束",refunded:"订阅已全额退款",stopping:"已关续费",dispute:"争议冻结"};
 const icons = [
   "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   "M16 21v-2a6 6 0 0 0-6-6H8a6 6 0 0 0-6 6v2 M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M16 4q6 3 0 6 M18 14q4 1 4 7",
@@ -40,9 +40,12 @@ function userLine(u) {
 }
 const eventLine=e=>line(byId.get(e.id),actions[e.action],'<small>'+utc(e.ts)+'</small>');
 function billLine(b) {
-  const label=b.status==="failed"?"未成功":b.status==="pending"?"处理中":b.captured?"已收款":"未捕获";
-  return line(byId.get(b.id),label+(b.disputed?" · 有争议":"")+'<small>'+utc(b.ts)+'</small>',
-    money((b.status==="succeeded"?b.captured:b.amount)/100)+(b.refunded?'<small>已退 '+money(b.refunded/100)+'</small>':""));
+  const u=byId.get(b.id);
+  const label=b.status==="failed"?"未成功":b.status==="pending"?"处理中":!b.captured?"未捕获":
+    b.refunded===b.captured?"全额退款":b.refunded?"部分退款":"已收款";
+  return line(u,label+(b.disputed?" · 有争议":"")+(u?.status==="admin"?" · 管理员":"")+'<small>'+utc(b.ts)+'</small>',
+    b.refunded?'实收 '+money(b.net/100)+'<small>收 '+money(b.captured/100)+' · 退 '+money(b.refunded/100)+'</small>':
+    money((b.status==="succeeded"?b.captured:b.amount)/100));
 }
 function chart() {
   const max=Math.max(1,...data.week.flatMap(d=>[d.new,d.active]));
@@ -61,7 +64,8 @@ function overview() {
   const gifts=users.filter(u=>u.gift).length;
   const rating=data.stars.length ? (data.stars.reduce((a,b)=>a+b,0)/data.stars.length).toFixed(1)+" / 5":"暂无评分";
   const groups=[["Free（含礼包）",users.filter(u=>u.plan==="free").length,"#90e8cd"],
-    ["Pro 订阅",pro,"#b69bfa"],["Max 订阅",max,"#ffdd87"],["赠送 Pro",users.filter(u=>u.status==="comped").length,"#ffb6d0"]];
+    ["Pro 订阅",pro,"#b69bfa"],["Max 订阅",max,"#ffdd87"],["赠送 Pro",users.filter(u=>u.status==="comped").length,"#ffb6d0"],
+    ["管理员 · Max",users.filter(u=>u.status==="admin").length,"#5a4a89"]];
   let x=0;
   const bar=groups.map(([,v,color])=>{
     const w=v/(n||1)*100;x+=w;return '<rect x="'+(x-w)+'%" width="'+w+'%" height="100%" fill="'+color+'"/>';
@@ -74,7 +78,8 @@ function overview() {
     '<div class="grid"><section class="box"><h2>近 7 天趋势</h2><div class="legend"><span><i></i>AI 活跃账号</span><span><i></i>新增账号</span></div>'+
     chart()+'<small>AI 活跃按云端请求去重，包含自动整理，不代表软件打开次数。</small></section>'+
     '<section class="box"><h2>套餐分布</h2><div class="mix"><svg width="100%" height="100%">'+bar+'</svg></div>'+
-    groups.map(([label,v])=>pair(label,v)).join("")+'</section></div>'+
+    groups.map(([label,v])=>pair(label,v)).join("")+
+    '<small class="breakdown">已关续费 '+users.filter(u=>u.stopping).length+' 人，权益到期前仍计入付费。管理员和赠送账号单列。</small></section></div>'+
     '<section class="box"><div class="row"><h2>近期动态</h2><button class="link" data-go="events">查看全部 →</button></div><div class="list">'+
     (data.events.slice(0,5).map(eventLine).join("")||empty("还没有动态"))+'</div></section>'+
     '<div class="grid"><section class="box"><h2>AI 成本估算</h2>'+
@@ -88,7 +93,9 @@ function profile(id) {
   if(!u)return;
   $("profile").innerHTML='<h2 id="who">'+esc(u.email)+'</h2><div class="muted">#'+esc(id)+' · UTC</div>'+
     pair("注册",utc(u.created))+pair("套餐",plan(u)+(u.cycle==="year"?" 年付":u.cycle==="month"?" 月付":""))+
-    pair("状态",states[u.status])+pair("账期结束",utc(u.end))+pair("领取礼包",utc(u.gift))+
+    pair("状态",states[u.status])+
+    (u.status==="admin"?pair("权限来源","管理员名单 · 不计入付费"):pair("账期结束",utc(u.end)))+
+    (u.stopping&&u.status!=="stopping"?pair("自动续费","已关闭"):"")+pair("领取礼包",utc(u.gift))+
     (u.giftEnd?pair("礼包到期",utc(u.giftEnd)):"")+
     '<h3>AI 使用情况</h3>'+pair("近 7 天 AI 活跃",u.active.length+" 天")+
     pair("最近 AI 请求日（近 7 天）",u.active.at(-1)||"—")+pair("本月套餐已用点数",u.points)+
@@ -100,8 +107,8 @@ function profile(id) {
 }
 function go(next,query="") {
   page=next;offset=0;$("search").value=query;
-  const filters={users:{free:"Free",pro:"Pro",max:"Max",pending:"等待付款",failed:"付款异常",dispute:"争议冻结",gift:"已领礼包",active:"AI 活跃"},
-    events:actions,billing:{succeeded:"成功",failed:"未成功",pending:"处理中",refund:"含退款",dispute:"有争议"}};
+  const filters={users:{paid:"有效付费",pro:"Pro 订阅",max:"Max 订阅",stopping:"已关续费",refunded:"订阅全额退款",admin:"管理员",comped:"赠送 Pro",free:"Free",pending:"等待付款",failed:"付款异常",dispute:"争议冻结",gift:"已领礼包",active:"AI 活跃"},
+    events:actions,billing:{succeeded:"扣款成功",failed:"未成功",pending:"处理中",refund:"含退款",full:"全额退款",partial:"部分退款",dispute:"有争议"}};
   $("scope").innerHTML='<option value="">全部</option>'+Object.entries(filters[page]||{}).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join("");
   render();window.scrollTo(0,0);
   if(page==="billing"&&!bills)loadPayments();
@@ -123,9 +130,11 @@ function render() {
   const mode=$("scope").value;
   let list,row,note;
   if(page==="users"){
-    list=data.users.filter(u=>match(u)&&(!mode||mode===u.plan||mode===u.status||
+    list=data.users.filter(u=>match(u)&&(!mode||mode===u.status||
+      (mode==="paid"&&u.paid)||(mode===u.plan&&(u.paid||mode==="free"))||
+      (mode==="refunded"&&u.refunded)||(mode==="stopping"&&u.stopping)||
       (mode==="active"&&u.active.length)||(mode==="gift"&&u.gift))).sort((a,b)=>b.created-a.created);
-    row=userLine;note="按注册时间排序，点击查看详情。邮箱已脱敏。";
+    row=userLine;note=mode==="refunded"?"仅列出有全额退款记录且订阅已结束的账号。历史退款请在付款页查看。":"按注册时间排序，点击查看详情。邮箱已脱敏。";
   }else if(page==="events"){
     list=data.events.filter(e=>match(byId.get(e.id))&&(!mode||e.action===mode));
     row=eventLine;note="由现有账号字段和最近报告整理。只保留部分事件，不能还原完整操作历史。";
@@ -135,12 +144,18 @@ function render() {
       return;
     }
     list=bills.items.filter(b=>match(byId.get(b.id))&&(!mode||b.status===mode||
-      (mode==="refund"&&b.refunded)||(mode==="dispute"&&b.disputed)));
-    row=billLine;note=(bills.test?"Stripe 测试模式":"Stripe 正式模式")+" · 从最近 100 笔扣款中匹配现有用户，仅显示美元。退款为累计金额，不包含手续费或争议结算。";
+      (mode==="refund"&&b.refunded)||(mode==="dispute"&&b.disputed)||
+      (mode==="full"&&b.refunded>0&&b.refunded===b.captured)||
+      (mode==="partial"&&b.refunded>0&&b.refunded<b.captured)));
+    row=billLine;note=(bills.test?"Stripe 测试模式":"Stripe 正式模式")+" · 最近 100 笔扣款中匹配现有用户的美元记录，含管理员。实收为收款减退款，未扣手续费及争议款。";
   }
-  const totals=page==="billing"?pair("筛选结果 · 已收款",money(list.reduce((n,b)=>n+b.captured,0)/100))+
-    pair("累计退款",money(list.reduce((n,b)=>n+b.refunded,0)/100)):"";
-  $("view").innerHTML='<section class="box"><div class="row"><h2>'+list.length+' 条记录</h2></div><p class="muted">'+note+'</p>'+totals+
+  const sum = field=>money(list.reduce((n,b)=>n+b[field],0)/100);
+  const totals=page==="billing"?'<div class="stats receipts">'+
+    card("a","退款后实收",sum("net"),"当前筛选 · USD")+
+    card("b","收款总额",sum("captured"),list.filter(b=>b.captured).length+" 笔收款")+
+    card("d","退款总额",sum("refunded"),new Set(list.filter(b=>b.refunded).map(b=>b.id)).size+" 个退款账号")+
+    '</div>':"";
+  $("view").innerHTML=totals+'<section class="box"><div class="row"><h2>'+list.length+' 条记录</h2></div><p class="muted">'+note+'</p>'+
     '<div class="list">'+(list.slice(offset,offset+size).map(row).join("")||empty("没有匹配的记录"))+'</div></section>';
   $("paging").hidden=list.length<=size;
   $("prev").disabled=!offset;$("next").disabled=offset+size>=list.length;

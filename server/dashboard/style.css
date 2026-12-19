@@ -41,6 +41,8 @@ nav button[aria-current=page]{background:#e8dfff;border-color:var(--ink);box-sha
 .stat{padding:18px;background:linear-gradient(128deg,var(--tone),white 160%);border-radius:15px}
 .stat strong{font-size:clamp(25px,2.5vw,37px);line-height:1.35;letter-spacing:-1px;display:block;margin:7px 0;overflow-wrap:anywhere}
 .stat small{color:#50485e}
+.stats.receipts{grid-template-columns:repeat(3,minmax(0,1fr))}
+.breakdown{display:block;margin-top:12px;line-height:1.65}
 .a{--tone:#d2f7eb}.b{--tone:#e4d9ff}.c{--tone:#ffe1a5}.d{--tone:#ffd3e1}
 .grid{grid-template-columns:1.75fr 1fr}
 .box{min-width:0;padding:22px;margin-bottom:21px}
@@ -88,6 +90,8 @@ nav{position:static;display:grid;grid-template-columns:repeat(4,1fr)}
 nav button{justify-content:center;padding:9px 0;gap:6px}
 }
 @media(max-width:720px){
+.stats.receipts{grid-template-columns:repeat(2,minmax(0,1fr))}
+.receipts .stat:first-child{grid-column:1/-1}
 .bar,.layout{width:92%}.bar{min-height:62px;gap:7px}.bar button{padding:7px 9px;font-size:13px}
 .brand{font-size:17px;gap:4px}.brand img{width:32px;height:32px}
 nav{gap:5px}nav button{font-size:14px}nav svg{width:16px;height:16px}

@@ -8,7 +8,8 @@ from datetime import datetime, timezone
 LIMIT = 5000
 FIELDS = ("created", "plan", "why", "until", "welcomed_at", "gift_until", "billing_cycle",
           "invoice_end", "cancels", "ended", "pending_upgrade.expires", "failed_invoice",
-          "next_plan.at", "paid_at", "last_upgrade.at", "stripe_sub", "paid_invoice", "invoice_disputes")
+          "next_plan.at", "paid_at", "last_upgrade.at", "stripe_sub", "paid_invoice", "invoice_disputes",
+          "refunded_term")
 
 
 def _accounts(u, fields):
@@ -66,15 +67,22 @@ def _member(r, user, a, now):
     disputed = paid and any(d.get("sub") == a.get("stripe_sub") and
                             d.get("invoice") == a.get("paid_invoice") and d.get("state") != "won"
                             for d in a.get("invoice_disputes", {}).values())
-    comped = user in r.comped()
-    paid = bool(paid and not disputed and not comped)
+    admin = user.lower() in r.admins()
+    comped = not admin and user in r.comped()
+    term = a.get("refunded_term") or {}
+    refunded = bool(a.get("ended") and term.get("sub") and term.get("sub") == a.get("stripe_sub")
+                    and term.get("invoice") and (not a.get("paid_invoice") or term["invoice"] == a["paid_invoice"]))
+    paid = bool(paid and not disputed and not comped and not admin)
+    stopping = paid and bool(a.get("cancels"))
     pending = (a.get("pending_upgrade") or {}).get("expires") or 0
-    status = ("comped" if comped else "dispute" if disputed else "pending" if pending > now
+    status = ("admin" if admin else "comped" if comped else "dispute" if disputed else
+              "refunded" if refunded else "pending" if pending > now
               else "failed" if a.get("failed_invoice") and not a.get("ended")
-              else "stopping" if paid and a.get("cancels") else "ending" if a.get("ended")
+              else "stopping" if stopping else "ending" if a.get("ended")
               else "paid" if paid else "free")
+    access = "max" if admin else "pro" if comped else a["plan"] if paid else "free"
     return dict(**_identity(r, user), created=a.get("created"), gift=a.get("welcomed_at"),
-                giftEnd=a.get("gift_until"), plan="pro" if comped else a["plan"] if paid else "free",
+                giftEnd=a.get("gift_until"), plan=access, stopping=stopping, refunded=refunded,
                 paid=paid, status=status, end=(a.get("invoice_end") or end) if paid else None,
                 cycle=a.get("billing_cycle") if paid and a.get("billing_cycle") in ("month", "year") else None,
                 active=[], points=0, giftUsed=0, bought=0, spent=0, cost=0)
@@ -100,6 +108,7 @@ def snapshot(r):
         add(k, a.get("welcomed_at"), "gift")
         add(k, a.get("paid_at"), "checkout")
         add(k, (a.get("last_upgrade") or {}).get("at"), "upgrade")
+        add(k, (a.get("refunded_term") or {}).get("at"), "refund")
     attrs = {month: "points", "gift": "giftUsed", "credits-bought": "bought", "credits-used": "spent"}
     for row in rows[:LIMIT * 4]:
         item, key = people.get(row.get("user")), row.get("day", "")
@@ -149,7 +158,9 @@ def payments(r):
         status = charge.get("status")
         if status not in ("succeeded", "pending", "failed"):
             continue
-        items.append(dict(id=key, ts=charge["created"], status=status,
-                          amount=charge["amount"], captured=charge.get("amount_captured", 0),
-                          refunded=charge.get("amount_refunded", 0), disputed=bool(charge.get("disputed"))))
+        captured = charge.get("amount_captured", 0) if status == "succeeded" else 0
+        refunded = charge.get("amount_refunded", 0)
+        items.append(dict(id=key, ts=charge["created"], status=status, amount=charge["amount"],
+                          captured=captured, refunded=refunded, net=captured-refunded,
+                          disputed=bool(charge.get("disputed"))))
     return dict(items=items, more=bool(data.get("has_more")), test=r._test_key())

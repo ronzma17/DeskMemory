@@ -43,7 +43,7 @@ def install(app, relay):
             raise HTTPException(403, "same origin required")
 
     def allowed(user):
-        return bool(user) and user in {s.strip().lower() for s in relay.env("RELAY_ADMINS").split(",")}
+        return bool(user) and user in relay.admins()
 
     def signer():
         from itsdangerous import URLSafeTimedSerializer

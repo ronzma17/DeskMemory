@@ -123,6 +123,62 @@ def test_billing_filtered_and_on_demand(client,monkeypatch):
     items=res.json()["items"]
     assert len(items)==1 and items[0]["refunded"]==300
     assert items[0]["id"] in {u["id"] for u in summary["users"]}
+    assert items[0]["net"] == 599
+
+
+def test_admin_is_not_a_subscriber_even_before_the_old_term_ends(client, monkeypatch):
+    sign_in(client)
+    now = time.time()
+    monkeypatch.setenv("RELAY_COMPED", OWNER + ",tester@example.com")
+    monkeypatch.setattr(r, "stripe_get", lambda *a: pytest.fail("summary must not contact Stripe"))
+    old = r.usage.get_account(OWNER)
+    old.update(plan="pro", why="paid", until=now+1000, cancels=True, billing_cycle="month")
+    r.usage.set_account(OWNER, old)
+    r.usage.set_account("tester@example.com", {"plan": "free"})
+    r.usage.set_account("subscriber@example.com",
+                        {"plan": "max", "why": "paid", "until": now+1000, "cancels": True})
+    for ended in (False, True):
+        r.usage.set_account(OWNER, dict(old, ended=ended))
+        users = client.get("/admin/summary").json()["users"]
+        assert len(users) == 3
+        assert [(u["status"], u["plan"]) for u in users if u["paid"]] == [("stopping", "max")]
+        assert [u["status"] for u in users if u["stopping"]] == ["stopping"]
+        owner = next(u for u in users if u["status"] == "admin")
+        assert owner["plan"] == "max" and owner["end"] is None and owner["cycle"] is None
+        assert next(u for u in users if u["status"] == "comped")["plan"] == "pro"
+
+
+def test_refund_is_scoped_to_ended_term_and_history_remains_visible(client, monkeypatch):
+    sign_in(client)
+    now = time.time()
+    refunded = dict(plan="pro", why="paid", until=now-5, ended=True, stripe_sub="sub_a", paid_invoice="in_a",
+                    refunded_term=dict(sub="sub_a", invoice="in_a", at=now-5))
+    for extra, expected in (({}, "refunded"), (dict(paid_invoice="in_other"), "ending"),
+                            (dict(stripe_sub="sub_other"), "ending"),
+                            (dict(ended=False, until=now+100, stripe_sub="sub_new"), "paid")):
+        r.usage.set_account("buyer@example.com", {**refunded, **extra})
+        res = client.get("/admin/summary")
+        assert "sub_a" not in res.text and "in_a" not in res.text
+        result = res.json()
+        buyer = next(u for u in result["users"] if u["email"].startswith("bu"))
+        assert buyer["status"] == expected and buyer["refunded"] == (expected == "refunded")
+        assert any(e["action"] == "refund" and e["id"] == buyer["id"] for e in result["events"])
+
+
+def test_refunded_admin_charge_is_visible_with_zero_net_receipts(client, monkeypatch):
+    sign_in(client)
+    r.usage.set_account(OWNER, dict(r.usage.get_account(OWNER), stripe_customer="cus_private"))
+    def read(path, query):
+        assert path == "charges" and query == {"limit":100}
+        return {"data": [dict(customer="cus_private", created=123, amount=899, amount_captured=899,
+                              currency="usd", status="succeeded", amount_refunded=899)]}
+    monkeypatch.setattr(r, "stripe_get", read)
+    response = client.get("/admin/payments")
+    assert "cus_private" not in response.text
+    item, = response.json()["items"]
+    assert item["captured"] == item["refunded"] == 899 and item["net"] == 0
+    owner, = client.get("/admin/summary").json()["users"]
+    assert owner["id"] == item["id"] and not owner["paid"]
 
 
 def test_firestore_queries_are_projected_and_bounded(client, monkeypatch):
