@@ -62,22 +62,23 @@ def test_window_drag_delivery_and_return(browser, profile, tmp_path, monkeypatch
             # unmodified production server, authentication, CSP and HTTP body.
             page.add_init_script("""
                 const originalFetch = window.fetch.bind(window);
-                window.fetch = (url, opts) => ['/api/phone','/api/phone/transfers'].includes(url)
+                window.fetch = (url, opts) => ['/api/phone','/api/phone/transfers','/api/phone/inbox'].includes(url)
                   ? originalFetch(url, opts) : new Promise(() => {});
             """)
             page.goto(f"http://127.0.0.1:{server.server_port}/?t=test-only")
             page.evaluate("""() => {
                 applyLang(); document.body.classList.remove('boot'); openSettings('general');
             }""")
-            page.click("#phoneOpen")
-            page.click("#phoneDriveStart")
+            page.click("#nPhone")
+            page.click("#deviceConnect")
             page.wait_for_selector("#phoneQR")
             page.click("#phoneClose")
+            page.wait_for_selector("#deviceDrop")
             before = api.store.conn.total_changes
             source = tmp_path / "报价 + #1.pdf"
             original = b"private offer 12345" * 73001
             source.write_bytes(original)
-            _native_drag(page, '#dropOv [data-send="drive"]', source)
+            _native_drag(page, '#deviceDrop', source)
             playwright.expect(page.locator("#phoneProgress")).to_contain_text("Uploaded to Google Drive", timeout=8000)
             delivery = api.phone().mirror.delivery
             _until(lambda: len(fake.files) == 2 and delivery.status()["drivePending"] == 0)
@@ -93,6 +94,10 @@ def test_window_drag_delivery_and_return(browser, profile, tmp_path, monkeypatch
             assert target.read_bytes() == b"keep"
             assert (target.parent / "报价 + #1 (1).pdf").read_bytes() == b"returned content"
             playwright.expect(page.locator("#phoneProgress .phoneReceive b").first).to_contain_text("报价 + #1 (1).pdf")
+            playwright.expect(page.locator("#deviceList .deviceOpen b")).to_have_text("报价 + #1 (1).pdf")
+            page.click("#nToday")
+            page.click("#nPhone")
+            playwright.expect(page.locator("#deviceList .deviceOpen b")).to_have_text("报价 + #1 (1).pdf")
             assert notifications == ["saved"]
             events = api.phone().transfers("")["transfers"]
             assert len(events) == 2

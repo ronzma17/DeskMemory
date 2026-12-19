@@ -16,7 +16,6 @@ from cryptography.x509.oid import ExtendedKeyUsageOID
 from PIL import Image
 
 from deskmemory import crypto, phone_live as live
-from deskmemory.phone_drop import FROM_PHONE, TO_PHONE
 from deskmemory.store import Store
 
 
@@ -82,9 +81,9 @@ def bridge(tmp_path, monkeypatch):
     monkeypatch.setattr(live, "_qr", qr)
     monkeypatch.setattr(live, "_hosts", lambda: ["127.0.0.1"])
     monkeypatch.setattr(live, "_tail", lambda address: address == "127.0.0.1")
-    controller = live.Live(tmp_path, tmp_path / "exchange")
+    controller = live.Live(tmp_path)
     app = SimpleNamespace(live=controller, qr=invite, unlocked=True, store=store,
-                          client=Client(invite), folder=controller.folder)
+                          client=Client(invite), folder=tmp_path / "exchange")
 
     def command(action, **kw):
         return controller.command({"action": action, **kw}, lambda: app.unlocked)
@@ -109,7 +108,7 @@ def test_only_tailscale_interfaces_and_peers(tmp_path, monkeypatch):
     dummy = SimpleNamespace(peer=None)
     for ip in ("localhost", "127.0.0.1", "192.168.1.2", "100.63.255.255", "100.128.0.0", "::1"):
         assert not live._Server.verify_request(dummy, None, (ip, 1))
-        assert live.Live(tmp_path, tmp_path).command(
+        assert live.Live(tmp_path).command(
             {"action": "start", "host": ip}, lambda: True)["error"] == "network"
     for ip in ("100.64.0.1", "100.127.255.254"):
         assert live._Server.verify_request(dummy, None, (ip, 1))
@@ -133,7 +132,7 @@ def test_qr_and_session_lifecycle(bridge):
     session = c.pair()
     assert len(c.token) == 43 and c.token != a.qr["code"]
     assert 604780 < session["expires"] - time.time() <= 604800
-    assert session["maxBytes"] == 512 * 1024**2 and isinstance(session["tzOffset"], int)
+    assert session["maxBytes"] == 0 and isinstance(session["tzOffset"], int)
     assert c.call("v1/status") == (200, session)
     assert c.call("v1/pair", {"code": a.qr["code"]})[0] == 401
     state = a.command("status")
@@ -183,26 +182,18 @@ def test_read_only_routes_and_newly_committed_screenshot(bridge, tmp_path):
     assert a.store.get(key) is not None
 
 
-def test_transfers_tls_both_ways_and_missing_file(bridge):
-    a, c = bridge, bridge.client
-    a.command("start")
-    c.pair()
-    data = bytes(range(256)) * 2049
-    name = "日程 2026.dat"
-    head = {"X-DM-Name": base64.b64encode(name.encode()).decode()}
-    code, sent = c.call("v1/upload", data, head)
-    assert code == 200 and sent["size"] == len(data) and sent["name"] == name
-    assert (a.folder / FROM_PHONE / name).read_bytes() == data
-    assert c.call("v1/files") == (200, {"files": []})
-    assert c.call("v1/upload", b"x", {"X-DM-Name": "Li4veA=="})[0] == 400
-    path = a.folder / TO_PHONE / "shared.dat"
-    path.write_bytes(data)
-    items = c.call("v1/files")[1]["files"]
-    assert len(items) == 1
-    assert c.call("v1/download", {"id": items[0]["id"]}) == (200, data)
-    path.unlink()
-    assert c.call("v1/download", {"id": items[0]["id"]}) == (404, {"error": "missing"})
-    assert c.call("v1/download", {"id": "../screenmemory.db"})[0] == 404
+def test_live_reader_refuses_file_routes_before_and_after_pairing(bridge):
+    bridge.command("start")
+    c = bridge.client
+    for paired in (False, True):
+        if paired:
+            c.pair()
+        assert c.call("v1/upload", b"abc", {"X-DM-Name": "YS50eHQ="}) == (400, {"error": "invalid"})
+        for route in ("files", "download", "upload"):
+            assert c.call("v1/" + route, {"id": "anything"}) == (400, {"error": "invalid"})
+        assert not bridge.folder.exists()
+    assert c.call("v1/status")[1]["maxBytes"] == 0
+    assert "transfer" not in bridge.live.server.gates
 
 
 def test_ask_gate_and_explicit_ai(bridge, monkeypatch):
@@ -252,7 +243,7 @@ def test_slow_handshake_does_not_block_pairing(bridge):
 
 def test_off_is_passive_with_no_interfaces(tmp_path, monkeypatch):
     monkeypatch.setattr(live, "_hosts", lambda: [])
-    controller = live.Live(tmp_path, tmp_path / "exchange")
+    controller = live.Live(tmp_path)
     off = {"state": "off", "hosts": [], "ai": False}
     assert controller.command({"action": "status"}, lambda: True) == off
     assert controller.command({"action": "start"}, lambda: True) == {**off, "error": "network"}
@@ -266,7 +257,7 @@ def test_keep_alive_needs_auth_on_every_request(bridge):
     conn = c.connect()
     try:
         sock = conn.sock
-        for route in ("status", "list", "files", "status"):
+        for route in ("status", "list", "status"):
             headers = {"Content-Type": "application/json", "Authorization": "Bearer " + c.token}
             conn.request("POST", "/v1/" + route, b'{"kind":"screen"}', headers)
             response = conn.getresponse()
@@ -286,39 +277,16 @@ def test_oversize_header_rejected_before_accepting_body(bridge):
     c.pair()
     conn = c.connect()
     try:
-        conn.putrequest("PUT", "/v1/upload")
+        conn.putrequest("POST", "/v1/list")
         conn.putheader("Content-Length", str(512 * 1024**2 + 1))
-        conn.putheader("Content-Type", "application/octet-stream")
-        conn.putheader("X-DM-Name", "YS50eHQ=")
+        conn.putheader("Content-Type", "application/json")
         conn.putheader("Authorization", "Bearer " + c.token)
         conn.endheaders()
         response = conn.getresponse()
         assert response.status == 413 and json.loads(response.read())["error"] == "too_large"
-        assert not list((bridge.folder / FROM_PHONE).iterdir())
+        assert not bridge.folder.exists()
     finally:
         conn.close()
-
-
-def test_lock_during_upload_never_publishes_temporary_file(bridge, monkeypatch):
-    bridge.command("start")
-    c = bridge.client
-    c.pair()
-    drop = bridge.live.server.drop
-    receive = drop.receive
-
-    def intercept(name, stream, size, active):
-        class Interrupt:
-            def read(self, n):
-                chunk = stream.read(n)
-                bridge.unlocked = False
-                return chunk
-
-        return receive(name, Interrupt(), size, active)
-
-    monkeypatch.setattr(drop, "receive", intercept)
-    assert c.call("v1/upload", b"abc", {"X-DM-Name": "YS50eHQ="}) == (423, {"error": "locked"})
-    assert not list((bridge.folder / FROM_PHONE).iterdir())
-    assert bridge.live.server.closed.is_set()
 
 
 def test_real_desktop_pin_and_account_change_invalidate_pairing(bridge, tmp_path, monkeypatch):
@@ -344,116 +312,3 @@ def test_real_desktop_pin_and_account_change_invalidate_pairing(bridge, tmp_path
         assert phone.command({"action": "status"}, proof)["state"] == "off"
     finally:
         desktop.stop_phone()
-
-
-def test_live_progress_and_receipt_only_after_publication(bridge, monkeypatch):
-    import threading
-
-    a, c = bridge, bridge.client
-    a.command("start")
-    server = a.live.server
-    name = "报告.pdf"
-    headers = {"X-DM-Name": base64.b64encode(name.encode()).decode()}
-    notified = []
-    a.live.notify = notified.append
-    assert c.call("v1/upload", b"x", headers)[0] == 401
-    assert server.transfers() == []
-    c.pair()
-    assert c.call("v1/upload", b"x", {"X-DM-Name": "Li4veA=="})[0] == 400
-    assert server.transfers() == []
-    assert c.call("v1/upload", b"prev", headers)[0] == 200
-    first, = server.transfers()
-    assert first["name"] == name and first["state"] == "done"
-    assert notified == [name]
-
-    # Keep a real upload in flight after the first block. Its original
-    # filename may change on publication when another file already exists.
-    paused, resume = threading.Event(), threading.Event()
-    original = server.drop.receive
-
-    def intercept(name, stream, size, active):
-        class Pause:
-            def read(self, n):
-                chunk = stream.read(n)
-                if not paused.is_set():
-                    paused.set()
-                    assert resume.wait(4)
-                return chunk
-
-        return original(name, Pause(), size, active)
-
-    monkeypatch.setattr(server.drop, "receive", intercept)
-    data = b"x" * live.BLOCK * 2
-    with ThreadPoolExecutor(1) as workers:
-        result = workers.submit(c.call, "v1/upload", data, headers)
-        try:
-            assert paused.wait(3)
-            row, old = server.transfers()
-            assert old == first and row["id"] != first["id"]
-            assert row == dict(id=row["id"], mode="live", direction="receive", name=name,
-                               at=row["at"], progress=.5, state="active")
-            assert isinstance(row["at"], float)
-            row["state"] = "changed"
-            assert server.transfers()[0]["state"] == "active"
-            assert notified == [name]
-        finally:
-            resume.set()
-        status, saved = result.result()
-    final, old = server.transfers()
-    assert status == 200 and saved["name"] == "报告 (1).pdf"
-    assert final["id"] == row["id"] and final["state"] == "done" and final["progress"] == 1
-    assert final["name"] == saved["name"] and old == first
-    assert notified == [name, saved["name"]]
-    assert (a.folder / FROM_PHONE / saved["name"]).read_bytes() == data
-    assert "transfers" not in c.call("v1/status")[1]
-    c.call("v1/disconnect")
-    assert server.transfers() == []
-
-
-def test_live_write_failure_never_shows_done_or_notifies(bridge, monkeypatch):
-    from deskmemory import phone_drop
-
-    notices = []
-    bridge.live.notify = notices.append
-    bridge.command("start")
-    bridge.client.pair()
-    server = bridge.live.server
-
-    def fail(*args, **kwargs):
-        row, = server.transfers()
-        assert row["state"] == "active" and row["progress"] < 1
-        raise OSError("disk write failed")
-
-    monkeypatch.setattr(phone_drop, "_write_chunk", fail)
-    status, _ = bridge.client.call("v1/upload", b"data", {"X-DM-Name": "YS50eHQ="})
-    row, = server.transfers()
-    assert status == 507 and row["state"] == "failed" and row["progress"] < 1
-    assert not notices and not list((bridge.folder / FROM_PHONE).iterdir())
-
-
-def test_live_receipts_bounded_expiring_and_resilient_to_notification_error(bridge, monkeypatch):
-    now = [time.time()]
-    monkeypatch.setattr(live, "time", SimpleNamespace(time=lambda: now[0], monotonic=time.monotonic))
-    notified = []
-
-    def unavailable(name):
-        notified.append(name)
-        raise RuntimeError("notifications unavailable")
-
-    bridge.live.notify = unavailable
-    bridge.command("start")
-    bridge.client.pair()
-    server = bridge.live.server
-    for i in range(14):
-        name = f"empty-{i}.pdf"
-        h = {"X-DM-Name": base64.b64encode(name.encode()).decode()}
-        assert bridge.client.call("v1/upload", b"", h)[0] == 200
-        now[0] += 1
-    recent = server.transfers()
-    assert len(notified) == 14 and len(recent) == 12
-    assert [r["name"] for r in recent] == list(reversed(notified[-12:]))
-    assert all(r["state"] == "done" and r["progress"] == 1 for r in recent)
-    now[0] += 58
-    assert [r["name"] for r in server.transfers()] == [notified[-1]]
-    now[0] += 1
-    assert not server.transfers()

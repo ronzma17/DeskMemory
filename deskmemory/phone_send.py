@@ -27,7 +27,7 @@ def send(api, query, headers, stream):
         fields = parse_qs(query, strict_parsing=True, keep_blank_values=True, errors="strict", max_num_fields=8)
         name, = fields["name"]
         mode, = fields["mode"]
-        if mode not in ("live", "folder", "drive"):
+        if mode != "drive":
             raise ValueError
         name = _name(name)
         proof = fields.get("u", [""])[0] or headers.get("X-Unlock", "")

@@ -114,6 +114,14 @@ def test_google_settings_to_verified_import(browser, tmp_path, monkeypatch, exis
         page.wait_for_selector("#phoneQR", state="detached")
         assert page.is_visible("#phonePick")
         assert not page.locator("#phoneNow, #phoneRoot, #phoneBrowse").count()
+        assert not page.locator("#nPhone.online").count()
+        # An import confirms pairing only. A foreground signal turns the dot on.
+        label = f"DeskMemory:foreground:v1:{received}"
+        marker = hmac.digest(key, label.encode(), "sha256")[:16].hex()
+        epoch = int(time.time())
+        proof = hmac.digest(key, f"{label}:{epoch}".encode(), "sha256")[:16].hex()
+        remote.insert(fake.PREFIX + "d-" + marker, b"", f"{epoch}:{proof}")
+        page.wait_for_selector("#nPhone.online", state="attached")
         _add(desktop.api, "Automatically published")
         deadline = time.monotonic() + 5
         while len(records()) < 2 and time.monotonic() < deadline:

@@ -1,4 +1,4 @@
-"""PyInstaller hook included only in local Developer ID pairing tests.
+"""PyInstaller hook included only in local pairing test builds.
 
 Finder, the tray and its child processes must all use the same test data,
 even when the user opens the app again without the build script.

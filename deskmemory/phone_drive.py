@@ -23,6 +23,7 @@ import urllib.parse
 import urllib.request
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 from cryptography.exceptions import InvalidTag
@@ -35,6 +36,8 @@ BLOCK = 1024 * 1024
 OVERHEAD = 12 + 16  # AES.GCM combined nonce, ciphertext and tag
 PAGE = 100
 MAX_BATCH = 8
+PRESENCE_SECONDS = 35
+_PRESENCE = re.compile(r"([1-9][0-9]{9,10}):([0-9a-f]{32})")
 MAX_SNAPSHOT = 17 * BLOCK
 _HEX = re.compile(r"[0-9a-f]{32}")
 _DRIVE_ID = re.compile(r"[A-Za-z0-9_-]{1,256}")
@@ -165,7 +168,7 @@ def _fsync_folder(folder):
 class ReceiptInbox:
     """Publish completed files without overwrites, including after a crash.
 
-    iCloud and Drive both keep this encrypted journal in the local profile.
+    Keep this encrypted journal in the local profile.
     No network request or cloud credential is needed for local publication.
     """
 
@@ -249,8 +252,12 @@ class DriveBox(ReceiptInbox):
         super().__init__(root, channel, key, inbox)
         self.prefix = "dm1-" + channel + "-"
         self.get_token = get_token
-        self.paired_at = 0.0
-        self._last_confirmation = None
+        self._presence = hmac.new(key, b"DeskMemory:foreground:v1:" + channel.encode("ascii"), "sha256")
+        self._presence_name = self.prefix + "d-" + self._presence.hexdigest()[:32]
+        self._recent = (0, 0.0, 0.0)  # last signed timestamp, monotonic and wall-clock deadlines
+        self.paired_at = 0.0  # only a *new* import may dismiss an open QR
+        self._last_confirmation = self._load_pair()
+        self.auth_failed = False
         self._token = None
         self._expiry = 0.0
         self._guard = threading.Lock()
@@ -259,6 +266,69 @@ class DriveBox(ReceiptInbox):
         self._next_cleanup = 0.0
         self._cursor = ""
         self._acked = {}  # a stale list page might briefly repeat a confirmed deletion
+
+    @property
+    def paired(self):
+        return self._last_confirmation is not None
+
+    def _load_pair(self):
+        # Empty ID means a signed foreground signal proved the pairing.
+        # Never resurrect a foreground lease or an import event on relaunch.
+        try:
+            _check_dir(self.receipts)
+            with _source(self.receipts / "paired", 1024) as (f, _):
+                value = json.loads(_open(self.cipher, self.prefix + "paired:receipt", f.read()))
+            if isinstance(value, str) and (not value or _DRIVE_ID.fullmatch(value)):
+                return value
+        except (InvalidTag, OSError, ValueError):
+            pass
+        return None
+
+    def _remember_pair(self, confirmation=""):
+        if self._last_confirmation == confirmation or (self.paired and not confirmation):
+            return
+        self._last_confirmation = confirmation
+        if confirmation:
+            self.paired_at = time.time()
+        try:
+            self.receipts.mkdir(mode=0o700, exist_ok=True)
+            _check_dir(self.receipts)
+            self._write_receipt(self.receipts / "paired", self.prefix + "paired", confirmation)
+        except OSError:
+            pass  # UI state must never interrupt the delivery loop.
+
+    @property
+    def phone_online(self):
+        """A short foreground lease, independent of the one-time import receipt."""
+        _, steady_end, wall_end = self._recent
+        return time.monotonic() < steady_end and time.time() < wall_end
+
+    def _observe_presence(self, row, server_date):
+        # A stale Drive page must not renew the lease. Compare the signed
+        # timestamp to the server clock and use only the remaining seconds.
+        desc = row.get("description")
+        if not isinstance(desc, str) or str(row.get("size", 0)) != "0":
+            return
+        match = _PRESENCE.fullmatch(desc)
+        if match is None:
+            return
+        raw, tag = match.groups()
+        stamp = int(raw)
+        if stamp <= self._recent[0]:
+            return
+        mac = self._presence.copy()
+        mac.update(b":" + raw.encode("ascii"))
+        if not hmac.compare_digest(mac.hexdigest()[:32], tag):
+            return
+        try:
+            reference = parsedate_to_datetime(server_date).timestamp() if server_date else time.time()
+        except (TypeError, ValueError, OverflowError, OSError):
+            return
+        age = reference - stamp
+        if -5 <= age < PRESENCE_SECONDS:
+            seconds = PRESENCE_SECONDS - max(0, age)
+            self._recent = stamp, time.monotonic() + seconds, time.time() + seconds
+            self._remember_pair()
 
     def _access_token(self, active):
         # At most one lane refreshes authorization. Network I/O never owns
@@ -292,6 +362,9 @@ class DriveBox(ReceiptInbox):
             try:
                 return _http(method, url, token, **kwargs)
             except drive.DriveError as exc:
+                if exc.code == 401 and attempt:
+                    # A newly refreshed access token was also rejected.
+                    self.auth_failed = True
                 if exc.code != 401 or attempt:
                     raise
                 with self._guard:
@@ -310,6 +383,7 @@ class DriveBox(ReceiptInbox):
             query["pageToken"] = cursor
         with self._call(active, "GET", drive.API + "?" + urllib.parse.urlencode(query)) as response:
             page = _json(response)
+            server_date = response.headers.get("Date")
         rows = []
         for row in page.get("files", [])[:PAGE]:
             if not isinstance(row, dict) or not isinstance(row.get("name"), str):
@@ -322,6 +396,12 @@ class DriveBox(ReceiptInbox):
                 if not name.startswith(label) or not _HEX.fullmatch(name[len(label):]):
                     continue
             elif name != label:
+                continue
+            if name == self._presence_name:
+                # Piggyback on existing inbox polling, before any slow downloads.
+                # This metadata-only item is never shown, downloaded, or deleted.
+                _check(active)
+                self._observe_presence(row, server_date)
                 continue
             rows.append(row)
         return rows, page.get("nextPageToken", "")
@@ -480,9 +560,7 @@ class DriveBox(ReceiptInbox):
             # No additional Google polling, user file or phone identifier.
             if (row["name"] == prefix + self.import_tag and row.get("description") == "dm-import-v1"
                     and str(row.get("size", 0)) == "0"):
-                if self._last_confirmation != row["id"]:
-                    self.paired_at = time.time()
-                    self._last_confirmation = row["id"]
+                self._remember_pair(row["id"])
                 try:
                     self._delete(row, active)
                 except drive.DriveError:

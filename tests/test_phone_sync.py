@@ -2,12 +2,13 @@
 import base64
 import io
 import json
+from pathlib import Path
 import zlib
 import pytest
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from deskmemory import clipboard, crypto, jobs, phone_sync
+from deskmemory import clipboard, cloud, crypto, jobs, phone_drive, phone_sync
 from deskmemory.phone_drop import Drop, FROM_PHONE, TO_PHONE
 from deskmemory.store import Store
 from deskmemory.web import Api
@@ -22,7 +23,6 @@ def fixture(tmp_path, monkeypatch):
     key = bytes(range(32))
     monkeypatch.setattr(crypto, "_protect", lambda data: data[::-1])
     monkeypatch.setattr(crypto, "_unprotect", lambda data: data[::-1])
-    monkeypatch.setattr(phone_sync, "_folder_default", lambda: "")
     (root / crypto.KEY_FILE).write_bytes(key[::-1])
     store = Store(root / "screenmemory.db", key)
     api = Api(store, root)
@@ -50,14 +50,33 @@ def _read(path, secret):
     return json.loads(raw)
 
 
-def _start(api, drive):
-    state = api.phone().command({"action": "export", "parent": str(drive)}, "")
+def prepare_drive(api, home, monkeypatch):
+    """Supply the real worker with a synthetic grant and no internet transport."""
+    def publish(box, source, active):
+        assert active()
+        assert source.read_bytes().startswith(phone_sync.MAGIC)
+
+    def offline(*args, **kwargs):
+        raise OSError("deliberately offline")
+
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    monkeypatch.setattr(cloud, "has_drive", lambda *_: True)
+    monkeypatch.setattr(phone_drive.DriveBox, "publish", publish)
+    monkeypatch.setattr(phone_drive.DriveBox, "receive", lambda self, active: 0)
+    monkeypatch.setattr(phone_drive.DriveBox, "send", offline)
+    (api.data_dir / cloud.REFRESH_FILE).write_bytes(b"synthetic grant")
+
+
+def _start(api, drive, monkeypatch):
+    prepare_drive(api, drive, monkeypatch)
+    state = api.phone().command({"action": "driveStart"}, "")
     assert state["syncing"] and state["state"] == "off" and "error" not in state, state.keys()
     assert base64.b64decode(state["snapshotQR"]).startswith(b"\x89PNG")
-    return api.phone().mirror, drive / phone_sync.FOLDER / phone_sync.FILE
+    mirror = api.phone().mirror
+    return mirror, mirror.delivery.folder / phone_sync.FILE
 
 
-def test_disabled_then_export_cloud_copy_and_reopen_after_exit(fixture):
+def test_disabled_then_export_cloud_copy_and_reopen_after_exit(fixture, monkeypatch):
     api, drive, clips = fixture
     assert api._phone is None
     assert not list(drive.iterdir())
@@ -65,7 +84,7 @@ def test_disabled_then_export_cloud_copy_and_reopen_after_exit(fixture):
     assert not list(drive.iterdir())
     _add(api, "苹果 project")
     clips.add("Pages", "text", "workshop")
-    mirror, target = _start(api, drive)
+    mirror, target = _start(api, drive, monkeypatch)
     key = mirror.current
     assert key != api.store.key
     assert b"workshop" not in target.read_bytes() and key not in target.read_bytes()
@@ -80,7 +99,7 @@ def test_disabled_then_export_cloud_copy_and_reopen_after_exit(fixture):
     api.stop_phone()
     # Desktop stopped and database unavailable. The previous copy is self-contained.
     assert _read(target, key) == data
-    second = phone_sync.Mirror(api.data_dir, api.lock, lambda: False)
+    second = phone_sync.Mirror(api.data_dir, api.lock, lambda: False, api._settings)
     try:
         assert second.current == key
         _add(api, "new OCR")
@@ -90,15 +109,15 @@ def test_disabled_then_export_cloud_copy_and_reopen_after_exit(fixture):
         second.suspend(forget=True)
         assert not second.config.exists()
         assert target.exists()
-        with pytest.raises(FileExistsError):
-            second.refresh(parent=drive)
+        second.refresh()
+        assert not second.current
     finally:
         second.suspend()
 
 
 def test_failures_leave_last_good_copy_and_lock_revokes_access(fixture, monkeypatch):
     api, drive, clips = fixture
-    mirror, target = _start(api, drive)
+    mirror, target = _start(api, drive, monkeypatch)
     previous = target.read_bytes()
     api.lock.setup("1357", "pin")
     proof = api.lock.set_mode("1357", True)["key"]
@@ -126,21 +145,21 @@ def test_failures_leave_last_good_copy_and_lock_revokes_access(fixture, monkeypa
 
 def test_stop_while_collecting_prevents_publish(fixture, monkeypatch):
     api, drive, clips = fixture
+    prepare_drive(api, drive, monkeypatch)
     phone = api.phone()
     def race(reader, allowed):
         phone.mirror.suspend(forget=True)
         assert not allowed()
         return {"items": [], "images": {}}
     monkeypatch.setattr(phone_sync, "collect", race)
-    assert "error" in phone.command({"action":"export", "parent":str(drive)}, "")
+    assert "error" in phone.command({"action":"driveStart"}, "")
     assert not phone.mirror.current and not phone.mirror.config.exists()
-    assert not (drive / phone_sync.FOLDER / phone_sync.FILE).exists()
+    assert not list(api.data_dir.rglob(phone_sync.FILE))
 
 
 def test_only_the_selected_transfer_directories(fixture):
     api, drive, _ = fixture
-    with pytest.raises(ValueError):
-        api.phone().mirror.refresh(parent=api.data_dir)
+    assert api.phone().command({"action": "export", "parent": str(api.data_dir)}, "")["error"] == "unsupported"
     drop = Drop(drive)
     first = drop.receive("file.pdf", io.BytesIO(b"abc"), 3, lambda: True)
     second = drop.receive("file.pdf", io.BytesIO(b"xyz"), 3, lambda: True)
@@ -166,24 +185,204 @@ def test_only_the_selected_transfer_directories(fixture):
 
 def test_recent_inbox_is_scoped_to_the_paired_routes(fixture, monkeypatch):
     api, drive, _ = fixture
-    home = drive / "home"
-    home.mkdir()
-    from pathlib import Path
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
     phone = api.phone()
-    idle = {"active": False, "transfers": []}
+    idle = {"active": False, "transfers": [], "phoneOnline": False, "paired": False, "driveBound": False}
     assert phone.transfers("") == idle
-    mirror, target = _start(api, drive)
-    assert phone.open_folder("phoneSyncReceived") == target.parent / FROM_PHONE
-    assert phone.open_folder("phoneReceived") == home / "DeskMemory Drop" / FROM_PHONE
-    assert phone.transfers("") == {"active": True, "transfers": []}
-    mirror.arrivals._arrived("私人.pdf")
+    mirror, target = _start(api, drive, monkeypatch)
+    assert phone.open_folder("phoneSyncReceived") == drive / "DeskMemory Drop" / FROM_PHONE
+    for invalid in ("phoneReceived", "phone"):
+        with pytest.raises(ValueError):
+            phone.open_folder(invalid)
+    assert phone.transfers("")["active"] and not phone.transfers("")["transfers"]
+    mirror.delivery._progress("receive", "id", "私人.pdf", 1, "done")
     assert phone.transfers("")["transfers"][0]["name"] == "私人.pdf"
     api.lock.setup("1357", "pin")
     proof = api.lock.set_mode("1357", True)["key"]
     assert phone.transfers("") == idle
+    with pytest.raises(PermissionError):
+        phone.received_folder("drive", "")
     assert phone.transfers(proof)["active"]
     api.lock.lock_now()
     assert phone.transfers(proof) == idle
     mirror.suspend(forget=True)
     assert phone.transfers(api.lock.unlock("1357")["key"]) == idle
+
+
+def test_only_drive_qr_and_only_explicit_requests_reveal_invitation(fixture, monkeypatch):
+    import qrcode
+    api, drive, _ = fixture
+    make = qrcode.make
+    captured = []
+
+    def capture(data):
+        captured.append(data)
+        return make(data)
+
+    monkeypatch.setattr(qrcode, "make", capture)
+    mirror, _ = _start(api, drive, monkeypatch)
+    phone = api.phone()
+    scheme, channel, encoded = captured[0].split(":")
+    assert scheme == "dmcloud1" and channel == mirror.delivery.channel
+    assert base64.b64decode(encoded, validate=True) == mirror.current
+    for data in (phone.command({"action": "status"}, ""), phone.transfers("")):
+        assert "snapshotQR" not in data
+        assert not any(value in json.dumps(data) for value in (encoded, channel))
+    assert len(captured) == 1
+    assert phone.command({"action": "syncQR"}, "")["snapshotQR"]
+    assert captured[0] == captured[1]
+    assert phone.command({"action": "driveStart"}, "")["error"] == "busy"
+
+
+def test_online_indicator_follows_only_active_drive_foreground_lease(fixture, monkeypatch):
+    import hmac
+    import time
+    api, drive, _ = fixture
+    mirror, _ = _start(api, drive, monkeypatch)
+    phone = api.phone()
+    box = mirror.delivery.box
+    box.paired_at = time.time()
+    idle = phone.transfers("", focused=False)
+    assert not mirror.delivery._focus_until
+    assert not idle["phoneOnline"] and idle["pairedAt"] == box.paired_at
+    assert idle["driveBound"] and not idle["paired"]
+    stamp = int(time.time())
+    payload = f"DeskMemory:foreground:v1:{mirror.delivery.channel}:{stamp}"
+    tag = hmac.digest(mirror.current, payload.encode(), "sha256")[:16].hex()
+    box._observe_presence({"description": f"{stamp}:{tag}", "size": "0"}, None)
+    assert phone.transfers("")["phoneOnline"] and phone.transfers("")["paired"]
+    assert mirror.delivery._focus_until > 0
+    assert phone.command({"action": "status"}, "")["phoneOnline"]
+    api.lock.setup("3179", "pin")
+    proof = api.lock.set_mode("3179", True)["key"]
+    assert phone.transfers(proof)["phoneOnline"]
+    api.lock.lock_now()
+    assert not phone.transfers(proof)["phoneOnline"]
+    proof = api.lock.unlock("3179")["key"]
+    (api.data_dir / cloud.REFRESH_FILE).write_bytes(b"changed grant")
+    switched = phone.transfers(proof)
+    assert not switched["phoneOnline"] and not switched["pairedAt"]
+    assert not switched["paired"] and not switched["driveBound"]
+    with pytest.raises(PermissionError):
+        phone.received_folder("drive", proof)
+    assert "snapshotQR" not in phone.command({"action": "syncQR"}, proof)
+    phone.command({"action": "syncStop"}, proof)
+    assert not phone.transfers(proof)["phoneOnline"]
+
+
+def test_paired_survives_restart_without_new_import_or_presence(fixture, monkeypatch):
+    from contextlib import closing
+    api, drive, _ = fixture
+    mirror, _ = _start(api, drive, monkeypatch)
+    mirror.delivery.box._remember_pair("import-file-id")
+    assert api.phone().transfers("")["pairedAt"]
+    api.stop_phone()
+    with closing(phone_sync.Phone(api)) as again:
+        for state in (again.transfers(""), again.command({"action": "status"}, "")):
+            assert state["driveBound"] and state["paired"]
+            assert not state["phoneOnline"] and not state["pairedAt"]
+        again.command({"action": "syncStop"}, "")
+        fresh = again.command({"action": "driveStart"}, "")
+        assert fresh["driveBound"] and not fresh["paired"] and not fresh["pairedAt"]
+
+
+@pytest.mark.parametrize("error,bound", [
+    (cloud.CloudError("offline"), True),
+    (cloud.CloudError('Google 400: {"error":"invalid_grant"}'), False),
+    (cloud.NoDrive("scope"), False),
+])
+def test_bound_tracks_grants_independently_of_network_failure(fixture, monkeypatch, error, bound):
+    api, drive, _ = fixture
+    mirror, _ = _start(api, drive, monkeypatch)
+    def fail(*args):
+        raise error
+    monkeypatch.setattr(cloud, "drive_token", fail)
+    with pytest.raises(cloud.CloudError):
+        mirror.delivery.box.get_token()
+    for state in (api.phone().transfers(""), api.phone().command({"action": "status"}, "")):
+        assert state["driveBound"] is bound
+    (api.data_dir / cloud.REFRESH_FILE).unlink()
+    assert not api.phone().transfers("")["driveBound"]
+
+
+def test_corrupt_saved_drive_state_cannot_create_a_partial_session(fixture, monkeypatch):
+    from contextlib import closing
+    api, drive, _ = fixture
+    mirror, _ = _start(api, drive, monkeypatch)
+    saved = json.loads(crypto._unprotect(mirror.config.read_bytes()))
+    api.stop_phone()
+    del saved["synced"]
+    mirror.config.write_bytes(crypto._protect(json.dumps(saved).encode()))
+    with closing(phone_sync.Phone(api)) as again:
+        assert not again.mirror.current and not again.mirror.worker
+        assert not again.transfers("")["active"]
+        assert "snapshotQR" not in again.command({"action": "syncQR"}, "")
+        assert again.command({"action": "driveStart"}, "")["syncing"]
+
+
+def test_auto_refresh_retry_and_quiet_resume(fixture, monkeypatch):
+    from contextlib import closing
+    import threading
+    import time
+    api, drive, _ = fixture
+    monkeypatch.setattr(phone_sync, "RESUME_DELAY", .03)
+    monkeypatch.setattr(phone_sync, "RETRY_DELAY", .03)
+    monkeypatch.setattr(phone_sync, "INTERVAL", .1)
+    monkeypatch.setattr(phone_sync.busy, "busy", lambda: "game")
+    mirror, target = _start(api, drive, monkeypatch)
+    first = mirror.synced
+    api.stop_phone()
+    _add(api, "resumed")
+    entered, resume = threading.Event(), threading.Event()
+    real = phone_sync.collect
+    attempts = []
+
+    def failing_first(reader, active):
+        attempts.append(True)
+        if len(attempts) == 1:
+            raise OSError("offline")
+        entered.set()
+        assert resume.wait(4)
+        return real(reader, active)
+
+    monkeypatch.setattr(phone_sync, "collect", failing_first)
+    with closing(phone_sync.Phone(api)) as again:
+        assert not entered.wait(.1) and not attempts
+        assert again.send_target("drive", "")[1]()
+        monkeypatch.setattr(phone_sync.busy, "busy", lambda: "")
+        try:
+            assert entered.wait(4)
+            state = again.transfers("")
+            assert state["syncError"] == "unavailable" and state["syncBusy"] and state["synced"] == first
+        finally:
+            resume.set()
+        deadline = time.monotonic() + 3
+        while again.mirror.synced == first or again.mirror.writing.locked():
+            assert time.monotonic() < deadline
+            time.sleep(.01)
+        assert not again.transfers("")["syncError"]
+        assert _read(target, again.mirror.current)["items"][0]["text"].endswith("resumed")
+
+
+def test_cancelling_pending_google_access_prevents_late_publication(fixture, monkeypatch):
+    import threading
+    api, drive, _ = fixture
+    prepare_drive(api, drive, monkeypatch)
+    phone = api.phone()
+    checking, release = threading.Event(), threading.Event()
+
+    def paused(*_):
+        checking.set()
+        assert release.wait(4)
+        return True
+
+    monkeypatch.setattr(cloud, "has_drive", paused)
+    worker = threading.Thread(target=phone.command, args=({"action": "driveStart"}, ""))
+    worker.start()
+    try:
+        assert checking.wait(3)
+        phone.command({"action": "syncStop"}, "")
+    finally:
+        release.set()
+        worker.join(4)
+    assert not worker.is_alive() and not phone.mirror.current and not phone.mirror.config.exists()
+    assert not list(api.data_dir.rglob(phone_sync.FILE))

@@ -5,24 +5,19 @@ cd "$(dirname "$0")/../.."
 [[ $(uname -s) == Darwin ]] || { echo "Requires macOS 14+."; exit 1; }
 mode=${1:---preview}
 case "$mode" in
-    --preview|--release|--icloud-dev|--icloud-local|--icloud-release) ;;
-    *) echo "Use --preview, --release, --icloud-dev [--launch], --icloud-local [--launch] or --icloud-release"; exit 2 ;;
+    --preview|--release|--pair-test) ;;
+    *) echo "Use --preview, --release or --pair-test [--launch]" >&2; exit 2 ;;
 esac
-if [[ $# -gt 1 && ( ( "$mode" != --icloud-dev && "$mode" != --icloud-local ) || "${2:-}" != --launch || $# -ne 2 ) ]]; then
-    echo "--launch applies only to --icloud-dev and --icloud-local"; exit 2
+if [[ $# -gt 1 && ( "$mode" != --pair-test || "${2:-}" != --launch || $# -ne 2 ) ]]; then
+    echo "--launch applies only to --pair-test" >&2
+    exit 2
 fi
 identity=""
 hook=""
-if [[ "$mode" == --icloud-local ]]; then
-    # Local QA with an existing Developer ID profile. No notary submission or release artifact.
-    DM_ICLOUD_PROFILE=${DM_ICLOUD_PROFILE:-"$HOME/Downloads/DeskMemory.provisionprofile"}
+if [[ "$mode" == --pair-test ]]; then
     hook="$PWD/packaging/macos/pairtest_runtime.py"
-    if [[ ! -f "$DM_ICLOUD_PROFILE" ]]; then
-        echo "Missing DeskMemory.provisionprofile in Downloads. Set DM_ICLOUD_PROFILE to the downloaded file path." >&2
-        exit 2
-    fi
 fi
-if [[ "$mode" == --release || "$mode" == --icloud-release ]]; then
+if [[ "$mode" == --release ]]; then
     identity=${DM_SIGN_IDENTITY:?Set the Developer ID Application identity from your login keychain}
     [[ "$identity" == "Developer ID Application: "* ]] || { echo "Expected Developer ID Application"; exit 2; }
     profile=${DM_NOTARY_PROFILE:?Set the notarytool keychain profile name}
@@ -30,20 +25,8 @@ if [[ "$mode" == --release || "$mode" == --icloud-release ]]; then
     xcrun --find stapler >/dev/null
     [[ "$(python -c 'import platform; print(platform.machine())')" == "$(uname -m)" ]] || exit 2
 fi
-if [[ "$mode" == --icloud-* && ! -f "${DM_ICLOUD_PROFILE:-}" ]]; then
-    echo "Set DM_ICLOUD_PROFILE to an existing Mac provisioning profile." >&2
-    exit 2
-fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-if [[ "$mode" == --icloud-* ]]; then
-    # Stage the exact profile being validated. It must remain in the signed app.
-    cp "$DM_ICLOUD_PROFILE" "$work/embedded.provisionprofile"
-    identity=$(python packaging/macos/icloud_signing.py "$work" "$mode" "$identity")
-    if [[ "$mode" == --icloud-local ]]; then
-        echo "Developer ID and iCloud profile match. Building the local DeskMemory test app…"
-    fi
-fi
 export PYTHONPATH="$PWD"
 python - "$work" <<'PY'
 import sys, platform, sqlcipher3
@@ -86,38 +69,9 @@ info.update(LSMinimumSystemVersion="14.0", NSHighResolutionCapable=True,
 p.write_bytes(plistlib.dumps(info))
 PY
 # PyInstaller signs nested binaries first. Reseal the outer bundle after plist edits.
-if [[ "$mode" == --icloud-* ]]; then
-    cp "$work/embedded.provisionprofile" "$app/Contents/"
-    stamp=--timestamp=none
-    if [[ "$mode" == --icloud-release || "$mode" == --icloud-local ]]; then stamp=--timestamp; fi
-    codesign --force --options runtime "$stamp" --sign "$identity" --entitlements "$work/icloud.entitlements" "$app"
-    codesign --verify --deep --strict "$app"
-    codesign -d --entitlements - --xml "$app" > "$work/claimed.plist"
-    python - "$work" <<'CHECK'
-from pathlib import Path
-import plistlib, sys
-work = Path(sys.argv[1])
-if plistlib.loads((work / "claimed.plist").read_bytes()) != plistlib.loads((work / "icloud.entitlements").read_bytes()):
-    raise SystemExit("Unexpected entitlements in the signed iCloud application.")
-CHECK
-    if [[ "$mode" == --icloud-dev || "$mode" == --icloud-local ]]; then
-        mkdir -p "$out"
-        devdir=$(mktemp -d "$out/${mode#--}.XXXXXX")
-        ditto "$app" "$devdir/DeskMemory.app"
-        if [[ "$mode" == --icloud-local ]]; then
-            echo "Local test only, not notarized. Uses DeskMemory-PairTest. Signed app at $devdir/DeskMemory.app"
-            if [[ ${2:-} == --launch ]]; then open -n "$devdir/DeskMemory.app"; fi
-        else
-            echo "Registered test Macs only. Signed app at $devdir/DeskMemory.app"
-            if [[ ${2:-} == --launch ]]; then open "$devdir/DeskMemory.app"; fi
-        fi
-        exit 0
-    fi
-elif [[ "$mode" == --release ]]; then
+if [[ "$mode" == --release ]]; then
     codesign --force --options runtime --timestamp --sign "$identity" "$app"
     codesign --verify --deep --strict "$app"
-fi
-if [[ "$mode" == --release || "$mode" == --icloud-release ]]; then
     # Staple the app itself too. The in-app updater copies it out of the DMG.
     ditto -c -k --keepParent "$app" "$work/submit.zip"
     notarize() {
@@ -155,6 +109,14 @@ fi
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 mkdir -p "$out"
+if [[ "$mode" == --pair-test ]]; then
+    # Keep this build separate from installed apps, release images and ordinary preview ZIPs.
+    testdir=$(mktemp -d "$out/pair-test.XXXXXX")
+    ditto "$app" "$testdir/DeskMemory.app"
+    echo "Local test only (ad hoc, not notarized). Uses DeskMemory-PairTest. App at $testdir/DeskMemory.app"
+    if [[ ${2:-} == --launch ]]; then open -n "$testdir/DeskMemory.app"; fi
+    exit 0
+fi
 archive="DeskMemory-$version-$(uname -m)-local.zip"
 ditto -c -k --keepParent "$app" "$out/$archive"
 (cd "$out" && shasum -a 256 "$archive" > "$archive.sha256")

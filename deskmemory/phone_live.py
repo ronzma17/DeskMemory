@@ -18,19 +18,17 @@ import ssl
 import tempfile
 import threading
 import time
-from collections import deque
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from socketserver import TCPServer
 from typing import Callable
 
-from .phone_drop import BLOCK, MAX_BYTES, Drop, _name
+from .phone_drop import BLOCK
 
 TAIL = ipaddress.IPv4Network("100.64.0.0/10")
 INVITE_SECONDS = 180
 SESSION_SECONDS = 7 * 86400
-RECEIPT_SECONDS = 60
 
 
 def _tail(ip):
@@ -96,20 +94,16 @@ class _Server(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 8
 
-    def __init__(self, host, data_dir, folder, ai, active, notify=None):
+    def __init__(self, host, data_dir, ai, active):
         from .phone_records import PhoneRecords
         self.records = PhoneRecords(data_dir)
-        self.drop = Drop(folder)
         self.ai = ai
         self.allowed = active
         self.closed = threading.Event()
         self.mu = threading.Lock()
-        self.notify = notify
-        self._receiving = {}  # bounded by the two transfer slots
-        self._recent = deque(maxlen=12)
         self.workers = threading.BoundedSemaphore(8)
         self.gates = {key: threading.BoundedSemaphore(n)
-                      for key, n in (("transfer", 2), ("image", 2), ("ask", 1), ("read", 3))}
+                      for key, n in (("image", 2), ("ask", 1), ("read", 3))}
         self.peer = self.digest = None
         self.code = secrets.token_urlsafe(32)
         self.context, pin = _tls(host)
@@ -143,71 +137,12 @@ class _Server(ThreadingHTTPServer):
         self.closed.set()
         with self.mu:
             self.qr = self.code = self.digest = self.peer = None
-            self.notify = None
-            self._receiving.clear()
-            self._recent.clear()
-
-    def _expire_receipts(self):
-        cutoff = time.time() - RECEIPT_SECONDS
-        while self._recent and self._recent[-1]["at"] <= cutoff:
-            self._recent.pop()
-
-    def transfers(self):
-        """Only the unlocked local desktop may see these short-lived receipts."""
-        if not self.active():
-            return []
-        with self.mu:
-            if self.closed.is_set() or not self.peer:
-                return []
-            self._expire_receipts()
-            return [row.copy() for row in (*reversed(self._receiving.values()), *self._recent)]
-
-    def receive(self, name, stream, size, active):
-        ident = secrets.token_hex(16)
-        row = dict(id=ident, mode="live", direction="receive", name=_name(name),
-                   progress=0., state="active", at=time.time())
-        with self.mu:
-            if self.closed.is_set() or not self.peer:
-                raise PermissionError
-            self._receiving[ident] = row
-
-        class Reader:
-            read_bytes = 0
-
-            def read(reader, count):
-                data = stream.read(count)
-                reader.read_bytes += len(data)
-                with self.mu:
-                    # The last bytes still need to be flushed and published.
-                    row.update(progress=min(.99, reader.read_bytes / max(size, 1)), at=time.time())
-                return data
-
-        result = None
-        try:
-            result = self.drop.receive(row["name"], Reader(), size, active)
-        finally:
-            with self.mu:
-                notify = self.notify
-                if self._receiving.pop(ident, None) is not None and not self.closed.is_set():
-                    row.update(state="failed", at=time.time())
-                    if result is not None:
-                        row.update(state="done", progress=1., name=result["name"])
-                    self._recent.appendleft(row)
-        if notify and self.active():
-            try:
-                notify(result["name"])
-            except Exception:
-                pass  # A tray failure cannot undo a published file.
-        return result
 
     def run(self):
         try:
             with self:
                 while self.active():
                     self.handle_request()
-                    if self._recent:
-                        with self.mu:
-                            self._expire_receipts()
         finally:
             self.revoke()
 
@@ -247,7 +182,7 @@ class _Server(ThreadingHTTPServer):
     def session(self):
         now = datetime.now().astimezone()
         return dict(name=socket.gethostname(), ai=self.ai, today=now.date().isoformat(),
-                    maxBytes=MAX_BYTES, expires=self.expires, tzOffset=int(now.utcoffset().total_seconds()))
+                    maxBytes=0, expires=self.expires, tzOffset=int(now.utcoffset().total_seconds()))
 
     def pair(self, peer, code):
         with self.mu:
@@ -268,8 +203,8 @@ class _Server(ThreadingHTTPServer):
                     and hmac.compare_digest(self.digest, hashlib.sha256(header.encode()).digest()))
 
 
-_ROUTES = {"list": "read", "detail": "read", "files": "read", "image": "image",
-           "download": "transfer", "upload": "transfer", "ask": "ask",
+# Optional live access is read-only. File exchange only uses Google Drive.
+_ROUTES = {"list": "read", "detail": "read", "image": "image", "ask": "ask",
            "pair": "", "status": "", "disconnect": ""}
 
 
@@ -324,7 +259,7 @@ class _Handler(BaseHTTPRequestHandler):
         route = self.path.removeprefix("/v1/")
         peer = self.client_address[0]
         if (self.path != "/v1/" + route or route not in _ROUTES
-                or (self.command == "PUT") != (route == "upload")
+                or self.command != "POST"
                 or self.headers.get_all("Host") != [f"{s.server_name}:{s.server_port}"]
                 or "Origin" in self.headers or "Transfer-Encoding" in self.headers):
             return self._error(400, "invalid")
@@ -337,22 +272,14 @@ class _Handler(BaseHTTPRequestHandler):
         if len(sizes) != 1 or not sizes[0].isascii() or not sizes[0].isdigit():
             return self._error(400, "invalid")
         size = int(sizes[0])
-        upload = route == "upload"
-        if size > (MAX_BYTES if upload else 32768):
+        if size > 32768:
             return self._error(413, "too_large")
-        expected = "application/octet-stream" if upload else "application/json"
-        if self.headers.get_content_type() != expected:
+        if self.headers.get_content_type() != "application/json":
             return self._error(415, "invalid")
-        if upload:
-            if len(self.headers.get_all("X-DM-Name", [])) != 1:
-                return self._error(400, "invalid")
-            body = {}
-            self.connection.settimeout(20)
-        else:
-            raw = self.rfile.read(size)
-            if len(raw) != size:
-                return self._error(400, "invalid")
-            body = json.loads(raw.decode())
+        raw = self.rfile.read(size)
+        if len(raw) != size:
+            return self._error(400, "invalid")
+        body = json.loads(raw.decode())
         if not isinstance(body, dict):
             return self._error(400, "invalid")
         if not s.active():
@@ -364,18 +291,18 @@ class _Handler(BaseHTTPRequestHandler):
             s.revoke()
             return self._json({})
         # Reuse TLS for a page of thumbnails without reusing authentication.
-        self.reusable = not self.close_connection and route in ("list", "detail", "image", "status", "files")
+        self.reusable = not self.close_connection and route in ("list", "detail", "image", "status")
         if route == "status":
             return self._json(s.session())
         gate = s.gates[_ROUTES[route]]
         if not gate.acquire(timeout=.4 if route in ("image", "list", "detail") else 0):
             return self._error(503, "busy")
         try:
-            self._serve(route, body, size)
+            self._serve(route, body)
         finally:
             gate.release()
 
-    def _serve(self, route, body, size):
+    def _serve(self, route, body):
         s = self.server
         kind, record = body.get("kind"), body.get("id")
         deadline = time.monotonic() + 1800
@@ -401,25 +328,6 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._error(403, "ai_disabled")
             from .phone_ask import ask
             result = ask(s.records.data_dir, body.get("question"), active=active)
-        elif route == "files":
-            result = {"files": s.drop.files()}
-        elif route == "download":
-            f, length = s.drop.open(record)
-            with f:
-                self.connection.settimeout(20)
-                if not active():
-                    return self._error(423, "locked")
-                self._headers(200, "application/octet-stream", length)
-                while length and active():
-                    chunk = f.read(min(BLOCK, length))
-                    if not chunk:
-                        break
-                    self.wfile.write(chunk)
-                    length -= len(chunk)
-            return
-        elif route == "upload":
-            name = base64.b64decode(self.headers.get("X-DM-Name", ""), validate=True).decode()
-            result = s.receive(name, self.rfile, size, active)
         else:
             return self._error(400, "invalid")
         if not active():
@@ -448,11 +356,10 @@ class _Handler(BaseHTTPRequestHandler):
 class Live:
     """Desktop controller. One explicit invitation or connected iPhone at a time."""
 
-    def __init__(self, data_dir: Path, folder: Path):
-        self.data_dir, self.folder = data_dir, folder
+    def __init__(self, data_dir: Path):
+        self.data_dir = data_dir
         self.mu = threading.RLock()
         self.server = None
-        self.notify = lambda name: None
 
     def stop(self):
         with self.mu:
@@ -479,8 +386,7 @@ class Live:
                     host = body.get("host") or next(iter(hosts), None)
                     if host not in hosts or not _tail(host):
                         return {**result, "error": "network"}
-                    self.server = _Server(host, self.data_dir, self.folder, body.get("ai") is True,
-                                          active, lambda name: self.notify(name))
+                    self.server = _Server(host, self.data_dir, body.get("ai") is True, active)
                     if not self.server.active():
                         self.server.server_close()
                         self.stop()

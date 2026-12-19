@@ -1,117 +1,17 @@
-"""Portable checks for the signing policy. No Apple credentials are read."""
-from datetime import datetime, timedelta, timezone
-import hashlib
-import importlib.util
+"""Check the local pairing build and keep public signing separate."""
 from pathlib import Path
 import plistlib
+import runpy
+import shutil
 import subprocess
 import sys
 
 import pytest
 
 MAC = Path(__file__).resolve().parents[1] / "packaging" / "macos"
-SPEC = importlib.util.spec_from_file_location("icloud_signing", MAC / "icloud_signing.py")
-sign = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(sign)
-
-
-def profile(release=False):
-    allowed = {
-        sign.APP_ID: "PREFIX1234.com.mydeskmemory.deskmemory",
-        sign.TEAM_ID: "MYTEAM1234",
-        sign.ICLOUD: [sign.CONTAINER, "iCloud.other"],
-        sign.UBIQUITY: [sign.CONTAINER, "iCloud.other"],
-        sign.SERVICES: ["*"],
-        "com.apple.security.get-task-allow": True,
-    }
-    return {
-        "Platform": ["OSX"],
-        "TeamIdentifier": ["MYTEAM1234"],
-        "ApplicationIdentifierPrefix": ["PREFIX1234"],
-        "ExpirationDate": datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(weeks=1),
-        "DeveloperCertificates": [b"demo"],
-        "Entitlements": allowed,
-        **({"ProvisionsAllDevices": True} if release else {"ProvisionedDevices": ["TESTMAC"]}),
-    }
-
-
-@pytest.mark.parametrize("release", [True, False])
-def test_cloud_profile_is_narrowed_before_signing(tmp_path, monkeypatch, capsys, release):
-    fixture = profile(release)
-    name = "Developer ID Application: Example (MYTEAM1234)" if release else "Apple Development: Demo (TEST)"
-    thumbprint = hashlib.sha1(b"demo", usedforsecurity=False).hexdigest().upper()
-
-    def security(argv, **kwargs):
-        if argv[:3] == ["security", "cms", "-D"]:
-            assert argv[3:] == ["-i", str(tmp_path / "embedded.provisionprofile")]
-            return plistlib.dumps(fixture)
-        assert argv == ["security", "find-identity", "-v", "-p", "codesigning"]
-        return f'    1) {"F"*40} "{name}"\n    2) {thumbprint} "{name}"\n  2 valid identities found\n'
-
-    monkeypatch.setattr(sign.subprocess, "check_output", security)
-    sign.main(tmp_path, release, name if release else "")
-    assert capsys.readouterr().out.strip() == thumbprint
-    assert plistlib.loads((tmp_path / "icloud.entitlements").read_bytes()) == {
-        sign.APP_ID: "PREFIX1234.com.mydeskmemory.deskmemory",
-        sign.TEAM_ID: "MYTEAM1234",
-        sign.ICLOUD: ["iCloud.com.mydeskmemory.companion"],
-        sign.UBIQUITY: ["iCloud.com.mydeskmemory.companion"],
-        sign.SERVICES: ["CloudDocuments"],
-    }
-
-
-@pytest.mark.parametrize("field,value", [
-    ("Platform", ["iOS"]),
-    ("TeamIdentifier", ["OTHERTEAM1"]),
-    ("ExpirationDate", datetime(2000, 1, 1)),
-    ("ApplicationIdentifierPrefix", ["OTHERTEAM1"]),
-    ("ProvisionedDevices", []),
-])
-def test_cloud_rejects_wrong_profile(field, value):
-    with pytest.raises(ValueError):
-        sign.entitlements({**profile(), field: value}, False)
-
-
-@pytest.mark.parametrize("key,value", [
-    (sign.ICLOUD, ["iCloud.other"]), (sign.UBIQUITY, []), (sign.SERVICES, ["CloudKit"]),
-    (sign.APP_ID, "PREFIX1234.*"), (sign.TEAM_ID, "OTHERTEAM1"),
-])
-def test_cloud_rejects_wrong_claims(key, value):
-    fixture = profile()
-    fixture["Entitlements"][key] = value
-    with pytest.raises(ValueError):
-        sign.entitlements(fixture, False)
-
-
-@pytest.mark.parametrize("release", [True, False])
-def test_cloud_rejects_wrong_profile_kind_and_keychain(release):
-    with pytest.raises(ValueError):
-        sign.entitlements(profile(not release), release)
-    with pytest.raises(ValueError):
-        sign.signing_identity(profile(release), "", release, "")
-    development = 'Apple Development: Demo (TEST)'
-    thumbprint = hashlib.sha1(b"demo", usedforsecurity=False).hexdigest()
-    identities = f'1) {thumbprint} "{development}"\n'
-    with pytest.raises(ValueError):
-        sign.signing_identity(profile(release), identities, release, "Developer ID Application: Other")
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="The Mac package builder uses Bash.")
-def test_build_requires_opt_in_and_profile(tmp_path):
-    subprocess.run(["bash", "-n", str(MAC / "build.sh")], check=True)
-    uname = tmp_path / "uname"
-    uname.write_text("#!/bin/sh\necho Darwin\n")
-    uname.chmod(0o700)
-    result = subprocess.run(
-        ["/bin/bash", str(MAC / "build.sh"), "--icloud-dev", "--launch"],
-        env={"PATH": f"{tmp_path}:/usr/bin:/bin", "TMPDIR": str(tmp_path)},
-        text=True, capture_output=True,
-    )
-    assert result.returncode != 0 and "DM_ICLOUD_PROFILE" in result.stderr
 
 
 def test_local_build_isolates_data_and_preserves_login_item(tmp_path, monkeypatch):
-    import runpy
     from deskmemory import config, tray
 
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
@@ -132,25 +32,19 @@ def test_local_build_isolates_data_and_preserves_login_item(tmp_path, monkeypatc
     assert agent.read_bytes() == original
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="The Mac package builder uses Bash.")
-@pytest.mark.parametrize("kind", ["match", "wrong_key", "wrong_profile", "wrong_output"])
-def test_local_developer_id_build(tmp_path, kind):
-    """Exercise the actual shell branches. Apple tools and the binary are synthetic."""
-    import shutil
+@pytest.fixture
+def mac_build(tmp_path):
+    """Run the packaging script with synthetic Apple commands, without accessing real keys."""
+    if sys.platform == "win32":
+        pytest.skip("The Mac package builder uses Bash.")
     work = tmp_path / "project with spaces"
     tools = tmp_path / "bin"
     tools.mkdir()
     scripts = work / "packaging/macos"
     scripts.mkdir(parents=True)
-    for name in ("build.sh", "icloud_signing.py", "pairtest_runtime.py"):
+    for name in ("build.sh", "pairtest_runtime.py"):
         shutil.copy(MAC / name, scripts)
-    download = tmp_path / "Downloads/DeskMemory.provisionprofile"
-    download.parent.mkdir()
-    download.write_bytes(plistlib.dumps(profile(release=kind != "wrong_profile")))
-    digest = hashlib.sha1(b"demo", usedforsecurity=False).hexdigest().upper()
-    env = {"PATH": f"{tools}:/usr/bin:/bin", "TMPDIR": str(tmp_path), "HOME": str(tmp_path),
-           "DIGEST": "F"*40 if kind == "wrong_key" else digest, "OUTPUT": kind,
-           "PYTHON": sys.executable, "LOG": str(tmp_path / "log")}
+    log = tmp_path / "log"
     stub = tools / "stub"
     stub.write_text(r'''#!/bin/bash
 set -eu
@@ -158,48 +52,78 @@ tool=${0##*/}
 echo "$tool $*" >> "$LOG"
 case "$tool" in
 uname) if [[ ${1:-} == -m ]]; then echo arm64; else echo Darwin; fi ;;
-security)
-    if [[ $1 == cms ]]; then cat "$4"
-    else echo "1) $DIGEST \"Developer ID Application: Demo (MYTEAM1234)\""; fi ;;
 python)
-    if [[ $1 == packaging/macos/icloud_signing.py ]]; then exec "$PYTHON" "$@"
-    elif [[ $1 == -c ]]; then echo 1.0
+    if [[ $1 == -c ]]; then echo 1.0
     elif [[ $1 == -m && $2 == PyInstaller ]]; then
         while [[ $1 != --distpath ]]; do shift; done
         mkdir -p "$2/DeskMemory.app/Contents"
-    elif [[ $1 == - && -f "$2/claimed.plist" ]]; then exec "$PYTHON" "$@"
     else cat >/dev/null; fi ;;
-codesign)
-    if [[ $1 == -d ]]; then
-        if [[ $OUTPUT == wrong_output ]]; then echo bad
-        else cat "$(dirname "$5")/../icloud.entitlements"; fi
-    fi ;;
-ditto) cp -R "$1" "$2" ;;
-open) [[ "$1" == -n && -f "$2/Contents/embedded.provisionprofile" ]] ;;
-iconutil) ;;
+codesign) if [[ $1 == --verify && -n ${FAIL_VERIFY:-} ]]; then exit 1; fi ;;
+ditto) if [[ $1 == -c ]]; then touch "$5"; else cp -R "$1" "$2"; fi ;;
+open) [[ $1 == -n && -d "$2/Contents" ]] ;;
+iconutil|shasum) ;;
 *) exit 99 ;;
 esac
 ''')
     stub.chmod(0o700)
-    for name in ("uname", "python", "security", "codesign", "iconutil", "ditto", "open", "xcrun", "hdiutil"):
+    for name in ("uname", "python", "security", "codesign", "iconutil", "ditto", "open",
+                 "xcrun", "hdiutil", "shasum"):
         (tools / name).symlink_to(stub)
-    result = subprocess.run(["/bin/bash", str(scripts / "build.sh"), "--icloud-local", "--launch"],
-                            env=env, capture_output=True, text=True)
-    log = (tmp_path / "log").read_text()
-    assert "xcrun " not in log and "notarytool" not in log and "hdiutil" not in log
-    if kind != "match":
-        assert result.returncode != 0 and "open -n" not in log
-        if kind == "wrong_key":
-            assert "private key" in result.stderr and "PyInstaller" not in log
-        if kind == "wrong_profile":
-            assert "Developer ID provisioning profile" in result.stderr
-        if kind == "wrong_output":
-            assert "codesign -d" in log
-        return
+    script = scripts / "build.sh"
+    subprocess.run(["/bin/bash", "-n", str(script)], check=True)
+
+    def run(*args, **extra):
+        env = {"PATH": f"{tools}:/usr/bin:/bin", "TMPDIR": str(tmp_path), "HOME": str(tmp_path),
+               "LOG": str(log), **extra}
+        result = subprocess.run(["/bin/bash", str(script), *args], env=env, capture_output=True, text=True)
+        return result, log.read_text(), work
+
+    return run
+
+
+@pytest.mark.parametrize("args", [("--pair-test",), ("--pair-test", "--launch")])
+def test_pair_build_runs_without_developer_credentials(mac_build, args):
+    result, log, work = mac_build(*args)
     assert result.returncode == 0, (result.stderr, log)
-    assert "--codesign-identity " + digest in log
-    assert "--runtime-hook " + str(scripts / "pairtest_runtime.py") in log
-    assert "codesign --force --options runtime --timestamp --sign " + digest in log
-    assert "codesign --verify --deep --strict" in log and "open -n" in log
+    assert "--runtime-hook " + str(work / "packaging/macos/pairtest_runtime.py") in log
+    assert "--codesign-identity" not in log and "security " not in log
+    assert "codesign --force --sign - " in log
+    assert "codesign --verify --deep --strict" in log
+    assert "xcrun " not in log and "hdiutil " not in log and "ditto -c" not in log
     assert "DeskMemory-PairTest" in result.stdout
-    assert len(list(work.glob("dist/mac-arm64/icloud-local.*/DeskMemory.app"))) == 1
+    apps = list(work.glob("dist/mac-arm64/pair-test.*/DeskMemory.app"))
+    assert len(apps) == 1
+    if "--launch" in args:
+        assert log.index("codesign --verify") < log.index("open -n " + str(apps[0]))
+    else:
+        assert "open -n" not in log
+
+
+def test_pair_build_verify_failure_does_not_launch(mac_build):
+    result, log, work = mac_build("--pair-test", "--launch", FAIL_VERIFY="1")
+    assert result.returncode != 0 and "codesign --verify" in log
+    assert "open -n" not in log and not (work / "dist").exists()
+
+
+def test_default_preview_never_loads_pair_hook(mac_build):
+    result, log, work = mac_build()
+    assert result.returncode == 0, (result.stderr, log)
+    assert "--runtime-hook" not in log and "open -n" not in log
+    assert (work / "dist/mac-arm64/DeskMemory-1.0-arm64-local.zip").is_file()
+
+
+@pytest.mark.parametrize("args", [("--preview", "--launch"), ("--release", "--launch"),
+                                 ("--pair-test", "--release")])
+def test_launch_only_applies_to_pairing(mac_build, args):
+    result, log, _ = mac_build(*args)
+    assert result.returncode == 2 and "open -n" not in log and "PyInstaller" not in log
+
+
+@pytest.mark.parametrize("env,missing", [
+    ({}, "DM_SIGN_IDENTITY"),
+    ({"DM_SIGN_IDENTITY": "Developer ID Application: Example (MYTEAM1234)"}, "DM_NOTARY_PROFILE"),
+])
+def test_release_requires_explicit_signing(mac_build, env, missing):
+    result, log, _ = mac_build("--release", **env)
+    assert result.returncode != 0 and missing in result.stderr
+    assert "PyInstaller" not in log and "open -n" not in log

@@ -18,7 +18,7 @@ def linked(profile, monkeypatch):
     home.mkdir()
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
     monkeypatch.setattr(cloud, "has_drive", lambda *_: True)
-    monkeypatch.setattr(phone_sync, "_qr", lambda key, channel=None: channel or "folder")
+    monkeypatch.setattr(phone_sync, "_qr", lambda key, channel: channel)
     monkeypatch.setattr(phone_delivery, "POLL_SECONDS", .1)
     (root / cloud.REFRESH_FILE).write_bytes(b"test grant")
     history = []
@@ -67,7 +67,7 @@ def test_automatic_delivery_wakes_on_drop_without_tailscale(linked):
     assert arrived.wait(2)
     assert "Meeting" in history[0]["items"][0]["text"]
     assert api.phone().open_folder("phoneSync") == Path(first["snapshotFolder"])
-    assert _post(api, _query("doc.txt", "folder"), io.BytesIO(b"x"), 1)[0] == 409
+    assert _post(api, _query("doc.txt", "folder"), io.BytesIO(b"x"), 1)[0] == 400
     assert _post(api, _query("doc.txt", "drive"), io.BytesIO(b"hello"), 5)[0] == 200
     assert sent.wait(3)
     assert history[1] == ("doc.txt", b"hello")

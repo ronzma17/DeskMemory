@@ -272,7 +272,7 @@ def test_real_delivery_drain_queue_reopen_and_account_switch(env, tmp_path, monk
     first.stop()
     second = make_client()
     second.drain(second.bound)
-    assert second.status() == {"driveError": False, "drivePending": 0}
+    assert second.status() == {"driveError": False, "drivePending": 0, "driveBound": True}
     assert len(api.files) == 1
     assert raw not in next(iter(api.content.values()))
     api.phone(b"from iPhone", "文件.txt")
@@ -416,14 +416,88 @@ def test_import_confirmation_is_not_a_file_and_does_not_block_receipt(env):
     assert client.import_tag == "bd26a542129eb4699a97855328ba90bf"
     api.insert(PREFIX + "d-" + "b" * 32, b"", "dm-import-v1")
     assert client.receive(LIVE) == 0 and not client.paired_at
+    assert not client.paired and not new().paired
     name = PREFIX + "d-" + client.import_tag
     api.insert(name, b"", "dm-import-v1")
     api.deny_delete = True
     assert client.receive(LIVE) == 0
     confirmed = client.paired_at
     assert confirmed > 0 and not client.inbox.exists()
+    reopened = new()
+    assert reopened.paired and not reopened.paired_at
+    assert reopened.receive(LIVE) == 0 and not reopened.paired_at
     api.deny_delete = False
     api.phone(b"still delivered", "hello.txt")
     assert client.receive(LIVE) == 1 and client.paired_at == confirmed
     assert name in api.deleted
     assert (client.inbox / "hello.txt").read_bytes() == b"still delivered"
+
+
+def test_presence_has_a_finite_lease_without_extra_requests(env, monkeypatch):
+    from email.utils import formatdate
+
+    api, new, _ = env
+    client = new()
+    # Cross-platform vector from the matching iPhone test. A laptop clock
+    # several minutes behind Google must still show a new foreground signal.
+    name = PREFIX + "d-6fa2ad46c9f17f75e3d835d36b6b41a6"
+    proof = "1700000000:977e70e5197653efa4930107917bf126"
+    api.insert(name, b"", proof)
+    elapsed = 0
+    monkeypatch.setattr(pd.time, "time", lambda: 1699999800 + elapsed)
+    monkeypatch.setattr(pd.time, "monotonic", lambda: 10 + elapsed)
+
+    def request(*args, **kwargs):
+        reply = api.request(*args, **kwargs)
+        reply.headers["Date"] = formatdate(1700000005 + elapsed, usegmt=True)
+        return reply
+
+    monkeypatch.setattr(pd, "_http", request)
+    client._next_cleanup = 1000
+    assert not client.phone_online
+    assert client.receive(LIVE) == 0 and client.phone_online and not client.paired_at
+    restarted = new()
+    assert restarted.paired and not restarted.phone_online and not restarted.paired_at
+    assert len(api.calls) == 1 and api.calls[0][0] == "GET"
+    assert not client.inbox.exists() and not api.deleted
+    elapsed = pd.PRESENCE_SECONDS - 6
+    assert client.receive(LIVE) == 0 and client.phone_online
+    elapsed += 1
+    assert not client.phone_online
+    assert client.receive(LIVE) == 0 and not client.phone_online
+    assert len(api.calls) == 3 and not api.deleted
+    assert new().receive(LIVE) == 0
+
+
+def test_presence_rejects_stale_replayed_and_wrong_pair_signals(env, monkeypatch):
+    import hmac
+
+    api, new, _ = env
+    box = new()
+    now = 1700000000
+    monkeypatch.setattr(pd.time, "time", lambda: now)
+
+    def proof(epoch, key=KEY):
+        label = f"DeskMemory:foreground:v1:{CHANNEL}:{epoch}".encode()
+        return f'{epoch}:' + hmac.digest(key, label, 'sha256')[:16].hex()
+
+    for value in (proof(now + 300), proof(now - 120), proof(now, b"z" * 32),
+                  proof(now) + " ", "dm-import-v1", None, 23):
+        api.insert(box._presence_name, b"", value)
+    api.insert(box._presence_name, b"x", proof(now))
+    api.insert(PREFIX + "d-" + box.import_tag, b"", "dm-import-v1")
+    api.phone(b"still delivered", "active.txt")
+    assert box.receive(LIVE) == 1 and not box.phone_online and box.paired_at
+    assert (box.inbox / "active.txt").read_bytes() == b"still delivered"
+    fid = api.insert(box._presence_name, b"", proof(now))
+    assert box.receive(LIVE) == 0 and box.phone_online
+    now += 20
+    api.files[fid]["description"] = proof(now)
+    assert box.receive(LIVE) == 0 and box.phone_online
+    now += 20
+    assert box.phone_online and not new().phone_online
+    now += pd.PRESENCE_SECONDS
+    assert not box.phone_online
+    second = new()
+    assert second.receive(LIVE) == 0 and not second.phone_online
+    assert box._presence_name not in api.deleted

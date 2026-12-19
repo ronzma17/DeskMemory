@@ -45,7 +45,7 @@
     <key>NSFaceIDUsageDescription</key>
     <string>Unlock DeskMemory to view your computer’s private records.</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>Connect to your paired computer over Tailscale to search records and transfer files.</string>
+    <string>Use Tailscale to search your computer’s full history and ask AI.</string>
     <key>UIApplicationSceneManifest</key>
     <dict>
         <key>UIApplicationSupportsMultipleScenes</key>

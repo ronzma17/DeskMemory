@@ -1,3 +1,3 @@
 "NSCameraUsageDescription" = "Scan the pairing code on your computer to connect to DeskMemory.";
 "NSFaceIDUsageDescription" = "Unlock DeskMemory to view your computer’s private records.";
-"NSLocalNetworkUsageDescription" = "Connect to your paired computer over Tailscale to search records and transfer files.";
+"NSLocalNetworkUsageDescription" = "Use Tailscale to search your computer’s full history and ask AI.";

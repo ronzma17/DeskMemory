@@ -4,12 +4,10 @@ Optional integration suite: install playwright and zxing-cpp, then install
 Chromium with Playwright or set PHONE_CHROMIUM to a local browser executable.
 """
 import base64
-import hmac
 import io
 import json
 import os
 import time
-import zlib
 from pathlib import Path
 
 import pytest
@@ -43,15 +41,24 @@ def ui(browser, tmp_path):
     # page, its POST wrapper and all of the desktop interactions run unmodified.
     page.add_init_script("""
         window.calls = [];
-        window.statusData = {state:"off", iCloudSupported:true, driveReady:false, syncing:false, synced:0, hosts:[],
-            snapshotFolder:"/Drive/<b>Test</b>/DeskMemory Sync", folder:"/Drop"};
+        window.statusData = {state:"off", driveReady:false, syncing:false, synced:0, hosts:[],
+            phoneOnline:false,pairedAt:0};
         window.transferCalls = [];
         window.transfers = [];
+        window.inboxItems = [];
+        window.inboxCalls = [];
         window.fetch = async (url, opts) => {
+            if (url === "/api/phone/inbox") {
+                const body = JSON.parse(opts.body);
+                inboxCalls.push(body);
+                if (window.inboxDelay) await new Promise(resolve => {window.resumeInbox = resolve});
+                return Response.json(window.inboxError ? {ok:false,error:"missing"} :
+                  {ok:true,files:inboxItems,more:false,path:"/example/file"});
+            }
             if (url === "/api/phone/transfers") {
                 transferCalls.push({method:opts.method, headers:opts.headers, body:JSON.parse(opts.body)});
                 if (window.delayTransfers) await new Promise(resolve => {window.resumeTransfers = resolve});
-                return Response.json({...statusData,active:!!(statusData.syncing || statusData.state === "connected"),transfers});
+                return Response.json({...statusData,active:!!(statusData.syncing ),transfers});
             }
             if (url === "/api/restore/google" || url === "/api/restore/state") {
                 calls.push({url, method:opts.method || "GET", headers:opts.headers});
@@ -66,13 +73,12 @@ def ui(browser, tmp_path):
             const d = statusData;
             if (d.error) return Response.json(d);
             switch (body.action) {
-              case "driveStart": case "icloudStart": case "syncQR":
+              case "driveStart": case "syncQR":
                 if (window.delayStart) await new Promise(resolve => {window.resumeStart = resolve});
                 if (body.action==="driveStart") d.nativeDrive = true;
-                if (body.action==="icloudStart") d.nativeICloud = true;
                 d.syncing = true; d.synced = 1770000000;
                 return Response.json({...d,snapshotQR:fixtureQR});
-              case "syncStop": d.syncing = d.nativeICloud = d.nativeDrive = false; break;
+              case "syncStop": d.syncing = d.nativeDrive = false; break;
               case "start": Object.assign(d,{state:"waiting",expires:Date.now()/1000 + 180, qr:fixtureQR}); break;
               case "stop": d.state = "off"; break;
             }
@@ -94,20 +100,21 @@ def ui(browser, tmp_path):
 
 
 def test_offline_first_without_tailscale(ui):
+    ui.evaluate("statusData.driveReady=true")
     ui.click("#phoneOpen")
-    ui.wait_for_selector("#phoneICloudStart")
+    ui.wait_for_selector("#phoneDriveStart")
     assert "3,000" in ui.inner_text("#phonePanel")
     assert not ui.locator("#phoneRoot,#phoneExport,#phoneBrowse").count()
     ui.evaluate("window.delayStart = true")
-    ui.click("#phoneICloudStart")
+    ui.click("#phoneDriveStart")
     ui.wait_for_selector(".phoneWait")
-    assert "Preparing iCloud" in ui.inner_text("#phonePanel")
+    assert "Preparing Google Drive" in ui.inner_text("#phonePanel")
     assert ui.locator(".phoneDots i").count() == 3
     assert ui.locator(".phoneDots i").first.evaluate("e => getComputedStyle(e).animationName") == "none"
     ui.evaluate("resumeStart()")
     ui.wait_for_selector("#phoneQR")
-    assert ui.evaluate("calls.at(-1).body") == {"action": "icloudStart"}
-    assert "Apple Account" in ui.inner_text("#phonePanel")
+    assert ui.evaluate("calls.at(-1).body") == {"action": "driveStart"}
+    assert "Google account" in ui.inner_text("#phonePanel")
     assert "/Drive" not in ui.inner_text("#phonePanel")
     assert ui.evaluate('document.querySelector("#phoneQR").src.startsWith("blob:")')
     assert not ui.locator("#phonePath b").count()
@@ -119,7 +126,7 @@ def test_offline_first_without_tailscale(ui):
     ui.click("#phoneHide")
     assert not ui.locator("#phoneQR").count()
     ui.click("#phoneFolder")
-    assert ui.evaluate("calls.at(-1).body") == {"what": "phoneSync"}
+    assert ui.evaluate("calls.at(-1).body") == {"what": "phoneSyncReceived"}
     assert not ui.locator("#phoneNow").count()
     ui.evaluate("statusData.syncBusy = true;window.delayStart = false")
     playwright.expect(ui.locator("#phoneSyncStatus")).to_contain_text("Syncing records")
@@ -139,7 +146,7 @@ def test_offline_first_without_tailscale(ui):
     assert ui.evaluate("statusData.syncing")
     ui.click("#phoneSyncStop")
     ui.click("#phoneConfirm")
-    ui.wait_for_selector("#phoneICloudStart")
+    ui.wait_for_selector("#phoneDriveStart")
     assert ui.evaluate("calls.at(-1).body.action") == "syncStop"
     assert ui.evaluate("""calls.every(c => c.method==='POST' && c.headers['X-Token']==='fixture'
         && c.headers['X-Unlock']==='desktop-only' && !c.url.includes('?'))""")
@@ -157,10 +164,9 @@ def test_live_opt_in_revoke_and_lock(ui):
     ui.wait_for_selector("#phoneQR")
     assert ui.evaluate("calls.at(-1).body") == {"action": "start", "ai": False, "host": "100.103.1.8"}
     ui.evaluate("""Object.assign(statusData,{state:"connected",expires:Date.now()/1000+86400})""")
-    ui.wait_for_selector("#phoneFolder")
-    assert not ui.locator("#phoneQR").count()
-    ui.click("#phoneFolder")
-    assert ui.evaluate("calls.at(-1).body") == {"what": "phone"}
+    ui.wait_for_selector("#phoneQR", state="detached")
+    ui.wait_for_selector("#phoneStop")
+    assert not ui.locator("#phoneQR,#phonePick,#phoneFolder").count()
     ui.click("#phoneStop")
     ui.wait_for_selector("#phoneAI", state="attached")
     assert ui.evaluate("calls.at(-1).body") == {"action": "stop"}
@@ -180,11 +186,11 @@ def test_automatic_setup_in_small_dark_window(ui, lang, label):
     ui.set_viewport_size({"width": 540, "height": 490})
     ui.evaluate("""l => {
         LANG=l; applyTheme("dark"); applyFont("xl");
-        window.pywebview = {api:{pick_folder:async()=>["/iCloud/个人"]}};
+        statusData.driveReady = true;
     }""", lang)
     ui.click("#phoneOpen")
     assert ui.inner_text("#phoneOffline") == label
-    ui.click("#phoneICloudStart")
+    ui.click("#phoneDriveStart")
     assert not ui.locator("#phoneBrowse").count()
     ui.wait_for_selector("#phoneQR")
     assert ui.locator("#phoneDialog").evaluate("e => e.scrollWidth<=e.clientWidth+1")
@@ -192,42 +198,28 @@ def test_automatic_setup_in_small_dark_window(ui, lang, label):
     ui.wait_for_selector("#phoneDialog", state="detached")
 
 
-def test_icloud_unavailable_keeps_google_option_and_hides_code(ui):
-    ui.click("#phoneOpen")
-    ui.wait_for_selector("#phoneICloudStart")
-    ui.evaluate('statusData.error = "icloud_unavailable"')
-    ui.click("#phoneICloudStart")
-    playwright.expect(ui.locator("#phoneError")).to_contain_text("signed")
-    assert ui.is_enabled("#phoneDriveStart")
-    assert not ui.locator("#phoneQR").count()
-    ui.evaluate('delete statusData.error')
-    ui.click("#phoneICloudStart")
+def test_legacy_pair_requires_drive_and_no_reuse_of_old_paths(ui):
+    ui.evaluate('Object.assign(statusData,{reconnectDrive:true,driveReady:true})')
+    ui.click("#nPhone")
+    ui.wait_for_selector("#deviceConnect")
+    assert "Pair again" in ui.inner_text("#deviceSend")
+    assert not ui.locator("#phoneBrowse,#deviceDrop,#phoneRoot,#phoneICloudStart").count()
+    assert not ui.evaluate('calls.some(c=>c.body?.action==="driveStart")')
+    ui.click("#deviceConnect")
     ui.wait_for_selector("#phoneQR")
-    ui.evaluate('statusData.syncError = "icloud_unavailable"')
-    playwright.expect(ui.locator("#phoneError")).to_contain_text("original Apple Account")
-    assert not ui.locator("#phoneQR").count()
-    ui.evaluate('delete statusData.syncError')
-    ui.wait_for_selector("#phoneShow")
-    assert not ui.locator("#phoneQR").count()
+    assert ui.evaluate("calls.at(-1).body.action") == "driveStart"
+    assert "iCloud" not in ui.inner_text("#phoneDialog")
+    ui.evaluate("statusData.pairedAt=11")
+    ui.wait_for_selector("#phoneDialog",state="detached")
+    ui.wait_for_selector("#deviceDrop")
+    assert not ui.is_visible("#devicePair")
+    assert not ui.locator("#nPhone.online").count()
 
 
-def test_legacy_pair_stays_connected_without_requesting_folder(ui):
-    ui.evaluate("statusData.syncing=true")
-    ui.click("#phoneOpen")
-    ui.wait_for_selector("#phoneShow")
-    assert ui.is_enabled("#phonePick")
-    assert "<b>Test</b>" in ui.inner_text("#phonePath")
-    assert not ui.locator("#phonePath b,#phoneBrowse,#phoneRoot,#phoneNow").count()
-    ui.click("#phoneShow")
-    ui.wait_for_selector("#phoneQR")
-    assert "DeskMemory Sync folder" in ui.inner_text("#phonePanel")
-
-
-@pytest.mark.parametrize("start",["Drive","ICloud"])
-def test_pairing_success_waits_for_new_import_receipt_and_keeps_transfer(ui,start):
+def test_pairing_success_waits_for_new_import_receipt_and_keeps_transfer(ui):
     ui.evaluate("Object.assign(statusData,{driveReady:true,pairedAt:10})")
     ui.click("#phoneOpen")
-    ui.click(f"#phone{start}Start")
+    ui.click("#phoneDriveStart")
     ui.wait_for_selector("#phoneQR")
     ui.wait_for_timeout(1200)
     assert ui.is_visible("#phoneQR")
@@ -241,18 +233,15 @@ def test_pairing_success_waits_for_new_import_receipt_and_keeps_transfer(ui,star
     assert ui.is_visible("#phoneQR")
 
 
-def test_rendered_codes_open_actual_sync_and_loopback_live(browser, tmp_path, monkeypatch):
+def test_rendered_code_opens_readonly_loopback_live(browser, tmp_path, monkeypatch):
     """Decode the rendered image, not the plain QR contents fed to the encoder."""
     zxing = pytest.importorskip("zxingcpp")
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     from PIL import Image
-    from deskmemory import config, crypto, phone_icloud, phone_live, phone_sync, web
+    from deskmemory import config, crypto, phone_live, phone_sync, web
     from test_phone_live import Client
 
     profile = tmp_path / "profile"
-    drive = tmp_path / "iCloudDrive"
     profile.mkdir()
-    drive.mkdir()
     monkeypatch.setenv("DESKMEMORY_HOME", str(profile))
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
     monkeypatch.setattr(crypto, "_protect", bytes)
@@ -260,11 +249,6 @@ def test_rendered_codes_open_actual_sync_and_loopback_live(browser, tmp_path, mo
     monkeypatch.setattr(web.diagnostics, "start", lambda *args: None)
     monkeypatch.setattr(phone_live, "_hosts", lambda: ["127.0.0.1"])
     monkeypatch.setattr(phone_live, "_tail", lambda ip: ip == "127.0.0.1")
-    monkeypatch.setattr(phone_icloud, "supported", lambda: True)
-    monkeypatch.setattr(phone_icloud, "_resolve", lambda: (drive, b"token"))
-    monkeypatch.setattr(phone_icloud, "_identity", lambda: b"token")
-    monkeypatch.setattr(phone_sync, "INTERVAL", .4)
-    monkeypatch.setattr(phone_sync.busy, "busy", lambda: "")
     ui = browser.new_page(viewport={"width": 1100, "height": 760}, reduced_motion="reduce")
     ui.set_default_timeout(7500)
     desktop = web.WebUI(config.Config(data_dir=profile), port=28056).start()
@@ -276,21 +260,13 @@ def test_rendered_codes_open_actual_sync_and_loopback_live(browser, tmp_path, mo
         assert decoded, "Displayed QR could not be read"
         return decoded.text
 
-    def records(code):
-        raw = snapshot.read_bytes()
-        assert raw.startswith(b"DMSNAP1\n") and code.startswith("dmicloud1:")
-        key = base64.b64decode(code.split(":")[2])
-        compact = AESGCM(key).decrypt(raw[12:24], raw[24:], raw[:12])
-        body = zlib.decompress(compact, -15)
-        assert len(body) == int.from_bytes(raw[8:12], "big")
-        return json.loads(body)["items"]
-
     def capture(n):
         desktop.store.add(ts=time.time(), image_path="", dhash=str(n), app="Synthetic",
                           window_title="示例", size=(300, 200), text=f"Sample-{n}")
 
     try:
         capture(1)
+        capture(2)
         # Only the authenticated page and its desktop iPhone controls are reachable.
         origin = f"http://127.0.0.1:{desktop.port}"
         ui.route("**/*", lambda route: route.continue_()
@@ -301,51 +277,18 @@ def test_rendered_codes_open_actual_sync_and_loopback_live(browser, tmp_path, mo
         ui.goto(desktop.url)
         ui.evaluate("""() => {applyLang();document.body.classList.remove("boot");openSettings("general");}""")
         ui.click("#phoneOpen")
-        ui.click("#phoneICloudStart")
-        code = read_qr()
-        snapshot = drive / "Channels" / code.split(":")[1] / "DeskMemory Sync" / "DeskMemory.dmsnap"
-        assert len(records(code)) == 1
-        # A matching receipt from the phone, never the act of showing the QR, closes pairing.
-        _, channel, key = code.split(":")
-        tag = hmac.digest(base64.b64decode(key), b"DeskMemory:imported:v1:" + channel.encode("ascii"),
-                          "sha256")[:16].hex()
-        (snapshot.parent / ("Imported-" + tag)).touch()
-        ui.wait_for_selector("#phoneShow")
-        assert "iPhone paired" in ui.inner_text("#phonePanel")
-        assert not ui.locator("#phoneQR").count()
-        f = tmp_path / "sample.txt"
-        f.write_bytes(b"sample bytes")
-        _native_drag(ui, "#phonePick", f)
-        playwright.expect(ui.locator("#phoneProgress")).to_contain_text("saved to the sync folder")
-        assert (snapshot.parent / "To iPhone" / "sample.txt").read_bytes() == f.read_bytes()
-        capture(2)
-        deadline = time.monotonic() + 6
-        while len(records(code)) != 2 and time.monotonic() < deadline:
-            time.sleep(.1)
-        assert len(records(code)) == 2
-        ui.click("#phoneShow")
-        assert read_qr() == code
         ui.click("#phoneLive")
         ui.click("#phoneStart")
         client = Client(json.loads(read_qr()))
         assert client.pair()["ai"] is False
-        ui.wait_for_selector("#phoneFolder")
-        _drag(ui, "#phonePick", "live.txt")
-        ui.wait_for_selector("#phoneProgress progress", state="detached")
-        assert (tmp_path / "DeskMemory Drop" / "To iPhone" / "live.txt").read_bytes() == b"sample bytes"
+        ui.wait_for_selector("#phoneQR", state="detached")
+        ui.wait_for_selector("#phoneStop")
+        assert not ui.locator("#phonePick").count()
         assert not ui.locator("#phoneQR").count()
         status, page = client.call("v1/list", {"kind": "timeline", "q": "", "day": "", "cursor": ""})
         assert status == 200 and len(page["items"]) == 2
         ui.click("#phoneStop")
         ui.wait_for_selector("#phoneStart")
-        ui.click("#phoneOffline")
-        ui.click("#phoneSyncStop")
-        ui.click("#phoneConfirm")
-        ui.wait_for_selector("#phoneICloudStart")
-        assert not (profile / phone_sync.CONFIG).exists() and snapshot.is_file()
-        ui.click("#phoneICloudStart")
-        assert read_qr() != code
-        assert len(records(code)) == 2
     finally:
         ui.close()
         desktop.stop()
@@ -389,11 +332,11 @@ def _drag(ui, selector, name="报价 + #.txt"):
 
 def test_drag_transfer_is_explicit_and_respects_mode(ui):
     sent = _mock_send(ui)
-    ui.evaluate("""Object.assign(statusData,{syncing:true,state:"connected",
+    ui.evaluate("""Object.assign(statusData,{syncing:true,nativeDrive:true,state:"connected",
                   expires:Date.now()/1000+600})""")
-    for n, mode in enumerate(["live", "folder"]):
+    for n, mode in enumerate(["drive"]):
         _drag(ui, f'#dropOv [data-send="{mode}"]')
-        ui.wait_for_selector("#phoneProgress progress", state="detached")
+        playwright.expect(ui.locator("#phoneProgress .phoneLocal span")).to_contain_text("queued")
         assert not ui.is_visible("#modal.on")
         assert not ui.is_visible("#dropOv")
         assert len(sent) == n+1
@@ -407,13 +350,13 @@ def test_drag_transfer_is_explicit_and_respects_mode(ui):
         ui.click("#phoneProgress button")
     _drag(ui, '#dropOv [data-send=""]')
     ui.wait_for_selector("#upGo")
-    assert len(sent) == 2
+    assert len(sent) == 1
 
 
 def test_unpaired_drag_opens_setup_without_transferring(ui):
     sent = _mock_send(ui)
     _drag(ui, '#dropOv [data-send="setup"]')
-    ui.wait_for_selector("#phoneICloudStart")
+    ui.wait_for_selector("#phoneDriveStart")
     assert not sent
 
 
@@ -445,15 +388,15 @@ def test_native_drive_start_and_modal_transfer(ui):
     ui.wait_for_selector("body > #phoneProgress")
     _drag(ui, '#dropOv [data-send="drive"]', "drop.txt")
     playwright.expect(ui.locator("#phoneProgress b")).to_have_text("drop.txt")
-    ui.wait_for_selector("#phoneProgress progress", state="detached")
+    ui.wait_for_selector("#phoneProgress .phoneLocal span")
     assert sent[-1][1]["mode"] == ["drive"]
 
 
 @pytest.mark.parametrize("name", ["stopped.txt", "wrong.txt"])
 def test_drop_failure_does_not_claim_delivery_or_change_channel(ui, name):
     sent = _mock_send(ui)
-    ui.evaluate("statusData.syncing=true")
-    _drag(ui, '#dropOv [data-send="folder"]', name)
+    ui.evaluate("statusData.syncing=statusData.nativeDrive=true")
+    _drag(ui, '#dropOv [data-send="drive"]', name)
     ui.wait_for_selector("#phoneProgress.failed")
     assert "0/1" in ui.inner_text("#phoneProgress")
     assert len(sent) == 1
@@ -461,17 +404,17 @@ def test_drop_failure_does_not_claim_delivery_or_change_channel(ui, name):
 
 def test_cancel_and_lock_stop_transfer(ui):
     ui.evaluate("""() => {
-        statusData.syncing = true;
+        statusData.syncing = statusData.nativeDrive = true;
         window.aborts=0;
         XMLHttpRequest.prototype.send = function() {
             this.abort = ()=>{window.aborts++;this.onabort()};
         };
     }""")
-    _drag(ui, '#dropOv [data-send="folder"]')
+    _drag(ui, '#dropOv [data-send="drive"]')
     ui.click("#phoneProgress button")
     playwright.expect(ui.locator("#phoneProgress")).to_contain_text("Stopped")
     assert ui.evaluate("aborts") == 1
-    _drag(ui, '#dropOv [data-send="folder"]')
+    _drag(ui, '#dropOv [data-send="drive"]')
     ui.wait_for_selector("#phoneProgress progress")
     ui.evaluate("document.body.classList.add('locked')")
     ui.wait_for_selector("#phoneProgress",state="detached")
@@ -479,7 +422,6 @@ def test_cancel_and_lock_stop_transfer(ui):
 
 
 def test_windows_google_consent_and_auto_start_only(ui):
-    ui.evaluate("statusData.iCloudSupported=false")
     ui.click("#phoneOpen")
     ui.wait_for_selector("#phoneDriveStart")
     assert not ui.locator("#phoneICloudStart,#phoneRoot,#phoneBrowse").count()
@@ -517,21 +459,6 @@ def test_drive_stale_credential_and_decline_retry_without_leaving_pairing(ui):
     ui.click("#phoneDriveStart")
     ui.wait_for_selector("#phoneQR")
     assert ui.evaluate("statusData.syncing")
-
-
-def test_icloud_placeholder_reports_indeterminate_progress(ui):
-    ui.evaluate("""() => {
-        Object.assign(statusData,{nativeICloud:true,syncing:true});
-        transfers.push({mode:"folder",id:"file",direction:"receive",name:"test.txt",
-                        progress:null,state:"active",at:Date.now()/1000});
-        window.dispatchEvent(new Event("focus"));
-    }""")
-    r = ui.locator(".phoneReceive")
-    playwright.expect(r).to_contain_text("Receiving from iCloud")
-    assert r.locator("progress").get_attribute("value") is None
-    ui.evaluate("transfers[0].progress=.51")
-    playwright.expect(r).to_contain_text("51%")
-    assert r.locator("progress").get_attribute("value") == "51"
 
 
 def _native_drag(ui, selector, f):
@@ -572,7 +499,7 @@ def test_visible_desktop_receives_and_opens_saved_file(ui):
     assert receive.locator("b").inner_text() == "<b>report</b>.pdf"
     assert not receive.locator("b b").count()
     assert not ui.is_visible("#phoneDialog")
-    assert ui.evaluate("""transferCalls.every(c => c.method === "POST" && !Object.keys(c.body).length
+    assert ui.evaluate("""transferCalls.every(c => c.method === "POST" && typeof c.body.focused==="boolean"
         && c.headers["X-Token"]==="fixture" && c.headers["X-Unlock"]==="desktop-only")""")
     ui.evaluate("""Object.assign(transfers[0],{name:"report (1).pdf",progress:1,state:"done"})""")
     playwright.expect(receive).to_contain_text("Saved from iPhone")
@@ -669,18 +596,93 @@ def test_transfer_poll_lifecycle_and_late_reply(ui):
     ui.wait_for_function("transferCalls.length > " + str(n))
 
 
-@pytest.mark.parametrize("mode,what,label", [
-    ("live", "phoneReceived", "Saved from iPhone"),
-    ("folder", "phoneSyncReceived", "New in the receiving folder"),
-])
-def test_receive_without_native_drive(ui, mode, what, label):
-    ui.evaluate("""mode => {
-        Object.assign(statusData,{syncing: mode==="folder",state:mode==="live"?"connected":"off"});
-        transfers.push({mode,id:"file",direction:"receive",name:"mail.txt",
-                        progress:1,state:"done",at:Date.now()/1000});
-        window.dispatchEvent(new Event("focus"));
-    }""", mode)
-    receive = ui.locator(".phoneReceive")
-    playwright.expect(receive).to_contain_text(label)
-    receive.get_by_role("button", name="Open received files").click()
-    assert ui.evaluate("calls.at(-1).body") == {"what": what}
+def test_device_page_restores_nav_order_and_distinguishes_presence(ui):
+    ui.evaluate("""() => {
+        applyNavOrder(["nDay","nChats","nToday"]);
+        Object.assign(statusData,{syncing:true,nativeDrive:true,paired:true});
+    }""")
+    assert ui.evaluate("navNow().slice(0,4)") == ["nDay","nPhone","nChats","nToday"]
+    ui.click("#nPhone")
+    ui.wait_for_selector("#deviceList .deviceEmpty")
+    assert not ui.is_visible("#devicePair")
+    assert ui.inner_text("#deviceState") == "Paired"
+    assert not ui.locator("#nPhone.online").count()
+    ui.evaluate("statusData.phoneOnline=true;window.dispatchEvent(new Event('focus'))")
+    ui.wait_for_selector("#nPhone.online")
+    assert ui.inner_text("#deviceState") == "Online"
+    assert ui.evaluate("transferCalls.at(-1).body.focused")
+    dot = "getComputedStyle(document.querySelector('#nPhone'),'::after').animationName"
+    assert ui.evaluate(dot) == "none"
+    ui.emulate_media(reduced_motion="no-preference")
+    assert ui.evaluate(dot) == "presencePulse"
+    ui.evaluate("statusData.phoneOnline=false;window.dispatchEvent(new Event('focus'))")
+    ui.wait_for_selector("#nPhone.online",state="detached")
+    assert ui.inner_text("#deviceState") == "Paired"
+    assert ui.evaluate("inboxCalls") == [{"action":"list"}]
+
+
+def test_device_receipts_actions_and_late_response_on_lock(ui):
+    ui.evaluate("""() => {
+        Object.assign(statusData,{syncing:true,nativeDrive:true,paired:true});
+        inboxItems.push({name:"合同 <b>final</b>.pdf",id:"a",ts:1752651405,size:3401,canOpen:true},
+                        {name:"unsafe.command",id:"b",ts:1752651400,size:300,canOpen:false});
+    }""")
+    ui.click("#nPhone")
+    ui.wait_for_selector(".deviceRow")
+    assert ui.inner_text("#deviceCount") == "2"
+    assert not ui.locator(".deviceOpen b b").count()
+    ui.click('[data-receipt=a] .deviceOpen')
+    ui.click('[data-receipt=b] .deviceOpen')
+    ui.click('[data-receipt=a] [data-op=copy]')
+    ui.click('[data-receipt=a] [data-op=menu]')
+    ui.wait_for_timeout(320)  # desktop menu guards against click-through
+    ui.get_by_role("menuitem", name="Save a copy to Downloads").click()
+    assert ui.evaluate("inboxCalls.slice(1)") == [
+        {"action":"open","id":"a"},{"action":"reveal","id":"b"},
+        {"action":"copy","id":"a"},{"action":"save","id":"a"}]
+    ui.click("#deviceFolder")
+    assert ui.evaluate("calls.at(-1).body") == {"what":"phoneSyncReceived"}
+    ui.evaluate("window.inboxDelay=true;void phonePage.inbox()")
+    ui.wait_for_function("!!window.resumeInbox")
+    ui.evaluate("document.body.classList.add('locked')")
+    ui.wait_for_selector("#devicePage", state="detached")
+    ui.evaluate("resumeInbox()")
+    assert "unsafe.command" not in ui.locator("body").text_content()
+
+
+def test_device_changed_google_account_hides_old_items(ui):
+    ui.evaluate("""() => {
+        Object.assign(statusData,{nativeDrive:true,syncing:true,phoneOnline:true,paired:true});
+        inboxItems.push({name:"report.pdf",id:"x",ts:1752651400,size:5,canOpen:true});
+    }""")
+    ui.click("#nPhone")
+    ui.wait_for_selector(".deviceRow")
+    ui.evaluate("statusData.driveBound=false; window.dispatchEvent(new Event('focus'))")
+    ui.wait_for_selector("#deviceRebind")
+    assert not ui.locator("#deviceDrop, .deviceRow, #nPhone.online").count()
+    ui.click("#deviceRebind")
+    ui.wait_for_selector("#phoneSyncStop")
+    assert not ui.locator("#phonePick,#phoneShow").count()
+
+
+def test_phone_page_direct_drop_and_narrow_window(ui):
+    sent = _mock_send(ui)
+    ui.set_viewport_size({"width": 510, "height": 690})
+    ui.evaluate("""() => {
+        LANG = "zh-Hans";applyLang();applyTheme("dark");applyFont("xl");
+        Object.assign(statusData,{nativeDrive:true,syncing:true,paired:true});
+        inboxItems.push({name:"a".repeat(210)+".pdf",id:"code",ts:1752651400,size:20,canOpen:true});
+    }""")
+    ui.click("#nPhone")
+    ui.wait_for_selector(".deviceRow")
+    assert ui.locator("#main").evaluate("n=>n.scrollWidth<=n.clientWidth+1")
+    transfer = ui.evaluate_handle("""() => {
+        const dt = new DataTransfer(); dt.items.add(new File(['ok'],'start.txt')); return dt;
+    }""")
+    for event in ("dragenter","dragover","drop"):
+        ui.dispatch_event("#deviceList",event,{"dataTransfer":transfer})
+    transfer.dispose()
+    ui.wait_for_selector("#deviceProgress progress")
+    assert len(sent) == 1 and sent[0][1]["name"] == ["start.txt"]
+    assert not ui.is_visible("#phoneDialog") and not ui.is_visible("#dropOv")
+    assert "start.txt" in ui.inner_text("#deviceProgress")

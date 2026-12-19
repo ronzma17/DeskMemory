@@ -1,7 +1,7 @@
 """A small, offline-first mirror. No phone code runs until explicitly enabled.
 
-The desktop is the sole writer of DeskMemory.dmsnap. The cloud file provider
-moves ciphertext. It never receives the QR key or a copy of the database key.
+The desktop is the sole writer of DeskMemory.dmsnap. Google Drive receives
+only ciphertext. It never receives the QR key or a copy of the database key.
 """
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import base64
 import hashlib
 import io
 import json
+import math
 import os
 from pathlib import Path
 import secrets
@@ -20,14 +21,13 @@ import zlib
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from . import busy, crypto, jobs, phone_icloud
-from .phone_drop import Drop, _check_dir
+from . import busy, crypto, jobs
+from .phone_drop import _check_dir
 from .phone_records import PhoneRecords
 
 CONFIG = "phone-sync-v1.dpapi"
 FILE = "DeskMemory.dmsnap"
 MAGIC = b"DMSNAP1\n"
-FOLDER = "DeskMemory Sync"
 INTERVAL = 15 * 60
 RESUME_DELAY = 5
 RETRY_DELAY = 20
@@ -39,12 +39,10 @@ def _json(obj):
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
 
 
-def _qr(key, channel=None, *, icloud=False):
+def _qr(key, channel):
     import qrcode
     buf = io.BytesIO()
-    scheme = "dmicloud1" if icloud else "dmcloud1"
-    prefix = f"{scheme}:{channel}:" if channel else "dmsnap1:"
-    qrcode.make(prefix + base64.b64encode(key).decode()).save(buf, format="PNG")
+    qrcode.make(f"dmcloud1:{channel}:" + base64.b64encode(key).decode()).save(buf, format="PNG")
     return base64.b64encode(buf.getvalue()).decode()
 
 
@@ -70,14 +68,6 @@ def _stamp(path):
         return (st.st_mtime_ns, st.st_size, st.st_ino)
     except FileNotFoundError:
         return None
-
-
-def _folder_default():
-    home = Path.home()
-    for folder in (home / "Library/Mobile Documents/com~apple~CloudDocs", home / "iCloudDrive"):
-        if folder.is_dir():
-            return str(folder)
-    return ""
 
 
 def _shrink(record):
@@ -185,10 +175,8 @@ class Mirror:
     """One small export at a time. No loop when disabled, no desktop Store lock."""
     def __init__(self, root, lock, blocked, settings=None, notify=None):
         self.notify = notify or (lambda name: None)
-        self.arrivals = None
         self.settings = settings
         self.delivery = None
-        self.icloud = None
         self.root, self.lock, self.blocked = Path(root), lock, blocked
         self.config = self.root / CONFIG
         self.guard = threading.RLock()
@@ -198,41 +186,36 @@ class Mirror:
         self.closed = False
         self.error = ""
         self.synced = 0
-        self.current = None
         self.owner = None
         self.proof = ""
         self.last_seen = None
         self.last_digest = None
-        self.parent = _folder_default()
+        self.reconnect_drive = False
         if self.config.is_file():
             try:
                 saved = json.loads(crypto._unprotect(self.config.read_bytes()))
                 if saved["owner"] == self._owner():
-                    self.owner = saved["owner"]
-                    self.parent = saved["parent"]
-                    self.synced = saved["synced"]
+                    # Retire older providers in place. Don't resolve their paths,
+                    # start watchers or publish any data without a Drive opt-in.
+                    if "iCloudChannel" in saved or not saved.get("channel"):
+                        self.reconnect_drive = True
+                        return
+                    from .phone_delivery import Delivery
                     key = bytes.fromhex(saved["key"])
-                    if len(key) != 32:
-                        raise ValueError("Invalid sync key")
-                    if "iCloudChannel" in saved:
-                        # Container access must be re-established on the worker.
-                        # Never treat a saved URL as permission to read/write it.
-                        if not saved.get("binding"):
-                            raise ValueError("Missing iCloud account")
-                        self.icloud = phone_icloud.Channel(saved["iCloudChannel"], saved["binding"])
-                        self.parent = ""
-                    elif saved.get("channel"):
-                        from .phone_delivery import Delivery
-                        self.delivery = Delivery(self.root, saved["channel"], key, saved["binding"], self.settings)
-                        self.parent = str(self.delivery.cache)
-                    self.current = key
+                    synced = float(saved["synced"])
+                    if not math.isfinite(synced) or synced < 0:
+                        raise ValueError("Invalid sync timestamp")
+                    self.delivery = Delivery(self.root, saved["channel"], key, saved["binding"], self.settings)
+                    self.owner = saved["owner"]
+                    self.synced = synced
                     self._schedule(resume=True)
             except Exception:
                 self.error = "unavailable"
 
     @property
-    def folder(self):
-        return Path(self.parent) / FOLDER
+    def current(self):
+        delivery = self.delivery
+        return delivery.key if delivery else None
 
     def _owner(self):
         return hashlib.sha256((self.root / crypto.KEY_FILE).read_bytes()).hexdigest()
@@ -241,66 +224,30 @@ class Mirror:
         return tuple(_stamp(self.root / k) for k in ("screenmemory.db", "screenmemory.db-wal",
                         "clipboard.db", "clipboard.db-wal", "settings.json", crypto.KEY_FILE))
 
-    def _inbox(self, parent, key, cloud):
-        from .phone_drop import FROM_PHONE
-        inbox = Path(parent) / FOLDER / FROM_PHONE
-
-        def active():
-            return (self.current is key and not self.closed and not self.blocked()
-                    and self.lock.valid(self.proof) and self.owner == self._owner()
-                    and (not cloud or (cloud.bound() and str(cloud.parent) == self.parent == parent)))
-
-        if cloud:
-            from .phone_icloud_arrivals import CloudArrivals
-            return CloudArrivals(inbox, active, self.notify, self.root, cloud.channel, key)
-        from .phone_arrivals import Arrivals
-        return Arrivals(inbox, active, self.notify)
-
     def _schedule(self, *, resume=False):
         if self.worker:
             return
-        key, cloud = self.current, self.icloud
-        if self.delivery:
-            def active():
-                return (self.current is key and not self.closed and not self.blocked()
-                        and self.lock.valid(self.proof) and self.owner == self._owner())
+        delivery = self.delivery
 
-            self.delivery.notify = self.notify
-            self.delivery.start(active)
-        elif not cloud:
-            self.arrivals = self._inbox(self.parent, key, None)
-            self.arrivals.start()
+        def active():
+            return (self.delivery is delivery and not self.closed and not self.blocked()
+                    and self.lock.valid(self.proof) and self.owner == self._owner())
+
+        delivery.notify = self.notify
+        delivery.start(active)
         self.worker = threading.Event()
 
         def run(stop):
             # Catch up after sleep/relaunch even if nobody opens Settings.
             # On contention, back off and retry rather than skipping 15 minutes.
-            delay = (0 if cloud else RESUME_DELAY) if resume else INTERVAL
+            delay = RESUME_DELAY if resume else INTERVAL
             retry = RETRY_DELAY
             while not stop.wait(delay):
                 try:
-                    if self.blocked() or not self.lock.valid(self.proof) or jobs.running():
+                    if not active() or jobs.running() or busy.busy():
                         delay = RETRY_DELAY
                         continue
-                    # Reconnect the private inbox at startup even when a full
-                    # screen app is in front. Defer OCR export while it is busy.
-                    if cloud and not self.arrivals:
-                        parent = str(cloud.connect())
-                        inbox = self._inbox(parent, key, cloud)
-                        with self.guard:
-                            if stop.is_set() or self.current is not key:
-                                return
-                            if not self.arrivals and not self.writing.locked() and cloud.bound():
-                                self.parent = parent
-                                self.arrivals = inbox
-                                self.arrivals.start()
-                                self.error = ""
-                    if busy.busy():
-                        delay = RETRY_DELAY
-                        continue
-                    self.refresh(session=key)
-                except phone_icloud.Unavailable:
-                    reason = "icloud_unavailable"
+                    self.refresh(session=delivery)
                 except TimeoutError:
                     reason = "busy"
                 except Exception:
@@ -309,7 +256,7 @@ class Mirror:
                     delay, retry = INTERVAL, RETRY_DELAY
                     continue
                 with self.guard:
-                    if stop.is_set() or self.current is not key:
+                    if stop.is_set() or self.delivery is not delivery:
                         return
                     self.error = reason
                 delay, retry = retry, min(180, retry * 2)
@@ -321,169 +268,134 @@ class Mirror:
             if self.worker:
                 self.worker.set()
                 self.worker = None
-            if self.arrivals:
-                self.arrivals.stop()
-                self.arrivals = None
             if self.delivery:
                 self.delivery.stop()
                 if forget:
                     self.delivery.clear_staging()
                 self.delivery = None
-                self.parent = _folder_default()
-            if self.icloud:
-                self.icloud = None
-                self.parent = _folder_default()
-            self.current = self.last_digest = self.last_seen = None
+            self.last_digest = self.last_seen = None
             self.error = ""
             self.synced = 0
             if forget:
                 self.config.unlink(missing_ok=True)
+                self.reconnect_drive = False
             else:
                 self.closed = True
 
-    def _save(self, key, parent, owner, now, delivery=None, cloud=None):
-        info = {"key": key.hex(), "parent": parent, "owner": owner, "synced": now}
-        if delivery:
-            info.update(channel=delivery.channel, binding=delivery.expected)
-        if cloud:
-            info.update(parent="", iCloudChannel=cloud.channel, binding=cloud.expected)
-        raw = _json(info)
+    def _save(self, owner, now, delivery):
+        # The empty parent field lets earlier Drive builds reopen this session.
+        raw = _json(dict(key=delivery.key.hex(), parent="", owner=owner, synced=now,
+                         channel=delivery.channel, binding=delivery.expected))
         _atomic(self.config, crypto._protect(raw))
 
-    def refresh(self, *, parent=None, force=False, native=False, icloud=False, session=None):
+    def refresh(self, *, force=False, start=False, session=None):
         if not self.writing.acquire(blocking=False):
             raise TimeoutError
         try:
             with busy.background():
-                self._publish(parent, force, native, icloud, session)
+                self._publish(force, start, session)
         finally:
             self.writing.release()
 
-    def _publish(self, parent, force, native, icloud, session):
-        generation, previous = self.generation, self.current
+    def _publish(self, force, start, session):
+        generation, previous = self.generation, self.delivery
         if session is not None and session is not previous:
             return
-        initial = parent is not None or native or icloud
-        delivery, cloud = self.delivery, self.icloud
-        if initial and previous is not None:
+        if start and previous is not None:
             raise TimeoutError
         if self.blocked() or self.closed or jobs.running():
             raise TimeoutError
         if not self.lock.valid(self.proof):
             raise PermissionError
-        if icloud:
-            cloud = phone_icloud.Channel(secrets.token_hex(16))
-        if cloud:
-            parent = str(cloud.connect())
-        elif native:
+        if start:
             if not self.settings:
                 raise TimeoutError
             from .phone_delivery import Delivery, binding
             delivery = Delivery(self.root, secrets.token_hex(16), secrets.token_bytes(32),
                                 binding(self.root), self.settings)
-            parent = str(delivery.cache)
-        elif initial:
-            parent = Path(parent).expanduser()
-            if not parent.is_absolute() or not parent.is_dir():
-                raise ValueError("Choose a sync folder")
-            parent = str(parent.resolve())
-            if Path(parent).is_relative_to(self.root.resolve()):
-                raise ValueError("Private data folder")
         elif previous is None:
             return
         else:
-            parent = self.parent
+            delivery = previous
+
         def active():
-            return (not self.closed and self.generation == generation and self.current is previous
-                    and not jobs.running() and self.lock.valid(self.proof)
-                    and (not cloud or cloud.bound()))
+            return (not self.closed and self.generation == generation and self.delivery is previous
+                    and not jobs.running() and self.lock.valid(self.proof))
+
         if not active() or self.blocked():
             raise TimeoutError
-        folder = Path(parent) / FOLDER
-        Drop(folder)
-        target = folder / FILE
+        owner = self._owner()
+        if not delivery.bound() or (previous and self.owner != owner):
+            raise PermissionError("Different profile")
+        delivery.check()
+        target = delivery.folder / FILE
         known = _stamp(target)
-        if known and initial:
-            # Never overwrite another session's snapshot or an unrelated file.
-            raise FileExistsError("Use a new folder, or move the old copy first")
+        if known and start:
+            raise FileExistsError("Different session")
         if target.is_symlink():
             raise PermissionError
         version = self._version()
-        if not force and known and version == self.last_seen and parent == self.parent:
+        if not force and known and version == self.last_seen:
             self.error = ""
             return
-        owner = self._owner()
-        if previous and self.owner != owner:
-            raise PermissionError("Different profile")
-        key = delivery.key if delivery else previous or secrets.token_bytes(32)
-        # Ensure the local inbox is usable before committing a new pairing.
-        inbox = None
-        if cloud and (not self.arrivals or parent != self.parent):
-            inbox = self._inbox(parent, key, cloud)
         payload = collect(PhoneRecords(self.root), active)
         digest = _digest(payload)
-        if known and not force and digest == self.last_digest and parent == self.parent:
+        if known and not force and digest == self.last_digest:
             self.last_seen = version
             self.error = ""
             return
         now = time.time()
         payload.update(created=now, name=socket.gethostname()[:100], tzOffset=time.localtime().tm_gmtoff
                        if hasattr(time.localtime(), "tm_gmtoff") else -time.timezone)
-        encrypted = seal(payload, key)
+        encrypted = seal(payload, delivery.key)
+
         def unchanged():
             return (active() and not self.blocked() and owner == self._owner()
                     and version[2:] == self._version()[2:] and _stamp(target) == known)
-        if delivery:
-            # A failed publish must not advance the "last synced" display.
-            # Never wait on Google while holding the UI/teardown guard.
-            if not unchanged():
-                raise TimeoutError
-            with tempfile.TemporaryDirectory(dir=delivery.cache) as tmp:
-                staged = Path(tmp) / FILE
-                _atomic(staged, encrypted, active)
-                delivery.publish(staged, unchanged)
+
+        # Never wait on Google while holding the UI/teardown guard. A failed
+        # publish must leave the previous profile and last sync time intact.
+        if not unchanged():
+            raise TimeoutError
+        with tempfile.TemporaryDirectory(dir=delivery.cache) as tmp:
+            staged = Path(tmp) / FILE
+            _atomic(staged, encrypted, active)
+            delivery.publish(staged, unchanged)
         with self.guard:
-            if not unchanged() or (delivery and not delivery.bound()):
+            if not unchanged() or not delivery.bound():
                 raise TimeoutError
-            _check_dir(folder)
+            _check_dir(delivery.folder)
             _atomic(target, encrypted, active)
             try:
-                self._save(key, parent, owner, now, delivery, cloud)
+                self._save(owner, now, delivery)
             except Exception:
-                if initial:
+                if start:
                     target.unlink(missing_ok=True)
                 raise
             self.last_digest, self.last_seen = digest, version
-            self.owner = owner
-            self.icloud = cloud
-            self.current, self.parent, self.synced = key, parent, now
+            self.owner, self.synced = owner, now
             self.delivery = delivery
+            self.reconnect_drive = False
             self.error = ""
-            if inbox:
-                if self.arrivals:
-                    self.arrivals.stop()
-                self.arrivals = inbox
-                self.arrivals.start()
             self._schedule()
 
     def progress(self):
-        delivery, cloud = self.delivery, self.icloud
-        error = self.error
-        if cloud and self.parent and not cloud.bound():
-            error = "icloud_unavailable"
-        receiver = delivery.box if delivery else self.arrivals
+        delivery = self.delivery
+        # Presence only comes from the current unlocked Drive worker. No
+        # provider requests or guesses based on pairing time in this path.
+        active = bool(delivery and delivery._active())
+        online = bool(active and getattr(delivery.box, "phone_online", False))
         return {"synced": self.synced, "nativeDrive": delivery is not None,
-                "pairedAt": getattr(receiver, "paired_at", 0) if not error else 0,
-                "nativeICloud": cloud is not None, "syncError": error,
-                "syncBusy": self.writing.locked() or bool(cloud and not self.parent and not error),
-                **(delivery.status() if delivery else {})}
+                "phoneOnline": online, "reconnectDrive": self.reconnect_drive,
+                "paired": bool(active and getattr(delivery.box, "paired", False)),
+                "pairedAt": getattr(delivery.box, "paired_at", 0) if active and not self.error else 0,
+                "syncError": self.error, "syncBusy": self.writing.locked(),
+                **(delivery.status() if delivery else {"driveBound": False})}
 
     def status(self):
-        delivery, cloud, arrivals = self.delivery, self.icloud, self.arrivals
-        folder = delivery.inbox if delivery else arrivals.destination if cloud and arrivals else self.folder
-        return {"parent": "" if delivery or cloud else self.parent, "syncing": self.current is not None,
-                "iCloudSupported": phone_icloud.supported(),
-                "snapshotFolder": str(folder) if self.parent else "", **self.progress()}
+        delivery = self.delivery
+        return {"parent": "", "syncing": delivery is not None,
+                "snapshotFolder": str(delivery.inbox) if delivery else "", **self.progress()}
 
     def command(self, body, proof):
         if not self.lock.valid(proof):
@@ -493,27 +405,15 @@ class Mirror:
         if action == "syncStop":
             self.suspend(forget=True)
         elif action == "driveStart":
-            self.refresh(native=True)
-        elif action == "icloudStart":
-            self.refresh(icloud=True)
-        elif action == "export":
-            parent = body.get("parent") or self.parent
-            if not parent:
-                raise ValueError("Choose a folder")
-            self.refresh(parent=parent)
+            self.refresh(start=True)
         elif action == "syncNow":
             self.refresh(force=True)
-        if action in ("export", "driveStart", "icloudStart", "syncQR") and self.current:
+        if action in ("driveStart", "syncQR"):
             with self.guard:
-                if not self.current or self.owner != self._owner() or not self.lock.valid(proof):
+                delivery = self.delivery
+                if not delivery or not self.lock.valid(proof) or not delivery._active():
                     raise PermissionError
-                if self.icloud:
-                    if not self.icloud.bound():
-                        raise phone_icloud.Unavailable
-                    return {"snapshotQR": _qr(self.current, self.icloud.channel, icloud=True)}
-                if self.delivery and not self.delivery.bound():
-                    raise PermissionError
-                return {"snapshotQR": _qr(self.current, self.delivery.channel if self.delivery else None)}
+                return {"snapshotQR": _qr(delivery.key, delivery.channel)}
         return {}
 
 
@@ -524,8 +424,7 @@ class Phone:
         self.api = api
         self.root = Path(api.data_dir)
         self.closed = False
-        self.live = Live(self.root, Path.home() / "DeskMemory Drop")
-        self.live.notify = self._received
+        self.live = Live(self.root)
         self.mirror = Mirror(self.root, api.lock, self._blocked, api._settings, self._received)
 
     def _received(self, _name):
@@ -534,34 +433,23 @@ class Phone:
         if notify and not self._blocked():
             notify()
 
-    def transfers(self, proof):
+    def transfers(self, proof, *, focused=True):
         """Read a bounded event buffer. Never wait for Drive or enumerate network hosts."""
-        empty = {"active": False, "transfers": []}
+        empty = {"active": False, "transfers": [], "phoneOnline": False, "paired": False, "driveBound": False}
         if self._blocked() or not self.api.lock.valid(proof):
             return empty
         mirror = self.mirror
-        generation, delivery, arrivals = mirror.generation, mirror.delivery, mirror.arrivals
-        server = self.live.server
-        rows = []
-        active = False
-        if delivery or arrivals:
-            mirror.proof = proof
-            active = True
-            if delivery:
-                delivery.focus()
-                rows.extend(dict(event, mode="drive") for event in delivery.transfers()["transfers"])
-            elif arrivals:
-                rows.extend(arrivals.transfers())
-        if server and server.peer and server.active():
-            active = True
-            rows.extend(server.transfers())
-        progress = mirror.progress() if delivery or mirror.icloud else {}
-        if (self._blocked() or not self.api.lock.valid(proof) or mirror.generation != generation
-                or server is not self.live.server or delivery is not mirror.delivery
-                or arrivals is not mirror.arrivals):
+        delivery = mirror.delivery
+        if not delivery:
             return empty
-        rows.sort(key=lambda row: row["at"], reverse=True)
-        return {"active": active or bool(progress), "transfers": rows, **progress}
+        mirror.proof = proof
+        if focused:
+            delivery.focus()
+        rows = [dict(event, mode="drive") for event in delivery.transfers()["transfers"]]
+        progress = mirror.progress()
+        if self._blocked() or not self.api.lock.valid(proof) or delivery is not mirror.delivery:
+            return empty
+        return {"active": True, "transfers": rows, **progress}
 
     def _blocked(self):
         return (self.closed or self.api._restore.get("running") or self.api._switched
@@ -572,42 +460,25 @@ class Phone:
         return tuple(_stamp(self.root / name) for name in (crypto.KEY_FILE, RELAY_TOKEN_FILE, AI_KEY_FILE))
 
     def send_target(self, mode, proof):
-        from .phone_drop import TO_PHONE
         if self._blocked() or not self.api.lock.valid(proof):
             raise PermissionError
-        previous = self._credentials()
         mirror = self.mirror
-        generation = mirror.generation
-        if mode == "live":
-            server = self.live.server
-            if not server or not server.peer or not server.active():
-                raise ValueError("Unpaired")
-            folder = server.drop.root
-            def available():
-                return self.live.server is server and server.peer and server.active()
-        elif mode in ("folder", "drive"):
-            delivery = mirror.delivery
-            if not mirror.current or (mode == "drive") != bool(delivery):
-                raise ValueError("Unpaired")
-            cloud = mirror.icloud
-            folder = mirror.folder
-            def available():
-                return (mirror.generation == generation and mirror.current is not None
-                        and (not delivery or delivery.bound()) and mirror.owner == mirror._owner()
-                        and (not cloud or (cloud.bound() and str(cloud.parent) == mirror.parent)))
-        else:
-            raise ValueError("Invalid mode")
-        target = folder / TO_PHONE
+        delivery = mirror.delivery
+        if mode != "drive" or not delivery:
+            raise ValueError("Unpaired")
+        previous = self._credentials()
+        mirror.proof = proof
+
         def allowed():
             if (self._blocked() or self._credentials() != previous or not self.api.lock.valid(proof)
-                    or not available()):
+                    or mirror.delivery is not delivery or not delivery._active()):
                 return False
-            _check_dir(folder)
-            _check_dir(target)
+            _check_dir(delivery.folder)
+            _check_dir(delivery.outgoing)
             return True
         if not allowed():
             raise PermissionError
-        return target, allowed
+        return delivery.outgoing, allowed
 
     def sent(self, mode):
         delivery = self.mirror.delivery
@@ -618,6 +489,9 @@ class Phone:
         if self.closed or not self.api.lock.valid(proof):
             return {"error": "locked"}
         action = body.get("action")
+        if action not in ("status", "start", "stop", "driveStart", "syncNow", "syncStop", "syncQR"):
+            return {"error": "unsupported"}
+        generation = self.mirror.generation
         stamp = self._credentials()
         def active():
             return not self._blocked() and self.api.lock.valid(proof) and self._credentials() == stamp
@@ -641,11 +515,11 @@ class Phone:
                     valid = False
                 if not active():
                     raise PermissionError
+                if self.mirror.generation != generation:
+                    raise TimeoutError
                 if not valid:
                     return {**live, **self.mirror.status(), "driveReady": False, "error": "drive_auth"}
             result = self.mirror.command(body, proof)
-        except phone_icloud.Unavailable:
-            result = {"error": "icloud_unavailable"}
         except FileExistsError:
             result = {"error": "exists"}
         except TimeoutError:
@@ -654,33 +528,24 @@ class Phone:
             result = {"error": "unavailable"}
         if not self.api.lock.valid(proof) or self.closed:
             return {"error": "locked"}
-        return {**live, "folder": str(self.live.folder), "driveReady": drive_ready,
+        return {**live, "driveReady": drive_ready,
                 **self.mirror.status(), **result}
 
+    def received_folder(self, mode, proof):
+        delivery = self.mirror.delivery
+        if mode != "drive" or not delivery or not self.api.lock.valid(proof) or self._blocked():
+            raise PermissionError
+        self.mirror.proof = proof
+        if not delivery._active():
+            raise PermissionError
+        _check_dir(delivery.inbox.parent)
+        _check_dir(delivery.inbox)
+        return delivery.inbox
+
     def open_folder(self, what):
-        from .phone_drop import FROM_PHONE
-        if what in ("phoneSync", "phoneSyncReceived"):
-            if not self.mirror.current:
-                raise ValueError("Sync disabled")
-            delivery = self.mirror.delivery
-            cloud, arrivals = self.mirror.icloud, self.mirror.arrivals
-            if cloud:
-                if not cloud.bound() or not arrivals:
-                    raise phone_icloud.Unavailable
-                path = arrivals.destination
-            elif delivery:
-                path = delivery.inbox
-            else:
-                path = self.mirror.folder
-            if not delivery and not cloud and what == "phoneSyncReceived":
-                _check_dir(path)
-                path = path / FROM_PHONE
-        else:
-            path = Drop(self.live.folder).root
-            if what == "phoneReceived":
-                path = path / FROM_PHONE
-        _check_dir(path)
-        return path
+        if what not in ("phoneSync", "phoneSyncReceived") or not self.mirror.delivery:
+            raise ValueError("Sync disabled")
+        return self.received_folder("drive", self.mirror.proof)
 
     def close(self, forget=False):
         self.closed = True

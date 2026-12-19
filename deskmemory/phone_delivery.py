@@ -24,7 +24,13 @@ MAX_RETRY = 180
 
 def binding(root):
     # Do not resume a previous queue after the desktop switched Google accounts.
-    return hashlib.sha256((Path(root) / cloud.REFRESH_FILE).read_bytes()).hexdigest()
+    path = Path(root) / cloud.REFRESH_FILE
+    if path.is_symlink() or not path.is_file():
+        raise PermissionError("Missing Google credentials")
+    data = path.read_bytes()
+    if not data:
+        raise PermissionError("Empty Google credentials")
+    return hashlib.sha256(data).hexdigest()
 
 
 def _private(parent, component):
@@ -37,6 +43,7 @@ def _private(parent, component):
 class Delivery:
     def __init__(self, root, channel, key, expected, settings):
         from .phone_drive import DriveBox
+        from .phone_inbox import RecentFiles
         if not re.fullmatch(r"[0-9a-f]{32}", channel) or len(key) != 32 or not expected:
             raise ValueError("Invalid connection")
         self.root = Path(root)
@@ -44,6 +51,7 @@ class Delivery:
         self.cache = _private(_private(self.root, "phone-drive"), channel)
         self.folder = _private(self.cache, "DeskMemory Sync")
         self.inbox = _private(_private(Path.home(), "DeskMemory Drop"), FROM_PHONE)
+        self.recent = RecentFiles(self.cache, channel, key, self.inbox)
         self.drop = Drop(self.folder)
         self.outgoing = self.folder / TO_PHONE
         self.stopped = threading.Event()
@@ -60,7 +68,15 @@ class Delivery:
         def token():
             if not self.bound():
                 raise PermissionError
-            result = cloud.drive_token(self.root, settings())
+            try:
+                result = cloud.drive_token(self.root, settings())
+            except cloud.CloudError as exc:
+                # Never confuse an offline computer or a full Drive with a
+                # lost grant. Only definitive credential failures unbind it.
+                if isinstance(exc, cloud.NoDrive) or any(reason in str(exc) for reason in
+                        ("invalid_grant", "sign in again", "sign in first")):
+                    self.box.auth_failed = True
+                raise
             if not self.bound():
                 raise PermissionError
             return result
@@ -114,6 +130,13 @@ class Delivery:
         # worker lanes update a single in-memory row per immutable transfer.
         ident = hashlib.sha256(f"{self.channel}:{direction}:{source}".encode()).hexdigest()[:32]
         permitted = state != "done" or self._active()
+        # Persist the actual collision-resolved name before exposing the done
+        # event. Index I/O must never hold the progress lock or cause redelivery.
+        if permitted and direction == "receive" and state == "done":
+            try:
+                self.recent.record(name, self._active)
+            except (OSError, ValueError):
+                pass
         with self._guard:
             if self.stopped.is_set():
                 return
@@ -149,7 +172,8 @@ class Delivery:
 
     def bound(self):
         try:
-            return not self.stopped.is_set() and binding(self.root) == self.expected
+            return (not self.stopped.is_set() and not getattr(self.box, "auth_failed", False)
+                    and binding(self.root) == self.expected)
         except OSError:
             return False
 
@@ -163,11 +187,12 @@ class Delivery:
         return sorted(self.drop._choices(), key=lambda pair: pair[1]["ts"])
 
     def status(self):
+        bound = self.bound()
         try:
             pending = len(self._pending())
         except OSError:
-            return {"driveError": True, "drivePending": 0}
-        return {"drivePending": pending, "driveError": not self.bound() or any(self.failed.values())}
+            return {"driveBound": bound, "driveError": True, "drivePending": 0}
+        return {"driveBound": bound, "drivePending": pending, "driveError": not bound or any(self.failed.values())}
 
     def publish(self, path, allowed):
         self.check()
@@ -237,8 +262,12 @@ class Delivery:
             threading.Thread(target=run, args=(lane,), daemon=True, name="phone-" + lane).start()
 
     def clear_staging(self):
-        # The incoming folder is user-owned. Only discard this unlinked
-        # pairing's temporary outgoing copies in the private data directory.
+        # The incoming folder is user-owned. Only discard this pairing's
+        # private index and temporary outgoing copies.
+        try:
+            self.recent.forget()
+        except OSError:
+            pass
         try:
             for path, item in self._pending():
                 try:

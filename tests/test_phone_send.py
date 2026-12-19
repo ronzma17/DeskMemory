@@ -11,10 +11,10 @@ import pytest
 
 from deskmemory import phone_drop, phone_send
 from deskmemory.web import make_handler
-from test_phone_sync import fixture as fresh_profile  # noqa: F401
+from test_phone_sync import _start, fixture as fresh_profile  # noqa: F401
 
 
-def _query(name="sample.txt", mode="folder"):
+def _query(name="sample.txt", mode="drive"):
     return urlencode({"name": name, "mode": mode})
 
 
@@ -22,7 +22,7 @@ def _query(name="sample.txt", mode="folder"):
 def target(tmp_path):
     dest = tmp_path / "To iPhone"
     dest.mkdir()
-    state = SimpleNamespace(dest=dest, mode="folder", valid=True, wakeups=[], lock=SimpleNamespace(on=True))
+    state = SimpleNamespace(dest=dest, mode="drive", valid=True, wakeups=[], lock=SimpleNamespace(on=True))
     state.lock.valid = lambda proof: state.valid and proof == "unlocked"
 
     def select(mode, proof):
@@ -72,17 +72,16 @@ def test_drag_to_iphone_over_local_ui(target):
             assert post(**{"X-Unlock": "wrong"})[0] == 423
             assert post(**{"Content-Type": "application/json"})[0] == 400
             assert not list(target.dest.iterdir())
-            assert post() == (200, {"ok": True, "mode": "folder", "name": "报价 + #1.pdf"})
+            assert post() == (200, {"ok": True, "mode": "drive", "name": "报价 + #1.pdf"})
             assert (target.dest / "报价 + #1.pdf").read_bytes() == b"document"
-            assert target.wakeups == ["folder"]
+            assert target.wakeups == ["drive"]
         finally:
             server.shutdown()
             runner.join(timeout=5)
 
 
-@pytest.mark.parametrize("mode", ["folder", "drive", "live"])
-def test_stream_bounded_and_never_overwrite(target, mode):
-    target.mode = mode
+def test_stream_bounded_and_never_overwrite(target):
+    mode = "drive"
     content = b"01234567" * 300000
     (target.dest / "invoice.xlsx").write_bytes(b"original")
 
@@ -106,7 +105,7 @@ def test_stream_bounded_and_never_overwrite(target, mode):
     _query("../outside"), _query(r"..\outside"), _query("evil:stream"), _query("PRN.txt"),
     _query(".tmp"), _query("A\x00"), _query("foo."), _query("a" * 226), _query(""),
     _query(mode="unknown"), _query() + "&name=evil", _query() + "&mode=live",
-    "mode=drive", "name=report", "name=%ff&mode=folder",
+    "mode=drive", "name=report", "name=%ff&mode=drive", _query(mode="live"), _query(mode="folder"),
 ])
 def test_no_bad_names_or_ambiguous_targets(target, query):
     assert _post(target, query, io.BytesIO(b"file"), 4) == (400, {"error": "invalid"})
@@ -120,6 +119,7 @@ def test_validate_framing_before_reading(target):
     assert _post(target, _query(), stream, phone_drop.MAX_BYTES + 1) == (413, {"error": "too_large"})
     for key, value in [("Transfer-Encoding", "chunked"), ("Content-Length", "4")]:
         assert _post(target, _query(), stream, 4, lambda h: h.add_header(key, value))[0] == 400
+    target.mode = None
     assert _post(target, _query(mode="drive"), stream, 4) == (409, {"error": "unpaired"})
     assert stream.tell() == 0
     assert not target.wakeups and not list(target.dest.iterdir())
@@ -132,7 +132,7 @@ def test_failed_transfer_cleans_partials(target, monkeypatch, case):
             if case == "locked":
                 target.valid = False
             elif case == "unpaired":
-                target.mode = "drive"
+                target.mode = None
             elif case == "canceled":
                 raise ConnectionResetError("No path or system details in UI")
             return super().read(n)
@@ -163,17 +163,16 @@ def test_reject_symlinked_outbox(target, tmp_path):
     assert not target.wakeups and not list(other.iterdir())
 
 
-def test_actual_offline_folder_sends_do_not_import_or_cross_modes(fresh_profile):
+def test_actual_drive_sends_do_not_import_or_cross_modes(fresh_profile, monkeypatch):
     api, drive, _ = fresh_profile
     phone = api.phone()
     assert _post(api, _query(), io.BytesIO(), 0)[0] == 409
-    state = phone.command({"action": "export", "parent": str(drive)}, "")
-    assert state["syncing"]
-    outbox = phone.mirror.folder / phone_drop.TO_PHONE
+    _start(api, drive, monkeypatch)
+    outbox = phone.mirror.delivery.outgoing
     history_changes = api.store.conn.total_changes
     raw = bytes(range(256)) * 4097
-    assert _post(api, _query(mode="drive"), io.BytesIO(raw), len(raw))[0] == 409
-    assert _post(api, _query(mode="live"), io.BytesIO(raw), len(raw))[0] == 409
+    assert _post(api, _query(mode="folder"), io.BytesIO(raw), len(raw))[0] == 400
+    assert _post(api, _query(mode="live"), io.BytesIO(raw), len(raw))[0] == 400
     assert not list(outbox.iterdir())
     assert _post(api, _query(), io.BytesIO(raw), len(raw))[0] == 200
     assert (outbox / "sample.txt").read_bytes() == raw
@@ -185,32 +184,30 @@ def test_actual_offline_folder_sends_do_not_import_or_cross_modes(fresh_profile)
             return super().read(n)
 
     assert _post(api, _query(), StopSync(raw), len(raw))[0] == 409
-    assert len(list(outbox.iterdir())) == 1
+    assert not list(outbox.iterdir())
 
 
-def test_actual_live_handoff_requires_paired_phone(fresh_profile, tmp_path, monkeypatch):
+def test_paired_live_phone_cannot_send_or_receive(fresh_profile, monkeypatch):
     from deskmemory import phone_live
     from test_phone_live import Client
 
     api, _, _ = fresh_profile
     phone = api.phone()
-    phone.live.folder = tmp_path / "test-drop"
     invite = {}
     monkeypatch.setattr(phone_live, "_hosts", lambda: ["127.0.0.1"])
     monkeypatch.setattr(phone_live, "_tail", lambda address: address == "127.0.0.1")
     monkeypatch.setattr(phone_live, "_qr", lambda payload: invite.update(payload) or "test")
     query = _query("receipt.pdf", "live")
     assert phone.command({"action": "start"}, "")["state"] == "waiting"
-    assert _post(api, query, io.BytesIO(), 0)[0] == 409
+    assert _post(api, query, io.BytesIO(), 0)[0] == 400
     client = Client(invite)
     client.pair()
-    raw = bytes(range(256)) * 16385
-    assert _post(api, query, io.BytesIO(raw), len(raw))[0] == 200
-    received, = client.call("v1/files")[1]["files"]
-    assert received["name"] == "receipt.pdf"
-    assert client.call("v1/download", {"id": received["id"]}) == (200, raw)
+    assert _post(api, query, io.BytesIO(b"data"), 4)[0] == 400
+    assert _post(api, _query(mode="drive"), io.BytesIO(b"data"), 4)[0] == 409
+    with pytest.raises(ValueError):
+        phone.send_target("live", "")
+    assert not phone.transfers("")["active"]
     assert client.call("v1/disconnect") == (200, {})
-    assert _post(api, query, io.BytesIO(raw), len(raw))[0] == 409
 
 
 def test_large_drop_flushes_progress_before_publishing(target, monkeypatch):
