@@ -27,7 +27,7 @@ from pathlib import Path
 TITLE = "DeskMemory"            # selfscreen.py skips windows with this title
 URL_ENV = "DESKMEMORY_UI_URL"   # how the tray hands the link to the window process
 SIZE = (1200, 820)
-LOGIN_SIZE = (460, 780)       # the sign-in window: just the card, nothing around it
+LOGIN_SIZE = (460, 720 if sys.platform == "darwin" else 780)       # the sign-in window: just the card, nothing around it
 MIN_SIZE = (420, 520)
 RESIZE_STEPS = 12
 

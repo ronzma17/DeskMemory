@@ -37,6 +37,8 @@ function enter(id, extra={}) {
 }
 async function run(){
   drawLogin("signin","");
+  assert.match($("main").innerHTML, /id="lgSkip"[\s\S]*id="lgGoogle"/);
+  assert.equal(typeof $("lgSkip").onclick, "function");
   $("lgTotpBox").style.display = "none";
   enter("lgPw"); assert.equal(focus,"lgEmail");
   $("lgEmail").value = "sample@example.invalid";

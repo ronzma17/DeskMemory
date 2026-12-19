@@ -67,6 +67,20 @@ for (const [lang, label] of [["en", "Regular price"], ["zhs", "原价"], ["zht",
 """)
 
 
+def test_gift_ticket_only_on_public_free_card(js):
+    check(js, r"""
+for (const lang of ["en", "zhs", "zht"]) {
+  for (const yearly of [true, false]) {
+    const web = DeskPlans.html(lang, yearly);
+    assert.equal(web.match(/class="dp-ticket"/g)?.length, 1);
+    const free = web.split("</article>")[0];
+    assert.match(free, /class="dp-ticket"[\s\S]*1,000[\s\S]*30[\s\S]*class="dp-tstamp"/);
+    assert.doesNotMatch(DeskPlans.html(lang, yearly, {actions:{}}), /dp-ticket/);
+  }
+}
+""")
+
+
 def test_pending_max_card_only_resumes_the_existing_cycle(js):
     check(js, r"""
 for (const yearly of [false, true]) {

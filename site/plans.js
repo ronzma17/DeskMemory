@@ -20,7 +20,7 @@ const DeskPlans = (() => {
     annualNote: "{0} a year, renews yearly until you cancel.",
     annualShort: "Renews yearly until you cancel. Cancel anytime.",
     gift: "Welcome gift",
-    webGift: { title: "Free Gift", amount: "1,000 free Credits", term: "For new users · Valid for 30 days" },
+    webGift: { title: "Free Gift", amount: "1,000 free Credits", term: "For new users · Valid for 30 days", extra: "+ 30 days of AI summaries & to‑dos", stamp: "No card" },
     trial: "After 10 minutes of use, new users can claim <strong>1,000 free Credits</strong> while signed in. Enjoy your Credits, AI summaries and to-do updates for 30 days. No card needed.",
     labels: ["Explore Free", "Explore Pro", "Explore Max"],
     compare: "Compare all features and prices",
@@ -90,7 +90,7 @@ const DeskPlans = (() => {
     annualNote: "每年 {0}，自动续费，可随时取消",
     annualShort: "每年自动续费，可随时取消",
     gift: "新人礼遇",
-    webGift: { title: "新人礼包", amount: "免费领取 1,000 点", term: "领取后 30 天有效" },
+    webGift: { title: "新人礼包", amount: "免费领取 1,000 点", term: "领取后 30 天有效", extra: "+ 30 天 AI 整理体验", stamp: "无需绑卡" },
     trial: "新用户累计使用满 10 分钟，登录后可手动领取 <strong>1,000 点</strong>和 AI 整理体验。领取后 30 天有效，无需绑卡。",
     labels: ["看看免费版能做什么", "查看 Pro 权益", "查看 Max 权益"],
     compare: "查看完整套餐对比",
@@ -160,7 +160,7 @@ const DeskPlans = (() => {
     annualNote: "每年 {0}，自動續費，可隨時取消",
     annualShort: "每年自動續訂，可隨時取消",
     gift: "新人禮遇",
-    webGift: { title: "新人禮包", amount: "免費領取 1,000 點", term: "領取後 30 天有效" },
+    webGift: { title: "新人禮包", amount: "免費領取 1,000 點", term: "領取後 30 天有效", extra: "+ 30 天 AI 整理體驗", stamp: "無需綁卡" },
     trial: "新用戶累計使用滿 10 分鐘，登入後可手動領取 <strong>1,000 點</strong>和 AI 整理體驗。領取後 30 天有效，無需綁卡。",
     labels: ["看看免費版能做什麼", "檢視 Pro 權益", "檢視 Max 權益"],
     compare: "檢視完整方案比較",
@@ -222,6 +222,16 @@ const DeskPlans = (() => {
     return `<div class="dp-mascot" aria-hidden="true">${head}${accessory}</div>`;
   }
 
+  const giftBox = '<svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true"><path fill="#261c37" d="M2 5h12v4h-1v6H3V9H2z"/><path fill="#ff96b8" d="M3 6h10v2H3zM4 9h8v5H4z"/><path fill="#ffd34d" d="M7 6h2v8H7z"/><path fill="#261c37" d="M4 1h3v1h1v3H5V4H4zM9 1h3v3h-1v1H8V2h1z"/><path fill="#ffd34d" d="M5 2h1v1h1v1H5zM10 2h1v2H9V3h1z"/><path fill="#fff" d="M4 9h2v1H4z" opacity=".6"/></svg>';
+  function ticket(copy) {
+    const {title, amount, term, extra, stamp} = copy.webGift;
+    return `<div class="dp-ticket" role="note" aria-label="${title}">
+      <div class="dp-tstub">${giftBox}<i></i><i></i></div>
+      <div class="dp-tbody"><span class="dp-tkick">${title}</span><strong>${amount}</strong>
+        <span>${term}<br>${extra}</span></div><em class="dp-tstamp">${stamp}</em>
+    </div>`;
+  }
+
   function html(lang, year, app = null) {
     const copy = lang === "en" ? en : ["zht", "zh-Hant"].includes(lang) ? zht : zhs;
     const intro = !year && (!app || app.intro);
@@ -248,11 +258,9 @@ const DeskPlans = (() => {
         <p class="dp-tagline">${copy.taglines[i]}</p>
         <div class="pprice"><strong>${prices[i]}</strong>${original}${unit}${year && i ? `<s class="dp-monthly" aria-label="${copy.monthly} ${monthly[i]}">${monthly[i]}</s>` : ""}</div>
         ${app ? "" : `<p class="dp-note">${notes[i]}</p>`}
-        <ul class="dp-list">${copy.benefits[i].map(text => `<li>${text}</li>`).join("")}
-        ${!app && tier === "free" ? `<li class="dp-free-gift">
-          <b><span aria-hidden="true">🎁</span> ${copy.webGift.title}</b>
-          <strong>${copy.webGift.amount}</strong><span>${copy.webGift.term}</span>
-        </li>` : ""}</ul>
+        ${!app && tier === "free" ? '<div class="dp-listwrap">' : ""}
+        <ul class="dp-list">${copy.benefits[i].map(text => `<li>${text}</li>`).join("")}</ul>
+        ${!app && tier === "free" ? ticket(copy) + "</div>" : ""}
         <div class="dp-footer">${current && app?.actions[tier] ? compare + `<div class="dp-extra">${app.actions[tier]}</div>` : app?.actions[tier] || compare}${app ? `<p class="dp-note dp-under">${notes[i]}</p>` : ""}</div>
       </article>`;
     });
