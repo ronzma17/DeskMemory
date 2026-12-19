@@ -105,14 +105,57 @@ enum Demo {
         let previous = ["yesterday", "resume", "昨天", "昨日", "简历", "簡歷"].contains {
             question.localizedStandardContains($0)
         }
-        let response = previous
-            ? wording("Yesterday you exported Résumé.pdf from Canva. The download was 184 KB.",
-                      "昨天你从 Canva 导出了 Résumé.pdf，文件大小为 184 KB。")
-            : wording("Today you reviewed the exam outline in Zoom. It covers all six chapters and highlights chapters 3 and 5.",
-                      "今天你在 Zoom 上看了期末复习提纲。考试覆盖全部六章，重点是第 3 章和第 5 章。")
-        let id = previous ? "resume" : "outline"
+        let id: String
+        let response: String
+        if previous {
+            id = "resume"
+            response = wording("Yesterday you exported Résumé.pdf from Canva. The download was 184 KB.",
+                               "昨天你从 Canva 导出了 Résumé.pdf，文件大小为 184 KB。")
+        } else if question.localizedStandardContains("Practice exam") {
+            id = "pdf"
+            response = wording("Safari downloaded Practice exam.pdf to Documents.",
+                               "Safari 把 Practice exam.pdf 下载到了文稿文件夹。")
+        } else if ["tasks", "to-do", "practice questions", "待办", "待辦", "练习题", "練習題"].contains(where: {
+            question.localizedStandardContains($0)
+        }) {
+            id = "quiz"
+            response = wording("You still have practice questions to finish for chapters 3 and 5.",
+                               "第 3 章和第 5 章的练习题还没做完。")
+        } else {
+            id = "outline"
+            response = wording("Today you reviewed the exam outline in Zoom. It covers all six chapters and highlights chapters 3 and 5.",
+                               "今天你在 Zoom 上看了期末复习提纲。考试覆盖全部六章，重点是第 3 章和第 5 章。")
+        }
         return Answer(answer: wording("Sample answer", "示例回答") + "\n\n" + response,
                       model: wording("Demo · No AI request", "演示模式 · 未调用 AI"),
                       sources: records.filter { $0.id == id })
+    }
+}
+
+extension Demo {
+    static var sampleAccount: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        return ProcessInfo.processInfo.environment["DM_UI_SAMPLE_ACCOUNT"] == "1"
+        #else
+        return false
+        #endif
+    }
+
+    /// Exercise the actual account screen in the simulator without a Keychain,
+    /// signed-in user, payment link or live relay.
+    @MainActor static func makeAccount() -> ChatCloud {
+        #if DEBUG && targetEnvironment(simulator)
+        if sampleAccount {
+            let user = "demo@example.test"
+            let store = ChatCredentialStore(load: { ChatCredential(user: user, token: "sample") }, save: { _ in })
+            return ChatCloud(store: store, transport: { request in
+                guard request.url?.path == "/v1/me" else { throw CloudProblem.restricted }
+                let profile: [String: Any] = ["user": user, "plan": "welcome", "why": "welcome",
+                                               "points_limit": 1000, "points_used": 50, "credits": 0]
+                return (try JSONSerialization.data(withJSONObject: profile), 200)
+            })
+        }
+        #endif
+        return ChatCloud()
     }
 }

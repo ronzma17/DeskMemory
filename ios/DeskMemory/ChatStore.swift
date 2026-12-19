@@ -233,7 +233,10 @@ private final class ChatWrite: @unchecked Sendable {
 
 @MainActor
 final class ChatStore: ObservableObject {
-    @Published private(set) var threads: [ChatThread] = []
+    private(set) var suggestionRevision = UUID()
+    @Published private(set) var threads: [ChatThread] = [] {
+        didSet { suggestionRevision = UUID() }
+    }
     private weak var owner: Connection?
     private var sessionChanges: AnyCancellable?
     private var mode: UUID?

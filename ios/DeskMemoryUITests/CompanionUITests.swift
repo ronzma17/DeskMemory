@@ -3,11 +3,12 @@ import XCTest
 /// These flows use bundled samples only. No LAN, camera, clipboard or AI access.
 final class CompanionUITests: XCTestCase {
     @MainActor
-    private func launchDemo(language: String = "en") -> XCUIApplication {
+    private func launchDemo(language: String = "en", account: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         let locale = language == "en" ? "en_US" : "zh_CN"
         app.launchArguments = ["-AppleLanguages", "(\"\(language)\")", "-AppleLocale", locale]
+        if account { app.launchEnvironment["DM_UI_SAMPLE_ACCOUNT"] = "1" }
         app.launch()
         let demo = app.buttons["welcome.demo"]
         XCTAssertTrue(demo.waitForExistence(timeout: 15))
@@ -59,9 +60,13 @@ final class CompanionUITests: XCTestCase {
             XCTAssertFalse(app.buttons["connection.settings"].exists)
             XCTAssertFalse(app.buttons["transfer.settings"].exists)
             if name == "Library" {
-                for kind in ["timeline", "favorite", "chat", "todo", "clip", "screen", "file", "web"] {
+                XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "library.chat").firstMatch.exists)
+                var previous = CGFloat.zero
+                for kind in ["timeline", "favorite", "todo", "screen", "file", "clip", "web"] {
                     let link = app.descendants(matching: .any).matching(identifier: "library.\(kind)").firstMatch
                     XCTAssertTrue(link.waitForExistence(timeout: 4), kind)
+                    XCTAssertGreaterThan(link.frame.midY, previous, kind)
+                    previous = link.frame.midY
                 }
             }
             snapshot("en-tab-\(index)")
@@ -79,8 +84,14 @@ final class CompanionUITests: XCTestCase {
         let app = launchDemo()
         app.tabBars.buttons["Search & Ask"].tap()
         app.buttons["mode.ask"].tap()
-        let example = app.buttons["What did I work on today?"]
+        let example = app.buttons["chat.suggestion.0"]
         XCTAssertTrue(example.waitForExistence(timeout: 5))
+        XCTAssertEqual(example.label, "What did I work on today?")
+        XCTAssertTrue(app.buttons["chat.suggestion.1"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["chat.suggestion.3"].exists)
+        XCTAssertFalse(app.buttons["Which documents did I open yesterday?"].exists)
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "chat.plan").firstMatch.exists)
+        snapshot("en-ask")
         example.tap()
         app.buttons["search.submit"].tap()
         XCTAssertTrue(app.staticTexts["Sources"].waitForExistence(timeout: 5))
@@ -102,7 +113,7 @@ final class CompanionUITests: XCTestCase {
     }
 
     @MainActor
-    func testKeywordSearchThenReadChat() {
+    func testKeywordSearchOpensScreen() {
         let app = launchDemo()
         app.tabBars.buttons["Search & Ask"].tap()
         let field = app.descendants(matching: .any).matching(identifier: "search.field").firstMatch
@@ -115,10 +126,12 @@ final class CompanionUITests: XCTestCase {
         XCTAssertTrue(match.waitForExistence(timeout: 5))
         match.tap()
         XCTAssertTrue(app.staticTexts["November power bill"].waitForExistence(timeout: 6))
-        app.tabBars.buttons["Library"].tap()
-        let chats = app.descendants(matching: .any).matching(identifier: "library.chat").firstMatch
-        XCTAssertTrue(chats.waitForExistence(timeout: 5))
-        chats.tap()
+    }
+
+    @MainActor
+    func testOpenChatFromRecentSearchRecords() {
+        let app = launchDemo()
+        app.tabBars.buttons["Search & Ask"].tap()
         let chat = app.descendants(matching: .any).matching(identifier: "record.chat").firstMatch
         XCTAssertTrue(chat.waitForExistence(timeout: 5))
         chat.tap()
@@ -182,6 +195,44 @@ final class CompanionUITests: XCTestCase {
             XCTAssertTrue(app.descendants(matching: .any).matching(identifier: id).firstMatch.waitForExistence(timeout: 4), id)
         }
         XCTAssertFalse(app.staticTexts["Next lesson"].exists)
+    }
+
+    @MainActor
+    func testSampleMembershipAndDestructiveConfirmations() {
+        let app = launchDemo(account: true)
+        app.tabBars.buttons["Search & Ask"].tap()
+        app.buttons["mode.ask"].tap()
+        let plan = app.descendants(matching: .any).matching(identifier: "chat.plan").firstMatch
+        XCTAssertTrue(plan.waitForExistence(timeout: 6))
+        XCTAssertEqual(plan.value as? String, "Gift")
+        app.tabBars.buttons["Settings"].tap()
+        let account = app.descendants(matching: .any).matching(identifier: "settings.account").firstMatch
+        XCTAssertTrue(account.waitForExistence(timeout: 5))
+        account.tap()
+        let signOut = app.buttons["cloud.signOut"]
+        let remove = app.buttons["connection.disconnect"]
+        XCTAssertTrue(signOut.waitForExistence(timeout: 5))
+        XCTAssertTrue(remove.exists)
+        snapshot("en-account")
+        let alert = app.alerts.firstMatch
+        for (action, label) in [(signOut, "Sign out"), (remove, "Remove offline copy")] {
+            action.tap()
+            XCTAssertTrue(alert.waitForExistence(timeout: 5))
+            XCTAssertTrue(alert.buttons[label].exists)
+            alert.buttons["Cancel"].tap()
+            XCTAssertTrue(signOut.waitForExistence(timeout: 4))
+        }
+        signOut.tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Sign out"].tap()
+        XCTAssertTrue(app.secureTextFields["cloud.password"].waitForExistence(timeout: 5))
+        XCTAssertFalse(signOut.exists)
+        XCTAssertTrue(remove.exists)
+        if !remove.isHittable { app.swipeUp() }
+        remove.tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Remove offline copy"].tap()
+        XCTAssertTrue(app.buttons["welcome.demo"].waitForExistence(timeout: 6))
     }
 
     @MainActor
@@ -258,6 +309,7 @@ final class CompanionUITests: XCTestCase {
         snapshot("zh-Hans-search")
         app.buttons["mode.ask"].tap()
         XCTAssertTrue(app.buttons["chat.mic"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["chat.suggestion.1"].waitForExistence(timeout: 5))
         snapshot("zh-Hans-ask")
         let library = app.tabBars.buttons["记录库"]
         XCTAssertTrue(library.waitForExistence(timeout: 5))

@@ -32,9 +32,8 @@ private enum Category: String {
 struct Library: View {
     let today: String
     private static let groups: [[Category]] = [
-        [.timeline, .favorite],
-        [.file, .screen, .web],
-        [.chat, .todo, .clip]
+        [.timeline, .favorite, .todo],
+        [.screen, .file, .clip, .web]
     ]
 
     var body: some View {
@@ -47,8 +46,6 @@ struct Library: View {
                             NavigationLink {
                                 if category == .timeline {
                                     Timeline(today: today)
-                                } else if category == .chat {
-                                    ChatList()
                                 } else {
                                     CollectionView(category: category)
                                 }

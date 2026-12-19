@@ -5,7 +5,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var phase
     @StateObject private var inbox = TransferInbox()
     @StateObject private var chats = ChatStore()
-    @StateObject private var cloud = ChatCloud()
+    @StateObject private var cloud = Demo.makeAccount()
     @State private var chatLoadError = false
     @State private var selected = 0
     var body: some View {
@@ -219,16 +219,15 @@ private struct SettingsPage: View {
     @EnvironmentObject private var cloud: ChatCloud
     @EnvironmentObject private var connection: Connection
     @State private var pairing = false
-    @State private var removing = false
     let session: SessionInfo
-    private var disconnectLabel: String {
-        connection.isDemo ? wording("Exit demo", "退出演示") : wording("Remove offline copy", "移除离线副本")
-    }
 
     var body: some View {
         NavigationStack {
             List {
-                if !connection.isDemo { MembershipSection(cloud: cloud) }
+                if connection.isSnapshot || (connection.isDemo && Demo.sampleAccount) {
+                    MembershipSection(cloud: cloud, disconnect: connection.disconnect)
+                        .disabled(pairing)
+                }
                 Section { LanguagePicker() }
                 Section {
                     Label(connection.isDemo ? Demo.session.name : session.name, systemImage: "desktopcomputer")
@@ -273,25 +272,15 @@ private struct SettingsPage: View {
                                      "仅点「粘贴」时才会发送剪贴板中的文件。在这里复制的内容 5 分钟后过期。"))
                     }
                 }.font(.callout)
-                Section {
-                    Button(role: .destructive) {
-                        if connection.isSnapshot { removing = true } else { connection.disconnect() }
-                    } label: {
-                        Text(disconnectLabel)
+                if connection.isDemo {
+                    Section {
+                        Button(wording("Exit demo", "退出演示")) { connection.disconnect() }
+                            .accessibilityIdentifier("connection.disconnect")
                     }
-                    .disabled(pairing)
-                    .accessibilityIdentifier("connection.disconnect")
                 }
             }
             .scrollContentBackground(.hidden).deskPage()
             .navigationTitle(wording("Settings", "设置"))
-            .alert(wording("Remove this offline copy?", "移除此离线副本？"), isPresented: $removing) {
-                Button(wording("Cancel", "取消"), role: .cancel) {}
-                Button(wording("Remove", "移除"), role: .destructive) { cloud.signOut(); connection.disconnect() }
-            } message: {
-                Text(wording("This removes local chats, records and inbox files from this iPhone. The computer and Drive keep their copies.",
-                             "会删除本机聊天、离线记录和收件缓存。云盘和电脑上的内容会保留。"))
-            }
         }
     }
 }

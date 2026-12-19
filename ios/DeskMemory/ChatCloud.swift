@@ -247,6 +247,14 @@ final class ChatCloud: ObservableObject {
     private var generation = UUID()
     private var answering = false
     private var profileRevision = UUID()
+    private var lastProfileLoad: Date?
+
+    // No timer. Revalidate on entry or resume, without a request for each tab switch.
+    func refreshPlanIfNeeded(now: Date = Date()) async {
+        guard signedIn, !loading else { return }
+        if let lastProfileLoad, issue == nil, (0..<120).contains(now.timeIntervalSince(lastProfileLoad)) { return }
+        await refresh()
+    }
 
     init(store: ChatCredentialStore = .local, transport: @escaping ChatRelay.Transport = ChatRelay.fetch,
          foreground: @escaping @MainActor () -> Bool = { UIApplication.shared.applicationState == .active }) {
@@ -282,6 +290,7 @@ final class ChatCloud: ObservableObject {
         token = nil
         email = ""
         me = [:]
+        lastProfileLoad = nil
         signedIn = false
         answering = false
         loading = false
@@ -341,6 +350,7 @@ final class ChatCloud: ObservableObject {
         email = user
         token = grant
         me = profile
+        lastProfileLoad = Date()
         signedIn = true
     }
 
@@ -359,6 +369,7 @@ final class ChatCloud: ObservableObject {
             guard profileRevision == revision else { return me }
             profileRevision = UUID()
             me = result
+            lastProfileLoad = Date()
             issue = nil
         }
         if path == "/v1/config" {
@@ -408,11 +419,58 @@ final class ChatCloud: ObservableObject {
     }
 }
 
+/// Only the Settings route supplies a disconnect action. Signing out never
+/// changes the Drive pairing or the phone's offline data.
+enum PhoneAccountAction: String {
+    case signOut = "cloud.signOut"
+    case removeCopy = "connection.disconnect"
+
+    var label: String {
+        switch self {
+        case .signOut: return wording("Sign out", "退出登录")
+        case .removeCopy: return wording("Remove offline copy", "删除离线副本")
+        }
+    }
+
+    var question: String {
+        switch self {
+        case .signOut: return wording("Sign out on this iPhone?", "在这部 iPhone 上退出登录？")
+        case .removeCopy: return wording("Remove this offline copy?", "删除离线副本？")
+        }
+    }
+
+    func warning(signedIn: Bool) -> String {
+        switch self {
+        case .signOut:
+            return wording("Google Drive stays connected. Your offline records, chats and files stay on this iPhone.",
+                           "Google Drive 会保持连接。离线记录、聊天和文件会保留在本机。")
+        case .removeCopy:
+            let signOutNote = signedIn ? wording("You’ll be signed out. ", "将同时退出登录。") : ""
+            return signOutNote + wording("This disconnects sync and deletes offline records, local chats and inbox files from this iPhone. The computer and Drive keep their copies.",
+                                         "将断开同步并删除本机的离线记录、聊天和收件缓存。电脑和云盘上的内容会保留。")
+        }
+    }
+
+    @MainActor
+    func confirm(cloud: ChatCloud, disconnect: (@MainActor () -> Void)?) {
+        switch self {
+        case .signOut:
+            cloud.signOut()
+        case .removeCopy:
+            guard let disconnect else { return }
+            cloud.signOut()
+            disconnect()
+        }
+    }
+}
+
 /// Embed in the presenting navigation stack to support both Settings and the
 /// composer. Logging in only fetches account status, never a model result.
 struct ChatCloudSettings: View {
     @ObservedObject var cloud: ChatCloud
+    var disconnect: (@MainActor () -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
+    @State private var confirming: PhoneAccountAction?
     @State private var address = ""
     @State private var password = ""
     @State private var authenticator = ""
@@ -430,10 +488,6 @@ struct ChatCloudSettings: View {
                     if !cloud.me.isEmpty {
                         LabeledContent(wording("Points left", "剩余点数"), value: "\(cloud.remaining)")
                     }
-                    Button(role: .destructive) { cloud.signOut() } label: {
-                        Text(wording("Sign out of AI on this iPhone", "退出本机 AI 账号"))
-                    }
-                    .accessibilityIdentifier("cloud.signOut")
                 }
             } else {
                 Section {
@@ -474,6 +528,13 @@ struct ChatCloudSettings: View {
                              "云端问答会消耗点数。发送时，DeskMemory 和模型服务商会收到问题、近期对话、附件及选用的记录片段。"))
                     .font(.footnote).foregroundStyle(Paper.muted)
             }
+            if cloud.signedIn || disconnect != nil {
+                Section {
+                    if cloud.signedIn { actionButton(.signOut) }
+                    if disconnect != nil { actionButton(.removeCopy) }
+                }
+                .disabled(login != nil)
+            }
         }
         .navigationTitle(wording("DeskMemory account", "DeskMemory 账号"))
         .scrollContentBackground(.hidden).deskPage()
@@ -483,16 +544,39 @@ struct ChatCloudSettings: View {
             }
         }
         .task { if cloud.signedIn && cloud.me.isEmpty { await cloud.refresh() } }
+        .alert(confirming?.question ?? "", isPresented: Binding(
+            get: { confirming != nil }, set: { if !$0 { confirming = nil } }
+        ), presenting: confirming) { action in
+            Button(action.label, role: .destructive) {
+                action.confirm(cloud: cloud, disconnect: disconnect)
+            }
+            .accessibilityIdentifier(action.rawValue + ".confirm")
+            Button(wording("Cancel", "取消"), role: .cancel) { confirming = nil }
+                .accessibilityIdentifier("account.cancel")
+        } message: { action in
+            Text(action.warning(signedIn: cloud.signedIn))
+        }
+        .onChange(of: cloud.email) { _, _ in confirming = nil }
         .onChange(of: address) { _, _ in
             needsCode = false
             authenticator = ""
             loginError = nil
         }
         .onDisappear {
+            confirming = nil
             login?.cancel()
             password = ""
             authenticator = ""
         }
+    }
+
+    private func actionButton(_ action: PhoneAccountAction) -> some View {
+        Button(role: .destructive) { confirming = action } label: {
+            Label(action.label, systemImage: action == .signOut ? "rectangle.portrait.and.arrow.right" : "trash")
+                .foregroundStyle(Paper.error)
+        }
+        .tint(Paper.error)
+        .accessibilityIdentifier(action.rawValue)
     }
 
     private var validCode: Bool {

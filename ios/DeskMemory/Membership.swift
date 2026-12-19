@@ -189,6 +189,7 @@ enum MembershipBilling {
 @MainActor
 struct MembershipSection: View {
     @ObservedObject var cloud: ChatCloud
+    let disconnect: @MainActor () -> Void
 
     var body: some View {
         Section {
@@ -218,10 +219,15 @@ struct MembershipSection: View {
                 .accessibilityIdentifier("settings.membership")
             }
             NavigationLink {
-                ChatCloudSettings(cloud: cloud)
+                ChatCloudSettings(cloud: cloud, disconnect: disconnect)
             } label: {
-                Label(cloud.signedIn ? wording("DeskMemory account", "DeskMemory 账号")
-                      : wording("Sign in · Membership", "登录与会员"), systemImage: "person.crop.circle")
+                HStack {
+                    Label(wording("DeskMemory account", "DeskMemory 账号"), systemImage: "person.crop.circle")
+                    if !cloud.signedIn {
+                        Spacer()
+                        Text(wording("Sign in", "登录")).font(.subheadline).foregroundStyle(Paper.accent)
+                    }
+                }
             }
             .accessibilityIdentifier("settings.account")
         }

@@ -59,8 +59,10 @@ struct ChatRoom: View {
                 } catch { session.problem = error.localizedDescription }
             }
         }
-        .task {
-            if !connection.isDemo && cloud.signedIn && cloud.me.isEmpty { await cloud.refresh() }
+        .task(id: phase == .active) {
+            if phase == .active && (!connection.isDemo || Demo.sampleAccount) {
+                await cloud.refreshPlanIfNeeded()
+            }
         }
         .onChange(of: cloud.email) { _, _ in
             if !session.onPhone { session.stop() }
@@ -99,7 +101,6 @@ struct ChatRoom: View {
                     }.frame(minHeight: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).accessibilityIdentifier("chat.title").disabled(!session.canSwitch)
-                more(item)
             } else if !connection.isDemo && cloud.signedIn && !cloud.me.isEmpty {
                 Text("\(cloud.remaining.formatted()) " + wording("credits", "点"))
                     .font(.caption.monospacedDigit()).foregroundStyle(Paper.muted)
@@ -108,6 +109,8 @@ struct ChatRoom: View {
                     .font(.subheadline.weight(.medium)).frame(minHeight: 44)
                     .accessibilityIdentifier("chat.signin")
             }
+            AskPlanBadge(demo: connection.isDemo && !Demo.sampleAccount)
+            if let item = thread { more(item) }
         }
         .padding(.leading, 16).padding(.trailing, 12)
         .background(Paper.background)

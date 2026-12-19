@@ -157,21 +157,8 @@ struct ChatTranscript: View {
                         .font(.footnote.weight(.medium)).frame(minHeight: 44)
                 }
             }
-            VStack(spacing: 10) {
-                ForEach([wording("What did I work on today?", "我今天做了什么？"),
-                         wording("Which documents did I open yesterday?", "我昨天打开了哪些文件？")], id: \.self) { sample in
-                    Button { session.draft = sample } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "clock.arrow.circlepath").foregroundStyle(Paper.accent)
-                            Text(sample).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
-                            Spacer(minLength: 0)
-                            Image(systemName: "arrow.up.left").font(.footnote).foregroundStyle(Paper.muted)
-                        }
-                        .padding(.horizontal, 14).padding(.vertical, 12).frame(minHeight: 48)
-                        .outlined(depth: 1.5)
-                    }
-                    .buttonStyle(.plain).accessibilityLabel(sample)
-                }
+            SuggestedQuestions { question in
+                session.draft = question
             }
             .padding(.top, 6)
             if !connection.isDemo && !session.onPhone && !session.includeRecords {

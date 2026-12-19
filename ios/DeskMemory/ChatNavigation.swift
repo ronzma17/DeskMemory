@@ -138,12 +138,12 @@ private struct ChatPicker: View {
     }
 }
 
-struct ChatList: View {
+private struct ChatList: View {
     @EnvironmentObject private var store: ChatStore
     @State private var search = ""
     @State private var removing: ChatThread?
     @State private var failure: String?
-    var choose: ((String?) -> Void)? = nil
+    let choose: (String?) -> Void
 
     @State private var filtered: Set<String>?
     private struct FilterKey: Equatable {
@@ -213,12 +213,8 @@ struct ChatList: View {
         }
     }
 
-    @ViewBuilder private func row(_ chat: ChatThread) -> some View {
-        if let choose {
-            Button { choose(chat.id) } label: { label(chat) }.buttonStyle(.plain)
-        } else {
-            NavigationLink { ChatDestination(id: chat.id) } label: { label(chat) }
-        }
+    private func row(_ chat: ChatThread) -> some View {
+        Button { choose(chat.id) } label: { label(chat) }.buttonStyle(.plain)
     }
 
     private func label(_ chat: ChatThread) -> some View {
