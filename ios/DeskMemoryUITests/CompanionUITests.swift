@@ -215,23 +215,29 @@ final class CompanionUITests: XCTestCase {
         XCTAssertTrue(remove.exists)
         snapshot("en-account")
         let alert = app.alerts.firstMatch
+        // iOS 26 can expose the same alert button twice at the same frame.
+        func alertButton(_ label: String) -> XCUIElement {
+            alert.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
+        }
         for (action, label) in [(signOut, "Sign out"), (remove, "Remove offline copy")] {
             action.tap()
             XCTAssertTrue(alert.waitForExistence(timeout: 5))
-            XCTAssertTrue(alert.buttons[label].exists)
-            alert.buttons["Cancel"].tap()
+            XCTAssertTrue(alertButton(label).exists)
+            if label == "Sign out" { snapshot("en-account-confirm") }
+            alertButton("Cancel").tap()
+            XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
             XCTAssertTrue(signOut.waitForExistence(timeout: 4))
         }
         signOut.tap()
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        alert.buttons["Sign out"].tap()
+        alertButton("Sign out").tap()
         XCTAssertTrue(app.secureTextFields["cloud.password"].waitForExistence(timeout: 5))
         XCTAssertFalse(signOut.exists)
         XCTAssertTrue(remove.exists)
         if !remove.isHittable { app.swipeUp() }
         remove.tap()
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        alert.buttons["Remove offline copy"].tap()
+        alertButton("Remove offline copy").tap()
         XCTAssertTrue(app.buttons["welcome.demo"].waitForExistence(timeout: 6))
     }
 
