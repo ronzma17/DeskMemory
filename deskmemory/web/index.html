@@ -10502,6 +10502,11 @@ function phoneBox() {
     const r = await api("/api/phone",{action:op,...extra}).catch(() => null);
     phoneActivity.pairing(r,op);
     if (!d.open || version !== request) return;
+    // A saved grant may be expired. Continue the user's original selection
+    // through consent once, without looping if the new grant is insufficient.
+    if (op === "driveStart" && !consent && r?.error === "drive_auth" && !r.syncing && !phoneBlocked()) {
+      return send("driveStart",{},true);
+    }
     requested = "";
     get("Offline").disabled = get("Live").disabled = false;
     const sameQR = live && r?.state === "waiting" && r.expires === lastExpiry && get("QR");

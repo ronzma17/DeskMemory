@@ -626,10 +626,22 @@ class Phone:
         drive_ready = (self.root / REFRESH_FILE).is_file()
         try:
             if action == "driveStart":
-                if not drive_ready or not active():
+                if not active():
                     raise PermissionError
+                if self.mirror.current:
+                    raise TimeoutError
                 from . import cloud
-                if not cloud.has_drive(self.root, self.api._settings()):
+                try:
+                    valid = drive_ready and cloud.has_drive(self.root, self.api._settings())
+                except cloud.CloudError as exc:
+                    # Revocation leaves a file behind. Only prompt for a new
+                    # grant on an authorization error, never on network failure.
+                    if "invalid_grant" not in str(exc):
+                        raise
+                    valid = False
+                if not active():
+                    raise PermissionError
+                if not valid:
                     return {**live, **self.mirror.status(), "driveReady": False, "error": "drive_auth"}
             result = self.mirror.command(body, proof)
         except phone_icloud.Unavailable:

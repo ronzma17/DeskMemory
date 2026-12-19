@@ -20,11 +20,15 @@ if [[ "$mode" == --release || "$mode" == --icloud-release ]]; then
     xcrun --find stapler >/dev/null
     [[ "$(python -c 'import platform; print(platform.machine())')" == "$(uname -m)" ]] || exit 2
 fi
+if [[ "$mode" == --icloud-* && ! -f "${DM_ICLOUD_PROFILE:-}" ]]; then
+    echo "Set DM_ICLOUD_PROFILE to an existing Mac provisioning profile." >&2
+    exit 2
+fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 if [[ "$mode" == --icloud-* ]]; then
     # Stage the exact profile being validated. It must remain in the signed app.
-    cp "${DM_ICLOUD_PROFILE:?Set DM_ICLOUD_PROFILE to the Mac provisioning profile}" "$work/embedded.provisionprofile"
+    cp "$DM_ICLOUD_PROFILE" "$work/embedded.provisionprofile"
     identity=$(python packaging/macos/icloud_signing.py "$work" "$mode" "$identity")
 fi
 export PYTHONPATH="$PWD"

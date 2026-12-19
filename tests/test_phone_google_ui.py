@@ -20,7 +20,7 @@ import test_phone_drive as fake
 from deskmemory import cloud, config, crypto, login, phone_drive, phone_sync, web
 
 
-@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize("existing", [False, True, "revoked"])
 def test_google_settings_to_verified_import(browser, tmp_path, monkeypatch, existing):
     zxing = pytest.importorskip("zxingcpp")
     from PIL import Image
@@ -56,6 +56,8 @@ def test_google_settings_to_verified_import(browser, tmp_path, monkeypatch, exis
         return "permission"
 
     def authorize(client, secret, grant):
+        if grant == "revoked":
+            raise login.LoginError('Google 400: {"error": "invalid_grant"}')
         assert grant == "permission"
         return {"access_token": TOKEN, "scope": login.DRIVE_APPDATA}
 
@@ -71,7 +73,7 @@ def test_google_settings_to_verified_import(browser, tmp_path, monkeypatch, exis
         settings = load_settings(profile)
         settings.google_client_id = "desktop-client"
         save_settings(profile, settings)
-        cloud.save_google(profile, "permission")
+        cloud.save_google(profile, "revoked" if existing == "revoked" else "permission")
     desktop = web.WebUI(config.Config(data_dir=profile), port=28059).start()
     page = browser.new_page(viewport={"width": 970, "height": 730})
     page.set_default_timeout(10000)
@@ -89,7 +91,7 @@ def test_google_settings_to_verified_import(browser, tmp_path, monkeypatch, exis
         page.evaluate("""() => {applyLang();document.body.classList.remove('boot');openSettings('general');}""")
         page.click("#phoneOpen")
         page.click("#phoneDriveStart")
-        if not existing:
+        if existing is not True:
             page.wait_for_selector(".phoneWait")
             assert not remote.calls
             release.set()
@@ -117,7 +119,7 @@ def test_google_settings_to_verified_import(browser, tmp_path, monkeypatch, exis
         while len(records()) < 2 and time.monotonic() < deadline:
             time.sleep(.1)
         assert len(records()) == 2
-        assert calls == ([] if existing else ["desktop-client"])
+        assert calls == ([] if existing is True else ["desktop-client"])
         assert not errors
     finally:
         release.set()
