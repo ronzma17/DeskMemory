@@ -2433,6 +2433,31 @@
   .say.side { max-width: 320px; }
   .privacyChoice { width:min(500px,92vw); max-height:88vh; overflow:auto; padding:22px; border:2px solid var(--ink);
     border-radius:14px; background:var(--panel); color:var(--ink); font:inherit; box-shadow:4px 5px 0 #15132170 }
+  #phoneCard { display:flex; gap:12px; align-items:center; flex-wrap:wrap }
+  #phoneCard div { flex:1 1 230px }
+  #phoneCard h2, #phoneDialog h2 { text-transform:none; color:var(--ink); letter-spacing:normal; margin:0 0 5px }
+  #phoneCard h2 { font-size:15px }
+  #phoneDialog { border:1.5px solid var(--edge); border-radius:10px; box-shadow:4px 4px 0 var(--hard); max-height:calc(100vh - 32px) }
+  #phoneDialog [hidden] { display:none }
+  #phoneDialog .seg { margin:12px 0 14px }
+  #phoneDialog .seg button { flex:1; justify-content:center }
+  #phoneDialog .seg button:disabled { cursor:default }
+  #phoneDialog.inactive #phoneQR { visibility:hidden }
+  #phoneDialog .opt { border:0; padding:12px 0 4px; font-weight:600 }
+  #phoneDialog .row { border-top:1px solid var(--line); padding-top:14px; margin-top:16px }
+  #phoneDialog .meta { margin:4px 0; overflow-wrap:anywhere }
+  #phoneDialog select { margin-left:10px; padding:7px; color:var(--ink); background:var(--panel); border:1px solid var(--line); border-radius:6px }
+  #phoneControls { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:14px }
+  #phoneRoot { flex:1 1 180px; min-width:0; height:40px; padding:6px 10px; color:var(--ink); background:var(--input); border:1px solid var(--dash); border-radius:6px; font-size:14px }
+  #phonePanel > b { display:block; margin-top:13px }
+  #phonePanel .linkbtn { margin:6px 8px 0 0 }
+  #phoneTransfer { background:var(--bg); border:1px dashed var(--dash); border-radius:8px; padding:10px 14px; margin-top:13px }
+  #phonePath { user-select:text; -webkit-user-select:text }
+  #phoneQR { display:block; width:min(248px,100%,46vh); aspect-ratio:1; background:#fff; image-rendering:pixelated;
+    margin:12px auto; border:1px solid var(--line); border-radius:8px; user-select:none; pointer-events:none }
+  #phoneTimer { text-align:center; font-variant-numeric:tabular-nums; color:var(--accent); font-size:14px; font-weight:650 }
+  #phoneError { color:var(--err); margin-top:10px }
+  #phoneError:empty { display:none }
   .privacyChoice::backdrop { background:#12102485 }
   .privacyChoice h2 { margin:0 0 10px; font-size:19px }
   .privacyChoice p { line-height:1.6; font-size:14px; margin:0 0 18px }
@@ -3240,6 +3265,24 @@ applyTheme(document.documentElement.dataset.theme);
 // ---- language: every word on the page comes from here; t("key", a, b) fills {0} {1} ---------
 const I18N = {
   en: {
+    phoneExists: "A copy already exists here. Choose a different parent folder to keep the old copy.", phoneConfirm: "Stop sync and forget this key?",
+    phoneLive: "Live + Ask AI", phoneOffline: "Offline sync", phoneExport: "Start sync", phoneExporting: "Encrypting records…",
+    phoneSnapInfo: "Search up to 3,000 recent records offline, including selected screenshot previews and clipboard history if enabled. While running and unlocked, DeskMemory updates the encrypted copy about every 15 minutes. Deleted records may remain until your iPhone refreshes.",
+    phoneRoot: "Choose an iCloud Drive or Google Drive folder synced to this computer.", phoneBrowse: "Browse…", phonePathHint: "Enter a local folder path",
+    phoneSnapReady: "Scan in DeskMemory on iPhone. Then choose the DeskMemory Sync folder in Files.", phoneSnapSecret: "Anyone with this code can read the copy. Keep it private.",
+    phoneTransferNote: "DeskMemory doesn’t encrypt files in To iPhone or From iPhone. Use a private folder.",
+    phoneSynced: "Last export · {0}", phoneSyncNow: "Sync now", phoneSyncStop: "Stop sync", phoneStay: "This computer will forget the sync key. Existing copies stay on your devices and in the cloud.",
+    phoneSyncError: "Couldn’t export records. Check the folder and available space, then try again.", phoneHide: "Hide code",
+    phoneTeaser: "Search records and transfer files from anywhere.", phoneManage: "Manage connection",
+    phoneTitle: "Connect your iPhone", phoneNote: "Sign in to Tailscale on both devices with the same account. Keep this computer awake and DeskMemory running. One iPhone can view your records, including enabled clipboard history, for up to 7 days.",
+    phoneAI: "Allow Ask AI on this iPhone", phoneCost: "Questions and relevant text may go to your AI provider and use credits or incur charges.",
+    phoneNetwork: "Computer address", phoneStart: "Show QR code", phoneScan: "Scan in DeskMemory on iPhone",
+    phonePrivate: "Keep this code private. The first phone to scan it gets access.", phoneTimer: "Code expires in {0}",
+    phoneConnected: "iPhone connected", phoneUntil: "Read-only access ends at {0}.", phoneAIOn: "Ask AI is on.", phoneAIOff: "Ask AI is off.",
+    phoneSend: "Put files in To iPhone to share them. Received files go to From iPhone.", phoneFolder: "Open transfer folder",
+    phoneStop: "Disconnect", phoneCancel: "Cancel pairing", phoneEnded: "Session ended. You can pair again.",
+    phoneNoNet: "Connect this computer to Tailscale, then try again. Offline sync works without Tailscale.", phoneBusy: "DeskMemory is busy. Try again shortly.",
+    phoneError: "Couldn’t verify the connection. Check the status again.", phoneFolderError: "Couldn’t open the folder. Use the path above.",
     codeCheckFirst: "Check Junk, Spam, and Other first", codeSearch: "Search all folders for DeskMemory. If the email is in Junk or Spam, mark it as “Not junk”.", codeLatest: "Use only the latest code.",
     codeWait: "Resend in {0}", codeRecent: "A code was requested recently. No new email was sent.",
     codeLimit: "You’ve reached the limit of 5 emails per hour. A code expires after 10 minutes.",
@@ -3345,6 +3388,24 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     days: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
   },
   "zh-Hans": {
+    phoneExists: "此处已有副本。请选择其他上级文件夹，以保留旧副本。", phoneConfirm: "停止同步并清除本机的同步密钥？",
+    phoneLive: "实时连接 · 问 AI", phoneOffline: "离线同步", phoneExport: "开始同步", phoneExporting: "正在加密记录…",
+    phoneSnapInfo: "离线可查最近 3,000 条记录，包括部分截图预览和已启用的剪贴板历史。DeskMemory 在运行且已解锁时，约每 15 分钟更新加密副本。电脑上删除的记录在 iPhone 刷新后才会消失。",
+    phoneRoot: "选择已同步到本机的 iCloud 云盘或 Google 云端硬盘文件夹。", phoneBrowse: "选择文件夹", phonePathHint: "输入本机文件夹路径",
+    phoneSnapReady: "在 iPhone 上用 DeskMemory 扫码，然后在「文件」中选择 DeskMemory Sync 文件夹。", phoneSnapSecret: "持码人能读取副本，请勿分享二维码。",
+    phoneTransferNote: "DeskMemory 不会加密 To iPhone 和 From iPhone 中的传输文件。请使用私人文件夹。",
+    phoneSynced: "上次导出 · {0}", phoneSyncNow: "立即同步", phoneSyncStop: "停止同步", phoneStay: "设备和云端已有的副本仍会保留。",
+    phoneSyncError: "导出失败，请检查文件夹和剩余空间后重试。", phoneHide: "隐藏二维码",
+    phoneTeaser: "随时查电脑记录、互传文件。", phoneManage: "管理连接",
+    phoneTitle: "连接 iPhone", phoneNote: "两台设备用同一账号登录 Tailscale，电脑保持唤醒并运行 DeskMemory。一次仅允许一部 iPhone 只读查看记录，最长 7 天。已启用的剪贴板历史也会显示。",
+    phoneAI: "允许在 iPhone 上问 AI", phoneCost: "问题和相关文字可能发送给 AI 服务商，并消耗点数或产生费用。",
+    phoneNetwork: "电脑地址", phoneStart: "显示二维码", phoneScan: "用 iPhone 上的 DeskMemory 扫码",
+    phonePrivate: "第一部扫码的手机就能查看记录，请勿分享二维码。", phoneTimer: "二维码将在 {0} 后失效",
+    phoneConnected: "iPhone 已连接", phoneUntil: "只读访问将在 {0} 结束。", phoneAIOn: "已允许问 AI。", phoneAIOff: "未允许问 AI。",
+    phoneSend: "把要发送的文件放入 To iPhone。手机传来的文件保存在 From iPhone。", phoneFolder: "打开传输文件夹",
+    phoneStop: "断开连接", phoneCancel: "取消配对", phoneEnded: "连接已结束，可以重新配对。",
+    phoneNoNet: "请先在电脑上连接 Tailscale，再重试。离线同步无需 Tailscale。", phoneBusy: "DeskMemory 正忙，请稍后重试。",
+    phoneError: "暂时无法确认连接状态，请重试。", phoneFolderError: "无法打开文件夹，请使用上方路径。",
     codeCheckFirst: "先看垃圾邮件和「其他」", codeSearch: "搜索 DeskMemory，查看 Junk、Spam 和 Other。若在垃圾邮件中找到，请标记为“非垃圾邮件”。", codeLatest: "只用最新的验证码。",
     codeWait: "{0} 后重新发送", codeRecent: "刚刚申请过验证码，本次未重复发送。",
     codeLimit: "已达到每小时 5 封的上限。验证码有效期为 10 分钟。",
@@ -3450,6 +3511,24 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     days: ["周日", "周一", "周二", "周三", "周四", "周五", "周六"],
   },
   "zh-Hant": {
+    phoneExists: "此處已有副本。請選擇其他上層資料夾，以保留舊副本。", phoneConfirm: "停止同步並清除本機的同步金鑰？",
+    phoneLive: "即時連線 · 問 AI", phoneOffline: "離線同步", phoneExport: "開始同步", phoneExporting: "正在加密記錄…",
+    phoneSnapInfo: "離線可查詢最近 3,000 筆記錄，包括部分螢幕截圖預覽和已啟用的剪貼簿記錄。DeskMemory 在執行且已解鎖時，約每 15 分鐘更新加密副本。電腦上刪除的記錄在 iPhone 重新整理後才會消失。",
+    phoneRoot: "選擇已同步到本機的 iCloud 雲碟或 Google 雲端硬碟資料夾。", phoneBrowse: "選擇資料夾", phonePathHint: "輸入本機資料夾路徑",
+    phoneSnapReady: "在 iPhone 上用 DeskMemory 掃描，接著在「檔案」中選擇 DeskMemory Sync 資料夾。", phoneSnapSecret: "持有此碼的人能讀取副本，請勿分享 QR 碼。",
+    phoneTransferNote: "DeskMemory 不會加密 To iPhone 和 From iPhone 中的傳輸檔案。請使用私人資料夾。",
+    phoneSynced: "上次匯出 · {0}", phoneSyncNow: "立即同步", phoneSyncStop: "停止同步", phoneStay: "裝置與雲端已有的副本仍會保留。",
+    phoneSyncError: "匯出失敗，請檢查資料夾和剩餘空間後重試。", phoneHide: "隱藏 QR 碼",
+    phoneTeaser: "隨時查詢電腦記錄、互傳檔案。", phoneManage: "管理連線",
+    phoneTitle: "連接 iPhone", phoneNote: "兩台裝置使用同一帳號登入 Tailscale，電腦保持喚醒並執行 DeskMemory。一次僅允許一部 iPhone 唯讀查看記錄，最長 7 天。已啟用的剪貼簿記錄也會顯示。",
+    phoneAI: "允許在 iPhone 上問 AI", phoneCost: "問題和相關文字可能傳送給 AI 服務商，並消耗點數或產生費用。",
+    phoneNetwork: "電腦位址", phoneStart: "顯示 QR 碼", phoneScan: "用 iPhone 上的 DeskMemory 掃描",
+    phonePrivate: "第一部掃描的手機就能查看記錄，請勿分享 QR 碼。", phoneTimer: "QR 碼將在 {0} 後失效",
+    phoneConnected: "iPhone 已連線", phoneUntil: "唯讀存取將在 {0} 結束。", phoneAIOn: "已允許問 AI。", phoneAIOff: "未允許問 AI。",
+    phoneSend: "將要傳送的檔案放入 To iPhone。手機傳來的檔案儲存在 From iPhone。", phoneFolder: "開啟傳輸資料夾",
+    phoneStop: "中斷連線", phoneCancel: "取消配對", phoneEnded: "連線已結束，可以重新配對。",
+    phoneNoNet: "請先在電腦上連接 Tailscale，再重試。離線同步無需 Tailscale。", phoneBusy: "DeskMemory 正忙，請稍後重試。",
+    phoneError: "暫時無法確認連線狀態，請重試。", phoneFolderError: "無法開啟資料夾，請使用上方路徑。",
     codeCheckFirst: "先看垃圾郵件和「其他」", codeSearch: "搜尋 DeskMemory，查看 Junk、Spam 和 Other。若在垃圾郵件中找到，請標示為「非垃圾郵件」。", codeLatest: "只用最新的驗證碼。",
     codeWait: "{0} 後重新傳送", codeRecent: "剛剛申請過驗證碼，本次未重複傳送。",
     codeLimit: "已達到每小時 5 封的上限。驗證碼有效期限為 10 分鐘。",
@@ -9668,6 +9747,8 @@ function showSettings(msg) {
     <div class="cols"><section class="col-main">
       <div class="card"><h2>${t("lang")}</h2><div class="meta">${t("langNote")}</div>
         ${langs.map(([k, name]) => `<label class="opt"><input type="radio" name="lang" value="${k}" ${LANG === k ? "checked" : ""}>${name}</label>`).join("")}</div>
+      <div class="card" id="phoneCard"><div><h2>iPhone</h2><div class="meta">${t("phoneTeaser")}</div></div>
+        <button class="btn" id="phoneOpen" aria-haspopup="dialog">${t("phoneManage")}</button></div>
       <div class="card"><h2>${t("themeT")}</h2><div class="meta">${t("themeNote")}</div>
         ${[["system", t("thSys")], ["light", t("thLight")], ["dark", t("thDark")]].map(([k, name]) =>
           `<label class="opt"><input type="radio" name="theme" value="${k}" ${(settings.theme || "system") === k ? "checked" : ""}>${name}</label>`).join("")}</div>
@@ -9723,11 +9804,198 @@ function showSettings(msg) {
       if (note.request === request && note.isConnected) choiceFeedback(note,ok ? "saved" : "saveChoiceError");
     });
   }
+  $("phoneOpen").onclick = phoneBox;
   $("nvOpen").onclick = navArrange;
   $("ceOpen").onclick = () => captureEveryBox().then(v => { if (v) showSettings(t("ceSaved", v)); });
   $("pcOpen").onclick = () => paceBox().then(() => { if ($("pcCount")) $("pcCount").textContent = paceCustomCount() ? t("pcCustom", paceCustomCount()) : t("pcAllRec"); });
 }
 
+// Settings > iPhone. No polling on page load, while off, or behind another window.
+function phoneBox() {
+  if ($("phoneDialog")) return;
+  const d = document.createElement("dialog");
+  d.className = "privacyChoice"; d.id = "phoneDialog";
+  d.setAttribute("aria-labelledby","phoneTitle");
+  d.innerHTML = `<h2 id="phoneTitle">${t("phoneTitle")}</h2>
+    <div class="seg">
+      <button id="phoneOffline" aria-pressed="true" class="on">${t("phoneOffline")}</button>
+      <button id="phoneLive" aria-pressed="false">${t("phoneLive")}</button>
+    </div>
+    <div id="phonePanel" aria-live="polite">${t("loadingPage")}</div>
+    <div id="phoneError" role="alert"></div>
+    <div class="row"><button class="btn" id="phoneClose">${t("close")}</button><span id="phoneAction"></span></div>`;
+  document.body.appendChild(d);
+  const get = id => d.querySelector("#phone" + id);
+  const panel = get("Panel"), error = get("Error"), action = get("Action");
+  let live = false, version = 0, polling, ticking, qrURL = "", paused = false;
+  let state = "", requested = "", parent, lastExpiry = 0;
+  const active = () => d.open && !document.hidden && document.hasFocus();
+  function clearTimer() { clearTimeout(polling); clearInterval(ticking); }
+  function forgetQR() {
+    if (qrURL) URL.revokeObjectURL(qrURL);
+    qrURL = "";
+    get("QR")?.remove();
+  }
+  function showQR(code) {
+    // The image is only for this dialog. No query string, logs, cache or preferences.
+    const blob = new Blob([Uint8Array.from(atob(code), c => c.charCodeAt(0))], {type:"image/png"});
+    get("QR").src = qrURL = URL.createObjectURL(blob);
+  }
+  const image = `<img id="phoneQR" draggable="false" alt="${t("phoneScan")}">`;
+  const button = (id, key, cls="dark") => `<button class="btn ${cls}" id="phone${id}">${t(key)}</button>`;
+  const folder = path => `<div id="phoneTransfer"><div class="meta" id="phonePath">${esc(path)}</div>
+    <div class="meta">${t("phoneSend")}</div><button class="linkbtn" id="phoneFolder">${t("phoneFolder")}</button></div>`;
+  function offlinePanel(r) {
+    if (r.snapshotQR) {
+      panel.innerHTML = `<b>${t("phoneSnapReady")}</b>${image}<div class="meta">${t("phoneSnapSecret")}</div>${folder(r.snapshotFolder)}`;
+      showQR(r.snapshotQR);
+      action.innerHTML = button("Hide","phoneHide");
+    } else if (r.syncing) {
+      panel.innerHTML = `<b>${t("phoneSynced",r.synced ? fmt(r.synced) : "—")}</b>
+        ${folder(r.snapshotFolder)}
+        <div id="phoneControls">${button("Now","phoneSyncNow","")}${button("Show","phoneStart")}</div>`;
+      action.innerHTML = button("SyncStop","phoneSyncStop","danger");
+    } else {
+      panel.innerHTML = `<div class="meta">${t("phoneSnapInfo")}</div><b><label for="phoneRoot">${t("phoneRoot")}</label></b>
+        <div id="phoneControls"><input id="phoneRoot" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="${t("phonePathHint")}">
+        ${bridge()?.pick_folder ? button("Browse","phoneBrowse","") : ""}</div>
+        <div class="meta" style="margin-top:12px">${t("phoneTransferNote")}</div>`;
+      action.innerHTML = button("Export","phoneExport");
+      const input = get("Root");
+      input.value = parent ?? r.parent ?? "";
+      input.oninput = () => { parent = input.value; get("Export").disabled = !input.value.trim(); };
+      input.oninput();
+      if (get("Browse")) get("Browse").onclick = async () => {
+        const paths = await bridge().pick_folder().catch(() => []);
+        if (paths?.[0] && input.isConnected) { input.value = paths[0]; input.oninput(); }
+      };
+    }
+  }
+  function livePanel(r) {
+    if (r.state === "waiting") {
+      panel.innerHTML = `<b>${t("phoneScan")}</b><div class="meta">${t("phonePrivate")}</div>${image}<div id="phoneTimer" role="timer" aria-live="off"></div>`;
+      action.innerHTML = button("Stop","phoneCancel","");
+      showQR(r.qr);
+    } else if (r.state === "connected") {
+      panel.innerHTML = `<b>${t("phoneConnected")}</b><div class="meta">${t("phoneUntil",fmt(r.expires))} ${t(r.ai ? "phoneAIOn" : "phoneAIOff")}</div>${folder(r.folder)}`;
+      action.innerHTML = button("Stop","phoneStop","danger");
+    } else {
+      const hosts = r.hosts || [];
+      panel.innerHTML = `<div class="meta">${t("phoneNote")}</div>
+        ${hosts.length > 1 ? `<label class="opt">${t("phoneNetwork")}<select id="phoneHost">${hosts.map(ip => `<option>${esc(ip)}</option>`).join("")}</select></label>` : ""}
+        ${hosts.length ? `<label class="opt"><input type="checkbox" id="phoneAI" autocomplete="off" aria-describedby="phoneCost">${t("phoneAI")}</label>
+          <div class="meta" id="phoneCost">${t("phoneCost")}</div>` : ""}`;
+      action.innerHTML = hosts.length ? button("Start","phoneStart") : button("Retry","retry");
+      if (!hosts.length) error.textContent = t("phoneNoNet");
+      if (get("Host") && hosts.includes(r.host)) get("Host").value = r.host;
+    }
+  }
+  function countDown() {
+    const left = Math.max(0, Math.ceil(lastExpiry - Date.now()/1000));
+    if (get("Timer")) get("Timer").textContent = t("phoneTimer",Math.floor(left/60) + ":" + pad(left % 60));
+    if (!left) { forgetQR(); clearInterval(ticking); }
+  }
+  async function send(op, extra={}) {
+    const request = ++version;
+    clearTimer();
+    error.textContent = "";
+    requested = op;
+    const writing = op !== "status";
+    if (writing) {
+      d.querySelectorAll("button:not(#phoneClose),input,select").forEach(b => b.disabled = true);
+      action.textContent = t(["syncNow","export"].includes(op) ? "phoneExporting" : "loadingPage");
+    }
+    const r = await api("/api/phone",{action:op,...extra}).catch(() => null);
+    if (!d.open || version !== request) return;
+    requested = "";
+    get("Offline").disabled = get("Live").disabled = false;
+    const sameQR = live && r?.state === "waiting" && r.expires === lastExpiry && get("QR");
+    const sameLive = live && r?.state === "connected" && r.expires === lastExpiry && get("Folder");
+    if ((!sameQR && !sameLive) || writing || r?.error) {
+      const ended = live && state && state !== "off" && r?.state === "off";
+      forgetQR();
+      state = r?.state || "";
+      lastExpiry = r?.expires || 0;
+      if (!r || (r.error && !r.state)) {
+        panel.innerHTML = "";
+        action.innerHTML = button("Retry","retry");
+      } else if (live) {
+        livePanel(r);
+        if (ended) panel.insertAdjacentHTML("afterbegin", `<b>${t("phoneEnded")}</b>`);
+      } else offlinePanel(r);
+      d.scrollTop = 0;
+    }
+    const reason = !r ? "unavailable" : live ? r.error : (r.error !== "network" && r.error) || r.syncError;
+    if (reason) error.textContent = t(reason === "network" ? "phoneNoNet" : reason === "busy" ? "phoneBusy" :
+      reason === "exists" ? "phoneExists" : !live && r ? "phoneSyncError" : "phoneError");
+    if (!active() || !live || !r) return;
+    if (state === "waiting") { ticking = setInterval(countDown, 1000); countDown(); }
+    if (state === "waiting" || state === "connected")
+      polling = setTimeout(() => send("status"), state === "waiting" ? 1800 : 10000);
+  }
+  function switchTab(online) {
+    if (live === online) return;
+    live = online;
+    forgetQR();
+    for (const tab of [get("Offline"),get("Live")]) {
+      const chosen = tab === get(live ? "Live" : "Offline");
+      tab.classList.toggle("on",chosen); tab.setAttribute("aria-pressed",String(chosen));
+    }
+    state = ""; panel.textContent = t("loadingPage"); action.textContent = "";
+    send("status");
+  }
+  d.onclick = async e => {
+    const target = e.target.closest("button");
+    if (!target || target.disabled) return;
+    switch (target.id) {
+      case "phoneClose": return d.close();
+      case "phoneOffline": return switchTab(false);
+      case "phoneLive": return switchTab(true);
+      case "phoneStart": return send("start", {ai:get("AI").checked, ...(get("Host") ? {host:get("Host").value} : {})});
+      case "phoneStop": forgetQR(); return send("stop");
+      case "phoneExport": return send("export", {parent: get("Root").value.trim()});
+      case "phoneShow": return send("syncQR");
+      case "phoneNow": return send("syncNow");
+      case "phoneSyncStop":
+        panel.innerHTML = `<b>${t("phoneConfirm")}</b><div class="meta">${t("phoneStay")}</div>`;
+        error.textContent = "";
+        action.innerHTML = button("SyncCancel","cancel","") + " " + button("Confirm","phoneSyncStop","danger");
+        get("SyncCancel").focus();
+        return;
+      case "phoneSyncCancel": return send("status");
+      case "phoneConfirm": return send("syncStop");
+      case "phoneHide": forgetQR(); return send("status");
+      case "phoneRetry": return send("status");
+      case "phoneFolder": {
+        const r = await api("/api/system/open",{what:live ? "phone" : "phoneSync"}).catch(() => null);
+        if (!r?.ok && target.isConnected) error.textContent = t("phoneFolderError");
+      }
+    }
+  };
+  // The recorder skips the foreground app. Hide codes if another window comes forward.
+  function visibility(e) {
+    const hidden = e?.type === "blur" || !active();
+    d.classList.toggle("inactive",hidden);
+    if (hidden) { paused = true; clearTimer(); }
+    else if (paused) {
+      paused = false;
+      if (!requested && live && (state === "waiting" || state === "connected")) send("status");
+    }
+  }
+  const observer = new MutationObserver(() => { if (document.body.matches(".locked,.auth,.miniMode")) d.close(); });
+  observer.observe(document.body,{attributes:true,attributeFilter:["class"]});
+  d.onkeydown = e => e.stopPropagation();
+  d.onclose = () => {
+    observer.disconnect(); clearTimer(); forgetQR(); d.remove();
+    window.removeEventListener("blur",visibility);
+    window.removeEventListener("focus",visibility);
+    document.removeEventListener("visibilitychange",visibility);
+  };
+  window.addEventListener("blur",visibility);
+  window.addEventListener("focus",visibility);
+  document.addEventListener("visibilitychange",visibility);
+  d.showModal(); visibility(); send("status");
+}
 // ---- how often a screenshot is taken (12-10): 3 / 5 / 10 seconds, each saying what it means ----
 function highlightRecommended(text) {
   return esc(text).replace(/recommended|推荐|推薦/i, '<span class="ceRecommended">$&</span>');

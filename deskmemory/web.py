@@ -374,6 +374,30 @@ class Api:
         except Exception:
             pass
         self.login_state = {"running": False, "error": ""}
+        self._phone_guard = threading.Lock()
+        self._phone = None
+        self._phone_closed = False
+        # Off by default. Only an explicit local opt-in creates this file.
+        if (Path(data_dir) / "phone-sync-v1.dpapi").is_file():
+            threading.Thread(target=self.phone, name="phone-resume", daemon=True).start()
+
+    def phone(self):
+        with self._phone_guard:
+            if self._phone_closed:
+                raise ValueError("Closing")
+            if self._phone is None:
+                from .phone_sync import Phone
+                self._phone = Phone(self)
+            return self._phone
+
+    def stop_phone(self, *, forget=False):
+        with self._phone_guard:
+            self._phone_closed = not forget
+            if self._phone is not None:
+                self._phone.close(forget=forget)
+                self._phone = None
+            elif forget:
+                (Path(self.data_dir) / "phone-sync-v1.dpapi").unlink(missing_ok=True)
 
     # ---- account and settings (12-03) -------------------------------------------------------
     def _settings(self):
@@ -602,6 +626,8 @@ class Api:
         import os
         what = body.get("what")
         path = {"folder": Path(self.data_dir), "log": Path(self.data_dir) / "deskmemory.log"}.get(what)
+        if what in ("phone", "phoneSync"):
+            path = self.phone().open_folder(what)
         if sys.platform == "darwin" and what in ("mac_screen", "mac_accessibility"):
             from . import mac_native                # 12-14: the System Settings pane to allow it
             if what == "mac_screen" and not mac_native.screen_access():
@@ -2547,6 +2573,7 @@ class Api:
             return self._sign_out(remote)
 
     def _sign_out(self, remote):
+        self.stop_phone(forget=True)
         self._stop_auto_upload()                # signing out never waits; this just stops it
         self.incoming.clear()
         self._switched = remote
@@ -3950,7 +3977,11 @@ def make_handler(api: Api, token: str, port: int):
         def _lock_post(self, path: str, body: dict):
             lk = api.lock
             if path == "/api/lock/unlock":
-                return lk.unlock(str(body.get("secret", "")))
+                result = lk.unlock(str(body.get("secret", "")))
+                phone = getattr(api, "_phone", None)
+                if phone and result.get("key"):
+                    phone.mirror.proof = result["key"]
+                return result
             if path == "/api/lock/now":
                 lk.lock_now()
                 return {"ok": True}
@@ -4025,6 +4056,8 @@ def make_handler(api: Api, token: str, port: int):
                     raise ValueError("expected a JSON object")
                 if url.path.startswith("/api/lock/"):
                     return self._json(self._lock_post(url.path, body))
+                if url.path == "/api/phone":
+                    return self._json(api.phone().command(body, self.headers.get("X-Unlock", "")))
                 if url.path == "/api/lesson":
                     return self._json(api.lesson(body.get("tool")))
                 if url.path == "/api/clipboard":
@@ -4517,6 +4550,7 @@ class WebUI:
 
     def stop(self) -> None:
         self.sessions_stop.set()
+        self.api.stop_phone()
         if self.api.clips:
             self.api.clips.close()
         self.server.shutdown()
