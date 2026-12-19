@@ -1,5 +1,6 @@
 import os
 import stat
+from itertools import count
 import threading
 from types import SimpleNamespace
 
@@ -8,9 +9,13 @@ import pytest
 from deskmemory import phone_arrivals as arrivals
 
 
+_timestamps = count(1_700_000_000, 4)
+
+
 def change(folder):
-    # Make tests deterministic on filesystems with coarse timestamps.
-    stamp = folder.stat().st_mtime + 2
+    # A rename can reset mtime to the same wall-clock tick as the prior
+    # operation on Windows. Use distinct ticks independent of that clock.
+    stamp = next(_timestamps)
     os.utime(folder, (stamp, stamp))
 
 
@@ -159,3 +164,20 @@ def test_placeholder_must_become_local_before_notification(tmp_path, monkeypatch
     assert not notices
     watch._poll()
     assert notices == [path.name]
+
+def test_synced_provider_preserving_directory_time_is_reconciled(tmp_path, monkeypatch):
+    notices = []
+    now = [1.]
+    monkeypatch.setattr(arrivals, "time", SimpleNamespace(monotonic=lambda: now[0], time=lambda: now[0]))
+    watch = arrivals.Arrivals(tmp_path, lambda: True, notices.append)
+    change(tmp_path)
+    previous = tmp_path.stat().st_mtime
+    watch._poll()
+    (tmp_path / "report.pdf").write_bytes(b"new")
+    os.utime(tmp_path, (previous, previous))
+    watch._poll()
+    assert not notices
+    now[0] += arrivals.RESCAN_SECONDS
+    watch._poll()
+    watch._poll()
+    assert notices == ["report.pdf"]

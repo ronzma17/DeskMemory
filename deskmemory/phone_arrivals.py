@@ -13,6 +13,7 @@ from .phone_drop import MAX_BYTES, _check_dir, _name
 
 POLL_SECONDS = 1
 SCAN_LIMIT = 8192
+RESCAN_SECONDS = 30
 # Windows FILE_ATTRIBUTE_OFFLINE, RECALL_ON_OPEN and RECALL_ON_DATA_ACCESS.
 _PLACEHOLDER = stat.FILE_ATTRIBUTE_OFFLINE | 0x40000 | 0x400000
 _DATALESS = getattr(stat, "SF_DATALESS", 0x40000000)
@@ -43,6 +44,7 @@ class Arrivals:
         self._events = deque(maxlen=12)
         # Only the monitor thread touches directory state.
         self._directory = self._known = None
+        self._rescan = 0.0
         self._pending = {}
 
     def _active(self):
@@ -81,7 +83,11 @@ class Arrivals:
         if _remote(info):
             return
         directory = info.st_dev, info.st_ino, info.st_mtime_ns
-        if directory != self._directory:
+        # A provider may preserve mtime, or two directory changes may share
+        # a timestamp on a coarse clock. Reconcile occasionally even then.
+        now = time.monotonic()
+        if directory != self._directory or now >= self._rescan:
+            self._rescan = now + RESCAN_SECONDS
             names = set()
             with os.scandir(self.inbox) as entries:
                 for index, entry in enumerate(entries):
