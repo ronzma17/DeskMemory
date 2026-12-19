@@ -19,6 +19,12 @@ concurrency:
 
 jobs:
   simulator:
+    strategy:
+      fail-fast: false
+      matrix:
+        xcode: ["16.4", "26.3"]
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
     runs-on: macos-15
     timeout-minutes: 25
     steps:
@@ -37,7 +43,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: DeskMemory-iPhone-Simulator
+          name: DeskMemory-iPhone-Simulator-Xcode-${{ matrix.xcode }}
           path: ios/build/reports/
           if-no-files-found: warn
           retention-days: 7

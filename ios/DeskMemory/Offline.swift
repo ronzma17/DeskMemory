@@ -49,7 +49,7 @@ struct Archive: Decodable {
 // identifiers and substrings inside a chat work without any online service.
 struct OfflineIndex {
     let archive: Archive
-    private let text: [Data]
+    let text: [Data]
     private let byID: [String: Int]
 
     init(_ archive: Archive) {
@@ -62,7 +62,7 @@ struct OfflineIndex {
         }
     }
 
-    private static func fold(_ string: String) -> String {
+    static func fold(_ string: String) -> String {
         string.folding(options: [.caseInsensitive, .widthInsensitive, .diacriticInsensitive],
                        locale: Locale(identifier: "en_US_POSIX"))
     }
@@ -282,6 +282,14 @@ final class Snapshot {
         return await Task.detached(priority: .userInitiated) {
             current.page(kind: kind, q: q, day: day, cursor: cursor)
         }.value
+    }
+
+    func evidence(_ question: String) async -> [Record] {
+        let current = index
+        let job = Task.detached(priority: .userInitiated) {
+            current.evidence(for: question)
+        }
+        return await withTaskCancellationHandler(operation: { await job.value }, onCancel: { job.cancel() })
     }
 
     func detail(_ record: Record) throws -> Record {

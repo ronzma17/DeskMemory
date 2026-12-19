@@ -41,3 +41,9 @@ eval_results*/
 
 # MSIX pictures (made by packaging/msix/make_assets.py)
 packaging/msix/Assets/
+
+# Private mobile exports, transfer folders and local pairing state
+*.dmsnap
+DeskMemory Sync/
+DeskMemory Drop/
+phone-sync-v1.dpapi

@@ -108,5 +108,9 @@ final class CompanionUITests: XCTestCase {
         library.tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "library.clip").firstMatch.waitForExistence(timeout: 5))
         snapshot("zh-Hans-library")
+        app.tabBars.buttons["时间线"].tap()
+        let receipt = app.descendants(matching: .any).matching(identifier: "record.screen").firstMatch
+        XCTAssertTrue(receipt.waitForExistence(timeout: 5))
+        snapshot("zh-Hans-timeline")
     }
 }

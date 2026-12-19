@@ -248,15 +248,20 @@ private struct ConnectionSheet: View {
                                        value: Date(timeIntervalSince1970: session.expires)
                                         .formatted(date: .abbreviated, time: .shortened))
                     }
-                    LabeledContent(wording("Ask AI", "问 AI"), value: session.ai
-                                   ? wording("Enabled", "已开启") : wording("Off", "已关闭"))
+                    if connection.isSnapshot {
+                        LabeledContent(wording("On-device AI", "本机 AI"), value: OnDeviceAnswer.available
+                                       ? wording("Available", "可用") : wording("Search only", "仅检索"))
+                    } else {
+                        LabeledContent(wording("Ask AI", "问 AI"), value: session.ai
+                                       ? wording("Enabled", "已开启") : wording("Off", "已关闭"))
+                    }
                 }
                 if !connection.isDemo {
                     Section(wording("Connection options", "连接选项")) {
                         SavedCopyButton(allowLive: true).disabled(pairing)
                         Text(connection.isSnapshot
-                             ? wording("For Ask AI and full history, enable Tailscale on both devices and scan the live code. Keep the computer awake.",
-                                       "需要问 AI 和完整历史时，请在两端开启 Tailscale 并扫描实时连接码，保持电脑唤醒。")
+                             ? wording("For desktop AI and full history, enable Tailscale on both devices and scan the live code. Keep the computer awake.",
+                                       "需要电脑端 AI 和完整历史时，请在两端开启 Tailscale 并扫描实时连接码，保持电脑唤醒。")
                              : wording("Keep the computer awake and Tailscale connected. To use records offline, scan the encrypted copy’s QR code.",
                                        "请保持电脑唤醒，两端开启 Tailscale。如需离线查看，请扫描加密副本二维码。"))
                         PairControl(pairing: $pairing)
@@ -304,6 +309,13 @@ private struct Home: View {
     @EnvironmentObject private var connection: Connection
     let session: SessionInfo
     @State private var ai = false
+    @State private var localAI = false
+    @Environment(\.scenePhase) private var phase
+    private var canAsk: Bool { session.ai || connection.isSnapshot }
+    private var askTitle: String {
+        if !connection.isSnapshot { return wording("Ask AI", "问 AI") }
+        return localAI ? wording("Ask on iPhone", "本机问答") : wording("Find related", "相关记录")
+    }
     @State private var search = ""
     @State private var submitted = ""
     @State private var question = ""
@@ -337,14 +349,13 @@ private struct Home: View {
                         Label(problem, systemImage: "exclamationmark.triangle")
                             .font(.footnote).foregroundStyle(Paper.error)
                     }
-                } else {
-                    HStack(spacing: 4) {
-                        mode(false, wording("Search", "搜索"), "magnifyingglass")
-                        mode(true, wording("Ask AI", "问 AI"), "sparkles")
-                    }
                 }
-                if !ai || session.ai {
-                    SearchField(text: ai ? $question : $search, ai: ai) {
+                HStack(spacing: 4) {
+                    mode(false, wording("Search", "搜索"), "magnifyingglass")
+                    mode(true, askTitle, connection.isSnapshot && !localAI ? "text.magnifyingglass" : "sparkles")
+                }
+                if !ai || canAsk {
+                    SearchField(text: ai ? $question : $search, ai: ai, actionLabel: askTitle) {
                         if ai {
                             let query = question.trimmingCharacters(in: .whitespacesAndNewlines)
                             guard !query.isEmpty, request == nil else { return }
@@ -352,7 +363,7 @@ private struct Home: View {
                                 failure = wording("Use up to 2,000 characters per question.", "问题不能超过 2,000 字。")
                                 return
                             }
-                            if connection.isDemo { ask(query) } else { confirm = true }
+                            if connection.isDemo || connection.isSnapshot { ask(query) } else { confirm = true }
                         } else {
                             submitted = search.trimmingCharacters(in: .whitespacesAndNewlines)
                         }
@@ -378,6 +389,17 @@ private struct Home: View {
             Text(wording("Your question and relevant excerpts will be sent to the configured AI provider after redaction. This may use credits. No chat will be saved on your computer.",
                          "问题和相关记录会经脱敏后发送给电脑设置的 AI 服务商，可能消耗点数。对话不会保存到电脑。"))
         }
+        .task(id: phase) {
+            if phase == .active && connection.isSnapshot { localAI = OnDeviceAnswer.available }
+            if phase == .background && connection.isSnapshot { stopWaiting() }
+        }
+        .onChange(of: connection.snapshotDate) { _, _ in
+            if request != nil { question = confirmedQuestion }
+            stopWaiting()
+            answer = nil
+            confirmedQuestion = ""
+            failure = nil
+        }
         .onChange(of: connection.session == nil) { _, disconnected in
             if disconnected { stopWaiting() }
         }
@@ -402,15 +424,17 @@ private struct Home: View {
     private var askPanel: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if !session.ai {
+                if !canAsk {
                     DeskNotice(symbol: "lock", title: wording("Ask AI is off", "问 AI 已关闭"),
                                message: wording("Enable it on your computer and pair again.", "在电脑上开启后重新配对。"))
                 } else if request != nil {
                     ProgressView(wording("Searching memories…", "正在翻找记忆…")).frame(maxWidth: .infinity)
                     Button(wording("Stop waiting", "停止等待")) { stopWaiting() }
                         .buttonStyle(DeskButton())
-                    Text(wording("Your computer may still finish this request and use credits.",
-                                 "电脑可能仍会完成本次请求并消耗点数。")).font(.footnote).foregroundStyle(Paper.muted)
+                    if !connection.isSnapshot {
+                        Text(wording("Your computer may still finish this request and use credits.",
+                                     "电脑可能仍会完成本次请求并消耗点数。")).font(.footnote).foregroundStyle(Paper.muted)
+                    }
                 } else if let failure {
                     DeskNotice(symbol: "exclamationmark.bubble", title: wording("Couldn’t answer", "暂时无法回答"),
                                message: failure)
@@ -432,9 +456,17 @@ private struct Home: View {
                         ForEach(answer.sources, id: \.rowID) { RecordLink(record: $0) }
                     }
                 } else {
-                    DeskNotice(symbol: "sparkles", title: wording("Ask about your memories", "问问你的记忆"),
-                               message: wording("Each question stands alone. Your desktop chats won’t change.",
-                                                "每次独立提问，不会更改电脑上的聊天记录。"))
+                    if connection.isSnapshot {
+                        DeskNotice(symbol: "iphone", title: askTitle, message: localAI
+                            ? wording("Your iPhone answers using matching records on this device. No upload or credits.",
+                                      "使用 iPhone 本机模型和已同步的相关记录回答。无需上传或消耗点数。")
+                            : wording("Search the saved copy in everyday language. On-device AI is unavailable, so you’ll see matching records.",
+                                      "用一句话查找已同步的内容。本机 AI 暂不可用，将直接列出相关记录。"))
+                    } else {
+                        DeskNotice(symbol: "sparkles", title: wording("Ask about your memories", "问问你的记忆"),
+                                   message: wording("Each question stands alone. Your desktop chats won’t change.",
+                                                    "每次独立提问，不会更改电脑上的聊天记录。"))
+                    }
                     ForEach([wording("What did I work on today?", "我今天做了什么？"),
                              wording("Which documents did I open yesterday?", "我昨天打开了哪些文件？")], id: \.self) { sample in
                         Button(sample) { question = sample }.buttonStyle(DeskButton())
@@ -463,7 +495,7 @@ private struct Home: View {
             defer { if transaction == id { request = nil } }
             do {
                 guard mode == connection.modeID else { throw CancellationError() }
-                let response = try await connection.ask(query)
+                let response = try await connection.ask(query, useOnDeviceModel: localAI)
                 guard transaction == id else { return }
                 answer = response
             } catch {

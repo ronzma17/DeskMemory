@@ -104,4 +104,52 @@ final class OfflineTests: XCTestCase {
         XCTAssertEqual(sent.name, "样本.bin")
         XCTAssertEqual(try Data(contentsOf: outbox.appendingPathComponent(sent.name)), data)
     }
+
+    @MainActor
+    func testOfflineQuestionWithNoModelOrProvider() async throws {
+        let connection = Connection()
+        try XCTSkipIf(connection.hasSavedSession, "Use a clean simulator")
+        let fm = FileManager.default
+        let file = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try first.write(to: file)
+        defer { connection.disconnect(); try? fm.removeItem(at: file) }
+        try await connection.openSnapshot(file, key: "dmsnap1:" + key.base64EncodedString())
+        try fm.removeItem(at: file)
+        let answer = try await connection.ask("Meeting")
+        let turn = try XCTUnwrap(answer.sources.first { $0.kind == "chat" })
+        XCTAssertNil(answer.points)
+        XCTAssertEqual(try OnDeviceAnswer.prompt("Meeting", sources: [turn]).contains("Meeting 苹果"), true)
+        let detail = try await connection.detail(turn)
+        XCTAssertEqual(detail.title, "Notes")
+        let miss = try await connection.ask("ZZZunknown")
+        XCTAssertTrue(miss.sources.isEmpty)
+    }
+
+    // Keep release decisions independent of simulator host load. Verify the
+    // results on every pass and publish timing samples in the xcodebuild log.
+    func testFullSizedOfflineIndexAndRepeatedSearch() {
+        let body = String(repeating: "Offline planning 项目工作会议 ", count: 56)
+        var rows = [Record]()
+        for i in 0..<3000 {
+            let title = i == 2999 ? "报价-30987654" : "Row " + String(i)
+            let kind = i < 1800 ? "screen" : "file"
+            let content = i < 1800 ? body : ""
+            let row = Record(id: String(i), kind: kind, title: title, text: content,
+                             ts: Double(3000 - i), app: "Office", image: false)
+            rows.append(row)
+        }
+        let start = ProcessInfo.processInfo.systemUptime
+        let index = OfflineIndex(Archive(created: 3000, name: "Test", tzOffset: 0, items: rows, images: [:]))
+        let build = ProcessInfo.processInfo.systemUptime - start
+        var milliseconds: [Double] = []
+        for n in 0..<20 {
+            let term = n.isMultiple(of: 2) ? "报价-３０９８７６５４" : "未找到的编号"
+            let begin = ProcessInfo.processInfo.systemUptime
+            let results = index.page(kind: "all", q: term, day: "", cursor: "")
+            milliseconds.append((ProcessInfo.processInfo.systemUptime - begin) * 1000)
+            XCTAssertEqual(results.items.count, n.isMultiple(of: 2) ? 1 : 0)
+        }
+        milliseconds.sort()
+        print("DeskMemory offline 3000 rows, index ms=\(Int(build * 1000)), search ms median=\(milliseconds[10]), p95=\(milliseconds[18])")
+    }
 }

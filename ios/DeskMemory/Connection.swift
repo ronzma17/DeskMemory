@@ -590,7 +590,15 @@ final class Connection: ObservableObject {
         }
     }
 
-    func ask(_ question: String) async throws -> Answer {
+    func ask(_ question: String, useOnDeviceModel: Bool = false) async throws -> Answer {
+        if let opened = snapshot {
+            let version = opened.date
+            let rows = await opened.evidence(question)
+            guard opened === snapshot, version == opened.date else { throw CancellationError() }
+            let result = try await OnDeviceAnswer.answer(question, sources: rows, useModel: useOnDeviceModel)
+            guard opened === snapshot, version == opened.date else { throw CancellationError() }
+            return result
+        }
         if isDemo { return Demo.ask(question) }
         guard session?.ai == true, !isSnapshot else { throw PhoneError("ai_disabled") }
         return try await perform { bridge, saved in

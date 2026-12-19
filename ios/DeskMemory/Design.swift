@@ -132,6 +132,7 @@ struct DeskNotice: View {
 struct SearchField: View {
     @Binding var text: String
     var ai = false
+    var actionLabel = wording("Ask AI", "问 AI")
     let submit: () -> Void
     @FocusState private var editing: Bool
 
@@ -165,7 +166,7 @@ struct SearchField: View {
                     .background(Paper.ink, in: RoundedRectangle(cornerRadius: 6))
             }
             .disabled(ai && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .accessibilityLabel(ai ? wording("Ask AI", "问 AI") : wording("Search", "搜索"))
+            .accessibilityLabel(ai ? actionLabel : wording("Search", "搜索"))
             .accessibilityIdentifier("search.submit")
         }
         .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 6)
