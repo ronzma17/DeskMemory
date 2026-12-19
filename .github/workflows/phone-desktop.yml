@@ -1,0 +1,78 @@
+name: Desktop previews for iPhone
+on:
+  push:
+    branches: [feature/ios-companion]
+    paths:
+      - .github/workflows/phone-desktop.yml
+      - deskmemory/phone_*.py
+      - deskmemory/web.py
+      - deskmemory/web/index.html
+      - tests/test_phone*.py
+permissions:
+  contents: read
+concurrency:
+  group: phone-desktop-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+      PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install desktop libraries on the Mac runner
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          if ! python -m pip install --only-binary=:all: 'sqlcipher3>=0.6'; then
+            brew install sqlcipher
+            prefix="$(brew --prefix sqlcipher)"
+            export CFLAGS="-I$prefix/include -I$prefix/include/sqlcipher"
+            export LDFLAGS="-L$prefix/lib"
+            export PKG_CONFIG_PATH="$prefix/lib/pkgconfig"
+          fi
+          python -m pip install -r requirements.txt 'pyinstaller>=6'
+      - name: Install Windows libraries
+        if: runner.os == 'Windows'
+        run: python -m pip install -r requirements.txt
+      - name: Test phone features with synthetic profiles
+        shell: bash
+        run: |
+          export DESKMEMORY_HOME="$RUNNER_TEMP/PhoneTests"
+          python -m pytest -q tests/test_phone_{ask,live,records,sync}.py tests/test_applock.py tests/test_gift_access.py
+      - name: Build and verify Mac preview
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          bash packaging/macos/build.sh --preview
+          ditto -x -k dist/mac-*/*-local.zip "$RUNNER_TEMP/unpacked"
+          codesign --verify --deep --strict "$RUNNER_TEMP/unpacked/DeskMemory.app"
+          "$RUNNER_TEMP/unpacked/DeskMemory.app/Contents/MacOS/DeskMemory" --help
+      - name: Build portable Windows preview
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./packaging/build.ps1
+          ./dist/DeskMemory/deskmemory-cli.exe --help
+          if ($LASTEXITCODE -ne 0) { throw "Bundled CLI failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeskMemory-iPhone-Desktop-${{ runner.os }}
+          path: |
+            dist/DeskMemory/
+            dist/mac-*/*-local.zip
+            dist/mac-*/*.sha256
+          if-no-files-found: error
+          retention-days: 7
