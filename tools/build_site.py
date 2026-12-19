@@ -258,9 +258,14 @@ def verify_public_download(site: Path):
         from .verify_download import verify
     else:
         from verify_download import verify
-    url = verify("windows", version_of(site))
-    if f'  download: "{url}",' not in config.splitlines():
-        raise ValueError("Windows button does not match the verified release")
+    version = version_of(site)
+    for field, platform in (("download", "windows"), ("macDownload", "arm64"),
+                            ("macIntelDownload", "x86_64")):
+        if platform != "windows" and re.search(rf'^  {field}: "",', config, re.M):
+            continue
+        url = verify(platform, version)
+        if not re.search(rf'^  {field}: "{re.escape(url)}",', config, re.M):
+            raise ValueError(f"{field} does not match the verified release")
 
 
 if __name__ == "__main__":
