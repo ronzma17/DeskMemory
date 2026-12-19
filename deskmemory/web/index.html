@@ -2481,7 +2481,7 @@
   }
   .devicePrompt b { display:block; font-size:19px }
   .devicePrompt small,.deviceSetup small { display:block; color:var(--muted); margin-top:5px; font-size:13px }
-  .deviceArt { flex:none }
+  .deviceArt { flex:none; shape-rendering:geometricPrecision; pointer-events:none }
   .deviceSetup { flex-direction:column; gap:14px; text-align:center; padding:46px 22px; background:var(--panel);
     border:1.5px solid var(--edge); box-shadow:3px 3px 0 var(--hard) }
   .deviceSetup .deviceArt { width:126px; height:102px; margin-bottom:6px }
@@ -7168,17 +7168,21 @@ const phonePage = (() => {
   return {open,close,lock,presence,report,refresh,inbox};
 })();
 
-// Original pixel illustration, sized in whole pixels to match the desktop mascot.
-const phoneArt = `<svg class="deviceArt" width="84" height="68" viewBox="0 0 42 34"
-    aria-hidden="true" shape-rendering="crispEdges" fill="none">
-  <path fill="#251c3b" d="M17 1h15v1h2v2h1v26h-1v2h-2v1H17v-1h-2v-2h-1V4h1V2h2z"/>
-  <path fill="#9b8aee" d="M17 2h14v1h2v27h-2v1H17v-1h-1V3h1z"/>
-  <path fill="#efeaff" d="M17 3h15v26H17z"/><path fill="#251c3b" d="M21 3h7v2h-7zM22 29h5v1h-5z"/>
-  <path fill="#251c3b" d="M5 12h12v2h2v2h2v2h1v11H5z"/>
-  <path fill="#fff" d="M6 13h10v5h5v10H6z"/><path fill="#e9a3cb" d="M7 19h13v8H7z"/>
-  <path fill="#251c3b" d="M13 20h1v1h1v1h1v1h-2v3h-1v-3h-2v-1h1v-1h1z"/>
-  <path fill="#634bde" d="M18 14h3v-2h2v-2h3V8h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v-3h-2v2h-2v2h-4z"/>
-  <path fill="#9275ee" d="M6 4h1v2h2v1H7v2H6V7H4V6h2zM38 19h1v2h2v1h-2v2h-1v-2h-2v-1h2z"/>
+// Smooth outlines keep the direction clear even in the compact 54 px card.
+const phoneArt = `<svg class="deviceArt" width="84" height="68" viewBox="0 0 84 68"
+    aria-hidden="true" focusable="false" fill="none" stroke="#251c3b" stroke-width="2.5"
+    stroke-linecap="round" stroke-linejoin="round">
+  <rect x="42" y="6" width="35" height="58" rx="8" fill="#251c3b"/>
+  <rect x="40" y="4" width="35" height="58" rx="8" fill="#b5a6fa"/>
+  <rect x="43.5" y="7.5" width="28" height="51" rx="5" fill="#f4f1ff" stroke="none"/>
+  <path d="M53 11h9M53 55h9"/>
+  <path fill="#251c3b" d="M11 18h14l9 9v24a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3V21a3 3 0 0 1 3-3z"/>
+  <path fill="#fffdf8" d="M9 16h14l9 9v24a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3V19a3 3 0 0 1 3-3z"/>
+  <path fill="#f2b6da" d="M23 16v7a2 2 0 0 0 2 2h7z"/>
+  <path d="M12 31h11M12 37h8M12 43h11"/>
+  <path stroke="#fff" stroke-width="9" d="M30 34h32m-9-9 9 9-9 9"/>
+  <path stroke="#5842ce" stroke-width="5" d="M30 34h32m-9-9 9 9-9 9"/>
+  <path stroke="#967ae8" stroke-width="2" d="M28 4v6m-3-3h6M14 59v5m-2.5-2.5h5"/>
 </svg>`;
 
 // A send writes a file to the selected queue. Only the phone can confirm receipt.
