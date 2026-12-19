@@ -1,0 +1,98 @@
+"""Desktop window → real UI server → disk queue → simulated Google API → inbox.
+
+All files, user directories and authorizations are temporary fixtures. Only
+the local desktop UI uses loopback HTTP, as it does in the packaged app.
+"""
+import json
+import threading
+import time
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+from deskmemory import cloud, phone_delivery, phone_drive, web
+import test_phone_drive as drive_fixture
+from test_phone_sync import fixture as profile, _add
+from test_phone_ui import browser, _native_drag, playwright
+
+
+def _until(check):
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        if check():
+            return
+        time.sleep(.03)
+    raise AssertionError("Timed out waiting for automatic delivery")
+
+
+def test_window_drag_delivery_and_return(browser, profile, tmp_path, monkeypatch):
+    api, _, _ = profile
+    _add(api, "This is not a file upload")
+    root = Path(api.data_dir)
+    home = tmp_path / "synthetic-user"
+    home.mkdir()
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    (root / cloud.REFRESH_FILE).write_bytes(b"synthetic-grant")
+    monkeypatch.setattr(cloud, "drive_token", lambda *args: drive_fixture.TOKEN)
+    monkeypatch.setattr(phone_delivery, "POLL_SECONDS", .15)
+    # Preserve random key material. Only match the fixture's namespace to the pair.
+    fake = drive_fixture.FakeDrive()
+    real_box = phone_drive.DriveBox
+
+    def new_box(root, channel, key, inbox, get_token):
+        box = real_box(root, channel, key, inbox, get_token)
+        monkeypatch.setattr(drive_fixture, "PREFIX", box.prefix)
+        monkeypatch.setattr(drive_fixture, "KEY", key)
+        return box
+
+    monkeypatch.setattr(phone_drive, "DriveBox", new_box)
+    monkeypatch.setattr(phone_drive, "_http", fake.request)
+    with ThreadingHTTPServer(("127.0.0.1", 0), None) as server:
+        server.RequestHandlerClass = web.make_handler(api, "test-only", server.server_port)
+        thread = threading.Thread(target=server.serve_forever, args=(.02,), daemon=True)
+        thread.start()
+        page = browser.new_page(viewport={"width": 980, "height": 720}, reduced_motion="reduce")
+        page.set_default_timeout(8000)
+        errors = []
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        try:
+            # Disable unrelated startup flows. Both transfer endpoints use the
+            # unmodified production server, authentication, CSP and HTTP body.
+            page.add_init_script("""
+                const originalFetch = window.fetch.bind(window);
+                window.fetch = (url, opts) => url === '/api/phone'
+                  ? originalFetch(url, opts) : new Promise(() => {});
+            """)
+            page.goto(f"http://127.0.0.1:{server.server_port}/?t=test-only")
+            page.evaluate("""() => {
+                applyLang(); document.body.classList.remove('boot'); openSettings('general');
+            }""")
+            page.click("#phoneOpen")
+            page.click("#phoneDriveStart")
+            page.wait_for_selector("#phoneQR")
+            page.click("#phoneClose")
+            before = api.store.conn.total_changes
+            source = tmp_path / "报价 + #1.pdf"
+            original = b"private offer 12345" * 73001
+            source.write_bytes(original)
+            _native_drag(page, '#dropOv [data-send="drive"]', source)
+            playwright.expect(page.locator("#phoneProgress")).to_contain_text("1 queued")
+            delivery = api.phone().mirror.delivery
+            _until(lambda: len(fake.files) == 2 and delivery.status()["drivePending"] == 0)
+            row, = [r for r in fake.files.values() if "-p-" in r["name"]]
+            assert source.name not in json.dumps(row, ensure_ascii=False)
+            assert original[:80] not in fake.content[row["id"]]
+            assert source.read_bytes() == original
+            assert phone_drive._metadata(delivery.box.cipher, row) == (source.name, len(original))
+            target = home / "DeskMemory Drop" / "From iPhone" / source.name
+            target.write_bytes(b"keep")
+            fid = fake.phone(b"returned content", source.name)
+            _until(lambda: fid not in fake.files)
+            assert target.read_bytes() == b"keep"
+            assert (target.parent / "报价 + #1 (1).pdf").read_bytes() == b"returned content"
+            assert api.store.conn.total_changes == before
+            assert not errors
+        finally:
+            api.stop_phone()
+            page.close()
+            server.shutdown()
+            thread.join(timeout=5)

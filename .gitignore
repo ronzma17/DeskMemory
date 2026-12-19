@@ -47,3 +47,8 @@ packaging/msix/Assets/
 DeskMemory Sync/
 DeskMemory Drop/
 phone-sync-v1.dpapi
+
+# Only the public iOS app ID belongs in Xcode, never an entire client download.
+GoogleService-Info*.plist
+client_*.plist
+client_secret*.json
