@@ -2465,15 +2465,21 @@
   #phoneDriveIntro { margin:14px 0; padding:14px; border:1px solid var(--line); border-radius:8px; background:var(--bg) }
   #phoneDriveIntro button { margin-top:8px }
   #phoneTransfer { margin-top:8px; font-size:13px; color:var(--muted) }
-  #phoneProgress { display:flex; gap:12px; align-items:center; border:1.5px solid var(--edge); border-radius:9px;
-    padding:12px; margin:12px 0 0; box-shadow:2px 2px 0 var(--hard); background:var(--panel); color:var(--ink); font-size:13px }
-  #phoneProgress > div { flex:1; min-width:0; overflow-wrap:anywhere }
+  #phoneProgress { display:flex; flex-direction:column; max-height:min(42vh,290px); overflow:auto;
+    border:1.5px solid var(--edge); border-radius:9px; margin:12px 0 0; box-shadow:2px 2px 0 var(--hard);
+    background:var(--panel); color:var(--ink); font-size:13px; overscroll-behavior:contain }
+  #phoneProgress > div { display:flex; flex:none; gap:10px; align-items:center; padding:12px; box-shadow:inset 0 -1px var(--line) }
+  #phoneProgress > .phoneReceive:not(:has(progress)) { order:-1 }
+  #phoneProgress > div:has(progress) { order:-2 }
+  #phoneProgress > div > div { flex:1; min-width:0; overflow-wrap:anywhere }
+  #phoneProgress > div:not(.phoneLocal) > button { font-size:18px; padding:3px 9px; border-color:transparent; box-shadow:none; color:var(--muted) }
+  #phoneProgress .linkbtn { display:block; margin-top:5px; color:var(--accent) }
   #phoneProgress b { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; margin-bottom:3px }
   #phoneProgress progress { display:block; width:100%; height:8px; accent-color:var(--accent); margin-top:6px }
   #phoneProgress.failed { border-color:var(--err) }
-  #phoneProgress.failed span { color:var(--err) }
+  #phoneProgress .failed span { color:var(--err) }
   body > #phoneProgress { position:fixed; z-index:88; width:min(380px,calc(100% - 32px)); right:16px; bottom:18px; }
-  body:is(.locked,.auth,.miniMode) :is(#phoneProgress,#dropOv) { display:none }
+  body:is(.locked,.auth,.miniMode,.boot) :is(#phoneProgress,#dropOv) { display:none }
   #phonePath { user-select:text; -webkit-user-select:text }
   #phoneQR { display:block; width:min(248px,100%,46vh); aspect-ratio:1; background:#fff; image-rendering:pixelated;
     margin:12px auto; border:1px solid var(--line); border-radius:8px; user-select:none; pointer-events:none }
@@ -3296,6 +3302,13 @@ const I18N = {
     phoneVia_live: "Live connection · Tailscale",
     phoneSending: "Preparing {0} of {1} · {2}%",
     phoneDone_drive: "{0} queued for upload to iPhone.",
+    phoneUploading: "Uploading to Google Drive · {0}%",
+    phoneDownloading: "Downloading from iPhone · {0}%",
+    phoneUploaded: "Uploaded to Google Drive · Available for download",
+    phoneDownloaded: "Saved from iPhone",
+    phoneInFolder: "New in the receiving folder",
+    phoneUploadFailed: "Upload failed. Check your connection and Drive storage.",
+    phoneDownloadFailed: "Download failed. Check your connection and disk space.",
     phoneDone_folder: "{0} saved to the sync folder. Your drive handles delivery.",
     phoneDone_live: "{0} available to download on iPhone.",
     phonePartial: "{0}/{1} prepared. {2}",
@@ -3447,6 +3460,13 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     phoneVia_live: "实时连接 · Tailscale",
     phoneSending: "正在准备 {0}/{1} · {2}%",
     phoneDone_drive: "{0} 项已排队，等待上传至 iPhone。",
+    phoneUploading: "正在上传到 Google Drive · {0}%",
+    phoneDownloading: "正在接收 iPhone 文件 · {0}%",
+    phoneUploaded: "已上传到 Google Drive，iPhone 可下载",
+    phoneDownloaded: "已保存来自 iPhone 的文件",
+    phoneInFolder: "接收文件夹有新文件",
+    phoneUploadFailed: "上传失败，请检查网络和云盘空间。",
+    phoneDownloadFailed: "接收失败，请检查网络和磁盘空间。",
     phoneDone_folder: "{0} 项已存入同步目录，等待云盘同步。",
     phoneDone_live: "{0} 项已可在 iPhone 上下载。",
     phonePartial: "已准备 {0}/{1} 项。{2}",
@@ -3598,6 +3618,13 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     phoneVia_live: "即時連線 · Tailscale",
     phoneSending: "正在準備 {0}/{1} · {2}%",
     phoneDone_drive: "{0} 項已排入佇列，等候上傳至 iPhone。",
+    phoneUploading: "正在上傳到 Google Drive · {0}%",
+    phoneDownloading: "正在接收 iPhone 檔案 · {0}%",
+    phoneUploaded: "已上傳到 Google Drive，iPhone 可下載",
+    phoneDownloaded: "已儲存來自 iPhone 的檔案",
+    phoneInFolder: "接收資料夾有新檔案",
+    phoneUploadFailed: "上傳失敗，請檢查網路及雲端硬碟空間。",
+    phoneDownloadFailed: "接收失敗，請檢查網路及磁碟空間。",
     phoneDone_folder: "{0} 項已存入同步資料夾，等候雲端硬碟同步。",
     phoneDone_live: "{0} 項已可在 iPhone 上下載。",
     phonePartial: "已準備 {0}/{1} 項。{2}",
@@ -3948,7 +3975,7 @@ const mins = (s) => { const m = Math.round(s / 60); return m >= 60 ? t("h", Math
 async function api(path, body, signal) {
   const h = { "X-Token": TOKEN }; if (UNLOCK) h["X-Unlock"] = UNLOCK;
   const r = await fetch(path, body === undefined ? { headers: h, signal }
-    : { method: "POST", headers: { ...h, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    : { method: "POST", headers: { ...h, "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
   if (r.status === 423) {
     UNLOCK = ""; showLock();
     // Let the gift timer resume and release the single-click guard after a lock.
@@ -6713,6 +6740,187 @@ function phoneProgressHost() {
   const bar = $("phoneProgress"), slot = $("phoneProgressSlot");
   if (bar) (slot || document.body).appendChild(bar);
 }
+// The visible panel and the rest of the desktop share one stack. Only the
+// server can report Drive progress. A local XHR finishing means queued.
+function phoneItem(kind) {
+  let box = $("phoneProgress");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "phoneProgress";
+    box.setAttribute("role","region");
+    box.setAttribute("aria-label",t("phoneFiles"));
+    ($("phoneProgressSlot") || document.body).appendChild(box);
+  }
+  const row = document.createElement("div");
+  row.className = kind;
+  row.innerHTML = '<div><b dir="auto"></b><span role="status"></span><progress max="100"></progress></div><button class="btn sm"></button>';
+  box.prepend(row);
+  return row;
+}
+function removePhoneItem(row) {
+  const box = row?.parentElement;
+  if (!box) return;
+  row.remove();
+  if (!box.childElementCount) box.remove();
+  else box.classList.toggle("failed",!!box.querySelector(".failed"));
+}
+
+const phoneActivity = (() => {
+  const events = new Map();
+  let timer, request, recheck = false, enabled = false, queued = null;
+  let since = Date.now()/1000 - 15;
+  const visible = () => !document.hidden && !phoneBlocked();
+
+  function dismiss(entry) {
+    clearTimeout(entry.timer);
+    removePhoneItem(entry.row);
+    entry.row = null;
+  }
+  function reset() {
+    enabled = false;
+    since = Date.now()/1000;
+    for (const entry of events.values()) dismiss(entry);
+    events.clear();
+    queued = null;
+    removePhoneItem(document.querySelector("#phoneProgress .phoneLocal.drive"));
+  }
+  function show(entry, item) {
+    const upload = item.direction === "send", active = item.state === "active";
+    const failed = item.state === "failed";
+    let row = entry.row;
+    if (entry.state !== item.state) {
+      dismiss(entry);
+      entry.state = item.state;
+      row = entry.row = phoneItem(upload ? "phoneUpload" : "phoneReceive");
+      const close = row.querySelector("button");
+      close.setAttribute("aria-label",t("close"));
+      close.textContent = "×";
+      close.onclick = () => dismiss(entry);
+      if (!active) {
+        row.querySelector("progress").remove();
+        row.classList.toggle("failed",failed);
+        if (!upload && !failed) {
+          const open = document.createElement("button");
+          open.className = "linkbtn";
+          open.textContent = t("phoneInbox");
+          open.onclick = async () => {
+            open.disabled = true;
+            const result = await api("/api/system/open",{what:item.mode === "live" ? "phoneReceived" : "phoneSyncReceived"}).catch(() => null);
+            if (row.isConnected && !result?.ok) {
+              row.querySelector("span").textContent = t("phoneFolderError");
+              open.disabled = false;
+            } else dismiss(entry);
+          };
+          row.firstElementChild.appendChild(open);
+        }
+        entry.timer = setTimeout(() => dismiss(entry), failed ? 15000 : upload ? 6500 : 12000);
+      }
+    }
+    if (!row) return;  // Dismissed. Reappear only on a new state.
+    const title = row.querySelector("b"), note = row.querySelector("span");
+    if (title.textContent !== item.name) title.textContent = title.title = item.name;
+    const pct = Math.max(0,Math.min(99,Math.floor((item.progress || 0)*100)));
+    if (active) row.querySelector("progress").value = pct;
+    const label = upload
+      ? active ? "phoneUploading" : failed ? "phoneUploadFailed" : "phoneUploaded"
+      : active ? "phoneDownloading" : failed ? "phoneDownloadFailed"
+      : item.mode === "folder" ? "phoneInFolder" : "phoneDownloaded";
+    const text = t(label,pct);
+    if (note.textContent !== text) note.textContent = text;
+  }
+  function updateQueue() {
+    if (!queued) return;
+    if (!queued.row.isConnected || !queued.names.length) {
+      removePhoneItem(queued.row);
+      queued = null;
+      return;
+    }
+    queued.row.querySelector("b").textContent = queued.names.at(-1);
+    queued.row.querySelector("span").textContent = t("phoneDone_drive",queued.names.length);
+  }
+  function staging(row, names, started) {
+    queued = {row,names,started};
+    for (const item of events.values()) match(item);
+    updateQueue();
+    refresh();
+  }
+  function match(item) {
+    if (!queued || item.direction !== "send" || item.at < queued.started) return;
+    const index = queued.names.indexOf(item.name);
+    if (index >= 0) queued.names.splice(index,1);
+  }
+  function update(items) {
+    let queueChanged = false;
+    const current = new Set(items.map(item => item.id));
+    for (const [id, entry] of events) {
+      if (!current.has(id)) { dismiss(entry); events.delete(id); }
+    }
+    // Insert oldest first so the newest rows end up at the top.
+    for (const item of items.sort((a,b) => a.at - b.at)) {
+      let entry = events.get(item.id);
+      if (!entry) {
+        if (item.state !== "active" && item.at < since) continue;
+        entry = {direction:item.direction, name:item.name, at:item.at};
+        events.set(item.id,entry);
+        match(entry);
+      }
+      if (item.direction === "send" && item.state !== "active" && item.state !== entry.state)
+        queueChanged = true;
+      show(entry,item);
+    }
+    updateQueue();
+    if (queueChanged) $("phoneDialog")?.dispatchEvent(new Event("phoneQueued"));
+    const box = $("phoneProgress");
+    if (box) box.classList.toggle("failed",!!box.querySelector(".failed"));
+  }
+
+  function pause() {
+    clearTimeout(timer);
+    request?.abort();
+    request = null;
+    recheck = false;
+  }
+  async function refresh() {
+    if (!visible()) return;
+    if (request) { recheck = true; return; }
+    clearTimeout(timer);
+    const controller = request = new AbortController();
+    const started = performance.now();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    const r = await api("/api/phone/transfers",{},controller.signal).catch(() => null);
+    clearTimeout(timeout);
+    if (request !== controller) return;
+    request = null;
+    if (!visible()) return;
+    if (r?.active && Array.isArray(r.transfers)) {
+      enabled = true;
+      update(r.transfers);
+    } else if (r?.active === false) reset();
+    if (recheck) { recheck = false; refresh(); }
+    // A saved pairing can resume on a worker after the page has opened.
+    // When inactive, check at most once a minute apart from focus or pairing changes.
+    else timer = setTimeout(refresh, !r ? 10000 : enabled ? Math.max(0,1000 - (performance.now()-started)) : 60000);
+  }
+  function pairing(r, op) {
+    if (!r || r.error || phoneBlocked()) return;
+    if ((op === "syncStop" && !r.syncing) || (op === "stop" && r.state === "off")) {
+      pause(); reset();
+      removePhoneItem(document.querySelector("#phoneProgress .phoneLocal"));
+    }
+    if (op === "syncStop" || op === "stop" || ((r.syncing || r.state === "connected") && (!enabled || op !== "status"))) refresh();
+  }
+  let blocked = phoneBlocked();
+  new MutationObserver(() => {
+    if (blocked === phoneBlocked()) return;
+    blocked = phoneBlocked();
+    if (blocked) { pause(); reset(); }
+    else refresh();
+  }).observe(document.body,{attributes:true,attributeFilter:["class"]});
+  document.addEventListener("visibilitychange",() => visible() ? refresh() : pause());
+  window.addEventListener("focus",refresh);
+  return {staging,pairing};
+})();
+
 async function phoneFiles(files, mode) {
   if (!files.length || phoneBlocked()) return;
   if (phoneBatch) {
@@ -6723,11 +6931,8 @@ async function phoneFiles(files, mode) {
     return;
   }
   const batch = phoneBatch = {mode,files,canceled:false};
-  $("phoneProgress")?.remove();
-  const bar = document.createElement("div");
-  bar.id = "phoneProgress";
-  bar.innerHTML = '<div><b dir="auto"></b><span role="status"></span><progress max="100"></progress></div><button class="btn sm"></button>';
-  document.body.appendChild(bar); phoneProgressHost();
+  removePhoneItem(document.querySelector("#phoneProgress .phoneLocal"));
+  const bar = phoneItem("phoneLocal "+mode), started = Date.now()/1000, staged = [];
   const title = bar.querySelector("b"), note = bar.querySelector("span"), meter = bar.querySelector("progress");
   const stop = bar.querySelector("button");
   let completed = 0, current, reason = "";
@@ -6736,7 +6941,7 @@ async function phoneFiles(files, mode) {
     batch.canceled = true;
     current?.abort();
   }
-  function locked() { if (phoneBlocked()) { cancel(); bar.remove(); observer.disconnect(); } }
+  function locked() { if (phoneBlocked()) { cancel(); removePhoneItem(bar); observer.disconnect(); } }
   const observer = new MutationObserver(locked);
   observer.observe(document.body, {attributes:true, attributeFilter:["class"]});
   stop.textContent = t("cancel");
@@ -6775,6 +6980,7 @@ async function phoneFiles(files, mode) {
         break;
       }
       title.textContent = r.name || f.name;
+      staged.push(title.textContent);
       completed++;
     }
   } catch (_) { reason = "phoneSendFailed"; }
@@ -6784,13 +6990,17 @@ async function phoneFiles(files, mode) {
   if (batch.canceled) reason = "phoneCanceled";
   meter.remove();
   bar.classList.toggle("failed",!!reason);
+  if (reason) bar.parentElement?.classList.add("failed");
   note.textContent = reason ? t("phonePartial",completed,files.length,t(reason)) : t("phoneDone_"+mode,completed);
   stop.textContent = t("close");
-  stop.onclick = () => { observer.disconnect(); bar.remove(); };
-  if (mode === "drive" && completed) $("phoneDialog")?.dispatchEvent(new Event("phoneQueued"));
+  stop.onclick = () => { observer.disconnect(); removePhoneItem(bar); };
+  if (mode === "drive" && completed) {
+    if (!reason) phoneActivity.staging(bar,staged,started);
+    $("phoneDialog")?.dispatchEvent(new Event("phoneQueued"));
+  }
   // Release file references as soon as the local transfer is complete.
   files.length = 0;
-  setTimeout(() => { observer.disconnect(); bar.remove(); }, reason ? 15000 : 6000);
+  setTimeout(() => { observer.disconnect(); removePhoneItem(bar); }, reason ? 15000 : 8000);
 }
 
 // Only the labelled phone zones send. Every other normal drop still opens
@@ -6818,7 +7028,7 @@ async function phoneFiles(files, mode) {
       ? modes.map(mode => box(mode,t("phoneSend"),t("phoneVia_"+mode))).join("")
       : box("setup",t("phoneFiles"),t("phoneConnectFirst"));
   }
-  const canHere = () => !phoneBlocked() && !$("phoneDialog") && !document.querySelector("dialog[open],.modal.on");
+  const canHere = () => !phoneBlocked() && !document.querySelector("dialog[open],.modal.on");
   document.addEventListener("dragenter", e => {
     if (!isFiles(e)) return;
     if (n++ === 0 && canHere()) show();
@@ -10178,6 +10388,7 @@ function phoneBox() {
       action.textContent = t(["syncNow","driveStart","export"].includes(op) ? "phoneExporting" : "loadingPage");
     }
     const r = await api("/api/phone",{action:op,...extra}).catch(() => null);
+    phoneActivity.pairing(r,op);
     if (!d.open || version !== request) return;
     requested = "";
     get("Offline").disabled = get("Live").disabled = false;

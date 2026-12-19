@@ -162,3 +162,28 @@ def test_only_the_selected_transfer_directories(fixture):
         drop.open(item["id"])
     with pytest.raises(KeyError):
         drop.open("../Send.txt")
+
+
+def test_recent_inbox_is_scoped_to_the_paired_routes(fixture, monkeypatch):
+    api, drive, _ = fixture
+    home = drive / "home"
+    home.mkdir()
+    from pathlib import Path
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    phone = api.phone()
+    idle = {"active": False, "transfers": []}
+    assert phone.transfers("") == idle
+    mirror, target = _start(api, drive)
+    assert phone.open_folder("phoneSyncReceived") == target.parent / FROM_PHONE
+    assert phone.open_folder("phoneReceived") == home / "DeskMemory Drop" / FROM_PHONE
+    assert phone.transfers("") == {"active": True, "transfers": []}
+    mirror.arrivals._arrived("私人.pdf")
+    assert phone.transfers("")["transfers"][0]["name"] == "私人.pdf"
+    api.lock.setup("1357", "pin")
+    proof = api.lock.set_mode("1357", True)["key"]
+    assert phone.transfers("") == idle
+    assert phone.transfers(proof)["active"]
+    api.lock.lock_now()
+    assert phone.transfers(proof) == idle
+    mirror.suspend(forget=True)
+    assert phone.transfers(api.lock.unlock("1357")["key"]) == idle

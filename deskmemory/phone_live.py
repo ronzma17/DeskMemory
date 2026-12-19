@@ -18,17 +18,19 @@ import ssl
 import tempfile
 import threading
 import time
+from collections import deque
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from socketserver import TCPServer
 from typing import Callable
 
-from .phone_drop import BLOCK, MAX_BYTES, Drop
+from .phone_drop import BLOCK, MAX_BYTES, Drop, _name
 
 TAIL = ipaddress.IPv4Network("100.64.0.0/10")
 INVITE_SECONDS = 180
 SESSION_SECONDS = 7 * 86400
+RECEIPT_SECONDS = 60
 
 
 def _tail(ip):
@@ -94,7 +96,7 @@ class _Server(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 8
 
-    def __init__(self, host, data_dir, folder, ai, active):
+    def __init__(self, host, data_dir, folder, ai, active, notify=None):
         from .phone_records import PhoneRecords
         self.records = PhoneRecords(data_dir)
         self.drop = Drop(folder)
@@ -102,6 +104,9 @@ class _Server(ThreadingHTTPServer):
         self.allowed = active
         self.closed = threading.Event()
         self.mu = threading.Lock()
+        self.notify = notify
+        self._receiving = {}  # bounded by the two transfer slots
+        self._recent = deque(maxlen=12)
         self.workers = threading.BoundedSemaphore(8)
         self.gates = {key: threading.BoundedSemaphore(n)
                       for key, n in (("transfer", 2), ("image", 2), ("ask", 1), ("read", 3))}
@@ -138,12 +143,71 @@ class _Server(ThreadingHTTPServer):
         self.closed.set()
         with self.mu:
             self.qr = self.code = self.digest = self.peer = None
+            self.notify = None
+            self._receiving.clear()
+            self._recent.clear()
+
+    def _expire_receipts(self):
+        cutoff = time.time() - RECEIPT_SECONDS
+        while self._recent and self._recent[-1]["at"] <= cutoff:
+            self._recent.pop()
+
+    def transfers(self):
+        """Only the unlocked local desktop may see these short-lived receipts."""
+        if not self.active():
+            return []
+        with self.mu:
+            if self.closed.is_set() or not self.peer:
+                return []
+            self._expire_receipts()
+            return [row.copy() for row in (*reversed(self._receiving.values()), *self._recent)]
+
+    def receive(self, name, stream, size, active):
+        ident = secrets.token_hex(16)
+        row = dict(id=ident, mode="live", direction="receive", name=_name(name),
+                   progress=0., state="active", at=time.time())
+        with self.mu:
+            if self.closed.is_set() or not self.peer:
+                raise PermissionError
+            self._receiving[ident] = row
+
+        class Reader:
+            read_bytes = 0
+
+            def read(reader, count):
+                data = stream.read(count)
+                reader.read_bytes += len(data)
+                with self.mu:
+                    # The last bytes still need to be flushed and published.
+                    row.update(progress=min(.99, reader.read_bytes / max(size, 1)), at=time.time())
+                return data
+
+        result = None
+        try:
+            result = self.drop.receive(row["name"], Reader(), size, active)
+        finally:
+            with self.mu:
+                notify = self.notify
+                if self._receiving.pop(ident, None) is not None and not self.closed.is_set():
+                    row.update(state="failed", at=time.time())
+                    if result is not None:
+                        row.update(state="done", progress=1., name=result["name"])
+                    self._recent.appendleft(row)
+        if notify and self.active():
+            try:
+                notify(result["name"])
+            except Exception:
+                pass  # A tray failure cannot undo a published file.
+        return result
 
     def run(self):
         try:
             with self:
                 while self.active():
                     self.handle_request()
+                    if self._recent:
+                        with self.mu:
+                            self._expire_receipts()
         finally:
             self.revoke()
 
@@ -355,7 +419,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
         elif route == "upload":
             name = base64.b64decode(self.headers.get("X-DM-Name", ""), validate=True).decode()
-            result = s.drop.receive(name, self.rfile, size, active)
+            result = s.receive(name, self.rfile, size, active)
         else:
             return self._error(400, "invalid")
         if not active():
@@ -388,6 +452,7 @@ class Live:
         self.data_dir, self.folder = data_dir, folder
         self.mu = threading.RLock()
         self.server = None
+        self.notify = lambda name: None
 
     def stop(self):
         with self.mu:
@@ -414,7 +479,8 @@ class Live:
                     host = body.get("host") or next(iter(hosts), None)
                     if host not in hosts or not _tail(host):
                         return {**result, "error": "network"}
-                    self.server = _Server(host, self.data_dir, self.folder, body.get("ai") is True, active)
+                    self.server = _Server(host, self.data_dir, self.folder, body.get("ai") is True,
+                                          active, lambda name: self.notify(name))
                     if not self.server.active():
                         self.server.server_close()
                         self.stop()

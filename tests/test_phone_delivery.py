@@ -148,3 +148,116 @@ def test_failed_send_retries_after_restart_but_unlink_keeps_received_files(linke
         assert original.read_bytes() == b"inbox"
     finally:
         restarted.close()
+
+
+@pytest.fixture
+def panel(tmp_path, monkeypatch):
+    """An unlocked pairing with no background network unless the test starts it."""
+    root = tmp_path / "profile"
+    root.mkdir()
+    (root / cloud.REFRESH_FILE).write_bytes(b"synthetic grant")
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    link = phone_delivery.Delivery(root, "b" * 32, bytes(range(32)), phone_delivery.binding(root), lambda: None)
+    try:
+        yield link
+    finally:
+        link.stop()
+
+
+def test_focus_accelerates_idle_wait_has_expiry_and_does_not_spin(panel, monkeypatch):
+    from types import SimpleNamespace
+    now = [100.]
+    waits = []
+    monkeypatch.setattr(phone_delivery, "time", SimpleNamespace(monotonic=lambda: now[0]))
+
+    def wait(seconds):
+        waits.append(seconds)
+        if len(waits) == 1:
+            now[0] += .25
+            panel.focus()  # panel opened during the initial slow wait
+            return True
+        return False
+
+    monkeypatch.setattr(panel._inbox_wake, "wait", wait)
+    panel._wait_receive()
+    assert waits == [6, .75]
+    for _ in range(20):
+        panel.focus()
+    panel._wait_receive()
+    assert waits[-1] == 1
+    panel._wait_receive(now[0] - .25)
+    assert waits[-1] == .75  # Network time is part of the one-second interval.
+    now[0] += 5
+    panel._wait_receive()
+    assert waits[-1] == 6
+    panel._allowed = lambda: False
+    panel.focus()
+    panel._wait_receive()
+    assert waits[-1] == 6
+
+
+def test_worker_start_and_repeated_focus_do_not_overlap_or_bypass_backoff(panel, monkeypatch):
+    import time
+    monkeypatch.setattr(phone_delivery, "POLL_SECONDS", .15)
+    monkeypatch.setattr(phone_delivery, "FOCUS_POLL", .01)
+    first, release, retried = threading.Event(), threading.Event(), threading.Event()
+    calls = []
+
+    def check(active):
+        calls.append(time.monotonic())
+        if len(calls) == 1:
+            first.set()
+            release.wait(3)
+            raise OSError("offline")
+        retried.set()
+        return 0
+
+    panel.box.receive = check
+    panel.start(lambda: True)
+    assert first.wait(3)
+    try:
+        panel.start(lambda: True)
+        for _ in range(20):
+            panel.focus()
+            assert panel.transfers() == {"transfers": []}
+        assert calls and len(calls) == 1
+        before = time.monotonic()
+    finally:
+        release.set()
+    assert retried.wait(3)
+    assert calls[1] - before >= .12
+    panel.stop()
+
+
+def test_progress_private_bounded_active_survive_and_expire(panel, monkeypatch):
+    from types import SimpleNamespace
+    now = [1700000000.]
+    monkeypatch.setattr(phone_delivery, "time", SimpleNamespace(time=lambda: now[0]))
+    panel._progress("receive", "private-label", "long.txt", .5, "active")
+    for i in range(20):
+        now[0] += 1
+        panel._progress("send", str(i), f"{i}.txt", 1, "done")
+    rows = panel.transfers()["transfers"]
+    assert len(rows) == 13 and rows[0]["name"] == "19.txt"
+    assert len({r["id"] for r in rows}) == 13
+    assert rows[-1]["name"] == "long.txt" and rows[-1]["state"] == "active"
+    assert panel.channel not in str(rows) and "private-label" not in str(rows)
+    rows[-1]["name"] = "mutated"
+    now[0] += 60
+    assert [r["name"] for r in panel.transfers()["transfers"]] == ["long.txt"]
+    panel._progress("receive", "private-label", "long.txt", 0, "failed")
+    assert panel.transfers()["transfers"][0]["progress"] == .5
+    now[0] += 60
+    assert panel.transfers() == {"transfers": []}
+
+
+def test_no_stale_notifications_after_disconnect_or_replacement(panel):
+    names = []
+    panel.notify = names.append
+    panel._progress("receive", "a", "locked.txt", .5, "active")
+    (panel.root / cloud.REFRESH_FILE).write_bytes(b"new account")
+    panel._progress("receive", "a", "locked.txt", 1, "done")
+    assert panel.transfers() == {"transfers": []} and not names
+    panel.stop()
+    panel._progress("receive", "b", "late.txt", 1, "done")
+    assert not panel._events and not names

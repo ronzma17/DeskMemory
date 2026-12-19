@@ -44,7 +44,14 @@ def ui(browser, tmp_path):
         window.calls = [];
         window.statusData = {state:"off", parent:"/Drive", syncing:false, synced:0, hosts:[],
             snapshotFolder:"/Drive/<b>Test</b>/DeskMemory Sync", folder:"/Drop"};
+        window.transferCalls = [];
+        window.transfers = [];
         window.fetch = async (url, opts) => {
+            if (url === "/api/phone/transfers") {
+                transferCalls.push({method:opts.method, headers:opts.headers, body:JSON.parse(opts.body)});
+                if (window.delayTransfers) await new Promise(resolve => {window.resumeTransfers = resolve});
+                return Response.json({active:!!(statusData.syncing || statusData.state === "connected"),transfers});
+            }
             if (!["/api/phone","/api/system/open"].includes(url)) return new Promise(()=>{});
             const body = JSON.parse(opts.body);
             calls.push({url, method:opts.method, headers:opts.headers, body});
@@ -55,7 +62,7 @@ def ui(browser, tmp_path):
               case "export": case "syncQR":
                 d.syncing = true; d.synced = 1770000000;
                 return Response.json({...d,snapshotQR:fixtureQR});
-              case "syncStop": d.syncing = false; break;
+              case "syncStop": d.syncing = false; d.nativeDrive = false; break;
               case "start": Object.assign(d,{state:"waiting",expires:Date.now()/1000 + 180, qr:fixtureQR}); break;
               case "stop": d.state = "off"; break;
             }
@@ -227,10 +234,10 @@ def test_rendered_codes_open_actual_sync_and_loopback_live(browser, tmp_path, mo
         # Only the authenticated page and its desktop iPhone controls are reachable.
         origin = f"http://127.0.0.1:{desktop.port}"
         ui.route("**/*", lambda route: route.continue_()
-                 if route.request.url in (desktop.url, origin + "/api/phone")
+                 if route.request.url in (desktop.url, origin + "/api/phone", origin + "/api/phone/transfers")
                  or route.request.url.startswith(origin + "/api/phone/send?") else route.abort())
         ui.add_init_script("""const originalFetch = window.fetch;
-            window.fetch=(url,opt)=>url==="/api/phone"?originalFetch(url,opt):new Promise(()=>{});""")
+            window.fetch=(url,opt)=>url.startsWith("/api/phone")?originalFetch(url,opt):new Promise(()=>{});""")
         ui.goto(desktop.url)
         ui.evaluate("""() => {applyLang();document.body.classList.remove("boot");openSettings("general");}""")
         ui.click("#phoneOpen")
@@ -441,3 +448,130 @@ def test_native_file_drag_hit_target(ui, tmp_path):
     playwright.expect(ui.locator("#phoneProgress")).to_contain_text("1 queued")
     assert len(sent) == 1
     assert sent[0][1] == {"mode": ["drive"], "name": ["real.txt"]}
+
+
+def test_visible_desktop_receives_and_opens_saved_file(ui):
+    ui.evaluate("""() => {
+        Object.assign(statusData,{nativeDrive:true,syncing:true});
+        transfers.push({id:"r1",direction:"receive",name:"<b>report</b>.pdf",
+                        progress:0.37,state:"active",at:Date.now()/1000});
+        window.dispatchEvent(new Event("focus"));
+    }""")
+    receive = ui.locator("#phoneProgress .phoneReceive")
+    playwright.expect(receive).to_contain_text("Downloading from iPhone · 37%")
+    assert receive.locator("progress").get_attribute("value") == "37"
+    assert receive.locator("b").inner_text() == "<b>report</b>.pdf"
+    assert not receive.locator("b b").count()
+    assert not ui.is_visible("#phoneDialog")
+    assert ui.evaluate("""transferCalls.every(c => c.method === "POST" && !Object.keys(c.body).length
+        && c.headers["X-Token"]==="fixture" && c.headers["X-Unlock"]==="desktop-only")""")
+    ui.evaluate("""Object.assign(transfers[0],{name:"report (1).pdf",progress:1,state:"done"})""")
+    playwright.expect(receive).to_contain_text("Saved from iPhone")
+    assert receive.locator("b").inner_text() == "report (1).pdf"
+    assert not receive.locator("progress").count()
+    receive.get_by_role("button", name="Open received files").click()
+    assert ui.evaluate("calls.at(-1).body") == {"what": "phoneSyncReceived"}
+    ui.wait_for_selector("#phoneProgress", state="detached")
+    ui.wait_for_timeout(1200)
+    assert not ui.is_visible("#phoneProgress")
+
+
+def test_send_queued_then_real_cloud_progress_and_success(ui):
+    _mock_send(ui)
+    ui.evaluate("Object.assign(statusData,{nativeDrive:true,syncing:true})")
+    _drag(ui, '#dropOv [data-send="drive"]', "sample.txt")
+    progress = ui.locator("#phoneProgress")
+    playwright.expect(progress).to_contain_text("1 queued")
+    assert "Uploaded" not in progress.inner_text()
+    ui.evaluate("""transfers.push({id:"s1",direction:"send",name:"sample.txt",
+                                   progress:.81,state:"active",at:Date.now()/1000})""")
+    playwright.expect(progress).to_contain_text("Uploading to Google Drive · 81%")
+    assert "queued" not in progress.inner_text()
+    assert not progress.locator(".phoneLocal").count()
+    assert progress.locator("progress").get_attribute("value") == "81"
+    ui.evaluate("transfers[0].progress=1")
+    playwright.expect(progress).to_contain_text("99%")
+    assert "Uploaded" not in progress.inner_text()
+    ui.evaluate('transfers[0].state="done"')
+    playwright.expect(progress).to_contain_text("Uploaded to Google Drive")
+    assert not progress.locator("progress").count()
+    assert "received" not in progress.inner_text()
+
+
+def test_fast_events_batch_repeated_names_failure_and_disconnect(ui):
+    ui.evaluate("""() => {
+        Object.assign(statusData,{nativeDrive:true,syncing:true});
+        for (const [i,state] of ["done","active","failed","done"].entries()) {
+            transfers.push({id:"event-"+i,direction:i===3?"receive":"send",name:"same.txt",
+                            progress:.25,state,at:Date.now()/1000});
+        }
+        transfers.push({id:"old",name:"obsolete.txt",direction:"send",state:"done",at:10});
+        window.dispatchEvent(new Event("focus"));
+    }""")
+    stack = ui.locator("#phoneProgress")
+    playwright.expect(stack.locator(".phoneUpload")).to_have_count(3)
+    assert stack.locator(".phoneReceive").count() == 1
+    assert "obsolete" not in stack.inner_text()
+    assert "Upload failed" in stack.inner_text()
+    assert stack.locator("progress").count() == 1
+    assert stack.count() == 1
+    ui.click("#phoneOpen")
+    ui.wait_for_selector("#phoneProgressSlot > #phoneProgress")
+    ui.click("#phoneSyncStop")
+    ui.click("#phoneConfirm")
+    ui.wait_for_selector("#phoneProgress", state="detached")
+    assert not ui.evaluate('document.body.innerText.includes("same.txt")')
+
+
+def test_transfer_poll_lifecycle_and_late_reply(ui):
+    ui.wait_for_function("transferCalls.length>0")
+    n = ui.evaluate("transferCalls.length")
+    ui.wait_for_timeout(1150)
+    assert ui.evaluate("transferCalls.length") == n
+    ui.evaluate("""() => {
+        Object.assign(statusData,{nativeDrive:true,syncing:true});
+        window.delayTransfers = true;
+        window.dispatchEvent(new Event("focus"));
+    }""")
+    ui.wait_for_function("!!window.resumeTransfers")
+    ui.evaluate('for(let i=0;i<3;i++) window.dispatchEvent(new Event("focus"))')
+    ui.wait_for_timeout(1150)
+    assert ui.evaluate("transferCalls.length") == n + 1
+    ui.evaluate('document.body.classList.add("locked")')
+    ui.evaluate("""() => {
+        transfers.push({id:"private",name:"secret.txt",direction:"receive",state:"done",at:Date.now()/1000});
+        window.delayTransfers=false;
+        resumeTransfers();
+    }""")
+    ui.wait_for_timeout(1100)
+    assert ui.evaluate("transferCalls.length") == n + 1
+    assert not ui.locator("#phoneProgress").count()
+    ui.evaluate("""() => {
+        transfers.length=0;
+        document.body.classList.remove("locked");
+        Object.defineProperty(document, "hidden", {get:()=>window.testHidden});
+    }""")
+    ui.wait_for_function("transferCalls.length > " + str(n+1))
+    ui.evaluate('window.testHidden=true;document.dispatchEvent(new Event("visibilitychange"))')
+    n = ui.evaluate("transferCalls.length")
+    ui.wait_for_timeout(1200)
+    assert ui.evaluate("transferCalls.length") == n
+    ui.evaluate('window.testHidden=false;document.dispatchEvent(new Event("visibilitychange"))')
+    ui.wait_for_function("transferCalls.length > " + str(n))
+
+
+@pytest.mark.parametrize("mode,what,label", [
+    ("live", "phoneReceived", "Saved from iPhone"),
+    ("folder", "phoneSyncReceived", "New in the receiving folder"),
+])
+def test_receive_without_native_drive(ui, mode, what, label):
+    ui.evaluate("""mode => {
+        Object.assign(statusData,{syncing: mode==="folder",state:mode==="live"?"connected":"off"});
+        transfers.push({mode,id:"file",direction:"receive",name:"mail.txt",
+                        progress:1,state:"done",at:Date.now()/1000});
+        window.dispatchEvent(new Event("focus"));
+    }""", mode)
+    receive = ui.locator(".phoneReceive")
+    playwright.expect(receive).to_contain_text(label)
+    receive.get_by_role("button", name="Open received files").click()
+    assert ui.evaluate("calls.at(-1).body") == {"what": what}

@@ -319,3 +319,92 @@ def test_inbox_early_flush_failure_never_acknowledges_or_exposes_partial(env, mo
     assert fid in api.files and not list(client.inbox.iterdir())
     assert client.receive(LIVE) == 1
     assert (client.inbox / "report.pdf").read_bytes() == payload and fid not in api.files
+
+
+def test_delivery_progress_retry_duplicate_name_and_exactly_one_notification(env, tmp_path, monkeypatch):
+    from pathlib import Path
+    from deskmemory import cloud, phone_delivery
+
+    api, _, _ = env
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.setattr(cloud, "drive_token", lambda *_: TOKEN)
+    (tmp_path / cloud.REFRESH_FILE).write_bytes(b"test")
+    client = phone_delivery.Delivery(tmp_path, CHANNEL, KEY, phone_delivery.binding(tmp_path), lambda: None)
+    events, notices = [], []
+    update = client._progress
+
+    def watch(*args):
+        update(*args)
+        events.append(client.transfers()["transfers"][0])
+
+    def notify(name):
+        # Re-entering the status reader from an OS hook must not deadlock.
+        notices.append((name, (client.inbox / name).stat().st_size, client.transfers()["transfers"][0]["state"]))
+        raise OSError("no tray")  # saving and acknowledgement still succeed
+
+    client._progress = client.box.progress = watch
+    client.notify = notify
+    (client.outgoing / "data.bin").write_bytes(b"p" * (5 * pd.BLOCK))
+    api.lost_reply = True
+    with pytest.raises(drive.DriveError):
+        client.drain(client.bound)
+    assert events[-1]["state"] == "failed"
+    assert all(row["progress"] < 1 for row in events)
+    assert any(0 < row["progress"] < 1 and row["state"] == "active" for row in events)
+    client.drain(client.bound)
+    assert len({row["id"] for row in events}) == 1
+    assert events[-1]["state"] == "done" and events[-1]["progress"] == 1 and not notices
+
+    events.clear()
+    (client.inbox / "report.pdf").write_bytes(b"original")
+    api.phone(b"x" * (pd.BLOCK + 23), name="report.pdf")
+    api.deny_delete = True
+    with pytest.raises(drive.DriveError):
+        client.box.receive(client.bound)
+    assert events[-1]["state"] == "done" and events[-1]["progress"] == 1
+    assert all(row["direction"] == "receive" for row in events)
+    assert any(0 < row["progress"] < 1 for row in events)
+    assert notices == [("report (1).pdf", pd.BLOCK + 23, "done")]
+    api.deny_delete = False
+    assert client.box.receive(client.bound) == 0
+    assert len(client.transfers()["transfers"]) == 2 and len(notices) == 1
+    client.stop()
+
+
+def test_partial_or_tampered_transfer_never_reports_completion(env):
+    api, new, _ = env
+    client = new()
+    events = []
+    client.progress = lambda *event: events.append(event)
+    fid = api.phone(b"y" * (pd.BLOCK + 1))
+    api.content[fid] = api.content[fid][:-1] + bytes([api.content[fid][-1] ^ 1])
+    assert client.receive(LIVE) == 0
+    assert [event[-1] for event in events] == ["active", "active", "failed"]
+    assert not list(client.inbox.iterdir()) and fid in api.files
+
+
+def test_simultaneous_lanes_share_one_refresh_without_holding_transport_guard(env):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    _, new, _ = env
+    box = new()
+    entered, release = Event(), Event()
+    refreshed = []
+
+    def token():
+        refreshed.append(True)
+        entered.set()
+        release.wait(3)
+        return TOKEN
+
+    box.get_token = token
+    with ThreadPoolExecutor(max_workers=3) as workers:
+        futures = [workers.submit(box._access_token, LIVE) for _ in range(3)]
+        try:
+            assert entered.wait(3)
+            assert box._guard.acquire(timeout=.5)
+            box._guard.release()
+        finally:
+            release.set()
+        assert [f.result(timeout=3) for f in futures] == [TOKEN] * 3
+        assert refreshed == [True]

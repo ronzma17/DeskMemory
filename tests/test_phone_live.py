@@ -344,3 +344,116 @@ def test_real_desktop_pin_and_account_change_invalidate_pairing(bridge, tmp_path
         assert phone.command({"action": "status"}, proof)["state"] == "off"
     finally:
         desktop.stop_phone()
+
+
+def test_live_progress_and_receipt_only_after_publication(bridge, monkeypatch):
+    import threading
+
+    a, c = bridge, bridge.client
+    a.command("start")
+    server = a.live.server
+    name = "报告.pdf"
+    headers = {"X-DM-Name": base64.b64encode(name.encode()).decode()}
+    notified = []
+    a.live.notify = notified.append
+    assert c.call("v1/upload", b"x", headers)[0] == 401
+    assert server.transfers() == []
+    c.pair()
+    assert c.call("v1/upload", b"x", {"X-DM-Name": "Li4veA=="})[0] == 400
+    assert server.transfers() == []
+    assert c.call("v1/upload", b"prev", headers)[0] == 200
+    first, = server.transfers()
+    assert first["name"] == name and first["state"] == "done"
+    assert notified == [name]
+
+    # Keep a real upload in flight after the first block. Its original
+    # filename may change on publication when another file already exists.
+    paused, resume = threading.Event(), threading.Event()
+    original = server.drop.receive
+
+    def intercept(name, stream, size, active):
+        class Pause:
+            def read(self, n):
+                chunk = stream.read(n)
+                if not paused.is_set():
+                    paused.set()
+                    assert resume.wait(4)
+                return chunk
+
+        return original(name, Pause(), size, active)
+
+    monkeypatch.setattr(server.drop, "receive", intercept)
+    data = b"x" * live.BLOCK * 2
+    with ThreadPoolExecutor(1) as workers:
+        result = workers.submit(c.call, "v1/upload", data, headers)
+        try:
+            assert paused.wait(3)
+            row, old = server.transfers()
+            assert old == first and row["id"] != first["id"]
+            assert row == dict(id=row["id"], mode="live", direction="receive", name=name,
+                               at=row["at"], progress=.5, state="active")
+            assert isinstance(row["at"], float)
+            row["state"] = "changed"
+            assert server.transfers()[0]["state"] == "active"
+            assert notified == [name]
+        finally:
+            resume.set()
+        status, saved = result.result()
+    final, old = server.transfers()
+    assert status == 200 and saved["name"] == "报告 (1).pdf"
+    assert final["id"] == row["id"] and final["state"] == "done" and final["progress"] == 1
+    assert final["name"] == saved["name"] and old == first
+    assert notified == [name, saved["name"]]
+    assert (a.folder / FROM_PHONE / saved["name"]).read_bytes() == data
+    assert "transfers" not in c.call("v1/status")[1]
+    c.call("v1/disconnect")
+    assert server.transfers() == []
+
+
+def test_live_write_failure_never_shows_done_or_notifies(bridge, monkeypatch):
+    from deskmemory import phone_drop
+
+    notices = []
+    bridge.live.notify = notices.append
+    bridge.command("start")
+    bridge.client.pair()
+    server = bridge.live.server
+
+    def fail(*args, **kwargs):
+        row, = server.transfers()
+        assert row["state"] == "active" and row["progress"] < 1
+        raise OSError("disk write failed")
+
+    monkeypatch.setattr(phone_drop, "_write_chunk", fail)
+    status, _ = bridge.client.call("v1/upload", b"data", {"X-DM-Name": "YS50eHQ="})
+    row, = server.transfers()
+    assert status == 507 and row["state"] == "failed" and row["progress"] < 1
+    assert not notices and not list((bridge.folder / FROM_PHONE).iterdir())
+
+
+def test_live_receipts_bounded_expiring_and_resilient_to_notification_error(bridge, monkeypatch):
+    now = [time.time()]
+    monkeypatch.setattr(live, "time", SimpleNamespace(time=lambda: now[0], monotonic=time.monotonic))
+    notified = []
+
+    def unavailable(name):
+        notified.append(name)
+        raise RuntimeError("notifications unavailable")
+
+    bridge.live.notify = unavailable
+    bridge.command("start")
+    bridge.client.pair()
+    server = bridge.live.server
+    for i in range(14):
+        name = f"empty-{i}.pdf"
+        h = {"X-DM-Name": base64.b64encode(name.encode()).decode()}
+        assert bridge.client.call("v1/upload", b"", h)[0] == 200
+        now[0] += 1
+    recent = server.transfers()
+    assert len(notified) == 14 and len(recent) == 12
+    assert [r["name"] for r in recent] == list(reversed(notified[-12:]))
+    assert all(r["state"] == "done" and r["progress"] == 1 for r in recent)
+    now[0] += 58
+    assert [r["name"] for r in server.transfers()] == [notified[-1]]
+    now[0] += 1
+    assert not server.transfers()

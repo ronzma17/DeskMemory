@@ -4,6 +4,7 @@ All files, user directories and authorizations are temporary fixtures. Only
 the local desktop UI uses loopback HTTP, as it does in the packaged app.
 """
 import json
+from types import SimpleNamespace
 import threading
 import time
 from http.server import ThreadingHTTPServer
@@ -27,6 +28,8 @@ def _until(check):
 def test_window_drag_delivery_and_return(browser, profile, tmp_path, monkeypatch):
     api, _, _ = profile
     _add(api, "This is not a file upload")
+    notifications = []
+    api.recorder = SimpleNamespace(phone_received=lambda: notifications.append("saved"))
     root = Path(api.data_dir)
     home = tmp_path / "synthetic-user"
     home.mkdir()
@@ -59,7 +62,7 @@ def test_window_drag_delivery_and_return(browser, profile, tmp_path, monkeypatch
             # unmodified production server, authentication, CSP and HTTP body.
             page.add_init_script("""
                 const originalFetch = window.fetch.bind(window);
-                window.fetch = (url, opts) => url === '/api/phone'
+                window.fetch = (url, opts) => ['/api/phone','/api/phone/transfers'].includes(url)
                   ? originalFetch(url, opts) : new Promise(() => {});
             """)
             page.goto(f"http://127.0.0.1:{server.server_port}/?t=test-only")
@@ -75,7 +78,7 @@ def test_window_drag_delivery_and_return(browser, profile, tmp_path, monkeypatch
             original = b"private offer 12345" * 73001
             source.write_bytes(original)
             _native_drag(page, '#dropOv [data-send="drive"]', source)
-            playwright.expect(page.locator("#phoneProgress")).to_contain_text("1 queued")
+            playwright.expect(page.locator("#phoneProgress")).to_contain_text("Uploaded to Google Drive", timeout=8000)
             delivery = api.phone().mirror.delivery
             _until(lambda: len(fake.files) == 2 and delivery.status()["drivePending"] == 0)
             row, = [r for r in fake.files.values() if "-p-" in r["name"]]
@@ -89,6 +92,12 @@ def test_window_drag_delivery_and_return(browser, profile, tmp_path, monkeypatch
             _until(lambda: fid not in fake.files)
             assert target.read_bytes() == b"keep"
             assert (target.parent / "报价 + #1 (1).pdf").read_bytes() == b"returned content"
+            playwright.expect(page.locator("#phoneProgress .phoneReceive b").first).to_contain_text("报价 + #1 (1).pdf")
+            assert notifications == ["saved"]
+            events = api.phone().transfers("")["transfers"]
+            assert len(events) == 2
+            assert all(e["progress"] == 1 and e["state"] == "done" for e in events)
+            assert {e["direction"] for e in events} == {"send", "receive"}
             assert api.store.conn.total_changes == before
             assert not errors
         finally:

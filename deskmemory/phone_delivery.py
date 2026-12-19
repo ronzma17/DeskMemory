@@ -8,12 +8,17 @@ from __future__ import annotations
 import hashlib
 import re
 import threading
+import time
 from pathlib import Path
 
 from . import cloud
 from .phone_drop import FROM_PHONE, TO_PHONE, Drop, _check_dir, _entry
 
 POLL_SECONDS = 6
+FOCUS_POLL = 1
+FOCUS_LIFETIME = 5
+EVENT_LIFETIME = 60
+MAX_RECENT = 12
 MAX_RETRY = 180
 
 
@@ -44,6 +49,13 @@ class Delivery:
         self.stopped = threading.Event()
         self.wake = threading.Event()
         self.failed = {"send": False, "receive": False}
+        self._guard = threading.Lock()
+        self._events = {}
+        self._focus_until = 0.0
+        self._inbox_wake = threading.Event()
+        self._started = False
+        self._allowed = lambda: True
+        self.notify = lambda name: None
 
         def token():
             if not self.bound():
@@ -53,6 +65,87 @@ class Delivery:
                 raise PermissionError
             return result
         self.box = DriveBox(self.root, channel, key, self.inbox, token)
+        if hasattr(self.box, "progress"):
+            self.box.progress = self._progress
+
+    def _active(self):
+        try:
+            return self.bound() and self._allowed()
+        except Exception:
+            return False
+
+    def focus(self):
+        """Sustain faster checks while the unlocked transfer panel is visible."""
+        if not self._active():
+            return
+        now = time.monotonic()
+        with self._guard:
+            wake = now >= self._focus_until
+            self._focus_until = now + FOCUS_LIFETIME
+        if wake:
+            self._inbox_wake.set()
+
+    def _wait_receive(self, began=None):
+        # Re-evaluate a sleeping idle lane on the first focus. Repeated panel
+        # requests neither start parallel GETs nor restart the poll interval.
+        began = time.monotonic() if began is None else began
+        while True:
+            self._inbox_wake.clear()
+            if self.stopped.is_set():
+                return
+            with self._guard:
+                focused = time.monotonic() < self._focus_until
+            interval = min(FOCUS_POLL, POLL_SECONDS) if focused else POLL_SECONDS
+            remaining = began + interval - time.monotonic()
+            if remaining <= 0 or not self._inbox_wake.wait(remaining):
+                return
+
+    def _trim(self, now):
+        recent = 0
+        for ident in reversed(list(self._events)):
+            row = self._events[ident]
+            if row["state"] != "active":
+                recent += 1
+                if recent > MAX_RECENT or now - row["at"] >= EVENT_LIFETIME:
+                    del self._events[ident]
+
+    def _progress(self, direction, source, name, progress, state):
+        # Neither a Drive file ID nor a channel ID is sent to the page. Both
+        # worker lanes update a single in-memory row per immutable transfer.
+        ident = hashlib.sha256(f"{self.channel}:{direction}:{source}".encode()).hexdigest()[:32]
+        permitted = state != "done" or self._active()
+        with self._guard:
+            if self.stopped.is_set():
+                return
+            previous = self._events.get(ident)
+            if direction == "send" and state == "active" and progress > 0 and previous is None:
+                return  # staging identity changed after drain selected the item
+            if previous and previous["state"] == "done":
+                return
+            self._events.pop(ident, None)
+            if not permitted:
+                return
+            if state == "failed" and previous:
+                progress = previous["progress"]
+            now = time.time()
+            self._events[ident] = dict(id=ident, direction=direction, name=name, state=state,
+                                       progress=1.0 if state == "done" else min(.99, max(0., progress)),
+                                       at=now)
+            self._trim(now)
+        # A tray callback cannot block the status reader or affect a receipt.
+        if direction == "receive" and state == "done" and self._active():
+            try:
+                self.notify(name)
+            except Exception:
+                pass
+
+    def transfers(self):
+        visible = self._active()
+        with self._guard:
+            self._trim(time.time())
+            if not visible or self.stopped.is_set():
+                return {"transfers": []}
+            return {"transfers": [row.copy() for row in reversed(self._events.values())]}
 
     def bound(self):
         try:
@@ -86,7 +179,13 @@ class Delivery:
         for path, item in self._pending():
             if not active():
                 return
-            self.box.send(path, item["name"], active)
+            self._progress("send", item["id"], item["name"], 0, "active")
+            try:
+                self.box.send(path, item["name"], active)
+            except Exception:
+                self._progress("send", item["id"], item["name"], 0, "failed")
+                raise
+            self._progress("send", item["id"], item["name"], 1, "done")
             # Only retire our staging copy, never a newer file which happens
             # to have the same basename. An interrupted upload stays queued.
             if not active():
@@ -96,12 +195,20 @@ class Delivery:
                 path.unlink()
 
     def start(self, allowed):
-        def active():
-            return not self.stopped.is_set() and allowed() and self.bound()
+        with self._guard:
+            if self._started or self.stopped.is_set():
+                return
+            self._started = True
+            self._allowed = allowed
+        active = self._active
 
         def run(direction):
             delay = 0
             while not self.stopped.is_set():
+                began = time.monotonic()
+                if direction == "receive":
+                    with self._guard:
+                        self._trim(time.time())  # expire names even when the panel stays closed
                 try:
                     if active():
                         self.check()
@@ -117,11 +224,14 @@ class Delivery:
                     # No bearer credentials, file names or provider replies in logs.
                     self.failed[direction] = True
                     delay = min(MAX_RETRY, max(POLL_SECONDS, 2 * delay))
-                if direction == "send":
-                    self.wake.wait(delay or 30)
+                if delay:
+                    # Focus changes and subsequent drops never bypass backoff.
+                    self.stopped.wait(delay)
+                elif direction == "send":
+                    self.wake.wait(30)
                     self.wake.clear()
                 else:
-                    self.stopped.wait(delay or POLL_SECONDS)
+                    self._wait_receive(began)
 
         for lane in ("receive", "send"):
             threading.Thread(target=run, args=(lane,), daemon=True, name="phone-" + lane).start()
@@ -143,3 +253,8 @@ class Delivery:
     def stop(self):
         self.stopped.set()
         self.wake.set()
+        self._inbox_wake.set()
+        with self._guard:
+            self._events.clear()
+            self._allowed = lambda: False
+            self.notify = lambda name: None

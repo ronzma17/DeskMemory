@@ -180,7 +180,9 @@ def seal(payload, key):
 
 class Mirror:
     """One small export at a time. No loop when disabled, no desktop Store lock."""
-    def __init__(self, root, lock, blocked, settings=None):
+    def __init__(self, root, lock, blocked, settings=None, notify=None):
+        self.notify = notify or (lambda name: None)
+        self.arrivals = None
         self.settings = settings
         self.delivery = None
         self.root, self.lock, self.blocked = Path(root), lock, blocked
@@ -230,13 +232,18 @@ class Mirror:
         if self.worker:
             return
         self.worker = threading.Event()
+        key = self.current
+        def active():
+            return (self.current is key and not self.closed and not self.blocked()
+                    and self.lock.valid(self.proof) and self.owner == self._owner())
         if self.delivery:
-            delivery = self.delivery
-            def active():
-                return (self.delivery is delivery and self.current is delivery.key and not self.closed
-                        and not self.blocked() and self.lock.valid(self.proof)
-                        and self.owner == self._owner())
-            delivery.start(active)
+            self.delivery.notify = self.notify
+            self.delivery.start(active)
+        else:
+            from .phone_arrivals import Arrivals
+            from .phone_drop import FROM_PHONE
+            self.arrivals = Arrivals(self.folder / FROM_PHONE, active, self.notify)
+            self.arrivals.start()
         def run(stop):
             while not stop.wait(INTERVAL):
                 try:
@@ -254,6 +261,9 @@ class Mirror:
             if self.worker:
                 self.worker.set()
                 self.worker = None
+            if self.arrivals:
+                self.arrivals.stop()
+                self.arrivals = None
             if self.delivery:
                 self.delivery.stop()
                 if forget:
@@ -408,7 +418,42 @@ class Phone:
         self.root = Path(api.data_dir)
         self.closed = False
         self.live = Live(self.root, Path.home() / "DeskMemory Drop")
-        self.mirror = Mirror(self.root, api.lock, self._blocked, api._settings)
+        self.live.notify = self._received
+        self.mirror = Mirror(self.root, api.lock, self._blocked, api._settings, self._received)
+
+    def _received(self, _name):
+        # Tray notices never include file names or paths.
+        notify = getattr(getattr(self.api, "recorder", None), "phone_received", None)
+        if notify and not self._blocked():
+            notify()
+
+    def transfers(self, proof):
+        """Read a bounded event buffer. Never wait for Drive or enumerate network hosts."""
+        empty = {"active": False, "transfers": []}
+        if self._blocked() or not self.api.lock.valid(proof):
+            return empty
+        mirror = self.mirror
+        generation, delivery, arrivals = mirror.generation, mirror.delivery, mirror.arrivals
+        server = self.live.server
+        rows = []
+        active = False
+        if delivery or arrivals:
+            mirror.proof = proof
+            active = True
+            if delivery:
+                delivery.focus()
+                rows.extend(dict(event, mode="drive") for event in delivery.transfers()["transfers"])
+            elif arrivals:
+                rows.extend(arrivals.transfers())
+        if server and server.peer and server.active():
+            active = True
+            rows.extend(server.transfers())
+        if (self._blocked() or not self.api.lock.valid(proof) or mirror.generation != generation
+                or server is not self.live.server or delivery is not mirror.delivery
+                or arrivals is not mirror.arrivals):
+            return empty
+        rows.sort(key=lambda row: row["at"], reverse=True)
+        return {"active": active, "transfers": rows}
 
     def _blocked(self):
         return (self.closed or self.api._restore.get("running") or self.api._switched
@@ -489,12 +534,19 @@ class Phone:
                 **self.mirror.status(), **result}
 
     def open_folder(self, what):
-        if what == "phoneSync":
+        from .phone_drop import FROM_PHONE
+        if what in ("phoneSync", "phoneSyncReceived"):
             if not self.mirror.current:
                 raise ValueError("Sync disabled")
-            path = self.mirror.delivery.inbox if self.mirror.delivery else self.mirror.folder
+            delivery = self.mirror.delivery
+            path = delivery.inbox if delivery else self.mirror.folder
+            if not delivery and what == "phoneSyncReceived":
+                _check_dir(path)
+                path = path / FROM_PHONE
         else:
             path = Drop(self.live.folder).root
+            if what == "phoneReceived":
+                path = path / FROM_PHONE
         _check_dir(path)
         return path
 

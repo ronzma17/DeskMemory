@@ -28,7 +28,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from . import drive
-from .phone_drop import MAX_BYTES, _check_dir, _name, _write_chunk
+from .phone_drop import MAX_BYTES, _check_dir, _entry, _name, _write_chunk
 
 BLOCK = 1024 * 1024
 OVERHEAD = 12 + 16  # AES.GCM combined nonce, ciphertext and tag
@@ -175,18 +175,40 @@ class DriveBox:
         self._token = None
         self._expiry = 0.0
         self._guard = threading.Lock()
+        self._refresh = None
+        self.progress = lambda direction, source, name, progress, state: None
         self._next_cleanup = 0.0
         self._cursor = ""
         self._acked = {}  # a stale list page might briefly repeat a confirmed deletion
 
-    def _call(self, active, method, url, **kwargs):
-        for attempt in range(2):
+    def _access_token(self, active):
+        # At most one lane refreshes authorization. Network I/O never owns
+        # the guard. Other lanes can check cancellation while they wait.
+        while True:
             _check(active)
             with self._guard:
-                if self._expiry <= time.monotonic():
-                    self._token = self.get_token()
-                    self._expiry = time.monotonic() + 45 * 60
-                token = self._token
+                if self._expiry > time.monotonic():
+                    return self._token
+                waiting = self._refresh
+                if waiting is None:
+                    self._refresh = threading.Event()
+                    break
+            waiting.wait(1)
+        try:
+            token = self.get_token()
+            _check(active)
+            with self._guard:
+                self._token = token
+                self._expiry = time.monotonic() + 45 * 60
+            return token
+        finally:
+            with self._guard:
+                self._refresh.set()
+                self._refresh = None
+
+    def _call(self, active, method, url, **kwargs):
+        for attempt in range(2):
+            token = self._access_token(active)
             _check(active)
             try:
                 return _http(method, url, token, **kwargs)
@@ -225,7 +247,7 @@ class DriveBox:
             rows.append(row)
         return rows, page.get("nextPageToken", "")
 
-    def _put(self, label, size, chunks, active, *, description=None, replace_id=None):
+    def _put(self, label, size, chunks, active, *, description=None, replace_id=None, progress=None):
         meta = {"name": label}
         url = drive.UPLOAD
         if replace_id:
@@ -261,6 +283,8 @@ class DriveBox:
                             raise drive.DriveError("Incomplete upload")
                         del pending[:got - sent]
                         sent = got
+                        if progress:
+                            progress(sent / size)
                     else:
                         result = _json(response)
                         if (response.code not in (200, 201) or end != size or result.get("name") != label
@@ -292,8 +316,10 @@ class DriveBox:
                     raise ValueError("Queue identity mismatch")
                 return
             description = _description(self.cipher, label, name, st.st_size, time.time())
+            ident = _entry(Path(path), st)["id"]
             self._put(label, _wire_size(st.st_size), _chunks(self.cipher, label, f, st.st_size, active),
-                      active, description=description)
+                      active, description=description,
+                      progress=lambda value: self.progress("send", ident, name, value, "active"))
 
     def _delete(self, row, active):
         try:
@@ -382,7 +408,7 @@ class DriveBox:
                 continue
             _fsync_folder(self.inbox)
             self._write_receipt(receipt, label, "done")
-            return
+            return candidate.name
         raise OSError("Too many duplicates")
 
     def _download(self, row, name, size, receipt, active):
@@ -405,12 +431,14 @@ class DriveBox:
                             raise OSError("Interrupted transfer")
                         plain = _open(self.cipher, f"{label}:{index}:{size}", chunk)
                         pending = _write_chunk(f, plain, pending, final=index + 1 == _blocks(size))
+                        if index + 1 < _blocks(size):
+                            self.progress("receive", label, name, (index + 1) * BLOCK / size, "active")
                     if response.read(1):
                         raise ValueError("Unexpected trailing data")
                     f.flush()
                     os.fsync(f.fileno())
                     f.close()
-                    self._publish_received(tmp, name, receipt, label, active, original)
+                    return self._publish_received(tmp, name, receipt, label, active, original)
                 finally:
                     f.close()
                     tmp.unlink(missing_ok=True)
@@ -443,7 +471,15 @@ class DriveBox:
             receipt = self.receipts / label[len(prefix):]
             try:
                 if label not in self._acked and not self._received(receipt, label):
-                    self._download(row, name, size, receipt, active)
+                    self.progress("receive", label, name, 0, "active")
+                    try:
+                        saved = self._download(row, name, size, receipt, active)
+                    except Exception:
+                        self.progress("receive", label, name, 0, "failed")
+                        raise
+                    # Only receipt cleanup follows this point. An acknowledgement
+                    # retry cannot report failure or notify a second time.
+                    self.progress("receive", label, saved, 1, "done")
                     count += 1
             except (InvalidTag, ValueError):
                 continue

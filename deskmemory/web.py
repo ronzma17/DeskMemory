@@ -626,7 +626,7 @@ class Api:
         import os
         what = body.get("what")
         path = {"folder": Path(self.data_dir), "log": Path(self.data_dir) / "deskmemory.log"}.get(what)
-        if what in ("phone", "phoneSync"):
+        if what in ("phone", "phoneSync", "phoneReceived", "phoneSyncReceived"):
             path = self.phone().open_folder(what)
         if sys.platform == "darwin" and what in ("mac_screen", "mac_accessibility"):
             from . import mac_native                # 12-14: the System Settings pane to allow it
@@ -4063,6 +4063,12 @@ def make_handler(api: Api, token: str, port: int):
                     raise ValueError("expected a JSON object")
                 if url.path.startswith("/api/lock/"):
                     return self._json(self._lock_post(url.path, body))
+                if url.path == "/api/phone/transfers":
+                    # The default, unpaired profile must not start any network or file watcher.
+                    phone = getattr(api, "_phone", None)
+                    if phone is None:
+                        return self._json({"active": False, "transfers": []})
+                    return self._json(phone.transfers(self.headers.get("X-Unlock", "")))
                 if url.path == "/api/phone":
                     return self._json(api.phone().command(body, self.headers.get("X-Unlock", "")))
                 if url.path == "/api/lesson":

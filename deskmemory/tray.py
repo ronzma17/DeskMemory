@@ -352,6 +352,40 @@ def busy_now() -> bool:
 REMIND = {"en": ("Reminder", "{0} more"), "zh-Hans": ("提醒事项", "还有 {0} 项"), "zh-Hant": ("提醒事項", "還有 {0} 項")}
 
 
+class _PhoneNotices:
+    """Coalesce arrivals on the tray's existing refresh loop, without queuing private details."""
+
+    def __init__(self, window):
+        self.window = window
+        self.pending = threading.Event()
+        self.last = None
+
+    def _closed(self):
+        proc = self.window.proc
+        return proc is None or proc.poll() is not None
+
+    def received(self):
+        if self._closed():
+            self.pending.set()
+
+    def refresh(self, icon, title, data_dir):
+        if not self.pending.is_set():
+            return
+        self.pending.clear()
+        try:
+            now = time.monotonic()
+            if self.last is not None and now - self.last < 10:
+                return
+            if not self._closed() or busy_now() or not icon.visible:
+                return
+            lang = load_settings(data_dir).ui_lang
+            message = {"zh-Hans": "已收到 iPhone 发来的文件", "zh-Hant": "已收到 iPhone 傳來的檔案"}
+            self.last = now
+            icon.notify(message.get(lang, "File received from iPhone"), title)
+        except Exception:
+            pass  # Notifications are optional. The file has already been saved.
+
+
 IN_SAY = {"en": "In {0} {1} ({2}): ", "zh-Hans": "{0} {1}后（{2}）：", "zh-Hant": "{0} {1}後（{2}）："}
 IN_UNIT = {"en": ("min", "h", "days"), "zh-Hans": ("分钟", "小时", "天"), "zh-Hant": ("分鐘", "小時", "天")}
 
@@ -615,6 +649,9 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
 
     class RecorderHooks:
         """What the app's Settings page may see and do with the recorder in this tray."""
+        def phone_received(self):
+            phone_notices.received()
+
         def snipper(self):
             return snips[0] if snips else None
 
@@ -639,6 +676,7 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
     from .appwindow import AppWindow
     from .quicksearch import WindowModes
     window, modes = AppWindow(), WindowModes(cfg.data_dir)
+    phone_notices = _PhoneNotices(window)
     ui_lock = threading.Lock()
 
     def desktop_closed(proc):
@@ -839,7 +877,7 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
                 return
         from .ask import RELAY_TOKEN_FILE
         if sys.platform in ("win32","darwin") and (getattr(sys, "frozen", False) or any((cfg.data_dir / marker).exists()
-                                                        for marker in ("clipboard.enabled", RELAY_TOKEN_FILE))):
+                                                        for marker in ("clipboard.enabled", RELAY_TOKEN_FILE, "phone-sync-v1.dpapi"))):
             from .web import WebUI
             try:
                 with ui_lock:
@@ -867,6 +905,8 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
         while not control.stop.is_set():
             gate.refresh()
             refresh(icon)
+            if not quitting.is_set():
+                phone_notices.refresh(icon, name, cfg.data_dir)
             if error:      # recording can't work: say so plainly and close, rather than
                 stopped_box(cfg.data_dir, error[0])   # sit in the tray looking fine
                 quit_(icon, None)
