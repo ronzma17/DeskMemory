@@ -31,14 +31,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Configure the public iOS OAuth client when available
+      - name: Apply optional iOS OAuth client override
         env:
           IOS_CLIENT: ${{ vars.DESKMEMORY_GOOGLE_IOS_CLIENT_ID }}
         run: |
           if [[ -n "$IOS_CLIENT" ]]; then
             python3 tools/configure_iphone_google.py "$IOS_CLIENT"
           else
-            echo "::notice::Preview without Google login. Set DESKMEMORY_GOOGLE_IOS_CLIENT_ID for Drive."
+            echo "Using the public iOS OAuth client from the Xcode project."
           fi
       - name: Verify the iPhone device build without a signing identity
         run: |

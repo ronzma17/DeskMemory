@@ -2,6 +2,28 @@ import XCTest
 @testable import DeskMemory
 
 final class DriveLoginTests: XCTestCase {
+    @MainActor
+    func testAppBundleRegistersDriveLoginCallback() async throws {
+        // Read the built app, including Xcode's expanded Info.plist settings.
+        let info = try XCTUnwrap(Bundle.main.infoDictionary)
+        let id = try XCTUnwrap(info["DMGoogleIOSID"] as? String)
+        let client = try XCTUnwrap(DriveOAuth(identifier: id))
+        XCTAssertTrue(DriveLogin.configured)
+        let types = try XCTUnwrap(info["CFBundleURLTypes"] as? [[String: Any]])
+        let schemes = types.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
+        XCTAssertTrue(schemes.contains(client.scheme))
+
+        let attempt = DriveOAuth.Attempt()
+        let url = try client.start(attempt)
+        let request = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        let query = try XCTUnwrap(request.queryItems)
+        XCTAssertEqual(query.first { $0.name == "client_id" }?.value, id + ".apps.googleusercontent.com")
+        let redirect = try XCTUnwrap(query.first { $0.name == "redirect_uri" }?.value)
+        let callback = try XCTUnwrap(URL(string: redirect + "?code=test&state=" + attempt.state))
+        XCTAssertEqual(callback.scheme, client.scheme)
+        XCTAssertEqual(try client.exchange(callback, for: attempt)["code"], "test")
+    }
+
     func testOnlyDriveAndLiveCodesCanStartPairing() throws {
         let key = Data(repeating: 17, count: 32).base64EncodedString()
         let channel = String(repeating: "b", count: 32)
