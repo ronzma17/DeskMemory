@@ -5,52 +5,32 @@ struct RootView: View {
     @Environment(\.scenePhase) private var phase
     @StateObject private var inbox = TransferInbox()
     @State private var selected = 0
-    @State private var settings = false
     var body: some View {
         Group {
             if let session = connection.session {
-                let watch = TransferInbox.Watch(connection, active: phase == .active && !settings,
-                                                visible: selected == 3)
+                let watch = TransferInbox.Watch(connection, active: phase == .active && selected != 3,
+                                                visible: selected == 0)
                 TabView(selection: $selected) {
-                    NavigationStack {
-                        Home()
-                            .toolbar {
-                                ToolbarItem(placement: .principal) {
-                                    HStack(spacing: 7) {
-                                        PixelBrain(side: 32)
-                                        Text("DeskMemory").font(.headline.weight(.heavy))
-                                    }
-                                    .accessibilityAddTraits(.isHeader)
-                                }
-                                ToolbarItem(placement: .topBarTrailing) {
-                                    Button { settings = true } label: {
-                                        Image(systemName: "gearshape")
-                                    }
-                                    .accessibilityLabel(wording("Connection", "连接设置"))
-                                    .accessibilityIdentifier("connection.settings")
-                                }
-                            }
-                    }
-                    .tabItem { Label(wording("Search", "搜索"), systemImage: "magnifyingglass") }.tag(0)
-                    NavigationStack { Timeline(today: session.today) }
-                        .tabItem { Label(wording("Timeline", "时间线"), systemImage: "clock") }.tag(1)
-                    NavigationStack { Library() }
-                        .tabItem { Label(wording("Library", "记录库"), systemImage: "books.vertical") }.tag(2)
-                    NavigationStack { Transfers(session: session, openSettings: { settings = true }) }
-                        .tabItem { Label(wording("Transfer", "秒传"), systemImage: "arrow.up.arrow.down") }.tag(3)
-                        .badge(inbox.badge(for: watch))
+                    NavigationStack { Transfers(session: session, openSettings: { selected = 3 }) }
+                        .tabItem { Label(wording("Transfer", "秒传"), systemImage: "arrow.up.arrow.down") }
+                        .tag(0).badge(inbox.badge(for: watch))
+                    NavigationStack { SearchAndAsk() }
+                        .tabItem { Label(wording("Search & Ask", "搜索问答"), systemImage: "magnifyingglass") }
+                        .tag(1)
+                    NavigationStack { Library(today: session.today) }
+                        .tabItem { Label(wording("Library", "记录库"), systemImage: "books.vertical") }
+                        .tag(2)
+                    SettingsPage(session: session)
+                        .tabItem { Label(wording("Settings", "设置"), systemImage: "gearshape") }
+                        .tag(3)
                 }
                 .id(connection.modeID)
                 .environmentObject(inbox)
                 .task(id: watch) { await inbox.watch(watch, connection: connection) }
                 .privacySensitive()
-                .sheet(isPresented: $settings) { ConnectionSheet(session: session) }
-                .onChange(of: connection.modeID) { _, _ in
-                    settings = false
-                    if selected != 3 || !connection.isSnapshot { selected = 0 }
-                }
+                .onChange(of: connection.modeID) { _, _ in selected = 0 }
             } else {
-                Welcome().onAppear { settings = false; selected = 0; inbox.clear() }
+                Welcome().onAppear { selected = 0; inbox.clear() }
             }
         }
         .tint(Paper.accent)
@@ -208,9 +188,8 @@ private struct PairControl: View {
     }
 }
 
-private struct ConnectionSheet: View {
+private struct SettingsPage: View {
     @EnvironmentObject private var connection: Connection
-    @Environment(\.dismiss) private var dismiss
     @State private var pairing = false
     @State private var removing = false
     let session: SessionInfo
@@ -228,10 +207,10 @@ private struct ConnectionSheet: View {
                             LabeledContent(wording("Copy created", "副本生成于"),
                                            value: date.formatted(date: .abbreviated, time: .shortened))
                         }
-                        SnapshotStatus(showDate: false)
+                        SnapshotStatus()
                         if !connection.isCloud {
-                            Text(wording("This copy is offline only. To resume sync, scan the Google Drive code in iPhone on your computer.",
-                                         "当前副本仅供离线查看。请扫描电脑端「iPhone」里的 Google Drive 二维码以恢复同步。"))
+                            Text(wording("Scan your computer’s Google Drive code to resume sync.",
+                                         "扫描电脑端的 Google Drive 二维码即可恢复同步。"))
                         }
                         if let problem = connection.snapshotProblem { Text(problem).foregroundStyle(Paper.error) }
                         LabeledContent(wording("On-device AI", "本机 AI"), value: OnDeviceAnswer.available
@@ -239,10 +218,10 @@ private struct ConnectionSheet: View {
                     }
                 }
                 if !connection.isDemo {
-                    Section(wording("Connection options", "连接选项")) {
+                    Section(wording("Pair a computer", "绑定电脑")) {
                         if connection.hasSnapshot {
-                            Text(wording("Pairing a new Google Drive code replaces this copy and inbox. Save important files first.",
-                                         "重新绑定 Google Drive 会替换离线副本和收件缓存。请先另存重要文件。"))
+                            Text(wording("Re-pairing replaces the offline copy and inbox. Save important files first.",
+                                         "重新绑定会替换离线副本和收件缓存。请先另存重要文件。"))
                         }
                         PairControl(pairing: $pairing)
                     }.font(.callout)
@@ -253,18 +232,18 @@ private struct ConnectionSheet: View {
                     }
                     if !connection.isDemo {
                         DisclosureGroup(wording("Google Drive sync", "Google Drive 同步")) {
-                            Text(wording("Google Drive syncs while DeskMemory is open. You can search saved records offline. Deleted records disappear after the next successful sync.",
-                                         "打开应用时通过 Google Drive 自动同步。已保存的记录支持离线搜索。电脑删除的记录会在下次同步成功后消失。"))
+                            Text(wording("DeskMemory syncs automatically while open. Saved records are read-only and searchable offline. Deletions sync with the next update.",
+                                         "打开应用时自动同步。记录只读，支持离线搜索。电脑上删除的记录会在下次同步后消失。"))
                         }
                     }
-                }.font(.callout)
-                Section(wording("Privacy", "隐私")) {
-                    Text(wording("Records stay read-only. The app never reads your iPhone clipboard. Copies made with Copy expire after five minutes.",
-                                 "记录仅供查看。应用不会读取手机剪贴板。通过「复制」按钮复制的内容将在五分钟后过期。"))
+                    DisclosureGroup(wording("Privacy", "隐私")) {
+                        Text(wording("Clipboard files are sent only when you tap Paste. Copies made here expire after five minutes.",
+                                     "仅点「粘贴」时才会发送剪贴板中的文件。在这里复制的内容 5 分钟后过期。"))
+                    }
                 }.font(.callout)
                 Section {
                     Button(role: .destructive) {
-                        if connection.isSnapshot { removing = true } else { disconnect() }
+                        if connection.isSnapshot { removing = true } else { connection.disconnect() }
                     } label: {
                         Text(disconnectLabel)
                     }
@@ -273,32 +252,20 @@ private struct ConnectionSheet: View {
                 }
             }
             .scrollContentBackground(.hidden).deskPage()
-            .navigationTitle(wording("Connection", "连接设置"))
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(wording("Done", "完成")) { dismiss() }.disabled(pairing)
-                }
-            }
-            .interactiveDismissDisabled(pairing)
+            .navigationTitle(wording("Settings", "设置"))
             .alert(wording("Remove this offline copy?", "移除此离线副本？"), isPresented: $removing) {
                 Button(wording("Cancel", "取消"), role: .cancel) {}
-                Button(wording("Remove", "移除"), role: .destructive) { disconnect() }
+                Button(wording("Remove", "移除"), role: .destructive) { connection.disconnect() }
             } message: {
                 Text(wording("This removes the copy from this app. Files in your cloud drive and on the computer remain.",
                              "仅从此应用移除副本。云盘和电脑上的文件将保留。"))
             }
         }
     }
-
-    private func disconnect() {
-        dismiss()
-        connection.disconnect()
-    }
 }
 
 private struct SnapshotStatus: View {
     @EnvironmentObject private var connection: Connection
-    var showDate = true
 
     var body: some View {
         if connection.snapshotRefreshing {
@@ -312,9 +279,6 @@ private struct SnapshotStatus: View {
                         .accessibilityLabel(wording("Saved offline", "已保存到本机"))
                     Text("Google Drive")
                 }
-                if showDate, let date = connection.snapshotDate {
-                    Text(date.formatted(date: .numeric, time: .shortened)).lineLimit(1)
-                }
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("sync.status")
@@ -322,9 +286,11 @@ private struct SnapshotStatus: View {
     }
 }
 
-private struct Home: View {
+private struct SearchAndAsk: View {
+    private enum Mode: String { case search, ask, chat }
+
     @EnvironmentObject private var connection: Connection
-    @State private var ai = false
+    @State private var mode = Mode.search
     @State private var localAI = false
     @Environment(\.scenePhase) private var phase
     private var askTitle: String {
@@ -333,6 +299,8 @@ private struct Home: View {
     }
     @State private var search = ""
     @State private var submitted = ""
+    @State private var chatSearch = ""
+    @State private var submittedChat = ""
     @State private var question = ""
     @State private var confirmedQuestion = ""
     @State private var answer: Answer?
@@ -343,29 +311,19 @@ private struct Home: View {
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 10) {
-                HStack {
-                    if connection.isSnapshot {
-                        SnapshotStatus()
-                    } else {
-                        Label(wording("Demo", "演示模式"), systemImage: "sparkles.rectangle.stack")
-                            .lineLimit(1)
-                    }
-                    Spacer()
-                    Label(wording("Read only", "只读"), systemImage: "lock.fill").layoutPriority(1)
-                }
-                .font(.caption.weight(.medium)).foregroundStyle(Paper.muted)
-                if connection.isSnapshot {
-                    if !connection.snapshotRefreshing, let problem = connection.snapshotProblem {
-                        Label(problem, systemImage: "exclamationmark.triangle")
-                            .font(.footnote).foregroundStyle(Paper.error)
-                    }
-                }
                 HStack(spacing: 4) {
-                    mode(false, wording("Search", "搜索"), "magnifyingglass")
-                    mode(true, askTitle, connection.isSnapshot && !localAI ? "text.magnifyingglass" : "sparkles")
+                    segment(.search, wording("Search", "搜索"), "magnifyingglass")
+                    segment(.ask, connection.isSnapshot && !localAI ? wording("Ask", "提问") : wording("Ask AI", "问 AI"),
+                            connection.isSnapshot && !localAI ? "text.magnifyingglass" : "sparkles")
+                    segment(.chat, wording("Chats", "聊天"), "bubble.left.and.bubble.right")
                 }
-                SearchField(text: ai ? $question : $search, ai: ai, actionLabel: askTitle) {
-                    if ai {
+                switch mode {
+                case .search:
+                    SearchField(text: $search) {
+                        submitted = search.trimmingCharacters(in: .whitespacesAndNewlines)
+                    }
+                case .ask:
+                    SearchField(text: $question, ai: true, actionLabel: askTitle) {
                         let query = question.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !query.isEmpty, request == nil else { return }
                         if query.unicodeScalars.count > 2_000 {
@@ -373,21 +331,37 @@ private struct Home: View {
                             return
                         }
                         ask(query)
-                    } else {
-                        submitted = search.trimmingCharacters(in: .whitespacesAndNewlines)
+                    }
+                    .disabled(request != nil)
+                case .chat:
+                    SearchField(text: $chatSearch) {
+                        submittedChat = chatSearch.trimmingCharacters(in: .whitespacesAndNewlines)
                     }
                 }
-                .disabled(request != nil && ai)
             }
             .padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 8)
-            if ai {
+            switch mode {
+            case .search:
+                RecordFeed(kind: "all", query: submitted, day: "").id(submitted)
+            case .ask:
                 askPanel
-            } else {
-                RecordFeed(kind: "all", query: submitted, day: "")
-                    .id(submitted)
+            case .chat:
+                RecordFeed(kind: "chat", query: submittedChat, day: "").id(submittedChat)
             }
         }
         .deskPage()
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: 7) {
+                    PixelBrain(side: 32)
+                    Text("DeskMemory").font(.headline.weight(.heavy))
+                    if connection.isDemo {
+                        Text(wording("Demo", "演示")).font(.caption).foregroundStyle(Paper.muted)
+                    }
+                }
+                .accessibilityAddTraits(.isHeader)
+            }
+        }
         .task(id: phase) {
             if phase == .active && connection.isSnapshot { localAI = OnDeviceAnswer.available }
             if phase == .background && connection.isSnapshot { stopWaiting() }
@@ -404,20 +378,25 @@ private struct Home: View {
         }
     }
 
-    private func mode(_ value: Bool, _ label: String, _ icon: String) -> some View {
-        Button { ai = value } label: {
-            Label(label, systemImage: icon)
-                .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
-                .foregroundStyle(ai == value ? Paper.ink : Paper.muted)
-                .background {
-                    if ai == value {
-                        RoundedRectangle(cornerRadius: 8).fill(Paper.panel)
-                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Paper.edge, lineWidth: 1.5))
-                    }
+    private func segment(_ value: Mode, _ label: String, _ icon: String) -> some View {
+        Button { mode = value } label: {
+            ViewThatFits(in: .horizontal) {
+                Label(label, systemImage: icon).fixedSize()
+                Text(label)
+            }
+            .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
+            .foregroundStyle(mode == value ? Paper.ink : Paper.muted)
+            .background {
+                if mode == value {
+                    RoundedRectangle(cornerRadius: 8).fill(Paper.panel)
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Paper.edge, lineWidth: 1.5))
                 }
-                .contentShape(Rectangle())
+            }
+            .contentShape(Rectangle())
         }
-        .accessibilityAddTraits(ai == value ? .isSelected : [])
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("mode.\(value.rawValue)")
+        .accessibilityAddTraits(mode == value ? .isSelected : [])
     }
 
     private var askPanel: some View {
@@ -443,14 +422,12 @@ private struct Home: View {
                 } else {
                     if connection.isSnapshot {
                         DeskNotice(symbol: "iphone", title: askTitle, message: localAI
-                            ? wording("Your iPhone answers using matching records on this device. No upload or credits.",
-                                      "使用 iPhone 本机模型和已同步的相关记录回答。无需上传或消耗点数。")
-                            : wording("Search the saved copy in everyday language. On-device AI is unavailable, so you’ll see matching records.",
-                                      "用一句话查找已同步的内容。本机 AI 暂不可用，将直接列出相关记录。"))
+                            ? wording("Answers use only records on this iPhone.",
+                                      "仅使用本机模型和已同步的记录。")
+                            : wording("On-device AI is unavailable. Ask a question to find related records.",
+                                      "本机 AI 暂不可用，输入问题可查找相关记录。"))
                     } else {
-                        DeskNotice(symbol: "sparkles", title: wording("Ask about your memories", "问问你的记忆"),
-                                   message: wording("Try a sample question using the records in this demo.",
-                                                    "试着用演示记录回答一个示例问题。"))
+                        DeskNotice(symbol: "sparkles", title: wording("Try a question", "试着提问"))
                     }
                     ForEach([wording("What did I work on today?", "我今天做了什么？"),
                              wording("Which documents did I open yesterday?", "我昨天打开了哪些文件？")], id: \.self) { sample in

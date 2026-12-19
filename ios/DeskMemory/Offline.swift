@@ -51,12 +51,26 @@ struct OfflineIndex {
     let archive: Archive
     let text: [Data]
     private let byID: [String: Int]
+    private let sections: [String: [Int]]
 
     init(_ archive: Archive) {
         self.archive = archive
         byID = Dictionary(uniqueKeysWithValues: archive.items.enumerated().map { ($1.rowID, $0) })
+        // Favorites and pinned chats follow the desktop's custom order. Keep
+        // the general search, files and timeline in chronological order.
+        var ordered: [String: [Int]] = [:]
+        for kind in ["favorite", "chat"] {
+            let rows = archive.items.indices.filter { archive.items[$0].matches(kind) }
+            ordered[kind] = rows.sorted { left, right in
+                let a = archive.items[left].sectionOrder ?? Int.max
+                let b = archive.items[right].sectionOrder ?? Int.max
+                return a == b ? left < right : a < b
+            }
+        }
+        sections = ordered
         text = archive.items.map { record in
             var fields = [record.title, record.app, record.text]
+            if let note = record.favoriteNote { fields.append(note) }
             for turn in record.turns ?? [] { fields.append(turn.q); fields.append(turn.answer) }
             return Data(Self.fold(fields.joined(separator: "\n")).utf8)
         }
@@ -79,15 +93,17 @@ struct OfflineIndex {
             range = Calendar(identifier: .gregorian).dateInterval(of: .day, for: value)
         }
         let word = Data(Self.fold(q.trimmingCharacters(in: .whitespacesAndNewlines)).utf8)
-        let category = kind == "timeline" ? "screen" : kind
-        let first = max(0, min(archive.items.count, Int(cursor) ?? 0))
+        let section = sections[kind]
+        let count = section?.count ?? archive.items.count
+        let first = max(0, min(count, Int(cursor) ?? 0))
         var result: [Record] = []
-        for i in first..<archive.items.count {
+        for offset in first..<count {
+            let i = section?[offset] ?? offset
             let record = archive.items[i]
-            if category != "all" && category != record.kind { continue }
+            if !record.matches(kind) { continue }
             if let range, record.ts < range.start.timeIntervalSince1970 || record.ts >= range.end.timeIntervalSince1970 { continue }
             if !word.isEmpty && text[i].range(of: word) == nil { continue }
-            if result.count == 24 { return RecordPage(items: result, next: String(i)) }
+            if result.count == 24 { return RecordPage(items: result, next: String(offset)) }
             result.append(record)
         }
         return RecordPage(items: result, next: "")

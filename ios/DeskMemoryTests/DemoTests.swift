@@ -3,6 +3,16 @@ import UIKit
 @testable import DeskMemory
 
 final class DemoTests: XCTestCase {
+    func testFavoritesReuseSearchAndTimelineRecords() {
+        let favorites = Demo.list(kind: "favorite", q: "", day: "", cursor: "").items
+        XCTAssertEqual(favorites.map(\.id), ["outline", "pdf"])
+        XCTAssertEqual(favorites.map(\.kind), ["screen", "file"])
+        XCTAssertEqual(Demo.list(kind: "timeline", q: "", day: Demo.session.today, cursor: "").items.first,
+                       favorites.first)
+        let query = wording("before Friday", "周五前")
+        XCTAssertEqual(Demo.list(kind: "favorite", q: query, day: "", cursor: "").items.map(\.id), ["outline"])
+    }
+
     func testPagingAndAllCategories() throws {
         let first = Demo.list(kind: "all", q: "", day: "", cursor: "")
         XCTAssertFalse(first.next.isEmpty)

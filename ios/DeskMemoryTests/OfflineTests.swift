@@ -154,6 +154,37 @@ final class OfflineTests: XCTestCase {
         XCTAssertTrue(miss.sources.isEmpty)
     }
 
+    func testFavoritesAndChatPinsArePagedWithoutReorderingSearch() throws {
+        var rows: [Record] = []
+        for i in 0..<30 {
+            rows.append(Record(id: String(i), kind: i == 0 ? "file" : "screen", title: "Row",
+                               text: "", ts: Double(1000 - i), app: "Test", image: false, favorite: true,
+                               favoriteNote: i == 0 ? "预算" : nil, sectionOrder: 30 - i))
+        }
+        for i in 0..<300 {
+            rows.append(Record(id: String(i), kind: "chat", title: "Chat", text: "", ts: Double(900 - i),
+                               app: "", image: false, sectionOrder: i == 299 ? 0 : nil))
+        }
+        let index = OfflineIndex(Archive(created: 2000, name: "Test", tzOffset: 0, items: rows, images: [:]))
+        func pages(_ kind: String) -> [String] {
+            var ids: [String] = []
+            var cursor = ""
+            repeat {
+                let page = index.page(kind: kind, q: "", day: "", cursor: cursor)
+                ids += page.items.map(\.id)
+                cursor = page.next
+            } while !cursor.isEmpty && ids.count <= rows.count
+            return ids
+        }
+        XCTAssertEqual(pages("favorite"), (0..<30).reversed().map { String($0) })
+        XCTAssertEqual(pages("chat"), ["299"] + (0..<299).map { String($0) })
+        XCTAssertEqual(pages("all"), rows.map(\.id))
+        XCTAssertEqual(pages("timeline").count, 29)
+        let hit = index.page(kind: "favorite", q: "预算", day: "", cursor: "")
+        XCTAssertEqual(hit.items.map(\.rowID), ["file/0"])
+        XCTAssertEqual(index.record("file/0"), hit.items.first)
+    }
+
     // Keep release decisions independent of simulator host load. Verify the
     // results on every pass and publish timing samples in the xcodebuild log.
     func testFullSizedOfflineIndexAndRepeatedSearch() {

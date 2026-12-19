@@ -4,6 +4,33 @@ import CoreTransferable
 import PhotosUI
 import UniformTypeIdentifiers
 
+// Only offer a repeatable action. Missing files, size errors and revoked
+// permissions need a new selection or a visit to Settings instead of a retry loop.
+struct TransferIssue: Equatable {
+    enum Action: Equatable { case retry, settings, none }
+    let text: String
+    let action: Action
+    init(_ error: Error) {
+        switch (error as? PhoneError)?.code {
+        case "cloud_offline", "offline":
+            text = wording("Can’t reach Google Drive", "暂时连不上 Google Drive")
+            action = .retry
+        case "drive_auth", "unauthorized", "drive_required":
+            text = wording("Reconnect Google Drive", "请重新连接 Google Drive")
+            action = .settings
+        case "drive_quota":
+            text = wording("Check your Drive storage", "请检查云端空间")
+            action = .retry
+        case "incomplete", "busy", "storage":
+            text = error.localizedDescription
+            action = .retry
+        default:
+            text = error.localizedDescription
+            action = error is URLError ? .retry : .none
+        }
+    }
+}
+
 // File representations let Photos vend large videos without loading them into Data.
 // The provider's URL can go away once the import closure returns.
 private final class PickedMedia: Transferable, @unchecked Sendable {
@@ -130,7 +157,7 @@ final class TransferInbox: ObservableObject {
 
     @Published private(set) var state = InboxState()
     @Published private(set) var loading = false
-    @Published private(set) var problem: String?
+    @Published private(set) var problem: TransferIssue?
     @Published private(set) var receiving: DropFile?
     @Published private(set) var fraction = 0.0
     @Published private(set) var received: DropFile?
@@ -253,8 +280,9 @@ final class TransferInbox: ObservableObject {
             guard request == id, generation == instance, !Task.isCancelled, !(error is CancellationError),
                   connection.modeID == watch.mode else { return }
             errors += 1
-            if (manual || !state.known || errors >= 2) && problem != error.localizedDescription {
-                problem = error.localizedDescription
+            let issue = TransferIssue(error)
+            if (watch.visible || manual || !state.known || errors >= 2) && problem != issue {
+                problem = issue
             }
         }
     }
@@ -314,7 +342,7 @@ final class TransferInbox: ObservableObject {
                 guard self.workerID == ticket, watch == self.owner, !Task.isCancelled,
                       watch.mode == connection.modeID else { return }
                 self.plan.finish(file)
-                self.retries[file] = error.localizedDescription
+                self.retries[file] = TransferIssue(error).text
                 self.remember(connection)
             }
         }
@@ -457,7 +485,20 @@ enum TransferDrop {
 
 private typealias DraggedFile = AsyncThrowingStream<PickedMedia, Error>
 
-// Keep instructions in the connection sheet, out of the file list.
+private enum UploadSource {
+    case file(URL)
+    case photo(PhotosPickerItem)
+    case drop(DraggedFile)
+    case staged(PickedMedia)
+}
+
+private enum RetryAction {
+    case send([UploadSource])
+    case receive(DropFile, FileAction)
+    case settings
+}
+
+// Keep instructions in Settings, out of the file list.
 struct TransferTips: View {
     let limit: Int
 
@@ -468,6 +509,9 @@ struct TransferTips: View {
             Label(wording("Pick files, photos or videos up to \(maximum) each. Keep DeskMemory open while sending.",
                           "可选文件、照片或视频，每个不超过 \(maximum)。发送时请保持应用打开。"),
                   systemImage: "arrow.up.doc")
+            Label(wording("Drop a file anywhere in Transfer, or tap Paste to send one copied file or photo.",
+                          "拖入秒传页面，或点「粘贴」发送一个已复制的文件或图片。"),
+                  systemImage: "doc.on.clipboard")
             Label(wording("Your computer collects uploads from Google Drive when DeskMemory is running and online.",
                           "电脑联网并运行 DeskMemory 后，会自动从 Google Drive 收取文件。"),
                   systemImage: "desktopcomputer")
@@ -499,11 +543,14 @@ struct Transfers: View {
     @State private var current = ""
     @State private var notice = ""
     @State private var failed = false
+    @State private var retry: RetryAction?
+    @State private var listingDelayed = false
     @State private var presented: ExportedFile?
     @State private var preview: URL?
     @State private var cached: TransferFile?
 
     private var enabled: Bool { connection.cloudOnline }
+    private var canSend: Bool { enabled && inbox.receiving == nil && task == nil }
     private func size(_ count: Int) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(count), countStyle: .binary)
     }
@@ -512,7 +559,7 @@ struct Transfers: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 if enabled || connection.isDemo {
-                    sendPanel.disabled(!enabled || inbox.receiving != nil || task != nil)
+                    sendPanel.disabled(!canSend)
                 } else {
                     Button(action: openSettings) {
                         Label(wording("Connect Google Drive", "连接 Google Drive"), systemImage: "qrcode.viewfinder")
@@ -524,21 +571,26 @@ struct Transfers: View {
             }.padding(18)
         }
         .deskPage().navigationTitle(wording("Transfer", "秒传"))
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(action: openSettings) { Image(systemName: "gearshape") }
-                    .accessibilityLabel(wording("Connection settings", "连接设置"))
-                    .accessibilityIdentifier("transfer.settings")
-                    .disabled(task != nil || inbox.receiving != nil)
+        .overlay {
+            if isTargeted && canSend {
+                Label(wording("Drop to send", "松开发送"), systemImage: "arrow.up.doc")
+                    .font(.headline).foregroundStyle(Paper.accent)
+                    .padding(18)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Paper.panel.opacity(0.95), in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Paper.accent, lineWidth: 2))
+                    .padding(12)
+                    .allowsHitTesting(false)
             }
         }
+        .onDrop(of: [UTType.data], isTargeted: $isTargeted) { providers in accept(providers) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if task != nil {
-                transferProgress(current, amount: progress) { task?.cancel() }
+                ProgressStrip(title: current, amount: progress) { task?.cancel() }
                     .accessibilityIdentifier("transfer.progress")
             } else if let file = inbox.receiving {
-                transferProgress(wording("Receiving · \(file.name)", "正在接收 · \(file.name)"),
-                                 amount: inbox.fraction) { inbox.cancel(connection) }
+                ProgressStrip(title: wording("Receiving · \(file.name)", "正在接收 · \(file.name)"),
+                              amount: inbox.fraction) { inbox.cancel(connection) }
                     .accessibilityIdentifier("transfer.receiving")
             } else if !notice.isEmpty { status }
             else if let file = inbox.received {
@@ -564,17 +616,28 @@ struct Transfers: View {
             if file == inbox.received { inbox.dismissReceipt() }
         }
         .refreshable { await inbox.refresh(connection, manual: true) }
-        .onChange(of: connection.modeID) { _, _ in task?.cancel(); cached = nil }
+        .task(id: inbox.loading) {
+            listingDelayed = false
+            guard inbox.loading else { return }
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            listingDelayed = true
+        }
+        .onChange(of: connection.modeID) { _, _ in
+            task?.cancel()
+            cached = nil
+            retry = nil
+            notice = ""
+        }
         .fileImporter(isPresented: $filePicker, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
             switch result {
-            case .success(let urls): send(files: urls)
+            case .success(let urls): send(urls.map(UploadSource.file))
             case .failure(let error): report(error)
             }
         }
         .onChange(of: photos) { _, selection in
             guard !selection.isEmpty else { return }
             photos = []
-            send(media: selection)
+            send(selection.map(UploadSource.photo))
         }
         .quickLookPreview($preview)
         .sheet(item: $presented) { item in ExportPanel(item: item) }
@@ -589,10 +652,18 @@ struct Transfers: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(wording("Send to computer", "发到电脑")).font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 4)
                 if connection.isDemo {
-                    Spacer()
                     Text(wording("Demo", "演示")).font(.caption.weight(.medium)).foregroundStyle(Paper.muted)
                         .padding(.horizontal, 9).padding(.vertical, 4).background(Paper.line.opacity(0.5), in: Capsule())
+                } else {
+                    // Only the system control can supply items, and only on an explicit tap.
+                    PasteButton(supportedContentTypes: [.image, .audiovisualContent, .pdf, .archive, .fileURL]) { providers in
+                        _ = accept(providers)
+                    }
+                    .frame(minWidth: 44, minHeight: 44)
+                    .accessibilityHint(wording("Send a copied file", "发送已复制的文件"))
+                    .accessibilityIdentifier("transfer.paste")
                 }
             }
             if typeSize.isAccessibilitySize {
@@ -601,26 +672,15 @@ struct Transfers: View {
                 HStack(spacing: 12) { sendButtons }
             }
         }
-        .contentShape(Rectangle())
-        .overlay {
-            if isTargeted && task == nil {
-                Label(wording("Drop one file to send", "松开发送一个文件"), systemImage: "arrow.up.doc")
-                    .font(.headline).foregroundStyle(Paper.accent)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Paper.panel, in: RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Paper.accent, lineWidth: 2))
-                    .allowsHitTesting(false)
-            }
-        }
-        .onDrop(of: [UTType.data], isTargeted: $isTargeted) { providers in accept(providers) }
     }
 
     private func accept(_ providers: [NSItemProvider]) -> Bool {
-        guard enabled, task == nil, inbox.receiving == nil else { return false }
+        guard canSend else { return false }
         guard providers.count == 1, let provider = providers.first,
               let type = TransferDrop.acceptedType(provider.registeredTypeIdentifiers) else {
             failed = true
-            notice = wording("Drop one file or use Files to choose several.", "请拖入单个文件，或点「文件」多选。")
+            retry = nil
+            notice = wording("Choose a file with Files or Photos.", "请点「文件」或「相册」选择。")
             return false
         }
         let limit = session.maxBytes
@@ -638,7 +698,7 @@ struct Transfers: View {
         continuation.onTermination = { state in
             if case .cancelled = state { load.cancel() }
         }
-        send(drop: stream)
+        send([.drop(stream)])
         return true
     }
 
@@ -657,33 +717,69 @@ struct Transfers: View {
         .accessibilityIdentifier("transfer.photos")
     }
 
-    private func transferProgress(_ title: String, amount: Double, cancel: @escaping () -> Void) -> some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    Text(title).font(.callout.weight(.medium)).lineLimit(2).truncationMode(.middle)
-                    Spacer(minLength: 0)
-                    if amount > 0 {
-                        Text(amount, format: .percent.precision(.fractionLength(0)))
-                            .font(.caption.monospacedDigit()).layoutPriority(1)
-                    } else { ProgressView().controlSize(.small) }
+    private struct ProgressStrip: View {
+        let title: String
+        let amount: Double
+        let cancel: () -> Void
+        @State private var delayed = false
+
+        var body: some View {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Text(title).font(.callout.weight(.medium)).lineLimit(2).truncationMode(.middle)
+                        Spacer(minLength: 0)
+                        if amount > 0 {
+                            Text(amount, format: .percent.precision(.fractionLength(0)))
+                                .font(.caption.monospacedDigit()).layoutPriority(1)
+                        } else { ProgressView().controlSize(.small) }
+                    }
+                    ProgressView(value: amount)
+                    if delayed {
+                        Label(wording("Still waiting. Check your connection.", "仍在等待响应，请检查网络。"),
+                              systemImage: "clock")
+                            .font(.caption).foregroundStyle(Paper.muted)
+                            .accessibilityIdentifier("transfer.waiting")
+                    }
                 }
-                ProgressView(value: amount)
+                Button(role: .cancel, action: cancel) {
+                    Image(systemName: "xmark.circle").font(.title3).frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(wording("Cancel", "取消"))
             }
-            Button(role: .cancel, action: cancel) {
-                Image(systemName: "xmark.circle").font(.title3).frame(width: 44, height: 44)
+            .padding(.leading, 18).padding(.trailing, 8).padding(.vertical, 8).background(.regularMaterial)
+            // No repeating timer. Restart only when a new transfer or a real progress update arrives.
+            .task(id: "\(title)/\(amount)") {
+                delayed = false
+                guard amount < 1 else { return }
+                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                delayed = true
             }
-            .accessibilityLabel(wording("Cancel", "取消"))
         }
-        .padding(.leading, 18).padding(.trailing, 8).padding(.vertical, 8).background(.regularMaterial)
     }
 
     private var status: some View {
         HStack {
             Label(notice, systemImage: failed ? "exclamationmark.circle" : "checkmark.circle.fill")
                 .font(.callout).foregroundStyle(failed ? Paper.error : Paper.success)
-            Spacer()
-            Button { notice = "" } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
+            Spacer(minLength: 2)
+            if let retry {
+                Button {
+                    switch retry {
+                    case .send(let items): send(items)
+                    case .receive(let file, let action): receive(file, action: action)
+                    case .settings: openSettings()
+                    }
+                } label: {
+                    Group {
+                        if case .settings = retry { Text(wording("Settings", "设置")) }
+                        else { Text(wording("Retry", "重试")) }
+                    }
+                    .font(.callout.bold()).frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityIdentifier("transfer.retry")
+            }
+            Button { retry = nil; notice = "" } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
                 .accessibilityLabel(wording("Close", "关闭"))
         }.padding(.leading, 18).padding(.trailing, 8).padding(.vertical, 4).background(.regularMaterial)
     }
@@ -702,12 +798,22 @@ struct Transfers: View {
                 if inbox.loading && enabled { ProgressView().controlSize(.small) }
             }.padding(.top, 14)
         }
-        if inbox.problem != nil && !inbox.local.isEmpty && !demo {
-            Label(wording("Can’t refresh · Saved files available", "暂时无法刷新，已接收文件仍可打开"), systemImage: "exclamationmark.circle")
+        if let issue = inbox.problem, !demo {
+            HStack {
+                Label(issue.text, systemImage: "exclamationmark.circle")
+                    .font(.footnote).foregroundStyle(Paper.muted)
+                Spacer(minLength: 4)
+                if issue.action == .settings {
+                    Button(wording("Settings", "设置"), action: openSettings).frame(minHeight: 44)
+                } else {
+                    Button(wording("Retry", "重试")) { Task { await inbox.refresh(connection, manual: true) } }
+                        .frame(minHeight: 44).disabled(inbox.loading)
+                        .accessibilityIdentifier("transfer.refresh")
+                }
+            }
+        } else if listingDelayed && inbox.loading {
+            Label(wording("Waiting for Google Drive…", "正在等待 Google Drive 响应…"), systemImage: "clock")
                 .font(.footnote).foregroundStyle(Paper.muted)
-        } else if let issue = inbox.problem, !demo {
-            DeskNotice(symbol: "wifi.exclamationmark", title: wording("Can’t update files", "暂时无法更新文件"),
-                       message: issue) { Task { await inbox.refresh(connection, manual: true) } }
         } else if incoming.isEmpty && enabled && inbox.state.known {
             DeskNotice(symbol: "tray", title: wording("No files yet", "暂无文件"))
         }
@@ -803,10 +909,20 @@ struct Transfers: View {
         }
     }
 
-    private func report(_ error: Error) {
+    private func report(_ error: Error, repeating action: RetryAction? = nil) {
         failed = true
-        notice = error is CancellationError || Task.isCancelled
-            ? wording("Transfer canceled.", "已取消传输。") : error.localizedDescription
+        retry = nil
+        guard !(error is CancellationError), !Task.isCancelled else {
+            notice = wording("Transfer canceled", "已取消传输")
+            return
+        }
+        let issue = TransferIssue(error)
+        notice = issue.text
+        switch issue.action {
+        case .settings: retry = .settings
+        case .retry: retry = action
+        case .none: break
+        }
     }
 
     @MainActor private func receive(_ file: DropFile, action: FileAction) {
@@ -815,6 +931,7 @@ struct Transfers: View {
         current = file.name
         progress = 0
         notice = ""
+        retry = nil
         inbox.beginManual()
         task = Task { @MainActor in
             defer {
@@ -859,17 +976,21 @@ struct Transfers: View {
                                                           expirationDate: Date().addingTimeInterval(300))
                     notice = wording("Copied · 5 min", "已复制 · 5 分钟内可粘贴")
                 }
-            } catch { report(error) }
+            } catch {
+                guard connection.modeID == mode else { return }
+                report(error, repeating: .receive(file, action))
+            }
         }
     }
     // Process one file at a time. A large video must never block a search or
     // cause an entire selection to be materialized at once.
-    private func send(files: [URL] = [], media: [PhotosPickerItem] = [], drop: DraggedFile? = nil) {
-        let count = drop == nil ? files.count + media.count : 1
-        guard enabled, task == nil, count > 0 else { return }
+    private func send(_ selection: [UploadSource]) {
+        guard enabled, task == nil, !selection.isEmpty else { return }
+        let count = selection.count
         let mode = connection.modeID
         progress = 0
         notice = ""
+        retry = nil
         current = wording("Preparing…", "正在准备…")
         inbox.beginManual()
         task = Task { @MainActor in
@@ -877,27 +998,34 @@ struct Transfers: View {
                 task = nil
                 inbox.endManual(connection, mode: mode)
             }
-            var completed = 0
+            var pending = selection[...]
             do {
-                for index in 0..<count {
+                while let item = pending.first {
                     try Task.checkCancellation()
                     guard mode == connection.modeID else { throw CancellationError() }
-                    let prefix = count > 1 ? "\(index + 1)/\(count) · " : ""
+                    let prefix = count > 1 ? "\(count - pending.count + 1)/\(count) · " : ""
                     current = prefix + wording("Preparing…", "正在准备…")
                     progress = 0
                     let picked: PickedMedia?
                     let url: URL
-                    if let drop {
+                    switch item {
+                    case .drop(let drop):
                         var iterator = drop.makeAsyncIterator()
-                        picked = try await iterator.next()
+                        guard let staged = try await iterator.next() else { throw PhoneError("local_file") }
                         try Task.checkCancellation()
-                        guard let source = picked?.url else { throw PhoneError("local_file") }
-                        url = source
-                    } else if index < files.count {
+                        // A provider stream is single use. Keep the protected file until the
+                        // upload succeeds or the user dismisses the retry.
+                        pending[pending.startIndex] = .staged(staged)
+                        picked = staged
+                        url = staged.url
+                    case .staged(let staged):
+                        picked = staged
+                        url = staged.url
+                    case .file(let file):
                         picked = nil
-                        url = files[index]
-                    } else {
-                        picked = try await media[index - files.count].loadTransferable(type: PickedMedia.self)
+                        url = file
+                    case .photo(let photo):
+                        picked = try await photo.loadTransferable(type: PickedMedia.self)
                         guard let source = picked?.url else { throw PhoneError("local_file") }
                         url = source
                     }
@@ -906,12 +1034,14 @@ struct Transfers: View {
                     guard mode == connection.modeID else { throw CancellationError() }
                     current = prefix + wording("Uploading · ", "正在上传 · ") + url.lastPathComponent
                     _ = try await connection.upload(url) { progress = $0 }
-                    completed += 1
+                    pending.removeFirst()
                 }
                 failed = false
                 notice = wording(count == 1 ? "Uploaded" : "Uploaded \(count) files", "已上传 \(count) 项")
             } catch {
-                report(error)
+                guard connection.modeID == mode else { return }
+                let completed = count - pending.count
+                report(error, repeating: .send(Array(pending)))
                 if count > 1 { notice = "\(completed)/\(count) · \(notice)" }
             }
         }

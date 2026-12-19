@@ -1,10 +1,12 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-private enum Category: String, CaseIterable {
-    case chat, todo, clip, screen, file, web
+private enum Category: String {
+    case timeline, favorite, chat, todo, clip, screen, file, web
     var label: String {
         switch self {
+        case .timeline: return wording("Timeline", "时间线")
+        case .favorite: return wording("Favorites", "收藏")
         case .chat: return wording("Chats", "聊天记录")
         case .todo: return wording("To-do", "待办")
         case .clip: return wording("Clipboard", "剪贴板")
@@ -15,6 +17,8 @@ private enum Category: String, CaseIterable {
     }
     var icon: String {
         switch self {
+        case .timeline: return "clock"
+        case .favorite: return "star"
         case .chat: return "bubble.left.and.bubble.right"
         case .todo: return "checklist"
         case .clip: return "doc.on.clipboard"
@@ -26,15 +30,26 @@ private enum Category: String, CaseIterable {
 }
 
 struct Library: View {
+    let today: String
+    private static let groups: [[Category]] = [
+        [.timeline, .favorite],
+        [.file, .screen, .web],
+        [.chat, .todo, .clip]
+    ]
+
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                ForEach([Array(Category.allCases.prefix(3)), Array(Category.allCases.suffix(3))], id: \.self) { group in
+                ForEach(Self.groups, id: \.self) { group in
                     VStack(spacing: 0) {
                         ForEach(group, id: \.self) { category in
                             if category != group.first { Divider().padding(.leading, 58) }
                             NavigationLink {
-                                CollectionView(category: category)
+                                if category == .timeline {
+                                    Timeline(today: today)
+                                } else {
+                                    CollectionView(category: category)
+                                }
                             } label: {
                                 HStack(spacing: 14) {
                                     Image(systemName: category.icon).frame(width: 28)
@@ -51,9 +66,6 @@ struct Library: View {
                         }
                     }.outlined()
                 }
-                Label(wording("Records are read-only. Use Transfer to exchange files.",
-                              "电脑记录只读。请用「秒传」收发文件。"), systemImage: "lock")
-                    .font(.footnote).foregroundStyle(Paper.muted)
             }
             .padding(18)
         }.deskPage().navigationTitle(wording("Library", "记录库"))
@@ -133,6 +145,8 @@ struct RecordFeed: View {
 
     private var heading: String {
         if !query.isEmpty { return wording("Results", "搜索结果") }
+        if kind == "chat" { return wording("All chats", "全部聊天") }
+        if kind == "favorite" { return wording("Saved on computer", "电脑端收藏") }
         if kind == "timeline" {
             return wording("iPhone local time", "按手机时间显示")
         }
@@ -140,6 +154,7 @@ struct RecordFeed: View {
     }
     private var emptyMessage: String {
         if !query.isEmpty { return wording("Try another keyword.", "换个关键词试试。") }
+        if kind == "favorite" { return wording("Star a record on your computer to see it here.", "在电脑上收藏记录，同步后即可在这里查看。") }
         if kind == "clip" {
             return wording("Check that clipboard history is enabled on your computer.",
                            "请检查电脑端是否已开启剪贴板记录。")
@@ -157,7 +172,7 @@ struct RecordFeed: View {
                     Text(heading).font(.subheadline.bold())
                     Spacer()
                     if loading { ProgressView().controlSize(.small) }
-                    else if kind != "all" && connection.snapshotRefreshing {
+                    else if connection.snapshotRefreshing {
                         SyncActivity(title: wording("Syncing", "正在同步")).font(.caption)
                     }
                 }
@@ -171,7 +186,7 @@ struct RecordFeed: View {
                 }
                 ForEach(records, id: \.rowID) { record in
                     RecordLink(record: record, timeline: kind == "timeline",
-                               preview: kind == "screen" || kind == "timeline" || kind == "clip")
+                               preview: ["screen", "timeline", "clip", "favorite"].contains(kind))
                 }
                 if !cursor.isEmpty && errorText == nil {
                     Button {
@@ -181,6 +196,11 @@ struct RecordFeed: View {
                         else { Text(wording("Load more", "加载更多")) }
                     }
                     .buttonStyle(DeskButton()).disabled(loading)
+                    .accessibilityIdentifier("records.more")
+                    .task(id: cursor) {
+                        // Advance the chat list only when its footer is on screen.
+                        if kind == "chat" && !loading { await load(more: true) }
+                    }
                 }
             }
             .padding(18)
@@ -286,6 +306,10 @@ struct RecordLink: View {
                 }
                 VStack(alignment: .leading, spacing: 7) {
                     HStack(spacing: 6) {
+                        if record.favorite == true {
+                            Image(systemName: "star.fill").foregroundStyle(Paper.accent)
+                                .accessibilityLabel(Category.favorite.label)
+                        }
                         Label(badge, systemImage: icon).foregroundStyle(Paper.accent)
                         if !source.isEmpty { Text(source).lineLimit(1) }
                         Spacer(minLength: 0)
@@ -312,6 +336,79 @@ struct RecordLink: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("record.\(record.kind)")
+        .accessibilityHint(wording("Touch and hold for more actions", "长按可查看更多操作"))
+        .modifier(RecordActions(record: record))
+    }
+}
+
+// Build a transcript only for the menu, never for every row while scrolling.
+private struct RecordActions: ViewModifier {
+    @EnvironmentObject private var connection: Connection
+    let record: Record
+    @State private var copyID: UUID?
+    @State private var failed = false
+
+    private var text: String {
+        guard let turns = record.turns, !turns.isEmpty else { return record.text }
+        return turns.map { $0.q + "\n" + $0.answer }.joined(separator: "\n\n")
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .contextMenu {
+                let body = text
+                if !record.title.isEmpty && record.title != body {
+                    Button(wording("Copy title", "复制标题"), systemImage: "doc.on.doc") {
+                        copy(record.title)
+                    }
+                }
+                if !body.isEmpty {
+                    Button(wording("Copy text", "复制文字"), systemImage: "text.alignleft") {
+                        copy(body)
+                    }
+                }
+                if record.image {
+                    Button(wording("Copy image", "复制图片"), systemImage: "photo") {
+                        Task { await copyImage() }
+                    }
+                }
+                if !body.isEmpty || !record.title.isEmpty {
+                    ShareLink(item: body.isEmpty ? record.title : body) {
+                        Label(wording("Share", "分享"), systemImage: "square.and.arrow.up")
+                    }
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if copyID != nil {
+                    Label(wording("Copied", "已复制"), systemImage: "checkmark")
+                        .font(.caption.bold()).padding(8).outlined().padding(8)
+                        .allowsHitTesting(false)
+                }
+            }
+            .task(id: copyID) {
+                guard copyID != nil else { return }
+                try? await Task.sleep(for: .seconds(1.5))
+                if !Task.isCancelled { copyID = nil }
+            }
+            .alert(wording("Image unavailable", "图片不可用"), isPresented: $failed) {
+                Button(wording("Close", "关闭"), role: .cancel) {}
+            }
+    }
+
+    private func copy(_ value: String) {
+        copyOnPhone(value, type: .utf8PlainText)
+        copyID = UUID()
+    }
+
+    @MainActor private func copyImage() async {
+        let mode = connection.modeID
+        guard let data = try? await connection.image(record, thumb: false),
+              let image = UIImage(data: data), mode == connection.modeID else {
+            failed = true
+            return
+        }
+        copyOnPhone(image, type: .image)
+        copyID = UUID()
     }
 }
 
@@ -381,7 +478,15 @@ private struct RecordDetailBody: View {
                             Text(Date(timeIntervalSince1970: detail.ts).formatted(date: .abbreviated, time: .standard))
                         }
                     }.font(.caption).foregroundStyle(Paper.muted)
-                    if connection.isSnapshot && ["chat", "screen", "clip"].contains(detail.kind) {
+                    if let note = detail.favoriteNote, !note.isEmpty {
+                        Label(note, systemImage: "star.fill").textSelection(.enabled)
+                    }
+                    if detail.chatTruncated == true {
+                        Label(wording("Excerpt · Full chat on computer", "仅显示部分对话，完整内容请在电脑查看"),
+                              systemImage: "text.append")
+                            .font(.footnote).foregroundStyle(Paper.muted)
+                    }
+                    if connection.isSnapshot && ["screen", "clip"].contains(detail.kind) {
                         Label(wording("Offline copy · Long records may be shortened. Images are previews.",
                                       "离线副本 · 长记录可能已截短。图片为预览图。"), systemImage: "internaldrive")
                             .font(.footnote).foregroundStyle(Paper.muted)

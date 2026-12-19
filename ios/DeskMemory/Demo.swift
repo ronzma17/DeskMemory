@@ -38,7 +38,8 @@ enum Demo {
         ]
         return [
             Record(id: "outline", kind: "screen", title: title, text: chapters + " " + focus,
-                   ts: minutesAgo(1), app: "Zoom", image: true),
+                   ts: minutesAgo(1), app: "Zoom", image: true, favorite: true,
+                   favoriteNote: wording("Review before Friday", "周五前复习")),
             Record(id: "group", kind: "clip", title: wording("Study group", "学习小组"),
                    text: wording("Meet at the library at 4 pm. Bring the practice exam.",
                                  "下午四点在图书馆见。记得带模拟试卷。"),
@@ -53,7 +54,7 @@ enum Demo {
                    text: "https://campus.example.edu/review", ts: minutesAgo(38), app: "Safari", image: false),
             Record(id: "pdf", kind: "file", title: "Practice exam.pdf",
                    text: wording("Downloaded to Documents", "已下载到文稿文件夹"),
-                   ts: minutesAgo(44), app: "Safari", image: false),
+                   ts: minutesAgo(44), app: "Safari", image: false, favorite: true),
             Record(id: "save", kind: "todo", title: wording("Download the practice exam", "下载模拟试卷"),
                    text: "Practice exam.pdf", ts: minutesAgo(45), app: "", image: false, done: true),
             Record(id: "bill", kind: "screen", title: wording("November power bill", "11 月电费账单"),
@@ -73,14 +74,14 @@ enum Demo {
     }()
 
     static func list(kind: String, q: String, day: String, cursor: String) -> RecordPage {
-        let category = kind == "timeline" ? "screen" : kind
         let query = q.trimmingCharacters(in: .whitespacesAndNewlines)
         let matches = records.filter { item in
-            guard kind == "all" || item.kind == category else { return false }
+            guard item.matches(kind) else { return false }
             if !day.isEmpty && dayString(Date(timeIntervalSince1970: item.ts)) != day { return false }
             if query.isEmpty { return true }
             let lines = (item.turns ?? []).flatMap { [$0.q, $0.answer] }
-            return ([item.title, item.text, item.app] + lines).contains { $0.localizedStandardContains(query) }
+            let fields = [item.title, item.text, item.app, item.favoriteNote ?? ""]
+            return (fields + lines).contains { $0.localizedStandardContains(query) }
         }
         let start = max(0, Int(cursor) ?? 0)
         let page = Array(matches.dropFirst(start).prefix(7))

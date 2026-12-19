@@ -54,6 +54,21 @@ final class TransferInboxTests: XCTestCase {
         XCTAssertEqual(InboxState.interval(visible: false, lowPower: true, errors: 99), 120)
     }
 
+    func testTransferFailuresOfferTheRightNextAction() {
+        for code in ["cloud_offline", "offline", "busy", "incomplete", "storage", "drive_quota"] {
+            let issue = TransferIssue(PhoneError(code))
+            XCTAssertEqual(issue.action, .retry)
+            XCTAssertFalse(issue.text.isEmpty)
+        }
+        XCTAssertEqual(TransferIssue(URLError(.timedOut)).action, .retry)
+        for code in ["drive_auth", "drive_required", "unauthorized"] {
+            XCTAssertEqual(TransferIssue(PhoneError(code)).action, .settings)
+        }
+        for code in ["too_large", "missing", "invalid", "local_file"] {
+            XCTAssertEqual(TransferIssue(PhoneError(code)).action, .none)
+        }
+    }
+
     func testColdStartLimitsAndExplicitOldFiles() {
         let now = Date(timeIntervalSince1970: 2_000_000)
         let recent = (0..<12).map { index in
@@ -149,9 +164,13 @@ final class TransferInboxTests: XCTestCase {
         }
     }
 
-    func testOnlyExplicitFileOrMediaDrops() {
+    func testOnlyExplicitFilesOrMediaCanBePastedOrDropped() {
         XCTAssertEqual(TransferDrop.acceptedType([UTType.fileURL.identifier, UTType.pdf.identifier]), .pdf)
         XCTAssertEqual(TransferDrop.acceptedType([UTType.jpeg.identifier]), .jpeg)
+        XCTAssertEqual(TransferDrop.acceptedType([UTType.png.identifier]), .png)
+        XCTAssertEqual(TransferDrop.acceptedType([UTType.mpeg4Movie.identifier]), .mpeg4Movie)
+        XCTAssertEqual(TransferDrop.acceptedType([UTType.zip.identifier]), .zip)
+        XCTAssertEqual(TransferDrop.acceptedType([UTType.fileURL.identifier, UTType.plainText.identifier]), .plainText)
         XCTAssertNil(TransferDrop.acceptedType([UTType.url.identifier, UTType.jpeg.identifier]))
         XCTAssertNil(TransferDrop.acceptedType([UTType.fileURL.identifier]))
         XCTAssertNil(TransferDrop.acceptedType([UTType.plainText.identifier]))

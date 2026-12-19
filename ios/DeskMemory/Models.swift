@@ -22,8 +22,23 @@ struct Record: Codable, Identifiable, Hashable {
     let image: Bool
     var done: Bool? = nil
     var turns: [Turn]? = nil
+    // Optional annotations keep existing offline copies readable. Favorites
+    // share their original row and preview with search and the timeline.
+    var favorite: Bool? = nil
+    var favoriteNote: String? = nil
+    var sectionOrder: Int? = nil
+    var chatTruncated: Bool? = nil
 
     var rowID: String { kind + "/" + id }
+
+    func matches(_ category: String) -> Bool {
+        switch category {
+        case "all": return true
+        case "timeline": return kind == "screen"
+        case "favorite": return favorite == true
+        default: return kind == category
+        }
+    }
 }
 
 struct Turn: Codable, Hashable {

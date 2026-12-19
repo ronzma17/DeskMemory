@@ -14,9 +14,13 @@ final class CompanionUITests: XCTestCase {
         XCTAssertTrue(app.buttons["welcome.scan"].exists)
         snapshot("\(language)-welcome")
         demo.tap()
-        XCTAssertTrue(app.buttons["connection.settings"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["search.submit"].exists)
-        snapshot("\(language)-search")
+        let firstTab = app.tabBars.buttons.element(boundBy: 0)
+        XCTAssertTrue(firstTab.waitForExistence(timeout: 8))
+        XCTAssertEqual(firstTab.label, language == "en" ? "Transfer" : "秒传")
+        XCTAssertTrue(firstTab.isSelected)
+        XCTAssertTrue(app.buttons["transfer.files"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["connection.settings"].exists)
+        XCTAssertFalse(app.buttons["transfer.settings"].exists)
         return app
     }
 
@@ -46,22 +50,25 @@ final class CompanionUITests: XCTestCase {
     @MainActor
     func testDemoNavigationAndDisconnect() {
         let app = launchDemo()
-        for name in ["Timeline", "Library", "Transfer", "Search"] {
-            let tab = app.tabBars.buttons[name]
-            XCTAssertTrue(tab.waitForExistence(timeout: 5), name)
-            tab.tap()
+        let names = ["Transfer", "Search & Ask", "Library", "Settings"]
+        for (index, name) in names.enumerated() {
+            let tab = app.tabBars.buttons.element(boundBy: index)
+            XCTAssertEqual(tab.label, name)
+            if index > 0 { tab.tap() }
             XCTAssertTrue(tab.isSelected, name)
+            XCTAssertFalse(app.buttons["connection.settings"].exists)
+            XCTAssertFalse(app.buttons["transfer.settings"].exists)
             if name == "Library" {
-                for kind in ["chat", "todo", "clip", "screen", "file", "web"] {
+                for kind in ["timeline", "favorite", "chat", "todo", "clip", "screen", "file", "web"] {
                     let link = app.descendants(matching: .any).matching(identifier: "library.\(kind)").firstMatch
                     XCTAssertTrue(link.waitForExistence(timeout: 4), kind)
                 }
             }
-            snapshot("en-\(name)")
+            snapshot("en-tab-\(index)")
         }
-        app.buttons["connection.settings"].tap()
         let disconnect = app.buttons["connection.disconnect"]
         XCTAssertTrue(disconnect.waitForExistence(timeout: 6))
+        if !disconnect.isHittable { app.swipeUp() }
         disconnect.tap()
         XCTAssertTrue(app.buttons["welcome.demo"].waitForExistence(timeout: 6))
         XCTAssertFalse(app.buttons["connection.settings"].exists)
@@ -70,7 +77,8 @@ final class CompanionUITests: XCTestCase {
     @MainActor
     func testSampleQuestionAndScreenshot() {
         let app = launchDemo()
-        app.buttons["Ask AI"].tap()
+        app.tabBars.buttons["Search & Ask"].tap()
+        app.buttons["mode.ask"].tap()
         let example = app.buttons["What did I work on today?"]
         XCTAssertTrue(example.waitForExistence(timeout: 5))
         example.tap()
@@ -94,6 +102,7 @@ final class CompanionUITests: XCTestCase {
     @MainActor
     func testKeywordSearchThenReadChat() {
         let app = launchDemo()
+        app.tabBars.buttons["Search & Ask"].tap()
         let field = app.descendants(matching: .any).matching(identifier: "search.field").firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
@@ -116,9 +125,35 @@ final class CompanionUITests: XCTestCase {
     }
 
     @MainActor
+    func testAllChatsAndLongPress() {
+        let app = launchDemo()
+        app.tabBars.buttons["Search & Ask"].tap()
+        app.buttons["mode.chat"].tap()
+        let row = app.descendants(matching: .any).matching(identifier: "record.chat").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        snapshot("en-chats")
+        row.press(forDuration: 1.1)
+        for action in ["Copy title", "Share"] {
+            let item = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", action)).firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 5), action)
+        }
+    }
+
+    @MainActor
+    func testFavoriteRecords() {
+        let app = launchDemo()
+        app.tabBars.buttons["Library"].tap()
+        app.descendants(matching: .any).matching(identifier: "library.favorite").firstMatch.tap()
+        for id in ["record.screen", "record.file"] {
+            let record = app.descendants(matching: .any).matching(identifier: id).firstMatch
+            XCTAssertTrue(record.waitForExistence(timeout: 5), id)
+        }
+        snapshot("en-favorites")
+    }
+
+    @MainActor
     func testCompactTransferAndConnectionTips() {
         let app = launchDemo()
-        app.tabBars.buttons["Transfer"].tap()
         let firstShare = app.buttons.matching(identifier: "transfer.share").firstMatch
         XCTAssertTrue(firstShare.waitForExistence(timeout: 6))
         XCTAssertTrue(firstShare.isHittable)
@@ -130,11 +165,12 @@ final class CompanionUITests: XCTestCase {
             NSPredicate(format: "label CONTAINS 'cellular data'")
         ).firstMatch
         XCTAssertFalse(advice.exists)
-        app.buttons["transfer.settings"].tap()
+        app.tabBars.buttons["Settings"].tap()
         let tips = app.descendants(matching: .any).matching(
             NSPredicate(format: "label == 'Transfer tips'")
         ).firstMatch
         XCTAssertTrue(tips.waitForExistence(timeout: 5))
+        if !tips.isHittable { app.swipeUp() }
         tips.tap()
         XCTAssertTrue(advice.waitForExistence(timeout: 5))
         snapshot("en-transfer-tips")
@@ -143,7 +179,6 @@ final class CompanionUITests: XCTestCase {
     @MainActor
     func testLongPressTransferOffersFileActions() {
         let app = launchDemo()
-        app.tabBars.buttons["Transfer"].tap()
         let file = app.buttons.matching(identifier: "transfer.open").firstMatch
         XCTAssertTrue(file.waitForExistence(timeout: 6))
         file.press(forDuration: 1.1)
@@ -159,12 +194,15 @@ final class CompanionUITests: XCTestCase {
     @MainActor
     func testSimplifiedChineseDemo() {
         let app = launchDemo(language: "zh-Hans")
+        app.tabBars.buttons["搜索问答"].tap()
+        XCTAssertTrue(app.buttons["search.submit"].waitForExistence(timeout: 4))
+        snapshot("zh-Hans-search")
         let library = app.tabBars.buttons["记录库"]
         XCTAssertTrue(library.waitForExistence(timeout: 5))
         library.tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "library.clip").firstMatch.waitForExistence(timeout: 5))
         snapshot("zh-Hans-library")
-        app.tabBars.buttons["时间线"].tap()
+        app.descendants(matching: .any).matching(identifier: "library.timeline").firstMatch.tap()
         let receipt = app.descendants(matching: .any).matching(identifier: "record.screen").firstMatch
         XCTAssertTrue(receipt.waitForExistence(timeout: 5))
         snapshot("zh-Hans-timeline")
