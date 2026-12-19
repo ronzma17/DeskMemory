@@ -92,26 +92,34 @@ bash packaging/macos/build.sh --pair-test --launch
 
 [Mac 和 Windows 预览构建](https://github.com/ronzma17/DeskMemory/actions/runs/50532461820) 的预览包保留 7 天，需登录 GitHub。Windows 解压完整目录后启动 `DeskMemory.exe`。Mac 预览包仅为本机测试签名，未公证。
 
-### 3. 配置 iPhone 的 Google 登录
+### 3. 在 iPhone 上运行
 
-**发布前由开发者配置。** 在桌面端登录所用的同一个 [Google Cloud 项目](https://console.cloud.google.com/auth/clients) 中启用 Drive API，创建类型为 iOS 的 OAuth 客户端。Bundle ID 必须和签名目标一致，工程默认值为 `com.mydeskmemory.companion`。若应用处于 Google 测试状态，把测试账号列入许可名单。
+Debug 和 Release 均已内置 DeskMemory 的公开 Google iOS 客户端 ID。使用本项目的开发者可以直接打开 Xcode 工程，普通用户首次配对时选择 Google 账号并授权即可。
 
-从 Google 下载 iOS 客户端的 plist，在仓库根目录运行下面的命令，将路径替换为实际文件路径。脚本只读取本地配置，检查 Bundle ID，并将公开的客户端 ID 写入工程的两个构建配置。重新打开工程后选真机运行。
+```bash
+cd "$HOME/DeskMemory-DriveTest" && open ios/DeskMemory.xcodeproj
+```
+
+1. 在 Xcode 选择 DeskMemory 应用目标，在 **Signing & Capabilities** 开启自动签名并选好 Team，保留 Bundle ID `com.mydeskmemory.companion`。
+2. 选择已连接的 iPhone，按 ⌘R 将当前版本安装到手机。保留原 App，覆盖安装即可。使用旧版配对时，请先另存重要收件。
+3. 在电脑左栏打开 **iPhone → 连接 Google Drive**。手机扫新二维码，在系统登录页选择同一 Google 账号，授权后会返回 DeskMemory。首次导入完成后即可使用。
+
+若 Google 项目仍处于 Testing 状态，请确认登录邮箱已列入测试用户。电脑和手机使用属于同一个 Google Cloud 项目的两个 OAuth 客户端。切换账号前先等发送队列清空，停止同步会清除本机未上传的临时副本。
+
+[模拟器构建和截图](https://github.com/ronzma17/DeskMemory/actions/runs/50538582500) 包含应用内登录配置和回调测试。自动测试使用模拟授权和示例数据。实际扫码和跨设备收发请在真机验收。另一个入口 `bash ios/Preview.command` 仅供预览，使用独立的演示 Bundle ID 和回调地址，禁用 Google 登录。
+
+<details>
+<summary>仅当更换 Google Cloud 项目或应用标识时需要重新配置</summary>
+
+在桌面端使用的 [Google Cloud 项目](https://console.cloud.google.com/auth/clients) 中启用 Drive API，创建 Bundle ID 与签名目标一致的 iOS OAuth 客户端。若 Bundle ID 改变，请先在 Xcode 中更新应用目标。下载客户端 plist，在仓库根目录运行以下命令，替换为实际文件路径。
 
 ```bash
 python3 tools/configure_iphone_google.py "$HOME/Downloads/GoogleService-Info.plist"
-open ios/DeskMemory.xcodeproj
 ```
 
-也可以把完整的 iOS OAuth 客户端 ID 作为脚本参数，或手动在 Xcode 的 DeskMemory 应用目标 → Build Settings 搜索 `DESKMEMORY_GOOGLE_IOS_ID`，将 Debug 和 Release 的占位值改成该客户端 ID 去掉 `.apps.googleusercontent.com` 后缀的部分，重新构建。工程会生成回调 URL Scheme。只用公开的 iOS 客户端 ID，勿填入桌面端 ID、客户端密钥或令牌。参见 [Google iOS 凭据说明](https://developers.google.com/identity/sign-in/ios/start-integrating) 和 [Drive 应用数据目录](https://developers.google.com/workspace/drive/api/guides/appdata)。
+脚本会检查 plist 中的 Bundle ID，仅将公开的 iOS 客户端 ID 写入 Debug 和 Release。也可直接传完整的公开 iOS 客户端 ID。工程会据此生成回调 URL Scheme。请勿填入桌面客户端 ID、客户端密钥或令牌。GitHub Actions 默认使用项目内置值，仓库变量 `DESKMEMORY_GOOGLE_IOS_CLIENT_ID` 可覆盖 CI 构建。参见 [Google iOS 凭据说明](https://developers.google.com/identity/sign-in/ios/start-integrating) 和 [Drive 应用数据目录](https://developers.google.com/workspace/drive/api/guides/appdata)。
 
-CI 可在 GitHub Actions 仓库变量 `DESKMEMORY_GOOGLE_IOS_CLIENT_ID` 填完整的公开 iOS 客户端 ID，后续构建会自动配置。没有配置时模拟器仍可体验演示。用两个同属一个 Google Cloud 项目的 OAuth 客户端分别授权，不在二维码中传送登录令牌。配对不会启动整库备份或恢复。
-
-切换账号前先等发送队列清空。电脑授权变化会停用原队列，避免传到其他账号。若需重新配对，先保存未发出的原件，停止同步会清除本机未上传的临时副本。
-
-在 Xcode 中选择 DeskMemory 应用目标，在 Signing & Capabilities 开启自动签名并选择 Team，选择已连接的 iPhone，按 ⌘R。iOS 真机运行仍需要正常的应用签名。普通用户在已配置的发行版中只需扫码和授权。
-
-[模拟器构建和截图](https://github.com/ronzma17/DeskMemory/actions/runs/50532461831) 只用于验证 UI 和测试数据。若只想试用界面，在 Mac 上运行 `bash ios/Preview.command`，选「体验演示数据」。演示模式禁用发送，不能用于检验 Google 登录。
+</details>
 
 ### 4. 验收
 
