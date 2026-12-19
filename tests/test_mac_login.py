@@ -12,14 +12,20 @@ from deskmemory import tray
 
 class MacLogin(unittest.TestCase):
     def test_installed_bundle_only(self):
-        exe = "/Applications/DeskMemory.app/Contents/MacOS/DeskMemory"
-        with tempfile.TemporaryDirectory() as home, patch.object(tray.Path, "home", return_value=Path(home)), \
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        home = Path(tmp.name).resolve()
+        binary = Path("DeskMemory.app/Contents/MacOS/DeskMemory")
+        # Use a native absolute path even on Windows runners simulating macOS.
+        exe = str(home / "Applications" / binary)
+        mounted = str(home / "Volumes" / "DeskMemory" / binary)
+        with patch.object(tray.Path, "home", return_value=home), \
                 patch.object(tray.sys, "platform", "darwin"), patch.object(tray.sys, "executable", exe), \
                 patch.object(tray.sys, "frozen", True, create=True):
             self.assertTrue(tray.offer_mac_login())
             with patch.object(tray.sys, "frozen", False):
                 self.assertFalse(tray.offer_mac_login())
-            with patch.object(tray.sys, "executable", exe.replace("/Applications", "/Volumes/DeskMemory")):
+            with patch.object(tray.sys, "executable", mounted):
                 self.assertFalse(tray.offer_mac_login())
             tray.set_autostart(True)
             self.assertFalse(tray.offer_mac_login())
