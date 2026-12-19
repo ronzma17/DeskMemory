@@ -188,6 +188,40 @@ private final class StagedArchive: @unchecked Sendable {
     deinit { try? FileManager.default.removeItem(at: url) }
 }
 
+// Remember just the fingerprints visible on the last visit to Transfer.
+// The random per-pair ID changes on a new pairing, even on the same phone.
+// Do not store the original filename, Drive ID, or a copy of the payload.
+struct InboxHistory {
+    let pair: String
+    let url: URL
+
+    init(pair: String, url: URL? = nil) {
+        self.pair = pair
+        self.url = url ?? Self.file
+    }
+
+    static var file: URL {
+        LocalCopy.url.deletingLastPathComponent().appendingPathComponent("viewed.plist")
+    }
+
+    private func fingerprint(_ id: String) -> Data {
+        Data(SHA256.hash(data: Data((pair + ":" + id).utf8)))
+    }
+
+    func remember(_ files: [DropFile]) {
+        let viewed = files.prefix(500).map { fingerprint($0.id) }
+        guard let bytes = try? PropertyListEncoder().encode(viewed) else { return }
+        try? bytes.write(to: url, options: [.atomic, .completeFileProtection])
+    }
+
+    func viewed(in files: [DropFile]) -> Set<String> {
+        guard let bytes = try? Data(contentsOf: url), bytes.count < 65536,
+              let viewed = try? PropertyListDecoder().decode([Data].self, from: bytes) else { return [] }
+        let known = Set(viewed)
+        return Set(files.compactMap { known.contains(fingerprint($0.id)) ? $0.id : nil })
+    }
+}
+
 @MainActor
 final class Snapshot {
     private static var generation = UUID()
@@ -198,6 +232,7 @@ final class Snapshot {
     var date: Date { Date(timeIntervalSince1970: index.archive.created) }
     var bookmark: Data? { local.bookmark }
     var isCloud: Bool { local.channel != nil }
+    var inboxHistory: InboxHistory { InboxHistory(pair: local.keyID) }
     var hasFolder: Bool { isCloud || (local.folder && bookmark != nil) }
     var session: SessionInfo {
         let f = DateFormatter()
@@ -306,6 +341,7 @@ final class Snapshot {
         let saved = try? LocalCopy.read()
         saved?.clearKey()
         if saved?.channel != nil { DriveLogin.shared.forget() }
+        try? FileManager.default.removeItem(at: InboxHistory.file)
         try? FileManager.default.removeItem(at: LocalCopy.url)
     }
 

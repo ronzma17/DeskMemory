@@ -128,5 +128,15 @@ final class CompanionUITests: XCTestCase {
         let receipt = app.descendants(matching: .any).matching(identifier: "record.screen").firstMatch
         XCTAssertTrue(receipt.waitForExistence(timeout: 5))
         snapshot("zh-Hans-timeline")
+        app.tabBars.buttons["秒传"].tap()
+        let file = app.buttons.matching(identifier: "transfer.open").element(boundBy: 1)
+        XCTAssertTrue(file.waitForExistence(timeout: 6))
+        snapshot("zh-Hans-transfer")
+        file.press(forDuration: 1.1)
+        let copyText = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@", "复制文字")
+        ).firstMatch
+        XCTAssertTrue(copyText.waitForExistence(timeout: 5))
+        snapshot("zh-Hans-transfer-menu")
     }
 }

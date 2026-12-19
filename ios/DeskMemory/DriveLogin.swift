@@ -265,7 +265,10 @@ final class DriveLogin {
     func accept(accessToken: String, publish: () throws -> Void = {}) throws {
         guard let grant = candidate, grant.access_token == accessToken, let refresh = grant.refresh_token
         else { throw PhoneError("drive_auth") }
-        let previous = try? read()
+        // A protected or unreadable entry is not the same as a new pairing.
+        let previous: String?
+        do { previous = try read() }
+        catch let issue as PhoneError where issue.code == "drive_auth" { previous = nil }
         try save(refresh)
         do { try publish() }
         catch {

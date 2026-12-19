@@ -332,6 +332,7 @@ final class Connection: ObservableObject {
     var hasSnapshot: Bool { snapshot != nil || Snapshot.hasSavedSession }
     var hasLive: Bool { pairing != nil || Pairing.exists }
     var hasSavedSession: Bool { hasLive || hasSnapshot }
+    var inboxHistory: InboxHistory? { snapshot?.inboxHistory }
     var snapshotDate: Date? { snapshot?.date }
     var snapshotProblem: String? { snapshot?.problem }
     var snapshotFolder: Bool { snapshot?.hasFolder ?? false }

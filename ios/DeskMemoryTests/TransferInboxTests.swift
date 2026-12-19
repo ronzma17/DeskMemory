@@ -24,6 +24,28 @@ final class TransferInboxTests: XCTestCase {
         XCTAssertEqual(state.unread, ["prior"])
     }
 
+    func testUnreadFilesSurviveRestartWithoutSavingNamesOrIDs() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let old = file("previous-file-id")
+        let files = [old, file("new-file-id")]
+        let first = InboxHistory(pair: "first", url: url)
+        XCTAssertTrue(first.viewed(in: files).isEmpty)
+        first.remember([old])
+        let stored = try Data(contentsOf: url)
+        XCTAssertNil(stored.range(of: Data(old.id.utf8)))
+        XCTAssertNil(stored.range(of: Data(old.name.utf8)))
+        let resumed = InboxHistory(pair: "first", url: url)
+        var state = InboxState()
+        state.replace(files, visible: false, viewed: resumed.viewed(in: files))
+        XCTAssertEqual(state.unread, ["new-file-id"])
+        XCTAssertTrue(InboxHistory(pair: "other", url: url).viewed(in: files).isEmpty)
+        state.replace(files, visible: true)
+        resumed.remember(files)
+        XCTAssertTrue(state.unread.isEmpty)
+        XCTAssertEqual(first.viewed(in: files), Set(files.map(\.id)))
+    }
+
     func testLowerPowerAndFailedRequestsSlowPolling() {
         XCTAssertEqual(InboxState.interval(visible: true, lowPower: false, errors: 0), 3)
         XCTAssertEqual(InboxState.interval(visible: false, lowPower: false, errors: 0), 15)

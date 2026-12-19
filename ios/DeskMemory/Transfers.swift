@@ -48,13 +48,15 @@ struct InboxState {
     private(set) var unread = Set<String>()
     private(set) var known = false
 
-    mutating func replace(_ files: [DropFile], visible: Bool) {
+    mutating func replace(_ files: [DropFile], visible: Bool, viewed: Set<String>? = nil) {
         let ids = Set(files.map(\.id))
         if visible {
             read()
         } else if known {
             unread.formIntersection(ids)
             unread.formUnion(ids.subtracting(items.map(\.id)))
+        } else if let viewed {
+            unread = ids.subtracting(viewed)
         }
         items = files
         known = true
@@ -118,7 +120,10 @@ final class TransferInbox: ObservableObject {
         request = nil
         loading = false
         guard watch.active && watch.connected else { return }
-        if watch.visible && !state.unread.isEmpty { state.read() }
+        if watch.visible && !state.unread.isEmpty {
+            state.read()
+            connection.inboxHistory?.remember(state.items)
+        }
         while !Task.isCancelled, watch == owner, connection.modeID == watch.mode {
             await refresh(connection)
             let delay = InboxState.interval(visible: watch.visible,
@@ -143,7 +148,12 @@ final class TransferInbox: ObservableObject {
         do {
             let next = try await connection.files()
             guard request == id, !Task.isCancelled, connection.modeID == watch.mode else { return }
-            if !state.known || state.items != next { state.replace(next, visible: watch.visible) }
+            if !state.known || state.items != next {
+                let history = connection.inboxHistory
+                let viewed = !state.known && !watch.visible ? history?.viewed(in: next) : nil
+                state.replace(next, visible: watch.visible, viewed: viewed)
+                if watch.visible { history?.remember(next) }
+            }
             if problem != nil { problem = nil }
             errors = 0
         } catch {

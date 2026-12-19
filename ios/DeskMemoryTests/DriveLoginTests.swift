@@ -75,6 +75,7 @@ final class DriveLoginTests: XCTestCase {
         let candidate = try login.stage(.init(access_token: "wrong", expires_in: 3600, refresh_token: "wrong-refresh",
                                               scope: nil, token_type: "Bearer"))
         XCTAssertThrowsError(try login.accept(accessToken: initial))
+        XCTAssertThrowsError(try login.accept(accessToken: candidate) { throw PhoneError("storage") })
         login.discard(accessToken: candidate)
         XCTAssertThrowsError(try login.accept(accessToken: candidate))
         let previous = try await login.token()
