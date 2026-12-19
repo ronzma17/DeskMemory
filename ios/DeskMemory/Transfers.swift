@@ -446,9 +446,9 @@ private struct ExportPanel: UIViewControllerRepresentable {
 // The demo uses the real preview, save, share and copy controls without
 // pretending to deliver to a remote machine or asking for a cloud login.
 private enum DemoInbox {
-    static let entries: [(DropFile, Data)] = {
-        let ts = Date().timeIntervalSince1970
-        let bill = UIImage(named: "Bill")?.jpegData(compressionQuality: 0.92) ?? Data()
+    private static let ts = Date().timeIntervalSince1970
+    private static let bill = UIImage(named: "Bill")?.jpegData(compressionQuality: 0.92) ?? Data()
+    static var entries: [(DropFile, Data)] {
         let notes = Data(wording("Review chapters 3 and 5. Meet at the library at 4 pm.",
                                  "重点复习第 3 章和第 5 章。下午四点在图书馆见。").utf8)
         return [
@@ -457,7 +457,7 @@ private enum DemoInbox {
             (DropFile(id: "example-notes", name: wording("Study notes.txt", "复习笔记.txt"),
                       size: notes.count, ts: ts - 240), notes)
         ]
-    }()
+    }
 
     static func prepare(_ file: DropFile) throws -> URL {
         guard let entry = entries.first(where: { $0.0 == file }), !entry.1.isEmpty else { throw PhoneError("missing") }
@@ -589,14 +589,14 @@ struct Transfers: View {
                 ProgressStrip(title: current, amount: progress) { task?.cancel() }
                     .accessibilityIdentifier("transfer.progress")
             } else if let file = inbox.receiving {
-                ProgressStrip(title: wording("Receiving · \(file.name)", "正在接收 · \(file.name)"),
+                ProgressStrip(title: wording("Receiving", "正在接收") + " · " + file.name,
                               amount: inbox.fraction) { inbox.cancel(connection) }
                     .accessibilityIdentifier("transfer.receiving")
             } else if !notice.isEmpty { status }
             else if let file = inbox.received {
                 Button { receive(file, action: .preview) } label: {
                     HStack {
-                        Label(wording("Received · \(file.name)", "已接收 · \(file.name)"), systemImage: "checkmark.circle.fill")
+                        Label(wording("Received", "已接收") + " · " + file.name, systemImage: "checkmark.circle.fill")
                             .font(.callout.weight(.medium)).foregroundStyle(Paper.success)
                             .lineLimit(1).truncationMode(.middle)
                         Spacer()
@@ -959,7 +959,7 @@ struct Transfers: View {
                 failed = false
                 switch action {
                 case .download:
-                    notice = wording("Received · \(file.name)", "接收完成 · \(file.name)")
+                    notice = wording("Received", "接收完成") + " · " + file.name
                 case .preview:
                     if QLPreviewController.canPreview(staged.url as NSURL) {
                         preview = staged.url

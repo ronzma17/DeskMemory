@@ -15,11 +15,11 @@ enum Demo {
         return formatter.string(from: date)
     }
 
-    static let session = SessionInfo(
-        name: wording("Sample computer", "示例电脑"), today: dayString(now), maxBytes: 0
-    )
+    static var session: SessionInfo {
+        SessionInfo(name: wording("Sample computer", "示例电脑"), today: dayString(now), maxBytes: 0)
+    }
 
-    private static let records: [Record] = {
+    private static var records: [Record] {
         let start = calendar.startOfDay(for: now)
         func minutesAgo(_ minutes: Double) -> Double {
             let spacing = min(60, now.timeIntervalSince(start) / 90)
@@ -71,7 +71,7 @@ enum Demo {
                    text: wording("Downloads · 184 KB", "下载 · 184 KB"),
                    ts: previous, app: "Canva", image: false)
         ]
-    }()
+    }
 
     static func list(kind: String, q: String, day: String, cursor: String) -> RecordPage {
         let query = q.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -102,7 +102,7 @@ enum Demo {
     }
 
     static func ask(_ question: String) -> Answer {
-        let previous = ["yesterday", "resume", "昨天", "昨日", "简历"].contains {
+        let previous = ["yesterday", "resume", "昨天", "昨日", "简历", "簡歷"].contains {
             question.localizedStandardContains($0)
         }
         let response = previous

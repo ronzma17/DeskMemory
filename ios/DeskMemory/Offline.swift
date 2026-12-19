@@ -165,6 +165,7 @@ private struct LocalCopy: Codable {
     func clearKey() {
         SecItemDelete(item as CFDictionary)
         InboxCache.remove(pair: keyID)
+        ChatScope.remove(pair: keyID)
     }
 }
 
@@ -226,6 +227,15 @@ final class Snapshot {
     var date: Date { Date(timeIntervalSince1970: index.archive.created) }
     var isCloud: Bool { local.channel != nil }
     var inboxHistory: InboxHistory { InboxHistory(pair: local.keyID) }
+    var chatContext: (scope: ChatScope?, records: [Record]) {
+        let copy = local
+        let scope = ChatScope(pair: copy.keyID) {
+            HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: try copy.key()),
+                                   salt: Data(copy.keyID.utf8),
+                                   info: Data("DeskMemory iPhone local chats v1".utf8), outputByteCount: 32)
+        }
+        return (scope, index.archive.items)
+    }
     var session: SessionInfo {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")

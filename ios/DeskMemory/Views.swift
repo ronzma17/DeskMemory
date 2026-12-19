@@ -4,6 +4,9 @@ struct RootView: View {
     @EnvironmentObject private var connection: Connection
     @Environment(\.scenePhase) private var phase
     @StateObject private var inbox = TransferInbox()
+    @StateObject private var chats = ChatStore()
+    @StateObject private var cloud = ChatCloud()
+    @State private var chatLoadError = false
     @State private var selected = 0
     var body: some View {
         Group {
@@ -26,19 +29,41 @@ struct RootView: View {
                 }
                 .id(connection.modeID)
                 .environmentObject(inbox)
+                .environmentObject(chats)
+                .environmentObject(cloud)
+                .task(id: ChatLoadKey(mode: connection.modeID, date: connection.snapshotDate,
+                                      language: connection.isDemo ? AppLanguage.current.rawValue : "")) {
+                    await loadChats()
+                }
+                .alert(wording("Couldn’t load chats", "无法载入聊天"), isPresented: $chatLoadError) {
+                    Button(wording("Retry", "重试")) { Task { await loadChats() } }
+                    Button(wording("Cancel", "取消"), role: .cancel) {}
+                }
                 .task(id: watch) { await inbox.watch(watch, connection: connection) }
                 .privacySensitive()
                 .onChange(of: connection.modeID) { _, _ in selected = 0 }
             } else {
-                Welcome().onAppear { selected = 0; inbox.clear() }
+                Welcome().environmentObject(cloud).onAppear { selected = 0; inbox.clear() }
             }
         }
         .tint(Paper.accent)
         .foregroundStyle(Paper.ink)
     }
+
+    private struct ChatLoadKey: Hashable {
+        let mode: UUID
+        let date: Date?
+        let language: String
+    }
+    private func loadChats() async {
+        do { try await chats.load(connection) }
+        catch is CancellationError {}
+        catch { if !Task.isCancelled { chatLoadError = true } }
+    }
 }
 
 private struct Welcome: View {
+    @EnvironmentObject private var cloud: ChatCloud
     @EnvironmentObject private var connection: Connection
     @State private var pairing = false
     var body: some View {
@@ -58,7 +83,7 @@ private struct Welcome: View {
                                       "打开电脑端 DeskMemory 侧栏的「iPhone」。"), systemImage: "desktopcomputer")
                         Label(wording("Scan the code and use the same Google account.",
                                       "扫码后选择与电脑相同的 Google 账号。"), systemImage: "qrcode")
-                        PairControl(pairing: $pairing)
+                        PairControl(pairing: $pairing, onReplaced: { cloud.signOut() })
                     }
                     .font(.callout).padding(20).outlined(depth: 4)
                     Label(wording("Google Drive syncs a read-only copy automatically.",
@@ -105,6 +130,7 @@ private struct PairControl: View {
     @EnvironmentObject private var connection: Connection
     @Environment(\.scenePhase) private var phase
     @Binding var pairing: Bool
+    var onReplaced: () -> Void = {}
     @State private var scanning = false
     @State private var code: String?
     @State private var failure: String?
@@ -166,6 +192,7 @@ private struct PairControl: View {
             do {
                 try Task.checkCancellation()
                 try await connection.pairCloud(value)
+                onReplaced()
             } catch is CancellationError {
                 // Closing the permission sheet or cancelling is not a pairing failure.
             } catch {
@@ -189,6 +216,7 @@ private struct PairControl: View {
 }
 
 private struct SettingsPage: View {
+    @EnvironmentObject private var cloud: ChatCloud
     @EnvironmentObject private var connection: Connection
     @State private var pairing = false
     @State private var removing = false
@@ -200,8 +228,10 @@ private struct SettingsPage: View {
     var body: some View {
         NavigationStack {
             List {
+                if !connection.isDemo { MembershipSection(cloud: cloud) }
+                Section { LanguagePicker() }
                 Section {
-                    Label(session.name, systemImage: "desktopcomputer")
+                    Label(connection.isDemo ? Demo.session.name : session.name, systemImage: "desktopcomputer")
                     if connection.isSnapshot {
                         if let date = connection.snapshotDate {
                             LabeledContent(wording("Copy created", "副本生成于"),
@@ -220,10 +250,10 @@ private struct SettingsPage: View {
                 if !connection.isDemo {
                     Section(wording("Pair a computer", "绑定电脑")) {
                         if connection.hasSnapshot {
-                            Text(wording("Re-pairing replaces the offline copy and inbox. Save important files first.",
-                                         "重新绑定会替换离线副本和收件缓存。请先另存重要文件。"))
+                            Text(wording("Re-pairing replaces this copy, local chats and inbox. Save important items first.",
+                                         "重新绑定会替换离线记录、手机聊天和收件缓存。请先另存重要内容。"))
                         }
-                        PairControl(pairing: $pairing)
+                        PairControl(pairing: $pairing, onReplaced: { cloud.signOut() })
                     }.font(.callout)
                 }
                 Section {
@@ -237,6 +267,8 @@ private struct SettingsPage: View {
                         }
                     }
                     DisclosureGroup(wording("Privacy", "隐私")) {
+                        Text(wording("Chat changes stay on this iPhone. Cloud models receive messages and attachments only when you choose to send. Including synced records is optional.",
+                                     "聊天更改仅保存在本机。选择云端模型并发送后，消息和附件才会提交。可单独选择是否附带同步记录。"))
                         Text(wording("Clipboard files are sent only when you tap Paste. Copies made here expire after five minutes.",
                                      "仅点「粘贴」时才会发送剪贴板中的文件。在这里复制的内容 5 分钟后过期。"))
                     }
@@ -255,10 +287,10 @@ private struct SettingsPage: View {
             .navigationTitle(wording("Settings", "设置"))
             .alert(wording("Remove this offline copy?", "移除此离线副本？"), isPresented: $removing) {
                 Button(wording("Cancel", "取消"), role: .cancel) {}
-                Button(wording("Remove", "移除"), role: .destructive) { connection.disconnect() }
+                Button(wording("Remove", "移除"), role: .destructive) { cloud.signOut(); connection.disconnect() }
             } message: {
-                Text(wording("This removes the copy from this app. Files in your cloud drive and on the computer remain.",
-                             "仅从此应用移除副本。云盘和电脑上的文件将保留。"))
+                Text(wording("This removes local chats, records and inbox files from this iPhone. The computer and Drive keep their copies.",
+                             "会删除本机聊天、离线记录和收件缓存。云盘和电脑上的内容会保留。"))
             }
         }
     }
@@ -282,189 +314,6 @@ private struct SnapshotStatus: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("sync.status")
-        }
-    }
-}
-
-private struct SearchAndAsk: View {
-    private enum Mode: String { case search, ask, chat }
-
-    @EnvironmentObject private var connection: Connection
-    @State private var mode = Mode.search
-    @State private var localAI = false
-    @Environment(\.scenePhase) private var phase
-    private var askTitle: String {
-        if !connection.isSnapshot { return wording("Ask AI", "问 AI") }
-        return localAI ? wording("Ask on iPhone", "本机问答") : wording("Find related", "相关记录")
-    }
-    @State private var search = ""
-    @State private var submitted = ""
-    @State private var chatSearch = ""
-    @State private var submittedChat = ""
-    @State private var question = ""
-    @State private var confirmedQuestion = ""
-    @State private var answer: Answer?
-    @State private var failure: String?
-    @State private var request: Task<Void, Never>?
-    @State private var transaction = UUID()
-
-    var body: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: 10) {
-                HStack(spacing: 4) {
-                    segment(.search, wording("Search", "搜索"), "magnifyingglass")
-                    segment(.ask, connection.isSnapshot && !localAI ? wording("Ask", "提问") : wording("Ask AI", "问 AI"),
-                            connection.isSnapshot && !localAI ? "text.magnifyingglass" : "sparkles")
-                    segment(.chat, wording("Chats", "聊天"), "bubble.left.and.bubble.right")
-                }
-                switch mode {
-                case .search:
-                    SearchField(text: $search) {
-                        submitted = search.trimmingCharacters(in: .whitespacesAndNewlines)
-                    }
-                case .ask:
-                    SearchField(text: $question, ai: true, actionLabel: askTitle) {
-                        let query = question.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !query.isEmpty, request == nil else { return }
-                        if query.unicodeScalars.count > 2_000 {
-                            failure = wording("Use up to 2,000 characters per question.", "问题不能超过 2,000 字。")
-                            return
-                        }
-                        ask(query)
-                    }
-                    .disabled(request != nil)
-                case .chat:
-                    SearchField(text: $chatSearch) {
-                        submittedChat = chatSearch.trimmingCharacters(in: .whitespacesAndNewlines)
-                    }
-                }
-            }
-            .padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 8)
-            switch mode {
-            case .search:
-                RecordFeed(kind: "all", query: submitted, day: "").id(submitted)
-            case .ask:
-                askPanel
-            case .chat:
-                RecordFeed(kind: "chat", query: submittedChat, day: "").id(submittedChat)
-            }
-        }
-        .deskPage()
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                HStack(spacing: 7) {
-                    PixelBrain(side: 32)
-                    Text("DeskMemory").font(.headline.weight(.heavy))
-                    if connection.isDemo {
-                        Text(wording("Demo", "演示")).font(.caption).foregroundStyle(Paper.muted)
-                    }
-                }
-                .accessibilityAddTraits(.isHeader)
-            }
-        }
-        .task(id: phase) {
-            if phase == .active && connection.isSnapshot { localAI = OnDeviceAnswer.available }
-            if phase == .background && connection.isSnapshot { stopWaiting() }
-        }
-        .onChange(of: connection.snapshotDate) { _, _ in
-            if request != nil { question = confirmedQuestion }
-            stopWaiting()
-            answer = nil
-            confirmedQuestion = ""
-            failure = nil
-        }
-        .onChange(of: connection.session == nil) { _, disconnected in
-            if disconnected { stopWaiting() }
-        }
-    }
-
-    private func segment(_ value: Mode, _ label: String, _ icon: String) -> some View {
-        Button { mode = value } label: {
-            ViewThatFits(in: .horizontal) {
-                Label(label, systemImage: icon).fixedSize()
-                Text(label)
-            }
-            .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
-            .foregroundStyle(mode == value ? Paper.ink : Paper.muted)
-            .background {
-                if mode == value {
-                    RoundedRectangle(cornerRadius: 8).fill(Paper.panel)
-                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Paper.edge, lineWidth: 1.5))
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .accessibilityLabel(label)
-        .accessibilityIdentifier("mode.\(value.rawValue)")
-        .accessibilityAddTraits(mode == value ? .isSelected : [])
-    }
-
-    private var askPanel: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if request != nil {
-                    ProgressView(wording("Searching memories…", "正在翻找记忆…")).frame(maxWidth: .infinity)
-                    Button(wording("Stop waiting", "停止等待")) { stopWaiting() }
-                        .buttonStyle(DeskButton())
-                } else if let failure {
-                    DeskNotice(symbol: "exclamationmark.bubble", title: wording("Couldn’t answer", "暂时无法回答"),
-                               message: failure)
-                } else if let answer {
-                    Text(confirmedQuestion).font(.headline)
-                    Text(answer.answer).textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding().outlined()
-                    Text(answer.model).font(.footnote).foregroundStyle(Paper.muted)
-                    if !answer.sources.isEmpty {
-                        Text(wording("Sources", "来源")).font(.headline)
-                        ForEach(answer.sources, id: \.rowID) { RecordLink(record: $0) }
-                    }
-                } else {
-                    if connection.isSnapshot {
-                        DeskNotice(symbol: "iphone", title: askTitle, message: localAI
-                            ? wording("Answers use only records on this iPhone.",
-                                      "仅使用本机模型和已同步的记录。")
-                            : wording("On-device AI is unavailable. Ask a question to find related records.",
-                                      "本机 AI 暂不可用，输入问题可查找相关记录。"))
-                    } else {
-                        DeskNotice(symbol: "sparkles", title: wording("Try a question", "试着提问"))
-                    }
-                    ForEach([wording("What did I work on today?", "我今天做了什么？"),
-                             wording("Which documents did I open yesterday?", "我昨天打开了哪些文件？")], id: \.self) { sample in
-                        Button(sample) { question = sample }.buttonStyle(DeskButton())
-                    }
-                }
-            }
-            .padding(18)
-        }.scrollDismissesKeyboard(.interactively)
-    }
-
-    private func stopWaiting() {
-        transaction = UUID()
-        request?.cancel()
-        request = nil
-    }
-    private func ask(_ query: String) {
-        guard request == nil, !query.isEmpty else { return }
-        failure = nil
-        answer = nil
-        confirmedQuestion = query
-        question = ""
-        let id = UUID()
-        let mode = connection.modeID
-        transaction = id
-        request = Task { @MainActor in
-            defer { if transaction == id { request = nil } }
-            do {
-                guard mode == connection.modeID else { throw CancellationError() }
-                let response = try await connection.ask(query, useOnDeviceModel: localAI)
-                guard transaction == id else { return }
-                answer = response
-            } catch {
-                guard transaction == id else { return }
-                question = query
-                failure = error.localizedDescription
-            }
         }
     }
 }

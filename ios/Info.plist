@@ -36,7 +36,11 @@
     <key>LSRequiresIPhoneOS</key>
     <true/>
     <key>NSCameraUsageDescription</key>
-    <string>Scan the DeskMemory code on your computer to pair with Google Drive.</string>
+    <string>Scan a DeskMemory pairing code or take a photo to attach to a chat.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Dictate a message in DeskMemory. You can edit it before sending.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Turn speech into a draft using on-device recognition. DeskMemory does not upload your audio.</string>
     <key>NSFaceIDUsageDescription</key>
     <string>Unlock DeskMemory to view your computer’s private records.</string>
     <key>UIApplicationSceneManifest</key>

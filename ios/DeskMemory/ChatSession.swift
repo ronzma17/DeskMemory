@@ -1,0 +1,195 @@
+import Foundation
+import Combine
+
+/// View lifetime holds drafts and explicit cloud choices. Neither consent nor
+/// an attachment is carried from one conversation to another.
+@MainActor
+final class ChatSession: ObservableObject {
+    @Published private(set) var selected: String?
+    @Published var draft = ""
+    @Published var attachments = [ChatAttachment]()
+    @Published var model = "local" {
+        didSet { if oldValue != model { consent = nil; includeRecords = false } }
+    }
+    @Published var includeRecords = false {
+        didSet { if oldValue != includeRecords { consent = nil } }
+    }
+    @Published var problem: String?
+    @Published private(set) var sending: ChatTurn?
+    @Published private(set) var unsaved: ChatThread?
+    @Published private(set) var position = UUID()
+    private var request: Task<Void, Never>?
+    private var ticket = UUID()
+    private var consent: String?
+    private var drafts = [String: String]()
+
+    init(id: String? = nil) { self.selected = id }
+
+    var onPhone: Bool { model == "local" }
+    var canSend: Bool {
+        sending == nil && unsaved == nil &&
+        (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty)
+    }
+    var needsConsent: Bool { !onPhone && (consent != model || !attachments.isEmpty) }
+    var waitingToSave: Bool { unsaved != nil }
+
+    func current(in store: ChatStore) -> ChatThread? {
+        if let unsaved { return unsaved }
+        guard let selected else { return nil }
+        return store.thread(id: selected)
+    }
+
+    func open(_ id: String?) {
+        guard selected != id else { return }
+        if unsaved != nil {
+            problem = wording("Save the last answer before switching chats.", "请先保存上次回答，再切换聊天。")
+            return
+        }
+        stop()
+        if let selected, !draft.isEmpty { drafts[selected] = draft }
+        selected = id
+        draft = id.flatMap { drafts.removeValue(forKey: $0) } ?? ""
+        attachments = []
+        consent = nil
+        includeRecords = false
+        problem = nil
+        position = UUID()
+    }
+
+    func removed(_ id: String) {
+        drafts.removeValue(forKey: id)
+        if selected == id {
+            stop()
+            unsaved = nil
+            draft = ""
+            open(nil)
+        }
+    }
+
+    func reset() {
+        stop()
+        drafts.removeAll()
+        unsaved = nil
+        selected = nil
+        model = "local"
+        includeRecords = false
+        consent = nil
+        attachments = []
+        draft = ""
+        problem = nil
+        position = UUID()
+    }
+
+    func stop() {
+        request?.cancel()
+        request = nil
+        ticket = UUID()
+        if let pending = sending {
+            draft = pending.q
+            attachments = pending.attachments
+        }
+        sending = nil
+    }
+
+    func saveAgain(_ store: ChatStore) async {
+        guard let pending = unsaved else { return }
+        do {
+            try await store.save(pending)
+            if unsaved?.id == pending.id {
+                selected = pending.id
+                unsaved = nil
+                problem = nil
+            }
+        } catch { problem = error.localizedDescription }
+    }
+
+    func send(_ connection: Connection, store: ChatStore, cloud: ChatCloud, approved: Bool) {
+        guard canSend, !needsConsent || approved else { return }
+        var question = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if question.isEmpty { question = wording("Summarize the attachments.", "请总结附件内容。") }
+        guard question.unicodeScalars.count <= 4000 else {
+            problem = wording("Keep questions under 4,000 characters.", "提问请控制在 4,000 个字符以内。")
+            return
+        }
+        if !onPhone && (connection.isDemo || !cloud.signedIn) {
+            problem = wording("Sign in to use cloud models.", "请先登录再使用云端模型。")
+            return
+        }
+        if onPhone && !connection.isDemo && !attachments.isEmpty {
+            guard OnDeviceAnswer.available else {
+                problem = wording("Choose a cloud model to read attachments on this device.", "当前设备需选择云端模型来读取附件。")
+                return
+            }
+            guard attachments.allSatisfy({ !$0.text.isEmpty }) else {
+                problem = wording("For visual questions, choose a Gemini model.", "分析图片内容请选 Gemini 模型。")
+                return
+            }
+        }
+        guard selected == nil || current(in: store) != nil else {
+            problem = wording("This chat is unavailable.", "此聊天已不可用。")
+            return
+        }
+        if approved && !onPhone { consent = model }
+        let thread = current(in: store) ?? store.new()
+        let previous = thread.turns.suffix(12).map { Turn(q: $0.q, answer: $0.answer, ts: $0.ts) }
+        let input = ChatTurn(q: question, answer: "", attachments: attachments)
+        let key = UUID(), mode = connection.modeID, strategy = model
+        let local = onPhone, useRecords = local || includeRecords
+        let owner = cloud.email
+        ticket = key
+        sending = input
+        draft = ""
+        attachments = []
+        problem = nil
+        position = UUID()
+        request = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                if ticket == key { sending = nil; request = nil; position = UUID() }
+            }
+            do {
+                var sources: [Record] = []
+                if useRecords {
+                    let matches = try await connection.chatEvidence(input.q)
+                    sources = matches.filter {
+                        $0.rowID != thread.id && !store.isDeleted($0) &&
+                        (local || ($0.kind != "clip" && $0.kind != "chat"))
+                    }
+                }
+                try Task.checkCancellation()
+                guard ticket == key, connection.modeID == mode else { throw CancellationError() }
+                let result: Answer
+                if connection.isDemo {
+                    result = Demo.ask(input.q)
+                } else if local {
+                    result = try await OnDeviceAnswer.answer(input.q, sources: sources, useModel: OnDeviceAnswer.available,
+                                                             history: previous, attachments: input.attachments)
+                } else {
+                    guard owner == cloud.email else { throw CloudProblem.expired }
+                    result = try await cloud.ask(question: input.q, history: previous, attachments: input.attachments,
+                                                 sources: sources, model: strategy)
+                }
+                try Task.checkCancellation()
+                guard ticket == key, connection.modeID == mode else { throw CancellationError() }
+                var updated = store.thread(id: thread.id) ?? thread
+                if updated.title.isEmpty {
+                    updated.title = String((input.attachments.first?.name ?? input.q)
+                        .replacingOccurrences(of: "\n", with: " ").prefix(64))
+                }
+                updated.turns.append(ChatTurn(q: input.q, answer: result.answer, model: result.model,
+                                              attachments: input.attachments, sources: result.sources, ts: input.ts))
+                updated.updated = input.ts
+                // Retain the completed result on a disk error. Retry saving,
+                // never automatically repeat a billable model request.
+                sending = nil
+                unsaved = updated
+                await saveAgain(store)
+            } catch {
+                guard ticket == key else { return }
+                draft = input.q
+                attachments = input.attachments
+                if !(error is CancellationError) { problem = error.localizedDescription }
+            }
+        }
+    }
+}

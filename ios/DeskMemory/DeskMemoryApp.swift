@@ -34,6 +34,7 @@ private struct PrivacyGate: View {
     @EnvironmentObject var connection: Connection
     @Environment(\.scenePhase) private var phase
     @StateObject private var cover = SwitcherCover()
+    @AppStorage(AppLanguage.defaultsKey) private var language = AppLanguage.system
     @State private var left: Date?
     @State private var unlocked = false
     @State private var checking = false
@@ -66,6 +67,7 @@ private struct PrivacyGate: View {
                 }
             }
         }
+        .environment(\.locale, language.locale)
         .task { if phase == .active { await enter() } }
         .onChange(of: phase) { _, value in
             if value == .active {

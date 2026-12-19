@@ -1,2 +1,4 @@
-"NSCameraUsageDescription" = "Scan the DeskMemory code on your computer to pair with Google Drive.";
+"NSCameraUsageDescription" = "Scan a DeskMemory pairing code or take a photo to attach to a chat.";
+"NSMicrophoneUsageDescription" = "Dictate a message in DeskMemory. You can edit it before sending.";
+"NSSpeechRecognitionUsageDescription" = "Turn speech into a draft using on-device recognition. DeskMemory does not upload your audio.";
 "NSFaceIDUsageDescription" = "Unlock DeskMemory to view your computer’s private records.";

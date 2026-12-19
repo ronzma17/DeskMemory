@@ -66,27 +66,26 @@ struct PhoneError: LocalizedError {
     init(_ code: String) { self.code = code }
 
     var errorDescription: String? {
-        let zh = Locale.preferredLanguages.first?.hasPrefix("zh") ?? false
         switch code {
-        case "drive_required": return zh ? "请在电脑端打开「iPhone」并连接 Google Drive，然后扫描新二维码。" : "Open iPhone in DeskMemory on your computer, connect Google Drive, then scan the new code."
-        case "drive_config": return zh ? "此版本未配置 Google 登录，请安装支持 Google Drive 的版本。" : "This build needs Google sign-in configured. Install a version with Google Drive support."
-        case "drive_auth": return zh ? "请用电脑端相同的 Google 账号重新授权。" : "Sign in again with the Google account used on your computer."
-        case "drive_missing": return zh ? "还没收到记录。请确认两端使用同一个 Google 账号。" : "No records received yet. Check that both devices use the same Google account."
-        case "drive_quota": return zh ? "请检查 Google 云端硬盘剩余空间，稍后再试。" : "Check your Drive storage and try again."
-        case "cloud_offline", "offline": return zh ? "暂时无法连接云端。联网后重试，已保存的记录仍可查阅。" : "Check your connection and retry. Saved records remain available."
-        case "qr": return zh ? "请扫描电脑上最新的 DeskMemory 二维码。" : "Scan the current DeskMemory QR code on your computer."
-        case "unauthorized": return zh ? "请先连接 Google Drive。" : "Connect Google Drive first."
-        case "busy": return zh ? "正在处理上一个请求，请稍后再试。" : "Another request is in progress. Try again shortly."
-        case "missing": return zh ? "这条记录或文件已不可用。" : "This record or file is no longer available."
-        case "invalid": return zh ? "请求无效，请刷新后重试。" : "Invalid request. Refresh and try again."
-        case "too_large": return zh ? "文件超过传输大小限制。" : "This file exceeds the transfer limit."
-        case "keychain": return zh ? "无法安全读取或保存配对。请先解锁 iPhone。" : "Can’t access the saved pairing. Unlock your iPhone and try again."
-        case "storage": return zh ? "无法保存文件。请检查两台设备的可用空间。" : "Couldn’t save the file. Check available space on both devices."
-        case "local_file": return zh ? "无法读取所选文件。请先下载到本机再试。" : "Can’t read this file. Download it to your iPhone and try again."
-        case "incomplete": return zh ? "传输未完成，请重试。" : "The transfer was incomplete. Try again."
-        case "trust": return zh ? "无法验证 Google Drive 连接，请检查网络。" : "Couldn’t verify the Google Drive connection. Check your network."
-        case "demo": return zh ? "配对电脑后即可传输文件。" : "Pair a computer to transfer files."
-        default: return zh ? "暂时无法处理请求，请稍后再试。" : "Couldn’t process the request. Try again shortly."
+        case "drive_required": return wording("Open iPhone in DeskMemory on your computer, connect Google Drive, then scan the new code.", "请在电脑端打开「iPhone」并连接 Google Drive，然后扫描新二维码。")
+        case "drive_config": return wording("This build needs Google sign-in configured. Install a version with Google Drive support.", "此版本未配置 Google 登录，请安装支持 Google Drive 的版本。")
+        case "drive_auth": return wording("Sign in again with the Google account used on your computer.", "请用电脑端相同的 Google 账号重新授权。")
+        case "drive_missing": return wording("No records received yet. Check that both devices use the same Google account.", "还没收到记录。请确认两端使用同一个 Google 账号。")
+        case "drive_quota": return wording("Check your Drive storage and try again.", "请检查 Google 云端硬盘剩余空间，稍后再试。")
+        case "cloud_offline", "offline": return wording("Check your connection and retry. Saved records remain available.", "暂时无法连接云端。联网后重试，已保存的记录仍可查阅。")
+        case "qr": return wording("Scan the current DeskMemory QR code on your computer.", "请扫描电脑上最新的 DeskMemory 二维码。")
+        case "unauthorized": return wording("Connect Google Drive first.", "请先连接 Google Drive。")
+        case "busy": return wording("Another request is in progress. Try again shortly.", "正在处理上一个请求，请稍后再试。")
+        case "missing": return wording("This record or file is no longer available.", "这条记录或文件已不可用。")
+        case "invalid": return wording("Invalid request. Refresh and try again.", "请求无效，请刷新后重试。")
+        case "too_large": return wording("This file exceeds the transfer limit.", "文件超过传输大小限制。")
+        case "keychain": return wording("Can’t access the saved pairing. Unlock your iPhone and try again.", "无法安全读取或保存配对。请先解锁 iPhone。")
+        case "storage": return wording("Couldn’t save the file. Check available space on both devices.", "无法保存文件。请检查两台设备的可用空间。")
+        case "local_file": return wording("Can’t read this file. Download it to your iPhone and try again.", "无法读取所选文件。请先下载到本机再试。")
+        case "incomplete": return wording("The transfer was incomplete. Try again.", "传输未完成，请重试。")
+        case "trust": return wording("Couldn’t verify the Google Drive connection. Check your network.", "无法验证 Google Drive 连接，请检查网络。")
+        case "demo": return wording("Pair a computer to transfer files.", "配对电脑后即可传输文件。")
+        default: return wording("Couldn’t process the request. Try again shortly.", "暂时无法处理请求，请稍后再试。")
         }
     }
 }

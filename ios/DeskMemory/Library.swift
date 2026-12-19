@@ -47,6 +47,8 @@ struct Library: View {
                             NavigationLink {
                                 if category == .timeline {
                                     Timeline(today: today)
+                                } else if category == .chat {
+                                    ChatList()
                                 } else {
                                     CollectionView(category: category)
                                 }
@@ -128,6 +130,10 @@ struct Timeline: View {
 }
 
 struct RecordFeed: View {
+    @EnvironmentObject private var chats: ChatStore
+    private var visibleRecords: [Record] {
+        records.filter { $0.kind != "chat" || !chats.isDeleted($0) }
+    }
     @EnvironmentObject private var connection: Connection
     @Environment(\.scenePhase) private var phase
     let kind: String
@@ -181,10 +187,10 @@ struct RecordFeed: View {
                                message: errorText) {
                         Task { await load(more: failedPage) }
                     }.outlined()
-                } else if !loading && records.isEmpty {
+                } else if !loading && visibleRecords.isEmpty {
                     DeskNotice(symbol: "tray", title: wording("No records found", "没有找到记录"), message: emptyMessage)
                 }
-                ForEach(records, id: \.rowID) { record in
+                ForEach(visibleRecords, id: \.rowID) { record in
                     RecordLink(record: record, timeline: kind == "timeline",
                                preview: ["screen", "timeline", "clip", "favorite"].contains(kind))
                 }
@@ -293,7 +299,11 @@ struct RecordLink: View {
     }
     var body: some View {
         NavigationLink {
-            RecordDetail(summary: record)
+            if record.kind == "chat" {
+                ChatDestination(id: record.rowID)
+            } else {
+                RecordDetail(summary: record)
+            }
         } label: {
             HStack(alignment: .top, spacing: 12) {
                 if timeline {
@@ -545,7 +555,7 @@ private struct RecordDetailBody: View {
     }
 }
 
-private func copyOnPhone(_ item: Any, type: UTType) {
+func copyOnPhone(_ item: Any, type: UTType) {
     UIPasteboard.general.setItems([[type.identifier: item]],
                                   options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
 }

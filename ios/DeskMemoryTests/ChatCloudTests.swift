@@ -1,0 +1,176 @@
+import XCTest
+@testable import DeskMemory
+
+private final class RelayFixture {
+    var saved: ChatCredential?
+    var requests = [URLRequest]()
+    var answers: [(Int, [String: Any])] = []
+    let profile: [String: Any] = ["user": "person@example.test",
+                                  "models": ["gemini-3.5-flash-lite", "claude-haiku-5-5"],
+                                  "points_limit": 100, "points_used": 20, "credits": 5]
+
+    @MainActor
+    func cloud(active: Bool = true) -> ChatCloud {
+        let store = ChatCredentialStore(load: { self.saved }, save: { self.saved = $0 })
+        return ChatCloud(store: store, transport: { request in
+            self.requests.append(request)
+            guard !self.answers.isEmpty else {
+                XCTFail("Unexpected request")
+                throw CloudProblem.network
+            }
+            let result = self.answers.removeFirst()
+            return (try JSONSerialization.data(withJSONObject: result.1), result.0)
+        }, foreground: { active })
+    }
+}
+
+final class ChatCloudTests: XCTestCase {
+    @MainActor
+    func testLoginAndFollowupAreIndependentOfDriveAndDesktopClaim() async throws {
+        let fixture = RelayFixture()
+        let parts: [[String: Any]] = [["thought": true, "text": "hidden"], ["text": "First."], ["text": "Second."]]
+        let content: [String: Any] = ["parts": parts]
+        let response: [String: Any] = ["candidates": [["content": content]]]
+        fixture.answers = [
+            (428, ["need": "totp"]),
+            (200, ["user": "person@example.test", "token": "test-grant"]),
+            (200, fixture.profile),
+            (200, ["model": "gemini-3.5-flash-lite", "points_used": 27, "response": response])
+        ]
+        let cloud = fixture.cloud()
+        XCTAssertFalse(cloud.signedIn)
+        do {
+            try await cloud.signIn(email: "person@example.test", password: "fixture")
+            XCTFail("Missing second factor")
+        } catch { XCTAssertEqual(error as? CloudProblem, .secondFactor) }
+        XCTAssertNil(fixture.saved)
+        try await cloud.signIn(email: "Person@example.test ", password: "fixture", totp: "123456")
+        XCTAssertEqual(cloud.email, "person@example.test")
+        XCTAssertTrue(cloud.signedIn)
+        XCTAssertEqual(cloud.models.count, 2)
+        XCTAssertEqual(cloud.remaining, 85)
+        let turns = [Turn(q: "First question", answer: "Previous answer", ts: 0)]
+        let result = try await cloud.ask(question: "Which one?", history: turns,
+                                         attachments: [], sources: [], model: "auto")
+        XCTAssertEqual(result.answer, "First.\nSecond.")
+        XCTAssertEqual(result.model, "Gemini 3.5 Flash-Lite")
+        XCTAssertEqual(cloud.remaining, 78)
+        XCTAssertEqual(fixture.requests.compactMap { $0.url?.path },
+                       ["/v1/auth/login", "/v1/auth/login", "/v1/me", "/v1/step"])
+        XCTAssertEqual(fixture.requests.compactMap { $0.httpMethod }, ["POST", "POST", "GET", "POST"])
+        XCTAssertNil(fixture.requests.first?.value(forHTTPHeaderField: "Authorization"))
+        let sent = try XCTUnwrap(fixture.requests.last)
+        XCTAssertEqual(sent.value(forHTTPHeaderField: "Authorization"), "Bearer test-grant")
+        XCTAssertEqual(sent.url?.absoluteString, ChatRelay.origin + "/v1/step")
+        let bytes = try XCTUnwrap(sent.httpBody)
+        let body = String(decoding: bytes, as: UTF8.self)
+        XCTAssertTrue(body.contains("First question"))
+        XCTAssertTrue(body.contains("Previous answer"))
+        XCTAssertFalse(body.contains("test-grant"))
+        XCTAssertFalse(body.contains("123456"))
+        let restarted = fixture.cloud()
+        XCTAssertTrue(restarted.signedIn)
+        restarted.signOut()
+        XCTAssertNil(fixture.saved)
+        XCTAssertFalse(fixture.cloud().signedIn)
+        XCTAssertEqual(fixture.requests.count, 4)
+    }
+
+    @MainActor
+    func testAccountRequestsLimitedAndNoAutomaticRetry() async throws {
+        let fixture = RelayFixture()
+        fixture.saved = ChatCredential(user: "person@example.test", token: "test")
+        fixture.answers = [(200, fixture.profile), (200, ["billing": [String: String](), "google_client_secret": "unused"]),
+                           (429, ["detail": "this month's points are used up"]), (401, ["detail": "device_switched"])]
+        let cloud = fixture.cloud()
+        for path in ["/v1/device/claim", "/v1/key", "https://example.test/", "/v1/step", "/v1/me?key=abc"] {
+            do {
+                _ = try await cloud.request(path)
+                XCTFail("Invalid request reached transport")
+            } catch { XCTAssertEqual(error as? CloudProblem, .restricted) }
+        }
+        XCTAssertTrue(fixture.requests.isEmpty)
+        await cloud.refresh()
+        let config = try await cloud.request("/v1/config")
+        XCTAssertNil(config["google_client_secret"])
+        XCTAssertNil(fixture.requests.last?.value(forHTTPHeaderField: "Authorization"))
+        for (model, expected) in [("not-offered", CloudProblem.restricted), ("auto", .quota)] {
+            do {
+                _ = try await cloud.ask(question: "Hello", history: [], attachments: [], sources: [], model: model)
+                XCTFail("Unexpected answer")
+            } catch { XCTAssertEqual(error as? CloudProblem, expected) }
+        }
+        XCTAssertEqual(fixture.requests.filter { $0.url?.path == "/v1/step" }.count, 1)
+        await cloud.refresh()
+        XCTAssertFalse(cloud.signedIn)
+        XCTAssertTrue(cloud.me.isEmpty)
+        XCTAssertNil(fixture.saved)
+    }
+
+    @MainActor
+    func testBackgroundCannotPostOrLoadAI() async throws {
+        let fixture = RelayFixture()
+        fixture.saved = ChatCredential(user: "person@example.test", token: "test")
+        let cloud = fixture.cloud(active: false)
+        do {
+            _ = try await cloud.ask(question: "hi", history: [], attachments: [], sources: [], model: "auto")
+            XCTFail("Send occurred while backgrounded")
+        } catch { XCTAssertEqual(error as? CloudProblem, .appInactive) }
+        XCTAssertTrue(fixture.requests.isEmpty)
+    }
+
+    func testProviderAuthFailureDoesNotDiscardUserSession() {
+        for status in [401, 403] {
+            XCTAssertEqual(ChatRelay.failure("/v1/step", status: status,
+                                             body: ["error": ["code": status]]), .incomplete)
+        }
+        XCTAssertEqual(ChatRelay.failure("/v1/step", status: 401, body: ["detail": "device_switched"]), .expired)
+        XCTAssertEqual(ChatRelay.failure("/v1/auth/login", status: 409, body: ["need": "google"]), .googleOnly)
+    }
+
+    func testAttachmentsModelRoutingAndLimits() throws {
+        let data = Data([0xff,0xd8,0xff]) + Data(repeating: 35, count: 90_000)
+        let photo = ChatAttachment(name: "test.jpg", mimeType: "image/jpeg", data: data, text: "text in image")
+        let models = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "claude-haiku-5-5"]
+        func body(_ model: String, _ attachments: [ChatAttachment]) throws -> String {
+            let json = try ChatRelay.payload(question: "Explain", history: [], attachments: attachments,
+                                            sources: [], model: model, models: models)
+            return String(decoding: json, as: UTF8.self)
+        }
+        let auto = try body("auto", [photo, photo])
+        XCTAssertTrue(auto.contains("gemini-3.5-flash-lite"))
+        XCTAssertTrue(auto.contains(data.base64EncodedString()))
+        XCTAssertThrowsError(try body("gemini-3.8-flash", [photo, photo])) {
+            XCTAssertEqual($0 as? CloudProblem, .size)
+        }
+        let claude = try body("claude-haiku-5-5", [photo])
+        XCTAssertFalse(claude.contains("inlineData"))
+        XCTAssertTrue(claude.contains("text in image"))
+        let empty = ChatAttachment(name: "test.jpg", mimeType: "image/jpeg", data: data, text: "")
+        XCTAssertThrowsError(try body("claude-haiku-5-5", [empty]))
+    }
+
+    func testOnlyApprovedExcerptsAndFilteredTextLeavePhone() throws {
+        let file = ChatAttachment(name: "/private/path/contract.pdf", mimeType: "application/pdf",
+                                  data: Data("binary".utf8), text: "Terms\npassword: hidden123")
+        let turns = (0...9).map { Turn(q: "item-\($0)", answer: "OTP: 123456", ts: Double($0)) }
+        let sources = (0...6).map { Record(id: "id-\($0)", kind: "screen", title: "Note-\($0)", text: "example",
+                                          ts: Double($0), app: "Notes", image: true) }
+        let bytes = try ChatRelay.payload(question: "Compare 4111 1111 1111 1111", history: turns,
+                                          attachments: [file], sources: sources, model: "auto", models: ["example"])
+        let text = String(decoding: bytes, as: UTF8.self)
+        let request = try XCTUnwrap(try JSONSerialization.jsonObject(with: bytes) as? ChatRelay.JSON)
+        let contents = try XCTUnwrap(request["contents"] as? [ChatRelay.JSON])
+        let parts = try XCTUnwrap(contents.last?["parts"] as? [ChatRelay.JSON])
+        XCTAssertTrue((parts.first?["text"] as? String)?.hasPrefix("Compare ") == true)
+        XCTAssertTrue((parts.last?["text"] as? String)?.hasPrefix("[Attached file:") == true)
+        for included in ["item-9", "Terms", "Note-0", "contract.pdf", "[redacted]"] {
+            XCTAssertTrue(text.contains(included), included)
+        }
+        for excluded in ["item-0", "/private", "hidden123", "123456", "4111", "Note-5",
+                         "inlineData", "id-0", file.data.base64EncodedString()] {
+            XCTAssertFalse(text.contains(excluded), excluded)
+        }
+        XCTAssertThrowsError(try ChatRelay.text(["response": [:]]))
+    }
+}

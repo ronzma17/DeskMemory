@@ -51,6 +51,18 @@ final class Connection: ObservableObject {
     var inboxHistory: InboxHistory? { snapshot?.inboxHistory }
     var snapshotDate: Date? { snapshot?.date }
     var snapshotProblem: String? { snapshot?.problem }
+    var chatContext: (scope: ChatScope?, records: [Record]) {
+        if let snapshot { return snapshot.chatContext }
+        guard isDemo else { return (nil, []) }
+        var records = [Record]()
+        var cursor = ""
+        repeat {
+            let page = Demo.list(kind: "all", q: "", day: "", cursor: cursor)
+            records.append(contentsOf: page.items)
+            cursor = page.next
+        } while !cursor.isEmpty
+        return (nil, records)
+    }
 
     init() {
         // A previous process may have terminated while a share sheet was open.
@@ -151,6 +163,17 @@ final class Connection: ObservableObject {
         if isDemo { return Demo.image(record, thumb: thumb) }
         guard let snapshot else { throw PhoneError("unauthorized") }
         return try snapshot.image(record, thumb: thumb)
+    }
+
+    func chatEvidence(_ question: String) async throws -> [Record] {
+        guard let opened = snapshot else {
+            if isDemo { return Demo.ask(question).sources }
+            throw PhoneError("unauthorized")
+        }
+        let version = opened.date
+        let rows = await opened.evidence(question)
+        guard opened === snapshot, version == opened.date else { throw CancellationError() }
+        return rows
     }
 
     func ask(_ question: String, useOnDeviceModel: Bool = false) async throws -> Answer {

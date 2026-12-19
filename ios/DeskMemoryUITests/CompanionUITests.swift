@@ -84,6 +84,8 @@ final class CompanionUITests: XCTestCase {
         example.tap()
         app.buttons["search.submit"].tap()
         XCTAssertTrue(app.staticTexts["Sources"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons.matching(identifier: "chat.copy").firstMatch.exists)
+        XCTAssertTrue(app.buttons.matching(identifier: "chat.play").firstMatch.exists)
         snapshot("en-sample-answer")
         let result = app.descendants(matching: .any).matching(identifier: "record.screen").firstMatch
         XCTAssertTrue(result.waitForExistence(timeout: 5))
@@ -128,7 +130,8 @@ final class CompanionUITests: XCTestCase {
     func testAllChatsAndLongPress() {
         let app = launchDemo()
         app.tabBars.buttons["Search & Ask"].tap()
-        app.buttons["mode.chat"].tap()
+        XCTAssertFalse(app.buttons["mode.chat"].exists)
+        app.buttons["chat.history"].tap()
         let row = app.descendants(matching: .any).matching(identifier: "record.chat").firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         snapshot("en-chats")
@@ -137,6 +140,45 @@ final class CompanionUITests: XCTestCase {
             let item = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", action)).firstMatch
             XCTAssertTrue(item.waitForExistence(timeout: 5), action)
         }
+    }
+
+    @MainActor
+    func testContinueExistingChatAndStartAnother() {
+        let app = launchDemo()
+        app.tabBars.buttons["Search & Ask"].tap()
+        app.buttons["chat.history"].tap()
+        let chat = app.descendants(matching: .any).matching(identifier: "record.chat").firstMatch
+        XCTAssertTrue(chat.waitForExistence(timeout: 5))
+        chat.tap()
+        let input = app.descendants(matching: .any).matching(identifier: "chat.input").firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        input.tap()
+        input.typeText("Next lesson")
+        app.buttons["search.submit"].tap()
+        XCTAssertTrue(app.staticTexts["Next lesson"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["chat.actions"].waitForExistence(timeout: 5))
+        app.buttons["chat.actions"].tap()
+        app.buttons["Find in chat"].tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "chat.find").firstMatch.waitForExistence(timeout: 5))
+        app.buttons["chat.new"].tap()
+        for id in ["chat.mic", "chat.camera", "chat.attach", "chat.model"] {
+            XCTAssertTrue(app.descendants(matching: .any).matching(identifier: id).firstMatch.waitForExistence(timeout: 4), id)
+        }
+        XCTAssertFalse(app.staticTexts["Next lesson"].exists)
+    }
+
+    @MainActor
+    func testLanguageSwitchInSettings() {
+        let app = launchDemo()
+        app.tabBars.buttons["Settings"].tap()
+        let menu = app.descendants(matching: .any).matching(identifier: "settings.language").firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        menu.tap()
+        app.buttons["简体中文"].tap()
+        XCTAssertTrue(app.tabBars.buttons["秒传"].waitForExistence(timeout: 5))
+        menu.tap()
+        app.buttons["跟随系统"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Transfer"].waitForExistence(timeout: 5))
     }
 
     @MainActor
@@ -197,6 +239,9 @@ final class CompanionUITests: XCTestCase {
         app.tabBars.buttons["搜索问答"].tap()
         XCTAssertTrue(app.buttons["search.submit"].waitForExistence(timeout: 4))
         snapshot("zh-Hans-search")
+        app.buttons["mode.ask"].tap()
+        XCTAssertTrue(app.buttons["chat.mic"].waitForExistence(timeout: 5))
+        snapshot("zh-Hans-ask")
         let library = app.tabBars.buttons["记录库"]
         XCTAssertTrue(library.waitForExistence(timeout: 5))
         library.tap()

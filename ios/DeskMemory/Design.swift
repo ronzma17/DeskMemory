@@ -29,7 +29,7 @@ enum Paper {
 
 // Resolve copy from the phone's preferred languages, independently of the computer.
 func wording(_ en: String, _ zh: String) -> String {
-    Locale.preferredLanguages.first?.hasPrefix("zh") == true ? zh : en
+    AppLanguage.current.text(en, zh)
 }
 
 struct DeskPaper: View {
