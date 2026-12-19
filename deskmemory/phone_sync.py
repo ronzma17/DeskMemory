@@ -418,13 +418,11 @@ class Mirror:
 
 
 class Phone:
-    """Attach to the existing desktop's authenticated control plane only."""
+    """Control Google Drive pairing through the desktop's authenticated local UI."""
     def __init__(self, api):
-        from .phone_live import Live
         self.api = api
         self.root = Path(api.data_dir)
         self.closed = False
-        self.live = Live(self.root)
         self.mirror = Mirror(self.root, api.lock, self._blocked, api._settings, self._received)
 
     def _received(self, _name):
@@ -434,7 +432,7 @@ class Phone:
             notify()
 
     def transfers(self, proof, *, focused=True):
-        """Read a bounded event buffer. Never wait for Drive or enumerate network hosts."""
+        """Read a bounded event buffer without waiting for Drive."""
         empty = {"active": False, "transfers": [], "phoneOnline": False, "paired": False, "driveBound": False}
         if self._blocked() or not self.api.lock.valid(proof):
             return empty
@@ -456,8 +454,9 @@ class Phone:
                 or self.api._clean_status.get("running"))
 
     def _credentials(self):
-        from .ask import RELAY_TOKEN_FILE, AI_KEY_FILE
-        return tuple(_stamp(self.root / name) for name in (crypto.KEY_FILE, RELAY_TOKEN_FILE, AI_KEY_FILE))
+        from .ask import RELAY_TOKEN_FILE
+        from .cloud import REFRESH_FILE
+        return tuple(_stamp(self.root / name) for name in (crypto.KEY_FILE, RELAY_TOKEN_FILE, REFRESH_FILE))
 
     def send_target(self, mode, proof):
         if self._blocked() or not self.api.lock.valid(proof):
@@ -489,18 +488,15 @@ class Phone:
         if self.closed or not self.api.lock.valid(proof):
             return {"error": "locked"}
         action = body.get("action")
-        if action not in ("status", "start", "stop", "driveStart", "syncNow", "syncStop", "syncQR"):
+        if action not in ("status", "driveStart", "syncNow", "syncStop", "syncQR"):
             return {"error": "unsupported"}
-        generation = self.mirror.generation
-        stamp = self._credentials()
-        def active():
-            return not self._blocked() and self.api.lock.valid(proof) and self._credentials() == stamp
-        live = self.live.command(body if action in ("start", "stop") else {"action": "status"}, active)
         from .cloud import REFRESH_FILE
         drive_ready = (self.root / REFRESH_FILE).is_file()
         try:
             if action == "driveStart":
-                if not active():
+                generation = self.mirror.generation
+                stamp = self._credentials()
+                if self._blocked() or not self.api.lock.valid(proof):
                     raise PermissionError
                 if self.mirror.current:
                     raise TimeoutError
@@ -513,12 +509,12 @@ class Phone:
                     if "invalid_grant" not in str(exc):
                         raise
                     valid = False
-                if not active():
+                if self._blocked() or not self.api.lock.valid(proof) or self._credentials() != stamp:
                     raise PermissionError
                 if self.mirror.generation != generation:
                     raise TimeoutError
                 if not valid:
-                    return {**live, **self.mirror.status(), "driveReady": False, "error": "drive_auth"}
+                    return {**self.mirror.status(), "driveReady": False, "error": "drive_auth"}
             result = self.mirror.command(body, proof)
         except FileExistsError:
             result = {"error": "exists"}
@@ -528,8 +524,7 @@ class Phone:
             result = {"error": "unavailable"}
         if not self.api.lock.valid(proof) or self.closed:
             return {"error": "locked"}
-        return {**live, "driveReady": drive_ready,
-                **self.mirror.status(), **result}
+        return {"driveReady": drive_ready, **self.mirror.status(), **result}
 
     def received_folder(self, mode, proof):
         delivery = self.mirror.delivery
@@ -549,5 +544,4 @@ class Phone:
 
     def close(self, forget=False):
         self.closed = True
-        self.live.stop()
         self.mirror.suspend(forget=forget)

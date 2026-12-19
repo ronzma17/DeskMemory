@@ -187,27 +187,16 @@ def test_actual_drive_sends_do_not_import_or_cross_modes(fresh_profile, monkeypa
     assert not list(outbox.iterdir())
 
 
-def test_paired_live_phone_cannot_send_or_receive(fresh_profile, monkeypatch):
-    from deskmemory import phone_live
-    from test_phone_live import Client
-
+def test_legacy_transfer_cannot_start_a_session(fresh_profile):
     api, _, _ = fresh_profile
     phone = api.phone()
-    invite = {}
-    monkeypatch.setattr(phone_live, "_hosts", lambda: ["127.0.0.1"])
-    monkeypatch.setattr(phone_live, "_tail", lambda address: address == "127.0.0.1")
-    monkeypatch.setattr(phone_live, "_qr", lambda payload: invite.update(payload) or "test")
-    query = _query("receipt.pdf", "live")
-    assert phone.command({"action": "start"}, "")["state"] == "waiting"
-    assert _post(api, query, io.BytesIO(), 0)[0] == 400
-    client = Client(invite)
-    client.pair()
-    assert _post(api, query, io.BytesIO(b"data"), 4)[0] == 400
+    source = io.BytesIO(b"data")
+    assert _post(api, _query("receipt.pdf", "live"), source, 4)[0] == 400
+    assert source.tell() == 0
     assert _post(api, _query(mode="drive"), io.BytesIO(b"data"), 4)[0] == 409
     with pytest.raises(ValueError):
         phone.send_target("live", "")
     assert not phone.transfers("")["active"]
-    assert client.call("v1/disconnect") == (200, {})
 
 
 def test_large_drop_flushes_progress_before_publishing(target, monkeypatch):

@@ -5,9 +5,7 @@ Chromium with Playwright or set PHONE_CHROMIUM to a local browser executable.
 """
 import base64
 import io
-import json
 import os
-import time
 from pathlib import Path
 
 import pytest
@@ -41,7 +39,7 @@ def ui(browser, tmp_path):
     # page, its POST wrapper and all of the desktop interactions run unmodified.
     page.add_init_script("""
         window.calls = [];
-        window.statusData = {state:"off", driveReady:false, syncing:false, synced:0, hosts:[],
+        window.statusData = {driveReady:false, syncing:false, synced:0,
             phoneOnline:false,pairedAt:0};
         window.transferCalls = [];
         window.transfers = [];
@@ -79,8 +77,8 @@ def ui(browser, tmp_path):
                 d.syncing = true; d.synced = 1770000000;
                 return Response.json({...d,snapshotQR:fixtureQR});
               case "syncStop": d.syncing = d.nativeDrive = false; break;
-              case "start": Object.assign(d,{state:"waiting",expires:Date.now()/1000 + 180, qr:fixtureQR}); break;
-              case "stop": d.state = "off"; break;
+              case "status": break;
+              default: if (!body.what) return Response.json({error:"unsupported"});
             }
             return Response.json(body.what ? {ok:true} : d);
         };""")
@@ -99,7 +97,7 @@ def ui(browser, tmp_path):
     assert not errors
 
 
-def test_offline_first_without_tailscale(ui):
+def test_drive_only_pairing_and_automatic_sync(ui):
     ui.evaluate("statusData.driveReady=true")
     ui.click("#phoneOpen")
     ui.wait_for_selector("#phoneDriveStart")
@@ -152,36 +150,22 @@ def test_offline_first_without_tailscale(ui):
         && c.headers['X-Unlock']==='desktop-only' && !c.url.includes('?'))""")
 
 
-def test_live_opt_in_revoke_and_lock(ui):
+def test_drive_only_pairing_lock_hides_qr_and_stops_requests(ui):
+    ui.evaluate("statusData.driveReady=true")
     ui.click("#phoneOpen")
-    ui.click("#phoneLive")
-    playwright.expect(ui.locator("#phoneError")).to_contain_text("Tailscale")
-    ui.evaluate('statusData.hosts = ["100.107.0.42","100.103.1.8"]')
-    ui.click("#phoneRetry")
-    assert not ui.is_checked("#phoneAI")
-    ui.select_option("#phoneHost", "100.103.1.8")
-    ui.click("#phoneStart")
+    ui.click("#phoneDriveStart")
     ui.wait_for_selector("#phoneQR")
-    assert ui.evaluate("calls.at(-1).body") == {"action": "start", "ai": False, "host": "100.103.1.8"}
-    ui.evaluate("""Object.assign(statusData,{state:"connected",expires:Date.now()/1000+86400})""")
-    ui.wait_for_selector("#phoneQR", state="detached")
-    ui.wait_for_selector("#phoneStop")
-    assert not ui.locator("#phoneQR,#phonePick,#phoneFolder").count()
-    ui.click("#phoneStop")
-    ui.wait_for_selector("#phoneAI", state="attached")
-    assert ui.evaluate("calls.at(-1).body") == {"action": "stop"}
-    ui.locator("#phoneAI").evaluate("e => e.click()")
-    ui.click("#phoneStart")
-    ui.wait_for_selector("#phoneQR")
-    assert ui.evaluate("calls.at(-1).body.ai")
+    assert ui.evaluate("calls.map(c=>c.body.action)") == ["status", "driveStart"]
+    assert not ui.locator("#phoneDialog .seg, #phoneDialog select, #phoneDialog input[type=checkbox]").count()
     ui.evaluate('document.body.classList.add("locked")')
     ui.wait_for_selector("#phoneDialog", state="detached")
     n = ui.evaluate("calls.length")
-    ui.wait_for_timeout(2050)
+    ui.wait_for_timeout(1150)
     assert ui.evaluate("calls.length") == n
 
 
-@pytest.mark.parametrize("lang,label", [("zh-Hans", "离线同步"), ("zh-Hant", "離線同步")])
+@pytest.mark.parametrize("lang,label", [("en", "Connect Google Drive"), ("zh-Hans", "连接 Google Drive"),
+                                         ("zh-Hant", "連接 Google Drive")])
 def test_automatic_setup_in_small_dark_window(ui, lang, label):
     ui.set_viewport_size({"width": 540, "height": 490})
     ui.evaluate("""l => {
@@ -189,7 +173,9 @@ def test_automatic_setup_in_small_dark_window(ui, lang, label):
         statusData.driveReady = true;
     }""", lang)
     ui.click("#phoneOpen")
-    assert ui.inner_text("#phoneOffline") == label
+    assert ui.inner_text("#phoneDriveStart b") == label
+    assert ui.locator("#phonePanel button").count() == 1
+    assert not ui.locator("#phoneDialog .seg").count()
     ui.click("#phoneDriveStart")
     assert not ui.locator("#phoneBrowse").count()
     ui.wait_for_selector("#phoneQR")
@@ -233,67 +219,6 @@ def test_pairing_success_waits_for_new_import_receipt_and_keeps_transfer(ui):
     assert ui.is_visible("#phoneQR")
 
 
-def test_rendered_code_opens_readonly_loopback_live(browser, tmp_path, monkeypatch):
-    """Decode the rendered image, not the plain QR contents fed to the encoder."""
-    zxing = pytest.importorskip("zxingcpp")
-    from PIL import Image
-    from deskmemory import config, crypto, phone_live, phone_sync, web
-    from test_phone_live import Client
-
-    profile = tmp_path / "profile"
-    profile.mkdir()
-    monkeypatch.setenv("DESKMEMORY_HOME", str(profile))
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
-    monkeypatch.setattr(crypto, "_protect", bytes)
-    monkeypatch.setattr(crypto, "_unprotect", bytes)
-    monkeypatch.setattr(web.diagnostics, "start", lambda *args: None)
-    monkeypatch.setattr(phone_live, "_hosts", lambda: ["127.0.0.1"])
-    monkeypatch.setattr(phone_live, "_tail", lambda ip: ip == "127.0.0.1")
-    ui = browser.new_page(viewport={"width": 1100, "height": 760}, reduced_motion="reduce")
-    ui.set_default_timeout(7500)
-    desktop = web.WebUI(config.Config(data_dir=profile), port=28056).start()
-
-    def read_qr():
-        image = ui.locator("#phoneQR")
-        image.evaluate("img => img.decode()")
-        decoded = zxing.read_barcode(Image.open(io.BytesIO(image.screenshot())).convert("L"))
-        assert decoded, "Displayed QR could not be read"
-        return decoded.text
-
-    def capture(n):
-        desktop.store.add(ts=time.time(), image_path="", dhash=str(n), app="Synthetic",
-                          window_title="示例", size=(300, 200), text=f"Sample-{n}")
-
-    try:
-        capture(1)
-        capture(2)
-        # Only the authenticated page and its desktop iPhone controls are reachable.
-        origin = f"http://127.0.0.1:{desktop.port}"
-        ui.route("**/*", lambda route: route.continue_()
-                 if route.request.url in (desktop.url, origin + "/api/phone", origin + "/api/phone/transfers")
-                 or route.request.url.startswith(origin + "/api/phone/send?") else route.abort())
-        ui.add_init_script("""const originalFetch = window.fetch;
-            window.fetch=(url,opt)=>url.startsWith("/api/phone")?originalFetch(url,opt):new Promise(()=>{});""")
-        ui.goto(desktop.url)
-        ui.evaluate("""() => {applyLang();document.body.classList.remove("boot");openSettings("general");}""")
-        ui.click("#phoneOpen")
-        ui.click("#phoneLive")
-        ui.click("#phoneStart")
-        client = Client(json.loads(read_qr()))
-        assert client.pair()["ai"] is False
-        ui.wait_for_selector("#phoneQR", state="detached")
-        ui.wait_for_selector("#phoneStop")
-        assert not ui.locator("#phonePick").count()
-        assert not ui.locator("#phoneQR").count()
-        status, page = client.call("v1/list", {"kind": "timeline", "q": "", "day": "", "cursor": ""})
-        assert status == 200 and len(page["items"]) == 2
-        ui.click("#phoneStop")
-        ui.wait_for_selector("#phoneStart")
-    finally:
-        ui.close()
-        desktop.stop()
-
-
 def _mock_send(page):
     from urllib.parse import parse_qs, urlsplit
 
@@ -332,8 +257,7 @@ def _drag(ui, selector, name="报价 + #.txt"):
 
 def test_drag_transfer_is_explicit_and_respects_mode(ui):
     sent = _mock_send(ui)
-    ui.evaluate("""Object.assign(statusData,{syncing:true,nativeDrive:true,state:"connected",
-                  expires:Date.now()/1000+600})""")
+    ui.evaluate("Object.assign(statusData,{syncing:true,nativeDrive:true})")
     for n, mode in enumerate(["drive"]):
         _drag(ui, f'#dropOv [data-send="{mode}"]')
         playwright.expect(ui.locator("#phoneProgress .phoneLocal span")).to_contain_text("queued")

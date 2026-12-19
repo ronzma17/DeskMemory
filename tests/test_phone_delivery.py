@@ -54,14 +54,14 @@ def start(api):
     data = api.phone().command({"action": "driveStart"}, "")
     assert not data.get("error"), data.get("error")
     assert data["nativeDrive"] and data["syncing"] and data["driveReady"]
-    assert data["state"] == "off" and data["parent"] == ""
+    assert data["parent"] == ""
     assert data["snapshotQR"] == api.phone().mirror.delivery.channel
     assert len(data["snapshotQR"]) == 32
     assert Path(data["snapshotFolder"]) == Path.home() / "DeskMemory Drop" / "From iPhone"
     return data
 
 
-def test_automatic_delivery_wakes_on_drop_without_tailscale(linked):
+def test_automatic_drive_delivery_wakes_on_drop(linked):
     api, history, sent, arrived = linked
     first = start(api)
     assert arrived.wait(2)

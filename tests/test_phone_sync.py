@@ -70,10 +70,65 @@ def prepare_drive(api, home, monkeypatch):
 def _start(api, drive, monkeypatch):
     prepare_drive(api, drive, monkeypatch)
     state = api.phone().command({"action": "driveStart"}, "")
-    assert state["syncing"] and state["state"] == "off" and "error" not in state, state.keys()
+    assert state["syncing"] and state["nativeDrive"] and "error" not in state, state.keys()
     assert base64.b64decode(state["snapshotQR"]).startswith(b"\x89PNG")
     mirror = api.phone().mirror
     return mirror, mirror.delivery.folder / phone_sync.FILE
+
+
+def test_only_drive_pairing_no_interface_discovery_or_listener(fixture, monkeypatch):
+    import psutil
+    import socket
+    api, drive, _ = fixture
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Pairing must not enumerate interfaces or start another listener")
+
+    monkeypatch.setattr(psutil, "net_if_addrs", unexpected)
+    monkeypatch.setattr(socket.socket, "bind", unexpected)
+    phone = api.phone()
+    retired = {"state", "ai", "host", "hosts", "expires", "qr"}
+    for paired in (False, True):
+        if paired:
+            mirror, _ = _start(api, drive, monkeypatch)
+            original = mirror.delivery
+        for action in ("start", "stop", "ask"):
+            assert phone.command({"action": action, "ai": True, "host": "127.0.0.1"}, "") == {
+                "error": "unsupported"}
+        status = phone.command({"action": "status"}, "")
+        assert not retired.intersection(status)
+        assert status["syncing"] is paired
+        if paired:
+            assert phone.mirror.delivery is original
+            qr = phone.command({"action": "syncQR"}, "")
+            assert qr["snapshotQR"] and not retired.intersection(qr)
+        else:
+            assert not phone.mirror.config.exists() and not phone.mirror.worker
+
+
+def test_drive_permissions_are_independent_of_desktop_ai(fixture, monkeypatch):
+    from deskmemory import ask
+    api, drive, _ = fixture
+    _start(api, drive, monkeypatch)
+    _, allowed = api.phone().send_target("drive", "")
+    (api.data_dir / ask.AI_KEY_FILE).write_bytes(b"changed provider")
+    assert allowed()
+    (api.data_dir / ask.RELAY_TOKEN_FILE).write_bytes(b"changed account")
+    assert not allowed()
+
+
+def test_account_change_while_waiting_for_google_cannot_start_export(fixture, monkeypatch):
+    api, drive, _ = fixture
+    prepare_drive(api, drive, monkeypatch)
+
+    def switch(root, _settings):
+        (root / cloud.REFRESH_FILE).write_bytes(b"a different Google account")
+        return True
+
+    monkeypatch.setattr(cloud, "has_drive", switch)
+    result = api.phone().command({"action": "driveStart"}, "")
+    assert result["error"] and "snapshotQR" not in result
+    assert not api.phone().mirror.delivery and not api.phone().mirror.config.exists()
 
 
 def test_disabled_then_export_cloud_copy_and_reopen_after_exit(fixture, monkeypatch):

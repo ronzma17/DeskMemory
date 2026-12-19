@@ -1,6 +1,6 @@
-"""Request-scoped, read-only views of desktop history for a paired phone.
+"""Read-only desktop history for bounded iPhone exports and local benchmarks.
 
-The server owns pairing and lock checks. This module never opens the desktop
+The sync controller owns pairing and lock checks. This module never opens the desktop
 web API, initialises a Store, watches a folder or touches the system pasteboard.
 """
 from __future__ import annotations
@@ -213,7 +213,7 @@ def _rows(conn, source, s, deadline, *, q="", bounds=None, before=None, identity
 def _turns(conn, key, snapshot):
     # Raw provider diagnostics, context, file paths and model metadata stay local.
     # Never hold hundreds of thousands of discarded characters per chat
-    # while building the bounded phone snapshot. Live details have more room.
+    # while building the bounded phone snapshot.
     result, remaining = [], 16_000 if snapshot else 300_000
     rows = conn.execute("""
         SELECT json_extract(t.value,'$.q'),json_extract(t.value,'$.answer'),
