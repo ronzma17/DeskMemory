@@ -8,7 +8,8 @@ final class ChatSession: ObservableObject {
     @Published private(set) var selected: String?
     @Published var draft = ""
     @Published var attachments = [ChatAttachment]()
-    @Published var model = "local" {
+    @Published private(set) var followsDesktop = true
+    @Published private(set) var model = "" {
         didSet { if oldValue != model { consent = nil; includeRecords = false } }
     }
     @Published var includeRecords = false {
@@ -20,7 +21,7 @@ final class ChatSession: ObservableObject {
     @Published private(set) var position = UUID()
     private var request: Task<Void, Never>?
     private var ticket = UUID()
-    private var consent: String?
+    private var consent: (model: String, owner: String)?
     // Drafts and prepared media are bounded and in memory only.
     private struct Draft {
         var text: String
@@ -33,13 +34,38 @@ final class ChatSession: ObservableObject {
 
     init(id: String? = nil) { self.selected = id }
 
-    var onPhone: Bool { model == "local" }
     var canSend: Bool {
         sending == nil && unsaved == nil &&
         (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty)
     }
-    var needsConsent: Bool { !onPhone && (consent != model || !attachments.isEmpty) }
+    var needsConsent: Bool { !model.isEmpty && (consent?.model != model || !attachments.isEmpty) }
     var waitingToSave: Bool { unsaved != nil }
+
+    // An empty model means the account or the desktop preference has not
+    // resolved. It must never silently turn into an Auto request.
+    func followDesktop(_ id: String) {
+        guard canSwitch else { return }
+        if !followsDesktop { followsDesktop = true }
+        if model != id { model = id }
+    }
+
+    func selectModel(_ id: String) {
+        guard canSwitch, !id.isEmpty else { return }
+        if followsDesktop { followsDesktop = false }
+        if model != id { model = id }
+    }
+
+    private func resetChoice() {
+        followsDesktop = true
+        model = ""
+        includeRecords = false
+        consent = nil
+    }
+
+    func resetAccount() {
+        stop()
+        resetChoice()
+    }
 
     func current(in store: ChatStore) -> ChatThread? {
         if let unsaved { return unsaved }
@@ -48,7 +74,10 @@ final class ChatSession: ObservableObject {
     }
 
     func open(_ id: String?) {
-        guard selected != id else { return }
+        guard selected != id else {
+            if id == nil && canSwitch { resetChoice() }
+            return
+        }
         if unsaved != nil {
             problem = wording("Save the last answer before switching chats.", "请先保存上次回答，再切换聊天。")
             return
@@ -67,8 +96,7 @@ final class ChatSession: ObservableObject {
         if drafts.count > 8, let oldest = drafts.min(by: { $0.value.date < $1.value.date }) {
             drafts.removeValue(forKey: oldest.key)
         }
-        consent = nil
-        includeRecords = false
+        resetChoice()
         problem = nil
         position = UUID()
     }
@@ -85,13 +113,10 @@ final class ChatSession: ObservableObject {
     }
 
     func reset() {
-        stop()
+        resetAccount()
         drafts.removeAll()
         unsaved = nil
         selected = nil
-        model = "local"
-        includeRecords = false
-        consent = nil
         attachments = []
         draft = ""
         problem = nil
@@ -105,7 +130,7 @@ final class ChatSession: ObservableObject {
         if let pending = sending {
             draft = pending.q
             attachments = pending.attachments
-            if !onPhone { problem = CloudProblem.incomplete.localizedDescription }
+            if !model.isEmpty { problem = CloudProblem.incomplete.localizedDescription }
         }
         sending = nil
     }
@@ -123,37 +148,37 @@ final class ChatSession: ObservableObject {
     }
 
     func send(_ connection: Connection, store: ChatStore, cloud: ChatCloud, approved: Bool) {
-        guard canSend, !needsConsent || approved else { return }
+        guard canSend else { return }
+        let demo = connection.isDemo
+        if !demo {
+            guard cloud.signedIn else {
+                problem = wording("Sign in to use DeskMemory AI.", "请先登录 DeskMemory 再提问。")
+                return
+            }
+            guard !model.isEmpty, !cloud.models.isEmpty,
+                  model == "auto" || cloud.models.contains(model) else {
+                problem = CloudProblem.restricted.localizedDescription
+                return
+            }
+            if consent?.owner != cloud.email { consent = nil }
+            guard approved || !needsConsent else { return }
+        }
         var question = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         if question.isEmpty { question = wording("Summarize the attachments.", "请总结附件内容。") }
         guard question.unicodeScalars.count <= 4000 else {
             problem = wording("Keep questions under 4,000 characters.", "提问请控制在 4,000 个字符以内。")
             return
         }
-        if !onPhone && (connection.isDemo || !cloud.signedIn) {
-            problem = wording("Sign in to use cloud models.", "请先登录再使用云端模型。")
-            return
-        }
-        if onPhone && !connection.isDemo && !attachments.isEmpty {
-            guard OnDeviceAnswer.available else {
-                problem = wording("Choose a cloud model to read attachments on this device.", "当前设备需选择云端模型来读取附件。")
-                return
-            }
-            guard attachments.allSatisfy({ !$0.text.isEmpty }) else {
-                problem = wording("For visual questions, choose a Gemini model.", "分析图片内容请选 Gemini 模型。")
-                return
-            }
-        }
         guard selected == nil || current(in: store) != nil else {
             problem = wording("This chat is unavailable.", "此聊天已不可用。")
             return
         }
-        if approved && !onPhone { consent = model }
+        if approved && !demo { consent = (model, cloud.email) }
         let thread = current(in: store) ?? store.new()
         let previous = thread.turns.suffix(12).map { Turn(q: $0.q, answer: $0.answer, ts: $0.ts) }
         let input = ChatTurn(q: question, answer: "", attachments: attachments)
         let key = UUID(), mode = connection.modeID, strategy = model
-        let local = onPhone, useRecords = local || includeRecords
+        let useRecords = !demo && includeRecords
         let owner = cloud.email
         ticket = key
         sending = input
@@ -172,17 +197,14 @@ final class ChatSession: ObservableObject {
                     let matches = try await connection.chatEvidence(input.q)
                     sources = matches.filter {
                         $0.rowID != thread.id && !store.isDeleted($0) &&
-                        (local || ($0.kind != "clip" && $0.kind != "chat"))
+                        $0.kind != "clip" && $0.kind != "chat"
                     }
                 }
                 try Task.checkCancellation()
                 guard ticket == key, connection.modeID == mode else { throw CancellationError() }
                 let result: Answer
-                if connection.isDemo {
+                if demo {
                     result = Demo.ask(input.q)
-                } else if local {
-                    result = try await OnDeviceAnswer.answer(input.q, sources: sources, useModel: OnDeviceAnswer.available,
-                                                             history: previous, attachments: input.attachments)
                 } else {
                     guard owner == cloud.email else { throw CloudProblem.expired }
                     result = try await cloud.ask(question: input.q, history: previous, attachments: input.attachments,

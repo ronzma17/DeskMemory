@@ -125,8 +125,7 @@ enum ChatRelay {
         if !sources.isEmpty {
             // Use small, time-labelled excerpts only. Never encode Record,
             // screenshot bytes or the whole offline snapshot.
-            let context = try OnDeviceAnswer.prompt(question, sources: Array(sources.prefix(5)))
-            let excerpts = String(context.dropFirst("Question: \(question)\n".count))
+            let excerpts = try ChatRecordExcerpts.text(question, sources: sources)
             parts.append(["text": "[Attached file: record excerpts]\n" + filtered(excerpts)])
         }
         for file in attachments {
@@ -270,6 +269,14 @@ final class ChatCloud: ObservableObject {
         } catch {
             issue = CloudProblem.storage.localizedDescription
         }
+    }
+
+    // The snapshot chooses a preference, never access. A different account on
+    // the phone can have fewer models. Auto still requires an eligible account.
+    func desktopDefault(_ preferred: String?) -> String {
+        guard signedIn, !models.isEmpty else { return "" }
+        guard let preferred, models.contains(preferred) else { return "auto" }
+        return preferred
     }
 
     func modelName(_ id: String) -> String {

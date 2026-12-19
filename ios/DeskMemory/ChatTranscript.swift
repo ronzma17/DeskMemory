@@ -8,7 +8,6 @@ struct ChatTranscript: View {
     @ObservedObject var session: ChatSession
     @ObservedObject var voice: ChatVoice
     @Binding var finding: Bool
-    let showAccount: () -> Void
     @State private var query = ""
     @State private var hits = [String]()
     @State private var match = 0
@@ -49,7 +48,7 @@ struct ChatTranscript: View {
                             SentMessage(turn: pending, highlight: "")
                             HStack(spacing: 9) {
                                 PixelBrain(side: 24)
-                                SyncActivity(title: session.onPhone ? wording("Looking through your records", "正在翻找记忆")
+                                SyncActivity(title: session.includeRecords ? wording("Looking through your records", "正在翻找记忆")
                                                                   : wording("Waiting for a reply", "正在等候回答"))
                                     .font(.subheadline)
                             }
@@ -137,31 +136,23 @@ struct ChatTranscript: View {
             Text(wording("What’s on your mind?", "想聊点什么？")).font(.title3.bold())
             if connection.isDemo {
                 Text(wording("Sample answers", "演示回答")).font(.caption).foregroundStyle(Paper.muted)
-            } else if session.onPhone && !OnDeviceAnswer.available {
-                if cloud.signedIn && !cloud.models.isEmpty {
-                    Button(wording("Use cloud AI", "切换至云端 AI")) { session.model = "auto" }
-                        .font(.subheadline.bold()).frame(minHeight: 44)
-                } else if cloud.signedIn {
-                    if cloud.loading {
-                        ProgressView()
-                    } else if cloud.me.isEmpty || cloud.issue != nil {
-                        Button(wording("Refresh models", "刷新模型")) {
-                            Task { await cloud.refresh(); session.problem = cloud.issue }
-                        }.frame(minHeight: 44)
-                    } else {
-                        Text(wording("No cloud models on this plan", "当前套餐暂无云端模型"))
-                            .font(.footnote).foregroundStyle(Paper.muted)
-                    }
+            } else if cloud.signedIn && cloud.models.isEmpty {
+                if cloud.loading {
+                    ProgressView()
+                } else if cloud.me.isEmpty || cloud.issue != nil {
+                    Button(wording("Refresh models", "刷新模型")) {
+                        Task { await cloud.refresh(); session.problem = cloud.issue }
+                    }.frame(minHeight: 44)
                 } else {
-                    Button(wording("Offline search · Sign in for AI", "当前为离线检索，登录使用 AI"), action: showAccount)
-                        .font(.footnote.weight(.medium)).frame(minHeight: 44)
+                    Text(wording("Check your plan to use Ask AI.", "请在会员与用量中查看问 AI 权益。"))
+                        .font(.footnote).foregroundStyle(Paper.muted)
                 }
             }
             SuggestedQuestions { question in
                 session.draft = question
             }
             .padding(.top, 6)
-            if !connection.isDemo && !session.onPhone && !session.includeRecords {
+            if !connection.isDemo && !session.model.isEmpty && !session.includeRecords {
                 Button(wording("Include matching records", "附带相关记录"), systemImage: "books.vertical") {
                     session.includeRecords = true
                 }.font(.subheadline).frame(minHeight: 44)

@@ -12,6 +12,8 @@ struct Archive: Decodable {
     let tzOffset: Int
     let items: [Record]
     let images: [String: Data]
+    // Older encrypted exports have no preference. Never a token or endpoint.
+    var askModel: String? = nil
 
     static let magic = Data("DMSNAP1\n".utf8)
     static let maxFile = 17 * 1024 * 1024
@@ -225,6 +227,7 @@ final class Snapshot {
     private var refreshing = false
     private(set) var problem: String?
     var date: Date { Date(timeIntervalSince1970: index.archive.created) }
+    var desktopAskModel: String? { index.archive.askModel }
     var isCloud: Bool { local.channel != nil }
     var inboxHistory: InboxHistory { InboxHistory(pair: local.keyID) }
     var chatContext: (scope: ChatScope?, records: [Record]) {

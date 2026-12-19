@@ -26,6 +26,25 @@ private final class RelayFixture {
 
 final class ChatCloudTests: XCTestCase {
     @MainActor
+    func testDesktopPreferenceUsesPhoneEntitlementsAndNeverStartsAnAIRequest() async throws {
+        let fixture = RelayFixture()
+        fixture.saved = ChatCredential(user: "person@example.test", token: "fixture")
+        fixture.answers = [(200, fixture.profile)]
+        let cloud = fixture.cloud()
+        XCTAssertEqual(cloud.desktopDefault("claude-haiku-5-5"), "")
+        await cloud.refresh()
+        for id in ["claude-haiku-5-5", "gemini-3.5-flash-lite", "auto"] {
+            XCTAssertEqual(cloud.desktopDefault(id), id)
+        }
+        XCTAssertEqual(cloud.desktopDefault(nil), "auto")
+        XCTAssertEqual(cloud.desktopDefault("claude-opus-5-5"), "auto")
+        XCTAssertEqual(cloud.desktopDefault("unrecognized"), "auto")
+        cloud.signOut()
+        XCTAssertEqual(cloud.desktopDefault("auto"), "")
+        XCTAssertEqual(fixture.requests.compactMap { $0.url?.path }, ["/v1/me"])
+    }
+
+    @MainActor
     func testLoginAndFollowupAreIndependentOfDriveAndDesktopClaim() async throws {
         let fixture = RelayFixture()
         let parts: [[String: Any]] = [["thought": true, "text": "hidden"], ["text": "First."], ["text": "Second."]]

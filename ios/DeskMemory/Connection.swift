@@ -50,6 +50,12 @@ final class Connection: ObservableObject {
     var inboxCache: InboxCache? { snapshot?.inboxCache }
     var inboxHistory: InboxHistory? { snapshot?.inboxHistory }
     var snapshotDate: Date? { snapshot?.date }
+    var desktopAskModel: String? {
+        #if DEBUG && targetEnvironment(simulator)
+        if isDemo && Demo.sampleAccount { return "claude-haiku-5-5" }
+        #endif
+        return snapshot?.desktopAskModel
+    }
     var snapshotProblem: String? { snapshot?.problem }
     var chatContext: (scope: ChatScope?, records: [Record]) {
         if let snapshot { return snapshot.chatContext }
@@ -174,17 +180,6 @@ final class Connection: ObservableObject {
         let rows = await opened.evidence(question)
         guard opened === snapshot, version == opened.date else { throw CancellationError() }
         return rows
-    }
-
-    func ask(_ question: String, useOnDeviceModel: Bool = false) async throws -> Answer {
-        if isDemo { return Demo.ask(question) }
-        guard let opened = snapshot else { throw PhoneError("unauthorized") }
-        let version = opened.date
-        let rows = await opened.evidence(question)
-        guard opened === snapshot, version == opened.date else { throw CancellationError() }
-        let result = try await OnDeviceAnswer.answer(question, sources: rows, useModel: useOnDeviceModel)
-        guard opened === snapshot, version == opened.date else { throw CancellationError() }
-        return result
     }
 
     private func transferSnapshot() throws -> Snapshot {

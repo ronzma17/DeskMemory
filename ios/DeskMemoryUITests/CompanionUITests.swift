@@ -198,6 +198,32 @@ final class CompanionUITests: XCTestCase {
     }
 
     @MainActor
+    func testAskFollowsDesktopUnlessChangedForThisChat() {
+        let app = launchDemo(account: true)
+        app.tabBars.buttons["Search & Ask"].tap()
+        app.buttons["mode.ask"].tap()
+        let models = app.descendants(matching: .any).matching(identifier: "chat.model")
+        func selected(_ name: String) -> XCUIElement {
+            models.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+        }
+        let automatic = selected("Claude Haiku")
+        XCTAssertTrue(automatic.waitForExistence(timeout: 6))
+        snapshot("en-ask-plan")
+        automatic.tap()
+        let flash = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ OR label == %@", "chat.model.gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"
+        )).firstMatch
+        XCTAssertTrue(flash.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["On iPhone"].exists)
+        XCTAssertFalse(app.staticTexts["Offline search"].exists)
+        snapshot("en-ask-models")
+        flash.tap()
+        XCTAssertTrue(selected("Gemini").waitForExistence(timeout: 5))
+        app.buttons["chat.new"].tap()
+        XCTAssertTrue(automatic.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testSampleMembershipAndDestructiveConfirmations() {
         let app = launchDemo(account: true)
         app.tabBars.buttons["Search & Ask"].tap()

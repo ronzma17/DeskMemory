@@ -9,6 +9,19 @@ final class OfflineTests: XCTestCase {
     let first = Data(base64Encoded: "RE1TTkFQMQoAAAMRoSLNikVcWiQ+j/0tH4t5inlF4RND1QZTE5kQZe7pKgNpM6aHzw8dE3mzq2jZeDdDr3GzlLo+uh2dUJIA6JJhUgntENN5VEpf7xKAT0pyvrPkzEBhAXlJ9yLYSdG8WRyh5LntRVlMU9lyDPCj3WSLLrJnpCfH9IsEpnoMmn2Ag5zgh0cCpjFmO/D1rAX4e/qLNAIga4mbq/wTqjVmKdl4n29Il6Y9QnoHk8znNroRwoL/rMS5vZTaE2e8WrgFsConyyh7hMLt1XPbmx5oo+3q0Yp7yGFiA48s8E5HzExYT68YVpmn5NziKokDewa6L8l1vxA0uNk6mKLW8ZjsY3ERxB5xPydh77eGUIIFEq+qv8TFgVRbQI4o9Anpn1U8D9rpdGLoaUeHuptXX1QlbNzUPpmn3YHF80orpUYrvbz9YLMkrWi47V19Y6X9W45WReNknYBMYQ04jcOUsMI=")!
     let replacement = Data(base64Encoded: "RE1TTkFQMQoAAAKr4kdiJ14cHLERFxS16xMCtSbKVor9+UkP5rP6pEDPap25NkZD+fvK0I8D9BPJ21LO5xBJk111zdymphRGzoNhtyCH5Go3NzBKvHPizLQBniuxpq8dwQHFP/AS1qkSnlaYC+HfA9lopeBOxkFyIDL2r5LOFNS2R7chKdQadrDcSqIprsagodMR6O7l3yndT11b3nFD3IP1UtjBsq4ssvj9b0BCKeBS5WjszffWitqmyW5riITQH732IoKKYBHS4pWCsBso1EuvulWyyMsjIs/jRXcaZob8iTSzNjf+t/N6Bc6jh5H4fP7pNwEieJAs0+7hgSG6gl/zMYzfmHuMU0kqnsGlXxIciu7I60QtD+zCoesE6LiACTLQ5Gtqcyc5KAyxSOaZaSCT0tPfV9r0KpgL1kAftlBlyl1bTV1zF63RwdtKgsnwKcEkfHnx5qw=")!
 
+    @MainActor
+    func testPythonDesktopPreferenceSurvivesInstallAndOldArchivesRemainReadable() async throws {
+        try XCTSkipIf(Snapshot.hasSavedSession, "Use a clean simulator")
+        defer { Snapshot.remove() }
+        let export = try XCTUnwrap(Data(base64Encoded: "RE1TTkFQMQoAAABsi8pc2w3I8nl2aTtQLhCbNcwMLSJ8aW1roWnS5ZVWtPGtoQMfn3cb6ZWuUDD96u2MiTItsK4LST89fw1b9nRj4TJBnWYO75BHUNxR23/700Kdqg8SqT/WDiPF0975l0nV0a6zdT99eQN+8EdTrZ4ThMtE4bt3XOu2l3lSl6vl"))
+        let current = try await Snapshot.installCloud(channel: channel, key: key, bytes: export,
+                                                       version: "model") { try $0() }
+        XCTAssertEqual(current.desktopAskModel, "claude-haiku-5-5")
+        let resumed = try await Snapshot.resume()
+        XCTAssertEqual(resumed?.desktopAskModel, "claude-haiku-5-5")
+        XCTAssertNil(try Archive.decode(first, key: key).askModel)
+    }
+
     func testReadDesktopFormatAndRejectDamage() throws {
         let snapshot = try Archive.decode(first, key: key)
         XCTAssertEqual(snapshot.items.count, 6)
@@ -138,20 +151,83 @@ final class OfflineTests: XCTestCase {
     }
 
     @MainActor
-    func testOfflineQuestionWithNoModelOrProvider() async throws {
+    func testOfflineChatSearchAndDetailWithoutAI() async throws {
         let connection = Connection()
         try XCTSkipIf(connection.hasSavedSession, "Use a clean simulator")
         defer { connection.disconnect(); Snapshot.remove() }
         _ = try await legacy(native: false)
         await connection.resume()
-        let answer = try await connection.ask("Meeting")
-        let turn = try XCTUnwrap(answer.sources.first { $0.kind == "chat" })
-        XCTAssertEqual(answer.model, wording("Offline search", "离线检索"))
-        XCTAssertEqual(try OnDeviceAnswer.prompt("Meeting", sources: [turn]).contains("Meeting 苹果"), true)
+        let matches = try await connection.chatEvidence("Meeting")
+        let turn = try XCTUnwrap(matches.first { $0.kind == "chat" })
         let detail = try await connection.detail(turn)
         XCTAssertEqual(detail.title, "Notes")
-        let miss = try await connection.ask("ZZZunknown")
-        XCTAssertTrue(miss.sources.isEmpty)
+        XCTAssertEqual(detail.turns?.first?.answer, "Meeting 苹果")
+        let miss = try await connection.chatEvidence("ZZZunknown")
+        XCTAssertTrue(miss.isEmpty)
+    }
+
+    @MainActor
+    func testChatPostsOnlyTheApprovedModelAndKeepsDraftOnFailure() async throws {
+        let connection = Connection()
+        try XCTSkipIf(connection.hasSavedSession, "Use a clean simulator")
+        defer { connection.disconnect(); Snapshot.remove() }
+        _ = try await legacy(native: false)
+        await connection.resume()
+        let store = ChatStore()
+        try await store.load(connection)
+        let user = "sample@example.test"
+        let desktop = "claude-haiku-5-5"
+        let alternate = "gemini-3.5-flash-lite"
+        var sent = [String]()
+        let credentials = ChatCredentialStore(load: { ChatCredential(user: user, token: "fixture") }, save: { _ in })
+        let cloud = ChatCloud(store: credentials, transport: { request in
+            if request.url?.path == "/v1/me" {
+                let info: ChatRelay.JSON = ["user": user, "models": [desktop, alternate], "plan": "pro"]
+                return (try JSONSerialization.data(withJSONObject: info), 200)
+            }
+            XCTAssertEqual(request.url?.path, "/v1/step")
+            let body = try XCTUnwrap(request.httpBody)
+            let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? ChatRelay.JSON)
+            sent.append(try XCTUnwrap(payload["model"] as? String))
+            if sent.count > 1 { throw CloudProblem.network }
+            let response: ChatRelay.JSON = ["candidates": [["content": ["parts": [["text": "Cloud reply"]]]]]]
+            let reply: ChatRelay.JSON = ["response": response, "model": desktop]
+            return (try JSONSerialization.data(withJSONObject: reply), 200)
+        }, foreground: { true })
+        await cloud.refresh()
+        let session = ChatSession()
+        session.draft = "Question"
+        for id in ["", "unavailable"] {
+            session.followDesktop(id)
+            session.send(connection, store: store, cloud: cloud, approved: true)
+            XCTAssertNil(session.sending)
+            XCTAssertEqual(session.draft, "Question")
+        }
+        session.followDesktop(desktop)
+        session.send(connection, store: store, cloud: cloud, approved: false)
+        XCTAssertTrue(session.needsConsent)
+        XCTAssertNil(session.sending)
+        XCTAssertTrue(sent.isEmpty)
+        session.send(connection, store: store, cloud: cloud, approved: true)
+        session.followDesktop(alternate)
+        XCTAssertEqual(session.model, desktop)
+        for _ in 0..<300 where !session.canSwitch { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNil(session.problem)
+        XCTAssertEqual(sent, [desktop])
+        XCTAssertEqual(session.current(in: store)?.turns.last?.answer, "Cloud reply")
+        XCTAssertEqual(session.model, desktop)
+        XCTAssertFalse(session.needsConsent)
+        session.draft = "Follow-up"
+        session.followDesktop(alternate)
+        XCTAssertTrue(session.needsConsent)
+        session.send(connection, store: store, cloud: cloud, approved: false)
+        XCTAssertNil(session.sending)
+        session.send(connection, store: store, cloud: cloud, approved: true)
+        for _ in 0..<300 where !session.canSwitch { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(sent, [desktop, alternate])
+        XCTAssertNotNil(session.problem)
+        XCTAssertEqual(session.draft, "Follow-up")
+        XCTAssertEqual(session.current(in: store)?.turns.count, 1)
     }
 
     func testFavoritesAndChatPinsArePagedWithoutReorderingSearch() throws {

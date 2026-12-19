@@ -242,8 +242,6 @@ private struct SettingsPage: View {
                                          "扫描电脑端的 Google Drive 二维码即可恢复同步。"))
                         }
                         if let problem = connection.snapshotProblem { Text(problem).foregroundStyle(Paper.error) }
-                        LabeledContent(wording("On-device AI", "本机 AI"), value: OnDeviceAnswer.available
-                                       ? wording("Available", "可用") : wording("Search only", "仅检索"))
                     }
                 }
                 if !connection.isDemo {
@@ -267,7 +265,7 @@ private struct SettingsPage: View {
                     }
                     DisclosureGroup(wording("Privacy", "隐私")) {
                         Text(wording("Chat changes stay on this iPhone. Cloud models receive messages and attachments only when you choose to send. Including synced records is optional.",
-                                     "聊天更改仅保存在本机。选择云端模型并发送后，消息和附件才会提交。可单独选择是否附带同步记录。"))
+                                     "聊天更改仅保存在本机。发送后，消息和附件才会提交给云端模型。可单独选择是否附带同步记录。"))
                         Text(wording("Clipboard files are sent only when you tap Paste. Copies made here expire after five minutes.",
                                      "仅点「粘贴」时才会发送剪贴板中的文件。在这里复制的内容 5 分钟后过期。"))
                     }

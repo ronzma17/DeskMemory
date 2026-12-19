@@ -68,13 +68,13 @@ final class LocalEvidenceTests: XCTestCase {
 
     func testQuestionExcerptsIncludeDeepMatches() throws {
         let body = String(repeating: "这里是很长的识别文字", count: 200) + " REF012345 deadline Friday"
-        let chat = [Turn(q: "Confirmation", answer: "Ref012345 is paid", ts: 0)] +
-            (1...5).map { Turn(q: "Later", answer: String(repeating: "z", count: 500), ts: Double($0)) }
-        let prompt = try OnDeviceAnswer.prompt("REF012345", sources: [
-            record("1", "screen", "Bill", text: body), record("2", "chat", "Notes", turns: chat)
+        let prompt = try ChatRecordExcerpts.text("REF012345 private-question", sources: [
+            record("1", "screen", "Bill", text: body),
+            record("2", "chat", "Notes", text: "private-chat", turns: [Turn(q: "Confirmation", answer: "private-turn", ts: 0)]),
+            record("3", "clip", "Clipboard", text: "private-clip")
         ])
         XCTAssertTrue(prompt.contains("deadline Friday"))
-        XCTAssertTrue(prompt.contains("is paid"))
+        XCTAssertFalse(prompt.contains("private-"))
         XCTAssertLessThan(prompt.utf8.count, 1400)
     }
 }

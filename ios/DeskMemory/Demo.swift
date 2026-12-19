@@ -151,6 +151,7 @@ extension Demo {
             return ChatCloud(store: store, transport: { request in
                 guard request.url?.path == "/v1/me" else { throw CloudProblem.restricted }
                 let profile: [String: Any] = ["user": user, "plan": "welcome", "why": "welcome",
+                                               "models": ["claude-haiku-5-5", "gemini-3.5-flash-lite"],
                                                "points_limit": 1000, "points_used": 50, "credits": 0]
                 return (try JSONSerialization.data(withJSONObject: profile), 200)
             })

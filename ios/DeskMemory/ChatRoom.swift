@@ -16,28 +16,69 @@ struct ChatRoom: View {
 
     private var thread: ChatThread? { session.current(in: store) }
     private var active: Bool { preparing || session.sending != nil || session.waitingToSave }
-    private var localName: String {
-        if connection.isDemo { return wording("Demo", "演示") }
-        return OnDeviceAnswer.available ? wording("On iPhone", "本机 AI") : wording("Offline search", "离线检索")
+    // Re-evaluate on an imported copy, a profile change, or a new chat. Do
+    // not move a billable request to a different model while it is in flight.
+    private struct ModelState: Equatable {
+        let preferred: String
+        let active: String
+        let follows: Bool
+        let canSwitch: Bool
+        let permitted: Bool
+    }
+    private var sample: Bool { connection.isDemo && !Demo.sampleAccount }
+    private var modelState: ModelState {
+        ModelState(preferred: sample ? "" : cloud.desktopDefault(connection.desktopAskModel),
+                   active: session.model, follows: session.followsDesktop, canSwitch: session.canSwitch,
+                   permitted: !cloud.models.isEmpty && (session.model == "auto" || cloud.models.contains(session.model)))
+    }
+    private var modelLabel: String {
+        if sample { return wording("Demo", "演示") }
+        return session.model.isEmpty ? "DeskMemory AI" : cloud.modelName(session.model)
+    }
+
+    private func resolveModel(_ state: ModelState) {
+        guard state.canSwitch, state.follows || !state.permitted else { return }
+        if session.model != state.preferred { showConsent = false }
+        session.followDesktop(state.preferred)
+    }
+
+    @State private var proposedModel = ""
+    @State private var proposedAccount = ""
+
+    private func submit() {
+        voice.stop()
+        if connection.isDemo {
+            session.send(connection, store: store, cloud: cloud, approved: false)
+            return
+        }
+        guard cloud.signedIn else { showAccount = true; return }
+        resolveModel(modelState)
+        guard !session.model.isEmpty else {
+            session.problem = cloud.issue ?? (cloud.loading
+                ? wording("Loading models…", "正在加载模型…") : CloudProblem.restricted.localizedDescription)
+            return
+        }
+        if session.needsConsent {
+            proposedModel = session.model
+            proposedAccount = cloud.email
+            showConsent = true
+        } else {
+            session.send(connection, store: store, cloud: cloud, approved: false)
+        }
     }
 
     var body: some View {
         VStack(spacing: 0) {
             controls.zIndex(1)
             Divider()
-            ChatTranscript(thread: thread, session: session, voice: voice, finding: $finding,
-                           showAccount: { showAccount = true })
+            ChatTranscript(thread: thread, session: session, voice: voice, finding: $finding)
                 .id(session.selected ?? "new")
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 5) {
                 if let message = voice.problem ?? session.problem { warning(message) }
-                ChatComposer(session: session, voice: voice, preparing: $preparing) {
-                    voice.stop()
-                    if session.needsConsent { showConsent = true }
-                    else { session.send(connection, store: store, cloud: cloud, approved: false) }
-                }
-                .id(session.selected ?? "new")
+                ChatComposer(session: session, voice: voice, preparing: $preparing, submit: submit)
+                    .id(session.selected ?? "new")
             }
             .padding(.horizontal, 12).padding(.vertical, 6)
             .background(Paper.background)
@@ -47,6 +88,8 @@ struct ChatRoom: View {
         }
         .alert(wording("Send to cloud AI?", "发送给云端 AI？"), isPresented: $showConsent) {
             Button(wording("Send", "发送")) {
+                guard !connection.isDemo, proposedAccount == cloud.email, proposedModel == session.model,
+                      !session.followsDesktop || modelState.preferred == proposedModel else { return }
                 session.send(connection, store: store, cloud: cloud, approved: true)
             }
             Button(wording("Cancel", "取消"), role: .cancel) {}
@@ -64,9 +107,10 @@ struct ChatRoom: View {
                 await cloud.refreshPlanIfNeeded()
             }
         }
+        .onChange(of: modelState, initial: true) { _, state in resolveModel(state) }
         .onChange(of: cloud.email) { _, _ in
-            if !session.onPhone { session.stop() }
-            session.model = "local"
+            session.resetAccount()
+            resolveModel(modelState)
             showConsent = false
         }
         .onChange(of: session.selected) { _, _ in
@@ -118,31 +162,38 @@ struct ChatRoom: View {
 
     private var modelPicker: some View {
         Menu {
-            modelChoice("local", localName)
-            if !connection.isDemo {
-                if cloud.signedIn && !cloud.models.isEmpty {
-                    Section(wording("Cloud AI · Uses credits", "云端 AI · 消耗点数")) {
-                        modelChoice("auto", cloud.modelName("auto"))
-                        ForEach(cloud.models, id: \.self) { id in modelChoice(id, cloud.modelName(id)) }
+            if sample {
+                Text(wording("Sample answers", "演示回答"))
+            } else {
+                if !modelState.preferred.isEmpty {
+                    let label = wording("Follow computer", "跟随电脑") + " · " + cloud.modelName(modelState.preferred)
+                    Button {
+                        session.followDesktop(modelState.preferred)
+                        session.problem = nil
+                    } label: {
+                        if session.followsDesktop { Label(label, systemImage: "checkmark") }
+                        else { Text(label) }
                     }
-                }
-                if !session.onPhone {
+                    .accessibilityIdentifier("chat.model.desktop")
+                    Section(wording("This chat · Uses credits", "本次聊天 · 消耗点数")) {
+                        modelChoice("auto")
+                        ForEach(cloud.models.filter { $0 != "auto" }, id: \.self) { id in modelChoice(id) }
+                    }
                     Toggle(isOn: $session.includeRecords) {
                         Label(wording("Include matching records", "附带相关记录"), systemImage: "books.vertical")
                     }
-                }
-                if cloud.signedIn && cloud.models.isEmpty {
+                } else if cloud.signedIn {
                     Button(wording("Refresh models", "刷新模型"), systemImage: "arrow.clockwise") {
                         Task { await cloud.refresh(); session.problem = cloud.issue }
                     }
                 }
-                Button(cloud.signedIn ? wording("Account", "账号") : wording("Sign in for cloud AI", "登录使用云端 AI"),
+                Button(cloud.signedIn ? wording("Account", "账号") : wording("Sign in", "登录"),
                        systemImage: "person.crop.circle") { showAccount = true }
             }
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: session.onPhone ? "iphone" : (session.includeRecords ? "books.vertical.fill" : "cloud"))
-                Text(session.onPhone ? localName : cloud.modelName(session.model))
+                Image(systemName: sample ? "play.circle" : (session.includeRecords ? "books.vertical.fill" : "cloud"))
+                Text(modelLabel)
                     .lineLimit(1).minimumScaleFactor(0.8)
                 Image(systemName: "chevron.down").font(.caption2.weight(.bold))
             }
@@ -150,17 +201,19 @@ struct ChatRoom: View {
             .foregroundStyle(Paper.accent)
             .frame(minHeight: 44)
         }
+        .accessibilityLabel(modelLabel)
         .accessibilityIdentifier("chat.model")
     }
 
-    private func modelChoice(_ id: String, _ name: String) -> some View {
+    private func modelChoice(_ id: String) -> some View {
         Button {
-            session.model = id
+            session.selectModel(id)
             session.problem = nil
         } label: {
-            if session.model == id { Label(name, systemImage: "checkmark") }
-            else { Text(name) }
+            if !session.followsDesktop && session.model == id { Label(cloud.modelName(id), systemImage: "checkmark") }
+            else { Text(cloud.modelName(id)) }
         }
+        .accessibilityIdentifier("chat.model." + id)
     }
 
     private func more(_ chat: ChatThread) -> some View {
@@ -187,8 +240,8 @@ struct ChatRoom: View {
     }
 
     private var disclosure: String {
-        var lines = [wording("Each send in this chat shares the message and recent turns with the selected cloud model and uses credits.",
-                             "本聊天每次发送都会将消息和近期对话发给所选云端模型，并消耗点数。")]
+        var lines = [modelLabel + " · " + wording("Each send uses credits and shares your message and recent turns with DeskMemory and the model provider.",
+                                            "每次发送会消耗点数，并将消息和近期对话提交给 DeskMemory 和模型服务商。")]
         if session.includeRecords {
             lines.append(wording("Includes up to five matching text excerpts. Clipboard and other chats are excluded.",
                                  "包含最多五条相关文字节选，不含剪贴板和其他聊天。"))

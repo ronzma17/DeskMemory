@@ -62,7 +62,7 @@ struct SearchAndAsk: View {
             }
         }
         .onChange(of: cloud.email) { _, _ in
-            if !session.onPhone { session.stop(); session.model = "local" }
+            if !asking { session.resetAccount() }
         }
         .onChange(of: store.threads.map(\.id)) { _, ids in
             if let selected = session.selected, !ids.contains(selected), !session.waitingToSave {

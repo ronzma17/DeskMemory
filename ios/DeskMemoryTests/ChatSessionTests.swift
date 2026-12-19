@@ -13,11 +13,6 @@ final class ChatSessionTests: XCTestCase {
         let original = try XCTUnwrap(store.threads.first)
         let session = ChatSession(id: original.id)
         session.draft = "Next lesson"
-        session.model = "cloud"
-        session.send(connection, store: store, cloud: cloud, approved: false)
-        XCTAssertTrue(session.needsConsent)
-        XCTAssertNil(session.sending)
-        session.model = "local"
         session.send(connection, store: store, cloud: cloud, approved: false)
         session.stop()
         XCTAssertEqual(session.draft, "Next lesson")
@@ -50,14 +45,46 @@ final class ChatSessionTests: XCTestCase {
         XCTAssertTrue(session.attachments.isEmpty)
     }
 
-    func testNoFalseSuccessWhenLocalModelCannotProcessAttachment() async throws {
+    @MainActor
+    func testNewConversationAndAccountGoBackToDesktopWithoutDroppingDraft() {
+        let session = ChatSession()
+        XCTAssertTrue(session.followsDesktop)
+        XCTAssertTrue(session.model.isEmpty)
+        session.draft = "Draft"
+        session.followDesktop("claude-haiku-5-5")
+        XCTAssertTrue(session.needsConsent)
+        session.includeRecords = true
+        session.selectModel("gemini-3.5-flash-lite")
+        XCTAssertFalse(session.followsDesktop)
+        XCTAssertFalse(session.includeRecords)
+        session.open(nil)
+        XCTAssertTrue(session.followsDesktop)
+        XCTAssertTrue(session.model.isEmpty)
+        session.selectModel("auto")
+        session.includeRecords = true
+        session.resetAccount()
+        XCTAssertTrue(session.followsDesktop)
+        XCTAssertTrue(session.model.isEmpty)
+        XCTAssertFalse(session.includeRecords)
+        XCTAssertEqual(session.draft, "Draft")
+    }
+
+    @MainActor
+    func testSignedOutKeepsTextAndAttachmentsWithoutGeneratingAnAnswer() {
+        let connection = Connection()
+        let store = ChatStore()
+        let session = ChatSession()
+        let cloud = ChatCloud(store: ChatCredentialStore(load: { nil }, save: { _ in }),
+                              transport: { _ in XCTFail("Unexpected network call"); throw CloudProblem.network })
         let file = ChatAttachment(name: "notes.txt", mimeType: "text/plain", data: Data(), text: "Notes")
-        do {
-            _ = try await OnDeviceAnswer.answer(String(repeating: "文", count: 901), sources: [],
-                                               useModel: true, attachments: [file])
-            XCTFail("The draft needs to be restored")
-        } catch {
-            XCTAssertFalse(error.localizedDescription.isEmpty)
-        }
+        session.followDesktop("auto")
+        session.draft = "What did I work on today?"
+        session.attachments = [file]
+        session.send(connection, store: store, cloud: cloud, approved: true)
+        XCTAssertNotNil(session.problem)
+        XCTAssertNil(session.sending)
+        XCTAssertEqual(session.draft, "What did I work on today?")
+        XCTAssertEqual(session.attachments, [file])
+        XCTAssertTrue(store.threads.isEmpty)
     }
 }
