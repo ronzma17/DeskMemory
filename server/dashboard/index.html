@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>DeskMemory · 运营后台</title>
+<link rel="icon" href="/admin/assets/brain.png">
+<link rel="stylesheet" href="/admin/assets/style.css">
+<script defer src="/admin/assets/app.js"></script>
+</head>
+<body>
+<main id="gate">
+<form id="login" method="post">
+<img src="/admin/assets/brain.png" alt="" width="82" height="82">
+<h1>DeskMemory</h1><p>管理员登录 · 只读后台</p>
+<label>账号邮箱<input name="email" type="email" autocomplete="username" required></label>
+<label>密码<input name="password" type="password" autocomplete="current-password" required></label>
+<label id="second" hidden>身份验证器验证码或备用码<input name="totp" autocomplete="one-time-code" maxlength="32"></label>
+<button class="primary">登录后台 →</button>
+<div id="message" role="alert"></div>
+<small>使用已授权的 DeskMemory 账号。若平时用 Google 登录，请先在客户端设置账号密码。</small>
+</form>
+</main>
+<div id="shell" hidden>
+<header><div class="bar">
+<div class="brand"><img src="/admin/assets/brain.png" width="44" height="44" alt="">DeskMemory</div>
+<span id="env"></span><span class="spacer"></span><button id="refresh">刷新</button><button id="logout">退出</button>
+</div></header>
+<div class="layout">
+<nav aria-label="管理页面">
+<button data-page="home">概览</button><button data-page="users">用户</button>
+<button data-page="events">动态</button><button data-page="billing">付款</button>
+</nav>
+<main>
+<div class="heading"><h1 id="title"></h1><span id="stamp"></span></div>
+<div role="status" id="status"></div>
+<div id="filter" hidden>
+<input type="search" id="search" aria-label="查找用户" placeholder="搜脱敏邮箱或用户编号">
+<select id="scope" aria-label="筛选"></select>
+</div>
+<div id="view"></div>
+<div id="paging" hidden><button id="prev">上一页</button><span></span><button id="next">下一页</button></div>
+<footer>仅限管理员查看　·　统计按 UTC 日历日计算　·　不包含屏幕、剪贴板、文件或对话内容</footer>
+</main>
+</div>
+</div>
+<dialog id="detail" aria-labelledby="who"><form method="dialog"><button aria-label="关闭">×</button></form><div id="profile"></div></dialog>
+</body></html>

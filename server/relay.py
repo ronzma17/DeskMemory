@@ -4342,6 +4342,16 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset):
             "response": data}
 
 
+# The admin surface is served by the relay, never by public GitHub Pages.
+if __package__:
+    from .dashboard import install as install_dashboard
+else:
+    from dashboard import install as install_dashboard
+
+if __name__ in sys.modules:
+    install_dashboard(app, sys.modules[__name__])
+
+
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "mint":
         print(mint(sys.argv[2]))

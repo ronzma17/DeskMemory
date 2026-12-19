@@ -1,0 +1,155 @@
+"""Bounded projections only. Nothing here calls account(), claims a gift or syncs a plan."""
+import json
+import re
+import time
+from collections import Counter
+from datetime import datetime, timezone
+
+LIMIT = 5000
+FIELDS = ("created", "plan", "why", "until", "welcomed_at", "gift_until", "billing_cycle",
+          "invoice_end", "cancels", "ended", "pending_upgrade.expires", "failed_invoice",
+          "next_plan.at", "paid_at", "last_upgrade.at", "stripe_sub", "paid_invoice", "invoice_disputes")
+
+
+def _accounts(u, fields):
+    if hasattr(u, "col"):
+        query = u.db.collection("accounts").select(list(fields)).limit(LIMIT + 1)
+        return [(doc.id, doc.to_dict()) for doc in query.stream()]
+    with u.lock:
+        return [(k, json.loads(v)) for k, v in u.db.execute(
+            "SELECT user,data FROM accounts ORDER BY user LIMIT ?", (LIMIT + 1,))]
+
+
+def _rows(u, days, month):
+    periods = ["seen-" + d for d in days] + [month, "gift", "credits-bought", "credits-used"]
+    if hasattr(u, "col"):
+        from google.cloud.firestore_v1.base_query import FieldFilter
+        usage = u.col.where(filter=FieldFilter("day", "in", periods)).select(["day","user","n"])
+        tokens = u.db.collection("tokens").where(filter=FieldFilter("month", "==", month)).select(
+            ["user", "usd", "model"])
+        reports = u.db.collection("reports").order_by("ts", direction="DESCENDING").select(
+            ["kind", "ts", "user", "rating"])
+        return [[doc.to_dict() for doc in q.limit(count).stream()] for q, count in
+                ((usage, LIMIT * 4 + 1), (tokens, LIMIT + 1), (reports, 200))]
+    with u.lock:
+        marks = ",".join("?" for _ in periods)
+        usage = [dict(user=k, day=d, n=n) for k, d, n in u.db.execute(
+            f"SELECT user,day,n FROM usage WHERE day IN ({marks}) LIMIT ?", (*periods, LIMIT * 4 + 1))]
+        tokens = [dict(user=k, model=m, usd=v) for k, m, v in u.db.execute(
+            "SELECT user,model,usd FROM tokens WHERE month=? LIMIT ?", (month, LIMIT + 1))]
+        reports = [dict(user=k, kind=t, ts=ts, rating=json.loads(v).get("rating"))
+                   for ts, t, k, v in u.db.execute(
+                       "SELECT ts,kind,user,data FROM reports ORDER BY ts DESC LIMIT 200")]
+    return usage, tokens, reports
+
+
+def _valid(user):
+    return bool(re.fullmatch(r"[^@:/\s]+@[^@:/\s]+", user))
+
+
+def _identity(r, user):
+    name, domain = user.split("@")
+    return {"id": r._sign("dashboard-user:" + user)[:12], "email": name[:2] + "***@" + domain}
+
+
+def _date(ts):
+    return datetime.fromtimestamp(ts, timezone.utc).date().isoformat()
+
+
+def _member(r, user, a, now):
+    # Mirror the paid check in plan_of, without its per-user credit lookups.
+    # Gift access is separate from a paid subscription.
+    end = a.get("until") or 0
+    change = (a.get("next_plan") or {}).get("at")
+    paid = (a.get("plan") in r.PAID and a.get("why", "paid") == "paid" and
+            not a.get("ended") and end > now and (not change or change > now))
+    disputed = paid and any(d.get("sub") == a.get("stripe_sub") and
+                            d.get("invoice") == a.get("paid_invoice") and d.get("state") != "won"
+                            for d in a.get("invoice_disputes", {}).values())
+    comped = user in r.comped()
+    paid = bool(paid and not disputed and not comped)
+    pending = (a.get("pending_upgrade") or {}).get("expires") or 0
+    status = ("comped" if comped else "dispute" if disputed else "pending" if pending > now
+              else "failed" if a.get("failed_invoice") and not a.get("ended")
+              else "stopping" if paid and a.get("cancels") else "ending" if a.get("ended")
+              else "paid" if paid else "free")
+    return dict(**_identity(r, user), created=a.get("created"), gift=a.get("welcomed_at"),
+                giftEnd=a.get("gift_until"), plan="pro" if comped else a["plan"] if paid else "free",
+                paid=paid, status=status, end=(a.get("invoice_end") or end) if paid else None,
+                cycle=a.get("billing_cycle") if paid and a.get("billing_cycle") in ("month", "year") else None,
+                active=[], points=0, giftUsed=0, bought=0, spent=0, cost=0)
+
+
+def snapshot(r):
+    u, now = r.get_usage(), time.time()
+    days = [_date(now - i * 86400) for i in reversed(range(7))]
+    month = r.period_key("month", now)
+    accounts = _accounts(u, FIELDS)
+    rows, tokens, reports = _rows(u, days, month)
+    people, events, models = {}, [], Counter()
+
+    def add(k, ts, action):
+        if ts and 0 < ts <= now:
+            events.append(dict(id=people[k]["id"] if k in people else None, ts=ts, action=action))
+
+    for k, a in accounts[:LIMIT]:
+        if not _valid(k):
+            continue
+        people[k] = _member(r, k, a, now)
+        add(k, a.get("created"), "created")
+        add(k, a.get("welcomed_at"), "gift")
+        add(k, a.get("paid_at"), "checkout")
+        add(k, (a.get("last_upgrade") or {}).get("at"), "upgrade")
+    attrs = {month: "points", "gift": "giftUsed", "credits-bought": "bought", "credits-used": "spent"}
+    for row in rows[:LIMIT * 4]:
+        item, key = people.get(row.get("user")), row.get("day", "")
+        if not item:
+            continue
+        if key in attrs:
+            item[attrs[key]] = row.get("n", 0)
+        elif key.startswith("seen-") and row.get("n", 0) > 0:
+            item["active"].append(key[5:])
+    for row in tokens[:LIMIT]:
+        cost = row.get("usd") or 0
+        models[row.get("model") or "—"] += cost
+        if row.get("user") in people:
+            people[row["user"]]["cost"] += cost
+    stars = []
+    for report in reports:
+        kind, rating = report.get("kind"), report.get("rating")
+        if kind in ("feedback", "crash"):
+            add(report.get("user"), report.get("ts"), kind)
+        if kind == "feedback" and type(rating) is int and 1 <= rating <= 5:
+            stars.append(rating)
+    users = list(people.values())
+    for item in users:
+        item["active"].sort()
+        item["cost"] = round(item["cost"], 5)
+    return dict(now=now, beta=r._beta_service() or r._test_key(), users=users,
+                partial=len(accounts)>LIMIT or len(rows)>LIMIT*4 or len(tokens)>LIMIT,
+                events=sorted(events, key=lambda e: -e["ts"]),
+                week=[dict(day=d, active=sum(d in v["active"] for v in users),
+                           new=sum(bool(v["created"]) and _date(v["created"]) == d for v in users),
+                           gifts=sum(bool(v["gift"]) and _date(v["gift"]) == d for v in users)) for d in days],
+                stars=stars, reports=len(reports), models=models,
+                freeCost=u.used("_free_usd", "usd-" + days[-1]) / 1e6, cap=r.free_cap_usd())
+
+
+def payments(r):
+    # No checkout, invoice mutation, payment link or raw Stripe object is exposed.
+    data = r.stripe_get("charges", {"limit": 100})
+    accounts = _accounts(r.get_usage(), ("stripe_customer",))
+    customers = {a["stripe_customer"]: _identity(r, k)["id"] for k, a in accounts[:LIMIT]
+                 if _valid(k) and a.get("stripe_customer")}
+    items = []
+    for charge in data.get("data", []):
+        key = customers.get(charge.get("customer"))
+        if not key or charge.get("currency") != "usd":
+            continue
+        status = charge.get("status")
+        if status not in ("succeeded", "pending", "failed"):
+            continue
+        items.append(dict(id=key, ts=charge["created"], status=status,
+                          amount=charge["amount"], captured=charge.get("amount_captured", 0),
+                          refunded=charge.get("amount_refunded", 0), disputed=bool(charge.get("disputed"))))
+    return dict(items=items, more=bool(data.get("has_more")), test=r._test_key())

@@ -8,6 +8,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY relay.py auth.py mail.py anthropic.py ./
+COPY dashboard/ ./dashboard/
 # Log lines show up in Cloud Run right away instead of waiting in a buffer.
 ENV PYTHONUNBUFFERED=1
 
