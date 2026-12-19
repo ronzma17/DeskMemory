@@ -101,6 +101,22 @@ final class CompanionUITests: XCTestCase {
     }
 
     @MainActor
+    func testLongPressTransferOffersFileActions() {
+        let app = launchDemo()
+        app.tabBars.buttons["Transfer"].tap()
+        let file = app.buttons.matching(identifier: "transfer.open").firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 6))
+        file.press(forDuration: 1.1)
+        for action in ["Copy image", "Share", "Save to Files"] {
+            let button = app.descendants(matching: .any).matching(
+                NSPredicate(format: "label == %@", action)
+            ).firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 5), action)
+        }
+        snapshot("en-transfer-menu")
+    }
+
+    @MainActor
     func testSimplifiedChineseDemo() {
         let app = launchDemo(language: "zh-Hans")
         let library = app.tabBars.buttons["记录库"]

@@ -3,11 +3,16 @@ import UniformTypeIdentifiers
 
 struct RootView: View {
     @EnvironmentObject private var connection: Connection
+    @Environment(\.scenePhase) private var phase
+    @StateObject private var inbox = TransferInbox()
+    @State private var selected = 0
     @State private var settings = false
     var body: some View {
         Group {
             if let session = connection.session {
-                TabView {
+                let watch = TransferInbox.Watch(connection, active: phase == .active && !settings,
+                                                visible: selected == 3)
+                TabView(selection: $selected) {
                     NavigationStack {
                         Home(session: session)
                             .toolbar {
@@ -27,20 +32,23 @@ struct RootView: View {
                                 }
                             }
                     }
-                    .tabItem { Label(wording("Search", "搜索"), systemImage: "magnifyingglass") }
+                    .tabItem { Label(wording("Search", "搜索"), systemImage: "magnifyingglass") }.tag(0)
                     NavigationStack { Timeline(today: session.today, offset: connection.isSnapshot ? nil : session.tzOffset) }
-                        .tabItem { Label(wording("Timeline", "时间线"), systemImage: "clock") }
+                        .tabItem { Label(wording("Timeline", "时间线"), systemImage: "clock") }.tag(1)
                     NavigationStack { Library() }
-                        .tabItem { Label(wording("Library", "记录库"), systemImage: "books.vertical") }
+                        .tabItem { Label(wording("Library", "记录库"), systemImage: "books.vertical") }.tag(2)
                     NavigationStack { Transfers(session: session) }
-                        .tabItem { Label(wording("Transfer", "秒传"), systemImage: "arrow.up.arrow.down") }
+                        .tabItem { Label(wording("Transfer", "秒传"), systemImage: "arrow.up.arrow.down") }.tag(3)
+                        .badge(inbox.badge(for: watch))
                 }
                 .id(connection.modeID)
+                .environmentObject(inbox)
+                .task(id: watch) { await inbox.watch(watch, connection: connection) }
                 .privacySensitive()
                 .sheet(isPresented: $settings) { ConnectionSheet(session: session) }
-                .onChange(of: connection.modeID) { _, _ in settings = false }
+                .onChange(of: connection.modeID) { _, _ in settings = false; selected = 0 }
             } else {
-                Welcome().onAppear { settings = false }
+                Welcome().onAppear { settings = false; selected = 0; inbox.clear() }
             }
         }
         .tint(Paper.accent)
@@ -66,10 +74,17 @@ private struct Welcome: View {
                         Text(wording("Sync your iPhone", "同步到 iPhone")).font(.title3.bold())
                         Label(wording("On your computer, open DeskMemory → Settings → General → iPhone.",
                                       "在电脑端 DeskMemory 打开「设置 → 通用 → iPhone」。"), systemImage: "desktopcomputer")
+                        if DriveLogin.configured {
+                            Label(wording("Choose Google Drive and scan your computer’s QR code below.",
+                                          "选择内置 Google Drive，然后在下方扫描电脑二维码。"), systemImage: "qrcode")
+                            Label(wording("Sign in to the same Google account. No Drive app is needed.",
+                                          "登录同一个 Google 账号。无需安装云盘客户端。"), systemImage: "lock.icloud")
+                        } else {
                         Label(wording("Save the encrypted copy to a folder in iCloud Drive or another synced drive.",
                                       "将加密副本存入 iCloud 云盘或其他同步文件夹。"), systemImage: "icloud")
                         Label(wording("Scan the code, then choose that folder in Files.",
                                       "扫描电脑上的二维码，在「文件」中选择该文件夹。"), systemImage: "folder")
+                        }
                         PairControl(pairing: $pairing)
                     }
                     .font(.callout).padding(20).outlined(depth: 4)
@@ -161,7 +176,10 @@ private struct PairControl: View {
         pairing = true
         Task { @MainActor in
             defer { pairing = false }
-            do { try await connection.pair(value) }
+            do {
+                if value.hasPrefix("dmcloud1:") { try await connection.pairCloud(value) }
+                else { try await connection.pair(value) }
+            }
             catch { failure = error.localizedDescription }
         }
     }
@@ -235,11 +253,17 @@ private struct ConnectionSheet: View {
                             LabeledContent(wording("Copy created", "副本生成于"),
                                            value: date.formatted(date: .abbreviated, time: .shortened))
                         }
+                        if connection.isCloud {
+                            Label(wording("Google Drive · Encrypted", "内置 Google Drive · 已加密"), systemImage: "lock.icloud")
+                            Text(wording("Pull down for updates. Files appear in Transfer while DeskMemory is open.",
+                                         "下拉可检查记录更新。打开应用时，接收的文件会出现在「秒传」。"))
+                        } else {
                         Text(connection.snapshotFolder
                              ? wording("Pull down to check the folder for updates. Recent records remain available offline.",
                                        "下拉检查文件夹更新。已同步的近期记录可以离线查看。")
                              : wording("A single file may stop updating. Scan again to select a sync folder.",
                                        "单个文件可能无法持续更新。再次扫码可选择同步文件夹。"))
+                        }
                         Text(wording("Deleted records may remain in an older copy. Remove it here to clear this phone.",
                                      "旧副本可能保留电脑已删除的记录。可在此移除手机上的副本。"))
                         if let problem = connection.snapshotProblem { Text(problem).foregroundStyle(Paper.error) }

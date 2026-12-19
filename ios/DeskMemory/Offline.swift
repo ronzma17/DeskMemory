@@ -99,6 +99,8 @@ private struct LocalCopy: Codable {
     let bytes: Data
     let bookmark: Data?
     let folder: Bool
+    var channel: String? = nil
+    var driveVersion: String? = nil
 
     static let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("DeskMemoryOffline", isDirectory: true).appendingPathComponent("records.plist")
@@ -195,7 +197,8 @@ final class Snapshot {
     private(set) var problem: String?
     var date: Date { Date(timeIntervalSince1970: index.archive.created) }
     var bookmark: Data? { local.bookmark }
-    var hasFolder: Bool { local.folder && bookmark != nil }
+    var isCloud: Bool { local.channel != nil }
+    var hasFolder: Bool { isCloud || (local.folder && bookmark != nil) }
     var session: SessionInfo {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
@@ -223,9 +226,70 @@ final class Snapshot {
             do { try staged.publish() } catch { copy.clearKey(); throw error }
             generation = UUID()
             old?.clearKey()
+            if old?.channel != nil { DriveLogin.shared.forget() }
             return Snapshot(copy, content)
         } catch is CryptoKitError { throw PhoneError("qr") }
         catch is CocoaError { throw PhoneError("local_file") }
+    }
+
+    static func cloudPair(_ qr: String) throws -> (String, Data) {
+        let parts = qr.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[0] == "dmcloud1", DriveEnvelope.hexID(String(parts[1])),
+              let key = Data(base64Encoded: String(parts[2])), key.count == 32 else { throw PhoneError("qr") }
+        return (String(parts[1]), key)
+    }
+
+    static func openCloud(_ qr: String) async throws -> Snapshot {
+        let (channel, key) = try cloudPair(qr)
+        let expected = generation
+        let auth = DriveLogin.shared
+        let token = try await auth.authorize()
+        defer { auth.discard(accessToken: token) }
+        let remote = PhoneDrive(channel: channel, key: key, token: token)
+        guard let result = try await remote.snapshot(ifChanged: nil) else { throw PhoneError("drive_missing") }
+        guard expected == generation else { throw CancellationError() }
+        return try await installCloud(channel: channel, key: key, bytes: result.bytes, version: result.version) { save in
+            try auth.accept(accessToken: token, publish: save)
+        }
+    }
+
+    static func installCloud(channel: String, key: Data, bytes: Data, version: String,
+                             commit: (() throws -> Void) throws -> Void) async throws -> Snapshot {
+        let expected = generation
+        let copy = LocalCopy(keyID: UUID().uuidString, bytes: bytes, bookmark: nil, folder: false,
+                             channel: channel, driveVersion: version)
+        let (index, staged, old) = try await Task.detached(priority: .userInitiated) {
+            let archive = try Archive.decode(bytes, key: key)
+            let previous = try? LocalCopy.read()
+            if let previous, previous.channel == channel,
+               let saved = try? Archive.decode(previous.bytes, key: key), saved.created > archive.created {
+                throw PhoneError("invalid")
+            }
+            return (OfflineIndex(archive), try copy.stage(), previous)
+        }.value
+        try Task.checkCancellation()
+        guard generation == expected else { throw CancellationError() }
+        try copy.storeKey(key)
+        do { try commit { try staged.publish() } }
+        catch { copy.clearKey(); throw error }
+        generation = UUID()
+        old?.clearKey()
+        return Snapshot(copy, index)
+    }
+
+    func withDrive<T>(_ operation: (PhoneDrive) async throws -> T) async throws -> T {
+        guard let channel = local.channel else { throw PhoneError("drive_missing") }
+        let id = local.keyID
+        let auth = DriveLogin.shared
+        let token = try await auth.token()
+        guard id == local.keyID else { throw CancellationError() }
+        let key = try local.key()
+        do {
+            return try await operation(PhoneDrive(channel: channel, key: key, token: token))
+        } catch let issue as PhoneError where issue.code == "drive_auth" {
+            auth.invalidateAccessToken()
+            throw issue
+        }
     }
 
     static func resume() async throws -> Snapshot? {
@@ -239,22 +303,35 @@ final class Snapshot {
 
     static func remove() {
         generation = UUID()
-        (try? LocalCopy.read())?.clearKey()
+        let saved = try? LocalCopy.read()
+        saved?.clearKey()
+        if saved?.channel != nil { DriveLogin.shared.forget() }
         try? FileManager.default.removeItem(at: LocalCopy.url)
     }
 
     func refresh() async -> Bool {
-        guard !refreshing, let bookmark else { return false }
+        guard !refreshing, bookmark != nil || isCloud else { return false }
         refreshing = true
         defer { refreshing = false }
         let existing = local
         let expected = Self.generation
         do {
-            let replacement = try await Task.detached(priority: .utility) { () throws -> (LocalCopy, OfflineIndex, StagedArchive)? in
-                var stale = false
-                let url = try URL(resolvingBookmarkData: bookmark, options: [.withoutUI],
-                                  relativeTo: nil, bookmarkDataIsStale: &stale)
-                let new = try LocalCopy.fromProvider(url, id: existing.keyID)
+            var fetched: LocalCopy?
+            if let channel = existing.channel {
+                let remote = try await withDrive { try await $0.snapshot(ifChanged: existing.driveVersion) }
+                guard let remote else { problem = nil; return false }
+                fetched = LocalCopy(keyID: existing.keyID, bytes: remote.bytes, bookmark: nil,
+                                    folder: false, channel: channel, driveVersion: remote.version)
+            }
+            let replacement = try await Task.detached(priority: .utility) { [fetched] () throws -> (LocalCopy, OfflineIndex, StagedArchive)? in
+                let new: LocalCopy
+                if let fetched { new = fetched }
+                else if let bookmark = existing.bookmark {
+                    var stale = false
+                    let url = try URL(resolvingBookmarkData: bookmark, options: [.withoutUI],
+                                      relativeTo: nil, bookmarkDataIsStale: &stale)
+                    new = try LocalCopy.fromProvider(url, id: existing.keyID)
+                } else { throw PhoneError("folder_access") }
                 guard new.bytes != existing.bytes else { return nil }
                 let data = try Archive.decode(new.bytes, key: existing.key())
                 guard (try LocalCopy.read()).keyID == new.keyID else { throw CancellationError() }

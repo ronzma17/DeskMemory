@@ -327,6 +327,8 @@ final class Connection: ObservableObject {
 
     var isDemo: Bool { session != nil && pairing == nil && snapshot == nil }
     var isSnapshot: Bool { snapshot != nil }
+    var isCloud: Bool { snapshot?.isCloud ?? false }
+    var cloudOnline: Bool { isCloud && DriveLogin.configured }
     var hasSnapshot: Bool { snapshot != nil || Snapshot.hasSavedSession }
     var hasLive: Bool { pairing != nil || Pairing.exists }
     var hasSavedSession: Bool { hasLive || hasSnapshot }
@@ -435,6 +437,19 @@ final class Connection: ObservableObject {
         guard previous == modeID else { throw CancellationError() }
         pauseLive()
         displaySnapshot(opened)
+    }
+
+    func pairCloud(_ qr: String) async throws {
+        guard !pending, !isDemo else { throw PhoneError("busy") }
+        pending = true
+        let previous = modeID
+        defer { pending = false }
+        do {
+            let opened = try await Snapshot.openCloud(qr)
+            guard previous == modeID else { throw CancellationError() }
+            pauseLive()
+            displaySnapshot(opened)
+        } catch is CryptoKitError { throw PhoneError("qr") }
     }
 
     private func displayLive(_ saved: Pairing, bridge: Bridge? = nil) {
@@ -609,7 +624,10 @@ final class Connection: ObservableObject {
     func files() async throws -> [DropFile] {
         if isDemo { return [] }
         if let opened = snapshot {
-            let files = try await opened.files()
+            let files: [DropFile]
+            if opened.isCloud {
+                files = try await opened.withDrive { try await $0.files() }
+            } else { files = try await opened.files() }
             guard opened === snapshot else { throw CancellationError() }
             return files
         }
@@ -639,7 +657,12 @@ final class Connection: ObservableObject {
     func upload(_ url: URL, progress: @escaping ProgressUpdate) async throws -> DropFile {
         guard !isDemo else { throw PhoneError("demo") }
         if let opened = snapshot {
-            let file = try await folderTransfer { try await opened.upload(url, progress: progress) }
+            let file = try await folderTransfer {
+                if opened.isCloud {
+                    return try await opened.withDrive { try await $0.upload(url, progress: progress) }
+                }
+                return try await opened.upload(url, progress: progress)
+            }
             guard opened === snapshot else { throw CancellationError() }
             return file
         }
@@ -653,7 +676,12 @@ final class Connection: ObservableObject {
     func download(_ file: DropFile, progress: @escaping ProgressUpdate) async throws -> URL {
         guard !isDemo else { throw PhoneError("demo") }
         if let opened = snapshot {
-            let url = try await folderTransfer { try await opened.download(file, progress: progress) }
+            let url = try await folderTransfer {
+                if opened.isCloud {
+                    return try await opened.withDrive { try await $0.download(file, progress: progress) }
+                }
+                return try await opened.download(file, progress: progress)
+            }
             guard opened === snapshot else {
                 try? FileManager.default.removeItem(at: url)
                 throw CancellationError()

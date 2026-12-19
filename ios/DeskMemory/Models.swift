@@ -57,6 +57,11 @@ struct PhoneError: LocalizedError {
     var errorDescription: String? {
         let zh = Locale.preferredLanguages.first?.hasPrefix("zh") ?? false
         switch code {
+        case "drive_config": return zh ? "此测试包未配置 Google 登录。请改用同步文件夹配对。" : "Google sign-in is unavailable in this build. Pair with a sync folder."
+        case "drive_auth": return zh ? "请重新扫描电脑上的二维码，并授权同一个 Google 账号。" : "Scan the desktop code again and authorize the same Google account."
+        case "drive_missing": return zh ? "未找到副本。请核对 Google 账号，并在电脑上点「立即同步」。" : "Check your Google account and use Sync now on your computer."
+        case "drive_quota": return zh ? "请检查 Google 云端硬盘剩余空间，稍后再试。" : "Check your Drive storage and try again."
+        case "cloud_offline": return zh ? "暂时无法连接云端。联网后重试，已保存的记录仍可查阅。" : "Check your connection and retry. Saved records remain available."
         case "qr": return zh ? "请扫描电脑上最新的 DeskMemory 二维码。" : "Scan the current DeskMemory QR code on your computer."
         case "unauthorized": return zh ? "配对已失效。请在电脑上生成新二维码。" : "Pairing expired. Generate a new QR code on your computer."
         case "locked": return zh ? "请先在电脑上解锁 DeskMemory，再重新配对。" : "Unlock DeskMemory on your computer, then pair again."

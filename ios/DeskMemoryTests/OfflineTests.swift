@@ -152,4 +152,37 @@ final class OfflineTests: XCTestCase {
         milliseconds.sort()
         print("DeskMemory offline 3000 rows, index ms=\(Int(build * 1000)), search ms median=\(milliseconds[10]), p95=\(milliseconds[18])")
     }
+
+    @MainActor
+    func testDriveSnapshotKeepsOfflineAccessAndRejectsBadPairing() async throws {
+        try XCTSkipIf(Snapshot.hasSavedSession, "Use a clean simulator")
+        let channel = String(repeating: "7f", count: 16)
+        let qr = "dmcloud1:" + channel + ":" + key.base64EncodedString()
+        let saved = try Snapshot.cloudPair(qr)
+        XCTAssertEqual(saved.0, channel)
+        XCTAssertEqual(saved.1, key)
+        XCTAssertThrowsError(try Snapshot.cloudPair(qr + ":https://example.org"))
+        XCTAssertThrowsError(try Snapshot.cloudPair("dmcloud1:bad:" + key.base64EncodedString()))
+        defer { Snapshot.remove() }
+        var accepted = false
+        let initial = try await Snapshot.installCloud(channel: channel, key: key, bytes: first,
+                                                       version: "a") { save in try save(); accepted = true }
+        XCTAssertTrue(accepted && initial.isCloud && initial.hasFolder)
+        XCTAssertNil(initial.bookmark)
+        do {
+            _ = try await Snapshot.installCloud(channel: channel, key: key, bytes: Data("wrong".utf8),
+                                                version: "b") { _ in XCTFail("Unverified data committed") }
+            XCTFail("Damaged data accepted")
+        } catch {}
+        do {
+            _ = try await Snapshot.installCloud(channel: channel, key: key, bytes: replacement,
+                                                version: "b") { _ in throw PhoneError("drive_auth") }
+            XCTFail("Authorization failure ignored")
+        } catch {}
+        let resumed = try await Snapshot.resume()
+        let local = try XCTUnwrap(resumed)
+        XCTAssertTrue(local.isCloud)
+        let rows = await local.list(kind: "all", q: "苹果", day: "", cursor: "")
+        XCTAssertEqual(rows.items.count, 3)
+    }
 }

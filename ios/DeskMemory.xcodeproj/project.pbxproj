@@ -320,6 +320,7 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DESKMEMORY_GOOGLE_IOS_ID = "disabled-deskmemory";
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.mydeskmemory.companion;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -337,6 +338,7 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DESKMEMORY_GOOGLE_IOS_ID = "disabled-deskmemory";
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.mydeskmemory.companion;
 				PRODUCT_NAME = "$(TARGET_NAME)";
