@@ -4008,6 +4008,13 @@ def make_handler(api: Api, token: str, port: int):
                 else:
                     self.close_connection = True
                 return
+            if url.path == "/api/phone/send":
+                # Dragging to iPhone never imports the file into local history.
+                from .phone_send import send
+                self.close_connection = True
+                self.connection.settimeout(30)
+                code, result = send(api, url.query, self.headers, self.rfile)
+                return self._json(result, code)
             n = int(self.headers.get("Content-Length") or 0)
             if url.path == "/api/upload":                 # 12-10: the file itself is the body
                 from . import uploads

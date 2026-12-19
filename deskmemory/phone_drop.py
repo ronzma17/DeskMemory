@@ -39,6 +39,14 @@ def _entry(path, st):
     return dict(id=hashlib.sha256(ident).hexdigest(), name=path.name, size=st.st_size, ts=st.st_mtime)
 
 
+class IncompleteUpload(ValueError):
+    pass
+
+
+class TransferEnded(PermissionError):
+    pass
+
+
 class Drop:
     def __init__(self, folder: Path):
         self.root = Path(folder)
@@ -86,10 +94,17 @@ class Drop:
         raise KeyError(id)
 
     def receive(self, name, stream, size, active):
+        return self.receive_into(self._dir(FROM_PHONE), name, stream, size, active)
+
+    @staticmethod
+    def receive_into(dest, name, stream, size, active):
+        """Publish a complete transfer into a trusted, already-selected directory."""
         name = _name(name)
         if not 0 <= size <= MAX_BYTES:
             raise ValueError("File size")
-        dest = self._dir(FROM_PHONE)
+        _check_dir(dest.parent)
+        _check_dir(dest)
+        original = dest.stat()
         if shutil.disk_usage(dest).free < size + 128 * 1024**2:
             raise OSError("Storage space")
         with tempfile.NamedTemporaryFile(dir=dest, prefix=".phone-", delete=False) as out:
@@ -98,21 +113,24 @@ class Drop:
                 left = size
                 while left:
                     if not active():
-                        raise PermissionError("Session ended")
+                        raise TransferEnded("Session ended")
                     data = stream.read(min(BLOCK, left))
                     if not data or len(data) > left:
-                        raise ValueError("Incomplete upload")
+                        raise IncompleteUpload("Incomplete upload")
                     out.write(data)
                     left -= len(data)
                 out.flush()
                 os.fsync(out.fileno())
                 out.close()
-                if not active() or self._dir(FROM_PHONE) != dest:
-                    raise PermissionError("Session ended")
+                _check_dir(dest.parent)
+                _check_dir(dest)
+                if not os.path.samestat(dest.stat(), original) or not active():
+                    raise TransferEnded("Session ended")
                 for n in range(1000):
                     p = dest / name
                     if n:
                         p = p.with_name(f"{p.stem} ({n}){p.suffix}")
+                        _name(p.name)
                     try:
                         # Publish atomically, never replace a pre-existing name.
                         if os.name == "nt":

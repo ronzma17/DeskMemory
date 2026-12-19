@@ -37,10 +37,11 @@ def _json(obj):
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
 
 
-def _qr(key):
+def _qr(key, channel=None):
     import qrcode
     buf = io.BytesIO()
-    qrcode.make("dmsnap1:" + base64.b64encode(key).decode()).save(buf, format="PNG")
+    prefix = "dmcloud1:" + channel + ":" if channel else "dmsnap1:"
+    qrcode.make(prefix + base64.b64encode(key).decode()).save(buf, format="PNG")
     return base64.b64encode(buf.getvalue()).decode()
 
 
@@ -179,7 +180,9 @@ def seal(payload, key):
 
 class Mirror:
     """One small export at a time. No loop when disabled, no desktop Store lock."""
-    def __init__(self, root, lock, blocked):
+    def __init__(self, root, lock, blocked, settings=None):
+        self.settings = settings
+        self.delivery = None
         self.root, self.lock, self.blocked = Path(root), lock, blocked
         self.config = self.root / CONFIG
         self.guard = threading.RLock()
@@ -202,7 +205,12 @@ class Mirror:
                     self.owner = saved["owner"]
                     self.parent = saved["parent"]
                     self.synced = saved["synced"]
-                    self.current = bytes.fromhex(saved["key"])
+                    key = bytes.fromhex(saved["key"])
+                    if saved.get("channel"):
+                        from .phone_delivery import Delivery
+                        self.delivery = Delivery(self.root, saved["channel"], key, saved["binding"], self.settings)
+                        self.parent = str(self.delivery.cache)
+                    self.current = key
                     self._schedule()
             except Exception:
                 self.error = "unavailable"
@@ -222,6 +230,13 @@ class Mirror:
         if self.worker:
             return
         self.worker = threading.Event()
+        if self.delivery:
+            delivery = self.delivery
+            def active():
+                return (self.delivery is delivery and self.current is delivery.key and not self.closed
+                        and not self.blocked() and self.lock.valid(self.proof)
+                        and self.owner == self._owner())
+            delivery.start(active)
         def run(stop):
             while not stop.wait(INTERVAL):
                 try:
@@ -239,6 +254,12 @@ class Mirror:
             if self.worker:
                 self.worker.set()
                 self.worker = None
+            if self.delivery:
+                self.delivery.stop()
+                if forget:
+                    self.delivery.clear_staging()
+                self.delivery = None
+                self.parent = _folder_default()
             self.current = self.last_digest = self.last_seen = None
             self.error = ""
             self.synced = 0
@@ -247,23 +268,34 @@ class Mirror:
             else:
                 self.closed = True
 
-    def _save(self, key, parent, owner, now):
-        raw = _json({"key": key.hex(), "parent": parent, "owner": owner, "synced": now})
+    def _save(self, key, parent, owner, now, delivery=None):
+        info = {"key": key.hex(), "parent": parent, "owner": owner, "synced": now}
+        if delivery:
+            info.update(channel=delivery.channel, binding=delivery.expected)
+        raw = _json(info)
         _atomic(self.config, crypto._protect(raw))
 
-    def refresh(self, *, parent=None, force=False):
+    def refresh(self, *, parent=None, force=False, native=False):
         if not self.writing.acquire(blocking=False):
             raise TimeoutError
         try:
             with busy.background():
-                self._publish(parent, force)
+                self._publish(parent, force, native)
         finally:
             self.writing.release()
 
-    def _publish(self, parent, force):
+    def _publish(self, parent, force, native=False):
         generation, previous = self.generation, self.current
-        initial = parent is not None
-        if initial:
+        initial = parent is not None or native
+        delivery = self.delivery
+        if native:
+            if previous is not None or not self.settings or self.blocked() or self.closed:
+                raise TimeoutError
+            from .phone_delivery import Delivery, binding
+            delivery = Delivery(self.root, secrets.token_hex(16), secrets.token_bytes(32),
+                                binding(self.root), self.settings)
+            parent = str(delivery.cache)
+        elif initial:
             parent = Path(parent).expanduser()
             if not parent.is_absolute() or not parent.is_dir():
                 raise ValueError("Choose a sync folder")
@@ -295,7 +327,7 @@ class Mirror:
         owner = self._owner()
         if previous and self.owner != owner:
             raise PermissionError("Different profile")
-        key = previous or secrets.token_bytes(32)
+        key = delivery.key if delivery else previous or secrets.token_bytes(32)
         def active():
             return (not self.closed and self.generation == generation and self.current is previous
                     and not jobs.running() and self.lock.valid(self.proof))
@@ -309,14 +341,25 @@ class Mirror:
         payload.update(created=now, name=socket.gethostname()[:100], tzOffset=time.localtime().tm_gmtoff
                        if hasattr(time.localtime(), "tm_gmtoff") else -time.timezone)
         encrypted = seal(payload, key)
+        def unchanged():
+            return (active() and not self.blocked() and owner == self._owner()
+                    and version[2:] == self._version()[2:] and _stamp(target) == known)
+        if delivery:
+            # A failed publish must not advance the "last synced" display.
+            # Never wait on Google while holding the UI/teardown guard.
+            if not unchanged():
+                raise TimeoutError
+            with tempfile.TemporaryDirectory(dir=delivery.cache) as tmp:
+                staged = Path(tmp) / FILE
+                _atomic(staged, encrypted, active)
+                delivery.publish(staged, unchanged)
         with self.guard:
-            if (not active() or self.blocked() or owner != self._owner()
-                    or version[2:] != self._version()[2:] or _stamp(target) != known):
+            if not unchanged() or (delivery and not delivery.bound()):
                 raise TimeoutError
             _check_dir(folder)
             _atomic(target, encrypted, active)
             try:
-                self._save(key, parent, owner, now)
+                self._save(key, parent, owner, now, delivery)
             except Exception:
                 if initial:
                     target.unlink(missing_ok=True)
@@ -324,12 +367,17 @@ class Mirror:
             self.last_digest, self.last_seen = digest, version
             self.owner = owner
             self.current, self.parent, self.synced = key, parent, now
+            self.delivery = delivery
             self.error = ""
             self._schedule()
 
     def status(self):
-        return {"parent": self.parent, "syncing": self.current is not None, "synced": self.synced,
-                "syncError": self.error, "snapshotFolder": str(self.folder) if self.parent else ""}
+        delivery = self.delivery
+        folder = delivery.inbox if delivery else self.folder
+        return {"parent": "" if delivery else self.parent, "syncing": self.current is not None,
+                "synced": self.synced, "nativeDrive": delivery is not None,
+                "syncError": self.error, "snapshotFolder": str(folder) if self.parent else "",
+                **(delivery.status() if delivery else {})}
 
     def command(self, body, proof):
         if not self.lock.valid(proof):
@@ -338,6 +386,8 @@ class Mirror:
         action = body.get("action")
         if action == "syncStop":
             self.suspend(forget=True)
+        elif action == "driveStart":
+            self.refresh(native=True)
         elif action == "export":
             parent = body.get("parent") or self.parent
             if not parent:
@@ -345,8 +395,8 @@ class Mirror:
             self.refresh(parent=parent)
         elif action == "syncNow":
             self.refresh(force=True)
-        if action in ("export", "syncQR") and self.current:
-            return {"snapshotQR": _qr(self.current)}
+        if action in ("export", "driveStart", "syncQR") and self.current:
+            return {"snapshotQR": _qr(self.current, self.delivery.channel if self.delivery else None)}
         return {}
 
 
@@ -358,7 +408,7 @@ class Phone:
         self.root = Path(api.data_dir)
         self.closed = False
         self.live = Live(self.root, Path.home() / "DeskMemory Drop")
-        self.mirror = Mirror(self.root, api.lock, self._blocked)
+        self.mirror = Mirror(self.root, api.lock, self._blocked, api._settings)
 
     def _blocked(self):
         return (self.closed or self.api._restore.get("running") or self.api._switched
@@ -368,6 +418,47 @@ class Phone:
         from .ask import RELAY_TOKEN_FILE, AI_KEY_FILE
         return tuple(_stamp(self.root / name) for name in (crypto.KEY_FILE, RELAY_TOKEN_FILE, AI_KEY_FILE))
 
+    def send_target(self, mode, proof):
+        from .phone_drop import TO_PHONE
+        if self._blocked() or not self.api.lock.valid(proof):
+            raise PermissionError
+        previous = self._credentials()
+        mirror = self.mirror
+        generation = mirror.generation
+        if mode == "live":
+            server = self.live.server
+            if not server or not server.peer or not server.active():
+                raise ValueError("Unpaired")
+            folder = server.drop.root
+            def available():
+                return self.live.server is server and server.peer and server.active()
+        elif mode in ("folder", "drive"):
+            delivery = mirror.delivery
+            if not mirror.current or (mode == "drive") != bool(delivery):
+                raise ValueError("Unpaired")
+            folder = mirror.folder
+            def available():
+                return (mirror.generation == generation and mirror.current is not None
+                        and (not delivery or delivery.bound()) and mirror.owner == mirror._owner())
+        else:
+            raise ValueError("Invalid mode")
+        target = folder / TO_PHONE
+        def allowed():
+            if (self._blocked() or self._credentials() != previous or not self.api.lock.valid(proof)
+                    or not available()):
+                return False
+            _check_dir(folder)
+            _check_dir(target)
+            return True
+        if not allowed():
+            raise PermissionError
+        return target, allowed
+
+    def sent(self, mode):
+        delivery = self.mirror.delivery
+        if mode == "drive" and delivery:
+            delivery.wake.set()
+
     def command(self, body, proof):
         if self.closed or not self.api.lock.valid(proof):
             return {"error": "locked"}
@@ -376,7 +467,15 @@ class Phone:
         def active():
             return not self._blocked() and self.api.lock.valid(proof) and self._credentials() == stamp
         live = self.live.command(body if action in ("start", "stop") else {"action": "status"}, active)
+        from .cloud import REFRESH_FILE
+        drive_ready = (self.root / REFRESH_FILE).is_file()
         try:
+            if action == "driveStart":
+                if not drive_ready or not active():
+                    raise PermissionError
+                from . import cloud
+                if not cloud.has_drive(self.root, self.api._settings()):
+                    return {**live, **self.mirror.status(), "driveReady": False, "error": "drive_auth"}
             result = self.mirror.command(body, proof)
         except FileExistsError:
             result = {"error": "exists"}
@@ -386,13 +485,14 @@ class Phone:
             result = {"error": "unavailable"}
         if not self.api.lock.valid(proof) or self.closed:
             return {"error": "locked"}
-        return {**live, "folder": str(self.live.folder), **self.mirror.status(), **result}
+        return {**live, "folder": str(self.live.folder), "driveReady": drive_ready,
+                **self.mirror.status(), **result}
 
     def open_folder(self, what):
         if what == "phoneSync":
             if not self.mirror.current:
                 raise ValueError("Sync disabled")
-            path = self.mirror.folder
+            path = self.mirror.delivery.inbox if self.mirror.delivery else self.mirror.folder
         else:
             path = Drop(self.live.folder).root
         _check_dir(path)

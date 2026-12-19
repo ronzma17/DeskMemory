@@ -1,0 +1,303 @@
+"""Exercise the mobile transport without a real Google account or any user data."""
+import base64
+import io
+import json
+from datetime import datetime, timezone
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+from deskmemory import drive, phone_drive as pd, phone_sync
+
+
+KEY = bytes(range(32))
+CHANNEL = "a" * 32
+PREFIX = f"dm1-{CHANNEL}-"
+TOKEN = "fake"
+LIVE = lambda: True
+
+
+class Reply(io.BytesIO):
+    def __init__(self, data=b"", code=200, **headers):
+        super().__init__(data if isinstance(data, bytes) else json.dumps(data).encode())
+        self.code, self.headers = code, headers
+
+
+class FakeDrive:
+    def __init__(self):
+        self.files = {}
+        self.content = {}
+        self.calls = []
+        self.deleted = []
+        self.objects = 0
+        self.deny_delete = False
+        self.lost_reply = False
+        self.location = drive.UPLOAD + "?upload_id=abc"
+        self.stale_token = False
+
+    def insert(self, label, raw, description=None, fid=None, created=None):
+        self.objects += 1
+        fid = fid or "A_" + str(self.objects)
+        self.files[fid] = dict(name=label, id=fid, size=str(len(raw)), description=description,
+                               createdTime=created or datetime.now(timezone.utc).isoformat())
+        self.content[fid] = raw
+        return fid
+
+    def phone(self, data, name="测试.txt", direction="d", *, created=None):
+        label = PREFIX + direction + "-" + f"{self.objects:032x}"
+        cipher = AESGCM(KEY)
+        desc = pd._description(cipher, label, name, len(data), 1700000000.5)
+        wire = b"".join(pd._chunks(cipher, label, io.BytesIO(data), len(data), LIVE))
+        return self.insert(label, wire, desc, created=created)
+
+    def request(self, method, url, token, data=None, headers=None):
+        assert token == TOKEN
+        self.calls.append((method, url))
+        if self.stale_token:
+            self.stale_token = False
+            raise drive.DriveError("Unauthorized", 401)
+        path = url.split("?")[0]
+        query = parse_qs(urlsplit(url).query)
+        if method == "GET" and path == drive.API:
+            assert query["spaces"] == ["appDataFolder"]
+            assert "trashed = false" in query["q"][0]
+            q = query["q"][0]
+            assert q.startswith(f"name contains '{PREFIX}") or q.startswith(f"name = '{PREFIX}")
+            # Deliberately include unrelated results to check local validation.
+            return Reply({"files": list(self.files.values())})
+        if method in ("POST", "PATCH"):
+            self.meta = json.loads(data)
+            self.update_id = None
+            if method == "POST":
+                assert self.meta["parents"] == ["appDataFolder"]
+            else:
+                assert "parents" not in self.meta
+                self.update_id = path.rsplit("/", 1)[1]
+                assert self.files[self.update_id]["name"] == PREFIX + "s"
+            self.writing = bytearray()
+            self.size = int(headers["X-Upload-Content-Length"])
+            return Reply(Location=self.location)
+        if method == "PUT":
+            assert url == self.location
+            start = len(self.writing)
+            self.writing += data
+            assert headers["Content-Range"] == f"bytes {start}-{len(self.writing) - 1}/{self.size}"
+            if len(self.writing) < self.size:
+                assert len(data) % 262144 == 0
+                return Reply(code=308, Range=f"bytes=0-{len(self.writing)-1}")
+            assert len(self.writing) == self.size
+            fid = self.insert(self.meta["name"], bytes(self.writing), self.meta.get("description"), self.update_id)
+            if self.lost_reply:
+                self.lost_reply = False
+                raise drive.DriveError("lost response")
+            return Reply(self.files[fid])
+        fid = path.rsplit("/", 1)[1]
+        if method == "GET":
+            assert query == {"alt": ["media"]}
+            return Reply(self.content[fid])
+        assert method == "DELETE"
+        if self.deny_delete:
+            raise drive.DriveError("Unavailable", 503)
+        self.deleted.append(self.files.pop(fid)["name"])
+        self.content.pop(fid)
+        return Reply(code=204)
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    api = FakeDrive()
+    monkeypatch.setattr(pd, "_http", api.request)
+    tokens = []
+    def box():
+        return pd.DriveBox(tmp_path, CHANNEL, KEY, tmp_path / "From iPhone",
+                           lambda: tokens.append(1) or TOKEN)
+    return api, box, tokens
+
+
+def test_only_updates_own_snapshot_and_reuses_google_authorization(env, tmp_path):
+    api, new, tokens = env
+    client = new()
+    backup = api.insert("screenmemory-backup-acct-original.smbak", b"backup")
+    other = api.insert("dm1-" + "c" * 32 + "-s", b"other")
+    file = tmp_path / "DeskMemory.dmsnap"
+    for index in range(2):
+        raw = phone_sync.seal({"items": [index]}, KEY)
+        file.write_bytes(raw)
+        client.publish(file, LIVE)
+    assert len(api.files) == 3
+    assert api.content[backup] == b"backup" and api.content[other] == b"other"
+    assert list(api.content.values())[-1] == raw
+    assert [m for m, _ in api.calls].count("PATCH") == 1
+    assert not api.deleted and len(tokens) == 1
+    api.stale_token = True
+    assert client.receive(LIVE) == 0
+    assert len(tokens) == 2
+
+
+@pytest.mark.parametrize("length", [0, 1, pd.BLOCK, pd.BLOCK + 1, 5 * pd.BLOCK + 41])
+def test_sealed_chunks_and_interrupted_upload_deduplicate(env, tmp_path, length):
+    api, new, _ = env
+    path = tmp_path / "报价.pdf"
+    data = (b"Private" * (1 + length // 7))[:length]
+    path.write_bytes(data)
+    api.lost_reply = True
+    with pytest.raises(drive.DriveError):
+        new().send(path, path.name, LIVE)
+    new().send(path, path.name, LIVE)
+    assert len(api.files) == 1
+    row = next(iter(api.files.values()))
+    label = row["name"]
+    assert label.startswith(PREFIX + "p-") and path.name not in str(row)
+    cipher = AESGCM(KEY)
+    sealed = base64.b64decode(row["description"])
+    metadata = json.loads(cipher.decrypt(sealed[:12], sealed[12:], (label + ":meta").encode()))
+    assert metadata["name"] == path.name and metadata["size"] == length
+    wire = io.BytesIO(api.content[row["id"]])
+    plain = bytearray()
+    for i in range(max(1, (length + 1048575) // 1048576)):
+        combined = wire.read(1048576 + 28)
+        plain.extend(cipher.decrypt(combined[:12], combined[12:], f"{label}:{i}:{length}".encode()))
+    assert not wire.read() and plain == data
+
+
+def test_reopened_receiver_preserves_collision_and_confirms_once(env):
+    api, new, _ = env
+    client = new()
+    client.inbox.mkdir()
+    dest = client.inbox / "a.txt"
+    dest.write_bytes(b"Keep")
+    api.phone(b"x" * (pd.BLOCK + 9), name="a.txt")
+    api.deny_delete = True
+    with pytest.raises(drive.DriveError):
+        client.receive(LIVE)
+    assert (client.inbox / "a (1).txt").read_bytes() == b"x" * (pd.BLOCK + 9)
+    assert dest.read_bytes() == b"Keep"
+    api.deny_delete = False
+    assert new().receive(LIVE) == 0
+    assert len(list(client.inbox.iterdir())) == 2 and not api.files
+    assert len([url for _, url in api.calls if "?alt=media" in url]) == 1
+
+
+def test_crash_between_publish_and_receipt_recovers_without_overwriting(env, monkeypatch):
+    api, new, _ = env
+    client = new()
+    api.phone(b"ok", "copy.txt")
+    write = client._write_receipt
+    def crash(path, label, state):
+        if state == "done":
+            raise OSError
+        write(path, label, state)
+    monkeypatch.setattr(client, "_write_receipt", crash)
+    with pytest.raises(OSError):
+        client.receive(LIVE)
+    assert (client.inbox / "copy.txt").read_bytes() == b"ok"
+    assert new().receive(LIVE) == 0 and not api.files
+    assert len(list(client.inbox.iterdir())) == 1
+
+
+def test_rejects_wrong_labels_bad_lengths_and_tampering_but_continues(env):
+    api, new, _ = env
+    client = new()
+    api.insert("screenmemory-backup-acct-private.smbak", b"original")
+    fid = api.phone(b"wrong folder")
+    api.files[fid]["name"] = api.files[fid]["name"].replace("-d-", "-p-")
+    fid = api.phone(b"wrong size")
+    api.files[fid]["size"] = "42"
+    fid = api.phone(b"corrupt")
+    api.content[fid] = b"!" + api.content[fid][1:]
+    fid = api.phone(b"invalid name")
+    row = api.files[fid]
+    raw = json.dumps({"name": "../outside", "size": 12, "ts": 1.5}).encode()
+    row["description"] = base64.b64encode(pd._seal(AESGCM(KEY), row["name"] + ":meta", raw)).decode()
+    api.phone(b"", "valid.txt")
+    assert client.receive(LIVE) == 1
+    assert [p.name for p in client.inbox.iterdir()] == ["valid.txt"]
+    assert len(api.files) == 5 and len(api.deleted) == 1
+
+
+def test_expiry_checks_age_channel_direction_and_validated_envelope(env):
+    api, new, _ = env
+    client = new()
+    old = "2025-01-01T00:00:00.000Z"
+    expired = api.phone(b"expire", direction="p", created=old)
+    api.phone(b"keep", direction="p")
+    api.insert(PREFIX + "s", b"snapshot", created=old)
+    api.insert(PREFIX + "p-" + "f" * 32, b"bad", created=old)
+    api.insert("screenmemory-backup-acct-1.smbak", b"keep", created=old)
+    assert client.receive(LIVE) == 0
+    assert len(api.files) == 4 and expired not in api.files
+
+
+def test_disabled_or_malformed_session_never_sends_file(env, tmp_path):
+    api, new, _ = env
+    box = new()
+    path = tmp_path / "book.xlsx"
+    path.write_bytes(b"abcd")
+    with pytest.raises(PermissionError):
+        box.send(path, path.name, lambda: False)
+    assert not api.calls
+    api.location = "https://not-google.invalid/upload/drive/v3/files?upload_id=abc"
+    with pytest.raises(drive.DriveError):
+        box.send(path, path.name, LIVE)
+    assert all(not op == "PUT" for op, url in api.calls)
+
+
+def test_real_delivery_drain_queue_reopen_and_account_switch(env, tmp_path, monkeypatch):
+    from pathlib import Path
+    from deskmemory import cloud, phone_delivery, phone_drop
+
+    api, _, _ = env
+    base = tmp_path / "profile"
+    home = tmp_path / "user"
+    home.mkdir()
+    base.mkdir()
+    monkeypatch.setattr(Path, "home", lambda: home)
+    monkeypatch.setattr(cloud, "drive_token", lambda *args: TOKEN)
+    credential = base / cloud.REFRESH_FILE
+    credential.write_bytes(b"synthetic account")
+    binding = phone_delivery.binding(base)
+
+    def make_client():
+        return phone_delivery.Delivery(base, CHANNEL, KEY, binding, lambda: None)
+
+    first = make_client()
+    raw = b"DeskMemory drag test"
+    phone_drop.Drop.receive_into(first.outgoing, "sample.pdf", io.BytesIO(raw), len(raw), LIVE)
+    assert first.status()["drivePending"] == 1
+    api.lost_reply = True
+    with pytest.raises(drive.DriveError):
+        first.drain(first.bound)
+    assert (first.outgoing / "sample.pdf").read_bytes() == raw
+    first.stop()
+    second = make_client()
+    second.drain(second.bound)
+    assert second.status() == {"driveError": False, "drivePending": 0}
+    assert len(api.files) == 1
+    assert raw not in next(iter(api.content.values()))
+    api.phone(b"from iPhone", "文件.txt")
+    assert second.box.receive(second.bound) == 1
+    assert (home / "DeskMemory Drop" / "From iPhone" / "文件.txt").read_bytes() == b"from iPhone"
+    credential.write_bytes(b"different synthetic account")
+    with pytest.raises(PermissionError):
+        second.box.receive(second.bound)
+    assert second.status()["driveError"]
+    second.stop()
+
+
+def test_lock_during_download_cancels_before_publication(env, monkeypatch):
+    api, new, _ = env
+    client = new()
+    api.phone(b"x" * (pd.BLOCK + 1))
+    permitted = True
+    def stop_after_get(method, url, token, **kwargs):
+        nonlocal permitted
+        response = api.request(method, url, token, **kwargs)
+        if "?alt=media" in url:
+            permitted = False
+        return response
+
+    monkeypatch.setattr(pd, "_http", stop_after_get)
+    with pytest.raises(PermissionError):
+        client.receive(lambda: permitted)
+    assert not api.deleted and not list(client.inbox.iterdir())

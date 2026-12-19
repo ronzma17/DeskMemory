@@ -51,6 +51,7 @@ def ui(browser, tmp_path):
             const d = statusData;
             if (d.error) return Response.json(d);
             switch (body.action) {
+              case "driveStart": d.nativeDrive = true;
               case "export": case "syncQR":
                 d.syncing = true; d.synced = 1770000000;
                 return Response.json({...d,snapshotQR:fixtureQR});
@@ -226,7 +227,8 @@ def test_rendered_codes_open_actual_sync_and_loopback_live(browser, tmp_path, mo
         # Only the authenticated page and its desktop iPhone controls are reachable.
         origin = f"http://127.0.0.1:{desktop.port}"
         ui.route("**/*", lambda route: route.continue_()
-                 if route.request.url in (desktop.url, origin + "/api/phone") else route.abort())
+                 if route.request.url in (desktop.url, origin + "/api/phone")
+                 or route.request.url.startswith(origin + "/api/phone/send?") else route.abort())
         ui.add_init_script("""const originalFetch = window.fetch;
             window.fetch=(url,opt)=>url==="/api/phone"?originalFetch(url,opt):new Promise(()=>{});""")
         ui.goto(desktop.url)
@@ -238,6 +240,11 @@ def test_rendered_codes_open_actual_sync_and_loopback_live(browser, tmp_path, mo
         assert len(records(code)) == 1
         ui.click("#phoneHide")
         ui.wait_for_selector("#phoneNow")
+        f = tmp_path / "sample.txt"
+        f.write_bytes(b"sample bytes")
+        _native_drag(ui, "#phonePick", f)
+        playwright.expect(ui.locator("#phoneProgress")).to_contain_text("saved to the sync folder")
+        assert (snapshot.parent / "To iPhone" / "sample.txt").read_bytes() == f.read_bytes()
         capture(2)
         ui.click("#phoneNow")
         ui.wait_for_selector("#phoneNow:enabled")
@@ -249,6 +256,9 @@ def test_rendered_codes_open_actual_sync_and_loopback_live(browser, tmp_path, mo
         client = Client(json.loads(read_qr()))
         assert client.pair()["ai"] is False
         ui.wait_for_selector("#phoneFolder")
+        _drag(ui, "#phonePick", "live.txt")
+        ui.wait_for_selector("#phoneProgress progress", state="detached")
+        assert (tmp_path / "DeskMemory Drop" / "To iPhone" / "live.txt").read_bytes() == b"sample bytes"
         assert not ui.locator("#phoneQR").count()
         status, page = client.call("v1/list", {"kind": "timeline", "q": "", "day": "", "cursor": ""})
         assert status == 200 and len(page["items"]) == 2
@@ -264,3 +274,170 @@ def test_rendered_codes_open_actual_sync_and_loopback_live(browser, tmp_path, mo
     finally:
         ui.close()
         desktop.stop()
+
+
+def _mock_send(page):
+    from urllib.parse import parse_qs, urlsplit
+
+    sent = []
+
+    def route(r):
+        request = r.request
+        query = parse_qs(urlsplit(request.url).query)
+        sent.append((request.method, query, request.headers, request.post_data_buffer))
+        mode = query["mode"][0]
+        name = query["name"][0]
+        if name == "stopped.txt":
+            return r.fulfill(status=409, json={"error":"unpaired"})
+        if name == "wrong.txt":
+            mode = "different"
+        r.fulfill(json={"ok": True, "mode": mode, "name": name})
+
+    page.route("**/api/phone/send?*", route)
+    return sent
+
+
+def _drag(ui, selector, name="报价 + #.txt"):
+    transfer = ui.evaluate_handle("""name => {
+        const dt = new DataTransfer();
+        dt.items.add(new File(['sample bytes'],name));
+        return dt;
+    }""", name)
+    ui.dispatch_event("body", "dragenter", {"dataTransfer": transfer})
+    zone = ui.locator(selector)
+    zone.wait_for()
+    zone.dispatch_event("dragover", {"dataTransfer": transfer})
+    assert "over" in zone.get_attribute("class")
+    zone.dispatch_event("drop", {"dataTransfer": transfer})
+    transfer.dispose()
+
+
+def test_drag_transfer_is_explicit_and_respects_mode(ui):
+    sent = _mock_send(ui)
+    ui.evaluate("""Object.assign(statusData,{syncing:true,state:"connected",
+                  expires:Date.now()/1000+600})""")
+    for n, mode in enumerate(["live", "folder"]):
+        _drag(ui, f'#dropOv [data-send="{mode}"]')
+        ui.wait_for_selector("#phoneProgress progress", state="detached")
+        assert not ui.is_visible("#modal.on")
+        assert not ui.is_visible("#dropOv")
+        assert len(sent) == n+1
+        method, query, headers, data = sent[-1]
+        assert method == "POST" and data == b"sample bytes"
+        assert query == {"name": ["报价 + #.txt"], "mode": [mode]}
+        assert headers["x-token"] == "fixture" and headers["x-unlock"] == "desktop-only"
+        assert headers["content-type"] == "application/octet-stream"
+        assert ui.inner_text("#phoneProgress b") == "报价 + #.txt"
+        assert "received" not in ui.inner_text("#phoneProgress")
+        ui.click("#phoneProgress button")
+    _drag(ui, '#dropOv [data-send=""]')
+    ui.wait_for_selector("#upGo")
+    assert len(sent) == 2
+
+
+def test_unpaired_drag_opens_setup_without_transferring(ui):
+    sent = _mock_send(ui)
+    _drag(ui, '#dropOv [data-send="setup"]')
+    ui.wait_for_selector("#phoneRoot")
+    assert not sent
+
+
+def test_native_drive_start_and_modal_transfer(ui):
+    sent = _mock_send(ui)
+    ui.evaluate("statusData.driveReady=true")
+    ui.click("#phoneOpen")
+    ui.click("#phoneDriveStart")
+    ui.wait_for_selector("#phoneQR")
+    assert ui.evaluate("calls.at(-1).body") == {"action": "driveStart"}
+    assert "Google account" in ui.inner_text("#phonePanel")
+    ui.click("#phoneHide")
+    assert "7 days" in ui.inner_text("#phoneTransfer")
+    ui.evaluate("statusData.drivePending=2")
+    with ui.expect_file_chooser() as choose:
+        ui.click("#phonePick")
+    choose.value.set_files([{"name":"a.txt", "mimeType":"text/plain", "buffer":b"Hello"},
+                            {"name":"b.txt", "mimeType":"text/plain", "buffer":b"World"}])
+    playwright.expect(ui.locator("#phoneProgress")).to_contain_text("2 queued")
+    assert [request[3] for request in sent] == [b"Hello", b"World"]
+    assert all(request[1]["mode"] == ["drive"] for request in sent)
+    playwright.expect(ui.locator("#phoneQueue")).to_contain_text("2")
+    ui.evaluate("statusData.drivePending=0")
+    _drag(ui, "#phonePick", "new.txt")
+    playwright.expect(ui.locator("#phoneProgress")).to_contain_text("1 queued")
+    assert sent[-1][1] == {"name":["new.txt"], "mode":["drive"]}
+    playwright.expect(ui.locator("#phoneQueue")).to_be_empty()
+    ui.click("#phoneClose")
+    ui.wait_for_selector("body > #phoneProgress")
+    _drag(ui, '#dropOv [data-send="drive"]', "drop.txt")
+    playwright.expect(ui.locator("#phoneProgress b")).to_have_text("drop.txt")
+    ui.wait_for_selector("#phoneProgress progress", state="detached")
+    assert sent[-1][1]["mode"] == ["drive"]
+
+
+@pytest.mark.parametrize("name", ["stopped.txt", "wrong.txt"])
+def test_drop_failure_does_not_claim_delivery_or_change_channel(ui, name):
+    sent = _mock_send(ui)
+    ui.evaluate("statusData.syncing=true")
+    _drag(ui, '#dropOv [data-send="folder"]', name)
+    ui.wait_for_selector("#phoneProgress.failed")
+    assert "0/1" in ui.inner_text("#phoneProgress")
+    assert len(sent) == 1
+
+
+def test_cancel_and_lock_stop_transfer(ui):
+    ui.evaluate("""() => {
+        statusData.syncing = true;
+        window.aborts=0;
+        XMLHttpRequest.prototype.send = function() {
+            this.abort = ()=>{window.aborts++;this.onabort()};
+        };
+    }""")
+    _drag(ui, '#dropOv [data-send="folder"]')
+    ui.click("#phoneProgress button")
+    playwright.expect(ui.locator("#phoneProgress")).to_contain_text("Stopped")
+    assert ui.evaluate("aborts") == 1
+    _drag(ui, '#dropOv [data-send="folder"]')
+    ui.wait_for_selector("#phoneProgress progress")
+    ui.evaluate("document.body.classList.add('locked')")
+    ui.wait_for_selector("#phoneProgress",state="detached")
+    assert ui.evaluate("aborts") == 2
+
+
+def test_drive_auth_error_points_to_backup_and_disables_drive_start(ui):
+    ui.evaluate("statusData.driveReady=true")
+    ui.click("#phoneOpen")
+    ui.wait_for_selector("#phoneDriveStart")
+    ui.evaluate('Object.assign(statusData,{driveReady:false,error:"drive_auth"})')
+    ui.click("#phoneDriveStart")
+    playwright.expect(ui.locator("#phoneError")).to_contain_text("Google Drive access")
+    assert "Settings" in ui.inner_text("#phoneDriveIntro")
+    assert not ui.is_visible("#phoneDriveStart")
+    assert ui.is_visible("#phoneExport")
+    ui.click("#phoneBackup")
+    ui.wait_for_selector("#cloudCard")
+    assert not ui.is_visible("#phoneDialog")
+
+
+def _native_drag(ui, selector, f):
+    """Use Chromium's drag controller and a real desktop file, including hit-testing."""
+    cdp = ui.context.new_cdp_session(ui)
+    data = {"items": [], "files": [str(f)], "dragOperationsMask": 1}
+    cdp.send("Input.dispatchDragEvent", {"type": "dragEnter", "x": 0, "y": 400, "data": data})
+    target = ui.locator(selector)
+    target.wait_for()
+    box = target.bounding_box()
+    coord = {"x": box["x"] + box["width"]/2, "y": box["y"] + box["height"]/2}
+    cdp.send("Input.dispatchDragEvent", {"type": "dragOver", **coord, "data": data})
+    cdp.send("Input.dispatchDragEvent", {"type": "drop", **coord, "data": data})
+    cdp.detach()
+
+
+def test_native_file_drag_hit_target(ui, tmp_path):
+    sent = _mock_send(ui)
+    ui.evaluate("Object.assign(statusData,{nativeDrive:true,syncing:true})")
+    f = tmp_path / "real.txt"
+    f.write_bytes(b"real file data")
+    _native_drag(ui, '#dropOv [data-send="drive"]', f)
+    playwright.expect(ui.locator("#phoneProgress")).to_contain_text("1 queued")
+    assert len(sent) == 1
+    assert sent[0][1] == {"mode": ["drive"], "name": ["real.txt"]}
