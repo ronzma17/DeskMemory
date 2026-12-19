@@ -1,0 +1,215 @@
+import Foundation
+import CryptoKit
+import Darwin
+
+// An offline copy can read records without Files access. The selected folder's
+// security scope is reacquired only for an explicit listing or transfer.
+extension Snapshot {
+    private func inFolder<T>(_ body: @escaping (URL, NSFileCoordinator) throws -> T) async throws -> T {
+        guard hasFolder, let bookmark else { throw PhoneError("folder_access") }
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        let job = Task.detached(priority: .userInitiated) { () throws -> T in
+            try Task.checkCancellation()
+            var stale = false
+            guard let root = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI],
+                                      relativeTo: nil, bookmarkDataIsStale: &stale),
+                  root.isFileURL, root.startAccessingSecurityScopedResource()
+            else { throw PhoneError("folder_access") }
+            defer { root.stopAccessingSecurityScopedResource() }
+            do {
+                let result = try body(root, coordinator)
+                return result
+            } catch {
+                try Task.checkCancellation()
+                if error is PhoneError || error is CancellationError { throw error }
+                throw PhoneError("folder_access")
+            }
+        }
+        return try await withTaskCancellationHandler(operation: {
+            try await job.value
+        }, onCancel: {
+            job.cancel()
+            coordinator.cancel()
+        })
+    }
+
+    func files() async throws -> [DropFile] {
+        try await inFolder { root, coordinator in
+            let folder = try FolderTransfer.subfolder("To iPhone", under: root)
+            return try FolderTransfer.read(folder, via: coordinator, options: .immediatelyAvailableMetadataOnly) { url in
+                try FolderTransfer.check(url, expected: folder)
+                return try FolderTransfer.list(url)
+            }
+        }
+    }
+
+    func upload(_ url: URL, progress: @escaping ProgressUpdate) async throws -> DropFile {
+        guard url.isFileURL else { throw PhoneError("local_file") }
+        let file = try await inFolder { root, coordinator in
+            let folder = try FolderTransfer.subfolder("From iPhone", under: root)
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            var result: Result<DropFile, Error>?
+            var error: NSError?
+            coordinator.coordinate(readingItemAt: url, options: .withoutChanges,
+                                   writingItemAt: folder, options: [], error: &error) { source, target in
+                result = Result {
+                    try FolderTransfer.check(target, expected: folder)
+                    return try FolderTransfer.send(source, to: target, progress: progress)
+                }
+            }
+            guard let result else { throw PhoneError("folder_access") }
+            return try result.get()
+        }
+        progress(1)
+        return file
+    }
+
+    func download(_ file: DropFile, progress: @escaping ProgressUpdate) async throws -> URL {
+        guard FolderTransfer.validName(file.name) else { throw PhoneError("invalid") }
+        let temp = try await inFolder { root, coordinator in
+            let folder = try FolderTransfer.subfolder("To iPhone", under: root)
+            let source = folder.appendingPathComponent(file.name, isDirectory: false)
+            return try FolderTransfer.read(source, via: coordinator, options: .withoutChanges) { url -> Download in
+                try FolderTransfer.check(url.deletingLastPathComponent(), expected: folder)
+                guard url.lastPathComponent == file.name, try FolderTransfer.entry(url) == file
+                else { throw PhoneError("missing") }
+                let local = Download.folder
+                try FileManager.default.createDirectory(at: local, withIntermediateDirectories: true)
+                return try FolderTransfer.copy(url, size: file.size, to: local, progress: progress)
+            }
+        }
+        try Task.checkCancellation()
+        let url = try temp.stage(named: file.name)
+        progress(1)
+        return url
+    }
+}
+
+enum FolderTransfer {
+    static let limit = 512 * 1024 * 1024
+    private static let keys: Set<URLResourceKey> = [
+        .isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey
+    ]
+
+    static func read<T>(_ url: URL, via coordinator: NSFileCoordinator, options: NSFileCoordinator.ReadingOptions,
+                        body: (URL) throws -> T) throws -> T {
+        var result: Result<T, Error>?
+        var error: NSError?
+        coordinator.coordinate(readingItemAt: url, options: options, error: &error) { actual in
+            result = Result { try body(actual) }
+        }
+        guard let result else { throw PhoneError("folder_access") }
+        return try result.get()
+    }
+
+    static func validName(_ name: String) -> Bool {
+        guard !name.isEmpty, name.utf8.count <= 240, !name.hasPrefix("."),
+              name == name.trimmingCharacters(in: .whitespacesAndNewlines), !name.hasSuffix("."),
+              name.rangeOfCharacter(from: CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters)) == nil
+        else { return false }
+        let base = name.split(separator: ".").first.map(String.init) ?? ""
+        return base.uppercased().range(of: "^(CON|AUX|NUL|PRN|COM[0-9]|LPT[0-9])$", options: .regularExpression) == nil
+    }
+
+    static func subfolder(_ name: String, under root: URL) throws -> URL {
+        guard name == "To iPhone" || name == "From iPhone" else { throw PhoneError("invalid") }
+        let child = root.appendingPathComponent(name, isDirectory: true)
+        try check(child, expected: child)
+        return child
+    }
+
+    static func check(_ actual: URL, expected: URL) throws {
+        guard let values = try? actual.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+              values.isDirectory == true, values.isSymbolicLink == false,
+              actual.resolvingSymlinksInPath().standardizedFileURL.path ==
+                expected.deletingLastPathComponent().resolvingSymlinksInPath()
+                    .appendingPathComponent(expected.lastPathComponent, isDirectory: true).standardizedFileURL.path
+        else { throw PhoneError("folder_missing") }
+    }
+
+    static func entry(_ url: URL) throws -> DropFile {
+        let name = url.lastPathComponent
+        let values = try url.resourceValues(forKeys: keys)
+        guard validName(name), values.isRegularFile == true, values.isSymbolicLink != true,
+              let bytes = values.fileSize, bytes >= 0 else { throw PhoneError("local_file") }
+        guard bytes <= limit else { throw PhoneError("too_large") }
+        let stamp = values.contentModificationDate?.timeIntervalSince1970 ?? 0
+        let identity = [name, String(bytes), String(stamp.bitPattern)].joined(separator: "\u{0}")
+        let id = Data(SHA256.hash(data: Data(identity.utf8))).base64EncodedString()
+        return DropFile(id: id, name: name, size: bytes, ts: stamp)
+    }
+
+    static func list(_ directory: URL) throws -> [DropFile] {
+        let items = try FileManager.default.contentsOfDirectory(at: directory,
+            includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)
+        let files: [DropFile] = try items.compactMap { url in
+            try Task.checkCancellation()
+            return try? entry(url)
+        }
+        return Array(files.sorted { $0.ts > $1.ts }.prefix(250))
+    }
+
+    static func send(_ source: URL, to folder: URL, progress: @escaping ProgressUpdate) throws -> DropFile {
+        let original = try entry(source)
+        let staged = try copy(source, size: original.size, to: folder, progress: progress)
+        try Task.checkCancellation()
+        let stem = source.deletingPathExtension().lastPathComponent
+        let suffix = source.pathExtension.isEmpty ? "" : "." + source.pathExtension
+        for i in 0..<1000 {
+            try Task.checkCancellation()
+            let name = i == 0 ? original.name : stem + " (" + String(i) + ")" + suffix
+            let target = folder.appendingPathComponent(name, isDirectory: false)
+            do {
+                // moveItem within this folder publishes only a complete file,
+                // and fails on a name collision. Never remove the existing file.
+                try FileManager.default.moveItem(at: staged.url, to: target)
+                return DropFile(id: UUID().uuidString, name: name, size: original.size,
+                                ts: Date().timeIntervalSince1970)
+            } catch let e as CocoaError where e.code == .fileWriteFileExists { continue }
+        }
+        throw PhoneError("storage")
+    }
+
+    static func copy(_ source: URL, size: Int, to folder: URL,
+                     progress: @escaping ProgressUpdate) throws -> Download {
+        guard (0...limit).contains(size) else { throw PhoneError("too_large") }
+        try Task.checkCancellation()
+        let fd = open(source.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { throw PhoneError("local_file") }
+        let input = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? input.close() }
+        var info = stat()
+        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
+              info.st_nlink == 1, info.st_size == size else { throw PhoneError("local_file") }
+        let temp = folder.appendingPathComponent(".dm-" + UUID().uuidString + ".partial")
+        let out = open(temp.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        guard out >= 0 else { throw PhoneError("storage") }
+        let staged = Download(temp)
+        let output = FileHandle(fileDescriptor: out, closeOnDealloc: true)
+        do {
+            var copied = 0
+            var percent = 0
+            while copied < size {
+                try Task.checkCancellation()
+                guard let chunk = try input.read(upToCount: min(256 * 1024, size - copied)), !chunk.isEmpty
+                else { throw PhoneError("incomplete") }
+                try output.write(contentsOf: chunk)
+                copied += chunk.count
+                let next = copied * 100 / size
+                if next > percent && next < 100 {
+                    percent = next
+                    Task { @MainActor in progress(Double(next) / 100) }
+                }
+            }
+            guard (try input.read(upToCount: 1))?.isEmpty ?? true else { throw PhoneError("incomplete") }
+            try output.synchronize()
+            try output.close()
+            try Task.checkCancellation()
+            return staged
+        } catch {
+            try? output.close()
+            throw error
+        }
+    }
+}

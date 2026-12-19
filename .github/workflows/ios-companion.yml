@@ -1,0 +1,37 @@
+name: iPhone companion
+on:
+  push:
+    branches: [feature/ios-companion]
+    paths:
+      - .github/workflows/ios-companion.yml
+      - ios/**
+  pull_request:
+    paths:
+      - .github/workflows/ios-companion.yml
+      - ios/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and exercise the iPhone app with sample data
+        run: bash ios/test-simulator.sh
+      - name: Save simulator app, test report and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeskMemory-iPhone-Simulator
+          path: ios/build/reports/
+          if-no-files-found: warn
+          retention-days: 7

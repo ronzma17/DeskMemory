@@ -1,0 +1,268 @@
+import Foundation
+import Compression
+import CryptoKit
+import Security
+
+// Only the bounded, filtered export is readable here. This key has no access to
+// SQLCipher, the desktop screenshots, relay credentials, or Drive backups.
+struct Archive: Decodable {
+    let created: Double
+    let name: String
+    let tzOffset: Int
+    let items: [Record]
+    let images: [String: Data]
+
+    static let magic = Data("DMSNAP1\n".utf8)
+    static let maxFile = 17 * 1024 * 1024
+
+    static func decode(_ bytes: Data, key: Data) throws -> Archive {
+        guard key.count == 32, (41...maxFile).contains(bytes.count), bytes.starts(with: magic) else {
+            throw PhoneError("invalid")
+        }
+        let header = bytes.prefix(12)
+        let length = header.suffix(4).reduce(0) { $0 * 256 + Int($1) }
+        guard (1...16 * 1024 * 1024).contains(length) else { throw PhoneError("too_large") }
+        let encrypted = try AES.GCM.SealedBox(combined: bytes.dropFirst(12))
+        let compressed = try AES.GCM.open(encrypted, using: SymmetricKey(data: key), authenticating: header)
+        guard !compressed.isEmpty else { throw PhoneError("invalid") }
+        // An extra byte distinguishes a full, valid decode from truncation.
+        var raw = Data(count: length + 1)
+        let size = raw.withUnsafeMutableBytes { (output: UnsafeMutableRawBufferPointer) in
+            compressed.withUnsafeBytes { (input: UnsafeRawBufferPointer) in
+                compression_decode_buffer(output.bindMemory(to: UInt8.self).baseAddress!, output.count,
+                                          input.bindMemory(to: UInt8.self).baseAddress!, input.count,
+                                          nil, COMPRESSION_ZLIB)
+            }
+        }
+        guard size == length else { throw PhoneError("invalid") }
+        raw.removeLast()
+        let result = try JSONDecoder().decode(Archive.self, from: raw)
+        guard result.items.count <= 3000, result.images.count <= 48,
+              Set(result.items.map(\.rowID)).count == result.items.count,
+              (0...32_503_680_000).contains(result.created) else { throw PhoneError("invalid") }
+        return result
+    }
+}
+
+// Build a folded search string once on a worker. Short Chinese queries, pasted
+// identifiers and substrings inside a chat work without any online service.
+struct OfflineIndex {
+    let archive: Archive
+    private let text: [String]
+    private let byID: [String: Int]
+
+    init(_ archive: Archive) {
+        self.archive = archive
+        byID = Dictionary(uniqueKeysWithValues: archive.items.enumerated().map { ($1.rowID, $0) })
+        text = archive.items.map { record in
+            var fields = [record.title, record.app, record.text]
+            for turn in record.turns ?? [] { fields.append(turn.q); fields.append(turn.answer) }
+            return Self.fold(fields.joined(separator: "\n"))
+        }
+    }
+
+    private static func fold(_ string: String) -> String {
+        string.folding(options: [.caseInsensitive, .widthInsensitive, .diacriticInsensitive],
+                       locale: Locale(identifier: "en_US_POSIX"))
+    }
+
+    func record(_ id: String) -> Record? { byID[id].map { archive.items[$0] } }
+
+    func page(kind: String, q: String, day: String, cursor: String) -> RecordPage {
+        var range: DateInterval?
+        if !day.isEmpty {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "yyyy-MM-dd"
+            guard let value = formatter.date(from: day) else { return RecordPage(items: [], next: "") }
+            range = Calendar(identifier: .gregorian).dateInterval(of: .day, for: value)
+        }
+        let word = Self.fold(q.trimmingCharacters(in: .whitespacesAndNewlines))
+        let category = kind == "timeline" ? "screen" : kind
+        let first = max(0, min(archive.items.count, Int(cursor) ?? 0))
+        var result: [Record] = []
+        for i in first..<archive.items.count {
+            let record = archive.items[i]
+            if category != "all" && category != record.kind { continue }
+            if let range, record.ts < range.start.timeIntervalSince1970 || record.ts >= range.end.timeIntervalSince1970 { continue }
+            if !word.isEmpty && !text[i].contains(word) { continue }
+            if result.count == 24 { return RecordPage(items: result, next: String(i)) }
+            result.append(record)
+        }
+        return RecordPage(items: result, next: "")
+    }
+}
+
+private struct LocalCopy: Codable {
+    let keyID: String
+    let bytes: Data
+    let bookmark: Data?
+    let folder: Bool
+
+    static let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("DeskMemoryOffline", isDirectory: true).appendingPathComponent("records.plist")
+
+    static func read() throws -> LocalCopy {
+        try PropertyListDecoder().decode(LocalCopy.self, from: Data(contentsOf: url))
+    }
+
+    func save() throws {
+        var dir = Self.url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var properties = URLResourceValues()
+        properties.isExcludedFromBackup = true
+        try dir.setResourceValues(properties)
+        let writer = PropertyListEncoder()
+        writer.outputFormat = .binary
+        try writer.encode(self).write(to: Self.url, options: [.atomic, .completeFileProtection])
+    }
+
+    private var item: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "com.mydeskmemory.companion.offline.v1",
+         kSecAttrAccount as String: keyID,
+         kSecAttrSynchronizable as String: false]
+    }
+
+    func storeKey(_ key: Data) throws {
+        var add = item
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        add[kSecValueData as String] = key
+        guard SecItemAdd(add as CFDictionary, nil) == errSecSuccess else { throw PhoneError("keychain") }
+    }
+
+    func key() throws -> Data {
+        var query = item
+        query[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let key = result as? Data, key.count == 32 else { throw PhoneError("keychain") }
+        return key
+    }
+
+    func clearKey() { SecItemDelete(item as CFDictionary) }
+
+    static func fromProvider(_ picked: URL, id: String) throws -> LocalCopy {
+        let scoped = picked.startAccessingSecurityScopedResource()
+        defer { if scoped { picked.stopAccessingSecurityScopedResource() } }
+        let facts = try picked.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard facts.isSymbolicLink != true else { throw PhoneError("invalid") }
+        let folder = facts.isDirectory == true
+        let file = folder ? picked.appendingPathComponent("DeskMemory.dmsnap") : picked
+        let bookmark = try? picked.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil,
+                                                relativeTo: nil)
+        var issue: NSError?
+        var result: Result<Data, Error>?
+        NSFileCoordinator().coordinate(readingItemAt: file, options: [], error: &issue) { input in
+            result = Result {
+                let v = try input.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+                guard v.isRegularFile == true, v.isSymbolicLink != true,
+                      (v.fileSize ?? 0) <= Archive.maxFile else { throw PhoneError("invalid") }
+                let handle = try FileHandle(forReadingFrom: input)
+                defer { try? handle.close() }
+                return try handle.read(upToCount: Archive.maxFile + 1) ?? Data()
+            }
+        }
+        if let issue { throw issue }
+        guard let result else { throw PhoneError("local_file") }
+        return LocalCopy(keyID: id, bytes: try result.get(), bookmark: bookmark, folder: folder)
+    }
+}
+
+@MainActor
+final class Snapshot {
+    private var local: LocalCopy
+    private var index: OfflineIndex
+    private var refreshing = false
+    private(set) var problem: String?
+    var date: Date { Date(timeIntervalSince1970: index.archive.created) }
+    var bookmark: Data? { local.bookmark }
+    var hasFolder: Bool { local.folder && bookmark != nil }
+    var session: SessionInfo {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return SessionInfo(name: index.archive.name, ai: false, today: f.string(from: date),
+                           maxBytes: 512 * 1024 * 1024, expires: 0, tzOffset: index.archive.tzOffset)
+    }
+    private init(_ copy: LocalCopy, _ contents: OfflineIndex) { local = copy; index = contents }
+
+    static var hasSavedSession: Bool { FileManager.default.fileExists(atPath: LocalCopy.url.path) }
+
+    static func open(_ url: URL, key qr: String) async throws -> Snapshot {
+        guard qr.hasPrefix("dmsnap1:"), let key = Data(base64Encoded: String(qr.dropFirst(8))),
+              key.count == 32 else { throw PhoneError("qr") }
+        do {
+            let (copy, content) = try await Task.detached(priority: .userInitiated) {
+                let copy = try LocalCopy.fromProvider(url, id: UUID().uuidString)
+                let data = try Archive.decode(copy.bytes, key: key)
+                return (copy, OfflineIndex(data))
+            }.value
+            try Task.checkCancellation()
+            let old = try? LocalCopy.read()
+            try copy.storeKey(key)
+            do { try copy.save() } catch { copy.clearKey(); throw error }
+            old?.clearKey()
+            return Snapshot(copy, content)
+        } catch is CryptoKitError { throw PhoneError("qr") }
+        catch is CocoaError { throw PhoneError("local_file") }
+    }
+
+    static func resume() async throws -> Snapshot? {
+        guard hasSavedSession else { return nil }
+        let (copy, content) = try await Task.detached(priority: .userInitiated) {
+            let copy = try LocalCopy.read()
+            return (copy, OfflineIndex(try Archive.decode(copy.bytes, key: copy.key())))
+        }.value
+        return Snapshot(copy, content)
+    }
+
+    static func remove() {
+        (try? LocalCopy.read())?.clearKey()
+        try? FileManager.default.removeItem(at: LocalCopy.url)
+    }
+
+    func refresh() async -> Bool {
+        guard !refreshing, let bookmark else { return false }
+        refreshing = true
+        defer { refreshing = false }
+        let existing = local
+        do {
+            let replacement = try await Task.detached(priority: .utility) { () throws -> (LocalCopy, OfflineIndex)? in
+                var stale = false
+                let url = try URL(resolvingBookmarkData: bookmark, options: [.withoutUI],
+                                  relativeTo: nil, bookmarkDataIsStale: &stale)
+                let new = try LocalCopy.fromProvider(url, id: existing.keyID)
+                guard new.bytes != existing.bytes else { return nil }
+                let data = try Archive.decode(new.bytes, key: existing.key())
+                return (new, OfflineIndex(data))
+            }.value
+            problem = nil
+            guard let (copy, content) = replacement else { return false }
+            // Never roll back the cache or resurrect a disconnected profile.
+            guard content.archive.created > index.archive.created,
+                  (try LocalCopy.read()).keyID == copy.keyID else { throw PhoneError("invalid") }
+            try copy.save()
+            local = copy
+            index = content
+            return true
+        } catch {
+            problem = wording("Couldn’t update. Searching the saved copy.", "同步暂未完成，仍可搜索上次保存的记录。")
+            return false
+        }
+    }
+
+    func list(kind: String, q: String, day: String, cursor: String) async -> RecordPage {
+        let current = index
+        return await Task.detached(priority: .userInitiated) {
+            current.page(kind: kind, q: q, day: day, cursor: cursor)
+        }.value
+    }
+
+    func detail(_ record: Record) -> Record { index.record(record.rowID) ?? record }
+
+    func image(_ record: Record, thumb: Bool) throws -> Data {
+        guard let data = index.archive.images[record.rowID] else { throw PhoneError("missing") }
+        return data
+    }
+}

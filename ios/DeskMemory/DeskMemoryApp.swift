@@ -1,0 +1,103 @@
+import SwiftUI
+import LocalAuthentication
+import UIKit
+
+@main
+struct DeskMemoryApp: App {
+    @StateObject private var connection = Connection()
+    var body: some Scene {
+        WindowGroup { PrivacyGate().environmentObject(connection) }
+    }
+}
+
+// A separate window also covers presented sheets in the app switcher.
+@MainActor
+private final class SwitcherCover: ObservableObject {
+    private var shield: UIWindow?
+    func show() {
+        guard shield == nil, let scene = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene }).first else { return }
+        let window = UIWindow(windowScene: scene)
+        window.windowLevel = .alert + 1
+        window.isUserInteractionEnabled = false
+        window.rootViewController = UIHostingController(rootView: ZStack {
+            DeskPaper()
+            PixelBrain(side: 72)
+        })
+        shield = window
+        window.isHidden = false
+    }
+    func hide() { shield?.isHidden = true; shield = nil }
+}
+
+private struct PrivacyGate: View {
+    @EnvironmentObject var connection: Connection
+    @Environment(\.scenePhase) private var phase
+    @StateObject private var cover = SwitcherCover()
+    @State private var left: Date?
+    @State private var unlocked = false
+    @State private var checking = false
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if unlocked {
+                RootView()
+            } else {
+                ZStack {
+                    DeskPaper()
+                    VStack(spacing: 20) {
+                        PixelBrain(side: 74)
+                        if failed {
+                            Text(wording("Unlock DeskMemory using your iPhone passcode or biometrics.",
+                                         "请用 iPhone 密码或生物识别解锁 DeskMemory。"))
+                                .multilineTextAlignment(.center)
+                            Button(wording("Unlock", "解锁")) { Task { await enter() } }
+                                .buttonStyle(DeskButton(primary: true))
+                        } else { ProgressView() }
+                    }.padding(32)
+                }
+            }
+        }
+        .task { if phase == .active { await enter() } }
+        .onChange(of: phase) { _, value in
+            if value == .active {
+                if let left, Date().timeIntervalSince(left) >= 60, !connection.isDemo {
+                    unlocked = false
+                }
+                self.left = nil
+                Task { await enter() }
+            } else {
+                cover.show()
+                if value == .background { left = Date() }
+            }
+        }
+        .task(id: phase) {
+            guard phase == .active else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(180)) } catch { return }
+                if unlocked && connection.isSnapshot { await connection.refreshSnapshot() }
+            }
+        }
+    }
+
+    @MainActor private func enter() async {
+        guard !checking else { return }
+        checking = true
+        defer {
+            checking = false
+            if phase == .active { cover.hide() }
+        }
+        if !unlocked && (connection.hasSavedSession || (connection.session != nil && !connection.isDemo)) {
+            failed = false
+            let auth = LAContext()
+            do {
+                let reason = wording("View your private DeskMemory records.", "查看你的 DeskMemory 私人记录。")
+                let ok = try await auth.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
+                guard ok else { failed = true; return }
+            } catch { failed = true; return }
+        }
+        await connection.resume()
+        unlocked = true
+    }
+}

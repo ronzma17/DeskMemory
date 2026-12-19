@@ -1,0 +1,88 @@
+import XCTest
+
+/// These flows use bundled samples only. No LAN, camera, clipboard or AI access.
+final class CompanionUITests: XCTestCase {
+    @MainActor
+    private func launchDemo(language: String = "en") -> XCUIApplication {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let locale = language == "en" ? "en_US" : "zh_CN"
+        app.launchArguments = ["-AppleLanguages", "(\"\(language)\")", "-AppleLocale", locale]
+        app.launch()
+        let demo = app.buttons["welcome.demo"]
+        XCTAssertTrue(demo.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["welcome.scan"].exists)
+        snapshot("\(language)-welcome")
+        demo.tap()
+        XCTAssertTrue(app.buttons["connection.settings"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["search.submit"].exists)
+        snapshot("\(language)-search")
+        return app
+    }
+
+    @MainActor
+    private func snapshot(_ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    @MainActor
+    func testDemoNavigationAndDisconnect() {
+        let app = launchDemo()
+        for name in ["Timeline", "Library", "Transfer", "Search"] {
+            let tab = app.tabBars.buttons[name]
+            XCTAssertTrue(tab.waitForExistence(timeout: 5), name)
+            tab.tap()
+            XCTAssertTrue(tab.isSelected, name)
+            if name == "Library" {
+                for kind in ["chat", "todo", "clip", "screen", "file", "web"] {
+                    let link = app.descendants(matching: .any).matching(identifier: "library.\(kind)").firstMatch
+                    XCTAssertTrue(link.waitForExistence(timeout: 4), kind)
+                }
+            }
+            snapshot("en-\(name)")
+        }
+        app.buttons["connection.settings"].tap()
+        let disconnect = app.buttons["connection.disconnect"]
+        XCTAssertTrue(disconnect.waitForExistence(timeout: 6))
+        disconnect.tap()
+        XCTAssertTrue(app.buttons["welcome.demo"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["connection.settings"].exists)
+    }
+
+    @MainActor
+    func testSampleQuestionAndScreenshot() {
+        let app = launchDemo()
+        app.buttons["Ask AI"].tap()
+        let example = app.buttons["What did I work on today?"]
+        XCTAssertTrue(example.waitForExistence(timeout: 5))
+        example.tap()
+        app.buttons["search.submit"].tap()
+        XCTAssertTrue(app.staticTexts["Sources"].waitForExistence(timeout: 5))
+        snapshot("en-sample-answer")
+        let result = app.descendants(matching: .any).matching(identifier: "record.screen").firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        if !result.isHittable { app.swipeUp() }
+        result.tap()
+        let zoom = app.buttons["Zoom in"]
+        XCTAssertTrue(zoom.waitForExistence(timeout: 6))
+        snapshot("en-record-detail")
+        zoom.tap()
+        let close = app.buttons["Close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        close.tap()
+        XCTAssertTrue(zoom.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testSimplifiedChineseDemo() {
+        let app = launchDemo(language: "zh-Hans")
+        let library = app.tabBars.buttons["记录库"]
+        XCTAssertTrue(library.waitForExistence(timeout: 5))
+        library.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "library.clip").firstMatch.waitForExistence(timeout: 5))
+        snapshot("zh-Hans-library")
+    }
+}
