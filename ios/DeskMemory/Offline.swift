@@ -2,6 +2,7 @@ import Foundation
 import Compression
 import CryptoKit
 import Security
+import Darwin
 
 // Only the bounded, filtered export is readable here. This key has no access to
 // SQLCipher, the desktop screenshots, relay credentials, or Drive backups.
@@ -48,7 +49,7 @@ struct Archive: Decodable {
 // identifiers and substrings inside a chat work without any online service.
 struct OfflineIndex {
     let archive: Archive
-    private let text: [String]
+    private let text: [Data]
     private let byID: [String: Int]
 
     init(_ archive: Archive) {
@@ -57,7 +58,7 @@ struct OfflineIndex {
         text = archive.items.map { record in
             var fields = [record.title, record.app, record.text]
             for turn in record.turns ?? [] { fields.append(turn.q); fields.append(turn.answer) }
-            return Self.fold(fields.joined(separator: "\n"))
+            return Data(Self.fold(fields.joined(separator: "\n")).utf8)
         }
     }
 
@@ -77,7 +78,7 @@ struct OfflineIndex {
             guard let value = formatter.date(from: day) else { return RecordPage(items: [], next: "") }
             range = Calendar(identifier: .gregorian).dateInterval(of: .day, for: value)
         }
-        let word = Self.fold(q.trimmingCharacters(in: .whitespacesAndNewlines))
+        let word = Data(Self.fold(q.trimmingCharacters(in: .whitespacesAndNewlines)).utf8)
         let category = kind == "timeline" ? "screen" : kind
         let first = max(0, min(archive.items.count, Int(cursor) ?? 0))
         var result: [Record] = []
@@ -85,7 +86,7 @@ struct OfflineIndex {
             let record = archive.items[i]
             if category != "all" && category != record.kind { continue }
             if let range, record.ts < range.start.timeIntervalSince1970 || record.ts >= range.end.timeIntervalSince1970 { continue }
-            if !word.isEmpty && !text[i].contains(word) { continue }
+            if !word.isEmpty && text[i].range(of: word) == nil { continue }
             if result.count == 24 { return RecordPage(items: result, next: String(i)) }
             result.append(record)
         }
@@ -106,7 +107,7 @@ private struct LocalCopy: Codable {
         try PropertyListDecoder().decode(LocalCopy.self, from: Data(contentsOf: url))
     }
 
-    func save() throws {
+    func stage() throws -> StagedArchive {
         var dir = Self.url.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var properties = URLResourceValues()
@@ -114,7 +115,9 @@ private struct LocalCopy: Codable {
         try dir.setResourceValues(properties)
         let writer = PropertyListEncoder()
         writer.outputFormat = .binary
-        try writer.encode(self).write(to: Self.url, options: [.atomic, .completeFileProtection])
+        let staged = StagedArchive(in: dir)
+        try writer.encode(self).write(to: staged.url, options: [.atomic, .completeFileProtection])
+        return staged
     }
 
     private var item: [String: Any] {
@@ -169,8 +172,23 @@ private struct LocalCopy: Codable {
     }
 }
 
+// Prepare all multi-megabyte writes off the UI thread. Only the final
+// same-directory rename can publish a verified copy. Cancellation, removal,
+// an out-of-order download, or a changed profile discards the staged data.
+private final class StagedArchive: @unchecked Sendable {
+    let url: URL
+    init(in directory: URL) { url = directory.appendingPathComponent(UUID().uuidString + ".partial") }
+
+    @MainActor func publish() throws {
+        guard Darwin.rename(url.path, LocalCopy.url.path) == 0 else { throw PhoneError("storage") }
+    }
+
+    deinit { try? FileManager.default.removeItem(at: url) }
+}
+
 @MainActor
 final class Snapshot {
+    private static var generation = UUID()
     private var local: LocalCopy
     private var index: OfflineIndex
     private var refreshing = false
@@ -193,15 +211,17 @@ final class Snapshot {
         guard qr.hasPrefix("dmsnap1:"), let key = Data(base64Encoded: String(qr.dropFirst(8))),
               key.count == 32 else { throw PhoneError("qr") }
         do {
-            let (copy, content) = try await Task.detached(priority: .userInitiated) {
+            let expected = generation
+            let (copy, content, staged, old) = try await Task.detached(priority: .userInitiated) {
                 let copy = try LocalCopy.fromProvider(url, id: UUID().uuidString)
                 let data = try Archive.decode(copy.bytes, key: key)
-                return (copy, OfflineIndex(data))
+                return (copy, OfflineIndex(data), try copy.stage(), try? LocalCopy.read())
             }.value
             try Task.checkCancellation()
-            let old = try? LocalCopy.read()
+            guard expected == generation else { throw CancellationError() }
             try copy.storeKey(key)
-            do { try copy.save() } catch { copy.clearKey(); throw error }
+            do { try staged.publish() } catch { copy.clearKey(); throw error }
+            generation = UUID()
             old?.clearKey()
             return Snapshot(copy, content)
         } catch is CryptoKitError { throw PhoneError("qr") }
@@ -218,6 +238,7 @@ final class Snapshot {
     }
 
     static func remove() {
+        generation = UUID()
         (try? LocalCopy.read())?.clearKey()
         try? FileManager.default.removeItem(at: LocalCopy.url)
     }
@@ -227,22 +248,26 @@ final class Snapshot {
         refreshing = true
         defer { refreshing = false }
         let existing = local
+        let expected = Self.generation
         do {
-            let replacement = try await Task.detached(priority: .utility) { () throws -> (LocalCopy, OfflineIndex)? in
+            let replacement = try await Task.detached(priority: .utility) { () throws -> (LocalCopy, OfflineIndex, StagedArchive)? in
                 var stale = false
                 let url = try URL(resolvingBookmarkData: bookmark, options: [.withoutUI],
                                   relativeTo: nil, bookmarkDataIsStale: &stale)
                 let new = try LocalCopy.fromProvider(url, id: existing.keyID)
                 guard new.bytes != existing.bytes else { return nil }
                 let data = try Archive.decode(new.bytes, key: existing.key())
-                return (new, OfflineIndex(data))
+                guard (try LocalCopy.read()).keyID == new.keyID else { throw CancellationError() }
+                return (new, OfflineIndex(data), try new.stage())
             }.value
             problem = nil
-            guard let (copy, content) = replacement else { return false }
+            guard let (copy, content, staged) = replacement else { return false }
             // Never roll back the cache or resurrect a disconnected profile.
             guard content.archive.created > index.archive.created,
-                  (try LocalCopy.read()).keyID == copy.keyID else { throw PhoneError("invalid") }
-            try copy.save()
+                  Self.generation == expected else { throw PhoneError("invalid") }
+            try Task.checkCancellation()
+            try staged.publish()
+            Self.generation = UUID()
             local = copy
             index = content
             return true

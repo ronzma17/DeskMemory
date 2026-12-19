@@ -2,22 +2,32 @@ import Foundation
 import CryptoKit
 import Darwin
 
+// Only cancel() crosses executor boundaries. A fresh coordinator handles a
+// single operation on one worker, with cancellation from its parent task.
+private final class FileOperation: @unchecked Sendable {
+    let coordinator = NSFileCoordinator(filePresenter: nil)
+    func cancel() { coordinator.cancel() }
+}
+
 // An offline copy can read records without Files access. The selected folder's
 // security scope is reacquired only for an explicit listing or transfer.
 extension Snapshot {
     private func inFolder<T>(_ body: @escaping (URL, NSFileCoordinator) throws -> T) async throws -> T {
         guard hasFolder, let bookmark else { throw PhoneError("folder_access") }
-        let coordinator = NSFileCoordinator(filePresenter: nil)
+        let operation = FileOperation()
         let job = Task.detached(priority: .userInitiated) { () throws -> T in
             try Task.checkCancellation()
             var stale = false
             guard let root = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI],
                                       relativeTo: nil, bookmarkDataIsStale: &stale),
-                  root.isFileURL, root.startAccessingSecurityScopedResource()
+                  root.isFileURL
             else { throw PhoneError("folder_access") }
-            defer { root.stopAccessingSecurityScopedResource() }
+            // Already-accessible locations (including the app sandbox) do not
+            // issue a security scope. All URLs still come from the picked bookmark.
+            let scoped = root.startAccessingSecurityScopedResource()
+            defer { if scoped { root.stopAccessingSecurityScopedResource() } }
             do {
-                let result = try body(root, coordinator)
+                let result = try body(root, operation.coordinator)
                 return result
             } catch {
                 try Task.checkCancellation()
@@ -29,7 +39,7 @@ extension Snapshot {
             try await job.value
         }, onCancel: {
             job.cancel()
-            coordinator.cancel()
+            operation.cancel()
         })
     }
 
@@ -151,7 +161,11 @@ enum FolderTransfer {
     }
 
     static func send(_ source: URL, to folder: URL, progress: @escaping ProgressUpdate) throws -> DropFile {
-        let original = try entry(source)
+        // The picker can reuse a URL after the file has changed. Read its
+        // current length before validating it against the open file descriptor.
+        var fresh = source
+        fresh.removeAllCachedResourceValues()
+        let original = try entry(fresh)
         let staged = try copy(source, size: original.size, to: folder, progress: progress)
         try Task.checkCancellation()
         let stem = source.deletingPathExtension().lastPathComponent

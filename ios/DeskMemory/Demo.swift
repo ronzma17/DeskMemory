@@ -1,7 +1,7 @@
 import Foundation
 import UIKit
 
-/// All sample content is local, including the two existing DeskMemory site images.
+/// All sample content is local, including the existing DeskMemory site images.
 /// No review question, copied text or suggestion reaches a provider.
 enum Demo {
     private static let now = Date()
@@ -58,6 +58,12 @@ enum Demo {
                    ts: minutesAgo(44), app: "Safari", image: false),
             Record(id: "save", kind: "todo", title: wording("Download the practice exam", "下载模拟试卷"),
                    text: "Practice exam.pdf", ts: minutesAgo(45), app: "", image: false, done: true),
+            Record(id: "bill", kind: "screen", title: wording("November power bill", "11 月电费账单"),
+                   text: wording("Westlake Electric · $87.40 due December 15", "Westlake Electric · 12 月 15 日前支付 $87.40"),
+                   ts: minutesAgo(55), app: "Mail", image: true),
+            Record(id: "recipe", kind: "screen", title: wording("Easy red-braised pork belly", "家常红烧肉"),
+                   text: wording("Pork belly, rock sugar · Simmer for 1 hour", "五花肉、冰糖 · 炖煮 1 小时"),
+                   ts: minutesAgo(83), app: "Safari", image: true),
             Record(id: "resume", kind: "screen", title: "Résumé.pdf",
                    text: wording("Alex Morgan · Product Designer · Download complete",
                                  "Alex Morgan · 产品设计师 · 下载完成"),
@@ -90,7 +96,7 @@ enum Demo {
 
     static func image(_ record: Record, thumb: Bool) -> Data {
         guard record.image else { return Data() }
-        let name = record.id == "resume" ? "Resume" : "Demo"
+        let name = ["resume": "Resume", "bill": "Bill", "recipe": "Recipe"][record.id] ?? "Demo"
         guard let picture = UIImage(named: name) else { return Data() }
         let preview = thumb ? picture.preparingThumbnail(of: CGSize(width: 240, height: 120)) : nil
         return (preview ?? picture).jpegData(compressionQuality: 0.92) ?? Data()

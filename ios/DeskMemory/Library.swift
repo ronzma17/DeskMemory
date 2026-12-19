@@ -178,7 +178,8 @@ struct RecordFeed: View {
                     DeskNotice(symbol: "tray", title: wording("No records found", "没有找到记录"), message: emptyMessage)
                 }
                 ForEach(records, id: \.rowID) { record in
-                    RecordLink(record: record, timeline: kind == "timeline")
+                    RecordLink(record: record, timeline: kind == "timeline",
+                               preview: kind == "screen" || kind == "timeline" || kind == "clip")
                 }
                 if !cursor.isEmpty && errorText == nil {
                     Button {
@@ -264,6 +265,7 @@ struct RecordFeed: View {
 struct RecordLink: View {
     let record: Record
     var timeline = false
+    var preview = false
     private var category: Category? { Category(rawValue: record.kind) }
     private var badge: String {
         if record.kind == "todo" {
@@ -309,7 +311,9 @@ struct RecordLink: View {
                     .font(.caption.weight(.medium)).foregroundStyle(Paper.muted)
                     Text(record.title.isEmpty ? badge : record.title)
                         .font(.headline).lineLimit(2).multilineTextAlignment(.leading)
-                    if !record.text.isEmpty && record.text != record.title {
+                    if preview && record.image {
+                        RowPreview(record: record)
+                    } else if !record.text.isEmpty && record.text != record.title {
                         Text(record.text).font(.subheadline).foregroundStyle(Paper.muted)
                             .lineLimit(2).multilineTextAlignment(.leading)
                     }
@@ -321,6 +325,42 @@ struct RecordLink: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("record.\(record.kind)")
+    }
+}
+
+// Lazy rows fetch only the small image. Keep the layout stable and release it
+// on scroll so a long day never has to keep the whole gallery in memory.
+private struct RowPreview: View {
+    @EnvironmentObject private var connection: Connection
+    let record: Record
+    @State private var picture: UIImage?
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 6)
+            .fill(Paper.background)
+            .aspectRatio(2.05, contentMode: .fit)
+            .overlay {
+                if let picture {
+                    Image(uiImage: picture).resizable().scaledToFit()
+                } else {
+                    Image(systemName: "photo").foregroundStyle(Paper.muted)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Paper.line, lineWidth: 0.5))
+            .accessibilityHidden(true)
+            .task(id: connection.snapshotDate) {
+                picture = nil
+                if !connection.isDemo && !connection.isSnapshot {
+                    // Don't queue network work for rows flicked past.
+                    try? await Task.sleep(for: .milliseconds(160))
+                }
+                guard !Task.isCancelled, let data = try? await connection.image(record, thumb: true),
+                      let decoded = UIImage(data: data) else { return }
+                let ready = await decoded.byPreparingForDisplay() ?? decoded
+                if !Task.isCancelled { picture = ready }
+            }
+            .onDisappear { picture = nil }
     }
 }
 

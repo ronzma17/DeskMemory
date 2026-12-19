@@ -77,6 +77,30 @@ final class CompanionUITests: XCTestCase {
     }
 
     @MainActor
+    func testKeywordSearchThenReadChat() {
+        let app = launchDemo()
+        let field = app.descendants(matching: .any).matching(identifier: "search.field").firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("87.40")
+        app.buttons["search.submit"].tap()
+        XCTAssertTrue(app.staticTexts["Results"].waitForExistence(timeout: 5))
+        let match = app.descendants(matching: .any).matching(identifier: "record.screen").firstMatch
+        XCTAssertTrue(match.waitForExistence(timeout: 5))
+        match.tap()
+        XCTAssertTrue(app.staticTexts["November power bill"].waitForExistence(timeout: 6))
+        app.tabBars.buttons["Library"].tap()
+        let chats = app.descendants(matching: .any).matching(identifier: "library.chat").firstMatch
+        XCTAssertTrue(chats.waitForExistence(timeout: 5))
+        chats.tap()
+        let chat = app.descendants(matching: .any).matching(identifier: "record.chat").firstMatch
+        XCTAssertTrue(chat.waitForExistence(timeout: 5))
+        chat.tap()
+        XCTAssertTrue(app.staticTexts["Where should I start?"].waitForExistence(timeout: 5))
+        snapshot("en-chat")
+    }
+
+    @MainActor
     func testSimplifiedChineseDemo() {
         let app = launchDemo(language: "zh-Hans")
         let library = app.tabBars.buttons["记录库"]

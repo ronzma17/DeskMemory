@@ -19,6 +19,8 @@ final class OfflineTests: XCTestCase {
         XCTAssertThrowsError(try Archive.decode(Data(first.prefix(20)), key: key))
         let index = OfflineIndex(snapshot)
         XCTAssertEqual(index.page(kind: "all", q: "苹果", day: "", cursor: "").items.count, 3)
+        XCTAssertEqual(index.page(kind: "all", q: "０１２３", day: "", cursor: "").items.count, 1)
+        XCTAssertTrue(index.page(kind: "all", q: "missing", day: "", cursor: "").items.isEmpty)
         XCTAssertEqual(index.page(kind: "chat", q: "meeting", day: "", cursor: "").items.first?.title, "Notes")
         XCTAssertEqual(index.page(kind: "timeline", q: "0123", day: "", cursor: "").items.first?.id, "1")
         XCTAssertEqual(index.page(kind: "todo", q: "", day: "", cursor: "").items.first?.done, false)
@@ -74,5 +76,32 @@ final class OfflineTests: XCTestCase {
         let restored = try await Snapshot.resume()
         let after = await restored?.list(kind: "clip", q: "", day: "", cursor: "")
         XCTAssertEqual(after?.items.count, 0)
+    }
+
+    @MainActor
+    func testSavedFolderTransfersAfterReopening() async throws {
+        try XCTSkipIf(Snapshot.hasSavedSession, "Use a clean simulator")
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let inbox = dir.appendingPathComponent("To iPhone", isDirectory: true)
+        let outbox = dir.appendingPathComponent("From iPhone", isDirectory: true)
+        try fm.createDirectory(at: inbox, withIntermediateDirectories: true)
+        defer { Snapshot.remove(); try? fm.removeItem(at: dir) }
+        try fm.createDirectory(at: outbox, withIntermediateDirectories: true)
+        try first.write(to: dir.appendingPathComponent("DeskMemory.dmsnap"))
+        let data = Data(repeating: 42, count: 4 * 1024 * 1024 + 1)
+        try data.write(to: inbox.appendingPathComponent("样本.bin"))
+        _ = try await Snapshot.open(dir, key: "dmsnap1:" + key.base64EncodedString())
+        let saved = try await Snapshot.resume()
+        let local = try XCTUnwrap(saved)
+        let list = try await local.files()
+        XCTAssertEqual(list.count, 1)
+        let item = try XCTUnwrap(list.first)
+        let downloaded = try await local.download(item) { _ in }
+        defer { try? fm.removeItem(at: downloaded.deletingLastPathComponent()) }
+        XCTAssertEqual(try Data(contentsOf: downloaded), data)
+        let sent = try await local.upload(downloaded) { _ in }
+        XCTAssertEqual(sent.name, "样本.bin")
+        XCTAssertEqual(try Data(contentsOf: outbox.appendingPathComponent(sent.name)), data)
     }
 }
