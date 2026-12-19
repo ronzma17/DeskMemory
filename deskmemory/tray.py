@@ -113,6 +113,17 @@ def mac_agent_path() -> Path:
     return Path.home() / "Library" / "LaunchAgents" / f"{MAC_AGENT}.plist"
 
 
+def offer_mac_login() -> bool:
+    """Offer the login default only for an installed app, never a mounted DMG or source run."""
+    if sys.platform != "darwin" or not frozen():
+        return False
+    exe = Path(sys.executable).resolve()
+    bundle = exe.parents[2] if len(exe.parents) >= 3 else None
+    return (bundle is not None and bundle.suffix == ".app"
+            and bundle.parent in (Path("/Applications"), Path.home() / "Applications")
+            and not mac_agent_path().exists())
+
+
 def mac_launch_args() -> list[str]:
     """The packaged app's program, or (from source) THIS Python with -m deskmemory tray."""
     if frozen():

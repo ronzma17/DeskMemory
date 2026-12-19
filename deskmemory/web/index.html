@@ -3549,7 +3549,7 @@ proOnly: "Pro 功能", upT: "這是 Pro 功能", upSub: "錄製、搜尋、時�
 // permission card (macPermCard) has its text. Merged over the normal strings at start.
 const IS_MAC = /Mac/.test(navigator.platform || navigator.userAgent || "");
 const MAC_TEXT = {
-  en: { autoT: "Open at login (recommended)", bootT: "Open DeskMemory at login?", boot3: "Doesn't slow start-up: it starts in the background after you log in.",
+  en: { autoT: "Open at login (recommended)", welLogin: "When recording is enabled, open DeskMemory in the background at login", bootT: "Open DeskMemory at login?", boot3: "Doesn't slow start-up: it starts in the background after you log in.",
     keepT: "Keep it opening at login?", bootBlocked: "macOS didn't allow it. Turn on DeskMemory in System Settings > General > Login Items.",
     themeNote: "Light or dark. “Follow system” switches automatically with your macOS setting.", thSys: "Follow system",
     pvBuiltIn: "Always skipped: the macOS lock screen.", kySys: "Reserved by macOS or the window, so it may not work",
@@ -3559,7 +3559,7 @@ const MAC_TEXT = {
     abFixed: "This folder is in Application Support, where macOS keeps app data for your user account. DeskMemory stores your memories here in encrypted form to help keep them safe and the app running reliably. You can’t change this location in the app.",
     macScrT: "Allow screen recording to start recording", macScrGo: "Open System Settings",
     macScrBody: "macOS hasn't allowed DeskMemory to see the screen, so nothing is being saved. Turn on DeskMemory (or Python) under Screen & System Audio Recording, then quit and reopen DeskMemory." },
-  "zh-Hans": { boot3: "不影响开机速度：登录完成后才在后台启动。", bootBlocked: "macOS 没有允许。请在「系统设置 > 通用 > 登录项」中打开 DeskMemory。",
+  "zh-Hans": { welLogin: "同意录制后，登录 Mac 时自动在后台启动 DeskMemory", boot3: "不影响开机速度：登录完成后才在后台启动。", bootBlocked: "macOS 没有允许。请在「系统设置 > 通用 > 登录项」中打开 DeskMemory。",
     themeNote: "浅色或深色。选择「跟随系统」时会随 macOS 设置自动切换。", thSys: "跟随系统", pvBuiltIn: "始终不记录：macOS 锁屏。",
     erPriv: "只会发送上面的详细信息、你写的说明、软件版本和 macOS 版本，绝不包含截图或屏幕上的文字。",
     kyNeedMod: "请加上 Control、Command 或 Option，以免打字时误触。",
@@ -3567,7 +3567,7 @@ const MAC_TEXT = {
     abFixed: "这个文件夹位于 macOS 为当前用户提供的应用数据目录（Application Support）中。DeskMemory 将你的记忆加密保存在这里，确保数据安全和软件稳定运行。暂不支持更改保存位置。",
     macScrT: "需要屏幕录制权限才能开始记录", macScrGo: "打开系统设置",
     macScrBody: "macOS 还没有允许 DeskMemory 读取屏幕，所以目前没有保存任何内容。请在「录屏与系统录音」中打开 DeskMemory（或 Python），然后退出并重新打开 DeskMemory。" },
-  "zh-Hant": { boot3: "不影響開機速度：登入完成後才在背景啟動。", bootBlocked: "macOS 沒有允許。請在「系統設定 > 一般 > 登入項目」中開啟 DeskMemory。",
+  "zh-Hant": { welLogin: "同意錄製後，登入 Mac 時自動在背景啟動 DeskMemory", boot3: "不影響開機速度：登入完成後才在背景啟動。", bootBlocked: "macOS 沒有允許。請在「系統設定 > 一般 > 登入項目」中開啟 DeskMemory。",
     themeNote: "淺色或深色。選擇「跟隨系統」時會隨 macOS 設定自動切換。", thSys: "跟隨系統", pvBuiltIn: "始終不記錄：macOS 鎖定畫面。",
     erPriv: "只會傳送上面的詳細資訊、你寫的說明、軟體版本和 macOS 版本，絕不包含截圖或螢幕上的文字。",
     kyNeedMod: "請加上 Control、Command 或 Option，以免打字時誤觸。",
@@ -17822,14 +17822,27 @@ async function playWelcome() {
     say2.style.left = Math.max(16, Math.min(pr.right + 10, innerWidth - 436)) + "px";
     say2.style.bottom = Math.min(innerHeight * .18, innerHeight - pr.top - 30) + "px";
     say2.insertAdjacentHTML("beforeend", `<div class="consent"><span aria-hidden="true">${dmIcon("lock")}</span><span>${esc(t("consent"))}<br><span class="small">${legalLinks()}</span></span></div>
+      ${settings.offer_mac_login ? `<label class="opt small"><input id="welLogin" type="checkbox" checked>${esc(t("welLogin"))}</label>` : ""}
       <div class="small err" role="alert" id="welErr"></div>
       <div class="row choices"><button class="btn" id="welNo">${t("decline")}</button>
         <button class="btn dark" id="welNext">${t("agreeGo")}</button></div>`);
     const yes = $("welNext"), no = $("welNo");
     const choose = async enabled => {
       yes.disabled = no.disabled = true;
-      try { await setCapture(enabled); res(); }
-      catch { yes.disabled = no.disabled = false; if ($("welErr")) $("welErr").textContent = t("saveChoiceError"); }
+      const login = $("welLogin");
+      if (login) login.disabled = true;
+      try { await setCapture(enabled); }
+      catch {
+        yes.disabled = no.disabled = false;
+        if (login) login.disabled = false;
+        if ($("welErr")) $("welErr").textContent = t("saveChoiceError");
+        return;
+      }
+      if (enabled && login?.checked) {
+        const result = await api("/api/system", {autostart: true}).catch(() => null);
+        if (!result?.autostart) toast(t("bootBlocked"));
+      }
+      res();
     };
     yes.onclick = () => choose(true);
     no.onclick = () => choose(false);

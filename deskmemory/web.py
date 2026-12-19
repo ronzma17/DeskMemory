@@ -428,8 +428,10 @@ class Api:
             self._history_import.release()
 
     def settings(self) -> dict:
+        from .tray import offer_mac_login
         s = self._settings()
-        return {"capture_enabled": self._capture, "capture_supported": bool(self.recorder or self._sync_clips),
+        return {"offer_mac_login": self._capture is None and bool(self.recorder) and offer_mac_login(),
+                "capture_enabled": self._capture, "capture_supported": bool(self.recorder or self._sync_clips),
                 "clipboard": self.clips is not None, "lang": s.ui_lang or "en", "ai_enabled": s.ai_enabled,
                 "provider": s.ai_provider, "diary_model": s.diary_model, "skip_login": s.skip_login,
                 "theme": s.theme if s.theme in THEMES else "system", "auto_todos": s.auto_todos,
