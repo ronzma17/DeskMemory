@@ -1,0 +1,53 @@
+{
+  "scope": "Development-only comparisons of all fields of ordered search results on identical synthetic SQLCipher histories.",
+  "zones": [
+    "UTC",
+    "America/Los_Angeles"
+  ],
+  "baseline": "9a0ab7de4addd9b0a02ee4d1c2574ec77b3bb925",
+  "checks": {
+    "search": {
+      "counts": {
+        "records": 48278,
+        "links": 71774,
+        "queries": 706,
+        "hits": 72285,
+        "alternate_images": 4365
+      },
+      "examples": []
+    },
+    "dense": {
+      "counts": {
+        "records": 132278,
+        "links": 155774,
+        "fast_calls": 366,
+        "fast_hits": 2398,
+        "fast_nonempty": 232,
+        "fast_then_fallback": 76,
+        "queries": 418,
+        "hits": 48189,
+        "alternate_images": 5375
+      },
+      "examples": []
+    },
+    "edges": {
+      "counts": {
+        "records": 22120,
+        "links": 22120,
+        "fast_calls": 328,
+        "fast_hits": 228,
+        "fast_nonempty": 164,
+        "fast_then_fallback": 0,
+        "queries": 328,
+        "hits": 4362,
+        "alternate_images": 228
+      },
+      "examples": []
+    }
+  },
+  "totals": {
+    "queries": 1452,
+    "hits": 124836,
+    "alternate_images": 9968
+  }
+}
