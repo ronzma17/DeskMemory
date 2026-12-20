@@ -1,0 +1,170 @@
+[
+  {
+    "scene": "UHD-code",
+    "limit_kib": 4,
+    "kind": "context",
+    "allocated": 4096,
+    "exact": false
+  },
+  {
+    "scene": "UHD-code",
+    "limit_kib": 8,
+    "kind": "detail",
+    "allocated": 8192,
+    "exact": true
+  },
+  {
+    "scene": "UHD-code",
+    "limit_kib": 16,
+    "kind": "detail",
+    "allocated": 8192,
+    "exact": true
+  },
+  {
+    "scene": "UHD-code",
+    "limit_kib": 32,
+    "kind": "detail",
+    "allocated": 8192,
+    "exact": true
+  },
+  {
+    "scene": "UHD-grid",
+    "limit_kib": 4,
+    "kind": "context",
+    "allocated": 4096,
+    "exact": false
+  },
+  {
+    "scene": "UHD-grid",
+    "limit_kib": 8,
+    "kind": "detail",
+    "allocated": 8192,
+    "exact": true
+  },
+  {
+    "scene": "UHD-grid",
+    "limit_kib": 16,
+    "kind": "detail",
+    "allocated": 8192,
+    "exact": true
+  },
+  {
+    "scene": "UHD-grid",
+    "limit_kib": 32,
+    "kind": "detail",
+    "allocated": 8192,
+    "exact": true
+  },
+  {
+    "scene": "UHD-mail",
+    "limit_kib": 4,
+    "kind": "context",
+    "allocated": 4096,
+    "exact": false
+  },
+  {
+    "scene": "UHD-mail",
+    "limit_kib": 8,
+    "kind": "detail",
+    "allocated": 8192,
+    "exact": true
+  },
+  {
+    "scene": "UHD-mail",
+    "limit_kib": 16,
+    "kind": "detail",
+    "allocated": 8192,
+    "exact": true
+  },
+  {
+    "scene": "UHD-mail",
+    "limit_kib": 32,
+    "kind": "detail",
+    "allocated": 8192,
+    "exact": true
+  },
+  {
+    "scene": "UHD-mixed",
+    "limit_kib": 4,
+    "kind": "context",
+    "allocated": 4096,
+    "exact": false
+  },
+  {
+    "scene": "UHD-mixed",
+    "limit_kib": 8,
+    "kind": "detail",
+    "allocated": 8192,
+    "exact": true
+  },
+  {
+    "scene": "UHD-mixed",
+    "limit_kib": 16,
+    "kind": "detail",
+    "allocated": 8192,
+    "exact": true
+  },
+  {
+    "scene": "UHD-mixed",
+    "limit_kib": 32,
+    "kind": "detail",
+    "allocated": 8192,
+    "exact": true
+  },
+  {
+    "scene": "UHD-paper",
+    "limit_kib": 4,
+    "kind": "context",
+    "allocated": 4096,
+    "exact": false
+  },
+  {
+    "scene": "UHD-paper",
+    "limit_kib": 8,
+    "kind": "detail",
+    "allocated": 8192,
+    "exact": true
+  },
+  {
+    "scene": "UHD-paper",
+    "limit_kib": 16,
+    "kind": "detail",
+    "allocated": 8192,
+    "exact": true
+  },
+  {
+    "scene": "UHD-paper",
+    "limit_kib": 32,
+    "kind": "detail",
+    "allocated": 8192,
+    "exact": true
+  },
+  {
+    "scene": "UHD-photo",
+    "limit_kib": 4,
+    "kind": "context",
+    "allocated": 4096,
+    "exact": false
+  },
+  {
+    "scene": "UHD-photo",
+    "limit_kib": 8,
+    "kind": "detail",
+    "allocated": 8192,
+    "exact": true
+  },
+  {
+    "scene": "UHD-photo",
+    "limit_kib": 16,
+    "kind": "detail",
+    "allocated": 8192,
+    "exact": true
+  },
+  {
+    "scene": "UHD-photo",
+    "limit_kib": 32,
+    "kind": "detail",
+    "allocated": 12288,
+    "exact": true
+  }
+]

@@ -1,0 +1,170 @@
+[
+  {
+    "scene": "UHD-code",
+    "limit_kib": 4,
+    "kind": "text",
+    "allocated": 0,
+    "exact": false
+  },
+  {
+    "scene": "UHD-code",
+    "limit_kib": 8,
+    "kind": "text",
+    "allocated": 0,
+    "exact": false
+  },
+  {
+    "scene": "UHD-code",
+    "limit_kib": 16,
+    "kind": "text",
+    "allocated": 0,
+    "exact": false
+  },
+  {
+    "scene": "UHD-code",
+    "limit_kib": 32,
+    "kind": "text",
+    "allocated": 0,
+    "exact": false
+  },
+  {
+    "scene": "UHD-grid",
+    "limit_kib": 4,
+    "kind": "text",
+    "allocated": 0,
+    "exact": false
+  },
+  {
+    "scene": "UHD-grid",
+    "limit_kib": 8,
+    "kind": "text",
+    "allocated": 0,
+    "exact": false
+  },
+  {
+    "scene": "UHD-grid",
+    "limit_kib": 16,
+    "kind": "text",
+    "allocated": 0,
+    "exact": false
+  },
+  {
+    "scene": "UHD-grid",
+    "limit_kib": 32,
+    "kind": "text",
+    "allocated": 0,
+    "exact": false
+  },
+  {
+    "scene": "UHD-mail",
+    "limit_kib": 4,
+    "kind": "text",
+    "allocated": 0,
+    "exact": false
+  },
+  {
+    "scene": "UHD-mail",
+    "limit_kib": 8,
+    "kind": "text",
+    "allocated": 0,
+    "exact": false
+  },
+  {
+    "scene": "UHD-mail",
+    "limit_kib": 16,
+    "kind": "text",
+    "allocated": 0,
+    "exact": false
+  },
+  {
+    "scene": "UHD-mail",
+    "limit_kib": 32,
+    "kind": "text",
+    "allocated": 0,
+    "exact": false
+  },
+  {
+    "scene": "UHD-mixed",
+    "limit_kib": 4,
+    "kind": "text",
+    "allocated": 0,
+    "exact": false
+  },
+  {
+    "scene": "UHD-mixed",
+    "limit_kib": 8,
+    "kind": "text",
+    "allocated": 0,
+    "exact": false
+  },
+  {
+    "scene": "UHD-mixed",
+    "limit_kib": 16,
+    "kind": "text",
+    "allocated": 0,
+    "exact": false
+  },
+  {
+    "scene": "UHD-mixed",
+    "limit_kib": 32,
+    "kind": "text",
+    "allocated": 0,
+    "exact": false
+  },
+  {
+    "scene": "UHD-paper",
+    "limit_kib": 4,
+    "kind": "text",
+    "allocated": 0,
+    "exact": false
+  },
+  {
+    "scene": "UHD-paper",
+    "limit_kib": 8,
+    "kind": "text",
+    "allocated": 0,
+    "exact": false
+  },
+  {
+    "scene": "UHD-paper",
+    "limit_kib": 16,
+    "kind": "text",
+    "allocated": 0,
+    "exact": false
+  },
+  {
+    "scene": "UHD-paper",
+    "limit_kib": 32,
+    "kind": "text",
+    "allocated": 0,
+    "exact": false
+  },
+  {
+    "scene": "UHD-photo",
+    "limit_kib": 4,
+    "kind": "text",
+    "allocated": 0,
+    "exact": false
+  },
+  {
+    "scene": "UHD-photo",
+    "limit_kib": 8,
+    "kind": "text",
+    "allocated": 0,
+    "exact": false
+  },
+  {
+    "scene": "UHD-photo",
+    "limit_kib": 16,
+    "kind": "text",
+    "allocated": 0,
+    "exact": false
+  },
+  {
+    "scene": "UHD-photo",
+    "limit_kib": 32,
+    "kind": "text",
+    "allocated": 0,
+    "exact": false
+  }
+]

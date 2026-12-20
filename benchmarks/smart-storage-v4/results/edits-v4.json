@@ -1,0 +1,28 @@
+{
+  "independent": {
+    "frames": 24,
+    "patches": 0,
+    "encrypted_bytes": 3807016,
+    "allocated_bytes": 3833856,
+    "capture_cpu_s": 11.4816,
+    "capture_wall_s": 11.5264,
+    "native_pixel_checks": 24,
+    "linked_across_days": false,
+    "original_edits_verified_after_forget": 23,
+    "archive_keys": 24
+  },
+  "incremental": {
+    "frames": 24,
+    "patches": 22,
+    "encrypted_bytes": 325176,
+    "allocated_bytes": 409600,
+    "capture_cpu_s": 2.834,
+    "capture_wall_s": 2.8374,
+    "native_pixel_checks": 24,
+    "linked_across_days": true,
+    "original_edits_verified_after_forget": 22,
+    "archive_keys": 23
+  },
+  "allocated_bytes_saved_percent": 89.32,
+  "capture_cpu_s_saved_percent": 75.32
+}
