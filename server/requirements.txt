@@ -5,3 +5,4 @@ cryptography>=42               # key vault, local mode
 google-auth[requests]>=2.29    # verify Google ID tokens for desktop and iPhone
 google-cloud-firestore>=2.16   # usage counts + vault storage on Cloud Run
 google-cloud-kms>=2.21         # vault encryption on Cloud Run (VAULT_BACKEND=kms)
+itsdangerous>=2.2,<3           # short-lived, dashboard-only sessions

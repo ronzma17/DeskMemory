@@ -121,6 +121,11 @@ def test_iphone_google_client_is_exact_and_server_selected(relay, monkeypatch):
     monkeypatch.setenv("GOOGLE_CLIENT_ID", desktop)
     monkeypatch.delenv("GOOGLE_IOS_CLIENT_ID", raising=False)
     monkeypatch.setenv("RELAY_ALLOWED_EMAILS", "member@gmail.com")
+
+    def status():
+        return c.get("/v1/login/google/status").json()
+
+    assert status() == {"desktop": True, "iphone": True}
     claims = dict(iss="accounts.google.com", exp=time.time() + 300, email="Member@gmail.com",
                   email_verified=True)
     monkeypatch.setattr(r, "google_claims", lambda client: dict(claims, aud=client))
@@ -135,14 +140,17 @@ def test_iphone_google_client_is_exact_and_server_selected(relay, monkeypatch):
         assert r.check_token(res.json()["token"]) == "member@gmail.com"
     assert login(other).status_code == 401  # another client in the same project
     monkeypatch.setenv("GOOGLE_IOS_CLIENT_ID", "")
+    assert status() == {"desktop": True, "iphone": False}
     assert login(iphone).status_code == 401 and login(desktop).status_code == 200
     monkeypatch.setenv("GOOGLE_CLIENT_ID", "12345-desktop.apps.googleusercontent.com")
     monkeypatch.delenv("GOOGLE_IOS_CLIENT_ID")
     assert login(iphone).status_code == 401
     monkeypatch.setenv("GOOGLE_IOS_CLIENT_ID", other)
+    assert status() == {"desktop": True, "iphone": False}
     assert login(other).status_code == 200 and login(iphone).status_code == 401
     monkeypatch.delenv("GOOGLE_CLIENT_ID")
     monkeypatch.delenv("GOOGLE_IOS_CLIENT_ID")
+    assert status() == {"desktop": False, "iphone": False}
     assert login(iphone).status_code == 401
 
 
@@ -229,6 +237,22 @@ def test_google_verifies_signature_without_sending_token_to_google(relay, monkey
         return c.post("/v1/login/google", json={"id_token": token})
 
     assert sign_in().status_code == 200
+    # Both real client paths must resolve the same server-side allowance.
+    # Use the actual Google verifier with locally issued test credentials.
+    monkeypatch.setenv("RELAY_ADMINS", claims["email"])
+    monkeypatch.delenv("RELAY_PLANS")
+    for audience in (r._IPHONE_CLIENT, r.env("GOOGLE_CLIENT_ID")):
+        payload = dict(claims, aud=audience, azp=audience)
+        token = jwt.encode(crypt.RSASigner(key, key_id="test"), payload).decode()
+        res = sign_in()
+        assert res.status_code == 200
+        session = res.json()["token"]
+        me = c.get("/v1/me", headers={"Authorization": "Bearer " + session})
+        assert me.status_code == 200
+        profile = me.json()
+        assert profile["user"] == claims["email"]
+        assert profile["plan"] == "max" and profile["why"] == "admin"
+        assert profile["points_limit"] == r.DEFAULT_PLANS["max"]["points"]
     certs.data = b"{}"
     assert sign_in().status_code == 401
     certs.status = 503
