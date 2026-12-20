@@ -41,36 +41,12 @@ final class CompanionUITests: XCTestCase {
     func testWelcomeHasOneScanActionAndNoFolderChoice() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(\"en\")", "-AppleLocale", "en_US"]
+        // Exercise both tab changes and a cold restart with the actual saved
+        // preference. A launch-argument override would mask the user's choice.
+        app.launchArguments = ["-AppleLanguages", "(\"zh-Hans\")", "-AppleLocale", "zh_CN"]
         app.launch()
         let prompt = app.alerts.firstMatch
-        XCTAssertTrue(prompt.waitForExistence(timeout: 12))
-        let accept = prompt.buttons.matching(NSPredicate(format: "label == %@", "Got it")).firstMatch
-        XCTAssertTrue(accept.waitForExistence(timeout: 3))
-        XCTAssertTrue(prompt.buttons.matching(NSPredicate(format: "label == %@", "Copy download link")).firstMatch.exists)
-        snapshot("en-desktop-intro")
-        accept.tap()
-        XCTAssertTrue(prompt.waitForNonExistence(timeout: 4))
-        app.terminate()
-        app.launch()
         let scan = app.buttons["welcome.scan"]
-        XCTAssertTrue(scan.waitForExistence(timeout: 12))
-        XCTAssertTrue(scan.isHittable)
-        XCTAssertTrue(app.tabBars.buttons["Transfer"].isSelected)
-        XCTAssertEqual(app.buttons.matching(identifier: "welcome.scan").count, 1)
-        XCTAssertFalse(prompt.exists)
-        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "welcome.autoSync").firstMatch.exists)
-        XCTAssertFalse(app.buttons["Choose sync folder"].exists)
-        XCTAssertFalse(app.buttons["Import one file"].exists)
-        XCTAssertFalse(app.buttons["Sync now"].exists)
-        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'iCloud'")).firstMatch.exists)
-
-        // Use a temporary launch override for the second language. The launch
-        // above uses the real persisted flag, including the cold-start check.
-        app.terminate()
-        app.launchArguments = ["-AppleLanguages", "(\"zh-Hans\")", "-AppleLocale", "zh_CN",
-                               "-DeskMemory.desktopIntro.v1", "NO"]
-        app.launch()
         XCTAssertTrue(prompt.waitForExistence(timeout: 12))
         let gotIt = prompt.buttons.matching(NSPredicate(format: "label == %@", "知道了")).firstMatch
         XCTAssertTrue(gotIt.waitForExistence(timeout: 3))
@@ -97,6 +73,33 @@ final class CompanionUITests: XCTestCase {
         app.tabBars.buttons["秒传"].tap()
         XCTAssertTrue(empty.waitForExistence(timeout: 4))
         XCTAssertFalse(prompt.exists)
+        XCTAssertTrue(scan.isHittable)
+
+        app.terminate()
+        app.launchArguments = ["-AppleLanguages", "(\"en\")", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(scan.waitForExistence(timeout: 12))
+        XCTAssertTrue(scan.isHittable)
+        XCTAssertTrue(app.tabBars.buttons["Transfer"].isSelected)
+        XCTAssertEqual(app.buttons.matching(identifier: "welcome.scan").count, 1)
+        XCTAssertFalse(prompt.exists)
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "welcome.autoSync").firstMatch.exists)
+        XCTAssertFalse(app.buttons["Choose sync folder"].exists)
+        XCTAssertFalse(app.buttons["Import one file"].exists)
+        XCTAssertFalse(app.buttons["Sync now"].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'iCloud'")).firstMatch.exists)
+
+        // Override only for the second language's first-launch screenshot.
+        app.terminate()
+        app.launchArguments += ["-DeskMemory.desktopIntro.v1", "NO"]
+        app.launch()
+        XCTAssertTrue(prompt.waitForExistence(timeout: 12))
+        let accept = prompt.buttons.matching(NSPredicate(format: "label == %@", "Got it")).firstMatch
+        XCTAssertTrue(accept.waitForExistence(timeout: 3))
+        XCTAssertTrue(prompt.buttons.matching(NSPredicate(format: "label == %@", "Copy download link")).firstMatch.exists)
+        snapshot("en-desktop-intro")
+        accept.tap()
+        XCTAssertTrue(prompt.waitForNonExistence(timeout: 4))
     }
 
     @MainActor
@@ -427,6 +430,7 @@ final class CompanionUITests: XCTestCase {
         }
         let light = item("light")
         XCTAssertTrue(light.waitForExistence(timeout: 6))
+        XCTAssertGreaterThanOrEqual(light.frame.height, 44)
         XCTAssertEqual(light.value as? String, "自动")
         XCTAssertTrue(item("medium").exists)
         XCTAssertTrue(item("complex").exists)
@@ -444,7 +448,8 @@ final class CompanionUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
         XCTAssertEqual(item("medium").value as? String, "自动")
         XCTAssertEqual(item("complex").value as? String, "自动")
-        light.tap()
+        // Target the title even when a long model name moves the value's frame.
+        light.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
         let auto = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@",
                                                      "usage.model.auto", "自动")).firstMatch
         XCTAssertTrue(auto.waitForExistence(timeout: 5))
