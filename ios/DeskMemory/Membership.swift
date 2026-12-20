@@ -262,6 +262,58 @@ struct UsageRow: View {
 }
 
 @MainActor
+private struct TaskModelRow: View {
+    let level: AskLevel
+    @ObservedObject var cloud: ChatCloud
+
+    var body: some View {
+        let account = cloud.email
+        let models = cloud.models
+        let available = level.available(in: models)
+        let choice = AskPreferences.shared.choice(for: level, account: account, models: models)
+        let enabled = !account.isEmpty && !available.isEmpty
+        let value = enabled ? cloud.modelName(choice) : wording("Unavailable", "暂不可用")
+        Menu {
+            ForEach(["auto"] + available, id: \.self) { id in
+                Button {
+                    guard cloud.email == account else { return }
+                    AskPreferences.shared.set(id, for: level, account: account, models: cloud.models)
+                } label: {
+                    if id == choice { Label(cloud.modelName(id), systemImage: "checkmark") }
+                    else { Text(cloud.modelName(id)) }
+                }
+                .accessibilityIdentifier("usage.model." + id)
+            }
+        } label: {
+            let title = Text(level.title).foregroundStyle(Paper.ink)
+            let selection = HStack(spacing: 6) {
+                Text(value).lineLimit(nil).multilineTextAlignment(.trailing)
+                if enabled { Image(systemName: "chevron.up.chevron.down").font(.caption2.bold()) }
+            }
+            .font(.subheadline).foregroundStyle(enabled ? Paper.accent : Paper.muted)
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    title.fixedSize()
+                    Spacer(minLength: 8)
+                    selection.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    title
+                    selection.frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .menuOrder(.fixed)
+        .disabled(!enabled)
+        .accessibilityLabel(level.title)
+        .accessibilityValue(value)
+        .accessibilityIdentifier("usage.level." + level.rawValue)
+    }
+}
+
+@MainActor
 private struct MembershipDetails: View {
     @ObservedObject var cloud: ChatCloud
     @Environment(\.openURL) private var openURL
@@ -301,6 +353,11 @@ private struct MembershipDetails: View {
         List {
             if let account = membership {
                 usage(account)
+                Section(wording("Models by task", "任务模型")) {
+                    ForEach(AskLevel.allCases, id: \.rawValue) { level in
+                        TaskModelRow(level: level, cloud: cloud)
+                    }
+                }
                 if !note.isEmpty || cloud.issue != nil || needsRefresh {
                     Section {
                         Text(!note.isEmpty ? note : wording("Refresh to verify the latest status.", "请刷新以核对最新状态。"))

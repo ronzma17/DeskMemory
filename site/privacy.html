@@ -33,7 +33,7 @@ const T = {
         'Safe mode tries to skip private browser windows and password managers and mask sensitive content such as passwords, card numbers, keys and one-time codes in screenshots, recognized text and window titles. Detection can miss details.']],
       ['What leaves your PC, and only when you use it', [[
         'If you enable cloud AI, Ask, Chat, summaries and to-do suggestions can send relevant text through our server to Anthropic Claude or Google Gemini. This can include your question, earlier messages, text from attachments and matching records. Clipboard text requires separate permission. Long Haiku requests may be counted by Anthropic and answered by Google. We try to mask sensitive text before sending it, but detection can miss details. The AI relay records usage counts for plan limits without saving your questions or answers.',
-        'On iPhone, you confirm before sending your first AI question. By default, the app can share up to five relevant text excerpts from synced records with DeskMemory and the model provider. These excerpts exclude clipboard entries and other chats. You can turn this off in Settings. Photos you attach may be sent to Gemini.',
+        'On iPhone, you confirm before the first AI request in a chat, when the model changes and when you attach files. Each question automatically includes up to five matching text excerpts from synced records, sent to DeskMemory and the model provider. Clipboard entries and other chats are excluded. Photos you attach may be sent to Gemini.',
         'Your account: if you sign in, we keep your email address, your plan and your usage counts. Passwords are stored only as a salted hash. With Google sign-in we receive your email address from Google.',
         'Optional backups use space in a hidden folder in your Google Drive. Regular backups include the encrypted database, key screenshots, screenshots you take or keep and eligible uploads. A full backup includes all saved screenshots. For account recovery, our server stores an encrypted copy of the key. With access to both the key and your backup, our service could decrypt it.',
         'If you enable iPhone sync, a separate encrypted copy of recent records goes to your Google Drive. It can include screenshot previews and clipboard history if enabled. Files you transfer and their names are encrypted before upload. File sizes and transfer times may be visible to Google. Keep the pairing code private. Stopping sync leaves existing copies on your iPhone and in Drive.',
@@ -60,7 +60,7 @@ const T = {
         '安全模式会尝试跳过无痕窗口和密码管理器，并在截图、识别文字和窗口标题中遮挡密码、银行卡号、密钥和一次性验证码等敏感信息。自动识别可能遗漏。']],
       ['什么会离开你的电脑，而且只在你用到时', [[
         '开启云端 AI 后，提问、聊天、总结和待办建议可能通过我们的服务器将相关文字发送给 Anthropic Claude 或 Google Gemini，包括你的问题、过往对话、附件文字和匹配的记录。使用剪贴板文字需要单独授权。Haiku 输入较长时，可能由 Anthropic 计算输入长度，再由 Google 生成回答。发送前会尝试遮挡敏感文字，但可能遗漏。AI 中转服务器会统计用量，用于计算套餐额度，不保存提问和回答。',
-        '首次在 iPhone 上使用「问 AI」时，发送前会请你确认。默认情况下，App 会从已同步的记录中选取最多 5 条相关文字摘录，连同问题发给 DeskMemory 和模型服务商。摘录不包括剪贴板记录和其他聊天。你可以在设置中关闭此功能。你主动附加的图片可能会发送给 Gemini。',
+        '在 iPhone 上，每段对话首次提问、模型变化或添加附件时，App 会请你确认后再发送。每次提问会自动从已同步的记录中选取最多 5 条相关文字摘录，连同问题发给 DeskMemory 和模型服务商。摘录不包括剪贴板记录和其他聊天。你主动附加的图片可能会发送给 Gemini。',
         '你的账号：如果你登录，我们会保存你的邮箱、套餐和用量。密码只以加盐哈希的形式保存。用 Google 登录时，我们会从 Google 拿到你的邮箱。',
         '可选的云备份存放在你 Google Drive 的隐藏文件夹中，占用你的云端空间。常规备份包括加密数据库、关键截图、手动截图、你选择保存的截图和符合条件的上传文件。完整备份包含所有已保存的截图。为了通过账号恢复数据，我们的服务器会加密保存一份密钥。如果能同时取得密钥和备份，我们的服务就有能力解密备份。',
         '开启 iPhone 同步后，近期记录会单独加密并上传到你的 Google Drive，可能包含截图预览和已开启的剪贴板历史。互传文件时，文件内容和文件名会在上传前加密。Google 可能看到文件大小和传输时间。请勿分享配对码。停止同步不会清除手机和云盘上已有的副本。',
@@ -87,7 +87,7 @@ const T = {
         '安全模式會嘗試略過無痕視窗和密碼管理員，並在截圖、辨識文字和視窗標題中遮蔽密碼、信用卡號、金鑰和一次性驗證碼等敏感資訊。自動辨識可能遺漏。']],
       ['什麼會離開你的電腦，而且只在你用到時', [[
         '開啟雲端 AI 後，提問、聊天、摘要和待辦建議可能透過我們的伺服器將相關文字傳送給 Anthropic Claude 或 Google Gemini，包括你的問題、過往對話、附件文字和符合的紀錄。使用剪貼簿文字需要單獨授權。Haiku 輸入較長時，可能由 Anthropic 計算輸入長度，再由 Google 生成回答。傳送前會嘗試遮蔽敏感文字，但可能遺漏。AI 中繼伺服器會統計用量，用來計算方案額度，不儲存提問和回答。',
-        '首次在 iPhone 上使用「問 AI」時，傳送前會請你確認。預設情況下，App 會從已同步的記錄中選取最多 5 則相關文字摘錄，連同問題傳給 DeskMemory 和模型服務商。摘錄不包括剪貼簿記錄和其他聊天。你可以在設定中關閉此功能。你主動附加的圖片可能會傳送給 Gemini。',
+        '在 iPhone 上，每段對話首次提問、模型變更或加入附件時，App 會請你確認後再傳送。每次提問會自動從已同步的紀錄中選取最多 5 則相關文字摘錄，連同問題傳給 DeskMemory 和模型服務商。摘錄不包括剪貼簿紀錄和其他聊天。你主動附加的圖片可能會傳送給 Gemini。',
         '你的帳號：如果你登入，我們會保存你的電子郵件、方案和用量。密碼只以加鹽雜湊的形式保存。用 Google 登入時，我們會從 Google 取得你的電子郵件。',
         '選用的雲端備份存放在你 Google Drive 的隱藏資料夾中，佔用你的雲端空間。一般備份包含加密資料庫、關鍵截圖、手動截圖、你選擇儲存的截圖和符合條件的上傳檔案。完整備份包含所有已儲存的截圖。為了透過帳號復原資料，我們的伺服器會加密儲存一份金鑰。如果能同時取得金鑰和備份，我們的服務就有能力解密備份。',
         '開啟 iPhone 同步後，近期記錄會單獨加密並上傳到你的 Google Drive，可能包含截圖預覽和已開啟的剪貼簿記錄。互傳檔案時，檔案內容和檔名會在上傳前加密。Google 可能看到檔案大小和傳輸時間。請勿分享配對碼。停止同步不會清除手機和雲端硬碟上已有的副本。',

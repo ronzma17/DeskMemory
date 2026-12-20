@@ -311,6 +311,7 @@ final class ChatCloud: ObservableObject {
         case "claude-opus-5-5": return "Claude Opus 5.5"
         case "gemini-3.5-flash-lite": return "Gemini 3.5 Flash-Lite"
         case "gemini-3.8-flash": return "Gemini 3.8 Flash"
+        case "gemini-4-argon": return "Gemini 4 Argon"
         case "gemini-4-carbon": return "Gemini 4 Carbon"
         default: return id
         }
@@ -495,8 +496,8 @@ final class ChatCloud: ObservableObject {
             try ChatRelay.payload(question: question, history: history, attachments: attachments,
                                   sources: sources, model: model, models: available)
         }.value
-        // Settings can change while a long attachment is being prepared.
-        guard generation == session, stillApproved() else { throw CancellationError() }
+        // The user may cancel, disconnect or change accounts while preparing a large attachment.
+        guard !Task.isCancelled, generation == session, stillApproved() else { throw CancellationError() }
         guard foreground() else { throw CloudProblem.appInactive }
         let reply = try await perform("/v1/step", data: data, auth: token)
         var profile = me
@@ -583,8 +584,8 @@ struct ChatCloudSettings: View {
                 signInFields
             }
             Section {
-                Text(wording("Cloud answers use points. Sending shares your question, recent messages, attachments and any included record excerpts with DeskMemory and the model provider.",
-                             "云端问答会消耗点数。发送时，DeskMemory 和模型服务商会收到问题、近期对话、附件及选用的记录片段。"))
+                Text(wording("Cloud answers use points. DeskMemory and the model provider receive your question, recent messages, attachments and up to five relevant record excerpts.",
+                             "云端问答会消耗点数。DeskMemory 和模型服务商会收到问题、近期对话、附件及最多 5 条相关记录的文字节选。"))
                     .font(.footnote).foregroundStyle(Paper.muted)
             }
             if cloud.signedIn || disconnect != nil {

@@ -46,38 +46,27 @@ final class ChatSessionTests: XCTestCase {
     }
 
     @MainActor
-    func testSharingDefaultsOnAndPersistsAcrossConversationsModelsAccountsAndRestarts() throws {
-        let suite = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let memory = MemorySharing(defaults: defaults)
-        let session = ChatSession(memory: memory)
-        let older = ChatSession(id: "older", memory: memory)
-        XCTAssertTrue(session.followsDesktop)
-        XCTAssertTrue(session.model.isEmpty)
-        XCTAssertTrue(session.includeRecords)
-        XCTAssertTrue(older.includeRecords)
+    func testConfirmationAppliesOnlyToThisAccountChatModelAndAttachments() {
+        let session = ChatSession()
+        let owner = "person@example.test"
         session.draft = "Draft"
-        session.followDesktop("claude-haiku-5-5")
+        session.prepareModel("claude-haiku-5-5")
+        let initial = session.proposal(for: owner)
         XCTAssertTrue(session.needsConsent)
-        session.selectModel("gemini-3.5-flash-lite")
-        XCTAssertTrue(session.includeRecords)
-        memory.enabled = false
-        XCTAssertFalse(session.followsDesktop)
-        XCTAssertFalse(session.includeRecords)
-        XCTAssertFalse(older.includeRecords)
+        XCTAssertNotEqual(session.proposal(for: "other@example.test"), initial)
+        session.attachments = [ChatAttachment(name: "note.txt", mimeType: "text/plain", data: Data(), text: "Notes")]
+        XCTAssertNotEqual(session.proposal(for: owner), initial)
+        session.attachments = []
+        session.prepareModel("gemini-3.5-flash-lite")
+        session.prepareModel("claude-haiku-5-5")
+        XCTAssertNotEqual(session.proposal(for: owner), initial)
+        let previous = session.proposal(for: owner)
         session.open(nil)
-        XCTAssertTrue(session.followsDesktop)
-        XCTAssertTrue(session.model.isEmpty)
-        session.selectModel("auto")
+        session.prepareModel("claude-haiku-5-5")
+        XCTAssertNotEqual(session.proposal(for: owner), previous)
         session.resetAccount()
-        XCTAssertTrue(session.followsDesktop)
+        XCTAssertNil(session.pickedLevel)
         XCTAssertTrue(session.model.isEmpty)
-        XCTAssertFalse(session.includeRecords)
-        XCTAssertFalse(MemorySharing(defaults: defaults).enabled)
-        memory.enabled = true
-        XCTAssertTrue(MemorySharing(defaults: defaults).enabled)
-        XCTAssertTrue(older.includeRecords)
         XCTAssertEqual(session.draft, "Draft")
     }
 
@@ -89,10 +78,10 @@ final class ChatSessionTests: XCTestCase {
         let cloud = ChatCloud(store: ChatCredentialStore(load: { nil }, save: { _ in }),
                               transport: { _ in XCTFail("Unexpected network call"); throw CloudProblem.network })
         let file = ChatAttachment(name: "notes.txt", mimeType: "text/plain", data: Data(), text: "Notes")
-        session.followDesktop("auto")
+        session.prepareModel("claude-haiku-5-5")
         session.draft = "What did I work on today?"
         session.attachments = [file]
-        session.send(connection, store: store, cloud: cloud, approved: session.memory.choice)
+        session.send(connection, store: store, cloud: cloud, approved: session.proposal(for: cloud.email))
         XCTAssertNotNil(session.problem)
         XCTAssertNil(session.sending)
         XCTAssertEqual(session.draft, "What did I work on today?")

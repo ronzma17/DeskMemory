@@ -153,9 +153,13 @@ extension Demo {
                     return (Data(#"{"billing":{}}"#.utf8), 200)
                 }
                 guard request.url?.path == "/v1/me" else { throw CloudProblem.restricted }
-                let profile: [String: Any] = ["user": user, "plan": "welcome", "why": "welcome",
-                                               "models": ["claude-haiku-5-5", "gemini-3.5-flash-lite"],
-                                               "points_limit": 1000, "points_used": 50, "credits": 0]
+                let maxPlan = ProcessInfo.processInfo.environment["DM_UI_MAX_PLAN"] == "1"
+                var models = ["claude-haiku-5-5", "gemini-3.5-flash-lite", "claude-sonnet-5-5"]
+                if maxPlan { models += ["gemini-3.8-flash", "gemini-4-carbon", "claude-opus-5-5"] }
+                let profile: [String: Any] = ["user": user, "plan": maxPlan ? "max" : "welcome",
+                                               "why": maxPlan ? "paid" : "welcome", "models": models,
+                                               "points_limit": maxPlan ? 60000 : 1000,
+                                               "points_used": maxPlan ? 3000 : 50, "credits": 0]
                 return (try JSONSerialization.data(withJSONObject: profile), 200)
             })
         }

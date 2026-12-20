@@ -21,20 +21,17 @@ final class AskTierTests: XCTestCase {
     }
 
     @MainActor
-    func testOnlyOneAutoChoiceWithoutChangingTheDefault() {
-        let claude = "claude-haiku-5-5", gemini = "gemini-3.5-flash-lite"
-        XCTAssertTrue(ChatRoom.modelChoices([]).isEmpty)
-        XCTAssertEqual(ChatRoom.modelChoices(["auto"]), ["auto"])
-        XCTAssertEqual(ChatRoom.modelChoices([claude, "auto", gemini, "auto", claude, ""]),
-                       ["auto", claude, gemini])
+    func testLevelChangeResetsOnNewChatAndNeverMovesABusyRequest() {
         let session = ChatSession()
-        session.followDesktop(claude)
-        XCTAssertEqual(session.model, claude)
-        session.selectModel("auto")
-        XCTAssertEqual(session.model, "auto")
-        XCTAssertFalse(session.followsDesktop)
+        XCTAssertNil(session.pickedLevel)
+        session.selectMode(.fixed(.complex))
+        session.prepareModel("gemini-4-carbon")
+        XCTAssertEqual(session.pickedLevel, .complex)
+        session.selectMode(.fixed(.light))
+        XCTAssertEqual(session.pickedLevel, .light)
+        XCTAssertTrue(session.model.isEmpty)
         session.open(nil)
-        XCTAssertTrue(session.followsDesktop)
+        XCTAssertNil(session.pickedLevel)
     }
 
     func testBadgeUsesEffectiveTierAndDoesNotGuessAnUnloadedPlan() {

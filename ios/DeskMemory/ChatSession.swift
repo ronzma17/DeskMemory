@@ -8,19 +8,18 @@ final class ChatSession: ObservableObject {
     @Published private(set) var selected: String?
     @Published var draft = ""
     @Published var attachments = [ChatAttachment]()
-    @Published private(set) var followsDesktop = true
+    @Published private(set) var pickedMode: AskMode?
     @Published private(set) var model = "" {
-        didSet { if oldValue != model { consent = nil } }
+        didSet { if oldValue != model { resetConsent() } }
     }
-    let memory: MemorySharing
-    var includeRecords: Bool { memory.enabled }
     @Published var problem: String?
     @Published private(set) var sending: ChatTurn?
     @Published private(set) var unsaved: ChatThread?
     @Published private(set) var position = UUID()
     private var request: Task<Void, Never>?
     private var ticket = UUID()
-    private var consent: (model: String, owner: String, memory: MemorySharing.Choice)?
+    private var consent: (model: String, owner: String)?
+    private var context = UUID()
     // Drafts and prepared media are bounded and in memory only.
     private struct Draft {
         var text: String
@@ -31,9 +30,17 @@ final class ChatSession: ObservableObject {
     private var draftKey: String { selected ?? "new" }
     var canSwitch: Bool { sending == nil && unsaved == nil }
 
-    init(id: String? = nil, memory: MemorySharing? = nil) {
+    init(id: String? = nil) {
         self.selected = id
-        self.memory = memory ?? .shared
+    }
+
+    func proposal(for owner: String) -> MemorySharing {
+        MemorySharing(context: context, owner: owner, model: model, attachmentIDs: attachments.map(\.id))
+    }
+
+    private func resetConsent() {
+        context = UUID()
+        consent = nil
     }
 
     var canSend: Bool {
@@ -41,28 +48,31 @@ final class ChatSession: ObservableObject {
         (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty)
     }
     var needsConsent: Bool {
-        !model.isEmpty && (consent?.model != model || consent?.memory != memory.choice || !attachments.isEmpty)
+        !model.isEmpty && (consent?.model != model || !attachments.isEmpty)
     }
     var waitingToSave: Bool { unsaved != nil }
 
-    // An empty model means the account or the desktop preference has not
-    // resolved. It must never silently turn into an Auto request.
-    func followDesktop(_ id: String) {
-        guard canSwitch else { return }
-        if !followsDesktop { followsDesktop = true }
-        if model != id { model = id }
+    var pickedLevel: AskLevel? {
+        if case .fixed(let level)? = pickedMode { return level }
+        return nil
     }
 
-    func selectModel(_ id: String) {
-        guard canSwitch, !id.isEmpty else { return }
-        if followsDesktop { followsDesktop = false }
+    func selectMode(_ mode: AskMode) {
+        guard canSwitch, pickedMode != mode else { return }
+        pickedMode = mode
+        model = ""
+    }
+
+    // Pin a concrete model before disclosure, never while a billable send is in flight.
+    func prepareModel(_ id: String) {
+        guard canSwitch else { return }
         if model != id { model = id }
     }
 
     private func resetChoice() {
-        followsDesktop = true
+        pickedMode = nil
         model = ""
-        consent = nil
+        resetConsent()
     }
 
     func resetAccount() {
@@ -150,22 +160,21 @@ final class ChatSession: ObservableObject {
         } catch { problem = error.localizedDescription }
     }
 
-    func send(_ connection: Connection, store: ChatStore, cloud: ChatCloud, approved: MemorySharing.Choice? = nil) {
+    func send(_ connection: Connection, store: ChatStore, cloud: ChatCloud, approved: MemorySharing? = nil) {
         guard canSend else { return }
         let demo = connection.isDemo
-        let choice = memory.choice
         if !demo {
             guard cloud.signedIn else {
                 problem = wording("Sign in to use DeskMemory AI.", "请先登录 DeskMemory 再提问。")
                 return
             }
-            guard !model.isEmpty, !cloud.models.isEmpty,
-                  model == "auto" || cloud.models.contains(model) else {
+            guard let level = AskLevel.containing(model), cloud.models.contains(model),
+                  pickedLevel == nil || pickedLevel == level else {
                 problem = CloudProblem.restricted.localizedDescription
                 return
             }
             if consent?.owner != cloud.email { consent = nil }
-            guard approved == choice || (approved == nil && !needsConsent) else { return }
+            guard approved == proposal(for: cloud.email) || (approved == nil && !needsConsent) else { return }
         }
         var question = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         if question.isEmpty { question = wording("Summarize the attachments.", "请总结附件内容。") }
@@ -177,12 +186,11 @@ final class ChatSession: ObservableObject {
             problem = wording("This chat is unavailable.", "此聊天已不可用。")
             return
         }
-        if approved != nil && !demo { consent = (model, cloud.email, choice) }
+        if approved != nil && !demo { consent = (model, cloud.email) }
         let thread = current(in: store) ?? store.new()
         let previous = thread.turns.suffix(12).map { Turn(q: $0.q, answer: $0.answer, ts: $0.ts) }
         let input = ChatTurn(q: question, answer: "", attachments: attachments)
         let key = UUID(), mode = connection.modeID, strategy = model
-        let useRecords = !demo && choice.enabled
         let owner = cloud.email
         ticket = key
         sending = input
@@ -197,7 +205,7 @@ final class ChatSession: ObservableObject {
             }
             do {
                 var sources: [Record] = []
-                if useRecords {
+                if !demo {
                     let matches = try await connection.chatEvidence(input.q)
                     sources = matches.filter {
                         $0.rowID != thread.id && !store.isDeleted($0) &&
@@ -211,10 +219,12 @@ final class ChatSession: ObservableObject {
                     result = Demo.ask(input.q)
                 } else {
                     guard owner == cloud.email else { throw CloudProblem.expired }
-                    guard memory.choice == choice else { throw CancellationError() }
                     result = try await cloud.ask(question: input.q, history: previous, attachments: input.attachments,
                                                  sources: sources, model: strategy,
-                                                 stillApproved: { self.memory.choice == choice })
+                                                 stillApproved: {
+                                                     self.ticket == key && connection.modeID == mode &&
+                                                     self.model == strategy && cloud.email == owner
+                                                 })
                 }
                 try Task.checkCancellation()
                 guard ticket == key, connection.modeID == mode else { throw CancellationError() }

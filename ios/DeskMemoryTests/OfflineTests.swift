@@ -197,31 +197,31 @@ final class OfflineTests: XCTestCase {
             return (try JSONSerialization.data(withJSONObject: reply), 200)
         }, foreground: { true })
         await cloud.refresh()
-        let suite = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let memory = MemorySharing(defaults: defaults)
-        let session = ChatSession(memory: memory)
+        let key = "ask.includeRecords"
+        let previous = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(previous, forKey: key) }
+        UserDefaults.standard.set(false, forKey: key) // Old installations still require fresh consent.
+        let session = ChatSession()
         session.draft = "Question"
-        for id in ["", "unavailable"] {
-            session.followDesktop(id)
-            session.send(connection, store: store, cloud: cloud, approved: session.memory.choice)
+        for id in ["", "unavailable", "auto"] {
+            session.prepareModel(id)
+            session.send(connection, store: store, cloud: cloud, approved: session.proposal(for: cloud.email))
             XCTAssertNil(session.sending)
             XCTAssertEqual(session.draft, "Question")
         }
-        session.followDesktop(desktop)
+        session.prepareModel(desktop)
         session.draft = "screen"
-        let previouslyShown = memory.choice
-        memory.enabled = false
-        memory.enabled = true
+        let previouslyShown = session.proposal(for: cloud.email)
+        session.prepareModel(alternate)
+        session.prepareModel(desktop)
         session.send(connection, store: store, cloud: cloud, approved: previouslyShown)
         XCTAssertNil(session.sending)
         session.send(connection, store: store, cloud: cloud)
         XCTAssertTrue(session.needsConsent)
         XCTAssertNil(session.sending)
         XCTAssertTrue(sent.isEmpty)
-        session.send(connection, store: store, cloud: cloud, approved: session.memory.choice)
-        session.followDesktop(alternate)
+        session.send(connection, store: store, cloud: cloud, approved: session.proposal(for: cloud.email))
+        session.prepareModel(alternate)
         XCTAssertEqual(session.model, desktop)
         for _ in 0..<300 where !session.canSwitch { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertNil(session.problem)
@@ -231,18 +231,20 @@ final class OfflineTests: XCTestCase {
         XCTAssertEqual(session.model, desktop)
         XCTAssertFalse(session.needsConsent)
         session.draft = "screen"
-        memory.enabled = false
+        session.selectMode(.fixed(.medium))
+        session.prepareModel(desktop)
+        session.send(connection, store: store, cloud: cloud, approved: session.proposal(for: cloud.email))
+        XCTAssertNil(session.sending)
+        XCTAssertEqual(sent, [desktop])
+        session.selectMode(.fixed(.light))
+        session.prepareModel(alternate)
         XCTAssertTrue(session.needsConsent)
         session.send(connection, store: store, cloud: cloud)
         XCTAssertNil(session.sending)
-        session.followDesktop(alternate)
-        XCTAssertTrue(session.needsConsent)
-        session.send(connection, store: store, cloud: cloud)
-        XCTAssertNil(session.sending)
-        session.send(connection, store: store, cloud: cloud, approved: session.memory.choice)
+        session.send(connection, store: store, cloud: cloud, approved: session.proposal(for: cloud.email))
         for _ in 0..<300 where !session.canSwitch { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(sent, [desktop, alternate])
-        XCTAssertEqual(excerpts, [true, false])
+        XCTAssertEqual(excerpts, [true, true])
         XCTAssertNotNil(session.problem)
         XCTAssertEqual(session.draft, "screen")
         XCTAssertEqual(session.current(in: store)?.turns.count, 1)
@@ -344,6 +346,13 @@ final class OfflineTests: XCTestCase {
         let connection = Connection()
         try XCTSkipIf(connection.hasSavedSession, "Use a clean simulator")
         defer { connection.disconnect(); Snapshot.remove() }
+        // This fixture exercises the real installation-wide upgrade marker.
+        // Restore the host app's state before the first-launch UI tests run.
+        let key = TransferExperience.key
+        let defaults = UserDefaults.standard
+        let previous = defaults.object(forKey: key)
+        defer { defaults.set(previous, forKey: key) }
+        defaults.removeObject(forKey: key)
         let local = try await legacy(native: true)
         XCTAssertFalse(local.isCloud)
         let changed = await local.refresh { _ in XCTFail("Legacy data fetched from the network"); return nil }
@@ -365,6 +374,10 @@ final class OfflineTests: XCTestCase {
         guard !watch.connected else { return XCTFail("Must not poll any provider for an old copy") }
         await receiver.watch(watch, connection: connection)
         XCTAssertEqual(receiver.rows(for: connection.modeID), [file])
+        XCTAssertTrue(defaults.bool(forKey: key))
+        receiver.clear()
+        XCTAssertTrue(defaults.bool(forKey: key))
+        await receiver.watch(watch, connection: connection)
         let offline = try await receiver.prepare(file, connection: connection) { _ in }
         XCTAssertEqual(try Data(contentsOf: offline.url), data)
         do {

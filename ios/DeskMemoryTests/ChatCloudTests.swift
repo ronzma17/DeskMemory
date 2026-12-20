@@ -161,7 +161,7 @@ final class ChatCloudTests: XCTestCase {
     }
 
     @MainActor
-    func testRevokedMemoryApprovalBeforePostDoesNotSend() async throws {
+    func testCancelledApprovalBeforePostDoesNotSend() async throws {
         let fixture = RelayFixture()
         fixture.saved = ChatCredential(user: "person@example.test", token: "fixture")
         fixture.answers = [(200, fixture.profile)]
@@ -170,7 +170,7 @@ final class ChatCloudTests: XCTestCase {
         do {
             _ = try await cloud.ask(question: "Question", history: [], attachments: [],
                                     sources: [], model: "auto", stillApproved: { false })
-            XCTFail("Submitted after the setting changed")
+            XCTFail("Submitted after the request was cancelled")
         } catch is CancellationError {}
         XCTAssertEqual(fixture.requests.compactMap { $0.url?.path }, ["/v1/me"])
     }
@@ -192,6 +192,40 @@ final class ChatCloudTests: XCTestCase {
         cloud.signOut()
         XCTAssertEqual(cloud.desktopDefault("auto"), "")
         XCTAssertEqual(fixture.requests.compactMap { $0.url?.path }, ["/v1/me"])
+    }
+
+    @MainActor
+    func testAutoUsesTheSelectedLevelsPreferenceAndNeverCallsTheRelayToChoose() async throws {
+        let fixture = RelayFixture()
+        let user = "person@example.test"
+        let suite = "DeskMemory.RouteTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = AskPreferences(defaults: defaults)
+        let haiku = "claude-haiku-5-5", lite = "gemini-3.5-flash-lite", sonnet = "claude-sonnet-5-5"
+        var profile = fixture.profile
+        profile["models"] = [haiku, lite, sonnet]
+        profile["all_models"] = [sonnet: ["manual": true]]
+        fixture.saved = ChatCredential(user: user, token: "fixture")
+        fixture.answers = [(200, profile)]
+        let cloud = fixture.cloud()
+        await cloud.refresh()
+        func pick(_ mode: AskMode, _ question: String) -> ChatCloud.Selection? {
+            cloud.selectModel(mode: mode, question: question, attachments: [], preferences: preferences)
+        }
+        XCTAssertEqual(pick(.automatic, "Find an invoice")?.id, haiku)
+        XCTAssertEqual(pick(.fixed(.light), "整理所有发票")?.id, lite)
+        XCTAssertNil(pick(.fixed(.complex), "Compare everything"))
+        XCTAssertEqual(pick(.fixed(.medium), "Draft a note")?.explicitConfirmation, true)
+        XCTAssertEqual(pick(.automatic, "Draft a note")?.id, haiku)
+        preferences.set(lite, for: .light, account: user, models: cloud.models)
+        preferences.set(sonnet, for: .medium, account: user, models: cloud.models)
+        XCTAssertEqual(pick(.automatic, "Find an invoice")?.id, lite)
+        XCTAssertEqual(pick(.automatic, "Draft a note")?.id, sonnet)
+        XCTAssertEqual(pick(.fixed(.medium), "Draft a note")?.explicitConfirmation, false)
+        XCTAssertEqual(fixture.requests.compactMap { $0.url?.path }, ["/v1/me"])
+        cloud.signOut()
+        XCTAssertNil(pick(.automatic, "Find an invoice"))
     }
 
     @MainActor

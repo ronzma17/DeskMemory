@@ -3,13 +3,15 @@ import XCTest
 /// These flows use bundled samples only. No LAN, camera, clipboard or AI access.
 final class CompanionUITests: XCTestCase {
     @MainActor
-    private func launchDemo(language: String = "en", account: Bool = false, computer: String? = nil) -> XCUIApplication {
+    private func launchDemo(language: String = "en", account: Bool = false, computer: String? = nil,
+                            maxPlan: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         let locale = language == "en" ? "en_US" : "zh_CN"
         app.launchArguments = ["-AppleLanguages", "(\"\(language)\")", "-AppleLocale", locale,
-                               "-DeskMemory.desktopIntro.v1", "YES"]
+                               "-DeskMemory.desktopIntro.v1", "YES", "-DeskMemory.hasUsedTransfer.v1", "NO"]
         if account { app.launchEnvironment["DM_UI_SAMPLE_ACCOUNT"] = "1" }
+        if maxPlan { app.launchEnvironment["DM_UI_MAX_PLAN"] = "1" }
         if let computer { app.launchEnvironment["DM_UI_DESKTOP_SIGNAL"] = computer }
         app.launch()
         let demo = app.buttons["welcome.demo"]
@@ -279,35 +281,39 @@ final class CompanionUITests: XCTestCase {
     }
 
     @MainActor
-    func testAskFollowsDesktopUnlessChangedForThisChat() {
-        let app = launchDemo(account: true)
+    func testAskShowsAutoAndThreeLevelsAndNewChatReturnsToDesktopLevel() {
+        let app = launchDemo(account: true, maxPlan: true)
         app.tabBars.buttons["Search & Ask"].tap()
         app.buttons["mode.ask"].tap()
         let models = app.descendants(matching: .any).matching(identifier: "chat.model")
         func selected(_ name: String) -> XCUIElement {
             models.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
         }
-        let automatic = selected("Claude Haiku")
-        XCTAssertTrue(automatic.waitForExistence(timeout: 6))
+        let first = selected("Light")
+        XCTAssertTrue(first.waitForExistence(timeout: 6))
         snapshot("en-ask-plan")
-        automatic.tap()
-        let flash = app.buttons.matching(NSPredicate(
-            format: "identifier == %@ OR label == %@", "chat.model.gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"
-        )).firstMatch
-        XCTAssertTrue(flash.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["On iPhone"].exists)
-        XCTAssertFalse(app.staticTexts["Offline search"].exists)
-        XCTAssertFalse(app.buttons["chat.model.desktop"].exists)
-        XCTAssertFalse(app.buttons["Account"].exists)
-        XCTAssertFalse(app.switches["Include matching records"].exists)
-        XCTAssertTrue(app.buttons.matching(NSPredicate(
-            format: "identifier == %@ OR label == %@", "chat.model.auto", "Auto"
-        )).firstMatch.exists)
+        first.tap()
+        func entry(_ name: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@",
+                                             "chat.level." + name.lowercased(), name)).firstMatch
+        }
+        XCTAssertTrue(entry("Medium").waitForExistence(timeout: 5))
+        XCTAssertTrue(entry("Light").exists)
+        XCTAssertTrue(entry("Complex").exists)
+        XCTAssertTrue(entry("Auto").exists)
+        for hidden in ["Claude Haiku 5.5", "Gemini 3.5 Flash-Lite", "Account"] {
+            XCTAssertFalse(app.buttons[hidden].exists)
+        }
+        XCTAssertFalse(app.switches["settings.includeRecords"].exists)
         snapshot("en-ask-models")
-        flash.tap()
-        XCTAssertTrue(selected("Gemini").waitForExistence(timeout: 5))
+        entry("Medium").tap()
+        XCTAssertTrue(selected("Medium").waitForExistence(timeout: 5))
+        selected("Medium").tap()
+        XCTAssertTrue(entry("Auto").waitForExistence(timeout: 5))
+        entry("Auto").tap()
+        XCTAssertTrue(selected("Auto").waitForExistence(timeout: 5))
         app.buttons["chat.new"].tap()
-        XCTAssertTrue(automatic.waitForExistence(timeout: 5))
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
     }
 
     @MainActor
@@ -386,9 +392,8 @@ final class CompanionUITests: XCTestCase {
         menu.tap()
         app.buttons["简体中文"].tap()
         XCTAssertTrue(app.tabBars.buttons["秒传"].waitForExistence(timeout: 5))
-        let memory = app.switches.matching(identifier: "settings.includeRecords").firstMatch
-        XCTAssertTrue(memory.waitForExistence(timeout: 5))
-        XCTAssertTrue(memory.label.contains("附带相关记忆"))
+        XCTAssertFalse(app.switches["settings.includeRecords"].exists)
+        XCTAssertFalse(app.staticTexts["附带相关记忆"].exists)
         let usage = app.descendants(matching: .any).matching(identifier: "settings.membership").firstMatch
         XCTAssertEqual(usage.label, "用量")
         XCTAssertEqual(usage.value as? String, "95%")
@@ -399,26 +404,53 @@ final class CompanionUITests: XCTestCase {
     }
 
     @MainActor
-    func testMemorySharingStartsOnAndRemembersOptOutAfterRelaunch() {
-        func changePreference(in app: XCUIApplication, from old: String, to new: String) {
-            app.tabBars.buttons["Settings"].tap()
-            let memory = app.switches.matching(identifier: "settings.includeRecords").firstMatch
-            XCTAssertTrue(memory.waitForExistence(timeout: 6))
-            XCTAssertEqual(memory.value as? String, old)
-            if !memory.isHittable { app.swipeUp() }
-            // SwiftUI exposes the full row as a switch. Its center can hit the label.
-            let trailing = memory.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
-            trailing.withOffset(CGVector(dx: -min(25, memory.frame.width / 2), dy: 0)).tap()
-            let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", new),
-                                                    object: memory)
-            XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+    func testModelPreferencesAreScopedToTheirLevelInUsage() {
+        let app = launchDemo(language: "zh-Hans", account: true, maxPlan: true)
+        app.tabBars.buttons["搜索问答"].tap()
+        app.buttons["mode.ask"].tap()
+        let label = app.descendants(matching: .any).matching(identifier: "chat.model")
+            .matching(NSPredicate(format: "label CONTAINS %@", "轻量")).firstMatch
+        XCTAssertTrue(label.waitForExistence(timeout: 6))
+        label.tap()
+        let medium = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@",
+                                                       "chat.level.medium", "中等")).firstMatch
+        XCTAssertTrue(medium.waitForExistence(timeout: 5))
+        snapshot("zh-Hans-ask-levels")
+        medium.tap()
+        app.tabBars.buttons["设置"].tap()
+        XCTAssertFalse(app.switches["settings.includeRecords"].exists)
+        let usage = app.descendants(matching: .any).matching(identifier: "settings.membership").firstMatch
+        XCTAssertTrue(usage.waitForExistence(timeout: 6))
+        usage.tap()
+        func item(_ level: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(identifier: "usage.level." + level).firstMatch
         }
-
-        let first = launchDemo()
-        changePreference(in: first, from: "1", to: "0")
-        first.terminate()
-        changePreference(in: launchDemo(), from: "0", to: "1")
-        snapshot("en-memory-sharing")
+        let light = item("light")
+        XCTAssertTrue(light.waitForExistence(timeout: 6))
+        XCTAssertEqual(light.value as? String, "自动")
+        XCTAssertTrue(item("medium").exists)
+        XCTAssertTrue(item("complex").exists)
+        snapshot("zh-Hans-usage-models")
+        light.tap()
+        let lite = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@",
+                                                     "usage.model.gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite")).firstMatch
+        XCTAssertTrue(lite.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Claude Sonnet 5.5"].exists)
+        XCTAssertFalse(app.buttons["Gemini 4 Carbon"].exists)
+        snapshot("zh-Hans-light-models")
+        lite.tap()
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Gemini 3.5 Flash-Lite"),
+                                                object: light)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+        XCTAssertEqual(item("medium").value as? String, "自动")
+        XCTAssertEqual(item("complex").value as? String, "自动")
+        light.tap()
+        let auto = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@",
+                                                     "usage.model.auto", "自动")).firstMatch
+        XCTAssertTrue(auto.waitForExistence(timeout: 5))
+        auto.tap()
+        let reset = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "自动"), object: light)
+        XCTAssertEqual(XCTWaiter.wait(for: [reset], timeout: 5), .completed)
     }
 
     @MainActor

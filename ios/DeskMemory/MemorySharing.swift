@@ -1,50 +1,15 @@
-import Observation
-import SwiftUI
+import Foundation
 
-/// Only the preference survives a restart. Approval to send excerpts never does.
-@MainActor @Observable
-final class MemorySharing {
-    static let shared = MemorySharing(defaults: .standard)
-    static let key = "ask.includeRecords"
+/// A one-time confirmation for the current chat and attachments. No preference
+/// or approval is loaded from disk, including on upgrades from the old switch.
+struct MemorySharing: Equatable {
+    let context: UUID
+    let owner: String
+    let model: String
+    let attachmentIDs: [UUID]
 
-    struct Choice: Equatable {
-        let enabled: Bool
-        // Even toggling off and back on invalidates a previous disclosure.
-        private let revision = UUID()
-        init(enabled: Bool) { self.enabled = enabled }
-    }
-
-    private let defaults: UserDefaults
-    private(set) var choice: Choice
-
-    init(defaults: UserDefaults) {
-        self.defaults = defaults
-        choice = Choice(enabled: defaults.object(forKey: Self.key) as? Bool ?? true)
-    }
-
-    var enabled: Bool {
-        get { choice.enabled }
-        set {
-            guard choice.enabled != newValue else { return }
-            defaults.set(newValue, forKey: Self.key)
-            choice = Choice(enabled: newValue)
-        }
-    }
-}
-
-struct MemorySharingRow: View {
-    var body: some View {
-        @Bindable var sharing = MemorySharing.shared
-        Section {
-            Toggle(isOn: $sharing.enabled) {
-                Label(wording("Include matching memories", "附带相关记忆"), systemImage: "books.vertical")
-            }
-            .accessibilityIdentifier("settings.includeRecords")
-        } header: {
-            Text(wording("Ask AI", "问 AI"))
-        } footer: {
-            Text(wording("Each question can share up to five matching text excerpts with cloud AI. Clipboard history and other chats are excluded.",
-                         "提问时，最多向云端 AI 发送 5 条相关文字节选，不含剪贴板和其他聊天。"))
-        }
+    static var disclosure: String {
+        wording("Each question automatically includes up to five relevant text excerpts from synced records. Clipboard history and other chats are excluded.",
+                "每次提问会自动附上最多 5 条相关记录的文字节选，不含剪贴板和其他聊天。")
     }
 }

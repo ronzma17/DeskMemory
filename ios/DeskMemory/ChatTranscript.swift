@@ -48,7 +48,7 @@ struct ChatTranscript: View {
                             SentMessage(turn: pending, highlight: "")
                             HStack(spacing: 9) {
                                 PixelBrain(side: 24)
-                                SyncActivity(title: !connection.isDemo && session.includeRecords ? wording("Looking through your records", "正在翻找记忆")
+                                SyncActivity(title: !connection.isDemo ? wording("Looking through your records", "正在翻找记忆")
                                                                   : wording("Waiting for a reply", "正在等候回答"))
                                     .font(.subheadline)
                             }

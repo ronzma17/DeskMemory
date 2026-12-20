@@ -365,7 +365,6 @@ private struct SettingsPage: View {
                         PairControl(pairing: $pairing, onReplaced: { cloud.signOut() })
                     }.font(.callout)
                 }
-                MemorySharingRow()
                 Section {
                     DisclosureGroup(wording("Transfer tips", "秒传说明")) {
                         TransferTips(limit: session?.maxBytes ?? 0)
@@ -379,6 +378,7 @@ private struct SettingsPage: View {
                     DisclosureGroup(wording("Privacy", "隐私")) {
                         Text(wording("Chat edits stay on this iPhone. Sending a question shares the message, recent turns and selected attachments with cloud AI.",
                                      "聊天改动仅保存在本机。提问时，云端 AI 会收到本次问题、近期对话和所选附件。"))
+                        Text(MemorySharing.disclosure)
                         Text(wording("Clipboard files are sent only when you tap Paste. Copies made here expire after five minutes.",
                                      "仅点「粘贴」时才会发送剪贴板中的文件。在这里复制的内容 5 分钟后过期。"))
                     }
