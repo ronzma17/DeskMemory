@@ -92,8 +92,9 @@ def test_new_result_or_attachment_gets_a_native_attempt_under_pressure(event):
     pacer, used = _near_limit()
     assert pacer.admit_preview(BLOCK * 2)
     assert pacer.plan(TODAY + 7, used + BLOCK * 2, CAP, text=event) == "full"
-    assert not pacer.can_preview and event not in repr(vars(pacer))
+    assert pacer.prefers_detail and event not in repr(vars(pacer))
     assert pacer.admit(32 * BLOCK)
+    assert not pacer.can_preview and not pacer.prefers_detail
     assert pacer.plan(TODAY + 8, used + BLOCK * 34, CAP, text=event) != "full"
 
 
@@ -106,7 +107,9 @@ def test_no_credit_after_pause_stale_plan_or_hard_ceiling():
     assert not pacer.can_preview and not pacer.admit(BLOCK)
     assert not pacer.last_paced
     assert pacer.plan(TODAY + 86400, 0, CAP) == "full"
-    assert not pacer.admit(CAP + 1) and not pacer.admit_preview(BLOCK)
+    assert not pacer.admit(CAP + 1)
+    assert pacer.preview_budget == preview.MAX_ALLOCATION
+    assert not pacer.admit_preview(preview.MAX_ALLOCATION + BLOCK)
 
 
 def test_lowest_confirmed_cost_is_preferred_over_waiting_for_a_large_screen():
@@ -114,9 +117,45 @@ def test_lowest_confirmed_cost_is_preferred_over_waiting_for_a_large_screen():
     assert pacer.plan(TODAY + 2, used, CAP, text="Paid", motion=True) == "full"
     # A cost that would exceed the hard cap never gets approval.
     assert not pacer.admit(CAP)
-    assert not pacer.can_preview
+    assert pacer.can_preview and pacer.admit_preview(BLOCK)
     assert pacer.plan(TODAY + 3, used, CAP, estimate=2 * BLOCK) == "full"
     assert pacer.admit(2 * BLOCK)
+
+
+@pytest.mark.parametrize("event", ["", "Payment failed", "invoice.pdf", "From: a@example.test"])
+def test_first_oversized_frame_can_still_fit_in_the_last_whole_blocks(event):
+    pacer = DailyPacer()
+    used = CAP - 3 * BLOCK - 37
+    assert pacer.plan(TODAY, used, CAP, text=event) == "full"
+    assert not pacer.admit(4 * BLOCK)
+    assert pacer.preview_budget == 3 * BLOCK and pacer.prefers_detail == bool(event)
+    assert pacer.admit_preview(3 * BLOCK)
+    assert pacer.preview_budget == 0 and not pacer.admit_preview(BLOCK)
+    assert pacer.plan(TODAY + 1, used + 3 * BLOCK, CAP, text=event) == "text"
+    assert not pacer.prefers_detail
+
+
+def test_preview_does_not_consume_important_native_retry_or_repeat_detail_work():
+    pacer, used = _near_limit()
+    for i in range(2):  # first approved write fails
+        assert pacer.plan(TODAY + 2 + i, used, CAP, text="Payment approved") == "full"
+        assert not pacer.admit(CAP)
+        assert pacer.prefers_detail and pacer.admit_preview(preview.MAX_ALLOCATION)
+    used += preview.MAX_ALLOCATION
+    assert pacer.plan(TODAY + 4, used, CAP, text="Payment approved") == "full"
+    assert not pacer.prefers_detail
+    assert pacer.admit(24 * BLOCK)
+
+
+def test_amount_detail_is_infrequent_and_reset_clears_transient_hints():
+    pacer, used = _near_limit()
+    for elapsed, expected in ((2, True), (9, False), (92, True)):
+        pacer.plan(TODAY + elapsed, used, CAP, text=f"Invoice #12345 ${elapsed}.10")
+        assert pacer.prefers_detail == expected
+        assert pacer.admit_preview(BLOCK)
+        used += BLOCK
+    pacer.reset()
+    assert not pacer.prefers_detail and pacer.preview_budget == 0
 
 
 @pytest.mark.parametrize("hours", [8, 15])

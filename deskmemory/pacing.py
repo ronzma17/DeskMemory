@@ -76,6 +76,7 @@ class _Request(NamedTuple):
     available: float
     full_limit: float
     preview_limit: float
+    detail: bool
 
 
 class _Pending(NamedTuple):
@@ -104,11 +105,13 @@ class DailyPacer:
         """Forget transient hints on pause/exclusion. Do not refill the daily allowance."""
         self.last_paced = False
         self._recent = set()
+        self._preview_events = set()
+        self._last_detail = float("-inf")
         self._request = None
         if self._pending:
             self._pending = self._pending._replace(events=set())
 
-    def _fraction(self, local, ts, used, cap):
+    def _fraction(self, local, ts, used, cap, *, legacy):
         if self._day != local.date():
             self._pending = None
             self.reset()
@@ -133,8 +136,11 @@ class DailyPacer:
             self._latest = minute
         h = (self._active - 1 + (ts % 60) / 60) / 60
         # 12% immediately and another 70% over eight active hours.
-        # Keep making progress on long shifts and leave some for the evening.
-        cold = .12 + .70 * min(h / 8, 1) + .12 * min(1, max(0, h - 8) / 17)
+        # The evening time release below already spends the reserve. A
+        # second large active-time release front-loads it, starving late
+        # hours. Keep a small trickle for shifts starting before 8 am.
+        overtime = .12 if legacy else .02
+        cold = .12 + .70 * min(h / 8, 1) + overtime * min(1, max(0, h - 8) / 17)
         hour = local.hour
         earlier = sum(self._hours[:hour]) + self._hours[hour] * (local.minute + local.second / 60) / 60
         learned = .12 + .78 * earlier / max(1, sum(self._hours))
@@ -153,19 +159,23 @@ class DailyPacer:
                 self._scale = (1 - used / cap) / (1 - self._earned)
         return 1 - (1 - self._earned) * self._scale
 
-    def _begin(self, ts, used, cap):
-        earned = self._fraction(datetime.fromtimestamp(ts), ts, used, cap)
+    def _begin(self, ts, used, cap, *, legacy=False):
+        earned = self._fraction(datetime.fromtimestamp(ts), ts, used, cap, legacy=legacy)
         saved = self._pending
         self._pending = None
         if saved and used >= saved.total:
             if saved.preview_cost:
                 self._preview_credit = max(0., self._preview_credit - saved.preview_cost)
+                if saved.events:
+                    self._preview_events = saved.events
+                    self._last_detail = saved.ts
             else:
                 self._last_picture = saved.ts
                 self._recent = saved.events
+                self._preview_events = set()
                 if saved.borrowed:
                     self._last_event = saved.ts
-        if ts < self._last_picture:  # wall clock moved backwards
+        if ts < max(self._last_picture, self._last_detail):  # wall clock moved backwards
             self._last_picture = self._last_event = ts
             self.reset()
         # A preview may use only part of newly released capacity. Credit
@@ -178,9 +188,23 @@ class DailyPacer:
         return earned
 
     @property
-    def can_preview(self):
+    def preview_budget(self) -> int:
+        """Maximum allocation incl. encryption, rounded down to whole blocks."""
+        req = self._request
+        if req is None:
+            return 0
+        limit = min(req.preview_limit, MAX_ALLOCATION, req.cap - req.used)
+        return max(0, int(limit) // BLOCK) * BLOCK
+
+    @property
+    def can_preview(self) -> bool:
         """Try a context-only image if the current native candidate is declined."""
-        return self._request is not None and self._request.preview_limit >= BLOCK
+        return self.preview_budget >= BLOCK
+
+    @property
+    def prefers_detail(self) -> bool:
+        """Extra encoding work is useful only for new, permitted signals."""
+        return self.can_preview and self._request.detail
 
     def plan(self, ts: float, used: int, cap: int, *, text: str = "", motion: bool = False,
              estimate: int | None = None) -> str:
@@ -212,7 +236,9 @@ class DailyPacer:
         if urgent:
             bonus = .03 if "result" in changes else .005
         else:
-            bonus = .002 if periodic else .0004 if new_value else 0.
+            # Collections of changing numbers can otherwise repeatedly
+            # borrow an entire large screenshot from neighboring minutes.
+            bonus = .002 if periodic else .0001 if new_value else 0.
         extra = cap * min(bonus, (1 - earned) * (.65 if urgent else .15))
         first = self._last_picture == float("-inf")
         full = room if first else min(room, available + extra)
@@ -220,11 +246,19 @@ class DailyPacer:
         # preview allocations can be advanced from the next release, never
         # more than remaining room. A small patch gets first use of this.
         advance = min(room, available + 6 * MAX_ALLOCATION, self._preview_credit)
-        preview = 0 if first or urgent else advance
+        # An oversized first shot or important change must not lose even
+        # its context. Its own native allowance can fund a cheaper preview.
+        preview = max(advance, full) if first or urgent else advance
         if estimate is not None and estimate <= MAX_ALLOCATION:
             full = max(full, advance)
             preview = min(preview, estimate - BLOCK)
-        self._request = _Request(ts, used, cap, events, estimate is None, available, full, preview)
+        # Repeated preview signals do not justify repeated detail encoding.
+        # Keep this separate from _recent: they still deserve a native retry.
+        unseen = {kind for kind, _ in events - self._recent - self._preview_events}
+        detail = bool(unseen & {"result", "incoming", "attachment"}) or (
+            "value" in unseen and not motion and ts - self._last_detail >= 90)
+        self._request = _Request(ts, used, cap, events, estimate is None, available,
+                                 full, preview, detail)
         # Probe slightly below the rolling cost to still admit cheaper UI.
         need = estimate if estimate is not None else self._estimated * .75
         if full >= BLOCK and (due or full >= need):
@@ -256,13 +290,14 @@ class DailyPacer:
     def admit_preview(self, cost: int) -> bool:
         """A failed or cancelled write consumes no preview credit."""
         req = self._request
+        limit = self.preview_budget
         self._request = None
         if req is None or cost <= 0:
             return False
-        if cost > min(MAX_ALLOCATION, req.preview_limit):
+        if cost > limit:
             self.last_paced = cost <= req.cap - req.used
             return False
-        self._pending = _Pending(req.used + cost, req.ts, set(), False, cost)
+        self._pending = _Pending(req.used + cost, req.ts, req.events if req.detail else set(), False, cost)
         self.last_paced = False
         return True
 
@@ -278,7 +313,8 @@ class DailyPacer:
         self.last_paced = False
         if cost <= 0 or used < 0 or used + cost > cap:
             return False
-        earned = self._begin(ts, used, cap)
+        # Retain the native-only schedule for callers replaying older days.
+        earned = self._begin(ts, used, cap, legacy=True)
         events = _events(text or "")
         elapsed = ts - self._last_picture
         # Leave room for neighboring ordinary windows on long video runs.
