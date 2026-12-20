@@ -3,12 +3,13 @@ import XCTest
 /// These flows use bundled samples only. No LAN, camera, clipboard or AI access.
 final class CompanionUITests: XCTestCase {
     @MainActor
-    private func launchDemo(language: String = "en", account: Bool = false) -> XCUIApplication {
+    private func launchDemo(language: String = "en", account: Bool = false, computer: String? = nil) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         let locale = language == "en" ? "en_US" : "zh_CN"
         app.launchArguments = ["-AppleLanguages", "(\"\(language)\")", "-AppleLocale", locale]
         if account { app.launchEnvironment["DM_UI_SAMPLE_ACCOUNT"] = "1" }
+        if let computer { app.launchEnvironment["DM_UI_DESKTOP_SIGNAL"] = computer }
         app.launch()
         let demo = app.buttons["welcome.demo"]
         XCTAssertTrue(demo.waitForExistence(timeout: 15))
@@ -291,6 +292,19 @@ final class CompanionUITests: XCTestCase {
             XCTAssertTrue(record.waitForExistence(timeout: 5), id)
         }
         snapshot("en-favorites")
+    }
+
+    @MainActor
+    func testComputerIndicatorOnTransfer() {
+        for (status, language, text) in [("online", "en", "Computer online"), ("offline", "zh-Hans", "电脑离线")] {
+            let app = launchDemo(language: language, computer: status)
+            let indicator = app.descendants(matching: .any).matching(identifier: "transfer.computerStatus").firstMatch
+            XCTAssertTrue(indicator.waitForExistence(timeout: 6))
+            XCTAssertEqual(indicator.label, text)
+            XCTAssertTrue(app.buttons["transfer.files"].isHittable)
+            snapshot("computer-" + status)
+            app.terminate()
+        }
     }
 
     @MainActor

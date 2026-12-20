@@ -24,8 +24,9 @@ struct PhoneDrive {
     private static let fields = "id,name,description,size,version,modifiedTime"
 
     private struct Entry: Decodable {
-        let id, name, size: String
-        let description, version, modifiedTime: String?
+        let id, name: String
+        // Drive can omit the size of a metadata-only marker.
+        let size, description, version, modifiedTime: String?
     }
     private struct Listing: Decodable { let files: [Entry] }
 
@@ -150,7 +151,7 @@ struct PhoneDrive {
         let matches = try await list("name = '" + label + "'", limit: 1)
         guard let item = matches.first, item.name == label, DriveEnvelope.validID(item.id)
         else { throw PhoneError("drive_missing") }
-        guard let size = Int(item.size), (41...Archive.maxFile).contains(size),
+        guard let rawSize = item.size, let size = Int(rawSize), (41...Archive.maxFile).contains(size),
               let marker = item.version ?? item.modifiedTime, !marker.isEmpty
         else { throw PhoneError("invalid") }
         let version = item.id + ":" + marker
@@ -175,10 +176,30 @@ struct PhoneDrive {
         return DropFile(id: row.id + ":" + digest, name: metadata.name, size: metadata.size, ts: metadata.ts)
     }
 
+    func inbox(now: Date = Date()) async throws -> (files: [DropFile], desktopStamp: Int64?) {
+        // Reserve one result for the reply without adding a second HTTP poll.
+        // A marker must never enter the cache, unread count or download queue.
+        let rows = try await list("name contains '" + prefix + "p-'", limit: 101)
+        let marker = prefix + "p-" + ImportReceipt.desktop(channel: channel, key: key)
+        var latest: Int64?
+        var files = [DropFile]()
+        for row in rows {
+            if row.name == marker {
+                guard DriveEnvelope.validID(row.id), (row.size ?? "0") == "0",
+                      let proof = row.description,
+                      let stamp = ImportReceipt.desktopStamp(proof, channel: channel, key: key, now: now)
+                else { continue }
+                latest = max(latest ?? 0, stamp)
+            } else if files.count < 100, let file = try? incoming(row) {
+                files.append(file)
+            }
+        }
+        return (files.sorted { $0.ts > $1.ts }, latest)
+    }
+
     func files() async throws -> [DropFile] {
-        let rows = try await list("name contains '" + prefix + "p-'", limit: 100)
-        // One corrupt or unrelated entry should not block the remaining inbox.
-        return rows.compactMap { try? incoming($0) }.sorted { $0.ts > $1.ts }
+        let result = try await inbox()
+        return result.files
     }
 
     func download(_ file: DropFile, progress: @escaping ProgressUpdate) async throws -> URL {

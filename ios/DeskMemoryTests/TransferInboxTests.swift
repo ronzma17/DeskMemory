@@ -3,6 +3,44 @@ import UniformTypeIdentifiers
 @testable import DeskMemory
 
 final class TransferInboxTests: XCTestCase {
+    func testComputerStatusNeedsAReplyAndExpiresEvenWhileARequestIsStuck() {
+        let start = ContinuousClock().now
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        var signal = DesktopPresence(start: start)
+        XCTAssertEqual(signal.status(at: start), .checking)
+        XCTAssertEqual(signal.status(at: start.advanced(by: .seconds(12))), .unavailable)
+        signal.observe(nil, now: now, tick: start)
+        XCTAssertEqual(signal.status(at: start.advanced(by: .seconds(11))), .checking)
+        XCTAssertEqual(signal.status(at: start.advanced(by: .seconds(12))), .offline)
+        let reply = start.advanced(by: .seconds(14))
+        signal.observe(1_700_000_010, now: now.addingTimeInterval(14), tick: reply)
+        XCTAssertEqual(signal.status(at: reply), .online)
+        let expiry = start.advanced(by: .seconds(45))
+        XCTAssertEqual(signal.deadline, expiry)
+        signal.observe(1_700_000_010, now: now, tick: reply.advanced(by: .seconds(2)))
+        signal.observe(1_700_000_009, now: now, tick: reply.advanced(by: .seconds(3)))
+        XCTAssertEqual(signal.deadline, expiry)
+        XCTAssertEqual(signal.status(at: expiry), .offline)
+        signal.observe(1_700_000_045, now: now.addingTimeInterval(45), tick: expiry)
+        XCTAssertEqual(signal.status(at: expiry), .online)
+        signal.failed()
+        XCTAssertEqual(signal.status(at: expiry), .unavailable)
+        signal.observe(1_700_000_045, now: now.addingTimeInterval(47), tick: expiry.advanced(by: .seconds(2)))
+        XCTAssertEqual(signal.status(at: expiry.advanced(by: .seconds(2))), .online)
+        XCTAssertEqual(signal.status(at: expiry.advanced(by: .seconds(35))), .offline)
+    }
+
+    func testStaleOrFutureComputerSignalDoesNotChangeTheStatus() {
+        let instant = ContinuousClock().now
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        var signal = DesktopPresence(start: instant)
+        signal.observe(1_699_999_965, now: now, tick: instant)
+        signal.observe(1_700_000_006, now: now, tick: instant)
+        XCTAssertNil(signal.lastStamp)
+        XCTAssertEqual(signal.status(at: instant), .checking)
+        XCTAssertEqual(signal.status(at: instant.advanced(by: .seconds(12))), .offline)
+    }
+
     private func file(_ id: String) -> DropFile {
         DropFile(id: id, name: "报价.txt", size: 3, ts: 1)
     }

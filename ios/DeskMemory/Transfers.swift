@@ -139,6 +139,41 @@ struct ReceiptPlan {
     }
 }
 
+// The desktop echoes a signed phone timestamp. Polling the same marker must
+// never extend its life. A successful file listing alone says nothing about
+// whether the computer is awake.
+struct DesktopPresence: Equatable {
+    enum Status: String {
+        case checking, online, offline, unavailable
+    }
+    typealias Tick = ContinuousClock.Instant
+    private(set) var lastStamp: Int64?
+    private var reachable: Bool?
+    private(set) var deadline: Tick
+
+    init(start: Tick = .now) {
+        // The desktop may be between its six-second idle inbox checks.
+        deadline = start.advanced(by: .seconds(12))
+    }
+
+    mutating func observe(_ stamp: Int64?, now: Date = .now, tick: Tick = .now) {
+        reachable = true
+        guard let stamp, lastStamp.map({ stamp > $0 }) ?? true else { return }
+        let age = now.timeIntervalSince1970 - Double(stamp)
+        guard age >= -5, age < ImportReceipt.desktopLifetime else { return }
+        lastStamp = stamp
+        deadline = tick.advanced(by: .seconds(ImportReceipt.desktopLifetime - max(0, age)))
+    }
+
+    mutating func failed() { reachable = false }
+
+    func status(at tick: Tick = .now) -> Status {
+        if reachable == false { return .unavailable }
+        if tick >= deadline { return reachable == true ? .offline : .unavailable }
+        return lastStamp == nil ? .checking : .online
+    }
+}
+
 @MainActor
 final class TransferInbox: ObservableObject {
     struct Watch: Equatable {
@@ -163,6 +198,7 @@ final class TransferInbox: ObservableObject {
     @Published private(set) var received: DropFile?
     @Published private(set) var retries: [DropFile: String] = [:]
     @Published private(set) var local: Set<DropFile> = []
+    @Published private(set) var desktop = DesktopPresence()
     private var owner: Watch?
     private var generation = UUID()
     private var request: UUID?
@@ -174,6 +210,7 @@ final class TransferInbox: ObservableObject {
     private var cachedLoaded = false
 
     func clear() {
+        desktop = DesktopPresence()
         workerID = UUID()
         worker?.cancel()
         worker = nil
@@ -208,6 +245,9 @@ final class TransferInbox: ObservableObject {
     func watch(_ watch: Watch, connection: Connection) async {
         guard !Task.isCancelled, watch.mode == connection.modeID else { return }
         if owner?.mode != watch.mode { clear() }
+        if !watch.active || !watch.connected || owner?.active != true || owner?.connected != true {
+            desktop = DesktopPresence()
+        }
         let instance = UUID()
         generation = instance
         owner = watch
@@ -261,8 +301,11 @@ final class TransferInbox: ObservableObject {
             }
         }
         do {
-            let next = try await connection.files()
+            let (next, stamp) = try await connection.transferInbox()
             guard request == id, generation == instance, !Task.isCancelled, connection.modeID == watch.mode else { return }
+            var signal = desktop
+            signal.observe(stamp)
+            if signal != desktop { desktop = signal }
             if !state.known || state.items != next {
                 let history = connection.inboxHistory
                 let viewed = !state.known ? history?.viewed(in: next) : nil
@@ -280,6 +323,7 @@ final class TransferInbox: ObservableObject {
             guard request == id, generation == instance, !Task.isCancelled, !(error is CancellationError),
                   connection.modeID == watch.mode else { return }
             errors += 1
+            if desktop.status() != .unavailable { desktop.failed() }
             let issue = TransferIssue(error)
             if (watch.visible || manual || !state.known || errors >= 2) && problem != issue {
                 problem = issue
@@ -529,6 +573,45 @@ struct TransferTips: View {
     }
 }
 
+private struct ComputerIndicator: View {
+    let signal: DesktopPresence
+    // Only wake once at expiry, even if a slow Drive request is still in flight.
+    @State private var elapsed: DesktopPresence.Tick = .now
+
+    private var status: DesktopPresence.Status {
+        #if DEBUG && targetEnvironment(simulator)
+        if let sample = ProcessInfo.processInfo.environment["DM_UI_DESKTOP_SIGNAL"],
+           let value = DesktopPresence.Status(rawValue: sample) { return value }
+        #endif
+        return signal.status(at: max(elapsed, .now))
+    }
+
+    private var label: String {
+        switch status {
+        case .online: return wording("Computer online", "电脑在线")
+        case .offline: return wording("Computer offline", "电脑离线")
+        case .checking: return wording("Checking…", "正在检测电脑…")
+        case .unavailable: return wording("Status unknown", "状态未知")
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle().fill(status == .online ? Paper.success : Color.secondary)
+                .frame(width: 8, height: 8).accessibilityHidden(true)
+            Text(label).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .foregroundStyle(status == .online ? Paper.success : Paper.muted)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("transfer.computerStatus")
+        .task(id: signal.deadline) {
+            do { try await ContinuousClock().sleep(until: signal.deadline) } catch { return }
+            if !Task.isCancelled { elapsed = .now }
+        }
+    }
+}
+
 struct Transfers: View {
     @EnvironmentObject private var connection: Connection
     @EnvironmentObject private var inbox: TransferInbox
@@ -550,6 +633,12 @@ struct Transfers: View {
     @State private var cached: TransferFile?
 
     private var enabled: Bool { connection.cloudOnline }
+    private var showComputerStatus: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        if connection.isDemo && ProcessInfo.processInfo.environment["DM_UI_DESKTOP_SIGNAL"] != nil { return true }
+        #endif
+        return enabled
+    }
     private var canSend: Bool { enabled && inbox.receiving == nil && task == nil }
     private func size(_ count: Int) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(count), countStyle: .binary)
@@ -571,6 +660,11 @@ struct Transfers: View {
             }.padding(18)
         }
         .deskPage().navigationTitle(wording("Transfer", "秒传"))
+        .toolbar {
+            if showComputerStatus {
+                ToolbarItem(placement: .topBarTrailing) { ComputerIndicator(signal: inbox.desktop) }
+            }
+        }
         .overlay {
             if isTargeted && canSend {
                 Label(wording("Drop to send", "松开发送"), systemImage: "arrow.up.doc")
@@ -736,7 +830,7 @@ struct Transfers: View {
                     }
                     ProgressView(value: amount)
                     if delayed {
-                        Label(wording("Still waiting. Check your connection.", "仍在等待响应，请检查网络。"),
+                        Label(wording("Waiting for Google Drive…", "正在等待 Google Drive 响应…"),
                               systemImage: "clock")
                             .font(.caption).foregroundStyle(Paper.muted)
                             .accessibilityIdentifier("transfer.waiting")

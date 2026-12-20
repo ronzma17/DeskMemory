@@ -4,6 +4,8 @@ import XCTest
 private let sampleChannel = String(repeating: "a", count: 32)
 private let presenceLabel = "dm1-" + sampleChannel + "-d-6fa2ad46c9f17f75e3d835d36b6b41a6"
 private let presenceValue = "1700000000:977e70e5197653efa4930107917bf126"
+private let desktopLabel = "dm1-" + sampleChannel + "-p-2ee2b9d98d306d39013a5fd4e1999de4"
+private let desktopValue = "1700000000:fabb5ae6c917ea186d799d76b5f25c90"
 private let sampleLabel = "dm1-" + sampleChannel + "-p-" + String(repeating: "b", count: 32)
 
 // Synthetic desktop bytes produced by deskmemory.phone_drive with bytes(range(32)).
@@ -13,6 +15,15 @@ private let sealedContent = "SCIPmmUAZoE0DG0zKLwCFOZ5W6PTvnVzBcn2RVzkRmF3jXEZtCJ
 
 /// No network or Google account is used, including on the simulator.
 private final class DriveFixtureProtocol: URLProtocol {
+    private final class Counter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        func increment() { lock.withLock { count += 1 } }
+        var value: Int { lock.withLock { count } }
+    }
+    private static let desktopPolls = Counter()
+    static var pollCount: Int { desktopPolls.value }
+
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
@@ -31,7 +42,9 @@ private final class DriveFixtureProtocol: URLProtocol {
             send(200, try! JSONSerialization.data(withJSONObject: object))
         }
         let auth = request.value(forHTTPHeaderField: "Authorization") ?? ""
-        guard ["Bearer sample", "Bearer revised", "Bearer damaged"].contains(auth) else {
+        if auth == "Bearer desktop" { Self.desktopPolls.increment() }
+        guard ["Bearer sample", "Bearer revised", "Bearer damaged", "Bearer desktop",
+               "Bearer full", "Bearer badReply"].contains(auth) else {
             send(401, Data())
             return
         }
@@ -48,6 +61,37 @@ private final class DriveFixtureProtocol: URLProtocol {
                               "description": auth == "Bearer damaged" ? presenceValue + "x" : presenceValue]
                 json(["files": [marker]])
             } else if args["q"]?.contains("name contains 'dm1-" + sampleChannel + "-p-'") == true {
+                let reply = ["name": desktopLabel, "id": "desktop", "description": desktopValue]
+                if auth == "Bearer desktop" {
+                    var older = reply
+                    older["description"] = ImportReceipt.desktop(channel: sampleChannel, key: sampleKey, at: 1699999999)
+                    older["size"] = "0"
+                    older["id"] = "older"
+                    json(["files": [reply, entry, older]])
+                    return
+                }
+                if auth == "Bearer full" {
+                    guard args["pageSize"] == "101" else { send(400, Data()); return }
+                    var rows = [reply]
+                    for index in 0..<100 {
+                        var file = entry
+                        file["id"] = "incoming_\(index)"
+                        rows.append(file)
+                    }
+                    json(["files": rows])
+                    return
+                }
+                if auth == "Bearer badReply" {
+                    var rows = [entry]
+                    for (key, value) in [("name", presenceLabel), ("size", "1"), ("id", "bad/id"),
+                                         ("description", presenceValue), ("description", desktopValue + "x")] {
+                        var altered = reply
+                        altered[key] = value
+                        rows.append(altered)
+                    }
+                    json(["files": rows])
+                    return
+                }
                 var altered = entry
                 altered["name"] = sampleLabel.replacingOccurrences(of: "-p-", with: "-d-")
                 json(["files": [entry, altered]])
@@ -86,6 +130,51 @@ private final class DriveFixtureProtocol: URLProtocol {
 }
 
 final class PhoneDriveTests: XCTestCase {
+    func testDesktopReplyMatchesPythonAndExpiresFromPhoneTime() {
+        let time = Date(timeIntervalSince1970: 1700000000)
+        func read(_ value: String, age: TimeInterval = 0) -> Int64? {
+            ImportReceipt.desktopStamp(value, channel: sampleChannel, key: sampleKey,
+                                      now: time.addingTimeInterval(age))
+        }
+        XCTAssertEqual("dm1-" + sampleChannel + "-p-" + ImportReceipt.desktop(channel: sampleChannel, key: sampleKey),
+                       desktopLabel)
+        XCTAssertEqual(ImportReceipt.desktop(channel: sampleChannel, key: sampleKey, at: 1700000000), desktopValue)
+        XCTAssertEqual(read(desktopValue, age: 34.9), 1700000000)
+        XCTAssertNil(read(desktopValue, age: 35))
+        XCTAssertEqual(read(desktopValue, age: -5), 1700000000)
+        XCTAssertNil(read(desktopValue, age: -6))
+        XCTAssertNil(read(presenceValue))
+        XCTAssertNil(read("0" + desktopValue))
+        XCTAssertNil(read(desktopValue + ":"))
+        XCTAssertNil(read(ImportReceipt.desktop(channel: String(repeating: "b", count: 32), key: sampleKey, at: 1700000000)))
+        XCTAssertNil(read(ImportReceipt.desktop(channel: sampleChannel, key: Data(repeating: 1, count: 32), at: 1700000000)))
+    }
+
+    func testInboxReadsFreshDesktopReplyAlongsideFilesInOnePoll() async throws {
+        let http = DriveTransport.makeSession(protocols: [DriveFixtureProtocol.self])
+        defer { http.invalidateAndCancel() }
+        let now = Date(timeIntervalSince1970: 1700000000)
+        let drive = PhoneDrive(channel: sampleChannel, key: sampleKey, token: "desktop", http: http)
+        let before = DriveFixtureProtocol.pollCount
+        let inbox = try await drive.inbox(now: now)
+        XCTAssertEqual(DriveFixtureProtocol.pollCount, before + 1)
+        XCTAssertEqual(inbox.desktopStamp, 1700000000)
+        XCTAssertEqual(inbox.files.map(\.name), ["报价.txt"])
+        let stale = try await drive.inbox(now: now.addingTimeInterval(35))
+        XCTAssertNil(stale.desktopStamp)
+        XCTAssertEqual(stale.files, inbox.files)
+        let full = PhoneDrive(channel: sampleChannel, key: sampleKey, token: "full", http: http)
+        let page = try await full.inbox(now: now)
+        XCTAssertEqual(page.files.count, 100)
+        XCTAssertEqual(page.desktopStamp, 1700000000)
+        for token in ["badReply", "sample"] {
+            let other = PhoneDrive(channel: sampleChannel, key: sampleKey, token: token, http: http)
+            let result = try await other.inbox(now: now)
+            XCTAssertNil(result.desktopStamp)
+            XCTAssertEqual(result.files, inbox.files)
+        }
+    }
+
     func testReceiptMatchesDesktopAndDoesNotRequireAFileUpload() async throws {
         let http = DriveTransport.makeSession(protocols: [DriveFixtureProtocol.self])
         defer { http.invalidateAndCancel() }

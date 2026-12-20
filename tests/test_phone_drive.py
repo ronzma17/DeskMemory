@@ -1,9 +1,13 @@
 """Exercise the mobile transport without a real Google account or any user data."""
 import base64
+import hmac
 import io
 import json
+import threading
+import time
 from datetime import datetime, timezone
 from email.parser import BytesParser
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -17,6 +21,8 @@ CHANNEL = "a" * 32
 PREFIX = f"dm1-{CHANNEL}-"
 TOKEN = "fake"
 LIVE = lambda: True
+DESKTOP_MARKER = PREFIX + "p-2ee2b9d98d306d39013a5fd4e1999de4"
+DESKTOP_PROOF = "1700000000:fabb5ae6c917ea186d799d76b5f25c90"
 
 
 class Reply(io.BytesIO):
@@ -74,6 +80,18 @@ class FakeDrive:
             assert q.startswith(f"name contains '{PREFIX}") or q.startswith(f"name = '{PREFIX}")
             # Deliberately include unrelated results to check local validation.
             return Reply({"files": list(self.files.values())})
+        if method in ("POST", "PATCH") and path.startswith(drive.API):
+            body = json.loads(data)
+            assert query == {"fields": ["id"]}
+            if method == "POST":
+                assert path == drive.API and body["parents"] == ["appDataFolder"]
+                assert body["mimeType"] == "application/octet-stream"
+                fid = self.insert(body["name"], b"", body["description"])
+            else:
+                fid = path.rsplit("/", 1)[1]
+                assert set(body) == {"description"} and self.content[fid] == b""
+                self.files[fid]["description"] = body["description"]
+            return Reply({"id": fid})
         if method == "POST" and query.get("uploadType") == ["multipart"]:
             assert path == drive.UPLOAD and query["fields"] == ["id,name,size"]
             assert int(headers["Content-Length"]) == len(data)
@@ -545,8 +563,6 @@ def test_presence_has_a_finite_lease_without_extra_requests(env, monkeypatch):
 
 
 def test_presence_rejects_stale_replayed_and_wrong_pair_signals(env, monkeypatch):
-    import hmac
-
     api, new, _ = env
     box = new()
     now = 1700000000
@@ -576,3 +592,120 @@ def test_presence_rejects_stale_replayed_and_wrong_pair_signals(env, monkeypatch
     second = new()
     assert second.receive(LIVE) == 0 and not second.phone_online
     assert box._presence_name not in api.deleted
+
+
+@pytest.fixture
+def responding(env, monkeypatch):
+    api, new, tokens = env
+    box = new()
+    clock = [1700000000]
+    monkeypatch.setattr(pd, "time", SimpleNamespace(time=lambda: clock[0], monotonic=time.monotonic))
+    box._next_cleanup = time.monotonic() + 600
+    box.on_foreground = lambda stamp: box.reply_presence(stamp, LIVE)
+    fid = api.insert(box._presence_name, b"")
+
+    def pulse(elapsed=0):
+        clock[0] = stamp = 1700000000 + elapsed
+        raw = f"DeskMemory:foreground:v1:{CHANNEL}:{stamp}".encode()
+        api.files[fid]["description"] = f"{stamp}:" + hmac.digest(KEY, raw, "sha256")[:16].hex()
+        return box.receive(LIVE)
+
+    yield api, box, tokens, pulse, clock
+    wait_for_reply(box)
+
+
+def wait_for_reply(box):
+    assert box._reply_lock.acquire(timeout=3)
+    box._reply_lock.release()
+
+
+def test_desktop_reply_matches_phone_and_reuses_marker_across_sessions(responding):
+    api, box, tokens, pulse, _ = responding
+    assert pulse() == 0
+    wait_for_reply(box)
+    assert [m for m, _ in api.calls] == ["GET", "GET", "POST"]
+    row, = [r for r in api.files.values() if r["name"] == DESKTOP_MARKER]
+    assert row["description"] == DESKTOP_PROOF and row["size"] == "0"
+    assert not box.inbox.exists() and not api.deleted
+    api.calls.clear()
+    assert pulse() == 0  # Re-reading an old foreground marker must not trigger a reply.
+    assert pulse(15) == 0
+    wait_for_reply(box)
+    assert [m for m, _ in api.calls] == ["GET", "GET", "PATCH"]
+    assert row["description"] == box._desktop_proof(1700000015)
+    box._desktop_id = None  # Simulate re-opening an existing session.
+    api.calls.clear()
+    assert pulse(30) == 0
+    wait_for_reply(box)
+    assert [m for m, _ in api.calls] == ["GET", "GET", "PATCH"]
+    assert row["description"] == box._desktop_proof(1700000030)
+    assert tokens == [1] and len(api.files) == 2 and not api.deleted
+
+
+@pytest.mark.parametrize("data,desc", [(b"data", DESKTOP_PROOF), (b"", "invalid"),
+                                         (b"", "1700000000:977e70e5197653efa4930107917bf126")])
+def test_desktop_reply_never_overwrites_files_or_foreign_signals(responding, data, desc):
+    api, box, _, pulse, _ = responding
+    fid = api.insert(DESKTOP_MARKER, data, desc)
+    assert pulse(15) == 0
+    wait_for_reply(box)
+    assert [m for m, _ in api.calls] == ["GET", "GET"]
+    assert api.files[fid]["description"] == desc and api.content[fid] == data
+    assert box._desktop_id is None
+
+
+@pytest.mark.parametrize("status", [401, 503, 0])
+def test_desktop_reply_failure_does_not_unpair_or_block_inbox(responding, monkeypatch, status):
+    api, box, tokens, pulse, _ = responding
+    pulse()
+    wait_for_reply(box)
+    assert box._desktop_id
+    fid = api.phone(b"arrived", "local.txt")
+    attempted = threading.Event()
+
+    def unavailable(method, *args, **kwargs):
+        if method == "PATCH":
+            attempted.set()
+            if not status:
+                raise TimeoutError
+            raise drive.DriveError("unavailable", status)
+        return api.request(method, *args, **kwargs)
+
+    monkeypatch.setattr(pd, "_http", unavailable)
+    assert pulse(15) == 1
+    wait_for_reply(box)
+    assert attempted.is_set() and box._desktop_id is None
+    assert not box.auth_failed and tokens == [1] and box.paired and box.phone_online
+    assert fid not in api.files and (box.inbox / "local.txt").read_bytes() == b"arrived"
+    monkeypatch.setattr(pd, "_http", api.request)
+    pulse(30)
+    wait_for_reply(box)
+    assert box._desktop_id and len(api.files) == 2 and tokens == [1]
+
+
+@pytest.mark.parametrize("expired", [True, False])
+def test_desktop_reply_is_nonblocking_serial_and_stops_if_locked_or_expired(responding, monkeypatch, expired):
+    api, box, _, pulse, clock = responding
+    entered, release = threading.Event(), threading.Event()
+    allowed = True
+    box.on_foreground = lambda stamp: box.reply_presence(stamp, lambda: allowed)
+
+    def slow(method, url, *args, **kwargs):
+        if DESKTOP_MARKER in url:
+            entered.set()
+            assert release.wait(3)
+        return api.request(method, url, *args, **kwargs)
+
+    monkeypatch.setattr(pd, "_http", slow)
+    try:
+        assert pulse() == 0 and entered.wait(2)
+        assert box._reply_lock.locked()
+        box.reply_presence(1700000000, LIVE)  # No second worker during the blocked lookup.
+        if expired:
+            clock[0] += pd.PRESENCE_SECONDS
+        else:
+            allowed = False
+    finally:
+        release.set()
+    wait_for_reply(box)
+    assert [m for m, _ in api.calls] == ["GET", "GET"] and not box._desktop_id

@@ -83,6 +83,8 @@ class Delivery:
         self.box = DriveBox(self.root, channel, key, self.inbox, token)
         if hasattr(self.box, "progress"):
             self.box.progress = self._progress
+        if hasattr(self.box, "on_foreground"):
+            self.box.on_foreground = lambda stamp: self.box.reply_presence(stamp, self._active)
 
     def _active(self):
         try:

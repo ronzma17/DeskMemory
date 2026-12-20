@@ -189,11 +189,16 @@ final class Connection: ObservableObject {
     }
 
     func files() async throws -> [DropFile] {
-        if isDemo { return [] }
+        let result = try await transferInbox()
+        return result.files
+    }
+
+    func transferInbox() async throws -> (files: [DropFile], desktopStamp: Int64?) {
+        if isDemo { return ([], nil) }
         let opened = try transferSnapshot()
-        let files = try await opened.withDrive { try await $0.files() }
+        let result = try await opened.withDrive { try await $0.inbox() }
         guard opened === snapshot else { throw CancellationError() }
-        return files
+        return result
     }
 
     // Selecting another computer, removing a profile or cancelling in the

@@ -151,7 +151,9 @@ def _http(method, url, token, data=None, headers=None):
         # Keep the larger timeout for streaming downloads and resumable PUTs.
         small = (method == "GET" and url.startswith(drive.API + "?") or
                  method == "POST" and "uploadType=multipart" in url)
-        return urllib.request.build_opener(_NoRedirect).open(request, timeout=15 if small else 45)
+        metadata_write = method in ("POST", "PATCH") and url.startswith(drive.API)
+        timeout = 8 if metadata_write else 15 if small else 45
+        return urllib.request.build_opener(_NoRedirect).open(request, timeout=timeout)
     except urllib.error.HTTPError as exc:
         if exc.code == 308 and method == "PUT":  # Drive resumable upload, not a redirect
             return exc
@@ -299,6 +301,11 @@ class DriveBox(ReceiptInbox):
         self._presence = hmac.new(key, b"DeskMemory:foreground:v1:" + channel.encode("ascii"), "sha256")
         self._presence_name = self.prefix + "d-" + self._presence.hexdigest()[:32]
         self._recent = (0, 0.0, 0.0)  # last signed timestamp, monotonic and wall-clock deadlines
+        self.on_foreground = lambda stamp: None
+        self._desktop = hmac.new(key, b"DeskMemory:desktop:v1:" + channel.encode("ascii"), "sha256")
+        self._desktop_name = self.prefix + "p-" + self._desktop.hexdigest()[:32]
+        self._desktop_id = None
+        self._reply_lock = threading.Lock()
         self.paired_at = 0.0  # only a *new* import may dismiss an open QR
         self._last_confirmation = self._load_pair()
         self.auth_failed = False
@@ -373,6 +380,71 @@ class DriveBox(ReceiptInbox):
             seconds = PRESENCE_SECONDS - max(0, age)
             self._recent = stamp, time.monotonic() + seconds, time.time() + seconds
             self._remember_pair()
+            try:
+                self.on_foreground(stamp)
+            except Exception:
+                pass  # A failed status light cannot interrupt a file delivery.
+
+    def _desktop_proof(self, stamp):
+        mac = self._desktop.copy()
+        mac.update(b":" + str(stamp).encode("ascii"))
+        return f"{stamp}:" + mac.hexdigest()[:32]
+
+    def _advisory(self, active, method, url, **kwargs):
+        # A successful inbox list already supplied a token. Do not refresh,
+        # invalidate or revoke the actual transfer session for a status light.
+        with self._guard:
+            token = self._token if self._expiry > time.monotonic() else None
+        if not token:
+            raise PermissionError
+        _check(active)
+        return _http(method, url, token, **kwargs)
+
+    def _write_reply(self, stamp, active):
+        # The phone supplied this timestamp. Echoing it under a separate
+        # domain keeps the response independent of the desktop's clock.
+        fid = self._desktop_id
+        if not fid:
+            rows, _ = self._list(self._desktop_name, active, advisory=True)
+            if rows:
+                row = rows[0]
+                desc = row.get("description")
+                proof = _PRESENCE.fullmatch(desc) if isinstance(desc, str) else None
+                if (str(row.get("size", 0)) != "0" or not proof or
+                        not hmac.compare_digest(desc, self._desktop_proof(int(proof[1])))):
+                    return  # Never repurpose a transfer or an unverified marker.
+                fid = row["id"]
+                if int(proof[1]) == stamp:
+                    self._desktop_id = fid
+                    return
+        body = {"description": self._desktop_proof(stamp)}
+        if not fid:
+            body.update(name=self._desktop_name, parents=["appDataFolder"], mimeType="application/octet-stream")
+        url = drive.API + ("/" + fid if fid else "") + "?fields=id"
+        with self._advisory(active, "PATCH" if fid else "POST", url, data=json.dumps(body).encode(),
+                            headers={"Content-Type": "application/json; charset=UTF-8"}) as response:
+            saved = _json(response).get("id")
+            if not isinstance(saved, str) or not _DRIVE_ID.fullmatch(saved) or (fid and saved != fid):
+                raise ValueError("Invalid presence response")
+            self._desktop_id = saved
+
+    def reply_presence(self, stamp, active):
+        """At most one best-effort reply per fresh phone signal, without polling."""
+        if self._recent[0] != stamp or not self.phone_online or not self._reply_lock.acquire(False):
+            return
+
+        def run():
+            try:
+                self._write_reply(stamp, lambda: self._recent[0] == stamp and self.phone_online and active())
+            except Exception:
+                self._desktop_id = None  # Re-discover after deletion or a lost response.
+            finally:
+                self._reply_lock.release()
+
+        try:
+            threading.Thread(target=run, daemon=True, name="phone-presence").start()
+        except Exception:
+            self._reply_lock.release()
 
     def _access_token(self, active):
         # At most one lane refreshes authorization. Network I/O never owns
@@ -415,7 +487,7 @@ class DriveBox(ReceiptInbox):
                     if self._token == token:
                         self._expiry = 0.0
 
-    def _list(self, label, active, *, prefix=False, cursor="", before=None):
+    def _list(self, label, active, *, prefix=False, cursor="", before=None, advisory=False):
         # All labels come from validated hex IDs and fixed literals, never a user filename.
         clause = f"name {'contains' if prefix else '='} '{label}' and trashed = false"
         if before:
@@ -425,7 +497,8 @@ class DriveBox(ReceiptInbox):
                      fields="nextPageToken,files(id,name,size,description,createdTime,modifiedTime,version,mimeType)")
         if cursor:
             query["pageToken"] = cursor
-        with self._call(active, "GET", drive.API + "?" + urllib.parse.urlencode(query)) as response:
+        call = self._advisory if advisory else self._call
+        with call(active, "GET", drive.API + "?" + urllib.parse.urlencode(query)) as response:
             page = _json(response)
             server_date = response.headers.get("Date")
         rows = []
@@ -441,6 +514,8 @@ class DriveBox(ReceiptInbox):
                     continue
             elif name != label:
                 continue
+            if name == self._desktop_name and not advisory:
+                continue  # The reply is never a candidate for file expiry.
             if name == self._presence_name:
                 # Piggyback on existing inbox polling, before any slow downloads.
                 # This metadata-only item is never shown, downloaded, or deleted.
