@@ -49,7 +49,7 @@ class SmartTiming:
     QUIET = .8
     SETTLE = 1.5
     MAX_DELAY = 2.
-    DISTINCT_GAP = 2.5  # require two quiet polls before treating activity as a new burst
+    DISTINCT_GAP = 2.5  # normally require two quiet polls before a new burst
 
     def __init__(self, idle=None):
         self._idle = idle if idle is not None else _idle_seconds
@@ -65,6 +65,8 @@ class SmartTiming:
 
     def _reset_action(self):
         self._sustained_at = float("inf")
+        self._loaded = self._reviewed = False
+        self._recover_at = float("inf")
         self._sustained = False
         self._recent_until = self._review_until = self._action_until = float("-inf")
 
@@ -77,6 +79,7 @@ class SmartTiming:
             # by one tick only when it will still precede the regular check.
             self._follow = now + self.SETTLE + (1. if self._defer_load else 0.)
             self._next_loading = now + 15.
+            self._loaded = True
 
     def due(self, now: float, last_grab: float, every: float, *,
             switched: bool = False, changed: bool = False, new_app: bool = False) -> bool:
@@ -116,17 +119,22 @@ class SmartTiming:
                      and elapsed > idle + .1)
         except Exception:
             # Sensor failures must never interrupt normal recording.
+            idle = None
             active = brief = False
 
         # A one-second confirmation may immediately follow a regular
         # sample. Only an armed, distinct transition can sample again on
-        # the next tick. Spend a full early credit and clear the sequence.
+        # the next tick. Charge the fraction of a regular interval
+        # brought forward. A regular due tick needs no early credit.
         refill = 2 * every
         if (active and not self._was_active and self._follow is None
                 and self._distinct_after <= now <= self._action_until
                 and elapsed >= 1. and now + refill >= self._next_early):
+            reviewed = self._reviewed
             self._reset_action()
-            self._next_early = max(now, self._next_early) + refill
+            self._next_early = max(now, self._next_early) + 2 * max(0., every - elapsed)
+            if reviewed:
+                self._recover_at = now + refill
             # If input continues on the next poll, this was the start
             # of another edit. Preserve the already established quiet
             # gap so its settled frame can use the remaining allowance.
@@ -135,8 +143,12 @@ class SmartTiming:
         # A just-ended burst also looks "brief" to the next poll. Counting
         # it twice would incorrectly extend the gap between separate bursts.
         if active or (brief and not self._was_active):
+            self._recover_at = float("inf")
             if not self._was_active:
-                self._distinct = now >= self._distinct_after
+                # A settled draft can be on screen for just one tick.
+                # Only a prior review hint permits the shorter pause.
+                gap = 1. if now <= self._review_until else 0.
+                self._distinct = now + gap >= self._distinct_after
             # An unspent hint may outlive a brief scroll. Do not add the
             # intervening quiet time to the length of the new burst.
             if not self._was_active or now >= self._distinct_after:
@@ -160,6 +172,16 @@ class SmartTiming:
         if active or settling:
             return False
 
+        # A review and a leading probe can put two checks close together.
+        # Keep the first periodic check and defer only the second by one
+        # tick after uninterrupted idle. A single direct submit stays on
+        # the normal cadence. Input or navigation cancels the deferral.
+        if (self._follow is None and every <= elapsed < every + 1.
+                and self._recover_at <= now < self._recover_at + self.MAX_DELAY
+                and idle is not None and math.isfinite(idle) and idle >= refill):
+            self._recover_at = float("inf")
+            return False
+
         if elapsed < every:
             if elapsed < 2.:
                 return False
@@ -172,18 +194,25 @@ class SmartTiming:
                     return False
                 self._next_early = max(now, self._next_early) + refill
         if self._was_active and self._follow is None:
-            # A short review may precede or follow an edit. Require at least
-            # one sustained burst so two short scrolls cannot arm a probe.
+            # A short interaction after a loading screen can be a full
+            # edit. Let the first settled burst use this one-shot hint
+            # only during the loading cooldown. Still require a separate
+            # review before considering a leading sample.
+            after_load = (self._loaded and now <= self._next_loading
+                          and now >= self._sustained_at - every + 2)
+            self._loaded = False
             paired = self._distinct and (
                 now <= self._review_until or (self._sustained and now <= self._recent_until)
             )
             if paired:
+                self._reviewed = True
                 self._action_until = now + every + self.MAX_DELAY
                 self._review_until = float("-inf")
-            elif self._sustained:
+            elif self._sustained or after_load:
                 # If an uninterrupted edit has continued for two more
                 # recharge periods, allow a direct submit without review.
                 if now >= self._sustained_at + 2 * refill:
+                    self._reviewed = False
                     self._action_until = now + every
                 else:
                     self._review_until = now + 2 * refill
