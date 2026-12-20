@@ -555,12 +555,15 @@ class Store:
             # Drive a *streaming* query from the timestamp index. Unary + keeps
             # the IN subquery a membership test rather than a loop over every
             # matching line for each capture. The reverse index covers both ids.
+            # A menu or table can match many lines on the same screen.
+            # Return the title/path once per capture and use the same
+            # snippet tie-break as the small-result path.
             rows = self.conn.execute(
-                "SELECT c.id, c.ts, c.app, cl.line_id, c.image_path, c.window_title"
+                "SELECT c.id, c.ts, c.app, MIN(cl.line_id), c.image_path, c.window_title"
                 " FROM captures c INDEXED BY idx_captures_ts"
                 " CROSS JOIN capture_lines cl INDEXED BY idx_capture_lines_capture ON cl.capture_id = c.id"
                 f" WHERE c.ts >= ? AND c.ts < ? AND +cl.line_id IN ({source})"
-                " ORDER BY c.ts DESC, c.id DESC", (lo, hi, *args))
+                " GROUP BY c.ts, c.id ORDER BY c.ts DESC, c.id DESC", (lo, hi, *args))
             frames = rows
 
         # Build groups newest-first. The latest match owns the text and id.
