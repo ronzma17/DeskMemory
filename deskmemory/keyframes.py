@@ -323,7 +323,7 @@ def select(conn, candidates: list[Candidate], budget_bytes: int, *,
             for i, area in enumerate(areas):
                 costs[i] /= 1 + .10 * min(1, max(0, area - hd) / (uhd - hd))
                 if area >= uhd and features[i]:
-                    features[i][("uhd", int(frames[i][1] // 900))] = 4
+                    features[i][("uhd", int(frames[i][1] // 900))] = 8
     covered = set()
     chosen = set()
 
@@ -387,7 +387,10 @@ def select(conn, candidates: list[Candidate], budget_bytes: int, *,
     for outcome, group in outcomes.items():
         if all(frames[i][0] not in chosen for i in group):
             representatives.setdefault(outcome[0], []).append(max(group, key=score))
-    limit = budget_bytes // 5
+    # Reserve up to a quarter for results. At the smallest daily budget
+    # this leaves up to 5 MB for receipts, still leaving most of the day
+    # for other windows. Unused funds return to time coverage below.
+    limit = budget_bytes // 4
     # Cover different results before buying yet another similar receipt.
     unique = pick((max(g, key=score) for g in representatives.values()), limit)
     repeats = pick((i for g in representatives.values() for i in g), limit - unique)

@@ -248,3 +248,24 @@ def test_brief_failure_still_beats_an_ordinary_uhd_frame(store):
     frames = [frame(store, i, text) for i, text in enumerate(("Invoice 1234", "Invoice 1234\nPayment failed"))]
     sizes = {frames[0][0]: 3840*2160, frames[1][0]: 1920*1080}
     assert keyframes.select(store.conn, frames, 100_000, pixels=sizes) == {frames[1][0]}
+
+
+def test_small_budget_keeps_distinct_receipts_and_quiet_periods(store):
+    # 4.32 MB for short confirmations on a long day. A 4 MB result pool
+    # loses the last expensive confirmation to much cheaper nearby drafts.
+    frames, receipts = [], set()
+    for quarter in range(60):
+        for j in range(8):
+            done = j == 2 and quarter % 2 == 0
+            label = f"Invoice AB{30000 + quarter * 8 + j} $99.34"
+            if done:
+                label += "\nPayment approved"
+            row = frame(store, 900 * quarter + 5 * j, label, title=f"Page {j}",
+                        cost=144_000 if done else 40_000)
+            frames.append(row)
+            if done:
+                receipts.add(row[0])
+    selected = keyframes.select(store.conn, frames, 20_000_000)
+    assert len(receipts) == 30 and receipts <= selected
+    assert {r[1] // 900 for r in frames if r[0] in selected} == set(range(60))
+    assert sum(r[-1] for r in frames if r[0] in selected) <= 20_000_000
