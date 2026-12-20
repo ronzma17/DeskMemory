@@ -170,6 +170,23 @@ EPISODE_GAP_SEC = 10 * 60  # maximum span of a sighting within one app and local
 
 
 @dataclass
+class MatchImage:
+    """An alternate image whose capture also contains this sighting's search term."""
+    id: int
+    ts: float
+    image_path: str
+    window_title: str
+
+
+def _image_rank(path: str) -> int:
+    if not path:
+        return 0
+    if ".preview." in path:
+        return 2 if ".detail.preview." in path else 1
+    return 3  # kept screenshot (including a retained key frame)
+
+
+@dataclass
 class Hit:
     """One "sighting": a run of screenshots that showed the matching text."""
     id: int                 # latest matching screenshot in this sighting
@@ -180,6 +197,7 @@ class Hit:
     snippet: str
     last_ts: float = 0.0    # last screenshot in this sighting that still showed it
     frames: int = 1         # how many screenshots showed it
+    match_image: MatchImage | None = None  # never replace the newest capture's id/text
 
 
 def line_hash(text: str) -> int:
@@ -490,18 +508,27 @@ class Store:
 
     # ---------------------------------------------------------------- reading
     def search(self, query: str, limit: int = 20, since: float | None = None,
-               until: float | None = None) -> list[Hit]:
-        """Find sightings of `query`, newest first; optionally only since <= time < until."""
+               until: float | None = None, *, line_ids: tuple[int, ...] | None = None) -> list[Hit]:
+        """Find sightings, newest first. line_ids is for internally verified OCR token matches."""
         query = normalize(query).strip()  # same rules as stored text
         if not query or limit <= 0:
             return []
 
-        if len(query) >= 3:
+        if line_ids is not None:
+            # A substring search would reintroduce longer or embedded codes
+            # already rejected when verifying the candidate's token boundaries.
+            if not line_ids:
+                return []
+            source = "SELECT id AS lid FROM lines WHERE id IN (" + ",".join("?" for _ in line_ids) + ")"
+            args = line_ids
+        elif len(query) >= 3:
             arg = '"' + query.replace('"', '""') + '"'
             source = "SELECT rowid AS lid FROM lines_fts WHERE lines_fts MATCH ?"
+            args = (arg,)
         else:
             arg = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
             source = "SELECT id AS lid FROM lines WHERE text LIKE ? ESCAPE '\\'"
+            args = (arg,)
         lo = since if since is not None else float("-inf")
         hi = until if until is not None else float("inf")
         if lo >= hi:
@@ -512,7 +539,7 @@ class Store:
         # *links*, not distinct lines: a single menu label can occur on every frame.
         probe = self.conn.execute(
             f"SELECT cl.capture_id, cl.line_id FROM ({source}) AS m"
-            " CROSS JOIN capture_lines cl ON cl.line_id = m.lid LIMIT 769", (arg,)).fetchall()
+            " CROSS JOIN capture_lines cl ON cl.line_id = m.lid LIMIT 769", args).fetchall()
         if not probe:
             return []
         if len(probe) <= 768:
@@ -521,47 +548,61 @@ class Store:
                 matched[cid] = min(lid, matched.get(cid, lid))
             slots = ",".join("?" for _ in matched)
             rows = self.conn.execute(
-                f"SELECT id, ts, app FROM captures WHERE id IN ({slots}) AND ts >= ? AND ts < ?"
+                f"SELECT id, ts, app, image_path, window_title FROM captures WHERE id IN ({slots}) AND ts >= ? AND ts < ?"
                 " ORDER BY ts DESC, id DESC", (*matched, lo, hi))
-            frames = ((cid, ts, app, matched[cid]) for cid, ts, app in rows)
+            frames = ((cid, ts, app, matched[cid], path, title) for cid, ts, app, path, title in rows)
         else:
             # Drive a *streaming* query from the timestamp index. Unary + keeps
             # the IN subquery a membership test rather than a loop over every
             # matching line for each capture. The reverse index covers both ids.
             rows = self.conn.execute(
-                "SELECT c.id, c.ts, c.app, cl.line_id FROM captures c INDEXED BY idx_captures_ts"
+                "SELECT c.id, c.ts, c.app, cl.line_id, c.image_path, c.window_title"
+                " FROM captures c INDEXED BY idx_captures_ts"
                 " CROSS JOIN capture_lines cl INDEXED BY idx_capture_lines_capture ON cl.capture_id = c.id"
                 f" WHERE c.ts >= ? AND c.ts < ? AND +cl.line_id IN ({source})"
-                " ORDER BY c.ts DESC, c.id DESC", (lo, hi, arg))
+                " ORDER BY c.ts DESC, c.id DESC", (lo, hi, *args))
             frames = rows
 
-        # Build groups newest-first. Keep the latest image, but retain both
-        # ends of the interval for the timeline. Finish the last visible group.
+        # Build groups newest-first. The latest match owns the text and id.
+        # An older matching image can improve its illustration, never its identity.
         hits: list[Hit] = []
+        line_for_hit = []
         last_id = last_day = None
         try:
-            for cid, ts, app, lid in frames:
+            for cid, ts, app, lid, path, title in frames:
                 if cid == last_id:
                     continue
                 last_id = cid
                 app = app or ""
+                title = title or ""
                 day = date.fromtimestamp(ts)
                 if (hits and hits[-1].app == app and last_day == day
                         and hits[-1].last_ts - ts <= EPISODE_GAP_SEC):
-                    hits[-1].ts = ts
-                    hits[-1].frames += 1
+                    hit = hits[-1]
+                    hit.ts = ts
+                    hit.frames += 1
+                    if path and best < (3, True):
+                        rank = (_image_rank(path), title == hit.window_title)
+                        if rank > best:
+                            best = rank
+                            hit.match_image = MatchImage(cid, ts, path, title)
                     continue
                 if len(hits) == limit:
                     break
                 last_day = day
-                # Avoid loading titles, paths and highlighted text for every
-                # occurrence. One result needs only the representative frame.
-                path, title, text = self.conn.execute(
-                    "SELECT c.image_path, c.window_title, l.text FROM captures c, lines l"
-                    " WHERE c.id = ? AND l.id = ?", (cid, lid)).fetchone()
-                hits.append(Hit(cid, ts, path, app, title or "", make_snippet(text, query), ts, 1))
+                best = (_image_rank(path), True)
+                hits.append(Hit(cid, ts, path, app, title, "", ts, 1))
+                line_for_hit.append(lid)
         finally:
             rows.close()
+        # Only fetch the selected OCR lines. Batch them instead of querying
+        # once per group or retransmitting long lines for every matching frame.
+        for start in range(0, len(hits), 500):
+            ids = line_for_hit[start:start + 500]
+            slots = ",".join("?" for _ in ids)
+            texts = dict(self.conn.execute(f"SELECT id, text FROM lines WHERE id IN ({slots})", ids))
+            for i, lid in enumerate(ids, start):
+                hits[i].snippet = make_snippet(texts[lid], query)
         return hits
 
     def capture_text(self, capture_id: int) -> str:

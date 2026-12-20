@@ -173,9 +173,14 @@ def qr_svg(text: str) -> str:
 
 # ---- turning store results into JSON-friendly dicts ---------------------------------------
 def hit_json(h) -> dict:
-    return {"id": h.id, "ts": h.ts, "last_ts": h.last_ts or h.ts, "frames": h.frames,
+    item = {"id": h.id, "ts": h.ts, "last_ts": h.last_ts or h.ts, "frames": h.frames,
             "app": h.app, "title": h.window_title, "snippet": h.snippet.replace("\n", " "),
             "image": _kind(h.image_path)}
+    if h.match_image:
+        pic = h.match_image
+        item["near"] = {"id": pic.id, "ts": pic.ts, "image": _kind(pic.image_path),
+                        "title": pic.window_title, "matched": True}
+    return item
 
 
 def _kind(rel: str) -> str:
@@ -200,9 +205,26 @@ def near_shot(conn, ts: float, app: str, title: str) -> dict | None:
 
 def with_near(conn, items: list[dict]) -> list[dict]:
     """Adds "near" (see near_shot) to the ones without a picture of their own."""
-    for x in items:
-        if not x.get("image") and x.get("ts"):
-            x["near"] = near_shot(conn, x.get("last_ts") or x["ts"], x.get("app") or "", x.get("title") or "")
+    missing = []
+    for i, x in enumerate(items):
+        if not x.get("image") and x.get("ts") and not (x.get("near") or {}).get("matched"):
+            x["near"] = None
+            missing.append((i, x.get("last_ts") or x["ts"], x.get("app") or "", x.get("title") or ""))
+    # Batch time-bounded probes for text-only results. The timestamp index
+    # keeps each window lookup local even when most old pictures have expired.
+    for start in range(0, len(missing), 200):
+        batch = missing[start:start + 200]
+        slots = ",".join("(?,?,?,?)" for _ in batch)
+        args = [v for row in batch for v in row]
+        for i, cid, ts in conn.execute(
+                f"WITH wanted(i,ts,app,title) AS (VALUES {slots}), ranked AS ("
+                " SELECT w.i, c.id, c.ts, ROW_NUMBER() OVER"
+                " (PARTITION BY w.i ORDER BY ABS(c.ts - w.ts), c.ts, c.id) AS rank"
+                " FROM wanted w CROSS JOIN captures c INDEXED BY idx_captures_ts"
+                " WHERE c.ts BETWEEN w.ts - ? AND w.ts + ? AND c.image_path != ''"
+                " AND c.app = w.app AND c.window_title = w.title)"
+                " SELECT i, id, ts FROM ranked WHERE rank = 1", (*args, NEAR_S, NEAR_S)):
+            items[i]["near"] = {"id": cid, "ts": ts}
     return items
 
 
@@ -2693,9 +2715,16 @@ class Api:
             from . import uploads
             ups = uploads.search(self.store, q, 10)
             hj = with_near(self.store.conn, [hit_json(h) for h in hits])
+            suggestions = []
+            if not hits and q.strip():
+                # Only the interactive UI may surface uncertain code matches.
+                # Keep them out of exact counts, timelines and AI evidence.
+                from .code_search import suggest
+                suggestions = with_near(self.store.conn, [
+                    dict(hit_json(h), suggestion=token) for token, h in suggest(self.store, q, limit=5)])
         return {"clips": self.clips.history.rows(q)[:10] if self.clips and q.strip() else [],
                 "q": q, "ms": round((time.perf_counter() - t0) * 1000, 1),
-                "hits": hj, "web": [web_json(w) for w in web],
+                "hits": hj, "suggestions": suggestions, "web": [web_json(w) for w in web],
                 "files": [file_json(f) for f in files], "notes": found, "uploads": ups}
 
     def _notes_alive(self, found: list[dict]) -> list[dict]:

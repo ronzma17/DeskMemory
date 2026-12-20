@@ -3596,6 +3596,8 @@ const I18N = {
     qSearchEx: ["invoice", "$28", "Alex", "Room 302", "flight", "pickup code", "resume"],
     qAskEx: ["What did I pay?", "When's my exam?", "Where's my CV?", "Who emailed me?", "What was the quote?"],
     searching: "Searching your memories…", found: "{0} sighting(s) in {1} ms", notSeen: "No matches found.",
+    srPossible: "Possible match", srNoExact: "No exact screen match. Check the scanned code before using it.",
+    srShownAt: "Matching image · {0}", srLatest: "Latest text · {0}", srOpenLatest: "Open latest record",
     noShot: "Text only<br>No screenshot available", onScreens: " · on {0} screens", keyShot: " · key screenshot",
     visits: " · {0} visits", nowAt: "now: ", maybeAt: "probably: ", gone: "gone", web: "Browser history", files: "Files",
     askHello: "Ask in your own words.<br>Only what's relevant is sent to the AI.",
@@ -3825,6 +3827,8 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     qSearchEx: ["发票", "¥28", "张三", "302 教室", "航班号", "取件码", "简历"],
     qAskEx: ["电费多少？", "哪天考试？", "简历在哪？", "谁发的邮件？", "上次报价多少？"],
     searching: "正在翻找记忆…", found: "找到 {0} 处，用时 {1} 毫秒", notSeen: "未找到相关内容。",
+    srPossible: "可能匹配", srNoExact: "未找到完全匹配的屏幕记录。使用前请核对识别出的编号。",
+    srShownAt: "匹配画面 · {0}", srLatest: "最新文字 · {0}", srOpenLatest: "打开最新记录",
     noShot: "只有文字<br>没有可用的截图", onScreens: " · 出现在 {0} 屏", keyShot: " · 关键截图",
     visits: " · 访问 {0} 次", nowAt: "现在在：", maybeAt: "可能在：", gone: "已经不在了", web: "浏览器记录", files: "文件",
     askHello: "用自己的话提问。<br>只发送与问题相关的内容给 AI。",
@@ -4054,6 +4058,8 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     qSearchEx: ["發票", "$28", "張三", "302 教室", "航班號", "取件碼", "履歷"],
     qAskEx: ["電費多少？", "哪天考試？", "履歷在哪？", "誰寄的信？", "上次報價多少？"],
     searching: "正在翻找記憶…", found: "找到 {0} 處，用時 {1} 毫秒", notSeen: "未找到相關內容。",
+    srPossible: "可能符合", srNoExact: "找不到完全符合的螢幕記錄。使用前請核對辨識出的編號。",
+    srShownAt: "符合的畫面 · {0}", srLatest: "最新文字 · {0}", srOpenLatest: "開啟最新記錄",
     noShot: "僅有文字<br>沒有可用的截圖", onScreens: " · 出現在 {0} 個畫面", keyShot: " · 關鍵截圖",
     visits: " · 造訪 {0} 次", nowAt: "現在在：", maybeAt: "可能在：", gone: "已經不在了", web: "瀏覽器紀錄", files: "檔案",
     askHello: "用自己的話提問。<br>只傳送與問題相關的內容給 AI。",
@@ -5327,16 +5333,26 @@ $("nTodos").onclick = () => { restoreTodoLayout(); setPage("todos"); showTodos()
 $("nFavs").onclick = () => { setPage("favs"); showFavs().catch(showErr); };
 
 // ---- search ---------------------------------------------------------------------------------
+// An alternate must be a verified match to open as that image. A nearby,
+// unrelated stand-in retains its label and the original record's identity.
+function searchPhoto(h) { return h.near?.matched ? h.near : h; }
+function openSearchHit(h, term) { return openViewer(searchPhoto(h).id, h.suggestion || term); }
+const searchClock = ts => fmt(ts, false) + ":" + pad(new Date(ts * 1000).getSeconds());
 async function search(q, noteKey, results) {
   if (!results) $("main").innerHTML = memoryLoad();
   const r = results || await api(`/api/search?q=${encodeURIComponent(q)}`);
+  const rows = r.hits.length ? r.hits : r.suggestions || [];
   const when = (h) => {
+    const photo = searchPhoto(h);
     const span = h.frames > 1 && fmt(h.last_ts, false) !== fmt(h.ts, false) ? `–${fmt(h.last_ts, false)}` : "";
-    const preview = h.image === "preview" ? ` <span class="previewOnly" title="${esc(t("spSmartPreviewInfo"))}">${t("spSmartPreviewOnly")}</span>` : "";
-    return `${fmt(h.ts)}${span}${h.frames > 1 ? t("onScreens", h.frames) : ""}${h.image === "key" ? t("keyShot") : ""}${preview}`;
+    const preview = photo.image === "preview" ? ` <span class="previewOnly" title="${esc(t("spSmartPreviewInfo"))}">${t("spSmartPreviewOnly")}</span>` : "";
+    const suggestion = h.suggestion ? `<div style="overflow-wrap:anywhere"><b>${t("srPossible")} · ${esc(h.suggestion)}</b></div>` : "";
+    const source = photo === h ? "" : `<div class="ellip">${t("srShownAt", searchClock(photo.ts))}${photo.title && photo.title !== h.title ? " · " + esc(photo.title) : ""}</div>`;
+    const latest = photo === h ? "" : `<div>${t("srLatest", searchClock(h.last_ts))}</div>`;
+    return `${suggestion}${fmt(h.ts)}${span}${h.frames > 1 ? t("onScreens", h.frames) : ""}${source}${photo.image === "key" ? t("keyShot") : ""}${preview}${latest}`;
   };
-  const hits = r.hits.map((h, k) => {
-    const pic = picOr(h, 240, "thumb") || `<div class="noimg">${t("noShot")}</div>`;
+  const hits = rows.map((h, k) => {
+    const pic = picOr(searchPhoto(h), 240, "thumb") || `<div class="noimg">${t("noShot")}</div>`;
     return `<div class="hit${k ? "" : " on"}" data-k="${k}" data-id="${h.id}" tabindex="0">${pic}<div style="min-width:0">
       <div class="meta">${when(h)}</div>
       <div class="where ellip">${app(h.app)} — ${esc(h.title)}</div><div style="font-size:13.5px;overflow-wrap:anywhere">${marks(h.snippet)}</div></div></div>`;
@@ -5361,7 +5377,8 @@ async function search(q, noteKey, results) {
       <div class="ntxt"><b>${esc(n.text)}</b><span class="ellip">${esc(nwhat(n))}</span></div>
       <button class="btn sm" data-ngo="${i}">${t("jOpen")}</button></div>`).join("")}</div>` : "";
   $("main").innerHTML = `<div class="meta" style="margin-bottom:12px">${t("found", r.hits.length + (r.clips?.length||0), r.ms)}</div>${clipResults(r.clips)}${notesHtml}
-    ${r.hits.length ? `<div class="sres"><div class="slist">${hits}${extra}</div><div class="spv" id="spv"></div></div>`
+    ${!r.hits.length && rows.length ? `<p>${t("srNoExact")}</p>` : ""}
+    ${rows.length ? `<div class="sres"><div class="slist">${hits}${extra}</div><div class="spv" id="spv"></div></div>`
       : r.clips?.length || N.length || U.length || r.files.length || r.web.length ? extra : `<div class="empty">${statusArt(16)}${t("notSeen")}</div>${extra}`}`;
   document.querySelectorAll("[data-uo]").forEach(b => b.onclick = () => upOpen(U[+b.dataset.uo].id, "open"));
   document.querySelectorAll("[data-uf]").forEach(b => b.onclick = () => { const u = U[+b.dataset.uf]; upFocus = u.id; filesTab = "files"; filesKind = "all"; filesQ = "";
@@ -5373,18 +5390,20 @@ async function search(q, noteKey, results) {
     filesAt(n.domain, null, "sites").catch(showErr); });
   // the big picture: the first result, or whichever one you point at or click
   const show = (k) => {
-    const h = r.hits[k]; if (!h || !$("spv")) return;
+    const h = rows[k]; if (!h || !$("spv")) return;
     document.querySelectorAll(".hit").forEach(el => el.classList.toggle("on", +el.dataset.k === k));
-    $("spv").innerHTML = `${picOr(h, 480, "pic", true) || `<div class="noimg" style="aspect-ratio:16/10">${t("noShot")}</div>`}
+    $("spv").innerHTML = `${picOr(searchPhoto(h), 480, "pic", true) || `<div class="noimg" style="aspect-ratio:16/10">${t("noShot")}</div>`}
       <div class="cap"><div class="meta">${when(h)}</div><div class="where">${app(h.app)} — ${esc(h.title)}</div>
       <div style="font-size:14px;margin-top:4px;overflow-wrap:anywhere">${marks(h.snippet)}</div>
-      <div class="row" style="margin-top:10px"><button class="btn" id="spvOpen">${t("open")}</button></div></div>`;
-    const open = () => openViewer(h.id, q);
+      <div class="row" style="margin-top:10px"><button class="btn" id="spvOpen">${t("open")}</button>
+      ${h.near?.matched ? `<button class="sbtn" id="spvLatest">${t("srOpenLatest")}</button>` : ""}</div></div>`;
+    const open = () => openSearchHit(h, q);
+    if ($("spvLatest")) $("spvLatest").onclick = () => openViewer(h.id, h.suggestion || q);
     $("spvOpen").onclick = open; const p = $("spv").querySelector(".pic"); if (p) p.onclick = open;
   };
   document.querySelectorAll(".hit").forEach(el => {
     el.onclick = () => show(+el.dataset.k);
-    el.ondblclick = () => openViewer(r.hits[+el.dataset.k].id, q);
+    el.ondblclick = () => openSearchHit(rows[+el.dataset.k], q);
     el.onkeydown = (e) => { if (e.key === "Enter") show(+el.dataset.k); };
   });
   show(0);
@@ -5469,7 +5488,7 @@ async function showChats(id) {
 // 12-11: a screenshot whose own picture clean-up removed (text only) is shown with the closest
 // picture still kept of the same window (the server's "near"), blurred a little and marked
 // "similar", so you can still tell what it was. Nothing extra is stored for it.
-const nearWhen = (x) => { const m = Math.round(((x.near && x.near.ts) - x.ts) / 60);
+const nearWhen = (x) => { const m = Math.round(((x.near && x.near.ts) - (x.last_ts || x.ts)) / 60);
   return !m ? t("nearSame") : m < 0 ? t("nearBefore", -m) : t("nearAfter", m); };
 function picOr(x, w, cls, big, scene = big ? 2 : 1) {
   const q = w ? `&w=${w}` : "";
@@ -16913,15 +16932,20 @@ const mini = (() => {
     for (const w of data.web || []) add("web", w, w.title || w.domain, w.domain, w.last_ts);
     for (const f of data.files || []) add("file", f, f.name, f.now || f.note, f.events?.at(-1)?.ts);
     for (const u of data.uploads || []) add("upload", u, u.name, u.snippet, u.ts);
-    rows = items.sort((a,b) => (b.ts || 0) - (a.ts || 0)).slice(0, settings?.quick_limit || 5);
+    items.sort((a,b) => (b.ts || 0) - (a.ts || 0));
+    // Keep verified results first and preserve the suggested codes' relevance order.
+    if (!data.hits?.length) for (const h of data.suggestions || [])
+      add("shot", h, t("srPossible") + " · " + h.suggestion, h.snippet, h.last_ts || h.ts);
+    rows = items.slice(0, settings?.quick_limit || 5);
     msg.innerHTML = rows.length ? "" : statusLine(16,t("qsNone"));
     rows.forEach(({kind, value, title, detail, ts}, i) => {
       const el = document.createElement("button");
       el.id = "miniRow" + i; el.className = "miniRow"; el.role = "option"; el.tabIndex = -1;
       el.innerHTML = "<em></em><span><b></b><small></small></span><time></time>";
-      el.querySelector("em").textContent = kind === "shot" && value.image === "preview" ? t("spSmartPreviewOnly") : t("qsKind_" + kind);
+      el.querySelector("em").textContent = kind === "shot" && searchPhoto(value).image === "preview" ? t("spSmartPreviewOnly") : t("qsKind_" + kind);
       el.querySelector("b").textContent = title || t("qsKind_" + kind);
-      el.querySelector("small").textContent = detail || "";
+      const source = kind === "shot" && value.near?.matched ? t("srShownAt", searchClock(value.near.ts)) + " · " : "";
+      el.querySelector("small").textContent = source + (detail || "");
       if (ts) el.querySelector("time").textContent = fmt(ts).slice(5);
       el.onmousedown = e => e.preventDefault();
       el.onclick = () => run("pick", i);
@@ -16985,7 +17009,7 @@ const mini = (() => {
       }
       restore();
       if (cur && !ED) closeViewer();
-      if (item?.kind === "shot") return await openViewer(x.id, term);
+      if (item?.kind === "shot") return await openSearchHit(x, term);
       if (action === "ask" && blockAI()) return;
       setMode(action === "ask" ? "ask" : "search");
       $("q").value = term; paintQx();
