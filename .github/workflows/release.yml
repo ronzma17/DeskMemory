@@ -8,14 +8,10 @@ name: release
 on:
   push:
     tags: ["v*"]
-    branches: [main]
 permissions:
   contents: write            # to create the Release
 jobs:
   build:
-    # One-time 1.0.0 release from the reviewed main update. Never publish
-    # subsequent branch pushes, or replace a tag created by another publisher.
-    if: github.ref_type == 'tag' || (github.ref == 'refs/heads/main' && github.event.before == 'd164a139defc7774fd399baf23b60862699cf365' && github.event.head_commit.message == 'Release DeskMemory 1.0.0 for Windows')
     runs-on: windows-latest
     timeout-minutes: 30
     env:
@@ -32,34 +28,12 @@ jobs:
         shell: pwsh
         run: |
           $code = python -c 'from deskmemory import __version__; print(__version__)'
-          if ($LASTEXITCODE -ne 0) { throw "Could not read version" }
-          if ($env:GITHUB_REF_TYPE -eq "tag") {
-            if ($env:GITHUB_REF_NAME -cne "v$code") { throw "Tag does not match the app version" }
-          } elseif ($code -cne "1.0.0") { throw "Expected 1.0.0" }
+          if ($LASTEXITCODE -ne 0 -or $env:GITHUB_REF_NAME -cne "v$code") { throw "Tag does not match the app version" }
           "DM_VERSION=$code" >> $env:GITHUB_ENV
       - name: Run desktop and relay tests in a disposable environment
         run: python -X utf8 tools/check_windows.py --full
       - uses: ./.github/actions/windows-build
-      - name: Publish Windows 1.0.0 from the tested commit
-        if: github.ref_type == 'branch'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $repoUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY.git"
-          $refs = git ls-remote $repoUrl refs/tags/v1.0.0 refs/heads/main
-          if ($LASTEXITCODE -ne 0 -or @($refs).Count -ne 1 -or $refs -cne "$env:GITHUB_SHA`trefs/heads/main") {
-            throw "The tag already exists or main has moved. Stop before publication."
-          }
-          gh release create v1.0.0 --target $env:GITHUB_SHA --title "DeskMemory 1.0.0" --generate-notes `
-            dist/DeskMemory-1.0.0-windows-x64.zip dist/DeskMemory-1.0.0.msix `
-            dist/DeskMemory-1.0.0-windows-x64-Setup.exe dist/DeskMemory-Setup.exe dist/SHA256SUMS.txt
-          if ($LASTEXITCODE -ne 0) { throw "Could not publish Windows 1.0.0" }
-      - name: Verify Windows 1.0.0 downloads against the release checksums
-        if: github.ref_type == 'branch'
-        run: python tools/verify_download.py windows 1.0.0
       - name: GitHub Release
-        if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
           fail_on_unmatched_files: true
