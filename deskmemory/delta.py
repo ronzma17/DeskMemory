@@ -111,6 +111,36 @@ def resolve(key, path, data):
         return shotcodec._pack(picture, "WEBP", lossless=True, method=4, quality=90)
 
 
+_TILE_W, _TILE_H = 256, 192
+
+
+def _sparse_grid(boxes, extent, limit):
+    """Fit scattered edits into the existing DMD1 rectangle budget."""
+    l, t, r, b = extent
+    cols = (r-l-1) // _TILE_W + 1
+    rows = (b-t-1) // _TILE_H + 1
+    best, score = [], (limit + 1, 0)
+    # Try all grid shapes with 24 cells. Group by source tile so adjacent
+    # groups are disjoint. A pair of narrow columns can share long strips,
+    # while a changing footer is cheaper as a row. Only revisit coordinates.
+    for nx in range(1, _MAX_RECTS + 1):
+        ny, remainder = divmod(_MAX_RECTS, nx)
+        if remainder:
+            continue
+        grid = {}
+        for x, y, u, v in boxes:
+            cell = ((x-l) // _TILE_W * nx // cols, (y-t) // _TILE_H * ny // rows)
+            if cell in grid:
+                x0, y0, x1, y1 = grid[cell]
+                grid[cell] = (min(x0, x), min(y0, y), max(x1, u), max(y1, v))
+            else:
+                grid[cell] = (x, y, u, v)
+        area = sum((u-x)*(v-y) for x, y, u, v in grid.values())
+        if (area, len(grid)) < score:
+            best, score = list(grid.values()), (area, len(grid))
+    return best
+
+
 def _rectangles(diff):
     box = diff.getbbox()
     if not box:
@@ -121,14 +151,19 @@ def _rectangles(diff):
     if (r-l)*(b-t)*12 <= diff.width * diff.height:
         return [box]
     boxes = []
-    for j in range(t, b, 192):
-        for i in range(l, r, 256):
-            clip = diff.crop((i, j, min(i+256, r), min(j+192, b))).getbbox()
+    area, limit = 0, diff.width * diff.height // 4
+    for j in range(t, b, _TILE_H):
+        for i in range(l, r, _TILE_W):
+            clip = diff.crop((i, j, min(i+_TILE_W, r), min(j+_TILE_H, b))).getbbox()
             if clip:
                 x, y, u, v = clip
-                boxes.append((i+x, j+y, i+u, j+v))
-                if len(boxes) > _MAX_RECTS:
+                # Merging disjoint tiles can only increase total area.
+                area += (u-x)*(v-y)
+                if area > limit:
                     return []
+                boxes.append((i+x, j+y, i+u, j+v))
+    if len(boxes) > _MAX_RECTS:
+        return _sparse_grid(boxes, box, limit)
     return boxes
 
 
@@ -248,12 +283,21 @@ def _sample(img):
     # Hints only. Every reuse is verified against all RGB pixels, even on a
     # hash collision, and every patch handles the exact full-size difference.
     small = img.resize((96, 64), Image.Resampling.NEAREST).tobytes()
-    bands = tuple(hash(small[i:i+1152]) for i in range(0, len(small), 1152))
+    # Narrow strips let an edited column match the rest of a table. A
+    # full-width band could miss the whole page on one change per row.
+    # Keep the original small-image digest for existing shot_hashes.
+    bands = tuple(hash(small[i:i+48]) for i in range(0, len(small), 48))
     return hashlib.sha256(small).digest()[:12], bands
 
 
 class Session:
-    """A bounded recorder-local anchor hint, with no resident screen buffers."""
+    """Recent single-hop anchors, with no resident screen buffers.
+
+    One per surface. A round trip between an editor, a browser and a
+    spreadsheet should not force three new independent screenshots.
+    """
+
+    MAX_SURFACES = 8
 
     def __init__(self, store):
         self.store = store
@@ -262,8 +306,28 @@ class Session:
 
     def reset(self):
         self.anchor = None
+        self._others = ()
         self.digest = self.ref = self.hint = None
         self.reuse = False
+
+    def _anchors(self):
+        if self.anchor is not None:
+            yield self.anchor
+        yield from self._others
+
+    @staticmethod
+    def _current(when, ts):
+        return (0 <= ts - when <= 600
+                and datetime.fromtimestamp(when).date() == datetime.fromtimestamp(ts).date())
+
+    def _remember(self, anchor, ts):
+        # Promote only after commit. A cancelled or failed write cannot
+        # evict another window, reset the age or consume a child slot.
+        surface = anchor[2][0]
+        self._others = tuple(a for a in self._anchors()
+                             if a[2][0] != surface and self._current(a[2][1], ts)
+                             and a[3] < _MAX_CHILDREN)[:self.MAX_SURFACES - 1]
+        self.anchor = anchor
 
     def candidate(self, img, ts, surface, motion):
         self.digest = self.ref = self.hint = None
@@ -280,11 +344,11 @@ class Session:
             "SELECT c.id,c.image_path FROM shot_hashes h JOIN captures c ON c.id=h.cid "
             "WHERE h.digest=? AND c.ts>=? AND c.ts<=? AND c.width=? AND c.height=? "
             "ORDER BY h.cid DESC LIMIT 3", (self.digest, ts - 8*86400, ts, *img.size)).fetchall()
-        match = self.anchor
+        # Only one additional file can be read, regardless of cache size.
+        match = next((a for a in self._anchors() if a[2][0] == surface), None)
         if match:
-            cid, rel, (view, when, old), children = match
-            if (view != surface or not 0 <= ts-when <= 600 or children >= _MAX_CHILDREN
-                    or datetime.fromtimestamp(ts).date() != datetime.fromtimestamp(when).date()
+            cid, rel, (_, when, old), children = match
+            if (children >= _MAX_CHILDREN or not self._current(when, ts)
                     or sum(a == b for a, b in zip(old, bands)) < len(bands)//2):
                 match = None
             elif (cid, rel) not in rows:
@@ -342,7 +406,9 @@ class Session:
 
     def committed(self, cid, rel):
         if self.hint and _LEAF.fullmatch(Path(rel).name):
-            self.anchor = (cid, rel, self.hint, 0)
-        elif self.anchor and rel.endswith(".dmd.enc"):
-            self.anchor = (*self.anchor[:3], self.anchor[3]+1)
+            self._remember((cid, rel, self.hint, 0), self.hint[1])
+        elif self.ref and self.hint and rel.endswith(".dmd.enc"):
+            parent = next((a for a in self._anchors() if a[:2] == self.ref), None)
+            if parent:
+                self._remember((*parent[:3], parent[3]+1), self.hint[1])
         self.ref = self.hint = self.digest = None
