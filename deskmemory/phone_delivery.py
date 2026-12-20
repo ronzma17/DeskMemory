@@ -125,7 +125,7 @@ class Delivery:
                 if recent > MAX_RECENT or now - row["at"] >= EVENT_LIFETIME:
                     del self._events[ident]
 
-    def _progress(self, direction, source, name, progress, state):
+    def _progress(self, direction, source, name, progress, state, detail=None):
         # Neither a Drive file ID nor a channel ID is sent to the page. Both
         # worker lanes update a single in-memory row per immutable transfer.
         ident = hashlib.sha256(f"{self.channel}:{direction}:{source}".encode()).hexdigest()[:32]
@@ -141,7 +141,7 @@ class Delivery:
             if self.stopped.is_set():
                 return
             previous = self._events.get(ident)
-            if direction == "send" and state == "active" and progress > 0 and previous is None:
+            if direction == "send" and state == "active" and (progress > 0 or detail == "uploading") and previous is None:
                 return  # staging identity changed after drain selected the item
             if previous and previous["state"] == "done":
                 return
@@ -154,6 +154,10 @@ class Delivery:
             self._events[ident] = dict(id=ident, direction=direction, name=name, state=state,
                                        progress=1.0 if state == "done" else min(.99, max(0., progress)),
                                        at=now)
+            if direction == "send" and state == "active":
+                self._events[ident]["stage"] = "checking" if detail == "checking" else "uploading"
+            elif direction == "send" and state == "failed" and detail:
+                self._events[ident]["reason"] = detail
             self._trim(now)
         # A tray callback cannot block the status reader or affect a receipt.
         if direction == "receive" and state == "done" and self._active():
@@ -201,14 +205,16 @@ class Delivery:
         self.box.publish(path, lambda: self.bound() and allowed())
 
     def drain(self, active):
+        from .phone_drive import upload_failure
+
         for path, item in self._pending():
             if not active():
                 return
-            self._progress("send", item["id"], item["name"], 0, "active")
+            self._progress("send", item["id"], item["name"], 0, "active", "checking")
             try:
                 self.box.send(path, item["name"], active)
-            except Exception:
-                self._progress("send", item["id"], item["name"], 0, "failed")
+            except Exception as exc:
+                self._progress("send", item["id"], item["name"], 0, "failed", upload_failure(exc))
                 raise
             self._progress("send", item["id"], item["name"], 1, "done")
             # Only retire our staging copy, never a newer file which happens

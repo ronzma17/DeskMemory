@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import http.client
 import json
 import os
 import re
@@ -106,18 +107,61 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+class _RequestFailure(drive.DriveError):
+    def __init__(self, reason, code=0):
+        super().__init__("Phone sync request failed", code)
+        self.reason = reason
+
+
+def _response_reason(exc):
+    # 403 is also used for full storage and throttling. Read only a bounded
+    # error body, and never pass through provider text, URLs or account data.
+    if exc.code == 403:
+        try:
+            details = json.loads(exc.read(16384))["error"]["errors"]
+            reasons = {item["reason"] for item in details}
+            if "storageQuotaExceeded" in reasons:
+                return "storage"
+            if reasons & {"rateLimitExceeded", "userRateLimitExceeded", "dailyLimitExceeded"}:
+                return "rate"
+        except (ValueError, TypeError, KeyError, OSError, http.client.HTTPException, RecursionError):
+            pass
+    if exc.code == 429:
+        return "rate"
+    if exc.code in (401, 403):
+        return "denied"
+    return "service"
+
+
+def upload_failure(exc):
+    if isinstance(exc, _RequestFailure):
+        return exc.reason
+    if isinstance(exc, (TimeoutError, ConnectionError, http.client.HTTPException)):
+        return "network"
+    if isinstance(exc, (FileNotFoundError, PermissionError, IsADirectoryError)):
+        return "local"
+    return "service"
+
+
 def _http(method, url, token, data=None, headers=None):
     request = urllib.request.Request(url, data=data, method=method,
                                      headers={"Authorization": "Bearer " + token, **(headers or {})})
     try:
-        return urllib.request.build_opener(_NoRedirect).open(request, timeout=45)
+        # Fail a stalled lookup or small upload quickly so the outbox can retry.
+        # Keep the larger timeout for streaming downloads and resumable PUTs.
+        small = (method == "GET" and url.startswith(drive.API + "?") or
+                 method == "POST" and "uploadType=multipart" in url)
+        return urllib.request.build_opener(_NoRedirect).open(request, timeout=15 if small else 45)
     except urllib.error.HTTPError as exc:
         if exc.code == 308 and method == "PUT":  # Drive resumable upload, not a redirect
             return exc
-        exc.close()
-        raise drive.DriveError("Phone sync request failed", exc.code) from None
-    except (urllib.error.URLError, OSError):
-        raise drive.DriveError("Phone sync unavailable") from None
+        try:
+            reason = _response_reason(exc)
+        finally:
+            exc.close()
+        raise _RequestFailure(reason, exc.code) from None
+    except (OSError, http.client.HTTPException):
+        raise _RequestFailure("network") from None
 
 
 def _json(response):
@@ -262,7 +306,7 @@ class DriveBox(ReceiptInbox):
         self._expiry = 0.0
         self._guard = threading.Lock()
         self._refresh = None
-        self.progress = lambda direction, source, name, progress, state: None
+        self.progress = lambda direction, source, name, progress, state, stage=None: None
         self._next_cleanup = 0.0
         self._cursor = ""
         self._acked = {}  # a stale list page might briefly repeat a confirmed deletion
@@ -463,6 +507,29 @@ class DriveBox(ReceiptInbox):
             self._put(label, st.st_size, iter(lambda: f.read(BLOCK), b""), active,
                       replace_id=rows[0]["id"] if rows else None)
 
+    def _send_small(self, label, description, sealed, active):
+        """Send one sealed block with its metadata, without a session round trip."""
+        metadata = {"name": label, "description": description, "parents": ["appDataFolder"],
+                    "mimeType": "application/octet-stream"}
+        boundary = secrets.token_hex(24)
+        marker = b"--" + boundary.encode("ascii")
+        body = b"".join((
+            marker, b"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n",
+            json.dumps(metadata).encode("utf-8"), b"\r\n",
+            marker, b"\r\nContent-Type: application/octet-stream\r\n\r\n",
+            sealed, b"\r\n", marker, b"--\r\n",
+        ))
+        headers = {"Content-Type": "multipart/related; boundary=" + boundary,
+                   "Content-Length": str(len(body))}
+        url = drive.UPLOAD + "?uploadType=multipart&fields=id,name,size"
+        with self._call(active, "POST", url, data=body, headers=headers) as response:
+            result = _json(response)
+            fid = result.get("id")
+            if (response.code not in (200, 201) or not isinstance(fid, str)
+                    or not _DRIVE_ID.fullmatch(fid) or result.get("name") != label
+                    or str(result.get("size")) != str(len(sealed))):
+                raise drive.DriveError("Unconfirmed upload")
+
     def send(self, path, name, active):
         """The same immutable queue item keeps its ID across retries and restarts."""
         name = _name(name)
@@ -470,14 +537,18 @@ class DriveBox(ReceiptInbox):
             identity = json.dumps([name, _stamp(st), st.st_ctime_ns]).encode()
             label = self.prefix + "p-" + hashlib.sha256(identity).hexdigest()[:32]
             rows, _ = self._list(label, active)
-            if rows:  # the previous PUT may have succeeded despite a lost response
+            if rows:  # the previous upload may have succeeded despite a lost response
                 if _metadata(self.cipher, rows[0]) != (name, st.st_size):
                     raise ValueError("Queue identity mismatch")
                 return
             description = _description(self.cipher, label, name, st.st_size, time.time())
             ident = _entry(Path(path), st)["id"]
-            self._put(label, _wire_size(st.st_size), _chunks(self.cipher, label, f, st.st_size, active),
-                      active, description=description,
+            self.progress("send", ident, name, 0, "active", "uploading")
+            chunks = _chunks(self.cipher, label, f, st.st_size, active)
+            if st.st_size <= BLOCK:
+                self._send_small(label, description, next(chunks), active)
+                return
+            self._put(label, _wire_size(st.st_size), chunks, active, description=description,
                       progress=lambda value: self.progress("send", ident, name, value, "active"))
 
     def _delete(self, row, active):

@@ -2454,7 +2454,21 @@
   .deviceHead h1 { margin:0 }
   #deviceState { font-size:13px; color:var(--muted); font-weight:600 }
   #deviceState.online { color:color-mix(in srgb,#0baf68 63%,var(--ink)) }
+  #deviceState.offline::before { content:""; width:8px; height:8px; border-radius:50%; background:#93949e }
   .deviceTools { margin-left:auto }
+  #deviceGuide { display:flex; align-items:center; gap:16px; margin-top:18px; padding:16px 20px;
+    border:1.5px solid var(--edge); border-radius:12px; background:var(--panel); box-shadow:2px 2px 0 var(--hard) }
+  #deviceGuide b { font-size:16px }
+  #deviceGuide small { display:block; margin-top:4px; color:var(--muted); font-size:13px; line-height:1.45 }
+  #devicePair, #phoneShow { display:inline-flex; justify-content:center; align-items:center; gap:10px;
+    min-height:46px; flex:none; padding:0 18px; font-size:15px; font-weight:700; white-space:nowrap }
+  #devicePair { margin-left:auto }
+  #devicePair svg, #phoneShow svg { width:21px; height:21px; flex:none }
+  #phoneShow { width:100% }
+  @container content (max-width:550px) {
+    #deviceGuide { flex-direction:column; align-items:stretch; padding:14px 16px; gap:12px }
+    #devicePair { margin-left:0 }
+  }
   #devicePage h2 { margin:0; font-size:17px; letter-spacing:0; text-transform:none; color:var(--ink) }
   #deviceCount { margin-left:9px; color:var(--muted); font-weight:500; font-size:14px }
   #deviceDrop,.deviceSetup { width:100%; display:flex; gap:22px; align-items:center; font:inherit; color:var(--ink);
@@ -2588,6 +2602,16 @@
   #phoneProgress .linkbtn { display:block; margin-top:5px; color:var(--accent) }
   #phoneProgress b { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; margin-bottom:3px }
   #phoneProgress progress { display:block; width:100%; height:8px; accent-color:var(--accent); margin-top:6px }
+  /* WebView2's native indeterminate progress can look empty in dark mode. */
+  @media (forced-colors:none) {
+    #phoneProgress progress:indeterminate { appearance:none; -webkit-appearance:none; border:none; border-radius:5px;
+      background:linear-gradient(var(--accent),var(--accent)) center / 28% 100% no-repeat var(--line) }
+    #phoneProgress progress:indeterminate::-webkit-progress-bar { background:transparent }
+    @media (prefers-reduced-motion:no-preference) {
+      #phoneProgress progress:indeterminate { animation:phoneAwait 1.1s ease-in-out infinite alternate }
+    }
+  }
+  @keyframes phoneAwait { from { background-position:0% } to { background-position:100% } }
   #phoneProgress.failed { border-color:var(--err) }
   #phoneProgress .failed span { color:var(--err) }
   body > #phoneProgress { position:fixed; z-index:88; width:min(380px,calc(100% - 32px)); right:16px; bottom:18px; }
@@ -3414,11 +3438,15 @@ const I18N = {
     phonePaste: "Paste",
     phonePasteEmpty: "Copy a file first, then paste it here.",
     phonePreparing: "Preparing files…",
-    phoneSlow: "No progress yet. Check your connection.",
+    phoneSlow: "Waiting for Google Drive…",
     phoneOffline: "Offline. Will resume when connected.",
     phoneWaitLocal: "Still preparing. Check your disk space.",
     phoneRelease: "Release anywhere to send",
-    phonePaired: "Paired",
+    phoneAway: "Offline",
+    phonePairFirst: "Pair your iPhone",
+    phonePairHelp: "Show the QR code, then scan it in DeskMemory on your iPhone.",
+    phoneOpenApp: "Open DeskMemory on your iPhone to receive files.",
+    phonePairAgain: "Pairing a new device? Use the QR code.",
     phoneRebind: "Your Google account changed. Stop this pairing before connecting again.",
     phoneOnline: "Online",
     phoneCopyFile: "Copy file",
@@ -3435,7 +3463,7 @@ const I18N = {
     phoneConnectDrive: "Connect Google Drive",
     phoneWelcome: "Send files both ways. Search recent records offline, including screenshot previews and clipboard history if enabled. Your records are encrypted.",
     phoneMove: "Pair again using Google Drive. Your previous files will stay where they are.",
-    phonePairSteps: "Scan in DeskMemory and use the same Google account.",
+    phonePairSteps: "Next, scan the QR code in DeskMemory on your iPhone.",
     phoneChoiceNote: "Pair once for automatic sync.",
     phoneSyncError: "Couldn’t sync. Check your connection and storage.",
     phoneQueuedExtra: "Added to queue · {0}",
@@ -3445,11 +3473,20 @@ const I18N = {
     phoneConnectFirst: "Connect first to send files",
     phoneSending: "Preparing {0} of {1} · {2}%",
     phoneDone_drive: "{0} queued for upload to iPhone.",
+    phoneDriveConnecting: "Connecting to Google Drive…",
+    phoneDriveUploading: "Uploading to Google Drive…",
     phoneUploading: "Uploading to Google Drive · {0}%",
     phoneDownloading: "Downloading from iPhone · {0}%",
     phoneUploaded: "Uploaded to Google Drive · Available for download",
     phoneDownloaded: "Saved from iPhone",
-    phoneUploadFailed: "Upload failed. Retrying automatically. Check network and Drive space.",
+    phoneUploadFailed: "Upload failed.",
+    phoneUploadStorage: "Free up space in Google Drive.",
+    phoneUploadRate: "Google Drive is limiting requests.",
+    phoneUploadDenied: "Google Drive denied access.",
+    phoneUploadNetwork: "Couldn’t reach Google Drive. Check your connection.",
+    phoneUploadService: "Google Drive is temporarily unavailable.",
+    phoneUploadLocal: "Couldn’t read the queued file.",
+    phoneUploadRetry: "{0} Retrying automatically.",
     phoneDownloadFailed: "Download failed. Retrying automatically. Check network and disk space.",
     phonePartial: "{0}/{1} prepared. {2}",
     phoneCanceled: "Stopped. Files already queued may still arrive.",
@@ -3598,11 +3635,15 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     phonePaste: "粘贴",
     phonePasteEmpty: "请先复制文件，再粘贴。",
     phonePreparing: "正在准备文件…",
-    phoneSlow: "传输暂未推进，请检查网络。",
+    phoneSlow: "正在等待 Google Drive 响应…",
     phoneOffline: "网络已断开，联网后自动继续。",
     phoneWaitLocal: "仍在准备，请检查磁盘空间。",
     phoneRelease: "松开即可发送",
-    phonePaired: "已配对",
+    phoneAway: "离线",
+    phonePairFirst: "首次连接 iPhone",
+    phonePairHelp: "点击「显示二维码」，用 iPhone 上的 DeskMemory 扫码。",
+    phoneOpenApp: "打开 iPhone 上的 DeskMemory 即可接收文件。",
+    phonePairAgain: "绑定新设备时，请使用二维码。",
     phoneRebind: "Google 账号授权已更改。请先停止原配对，再重新连接。",
     phoneOnline: "在线",
     phoneCopyFile: "复制文件",
@@ -3619,7 +3660,7 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     phoneConnectDrive: "连接 Google Drive",
     phoneWelcome: "互传文件，离线查记录。近期记录、截图预览和已开启的剪贴板历史会加密同步。",
     phoneMove: "请用 Google Drive 重新配对，原云盘文件会保留。",
-    phonePairSteps: "用手机上的 DeskMemory 扫码，使用同一 Google 账号。",
+    phonePairSteps: "连接后，用 iPhone 上的 DeskMemory 扫描二维码。",
     phoneChoiceNote: "扫码配对后自动同步。",
     phoneSyncError: "同步失败，请检查网络和剩余空间。",
     phoneQueuedExtra: "已加入队列 · {0}",
@@ -3629,11 +3670,20 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     phoneConnectFirst: "先连接，再发送文件",
     phoneSending: "正在准备 {0}/{1} · {2}%",
     phoneDone_drive: "{0} 项已排队，等待上传至 iPhone。",
+    phoneDriveConnecting: "正在连接 Google Drive…",
+    phoneDriveUploading: "正在上传到 Google Drive…",
     phoneUploading: "正在上传到 Google Drive · {0}%",
     phoneDownloading: "正在接收 iPhone 文件 · {0}%",
     phoneUploaded: "已上传到 Google Drive，iPhone 可下载",
     phoneDownloaded: "已保存来自 iPhone 的文件",
-    phoneUploadFailed: "上传失败，自动重试中。请检查网络和云盘空间。",
+    phoneUploadFailed: "上传失败",
+    phoneUploadStorage: "Google Drive 空间不足，请清理云盘",
+    phoneUploadRate: "Google Drive 暂时限制了请求频率",
+    phoneUploadDenied: "Google Drive 拒绝了访问请求",
+    phoneUploadNetwork: "无法连接 Google Drive，请检查网络",
+    phoneUploadService: "Google Drive 暂时不可用",
+    phoneUploadLocal: "无法读取待上传文件",
+    phoneUploadRetry: "{0}，将自动重试。",
     phoneDownloadFailed: "接收失败，自动重试中。请检查网络和磁盘空间。",
     phonePartial: "已准备 {0}/{1} 项。{2}",
     phoneCanceled: "已停止，已排队的文件仍可能送达。",
@@ -3782,11 +3832,15 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     phonePaste: "貼上",
     phonePasteEmpty: "請先複製檔案再貼上。",
     phonePreparing: "正在準備檔案…",
-    phoneSlow: "傳輸暫無進度，請檢查網路。",
+    phoneSlow: "正在等候 Google Drive 回應…",
     phoneOffline: "網路已中斷，連線後自動繼續。",
     phoneWaitLocal: "仍在準備，請檢查磁碟空間。",
     phoneRelease: "放開即可傳送",
-    phonePaired: "已配對",
+    phoneAway: "離線",
+    phonePairFirst: "首次連接 iPhone",
+    phonePairHelp: "點選「顯示 QR 碼」，用 iPhone 上的 DeskMemory 掃描。",
+    phoneOpenApp: "打開 iPhone 上的 DeskMemory 即可接收檔案。",
+    phonePairAgain: "配對新裝置時，請使用 QR 碼。",
     phoneRebind: "Google 帳號授權已變更。請先停止原配對，再重新連接。",
     phoneOnline: "在線",
     phoneCopyFile: "複製檔案",
@@ -3803,7 +3857,7 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     phoneConnectDrive: "連接 Google Drive",
     phoneWelcome: "互傳檔案，離線查記錄。近期記錄、截圖預覽和已啟用的剪貼簿歷史會加密同步。",
     phoneMove: "請用 Google Drive 重新配對，原雲端檔案會保留。",
-    phonePairSteps: "用手機上的 DeskMemory 掃碼，使用同一 Google 帳號。",
+    phonePairSteps: "連接後，用 iPhone 上的 DeskMemory 掃描 QR 碼。",
     phoneChoiceNote: "掃碼配對後自動同步。",
     phoneSyncError: "同步失敗，請檢查網路和剩餘空間。",
     phoneQueuedExtra: "已加入佇列 · {0}",
@@ -3813,11 +3867,20 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     phoneConnectFirst: "先連接，再傳送檔案",
     phoneSending: "正在準備 {0}/{1} · {2}%",
     phoneDone_drive: "{0} 項已排入佇列，等候上傳至 iPhone。",
+    phoneDriveConnecting: "正在連線至 Google Drive…",
+    phoneDriveUploading: "正在上傳到 Google Drive…",
     phoneUploading: "正在上傳到 Google Drive · {0}%",
     phoneDownloading: "正在接收 iPhone 檔案 · {0}%",
     phoneUploaded: "已上傳到 Google Drive，iPhone 可下載",
     phoneDownloaded: "已儲存來自 iPhone 的檔案",
-    phoneUploadFailed: "上傳失敗，自動重試中。請檢查網路及雲端硬碟空間。",
+    phoneUploadFailed: "上傳失敗",
+    phoneUploadStorage: "Google Drive 空間不足，請清理雲端硬碟",
+    phoneUploadRate: "Google Drive 暫時限制了要求頻率",
+    phoneUploadDenied: "Google Drive 拒絕了存取要求",
+    phoneUploadNetwork: "無法連線至 Google Drive，請檢查網路",
+    phoneUploadService: "Google Drive 暫時無法使用",
+    phoneUploadLocal: "無法讀取待上傳的檔案",
+    phoneUploadRetry: "{0}，將自動重試。",
     phoneDownloadFailed: "接收失敗，自動重試中。請檢查網路及磁碟空間。",
     phonePartial: "已準備 {0}/{1} 項。{2}",
     phoneCanceled: "已停止，已排入佇列的檔案仍可能送達。",
@@ -6945,13 +7008,20 @@ const phonePage = (() => {
     if (current()) drawStatus();
   }
   function drawStatus() {
-    if (!current()) return;
-    const state = $("deviceState"), label = view.dataset.drive === "yes"
-      ? online ? "phoneOnline" : view.dataset.paired ? "phonePaired" : "phoneWaiting" : "";
-    const text = label ? t(label) : "";
+    if (!current() || !view.dataset.drive) return;
+    const state = $("deviceState"), text = t(online ? "phoneOnline" : "phoneAway");
     if (state.textContent !== text) state.textContent = text;
-    state.classList.toggle("online",label === "phoneOnline");
-    state.hidden = !label;
+    state.classList.toggle("online",online);
+    state.classList.toggle("offline",!online);
+    state.hidden = false;
+    // An expired foreground signal doesn't revoke a pairing. Reopening the
+    // app suffices, while an unpaired phone needs a deliberate QR scan.
+    const guide = $("deviceGuide");
+    guide.hidden = online || view.dataset.drive !== "yes" || !!view.dataset.issue;
+    if (guide.hidden || guide.dataset.paired === view.dataset.paired) return;
+    guide.dataset.paired = view.dataset.paired;
+    $("deviceGuideTitle").textContent = t(view.dataset.paired ? "phoneOpenApp" : "phonePairFirst");
+    $("deviceGuideHint").textContent = t(view.dataset.paired ? "phonePairAgain" : "phonePairHelp");
   }
   function close() {
     request?.abort();
@@ -6974,9 +7044,12 @@ const phonePage = (() => {
       <div class="deviceHead"><h1 id="deviceTitle">iPhone</h1>
         <span id="deviceState" role="status" hidden></span>
         <div class="deviceTools">
-          <button type="button" class="btn sm" id="devicePair" hidden>${dmIcon("scanCode")} ${t("phoneStart")}</button>
           ${button("deviceOptions","phoneManage","sliders")}
         </div>
+      </div>
+      <div id="deviceGuide" hidden>
+        <div><b id="deviceGuideTitle"></b><small id="deviceGuideHint"></small></div>
+        <button type="button" class="btn dark" id="devicePair" aria-describedby="deviceGuideHint">${dmIcon("scanCode")} ${t("phoneStart")}</button>
       </div>
       <div id="deviceSend" aria-live="polite"><div class="phoneWait">${phoneDots}</div></div>
       <div id="deviceProgress"></div>
@@ -7036,16 +7109,16 @@ const phonePage = (() => {
     const changed = view.dataset.drive !== state;
     view.dataset.drive = state;
     view.dataset.paired = drive && (r.pairedAt || r.paired || online) ? "1" : "";
+    view.dataset.issue = r.syncError || r.driveError ? "1" : "";
     drawStatus();
-    $("devicePair").hidden = !drive || !!view.dataset.paired || !!r.syncError || !!r.driveError;
-    const issue = r.syncError || r.driveError;
     const note = $("deviceNotice");
-    const status = !drive ? "" : issue ? t("phoneDriveError") : r.drivePending ? t("phoneDrivePending",r.drivePending) :
-      r.syncBusy ? t("phoneSyncing") : "";
+    const issue = r.syncError || (r.driveError && !phoneUploadVisible());
+    const queue = phoneQueueLabel(r);
+    const status = !drive ? "" : issue ? t("phoneDriveError") : queue || (r.syncBusy ? t("phoneSyncing") : "");
     if (note.textContent !== status) {
       note.textContent = status;
       note.classList.toggle("issue",!!issue);
-      if (!issue && r.syncBusy && !r.drivePending) note.insertAdjacentHTML("beforeend",phoneDots);
+      if (!issue && r.syncBusy && !queue) note.insertAdjacentHTML("beforeend",phoneDots);
     }
     note.hidden = !status;
     if (!changed) return;
@@ -7187,6 +7260,21 @@ const phoneArt = `<svg class="deviceArt" width="84" height="68" viewBox="0 0 84 
 
 // A send writes a file to the selected queue. Only the phone can confirm receipt.
 const phoneService = r => r.nativeDrive ? "Google Drive" : "";
+// The outbox includes the file currently being uploaded. Count only files
+// behind it, even if the user dismissed the live progress row.
+function phoneQueueLabel(r) {
+  const active = Array.isArray(r.transfers)
+    ? r.transfers.filter(item => item.direction === "send" && item.state === "active").length
+    : document.querySelectorAll("#phoneProgress .phoneUpload progress").length;
+  const queued = Number(r.drivePending) - active;
+  return queued > 0 && !r.driveError ? t("phoneDrivePending",queued) : "";
+}
+const phoneUploadVisible = () => !!document.querySelector("#phoneProgress .phoneUpload:is(.failed,:has(progress))");
+function phoneUploadError(reason) {
+  const labels = {storage:"phoneUploadStorage",rate:"phoneUploadRate",denied:"phoneUploadDenied",
+    network:"phoneUploadNetwork",service:"phoneUploadService",local:"phoneUploadLocal"};
+  return t("phoneUploadRetry",t(Object.hasOwn(labels,reason) ? labels[reason] : "phoneUploadFailed"));
+}
 const phoneDots = '<span class="phoneDots" aria-hidden="true"><i></i><i></i><i></i></span>';
 const phoneSyncLabel = r => r.syncError || r.driveError ? "phoneSyncIssue" : r.syncBusy ? "phoneSyncing" : "phoneAutomatic";
 const phoneBlocked = () => document.body.matches(".auth,.locked,.miniMode,.boot");
@@ -7265,6 +7353,7 @@ const phoneActivity = (() => {
     if (entry.state !== item.state) {
       dismiss(entry);
       entry.state = item.state;
+      entry.changedAt = null;
       row = entry.row = phoneItem(upload ? "phoneUpload" : "phoneReceive");
       const close = row.querySelector("button");
       close.setAttribute("aria-label",t("close"));
@@ -7296,21 +7385,24 @@ const phoneActivity = (() => {
     const title = row.querySelector("b"), note = row.querySelector("span");
     if (title.textContent !== item.name) title.textContent = title.title = item.name;
     const pct = Math.max(0,Math.min(99,Math.floor((item.progress || 0)*100)));
-    const materializing = active && item.progress == null;
-    if (materializing) row.querySelector("progress").removeAttribute("value");
+    // A small file may be acknowledged in one response, with no byte counts
+    // until completion. An empty 0% meter would imply the transfer has stalled.
+    const indeterminate = active && (item.progress == null || (upload && item.progress === 0));
+    if (indeterminate) row.querySelector("progress").removeAttribute("value");
     else if (active) row.querySelector("progress").value = pct;
-    const label = upload
-      ? active ? "phoneUploading" : failed ? "phoneUploadFailed" : "phoneUploaded"
-      : active ? "phoneDownloading" : failed ? "phoneDownloadFailed"
-      : "phoneDownloaded";
-    // Compare bytes reported by Drive, not rounded percentages or page activity.
+    // Only a stage change or new acknowledged bytes reset the wait timer.
     const now = performance.now();
-    if (entry.last !== item.progress || entry.changedAt == null || !active) {
-      entry.last = item.progress; entry.changedAt = now;
+    if (entry.last !== item.progress || entry.stage !== item.stage || entry.changedAt == null) {
+      entry.last = item.progress; entry.stage = item.stage; entry.changedAt = now;
     }
-    const stale = active && now-entry.changedAt >= 5500;
-    const text = active && !navigator.onLine ? t("phoneOffline") : stale ? t("phoneSlow") :
-      materializing ? t("phoneSyncing") : t(label,pct);
+    let text;
+    if (failed) text = upload ? phoneUploadError(item.reason) : t("phoneDownloadFailed");
+    else if (!active) text = t(upload ? "phoneUploaded" : "phoneDownloaded");
+    else if (!navigator.onLine) text = t("phoneOffline");
+    else if (now - entry.changedAt >= 5500) text = t("phoneSlow");
+    else if (indeterminate && upload) text = t(item.stage === "checking" ? "phoneDriveConnecting" : "phoneDriveUploading");
+    else if (indeterminate) text = t("phoneSyncing");
+    else text = t(upload ? "phoneUploading" : "phoneDownloading", pct);
     if (note.textContent !== text) note.textContent = text;
   }
   function updateQueue() {
@@ -7391,7 +7483,7 @@ const phoneActivity = (() => {
     } else if (r?.active === false) { reset(); report(r); }
     else if (!r) {
       document.querySelectorAll("#phoneProgress :is(.phoneUpload,.phoneReceive) progress").forEach(el => {
-        el.parentElement.querySelector("span").textContent = t("phoneSlow");
+        el.parentElement.querySelector("span").textContent = t(navigator.onLine ? "phoneSlow" : "phoneOffline");
       });
       updateQueue();
     }
@@ -10301,7 +10393,7 @@ function dmIcon(k){
  pasteFile:'M8 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 2h6v5H9zM9 12h6m-6 5h5',
  copyFile:'M9 8h11v13H9zM15 5V3H4v13h2',
  deviceMore:'M4 11h1v1H4zM11.5 11h1v1h-1zM19 11h1v1h-1z',
- scanCode:'M3 9V4h5M16 4h5v5M21 15v5h-5M8 20H3v-5M7 12h10',
+ scanCode:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM21 14v3M14 21h3m4 0h.01',
  inTray:'M3 14l3-9h12l3 9v5H3zM3 13h6l1 2h4l1-2h6',
  googleDrive:'M9 3h6l7 12-3.5 6h-13L2 15zM9 3l7 12M15 3 5.5 21M2 15h20',
  iphone:'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2M10 18h4M12 14V7m-3 3 3-3 3 3',
@@ -10906,7 +10998,7 @@ function phoneBox(first,authorized=false) {
     }
     const last = r.synced ? t("phoneSynced",fmt(r.synced)) : "";
     if (get("Last").textContent !== last) get("Last").textContent = last;
-    const queue = r.drivePending > 0 ? t("phoneDrivePending", Number(r.drivePending)) : "";
+    const queue = phoneQueueLabel(r);
     if (get("Queue").textContent !== queue) get("Queue").textContent = queue;
   }
   // Reuse foreground transfer updates. The receipt confirms an import, not current connectivity.
@@ -10938,10 +11030,11 @@ function phoneBox(first,authorized=false) {
         ${confirmed ? `<b role="status">${t("phoneConfirmed")}</b>` : ""}
         ${qr ? `<b>${t("phoneDriveScan")}</b>
           ${image}<div class="meta">${t("phoneSnapSecret")}</div>` : ""}
+        ${!qr && !r.syncError && !r.driveError ? `<div id="phoneControls">
+          <button type="button" class="btn dark" id="phoneShow">${dmIcon("scanCode")} ${t("phoneStart")}</button></div>` : ""}
         ${qr ? "" : folder()}
         <div id="phoneQueue" class="meta"></div>
-        ${qr ? "" : `<div class="meta phoneDetails">${t("phoneSchedule")}</div>
-          ${!r.syncError && !r.driveError ? `<div id="phoneControls">${button("Show","phoneStart")}</div>` : ""}`}`;
+        ${qr ? "" : `<div class="meta phoneDetails">${t("phoneSchedule")}</div>`}`;
       if (qr) showQR(r.snapshotQR);
       action.innerHTML = qr ? button("Hide","phoneHide") : button("SyncStop","phoneSyncStop","danger");
       syncStatus(r);
@@ -11012,7 +11105,7 @@ function phoneBox(first,authorized=false) {
     if (!r) error.textContent = t("phoneError");
     else if (reason === "busy") error.textContent = t("phoneBusy");
     else if (reason === "drive_auth") error.textContent = t("phoneDriveAuth");
-    else if (r.driveBound !== false && (r.driveError || (reason && (op === "driveStart" || r.nativeDrive))))
+    else if (r.driveBound !== false && ((r.driveError && !phoneUploadVisible()) || (reason && (op === "driveStart" || r.nativeDrive))))
       error.textContent = t("phoneDriveError");
     else if (reason) error.textContent = t("phoneSyncError");
   }

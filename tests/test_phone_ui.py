@@ -205,7 +205,8 @@ def test_legacy_pair_requires_drive_and_no_reuse_of_old_paths(ui):
     ui.evaluate("statusData.pairedAt=11")
     ui.wait_for_selector("#phoneDialog",state="detached")
     ui.wait_for_selector("#deviceDrop")
-    assert not ui.is_visible("#devicePair")
+    ui.wait_for_selector("#devicePair")
+    assert "Open DeskMemory" in ui.inner_text("#deviceGuideTitle")
     assert not ui.locator("#nPhone.online").count()
 
 
@@ -536,12 +537,18 @@ def test_device_page_restores_nav_order_and_distinguishes_presence(ui):
     assert ui.evaluate("navNow().slice(0,4)") == ["nDay","nPhone","nChats","nToday"]
     ui.click("#nPhone")
     ui.wait_for_selector("#deviceList .deviceEmpty")
-    assert not ui.is_visible("#devicePair")
-    assert ui.inner_text("#deviceState") == "Paired"
+    assert ui.is_visible("#devicePair")
+    assert ui.inner_text("#deviceState.offline") == "Offline"
+    assert ui.locator("#deviceState").evaluate(
+        "s => getComputedStyle(s,'::before').backgroundColor") == "rgb(147, 148, 158)"
+    assert "Open DeskMemory" in ui.inner_text("#deviceGuideTitle")
+    assert ui.locator("#nPhone").get_attribute("aria-label") == "iPhone"
+    assert ui.locator("#nPhone").evaluate("s => getComputedStyle(s,'::after').content") == "none"
     assert not ui.locator("#nPhone.online").count()
     ui.evaluate("statusData.phoneOnline=true;window.dispatchEvent(new Event('focus'))")
     ui.wait_for_selector("#nPhone.online")
     assert ui.inner_text("#deviceState") == "Online"
+    assert not ui.is_visible("#deviceGuide")
     assert ui.evaluate("transferCalls.at(-1).body.focused")
     dot = "getComputedStyle(document.querySelector('#nPhone'),'::after').animationName"
     assert ui.evaluate(dot) == "none"
@@ -549,8 +556,40 @@ def test_device_page_restores_nav_order_and_distinguishes_presence(ui):
     assert ui.evaluate(dot) == "presencePulse"
     ui.evaluate("statusData.phoneOnline=false;window.dispatchEvent(new Event('focus'))")
     ui.wait_for_selector("#nPhone.online",state="detached")
-    assert ui.inner_text("#deviceState") == "Paired"
+    assert ui.inner_text("#deviceState") == "Offline"
+    assert ui.is_visible("#devicePair")
+    assert not ui.locator("#nPhone.offline").count()
     assert ui.evaluate("inboxCalls") == [{"action":"list"}]
+    ui.click("#devicePair")
+    ui.wait_for_selector("#phoneQR")
+    assert ui.evaluate("calls.at(-1).body.action") == "syncQR"
+
+
+@pytest.mark.parametrize("language,label,button", [
+    ("en", "Offline", "Show QR code"), ("zh-Hans", "离线", "显示二维码"), ("zh-Hant", "離線", "顯示 QR 碼")
+])
+def test_offline_first_pair_guide_is_visible_before_upload_and_one_click(ui, language, label, button):
+    ui.set_viewport_size({"width": 760, "height": 680})
+    ui.evaluate("""lang => {
+        LANG = lang; applyLang();
+        Object.assign(statusData,{syncing:true,nativeDrive:true,paired:false});
+    }""", language)
+    ui.click("#nPhone")
+    ui.wait_for_selector("#devicePair")
+    assert ui.inner_text("#deviceState") == label
+    assert ui.inner_text("#devicePair").strip() == button
+    assert "DeskMemory" in ui.inner_text("#deviceGuideHint")
+    assert not ui.locator("#phoneQR").count()
+    assert not ui.evaluate("calls.some(c => c.body?.action === 'syncQR')")
+    box = ui.locator("#devicePair").bounding_box()
+    assert box["height"] >= 44 and box["width"] >= 125
+    assert box["y"] + box["height"] <= ui.locator("#deviceDrop").bounding_box()["y"]
+    assert ui.locator("#deviceGuide").evaluate("e => e.scrollWidth <= e.clientWidth")
+    ui.click("#devicePair")
+    ui.wait_for_selector("#phoneQR")
+    assert ui.evaluate("calls.filter(c => c.body?.action === 'syncQR').length") == 1
+    ui.click("#phoneClose")
+    ui.wait_for_selector("#phoneQR", state="detached")
 
 
 def test_device_receipts_actions_and_late_response_on_lock(ui):
@@ -707,12 +746,95 @@ def test_live_progress_warns_on_stall_and_recovers_without_resending(ui):
     }""")
     row=ui.locator("#phoneProgress .phoneUpload")
     playwright.expect(row).to_contain_text("2%")
-    playwright.expect(row).to_contain_text("Check your connection",timeout=9500)
+    playwright.expect(row).to_contain_text("Waiting for Google Drive",timeout=9500)
     ui.evaluate("transfers[0].progress=.25; window.dispatchEvent(new Event('focus'))")
     playwright.expect(row).to_contain_text("25%")
     ui.evaluate("transfers[0].state='done'; window.dispatchEvent(new Event('focus'))")
     playwright.expect(row).to_contain_text("Uploaded")
     assert not ui.evaluate("pasteCalls.length")
+
+
+def test_send_received_png_back_stays_indeterminate_until_drive_confirms(ui, tmp_path):
+    sent = _mock_send(ui)
+    received = tmp_path / "From iPhone" / "roundtrip.png"
+    received.parent.mkdir()
+    received.write_bytes(b"x" * 65126)
+    ui.evaluate("""() => {
+        statusData.phoneOnline = true;
+        inboxItems.push({name:"roundtrip.png",id:"in",ts:Date.now()/1000,size:65126,canOpen:true});
+        transfers.push({id:"in",direction:"receive",name:"roundtrip.png",state:"done",progress:1,at:Date.now()/1000});
+    }""")
+    _open_transfer(ui)
+    _native_drag(ui, "#deviceDrop", received)
+    playwright.expect(ui.locator("#deviceProgress")).to_contain_text("1 queued")
+    ui.evaluate("""() => {
+        statusData.drivePending = 1;
+        transfers.push({id:"out",direction:"send",name:"roundtrip.png",state:"active",progress:0,
+                        stage:"checking",at:Date.now()/1000});
+        window.dispatchEvent(new Event("focus"));
+    }""")
+    row = ui.locator("#deviceProgress .phoneUpload")
+    playwright.expect(row).to_contain_text("Connecting to Google Drive")
+    assert not ui.locator("#deviceProgress .phoneLocal").count()
+    assert not ui.is_visible("#deviceNotice")
+    assert row.locator("progress").get_attribute("value") is None
+    assert row.locator("progress").is_visible()
+    ui.evaluate("""() => {
+        const nativeNow = performance.now.bind(performance);
+        performance.now = () => nativeNow() + 6500;
+        window.dispatchEvent(new Event("focus"));
+    }""")
+    playwright.expect(row).to_contain_text("Waiting for Google Drive")
+    assert "Check your connection" not in row.inner_text()
+    ui.evaluate("""() => {
+        statusData.drivePending = 2;
+        transfers[1].stage = "uploading";
+        window.dispatchEvent(new Event("focus"));
+    }""")
+    playwright.expect(row).to_contain_text("Uploading to Google Drive…")
+    assert "0%" not in row.inner_text()
+    playwright.expect(ui.locator("#deviceNotice")).to_have_text("Waiting to sync · 1")
+    ui.evaluate("""() => {
+        statusData.drivePending = 1;
+        Object.defineProperty(navigator, "onLine", {configurable:true, value:false});
+        window.dispatchEvent(new Event("offline"));
+    }""")
+    playwright.expect(row).to_contain_text("Offline")
+    ui.evaluate("""() => {
+        statusData.drivePending = 0;
+        delete navigator.onLine;
+        Object.assign(transfers[1], {state:"done",progress:1});
+        window.dispatchEvent(new Event("online"));
+    }""")
+    playwright.expect(row).to_contain_text("Uploaded to Google Drive")
+    assert not row.locator("progress").count()
+    assert len(sent) == 1 and sent[0][1]["name"] == [received.name]
+
+
+def test_failed_upload_shows_specific_reason_and_recovers(ui):
+    _open_transfer(ui)
+    ui.evaluate("""() => {
+        Object.assign(statusData, {drivePending:1,driveError:true});
+        transfers.push({id:"failed",direction:"send",name:"test.png",state:"failed",progress:0,
+                        reason:"storage",at:Date.now()/1000});
+        window.dispatchEvent(new Event("focus"));
+    }""")
+    row = ui.locator("#deviceProgress .phoneUpload")
+    for reason, expected in [("storage", "Free up space"), ("rate", "limiting requests"),
+                             ("denied", "denied access"), ("network", "Check your connection"),
+                             ("service", "temporarily unavailable"), ("local", "read the queued file"),
+                             ("unknown", "Upload failed")]:
+        ui.evaluate("reason => {transfers[0].reason = reason;window.dispatchEvent(new Event('focus'))}", reason)
+        playwright.expect(row).to_contain_text(expected)
+        assert "Retrying automatically" in row.inner_text()
+        assert not ui.is_visible("#deviceNotice")
+    ui.evaluate("""() => {
+        Object.assign(transfers[0], {state:"active",stage:"checking"});
+        window.dispatchEvent(new Event("focus"));
+    }""")
+    playwright.expect(row).to_contain_text("Connecting to Google Drive")
+    assert "Retrying" not in row.inner_text()
+    assert not ui.is_visible("#deviceNotice")
 
 
 def test_retry_only_unqueued_files(ui):

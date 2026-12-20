@@ -3,6 +3,7 @@ import base64
 import io
 import json
 from datetime import datetime, timezone
+from email.parser import BytesParser
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -51,6 +52,13 @@ class FakeDrive:
         wire = b"".join(pd._chunks(cipher, label, io.BytesIO(data), len(data), LIVE))
         return self.insert(label, wire, desc, created=created)
 
+    def finish(self, meta, media, update_id=None):
+        fid = self.insert(meta["name"], media, meta.get("description"), update_id)
+        if self.lost_reply:
+            self.lost_reply = False
+            raise drive.DriveError("lost response")
+        return Reply(self.files[fid])
+
     def request(self, method, url, token, data=None, headers=None):
         assert token == TOKEN
         self.calls.append((method, url))
@@ -66,7 +74,20 @@ class FakeDrive:
             assert q.startswith(f"name contains '{PREFIX}") or q.startswith(f"name = '{PREFIX}")
             # Deliberately include unrelated results to check local validation.
             return Reply({"files": list(self.files.values())})
+        if method == "POST" and query.get("uploadType") == ["multipart"]:
+            assert path == drive.UPLOAD and query["fields"] == ["id,name,size"]
+            assert int(headers["Content-Length"]) == len(data)
+            header = ("Content-Type: " + headers["Content-Type"] + "\r\n\r\n").encode()
+            message = BytesParser().parsebytes(header + data)
+            assert message.get_content_type() == "multipart/related" and not message.defects
+            first, second = message.get_payload()
+            assert first.get_content_type() == "application/json" and first.get_content_charset() == "utf-8"
+            assert second.get_content_type() == "application/octet-stream"
+            meta = json.loads(first.get_payload(decode=True))
+            assert meta["parents"] == ["appDataFolder"] and meta["name"].startswith(PREFIX + "p-")
+            return self.finish(meta, second.get_payload(decode=True))
         if method in ("POST", "PATCH"):
+            assert query["uploadType"] == ["resumable"]
             self.meta = json.loads(data)
             self.update_id = None
             if method == "POST":
@@ -87,11 +108,7 @@ class FakeDrive:
                 assert len(data) % 262144 == 0
                 return Reply(code=308, Range=f"bytes=0-{len(self.writing)-1}")
             assert len(self.writing) == self.size
-            fid = self.insert(self.meta["name"], bytes(self.writing), self.meta.get("description"), self.update_id)
-            if self.lost_reply:
-                self.lost_reply = False
-                raise drive.DriveError("lost response")
-            return Reply(self.files[fid])
+            return self.finish(self.meta, bytes(self.writing), self.update_id)
         fid = path.rsplit("/", 1)[1]
         if method == "GET":
             assert query == {"alt": ["media"]}
@@ -145,6 +162,13 @@ def test_sealed_chunks_and_interrupted_upload_deduplicate(env, tmp_path, length)
     with pytest.raises(drive.DriveError):
         new().send(path, path.name, LIVE)
     new().send(path, path.name, LIVE)
+    methods = [method for method, _ in api.calls]
+    if length <= pd.BLOCK:
+        assert methods == ["GET", "POST", "GET"]
+        assert "uploadType=multipart" in api.calls[1][1]
+    else:
+        assert methods[:3] == ["GET", "POST", "PUT"] and methods[-1] == "GET"
+        assert "uploadType=resumable" in api.calls[1][1]
     assert len(api.files) == 1
     row = next(iter(api.files.values()))
     label = row["name"]
@@ -159,6 +183,57 @@ def test_sealed_chunks_and_interrupted_upload_deduplicate(env, tmp_path, length)
         combined = wire.read(1048576 + 28)
         plain.extend(cipher.decrypt(combined[:12], combined[12:], f"{label}:{i}:{length}".encode()))
     assert not wire.read() and plain == data
+
+
+def test_received_png_can_be_sent_back_with_the_same_name(env):
+    from deskmemory.phone_drop import Drop
+
+    api, new, _ = env
+    client = new()
+    name = "roundtrip.png"
+    data = (bytes(range(256)) * 255)[:65100]
+    api.phone(data, name)
+    assert client.receive(LIVE) == 1
+    original = client.inbox / name
+    outgoing = client.inbox.parent / "To iPhone"
+    outgoing.mkdir()
+    with original.open("rb") as source:
+        staged = Drop.receive_into(outgoing, name, source, len(data), LIVE)
+    api.calls.clear()
+    events = []
+    client.progress = lambda *event: events.append(event)
+    client.send(outgoing / name, name, LIVE)
+    assert events == [("send", staged["id"], name, 0, "active", "uploading")]
+    assert [method for method, _ in api.calls] == ["GET", "POST"]
+    assert original.read_bytes() == data
+    row, = api.files.values()
+    assert pd._metadata(client.cipher, row) == (name, len(data))
+    assert name not in str(row)
+    assert pd._open(client.cipher, row["name"] + ":0:65100", api.content[row["id"]]) == data
+
+
+@pytest.mark.parametrize("field,value", [("id", ""), ("id", "bad/id"), ("name", "wrong"),
+                                         ("size", "4"), ("status", 202)])
+def test_unconfirmed_multipart_send_keeps_identity_on_retry(env, tmp_path, monkeypatch, field, value):
+    api, new, _ = env
+    file = tmp_path / "small.txt"
+    file.write_bytes(b"test")
+
+    def bad_ack(method, *args, **kwargs):
+        response = api.request(method, *args, **kwargs)
+        if method != "POST":
+            return response
+        if field == "status":
+            response.code = value
+            return response
+        return Reply({**json.load(response), field: value})
+
+    monkeypatch.setattr(pd, "_http", bad_ack)
+    with pytest.raises(drive.DriveError, match="Unconfirmed upload"):
+        new().send(file, file.name, LIVE)
+    new().send(file, file.name, LIVE)
+    assert len(api.files) == 1
+    assert [method for method, _ in api.calls] == ["GET", "POST", "GET"]
 
 
 def test_reopened_receiver_preserves_collision_and_confirms_once(env):
@@ -233,7 +308,7 @@ def test_disabled_or_malformed_session_never_sends_file(env, tmp_path):
     api, new, _ = env
     box = new()
     path = tmp_path / "book.xlsx"
-    path.write_bytes(b"abcd")
+    path.write_bytes(b"x" * (pd.BLOCK + 1))
     with pytest.raises(PermissionError):
         box.send(path, path.name, lambda: False)
     assert not api.calls

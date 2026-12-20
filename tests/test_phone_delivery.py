@@ -261,3 +261,61 @@ def test_no_stale_notifications_after_disconnect_or_replacement(panel):
     panel.stop()
     panel._progress("receive", "b", "late.txt", 1, "done")
     assert not panel._events and not names
+
+
+@pytest.mark.parametrize("status,detail,reason", [
+    (403, "storageQuotaExceeded", "storage"),
+    (403, "userRateLimitExceeded", "rate"),
+    (403, "insufficientFilePermissions", "denied"),
+    (429, "", "rate"),
+    (503, "", "service"),
+    (0, "", "network"),
+])
+def test_send_stage_and_safe_error_then_recovery(panel, monkeypatch, status, detail, reason):
+    import json
+    from email.parser import BytesParser
+    from types import SimpleNamespace
+    from urllib.error import HTTPError
+    from deskmemory import drive
+    from test_phone_drive import Reply
+
+    monkeypatch.setattr(cloud, "drive_token", lambda *_: "test-only")
+    target = panel.outgoing / "roundtrip.png"
+    target.write_bytes(b"a" * 65126)
+    stages = []
+    timeouts = []
+    failed = True
+
+    def request(req, timeout):
+        event, = panel.transfers()["transfers"]
+        stages.append(event["stage"])
+        timeouts.append(timeout)
+        assert event["state"] == "active" and event["progress"] == 0
+        assert "reason" not in event
+        if req.get_method() == "GET":
+            return Reply({"files": []})
+        assert req.get_method() == "POST" and "uploadType=multipart" in req.full_url
+        if failed:
+            if not status:
+                raise TimeoutError("private hostname")
+            body = {"error": {"errors": [{"reason": detail}], "message": "private diagnostic"}}
+            raise HTTPError(req.full_url, status, "private response", {}, io.BytesIO(json.dumps(body).encode()))
+        header = ("Content-Type: " + req.get_header("Content-type") + "\r\n\r\n").encode()
+        meta, media = BytesParser().parsebytes(header + req.data).get_payload()
+        label = json.loads(meta.get_payload(decode=True))["name"]
+        return Reply({"name": label, "id": "file", "size": str(len(media.get_payload(decode=True)))})
+
+    monkeypatch.setattr(phone_drive.urllib.request, "build_opener", lambda *_: SimpleNamespace(open=request))
+    with pytest.raises(drive.DriveError):
+        panel.drain(panel.bound)
+    event, = panel.transfers()["transfers"]
+    assert event["state"] == "failed" and event["reason"] == reason
+    assert "private" not in str(event) and "stage" not in event
+    assert target.exists() and panel.status()["drivePending"] == 1
+    failed = False
+    panel.drain(panel.bound)
+    assert stages == ["checking", "uploading"] * 2 and timeouts == [15] * 4
+    done, = panel.transfers()["transfers"]
+    assert done["id"] == event["id"] and done["state"] == "done"
+    assert "reason" not in done and "stage" not in done
+    assert not target.exists() and panel.status()["drivePending"] == 0
