@@ -64,7 +64,7 @@ async function choose(id, value) {
     assert(!card.hidden && !$("spSmartOn").checked && $("spSmartOptions").hidden);
     assert(card.html.includes(t("spSmartSwitch")) && card.html.includes(t("spSmartPick")));
     assert.equal($("spSmartCap").textContent,t("spSmartCap",650));
-    for (const v of [0,15,25,50,30,40,500,650,800]) assert(card.html.includes('value="'+v+'"'));
+    for (const v of [0,15,25,50,20,30,35,40,400,500,600,650,800]) assert(card.html.includes('value="'+v+'"'));
     const edits = [];
     api = async(path, patch) => {
       assert.equal(path,"/api/storage/settings");

@@ -31,7 +31,7 @@ def test_storage_preview_and_commit_in_browser(api, browser):
         page.locator("#spSmartOn").check()
         page.locator("#spSmartOptions").wait_for()
         assert api._settings().smart_storage
-        assert page.locator("#spSmartYear").inner_text() == "23.6 GB"
+        assert page.locator("#spSmartYear").inner_text() == "18.9 GB"
         page.locator("#spSmartTarget").select_option("15")
         playwright.expect(page.locator("#spSmartEffective")).to_have_text("30 MB")
         assert page.locator("#spSmartWarning").inner_text()

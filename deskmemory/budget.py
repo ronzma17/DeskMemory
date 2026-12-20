@@ -20,7 +20,7 @@ def project(s, *, every: int, db_bytes: int = 0, other_bytes: int = 0) -> dict:
     """First-year peak just before cleanup. Zero cadence means cleanup is off.
 
     Respect the requested retention periods. Only the daily allowance for new
-    key images can shrink. Never go below the lowest user-selectable allowance.
+    key images can shrink. Only explicit settings may go below 30 MB.
     """
     requested = s.key_budget_mb
     if not s.smart_storage:
@@ -39,6 +39,8 @@ def project(s, *, every: int, db_bytes: int = 0, other_bytes: int = 0) -> dict:
     effective = requested
     if target and archive:
         available = (target - fixed) // (archive * MB)
+        # Lower caps (20/25 MB) are explicit choices. Never silently move
+        # an existing profile below the previous 30 MB safety floor.
         effective = min(requested, max(MIN_KEY_MB, available))
     projected = fixed + effective * archive * MB
     return dict(effective_key_mb=effective, projected_gb=projected / GB,
@@ -110,7 +112,7 @@ _MANUAL = re.compile(r"^(?:m[0-9]+-)*(?:sn|up)_")
 
 def _automatic(name: str) -> bool:
     name = name.lower()
-    return (name.endswith((".jpg.enc", ".jpeg.enc", ".webp.enc", ".avif.enc"))
+    return (name.endswith((".jpg.enc", ".jpeg.enc", ".webp.enc", ".avif.enc", ".dmr.enc"))
             and ".thumb." not in name and not _MANUAL.match(name))
 
 

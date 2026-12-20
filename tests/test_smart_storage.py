@@ -145,7 +145,7 @@ def test_storage_controls_preserve_retention_and_user_cadence(api):
     assert not api.storage()["smart_storage"]
     on = api.storage_settings({"smart_storage": True})
     assert (on["every"], on["keep_shots"], on["keep_keys"], on["keep_text"]) == (1, 7, 1825, 0)
-    assert on["projected_year_bytes"] == 23_640_000_000 and not on["storage_over_target"]
+    assert on["projected_year_bytes"] == 18_870_000_000 and not on["storage_over_target"]
     assert api.storage_settings({"smart_storage": False})["every"] == 7
     api.storage_settings({"every": 3})
     reduced = api.storage_settings({"smart_storage": True, "storage_limit_gb": 15})
@@ -176,7 +176,7 @@ def test_manual_cleanup_requires_matching_preview(api):
     original = paths(api)
     preview = api.storage_plan()["choices"][0]
     assert preview["shots"] == 2 and preview["free"] == (api.data_dir / original[b]).stat().st_size
-    api.storage_settings({"key_budget_mb": 30})
+    api.storage_settings({"key_budget_mb": 25})
     with pytest.raises(ValueError):
         api.storage_clean({**preview, "smart_storage": True})
     assert paths(api) == original

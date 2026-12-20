@@ -5,7 +5,7 @@ whole each time and kept twice. After a few months that is gigabytes, sent again
 and the 15 GB free Drive fills up. Now:
 
 * The screenshots go up in "packs": each backup sends only the files that aren't up yet.
-  JPEG key screenshots go as smaller WebP copies. Native WebP and AVIF key screenshots,
+  Legacy JPEG keys go as smaller WebP copies. Native WebP, AVIF and layered DMR keys,
   pictures and files you added go as they are. Everything in a pack is encrypted with
   the account key, like on the PC.
 * Which pack holds which file is a table in the database itself (cloud_files), so the

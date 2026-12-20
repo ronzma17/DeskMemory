@@ -68,11 +68,13 @@ the app. Only remember the gist? Ask AI in plain words.
   `~/Library/Application Support/DeskMemory` on macOS. `DESKMEMORY_HOME`
   overrides the location. Clipboard history uses a separate encrypted database
   and stays out of DeskMemory backups.
-- **Smart storage** is optional in Settings → Storage. It preserves native
-  resolution, favors lossless WebP for text and selects key screenshots by
-  content and size. Its initial daily budgets are 650 MB for automatic
-  screenshots and 40 MB for key images. When a picture cannot fit, searchable
-  text can still be saved. The 25 GB first-year target is an estimate.
+- **Smart storage** is optional in Settings → Storage. Screenshots keep
+  their input dimensions, including 4K. Text screens favor lossless WebP.
+  Layered pictures protect detected text and compress photos separately.
+  New profiles start with 500 MB per day for automatic pictures and 30 MB
+  per day for selected keys. The recorder reserves space for later activity.
+  Some records may have searchable text only. The 25 GB first-year target
+  is an estimate. Older releases cannot open layered pictures.
   [See the retention and testing notes](docs/SMART_STORAGE.md).
 - **Optional online features.** Signing in leaves cloud AI off until you enable
   it. Google Drive backups and automatic diagnostics are separate choices.

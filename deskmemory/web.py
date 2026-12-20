@@ -2752,13 +2752,14 @@ class Api:
             key = (pic, width)
             if key in self._thumbs:
                 return self._thumbs[key]
-        data = self.image(cid)
+        data = self._stored_image(cid)
         if data is None:
             return None
         import io
 
+        from . import regions
         from PIL import Image
-        im = Image.open(io.BytesIO(data))
+        im = regions.decode(data) if regions.is_region(data) else Image.open(io.BytesIO(data))
         im.thumbnail((width, width * 2))
         buf = io.BytesIO()
         im.convert("RGB").save(buf, "JPEG", quality=75)
@@ -2771,6 +2772,11 @@ class Api:
             return self._thumbs[key]
 
     def image(self, cid: int) -> bytes | None:
+        from .regions import portable
+        data = self._stored_image(cid)
+        return portable(data) if data is not None else None
+
+    def _stored_image(self, cid: int) -> bytes | None:
         with self.store.lock:
             row = self.store.conn.execute(
                 "SELECT image_path FROM captures WHERE id = ?", (cid,)).fetchone()
@@ -2896,12 +2902,13 @@ class Api:
                 return {"error": "no_picture", "lines": []}
             if key in self._words_cache:
                 return self._words_cache[key]
-        data = self.image(cid)
+        data = self._stored_image(cid)
         if data is None:
             return {"error": "no_picture", "lines": []}
         try:
+            from . import regions
             from PIL import Image
-            pic = Image.open(io.BytesIO(data)).convert("RGB")
+            pic = regions.decode(data) if regions.is_region(data) else Image.open(io.BytesIO(data)).convert("RGB")
             ocr = self._local_ocr()
             if ocr is None:
                 return {"error": "no_ocr", "lines": []}

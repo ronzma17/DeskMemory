@@ -8,8 +8,18 @@ from deskmemory import budget
 from deskmemory.privacy import Settings
 
 
-def test_projection_uses_cleanup_peak_and_avoids_double_counting():
+def test_new_defaults_and_explicit_compact_budget():
     s = Settings(smart_storage=True)
+    assert (s.recent_budget_mb, s.key_budget_mb, s.storage_limit_gb) == (500, 30, 25)
+    assert budget.project(s, every=1) == dict(
+        effective_key_mb=30, projected_gb=18.87, budget_warning=False)
+    small = replace(s, recent_budget_mb=400, key_budget_mb=20, storage_limit_gb=15)
+    assert budget.project(small, every=1) == dict(
+        effective_key_mb=20, projected_gb=14.5, budget_warning=False)
+
+
+def test_projection_uses_cleanup_peak_and_avoids_double_counting():
+    s = Settings(recent_budget_mb=650, key_budget_mb=40, smart_storage=True)
     assert budget.project(s, every=1) == dict(
         effective_key_mb=40, projected_gb=23.64, budget_warning=False)
     assert budget.project(s, every=7) == dict(
@@ -24,7 +34,7 @@ def test_projection_uses_cleanup_peak_and_avoids_double_counting():
 
 
 def test_soft_limit_is_optional_and_does_not_zero_out_an_impossible_budget():
-    s = Settings(smart_storage=True, storage_limit_gb=15, keep_screenshots_days=30)
+    s = Settings(recent_budget_mb=650, key_budget_mb=40, smart_storage=True, storage_limit_gb=15, keep_screenshots_days=30)
     limited = budget.project(s, every=1)
     assert limited["budget_warning"] and limited["projected_gb"] > 15
     assert limited["effective_key_mb"] == 30
@@ -34,7 +44,7 @@ def test_soft_limit_is_optional_and_does_not_zero_out_an_impossible_budget():
 
 
 def test_permanent_disabled_or_short_retention():
-    s = Settings(smart_storage=True)
+    s = Settings(recent_budget_mb=650, key_budget_mb=40, smart_storage=True)
     permanent = budget.project(replace(s, keep_screenshots_days=0), every=1)
     assert permanent["projected_gb"] == 241.41 and permanent["budget_warning"]
     assert permanent == budget.project(s, every=0)
@@ -45,7 +55,7 @@ def test_permanent_disabled_or_short_retention():
 
 
 def test_store_projection_uses_only_db_wal_and_non_shot_overhead(tmp_path, monkeypatch):
-    s = Settings(smart_storage=True)
+    s = Settings(recent_budget_mb=650, key_budget_mb=40, smart_storage=True)
     store = SimpleNamespace(db_path=tmp_path / "test.db")
     monkeypatch.setattr(budget, "DB_RESERVE", 4096)
     monkeypatch.setattr(budget, "OTHER_RESERVE", 4096)
@@ -75,10 +85,10 @@ def test_recent_usage_counts_only_recorded_encrypted_files(tmp_path, monkeypatch
     day.mkdir(parents=True)
     for name in ["a.webp.enc", "b.avif.enc", "m2-c.jpg.enc", "sn_manual.jpg.enc",
                  "m2-up_upload.jpg.enc", "up_upload.jpg.enc", "d.thumb.webp.enc",
-                 "e.thumb.jpg.enc", "f.thumb.avif.enc", "write.jpg.enc.tmp", "other.enc"]:
+                 "e.thumb.jpg.enc", "f.thumb.avif.enc", "g.dmr.enc", "h.thumb.dmr.enc", "write.jpg.enc.tmp", "other.enc"]:
         (day / name).write_bytes(b"x" * 4096)
     (day / "folder.jpg.enc").mkdir()
-    assert budget.recent_today(tmp_path) == 3 * 4096
+    assert budget.recent_today(tmp_path) == 4 * 4096
     assert budget.allocated(day / "missing.jpg.enc") == 0
     assert budget.allocated(day / "folder.jpg.enc") == 0
 

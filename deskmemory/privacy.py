@@ -68,8 +68,8 @@ class Settings:
     # Opt-in. Never shorten existing retention periods when changing the storage policy.
     smart_storage: bool = False
     storage_limit_gb: int = 25
-    recent_budget_mb: int = 650
-    key_budget_mb: int = 40
+    recent_budget_mb: int = 500
+    key_budget_mb: int = 30
     keep_text_days: int = 0            # text, file activity, browser history (12-09: forever by default)
     # Automatic backups (backup.py): "" = off.
     backup_folder: str = ""
@@ -112,8 +112,8 @@ CAPTURE_EVERY = (3, 5, 10)
 STORAGE_PREFS = {
     "smart_storage": (False, True),
     "storage_limit_gb": (25, 0, 15, 50),
-    "recent_budget_mb": (650, 500, 800),
-    "key_budget_mb": (40, 30, 50),
+    "recent_budget_mb": (500, 400, 600, 650, 800),
+    "key_budget_mb": (30, 20, 25, 35, 40, 50),
 }
 # 12-10: Settings > Smooth. key: the choices it takes (the first is the default).
 PACE_PREFS = {

@@ -20,7 +20,7 @@ from pathlib import Path
 import sqlcipher3
 from PIL import Image
 
-from . import clipboard, crypto, diary, favs, notes, privacy
+from . import clipboard, crypto, diary, favs, notes, privacy, regions
 from .config import Config
 from .retention import managed_media
 from .store import Store, make_snippet
@@ -318,6 +318,13 @@ def _todos(store, s, deadline, *, q="", bounds=None, before=None, identity=None,
             yield (ts, "todo", key), item
 
 
+def _thumbnail(img):
+    img.thumbnail((320, 240), Image.Resampling.BILINEAR)
+    out = io.BytesIO()
+    img.convert("RGB").save(out, "JPEG", quality=78)
+    return "image/jpeg", out.getvalue()
+
+
 def _thumb(raw, thumb):
     with Image.open(io.BytesIO(raw), formats=("JPEG", "PNG", "WEBP", "AVIF")) as img:
         if img.width * img.height > 48_000_000:
@@ -325,10 +332,7 @@ def _thumb(raw, thumb):
         if not thumb:
             return Image.MIME[img.format], raw
         img.draft("RGB", (320, 240))
-        img.thumbnail((320, 240), Image.Resampling.BILINEAR)
-        out = io.BytesIO()
-        img.convert("RGB").save(out, "JPEG", quality=78)
-        return "image/jpeg", out.getvalue()
+        return _thumbnail(img)
 
 
 def _meta(store, key, default):
@@ -612,7 +616,16 @@ class PhoneRecords:
         if not raw:
             raise KeyError(id)
         try:
-            result = _thumb(raw, thumb)
+            if kind == "screen" and regions.is_region(raw):
+                # Single desktop-only container. Skip a full PNG encode when
+                # preparing the small JPEG sent in a phone snapshot.
+                if thumb:
+                    with regions.decode(raw) as image:
+                        result = _thumbnail(image)
+                else:
+                    result = "image/png", regions.portable(raw)
+            else:
+                result = _thumb(raw, thumb)
         except (OSError, Image.DecompressionBombError) as e:
             # Keep the text in the snapshot even if this image is damaged or
             # was recorded on a machine with a decoder we don't have.

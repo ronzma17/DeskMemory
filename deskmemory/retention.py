@@ -7,7 +7,7 @@
 With opt-in smart storage the daily selector keeps native encoded images
 under a byte budget. Existing keys and protected items are never re-budgeted.
 Under the original policy a full screenshot becomes one of two things:
-* a KEY screenshot (shrunk to 1600 px wide, setting keyframe_width) if that window (program + title) has
+* a KEY screenshot (only JPEG is resized to keyframe_width) if that window (program + title) has
   no key screenshot in the 10 minutes before it - so the first one of every
   window, then at most one per 10 minutes, however often you switch back;
 * nothing (image deleted, image_path = '') otherwise. Its text stays searchable.
@@ -98,7 +98,7 @@ class Plan:
     bytes_now: int = 0                                                 # images affected
     width: int = THUMB_WIDTH                                           # key screenshot px
     smart: bool = False
-    bytes_kept: int = 0                                                # native images in preview
+    bytes_kept: int = 0                                                # native bytes or legacy JPEG estimate
 
     def empty(self) -> bool:
         return not (self.to_keyframe or self.to_drop or self.old_captures or self.old_events)
@@ -138,7 +138,7 @@ def _smart_days(store, data_dir, s, now, protected, plan, key_mb, *, since=float
                     remaining -= cost
                 continue
             # Never discard an unfamiliar file on the strength of a budget.
-            if not rel.lower().endswith((".jpg.enc", ".jpeg.enc", ".webp.enc", ".avif.enc")):
+            if not rel.lower().endswith((".jpg.enc", ".jpeg.enc", ".webp.enc", ".avif.enc", ".dmr.enc")):
                 continue
             if ts < cutoff:
                 size = path.stat().st_size
@@ -238,15 +238,20 @@ def make_plan(store, data_dir: Path, s, now: float | None = None, *, measure=Tru
             if is_keyframe_path(rel):
                 last_key[win] = ts
                 continue
+            current_size = size(rel)
+            plan.bytes_now += current_size
             # One per window per 10 minutes. A window seen for the first time has none
             # yet, so it always gets one. Switching back and forth (Outlook <-> Excel)
             # does NOT make new ones: the first rule did, and kept 54% (real data, 11-24).
             if ts - last_key.get(win, -1e18) >= KEYFRAME_EVERY:
                 plan.to_keyframe.append((cid, rel))
+                if current_size and rel.lower().endswith((".jpg.enc", ".jpeg.enc")):
+                    plan.bytes_kept += min(current_size, thumb_estimate(plan.width))
+                else:
+                    plan.bytes_kept += current_size
                 last_key[win] = ts
             else:
                 plan.to_drop.append((cid, rel))
-            plan.bytes_now += size(rel)
 
     # 2. Key screenshots past their time: gone.
     if s.keep_keyframes_days:
@@ -273,11 +278,15 @@ def make_plan(store, data_dir: Path, s, now: float | None = None, *, measure=Tru
 def make_keyframe(key: bytes, src: Path, width: int = THUMB_WIDTH) -> tuple[Path, int]:
     """Verify the source before promotion. Width zero preserves native bytes."""
     from PIL import Image
+    from . import regions
     from .shotcodec import image_type
     blob = src.read_bytes()
     data = decrypt_bytes(key, blob)
-    ext, _ = image_type(data)
-    with Image.open(io.BytesIO(data)) as img:
+    # Validate both layers even when the user switched back to the classic
+    # policy. Preserve their single authenticated file through promotion.
+    layered = regions.is_region(data)
+    ext = ".dmr" if layered else image_type(data)[0]
+    with (regions.decode(data) if layered else Image.open(io.BytesIO(data))) as img:
         img.load()
         if width and ext == ".jpg":
             if img.width > width:

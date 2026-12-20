@@ -387,10 +387,14 @@ def _run(cfg: Config, args: argparse.Namespace) -> int:
             daily = read(store)
             if daily:
                 print("Smart storage (last 14 calendar days, MB, sampled RSS and P95 upper bound)")
-                print("Date        Frames  WebP AVIF JPEG  Text-only Budget-only   Images   DB+WAL  RSS   P95 ms")
+                print("DMR stores selected regions losslessly. Budget-only includes records kept as text "
+                      "to reserve space for later (Paced).")
+                print("Date        Frames  WebP AVIF JPEG  DMR  Text-only Budget-only Paced"
+                      "   Images   DB+WAL  RSS   P95 ms")
                 for d in daily:
-                    print(f"{d['day']} {d['frames']:7} {d['webp']:5} {d['avif']:4} {d['jpeg']:4} "
-                          f"{d['ocr_only']:10} {d['budget_only']:11} {d['image_bytes']/1e6:8.2f} "
+                    print(f"{d['day']} {d['frames']:7} {d['webp']:5} {d['avif']:4} {d['jpeg']:4} {d.get('dmr', 0):4} "
+                          f"{d['ocr_only']:10} {d['budget_only']:11} {d.get('paced_only', 0):5} "
+                          f"{d['image_bytes']/1e6:8.2f} "
                           f"{d['db_bytes']/1e6:8.2f} {d['peak_rss']/1e6:4.0f} {d['p95_ms']:8}")
             if getattr(args, "storage_preview", False):
                 from .privacy import load_settings
@@ -525,6 +529,7 @@ def show_cmd(cfg: Config, store, capture_id: int, rel_path: str) -> int:
     import tempfile
     from .crypto import decrypt_bytes
     from .osopen import open_path
+    from .regions import portable
     from .shotcodec import image_type
     if not rel_path:
         print(f"#{capture_id}: no picture is available. Its text is still searchable.")
@@ -547,7 +552,7 @@ def show_cmd(cfg: Config, store, capture_id: int, rel_path: str) -> int:
                 old.unlink(missing_ok=True)
             except PermissionError:
                 pass  # still open in another viewer
-    raw = decrypt_bytes(store.key, path.read_bytes())
+    raw = portable(decrypt_bytes(store.key, path.read_bytes()))
     ext, _ = image_type(raw)
     output = tempfile.NamedTemporaryFile(dir=view_dir, prefix=f"{capture_id}-", suffix=ext, delete=False)
     tmp = Path(output.name)
@@ -1207,8 +1212,7 @@ def cleanup_cmd(cfg: Config, store, args) -> int:
         print(f"Images affected: {plan.bytes_now / 1e6:,.1f} MB -> {plan.bytes_kept / 1e6:,.1f} MB"
               " (selected at original resolution)")
     else:
-        after = len(plan.to_keyframe) * retention.thumb_estimate(plan.width)
-        print(f"Images affected: {plan.bytes_now / 1e6:,.0f} MB -> about {after / 1e6:,.0f} MB"
+        print(f"Images affected: {plan.bytes_now / 1e6:,.0f} MB -> about {plan.bytes_kept / 1e6:,.0f} MB"
               " (estimate)")
     if plan.empty():
         print("\nNothing to do.")

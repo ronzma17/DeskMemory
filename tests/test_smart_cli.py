@@ -72,7 +72,8 @@ def test_show_uses_image_bytes_and_cleans_up(cfg, monkeypatch, fmt, suffix):
 
 
 def test_keep_reports_active_rule_and_effective_budget(cfg, capsys):
-    privacy.save_settings(cfg.data_dir, privacy.Settings(smart_storage=True))
+    privacy.save_settings(cfg.data_dir, privacy.Settings(smart_storage=True, recent_budget_mb=650,
+                                                       key_budget_mb=40))
     store = Store(cfg.db_path)
     try:
         args = SimpleNamespace(what=None)

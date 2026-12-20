@@ -789,7 +789,7 @@ def test_words_in_a_screenshot_and_saving_an_edited_copy(data, monkeypatch, tmp_
     """12-10: select text right in a screenshot (words with positions), save a marked-up copy."""
     tmp_path, (a, b, c) = data
     api = api_of(tmp_path)
-    api.image = lambda cid: _jpeg()
+    api._stored_image = lambda cid: _jpeg()
     api._words_cache.clear()
     api._ocr = NS(best_words=lambda img: [[("Vessel", (10, 20, 50, 12)), ("delay", (64, 20, 40, 12))], []])
     r = api.capture_words(a)

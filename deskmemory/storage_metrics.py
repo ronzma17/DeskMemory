@@ -12,9 +12,9 @@ from .budget import allocated
 KEY = "storage_metrics_v1"
 DAYS = 14
 _MS = (25, 50, 100, 150, 200, 300, 400, 500, 750, 1000, 1500, 2000, 3000, 5000, 10000, 30000)
-_FORMATS = {".jpg.enc": "jpeg", ".webp.enc": "webp", ".avif.enc": "avif"}
+_FORMATS = {".jpg.enc": "jpeg", ".webp.enc": "webp", ".avif.enc": "avif", ".dmr.enc": "dmr"}
 _FIELDS = ("webp", "jpeg", "avif", "ocr_only", "budget_only", "image_bytes",
-           "db_bytes", "peak_rss", "max_ms")
+           "db_bytes", "peak_rss", "max_ms", "dmr", "paced_only")
 _KEYS = set(_FIELDS) | {"times"}
 
 
@@ -35,7 +35,11 @@ def _load(store, days):
     rows = {}
     for day in days:
         row = data.get(day) if isinstance(data, dict) else None
-        if not isinstance(row, dict) or row.keys() != _KEYS:
+        if not isinstance(row, dict):
+            continue
+        row.setdefault("dmr", 0)
+        row.setdefault("paced_only", 0)
+        if row.keys() != _KEYS:
             continue
         hist = row["times"]
         if not isinstance(hist, list) or len(hist) != len(_MS) + 1:
@@ -69,10 +73,10 @@ class Metrics:
     def reset(self):
         self._pending.clear()
 
-    def observe(self, cid, ts, rel_path, size, allowed_picture, elapsed_ms, rss):
+    def observe(self, cid, ts, rel_path, size, allowed_picture, elapsed_ms, rss, *, paced=False):
         fmt = next((name for suffix, name in _FORMATS.items() if rel_path.endswith(suffix)), "ocr_only")
         self._pending.append((cid, date.fromtimestamp(ts).isoformat(), fmt, size,
-                              int(allowed_picture and not rel_path), ceil(elapsed_ms), rss))
+                              int(allowed_picture and not rel_path), ceil(elapsed_ms), rss, int(paced)))
 
     def flush(self, store, now):
         if not self._pending:
@@ -89,12 +93,13 @@ class Metrics:
             alive = {i for i, in store.conn.execute(f"SELECT id FROM captures WHERE id IN ({marks})", ids)}
             if alive:
                 rows = _load(store, days)
-                for cid, day, fmt, size, budget, ms, rss in self._pending:
+                for cid, day, fmt, size, budget, ms, rss, paced in self._pending:
                     if cid not in alive or day not in days:
                         continue
                     row = rows.setdefault(day, _empty())
                     row[fmt] += 1
                     row["budget_only"] += budget
+                    row["paced_only"] += paced
                     row["image_bytes"] += size
                     row["db_bytes"] = db_bytes
                     row["peak_rss"] = max(row["peak_rss"], rss)

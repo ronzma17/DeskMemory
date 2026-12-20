@@ -5,7 +5,7 @@
                  unwrap it (Windows ties it to your login). No password to type.
     database     SQLCipher: the whole SQLite file is AES-256 encrypted, page by
                  page, and full-text search still works (it's the same SQLite).
-    screenshots  AES-256-GCM, one file each: <name>.<jpg|webp|avif>.enc
+    screenshots  AES-256-GCM, one file each: <name>.<jpg|webp|avif|dmr>.enc
 
 What this protects against: the disk / a backup / a copied folder ending up in
 someone else's hands, other Windows accounts on the same PC.
@@ -140,9 +140,11 @@ def write_encrypted(master: bytes, path: Path, data: bytes) -> None:
 def open_image(master: bytes, path: Path | str):
     """A screenshot as a PIL image, decrypted in memory (never written out plain)."""
     from PIL import Image
+    from . import regions
     path = Path(path)
-    if path.suffix == ".enc":
-        return Image.open(io.BytesIO(decrypt_bytes(master, path.read_bytes())))
+    if path.suffix.lower() == ".enc":
+        data = decrypt_bytes(master, path.read_bytes())
+        return regions.decode(data) if regions.is_region(data) else Image.open(io.BytesIO(data))
     return Image.open(path)  # older, not yet encrypted screenshot
 
 
