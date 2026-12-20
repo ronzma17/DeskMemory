@@ -184,7 +184,7 @@ class DailyPacer:
         released = earned * cap
         growth = max(0., released - self._released)
         self._released = released
-        self._preview_credit = min(3 * MAX_ALLOCATION, self._preview_credit + .35 * growth)
+        self._preview_credit = min(3 * MAX_ALLOCATION, self._preview_credit + .40 * growth)
         return earned
 
     @property
@@ -195,6 +195,20 @@ class DailyPacer:
             return 0
         limit = min(req.preview_limit, MAX_ALLOCATION, req.cap - req.used)
         return max(0, int(limit) // BLOCK) * BLOCK
+
+    @property
+    def preview_target(self) -> int:
+        """Preferred encoder size, separate from the hard admission limit."""
+        req = self._request
+        limit = self.preview_budget
+        # Once past the initial allowance and its small burst credit,
+        # favor the next full-size capture over a larger context thumbnail.
+        # Priority events can still spend the full preview allowance.
+        if (limit and self._last_picture != float("-inf") and not req.detail
+                and req.available < 6 * MAX_ALLOCATION
+                and req.used > .12 * req.cap + 3 * MAX_ALLOCATION):
+            return min(limit, BLOCK)
+        return limit
 
     @property
     def can_preview(self) -> bool:
@@ -242,10 +256,10 @@ class DailyPacer:
         extra = cap * min(bonus, (1 - earned) * (.65 if urgent else .15))
         first = self._last_picture == float("-inf")
         full = room if first else min(room, available + extra)
-        # Smooth the gaps after a large bill or confirmation. At most six
-        # preview allocations can be advanced from the next release, never
-        # more than remaining room. A small patch gets first use of this.
-        advance = min(room, available + 6 * MAX_ALLOCATION, self._preview_credit)
+        # Smooth the gaps after a large bill or confirmation. Allow short
+        # advances of at most 448 KiB (<0.16% of even the 300 MB plan).
+        # The credit bucket still caps a burst at 96 KiB.
+        advance = min(room, available + 14 * MAX_ALLOCATION, self._preview_credit)
         # An oversized first shot or important change must not lose even
         # its context. Its own native allowance can fund a cheaper preview.
         preview = max(advance, full) if first or urgent else advance

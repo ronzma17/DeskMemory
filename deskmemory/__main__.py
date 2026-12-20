@@ -545,7 +545,9 @@ def show_cmd(cfg: Config, store, capture_id: int, rel_path: str) -> int:
         print(f"#{capture_id}: no picture is available. Its text is still searchable.")
         return 0
     path = cfg.data_dir / rel_path
-    if ".preview." in rel_path:
+    if rel_path.endswith(".detail.preview.dmr.enc"):
+        print("(preview with original detail only in selected text areas)")
+    elif ".preview." in rel_path:
         print("(only a reduced preview was saved)")
     elif ".thumb." in rel_path:
         print("(a key screenshot kept after the full one expired)")

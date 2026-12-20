@@ -65,3 +65,31 @@ def test_quick_search_preserves_exact_priority_then_opens_suggested_photo(viewer
     page.locator("#miniRow1").click()
     page.locator("#vImg .vMatch").wait_for()
     assert page.evaluate("cur.id") == cid
+
+
+def test_selected_detail_badge_for_earlier_matching_picture(viewer, api):
+    from deskmemory import detail, recorder
+    from deskmemory.config import Config
+    from test_smart_detail import LINES, sample
+    page, native, _ = viewer
+    ts = OLD.timestamp() + 120
+    pic = sample()
+    data = detail.encode(pic, LINES, 16352)
+    rel = recorder._write_shot(data, ".detail.preview.dmr", Config(api.data_dir), ts, api.store.key)
+    for offset, path in ((0, rel), (5, "")):
+        api.store.add(ts=ts + offset, image_path=path, app="Calc", window_title="Invoice",
+                      size=pic.size, dhash="0", text="Settlement AB-123456")
+    response = api.search("Settlement")
+    assert response["hits"][0]["near"]["detail"]
+    page.evaluate("response => search('Settlement', null, response)", response)
+    assert page.locator(".hit .previewOnly").inner_text() == "局部高清预览"
+    page.locator("#spvOpen").click()
+    badge = page.locator("#vPreviewOnly")
+    badge.wait_for()
+    assert badge.inner_text() == "局部高清预览"
+    page.evaluate("() => { LANG = 'zh-Hant'; applyLang(); }")
+    assert badge.inner_text() == "局部高畫質預覽"
+    page.evaluate("() => { LANG = 'en'; applyLang(); }")
+    assert badge.inner_text() == "Partial detail" and "original pixels" in badge.get_attribute("title")
+    page.evaluate("id => openViewer(id)", native)
+    assert badge.is_hidden()

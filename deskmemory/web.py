@@ -176,11 +176,19 @@ def hit_json(h) -> dict:
     item = {"id": h.id, "ts": h.ts, "last_ts": h.last_ts or h.ts, "frames": h.frames,
             "app": h.app, "title": h.window_title, "snippet": h.snippet.replace("\n", " "),
             "image": _kind(h.image_path)}
+    if _has_detail(h.image_path):
+        item["detail"] = True
     if h.match_image:
         pic = h.match_image
         item["near"] = {"id": pic.id, "ts": pic.ts, "image": _kind(pic.image_path),
                         "title": pic.window_title, "matched": True}
+        if _has_detail(pic.image_path):
+            item["near"]["detail"] = True
     return item
+
+
+def _has_detail(rel: str) -> bool:
+    return bool(rel and rel.endswith(".detail.preview.dmr.enc"))
 
 
 def _kind(rel: str) -> str:
@@ -2783,6 +2791,7 @@ class Api:
         strip = [{"id": i, "ts": ts, "image": _kind(p)}
                  for i, ts, p in [*reversed(before), (row[0], row[1], row[2]), *after]]
         return {"id": row[0], "ts": row[1], "image": _kind(row[2]), "app": row[3],
+                **({"detail": True} if _has_detail(row[2]) else {}),
                 "title": row[4], "text": text, "prev": prev and prev[0], "next": nxt and nxt[0],
                 "strip": strip, "near": near}
 

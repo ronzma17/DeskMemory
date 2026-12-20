@@ -46,7 +46,7 @@ VIDEO_RUN = 5       # ... 5 times in a row: take it 3x less often, until you swi
 
 def _write_shot(data: bytes, ext: str, cfg: Config, ts: float, key: bytes) -> str:
     """The only bytes written to shots/ are encrypted, including the staging file."""
-    if ext not in (".jpg", ".webp", ".avif", ".dmr", ".dmd", ".preview.webp"):
+    if ext not in (".jpg", ".webp", ".avif", ".dmr", ".dmd", ".preview.webp", ".detail.preview.dmr"):
         raise ValueError("Unknown automatic screenshot format")
     dt = datetime.fromtimestamp(ts)
     folder = cfg.shots_dir / dt.strftime("%Y-%m-%d")
@@ -77,7 +77,7 @@ def save_image(img: Image.Image, cfg: Config, ts: float, key: bytes) -> str:
 
 def _smart_shot(img, cfg, ts, key, remaining, fast, require_permitted, *,
                 pacing=None, cap=0, text="", lines=(), motion=False,
-                media=None, surface=None, allow_preview=True):
+                media=None, surface=None, allow_preview=True, saved=None):
     """Only process approved pixels. Admission happens before full encoding."""
     from .shotcodec import encode, text_regions
     if pacing is not None:
@@ -132,10 +132,26 @@ def _smart_shot(img, cfg, ts, key, remaining, fast, require_permitted, *,
                 return _write_shot(data, ext, cfg, ts, key)
     if decision != "text" and allow_preview and pacing is not None and pacing.can_preview:
         require_permitted()
-        small = preview.encode(img)
-        if small and pacing.admit_preview(budget._round(len(small) + 32)):
+        allocation = min(remaining, pacing.preview_target)
+        small = None
+        ext, size = ".detail.preview.dmr", img.size
+        if not fast and not motion and lines and pacing.prefers_detail:
+            from . import detail
+            small = detail.encode(img, lines, allocation - 32)
             require_permitted()
-            return _write_shot(small, ".preview.webp", cfg, ts, key)
+        if not small:
+            result = preview.fit(img, allocation)
+            if not result:
+                return ""
+            ext = ".preview.webp"
+            small, size = result
+        cost = budget._round(len(small) + 32)
+        if cost <= allocation and pacing.admit_preview(cost):
+            require_permitted()
+            rel = _write_shot(small, ext, cfg, ts, key)
+            if saved is not None:
+                saved["size"] = size
+            return rel
     return ""
 
 
@@ -688,6 +704,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                     smart = settings.smart_storage and keep_picture
                                     kept = stored_size(img) if keep_picture and not smart else img
                                     require_permitted()
+                                    saved = {}
                                     if smart:
                                         if not cfg.interval_fixed and not slow:
                                             timing.observe(started, text)
@@ -697,7 +714,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                                                slow in ("busy", "slow") or pacer.on_battery(),
                                                                require_permitted, pacing=pacing, cap=cap,
                                                                text=text, lines=lines, motion=video_run >= VIDEO_RUN,
-                                                               media=media, surface=surface, allow_preview=not second_look)
+                                                               media=media, surface=surface, allow_preview=not second_look,
+                                                               saved=saved)
                                     else:
                                         rel_path = save_image(kept, cfg, ts, store.key) if keep_picture else ""
                                     if not smart:
@@ -708,10 +726,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                                 if rel_path and rel_path.startswith("shots/") else None)
                                     try:
                                         require_permitted()
-                                        size = kept.size
-                                        if rel_path.endswith(".preview.webp.enc"):
-                                            scale = preview.EDGE / max(size)
-                                            size = tuple(max(1, round(n*scale)) for n in size)
+                                        size = saved.get("size", kept.size)
                                         options = {"smart_media": media} if smart else {}
                                         cid = store.add(ts=ts, image_path=rel_path, dhash=str(h), app=app,
                                                         window_title=saved_title, size=size, text=text,
@@ -728,7 +743,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                             media.committed(cid, rel_path)
                                             written = 0 if media.reuse else revision[1]
                                             daily.observe(cfg.data_dir, ts, media.link_cost if media.reuse else written)
-                                        if smart and (pacing.last_paced or rel_path.endswith(".preview.webp.enc")):
+                                        if smart and (pacing.last_paced or ".preview." in rel_path):
                                             retry_picture = (token, started + 120)
                                         sample = (cid, ts, rel_path, written,
                                                   keep_picture, smart and pacing.last_paced)

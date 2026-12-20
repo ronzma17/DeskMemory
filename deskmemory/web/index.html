@@ -3643,6 +3643,7 @@ const I18N = {
     spSmartNative: "Original size", spSmartPreview: "Preview", spSmartText: "Text only", spSmartDay: "Date", spSmartDelta: "Changes only", spSmartReuse: "Reused", spSmartWrites: "Images written",
     spSmartEmpty: "Daily counts appear after you start recording with Smart storage.",
     spSmartDetails: "Counts reflect what was saved at capture time. Original-size images include those stored as changes or reused. Written bytes include only new encrypted image data before clean-up. Disk usage can differ.",
+    spSmartDetailOnly: "Partial detail", spSmartDetailInfo: "Selected text areas keep their original pixels. The rest of the image is a smaller preview.",
     spSmartPreviewOnly: "Preview only", spSmartPreviewInfo: "Only a smaller copy was saved. Fine print may be harder to read.",
     spSmartNear: "Less than 1 MB left today. If an automatic screenshot won’t fit, only its searchable text is saved.",
     spSmartPaused: "Daily limit reached. Automatic recording is saving text only until local midnight. Manual screenshots still work.",
@@ -3874,6 +3875,7 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     spSmartNative: "原尺寸", spSmartPreview: "预览图", spSmartText: "仅文字", spSmartDay: "日期", spSmartDelta: "局部增量", spSmartReuse: "复用图片", spSmartWrites: "图片写入量",
     spSmartEmpty: "开启智能存储并录制后，这里会显示每日统计。",
     spSmartDetails: "按录制时的保存方式统计。原尺寸包含局部增量和复用的图片。写入量为清理前新写入的加密图片大小，可能与当前磁盘占用不同。",
+    spSmartDetailOnly: "局部高清预览", spSmartDetailInfo: "部分文字区域保留了原图像素，其余区域为缩小的预览图。",
     spSmartPreviewOnly: "仅预览图", spSmartPreviewInfo: "此记录只保存了小尺寸预览图，放大后小字可能不清楚。",
     spSmartNear: "今日自动截图额度剩余不足 1 MB。放不下的截图只保存可搜索的文字。",
     spSmartPaused: "已达到今日上限。自动记录只保存文字，午夜恢复自动保存图片。仍可手动截图。",
@@ -4105,6 +4107,7 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     spSmartNative: "原始尺寸", spSmartPreview: "預覽圖", spSmartText: "僅文字", spSmartDay: "日期", spSmartDelta: "局部變動", spSmartReuse: "重複使用", spSmartWrites: "圖片寫入量",
     spSmartEmpty: "啟用智慧儲存並錄製後，這裡會顯示每日統計。",
     spSmartDetails: "依錄製時的儲存方式統計。原始尺寸包含局部變動和重複使用的圖片。寫入量為清理前新寫入的加密圖片大小，可能與目前磁碟用量不同。",
+    spSmartDetailOnly: "局部高畫質預覽", spSmartDetailInfo: "部分文字區域保留了原圖像素，其餘區域為縮小的預覽圖。",
     spSmartPreviewOnly: "僅預覽圖", spSmartPreviewInfo: "這筆紀錄只儲存了小尺寸預覽圖，放大後小字可能不清楚。",
     spSmartNear: "今日自動截圖額度剩餘不足 1 MB。放不下的截圖只儲存可搜尋的文字。",
     spSmartPaused: "已達今日上限。自動記錄只儲存文字，午夜恢復自動儲存圖片。仍可手動截圖。",
@@ -4352,7 +4355,7 @@ function viewerLabels() {
   set("vDel", "del", "", t("vDel") + " (Delete)");
   set("vSel", "sel", t("ed_select"), t("edSelTip"));
   $("vTxtT").textContent = t("text");
-  $("vPreviewOnly").title = t("spSmartPreviewInfo");
+  $("vPreviewOnly").title = t($("vPreviewOnly").dataset.t === "spSmartDetailOnly" ? "spSmartDetailInfo" : "spSmartPreviewInfo");
   if (!$("vCopyTxt").classList.contains("done")) $("vCopyTxt").innerHTML = VSVG(VI.copy) + esc(t("vCopyTxt"));
   set("zOut", "minus", "", t("zoomOut")); set("zIn", "plus", "", t("zoomIn"));
   $("zActual").title = t("zoomActual"); $("zActual").setAttribute("aria-label", t("zoomActual"));
@@ -5345,7 +5348,7 @@ async function search(q, noteKey, results) {
   const when = (h) => {
     const photo = searchPhoto(h);
     const span = h.frames > 1 && fmt(h.last_ts, false) !== fmt(h.ts, false) ? `–${fmt(h.last_ts, false)}` : "";
-    const preview = photo.image === "preview" ? ` <span class="previewOnly" title="${esc(t("spSmartPreviewInfo"))}">${t("spSmartPreviewOnly")}</span>` : "";
+    const preview = photo.image === "preview" ? ` <span class="previewOnly" title="${esc(t(photo.detail ? "spSmartDetailInfo" : "spSmartPreviewInfo"))}">${t(photo.detail ? "spSmartDetailOnly" : "spSmartPreviewOnly")}</span>` : "";
     const suggestion = h.suggestion ? `<div style="overflow-wrap:anywhere"><b>${t("srPossible")} · ${esc(h.suggestion)}</b></div>` : "";
     const source = photo === h ? "" : `<div class="ellip">${t("srShownAt", searchClock(photo.ts))}${photo.title && photo.title !== h.title ? " · " + esc(photo.title) : ""}</div>`;
     const latest = photo === h ? "" : `<div>${t("srLatest", searchClock(h.last_ts))}</div>`;
@@ -13582,7 +13585,11 @@ async function openViewer(id, query = "") {
   $("vWhere").textContent = `${(c.app || "").replace(/\.exe$/i, "")} — ${c.title || ""}`;
   $("vWhere").title = $("vWhere").textContent;
   $("vWhen").textContent = fmt(c.ts) + (c.image === "key" ? t("keyShot") : "");
-  $("vPreviewOnly").hidden = c.image !== "preview";
+  const previewBadge = $("vPreviewOnly");
+  previewBadge.hidden = c.image !== "preview";
+  previewBadge.dataset.t = c.detail ? "spSmartDetailOnly" : "spSmartPreviewOnly";
+  previewBadge.textContent = t(previewBadge.dataset.t);
+  previewBadge.title = t(c.detail ? "spSmartDetailInfo" : "spSmartPreviewInfo");
   $("vImg").classList.remove("zoom");
   // The strip uses this same thumbnail. Never use preview coordinates for zoom, OCR or editing.
   $("vImg").innerHTML = c.image ? `<img class="vpreview" src="${img(c.id)}&w=240" alt="">
@@ -16942,7 +16949,7 @@ const mini = (() => {
       const el = document.createElement("button");
       el.id = "miniRow" + i; el.className = "miniRow"; el.role = "option"; el.tabIndex = -1;
       el.innerHTML = "<em></em><span><b></b><small></small></span><time></time>";
-      el.querySelector("em").textContent = kind === "shot" && searchPhoto(value).image === "preview" ? t("spSmartPreviewOnly") : t("qsKind_" + kind);
+      el.querySelector("em").textContent = kind === "shot" && searchPhoto(value).image === "preview" ? t(searchPhoto(value).detail ? "spSmartDetailOnly" : "spSmartPreviewOnly") : t("qsKind_" + kind);
       el.querySelector("b").textContent = title || t("qsKind_" + kind);
       const source = kind === "shot" && value.near?.matched ? t("srShownAt", searchClock(value.near.ts)) + " · " : "";
       el.querySelector("small").textContent = source + (detail || "");
