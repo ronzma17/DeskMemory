@@ -52,22 +52,30 @@
 
 查记录和秒传只需配对一次。配对码让手机获得这台电脑的同步标识和解密密钥，Google Drive 授权让手机取回加密副本。仅登录 DeskMemory 账号无法解密电脑记录。
 
-使用问 AI 或查看会员时，打开 **设置 → DeskMemory 账号**，在「登录」按钮下方点 **使用 Google 登录**，也可以使用 DeskMemory 邮箱和密码。请选择会员所在的账号。开启了两步验证的用户还需要输入验证器中的动态码。登录和退出 DeskMemory 都不会切换已配对的 Google Drive 账号。
+无需绑定电脑也能登录、查看用量和删除账号。打开 **设置 → DeskMemory 账号**，点 **使用 Google 登录**，也可以使用 DeskMemory 邮箱和密码。请选择会员所在的账号。开启了两步验证的用户还需要输入验证器中的动态码。登录和退出 DeskMemory 都不会切换已配对的 Google Drive 账号。若正在体验演示数据，先在设置中点 **退出演示**。
 
 打开 **设置**，在 **安全** 下方找到 **用量**。右侧的百分比（例如 92%）表示套餐剩余额度，不包含加购点数。未登录或没有可计算的套餐额度时不显示百分比。问 AI 页右上角显示 Free、Gift、Pro 或 Max。Gift 表示正在使用体验权益，待领取的礼包仍显示 Free。如果更新失败，套餐旁的小钟表示这是上次成功获取的状态。点 **用量** 查看套餐余额、加购点数、重置时间、今日整理余量、续费或到期日及已预约的套餐变化。演示模式不会连接真实账号。赠送的会员权益没有对应的付费订阅，页面不会显示续费操作。
 
-- 已订阅用户可点 **管理订阅** 或 **在 Stripe 恢复续订**。完成操作后返回应用核对更新。
-- Xcode 开发版支持新购和更改套餐。升级时核对当次应付与后续续费价，降级在当前周期结束后生效。若服务器未提供目标年付续费价，请在电脑端办理跨套餐年付。普通 Release 默认仅显示状态及已有订阅管理，直接购买和跨档变更需使用启用 `DM_DIRECT_BILLING` 的构建。
+- App Store 版只能查看套餐和用量，仍可设置任务模型。购买、更改套餐、管理订阅和恢复续订的入口仅在 Debug 或显式启用 `DM_DIRECT_BILLING` 的开发构建中提供。提交 App Store 时请使用默认 Release 配置。
 - **开发版连接正式账号服务**。测试时可查看方案和报价。确认购买、升级或更改续费会影响真实账单。没有测试付款安排时，请停在确认页。
 
 ### 退出与删除
 
-在 **设置 → DeskMemory 账号** 中，以下两个操作都会弹出确认框。点「取消」即可保留原状。
+在 **设置 → DeskMemory 账号** 中选择要执行的操作。确认前可以取消。
 
 - **退出登录** 只退出本机的 DeskMemory 账号。Google Drive 配对、聊天、离线记录和已收文件都保留。
 - **删除离线副本** 会断开同步、退出账号并清除手机聊天、离线记录和收件缓存。电脑与 Google Drive 上已有的内容保留。仅保存在 iPhone 的聊天请先分享保存。未登录也可以删除离线副本。
+- **删除账号** 会永久删除云端账号及密钥、终止订阅并清除全部点数。电脑、手机和 Google Drive 上的副本会保留，但加密备份可能无法再恢复。请先另存重要文件。登录后，点 **删除账号**，重新输入账号邮箱，点 **发送邮箱验证码**。输入最新的六位验证码，再点 **删除账号 → 永久删除**。如未收到邮件，请检查垃圾邮件和「其他」收件箱。若操作结果不明确，请联系 support@mydeskmemory.com 核实。
 
 <img src="iphone-account.png" alt="演示账号的两项红色操作和退出登录确认框" width="640">
+
+### App Review 体验步骤
+
+以下英文说明可填入审核备注。另在 App Store Connect 的登录信息栏提供专用审核账号。真实配对需要支持 iPhone 同步的桌面版，切勿提交个人账号、配对码或私人记录。
+
+> On first launch, tap “Got it” if prompted. In Transfer, tap “Explore with sample data.” No pairing or sign-in is required for this walkthrough. Preview “Power bill.jpg” or “Study notes.txt.” In Search & Ask, search for “87.40” and open “November power bill.” In Ask AI, choose “What did I work on today?” and send it. Sample answers run locally. Open Library to browse the sample records. To leave, go to Settings and tap “Exit demo.”
+>
+> Live transfers require a paired computer and Google Drive. You can sign in separately under Settings → DeskMemory account without pairing. The Delete account option appears here after sign-in. It requires a code sent to the account email and a final confirmation. Removing an offline copy only clears data on this iPhone.
 
 ## 收发文件
 
