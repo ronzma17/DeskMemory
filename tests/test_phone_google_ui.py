@@ -34,6 +34,9 @@ def test_google_settings_to_verified_import(browser, tmp_path, monkeypatch, exis
         monkeypatch.setattr(module, "_unprotect", bytes)
     monkeypatch.setattr(web.diagnostics, "start", lambda *args: None)
     monkeypatch.setattr(phone_sync, "INTERVAL", .5)
+    # Accelerate both clocks. One busy export must not put the real 20s
+    # backoff outside this synthetic account's five-second observation window.
+    monkeypatch.setattr(phone_sync, "RETRY_DELAY", .15)
     monkeypatch.setattr(phone_sync.busy, "busy", lambda: "")
     # The QR carries the generated channel. The remote only accepts calls for it.
     channel = "7" * 32
@@ -122,6 +125,20 @@ def test_google_settings_to_verified_import(browser, tmp_path, monkeypatch, exis
         proof = hmac.digest(key, f"{label}:{epoch}".encode(), "sha256")[:16].hex()
         remote.insert(fake.PREFIX + "d-" + marker, b"", f"{epoch}:{proof}")
         page.wait_for_selector("#nPhone.online", state="attached")
+        if existing == "revoked":
+            # After reconnecting, exercise a real retry of the automatic path.
+            mirror = desktop.api.phone().mirror
+            refresh = mirror.refresh
+            busy_once = threading.Event()
+
+            def transient(*args, **kwargs):
+                if kwargs.get("session") is not None and not busy_once.is_set():
+                    busy_once.set()
+                    raise TimeoutError
+                return refresh(*args, **kwargs)
+
+            monkeypatch.setattr(mirror, "refresh", transient)
+            assert busy_once.wait(4), "automatic refresh did not run"
         _add(desktop.api, "Automatically published")
         deadline = time.monotonic() + 5
         while len(records()) < 2 and time.monotonic() < deadline:
