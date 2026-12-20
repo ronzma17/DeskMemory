@@ -96,7 +96,7 @@ def sources(root):
 def encode_bank(root):
     bank = []
     for img, boxes in sources(root):
-        original = shotcodec.encode(img)
+        original = shotcodec._standard(img)
         regional = shotcodec.encode(img, boxes=boxes, motion=False)
         if regional[0] == ".dmr":
             with regions.decode(regional[1]) as result:
@@ -170,7 +170,7 @@ def archive(bank, start, n, cap, keys, expected):
         assert len(rows) == indexed == n and store.search("Invoice")
         assert retention.make_plan(store, root, settings, now).empty()
         selected = set()
-        key_bytes = protected = total = uhd = layered = 0
+        key_bytes = protected = total = uhd = layered = banded = 0
         for i, (cid, rel) in enumerate(rows):
             if not rel:
                 continue
@@ -182,7 +182,8 @@ def archive(bank, start, n, cap, keys, expected):
                 assert image.size == frame.size
             selected.add(i)
             uhd += frame.size == (3840, 2160)
-            layered += frame.regional[0] == ".dmr"
+            layered += frame.regional[1].startswith(b"DMR1")
+            banded += frame.regional[1].startswith(b"DMB1")
             total += budget.allocated(path)
             if cid in kept:
                 assert rel == kept[cid]
@@ -193,7 +194,7 @@ def archive(bank, start, n, cap, keys, expected):
         assert protected == 2 and len(selected) == len(plan.to_keyframe) + protected
         assert len(list((root / "shots").rglob("*.enc"))) == len(selected) and key_bytes <= keys * budget.MB
         return dict(rows=len(rows), indexed=indexed, decoded=len(selected), protected=protected,
-                    decoded_4k=uhd, decoded_regional=layered, **coverage(selected, n),
+                    decoded_4k=uhd, decoded_regional=layered, decoded_banded=banded, **coverage(selected, n),
                     key_bytes=key_bytes, including_protected_bytes=total)
 
 

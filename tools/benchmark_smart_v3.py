@@ -85,6 +85,8 @@ def encode_bank(root):
             if ext == ".dmr":
                 diff = ImageChops.difference(img, pic)
                 assert all(diff.crop(box).getbbox() is None for box in boxes)
+                if raw.startswith(b"DMB1"):
+                    assert diff.getbbox() is None
         start = time.process_time_ns()
         data = preview.encode(img)
         preview_ns = time.process_time_ns() - start
@@ -261,7 +263,7 @@ def verify_archive(bank, start, n, cap, keys, accepted, baseline):
         assert len(rows) == indexed == n and store.search("Invoice")
         assert retention.make_plan(store, root, settings, now, key_mb=keys).empty()
         surviving = set()
-        key_bytes = total = protected = uhd = layered = previews = 0
+        key_bytes = total = protected = uhd = layered = banded = previews = 0
         for i, (cid, rel, w, h) in enumerate(rows):
             if not rel:
                 continue
@@ -274,7 +276,8 @@ def verify_archive(bank, start, n, cap, keys, accepted, baseline):
             surviving.add(i)
             total += budget.allocated(path)
             uhd += pic.size == UHD
-            layered += pic.ext == ".dmr"
+            layered += pic.data.startswith(b"DMR1")
+            banded += pic.data.startswith(b"DMB1")
             previews += pic.ext == PREVIEW
             if cid in kept:
                 assert kept[cid] == rel
@@ -286,7 +289,8 @@ def verify_archive(bank, start, n, cap, keys, accepted, baseline):
         assert len(list((root / "shots").rglob("*.enc"))) == len(surviving)
         assert key_bytes <= keys * budget.MB
         return old, dict(rows=len(rows), indexed=indexed, verified_before=len(accepted), decoded=len(surviving),
-                         protected=protected, decoded_4k=uhd, decoded_regional=layered, decoded_preview=previews,
+                         protected=protected, decoded_4k=uhd, decoded_regional=layered, decoded_banded=banded,
+                         decoded_preview=previews,
                          key_bytes=key_bytes, including_protected_bytes=total, **coverage(surviving, n))
 
 

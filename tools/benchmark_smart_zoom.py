@@ -19,7 +19,7 @@ import time
 from PIL import Image, ImageChops
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from deskmemory import regions, shotcodec
+from deskmemory import bands, budget, regions, shotcodec
 
 SAMPLES = ("mixed", "photo", "grid", "mail", "code", "paper")
 PANELS = {"digits": (12, 1866, 921, 2042), "cjk": (996, 1866, 1905, 2043),
@@ -69,7 +69,7 @@ def measure(folder, name, target):
     if not boxes:
         raise ValueError("No usable OCR coordinates")
     t = time.perf_counter()
-    before, baseline = shotcodec.encode(img)
+    before, baseline = shotcodec._standard(img)
     elapsed = time.perf_counter() - t
     t = time.perf_counter()
     after, payload = shotcodec.encode(img, boxes=boxes)
@@ -79,7 +79,11 @@ def measure(folder, name, target):
         raise ValueError("Resolution changed")
     diff = ImageChops.difference(img, pic)
     changed = sum(diff.crop(box).getbbox() is not None for box in boxes)
-    if after == ".dmr" and (changed or len(payload) > .8 * len(baseline)):
+    if payload.startswith(bands.MAGIC):
+        if diff.getbbox() or budget._round(len(payload) + 32) >= budget._round(len(baseline) + 32):
+            raise ValueError("Band gate failed")
+        after = ".bands.dmr"
+    elif after == ".dmr" and (changed or len(payload) > .8 * len(baseline)):
         raise ValueError("Region gate failed")
     peaks = {k: max(v for _, v in diff.crop(rect).getextrema()) for k, rect in PANELS.items()}
     return dict(scene=name, before=before, after=after, original_bytes=len(baseline),

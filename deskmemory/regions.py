@@ -1,6 +1,6 @@
 """Independently decodable smart pictures, inside the usual encrypted envelope.
 
-DMR1 is two complete images with explicit byte counts. The native lossless
+DMB1 stores reversible text bands. DMR1 is two complete images with explicit byte counts. The native lossless
 WebP's binary alpha selects the exact screen pixels. The AVIF background can
 have fewer pixels. No OCR strings, links, sidecars or frame dependencies.
 """
@@ -11,6 +11,8 @@ from struct import Struct
 
 from PIL import Image
 
+from . import bands
+
 _MAGIC = b"DMR1"
 _HEADER = Struct(">4sII")
 _MAX_BYTES = 64 * 1024 * 1024
@@ -18,7 +20,7 @@ _MAX_PIXELS = 16_000_000
 
 
 def is_region(data: bytes) -> bool:
-    return data.startswith(_MAGIC)
+    return data.startswith((_MAGIC, bands.MAGIC))
 
 
 def pack(foreground: bytes, background: bytes) -> bytes:
@@ -29,6 +31,8 @@ def pack(foreground: bytes, background: bytes) -> bytes:
 
 def decode(data: bytes) -> Image.Image:
     """Reject unexpected lengths, formats, animation and unreasonable geometry."""
+    if data.startswith(bands.MAGIC):
+        return bands.decode(data)
     if len(data) < _HEADER.size or len(data) > _MAX_BYTES + _HEADER.size:
         raise ValueError("Invalid region length")
     tag, first, second = _HEADER.unpack_from(data)

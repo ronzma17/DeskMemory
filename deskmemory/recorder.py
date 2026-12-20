@@ -25,7 +25,7 @@ from . import advice, backup, budget, busy, cloud, diagnostics, jobs, retention,
 from .pace import Pace, announce, system_sensors, TELL_AFTER
 from .pacing import DailyPacer, image_profile
 from .timing import SmartTiming
-from . import delta, preview
+from . import bands, delta, preview
 from .crypto import write_encrypted
 from .instance import SingleInstance
 from .storage_metrics import Metrics
@@ -48,6 +48,9 @@ def _write_shot(data: bytes, ext: str, cfg: Config, ts: float, key: bytes) -> st
     """The only bytes written to shots/ are encrypted, including the staging file."""
     if ext not in (".jpg", ".webp", ".avif", ".dmr", ".dmd", ".preview.webp", ".detail.preview.dmr"):
         raise ValueError("Unknown automatic screenshot format")
+    if ext == ".dmr" and data.startswith(bands.MAGIC):
+        # Distinguish exact, reusable anchors from layered DMR1.
+        ext = ".bands.dmr"
     dt = datetime.fromtimestamp(ts)
     folder = cfg.shots_dir / dt.strftime("%Y-%m-%d")
     # Give each attempt its own output and temporary file, even if the clock
@@ -130,7 +133,8 @@ def _smart_shot(img, cfg, ts, key, remaining, fast, require_permitted, *,
                             decision = "preview"
                     if decision == "full" and actual <= remaining:
                         require_permitted()
-                        return _write_shot(data, ".webp", cfg, ts, key)
+                        standalone = ".dmr" if data.startswith(bands.MAGIC) else ".webp"
+                        return _write_shot(data, standalone, cfg, ts, key)
             else:
                 return _write_shot(data, ext, cfg, ts, key)
     if decision != "text" and allow_preview and pacing is not None and pacing.can_preview:

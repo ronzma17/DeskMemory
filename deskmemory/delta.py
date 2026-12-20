@@ -1,4 +1,4 @@
-"""Single-hop lossless patches over an approved, lossless WebP from the same day.
+"""Single-hop lossless patches over an approved, pixel-exact anchor from the same day.
 
 Each DMD1 file goes through the ordinary authenticated encryption envelope.
 Only a recorder-generated leaf name is allowed. Readers check the anchor's
@@ -18,12 +18,15 @@ from pathlib import Path
 
 from PIL import Image, ImageChops
 
+from . import bands as band_codec
 from . import budget, crypto, shotcodec
 
 _MAGIC = b"DMD1"
 _HEAD = struct.Struct(">4sHHBB32s")
 _RECT = struct.Struct(">HHHHI")
-_LEAF = re.compile(r"[0-9]{6}_[0-9]{3}-[a-f0-9]{20}\.webp\.enc")
+LOSSLESS_SUFFIXES = (".webp.enc", ".bands.dmr.enc")
+REUSE_SUFFIXES = (".reuse.webp.enc", ".reuse.bands.dmr.enc")
+_LEAF = re.compile(r"[0-9]{6}_[0-9]{3}-[a-f0-9]{20}\.(?:webp|bands\.dmr)\.enc")
 _MAX_PIXELS = 12_000_000
 _MAX_BYTES = 16_000_000
 _MAX_RECTS = 24
@@ -64,6 +67,20 @@ def _webp(data, size=None):
         return img.copy()
 
 
+def _reuse_ext(name):
+    return ".reuse.bands.dmr" if name.endswith(".bands.dmr.enc") else ".reuse.webp"
+
+
+def _anchor(data, name, size):
+    if name.endswith(".bands.dmr.enc"):
+        img = band_codec.decode(data)
+        if img.size != size:
+            img.close()
+            raise ValueError("Unexpected band anchor dimensions")
+        return img
+    return _webp(data, size)
+
+
 def _read(key, path):
     path = Path(os.path.abspath(path))
     trusted = path.parent.parent.parent.resolve() / path.parent.parent.name / path.parent.name / path.name
@@ -101,7 +118,7 @@ def decode(key, path, data):
         return _webp(data)
     base = _read(key, Path(path).with_name(name))
     check_base(data, base)
-    return _apply(_webp(base, _header(data)[1]), data)
+    return _apply(_anchor(base, name, _header(data)[1]), data)
 
 
 def resolve(key, path, data):
@@ -171,7 +188,8 @@ def pack(base_name: str, base_data: bytes, previous, current):
     if (not _LEAF.fullmatch(base_name) or previous.size != current.size
             or previous.mode != "RGB" or current.mode != "RGB"
             or current.width * current.height > _MAX_PIXELS or max(current.size) > 16383
-            or base_data[12:16] != b"VP8L"):
+            or not (base_data.startswith(band_codec.MAGIC) if base_name.endswith(".bands.dmr.enc")
+                    else base_data[12:16] == b"VP8L")):
         return None
     boxes = _rectangles(ImageChops.difference(previous, current))
     if not boxes or sum((x2-x)*(y2-y) for x, y, x2, y2 in boxes)*4 > current.width*current.height:
@@ -354,14 +372,14 @@ class Session:
             elif (cid, rel) not in rows:
                 rows.insert(0, (cid, rel))
         for cid, rel in rows:
-            if not rel.endswith(".webp.enc") or ".preview." in rel:
+            if not rel.endswith(LOSSLESS_SUFFIXES) or ".preview." in rel:
                 continue
             try:
                 path = _file(self.root, rel)
                 base = _read(self.store.key, path)
-                with _webp(base, img.size) as old:
+                with _anchor(base, path.name, img.size) as old:
                     if ImageChops.difference(img, old).getbbox() is None:
-                        return ".reuse.webp", base, path
+                        return _reuse_ext(rel), base, path
                     if match and (cid, rel) == match[:2] and len(base) > 8192:
                         payload = pack(path.name, base, old, img)
                         if (payload and budget._round(len(payload)+32) * 4 <=
@@ -375,7 +393,8 @@ class Session:
     def link(self, src, ts, key, base):
         """Independent names for identical files. No mutable reference count."""
         dt = datetime.fromtimestamp(ts)
-        name = dt.strftime("%H%M%S_") + f"{int(ts*1000)%1000:03d}-{secrets.token_hex(10)}.reuse.webp.enc"
+        suffix = _reuse_ext(src.name) + ".enc"
+        name = dt.strftime("%H%M%S_") + f"{int(ts*1000)%1000:03d}-{secrets.token_hex(10)}{suffix}"
         rel = f"shots/{dt:%Y-%m-%d}/{name}"
         dest = _file(self.root, rel)
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -401,7 +420,7 @@ class Session:
                 self.reset()
                 raise ValueError("Patch anchor retired while recording")
             self.store.conn.execute("INSERT INTO shot_refs(child,base) VALUES (?,?)", (cid, parent))
-        elif rel.endswith(".webp.enc") and self.digest and ".preview." not in rel:
+        elif rel.endswith(LOSSLESS_SUFFIXES) and self.digest and ".preview." not in rel:
             self.store.conn.execute("INSERT INTO shot_hashes(cid,digest) VALUES (?,?)", (cid, self.digest))
 
     def committed(self, cid, rel):

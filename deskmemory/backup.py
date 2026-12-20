@@ -163,8 +163,8 @@ def _restore_refs(store, data_dir, packed):
     if not children:
         return
     bases = {rel: cid for cid, rel in store.conn.execute(
-        "SELECT id,image_path FROM captures WHERE image_path LIKE 'shots/%.webp.enc' "
-        "AND image_path NOT LIKE '%.thumb.%'")}
+        "SELECT id,image_path FROM captures WHERE (image_path LIKE 'shots/%.webp.enc' "
+        "OR image_path LIKE 'shots/%.bands.dmr.enc') AND image_path NOT LIKE '%.thumb.%'")}
     for cid, rel in children:
         child = data_dir / rel
         if not child.is_file():
@@ -334,12 +334,13 @@ def read_export_key(archive: Path, code: str) -> bytes:
 def _restore_links(groups):
     """ZIP stores each name independently. Only relink newly unpacked
     reuse files, and only when the entire encrypted contents match."""
+    from .delta import REUSE_SUFFIXES
     for paths in groups.values():
         if len(paths) < 2:
             continue
-        first = min(paths, key=lambda p: p.name.endswith(".reuse.webp.enc"))
+        first = min(paths, key=lambda p: p.name.endswith(REUSE_SUFFIXES))
         for dest in paths:
-            if dest == first or not dest.name.endswith(".reuse.webp.enc"):
+            if dest == first or not dest.name.endswith(REUSE_SUFFIXES):
                 continue
             try:
                 with first.open("rb") as src, dest.open("rb") as dst:
@@ -361,6 +362,7 @@ def import_all(archive: Path, data_dir: Path, code: str | None = None, *,
     """Unpack an export into an EMPTY data folder and make the key work on this PC.
     The key comes from the recovery `code`, or is given directly (`master`, from the
     server's key vault in convenient mode). progress(done_bytes, total_bytes) as it unpacks."""
+    from .delta import LOSSLESS_SUFFIXES, REUSE_SUFFIXES
     data_dir = Path(data_dir)
     if (data_dir / "screenmemory.db").exists():
         raise RuntimeError(f"{data_dir} already has data. Move it away first"
@@ -378,7 +380,7 @@ def import_all(archive: Path, data_dir: Path, code: str | None = None, *,
         n = 0
         infos = z.infolist()
         # Size and CRC are only a shortlist, never a proof of equality.
-        links = {(i.file_size, i.CRC): [] for i in infos if i.filename.endswith(".reuse.webp.enc")}
+        links = {(i.file_size, i.CRC): [] for i in infos if i.filename.endswith(REUSE_SUFFIXES)}
         total, done = sum(i.file_size for i in infos), 0
         for info in infos:
             name = info.filename
@@ -404,7 +406,8 @@ def import_all(archive: Path, data_dir: Path, code: str | None = None, *,
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
             group = links.get((info.file_size, info.CRC))
-            if group is not None and name.startswith("shots/") and name.endswith(".webp.enc") and not target.exists():
+            if (group is not None and name.startswith("shots/") and name.endswith(LOSSLESS_SUFFIXES)
+                    and not target.exists()):
                 group.append(target)
             with z.open(info) as src, open(target, "wb") as dst:
                 shutil.copyfileobj(src, dst)

@@ -194,9 +194,9 @@ def _mixed(img, native, limit, motion):
 def encode(img: Image.Image, *, fast: bool = False, boxes=None, motion=False) -> tuple[str, bytes]:
     """Protect approved text geometry, including when mixed with a video.
 
-    Passing no geometry uses the original encoder. Supplying an empty list
-    permits visual detection without OCR. An unsuccessful optional candidate
-    cannot replace the already checked original-size file.
+    Omitting geometry disables mixed layers. A fully lossless layout
+    needs no text positions. Empty boxes permit visual detection alone.
+    A failed trial retains the checked original-size file.
     """
     if (fast and boxes is not None and img.mode == "RGB" and
             0 < img.width * img.height <= 12_000_000 and
@@ -208,6 +208,14 @@ def encode(img: Image.Image, *, fast: bool = False, boxes=None, motion=False) ->
             return ".webp", exact
     original = _standard(img, fast=fast)
     ext, payload = original
+    if (not fast and not motion and ext == ".webp"
+            and len(payload) >= 32_768 and img.width * img.height <= 12_000_000):
+        # Only spend a second encode on substantial, settled UI frames.
+        # Retain ordinary WebP unless the new layout saves actual disk blocks.
+        from . import bands, budget
+        packed = bands.encode(img)
+        if packed and budget._round(len(packed) + 32) < budget._round(len(payload) + 32):
+            return ".dmr", packed
     if (fast or boxes is None or ext != ".avif" or len(payload) < 32_000
             or img.width * img.height > 12_000_000 or max(img.size) > 16383):
         return original

@@ -338,7 +338,7 @@ def make_plan(store, data_dir: Path, s, now: float | None = None, *, measure=Tru
 def make_keyframe(key: bytes, src: Path, width: int = THUMB_WIDTH) -> tuple[Path, int]:
     """Verify the source before promotion. Width zero preserves native bytes."""
     from PIL import Image
-    from . import regions
+    from . import bands, regions
     from .shotcodec import image_type
     blob = src.read_bytes()
     data = decrypt_bytes(key, blob)
@@ -346,8 +346,8 @@ def make_keyframe(key: bytes, src: Path, width: int = THUMB_WIDTH) -> tuple[Path
     if expanded:
         data = delta.resolve(key, src, data)
         blob = encrypt_bytes(key, data)
-    # Validate both layers even when the user switched back to the classic
-    # policy. Preserve their single authenticated file through promotion.
+    # Validate the entire picture even if the user returned to classic
+    # retention. Preserve its single authenticated file through promotion.
     layered = regions.is_region(data)
     ext = ".dmr" if layered else image_type(data)[0]
     with (regions.decode(data) if layered else Image.open(io.BytesIO(data))) as img:
@@ -361,6 +361,10 @@ def make_keyframe(key: bytes, src: Path, width: int = THUMB_WIDTH) -> tuple[Path
         elif ext == ".jpg":
             ext = ".native.jpg"  # Drive only downsizes legacy .thumb.jpg.enc
     base = Path(src.stem).stem
+    if data.startswith(bands.MAGIC):
+        # Preserve the lossless suffix so the promoted picture stays
+        # eligible for exact reuse, without becoming a new patch anchor.
+        base, ext = base.removesuffix(".bands"), ".bands.dmr"
     dst = src.with_name(f"{base}.thumb{ext}.enc")
     # An interrupted job, a merged backup or a symlink may occupy the name.
     # Never replace it. The database still references src until commit.
@@ -484,7 +488,7 @@ def _apply_images(store, data_dir: Path, plan: Plan, progress, guard=None) -> di
                 if guard:
                     guard()
                 if eligible(cid, rel):
-                    if dst and planned_drops and rel.endswith(".webp.enc"):
+                    if dst and planned_drops and rel.endswith(delta.LOSSLESS_SUFFIXES):
                         removed = drop_dependents(cid)
                     delta.retiring(store, cid, dropped=not new)
                     updated = store.conn.execute("UPDATE captures SET image_path=? WHERE id=? AND image_path=?",
