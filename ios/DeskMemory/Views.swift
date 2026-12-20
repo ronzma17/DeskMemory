@@ -81,13 +81,13 @@ private struct Welcome: View {
                         Text(wording("Connect your computer", "连接电脑")).font(.title3.bold())
                         Label(wording("Open iPhone in the DeskMemory sidebar on your computer.",
                                       "打开电脑端 DeskMemory 侧栏的「iPhone」。"), systemImage: "desktopcomputer")
-                        Label(wording("Scan the code and use the same Google account.",
-                                      "扫码后选择与电脑相同的 Google 账号。"), systemImage: "qrcode")
+                        Label(wording("Scan the pairing code, then connect the same Google Drive account.",
+                                      "扫描配对码，再授权电脑端使用的 Google Drive 账号。"), systemImage: "qrcode")
                         PairControl(pairing: $pairing, onReplaced: { cloud.signOut() })
                     }
                     .font(.callout).padding(20).outlined(depth: 4)
-                    Label(wording("Google Drive syncs a read-only copy automatically.",
-                                  "Google Drive 自动同步只读副本。"), systemImage: "lock")
+                    Label(wording("Records sync automatically. You can search and transfer files without a DeskMemory login.",
+                                  "记录会自动同步。查记录和传文件无需登录 DeskMemory 账号。"), systemImage: "lock")
                         .font(.footnote).foregroundStyle(Paper.muted)
                         .accessibilityIdentifier("welcome.autoSync")
                     Button(wording("Explore with sample data", "体验演示数据")) { connection.demo() }
@@ -198,8 +198,8 @@ private struct PairControl: View {
             } catch {
                 guard !Task.isCancelled else { return }
                 if (error as? PhoneError)?.code == "offline" {
-                    failure = wording("Check your connection and try Google sign-in again.",
-                                      "请检查网络后重新登录 Google。")
+                    failure = wording("Check your connection and try connecting Google Drive again.",
+                                      "请检查网络后重新连接 Google Drive。")
                 } else {
                     failure = error.localizedDescription
                 }

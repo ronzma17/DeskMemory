@@ -84,6 +84,7 @@ def ui(browser, tmp_path):
                 d.syncing = true; d.synced = 1770000000;
                 return Response.json({...d,snapshotQR:fixtureQR});
               case "syncStop": d.syncing = d.nativeDrive = false; break;
+              case "introSeen": d.introPending = false; return Response.json({ok:true});
               case "status": break;
               default: if (!body.what) return Response.json({error:"unsupported"});
             }
@@ -102,6 +103,73 @@ def ui(browser, tmp_path):
     yield page
     page.close()
     assert not errors
+
+
+@pytest.mark.parametrize("language,speed,records,confirm", [
+    ("en", "ultra-fast", "records", "OK"),
+    ("zh-Hans", "超快速", "记录", "确定"),
+    ("zh-Hant", "超快速", "記錄", "確定"),
+])
+def test_phone_intro_one_acknowledgment_before_setup(ui, language, speed, records, confirm):
+    ui.set_viewport_size({"width": 540, "height": 490})
+    ui.evaluate("""lang => {
+        LANG = lang; applyLang(); applyTheme("dark"); applyFont("xl");
+        statusData.introPending = true;
+    }""", language)
+    ui.click("#nPhone")
+    intro = ui.locator("#phoneIntro")
+    playwright.expect(intro).to_be_visible()
+    copy = intro.inner_text()
+    assert "DeskMemory" in copy and "App Store" in copy
+    assert speed in copy.lower() and records in copy.lower()
+    assert intro.locator("button").count() == 1
+    assert intro.locator("#phoneIntroOK").inner_text() == confirm
+    assert intro.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    # No landing page or pairing secret masquerading as an App Store QR code.
+    assert not intro.locator("a[href], #phoneStoreCode").count()
+    assert not ui.locator("#phoneQR").count()
+    assert ui.evaluate("calls.every(c => c.body?.action === 'status')")
+    ui.click("#phoneIntroOK")
+    ui.wait_for_function("statusData.introPending === false")
+    playwright.expect(intro).to_be_hidden()
+    ui.wait_for_selector("#deviceConnect")
+    ui.click("#nToday")
+    ui.click("#nPhone")
+    ui.wait_for_selector("#deviceConnect")
+    playwright.expect(intro).to_be_hidden()
+    assert ui.evaluate("calls.filter(c => c.body?.action !== 'status').map(c => c.body?.action)") == ["introSeen"]
+
+
+def test_phone_intro_lock_preserves_pending_state_and_pairing(ui):
+    ui.evaluate("""Object.assign(statusData, {introPending:true, driveReady:true, syncing:true,
+                                             nativeDrive:true, paired:true, phoneOnline:true})""")
+    ui.click("#nPhone")
+    ui.wait_for_selector("#phoneIntro")
+    ui.evaluate("document.body.classList.add('locked')")
+    ui.wait_for_selector("#phoneIntro", state="hidden")
+    assert ui.evaluate("statusData.introPending")
+    ui.evaluate("document.body.classList.remove('locked')")
+    ui.wait_for_selector("#phoneIntro")
+    ui.click("#phoneIntroOK")
+    ui.wait_for_function("statusData.introPending === false")
+    ui.wait_for_selector("#deviceDrop")
+    assert ui.evaluate("statusData.syncing && statusData.nativeDrive && statusData.paired")
+    assert ui.evaluate("calls.every(c => ['status','introSeen'].includes(c.body?.action))")
+    assert not ui.locator("#phoneQR, #phoneDialog").count()
+
+
+def test_phone_intro_future_store_code_is_separate_from_pairing(ui):
+    ui.evaluate("Object.assign(statusData, {introPending:true, introStoreQR:fixtureQR})")
+    ui.click("#nPhone")
+    code = ui.locator("#phoneIntro img#phoneStoreCode")
+    playwright.expect(code).to_be_visible()
+    assert ui.evaluate("calls.some(c => c.body?.action === 'status' && c.body.intro === true)")
+    code.evaluate("img => img.decode()")
+    assert code.evaluate("img => img.naturalWidth > 0 && img.src.startsWith('blob:')")
+    assert not ui.locator("#phoneQR").count()
+    ui.click("#phoneIntroOK")
+    playwright.expect(code).to_be_hidden()
+    assert ui.evaluate("calls.every(c => ['status','introSeen'].includes(c.body?.action))")
 
 
 def test_drive_only_pairing_and_automatic_sync(ui):

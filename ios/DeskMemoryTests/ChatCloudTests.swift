@@ -25,6 +25,108 @@ private final class RelayFixture {
 }
 
 final class ChatCloudTests: XCTestCase {
+    private let identity = "eyJhbGciOiJSUzI1NiJ9.eyJhdWQiOiJmaXh0dXJlIn0.c2ln"
+
+    @MainActor
+    func testGoogleLoginUsesOnlyIDTokenAndSavesVerifiedDeskMemorySession() async throws {
+        let fixture = RelayFixture()
+        let account = "person@example.test"
+        fixture.answers = [(200, ["user": account, "token": "relay-only"]), (200, fixture.profile)]
+        let cloud = fixture.cloud()
+        let result = try await cloud.signInWithGoogle { self.identity }
+        XCTAssertNil(result)
+        XCTAssertEqual(fixture.requests.map { $0.url?.path }, ["/v1/login/google", "/v1/me"])
+        let login = try XCTUnwrap(fixture.requests.first)
+        XCTAssertEqual(login.httpMethod, "POST")
+        XCTAssertEqual(login.url?.absoluteString, ChatRelay.origin + "/v1/login/google")
+        XCTAssertNil(login.value(forHTTPHeaderField: "Authorization"))
+        let body = try JSONDecoder().decode([String: String].self, from: XCTUnwrap(login.httpBody))
+        XCTAssertEqual(body, ["id_token": identity])
+        XCTAssertEqual(fixture.requests.last?.value(forHTTPHeaderField: "Authorization"), "Bearer relay-only")
+        XCTAssertEqual(fixture.saved?.token, "relay-only")
+        XCTAssertEqual(cloud.remaining, 85)
+        XCTAssertTrue(cloud.signedIn)
+        do {
+            _ = try await cloud.signInWithGoogle { XCTFail("Already signed in"); return self.identity }
+            XCTFail("Session replaced")
+        } catch { XCTAssertEqual(error as? CloudProblem, .busy) }
+        XCTAssertEqual(fixture.saved?.user, account)
+    }
+
+    @MainActor
+    func testGoogleLoginSupportsSecondFactorAndBackupWithoutRepeatedAuthorization() async throws {
+        let fixture = RelayFixture()
+        fixture.answers = [
+            (428, ["need": "totp"]), (400, ["need": "totp"]),
+            (200, ["user": "person@example.test", "token": "relay-only"]), (200, fixture.profile)
+        ]
+        let cloud = fixture.cloud()
+        var prompts = 0
+        let authorize: @MainActor () async throws -> String = { prompts += 1; return self.identity }
+        let start = try await cloud.signInWithGoogle(authorize: authorize)
+        XCTAssertEqual(start?.prompt, .secondFactor)
+        XCTAssertFalse(cloud.signedIn)
+        XCTAssertNil(fixture.saved)
+        let retry = try await cloud.signInWithGoogle(continuing: start, totp: "123456", authorize: authorize)
+        XCTAssertEqual(retry?.prompt, .wrongCode)
+        XCTAssertEqual(retry?.expires, start?.expires)
+        XCTAssertNil(fixture.saved)
+        let backup = "ABCD-EFAB-6789-ABCD"
+        let result = try await cloud.signInWithGoogle(continuing: retry, totp: backup, authorize: authorize)
+        XCTAssertNil(result)
+        XCTAssertTrue(cloud.signedIn)
+        XCTAssertEqual(prompts, 1)
+        let body = try JSONDecoder().decode([String: String].self, from: XCTUnwrap(fixture.requests[2].httpBody))
+        XCTAssertEqual(body, ["id_token": identity, "totp": backup])
+        cloud.signOut()
+        do {
+            _ = try await cloud.signInWithGoogle(continuing: retry, totp: backup, authorize: authorize)
+            XCTFail("A prior sign-in challenge cannot be reused")
+        } catch { XCTAssertEqual(error as? CloudProblem, .googleFailed) }
+        XCTAssertNil(fixture.saved)
+        XCTAssertEqual(fixture.requests.count, 4)
+    }
+
+    @MainActor
+    func testCancelledStaleOrOpaqueGoogleGrantNeverReachesRelay() async throws {
+        let fixture = RelayFixture()
+        let cloud = fixture.cloud()
+        for invalid in ["", "ya29.access-token", "1//drive-refresh", "not a token"] {
+            do {
+                _ = try await cloud.signInWithGoogle { invalid }
+                XCTFail("Invalid grant accepted")
+            } catch { XCTAssertEqual(error as? CloudProblem, .googleFailed) }
+        }
+        do {
+            _ = try await cloud.signInWithGoogle { throw CancellationError() }
+            XCTFail("Cancelled browser returned a credential")
+        } catch is CancellationError {}
+        do {
+            _ = try await cloud.signInWithGoogle { cloud.signOut(); return self.identity }
+            XCTFail("Old browser callback signed back in")
+        } catch is CancellationError {}
+        XCTAssertFalse(cloud.signedIn)
+        XCTAssertFalse(cloud.loading)
+        XCTAssertTrue(fixture.requests.isEmpty)
+        XCTAssertNil(fixture.saved)
+    }
+
+    @MainActor
+    func testGoogleSessionRejectsProfileMismatchAndMapsProviderErrors() async throws {
+        let fixture = RelayFixture()
+        fixture.answers = [(200, ["user": "different@example.test", "token": "other"]), (200, fixture.profile)]
+        let cloud = fixture.cloud()
+        do {
+            _ = try await cloud.signInWithGoogle { self.identity }
+            XCTFail("Mismatched account saved")
+        } catch { XCTAssertEqual(error as? CloudProblem, .malformed) }
+        XCTAssertNil(fixture.saved)
+        XCTAssertFalse(cloud.signedIn)
+        XCTAssertEqual(ChatRelay.failure("/v1/login/google", status: 403, body: ["need": "email"]), .useEmail)
+        XCTAssertEqual(ChatRelay.failure("/v1/login/google", status: 429, body: ["need": "totp"]), .busy)
+        XCTAssertEqual(ChatRelay.failure("/v1/login/google", status: 401, body: [:]), .googleFailed)
+    }
+
     @MainActor
     func testDesktopPreferenceUsesPhoneEntitlementsAndNeverStartsAnAIRequest() async throws {
         let fixture = RelayFixture()

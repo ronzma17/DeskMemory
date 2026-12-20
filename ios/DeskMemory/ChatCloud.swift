@@ -3,14 +3,16 @@ import Security
 
 // The relay login is independent of the desktop's computer claim and Drive.
 enum CloudProblem: LocalizedError, Equatable {
-    case credentials, googleOnly, secondFactor, wrongCode, expired, restricted
+    case credentials, googleOnly, googleFailed, useEmail, secondFactor, wrongCode, expired, restricted
     case quota, busy, network, malformed, size, chooseImageModel, noText, incomplete
     case storage, billing, appInactive
 
     var errorDescription: String? {
         switch self {
         case .credentials: return wording("Check your DeskMemory email and password.", "请检查 DeskMemory 邮箱和密码。")
-        case .googleOnly: return wording("This account uses Google. Set a DeskMemory password on your computer first.", "此账号使用 Google 登录，请先在电脑端设置 DeskMemory 密码。")
+        case .googleOnly: return wording("Use Sign in with Google for this account.", "请选择「使用 Google 登录」。")
+        case .googleFailed: return wording("Couldn’t sign in with Google. Please try again.", "Google 登录失败，请重试。")
+        case .useEmail: return wording("Use your DeskMemory email and password for this account.", "此账号请使用 DeskMemory 邮箱和密码登录。")
         case .secondFactor: return wording("Enter your authenticator code or a backup code.", "请输入身份验证器验证码或备用码。")
         case .wrongCode: return wording("Enter a fresh authenticator code.", "请使用身份验证器中的新验证码。")
         case .expired: return wording("Sign in to DeskMemory again.", "请重新登录 DeskMemory。")
@@ -63,11 +65,13 @@ enum ChatRelay {
     }
 
     static func failure(_ path: String, status: Int, body: JSON) -> CloudProblem {
-        if path == "/v1/auth/login" {
-            if body["need"] as? String == "google" { return .googleOnly }
-            if body["need"] as? String == "totp" { return status == 428 ? .secondFactor : .wrongCode }
+        if path == "/v1/auth/login" || path == "/v1/login/google" {
             if status == 429 { return .busy }
-            if (400..<500).contains(status) { return .credentials }
+            let need = body["need"] as? String
+            if need == "totp" { return status == 428 ? .secondFactor : .wrongCode }
+            if need == "email" { return .useEmail }
+            if need == "google" { return .googleOnly }
+            if (400..<500).contains(status) { return path == "/v1/login/google" ? .googleFailed : .credentials }
         }
         // Upstream provider auth errors use an error envelope. Only a
         // DeskMemory session error should clear this iPhone's credentials.
@@ -349,9 +353,66 @@ final class ChatCloud: ObservableObject {
         defer { if generation == session { loading = false } }
         let body = try JSONEncoder().encode(["email": user, "password": password, "totp": totp])
         let result = try await perform("/v1/auth/login", data: body, auth: nil)
-        guard let grant = result["token"] as? String, !grant.isEmpty, result["user"] as? String == user,
+        try await completeLogin(result, expectedEmail: user, session: session)
+    }
+
+    // Held by the presenting form only while it asks for an authenticator
+    // code. Never store a Google credential in the DeskMemory keychain.
+    struct GoogleChallenge {
+        fileprivate let identity: String
+        fileprivate let session: UUID
+        let expires: Date
+        let prompt: CloudProblem
+    }
+
+    func signInWithGoogle(continuing challenge: GoogleChallenge? = nil, totp: String = "",
+                          authorize: @MainActor () async throws -> String = {
+                              try await DriveLogin.shared.googleIDToken()
+                          }) async throws -> GoogleChallenge? {
+        try Task.checkCancellation()
+        guard !signedIn, !loading else { throw CloudProblem.busy }
+        let session = generation
+        loading = true
+        issue = nil
+        defer { if generation == session { loading = false } }
+
+        let identity: String
+        if let challenge {
+            guard challenge.session == session, challenge.expires > Date() else { throw CloudProblem.googleFailed }
+            identity = challenge.identity
+        } else {
+            do { identity = try await authorize() }
+            catch is CancellationError { throw CancellationError() }
+            catch let error as PhoneError where error.code == "busy" { throw CloudProblem.busy }
+            catch let error as PhoneError where error.code == "cloud_offline" { throw CloudProblem.network }
+            catch { throw CloudProblem.googleFailed }
+        }
+        try Task.checkCancellation()
+        guard generation == session else { throw CancellationError() }
+        guard DriveOAuth.validIDToken(identity) else { throw CloudProblem.googleFailed }
+        var fields = ["id_token": identity]
+        if challenge != nil { fields["totp"] = totp }
+        let result: ChatRelay.JSON
+        do {
+            result = try await perform("/v1/login/google", data: JSONEncoder().encode(fields), auth: nil)
+        } catch let error as CloudProblem where error == .secondFactor || error == .wrongCode {
+            return GoogleChallenge(identity: identity, session: session,
+                                   expires: challenge?.expires ?? Date().addingTimeInterval(300), prompt: error)
+        }
+        guard (result["token"] as? String) != identity else { throw CloudProblem.malformed }
+        try await completeLogin(result, expectedEmail: nil, session: session)
+        return nil
+    }
+
+    private func completeLogin(_ result: ChatRelay.JSON, expectedEmail: String?, session: UUID) async throws {
+        guard generation == session, !signedIn else { throw CancellationError() }
+        guard let user = result["user"] as? String, !user.isEmpty,
+              expectedEmail == nil || expectedEmail == user,
+              let grant = result["token"] as? String, !grant.isEmpty,
               grant.unicodeScalars.allSatisfy({ (33...126).contains($0.value) }) else { throw CloudProblem.malformed }
         let profile = try await perform("/v1/me", data: nil, auth: grant)
+        try Task.checkCancellation()
+        guard generation == session, !signedIn else { throw CancellationError() }
         guard profile["user"] as? String == user else { throw CloudProblem.malformed }
         try store.save(ChatCredential(user: user, token: grant))
         email = user
@@ -482,6 +543,8 @@ struct ChatCloudSettings: View {
     @State private var password = ""
     @State private var authenticator = ""
     @State private var needsCode = false
+    @State private var googleChallenge: ChatCloud.GoogleChallenge?
+    @State private var openingGoogle = false
     @State private var loginError: String?
     @State private var login: Task<Void, Never>?
     @FocusState private var codeFocused: Bool
@@ -497,38 +560,7 @@ struct ChatCloudSettings: View {
                     }
                 }
             } else {
-                Section {
-                    TextField(wording("Email", "邮箱"), text: $address)
-                        .keyboardType(.emailAddress).textContentType(.username)
-                        .autocorrectionDisabled().textInputAutocapitalization(.never)
-                        .accessibilityIdentifier("cloud.email")
-                    SecureField(wording("Password", "密码"), text: $password)
-                        .textContentType(.password)
-                        .accessibilityIdentifier("cloud.password")
-                    if needsCode {
-                        TextField(wording("Authenticator or backup code", "验证码或备用码"), text: $authenticator)
-                            .keyboardType(.asciiCapable).textContentType(.oneTimeCode)
-                            .autocorrectionDisabled().textInputAutocapitalization(.never)
-                            .focused($codeFocused)
-                            .accessibilityIdentifier("cloud.totp")
-                    }
-                } footer: {
-                    Text(wording("Use your DeskMemory account. Your Drive connection stays separate.",
-                                 "使用 DeskMemory 账号登录。不会更改 Google Drive 连接。"))
-                }
-                .disabled(login != nil)
-                .privacySensitive()
-                if let error = loginError ?? cloud.issue {
-                    Text(error).font(.callout).foregroundStyle(Paper.error)
-                }
-                Button(action: submit) {
-                    if login != nil { ProgressView() }
-                    else { Text(wording("Sign in", "登录")) }
-                }
-                .accessibilityIdentifier("cloud.signIn")
-                .buttonStyle(DeskButton(primary: true))
-                .disabled(login != nil || address.isEmpty || password.isEmpty || (needsCode && !validCode))
-                .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                signInFields
             }
             Section {
                 Text(wording("Cloud answers use points. Sending shares your question, recent messages, attachments and any included record excerpts with DeskMemory and the model provider.",
@@ -569,12 +601,94 @@ struct ChatCloudSettings: View {
             authenticator = ""
             loginError = nil
         }
+        .task(id: googleChallenge?.expires) {
+            guard let expiry = googleChallenge?.expires else { return }
+            do { try await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow))) }
+            catch { return }
+            guard googleChallenge?.expires == expiry else { return }
+            resetChallenge()
+            loginError = CloudProblem.googleFailed.localizedDescription
+        }
         .onDisappear {
             confirming = nil
             login?.cancel()
             password = ""
-            authenticator = ""
+            resetChallenge()
         }
+    }
+
+    @ViewBuilder private var signInFields: some View {
+        if DriveLogin.configured && googleChallenge == nil {
+            Button {
+                submit(google: true)
+            } label: {
+                HStack(spacing: 12) {
+                    if openingGoogle {
+                        ProgressView().controlSize(.small).tint(.black)
+                    } else {
+                        Image("GoogleSignInMark").renderingMode(.original).accessibilityHidden(true)
+                    }
+                    Text(wording("Sign in with Google", "使用 Google 登录"))
+                        .font(.body.weight(.medium)).foregroundStyle(Color(white: 0.12))
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(white: 0.45)))
+                .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("cloud.google")
+            .buttonStyle(.plain)
+            .disabled(login != nil || cloud.loading)
+            .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+        }
+        Section {
+            if googleChallenge == nil {
+                TextField(wording("Email", "邮箱"), text: $address)
+                    .keyboardType(.emailAddress).textContentType(.username)
+                    .autocorrectionDisabled().textInputAutocapitalization(.never)
+                    .accessibilityIdentifier("cloud.email")
+                SecureField(wording("Password", "密码"), text: $password)
+                    .textContentType(.password)
+                    .accessibilityIdentifier("cloud.password")
+            }
+            if needsCode {
+                TextField(wording("Authenticator or backup code", "验证码或备用码"), text: $authenticator)
+                    .keyboardType(.asciiCapable).textContentType(.oneTimeCode)
+                    .autocorrectionDisabled().textInputAutocapitalization(.never)
+                    .focused($codeFocused)
+                    .accessibilityIdentifier("cloud.totp")
+            }
+        } footer: {
+            Text(wording("Signing in won’t change your Google Drive connection.",
+                         "登录不会更改 Google Drive 连接。"))
+        }
+        .disabled(login != nil)
+        .privacySensitive()
+        if let error = loginError ?? cloud.issue {
+            Text(error).font(.callout).foregroundStyle(Paper.error)
+        }
+        Button { submit(google: googleChallenge != nil) } label: {
+            if login != nil && !openingGoogle { ProgressView() }
+            else { Text(needsCode ? wording("Verify", "验证") : wording("Sign in", "登录")) }
+        }
+        .accessibilityIdentifier("cloud.signIn")
+        .buttonStyle(DeskButton(primary: true))
+        .disabled(login != nil || cloud.loading || (needsCode && !validCode) ||
+                  (googleChallenge == nil && (address.isEmpty || password.isEmpty)))
+        .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+        if googleChallenge != nil {
+            Button(wording("Use another sign-in method", "改用其他方式登录"), action: resetChallenge)
+                .disabled(login != nil)
+                .accessibilityIdentifier("cloud.google.cancel")
+        }
+    }
+
+    private func resetChallenge() {
+        googleChallenge = nil
+        needsCode = false
+        authenticator = ""
+        loginError = nil
     }
 
     private func actionButton(_ action: PhoneAccountAction) -> some View {
@@ -592,15 +706,29 @@ struct ChatCloudSettings: View {
             (value.count == 16 && value.allSatisfy { $0.isHexDigit })
     }
 
-    private func submit() {
-        guard login == nil else { return }
+    private func submit(google: Bool) {
+        guard login == nil, !cloud.loading else { return }
         loginError = nil
+        openingGoogle = google && googleChallenge == nil
+        if openingGoogle {
+            password = ""
+            resetChallenge()
+        }
         login = Task { @MainActor in
-            defer { login = nil }
+            defer { login = nil; openingGoogle = false }
             do {
-                try await cloud.signIn(email: address, password: password, totp: authenticator)
+                if google {
+                    // The sample account must never start a real authorization session.
+                    guard !Demo.sampleAccount else { throw CancellationError() }
+                    if let challenge = try await cloud.signInWithGoogle(continuing: googleChallenge, totp: authenticator) {
+                        googleChallenge = challenge
+                        throw challenge.prompt
+                    }
+                } else {
+                    try await cloud.signIn(email: address, password: password, totp: authenticator)
+                }
                 password = ""
-                authenticator = ""
+                resetChallenge()
                 dismiss()
             } catch is CancellationError {
                 return
@@ -611,7 +739,7 @@ struct ChatCloudSettings: View {
                 loginError = error.localizedDescription
             } catch {
                 password = ""
-                authenticator = ""
+                resetChallenge()
                 loginError = error.localizedDescription
             }
         }

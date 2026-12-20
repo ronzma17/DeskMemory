@@ -26,6 +26,10 @@ from .phone_drop import _check_dir
 from .phone_records import RECENT_LIMITS, PhoneRecords
 
 CONFIG = "phone-sync-v1.dpapi"
+INTRO_SEEN = "iphone-intro-v1.seen"
+# Set only after the iPhone app is live. This is the numeric App Store ID,
+# never the bundle ID, Google client ID, a pairing code or a browser-provided URL.
+APP_STORE_ID = ""
 FILE = "DeskMemory.dmsnap"
 MAGIC = b"DMSNAP1\n"
 INTERVAL = 15 * 60
@@ -39,11 +43,27 @@ def _json(obj):
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
 
 
-def _qr(key, channel):
+def _qr_png(text):
     import qrcode
     buf = io.BytesIO()
-    qrcode.make(f"dmcloud1:{channel}:" + base64.b64encode(key).decode()).save(buf, format="PNG")
+    qrcode.make(text).save(buf, format="PNG")
     return base64.b64encode(buf.getvalue()).decode()
+
+
+def _qr(key, channel):
+    return _qr_png(f"dmcloud1:{channel}:" + base64.b64encode(key).decode())
+
+
+def _intro(root, *, include_code=False):
+    if (root / INTRO_SEEN).is_file():
+        return {"introPending": False}
+    info = {"introPending": True}
+    if include_code and APP_STORE_ID.isascii() and APP_STORE_ID.isdigit() and 8 <= len(APP_STORE_ID) <= 12:
+        try:
+            info["introStoreQR"] = _qr_png("https://apps.apple.com/app/id" + APP_STORE_ID)
+        except Exception:
+            pass  # A store image is optional. Never interrupt pairing for it.
+    return info
 
 
 def _atomic(path, data, allowed=lambda: True):
@@ -528,6 +548,16 @@ class Phone:
         if self.closed or not self.api.lock.valid(proof):
             return {"error": "locked"}
         action = body.get("action")
+        if action == "introSeen":
+            # Webview storage can change when the loopback port changes. Keep
+            # this preference with the desktop profile, independent of pairing.
+            try:
+                _atomic(self.root / INTRO_SEEN, b"1", lambda: not self._blocked() and self.api.lock.valid(proof))
+            except PermissionError:
+                return {"error": "locked"}
+            except OSError:
+                return {"error": "storage"}
+            return {"ok": True}
         if action not in ("status", "driveStart", "syncNow", "syncStop", "syncQR"):
             return {"error": "unsupported"}
         from .cloud import REFRESH_FILE
@@ -556,6 +586,8 @@ class Phone:
                 if not valid:
                     return {**self.mirror.status(), "driveReady": False, "error": "drive_auth"}
             result = self.mirror.command(body, proof)
+            if action == "status":
+                result.update(_intro(self.root, include_code=body.get("intro") is True))
         except FileExistsError:
             result = {"error": "exists"}
         except TimeoutError:

@@ -10,7 +10,7 @@ import time
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from deskmemory import cloud, phone_delivery, phone_drive, phone_paste, web
+from deskmemory import cloud, phone_delivery, phone_drive, phone_paste, phone_sync, web
 import test_phone_drive as drive_fixture
 from test_phone_sync import fixture as profile, _add
 from test_phone_ui import browser, _native_drag, playwright
@@ -70,6 +70,20 @@ def test_window_drag_delivery_and_return(browser, profile, tmp_path, monkeypatch
                 applyLang(); document.body.classList.remove('boot'); mini.resume();
             }""")
             page.wait_for_selector("#devicePage")
+            page.wait_for_selector("#phoneIntro")
+            assert api.phone().command({"action": "status"}, "")["introPending"]
+            assert not page.locator("#phoneQR, #phoneStoreCode").count()
+            page.click("#phoneIntroOK")
+            page.wait_for_selector("#phoneIntro", state="hidden")
+            _until(lambda: not api.phone().command({"action": "status"}, "")["introPending"])
+            # A fresh controller sees the acknowledgement in the same profile
+            # without depending on a particular browser session or HTTP port.
+            reopened = phone_sync.Phone(api)
+            try:
+                assert not reopened.command({"action": "status"}, "")["introPending"]
+            finally:
+                reopened.close()
+            assert not fake.calls
             page.click("#deviceConnect")
             page.wait_for_selector("#phoneQR")
             page.click("#phoneClose")
@@ -98,6 +112,7 @@ def test_window_drag_delivery_and_return(browser, profile, tmp_path, monkeypatch
             page.click("#nToday")
             page.click("#nPhone")
             playwright.expect(page.locator("#deviceList .deviceOpen b")).to_have_text("报价 + #1 (1).pdf")
+            playwright.expect(page.locator("#phoneIntro")).to_be_hidden()
             assert notifications == ["saved"]
             events = api.phone().transfers("")["transfers"]
             assert len(events) == 2

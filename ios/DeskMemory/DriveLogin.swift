@@ -30,7 +30,9 @@ struct DriveOAuth {
         let verifier = SymmetricKey(size: .bits256).withUnsafeBytes { DriveOAuth.encode(Data($0)) }
     }
 
-    func start(_ attempt: Attempt) throws -> URL {
+    enum Purpose { case drive, account }
+
+    func start(_ attempt: Attempt, purpose: Purpose = .drive) throws -> URL {
         var url = URLComponents()
         url.scheme = "https"
         url.host = "accounts.google.com"
@@ -40,12 +42,12 @@ struct DriveOAuth {
             URLQueryItem(name: "client_id", value: client),
             URLQueryItem(name: "redirect_uri", value: redirect),
             URLQueryItem(name: "response_type", value: "code"),
-            URLQueryItem(name: "scope", value: Self.scope),
+            URLQueryItem(name: "scope", value: purpose == .drive ? Self.scope : "openid email"),
             URLQueryItem(name: "code_challenge_method", value: "S256"),
             URLQueryItem(name: "code_challenge", value: challenge),
             URLQueryItem(name: "state", value: attempt.state),
-            URLQueryItem(name: "access_type", value: "offline"),
-            URLQueryItem(name: "prompt", value: "select_account consent")
+            URLQueryItem(name: "access_type", value: purpose == .drive ? "offline" : "online"),
+            URLQueryItem(name: "prompt", value: purpose == .drive ? "select_account consent" : "select_account")
         ]
         guard let result = url.url else { throw PhoneError("drive_config") }
         return result
@@ -97,6 +99,24 @@ struct DriveOAuth {
         else { throw PhoneError("drive_auth") }
         return grant
     }
+
+    // Check only the wire format here. The relay authenticates the signature,
+    // issuer, audience and expiry before it creates a DeskMemory session.
+    static func validIDToken(_ value: String) -> Bool {
+        value.utf8.count <= 16_384 &&
+            value.range(of: #"^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\z"#,
+                        options: .regularExpression) != nil
+    }
+
+    static func identity(_ data: Data, status: Int) throws -> String {
+        struct Identity: Decodable { let id_token: String }
+        if status == 429 || status >= 500 { throw PhoneError("cloud_offline") }
+        guard status == 200,
+              let identity = try? JSONDecoder().decode(Identity.self, from: data),
+              validIDToken(identity.id_token)
+        else { throw PhoneError("google_auth") }
+        return identity.id_token
+    }
 }
 
 private final class DriveTokenDelegate: NSObject, URLSessionTaskDelegate {
@@ -106,6 +126,11 @@ private final class DriveTokenDelegate: NSObject, URLSessionTaskDelegate {
     }
 
     static func fetch(_ fields: [String: String]) async throws -> DriveOAuth.Grant {
+        let (data, status) = try await response(fields)
+        return try DriveOAuth.grant(data, status: status)
+    }
+
+    static func response(_ fields: [String: String]) async throws -> (Data, Int) {
         let request = try DriveOAuth.tokenRequest(fields)
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
@@ -118,7 +143,7 @@ private final class DriveTokenDelegate: NSObject, URLSessionTaskDelegate {
             guard let http = response as? HTTPURLResponse, http.url == request.url else {
                 throw PhoneError("drive_auth")
             }
-            return try DriveOAuth.grant(data, status: http.statusCode)
+            return (data, http.statusCode)
         } catch let error as PhoneError { throw error }
         catch {
             try Task.checkCancellation()
@@ -238,21 +263,55 @@ final class DriveLogin: ObservableObject {
         } else if status != errSecSuccess { throw PhoneError("keychain") }
     }
 
-    // A failed or wrong-account scan must not replace an existing pairing.
-    // Only accept after validating the QR's encrypted snapshot on that Drive.
-    func authorize() async throws -> String {
+    // Both Google flows have the same callback scheme. Reserve it through
+    // code exchange, and keep pairing exclusive until validation completes.
+    private func beginOAuth() throws -> (DriveOAuth, DriveBrowser) {
+        try Task.checkCancellation()
         guard let oauth else { throw PhoneError("drive_config") }
-        guard browser == nil else { throw PhoneError("busy") }
+        guard browser == nil, candidate == nil else { throw PhoneError("busy") }
         guard let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
             .first(where: { $0.activationState == .foregroundActive })?.keyWindow
         else { throw PhoneError("drive_auth") }
-        firstSyncStep = .signIn
         let flow = DriveBrowser(anchor: window)
         browser = flow
-        candidate = nil
+        return (oauth, flow)
+    }
+
+    // Account login never reads the Drive keychain or stages a Drive grant.
+    // Pass the ID token directly to the relay without caching it.
+    func googleIDToken() async throws -> String {
+        do {
+            let (client, flow) = try beginOAuth()
+            defer { if browser === flow { browser = nil } }
+            let attempt = DriveOAuth.Attempt()
+            let callback = try await flow.show(client.start(attempt, purpose: .account), scheme: client.scheme)
+            try Task.checkCancellation()
+            guard browser === flow else { throw CancellationError() }
+            let fields = try client.exchange(callback, for: attempt)
+            let (data, status) = try await DriveTokenDelegate.response(fields)
+            try Task.checkCancellation()
+            guard browser === flow else { throw CancellationError() }
+            return try DriveOAuth.identity(data, status: status)
+        } catch let error as PhoneError {
+            try Task.checkCancellation()
+            switch error.code {
+            case "drive_auth": throw PhoneError("google_auth")
+            case "offline": throw PhoneError("cloud_offline")
+            default: throw error
+            }
+        }
+    }
+
+    // A failed or wrong-account scan must not replace an existing pairing.
+    // Only accept after validating the QR's encrypted snapshot on that Drive.
+    func authorize() async throws -> String {
+        let (oauth, flow) = try beginOAuth()
         defer { if browser === flow { browser = nil } }
+        firstSyncStep = .signIn
         let attempt = DriveOAuth.Attempt()
         let callback = try await flow.show(oauth.start(attempt), scheme: oauth.scheme)
+        try Task.checkCancellation()
+        guard browser === flow else { throw CancellationError() }
         firstSyncStep = .download
         let grant = try await fetch(oauth.exchange(callback, for: attempt))
         try Task.checkCancellation()

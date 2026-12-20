@@ -36,6 +36,43 @@ def fixture(tmp_path, monkeypatch):
         clips.db.close()
 
 
+def test_iphone_intro_is_per_profile_independent_of_pairing(fixture):
+    api, _, _ = fixture
+    status = api.phone().command({"action": "status", "intro": True, "appStoreID": "1234567890"}, "")
+    assert status["introPending"] and not status["syncing"]
+    assert "introStoreQR" not in status and "snapshotQR" not in status
+    assert api.phone().command({"action": "introSeen"}, "") == {"ok": True}
+    assert not (api.data_dir / phone_sync.CONFIG).exists()
+    assert not (api.data_dir / cloud.REFRESH_FILE).exists()
+    api.stop_phone(forget=True)
+    assert api.phone().command({"action": "status", "intro": True}, "")["introPending"] is False
+
+
+def test_iphone_intro_respects_lock(fixture):
+    api, _, _ = fixture
+    api.lock.setup("1357", "pin")
+    proof = api.lock.set_mode("1357", True)["key"]
+    assert api.phone().command({"action": "introSeen"}, "") == {"error": "locked"}
+    assert api.phone().command({"action": "status", "intro": True}, proof)["introPending"]
+
+
+def test_store_qr_only_encodes_release_url_on_first_iphone_page(fixture, monkeypatch):
+    api, _, _ = fixture
+    codes = []
+    monkeypatch.setattr(phone_sync, "_qr_png", lambda text: codes.append(text) or "png")
+    command = api.phone().command
+    for invalid in ("", "com.mydeskmemory.companion", "12345678?x", "１２３４５６７８"):
+        monkeypatch.setattr(phone_sync, "APP_STORE_ID", invalid)
+        assert "introStoreQR" not in command({"action": "status", "intro": True}, "")
+    monkeypatch.setattr(phone_sync, "APP_STORE_ID", "1234567890")
+    assert "introStoreQR" not in command({"action": "status"}, "")
+    result = command({"action": "status", "intro": True}, "")
+    assert result["introStoreQR"] == "png" and "snapshotQR" not in result
+    command({"action": "introSeen"}, "")
+    assert "introStoreQR" not in command({"action": "status", "intro": True}, "")
+    assert codes == ["https://apps.apple.com/app/id1234567890"]
+
+
 def _add(api, text):
     return api.store.add(ts=1710000000, image_path="", dhash="1", app="Editor",
                          window_title="Draft", size=(640, 480), text=text)

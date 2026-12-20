@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 @testable import DeskMemory
 
@@ -58,6 +59,8 @@ final class DriveLoginTests: XCTestCase {
         XCTAssertEqual(values["client_id"], "12345-abc.apps.googleusercontent.com")
         XCTAssertEqual(values["redirect_uri"], "com.googleusercontent.apps.12345-abc:/oauth2redirect")
         XCTAssertEqual(values["scope"], "https://www.googleapis.com/auth/drive.appdata")
+        XCTAssertEqual(values["access_type"], "offline")
+        XCTAssertEqual(values["prompt"], "select_account consent")
         XCTAssertEqual(values["code_challenge_method"], "S256")
         XCTAssertEqual(values["code_challenge"]?.count, 43)
         XCTAssertEqual(attempt.verifier.count, 43)
@@ -73,6 +76,81 @@ final class DriveLoginTests: XCTestCase {
         XCTAssertEqual(post.httpMethod, "POST")
         let payload = String(decoding: try XCTUnwrap(post.httpBody), as: UTF8.self)
         XCTAssertTrue(payload.contains("code=x%2By%3Dz%26a"))
+    }
+
+    func testAccountAuthorizationUsesOnlineIdentityScopeAndIndependentPKCE() throws {
+        let client = try XCTUnwrap(DriveOAuth(identifier: "12345-abc"))
+        let attempt = DriveOAuth.Attempt()
+        let url = try client.start(attempt, purpose: .account)
+        let parts = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        let values = Dictionary(uniqueKeysWithValues: (parts.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        XCTAssertEqual(parts.host, "accounts.google.com")
+        XCTAssertEqual(values["client_id"], client.client)
+        XCTAssertEqual(values["redirect_uri"], client.redirect)
+        XCTAssertEqual(values["response_type"], "code")
+        XCTAssertEqual(values["scope"], "openid email")
+        XCTAssertEqual(values["access_type"], "online")
+        XCTAssertEqual(values["prompt"], "select_account")
+        XCTAssertNil(values["include_granted_scopes"])
+        XCTAssertEqual(values["state"], attempt.state)
+        XCTAssertEqual(values["code_challenge_method"], "S256")
+        let challenge = Data(SHA256.hash(data: Data(attempt.verifier.utf8))).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        XCTAssertEqual(values["code_challenge"], challenge)
+        XCTAssertFalse(url.absoluteString.contains(attempt.verifier))
+        let callback = try XCTUnwrap(URL(string: "\(client.redirect)?state=\(attempt.state)&code=login"))
+        XCTAssertThrowsError(try client.exchange(callback, for: DriveOAuth.Attempt()))
+        let fields = try client.exchange(callback, for: attempt)
+        XCTAssertEqual(fields, ["client_id": client.client, "redirect_uri": client.redirect,
+                                "code": "login", "grant_type": "authorization_code",
+                                "code_verifier": attempt.verifier])
+    }
+
+    func testAccountExchangeOnlyExtractsIDTokenAndRejectsInvalidResponses() throws {
+        let data = Data(#"{"id_token":"aa.bb.-_","access_token":"ignored","refresh_token":"ignored"}"#.utf8)
+        XCTAssertEqual(try DriveOAuth.identity(data, status: 200), "aa.bb.-_")
+        for bad in ["", "ya29.access", ".bb.cc", "aa..cc", "aa.bb.", "aa.bb.cc.dd",
+                    "aa.bb.cc\n", "aa.b=.cc", "aa.bb." + String(repeating: "c", count: 16_384)] {
+            XCTAssertFalse(DriveOAuth.validIDToken(bad))
+        }
+        for response in [#"{"access_token":"aa.bb.cc"}"#, #"{"id_token":"ya29.access"}"#, "invalid"] {
+            XCTAssertThrowsError(try DriveOAuth.identity(Data(response.utf8), status: 200)) { error in
+                XCTAssertEqual((error as? PhoneError)?.code, "google_auth")
+            }
+        }
+        for (status, code) in [(400, "google_auth"), (429, "cloud_offline"), (503, "cloud_offline")] {
+            XCTAssertThrowsError(try DriveOAuth.identity(data, status: status)) { error in
+                XCTAssertEqual((error as? PhoneError)?.code, code)
+            }
+        }
+    }
+
+    @MainActor
+    func testAccountCancellationAndOverlapLeavePendingPairingIntact() async throws {
+        let client = try XCTUnwrap(DriveOAuth(identifier: "12345-abc"))
+        let login = DriveLogin(client: client) { _ in
+            XCTFail("Account login must never exchange a Drive grant")
+            throw PhoneError("drive_auth")
+        }
+        let task = Task { @MainActor in try await login.googleIDToken() }
+        task.cancel()
+        do {
+            _ = try await task.value
+            XCTFail("A cancelled login should not present a browser")
+        } catch is CancellationError {}
+
+        let token = try login.stage(.init(access_token: "pending", expires_in: 3600, refresh_token: "pending-r",
+                                          scope: nil, token_type: "Bearer"))
+        defer { login.discard(accessToken: token) }
+        for _ in 0..<2 {
+            do {
+                _ = try await login.googleIDToken()
+                XCTFail("An in-progress Drive pairing must remain exclusive")
+            } catch let error as PhoneError {
+                XCTAssertEqual(error.code, "busy")
+            }
+        }
     }
 
     func testBadCallbackAndInvalidGrantAreRejected() throws {

@@ -259,6 +259,11 @@ final class CompanionUITests: XCTestCase {
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         alertButton("Sign out").tap()
         XCTAssertTrue(app.secureTextFields["cloud.password"].waitForExistence(timeout: 5))
+        let google = app.buttons["cloud.google"]
+        XCTAssertTrue(google.waitForExistence(timeout: 5))
+        XCTAssertTrue(google.isHittable)
+        XCTAssertTrue(google.label.contains("Sign in with Google"))
+        snapshot("en-account-sign-in")
         XCTAssertFalse(signOut.exists)
         XCTAssertTrue(remove.exists)
         if !remove.isHittable { app.swipeUp() }

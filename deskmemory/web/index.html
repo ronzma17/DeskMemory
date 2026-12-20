@@ -2434,6 +2434,14 @@
   .privacyChoice { width:min(500px,92vw); max-height:88vh; overflow:auto; padding:22px; border:2px solid var(--ink);
     border-radius:14px; background:var(--panel); color:var(--ink); font:inherit; box-shadow:4px 5px 0 #15132170 }
   /* iPhone in the main navigation and the transfer page share the same presence signal. */
+  #phoneIntro { width:min(416px,92vw); text-align:center; padding:26px 24px 22px }
+  #phoneIntro .deviceArt { display:block; margin:0 auto 14px }
+  #phoneIntro h2 { font-size:21px; text-transform:none; letter-spacing:normal; color:var(--ink) }
+  #phoneIntro p { max-width:32em; margin:0 auto 10px; text-wrap:balance; font-size:15px }
+  #phoneIntro small { display:block; color:var(--muted); line-height:1.5; text-wrap:balance }
+  #phoneStoreCode { display:block; margin:16px auto 8px; width:min(164px,100%,36vh);
+    aspect-ratio:1; border-radius:10px; background:white; image-rendering:pixelated }
+  #phoneIntroOK { width:100%; margin-top:20px; min-height:42px }
   #nPhone { position:relative }
   #nPhone.online::after, #deviceState.online::before {
     content:""; display:inline-block; width:8px; height:8px; flex:none; border-radius:50%; background:#19B66D;
@@ -3431,6 +3439,11 @@ applyTheme(document.documentElement.dataset.theme);
 const I18N = {
   en: {
     phoneNav: "iPhone",
+    phoneIntroTitle: "DeskMemory for iPhone",
+    phoneIntroBody: "Get ultra-fast file transfers on your iPhone and browse the records your computer syncs to the cloud.",
+    phoneIntroStore: "Once released, you’ll find DeskMemory on the App Store.",
+    phoneIntroScan: "Scan with your iPhone camera to download on the App Store.",
+    phoneIntroOK: "OK",
     phoneReceivedTitle: "From iPhone",
     phoneSelect: "Choose files",
     phoneOpenFolder: "Open folder",
@@ -3628,6 +3641,11 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
   },
   "zh-Hans": {
     phoneNav: "iPhone",
+    phoneIntroTitle: "iPhone 版 DeskMemory",
+    phoneIntroBody: "在 iPhone 上安装 DeskMemory，体验超快速文件传输，随时浏览电脑同步到云端的记录。",
+    phoneIntroStore: "正式上架后，可在 App Store 搜索「DeskMemory」下载。",
+    phoneIntroScan: "用 iPhone 相机扫码，前往 App Store 下载。",
+    phoneIntroOK: "确定",
     phoneReceivedTitle: "来自 iPhone",
     phoneSelect: "选择文件",
     phoneOpenFolder: "打开文件夹",
@@ -3825,6 +3843,11 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
   },
   "zh-Hant": {
     phoneNav: "iPhone",
+    phoneIntroTitle: "iPhone 版 DeskMemory",
+    phoneIntroBody: "在 iPhone 上安裝 DeskMemory，體驗超快速檔案傳輸，隨時瀏覽電腦同步到雲端的記錄。",
+    phoneIntroStore: "正式上架後，可在 App Store 搜尋「DeskMemory」下載。",
+    phoneIntroScan: "用 iPhone 相機掃碼，前往 App Store 下載。",
+    phoneIntroOK: "確定",
     phoneReceivedTitle: "來自 iPhone",
     phoneSelect: "選擇檔案",
     phoneOpenFolder: "開啟資料夾",
@@ -7023,7 +7046,44 @@ const phonePage = (() => {
     $("deviceGuideTitle").textContent = t(view.dataset.paired ? "phoneOpenApp" : "phonePairFirst");
     $("deviceGuideHint").textContent = t(view.dataset.paired ? "phonePairAgain" : "phonePairHelp");
   }
+  let introAcknowledged = false, dismissIntro = null;
+  function showIntro(status) {
+    if (!status.introPending || introAcknowledged || dismissIntro || !current() ||
+        document.querySelector("dialog[open]")) return;
+    const d = document.createElement("dialog");
+    d.id = "phoneIntro"; d.className = "privacyChoice";
+    d.setAttribute("aria-labelledby","phoneIntroTitle");
+    d.setAttribute("aria-describedby","phoneIntroBody phoneIntroDownload");
+    let url = "";
+    if (status.introStoreQR) {
+      try { url = phoneQRImage(status.introStoreQR); } catch (_) { /* keep the text-only fallback */ }
+    }
+    d.innerHTML = `${url ? "" : phoneArt}
+      <h2 id="phoneIntroTitle">${t("phoneIntroTitle")}</h2>
+      <p id="phoneIntroBody">${t("phoneIntroBody")}</p>
+      ${url ? '<img id="phoneStoreCode" alt="App Store" draggable="false">' : ""}
+      <small id="phoneIntroDownload">${t(url ? "phoneIntroScan" : "phoneIntroStore")}</small>
+      <button type="button" id="phoneIntroOK" class="btn dark" autofocus>${t("phoneIntroOK")}</button>`;
+    if (url) d.querySelector("img").src = url;
+    dismissIntro = () => {
+      d.close(); d.remove();
+      if (url) URL.revokeObjectURL(url);
+      dismissIntro = null;
+    };
+    function acknowledge() {
+      if (!current() || !d.open) return;
+      introAcknowledged = true;
+      dismissIntro();
+      api("/api/phone",{action:"introSeen"}).catch(() => {});
+    }
+    d.querySelector("button").onclick = acknowledge;
+    d.onkeydown = e => e.stopPropagation();
+    d.oncancel = e => { e.preventDefault(); acknowledge(); };
+    document.body.appendChild(d);
+    d.showModal();
+  }
   function close() {
+    dismissIntro?.();
     request?.abort();
     listRequest?.abort();
     request = listRequest = view = null;
@@ -7082,7 +7142,7 @@ const phonePage = (() => {
     request?.abort();
     const ctrl = request = new AbortController();
     const timeout = setTimeout(() => ctrl.abort(),10000);
-    const status = await api("/api/phone",{action:"status"},ctrl.signal).catch(() => null);
+    const status = await api("/api/phone",{action:"status",intro:true},ctrl.signal).catch(() => null);
     clearTimeout(timeout);
     if (ctrl !== request || !current()) return;
     request = null;
@@ -7095,6 +7155,7 @@ const phonePage = (() => {
     }
     report(status, true);
     phoneActivity.pairing(status,"status");
+    showIntro(status);
   }
   function report(r, full = false) {
     const unbound = r.nativeDrive && r.driveBound === false;
@@ -10947,6 +11008,10 @@ function showSettings(msg) {
 }
 
 // Google Drive pairing shares the iPhone page’s foreground status updates.
+function phoneQRImage(code) {
+  const blob = new Blob([Uint8Array.from(atob(code), c => c.charCodeAt(0))], {type:"image/png"});
+  return URL.createObjectURL(blob);
+}
 function phoneBox(first,authorized=false) {
   if ($("phoneDialog")) return;
   const d = document.createElement("dialog");
@@ -10975,8 +11040,7 @@ function phoneBox(first,authorized=false) {
   }
   function showQR(code) {
     // The image is only for this dialog. No query string, logs, cache or preferences.
-    const blob = new Blob([Uint8Array.from(atob(code), c => c.charCodeAt(0))], {type:"image/png"});
-    get("QR").src = qrURL = URL.createObjectURL(blob);
+    get("QR").src = qrURL = phoneQRImage(code);
   }
   const image = `<img id="phoneQR" draggable="false" alt="${t("phoneScan")}">`;
   const button = (id, key, cls="dark") => `<button class="btn ${cls}" id="phone${id}">${t(key)}</button>`;
