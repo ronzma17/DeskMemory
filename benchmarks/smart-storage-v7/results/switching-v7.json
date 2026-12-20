@@ -1,0 +1,32 @@
+{
+  "switching": {
+    "frames": 54,
+    "independent": 6,
+    "patches": 48,
+    "allocated_bytes": 786432,
+    "encrypted_bytes": 632124,
+    "capture_cpu_seconds": 10.7292,
+    "exact_pixel_checks": 54,
+    "verified_after_deletion": 48
+  },
+  "scattered": {
+    "frames": 12,
+    "independent": 1,
+    "patches": 11,
+    "allocated_bytes": 344064,
+    "encrypted_bytes": 310945,
+    "capture_cpu_seconds": 2.4766,
+    "exact_pixel_checks": 12,
+    "verified_after_deletion": 11
+  },
+  "single": {
+    "frames": 24,
+    "independent": 2,
+    "patches": 22,
+    "allocated_bytes": 294912,
+    "encrypted_bytes": 222594,
+    "capture_cpu_seconds": 4.1867,
+    "exact_pixel_checks": 24,
+    "verified_after_deletion": 22
+  }
+}

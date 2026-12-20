@@ -1,0 +1,90 @@
+[
+  {
+    "schedule": "extended",
+    "attempts": 10800,
+    "budget_mb": 300,
+    "min_coverage_pct": 95,
+    "target_native": 4320,
+    "cheapest_native_bytes": 288636928,
+    "min_bytes_for_target": 312967168,
+    "native_upper_bound": 4161,
+    "native_pct_upper_bound": 38.53
+  },
+  {
+    "schedule": "extended",
+    "attempts": 10800,
+    "budget_mb": 350,
+    "min_coverage_pct": 95,
+    "target_native": 4320,
+    "cheapest_native_bytes": 288636928,
+    "min_bytes_for_target": 312967168,
+    "native_upper_bound": 4736,
+    "native_pct_upper_bound": 43.85
+  },
+  {
+    "schedule": "extended",
+    "attempts": 10800,
+    "budget_mb": 400,
+    "min_coverage_pct": 95,
+    "target_native": 4320,
+    "cheapest_native_bytes": 288636928,
+    "min_bytes_for_target": 312967168,
+    "native_upper_bound": 5250,
+    "native_pct_upper_bound": 48.61
+  },
+  {
+    "schedule": "extended",
+    "attempts": 10800,
+    "budget_mb": 500,
+    "min_coverage_pct": 95,
+    "target_native": 4320,
+    "cheapest_native_bytes": 288636928,
+    "min_bytes_for_target": 312967168,
+    "native_upper_bound": 6191,
+    "native_pct_upper_bound": 57.32
+  },
+  {
+    "schedule": "extended",
+    "attempts": 10800,
+    "budget_mb": 300,
+    "min_coverage_pct": 100,
+    "target_native": 4320,
+    "cheapest_native_bytes": 288636928,
+    "min_bytes_for_target": 315179008,
+    "native_upper_bound": 4134,
+    "native_pct_upper_bound": 38.28
+  },
+  {
+    "schedule": "extended",
+    "attempts": 10800,
+    "budget_mb": 350,
+    "min_coverage_pct": 100,
+    "target_native": 4320,
+    "cheapest_native_bytes": 288636928,
+    "min_bytes_for_target": 315179008,
+    "native_upper_bound": 4712,
+    "native_pct_upper_bound": 43.63
+  },
+  {
+    "schedule": "extended",
+    "attempts": 10800,
+    "budget_mb": 400,
+    "min_coverage_pct": 100,
+    "target_native": 4320,
+    "cheapest_native_bytes": 288636928,
+    "min_bytes_for_target": 315179008,
+    "native_upper_bound": 5229,
+    "native_pct_upper_bound": 48.42
+  },
+  {
+    "schedule": "extended",
+    "attempts": 10800,
+    "budget_mb": 500,
+    "min_coverage_pct": 100,
+    "target_native": 4320,
+    "cheapest_native_bytes": 288636928,
+    "min_bytes_for_target": 315179008,
+    "native_upper_bound": 6171,
+    "native_pct_upper_bound": 57.14
+  }
+]

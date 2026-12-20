@@ -1,0 +1,57 @@
+{
+  "captured_states": {
+    "brief": 1,
+    "document": 1,
+    "edit": 24,
+    "motion": 18,
+    "reading": 4,
+    "repeat": 18,
+    "resume": 1,
+    "scroll_grid": 24,
+    "scroll_paper": 20,
+    "switch": 27
+  },
+  "decrypted": 138,
+  "eligible_states": 140,
+  "exact_verified": 119,
+  "grabs": 203,
+  "high_motion_requests": 3,
+  "integrity": "ok",
+  "media": {
+    ".avif": 7,
+    ".bands.dmr": 47,
+    ".dmd": 56,
+    ".dmr": 12,
+    ".reuse.bands.dmr": 13,
+    ".webp": 3
+  },
+  "media_budget_bytes": 5009408,
+  "native": 138,
+  "phases": {
+    "brief": 1,
+    "document": 1,
+    "edit": 24,
+    "excluded": 1,
+    "motion": 20,
+    "paused": 1,
+    "reading": 4,
+    "repeat": 18,
+    "resume": 1,
+    "scroll_grid": 24,
+    "scroll_paper": 20,
+    "switch": 27
+  },
+  "private_grabs": 0,
+  "protected_regions_verified": 12,
+  "recorded": 138,
+  "recorded_states": 138,
+  "reuse_records": 13,
+  "search": {
+    "00736295": true,
+    "Payment approved": true,
+    "Resumed workspace": true,
+    "Settlement record": true
+  },
+  "simulated_seconds": 696,
+  "unique_files": 125
+}

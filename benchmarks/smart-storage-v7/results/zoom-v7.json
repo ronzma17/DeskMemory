@@ -1,0 +1,164 @@
+[
+  {
+    "scene": "mixed",
+    "before": ".avif",
+    "after": ".dmr",
+    "original_bytes": 212857,
+    "encoded_bytes": 166085,
+    "original_seconds": 1.477,
+    "seconds": 1.77,
+    "ocr_boxes": 295,
+    "changed_boxes": 0,
+    "peak_rgb_error": {
+      "digits": 0,
+      "cjk": 0,
+      "color": 0
+    },
+    "digits": 240,
+    "source_digit_errors_1x_2x_3x": [
+      0,
+      0,
+      3
+    ],
+    "encoded_digit_errors_1x_2x_3x": [
+      0,
+      0,
+      3
+    ]
+  },
+  {
+    "scene": "photo",
+    "before": ".avif",
+    "after": ".avif",
+    "original_bytes": 240627,
+    "encoded_bytes": 240627,
+    "original_seconds": 1.239,
+    "seconds": 1.072,
+    "ocr_boxes": 214,
+    "changed_boxes": 214,
+    "peak_rgb_error": {
+      "digits": 100,
+      "cjk": 97,
+      "color": 82
+    },
+    "digits": 240,
+    "source_digit_errors_1x_2x_3x": [
+      0,
+      0,
+      3
+    ],
+    "encoded_digit_errors_1x_2x_3x": [
+      0,
+      0,
+      5
+    ]
+  },
+  {
+    "scene": "grid",
+    "before": ".webp",
+    "after": ".bands.dmr",
+    "original_bytes": 158840,
+    "encoded_bytes": 97124,
+    "original_seconds": 0.506,
+    "seconds": 0.826,
+    "ocr_boxes": 722,
+    "changed_boxes": 0,
+    "peak_rgb_error": {
+      "digits": 0,
+      "cjk": 0,
+      "color": 0
+    },
+    "digits": 240,
+    "source_digit_errors_1x_2x_3x": [
+      0,
+      0,
+      3
+    ],
+    "encoded_digit_errors_1x_2x_3x": [
+      0,
+      0,
+      3
+    ]
+  },
+  {
+    "scene": "mail",
+    "before": ".webp",
+    "after": ".bands.dmr",
+    "original_bytes": 118418,
+    "encoded_bytes": 82362,
+    "original_seconds": 0.432,
+    "seconds": 0.668,
+    "ocr_boxes": 275,
+    "changed_boxes": 0,
+    "peak_rgb_error": {
+      "digits": 0,
+      "cjk": 0,
+      "color": 0
+    },
+    "digits": 240,
+    "source_digit_errors_1x_2x_3x": [
+      0,
+      0,
+      3
+    ],
+    "encoded_digit_errors_1x_2x_3x": [
+      0,
+      0,
+      3
+    ]
+  },
+  {
+    "scene": "code",
+    "before": ".webp",
+    "after": ".webp",
+    "original_bytes": 104020,
+    "encoded_bytes": 104020,
+    "original_seconds": 0.495,
+    "seconds": 1.005,
+    "ocr_boxes": 1215,
+    "changed_boxes": 0,
+    "peak_rgb_error": {
+      "digits": 0,
+      "cjk": 0,
+      "color": 0
+    },
+    "digits": 240,
+    "source_digit_errors_1x_2x_3x": [
+      0,
+      0,
+      3
+    ],
+    "encoded_digit_errors_1x_2x_3x": [
+      0,
+      0,
+      3
+    ]
+  },
+  {
+    "scene": "paper",
+    "before": ".webp",
+    "after": ".bands.dmr",
+    "original_bytes": 209242,
+    "encoded_bytes": 114476,
+    "original_seconds": 0.592,
+    "seconds": 1.098,
+    "ocr_boxes": 1459,
+    "changed_boxes": 0,
+    "peak_rgb_error": {
+      "digits": 0,
+      "cjk": 0,
+      "color": 0
+    },
+    "digits": 240,
+    "source_digit_errors_1x_2x_3x": [
+      0,
+      0,
+      3
+    ],
+    "encoded_digit_errors_1x_2x_3x": [
+      0,
+      0,
+      3
+    ]
+  }
+]
