@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import threading
 from dataclasses import dataclass, field
@@ -546,6 +547,52 @@ class Store:
             finally:
                 self.conn.rollback()
 
+    def _single_runs(self, clause, lid, lo, hi, limit):
+        """Consume complete, dense, single-line sightings using the current snapshot.
+
+        Stop *before* the first ambiguous window. The regular scan handles
+        that entire window and everything older, including tied timestamps.
+        """
+        order = " ORDER BY c.ts DESC, c.id DESC LIMIT 1"
+        first = "SELECT c.id,c.ts,c.app,c.image_path,c.window_title" + clause + order
+        count = ("SELECT count(*), min(ts), min(ifnull(app,'')=?) FROM ("
+                 "SELECT c.ts, c.app" + clause + " LIMIT 513)")
+        picture = ("SELECT c.id,c.ts,c.image_path,c.window_title" + clause +
+                   " AND c.image_path!=''" + order)
+        hits = []
+        while len(hits) < limit:
+            row = self.conn.execute(first, (lid, lo, hi)).fetchone()
+            if row is None:
+                return hits, lo
+            cid, ts, app, path, title = row
+            # Do not scan a long gap of newer nonmatches again. Include
+            # every tie at ts, even if the regular scan takes over.
+            hi = math.nextafter(ts, math.inf)
+            floor = max(lo, ts - EPISODE_GAP_SEC)
+            # Stay clear of local midnight and near-epoch floating point
+            # boundaries. The normal scan uses subtraction per row.
+            if floor <= EPISODE_GAP_SEC or date.fromtimestamp(ts) != date.fromtimestamp(floor):
+                break
+            app, title = app or "", title or ""
+            n, oldest, same_app = self.conn.execute(count, (app, lid, floor, hi)).fetchone()
+            # Bound speculative work even for many imports at the same time.
+            if not same_app or not 16 <= n <= 512:
+                break
+            hit = Hit(cid, oldest, path, app, title, "", ts, n)
+            if _image_rank(path) < 3:
+                image = self.conn.execute(picture, (lid, floor, hi)).fetchone()
+                if image:
+                    other, stamp, src, label = image
+                    # Only a native picture with the same title is unbeatable.
+                    if _image_rank(src) < 3 or (label or "") != title:
+                        break
+                    hit.match_image = MatchImage(other, stamp, src, label or "")
+            hits.append(hit)
+            hi = floor
+            if hi <= lo or len(hits) == limit:
+                return hits, lo
+        return hits, hi
+
     def _search_hits(self, source, args, query, limit, lo, hi) -> list[Hit]:
         # Sparse matches (typically an exact reference number) can jump straight
         # from the trigram index to the few captures involved. Bound the probe by
@@ -555,6 +602,8 @@ class Store:
             " CROSS JOIN capture_lines cl ON cl.line_id = m.lid LIMIT 769", args).fetchall()
         if not probe:
             return []
+        hits: list[Hit] = []
+        line_for_hit = []
         if len(probe) <= 768:
             matched = {}
             for cid, lid in probe:
@@ -579,19 +628,20 @@ class Store:
                 ids = self.conn.execute(f"{source} LIMIT 2", args).fetchall()
                 if len(ids) == 1:
                     match, args = "?", ids[0]
+            clause = (" FROM captures c INDEXED BY idx_captures_ts"
+                      " CROSS JOIN capture_lines cl INDEXED BY idx_capture_lines_capture"
+                      f" ON cl.capture_id=c.id AND cl.line_id={match}"
+                      " WHERE c.ts >= ? AND c.ts < ?")
+            if match == "?":
+                hits, hi = self._single_runs(clause, args[0], lo, hi, limit)
+                line_for_hit = [args[0]] * len(hits)
             rows = self.conn.execute(
-                "SELECT c.id, c.ts, c.app, cl.line_id, c.image_path, c.window_title"
-                " FROM captures c INDEXED BY idx_captures_ts"
-                " CROSS JOIN capture_lines cl INDEXED BY idx_capture_lines_capture"
-                f" ON cl.capture_id=c.id AND cl.line_id={match}"
-                " WHERE c.ts >= ? AND c.ts < ?"
+                "SELECT c.id, c.ts, c.app, cl.line_id, c.image_path, c.window_title" + clause +
                 " ORDER BY c.ts DESC, c.id DESC", (*args, lo, hi))
             frames = rows
 
         # Build groups newest-first. The latest match owns the text and id.
         # An older matching image can improve its illustration, never its identity.
-        hits: list[Hit] = []
-        line_for_hit = []
         hit = None
         try:
             for cid, ts, app, lid, path, title in frames:

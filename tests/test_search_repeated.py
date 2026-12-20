@@ -106,3 +106,58 @@ def test_failed_search_releases_owned_snapshot_only(history, monkeypatch):
         history.search("Total")
     assert history.conn.in_transaction
     history.conn.rollback()
+
+
+@pytest.mark.parametrize("query", ["Total", "订单"])
+def test_single_line_runs_match_the_regular_scan_at_every_boundary(history, monkeypatch, query):
+    # At five-second intervals a ten-minute sighting has 121 frames,
+    # including the first and the last. Insert real shared OCR links.
+    start = MIDNIGHT - 1800.25
+    shot(history, start)
+    with history.conn:
+        history.conn.executemany(
+            "INSERT INTO captures(id,ts,image_path,dhash,app,window_title) VALUES(?,?,?,'0',?,?)",
+            ((i+1, start + i * 5, f"{i}.webp.enc" if i % 4 == 0 else "",
+              "Sheet", "Grid") for i in range(1, 1000)))
+        history.conn.execute("INSERT INTO capture_lines SELECT l.id,c.id FROM lines l "
+                             "CROSS JOIN captures c WHERE c.id>1")
+        # The latest runs can be summarized. The next contains an app
+        # switch with tied timestamps and a preview before a better image.
+        history.conn.execute("UPDATE captures SET app='Mail',ts=ts+5 WHERE id=691")
+        history.conn.execute("UPDATE captures SET image_path='a.preview.webp.enc' WHERE id=757")
+        history.conn.execute("UPDATE captures SET window_title='Other' WHERE id=753")
+    shot(history, start + 9000, text="unrelated")
+    summaries = []
+    aggregate = history._single_runs
+
+    def observe(*args):
+        hits, hi = aggregate(*args)
+        summaries.append(len(hits))
+        return hits, hi
+
+    monkeypatch.setattr(history, "_single_runs", observe)
+    actual = history.search(query, 24)
+    assert summaries == [2]
+    assert actual[0].frames == 121 and actual[0].id == 1000
+    assert actual[0].match_image.id == 997
+    assert any(hit.app == "Mail" for hit in actual)
+    assert history.search(query, 1) == actual[:1]
+    bounds = dict(since=start + 910*5, until=start + 990*5)
+    limited = history.search(query, **bounds)
+    assert len(limited) == 1 and limited[0].frames == 80
+
+    def ordinary(clause, lid, lo, hi, limit):
+        return [], hi
+
+    with monkeypatch.context() as check:
+        check.setattr(history, "_single_runs", ordinary)
+        assert history.search(query, 24) == actual
+        assert history.search(query, **bounds) == limited
+
+    with history.conn:
+        history.conn.execute("UPDATE captures SET image_path='',app=NULL,window_title=NULL WHERE id>=800")
+    text_only = history.search(query, 1)
+    assert summaries[-1] == 1
+    assert text_only[0].app == "" and text_only[0].match_image is None
+    monkeypatch.setattr(history, "_single_runs", ordinary)
+    assert history.search(query, 1) == text_only
