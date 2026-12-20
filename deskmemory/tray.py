@@ -178,6 +178,9 @@ def _startup_blocked(name: str) -> bool:
 
 
 def autostart_enabled() -> bool | None:
+    # Even a settings read can repoint the existing Windows login entry.
+    if sys.platform == "win32" and os.environ.get("DESKMEMORY_PAIR_TEST") == "1":
+        return None
     if sys.platform == "darwin":
         return _mac_autostart_enabled()
     if sys.platform != "win32":
@@ -207,7 +210,7 @@ def autostart_by_default(data_dir: Path) -> bool:
     (the Store version: Enabled="true" in its manifest does the same). Only once: a marker
     file remembers, so if you turn it off later, it stays off (turning it off in Settings first
     explains why it's worth keeping: keepBoot in index.html). True = switched on just now."""
-    if sys.platform != "win32":
+    if sys.platform != "win32" or os.environ.get("DESKMEMORY_PAIR_TEST") == "1":
         return False
     from .packaged import is_packaged
     marker = Path(data_dir) / "autostart-default"
@@ -231,6 +234,8 @@ def autostart_by_default(data_dir: Path) -> bool:
 
 def set_autostart(on: bool) -> None:
     """HKCU\\...\\Run: what Windows starts when YOU log in. No admin rights needed."""
+    if sys.platform == "win32" and os.environ.get("DESKMEMORY_PAIR_TEST") == "1":
+        raise ValueError("Startup is unavailable in the pairing test.")
     if sys.platform == "darwin":                # 12-14: before, "import winreg" failed here
         _mac_set_autostart(on)
         return

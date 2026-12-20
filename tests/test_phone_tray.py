@@ -12,6 +12,26 @@ from deskmemory import appwindow, quicksearch, tray, tray_menu
 URL = "http://127.0.0.1:8765/?t=token"
 
 
+def test_windows_pair_preview_leaves_installed_startup_and_shortcut_alone(monkeypatch, tmp_path):
+    from deskmemory import config, packaged
+
+    home = tmp_path / "DeskMemory-PairTest"
+    monkeypatch.setenv("DESKMEMORY_HOME", str(home))
+    monkeypatch.setenv("DESKMEMORY_PAIR_TEST", "1")
+    for module in (appwindow, tray):
+        monkeypatch.setattr(module, "sys", SimpleNamespace(platform="win32"))
+    # Fail before any real registry, StartupTask, or desktop shortcut access.
+    monkeypatch.setattr(packaged, "is_packaged", lambda: pytest.fail("touched Windows integration"))
+    assert config.default_data_dir() == home
+    assert tray.autostart_enabled() is None
+    assert not tray.autostart_by_default(home)
+    for enabled in (True, False):
+        with pytest.raises(ValueError, match="pairing test"):
+            tray.set_autostart(enabled)
+        assert appwindow.desktop_shortcut(home, force=enabled) is None
+    assert not home.exists()
+
+
 def test_tray_starts_once_then_focuses_existing_window(monkeypatch):
     proc = SimpleNamespace(pid=10, poll=lambda: None)
     launches, focus, commands = [], [], []

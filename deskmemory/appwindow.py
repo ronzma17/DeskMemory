@@ -932,7 +932,7 @@ def desktop_shortcut(data_dir: Path, force: bool = False) -> Path | None:
     """A "DeskMemory" icon (the brain) on the Desktop that starts the app. Made once
     (a marker file remembers), so deleting it is respected; `deskmemory shortcut`
     makes it again. Not needed after the installer exists: it makes its own."""
-    if sys.platform != "win32":
+    if sys.platform != "win32" or os.environ.get("DESKMEMORY_PAIR_TEST") == "1":
         return None
     from .packaged import is_packaged
     if is_packaged():          # Store install: it's in the Start menu; a .lnk into WindowsApps breaks on updates
