@@ -534,6 +534,19 @@ class Store:
         if lo >= hi:
             return []
 
+        # Keep lookups of line IDs, captures and snippets on the same snapshot.
+        # Cleanup on a second connection can delete a line between queries.
+        # Release only a read transaction we own, even on an early return.
+        with self.lock:
+            if self.conn.in_transaction:
+                return self._search_hits(source, args, query, limit, lo, hi)
+            self.conn.execute("BEGIN")
+            try:
+                return self._search_hits(source, args, query, limit, lo, hi)
+            finally:
+                self.conn.rollback()
+
+    def _search_hits(self, source, args, query, limit, lo, hi) -> list[Hit]:
         # Sparse matches (typically an exact reference number) can jump straight
         # from the trigram index to the few captures involved. Bound the probe by
         # *links*, not distinct lines: a single menu label can occur on every frame.
@@ -552,49 +565,62 @@ class Store:
                 " ORDER BY ts DESC, id DESC", (*matched, lo, hi))
             frames = ((cid, ts, app, matched[cid], path, title) for cid, ts, app, path, title in rows)
         else:
-            # Drive a *streaming* query from the timestamp index. Unary + keeps
-            # the IN subquery a membership test rather than a loop over every
-            # matching line for each capture. The reverse index covers both ids.
-            # A menu or table can match many lines on the same screen.
-            # Return the title/path once per capture and use the same
-            # snippet tie-break as the small-result path.
+            # The reverse index stores (capture_id, line_id) in order. Pick
+            # just its first matching line per capture. That is the same
+            # minimum ID as the sparse path, even for multi-line matches.
+            # Unary + makes IN a membership test, avoiding a loop over every
+            # matching line in the entire history for each capture.
+            match = ("(SELECT x.line_id FROM capture_lines x INDEXED BY idx_capture_lines_capture"
+                     f" WHERE x.capture_id=c.id AND +x.line_id IN ({source})"
+                     " ORDER BY x.line_id LIMIT 1)")
+            # One recurring menu label can fill the probe. Verify uniqueness
+            # before replacing the correlated lookup with a direct index seek.
+            if probe[0][1] == probe[-1][1]:
+                ids = self.conn.execute(f"{source} LIMIT 2", args).fetchall()
+                if len(ids) == 1:
+                    match, args = "?", ids[0]
             rows = self.conn.execute(
-                "SELECT c.id, c.ts, c.app, MIN(cl.line_id), c.image_path, c.window_title"
+                "SELECT c.id, c.ts, c.app, cl.line_id, c.image_path, c.window_title"
                 " FROM captures c INDEXED BY idx_captures_ts"
-                " CROSS JOIN capture_lines cl INDEXED BY idx_capture_lines_capture ON cl.capture_id = c.id"
-                f" WHERE c.ts >= ? AND c.ts < ? AND +cl.line_id IN ({source})"
-                " GROUP BY c.ts, c.id ORDER BY c.ts DESC, c.id DESC", (lo, hi, *args))
+                " CROSS JOIN capture_lines cl INDEXED BY idx_capture_lines_capture"
+                f" ON cl.capture_id=c.id AND cl.line_id={match}"
+                " WHERE c.ts >= ? AND c.ts < ?"
+                " ORDER BY c.ts DESC, c.id DESC", (*args, lo, hi))
             frames = rows
 
         # Build groups newest-first. The latest match owns the text and id.
         # An older matching image can improve its illustration, never its identity.
         hits: list[Hit] = []
         line_for_hit = []
-        last_id = last_day = None
+        hit = None
         try:
             for cid, ts, app, lid, path, title in frames:
-                if cid == last_id:
-                    continue
-                last_id = cid
                 app = app or ""
-                title = title or ""
-                day = date.fromtimestamp(ts)
-                if (hits and hits[-1].app == app and last_day == day
-                        and hits[-1].last_ts - ts <= EPISODE_GAP_SEC):
-                    hit = hits[-1]
+                if (hit is not None and hit.app == app and hit.last_ts - ts <= EPISODE_GAP_SEC
+                        and (not crosses_midnight or date.fromtimestamp(ts) == last_day)):
                     hit.ts = ts
                     hit.frames += 1
-                    if path and best < (3, True):
+                    if want_image and path:
+                        title = title or ""
                         rank = (_image_rank(path), title == hit.window_title)
                         if rank > best:
                             best = rank
+                            want_image = best < (3, True)
                             hit.match_image = MatchImage(cid, ts, path, title)
                     continue
                 if len(hits) == limit:
                     break
-                last_day = day
+                # Most ten-minute groups fit in one local day. Check each
+                # member's local date only when this window spans midnight.
+                # Negative timestamps may be unsupported on Windows.
+                last_day = date.fromtimestamp(ts)
+                crosses_midnight = (ts < EPISODE_GAP_SEC or
+                                    date.fromtimestamp(ts - EPISODE_GAP_SEC) != last_day)
+                title = title or ""
                 best = (_image_rank(path), True)
-                hits.append(Hit(cid, ts, path, app, title, "", ts, 1))
+                want_image = best < (3, True)
+                hit = Hit(cid, ts, path, app, title, "", ts, 1)
+                hits.append(hit)
                 line_for_hit.append(lid)
         finally:
             rows.close()
