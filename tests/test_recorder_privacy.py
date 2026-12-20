@@ -71,7 +71,7 @@ def quick_pause(loop):
 
 def assert_private(loop):
     assert loop.db.stats()["captures"] == 0
-    assert not list(loop.cfg.data_dir.rglob("*.jpg.enc"))
+    assert not list(loop.cfg.data_dir.rglob("*.enc"))
     assert not loop.db.search("example")
 
 
@@ -275,7 +275,7 @@ def test_uncertain_sensitive_positions_save_only_redacted_text(loop, case):
         loop.lines = [[(w, (i * 7, 3, 6, 6)) for i, w in enumerate(["password", ":", "demo", ".", "tail"])]]
     loop.run()
     assert loop.db.conn.execute("SELECT image_path FROM captures").fetchall() == [("",)]
-    assert not list(loop.cfg.data_dir.rglob("*.jpg.enc"))
+    assert not list(loop.cfg.data_dir.rglob("*.enc"))
     assert not any(loop.db.search(s) for s in ("123456", "654321", "demo", "tail"))
 
 

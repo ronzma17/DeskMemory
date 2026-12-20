@@ -6,13 +6,14 @@ import secrets
 import sys
 import threading
 import time
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 
 import psutil
 from PIL import Image, ImageDraw
 
-from .capture import ChangeDetector, FrameRetries, grab_screen
+from .capture import ChangeDetector, FrameRetries, LocalChanges, grab_screen
 from .config import Config
 from .browser import BrowserWatcher, find_profiles
 from .files import FileWatcher, default_watch_roots
@@ -20,10 +21,11 @@ from .ocr import LangPlan, MultiOcr
 from .privacy import (apply_mask, is_blank, load_settings, privacy_mask, settings_path,
                       skip_reason)
 from .redact import sensitive_boxes
-from . import advice, backup, busy, cloud, diagnostics, jobs, retention, selfscreen
+from . import advice, backup, budget, busy, cloud, diagnostics, jobs, retention, selfscreen
 from .pace import Pace, announce, system_sensors, TELL_AFTER
 from .crypto import write_encrypted
 from .instance import SingleInstance
+from .storage_metrics import Metrics
 from .store import Store, redact_capture
 from .window import active_window, visible_windows
 
@@ -39,30 +41,47 @@ TICK_SEC = 1.0      # how often to look (window switched? time for the next scre
 VIDEO_BITS = 48     # of 256: a frame this different from the last one, again and again = a video
 VIDEO_RUN = 5       # ... 5 times in a row: take it 3x less often, until you switch windows
 
-def save_image(img: Image.Image, cfg: Config, ts: float, key: bytes) -> str:
-    """Encrypted JPEG under shots/YYYY-MM-DD/; returns the path relative to data_dir.
-
-    The JPEG is made in memory and encrypted BEFORE it touches the disk, so a
-    plain copy never exists as a file, not even for a moment.
-    """
+def _write_shot(data: bytes, ext: str, cfg: Config, ts: float, key: bytes) -> str:
+    """The only bytes written to shots/ are encrypted, including the staging file."""
+    if ext not in (".jpg", ".webp", ".avif"):
+        raise ValueError("Unknown automatic screenshot format")
     dt = datetime.fromtimestamp(ts)
     folder = cfg.shots_dir / dt.strftime("%Y-%m-%d")
-    folder.mkdir(parents=True, exist_ok=True)
     # Give each attempt its own output and temporary file, even if the clock
     # repeats or a previous write left its temporary file behind.
-    path = folder / (dt.strftime("%H%M%S_") + f"{int(ts * 1000) % 1000:03d}-{secrets.token_hex(10)}.jpg.enc")
+    path = folder / (dt.strftime("%H%M%S_") + f"{int(ts * 1000) % 1000:03d}-{secrets.token_hex(10)}{ext}.enc")
+    rel = path.relative_to(cfg.data_dir).as_posix()
+    path = retention.managed_media(cfg.data_dir, rel)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        write_encrypted(key, path, data)
+    except Exception:
+        path.with_name(path.name + ".tmp").unlink(missing_ok=True)
+        raise
+    return rel
+
+
+def save_image(img: Image.Image, cfg: Config, ts: float, key: bytes) -> str:
+    """Original JPEG path, also used by callers outside the recording loop."""
     buf = io.BytesIO()
     # subsampling=0 (4:4:4): full colour detail. The usual 4:2:0 halves colour resolution,
     # which blurs coloured text and links, exactly what people zoom in to read.
     win = sys.platform == "win32"
     quality = min(cfg.jpeg_quality, 80) if win else cfg.jpeg_quality
     img.save(buf, "JPEG", quality=quality, subsampling=0, optimize=win)
-    try:
-        write_encrypted(key, path, buf.getvalue())
-    except Exception:
-        path.with_name(path.name + ".tmp").unlink(missing_ok=True)
-        raise
-    return path.relative_to(cfg.data_dir).as_posix()
+    return _write_shot(buf.getvalue(), ".jpg", cfg, ts, key)
+
+
+def _smart_shot(img, cfg, ts, key, remaining, fast, require_permitted):
+    """Only called for approved, already masked pixels. An over-budget frame keeps OCR."""
+    from .shotcodec import encode
+    if remaining < 4096:
+        return ""
+    ext, data = encode(img, fast=fast)
+    require_permitted()  # consent or rules can change while the encoder is working
+    if ((len(data) + 32 + 4095) // 4096) * 4096 > remaining:
+        return ""
+    return _write_shot(data, ext, cfg, ts, key)
 
 
 def stored_size(img: Image.Image) -> Image.Image:
@@ -160,9 +179,10 @@ def _check_failed_write(store, cfg, rel_path, revision):
     if not rel_path or revision is None:
         return
     try:
-        path = cfg.data_dir / rel_path
-        if (path.parent.parent != cfg.shots_dir or path.parent.is_symlink() or path.is_symlink()
-                or path.parent.name in ("", "..") or not path.name.endswith(".jpg.enc")):
+        path = retention.managed_media(cfg.data_dir, rel_path)
+        if (path.parent.parent != cfg.data_dir.resolve() / "shots" or path.parent.is_symlink() or path.is_symlink()
+                or path.parent.name in ("", "..")
+                or not path.name.endswith((".jpg.enc", ".webp.enc", ".avif.enc"))):
             return
         row = store.conn.execute("SELECT id FROM captures WHERE image_path=? LIMIT 1", (rel_path,)).fetchone()
         if row:
@@ -202,6 +222,10 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     store = Store(cfg.db_path)
     settings = load_settings(cfg.data_dir)
     detector = ChangeDetector(cfg.hash_size, cfg.hash_threshold)
+    local = LocalChanges()
+    last_surface = None
+    daily = budget.RecentBudget()
+    metrics = Metrics()
     retries = FrameRetries()
     ocr = MultiOcr(cfg.ocr_languages)
     import json as _json
@@ -284,6 +308,10 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 if browser:
                     browser.settings = settings
                 detector.last_kept = None
+                local.reset()
+                daily.reset()
+                if not settings.smart_storage:
+                    metrics.reset()
                 retries.reset()
             return True
         except (OSError, ValueError, TypeError, AttributeError):
@@ -321,6 +349,9 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
         fields = dict(st, updated=time.time(), wall_sec=time.monotonic() - wall_start,
                       cpu_sec=(cpu.user - cpu_start.user) + (cpu.system - cpu_start.system))
         store.update_run(run_id, **fields)
+        if settings.smart_storage:
+            with suppress(Exception):  # optional counters must never interrupt recording
+                metrics.flush(store, fields["updated"])
         return fields
 
     class _Compacting:
@@ -349,10 +380,19 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     def _upkeep(s, do_keep: bool, do_backup: bool) -> None:
         st2 = Store(cfg.db_path)
         try:
-            if do_keep:
+            if do_keep and retention.auto_due(st2):
                 try:
+                    # We may have waited for a game or a manual cleanup to finish.
+                    revision = _revision(settings_file)
+                    current = load_settings(cfg.data_dir)
+
+                    def check_schedule():
+                        if (control.stop.is_set() or revision != _revision(settings_file)
+                                or not retention.auto_due(st2)):
+                            raise RuntimeError("Cleanup schedule changed")
+
+                    r = retention.run(st2, cfg.data_dir, current, quiet=_Compacting, guard=check_schedule)
                     st2.set_meta(retention.LAST_AUTO, str(time.time()))
-                    r = retention.run(st2, cfg.data_dir, s, quiet=_Compacting)
                     if r["keyframes"] or r["dropped"] or r["captures_deleted"]:
                         print(f"[keep] {r['keyframes']} key screenshots made,"
                               f" {r['dropped']} images and {r['captures_deleted']}"
@@ -383,6 +423,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
             generation = control.paused.generation
             if control.paused.is_set():
                 last_win = None
+                local.reset()
+                last_surface = None
                 control.status = "paused"
                 control.stop.wait(1.0)
                 continue
@@ -395,9 +437,10 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 last_grab, last_win, video_run = -1e9, None, 0
                 previous_generation = generation
             started = time.monotonic()
+            sample = None
             app, title = active_window()  # read BEFORE the grab so they match
             every = cfg.interval_sec if cfg.interval_fixed else float(settings.capture_every)
-            if video_run >= VIDEO_RUN:
+            if video_run >= VIDEO_RUN and not settings.smart_storage:
                 every *= 3
             pacer.tick()
             pacer.prefs = settings
@@ -460,6 +503,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 last_reason = reason
             if reason or not permitted():
                 retries.reset()
+                local.reset()
+                last_surface = None
                 st["skipped_privacy"] += 1
             else:
                 try:
@@ -495,15 +540,28 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                         st["skipped_blank"] += 1
                     else:
                         is_new, h = detector.candidate(img)
-                        can_try = retries.ready(h, started)
+                        ts = time.time()
                         video_run = video_run + 1 if is_new and detector.last_change >= VIDEO_BITS else 0
+                        token = None
+                        if settings.smart_storage:
+                            # Compare against the last successful write, not interim title polls.
+                            surface = (ox, oy, img.size, hash((app, title)), datetime.fromtimestamp(ts).date())
+                            if surface != last_surface:
+                                local.reset()
+                                last_surface = surface
+                            local_new = local.changed(img)
+                            token = local.candidate_token
+                            is_new = is_new or local_new
+                            if (is_new and video_run > VIDEO_RUN and (video_run - VIDEO_RUN) % 3
+                                    and local.defer_motion()):
+                                is_new = False
+                        can_try = retries.ready(h, started, token)
                         if not is_new:
                             st["skipped_same"] += 1
                         elif can_try:
                             phase = "capture"
                             try:
                                 require_permitted()
-                                ts = time.time()
                                 t0 = time.perf_counter()
                                 phase = "ocr"
                                 text, lines = ocr.recognize_full(img, langs.pick(title))
@@ -537,9 +595,16 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                         # keep only the cleaned text, never the unmasked image.
                                         keep_picture = (boxes is not None and bool(text.strip() and any(lines))
                                                         and saved_title == title and (not found or bool(boxes)))
-                                    kept = stored_size(img) if keep_picture else img
+                                    smart = settings.smart_storage and keep_picture
+                                    kept = stored_size(img) if keep_picture and not smart else img
                                     require_permitted()
-                                    rel_path = save_image(kept, cfg, ts, store.key) if keep_picture else ""
+                                    if smart:
+                                        remaining = settings.recent_budget_mb * 1_000_000 - daily.used(cfg.data_dir, ts)
+                                        rel_path = _smart_shot(kept, cfg, ts, store.key, remaining,
+                                                               slow in ("busy", "slow") or pacer.on_battery(),
+                                                               require_permitted)
+                                    else:
+                                        rel_path = save_image(kept, cfg, ts, store.key) if keep_picture else ""
                                     revision = (_revision(cfg.data_dir / rel_path)
                                                 if rel_path and rel_path.startswith("shots/") else None)
                                     try:
@@ -552,6 +617,11 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                         if cid is None:
                                             raise
                                     detector.last_kept = h
+                                    if settings.smart_storage:
+                                        local.commit(img)
+                                        if revision is not None:
+                                            daily.observe(cfg.data_dir, ts, revision[1])
+                                        sample = (cid, ts, rel_path, revision[1] if revision else 0, keep_picture)
                                     retries.reset()
                                     st["kept"] += 1
                                     print(f"#{cid} {datetime.fromtimestamp(ts):%H:%M:%S} | "
@@ -561,11 +631,16 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                 retries.reset()
                                 st["skipped_privacy"] += 1
                             except Exception as e:   # retry an unchanged screen after an OCR or write failure
-                                retries.failed(h, time.monotonic())
+                                retries.failed(h, time.monotonic(), token)
                                 diagnostics.record(cfg.data_dir, phase, e)
                                 print(f"[skip] couldn't save this screenshot: {type(e).__name__}")
 
-            st["peak_rss"] = max(st["peak_rss"], me.memory_info().rss)
+            rss = me.memory_info().rss
+            st["peak_rss"] = max(st["peak_rss"], rss)
+            if sample is not None:
+                # Outside the retry block: a counter failure cannot retry a saved frame.
+                with suppress(Exception):
+                    metrics.observe(*sample, (time.monotonic() - started) * 1000, rss)
             # A pause or a full-screen game may last hours. Do not keep the last
             # screenshots, OCR results or drawing buffers alive for that whole time.
             img = kept = mask = draw = before = windows = text = lines = saved_title = title = cleaned = None

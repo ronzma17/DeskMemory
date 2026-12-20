@@ -5,7 +5,7 @@
                  unwrap it (Windows ties it to your login). No password to type.
     database     SQLCipher: the whole SQLite file is AES-256 encrypted, page by
                  page, and full-text search still works (it's the same SQLite).
-    screenshots  AES-256-GCM, one file each: <name>.jpg.enc
+    screenshots  AES-256-GCM, one file each: <name>.<jpg|webp|avif>.enc
 
 What this protects against: the disk / a backup / a copied folder ending up in
 someone else's hands, other Windows accounts on the same PC.

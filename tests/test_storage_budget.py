@@ -1,0 +1,130 @@
+from dataclasses import replace
+from datetime import datetime
+from types import SimpleNamespace
+
+import pytest
+
+from deskmemory import budget
+from deskmemory.privacy import Settings
+
+
+def test_projection_uses_cleanup_peak_and_avoids_double_counting():
+    s = Settings(smart_storage=True)
+    assert budget.project(s, every=1) == dict(
+        effective_key_mb=40, projected_gb=23.64, budget_warning=False)
+    assert budget.project(s, every=7) == dict(
+        effective_key_mb=33, projected_gb=24.843, budget_warning=True)
+    # A larger-than-modeled database replaces the reserve, rather than adding to it.
+    high = budget.project(s, every=1, db_bytes=5_220_000_000)
+    assert high["effective_key_mb"] == 35
+    assert high["projected_gb"] == 24.915
+    assert high["budget_warning"]
+    assert budget.project(s, every=1, other_bytes=5_220_000_000)["effective_key_mb"] == 34
+    assert s.key_budget_mb == 40 and s.keep_screenshots_days == 7
+
+
+def test_soft_limit_is_optional_and_does_not_zero_out_an_impossible_budget():
+    s = Settings(smart_storage=True, storage_limit_gb=15, keep_screenshots_days=30)
+    limited = budget.project(s, every=1)
+    assert limited["budget_warning"] and limited["projected_gb"] > 15
+    assert limited["effective_key_mb"] == 30
+    off = budget.project(replace(s, storage_limit_gb=0), every=1)
+    assert not off["budget_warning"] and off["effective_key_mb"] == 40
+    assert budget.project(Settings(), every=1)["projected_gb"] is None
+
+
+def test_permanent_disabled_or_short_retention():
+    s = Settings(smart_storage=True)
+    permanent = budget.project(replace(s, keep_screenshots_days=0), every=1)
+    assert permanent["projected_gb"] == 241.41 and permanent["budget_warning"]
+    assert permanent == budget.project(s, every=0)
+    assert budget.project(replace(s, keep_keyframes_days=0), every=1) == budget.project(s, every=1)
+    # 7+1 days of recent pictures and 30-7 days of key images.
+    for shorter in [replace(s, keep_keyframes_days=30), replace(s, keep_text_days=30)]:
+        assert budget.project(shorter, every=1)["projected_gb"] == 10.28
+
+
+def test_store_projection_uses_only_db_wal_and_non_shot_overhead(tmp_path, monkeypatch):
+    s = Settings(smart_storage=True)
+    store = SimpleNamespace(db_path=tmp_path / "test.db")
+    monkeypatch.setattr(budget, "DB_RESERVE", 4096)
+    monkeypatch.setattr(budget, "OTHER_RESERVE", 4096)
+    for name in ["test.db", "test.db-wal", "clipboard.db", "uploads/1.enc",
+                 "uploads/incomplete.tmp", "shots/2026-12-20/1.jpg.enc"]:
+        p = tmp_path / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"test")
+    original = budget.os.scandir
+    scanned = []
+
+    def scan(path):
+        scanned.append(path)
+        return original(path)
+
+    monkeypatch.setattr(budget.os, "scandir", scan)
+    result = budget.project_for_store(store, tmp_path, s, every=1)
+    assert result == budget.project(s, every=1, db_bytes=8192, other_bytes=8192)
+    assert set(scanned) == {tmp_path, tmp_path / "uploads"}
+
+
+def test_recent_usage_counts_only_recorded_encrypted_files(tmp_path, monkeypatch):
+    ts = datetime(2026, 12, 20, 16, 0).timestamp()
+    monkeypatch.setattr(budget.time, "time", lambda: ts)
+    assert budget.recent_today(tmp_path) == 0
+    day = tmp_path / "shots" / "2026-12-20"
+    day.mkdir(parents=True)
+    for name in ["a.webp.enc", "b.avif.enc", "m2-c.jpg.enc", "sn_manual.jpg.enc",
+                 "m2-up_upload.jpg.enc", "up_upload.jpg.enc", "d.thumb.webp.enc",
+                 "e.thumb.jpg.enc", "f.thumb.avif.enc", "write.jpg.enc.tmp", "other.enc"]:
+        (day / name).write_bytes(b"x" * 4096)
+    (day / "folder.jpg.enc").mkdir()
+    assert budget.recent_today(tmp_path) == 3 * 4096
+    assert budget.allocated(day / "missing.jpg.enc") == 0
+    assert budget.allocated(day / "folder.jpg.enc") == 0
+
+
+def test_recent_cache_after_write_rollover_reset_and_external_deletes(tmp_path, monkeypatch):
+    t = datetime(2026, 12, 20, 23, 59).timestamp()
+    clock = [1000.]
+    monkeypatch.setattr(budget.time, "monotonic", lambda: clock[0])
+    counter = budget.RecentBudget()
+    day = tmp_path / "shots" / "2026-12-20"
+    day.mkdir(parents=True)
+    (day / "a.webp.enc").write_bytes(b"a")
+    counter.observe(tmp_path, t, 1)   # first call after save must not count the file twice
+    assert counter.used(tmp_path, t) == 4096
+    p = day / "b.avif.enc"
+    p.write_bytes(b"b" * 4097)
+    assert budget.allocated(p) == 8192
+    counter.observe(tmp_path, t, 4097)
+    assert counter.used(tmp_path, t) == 12288
+    p.unlink()
+    assert counter.used(tmp_path, t) == 12288  # a cache hit, no directory scan
+    clock[0] += 601
+    assert counter.used(tmp_path, t) == 4096
+    assert counter.used(tmp_path, t + 120) == 0
+    assert counter.used(tmp_path, t) == 4096
+    assert counter.used(tmp_path / "other", t) == 0
+    assert counter.used(tmp_path, t) == 4096
+    (day / "a.webp.enc").unlink()
+    counter.reset()
+    assert counter.used(tmp_path, t) == 0
+
+
+def test_linked_files_and_directories_are_not_counted(tmp_path):
+    ts = datetime(2026, 12, 20).timestamp()
+    shots = tmp_path / "shots"
+    day = shots / "2026-12-20"
+    day.mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    p = outside / "foreign.jpg.enc"
+    p.write_bytes(b"private")
+    try:
+        (day / "link.jpg.enc").symlink_to(p)
+        (shots / "2026-12-21").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("This account cannot create symlinks")
+    assert budget.allocated(day / "link.jpg.enc") == 0
+    assert budget.RecentBudget().used(tmp_path, ts) == 0
+    assert budget.RecentBudget().used(tmp_path, ts + 86400) == 0

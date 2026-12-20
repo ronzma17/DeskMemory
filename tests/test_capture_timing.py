@@ -160,7 +160,7 @@ def test_clean_up_runs_beside_recording_and_waits_for_the_charger(tmp_path, monk
     monkeypatch.setattr(recorder, "CLEANUP_FIRST_SEC", 0)                # (it waits 10 minutes after start)
     monkeypatch.setattr(retention, "auto_due", lambda store: True)
     monkeypatch.setattr(busy, "busy", lambda: "")
-    monkeypatch.setattr(retention, "run", lambda st, d, s, quiet=None: ran.append(threading.current_thread().name)
+    monkeypatch.setattr(retention, "run", lambda st, d, s, quiet=None, guard=None: ran.append(threading.current_thread().name)
                         or {"keyframes": 0, "dropped": 0, "captures_deleted": 0})
     still = lambda t: ("EXCEL.EXE", "Book1", int(t))                   # noqa: E731
     run(tmp_path, monkeypatch, 5, still, 20, sensors=lambda t: (0.0, (30, False), False))
@@ -183,7 +183,7 @@ def test_no_clean_up_while_the_app_is_starting(tmp_path, monkeypatch):
     ran = []
     monkeypatch.setattr(retention, "auto_due", lambda store: True)
     monkeypatch.setattr(busy, "busy", lambda: "")
-    monkeypatch.setattr(retention, "run", lambda st, d, s, quiet=None: ran.append(1)
+    monkeypatch.setattr(retention, "run", lambda st, d, s, quiet=None, guard=None: ran.append(1)
                         or {"keyframes": 0, "dropped": 0, "captures_deleted": 0})
     run(tmp_path, monkeypatch, 5, lambda t: ("EXCEL.EXE", "Book1", int(t)), 20, sensors=lambda t: (0.0, (90, True), False))
     assert ran == []                                                     # 12-11: not in the first 10 minutes

@@ -65,6 +65,11 @@ class Settings:
     keep_screenshots_days: int = 7     # full screenshots
     keep_keyframes_days: int = 1825    # small "key" screenshots after that (12-09: 5 years; 1 or 3 to choose)
     keyframe_width: int = 1600         # px; 640 too blurry (11-25), 1280 still soft (12-04)
+    # Opt-in. Never shorten existing retention periods when changing the storage policy.
+    smart_storage: bool = False
+    storage_limit_gb: int = 25
+    recent_budget_mb: int = 650
+    key_budget_mb: int = 40
     keep_text_days: int = 0            # text, file activity, browser history (12-09: forever by default)
     # Automatic backups (backup.py): "" = off.
     backup_folder: str = ""
@@ -104,6 +109,12 @@ class Settings:
 
 
 CAPTURE_EVERY = (3, 5, 10)
+STORAGE_PREFS = {
+    "smart_storage": (False, True),
+    "storage_limit_gb": (25, 0, 15, 50),
+    "recent_budget_mb": (650, 500, 800),
+    "key_budget_mb": (40, 30, 50),
+}
 # 12-10: Settings > Smooth. key: the choices it takes (the first is the default).
 PACE_PREFS = {
     "pace_battery": (10, 0, 30),
@@ -193,7 +204,8 @@ def load_settings(data_dir: Path) -> Settings:
         save_settings(data_dir, s)
         return s
     defaults = asdict(Settings())
-    known = {k: [str(x) for x in data[k]] for k in defaults if isinstance(data.get(k), list)}
+    known = {k: [str(x) for x in data[k]] for k, default in defaults.items()
+             if isinstance(default, list) and isinstance(data.get(k), list)}
     if isinstance(data.get("safe_mode"), bool):
         known["safe_mode"] = data["safe_mode"]
     for k in ("backup_folder", "ai_model", "diary_model", "ai_provider", "ai_relay_url", "cloud_mode",
@@ -211,7 +223,7 @@ def load_settings(data_dir: Path) -> Settings:
         known["capture_every"] = data["capture_every"]
     if data.get("cloud_every_min") in CLOUD_EVERY_MIN:
         known["cloud_every_min"] = data["cloud_every_min"]
-    for k, allowed in PACE_PREFS.items():
+    for k, allowed in {**PACE_PREFS, **STORAGE_PREFS}.items():
         v = data.get(k)
         if v in allowed and type(v) is type(allowed[0]):     # True is not 1 here
             known[k] = v

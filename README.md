@@ -68,6 +68,12 @@ the app. Only remember the gist? Ask AI in plain words.
   `~/Library/Application Support/DeskMemory` on macOS. `DESKMEMORY_HOME`
   overrides the location. Clipboard history uses a separate encrypted database
   and stays out of DeskMemory backups.
+- **Smart storage** is optional in Settings → Storage. It preserves native
+  resolution, favors lossless WebP for text and selects key screenshots by
+  content and size. Its initial daily budgets are 650 MB for automatic
+  screenshots and 40 MB for key images. When a picture cannot fit, searchable
+  text can still be saved. The 25 GB first-year target is an estimate.
+  [See the retention and testing notes](docs/SMART_STORAGE.md).
 - **Optional online features.** Signing in leaves cloud AI off until you enable
   it. Google Drive backups and automatic diagnostics are separate choices.
   Automatic diagnostics are off by default. They send error categories,
@@ -150,12 +156,13 @@ python -m deskmemory --help               # everything else
 ## How it works
 
 ```
-screenshot ─► changed? (dHash) ─► OCR (Windows / Apple Vision) ─► encrypted JPEG + SQLCipher full-text index
+screenshot ─► changed? (dHash) ─► OCR (Windows / Apple Vision) ─► encrypted image + SQLCipher full-text index
                    │ no                                                       │
                    └─► skip                         search · timeline · AI answers (relevant text only)
 ```
 
-- **Change detection:** A 256-bit perceptual hash helps skip frames that barely changed.
+- **Change detection** uses a 256-bit perceptual hash. Smart storage also checks
+  local changes such as a single new digit.
 - **Search:** SQLite FTS5 with the trigram tokenizer, so IDs like `CMAU1234567`
   and Chinese text without spaces both match.
 - **AI:** the model calls local tools (search the screen text, read one screen,

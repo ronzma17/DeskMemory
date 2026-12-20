@@ -5,12 +5,13 @@ whole each time and kept twice. After a few months that is gigabytes, sent again
 and the 15 GB free Drive fills up. Now:
 
 * The screenshots go up in "packs": each backup sends only the files that aren't up yet.
-  Key screenshots go as a smaller WebP copy (at most 1280 px wide, about a third of the
-  bytes); pictures and files you added go as they are. Everything in a pack is encrypted
-  with the account key, like on the PC.
+  JPEG key screenshots go as smaller WebP copies. Native WebP and AVIF key screenshots,
+  pictures and files you added go as they are. Everything in a pack is encrypted with
+  the account key, like on the PC.
 * Which pack holds which file is a table in the database itself (cloud_files), so the
   database snapshot (cloud.py, "DeskMemory export v2") says where all its screenshots are.
-  Restore: the newest database, then the packs it needs (fill), WebP back to JPEG.
+  Restore: the newest database, then the packs it needs (fill). Only the smaller
+  copies with an extra .webp suffix are converted back to JPEG.
 * Tidy: a pack that holds deleted screenshots, or one of many small packs, is rebuilt from
   the files on this PC and the old one deleted once two newer database snapshots no longer
   need it. So what you delete leaves Drive too, within about two backups, and Drive doesn't
@@ -145,11 +146,23 @@ def missing(store, data_dir: Path) -> dict[str, int]:
     """Files that belong in Drive and aren't up yet."""
     ensure_table(store)
     have = uploaded(store)
-    return {rel: n for rel, n in candidates(data_dir, kept_images(store)).items() if rel not in have}
+    pending = {rel: n for rel, n in candidates(data_dir, kept_images(store)).items() if rel not in have}
+    # An interrupted cleanup can leave a complete file without a committed
+    # row. Never sync that orphan, even if its filename looks like a key.
+    keys = {rel for rel in pending if rel.startswith("shots/") and ".thumb." in rel}
+    if keys:
+        with store.lock:
+            keys.difference_update(media_path(rel) for (rel,) in store.conn.execute(
+                "SELECT image_path FROM captures WHERE image_path LIKE '%.thumb.%'"))
+        for rel in keys:
+            pending.pop(rel)
+    return pending
 
 
-def _is_key_shot(rel: str) -> bool:
-    return rel.startswith("shots/") and ".thumb." in rel.rsplit("/", 1)[-1]
+def _uses_small_copy(rel: str) -> bool:
+    # Never re-encode already optimized key screenshots. The extra .webp after
+    # .enc signals a JPEG restore, unlike a native .thumb.webp.enc image.
+    return rel.startswith("shots/") and rel.lower().endswith((".thumb.jpg.enc", ".thumb.jpeg.enc"))
 
 
 def small_copy(master: bytes, blob: bytes) -> bytes:
@@ -190,7 +203,7 @@ def build(data_dir: Path, master: bytes, rels: list[str], out: Path, progress=No
                 except FileNotFoundError:
                     continue
                 name = rel
-                if _is_key_shot(rel):
+                if _uses_small_copy(rel):
                     try:
                         blob, name = small_copy(master, blob), rel + ".webp"
                     except Exception:                  # odd file: send it as it is
@@ -206,10 +219,10 @@ def build(data_dir: Path, master: bytes, rels: list[str], out: Path, progress=No
 
 
 def _groups(rels: dict[str, int]) -> list[list[str]]:
-    """Files into packs of about PACK_MAX bytes (key screenshots shrink about 3x on the way)."""
+    """Estimate only JPEG key screenshots at 1/3 of their original size."""
     out, cur, size = [], [], 0
     for rel in sorted(rels):
-        n = rels[rel] // (3 if _is_key_shot(rel) else 1)
+        n = rels[rel] // (3 if _uses_small_copy(rel) else 1)
         if cur and size + n > PACK_MAX:
             out.append(cur)
             cur, size = [], 0

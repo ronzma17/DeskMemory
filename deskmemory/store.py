@@ -904,7 +904,7 @@ class Store:
             self.conn.execute("DELETE FROM meta WHERE key LIKE 'diary:%' OR key LIKE 'loops:%'"
                               " OR key IN ('dismissed-loops', 'loops_checked_at', 'todo_lists', 'todo_when',"
                               " 'todo_when_cursor', 'todo_alerted', 'notes', 'favs', 'favs_items', 'favs_order',"
-                              " 'kept_shots', 'day_pins', 'lib_pins', 'pinned_chats', 'notices')")
+                              " 'kept_shots', 'day_pins', 'lib_pins', 'pinned_chats', 'notices', 'storage_metrics_v1')")
         return paths
 
     def captures_of_app(self, app: str) -> list[int]:

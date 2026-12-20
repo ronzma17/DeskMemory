@@ -319,7 +319,7 @@ def _todos(store, s, deadline, *, q="", bounds=None, before=None, identity=None,
 
 
 def _thumb(raw, thumb):
-    with Image.open(io.BytesIO(raw), formats=("JPEG", "PNG")) as img:
+    with Image.open(io.BytesIO(raw), formats=("JPEG", "PNG", "WEBP", "AVIF")) as img:
         if img.width * img.height > 48_000_000:
             raise ValueError("Image too large")
         if not thumb:
@@ -611,7 +611,12 @@ class PhoneRecords:
         identity, raw = self._picture(kind, key, load=True)
         if not raw:
             raise KeyError(id)
-        result = _thumb(raw, thumb)
+        try:
+            result = _thumb(raw, thumb)
+        except (OSError, Image.DecompressionBombError) as e:
+            # Keep the text in the snapshot even if this image is damaged or
+            # was recorded on a machine with a decoder we don't have.
+            raise ValueError("Unreadable image") from e
         # Retention, Forget or a new exclusion may have landed during decoding.
         if identity != self._picture(kind, key, load=False)[0]:
             raise KeyError(id)

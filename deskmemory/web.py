@@ -56,7 +56,7 @@ from . import notes as notes_mod
 from .config import Config
 from .crash import submit_report
 from .crypto import decrypt_bytes
-from .privacy import PACE_PREFS, SettingsBusy
+from .privacy import PACE_PREFS, STORAGE_PREFS, SettingsBusy
 from .selfscreen import own_window
 from .store import Store
 
@@ -2066,13 +2066,14 @@ class Api:
     # ---- how much room the memory takes (12-09: About) ------------------------------------------
     def storage(self) -> dict:
         import shutil
-        from . import retention
+        from . import budget, retention
         hit = getattr(self, "_storage", None)
         if hit and time.time() - hit[0] < 60:
             return hit[1]
         from . import packs, uploads
         total = full = keys = up_bytes = drive_files = 0
-        kept = {os.path.join(self.data_dir, rel) for rel in packs.kept_images(self.store)}
+        with self.store.lock:
+            kept = {os.path.normpath(os.path.join(self.data_dir, rel)) for rel in packs.kept_images(self.store)}
         per_day: dict = {}
         stack = [str(self.data_dir)]
         shots = os.path.join(str(self.data_dir), "shots")
@@ -2126,7 +2127,15 @@ class Api:
             lst = uploads.listing(self.store, Path(self.data_dir))
         up_n = sum(1 for x in lst if x["kind"] == "file")
         pic = [x for x in lst if x["kind"] == "picture"]
+        projection = budget.project_for_store(self.store, self.data_dir, s, every if on else 0)
+        estimate = projection["projected_gb"] if on and s.keep_screenshots_days else None
+        exceeded = bool(s.smart_storage and s.storage_limit_gb and total > s.storage_limit_gb * budget.GB)
         r = {"bytes": total, "drive_files": drive_files, "shots_full": full, "shots_key": keys, "data": total - full - keys - up_bytes,
+             **{k: getattr(s, k) for k in STORAGE_PREFS},
+             "today_shot_bytes": budget.recent_today(self.data_dir),
+             "projected_year_bytes": round(estimate * budget.GB) if estimate is not None else None,
+             "effective_key_budget_mb": projection["effective_key_mb"],
+             "storage_over_target": exceeded or (estimate is not None and projection["budget_warning"]),
              "uploads": sum(x["disk"] for x in lst if x["kind"] == "file"), "uploads_n": up_n,
              "pics_n": len(pic), "pics": sum(x["disk"] for x in pic),
              "per_day": int(total / days), "free": free, "disk": disk, "tidy": on,
@@ -2144,16 +2153,37 @@ class Api:
         k = self._settings().keep_screenshots_days or 7
         return [x for x in sorted({k, 3, 1}, reverse=True) if x <= k]
 
-    def storage_plan(self) -> dict:
-        """Read candidates under the lock, then estimate sizes outside it, once per file."""
+    def _picture_plan(self, settings, keep, now):
+        """One-off cleanup must never apply the age limits for keys or history."""
+        import contextlib
         import dataclasses
+        from . import budget, retention
+        s = dataclasses.replace(settings, keep_screenshots_days=keep, keep_keyframes_days=0, keep_text_days=0)
+        if s.smart_storage:
+            # Ranking can touch many days of OCR lines. Leave search and
+            # favorites responsive on the UI's connection throughout.
+            with contextlib.closing(Store(self.store.db_path, self.store.key)) as reader:
+                every = retention.auto_every(reader) if reader.get_meta(retention.CONFIRMED) == "1" else 0
+                mb = budget.project_for_store(reader, self.data_dir, settings, every)["effective_key_mb"]
+                return retention.make_plan(reader, Path(self.data_dir), s, now, measure=False, key_mb=mb)
+        with self.store.lock:
+            return retention.make_plan(self.store, Path(self.data_dir), s, now, measure=False)
+
+    @staticmethod
+    def _plan_digest(plan, s):
+        """Bind smart cleanup confirmation to the exact set of affected files."""
+        prefs = [getattr(s, k) for k in STORAGE_PREFS]
+        prefs.extend([s.keep_screenshots_days, s.keep_keyframes_days, s.keep_text_days])
+        return hashlib.sha256(json.dumps([prefs, plan.to_keyframe, plan.to_drop]).encode()).hexdigest()
+
+    def storage_plan(self) -> dict:
+        """Estimate savings under the same policy used to carry out each choice."""
         from . import retention
         s = self._settings()
         out, sizes = [], {}
+        now = time.time()
         for k in self._keeps():
-            with self.store.lock:
-                plan = retention.make_plan(self.store, Path(self.data_dir), dataclasses.replace(
-                    s, keep_screenshots_days=k, keep_keyframes_days=0, keep_text_days=0), measure=False)
+            plan = self._picture_plan(s, k, now)
             est = retention.thumb_estimate(plan.width)
 
             def size(rel):
@@ -2163,9 +2193,15 @@ class Api:
                     except OSError:
                         sizes[rel] = 0
                 return sizes[rel]
-            free = sum(size(r) for _, r in plan.to_drop) + sum(max(0, size(r) - est) for _, r in plan.to_keyframe)
+            if plan.smart:
+                free = plan.bytes_now - plan.bytes_kept
+            else:
+                free = sum(size(r) for _, r in plan.to_drop) + sum(
+                    max(0, size(r) - est) for _, r in plan.to_keyframe if r.lower().endswith((".jpg.enc", ".jpeg.enc")))
             out.append({"keep": k, "shots": len(plan.to_keyframe) + len(plan.to_drop), "free": free})
-        return {"choices": out, **self.storage()}
+            if plan.smart:
+                out[-1].update(preview_at=now, preview=self._plan_digest(plan, s))
+        return {"choices": out, **self.storage(), "smart_storage": s.smart_storage}
 
     def clean_status(self) -> dict:
         # Snapshots are replaced as a unit, never blocked behind a database query.
@@ -2173,12 +2209,19 @@ class Api:
 
     def storage_clean(self, body: dict) -> dict:
         """The request worker owns the job even if the user navigates away."""
-        import dataclasses
         from . import jobs, retention
         k = int(body.get("keep", 0))
         if k not in self._keeps():
             raise ValueError("keep")
-        s = dataclasses.replace(self._settings(), keep_screenshots_days=k, keep_keyframes_days=0, keep_text_days=0)
+        s = self._settings()
+        if body.get("smart_storage", False) is not s.smart_storage:
+            raise ValueError("Storage policy changed. Preview cleanup again.")
+        now = time.time()
+        if s.smart_storage:
+            ts = float(body.get("preview_at", 0))
+            if not now - 3600 <= ts <= now:
+                raise ValueError("Preview cleanup again.")
+            now = ts
         busy = self._busy()
         if busy and busy["busy_with"] != "auto_upload":
             return busy
@@ -2189,8 +2232,11 @@ class Api:
                     self._clean_status = dict(running=True, phase=phase, done=done, total=total, start=start)
                 report(0, 0, "scan")
                 try:
-                    with self.store.lock:
-                        plan = retention.make_plan(self.store, Path(self.data_dir), s, measure=False)
+                    plan = self._picture_plan(s, k, now)
+                    current = self._settings()
+                    if current.smart_storage != s.smart_storage or (
+                            plan.smart and self._plan_digest(plan, current) != body.get("preview")):
+                        raise ValueError("Storage policy changed. Preview cleanup again.")
                     r = retention.apply_screenshots(self.store, Path(self.data_dir), plan, report)
                     self._invalidate_previews()
                     report(self._clean_status["done"], self._clean_status["total"], "finish")
@@ -2213,6 +2259,16 @@ class Api:
         from .privacy import save_settings
         s = self._settings()
         changed = False
+        old_smart = s.smart_storage
+        if "every" in body and (type(body["every"]) is not int or body["every"] not in retention.EVERY_CHOICES):
+            raise ValueError("every")
+        for key, allowed in STORAGE_PREFS.items():
+            if key in body:
+                value = body[key]
+                if type(value) is not type(allowed[0]) or value not in allowed:
+                    raise ValueError(key)
+                setattr(s, key, value)
+                changed = True
         for key, attr, allowed in (("keep_shots", "keep_screenshots_days", self.KEEP_SHOTS),
                                    ("keep_keys", "keep_keyframes_days", self.KEEP_KEYS),
                                    ("keep_text", "keep_text_days", self.KEEP_TEXT)):
@@ -2226,10 +2282,16 @@ class Api:
             save_settings(self.data_dir, s)
         with self.store.lock:
             if "every" in body:
-                if int(body["every"]) not in retention.EVERY_CHOICES:
-                    raise ValueError("every")
                 self.store.set_meta(retention.EVERY, str(int(body["every"])))
                 self.store.set_meta(retention.EVERY_BY, "user")     # 12-11: a nearly full disk only suggests now
+            elif old_smart != s.smart_storage:
+                by = self.store.get_meta(retention.EVERY_BY)
+                if s.smart_storage and (not by or by == "auto"):
+                    self.store.set_meta(retention.EVERY, "1")
+                    self.store.set_meta(retention.EVERY_BY, "smart")
+                elif not s.smart_storage and by == "smart":
+                    self.store.set_meta(retention.EVERY, "7")
+                    self.store.set_meta(retention.EVERY_BY, "")
             if "warn_low" in body:
                 self.store.set_meta("warn_low_disk", "1" if body["warn_low"] else "0")
         self._storage = None
@@ -2859,7 +2921,7 @@ class Api:
             return out
 
     def save_capture(self, body: dict) -> dict:
-        """Right-click > Save as picture (12-09): a normal .jpg in Downloads (decrypted: the
+        """Right-click > Save as picture (12-09): native image in Downloads (decrypted: the
         user asked for a copy to share), then shown in File Explorer."""
         import base64
         import re
@@ -2877,6 +2939,9 @@ class Api:
             data = self.image(cid)
         if data is None:
             return {"error": "no_picture"}
+        if not edited:
+            from .shotcodec import image_type
+            ext, _ = image_type(data)
         c = self.capture(cid) or {}
         app_name = re.sub(r"\.exe$", "", str(c.get("app") or ""), flags=re.I)
         name = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", f"DeskMemory {datetime.fromtimestamp(c.get('ts') or time.time()):%Y-%m-%d %H%M} {app_name}")
@@ -4354,7 +4419,20 @@ def make_handler(api: Api, token: str, port: int):
                     img = api.thumb(cid, max(80, min(480, int(w)))) if w.isdigit() else api.image(cid)
                     if img is None:
                         return self._send(404, b"no image (removed by the keep rules)", "text/plain")
-                    return self._send(200, img, "image/jpeg")
+                    from .shotcodec import image_type
+                    _, mime = image_type(img)
+                    accept = self.headers.get("Accept", "").lower()
+                    advertised = {part.split(";")[0].strip() for part in accept.split(",")
+                                  if not re.search(r";\s*q=0(?:\.0*)?\s*(?:;|$)", part)}
+                    if mime in ("image/webp", "image/avif") and "image/" in accept and mime not in advertised:
+                        # Older web views may not include a decoder. Convert
+                        # in memory only, at the native resolution.
+                        from PIL import Image
+                        with Image.open(io.BytesIO(img)) as picture:
+                            buf = io.BytesIO()
+                            picture.save(buf, "PNG", compress_level=1)
+                            img, mime = buf.getvalue(), "image/png"
+                    return self._send(200, img, mime)
                 if url.path == "/api/gallery":
                     d = qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0]
                     return self._json(api.gallery(d))
