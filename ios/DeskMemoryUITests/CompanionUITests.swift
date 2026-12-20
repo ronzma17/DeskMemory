@@ -284,6 +284,28 @@ final class CompanionUITests: XCTestCase {
     }
 
     @MainActor
+    func testAccountDeletionIsSeparateAndCanBeCancelledWithoutAServerRequest() {
+        let app = launchDemo(account: true)
+        app.tabBars.buttons["Settings"].tap()
+        let account = app.descendants(matching: .any).matching(identifier: "settings.account").firstMatch
+        XCTAssertTrue(account.waitForExistence(timeout: 5))
+        account.tap()
+        let delete = app.buttons["account.delete"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        if !delete.isHittable { app.swipeUp() }
+        delete.tap()
+        XCTAssertTrue(app.textFields["account.delete.email"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["account.delete.code"].exists)
+        let review = app.buttons["account.delete.review"]
+        if !review.isHittable { app.swipeUp() }
+        XCTAssertTrue(review.exists)
+        XCTAssertFalse(review.isEnabled)
+        app.navigationBars.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["cloud.signOut"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["connection.disconnect"].exists)
+    }
+
+    @MainActor
     func testAskShowsAutoAndThreeLevelsAndNewChatReturnsToDesktopLevel() {
         let app = launchDemo(account: true, maxPlan: true)
         app.tabBars.buttons["Search & Ask"].tap()

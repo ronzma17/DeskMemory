@@ -11,8 +11,12 @@ final class MembershipTests: XCTestCase {
     func testBalanceExcludesDoubleCountingAndRenewalExcludesGrace() throws {
         let data = try JSONSerialization.data(withJSONObject: sample)
         let account = try XCTUnwrap(MembershipStatus(try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])))
-        XCTAssertTrue(account.paid && account.portal && account.canSwitch)
+        XCTAssertTrue(account.paid)
+        XCTAssertNil(account.paymentNotice)
+        #if DEBUG || DM_DIRECT_BILLING
+        XCTAssertTrue(account.portal && account.canSwitch)
         XCTAssertFalse(account.canSubscribe)
+        #endif
         XCTAssertEqual(account.left, 655)
         XCTAssertEqual(account.total, 855)
         XCTAssertEqual(account.diaryLeft, 23)
@@ -70,6 +74,24 @@ final class MembershipTests: XCTestCase {
         XCTAssertEqual(MembershipStatus(data)?.remainingShare, "50%")
     }
 
+    func testPaymentProblemsAreStatusOnlyAndKeepUsageVisible() throws {
+        for field in [["payment_pending": true], ["payment_failed": true],
+                      ["dup_refund_pending": true], ["why": "dispute"]] as [[String: Any]] {
+            let account = try XCTUnwrap(MembershipStatus(sample.merging(field) { _, new in new }))
+            let notice = try XCTUnwrap(account.paymentNotice)
+            XCTAssertTrue(account.blocked)
+            XCTAssertEqual(account.total, 855)
+            XCTAssertFalse(notice.isEmpty)
+            XCTAssertFalse(notice.lowercased().contains("stripe"))
+            XCTAssertFalse(notice.contains("://"))
+        }
+        var scheduled = sample
+        scheduled["next_plan"] = ["plan": "pro", "cycle": "year"]
+        XCTAssertEqual(MembershipStatus(scheduled)?.scheduled, "pro_year")
+        XCTAssertNil(MembershipStatus(scheduled)?.paymentNotice)
+    }
+
+    #if DEBUG || DM_DIRECT_BILLING
     func testStaleAndPendingStatusesDoNotOfferNewSubscriptions() throws {
         let active = try XCTUnwrap(MembershipStatus(sample))
         for flag in ["payment_failed", "payment_pending", "dup_refund_pending", "cancels"] {
@@ -94,7 +116,6 @@ final class MembershipTests: XCTestCase {
         XCTAssertFalse(free.canSwitch || free.portal)
         var scheduled = sample
         scheduled["next_plan"] = ["plan": "pro", "cycle": "year"]
-        XCTAssertEqual(MembershipStatus(scheduled)?.scheduled, "pro_year")
         XCTAssertFalse(try XCTUnwrap(MembershipStatus(scheduled)).matches(active))
     }
 
@@ -144,4 +165,5 @@ final class MembershipTests: XCTestCase {
             XCTAssertNil(MembershipBilling.Quote(invalid, target: "max", fromYearly: true), field)
         }
     }
+    #endif
 }

@@ -111,6 +111,13 @@ private struct ConnectForRecords: View {
                                   options: [.expirationDate: Date().addingTimeInterval(300)])
 }
 
+private struct PrivacyPolicyLink: View {
+    var body: some View {
+        Link(wording("Privacy Policy", "隐私政策"), destination: URL(string: "https://mydeskmemory.com/privacy.html")!)
+            .accessibilityIdentifier("privacy.policy")
+    }
+}
+
 private struct Welcome: View {
     let openSettings: () -> Void
     @EnvironmentObject private var cloud: ChatCloud
@@ -145,6 +152,7 @@ private struct Welcome: View {
                             .font(.subheadline.weight(.medium)).foregroundStyle(Paper.accent)
                             .frame(minHeight: 44).disabled(pairing)
                             .accessibilityIdentifier("welcome.demo")
+                        PrivacyPolicyLink().font(.footnote).disabled(pairing)
                     }
                 }
                 .padding(.horizontal, 24).padding(.vertical, 30)
@@ -265,8 +273,9 @@ private struct PairControl: View {
             defer { pairing = false; attempt = nil }
             do {
                 try Task.checkCancellation()
+                let replacing = connection.hasSavedSession
                 try await connection.pairCloud(value)
-                onReplaced()
+                if replacing { onReplaced() }
             } catch is CancellationError {
                 // Closing the permission sheet or cancelling is not a pairing failure.
             } catch {
@@ -296,7 +305,7 @@ private struct SettingsPage: View {
     @State private var linkCopied = false
     let session: SessionInfo?
     private var showsAccount: Bool {
-        connection.isSnapshot || (connection.isDemo && Demo.sampleAccount)
+        !connection.isDemo || Demo.sampleAccount
     }
 
     var body: some View {
@@ -328,13 +337,13 @@ private struct SettingsPage: View {
                     }
                 }
                 if showsAccount {
-                    AccountSection(cloud: cloud, disconnect: connection.disconnect)
+                    AccountSection(cloud: cloud, disconnect: session == nil ? nil : connection.disconnect)
                         .disabled(pairing)
                 }
                 Section {
                     LanguagePicker()
                     SecurityRow().disabled(pairing)
-                    if showsAccount {
+                    if showsAccount && (session != nil || cloud.signedIn) {
                         UsageRow(cloud: cloud).disabled(pairing)
                     }
                 }
@@ -382,6 +391,7 @@ private struct SettingsPage: View {
                         Text(wording("Clipboard files are sent only when you tap Paste. Copies made here expire after five minutes.",
                                      "仅点「粘贴」时才会发送剪贴板中的文件。在这里复制的内容 5 分钟后过期。"))
                     }
+                    PrivacyPolicyLink()
                 }.font(.callout)
                 if connection.isDemo {
                     Section {

@@ -281,10 +281,16 @@ def fake_firestore_client(monkeypatch):
         def delete(self, ref): ref.delete()
 
     class Col:
-        def document(self, key): return Ref(key)
+        def __init__(self, name): self.name = name
+        def document(self, key): return Ref((self.name, key))
+        def where(self, field, op, value):
+            assert op == "=="
+            docs = [types.SimpleNamespace(reference=Ref(key)) for key, data in store.items()
+                    if key[0] == self.name and data.get(field) == value]
+            return types.SimpleNamespace(stream=lambda: iter(docs))
 
     class Client:
-        def collection(self, name): return Col()
+        def collection(self, name): return Col(name)
         def transaction(self): return Tx()
 
     fake = types.ModuleType("google.cloud.firestore")
@@ -1185,6 +1191,37 @@ def test_delete_account_cancels_the_subscription_and_forgets_the_user(relay, mon
     again = c.get("/v1/me", headers=auth(r, "del@x.com")).json()
     assert again["plan"] == "free" and not again["intro_eligible"]
     assert not r.account("del@x.com").get("welcome_pending")
+
+
+@pytest.mark.parametrize("firestore", [False, True])
+def test_account_deletion_clears_only_the_owners_verification_codes(relay, monkeypatch, tmp_path, firestore):
+    r, c, _ = relay
+    if firestore:
+        monkeypatch.setattr(r, "usage", r.FirestoreUsage(fake_firestore_client(monkeypatch)()))
+    monkeypatch.delenv("RELAY_MAIL_KEY", raising=False)
+    monkeypatch.setenv("RELAY_VAULT_DB", str(tmp_path / "v.db"))
+    monkeypatch.setattr(r, "vault", None)
+    u = r.get_usage()
+    owner, other = "del@x.com", "other@x.com"
+    headers = auth(r, owner)
+    keys = ("", "code:", "code:mail:", "code:pin:")
+    for prefix in keys:
+        u.set_account(prefix + other, {"keep": True})
+    u.set_account(owner, {"plan": "free"})
+    u.set_account("code:" + owner, {"legacy": True})
+    # Leave a live password reset code and a consumed deletion code (resend history).
+    assert r.get_auth().email_code(owner, "reset") == {"sent": True}
+    reset_code = _last_code(r, "email")
+    assert c.post("/v1/pin/code", headers=headers, json={"for": "delete"}).json() == {"sent": True}
+    assert c.post("/v1/pin/check", headers=headers, json={"code": _last_code(r, "email")}).json() == {"ok": True}
+    assert all(u.get_account(prefix + owner) for prefix in keys)
+    assert c.post("/v1/account/delete", headers=headers, json={"confirm": owner}).json()["deleted"]
+    for prefix in keys:
+        assert u.get_account(prefix + owner) is None
+        assert u.get_account(prefix + other) == {"keep": True}
+    with pytest.raises(r._authmod().AuthError, match="expired"):
+        r.get_auth()._use_code("mail:" + owner, "email", reset_code)
+    assert c.get("/v1/me", headers=headers).status_code == 401
 
 
 def test_pin_code_goes_to_the_sign_in_email_and_works_once(relay):

@@ -54,12 +54,17 @@ final class ChatSessionTests: XCTestCase {
         let initial = session.proposal(for: owner)
         XCTAssertTrue(session.needsConsent)
         XCTAssertNotEqual(session.proposal(for: "other@example.test"), initial)
-        session.attachments = [ChatAttachment(name: "note.txt", mimeType: "text/plain", data: Data(), text: "Notes")]
+        session.draft = "New dictation"
         XCTAssertNotEqual(session.proposal(for: owner), initial)
+        session.draft = "Draft"
+        let edited = session.proposal(for: owner)
+        session.attachments = [ChatAttachment(name: "note.txt", mimeType: "text/plain", data: Data(), text: "Notes")]
+        XCTAssertNotEqual(session.proposal(for: owner), edited)
         session.attachments = []
+        let beforeSwitch = session.proposal(for: owner)
         session.prepareModel("gemini-3.5-flash-lite")
         session.prepareModel("claude-haiku-5-5")
-        XCTAssertNotEqual(session.proposal(for: owner), initial)
+        XCTAssertNotEqual(session.proposal(for: owner), beforeSwitch)
         let previous = session.proposal(for: owner)
         session.open(nil)
         session.prepareModel("claude-haiku-5-5")
@@ -68,6 +73,27 @@ final class ChatSessionTests: XCTestCase {
         XCTAssertNil(session.pickedLevel)
         XCTAssertTrue(session.model.isEmpty)
         XCTAssertEqual(session.draft, "Draft")
+    }
+
+    func testConsentNamesModelProvidersAndDistinguishesPhotoFromText() {
+        let photo = ChatAttachment(name: "private.jpg", mimeType: "image/jpeg", data: Data(), text: "private image")
+        let document = ChatAttachment(name: "private.txt", mimeType: "text/plain", data: Data(), text: "private text")
+        let gemini = MemorySharing.confirmation(model: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash-Lite",
+                                                attachments: [photo])
+        let haiku = MemorySharing.confirmation(model: "claude-haiku-5-5", name: "Claude Haiku 5.5",
+                                              attachments: [photo, document])
+        XCTAssertTrue(gemini.hasPrefix("Google Gemini 3.5 Flash-Lite"))
+        XCTAssertTrue(haiku.hasPrefix("Anthropic Claude Haiku 5.5"))
+        for message in [gemini, haiku] {
+            XCTAssertTrue(message.contains(MemorySharing.disclosure))
+            XCTAssertFalse(message.contains("private"))
+        }
+        XCTAssertTrue(haiku.contains("Google"))
+        XCTAssertTrue(haiku.contains(wording("both providers", "两家服务商")))
+        XCTAssertTrue(haiku.contains(wording("recognized text", "识别出的文字")))
+        XCTAssertTrue(haiku.contains(wording("extracted text", "提取出的文字")))
+        XCTAssertTrue(gemini.contains(wording("visible contents", "可见内容")))
+        XCTAssertFalse(gemini.contains(wording("extracted text", "提取出的文字")))
     }
 
     @MainActor

@@ -846,7 +846,8 @@ class Usage:
         with self.lock:
             for table in ("usage", "tokens", "reports"):
                 self.db.execute(f"DELETE FROM {table} WHERE user = ?", (user,))
-            self.db.execute("DELETE FROM accounts WHERE user IN (?, ?)", (user, "code:" + user))
+            self.db.execute("DELETE FROM accounts WHERE user IN (?, ?, ?, ?)",
+                            (user, "code:" + user, "code:mail:" + user, "code:pin:" + user))
             self.db.commit()
 
     def delete_account(self, key: str) -> None:
@@ -1156,7 +1157,7 @@ class FirestoreUsage:
         for name in ("usage", "tokens", "reports"):
             for doc in self.db.collection(name).where("user", "==", user).stream():
                 doc.reference.delete()
-        for key in (user, "code:" + user):
+        for key in (user, "code:" + user, "code:mail:" + user, "code:pin:" + user):
             self.db.collection("accounts").document(key).delete()
 
     def delete_account(self, key: str) -> None:

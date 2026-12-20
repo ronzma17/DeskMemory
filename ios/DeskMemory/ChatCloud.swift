@@ -353,6 +353,9 @@ final class ChatCloud: ObservableObject {
         guard bytes.count <= 4_000_000 else { throw CloudProblem.malformed }
         let dictionary = (try? JSONSerialization.jsonObject(with: bytes)) as? ChatRelay.JSON
         guard (200..<300).contains(code) else {
+            if code != 401, let error = AccountDeletionError.response(path: path, status: code, body: dictionary) {
+                throw error
+            }
             let problem = ChatRelay.failure(path, status: code, body: dictionary ?? [:])
             if problem == .expired, let auth, auth == token {
                 signOut()
@@ -447,9 +450,13 @@ final class ChatCloud: ObservableObject {
 
     // Intentionally no general URL, memory, device-claim or server key access.
     func request(_ path: String, body: ChatRelay.JSON? = nil) async throws -> ChatRelay.JSON {
+        #if DEBUG || DM_DIRECT_BILLING
         let paths = body == nil ? ["/v1/me", "/v1/config"] :
             ["/v1/billing/intro", "/v1/billing/switch", "/v1/billing/portal"]
         guard paths.contains(path) else { throw CloudProblem.restricted }
+        #else
+        guard body == nil, path == "/v1/me" else { throw CloudProblem.restricted }
+        #endif
         guard let token else { throw CloudProblem.expired }
         let data = try body.map { try JSONSerialization.data(withJSONObject: $0) }
         let revision = profileRevision
@@ -468,6 +475,64 @@ final class ChatCloud: ObservableObject {
             result.removeValue(forKey: "google_client_secret")
         }
         return result
+    }
+
+    // Bind this sheet to one login, including when the same email signs in again.
+    struct DeletionTarget: Identifiable {
+        let id: UUID
+        let email: String
+        fileprivate init(id: UUID, email: String) { self.id = id; self.email = email }
+    }
+
+    var deletionTarget: DeletionTarget? {
+        guard signedIn, token != nil, !email.isEmpty else { return nil }
+        return DeletionTarget(id: generation, email: email)
+    }
+
+    private func deletionToken(_ target: DeletionTarget) throws -> String {
+        guard generation == target.id, signedIn, email == target.email, let token else {
+            throw CloudProblem.expired
+        }
+        guard foreground() else { throw CloudProblem.appInactive }
+        return token
+    }
+
+    func sendDeletionCode(for target: DeletionTarget) async throws {
+        guard !loading else { throw CloudProblem.busy }
+        let bearer = try deletionToken(target)
+        loading = true
+        defer { if generation == target.id { loading = false } }
+        let body = try JSONEncoder().encode(["for": "delete", "lang": AppLanguage.current.rawValue])
+        let reply = try await perform("/v1/pin/code", data: body, auth: bearer)
+        guard reply["sent"] as? Bool == true else { throw AccountDeletionError.delivery }
+    }
+
+    // Never expose these endpoints via request(). No retries: the final POST can
+    // end a subscription even if the connection drops before a reply arrives.
+    func deleteAccount(_ target: DeletionTarget, confirmation: String, code: String) async throws -> Int {
+        guard !loading, !answering else { throw CloudProblem.busy }
+        let bearer = try deletionToken(target)
+        guard target.matches(confirmation: confirmation, code: code) else { throw AccountDeletionError.input }
+        loading = true
+        defer { if generation == target.id { loading = false } }
+        let verification = try JSONEncoder().encode(["code": code])
+        let checked = try await perform("/v1/pin/check", data: verification, auth: bearer)
+        guard checked["ok"] as? Bool == true else { throw AccountDeletionError.code }
+        try Task.checkCancellation()
+        guard try deletionToken(target) == bearer else { throw CloudProblem.expired }
+        let body = try JSONEncoder().encode(["confirm": target.email])
+        let response: ChatRelay.JSON
+        do {
+            response = try await perform("/v1/account/delete", data: body, auth: bearer)
+        } catch let failure as AccountDeletionError { throw failure }
+        catch CloudProblem.expired { throw CloudProblem.expired }
+        catch { throw AccountDeletionError.unknownResult }
+        guard response["deleted"] as? Bool == true else { throw AccountDeletionError.unknownResult }
+        for level in AskLevel.allCases {
+            AskPreferences.shared.set("auto", for: level, account: target.email, models: [])
+        }
+        signOut()
+        return max(0, response["refund_cents"] as? Int ?? 0)
     }
 
     func refresh() async {
@@ -563,6 +628,7 @@ struct ChatCloudSettings: View {
     var disconnect: (@MainActor () -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var confirming: PhoneAccountAction?
+    @State private var deleting: ChatCloud.DeletionTarget?
     @State private var address = ""
     @State private var password = ""
     @State private var authenticator = ""
@@ -595,6 +661,18 @@ struct ChatCloudSettings: View {
                 }
                 .disabled(login != nil)
             }
+            if let target = cloud.deletionTarget {
+                Section {
+                    Button(role: .destructive) { deleting = target } label: {
+                        Label(wording("Delete account", "删除账号"), systemImage: "person.crop.circle.badge.minus")
+                    }
+                    .accessibilityIdentifier("account.delete")
+                    .disabled(cloud.loading)
+                } footer: {
+                    Text(wording("This affects your DeskMemory account on all devices.",
+                                 "此操作会影响所有设备上的 DeskMemory 账号。"))
+                }
+            }
         }
         .navigationTitle(wording("DeskMemory account", "DeskMemory 账号"))
         .scrollContentBackground(.hidden).deskPage()
@@ -604,6 +682,9 @@ struct ChatCloudSettings: View {
             }
         }
         .task { if cloud.signedIn && cloud.me.isEmpty { await cloud.refresh() } }
+        .sheet(item: $deleting) { target in
+            AccountDeletionView(cloud: cloud, target: target)
+        }
         .alert(confirming?.question ?? "", isPresented: Binding(
             get: { confirming != nil }, set: { if !$0 { confirming = nil } }
         ), presenting: confirming) { action in

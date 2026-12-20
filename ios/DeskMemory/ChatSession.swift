@@ -6,7 +6,11 @@ import Combine
 @MainActor
 final class ChatSession: ObservableObject {
     @Published private(set) var selected: String?
-    @Published var draft = ""
+    @Published var draft = "" {
+        // A late dictation result must invalidate an open confirmation, without
+        // carrying message content in the proposal or revoking prior chat consent.
+        didSet { if oldValue != draft { context = UUID() } }
+    }
     @Published var attachments = [ChatAttachment]()
     @Published private(set) var pickedMode: AskMode?
     @Published private(set) var model = "" {

@@ -1,7 +1,7 @@
 name: iPhone companion
 on:
   push:
-    branches: [feature/ios-companion]
+    branches: [main, feature/ios-companion]
     paths:
       - .github/workflows/ios-companion.yml
       - ios/**

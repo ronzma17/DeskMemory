@@ -33,7 +33,7 @@ struct ChatRoom: View {
     @State private var proposed: MemorySharing?
     @State private var namedConfirmation = false
     private var confirmLabel: String {
-        guard namedConfirmation else { return wording("Send", "发送") }
+        guard namedConfirmation else { return wording("Allow and Send", "同意并发送") }
         let name = cloud.modelName(session.model)
         return wording("Send with " + name, "使用 " + name + " 发送")
     }
@@ -85,20 +85,23 @@ struct ChatRoom: View {
         .sheet(isPresented: $showAccount) {
             NavigationStack { ChatCloudSettings(cloud: cloud) }
         }
-        .alert(wording("Send to cloud AI?", "发送给云端 AI？"), isPresented: $showConsent) {
+        .alert(wording("Allow AI sharing for this chat?", "允许在本次对话中与云端 AI 共享数据？"), isPresented: $showConsent) {
             Button(confirmLabel) {
                 guard !connection.isDemo, let proposed else { return }
                 guard let route = resolvedModel(), route.id == proposed.model,
                       route.explicitConfirmation == namedConfirmation,
                       proposed == session.proposal(for: cloud.email) else {
-                    session.problem = wording("Your selection changed. Send again to confirm.",
-                                              "模型或附件已更改，请重新发送并确认。")
+                    session.problem = wording("The message or model changed. Send again to confirm.",
+                                              "消息、模型或附件已更改，请重新发送并确认。")
                     return
                 }
                 session.send(connection, store: store, cloud: cloud, approved: proposed)
             }
             Button(wording("Cancel", "取消"), role: .cancel) {}
-        } message: { Text(disclosure) }
+        } message: {
+            Text(MemorySharing.confirmation(model: session.model, name: cloud.modelName(session.model),
+                                            attachments: session.attachments))
+        }
         .confirmChatDeletion($deleting) { item in
             Task { @MainActor in
                 do {
@@ -231,21 +234,6 @@ struct ChatRoom: View {
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .accessibilityIdentifier("chat.actions")
-    }
-
-    private var disclosure: String {
-        var lines = [cloud.modelName(session.model) + " · " + wording("Each send uses credits and shares your message and recent turns with DeskMemory and the model provider.",
-                                            "每次发送会消耗点数，并将消息和近期对话提交给 DeskMemory 和模型服务商。")]
-        lines.append(MemorySharing.disclosure)
-        if session.attachments.contains(where: { $0.mimeType.hasPrefix("image/") }) {
-            lines.append(session.model.hasPrefix("claude-")
-                ? wording("Claude will receive only the text recognized in images.", "Claude 只会收到图片中识别出的文字。")
-                : wording("Your selected photos go to Gemini with their visible contents.", "所选图片及可见内容将发送给 Gemini。"))
-        }
-        if session.attachments.contains(where: { !$0.mimeType.hasPrefix("image/") }) {
-            lines.append(wording("Includes text extracted from the selected files.", "将发送从所选文件中提取的文字。"))
-        }
-        return lines.joined(separator: "\n")
     }
 
     private func warning(_ text: String) -> some View {

@@ -280,6 +280,95 @@ final class ChatCloudTests: XCTestCase {
     }
 
     @MainActor
+    func testDeletionChecksEmailCodeAndSessionBeforeOneFinalPost() async throws {
+        let fixture = RelayFixture()
+        let user = "person@example.test"
+        fixture.saved = ChatCredential(user: user, token: "test")
+        fixture.answers = [(200, ["sent": true]), (200, ["ok": true]),
+                           (200, ["deleted": true, "refund_cents": 1499])]
+        let cloud = fixture.cloud()
+        let target = try XCTUnwrap(cloud.deletionTarget)
+        for (address, pin) in [("different@example.test", "012345"), (user, "12345"), (user, "12345a")] {
+            do {
+                _ = try await cloud.deleteAccount(target, confirmation: address, code: pin)
+                XCTFail("Invalid confirmation accepted")
+            } catch { XCTAssertEqual(error as? AccountDeletionError, .input) }
+        }
+        XCTAssertTrue(fixture.requests.isEmpty)
+        try await cloud.sendDeletionCode(for: target)
+        let amount = try await cloud.deleteAccount(target, confirmation: " PERSON@example.test ", code: "012345")
+        XCTAssertEqual(amount, 1499)
+        XCTAssertEqual(fixture.requests.compactMap { $0.url?.path }, ["/v1/pin/code", "/v1/pin/check", "/v1/account/delete"])
+        let bodies = try fixture.requests.map { request -> [String: String] in
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer test")
+            return try JSONDecoder().decode([String: String].self, from: XCTUnwrap(request.httpBody))
+        }
+        XCTAssertEqual(bodies, [["for": "delete", "lang": AppLanguage.current.rawValue],
+                                ["code": "012345"], ["confirm": user]])
+        XCTAssertNil(fixture.saved)
+        XCTAssertFalse(cloud.signedIn)
+        XCTAssertNil(cloud.deletionTarget)
+        XCTAssertFalse(cloud.loading)
+    }
+
+    @MainActor
+    func testDeletionRejectsInvalidCodeAndNeverRetriesUncertainResult() async throws {
+        let user = "person@example.test"
+        let cases: [([(Int, [String: Any])], AccountDeletionError)] = [
+            ([(400, [:])], .code), ([(200, ["ok": false])], .code),
+            ([(200, ["ok": true]), (409, [:])], .payment),
+            ([(200, ["ok": true]), (403, [:])], .code),
+            ([(200, ["ok": true]), (502, [:])], .unknownResult),
+            ([(200, ["ok": true]), (200, ["deleted": false])], .unknownResult)
+        ]
+        for (responses, expected) in cases {
+            let fixture = RelayFixture()
+            fixture.saved = ChatCredential(user: user, token: "test")
+            fixture.answers = responses
+            let cloud = fixture.cloud()
+            let target = try XCTUnwrap(cloud.deletionTarget)
+            do {
+                _ = try await cloud.deleteAccount(target, confirmation: user, code: "123456")
+                XCTFail("Deletion not confirmed")
+            } catch { XCTAssertEqual(error as? AccountDeletionError, expected) }
+            XCTAssertEqual(fixture.requests.count, responses.count)
+            XCTAssertEqual(fixture.requests.first?.url?.path, "/v1/pin/check")
+            XCTAssertEqual(fixture.saved?.user, user)
+            XCTAssertTrue(cloud.signedIn)
+            XCTAssertFalse(cloud.loading)
+        }
+    }
+
+    @MainActor
+    func testDeletionCannotCrossSignInsOrBypassTheSpecializedAPI() async throws {
+        let fixture = RelayFixture()
+        let user = "person@example.test"
+        fixture.saved = ChatCredential(user: user, token: "old")
+        fixture.answers = [(429, ["retry_after": 53]), (200, ["user": user, "token": "new"]), (200, fixture.profile)]
+        let cloud = fixture.cloud()
+        let stale = try XCTUnwrap(cloud.deletionTarget)
+        do {
+            try await cloud.sendDeletionCode(for: stale)
+            XCTFail("Resend limit ignored")
+        } catch { XCTAssertEqual(error as? AccountDeletionError, .wait(53)) }
+        cloud.signOut()
+        try await cloud.signIn(email: user, password: "fixture")
+        do {
+            _ = try await cloud.deleteAccount(stale, confirmation: user, code: "123456")
+            XCTFail("Used a stale confirmation")
+        } catch { XCTAssertEqual(error as? CloudProblem, .expired) }
+        for path in ["/v1/account/delete", "/v1/pin/code", "/v1/pin/check"] {
+            do {
+                _ = try await cloud.request(path, body: [:])
+                XCTFail("Unexpected access")
+            } catch { XCTAssertEqual(error as? CloudProblem, .restricted) }
+        }
+        XCTAssertEqual(fixture.requests.count, 3)
+        XCTAssertEqual(fixture.saved?.token, "new")
+    }
+
+    @MainActor
     func testAccountRequestsLimitedAndNoAutomaticRetry() async throws {
         let fixture = RelayFixture()
         fixture.saved = ChatCredential(user: "person@example.test", token: "test")
@@ -294,9 +383,17 @@ final class ChatCloudTests: XCTestCase {
         }
         XCTAssertTrue(fixture.requests.isEmpty)
         await cloud.refresh()
+        #if DEBUG || DM_DIRECT_BILLING
         let config = try await cloud.request("/v1/config")
         XCTAssertNil(config["google_client_secret"])
         XCTAssertNil(fixture.requests.last?.value(forHTTPHeaderField: "Authorization"))
+        #else
+        fixture.answers.removeFirst()
+        do {
+            _ = try await cloud.request("/v1/config")
+            XCTFail("Unexpected access to billing configuration")
+        } catch { XCTAssertEqual(error as? CloudProblem, .restricted) }
+        #endif
         for (model, expected) in [("not-offered", CloudProblem.restricted), ("auto", .quota)] {
             do {
                 _ = try await cloud.ask(question: "Hello", history: [], attachments: [], sources: [], model: model)

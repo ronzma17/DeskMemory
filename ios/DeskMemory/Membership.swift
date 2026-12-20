@@ -75,12 +75,21 @@ struct MembershipStatus {
 
     var paid: Bool { reason == "paid" && (plan == "pro" || plan == "max") }
     var blocked: Bool { pending || failed || review || reason == "dispute" }
+    var paymentNotice: String? {
+        if reason == "dispute" { return wording("Payment disputed.", "付款存在争议。") }
+        if review { return wording("Refund pending.", "退款处理中。") }
+        if pending { return wording("Payment pending.", "付款处理中。") }
+        if failed { return wording("Payment failed.", "付款失败。") }
+        return nil
+    }
+    #if DEBUG || DM_DIRECT_BILLING
     var portal: Bool { paid || blocked }
     var canSubscribe: Bool {
         !blocked && !cancels && scheduled == nil && (plan == "free" || plan == "welcome") &&
             ["free", "welcome", "credits", "lesson"].contains(reason)
     }
     var canSwitch: Bool { paid && !blocked && !cancels && ["month", "year"].contains(cycle) && ends != nil }
+    #endif
     var current: String { plan + (cycle == "year" ? "_year" : "") }
     var total: Int { left + extra }
     // Only the allowance has a denominator. Keep purchased credits in the
@@ -103,6 +112,7 @@ struct MembershipStatus {
         }
     }
 
+    #if DEBUG || DM_DIRECT_BILLING
     // A pending offer is tied to the subscription that was shown on screen.
     func matches(_ other: MembershipStatus) -> Bool {
         user == other.user && plan == other.plan && reason == other.reason && cycle == other.cycle &&
@@ -110,9 +120,16 @@ struct MembershipStatus {
             pending == other.pending && failed == other.failed && review == other.review &&
             introductory == other.introductory
     }
+    #endif
 }
 
 enum MembershipBilling {
+    static func title(_ target: String) -> String {
+        let plan = target.hasPrefix("pro") ? "Pro" : "Max"
+        return plan + " · " + (target.hasSuffix("_year") ? wording("Yearly", "年付") : wording("Monthly", "月付"))
+    }
+
+    #if DEBUG || DM_DIRECT_BILLING
     enum Page: String {
         case payment = "buy.stripe.com"
         case checkout = "checkout.stripe.com"
@@ -166,11 +183,6 @@ enum MembershipBilling {
         return price + (year ? wording("/year", "/年") : wording("/month", "/月"))
     }
 
-    static func title(_ target: String) -> String {
-        let plan = target.hasPrefix("pro") ? "Pro" : "Max"
-        return plan + " · " + (target.hasSuffix("_year") ? wording("Yearly", "年付") : wording("Monthly", "月付"))
-    }
-
     struct Quote {
         let due: Int
         let credit: Int?
@@ -196,13 +208,14 @@ enum MembershipBilling {
             confirmation = token
         }
     }
+    #endif
 }
 
 
 @MainActor
 struct AccountSection: View {
     @ObservedObject var cloud: ChatCloud
-    let disconnect: @MainActor () -> Void
+    let disconnect: (@MainActor () -> Void)?
 
     var body: some View {
         Section {
@@ -317,26 +330,19 @@ private struct TaskModelRow: View {
 @MainActor
 private struct MembershipDetails: View {
     @ObservedObject var cloud: ChatCloud
-    @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var phase
     @Environment(\.dismiss) private var dismiss
-    @State private var config: [String: Any] = [:]
     @State private var busy = false
     @State private var note = ""
-    @State private var prompt: Offer?
     @State private var visible = false
     @State private var owner = ""
     @State private var needsRefresh = false
 
-    // External purchase controls are opt-in for a direct distribution Release.
-    // The normal Release can still view usage and manage existing subscriptions.
-    private static var direct: Bool {
-        #if DEBUG || DM_DIRECT_BILLING
-        true
-        #else
-        false
-        #endif
-    }
+    // The App Store companion shows existing entitlements and usage only.
+    #if DEBUG || DM_DIRECT_BILLING
+    @Environment(\.openURL) private var openURL
+    @State private var config: [String: Any] = [:]
+    @State private var prompt: Offer?
 
     private struct Offer: Identifiable {
         let id = UUID()
@@ -346,6 +352,7 @@ private struct MembershipDetails: View {
         let confirm: String
         var quote: MembershipBilling.Quote? = nil
     }
+    #endif
 
     private var membership: MembershipStatus? { MembershipStatus(cloud.me) }
     private var current: Bool { visible && phase == .active && cloud.signedIn && owner == cloud.email }
@@ -365,7 +372,8 @@ private struct MembershipDetails: View {
                             .font(.callout).foregroundStyle(Paper.muted)
                     }
                 }
-                if !needsRefresh && cloud.issue == nil && Self.direct {
+                #if DEBUG || DM_DIRECT_BILLING
+                if !needsRefresh && cloud.issue == nil {
                     if account.canSubscribe {
                         subscriptions(account)
                     } else if account.canSwitch {
@@ -384,6 +392,7 @@ private struct MembershipDetails: View {
                         .disabled(busy)
                     }
                 }
+                #endif
             } else if busy || cloud.loading {
                 ProgressView()
             } else {
@@ -411,19 +420,29 @@ private struct MembershipDetails: View {
             visible = true
             await refresh()
         }
-        .onDisappear { visible = false; prompt = nil }
+        .onDisappear {
+            visible = false
+            #if DEBUG || DM_DIRECT_BILLING
+            prompt = nil
+            #endif
+        }
         .onChange(of: cloud.email) { _, _ in dismiss() }
         .onChange(of: phase) { _, now in
-            if now == .active && visible && !busy && prompt == nil {
+            #if DEBUG || DM_DIRECT_BILLING
+            guard prompt == nil else { return }
+            #endif
+            if now == .active && visible && !busy {
                 Task { await refresh() }
             }
         }
+        #if DEBUG || DM_DIRECT_BILLING
         .alert(item: $prompt) { offer in
             Alert(title: Text(MembershipBilling.title(offer.target)),
                   message: Text(offer.message),
                   primaryButton: .default(Text(offer.confirm)) { run { try await approve(offer) } },
                   secondaryButton: .cancel(Text(wording("Cancel", "取消"))))
         }
+        #endif
     }
 
     @ViewBuilder private func usage(_ member: MembershipStatus) -> some View {
@@ -449,7 +468,7 @@ private struct MembershipDetails: View {
                 LabeledContent(wording("Daily summaries left", "今日整理剩余次数"), value: diary.formatted())
             }
             if member.pendingGift {
-                Text(wording("Claim your welcome gift on the computer.", "请在电脑端领取新手礼包。")).font(.callout)
+                Text(wording("Welcome gift not yet claimed.", "新手礼包尚未领取。")).font(.callout)
             }
         } header: {
             Text(member.user).textCase(nil)
@@ -471,15 +490,37 @@ private struct MembershipDetails: View {
                     LabeledContent(wording("Next plan", "下期套餐"), value: MembershipBilling.title(next))
                 }
                 if member.cancels { Text(wording("Auto-renewal off", "已关闭自动续费")) }
-                if member.blocked {
-                    Text(member.pending ? wording("Payment pending. Review your invoice before paying again.", "付款处理中，请先核对账单，避免重复付款。")
-                         : wording("Review your billing status in Stripe.", "请在 Stripe 核对账单状态。"))
-                        .foregroundStyle(Paper.error).font(.callout)
+                if let status = member.paymentNotice {
+                    Text(status).foregroundStyle(Paper.error).font(.callout)
                 }
             }
         }
     }
 
+    private func refresh() async {
+        guard current, !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            _ = try await cloud.request("/v1/me")
+            guard current else { return }
+            needsRefresh = false
+            note = ""
+            #if DEBUG || DM_DIRECT_BILLING
+            let response = try await cloud.request("/v1/config")
+            guard current else { return }
+            config = response["billing"] as? [String: Any] ?? [:]
+            #endif
+        } catch {
+            #if DEBUG || DM_DIRECT_BILLING
+            config = [:]
+            #endif
+            needsRefresh = true
+            note = wording("Couldn’t refresh. Check your connection and pull down to retry.", "刷新失败，请检查网络后下拉重试。")
+        }
+    }
+
+    #if DEBUG || DM_DIRECT_BILLING
     private func subscriptions(_ member: MembershipStatus) -> some View {
         Section(wording("Subscribe", "订阅")) {
             if config.isEmpty {
@@ -558,27 +599,6 @@ private struct MembershipDetails: View {
         }.disabled(busy)
     }
 
-    private func refresh() async {
-        guard current, !busy else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            _ = try await cloud.request("/v1/me")
-            guard current else { return }
-            needsRefresh = false
-            note = ""
-            if Self.direct {
-                let response = try await cloud.request("/v1/config")
-                guard current else { return }
-                config = response["billing"] as? [String: Any] ?? [:]
-            }
-        } catch {
-            config = [:]
-            needsRefresh = true
-            note = wording("Couldn’t refresh. Check your connection and pull down to retry.", "刷新失败，请检查网络后下拉重试。")
-        }
-    }
-
     private func run(_ work: @escaping @MainActor () async throws -> Void) {
         guard current, !busy else { return }
         busy = true
@@ -622,7 +642,7 @@ private struct MembershipDetails: View {
     }
 
     private func review(_ account: MembershipStatus, _ target: String, _ rate: String) {
-        guard Self.direct, account.canSwitch, account.scheduled == nil, let when = account.ends else { return }
+        guard account.canSwitch, account.scheduled == nil, let when = account.ends else { return }
         let terms = wording("Renews automatically at \(rate) before tax until canceled.",
                             "按 \(rate) 自动续费，税费另计，可随时取消。")
         if account.plan == "max" {
@@ -664,7 +684,7 @@ private struct MembershipDetails: View {
 
     private func change(_ member: MembershipStatus, target: String, quote: MembershipBilling.Quote? = nil)
         async throws -> [String: Any] {
-        guard Self.direct, current, member.canSwitch else { throw CloudProblem.billing }
+        guard current, member.canSwitch else { throw CloudProblem.billing }
         var body: [String: Any] = ["to": target, "from_plan": member.plan]
         if let quote { body["confirmation"] = quote.confirmation }
         let result = try await cloud.request("/v1/billing/switch", body: body)
@@ -675,7 +695,7 @@ private struct MembershipDetails: View {
 
     private func approve(_ offer: Offer) async throws {
         let member = offer.member, target = offer.target
-        guard Self.direct, !needsRefresh else { throw CloudProblem.billing }
+        guard !needsRefresh else { throw CloudProblem.billing }
         try await verify(member)
         if member.canSubscribe {
             if target == "pro" && member.introductory {
@@ -720,4 +740,5 @@ private struct MembershipDetails: View {
         guard confirmed else { throw CloudProblem.billing }
         note = wording("Subscription updated.", "订阅已更新。")
     }
+    #endif
 }
