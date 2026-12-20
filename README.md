@@ -73,7 +73,8 @@ the app. Only remember the gist? Ask AI in plain words.
   WebP. Mixed images can protect text while compressing photos separately.
   Small edits can share a lossless base. New profiles start with 400 MB per
   day for automatic pictures and 25 MB per day for selected keys. Busy days
-  may include labeled 384 px previews and text-only records. The 25 GB
+  may include small previews, previews with selected text kept at original
+  detail, or text-only records. The 25 GB
   first-year target is an estimate. Older versions may lack support for
   layered pictures or incremental screenshots.
   [See the retention and testing notes](docs/SMART_STORAGE.md).
