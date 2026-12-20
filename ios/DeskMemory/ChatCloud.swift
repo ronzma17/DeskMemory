@@ -460,7 +460,7 @@ final class ChatCloud: ObservableObject {
     // Called only after the composer has the user's cloud consent for this chat.
     // A billable POST is never automatically retried or sent as a local fallback.
     func ask(question: String, history: [Turn], attachments: [ChatAttachment],
-             sources: [Record], model: String) async throws -> Answer {
+             sources: [Record], model: String, stillApproved: @MainActor () -> Bool = { true }) async throws -> Answer {
         guard let token else { throw CloudProblem.expired }
         guard foreground() else { throw CloudProblem.appInactive }
         guard !answering else { throw CloudProblem.busy }
@@ -473,7 +473,8 @@ final class ChatCloud: ObservableObject {
             try ChatRelay.payload(question: question, history: history, attachments: attachments,
                                   sources: sources, model: model, models: available)
         }.value
-        guard generation == session else { throw CancellationError() }
+        // Settings can change while a long attachment is being prepared.
+        guard generation == session, stillApproved() else { throw CancellationError() }
         guard foreground() else { throw CloudProblem.appInactive }
         let reply = try await perform("/v1/step", data: data, auth: token)
         var profile = me
@@ -555,9 +556,6 @@ struct ChatCloudSettings: View {
                 Section {
                     Label(cloud.email, systemImage: "person.crop.circle")
                         .privacySensitive()
-                    if !cloud.me.isEmpty {
-                        LabeledContent(wording("Points left", "剩余点数"), value: "\(cloud.remaining)")
-                    }
                 }
             } else {
                 signInFields

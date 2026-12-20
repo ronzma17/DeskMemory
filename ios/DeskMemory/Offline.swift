@@ -168,6 +168,7 @@ private struct LocalCopy: Codable {
         SecItemDelete(item as CFDictionary)
         InboxCache.remove(pair: keyID)
         ChatScope.remove(pair: keyID)
+        try? ComputerAlias(pair: keyID).write(nil)
     }
 }
 

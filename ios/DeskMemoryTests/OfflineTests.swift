@@ -179,6 +179,7 @@ final class OfflineTests: XCTestCase {
         let desktop = "claude-haiku-5-5"
         let alternate = "gemini-3.5-flash-lite"
         var sent = [String]()
+        var excerpts = [Bool]()
         let credentials = ChatCredentialStore(load: { ChatCredential(user: user, token: "fixture") }, save: { _ in })
         let cloud = ChatCloud(store: credentials, transport: { request in
             if request.url?.path == "/v1/me" {
@@ -189,44 +190,61 @@ final class OfflineTests: XCTestCase {
             let body = try XCTUnwrap(request.httpBody)
             let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? ChatRelay.JSON)
             sent.append(try XCTUnwrap(payload["model"] as? String))
+            excerpts.append(String(decoding: body, as: UTF8.self).contains("[Attached file: record excerpts]"))
             if sent.count > 1 { throw CloudProblem.network }
             let response: ChatRelay.JSON = ["candidates": [["content": ["parts": [["text": "Cloud reply"]]]]]]
             let reply: ChatRelay.JSON = ["response": response, "model": desktop]
             return (try JSONSerialization.data(withJSONObject: reply), 200)
         }, foreground: { true })
         await cloud.refresh()
-        let session = ChatSession()
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let memory = MemorySharing(defaults: defaults)
+        let session = ChatSession(memory: memory)
         session.draft = "Question"
         for id in ["", "unavailable"] {
             session.followDesktop(id)
-            session.send(connection, store: store, cloud: cloud, approved: true)
+            session.send(connection, store: store, cloud: cloud, approved: session.memory.choice)
             XCTAssertNil(session.sending)
             XCTAssertEqual(session.draft, "Question")
         }
         session.followDesktop(desktop)
-        session.send(connection, store: store, cloud: cloud, approved: false)
+        session.draft = "screen"
+        let previouslyShown = memory.choice
+        memory.enabled = false
+        memory.enabled = true
+        session.send(connection, store: store, cloud: cloud, approved: previouslyShown)
+        XCTAssertNil(session.sending)
+        session.send(connection, store: store, cloud: cloud)
         XCTAssertTrue(session.needsConsent)
         XCTAssertNil(session.sending)
         XCTAssertTrue(sent.isEmpty)
-        session.send(connection, store: store, cloud: cloud, approved: true)
+        session.send(connection, store: store, cloud: cloud, approved: session.memory.choice)
         session.followDesktop(alternate)
         XCTAssertEqual(session.model, desktop)
         for _ in 0..<300 where !session.canSwitch { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertNil(session.problem)
         XCTAssertEqual(sent, [desktop])
+        XCTAssertEqual(excerpts, [true])
         XCTAssertEqual(session.current(in: store)?.turns.last?.answer, "Cloud reply")
         XCTAssertEqual(session.model, desktop)
         XCTAssertFalse(session.needsConsent)
-        session.draft = "Follow-up"
+        session.draft = "screen"
+        memory.enabled = false
+        XCTAssertTrue(session.needsConsent)
+        session.send(connection, store: store, cloud: cloud)
+        XCTAssertNil(session.sending)
         session.followDesktop(alternate)
         XCTAssertTrue(session.needsConsent)
-        session.send(connection, store: store, cloud: cloud, approved: false)
+        session.send(connection, store: store, cloud: cloud)
         XCTAssertNil(session.sending)
-        session.send(connection, store: store, cloud: cloud, approved: true)
+        session.send(connection, store: store, cloud: cloud, approved: session.memory.choice)
         for _ in 0..<300 where !session.canSwitch { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(sent, [desktop, alternate])
+        XCTAssertEqual(excerpts, [true, false])
         XCTAssertNotNil(session.problem)
-        XCTAssertEqual(session.draft, "Follow-up")
+        XCTAssertEqual(session.draft, "screen")
         XCTAssertEqual(session.current(in: store)?.turns.count, 1)
     }
 

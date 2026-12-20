@@ -24,6 +24,54 @@ final class MembershipTests: XCTestCase {
         XCTAssertNil(MembershipStatus(exhausted))
     }
 
+    func testSettingsShareUsesPlanAllowanceAndKeepsExtraCreditsInDetails() throws {
+        var data = sample
+        data["points_used"] = 100
+        for plan in ["pro", "max", "welcome"] {
+            data["plan"] = plan
+            data["why"] = plan == "welcome" ? "welcome" : "paid"
+            let account = try XCTUnwrap(MembershipStatus(data))
+            XCTAssertEqual(account.remainingShare, "90%")
+            XCTAssertEqual(account.total, 1100)
+            XCTAssertTrue(account.summary?.contains("90%") == true)
+            XCTAssertFalse(account.summary?.contains("200") == true)
+        }
+        data["points_used"] = 1001
+        XCTAssertEqual(MembershipStatus(data)?.remainingShare, "0%")
+        XCTAssertEqual(MembershipStatus(data)?.total, 200)
+        data["credits"] = 0
+        data["points_used"] = 50
+        XCTAssertEqual(MembershipStatus(data)?.remainingShare, "95%")
+    }
+
+    func testSettingsShareDoesNotInventUnavailablePercentages() throws {
+        var data = sample
+        data["points_limit"] = 0
+        data["points_used"] = 0
+        XCTAssertNil(MembershipStatus(data)?.summary)
+        XCTAssertEqual(MembershipStatus(data)?.total, 200)
+        for field in [["why": "credits"], ["per": "credits"], ["ai": false],
+                      ["welcome": ["pending": true]]] as [[String: Any]] {
+            let hidden = try XCTUnwrap(MembershipStatus(sample.merging(field) { _, new in new }))
+            XCTAssertNil(hidden.remainingShare)
+            XCTAssertNil(hidden.summary)
+        }
+        data.removeValue(forKey: "points_limit")
+        XCTAssertNil(MembershipStatus(data))
+    }
+
+    func testSettingsSharePreservesNearZeroAndNearFullBalances() {
+        var data = sample
+        for (used, expected) in [(0, "100%"), (1, ">99%"), (10, "99%"), (345, "66%"),
+                                 (990, "1%"), (999, "<1%"), (1000, "0%")] {
+            data["points_used"] = used
+            XCTAssertEqual(MembershipStatus(data)?.remainingShare, expected)
+        }
+        data["points_limit"] = 9_007_199_254_740_991
+        data["points_used"] = 4_503_599_627_370_495
+        XCTAssertEqual(MembershipStatus(data)?.remainingShare, "50%")
+    }
+
     func testStaleAndPendingStatusesDoNotOfferNewSubscriptions() throws {
         let active = try XCTUnwrap(MembershipStatus(sample))
         for flag in ["payment_failed", "payment_pending", "dup_refund_pending", "cancels"] {

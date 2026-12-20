@@ -1,6 +1,6 @@
 import Foundation
 
-/// Small, time-labelled snippets for the cloud payload after explicit opt-in.
+/// Small, time-labelled snippets for a permitted and confirmed AI request.
 /// The question is sent separately, never repeated here as record text.
 enum ChatRecordExcerpts {
     private static func clip(_ text: String, to bytes: Int) -> String {

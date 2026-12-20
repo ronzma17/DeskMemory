@@ -1,5 +1,4 @@
 import SwiftUI
-import LocalAuthentication
 import UIKit
 
 @main
@@ -19,7 +18,8 @@ private final class SwitcherCover: ObservableObject {
             .compactMap({ $0 as? UIWindowScene }).first else { return }
         let window = UIWindow(windowScene: scene)
         window.windowLevel = .alert + 1
-        window.isUserInteractionEnabled = false
+        window.isUserInteractionEnabled = true
+        window.accessibilityViewIsModal = true
         window.rootViewController = UIHostingController(rootView: ZStack {
             DeskPaper()
             PixelBrain(side: 72)
@@ -35,10 +35,11 @@ private struct PrivacyGate: View {
     @Environment(\.scenePhase) private var phase
     @StateObject private var cover = SwitcherCover()
     @AppStorage(AppLanguage.defaultsKey) private var language = AppLanguage.system
-    @State private var left: Date?
+    @StateObject private var lock = AppLock()
+    @State private var left: ContinuousClock.Instant?
     @State private var unlocked = false
     @State private var checking = false
-    @State private var failed = false
+    @State private var failure: AppLock.Result?
 
     // On resume, the previous unlock state can still be visible for a frame
     // before the scene-phase handler evaluates the biometric timeout.
@@ -50,37 +51,49 @@ private struct PrivacyGate: View {
     var body: some View {
         Group {
             if unlocked {
+                // Keep a draft or a file picker in place during a successful
+                // re-authentication. The shield also covers any presented sheet.
                 RootView()
+                    .environmentObject(lock)
+                    // Also keep scanner, account refresh, record views and
+                    // transfers suspended until this return has been verified.
+                    .environment(\.scenePhase, left == nil ? phase : .background)
+                    .disabled(left != nil)
+                    .accessibilityHidden(left != nil)
+                    .opacity(left == nil ? 1 : 0)
             } else {
                 ZStack {
                     DeskPaper()
                     VStack(spacing: 20) {
                         PixelBrain(side: 74)
-                        if failed {
-                            Text(wording("Unlock DeskMemory using your iPhone passcode or biometrics.",
-                                         "请用 iPhone 密码或生物识别解锁 DeskMemory。"))
+                        if let failure {
+                            Text(failure.message ?? wording("Unlock DeskMemory using your iPhone passcode or biometrics.",
+                                                            "请用 iPhone 密码或生物识别解锁 DeskMemory。"))
                                 .multilineTextAlignment(.center)
                             Button(wording("Unlock", "解锁")) { Task { await enter() } }
                                 .buttonStyle(DeskButton(primary: true))
+                                .accessibilityIdentifier("security.unlock")
                         } else { ProgressView() }
                     }.padding(32)
                 }
             }
         }
         .environment(\.locale, language.locale)
-        .task { if phase == .active { await enter() } }
+        .task { if phase == .active, !unlocked, failure == nil { await enter() } }
         .onChange(of: phase) { _, value in
             if value == .active {
-                if failed && !checking { cover.hide(); return }
-                if let left, Date().timeIntervalSince(left) >= 60, !connection.isDemo,
-                   connection.hasSavedSession || connection.session != nil {
-                    unlocked = false
-                }
-                self.left = nil
+                // Biometric prompts and the system share sheet can make
+                // the scene inactive. Only a real background trip re-locks.
+                if checking { return }
+                if failure != nil { cover.hide(); return }
+                if unlocked && left == nil { cover.hide(); return }
                 Task { await enter() }
             } else {
                 cover.show()
-                if value == .background { left = Date() }
+                if value == .background {
+                    left = .now
+                    lock.wentToBackground()
+                }
             }
         }
         // Publish only after local unlock. Switching accounts, locking the app
@@ -98,7 +111,7 @@ private struct PrivacyGate: View {
                 let seconds = retrying ? 45 : 180
                 do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
                 guard !Task.isCancelled, phase == .active else { return }
-                if unlocked && connection.isSnapshot { await connection.refreshSnapshot() }
+                if unlocked && left == nil && connection.isSnapshot { await connection.refreshSnapshot() }
             }
         }
     }
@@ -126,22 +139,35 @@ private struct PrivacyGate: View {
     }
 
     @MainActor private func enter() async {
-        guard !checking else { return }
+        guard !checking, phase == .active else { return }
+        let departure = left
         checking = true
+        failure = nil
         defer {
             checking = false
-            if phase == .active { cover.hide() }
+            if phase == .active {
+                if departure != left && left != nil && failure == nil {
+                    // A different background trip interrupted a pending check.
+                    Task { await enter() }
+                } else {
+                    cover.hide()
+                }
+            }
         }
-        if !unlocked && (connection.hasSavedSession || (connection.session != nil && !connection.isDemo)) {
-            failed = false
-            let auth = LAContext()
-            do {
-                let reason = wording("View your private DeskMemory records.", "查看你的 DeskMemory 私人记录。")
-                let ok = try await auth.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
-                guard ok else { failed = true; return }
-            } catch { failed = true; return }
+        let privateRecords = connection.hasSavedSession || (connection.session != nil && !connection.isDemo)
+        if (!unlocked || departure != nil) &&
+            lock.requiresUnlock(privateRecords: privateRecords, away: unlocked ? departure?.duration(to: .now) : nil) {
+            let result = await lock.authenticate(wording("Unlock DeskMemory.", "解锁 DeskMemory。"))
+            guard departure == left, phase != .background else { return }
+            guard result == .verified else {
+                unlocked = false
+                failure = result
+                return
+            }
         }
         await connection.resume()
+        guard departure == left, phase != .background else { return }
         unlocked = true
+        left = nil
     }
 }

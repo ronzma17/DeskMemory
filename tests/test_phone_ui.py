@@ -122,6 +122,7 @@ def test_phone_intro_one_acknowledgment_before_setup(ui, language, speed, record
     copy = intro.inner_text()
     assert "DeskMemory" in copy and "App Store" in copy
     assert speed in copy.lower() and records in copy.lower()
+    assert {"en": "free", "zh-Hans": "免费", "zh-Hant": "免費"}[language] in copy.lower()
     assert intro.locator("button").count() == 1
     assert intro.locator("#phoneIntroOK").inner_text() == confirm
     assert intro.evaluate("el => el.scrollWidth <= el.clientWidth + 1")

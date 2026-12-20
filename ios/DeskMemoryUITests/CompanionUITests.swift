@@ -7,7 +7,8 @@ final class CompanionUITests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         let locale = language == "en" ? "en_US" : "zh_CN"
-        app.launchArguments = ["-AppleLanguages", "(\"\(language)\")", "-AppleLocale", locale]
+        app.launchArguments = ["-AppleLanguages", "(\"\(language)\")", "-AppleLocale", locale,
+                               "-DeskMemory.desktopIntro.v1", "YES"]
         if account { app.launchEnvironment["DM_UI_SAMPLE_ACCOUNT"] = "1" }
         if let computer { app.launchEnvironment["DM_UI_DESKTOP_SIGNAL"] = computer }
         app.launch()
@@ -39,9 +40,20 @@ final class CompanionUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(\"en\")", "-AppleLocale", "en_US"]
         app.launch()
+        let prompt = app.alerts.firstMatch
+        XCTAssertTrue(prompt.waitForExistence(timeout: 12))
+        let accept = prompt.buttons.matching(NSPredicate(format: "label == %@", "Got it")).firstMatch
+        XCTAssertTrue(accept.waitForExistence(timeout: 3))
+        XCTAssertTrue(prompt.buttons.matching(NSPredicate(format: "label == %@", "Copy download link")).firstMatch.exists)
+        snapshot("en-desktop-intro")
+        accept.tap()
+        XCTAssertTrue(prompt.waitForNonExistence(timeout: 4))
+        app.terminate()
+        app.launch()
         let scan = app.buttons["welcome.scan"]
         XCTAssertTrue(scan.waitForExistence(timeout: 12))
         XCTAssertTrue(scan.isHittable)
+        XCTAssertFalse(prompt.exists)
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "welcome.autoSync").firstMatch.exists)
         XCTAssertFalse(app.buttons["Choose sync folder"].exists)
         XCTAssertFalse(app.buttons["Import one file"].exists)
@@ -63,11 +75,17 @@ final class CompanionUITests: XCTestCase {
             if name == "Library" {
                 XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "library.chat").firstMatch.exists)
                 var previous = CGFloat.zero
-                for kind in ["timeline", "favorite", "todo", "screen", "file", "clip", "web"] {
+                for kind in ["favorite", "todo", "timeline", "web", "file", "screen", "clip"] {
                     let link = app.descendants(matching: .any).matching(identifier: "library.\(kind)").firstMatch
                     XCTAssertTrue(link.waitForExistence(timeout: 4), kind)
+                    let gap = link.frame.minY - previous
+                    if kind == "timeline" || kind == "file" {
+                        XCTAssertGreaterThan(gap, 6, kind)
+                    } else if previous > 0 {
+                        XCTAssertLessThan(gap, 6, kind)
+                    }
                     XCTAssertGreaterThan(link.frame.midY, previous, kind)
-                    previous = link.frame.midY
+                    previous = link.frame.maxY
                 }
             }
             snapshot("en-tab-\(index)")
@@ -217,6 +235,12 @@ final class CompanionUITests: XCTestCase {
         XCTAssertTrue(flash.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["On iPhone"].exists)
         XCTAssertFalse(app.staticTexts["Offline search"].exists)
+        XCTAssertFalse(app.buttons["chat.model.desktop"].exists)
+        XCTAssertFalse(app.buttons["Account"].exists)
+        XCTAssertFalse(app.switches["Include matching records"].exists)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(
+            format: "identifier == %@ OR label == %@", "chat.model.auto", "Auto"
+        )).firstMatch.exists)
         snapshot("en-ask-models")
         flash.tap()
         XCTAssertTrue(selected("Gemini").waitForExistence(timeout: 5))
@@ -233,6 +257,10 @@ final class CompanionUITests: XCTestCase {
         XCTAssertTrue(plan.waitForExistence(timeout: 6))
         XCTAssertEqual(plan.value as? String, "Gift")
         app.tabBars.buttons["Settings"].tap()
+        let summary = app.descendants(matching: .any).matching(identifier: "settings.membership").firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        XCTAssertTrue((summary.value as? String)?.contains("95%") == true)
+        snapshot("en-membership-summary")
         let account = app.descendants(matching: .any).matching(identifier: "settings.account").firstMatch
         XCTAssertTrue(account.waitForExistence(timeout: 5))
         account.tap()
@@ -285,6 +313,43 @@ final class CompanionUITests: XCTestCase {
         menu.tap()
         app.buttons["跟随系统"].tap()
         XCTAssertTrue(app.tabBars.buttons["Transfer"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testSecurityMemoryAndComputerNickname() {
+        let app = launchDemo()
+        app.tabBars.buttons["Settings"].tap()
+        let memory = app.switches.matching(identifier: "settings.includeRecords").firstMatch
+        XCTAssertTrue(memory.waitForExistence(timeout: 6))
+        XCTAssertEqual(memory.value as? String, "1")
+        if !memory.isHittable { app.swipeUp() }
+        memory.tap()
+        XCTAssertEqual(memory.value as? String, "0")
+        memory.tap()
+        XCTAssertEqual(memory.value as? String, "1")
+        let name = app.buttons["settings.computerName"]
+        if !name.isHittable { app.swipeDown() }
+        name.tap()
+        let dialog = app.alerts.firstMatch
+        let field = dialog.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 4))
+        field.tap()
+        field.typeText("Cabin")
+        dialog.buttons.matching(NSPredicate(format: "label == %@", "Save")).firstMatch.tap()
+        XCTAssertTrue(dialog.waitForNonExistence(timeout: 4))
+        XCTAssertEqual(name.value as? String, "Cabin")
+        app.tabBars.buttons["Transfer"].tap()
+        let send = app.descendants(matching: .any).matching(identifier: "transfer.destination").firstMatch
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        XCTAssertTrue(send.label.contains("Cabin"))
+        snapshot("en-computer-name")
+        app.tabBars.buttons["Settings"].tap()
+        let security = app.descendants(matching: .any).matching(identifier: "settings.security").firstMatch
+        XCTAssertTrue(security.waitForExistence(timeout: 5))
+        if !security.isHittable { app.swipeDown() }
+        security.tap()
+        XCTAssertTrue(app.switches.matching(identifier: "security.immediate").firstMatch.waitForExistence(timeout: 5))
+        snapshot("en-security")
     }
 
     @MainActor

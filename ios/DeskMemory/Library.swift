@@ -8,11 +8,11 @@ private enum Category: String {
         case .timeline: return wording("Timeline", "时间线")
         case .favorite: return wording("Favorites", "收藏")
         case .chat: return wording("Chats", "聊天记录")
-        case .todo: return wording("To-do", "待办")
+        case .todo: return wording("To-dos", "待办")
         case .clip: return wording("Clipboard", "剪贴板")
         case .screen: return wording("Screenshots", "截图")
-        case .file: return wording("File history", "文件记录")
-        case .web: return wording("Web history", "浏览记录")
+        case .file: return wording("Files", "文件")
+        case .web: return wording("Browsing history", "浏览记录")
         }
     }
     var icon: String {
@@ -32,8 +32,9 @@ private enum Category: String {
 struct Library: View {
     let today: String
     private static let groups: [[Category]] = [
-        [.timeline, .favorite, .todo],
-        [.screen, .file, .clip, .web]
+        [.favorite, .todo],
+        [.timeline, .web],
+        [.file, .screen, .clip]
     ]
 
     var body: some View {
@@ -52,11 +53,12 @@ struct Library: View {
                             } label: {
                                 HStack(spacing: 14) {
                                     Image(systemName: category.icon).frame(width: 28)
-                                        .foregroundStyle(Paper.accent)
+                                        .foregroundStyle(Paper.accent).accessibilityHidden(true)
                                     Text(category.label).font(.headline)
                                     Spacer()
                                     Image(systemName: "chevron.right")
                                         .font(.footnote.bold()).foregroundStyle(Paper.muted)
+                                        .accessibilityHidden(true)
                                 }
                                 .padding(16).contentShape(Rectangle())
                             }
@@ -150,6 +152,7 @@ struct RecordFeed: View {
         if !query.isEmpty { return wording("Results", "搜索结果") }
         if kind == "chat" { return wording("All chats", "全部聊天") }
         if kind == "favorite" { return wording("Saved on computer", "电脑端收藏") }
+        if kind == "file" { return wording("File history", "文件记录") }
         if kind == "timeline" {
             return wording("iPhone local time", "按手机时间显示")
         }

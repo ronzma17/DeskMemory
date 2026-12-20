@@ -2,6 +2,41 @@ import XCTest
 @testable import DeskMemory
 
 final class AskTierTests: XCTestCase {
+    func testDesktopTierColors() {
+        let free = AskTier.free.palette, gift = AskTier.gift.palette
+        let pro = AskTier.pro.palette, max = AskTier.max.palette
+        XCTAssertEqual(free.start, 0x111111)
+        XCTAssertEqual(free.text, 0xFFFFFF)
+        XCTAssertEqual(gift.start, 0xBDF4E1)
+        XCTAssertEqual(gift.text, 0x104C3B)
+        XCTAssertEqual(gift.border, 0x319B81)
+        XCTAssertEqual(pro.start, 0xF28AAA)
+        XCTAssertEqual(pro.middle, 0xB57BFF)
+        XCTAssertEqual(pro.end, 0x5AA9FF)
+        XCTAssertEqual(pro.text, 0xFFFFFF)
+        XCTAssertEqual(max.start, 0x1E1530)
+        XCTAssertEqual(max.middle, 0x4A3A7A)
+        XCTAssertEqual(max.end, max.start)
+        XCTAssertEqual(max.text, 0xF5C451)
+    }
+
+    @MainActor
+    func testOnlyOneAutoChoiceWithoutChangingTheDefault() {
+        let claude = "claude-haiku-5-5", gemini = "gemini-3.5-flash-lite"
+        XCTAssertTrue(ChatRoom.modelChoices([]).isEmpty)
+        XCTAssertEqual(ChatRoom.modelChoices(["auto"]), ["auto"])
+        XCTAssertEqual(ChatRoom.modelChoices([claude, "auto", gemini, "auto", claude, ""]),
+                       ["auto", claude, gemini])
+        let session = ChatSession()
+        session.followDesktop(claude)
+        XCTAssertEqual(session.model, claude)
+        session.selectModel("auto")
+        XCTAssertEqual(session.model, "auto")
+        XCTAssertFalse(session.followsDesktop)
+        session.open(nil)
+        XCTAssertTrue(session.followsDesktop)
+    }
+
     func testBadgeUsesEffectiveTierAndDoesNotGuessAnUnloadedPlan() {
         XCTAssertEqual(AskTier(signedIn: false, plan: "pro"), .free)
         XCTAssertNil(AskTier(signedIn: true, plan: nil))

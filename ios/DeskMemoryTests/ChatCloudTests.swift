@@ -128,6 +128,21 @@ final class ChatCloudTests: XCTestCase {
     }
 
     @MainActor
+    func testRevokedMemoryApprovalBeforePostDoesNotSend() async throws {
+        let fixture = RelayFixture()
+        fixture.saved = ChatCredential(user: "person@example.test", token: "fixture")
+        fixture.answers = [(200, fixture.profile)]
+        let cloud = fixture.cloud()
+        await cloud.refresh()
+        do {
+            _ = try await cloud.ask(question: "Question", history: [], attachments: [],
+                                    sources: [], model: "auto", stillApproved: { false })
+            XCTFail("Submitted after the setting changed")
+        } catch is CancellationError {}
+        XCTAssertEqual(fixture.requests.compactMap { $0.url?.path }, ["/v1/me"])
+    }
+
+    @MainActor
     func testDesktopPreferenceUsesPhoneEntitlementsAndNeverStartsAnAIRequest() async throws {
         let fixture = RelayFixture()
         fixture.saved = ChatCredential(user: "person@example.test", token: "fixture")

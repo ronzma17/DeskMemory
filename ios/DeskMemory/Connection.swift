@@ -35,6 +35,7 @@ final class Download {
 final class Connection: ObservableObject {
     @Published private(set) var session: SessionInfo?
     @Published private(set) var snapshotRefreshing = false
+    private(set) var computerAlias: String?
     private var snapshot: Snapshot?
     private var cancelDriveTransfer: (() -> Void)?
     private var pending = false
@@ -121,8 +122,22 @@ final class Connection: ObservableObject {
     private func displaySnapshot(_ opened: Snapshot) {
         cancelDriveTransfer?()
         snapshot = opened
+        computerAlias = ComputerAlias(pair: opened.inboxHistory.pair).read()
         modeID = UUID()
         session = opened.session
+    }
+
+    // A name belongs to this installation of the copy, never to the remote
+    // archive. A delayed edit cannot retitle a different computer.
+    func renameComputer(_ name: String?, for mode: UUID) throws {
+        guard session != nil, mode == modeID else { throw CancellationError() }
+        let value = try name.map(ComputerAlias.normalized)
+        guard value != computerAlias else { return }
+        if let pair = snapshot?.inboxHistory.pair {
+            try ComputerAlias(pair: pair).write(value)
+        }
+        objectWillChange.send()
+        computerAlias = value
     }
 
     func refreshSnapshot() async {
@@ -146,6 +161,7 @@ final class Connection: ObservableObject {
         if snapshot != nil { Snapshot.remove() }
         try? FileManager.default.removeItem(at: Download.folder)
         snapshot = nil
+        computerAlias = nil
         modeID = UUID()
         session = nil
     }

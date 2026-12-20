@@ -13,11 +13,11 @@ final class ChatSessionTests: XCTestCase {
         let original = try XCTUnwrap(store.threads.first)
         let session = ChatSession(id: original.id)
         session.draft = "Next lesson"
-        session.send(connection, store: store, cloud: cloud, approved: false)
+        session.send(connection, store: store, cloud: cloud)
         session.stop()
         XCTAssertEqual(session.draft, "Next lesson")
         XCTAssertEqual(store.thread(id: original.id), original)
-        session.send(connection, store: store, cloud: cloud, approved: false)
+        session.send(connection, store: store, cloud: cloud)
         for _ in 0..<200 where session.sending != nil || session.waitingToSave {
             try await Task.sleep(for: .milliseconds(10))
         }
@@ -46,26 +46,38 @@ final class ChatSessionTests: XCTestCase {
     }
 
     @MainActor
-    func testNewConversationAndAccountGoBackToDesktopWithoutDroppingDraft() {
-        let session = ChatSession()
+    func testSharingDefaultsOnAndPersistsAcrossConversationsModelsAccountsAndRestarts() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let memory = MemorySharing(defaults: defaults)
+        let session = ChatSession(memory: memory)
+        let older = ChatSession(id: "older", memory: memory)
         XCTAssertTrue(session.followsDesktop)
         XCTAssertTrue(session.model.isEmpty)
+        XCTAssertTrue(session.includeRecords)
+        XCTAssertTrue(older.includeRecords)
         session.draft = "Draft"
         session.followDesktop("claude-haiku-5-5")
         XCTAssertTrue(session.needsConsent)
-        session.includeRecords = true
         session.selectModel("gemini-3.5-flash-lite")
+        XCTAssertTrue(session.includeRecords)
+        memory.enabled = false
         XCTAssertFalse(session.followsDesktop)
         XCTAssertFalse(session.includeRecords)
+        XCTAssertFalse(older.includeRecords)
         session.open(nil)
         XCTAssertTrue(session.followsDesktop)
         XCTAssertTrue(session.model.isEmpty)
         session.selectModel("auto")
-        session.includeRecords = true
         session.resetAccount()
         XCTAssertTrue(session.followsDesktop)
         XCTAssertTrue(session.model.isEmpty)
         XCTAssertFalse(session.includeRecords)
+        XCTAssertFalse(MemorySharing(defaults: defaults).enabled)
+        memory.enabled = true
+        XCTAssertTrue(MemorySharing(defaults: defaults).enabled)
+        XCTAssertTrue(older.includeRecords)
         XCTAssertEqual(session.draft, "Draft")
     }
 
@@ -80,7 +92,7 @@ final class ChatSessionTests: XCTestCase {
         session.followDesktop("auto")
         session.draft = "What did I work on today?"
         session.attachments = [file]
-        session.send(connection, store: store, cloud: cloud, approved: true)
+        session.send(connection, store: store, cloud: cloud, approved: session.memory.choice)
         XCTAssertNotNil(session.problem)
         XCTAssertNil(session.sending)
         XCTAssertEqual(session.draft, "What did I work on today?")

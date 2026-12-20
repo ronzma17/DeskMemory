@@ -12,6 +12,7 @@ struct MembershipStatus {
     let limit: Int
     let left: Int
     let extra: Int
+    private let metered: Bool
     let diaryLeft: Int?
     let resets: Date?
     let ends: Date?
@@ -50,6 +51,8 @@ struct MembershipStatus {
         review = data["dup_refund_pending"] as? Bool == true
         introductory = data["intro_eligible"] as? Bool == true
         pendingGift = (data["welcome"] as? [String: Any])?["pending"] as? Bool == true
+        metered = allowance > 0 && (data["ai"] as? Bool) != false &&
+            why != "credits" && (data["per"] as? String) != "credits"
         if let next = data["next_plan"] as? [String: Any] {
             scheduled = next["plan"] as? String == "pro" && next["cycle"] as? String == "year" ? "pro_year" :
                 next["plan"] as? String == "pro" && next["cycle"] as? String == "month" ? "pro" : "unknown"
@@ -80,6 +83,24 @@ struct MembershipStatus {
     var canSwitch: Bool { paid && !blocked && !cancels && ["month", "year"].contains(cycle) && ends != nil }
     var current: String { plan + (cycle == "year" ? "_year" : "") }
     var total: Int { left + extra }
+    // Only the allowance has a denominator. Keep purchased credits in the
+    // details and never round a nearly empty or nearly full balance to an endpoint.
+    var remainingShare: String? {
+        guard metered, !pendingGift else { return nil }
+        if left == 0 { return "0%" }
+        if left == limit { return "100%" }
+        let scaled = left * 100   // integer() bounds this safely below Int.max.
+        if scaled < limit { return "<1%" }
+        if scaled > 99 * limit { return ">99%" }
+        return "\((scaled + limit / 2) / limit)%"
+    }
+
+    var summary: String? {
+        guard let share = remainingShare else { return nil }
+        return extra > 0 ? wording("\(share) of plan left", "套餐剩余 \(share)") :
+            wording("\(share) left", "剩余 \(share)")
+    }
+
     var label: String {
         switch plan {
         case "free": return wording("Free", "免费版")
@@ -184,8 +205,7 @@ enum MembershipBilling {
 }
 
 
-// Settings keeps the most-used numbers visible. Account controls and payment
-// details live one tap away, with no balance implied before login or on failure.
+// Settings previews the plan and its remaining share. Exact counts stay one tap away.
 @MainActor
 struct MembershipSection: View {
     @ObservedObject var cloud: ChatCloud
@@ -194,19 +214,22 @@ struct MembershipSection: View {
     var body: some View {
         Section {
             if cloud.signedIn {
+                let account = MembershipStatus(cloud.me)
                 NavigationLink {
                     MembershipDetails(cloud: cloud)
                 } label: {
                     HStack {
                         Label(wording("Membership", "会员与用量"), systemImage: "crown")
                         Spacer(minLength: 4)
-                        if let account = MembershipStatus(cloud.me) {
-                            VStack(alignment: .trailing, spacing: 2) {
-                                Text(account.label).font(.subheadline.bold()).foregroundStyle(Paper.accent)
-                                Text(wording("\(account.total.formatted()) points left", "剩余 \(account.total.formatted()) 点"))
-                                    .font(.caption).foregroundStyle(Paper.muted)
-                                if cloud.issue != nil {
-                                    Text(wording("Last known", "上次更新")).font(.caption).foregroundStyle(Paper.error)
+                        if let account {
+                            VStack(alignment: .trailing, spacing: 4) {
+                                if let tier = AskTier(signedIn: true, plan: account.plan) {
+                                    PlanBadge(tier: tier, stale: cloud.issue != nil)
+                                } else {
+                                    Text(account.label).font(.subheadline.bold())
+                                }
+                                if let summary = account.summary {
+                                    Text(summary).font(.caption).monospacedDigit().foregroundStyle(Paper.muted)
                                 }
                             }
                         } else if cloud.loading {
@@ -216,6 +239,8 @@ struct MembershipSection: View {
                         }
                     }
                 }
+                .accessibilityLabel(wording("Membership", "会员与用量"))
+                .accessibilityValue(summaryValue(account))
                 .accessibilityIdentifier("settings.membership")
             }
             NavigationLink {
@@ -234,6 +259,15 @@ struct MembershipSection: View {
         .task(id: cloud.signedIn) {
             if cloud.signedIn && !cloud.loading { await cloud.refresh() }
         }
+    }
+
+    private func summaryValue(_ account: MembershipStatus?) -> String {
+        guard let account else {
+            return cloud.loading ? wording("Loading", "加载中") : wording("Refresh", "刷新")
+        }
+        let plan = AskTier(signedIn: true, plan: account.plan)?.rawValue ?? account.label
+        let status = cloud.issue == nil ? nil : wording("Last known", "上次更新")
+        return [plan, account.summary, status].compactMap { $0 }.joined(separator: ", ")
     }
 }
 
@@ -371,6 +405,11 @@ private struct MembershipDetails: View {
             }
         } header: {
             Text(member.user).textCase(nil)
+        } footer: {
+            if member.plan == "free" || member.plan == "welcome" {
+                Text(AppLanguage.current == .traditional ? "免費版支援超快速檔案傳輸" :
+                     wording("Free includes ultra-fast file transfers with your computer.", "免费版支持超快速文件传输"))
+            }
         }
         if member.ends != nil || member.blocked || member.scheduled != nil {
             Section {

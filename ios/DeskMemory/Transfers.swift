@@ -745,7 +745,10 @@ struct Transfers: View {
     private var sendPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(wording("Send to computer", "发到电脑")).font(.headline).accessibilityAddTraits(.isHeader)
+                Text(connection.computerAlias.map { wording("Send to ", "发到 ") + $0 }
+                     ?? wording("Send to computer", "发到电脑"))
+                    .font(.headline).lineLimit(2).truncationMode(.middle)
+                    .accessibilityAddTraits(.isHeader).accessibilityIdentifier("transfer.destination")
                 Spacer(minLength: 4)
                 if connection.isDemo {
                     Text(wording("Demo", "演示")).font(.caption.weight(.medium)).foregroundStyle(Paper.muted)
@@ -755,7 +758,7 @@ struct Transfers: View {
                     PasteButton(supportedContentTypes: [.image, .audiovisualContent, .pdf, .archive, .fileURL]) { providers in
                         _ = accept(providers)
                     }
-                    .frame(minWidth: 44, minHeight: 44)
+                    .frame(minWidth: 44, minHeight: 44).layoutPriority(1)
                     .accessibilityHint(wording("Send a copied file", "发送已复制的文件"))
                     .accessibilityIdentifier("transfer.paste")
                 }
@@ -883,10 +886,14 @@ struct Transfers: View {
         let incoming = demo ? DemoInbox.entries.map { $0.0 } : inbox.rows(for: connection.modeID)
         if enabled || !incoming.isEmpty {
             HStack(spacing: 8) {
-                Text(enabled || demo ? wording("From computer", "来自电脑") : wording("On this iPhone", "本机文件"))
-                    .font(.headline).accessibilityAddTraits(.isHeader)
+                let from = connection.computerAlias.map { wording("From ", "来自 ") + $0 }
+                    ?? wording("From computer", "来自电脑")
+                Text(enabled || demo ? from : wording("On this iPhone", "本机文件"))
+                    .font(.headline).lineLimit(2).truncationMode(.middle)
+                    .accessibilityAddTraits(.isHeader).accessibilityIdentifier("transfer.source")
                 if !incoming.isEmpty {
                     Text(incoming.count, format: .number).font(.subheadline.monospacedDigit()).foregroundStyle(Paper.muted)
+                        .layoutPriority(1)
                 }
                 Spacer()
                 if inbox.loading && enabled { ProgressView().controlSize(.small) }

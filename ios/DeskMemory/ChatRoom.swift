@@ -44,11 +44,12 @@ struct ChatRoom: View {
 
     @State private var proposedModel = ""
     @State private var proposedAccount = ""
+    @State private var proposedMemory: MemorySharing.Choice?
 
     private func submit() {
         voice.stop()
         if connection.isDemo {
-            session.send(connection, store: store, cloud: cloud, approved: false)
+            session.send(connection, store: store, cloud: cloud)
             return
         }
         guard cloud.signedIn else { showAccount = true; return }
@@ -61,9 +62,10 @@ struct ChatRoom: View {
         if session.needsConsent {
             proposedModel = session.model
             proposedAccount = cloud.email
+            proposedMemory = session.memory.choice
             showConsent = true
         } else {
-            session.send(connection, store: store, cloud: cloud, approved: false)
+            session.send(connection, store: store, cloud: cloud)
         }
     }
 
@@ -89,8 +91,9 @@ struct ChatRoom: View {
         .alert(wording("Send to cloud AI?", "发送给云端 AI？"), isPresented: $showConsent) {
             Button(wording("Send", "发送")) {
                 guard !connection.isDemo, proposedAccount == cloud.email, proposedModel == session.model,
+                      let proposedMemory, proposedMemory == session.memory.choice,
                       !session.followsDesktop || modelState.preferred == proposedModel else { return }
-                session.send(connection, store: store, cloud: cloud, approved: true)
+                session.send(connection, store: store, cloud: cloud, approved: proposedMemory)
             }
             Button(wording("Cancel", "取消"), role: .cancel) {}
         } message: { Text(disclosure) }
@@ -108,6 +111,10 @@ struct ChatRoom: View {
             }
         }
         .onChange(of: modelState, initial: true) { _, state in resolveModel(state) }
+        .onChange(of: session.memory.choice) { _, _ in
+            proposedMemory = nil
+            showConsent = false
+        }
         .onChange(of: cloud.email) { _, _ in
             session.resetAccount()
             resolveModel(modelState)
@@ -145,9 +152,6 @@ struct ChatRoom: View {
                     }.frame(minHeight: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).accessibilityIdentifier("chat.title").disabled(!session.canSwitch)
-            } else if !connection.isDemo && cloud.signedIn && !cloud.me.isEmpty {
-                Text("\(cloud.remaining.formatted()) " + wording("credits", "点"))
-                    .font(.caption.monospacedDigit()).foregroundStyle(Paper.muted)
             } else if !connection.isDemo && !cloud.signedIn {
                 Button(wording("Sign in", "登录")) { showAccount = true }
                     .font(.subheadline.weight(.medium)).frame(minHeight: 44)
@@ -160,49 +164,45 @@ struct ChatRoom: View {
         .background(Paper.background)
     }
 
-    private var modelPicker: some View {
-        Menu {
-            if sample {
-                Text(wording("Sample answers", "演示回答"))
-            } else {
-                if !modelState.preferred.isEmpty {
-                    let label = wording("Follow computer", "跟随电脑") + " · " + cloud.modelName(modelState.preferred)
-                    Button {
-                        session.followDesktop(modelState.preferred)
-                        session.problem = nil
-                    } label: {
-                        if session.followsDesktop { Label(label, systemImage: "checkmark") }
-                        else { Text(label) }
-                    }
-                    .accessibilityIdentifier("chat.model.desktop")
-                    Section(wording("This chat · Uses credits", "本次聊天 · 消耗点数")) {
-                        modelChoice("auto")
-                        ForEach(cloud.models.filter { $0 != "auto" }, id: \.self) { id in modelChoice(id) }
-                    }
-                    Toggle(isOn: $session.includeRecords) {
-                        Label(wording("Include matching records", "附带相关记录"), systemImage: "books.vertical")
-                    }
-                } else if cloud.signedIn {
+    // A desktop default selects an existing row. It never adds a second Auto.
+    static func modelChoices(_ allowed: [String]) -> [String] {
+        var seen: Set<String> = ["auto"]
+        let models = allowed.filter { !$0.isEmpty && seen.insert($0).inserted }
+        return models.isEmpty && !allowed.contains("auto") ? [] : ["auto"] + models
+    }
+
+    @ViewBuilder private var modelPicker: some View {
+        if sample || !cloud.signedIn {
+            modelTitle
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(modelLabel)
+                .accessibilityIdentifier("chat.model")
+        } else {
+            Menu {
+                let choices = Self.modelChoices(cloud.models)
+                if choices.isEmpty {
                     Button(wording("Refresh models", "刷新模型"), systemImage: "arrow.clockwise") {
                         Task { await cloud.refresh(); session.problem = cloud.issue }
                     }
+                } else {
+                    ForEach(choices, id: \.self) { id in modelChoice(id) }
                 }
-                Button(cloud.signedIn ? wording("Account", "账号") : wording("Sign in", "登录"),
-                       systemImage: "person.crop.circle") { showAccount = true }
-            }
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: sample ? "play.circle" : (session.includeRecords ? "books.vertical.fill" : "cloud"))
-                Text(modelLabel)
-                    .lineLimit(1).minimumScaleFactor(0.8)
-                Image(systemName: "chevron.down").font(.caption2.weight(.bold))
-            }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Paper.accent)
-            .frame(minHeight: 44)
+            } label: { modelTitle }
+            .accessibilityLabel(modelLabel)
+            .accessibilityIdentifier("chat.model")
         }
-        .accessibilityLabel(modelLabel)
-        .accessibilityIdentifier("chat.model")
+    }
+
+    private var modelTitle: some View {
+        HStack(spacing: 5) {
+            Image(systemName: sample ? "play.circle" : "cloud")
+            Text(modelLabel)
+                .lineLimit(1).minimumScaleFactor(0.8)
+            if !sample && cloud.signedIn { Image(systemName: "chevron.down").font(.caption2.weight(.bold)) }
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(Paper.accent)
+        .frame(minHeight: 44)
     }
 
     private func modelChoice(_ id: String) -> some View {
@@ -210,7 +210,7 @@ struct ChatRoom: View {
             session.selectModel(id)
             session.problem = nil
         } label: {
-            if !session.followsDesktop && session.model == id { Label(cloud.modelName(id), systemImage: "checkmark") }
+            if session.model == id { Label(cloud.modelName(id), systemImage: "checkmark") }
             else { Text(cloud.modelName(id)) }
         }
         .accessibilityIdentifier("chat.model." + id)
@@ -242,9 +242,9 @@ struct ChatRoom: View {
     private var disclosure: String {
         var lines = [modelLabel + " · " + wording("Each send uses credits and shares your message and recent turns with DeskMemory and the model provider.",
                                             "每次发送会消耗点数，并将消息和近期对话提交给 DeskMemory 和模型服务商。")]
-        if session.includeRecords {
-            lines.append(wording("Includes up to five matching text excerpts. Clipboard and other chats are excluded.",
-                                 "包含最多五条相关文字节选，不含剪贴板和其他聊天。"))
+        if proposedMemory?.enabled == true {
+            lines.append(wording("Includes up to five matching text excerpts, excluding clipboard history and other chats. Turn this off in Settings.",
+                                 "附带最多 5 条相关文字节选，不含剪贴板和其他聊天。可在设置中关闭。"))
         }
         if session.attachments.contains(where: { $0.mimeType.hasPrefix("image/") }) {
             lines.append(session.model.hasPrefix("claude-")

@@ -66,6 +66,9 @@ private struct Welcome: View {
     @EnvironmentObject private var cloud: ChatCloud
     @EnvironmentObject private var connection: Connection
     @State private var pairing = false
+    @AppStorage("DeskMemory.desktopIntro.v1") private var introSeen = false
+    @State private var showIntro = false
+
     var body: some View {
         GeometryReader { proxy in
             ScrollView {
@@ -99,6 +102,18 @@ private struct Welcome: View {
                 .frame(maxWidth: .infinity)
             }
         }.background(DeskPaper())
+        .onAppear { showIntro = !introSeen && !connection.hasSavedSession }
+        .alert(wording("Get DeskMemory for your computer", "下载 DeskMemory 电脑版"), isPresented: $showIntro) {
+            Button(wording("Copy download link", "复制下载链接")) {
+                UIPasteboard.general.setItems([["public.utf8-plain-text": "https://mydeskmemory.com/#download"]],
+                                              options: [.expirationDate: Date().addingTimeInterval(300)])
+                introSeen = true
+            }
+            Button(wording("Got it", "知道了"), role: .cancel) { introSeen = true }
+        } message: {
+            Text(wording("Install DeskMemory on your Mac or Windows PC from mydeskmemory.com and pair it to use all features, including ultra-fast transfers and offline search.",
+                         "在电脑上访问 mydeskmemory.com 下载并安装 DeskMemory，扫码连接后即可使用超快速文件传输、离线搜索等全部功能。"))
+        }
     }
 }
 
@@ -228,9 +243,13 @@ private struct SettingsPage: View {
                     MembershipSection(cloud: cloud, disconnect: connection.disconnect)
                         .disabled(pairing)
                 }
-                Section { LanguagePicker() }
                 Section {
-                    Label(connection.isDemo ? Demo.session.name : session.name, systemImage: "desktopcomputer")
+                    LanguagePicker()
+                    SecurityRow().disabled(pairing)
+                }
+                Section {
+                    ComputerNameRow(originalName: connection.isDemo ? Demo.session.name : session.name)
+                        .disabled(pairing)
                     if connection.isSnapshot {
                         if let date = connection.snapshotDate {
                             LabeledContent(wording("Copy created", "副本生成于"),
@@ -253,6 +272,7 @@ private struct SettingsPage: View {
                         PairControl(pairing: $pairing, onReplaced: { cloud.signOut() })
                     }.font(.callout)
                 }
+                MemorySharingRow()
                 Section {
                     DisclosureGroup(wording("Transfer tips", "秒传说明")) {
                         TransferTips(limit: session.maxBytes)
@@ -264,8 +284,8 @@ private struct SettingsPage: View {
                         }
                     }
                     DisclosureGroup(wording("Privacy", "隐私")) {
-                        Text(wording("Chat changes stay on this iPhone. Cloud models receive messages and attachments only when you choose to send. Including synced records is optional.",
-                                     "聊天更改仅保存在本机。发送后，消息和附件才会提交给云端模型。可单独选择是否附带同步记录。"))
+                        Text(wording("Chat edits stay on this iPhone. Sending a question shares the message, recent turns and selected attachments with cloud AI.",
+                                     "聊天改动仅保存在本机。提问时，云端 AI 会收到本次问题、近期对话和所选附件。"))
                         Text(wording("Clipboard files are sent only when you tap Paste. Copies made here expire after five minutes.",
                                      "仅点「粘贴」时才会发送剪贴板中的文件。在这里复制的内容 5 分钟后过期。"))
                     }
