@@ -1,6 +1,6 @@
 # DeskMemory for iPhone — early design notes
 
-The [working preview and setup guide](iphone.md) describes the current feature set. Offline copies and cloud folders work away from the desktop. Live sessions use a private network across locations. Items below are future options unless documented in the guide.
+The [working preview and setup guide](iphone.md) describes the current feature set. Google Drive delivers encrypted copies and files. Search works offline. Ask AI uses the DeskMemory account and credits, and defaults to the last synced desktop model. Items below are future options unless documented in the guide.
 
 The first release should make it possible to send a file from a computer with one action and open it on an iPhone. Desktop memories remain read-only. The phone never records the screen or changes desktop records.
 
