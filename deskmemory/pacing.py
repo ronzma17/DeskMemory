@@ -9,7 +9,9 @@ from datetime import datetime, timedelta
 import re
 from typing import NamedTuple
 
-from .budget import BLOCK
+from PIL import Image, ImageChops
+
+from .budget import BLOCK, MB
 from .keyframes import signal
 from .preview import MAX_ALLOCATION
 from .textnorm import normalize
@@ -67,6 +69,24 @@ def _events(text):
     return result
 
 
+# Coarse geometry, horizontal variation and color diversity. At most 70
+# classes per recording session. No sampled pixels or addresses survive.
+_Profile = tuple[int, int, bool]
+
+
+def image_profile(img: Image.Image) -> _Profile | None:
+    """Use only approved, masked RGB pixels. A failed hint cannot block recording."""
+    if img.mode != "RGB" or min(img.size) < 1:
+        return None
+    try:
+        small = img.resize((160, 90), Image.Resampling.NEAREST)
+        edges = ImageChops.difference(small, ImageChops.offset(small, 1, 0)).convert("L")
+        area = min(6, (img.width * img.height - 1) // 2_000_000)
+        return area, min(4, int(edges.entropy())), small.getcolors(2048) is None
+    except (MemoryError, OSError, RuntimeError, ValueError):
+        return None
+
+
 class _Request(NamedTuple):
     ts: float
     used: int
@@ -77,6 +97,7 @@ class _Request(NamedTuple):
     full_limit: float
     preview_limit: float
     detail: bool
+    profile: _Profile | None
 
 
 class _Pending(NamedTuple):
@@ -85,6 +106,7 @@ class _Pending(NamedTuple):
     events: set
     borrowed: bool
     preview_cost: int = 0
+    profile: _Profile | None = None
 
 
 class DailyPacer:
@@ -104,12 +126,16 @@ class DailyPacer:
     def reset(self):
         """Forget transient hints on pause/exclusion. Do not refill the daily allowance."""
         self.last_paced = False
+        self._costs: dict[_Profile, tuple[float, float]] = {}
+        self._saved_at: dict[_Profile, float] = {}
+        self._estimated = 128 * 1024
         self._recent = set()
         self._preview_events = set()
         self._last_detail = float("-inf")
+        self._last_candidate = float("-inf")
         self._request = None
         if self._pending:
-            self._pending = self._pending._replace(events=set())
+            self._pending = self._pending._replace(events=set(), profile=None)
 
     def _fraction(self, local, ts, used, cap, *, legacy):
         if self._day != local.date():
@@ -123,7 +149,6 @@ class DailyPacer:
             self._latest_ts = ts
             self._earned = 0.
             self._cap = None
-            self._estimated = 128 * 1024
             self._preview_credit = self._released = 0.
         # A clock rewind must not count the same active minute twice.
         if ts < self._latest_ts:
@@ -135,12 +160,13 @@ class DailyPacer:
             self._active += 1
             self._latest = minute
         h = (self._active - 1 + (ts % 60) / 60) / 60
-        # 12% immediately and another 70% over eight active hours.
-        # The evening time release below already spends the reserve. A
-        # second large active-time release front-loads it, starving late
-        # hours. Keep a small trickle for shifts starting before 8 am.
+        # Keep an evening reserve for longer shifts. A constant percentage
+        # would make the smallest plans run out of context previews first.
+        # Start at 12%, release 65-70% across the first eight active hours.
+        reserve = min(.23, max(.18, 84 * MB / cap))
+        daytime = .70 if legacy else .88 - reserve
         overtime = .12 if legacy else .02
-        cold = .12 + .70 * min(h / 8, 1) + overtime * min(1, max(0, h - 8) / 17)
+        cold = .12 + daytime * min(h / 8, 1) + overtime * min(1, max(0, h - 8) / 17)
         hour = local.hour
         earlier = sum(self._hours[:hour]) + self._hours[hour] * (local.minute + local.second / 60) / 60
         learned = .12 + .78 * earlier / max(1, sum(self._hours))
@@ -170,6 +196,8 @@ class DailyPacer:
                     self._preview_events = saved.events
                     self._last_detail = saved.ts
             else:
+                if saved.profile is not None:
+                    self._saved_at[saved.profile] = saved.ts
                 self._last_picture = saved.ts
                 self._recent = saved.events
                 self._preview_events = set()
@@ -205,7 +233,7 @@ class DailyPacer:
         # favor the next full-size capture over a larger context thumbnail.
         # Priority events can still spend the full preview allowance.
         if (limit and self._last_picture != float("-inf") and not req.detail
-                and req.available < 6 * MAX_ALLOCATION
+                and req.available < max(6 * MAX_ALLOCATION, .03 * req.cap)
                 and req.used > .12 * req.cap + 3 * MAX_ALLOCATION):
             return min(limit, BLOCK)
         return limit
@@ -221,7 +249,7 @@ class DailyPacer:
         return self.can_preview and self._request.detail
 
     def plan(self, ts: float, used: int, cap: int, *, text: str = "", motion: bool = False,
-             estimate: int | None = None) -> str:
+             estimate: int | None = None, profile: _Profile | None = None) -> str:
         """Choose 'full', 'preview' or 'text' before any full image encoding.
 
         An optional estimate is a known allocation (e.g. a compact patch).
@@ -271,11 +299,41 @@ class DailyPacer:
         unseen = {kind for kind, _ in events - self._recent - self._preview_events}
         detail = bool(unseen & {"result", "incoming", "attachment"}) or (
             "value" in unseen and not motion and ts - self._last_detail >= 90)
-        self._request = _Request(ts, used, cap, events, estimate is None, available,
-                                 full, preview, detail)
-        # Probe slightly below the rolling cost to still admit cheaper UI.
+        # Known deltas bypass the predictor and never train the native cost.
+        if estimate is not None:
+            profile = None
         need = estimate if estimate is not None else self._estimated * .75
-        if full >= BLOCK and (due or full >= need):
+        if due:
+            need = 0
+        # An isolated amount or ID gets the same priority as before. In a
+        # table of continuously changing values, keep the small advance
+        # but still compare costs. Never throttle infrequent screenshots.
+        fresh_value = new_value and not any(kind == "value" for kind, _ in self._recent)
+        burst = 0 <= ts - self._last_candidate < 15
+        self._last_candidate = ts
+        if (profile is not None and burst and self._active >= 4 and self._end - ts > 60
+                and elapsed < 60 and not (urgent or fresh_value)):
+            # Favor cheaper pictures when many screens compete for the
+            # same few blocks. Share released headroom across a burst of
+            # 64 candidates with a floor for small documents. Stop shaping
+            # after a minute without a native save. High-resolution text
+            # gets more room, but never more than the hard daily cap.
+            # A class that has gone an hour without a confirmed native
+            # save can compete for the full released amount again.
+            pred, sampled = self._costs.get(profile, (None, 0.))
+            if pred is None or ts - self._saved_at.get(profile, float("-inf")) < 3600:
+                limit = max(80 * 1024, available / 64)
+                if profile[0] >= 3:
+                    limit += 40 * 1024
+                full = min(full, limit)
+            if pred is not None and 0 <= ts - sampled < 1800:
+                need = .90 * pred
+            else:
+                # A preceding photograph must not block a first document trial.
+                need = min(64 * 1024, .55 * self._estimated)
+        self._request = _Request(ts, used, cap, events, estimate is None, available,
+                                 full, preview, detail, profile)
+        if full >= max(BLOCK, need):
             return "full"
         self.last_paced = True
         if self.can_preview:
@@ -291,12 +349,17 @@ class DailyPacer:
         if req.native_probe:
             # Learn small native documents too, without mistaking frequent
             # one-block patch writes for the next full screenshot's size.
-            self._estimated = .85 * self._estimated + .15 * min(cost, 512 * 1024)
+            sample = min(cost, 512 * 1024)
+            self._estimated = .95 * self._estimated + .05 * sample
+            if req.profile is not None:
+                prev, _ = self._costs.get(req.profile, (sample, 0.))
+                self._costs[req.profile] = (.70 * prev + .30 * sample, req.ts)
         if cost > req.full_limit:
             self.last_paced = cost <= req.cap - req.used
             self._request = req._replace(preview_limit=min(req.preview_limit, cost - BLOCK))
             return False
-        self._pending = _Pending(req.used + cost, req.ts, req.events, cost > req.available)
+        self._pending = _Pending(req.used + cost, req.ts, req.events, cost > req.available,
+                                 profile=req.profile)
         self._request = None
         self.last_paced = False
         return True

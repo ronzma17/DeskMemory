@@ -23,7 +23,7 @@ from .privacy import (apply_mask, is_blank, load_settings, privacy_mask, setting
 from .redact import sensitive_boxes
 from . import advice, backup, budget, busy, cloud, diagnostics, jobs, retention, selfscreen
 from .pace import Pace, announce, system_sensors, TELL_AFTER
-from .pacing import DailyPacer
+from .pacing import DailyPacer, image_profile
 from .timing import SmartTiming
 from . import delta, preview
 from .crypto import write_encrypted
@@ -100,8 +100,11 @@ def _smart_shot(img, cfg, ts, key, remaining, fast, require_permitted, *,
         if (source and ".thumb." not in source.name
                 and source.parent.name == datetime.fromtimestamp(ts).date().isoformat()):
             estimate = budget.BLOCK
-    decision = (pacing.plan(ts, cap - remaining, cap, text=text, motion=motion, estimate=estimate)
-                if pacing is not None else "full")
+    decision = "full"
+    if pacing is not None:
+        profile = None if candidate or fast or motion else image_profile(img)
+        decision = pacing.plan(ts, cap - remaining, cap, text=text, motion=motion,
+                               estimate=estimate, profile=profile)
     if decision == "full":
         if not candidate:
             boxes = text_regions(lines, img.size)
