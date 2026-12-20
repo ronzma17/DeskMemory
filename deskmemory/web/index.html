@@ -338,6 +338,30 @@
     margin: 14px 0 6px; padding: 12px; background: var(--bg); border-radius: 10px; }
   .smartstats dt { font-size: 12px; color: var(--muted); }
   .smartstats dd { margin: 3px 0 0; font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .smartlog { margin: 14px 0 6px; padding: 12px 0; border-block: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  .smartlog .smartline { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; align-items: baseline; }
+  .smartlog .smartline b + span { margin-left: auto; color: var(--muted); }
+  .smartlog .smartbar { display: flex; height: 9px; border-radius: 9px; overflow: hidden; background: var(--line); margin: 8px 0; }
+  .smartlog .smartline i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; }
+  .smartlog .native { background-color: #1f9d66; }
+  .smartlog .preview { background-color: #5684d5; }
+  .smartlog .textonly { background-color: #9494a1; }
+  .smartlog summary { cursor: pointer; margin-top: 8px; font-size: 13px; font-weight: 600; }
+  .smartscroll { max-height: 244px; overflow: auto; margin-top: 6px; }
+  .smartscroll table { width: 100%; border-spacing: 0; font-size: 13px; }
+  .smartscroll :is(th,td) { text-align: right; white-space: nowrap; padding: 6px; border-bottom: 1px solid var(--line); }
+  .smartscroll tr th:first-child { text-align: left; padding-left: 0; }
+  .smartscroll thead th { position: sticky; top: 0; z-index: 1; background: var(--panel); color: var(--muted); font-weight: 600; white-space: normal; }
+  .smartscroll thead th:first-child { left: 0; z-index: 2; }
+  .smartscroll tbody th { position: sticky; left: 0; background: var(--panel); font-weight: 400; }
+  @media (max-width: 680px) {
+    .smartscroll :is(th,td) { padding: 5px 4px; font-size: 12px; }
+  }
+  .previewOnly { display: inline-block; flex: none; font-size: 11px; font-weight: 700; white-space: nowrap; padding: 1px 7px;
+    border-radius: 6px; color: var(--ink); background: color-mix(in srgb, #5684d5 17%, var(--panel)); }
+  #vPreviewOnly { color: #e3efff; background: #344876; }
+  #vPreviewOnly[hidden] { display: none; }
+  #vPreviewOnly:not([hidden]) + #vWhen { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .smartwarning:not(:empty) { margin-top: 8px; padding: 9px 12px; border-radius: 8px; background: color-mix(in srgb, #e8a326 20%, transparent); }
   .pvoff { color: #C2410C; font-weight: 700; border-radius: 4px; padding: 0 3px; } .pvoff:hover { background: #FFE2CC; }
   .viewas { display: inline-flex; align-items: center; gap: 4px; border: 1.5px dashed var(--edge); border-radius: 6px; padding: 0 4px 0 8px; min-height: 34px; margin-right: 6px; font-size: 13px; }
@@ -3444,7 +3468,7 @@ applyTheme(document.documentElement.dataset.theme);
 <div id="viewer" role="dialog" aria-modal="true" aria-label="Screenshot">
   <div class="vtop">
     <div class="vleft"><button id="vClose" class="vbtn icon round"></button><button id="vText" class="vbtn"></button>
-      <div class="grow"><div id="vWhere" class="ellip"></div><div class="vsub"><span id="vWhen" class="small"></span><button id="vNote" class="vnote" hidden></button></div></div></div>
+      <div class="grow"><div id="vWhere" class="ellip"></div><div class="vsub"><span id="vPreviewOnly" class="previewOnly" data-t="spSmartPreviewOnly" hidden></span><span id="vWhen" class="small"></span><button id="vNote" class="vnote" hidden></button></div></div></div>
     <div class="vmid"><div class="vacts" id="vActs" role="toolbar"></div><button id="vSel" class="vbtn vselt" hidden></button></div>
     <div class="vright"><span class="vnav"><button id="vPrev" class="vbtn icon"></button><button id="vNext" class="vbtn icon"></button></span></div>
   </div>
@@ -3608,10 +3632,16 @@ const I18N = {
     qsTitle: "Quick Search", qsAction: "Shortcut when the window is closed", qsFull: "Full window", qsClear: "Clear search on leaving Mini", qsLimit: "Maximum results",
     favStatemissing: "Screenshot not on this PC", favStatetext: "No screenshot saved", favStateerror: "Preview unavailable", favStatefile: "File not found here", favStatesess: "View timeline", favStateshot: "View record", favCopyPath: "Copy path",
     spSmartT: "Smart storage", spSmartOn: "Optimize new screenshots for readability and size",
-    spSmartAbout: "New screenshots keep their original dimensions. When smaller, layered images preserve detected text and compress backgrounds separately. Older versions cannot open layered images.",
+    spSmartAbout: "DeskMemory checks again as pages finish loading or typing pauses. Full screenshots keep their original dimensions, including 4K. DeskMemory can save just the changed areas and compress backgrounds separately. Use this version to read the new formats.",
     spSmartPick: "After the full screenshot period, clean-up prioritizes new text, attachments, status changes and distinct images. It permanently removes other eligible pictures. Favorites and uploads stay protected.",
     spSmartSwitch: "Turning this on changes the default weekly clean-up to daily. Custom schedules stay as set. If automatic clean-up is off, it stays off.",
-    spSmartCap: "DeskMemory spreads {0} MB through the day and reserves space for later activity and important changes. Some captures save only searchable text even before the limit. The budget resets at local midnight. Manual screenshots are separate.",
+    spSmartCap: "DeskMemory spreads {0} MB across the day and reserves space for important changes. Some records may have a smaller preview or only searchable text. The budget resets at local midnight. Manual screenshots are separate.",
+    spSmartDailyCap: "Current daily limit", spSmartPressure: "Disk space is low. DeskMemory adjusts the daily limits temporarily. Your settings stay unchanged.",
+    spSmartPeriod: "Last 14 days", spSmartCoverage: "{0}% with an image, including previews", spSmartBreakdown: "Daily breakdown",
+    spSmartNative: "Original size", spSmartPreview: "Preview", spSmartText: "Text only", spSmartDay: "Date", spSmartDelta: "Changes only", spSmartReuse: "Reused", spSmartWrites: "Images written",
+    spSmartEmpty: "Daily counts appear after you start recording with Smart storage.",
+    spSmartDetails: "Counts reflect what was saved at capture time. Original-size images include those stored as changes or reused. Written bytes include only new encrypted image data before clean-up. Disk usage can differ.",
+    spSmartPreviewOnly: "Preview only", spSmartPreviewInfo: "Only a smaller copy was saved. Fine print may be harder to read.",
     spSmartNear: "Less than 1 MB left today. If an automatic screenshot won’t fit, only its searchable text is saved.",
     spSmartPaused: "Daily limit reached. Automatic recording is saving text only until local midnight. Manual screenshots still work.",
     spSmartManual: "For images older than the period you choose, clean-up keeps key screenshots and permanently deletes other eligible pictures. Favorites and uploads stay protected.",
@@ -3831,10 +3861,16 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     qsTitle: "快速搜索", qsAction: "窗口关闭时用快捷键打开", qsFull: "完整窗口", qsClear: "退出小窗口时清空搜索", qsLimit: "最多显示结果数",
     favStatemissing: "本机未找到截图", favStatetext: "未保存截图", favStateerror: "预览加载失败", favStatefile: "原位置未找到文件", favStatesess: "查看时间线", favStateshot: "查看记录", favCopyPath: "复制路径",
     spSmartT: "智能存储", spSmartOn: "兼顾新截图的清晰度和文件大小",
-    spSmartAbout: "新截图保留原始尺寸。分层压缩能明显省空间时，会无损保留识别到的文字区域，单独压缩背景。旧版本无法打开分层图片。",
+    spSmartAbout: "页面加载完成或输入停顿时，应用会尝试再次检查画面。完整截图保留原始尺寸，支持 4K。画面局部变化时可只存变化区域，背景可单独压缩。请用本版应用读取新格式。",
     spSmartPick: "完整截图到期后，清理时优先保留包含新文字、附件、状态变化或不同画面的截图，其余符合清理条件的图片将永久删除。收藏和上传的图片不受影响。",
     spSmartSwitch: "开启后，默认的每周清理会改为每天。自选的清理频率不变。如果已关闭自动清理，将保持关闭。",
-    spSmartCap: "每天 {0} MB 分时使用，为晚些时候和重要变化留出空间。高峰时部分记录可能提前只存可搜索的文字，额度在当地午夜重置。手动截图不受影响。",
+    spSmartCap: "每天 {0} MB 分时使用，为重要变化预留空间。部分记录可能只保存小尺寸预览图或可搜索的文字。额度在当地午夜重置，手动截图不受影响。",
+    spSmartDailyCap: "当前每日上限", spSmartPressure: "磁盘空间不足，应用会临时调整每日额度。你设置的预算保持不变。",
+    spSmartPeriod: "近 14 天", spSmartCoverage: "有图记录占 {0}%（含预览图）", spSmartBreakdown: "每日明细",
+    spSmartNative: "原尺寸", spSmartPreview: "预览图", spSmartText: "仅文字", spSmartDay: "日期", spSmartDelta: "局部增量", spSmartReuse: "复用图片", spSmartWrites: "图片写入量",
+    spSmartEmpty: "开启智能存储并录制后，这里会显示每日统计。",
+    spSmartDetails: "按录制时的保存方式统计。原尺寸包含局部增量和复用的图片。写入量为清理前新写入的加密图片大小，可能与当前磁盘占用不同。",
+    spSmartPreviewOnly: "仅预览图", spSmartPreviewInfo: "此记录只保存了小尺寸预览图，放大后小字可能不清楚。",
     spSmartNear: "今日自动截图额度剩余不足 1 MB。放不下的截图只保存可搜索的文字。",
     spSmartPaused: "已达到今日上限。自动记录只保存文字，午夜恢复自动保存图片。仍可手动截图。",
     spSmartManual: "对于超过下方所选天数的截图，清理时只保留关键截图，其余符合清理条件的图片将永久删除。收藏和上传的图片不受影响。",
@@ -4054,10 +4090,16 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     qsTitle: "快速搜尋", qsAction: "視窗關閉時使用快速鍵開啟", qsFull: "完整視窗", qsClear: "離開小視窗時清空搜尋", qsLimit: "最多顯示結果數",
     favStatemissing: "本機未找到截圖", favStatetext: "未儲存截圖", favStateerror: "預覽載入失敗", favStatefile: "原位置找不到檔案", favStatesess: "查看時間軸", favStateshot: "查看記錄", favCopyPath: "複製路徑",
     spSmartT: "智慧儲存", spSmartOn: "兼顧新截圖的清晰度和檔案大小",
-    spSmartAbout: "新截圖保留原始尺寸。分層壓縮能明顯節省空間時，會無損保留辨識到的文字區域，單獨壓縮背景。舊版本無法開啟分層圖片。",
+    spSmartAbout: "頁面載入完成或輸入暫停時，應用程式會嘗試再次檢查畫面。完整截圖保留原始尺寸，支援 4K。畫面局部變動時可只儲存變動區域，背景可單獨壓縮。請用本版應用程式讀取新格式。",
     spSmartPick: "完整截圖到期後，清理時優先保留包含新文字、附件、狀態變化或不同畫面的截圖，其餘符合清理條件的圖片將永久刪除。收藏和上傳的圖片不受影響。",
     spSmartSwitch: "開啟後，預設的每週清理會改為每天。自訂的清理頻率不變。如果已關閉自動清理，將維持關閉。",
-    spSmartCap: "每天 {0} MB 分時使用，為稍後的活動和重要變化預留空間。尖峰時段部分紀錄可能提前只儲存可搜尋的文字，額度在當地午夜重設。手動截圖不受影響。",
+    spSmartCap: "每天 {0} MB 分時使用，為重要變化預留空間。部分紀錄可能只儲存小尺寸預覽圖或可搜尋的文字。額度在當地午夜重設，手動截圖不受影響。",
+    spSmartDailyCap: "目前每日上限", spSmartPressure: "磁碟空間不足，應用程式會暫時調整每日額度。你設定的預算維持不變。",
+    spSmartPeriod: "近 14 天", spSmartCoverage: "有圖紀錄佔 {0}%（含預覽圖）", spSmartBreakdown: "每日明細",
+    spSmartNative: "原始尺寸", spSmartPreview: "預覽圖", spSmartText: "僅文字", spSmartDay: "日期", spSmartDelta: "局部變動", spSmartReuse: "重複使用", spSmartWrites: "圖片寫入量",
+    spSmartEmpty: "啟用智慧儲存並錄製後，這裡會顯示每日統計。",
+    spSmartDetails: "依錄製時的儲存方式統計。原始尺寸包含局部變動和重複使用的圖片。寫入量為清理前新寫入的加密圖片大小，可能與目前磁碟用量不同。",
+    spSmartPreviewOnly: "僅預覽圖", spSmartPreviewInfo: "這筆紀錄只儲存了小尺寸預覽圖，放大後小字可能不清楚。",
     spSmartNear: "今日自動截圖額度剩餘不足 1 MB。放不下的截圖只儲存可搜尋的文字。",
     spSmartPaused: "已達今日上限。自動記錄只儲存文字，午夜恢復自動儲存圖片。仍可手動截圖。",
     spSmartManual: "清理時會從超過下方所選天數的截圖中保留關鍵截圖，其餘符合清理條件的圖片將永久刪除。收藏和上傳的圖片不受影響。",
@@ -4304,6 +4346,7 @@ function viewerLabels() {
   set("vDel", "del", "", t("vDel") + " (Delete)");
   set("vSel", "sel", t("ed_select"), t("edSelTip"));
   $("vTxtT").textContent = t("text");
+  $("vPreviewOnly").title = t("spSmartPreviewInfo");
   if (!$("vCopyTxt").classList.contains("done")) $("vCopyTxt").innerHTML = VSVG(VI.copy) + esc(t("vCopyTxt"));
   set("zOut", "minus", "", t("zoomOut")); set("zIn", "plus", "", t("zoomIn"));
   $("zActual").title = t("zoomActual"); $("zActual").setAttribute("aria-label", t("zoomActual"));
@@ -5289,7 +5332,8 @@ async function search(q, noteKey, results) {
   const r = results || await api(`/api/search?q=${encodeURIComponent(q)}`);
   const when = (h) => {
     const span = h.frames > 1 && fmt(h.last_ts, false) !== fmt(h.ts, false) ? `–${fmt(h.last_ts, false)}` : "";
-    return `${fmt(h.ts)}${span}${h.frames > 1 ? t("onScreens", h.frames) : ""}${h.image === "key" ? t("keyShot") : ""}`;
+    const preview = h.image === "preview" ? ` <span class="previewOnly" title="${esc(t("spSmartPreviewInfo"))}">${t("spSmartPreviewOnly")}</span>` : "";
+    return `${fmt(h.ts)}${span}${h.frames > 1 ? t("onScreens", h.frames) : ""}${h.image === "key" ? t("keyShot") : ""}${preview}`;
   };
   const hits = r.hits.map((h, k) => {
     const pic = picOr(h, 240, "thumb") || `<div class="noimg">${t("noShot")}</div>`;
@@ -13519,6 +13563,7 @@ async function openViewer(id, query = "") {
   $("vWhere").textContent = `${(c.app || "").replace(/\.exe$/i, "")} — ${c.title || ""}`;
   $("vWhere").title = $("vWhere").textContent;
   $("vWhen").textContent = fmt(c.ts) + (c.image === "key" ? t("keyShot") : "");
+  $("vPreviewOnly").hidden = c.image !== "preview";
   $("vImg").classList.remove("zoom");
   // The strip uses this same thumbnail. Never use preview coordinates for zoom, OCR or editing.
   $("vImg").innerHTML = c.image ? `<img class="vpreview" src="${img(c.id)}&w=240" alt="">
@@ -15571,16 +15616,33 @@ function drawSmartStorage(S, saved, sel) {
         <div class="small" id="spSmartSwitch">${t("spSmartSwitch")}</div>
       </div>
       <div id="spSmartOptions" hidden>
+        <div id="spSmartPressure" class="smartwarning" role="status"></div>
         <div id="spSmartPaused" class="smartwarning" role="status"></div>
         <dl class="smartstats">
           <div><dt>${t("spSmartToday")}</dt><dd id="spSmartToday"></dd></div>
+          <div><dt>${t("spSmartDailyCap")}</dt><dd id="spSmartDailyCap"></dd></div>
           <div><dt>${t("spSmartEffective")}</dt><dd id="spSmartEffective"></dd></div>
           <div><dt>${t("spSmartYear")}</dt><dd id="spSmartYear"></dd></div>
         </dl>
         <div class="small" id="spSmartAnnual"></div>
         <div id="spSmartWarning" class="smartwarning" role="status"></div>
+        <section id="spSmartHistory" class="smartlog" aria-labelledby="spSmartPeriod" hidden>
+          <div class="smartline"><b id="spSmartPeriod">${t("spSmartPeriod")}</b><span id="spSmartCoverage"></span></div>
+          <div id="spSmartCounts"></div>
+          <details id="spSmartBreakdown">
+            <summary>${t("spSmartBreakdown")}</summary>
+            <div class="smartscroll" tabindex="0" role="region" aria-label="${esc(t("spSmartBreakdown"))}">
+              <table aria-describedby="spSmartDetails">
+                <thead><tr>${["Day","Writes","Native","Preview","Text","Delta","Reuse"].map(key =>
+                  `<th scope="col">${t("spSmart" + key)}</th>`).join("")}</tr></thead>
+                <tbody id="spSmartDays"></tbody>
+              </table>
+            </div>
+            <div class="small" id="spSmartDetails">${t("spSmartDetails")}</div>
+          </details>
+        </section>
         <label class="kprow"><b>${t("spSmartRecent")}</b>
-          ${sel("spSmartRecent", S.recent_budget_mb, mb([400, 500, 600, 650, 800]))}</label>
+          ${sel("spSmartRecent", S.recent_budget_mb, mb([300, 350, 400, 500, 600, 650, 800]))}</label>
         <label class="kprow"><b>${t("spSmartKeys")}</b>
           ${sel("spSmartKeys", S.key_budget_mb, mb([20, 25, 30, 35, 40, 50]))}</label>
         <label class="kprow"><b>${t("spSmartTarget")}</b>
@@ -15590,10 +15652,14 @@ function drawSmartStorage(S, saved, sel) {
   }
   $("spSmartSwitch").hidden = S.smart_storage;
   $("spSmartOptions").hidden = !S.smart_storage;
-  $("spSmartCap").textContent = t("spSmartCap", S.recent_budget_mb);
+  const limit = S.smart_storage && Number.isFinite(S.effective_recent_budget_mb) ? S.effective_recent_budget_mb : S.recent_budget_mb;
+  $("spSmartCap").textContent = t("spSmartCap", limit);
+  $("spSmartDailyCap").textContent = Number.isFinite(limit) ? limit + " MB" : "—";
+  $("spSmartPressure").textContent = S.disk_pressure ? t("spSmartPressure") : "";
+  drawSmartDays(S.smart_storage ? S.smart_days : null);
   const today = S.today_shot_bytes, year = S.projected_year_bytes;
   // The recorder accounts in 4 KiB blocks and skips frames that won't fit.
-  const remaining = S.recent_budget_mb * 1e6 - today;
+  const remaining = limit * 1e6 - today;
   $("spSmartPaused").textContent = remaining < 4096 ? t("spSmartPaused") : remaining < 1e6 ? t("spSmartNear") : "";
   $("spSmartToday").textContent = Number.isFinite(today) ? (today === 0 ? "0 B" : fmtBytes(today)) : "—";
   $("spSmartEffective").textContent = Number.isFinite(S.effective_key_budget_mb) ? S.effective_key_budget_mb + " MB" : "—";
@@ -15605,7 +15671,7 @@ function drawSmartStorage(S, saved, sel) {
   if (target && S.bytes > target) warning = t("spSmartExceeded");
   else if (target && projected) {
     if (year > target) warning = t("spSmartConflict");
-    else if (S.effective_key_budget_mb < S.key_budget_mb) warning = t("spSmartReduced");
+    else if (!S.disk_pressure && S.effective_key_budget_mb < S.key_budget_mb) warning = t("spSmartReduced");
     else if (S.storage_over_target) warning = t("spSmartConflict");
   }
   $("spSmartWarning").textContent = warning;
@@ -15624,6 +15690,36 @@ function drawSmartStorage(S, saved, sel) {
       }
     };
   }
+}
+function drawSmartDays(days) {
+  // These are counters at capture time. A reused or incremental picture
+  // contributes once to the original-size count, never twice to coverage.
+  const enabled = Array.isArray(days);
+  const rows = enabled ? days.filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d?.day)).slice(-14).reverse() : [];
+  const count = n => Number.isSafeInteger(n) && n >= 0 ? n : 0;
+  const number = n => n.toLocaleString(LANG);
+  const cells = [0, 0, 0];
+  $("spSmartHistory").hidden = !enabled;
+  $("spSmartBreakdown").hidden = !rows.length;
+  $("spSmartDays").innerHTML = rows.map(d => {
+    const native = ["webp", "jpeg", "avif", "dmr", "delta", "duplicate"].reduce((n, key) => n + count(d[key]), 0);
+    const parts = [native, count(d.preview), count(d.ocr_only)];
+    parts.forEach((n, i) => cells[i] += n);
+    const bytes = count(d.image_bytes);
+    return `<tr><th scope="row"><time datetime="${d.day}">${d.day.slice(5)}</time></th>
+      <td>${bytes ? fmtBytes(bytes) : "0 B"}</td>
+      ${[...parts, count(d.delta), count(d.duplicate)].map(n => `<td>${number(n)}</td>`).join("")}</tr>`;
+  }).join("");
+  const total = cells[0] + cells[1] + cells[2];
+  const coverage = total ? Math.floor(1000 * (cells[0] + cells[1]) / total) / 10 : 0;
+  $("spSmartCoverage").textContent = total ? t("spSmartCoverage", number(coverage)) : "";
+  const labels = ["spSmartNative", "spSmartPreview", "spSmartText"];
+  const colors = ["native", "preview", "textonly"];
+  $("spSmartCounts").innerHTML = total ? `
+    <div class="smartbar" aria-hidden="true">${cells.map((n, i) => `<i class="${colors[i]}" style="flex:${n}"></i>`).join("")}</div>
+    <div class="smartline">${cells.map((n, i) =>
+      `<span><i class="${colors[i]}" aria-hidden="true"></i>${t(labels[i])} <strong>${number(n)}</strong></span>`).join("")}</div>`
+    : enabled ? `<div class="small">${t("spSmartEmpty")}</div>` : "";
 }
 function storageKeepNote(S) {
   if (!S.keep_shots) return t("spSmartForever");
@@ -16819,11 +16915,11 @@ const mini = (() => {
     for (const u of data.uploads || []) add("upload", u, u.name, u.snippet, u.ts);
     rows = items.sort((a,b) => (b.ts || 0) - (a.ts || 0)).slice(0, settings?.quick_limit || 5);
     msg.innerHTML = rows.length ? "" : statusLine(16,t("qsNone"));
-    rows.forEach(({kind, title, detail, ts}, i) => {
+    rows.forEach(({kind, value, title, detail, ts}, i) => {
       const el = document.createElement("button");
       el.id = "miniRow" + i; el.className = "miniRow"; el.role = "option"; el.tabIndex = -1;
       el.innerHTML = "<em></em><span><b></b><small></small></span><time></time>";
-      el.querySelector("em").textContent = t("qsKind_" + kind);
+      el.querySelector("em").textContent = kind === "shot" && value.image === "preview" ? t("spSmartPreviewOnly") : t("qsKind_" + kind);
       el.querySelector("b").textContent = title || t("qsKind_" + kind);
       el.querySelector("small").textContent = detail || "";
       if (ts) el.querySelector("time").textContent = fmt(ts).slice(5);

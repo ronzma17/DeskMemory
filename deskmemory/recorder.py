@@ -24,6 +24,8 @@ from .redact import sensitive_boxes
 from . import advice, backup, budget, busy, cloud, diagnostics, jobs, retention, selfscreen
 from .pace import Pace, announce, system_sensors, TELL_AFTER
 from .pacing import DailyPacer
+from .timing import SmartTiming
+from . import delta, preview
 from .crypto import write_encrypted
 from .instance import SingleInstance
 from .storage_metrics import Metrics
@@ -44,7 +46,7 @@ VIDEO_RUN = 5       # ... 5 times in a row: take it 3x less often, until you swi
 
 def _write_shot(data: bytes, ext: str, cfg: Config, ts: float, key: bytes) -> str:
     """The only bytes written to shots/ are encrypted, including the staging file."""
-    if ext not in (".jpg", ".webp", ".avif", ".dmr"):
+    if ext not in (".jpg", ".webp", ".avif", ".dmr", ".dmd", ".preview.webp"):
         raise ValueError("Unknown automatic screenshot format")
     dt = datetime.fromtimestamp(ts)
     folder = cfg.shots_dir / dt.strftime("%Y-%m-%d")
@@ -74,28 +76,67 @@ def save_image(img: Image.Image, cfg: Config, ts: float, key: bytes) -> str:
 
 
 def _smart_shot(img, cfg, ts, key, remaining, fast, require_permitted, *,
-                pacing=None, cap=0, text="", lines=(), motion=False):
-    """Only called for approved, already masked pixels. An over-budget frame keeps OCR."""
+                pacing=None, cap=0, text="", lines=(), motion=False,
+                media=None, surface=None, allow_preview=True):
+    """Only process approved pixels. Admission happens before full encoding."""
     from .shotcodec import encode, text_regions
     if pacing is not None:
         pacing.last_paced = False
     if remaining < budget.BLOCK:
         return ""
-    boxes = text_regions(lines, img.size)
-    # Unlocated text may be over a photograph. Keep the whole screen at
-    # native resolution when the OCR service returns no usable geometry.
-    if not boxes and text.strip():
-        boxes = None
-    ext, data = encode(img, fast=fast, boxes=boxes, motion=motion)
-    require_permitted()  # consent or rules can change while the encoder is working
-    cost = budget._round(len(data) + 32)
-    if cost > remaining:
-        return ""
-    if pacing is not None:
-        if not pacing.decide(ts, cap - remaining, cap, cost, text=text, motion=motion):
-            return ""
+    candidate = None
+    if media is not None:
+        try:
+            candidate = media.candidate(img, ts, surface, motion)
+        except Exception:
+            # An old, damaged or concurrently forgotten picture must not
+            # prevent a fresh, independent capture.
+            media.reset()
         require_permitted()
-    return _write_shot(data, ext, cfg, ts, key)
+    estimate = None
+    if candidate:
+        ext, data, source = candidate
+        estimate = budget._round(len(data) + 32)
+        if (source and ".thumb." not in source.name
+                and source.parent.name == datetime.fromtimestamp(ts).date().isoformat()):
+            estimate = budget.BLOCK
+    decision = (pacing.plan(ts, cap - remaining, cap, text=text, motion=motion, estimate=estimate)
+                if pacing is not None else "full")
+    if decision == "full":
+        if not candidate:
+            boxes = text_regions(lines, img.size)
+            if not boxes and text.strip():
+                boxes = None
+            ext, data = encode(img, fast=fast, boxes=boxes, motion=motion)
+            source = None
+        cost = estimate if candidate else budget._round(len(data) + 32)
+        if (pacing is None or pacing.admit(cost)) and cost <= remaining:
+            require_permitted()
+            if source:
+                try:
+                    return media.link(source, ts, key, data)
+                except (OSError, ValueError, NotImplementedError):
+                    # Unsupported filesystem or concurrently retired source.
+                    # Re-evaluate the actual standalone cost, never copy a
+                    # large file on the strength of a one-block reservation.
+                    actual = budget._round(len(data) + 32)
+                    if actual != estimate and pacing is not None:
+                        decision = pacing.plan(ts, cap - remaining, cap, text=text,
+                                               motion=motion, estimate=actual)
+                        if decision == "full" and not pacing.admit(actual):
+                            decision = "preview"
+                    if decision == "full" and actual <= remaining:
+                        require_permitted()
+                        return _write_shot(data, ".webp", cfg, ts, key)
+            else:
+                return _write_shot(data, ext, cfg, ts, key)
+    if decision != "text" and allow_preview and pacing is not None and pacing.can_preview:
+        require_permitted()
+        small = preview.encode(img)
+        if small and pacing.admit_preview(budget._round(len(small) + 32)):
+            require_permitted()
+            return _write_shot(small, ".preview.webp", cfg, ts, key)
+    return ""
 
 
 def stored_size(img: Image.Image) -> Image.Image:
@@ -200,7 +241,7 @@ def _check_failed_write(store, cfg, rel_path, revision):
         path = retention.managed_media(cfg.data_dir, rel_path)
         if (path.parent.parent != cfg.data_dir.resolve() / "shots" or path.parent.is_symlink() or path.is_symlink()
                 or path.parent.name in ("", "..")
-                or not path.name.endswith((".jpg.enc", ".webp.enc", ".avif.enc", ".dmr.enc"))):
+                or not path.name.endswith((".jpg.enc", ".webp.enc", ".avif.enc", ".dmr.enc", ".dmd.enc"))):
             return
         row = store.conn.execute("SELECT id FROM captures WHERE image_path=? LIMIT 1", (rel_path,)).fetchone()
         if row:
@@ -245,6 +286,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     retry_picture = None
     daily = budget.RecentBudget()
     pacing = DailyPacer(store)
+    media = delta.Session(store)
+    timing = SmartTiming()
     metrics = Metrics()
     retries = FrameRetries()
     ocr = MultiOcr(cfg.ocr_languages)
@@ -331,6 +374,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 local.reset()
                 daily.reset()
                 pacing.reset()
+                media.reset()
+                timing.reset()
                 if not settings.smart_storage:
                     metrics.reset()
                 retries.reset()
@@ -435,7 +480,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     # ONCE when you switch to another window, so one open for two seconds isn't missed.
     # A window whose picture changes a lot every time (a video) is taken 3x less often.
     last_grab, last_win, video_run = -1e9, None, 0
-    disk_at, disk_low = -1e9, False
+    disk_at, disk_low, free = -1e9, False, None
     deadline = time.monotonic() + minutes * 60 if minutes else None
     previous_generation = -1
     try:
@@ -446,6 +491,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 last_win = None
                 local.reset()
                 pacing.reset()
+                media.reset()
+                timing.reset()
                 last_surface = None
                 control.status = "paused"
                 control.stop.wait(1.0)
@@ -498,6 +545,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
             if new_app:
                 video_run = 0
                 langs.switch()
+            changed = last_win is not None and last_win != (app, hash(title))
             last_win = (app, hash(title))
             if slow in ("fullscreen", "busy", "slow", "paused", "paused_fullscreen"):
                 switched = False          # the PC needs the room: window switches wait their turn too
@@ -505,7 +553,15 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 control.status = ("not capturing: something is full screen" if slow == "paused_fullscreen"
                                   else "not capturing: the disk is almost full" if slow == "paused_disk"
                                   else "not capturing: the computer is busy")
-            if slow.startswith("paused") or (not switched and started - last_grab < every):
+            due = switched or started - last_grab >= every
+            if settings.smart_storage and not cfg.interval_fixed and not slow:
+                due = timing.due(started, last_grab, every, switched=switched, changed=changed, new_app=new_app)
+            else:
+                timing.reset()
+            if slow.startswith("paused") or not due:
+                if slow.startswith("paused"):
+                    media.reset()
+                    pacing.reset()
                 title = None
                 control.stop.wait(max(0.0, TICK_SEC - (time.monotonic() - started)))
                 continue
@@ -527,6 +583,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 retries.reset()
                 local.reset()
                 pacing.reset()
+                media.reset()
+                timing.reset()
                 last_surface = None
                 st["skipped_privacy"] += 1
             else:
@@ -631,23 +689,33 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                     kept = stored_size(img) if keep_picture and not smart else img
                                     require_permitted()
                                     if smart:
-                                        cap = settings.recent_budget_mb * budget.MB
+                                        if not cfg.interval_fixed and not slow:
+                                            timing.observe(started, text)
+                                        cap = budget.pressure_adjusted(settings, free).recent_budget_mb * budget.MB
                                         remaining = cap - daily.used(cfg.data_dir, ts)
                                         rel_path = _smart_shot(kept, cfg, ts, store.key, remaining,
                                                                slow in ("busy", "slow") or pacer.on_battery(),
                                                                require_permitted, pacing=pacing, cap=cap,
-                                                               text=text, lines=lines, motion=video_run >= VIDEO_RUN)
+                                                               text=text, lines=lines, motion=video_run >= VIDEO_RUN,
+                                                               media=media, surface=surface, allow_preview=not second_look)
                                     else:
                                         rel_path = save_image(kept, cfg, ts, store.key) if keep_picture else ""
+                                    if not smart:
+                                        media.reset()
                                     if second_look and not rel_path:
                                         raise _StillDeferred()
                                     revision = (_revision(cfg.data_dir / rel_path)
                                                 if rel_path and rel_path.startswith("shots/") else None)
                                     try:
                                         require_permitted()
+                                        size = kept.size
+                                        if rel_path.endswith(".preview.webp.enc"):
+                                            scale = preview.EDGE / max(size)
+                                            size = tuple(max(1, round(n*scale)) for n in size)
+                                        options = {"smart_media": media} if smart else {}
                                         cid = store.add(ts=ts, image_path=rel_path, dhash=str(h), app=app,
-                                                        window_title=saved_title, size=kept.size, text=text,
-                                                        ocr_ms=ocr_ms, before_commit=require_permitted)
+                                                        window_title=saved_title, size=size, text=text,
+                                                        ocr_ms=ocr_ms, before_commit=require_permitted, **options)
                                     except Exception:
                                         cid = _check_failed_write(store, cfg, rel_path, revision)
                                         if cid is None:
@@ -655,11 +723,14 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                     detector.last_kept = h
                                     if settings.smart_storage:
                                         local.commit(img)
+                                        written = 0
                                         if revision is not None:
-                                            daily.observe(cfg.data_dir, ts, revision[1])
-                                        elif smart and pacing.last_paced:
+                                            media.committed(cid, rel_path)
+                                            written = 0 if media.reuse else revision[1]
+                                            daily.observe(cfg.data_dir, ts, media.link_cost if media.reuse else written)
+                                        if smart and (pacing.last_paced or rel_path.endswith(".preview.webp.enc")):
                                             retry_picture = (token, started + 120)
-                                        sample = (cid, ts, rel_path, revision[1] if revision else 0,
+                                        sample = (cid, ts, rel_path, written,
                                                   keep_picture, smart and pacing.last_paced)
                                     retries.reset()
                                     st["kept"] += 1

@@ -179,6 +179,8 @@ def hit_json(h) -> dict:
 
 
 def _kind(rel: str) -> str:
+    if rel and ".preview." in rel:
+        return "preview"
     return "" if not rel else ("key" if ".thumb." in rel else "full")
 
 
@@ -2072,6 +2074,7 @@ class Api:
             return hit[1]
         from . import packs, uploads
         total = full = keys = up_bytes = drive_files = 0
+        linked = set()
         with self.store.lock:
             kept = {os.path.normpath(os.path.join(self.data_dir, rel)) for rel in packs.kept_images(self.store)}
         per_day: dict = {}
@@ -2086,13 +2089,23 @@ class Api:
                             if e.is_dir(follow_symlinks=False):
                                 stack.append(e.path)
                             elif e.is_file(follow_symlinks=False):
-                                n = e.stat(follow_symlinks=False).st_size
-                                total += n
+                                st = e.stat(follow_symlinks=False)
+                                n = st.st_size
+                                if e.path.startswith(shots + os.sep) and os.name == "nt":
+                                    st = os.stat(e.path, follow_symlinks=False)
+                                size = n
+                                if st.st_nlink > 1 and st.st_ino:
+                                    identity = st.st_dev, st.st_ino
+                                    if identity in linked:
+                                        size = 0
+                                    linked.add(identity)
+                                total += size
                                 if (e.path.endswith(".enc") and (
                                         (e.path.startswith(ups) and n <= uploads.BIG + 64)
                                         or (e.path.startswith(shots + os.sep) and
                                             (e.path in kept or packs.eligible("shots/" + e.name))))):
                                     drive_files += n
+                                n = size
                                 if e.path.startswith(ups) or (e.path.startswith(shots) and e.name.startswith("up_")):
                                     up_bytes += n                   # 12-10: what you uploaded, on its own
                                 elif e.path.startswith(shots):      # screenshots: full or key
@@ -2127,12 +2140,18 @@ class Api:
             lst = uploads.listing(self.store, Path(self.data_dir))
         up_n = sum(1 for x in lst if x["kind"] == "file")
         pic = [x for x in lst if x["kind"] == "picture"]
+        from . import storage_metrics
+        adjusted = budget.pressure_adjusted(s, free if disk else None)
+        with self.store.lock:
+            smart_days = storage_metrics.read(self.store) if s.smart_storage else []
         projection = budget.project_for_store(self.store, self.data_dir, s, every if on else 0)
         estimate = projection["projected_gb"] if on and s.keep_screenshots_days else None
         exceeded = bool(s.smart_storage and s.storage_limit_gb and total > s.storage_limit_gb * budget.GB)
         r = {"bytes": total, "drive_files": drive_files, "shots_full": full, "shots_key": keys, "data": total - full - keys - up_bytes,
              **{k: getattr(s, k) for k in STORAGE_PREFS},
              "today_shot_bytes": budget.recent_today(self.data_dir),
+             "effective_recent_budget_mb": adjusted.recent_budget_mb,
+             "smart_days": smart_days, "disk_pressure": adjusted != s,
              "projected_year_bytes": round(estimate * budget.GB) if estimate is not None else None,
              "effective_key_budget_mb": projection["effective_key_mb"],
              "storage_over_target": exceeded or (estimate is not None and projection["budget_warning"]),
@@ -2153,7 +2172,7 @@ class Api:
         k = self._settings().keep_screenshots_days or 7
         return [x for x in sorted({k, 3, 1}, reverse=True) if x <= k]
 
-    def _picture_plan(self, settings, keep, now):
+    def _picture_plan(self, settings, keep, now, *, preview_costs=None):
         """One-off cleanup must never apply the age limits for keys or history."""
         import contextlib
         import dataclasses
@@ -2165,7 +2184,8 @@ class Api:
             with contextlib.closing(Store(self.store.db_path, self.store.key)) as reader:
                 every = retention.auto_every(reader) if reader.get_meta(retention.CONFIRMED) == "1" else 0
                 mb = budget.project_for_store(reader, self.data_dir, settings, every)["effective_key_mb"]
-                return retention.make_plan(reader, Path(self.data_dir), s, now, measure=False, key_mb=mb)
+                return retention.make_plan(reader, Path(self.data_dir), s, now, measure=False, key_mb=mb,
+                                           preview_costs=preview_costs)
         with self.store.lock:
             return retention.make_plan(self.store, Path(self.data_dir), s, now, measure=False)
 
@@ -2181,9 +2201,10 @@ class Api:
         from . import retention
         s = self._settings()
         out, sizes = [], {}
+        preview_costs = {}  # One request only. Cleanup remeasures independently.
         now = time.time()
         for k in self._keeps():
-            plan = self._picture_plan(s, k, now)
+            plan = self._picture_plan(s, k, now, preview_costs=preview_costs)
             est = retention.thumb_estimate(plan.width)
 
             def size(rel):
@@ -2194,7 +2215,7 @@ class Api:
                         sizes[rel] = 0
                 return sizes[rel]
             if plan.smart:
-                free = plan.bytes_now - plan.bytes_kept
+                free = max(0, plan.bytes_now - plan.bytes_kept)
             else:
                 free = sum(size(r) for _, r in plan.to_drop) + sum(
                     max(0, size(r) - est) for _, r in plan.to_keyframe if r.lower().endswith((".jpg.enc", ".jpeg.enc")))
@@ -2752,14 +2773,10 @@ class Api:
             key = (pic, width)
             if key in self._thumbs:
                 return self._thumbs[key]
-        data = self._stored_image(cid)
-        if data is None:
+        im = self._picture_pixels(cid, pic)
+        if im is None:
             return None
         import io
-
-        from . import regions
-        from PIL import Image
-        im = regions.decode(data) if regions.is_region(data) else Image.open(io.BytesIO(data))
         im.thumbnail((width, width * 2))
         buf = io.BytesIO()
         im.convert("RGB").save(buf, "JPEG", quality=75)
@@ -2776,6 +2793,22 @@ class Api:
         data = self._stored_image(cid)
         return portable(data) if data is not None else None
 
+    def _picture_pixels(self, cid, identity):
+        # Avoid a 4K lossless re-encode and a second decode on thumbnails
+        # and text selection. The caller rechecks identity before caching.
+        from . import crypto, regions, retention
+        from PIL import Image
+        if identity[2].endswith(".dmd.enc"):
+            path = retention.managed_media(self.data_dir, identity[2])
+            try:
+                return crypto.open_image(self.store.key, path)
+            except FileNotFoundError:
+                return None
+        data = self._stored_image(cid)
+        if data is None:
+            return None
+        return regions.decode(data) if regions.is_region(data) else Image.open(io.BytesIO(data))
+
     def _stored_image(self, cid: int) -> bytes | None:
         with self.store.lock:
             row = self.store.conn.execute(
@@ -2787,7 +2820,10 @@ class Api:
             data = path.read_bytes()
         except FileNotFoundError:
             return None
-        return decrypt_bytes(self.store.key, data) if path.suffix == ".enc" else data
+        if path.suffix == ".enc":
+            from . import delta
+            data = delta.resolve(self.store.key, path, decrypt_bytes(self.store.key, data))
+        return data
 
     # ---- 12-10: pictures and files you add by hand (uploads.py) ----------------------------
     def _local_ocr(self):
@@ -2902,13 +2938,12 @@ class Api:
                 return {"error": "no_picture", "lines": []}
             if key in self._words_cache:
                 return self._words_cache[key]
-        data = self._stored_image(cid)
-        if data is None:
-            return {"error": "no_picture", "lines": []}
         try:
-            from . import regions
-            from PIL import Image
-            pic = regions.decode(data) if regions.is_region(data) else Image.open(io.BytesIO(data)).convert("RGB")
+            pic = self._picture_pixels(cid, key)
+            if pic is None:
+                return {"error": "no_picture", "lines": []}
+            if pic.mode != "RGB":
+                pic = pic.convert("RGB")
             ocr = self._local_ocr()
             if ocr is None:
                 return {"error": "no_ocr", "lines": []}

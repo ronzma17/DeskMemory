@@ -42,6 +42,10 @@ CREATE TABLE IF NOT EXISTS captures (
     ocr_ms       REAL
 );
 CREATE INDEX IF NOT EXISTS idx_captures_ts ON captures(ts);
+CREATE TABLE IF NOT EXISTS shot_refs (child INTEGER PRIMARY KEY, base INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS shot_refs_anchor ON shot_refs(base);
+CREATE TABLE IF NOT EXISTS shot_hashes (cid INTEGER PRIMARY KEY, digest BLOB NOT NULL);
+CREATE INDEX IF NOT EXISTS shot_hashes_hint ON shot_hashes(digest);
 
 -- Every distinct line, stored once. `h` is a 64-bit fingerprint of the text,
 -- used to find an existing line quickly (indexing 8 bytes is far cheaper than
@@ -63,8 +67,10 @@ CREATE TABLE IF NOT EXISTS capture_lines (
 CREATE INDEX IF NOT EXISTS idx_capture_lines_capture ON capture_lines(capture_id);
 
 -- content='lines': the index reads text from `lines` instead of keeping its own copy.
+-- We search for literal phrases and never rank by document length. New
+-- profiles can omit token counts while keeping all trigram positions.
 CREATE VIRTUAL TABLE IF NOT EXISTS lines_fts
-    USING fts5(text, content = 'lines', content_rowid = 'id', tokenize = 'trigram');
+    USING fts5(text, content = 'lines', content_rowid = 'id', tokenize = 'trigram', columnsize = 0);
 
 -- File activity (week 2). Metadata only, never file contents.
 CREATE TABLE IF NOT EXISTS file_events (
@@ -270,6 +276,7 @@ def next_id_sql(table: str) -> str:
 
 
 CACHE_MB = 64  # see Store.__init__
+_LINE_BATCH = 128  # Bound temporary mappings and SQL parameter counts, even on large imports.
 
 
 class Store:
@@ -305,8 +312,15 @@ class Store:
         self.conn.execute(f"PRAGMA cache_size = -{CACHE_MB * 1024}")  # negative = KB
         # WAL lets the screen recorder and the file watcher (two threads, two
         # connections) write to the same database without "database is locked".
+        fresh = self.conn.execute("PRAGMA page_count").fetchone()[0] == 0
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.executescript(SCHEMA)
+        if fresh and self.conn.execute("PRAGMA page_size").fetchone()[0] == 4096:
+            # Keep FTS blocks within a 4 KiB page after SQLCipher's reserve
+            # and SQLite cell overhead. This sets only the new OCR index's
+            # segment target. Never rewrite an existing profile on startup.
+            with self.conn:
+                self.conn.execute("INSERT INTO lines_fts(lines_fts, rank) VALUES('pgsz', 3968)")
         # Columns added after a table already existed: CREATE TABLE IF NOT EXISTS
         # won't add them to an old table, so add them by hand.
         run_cols = {r[1] for r in self.conn.execute("PRAGMA table_info(runs)")}
@@ -398,7 +412,8 @@ class Store:
     # ---------------------------------------------------------------- writing
     def add(self, *, ts: float, image_path: str, dhash: str, app: str,
             window_title: str, size: tuple[int, int], text: str,
-            ocr_ms: float | None = None, before_commit: Callable[[], None] | None = None) -> int:
+            ocr_ms: float | None = None, before_commit: Callable[[], None] | None = None,
+            smart_media=None) -> int:
         if self.redact_enabled:
             window_title, text, _ = redact_capture(window_title, text)
         with self.conn:  # one transaction: everything is written, or nothing
@@ -409,6 +424,11 @@ class Store:
             )
             capture_id = cur.lastrowid
             self._index_text(capture_id, text, window_title)
+            if smart_media is not None and image_path:
+                smart_media.register(capture_id, image_path)
+            elif image_path and image_path.endswith(".dmd.enc"):
+                from . import delta
+                delta.register_existing(self, capture_id, image_path)
             if before_commit:
                 before_commit()  # cancel atomically if privacy changed during a slow write
         return capture_id
@@ -426,11 +446,7 @@ class Store:
             f" width, height, ocr_ms) VALUES ({next_id_sql('captures')}, ?, ?, ?, ?, ?, ?, ?, ?)",
             (ts, image_path, dhash, app, window_title, size[0], size[1], ocr_ms),
         )
-        for line in dict.fromkeys(x for x in lines if x):
-            self.conn.execute(
-                "INSERT OR IGNORE INTO capture_lines (line_id, capture_id) VALUES (?, ?)",
-                (self._line_id(line), cur.lastrowid),
-            )
+        self._link_lines(cur.lastrowid, list(dict.fromkeys(x for x in lines if x)))
         return cur.lastrowid
 
     def _index_text(self, capture_id: int, text: str, window_title: str | None) -> None:
@@ -440,24 +456,37 @@ class Store:
         raw = f"{window_title or ''}\n{text}"
         if self.redact_enabled:
             raw = redact(raw)[0]
-        for line in split_lines(raw):
-            self.conn.execute(
-                "INSERT OR IGNORE INTO capture_lines (line_id, capture_id) VALUES (?, ?)",
-                (self._line_id(line), capture_id),
-            )
+        self._link_lines(capture_id, split_lines(raw))
 
-    def _line_id(self, line: str) -> int:
-        """Return the id of this exact line, inserting it the first time we see it."""
-        h = line_hash(line)
-        for line_id, existing in self.conn.execute(
-                "SELECT id, text FROM lines WHERE h = ?", (h,)):
-            if existing == line:  # same fingerprint AND same text
-                return line_id
-        line_id = self.conn.execute(
-            "INSERT INTO lines (h, text) VALUES (?, ?)", (h, line)).lastrowid
-        # External-content FTS tables must be told about new rows explicitly.
-        self.conn.execute("INSERT INTO lines_fts (rowid, text) VALUES (?, ?)", (line_id, line))
-        return line_id
+    def _link_lines(self, capture_id: int, lines: list[str]) -> None:
+        """Link unique cleaned lines in the caller's write transaction.
+
+        Re-read each batch from the database. Caching IDs across captures
+        would let a deletion on another connection leave stale matches.
+        """
+        for start in range(0, len(lines), _LINE_BATCH):
+            batch = lines[start:start + _LINE_BATCH]
+            hashes = [line_hash(t) for t in batch]
+            marks = ",".join("?" for _ in batch)
+            known = {}
+            for h, text, lid in self.conn.execute(
+                    f"SELECT h, text, id FROM lines WHERE h IN ({marks})", hashes):
+                known.setdefault((h, text), lid)
+            ids = []
+            # Resolve collisions by exact text and give new lines IDs in
+            # first-seen order, independent of SQL result ordering.
+            for h, text in zip(hashes, batch):
+                lid = known.get((h, text))
+                if lid is None:
+                    lid = self.conn.execute(
+                        "INSERT INTO lines (h, text) VALUES (?, ?)", (h, text)).lastrowid
+                    self.conn.execute("INSERT INTO lines_fts (rowid, text) VALUES (?, ?)", (lid, text))
+                ids.append(lid)
+            # Parameter 1 is the common capture ID. No text is interpolated.
+            values = ",".join("(?1,?)" for _ in ids)
+            self.conn.execute(
+                f"INSERT OR IGNORE INTO capture_lines (capture_id, line_id) VALUES {values}",
+                (capture_id, *ids))
 
     # ---------------------------------------------------------------- reading
     def search(self, query: str, limit: int = 20, since: float | None = None,
@@ -845,6 +874,8 @@ class Store:
             self.retire_ids("captures")
             paths = [p for (p,) in self.conn.execute(
                 "SELECT image_path FROM captures WHERE id IN (SELECT id FROM _del)")]
+            from . import delta
+            delta.forgetting(self)
             touched = [l for (l,) in self.conn.execute(
                 "SELECT DISTINCT line_id FROM capture_lines WHERE capture_id IN (SELECT id FROM _del)")]
             self.conn.execute("DELETE FROM capture_lines WHERE capture_id IN (SELECT id FROM _del)")
@@ -894,7 +925,7 @@ class Store:
                 paths.extend(p for (p,) in self.conn.execute("SELECT rel FROM uploads WHERE rel != ''"))
                 self.conn.execute("DELETE FROM uploads")
                 self.conn.execute("INSERT INTO uploads_fts (uploads_fts) VALUES ('delete-all')")
-            for t in ("capture_lines", "captures", "lines", "file_events", "web_visits",
+            for t in ("shot_refs", "shot_hashes", "capture_lines", "captures", "lines", "file_events", "web_visits",
                       "web_downloads", "runs", "pauses", "chats"):
                 self.conn.execute(f"DELETE FROM {t}")
             if self.has_legacy_table():

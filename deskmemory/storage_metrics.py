@@ -12,9 +12,10 @@ from .budget import allocated
 KEY = "storage_metrics_v1"
 DAYS = 14
 _MS = (25, 50, 100, 150, 200, 300, 400, 500, 750, 1000, 1500, 2000, 3000, 5000, 10000, 30000)
-_FORMATS = {".jpg.enc": "jpeg", ".webp.enc": "webp", ".avif.enc": "avif", ".dmr.enc": "dmr"}
+_FORMATS = {".preview.webp.enc": "preview", ".reuse.webp.enc": "duplicate", ".dmd.enc": "delta",
+            ".jpg.enc": "jpeg", ".webp.enc": "webp", ".avif.enc": "avif", ".dmr.enc": "dmr"}
 _FIELDS = ("webp", "jpeg", "avif", "ocr_only", "budget_only", "image_bytes",
-           "db_bytes", "peak_rss", "max_ms", "dmr", "paced_only")
+           "db_bytes", "peak_rss", "max_ms", "dmr", "paced_only", "preview", "delta", "duplicate")
 _KEYS = set(_FIELDS) | {"times"}
 
 
@@ -37,8 +38,8 @@ def _load(store, days):
         row = data.get(day) if isinstance(data, dict) else None
         if not isinstance(row, dict):
             continue
-        row.setdefault("dmr", 0)
-        row.setdefault("paced_only", 0)
+        for field in ("dmr", "paced_only", "preview", "delta", "duplicate"):
+            row.setdefault(field, 0)
         if row.keys() != _KEYS:
             continue
         hist = row["times"]

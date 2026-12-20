@@ -611,12 +611,21 @@ class PhoneRecords:
         raise KeyError(key)
 
     def image(self, kind: str, id: str, thumb: bool) -> tuple[str, bytes]:
+        from . import delta
         key = _key(kind, id)
         identity, raw = self._picture(kind, key, load=True)
         if not raw:
             raise KeyError(id)
         try:
-            if kind == "screen" and regions.is_region(raw):
+            if kind == "screen" and delta.is_delta(raw):
+                path = managed_media(self.data_dir, identity[4])
+                if thumb:
+                    # A 320px JPEG needs no intermediate full-size WebP.
+                    with delta.decode(self._key, path, raw) as image:
+                        result = _thumbnail(image)
+                else:
+                    result = "image/webp", delta.resolve(self._key, path, raw)
+            elif kind == "screen" and regions.is_region(raw):
                 # Single desktop-only container. Skip a full PNG encode when
                 # preparing the small JPEG sent in a phone snapshot.
                 if thumb:

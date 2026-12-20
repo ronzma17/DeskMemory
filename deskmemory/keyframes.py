@@ -298,7 +298,8 @@ def _window(frame):
     return (frame[2] or "", _BADGE.sub("", (frame[3] or "").strip()).casefold())
 
 
-def select(conn, candidates: list[Candidate], budget_bytes: int) -> set[int]:
+def select(conn, candidates: list[Candidate], budget_bytes: int, *,
+           pixels: dict[int, int] | None = None) -> set[int]:
     """Read-only greedy coverage over one chronological, unprotected batch.
 
     Costs include the caller's actual storage overhead. A day with many
@@ -310,6 +311,19 @@ def select(conn, candidates: list[Candidate], budget_bytes: int) -> set[int]:
         return set()
     features, stable, outcomes = _features(conn, frames)
     costs = [(frame[5] / 100_000) ** .75 for frame in frames]
+    # With mixed displays, ranking by bytes alone can systematically discard
+    # fine print on the higher-resolution desktop. Slightly soften that
+    # penalty and reward UHD coverage once per quarter-hour. Keep the actual
+    # cost, result reserves and time coverage checks unchanged. Do not revive
+    # discarded typing states or change selection on single-resolution days.
+    if pixels:
+        hd, uhd = 1920 * 1080, 3840 * 2160
+        areas = [pixels.get(row[0], 0) for row in frames]
+        if min(areas) < uhd <= max(areas):
+            for i, area in enumerate(areas):
+                costs[i] /= 1 + .10 * min(1, max(0, area - hd) / (uhd - hd))
+                if area >= uhd and features[i]:
+                    features[i][("uhd", int(frames[i][1] // 900))] = 4
     covered = set()
     chosen = set()
 

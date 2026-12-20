@@ -134,11 +134,11 @@ def test_unlocated_text_disables_background_trial(smart, monkeypatch):
 
 
 def test_paced_frame_remains_searchable_and_is_counted_once(smart, monkeypatch):
-    def defer(self, ts, used, cap, cost, **kwargs):
+    def defer(self, ts, used, cap, **kwargs):
         assert kwargs["text"] == "example" and used == 0 and cap == 500_000_000
         self.last_paced = True
-        return False
-    monkeypatch.setattr(recorder.DailyPacer, "decide", defer)
+        return "text"
+    monkeypatch.setattr(recorder.DailyPacer, "plan", defer)
     smart.run(12)
     assert smart.db.search("example") and not list(smart.cfg.shots_dir.rglob("*.enc"))
     row, = storage_metrics.read(smart.db, now=smart.clock.time())
@@ -149,12 +149,14 @@ def test_paced_frame_remains_searchable_and_is_counted_once(smart, monkeypatch):
 def test_static_screen_after_burst_has_one_fresh_retry(smart, monkeypatch, now_fits):
     checks = []
 
-    def decide(self, ts, *args, **kwargs):
+    original = recorder.DailyPacer.plan
+
+    def plan(self, ts, *args, **kwargs):
         checks.append(ts)
         self.last_paced = len(checks) == 1 or not now_fits
-        return not self.last_paced
+        return "text" if self.last_paced else original(self, ts, *args, **kwargs)
 
-    monkeypatch.setattr(recorder.DailyPacer, "decide", decide)
+    monkeypatch.setattr(recorder.DailyPacer, "plan", plan)
     smart.run(275)
     assert smart.ocr == len(checks) == 2 and checks[-1] - checks[0] == 120
     records = smart.db.conn.execute("SELECT image_path FROM captures ORDER BY id").fetchall()

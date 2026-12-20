@@ -90,7 +90,7 @@ def check_code(data_dir: Path, code: str, master: bytes) -> bool:
 
 
 # ---- export / import ----------------------------------------------------------------------
-def snapshot_db(db_path: Path, master: bytes, target: Path) -> None:
+def snapshot_db(db_path: Path, master: bytes, target: Path, *, include_paths=False) -> set[str] | None:
     """A consistent copy of the database, even while the recorder keeps writing.
 
     SQLite's online BACKUP copies page by page and starts over if someone writes
@@ -106,6 +106,12 @@ def snapshot_db(db_path: Path, master: bytes, target: Path) -> None:
     dst.execute(db_key_pragma(master))
     try:
         src.backup(dst)
+        if include_paths:
+            # The recorder writes the file before committing the capture. A
+            # pending picture (or one left by an interrupted cleanup) must
+            # never slip into a backup of an earlier point in time.
+            rows = dst.execute("SELECT image_path FROM captures WHERE image_path != ''")
+            return {rel.replace("\\", "/") for (rel,) in rows}
     finally:
         dst.close()
         src.close()
@@ -145,6 +151,36 @@ def media_path(rel: str) -> str:
     return rel
 
 
+def _restore_refs(store, data_dir, packed):
+    """Only compact local images retain an anchor. Rebuild from the actual
+    file contents before deletion or retention can run in this profile."""
+    from . import delta
+    store.conn.execute("DELETE FROM shot_refs")
+    if packed:  # every image in a Drive pack is standalone
+        return
+    children = store.conn.execute(
+        "SELECT id,image_path FROM captures WHERE image_path LIKE 'shots/%.dmd.enc'").fetchall()
+    if not children:
+        return
+    bases = {rel: cid for cid, rel in store.conn.execute(
+        "SELECT id,image_path FROM captures WHERE image_path LIKE 'shots/%.webp.enc' "
+        "AND image_path NOT LIKE '%.thumb.%'")}
+    for cid, rel in children:
+        child = data_dir / rel
+        if not child.is_file():
+            continue  # a partial restore will clear this picture
+        raw = delta._read(store.key, child)
+        name = delta.base_name(raw)
+        if name is None:
+            continue  # already flattened
+        anchor = child.with_name(name)
+        base = bases.get(anchor.relative_to(data_dir).as_posix())
+        if base is None or not anchor.is_file():
+            raise ValueError("Missing screenshot anchor")
+        delta.check_base(raw, delta._read(store.key, anchor))
+        store.conn.execute("INSERT INTO shot_refs(child,base) VALUES (?,?)", (cid, base))
+
+
 def _prepare_import(data_dir: Path, master: bytes, packed: bool) -> None:
     """Older Windows captures use backslashes. Migrate only the restored database,
     never browsing history, original file paths, or the live database."""
@@ -162,6 +198,7 @@ def _prepare_import(data_dir: Path, master: bytes, packed: bool) -> None:
                         media_path(rel)
                     s.conn.execute(f"UPDATE {table} SET {field} = replace({field}, ?, '/') "
                                    f"WHERE instr({field}, ?) > 0", ("\\", "\\"))
+            _restore_refs(s, data_dir.resolve(), packed)
             if packed:
                 # A partial download must never be treated as a user's deletion.
                 s.conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, '1')", (PACKS_PENDING,))
@@ -169,27 +206,64 @@ def _prepare_import(data_dir: Path, master: bytes, packed: bool) -> None:
         s.close()
 
 
-def _export_all(data_dir, db_path, master, out, with_recovery, key_shots_only, progress, no_shots=False) -> dict:
-    from . import jobs
+def _export_files(data_dir, key_shots_only, referenced):
     from .uploads import BIG
-    shots = [] if no_shots else sorted((data_dir / "shots").rglob("*.enc"))
+    if referenced is None:
+        return []
+    # Store anchors first, even if the recording clock moved backwards.
+    shots = sorted((p for p in (data_dir / "shots").rglob("*.enc")
+                    if p.relative_to(data_dir).as_posix() in referenced),
+                   key=lambda p: (p.name.lower().endswith(".dmd.enc"), p))
     if key_shots_only:                # 12-10: pictures you uploaded are kept whole, like key screenshots
         shots = [f for f in shots if ".thumb." in f.name or f.name.startswith(("up_", "sn_"))]   # 12-16: + screenshots you took
-    ups = [] if no_shots else sorted((data_dir / "uploads").glob("*.enc"))
+    ups = sorted((data_dir / "uploads").glob("*.enc"))
     if key_shots_only:                # the cloud copy: files up to 50 MB (bigger ones stay in local backups)
         ups = [f for f in ups if f.stat().st_size <= BIG + 64]
-    shots += ups
-    sizes = [f.stat().st_size for f in shots]
+    return shots + ups
+
+
+def _write_media(z, data_dir, master, path, partial):
+    """A full backup can share the very same anchor. Never add the anchor to
+    a partial export just to make one selected picture readable."""
+    from . import delta
+    rel = path.relative_to(data_dir).as_posix()
+    if not rel.startswith("shots/") or not rel.lower().endswith(".dmd.enc"):
+        z.write(path, rel)
+        return
+    blob = path.read_bytes()
+    data = decrypt_bytes(master, blob)
+    base = delta.base_name(data)
+    if base:
+        if partial:
+            try:
+                blob = encrypt_bytes(master, delta.resolve(master, path, data))
+            except FileNotFoundError as e:
+                raise ValueError("Missing screenshot anchor") from e
+        else:
+            # Verify the actual bytes already in the archive, not a file
+            # which may have been replaced in the live directory.
+            anchor = path.with_name(base).relative_to(data_dir).as_posix()
+            try:
+                delta.check_base(data, decrypt_bytes(master, z.read(anchor)))
+            except KeyError as e:
+                raise ValueError("Missing screenshot anchor") from e
+    z.writestr(rel, blob)
+
+
+def _export_all(data_dir, db_path, master, out, with_recovery, key_shots_only, progress, no_shots=False) -> dict:
+    from . import jobs
     db_size = Path(db_path).stat().st_size if Path(db_path).exists() else 0
-    # 12-11: the snapshot and the zip both need room; say so before writing anything
     jobs.need_room(data_dir, db_size)
-    jobs.need_room(out.parent, db_size + sum(sizes) + (db_size if Path(out.parent).resolve().drive == Path(data_dir).resolve().drive else 0))
     snap = data_dir / f"export-snapshot-{out.name}.db.tmp"   # 12-10: own name: a local and a cloud backup can overlap
-    out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(out.name + ".tmp")
     try:
-        snapshot_db(db_path, master, snap)
+        referenced = snapshot_db(db_path, master, snap, include_paths=not no_shots)
+        shots = _export_files(data_dir, key_shots_only, referenced)
+        del referenced
+        sizes = [f.stat().st_size for f in shots]
         total, done = snap.stat().st_size + sum(sizes), 0
+        jobs.need_room(out.parent, total)
+        out.parent.mkdir(parents=True, exist_ok=True)
         if progress:
             progress(0, total)
         # ZIP_STORED: no compression. Encrypted data looks random, so it can't shrink anyway.
@@ -206,7 +280,7 @@ def _export_all(data_dir, db_path, master, out, with_recovery, key_shots_only, p
                 z.writestr("settings.json.enc", encrypt_bytes(master, settings.read_bytes()))
             for f, n in zip(shots, sizes):
                 try:
-                    z.write(f, f.relative_to(data_dir).as_posix())
+                    _write_media(z, data_dir, master, f, key_shots_only)
                 except FileNotFoundError:     # deleted meanwhile (Delete from the viewer): it's gone anyway
                     pass
                 done += n
@@ -257,6 +331,31 @@ def read_export_key(archive: Path, code: str) -> bytes:
         return unwrap_key(z.read(RECOVERY_FILE), code)
 
 
+def _restore_links(groups):
+    """ZIP stores each name independently. Only relink newly unpacked
+    reuse files, and only when the entire encrypted contents match."""
+    for paths in groups.values():
+        if len(paths) < 2:
+            continue
+        first = min(paths, key=lambda p: p.name.endswith(".reuse.webp.enc"))
+        for dest in paths:
+            if dest == first or not dest.name.endswith(".reuse.webp.enc"):
+                continue
+            try:
+                with first.open("rb") as src, dest.open("rb") as dst:
+                    chunks = iter(lambda: src.read(128 * 1024), b"")
+                    if any(chunk != dst.read(len(chunk)) for chunk in chunks) or dst.read(1):
+                        continue
+                tmp = dest.with_name(".dm-link-" + secrets.token_hex(10) + ".tmp")
+                os.link(first, tmp, follow_symlinks=False)
+                try:
+                    tmp.replace(dest)
+                finally:
+                    tmp.unlink(missing_ok=True)
+            except (OSError, NotImplementedError):
+                pass  # Target volume may not support links. Keep both copies.
+
+
 def import_all(archive: Path, data_dir: Path, code: str | None = None, *,
                master: bytes | None = None, progress=None) -> dict:
     """Unpack an export into an EMPTY data folder and make the key work on this PC.
@@ -278,6 +377,8 @@ def import_all(archive: Path, data_dir: Path, code: str | None = None, *,
             packed = False
         n = 0
         infos = z.infolist()
+        # Size and CRC are only a shortlist, never a proof of equality.
+        links = {(i.file_size, i.CRC): [] for i in infos if i.filename.endswith(".reuse.webp.enc")}
         total, done = sum(i.file_size for i in infos), 0
         for info in infos:
             name = info.filename
@@ -302,10 +403,14 @@ def import_all(archive: Path, data_dir: Path, code: str | None = None, *,
                     json.dumps(prefs, indent=2, ensure_ascii=False), encoding="utf-8")
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
+            group = links.get((info.file_size, info.CRC))
+            if group is not None and name.startswith("shots/") and name.endswith(".webp.enc") and not target.exists():
+                group.append(target)
             with z.open(info) as src, open(target, "wb") as dst:
                 shutil.copyfileobj(src, dst)
             n += name.startswith("shots/")
     _prepare_import(data_dir, master, packed)
+    _restore_links(links)
     # The key, locked to THIS Windows account (DPAPI) like a fresh install.
     tmp = data_dir / (KEY_FILE + ".tmp")
     tmp.write_bytes(_protect(master))
@@ -345,6 +450,8 @@ def _forget_missing_images(data_dir: Path, master: bytes, *, packs_complete: boo
         gone = [cid for cid, rel in rows if not (data_dir / media_path(rel)).is_file()]
         with s.conn:
             s.conn.executemany("UPDATE captures SET image_path = '' WHERE id = ?", [(i,) for i in gone])
+            if gone:
+                s.conn.execute("DELETE FROM shot_hashes WHERE cid IN (SELECT id FROM captures WHERE image_path = '')")
             if packs_complete:
                 s.conn.execute("DELETE FROM meta WHERE key = ?", (PACKS_PENDING,))
         return len(gone)

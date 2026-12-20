@@ -14,7 +14,9 @@ from test_capture_timing import Clock, Stop
 
 @pytest.fixture
 def loop(tmp_path, monkeypatch):
-    from deskmemory import mac_native
+    from deskmemory import mac_native, timing
+    monkeypatch.setattr(timing, "_idle_seconds", lambda: None)  # never consult live input on a fake clock
+    monkeypatch.setattr(recorder.jobs, "free_bytes", lambda path: 20_000_000_000)  # stable simulated disk
     monkeypatch.setattr(mac_native, "recording_scale", lambda: 1.0)
     cfg = Config(data_dir=tmp_path, watch_files=False, browser_history=False)
     clock, control = Clock(), recorder.Control()

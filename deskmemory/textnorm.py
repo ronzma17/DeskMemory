@@ -31,7 +31,12 @@ def normalize(text: str) -> str:
     # 1) Full-width -> half-width: "：" -> ":", "５" -> "5", "（" -> "(".
     text = unicodedata.normalize("NFKC", text)
     # 1b) Traditional -> Simplified: "國際物流" -> "国际物流". Search for either, find both.
-    text = _T2S.convert(text)
+    # OpenCC's t2s rules have no ASCII substitutions and the converter
+    # splits at whitespace. Skip ASCII lines even on a mixed-language
+    # screen, preserving all separators. No OCR text is cached.
+    if not text.isascii():
+        text = "\n".join(line if line.isascii() else _T2S.convert(line)
+                         for line in text.split("\n"))
     # 2) No spaces around punctuation: "铁 + 玻璃" -> "铁+玻璃", "562 - 951" -> "562-951".
     text = _SPACE_AROUND_PUNCT.sub(r"\1", text)
     # 3) No spaces next to Chinese: "海 运 提 单" -> "海运提单".

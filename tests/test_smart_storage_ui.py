@@ -64,7 +64,7 @@ async function choose(id, value) {
     assert(!card.hidden && !$("spSmartOn").checked && $("spSmartOptions").hidden);
     assert(card.html.includes(t("spSmartSwitch")) && card.html.includes(t("spSmartPick")));
     assert.equal($("spSmartCap").textContent,t("spSmartCap",650));
-    for (const v of [0,15,25,50,20,30,35,40,400,500,600,650,800]) assert(card.html.includes('value="'+v+'"'));
+    for (const v of [0,15,25,50,20,30,35,40,300,350,400,500,600,650,800]) assert(card.html.includes('value="'+v+'"'));
     const edits = [];
     api = async(path, patch) => {
       assert.equal(path,"/api/storage/settings");
@@ -78,6 +78,36 @@ async function choose(id, value) {
     assert.equal($("kpKeysNote").textContent,t("spSmartKeyNote"));
     assert.equal($("spSmartYear").textContent,"23.6 GB");
     assert.equal($("spSmartToday").textContent,"0 B");
+    assert($("spSmartHistory").hidden);  // backend without counters
+    Object.assign(spaceCache, {smart_days:[],disk_pressure:true,effective_recent_budget_mb:350,
+                              today_shot_bytes:349999900});
+    drawStorageCards();
+    assert.equal($("spSmartDailyCap").textContent,"350 MB");
+    assert.equal($("spSmartPressure").textContent,t("spSmartPressure"));
+    assert.equal($("spSmartCap").textContent,t("spSmartCap",350));
+    assert.equal($("spSmartPaused").textContent,t("spSmartPaused"));
+    assert.equal($("spSmartRecent").value,650); // never replace the user's menu choice
+    assert(!$("spSmartHistory").hidden && $("spSmartBreakdown").hidden);
+    assert($("spSmartCounts").html.includes(t("spSmartEmpty")));
+    Object.assign(spaceCache, {smart_days:[
+      {day:"2026-12-01",webp:2,dmr:3,ocr_only:5,image_bytes:108400},
+      {day:"2026-12-02",jpeg:1,avif:1,duplicate:2,delta:2,preview:3,ocr_only:1,image_bytes:0},
+      {day:"<invalid>",preview:100}
+    ],disk_pressure:false,today_shot_bytes:0});
+    delete spaceCache.effective_recent_budget_mb;
+    drawStorageCards();
+    assert.equal($("spSmartCoverage").textContent,t("spSmartCoverage",70));
+    assert.equal($("spSmartPressure").textContent,"");
+    assert.equal($("spSmartDailyCap").textContent,"650 MB");
+    assert(!$("spSmartBreakdown").hidden);
+    const table = $("spSmartDays").html;
+    assert(!table.includes("invalid") && !table.includes("NaN"));
+    assert(table.indexOf("12-02") < table.indexOf("12-01"));
+    assert(table.includes("108 KB") && table.includes("0 B"));
+    assert.equal(spaceCache.smart_days[0].day,"2026-12-01");
+    assert($("spSmartCounts").html.includes("<strong>11</strong>"));
+    assert($("spSmartCounts").html.includes("<strong>3</strong>"));
+    assert($("spSmartCounts").html.includes("<strong>6</strong>"));
     const menu = $("spSmartRecent");
     await choose("spSmartRecent","500");
     await choose("spSmartKeys","50");
@@ -117,6 +147,7 @@ async function choose(id, value) {
     api = async(_,patch)=>({...patch,every:7,every_by:""});
     await choose("spSmartOn",false);
     assert($("spSmartOptions").hidden);
+    assert($("spSmartHistory").hidden && !$("spSmartDays").html);
     assert.equal($("kpKeysNote").textContent,t("kpKeysNote"));
     // A different window may have changed the mode. Confirm exactly the previewed policy.
     for (const smart of [false,true]) {

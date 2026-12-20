@@ -140,16 +140,19 @@ def test_truncated_picture_stops_cleanup_before_drop(api):
     assert (api.data_dir / rel2).exists()
 
 
-def test_storage_controls_preserve_retention_and_user_cadence(api):
+def test_storage_controls_preserve_retention_and_user_cadence(api, monkeypatch):
+    import shutil
+    usage = shutil.disk_usage(".")
+    monkeypatch.setattr(shutil, "disk_usage", lambda _: usage._replace(free=20_000_000_000))
     retention.default_on(api.store)
     assert not api.storage()["smart_storage"]
     on = api.storage_settings({"smart_storage": True})
     assert (on["every"], on["keep_shots"], on["keep_keys"], on["keep_text"]) == (1, 7, 1825, 0)
-    assert on["projected_year_bytes"] == 18_870_000_000 and not on["storage_over_target"]
+    assert on["projected_year_bytes"] == 16_285_000_000 and not on["storage_over_target"]
     assert api.storage_settings({"smart_storage": False})["every"] == 7
     api.storage_settings({"every": 3})
     reduced = api.storage_settings({"smart_storage": True, "storage_limit_gb": 15})
-    assert reduced["every"] == 3 and reduced["effective_key_budget_mb"] == 30 and reduced["storage_over_target"]
+    assert reduced["every"] == 3 and reduced["effective_key_budget_mb"] == 25 and reduced["storage_over_target"]
     assert api.storage_settings({"smart_storage": False})["every"] == 3
     api.storage_auto({"on": False})
     manual = api.storage_settings({"smart_storage": True})
@@ -176,7 +179,7 @@ def test_manual_cleanup_requires_matching_preview(api):
     original = paths(api)
     preview = api.storage_plan()["choices"][0]
     assert preview["shots"] == 2 and preview["free"] == (api.data_dir / original[b]).stat().st_size
-    api.storage_settings({"key_budget_mb": 25})
+    api.storage_settings({"key_budget_mb": 30})
     with pytest.raises(ValueError):
         api.storage_clean({**preview, "smart_storage": True})
     assert paths(api) == original

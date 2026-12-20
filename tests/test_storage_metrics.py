@@ -30,7 +30,7 @@ def test_daily_counts_merge_across_runs_without_storing_identifiers(loop):
     row, = metrics.read(db, now=ts)
     assert row["db_bytes"] >= db.db_path.stat().st_size > 0
     assert row == dict(day=date.fromtimestamp(ts).isoformat(), frames=20, webp=4, avif=4, jpeg=4,
-                       ocr_only=8, budget_only=4, image_bytes=1200, peak_rss=11, dmr=0, paced_only=0,
+                       ocr_only=8, budget_only=4, image_bytes=1200, peak_rss=11, dmr=0, paced_only=0, delta=0, duplicate=0, preview=0,
                        db_bytes=row["db_bytes"], p95_ms=150)
     raw = db.get_meta(metrics.KEY)
     assert all(s not in raw for s in ("secret", "private", "123456", "cid", ".enc"))

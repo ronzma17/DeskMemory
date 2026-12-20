@@ -1,7 +1,9 @@
 """Local, content-free accounting for smart storage. All user-facing units are decimal."""
 from __future__ import annotations
 
+from dataclasses import replace
 import os
+import shutil
 import re
 import stat
 import time
@@ -14,6 +16,15 @@ BLOCK = 4096
 MIN_KEY_MB = 30
 DB_RESERVE = 2_160 * MB     # first-year OCR/index model, 2,000 records per active day
 OTHER_RESERVE = 2 * GB     # uploads, protected images, caches and working space
+
+
+def pressure_adjusted(s, free):
+    """Temporary automatic caps only. Never edit user settings, ages or existing files."""
+    if not s.smart_storage or free is None or free >= 8 * GB:
+        return s
+    recent, keys = (300, 20) if free < 4 * GB else (350, 25)
+    return replace(s, recent_budget_mb=min(recent, s.recent_budget_mb),
+                   key_budget_mb=min(keys, s.key_budget_mb))
 
 
 def project(s, *, every: int, db_bytes: int = 0, other_bytes: int = 0) -> dict:
@@ -98,6 +109,10 @@ def project_for_store(store, data_dir: Path, s, every: int) -> dict:
     root = Path(data_dir)
     if not s.smart_storage or not _directory(root):
         return project(s, every=every)
+    try:
+        s = pressure_adjusted(s, shutil.disk_usage(root).free)
+    except OSError:
+        pass
     name = Path(store.db_path).name
     database = {name, name + "-wal"}
     db_bytes = sum(_files(root, database.__contains__))
@@ -112,7 +127,7 @@ _MANUAL = re.compile(r"^(?:m[0-9]+-)*(?:sn|up)_")
 
 def _automatic(name: str) -> bool:
     name = name.lower()
-    return (name.endswith((".jpg.enc", ".jpeg.enc", ".webp.enc", ".avif.enc", ".dmr.enc"))
+    return (name.endswith((".jpg.enc", ".jpeg.enc", ".webp.enc", ".avif.enc", ".dmr.enc", ".dmd.enc"))
             and ".thumb." not in name and not _MANUAL.match(name))
 
 
@@ -120,7 +135,32 @@ def _day_bytes(root: Path, day: date) -> int:
     shots = root / "shots"
     if not _directory(root) or not _directory(shots):
         return 0
-    return sum(_files(shots / day.isoformat(), _automatic))
+    folder = shots / day.isoformat()
+    if not _directory(folder):
+        return 0
+    # Count the first occurrence per day in full even for links to older
+    # days. Reserve one allocation unit for each extra directory entry.
+    seen = set()
+    total = 0
+    try:
+        with os.scandir(folder) as entries:
+            for e in entries:
+                if not _automatic(e.name):
+                    continue
+                try:
+                    st = os.stat(e.path, follow_symlinks=False) if os.name == "nt" else e.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                size = _file_bytes(st)
+                if size and st.st_nlink > 1 and st.st_ino:
+                    key = st.st_dev, st.st_ino
+                    if key in seen:
+                        size = BLOCK
+                    seen.add(key)
+                total += size
+    except FileNotFoundError:
+        pass
+    return total
 
 
 def recent_today(data_dir: Path) -> int:

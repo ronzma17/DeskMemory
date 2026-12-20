@@ -231,3 +231,20 @@ def test_different_context_after_a_gap_with_same_confirmation(store):
               for i, subject in enumerate(("Re: service", "Re: expenses", "Re: service"))]
     chosen = keyframes.select(store.conn, frames, 2_000_000)
     assert len(chosen) == 2 and frames[1][0] in chosen
+
+
+def test_mixed_displays_favor_fine_print_without_overrunning_actual_bytes(store):
+    small, large = frames = [frame(store, i, "Invoice 1001", cost=100_000 + i * 5000) for i in range(2)]
+    sizes = {small[0]: 1920*1080, large[0]: 3840*2160}
+    ordinary = keyframes.select(store.conn, frames, 110_000)
+    assert ordinary == {small[0]}
+    assert keyframes.select(store.conn, frames, 110_000, pixels=sizes) == {large[0]}
+    assert keyframes.select(store.conn, frames, 103_000, pixels=sizes) == {small[0]}
+    for resolution in sizes.values():
+        assert keyframes.select(store.conn, frames, 110_000, pixels=dict.fromkeys(sizes, resolution)) == ordinary
+
+
+def test_brief_failure_still_beats_an_ordinary_uhd_frame(store):
+    frames = [frame(store, i, text) for i, text in enumerate(("Invoice 1234", "Invoice 1234\nPayment failed"))]
+    sizes = {frames[0][0]: 3840*2160, frames[1][0]: 1920*1080}
+    assert keyframes.select(store.conn, frames, 100_000, pixels=sizes) == {frames[1][0]}

@@ -378,22 +378,25 @@ def _run(cfg: Config, args: argparse.Namespace) -> int:
             (n_web,) = store.conn.execute("SELECT COUNT(*) FROM web_visits").fetchone()
             print(f"Web visits:   {n_web}")
             print(f"Database:     {size_mb:.1f} MB")
-            full, key, gone = store.conn.execute(
-                "SELECT SUM(image_path != '' AND image_path NOT LIKE '%.thumb.%'),"
-                " SUM(image_path LIKE '%.thumb.%'), SUM(image_path = '') FROM captures").fetchone()
+            full, key, gone, preview = store.conn.execute(
+                "SELECT SUM(image_path != '' AND image_path NOT LIKE '%.thumb.%' AND image_path NOT LIKE '%.preview.%'),"
+                " SUM(image_path LIKE '%.thumb.%' AND image_path NOT LIKE '%.preview.%'), SUM(image_path = ''),"
+                " SUM(image_path LIKE '%.preview.%') FROM captures").fetchone()
             print(f"Screenshots:  {shots_mb:.1f} MB  ({full or 0} full, {key or 0} key,"
-                  f" {gone or 0} text only)")
+                  f" {gone or 0} text only" + (f", {preview} preview only" if preview else "") + ")")
             from .storage_metrics import read
             daily = read(store)
             if daily:
                 print("Smart storage (last 14 calendar days, MB, sampled RSS and P95 upper bound)")
                 print("DMR stores selected regions losslessly. Budget-only includes records kept as text "
                       "to reserve space for later (Paced).")
+                print("Delta and Reused are native images. Preview stores only a reduced image.")
                 print("Date        Frames  WebP AVIF JPEG  DMR  Text-only Budget-only Paced"
-                      "   Images   DB+WAL  RSS   P95 ms")
+                      " Delta Reused Preview   Images   DB+WAL  RSS   P95 ms")
                 for d in daily:
                     print(f"{d['day']} {d['frames']:7} {d['webp']:5} {d['avif']:4} {d['jpeg']:4} {d.get('dmr', 0):4} "
                           f"{d['ocr_only']:10} {d['budget_only']:11} {d.get('paced_only', 0):5} "
+                          f"{d.get('delta', 0):5} {d.get('duplicate', 0):6} {d.get('preview', 0):7} "
                           f"{d['image_bytes']/1e6:8.2f} "
                           f"{d['db_bytes']/1e6:8.2f} {d['peak_rss']/1e6:4.0f} {d['p95_ms']:8}")
             if getattr(args, "storage_preview", False):
@@ -507,9 +510,10 @@ VIEW_SECONDS = 15
 
 
 def _screenshot_bytes(folder: Path) -> int:
-    """Logical file sizes, including legacy plaintext pictures but excluding temporary writes."""
+    """Count the bytes of each distinct file once, even if it has several hard links."""
     import stat
     total = 0
+    links = set()
     suffixes = (".enc", *IMAGE_EXTENSIONS)
     for path in folder.rglob("*"):
         if path.suffix.lower() not in suffixes:
@@ -519,6 +523,11 @@ def _screenshot_bytes(folder: Path) -> int:
         except FileNotFoundError:
             continue  # retention ran during the scan
         if stat.S_ISREG(info.st_mode):
+            if info.st_nlink > 1 and info.st_ino:
+                file_id = (info.st_dev, info.st_ino)
+                if file_id in links:
+                    continue
+                links.add(file_id)
             total += info.st_size
     return total
 
@@ -527,6 +536,7 @@ def show_cmd(cfg: Config, store, capture_id: int, rel_path: str) -> int:
     """Open a screenshot. Encrypted ones are decrypted into a temporary copy that
     is deleted again after VIEW_SECONDS (the viewer has loaded it by then)."""
     import tempfile
+    from . import delta
     from .crypto import decrypt_bytes
     from .osopen import open_path
     from .regions import portable
@@ -535,7 +545,9 @@ def show_cmd(cfg: Config, store, capture_id: int, rel_path: str) -> int:
         print(f"#{capture_id}: no picture is available. Its text is still searchable.")
         return 0
     path = cfg.data_dir / rel_path
-    if ".thumb." in rel_path:
+    if ".preview." in rel_path:
+        print("(only a reduced preview was saved)")
+    elif ".thumb." in rel_path:
         print("(a key screenshot kept after the full one expired)")
     if path.suffix.lower() != ".enc":
         print(path)
@@ -552,7 +564,7 @@ def show_cmd(cfg: Config, store, capture_id: int, rel_path: str) -> int:
                 old.unlink(missing_ok=True)
             except PermissionError:
                 pass  # still open in another viewer
-    raw = portable(decrypt_bytes(store.key, path.read_bytes()))
+    raw = portable(delta.resolve(store.key, path, decrypt_bytes(store.key, path.read_bytes())))
     ext, _ = image_type(raw)
     output = tempfile.NamedTemporaryFile(dir=view_dir, prefix=f"{capture_id}-", suffix=ext, delete=False)
     tmp = Path(output.name)

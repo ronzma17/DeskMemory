@@ -10,9 +10,9 @@ from deskmemory.privacy import Settings
 
 def test_new_defaults_and_explicit_compact_budget():
     s = Settings(smart_storage=True)
-    assert (s.recent_budget_mb, s.key_budget_mb, s.storage_limit_gb) == (500, 30, 25)
+    assert (s.recent_budget_mb, s.key_budget_mb, s.storage_limit_gb) == (400, 25, 25)
     assert budget.project(s, every=1) == dict(
-        effective_key_mb=30, projected_gb=18.87, budget_warning=False)
+        effective_key_mb=25, projected_gb=16.285, budget_warning=False)
     small = replace(s, recent_budget_mb=400, key_budget_mb=20, storage_limit_gb=15)
     assert budget.project(small, every=1) == dict(
         effective_key_mb=20, projected_gb=14.5, budget_warning=False)
@@ -55,6 +55,9 @@ def test_permanent_disabled_or_short_retention():
 
 
 def test_store_projection_uses_only_db_wal_and_non_shot_overhead(tmp_path, monkeypatch):
+    import shutil
+    usage = shutil.disk_usage(".")
+    monkeypatch.setattr(shutil, "disk_usage", lambda _: usage._replace(free=20_000_000_000))
     s = Settings(recent_budget_mb=650, key_budget_mb=40, smart_storage=True)
     store = SimpleNamespace(db_path=tmp_path / "test.db")
     monkeypatch.setattr(budget, "DB_RESERVE", 4096)
@@ -138,3 +141,15 @@ def test_linked_files_and_directories_are_not_counted(tmp_path):
     assert budget.allocated(day / "link.jpg.enc") == 0
     assert budget.RecentBudget().used(tmp_path, ts) == 0
     assert budget.RecentBudget().used(tmp_path, ts + 86400) == 0
+
+
+@pytest.mark.parametrize(("gb", "recent", "keys"), [(20, 400, 25), (6, 350, 25), (3, 300, 20)])
+def test_disk_pressure_caps_are_transient_and_never_raise_user_choices(gb, recent, keys):
+    prefs = Settings(smart_storage=True)
+    adjusted = budget.pressure_adjusted(prefs, gb * budget.GB)
+    assert (adjusted.recent_budget_mb, adjusted.key_budget_mb) == (recent, keys)
+    assert (prefs.recent_budget_mb, prefs.key_budget_mb) == (400, 25)
+    low = replace(prefs, recent_budget_mb=300, key_budget_mb=20)
+    assert budget.pressure_adjusted(low, gb * budget.GB) == low
+    assert budget.pressure_adjusted(prefs, None) == prefs
+    assert budget.pressure_adjusted(Settings(), gb * budget.GB) == Settings()

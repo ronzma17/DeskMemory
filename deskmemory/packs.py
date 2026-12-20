@@ -5,6 +5,8 @@ whole each time and kept twice. After a few months that is gigabytes, sent again
 and the 15 GB free Drive fills up. Now:
 
 * The screenshots go up in "packs": each backup sends only the files that aren't up yet.
+  An explicitly kept DMD patch becomes a standalone lossless WebP. Its
+  otherwise ineligible base never needs to be sent.
   Legacy JPEG keys go as smaller WebP copies. Native WebP, AVIF and layered DMR keys,
   pictures and files you added go as they are. Everything in a pack is encrypted with
   the account key, like on the PC.
@@ -203,7 +205,14 @@ def build(data_dir: Path, master: bytes, rels: list[str], out: Path, progress=No
                 except FileNotFoundError:
                     continue
                 name = rel
-                if _uses_small_copy(rel):
+                if rel.startswith("shots/") and rel.lower().endswith(".dmd.enc"):
+                    # Keep the database path but make this image independent.
+                    # A missing or invalid anchor aborts the temporary pack.
+                    from . import delta
+                    raw = decrypt_bytes(master, blob)
+                    if delta.is_delta(raw):
+                        blob = encrypt_bytes(master, delta.resolve(master, data_dir / rel, raw))
+                elif _uses_small_copy(rel):
                     try:
                         blob, name = small_copy(master, blob), rel + ".webp"
                     except Exception:                  # odd file: send it as it is
@@ -233,6 +242,25 @@ def _groups(rels: dict[str, int]) -> list[list[str]]:
     return out
 
 
+def _pack_sizes(data_dir: Path, master: bytes, rels: list[str]) -> dict[str, int]:
+    """Estimate standalone image sizes without re-encoding twice. A tiny
+    local patch can expand to a whole 4K screenshot in a partial pack."""
+    from . import delta
+    sizes = {}
+    for rel in rels:
+        path = data_dir / rel
+        try:
+            size = path.stat().st_size
+            base = (delta.base_name(delta._read(master, path))
+                    if rel.startswith("shots/") and rel.lower().endswith(".dmd.enc") else None)
+        except FileNotFoundError:
+            continue
+        if base:
+            size += path.with_name(base).stat().st_size
+        sizes[rel] = size
+    return sizes
+
+
 def pack_name(dev: str, now: float) -> str:
     return f"{PACK_PREFIX}{dev}-{datetime.fromtimestamp(now):%Y%m%d_%H%M%S}-{secrets.token_hex(3)}.smpack"
 
@@ -243,7 +271,7 @@ def send(store, data_dir: Path, token: str, dev: str, rels: list[str], now: floa
     upload_kw: pace / wait / check, passed on to drive.upload."""
     from .cloud import check_room
     data_dir = Path(data_dir)
-    sizes = {rel: (data_dir / rel).stat().st_size for rel in rels if (data_dir / rel).exists()}
+    sizes = _pack_sizes(data_dir, store.key, rels)
     sent = {"files": 0, "bytes": 0, "packs": []}
     for group in _groups(sizes):
         name = pack_name(dev, now)
@@ -432,7 +460,11 @@ def fill(data_dir: Path, master: bytes, token: str | None, progress=None, *, all
                     if name.endswith(".webp"):
                         write_encrypted(master, target, as_jpeg(master, blob))
                     else:
-                        decrypt_bytes(master, blob)     # authenticate before accepting an original
+                        raw = decrypt_bytes(master, blob)  # authenticate before accepting an original
+                        if rel.startswith("shots/"):
+                            from . import delta
+                            if delta.is_delta(raw):
+                                raise drive.DriveError("Drive backup incomplete: dependent screenshot in pack")
                         target.write_bytes(blob)
                     del rels[entry]
                     n += 1
