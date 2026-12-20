@@ -2,7 +2,7 @@
 
 No hooks or extra background loop. The recorder polls on its normal one-second
 tick and must apply the full capture and privacy checks to each due sample.
-Only deadlines and a recent-activity flag survive a tick. No key, pointer
+Only deadlines and activity flags survive a tick. No key, pointer
 position, event type, OCR text, window name or pixels are retained.
 """
 from __future__ import annotations
@@ -49,13 +49,15 @@ class SmartTiming:
     QUIET = .8
     SETTLE = 1.5
     MAX_DELAY = 2.
+    DISTINCT_GAP = 2.5  # require two quiet polls before treating activity as a new burst
 
     def __init__(self, idle=None):
         self._idle = idle if idle is not None else _idle_seconds
         self.reset()
 
     def reset(self):
-        self._was_active = False
+        self._was_active = self._distinct = self._defer_load = False
+        self._distinct_after = float("-inf")
         self._follow = None
         self._next_early = self._next_loading = float("-inf")
 
@@ -63,7 +65,10 @@ class SmartTiming:
         """Recognize only short, standalone progress labels after privacy filtering."""
         if (now >= self._next_loading and text and len(text) <= 128 and text.strip()
                 and all(_LOADING.fullmatch(line) for line in text.splitlines() if line.strip())):
-            self._follow = now + self.SETTLE
+            # A window that *also* shows a progress label often needs more
+            # time than a simple focus change. Defer the one pending check
+            # by one tick only when it will still precede the regular check.
+            self._follow = now + self.SETTLE + (1. if self._defer_load else 0.)
             self._next_loading = now + 15.
 
     def due(self, now: float, last_grab: float, every: float, *,
@@ -74,47 +79,60 @@ class SmartTiming:
             return True
         # Repeated changes to a page title (progress, unread count, etc.)
         # should not trigger a screenshot of each intermediate title.
+        self._defer_load = False
         settling = self._follow is not None and now < self._follow
         if changed or switched or new_app:
             self._follow = now + self.SETTLE
             if new_app or (switched and not settling):
+                self._defer_load = math.ceil(self.SETTLE + 1.) < every
                 self._was_active = False
                 return True
             settling = True
 
-        # A deadline is independent of timer availability or the number of
-        # times the current title churns. Includes first capture and resume.
-        if elapsed >= every + self.MAX_DELAY:
-            self._was_active = False
+        # A hard deadline applies even if the title keeps changing. On
+        # startup/resume don't arm a follow-up from pre-recording activity.
+        forced = elapsed >= every + self.MAX_DELAY
+        try:
+            idle = None if forced and not self._was_active else self._idle()
+            active = idle is not None and math.isfinite(idle) and 0 <= idle < self.QUIET
+            # A brief input may begin and end within one polling interval.
+            # Check its age without retaining the event or its timestamp.
+            brief = (idle is not None and self.QUIET <= idle < self.QUIET + 1
+                     and elapsed > idle + .1)
+        except Exception:
+            # Sensor failures must never interrupt normal recording.
+            active = brief = False
+        # A just-ended burst also looks "brief" to the next poll. Counting
+        # it twice would incorrectly extend the gap between separate bursts.
+        if active or (brief and not self._was_active):
+            if not self._was_active:
+                self._distinct = now >= self._distinct_after
+            self._distinct_after = now + self.DISTINCT_GAP
+            self._was_active = True
+
+        if forced:
+            # A forced sample during motion is not the settled result.
+            # Keep the hint until the user stops, subject to the same budget.
+            self._was_active = active
             if not settling:
                 self._follow = None
             return True
 
-        try:
-            idle = self._idle()
-            active = idle is not None and math.isfinite(idle) and 0 <= idle < self.QUIET
-            # A brief input may begin and end within one polling interval.
-            # Check its age without retaining the event or its timestamp.
-            if idle is not None and self.QUIET <= idle < self.QUIET + 1 and elapsed > idle + .1:
-                self._was_active = True
-        except Exception:
-            # Sensor failures must never interrupt normal recording.
-            active = False
-        if active:
-            self._was_active = True
         if active or settling:
             return False
 
-        early = elapsed >= 2. and (self._follow is not None
-                                   or (self._was_active and now >= self._next_early))
-        if elapsed < every and not early:
-            return False
         if elapsed < every:
-            # A pointer that moves for one second then rests for another
-            # shouldn't double capture work. Allow at most one input-triggered
-            # early probe per two ordinary intervals. Window/load probes are
-            # independently bounded by their own triggers.
-            self._next_early = now + 2 * every
+            if elapsed < 2.:
+                return False
+            if self._follow is None:
+                # Refill one early probe every two normal intervals. A
+                # distinct burst may borrow exactly one more, then repays
+                # that time. Alternating motion/rest cannot use the reserve.
+                refill = 2 * every
+                reserve = refill if self._distinct else 0.
+                if not self._was_active or now + reserve < self._next_early:
+                    return False
+                self._next_early = max(now, self._next_early) + refill
         self._follow = None
         self._was_active = False
         return True
