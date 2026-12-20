@@ -303,31 +303,51 @@ final class CompanionUITests: XCTestCase {
 
     @MainActor
     func testLanguageSwitchInSettings() {
-        let app = launchDemo()
+        let app = launchDemo(account: true)
         app.tabBars.buttons["Settings"].tap()
         let menu = app.descendants(matching: .any).matching(identifier: "settings.language").firstMatch
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
         menu.tap()
         app.buttons["简体中文"].tap()
         XCTAssertTrue(app.tabBars.buttons["秒传"].waitForExistence(timeout: 5))
+        let memory = app.switches.matching(identifier: "settings.includeRecords").firstMatch
+        XCTAssertTrue(memory.waitForExistence(timeout: 5))
+        XCTAssertTrue(memory.label.contains("附带相关记忆"))
+        snapshot("zh-Hans-settings")
         menu.tap()
         app.buttons["跟随系统"].tap()
         XCTAssertTrue(app.tabBars.buttons["Transfer"].waitForExistence(timeout: 5))
     }
 
     @MainActor
-    func testSecurityMemoryAndComputerNickname() {
+    func testMemorySharingStartsOnAndRemembersOptOutAfterRelaunch() {
+        func changePreference(in app: XCUIApplication, from old: String, to new: String) {
+            app.tabBars.buttons["Settings"].tap()
+            let memory = app.switches.matching(identifier: "settings.includeRecords").firstMatch
+            XCTAssertTrue(memory.waitForExistence(timeout: 6))
+            XCTAssertEqual(memory.value as? String, old)
+            if !memory.isHittable { app.swipeUp() }
+            // SwiftUI exposes the full row as a switch. Its center can hit the label.
+            let trailing = memory.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            trailing.withOffset(CGVector(dx: -min(25, memory.frame.width / 2), dy: 0)).tap()
+            let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", new),
+                                                    object: memory)
+            XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+        }
+
+        let first = launchDemo()
+        changePreference(in: first, from: "1", to: "0")
+        first.terminate()
+        changePreference(in: launchDemo(), from: "0", to: "1")
+        snapshot("en-memory-sharing")
+    }
+
+    @MainActor
+    func testSecurityAndComputerNickname() {
         let app = launchDemo()
         app.tabBars.buttons["Settings"].tap()
-        let memory = app.switches.matching(identifier: "settings.includeRecords").firstMatch
-        XCTAssertTrue(memory.waitForExistence(timeout: 6))
-        XCTAssertEqual(memory.value as? String, "1")
-        if !memory.isHittable { app.swipeUp() }
-        memory.tap()
-        XCTAssertEqual(memory.value as? String, "0")
-        memory.tap()
-        XCTAssertEqual(memory.value as? String, "1")
         let name = app.buttons["settings.computerName"]
+        XCTAssertTrue(name.waitForExistence(timeout: 6))
         if !name.isHittable { app.swipeDown() }
         name.tap()
         let dialog = app.alerts.firstMatch
