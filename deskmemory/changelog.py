@@ -29,9 +29,15 @@ CHECK_EVERY = 24 * 3600          # the automatic check asks GitHub at most once 
 # newest first. "items" per language; the page falls back to English.
 CHANGES: list[dict] = [
     {"version": "1.0.0", "date": "2026-12-19", "items": {
-        "en": ["Pair your computer with the DeskMemory iPhone app from the new iPhone tab. Use Google Drive to send files both ways and search synced records offline on your phone."],
-        "zh-Hans": ["在侧栏的「iPhone」中配对 DeskMemory 手机端。通过 Google Drive 双向传文件，已同步的记录可在手机上离线搜索。"],
-        "zh-Hant": ["在側欄的「iPhone」中配對 DeskMemory 手機版。透過 Google Drive 雙向傳送檔案，已同步的記錄可在手機上離線搜尋。"]}},
+        "en": [
+            "Pair your computer with the DeskMemory iPhone app from the new iPhone tab. Use Google Drive to send files both ways and search synced records offline on your phone.",
+            "The privacy policy explains how to delete your account on iPhone and what Ask AI shares with model providers."],
+        "zh-Hans": [
+            "在侧栏的「iPhone」中配对 DeskMemory 手机端。通过 Google Drive 双向传文件，已同步的记录可在手机上离线搜索。",
+            "隐私政策补充了 iPhone 删除账号的步骤，以及「问 AI」会发送给模型服务商的内容。"],
+        "zh-Hant": [
+            "在側欄的「iPhone」中配對 DeskMemory 手機版。透過 Google Drive 雙向傳送檔案，已同步的記錄可在手機上離線搜尋。",
+            "隱私權政策補充了 iPhone 刪除帳號的步驟，以及「問 AI」會傳送給模型服務商的內容。"]}},
     {"version": "0.3.3", "date": "2026-12-18", "items": {
         "en": ["On Mac, the first recording setup now lets you open DeskMemory in the background at login. The option is selected by default. Existing settings stay unchanged."],
         "zh-Hans": ["Mac 首次设置录制时，默认勾选登录后在后台启动 DeskMemory。可以取消勾选，已有用户的设置保持不变。"],
