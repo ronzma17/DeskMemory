@@ -119,3 +119,17 @@ def test_new_amount_is_prioritized_after_a_non_numeric_page():
     assert day.plan(ts + 9, used, CAP, profile=PHOTO) == "preview"
     assert day.plan(ts + 16, used, CAP, text="Invoice $75.00", profile=PHOTO) == "full"
     assert day.admit(64 * BLOCK)
+
+
+def test_opening_burst_limits_large_files_without_penalizing_occasional_captures():
+    day = pacing.DailyPacer()
+    size = 512 * 1024
+    for i in range(4):
+        assert day.plan(NOW + 60*i, i*size, CAP, profile=PHOTO) == "full"
+        assert day.admit(size)
+    used = 4 * size
+    assert day.plan(NOW + 185, used, CAP, profile=PHOTO) == "preview"
+    assert day.plan(NOW + 190, used, CAP, profile=DOC) == "full"
+    assert day.admit(80 * 1024)
+    assert day.plan(NOW + 205, used + 80 * 1024, CAP, profile=PHOTO) == "full"
+    assert day.admit(size)

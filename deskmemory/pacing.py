@@ -314,15 +314,17 @@ class DailyPacer:
         if (profile is not None and burst and self._active >= 4 and self._end - ts > 60
                 and elapsed < 60 and not (urgent or fresh_value)):
             # Favor cheaper pictures when many screens compete for the
-            # same few blocks. Share released headroom across a burst of
-            # 64 candidates with a floor for small documents. Stop shaping
-            # after a minute without a native save. High-resolution text
-            # gets more room, but never more than the hard daily cap.
+            # same few blocks. With little credit, share it across 48
+            # candidates (four minutes at 5 s). With lots of credit,
+            # taper smoothly toward 256 KiB per frame so the opening
+            # burst cannot drain the day on expensive images. Keep the
+            # small-document floor and extra room for high resolutions.
             # A class that has gone an hour without a confirmed native
             # save can compete for the full released amount again.
             pred, sampled = self._costs.get(profile, (None, 0.))
             if pred is None or ts - self._saved_at.get(profile, float("-inf")) < 3600:
-                limit = max(80 * 1024, available / 64)
+                credit = max(0, available)
+                limit = max(80 * 1024, credit / (48 + credit / (256 * 1024)))
                 if profile[0] >= 3:
                     limit += 40 * 1024
                 full = min(full, limit)

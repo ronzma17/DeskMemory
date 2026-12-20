@@ -160,7 +160,9 @@ def _mixed(img, native, limit, motion):
     # lossless WebP encoders preserve hidden color.
     front = Image.new("RGBA", img.size)
     front.paste(img, mask=native)
-    fg = _optional(front, "WEBP", lossless=True, method=4, quality=90)
+    # The RGB under transparent pixels is already zero. Keep it instead
+    # of letting the encoder synthesize and compress replacement colors.
+    fg = _optional(front, "WEBP", lossless=True, method=4, quality=90, exact=True)
     del front
     if not fg or len(fg) >= limit:
         return None
