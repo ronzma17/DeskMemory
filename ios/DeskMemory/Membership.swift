@@ -302,10 +302,11 @@ private struct TaskModelRow: View {
                     selection.frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
         .menuOrder(.fixed)
+        .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
         .disabled(!enabled)
         .accessibilityLabel(level.title)
         .accessibilityValue(value)
