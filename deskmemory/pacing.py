@@ -301,7 +301,7 @@ class DailyPacer:
         self.last_paced = False
         return True
 
-    def admit_preview(self, cost: int) -> bool:
+    def admit_preview(self, cost: int, *, deferred_detail: bool = False) -> bool:
         """A failed or cancelled write consumes no preview credit."""
         req = self._request
         limit = self.preview_budget
@@ -311,7 +311,8 @@ class DailyPacer:
         if cost > limit:
             self.last_paced = cost <= req.cap - req.used
             return False
-        self._pending = _Pending(req.used + cost, req.ts, req.events if req.detail else set(), False, cost)
+        events = req.events if req.detail and not deferred_detail else set()
+        self._pending = _Pending(req.used + cost, req.ts, events, False, cost)
         self.last_paced = False
         return True
 

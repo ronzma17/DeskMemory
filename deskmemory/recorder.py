@@ -132,7 +132,7 @@ def _smart_shot(img, cfg, ts, key, remaining, fast, require_permitted, *,
                 return _write_shot(data, ext, cfg, ts, key)
     if decision != "text" and allow_preview and pacing is not None and pacing.can_preview:
         require_permitted()
-        allocation = min(remaining, pacing.preview_target)
+        allocation = min(remaining, pacing.preview_budget)
         small = None
         ext, size = ".detail.preview.dmr", img.size
         if not fast and not motion and lines and pacing.prefers_detail:
@@ -140,13 +140,16 @@ def _smart_shot(img, cfg, ts, key, remaining, fast, require_permitted, *,
             small = detail.encode(img, lines, allocation - 32)
             require_permitted()
         if not small:
-            result = preview.fit(img, allocation)
+            result = preview.fit(img, allocation, target=pacing.preview_target)
             if not result:
                 return ""
             ext = ".preview.webp"
             small, size = result
         cost = budget._round(len(small) + 32)
-        if cost <= allocation and pacing.admit_preview(cost):
+        # If a busy machine skipped a viable detail trial, let the next
+        # settled frame try it. Failed encodes still need the normal backoff.
+        deferred = bool(lines) and (fast or motion)
+        if cost <= allocation and pacing.admit_preview(cost, deferred_detail=deferred):
             require_permitted()
             rel = _write_shot(small, ext, cfg, ts, key)
             if saved is not None:

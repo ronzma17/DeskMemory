@@ -120,3 +120,30 @@ def test_capture_row_stores_the_real_reduced_size_at_one_block(smart, monkeypatc
     with crypto.open_image(smart.db.key, path) as image:
         assert budget.allocated(path) == BLOCK and image.size == (w, h)
         assert 0 < max(w, h) < preview.EDGE
+
+
+def test_noisy_second_try_can_use_spare_blocks_but_not_exceed_limit(monkeypatch):
+    calls = []
+
+    def noisy(img, fmt, **kw):
+        calls.append(img.size)
+        return b"x" * (10000 if max(img.size) == 240 else 5600)
+
+    monkeypatch.setattr(shotcodec, "_optional", noisy)
+    assert preview.fit(sample(), BLOCK) is None
+    assert len(calls) == 2
+    data, size = preview.fit(sample(), 2 * BLOCK, target=BLOCK)
+    assert len(calls) == 4 and len(data) == 5600 and max(size) == 160
+
+
+def test_busy_context_does_not_prevent_a_settled_detail_retry():
+    day = DailyPacer()
+    now = OLD.timestamp()
+    day.plan(now, 0, CAP, text="Payment approved")
+    assert day.prefers_detail
+    assert day.admit_preview(BLOCK, deferred_detail=True)
+    day.plan(now + 2, BLOCK, CAP, text="Payment approved")
+    assert day.prefers_detail
+    assert day.admit_preview(BLOCK)
+    day.plan(now + 4, 2 * BLOCK, CAP, text="Payment approved")
+    assert not day.prefers_detail

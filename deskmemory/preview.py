@@ -38,7 +38,7 @@ def _webp(img, edge, quality):
         return None
 
 
-def fit(img: Image.Image, allocation: int) -> tuple[bytes, tuple[int, int]] | None:
+def fit(img: Image.Image, allocation: int, *, target: int | None = None) -> tuple[bytes, tuple[int, int]] | None:
     """Spend at most the offered whole blocks, including the encrypted envelope.
 
     Prefer the usual preview when it fits. Bound retries to one smaller encode
@@ -47,14 +47,18 @@ def fit(img: Image.Image, allocation: int) -> tuple[bytes, tuple[int, int]] | No
     if (allocation < 4096 or img.mode != "RGB" or min(img.size) < 1
             or max(img.size) <= EDGE):
         return None
-    if allocation >= 16384:
+    # A one-block target leaves extra room for the next native capture.
+    # If both attempts exceed the target, a detailed grid may still fit
+    # the hard allocation. Never make a third attempt.
+    preferred = allocation if target is None else min(allocation, max(4096, target))
+    if preferred >= 16384:
         edge, quality = EDGE, 54
-    elif allocation >= 8192:
+    elif preferred >= 8192:
         edge, quality = 320, 46
     else:
         edge, quality = 240, 40
-    ceiling = min(allocation - 32, MAX_BYTES)
-    for width, q in ((edge, quality), (edge * 2 // 3, 30)):
+    for width, q, limit in ((edge, quality, preferred), (edge * 2 // 3, 30, allocation)):
+        ceiling = min(limit - 32, MAX_BYTES)
         data = encode(img) if width == EDGE else _webp(img, width, q)
         if data and len(data) <= ceiling:
             return data, _size(img, width)
