@@ -58,8 +58,14 @@ class SmartTiming:
     def reset(self):
         self._was_active = self._distinct = self._defer_load = False
         self._distinct_after = float("-inf")
+        self._reset_action()
         self._follow = None
         self._next_early = self._next_loading = float("-inf")
+
+    def _reset_action(self):
+        self._sustained_at = float("inf")
+        self._sustained = False
+        self._review_until = self._action_until = float("-inf")
 
     def observe(self, now: float, text: str):
         """Recognize only short, standalone progress labels after privacy filtering."""
@@ -82,6 +88,7 @@ class SmartTiming:
         self._defer_load = False
         settling = self._follow is not None and now < self._follow
         if changed or switched or new_app:
+            self._reset_action()
             self._follow = now + self.SETTLE
             if new_app or (switched and not settling):
                 self._defer_load = math.ceil(self.SETTLE + 1.) < every
@@ -102,11 +109,32 @@ class SmartTiming:
         except Exception:
             # Sensor failures must never interrupt normal recording.
             active = brief = False
+
+        # Following a long edit and a separate review, the next input can
+        # briefly show a confirmation. Spend one early probe on its leading
+        # edge. No input types are available, so only try once per sequence
+        # and charge the full early budget even near a regular deadline.
+        refill = 2 * every
+        if (active and not self._was_active and self._follow is None
+                and self._distinct_after <= now <= self._action_until
+                and elapsed >= 2. and now + refill >= self._next_early):
+            self._reset_action()
+            self._next_early = max(now, self._next_early) + refill
+            self._distinct_after = now + self.DISTINCT_GAP
+            return True
+
         # A just-ended burst also looks "brief" to the next poll. Counting
         # it twice would incorrectly extend the gap between separate bursts.
         if active or (brief and not self._was_active):
             if not self._was_active:
                 self._distinct = now >= self._distinct_after
+            # An unspent hint may outlive a brief scroll. Do not add the
+            # intervening quiet time to the length of the new burst.
+            if not self._was_active or now >= self._distinct_after:
+                self._sustained_at = now + every
+                self._sustained = False
+            if active and now >= self._sustained_at:
+                self._sustained = True
             self._distinct_after = now + self.DISTINCT_GAP
             self._was_active = True
 
@@ -128,11 +156,19 @@ class SmartTiming:
                 # Refill one early probe every two normal intervals. A
                 # distinct burst may borrow exactly one more, then repays
                 # that time. Alternating motion/rest cannot use the reserve.
-                refill = 2 * every
                 reserve = refill if self._distinct else 0.
                 if not self._was_active or now + reserve < self._next_early:
                     return False
                 self._next_early = max(now, self._next_early) + refill
+        if self._was_active and self._follow is None:
+            # Look for two settled results in the same window. The first
+            # must follow a sustained burst so repeated short scrolls do
+            # not continually trigger speculative captures.
+            if self._distinct and now <= self._review_until:
+                self._action_until = now + every
+                self._review_until = float("-inf")
+            elif self._sustained:
+                self._review_until = now + 2 * (every + self.MAX_DELAY)
         self._follow = None
         self._was_active = False
         return True
