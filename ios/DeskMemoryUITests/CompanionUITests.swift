@@ -37,6 +37,7 @@ final class CompanionUITests: XCTestCase {
 
     @MainActor
     func testWelcomeHasOneScanActionAndNoFolderChoice() {
+        continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(\"en\")", "-AppleLocale", "en_US"]
         app.launch()
@@ -53,12 +54,71 @@ final class CompanionUITests: XCTestCase {
         let scan = app.buttons["welcome.scan"]
         XCTAssertTrue(scan.waitForExistence(timeout: 12))
         XCTAssertTrue(scan.isHittable)
+        XCTAssertTrue(app.tabBars.buttons["Transfer"].isSelected)
+        XCTAssertEqual(app.buttons.matching(identifier: "welcome.scan").count, 1)
         XCTAssertFalse(prompt.exists)
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "welcome.autoSync").firstMatch.exists)
         XCTAssertFalse(app.buttons["Choose sync folder"].exists)
         XCTAssertFalse(app.buttons["Import one file"].exists)
         XCTAssertFalse(app.buttons["Sync now"].exists)
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'iCloud'")).firstMatch.exists)
+
+        // Use a temporary launch override for the second language. The launch
+        // above uses the real persisted flag, including the cold-start check.
+        app.terminate()
+        app.launchArguments = ["-AppleLanguages", "(\"zh-Hans\")", "-AppleLocale", "zh_CN",
+                               "-DeskMemory.desktopIntro.v1", "NO"]
+        app.launch()
+        XCTAssertTrue(prompt.waitForExistence(timeout: 12))
+        let gotIt = prompt.buttons.matching(NSPredicate(format: "label == %@", "知道了")).firstMatch
+        XCTAssertTrue(gotIt.waitForExistence(timeout: 3))
+        XCTAssertTrue(prompt.buttons.matching(NSPredicate(format: "label == %@", "复制下载链接")).firstMatch.exists)
+        snapshot("zh-Hans-desktop-intro")
+        gotIt.tap()
+        XCTAssertTrue(prompt.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(app.tabBars.buttons["秒传"].isSelected)
+        let empty = app.staticTexts["transfer.empty"]
+        let hint = app.staticTexts["welcome.autoSync"]
+        XCTAssertTrue(empty.waitForExistence(timeout: 5))
+        XCTAssertEqual(empty.label, "暂无文件")
+        XCTAssertTrue(hint.label.contains("设置"))
+        XCTAssertGreaterThan(hint.frame.minY, empty.frame.maxY)
+        XCTAssertTrue(scan.isHittable)
+        XCTAssertGreaterThan(scan.frame.minY, hint.frame.maxY)
+        XCTAssertGreaterThanOrEqual(scan.frame.height, 44)
+        snapshot("zh-Hans-transfer-empty")
+        app.tabBars.buttons["设置"].tap()
+        XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 4))
+        XCTAssertTrue(scan.isHittable)
+        XCTAssertTrue(app.buttons["复制电脑版下载链接"].exists)
+        snapshot("zh-Hans-connect-settings")
+        app.tabBars.buttons["秒传"].tap()
+        XCTAssertTrue(empty.waitForExistence(timeout: 4))
+        XCTAssertFalse(prompt.exists)
+    }
+
+    @MainActor
+    func testUsedTransferHidesFirstUseActionsButSettingsCanReconnect() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(\"zh-Hans\")", "-AppleLocale", "zh_CN",
+                               "-DeskMemory.hasUsedTransfer.v1", "YES"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["transfer.empty"].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["welcome.autoSync"].exists)
+        XCTAssertFalse(app.buttons["welcome.scan"].exists)
+        XCTAssertFalse(app.buttons["welcome.demo"].exists)
+        snapshot("zh-Hans-transfer-returning")
+        app.tabBars.buttons["记录库"].tap()
+        let settings = app.buttons["前往设置"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 4))
+        settings.tap()
+        XCTAssertTrue(app.buttons["welcome.scan"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.tabBars.buttons["设置"].isSelected)
+        app.tabBars.buttons["搜索问答"].tap()
+        XCTAssertTrue(settings.waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["search.submit"].exists)
     }
 
     @MainActor
@@ -95,6 +155,8 @@ final class CompanionUITests: XCTestCase {
         if !disconnect.isHittable { app.swipeUp() }
         disconnect.tap()
         XCTAssertTrue(app.buttons["welcome.demo"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["welcome.scan"].isHittable)
+        XCTAssertTrue(app.tabBars.buttons["Transfer"].isSelected)
         XCTAssertFalse(app.buttons["connection.settings"].exists)
     }
 

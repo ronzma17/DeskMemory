@@ -214,6 +214,7 @@ final class Connection: ObservableObject {
         let opened = try transferSnapshot()
         let result = try await opened.withDrive { try await $0.inbox() }
         guard opened === snapshot else { throw CancellationError() }
+        TransferExperience.observeInbox(result.files)
         return result
     }
 
@@ -240,6 +241,7 @@ final class Connection: ObservableObject {
             try await opened.withDrive { try await $0.upload(url, progress: progress) }
         }
         guard opened === snapshot else { throw CancellationError() }
+        TransferExperience.markUsed()
         return file
     }
 
@@ -252,6 +254,7 @@ final class Connection: ObservableObject {
             try? FileManager.default.removeItem(at: url)
             throw CancellationError()
         }
+        TransferExperience.markUsed()
         return url
     }
 }

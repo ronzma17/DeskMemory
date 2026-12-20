@@ -259,6 +259,7 @@ final class TransferInbox: ObservableObject {
         if !cachedLoaded, let cache = connection.inboxCache {
             let files = await cache.list()
             guard !Task.isCancelled, generation == instance, connection.modeID == watch.mode else { return }
+            TransferExperience.observeInbox(files, history: connection.inboxHistory)
             local = Set(files)
             cachedLoaded = true
         }
@@ -613,6 +614,7 @@ private struct ComputerIndicator: View {
 }
 
 struct Transfers: View {
+    @AppStorage(TransferExperience.key) private var usedTransfer = false
     @EnvironmentObject private var connection: Connection
     @EnvironmentObject private var inbox: TransferInbox
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -916,7 +918,10 @@ struct Transfers: View {
             Label(wording("Waiting for Google Drive…", "正在等待 Google Drive 响应…"), systemImage: "clock")
                 .font(.footnote).foregroundStyle(Paper.muted)
         } else if incoming.isEmpty && enabled && inbox.state.known {
-            DeskNotice(symbol: "tray", title: wording("No files yet", "暂无文件"))
+            DeskNotice(symbol: "tray", title: wording("No files yet", "暂无文件"),
+                       message: usedTransfer || task != nil ? "" :
+                        wording("Drop a file in the iPhone tab on your computer to receive it here.",
+                                "在电脑端的「iPhone」页面拖入文件，就能在这里接收。"))
         }
         ForEach(incoming) { file in fileRow(file) }
     }

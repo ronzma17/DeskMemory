@@ -9,42 +9,66 @@ struct RootView: View {
     @State private var chatLoadError = false
     @State private var selected = 0
     var body: some View {
-        Group {
-            if let session = connection.session {
-                let watch = TransferInbox.Watch(connection, active: phase == .active && selected != 3,
-                                                visible: selected == 0)
-                TabView(selection: $selected) {
-                    NavigationStack { Transfers(session: session, openSettings: { selected = 3 }) }
-                        .tabItem { Label(wording("Transfer", "秒传"), systemImage: "arrow.up.arrow.down") }
-                        .tag(0).badge(inbox.badge(for: watch))
-                    NavigationStack { SearchAndAsk() }
-                        .tabItem { Label(wording("Search & Ask", "搜索问答"), systemImage: "magnifyingglass") }
-                        .tag(1)
-                    NavigationStack { Library(today: session.today) }
-                        .tabItem { Label(wording("Library", "记录库"), systemImage: "books.vertical") }
-                        .tag(2)
-                    SettingsPage(session: session)
-                        .tabItem { Label(wording("Settings", "设置"), systemImage: "gearshape") }
-                        .tag(3)
+        let session = connection.session
+        let watch = TransferInbox.Watch(connection, active: session != nil && phase == .active && selected != 3,
+                                        visible: selected == 0)
+        TabView(selection: $selected) {
+            NavigationStack {
+                if let session {
+                    Transfers(session: session, openSettings: { selected = 3 })
+                } else {
+                    Welcome(openSettings: { selected = 3 })
                 }
-                .id(connection.modeID)
-                .environmentObject(inbox)
-                .environmentObject(chats)
-                .environmentObject(cloud)
-                .task(id: ChatLoadKey(mode: connection.modeID, date: connection.snapshotDate,
-                                      language: connection.isDemo ? AppLanguage.current.rawValue : "")) {
-                    await loadChats()
-                }
-                .alert(wording("Couldn’t load chats", "无法载入聊天"), isPresented: $chatLoadError) {
-                    Button(wording("Retry", "重试")) { Task { await loadChats() } }
-                    Button(wording("Cancel", "取消"), role: .cancel) {}
-                }
-                .task(id: watch) { await inbox.watch(watch, connection: connection) }
-                .privacySensitive()
-                .onChange(of: connection.modeID) { _, _ in selected = 0 }
-            } else {
-                Welcome().environmentObject(cloud).onAppear { selected = 0; inbox.clear() }
             }
+            .tabItem { Label(wording("Transfer", "秒传"), systemImage: "arrow.up.arrow.down") }
+            .tag(0).badge(inbox.badge(for: watch))
+            NavigationStack {
+                if session != nil {
+                    SearchAndAsk()
+                } else {
+                    ConnectForRecords(title: wording("Search & Ask", "搜索问答"), symbol: "magnifyingglass",
+                                      message: wording("Connect to search your computer’s records offline.",
+                                                       "连接电脑后，即可离线搜索记录。")) { selected = 3 }
+                }
+            }
+            .tabItem { Label(wording("Search & Ask", "搜索问答"), systemImage: "magnifyingglass") }
+            .tag(1)
+            NavigationStack {
+                if let session {
+                    Library(today: session.today)
+                } else {
+                    ConnectForRecords(title: wording("Library", "记录库"), symbol: "books.vertical",
+                                      message: wording("Connect to see your timeline, files and screenshots.",
+                                                       "连接电脑后，即可查看时间线、文件和截图。")) { selected = 3 }
+                }
+            }
+            .tabItem { Label(wording("Library", "记录库"), systemImage: "books.vertical") }
+            .tag(2)
+            SettingsPage(session: session)
+                .tabItem { Label(wording("Settings", "设置"), systemImage: "gearshape") }
+                .tag(3)
+        }
+        .id(connection.modeID)
+        .environmentObject(inbox)
+        .environmentObject(chats)
+        .environmentObject(cloud)
+        .task(id: ChatLoadKey(mode: connection.modeID, date: connection.snapshotDate,
+                              language: connection.isDemo ? AppLanguage.current.rawValue : "")) {
+            if session != nil { await loadChats() }
+        }
+        .alert(wording("Couldn’t load chats", "无法载入聊天"), isPresented: $chatLoadError) {
+            Button(wording("Retry", "重试")) { Task { await loadChats() } }
+            Button(wording("Cancel", "取消"), role: .cancel) {}
+        }
+        .task(id: watch) {
+            guard session != nil else { return }
+            await inbox.watch(watch, connection: connection)
+        }
+        .privacySensitive()
+        .onChange(of: connection.modeID) { _, _ in
+            selected = 0
+            chatLoadError = false
+            if connection.session == nil { inbox.clear() }
         }
         .tint(Paper.accent)
         .foregroundStyle(Paper.ink)
@@ -62,57 +86,92 @@ struct RootView: View {
     }
 }
 
+private struct ConnectForRecords: View {
+    let title: String
+    let symbol: String
+    let message: String
+    let openSettings: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                DeskNotice(symbol: symbol, title: wording("No computer connected", "尚未连接电脑"),
+                           message: message)
+                Button(wording("Open Settings", "前往设置"), action: openSettings)
+                    .font(.headline).frame(minHeight: 44)
+            }
+            .padding(.top, 60)
+        }
+        .deskPage().navigationTitle(title)
+    }
+}
+
+@MainActor private func copyDesktopLink() {
+    UIPasteboard.general.setItems([["public.utf8-plain-text": "https://mydeskmemory.com/#download"]],
+                                  options: [.expirationDate: Date().addingTimeInterval(300)])
+}
+
 private struct Welcome: View {
+    let openSettings: () -> Void
     @EnvironmentObject private var cloud: ChatCloud
     @EnvironmentObject private var connection: Connection
     @State private var pairing = false
     @AppStorage("DeskMemory.desktopIntro.v1") private var introSeen = false
+    @AppStorage(TransferExperience.key) private var usedTransfer = false
     @State private var showIntro = false
 
     var body: some View {
+        let firstTransfer = !usedTransfer && !connection.hasSavedSession
         GeometryReader { proxy in
             ScrollView {
-                VStack(spacing: 22) {
+                VStack(spacing: 18) {
+                    PixelBrain(side: 72)
                     VStack(spacing: 8) {
-                        PixelBrain(side: 80)
-                        Text("DeskMemory").font(.largeTitle.weight(.heavy))
-                        Text(wording("Search offline. Send files both ways.",
-                                     "离线查记录，随时互传文件。"))
-                            .font(.subheadline).foregroundStyle(Paper.muted)
-                    }.multilineTextAlignment(.center)
-                    VStack(alignment: .leading, spacing: 16) {
-                        Text(wording("Connect your computer", "连接电脑")).font(.title3.bold())
-                        Label(wording("Open iPhone in the DeskMemory sidebar on your computer.",
-                                      "打开电脑端 DeskMemory 侧栏的「iPhone」。"), systemImage: "desktopcomputer")
-                        Label(wording("Scan the pairing code, then connect the same Google Drive account.",
-                                      "扫描配对码，再授权电脑端使用的 Google Drive 账号。"), systemImage: "qrcode")
-                        PairControl(pairing: $pairing, onReplaced: { cloud.signOut() })
+                        Text(wording("No files yet", "暂无文件"))
+                            .font(.title3.bold())
+                            .accessibilityIdentifier("transfer.empty")
+                        if firstTransfer {
+                            Text(wording("Open iPhone in the DeskMemory sidebar on your computer. Scan the code here or in Settings to start transferring files.",
+                                         "在电脑版侧栏打开「iPhone」。\n在这里或「设置」扫码连接，即可秒传。"))
+                                .font(.subheadline).foregroundStyle(Paper.muted)
+                                .multilineTextAlignment(.center).lineSpacing(3)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("welcome.autoSync")
+                        }
                     }
-                    .font(.callout).padding(20).outlined(depth: 4)
-                    Label(wording("Records sync automatically. You can search and transfer files without a DeskMemory login.",
-                                  "记录会自动同步。查记录和传文件无需登录 DeskMemory 账号。"), systemImage: "lock")
-                        .font(.footnote).foregroundStyle(Paper.muted)
-                        .accessibilityIdentifier("welcome.autoSync")
-                    Button(wording("Explore with sample data", "体验演示数据")) { connection.demo() }
-                        .font(.headline).frame(minHeight: 44)
-                        .disabled(pairing).accessibilityIdentifier("welcome.demo")
+                    if firstTransfer {
+                        PairControl(pairing: $pairing, onReplaced: { cloud.signOut() })
+                        Button(wording("Explore with sample data", "体验演示数据")) { connection.demo() }
+                            .font(.subheadline.weight(.medium)).foregroundStyle(Paper.accent)
+                            .frame(minHeight: 44).disabled(pairing)
+                            .accessibilityIdentifier("welcome.demo")
+                    }
                 }
-                .padding(24)
-                .frame(maxWidth: 475, minHeight: proxy.size.height)
+                .padding(.horizontal, 24).padding(.vertical, 30)
+                .frame(maxWidth: 420, minHeight: proxy.size.height)
                 .frame(maxWidth: .infinity)
             }
-        }.background(DeskPaper())
-        .onAppear { showIntro = !introSeen && !connection.hasSavedSession }
+        }
+        .deskPage().navigationTitle(wording("Transfer", "秒传"))
+        .toolbar {
+            if !firstTransfer {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(wording("Not connected", "未连接"), action: openSettings)
+                        .font(.subheadline).foregroundStyle(Paper.muted)
+                        .accessibilityHint(wording("Open Settings", "前往设置"))
+                }
+            }
+        }
+        .onAppear { showIntro = !introSeen && firstTransfer }
         .alert(wording("Get DeskMemory for your computer", "下载 DeskMemory 电脑版"), isPresented: $showIntro) {
             Button(wording("Copy download link", "复制下载链接")) {
-                UIPasteboard.general.setItems([["public.utf8-plain-text": "https://mydeskmemory.com/#download"]],
-                                              options: [.expirationDate: Date().addingTimeInterval(300)])
+                copyDesktopLink()
                 introSeen = true
             }
             Button(wording("Got it", "知道了"), role: .cancel) { introSeen = true }
         } message: {
-            Text(wording("Install DeskMemory on your Mac or Windows PC from mydeskmemory.com and pair it to use all features, including ultra-fast transfers and offline search.",
-                         "在电脑上访问 mydeskmemory.com 下载并安装 DeskMemory，扫码连接后即可使用超快速文件传输、离线搜索等全部功能。"))
+            Text(wording("Install DeskMemory on your Mac or Windows PC from mydeskmemory.com. Scan the code under iPhone for ultra-fast transfers and offline search.",
+                         "在电脑上访问 mydeskmemory.com，下载 Mac 或 Windows 版。扫码连接后，即可使用超快速文件传输和离线搜索。"))
         }
     }
 }
@@ -234,7 +293,8 @@ private struct SettingsPage: View {
     @EnvironmentObject private var cloud: ChatCloud
     @EnvironmentObject private var connection: Connection
     @State private var pairing = false
-    let session: SessionInfo
+    @State private var linkCopied = false
+    let session: SessionInfo?
     private var showsAccount: Bool {
         connection.isSnapshot || (connection.isDemo && Demo.sampleAccount)
     }
@@ -242,6 +302,31 @@ private struct SettingsPage: View {
     var body: some View {
         NavigationStack {
             List {
+                if session == nil {
+                    Section(wording("Connect your computer", "连接电脑")) {
+                        if connection.hasSavedSession {
+                            Text(wording("Your saved copy couldn’t be opened. Pairing again will replace your offline records, local chats and inbox.",
+                                         "无法打开已保存的副本。重新绑定会替换离线记录、手机聊天和收件缓存。"))
+                        } else {
+                            Text(wording("Open iPhone in the DeskMemory sidebar on your computer. Scan the code and choose the same Google Drive account.",
+                                         "在电脑版侧栏打开「iPhone」，扫码后选择与电脑端相同的 Google 账号。"))
+                        }
+                        PairControl(pairing: $pairing, onReplaced: { cloud.signOut() })
+                        Button {
+                            copyDesktopLink()
+                            linkCopied = true
+                        } label: {
+                            Label(linkCopied ? wording("Download link copied", "已复制下载链接")
+                                             : wording("Copy desktop download link", "复制电脑版下载链接"),
+                                  systemImage: linkCopied ? "checkmark" : "link")
+                        }.disabled(pairing)
+                    }.font(.callout)
+                    .task(id: linkCopied) {
+                        guard linkCopied else { return }
+                        do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                        linkCopied = false
+                    }
+                }
                 if showsAccount {
                     AccountSection(cloud: cloud, disconnect: connection.disconnect)
                         .disabled(pairing)
@@ -253,23 +338,25 @@ private struct SettingsPage: View {
                         UsageRow(cloud: cloud).disabled(pairing)
                     }
                 }
-                Section {
-                    ComputerNameRow(originalName: connection.isDemo ? Demo.session.name : session.name)
-                        .disabled(pairing)
-                    if connection.isSnapshot {
-                        if let date = connection.snapshotDate {
-                            LabeledContent(wording("Copy created", "副本生成于"),
-                                           value: date.formatted(date: .abbreviated, time: .shortened))
+                if let session {
+                    Section {
+                        ComputerNameRow(originalName: connection.isDemo ? Demo.session.name : session.name)
+                            .disabled(pairing)
+                        if connection.isSnapshot {
+                            if let date = connection.snapshotDate {
+                                LabeledContent(wording("Copy created", "副本生成于"),
+                                               value: date.formatted(date: .abbreviated, time: .shortened))
+                            }
+                            SnapshotStatus()
+                            if !connection.isCloud {
+                                Text(wording("Scan your computer’s Google Drive code to resume sync.",
+                                             "扫描电脑端的 Google Drive 二维码即可恢复同步。"))
+                            }
+                            if let problem = connection.snapshotProblem { Text(problem).foregroundStyle(Paper.error) }
                         }
-                        SnapshotStatus()
-                        if !connection.isCloud {
-                            Text(wording("Scan your computer’s Google Drive code to resume sync.",
-                                         "扫描电脑端的 Google Drive 二维码即可恢复同步。"))
-                        }
-                        if let problem = connection.snapshotProblem { Text(problem).foregroundStyle(Paper.error) }
                     }
                 }
-                if !connection.isDemo {
+                if session != nil && !connection.isDemo {
                     Section(wording("Pair a computer", "绑定电脑")) {
                         if connection.hasSnapshot {
                             Text(wording("Re-pairing replaces this copy, local chats and inbox. Save important items first.",
@@ -281,7 +368,7 @@ private struct SettingsPage: View {
                 MemorySharingRow()
                 Section {
                     DisclosureGroup(wording("Transfer tips", "秒传说明")) {
-                        TransferTips(limit: session.maxBytes)
+                        TransferTips(limit: session?.maxBytes ?? 0)
                     }
                     if !connection.isDemo {
                         DisclosureGroup(wording("Google Drive sync", "Google Drive 同步")) {

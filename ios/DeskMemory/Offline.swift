@@ -212,10 +212,17 @@ struct InboxHistory {
         try? bytes.write(to: url, options: [.atomic, .completeFileProtection])
     }
 
-    func viewed(in files: [DropFile]) -> Set<String> {
+    private var fingerprints: [Data] {
         guard let bytes = try? Data(contentsOf: url), bytes.count < 65536,
               let viewed = try? PropertyListDecoder().decode([Data].self, from: bytes) else { return [] }
-        let known = Set(viewed)
+        return viewed
+    }
+
+    var hasViewedFiles: Bool { fingerprints.contains { $0.count == 32 } }
+
+    func viewed(in files: [DropFile]) -> Set<String> {
+        guard !files.isEmpty else { return [] }
+        let known = Set(fingerprints)
         return Set(files.compactMap { known.contains(fingerprint($0.id)) ? $0.id : nil })
     }
 }
