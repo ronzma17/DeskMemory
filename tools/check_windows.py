@@ -38,11 +38,17 @@ CASES = (
     "tests/test_windows_preflight.py",
 )
 
-# Both tests execute OS primitives that only exist on POSIX. All other skips,
-# including an absent relay dependency or Node runtime, block a Windows build.
+# macOS tray/update primitives and the Bash-only Mac packaging fixture cannot
+# run on Windows. Keep checking the portable pairing runtime test in that file.
+# All other skips, including missing tools or dependencies, block publication.
 POSIX_ONLY = {
     ("tests.test_mac_tools", "test_mac_tray_reopen"),
     ("tests.test_updater", "test_mac_quit_swap_without_reopening"),
+    ("tests.test_phone_mac_packaging", "test_pair_build_runs_without_developer_credentials"),
+    ("tests.test_phone_mac_packaging", "test_pair_build_verify_failure_does_not_launch"),
+    ("tests.test_phone_mac_packaging", "test_default_preview_never_loads_pair_hook"),
+    ("tests.test_phone_mac_packaging", "test_launch_only_applies_to_pairing"),
+    ("tests.test_phone_mac_packaging", "test_release_requires_explicit_signing"),
 }
 
 
@@ -69,7 +75,7 @@ def passed_count(report, full=False):
         if case.find("failure") is not None or case.find("error") is not None:
             raise RuntimeError("Incomplete Windows checks. Review test failures above.")
         if case.find("skipped") is not None:
-            if full and name in POSIX_ONLY:
+            if full and (name[0], name[1].partition("[")[0]) in POSIX_ONLY:
                 continue
             raise RuntimeError(f"Incomplete Windows checks. Unexpected skip: {name}")
         passed.append(name[0])
@@ -103,9 +109,13 @@ def run(scratch, current=False, beta=False, full=False):
         print("Installing test dependencies in a temporary virtual environment...", flush=True)
         execute("-m", "venv", str(scratch / "venv"))
         python = scratch / "venv/Scripts/python.exe"
-        extras = ["fastapi>=0.110", "httpx", "pytest-timeout"] if full else []
+        extras = ["-r", "server/requirements.txt", "httpx", "pytest-timeout",
+                  "playwright", "zxing-cpp"] if full else []
         execute("-m", "pip", "install", "--no-input", "--disable-pip-version-check",
                 "--quiet", "-r", "requirements.txt", *extras)
+        if full and not env.get("PHONE_CHROMIUM"):
+            env["PLAYWRIGHT_BROWSERS_PATH"] = str(scratch / "browsers")
+            execute("-m", "playwright", "install", "chromium")
     report = scratch / "tests.xml"
     cases = ("tests", "server/tests") if full else CASES
     # Print a stack trace for a stalled native call before CI kills the whole job.

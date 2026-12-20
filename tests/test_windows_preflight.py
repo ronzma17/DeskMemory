@@ -134,8 +134,20 @@ def test_full_suite_requires_desktop_and_relay(tmp_path, monkeypatch):
     assert preflight.passed_count(report, full=True) == 2
     with pytest.raises(RuntimeError, match="Unexpected skip"):
         preflight.passed_count(report)
+    mac = '<testcase classname="tests.test_phone_mac_packaging" name="{}"><skipped/></testcase>'
+    for name in ("test_launch_only_applies_to_pairing[args2]", "test_default_preview_never_loads_pair_hook"):
+        report.write_text(f"<testsuite>{app}{relay}{mac.format(name)}</testsuite>")
+        assert preflight.passed_count(report, full=True) == 2
+    portable = mac.format("test_local_build_isolates_data_and_preserves_login_item")
+    report.write_text(f"<testsuite>{app}{relay}{portable}</testsuite>")
+    with pytest.raises(RuntimeError, match="Unexpected skip"):
+        preflight.passed_count(report, full=True)
+    report.write_text(f"<testsuite>{app}{relay}</testsuite>")
     run = Mock()
     monkeypatch.setattr(preflight.subprocess, "run", run)
+    monkeypatch.delenv("PHONE_CHROMIUM", raising=False)
     preflight.run(tmp_path, full=True)
-    assert "httpx" in run.call_args_list[1].args[0]
+    assert {"httpx", "server/requirements.txt", "playwright", "zxing-cpp"} <= set(run.call_args_list[1].args[0])
+    assert run.call_args_list[2].args[0][-3:] == ["playwright", "install", "chromium"]
+    assert run.call_args.kwargs["env"]["PLAYWRIGHT_BROWSERS_PATH"] == str(tmp_path / "browsers")
     assert run.call_args.args[0][-2:] == ["tests", "server/tests"]
