@@ -47,7 +47,7 @@ def previews(root, bank):
     return variants
 
 
-def replay(bank, variants, name, mb, quick=True, policy=DailyPacer):
+def replay(bank, variants, name, mb, quick=True, policy=DailyPacer, *, profiles=None):
     hour, end = SCHEDULES[name]
     start = datetime(2026, 11, 12, hour).timestamp()
     n = PER_HOUR * (end - hour)
@@ -62,7 +62,8 @@ def replay(bank, variants, name, mb, quick=True, policy=DailyPacer):
         item = bank[j]
         text, important = event(i)
         status += important
-        plan = pacer.plan(start + 5 * i, used, cap, text=text)
+        hints = {} if profiles is None else {"profile": profiles[j]}
+        plan = pacer.plan(start + 5 * i, used, cap, text=text, **hints)
         pic = None
         if plan == 'full':
             calls += 1
