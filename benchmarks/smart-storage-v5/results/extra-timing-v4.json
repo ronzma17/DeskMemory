@@ -1,0 +1,212 @@
+[
+  {
+    "profile": "standard",
+    "random_input_age": false,
+    "tasks": 1200,
+    "seeds": [
+      892,
+      903
+    ],
+    "useful_phases": 6000,
+    "useful_phases_seen": 5619,
+    "useful_fraction": 0.9365,
+    "by_phase": {
+      "reply": 1113,
+      "draft": 1200,
+      "final": 1200,
+      "sent": 941,
+      "read": 1165
+    },
+    "due_probes": 10929,
+    "transient_probes": 3391
+  },
+  {
+    "profile": "standard",
+    "random_input_age": true,
+    "tasks": 1200,
+    "seeds": [
+      892,
+      903
+    ],
+    "useful_phases": 6000,
+    "useful_phases_seen": 5359,
+    "useful_fraction": 0.8931666666666667,
+    "by_phase": {
+      "reply": 1115,
+      "draft": 1086,
+      "final": 1026,
+      "sent": 977,
+      "read": 1155
+    },
+    "due_probes": 11751,
+    "transient_probes": 4597
+  },
+  {
+    "profile": "short_confirmation",
+    "random_input_age": false,
+    "tasks": 1200,
+    "seeds": [
+      892,
+      903
+    ],
+    "useful_phases": 6000,
+    "useful_phases_seen": 5319,
+    "useful_fraction": 0.8865,
+    "by_phase": {
+      "reply": 1035,
+      "draft": 1180,
+      "final": 1195,
+      "sent": 779,
+      "read": 1130
+    },
+    "due_probes": 12100,
+    "transient_probes": 4028
+  },
+  {
+    "profile": "short_confirmation",
+    "random_input_age": true,
+    "tasks": 1200,
+    "seeds": [
+      892,
+      903
+    ],
+    "useful_phases": 6000,
+    "useful_phases_seen": 5171,
+    "useful_fraction": 0.8618333333333333,
+    "by_phase": {
+      "reply": 1039,
+      "draft": 1071,
+      "final": 1070,
+      "sent": 851,
+      "read": 1140
+    },
+    "due_probes": 12949,
+    "transient_probes": 5154
+  },
+  {
+    "profile": "no_review",
+    "random_input_age": false,
+    "tasks": 1200,
+    "seeds": [
+      892,
+      903
+    ],
+    "useful_phases": 4800,
+    "useful_phases_seen": 4112,
+    "useful_fraction": 0.8566666666666667,
+    "by_phase": {
+      "reply": 913,
+      "draft": 1200,
+      "sent": 1011,
+      "read": 988
+    },
+    "due_probes": 8648,
+    "transient_probes": 4182
+  },
+  {
+    "profile": "no_review",
+    "random_input_age": true,
+    "tasks": 1200,
+    "seeds": [
+      892,
+      903
+    ],
+    "useful_phases": 4800,
+    "useful_phases_seen": 3808,
+    "useful_fraction": 0.7933333333333333,
+    "by_phase": {
+      "reply": 904,
+      "draft": 966,
+      "sent": 994,
+      "read": 944
+    },
+    "due_probes": 9424,
+    "transient_probes": 5242
+  },
+  {
+    "profile": "repeated_edits",
+    "random_input_age": false,
+    "tasks": 1200,
+    "seeds": [
+      892,
+      903
+    ],
+    "useful_phases": 8400,
+    "useful_phases_seen": 7849,
+    "useful_fraction": 0.934404761904762,
+    "by_phase": {
+      "reply": 1063,
+      "draft": 1200,
+      "draft2": 1200,
+      "draft3": 1199,
+      "draft4": 1200,
+      "sent": 873,
+      "read": 1114
+    },
+    "due_probes": 16019,
+    "transient_probes": 5072
+  },
+  {
+    "profile": "repeated_edits",
+    "random_input_age": true,
+    "tasks": 1200,
+    "seeds": [
+      892,
+      903
+    ],
+    "useful_phases": 8400,
+    "useful_phases_seen": 7464,
+    "useful_fraction": 0.8885714285714286,
+    "by_phase": {
+      "reply": 1037,
+      "draft": 1097,
+      "draft2": 1091,
+      "draft3": 1101,
+      "draft4": 1103,
+      "sent": 894,
+      "read": 1141
+    },
+    "due_probes": 17329,
+    "transient_probes": 7220
+  },
+  {
+    "profile": "scroll_only",
+    "random_input_age": false,
+    "tasks": 1200,
+    "seeds": [
+      892,
+      903
+    ],
+    "useful_phases": 4800,
+    "useful_phases_seen": 4793,
+    "useful_fraction": 0.9985416666666667,
+    "by_phase": {
+      "page1": 1195,
+      "page2": 1200,
+      "page3": 1200,
+      "page4": 1198
+    },
+    "due_probes": 7270,
+    "transient_probes": 1002
+  },
+  {
+    "profile": "scroll_only",
+    "random_input_age": true,
+    "tasks": 1200,
+    "seeds": [
+      892,
+      903
+    ],
+    "useful_phases": 4800,
+    "useful_phases_seen": 4283,
+    "useful_fraction": 0.8922916666666667,
+    "by_phase": {
+      "page1": 1061,
+      "page2": 1059,
+      "page3": 1080,
+      "page4": 1083
+    },
+    "due_probes": 7762,
+    "transient_probes": 2424
+  }
+]

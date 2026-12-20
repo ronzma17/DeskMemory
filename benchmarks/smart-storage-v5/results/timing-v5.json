@@ -1,0 +1,31 @@
+{
+  "tasks": 2400,
+  "useful_phases": 12000,
+  "seconds_observed": 103458,
+  "previous": {
+    "due_probes": 21654,
+    "transient_probes": 9708,
+    "useful_phases_seen": 8761,
+    "useful_fraction": 0.7300833333333333,
+    "by_phase": {
+      "reply": 1408,
+      "draft": 1965,
+      "final": 1650,
+      "sent": 1431,
+      "reading": 2307
+    }
+  },
+  "current": {
+    "due_probes": 22130,
+    "transient_probes": 6834,
+    "useful_phases_seen": 11464,
+    "useful_fraction": 0.9553333333333334,
+    "by_phase": {
+      "reply": 2221,
+      "draft": 2400,
+      "final": 2400,
+      "sent": 2127,
+      "reading": 2316
+    }
+  }
+}
