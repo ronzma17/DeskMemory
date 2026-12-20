@@ -625,6 +625,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                     if before != windows and privacy_mask(before, settings, (ox, oy), img.size) != mask:
                         raise _FrameCancelled()
                 except _FrameCancelled:
+                    media.reset()
+                    timing.reset()
                     st["skipped_privacy"] += 1
                     img = None
                 except Exception as e:  # e.g. UAC prompt
@@ -762,6 +764,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                 retries.reset()
                                 st["skipped_same"] += 1
                             except _FrameCancelled:
+                                media.reset()
+                                timing.reset()
                                 retries.reset()
                                 st["skipped_privacy"] += 1
                             except Exception as e:   # retry an unchanged screen after an OCR or write failure

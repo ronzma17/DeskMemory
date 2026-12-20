@@ -58,6 +58,7 @@ class SmartTiming:
     def reset(self):
         self._was_active = self._distinct = self._defer_load = False
         self._distinct_after = float("-inf")
+        self._last_poll = float("inf")
         self._reset_action()
         self._follow = None
         self._next_early = self._next_loading = float("-inf")
@@ -65,7 +66,7 @@ class SmartTiming:
     def _reset_action(self):
         self._sustained_at = float("inf")
         self._sustained = False
-        self._review_until = self._action_until = float("-inf")
+        self._recent_until = self._review_until = self._action_until = float("-inf")
 
     def observe(self, now: float, text: str):
         """Recognize only short, standalone progress labels after privacy filtering."""
@@ -96,31 +97,39 @@ class SmartTiming:
                 return True
             settling = True
 
+        # An input 0.9 s ago is new on a one-second poll. Treating that
+        # tick as settled can spend the early probe while still typing.
+        # Retain the old quiet threshold on startup or faster ticks and
+        # never extend it beyond one second after a slow capture.
+        quiet = max(self.QUIET, min(1., now - self._last_poll))
+        self._last_poll = now
+
         # A hard deadline applies even if the title keeps changing. On
         # startup/resume don't arm a follow-up from pre-recording activity.
         forced = elapsed >= every + self.MAX_DELAY
         try:
             idle = None if forced and not self._was_active else self._idle()
-            active = idle is not None and math.isfinite(idle) and 0 <= idle < self.QUIET
+            active = idle is not None and math.isfinite(idle) and 0 <= idle < quiet
             # A brief input may begin and end within one polling interval.
             # Check its age without retaining the event or its timestamp.
-            brief = (idle is not None and self.QUIET <= idle < self.QUIET + 1
+            brief = (idle is not None and quiet <= idle < self.QUIET + 1
                      and elapsed > idle + .1)
         except Exception:
             # Sensor failures must never interrupt normal recording.
             active = brief = False
 
-        # Following a long edit and a separate review, the next input can
-        # briefly show a confirmation. Spend one early probe on its leading
-        # edge. No input types are available, so only try once per sequence
-        # and charge the full early budget even near a regular deadline.
+        # A one-second confirmation may immediately follow a regular
+        # sample. Only an armed, distinct transition can sample again on
+        # the next tick. Spend a full early credit and clear the sequence.
         refill = 2 * every
         if (active and not self._was_active and self._follow is None
                 and self._distinct_after <= now <= self._action_until
-                and elapsed >= 2. and now + refill >= self._next_early):
+                and elapsed >= 1. and now + refill >= self._next_early):
             self._reset_action()
             self._next_early = max(now, self._next_early) + refill
-            self._distinct_after = now + self.DISTINCT_GAP
+            # If input continues on the next poll, this was the start
+            # of another edit. Preserve the already established quiet
+            # gap so its settled frame can use the remaining allowance.
             return True
 
         # A just-ended burst also looks "brief" to the next poll. Counting
@@ -138,7 +147,9 @@ class SmartTiming:
             self._distinct_after = now + self.DISTINCT_GAP
             self._was_active = True
 
-        if forced:
+        # A deadline can coincide with the first quiet tick. In that case
+        # finish the burst below, just as on any other settled sample.
+        if forced and (active or settling):
             # A forced sample during motion is not the settled result.
             # Keep the hint until the user stops, subject to the same budget.
             self._was_active = active
@@ -161,14 +172,22 @@ class SmartTiming:
                     return False
                 self._next_early = max(now, self._next_early) + refill
         if self._was_active and self._follow is None:
-            # Look for two settled results in the same window. The first
-            # must follow a sustained burst so repeated short scrolls do
-            # not continually trigger speculative captures.
-            if self._distinct and now <= self._review_until:
-                self._action_until = now + every
+            # A short review may precede or follow an edit. Require at least
+            # one sustained burst so two short scrolls cannot arm a probe.
+            paired = self._distinct and (
+                now <= self._review_until or (self._sustained and now <= self._recent_until)
+            )
+            if paired:
+                self._action_until = now + every + self.MAX_DELAY
                 self._review_until = float("-inf")
             elif self._sustained:
-                self._review_until = now + 2 * (every + self.MAX_DELAY)
+                # If an uninterrupted edit has continued for two more
+                # recharge periods, allow a direct submit without review.
+                if now >= self._sustained_at + 2 * refill:
+                    self._action_until = now + every
+                else:
+                    self._review_until = now + 2 * refill
+            self._recent_until = now + 2 * refill
         self._follow = None
         self._was_active = False
         return True
