@@ -259,8 +259,17 @@ final class CompanionUITests: XCTestCase {
         app.tabBars.buttons["Settings"].tap()
         let summary = app.descendants(matching: .any).matching(identifier: "settings.membership").firstMatch
         XCTAssertTrue(summary.waitForExistence(timeout: 5))
-        XCTAssertTrue((summary.value as? String)?.contains("95%") == true)
+        let security = app.descendants(matching: .any).matching(identifier: "settings.security").firstMatch
+        XCTAssertTrue(security.waitForExistence(timeout: 5))
+        XCTAssertEqual(summary.label, "Usage")
+        XCTAssertEqual(summary.value as? String, "95%")
+        XCTAssertGreaterThan(summary.frame.midY, security.frame.midY)
+        XCTAssertLessThan(summary.frame.minY - security.frame.maxY, 6)
         snapshot("en-membership-summary")
+        summary.tap()
+        XCTAssertTrue(app.navigationBars["Usage"].waitForExistence(timeout: 5))
+        snapshot("en-usage-details")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         let account = app.descendants(matching: .any).matching(identifier: "settings.account").firstMatch
         XCTAssertTrue(account.waitForExistence(timeout: 5))
         account.tap()
@@ -291,6 +300,11 @@ final class CompanionUITests: XCTestCase {
         XCTAssertTrue(google.waitForExistence(timeout: 5))
         XCTAssertTrue(google.isHittable)
         XCTAssertTrue(google.label.contains("Sign in with Google"))
+        let primary = app.buttons["cloud.signIn"]
+        XCTAssertTrue(primary.exists)
+        XCTAssertGreaterThan(google.frame.minY, primary.frame.maxY)
+        XCTAssertEqual(google.frame.midX, primary.frame.midX, accuracy: 2)
+        XCTAssertGreaterThanOrEqual(google.frame.height, 44)
         snapshot("en-account-sign-in")
         XCTAssertFalse(signOut.exists)
         XCTAssertTrue(remove.exists)
@@ -313,6 +327,9 @@ final class CompanionUITests: XCTestCase {
         let memory = app.switches.matching(identifier: "settings.includeRecords").firstMatch
         XCTAssertTrue(memory.waitForExistence(timeout: 5))
         XCTAssertTrue(memory.label.contains("附带相关记忆"))
+        let usage = app.descendants(matching: .any).matching(identifier: "settings.membership").firstMatch
+        XCTAssertEqual(usage.label, "用量")
+        XCTAssertEqual(usage.value as? String, "95%")
         snapshot("zh-Hans-settings")
         menu.tap()
         app.buttons["跟随系统"].tap()

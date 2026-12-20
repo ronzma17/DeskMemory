@@ -149,6 +149,9 @@ extension Demo {
             let user = "demo@example.test"
             let store = ChatCredentialStore(load: { ChatCredential(user: user, token: "sample") }, save: { _ in })
             return ChatCloud(store: store, transport: { request in
+                if request.url?.path == "/v1/config" {
+                    return (Data(#"{"billing":{}}"#.utf8), 200)
+                }
                 guard request.url?.path == "/v1/me" else { throw CloudProblem.restricted }
                 let profile: [String: Any] = ["user": user, "plan": "welcome", "why": "welcome",
                                                "models": ["claude-haiku-5-5", "gemini-3.5-flash-lite"],

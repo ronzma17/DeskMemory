@@ -144,7 +144,7 @@ struct ChatTranscript: View {
                         Task { await cloud.refresh(); session.problem = cloud.issue }
                     }.frame(minHeight: 44)
                 } else {
-                    Text(wording("Check your plan to use Ask AI.", "请在会员与用量中查看问 AI 权益。"))
+                    Text(wording("See Settings → Usage for Ask AI access.", "请在「设置 → 用量」查看问 AI 权益。"))
                         .font(.footnote).foregroundStyle(Paper.muted)
                 }
             }

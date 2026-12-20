@@ -95,12 +95,6 @@ struct MembershipStatus {
         return "\((scaled + limit / 2) / limit)%"
     }
 
-    var summary: String? {
-        guard let share = remainingShare else { return nil }
-        return extra > 0 ? wording("\(share) of plan left", "套餐剩余 \(share)") :
-            wording("\(share) left", "剩余 \(share)")
-    }
-
     var label: String {
         switch plan {
         case "free": return wording("Free", "免费版")
@@ -205,44 +199,13 @@ enum MembershipBilling {
 }
 
 
-// Settings previews the plan and its remaining share. Exact counts stay one tap away.
 @MainActor
-struct MembershipSection: View {
+struct AccountSection: View {
     @ObservedObject var cloud: ChatCloud
     let disconnect: @MainActor () -> Void
 
     var body: some View {
         Section {
-            if cloud.signedIn {
-                let account = MembershipStatus(cloud.me)
-                NavigationLink {
-                    MembershipDetails(cloud: cloud)
-                } label: {
-                    HStack {
-                        Label(wording("Membership", "会员与用量"), systemImage: "crown")
-                        Spacer(minLength: 4)
-                        if let account {
-                            VStack(alignment: .trailing, spacing: 4) {
-                                if let tier = AskTier(signedIn: true, plan: account.plan) {
-                                    PlanBadge(tier: tier, stale: cloud.issue != nil)
-                                } else {
-                                    Text(account.label).font(.subheadline.bold())
-                                }
-                                if let summary = account.summary {
-                                    Text(summary).font(.caption).monospacedDigit().foregroundStyle(Paper.muted)
-                                }
-                            }
-                        } else if cloud.loading {
-                            ProgressView()
-                        } else {
-                            Text(wording("Refresh", "刷新")).font(.caption)
-                        }
-                    }
-                }
-                .accessibilityLabel(wording("Membership", "会员与用量"))
-                .accessibilityValue(summaryValue(account))
-                .accessibilityIdentifier("settings.membership")
-            }
             NavigationLink {
                 ChatCloudSettings(cloud: cloud, disconnect: disconnect)
             } label: {
@@ -256,18 +219,45 @@ struct MembershipSection: View {
             }
             .accessibilityIdentifier("settings.account")
         }
-        .task(id: cloud.signedIn) {
-            if cloud.signedIn && !cloud.loading { await cloud.refresh() }
+    }
+}
+
+@MainActor
+struct UsageRow: View {
+    @ObservedObject var cloud: ChatCloud
+
+    var body: some View {
+        let title = wording("Usage", "用量")
+        let share = cloud.signedIn ? MembershipStatus(cloud.me)?.remainingShare : nil
+        NavigationLink {
+            if cloud.signedIn {
+                MembershipDetails(cloud: cloud)
+            } else {
+                ChatCloudSettings(cloud: cloud)
+            }
+        } label: {
+            HStack {
+                Label(title, systemImage: "chart.pie")
+                Spacer(minLength: 8)
+                if let share {
+                    Text(verbatim: share).font(.subheadline).monospacedDigit().foregroundStyle(Paper.muted)
+                } else if cloud.signedIn && cloud.loading {
+                    ProgressView()
+                }
+            }
         }
+        .accessibilityLabel(title)
+        .accessibilityValue(share ?? "")
+        .accessibilityHint(hint(share))
+        .accessibilityIdentifier("settings.membership")
+        .task(id: cloud.signedIn) { await cloud.refreshPlanIfNeeded() }
     }
 
-    private func summaryValue(_ account: MembershipStatus?) -> String {
-        guard let account else {
-            return cloud.loading ? wording("Loading", "加载中") : wording("Refresh", "刷新")
-        }
-        let plan = AskTier(signedIn: true, plan: account.plan)?.rawValue ?? account.label
-        let status = cloud.issue == nil ? nil : wording("Last known", "上次更新")
-        return [plan, account.summary, status].compactMap { $0 }.joined(separator: ", ")
+    private func hint(_ share: String?) -> String {
+        guard cloud.signedIn else { return wording("Sign in to view usage.", "登录后查看用量。") }
+        guard share != nil else { return wording("View plan details.", "查看套餐详情。") }
+        return cloud.issue == nil ? wording("Plan allowance remaining.", "套餐剩余比例。") :
+            wording("Last known plan allowance remaining.", "上次更新的套餐剩余比例。")
     }
 }
 
@@ -344,7 +334,7 @@ private struct MembershipDetails: View {
         }
         .scrollContentBackground(.hidden)
         .deskPage()
-        .navigationTitle(wording("Membership", "会员与用量"))
+        .navigationTitle(wording("Usage", "用量"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if busy || cloud.loading {

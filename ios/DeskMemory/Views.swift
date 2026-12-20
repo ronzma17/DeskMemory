@@ -235,17 +235,23 @@ private struct SettingsPage: View {
     @EnvironmentObject private var connection: Connection
     @State private var pairing = false
     let session: SessionInfo
+    private var showsAccount: Bool {
+        connection.isSnapshot || (connection.isDemo && Demo.sampleAccount)
+    }
 
     var body: some View {
         NavigationStack {
             List {
-                if connection.isSnapshot || (connection.isDemo && Demo.sampleAccount) {
-                    MembershipSection(cloud: cloud, disconnect: connection.disconnect)
+                if showsAccount {
+                    AccountSection(cloud: cloud, disconnect: connection.disconnect)
                         .disabled(pairing)
                 }
                 Section {
                     LanguagePicker()
                     SecurityRow().disabled(pairing)
+                    if showsAccount {
+                        UsageRow(cloud: cloud).disabled(pairing)
+                    }
                 }
                 Section {
                     ComputerNameRow(originalName: connection.isDemo ? Demo.session.name : session.name)

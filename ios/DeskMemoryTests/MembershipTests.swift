@@ -26,15 +26,14 @@ final class MembershipTests: XCTestCase {
 
     func testSettingsShareUsesPlanAllowanceAndKeepsExtraCreditsInDetails() throws {
         var data = sample
-        data["points_used"] = 100
+        data["points_used"] = 80
         for plan in ["pro", "max", "welcome"] {
             data["plan"] = plan
             data["why"] = plan == "welcome" ? "welcome" : "paid"
             let account = try XCTUnwrap(MembershipStatus(data))
-            XCTAssertEqual(account.remainingShare, "90%")
-            XCTAssertEqual(account.total, 1100)
-            XCTAssertTrue(account.summary?.contains("90%") == true)
-            XCTAssertFalse(account.summary?.contains("200") == true)
+            XCTAssertEqual(account.remainingShare, "92%")
+            XCTAssertEqual(account.total, 1120)
+            XCTAssertEqual(account.extra, 200)
         }
         data["points_used"] = 1001
         XCTAssertEqual(MembershipStatus(data)?.remainingShare, "0%")
@@ -48,13 +47,12 @@ final class MembershipTests: XCTestCase {
         var data = sample
         data["points_limit"] = 0
         data["points_used"] = 0
-        XCTAssertNil(MembershipStatus(data)?.summary)
+        XCTAssertNil(MembershipStatus(data)?.remainingShare)
         XCTAssertEqual(MembershipStatus(data)?.total, 200)
         for field in [["why": "credits"], ["per": "credits"], ["ai": false],
                       ["welcome": ["pending": true]]] as [[String: Any]] {
             let hidden = try XCTUnwrap(MembershipStatus(sample.merging(field) { _, new in new }))
             XCTAssertNil(hidden.remainingShare)
-            XCTAssertNil(hidden.summary)
         }
         data.removeValue(forKey: "points_limit")
         XCTAssertNil(MembershipStatus(data))

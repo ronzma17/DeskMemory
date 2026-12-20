@@ -4,6 +4,7 @@ import Security
 // The relay login is independent of the desktop's computer claim and Drive.
 enum CloudProblem: LocalizedError, Equatable {
     case credentials, googleOnly, googleFailed, useEmail, secondFactor, wrongCode, expired, restricted
+    case googleUnavailable, googleAuthorization, googleExpired, googleUnverified, inviteRequired
     case quota, busy, network, malformed, size, chooseImageModel, noText, incomplete
     case storage, billing, appInactive
 
@@ -11,7 +12,15 @@ enum CloudProblem: LocalizedError, Equatable {
         switch self {
         case .credentials: return wording("Check your DeskMemory email and password.", "请检查 DeskMemory 邮箱和密码。")
         case .googleOnly: return wording("Use Sign in with Google for this account.", "请选择「使用 Google 登录」。")
-        case .googleFailed: return wording("Couldn’t sign in with Google. Please try again.", "Google 登录失败，请重试。")
+        case .googleUnavailable: return wording("Google sign-in for iPhone isn’t enabled on this server. No need to scan again.",
+                                               "服务器尚未启用 iPhone 的 Google 登录，无需重新扫码。")
+        case .googleAuthorization: return wording("Google authorization didn’t finish. Choose your account again.",
+                                                 "Google 授权未完成，请重新选择账号。")
+        case .googleFailed: return wording("DeskMemory couldn’t verify this Google sign-in. Choose your account again.",
+                                          "DeskMemory 未能验证 Google 登录，请重新选择账号。")
+        case .googleExpired: return wording("Google sign-in expired. Choose your account again.", "Google 登录已过期，请重新选择账号。")
+        case .googleUnverified: return wording("Verify your email with Google first.", "请先在 Google 验证邮箱。")
+        case .inviteRequired: return wording("Choose an invited Google account.", "请选择已获邀请的 Google 账号。")
         case .useEmail: return wording("Use your DeskMemory email and password for this account.", "此账号请使用 DeskMemory 邮箱和密码登录。")
         case .secondFactor: return wording("Enter your authenticator code or a backup code.", "请输入身份验证器验证码或备用码。")
         case .wrongCode: return wording("Enter a fresh authenticator code.", "请使用身份验证器中的新验证码。")
@@ -71,6 +80,17 @@ enum ChatRelay {
             if need == "totp" { return status == 428 ? .secondFactor : .wrongCode }
             if need == "email" { return .useEmail }
             if need == "google" { return .googleOnly }
+            if path == "/v1/login/google", let detail = body["detail"] as? String {
+                // Recognize older relay responses without echoing raw server text or an email.
+                switch (status, detail) {
+                case (401, "this sign-in was made for a different app"),
+                     (401, "Google sign-in isn't enabled"): return .googleUnavailable
+                case (401, "sign-in expired, try again"): return .googleExpired
+                case (401, "your Google email isn't verified"): return .googleUnverified
+                case (403, _) where detail.hasSuffix(" isn't invited yet"): return .inviteRequired
+                default: break
+                }
+            }
             if (400..<500).contains(status) { return path == "/v1/login/google" ? .googleFailed : .credentials }
         }
         // Upstream provider auth errors use an error envelope. Only a
@@ -378,14 +398,16 @@ final class ChatCloud: ObservableObject {
 
         let identity: String
         if let challenge {
-            guard challenge.session == session, challenge.expires > Date() else { throw CloudProblem.googleFailed }
+            guard challenge.session == session else { throw CloudProblem.googleFailed }
+            guard challenge.expires > Date() else { throw CloudProblem.googleExpired }
             identity = challenge.identity
         } else {
             do { identity = try await authorize() }
             catch is CancellationError { throw CancellationError() }
             catch let error as PhoneError where error.code == "busy" { throw CloudProblem.busy }
             catch let error as PhoneError where error.code == "cloud_offline" { throw CloudProblem.network }
-            catch { throw CloudProblem.googleFailed }
+            catch let error as PhoneError where error.code == "drive_config" { throw error }
+            catch { throw CloudProblem.googleAuthorization }
         }
         try Task.checkCancellation()
         guard generation == session else { throw CancellationError() }
@@ -605,7 +627,7 @@ struct ChatCloudSettings: View {
             catch { return }
             guard googleChallenge?.expires == expiry else { return }
             resetChallenge()
-            loginError = CloudProblem.googleFailed.localizedDescription
+            loginError = CloudProblem.googleExpired.localizedDescription
         }
         .onDisappear {
             confirming = nil
@@ -615,31 +637,7 @@ struct ChatCloudSettings: View {
         }
     }
 
-    @ViewBuilder private var signInFields: some View {
-        if DriveLogin.configured && googleChallenge == nil {
-            Button {
-                submit(google: true)
-            } label: {
-                HStack(spacing: 12) {
-                    if openingGoogle {
-                        ProgressView().controlSize(.small).tint(.black)
-                    } else {
-                        Image("GoogleSignInMark").renderingMode(.original).accessibilityHidden(true)
-                    }
-                    Text(wording("Sign in with Google", "使用 Google 登录"))
-                        .font(.body.weight(.medium)).foregroundStyle(Color(white: 0.12))
-                }
-                .padding(.horizontal, 16).padding(.vertical, 10)
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .background(.white, in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(white: 0.45)))
-                .contentShape(Rectangle())
-            }
-            .accessibilityIdentifier("cloud.google")
-            .buttonStyle(.plain)
-            .disabled(login != nil || cloud.loading)
-            .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-        }
+    private var signInFields: some View {
         Section {
             if googleChallenge == nil {
                 TextField(wording("Email", "邮箱"), text: $address)
@@ -657,29 +655,62 @@ struct ChatCloudSettings: View {
                     .focused($codeFocused)
                     .accessibilityIdentifier("cloud.totp")
             }
+            if let error = loginError ?? cloud.issue {
+                Text(error).font(.callout).foregroundStyle(Paper.error)
+            }
+            // Keep the two actions inset together so the Form's rounded corners
+            // never clip either button, even on iOS 26.
+            VStack(spacing: 12) {
+                Button { submit(google: googleChallenge != nil) } label: {
+                    if login != nil && !openingGoogle { ProgressView() }
+                    else { Text(needsCode ? wording("Verify", "验证") : wording("Sign in", "登录")) }
+                }
+                .accessibilityIdentifier("cloud.signIn")
+                .buttonStyle(DeskButton(primary: true))
+                .disabled(cloud.loading || (needsCode && !validCode) ||
+                          (googleChallenge == nil && (address.isEmpty || password.isEmpty)))
+
+                if googleChallenge != nil {
+                    Button(wording("Use another sign-in method", "改用其他方式登录"), action: resetChallenge)
+                        .buttonStyle(.borderless)
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("cloud.google.cancel")
+                } else if DriveLogin.configured {
+                    googleButton
+                }
+            }
+            .padding(.vertical, 6)
+            .listRowSeparator(.hidden, edges: .top)
         } footer: {
             Text(wording("Signing in won’t change your Google Drive connection.",
                          "登录不会更改 Google Drive 连接。"))
         }
         .disabled(login != nil)
         .privacySensitive()
-        if let error = loginError ?? cloud.issue {
-            Text(error).font(.callout).foregroundStyle(Paper.error)
+    }
+
+    private var googleButton: some View {
+        Button { submit(google: true) } label: {
+            HStack(spacing: 12) {
+                if openingGoogle {
+                    ProgressView().controlSize(.small).tint(Color(uiColor: Paper.rgb(0x1F1F1F)))
+                        .frame(width: 18, height: 18)
+                } else {
+                    Image("GoogleSignInMark").renderingMode(.original).accessibilityHidden(true)
+                }
+                Text(wording("Sign in with Google", "使用 Google 登录"))
+                    .font(.body.weight(.medium)).foregroundStyle(Color(uiColor: Paper.rgb(0x1F1F1F)))
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            // Google's neutral button uses the same borderless fill in both appearances.
+            .background(Color(uiColor: Paper.rgb(0xF2F2F2)), in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
         }
-        Button { submit(google: googleChallenge != nil) } label: {
-            if login != nil && !openingGoogle { ProgressView() }
-            else { Text(needsCode ? wording("Verify", "验证") : wording("Sign in", "登录")) }
-        }
-        .accessibilityIdentifier("cloud.signIn")
-        .buttonStyle(DeskButton(primary: true))
-        .disabled(login != nil || cloud.loading || (needsCode && !validCode) ||
-                  (googleChallenge == nil && (address.isEmpty || password.isEmpty)))
-        .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-        if googleChallenge != nil {
-            Button(wording("Use another sign-in method", "改用其他方式登录"), action: resetChallenge)
-                .disabled(login != nil)
-                .accessibilityIdentifier("cloud.google.cancel")
-        }
+        .accessibilityIdentifier("cloud.google")
+        .buttonStyle(.plain)
+        .disabled(cloud.loading)
     }
 
     private func resetChallenge() {

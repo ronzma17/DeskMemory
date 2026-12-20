@@ -128,6 +128,39 @@ final class ChatCloudTests: XCTestCase {
     }
 
     @MainActor
+    func testGoogleDistinguishesServerSetupFromDeviceAuthorizationAndDoesNotRetry() async throws {
+        let fixture = RelayFixture()
+        let cloud = fixture.cloud()
+        let failures: [(Int, String, CloudProblem)] = [
+            (401, "this sign-in was made for a different app", .googleUnavailable),
+            (401, "Google sign-in isn't enabled", .googleUnavailable),
+            (401, "sign-in expired, try again", .googleExpired),
+            (401, "your Google email isn't verified", .googleUnverified),
+            (403, "private@example.org isn't invited yet", .inviteRequired),
+            (401, "Google says this sign-in isn't valid", .googleFailed)
+        ]
+        for (code, detail, expected) in failures {
+            fixture.answers = [(code, ["detail": detail])]
+            do {
+                _ = try await cloud.signInWithGoogle { self.identity }
+                XCTFail("A rejected login created a session")
+            } catch {
+                XCTAssertEqual(error as? CloudProblem, expected)
+                XCTAssertFalse(error.localizedDescription.contains("private@example.org"))
+            }
+        }
+        do {
+            _ = try await cloud.signInWithGoogle { throw PhoneError("google_auth") }
+            XCTFail("Incomplete Google authorization reached the relay")
+        } catch { XCTAssertEqual(error as? CloudProblem, .googleAuthorization) }
+        XCTAssertFalse(cloud.loading)
+        XCTAssertFalse(cloud.signedIn)
+        XCTAssertNil(fixture.saved)
+        XCTAssertEqual(fixture.requests.count, failures.count)
+        XCTAssertTrue(fixture.requests.allSatisfy { $0.url?.path == "/v1/login/google" })
+    }
+
+    @MainActor
     func testRevokedMemoryApprovalBeforePostDoesNotSend() async throws {
         let fixture = RelayFixture()
         fixture.saved = ChatCredential(user: "person@example.test", token: "fixture")
