@@ -121,6 +121,7 @@ def test_package_check_before_success():
 
 
 def test_full_suite_requires_desktop_and_relay(tmp_path, monkeypatch):
+    monkeypatch.delenv("PHONE_CHROMIUM", raising=False)
     report = tmp_path / "tests.xml"
     app = '<testcase classname="tests.test_appwindow" name="test_launch"/>'
     relay = '<testcase classname="server.tests.test_billing" name="test_payment"/>'
@@ -137,5 +138,21 @@ def test_full_suite_requires_desktop_and_relay(tmp_path, monkeypatch):
     run = Mock()
     monkeypatch.setattr(preflight.subprocess, "run", run)
     preflight.run(tmp_path, full=True)
-    assert "httpx" in run.call_args_list[1].args[0]
+    install = run.call_args_list[1].args[0]
+    assert {"httpx", "server/requirements.txt", "playwright", "zxing-cpp"} <= set(install)
+    assert run.call_args_list[2].args[0][4:7] == ["playwright", "install", "chromium"]
+    assert run.call_args.kwargs["env"]["PLAYWRIGHT_BROWSERS_PATH"] == str(tmp_path / "browsers")
     assert run.call_args.args[0][-2:] == ["tests", "server/tests"]
+
+
+def test_only_bash_cases_may_skip_in_mac_pairing_suite(tmp_path):
+    report = tmp_path / "tests.xml"
+    template = ('<testsuite><testcase classname="tests.test_windows_bundle" name="test_zip"/>'
+                '<testcase classname="server.tests.test_relay" name="test_login"/>'
+                '<testcase classname="tests.test_phone_mac_packaging" name="{}"><skipped/></testcase>'
+                '</testsuite>')
+    report.write_text(template.format("test_pair_build_runs_without_developer_credentials[args0]"))
+    assert preflight.passed_count(report, full=True) == 2
+    report.write_text(template.format("test_local_build_isolates_data_and_preserves_login_item"))
+    with pytest.raises(RuntimeError, match="Unexpected skip"):
+        preflight.passed_count(report, full=True)
