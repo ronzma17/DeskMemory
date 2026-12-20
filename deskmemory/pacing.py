@@ -284,13 +284,18 @@ class DailyPacer:
         extra = cap * min(bonus, (1 - earned) * (.65 if urgent else .15))
         first = self._last_picture == float("-inf")
         full = room if first else min(room, available + extra)
-        # Smooth the gaps after a large bill or confirmation. Allow short
-        # advances of at most 448 KiB (<0.16% of even the 300 MB plan).
+        # Ordinary previews and small deltas can borrow up to 448 KiB.
         # The credit bucket still caps a burst at 96 KiB.
         advance = min(room, available + 14 * MAX_ALLOCATION, self._preview_credit)
         # An oversized first shot or important change must not lose even
         # its context. Its own native allowance can fund a cheaper preview.
         preview = max(advance, full) if first or urgent else advance
+        # A large confirmation can leave the following screens without
+        # pictures. Only if a normal preview cannot fit, allow one block
+        # within a 640 KiB lead. Never lend this extra room to a delta.
+        if preview < BLOCK:
+            preview = max(preview, min(room, available + 20 * MAX_ALLOCATION,
+                                       self._preview_credit, BLOCK))
         if estimate is not None and estimate <= MAX_ALLOCATION:
             full = max(full, advance)
             preview = min(preview, estimate - BLOCK)
