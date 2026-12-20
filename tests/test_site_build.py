@@ -32,6 +32,11 @@ def test_every_language_has_its_own_page_with_the_words_in_it(tmp_path):
             assert build_site.esc(t[field]) in body(page)
         assert "Google Drive" in t["phoneSend"]
         assert "App Store" in t["phoneRelease"]
+        downloads = body(page).split('id="download"', 1)[1].split("</section>", 1)[0]
+        ios = downloads.split('<h3>iOS</h3>', 1)[1].split("</div>", 1)[0]
+        assert build_site.esc(t["iosHint"]) in ios and "App Store" in t["iosHint"]
+        assert "DeskMemory: Personal AI" in ios
+        assert not re.search(r"<(?:a|button)\b", ios)
         for k in ("h1", "lead", "recallTitle", "recallBody", "recallExample", "room", "classMail", "faq1q", "faq9a", "p3"):
             assert build_site.esc(t[k]) in body(page), k
         assert 'hreflang="zh-Hans" href="https://mydeskmemory.com/zh/"' in page and 'hreflang="x-default"' in page

@@ -28,11 +28,11 @@ const DeskPlans = (() => {
     benefits: [
       [
         "<b>Unlimited</b> recording and search",
-        "<b>Local keyword search in milliseconds.</b> Find screens, pages and files you saw.",
-        "<b>Daily timeline.</b> See what you did, when and for how long.",
-        "<b>Personal to-dos.</b> Save tasks, set reminders and tick them off.",
+        "<b>Local keyword search in milliseconds.</b>",
+        "<b>Daily timeline.</b> See your day at a glance.",
+        "<b>Personal to-dos.</b> Try automatic progress checks with AI.",
         "Clipboard history, one-click screenshots and <b>ultra-fast file transfers</b> with iPhone",
-        "Keep your records encrypted on your PC and back them up to your own Google Drive."
+        "Keep your records <b>encrypted</b> on your PC and back them up to your own Google Drive."
       ],
       [
         "Everything in Free, plus <b>AI chat and automatic summaries</b>",
@@ -100,11 +100,11 @@ const DeskPlans = (() => {
     benefits: [
       [
         "<b>不限次数</b>录制和搜索",
-        "<b>本地关键词搜索，毫秒级响应</b>，找回当时的屏幕画面、网页和文件",
-        "<b>每日活动时间线</b>，几点做了什么、花了多久，一目了然",
-        "<b>个人待办清单</b>，随手记下任务，设置提醒，完成后一键勾选",
+        "<b>本地关键词搜索，毫秒级响应</b>",
+        "<b>每日活动时间线</b>，一目了然",
+        "<b>个人待办清单</b>，体验 AI 自动检查进度",
         "剪贴板历史、一键截图、<span class='dp-transfer'><b>超快速文件传输</b>（iPhone）</span>",
-        "记忆在本机加密保存，支持备份到自己的 Google Drive"
+        "记忆在本机<b>加密</b>保存，支持备份到自己的 Google Drive"
       ],
       [
         "包含免费版全部功能，解锁 <b>AI 聊天与自动整理</b>",
@@ -172,11 +172,11 @@ const DeskPlans = (() => {
     benefits: [
       [
         "<b>不限次數</b>錄製和搜尋",
-        "<b>本地關鍵字搜尋，毫秒級響應</b>，找回當時的螢幕畫面、網頁和檔案",
-        "<b>每日活動時間線</b>，幾點做了什麼、花了多久，一目瞭然",
-        "<b>個人待辦清單</b>，隨手記下任務，設定提醒，完成後一鍵勾選",
+        "<b>本地關鍵字搜尋，毫秒級響應</b>",
+        "<b>每日活動時間線</b>，一目瞭然",
+        "<b>個人待辦清單</b>，體驗 AI 自動檢查進度",
         "剪貼簿記錄、一鍵截圖、<span class='dp-transfer'><b>超快速檔案傳輸</b>（iPhone）</span>",
-        "記憶在本機加密儲存，支援備份到自己的 Google Drive"
+        "記憶在本機<b>加密</b>儲存，支援備份到自己的 Google Drive"
       ],
       [
         "包含免費版全部功能，解鎖 <b>AI 聊天與自動整理</b>",

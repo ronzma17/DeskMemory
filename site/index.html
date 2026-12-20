@@ -149,8 +149,19 @@
       </div>
       <div class="platform">
         <svg class="os-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.9 1c.1 2.6-1.9 5.3-4.8 5.3C12 3.8 14.3 1.2 16.9 1ZM20.6 8.4c-3.5 2.1-3.6 7 .6 8.8-1 2.5-2.9 5.8-5.1 5.8-1.5 0-2.1-1-4.2-1-2 0-2.8 1-4.1 1-2.4 0-5.9-5.6-5.9-10.4 0-3.9 2.6-6.4 5.8-6.4 1.7 0 3.2 1.1 4.3 1.1 1.2 0 2.9-1.2 4.7-1.2 1.4 0 2.9.7 3.9 2.3Z"/></svg>
-        <div><h3 id="macTitle">macOS</h3><small data-t="macReq"></small></div>
+        <div><h3 id="macTitle">macOS</h3><small id="macReq" data-t="macReq"></small></div>
         <div class="get" id="mac"></div>
+      </div>
+      <div class="platform ios">
+        <svg class="os-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+          <rect x="5" y="1.5" width="14" height="21" rx="3.5" fill="#e9e1ff"/>
+          <path d="M10.5 4.5h3M10 19.5h4"/>
+        </svg>
+        <div>
+          <h3>iOS</h3>
+          <small data-t="iosHint"></small>
+          <strong lang="en">DeskMemory: Personal AI</strong>
+        </div>
       </div>
     </div>
     <p id="beta" hidden></p>
@@ -240,7 +251,7 @@ const T = {
     "faq11q": "Does DeskMemory upload my screen?",
     "faq11a": "Keyword search runs on your computer. Google Drive backups can include encrypted screenshots. Optional iPhone sync can include encrypted screenshot previews. Cloud AI sends relevant text for processing. To keep a page out of screenshots, pause recording or exclude the browser app.",
     "faq12q": "Is DeskMemory free? Can I use it on a Mac?",
-    "faq12a": "Local recording, keyword search and iPhone file transfers are free. The iPhone app is in testing. AI questions and chats use credits. Check the download section for Windows and macOS availability.",
+    "faq12a": "Local recording, keyword search and iPhone file transfers are free. AI questions and chats use credits. Check the download section for Windows, macOS and iPhone availability.",
     "navPrivacy": "Privacy",
     "navPricing": "Pricing",
     "download": "Downloads",
@@ -255,12 +266,13 @@ const T = {
     "lead": "Search a word to bring back an email, a page, or a file exactly as you saw it. Only remember the gist? Ask AI.",
     "cta": "Get the app",
     "fine": "Free local search · Encrypted on your PC",
-    "phoneLink": "Preview the iPhone app",
+    "phoneLink": "Explore the iPhone app",
     "phoneName": "DeskMemory for iPhone",
     "phoneTitle": "Ultra-fast file transfers",
     "phoneSend": "Drag a file into DeskMemory to send it to your iPhone. Google Drive carries files both ways, even on different networks.",
     "phoneSearch": "Browse and search synced records offline, even when your computer is asleep.",
-    "phoneRelease": "In testing. Not yet available on the App Store.",
+    "phoneRelease": "Coming soon to the App Store.",
+    "iosHint": "After launch, search the iPhone App Store for",
     "bubble": "I remember!",
     "recallTitle": "Search your screen history",
     "recallBody": "With your permission, DeskMemory takes screenshots at regular intervals and saves them encrypted on your computer.",
@@ -377,6 +389,7 @@ const T = {
     ],
     "navDemo": "Try it",
     "macReq": "14 or later",
+    "macSilicon": "Apple silicon",
     "sourceGuide": "Run from source ↗"
   },
   "zhs": {
@@ -410,7 +423,7 @@ const T = {
     "faq11q": "屏幕画面会上传吗？能保护隐私吗？",
     "faq11a": "关键词搜索在本机完成。Google Drive 备份可含截图，iPhone 同步可含截图预览，两者都在上传前加密。使用云端 AI 时会发送相关文字。要避免网页出现在截图中，请先暂停录制或排除浏览器应用。",
     "faq12q": "DeskMemory 免费吗？Mac 可以用吗？",
-    "faq12a": "本地记录、关键词搜索和 iPhone 文件互传免费。iPhone 版正在测试。问 AI 和聊天会消耗点数。Windows 和 Mac 版本的开放情况请看本页下载区。",
+    "faq12a": "本地记录、关键词搜索和 iPhone 文件互传免费。问 AI 和聊天会消耗点数。Windows、Mac 和 iPhone 版本的开放情况请看本页下载区。",
     "navPrivacy": "隐私",
     "navPricing": "价格",
     "download": "下载",
@@ -425,12 +438,13 @@ const T = {
     "lead": "忘了在哪封邮件、哪个网页或文件里见过？搜一个词，找回当时那一屏。只记得大概，就问 AI。",
     "cta": "获取应用",
     "fine": "本地搜索免费 · 记录在电脑上加密保存",
-    "phoneLink": "抢先看 iPhone 版",
+    "phoneLink": "了解 iPhone 版",
     "phoneName": "iPhone 版 DeskMemory",
     "phoneTitle": "超快速文件传输",
     "phoneSend": "把文件拖进电脑版，就能发到 iPhone。通过 Google Drive 双向传输，出门在外也能发回电脑。",
     "phoneSearch": "电脑休眠、手机断网，照样能浏览和搜索已同步的记录。",
-    "phoneRelease": "iPhone 版正在测试，尚未上架 App Store。",
+    "phoneRelease": "即将上架 App Store。",
+    "iosHint": "上架后，在 iPhone 的 App Store 搜索下载",
     "bubble": "我记得！",
     "recallTitle": "搜几个字，找回当时的画面",
     "recallBody": "开启记录后，DeskMemory 会定时截屏，把画面和文字加密保存在你的电脑上。",
@@ -547,6 +561,7 @@ const T = {
     ],
     "navDemo": "试一试",
     "macReq": "14 或更高版本",
+    "macSilicon": "Apple 芯片",
     "sourceGuide": "从源码运行 ↗"
   },
   "zht": {
@@ -565,12 +580,13 @@ const T = {
     "lead": "忘了在哪封郵件、哪個網頁或檔案裡見過？搜尋一個詞，找回當時的畫面。只記得大概，就問 AI。",
     "cta": "取得應用程式",
     "fine": "本機搜尋免費 · 記錄在電腦上加密儲存",
-    "phoneLink": "搶先看 iPhone 版",
+    "phoneLink": "認識 iPhone 版",
     "phoneName": "iPhone 版 DeskMemory",
     "phoneTitle": "超快速檔案傳輸",
     "phoneSend": "把檔案拖進電腦版，就能傳到 iPhone。透過 Google Drive 雙向傳輸，出門在外也能傳回電腦。",
     "phoneSearch": "電腦休眠、手機離線，照樣能瀏覽和搜尋已同步的記錄。",
-    "phoneRelease": "iPhone 版正在測試，尚未上架 App Store。",
+    "phoneRelease": "即將上架 App Store。",
+    "iosHint": "上架後，在 iPhone 的 App Store 搜尋下載",
     "bubble": "我記得！",
     "recallTitle": "搜尋幾個字，找回當時的畫面",
     "recallBody": "開啟記錄後，DeskMemory 會定時擷取螢幕畫面，將畫面和文字加密儲存在你的電腦上。",
@@ -687,6 +703,7 @@ const T = {
     ],
     "navDemo": "試一試",
     "macReq": "14 或更新版本",
+    "macSilicon": "Apple 晶片",
     "sourceGuide": "從原始碼執行 ↗"
   }
 };
@@ -931,9 +948,10 @@ DM.start(T, (strings, lang) => {
   el('beta').innerHTML = C.download ? esc(t.betaWarn) : '';
   el('msStore').innerHTML = C.storePublic && /^[A-Z0-9]{12}$/.test(C.storeId)
     ? link('https://apps.microsoft.com/detail/' + C.storeId, t.storeGo, 'Microsoft Store') : soon(t.dlSoon);
-  const builds = [[C.macDownload, 'Apple silicon'], [C.macIntelDownload, 'Intel']];
-  el('mac').innerHTML = builds.filter(([url]) => url).map(([url, cpu]) =>
-    link(url, t.dlGo + ' · ' + cpu, 'macOS')).join('') || soon(t.macSoon);
+  const builds = [[C.macDownload, t.macSilicon], [C.macIntelDownload, 'Intel']].filter(([url]) => url);
+  if (builds.length === 1) el('macReq').textContent = t.macReq + ' · ' + builds[0][1];
+  el('mac').innerHTML = builds.map(([url, cpu]) =>
+    link(url, builds.length > 1 ? t.dlGo + ' · ' + cpu : t.dlGo, 'macOS')).join('') || soon(t.macSoon);
   el('sourceGuide').href = C.github + '#quick-start';
 });
 el('ghLink').href = C.github;

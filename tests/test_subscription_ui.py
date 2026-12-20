@@ -81,6 +81,11 @@ for (const [webLang, appLang, benefit, included] of [
     const web = DeskPlans.html(webLang, yearly), app = planCards();
     const freeList = html => html.split("</article>")[0].match(/<ul class="dp-list">([\s\S]+?)<\/ul>/)[1];
     assert.equal(freeList(app), freeList(web));
+    const items = [...freeList(app).matchAll(/<li>(.*?)<\/li>/g)].map(m => m[1]);
+    assert.match(items[1], /^<b>[^<]+<\/b>$/);
+    assert.match(items[2], /at a glance|一目了然|一目瞭然/);
+    assert.match(items[3], /Try automatic progress checks with AI|体验 AI 自动检查进度|體驗 AI 自動檢查進度/);
+    assert.match(items.at(-1), /<b>(encrypted|加密)<\/b>/);
     assert.ok(freeList(app).split("</li>").some(item => benefit.test(item)));
     for (const html of [web, app]) {
       const row = html.match(/<tr><td>[^<]*iPhone[^<]*<\/td>(.*?)<\/tr>/);

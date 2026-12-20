@@ -265,6 +265,9 @@ h2 { margin: 0 0 48px; font-family: var(--fd); font-size: clamp(32px, 4.5vw, 44p
 .platform + .platform { border-top:1px solid var(--line); }
 .platform h3 { font-size:20px; margin:0 0 5px; line-height:1.15; }
 .platform small { color:var(--muted); font-size:14px; }
+.platform.ios { grid-template-columns:auto minmax(0, 1fr); }
+.platform.ios small { display:block; text-wrap:pretty; }
+.platform.ios strong { display:block; width:fit-content; margin-top:3px; font-size:15px; color:#5b448e; -webkit-user-select:all; user-select:all; }
 .os-icon { width:34px; height:34px; }
 .platform:first-child .os-icon { color:#2468d8; }
 .get { display:grid; justify-items:end; gap:8px; font-size:14px; }
