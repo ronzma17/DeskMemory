@@ -34,7 +34,9 @@
       <button type="button" class="btn-pink" id="tryIt"><img class="px" src="img/brain.png" alt=""><span data-t="tryIt"></span><svg class="toDemo" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
       <a class="plain" href="#download" data-t="cta"></a>
     </div>
-    <p class="fine" data-t="fine"></p>
+    <p class="fine"><span data-t="fine"></span>
+      <a href="#iphone" class="phone-link"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 5h4m-3 14h2"/></svg><span data-t="phoneLink"></span> →</a>
+    </p>
   </div>
   <div class="stage" id="demo">
     <div class="hello" aria-hidden="true">
@@ -75,6 +77,40 @@
   <div>
     <h2 id="recallTitle" data-t="recallTitle"></h2>
     <p><span data-t="recallBody"></span> <span data-t="recallExample"></span></p>
+  </div>
+</section>
+
+<section id="iphone" class="wrap recall" aria-labelledby="phoneTitle">
+  <div>
+    <span class="phone-label" data-t="phoneName"></span>
+    <h2 id="phoneTitle" data-t="phoneTitle"></h2>
+    <p><span data-t="phoneSend"></span> <span data-t="phoneSearch"></span></p>
+    <small data-t="phoneRelease"></small>
+  </div>
+  <div class="recall-art" aria-hidden="true">
+    <svg viewBox="0 0 384 202" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+      <path fill="#211932" stroke="none" d="M22 42h148a12 12 0 0 1 12 12v93a12 12 0 0 1-12 12H22a12 12 0 0 1-12-12V54a12 12 0 0 1 12-12Z"/>
+      <path fill="#cbb8ff" d="M76 151h31l5 21H71Z"/>
+      <path fill="white" d="M65 170h54l9 9H56Z"/>
+      <rect x="7" y="37" width="170" height="116" rx="11" fill="white"/>
+      <path fill="#e3daff" d="M18 37h148a11 11 0 0 1 11 11v9H7v-9a11 11 0 0 1 11-11Z"/>
+      <path d="M18 47h1m8 0h1m8 0h1"/>
+      <image href="img/brain.png" x="44" y="61" width="88" height="88"/>
+      <rect x="289" y="21" width="84" height="165" rx="18" fill="currentColor"/>
+      <rect x="284" y="16" width="84" height="165" rx="18" fill="#daf8ed"/>
+      <path d="M318 27h16m-19 144h22" stroke-width="5"/>
+      <circle cx="326" cy="103" r="23" fill="#85dfae"/>
+      <path d="m315 102 8 8 15-16" stroke-width="5"/>
+      <g stroke-width="5">
+        <path d="M212 69h86m-12-12 12 12-12 12"/>
+        <path d="M267 133h-75m12-12-12 12 12 12"/>
+      </g>
+      <g transform="rotate(-10 193 75)">
+        <path fill="#ffda73" d="M166 42h36l18 18v50h-54Z"/>
+        <path d="M202 42v18h18m-42 13h29m-29 11h21" fill="white"/>
+      </g>
+      <path fill="#ff96b8" stroke-width="2" d="M234 14h6v8h8v6h-8v8h-6v-8h-8v-6h8Zm13 143h5v6h6v5h-6v6h-5v-6h-6v-5h6Z"/>
+    </svg>
   </div>
 </section>
 
@@ -202,9 +238,9 @@ const T = {
     "faq10q": "Where do my screenshots go? Can I mark them up?",
     "faq10a": "Open Gallery and look under My screenshots. With the screenshot tool you can select an area and add arrows, text or mosaic before copying.",
     "faq11q": "Does DeskMemory upload my screen?",
-    "faq11a": "Keyword search runs on your computer. If you enable Google Drive backup, encrypted copies can include screenshots. Cloud AI sends relevant text for processing. To keep a page out of screenshots, pause recording or exclude the browser app.",
+    "faq11a": "Keyword search runs on your computer. Google Drive backups can include encrypted screenshots. Optional iPhone sync can include encrypted screenshot previews. Cloud AI sends relevant text for processing. To keep a page out of screenshots, pause recording or exclude the browser app.",
     "faq12q": "Is DeskMemory free? Can I use it on a Mac?",
-    "faq12a": "Local recording and keyword search are free. AI questions and chats use credits. Check the download section for Windows and macOS availability.",
+    "faq12a": "Local recording, keyword search and iPhone file transfers are free. The iPhone app is in testing. AI questions and chats use credits. Check the download section for Windows and macOS availability.",
     "navPrivacy": "Privacy",
     "navPricing": "Pricing",
     "download": "Downloads",
@@ -219,6 +255,12 @@ const T = {
     "lead": "Search a word to bring back an email, a page, or a file exactly as you saw it. Only remember the gist? Ask AI.",
     "cta": "Get the app",
     "fine": "Free local search · Encrypted on your PC",
+    "phoneLink": "Preview the iPhone app",
+    "phoneName": "DeskMemory for iPhone",
+    "phoneTitle": "Ultra-fast file transfers",
+    "phoneSend": "Drag a file into DeskMemory to send it to your iPhone. Google Drive carries files both ways, even on different networks.",
+    "phoneSearch": "Browse and search synced records offline, even when your computer is asleep.",
+    "phoneRelease": "In testing. Not yet available on the App Store.",
     "bubble": "I remember!",
     "recallTitle": "Search your screen history",
     "recallBody": "With your permission, DeskMemory takes screenshots at regular intervals and saves them encrypted on your computer.",
@@ -228,7 +270,7 @@ const T = {
     "privT": "You decide what gets remembered",
     "privP": "Automatic recording starts with your permission. Cloud AI, backups and automatic error reports each have their own setting.",
     "p1h": "Encrypted on your PC",
-    "p1": "Screenshots and text are encrypted on disk. Optional backups go to your Google Drive. AI questions send relevant text for processing.",
+    "p1": "Screenshots and text are encrypted on disk. Backups and iPhone sync are optional. Records and transferred files are encrypted before upload to your Google Drive. Cloud AI processes relevant text.",
     "p2h": "Website exclusions",
     "p2": "Excluding a site filters visits and downloads. To keep pages out of screenshots, pause recording or exclude the browser app.",
     "p3h": "Safe mode",
@@ -366,9 +408,9 @@ const T = {
     "faq10q": "手动截的图在哪里？能加箭头和打码吗？",
     "faq10a": "打开「截图库」里的「我的截图」。用截图工具选好区域后，可以先加箭头、文字或马赛克，再复制。",
     "faq11q": "屏幕画面会上传吗？能保护隐私吗？",
-    "faq11a": "关键词搜索在本机完成。开启 Google Drive 备份后，加密副本可能包含截图。使用云端 AI 时会发送相关文字。要避免网页出现在截图中，请先暂停录制或排除浏览器应用。",
+    "faq11a": "关键词搜索在本机完成。Google Drive 备份可含截图，iPhone 同步可含截图预览，两者都在上传前加密。使用云端 AI 时会发送相关文字。要避免网页出现在截图中，请先暂停录制或排除浏览器应用。",
     "faq12q": "DeskMemory 免费吗？Mac 可以用吗？",
-    "faq12a": "本地记录和关键词搜索免费，问 AI 和聊天会消耗点数。Windows 和 Mac 版本的开放情况请看本页下载区。",
+    "faq12a": "本地记录、关键词搜索和 iPhone 文件互传免费。iPhone 版正在测试。问 AI 和聊天会消耗点数。Windows 和 Mac 版本的开放情况请看本页下载区。",
     "navPrivacy": "隐私",
     "navPricing": "价格",
     "download": "下载",
@@ -383,6 +425,12 @@ const T = {
     "lead": "忘了在哪封邮件、哪个网页或文件里见过？搜一个词，找回当时那一屏。只记得大概，就问 AI。",
     "cta": "获取应用",
     "fine": "本地搜索免费 · 记录在电脑上加密保存",
+    "phoneLink": "抢先看 iPhone 版",
+    "phoneName": "iPhone 版 DeskMemory",
+    "phoneTitle": "超快速文件传输",
+    "phoneSend": "把文件拖进电脑版，就能发到 iPhone。通过 Google Drive 双向传输，出门在外也能发回电脑。",
+    "phoneSearch": "电脑休眠、手机断网，照样能浏览和搜索已同步的记录。",
+    "phoneRelease": "iPhone 版正在测试，尚未上架 App Store。",
     "bubble": "我记得！",
     "recallTitle": "搜几个字，找回当时的画面",
     "recallBody": "开启记录后，DeskMemory 会定时截屏，把画面和文字加密保存在你的电脑上。",
@@ -392,7 +440,7 @@ const T = {
     "privT": "记住什么，由你决定",
     "privP": "你同意后才会开始自动录制。云端 AI、云备份和自动错误报告都可以单独选择。",
     "p1h": "本地加密",
-    "p1": "截图和文字在本机加密保存。开启云备份后，加密副本会存到你的 Google Drive。问 AI 时会发送相关文字。",
+    "p1": "截图和文字在本机加密保存。云备份和 iPhone 同步可分别开启。记录和传输的文件会先加密，再上传到你的 Google Drive。问 AI 时会发送相关文字。",
     "p2h": "网站排除的范围",
     "p2": "排除网站只会过滤浏览器的访问和下载记录，网页仍可能出现在截图中。要避免截到网页，请先暂停录制或排除浏览器应用。",
     "p3h": "安全模式",
@@ -517,6 +565,12 @@ const T = {
     "lead": "忘了在哪封郵件、哪個網頁或檔案裡見過？搜尋一個詞，找回當時的畫面。只記得大概，就問 AI。",
     "cta": "取得應用程式",
     "fine": "本機搜尋免費 · 記錄在電腦上加密儲存",
+    "phoneLink": "搶先看 iPhone 版",
+    "phoneName": "iPhone 版 DeskMemory",
+    "phoneTitle": "超快速檔案傳輸",
+    "phoneSend": "把檔案拖進電腦版，就能傳到 iPhone。透過 Google Drive 雙向傳輸，出門在外也能傳回電腦。",
+    "phoneSearch": "電腦休眠、手機離線，照樣能瀏覽和搜尋已同步的記錄。",
+    "phoneRelease": "iPhone 版正在測試，尚未上架 App Store。",
     "bubble": "我記得！",
     "recallTitle": "搜尋幾個字，找回當時的畫面",
     "recallBody": "開啟記錄後，DeskMemory 會定時擷取螢幕畫面，將畫面和文字加密儲存在你的電腦上。",
@@ -526,7 +580,7 @@ const T = {
     "privT": "記住什麼，由你決定",
     "privP": "你同意後才會開始自動錄製。雲端 AI、雲端備份和自動錯誤報告都可以單獨選擇。",
     "p1h": "本機加密",
-    "p1": "截圖和文字在本機加密儲存。開啟雲端備份後，加密副本會存到你的 Google Drive。詢問 AI 時會傳送相關文字。",
+    "p1": "截圖和文字在本機加密儲存。雲端備份和 iPhone 同步可分別開啟。記錄和傳輸的檔案會先加密，再上傳到你的 Google Drive。詢問 AI 時會傳送相關文字。",
     "p2h": "網站排除的範圍",
     "p2": "排除網站只會篩選瀏覽器的造訪和下載紀錄，網頁仍可能出現在截圖中。要避免截到網頁，請先暫停錄製或排除瀏覽器應用程式。",
     "p3h": "安全模式",

@@ -113,6 +113,152 @@ def test_google_sign_in_checks(relay, monkeypatch):
     assert c.get("/v1/config").json()["google_client_id"] == "our-app.apps.googleusercontent.com"
 
 
+def test_iphone_google_client_is_exact_and_server_selected(relay, monkeypatch):
+    r, c, _ = relay
+    desktop = "652175643972-desktop.apps.googleusercontent.com"
+    iphone = "652175643972-cv76139lcci5sc8bcqsh9k5pkumc5tjr.apps.googleusercontent.com"
+    other = "652175643972-other.apps.googleusercontent.com"
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", desktop)
+    monkeypatch.delenv("GOOGLE_IOS_CLIENT_ID", raising=False)
+    monkeypatch.setenv("RELAY_ALLOWED_EMAILS", "member@gmail.com")
+
+    def status():
+        return c.get("/v1/login/google/status").json()
+
+    assert status() == {"desktop": True, "iphone": True}
+    claims = dict(iss="accounts.google.com", exp=time.time() + 300, email="Member@gmail.com",
+                  email_verified=True)
+    monkeypatch.setattr(r, "google_claims", lambda client: dict(claims, aud=client))
+
+    def login(client):
+        return c.post("/v1/login/google", json={"id_token": client, "client_id": client,
+                                                 "email": "other@gmail.com"})
+
+    for client in (desktop, iphone):
+        res = login(client)
+        assert res.status_code == 200 and res.json()["user"] == "member@gmail.com"
+        assert r.check_token(res.json()["token"]) == "member@gmail.com"
+    assert login(other).status_code == 401  # another client in the same project
+    monkeypatch.setenv("GOOGLE_IOS_CLIENT_ID", "")
+    assert status() == {"desktop": True, "iphone": False}
+    assert login(iphone).status_code == 401 and login(desktop).status_code == 200
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "12345-desktop.apps.googleusercontent.com")
+    monkeypatch.delenv("GOOGLE_IOS_CLIENT_ID")
+    assert login(iphone).status_code == 401
+    monkeypatch.setenv("GOOGLE_IOS_CLIENT_ID", other)
+    assert status() == {"desktop": True, "iphone": False}
+    assert login(other).status_code == 200 and login(iphone).status_code == 401
+    monkeypatch.delenv("GOOGLE_CLIENT_ID")
+    monkeypatch.delenv("GOOGLE_IOS_CLIENT_ID")
+    assert status() == {"desktop": False, "iphone": False}
+    assert login(iphone).status_code == 401
+
+
+def test_iphone_google_identity_and_invites(relay, monkeypatch):
+    r, c, _ = relay
+    monkeypatch.setenv("GOOGLE_IOS_CLIENT_ID", r._IPHONE_CLIENT)
+    monkeypatch.setenv("RELAY_ALLOWED_EMAILS", "user@example.org")
+    claims = dict(aud=r._IPHONE_CLIENT, iss="https://accounts.google.com", exp=time.time() + 300,
+                  email="user@example.org", email_verified=True, hd="example.org")
+
+    def login(**changes):
+        monkeypatch.setattr(r, "google_claims", lambda _: dict(claims, **changes))
+        return c.post("/v1/login/google", json={"id_token": "test-id"})
+
+    assert login().status_code == 200
+    for change in (dict(azp="other"), dict(iss="third-party"), dict(exp="invalid"), dict(exp=0),
+                   dict(email_verified=False), dict(email=""), dict(aud=[])):
+        assert login(**change).status_code == 401
+    assert login(email="other@example.org").status_code == 403
+    assert login(hd=None).json()["need"] == "email"  # Google doesn't manage this mailbox
+    assert login(hd="").status_code == 403
+    for value in (None, "", {}, "x" * 16385):
+        assert c.post("/v1/login/google", json={"id_token": value}).status_code == 400
+
+
+@pytest.mark.parametrize("firestore", [False, True])
+def test_iphone_google_checks_two_step_before_creating_session(relay, monkeypatch, firestore):
+    from server import auth as a
+    r, c, _ = relay
+    if firestore:
+        monkeypatch.setattr(r, "usage", r.FirestoreUsage(fake_firestore_client(monkeypatch)()))
+    email = "example@gmail.com"
+    monkeypatch.setenv("GOOGLE_IOS_CLIENT_ID", r._IPHONE_CLIENT)
+    monkeypatch.setenv("RELAY_ALLOWED_EMAILS", "")
+    monkeypatch.setattr(r, "google_claims", lambda _: dict(
+        aud=r._IPHONE_CLIENT, iss="accounts.google.com", exp=time.time() + 300,
+        email=email, email_verified=True))
+    secret = a.new_totp_secret()
+    r.usage.set_account(email, {"auth": {"totp": secret}, "plan": "pro"})
+    monkeypatch.setattr(r.get_auth(), "now", lambda: 10 * a.TOTP_STEP)
+
+    def login(code=""):
+        return c.post("/v1/login/google", json={"id_token": "test-id", "totp": code})
+
+    missing = login()
+    assert missing.status_code == 428 and missing.json()["need"] == "totp"
+    assert "token" not in missing.json()
+    assert login("invalid").status_code == 400
+    code = a.totp_at(secret, 10)
+    assert r.check_token(login(code).json()["token"]) == email
+    assert r.usage.get_account(email)["plan"] == "pro"
+    assert login(code).status_code == 400  # a used code cannot create a second session
+    for _ in range(a.FAILS_ALLOWED - 1):
+        assert login("invalid").status_code == 400
+    assert login(a.totp_at(secret, 11)).status_code == 429
+
+
+def test_google_verifies_signature_without_sending_token_to_google(relay, monkeypatch):
+    pytest.importorskip("google.auth.transport.requests")
+    from types import SimpleNamespace
+    from google.auth import crypt, jwt
+    from google.auth.transport.requests import Request
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+    r, c, _ = relay
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "652175643972-desktop.apps.googleusercontent.com")
+    monkeypatch.setenv("GOOGLE_IOS_CLIENT_ID", r._IPHONE_CLIENT)
+    monkeypatch.setenv("RELAY_ALLOWED_EMAILS", "")
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    public = key.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode()
+    certs = SimpleNamespace(status=200, data=json.dumps({"test": public}).encode())
+
+    def fetch(self, url, **kwargs):
+        assert url == "https://www.googleapis.com/oauth2/v1/certs"
+        assert kwargs == {"method": "GET", "timeout": 10}
+        return certs
+
+    monkeypatch.setattr(Request, "__call__", fetch)
+    claims = dict(aud=r._IPHONE_CLIENT, iss="accounts.google.com", email_verified=True,
+                  sub="1234", email="member@gmail.com", iat=int(time.time()), exp=int(time.time()) + 300)
+    token = jwt.encode(crypt.RSASigner(key, key_id="test"), claims).decode()
+
+    def sign_in():
+        return c.post("/v1/login/google", json={"id_token": token})
+
+    assert sign_in().status_code == 200
+    # Both real client paths must resolve the same server-side allowance.
+    # Use the actual Google verifier with locally issued test credentials.
+    monkeypatch.setenv("RELAY_ADMINS", claims["email"])
+    monkeypatch.delenv("RELAY_PLANS")
+    for audience in (r._IPHONE_CLIENT, r.env("GOOGLE_CLIENT_ID")):
+        payload = dict(claims, aud=audience, azp=audience)
+        token = jwt.encode(crypt.RSASigner(key, key_id="test"), payload).decode()
+        res = sign_in()
+        assert res.status_code == 200
+        session = res.json()["token"]
+        me = c.get("/v1/me", headers={"Authorization": "Bearer " + session})
+        assert me.status_code == 200
+        profile = me.json()
+        assert profile["user"] == claims["email"]
+        assert profile["plan"] == "max" and profile["why"] == "admin"
+        assert profile["points_limit"] == r.DEFAULT_PLANS["max"]["points"]
+    certs.data = b"{}"
+    assert sign_in().status_code == 401
+    certs.status = 503
+    assert sign_in().status_code == 503
+
+
 def fake_firestore_client(monkeypatch):
     """FirestoreUsage against a tiny stand-in for google.cloud.firestore."""
     import sys
@@ -2245,3 +2391,35 @@ def test_diagnostics_contract_and_notices(relay, monkeypatch):
     assert client.post(url, json={**event, "code": "fatal"}).is_success
     assert len(mail) == 2
     assert r._diag_save(r.usage, event, "2099-01-01") == (1, True)
+
+
+def test_phone_followup_shares_usage_without_replacing_desktop(relay):
+    from server.auth import hash_password
+
+    r, client, sent = relay
+    user, password = "phone@example.test", "sample-mobile-password"
+    r.get_usage().set_account(user, {"created": 1, "auth": {"pw": hash_password(password)}})
+    pc = auth(r, user)
+    assert client.post("/v1/device/claim", headers=pc, json={"device": "pc"}).json()["ok"]
+    login = client.post("/v1/auth/login", json={"email": user, "password": password, "totp": ""})
+    assert login.status_code == 200
+    phone = {"Authorization": "Bearer " + login.json()["token"]}
+    status = client.get("/v1/me", headers=phone).json()
+    assert status["user"] == user
+    body = {
+        "model": status["models"][0],
+        "contents": [
+            {"role": "user", "parts": [{"text": "Hello"}]},
+            {"role": "model", "parts": [{"text": "Hi"}]},
+            {"role": "user", "parts": [{"text": "Explain this"},
+                                       {"inlineData": {"mimeType": "image/jpeg", "data": "/9j//9k="}}]},
+        ],
+        "systemInstruction": {"parts": [{"text": "Answer the follow-up."}]},
+        "generationConfig": {"maxOutputTokens": 4096},
+    }
+    response = client.post("/v1/step", json=body, headers=phone)
+    assert response.status_code == 200
+    assert sent[0][1]["contents"] == body["contents"]
+    assert client.post("/v1/device/beat", headers=pc, json={"device": "pc"}).json()["active"]
+    used = client.get("/v1/me", headers=pc).json()["points_used"]
+    assert used == response.json()["points_used"] > status["points_used"]

@@ -1,10 +1,12 @@
-"""Mini mode uses the existing DeskMemory window and its unlocked page."""
+"""Tray requests reuse the existing DeskMemory window and unlocked page."""
 from __future__ import annotations
 
 import sys
 import threading
 
 from .instance import mutex_name
+
+_MODES = ("mini", "toggle", "full", "phone")
 
 
 class WindowModes:
@@ -19,7 +21,7 @@ class WindowModes:
             self.path = Path(data_dir) / "window-mode"
         if sys.platform == "win32":
             import win32event
-            for mode in ("mini", "toggle", "full"):
+            for mode in _MODES:
                 name = mutex_name(data_dir, "Local\\DeskMemoryMode-" + mode)
                 self.events[mode] = win32event.CreateEvent(None, False, False, name)
 
@@ -78,7 +80,7 @@ class WindowModes:
                     continue
                 seen = now
                 mode = now.split(" ")[0]
-                if mode in ("mini", "toggle", "full"):
+                if mode in _MODES:
                     try:
                         window.run_js(f'window.deskMode("{mode}")')
                     except Exception as e:

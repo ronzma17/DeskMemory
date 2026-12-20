@@ -115,7 +115,7 @@ def mac_agent_path() -> Path:
 
 def offer_mac_login() -> bool:
     """Offer the login default only for an installed app, never a mounted DMG or source run."""
-    if sys.platform != "darwin" or not frozen():
+    if sys.platform != "darwin" or not frozen() or os.environ.get("DESKMEMORY_PAIR_TEST") == "1":
         return False
     exe = Path(sys.executable).resolve()
     bundle = exe.parents[2] if len(exe.parents) >= 3 else None
@@ -137,8 +137,11 @@ def _mac_agent() -> dict:
             "WorkingDirectory": str(Path(__file__).resolve().parent.parent)}
 
 
-def _mac_autostart_enabled() -> bool:
+def _mac_autostart_enabled() -> bool | None:
     import plistlib
+    # Do not redirect the regular app's login item to a temporary test build.
+    if os.environ.get("DESKMEMORY_PAIR_TEST") == "1":
+        return None
     try:
         with open(mac_agent_path(), "rb") as f:
             have = plistlib.load(f)
@@ -151,6 +154,8 @@ def _mac_autostart_enabled() -> bool:
 
 def _mac_set_autostart(on: bool) -> None:
     import plistlib
+    if os.environ.get("DESKMEMORY_PAIR_TEST") == "1":
+        raise ValueError("Login items are unavailable in this test build.")
     path = mac_agent_path()
     if not on:
         path.unlink(missing_ok=True)
@@ -172,7 +177,10 @@ def _startup_blocked(name: str) -> bool:
     return isinstance(value, bytes) and value[:1] in (b"\x03", b"\x07")
 
 
-def autostart_enabled() -> bool:
+def autostart_enabled() -> bool | None:
+    # Even a settings read can repoint the existing Windows login entry.
+    if sys.platform == "win32" and os.environ.get("DESKMEMORY_PAIR_TEST") == "1":
+        return None
     if sys.platform == "darwin":
         return _mac_autostart_enabled()
     if sys.platform != "win32":
@@ -202,7 +210,7 @@ def autostart_by_default(data_dir: Path) -> bool:
     (the Store version: Enabled="true" in its manifest does the same). Only once: a marker
     file remembers, so if you turn it off later, it stays off (turning it off in Settings first
     explains why it's worth keeping: keepBoot in index.html). True = switched on just now."""
-    if sys.platform != "win32":
+    if sys.platform != "win32" or os.environ.get("DESKMEMORY_PAIR_TEST") == "1":
         return False
     from .packaged import is_packaged
     marker = Path(data_dir) / "autostart-default"
@@ -226,6 +234,8 @@ def autostart_by_default(data_dir: Path) -> bool:
 
 def set_autostart(on: bool) -> None:
     """HKCU\\...\\Run: what Windows starts when YOU log in. No admin rights needed."""
+    if sys.platform == "win32" and os.environ.get("DESKMEMORY_PAIR_TEST") == "1":
+        raise ValueError("Startup is unavailable in the pairing test.")
     if sys.platform == "darwin":                # 12-14: before, "import winreg" failed here
         _mac_set_autostart(on)
         return
@@ -350,6 +360,40 @@ def busy_now() -> bool:
     except Exception:
         return False
 REMIND = {"en": ("Reminder", "{0} more"), "zh-Hans": ("提醒事项", "还有 {0} 项"), "zh-Hant": ("提醒事項", "還有 {0} 項")}
+
+
+class _PhoneNotices:
+    """Coalesce arrivals on the tray's existing refresh loop, without queuing private details."""
+
+    def __init__(self, window):
+        self.window = window
+        self.pending = threading.Event()
+        self.last = None
+
+    def _closed(self):
+        proc = self.window.proc
+        return proc is None or proc.poll() is not None
+
+    def received(self):
+        if self._closed():
+            self.pending.set()
+
+    def refresh(self, icon, title, data_dir):
+        if not self.pending.is_set():
+            return
+        self.pending.clear()
+        try:
+            now = time.monotonic()
+            if self.last is not None and now - self.last < 10:
+                return
+            if not self._closed() or busy_now() or not icon.visible:
+                return
+            lang = load_settings(data_dir).ui_lang
+            message = {"zh-Hans": "已收到 iPhone 发来的文件", "zh-Hant": "已收到 iPhone 傳來的檔案"}
+            self.last = now
+            icon.notify(message.get(lang, "File received from iPhone"), title)
+        except Exception:
+            pass  # Notifications are optional. The file has already been saved.
 
 
 IN_SAY = {"en": "In {0} {1} ({2}): ", "zh-Hans": "{0} {1}后（{2}）：", "zh-Hant": "{0} {1}後（{2}）："}
@@ -511,6 +555,33 @@ def _store_startup() -> bool:
         return False
 
 
+def _show_desktop(window, modes, url, mode, *, beta_label=False):
+    """Focus without reloading. A new window reads its destination on first load."""
+    import webbrowser
+
+    if mode == "phone":
+        url += "&page=phone"
+    if not beta_label and sys.platform == "darwin":
+        import importlib.util
+        if importlib.util.find_spec("webview") is None:
+            webbrowser.open(url)
+            return False
+    try:
+        old = window.proc
+        window.show(url)
+        opened = window.proc is not None and window.proc is not old
+        # Don't navigate again on startup. On macOS a command sent before
+        # the new window starts listening would also be lost.
+        if not opened or mode not in ("full", "phone"):
+            modes.request(mode)
+        return opened
+    except Exception as e:
+        print(f"[tray] window failed: {e}")
+        if not beta_label:
+            webbrowser.open(url)
+        return False
+
+
 def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> int:
     """login=True: Windows started us at login. Then (12-09, "it doesn't slow your PC's
     start-up"): only the tray icon at first, no window, and recording starts LOGIN_DELAY
@@ -615,6 +686,9 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
 
     class RecorderHooks:
         """What the app's Settings page may see and do with the recorder in this tray."""
+        def phone_received(self):
+            phone_notices.received()
+
         def snipper(self):
             return snips[0] if snips else None
 
@@ -639,6 +713,7 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
     from .appwindow import AppWindow
     from .quicksearch import WindowModes
     window, modes = AppWindow(), WindowModes(cfg.data_dir)
+    phone_notices = _PhoneNotices(window)
     ui_lock = threading.Lock()
 
     def desktop_closed(proc):
@@ -658,30 +733,14 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
         with ui_lock:
             if not ui:
                 ui.append(WebUI(cfg, recorder=RecorderHooks()).start())
-            if not beta_label and sys.platform == "darwin":
-                import importlib.util
-                if importlib.util.find_spec("webview") is None:   # pywebview not installed: the browser
-                    ui[0].open()
-                    return
             running = window.proc and window.proc.poll() is None
             if window.proc and not running:
                 desktop_closed(window.proc)
             if mode == "toggle" and not running:
                 mode = "full" if load_settings(cfg.data_dir).quick_full else "mini"
-            try:
-                old = window.proc
-                window.show(ui[0].url)
-                if window.proc and window.proc is not old:
-                    threading.Thread(target=watch_desktop, args=(window.proc,),
-                                     name="desktop-exit", daemon=True).start()
-                # A new window starts full. Don't queue a redundant "full" command
-                # that could undo a Quick Search click during startup.
-                if running or mode != "full":
-                    modes.request(mode)
-            except Exception as e:
-                print(f"[tray] window failed: {e}")
-                if not beta_label:
-                    ui[0].open()
+            if _show_desktop(window, modes, ui[0].url, mode, beta_label=beta_label):
+                threading.Thread(target=watch_desktop, args=(window.proc,),
+                                 name="desktop-exit", daemon=True).start()
 
     def quick_key() -> None:
         show_mode("toggle")
@@ -778,6 +837,7 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
     menu = pystray.Menu(
         pystray.MenuItem(tool_label("Open " + name, "打开 " + name, "開啟 " + name) if sys.platform == "darwin" else "Open " + name, open_ui, default=True),  # = left-click
         pystray.MenuItem(tool_label("Quick Search", "快速搜索", "快速搜尋") if sys.platform == "darwin" else "Quick Search", lambda icon, item: show_mode("mini")),
+        pystray.MenuItem(tool_label("iPhone Transfer", "iPhone 快传", "iPhone 快傳"), lambda icon, item: show_mode("phone")),
         pystray.MenuItem(pause_label, toggle_pause),
         pystray.MenuItem(tool_label("Safe mode", "安全模式", "安全模式") if sys.platform == "darwin" else "Safe mode", toggle_safe, checked=lambda item: safe_now()),
         *([pystray.Menu.SEPARATOR, pystray.MenuItem(tool_label("Take a screenshot", "截图", "截圖"), snip_now),
@@ -839,7 +899,7 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
                 return
         from .ask import RELAY_TOKEN_FILE
         if sys.platform in ("win32","darwin") and (getattr(sys, "frozen", False) or any((cfg.data_dir / marker).exists()
-                                                        for marker in ("clipboard.enabled", RELAY_TOKEN_FILE))):
+                                                        for marker in ("clipboard.enabled", RELAY_TOKEN_FILE, "phone-sync-v1.dpapi"))):
             from .web import WebUI
             try:
                 with ui_lock:
@@ -867,6 +927,8 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
         while not control.stop.is_set():
             gate.refresh()
             refresh(icon)
+            if not quitting.is_set():
+                phone_notices.refresh(icon, name, cfg.data_dir)
             if error:      # recording can't work: say so plainly and close, rather than
                 stopped_box(cfg.data_dir, error[0])   # sit in the tray looking fine
                 quit_(icon, None)

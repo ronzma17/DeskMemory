@@ -31,6 +31,7 @@ const DeskPlans = (() => {
         "<b>Local keyword search in milliseconds.</b> Find screens, pages and files you saw.",
         "<b>Daily timeline.</b> See what you did, when and for how long.",
         "<b>Personal to-dos.</b> Save tasks, set reminders and tick them off.",
+        "Clipboard history, one-click screenshots and <b>ultra-fast file transfers</b> with iPhone",
         "Keep your records encrypted on your PC and back them up to your own Google Drive."
       ],
       [
@@ -51,6 +52,7 @@ const DeskPlans = (() => {
     rows: [
       ["Recording, search and timeline", "Unlimited", "Unlimited", "Unlimited"],
       ["Time stats, to-dos and encrypted backups", "Included", "Included", "Included"],
+      ["Ultra-fast file transfers with iPhone", "Included", "Included", "Included"],
       ["Ask and Chat", "1,000 free Credits · 30 days", "9,000 Credits/month", "60,000 Credits/month"],
       ["AI updates", "8/day for 30 days", "30/day", "50/day"],
       ["Auto model selection", "Usually Haiku", "Usually Gemini 3.8 Flash", "Usually Gemini 4 Carbon"],
@@ -101,6 +103,7 @@ const DeskPlans = (() => {
         "<b>本地关键词搜索，毫秒级响应</b>，找回当时的屏幕画面、网页和文件",
         "<b>每日活动时间线</b>，几点做了什么、花了多久，一目了然",
         "<b>个人待办清单</b>，随手记下任务，设置提醒，完成后一键勾选",
+        "剪贴板历史、一键截图、<span class='dp-transfer'><b>超快速文件传输</b>（iPhone）</span>",
         "记忆在本机加密保存，支持备份到自己的 Google Drive"
       ],
       [
@@ -121,6 +124,7 @@ const DeskPlans = (() => {
     rows: [
       ["录制、搜索、时间线", "不限次数", "不限次数", "不限次数"],
       ["时间统计、待办、加密备份", "包含", "包含", "包含"],
+      ["iPhone 超快速文件传输", "包含", "包含", "包含"],
       ["问 AI 和聊天", "赠送 1,000 点，领取后 30 天有效", "每月 9,000 点", "每月 60,000 点"],
       ["AI 整理", "前 30 天每天 8 次", "每天 30 次", "每天 50 次"],
       ["智能选择模型", "优先用 Haiku", "优先用 Gemini 3.8 Flash", "优先用 Gemini 4 Carbon"],
@@ -171,6 +175,7 @@ const DeskPlans = (() => {
         "<b>本地關鍵字搜尋，毫秒級響應</b>，找回當時的螢幕畫面、網頁和檔案",
         "<b>每日活動時間線</b>，幾點做了什麼、花了多久，一目瞭然",
         "<b>個人待辦清單</b>，隨手記下任務，設定提醒，完成後一鍵勾選",
+        "剪貼簿記錄、一鍵截圖、<span class='dp-transfer'><b>超快速檔案傳輸</b>（iPhone）</span>",
         "記憶在本機加密儲存，支援備份到自己的 Google Drive"
       ],
       [
@@ -191,6 +196,7 @@ const DeskPlans = (() => {
     rows: [
       ["錄製、搜尋、時間線", "不限次數", "不限次數", "不限次數"],
       ["時間統計、待辦、加密備份", "包含", "包含", "包含"],
+      ["iPhone 超快速檔案傳輸", "包含", "包含", "包含"],
       ["問 AI 和聊天", "贈送 1,000 點，領取後 30 天有效", "每月 9,000 點", "每月 60,000 點"],
       ["AI 整理", "前 30 天每天 8 次", "每天 30 次", "每天 50 次"],
       ["智慧選擇模型", "優先用 Haiku", "優先用 Gemini 3.8 Flash", "優先用 Gemini 4 Carbon"],

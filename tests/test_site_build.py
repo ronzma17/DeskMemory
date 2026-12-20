@@ -27,6 +27,11 @@ def test_every_language_has_its_own_page_with_the_words_in_it(tmp_path):
     for page, t, code in ((en, T["en"], "en"), (zh, T["zhs"], "zh-Hans")):
         assert f'<html lang="{code}"' in page
         assert page.index('id="demo"') < page.index('id="recallTitle"') < page.index('id="download"') < page.index('id="privacy"')
+        assert 'href="#iphone"' in body(page) and 'id="iphone"' in body(page)
+        for field in ("phoneName", "phoneTitle", "phoneSend", "phoneSearch", "phoneRelease"):
+            assert build_site.esc(t[field]) in body(page)
+        assert "Google Drive" in t["phoneSend"]
+        assert "App Store" in t["phoneRelease"]
         for k in ("h1", "lead", "recallTitle", "recallBody", "recallExample", "room", "classMail", "faq1q", "faq9a", "p3"):
             assert build_site.esc(t[k]) in body(page), k
         assert 'hreflang="zh-Hans" href="https://mydeskmemory.com/zh/"' in page and 'hreflang="x-default"' in page

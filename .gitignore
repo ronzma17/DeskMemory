@@ -41,3 +41,19 @@ eval_results*/
 
 # MSIX pictures (made by packaging/msix/make_assets.py)
 packaging/msix/Assets/
+
+# Private mobile exports, transfer folders and local pairing state
+*.dmsnap
+DeskMemory Sync/
+DeskMemory Drop/
+phone-sync-v1.dpapi
+
+# Only the public iOS app ID belongs in Xcode, never an entire client download.
+GoogleService-Info*.plist
+client_*.plist
+client_secret*.json
+
+# Local signing profiles and signing identities
+*.provisionprofile
+*.mobileprovision
+*.p12

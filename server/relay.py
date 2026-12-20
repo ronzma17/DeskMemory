@@ -41,6 +41,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 GEMINI = "https://generativelanguage.googleapis.com/v1beta"
@@ -1470,38 +1471,73 @@ async def auth_2fa_disable(request: Request, authorization: str | None = Header(
 
 
 # ---- Google sign-in -----------------------------------------------------------------------------
-TOKENINFO = "https://oauth2.googleapis.com/tokeninfo"
+_IPHONE_CLIENT = "652175643972-cv76139lcci5sc8bcqsh9k5pkumc5tjr.apps.googleusercontent.com"
+
+
+def _google_clients() -> tuple[str, str]:
+    """Only server configuration chooses trusted audiences. Never trust a client ID in a request."""
+    desktop = env("GOOGLE_CLIENT_ID").strip()
+    # An unrelated self-hosted relay must explicitly opt in to its own iOS client.
+    official = re.fullmatch(r"652175643972-[a-z0-9]+\.apps\.googleusercontent\.com", desktop)
+    iphone = env("GOOGLE_IOS_CLIENT_ID", _IPHONE_CLIENT if official else "").strip()
+    if not re.fullmatch(r"[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com", iphone):
+        iphone = ""
+    return desktop, iphone
+
+
+@app.get("/v1/login/google/status", include_in_schema=False)
+def google_login_status():
+    """Check a tagged revision against the shipping app without a token or account."""
+    desktop, iphone = _google_clients()
+    return {"desktop": bool(desktop and desktop != _IPHONE_CLIENT),
+            "iphone": iphone == _IPHONE_CLIENT and desktop != iphone}
 
 
 def google_claims(id_token: str) -> dict:
-    """Ask Google whether this ID token is real. Replaced in tests."""
-    url = TOKENINFO + "?" + urllib.parse.urlencode({"id_token": id_token})
+    """Verify locally with Google's public certificates. Never put an ID token in a URL."""
+    from functools import partial
+    from google.auth import exceptions
+    from google.auth.transport.requests import Request as GoogleRequest
+    from google.oauth2.id_token import verify_oauth2_token
+
     try:
-        with urllib.request.urlopen(url, timeout=15) as r:
-            return json.loads(r.read())
-    except urllib.error.HTTPError:
-        raise HTTPException(401, "Google says this sign-in isn't valid") from None
-    except (urllib.error.URLError, TimeoutError, OSError):
+        return verify_oauth2_token(id_token, partial(GoogleRequest(), timeout=10),
+                                   audience=[client for client in _google_clients() if client])
+    except exceptions.TransportError:
         raise HTTPException(503, "can't reach Google to check the sign-in") from None
+    except (exceptions.GoogleAuthError, ValueError, TypeError, KeyError, AttributeError):
+        raise HTTPException(401, "Google says this sign-in isn't valid") from None
 
 
-def verify_google(id_token: str) -> str:
-    """The verified email, after the checks every Google sign-in needs:
-    issued by Google, FOR OUR APP (aud), not expired, email verified."""
+def verify_google(id_token: str) -> tuple[str, bool]:
+    """Return the verified email and whether the verified audience is the iPhone client."""
+    desktop, iphone = _google_clients()
+    if not desktop and not iphone:
+        raise HTTPException(401, "Google sign-in isn't enabled")
     c = google_claims(id_token)
-    if c.get("aud") != env("GOOGLE_CLIENT_ID"):
+    aud = c.get("aud")
+    if not aud or aud not in (desktop, iphone) or c.get("azp", aud) != aud:
         raise HTTPException(401, "this sign-in was made for a different app")
     if c.get("iss") not in ("accounts.google.com", "https://accounts.google.com"):
         raise HTTPException(401, "not issued by Google")
-    if int(c.get("exp", 0)) < time.time():
+    try:
+        expires = int(c.get("exp", 0))
+    except (ValueError, TypeError, OverflowError):
+        expires = 0
+    if expires <= time.time():
         raise HTTPException(401, "sign-in expired, try again")
-    if str(c.get("email_verified")).lower() != "true" or not c.get("email"):
+    email = c.get("email")
+    if (str(c.get("email_verified")).lower() != "true" or not isinstance(email, str)
+            or not _authmod().EMAIL.fullmatch(email) or "/" in email):
         raise HTTPException(401, "your Google email isn't verified")
-    email = c["email"].lower()
-    allowed = [e.strip().lower() for e in env("RELAY_ALLOWED_EMAILS").split(",") if e.strip()]
-    if allowed and email not in allowed:   # while testing: only invited people
-        raise HTTPException(403, f"{email} isn't invited yet")
-    return email
+    email = email.lower()
+    _invited(email)
+    # The relay keys existing accounts by email. For third-party mailboxes Google
+    # may have checked ownership only once, when the Google account was created.
+    hosted = isinstance(c.get("hd"), str) and c["hd"].strip()
+    if aud == iphone and not (email.endswith("@gmail.com") or hosted):
+        raise _authmod().AuthError(403, "Use your DeskMemory email and password.", need="email")
+    return email, aud == iphone
 
 
 @app.get("/v1/config")
@@ -1537,6 +1573,13 @@ def billing() -> dict:
         if not enabled or not isinstance(packs, list):
             packs = []
         packs = [p for p in packs if isinstance(p, dict) and _test_link(p.get("url"), "payment")]
+    # Expose the regular yearly price separately from the upgrade invoice.
+    # Respect disabled checkout links, including beta isolation, and keep config
+    # free of Stripe requests. Old clients ignore these optional display fields.
+    for cents, tier in YEAR_CENTS.items():
+        product = tier + "_year"
+        if result.get(product):
+            result[product + "_price"] = f"${cents // 100}.{cents % 100:02d}/year"
     result["credits"] = [p for p in packs if p.get("url")]
     return result
 
@@ -1781,12 +1824,20 @@ async def report(request: Request, background: BackgroundTasks, authorization: s
 
 @app.post("/v1/login/google")
 async def login_google(request: Request):
-    try:
-        id_token = (await request.json())["id_token"]
-    except (ValueError, KeyError, TypeError):
-        raise HTTPException(400, "send {\"id_token\": ...}") from None
-    email = verify_google(str(id_token))
-    return {"user": email, "token": mint(email)}
+    body = await _body(request)
+    id_token, totp = body.get("id_token"), body.get("totp", "")
+    if not isinstance(id_token, str) or not 0 < len(id_token) <= 16384 or not id_token.isascii():
+        raise HTTPException(400, "send {\"id_token\": ...}")
+    if not isinstance(totp, str) or len(totp) > 64 or not totp.isascii():
+        raise HTTPException(400, "invalid authenticator code")
+
+    def sign_in():
+        email, iphone = verify_google(id_token)
+        if iphone:
+            get_auth().check_google_2fa(email, totp)
+        return {"user": email, "token": mint(email)}
+
+    return await run_in_threadpool(_auth_call, sign_in)
 
 
 # 12-09: one key PER COMPUTER. Each PC's DeskMemory makes its own key, so an account with a

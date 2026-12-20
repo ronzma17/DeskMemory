@@ -31,6 +31,11 @@ def glyph(label: str, size: int = 16) -> Image.Image | None:
         d.rounded_rectangle((34, 81, 59, 114), 5, "#ac97ed")
         stroke([(76, 86), (119, 86)], ink, 10)
         stroke([(76, 108), (102, 108)], ink, 10)
+    elif label in ("iPhone Transfer", "iPhone 快传", "iPhone 快傳"):
+        d.rounded_rectangle((33, 8, 127, 152), 22, "#e3dafb", ink, 12)
+        stroke([(80, 99), (80, 48)], ink, 13)
+        stroke([(57, 66), (80, 43), (103, 66)], ink, 13)
+        stroke([(65, 126), (95, 126)], ink, 10)
     elif label in ("Clipboard", "剪贴板", "剪貼簿"):
         d.rounded_rectangle((22,25,138,150),18,"#e3dafb",ink,12)
         d.rounded_rectangle((48,8,112,47),12,"#a889ed",ink,10)

@@ -79,6 +79,15 @@ def test_live_or_unknown_key_cannot_read_write_delete_or_advertise_links(beta, m
         "beta": True, "stripe_test": False, "billing_ready": False, "full_checkout_ready": False}
 
 
+def test_config_separates_recurring_rates_from_upgrade_invoices(beta, monkeypatch):
+    _, client = beta
+    monkeypatch.setenv("RELAY_PRO_YEAR_URL", "https://buy.stripe.com/test_ProYear")
+    monkeypatch.setenv("RELAY_MAX_YEAR_URL", "https://buy.stripe.com/test_MaxYear")
+    billing = client.get("/v1/config").json()["billing"]
+    assert billing["pro_year_price"] == "$179.88/year"
+    assert billing["max_year_price"] == "$1068.00/year"
+
+
 def test_only_static_test_links_reach_app_including_portal_fallback(beta, monkeypatch):
     r, client = beta
     good = "https://buy.stripe.com/test_Sandbox"
@@ -91,6 +100,7 @@ def test_only_static_test_links_reach_app_including_portal_fallback(beta, monkey
     b = client.get("/v1/config").json()["billing"]
     assert b["checkout"] == good and b["credits"] == [{"url": good}]
     assert not any(b[k] for k in ("max_checkout", "pro_year", "max_year", "portal"))
+    assert "pro_year_price" not in b and "max_year_price" not in b
     assert not client.post("/v1/billing/portal", headers=auth(r)).json()["url"]
     good_portal = "https://billing.stripe.com/p/login/test_demo"
     monkeypatch.setenv("RELAY_PORTAL_URL", good_portal)

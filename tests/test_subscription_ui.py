@@ -67,6 +67,30 @@ for (const [lang, label] of [["en", "Regular price"], ["zhs", "原价"], ["zht",
 """)
 
 
+def test_free_iphone_transfers_match_on_desktop_and_website(js):
+    check(js, r"""
+me = {signed_in:true, plan:'free', why:'free', ai:false, credits:0};
+for (const [webLang, appLang, benefit, included] of [
+  ["en", "en", /Clipboard history.*one-click screenshots.*ultra-fast file transfers.*iPhone/i, "Included"],
+  ["zhs", "zh-Hans", /剪贴板历史.*一键截图.*超快速文件传输.*iPhone/, "包含"],
+  ["zht", "zh-Hant", /剪貼簿記錄.*一鍵截圖.*超快速檔案傳輸.*iPhone/, "包含"],
+]) {
+  LANG = appLang;
+  for (const yearly of [true, false]) {
+    annualPlans = yearly;
+    const web = DeskPlans.html(webLang, yearly), app = planCards();
+    const freeList = html => html.split("</article>")[0].match(/<ul class="dp-list">([\s\S]+?)<\/ul>/)[1];
+    assert.equal(freeList(app), freeList(web));
+    assert.ok(freeList(app).split("</li>").some(item => benefit.test(item)));
+    for (const html of [web, app]) {
+      const row = html.match(/<tr><td>[^<]*iPhone[^<]*<\/td>(.*?)<\/tr>/);
+      assert.equal(row?.[1], `<td>${included}</td>`.repeat(3), "All three tiers include transfers");
+    }
+  }
+}
+""")
+
+
 def test_gift_ticket_only_on_public_free_card(js):
     check(js, r"""
 for (const lang of ["en", "zhs", "zht"]) {

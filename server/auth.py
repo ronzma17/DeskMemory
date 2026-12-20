@@ -22,7 +22,7 @@ Rules that keep strangers out:
 * Wrong password: the same message as an unknown address. 10 wrong tries in 15 minutes
   lock that account's password sign-in for 15 minutes.
 * Two-step sign-in, once turned on, asks for a code from the authenticator app (Google
-  Authenticator, Microsoft Authenticator, 1Password...) when signing in with a password,
+  Authenticator, Microsoft Authenticator, 1Password...) when signing in with a password or Google on iPhone,
   changing or resetting the password, and turning two-step off. It's optional.
   Why an app and not text messages: free, works without signal, and a stolen phone
   NUMBER (a "SIM swap") gets nobody the codes.
@@ -343,6 +343,31 @@ class Auth:
         auth.update(pw=hash_password(password), since=self.now(), fails=[])
         self._save_auth(email, auth, new_account)
         return {"user": email, "token": mint(email)}
+
+    def check_google_2fa(self, email: str, totp: str) -> None:
+        """After Google verifies an iPhone sign-in, consume the second factor atomically."""
+        def check(acct):
+            auth = acct.get("auth") or {}
+            if not auth.get("totp"):
+                return None, None
+            now = self.now()
+            fails = [t for t in auth.get("fails", []) if now - t < LOCK_MINUTES * 60]
+            if len(fails) >= FAILS_ALLOWED:
+                raise AuthError(429, "Too many attempts. Try again later.")
+            try:
+                self._need_2fa(email, auth, totp)
+            except AuthError as e:
+                if e.status != 400:
+                    raise
+                auth["fails"] = fails + [now]
+                return acct, e
+            auth["fails"] = []
+            return acct, None
+
+        # Persist a failed attempt before returning its error. Do not create a new account here.
+        error = self.code_update(email, check)
+        if error:
+            raise error
 
     def login(self, email: str, password: str, mint, totp: str = "") -> dict:
         email = normal_email(email)

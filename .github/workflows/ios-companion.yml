@@ -1,0 +1,58 @@
+name: iPhone companion
+on:
+  push:
+    branches: [feature/ios-companion]
+    paths:
+      - .github/workflows/ios-companion.yml
+      - ios/**
+  pull_request:
+    paths:
+      - .github/workflows/ios-companion.yml
+      - ios/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    strategy:
+      fail-fast: false
+      matrix:
+        xcode: ["16.4", "26.3"]
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Apply optional iOS OAuth client override
+        env:
+          IOS_CLIENT: ${{ vars.DESKMEMORY_GOOGLE_IOS_CLIENT_ID }}
+        run: |
+          if [[ -n "$IOS_CLIENT" ]]; then
+            python3 tools/configure_iphone_google.py "$IOS_CLIENT"
+          else
+            echo "Using the public iOS OAuth client from the Xcode project."
+          fi
+      - name: Verify the iPhone device build without a signing identity
+        run: |
+          cd ios
+          xcodebuild build -quiet -scheme DeskMemory -project DeskMemory.xcodeproj \
+            -destination 'generic/platform=iOS' -configuration Release \
+            -derivedDataPath "$RUNNER_TEMP/Device" CODE_SIGNING_ALLOWED=NO
+      - name: Build and exercise the iPhone app with sample data
+        run: bash ios/test-simulator.sh
+      - name: Save simulator app, test report and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeskMemory-iPhone-Simulator-Xcode-${{ matrix.xcode }}
+          path: ios/build/reports/
+          if-no-files-found: warn
+          retention-days: 7

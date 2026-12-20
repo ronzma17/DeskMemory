@@ -1,0 +1,4 @@
+"NSCameraUsageDescription" = "扫描 DeskMemory 配对码，或拍照添加到聊天。";
+"NSMicrophoneUsageDescription" = "将语音输入为草稿，编辑后再发送。";
+"NSSpeechRecognitionUsageDescription" = "在 iPhone 上将语音转换为文字。DeskMemory 不会上传录音。";
+"NSFaceIDUsageDescription" = "解锁 DeskMemory，查看电脑上的私人记录。";

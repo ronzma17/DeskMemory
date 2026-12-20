@@ -1,0 +1,462 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXContainerItemProxy section */
+		858D4C1366033D659D7FC321 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = F403FCF114038BACBFE2D452 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 95468F8AEB32687FF5D93073;
+			remoteInfo = DeskMemory;
+		};
+		B42D9E56B347D3E11CA4D237 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = F403FCF114038BACBFE2D452 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 95468F8AEB32687FF5D93073;
+			remoteInfo = DeskMemory;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		04C8CD780D26784EF373906D /* DeskMemory.app */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = DeskMemory.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		0047C63870CFFFA5702E1322 /* DeskMemoryTests.xctest */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = DeskMemoryTests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		B62CB909429FB8BC4E5F5013 /* DeskMemoryUITests.xctest */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = DeskMemoryUITests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		CFB348B7D9A0FEEB177C4DAF /* Info.plist */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = Info.plist;
+			sourceTree = "<group>";
+		};
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		106F83AC2F563FE9629304F2 /* DeskMemory */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = DeskMemory;
+			sourceTree = "<group>";
+		};
+		BC1100B81EB68F5F55EFA05D /* DeskMemoryTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = DeskMemoryTests;
+			sourceTree = "<group>";
+		};
+		EE8AFED5CBA1D5EC3B4FD67D /* DeskMemoryUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = DeskMemoryUITests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		2C6F622A1886B5D58A1886C3 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		622B5E4B96C40F12BB37E12F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3539BB75340299E9097B40E4 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		7F59ED2C77BC723CAB60375F /* Root */ = {
+			isa = PBXGroup;
+			children = (
+				106F83AC2F563FE9629304F2 /* DeskMemory */,
+				BC1100B81EB68F5F55EFA05D /* DeskMemoryTests */,
+				EE8AFED5CBA1D5EC3B4FD67D /* DeskMemoryUITests */,
+				CFB348B7D9A0FEEB177C4DAF /* Info.plist */,
+				B6379E0507FD181E660C26AC /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		B6379E0507FD181E660C26AC /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				04C8CD780D26784EF373906D /* DeskMemory.app */,
+				0047C63870CFFFA5702E1322 /* DeskMemoryTests.xctest */,
+				B62CB909429FB8BC4E5F5013 /* DeskMemoryUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		95468F8AEB32687FF5D93073 /* DeskMemory */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = FCA97415A7351C3103922099 /* Build configuration list for PBXNativeTarget DeskMemory */;
+			buildPhases = (
+				02A64FA8A5E376397F0BD9F9 /* Sources */,
+				2C6F622A1886B5D58A1886C3 /* Frameworks */,
+				E6FE0E673488D8A54B41FE15 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (
+				106F83AC2F563FE9629304F2 /* DeskMemory */,
+			);
+			name = DeskMemory;
+			packageProductDependencies = ();
+			productName = DeskMemory;
+			productReference = 04C8CD780D26784EF373906D /* DeskMemory.app */;
+			productType = "com.apple.product-type.application";
+		};
+		9A698EBB748937D0EEFD98D4 /* DeskMemoryTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E11A31F7B5132C782CD68CF5 /* Build configuration list for PBXNativeTarget DeskMemoryTests */;
+			buildPhases = (
+				0EAD4490850CF22F2F149AA9 /* Sources */,
+				622B5E4B96C40F12BB37E12F /* Frameworks */,
+				9630123271C3C0D840251A6E /* Resources */,
+			);
+			buildRules = ();
+			dependencies = (
+				C25283353414C9C03467FB9C /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				BC1100B81EB68F5F55EFA05D /* DeskMemoryTests */,
+			);
+			name = DeskMemoryTests;
+			packageProductDependencies = ();
+			productName = DeskMemoryTests;
+			productReference = 0047C63870CFFFA5702E1322 /* DeskMemoryTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		95374070F7E2C72937946D43 /* DeskMemoryUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5DF0356B877D9947BB4E4727 /* Build configuration list for PBXNativeTarget DeskMemoryUITests */;
+			buildPhases = (
+				4742F10AC9EA5BF859617B73 /* Sources */,
+				3539BB75340299E9097B40E4 /* Frameworks */,
+				03A384886B634375502C51D0 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = (
+				43B30493570F348D4319EFEB /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				EE8AFED5CBA1D5EC3B4FD67D /* DeskMemoryUITests */,
+			);
+			name = DeskMemoryUITests;
+			packageProductDependencies = ();
+			productName = DeskMemoryUITests;
+			productReference = B62CB909429FB8BC4E5F5013 /* DeskMemoryUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		F403FCF114038BACBFE2D452 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1620;
+				LastUpgradeCheck = 1620;
+				TargetAttributes = {
+					95468F8AEB32687FF5D93073 = {
+						CreatedOnToolsVersion = 16.2;
+					};
+					9A698EBB748937D0EEFD98D4 = {
+						CreatedOnToolsVersion = 16.2;
+						TestTargetID = 95468F8AEB32687FF5D93073;
+					};
+					95374070F7E2C72937946D43 = {
+						CreatedOnToolsVersion = 16.2;
+						TestTargetID = 95468F8AEB32687FF5D93073;
+					};
+				};
+			};
+			buildConfigurationList = CCAF43642E25B6F5D83DC267 /* Build configuration list for PBXProject DeskMemory */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base, "zh-Hans",);
+			mainGroup = 7F59ED2C77BC723CAB60375F /* Root */;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = B6379E0507FD181E660C26AC /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				95468F8AEB32687FF5D93073 /* DeskMemory */,
+				9A698EBB748937D0EEFD98D4 /* DeskMemoryTests */,
+				95374070F7E2C72937946D43 /* DeskMemoryUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		E6FE0E673488D8A54B41FE15 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9630123271C3C0D840251A6E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		03A384886B634375502C51D0 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		02A64FA8A5E376397F0BD9F9 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0EAD4490850CF22F2F149AA9 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4742F10AC9EA5BF859617B73 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		C25283353414C9C03467FB9C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 95468F8AEB32687FF5D93073 /* DeskMemory */;
+			targetProxy = 858D4C1366033D659D7FC321 /* PBXContainerItemProxy */;
+		};
+		43B30493570F348D4319EFEB /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 95468F8AEB32687FF5D93073 /* DeskMemory */;
+			targetProxy = B42D9E56B347D3E11CA4D237 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		E0F87FDEF32D136C415E7836 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		9D747D706DBE40AAF1DAA832 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		4F8F6F6D8E06923B899E07DA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DESKMEMORY_GOOGLE_IOS_ID = "652175643972-cv76139lcci5sc8bcqsh9k5pkumc5tjr";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mydeskmemory.companion;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",);
+			};
+			name = Debug;
+		};
+		A7FD6A267FE7255AFBF6C3D6 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DESKMEMORY_GOOGLE_IOS_ID = "652175643972-cv76139lcci5sc8bcqsh9k5pkumc5tjr";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mydeskmemory.companion;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",);
+			};
+			name = Release;
+		};
+		E0CE572C68EEDB2814AD2DBE /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mydeskmemory.companionTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@loader_path/Frameworks",);
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/DeskMemory.app/DeskMemory";
+			};
+			name = Debug;
+		};
+		93892BFC77B862EAC0BBA228 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mydeskmemory.companionTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@loader_path/Frameworks",);
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/DeskMemory.app/DeskMemory";
+			};
+			name = Release;
+		};
+		73ACB0CFFE82D7B6F00BD281 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mydeskmemory.companionUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@loader_path/Frameworks",);
+				TEST_TARGET_NAME = DeskMemory;
+			};
+			name = Debug;
+		};
+		91288854F8950D671BE3F060 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mydeskmemory.companionUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@loader_path/Frameworks",);
+				TEST_TARGET_NAME = DeskMemory;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		CCAF43642E25B6F5D83DC267 /* Build configuration list for PBXProject DeskMemory */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E0F87FDEF32D136C415E7836 /* Debug */,
+				9D747D706DBE40AAF1DAA832 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		FCA97415A7351C3103922099 /* Build configuration list for PBXNativeTarget DeskMemory */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4F8F6F6D8E06923B899E07DA /* Debug */,
+				A7FD6A267FE7255AFBF6C3D6 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E11A31F7B5132C782CD68CF5 /* Build configuration list for PBXNativeTarget DeskMemoryTests */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E0CE572C68EEDB2814AD2DBE /* Debug */,
+				93892BFC77B862EAC0BBA228 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5DF0356B877D9947BB4E4727 /* Build configuration list for PBXNativeTarget DeskMemoryUITests */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				73ACB0CFFE82D7B6F00BD281 /* Debug */,
+				91288854F8950D671BE3F060 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = F403FCF114038BACBFE2D452 /* Project object */;
+}
