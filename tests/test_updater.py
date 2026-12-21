@@ -218,3 +218,93 @@ def test_cached_foreign_release_is_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(updater.urllib.request, "urlopen", lambda *a, **kw: pytest.fail("unexpected download"))
     u.start({k: v.replace("ronzma17/DeskMemory", "another/project") for k, v in INFO.items()})
     assert wait(u)["error"] == "unexpected release source"
+
+
+@pytest.mark.parametrize("manual", [False, True])
+def test_busy_download_resumes_once_and_only_stages(tmp_path, monkeypatch, manual):
+    from deskmemory import changelog
+    from test_forget import api_of
+
+    api = api_of(tmp_path)
+    u = api._updater()
+    monkeypatch.setattr(u, "can_self_update", lambda: True)
+    monkeypatch.setattr(changelog, "check", lambda *a, **kw: dict(INFO, newer=True))
+    calls = []
+
+    def stage(info):
+        calls.append(info["latest"])
+        u._set(phase="ready", version=info["latest"])
+        return u.snapshot()
+
+    monkeypatch.setattr(u, "start", stage)
+    monkeypatch.setattr(u, "install", lambda *a, **kw: pytest.fail("unexpected restart"))
+    api._restore = {"running": True, "step": "google"}
+    if manual:
+        api.set_flag({"name": "upd_download", "value": "0"})
+    assert api.update_check()["self_update"]
+    if manual:
+        assert api.update_progress()["phase"] == "idle"
+        assert api.update_start()["phase"] == "deferred"
+    state = api.update_progress()
+    assert state["phase"] == "deferred" and state["waiting"] == "google"
+    assert api.background_update() and not calls
+    api._restore["running"] = False
+    api.background_update()
+    api.background_update()
+    assert calls == [INFO["latest"]]
+    assert api.update_progress()["phase"] == "ready"
+
+
+@pytest.mark.parametrize("flag", ["upd_auto", "upd_download", "upd_beta"])
+def test_opt_out_clears_queued_automatic_download(tmp_path, monkeypatch, flag):
+    from deskmemory import changelog
+    from test_forget import api_of
+
+    api = api_of(tmp_path)
+    u = api._updater()
+    monkeypatch.setattr(u, "can_self_update", lambda: True)
+    monkeypatch.setattr(changelog, "check", lambda *a, **kw: dict(INFO, newer=True))
+    monkeypatch.setattr(u, "start", lambda *a: pytest.fail("unwanted download"))
+    api._cloud = {"running": True, "kind": "sync"}
+    api.update_check()
+    assert api.update_progress()["phase"] == "deferred"
+    api.set_flag({"name": flag, "value": "0"})
+    assert api.update_progress()["phase"] == "idle"
+
+
+def test_update_reasons_and_no_automatic_download_of_unverified_asset(tmp_path, monkeypatch):
+    from deskmemory import changelog
+    from test_forget import api_of
+
+    api = api_of(tmp_path)
+    u = api._updater()
+    monkeypatch.setattr(u, "start", lambda *a: pytest.fail("automatic update not allowed"))
+    monkeypatch.setattr(changelog, "check", lambda *a, **kw: dict(INFO, newer=True, sums_url=""))
+    monkeypatch.setattr(u, "block_reason", lambda: "permission")
+    assert api.changelog()["update_block"] == "permission"
+    assert api.update_check()["update_block"] == "permission"
+    monkeypatch.setattr(u, "block_reason", lambda: "")
+    assert api.update_check()["update_block"] == "asset"
+    assert api.update_start()["phase"] == "error"
+
+
+def test_standalone_window_drains_queue_without_periodic_checks(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from deskmemory.web import WebUI
+    from test_forget import api_of
+
+    api = api_of(tmp_path)
+    assert not api.recorder
+    u = api._updater()
+    monkeypatch.setattr(u, "can_self_update", lambda: True)
+    calls = []
+    monkeypatch.setattr(u, "start", lambda info: calls.append(info) or u.snapshot())
+    monkeypatch.setattr(api, "update_check", lambda: pytest.fail("unexpected periodic check"))
+    api._restore = {"running": True}
+    api._last_update = dict(INFO, self_update=True, newer=True)
+    assert api.update_start()["phase"] == "deferred"
+    api._restore["running"] = False
+    ticks = iter([False, False, True])
+    server = SimpleNamespace(api=api, sessions_stop=SimpleNamespace(wait=lambda _: next(ticks)))
+    WebUI._updates(server)
+    assert calls == [api._last_update] and api._queued_update is None

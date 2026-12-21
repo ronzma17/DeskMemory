@@ -757,14 +757,30 @@
   .vent .date { font-size: 13px; font-weight: 400; color: var(--muted); }
   .vtag { font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
   .vent ul, #modalBody .vlist { margin: 6px 0 0; padding-left: 18px; line-height: 1.75; }
-  .updbox .relnotes { white-space: pre-wrap; font-size: 13px; line-height: 1.6; max-height: 220px; overflow: auto; margin-top: 8px; padding: 10px; border-radius: 8px; background: var(--panel); }
+  .updbox .relnotes { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.6; max-height: 180px; overflow: auto; }
+  .updatesLayout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); gap: 16px 22px; align-items: start; grid-template-rows: auto 1fr; }
+  .updatesLayout .vlog { grid-row: 1 / 3; }
+  .updatesLayout .card { min-width: 0; }
+  @container content (max-width: 740px) {
+    .updatesLayout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+    .updatesLayout .vlog { grid-row: 2; }
+  }
+  .updbox .row { align-items:center; gap:8px; flex-wrap:wrap; justify-content:space-between; }
+  .updbox h2 { margin:0; }
+  #updRes:not(:empty) { border-top:1px solid var(--line); margin-top:14px; padding:14px 0 4px; display:grid; gap:10px; grid-template-columns:minmax(0,1fr); }
+  .updbox .updTitle { font-weight:700; font-size:17px; }
+  .updbox .updLinks { display:flex; flex-wrap:wrap; gap:8px 16px; font-size:13px; }
+  .updbox .updLinks a { color:var(--accent); text-decoration:none; }
+  .updbox .updLinks a:hover { text-decoration:underline; }
+  #updProg:empty, .updbox:has(#updInstaller) .updBlockReason { display:none; }
+  #updProg .small { line-height:1.55; }
+  #updOne, #updInstaller { width:100%; white-space:normal; height:auto; min-height:40px; }
   #updToast { position: fixed; right: 20px; bottom: 20px; z-index: 55; display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 14px; border-radius: 10px;
               background: var(--ink, #1E1530); color: #fff; font-size: 14px; box-shadow: 0 8px 28px rgba(0,0,0,.25); cursor: pointer;
               transform: translateY(16px); opacity: 0; transition: transform .35s cubic-bezier(.2,.9,.3,1.2), opacity .25s; }
   #updToast.on { transform: none; opacity: 1; }
-  .upbar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin: 12px 0 6px; }
-  .upbar i { display: block; height: 100%; background: linear-gradient(90deg, #F28AAA, #B57BFF, #5AA9FF); transition: width .25s; }
-  .upbar.done i { background: #2E8B57; }
+  .releaseBar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin-bottom: 6px; }
+  .releaseBar i { display: block; height: 100%; background: var(--accent); }
   #updToast button { border: 0; background: none; color: inherit; opacity: .6; cursor: pointer; font-size: 14px; width: 24px; height: 24px; border-radius: 6px; }
   #updToast button:hover { opacity: 1; background: rgba(255,255,255,.12); }
   /* timeline search (12-08) */
@@ -13159,17 +13175,49 @@ var updInfo = null, logCache = null;   // var: renderAccount may run before this
 const updItems = (e) => e.items[LANG] || e.items.en || [];
 async function getLog() { return logCache || (logCache = await api("/api/changelog")); }
 function markNew(on) { const g = $("gearBtn"); if (g) g.classList.toggle("hasnew", on); $("sUpd").classList.toggle("hasnew", on); }
+function updateBlock(reason) {
+  switch(reason) {
+    case "permission": return localPrice("DeskMemory can’t write to its install folder.", "当前用户没有安装目录的写入权限。", "目前使用者沒有安裝目錄的寫入權限。");
+    case "signature": return localPrice("The installed Mac app’s signature could not be verified.", "无法验证当前 Mac 应用的签名。", "無法驗證目前 Mac 應用程式的簽章。");
+    case "volume": return localPrice("This drive doesn’t support in-app updates.", "当前磁盘不支持应用内更新。", "目前的磁碟不支援應用程式內更新。");
+    case "data": return localPrice("Your data is inside the app folder. Automatic replacement is disabled.", "数据保存在程序目录内，已停用自动替换。", "資料儲存在程式目錄內，已停用自動替換。");
+    case "asset": return localPrice("The update package or checksum isn’t available yet. Check again later.", "更新包或校验文件尚未就绪，请稍后再检查。", "更新套件或驗證檔尚未就緒，請稍後再檢查。");
+    default: return localPrice("This installation requires a manual update.", "当前安装方式需要手动更新。", "目前的安裝方式需要手動更新。");
+  }
+}
+function stagedRelease(p, u) {
+  if (!p.version || p.phase==="idle") return "";
+  if (p.phase==="error") {
+    if (u?.latest && (!u.newer || !u.self_update || p.version!==u.latest)) return "";
+    return "error-"+p.version;
+  }
+  return p.version;
+}
 function updStatus(box, u) {
+  // A tray download can predate this window or outlive a failed release check.
+  const p=releaseState;
+  const active=stagedRelease(p,u);
+  box.dataset.staged=active;
+  if(active) u={...(p.version===u?.latest?u:{}), newer:true, latest:p.version, self_update:true};
   if (!u) { box.innerHTML = ""; return; }
   if (u.newer) {
-    box.innerHTML = `<div style="font-weight:700">${t("updNew", esc(u.latest))}${u.date ? ` <span class="meta" style="font-weight:400">· ${esc(u.date)}</span>` : ""}</div>
-      ${u.notes ? `<div class="small meta" style="margin-top:8px">${t("updRel")}</div><div class="relnotes">${esc(u.notes)}</div>` : ""}
-      ${u.self_update ? `<div class="row" style="margin-top:12px;align-items:center;gap:12px;flex-wrap:wrap"><button class="btn dark" id="updOne">${downloadLabel()}</button>
-          <a class="sbtn" href="${SITE}/changelog.html#v${esc(u.latest)}" target="_blank" rel="noopener">${t("updOnSite")}</a>
-          <a class="sbtn" href="${esc(u.url)}" target="_blank" rel="noopener noreferrer">${t("updOnGh")}</a></div><div id="updProg"></div>`
-        : `<div class="row" style="margin-top:10px;align-items:center;gap:12px;flex-wrap:wrap"><a class="btn dark" href="${SITE}/#download" target="_blank" rel="noopener">${t("updGetSite")}</a>
-          <a class="sbtn" href="${esc(u.url)}" target="_blank" rel="noopener noreferrer">${t("updOnGh")}</a></div>`}`;
-    if ($("updOne")) $("updOne").onclick = runUpdate;
+    const notes=(u.notes||"").replace(/^\s*\**Full Changelog\**:?\s*https:\/\/github\.com\/\S+\s*$/gim,"").trim();
+    const version=encodeURIComponent(u.latest);
+    const installer=u.installer_url;
+    const installerLabel=localPrice("Download installer","下载安装包","下載安裝程式");
+    box.innerHTML = `<div class="row"><span class="updTitle">${t("updNew",esc(u.latest))}</span><span class="meta">${esc(u.date||"")}</span></div>
+      ${u.self_update?`<div id="updProg"></div><button class="btn dark" id="updOne">${downloadLabel()}</button>`:
+      `<div class="meta">${updateBlock(u.update_block||logCache?.update_block)} ${localPrice("Open the installer after the download finishes.","下载后，请打开安装包完成更新。","下載後，請開啟安裝程式完成更新。")}</div>
+       <a class="btn dark" id="updInstaller" href="${installer?esc(installer):SITE+"/#download"}" target="_blank" rel="noopener noreferrer">${installer?installerLabel:t("updGetSite")}</a>`}
+      ${notes?`<div class="relnotes">${esc(notes)}</div>`:""}
+      <div class="updLinks">
+        ${u.self_update && installer && active && p.phase==="error" ? `<a href="${esc(installer)}" target="_blank" rel="noopener noreferrer">${installerLabel}</a>` : ""}
+        <a href="${SITE}/changelog.html#v${version}" target="_blank" rel="noopener">${t("updRel")}</a>
+        <a href="${esc(logCache.repo)}/releases/tag/v${version}" target="_blank" rel="noopener noreferrer">${t("updOnGh")}</a></div>`;
+    if ($("updOne")) {
+      $("updOne").onclick=runUpdate;
+      if(active) paintReleaseProgress(p);
+    }
   } else if (u.error) box.innerHTML = `<div class="meta">${statusLine(51,t("updErr"))}</div>`;
   else if (u.latest) box.innerHTML = `<div class="meta">✓ ${t("updLatest")}</div>`;
   else box.innerHTML = "";
@@ -13183,26 +13231,26 @@ async function showUpdates() {
       <h2>v${esc(e.version)} <span class="date">${esc(e.date)}</span>${e.version === log.version ? `<span class="vtag">${t("updNow")}</span>` : ""}</h2>
       <ul>${updItems(e).map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>`).join("");
   mainFor("set:upd").innerHTML = `<div class="head"><h1>${t("updT")}</h1></div>
-    <div class="cols"><section class="col-main"><div class="vlog">${entries}</div></section>
-      <aside class="col-side">
-        <div class="card updbox"><h2>${t("updCur", esc(log.version))}</h2>
+    <div class="updatesLayout"><section class="vlog">${entries}</section>
+        <div class="card updbox"><div class="row"><h2>${t("updCur", esc(log.version))}</h2>
+          ${log.store ? "" : `<button class="btn sm" id="updGo">${t("updCheck")}</button>`}</div>
           ${log.store ? `<div class="meta" style="margin-top:6px">${t("updStore")}</div>` : `
-          <div class="row" style="margin:8px 0 10px"><button class="btn" id="updGo">${t("updCheck")}</button></div>
-          <div id="updRes"></div>
+          <div id="updRes" aria-live="polite"></div>
           <label class="opt" style="margin-top:10px;border-top:1px solid var(--line);border-bottom:0;padding-top:12px"><input type="checkbox" id="updAuto" ${on ? "checked" : ""}>
             <span>${t("updAuto")}<div class="small meta" style="margin-top:2px">${t("updAutoNote")}</div></span></label>
-          ${log.can_download ? `<label class="opt"><input type="checkbox" id="updDownload" ${download.value!=="0"?"checked":""} ${on?"":"disabled"}>
-            <span>${localPrice("Download updates automatically","自动下载更新","自動下載更新")}<div class="small meta">${localPrice("Install when you restart or quit DeskMemory.","重启或退出 DeskMemory 时安装。","重新啟動或結束 DeskMemory 時安裝。")}</div></span></label>` : ""}
+          <label class="opt"><input type="checkbox" id="updDownload" ${log.can_download && download.value!=="0"?"checked":""} ${on && log.can_download?"":"disabled"}>
+            <span>${localPrice("Download updates automatically","自动下载更新","自動下載更新")}<div class="small meta${log.can_download?"":" updBlockReason"}">${log.can_download ? localPrice("Download in the background. Install on restart or when you quit DeskMemory.","后台下载，重启或退出 DeskMemory 时安装。","背景下載，重新啟動或結束 DeskMemory 時安裝。") : updateBlock(log.update_block)}</div></span></label>
           <label class="opt" style="border-bottom:0"><input type="checkbox" id="updBeta" ${betaOn ? "checked" : ""}>
             <span>${t("updBeta")}<div class="small meta" style="margin-top:2px">${t("updBetaNote")}</div></span></label>`}</div>
         <div class="card"><h2>${t("updGh")}</h2><div class="meta">${t("updGhNote")}</div>
           <div class="small" style="margin:8px 0;overflow-wrap:anywhere">${esc(log.repo.replace(/^https:\/\//, ""))}</div>
           <div class="row" style="gap:8px;flex-wrap:wrap"><a class="btn dark" href="${esc(log.repo)}" target="_blank" rel="noopener noreferrer">${t("updGhOpen")}</a>
             <a class="btn" href="${esc(log.repo)}/issues" target="_blank" rel="noopener noreferrer">${t("updIssue")}</a></div></div>
-      </aside></div>`;
+      </div>`;
   if (log.store) return;                                     // Store install: nothing to check by hand
   updStatus($("updRes"), updInfo);
   watchUpdate();
+  if (on && !updInfo) checkReleases();
   $("updGo").onclick = async () => {
     const b = $("updGo"); b.disabled = true; b.innerHTML = loading(t("updChecking"));
     try { await checkReleases(true); }
@@ -13213,8 +13261,9 @@ async function showUpdates() {
     input.onchange=async()=>{
       const r=await api("/api/flag",{name,value:input.checked?"1":"0"}).catch(()=>null);
       if(!r || r.error){input.checked=!input.checked;toast(t("tryLater"),51);return;}
-      if($("updDownload")) $("updDownload").disabled=!$("updAuto").checked;
+      $("updDownload").disabled=!log.can_download || !$("updAuto").checked;
       if(input.checked) checkReleases();
+      else watchUpdate();
     };
   }
   $("updBeta").onchange = async (e) => {          // the other channel: ask GitHub again right away
@@ -13253,12 +13302,12 @@ function showWhatsNew(log) {
 }
 // Downloads live in the tray. "Later" dismisses the prompt, never the pending release.
 let releaseState={}, releaseTimer=0, releaseSeq=0, releasePrompt="", releaseChecking=false;
-const restartLabel=()=>localPrice("Restart now","立即重启","立即重新啟動");
+const restartLabel=()=>localPrice("Install and restart","安装并重启","安裝並重新啟動");
 const downloadLabel=()=>localPrice("Download update","下载更新","下載更新");
 const releaseLater=()=>localPrice("Later","稍后","稍後");
-const readyTitle=()=>localPrice("Update ready","新版本已准备好","新版本已準備好")+" · v"+esc(releaseState.version);
-const readyNote=()=>localPrice("Restart DeskMemory now or install when you quit.",
-  "重启 DeskMemory 即可更新，也可以等退出时自动安装。","重新啟動 DeskMemory 即可更新，也可以等結束時自動安裝。");
+const readyTitle=()=>localPrice("Update downloaded","更新已下载","更新已下載")+" · v"+esc(releaseState.version);
+const readyNote=()=>localPrice("Download verified. Restart DeskMemory to install, or install when you quit.",
+  "已下载并校验。可立即重启 DeskMemory 安装，也可等退出时自动安装。","已下載並驗證。可立即重新啟動 DeskMemory 安裝，也可等結束時自動安裝。");
 function releaseCard(panel) {
   const el=document.createElement("div");
   el.className="releaseCard"; el.id=panel?"readyInBell":"updToast"; el.setAttribute("role","status");
@@ -13315,14 +13364,22 @@ function paintReleaseProgress(p) {
   btn.disabled=true;
   const MB=n=>(n/1048576).toFixed(n>10*1048576?0:1);
   const pct=p.total?Math.min(100,Math.round(100*p.done/p.total)):0;
-  if(p.phase==="downloading" || p.phase==="checking") {
-    btn.textContent=t("updStarting");
-    box.innerHTML=`<div class="upbar"><i style="width:${p.phase==="checking"?100:pct}%"></i></div>
-      <div class="small">${p.phase==="checking"?loading(t("updCheck2")):t("updDl",esc(p.version),MB(p.done),p.total?MB(p.total):"?",pct)}</div>`;
+  if(p.phase==="deferred") {
+    btn.textContent=localPrice("Download queued","等待下载","等待下載");
+    const job=p.waiting?t("jbK_"+p.waiting):localPrice("the current task","当前任务","目前的工作");
+    box.innerHTML=`<div class="small">${localPrice("The download will start after "+job+" finishes.","「"+job+"」完成后会自动开始下载。","「"+job+"」完成後會自動開始下載。")}</div>`;
+  } else if(p.phase==="downloading" || p.phase==="checking") {
+    const checking=p.phase==="checking";
+    const value=checking?100:pct;
+    btn.textContent=checking?localPrice("Verifying…","正在校验…","正在驗證…"):
+      localPrice("Downloading","正在下载","正在下載")+(p.total?" · "+pct+"%":"…");
+    box.innerHTML=`<div class="releaseBar" role="progressbar" aria-label="${downloadLabel()}" ${p.total||checking?`aria-valuenow="${value}"`:""}><i style="width:${value}%"></i></div>
+      <div class="small">${checking?t("updCheck2"):p.total?MB(p.done)+" / "+MB(p.total)+" MB":MB(p.done)+" MB"}</div>`;
   } else if(p.phase==="ready") {
     btn.disabled=!!p.waiting; btn.textContent=restartLabel(); btn.onclick=restartUpdate;
     box.innerHTML=`<div class="small" style="margin-top:8px">${p.waiting?t("updWaitJob",t("jbK_"+p.waiting)):readyNote()}</div>`;
   } else if(p.phase==="installing") {
+    box.innerHTML="";
     btn.textContent=t(me?.preview?"updPrevDone":"updInstalling");
   } else {
     btn.disabled=false;btn.onclick=runUpdate;
@@ -13337,14 +13394,17 @@ async function watchUpdate() {
   if(seq!==releaseSeq) return;
   if(p?.phase) {
     releaseState=p;
-    paintReleaseProgress(p);
+    const box=$("updRes");
+    const staged=stagedRelease(p,updInfo);
+    if(box && box.dataset.staged!==staged) updStatus(box,updInfo);
+    else if(staged) paintReleaseProgress(p);
     drawRelease();
     if(p.phase==="ready") markNew(true);
   }
   const active=["checking","downloading"].includes(releaseState.phase);
   const pending=releaseState.phase==="ready" && (releaseState.waiting || releasePrompt!==releaseState.version);
   if(releaseState.phase!=="installing")
-    releaseTimer=setTimeout(watchUpdate,active?($("updProg")?500:2500):pending?5000:60000);
+    releaseTimer=setTimeout(watchUpdate,active?($("updProg")?500:2500):pending || releaseState.phase==="deferred"?5000:60000);
 }
 async function checkReleases(force=false) {
   if(releaseChecking) return;

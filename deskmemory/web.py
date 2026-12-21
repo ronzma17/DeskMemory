@@ -364,6 +364,7 @@ class Api:
         self.clips = None
         self._session_guard = threading.RLock()
         self._update_guard = threading.RLock()
+        self._queued_update: tuple[dict, bool] | None = None  # release and whether the user requested it
         self._switched = False
         self._gift_seen = None
         self._gift_unsaved = 0.0
@@ -3438,13 +3439,16 @@ class Api:
             return {"error": "unknown"}
         limit = {"prefs": 4000, "guides": 1600}.get(name, 120)
         value = str(body.get("value", ""))[:limit] if "value" in body else ("1" if body.get("on", True) else "0")
-        if name == "upd_beta":
+        if name in ("upd_beta", "upd_auto", "upd_download"):
             with self._update_guard:
                 with self.store.lock:
                     self.store.set_meta("ui:" + name, value)
-                self._last_update = None
-                if not self.beta_channel():
-                    self._updater().leave_beta()
+                if name == "upd_beta":
+                    self._last_update = self._queued_update = None
+                    if not self.beta_channel():
+                        self._updater().leave_beta()
+                elif value == "0" and self._queued_update and not self._queued_update[1]:
+                    self._queued_update = None
                 return self.flag(name)
         with self.store.lock:
             if name == "luck" and value == datetime.now().strftime("%Y-%m-%d") and not self.store.get_meta("luck:first"):
@@ -3512,8 +3516,9 @@ class Api:
         from . import __version__
         from .changelog import CHANGES, REPO_URL
         from .packaged import is_packaged
+        reason = "" if self._preview() == "update" else self._updater().block_reason()
         return {"version": __version__, "repo": REPO_URL, "entries": CHANGES,
-                "can_download": self._preview() == "update" or self._updater().can_self_update(),
+                "can_download": not reason, "update_block": reason,
                 "store": is_packaged() or self._preview() == "store"}
 
     def update_check(self, force: bool = False) -> dict:
@@ -3536,12 +3541,18 @@ class Api:
         out = check(self.store, force=force, beta=self.beta_channel())
         u = self._updater()
         asset = out.get("dmg_url" if sys.platform == "darwin" else "zip_url")
-        out["self_update"] = bool(asset and out.get("sums_url") and u.can_self_update())
+        eligible = u.can_self_update()
+        out["self_update"] = bool(asset and out.get("sums_url") and eligible)
+        if out.get("newer") and not out["self_update"]:
+            out["update_block"] = "asset" if eligible else u.block_reason()
+        if self._queued_update and not out.get("error") and (
+                not out["self_update"] or not out.get("newer") or self._queued_update[0]["latest"] != out["latest"]):
+            self._queued_update = None  # the selected release has changed or is no longer offered
         self._last_update = out
         if (out["self_update"] and out.get("newer") and self.flag("upd_auto")["value"] != "0"
-                and self.flag("upd_download")["value"] != "0" and not self._busy_with(update=False)
+                and self.flag("upd_download")["value"] != "0" and not self._queued_update
                 and u.snapshot()["phase"] == "idle"):
-            u.start(out)
+            self._start_or_queue(out, manual=False)
         return out
 
     def beta_channel(self) -> bool:
@@ -3560,6 +3571,20 @@ class Api:
                 self._upd = Updater(self.data_dir)
             return self._upd
 
+    def _start_or_queue(self, info: dict, *, manual: bool) -> dict:
+        """Under _update_guard, reserve the job like a restore. Never wait on the network here."""
+        u = self._updater()
+        with self._job_lock:
+            state = u.snapshot()
+            if state["phase"] not in ("idle", "error"):
+                return state
+            busy = self._busy_with(update=False)
+            if busy:
+                self._queued_update = (info, manual)
+                return dict(state, phase="deferred", version=info["latest"], waiting=busy)
+            self._queued_update = None
+            return u.start(info)
+
     def update_start(self) -> dict:
         from .packaged import is_packaged
         with self._update_guard:
@@ -3570,19 +3595,35 @@ class Api:
             info = getattr(self, "_last_update", None) or self.update_check(force=True)
             if not info.get("newer") or not info.get("self_update") or not self._updater().can_self_update():
                 return {"phase": "error", "error": "no-update"}
-            return self._updater().start(info)
+            return self._start_or_queue(info, manual=True)
 
     def update_progress(self) -> dict:
-        return self._updater().snapshot()
+        with self._update_guard:
+            state = self._updater().snapshot()
+            if self._queued_update:
+                state.update(phase="deferred", version=self._queued_update[0]["latest"],
+                             waiting=self._busy_with(update=False) or "")
+            return state
 
     def background_update(self):
-        """Also runs when the tray is the only window. Retry a busy check on the next tick."""
+        """Also runs with just the tray. Return True to retry promptly after a busy job."""
         from .packaged import is_packaged
-        if is_packaged() or not self._updater().can_self_update():
-            return
-        if self.update_progress()["phase"] not in ("idle", "error") or self._busy_with(update=False):
-            return
-        self.update_check()
+        with self._update_guard:
+            if is_packaged() or not self._updater().can_self_update():
+                self._queued_update = None
+                return False
+            if self._updater().snapshot()["phase"] not in ("idle", "error"):
+                return False
+            if self._busy_with(update=False):
+                return True
+            if self._queued_update:
+                info, manual = self._queued_update
+                self._queued_update = None
+                if manual or (self.flag("upd_auto")["value"] != "0" and self.flag("upd_download")["value"] != "0"):
+                    self._start_or_queue(info, manual=manual)
+            else:
+                self.update_check()
+            return bool(self._queued_update)
 
     def update_on_exit(self):
         """Only for Quit in the tray. A restore relaunch and window close do not use this."""
@@ -3597,8 +3638,8 @@ class Api:
 
     def update_install(self) -> dict:
         """An explicit restart waits for backup, restore and cleanup to finish."""
+        u = self._updater()
         with self._job_lock:
-            u = self._updater()
             state = u.snapshot()
             if state["phase"] != "ready" or state.get("waiting"):
                 return state
@@ -4921,18 +4962,23 @@ class WebUI:
             diagnostics.start(self.api.data_dir, self.sessions_stop)
         if self.api.recorder:
             threading.Thread(target=self._sessions, name="account-watch", daemon=True).start()
-            if getattr(sys, "frozen", False):
-                threading.Thread(target=self._updates, name="release-watch", daemon=True).start()
+        if getattr(sys, "frozen", False):
+            threading.Thread(target=self._updates, name="release-watch", daemon=True).start()
         return self
 
     def _updates(self):
-        delay = 20
-        while not self.sessions_stop.wait(delay):
+        next_check = time.monotonic() + 20
+        while not self.sessions_stop.wait(self.api.UPDATE_POLL):
+            # Standalone windows also queue downloads, but only the tray initiates periodic checks.
+            if not self.api._queued_update and (not self.api.recorder or time.monotonic() < next_check):
+                continue
+            delay = 900  # successful release lookups are cached for 24 hours
             try:
-                self.api.background_update()
+                if self.api.background_update():
+                    delay = self.api.UPDATE_POLL
             except Exception as exc:
                 print("[update] check deferred:", type(exc).__name__)
-            delay = 900  # successful release lookups are cached for 24 hours
+            next_check = time.monotonic() + delay
 
     def _sessions(self):
         # A tray process can outlive every webview. Never touch a closed store.

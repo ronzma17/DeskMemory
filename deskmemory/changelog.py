@@ -251,15 +251,22 @@ def newest_release(releases: list) -> dict | None:
     return max(ok, key=lambda r: _ver(str(r["tag_name"])), default=None)
 
 
+def _installers(version: str) -> list[str]:
+    if not re.fullmatch(r"[0-9][0-9a-zA-Z.-]*", version):
+        return []
+    if sys.platform == "darwin":
+        return [f"DeskMemory-{version}-macos-{platform.machine()}.dmg", f"DeskMemory-{version}-macos-universal.dmg"]
+    return [f"DeskMemory-{version}-windows-x64-Setup.exe", "DeskMemory-Setup.exe"]
+
+
 def release_asset(rel: dict) -> dict:
     """Use the matching official release only. Never use a local preview or another OS."""
     tag = str(rel.get("tag_name") or "")
     version = tag.lstrip("vV")
     mac = sys.platform == "darwin"
-    suffixes = [f"macos-{platform.machine()}.dmg", "macos-universal.dmg"] if mac else ["windows-x64.zip"]
+    packages = _installers(version) if mac else [f"DeskMemory-{version}-windows-x64.zip"]
     assets = {a["name"]: a for a in rel.get("assets") or [] if a.get("name")}
-    for suffix in suffixes:
-        name = f"DeskMemory-{version}-{suffix}"
+    for name in packages:
         if name not in assets:
             continue
         base = f"{REPO_URL}/releases/download/{tag}/"
@@ -269,6 +276,11 @@ def release_asset(rel: dict) -> dict:
         result = {"dmg_url" if mac else "zip_url": base + name, "zip_size": assets[name].get("size") or 0}
         if assets.get(sums, {}).get("browser_download_url") == base + sums:
             result["sums_url"] = base + sums
+        # A non-updatable installation can still download the matching installer in the browser.
+        for installer in _installers(version):
+            if assets.get(installer, {}).get("browser_download_url") == base + installer:
+                result["installer_url"] = base + installer
+                break
         return result
     return {}
 
@@ -316,5 +328,9 @@ def check(store, force: bool = False, fetch=fetch_latest, beta: bool = False) ->
         with store.lock:
             store.set_meta("update:last", json.dumps(res))
     out = {"current": __version__, "repo": REPO_URL, **res, "beta_channel": beta}
+    # Recheck even cached metadata. Only offer a direct link to this release on our repo.
+    version = str(out.get("latest") or "")
+    if out.get("installer_url") not in [f"{REPO_URL}/releases/download/v{version}/{n}" for n in _installers(version)]:
+        out.pop("installer_url", None)
     out["newer"] = bool(res.get("latest")) and is_newer(res["latest"])
     return out

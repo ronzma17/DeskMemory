@@ -57,3 +57,25 @@ def test_switching_channel_asks_github_again(tmp_path):
     assert changelog.check(store, fetch=fake)["latest"] == "9.0.0"
     r = changelog.check(store, fetch=fake, beta=True)            # not the stable answer from the cache
     assert r["latest"] == "9.0.0-beta.1" and r["beta_channel"] and calls == [False, True]
+
+
+def test_direct_installer_is_release_and_platform_specific(tmp_path, monkeypatch):
+    store = Store(tmp_path / "db.sqlite")
+    base = changelog.REPO_URL + "/releases/download/v9.9.9/"
+    win = "DeskMemory-9.9.9-windows-x64-Setup.exe"
+    mac = "DeskMemory-9.9.9-macos-arm64.dmg"
+    rel = {"tag_name": "v9.9.9", "assets": [
+        {"name": name, "browser_download_url": base + name} for name in
+        (win, mac, "DeskMemory-9.9.9-windows-x64.zip", "SHA256SUMS.txt")]}
+    monkeypatch.setattr(changelog.sys, "platform", "win32")
+    monkeypatch.setattr(changelog.platform, "machine", lambda: "arm64")
+    assert changelog.release_asset(rel)["installer_url"] == base + win
+    rel["assets"][0]["browser_download_url"] = "https://example.com/" + win
+    assert "installer_url" not in changelog.release_asset(rel)
+    for url in ("https://example.com/" + win, base + mac, base + "../" + win, base + win):
+        result = changelog.check(store, force=True, fetch=lambda: {"latest": "9.9.9", "installer_url": url})
+        assert ("installer_url" in result) == (url == base + win)
+    monkeypatch.setattr(changelog.sys, "platform", "darwin")
+    assert changelog.release_asset(rel)["installer_url"] == base + mac
+    assert "installer_url" not in changelog.check(
+        store, force=True, fetch=lambda: {"latest": "9.9.9", "installer_url": base + win})

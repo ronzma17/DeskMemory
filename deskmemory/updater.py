@@ -7,9 +7,11 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
+import weakref
 import zipfile
 from pathlib import Path
 
@@ -26,6 +28,32 @@ def frozen() -> bool:
 def install_dir() -> Path:
     """The folder with DeskMemory.exe and _internal\\ (the packaged app)."""
     return Path(sys.executable).resolve().parent
+
+
+def _local_drive(path: Path) -> bool:
+    try:
+        if sys.platform == "darwin":
+            from Foundation import NSURL, NSURLVolumeIsLocalKey
+            url = NSURL.fileURLWithPath_(str(path))
+            values, _ = url.resourceValuesForKeys_error_([NSURLVolumeIsLocalKey], None)
+            return bool(values and values.get(NSURLVolumeIsLocalKey))
+        import ctypes
+        return (len(path.drive) == 2 and path.drive.endswith(":") and
+                ctypes.WinDLL("kernel32").GetDriveTypeW(path.anchor) == 3)  # DRIVE_FIXED
+    except Exception:  # An unknown volume must stay on the manual path.
+        return False
+
+
+def _can_stage_beside(target: Path) -> bool:
+    """Never create scratch directories at a drive root or beside an arbitrary portable copy."""
+    parent = target.parent
+    if parent == parent.parent or not _local_drive(parent):
+        return False
+    if sys.platform == "win32":
+        marker = parent / "DeskMemory.setup"
+        return target.name.lower() == "program" and marker.is_file() and not marker.is_symlink()
+    info = parent.stat()
+    return info.st_uid == os.getuid() and not info.st_mode & 0o022
 
 
 def sha256_of(path: Path) -> str:
@@ -81,7 +109,7 @@ def verify_mac(app: Path, team: str) -> None:
 
 # Pass file names as arguments, never interpolate user paths into executable code.
 APPLY_PS1 = r'''
-param([string]$old, [string]$new, [string]$restart, [int]$parentId)
+param([string]$old, [string]$new, [string]$restart, [int]$parentId, [string]$temporary)
 $ErrorActionPreference = "Stop"
 $bak = "$old.previous-$parentId"
 $deadline = (Get-Date).AddSeconds(90)
@@ -110,6 +138,9 @@ try {
     exit 1
 }
 Remove-Item -LiteralPath $bak -Recurse -Force -ErrorAction SilentlyContinue
+if ($temporary -eq "yes") {
+    try { [IO.Directory]::Delete([IO.Path]::GetDirectoryName($new)) } catch {}
+}
 '''
 
 APPLY_MAC = r'''
@@ -132,6 +163,7 @@ if [ "$restart" = yes ] && ! /usr/bin/open "$old"; then
   exit 1
 fi
 /bin/rm -rf "$bak"
+if [ "$5" = yes ]; then /bin/rmdir "$(dirname "$new")" 2>/dev/null || :; fi
 '''
 
 
@@ -140,12 +172,22 @@ class Updater:
     """One update at a time; the page polls `state` for the progress bar."""
 
     def __init__(self, data_dir: Path):
-        self.data_dir = Path(data_dir)
+        # The apply helper runs outside the live program directory.
+        self.data_dir = Path(data_dir).absolute()
         self.lock = threading.Lock()
         self.state = {"phase": "idle", "done": 0, "total": 0, "version": "", "error": ""}
         self.staged: Path | None = None
+        self._cleanup: weakref.finalize | None = None
         self.preview = False
         self.discard = threading.Event()
+
+    def _remove_stage(self, path: Path | None = None) -> None:
+        if self._cleanup:
+            self._cleanup()
+            self._cleanup = None
+        elif path is not None:
+            shutil.rmtree(path, ignore_errors=True)
+        self.staged = None
 
     def leave_beta(self):
         from .changelog import is_beta
@@ -154,8 +196,7 @@ class Updater:
                 return
             self.discard.set()
             if self.state["phase"] == "ready" and self.staged:
-                shutil.rmtree(self.staged, ignore_errors=True)
-                self.staged = None
+                self._remove_stage(self.staged)
             if self.state["phase"] not in ("downloading", "checking"):
                 self.state.update(phase="idle", version="", waiting="", error="")
 
@@ -168,22 +209,50 @@ class Updater:
             return dict(self.state)
 
     def can_self_update(self) -> bool:
+        return not self.block_reason()
+
+    def block_reason(self) -> str:
+        return self._installation()[0]
+
+    def _installation(self) -> tuple[str, Path | None]:
+        """Return a UI reason, or a trusted staging parent if the data disk differs."""
         from .packaged import is_packaged
-        if not frozen() or is_packaged():
-            return False
-        target = mac_bundle() if sys.platform == "darwin" else install_dir()
-        if (not target or not os.access(target.parent, os.W_OK) or
-                target.stat().st_dev != self.data_dir.stat().st_dev or target == self.data_dir or target in self.data_dir.parents):
-            return False
-        if sys.platform == "darwin":
-            if not hasattr(self, "_team"):
-                try:
-                    self._team = mac_team(target)
-                except (OSError, subprocess.SubprocessError):
-                    return False
-            return bool(self._team)
-        return (sys.platform == "win32" and Path(sys.executable).name.lower() == "deskmemory.exe"
-                and target.name.lower() in ("program", "deskmemory") and (target / "_internal").is_dir())
+        if is_packaged():
+            return "store", None
+        if not frozen() or sys.platform not in ("win32", "darwin"):
+            return "layout", None
+        try:
+            target = mac_bundle() if sys.platform == "darwin" else install_dir()
+            if not target or not target.is_dir():
+                return "layout", None
+            if sys.platform == "win32" and (
+                Path(sys.executable).name.lower() != "deskmemory.exe" or
+                target.name.lower() not in ("program", "deskmemory") or not (target / "_internal").is_dir()
+            ):
+                return "layout", None
+            data = self.data_dir.resolve()
+            if target == data or target in data.parents or data in target.parents:
+                return "data", None
+            if not os.access(target.parent, os.W_OK):
+                return "permission", None
+            if sys.platform == "darwin":
+                if not hasattr(self, "_team"):
+                    try:
+                        self._team = mac_team(target)
+                    except (OSError, subprocess.SubprocessError):
+                        return "signature", None
+                if not self._team:
+                    return "signature", None
+            volume = target.stat().st_dev
+            if volume != target.parent.stat().st_dev:
+                return "volume", None
+            if volume != data.stat().st_dev:
+                if not _can_stage_beside(target):
+                    return "volume", None
+                return "", target.parent
+            return "", None
+        except (OSError, RuntimeError):
+            return "permission", None
 
     def start(self, info: dict, preview: bool = False) -> dict:
         """Only stage. Neither a completed download nor closing the UI restarts the app."""
@@ -230,14 +299,26 @@ class Updater:
         finally:
             run(["/usr/bin/hdiutil", "detach", str(mount)], check=True, timeout=60)
         verify_mac(app, self._team)
+        if self._cleanup and mount.exists():
+            mount.rmdir()
         return app
 
     def _run(self, info: dict) -> None:
         from . import jobs
-        folder = self.data_dir / "update" / info["latest"]
+        folder = None
         try:
-            if folder.exists():
-                shutil.rmtree(folder)
+            reason, parent = self._installation() if frozen() else ("", None)
+            if reason:
+                raise RuntimeError(reason)
+            if parent:
+                # The swap must be a rename on one disk. Own only our new private
+                # directory, never the install parent or a predictable sibling.
+                folder = Path(tempfile.mkdtemp(prefix=".deskmemory-update-", dir=parent))
+                self._cleanup = weakref.finalize(self, shutil.rmtree, folder, ignore_errors=True)
+            else:
+                folder = self.data_dir / "update" / info["latest"]
+                if folder.exists():
+                    shutil.rmtree(folder)
             jobs.need_room(folder, 3 * int(info.get("zip_size") or 150 * 1024 * 1024))
             folder.mkdir(parents=True, exist_ok=True)
             mac = sys.platform == "darwin"
@@ -291,7 +372,7 @@ class Updater:
                 self.staged = app
                 self.state.update(phase="ready")
         except Exception as e:
-            shutil.rmtree(folder, ignore_errors=True)
+            self._remove_stage(folder)
             with self.lock:
                 if self.discard.is_set():
                     self.state.update(phase="idle", version="", waiting="", error="")
@@ -319,16 +400,24 @@ class Updater:
             if old.stat().st_dev != self.staged.stat().st_dev or old in self.staged.parents:
                 raise RuntimeError("manual update required for this installation")
             args = [str(old), str(self.staged), "yes" if restart else "no", str(os.getpid())]
+            if self._cleanup:
+                args.append("yes")
             if mac:
                 subprocess.Popen(["/bin/sh", "-c", APPLY_MAC, "DeskMemory", *args],
                                  start_new_session=True, stdin=subprocess.DEVNULL,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             else:
                 script = self.data_dir / "update" / "apply.ps1"
+                script.parent.mkdir(parents=True, exist_ok=True)
                 script.write_text(APPLY_PS1, encoding="utf-8-sig")
                 subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-                                  "-File", str(script), *args], creationflags=0x08000208, close_fds=True)
+                                  "-File", str(script), *args], creationflags=0x08000208, close_fds=True,
+                                 cwd=script.parent)
+            if self._cleanup:
+                self._cleanup.detach()  # the child now owns the stage, even when the tray exits
+                self._cleanup = None
         except Exception as e:
+            self._remove_stage()
             self._set(phase="error", error=str(e)[:200])
             return self.snapshot()
         if restart:
