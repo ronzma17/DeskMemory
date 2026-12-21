@@ -5956,7 +5956,7 @@ function webQueryDialog(q) {
       "先选择玩家，或输入 ID: 昵称 或对局链接。","先選擇玩家，或輸入 ID: 暱稱 或對戰連結。")}</div>
     <button class="linkbtn" data-find>${localPrice("Find recent player IDs locally","从本机找最近的玩家 ID","從本機找最近的玩家 ID")}</button><div data-ids></div></div>
     <div class="meta">${me?.own_key ? localPrice("Billed to your Google API key","使用你的 Google API 密钥计费","使用你的 Google API 金鑰計費") :
-    localPrice("AI Credits + 14 Credits if Google Search runs.","按 AI 用量扣点，执行搜索另加 14 点。","按 AI 用量扣點，執行搜尋另加 14 點。")}</div>
+    localPrice("20 Credits per distinct query, including AI. Two cost 40. No usable sources? AI only.","每条不同查询 20 点，含 AI。两条 40 点，以此类推。无有效来源只扣 AI 用量。","每條不同查詢 20 點，含 AI。兩條 40 點，以此類推。無有效來源只扣 AI 用量。")}</div>
     <div class="row"><button class="btn" data-no>${t("cancel")}</button>
     <button class="btn dark" data-yes>${t("webSearch")}</button></div>`;
   const input = d.querySelector("textarea"), go = d.querySelector("[data-yes]");
@@ -6016,8 +6016,8 @@ async function ask(q, fromQuick = false, online = false, fromTop = false) {
   // Quick Search has no toggle. Never apply a composer's preference to it.
   online = fromQuick ? wantsWeb(q) : online && !declinesWeb(q);
   if (online) {
-    if (!me?.own_key && u && !u.comped && u.left < 15)
-      return toast(localPrice("Web search needs at least 15 Credits.", "联网搜索至少需要 15 点。","聯網搜尋至少需要 15 點。"));
+    if (!me?.own_key && u && !u.comped && u.left < 20)
+      return toast(localPrice("Web search needs at least 20 Credits.", "联网搜索至少需要 20 点。","聯網搜尋至少需要 20 點。"));
     const before = chatId;
     if (document.querySelector(".webQuery") || (!fromTop && asking[before])) return;
     q = await webQueryDialog(q);
