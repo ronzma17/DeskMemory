@@ -334,6 +334,7 @@ def test_news_mixed_publishers_keep_only_supported_spans():
     stats = {}
     result = scope.news_evidence({"content": {"parts": [{"text": raw}]},
         "groundingMetadata": {"groundingChunks": chunks, "groundingSupports": supports}}, stats)
+    assert stats.pop("publishers")[1] == {"domain": "reuters.com.fake.example", "reason": "outside_list"}
     assert stats == dict(chunks=3, preferred=2, supports=4, retained=2)
     assert result["content"]["parts"] == [{"text": first + "\n\n" + last}]
     meta = result["groundingMetadata"]
@@ -357,3 +358,21 @@ def test_recall_only_latest_exchange():
     assert not turn.guard("USD 42 [#8]")
     assert turn.guard("USD 77 [#9]")
     assert turn.guard("USD 77 [#8]")
+
+
+@pytest.mark.parametrize("question,site", [
+    ("今日新闻", "site:apnews.com"), ("今天美国有什么大新闻", "site:reuters.com"),
+    ("Today's headlines", "site:bbc.com"), ("今天有什么科技新闻", "site:theverge.com")])
+def test_news_targets_publishers_on_first_search(question, site):
+    assert site in scope.news_query(question, "2026-12-21")
+
+
+def test_news_redirect_metadata_no_headline_in_diagnostics():
+    base = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/private"
+    assert scope._news_publisher({"uri": base, "title": "The Verge"}) == ("theverge.com", "preferred")
+    assert scope._news_publisher({"uri": base, "title": "Reuters reports private news"}) == (
+        "", "unparsed_publisher")
+    assert scope._news_publisher({"uri": base, "domain": "unknown.example", "title": "Reuters"}) == (
+        "unknown.example", "outside_list")
+    assert not scope._news_source({"uri": "https://fake.example", "title": "BBC News"})
+    assert not scope._news_source({"uri": "https://reuters.com@fake.example/a"})
