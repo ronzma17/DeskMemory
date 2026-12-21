@@ -1,7 +1,7 @@
 name: macOS preview checks
 on:
   push:
-    branches: [feature/opt-in-diagnostics]
+    branches: [main]
     paths:
       - .github/workflows/macos-preflight.yml
       - packaging/macos/**

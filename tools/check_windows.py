@@ -115,7 +115,8 @@ def run(scratch, current=False, beta=False, full=False):
                 "--quiet", "-r", "requirements.txt", *extras)
         if full and not env.get("PHONE_CHROMIUM"):
             env["PLAYWRIGHT_BROWSERS_PATH"] = str(scratch / "browsers")
-            execute("-m", "playwright", "install", "chromium")
+            # The desktop tests launch the full Chromium executable explicitly.
+            execute("-m", "playwright", "install", "chromium", "--no-shell")
     report = scratch / "tests.xml"
     cases = ("tests", "server/tests") if full else CASES
     # Print a stack trace for a stalled native call before CI kills the whole job.

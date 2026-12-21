@@ -1,7 +1,7 @@
 name: Desktop previews for iPhone
 on:
   push:
-    branches: [feature/ios-companion]
+    branches: [main]
     paths:
       - .github/workflows/phone-desktop.yml
       - packaging/macos/**

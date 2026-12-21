@@ -142,7 +142,7 @@
 
 ```bash
 cd "$HOME/DeskMemory-MacTest" &&
-git fetch origin feature/ios-companion &&
+git fetch origin main &&
 git merge --ff-only FETCH_HEAD &&
 open "$PWD/ios/DeskMemory.xcodeproj"
 ```
@@ -161,7 +161,7 @@ bash packaging/macos/build.sh --pair-test --launch
 以下命令适合已有 `~/DeskMemory` 和 Python 环境的 Mac。它会新建独立工作目录，保留之前的 Xcode Team 和项目改动。只需首次创建时执行。
 
 ```bash
-git -C "$HOME/DeskMemory" fetch origin feature/ios-companion &&
+git -C "$HOME/DeskMemory" fetch origin main &&
 git -C "$HOME/DeskMemory" worktree add --detach "$HOME/DeskMemory-DriveTest" FETCH_HEAD &&
 cd "$HOME/DeskMemory-DriveTest"
 ```

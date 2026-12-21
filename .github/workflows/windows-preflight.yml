@@ -2,7 +2,7 @@ name: Windows preflight
 on:
   workflow_dispatch:
   push:
-    branches: [feature/opt-in-diagnostics]
+    branches: [main]
     paths:
       - .github/workflows/windows-preflight.yml
       - .github/workflows/release.yml
