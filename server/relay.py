@@ -4845,6 +4845,7 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, 
             return dict(upstream, contents=[{"role": "user", "parts": [{"text": query}]}])
 
     status, data = forward(model, dated(False) if news else upstream)
+    news_stats = {"local_date": today, "retried": False} if news and _beta_service() else None
     retry_meta = {}
     if news and status == 200:
         first = (data.get("candidates") or [{}])[0]
@@ -4852,6 +4853,8 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, 
         # Only retry a skipped search, never an outage, a blocked response or a paid search.
         if (first.get("finishReason", "STOP") == "STOP" and first.get("content") and
                 not evidence.get("webSearchQueries") and not evidence.get("groundingChunks")):
+            if news_stats is not None:
+                news_stats["retried"] = True
             code, retried = forward(model, dated(True))
             if code == 200:
                 retry_meta = data.get("usageMetadata") or {}
@@ -4898,7 +4901,11 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, 
     elif turn:
         data = _filter_reply(data, turn, upstream.get("tools"))
     if news:
-        candidate = scope.news_evidence((data.get("candidates") or [{}])[0])
+        if news_stats is not None:
+            news_stats.update(queries=len(grounding.get("webSearchQueries") or []),
+                              raw_chunks=len(grounding.get("groundingChunks") or []),
+                              raw_supports=len(grounding.get("groundingSupports") or []))
+        candidate = scope.news_evidence((data.get("candidates") or [{}])[0], news_stats)
         if candidate:
             data = dict(data, candidates=[candidate])
             points += WEB_CREDITS
@@ -4926,7 +4933,7 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, 
         return JSONResponse({"error": {"code": 502, "message": message}}, status_code=502)
     return {"model": model, **_status(user, plan, tz_of(x_tz_offset)), "points": points,
             "credits_spent": from_pack, "usd": round(usd, 5),
-            "response": data}
+            "response": data, **({"news_diagnostics": news_stats} if news_stats is not None else {})}
 
 
 # The admin surface is served by the relay, never by public GitHub Pages.
