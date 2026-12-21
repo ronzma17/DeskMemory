@@ -648,6 +648,33 @@ check(!vaguePlayer("上把这个人的段位 Valorant Example#NA1"));
 check(!vaguePlayer("上局段位 ID: player"));
 check(wantsWeb("Search the web for today's prices"));
 check(wantsWeb("查一下今天的天气"));
+check(wantsWeb("今日新闻"));
+check(wantsWeb("今天有什么新聞？"));
+check(wantsWeb("Today's headlines"));
+check(!wantsWeb("我今天看了哪些新闻"));
+check(!wantsWeb("我看过的今日新闻"));
+check(!wantsWeb("只查本地今日新闻"));
+check(!wantsWeb("What news did I read today?"));
 check(!wantsWeb("帮我搜一下昨天的作业"));
 check(!wantsWeb("不要联网查我的段位"));
 """, text=True, encoding="utf8", check=True, timeout=10)
+
+
+def test_news_direct_key_uses_local_date_and_filters_sources(monkeypatch):
+    from datetime import datetime
+    from deskmemory.ask import Asker, GeminiProvider
+    provider = GeminiProvider("test", "auto")
+    calls = []
+    source = {"uri": "https://www.bbc.com/news/item", "title": "BBC"}
+    def reply(body):
+        calls.append(body)
+        return {"candidates": [{"content": {"parts": [{"text": "Report"}]}, "groundingMetadata": {
+            "groundingChunks": [{"web": source}], "groundingSupports": [{"groundingChunkIndices": [0]}]}}]}
+    monkeypatch.setattr(provider, "_generate", reply)
+    asker = Asker(None, provider)
+    assert asker.online("Today's news").text == "Report"
+    assert datetime.now().date().isoformat() in calls[0]["contents"][0]["parts"][0]["text"]
+    source.update(uri="https://unverified.example/feed", title="bbc.com")
+    answer = asker.online("今日新闻", "zh-Hans")
+    assert not answer.sites and "没找到可靠" in answer.text
+    assert len(calls) == 2

@@ -366,3 +366,77 @@ def inspect_turn(contents) -> Turn:
             if "functionResponse" in part:
                 _tool_result(turn, part["functionResponse"])
     return turn
+
+
+# Confirmed public news queries only. Never expand a local memory search.
+_NEWS = re.compile(r"新闻|新聞|頭條|头条|快讯|快訊|\b(?:news|headlines?)\b", re.I)
+_NEWS_DOMAINS = frozenset("""
+reuters.com apnews.com afp.com bbc.com bbc.co.uk npr.org pbs.org cbc.ca abc.net.au
+bloomberg.com ft.com wsj.com nytimes.com washingtonpost.com theguardian.com
+cnn.com cnbc.com abcnews.go.com cbsnews.com nbcnews.com aljazeera.com dw.com
+france24.com nhk.or.jp nikkei.com channelnewsasia.com straitstimes.com
+scmp.com cna.com.tw udn.com caixin.com thepaper.cn news.cn xinhuanet.com
+gov.uk europa.eu un.org who.int nasa.gov
+""".split())
+
+
+def news_unavailable(question, lang=""):
+    return localized(question, "No reliable news citations found. Try a topic, region or date.",
+                     "没找到可靠的新闻来源，试试指定主题、地区或日期。",
+                     "沒找到可靠的新聞來源，試試指定主題、地區或日期。", lang)
+
+
+def news_question(question):
+    return bool(_NEWS.search(question))
+
+
+def news_query(question, today, *, retry=False):
+    """Anchor relative dates without changing historical dates supplied by the user."""
+    if not news_question(question):
+        return question
+    extra = " Run Google Search now, try site:reuters.com or site:apnews.com." if retry else ""
+    return (question + "\n[Local date: " + today + ". Resolve today relative to this date. Respect explicit "
+            "dates. For current headlines search for reports published on " + today +
+            ". Use Google Search, cite each item with its publication date. Prefer original official "
+            "statements, Reuters, AP, BBC or established regional reporting. Avoid reposts, aggregators, "
+            "forums and SEO roundups. Cross-check independent sources when possible. "
+            "Keep the answer in the original question's language." + extra + "]")
+
+
+def _news_source(web):
+    from urllib.parse import urlsplit
+    if not isinstance(web, dict) or not isinstance(web.get("uri"), str):
+        return False
+    try:
+        url = urlsplit(web["uri"])
+    except ValueError:
+        return False
+    if url.scheme != "https" or not url.hostname or url.username is not None:
+        return False
+    host = url.hostname.rstrip(".")
+    # Google citation redirects expose the publisher domain in the title only.
+    if host == "vertexaisearch.cloud.google.com" and url.path.startswith("/grounding-api-redirect/"):
+        host = str(web.get("title", "")).lower().strip().rstrip(".")
+    if not re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", host):
+        return False
+    return any(host == d or host.endswith("." + d) for d in _NEWS_DOMAINS) or host.endswith(".gov")
+
+
+def news_evidence(candidate):
+    """Require a preferred citation per supported segment, preserving original indices."""
+    if not any(p.get("text", "").strip() and not p.get("thought")
+               for p in (candidate.get("content") or {}).get("parts", [])):
+        return None
+    meta = candidate.get("groundingMetadata") or {}
+    chunks = meta.get("groundingChunks") or []
+    good = {i for i, c in enumerate(chunks) if isinstance(c, dict) and _news_source(c.get("web"))}
+    supports = []
+    for support in meta.get("groundingSupports") or []:
+        indices = [i for i in support.get("groundingChunkIndices") or [] if type(i) is int and i in good]
+        if not indices:
+            return None
+        supports.append(dict(support, groundingChunkIndices=indices))
+    if not supports:
+        return None
+    return dict(candidate, groundingMetadata=dict(meta, groundingSupports=supports,
+                groundingChunks=[chunk if i in good else {} for i, chunk in enumerate(chunks)]))

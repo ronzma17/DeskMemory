@@ -4838,24 +4838,50 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, 
                     if "functionCall" in part:
                         part.setdefault("thoughtSignature", "skip_thought_signature_validator")
                         break
-    status, data = forward(model, upstream)
+    news = upstream.get("tools") == [{"google_search": {}}] and scope.news_question(turn.question)
+    if news:
+        today = datetime.fromtimestamp(time.time() + tz_of(x_tz_offset), timezone.utc).date().isoformat()
+
+        def dated(retry):
+            query = scope.news_query(turn.question, today, retry=retry)
+            return dict(upstream, contents=[{"role": "user", "parts": [{"text": query}]}])
+
+    status, data = forward(model, dated(False) if news else upstream)
+    retry_usd = 0.0
+    if news and status == 200:
+        first = (data.get("candidates") or [{}])[0]
+        evidence = first.get("groundingMetadata") or {}
+        # Only retry a skipped search, never an outage, a blocked response or a paid search.
+        if (first.get("finishReason", "STOP") == "STOP" and first.get("content") and
+                not evidence.get("webSearchQueries") and not evidence.get("groundingChunks")):
+            code, retried = forward(model, dated(True))
+            if code == 200:
+                retry_usd = request_cost(model, data.get("usageMetadata") or {})[0]
+                data = retried
     if status != 200:
         msg = (data.get("error") or {}).get("message", "upstream error")
         return JSONResponse({"error": {"code": status, "message": msg}}, status_code=status)
     meta = data.get("usageMetadata") or {}   # token COUNTS only, never content
     usd, points = request_cost(model, meta)
+    usd += retry_usd
     if upstream.get("tools") == [{"google_search": {}}]:
         candidates = data.get("candidates") or [{}]
         grounding = candidates[0].get("groundingMetadata") or {}
         if grounding.get("webSearchQueries") or grounding.get("groundingChunks"):
-            points += WEB_CREDITS
+            if not news:
+                points += WEB_CREDITS
             # Conservative floor for the free-plan budget, not provider billing.
             queries = {q.strip() for q in grounding.get("webSearchQueries", []) if isinstance(q, str) and q.strip()}
             usd += 0.014 * max(1, len(queries))
     if turn:
-        # A completed upstream call still incurs provider usage, even if the
-        # answer needs replacing. Preflight refusals never reach this point.
         data = _filter_reply(data, turn, upstream.get("tools"))
+    if news:
+        candidate = scope.news_evidence((data.get("candidates") or [{}])[0])
+        if candidate:
+            data = dict(data, candidates=[candidate])
+            points += WEB_CREDITS
+        else:
+            data = _plain_response(scope.news_unavailable(turn.question))
     from_pack = 0
     if diary:
         points = 0                                   # free; tokens still counted below

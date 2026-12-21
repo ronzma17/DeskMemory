@@ -5707,8 +5707,10 @@ function speak(k, btn) {
 const rankQuery = q => /段位|牌位|战绩|戰績|上把|上局|\b(rank(?:ed|ing)?|mmr|elo|last match)\b/i.test(q);
 const vaguePlayer = q => rankQuery(q) && /上把|上局|这个人|這個人|这名玩家|這名玩家|last match|that player/i.test(q)
   && !/#\w{2,}|https?:\/\/|(?:id|玩家名)\s*[:：=]\s*\S+/i.test(q);
+const liveNews = q => !/我.{0,8}(?:看过|读了|看的|看過|浏览|瀏覽|读过|讀過|打开|打開|看了)|浏览记录|瀏覽記錄|截图|截圖|\bi (?:read|saw|opened|visited)\b/i.test(q)
+  && /(?:今日|今天|最新|实时|即時|昨日|昨天).{0,16}(?:新闻|新聞|頭條|头条|快讯|快訊)|(?:新闻|新聞).{0,10}(?:今日|今天|最新)|\b(?:today(?:['’]s)?|latest|breaking|current|yesterday(?:['’]s)?)\b.{0,24}\b(?:news|headlines?)\b|\b(?:news|headlines?) (?:today|now)\b/i.test(q);
 const wantsWeb = q => !/不要联网|不要聯網|别联网|只查本地|offline only|do not search the web/i.test(q) && (/联网搜|联网查|聯網搜|聯網查|网上搜|網上搜|网上查|網上查|上网查|上網查|全网搜|全網搜|谷歌搜|google 一下|帮我搜今天|查一下今天|\b(search (?:the )?(?:web|internet)|look (?:it |this )?up online|google (?:it|this)|search online)\b/i.test(q)
-  || rankQuery(q) && /玩家|段位|牌位|上把|上局|战绩|戰績|#|\b(player|valorant|league of legends|last match|mmr|elo)\b/i.test(q));
+  || liveNews(q) || rankQuery(q) && /玩家|段位|牌位|上把|上局|战绩|戰績|#|\b(player|valorant|league of legends|last match|mmr|elo)\b/i.test(q));
 function webQueryDialog(q) {
   const d = document.createElement("dialog");
   d.className = "privacyChoice webQuery";

@@ -2846,3 +2846,41 @@ def test_diary_facts_are_data_not_instructions(relay):
            "contents": [{"role": "user", "parts": [{"text": json.dumps(facts)}]}]}
     assert c.post("/v1/step", headers=auth(r), json=req).status_code == 200
     assert sent[0][1]["systemInstruction"] == req["systemInstruction"]
+
+
+def test_news_date_retry_and_verified_sources(relay, monkeypatch):
+    r, c, calls = relay
+    monkeypatch.delenv("RELAY_PLANS")
+    from datetime import datetime, timezone
+    now = datetime(2026, 12, 21, 1, tzinfo=timezone.utc).timestamp()
+    monkeypatch.setattr(r.time, "time", lambda: now)
+    user = "a@example.com"
+    r.usage.set_account(user, {"plan": "pro", "until": now+86400, "why": "paid"})
+    headers = {**auth(r), "X-TZ-Offset": "-28800"}
+    sources = [{"web": {"uri": "https://reuters.com.invalid/post", "title": "reuters.com"}},
+               {"web": {"uri": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/example",
+                        "title": "apnews.com"}}]
+    indices = [0, 1]
+    def fake(model, body):
+        calls.append(body)
+        candidate = {"content": {"role": "model", "parts": [{"text": "新闻摘要"}]}}
+        if len(calls) > 1:
+            candidate["groundingMetadata"] = {"webSearchQueries": ["today"],
+                "groundingChunks": sources, "groundingSupports": [{"groundingChunkIndices": indices}]}
+        return 200, {"candidates": [candidate], "usageMetadata": {"promptTokenCount": 10}}
+
+    monkeypatch.setattr(r, "forward", fake)
+    def ask():
+        return c.post("/v1/web-search", headers=headers, json={"query": "今日新闻", "confirmed": True}).json()
+    result = ask()
+    assert len(calls) == 2 and calls[0] != calls[1]
+    assert all("2026-12-20" in body["contents"][0]["parts"][0]["text"] for body in calls)
+    assert result["points"] == result["points_used"] == 15
+    evidence = result["response"]["candidates"][0]["groundingMetadata"]
+    assert evidence["groundingSupports"][0]["groundingChunkIndices"] == [1]
+    assert evidence["groundingChunks"][0] == {}
+    indices[:] = [0]
+    weak = ask()
+    assert len(calls) == 3 and weak["points"] == 1
+    assert "新闻摘要" not in str(weak["response"])
+    assert "没找到可靠" in str(weak["response"])
