@@ -1,5 +1,5 @@
 mss>=9.0
-Pillow>=10.0
+Pillow>=11.3.0  # AVIF in the Windows x64 and macOS wheels
 psutil>=5.9
 opencc-python-reimplemented>=0.1.7  # Traditional <-> Simplified Chinese
 watchdog>=4.0                      # file activity notifications

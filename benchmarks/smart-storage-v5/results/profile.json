@@ -1,0 +1,7 @@
+{
+  "fixtures": 32,
+  "classes": 15,
+  "trials": 640,
+  "median_cpu_ms": 0.0964,
+  "p95_cpu_ms": 0.2124
+}

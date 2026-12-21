@@ -68,8 +68,22 @@ the app. Only remember the gist? Ask AI in plain words.
   `~/Library/Application Support/DeskMemory` on macOS. `DESKMEMORY_HOME`
   overrides the location. Clipboard history uses a separate encrypted database
   and stays out of DeskMemory backups.
-- **Optional online features.** Signing in leaves cloud AI off until you enable
-  it. Google Drive backups and automatic diagnostics are separate choices.
+- **Smart storage** is built in. Use Settings → Storage to choose the
+  capture interval, cleanup schedule and retention periods. Native screenshots
+  keep their input dimensions, including 4K. Text screens favor lossless
+  WebP. Mixed images can protect text while compressing photos separately.
+  Small edits can share a lossless base. The gallery reconstructs each
+  screen before showing it. The app budgets 400 MB per day for automatic pictures and 25 MB per day for selected keys. Busy days
+  may include small previews, previews with selected text kept at original
+  detail, or text-only records. The 25 GB
+  first-year target is an estimate. Older versions may lack support for
+  layered pictures or incremental screenshots.
+  [See the retention and testing notes](docs/SMART_STORAGE.md).
+- **Optional online features.** Sending an AI question can share its text,
+  recent messages, relevant records and selected attachment text with the model
+  provider. The Online button in Ask and Chats remembers your web search
+  preference. Each web search shares only the query you approve. Background
+  AI summaries, Google Drive backups and diagnostics are separate choices.
   Automatic diagnostics are off by default. They send error categories,
   counts and technical details such as version, OS and code location.
   Manual reports may be linked to your account or network address.
@@ -150,12 +164,13 @@ python -m deskmemory --help               # everything else
 ## How it works
 
 ```
-screenshot ─► changed? (dHash) ─► OCR (Windows / Apple Vision) ─► encrypted JPEG + SQLCipher full-text index
+screenshot ─► changed? (dHash) ─► OCR (Windows / Apple Vision) ─► encrypted image + SQLCipher full-text index
                    │ no                                                       │
                    └─► skip                         search · timeline · AI answers (relevant text only)
 ```
 
-- **Change detection:** A 256-bit perceptual hash helps skip frames that barely changed.
+- **Change detection** uses a 256-bit perceptual hash. Smart storage also checks
+  local changes such as a single new digit.
 - **Search:** SQLite FTS5 with the trigram tokenizer, so IDs like `CMAU1234567`
   and Chinese text without spaces both match.
 - **AI:** the model calls local tools (search the screen text, read one screen,

@@ -1,0 +1,426 @@
+{
+  "v5": [
+    {
+      "profile": "standard",
+      "random_input_age": false,
+      "tasks": 1200,
+      "seeds": [
+        6201,
+        6212
+      ],
+      "useful_phases": 6000,
+      "useful_phases_seen": 5725,
+      "useful_fraction": 0.9541666666666667,
+      "by_phase": {
+        "reply": 1118,
+        "draft": 1200,
+        "final": 1200,
+        "sent": 1058,
+        "read": 1149
+      },
+      "due_probes": 11075,
+      "transient_probes": 3393
+    },
+    {
+      "profile": "standard",
+      "random_input_age": true,
+      "tasks": 1200,
+      "seeds": [
+        6201,
+        6212
+      ],
+      "useful_phases": 6000,
+      "useful_phases_seen": 5385,
+      "useful_fraction": 0.8975,
+      "by_phase": {
+        "reply": 1102,
+        "draft": 1098,
+        "final": 1011,
+        "sent": 1018,
+        "read": 1156
+      },
+      "due_probes": 11832,
+      "transient_probes": 4597
+    },
+    {
+      "profile": "short_confirmation",
+      "random_input_age": false,
+      "tasks": 1200,
+      "seeds": [
+        6201,
+        6212
+      ],
+      "useful_phases": 6000,
+      "useful_phases_seen": 5442,
+      "useful_fraction": 0.907,
+      "by_phase": {
+        "reply": 1034,
+        "draft": 1186,
+        "final": 1192,
+        "sent": 917,
+        "read": 1113
+      },
+      "due_probes": 12148,
+      "transient_probes": 4033
+    },
+    {
+      "profile": "short_confirmation",
+      "random_input_age": true,
+      "tasks": 1200,
+      "seeds": [
+        6201,
+        6212
+      ],
+      "useful_phases": 6000,
+      "useful_phases_seen": 5187,
+      "useful_fraction": 0.8645,
+      "by_phase": {
+        "reply": 1037,
+        "draft": 1083,
+        "final": 1072,
+        "sent": 876,
+        "read": 1119
+      },
+      "due_probes": 12796,
+      "transient_probes": 5149
+    },
+    {
+      "profile": "no_review",
+      "random_input_age": false,
+      "tasks": 1200,
+      "seeds": [
+        6201,
+        6212
+      ],
+      "useful_phases": 4800,
+      "useful_phases_seen": 4095,
+      "useful_fraction": 0.853125,
+      "by_phase": {
+        "reply": 897,
+        "draft": 1200,
+        "sent": 1009,
+        "read": 989
+      },
+      "due_probes": 8764,
+      "transient_probes": 4325
+    },
+    {
+      "profile": "no_review",
+      "random_input_age": true,
+      "tasks": 1200,
+      "seeds": [
+        6201,
+        6212
+      ],
+      "useful_phases": 4800,
+      "useful_phases_seen": 3895,
+      "useful_fraction": 0.8114583333333333,
+      "by_phase": {
+        "reply": 919,
+        "draft": 979,
+        "sent": 1035,
+        "read": 962
+      },
+      "due_probes": 9524,
+      "transient_probes": 5261
+    },
+    {
+      "profile": "repeated_edits",
+      "random_input_age": false,
+      "tasks": 1200,
+      "seeds": [
+        6201,
+        6212
+      ],
+      "useful_phases": 8400,
+      "useful_phases_seen": 7887,
+      "useful_fraction": 0.9389285714285714,
+      "by_phase": {
+        "reply": 1034,
+        "draft": 1200,
+        "draft2": 1200,
+        "draft3": 1177,
+        "draft4": 1177,
+        "sent": 947,
+        "read": 1152
+      },
+      "due_probes": 16331,
+      "transient_probes": 5322
+    },
+    {
+      "profile": "repeated_edits",
+      "random_input_age": true,
+      "tasks": 1200,
+      "seeds": [
+        6201,
+        6212
+      ],
+      "useful_phases": 8400,
+      "useful_phases_seen": 7484,
+      "useful_fraction": 0.8909523809523809,
+      "by_phase": {
+        "reply": 1041,
+        "draft": 1095,
+        "draft2": 1081,
+        "draft3": 1087,
+        "draft4": 1096,
+        "sent": 942,
+        "read": 1142
+      },
+      "due_probes": 17251,
+      "transient_probes": 7144
+    },
+    {
+      "profile": "scroll_only",
+      "random_input_age": false,
+      "tasks": 1200,
+      "seeds": [
+        6201,
+        6212
+      ],
+      "useful_phases": 4800,
+      "useful_phases_seen": 4786,
+      "useful_fraction": 0.9970833333333333,
+      "by_phase": {
+        "page1": 1194,
+        "page2": 1197,
+        "page3": 1198,
+        "page4": 1197
+      },
+      "due_probes": 7281,
+      "transient_probes": 1015
+    },
+    {
+      "profile": "scroll_only",
+      "random_input_age": true,
+      "tasks": 1200,
+      "seeds": [
+        6201,
+        6212
+      ],
+      "useful_phases": 4800,
+      "useful_phases_seen": 4317,
+      "useful_fraction": 0.899375,
+      "by_phase": {
+        "page1": 1073,
+        "page2": 1075,
+        "page3": 1095,
+        "page4": 1074
+      },
+      "due_probes": 7809,
+      "transient_probes": 2499
+    }
+  ],
+  "v6": [
+    {
+      "profile": "standard",
+      "random_input_age": false,
+      "tasks": 1200,
+      "seeds": [
+        6201,
+        6212
+      ],
+      "useful_phases": 6000,
+      "useful_phases_seen": 5824,
+      "useful_fraction": 0.9706666666666667,
+      "by_phase": {
+        "reply": 1118,
+        "draft": 1200,
+        "final": 1200,
+        "sent": 1156,
+        "read": 1150
+      },
+      "due_probes": 11162,
+      "transient_probes": 3393
+    },
+    {
+      "profile": "standard",
+      "random_input_age": true,
+      "tasks": 1200,
+      "seeds": [
+        6201,
+        6212
+      ],
+      "useful_phases": 6000,
+      "useful_phases_seen": 5809,
+      "useful_fraction": 0.9681666666666666,
+      "by_phase": {
+        "reply": 1102,
+        "draft": 1200,
+        "final": 1200,
+        "sent": 1155,
+        "read": 1152
+      },
+      "due_probes": 11231,
+      "transient_probes": 3442
+    },
+    {
+      "profile": "short_confirmation",
+      "random_input_age": false,
+      "tasks": 1200,
+      "seeds": [
+        6201,
+        6212
+      ],
+      "useful_phases": 6000,
+      "useful_phases_seen": 5643,
+      "useful_fraction": 0.9405,
+      "by_phase": {
+        "reply": 1034,
+        "draft": 1186,
+        "final": 1191,
+        "sent": 1107,
+        "read": 1125
+      },
+      "due_probes": 12300,
+      "transient_probes": 4035
+    },
+    {
+      "profile": "short_confirmation",
+      "random_input_age": true,
+      "tasks": 1200,
+      "seeds": [
+        6201,
+        6212
+      ],
+      "useful_phases": 6000,
+      "useful_phases_seen": 5660,
+      "useful_fraction": 0.9433333333333334,
+      "by_phase": {
+        "reply": 1037,
+        "draft": 1189,
+        "final": 1195,
+        "sent": 1113,
+        "read": 1126
+      },
+      "due_probes": 12210,
+      "transient_probes": 3953
+    },
+    {
+      "profile": "no_review",
+      "random_input_age": false,
+      "tasks": 1200,
+      "seeds": [
+        6201,
+        6212
+      ],
+      "useful_phases": 4800,
+      "useful_phases_seen": 4125,
+      "useful_fraction": 0.859375,
+      "by_phase": {
+        "reply": 897,
+        "draft": 1200,
+        "sent": 1062,
+        "read": 966
+      },
+      "due_probes": 8811,
+      "transient_probes": 4325
+    },
+    {
+      "profile": "no_review",
+      "random_input_age": true,
+      "tasks": 1200,
+      "seeds": [
+        6201,
+        6212
+      ],
+      "useful_phases": 4800,
+      "useful_phases_seen": 4134,
+      "useful_fraction": 0.86125,
+      "by_phase": {
+        "reply": 919,
+        "draft": 1200,
+        "sent": 1053,
+        "read": 962
+      },
+      "due_probes": 8794,
+      "transient_probes": 4290
+    },
+    {
+      "profile": "repeated_edits",
+      "random_input_age": false,
+      "tasks": 1200,
+      "seeds": [
+        6201,
+        6212
+      ],
+      "useful_phases": 8400,
+      "useful_phases_seen": 7948,
+      "useful_fraction": 0.9461904761904761,
+      "by_phase": {
+        "reply": 1034,
+        "draft": 1200,
+        "draft2": 1200,
+        "draft3": 1160,
+        "draft4": 1184,
+        "sent": 1013,
+        "read": 1157
+      },
+      "due_probes": 16863,
+      "transient_probes": 5821
+    },
+    {
+      "profile": "repeated_edits",
+      "random_input_age": true,
+      "tasks": 1200,
+      "seeds": [
+        6201,
+        6212
+      ],
+      "useful_phases": 8400,
+      "useful_phases_seen": 7908,
+      "useful_fraction": 0.9414285714285714,
+      "by_phase": {
+        "reply": 1041,
+        "draft": 1200,
+        "draft2": 1200,
+        "draft3": 1134,
+        "draft4": 1188,
+        "sent": 997,
+        "read": 1148
+      },
+      "due_probes": 16745,
+      "transient_probes": 5712
+    },
+    {
+      "profile": "scroll_only",
+      "random_input_age": false,
+      "tasks": 1200,
+      "seeds": [
+        6201,
+        6212
+      ],
+      "useful_phases": 4800,
+      "useful_phases_seen": 4786,
+      "useful_fraction": 0.9970833333333333,
+      "by_phase": {
+        "page1": 1194,
+        "page2": 1197,
+        "page3": 1198,
+        "page4": 1197
+      },
+      "due_probes": 7281,
+      "transient_probes": 1015
+    },
+    {
+      "profile": "scroll_only",
+      "random_input_age": true,
+      "tasks": 1200,
+      "seeds": [
+        6201,
+        6212
+      ],
+      "useful_phases": 4800,
+      "useful_phases_seen": 4796,
+      "useful_fraction": 0.9991666666666666,
+      "by_phase": {
+        "page1": 1200,
+        "page2": 1199,
+        "page3": 1199,
+        "page4": 1198
+      },
+      "due_probes": 7241,
+      "transient_probes": 963
+    }
+  ]
+}

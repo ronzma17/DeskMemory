@@ -81,3 +81,17 @@ def test_gift_gate_does_not_query_relay_with_own_key_or_ai_off(desktop, monkeypa
     privacy.save_settings(api.data_dir, privacy.Settings(ai_enabled=True, ai_provider="gemini", ai_model="test"))
     assert api.ask("How does DeskMemory search work?")["answer"] == "demo answer"
     reply.assert_called_once()
+
+
+def test_explicit_question_does_not_enable_background_ai_or_skip_gift(desktop):
+    api, account, reply = desktop
+    api.set_settings({"ai_enabled": False})
+    assert api.ask("private", interactive="true") == {"error": "ai_disabled"}
+    assert api.ask("before", interactive=True) == {"error": "gift_pending"}
+    reply.assert_not_called()
+    account.update(plan="pro", why="paid", welcome={"pending": False})
+    api._me = None
+    assert api.ask("How do I use DeskMemory?", interactive=True)["answer"] == "demo answer"
+    assert not api._ai_ok() and not api.settings()["ai_enabled"]
+    assert api.ask("private") == {"error": "ai_disabled"}
+    reply.assert_called_once()

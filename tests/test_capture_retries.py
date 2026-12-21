@@ -3,6 +3,7 @@ from PIL import Image
 
 from deskmemory import recorder
 from deskmemory.capture import ChangeDetector
+from deskmemory.crypto import open_image
 from deskmemory.store import Store
 from test_recorder_privacy import assert_private, exclude, loop  # noqa: F401
 
@@ -60,14 +61,21 @@ def test_exclusion_after_failure_prevents_retry(loop):
     assert_private(loop)
 
 
+def _shot_files(loop):
+    # Include all codecs and any leftover staging files.
+    return {p for p in loop.cfg.shots_dir.rglob("*") if p.is_file()}
+
+
 def test_index_failure_only_cleans_this_attempt_and_retries(loop, monkeypatch):
     old = recorder.save_image(Image.new("RGB", (8, 8)), loop.cfg, loop.clock.time(), loop.db.key)
     previous = (loop.cfg.data_dir / old).read_bytes()
     original = Store._index_text
+    failed = []
 
     def fail_once(store, *args):
         original(store, *args)
         if loop.ocr == 1:
+            failed.extend(_shot_files(loop) - {loop.cfg.data_dir / old})
             raise OSError("database busy")
 
     monkeypatch.setattr(Store, "_index_text", fail_once)
@@ -75,8 +83,12 @@ def test_index_failure_only_cleans_this_attempt_and_retries(loop, monkeypatch):
     assert loop.ocr == 2 and loop.db.stats()["captures"] == 1
     saved, = loop.db.conn.execute("SELECT image_path FROM captures").fetchone()
     assert (loop.cfg.data_dir / old).read_bytes() == previous
-    assert set(loop.cfg.shots_dir.rglob("*.jpg.enc")) == {
-        loop.cfg.data_dir / old, loop.cfg.data_dir / saved}
+    failed_path, = failed
+    assert not failed_path.exists()
+    assert saved != old and saved.endswith(".enc")
+    assert _shot_files(loop) == {loop.cfg.data_dir / old, loop.cfg.data_dir / saved}
+    with open_image(loop.db.key, loop.cfg.data_dir / saved) as image:
+        assert image.size == (40, 20)
 
 
 def test_exception_after_commit_never_deletes_referenced_file(loop, monkeypatch):
@@ -94,12 +106,18 @@ def test_exception_after_commit_never_deletes_referenced_file(loop, monkeypatch)
 
 
 def test_cleanup_wont_unlink_a_file_that_changed(loop, monkeypatch):
+    attempted = []
+
     def replaced(store, **kwargs):
         path = loop.cfg.data_dir / kwargs["image_path"]
+        if path.is_file():
+            attempted.append(path)
         path.write_bytes(b"replacement")
         raise OSError("database busy")
 
     monkeypatch.setattr(Store, "add", replaced)
     loop.run()
-    path, = loop.cfg.shots_dir.rglob("*.jpg.enc")
+    path, = attempted
+    assert loop.db.stats()["captures"] == 0
+    assert _shot_files(loop) == {path}
     assert path.read_bytes() == b"replacement"

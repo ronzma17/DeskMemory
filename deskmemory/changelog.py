@@ -28,6 +28,19 @@ CHECK_EVERY = 24 * 3600          # the automatic check asks GitHub at most once 
 
 # newest first. "items" per language; the page falls back to English.
 CHANGES: list[dict] = [
+    {"version": "1.0.1", "date": "2026-12-20", "items": {
+        "en": [
+            "Smart storage saves space when only part of the screen changes. You can still adjust capture and cleanup intervals.",
+            "Ask AI and Chats share an Online button that remembers your web search preference. Review the query before each search.",
+            "Manage recording from Privacy. The default pause shortcut is now Alt+Shift+P on Windows and Option+Shift+P on Mac."],
+        "zh-Hans": [
+            "智能存储在画面局部变化时节省空间，可按需调整截图间隔和清理周期。",
+            "顶栏「问 AI」和「对话」共用 Online 按钮，记住你的联网搜索偏好，每次搜索前都能确认搜索词。",
+            "可在「隐私」中管理本机记录。暂停录制的默认快捷键更新为 Windows 上的 Alt+Shift+P 和 Mac 上的 Option+Shift+P。"],
+        "zh-Hant": [
+            "智慧儲存在畫面局部變化時節省空間，可依需求調整擷取間隔和清理週期。",
+            "頂欄「問 AI」和「對話」共用 Online 按鈕，記住你的連網搜尋偏好，每次搜尋前都能確認搜尋詞。",
+            "可在「隱私」中管理本機記錄。暫停錄製的預設快捷鍵更新為 Windows 上的 Alt+Shift+P 和 Mac 上的 Option+Shift+P。"]}},
     {"version": "1.0.0", "date": "2026-12-19", "items": {
         "en": [
             "Pair your computer with the DeskMemory iPhone app from the new iPhone tab. Use Google Drive to send files both ways and search synced records offline on your phone.",

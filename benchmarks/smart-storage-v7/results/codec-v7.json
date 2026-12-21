@@ -1,0 +1,155 @@
+{
+  "sources": 32,
+  "verified": 18,
+  "selected": 15,
+  "standard_bytes": 2027520,
+  "smart_bytes": 1540096,
+  "mean_standard_cpu_ms": 251.14,
+  "mean_smart_cpu_ms": 508.13,
+  "cases": [
+    {
+      "scene": "FHD-code",
+      "packed": true,
+      "standard_allocated": 61440,
+      "smart_allocated": 57344,
+      "standard_cpu_ms": 122.38,
+      "smart_cpu_ms": 333.03
+    },
+    {
+      "scene": "FHD-grid",
+      "packed": true,
+      "standard_allocated": 73728,
+      "smart_allocated": 65536,
+      "standard_cpu_ms": 137.98,
+      "smart_cpu_ms": 244.35
+    },
+    {
+      "scene": "FHD-mail",
+      "packed": true,
+      "standard_allocated": 57344,
+      "smart_allocated": 53248,
+      "standard_cpu_ms": 113.59,
+      "smart_cpu_ms": 313.21
+    },
+    {
+      "scene": "FHD-paper",
+      "packed": true,
+      "standard_allocated": 94208,
+      "smart_allocated": 65536,
+      "standard_cpu_ms": 150.56,
+      "smart_cpu_ms": 244.03
+    },
+    {
+      "scene": "QHD-code",
+      "packed": true,
+      "standard_allocated": 90112,
+      "smart_allocated": 77824,
+      "standard_cpu_ms": 178.08,
+      "smart_cpu_ms": 363.79
+    },
+    {
+      "scene": "QHD-grid",
+      "packed": true,
+      "standard_allocated": 86016,
+      "smart_allocated": 65536,
+      "standard_cpu_ms": 158.46,
+      "smart_cpu_ms": 312.77
+    },
+    {
+      "scene": "QHD-mail",
+      "packed": true,
+      "standard_allocated": 61440,
+      "smart_allocated": 53248,
+      "standard_cpu_ms": 117.41,
+      "smart_cpu_ms": 270.25
+    },
+    {
+      "scene": "QHD-paper",
+      "packed": true,
+      "standard_allocated": 126976,
+      "smart_allocated": 69632,
+      "standard_cpu_ms": 176.34,
+      "smart_cpu_ms": 335.02
+    },
+    {
+      "scene": "Retina-code",
+      "packed": false,
+      "standard_allocated": 114688,
+      "smart_allocated": 114688,
+      "standard_cpu_ms": 259.7,
+      "smart_cpu_ms": 546.65
+    },
+    {
+      "scene": "Retina-grid",
+      "packed": true,
+      "standard_allocated": 163840,
+      "smart_allocated": 126976,
+      "standard_cpu_ms": 329.55,
+      "smart_cpu_ms": 593.71
+    },
+    {
+      "scene": "Retina-mail",
+      "packed": true,
+      "standard_allocated": 131072,
+      "smart_allocated": 106496,
+      "standard_cpu_ms": 242.15,
+      "smart_cpu_ms": 550.8
+    },
+    {
+      "scene": "Retina-paper",
+      "packed": true,
+      "standard_allocated": 176128,
+      "smart_allocated": 114688,
+      "standard_cpu_ms": 297.05,
+      "smart_cpu_ms": 673.07
+    },
+    {
+      "scene": "UHD-code",
+      "packed": false,
+      "standard_allocated": 106496,
+      "smart_allocated": 106496,
+      "standard_cpu_ms": 392.13,
+      "smart_cpu_ms": 881.15
+    },
+    {
+      "scene": "UHD-grid",
+      "packed": true,
+      "standard_allocated": 159744,
+      "smart_allocated": 98304,
+      "standard_cpu_ms": 575.43,
+      "smart_cpu_ms": 902.44
+    },
+    {
+      "scene": "UHD-mail",
+      "packed": true,
+      "standard_allocated": 118784,
+      "smart_allocated": 86016,
+      "standard_cpu_ms": 359.03,
+      "smart_cpu_ms": 843.09
+    },
+    {
+      "scene": "UHD-paper",
+      "packed": true,
+      "standard_allocated": 212992,
+      "smart_allocated": 114688,
+      "standard_cpu_ms": 620.6,
+      "smart_cpu_ms": 1029.5
+    },
+    {
+      "scene": "FHD-dark",
+      "packed": true,
+      "standard_allocated": 73728,
+      "smart_allocated": 45056,
+      "standard_cpu_ms": 131.63,
+      "smart_cpu_ms": 369.14
+    },
+    {
+      "scene": "FHD-thumbs",
+      "packed": false,
+      "standard_allocated": 118784,
+      "smart_allocated": 118784,
+      "standard_cpu_ms": 158.43,
+      "smart_cpu_ms": 340.34
+    }
+  ]
+}

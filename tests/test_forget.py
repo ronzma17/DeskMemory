@@ -187,7 +187,7 @@ def test_one_click_clean_up(tmp_path, monkeypatch):
         p = api.storage_plan()
         by = {c["keep"]: c for c in p["choices"]}
         assert set(by) == {7, 3, 1} and by[7]["shots"] == 0 and by[1]["shots"] > 0 and by[1]["free"] > 0
-        r = api.storage_clean({"keep": 1})
+        r = api.storage_clean({**by[1], "smart_storage": True})
         assert r["tidy"] is False and r["shots_full"] < st["shots_full"]   # once; no automatic clean-up
         assert api.search("DMOU4471180")["hits"]          # text stays searchable
         assert api.storage_plan()["choices"][-1]["shots"] == 0

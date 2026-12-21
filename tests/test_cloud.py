@@ -20,6 +20,8 @@ def jpeg():
 @pytest.fixture
 def fake_cloud(monkeypatch):
     files, vault = {}, {}
+    # Simulated Drive transfers must not wait for a real call or full-screen window.
+    monkeypatch.setattr(cloud.busy, "busy", lambda: "")
     monkeypatch.setattr(drive, "free_bytes", lambda token: 15_000_000_000)
     monkeypatch.setattr(cloud, "drive_token", lambda d, s: "TOKEN")
     props_of = {}

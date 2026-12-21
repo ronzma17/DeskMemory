@@ -21,7 +21,7 @@ from deskmemory import cloud, config, crypto, login, phone_drive, phone_sync, we
 
 
 @pytest.mark.parametrize("existing", [False, True, "revoked"])
-def test_google_settings_to_verified_import(browser, tmp_path, monkeypatch, existing):
+def test_google_phone_page_to_verified_import(browser, tmp_path, monkeypatch, existing):
     zxing = pytest.importorskip("zxingcpp")
     from PIL import Image
 
@@ -91,8 +91,10 @@ def test_google_settings_to_verified_import(browser, tmp_path, monkeypatch, exis
         page.add_init_script(r"""const fetchReal = window.fetch;
           window.fetch=(url,opt)=>/^\/api\/(phone|restore)/.test(url)?fetchReal(url,opt):new Promise(()=>{});""")
         page.goto(desktop.url)
-        page.evaluate("""() => {applyLang();document.body.classList.remove('boot');openSettings('general');}""")
-        page.click("#phoneOpen")
+        page.evaluate("""() => {applyLang();document.body.classList.remove('boot');}""")
+        page.click("#nPhone")
+        page.click("#phoneIntroOK")
+        page.click("#deviceOptions")
         page.click("#phoneDriveStart")
         if existing is not True:
             page.wait_for_selector(".phoneWait")
@@ -115,7 +117,7 @@ def test_google_settings_to_verified_import(browser, tmp_path, monkeypatch, exis
         tag = hmac.digest(key, b"DeskMemory:imported:v1:" + received.encode(), "sha256")[:16].hex()
         remote.insert(fake.PREFIX + "d-" + tag, b"", "dm-import-v1")
         page.wait_for_selector("#phoneQR", state="detached")
-        assert page.is_visible("#phonePick")
+        page.wait_for_selector("#deviceDrop")
         assert not page.locator("#phoneNow, #phoneRoot, #phoneBrowse").count()
         assert not page.locator("#nPhone.online").count()
         # An import confirms pairing only. A foreground signal turns the dot on.

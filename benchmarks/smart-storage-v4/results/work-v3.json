@@ -1,0 +1,182 @@
+[
+  {
+    "schedule": "work",
+    "budget_mb": 300,
+    "key_mb": 20,
+    "attempts": 5760,
+    "statuses_injected": 16,
+    "allocated_bytes": 245841920,
+    "native_bytes": 209018880,
+    "preview_bytes": 36823040,
+    "pictures": 5760,
+    "preview": 3741,
+    "preview_by_long_edge": {
+      "384": 3741
+    },
+    "native": 2019,
+    "text_only": 0,
+    "coverage_pct": 100.0,
+    "native_pct": 35.05,
+    "native_4k": 297,
+    "native_calls": 3246,
+    "preview_calls": 3741,
+    "native_coverage": {
+      "bins_15m": 32,
+      "final_hour": 219,
+      "statuses": 16
+    },
+    "bins_15m": 32,
+    "final_hour": 720,
+    "statuses": 16,
+    "archive": {
+      "rows": 5760,
+      "indexed": 5760,
+      "verified_before": 5760,
+      "decoded": 230,
+      "protected": 2,
+      "decoded_4k": 35,
+      "decoded_regional": 53,
+      "decoded_preview": 0,
+      "key_bytes": 19963904,
+      "including_protected_bytes": 20369408,
+      "bins_15m": 32,
+      "final_hour": 29,
+      "statuses": 16
+    }
+  },
+  {
+    "schedule": "work",
+    "budget_mb": 350,
+    "key_mb": 20,
+    "attempts": 5760,
+    "statuses_injected": 16,
+    "allocated_bytes": 286920704,
+    "native_bytes": 251523072,
+    "preview_bytes": 35397632,
+    "pictures": 5760,
+    "preview": 3652,
+    "preview_by_long_edge": {
+      "384": 3652
+    },
+    "native": 2108,
+    "text_only": 0,
+    "coverage_pct": 100.0,
+    "native_pct": 36.6,
+    "native_4k": 236,
+    "native_calls": 2899,
+    "preview_calls": 3652,
+    "native_coverage": {
+      "bins_15m": 32,
+      "final_hour": 224,
+      "statuses": 16
+    },
+    "bins_15m": 32,
+    "final_hour": 720,
+    "statuses": 16,
+    "archive": {
+      "rows": 5760,
+      "indexed": 5760,
+      "verified_before": 5760,
+      "decoded": 218,
+      "protected": 2,
+      "decoded_4k": 26,
+      "decoded_regional": 57,
+      "decoded_preview": 0,
+      "key_bytes": 19980288,
+      "including_protected_bytes": 20385792,
+      "bins_15m": 32,
+      "final_hour": 23,
+      "statuses": 16
+    }
+  },
+  {
+    "schedule": "work",
+    "budget_mb": 400,
+    "key_mb": 25,
+    "attempts": 5760,
+    "statuses_injected": 16,
+    "allocated_bytes": 327843840,
+    "native_bytes": 297504768,
+    "preview_bytes": 30339072,
+    "pictures": 5760,
+    "preview": 3002,
+    "preview_by_long_edge": {
+      "384": 3002
+    },
+    "native": 2758,
+    "text_only": 0,
+    "coverage_pct": 100.0,
+    "native_pct": 47.88,
+    "native_4k": 520,
+    "native_calls": 4180,
+    "preview_calls": 3002,
+    "native_coverage": {
+      "bins_15m": 32,
+      "final_hour": 307,
+      "statuses": 16
+    },
+    "bins_15m": 32,
+    "final_hour": 720,
+    "statuses": 16,
+    "archive": {
+      "rows": 5760,
+      "indexed": 5760,
+      "verified_before": 5760,
+      "decoded": 264,
+      "protected": 2,
+      "decoded_4k": 44,
+      "decoded_regional": 88,
+      "decoded_preview": 0,
+      "key_bytes": 24993792,
+      "including_protected_bytes": 25399296,
+      "bins_15m": 32,
+      "final_hour": 30,
+      "statuses": 16
+    }
+  },
+  {
+    "schedule": "work",
+    "budget_mb": 500,
+    "key_mb": 30,
+    "attempts": 5760,
+    "statuses_injected": 16,
+    "allocated_bytes": 409858048,
+    "native_bytes": 387358720,
+    "preview_bytes": 22499328,
+    "pictures": 5760,
+    "preview": 2093,
+    "preview_by_long_edge": {
+      "384": 2093
+    },
+    "native": 3667,
+    "text_only": 0,
+    "coverage_pct": 100.0,
+    "native_pct": 63.66,
+    "native_4k": 657,
+    "native_calls": 4916,
+    "preview_calls": 2093,
+    "native_coverage": {
+      "bins_15m": 32,
+      "final_hour": 420,
+      "statuses": 16
+    },
+    "bins_15m": 32,
+    "final_hour": 720,
+    "statuses": 16,
+    "archive": {
+      "rows": 5760,
+      "indexed": 5760,
+      "verified_before": 5760,
+      "decoded": 314,
+      "protected": 2,
+      "decoded_4k": 51,
+      "decoded_regional": 100,
+      "decoded_preview": 0,
+      "key_bytes": 29986816,
+      "including_protected_bytes": 30392320,
+      "bins_15m": 32,
+      "final_hour": 38,
+      "statuses": 16
+    }
+  }
+]

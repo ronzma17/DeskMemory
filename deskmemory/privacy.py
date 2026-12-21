@@ -65,6 +65,11 @@ class Settings:
     keep_screenshots_days: int = 7     # full screenshots
     keep_keyframes_days: int = 1825    # small "key" screenshots after that (12-09: 5 years; 1 or 3 to choose)
     keyframe_width: int = 1600         # px; 640 too blurry (11-25), 1280 still soft (12-04)
+    # Built-in capture policy. Only intervals and retention periods are user settings.
+    smart_storage: bool = True
+    storage_limit_gb: int = 25
+    recent_budget_mb: int = 400
+    key_budget_mb: int = 25
     keep_text_days: int = 0            # text, file activity, browser history (12-09: forever by default)
     # Automatic backups (backup.py): "" = off.
     backup_folder: str = ""
@@ -105,6 +110,13 @@ class Settings:
 
 
 CAPTURE_EVERY = (3, 5, 10)
+# Internal policy values also used by the storage benchmark, never loaded from disk.
+STORAGE_PREFS = {
+    "smart_storage": (True, False),
+    "storage_limit_gb": (25, 0, 15, 50),
+    "recent_budget_mb": (400, 300, 350, 500, 600, 650, 800),
+    "key_budget_mb": (25, 20, 30, 35, 40, 50),
+}
 # 12-10: Settings > Smooth. key: the choices it takes (the first is the default).
 PACE_PREFS = {
     "pace_battery": (10, 0, 30),
@@ -149,6 +161,8 @@ def save_settings(data_dir: Path, s: Settings) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     data = {**HELP, "version": SETTINGS_VERSION, "keep_v": 2, **asdict(s),
             "ai_opt_in": s.ai_enabled is True}
+    for key in STORAGE_PREFS:
+        data.pop(key, None)
     # Separate staging files even when the tray and the UI run in different processes.
     stream = tempfile.NamedTemporaryFile(dir=path.parent, prefix=".settings-", suffix=".tmp",
                                          mode="w", encoding="utf-8", delete=False)
@@ -194,7 +208,8 @@ def load_settings(data_dir: Path) -> Settings:
         save_settings(data_dir, s)
         return s
     defaults = asdict(Settings())
-    known = {k: [str(x) for x in data[k]] for k in defaults if isinstance(data.get(k), list)}
+    known = {k: [str(x) for x in data[k]] for k, default in defaults.items()
+             if isinstance(default, list) and isinstance(data.get(k), list)}
     if isinstance(data.get("safe_mode"), bool):
         known["safe_mode"] = data["safe_mode"]
     for k in ("hint_member", "backup_folder", "ai_model", "diary_model", "ai_provider", "ai_relay_url", "cloud_mode",

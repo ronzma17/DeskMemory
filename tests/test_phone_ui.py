@@ -35,7 +35,7 @@ def ui(browser, tmp_path):
     page.set_default_timeout(5000)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
-    # Keep unrelated requests, including the boot flow, pending. The real settings
+    # Keep unrelated requests, including the boot flow, pending. The real iPhone
     # page, its POST wrapper and all of the desktop interactions run unmodified.
     page.add_init_script("""
         window.calls = [];
@@ -96,9 +96,9 @@ def ui(browser, tmp_path):
     page.evaluate("qr => window.fixtureQR = qr", base64.b64encode(qr.getvalue()).decode())
     page.evaluate("""() => {
         UNLOCK = 'desktop-only'; applyLang();
-        document.body.classList.remove('boot'); openSettings('general');
+        document.body.classList.remove('boot');
     }""")
-    page.wait_for_selector("#phoneOpen")
+    page.wait_for_selector("#nPhone")
     assert not page.evaluate("calls.length")
     yield page
     page.close()
@@ -173,9 +173,22 @@ def test_phone_intro_future_store_code_is_separate_from_pairing(ui):
     assert ui.evaluate("calls.every(c => ['status','introSeen'].includes(c.body?.action))")
 
 
+def test_phone_management_lives_in_main_navigation_only(ui):
+    ui.evaluate("openSettings('general')")
+    ui.wait_for_selector("#nvOpen")
+    assert not ui.locator("#phoneOpen,#phoneCard").count()
+    assert not ui.is_visible("#nPhone")
+    assert ui.locator("#mainNav button:visible").count() == 8
+    ui.click("#sBack")
+    ui.click("#nPhone")
+    ui.click("#deviceOptions")
+    ui.wait_for_selector("#phoneDriveStart")
+
+
 def test_drive_only_pairing_and_automatic_sync(ui):
     ui.evaluate("statusData.driveReady=true")
-    ui.click("#phoneOpen")
+    ui.click("#nPhone")
+    ui.click("#deviceOptions")
     ui.wait_for_selector("#phoneDriveStart")
     assert "3,000" in ui.inner_text("#phonePanel")
     assert not ui.locator("#phoneRoot,#phoneExport,#phoneBrowse").count()
@@ -211,7 +224,7 @@ def test_drive_only_pairing_and_automatic_sync(ui):
     ui.wait_for_selector("#phoneQR")
     ui.keyboard.press("Escape")
     ui.wait_for_selector("#phoneDialog", state="detached")
-    ui.click("#phoneOpen")
+    ui.click("#deviceOptions")
     ui.wait_for_selector("#phoneSyncStop")
     assert not ui.locator("#phoneQR").count()
     ui.click("#phoneSyncStop")
@@ -221,17 +234,20 @@ def test_drive_only_pairing_and_automatic_sync(ui):
     ui.click("#phoneSyncStop")
     ui.click("#phoneConfirm")
     ui.wait_for_selector("#phoneDriveStart")
-    assert ui.evaluate("calls.at(-1).body.action") == "syncStop"
+    # The phone page polls status again after a disconnect.
+    assert ui.evaluate("calls.filter(c=>c.body?.action && c.body.action !== 'status').at(-1).body.action") == "syncStop"
+    assert not ui.evaluate("statusData.syncing")
     assert ui.evaluate("""calls.every(c => c.method==='POST' && c.headers['X-Token']==='fixture'
         && c.headers['X-Unlock']==='desktop-only' && !c.url.includes('?'))""")
 
 
 def test_drive_only_pairing_lock_hides_qr_and_stops_requests(ui):
     ui.evaluate("statusData.driveReady=true")
-    ui.click("#phoneOpen")
+    ui.click("#nPhone")
+    ui.click("#deviceOptions")
     ui.click("#phoneDriveStart")
     ui.wait_for_selector("#phoneQR")
-    assert ui.evaluate("calls.map(c=>c.body.action)") == ["status", "driveStart"]
+    assert ui.evaluate("calls.map(c=>c.body.action)") == ["status", "status", "driveStart"]
     assert not ui.locator("#phoneDialog .seg, #phoneDialog select, #phoneDialog input[type=checkbox]").count()
     ui.evaluate('document.body.classList.add("locked")')
     ui.wait_for_selector("#phoneDialog", state="detached")
@@ -248,7 +264,8 @@ def test_automatic_setup_in_small_dark_window(ui, lang, label):
         LANG=l; applyTheme("dark"); applyFont("xl");
         statusData.driveReady = true;
     }""", lang)
-    ui.click("#phoneOpen")
+    ui.click("#nPhone")
+    ui.click("#deviceOptions")
     assert ui.inner_text("#phoneDriveStart b") == label
     assert ui.locator("#phonePanel button").count() == 1
     assert not ui.locator("#phoneDialog .seg").count()
@@ -281,14 +298,17 @@ def test_legacy_pair_requires_drive_and_no_reuse_of_old_paths(ui):
 
 def test_pairing_success_waits_for_new_import_receipt_and_keeps_transfer(ui):
     ui.evaluate("Object.assign(statusData,{driveReady:true,pairedAt:10})")
-    ui.click("#phoneOpen")
+    ui.click("#nPhone")
+    ui.click("#deviceOptions")
     ui.click("#phoneDriveStart")
     ui.wait_for_selector("#phoneQR")
     ui.wait_for_timeout(1200)
     assert ui.is_visible("#phoneQR")
     ui.evaluate("statusData.pairedAt=11")
-    playwright.expect(ui.locator("#phonePanel")).to_contain_text("iPhone paired")
+    ui.wait_for_selector("#phoneDialog", state="detached")
     assert not ui.locator("#phoneQR").count()
+    ui.wait_for_selector("#deviceDrop")
+    ui.click("#deviceOptions")
     assert ui.is_enabled("#phonePick")
     ui.click("#phoneShow")
     ui.wait_for_selector("#phoneQR")
@@ -365,7 +385,8 @@ def test_unpaired_drag_opens_setup_without_transferring(ui):
 def test_native_drive_start_and_modal_transfer(ui):
     sent = _mock_send(ui)
     ui.evaluate("statusData.driveReady=true")
-    ui.click("#phoneOpen")
+    ui.click("#nPhone")
+    ui.click("#deviceOptions")
     ui.click("#phoneDriveStart")
     ui.wait_for_selector("#phoneQR")
     assert ui.evaluate("calls.at(-1).body") == {"action": "driveStart"}
@@ -387,6 +408,8 @@ def test_native_drive_start_and_modal_transfer(ui):
     assert sent[-1][1] == {"name":["new.txt"], "mode":["drive"]}
     playwright.expect(ui.locator("#phoneQueue")).to_be_empty()
     ui.click("#phoneClose")
+    ui.wait_for_selector("#deviceProgress > #phoneProgress", state="attached")
+    ui.click("#nToday")
     ui.wait_for_selector("body > #phoneProgress")
     _drag(ui, '#dropOv [data-send="drive"]', "drop.txt")
     playwright.expect(ui.locator("#phoneProgress b")).to_have_text("drop.txt")
@@ -424,32 +447,36 @@ def test_cancel_and_lock_stop_transfer(ui):
 
 
 def test_windows_google_consent_and_auto_start_only(ui):
-    ui.click("#phoneOpen")
+    ui.click("#nPhone")
+    ui.click("#deviceOptions")
     ui.wait_for_selector("#phoneDriveStart")
     assert not ui.locator("#phoneICloudStart,#phoneRoot,#phoneBrowse").count()
     ui.click("#phoneDriveStart")
     playwright.expect(ui.locator(".phoneWait")).to_contain_text("Google authorization")
     ui.wait_for_selector("#phoneQR")
     assert [c["url"] for c in ui.evaluate("calls")] == [
-        "/api/phone","/api/restore/google","/api/restore/state","/api/phone"]
+        "/api/phone","/api/phone","/api/restore/google","/api/restore/state","/api/phone"]
     assert ui.evaluate("calls.at(-1).body") == {"action": "driveStart"}
     assert ui.evaluate("""calls.every(c => c.headers['X-Token']==='fixture'
         && c.headers['X-Unlock']==='desktop-only')""")
 
 
 def test_no_upload_after_closing_during_consent(ui):
-    ui.click("#phoneOpen")
+    ui.click("#nPhone")
+    ui.click("#deviceOptions")
     ui.click("#phoneDriveStart")
     ui.wait_for_selector(".phoneWait")
     ui.click("#phoneClose")
     ui.wait_for_timeout(1150)
-    assert len(ui.evaluate("calls")) == 2
+    assert [c["url"] for c in ui.evaluate("calls")] == [
+        "/api/phone","/api/phone","/api/restore/google","/api/phone"]
     assert not ui.evaluate("statusData.syncing")
 
 
 def test_drive_stale_credential_and_decline_retry_without_leaving_pairing(ui):
     ui.evaluate("statusData.driveReady=true")
-    ui.click("#phoneOpen")
+    ui.click("#nPhone")
+    ui.click("#deviceOptions")
     ui.wait_for_selector("#phoneDriveStart")
     ui.evaluate('Object.assign(statusData,{driveReady:false,error:"drive_auth"}); window.deny=true')
     ui.click("#phoneDriveStart")
@@ -553,7 +580,8 @@ def test_fast_events_batch_repeated_names_failure_and_disconnect(ui):
     assert "Upload failed" in stack.inner_text()
     assert stack.locator("progress").count() == 1
     assert stack.count() == 1
-    ui.click("#phoneOpen")
+    ui.click("#nPhone")
+    ui.click("#deviceOptions")
     ui.wait_for_selector("#phoneProgressSlot > #phoneProgress")
     ui.click("#phoneSyncStop")
     ui.click("#phoneConfirm")

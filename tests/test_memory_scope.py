@@ -112,7 +112,8 @@ def test_reopened_chat_preserves_search_activity_but_not_raw_results(tmp_path, m
     key = bytes(range(32))
     log = []
 
-    def make_asker(cfg, store, relay_model):
+    def make_asker(cfg, store, relay_model, *, interactive=False):
+        assert not interactive
         provider = Mock(model=relay_model, spent=1)
         def step(system, contents, tools, **kw):
             log.append((provider.model, copy.deepcopy(contents)))

@@ -41,7 +41,7 @@ def test_old_screenshots_become_key_or_text_only(tmp_path):
     later = shot(tmp_path, s, t + 11 * 60)               # same window, 11 min later -> key
     other = shot(tmp_path, s, t + 12 * 60, app="chrome.exe", title="Gmail")  # new window -> key
     back = shot(tmp_path, s, t + 13 * 60)                # switched back, 2 min after -> dropped
-    r = retention.run(s, tmp_path, Settings(), now=NOW)
+    r = retention.run(s, tmp_path, Settings(smart_storage=False), now=NOW)
     p = paths(s)
     assert ".thumb." in p[first] and ".thumb." in p[later] and ".thumb." in p[other]
     assert p[same] == "" and p[back] == ""
@@ -97,7 +97,9 @@ def test_key_screenshot_width_is_a_setting(tmp_path):
     st = Settings()
     st.keyframe_width = 960
     save_settings(tmp_path, st)
-    retention.run(s, tmp_path, load_settings(tmp_path), now=NOW)   # survives save/load
+    legacy = load_settings(tmp_path)
+    legacy.smart_storage = False  # only legacy JPEG processing can resize
+    retention.run(s, tmp_path, legacy, now=NOW)
     assert open_image(KEY, tmp_path / paths(s)[a]).width == 960
     assert retention.thumb_estimate(640) == retention.THUMB_ESTIMATE
     assert 2.5 < retention.thumb_estimate(1280) / retention.THUMB_ESTIMATE < 3.5
@@ -113,6 +115,7 @@ def test_manual_clean_does_not_block_readers_or_discard_new_favorites(tmp_path, 
     cid = shot(tmp_path, s, DAY)
     other = shot(tmp_path, s, DAY * 2)
     api = Api(s, tmp_path)
+    choice = {**api.storage_plan()["choices"][-1], "smart_storage": True}
     start, release = threading.Event(), threading.Event()
     original = retention.make_keyframe
 
@@ -124,12 +127,12 @@ def test_manual_clean_does_not_block_readers_or_discard_new_favorites(tmp_path, 
     monkeypatch.setattr(retention, "make_keyframe", slow)
     try:
         with ThreadPoolExecutor(max_workers=1) as pool:
-            task = pool.submit(api.storage_clean, {"keep": 1})
+            task = pool.submit(api.storage_clean, choice)
             try:
                 assert start.wait(5)
                 state = api.clean_status()
                 assert state["running"] and state["done"] == 0 and state["total"] == 2
-                assert api.storage_clean({"keep": 1}) == {"error": "busy", "busy_with": "clean"}
+                assert api.storage_clean(choice) == {"error": "busy", "busy_with": "clean"}
                 assert s.lock.acquire(timeout=1)
                 try:
                     favs.set_fav(s, cid, True)

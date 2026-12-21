@@ -15,7 +15,7 @@ datas = [(ROOT + "\\deskmemory\\web\\index.html", "deskmemory\\web")]
 datas += [(ROOT + "\\site\\plans." + ext, "site") for ext in ("js", "css")]
 datas += [(ROOT + "\\deskmemory\\web\\clipboard.html", "deskmemory\\web")]
 binaries = []
-hidden = ["pystray._win32", "server.memory_scope"]
+hidden = ["pystray._win32", "server.memory_scope", "PIL.WebPImagePlugin", "PIL.AvifImagePlugin"]
 
 # Packages that load parts of themselves by name at run time; PyInstaller can't see
 # those imports by reading the code, so we list everything in them.

@@ -43,6 +43,9 @@ class Stop(threading.Event):
 def run(tmp_path, monkeypatch, every, script, seconds, video=False, sensors=None, add=None):
     """script(t) -> (app, title, picture number) at fake time t (seconds since start).
     sensors(t) -> (cpu % of other programs, battery (percent, plugged) or None, full screen)."""
+    from deskmemory import timing
+    monkeypatch.setattr(timing, "_idle_seconds", lambda: None)
+    monkeypatch.setattr(recorder.jobs, "free_bytes", lambda _: 20_000_000_000)
     clock = Clock()
     start = clock.t
     s = load_settings(tmp_path)
@@ -110,9 +113,12 @@ def test_three_and_ten_seconds(tmp_path, monkeypatch):
 
 
 def test_a_video_is_taken_less_often(tmp_path, monkeypatch):
-    grabs = run(tmp_path, monkeypatch, 5, lambda t: ("vlc.exe", "movie.mp4", 0), 120, video=True)
-    late = [t for t, _ in grabs if t >= 40]
-    assert all(b - a == 15 for a, b in zip(late, late[1:])) and late    # 3x less often after a while
+    # Smart storage still samples the screen for a transition back to work,
+    # but saves and indexes only every third frame of continuous video.
+    saved = []
+    run(tmp_path, monkeypatch, 5, lambda t: ("vlc.exe", "movie.mp4", 0), 120, video=True, add=saved.append)
+    late = [t for t in saved if t >= 40]
+    assert len(late) >= 2 and all(b - a == 15 for a, b in zip(late, late[1:]))
 
 
 def test_the_setting_takes_only_3_5_or_10(tmp_path):
@@ -160,7 +166,7 @@ def test_clean_up_runs_beside_recording_and_waits_for_the_charger(tmp_path, monk
     monkeypatch.setattr(recorder, "CLEANUP_FIRST_SEC", 0)                # (it waits 10 minutes after start)
     monkeypatch.setattr(retention, "auto_due", lambda store: True)
     monkeypatch.setattr(busy, "busy", lambda: "")
-    monkeypatch.setattr(retention, "run", lambda st, d, s, quiet=None: ran.append(threading.current_thread().name)
+    monkeypatch.setattr(retention, "run", lambda st, d, s, quiet=None, guard=None: ran.append(threading.current_thread().name)
                         or {"keyframes": 0, "dropped": 0, "captures_deleted": 0})
     still = lambda t: ("EXCEL.EXE", "Book1", int(t))                   # noqa: E731
     run(tmp_path, monkeypatch, 5, still, 20, sensors=lambda t: (0.0, (30, False), False))
@@ -183,7 +189,7 @@ def test_no_clean_up_while_the_app_is_starting(tmp_path, monkeypatch):
     ran = []
     monkeypatch.setattr(retention, "auto_due", lambda store: True)
     monkeypatch.setattr(busy, "busy", lambda: "")
-    monkeypatch.setattr(retention, "run", lambda st, d, s, quiet=None: ran.append(1)
+    monkeypatch.setattr(retention, "run", lambda st, d, s, quiet=None, guard=None: ran.append(1)
                         or {"keyframes": 0, "dropped": 0, "captures_deleted": 0})
     run(tmp_path, monkeypatch, 5, lambda t: ("EXCEL.EXE", "Book1", int(t)), 20, sensors=lambda t: (0.0, (90, True), False))
     assert ran == []                                                     # 12-11: not in the first 10 minutes

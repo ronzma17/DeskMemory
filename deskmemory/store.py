@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import threading
 from dataclasses import dataclass, field
@@ -42,6 +43,10 @@ CREATE TABLE IF NOT EXISTS captures (
     ocr_ms       REAL
 );
 CREATE INDEX IF NOT EXISTS idx_captures_ts ON captures(ts);
+CREATE TABLE IF NOT EXISTS shot_refs (child INTEGER PRIMARY KEY, base INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS shot_refs_anchor ON shot_refs(base);
+CREATE TABLE IF NOT EXISTS shot_hashes (cid INTEGER PRIMARY KEY, digest BLOB NOT NULL);
+CREATE INDEX IF NOT EXISTS shot_hashes_hint ON shot_hashes(digest);
 
 -- Every distinct line, stored once. `h` is a 64-bit fingerprint of the text,
 -- used to find an existing line quickly (indexing 8 bytes is far cheaper than
@@ -63,8 +68,10 @@ CREATE TABLE IF NOT EXISTS capture_lines (
 CREATE INDEX IF NOT EXISTS idx_capture_lines_capture ON capture_lines(capture_id);
 
 -- content='lines': the index reads text from `lines` instead of keeping its own copy.
+-- We search for literal phrases and never rank by document length. New
+-- profiles can omit token counts while keeping all trigram positions.
 CREATE VIRTUAL TABLE IF NOT EXISTS lines_fts
-    USING fts5(text, content = 'lines', content_rowid = 'id', tokenize = 'trigram');
+    USING fts5(text, content = 'lines', content_rowid = 'id', tokenize = 'trigram', columnsize = 0);
 
 -- File activity (week 2). Metadata only, never file contents.
 CREATE TABLE IF NOT EXISTS file_events (
@@ -164,6 +171,23 @@ EPISODE_GAP_SEC = 10 * 60  # maximum span of a sighting within one app and local
 
 
 @dataclass
+class MatchImage:
+    """An alternate image whose capture also contains this sighting's search term."""
+    id: int
+    ts: float
+    image_path: str
+    window_title: str
+
+
+def _image_rank(path: str) -> int:
+    if not path:
+        return 0
+    if ".preview." in path:
+        return 2 if ".detail.preview." in path else 1
+    return 3  # kept screenshot (including a retained key frame)
+
+
+@dataclass
 class Hit:
     """One "sighting": a run of screenshots that showed the matching text."""
     id: int                 # latest matching screenshot in this sighting
@@ -174,6 +198,7 @@ class Hit:
     snippet: str
     last_ts: float = 0.0    # last screenshot in this sighting that still showed it
     frames: int = 1         # how many screenshots showed it
+    match_image: MatchImage | None = None  # never replace the newest capture's id/text
 
 
 def line_hash(text: str) -> int:
@@ -270,6 +295,7 @@ def next_id_sql(table: str) -> str:
 
 
 CACHE_MB = 64  # see Store.__init__
+_LINE_BATCH = 128  # Bound temporary mappings and SQL parameter counts, even on large imports.
 
 
 class Store:
@@ -305,8 +331,15 @@ class Store:
         self.conn.execute(f"PRAGMA cache_size = -{CACHE_MB * 1024}")  # negative = KB
         # WAL lets the screen recorder and the file watcher (two threads, two
         # connections) write to the same database without "database is locked".
+        fresh = self.conn.execute("PRAGMA page_count").fetchone()[0] == 0
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.executescript(SCHEMA)
+        if fresh and self.conn.execute("PRAGMA page_size").fetchone()[0] == 4096:
+            # Keep FTS blocks within a 4 KiB page after SQLCipher's reserve
+            # and SQLite cell overhead. This sets only the new OCR index's
+            # segment target. Never rewrite an existing profile on startup.
+            with self.conn:
+                self.conn.execute("INSERT INTO lines_fts(lines_fts, rank) VALUES('pgsz', 3968)")
         # Columns added after a table already existed: CREATE TABLE IF NOT EXISTS
         # won't add them to an old table, so add them by hand.
         run_cols = {r[1] for r in self.conn.execute("PRAGMA table_info(runs)")}
@@ -398,7 +431,8 @@ class Store:
     # ---------------------------------------------------------------- writing
     def add(self, *, ts: float, image_path: str, dhash: str, app: str,
             window_title: str, size: tuple[int, int], text: str,
-            ocr_ms: float | None = None, before_commit: Callable[[], None] | None = None) -> int:
+            ocr_ms: float | None = None, before_commit: Callable[[], None] | None = None,
+            smart_media=None) -> int:
         if self.redact_enabled:
             window_title, text, _ = redact_capture(window_title, text)
         with self.conn:  # one transaction: everything is written, or nothing
@@ -409,6 +443,11 @@ class Store:
             )
             capture_id = cur.lastrowid
             self._index_text(capture_id, text, window_title)
+            if smart_media is not None and image_path:
+                smart_media.register(capture_id, image_path)
+            elif image_path and image_path.endswith(".dmd.enc"):
+                from . import delta
+                delta.register_existing(self, capture_id, image_path)
             if before_commit:
                 before_commit()  # cancel atomically if privacy changed during a slow write
         return capture_id
@@ -426,11 +465,7 @@ class Store:
             f" width, height, ocr_ms) VALUES ({next_id_sql('captures')}, ?, ?, ?, ?, ?, ?, ?, ?)",
             (ts, image_path, dhash, app, window_title, size[0], size[1], ocr_ms),
         )
-        for line in dict.fromkeys(x for x in lines if x):
-            self.conn.execute(
-                "INSERT OR IGNORE INTO capture_lines (line_id, capture_id) VALUES (?, ?)",
-                (self._line_id(line), cur.lastrowid),
-            )
+        self._link_lines(cur.lastrowid, list(dict.fromkeys(x for x in lines if x)))
         return cur.lastrowid
 
     def _index_text(self, capture_id: int, text: str, window_title: str | None) -> None:
@@ -440,99 +475,213 @@ class Store:
         raw = f"{window_title or ''}\n{text}"
         if self.redact_enabled:
             raw = redact(raw)[0]
-        for line in split_lines(raw):
-            self.conn.execute(
-                "INSERT OR IGNORE INTO capture_lines (line_id, capture_id) VALUES (?, ?)",
-                (self._line_id(line), capture_id),
-            )
+        self._link_lines(capture_id, split_lines(raw))
 
-    def _line_id(self, line: str) -> int:
-        """Return the id of this exact line, inserting it the first time we see it."""
-        h = line_hash(line)
-        for line_id, existing in self.conn.execute(
-                "SELECT id, text FROM lines WHERE h = ?", (h,)):
-            if existing == line:  # same fingerprint AND same text
-                return line_id
-        line_id = self.conn.execute(
-            "INSERT INTO lines (h, text) VALUES (?, ?)", (h, line)).lastrowid
-        # External-content FTS tables must be told about new rows explicitly.
-        self.conn.execute("INSERT INTO lines_fts (rowid, text) VALUES (?, ?)", (line_id, line))
-        return line_id
+    def _link_lines(self, capture_id: int, lines: list[str]) -> None:
+        """Link unique cleaned lines in the caller's write transaction.
+
+        Re-read each batch from the database. Caching IDs across captures
+        would let a deletion on another connection leave stale matches.
+        """
+        for start in range(0, len(lines), _LINE_BATCH):
+            batch = lines[start:start + _LINE_BATCH]
+            hashes = [line_hash(t) for t in batch]
+            marks = ",".join("?" for _ in batch)
+            known = {}
+            for h, text, lid in self.conn.execute(
+                    f"SELECT h, text, id FROM lines WHERE h IN ({marks})", hashes):
+                known.setdefault((h, text), lid)
+            ids = []
+            # Resolve collisions by exact text and give new lines IDs in
+            # first-seen order, independent of SQL result ordering.
+            for h, text in zip(hashes, batch):
+                lid = known.get((h, text))
+                if lid is None:
+                    lid = self.conn.execute(
+                        "INSERT INTO lines (h, text) VALUES (?, ?)", (h, text)).lastrowid
+                    self.conn.execute("INSERT INTO lines_fts (rowid, text) VALUES (?, ?)", (lid, text))
+                ids.append(lid)
+            # Parameter 1 is the common capture ID. No text is interpolated.
+            values = ",".join("(?1,?)" for _ in ids)
+            self.conn.execute(
+                f"INSERT OR IGNORE INTO capture_lines (capture_id, line_id) VALUES {values}",
+                (capture_id, *ids))
 
     # ---------------------------------------------------------------- reading
     def search(self, query: str, limit: int = 20, since: float | None = None,
-               until: float | None = None) -> list[Hit]:
-        """Find sightings of `query`, newest first; optionally only since <= time < until."""
+               until: float | None = None, *, line_ids: tuple[int, ...] | None = None) -> list[Hit]:
+        """Find sightings, newest first. line_ids is for internally verified OCR token matches."""
         query = normalize(query).strip()  # same rules as stored text
         if not query or limit <= 0:
             return []
 
-        if len(query) >= 3:
+        if line_ids is not None:
+            # A substring search would reintroduce longer or embedded codes
+            # already rejected when verifying the candidate's token boundaries.
+            if not line_ids:
+                return []
+            source = "SELECT id AS lid FROM lines WHERE id IN (" + ",".join("?" for _ in line_ids) + ")"
+            args = line_ids
+        elif len(query) >= 3:
             arg = '"' + query.replace('"', '""') + '"'
             source = "SELECT rowid AS lid FROM lines_fts WHERE lines_fts MATCH ?"
+            args = (arg,)
         else:
             arg = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
             source = "SELECT id AS lid FROM lines WHERE text LIKE ? ESCAPE '\\'"
+            args = (arg,)
         lo = since if since is not None else float("-inf")
         hi = until if until is not None else float("inf")
         if lo >= hi:
             return []
 
+        # Keep lookups of line IDs, captures and snippets on the same snapshot.
+        # Cleanup on a second connection can delete a line between queries.
+        # Release only a read transaction we own, even on an early return.
+        with self.lock:
+            if self.conn.in_transaction:
+                return self._search_hits(source, args, query, limit, lo, hi)
+            self.conn.execute("BEGIN")
+            try:
+                return self._search_hits(source, args, query, limit, lo, hi)
+            finally:
+                self.conn.rollback()
+
+    def _single_runs(self, clause, lid, lo, hi, limit):
+        """Consume complete, dense, single-line sightings using the current snapshot.
+
+        Stop *before* the first ambiguous window. The regular scan handles
+        that entire window and everything older, including tied timestamps.
+        """
+        order = " ORDER BY c.ts DESC, c.id DESC LIMIT 1"
+        first = "SELECT c.id,c.ts,c.app,c.image_path,c.window_title" + clause + order
+        count = ("SELECT count(*), min(ts), min(ifnull(app,'')=?) FROM ("
+                 "SELECT c.ts, c.app" + clause + " LIMIT 513)")
+        picture = ("SELECT c.id,c.ts,c.image_path,c.window_title" + clause +
+                   " AND c.image_path!=''" + order)
+        hits = []
+        while len(hits) < limit:
+            row = self.conn.execute(first, (lid, lo, hi)).fetchone()
+            if row is None:
+                return hits, lo
+            cid, ts, app, path, title = row
+            # Do not scan a long gap of newer nonmatches again. Include
+            # every tie at ts, even if the regular scan takes over.
+            hi = math.nextafter(ts, math.inf)
+            floor = max(lo, ts - EPISODE_GAP_SEC)
+            # Stay clear of local midnight and near-epoch floating point
+            # boundaries. The normal scan uses subtraction per row.
+            if floor <= EPISODE_GAP_SEC or date.fromtimestamp(ts) != date.fromtimestamp(floor):
+                break
+            app, title = app or "", title or ""
+            n, oldest, same_app = self.conn.execute(count, (app, lid, floor, hi)).fetchone()
+            # Bound speculative work even for many imports at the same time.
+            if not same_app or not 16 <= n <= 512:
+                break
+            hit = Hit(cid, oldest, path, app, title, "", ts, n)
+            if _image_rank(path) < 3:
+                image = self.conn.execute(picture, (lid, floor, hi)).fetchone()
+                if image:
+                    other, stamp, src, label = image
+                    # Only a native picture with the same title is unbeatable.
+                    if _image_rank(src) < 3 or (label or "") != title:
+                        break
+                    hit.match_image = MatchImage(other, stamp, src, label or "")
+            hits.append(hit)
+            hi = floor
+            if hi <= lo or len(hits) == limit:
+                return hits, lo
+        return hits, hi
+
+    def _search_hits(self, source, args, query, limit, lo, hi) -> list[Hit]:
         # Sparse matches (typically an exact reference number) can jump straight
         # from the trigram index to the few captures involved. Bound the probe by
         # *links*, not distinct lines: a single menu label can occur on every frame.
         probe = self.conn.execute(
             f"SELECT cl.capture_id, cl.line_id FROM ({source}) AS m"
-            " CROSS JOIN capture_lines cl ON cl.line_id = m.lid LIMIT 769", (arg,)).fetchall()
+            " CROSS JOIN capture_lines cl ON cl.line_id = m.lid LIMIT 769", args).fetchall()
         if not probe:
             return []
+        hits: list[Hit] = []
+        line_for_hit = []
         if len(probe) <= 768:
             matched = {}
             for cid, lid in probe:
                 matched[cid] = min(lid, matched.get(cid, lid))
             slots = ",".join("?" for _ in matched)
             rows = self.conn.execute(
-                f"SELECT id, ts, app FROM captures WHERE id IN ({slots}) AND ts >= ? AND ts < ?"
+                f"SELECT id, ts, app, image_path, window_title FROM captures WHERE id IN ({slots}) AND ts >= ? AND ts < ?"
                 " ORDER BY ts DESC, id DESC", (*matched, lo, hi))
-            frames = ((cid, ts, app, matched[cid]) for cid, ts, app in rows)
+            frames = ((cid, ts, app, matched[cid], path, title) for cid, ts, app, path, title in rows)
         else:
-            # Drive a *streaming* query from the timestamp index. Unary + keeps
-            # the IN subquery a membership test rather than a loop over every
-            # matching line for each capture. The reverse index covers both ids.
+            # The reverse index stores (capture_id, line_id) in order. Pick
+            # just its first matching line per capture. That is the same
+            # minimum ID as the sparse path, even for multi-line matches.
+            # Unary + makes IN a membership test, avoiding a loop over every
+            # matching line in the entire history for each capture.
+            match = ("(SELECT x.line_id FROM capture_lines x INDEXED BY idx_capture_lines_capture"
+                     f" WHERE x.capture_id=c.id AND +x.line_id IN ({source})"
+                     " ORDER BY x.line_id LIMIT 1)")
+            # One recurring menu label can fill the probe. Verify uniqueness
+            # before replacing the correlated lookup with a direct index seek.
+            if probe[0][1] == probe[-1][1]:
+                ids = self.conn.execute(f"{source} LIMIT 2", args).fetchall()
+                if len(ids) == 1:
+                    match, args = "?", ids[0]
+            clause = (" FROM captures c INDEXED BY idx_captures_ts"
+                      " CROSS JOIN capture_lines cl INDEXED BY idx_capture_lines_capture"
+                      f" ON cl.capture_id=c.id AND cl.line_id={match}"
+                      " WHERE c.ts >= ? AND c.ts < ?")
+            if match == "?":
+                hits, hi = self._single_runs(clause, args[0], lo, hi, limit)
+                line_for_hit = [args[0]] * len(hits)
             rows = self.conn.execute(
-                "SELECT c.id, c.ts, c.app, cl.line_id FROM captures c INDEXED BY idx_captures_ts"
-                " CROSS JOIN capture_lines cl INDEXED BY idx_capture_lines_capture ON cl.capture_id = c.id"
-                f" WHERE c.ts >= ? AND c.ts < ? AND +cl.line_id IN ({source})"
-                " ORDER BY c.ts DESC, c.id DESC", (lo, hi, arg))
+                "SELECT c.id, c.ts, c.app, cl.line_id, c.image_path, c.window_title" + clause +
+                " ORDER BY c.ts DESC, c.id DESC", (*args, lo, hi))
             frames = rows
 
-        # Build groups newest-first. Keep the latest image, but retain both
-        # ends of the interval for the timeline. Finish the last visible group.
-        hits: list[Hit] = []
-        last_id = last_day = None
+        # Build groups newest-first. The latest match owns the text and id.
+        # An older matching image can improve its illustration, never its identity.
+        hit = None
         try:
-            for cid, ts, app, lid in frames:
-                if cid == last_id:
-                    continue
-                last_id = cid
+            for cid, ts, app, lid, path, title in frames:
                 app = app or ""
-                day = date.fromtimestamp(ts)
-                if (hits and hits[-1].app == app and last_day == day
-                        and hits[-1].last_ts - ts <= EPISODE_GAP_SEC):
-                    hits[-1].ts = ts
-                    hits[-1].frames += 1
+                if (hit is not None and hit.app == app and hit.last_ts - ts <= EPISODE_GAP_SEC
+                        and (not crosses_midnight or date.fromtimestamp(ts) == last_day)):
+                    hit.ts = ts
+                    hit.frames += 1
+                    if want_image and path:
+                        title = title or ""
+                        rank = (_image_rank(path), title == hit.window_title)
+                        if rank > best:
+                            best = rank
+                            want_image = best < (3, True)
+                            hit.match_image = MatchImage(cid, ts, path, title)
                     continue
                 if len(hits) == limit:
                     break
-                last_day = day
-                # Avoid loading titles, paths and highlighted text for every
-                # occurrence. One result needs only the representative frame.
-                path, title, text = self.conn.execute(
-                    "SELECT c.image_path, c.window_title, l.text FROM captures c, lines l"
-                    " WHERE c.id = ? AND l.id = ?", (cid, lid)).fetchone()
-                hits.append(Hit(cid, ts, path, app, title or "", make_snippet(text, query), ts, 1))
+                # Most ten-minute groups fit in one local day. Check each
+                # member's local date only when this window spans midnight.
+                # Negative timestamps may be unsupported on Windows.
+                last_day = date.fromtimestamp(ts)
+                crosses_midnight = (ts < EPISODE_GAP_SEC or
+                                    date.fromtimestamp(ts - EPISODE_GAP_SEC) != last_day)
+                title = title or ""
+                best = (_image_rank(path), True)
+                want_image = best < (3, True)
+                hit = Hit(cid, ts, path, app, title, "", ts, 1)
+                hits.append(hit)
+                line_for_hit.append(lid)
         finally:
             rows.close()
+        # Only fetch the selected OCR lines. Batch them instead of querying
+        # once per group or retransmitting long lines for every matching frame.
+        for start in range(0, len(hits), 500):
+            ids = line_for_hit[start:start + 500]
+            slots = ",".join("?" for _ in ids)
+            texts = dict(self.conn.execute(f"SELECT id, text FROM lines WHERE id IN ({slots})", ids))
+            for i, lid in enumerate(ids, start):
+                hits[i].snippet = make_snippet(texts[lid], query)
         return hits
 
     def capture_text(self, capture_id: int) -> str:
@@ -845,6 +994,8 @@ class Store:
             self.retire_ids("captures")
             paths = [p for (p,) in self.conn.execute(
                 "SELECT image_path FROM captures WHERE id IN (SELECT id FROM _del)")]
+            from . import delta
+            delta.forgetting(self)
             touched = [l for (l,) in self.conn.execute(
                 "SELECT DISTINCT line_id FROM capture_lines WHERE capture_id IN (SELECT id FROM _del)")]
             self.conn.execute("DELETE FROM capture_lines WHERE capture_id IN (SELECT id FROM _del)")
@@ -894,7 +1045,7 @@ class Store:
                 paths.extend(p for (p,) in self.conn.execute("SELECT rel FROM uploads WHERE rel != ''"))
                 self.conn.execute("DELETE FROM uploads")
                 self.conn.execute("INSERT INTO uploads_fts (uploads_fts) VALUES ('delete-all')")
-            for t in ("capture_lines", "captures", "lines", "file_events", "web_visits",
+            for t in ("shot_refs", "shot_hashes", "capture_lines", "captures", "lines", "file_events", "web_visits",
                       "web_downloads", "runs", "pauses", "chats"):
                 self.conn.execute(f"DELETE FROM {t}")
             if self.has_legacy_table():
@@ -904,7 +1055,7 @@ class Store:
             self.conn.execute("DELETE FROM meta WHERE key LIKE 'diary:%' OR key LIKE 'loops:%'"
                               " OR key IN ('dismissed-loops', 'loops_checked_at', 'todo_lists', 'todo_when',"
                               " 'todo_when_cursor', 'todo_alerted', 'notes', 'favs', 'favs_items', 'favs_order',"
-                              " 'kept_shots', 'day_pins', 'lib_pins', 'pinned_chats', 'notices')")
+                              " 'kept_shots', 'day_pins', 'lib_pins', 'pinned_chats', 'notices', 'storage_metrics_v1')")
         return paths
 
     def captures_of_app(self, app: str) -> list[int]:

@@ -14,7 +14,9 @@ from test_capture_timing import Clock, Stop
 
 @pytest.fixture
 def loop(tmp_path, monkeypatch):
-    from deskmemory import mac_native
+    from deskmemory import mac_native, timing
+    monkeypatch.setattr(timing, "_idle_seconds", lambda: None)  # never consult live input on a fake clock
+    monkeypatch.setattr(recorder.jobs, "free_bytes", lambda path: 20_000_000_000)  # stable simulated disk
     monkeypatch.setattr(mac_native, "recording_scale", lambda: 1.0)
     cfg = Config(data_dir=tmp_path, watch_files=False, browser_history=False)
     clock, control = Clock(), recorder.Control()
@@ -71,7 +73,7 @@ def quick_pause(loop):
 
 def assert_private(loop):
     assert loop.db.stats()["captures"] == 0
-    assert not list(loop.cfg.data_dir.rglob("*.jpg.enc"))
+    assert not list(loop.cfg.data_dir.rglob("*.enc"))
     assert not loop.db.search("example")
 
 
@@ -275,7 +277,7 @@ def test_uncertain_sensitive_positions_save_only_redacted_text(loop, case):
         loop.lines = [[(w, (i * 7, 3, 6, 6)) for i, w in enumerate(["password", ":", "demo", ".", "tail"])]]
     loop.run()
     assert loop.db.conn.execute("SELECT image_path FROM captures").fetchall() == [("",)]
-    assert not list(loop.cfg.data_dir.rglob("*.jpg.enc"))
+    assert not list(loop.cfg.data_dir.rglob("*.enc"))
     assert not any(loop.db.search(s) for s in ("123456", "654321", "demo", "tail"))
 
 

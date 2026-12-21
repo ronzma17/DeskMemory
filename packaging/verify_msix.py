@@ -43,7 +43,9 @@ def _key(name):
         raise ValueError("Unsafe MSIX member path")
     leaf = parts[-1]
     # Tcl ships legitimate character encoding tables with the .enc extension.
-    if (leaf in PRIVATE or leaf.endswith((".dpapi", ".smbak", ".smbak.tmp", ".pfx", ".p12", ".jpg.enc"))
+    if (leaf in PRIVATE or leaf.endswith((".dpapi", ".smbak", ".smbak.tmp", ".pfx", ".p12"))
+            or leaf.removesuffix(".tmp").endswith((".jpg.enc", ".jpeg.enc", ".webp.enc", ".avif.enc",
+                                                    ".dmr.enc", ".dmd.enc"))
             or re.fullmatch(r"settings[-.].+\.json|\.settings-.+\.tmp|cloud-upload-.+\.tmp", leaf)
             or re.fullmatch(r"(?:screenmemory\.db|clipboard\.db|diagnostics-v1\.sqlite)(?:-wal|-shm|-journal)?", leaf)
             or {"shots", "uploads", "opened", "crashes"} & set(parts[:-1])):

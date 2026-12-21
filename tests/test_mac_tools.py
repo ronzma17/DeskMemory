@@ -39,6 +39,7 @@ def test_register_only_intended_keys(monkeypatch):
     assert keys.combo("Alt+Shift+S") == (1, 2560)
     assert keys.combo("Alt+Shift+V") == (9, 2560)
     assert keys.combo("Alt+Shift+M") == (46, 2560)
+    assert keys.combo("Alt+Shift+P") == (35, 2560)
     assert keys.combo("Cmd+V") is None
     assert keys.combo("Cmd+K") == (40, 256)
     assert keys.combo("F12") == (111, 0)

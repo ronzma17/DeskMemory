@@ -1,6 +1,10 @@
 """Grab the screen and decide whether it changed enough to keep."""
 from __future__ import annotations
 
+import time
+import weakref
+from collections import deque
+
 import mss
 from PIL import Image
 
@@ -108,6 +112,108 @@ class ChangeDetector:
         return changed, h
 
 
+class LocalChanges:
+    """Rescue local edits invisible to dHash, including changes in colour alone.
+
+    Probe the privacy-masked RGB capture before OCR. The recorder may paint over
+    sensitive words in-place later. Keep only process-local fingerprints of the
+    input for comparison, never an image, a crop, a title or recognized text.
+    Reset on changes of display, window, privacy rules or recording session.
+    """
+
+    # A caret or spinner often cycles through a few identical states. Suppress
+    # only proven repetitions, not every new value at a frequently edited spot.
+    MAX_PERIOD = 4
+    REFRESH_SECONDS = 60
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self) -> None:
+        self._size = None
+        self._kept: tuple[int, ...] = ()
+        self._recent: deque[tuple[int, ...]] = deque(maxlen=2 * self.MAX_PERIOD)
+        self._pending = None
+        self._refresh_at = 0.0
+        self._deferred = None
+
+    @staticmethod
+    def _blocks(img: Image.Image) -> tuple[int, ...]:
+        # Hash the native pixels. Downsampling can erase a decimal point or
+        # make two different glyphs identical. Bound scratch space to one tile.
+        w, h = img.size
+        return tuple(
+            hash(img.crop((x, y, min(w, x + 128), min(h, y + 64))).tobytes())
+            for y in range(0, h, 64) for x in range(0, w, 128)
+        )
+
+    def _repeats(self, i: int, value: int) -> bool:
+        history = self._recent
+        if not history or history[-1][i] == value:
+            # A previously skipped phase has settled. Let the final state through.
+            return False
+        for period in range(2, len(history) // 2 + 1):
+            if (value == history[-period][i] == history[-2 * period][i]
+                    and all(history[-j][i] == history[-j - period][i] for j in range(1, period))):
+                return True
+        return False
+
+    def changed(self, img: Image.Image) -> bool:
+        """Stage a candidate. Skips may teach us a cycle, never a new baseline."""
+        blocks = self._blocks(img)
+        self._pending = (weakref.ref(img), blocks, hash((img.size, blocks)))
+        if self._size != img.size:
+            return True
+        if blocks != self._kept:
+            if time.monotonic() >= self._refresh_at:
+                return True
+            if any(not self._repeats(i, v) for i, v in enumerate(blocks) if v != self._kept[i]):
+                return True
+        self._recent.append(blocks)
+        return False
+
+    @property
+    def candidate_token(self) -> int | None:
+        """In-memory retry hint for edits with the same dHash. Never log or store."""
+        return self._pending[2] if self._pending else None
+
+    def defer_motion(self) -> bool:
+        """Throttle a sustained large moving region, not the neighboring editor.
+
+        The recorder calls this only during a run of large dHash changes and
+        still forces a periodic sample. A new tile or a stopped scene gets OCR.
+        """
+        if not self._pending or len(self._recent) < 5:
+            return False
+        _, blocks, token = self._pending
+        if token == self._deferred or len(blocks) != len(self._kept):
+            return False
+        moving = 0
+        for i, value in enumerate(blocks):
+            if value == self._kept[i]:
+                continue
+            if any(self._recent[-j][i] == self._recent[-j-1][i] for j in range(1, 5)):
+                return False
+            moving += 1
+        if moving * 6 < len(blocks):
+            return False
+        self._deferred = token
+        return True
+
+    def commit(self, img: Image.Image) -> None:
+        """Advance only after successful storage. Failed candidates remain retryable."""
+        pending = self._pending
+        self._deferred = None
+        self._pending = None
+        blocks = pending[1] if pending and pending[0]() is img else self._blocks(img)
+        if self._size != img.size:
+            self._recent.clear()
+        self._size = img.size
+        self._kept = blocks
+        self._recent.append(blocks)
+        self._refresh_at = time.monotonic() + self.REFRESH_SECONDS
+
+
 class FrameRetries:
     """Bound work on a failing static display. Never retain pixels or OCR output."""
 
@@ -116,16 +222,18 @@ class FrameRetries:
 
     def reset(self):
         self.failed_hash = None
+        self.failed_token = None
         self.failures = 0
         self.retry_at = 0.0
 
-    def ready(self, h: DHash, now: float) -> bool:
-        if self.failed_hash is not None and h - self.failed_hash:
+    def ready(self, h: DHash, now: float, candidate_token: int | None = None) -> bool:
+        if self.failed_hash is not None and (h - self.failed_hash or self.failed_token != candidate_token):
             self.reset()
         return now >= self.retry_at
 
-    def failed(self, h: DHash, now: float) -> None:
+    def failed(self, h: DHash, now: float, candidate_token: int | None = None) -> None:
         self.failed_hash = h
+        self.failed_token = candidate_token
         self.failures += 1
         # Two retries on normal capture ticks. Then allow at most one fresh
         # probe per minute so recovery does not require a visible screen change.

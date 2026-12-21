@@ -407,6 +407,8 @@ def test_second_computer_merges_into_the_account_memory(data, monkeypatch, tmp_p
     from deskmemory.store import Store
     from deskmemory.privacy import load_settings, save_settings
     files, vault = {}, {}
+    # Both simulated PCs are idle, including the automatic upload after restart.
+    monkeypatch.setattr(cloud.busy, "busy", lambda: "")
     monkeypatch.setattr(cloud, "relay_call", lambda *a, **kw: {"ok": True, "user": "me@x.com", "id": "ticket"})
     monkeypatch.setattr(cloud, "drive_token", lambda d, s: "DT")
     monkeypatch.setattr(drive, "list_packs", lambda token: [])  # this fixture has no picture packs
@@ -789,7 +791,7 @@ def test_words_in_a_screenshot_and_saving_an_edited_copy(data, monkeypatch, tmp_
     """12-10: select text right in a screenshot (words with positions), save a marked-up copy."""
     tmp_path, (a, b, c) = data
     api = api_of(tmp_path)
-    api.image = lambda cid: _jpeg()
+    api._stored_image = lambda cid: _jpeg()
     api._words_cache.clear()
     api._ocr = NS(best_words=lambda img: [[("Vessel", (10, 20, 50, 12)), ("delay", (64, 20, 40, 12))], []])
     r = api.capture_words(a)

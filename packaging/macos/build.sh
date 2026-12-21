@@ -52,6 +52,8 @@ python -m PyInstaller --clean --onedir --windowed --name DeskMemory ${identity:+
     --add-data "$PWD/deskmemory/web:deskmemory/web" \
     --add-data "$PWD/site/plans.css:site" --add-data "$PWD/site/plans.js:site" \
     --hidden-import keyring.backends.macOS --hidden-import pystray._darwin \
+    --hidden-import server.memory_scope \
+    --hidden-import PIL.WebPImagePlugin --hidden-import PIL.AvifImagePlugin \
     --hidden-import webview.platforms.cocoa --hidden-import PyObjCTools.AppHelper \
     --collect-data opencc --collect-data webview "$PWD/packaging/launcher.py"
 app="$work/dist/DeskMemory.app"

@@ -11,7 +11,7 @@ import threading
 import time
 from typing import Callable
 
-DEFAULT = "Ctrl+Alt+P"
+DEFAULT = "Alt+Shift+P"
 ACTION = "pause"
 QUICK = "Alt+Shift+M"
 SNIP = "Alt+Shift+S"          # 12-15: take a screenshot (snip.py)
@@ -42,7 +42,7 @@ def combo_of(shortcuts: str, action: str = ACTION) -> str:
 
 
 def parse(combo: str) -> tuple[int, int] | None:
-    """'Ctrl+Alt+P' -> (modifiers, virtual key) for RegisterHotKey, or None if it can't be one.
+    """'Alt+Shift+P' -> (modifiers, virtual key) for RegisterHotKey, or None if it can't be one.
     A single key needs Ctrl or Alt with it (a bare letter would stop you typing it anywhere),
     except F1-F24 and Pause, which nobody types."""
     parts = [p for p in (combo or "").split("+") if p]

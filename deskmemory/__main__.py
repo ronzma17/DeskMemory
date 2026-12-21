@@ -77,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
     p_keep = sub.add_parser("keep", help="how long to keep screenshots / key screenshots / text")
     p_keep.add_argument("what", nargs="?", choices=["screenshots", "keyframes", "text", "width"])
     p_keep.add_argument("days", nargs="?", type=int,
-                        help="number of days, 0 = forever (for width: pixels, e.g. 1600)")
+                        help="number of days, 0 = forever")
 
     p_rec2 = sub.add_parser("recovery", help="set up / check the recovery code (needed to restore on a new PC)")
     p_rec2.add_argument("--check", action="store_true", help="test a code you saved")
@@ -124,7 +124,9 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("shortcut", help="put the DeskMemory icon (the brain) on the Desktop again")
     sub.add_parser("window", help="(used by the tray) the window for a running page server")
 
-    sub.add_parser("stats", help="how much has been recorded")
+    p_stats = sub.add_parser("stats", help="how much has been recorded")
+    p_stats.add_argument("--storage-preview", action="store_true",
+                         help="compare key picture selection on up to 14 days without applying cleanup")
     p_game = sub.add_parser("game", help="(testing) which easter-egg game the brain plays")
     p_game.add_argument("which", choices=["basket", "soccer", "bowl", "darts", "archery", "paper", "auto"],
                         help="auto = a different one each day (normal)")
@@ -322,7 +324,7 @@ def _run(cfg: Config, args: argparse.Namespace) -> int:
         elif args.cmd == "days":
             return days_cmd(store)
         elif args.cmd == "keep":
-            return keep_cmd(cfg, args)
+            return keep_cmd(cfg, args, store)
         elif args.cmd == "cloud":
             return cloud_cmd(cfg, store, args.action)
         elif args.cmd == "ask":
@@ -362,8 +364,7 @@ def _run(cfg: Config, args: argparse.Namespace) -> int:
         elif args.cmd == "stats":
             s = store.stats()
             size_mb = cfg.db_path.stat().st_size / 1e6 if cfg.db_path.exists() else 0
-            shots_mb = sum(f.stat().st_size for f in cfg.shots_dir.rglob("*.jpg*")) / 1e6 \
-                if cfg.shots_dir.exists() else 0
+            shots_mb = _screenshot_bytes(cfg.shots_dir) / 1e6
             print(f"Captures:     {s['captures']}")
             if s["first_ts"]:
                 print(f"From:         {datetime.fromtimestamp(s['first_ts'])}")
@@ -377,11 +378,35 @@ def _run(cfg: Config, args: argparse.Namespace) -> int:
             (n_web,) = store.conn.execute("SELECT COUNT(*) FROM web_visits").fetchone()
             print(f"Web visits:   {n_web}")
             print(f"Database:     {size_mb:.1f} MB")
-            full, key, gone = store.conn.execute(
-                "SELECT SUM(image_path LIKE '%.enc' AND image_path NOT LIKE '%.thumb.%'),"
-                " SUM(image_path LIKE '%.thumb.%'), SUM(image_path = '') FROM captures").fetchone()
+            full, key, gone, preview = store.conn.execute(
+                "SELECT SUM(image_path != '' AND image_path NOT LIKE '%.thumb.%' AND image_path NOT LIKE '%.preview.%'),"
+                " SUM(image_path LIKE '%.thumb.%' AND image_path NOT LIKE '%.preview.%'), SUM(image_path = ''),"
+                " SUM(image_path LIKE '%.preview.%') FROM captures").fetchone()
             print(f"Screenshots:  {shots_mb:.1f} MB  ({full or 0} full, {key or 0} key,"
-                  f" {gone or 0} text only)")
+                  f" {gone or 0} text only" + (f", {preview} preview only" if preview else "") + ")")
+            from .storage_metrics import read
+            daily = read(store)
+            if daily:
+                print("Smart storage (last 14 calendar days, MB, sampled RSS and P95 upper bound)")
+                print("DMR stores selected regions losslessly. Budget-only includes records kept as text "
+                      "to reserve space for later (Paced).")
+                print("Delta and Reused are native images. Preview stores only a reduced image.")
+                print("Date        Frames  WebP AVIF JPEG  DMR  Text-only Budget-only Paced"
+                      " Delta Reused Preview   Images   DB+WAL  RSS   P95 ms")
+                for d in daily:
+                    print(f"{d['day']} {d['frames']:7} {d['webp']:5} {d['avif']:4} {d['jpeg']:4} {d.get('dmr', 0):4} "
+                          f"{d['ocr_only']:10} {d['budget_only']:11} {d.get('paced_only', 0):5} "
+                          f"{d.get('delta', 0):5} {d.get('duplicate', 0):6} {d.get('preview', 0):7} "
+                          f"{d['image_bytes']/1e6:8.2f} "
+                          f"{d['db_bytes']/1e6:8.2f} {d['peak_rss']/1e6:4.0f} {d['p95_ms']:8}")
+            if getattr(args, "storage_preview", False):
+                from .privacy import load_settings
+                from .retention import preview_recent
+                print("Selection preview for available full pictures only. No cleanup applied.")
+                print("Date          Full   Legacy   Smart   Full MB   Smart MB")
+                for d in preview_recent(store, cfg.data_dir, load_settings(cfg.data_dir)):
+                    print(f"{d['day']} {d['candidates']:7} {d['old']:8} {d['smart']:7} "
+                          f"{d['before']/1e6:9.2f} {d['after']/1e6:10.2f}")
     finally:
         store.close()
     return 0
@@ -480,48 +505,100 @@ def _delete_shots(store: Store, cfg: Config, ids: list[int]) -> None:
     print(f"Deleted {len(ids)} screenshot records and {gone} image files.")
 
 
+IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".avif")
 VIEW_SECONDS = 15
+
+
+def _screenshot_bytes(folder: Path) -> int:
+    """Count the bytes of each distinct file once, even if it has several hard links."""
+    import stat
+    total = 0
+    links = set()
+    suffixes = (".enc", *IMAGE_EXTENSIONS)
+    for path in folder.rglob("*"):
+        if path.suffix.lower() not in suffixes:
+            continue
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue  # retention ran during the scan
+        if stat.S_ISREG(info.st_mode):
+            if info.st_nlink > 1 and info.st_ino:
+                file_id = (info.st_dev, info.st_ino)
+                if file_id in links:
+                    continue
+                links.add(file_id)
+            total += info.st_size
+    return total
 
 
 def show_cmd(cfg: Config, store, capture_id: int, rel_path: str) -> int:
     """Open a screenshot. Encrypted ones are decrypted into a temporary copy that
     is deleted again after VIEW_SECONDS (the viewer has loaded it by then)."""
     import tempfile
+    from . import delta
     from .crypto import decrypt_bytes
+    from .osopen import open_path
+    from .regions import portable
+    from .shotcodec import image_type
     if not rel_path:
-        print(f"#{capture_id}: the screenshot was deleted by the keep rules"
-              " (python -m deskmemory keep); its text is still searchable.")
+        print(f"#{capture_id}: no picture is available. Its text is still searchable.")
         return 0
     path = cfg.data_dir / rel_path
-    if ".thumb." in rel_path:
-        print("(a key screenshot: smaller copy kept after the full one expired)")
-    if path.suffix != ".enc":
+    if rel_path.endswith(".detail.preview.dmr.enc"):
+        print("(preview with original detail only in selected text areas)")
+    elif ".preview." in rel_path:
+        print("(only a reduced preview was saved)")
+    elif ".thumb." in rel_path:
+        print("(a key screenshot kept after the full one expired)")
+    if path.suffix.lower() != ".enc":
         print(path)
         if sys.platform in ("win32", "darwin"):        # 12-14: Preview on the Mac
-            from .osopen import open_path
             open_path(path)
         return 0
     view_dir = Path(tempfile.gettempdir()) / "DeskMemory-view"
-    view_dir.mkdir(exist_ok=True)
-    for old in view_dir.glob("*.jpg"):  # left over if a previous `show` was killed
-        old.unlink(missing_ok=True)
-    tmp = view_dir / f"{capture_id}.jpg"
-    tmp.write_bytes(decrypt_bytes(store.key, path.read_bytes()))
-    if sys.platform == "darwin":             # 12-13: Preview opens it
-        import subprocess
-        subprocess.run(["open", str(tmp)], check=False)
-    elif sys.platform != "win32":
-        print(tmp)
-        return 0
-    else:
-        os.startfile(tmp)
-    print(f"Opened #{capture_id}. The decrypted temporary copy is deleted in {VIEW_SECONDS} s"
-          " (the picture stays open in the viewer).")
-    time.sleep(VIEW_SECONDS)
+    view_dir.mkdir(mode=0o700, exist_ok=True)
+    if view_dir.resolve() != view_dir.parent.resolve() / view_dir.name:
+        raise ValueError("Linked screenshot viewer folder")
+    for old in view_dir.iterdir():  # left over if a previous `show` was killed
+        if old.suffix.lower() in IMAGE_EXTENSIONS and old.stem.partition("-")[0].isdigit():
+            try:
+                old.unlink(missing_ok=True)
+            except PermissionError:
+                pass  # still open in another viewer
+    raw = portable(delta.resolve(store.key, path, decrypt_bytes(store.key, path.read_bytes())))
+    ext, _ = image_type(raw)
+    output = tempfile.NamedTemporaryFile(dir=view_dir, prefix=f"{capture_id}-", suffix=ext, delete=False)
+    tmp = Path(output.name)
     try:
-        tmp.unlink()
-    except PermissionError:  # some viewers lock the file while open; next `show` cleans up
-        print("Viewer still has the file open; it will be removed by the next `show`.")
+        with output:
+            output.write(raw)
+        if sys.platform in ("win32", "darwin"):
+            try:
+                open_path(tmp)
+            except OSError as exc:
+                # No registered Windows viewer for this format.
+                if getattr(exc, "winerror", None) != 1155 or ext not in (".avif", ".webp"):
+                    raise
+                import io
+                from PIL import Image
+                tmp.unlink()
+                with tempfile.NamedTemporaryFile(dir=view_dir, prefix=f"{capture_id}-", suffix=".png",
+                                                 delete=False) as png:
+                    tmp = Path(png.name)
+                    with Image.open(io.BytesIO(raw)) as pic:
+                        pic.save(png, "PNG")
+                open_path(tmp)
+            print(f"Opened #{capture_id}.")
+        else:
+            print(tmp, flush=True)
+        print(f"The decrypted temporary copy is deleted in {VIEW_SECONDS} s.")
+        time.sleep(VIEW_SECONDS)
+    finally:
+        try:
+            tmp.unlink(missing_ok=True)
+        except PermissionError:  # some viewers lock the file while open
+            print("Viewer still has the file open. It will be removed by the next `show`.")
     return 0
 
 
@@ -829,14 +906,17 @@ def auto_models(allowed: list[str], info: dict) -> dict:
     return {"simple": simple, "hard": AUTO_HARD if AUTO_HARD in allowed else simple}
 
 
-def make_asker(cfg: Config, store, on_progress=None, dates: bool = True, *, relay_model: str | None = None):
+def make_asker(cfg: Config, store, on_progress=None, dates: bool = True, *, relay_model: str | None = None,
+               interactive: bool = False):
     """An Asker ready to use, or a message saying what's missing."""
     from . import ask
     from .privacy import load_settings
     s = load_settings(cfg.data_dir)
     if s.ai_provider == "relay":
         token = ask.load_ai_key(cfg.data_dir, ask.RELAY_TOKEN_FILE)
-        if s.ai_enabled and token and s.ai_relay_url:
+        # Only an explicit desktop Send may use the relay with automatic AI off.
+        # Do not change saved consent or grant this to scheduled tasks or CLI calls.
+        if (s.ai_enabled or interactive is True) and token and s.ai_relay_url:
             model = s.ai_model if relay_model is None else relay_model
             prov = ask.RelayProvider(s.ai_relay_url, token, model)
             auto = None
@@ -1084,29 +1164,29 @@ def _days(n: int) -> str:
     return "forever" if n == 0 else f"{n} days" + (f" (~{n / 365:.0f} years)" if n >= 730 else "")
 
 
-def keep_cmd(cfg: Config, args) -> int:
+def keep_cmd(cfg: Config, args, store=None) -> int:
     from .privacy import load_settings, save_settings
     s = load_settings(cfg.data_dir)
     if args.what == "width":
-        if args.days is None or not 320 <= args.days <= 3840:
-            print("Give a width in pixels, e.g.: python -m deskmemory keep width 1600"
-                  "  (640 = small but blurry, 960 = big titles, 1280 = small text, 1600 = sharpest, the default)")
-            return 1
-        s.keyframe_width = args.days
-        save_settings(cfg.data_dir, s)
-        print("New key screenshots use this width; ones already made stay as they are.")
-    elif args.what:
+        print("DeskMemory now manages key screenshot resolution automatically.")
+        return 1
+    if args.what:
         if args.days is None or args.days < 0:
             print("Give a number of days, 0 = forever. E.g.: python -m deskmemory keep screenshots 30")
             return 1
         setattr(s, KEEP_FIELDS[args.what], args.days)
         save_settings(cfg.data_dir, s)
     print(f"Full screenshots: {_days(s.keep_screenshots_days)}")
-    print(f"Key screenshots:  {_days(s.keep_keyframes_days)}  (at most one per window"
-          f" per 10 min, {s.keyframe_width} px wide)")
+    print(f"Key screenshots:  {_days(s.keep_keyframes_days)}  (selected at original resolution)")
     print(f"Text and events:  {_days(s.keep_text_days)}  (what search uses)")
-    print("Change: python -m deskmemory keep screenshots|keyframes|text DAYS"
-          "   or   keep width PIXELS")
+    if store is not None:
+        from . import budget, retention
+        if store.get_meta(retention.CONFIRMED) != "1":
+            print("Automatic cleanup is off.")
+        elif s.keep_screenshots_days:
+            estimate = budget.project_for_store(store, cfg.data_dir, s, retention.auto_every(store))
+            print(f"First-year peak:  ~{estimate['projected_gb']:.1f} GB")
+    print("Change: python -m deskmemory keep screenshots|keyframes|text DAYS")
     return 0
 
 
@@ -1122,14 +1202,17 @@ def cleanup_cmd(cfg: Config, store, args) -> int:
     key_old = sum(1 for _, r in plan.to_drop if ".thumb." in r)
     print(f"Full screenshots past their time: {full_old:,}")
     print(f"  -> kept as key screenshots:     {len(plan.to_keyframe):,}")
-    print(f"  -> deleted (text stays):        {full_old - len(plan.to_keyframe):,}")
+    print(f"  -> images deleted:              {full_old - len(plan.to_keyframe):,}")
     print(f"Key screenshots past their time:  {key_old:,}  (deleted)")
     print(f"Screenshots past the text limit:  {len(plan.old_captures):,}"
           "  (deleted with their text)")
     print(f"File / web rows past the limit:   {plan.old_events:,}")
-    after = len(plan.to_keyframe) * retention.thumb_estimate(plan.width)
-    print(f"Images affected: {plan.bytes_now / 1e6:,.0f} MB -> about {after / 1e6:,.0f} MB"
-          " (estimate)")
+    if plan.smart:
+        print(f"Images affected: {plan.bytes_now / 1e6:,.1f} MB -> {plan.bytes_kept / 1e6:,.1f} MB"
+              " (selected at original resolution)")
+    else:
+        print(f"Images affected: {plan.bytes_now / 1e6:,.0f} MB -> about {plan.bytes_kept / 1e6:,.0f} MB"
+              " (estimate)")
     if plan.empty():
         print("\nNothing to do.")
         store.set_meta(retention.CONFIRMED, "1")
@@ -1144,13 +1227,14 @@ def cleanup_cmd(cfg: Config, store, args) -> int:
     r["events_deleted"] = retention.delete_old_events(store, s)
     if r["captures_deleted"] or r["events_deleted"]:
         store.compact()
-    store.set_meta(retention.CONFIRMED, "1")  # from now on `record` does this every hour
+    store.set_meta(retention.CONFIRMED, "1")
     print(f"\nDone in {time.perf_counter() - t0:.1f} s: {r['keyframes']:,} key screenshots made"
           f" ({r['bytes_after'] / 1e6:,.1f} MB), {r['dropped']:,} images deleted,"
           f" {r['captures_deleted']:,} old screenshots and {r['events_deleted']:,} old rows"
           " deleted with their text.")
-    print(f"Images: {plan.bytes_now / 1e6:,.0f} MB -> {r['bytes_after'] / 1e6:,.1f} MB")
-    print("From now on, `record` applies these rules by itself once an hour.")
+    print(f"Images: {r['bytes_before'] / 1e6:,.1f} MB -> {r['bytes_after'] / 1e6:,.1f} MB")
+    days = retention.auto_every(store)
+    print("Automatic cleanup runs " + ("daily." if days == 1 else f"every {days} days."))
     return 0
 
 

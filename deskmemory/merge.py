@@ -22,6 +22,7 @@ from .crypto import decrypt_bytes, write_encrypted
 
 
 def _copy_picture(src_dir: Path, src_key: bytes, rel: str, dst_dir: Path, dst_key: bytes) -> str:
+    from . import delta
     if not rel:
         return ""
     src = Path(src_dir) / rel
@@ -29,7 +30,11 @@ def _copy_picture(src_dir: Path, src_key: bytes, rel: str, dst_dir: Path, dst_ke
         return ""
     data = src.read_bytes()
     if src.suffix == ".enc":
-        data = decrypt_bytes(src_key, data)
+        # A merge can rename or omit the anchor. Export the final pixels
+        # under the destination key, independently of all source paths.
+        data = delta.resolve(src_key, src, decrypt_bytes(src_key, data))
+        if rel.lower().endswith(".dmd.enc"):
+            rel = rel[:-len(".dmd.enc")] + ".webp.enc"
     target, n = Path(dst_dir) / rel, 2
     while target.exists():                                   # the same name already used in dst
         target = target.with_name(f"m{n}-{Path(rel).name}")

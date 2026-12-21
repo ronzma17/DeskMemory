@@ -1,11 +1,13 @@
 """Forget on a schedule (week 4, step 2). Three layers, decided 11-06:
 
     full screenshots   keep_screenshots_days  (default 7)    ~230 KB each
-    key screenshots    keep_keyframes_days    (default 5 y)  ~250 KB each at 1600 px, quality 80
+    key screenshots    keep_keyframes_days    (default 5 y)  selected at original resolution
     text and events    keep_text_days         (default forever)  search keeps working
 
-When a full screenshot gets old, it becomes ONE of two things:
-* a KEY screenshot (shrunk to 1600 px wide, setting keyframe_width) if that window (program + title) has
+The built-in daily selector keeps native encoded images
+under a byte budget. Existing keys and protected items are never re-budgeted.
+Under the original policy a full screenshot becomes one of two things:
+* a KEY screenshot (only JPEG is resized to keyframe_width) if that window (program + title) has
   no key screenshot in the 10 minutes before it - so the first one of every
   window, then at most one per 10 minutes, however often you switch back;
 * nothing (image deleted, image_path = '') otherwise. Its text stays searchable.
@@ -21,11 +23,19 @@ before then keep it off until the user turns it on (Settings > Storage) or runs
 from __future__ import annotations
 
 import io
+import os
+import secrets
+import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from itertools import groupby
 from pathlib import Path
 
-from .crypto import decrypt_bytes, write_encrypted
+from . import budget, keyframes
+from .crypto import decrypt_bytes, encrypt_bytes
+from . import delta
 
 DAY = 86400
 KEYFRAME_EVERY = 10 * 60     # seconds: at most one key screenshot per window per 10 min
@@ -88,6 +98,9 @@ class Plan:
     old_events: int = 0                                                # file + web rows
     bytes_now: int = 0                                                 # images affected
     width: int = THUMB_WIDTH                                           # key screenshot px
+    smart: bool = False
+    expanded_cost: dict[int, int] = field(default_factory=dict)
+    bytes_kept: int = 0                                                # native bytes or legacy JPEG estimate
 
     def empty(self) -> bool:
         return not (self.to_keyframe or self.to_drop or self.old_captures or self.old_events)
@@ -97,9 +110,159 @@ def is_keyframe_path(rel: str) -> bool:
     return ".thumb." in rel
 
 
-def make_plan(store, data_dir: Path, s, now: float | None = None, *, measure=True) -> Plan:
+def _media_revision(path):
+    info = path.lstat()
+    if info.st_ino:  # Without a stable file identity, measure again.
+        return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _expanded_size(key, src, preview_costs):
+    """Reuse only the measured byte count across choices in one desktop preview."""
+    revision = _media_revision(src) if preview_costs is not None else None
+    if revision and src in preview_costs:
+        previous, anchor, base_revision, size = preview_costs[src]
+        if previous == revision and base_revision == _media_revision(anchor):
+            return size
+
+    raw = decrypt_bytes(key, src.read_bytes())
+    # Use the authenticated filename, not a possibly stale database reference.
+    # A detached image can already be a standalone WebP with the old suffix.
+    name = delta.base_name(raw) if revision else None
+    anchor = src.with_name(name) if name else None
+    base_revision = _media_revision(anchor) if anchor else None
+    size = len(delta.resolve(key, src, raw)) + 32
+    if base_revision and revision == _media_revision(src) and base_revision == _media_revision(anchor):
+        preview_costs[src] = (revision, anchor, base_revision, size)
+    return size
+
+
+def _smart_days(store, data_dir, s, now, protected, plan, key_mb, *, since=float("-inf"), preview_costs=None):
+    """Score a complete local day even if only the morning is old enough.
+
+    The remainder stays untouched until due. Subtract keys already retained on
+    this date, including those made by an earlier partial or interrupted run.
+    """
+    cutoff = now - s.keep_screenshots_days * DAY
+    end = datetime.combine(datetime.fromtimestamp(cutoff).date() + timedelta(days=1),
+                           datetime.min.time()).timestamp()
+    expires = max((now - days * DAY for days in (s.keep_keyframes_days, s.keep_text_days)
+                   if days), default=float("-inf"))
+    rows = store.conn.execute(
+        "SELECT id,ts,image_path,app,window_title,dhash,width,height FROM captures "
+        "WHERE ts >= ? AND ts < ? AND image_path != '' ORDER BY ts,id", (since, end))
+    for _, day in groupby(rows, lambda r: datetime.fromtimestamp(r[1]).date()):
+        batch = [r for r in day if r[0] not in protected]
+        if not any(ts < cutoff and not is_keyframe_path(rel) for _, ts, rel, *_ in batch):
+            continue
+        remaining = key_mb * budget.MB
+        candidates, due, pixels = [], {}, {}
+        for cid, ts, rel, app, title, dhash, w, h in batch:
+            path = managed_media(data_dir, rel)
+            cost = budget.allocated(path)
+            if not cost:
+                continue
+            if is_keyframe_path(rel):
+                if ts >= expires:
+                    remaining -= cost
+                continue
+            # Never discard an unfamiliar file on the strength of a budget.
+            if not rel.lower().endswith((".jpg.enc", ".jpeg.enc", ".webp.enc", ".avif.enc", ".dmr.enc", ".dmd.enc")):
+                continue
+            # Context previews never compete with a native screenshot.
+            if ".preview." in rel:
+                if ts < cutoff:
+                    plan.bytes_now += path.stat().st_size
+                    plan.to_drop.append((cid, rel))
+                continue
+            if rel.endswith(".dmd.enc"):
+                # A patch promoted to a key will be a standalone lossless
+                # WebP. Rank with a conservative estimate, then measure the
+                # selected ones so that tiny patches cannot overrun the day.
+                ref = store.conn.execute(
+                    "SELECT c.image_path FROM shot_refs r JOIN captures c ON c.id=r.base WHERE r.child=?",
+                    (cid,)).fetchone()
+                if ref and ref[0]:
+                    cost += budget.allocated(managed_media(data_dir, ref[0]))
+            if ts < cutoff:
+                size = path.stat().st_size
+                plan.bytes_now += size
+                if ts < expires:
+                    plan.to_drop.append((cid, rel))
+                    continue
+                due[cid] = (rel, size)
+            candidates.append((cid, ts, app, title, dhash, cost))
+            if type(w) is int and type(h) is int and min(w, h) > 0:
+                pixels[cid] = w * h
+        if not due:
+            continue
+        chosen = keyframes.select(store.conn, candidates, max(0, remaining), pixels=pixels)
+        if not chosen and remaining == key_mb * budget.MB:
+            # No previous keys and nothing fits. Preserve a representative
+            # rather than removing a whole day's pictures.
+            chosen = {min(candidates, key=lambda row: row[5])[0]}
+        patch_room = remaining - sum(cost for cid, *_, cost in candidates
+                                     if cid in chosen and not due.get(cid, ("",))[0].endswith(".dmd.enc"))
+        for cid, (rel, size) in due.items():
+            if cid in chosen and rel.endswith(".dmd.enc"):
+                src = managed_media(data_dir, rel)
+                size = _expanded_size(store.key, src, preview_costs)
+                actual = budget._round(size)
+                plan.expanded_cost[cid] = actual
+                if actual > patch_room and (len(chosen) > 1 or remaining != key_mb * budget.MB):
+                    chosen.remove(cid)
+                else:
+                    patch_room -= actual
+            if cid in chosen:
+                plan.to_keyframe.append((cid, rel))
+                plan.bytes_kept += size
+            else:
+                plan.to_drop.append((cid, rel))
+
+
+def preview_recent(store, data_dir, s, now=None):
+    """Compare selectors on the same available full images. Return only daily totals.
+
+    Include the partial current date. This never applies a plan, enables
+    cleanup, changes a setting or transcodes any image.
+    """
+    from dataclasses import replace
+    from . import favs, uploads
+    now = time.time() if now is None else now
+    start = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0)
+    since = (start - timedelta(days=13)).timestamp()
+    smart = replace(s, smart_storage=True)
+    every = auto_every(store) if store.get_meta(CONFIRMED) == "1" else 0
+    mb = budget.project_for_store(store, data_dir, smart, every)["effective_key_mb"]
+    plan = Plan(smart=True)
+    protected = favs.ids(store) | uploads.picture_ids(store)
+    review = replace(smart, keep_screenshots_days=0, keep_keyframes_days=0, keep_text_days=0)
+    _smart_days(store, data_dir, review, now, protected, plan, mb, since=since)
+    selected = dict(plan.to_keyframe)
+    candidates = {**selected, **dict(plan.to_drop)}
+    last, days = {}, {}
+    for cid, ts, app, title, rel in store.conn.execute(
+            "SELECT id,ts,app,window_title,image_path FROM captures "
+            "WHERE ts >= ? AND ts < ? AND image_path != '' ORDER BY ts,id", (since, now)):
+        if cid not in candidates or ".preview." in rel:
+            continue
+        cost = budget.allocated(managed_media(data_dir, rel))
+        day = datetime.fromtimestamp(ts).date().isoformat()
+        row = days.setdefault(day, dict(day=day, candidates=0, old=0, smart=0, before=0, after=0))
+        row["candidates"] += 1
+        row["before"] += cost
+        if ts - last.get((app, title), -1e18) >= KEYFRAME_EVERY:
+            row["old"] += 1
+            last[app, title] = ts
+        if cid in selected:
+            row["smart"] += 1
+            row["after"] += plan.expanded_cost.get(cid, cost)
+    return list(days.values())
+
+
+def make_plan(store, data_dir: Path, s, now: float | None = None, *, measure=True, key_mb=None,
+              preview_costs=None) -> Plan:
     now = now or time.time()
-    plan = Plan()
+    plan = Plan(smart=getattr(s, "smart_storage", False))
     plan.width = max(320, getattr(s, "keyframe_width", THUMB_WIDTH) or THUMB_WIDTH)
 
     def size(rel: str) -> int:
@@ -116,7 +279,11 @@ def make_plan(store, data_dir: Path, s, now: float | None = None, *, measure=Tru
     starred |= picture_ids(store)     # 12-10: and neither are pictures you uploaded
 
     # 1. Full screenshots past their time: key screenshot or nothing.
-    if s.keep_screenshots_days:
+    if s.keep_screenshots_days and plan.smart:
+        if key_mb is None:
+            key_mb = budget.project_for_store(store, data_dir, s, auto_every(store))["effective_key_mb"]
+        _smart_days(store, data_dir, s, now, starred, plan, key_mb, preview_costs=preview_costs)
+    elif s.keep_screenshots_days:
         cutoff = now - s.keep_screenshots_days * DAY
         last_key: dict[tuple, float] = {}   # (app, title) -> ts of its last key screenshot
         for cid, ts, rel, app, title in store.conn.execute(
@@ -128,15 +295,23 @@ def make_plan(store, data_dir: Path, s, now: float | None = None, *, measure=Tru
             if is_keyframe_path(rel):
                 last_key[win] = ts
                 continue
+            current_size = size(rel)
+            plan.bytes_now += current_size
+            if ".preview." in rel:
+                plan.to_drop.append((cid, rel))
+                continue
             # One per window per 10 minutes. A window seen for the first time has none
             # yet, so it always gets one. Switching back and forth (Outlook <-> Excel)
             # does NOT make new ones: the first rule did, and kept 54% (real data, 11-24).
             if ts - last_key.get(win, -1e18) >= KEYFRAME_EVERY:
                 plan.to_keyframe.append((cid, rel))
+                if current_size and rel.lower().endswith((".jpg.enc", ".jpeg.enc")):
+                    plan.bytes_kept += min(current_size, thumb_estimate(plan.width))
+                else:
+                    plan.bytes_kept += current_size
                 last_key[win] = ts
             else:
                 plan.to_drop.append((cid, rel))
-            plan.bytes_now += size(rel)
 
     # 2. Key screenshots past their time: gone.
     if s.keep_keyframes_days:
@@ -161,17 +336,66 @@ def make_plan(store, data_dir: Path, s, now: float | None = None, *, measure=Tru
 
 
 def make_keyframe(key: bytes, src: Path, width: int = THUMB_WIDTH) -> tuple[Path, int]:
-    """Shrink an encrypted screenshot into an encrypted key screenshot. (new path, bytes)"""
+    """Verify the source before promotion. Width zero preserves native bytes."""
     from PIL import Image
-    img = Image.open(io.BytesIO(decrypt_bytes(key, src.read_bytes())))
-    if img.width > width:
-        img = img.resize((width, round(img.height * width / img.width)),
-                         Image.LANCZOS)
-    buf = io.BytesIO()
-    img.convert("RGB").save(buf, "JPEG", quality=THUMB_QUALITY, subsampling=0)
-    dst = src.with_name(src.name.replace(".jpg", ".thumb.jpg", 1))
-    write_encrypted(key, dst, buf.getvalue())
-    return dst, dst.stat().st_size
+    from . import bands, regions
+    from .shotcodec import image_type
+    blob = src.read_bytes()
+    data = decrypt_bytes(key, blob)
+    expanded = delta.is_delta(data)
+    if expanded:
+        data = delta.resolve(key, src, data)
+        blob = encrypt_bytes(key, data)
+    # Validate the entire picture even if the user returned to classic
+    # retention. Preserve its single authenticated file through promotion.
+    layered = regions.is_region(data)
+    ext = ".dmr" if layered else image_type(data)[0]
+    with (regions.decode(data) if layered else Image.open(io.BytesIO(data))) as img:
+        img.load()
+        if width and ext == ".jpg":
+            if img.width > width:
+                img = img.resize((width, max(1, round(img.height * width / img.width))), Image.LANCZOS)
+            buf = io.BytesIO()
+            img.convert("RGB").save(buf, "JPEG", quality=THUMB_QUALITY, subsampling=0)
+            blob = encrypt_bytes(key, buf.getvalue())
+        elif ext == ".jpg":
+            ext = ".native.jpg"  # Drive only downsizes legacy .thumb.jpg.enc
+    base = Path(src.stem).stem
+    if data.startswith(bands.MAGIC):
+        # Preserve the lossless suffix so the promoted picture stays
+        # eligible for exact reuse, without becoming a new patch anchor.
+        base, ext = base.removesuffix(".bands"), ".bands.dmr"
+    dst = src.with_name(f"{base}.thumb{ext}.enc")
+    # An interrupted job, a merged backup or a symlink may occupy the name.
+    # Never replace it. The database still references src until commit.
+    # Native images can be linked without a second copy. After commit only
+    # the new name remains. Windows removable drives may lack hard links.
+    if not expanded and (not width or ext != ".jpg"):
+        try:
+            os.link(src, dst)
+            return dst, len(blob)
+        except FileExistsError:
+            dst = src.with_name(f"{base}-{secrets.token_hex(8)}.thumb{ext}.enc")
+        except OSError:
+            pass
+    out = tempfile.NamedTemporaryFile(dir=src.parent, prefix=".dm-image-", suffix=".tmp", delete=False)
+    tmp = Path(out.name)
+    try:
+        with out:
+            out.write(blob)
+            out.flush()
+            os.fsync(out.fileno())
+        while True:
+            try:
+                if sys.platform == "win32":
+                    tmp.rename(dst)
+                else:
+                    os.link(tmp, dst)
+                return dst, len(blob)
+            except FileExistsError:
+                dst = src.with_name(f"{base}-{secrets.token_hex(8)}.thumb{ext}.enc")
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def managed_media(data_dir: Path, rel: str) -> Path:
@@ -186,10 +410,14 @@ def managed_media(data_dir: Path, rel: str) -> Path:
 def apply_screenshots(store, data_dir: Path, plan: Plan, progress) -> dict:
     """One-off clean only. jobs.heavy excludes other writers of the same thumbnail.
     Never hold the shared UI connection during image or directory work."""
-    from itertools import chain
-    from . import favs, uploads
     if plan.old_captures or plan.old_events:
         raise ValueError("Manual cleanup cannot remove history")
+    return _apply_images(store, data_dir, plan, progress)
+
+
+def _apply_images(store, data_dir: Path, plan: Plan, progress, guard=None) -> dict:
+    from itertools import chain
+    from . import favs, uploads
     made = dropped = before = after = 0
     total = len(plan.to_keyframe) + len(plan.to_drop)
     protected = set()
@@ -205,30 +433,87 @@ def apply_screenshots(store, data_dir: Path, plan: Plan, progress) -> dict:
         return cid not in protected and store.conn.execute(
             "SELECT 1 FROM captures WHERE id=? AND image_path=?", (cid, rel)).fetchone() is not None
 
+    planned_drops = {cid: rel for cid, rel in plan.to_drop if rel.endswith(".dmd.enc")}
+    processed = set()
+
+    def drop_dependents(cid):
+        # The promoted anchor has already decoded successfully. Retire only
+        # children in this exact plan, atomically with the parent. A new
+        # favorite, an unexpired edit or another writer's change survives.
+        removed = []
+        children = store.conn.execute(
+            "SELECT r.child,c.image_path FROM shot_refs r JOIN captures c ON c.id=r.child "
+            "WHERE r.base=?", (cid,)).fetchall()
+        for child, name in children:
+            if planned_drops.get(child) != name or not eligible(child, name):
+                continue
+            path = managed_media(data_dir, name)
+            try:
+                old_size = path.stat().st_size
+            except FileNotFoundError:
+                old_size = 0
+            store.conn.execute("UPDATE captures SET image_path='' WHERE id=?", (child,))
+            store.conn.execute("DELETE FROM shot_refs WHERE child=?", (child,))
+            removed.append((child, path, old_size))
+        return removed
+
     progress(0, total)
-    for i, (cid, rel) in enumerate(chain(plan.to_keyframe, plan.to_drop)):
+    # Process patch files before anchors within each phase. Recheck live
+    # dependents under the write transaction, including concurrent favorites.
+    def patches_first(rows):
+        return sorted(rows, key=lambda row: not row[1].endswith(".dmd.enc"))
+
+    for i, (cid, rel) in enumerate(chain(patches_first(plan.to_keyframe), patches_first(plan.to_drop))):
+        if cid in processed:
+            progress(i + 1, total)
+            continue
+        removed = []
         src = managed_media(data_dir, rel)
         dst = None
         n = size = 0
         try:
             size = src.stat().st_size
-            if i < len(plan.to_keyframe) and rel.endswith(".enc"):
-                dst, n = make_keyframe(store.key, src, plan.width)
+            if i < len(plan.to_keyframe) and rel.lower().endswith(".enc"):
+                dst, n = make_keyframe(store.key, src, 0 if plan.smart else plan.width)
         except FileNotFoundError:
             if src.exists():
                 raise
-        new = dst.relative_to(data_dir.resolve()).as_posix() if dst else ""
-        with store.lock:
-            keep = not eligible(cid, rel)
-            if not keep:
-                with store.conn:
-                    store.conn.execute("UPDATE captures SET image_path=? WHERE id=? AND image_path=?",
-                                       (new, cid, rel))
-        if keep:
+        new = None
+        try:
+            new = dst.relative_to(data_dir.resolve()).as_posix() if dst else ""
+            with store.lock, store.conn:
+                # The automatic worker and UI own different connections.
+                if not store.conn.in_transaction:
+                    store.conn.execute("BEGIN IMMEDIATE")
+                if guard:
+                    guard()
+                if eligible(cid, rel):
+                    if dst and planned_drops and rel.endswith(delta.LOSSLESS_SUFFIXES):
+                        removed = drop_dependents(cid)
+                    delta.retiring(store, cid, dropped=not new)
+                    updated = store.conn.execute("UPDATE captures SET image_path=? WHERE id=? AND image_path=?",
+                                                 (new, cid, rel)).rowcount
+                else:
+                    updated = 0
+            changed = updated == 1
+        except Exception:
+            # A failed commit response may hide a committed update. Only
+            # discard a candidate after confirming that it isn't referenced.
             if dst:
-                dst.unlink(missing_ok=True)
-        else:
+                with store.lock:
+                    if not store.conn.in_transaction and not store.conn.execute(
+                            "SELECT 1 FROM captures WHERE image_path=? LIMIT 1", (new,)).fetchone():
+                        dst.unlink(missing_ok=True)
+            raise
+        if dst and not changed:
+            dst.unlink(missing_ok=True)
+        if changed:
             src.unlink(missing_ok=True)
+            for child, file, old_size in removed:
+                file.unlink(missing_ok=True)
+                processed.add(child)
+                before += old_size
+                dropped += 1
             before += size
             after += n
             made += int(dst is not None)
@@ -239,42 +524,25 @@ def apply_screenshots(store, data_dir: Path, plan: Plan, progress) -> dict:
             "bytes_before": before, "bytes_after": after}
 
 
-def apply_plan(store, data_dir: Path, plan: Plan) -> dict:
+def apply_plan(store, data_dir: Path, plan: Plan, guard=None) -> dict:
     """Carry out a plan. Same crash-safe order as encrypt_existing: new file first,
     then the database points at it, THEN the old file is deleted."""
-    made = freed_files = 0
-    bytes_after = 0
-    for cid, rel in plan.to_keyframe:
-        src = managed_media(data_dir, rel)
-        if not src.exists():
-            store.conn.execute("UPDATE captures SET image_path = '' WHERE id = ?", (cid,))
-            continue
-        if rel.endswith(".enc"):
-            dst, n = make_keyframe(store.key, src, plan.width)
-            store.conn.execute("UPDATE captures SET image_path = ? WHERE id = ?",
-                               (dst.relative_to(data_dir.resolve()).as_posix(), cid))
-            store.conn.commit()
-            bytes_after += n
-            made += 1
-        else:  # an old unencrypted .jpg (shouldn't exist after encrypt_existing): just drop
-            store.conn.execute("UPDATE captures SET image_path = '' WHERE id = ?", (cid,))
-            store.conn.commit()
-        src.unlink(missing_ok=True)
-    for cid, rel in plan.to_drop:
-        store.conn.execute("UPDATE captures SET image_path = '' WHERE id = ?", (cid,))
-        store.conn.commit()
-        managed_media(data_dir, rel).unlink(missing_ok=True)
-        freed_files += 1
-    texts = 0
+    from . import favs, uploads
+    result = _apply_images(store, data_dir, plan, lambda *_: None, guard)
     if plan.old_captures:
-        for rel in store.delete_captures(plan.old_captures):
+        with store.lock, store.conn:
+            if not store.conn.in_transaction:
+                store.conn.execute("BEGIN IMMEDIATE")
+            if guard:
+                guard()
+            protected = favs.ids(store) | uploads.picture_ids(store)
+            paths = store.delete_captures([i for i in plan.old_captures if i not in protected])
+        for rel in paths:
             if rel:
                 managed_media(data_dir, rel).unlink(missing_ok=True)
-        texts = len(plan.old_captures)
-    store.conn.commit()
-    _remove_empty_day_folders(data_dir / "shots")
-    return {"keyframes": made, "dropped": freed_files, "captures_deleted": texts,
-            "bytes_before": plan.bytes_now, "bytes_after": bytes_after}
+        result["captures_deleted"] = len(paths)
+        _remove_empty_day_folders(data_dir / "shots")
+    return result
 
 
 def delete_old_events(store, s, now: float | None = None) -> int:
@@ -287,21 +555,23 @@ def delete_old_events(store, s, now: float | None = None) -> int:
 
 
 def _remove_empty_day_folders(shots: Path) -> None:
-    if not shots.exists():
+    if not shots.exists() or shots.is_symlink() or shots.resolve() != shots.parent.resolve() / shots.name:
         return
     for d in shots.iterdir():
-        if d.is_dir() and not any(d.iterdir()):
+        if d.is_dir() and not d.is_symlink() and d.resolve() == shots.resolve() / d.name and not any(d.iterdir()):
             d.rmdir()
 
 
-def run(store, data_dir: Path, s, now: float | None = None, quiet=None) -> dict:
+def run(store, data_dir: Path, s, now: float | None = None, quiet=None, guard=None) -> dict:
     """Plan + apply + old events, and compact if text was deleted.
     quiet (12-10): a context manager held around the compaction (the recorder pauses)."""
     import contextlib
     from . import jobs
     with jobs.heavy("upkeep"):
         plan = make_plan(store, data_dir, s, now)
-        result = apply_plan(store, data_dir, plan)
+        result = apply_plan(store, data_dir, plan, guard=guard)
+        if guard:
+            guard()
         result["events_deleted"] = delete_old_events(store, s, now)
         owed = store.get_meta(COMPACT_OWED) == "1"
         if result["captures_deleted"] or result["events_deleted"] or owed:

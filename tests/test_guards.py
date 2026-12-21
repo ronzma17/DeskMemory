@@ -13,6 +13,7 @@ from test_upload_cut_off import _packs, google, memory, quick_polls  # noqa: F40
 
 def test_a_heavy_job_you_start_is_told_what_runs_instead_of_clashing(tmp_path):
     api = api_of(tmp_path)
+    choice = {**api.storage_plan()["choices"][0], "smart_storage": True}
     started, release = threading.Event(), threading.Event()
 
     def upkeep():
@@ -22,14 +23,14 @@ def test_a_heavy_job_you_start_is_told_what_runs_instead_of_clashing(tmp_path):
     threading.Thread(target=upkeep).start()
     started.wait(2)
     try:
-        assert api.storage_clean({"keep": 7}) == {"error": "busy", "busy_with": "upkeep"}
+        assert api.storage_clean(choice) == {"error": "busy", "busy_with": "upkeep"}
         assert api.forget({"all": True}) == {"error": "busy", "busy_with": "upkeep"}
         assert api.backup_now()["busy_with"] == "upkeep"
         assert api.settings()["lang"]                       # the rest of the app goes on as usual
     finally:
         release.set()
     time.sleep(0.1)
-    assert "error" not in api.storage_clean({"keep": 7})
+    assert "error" not in api.storage_clean(choice)
     assert api.forget({"all": True})["deleted"] == 0       # the ticket wasn't used up by "busy"
 
 

@@ -418,6 +418,8 @@ PAUSE_SAY = {
 def pause_text(paused: bool, lang: str, key: str) -> tuple[str, str]:
     """(message, title) for the notice after the pause shortcut."""
     title, body = PAUSE_SAY.get(lang, PAUSE_SAY["en"])[0 if paused else 1]
+    if sys.platform == "darwin":
+        key = key.replace("Alt+", "Option+")
     return body.format(key), title
 
 
@@ -837,10 +839,11 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
     menu = pystray.Menu(
         pystray.MenuItem(tool_label("Open " + name, "打开 " + name, "開啟 " + name) if sys.platform == "darwin" else "Open " + name, open_ui, default=True),  # = left-click
         pystray.MenuItem(tool_label("Quick Search", "快速搜索", "快速搜尋") if sys.platform == "darwin" else "Quick Search", lambda icon, item: show_mode("mini")),
-        pystray.MenuItem(tool_label("iPhone Transfer", "iPhone 快传", "iPhone 快傳"), lambda icon, item: show_mode("phone")),
         pystray.MenuItem(pause_label, toggle_pause),
         pystray.MenuItem(tool_label("Safe mode", "安全模式", "安全模式") if sys.platform == "darwin" else "Safe mode", toggle_safe, checked=lambda item: safe_now()),
-        *([pystray.Menu.SEPARATOR, pystray.MenuItem(tool_label("Take a screenshot", "截图", "截圖"), snip_now),
+        pystray.Menu.SEPARATOR,
+        pystray.MenuItem(tool_label("iPhone Transfer", "iPhone 快传", "iPhone 快傳"), lambda icon, item: show_mode("phone")),
+        *([pystray.MenuItem(tool_label("Take a screenshot", "截图", "截圖"), snip_now),
            pystray.MenuItem(tool_label("Clipboard", "剪贴板", "剪貼簿"), open_clips)] if sys.platform in ("win32", "darwin") else []),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem(tool_label("Quit " + name, "退出 " + name, "結束 " + name) if sys.platform == "darwin" else "Quit " + name, quit_),
