@@ -1330,6 +1330,68 @@ def get_usage():
     return usage
 
 
+# Server-only operations/maintenance document. Each field is a UTC estimate, not
+# a lease: passing the estimate must never reopen an unsafe operation.
+_MAINT_FEATURES = {"ai": "Cloud AI", "billing": "Purchases and plan changes",
+                   "signup": "Registration"}
+_maint_lock = threading.Lock()
+_maint_state = (None, 0, {})
+
+
+def _maintenance_times():
+    global _maint_state
+    if env("USAGE_BACKEND") != "firestore":
+        return {}
+    backend = get_usage()
+    if isinstance(backend, Usage):
+        return {}
+    with _maint_lock:
+        owner, refresh, values = _maint_state
+        if owner is backend and time.monotonic() < refresh:
+            return values
+        try:
+            doc = backend.db.collection("operations").document("maintenance").get(timeout=2, retry=None)
+            data = doc.to_dict() or {}
+            values = {k: data[k] for k in _MAINT_FEATURES if type(data.get(k)) is int and data[k] > 0}
+        except Exception as exc:
+            print(f"[operations] maintenance status unavailable ({type(exc).__name__})", flush=True)
+            # Keep the last known state. Do not assume a new instance is safe.
+            if owner is not backend:
+                raise HTTPException(503, "Maintenance status unavailable. Retry in one minute.") from None
+        _maint_state = backend, time.monotonic() + 10, values
+        return values
+
+
+def _maintenance(feature):
+    eta = _maintenance_times().get(feature)
+    if not eta:
+        return None
+    remaining = max(0, math.ceil((eta - time.time()) / 60))
+    wait = (f"Expected back in about {remaining} min." if remaining else
+            "Taking longer than estimated. Please check again in 1 min.")
+    return {"need": "maintenance", "feature": feature, "minutes": remaining,
+            "detail": f"{_MAINT_FEATURES[feature]} is under maintenance. {wait}"}
+
+
+def _paused(feature, email=None):
+    notice = _maintenance(feature)
+    if notice is None:
+        return None
+    if email is not None:
+        email = str(email).strip().lower()
+        if _authmod().EMAIL.fullmatch(email) and "/" not in email and get_usage().get_account(email):
+            return None
+    # Intentional state conflict. Do not trigger provider retries or 5xx rollback.
+    return JSONResponse(notice, status_code=409, headers={"Cache-Control": "no-store",
+                        "Retry-After": str(60 * (notice["minutes"] or 1))})
+
+
+@app.get("/v1/maintenance")
+def maintenance_status():
+    return JSONResponse({k: v for k in _MAINT_FEATURES if (v := _maintenance(k))},
+                        headers={"Cache-Control": "no-store"})
+
+
 def user_of(authorization: str | None) -> str:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "sign in first")
@@ -1391,6 +1453,8 @@ def _auth_call(fn):
 @app.post("/v1/auth/email-code")
 async def auth_email_code(request: Request):
     b = await _body(request)
+    if b.get("purpose") == "signup" and (notice := await run_in_threadpool(_paused, "signup")):
+        return notice
     if b.get("purpose") == "signup" and not get_usage().get_account(str(b.get("email", "")).strip().lower()):
         _invited(str(b.get("email", "")))      # 12-12: someone who has an account is told so instead
     return _auth_call(lambda: get_auth().email_code(str(b.get("email", "")), str(b.get("purpose", "")),
@@ -1428,6 +1492,8 @@ async def pin_check(request: Request, authorization: str | None = Header(None)):
 @app.post("/v1/auth/set-password")
 async def auth_set_password(request: Request):
     b = await _body(request)
+    if notice := await run_in_threadpool(_paused, "signup", b.get("email", "")):
+        return notice
     _invited(str(b.get("email", "")))
     return _auth_call(lambda: get_auth().set_password_by_code(
         str(b.get("email", "")), str(b.get("code", "")), str(b.get("password", "")),
@@ -1554,6 +1620,9 @@ def billing() -> dict:
     """Where "Upgrade" and "Manage subscription" go. Payment is NOT built in yet: set
     RELAY_CHECKOUT_URL / RELAY_PORTAL_URL (e.g. Stripe Payment Link + customer portal)
     once it exists; until then the page shows "coming soon"."""
+    if notice := _maintenance("billing"):
+        return {"maintenance": notice, "portal": _portal_login(), "credits": [], "intro": False,
+                "checkout": "", "max_checkout": "", "pro_year": "", "max_year": ""}
     try:
         packs = json.loads(env("RELAY_CREDIT_LINKS") or "[]")      # [{"points", "price", "url"}]
     except ValueError:
@@ -1957,6 +2026,8 @@ async def login_google(request: Request):
 
     def sign_in():
         email, iphone = verify_google(id_token)
+        if notice := _paused("signup", email):
+            return notice
         if iphone:
             get_auth().check_google_2fa(email, totp)
         return {"user": email, "token": mint(email)}
@@ -2381,6 +2452,8 @@ def intro_eligible(acct):
 @app.post("/v1/billing/intro")
 def intro_checkout(authorization: str | None = Header(None)):
     """An authenticated first Pro month. Never fall back to a full-price checkout."""
+    if notice := _paused("billing"):
+        return notice
     user = user_of(authorization)
     if not billing()["intro"]:
         raise HTTPException(503, "intro offer not configured")
@@ -2737,6 +2810,8 @@ def promo_info(code: str, now: float | None = None) -> dict:
 
 @app.post("/v1/promo/check")
 async def promo_check(request: Request, authorization: str | None = Header(None)):
+    if notice := await run_in_threadpool(_paused, "billing"):
+        return notice
     user_of(authorization)                                  # signed in: codes are for accounts
     body = await _body(request)
     return promo_info(str(body.get("code", "")))
@@ -3287,8 +3362,9 @@ def _upgrade(user, acct, to, confirmation):
 
 @app.post("/v1/billing/switch")
 async def billing_switch(request: Request, authorization: str | None = Header(None)):
+    if notice := await run_in_threadpool(_paused, "billing"):
+        return notice
     user = user_of(authorization)
-    from starlette.concurrency import run_in_threadpool
     body = await _body(request)
     try:
         return await run_in_threadpool(_billing_switch, user, str(body.get("to", "")), body.get("confirmation"),
@@ -4415,6 +4491,8 @@ def _grant_gift(user, acct, device_used, mailbox_used, count, now):
 @app.post("/v1/step")
 async def step(request: Request, authorization: str | None = Header(None),
                x_tz_offset: str | None = Header(None)):
+    if notice := await run_in_threadpool(_paused, "ai"):
+        return notice
     user = user_of(authorization)
     raw = await request.body()
     if len(raw) > LONG_BODY:

@@ -2595,3 +2595,71 @@ def test_operations_mailboxes(relay, monkeypatch):
         monkeypatch.setenv("RELAY_CRASHES_TO", target)
         assert client.post("/v1/report", json={"kind": "crash"}).is_success
     assert len(calls) == 3 and len(r.get_usage().reports("crash")) == 3
+
+
+def test_planned_outage_is_scoped_and_estimates_refresh(relay, monkeypatch):
+    r, c, sent = relay
+    start = int(time.time())
+    state = {"ai": start + 300}
+    monkeypatch.setattr(r, "_maintenance_times", lambda: state)
+    monkeypatch.setattr(r.time, "time", lambda: start)
+    response = c.post("/v1/step", headers=auth(r), json={})
+    assert response.status_code == 409 and response.headers["Retry-After"] == "300"
+    assert response.json()["need"] == "maintenance" and response.json()["minutes"] == 5
+    assert not sent and c.get("/v1/me", headers=auth(r)).is_success
+    assert c.get("/v1/maintenance").json() == {"ai": response.json()}
+    state["ai"] = start + 119
+    assert c.get("/v1/maintenance").json()["ai"]["minutes"] == 2
+    state["ai"] = start - 1
+    assert "longer" in c.get("/v1/maintenance").json()["ai"]["detail"]
+    state.clear()
+    assert c.get("/v1/maintenance").json() == {}
+    assert c.post("/v1/step", headers=auth(r), json={"model": "gemini-3.5-flash-lite"}).is_success
+
+
+def test_billing_maintenance_preserves_management_and_webhooks(relay, monkeypatch):
+    r, c, _ = relay
+    monkeypatch.setattr(r, "_maintenance_times", lambda: {"billing": time.time()+300})
+    monkeypatch.setenv("RELAY_CHECKOUT_URL", "https://example.invalid/buy")
+    monkeypatch.setenv("RELAY_CREDIT_LINKS", '[{"url":"https://example.invalid/credits"}]')
+    config = c.get("/v1/config").json()["billing"]
+    assert not config["checkout"] and not config["credits"] and config["maintenance"]["minutes"] == 5
+    for path in ("billing/intro", "billing/switch", "promo/check"):
+        assert c.post("/v1/"+path, json={}).json()["need"] == "maintenance"
+    for path in ("billing/stop", "billing/portal"):
+        assert c.post("/v1/"+path, json={}).status_code == 401
+    assert c.post("/v1/stripe/webhook", json={}).status_code != 409
+
+
+def test_signup_maintenance_existing_accounts_work(relay, monkeypatch):
+    r, c, _ = relay
+    monkeypatch.setattr(r, "_maintenance_times", lambda: {"signup": time.time()+300})
+    for path in ("email-code", "set-password"):
+        assert c.post("/v1/auth/"+path, json={"purpose":"signup", "email":"new@example.org"}).status_code == 409
+    assert c.post("/v1/auth/email-code", json={"purpose":"reset", "email":"a@example.com"}).is_success
+    monkeypatch.setattr(r, "verify_google", lambda token: ("a@example.com", False))
+    assert c.post("/v1/login/google", json={"id_token":"test"}).status_code == 409
+    r.account("a@example.com")
+    assert c.post("/v1/login/google", json={"id_token":"test"}).is_success
+    assert c.post("/v1/auth/set-password", json={"email":"a@example.com"}).status_code != 409
+
+
+def test_maintenance_cache_and_recovery(relay, monkeypatch):
+    from types import SimpleNamespace
+    r, c, _ = relay
+    monkeypatch.setenv("USAGE_BACKEND", "firestore")
+    doc = SimpleNamespace()
+    doc.collection = doc.document = lambda key: doc
+    monkeypatch.setattr(r, "usage", SimpleNamespace(db=doc))
+    monkeypatch.setattr(r, "_maint_state", (None, 0, {}))
+    doc.get = lambda **kwargs: SimpleNamespace(to_dict=lambda: {"ai": 123, "secret": 123})
+    assert r._maintenance_times() == {"ai": 123}
+    doc.get = lambda **kwargs: pytest.fail("unexpected read")
+    assert r._maintenance_times() == {"ai": 123}
+    r._maint_state = (r.usage, 0, {"ai":123})
+    def unavailable(**kwargs):
+        raise OSError()
+    doc.get = unavailable
+    assert r._maintenance_times() == {"ai":123}
+    r._maint_state = (None, 0, {})
+    assert c.get("/v1/maintenance").status_code == 503

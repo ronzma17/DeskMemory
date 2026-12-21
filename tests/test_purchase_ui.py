@@ -21,13 +21,14 @@ def receipts():
 const assert = require("node:assert/strict");
 const free={user:"tester",signed_in:true,why:"free",plan:"free",credits:0};
 const pro={...free,plan:"pro",why:"paid"}, max={...pro,plan:"max"};
-const billing={checkout:"test",credits:[{url:"test"}]}, billingOwner=()=>me.user, billingPending=()=>false;
+let billing={checkout:"test",credits:[{url:"test"}]}; const billingOwner=()=>me.user, billingPending=()=>false;
 let me=free, account, locked=false, reduce=false, receipt, observer, creates=0;
 let billingSeq=0, billingIssue=null, billingAction=null, annualPlans=false;
 const page="today", still=()=>reduce, esc=String, t=(...args)=>args.join(" "), localPrice=s=>s, faceBrain=()=>"";
 let opened;
 const openExternal=url=>{opened=url;}, toast=()=>{}, $=id=>id==="billingFlash"?null:({classList:{remove(){}}});
-const api=async path=>{assert.equal(path,"/api/me?fresh=1"); return account;};
+let liveBilling;
+const api=async path=>{if(path==="/api/billing")return liveBilling || billing;assert.equal(path,"/api/me?fresh=1"); return account;};
 const changedBilling=(a,b)=>a.plan!==b.plan, updateSubscriber=m=>{me=m;syncPurchase?.();};
 const setInterval=()=>1, clearInterval=()=>{}, setTimeout=()=>assert.fail("Receipt must not auto-dismiss");
 class MutationObserver {
@@ -242,4 +243,14 @@ for (const kind of ["max","pro"]) {
   assert.equal(payWait,null);
 }
 assert.equal(shown,2);
+""")
+
+def test_maintenance_blocks_cached_payment_link(receipts):
+    run(receipts, """
+let shown;
+globalThis.showMaintenance=text=>{shown=text;};
+liveBilling={maintenance:{detail:"Expected back in about 5 min."}};
+await openCheckout("pro");
+assert.equal(shown, liveBilling.maintenance.detail);
+assert.equal(opened,undefined);
 """)

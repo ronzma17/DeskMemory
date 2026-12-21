@@ -4249,6 +4249,49 @@ const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate(
 let UNLOCK = "";                       // 12-09 app lock: the key from the PIN, only in this page's memory
 const img = (id) => `/api/image/${id}?t=${encodeURIComponent(TOKEN)}${UNLOCK ? "&u=" + encodeURIComponent(UNLOCK) : ""}`;
 const mins = (s) => { const m = Math.round(s / 60); return m >= 60 ? t("h", Math.floor(m / 60), m % 60) : t("m", m); };
+// Only check again after a user encounters maintenance. No idle desktop polling.
+let maintenanceTimer, maintenanceSerial = 0;
+function maintenanceText(message) {
+  const match = /^(Cloud AI|Registration|Purchases and plan changes) is under maintenance\. (?:Expected back in about (\d+) min\.|Taking longer than estimated\. Please check again in 1 min\.)$/.exec(message || "");
+  if (!match) return "";
+  const label = {"Cloud AI": "云端 AI", Registration: "注册", "Purchases and plan changes": "购买和方案变更"}[match[1]];
+  const traditional = {"Cloud AI": "雲端 AI", Registration: "註冊", "Purchases and plan changes": "購買與方案變更"}[match[1]];
+  const min = Number(match[2]);
+  return localPrice(message,
+    label + (min ? `正在维护，预计约 ${min} 分钟后恢复。` : "维护时间延长，请 1 分钟后再试。"),
+    traditional + (min ? `正在維護，預計約 ${min} 分鐘後恢復。` : "維護時間延長，請 1 分鐘後再試。"));
+}
+function showMaintenance(message) {
+  const text = maintenanceText(message);
+  if (!text) return;
+  const serial = ++maintenanceSerial;
+  clearTimeout(maintenanceTimer);
+  let card = document.getElementById("maintenanceNotice");
+  if (!card) {
+    card = document.createElement("div");
+    card.id = "maintenanceNotice";
+    card.setAttribute("role", "status");
+    card.style.cssText = "position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:2147483646;max-width:88vw;width:max-content;padding:12px 16px;border-radius:12px;background:#25223b;color:#fff;box-shadow:0 3px 14px #0003;font-size:14px;line-height:1.5";
+    document.body.appendChild(card);
+  }
+  const close = document.createElement("button");
+  close.textContent = "×";
+  close.setAttribute("aria-label", localPrice("Dismiss", "关闭", "關閉"));
+  close.style.cssText = "background:none;color:inherit;margin-left:10px;border:none;font-size:18px;cursor:pointer";
+  close.onclick = () => { ++maintenanceSerial; clearTimeout(maintenanceTimer); card.remove(); };
+  card.replaceChildren(text, close);
+  const group = message.startsWith("Cloud AI") ? "ai" : message.startsWith("Registration") ? "signup" : "billing";
+  async function refresh() {
+    if (serial !== maintenanceSerial) return;
+    const state = await api("/api/maintenance").catch(() => null);
+    if (serial !== maintenanceSerial) return;
+    if (!state || state.error) { card.remove(); return; }
+    if (state[group]?.detail) return showMaintenance(state[group].detail);
+    card.remove();
+    toast(localPrice("Maintenance complete. Please try again.", "维护已结束，请重试。", "維護已結束，請重試。"));
+  }
+  maintenanceTimer = setTimeout(refresh, 30000);
+}
 async function api(path, body, signal) {
   const h = { "X-Token": TOKEN }; if (UNLOCK) h["X-Unlock"] = UNLOCK;
   const r = await fetch(path, body === undefined ? { headers: h, signal }
@@ -4261,7 +4304,9 @@ async function api(path, body, signal) {
   }
   if (!r.ok && path === "/api/ask") throw new Error("HTTP " + r.status);
   if (!r.ok) throw new Error(await r.text());
-  return r.json();
+  const result = await r.json();
+  if (result?.error && typeof result.error === "string" && result.error.includes(" is under maintenance.")) showMaintenance(result.error);
+  return result;
 }
 // 12-11: the choices you make on the pages (sort, Day / Week, a tab, a filter) stay as you left them.
 // Kept in the database: the app window forgets browser storage on close, and signing in keeps
@@ -4297,6 +4342,7 @@ function report(where, e) {
 }
 // Rendering or exporting an old turn must never change connectivity or trigger a request.
 function askFailure(reason) {
+  if (String(reason).includes(" is under maintenance.") && maintenanceText(reason)) return [31, maintenanceText(reason)];
   const msg = String(reason || "");
   if (msg === "offline") return [37, netMsg("offline")];
   if (msg === "signin") return [29, t("askSignBody")];
@@ -4318,6 +4364,7 @@ function summaryFailure(reason, fallback) {
   return [30, 31, 38].includes(scene) ? message : sceneText(fallback);
 }
 function friendly(msg, where) {
+  if (String(msg).includes(" is under maintenance.") && maintenanceText(msg)) return maintenanceText(msg);
   msg = String(msg || "");
   if (msg === "report_unconfirmed") return localPrice("We couldn't confirm delivery. Please try again.", "暂时无法确认是否送达，请重试。", "暫時無法確認是否送達，請重試。");
   if (msg === "ai_disabled") return t("aiOff");
@@ -9922,7 +9969,10 @@ async function openCheckout(kind) {
   const buyer = billingOwner();
   if (me?.why === "dispute") return openSettings("sub");
   if (sourceBillingWarning() && (!(await confirmSourceBilling()) || buyer !== billingOwner() || billingAction)) return;
-  if (!billing.checkout && !billing.max_checkout) billing = (await api("/api/billing").catch(() => null)) || billing;
+  const checkoutConfig = await api("/api/billing").catch(() => null);
+  if (!checkoutConfig || !Object.keys(checkoutConfig).length) return alertBox(t("tryLater"));
+  if (checkoutConfig.maintenance) return showMaintenance(checkoutConfig.maintenance.detail);
+  billing = checkoutConfig;
   if (buyer !== billingOwner() || billingAction) return;
   if (kind.startsWith("pack:") && !paidPlan(me)) return packNeedsPlan();
   const plan = kind === "pro" || kind === "max";

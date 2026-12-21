@@ -218,5 +218,12 @@ def login_to_relay(relay_url: str, open_browser=webbrowser.open, scopes=SCOPES, 
                        client_secret=csec, no_drive=google.get("no_drive", False))
             return out
     except urllib.error.HTTPError as e:
-        raise LoginError(f"server refused the sign-in ({e.code}): "
-                         f"{e.read().decode(errors='replace')[:200]}") from None
+        raw = e.read().decode(errors="replace")
+        if e.code == 409:
+            try:
+                data = json.loads(raw)
+                if isinstance(data, dict) and data.get("need") == "maintenance":
+                    raise LoginError(str(data.get("detail"))[:200]) from None
+            except ValueError:
+                pass
+        raise LoginError(f"server refused the sign-in ({e.code}): {raw[:200]}") from None

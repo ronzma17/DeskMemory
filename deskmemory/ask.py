@@ -337,7 +337,7 @@ class RelayProvider(GeminiProvider):
                 d = json.loads(e.read())
                 msg = d.get("detail") or (d.get("error") or {}).get("message") or ""
             except ValueError:
-                msg = ""
+                d, msg = {}, ""
             # A provider rate limit is transient. Only our relay's own quota
             # responses should stop retries or prompt a points purchase.
             if e.code == 429 and isinstance(msg, str) and (
@@ -350,6 +350,10 @@ class RelayProvider(GeminiProvider):
                     413: "question too large"}.get(e.code, "")
             if e.code == 402 and msg == "welcome AI organization ended":
                 raise ProviderError(msg, 402) from None
+            if e.code == 409 and isinstance(d, dict) and d.get("need") == "maintenance":
+                error = ProviderError(str(msg)[:200], 409)
+                error.maintenance = True
+                raise error from None
             if e.code == 409 and msg == "diary refresh cooldown":
                 error = ProviderError(msg, 409)
                 seconds = e.headers.get("Retry-After", "")

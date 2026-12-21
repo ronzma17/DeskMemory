@@ -3023,7 +3023,7 @@ class Api:
         try:
             a = asker.ask(full, history=history)
         except Exception as e:                       # ProviderError, or anything: never leave it "answering"
-            if not getattr(e, "quota", None):
+            if not getattr(e, "quota", None) and not getattr(e, "maintenance", False):
                 diagnostics.record(self.data_dir, "ai", e)
             failure = {"error": str(e)}
             if getattr(e, "quota", None) == "points":
@@ -4412,6 +4412,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json({"enabled": diagnostics.choice(api.data_dir)})
                 if url.path == "/api/crashes":
                     return self._json(api.crashes())
+                if url.path == "/api/maintenance":
+                    return self._json(api._relay_post("/v1/maintenance", None))
                 if url.path == "/api/billing":
                     return self._json(api.billing())
                 if url.path == "/api/system":

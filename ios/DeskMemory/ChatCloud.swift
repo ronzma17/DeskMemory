@@ -7,9 +7,17 @@ enum CloudProblem: LocalizedError, Equatable {
     case googleUnavailable, googleAuthorization, googleExpired, googleUnverified, inviteRequired
     case quota, busy, network, malformed, size, chooseImageModel, noText, incomplete
     case storage, billing, appInactive
+    case maintenance(Int)
 
     var errorDescription: String? {
         switch self {
+        case .maintenance(let minutes):
+            if minutes == 0 {
+                return wording("Maintenance is taking longer than expected. Check again in a minute.",
+                               "维护比预计时间稍长，请 1 分钟后再试。")
+            }
+            return wording("This feature is under maintenance. Expected back in about \(minutes) min.",
+                           "此功能正在维护，预计约 \(minutes) 分钟后恢复。")
         case .credentials: return wording("Check your DeskMemory email and password.", "请检查 DeskMemory 邮箱和密码。")
         case .googleOnly: return wording("Use Sign in with Google for this account.", "请选择「使用 Google 登录」。")
         case .googleUnavailable: return wording("Google sign-in for iPhone isn’t enabled on this server. No need to scan again.",
@@ -74,6 +82,10 @@ enum ChatRelay {
     }
 
     static func failure(_ path: String, status: Int, body: JSON) -> CloudProblem {
+        if status == 409, body["need"] as? String == "maintenance",
+           let minutes = body["minutes"] as? Int, (0...1440).contains(minutes) {
+            return .maintenance(minutes)
+        }
         if path == "/v1/auth/login" || path == "/v1/login/google" {
             if status == 429 { return .busy }
             let need = body["need"] as? String

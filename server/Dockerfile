@@ -1,5 +1,5 @@
 # The relay as a container, for Google Cloud Run.
-#   cd server; gcloud run deploy screenmemory-relay --source . ...
+# Production releases use tools/deploy_relay.py from the repository root.
 # Cloud Run builds this file, then starts the container and sends HTTPS requests to
 # the port it gives in $PORT (8080 by default).
 FROM python:3.12-slim
