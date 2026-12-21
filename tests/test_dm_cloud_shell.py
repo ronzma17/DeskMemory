@@ -35,18 +35,34 @@ def test_export_from_main_ancestor_excludes_unrelated_files(monkeypatch, tmp_pat
         dm.source(root, "--bad")
 
 
-@pytest.mark.parametrize("case", ["ok", "wrong-user", "config", "collision", "unhealthy", "status", "setup"])
+@pytest.mark.parametrize("case", ["ok", "wrong-user", "config", "collision", "unhealthy", "status",
+                                  "setup", "wrong-revision", "missing-copy", "bad-cutover", "secret"])
 def test_beta_only(monkeypatch, case, capsys):
     user = "qa@example.invalid"
     monkeypatch.setattr(dm, "OPERATOR", hashlib.sha256(user.encode()).hexdigest())
-    monkeypatch.setattr(dm, "source", lambda root, prefix: (root, "abcdef0" * 5 + "12345"))
+
+    def source(root, prefix):
+        copy = "COPY relay.py auth.py cost_alerts.py ./"
+        if case == "missing-copy":
+            copy = "# " + copy + "\nCOPY relay.py auth.py ./"
+        (root / "Dockerfile").write_text(copy)
+        return root, "abcdef0" * 5 + "12345"
+
+    monkeypatch.setattr(dm, "source", source)
     old = dm.SERVICE + "-old"
     live, new, tag = old, old, ""
     writes, checks = [], []
     config = {"USAGE_BACKEND": "firestore", "RELAY_MAIL_KEY": "private-value"}
+    if case == "bad-cutover":
+        config["RELAY_CREDIT_CYCLES_FROM"] = "99999999999"
+    if case == "setup":
+        config.update(RELAY_COST_ALERT_TO="other@example.invalid", RELAY_DIARY_MAX_USD="0.50")
 
     def spec():
-        return {"containers": [{"env": [{"name": k, "value": v} for k, v in config.items()]}]}
+        env = [{"name": k, "value": v} for k, v in config.items()]
+        if case == "secret":
+            env.append({"name": "RELAY_DIARY_MAX_USD", "valueFrom": {"secretKeyRef": {"name": "keep"}}})
+        return {"containers": [{"env": env}]}
 
     def run(*args, show=False):
         nonlocal live, new, tag
@@ -71,8 +87,11 @@ def test_beta_only(monkeypatch, case, capsys):
             tag = args[args.index("--tag") + 1]
             new = dm.SERVICE + "-" + tag
             if case == "setup":
-                assert args[args.index("--update-env-vars") + 1] == "RELAY_COST_ALERT_TO=" + user
-                config["RELAY_COST_ALERT_TO"] = user
+                updates = args[args.index("--update-env-vars") + 1]
+                values = dict(pair.split("=", 1) for pair in updates.split(","))
+                assert values == {"RELAY_COST_ALERT_TO": user, "RELAY_DIARY_PRO_USD": "0.15",
+                                  "RELAY_DIARY_MAX_USD": "0.25", "RELAY_DIARY_WELCOME_USD": "0.04"}
+                config.update(values)
             else:
                 assert "--update-env-vars" not in args
             if case == "config":
@@ -96,8 +115,13 @@ def test_beta_only(monkeypatch, case, capsys):
     monkeypatch.setattr(dm, "run", run)
     monkeypatch.setattr(dm, "check", check)
     if case in ("ok", "setup"):
-        dm.main("abcdef0", setup=case == "setup")
+        result = dm.main("abcdef0", setup=case == "setup", expected_old="old")
+        assert result == new
         assert len(writes) == 3 and live != old
+    elif case in ("wrong-revision", "missing-copy", "bad-cutover", "secret"):
+        with pytest.raises(RuntimeError):
+            dm.main("abcdef0", setup=True, expected_old="ld" if case == "wrong-revision" else "old")
+        assert not writes
     elif case == "status":
         dm.main()
         assert not writes
@@ -106,3 +130,22 @@ def test_beta_only(monkeypatch, case, capsys):
             dm.main("abcdef0")
         assert not any("--to-revisions" in args for args in writes)
     assert "private-value" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("bad", ["", "tomorrow", "-1", "1.5", "0" * 12, None])
+def test_setup_rejects_invalid_cutover(bad):
+    env = {"RELAY_MAIL_KEY": {}, "RELAY_CREDIT_CYCLES_FROM": {"value": bad}}
+    with pytest.raises(RuntimeError, match="RELAY_CREDIT_CYCLES_FROM"):
+        dm.setup_updates(env, "qa@example.invalid")
+
+
+def test_setup_retains_other_secrets_and_reuses_matching_settings():
+    mail = {"name": "RELAY_MAIL_KEY", "valueFrom": {"secretKeyRef": {"name": "mail"}}}
+    env = {"RELAY_MAIL_KEY": mail, "RELAY_CREDIT_CYCLES_FROM": {"value": "0"}}
+    user = "qa@example.invalid"
+    assert dm.setup_updates(env, user)[0] == "--update-env-vars"
+    assert dm.setup_updates(env, user) == []
+    assert env["RELAY_MAIL_KEY"] == mail
+    env["RELAY_COST_ALERT_TO"] = {"valueFrom": {"secretKeyRef": {"name": "secret"}}}
+    with pytest.raises(RuntimeError, match="secret binding"):
+        dm.setup_updates(env, user)

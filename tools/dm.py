@@ -86,7 +86,27 @@ def check(url):
             time.sleep(3)
 
 
-def main(prefix=None, setup=False):
+def setup_updates(previous, account):
+    """Prepare only the requested Beta overrides and the expected post-deploy environment."""
+    require("RELAY_MAIL_KEY" in previous, "Beta email sender is not configured.")
+    cutover = previous.get("RELAY_CREDIT_CYCLES_FROM", {"value": "0"})
+    raw = cutover.get("value")
+    require("valueFrom" not in cutover and isinstance(raw, str)
+            and re.fullmatch(r"[0-9]{1,11}", raw.strip()) and int(raw) <= time.time(),
+            "Check RELAY_CREDIT_CYCLES_FROM. Beta requires immediate subscription cycles.")
+    desired = {"RELAY_COST_ALERT_TO": account, "RELAY_DIARY_PRO_USD": "0.15",
+               "RELAY_DIARY_MAX_USD": "0.25", "RELAY_DIARY_WELCOME_USD": "0.04"}
+    changed = []
+    for name, value in desired.items():
+        current = previous.get(name, {})
+        require("valueFrom" not in current, f"Refusing to replace secret binding for {name}.")
+        if current.get("value") != value:
+            changed.append(name + "=" + value)
+    previous.update({k: {"name": k, "value": v} for k, v in desired.items()})
+    return ["--update-env-vars", ",".join(changed)] if changed else []
+
+
+def main(prefix=None, setup=False, *, expected_old=None):
     account = run("gcloud", "config", "get-value", "account").lower()
     require(hashlib.sha256(account.encode()).hexdigest() == OPERATOR,
             "Select the DeskMemory Google account in Cloud Shell first.")
@@ -105,6 +125,8 @@ def main(prefix=None, setup=False):
     require(len(traffic) == 1 and list(traffic.values()) == [100], "Unexpected traffic split. Inspect Beta.")
     old = next(iter(traffic))
     print(f"Beta   {old}   100%", flush=True)
+    if expected_old is not None:
+        require(old == SERVICE + "-" + expected_old, "Unexpected serving revision. Inspect Beta first.")
     check(status["url"])
     print("Readiness   4/4", flush=True)
     if not prefix:
@@ -115,17 +137,14 @@ def main(prefix=None, setup=False):
     require(previous and previous == environment(doc["spec"]["template"]["spec"]),
             "Service settings differ from the serving revision. Review changes first.")
     require(previous.get("USAGE_BACKEND", {}).get("value") == "firestore", "Check the Beta usage backend.")
-    updates = []
-    if setup:
-        require("RELAY_MAIL_KEY" in previous, "Beta email sender is not configured.")
-        target = "RELAY_COST_ALERT_TO"
-        if target in previous:
-            require(previous[target].get("value") == account, "Alert destination already configured differently.")
-        else:
-            previous[target] = {"name": target, "value": account}
-            updates = ["--update-env-vars", target + "=" + account]
+    updates = setup_updates(previous, account) if setup else []
     with tempfile.TemporaryDirectory(prefix="dm-beta-") as tmp:
         src, sha = source(Path(tmp), prefix)
+        if setup:
+            dockerfile = (src / "Dockerfile").read_text(encoding="utf-8")
+            require(any(parts and parts[0].upper() == "COPY" and "cost_alerts.py" in parts[1:-1]
+                        for parts in map(str.split, dockerfile.splitlines())),
+                    "Dockerfile must explicitly COPY cost_alerts.py.")
         tag = "dm-" + sha[:9] + "-" + secrets.token_hex(3)
         new = SERVICE + "-" + tag
         print(f"Commit   {sha}\nCandidate   {new}   0%", flush=True)
@@ -163,12 +182,13 @@ def main(prefix=None, setup=False):
         run("gcloud", "run", "services", "update-traffic", SERVICE, *flags, "--remove-tags", tag)
     except (RuntimeError, subprocess.TimeoutExpired):
         print(f"Deployment passed. Remove unused Beta tag {tag}.", file=sys.stderr)
+    return new
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("commit", nargs="?", help="Exact main commit or unique prefix (minimum 7)")
-    parser.add_argument("--setup", action="store_true", help="Set the verified operator as Beta cost alert recipient")
+    parser.add_argument("--setup", action="store_true", help="Set Beta cost alerts and daily organization budgets")
     args = parser.parse_args()
     if args.setup and not args.commit:
         parser.error("--setup requires a commit")
