@@ -1090,3 +1090,62 @@ def test_gift_example_stays_local(data, monkeypatch):
     assert api._gift_example(owner)["topic"] == "study"
     consent.configure(folder, False)
     assert api._gift_example(owner) is None
+
+
+def test_suggestion_lifetime_and_private_topics(data, monkeypatch):
+    from deskmemory import consent
+    from deskmemory.privacy import load_settings, save_settings
+    folder, _ = data
+    api = api_of(folder)
+    now = time.time() + 10000
+    monkeypatch.setattr(time, "time", lambda: now)
+    consent.configure(folder, True)
+    cfg = load_settings(folder)
+    cfg.ai_enabled = True
+    cfg.ai_provider = "relay"
+    save_settings(folder, cfg)
+    now += 700
+    owner = "user@example.com"
+    end = now + 30*86400
+    me = dict(signed_in=True, user=owner, plan="welcome", welcome={"gift_until": end})
+    api._me_real = lambda: me
+    sent = []
+    pairs = [["study", "What did I study?"]] * 5
+    api._relay_post = lambda path, body: sent.append((path, body)) or {"pairs": pairs}
+
+    def add(text):
+        for age in range(1, 705, 100):
+            api.store.add(ts=now-age, image_path="capture.webp", dhash="1", app="editor",
+                          window_title="Private", size=(40, 30), text=text)
+
+    req = dict(owner=owner, lang="zh-Hans", refresh=True)
+    add("Alice 的作业")
+    assert api.suggestions(req)["pairs"] == pairs
+    assert sent == [("/v1/suggestions", dict(owner=owner, lang="zh-Hans", tags=["homework"], source="gift"))]
+    now += 1000
+    add("Python Bob")
+    assert api.suggestions(req)["pairs"] == pairs
+    assert len(sent) == 1
+    now += 86400
+    add("Alice 的作业")
+    api.suggestions(req)
+    assert len(sent) == 1
+    now += 1500
+    add("密码 python")
+    api.suggestions(req)
+    assert len(sent) == 1
+    now = end
+    add("Python Bob")
+    me.update(plan="free")
+    assert api.suggestions(req)["pairs"] == pairs
+    me.update(plan="pro", why="paid", plan_until=now+86400, points_limit=9000)
+    assert api.suggestions(req)["pairs"] == pairs
+    assert len(sent) == 1
+    api.set_settings(dict(hint_member=True, owner=owner))
+    assert api.suggestions(req)["member"]
+    assert len(sent) == 2 and sent[-1][1]["source"] == "member"
+    api.set_settings(dict(ai_enabled=False))
+    assert not api.suggestions(req)["member"]
+    me.update(user="other")
+    assert api.suggestions(req) == {}
+    assert not api.suggestions(dict(req, owner="other"))["pairs"]

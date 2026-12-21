@@ -2663,3 +2663,63 @@ def test_maintenance_cache_and_recovery(relay, monkeypatch):
     assert r._maintenance_times() == {"ai":123}
     r._maint_state = (None, 0, {})
     assert c.get("/v1/maintenance").status_code == 503
+
+
+def test_suggestions_free_window_cooldown_and_paid_opt_in(relay, monkeypatch):
+    r, c, sent = relay
+    monkeypatch.delenv("RELAY_PLANS")
+    start = now = time.time()
+    monkeypatch.setattr(r.time, "time", lambda: now)
+    user = "a@example.com"
+    end = start + 30 * 86400
+    acct = dict(plan="welcome", why="welcome", until=0, welcomed_at=start, gift_until=end)
+    r.usage.set_account(user, acct)
+    pairs = [[s, "What about " + s + "?"] for s in ("essay", "study", "lecture", "math", "assignment")]
+
+    def fake(model, payload):
+        sent.append((model, payload))
+        return 200, {"usageMetadata": {"promptTokenCount": 200, "candidatesTokenCount": 200},
+                     "candidates": [{"content": {"parts": [{"text": json.dumps(pairs)}]}}]}
+    monkeypatch.setattr(r, "forward", fake)
+
+    def update(**options):
+        req = dict(owner=user, lang="en", source="gift", tags=["study"])
+        return c.post("/v1/suggestions", headers=auth(r), json={**req, **options})
+
+    assert update(tags=["Private text"]).status_code == 400
+    assert update(owner="someone").status_code == 403
+    assert update(source="member").status_code == 403
+    assert update().json() == {"points": 0, "pairs": pairs}
+    assert r.usage.used(user, "gift") == 0
+    assert r.usage.used("_free_usd", "usd-" + r.period_key("day")) > 0
+    now += 14399
+    assert update().status_code == 409
+    now += 1
+    assert update(lang="zh-Hans").status_code == 200
+    now += 14400
+    assert update().status_code == 429
+    assert len(sent) == 2
+    now = end
+    assert update().status_code == 403
+    assert update(source="member").status_code == 403
+    r.usage.set_account(user, dict(acct, plan="pro", why="paid", until=end+86400))
+    assert update().status_code == 403
+    assert len(sent) == 2
+    assert update(source="member").json() == {"pairs": pairs, "points": 1}
+    period = r.period_key("month")
+    assert r.usage.used(user, period) == 1
+    r.usage.charge(user, 8999, period)
+    r.usage.charge(user, 100, "credits-bought")
+    now += 14400
+    assert update(source="member").status_code == 429
+    assert len(sent) == 3 and r.usage.used(user, "credits-used") == 0
+
+
+def test_suggestions_invalid_output_does_not_bill(relay):
+    r, c, sent = relay
+    user = "a@example.com"
+    r.usage.set_account(user, dict(plan="pro", why="paid", until=time.time()+86400))
+    result = c.post("/v1/suggestions", headers=auth(r), json=dict(
+        source="member", owner=user, lang="zh-Hant", tags=["homework"]))
+    assert result.json() == {"pairs": []}
+    assert len(sent) == 1 and not r.usage.used(user, r.period_key("month"))

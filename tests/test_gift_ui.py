@@ -282,3 +282,40 @@ saved="off";
 await bootAsk();
 assert.equal(shows,10);
 """)
+
+
+def test_placeholder_cache_and_expiry(gift_js):
+    html = (Path(__file__).parents[1] / "deskmemory/web/index.html").read_text(encoding="utf8")
+    js = html[html.index("let phI ="):html.index("window.addEventListener(\"focus\", () => syncHints")]
+    run_gift(js + """
+const assert = require("node:assert/strict");
+const LANG="en", settings={ai_enabled:true}, $=()=>({value:""}), paintPh=()=>{};
+const calls=[], t=(key,value)=>value||["generic"];
+let now=1700000000000;
+Date.now=()=>now;
+document.hasFocus=()=>true;
+const me={user:"A", signed_in:true, plan:"welcome", welcome:{gift_until:now/1000+1800}};
+const api=async (url,body)=>{
+  calls.push(body);
+  return {pairs:[["math","Which topic?"],["essay","What did I write?"]]};
+};
+""", """
+syncHints();
+await Promise.resolve();
+assert.equal(calls.length,1);
+assert.equal(calls[0].refresh,true);
+assert.equal(phText("ask",0),"Which topic?");
+assert.equal(phText("search",1),"essay");
+now+=1800000;
+syncHints();
+assert.equal(calls.length,1);
+assert.equal(phText("search",0),"math");
+assert.equal(phText("ask",2),"generic");
+me.user="B";
+assert.equal(phText("search",0),"generic");
+syncHints();
+clearHints();
+await Promise.resolve();
+assert.equal(calls[1].refresh,false);
+assert.equal(phText("search",0),"generic");
+""")

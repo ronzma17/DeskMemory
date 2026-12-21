@@ -497,6 +497,18 @@ class Api:
                 s.diary_model = choice
         if type(body.get("ai_enabled")) is bool:
             s.ai_enabled = body["ai_enabled"]
+            if not s.ai_enabled:
+                s.hint_member = ""
+        if type(body.get("hint_member")) is bool:
+            if body["hint_member"]:
+                m = self._me_real()
+                if (not s.ai_enabled or self._preview() or not m.get("signed_in") or
+                        m.get("user") != body.get("owner") or m.get("why") != "paid" or
+                        m.get("plan") not in ("pro", "max")):
+                    return {"error": "not_paid"}
+                s.hint_member = self._hint_key(m["user"])
+            else:
+                s.hint_member = ""
         if isinstance(body.get("skip_login"), bool):
             s.skip_login = body["skip_login"]
         if body.get("theme") in THEMES:
@@ -937,6 +949,127 @@ class Api:
             self._me = None
         return result
 
+    _hint_words = {
+        "homework": ("homework", "assignment", "作业", "作業"),
+        "study": ("lecture", "syllabus", "coursework", "study", "学习", "學習", "课程", "課程", "课件", "課件", "复习", "複習"),
+        "code": ("python", "javascript", "typescript", "traceback", "debug", "编程", "程式碼"),
+        "meeting": ("agenda", "meeting notes", "会议纪要", "會議紀要"),
+        "sheet": ("excel", "spreadsheet", "worksheet", "电子表格", "試算表"),
+        "recipe": ("recipe", "ingredients", "食谱", "食譜", "食材"),
+        "math": ("math", "数学", "數學"), "calculus": ("calculus", "微积分", "微積分"),
+        "physics": ("physics", "物理"), "chemistry": ("chemistry", "化学", "化學"),
+        "biology": ("biology", "生物"), "writing": ("essay", "写作", "寫作"),
+        "presentation": ("powerpoint", "slides", "演示文稿", "簡報"),
+        "interview": ("interview", "面试", "面試"), "resume": ("resume", "简历", "履歷"),
+        "design": ("figma", "design", "设计", "設計"), "travel": ("flight", "航班"),
+        "project": ("project", "项目", "專案"), "reading": ("chapter", "章节", "章節"),
+        "schedule": ("schedule", "日程"), "statistics": ("statistics", "统计学", "統計學"),
+        "python": ("python",), "javascript": ("javascript",), "typescript": ("typescript",),
+        "excel": ("excel",), "lecture": ("lecture",), "assignment": ("assignment",),
+    }
+
+    @staticmethod
+    def _sensitive_screens(texts):
+        return any(re.search(
+                r"password|passcode|verification code|bank account|medical record|patient id|"
+                r"密码|密碼|验证码|驗證碼|银行卡|銀行卡|病历|病歷", t) for t in texts)
+
+    @staticmethod
+    def _hint_key(owner):
+        return hashlib.sha256(owner.encode()).hexdigest()
+
+    def _hint_tags(self, since, now, first):
+        """Reduce recent activity to repeated, non-personal vocabulary on device."""
+        from .uploads import UPLOAD_APP
+        with self.store.lock:
+            rows = self.store.conn.execute(
+                "SELECT id,ts FROM captures WHERE ts>? AND ts<=? AND app IS NOT ? ORDER BY ts DESC LIMIT 4000",
+                (since, now, UPLOAD_APP)).fetchall()
+            if len(rows) < 2 or now - rows[0][1] > 600:
+                return []
+            if not first and sum(min(a[1] - b[1], self.WELCOME_GAP) for a, b in zip(rows, rows[1:])) < 600:
+                return []
+            texts = [self.store.capture_text(row[0])[:8000].lower() for row in rows[:24]]
+        if self._sensitive_screens(texts):
+            return []
+        tags = []
+        for topic, words in self._hint_words.items():
+            pattern = re.compile("|".join(r"\b" + w + r"\b" if w.isascii() else w for w in words))
+            count = sum(bool(pattern.search(text)) for text in texts)
+            if count >= 2 and count * 4 >= len(texts):
+                tags.append((count, topic))
+        return [tag for _, tag in sorted(tags, reverse=True)[:8]]
+
+    def suggestions(self, body):
+        from . import cloud
+        owner = body.get("owner")
+        if not isinstance(owner, str) or not owner or self._preview():
+            return {}
+        cfg = self._settings()
+        if cfg.ai_provider != "relay":
+            return {}
+        me = self._me_real()
+        if not me.get("signed_in") or me.get("user") != owner:
+            return {}
+        key = self._hint_key(owner)
+        lang = body.get("lang")
+        if lang not in ("en", "zh-Hans", "zh-Hant"):
+            return {}
+        now = time.time()
+        since = consent.since(self.data_dir)
+        with self.store.lock:
+            if self.store.get_meta(cloud.OWNER) not in (None, "", owner):
+                return {}
+            state = json.loads(self.store.get_meta("suggestions") or "{}")
+        if state.get("owner") != key:
+            state = {"owner": key}
+        pairs = state.get("pairs", []) if state.get("lang") == lang else []
+        cached = {"pairs": pairs, "member": cfg.hint_member == key}
+        if not since or not cfg.ai_enabled or body.get("refresh") is not True:
+            return cached
+        gift = (me.get("welcome") or {}).get("gift_until") or 0
+        if gift > now:
+            source = "gift"
+        elif (cfg.hint_member == key and me.get("plan") in ("pro", "max") and me.get("why") == "paid"
+              and (me.get("plan_until") or 0) > now and (me.get("points_limit") or 0) >
+              (me.get("points_used") or 0) + (me.get("lesson_left") or 0)):
+            source = "member"
+        else:
+            return cached
+        last = state.get("last", 0)
+        today = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        count = state.get("count", 0) if last >= today else 0
+        if count >= 2 or now - last < 14400 or now < state.get("retry", 0):
+            return cached
+        first = source == "gift" and not last and gift - 30 * 86400 <= now < gift - 30 * 86400 + 600
+        tags = self._hint_tags(max(since, last, now - 600 if first else today), now, first)
+        if not tags or (set(tags) == set(state.get("tags", [])) and state.get("lang") == lang):
+            return cached
+        # A second window may already be generating, or Forget may have cleared the cache.
+        with self.store.lock:
+            current = json.loads(self.store.get_meta("suggestions") or "{}")
+            if current.get("owner") == key and current != state:
+                return cached
+            if not current and last:
+                return {}
+            state["retry"] = now + 900
+            reservation = json.dumps(state)
+            self.store.set_meta("suggestions", reservation)
+        result = self._relay_post("/v1/suggestions", {"owner": owner, "source": source, "lang": lang, "tags": tags})
+        fresh = result.get("pairs")
+        if not (isinstance(fresh, list) and len(fresh) == 5 and all(
+                isinstance(pair, list) and len(pair) == 2 and all(isinstance(x, str) and 0 < len(x) <= 64
+                                                                 for x in pair) for pair in fresh)):
+            return cached
+        if result.get("points"):
+            self._me = None
+        with self.store.lock:
+            if self.store.get_meta("suggestions") != reservation or consent.since(self.data_dir) != since:
+                return {}
+            state.update(pairs=fresh, last=now, count=count + 1, lang=lang, tags=tags)
+            self.store.set_meta("suggestions", json.dumps(state))
+        return {**cached, "pairs": fresh, "charged": bool(result.get("points"))}
+
     def _gift_example(self, owner: str) -> dict | None:
         """Use recent local OCR only. Never return free-form OCR or window titles."""
         from . import cloud
@@ -954,18 +1087,9 @@ class Api:
             texts = [self.store.capture_text(cid)[:8000].lower() for cid, in rows]
         # Only offer a known search term present on multiple screens. Avoid guessing
         # about personal topics, and use the neutral lesson if the activity is mixed.
-        if len(texts) < 2 or any(re.search(
-                r"password|passcode|verification code|bank account|medical record|patient id|"
-                r"密码|密碼|验证码|驗證碼|银行卡|銀行卡|病历|病歷", t) for t in texts):
+        if len(texts) < 2 or self._sensitive_screens(texts):
             return None
-        topics = {
-            "homework": ("homework", "assignment", "作业", "作業"),
-            "study": ("lecture", "syllabus", "coursework", "study", "学习", "學習", "课程", "課程", "课件", "課件", "复习", "複習"),
-            "code": ("python", "javascript", "typescript", "traceback", "debug", "编程", "程式碼"),
-            "meeting": ("agenda", "meeting notes", "会议纪要", "會議紀要"),
-            "sheet": ("excel", "spreadsheet", "worksheet", "电子表格", "試算表"),
-            "recipe": ("recipe", "ingredients", "食谱", "食譜", "食材"),
-        }
+        topics = {k: self._hint_words[k] for k in ("homework", "study", "code", "meeting", "sheet", "recipe")}
         matches = []
         for topic, terms in topics.items():
             for term in terms:
@@ -2375,6 +2499,9 @@ class Api:
         preview = bool(body.get("preview"))
         if not preview and not ticket_ok:
             self._use_ticket(body.get("ticket"))
+        if not preview:
+            with self.store.lock:
+                self.store.set_meta("suggestions", "")
         if isinstance(body.get("ranges"), list) and not body.get("all"):
             ranges = [(float(a), float(b)) for a, b in body["ranges"][:2000] if float(b) > float(a)]
             if preview:
@@ -4221,6 +4348,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.file_open(body))
                 if url.path == "/api/notes":
                     return self._json(api.notes_set(body))
+                if url.path == "/api/suggestions":
+                    return self._json(api.suggestions(body))
                 if url.path == "/api/welcome":
                     return self._json(api.welcome_progress(visible=True))
                 if url.path == "/api/welcome/claim":
@@ -4452,6 +4581,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.favs_list())
                 if url.path == "/api/notes":
                     return self._json(api.notes_all())
+                if url.path == "/api/suggestions":
+                    return self._json(api.suggestions(body))
                 if url.path == "/api/welcome":
                     return self._json(api.welcome_progress())
                 if url.path == "/api/cloud/space":

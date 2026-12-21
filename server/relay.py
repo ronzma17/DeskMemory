@@ -561,8 +561,8 @@ def diary_slot(body):
     return "refresh-" + slot
 
 
-def check_refresh(last, now):
-    remaining = last + DIARY_COOLDOWN - now
+def check_refresh(last, now, cooldown=DIARY_COOLDOWN):
+    remaining = last + cooldown - now
     if last and remaining > 0:
         raise HTTPException(409, "diary refresh cooldown", headers={"Retry-After": str(remaining)})
 
@@ -585,7 +585,7 @@ def _spend_rewards(lots, cost):
     return cost - remaining
 
 
-def _lease_change(active, ticket, reservation, read, diary=None):
+def _lease_change(active, ticket, reservation, read, diary=None, member_only=False):
     # Leases expire if a worker dies. Never store prompts or AI responses here.
     now = time.time()
     live = {k: v for k, v in active.items() if v["expires"] > now and k != ticket}
@@ -593,7 +593,9 @@ def _lease_change(active, ticket, reservation, read, diary=None):
         return live
     period, limit, cost = reservation
     busy = HTTPException(503, "Another answer is in progress. Please try again shortly.")
-    if len(live) >= 2:
+    if member_only and limit - read(period) < cost:
+        raise HTTPException(429, "Insufficient subscription points")
+    if len(live) >= 2 or (member_only and live):
         raise busy
     if cost:
         balance = max(0, limit - read(period))
@@ -752,12 +754,12 @@ class Usage:
                 self.db.execute("UPDATE accounts SET data=? WHERE user=?", (json.dumps(acct), user))
             return result
 
-    def lease(self, user, ticket, reservation=None, *, diary=None):
+    def lease(self, user, ticket, reservation=None, *, diary=None, member_only=False):
         key = _hashed("inflight", user)
         with self.lock, self.db:
             # Take the SQLite writer lock before reading balances.
             self.db.execute("INSERT OR IGNORE INTO accounts VALUES (?, '{}')", (key,))
-            live = _lease_change(self.get_account(key), ticket, reservation, lambda k: self.used(user, k), diary)
+            live = _lease_change(self.get_account(key), ticket, reservation, lambda k: self.used(user, k), diary, member_only)
             if live:
                 self.db.execute("UPDATE accounts SET data=? WHERE user=?", (json.dumps(live), key))
             else:
@@ -796,12 +798,12 @@ class Usage:
             self.db.commit()
             return n + cost
 
-    def take_diary(self, user, limit, period, slot, *, ticket=None):
+    def take_diary(self, user, limit, period, slot, *, ticket=None, cooldown=DIARY_COOLDOWN):
         # Acquire SQLite's write lock before reading either counter, even across processes.
         with self.lock, self.db:
             self.db.execute("INSERT OR IGNORE INTO usage VALUES (?, ?, 0)", (user, slot))
             now = int(time.time())
-            check_refresh(self.used(user, slot), now)
+            check_refresh(self.used(user, slot), now, cooldown)
             used = self.used(user, period)
             if used >= limit:
                 raise HTTPException(429, _over(limit, period))
@@ -1048,7 +1050,7 @@ class FirestoreUsage:
             return result
         return update(self.db.transaction())
 
-    def lease(self, user, ticket, reservation=None, *, diary=None):
+    def lease(self, user, ticket, reservation=None, *, diary=None, member_only=False):
         from google.cloud import firestore
         ref = self._ref(user, "inflight")
 
@@ -1060,7 +1062,7 @@ class FirestoreUsage:
                     return sum(_live_rewards(data.get("lots", {})).values())
                 return data.get("n", 0)
             active = (ref.get(transaction=tx).to_dict() or {}).get("leases", {})
-            live = _lease_change(active, ticket, reservation, read, diary)
+            live = _lease_change(active, ticket, reservation, read, diary, member_only)
             tx.set(ref, {"user": user, "day": "inflight", "leases": live})
         change(self.db.transaction())
 
@@ -1105,7 +1107,7 @@ class FirestoreUsage:
             return n + cost
         return bump(self.db.transaction())
 
-    def take_diary(self, user, limit, period, slot, *, ticket=None):
+    def take_diary(self, user, limit, period, slot, *, ticket=None, cooldown=DIARY_COOLDOWN):
         from google.cloud import firestore
         counter, timer = self._ref(user, period), self._ref(user, slot)
 
@@ -1113,7 +1115,7 @@ class FirestoreUsage:
         def claim(tx):
             last = (timer.get(transaction=tx).to_dict() or {}).get("n", 0)
             now = int(time.time())
-            check_refresh(last, now)
+            check_refresh(last, now, cooldown)
             used = (counter.get(transaction=tx).to_dict() or {}).get("n", 0)
             if used >= limit:
                 raise HTTPException(429, _over(limit, period))
@@ -4486,6 +4488,107 @@ def _grant_gift(user, acct, device_used, mailbox_used, count, now):
                 welcomed_at=now, gift_until=end)
     return {"claimed": True, "days": WELCOME_DIARY_DAYS, "points": w["points"],
             "until": end, "diary_until": end}
+
+
+# Fixed vocabulary only. Never accept an arbitrary question or OCR through the gift.
+_HINT_TAGS = frozenset("""
+homework study code meeting sheet recipe math physics biology writing presentation
+interview resume design travel project reading schedule statistics chemistry
+python javascript typescript excel calculus lecture assignment
+""".split())
+
+
+def _hint_pairs(data):
+    try:
+        parts = data["candidates"][0]["content"]["parts"]
+        pairs = json.loads("".join(p["text"] for p in parts if not p.get("thought")))
+        if not isinstance(pairs, list) or len(pairs) != 5:
+            return []
+        for pair in pairs:
+            if not isinstance(pair, list) or len(pair) != 2:
+                return []
+            for text, limit in zip(pair, (24, 64)):
+                if (not isinstance(text, str) or not 1 <= len(text.strip()) <= limit
+                        or not re.fullmatch(r"[\w \-’'?,，。？、]+", text)
+                        or re.search(r"\d|password|passcode|验证码|密码|密碼|驗證碼", text, re.I)):
+                    return []
+        if any(len(set(column)) != 5 for column in zip(*pairs)):
+            return []
+        return pairs
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError):
+        return []
+
+
+@app.post("/v1/suggestions")
+def suggestions(body: dict, authorization: str | None = Header(None)):
+    user = user_of(authorization)
+    if notice := _paused("ai"):
+        return notice
+    tags = body.get("tags")
+    language = {"en": "English", "zh-Hans": "Simplified Chinese", "zh-Hant": "Traditional Chinese"}.get(
+        str(body.get("lang")))
+    if (not language or not isinstance(tags, list) or not 1 <= len(tags) <= 8 or
+            any(not isinstance(tag, str) or tag not in _HINT_TAGS for tag in tags)):
+        raise HTTPException(400, "Invalid topics")
+    if body.get("owner") != user:
+        raise HTTPException(403, "Account changed")
+    now = time.time()
+    acct = account(user)
+    plan = plan_of(user, acct, now)
+    start = acct.get("welcomed_at") or 0
+    gift = bool(start and start <= now < min(acct.get("gift_until") or 0, start + 30 * 86400))
+    member = plan["name"] in PAID and plan["why"] == "paid" and plan["per"] == "month"
+    # Never convert an expired free request into a charge.
+    if not (gift and body.get("source") == "gift" or
+            not gift and member and body.get("source") == "member"):
+        raise HTTPException(403, "Local suggestions only")
+    if FLASH_LITE not in selectable(plan) or FLASH_LITE in manual_models():
+        raise HTTPException(503, "Suggestions unavailable")
+    usage = get_usage()
+    day = period_key("day", now)
+    if gift and free_cap_usd() > 0 and usage.used("_free_usd", "usd-" + day) >= free_cap_usd() * 1e6:
+        raise HTTPException(503, "Daily gift budget reached")
+    prompt = (f"In {language}, suggest five distinct pairs for a private screen history app. "
+              "Return ONLY a JSON array of five [short search keyword, short first person recall question] "
+              "string pairs. Keywords up to 24 characters, questions up to 64. No digits, names, personal "
+              "details, secrets or invented facts. Use these recent topics, most frequent first: " + ", ".join(tags))
+    payload = {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
+               "generationConfig": {"maxOutputTokens": 512, "responseMimeType": "application/json"}}
+    period = period_key(plan["per"], now)
+    ticket = None
+    if not gift:
+        reserve = request_cost(FLASH_LITE, {"promptTokenCount": len(prompt.encode()) + 256,
+                                           "candidatesTokenCount": 512})[1]
+        ticket = os.urandom(16).hex()
+        usage.lease(user, ticket, (period, plan["points"], reserve), member_only=True)
+    try:
+        # Reserve attempts before provider I/O, across devices. Gift days start
+        # at claim time so a 30-day gift can never span 31 daily allowances.
+        bucket = "gift-" + str(int((now - start) // 86400)) if gift else day
+        usage.take_diary(user, 2, "hints-" + bucket, "hints-last", cooldown=14400)
+        status, data = forward(FLASH_LITE, payload)
+        if status != 200:
+            return {"pairs": []}
+        meta = data.get("usageMetadata") or {}
+        usd, points = request_cost(FLASH_LITE, meta)
+        if gift:
+            usage.charge("_free_usd", round(usd * 1e6), "usd-" + day)
+        try:
+            usage.add_tokens(user, FLASH_LITE, int(meta.get("promptTokenCount", 0)),
+                             int(meta.get("candidatesTokenCount", 0)) + int(meta.get("thoughtsTokenCount", 0)),
+                             int(meta.get("cachedContentTokenCount", 0)), usd)
+        except Exception:
+            pass  # Statistics must not prevent returning the completed batch.
+        pairs = _hint_pairs(data)
+        if not pairs:
+            return {"pairs": []}
+        if not gift:
+            # This counter is the subscription alone, never lessons or top-ups.
+            usage.take(user, plan["points"], points, period)
+        return {"pairs": pairs, "points": 0 if gift else points}
+    finally:
+        if ticket:
+            usage.lease(user, ticket)
 
 
 @app.post("/v1/step")
