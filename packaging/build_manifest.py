@@ -31,6 +31,7 @@ def inputs():
         raise ValueError("pyproject.toml and deskmemory/__init__.py versions differ")
     # Match the modules, entry point, data and icon generator in deskmemory.spec.
     files = [*package.rglob("*.py"), package / "web/index.html", package / "web/clipboard.html",
+             Path("server/__init__.py"), Path("server/memory_scope.py"),
              Path("site/plans.js"), Path("site/plans.css"), Path("pyproject.toml"), Path("requirements.txt"),
              Path("packaging/build.ps1"), Path("packaging/deskmemory.spec"), Path("packaging/launcher.py"),
              Path("packaging/make_icon.py"), Path("packaging/build_manifest.py")]

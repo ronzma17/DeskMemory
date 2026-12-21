@@ -3171,7 +3171,7 @@ class Api:
     def ask(self, question: str, chat: str = "", model: str = "", attach: dict | None = None,
             *, online: bool = False) -> dict:
         from .__main__ import make_asker
-        from .ask import ProviderError
+        from .ask import ProviderError, scope
         from .config import Config
         # Check the real plan before reading private context or writing a turn.
         # A preview never grants access, and a paid pack works independently.
@@ -3187,11 +3187,13 @@ class Api:
         if model and model != "auto":
             asker.auto = None
             asker.provider.model = model
+        asker.lang = cfg.ui_lang
         clips = []
         if online:
             if attach or not question.strip() or len(question) > 1200:
                 return {"error": "Invalid web query"}
-        if not online and self.clips and self.clips.history.prefs.get("ai") == "1":
+        if (not online and self.clips and self.clips.history.prefs.get("ai") == "1"
+                and not scope.preflight(question, supplied=bool(attach))):
             clips = self.clips.history.matches(question)
             if clips:
                 asker.clip_context = json.dumps([
@@ -3204,7 +3206,8 @@ class Api:
                      + str(attach["text"])[:ATTACH_CHARS])
         old = self.chat_get(chat) if chat else None
         turns = (old or {}).get("turns", [])
-        history = [(x["q"], x["answer"]) for x in turns if x.get("answer")]
+        history = [(x["q"], x["answer"], x["memory"]) if x.get("memory") else (x["q"], x["answer"])
+                   for x in turns if x.get("answer")]
         att_name = (attach or {}).get("name", "") if attach else ""
         if chat:
             # 12-09: the question is saved the moment you send it (the chat shows up in the list
@@ -3260,7 +3263,7 @@ class Api:
         out = {"clips": clips, "answer": a.text, "sources": src, "files": getattr(a, "files", []), "sites": getattr(a, "sites", []),
                "sent": a.sent, "steps": a.steps,
                "s": round(time.perf_counter() - t0, 1), "model": a.model,
-               "points": getattr(asker.provider, "spent", None), "turn": len(turns) + 1}
+               "points": getattr(asker.provider, "spent", 0 if a.model == "DeskMemory" else None), "turn": len(turns) + 1}
         if online:
             out.update(online=True, widget=a.widget)
         if getattr(asker.provider, "quota_reached", None) == "points":
@@ -3268,6 +3271,8 @@ class Api:
         if chat:      # kept for the Chats page ("sent", the context shown once, is not kept)
             turn = {"q": question, "att": att_name, "ts": time.time(),
                     **{k: out[k] for k in ("answer", "sources", "files", "sites", "steps", "s", "model", "points")}}
+            if getattr(a, "memory", None):
+                turn["memory"] = a.memory
             if online:
                 turn.update(online=True, widget=a.widget)
             self._finish_turn(chat, turn)

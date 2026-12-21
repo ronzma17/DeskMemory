@@ -15,7 +15,7 @@ datas = [(ROOT + "\\deskmemory\\web\\index.html", "deskmemory\\web")]
 datas += [(ROOT + "\\site\\plans." + ext, "site") for ext in ("js", "css")]
 datas += [(ROOT + "\\deskmemory\\web\\clipboard.html", "deskmemory\\web")]
 binaries = []
-hidden = ["pystray._win32"]
+hidden = ["pystray._win32", "server.memory_scope"]
 
 # Packages that load parts of themselves by name at run time; PyInstaller can't see
 # those imports by reading the code, so we list everything in them.
@@ -36,9 +36,15 @@ a = Analysis(
     hiddenimports=hidden,
     # not needed on the PC; numpy/scipy/pywt came only from the old imagehash package.
     # 12-15: tkinter IS needed now: the screenshot tool's window (snip.py)
-    excludes=["pytest", "server", "fastapi", "uvicorn", "numpy", "scipy", "pywt"],
+    excludes=["pytest", "server.relay", "server.auth", "server.mail", "server.anthropic",
+              "server.dashboard", "server.tests", "server.tools",
+              "fastapi", "uvicorn", "numpy", "scipy", "pywt"],
     noarchive=False,
 )
+# The desktop and relay share one pure Python module. Keep the build receipt in sync.
+shared = {name for name, *_ in a.pure if name == "server" or name.startswith("server.")}
+if shared != {"server", "server.memory_scope"}:
+    raise RuntimeError(f"Unexpected server modules in desktop bundle: {sorted(shared)}")
 pyz = PYZ(a.pure)
 
 icon = ROOT + "\\packaging\\deskmemory.ico"

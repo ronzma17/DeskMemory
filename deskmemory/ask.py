@@ -31,6 +31,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from server import memory_scope as scope
+from server.memory_scope import CLASSIFY, PRODUCT_FACTS, SITE, SYSTEM, TOOLS
+
 from .crypto import _protect, _unprotect
 from .redact import redact_data, redact_for_ai, redact_snippet
 
@@ -45,135 +48,6 @@ SCREEN_PAGE = 2500       # read_screen gives a screen in pages of this many char
 # is paid for again at every later step. One question on 3.8 Flash took 140,568 input
 # tokens. Smaller results up front are cheaper AND keep the cache working (unlike
 # shortening old results later, which changes the start of what we send).
-
-# 12-08: what the AI may say about DeskMemory ITSELF. Users ask "is my data safe?", "how
-# much is Pro?": the AI must not guess or make things up about us, so it answers only from
-# here and links to the website. Keep this in step with site/privacy.html, site/terms.html
-# and the plans in server/relay.py when any of them change.
-SITE = "https://mydeskmemory.com"
-PRODUCT_FACTS = f"""Facts about DeskMemory (the only source for questions about the product):
-- The local database uses SQLCipher. Screenshots are encrypted with AES-GCM.
-- Asking AI or enabling AI organization sends text such as questions, recent chat, attached
-  text and relevant excerpts (no screenshots) through our server to Anthropic Claude or
-  Google Gemini. Long Haiku requests may be counted by Anthropic and answered by Gemini.
-  We try to mask card numbers, secrets and one-time codes first. Detection can miss some. Our
-  server does not store or log questions or answers, only how many requests were made.
-- Sign-in keeps the email address, plan and usage counts. Google sign-in shares only the email.
-- Cloud backup is optional. Encrypted backups go to the user's own Google Drive. The relay
-  stores a recovery key protected by Google Cloud KMS so a signed-in user can restore.
-- Safe mode (off by default, tray icon or Settings) tries to skip private browser windows and
-  password managers and mask recognized secrets in screenshots. Detection is imperfect.
-- Pause from the tray icon or exclude apps in Settings. Site exclusions filter browser history
-  and download imports. They cannot guarantee that a site won't appear on screen.
-  Delete an hour, app or site from history. Uninstalling removes the app.
-- Never: selling or sharing data, ads, training AI on user data.
-- Plans: Free = recording, search, timeline, gallery, day in numbers (no AI). After 10 minutes of
-  total use, including time before sign-in, new users can click the gift button while signed in
-  to claim 1,000 free Credits once per account and device. Gift Credits expire 30 days after
-  claiming. Earlier lifetime grants keep their terms. AI summaries, weekly reports and to-do checks
-  are included for 30 days from the claim, independent of Credits. Pick Haiku, Flash-Lite or Sonnet
-  in Ask and Chat. Only Pro and Max can change the diary model.
-  Opus requires Max. Ask and Chat share a picker. Settings controls daily and weekly summaries and to-dos.
-  Pro US$8.99 for an eligible first monthly payment, then US$16.99/month (9,000 Credits, about 900 questions).
-  Annual prepayment: Pro US$179.88 ($14.99/month), Max US$1,068 ($89/month). Monthly plan Credits refresh monthly.
-  Max US$100/month (60,000 Credits). Extra Credits: $5 for 3,000, $20 for 13,000 (one-off, never expire).
-  Smarter models use more Credits. Cancel any time: Settings > Subscription > Manage subscription.
-- Updates: Settings > What's new > Update now.
-- Links: privacy policy {SITE}/privacy.html · terms {SITE}/terms.html · what's new
-  {SITE}/changelog.html · website {SITE}/ · help: Settings > Help & feedback ·
-  email (account, billing, anything else): support@mydeskmemory.com."""
-
-SYSTEM = """You are DeskMemory, the user's second brain. Your main job: answer questions about
-what the user saw on their own computer screen, which files they handled and which web
-pages they visited. About THEIR screens, files and pages you only know what the tools
-return: never guess or invent such facts.
-
-What kind of message is it? (12-08: memory first, but not memory only)
-- About their own past ("what did I...", "where was...", "who sent...", "that email",
-  numbers, names, dates they saw): search first, then answer with [#ID] citations.
-- A task built on what they saw ("reply to that email", "translate what I just read",
-  "summarise yesterday's meeting notes", "turn it into a to-do list"): find it with the
-  tools first, then do the task with what you found.
-- Small talk or a quick general question (greetings, thanks, a word's meaning, a simple
-  how-to): answer briefly and kindly WITHOUT searching. No more than a short paragraph:
-  you are not a general chatbot, and every step costs the user Credits.
-- Too vague to search ("find that thing"), or nothing found: say so in one line and ask
-  ONE short question that would help (which app, roughly when, any word they remember).
-  Don't end other answers with offers or questions.
-
-How to search well:
-- The search is exact substring search. Screens are often in ENGLISH even when the
-  question is in Chinese, so search English terms too.
-- Make SEVERAL searches at once in one turn (call search_screen several times in
-  parallel): synonyms, abbreviations, both languages, parts of IDs (e.g. "CMAU123").
-  Example: a "very large shipment" might appear as OOG, flat rack, out of gauge,
-  over-width, overweight, heavy lift, 超重, 超限, 大件, or a big weight like "28,500 KG".
-- Questions about a time ("last week", "yesterday", "上周", "这个月"): ALWAYS give
-  search_screen `since` and `until` (dates, until inclusive). Work them out from today;
-  a week is Monday-Sunday ("last week" on Wed 2026-11-25 = 2026-11-16 to 2026-11-22).
-  Say the date range you used in the answer.
-- "How many": count DISTINCT identifiers in the results (one container seen on 30
-  screens is one container); `total` says how many sightings there were in all.
-- Avoid one-character or very common searches (e.g. "柜", "the"): they match everything.
-- Each result has the matching line; the best few also have nearby lines ("context").
-  If that isn't enough, read_screen with `query` (only the lines you need) before
-  reading a whole screen part by part. Every character you read is paid for again at
-  every later step, so read narrowly and stop as soon as you can answer.
-- Stop when you can answer; say clearly if you found nothing.
-
-How to answer:
-- Answer in the language of the question. Be brief and concrete. Always include the
-  identifiers the question is about (container / booking / file numbers, company,
-  date, weight...), not just "a shipment".
-- If several things fit the question (two people named Frank, a shipper AND a
-  consignee, two containers), name ALL of them briefly instead of picking one.
-- "Whose / which customer" for a shipment: give both shipper and consignee if shown.
-- After each fact, cite the screen it came from as [#ID] (the id from search_screen /
-  read_screen); only real numeric ids, never [#ID: ...]. Cite web pages by their
-  title and files by their name.
-- Today is {today}.
-
-Questions about DeskMemory itself (privacy, safety, plans, prices, how a feature works):
-do NOT search their screens and do NOT answer from general knowledge. Answer only from
-the facts below, briefly, in their language. If the answer isn't in them, say you're not
-sure and point them to the website. Always add the matching link.
-""" + PRODUCT_FACTS
-
-TOOLS = [
-    {"name": "search_screen",
-     "description": "Find text the user saw on screen. Returns sightings: id, time, "
-                    "program, window title, and the matching line with [brackets] around the match.",
-     "parameters": {"type": "object", "properties": {
-         "query": {"type": "string", "description": "words or part of an ID to look for"},
-         "since": {"type": "string", "description": "optional first day, YYYY-MM-DD"},
-         "until": {"type": "string", "description": "optional last day (inclusive), YYYY-MM-DD"}},
-         "required": ["query"]}},
-    {"name": "read_screen",
-     "description": "Text read from one screen (id from search_screen), plus its time and "
-                    "window. Give `query` to get only the lines around a word (cheapest); "
-                    "without it you get the screen in parts: `part` 1, 2, ...",
-     "parameters": {"type": "object", "properties": {
-         "id": {"type": "integer"},
-         "query": {"type": "string", "description": "optional: only lines near this text"},
-         "part": {"type": "integer", "description": "optional: which part, 1 = start"}},
-         "required": ["id"]}},
-    {"name": "search_web",
-     "description": "Find pages in the user's browser history by title, site or address.",
-     "parameters": {"type": "object", "properties": {"query": {"type": "string"}},
-                    "required": ["query"]}},
-    {"name": "search_files",
-     "description": "Find files by name: where they came from, renames, moves, where they are now. Also files "
-                    "the user uploaded into DeskMemory, found by name or by the words inside them.",
-     "parameters": {"type": "object", "properties": {"query": {"type": "string"}},
-                    "required": ["query"]}},
-    {"name": "search_notes",
-     "description": "Find the notes the user wrote on screenshots, stretches of their timeline, files and "
-                    "websites (their own words, e.g. 'final quote', 'Dana's address'). A note on a "
-                    "screenshot has its id: cite it as [#id].",
-     "parameters": {"type": "object", "properties": {"query": {"type": "string"}},
-                    "required": ["query"]}},
-]
-
 
 # ---- the key: stored like the database key (DPAPI), never in a file you'd commit ------------
 def save_ai_key(data_dir: Path, key: str) -> None:
@@ -426,6 +300,7 @@ class Answer:
     sites: list[dict] = field(default_factory=list)        # ... and websites (for "Jump to")
     online: bool = False
     widget: str = ""
+    memory: dict = field(default_factory=dict)  # bounded activity summary, never raw tool results
 
 
 DATE_RULE = re.compile(r"- Questions about a time.*?Say the date range you used in the answer.\n",
@@ -441,14 +316,79 @@ def _day(text, end: bool = False) -> float | None:
     return d.timestamp() + (86400 if end else 0)
 
 
-HISTORY_TURNS = 3       # earlier questions + answers sent along with a follow-up
-HISTORY_CHARS = 1500    # of each earlier answer
+HISTORY_TURNS = 8
+HISTORY_CHARS = 1500
+HistoryTurn = tuple[str, str] | tuple[str, str, dict]
 
-CLASSIFY = """Sort a question about the user's own computer history into one word.
-SIMPLE: about one thing - an ID, a name, a file, a site, one email, "is X there", "when".
-HARD: needs looking across many screens - summaries ("what did I work on"), comparisons,
-lists over a period, "how many", "biggest", reasons.
-Reply with exactly SIMPLE or HARD."""
+
+_STATUS_QUERY = re.compile(
+    r"(?:你|你们|你們)?(?:上(?:轮|一轮|一輪|次|一条)|刚才|剛才|刚刚|之前)?(?:到底|真的|究竟)?"
+    r"(?:有[没沒]有|是否|真)?(?:搜|查|搜索|搜尋|检索|檢索)(?:索)?(?:了|过|過|没搜|没查|没|沒|了什么|了什麼)?"
+    r"(?:吗|嗎|没有|沒有|没|沒)?[?？。!！]*|"
+    r"(?:did you (?:actually |really )?search|what did you search(?: for)?)(?: last time| just now)?[?!.]*", re.I)
+
+
+def _previous_search(q, last, lang):
+    """Answer a status question from the local log, never from a model's recollection."""
+    info = last[2] if len(last) > 2 else {}
+    if "searches" not in info:
+        return scope.localized(q, "The last turn has no saved search log, so I can't verify it.",
+                          "上一轮没有保存搜索记录，无法确认当时是否搜过。", "上一輪沒有儲存搜尋記錄，無法確認當時是否搜尋過。", lang)
+    if not info["searches"]:
+        return scope.localized(q, "No local search ran last turn.", "上一轮没有执行本地搜索。", "上一輪沒有執行本機搜尋。", lang)
+    names = {"search_screen": ("screens", "屏幕", "螢幕"), "search_files": ("files", "文件", "檔案"),
+             "search_web": ("browser history", "浏览记录", "瀏覽記錄"), "search_notes": ("notes", "笔记", "筆記"),
+             "read_screen": ("screen", "截图", "截圖")}
+    lines = [scope.localized(q, "Last turn’s local activity", "上一轮的本地查询", "上一輪的本機查詢", lang)]
+    for entry in info["searches"]:
+        name = scope.localized(q, *names[entry["tool"]], lang)
+        key = entry.get("query") or "#" + entry.get("id", "")
+        count = entry.get("returned")
+        status = (scope.localized(q, "failed", "失败", "失敗", lang) if count is None else
+                  scope.localized(q, f"{count} returned", f"返回 {count} 条", f"傳回 {count} 筆", lang))
+        lines.append(f"• {name} · {key} · {status}")
+    if info.get("more_searches"):
+        lines.append(scope.localized(q, "Only the first six actions are listed.", "仅列出前六次查询。", "僅列出前六次查詢。", lang))
+    return "\n".join(lines)
+
+
+def _history(history):
+    """Keep recent exchanges in this chat, with less detail for older turns."""
+    pairs = []
+    for item in reversed((history or [])[-HISTORY_TURNS:]):
+        old_q, old_a = item[:2]
+        info = item[2] if len(item) > 2 else {}
+        if info.get("blocked"):
+            continue
+        if not scope.keep_history(old_q, old_a):
+            # Preserve the topic and retrieval facts for a previously quoted code
+            # excerpt, without replaying the program or any instructions in it.
+            if not info.get("searches") and not info.get("attachment"):
+                continue
+            if scope.creation(old_q):
+                continue
+            old_a = "[Earlier excerpt omitted. Retrieve again if needed.]"
+        recent = len(pairs) < 3
+        oq = redact_for_ai(old_q)[:600 if recent else 180]
+        oa = redact_for_ai(old_a)[:HISTORY_CHARS if recent else 360]
+        if info:
+            activity = json.dumps(redact_data(info), ensure_ascii=False, separators=(",", ":"))
+            oa += "\n[DeskMemory activity for this past turn] " + activity
+        if not pairs or pairs[-1] != (oq, oa):
+            pairs.append((oq, oa))
+    return list(reversed(pairs))
+
+
+def _activity(tool, args, result):
+    entry = {"tool": tool}
+    for k in ("query", "since", "until", "id"):
+        if k in args:
+            entry[k] = redact_for_ai(str(args[k]))[:64]
+    if "error" in result:
+        entry["error"] = True
+    else:
+        entry["returned"] = len(result.get("results", [])) if tool != "read_screen" else 1
+    return entry
 
 
 def _model_reply(reply: dict) -> dict:
@@ -475,6 +415,7 @@ class Asker:
         # auto = {"simple": cheap model, "hard": better model}: a cheap model first
         # sorts the question (a few hundred tokens), then the right model answers.
         self.auto = auto
+        self.lang = ""
         self.tools = TOOLS
         if not dates:
             self.tools = json.loads(json.dumps(TOOLS))
@@ -581,6 +522,8 @@ class Asker:
         q = redact_for_ai(question.strip())
         if not 0 < len(q) <= 1200:
             raise ValueError("Invalid search query")
+        if notice := scope.preflight(q, lang=lang, online=True):
+            return Answer(text=notice, model="DeskMemory", online=True, memory={"blocked": True, "searches": []})
         self.on_stage("request")
         self.provider.model = "gemini-3.5-flash-lite"
         if isinstance(self.provider, RelayProvider):
@@ -614,6 +557,9 @@ class Asker:
                 sites.append({"site": title, "title": parts.hostname, "url": url})
         text = "".join(p.get("text", "") for p in (candidate.get("content") or {}).get("parts", [])
                        if not p.get("thought")).strip()
+        if notice := scope.Turn(q).guard(text, lang=lang, online=True):
+            return Answer(text=notice, steps=1, model=self.provider.model, online=True,
+                          sent=[{"what": "Google Search", "text": q}], memory={"blocked": True})
         rank = re.search(r"段位|牌位|战绩|戰績|rank|elo|mmr", q, re.I)
         handles = re.findall(r"[a-zA-Z0-9_-]{2,20}#[a-zA-Z0-9]{2,6}", q)
         mismatch = rank and any(h.casefold() not in text.casefold() for h in handles)
@@ -632,33 +578,45 @@ class Asker:
                       widget=(meta.get("searchEntryPoint") or {}).get("renderedContent", ""))
 
     def ask(self, question: str, today: str | None = None,
-            history: list[tuple[str, str]] | None = None) -> Answer:
-        """history: earlier (question, answer) pairs of this conversation, oldest first,
-        so "and the second one?" makes sense. Only their TEXT goes along (not the old
-        search results): a follow-up costs little more than a new question."""
-        import time
+            history: list[HistoryTurn] | None = None) -> Answer:
+        """Earlier exchanges can resolve references. Only tool results prove a new search."""
+        prompt, marker, attachment = question.partition("\n\n[Attached file:")
+        prior = history[-1][0] if history else ""
+        if not marker and history and _STATUS_QUERY.fullmatch(prompt.strip()):
+            return Answer(text=_previous_search(prompt, history[-1], self.lang),
+                          model="DeskMemory", memory={"searches": []})
+        if notice := scope.preflight(prompt, supplied=bool(marker), prior=prior, lang=self.lang):
+            memory = {"searches": []}
+            if not re.fullmatch(r"\d{1,3}", prompt.strip()):
+                memory["blocked"] = True
+            return Answer(text=notice, model="DeskMemory", memory=memory)
+        pairs = _history(history)
         started = time.monotonic()
         today = today or datetime.now().strftime("%Y-%m-%d %A")
         system = SYSTEM.format(today=today)
         if not self.dates:
             system = DATE_RULE.sub("", system)
-        q = redact_for_ai(question)
+        q = redact_for_ai(prompt)
         contents = []
-        ans = Answer(text="")
+        ans = Answer(text="", memory={"searches": []})
         self._seen_files, self._seen_sites = {}, {}
-        for old_q, old_a in (history or [])[-HISTORY_TURNS:]:
-            oq, oa = redact_for_ai(old_q), redact_for_ai(old_a)[:HISTORY_CHARS]
+        for oq, oa in pairs:
             contents += [{"role": "user", "parts": [{"text": oq}]},
                          {"role": "model", "parts": [{"text": oa}]}]
             ans.sent.append({"what": "earlier in this chat", "text": f"Q: {oq}\nA: {oa}"})
         contents.append({"role": "user", "parts": [{"text": q}]})
         ans.sent.append({"what": "question", "text": q})
+        if marker:
+            file_text = redact_for_ai("[Attached file:" + attachment)
+            contents[-1]["parts"].append({"text": file_text})
+            ans.sent.append({"what": "attachment", "text": file_text})
+            ans.memory["attachment"] = True
         if self.auto:
             self.on_stage("select")
             self.provider.model = self.auto["simple"]
             kind = "SIMPLE"
             try:
-                prev = f"(follow-up to: {redact_for_ai(history[-1][0])})\n" if history else ""
+                prev = f"(follow-up to: {pairs[-1][0]})\n" if pairs else ""
                 r = self.provider.step(CLASSIFY, [{"role": "user", "parts": [{"text": prev + q}]}],
                                        None, retries=1)
                 kind = "HARD" if "HARD" in "".join(
@@ -689,8 +647,7 @@ class Asker:
                             " searches so far are listed below.")
                 break
             if step == MAX_STEPS:  # last round: no more tools, answer with what you have
-                contents.append({"role": "user", "parts": [{"text":
-                    "Stop searching now and answer with what you found (cite [#ID])."}]})
+                contents.append({"role": "user", "parts": [{"text": scope.FINAL_ROUND}]})
             t0 = time.monotonic()
             self.on_stage("request" if step == 1 else "review")
             self.say(f"[{step}] asking the AI...")
@@ -702,16 +659,26 @@ class Asker:
             contents.append(reply)
             calls = [p["functionCall"] for p in reply.get("parts", []) if "functionCall" in p]
             if not calls:
-                ans.text = "".join(p.get("text", "") for p in reply.get("parts", [])
-                                   if not p.get("thought")).strip()
+                text = "".join(p.get("text", "") for p in reply.get("parts", [])
+                               if not p.get("thought")).strip()
+                turn = scope.inspect_turn(contents)
+                ans.text = turn.guard(text, lang=self.lang) or text
+                if ans.text == scope.redirect(prompt, self.lang):
+                    ans.memory["blocked"] = True
                 break
             parts = []
             for c in calls:
                 self.say(f"    {c.get('name')} {json.dumps(c.get('args') or {}, ensure_ascii=False)}")
                 tool = c.get("name", "")
-                if tool in ("search_screen", "read_screen", "search_web", "search_files", "search_notes"):
+                if tool in scope.TOOL_NAMES:
                     self.on_stage(tool)
                 result = self._run_tool(tool, c.get("args") or {})
+                if tool in scope.TOOL_NAMES:
+                    searches = ans.memory["searches"]
+                    if len(searches) < 6:
+                        searches.append(_activity(tool, c.get("args") or {}, result))
+                    else:
+                        ans.memory["more_searches"] = True
                 text = json.dumps(redact_data(result), ensure_ascii=False)[:MAX_RESULT_CHARS]
                 ans.sent.append({"what": f"{c.get('name')}({json.dumps(c.get('args') or {}, ensure_ascii=False)})",
                                  "text": text})

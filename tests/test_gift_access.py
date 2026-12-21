@@ -56,7 +56,7 @@ def test_claim_or_other_entitlement_allows_ask_and_chat(desktop, plan, why):
     assert api.ask("before", "new") == {"error": "gift_pending"}
     account.update(plan=plan, why=why, welcome={"pending": why == "credits"}, credits=100 if why == "credits" else 0)
     api._me = None
-    assert api.ask("after", "new")["answer"] == "demo answer"
+    assert api.ask("How do I use DeskMemory?", "new")["answer"] == "demo answer"
     assert api.ask("follow up", "new")["turn"] == 2
     assert reply.call_count == 2
     if why == "credits":
@@ -79,5 +79,5 @@ def test_gift_gate_does_not_query_relay_with_own_key_or_ai_off(desktop, monkeypa
     assert api.ask("private") == {"error": "ai_disabled"}
     reply.assert_not_called()
     privacy.save_settings(api.data_dir, privacy.Settings(ai_enabled=True, ai_provider="gemini", ai_model="test"))
-    assert api.ask("test own provider")["answer"] == "demo answer"
+    assert api.ask("How does DeskMemory search work?")["answer"] == "demo answer"
     reply.assert_called_once()

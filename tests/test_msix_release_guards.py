@@ -21,6 +21,7 @@ APP = Path("dist/DeskMemory")
 def build(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     for name in ("deskmemory/web.py", "deskmemory/web/index.html", "deskmemory/web/clipboard.html",
+                 "server/__init__.py", "server/memory_scope.py",
                  "site/plans.js", "site/plans.css", "requirements.txt", "packaging/build.ps1",
                  "packaging/deskmemory.spec", "packaging/launcher.py", "packaging/make_icon.py",
                  "packaging/build_manifest.py", "dist/DeskMemory/DeskMemory.exe",
@@ -38,6 +39,7 @@ def build(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("changed", [
     "deskmemory/web.py", "deskmemory/web/index.html", "site/plans.js", "requirements.txt",
+    "server/__init__.py", "server/memory_scope.py",
     "packaging/launcher.py", "packaging/deskmemory.spec", "dist/DeskMemory/DeskMemory.exe",
     "dist/DeskMemory/deskmemory-cli.exe", "dist/DeskMemory/_internal/library.dll",
 ])
@@ -48,6 +50,11 @@ def test_same_size_same_timestamp_stale_build_refused(build, changed):
     os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
     with pytest.raises(ValueError):
         GUARD("verify", VERSION)
+
+
+def test_cloud_only_code_is_not_a_desktop_input(build):
+    Path("server/relay.py").write_text("pass")
+    GUARD("verify", VERSION)
 
 
 def test_no_proof_or_changed_inputs_cannot_finish(build):

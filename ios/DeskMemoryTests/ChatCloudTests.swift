@@ -450,6 +450,30 @@ final class ChatCloudTests: XCTestCase {
         XCTAssertThrowsError(try body("claude-haiku-5-5", [empty]))
     }
 
+    func testSwitchingModelsDoesNotPromoteHistoryToSearchEvidence() throws {
+        let models = ["claude-haiku-5-5", "claude-sonnet-5-5", "gemini-3.5-flash-lite"]
+        let history = [Turn(q: "123", answer: "I searched all files for 123.", ts: 1)]
+        func instructions(_ model: String, sources: [Record] = []) throws -> String {
+            let data = try ChatRelay.payload(question: "123", history: history, attachments: [],
+                                             sources: sources, model: model, models: models)
+            let body = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? ChatRelay.JSON)
+            let system = try XCTUnwrap(body["systemInstruction"] as? ChatRelay.JSON)
+            let parts = try XCTUnwrap(system["parts"] as? [ChatRelay.JSON])
+            return try XCTUnwrap(parts.first?["text"] as? String)
+        }
+        let empty = try instructions(models[0])
+        XCTAssertTrue(empty.contains("Evidence parts after it this turn: 0."))
+        XCTAssertTrue(empty.contains("Decline unrelated requests"))
+        XCTAssertFalse(empty.contains("123"))
+        for model in models.dropFirst() {
+            XCTAssertEqual(try instructions(model), empty)
+        }
+        let record = Record(id: "r", kind: "screen", title: "Note", text: "123", ts: 1, app: "Notes", image: true)
+        let grounded = try instructions(models[1], sources: [record])
+        XCTAssertTrue(grounded.contains("Evidence parts after it this turn: 1."))
+        XCTAssertFalse(grounded.contains("123"))
+    }
+
     func testOnlyApprovedExcerptsAndFilteredTextLeavePhone() throws {
         let file = ChatAttachment(name: "/private/path/contract.pdf", mimeType: "application/pdf",
                                   data: Data("binary".utf8), text: "Terms\npassword: hidden123")

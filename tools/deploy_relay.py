@@ -155,7 +155,8 @@ def stage(args, tag, ios_client=None):
         src = Path(tmp) / "source"
         src.mkdir()
         subprocess.run(["git", "archive", "-o", str(archive), "HEAD:server", "Dockerfile",
-                        "requirements.txt", "relay.py", "auth.py", "mail.py", "anthropic.py", "dashboard"],
+                        "requirements.txt", "relay.py", "auth.py", "mail.py", "anthropic.py",
+                        "memory_scope.py", "dashboard"],
                        cwd=ROOT, check=True)
         subprocess.run(["tar", "-xf", str(archive), "-C", str(src)], check=True)
         extra = ["--update-env-vars", "GOOGLE_IOS_CLIENT_ID=" + ios_client] if ios_client else []

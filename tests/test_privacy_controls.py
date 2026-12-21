@@ -121,7 +121,7 @@ def test_ai_opt_in_toggle_is_persistent_and_ask_stops_before_reading_data(api, m
     monkeypatch.setattr(ask.RelayProvider, "me", lambda self: {"plan": "pro", "models": ["test"]})
     assert api.set_settings({"ai_enabled": True})["ai_enabled"] is True
     assert privacy.load_settings(api.data_dir).ai_enabled is True
-    assert api.ask("permitted", model="test")["answer"] == "Synthetic answer"
+    assert api.ask("How does DeskMemory work?", model="test")["answer"] == "Synthetic answer"
     assert api.set_settings({"ai_enabled": False})["ai_enabled"] is False
     assert privacy.load_settings(api.data_dir).ai_enabled is False
     api.clips = Mock()
