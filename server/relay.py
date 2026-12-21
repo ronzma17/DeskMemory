@@ -4651,7 +4651,10 @@ def _memory_request(upstream, tz):
     turn = scope.inspect_turn(clean)
     if len(clean) != len(contents):
         # "Continue" after a blocked request must not refer to a different, older topic.
-        turn.previous = scope.inspect_turn(contents).previous
+        previous = scope.inspect_turn(contents).previous
+        if previous != turn.previous:
+            turn.prior_answer, turn.prior_record, turn.has_history = "", False, False
+        turn.previous = previous
     upstream["contents"] = clean
     tools = upstream.get("tools")
     if tools:
@@ -4675,7 +4678,7 @@ def _memory_request(upstream, tz):
     return turn
 
 
-def _filter_reply(data, turn, tools):
+def _filter_reply(data, turn, tools, diagnostics=None):
     # The app displays a single candidate. A blocked response must not leave other
     # parts, metadata or alternative completions containing the suppressed text.
     candidates = data.get("candidates") or []
@@ -4695,6 +4698,10 @@ def _filter_reply(data, turn, tools):
         return dict(data, candidates=[result])
     text = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
     replacement = turn.guard(text, online=online)
+    if diagnostics is not None:
+        diagnostics.update(has_history=turn.has_history, prior_record=turn.prior_record,
+                           searched=turn.searched, evidence_count=len(turn.evidence),
+                           guard_replaced=bool(replacement))
     if online and not (candidates[0].get("groundingMetadata") or {}).get("groundingChunks"):
         # Without sources even legacy callers must not get a raw model answer.
         return _plain_response(replacement or turn.fallback())
@@ -4863,6 +4870,7 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, 
         msg = (data.get("error") or {}).get("message", "upstream error")
         return JSONResponse({"error": {"code": status, "message": msg}}, status_code=status)
     online = upstream.get("tools") == [{"google_search": {}}]
+    chat_stats = {} if turn and not online and not diary and _beta_service() else None
     issue = "" if online else scope.reply_issue(data)
     # A completed Gemini turn can contain only thoughts. When we already have
     # evidence, give it one chance to answer without initiating another search.
@@ -4899,7 +4907,7 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, 
         message = scope.incomplete(turn.question if turn else "", issue)
         data = dict(_plain_response(message), incomplete=issue)
     elif turn:
-        data = _filter_reply(data, turn, upstream.get("tools"))
+        data = _filter_reply(data, turn, upstream.get("tools"), chat_stats)
     if news:
         if news_stats is not None:
             news_stats.update(queries=len(grounding.get("webSearchQueries") or []),
@@ -4933,6 +4941,7 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, 
         return JSONResponse({"error": {"code": 502, "message": message}}, status_code=502)
     return {"model": model, **_status(user, plan, tz_of(x_tz_offset)), "points": points,
             "credits_spent": from_pack, "usd": round(usd, 5),
+            **({"chat_diagnostics": chat_stats} if chat_stats else {}),
             "response": data, **({"news_diagnostics": news_stats} if news_stats is not None else {})}
 
 

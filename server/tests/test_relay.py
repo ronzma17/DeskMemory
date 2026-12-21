@@ -2964,3 +2964,20 @@ def test_incomplete_structured_diary_does_not_use_slot_or_cooldown(relay, monkey
         mp.setattr(r, "forward", lambda *_: (200, {"candidates": [{"finishReason": "max_tokens"}]}))
         assert c.post("/v1/step", headers=auth(r), json=body).status_code == 502
     assert c.post("/v1/step", headers=auth(r), json=body).json()["diary_used"] == 1
+
+
+@pytest.mark.parametrize("activity", ["", '\n[DeskMemory activity for this past turn] {"searches":[]}'])
+def test_beta_chat_latest_fact_and_guard_diagnostics(relay, monkeypatch, activity):
+    r, c, _ = relay
+    monkeypatch.setenv("K_SERVICE", "screenmemory-relay-beta")
+    answers = iter(["Silver Harbor, USD 184.20", "Silver Lake, USD 184.20", "Silver Harbor, USD 148.20"])
+    monkeypatch.setattr(r, "forward", lambda *_: (200, r._plain_response(next(answers))))
+    rows = [("user", "项目名称是 Silver Lake，金额 USD 148.20"), ("model", "好的"),
+            ("user", "更正，项目名称改为 Silver Harbor，预算 USD 184.20"), ("model", "记下了" + activity),
+            ("user", "最新项目名称和金额是什么？")]
+    body = {"contents": [{"role": role, "parts": [{"text": text}]} for role, text in rows]}
+    for replaced in (False, True, True):
+        result = c.post("/v1/step", headers=auth(r), json=body).json()
+        assert result["chat_diagnostics"] == dict(has_history=True, prior_record=False,
+            searched=False, evidence_count=0, guard_replaced=replaced)
+        assert ("Silver Harbor" in str(result["response"])) == (not replaced)
