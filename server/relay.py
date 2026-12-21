@@ -45,9 +45,9 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 if __package__:
-    from . import memory_scope as scope
+    from . import cost_alerts, memory_scope as scope
 else:  # Cloud Run copies the server directory to /app.
-    import memory_scope as scope
+    import cost_alerts, memory_scope as scope
 
 GEMINI = "https://generativelanguage.googleapis.com/v1beta"
 MAX_BODY = 200_000            # bytes: a normal question round is 2-20 KB
@@ -433,6 +433,94 @@ def period_key(per: str, now: float | None = None) -> str:
     return d.strftime("%Y-%m-%d") if per == "day" else d.strftime("m%Y-%m")
 
 
+def _cycle_cutover():
+    """Optional UTC instant shared by new revisions during the first canary."""
+    value = env("RELAY_CREDIT_CYCLES_FROM", "0").strip()
+    if not value.isascii() or not value.isdecimal() or len(value) > 11:
+        raise HTTPException(503, "Invalid credit cycle configuration")
+    return int(value)
+
+
+def _credit_seed(receipt):
+    # A Checkout and its later invoice must address the same allowance. Never
+    # expose billing identifiers in usage document paths.
+    return "cycle-" + hashlib.sha256(str(receipt).encode()).hexdigest()[:32]
+
+
+def _credit_month(ts, offset, day):
+    """Always shift from the original UTC anniversary, including after a short month."""
+    import calendar
+    start = datetime.fromtimestamp(ts, timezone.utc)
+    year, month = divmod(start.year * 12 + start.month - 1 + offset, 12)
+    return start.replace(year=year, month=month + 1,
+                         day=min(day, calendar.monthrange(year, month + 1)[1])).timestamp()
+
+
+def _credit_window(acct, now):
+    """One monthly allowance inside a verified term, or a provisional Checkout.
+
+    The invoice end is authoritative. Grace keeps the final allowance until
+    renewal is confirmed. A paid year can never create a thirteenth allowance.
+    """
+    if now < _cycle_cutover():
+        return {}  # Keep writing the same calendar bucket as the old revision.
+    cycle = acct.get("billing_cycle") or "month"
+    slots = 12 if cycle == "year" else 1
+    end = acct.get("invoice_end") or acct.get("until")
+    start = acct.get("invoice_start") or acct.get("checkout_start")
+    if not end:
+        return {}
+    if not start:
+        # Some historical receipts only carried an end. Recover the day of
+        # month from Checkout when available, e.g. Jan 31 -> Feb 28.
+        paid = acct.get("paid_at")
+        if not paid and not acct.get("invoice_end"):
+            return {}  # manually granted accounts lack subscription dates
+        day = datetime.fromtimestamp(paid or end, timezone.utc).day
+        start = _credit_month(end, -slots, day) if acct.get("invoice_end") else paid
+    if start >= end:
+        return {}
+    day = acct.get("credit_day") or datetime.fromtimestamp(start, timezone.utc).day
+    index, left, right = 0, start, end
+    for i in range(1, slots):
+        edge = _credit_month(start, i, day)
+        if edge >= end:
+            break
+        if edge > now:
+            right = edge
+            break
+        index, left = i, edge
+    seed = acct.get("credit_seed") or _credit_seed(acct.get("paid_invoice") or start)
+    key = f"{seed}-{index}"
+    carry = acct.get("credit_carry") or {}
+    # Old UTC counters are reused, never copied. A Pro -> Max upgrade also
+    # keeps the amount already spent but starts a new cost and reset period.
+    points = carry["key"] if carry.get("index") == index else key
+    return dict(credit_period=key, credit_start=left, credit_end=right,
+                billing_cycle=cycle, points_period=points, credit_index=index)
+
+
+def _points_period(plan, now=None):
+    return plan.get("points_period") or period_key(plan["per"], now)
+
+
+def _adopt_credit_cycle(acct, now, month):
+    # Bind the one legacy allowance atomically on first access. Subsequent
+    # workers and month rollovers use the same key until the next anniversary.
+    if acct.get("credit_seed") or acct.get("why", "paid") != "paid" or acct.get("plan") not in PAID:
+        return acct
+    window = _credit_window(acct, now)
+    if window:
+        acct["credit_seed"] = window["credit_period"].rsplit("-", 1)[0]
+        # If the subscription month began after an explicitly scheduled handover,
+        # no usage in the calendar ledger belongs to this new allowance.
+        if not _cycle_cutover() or window["credit_start"] < _cycle_cutover():
+            acct["credit_carry"] = {"index": window["credit_index"], "key": month}
+        else:
+            acct.pop("credit_carry", None)
+    return acct
+
+
 def plan_of(user: str, acct: dict | None, now: float | None = None) -> dict:
     """Which plan applies right now, with its name, why, and until when."""
     if user.lower() in admins():
@@ -489,6 +577,11 @@ def plan_of(user: str, acct: dict | None, now: float | None = None) -> dict:
             why = "credits"
             p.update(points=0, per="credits", models=basic[:1], diary_until=None, diary_expired=True)
     p.update(name=name, why=why, until=until)
+    if name in PAID and why == "paid" and p["per"] == "month":
+        p.update(_credit_window(acct, now))
+    if why == "paid" and name in PAID:
+        p["cost_budget"] = cost_alerts.budget(p, acct or {})
+        p["has_cost_receipt"] = bool((acct or {}).get("cost_receipt"))
     return p
 
 
@@ -511,7 +604,19 @@ def account(user: str, now: float | None = None) -> dict:
         if gone and gone.get("ever_subscribed", True):
             acct["ever_subscribed"] = True
         acct = u.create_account(user, acct)
-    return _apply_scheduled(user, acct, now or time.time())
+    now = now or time.time()
+    acct = _apply_scheduled(user, acct, now)
+    if (not acct.get("credit_seed") and acct.get("plan") in PAID and acct.get("why", "paid") == "paid"
+            and user.lower() not in admins() and user not in comped() and (acct.get("until") or 0) > now
+            and (window := _credit_window(acct, now))):
+        # Pre-migration ledgers only contain whole UTC months. Preserve the
+        # most recent spent bucket in this window, never sum overlapping months.
+        month = period_key("month", now)
+        first = period_key("month", window["credit_start"])
+        if first != month and not u.used(user, month) and u.used(user, first):
+            month = first
+        acct = _update_account(user, lambda current: _adopt_credit_cycle(current, now, month)) or {}
+    return acct
 
 
 # ---- tokens ---------------------------------------------------------------------------------
@@ -590,6 +695,57 @@ def _spend_rewards(lots, cost):
     return cost - remaining
 
 
+DIARY_BUDGET_ERROR = "daily AI organization budget reached (resets at your midnight)"
+DIARY_MIN_MICROS = 1000
+
+
+def _diary_cap(plan):
+    # Microdollars, never subscription points. The budget follows the existing
+    # organization day across clients and is shared by summaries, todos and repairs.
+    default = {"pro": 150000, "max": 250000}.get(plan["name"], 40000)
+    raw = env("RELAY_DIARY_" + plan["name"].upper() + "_USD")
+    if raw:
+        try:
+            return max(0, round(float(raw) * 1e6))
+        except (ValueError, OverflowError):
+            pass
+    return default
+
+
+def _diary_reserve(quote, used):
+    """Fit the provider's output ceiling to the unreserved daily budget."""
+    cap, routes, prompt, output = quote
+
+    def estimate(tokens):
+        # One token per input byte plus framing. Allow Claude cache writes,
+        # long-prompt pricing and either route when Haiku may fail over.
+        return max(math.ceil(request_cost(model, {
+            "promptTokenCount": prompt,
+            "cacheWriteTokenCount": prompt if model.startswith("claude-") else 0,
+            "candidatesTokenCount": tokens,
+        })[0] * 1e6) for model in routes)
+
+    minimum = min(output, 1024)
+    remaining = cap - used
+    if remaining < DIARY_MIN_MICROS:
+        raise HTTPException(429, DIARY_BUDGET_ERROR)
+    floor = estimate(minimum)
+    if floor > cap:
+        raise HTTPException(413, "AI organization input too large")
+    if floor > remaining:
+        raise HTTPException(429, DIARY_BUDGET_ERROR)
+    low, high = minimum, output
+    if estimate(high) <= remaining:
+        low = high
+    while low < high:
+        mid = (low + high + 1) // 2
+        if estimate(mid) <= remaining:
+            low = mid
+        else:
+            high = mid - 1
+    return {"micros": estimate(low), "max_output": low}
+
+
 def _lease_change(active, ticket, reservation, read, diary=None, member_only=False):
     # Leases expire if a worker dies. Never store prompts or AI responses here.
     now = time.time()
@@ -618,12 +774,15 @@ def _lease_change(active, ticket, reservation, read, diary=None, member_only=Fal
     if diary:
         # Hold capacity only while the provider is running. A failed request
         # releases its own ticket, and a stopped worker's ticket expires.
-        cap, day, slot = diary
+        cap, day, slot, *quotes = diary
         check_refresh(read(slot), int(now))
         if any(v.get("slot") == slot for v in live.values()):
             raise HTTPException(409, "diary refresh in progress", headers={"Retry-After": "1"})
         if read(day) + sum(v.get("day") == day for v in live.values()) >= cap:
             raise HTTPException(429, _over(cap, day))
+        if quotes:
+            held = sum(v.get("micros", 0) for v in live.values() if v.get("day") == day)
+            hold.update(_diary_reserve(quotes[0], read("cost-" + day) + held))
         hold.update(day=day, slot=slot)
     live[ticket] = hold
     return live
@@ -769,6 +928,7 @@ class Usage:
                 self.db.execute("UPDATE accounts SET data=? WHERE user=?", (json.dumps(live), key))
             else:
                 self.db.execute("DELETE FROM accounts WHERE user=?", (key,))
+            return live.get(ticket, {}).get("max_output")
 
     def settle_answer(self, user, period, limit, cost, *, breakdown=False):
         # The provider reports the price only after answering. Never turn the
@@ -913,8 +1073,8 @@ def _over(limit: int, period: str) -> str:
         return f"the {limit} welcome points are used up; Pro has more"
     if period == "credits":
         return "the purchased points are used up"
-    if period.startswith("m"):
-        return f"this month's {limit} points are used up (resets on the 1st, UTC)"
+    if period.startswith(("m", "cycle-")):
+        return f"this month's {limit} points are used up (see your plan for the reset date)"
     return f"today's {limit} free points are used up (resets at 00:00 UTC); Pro has more"
 
 
@@ -1069,7 +1229,8 @@ class FirestoreUsage:
             active = (ref.get(transaction=tx).to_dict() or {}).get("leases", {})
             live = _lease_change(active, ticket, reservation, read, diary, member_only)
             tx.set(ref, {"user": user, "day": "inflight", "leases": live})
-        change(self.db.transaction())
+            return live.get(ticket, {}).get("max_output")
+        return change(self.db.transaction())
 
     def settle_answer(self, user, period, limit, cost, *, breakdown=False):
         from google.cloud import firestore
@@ -1726,6 +1887,84 @@ def _notice_to(category: str) -> str:
     return address
 
 
+def _alert_transition(current, now, complete):
+    # -1 = delivered, positive = reserved until this Unix time. Keep the
+    # short lease after a mail failure so the next paid request can retry.
+    if complete:
+        return -1
+    if current == -1 or current > now:
+        return None
+    return now + 300
+
+
+def _alert_delivery(backend, user, period, *, complete=False):
+    """Serialize delivery across Cloud Run workers. No network I/O inside the transaction."""
+    key = "loss-alert-" + period
+    now = int(time.time())
+    if isinstance(backend, Usage):
+        with backend.lock, backend.db as db:
+            db.execute("INSERT OR IGNORE INTO usage VALUES (?, ?, 0)", (user, key))
+            value = _alert_transition(backend.used(user, key), now, complete)
+            if value is None:
+                return False
+            db.execute("UPDATE usage SET n=? WHERE user=? AND day=?", (value, user, key))
+            return True
+    from google.cloud import firestore
+    ref = backend._ref(user, key)
+
+    @firestore.transactional
+    def update(tx):
+        current = (ref.get(transaction=tx).to_dict() or {}).get("n", 0)
+        value = _alert_transition(current, now, complete)
+        if value is None:
+            return False
+        tx.set(ref, {"user": user, "day": key, "n": value})
+        return True
+    return update(backend.db.transaction())
+
+
+def _send_cost_alert(backend, user, plan, period, total, budget):
+    try:
+        if not _alert_delivery(backend, user, period):
+            return
+        subject, text = cost_alerts.message(user, plan, period, total, budget,
+                                            {"cost_receipt": plan.get("has_cost_receipt")})
+        if _beta_service():
+            subject = "[Beta] " + subject
+        print(json.dumps({"severity": "WARNING", "event": "subscription_cost_threshold",
+                          "member": cost_alerts.user_code(user), "tier": plan["name"],
+                          "cost_micros": total, "net_micros": budget}), flush=True)
+        # Never route financial alerts to the general support or reports inbox.
+        owners = admins()
+        fallback = next(iter(owners)) if len(owners) == 1 else env("RELAY_BILLING_TO")
+        target = _reply_address(env("RELAY_COST_ALERT_TO", fallback))
+        if not target or (env("K_SERVICE") and not env("RELAY_MAIL_KEY")):
+            raise RuntimeError("cost alert mailbox unavailable")
+        get_auth().send.email(target, subject, text, private=True, category="billing")
+        _alert_delivery(backend, user, period, complete=True)
+    except Exception as exc:
+        print(f"[cost-alert] delivery deferred ({type(exc).__name__})", flush=True)
+
+
+def _record_member_cost(backend, user, plan, period, usd, points=0, from_pack=0):
+    budget = plan.get("cost_budget")
+    if budget is None:
+        return
+    micros = cost_alerts.charge_micros(usd, points, from_pack)
+    if not micros:
+        return
+    window = plan.get("credit_period") or period
+    try:
+        total = backend.charge(user, micros, "member-cost-" + window)
+        if cost_alerts.crossed(total, budget):
+            # Both callers run on worker threads. Attempt delivery before the
+            # response finishes so request-scoped instances can send the alert.
+            _send_cost_alert(backend, user, plan, window, total, budget)
+    except Exception as exc:
+        # Never discard a paid answer just because telemetry is unavailable.
+        print(f"[cost-alert] metering failed ({type(exc).__name__})", flush=True)
+
+
 def _report_category(kind, data):
     if kind == "crash":
         return "crashes"
@@ -2248,13 +2487,18 @@ async def rename_device(request: Request, authorization: str | None = Header(Non
 
 
 def _status(user: str, plan: dict, tz: int = 0) -> dict:
-    used = get_usage().used(user, period_key(plan["per"]))
+    used = get_usage().used(user, _points_period(plan))
+    reset = plan.get("credit_end") or next_reset(plan["per"], plan["until"])
+    if plan.get("credit_end") and reset <= time.time():
+        reset = None  # grace, waiting for the paid invoice
     reward = get_usage().used(user, "lesson-left")
     return {"plan": plan["name"], "why": plan["why"], "plan_until": plan["until"],
             "points_used": used, "points_limit": plan["points"] + reward, "lesson_left": reward, "per": plan["per"],
             # 12-08: so the app can say "82% used, back on Jan 1" like Claude does
-            "resets_at": next_reset(plan["per"], plan["until"]),
+            "resets_at": reset,
             "diary_used": get_usage().used(user, diary_day(tz)),
+            "diary_budget_reached": bool(diary_limit(plan) and plan["models"] and
+                get_usage().used(user, "cost-" + diary_day(tz)) + DIARY_MIN_MICROS > _diary_cap(plan)),
             "diary_until": plan.get("diary_until"),
             "diary_resets_at": diary_resets(tz) if diary_limit(plan) else None,
             "diary_limit": diary_limit(plan) if plan["models"] else 0,
@@ -2421,7 +2665,8 @@ def _month_end(now):
 
 
 def _clear_switch(acct):
-    for field in ("next_plan", "scheduled_payment", "paid_downgrade", "pending_upgrade", "failed_invoice",
+    for field in ("credit_seed", "credit_day", "credit_carry", "checkout_start", "cost_receipt",
+                  "next_plan", "scheduled_payment", "paid_downgrade", "pending_upgrade", "failed_invoice",
                   "invoice_start", "invoice_created", "previous_invoices", "sub_updated_at", "switch_request",
                   "verified_max_price"):
         acct.pop(field, None)
@@ -3503,6 +3748,16 @@ def billing_portal(authorization: str | None = Header(None)):
         raise HTTPException(409, "Please check the customer portal configuration")
 
 
+def _upgrade_carry(acct, target, start):
+    """Retain spent Pro credits on an immediate upgrade without copying counters."""
+    if (acct.get("paid_plan") == "pro" and target == "max"
+            and start < (acct.get("invoice_end") or acct.get("until") or 0)):
+        old = _credit_window(acct, start)
+        key = old["points_period"] if old and acct.get("credit_seed") else period_key("month", start)
+        return {"index": 0, "key": key}
+    return None
+
+
 def _apply_payment(acct, fields):
     previous = acct.get("paid_invoice")
     nxt = acct.get("next_plan") or {}
@@ -3515,6 +3770,17 @@ def _apply_payment(acct, fields):
         acct["paid_downgrade"] = nxt["schedule"]
     if previous and previous != fields["paid_invoice"]:
         acct["previous_invoices"] = (acct.get("previous_invoices", []) + [previous])[-16:]
+    start = fields.get("invoice_start")
+    if start and (start != (acct.get("invoice_start") or acct.get("checkout_start"))
+                  or fields["paid_plan"] != acct.get("paid_plan")):
+        carry = _upgrade_carry(acct, fields["paid_plan"], start)
+        renewal = (start == acct.get("invoice_end") and fields["paid_plan"] == acct.get("paid_plan")
+                   and fields["billing_cycle"] == acct.get("billing_cycle"))
+        if not renewal or not acct.get("credit_day"):
+            acct["credit_day"] = datetime.fromtimestamp(start, timezone.utc).day
+        acct["credit_seed"] = (_credit_seed(fields["paid_invoice"]) if time.time() >= _cycle_cutover() else None)
+        acct["credit_carry"] = carry
+        acct.pop("checkout_start", None)
     acct.update(fields)
     for k in ("pending_upgrade", "switch_request", "failed_invoice", "scheduled_payment", "next_plan"):
         acct.pop(k, None)
@@ -3611,6 +3877,7 @@ def _paid_receipt(user, invoice, now, *, expected=None):
             return False
         fields = dict(plan=target, paid_plan=target, why="paid", billing_cycle=cycle or acct.get("billing_cycle", "month"),
                       invoice_start=start, invoice_end=end, invoice_created=created, until=end + GRACE,
+                      cost_receipt=cost_alerts.receipt(invoice, cents, row),
                       paid_invoice=inv or prev or "")
         # Keep the exact price for later renewal lines without a unit amount.
         # Never carry it to a different tier, Price or subscription.
@@ -3710,6 +3977,8 @@ def _refine_first_term(acct, first, now):
             or first["end"] <= now):
         return False
     acct.update(paid_invoice=first["id"], invoice_start=first["start"], invoice_end=first["end"],
+                credit_day=datetime.fromtimestamp(first["start"], timezone.utc).day,
+                cost_receipt=first.get("cost_receipt") or acct.get("cost_receipt"),
                 invoice_created=first["created"], until=first["end"] + GRACE)
     return True
 
@@ -3728,6 +3997,7 @@ def _first_invoice(u, invoice, customer, sub, now):
             or not 0 < start <= now < end or not math.isfinite(end)):
         return {"ok": True, "note": "unmatched or stale first invoice"}
     first = {"id": invoice["id"], "plan": name, "cycle": _terms(cents)["billing_cycle"],
+             "cost_receipt": cost_alerts.receipt(invoice, cents, row),
              "start": start, "end": end, "created": invoice.get("created") or 0}
 
     # Persist only the validated term. Checkout reads and consumes it in its
@@ -3820,11 +4090,16 @@ async def stripe_webhook(request: Request):
             # Checkout is provisional until its exact paid invoice arrives.
             start = min(now, float(ev.get("created") or now))
             end = _year_end(start) if annual else _month_end(start)
+            carry = _upgrade_carry(acct, what, start)
             _preserve_gift(acct)
             _clear_switch(acct)
             if acct.get("stripe_customer") != customer:
                 acct.pop("last_upgrade", None)
             acct.update(plan=what, paid_plan=what, why="paid", until=end, ever_subscribed=True,
+                        checkout_start=start, credit_carry=carry,
+                        credit_seed=_credit_seed(session) if now >= _cycle_cutover() else None,
+                        credit_day=datetime.fromtimestamp(start, timezone.utc).day,
+                        cost_receipt=cost_alerts.receipt(obj, obj.get("amount_subtotal")),
                         billing_cycle="year" if annual else "month", paid_at=now,
                         stripe_customer=customer, stripe_sub=new_sub, cancels=False,
                         paid_invoice=_stripe_id(obj.get("invoice")), invoice_end=0, ended=False)
@@ -4559,7 +4834,7 @@ def suggestions(body: dict, authorization: str | None = Header(None)):
               "details, secrets or invented facts. Use these recent topics, most frequent first: " + ", ".join(tags))
     payload = {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
                "generationConfig": {"maxOutputTokens": 512, "responseMimeType": "application/json"}}
-    period = period_key(plan["per"], now)
+    period = _points_period(plan, now)
     ticket = None
     if not gift:
         reserve = request_cost(FLASH_LITE, {"promptTokenCount": len(prompt.encode()) + 256,
@@ -4578,6 +4853,8 @@ def suggestions(body: dict, authorization: str | None = Header(None)):
         usd, points = request_cost(FLASH_LITE, meta)
         if gift:
             usage.charge("_free_usd", round(usd * 1e6), "usd-" + day)
+        else:
+            _record_member_cost(usage, user, plan, period, usd)
         try:
             usage.add_tokens(user, FLASH_LITE, int(meta.get("promptTokenCount", 0)),
                              int(meta.get("candidatesTokenCount", 0)) + int(meta.get("thoughtsTokenCount", 0)),
@@ -4825,7 +5102,7 @@ async def step(request: Request, authorization: str | None = Header(None),
             # No provider I/O, lease, token counts, reward use or pack settlement.
             return {"model": model, **_status(user, plan, tz_of(x_tz_offset)), "points": 0,
                     "credits_spent": 0, "usd": 0, "response": _plain_response(notice)}
-    period = period_key(plan["per"])
+    period = _points_period(plan)
     used_now = get_usage().used(user, period)
     pack_only = not diary and used_now >= plan["points"] and not get_usage().used(user, "lesson-left")
     if pack_only and credits_left(user) <= 0:
@@ -4852,9 +5129,16 @@ async def step(request: Request, authorization: str | None = Header(None),
     ticket = os.urandom(16).hex()
     usage = get_usage()
     diary_hold = (diary_limit(plan), diary_day(tz_of(x_tz_offset)), diary_slot(body)) if diary else None
-    usage.lease(user, ticket, (period, plan["points"], reserve), diary=diary_hold)
+    # route_input never reroutes a short Haiku request. Reserving for the
+    # more expensive fallback here could deny even a tiny final summary.
+    diary_routes = [model] if model == HAIKU and prompt < LONG_PROMPT[HAIKU][0] * 0.8 else routes
+    quote = (*diary_hold, (_diary_cap(plan), diary_routes, prompt, output)) if diary_hold else None
+    allowed = usage.lease(user, ticket, (period, plan["points"], reserve), diary=quote)
     try:
-        result = await run_in_threadpool(_answer, user, model, upstream, plan, period, diary, free, day, x_tz_offset, turn, dynamic_web)
+        if diary_hold:
+            upstream["generationConfig"]["maxOutputTokens"] = allowed
+        result = await run_in_threadpool(_answer, user, model, upstream, plan, period, diary, free, day,
+                                         x_tz_offset, turn, dynamic_web, diary_hold)
         # _answer returns JSONResponse on provider errors, a dict on success.
         # Only successful generations consume a slot and start the cooldown.
         if diary_hold and isinstance(result, dict):
@@ -4868,7 +5152,8 @@ async def step(request: Request, authorization: str | None = Header(None),
             usage.lease(user, ticket)
 
 
-def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, turn, dynamic_web=False):
+def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, turn,
+            dynamic_web, diary_hold):
     requested = model
     model = route_input(requested, upstream, plan)
     if requested == HAIKU and model != requested:
@@ -4960,6 +5245,11 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, 
         points = 0                                   # tokens still counted below
     else:                                            # plan/gift, expiring tutorial rewards, then packs
         points, from_pack = get_usage().settle_answer(user, period, plan["points"], points, breakdown=True)
+    if diary_hold:
+        # Persist spend before releasing the lease, even for a truncated reply.
+        # Failures without a provider response consume neither budget nor a run.
+        get_usage().charge(user, math.ceil(usd * 1e6), "cost-" + diary_hold[1])
+    _record_member_cost(get_usage(), user, plan, period, usd, points, from_pack)
     if free:
         # A request can cross the boundary. Do not count its paid share against
         # the daily free budget. Token statistics still use the full USD cost.

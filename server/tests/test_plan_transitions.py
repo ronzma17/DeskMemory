@@ -273,7 +273,7 @@ def billing(relay, monkeypatch):
 def test_confirmed_paid_upgrade_starts_a_full_new_term(billing, before, target):
     b = billing
     b.paid_account(before)
-    b.r.usage.charge(USER, 300, b.r.period_key("month"))
+    b.r.usage.charge(USER, 300, b.r._points_period(b.r.plan_of(USER, b.r.account(USER))))
     b.r.add_credits(USER, 500)
     token = b.preview(target, months=3 if before == "pro_year" else None)
     b.check(before, b.end, "in_old")
@@ -291,6 +291,7 @@ def test_confirmed_paid_upgrade_starts_a_full_new_term(billing, before, target):
     assert b.current["billing_cycle_anchor"] == b.now
     me = b.check(target, NEW_END[target] + 30, "in_new")
     assert (me["points_used"], me["points_limit"], me["credits"]) == (300, 60000, 500)
+    assert me["resets_at"] == b.r._month_end(b.now)
     # A delayed invoice can have a *later end* than the newly purchased term.
     b.event("invoice.paid", b.invoices["in_new"], "paid")
     b.event("invoice.paid", b.invoices["in_new"], "paid")
@@ -1098,7 +1099,8 @@ def test_initial_invoice_and_checkout_cross_worker_interleavings(billing, monkey
     if when == "invoice_first":
         assert not worker.get_account(USER)
         receipt = other.get_account(key)
-        assert receipt and set(receipt) == {"id", "plan", "cycle", "start", "end", "created"}
+        assert receipt and set(receipt) == {"id", "plan", "cycle", "start", "end", "created", "cost_receipt"}
+        assert receipt["cost_receipt"] == {"revenue_cents": 10000, "paid_cents": 10000}
         finish()
     acct = worker.get_account(USER)
     assert acct["paid_invoice"] == doc["id"] and acct["invoice_end"] == NEW_END["max"]

@@ -26,7 +26,8 @@ def api(tmp_path, monkeypatch):
 
 
 def test_account_retains_payment_details_for_app(api, monkeypatch):
-    status = {"billing_until": 123, "dup_refund_pending": True, "dup_refund": 55, "payment_failed": True,
+    status = {"diary_budget_reached": True, "diary_used": 7, "diary_limit": 30, "resets_at": 101,
+              "billing_until": 123, "dup_refund_pending": True, "dup_refund": 55, "payment_failed": True,
               "payment_pending": True, "pending_to": "max_year", "lesson_left": 50, "cancels": False,
               "next_plan": {"plan": "pro", "cycle": "year", "at": 123}, "last_upgrade": UPGRADE}
     monkeypatch.setattr(ask.RelayProvider, "me", lambda *_: dict(status, user="test@example.invalid",
@@ -112,3 +113,24 @@ def test_error_or_pending_never_opens_a_new_checkout(api, response):
     assert api.billing_switch({"to": "pro"}) == response
     assert api._me is None
     assert api._relay_post.call_count == 1
+
+
+@pytest.mark.parametrize("code,detail,reason", [
+    (429, "daily AI organization budget reached (resets at your midnight)", "budget"),
+    (413, "AI organization input too large", "input"),
+])
+def test_organization_denial_does_not_retry_or_consume_all_runs(api, monkeypatch, code, detail, reason):
+    import json
+    import urllib.error
+    import urllib.request
+    provider = ask.RelayProvider("https://example.invalid", "test")
+    provider.purpose = "diary"
+    payload = io.BytesIO(json.dumps({"detail": detail}).encode())
+    request = Mock(side_effect=urllib.error.HTTPError("https://example.invalid", code, "", {}, payload))
+    monkeypatch.setattr(urllib.request, "urlopen", request)
+    with pytest.raises(ask.ProviderError) as exc:
+        provider.step("", [], None)
+    assert request.call_count == 1
+    assert exc.value.quota == "diary"
+    assert api._diary_denial(exc.value) == {"error": detail, "quota": "diary", "diary_reason": reason}
+    assert not getattr(provider, "quota_reached", None)

@@ -216,6 +216,13 @@ class RelayProvider(GeminiProvider):
                 d, msg = {}, ""
             # A provider rate limit is transient. Only our relay's own quota
             # responses should stop retries or prompt a points purchase.
+            if getattr(self, "purpose", "") == "diary" and isinstance(msg, str) and (
+                    (e.code == 429 and msg.startswith("daily AI organization budget reached")) or
+                    (e.code == 413 and msg == "AI organization input too large")):
+                error = ProviderError(msg, e.code)
+                error.quota = "diary"  # Do not retry this request as provider throttling.
+                error.diary_reason = "budget" if e.code == 429 else "input"
+                raise error from None
             if e.code == 429 and isinstance(msg, str) and (
                     msg.startswith("daily AI organization limit reached") or msg == "Insufficient points for web search" or
                     ("points are used up" in msg and msg.startswith(("this month", "today", "the ")))):

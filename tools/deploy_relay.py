@@ -149,22 +149,29 @@ def rollout(args, old, new, tag, describe, traffic):
         raise
 
 
-def stage(args, tag, ios_client=None):
+def stage(args, tag, ios_client=None, credit_cycles_from=None):
     with tempfile.TemporaryDirectory() as tmp:
         archive = Path(tmp) / "server.tar"
         src = Path(tmp) / "source"
         src.mkdir()
         subprocess.run(["git", "archive", "-o", str(archive), "HEAD:server", "Dockerfile",
                         "requirements.txt", "relay.py", "auth.py", "mail.py", "anthropic.py",
-                        "memory_scope.py", "dashboard"],
+                        "memory_scope.py", "cost_alerts.py", "dashboard"],
                        cwd=ROOT, check=True)
         subprocess.run(["tar", "-xf", str(archive), "-C", str(src)], check=True)
-        extra = ["--update-env-vars", "GOOGLE_IOS_CLIENT_ID=" + ios_client] if ios_client else []
+        updates = ["GOOGLE_IOS_CLIENT_ID=" + ios_client] if ios_client else []
+        if credit_cycles_from is not None:
+            if credit_cycles_from < time.time() + 3600:
+                raise ValueError("Allow at least one hour for rollout before the first credit cutover")
+            updates.append(f"RELAY_CREDIT_CYCLES_FROM={credit_cycles_from}")
+        extra = ["--update-env-vars", ",".join(updates)] if updates else []
         subprocess.run(["gcloud", "run", "deploy", *args, "--source", str(src), *extra,
                         "--no-traffic", "--tag", tag, "--quiet"], check=True)
 
 
-def main(expected, resume=None, *, ios_client=None, replace=None):
+def main(expected, resume=None, *, ios_client=None, replace=None, credit_cycles_from=None):
+    if resume and credit_cycles_from is not None:
+        raise ValueError("A staged revision already has its own credit cutover time")
     if not re.fullmatch(SERVICE + r"-[a-z0-9-]+", expected):
         raise ValueError("Pass the production revision currently serving 100%")
     project, service = target(False)
@@ -190,7 +197,7 @@ def main(expected, resume=None, *, ios_client=None, replace=None):
         if run("git", "-C", str(ROOT), "status", "--porcelain", "--", "server", "tools"):
             raise RuntimeError("Commit or stash local server and tools changes first")
         tag = ("iphone-" if ios_client else "canary-") + secrets.token_hex(4)
-        stage(args, tag, ios_client)
+        stage(args, tag, ios_client, credit_cycles_from)
         new = describe()["latestReadyRevisionName"]
     state = describe()
     url = verify(state, new, tag)
@@ -213,5 +220,7 @@ if __name__ == "__main__":
     parser.add_argument("--expect", required=True)
     parser.add_argument("--resume", nargs=2, metavar=("TAG", "REVISION"))
     parser.add_argument("--replace-staged", help="Exact inactive latest revision reviewed after rollback")
+    parser.add_argument("--credit-cycles-from", type=int, metavar="UTC_UNIX_SECONDS",
+                        help="First migration only: keep calendar balances until this instant")
     options = parser.parse_args()
-    main(options.expect, options.resume, replace=options.replace_staged)
+    main(options.expect, options.resume, replace=options.replace_staged, credit_cycles_from=options.credit_cycles_from)

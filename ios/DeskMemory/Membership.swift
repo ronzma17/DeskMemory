@@ -14,6 +14,7 @@ struct MembershipStatus {
     let extra: Int
     private let metered: Bool
     let diaryLeft: Int?
+    let diaryBudgetReached: Bool
     let resets: Date?
     let ends: Date?
     let cancels: Bool
@@ -43,6 +44,7 @@ struct MembershipStatus {
         } else {
             diaryLeft = nil
         }
+        diaryBudgetReached = data["diary_budget_reached"] as? Bool == true
         resets = Self.date(data["resets_at"])
         ends = Self.date(data[why == "paid" ? "billing_until" : "plan_until"])
         cancels = data["cancels"] as? Bool == true
@@ -459,13 +461,15 @@ private struct MembershipDetails: View {
                     .tint(Paper.accent)
                 LabeledContent(wording("Plan points left", "套餐剩余点数"),
                                value: "\(member.left.formatted()) / \(member.limit.formatted())")
-                if let when = member.resets {
-                    LabeledContent(wording("Points reset", "额度重置")) { Text(when, style: .date) }
+                if let when = member.resets, !member.cancels || (member.ends ?? .distantFuture) > when {
+                    LabeledContent(wording("Next points reset", "下次点数重置"),
+                                   value: when.formatted(date: .abbreviated, time: .shortened))
                 }
             }
             LabeledContent(wording("Purchased credits", "加购点数"), value: member.extra.formatted())
             if let diary = member.diaryLeft {
-                LabeledContent(wording("Daily summaries left", "今日整理剩余次数"), value: diary.formatted())
+                LabeledContent(wording("AI updates left today", "今日整理剩余次数"),
+                               value: member.diaryBudgetReached ? wording("Budget used up", "预算已用完") : diary.formatted())
             }
             if member.pendingGift {
                 Text(wording("Welcome gift not yet claimed.", "新手礼包尚未领取。")).font(.callout)
@@ -473,7 +477,10 @@ private struct MembershipDetails: View {
         } header: {
             Text(member.user).textCase(nil)
         } footer: {
-            if member.plan == "free" || member.plan == "welcome" {
+            if member.paid {
+                Text(wording("Points refresh monthly on your subscription date, even on yearly plans. AI updates can pause early at the daily budget.",
+                             "月付、年付均按订阅日每月重置点数。达到每日整理预算后，AI 整理会提前暂停。"))
+            } else if member.plan == "free" || member.plan == "welcome" {
                 Text(AppLanguage.current == .traditional ? "免費版支援超快速檔案傳輸" :
                      wording("Free includes ultra-fast file transfers with your computer.", "免费版支持超快速文件传输"))
             }

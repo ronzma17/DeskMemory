@@ -161,7 +161,7 @@ function profile(id) {
     (u.stopping&&u.status!=="stopping"?pair("自动续费","已关闭"):"")+pair("领取礼包",utc(u.gift))+
     (u.giftEnd?pair("礼包到期",utc(u.giftEnd)):"")+
     '<h3>AI 使用情况</h3>'+pair("近 7 天 AI 活跃",u.active.length+" 天")+
-    pair("最近 AI 请求日（近 7 天）",u.active.at(-1)||"—")+pair("本月套餐已用点数",u.points)+
+    pair("最近 AI 请求日（近 7 天）",u.active.at(-1)||"—")+pair("本期套餐已用点数",u.points)+
     pair("礼包已用点数",u.giftUsed)+pair("加购剩余点数",Math.max(0,u.bought-u.spent))+pair("本月 AI 成本估算",cost(u.cost))+
     '<h3>近期记录</h3>'+ (data.events.filter(e=>e.id===id).slice(0,8).map(e=>pair(actions[e.action],utc(e.ts))).join("")||empty("暂无记录"))+
     '<button class="link" id="seePay">查看近期付款 →</button>';

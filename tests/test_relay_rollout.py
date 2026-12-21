@@ -118,3 +118,14 @@ const toast = msg => {done=msg;};
   assert.equal(checks,2);
 })().catch(e=>{console.error(e);process.exitCode=1});
 """, text=True, encoding="utf8", check=True, timeout=10)
+
+
+def test_credit_migration_stages_shared_time_and_complete_relay(monkeypatch):
+    calls = []
+    monkeypatch.setattr(deploy.subprocess, "run", lambda cmd, **kw: calls.append(cmd))
+    monkeypatch.setattr(deploy, "time", SimpleNamespace(time=lambda: 1_800_000_000))
+    deploy.stage(("screenmemory-relay",), "check", credit_cycles_from=1_800_007_200)
+    assert "cost_alerts.py" in calls[0] and "--no-traffic" in calls[-1]
+    assert "RELAY_CREDIT_CYCLES_FROM=1800007200" in calls[-1]
+    with pytest.raises(ValueError):
+        deploy.stage(("screenmemory-relay",), "check", credit_cycles_from=1_800_000_001)

@@ -8,6 +8,19 @@ final class MembershipTests: XCTestCase {
          "diary_limit": 30, "diary_used": 7, "billing_until": 2_100_000_000, "plan_until": 2_100_000_300]
     }
 
+    func testAnnualPointsAndDailyBudgetAreIndependentOfRenewalAndRunCount() throws {
+        var data = sample
+        data["billing_cycle"] = "year"
+        data["resets_at"] = 2_080_000_000
+        data["diary_budget_reached"] = true
+        let member = try XCTUnwrap(MembershipStatus(data))
+        XCTAssertEqual(member.resets?.timeIntervalSince1970, 2_080_000_000)
+        XCTAssertEqual(member.ends?.timeIntervalSince1970, 2_100_000_000)
+        XCTAssertTrue(member.diaryBudgetReached)
+        XCTAssertEqual(member.diaryLeft, 23)
+        XCTAssertFalse(try XCTUnwrap(MembershipStatus(sample)).diaryBudgetReached)
+    }
+
     func testBalanceExcludesDoubleCountingAndRenewalExcludesGrace() throws {
         let data = try JSONSerialization.data(withJSONObject: sample)
         let account = try XCTUnwrap(MembershipStatus(try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])))

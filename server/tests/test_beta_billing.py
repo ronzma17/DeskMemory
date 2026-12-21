@@ -65,35 +65,36 @@ def invoice(end, key="in_2", cents=1699):
 
 
 @pytest.mark.parametrize("price,limit", [(17988, 9000), (106800, 60000), (1699, 9000), (10000, 60000)])
-def test_actual_utc_rollover(billing, monkeypatch, price, limit):
+def test_calendar_new_year_does_not_refill_paid_credits(billing, monkeypatch, price, limit):
     r, c = billing
     edge = datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp()
     clock = SimpleNamespace(time=lambda: edge - 1)
     monkeypatch.setattr(r, "time", clock)
     subscribe(r, c, price)
     headers = auth(r)
-    r.usage.charge(USER, 123, r.period_key("month"))
+    period = r._points_period(r.plan_of(USER, r.account(USER)))
+    r.usage.charge(USER, 123, period)
     r.add_credits(USER, 3000)
     def me():
         return c.get("/v1/me", headers=headers).json()
     before = me()
-    assert before["points_used"] == 123 and before["resets_at"] == edge
+    assert before["points_used"] == 123 and before["resets_at"] == r._month_end(edge - 1)
     assert before["billing_cycle"] == ("year" if price in r.YEAR_CENTS else "month")
     clock.time = lambda: edge
     after = me()
-    assert after["points_used"] == 0 and after["points_limit"] == limit
+    assert after["points_used"] == 123 and after["points_limit"] == limit
     assert after["plan_until"] == before["plan_until"] and after["credits"] == 3000
-    assert r.usage.used(USER, "m2026-12") == 123
+    assert r.usage.used(USER, period) == 123
     if price in r.YEAR_CENTS:
-        r.usage.charge(USER, 11, "m2027-01")
-        clock.time = lambda: datetime(2027, 2, 1, tzinfo=timezone.utc).timestamp()
+        clock.time = lambda: r._month_end(edge - 1)
+        headers = auth(r)
         assert me()["points_used"] == 0 and me()["plan_until"] == before["plan_until"]
 
 
 def test_renewal_does_not_grant_extra_points_or_revive_cancellation(billing):
     r, c = billing
     subscribe(r, c)
-    r.usage.charge(USER, 500, r.period_key("month"))
+    r.usage.charge(USER, 500, r._points_period(r.plan_of(USER, r.account(USER))))
     end = int(r.time.time()) + 61 * 86400
     for inv in (invoice(end), invoice(end), invoice(end-30*86400, "in_1")):
         assert deliver(r, c, inv, "invoice.paid").status_code == 200

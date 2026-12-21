@@ -9,7 +9,7 @@ LIMIT = 5000
 FIELDS = ("created", "plan", "why", "until", "welcomed_at", "gift_until", "billing_cycle",
           "invoice_end", "cancels", "ended", "pending_upgrade.expires", "failed_invoice",
           "next_plan.at", "paid_at", "last_upgrade.at", "stripe_sub", "paid_invoice", "invoice_disputes",
-          "refunded_term")
+          "refunded_term", "credit_seed", "credit_carry", "credit_day", "checkout_start", "invoice_start")
 
 
 def _accounts(u, fields):
@@ -102,13 +102,27 @@ def _member(r, user, a, now):
                 active=[], points=0, giftUsed=0, bought=0, spent=0, cost=0)
 
 
+def _subscription_points(u, people, periods):
+    """Project only active counters. Calendar-month costs stay comparable across accounts."""
+    if not hasattr(u, "col"):
+        for user, key in periods.items():
+            people[user]["points"] = u.used(user, key)
+        return
+    keys = list(periods.items())
+    for i in range(0, len(keys), 200):
+        docs = {u._ref(user, key): user for user, key in keys[i:i + 200]}
+        for snap in u.db.get_all(list(docs), field_paths=["n"]):
+            if snap is not None and snap.exists:
+                people[docs[snap.reference]]["points"] = (snap.to_dict() or {}).get("n", 0)
+
+
 def snapshot(r, email_refs):
     u, now = r.get_usage(), time.time()
     days = [_date(now - i * 86400) for i in reversed(range(7))]
     month = r.period_key("month", now)
     accounts = _accounts(u, FIELDS)
     rows, tokens, reports = _rows(u, days, month)
-    people, events, models = {}, [], Counter()
+    people, events, models, periods = {}, [], Counter(), {}
 
     def add(k, ts, action):
         if ts and 0 < ts <= now:
@@ -118,6 +132,10 @@ def snapshot(r, email_refs):
         if not _valid(k):
             continue
         people[k] = _member(r, k, a, now)
+        if people[k]["status"] not in ("admin", "comped") and people[k]["paid"] and a.get("credit_seed"):
+            key = r._credit_window(a, now).get("points_period")
+            if key and key != month:
+                periods[k] = key
         # An opaque reference lets any relay instance handle a single lookup without
         # rescanning up to 5,000 accounts or keeping a server-side directory.
         people[k]["emailRef"] = email_refs.encrypt(k.encode()).decode("ascii")
@@ -131,10 +149,13 @@ def snapshot(r, email_refs):
         item, key = people.get(row.get("user")), row.get("day", "")
         if not item:
             continue
+        if key == month and row.get("user") in periods:
+            continue
         if key in attrs:
             item[attrs[key]] = row.get("n", 0)
         elif key.startswith("seen-") and row.get("n", 0) > 0:
             item["active"].append(key[5:])
+    _subscription_points(u, people, periods)
     for row in tokens[:LIMIT]:
         cost = row.get("usd") or 0
         models[row.get("model") or "—"] += cost

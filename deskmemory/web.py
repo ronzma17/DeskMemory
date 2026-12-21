@@ -868,6 +868,7 @@ class Api:
                 "memory": info.get("memory"),       # 12-09: the account already has a memory (key, last upload)
                 "welcome": info.get("welcome") or {"pending": False},
                 "diary_limit": info.get("diary_limit"),
+                "diary_budget_reached": info.get("diary_budget_reached") is True,
                 "per": info.get("per"), "models": models, "auto_model": info.get("auto_model", ""),
                 "admin": bool(info.get("admin"))}
 
@@ -4194,6 +4195,13 @@ class Api:
         prov.diary_task = task
         return prov, ""
 
+    def _diary_denial(self, error):
+        self._me = None
+        reason = getattr(error, "diary_reason", None)
+        if reason in ("budget", "input"):
+            return {"error": str(error), "quota": "diary", "diary_reason": reason}
+        return {"error": "daily AI organization limit reached", "quota": "diary"}
+
     def _diary_result(self, provider):
         if getattr(provider, "usage", None):
             self._me = None  # The next account view needs the latest daily counter.
@@ -4213,7 +4221,7 @@ class Api:
             r = diary.check_loops(self.store, prov, diary.LANGS.get(self._settings().ui_lang, "English"))
         except (ProviderError, ValueError) as e:
             if getattr(e, "quota", None) == "diary":
-                return {"error": "daily AI organization limit reached", "quota": "diary"}
+                return self._diary_denial(e)
             if getattr(e, "code", None) == 409:
                 return {"retry_after": getattr(e, "retry_after", 60)}
             if getattr(e, "code", None) == 401:
@@ -4245,7 +4253,7 @@ class Api:
             s = diary.summarize(self.store, prov, d, diary.LANGS.get(settings.ui_lang, "English"), **options)
         except (ProviderError, ValueError) as e:
             if getattr(e, "quota", None) == "diary":
-                return {"error": "daily AI organization limit reached", "quota": "diary"}
+                return self._diary_denial(e)
             if getattr(e, "code", None) == 409:
                 return {"retry_after": getattr(e, "retry_after", 60)}
             if getattr(e, "code", None) == 401:
@@ -4285,7 +4293,7 @@ class Api:
             return {"report": report, **self._diary_result(prov)}
         except (ProviderError, ValueError) as e:
             if getattr(e, "quota", None) == "diary":
-                return {"error": "daily AI organization limit reached", "quota": "diary"}
+                return self._diary_denial(e)
             if getattr(e, "code", None) == 409:
                 return {"retry_after": getattr(e, "retry_after", 60)}
             if getattr(e, "code", None) == 401:

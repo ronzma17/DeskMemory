@@ -89,14 +89,15 @@ python .\tools\beta_billing.py
 
 该策略只调整 DeskMemory 权益，不会自动退钱、撤销银行争议或取消 Stripe 自动续费。普通查询类 warning 不冻结。订阅争议即使是部分金额也暂停整个受影响账期的会员权限。点数包按争议金额比例计算，最多冻结当时加购余额。余额是合并计算的，不追踪每一笔点数的消耗来源。
 
-## 6 · 点数周期
+## 6 · 点数周期和单用户成本
 
-- Pro 每月 9000 点，Max 每月 60000 点。月付、年付都按 UTC 自然月计算，未使用额度不结转。
-- relay.py 的 period_key 计算月份，_status 读取当月用量，next_reset 返回下个 UTC 月初。没有月初定时任务。invoice.paid 延长订阅，不重置同一自然月内的已用点数。
-- 加购点数永久有效，使用当月套餐额度后才消耗。已退款或争议扣回的部分不计入可用余额。
-- 本地测试以 12 月 31 日 23:59:59 UTC、1 月 1 日 00:00:00 UTC 及 2 月 1 日核对 /v1/me。Stripe Test Clock 不会改变运行 relay 的系统时间。
-
-参考 [Stripe 测试卡和争议](https://docs.stripe.com/testing#disputes) · [Stripe 事件](https://docs.stripe.com/api/events/types) · [Cloud Run 日志字段](https://cloud.google.com/run/docs/logging)
+- Pro 每月 9,000 点，Max 每月 60,000 点。月付按已付账期发放，年付每次缴费对应 12 份月额度。均以 Stripe 订阅周期的 UTC 起始日期和时刻为准。短月取月底，之后恢复原订阅日。未用的套餐点数不结转，另购点数不受重置影响。
+- 首次 Checkout 临时额度和首张已付发票共用一份用量。月付续费前的宽限期不发下一份。Pro 即时升 Max 沿用当期已用点数，下一次重置按新周期；Max 降 Pro 等新账期付款生效。旧账号迁移沿用当前订期覆盖的最近一个有用量的 UTC 月，旧账没有逐笔时间戳，不能精确拆分。用量统计里的 Token 和费用趋势仍按 UTC 自然月展示。
+- 首次生产灰度在旧版仍处理请求时沿用自然月。用 `python tools/deploy_relay.py --expect "$REVISION" --credit-cycles-from "$CUTOVER"` 设统一切换时刻。`CUTOVER` 为 Unix 秒，预留至少一小时，并避开 UTC 月初与订阅集中续费时间。提前让新版本通过灰度并接收全部流量，确认旧请求已完成。若不能按时完成，在切换前退回旧版并确认流量。已切换后不要直接退到只认识自然月的版本。后续部署沿用原值，不再延后。未设置时新代码立即使用订阅周期，适合独立 Beta。
+- 自动整理先在同一个用户的本地日期内预留模型费用，再根据返回用量结算。Pro、Max 默认每天 0.15、0.25 美元，仍受 30、50 次上限约束，体验等其他方案默认 0.04 美元。可分别设置 `RELAY_DIARY_PRO_USD`、`RELAY_DIARY_MAX_USD`、`RELAY_DIARY_WELCOME_USD`。413 表示单次输入过大，429 可能是本日剩余额度不足或已达次数上限。已产生的截断输出仍计入成本，不消耗一次成功整理。普通问答与加点余额独立。
+- 订阅用户的 AI 估算成本达到本期预计净收入时，在日志中记录 `subscription_cost_threshold` 并用 Resend 发送脱敏通知。显式配置 `RELAY_COST_ALERT_TO` 和现有 `RELAY_MAIL_KEY`。如未指定地址，优先取唯一管理员，否则取 `RELAY_BILLING_TO`。在管理员用户搜索中输入邮件里的用户代号。成功后同用户同周期不再通知，失败后等待五分钟，下次新增订阅成本时重试。告警不影响会员权限。
+- 统计覆盖问答、联网、会员推荐及整理，剔除加购点数承担的比例。按收据折扣、年费按月分摊、美国境内卡加 Billing 标准费率估算。缺收据用标价。监测从新代码开始记账，不回填旧费用。未计入主机、税费差异和所有退款调整，搜索费用也可能与供应商账单有差异。
+- 本地运行 `python -m pytest -q server/tests/test_credit_cycle.py server/tests/test_cost_alerts.py server/tests/test_cost_controls.py tests/test_relay_rollout.py`。用模拟时间验证跨月、闰年和续费，不要修改运行中服务的时钟。Beta 实测使用独立的沙盒账号，确认 `/v1/me` 的 `resets_at` 和 `diary_budget_reached`，验证低余额不会影响本地搜索，告警送达且不重复。不要拿真实订户做阈值测试。
 
 ## 7 · 点数加购审核
 

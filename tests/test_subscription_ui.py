@@ -26,6 +26,7 @@ def js():
         part("let payWait =", 'window.addEventListener("focus"'),
         part("const PRICE = ", "function openExternal("),
         part("const diaryEnded =", "function wireSub()"),
+        part("let diaryWarned =", "function refreshPaused("),
         r"""
 const assert = require('node:assert/strict');
 const base = {signed_in:true,user:'demo',ai:true,plan:'pro',why:'paid',credits:3000,
@@ -574,4 +575,36 @@ assert.match(planCards(),/id="subGo"/);
 me=base;
 assert.doesNotMatch(billingStatus(),/dispute/);
 assert.match(planCards(),/id="subMaxPortal"/);
+""")
+
+
+def test_subscription_dates_and_budget_limits(js):
+    check(js, r"""
+const now = Math.floor(Date.now()/1000);
+me={...base,per:"month",billing_cycle:"year",resets_at:now+86400*12,billing_until:now+86400*275,
+    diary_limit:30,diary_used:7,diary_resets_at:now+3600};
+assert.ok(subscriptionHtml().includes(when(me.resets_at)));
+assert.ok(subscriptionHtml().includes("subscription date"));
+assert.ok(DeskPlans.html("en",true).includes("Up to 30/day"));
+assert.ok(DeskPlans.html("zhs",false).includes("每月重置"));
+assert.ok(DeskPlans.html("zht",true).includes("每日次數與預算"));
+me.cancels=true;
+assert.ok(subscriptionHtml().includes(when(me.resets_at))); // still has monthly refills
+me.resets_at=me.billing_until;
+assert.ok(!subscriptionHtml().includes(t("resetsOn",when(me.resets_at))));
+for (const reason of ["budget","input"]) {
+  await diaryCall(async()=>({quota:"diary",error:"denied",diary_reason:reason}),true);
+  assert.match(notices.at(-1),/lighter model/);
+  assert.equal(me.diary_used,7);
+  assert.ok(!diaryFull());
+}
+me.diary_budget_reached=true;
+await diaryCall(async()=>{ throw Error("Daily budget exhausted"); },true);
+assert.match(notices.at(-1),/budget used up/);
+assert.equal(me.diary_used,7);
+me.diary_resets_at=now-1;
+assert.ok(!diaryFull());
+await diaryCall(async()=>({quota:"diary",error:"count"}),true);
+assert.equal(me.diary_used,30);
+assert.ok(diaryFull());
 """)
