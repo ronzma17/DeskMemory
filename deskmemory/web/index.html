@@ -2634,6 +2634,10 @@
     margin:12px auto; border:1px solid var(--line); border-radius:8px; user-select:none; pointer-events:none }
   #phoneError { color:var(--err); margin-top:10px }
   #phoneError:empty { display:none }
+  .webQuery textarea { display:block; width:100%; resize:vertical; font:inherit; color:var(--ink); background:var(--panel); border:1px solid var(--edge); border-radius:10px; padding:10px; margin-bottom:12px }
+  .webPlayers { margin-bottom:14px } .webPlayers button { margin:4px 5px 0 0 }
+  .webSources { font-size:13px; line-height:1.8; overflow-wrap:anywhere; margin-top:10px }
+  .webSources iframe { display:block; width:100%; height:112px; border:0; margin-top:8px }
   .privacyChoice::backdrop { background:#12102485 }
   .privacyChoice h2 { margin:0 0 10px; font-size:19px }
   .privacyChoice p { line-height:1.6; font-size:14px; margin:0 0 18px }
@@ -3351,6 +3355,7 @@ applyTheme(document.documentElement.dataset.theme);
         <button type="button" class="asktool" id="attachBtn">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.6 6.2v10.2a5.2 5.2 0 0 1-10.4 0V7.4"/><path d="M14.2 6.2v8.6a2 2 0 0 1-4 0V8.6"/></svg>
           <span data-t="attach"></span></button>
+        <button type="button" class="asktool" id="webBtn" data-t="webSearch"></button>
         <input id="file" type="file" accept=".txt,.md,.csv,.json,.log,.tsv,.xml,.html" hidden>
         <span id="attached"></span>
         <div class="askModelGroup"><button type="button" class="asktool" id="modelBtn" aria-haspopup="menu" aria-expanded="false">
@@ -3538,7 +3543,7 @@ const I18N = {
     codeCheckFirst: "Check Junk, Spam, and Other first", codeSearch: "Search all folders for DeskMemory. If the email is in Junk or Spam, mark it as “Not junk”.", codeLatest: "Use only the latest code.",
     codeWait: "Resend in {0}", codeRecent: "A code was requested recently. No new email was sent.",
     codeLimit: "You’ve reached the limit of 5 emails per hour. A code expires after 10 minutes.",
-    answering: "Answering", search: "Search", ask: "Ask", attach: "Attach", model: "Model", newChat: "New chat",
+    answering: "Answering", webSearch: "Web search", search: "Search", ask: "Ask", attach: "Attach", model: "Model", newChat: "New chat",
     today: "Today", week: "This week", timeline: "Timeline", settings: "Settings",
     signIn: "Sign in", signOut: "Sign out", signingIn: "Finish signing in in your browser…",
     qSearch: "Search: {0}",
@@ -3740,7 +3745,7 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     codeCheckFirst: "先看垃圾邮件和「其他」", codeSearch: "搜索 DeskMemory，查看 Junk、Spam 和 Other。若在垃圾邮件中找到，请标记为“非垃圾邮件”。", codeLatest: "只用最新的验证码。",
     codeWait: "{0} 后重新发送", codeRecent: "刚刚申请过验证码，本次未重复发送。",
     codeLimit: "已达到每小时 5 封的上限。验证码有效期为 10 分钟。",
-    answering: "正在回答", search: "搜索", ask: "问 AI", attach: "附件", model: "模型", newChat: "新对话",
+    answering: "正在回答", webSearch: "联网搜索", search: "搜索", ask: "问 AI", attach: "附件", model: "模型", newChat: "新对话",
     today: "今天", week: "这周", timeline: "时间线", settings: "设置",
     signIn: "登录", signOut: "退出登录", signingIn: "请在浏览器里完成登录……",
     qSearch: "搜：{0}",
@@ -3942,7 +3947,7 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     codeCheckFirst: "先看垃圾郵件和「其他」", codeSearch: "搜尋 DeskMemory，查看 Junk、Spam 和 Other。若在垃圾郵件中找到，請標示為「非垃圾郵件」。", codeLatest: "只用最新的驗證碼。",
     codeWait: "{0} 後重新傳送", codeRecent: "剛剛申請過驗證碼，本次未重複傳送。",
     codeLimit: "已達到每小時 5 封的上限。驗證碼有效期限為 10 分鐘。",
-    answering: "正在回答", search: "搜尋", ask: "問 AI", attach: "附件", model: "模型", newChat: "新對話",
+    answering: "正在回答", webSearch: "聯網搜尋", search: "搜尋", ask: "問 AI", attach: "附件", model: "模型", newChat: "新對話",
     today: "今天", week: "這週", timeline: "時間軸", settings: "設定",
     signIn: "登入", signOut: "登出", signingIn: "請在瀏覽器裡完成登入……",
     qSearch: "搜：{0}",
@@ -5152,7 +5157,7 @@ $("f").onsubmit = (e) => { e.preventDefault(); const q = $("q").value.trim(); if
   if (mode === "ask") {
     if (blockAI()) return;
     const u = usageState(); if (u && !u.comped && u.left <= 0) { outOfPoints(); return; }   // stay where you are
-    newChat(); setPage("chats"); ask(q).catch(showErr); return; }
+    ask(q, false, false, true).catch(showErr); return; }
   wideNext = true; setPage(null); search(q).catch(showErr); };
 
 // pages in the side menu
@@ -5393,6 +5398,7 @@ function showAttached() {
   }
   for (const id of ["attachBtn", "cAttach"]) { const b = $(id); if (b) b.classList.toggle("on", !!attachment); }
 }
+$("webBtn").onclick = () => ask($("q").value.trim(), false, true, true).catch(showErr);
 $("attachBtn").onclick = () => $("file").click();
 $("modelBtn").onclick = () => modelMenu($("modelBtn"));
 let chatLoadSeq = 0;
@@ -5433,6 +5439,7 @@ function picOr(x, w, cls, big, scene = big ? 2 : 1) {
 }
 const clean = (s) => String(s || "").replace(/\[[^\]]*#\d+[^\]]*\]/g, "").replace(/[*`#>]/g, "").trim();
 function answerHtml(r) {
+  if (r.online) return esc(r.answer).replace(/\n/g,"<br>");
   return md(esc(r.answer)).replace(/\[([^\]]*#\d+[^\]]*)\]/g,
     (m, inner) => "[" + inner.replace(/#(\d+)/g, '<a data-id="$1">#$1</a>') + "]");
 }
@@ -5564,7 +5571,7 @@ function turnHtml(x, k) {
         <div class="tools2"><button class="ic" data-speak="${k}" title="${t("readAloud")}" aria-label="${t("readAloud")}">${SPEAK}</button>
           <button class="ic" data-copy="${k}" title="${t("copy")}" aria-label="${t("copy")}">${COPY}</button>
           <span class="meta">${esc(x.model || "")} · ${t("secs", x.s)}${x.points != null ? " · " + t("points", x.points) : ""}</span></div>
-        ${clipResults(x.clips)}${jumpHtml(x, k)}
+        ${x.online ? webEvidence(x) : clipResults(x.clips) + jumpHtml(x, k)}
       </div></div>`;
 }
 const SPEAK = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>`;
@@ -5610,6 +5617,7 @@ function renderChat(pending, typeLast) {
         <div class="crow"><textarea id="cIn" rows="1" placeholder="${thread.length ? t("followUp") : esc(phText("ask", phI))}"></textarea>
         <button class="go" id="cSend" aria-label="${t("send")}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
         <div class="composerFoot"><div class="ctools"><button type="button" class="asktool" id="cAttach">${CLIP}<span>${t("attach")}</span></button>
+          <button type="button" class="asktool" id="cWeb">${t("webSearch")}</button>
           <button type="button" class="asktool" id="cModelBtn" aria-haspopup="menu" aria-expanded="false">${MODELSVG}<span class="sk">${t("model")}</span><b data-modelname></b>${ASKCHEV}</button>
           <span id="cAtt"></span></div>
           <button type="button" class="usageMeter" id="chatUsage" aria-haspopup="dialog" hidden></button>
@@ -5619,6 +5627,7 @@ function renderChat(pending, typeLast) {
   paintAskUsage($("chatUsage"), usageState(), usagePeriod);
   if ($("chatSignIn")) $("chatSignIn").onclick = openSignIn;
   // same model and attachment as the top bar: picking one here picks it there too
+  $("cWeb").onclick = () => ask($("cIn").value.trim(), false, true).catch(showErr);
   $("cAttach").onclick = () => $("file").click();
   $("cModelBtn").onclick = () => modelMenu($("cModelBtn"));
   paintModel();
@@ -5694,7 +5703,77 @@ function speak(k, btn) {
   speaking = btn; btn.innerHTML = STOP;
   speechSynthesis.speak(u);
 }
-async function ask(q, fromQuick = false) {
+// Web searches are per-turn. Never reuse consent from another question.
+const rankQuery = q => /段位|牌位|战绩|戰績|上把|上局|\b(rank(?:ed|ing)?|mmr|elo|last match)\b/i.test(q);
+const vaguePlayer = q => rankQuery(q) && /上把|上局|这个人|這個人|这名玩家|這名玩家|last match|that player/i.test(q)
+  && !/#\w{2,}|https?:\/\/|(?:id|玩家名)\s*[:：=]\s*\S+/i.test(q);
+const wantsWeb = q => !/不要联网|不要聯網|别联网|只查本地|offline only|do not search the web/i.test(q) && (/联网搜|联网查|聯網搜|聯網查|网上搜|網上搜|网上查|網上查|上网查|上網查|全网搜|全網搜|谷歌搜|google 一下|帮我搜今天|查一下今天|\b(search (?:the )?(?:web|internet)|look (?:it |this )?up online|google (?:it|this)|search online)\b/i.test(q)
+  || rankQuery(q) && /玩家|段位|牌位|上把|上局|战绩|戰績|#|\b(player|valorant|league of legends|last match|mmr|elo)\b/i.test(q));
+function webQueryDialog(q) {
+  const d = document.createElement("dialog");
+  d.className = "privacyChoice webQuery";
+  d.innerHTML = `<h2>${t("webSearch")}</h2><p>${localPrice(
+    "Only the text below goes to Gemini Flash-Lite and Google Search. No screenshots, attachments or chat history.",
+    "只把下方文字发给 Gemini Flash-Lite 和 Google 搜索，不附带截图、附件或历史对话。",
+    "只將下方文字傳給 Gemini Flash-Lite 和 Google 搜尋，不附帶截圖、附件或對話紀錄。")}</p>
+    <textarea rows="3" maxlength="1200" aria-label="${t("webSearch")}"></textarea>
+    <div class="webPlayers" hidden><div class="meta">${localPrice("Check game, region and full player ID. A past match needs a public match link or date.",
+      "请核对游戏、区服和玩家 ID。查当时的段位，请补充对局链接或日期。",
+      "請核對遊戲、伺服器和玩家 ID。查當時牌位，請補充對戰連結或日期。")}</div>
+    <div class="meta" data-missing>${localPrice("Select a player or add ID: name or a match link.",
+      "先选择玩家，或输入 ID: 昵称 或对局链接。","先選擇玩家，或輸入 ID: 暱稱 或對戰連結。")}</div>
+    <button class="linkbtn" data-find>${localPrice("Find recent player IDs locally","从本机找最近的玩家 ID","從本機找最近的玩家 ID")}</button><div data-ids></div></div>
+    <div class="meta">${me?.own_key ? localPrice("Billed to your Google API key","使用你的 Google API 密钥计费","使用你的 Google API 金鑰計費") :
+    localPrice("AI Credits + 14 Credits if Google Search runs.","按 AI 用量扣点，执行搜索另加 14 点。","按 AI 用量扣點，執行搜尋另加 14 點。")}</div>
+    <div class="row"><button class="btn" data-no>${t("cancel")}</button>
+    <button class="btn dark" data-yes>${t("webSearch")}</button></div>`;
+  const input = d.querySelector("textarea"), go = d.querySelector("[data-yes]");
+  input.value = q;
+  input.oninput = () => {
+    d.querySelector(".webPlayers").hidden = !rankQuery(input.value);
+    const vague = vaguePlayer(input.value);
+    go.disabled = !input.value.trim() || input.value.length > 1200 || vague;
+    d.querySelector("[data-missing]").hidden = !vague;
+  };
+  input.oninput();
+  const find = d.querySelector("[data-find]");
+  find.onclick = async () => {
+    find.disabled = true;
+    const result = await api("/api/recent-players", {}).catch(()=>null);
+    if (!d.open) return;
+    const ids = d.querySelector("[data-ids]");
+    const base = input.value.trim();
+    if (!result?.players?.length) ids.textContent = localPrice("No IDs found. Enter one above.","没找到，请手动输入。","沒找到，請手動輸入。");
+    for (const name of result?.players || []) {
+      const b = document.createElement("button");
+      b.className = "btn sm"; b.textContent = name;
+      b.onclick = () => {
+        const current = input.value.trim();
+        input.value = /[\w\u3400-\u9fff-]+#[a-z0-9]+/i.test(current) ?
+          current.replace(/[\w\u3400-\u9fff-]+#[a-z0-9]+/i, name) : (current || base) + " " + name;
+        input.oninput(); input.focus();
+      };
+      ids.appendChild(b);
+    }
+  };
+  return new Promise(resolve => {
+    d.querySelector("[data-no]").onclick = () => d.close();
+    go.onclick = () => d.close("yes");
+    d.onkeydown = e => e.stopPropagation();
+    d.onclose = () => { d.remove(); resolve(d.returnValue === "yes" ? input.value.trim() : ""); };
+    document.body.appendChild(d);
+    d.showModal(); input.focus();
+  });
+}
+function webEvidence(x) {
+  const links = (x.sites || []).filter(s => /^https:\/\//i.test(s.url)).map(s =>
+    `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.site)}</a>`).join(" · ");
+  // Provider suggestions are isolated from the app and never execute scripts.
+  const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">`;
+  const frame = x.widget ? `<iframe title="Google Search" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" srcdoc="${esc(policy+x.widget)}"></iframe>` : "";
+  return `<section class="webSources"><b>${t("webSearch")}</b> ${links}${frame}</section>`;
+}
+async function ask(q, fromQuick = false, online = false, fromTop = false) {
   if (blockAI() || noNet()) return;
   const owner = me?.user, preview = me?.preview;
   const changed = () => owner !== me?.user || preview !== me?.preview || giftBlocksAI();
@@ -5702,9 +5781,20 @@ async function ask(q, fromQuick = false) {
   if (u && !u.comped && u.left <= 0) { outOfPoints(); return; }
   if (settings.ai_enabled === false && !(await confirmOnlineAI())) return;
   if (changed()) return;
+  const original = q;
+  online = online || wantsWeb(q);
+  if (online) {
+    if (!me?.own_key && u && !u.comped && u.left < 15)
+      return toast(localPrice("Web search needs at least 15 Credits.", "联网搜索至少需要 15 点。","聯網搜尋至少需要 15 點。"));
+    const before = chatId;
+    if (document.querySelector(".webQuery") || (!fromTop && asking[before])) return;
+    q = await webQueryDialog(q);
+    if (!q || changed() || before !== chatId || document.body.classList.contains("locked")) return;
+  }
+  if (fromTop) { newChat(); setPage("chats"); }
   const cid = chatId, mine = thread;                        // this chat, even if you open another one
   if (asking[cid]) return;
-  if (!fromQuick && $("cIn")?.value.trim() === q) delete drafts["chat:" + cid];
+  if (!fromQuick && $("cIn")?.value.trim() === original) delete drafts["chat:" + cid];
   asking[cid] = true;                                       // before the first wait: Enter twice asks once
   $("q").value = "";
   if (page !== "chats") setPage("chats");
@@ -5716,8 +5806,8 @@ async function ask(q, fromQuick = false) {
     else toast(sceneText(36),36);
   }
   // Quick Search must never send a file attached to an unrelated draft.
-  const att = fromQuick ? null : attachment;
-  if (!fromQuick) { attachment = null; showAttached(); }
+  const att = fromQuick || online ? null : attachment;
+  if (!fromQuick && !online) { attachment = null; showAttached(); }
   stopSpeaking();
   const wait = { q, att: att && att.name, ts: Date.now() / 1000, pending: true };
   mine.push(wait);
@@ -5726,7 +5816,7 @@ async function ask(q, fromQuick = false) {
   renderChat();
   let turn;
   try {
-    const r = await api("/api/ask", { q, c: cid, model: $("model").value || "auto", attach: att || undefined });
+    const r = await api("/api/ask", { q, c: cid, online, model: $("model").value || "auto", attach: att || undefined });
     if (r.error === "gift_pending") {
       const index = mine.indexOf(wait);
       if (index >= 0) mine.splice(index, 1);
@@ -11595,6 +11685,7 @@ let showLockAgain = () => {};
 function showLock() {
   if (document.body.classList.contains("locked")) return lockWaiting.promise;
   mini.restore(true, true);
+  document.querySelector(".webQuery[open]")?.close();
   document.body.classList.add("locked");
   clearHints();
   lockWaiting = {}; lockWaiting.promise = new Promise(r => lockWaiting.done = r);

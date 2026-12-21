@@ -3143,7 +3143,33 @@ class Api:
         with self._progress_lock:
             return dict(self._chat_progress.get(chat, {}))
 
-    def ask(self, question: str, chat: str = "", model: str = "", attach: dict | None = None) -> dict:
+    def recent_players(self):
+        """Local, user-invoked picker. Only ID#tag candidates, never a whole OCR line."""
+        from .uploads import UPLOAD_APP
+        since = consent.since(self.data_dir)
+        if not since or not self._settings().ai_enabled:
+            return []
+        players = []
+        now = time.time()
+        with self.store.lock:
+            rows = self.store.conn.execute(
+                "SELECT id,app FROM captures WHERE ts BETWEEN ? AND ? AND app IS NOT ? ORDER BY ts DESC LIMIT 80",
+                (max(since, now - 7200), now, UPLOAD_APP)).fetchall()
+            for cid, app in rows:
+                text = self.store.capture_text(cid)[:8000]
+                if not re.search(r"valorant|league of legends|leagueclient|overwatch|英雄联盟|英雄聯盟|"
+                                 r"无畏契约|特戰英豪|守望先锋|riot games|teamfight tactics|云顶之弈",
+                                 str(app) + "\n" + text, re.I) or self._sensitive_screens([text]):
+                    continue
+                for name in re.findall(r"(?<![\w@.])([\w-]{2,20}#[A-Za-z0-9]{2,6})(?![\w.])", text):
+                    if name not in players:
+                        players.append(name)
+                    if len(players) == 12:
+                        return players
+        return players
+
+    def ask(self, question: str, chat: str = "", model: str = "", attach: dict | None = None,
+            *, online: bool = False) -> dict:
         from .__main__ import make_asker
         from .ask import ProviderError
         from .config import Config
@@ -3162,7 +3188,10 @@ class Api:
             asker.auto = None
             asker.provider.model = model
         clips = []
-        if self.clips and self.clips.history.prefs.get("ai") == "1":
+        if online:
+            if attach or not question.strip() or len(question) > 1200:
+                return {"error": "Invalid web query"}
+        if not online and self.clips and self.clips.history.prefs.get("ai") == "1":
             clips = self.clips.history.matches(question)
             if clips:
                 asker.clip_context = json.dumps([
@@ -3200,7 +3229,7 @@ class Api:
 
             asker.on_stage = stage
         try:
-            a = asker.ask(full, history=history)
+            a = asker.online(question, cfg.ui_lang) if online else asker.ask(full, history=history)
         except Exception as e:                       # ProviderError, or anything: never leave it "answering"
             if not getattr(e, "quota", None) and not getattr(e, "maintenance", False):
                 diagnostics.record(self.data_dir, "ai", e)
@@ -3232,11 +3261,15 @@ class Api:
                "sent": a.sent, "steps": a.steps,
                "s": round(time.perf_counter() - t0, 1), "model": a.model,
                "points": getattr(asker.provider, "spent", None), "turn": len(turns) + 1}
+        if online:
+            out.update(online=True, widget=a.widget)
         if getattr(asker.provider, "quota_reached", None) == "points":
             out["quota"] = "points"
         if chat:      # kept for the Chats page ("sent", the context shown once, is not kept)
             turn = {"q": question, "att": att_name, "ts": time.time(),
                     **{k: out[k] for k in ("answer", "sources", "files", "sites", "steps", "s", "model", "points")}}
+            if online:
+                turn.update(online=True, widget=a.widget)
             self._finish_turn(chat, turn)
         return out
 
@@ -4380,10 +4413,13 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.set_privacy(body))
                 if url.path == "/api/account/delete":
                     return self._json(api.delete_account(body))
+                if url.path == "/api/recent-players":
+                    return self._json({"players": api.recent_players()})
                 if url.path == "/api/ask":
                     return self._json(api.ask(str(body.get("q", "")), str(body.get("c", ""))[:40],
                                               str(body.get("model", ""))[:60],
-                                              body.get("attach") if isinstance(body.get("attach"), dict) else None))
+                                              body.get("attach") if isinstance(body.get("attach"), dict) else None,
+                                              online=body.get("online") is True))
                 if url.path == "/api/capture/consent":
                     return self._json(api.set_capture(body))
                 if url.path == "/api/history/import-past":

@@ -573,3 +573,81 @@ def test_diagnostics_local_permission(data, monkeypatch):
         assert len(sent) == 1
     finally:
         ui.stop()
+
+
+def test_public_web_ask_keeps_context_local_and_persists_citations(data, monkeypatch):
+    from deskmemory import __main__ as cli
+    from deskmemory.ask import Asker, RelayProvider
+    folder, _ = data
+    api = Api(Store(folder / "screenmemory.db", threads=True), folder)
+    provider = RelayProvider("https://relay.example.org", "test")
+    seen = []
+    candidate = {"content": {"parts": [{"text": "Example#NA1 ranked Gold."}]},
+                 "groundingMetadata": {
+                     "groundingChunks": [{"web": {"uri": "https://example.org/match", "title": "Match"}},
+                                         {"web": {"uri": "javascript:alert(1)"}},
+                                         {"web": {"uri": "https://unrelated.example"}}],
+                     "groundingSupports": [{"groundingChunkIndices": [0, 1, 0, -1, 10]}],
+                     "searchEntryPoint": {"renderedContent": "<div>Google Search</div>"}}}
+
+    def send(url, body):
+        seen.append((url, body))
+        return {"response": {"candidates": [candidate]}, "points": 15, "model": "gemini-3.5-flash-lite"}
+    monkeypatch.setattr(provider, "_post", send)
+    monkeypatch.setattr(cli, "make_asker", lambda *a, **k: (Asker(api.store, provider), ""))
+    api._save_turn("abc", "private", {"q": "private", "answer": "do not share", "ts": T0})
+    api.clips = object()  # accessing clipboard history would fail
+    q = "Valorant Example#NA1 rank"
+    assert api.ask(q, attach={"text": "private"}, online=True)["error"]
+    result = api.ask(q, "abc", online=True)
+    assert seen == [("https://relay.example.org/v1/web-search", {"query": q, "confirmed": True})]
+    assert result["points"] == 15 and result["online"]
+    assert [s["url"] for s in result["sites"]] == ["https://example.org/match"]
+    assert api.chat_get("abc")["turns"][-1]["sites"] == result["sites"]
+    candidate["content"]["parts"][0]["text"] = "Example#EU1 ranked Gold."
+    assert "Gold" not in api.ask(q, online=True)["answer"]
+    candidate.pop("groundingMetadata")
+    assert "Gold" not in api.ask(q, online=True)["answer"]
+
+
+def test_recent_game_ids_only_from_local_game_frames(data, monkeypatch):
+    from deskmemory import consent
+    from deskmemory.privacy import load_settings, save_settings
+    import time
+    folder, _ = data
+    api = Api(Store(folder / "screenmemory.db", threads=True), folder)
+    now = time.time() + 10000
+    monkeypatch.setattr(time, "time", lambda: now)
+    consent.configure(folder, True)
+    now += 8000
+    cfg = load_settings(folder)
+    cfg.ai_enabled = True
+    save_settings(folder, cfg)
+    for age, text in [(5, "Valorant Example#NA1 Example#NA1"), (10, "mail Private#1234"),
+                      (25, "Valorant password Secret#999"), (7800, "Valorant Older#123")]:
+        api.store.add(ts=now-age, image_path="s.webp", dhash="1", app="game", window_title="Private",
+                      size=(40, 30), text=text)
+    assert api.recent_players() == ["Example#NA1"]
+    consent.configure(folder, False)
+    assert api.recent_players() == []
+
+
+def test_web_intent_and_player_disambiguation():
+    import shutil
+    import subprocess
+    from pathlib import Path
+    if not shutil.which("node"):
+        pytest.skip("node unavailable")
+    page = (Path(__file__).parents[1] / "deskmemory/web/index.html").read_text(encoding="utf8")
+    js = page[page.index("const rankQuery ="):page.index("function webQueryDialog(")]
+    subprocess.run(["node"], input=js + """
+const check = require('node:assert/strict');
+check(wantsWeb("帮我搜上把这个人的段位"));
+check(vaguePlayer("帮我搜上把这个人的段位"));
+check(!vaguePlayer("上把这个人的段位 Valorant Example#NA1"));
+check(!vaguePlayer("上局段位 ID: player"));
+check(wantsWeb("Search the web for today's prices"));
+check(wantsWeb("查一下今天的天气"));
+check(!wantsWeb("帮我搜一下昨天的作业"));
+check(!wantsWeb("不要联网查我的段位"));
+""", text=True, encoding="utf8", check=True, timeout=10)

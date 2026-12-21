@@ -2723,3 +2723,34 @@ def test_suggestions_invalid_output_does_not_bill(relay):
         source="member", owner=user, lang="zh-Hant", tags=["homework"]))
     assert result.json() == {"pairs": []}
     assert len(sent) == 1 and not r.usage.used(user, r.period_key("month"))
+
+
+def test_public_search_is_separate_metered_and_has_no_memory_tools(relay, monkeypatch):
+    r, c, sent = relay
+    monkeypatch.delenv("RELAY_PLANS")
+    user = "a@example.com"
+    r.usage.set_account(user, {"plan": "pro", "until": time.time() + 86400, "why": "paid"})
+    grounded = {"webSearchQueries": ["rank", "match"], "groundingChunks": [{"web": {"uri": "https://example.com"}}]}
+
+    def fake(model, payload):
+        sent.append((model, payload))
+        return 200, {"candidates": [{"groundingMetadata": grounded, "content": {"parts": [{"text": "ok"}]}}]}
+    monkeypatch.setattr(r, "forward", fake)
+    url = "/v1/web-search"
+    req = dict(query="Example#NA1 rank", confirmed=True, purpose="diary", model="made-up",
+               contents=[{"text": "private chat"}], tools=[{"urlContext": {}}])
+    assert c.post(url, json=req).status_code == 401
+    assert c.post(url, headers=auth(r), json={**req, "confirmed": False}).status_code == 400
+    assert c.post("/v1/step", headers=auth(r), json={"tools": [{"googleSearch": {}}]}).status_code == 400
+    assert not sent
+    resp = c.post(url, headers=auth(r), json=req).json()
+    assert resp["points"] == 15 and resp["points_used"] == 15
+    model, data = sent.pop()
+    assert model == r.FLASH_LITE and data["tools"] == [{"google_search": {}}]
+    assert data["contents"] == [{"role": "user", "parts": [{"text": req["query"]}]}]
+    assert "private chat" not in str(data)
+    grounded.clear()
+    assert c.post(url, headers=auth(r), json=req).json()["points"] == 1
+    r.usage.charge(user, 8970, r.period_key("month"))
+    assert c.post(url, headers=auth(r), json=req).status_code == 429
+    assert len(sent) == 1
