@@ -2730,11 +2730,11 @@ def test_public_search_is_separate_metered_and_has_no_memory_tools(relay, monkey
     monkeypatch.delenv("RELAY_PLANS")
     user = "a@example.com"
     r.usage.set_account(user, {"plan": "pro", "until": time.time() + 86400, "why": "paid"})
-    grounded = {"webSearchQueries": ["rank", "match"], "groundingChunks": [{"web": {"uri": "https://example.com"}}]}
+    grounded = {"webSearchQueries": ["rank", "match"], "groundingSupports": [{"groundingChunkIndices": [0]}], "groundingChunks": [{"web": {"uri": "https://example.com"}}]}
 
     def fake(model, payload):
         sent.append((model, payload))
-        return 200, {"candidates": [{"groundingMetadata": grounded, "content": {"parts": [{"text": "ok"}]}}]}
+        return 200, {"candidates": [{"groundingMetadata": grounded, "content": {"parts": [{"text": "Example#NA1"}]}}]}
     monkeypatch.setattr(r, "forward", fake)
     url = "/v1/web-search"
     req = dict(query="Example#NA1 rank", confirmed=True, purpose="diary", model="made-up",
@@ -2871,11 +2871,11 @@ def test_news_date_retry_and_verified_sources(relay, monkeypatch):
 
     monkeypatch.setattr(r, "forward", fake)
     def ask():
-        return c.post("/v1/web-search", headers=headers, json={"query": "今日新闻", "confirmed": True}).json()
+        return c.post("/v1/web-search", headers=headers, json={"query": "今日新闻", "confirmed": True, "pricing": "per_query_v1"}).json()
     result = ask()
     assert len(calls) == 2 and calls[0] != calls[1]
     assert all("2026-12-20" in body["contents"][0]["parts"][0]["text"] for body in calls)
-    assert result["points"] == result["points_used"] == 15
+    assert result["points"] == result["points_used"] == 20 and result["web_queries"] == 1
     evidence = result["response"]["candidates"][0]["groundingMetadata"]
     assert evidence["groundingSupports"][0]["groundingChunkIndices"] == [1]
     assert evidence["groundingChunks"][0] == {}
@@ -2981,3 +2981,36 @@ def test_beta_chat_latest_fact_and_guard_diagnostics(relay, monkeypatch, activit
         assert result["chat_diagnostics"] == dict(has_history=True, prior_record=False,
             searched=False, evidence_count=0, guard_replaced=replaced)
         assert ("Silver Harbor" in str(result["response"])) == (not replaced)
+
+
+@pytest.mark.parametrize("queries,indices,reply,expected", [
+    (["rank", " Rank  ", ""], [0], "Player#NA1", 20),
+    (["rank", "match"], [0], "Player#NA1", 40),
+    (["rank", "match", "ladder"], [0], "Player#NA1", 60),
+    ([], [0], "Player#NA1", 20),
+    (["rank"], [0], "Other#NA1", 1),
+    (["rank"], [3], "Player#NA1", 1),
+    (["rank"], [], "Player#NA1", 1),
+])
+def test_dynamic_web_tariff(relay, monkeypatch, queries, indices, reply, expected):
+    r, c, sent = relay
+    monkeypatch.delenv("RELAY_PLANS")
+    user = "a@example.com"
+    r.usage.set_account(user, {"plan": "pro", "until": time.time() + 86400, "why": "paid"})
+    def fake(model, payload):
+        sent.append(payload)
+        assert "pricing" not in payload
+        candidate = {"content": {"parts": [{"text": reply}]}, "groundingMetadata": {
+            "webSearchQueries": queries, "groundingChunks": [{"web": {"uri": "https://example.com"}}],
+            "groundingSupports": [{"groundingChunkIndices": indices}]}}
+        return 200, {"candidates": [candidate], "usageMetadata": {"promptTokenCount": 100}}
+    monkeypatch.setattr(r, "forward", fake)
+    req = dict(query="Player#NA1 rank", confirmed=True, pricing="per_query_v1", points=0)
+    def ask():
+        return c.post("/v1/web-search", headers=auth(r), json=req)
+    result = ask().json()
+    assert result["points"] == result["points_used"] == expected
+    assert result["pricing"] == "per_query_v1" and result["web_queries"] == expected // 20
+    assert result["usd"] >= 0.014
+    r.usage.charge(user, 9000 - expected - 19, r.period_key("month"))
+    assert ask().status_code == 429 and len(sent) == 1
