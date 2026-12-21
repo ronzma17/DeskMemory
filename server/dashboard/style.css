@@ -84,6 +84,14 @@ dialog button{font-size:24px;line-height:1;padding:6px 10px}
 dialog h2{overflow-wrap:anywhere}
 dialog h3{margin:22px 0 4px;font-size:16px}
 dialog .muted{margin-top:6px}
+#who{margin-right:42px;line-height:1.4;user-select:all}
+.emailActions{display:flex;gap:9px;flex-wrap:wrap;margin:16px 0 4px;clear:both}
+.emailActions button{display:inline-flex;align-items:center;gap:6px;min-height:40px;font-size:14px;padding:8px 12px}
+.emailActions svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none}
+#toggleEmail{border-color:var(--ink);background:#e8dfff;box-shadow:1px 2px var(--ink)}
+#toggleEmail[aria-pressed=true]{background:#d4f6eb}
+#toggleEmail[aria-pressed=false] .slash{display:none}
+#emailNote{display:block;min-height:21px;padding-top:2px}
 @media(max-width:960px){
 .layout{grid-template-columns:minmax(0,1fr);gap:22px;padding-top:16px}
 nav{position:static;display:grid;grid-template-columns:repeat(4,1fr)}
@@ -103,8 +111,10 @@ h1{font-size:24px}h2{font-size:16px}
 .item .user{grid-row:1/3}.item .end{grid-column:2;grid-row:2}.item .chev{grid-column:3;grid-row:1/3}
 .item>span:nth-child(2){text-align:right}.user i{display:none}
 .item small{font-size:12px}.item{font-size:13px}
-#filter{gap:6px}#filter input,#filter select{padding:9px 6px;font-size:14px}
+#filter{gap:8px;flex-wrap:wrap}#filter input,#filter select{padding:9px 8px;font-size:16px}
+#filter input{flex:1 1 220px;max-width:none}#filter select{flex:1 0 auto}
+dialog{padding:19px}.emailActions button{min-height:44px}
 #stamp{font-size:11px}
 }
 @media(max-width:390px){nav svg,.brand img{display:none}.brand{font-size:16px}#env{padding:2px 4px}.bar{gap:4px}.item .user{font-size:12px}}
-@media(max-width:380px){#filter{display:grid;grid-template-columns:1fr}#filter input,#filter select{width:100%}.bar button{padding:6px}.item .end{max-width:104px}}
+@media(max-width:380px){#filter{display:grid;grid-template-columns:1fr}#filter input,#filter select{width:100%}.bar button{padding:6px}.item .end{max-width:104px}.emailActions button{padding:7px 9px;font-size:13px}}

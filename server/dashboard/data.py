@@ -48,6 +48,20 @@ def _valid(user):
     return bool(re.fullmatch(r"[^@:/\s]+@[^@:/\s]+", user))
 
 
+def registered_id(r, user):
+    """One read for an exact match, including a fresh check before disclosure."""
+    if not _valid(user):
+        return None
+    u = r.get_usage()
+    if hasattr(u, "col"):
+        doc = u.db.collection("accounts").document(user)
+        exists = doc.get(field_paths=["created"]).exists
+    else:
+        with u.lock:
+            exists = u.db.execute("SELECT 1 FROM accounts WHERE user=?", (user,)).fetchone()
+    return _identity(r, user)["id"] if exists else None
+
+
 def _identity(r, user):
     name, domain = user.split("@")
     return {"id": r._sign("dashboard-user:" + user)[:12], "email": name[:2] + "***@" + domain}
@@ -88,7 +102,7 @@ def _member(r, user, a, now):
                 active=[], points=0, giftUsed=0, bought=0, spent=0, cost=0)
 
 
-def snapshot(r):
+def snapshot(r, email_refs):
     u, now = r.get_usage(), time.time()
     days = [_date(now - i * 86400) for i in reversed(range(7))]
     month = r.period_key("month", now)
@@ -104,6 +118,9 @@ def snapshot(r):
         if not _valid(k):
             continue
         people[k] = _member(r, k, a, now)
+        # An opaque reference lets any relay instance handle a single lookup without
+        # rescanning up to 5,000 accounts or keeping a server-side directory.
+        people[k]["emailRef"] = email_refs.encrypt(k.encode()).decode("ascii")
         add(k, a.get("created"), "created")
         add(k, a.get("welcomed_at"), "gift")
         add(k, a.get("paid_at"), "checkout")

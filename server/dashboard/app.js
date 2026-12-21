@@ -88,10 +88,73 @@ function overview() {
     '</section><section class="box"><h2>用户反馈</h2>'+pair("平均评分",rating)+pair("有效评分",data.stars.length)+
     '<small>取最近 '+data.reports+' 条反馈与错误报告，最多 200 条。</small></section></div>';
 }
+// Keep only the masked address in the lists. Closing the profile or leaving
+// the tab invalidates pending responses as well as hiding the visible address.
+let hideEmail=()=>{};
+function bindEmail(u) {
+  const title=$("who"),toggle=$("toggleEmail"),copy=$("copyEmail"),note=$("emailNote");
+  let sequence=0,hideTimer;
+  hideEmail=()=>{
+    sequence++;clearTimeout(hideTimer);
+    title.textContent=u.email;
+    toggle.disabled=false;toggle.setAttribute("aria-pressed","false");
+    toggle.querySelector("span").textContent="查看完整邮箱";
+    copy.disabled=true;note.textContent="";
+  };
+  toggle.onclick=async()=>{
+    if(!copy.disabled){hideEmail();return}
+    const current=++sequence;
+    toggle.disabled=true;note.textContent="正在读取…";
+    try{
+      const result=await request("email/reveal",{ref:u.emailRef});
+      if(current!==sequence || !$("detail").open || document.hidden)return;
+      title.textContent=result.email;
+      toggle.setAttribute("aria-pressed","true");
+      toggle.querySelector("span").textContent="隐藏邮箱";
+      copy.disabled=false;note.textContent="30 秒后自动隐藏";
+      hideTimer=setTimeout(hideEmail,30000);
+    }catch(e){
+      if(current!==sequence||expired(e))return;
+      note.textContent=e.status===404?"账号已不存在，请刷新列表。":"暂时无法查看，请刷新后重试。";
+    }finally{if(current===sequence)toggle.disabled=false}
+  };
+  copy.onclick=async()=>{
+    const current=sequence;
+    try{
+      await navigator.clipboard.writeText(title.textContent);
+      if(current===sequence)note.textContent="邮箱已复制";
+    }catch{
+      if(current===sequence)note.textContent="请选中上方邮箱手动复制";
+    }
+  };
+}
+$("detail").onclose=()=>{
+  if($("detail").open)return;
+  hideEmail();hideEmail=()=>{};$("profile").replaceChildren();
+};
+// A pasted address must not remain visible behind a re-masked profile.
+// Keep a successful filter via its public dashboard ID instead.
+function clearEmailQuery(){
+  if(!exactMatch)return;
+  $("search").value=exactMatch.id?"#"+exactMatch.id:"";
+  resetSearch();
+}
+document.addEventListener("visibilitychange",()=>{
+  if(document.hidden){
+    hideEmail();
+    if(exactMatch){clearEmailQuery();offset=0;render()}
+  }
+});
 function profile(id) {
   const u=byId.get(id);
   if(!u)return;
+  hideEmail();clearEmailQuery();
   $("profile").innerHTML='<h2 id="who">'+esc(u.email)+'</h2><div class="muted">#'+esc(id)+' · UTC</div>'+
+    '<div class="emailActions"><button id="toggleEmail" aria-pressed="false" aria-controls="who">'+
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3L21 21"/></svg>'+
+    '<span>查看完整邮箱</span></button><button id="copyEmail" disabled>'+
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H3V16H5"/></svg>复制邮箱</button></div>'+
+    '<small role="status" id="emailNote"></small>'+
     pair("注册",utc(u.created))+pair("套餐",plan(u)+(u.cycle==="year"?" 年付":u.cycle==="month"?" 月付":""))+
     pair("状态",states[u.status])+
     (u.status==="admin"?pair("权限来源","管理员名单 · 不计入付费"):pair("账期结束",utc(u.end)))+
@@ -102,18 +165,48 @@ function profile(id) {
     pair("礼包已用点数",u.giftUsed)+pair("加购剩余点数",Math.max(0,u.bought-u.spent))+pair("本月 AI 成本估算",cost(u.cost))+
     '<h3>近期记录</h3>'+ (data.events.filter(e=>e.id===id).slice(0,8).map(e=>pair(actions[e.action],utc(e.ts))).join("")||empty("暂无记录"))+
     '<button class="link" id="seePay">查看近期付款 →</button>';
+  bindEmail(u);
   $("seePay").onclick=()=>{$("detail").close();go("billing",id)};
+  $("detail").scrollTop=0;
   $("detail").showModal();
 }
 function go(next,query="") {
-  page=next;offset=0;$("search").value=query;
+  resetSearch();page=next;offset=0;$("search").value=query;
   const filters={users:{paid:"有效付费",pro:"Pro 订阅",max:"Max 订阅",stopping:"已关续费",refunded:"订阅全额退款",admin:"管理员",comped:"赠送 Pro",free:"Free",pending:"等待付款",failed:"付款异常",dispute:"争议冻结",gift:"已领礼包",active:"AI 活跃"},
     events:actions,billing:{succeeded:"扣款成功",failed:"未成功",pending:"处理中",refund:"含退款",full:"全额退款",partial:"部分退款",dispute:"有争议"}};
   $("scope").innerHTML='<option value="">全部</option>'+Object.entries(filters[page]||{}).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join("");
   render();window.scrollTo(0,0);
   if(page==="billing"&&!bills)loadPayments();
 }
+// Full addresses are matched on the server. Partial, masked and ID queries
+// stay local as before, including the ID passed from a profile to billing.
+let exactMatch, searchTimer, searchSeq=0;
+function resetSearch(){
+  ++searchSeq;clearTimeout(searchTimer);exactMatch=null;
+}
+function searchUsers(){
+  resetSearch();offset=0;
+  const email=$("search").value.trim();
+  if(!email.includes("***@") && /^[^@:/\s]+@[^@:/\s]+\.[^@:/\s.]{2,}$/.test(email)){
+    const current=searchSeq;
+    exactMatch={note:"正在查找账号…"};
+    searchTimer=setTimeout(async()=>{
+      try{
+        const {id}=await request("email/search",{email});
+        if(current!==searchSeq)return;
+        exactMatch={id,note:!id?"没有使用该邮箱的账号。":
+          !byId.has(id)?"账号已注册，但不在当前列表中。请刷新后重试。":""};
+      }catch(e){
+        if(current!==searchSeq||expired(e))return;
+        exactMatch={note:e.status===400?"请检查完整邮箱地址。":"暂时无法搜索，请重试。"};
+      }
+      render();
+    },300);
+  }
+  render();
+}
 function match(u) {
+  if(exactMatch)return !!u && exactMatch.id===u.id;
   const q=$("search").value.toLowerCase().trim().replace(/^#/,"");
   return !q || (u && (u.email+" "+u.id).toLowerCase().includes(q));
 }
@@ -127,6 +220,10 @@ function render() {
   $("filter").hidden=page==="home";
   $("paging").hidden=true;
   if(page==="home"){$("view").innerHTML=overview();return}
+  if(exactMatch?.note){
+    $("view").innerHTML='<section class="box" role="status">'+empty(exactMatch.note)+'</section>';
+    return;
+  }
   const mode=$("scope").value;
   let list,row,note;
   if(page==="users"){
@@ -134,7 +231,7 @@ function render() {
       (mode==="paid"&&u.paid)||(mode===u.plan&&(u.paid||mode==="free"))||
       (mode==="refunded"&&u.refunded)||(mode==="stopping"&&u.stopping)||
       (mode==="active"&&u.active.length)||(mode==="gift"&&u.gift))).sort((a,b)=>b.created-a.created);
-    row=userLine;note=mode==="refunded"?"仅列出有全额退款记录且订阅已结束的账号。历史退款请在付款页查看。":"按注册时间排序，点击查看详情。邮箱已脱敏。";
+    row=userLine;note=mode==="refunded"?"仅列出有全额退款记录且订阅已结束的账号。历史退款请在付款页查看。":"按注册时间排序。点击用户可查看完整邮箱。";
   }else if(page==="events"){
     list=data.events.filter(e=>match(byId.get(e.id))&&(!mode||e.action===mode));
     row=eventLine;note="由现有账号字段和最近报告整理。只保留部分事件，不能还原完整操作历史。";
@@ -166,7 +263,8 @@ $("view").onclick=e=>{
   if(button.dataset.id)profile(button.dataset.id);
   if(button.dataset.go)go(button.dataset.go);
 };
-$("search").oninput=$("scope").onchange=()=>{offset=0;render()};
+$("search").oninput=searchUsers;
+$("scope").onchange=()=>{offset=0;render()};
 $("prev").onclick=()=>{offset-=size;render();window.scrollTo(0,0)};
 $("next").onclick=()=>{offset+=size;render();window.scrollTo(0,0)};
 async function request(name,body) {
@@ -179,6 +277,7 @@ async function request(name,body) {
   return payload;
 }
 function lock(message=""){
+  hideEmail();resetSearch();
   generation++;clearTimeout(timer);data=null;bills=null;byId.clear();
   $("detail").close();$("view").replaceChildren();$("profile").replaceChildren();
   $("shell").hidden=true;$("gate").hidden=false;$("message").textContent=message;
@@ -208,7 +307,7 @@ async function load(first=false){
     if(first){
       clearTimeout(timer);timer=setTimeout(()=>lock("会话已到期，请重新登录。"),(data.expires-data.now)*1000);
       go("home");
-    }else{render();if(page==="billing")loadPayments()}
+    }else{searchUsers();if(page==="billing")loadPayments()}
   }catch(e){
     if(current!==generation)return;
     if(first&&e.status===401){lock();return}

@@ -68,6 +68,87 @@ def test_2fa_and_revocation(client):
     assert client.get("/admin/summary").status_code==401
 
 
+def test_email_actions_require_an_active_dashboard_session(client, monkeypatch):
+    sign_in(client)
+    user, = client.get("/admin/summary").json()["users"]
+    actions = [("/admin/email/search", {"email": OWNER}),
+               ("/admin/email/reveal", {"ref": user["emailRef"]})]
+    for path, body in actions:
+        for headers in ({"X-DM-Dashboard": ""}, {"Sec-Fetch-Site": "cross-site"}):
+            assert client.post(path, json=body, headers=headers).status_code == 403
+    monkeypatch.setenv("RELAY_ADMINS", "")
+    for path, body in actions:
+        assert client.post(path, json=body).status_code == 403
+    monkeypatch.setenv("RELAY_ADMINS", OWNER)
+    client.post("/admin/logout")
+    for path, body in actions:
+        assert client.post(path, json=body, headers={"Authorization": "Bearer " + r.mint(OWNER)}).status_code == 401
+    sign_in(client)
+    # A valid new session must not unlock references from the old one.
+    old = client.post("/admin/email/reveal", json={"ref": user["emailRef"]})
+    assert 400 <= old.status_code < 500 and OWNER not in old.text
+
+
+def test_email_lookup_distinguishes_masked_twins_without_bulk_disclosure(client):
+    sign_in(client)
+    addresses = ["alex@example.com", "alex+work@example.com"]
+    for email in addresses:
+        r.usage.set_account(email, {"plan": "free", "auth": {"pw": "private-secret"}})
+    changes = r.usage.db.total_changes
+    summary = client.get("/admin/summary")
+    assert all(value not in summary.text for value in [*addresses, OWNER, "private-secret"])
+    twins = {u["id"]: u["emailRef"] for u in summary.json()["users"] if u["email"] == "al***@example.com"}
+    assert len(twins) == 2
+    for email in addresses:
+        found = client.post("/admin/email/search", json={"email": " " + email.upper() + " "})
+        assert found.status_code == 200 and set(found.json()) == {"id"}
+        ref = twins.pop(found.json()["id"])
+        assert isinstance(ref, str) and ref
+        result = client.post("/admin/email/reveal", json={"ref": ref})
+        assert result.status_code == 200 and result.json() == {"email": email}
+        assert found.headers["cache-control"] == result.headers["cache-control"] == "private, no-store"
+    assert r.usage.db.total_changes == changes
+
+
+def test_email_lookup_rejects_internal_keys_and_stale_references(client):
+    sign_in(client)
+    email = "former@example.com"
+    r.usage.set_account(email, {"plan": "free"})
+    r.usage.set_account("code:" + email, {"h": "private-code"})
+    users = client.get("/admin/summary").json()["users"]
+    ref = next(u["emailRef"] for u in users if u["email"] == "fo***@example.com")
+    r.usage.delete_account(email)
+    changes = r.usage.db.total_changes
+    assert client.post("/admin/email/search", json={"email": email}).json() == {"id": None}
+    for invalid in ("code:" + email, "invalid", [email]):
+        result = client.post("/admin/email/search", json={"email": invalid})
+        assert 400 <= result.status_code < 500 and "private-code" not in result.text
+    for invalid in (ref, "invalid", [ref]):
+        result = client.post("/admin/email/reveal", json={"ref": invalid})
+        assert 400 <= result.status_code < 500 and email not in result.text
+    assert r.usage.db.total_changes == changes
+
+
+def test_email_lookup_uses_one_projected_firestore_read(client, monkeypatch):
+    firestore = pytest.importorskip("google.cloud.firestore")
+    from google.auth.credentials import AnonymousCredentials
+    from google.cloud.firestore_v1.document import DocumentReference
+    from types import SimpleNamespace
+
+    db = firestore.Client(project="example", credentials=AnonymousCredentials())
+    reads = []
+    def get(doc, *, field_paths):
+        reads.append((doc.path, field_paths))
+        return SimpleNamespace(exists=doc.id == OWNER)
+
+    monkeypatch.setattr(DocumentReference, "get", get)
+    monkeypatch.setattr(r, "usage", SimpleNamespace(db=db, col=db.collection("usage")))
+    assert data.registered_id(r, "code:" + OWNER) is None
+    assert data.registered_id(r, OWNER) == data._identity(r, OWNER)["id"]
+    assert data.registered_id(r, "unknown@example.com") is None
+    assert reads == [("accounts/" + OWNER, ["created"]), ("accounts/unknown@example.com", ["created"])]
+
+
 def test_summary_read_only(client,monkeypatch):
     sign_in(client)
     now=time.time()

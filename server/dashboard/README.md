@@ -12,15 +12,25 @@ gcloud run deploy "${SERVICE:?}" --project "${PROJECT:?}" --region us-west1 \
   --source . --no-traffic --tag admin-check
 ```
 
-3. 使用输出中的 admin-check 标签网址，确认未登录时无法查看数据。把标签网址赋给 BASE 后运行以下命令，预期依次为 200、401、401。
+3. 使用输出中的 admin-check 标签网址，确认未登录时无法查看数据。把标签网址赋给 BASE 后运行以下命令，预期首页返回 200，其余四项均返回 401。
 
 ```bash
 for path in admin admin/summary admin/payments; do
   curl -sS -o /dev/null -w '%{http_code}\n' -H 'X-DM-Dashboard: 1' "${BASE:?}/$path"
 done
+for action in search reveal; do
+  curl -sS -o /dev/null -w '%{http_code}\n' -H 'X-DM-Dashboard: 1' \
+    -H 'Content-Type: application/json' -d '{}' "${BASE:?}/admin/email/$action"
+done
 ```
 
 4. 管理员自行登录，核对环境、已知账号、近期付款及退出后刷新。标签网址仍可读取目标服务的真实数据。不要向其他人转发密码、验证码或 Cookie。检查完成后另行决定切流或删除临时标签。
+
+## 查看注册邮箱
+
+- 打开「用户」，输入完整注册邮箱可以精确查找。大小写和首尾空格不影响匹配，保留 `+别名`。打开匹配账号的详情后，搜索框会改用用户编号，避免继续显示原文。用户编号和脱敏邮箱仍然在当前列表中筛选。动态和付款页也支持这些搜索方式。
+- 点击一名用户，再点「查看完整邮箱」。列表保持脱敏，详情显示该账号的注册邮箱，可以点击「复制邮箱」。点击「隐藏邮箱」、关闭详情、切到后台或等待 30 秒会恢复脱敏。已复制的地址仍在设备剪贴板中。
+- 搜索和查看都通过同源 POST 请求重新验证管理员会话，地址不进入 URL。搜索只返回匹配的用户编号。列表中的加密引用仅在当前会话有效，查看时再次核对账号是否存在。两个接口均不会创建账号。
 
 ## 数据范围
 
