@@ -4215,6 +4215,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.feedback(body))
                 if url.path == "/api/diagnostics":
                     return self._json({"enabled": diagnostics.configure(api.data_dir, body.get("enabled"))})
+                if url.path == "/api/diagnostics/prompt":
+                    return self._json({"due": diagnostics.prompt(api.data_dir, body.get("action"))})
                 if url.path == "/api/diagnostics/script":
                     diagnostics.record(api.data_dir, "script")
                     return self._json({"ok": True})

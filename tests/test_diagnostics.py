@@ -107,3 +107,104 @@ def test_source_location_without_user_path(tmp_path, monkeypatch):
     diag.flush(tmp_path)
     assert sent[0]["site"].startswith("backup.py:")
     assert sent[0]["site"].split(":")[1].isdecimal()
+
+
+def test_prompt_after_three_days_then_seven_from_dismissal(tmp_path, monkeypatch):
+    day = 86400
+    now = 1700000000
+    monkeypatch.setattr(diag.time, "time", lambda: now)
+    def reminder(action):
+        return diag.prompt(tmp_path, action)
+
+    assert not reminder("open")
+    now += 3 * day - 1
+    assert not reminder("open")
+    now += 1
+    assert reminder("open")
+    assert reminder("open")  # reading or deferring for another dialog never consumes a prompt
+    assert reminder("show")
+    assert not reminder("show")
+    assert not diag.record(tmp_path, "app", code="fatal")
+    now += 3600
+    assert not reminder("dismiss")
+    now += 7 * day - 1
+    assert not reminder("open")
+    now += 1
+    assert reminder("open") and reminder("show")
+    reminder("dismiss")
+    now += 365 * day
+    assert not reminder("open") and not reminder("show")
+    assert diag.choice(tmp_path) is None
+    diag.configure(tmp_path, True)
+    assert diag.choice(tmp_path) is True
+
+
+@pytest.mark.parametrize("choice", [True, False])
+def test_explicit_choice_stops_all_reminders(tmp_path, monkeypatch, choice):
+    now = 1700000000
+    monkeypatch.setattr(diag.time, "time", lambda: now)
+    assert not diag.prompt(tmp_path, "open")
+    now += 3 * 86400
+    assert diag.prompt(tmp_path, "open")
+    diag.configure(tmp_path, choice)  # privacy settings changed during a pending reminder
+    assert not diag.prompt(tmp_path, "show")
+    now += 100 * 86400
+    assert not diag.prompt(tmp_path, "open")
+    assert diag.choice(tmp_path) is choice
+
+
+def test_existing_install_and_abrupt_exit(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from deskmemory import consent
+    now = 1700000000
+    monkeypatch.setattr(diag.time, "time", lambda: now)
+    consent.configure(tmp_path, True)
+    now += 4 * 86400
+    assert diag.prompt(tmp_path, "open")
+    with ThreadPoolExecutor(2) as pool:
+        assert sum(pool.map(lambda _: diag.prompt(tmp_path, "show"), range(2))) == 1
+    now += 6 * 86400
+    assert not diag.prompt(tmp_path, "open")
+    now += 86400
+    assert diag.prompt(tmp_path, "show")
+    now += 10 * 86400
+    assert not diag.prompt(tmp_path, "show")
+
+
+def test_prompt_ui_waits_for_idle_and_distinguishes_dismissal():
+    import shutil
+    import subprocess
+    from pathlib import Path
+    if not shutil.which("node"):
+        pytest.skip("node unavailable")
+    html = (Path(__file__).parents[1] / "deskmemory/web/index.html").read_text(encoding="utf8")
+    code = html[html.index("const diagPrompt ="):html.index("function wireDiagnostics()")]
+    subprocess.run(["node"], input=r"""
+const assert = require("node:assert/strict");
+const params=new URLSearchParams(), page="today", t=String, diagDetails=()=>"";
+let busy=true, visible=false, callback, timer, calls=[], stored=[], pagehide;
+const elements={modal:{classList:{add(){visible=true},remove(){visible=false},contains(){return visible}}},
+ modalBody:{},diagYes:{isConnected:true},diagNo:{},diagErr:{}};
+const $=key=>elements[key], guideBusy=()=>busy;
+const document={hidden:false,body:{matches:()=>false},addEventListener(){}};
+const window={addEventListener(k,f){pagehide=f},removeEventListener(){pagehide=null}};
+const setTimeout=(f,ms)=>{timer=f};
+class MutationObserver{constructor(fn){callback=fn} observe(){} disconnect(){callback=null}}
+const api=async (path,{action})=>{calls.push(action);return {due:true}};
+const saveDiagnostics=async value=>{stored.push(value)};
+""" + code + r"""
+(async()=>{
+ await scheduleDiagnostics(); await timer();
+ assert.deepEqual(calls,["open"]);
+ busy=false; await timer(); assert.ok(visible);
+ visible=false; callback();
+ assert.deepEqual(calls,["open","show","dismiss"]); assert.equal(pagehide,null);
+ assert.deepEqual(stored,[]);
+ for(const button of ["diagNo","diagYes"]){
+   await scheduleDiagnostics(); await timer(); await elements[button].onclick();
+   assert.equal(callback,null); assert.equal(pagehide,null);
+ }
+ assert.deepEqual(stored,[false,true]);
+ assert.equal(calls.filter(a=>a==="dismiss").length,1);
+})().catch(e=>{console.error(e);process.exitCode=1});
+""", text=True, encoding="utf8", check=True, timeout=10)

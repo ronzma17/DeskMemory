@@ -55,6 +55,41 @@ def configure(folder, enabled):
     return enabled
 
 
+def prompt(folder, action):
+    """Local scheduling only. A reminder or dismissal never grants diagnostics consent."""
+    from . import consent
+    if action not in ("open", "show", "dismiss"):
+        raise ValueError("unknown reminder action")
+    with _state(folder) as db:
+        db.execute("BEGIN IMMEDIATE")
+        if db.execute("SELECT 1 FROM choice").fetchone():
+            return False
+        now = time.time()
+        db.execute("CREATE TABLE IF NOT EXISTS reminder (id INTEGER PRIMARY KEY, first_open REAL,"
+                   "shown INTEGER, dismissed REAL)")
+        row = db.execute("SELECT first_open,shown,dismissed FROM reminder WHERE id=1").fetchone()
+        if row is None:
+            if action != "open":
+                return False
+            # Existing installations may predate this timer. Use local recording
+            # history only as a lower bound on how long the app has been in use.
+            first = min(now, consent.first(folder) or now)
+            db.execute("INSERT INTO reminder VALUES (1,?,0,0)", (first,))
+            row = first, 0, 0
+        first, shown, dismissed = row
+        if action == "dismiss":
+            if shown == 1:
+                db.execute("UPDATE reminder SET dismissed=? WHERE id=1", (now,))
+            return False
+        due = (shown == 0 and now >= first + 3 * 86400 or
+               shown == 1 and now >= dismissed + 7 * 86400)
+        if due and action == "show":
+            # Reserve atomically across windows. Abrupt exits use display time
+            # until a normal close supplies the more precise dismissal time.
+            db.execute("UPDATE reminder SET shown=shown+1,dismissed=? WHERE id=1", (now,))
+        return due
+
+
 def _site(exc):
     # Only a known source module and a line number. Never copy a traceback filename.
     site = ""

@@ -4295,7 +4295,8 @@ function showMaintenance(message) {
 async function api(path, body, signal) {
   const h = { "X-Token": TOKEN }; if (UNLOCK) h["X-Unlock"] = UNLOCK;
   const r = await fetch(path, body === undefined ? { headers: h, signal }
-    : { method: "POST", headers: { ...h, "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
+    : { method: "POST", headers: { ...h, "Content-Type": "application/json" }, body: JSON.stringify(body), signal,
+        keepalive: path === "/api/diagnostics/prompt" && body?.action === "dismiss" });
   if (r.status === 423) {
     UNLOCK = ""; showLock();
     // Let the gift timer resume and release the single-click guard after a lock.
@@ -13394,14 +13395,28 @@ async function saveDiagnostics(enabled) {
   if (r.enabled !== enabled) throw new Error("diagnostics");
   if ($("autoDiag")) $("autoDiag").checked = enabled;
 }
-async function askDiagnostics() {
-  if (params.get("view")) return;
-  const state = await api("/api/diagnostics");
-  if (state.enabled !== null) return;
+const diagPrompt = action => api("/api/diagnostics/prompt", {action});
+let diagOpening = 0;
+async function scheduleDiagnostics() {
+  if (params.get("view") || document.hidden) return;
+  const opening = ++diagOpening;
+  // Check eligibility on opening, never start a three-day timer in a running window.
+  if ((await diagPrompt("open")).due && opening === diagOpening)
+    setTimeout(() => askDiagnostics(opening).catch(() => {}), 4500);
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) ++diagOpening;
+  else scheduleDiagnostics().catch(() => {});
+});
+async function askDiagnostics(opening) {
+  if (opening !== diagOpening || document.hidden) return;
   if (guideBusy() || document.body.matches(".prewel,.welrun") || page === "set:priv") {
-    setTimeout(() => askDiagnostics().catch(() => {}), 5000);
+    setTimeout(() => askDiagnostics(opening).catch(() => {}), 5000);
     return;
   }
+  if (!(await diagPrompt("show")).due) return;
+  // Do not replace another dialog that appeared during the local request.
+  if (opening !== diagOpening || guideBusy() || page === "set:priv") return;
   $("modalBody").innerHTML = `<h1 style="font-size:20px">${t("diagAsk")}</h1>${diagDetails()}
     <div class="row" style="justify-content:flex-end;margin-top:16px;flex-wrap:wrap">
     <button class="btn" id="diagNo">${t("diagNo")}</button>
@@ -13409,10 +13424,27 @@ async function askDiagnostics() {
     <div class="small err" role="alert" id="diagErr"></div>`;
   $("modal").classList.add("on");
   const no = $("diagNo"), yes = $("diagYes"), err = $("diagErr");
+  // Backdrop and Escape both close the shared modal. An explicit choice
+  // disconnects this observer before closing and suppresses every future prompt.
+  function stopWatching() {
+    closed.disconnect();
+    window.removeEventListener("pagehide", dismiss);
+  }
+  function dismiss() {
+    stopWatching();
+    diagPrompt("dismiss").catch(() => {});
+  }
+  const closed = new MutationObserver(() => {
+    if (!yes.isConnected || !$("modal").classList.contains("on")) dismiss();
+  });
+  window.addEventListener("pagehide", dismiss);
+  closed.observe($("modal"), {attributes:true, attributeFilter:["class"]});
+  closed.observe($("modalBody"), {childList:true});
   async function choose(enabled) {
     no.disabled = yes.disabled = true;
     try {
       await saveDiagnostics(enabled);
+      stopWatching();
       if (yes.isConnected) $("modal").classList.remove("on");
     } catch {
       no.disabled = yes.disabled = false;
@@ -16748,7 +16780,7 @@ window.addEventListener("unhandledrejection", (e) => { if (e.reason && e.reason.
   revealShell("boot");
   if ((me && (me.signed_in || me.has_token)) || settings.skip_login) mini.resume();
   checkCrashes();
-  setTimeout(() => askDiagnostics().catch(() => {}), 4500);
+  scheduleDiagnostics().catch(() => {});
   petInit();                          // the little brain, bottom-left
   checkSafe();                        // the shield by the name if safe mode is on
   checkLuck();                        // sank the shot today? the gold stamp stays till midnight

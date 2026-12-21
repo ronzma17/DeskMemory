@@ -561,6 +561,8 @@ def test_diagnostics_local_permission(data, monkeypatch):
         with pytest.raises(urllib.error.HTTPError):
             post(url, {"enabled": True})
         assert json.loads(get(url, headers)[1]) == {"enabled": None}
+        assert post(url + "/prompt", {"action": "open"}, headers)[1] == {"due": False}
+        assert json.loads(get(url, headers)[1]) == {"enabled": None}
         assert post(url, {"enabled": True}, headers)[1]["enabled"]
         post(url + "/script", {"message": "secret"}, headers)
         diagnostics.flush(data[0])
