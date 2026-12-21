@@ -134,6 +134,12 @@ def test_full_suite_requires_desktop_and_relay(tmp_path, monkeypatch):
     assert preflight.passed_count(report, full=True) == 2
     with pytest.raises(RuntimeError, match="Unexpected skip"):
         preflight.passed_count(report)
+    staging = '<testcase classname="tests.test_update_staging" name="{}"><skipped/></testcase>'
+    report.write_text(f"<testsuite>{app}{relay}{staging.format('test_mac_private_volume_and_cleanup')}</testsuite>")
+    assert preflight.passed_count(report, full=True) == 2
+    report.write_text(f"<testsuite>{app}{relay}{staging.format('test_windows_cross_disk_private_stage[ready]')}</testsuite>")
+    with pytest.raises(RuntimeError, match="Unexpected skip"):
+        preflight.passed_count(report, full=True)
     mac = '<testcase classname="tests.test_phone_mac_packaging" name="{}"><skipped/></testcase>'
     for name in (
         "test_pair_build_runs_without_developer_credentials[args0]",

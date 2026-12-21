@@ -41,7 +41,9 @@ jobs:
       - name: Test Mac behavior with synthetic data
         run: |
           export DESKMEMORY_HOME="$(mktemp -d)"
-          python -m pytest -q -rs tests/test_mac_*.py tests/test_updater.py::test_mac_quit_swap_without_reopening
+          python -m pytest -q -rs tests/test_mac_*.py \
+            tests/test_updater.py::test_mac_quit_swap_without_reopening \
+            tests/test_update_staging.py::test_mac_private_volume_and_cleanup
           python -m pytest -q -rs \
             tests/test_capture_consent.py tests/test_recorder_privacy.py tests/test_merge.py \
             tests/test_privacy*.py tests/test_watcher_privacy.py tests/test_clipboard_privacy.py \
