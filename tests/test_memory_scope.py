@@ -317,3 +317,43 @@ def test_greeting_is_not_evidence_for_a_new_generic_draft():
     p.step.return_value = reply("Unrelated")
     for q in ("写一封邮件", "总结世界历史", "draft an email", "write a weekly report"):
         assert Asker(None, p).ask(q, history=[("hello", "hi")]).text != "Unrelated"
+
+
+def test_news_mixed_publishers_keep_only_supported_spans():
+    first, middle, last = "美国新闻。", "转载。", "科技报道。"
+    raw = first + middle + last
+    chunks = [{"web": {"uri": "https://www.reuters.com/a"}},
+              {"web": {"uri": "https://reuters.com.fake.example/a", "title": "reuters.com"}},
+              {"web": {"uri": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/story",
+                       "domain": "theverge.com"}}]
+    supports = [{"segment": {"text": first}, "groundingChunkIndices": [0, 1]},
+                {"segment": {"text": middle}, "groundingChunkIndices": [1]},
+                {"segment": {"startIndex": len((first + middle).encode()), "endIndex": len(raw.encode())},
+                 "groundingChunkIndices": [2]},
+                {"segment": {"startIndex": 1, "endIndex": 2}, "groundingChunkIndices": [0]}]
+    stats = {}
+    result = scope.news_evidence({"content": {"parts": [{"text": raw}]},
+        "groundingMetadata": {"groundingChunks": chunks, "groundingSupports": supports}}, stats)
+    assert stats == dict(chunks=3, preferred=2, supports=4, retained=2)
+    assert result["content"]["parts"] == [{"text": first + "\n\n" + last}]
+    meta = result["groundingMetadata"]
+    assert meta["groundingChunks"][1] == {}
+    assert [s["groundingChunkIndices"] for s in meta["groundingSupports"]] == [[0], [2]]
+    assert meta["groundingSupports"][1]["segment"]["startIndex"] == len(first.encode()) + 2
+    assert scope.news_evidence(result) == result
+
+
+def test_recall_only_latest_exchange():
+    def msg(role, text):
+        return {"role": role, "parts": [{"text": text}]}
+    turn = scope.inspect_turn([msg("user", "请记住项目代号是 OLD-111"), msg("model", "收到"),
+                               msg("user", "更新项目代号是 NEW-222"), msg("model", "已记下"),
+                               msg("user", "项目代号是什么？")])
+    assert not turn.guard("NEW-222")
+    assert turn.guard("OLD-111")
+    turn = scope.inspect_turn([msg("user", "查订单"), msg("model", "ZA-987 USD 42 [#8]"),
+                               msg("user", "金额是多少？")])
+    turn.searched = True
+    assert not turn.guard("USD 42 [#8]")
+    assert turn.guard("USD 77 [#9]")
+    assert turn.guard("USD 77 [#8]")
