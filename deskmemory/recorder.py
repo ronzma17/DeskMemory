@@ -26,6 +26,7 @@ from .crypto import write_encrypted
 from .instance import SingleInstance
 from .store import Store, redact_capture
 from .window import active_window, visible_windows
+from .mac_native import ProtectedDesktop, ScreenAccessRequired
 
 
 SLOW_SAY = {"battery": "on battery", "battery_low": "battery low", "fullscreen": "something is full screen",
@@ -35,6 +36,7 @@ SLOW_SAY = {"battery": "on battery", "battery_low": "battery low", "fullscreen":
 DISK_STOP = 1 << 30        # 12-11: less free than 1 GB: no screenshots (Windows itself needs the room)
 DISK_GO = 3 * (1 << 29)    # ... until 1.5 GB is free again
 DISK_CHECK_SEC = 60
+SCREEN_ACCESS_HINT = "allow Screen Recording in System Settings, then reopen DeskMemory if needed"
 TICK_SEC = 1.0      # how often to look (window switched? time for the next screenshot?)
 VIDEO_BITS = 48     # of 256: a frame this different from the last one, again and again = a video
 VIDEO_RUN = 5       # ... 5 times in a row: take it 3x less often, until you switch windows
@@ -376,6 +378,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     last_grab, last_win, video_run = -1e9, None, 0
     disk_at, disk_low = -1e9, False
     deadline = time.monotonic() + minutes * 60 if minutes else None
+    screen_retry_at = 0.0
     previous_generation = -1
     try:
         while (deadline is None or time.monotonic() < deadline) and not control.stop.is_set():
@@ -392,6 +395,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 control.stop.wait(1.0)
                 continue
             if resumed:
+                screen_retry_at = 0.0
                 last_grab, last_win, video_run = -1e9, None, 0
                 previous_generation = generation
             started = time.monotonic()
@@ -451,6 +455,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
             reason = skip_reason(app, title, settings)
             if not reason and selfscreen.own_window(app, title):
                 reason = "DeskMemory's own window"
+            if started < screen_retry_at:
+                reason = SCREEN_ACCESS_HINT
             if reason and reason.startswith("excluded "):
                 reason = "excluded window"
             control.status = (f"not capturing: {reason}" if reason else
@@ -477,6 +483,16 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                     if before != windows and privacy_mask(before, settings, (ox, oy), img.size) != mask:
                         raise _FrameCancelled()
                 except _FrameCancelled:
+                    st["skipped_privacy"] += 1
+                    img = None
+                except (ScreenAccessRequired, ProtectedDesktop) as skip:
+                    if isinstance(skip, ScreenAccessRequired):
+                        # Only back off screenshot attempts. Pause, stop and maintenance stay responsive.
+                        screen_retry_at = time.monotonic() + 30
+                        control.status = "not capturing: " + SCREEN_ACCESS_HINT
+                    else:
+                        control.status = "not capturing: protected desktop"
+                    retries.reset()
                     st["skipped_privacy"] += 1
                     img = None
                 except Exception as e:  # e.g. UAC prompt

@@ -182,13 +182,21 @@ def capture_once(fresh: bool = True):
         return _capture(fresh)
 
 
+class ScreenAccessRequired(PermissionError):
+    """The OS preflight denied capture. Never substitute a different capture API."""
+
+
+class ProtectedDesktop(RuntimeError):
+    """Skip this frame, including when protection appeared during the grab."""
+
+
 def _capture(fresh: bool, display_id=None):
     import Quartz
     import ScreenCaptureKit as sc
     if not Quartz.CGPreflightScreenCaptureAccess():
         if fresh:
             Quartz.CGRequestScreenCaptureAccess()
-        raise PermissionError("Allow screen recording in Privacy & Security, then reopen the app.")
+        raise ScreenAccessRequired("Allow screen recording in Privacy & Security, then reopen the app.")
     main = display_id if display_id is not None else Quartz.CGMainDisplayID()
     display = next((d for d in _shareable(fresh).displays() if d.displayID() == main), None)
     if display is None:                                   # displays changed: look again once
@@ -242,7 +250,7 @@ def visible_windows() -> list[tuple[str, str, tuple[int, int, int, int], int]]:
         if (str(w.get("kCGWindowOwnerName") or "").casefold() in
                 {"loginwindow", "screensaverengine", "securityagent"} and w.get("kCGWindowAlpha",1)>0
                 and w.get("kCGWindowIsOnscreen", True)):
-            raise RuntimeError("Protected desktop")
+            raise ProtectedDesktop("Protected desktop")
         if w.get("kCGWindowLayer", 0) != 0 or not w.get("kCGWindowIsOnscreen", True):
             continue
         b = w.get("kCGWindowBounds") or {}

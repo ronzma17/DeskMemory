@@ -285,7 +285,7 @@ def fake_firestore_client(monkeypatch):
         def document(self, key): return Ref((self.name, key))
         def where(self, field, op, value):
             assert op == "=="
-            docs = [types.SimpleNamespace(reference=Ref(key)) for key, data in store.items()
+            docs = [types.SimpleNamespace(reference=Ref(key), to_dict=Snap(data).to_dict) for key, data in store.items()
                     if key[0] == self.name and data.get(field) == value]
             return types.SimpleNamespace(stream=lambda: iter(docs))
 
@@ -579,7 +579,7 @@ def test_diary_is_free_cheap_and_capped(relay, monkeypatch):
     asked = []
     monkeypatch.setattr(r, "forward", lambda m, b: asked.append(m) or (200, meta(5000)))
     body = json.dumps({"model": "gemini-3.5-flash", "purpose": "diary", "contents": []})
-    now = time.time()
+    now = int(time.time() // 86400) * 86400 + 43200  # keep all three requests on one UTC day
     monkeypatch.setattr(r.time, "time", lambda: now)
     for _ in range(2):
         res = c.post("/v1/step", headers=auth(r), content=body).json()
@@ -2420,14 +2420,14 @@ def test_diagnostics_contract_and_notices(relay, monkeypatch):
     assert client.post(url, content=b"x" * 300).status_code == 413
     for n in (1, 1, 8, 2):
         assert client.post(url, json={**event, "count": n}, headers=auth(r)).json() == {"ok": True}
-    assert len(mail) == 2 and "10 次" in mail[-1][-1]
+    assert not mail  # routine notices are batched daily
     assert "a@example.com" not in str(mail)
     assert r.usage.db.execute("SELECT n FROM diagnostics WHERE id != 'budget'").fetchone() == (12,)
     assert not r.usage.reports("crash")
     monkeypatch.setattr(r, "DIAG_MAIL_LIMIT", 2)
     assert client.post(url, json={**event, "code": "fatal"}).is_success
-    assert len(mail) == 2
-    assert r._diag_save(r.usage, event, "2099-01-01") == (1, True)
+    assert len(mail) == 1 and "崩溃" in mail[0][1]
+    assert r._diag_save(r.usage, event, "2099-01-01") == (1, False)
 
 
 def test_phone_followup_shares_usage_without_replacing_desktop(relay):
@@ -2460,3 +2460,85 @@ def test_phone_followup_shares_usage_without_replacing_desktop(relay):
     assert client.post("/v1/device/beat", headers=pc, json={"device": "pc"}).json()["active"]
     used = client.get("/v1/me", headers=pc).json()["points_used"]
     assert used == response.json()["points_used"] > status["points_used"]
+
+
+@pytest.mark.parametrize("fire", [False, True])
+def test_daily_diagnostic_history_threshold_and_delivery(relay, monkeypatch, fire):
+    r, client, _ = relay
+    if fire:
+        monkeypatch.setattr(r, "usage", r.FirestoreUsage(fake_firestore_client(monkeypatch)()))
+    u = r.usage
+    yesterday = (r.datetime.now(r.timezone.utc).date() - r.timedelta(days=1)).isoformat()
+    today = r.datetime.now(r.timezone.utc).date().isoformat()
+    event = dict(module="capture", code="runtime", os="Windows", version="1.0.0", site="capture.py:4", count=1)
+    monkeypatch.setenv("RELAY_REPORT_TO", "support@example.invalid")
+    monkeypatch.setenv("RELAY_MAIL_KEY", "test")
+    mail = []
+    send = r.get_auth().send
+    assert r._diag_save(u, event, yesterday) == (1, False)
+    assert r._diag_save(u, event, today) == (1, False)
+    assert r._diag_save(u, dict(event, count=99), today) == (100, True)
+    assert r._diag_save(u, dict(event, count=1000), today) == (1100, False)
+    assert r._diag_rows(u, yesterday)[0][1] == 1
+    assert r._diag_rows(u, today)[0][1] == 1100
+    for patch in [dict(module="database"), dict(site="crypto.py:77"), dict(code="fatal")]:
+        assert r._diag_save(u, {**event, **patch}, today) == (1, True)
+        assert r._diag_save(u, {**event, **patch}, today) == (2, False)
+
+    def unavailable(*args, **kwargs):
+        raise OSError()
+
+    monkeypatch.setattr(send, "email", unavailable)
+    with pytest.raises(OSError):
+        r.send_diagnostic_digest()
+    monkeypatch.setattr(send, "email", lambda *a, **k: mail.append(a))
+    assert r.send_diagnostic_digest()
+    assert not r.send_diagnostic_digest()
+    assert len(mail) == 1 and yesterday in mail[0][1] and "1 × capture" in mail[0][2]
+
+
+def test_legacy_capture_filter_is_narrow(relay, monkeypatch):
+    r, client, _ = relay
+    monkeypatch.delenv("RELAY_MAIL_KEY", raising=False)
+    event = dict(module="capture", os="macOS", version="0.3.3", count=1)
+    for line, code in [(191, "denied"), (245, "runtime")]:
+        ev = dict(event, code=code, site=f"mac_native.py:{line}")
+        assert client.post("/v1/diagnostics", json=ev).is_success
+        for patch in [dict(version="1.0.1"), dict(os="Windows"), dict(code="fatal"), dict(site="mac_native.py:246")]:
+            assert not r._legacy_capture_skip({**ev, **patch})
+    assert client.post("/v1/diagnostics", json=dict(ev, site="mac_native.py:246")).is_success
+    assert len(r._diag_rows(r.usage, r.datetime.now(r.timezone.utc).date().isoformat())) == 1
+
+
+def test_bursts_use_receipt_window_and_reserve_urgent_slots(relay, monkeypatch):
+    r, _, _ = relay
+    from types import SimpleNamespace
+    now = [1000]
+    monkeypatch.setattr(r, "time", SimpleNamespace(time=lambda: now[0]))
+    monkeypatch.setattr(r, "DIAG_MAIL_LIMIT", 11)
+    event = dict(module="ocr", code="runtime", os="macOS", version="1.0.1", site="ocr.py:10", count=90)
+
+    def save(**fields):
+        return r._diag_save(r.usage, {**event, **fields}, "2026-12-20")
+
+    assert save() == (90, False)
+    now[0] += 601
+    assert save() == (180, False)
+    assert save(count=10) == (190, True)
+    assert save(site="ocr.py:11", count=100) == (100, False)
+    assert save(code="fatal", count=1) == (1, True)
+
+
+def test_daily_catchup_on_first_report_only(relay, monkeypatch):
+    r, client, _ = relay
+    monkeypatch.setattr(r, "_digest_checked", None)
+    monkeypatch.setenv("RELAY_REPORT_TO", "support@example.invalid")
+    monkeypatch.setenv("RELAY_MAIL_KEY", "test")
+    mail = []
+    monkeypatch.setattr(r.get_auth().send, "email", lambda *a, **k: mail.append(a))
+    yesterday = (r.datetime.now(r.timezone.utc).date() - r.timedelta(days=1)).isoformat()
+    event = dict(module="settings", code="busy", site="privacy.py:1", os="Windows", version="1.0.1", count=1)
+    r._diag_save(r.usage, event, yesterday)
+    for _ in range(3):
+        assert client.post("/v1/diagnostics", json=event).is_success
+    assert len(mail) == 1 and yesterday in mail[0][1]

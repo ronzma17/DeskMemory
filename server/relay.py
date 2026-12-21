@@ -1689,52 +1689,148 @@ def _diag_allowed():
         return _diag_budget[minute] <= 300
 
 
-def _diag_increment(previous, event, date):
-    old = previous.get("n", 0) if previous.get("date") == date else 0
-    total = old + event["count"]
-    notify = not old or any(old < threshold <= total for threshold in (10, 100, 1000))
-    return {"date": date, "n": total}, notify
+def _legacy_capture_skip(event):
+    # Exact sites from shipped clients only. Never silence a generic capture failure.
+    return (event["os"] == "macOS" and event["module"] == "capture"
+            and event["version"] in {"0.3.2", "0.3.3", "1.0.0"}
+            and (event["site"], event["code"]) in {
+                ("mac_native.py:191", "denied"), ("mac_native.py:245", "runtime")})
 
 
-def _diag_save(backend, event, date):
-    # One rolling UTC-day counter per signature, plus one shared notification budget.
-    key = "-".join(event[k] for k in ("module", "code", "os", "version", "site"))
+def _diag_urgent(event):
+    return (event["code"] == "fatal" or event["module"] == "database"
+            or event["site"].startswith("crypto.py:"))
+
+
+def _diag_update(backend, date, change):
+    """Read and replace small anonymous counters in one transaction on either backend."""
     if isinstance(backend, Usage):
         with backend.lock, backend.db as db:
             db.execute("CREATE TABLE IF NOT EXISTS diagnostics (id TEXT PRIMARY KEY, day TEXT, n INTEGER)")
-            db.execute("DELETE FROM diagnostics WHERE day <> ?", (date,))
-            row = db.execute("SELECT n FROM diagnostics WHERE id=?", (key,)).fetchone()
-            value, notify = _diag_increment({"date": date, "n": row[0] if row else 0}, event, date)
-            db.execute("INSERT OR REPLACE INTO diagnostics VALUES (?,?,?)", (key, date, value["n"]))
-            if notify:
-                row = db.execute("SELECT n FROM diagnostics WHERE id='budget'").fetchone()
-                sent = row[0] if row else 0
-                notify = sent < DIAG_MAIL_LIMIT
-                if notify:
-                    db.execute("INSERT OR REPLACE INTO diagnostics VALUES ('budget',?,?)", (date, sent + 1))
-            return value["n"], notify
+            db.execute("CREATE TABLE IF NOT EXISTS diag_state (id TEXT PRIMARY KEY, data TEXT)")
+
+            def read(key):
+                row = db.execute("SELECT data FROM diag_state WHERE id=?", (key,)).fetchone()
+                return json.loads(row[0]) if row else {}
+
+            result, writes = change(read)
+            for key, data in writes.items():
+                db.execute("INSERT OR REPLACE INTO diag_state VALUES (?,?)", (key, json.dumps(data)))
+                if "signature" in data:
+                    db.execute("INSERT OR REPLACE INTO diagnostics VALUES (?,?,?)", (key, date, data["n"]))
+            return result
 
     from google.cloud import firestore
     counters = backend.db.collection("diagnostics")
-    ref, budget = counters.document(key), counters.document("budget")
 
     @firestore.transactional
-    def add(tx):
-        value, notify = _diag_increment(ref.get(transaction=tx).to_dict() or {}, event, date)
-        if notify:
-            quota = budget.get(transaction=tx).to_dict() or {}
-            sent = quota.get("n", 0) if quota.get("date") == date else 0
-            notify = sent < DIAG_MAIL_LIMIT
-            if notify:
-                tx.set(budget, {"date": date, "n": sent + 1})
-        tx.set(ref, value)
-        return value["n"], notify
+    def update(tx):
+        def read(key):
+            return counters.document(key).get(transaction=tx).to_dict() or {}
 
-    return add(backend.db.transaction())
+        result, writes = change(read)
+        for key, data in writes.items():
+            tx.set(counters.document(key), data)
+        return result
+
+    return update(backend.db.transaction())
+
+
+def _diag_save(backend, event, date):
+    signature = "-".join(event[k] for k in ("module", "code", "os", "version", "site"))
+    key, budget = date + ":" + signature, "budget:" + date
+    now = int(time.time())
+
+    def change(read):
+        row = read(key)
+        old = row.get("n", 0)
+        total = old + event["count"]
+        # Counts describe receipt time, not distinct users or individual crash times.
+        start = row.get("start", now)
+        if now - start >= 600:
+            start, row["window"] = now, 0
+        window = row.get("window", 0) + event["count"]
+        urgent = _diag_urgent(event)
+        sent = row.get("alerted", False)
+        notify = not sent and (urgent or window >= 100)
+        writes = {}
+        if notify:
+            quota = read(budget).get("n", 0)
+            # Reserve the final ten slots for serious failures.
+            notify = quota < (DIAG_MAIL_LIMIT if urgent else max(1, DIAG_MAIL_LIMIT - 10))
+            if notify:
+                writes[budget] = {"n": quota + 1}
+        writes[key] = dict(signature=signature, date=date, n=total, start=start,
+                           window=window, alerted=sent or notify)
+        return (total, notify), writes
+
+    return _diag_update(backend, date, change)
+
+
+def _diag_rows(backend, date):
+    if isinstance(backend, Usage):
+        with backend.lock:
+            return [(key[len(date)+1:], n) for key, n in backend.db.execute(
+                "SELECT id,n FROM diagnostics WHERE day=? AND id LIKE ?", (date, date + ":%"))]
+    docs = backend.db.collection("diagnostics").where("date", "==", date).stream()
+    rows = []
+    for doc in docs:
+        data = doc.to_dict()
+        if data.get("signature"):
+            rows.append((data["signature"], data["n"]))
+    return rows
+
+
+def send_diagnostic_digest():
+    """Run after midnight UTC from a private job. Concurrent workers share a delivery lease."""
+    to = env("RELAY_REPORT_TO").strip()
+    if not env("RELAY_MAIL_KEY").strip() or not re.fullmatch(r"[^\s@,;<>]+@[^\s@,;<>]+", to):
+        return False
+    backend = get_usage()
+    date = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
+    key = "digest:" + date
+    now = time.time()
+
+    def claim(read):
+        row = read(key)
+        if row.get("done") or row.get("until", 0) > now:
+            return False, {}
+        return True, {key: {"until": now + 300}}
+
+    if not _diag_update(backend, date, claim):
+        return False
+    try:
+        rows = sorted(_diag_rows(backend, date), key=lambda item: (-item[1], item[0]))
+        if rows:
+            lines = [f"{date} UTC · {len(rows)} 类，共 {sum(n for _, n in rows)} 次（估计值，非用户数，含已提醒事件）"]
+            lines.extend(f"{n} × {signature}" for signature, n in rows[:100])
+            if len(rows) > 100:
+                lines.append("仅展示次数最多的 100 类。")
+            get_auth().send.email(to, f"[DeskMemory] 诊断日报 · {date} UTC", "\n".join(lines), private=True)
+    except Exception:
+        _diag_update(backend, date, lambda read: (None, {key: {"until": 0}}))
+        raise
+    _diag_update(backend, date, lambda read: (None, {key: {"done": True}}))
+    return bool(rows)
+
+
+_digest_checked = None
+
+
+def _diag_catchup(date):
+    # Best effort after a quiet night; the scheduled job also works on no-traffic days.
+    global _digest_checked
+    if _digest_checked == date:
+        return
+    try:
+        send_diagnostic_digest()
+        _digest_checked = date
+    except Exception as exc:
+        print(f"[diagnostics] digest deferred ({type(exc).__name__})", flush=True)
 
 
 def _diag_mail(to, event, date, total):
-    title = "崩溃" if event["code"] == "fatal" else "自动诊断"
+    title = "崩溃" if event["code"] == "fatal" else ("重要诊断" if _diag_urgent(event) else "诊断频次异常")
     subject = f"[DeskMemory] {title} · {event['module']} · {event['code']}"
     text = (f"模块  {event['module']}\n错误类型  {event['code']}\n"
             f"代码位置  {event['site'] or '未知'}\n系统  {event['os']}\n版本  {event['version']}\n"
@@ -1768,10 +1864,14 @@ async def diagnostics(request: Request, background: BackgroundTasks):
             and type(event["count"]) is int and 1 <= event["count"] <= 1000):
         raise HTTPException(400, "invalid diagnostics")
     date = datetime.now(timezone.utc).date().isoformat()
+    if _legacy_capture_skip(event):
+        return {"ok": True}
     total, notify = _diag_save(get_usage(), event, date)
     to = env("RELAY_REPORT_TO").strip()
     if notify and env("RELAY_MAIL_KEY").strip() and re.fullmatch(r"[^\s@,;<>]+@[^\s@,;<>]+", to):
         background.add_task(_diag_mail, to, event, date, total)
+    if to and env("RELAY_MAIL_KEY").strip():
+        background.add_task(_diag_catchup, date)
     return {"ok": True}
 
 

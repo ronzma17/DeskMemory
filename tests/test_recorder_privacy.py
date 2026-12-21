@@ -333,3 +333,49 @@ def test_standalone_record_without_consent_never_backfills_old_visits(loop, monk
     assert len(started) == 2
     assert all(w.since >= when for w in started)
     assert consent.choice(loop.cfg.data_dir) is None
+
+
+def test_mac_permission_backoff_and_recovery(loop, monkeypatch):
+    from deskmemory.mac_native import ScreenAccessRequired
+    calls, reports, statuses = [], [], []
+    monkeypatch.setattr(recorder.diagnostics, "record", lambda *args: reports.append(args))
+
+    def unavailable():
+        calls.append(loop.clock.t)
+        if len(calls) == 1:
+            raise ScreenAccessRequired()
+
+    loop.after_capture = unavailable
+    loop.on_tick = lambda: statuses.append(loop.control.status)
+    loop.run(46)
+    assert len(calls) >= 2 and calls[1] - calls[0] >= 30
+    assert any("Screen Recording" in status for status in statuses)
+    assert loop.ocr and not reports
+
+
+@pytest.mark.parametrize("after", [False, True])
+def test_mac_protected_desktop_before_or_after_grab(loop, monkeypatch, after):
+    from deskmemory import mac_native
+    reports = []
+    monkeypatch.setattr(recorder.diagnostics, "record", lambda *args: reports.append(args))
+    monkeypatch.setattr(mac_native, "_window_list", lambda: [
+        {"kCGWindowOwnerName": "SecurityAgent"}] if not after or loop.grabs else [])
+    monkeypatch.setattr(recorder, "visible_windows", mac_native.visible_windows)
+    loop.run(3)
+    assert loop.grabs == int(after)
+    assert not reports and not loop.ocr
+    assert_private(loop)
+
+
+@pytest.mark.parametrize("error", [PermissionError(), RuntimeError("Protected desktop")])
+def test_unrelated_capture_errors_still_reported(loop, monkeypatch, error):
+    reports = []
+    monkeypatch.setattr(recorder.diagnostics, "record", lambda *args: reports.append(args))
+
+    def unexpected():
+        raise error
+
+    loop.after_capture = unexpected
+    loop.run(2)
+    assert reports and reports[0][1:] == ("capture", error)
+    assert_private(loop)
