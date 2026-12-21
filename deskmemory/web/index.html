@@ -772,7 +772,8 @@
   .updbox .updLinks { display:flex; flex-wrap:wrap; gap:8px 16px; font-size:13px; }
   .updbox .updLinks a { color:var(--accent); text-decoration:none; }
   .updbox .updLinks a:hover { text-decoration:underline; }
-  #updProg:empty, .updbox:has(#updInstaller) .updBlockReason { display:none; }
+  #updProg:empty { display:none; }
+  body:is(.boot,.auth,.locked,.prewel,.welrun,.fading,.arriving,.miniMode) :is(#updToast,#readyInBell,#modal:has(#wnOk)) { display:none; }
   #updProg .small { line-height:1.55; }
   #updOne, #updInstaller { width:100%; white-space:normal; height:auto; min-height:40px; }
   #updToast { position: fixed; right: 20px; bottom: 20px; z-index: 55; display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 14px; border-radius: 10px;
@@ -1235,9 +1236,6 @@
     background:linear-gradient(110deg,#ea87bc18,#948bff10),var(--panel); }
   .chatWait .dots { --tb:20px; margin:0; flex:none; gap:2px; }
   .waitLabel { font-size:14px; font-weight:650; line-height:1.5; }
-  .waitMeta { font-size:12px; color:var(--muted); line-height:1.6; }
-  .waitAction:not(:empty)::after { content:" · "; }
-  .waitMeta time { font-variant-numeric:tabular-nums; white-space:nowrap; }
   @media (prefers-reduced-motion: reduce) { .dots .hopHead, .dots .hopFloor { animation: none; } }
 
   /* ---- search results: a list on the left, one BIG picture on the right ---- */
@@ -3755,7 +3753,7 @@ const I18N = {
     comped: "Pro (complimentary)", usedToday: "{0} / {1} Credits today", usedMonth: "{0} / {1} Credits this month", usedGift: "{0} / {1} welcome Credits used", welPlanLegacy: "Welcome gift · Credits never expire", welPlan: "Welcome gift · 30 days", subWelcomeLegacy: "Your {0} free Credits for Ask and Chat never expire. This is a one-time gift.", subWelcome: "Your {0} gift Credits for Ask and Chat are valid for 30 days.",
     signInTitle: "Sign in to use Ask", signInBody: "Sign in with Google. Only content relevant to each question is sent, with passwords and card numbers masked first. Your recordings always stay on this computer.",
     cont: "Continue with Google", cancel: "Cancel", account: "Account", aiOff: "Sign in to use Ask.",
-updT: "Updates", updStore: "Installed from the Microsoft Store: updates are automatic.",  updCur: "You're on v{0}", updNow: "Current", updCheck: "Check for updates", updChecking: "Checking…", updLatest: "You have the latest version.", updNew: "v{0} is out", updGet: "Download on GitHub", updErr: "Can't reach GitHub right now. Try again later, or open the project page.", updAuto: "Check for new versions automatically", updBeta: "Get beta versions", updBetaNote: "New features sooner, for people helping us test. They may be less stable.", updAutoNote: "Once a day at most. No personal info is sent.", updGh: "Project on GitHub", updGhNote: "Source code, every release, and a place to report problems.", updGhOpen: "Open GitHub", updIssue: "Report a problem", updPopT: "DeskMemory is now v{0}", updPopMore: "See the full log", updPopOk: "Got it", updToast: "v{0} is out · click to update", updRel: "Release notes", 
+updT: "Updates", updStore: "Installed from the Microsoft Store: updates are automatic.",  updCur: "You're on v{0}", updNow: "Current", updCheck: "Check for updates", updChecking: "Checking…", updLatest: "You have the latest version.", updNew: "v{0} is out", updGet: "Download on GitHub", updErr: "Can't reach GitHub right now. Try again later, or open the project page.", updGh: "Project on GitHub", updGhNote: "Source code, every release, and a place to report problems.", updGhOpen: "Open GitHub", updIssue: "Report a problem", updPopT: "DeskMemory is now v{0}", updPopMore: "See the full log", updPopOk: "Got it", updToast: "v{0} is out · click to update", updRel: "Release notes",
 proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search, the timeline, the gallery and daily time stats are free forever. Pro adds AI:", upL1: "Ask about anything you've seen (about 900 questions a month)", upL2: "Daily summaries and weekly reports", upL3: "To-dos identified automatically and checked off when done", upL4: "Choose Gemini 4 Carbon or Claude Sonnet 5.5", upGo: "Upgrade to Pro", upLater: "Not now", daysLeft: "{0} days left", localSum: "You spent {0} at your PC.", localTop: " Most of it on {0}.", localFiles: " {0} files and {1} sites.", sumPro: "A written summary of your day is a Pro feature.", seePro: "See Pro", draftPro: "Pro writes this draft for you from your week.", loopsPro: "Automatic to-dos are Pro. You can still add them yourself.", curPlan: "Current plan", trying: "Trying · {0} days left", perMo: " / month", frF1: "Unlimited recording and search", frF2: "Timeline and screenshot gallery", frF3: "Your day in numbers", frF4: "Your own to-do list", frF5: "Everything stays encrypted on this PC", prF1: "Everything in Free", arlNote: "{0} a month, renews automatically. Cancel anytime in Subscription > Manage subscription; Pro stays active until the end of the paid period.", agreeNote: "By upgrading you agree to the", termsL: "Terms", privacyL: "Privacy policy", renewOn: "Renews automatically on {0} ({1}).", endsOn: "Renewal is off. Your paid period ends on {0}.", welBannerLegacy: "Gift Credits used: {0} / {1} · Never expire.", welBanner: "Gift Credits used: {0} / {1}.", consent: "DeskMemory records your screen. Recordings are encrypted and stored only on this computer.", agreeGo: "Agree and continue", upPrice: "Pro is {0} a month.", comparePlans: "Compare plans", ptsLeft: "{0} Credits left", ptsLeftGift: "{0} gift Credits left", usNear: "Monthly Credits used · {0}%", usNearGift: "Gift Credits used · {0}%", usTrialEndLegacy: "Gift Credits never expire.", usTrialEnd: "Gift Credits expire on {0}.", usFull: "Your monthly Credits are used up.", usReset: "Monthly Credits reset {0}.", usEnds: "Plan ends {0}.", usFullGift: "Your gift Credits are used up", outT: "Out of Credits", outBack: "Your Credits come back {0}.", outGift: "Your free Credits are used up. Pro includes 9,000 Credits per month.", outTips: "Meanwhile: search uses no Credits, and a cheaper model (Auto) uses fewer Credits per question.", outOk: "OK", resetsOn: "Credits come back {0}.", diaryLine: "Written for you today: {0} / {1}", maxOnly: "Max only", maxF1: "Everything in Pro", maxF2: "About 6,000 questions a month (60,000 Credits)", maxF3: "50 written diary runs a day", maxF4: "For heavy daily use", upMax: "Upgrade to Max", toMax: "Upgrade to Max", toYearly: "Switch to yearly", toPro: "Switch to Pro monthly", toProYear: "Switch to Pro yearly", toProNote: "You keep Max until the end of this billing period, then move to Pro. Nothing is charged now.", nextPlan: "Scheduled to switch to {1} on {0}.", planSet: "Scheduled", keepMax: "Keep Max", switchNote: "Stripe shows what you pay before you confirm. Your subscription is changed, not bought twice.", arlMax: "{0} a month, renews automatically every month until you cancel. Cancel any time in Subscription > Manage subscription.", credT: "Buy Credits", credNote: "One-time payment. Gift or monthly Credits are used first. After your plan ends, you can keep using purchased Credits for Ask and Chat with the entry model.", credForever: "Bought Credits add up and never expire", credBal: "{0} bought Credits left · never expire", credNone: "Paid Pro and Max subscribers can buy extra Credits.", credSignIn: "Sign in to buy extra AI Credits whenever your plan's Credits run out.", credPack: "{0} Credits", ptsPlus: "{0} + {1} bought", outBuy: "Need it now? Buy Credits:", outMax: "Max has 60,000 Credits a month.", updOne: "Update now", updOnGh: "See it on GitHub", updStarting: "Updating…", updDl: "Downloading v{0} · {1} / {2} MB · {3}%", updCheck2: "Checking the download is complete and untouched…", updReady: "Download complete. DeskMemory will close and reopen automatically in about 10 seconds.", updInstalling: "Installing, please wait…", updPrevDone: "(preview) Here DeskMemory would close and restart. Nothing was installed.", updFail: "The update failed. Try again, or download it from GitHub.", updRetry: "Try again", pctUsed: "{0}% used", updOnSite: "See what’s new on our website", updGetSite: "Download from our website", help: "Help & feedback", helpOpen: "Open help center", subscription: "Subscription",
     subSignIn: "Sign in to see your plan.", subFree: "Recording, search, the timeline, gallery and daily stats are free.", subTrial: "Free trial of Pro until {0}.",
     subComped: "Pro, on us.", subRenews: "Renews on {0}.", subActive: "Active.", upgrade: "Upgrade to Pro", manage: "Manage subscription",
@@ -3995,7 +3993,7 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     comped: "Pro（赠送）", usedToday: "今天已用 {0} / {1} 点", usedMonth: "本月已用 {0} / {1} 点", usedGift: "新人点数已用 {0} / {1}", welPlanLegacy: "新人礼包 · 赠送点数永久有效", welPlan: "新人礼包 · 30 天", subWelcomeLegacy: "免费赠送 {0} 点，永久有效。问 AI 和聊天共用，一次性发放。", subWelcome: "赠送 {0} 点，问 AI 和聊天共用，领取后 30 天有效。",
     signInTitle: "登录后才能“问 AI”", signInBody: "使用 Google 登录。提问时仅发送与问题相关的内容，并预先遮盖密码、卡号等信息；录制内容始终保留在本机。",
     cont: "用 Google 继续", cancel: "取消", account: "账号", aiOff: "登录后即可使用「问 AI」。",
-updT: "软件更新", updStore: "从 Microsoft Store 安装的版本会自动更新。",  updCur: "当前版本 v{0}", updNow: "当前", updCheck: "检查更新", updChecking: "正在检查…", updLatest: "已经是最新版本。", updNew: "v{0} 已发布", updGet: "去 GitHub 下载", updErr: "暂时无法连接 GitHub，请稍后重试，或直接打开项目主页。", updAuto: "自动检查新版本", updBeta: "接收 Beta 测试版", updBetaNote: "提前体验新功能，适合帮忙测试的用户，可能不够稳定。", updAutoNote: "每天最多一次，不发送个人信息。", updGh: "GitHub 项目主页", updGhNote: "源代码、每个版本的发布记录，也可以在这里反馈问题。", updGhOpen: "打开 GitHub", updIssue: "反馈问题", updPopT: "DeskMemory 已更新到 v{0}", updPopMore: "看完整更新日志", updPopOk: "知道了", updToast: "v{0} 已发布 · 点这里更新", updRel: "发布说明", 
+updT: "软件更新", updStore: "从 Microsoft Store 安装的版本会自动更新。",  updCur: "当前版本 v{0}", updNow: "当前", updCheck: "检查更新", updChecking: "正在检查…", updLatest: "已经是最新版本。", updNew: "v{0} 已发布", updGet: "去 GitHub 下载", updErr: "暂时无法连接 GitHub，请稍后重试，或直接打开项目主页。", updGh: "GitHub 项目主页", updGhNote: "源代码、每个版本的发布记录，也可以在这里反馈问题。", updGhOpen: "打开 GitHub", updIssue: "反馈问题", updPopT: "DeskMemory 已更新到 v{0}", updPopMore: "看完整更新日志", updPopOk: "知道了", updToast: "v{0} 已发布 · 点这里更新", updRel: "发布说明",
 proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时间线、截图库和每日时间统计永久免费。Pro 额外提供 AI 功能：", upL1: "提问你看过的任何内容（每月约 900 次）", upL2: "每日小结和周报", upL3: "自动识别待办，完成后自动勾选", upL4: "可选 Gemini 4 Carbon 或 Claude Sonnet 5.5", upGo: "升级到 Pro", upLater: "以后再说", daysLeft: "还剩 {0} 天", localSum: "今天你在电脑前 {0}。", localTop: "主要花在{0}。", localFiles: "打开了 {0} 个文件，看了 {1} 个网站。", sumPro: "AI 写的每日小结是 Pro 功能。", seePro: "看看 Pro", draftPro: "Pro 会根据你这一周的记录帮你写好这份草稿。", loopsPro: "自动待办是 Pro 功能，你仍可手动添加。", curPlan: "当前套餐", trying: "体验中 · 还剩 {0} 天", perMo: " / 月", frF1: "不限量录制和搜索", frF2: "时间线和截图库", frF3: "每天的时间统计", frF4: "自己的待办清单", frF5: "所有内容加密，只存在这台电脑上", prF1: "免费版的全部功能", arlNote: "{0} / 月，自动续费，可随时在「订阅 → 管理订阅」中取消。取消后，Pro 可用至当前付费周期结束。", agreeNote: "升级即表示你同意", termsL: "使用条款", privacyL: "隐私政策", renewOn: "{0} 自动续费（{1}）。", endsOn: "已取消续费，本期将于 {0} 结束。", welBannerLegacy: "新人礼包已用 {0} / {1} 点 · 永久有效。", welBanner: "新人礼包已用 {0} / {1} 点。", consent: "DeskMemory 将记录你的屏幕，内容加密并仅保存在本机。", agreeGo: "同意并继续", upPrice: "Pro 每月 {0}。", comparePlans: "比较套餐", ptsLeft: "剩 {0} 点", ptsLeftGift: "剩余 {0} 赠送点数", usNear: "本月点数已用 {0}%", usNearGift: "赠送点数已用 {0}%", usTrialEndLegacy: "赠送点数永久有效。", usTrialEnd: "赠送点数有效期至 {0}。", usFull: "本月点数已用完", usReset: "本月额度将于 {0} 重置。", usEnds: "套餐将于 {0} 到期。", usFullGift: "赠送点数已用完", outT: "点数已用完", outBack: "你的点数会在 {0} 恢复。", outGift: "赠送点数已用完。Pro 每月包含 9,000 点。", outTips: "在此之前：搜索不消耗点数；使用更便宜的模型（自动）可减少每次提问的点数。", outOk: "知道了", resetsOn: "{0} 恢复点数。", diaryLine: "今天 AI 帮你写了：{0} / {1} 次", maxF1: "Pro 的全部功能", maxOnly: "Max 专属", maxF2: "每月约 6,000 次提问（60,000 点）", maxF3: "每天 50 次 AI 日记", maxF4: "适合每天大量使用", upMax: "升级到 Max", toMax: "升级到 Max", toYearly: "切换为年付", toPro: "切换为 Pro 月付", toProYear: "切换为 Pro 年付", toProNote: "本期剩下的时间仍是 Max，之后改为 Pro。现在不扣款。", nextPlan: "已预约于 {0} 转为 {1}。", planSet: "已安排", keepMax: "保留 Max", switchNote: "确认前 Stripe 会显示要付的金额。是直接修改你现在的订阅，不会重复购买。", arlMax: "{0} / 月，每月自动续费，直到你取消。可以随时在“订阅 → 管理订阅”里取消。", credT: "加购点数", credNote: "一次性付款，不自动续费。优先使用赠送或每月点数。套餐到期后，仍可用加购点数通过基础模型提问和聊天。", credForever: "加购点数可累积，永不清零", credBal: "加购点数剩 {0} · 永久有效", credNone: "付费订阅 Pro 或 Max 后可加购点数。已购点数仍可使用。", credSignIn: "登录后，可在套餐点数用完时加购 AI 点数。", credPack: "{0} 点", ptsPlus: "{0} + 加购 {1}", outBuy: "急用？可以加购点数：", outMax: "Max 每月有 60,000 点。", updOne: "立即更新", updOnGh: "在 GitHub 上查看", updStarting: "正在更新…", updDl: "正在下载 v{0} · {1} / {2} MB · {3}%", updCheck2: "正在检查下载的文件是否完整、没被改过…", updReady: "下载完成。DeskMemory 将关闭并自动重新打开，约需 10 秒。", updInstalling: "正在安装，请稍候…", updPrevDone: "（预览）到这里 DeskMemory 就会关闭并重新打开。预览不会真的安装。", updFail: "更新失败。请重试，或前往 GitHub 手动下载。", updRetry: "再试一次", pctUsed: "已用 {0}%", updOnSite: "在官网查看更新内容", updGetSite: "去官网下载", help: "帮助与反馈", helpOpen: "打开帮助中心", subscription: "订阅",
     subSignIn: "登录后查看你的套餐。", subFree: "录制、搜索、时间线、截图库和每日时间统计永久免费。", subTrial: "Pro 免费试用到 {0}。",
     subComped: "Pro（赠送）。", subRenews: "{0} 自动续费。", subActive: "使用中。", upgrade: "升级到 Pro", manage: "管理订阅",
@@ -4235,7 +4233,7 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     comped: "Pro（贈送）", usedToday: "今天已用 {0} / {1} 點", usedMonth: "本月已用 {0} / {1} 點", usedGift: "新人點數已用 {0} / {1}", welPlanLegacy: "新人禮包 · 贈送點數永久有效", welPlan: "新人禮包 · 30 天", subWelcomeLegacy: "免費贈送 {0} 點，永久有效。問 AI 和聊天共用，一次性發放。", subWelcome: "贈送 {0} 點，問 AI 和聊天共用，領取後 30 天有效。",
     signInTitle: "登入後才能「問 AI」", signInBody: "使用 Google 登入。提問時僅傳送與問題相關的內容，並預先遮蓋密碼、卡號等資訊；錄製內容始終保留在本機。",
     cont: "用 Google 繼續", cancel: "取消", account: "帳號", aiOff: "登入後即可使用「問 AI」。",
-updT: "軟體更新", updStore: "從 Microsoft Store 安裝的版本會自動更新。",  updCur: "目前版本 v{0}", updNow: "目前", updCheck: "檢查更新", updChecking: "正在檢查…", updLatest: "已經是最新版本。", updNew: "v{0} 已發佈", updGet: "去 GitHub 下載", updErr: "暫時無法連線 GitHub，請稍後重試，或直接開啟專案主頁。", updAuto: "自動檢查新版本", updBeta: "接收 Beta 測試版", updBetaNote: "提前體驗新功能，適合幫忙測試的用戶，可能不夠穩定。", updAutoNote: "每天最多一次，不傳送個人資訊。", updGh: "GitHub 專案主頁", updGhNote: "原始碼、每個版本的發佈紀錄，也可以在這裡回報問題。", updGhOpen: "打開 GitHub", updIssue: "回報問題", updPopT: "DeskMemory 已更新到 v{0}", updPopMore: "看完整更新日誌", updPopOk: "知道了", updToast: "v{0} 已發佈 · 點這裡更新", updRel: "發佈說明", 
+updT: "軟體更新", updStore: "從 Microsoft Store 安裝的版本會自動更新。",  updCur: "目前版本 v{0}", updNow: "目前", updCheck: "檢查更新", updChecking: "正在檢查…", updLatest: "已經是最新版本。", updNew: "v{0} 已發佈", updGet: "去 GitHub 下載", updErr: "暫時無法連線 GitHub，請稍後重試，或直接開啟專案主頁。", updGh: "GitHub 專案主頁", updGhNote: "原始碼、每個版本的發佈紀錄，也可以在這裡回報問題。", updGhOpen: "打開 GitHub", updIssue: "回報問題", updPopT: "DeskMemory 已更新到 v{0}", updPopMore: "看完整更新日誌", updPopOk: "知道了", updToast: "v{0} 已發佈 · 點這裡更新", updRel: "發佈說明",
 proOnly: "Pro 功能", upT: "這是 Pro 功能", upSub: "錄製、搜尋、時間線、截相簿和每日時間統計永久免費。Pro 額外提供 AI 功能：", upL1: "提問你看過的任何內容（每月約 900 次）", upL2: "每日小結和週報", upL3: "自動識別待辦，完成後自動勾選", upL4: "可選 Gemini 4 Carbon 或 Claude Sonnet 5.5", upGo: "升級到 Pro", upLater: "以後再說", daysLeft: "還剩 {0} 天", localSum: "今天你在電腦前 {0}。", localTop: "主要花在{0}。", localFiles: "打開了 {0} 個檔案，看了 {1} 個網站。", sumPro: "AI 寫的每日小結是 Pro 功能。", seePro: "看看 Pro", draftPro: "Pro 會根據你這一週的紀錄幫你寫好這份草稿。", loopsPro: "自動待辦是 Pro 功能，你仍可手動新增。", curPlan: "目前方案", trying: "體驗中 · 還剩 {0} 天", perMo: " / 月", frF1: "不限量錄製和搜尋", frF2: "時間軸和截圖庫", frF3: "每天的時間統計", frF4: "自己的待辦清單", frF5: "所有內容加密，只存在這台電腦上", prF1: "免費版的全部功能", arlNote: "{0} / 月，自動續費，可隨時在「訂閱 → 管理訂閱」中取消。取消後，Pro 可用至當前付費週期結束。", agreeNote: "升級即表示你同意", termsL: "使用條款", privacyL: "隱私權政策", renewOn: "{0} 自動續訂（{1}）。", endsOn: "已取消續訂，本期將於 {0} 結束。", welBannerLegacy: "新人禮包已用 {0} / {1} 點 · 永久有效。", welBanner: "新人禮包已用 {0} / {1} 點。", consent: "DeskMemory 將記錄你的螢幕，內容加密並僅儲存在本機。", agreeGo: "同意並繼續", upPrice: "Pro 每月 {0}。", comparePlans: "比較方案", ptsLeft: "剩 {0} 點", ptsLeftGift: "剩餘 {0} 贈送點數", usNear: "本月點數已用 {0}%", usNearGift: "贈送點數已用 {0}%", usTrialEndLegacy: "贈送點數永久有效。", usTrialEnd: "贈送點數有效期至 {0}。", usFull: "本月點數已用完", usReset: "本月額度將於 {0} 重設。", usEnds: "方案將於 {0} 到期。", usFullGift: "贈送點數已用完", outT: "點數已用完", outBack: "你的點數會在 {0} 恢復。", outGift: "贈送點數已用完。Pro 每月包含 9,000 點。", outTips: "在此之前：搜尋不消耗點數；使用更便宜的模型（自動）可減少每次提問的點數。", outOk: "知道了", resetsOn: "{0} 恢復點數。", diaryLine: "今天 AI 幫你寫了：{0} / {1} 次", maxF1: "Pro 的全部功能", maxOnly: "Max 專屬", maxF2: "每月約 6,000 次提問（60,000 點）", maxF3: "每天 50 次 AI 日記", maxF4: "適合每天大量使用", upMax: "升級到 Max", toMax: "升級到 Max", toYearly: "切換為年付", toPro: "切換為 Pro 月付", toProYear: "切換為 Pro 年付", toProNote: "本期剩下的時間仍是 Max，之後改為 Pro。現在不扣款。", nextPlan: "已預約於 {0} 轉為 {1}。", planSet: "已安排", keepMax: "保留 Max", switchNote: "確認前 Stripe 會顯示要付的金額。是直接修改你現在的訂閱，不會重複購買。", arlMax: "{0} / 月，每月自動續訂，直到你取消。可以隨時在「訂閱 → 管理訂閱」裡取消。", credT: "加購點數", credNote: "一次性付款，不自動續訂。優先使用贈送或每月點數。方案到期後，仍可用加購點數透過基礎模型提問和聊天。", credForever: "加購點數可累積，永不清零", credBal: "加購點數剩 {0} · 永久有效", credNone: "付費訂閱 Pro 或 Max 後可加購點數。已購點數仍可使用。", credSignIn: "登入後，可在方案點數用完時加購 AI 點數。", credPack: "{0} 點", ptsPlus: "{0} + 加購 {1}", outBuy: "急用？可以加購點數：", outMax: "Max 每月有 60,000 點。", updOne: "立即更新", updOnGh: "在 GitHub 上查看", updStarting: "正在更新…", updDl: "正在下載 v{0} · {1} / {2} MB · {3}%", updCheck2: "正在檢查下載的檔案是否完整、沒被改過…", updReady: "下載完成。DeskMemory 將關閉並自動重新開啟，約需 10 秒。", updInstalling: "正在安裝，請稍候…", updPrevDone: "（預覽）到這裡 DeskMemory 就會關閉並重新打開。預覽不會真的安裝。", updFail: "更新失敗。請重試，或前往 GitHub 手動下載。", updRetry: "再試一次", pctUsed: "已用 {0}%", updOnSite: "在官網查看更新內容", updGetSite: "去官網下載", help: "幫助與意見回饋", helpOpen: "打開幫助中心", subscription: "訂閱",
     subSignIn: "登入後查看你的方案。", subFree: "錄製、搜尋、時間軸、截圖庫和每日時間統計永久免費。", subTrial: "Pro 免費試用到 {0}。",
     subComped: "Pro（贈送）。", subRenews: "{0} 自動續訂。", subActive: "使用中。", upgrade: "升級到 Pro", manage: "管理訂閱",
@@ -5752,42 +5750,23 @@ function chatWaitText(stage) {
 function chatWait(ts) {
   return `<div class="chatWait" data-start="${Number(ts) || Date.now()/1000}">
     <i class="dots" aria-hidden="true"></i>
-    <div><div class="waitLabel" role="status">${chatWaitText("prepare")}</div>
-    <div class="waitMeta"><span class="waitAction"></span><time></time></div></div></div>`;
+    <div class="waitLabel" role="status">${chatWaitText("prepare")}</div></div>`;
 }
 function watchChatWait(cid) {
   const box = document.querySelector("#chatScroll .chatWait");
   if (!box) return;
-  const label = box.querySelector(".waitLabel"), detail = box.querySelector(".waitAction");
-  const clock = box.querySelector("time"), start = Number(box.dataset.start);
-  let state = {}, fetching = false;
+  const label = box.querySelector(".waitLabel"), start = Number(box.dataset.start);
+  let stage = "", fetching = false;
   const current = () => box.isConnected && page === "chats" && cid === chatId;
   function tick() {
     if (!current()) { clearInterval(timer); return; }
-    if (document.hidden) return;
-    const seconds = Math.max(0, Math.floor(Date.now()/1000-start));
-    const time = localPrice(seconds+"s", seconds+" 秒");
-    if (clock.textContent !== time) clock.textContent = time;
-    if (fetching) return;
+    if (document.hidden || fetching) return;
     fetching = true;
     api("/api/chat/progress?id="+encodeURIComponent(cid)).then(next => {
       if (!current()) return;
-      if (next?.stage) state = next;
-      const text = chatWaitText(state.stage || (seconds >= 3 ? "request" : "prepare"));
+      if (next?.stage) stage = next.stage;
+      const text = chatWaitText(stage || (Date.now()/1000 - start >= 3 ? "request" : "prepare"));
       if (label.textContent !== text) label.textContent = text;
-      const notes = [];
-      if (state.last && state.stage === "review") {
-        const source = {
-          search_screen: ["Screen history","屏幕记录","螢幕記錄"], read_screen: ["Screen content","屏幕内容","螢幕內容"],
-          search_files: ["Files","文件","檔案"], search_web: ["Browsing history","浏览记录","瀏覽記錄"],
-          search_notes: ["Notes","笔记","筆記"]
-        }[state.last];
-        if (source) notes.push(localPrice(...source));
-      }
-      if (state.tools) notes.push(localPrice(`${state.tools} lookup${state.tools===1?"":"s"}`, `已查找 ${state.tools} 次`));
-      if (seconds >= 12) notes.push(localPrice("You can switch chats", "可以先看其他对话", "可以先看其他對話"));
-      const info = notes.join(" · ");
-      if (detail.textContent !== info) detail.textContent = info;
     }).catch(()=>{}).finally(()=>{ fetching = false; });
   }
   const timer = setInterval(tick, 900);
@@ -12325,7 +12304,6 @@ async function leaveAuth() {
   await switchWindow(false, () => { setPage("today"); showToday().catch(showErr); });
   await maybeWelcome();
   mini.resume();
-  updatesOnBoot().catch(() => {});
   if (!resumeBuy()) setTimeout(() => cloudAsk().catch(() => {}), 1800);     // 12-09: just signed in: suggest cloud backup
   popSoon();
   acctStart();
@@ -12466,6 +12444,7 @@ function wireLoginCode(mode, answer, err, rules) {
   };
 }
 function showLogin(mode = "signin", email = "") {
+  pauseUpdatePrompts();
   return switchWindow(true, () => drawLogin(mode, email));
 }
 function drawLogin(mode, email) {
@@ -13223,10 +13202,7 @@ function updStatus(box, u) {
   else box.innerHTML = "";
 }
 async function showUpdates() {
-  const [log, download, auto, beta] = await Promise.all([getLog(), api("/api/flag?name=upd_download").catch(()=>({value:""})), api("/api/flag?name=upd_auto").catch(() => ({ value: "" })),
-    api("/api/flag?name=upd_beta").catch(() => ({ value: "" }))]);
-  const on = auto.value !== "0";
-  const betaOn = beta.value === "1" || (beta.value === "" && /(b|beta|rc)\.?\d*$/i.test(log.version));
+  const log = await getLog();
   const entries = log.entries.map(e => `<div class="card vent${e.version === log.version ? " cur" : ""}">
       <h2>v${esc(e.version)} <span class="date">${esc(e.date)}</span>${e.version === log.version ? `<span class="vtag">${t("updNow")}</span>` : ""}</h2>
       <ul>${updItems(e).map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>`).join("");
@@ -13235,13 +13211,7 @@ async function showUpdates() {
         <div class="card updbox"><div class="row"><h2>${t("updCur", esc(log.version))}</h2>
           ${log.store ? "" : `<button class="btn sm" id="updGo">${t("updCheck")}</button>`}</div>
           ${log.store ? `<div class="meta" style="margin-top:6px">${t("updStore")}</div>` : `
-          <div id="updRes" aria-live="polite"></div>
-          <label class="opt" style="margin-top:10px;border-top:1px solid var(--line);border-bottom:0;padding-top:12px"><input type="checkbox" id="updAuto" ${on ? "checked" : ""}>
-            <span>${t("updAuto")}<div class="small meta" style="margin-top:2px">${t("updAutoNote")}</div></span></label>
-          <label class="opt"><input type="checkbox" id="updDownload" ${log.can_download && download.value!=="0"?"checked":""} ${on && log.can_download?"":"disabled"}>
-            <span>${localPrice("Download updates automatically","自动下载更新","自動下載更新")}<div class="small meta${log.can_download?"":" updBlockReason"}">${log.can_download ? localPrice("Download in the background. Install on restart or when you quit DeskMemory.","后台下载，重启或退出 DeskMemory 时安装。","背景下載，重新啟動或結束 DeskMemory 時安裝。") : updateBlock(log.update_block)}</div></span></label>
-          <label class="opt" style="border-bottom:0"><input type="checkbox" id="updBeta" ${betaOn ? "checked" : ""}>
-            <span>${t("updBeta")}<div class="small meta" style="margin-top:2px">${t("updBetaNote")}</div></span></label>`}</div>
+          <div id="updRes" aria-live="polite"></div>`}</div>
         <div class="card"><h2>${t("updGh")}</h2><div class="meta">${t("updGhNote")}</div>
           <div class="small" style="margin:8px 0;overflow-wrap:anywhere">${esc(log.repo.replace(/^https:\/\//, ""))}</div>
           <div class="row" style="gap:8px;flex-wrap:wrap"><a class="btn dark" href="${esc(log.repo)}" target="_blank" rel="noopener noreferrer">${t("updGhOpen")}</a>
@@ -13250,33 +13220,42 @@ async function showUpdates() {
   if (log.store) return;                                     // Store install: nothing to check by hand
   updStatus($("updRes"), updInfo);
   watchUpdate();
-  if (on && !updInfo) checkReleases();
+  if (!updInfo) checkReleases();
   $("updGo").onclick = async () => {
     const b = $("updGo"); b.disabled = true; b.innerHTML = loading(t("updChecking"));
     try { await checkReleases(true); }
     finally { b.disabled = false; b.textContent = t("updCheck"); }
   };
-  for(const [id,name] of [["updAuto","upd_auto"],["updDownload","upd_download"]]) {
-    const input=$(id); if(!input) continue;
-    input.onchange=async()=>{
-      const r=await api("/api/flag",{name,value:input.checked?"1":"0"}).catch(()=>null);
-      if(!r || r.error){input.checked=!input.checked;toast(t("tryLater"),51);return;}
-      $("updDownload").disabled=!log.can_download || !$("updAuto").checked;
-      if(input.checked) checkReleases();
-      else watchUpdate();
-    };
-  }
-  $("updBeta").onchange = async (e) => {          // the other channel: ask GitHub again right away
-    await api("/api/flag", { name: "upd_beta", value: e.target.checked ? "1" : "0" }).catch(() => {});
-    $("updGo").click();
-  };
+}
+
+// The tray may keep downloading while the login window is up. A previous
+// window's late responses must not open prompts or mark them as seen.
+let updateSession = 0;
+function pauseUpdatePrompts() {
+  popReady = false;
+  ++updateSession;
+  ++releaseSeq;
+  clearTimeout(releaseTimer);
+  releaseChecking = false;
+  $("updToast")?.remove();
+  $("readyInBell")?.remove();
+  if ($("wnOk")) $("modal").classList.remove("on");
+}
+function updateSurfaceReady() {
+  return popReady && !mainHidden && !bootBusy() &&
+    !document.body.matches(".prewel,.welrun,.fading,.arriving") && !$("main").querySelector(".auth-page");
+}
+async function waitForUpdateSurface(session) {
+  while (popReady && session === updateSession && !updateSurfaceReady()) await wait(400);
+  return popReady && session === updateSession;
 }
 // after start-up: (1) just updated? show what's new once; (2) a newer version on GitHub? a quiet notice
 async function updatesOnBoot() {
-  while (welcoming) await new Promise(r => setTimeout(r, 500));      // never on top of the welcome
+  const session = updateSession;
+  if (!await waitForUpdateSurface(session)) return;
   const [log, seen] = await Promise.all([getLog().catch(() => null), api("/api/flag?name=seen").catch(() => null)]);
+  if (session !== updateSession) return;
   if (log && seen && !seen.error && seen.value !== log.version) {
-    api("/api/flag", { name: "seen", value: log.version }).catch(() => {});
     // "What's new" is for people who UPDATED (12-09). A new install has never seen a version:
     // no log for them (it popped up over the sign-in window). The one exception: people from
     // before the log existed (0.1.x) also have no "seen", but they have memories older than a day.
@@ -13285,7 +13264,9 @@ async function updatesOnBoot() {
       const st = await api("/api/stats").catch(() => null);
       updated = !!(st && st.first_ts && Date.now() / 1000 - st.first_ts > 86400);
     }
+    if (!await waitForUpdateSurface(session)) return;
     if (updated) showWhatsNew(log);
+    api("/api/flag", { name: "seen", value: log.version }).catch(() => {});
   }
   if(!log?.store) await checkReleases();
 }
@@ -13320,6 +13301,7 @@ function releaseCard(panel) {
   return el;
 }
 function drawRelease() {
+  if (!updateSurfaceReady()) return;
   const panel=$("npanel"), ready=releaseState.phase==="ready";
   if($("emptyNotices")) $("emptyNotices").hidden=ready || !!$("cloudIncoming");
   markBell();
@@ -13330,7 +13312,7 @@ function drawRelease() {
     $("readyInBell")?.remove();
     const card=releaseCard(true); card.dataset.wait=releaseState.waiting||"";
     panel.querySelector("h3").after(card);
-  } else if(!releaseState.waiting && releasePrompt!==releaseState.version && !bootBusy() &&
+  } else if(!releaseState.waiting && releasePrompt!==releaseState.version &&
             !guideBusy() && !$("cloudIncoming") && page!=="set:upd") {
     releasePrompt=releaseState.version;
     const card=releaseCard(false);document.body.append(card);
@@ -13408,24 +13390,26 @@ async function watchUpdate() {
 }
 async function checkReleases(force=false) {
   if(releaseChecking) return;
+  const session=updateSession;
   releaseChecking=true;
   try {
-    updInfo=await api("/api/update"+(force?"?force=1":"")).catch(()=>({error:true}));
-    if(!updInfo || updInfo.store) return;
+    const info=await api("/api/update"+(force?"?force=1":"")).catch(()=>({error:true}));
+    if(session!==updateSession || !info || info.store) return;
+    updInfo=info;
     if($("updRes")) updStatus($("updRes"),updInfo);
     markNew(!!updInfo.newer);
     await watchUpdate();
-    if(!force && updInfo.newer && ["idle","error"].includes(releaseState.phase)) {
-      const told=await api("/api/flag?name=upd_toast").catch(()=>null);
-      if(told && !told.error && told.value!==updInfo.latest) {
-        updToast(updInfo.latest);
-        api("/api/flag",{name:"upd_toast",value:updInfo.latest}).catch(()=>{});
-      }
+    if(!force && session===updateSession && info.newer && ["idle","error"].includes(releaseState.phase)) {
+      notifyRelease(info.latest,session).catch(()=>{});
     }
-  } finally {releaseChecking=false;}
+  } finally {if(session===updateSession) releaseChecking=false;}
 }
-function updToast(v) {
-  if (sessionToast === v) return; sessionToast = v;
+async function notifyRelease(v, session) {
+  if (sessionToast === v || page === "set:upd") return;
+  const told = await api("/api/flag?name=upd_toast");
+  if (!told || told.error || told.value===v || !await waitForUpdateSurface(session)) return;
+  if (sessionToast === v || page === "set:upd" || updInfo?.latest!==v || !["idle","error"].includes(releaseState.phase)) return;
+  sessionToast = v;
   const el = document.createElement("div"); el.id = "updToast"; el.setAttribute("role", "status");
   const nid = noticeAdd("update", [v]);           // clicked = read; faded away unseen = red dot
   el.innerHTML = `<span>${noticeIcon("update")} ${t("updToast", esc(v))}</span><button aria-label="${t("updPopOk")}">${noticeIcon("close")}</button>`;
@@ -13434,6 +13418,7 @@ function updToast(v) {
   el.querySelector("button").onclick = (e) => { e.stopPropagation(); nid.then(noticeRead); bye(); };
   el.onclick = () => { nid.then(noticeRead); bye(); openSettings("upd"); };
   setTimeout(bye, 12000);
+  api("/api/flag",{name:"upd_toast",value:v}).catch(()=>{});
 }
 let sessionToast = "";
 function replyEmailField(id) {
@@ -13547,7 +13532,12 @@ async function goSetting(sec, cardId) {
 // The server holds these back for a new user's first 3 days (jobs.settled_at).
 const POP_KINDS = ["tidyday", "pcfit", "diskfull"];
 let popReady = false;                 // only once the app itself is on screen, not behind the sign-in
-function popSoon() { popReady = true; setTimeout(popNew, 3000); }
+function popSoon() {
+  if (popReady) return;
+  popReady = true;
+  setTimeout(popNew, 3000);
+  updatesOnBoot().catch(() => {});
+}
 function popNew() {
   if ($("cloudIncoming") || !popReady || welcoming || document.body.classList.contains("auth") || document.body.classList.contains("prewel") || $("wkPop")) return;
   let seen = []; try { seen = JSON.parse(localStorage.getItem("dmPopped") || "[]"); } catch (e) { }
@@ -17481,7 +17471,6 @@ window.addEventListener("unhandledrejection", (e) => { if (e.reason && e.reason.
     if (document.body.matches(".boot:not(.prewel)")) await Promise.race([firstPage, wait(300)]);
     popSoon();
   }
-  updatesOnBoot().catch(() => {});
   revealShell("boot");
   if ((me && (me.signed_in || me.has_token)) || settings.skip_login) mini.resume();
   checkCrashes();

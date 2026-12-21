@@ -14,18 +14,32 @@ def updates(browser, tmp_path):
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.add_init_script("""
         window.updCalls = [];
-        window.updFlags = {};
+        window.updFlags = {seen:"0.3.2",welcomed:"1"};
+        window.updWrites = [];
         window.testLog = {version:"0.3.2",store:false,can_download:true,
             repo:"https://github.com/ronzma17/DeskMemory",entries:[]};
         window.testRelease = {newer:true,latest:"1.0.1",date:"2026-12-21",self_update:true,
               notes:"**Full Changelog**: https://github.com/ronzma17/DeskMemory/compare/v0.3.2...v1.0.1"};
         window.testProgress = {phase:"idle"};
         window.fetch = async (url, opts) => {
+            if (url==="/api/lock") return new Promise(r=>window.bootDesktop=()=>r(Response.json({on:false})));
+            if (url==="/api/settings") return Response.json({lang:"zh-Hans",skip_login:!!opts?.body});
+            if (url==="/api/me") return Response.json({signed_in:false,has_token:false});
             if (url==="/api/changelog") return Response.json(testLog);
-            if (url.startsWith("/api/flag?name=upd_"))
-                return Response.json({value:updFlags[url.split("=")[1]]||""});
+            if (url==="/api/flag" && opts?.body) {
+                const {name,value}=JSON.parse(opts.body);
+                updWrites.push(name);
+                updFlags[name]=value;
+                return Response.json({value});
+            }
+            if (url.startsWith("/api/flag?name=")) {
+                const name=url.split("=")[1];
+                if (window.delayFlag===name) await new Promise(r=>window.resumeFlag=r);
+                return Response.json({value:updFlags[name]||"",on:updFlags[name]==="1"});
+            }
             if (url.startsWith("/api/update")) {
                 updCalls.push(url);
+                if (url==="/api/update" && updFlags.upd_auto==="0") return Response.json({off:true});
                 if(url==="/api/update/progress") return Response.json(testProgress);
                 if(url==="/api/update/start" || url==="/api/update/install")
                     return Response.json(testProgress={phase:url.endsWith("start")?"downloading":"installing",
@@ -52,7 +66,8 @@ def test_download_is_visible_and_install_is_explicit(updates):
         openSettings("upd");
     }""")
     p.wait_for_selector("#updOne")
-    assert not p.is_checked("#updDownload")
+    assert not p.query_selector("#updAuto,#updDownload,#updBeta")
+    assert p.is_visible("#updGo")
     assert "Full Changelog" not in p.inner_text(".updbox")
     assert p.inner_text("#updOne") == "下载更新"
     p.click("#updOne")
@@ -79,7 +94,7 @@ def test_tray_progress_survives_an_empty_release_cache(updates):
     assert "恢复" in p.inner_text("#updProg") and p.is_disabled("#updOne")
     p.evaluate("async () => {testProgress={phase:'ready',version:'1.0.1'}; await watchUpdate()}")
     assert p.is_enabled("#updOne") and p.inner_text("#updOne") == "安装并重启"
-    assert set(p.evaluate("updCalls")) == {"/api/update/progress"}
+    assert set(p.evaluate("updCalls")) == {"/api/update", "/api/update/progress"}
 
 
 def test_installer_fallback_explains_and_fits_a_small_window(updates):
@@ -94,7 +109,7 @@ def test_installer_fallback_explains_and_fits_a_small_window(updates):
     p.wait_for_selector("#updInstaller")
     assert p.get_attribute("#updInstaller", "href").endswith("/v1.0.1/DeskMemory-Setup.exe")
     assert "写入权限" in p.inner_text(".updbox")
-    assert p.is_disabled("#updDownload") and not p.query_selector("#updOne")
+    assert not p.query_selector("#updDownload,#updOne")
     assert not p.query_selector(".relnotes b")
     assert p.locator(".relnotes").evaluate("e=>e.scrollWidth<=e.clientWidth")
     assert p.locator(".updbox").bounding_box()["y"] < p.locator(".vlog").bounding_box()["y"]
@@ -123,3 +138,53 @@ def test_permission_change_replaces_failed_retry_with_installer(updates):
     p.wait_for_selector("#updInstaller")
     assert "写入权限" in p.inner_text("#updRes")
     assert not p.query_selector("#updOne")
+
+
+@pytest.mark.parametrize("prompt", ["available", "ready", "whatsnew"])
+def test_login_hides_updates_until_main_window_is_visible(updates, prompt):
+    p = updates
+    p.evaluate("""prompt => {
+        if(prompt==="ready") testProgress={phase:"ready",version:"1.0.1"};
+        if(prompt==="whatsnew") {
+            updFlags.seen="0.3.1";
+            testLog.entries=[{version:testLog.version,items:{en:["Changes"]}}];
+        }
+        showToday=async()=>{mainFor("today").textContent="Today";};
+        document.body.classList.add("boot");
+        bootDesktop();
+    }""", prompt)
+    p.wait_for_selector("#lgSkip")
+    p.wait_for_function("!document.body.classList.contains('boot')")
+    assert not p.query_selector("#updToast,#modal.on #wnOk,#readyInBell")
+    assert not p.evaluate("updCalls.length || updWrites.includes('seen') || updWrites.includes('upd_toast')")
+    p.evaluate("document.body.classList.add('prewel')")
+    p.click("#lgSkip")
+    p.wait_for_function("popReady && !document.body.classList.contains('auth')")
+    assert not p.query_selector("#updToast,#modal.on #wnOk")
+    assert not p.evaluate("updCalls.length")
+    p.evaluate("document.body.classList.remove('prewel')")
+    selector = {"available": "#updToast", "ready": "#updToast [data-install]", "whatsnew": "#modal.on #wnOk"}
+    p.wait_for_selector(selector[prompt])
+    assert p.inner_text("#main") == "Today"
+    assert p.evaluate("updCalls.filter(x=>x==='/api/update').length") == 1
+    p.evaluate("showLogin()")
+    p.wait_for_selector("#lgSkip")
+    assert not p.query_selector("#updToast,#modal.on #wnOk,#readyInBell")
+
+
+def test_update_that_arrives_during_signin_is_not_marked_seen(updates):
+    p = updates
+    p.evaluate("""() => {
+        delayFlag="upd_toast";
+        showToday=async()=>{mainFor("today").textContent="Today";};
+        popSoon();
+    }""")
+    p.wait_for_function("typeof window.resumeFlag==='function'")
+    p.evaluate("showLogin()")
+    p.wait_for_selector("#lgSkip")
+    p.evaluate("() => {delayFlag=''; resumeFlag();}")
+    assert not p.query_selector("#updToast")
+    assert not p.evaluate("updWrites.includes('upd_toast')")
+    p.evaluate("() => {me={signed_in:true,user:'fixture'};return leaveAuth();}")
+    p.wait_for_selector("#updToast")
+    assert p.evaluate("updWrites.filter(x=>x==='upd_toast').length") == 1

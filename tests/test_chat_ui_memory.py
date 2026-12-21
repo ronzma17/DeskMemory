@@ -56,6 +56,31 @@ def _send(page, model, question):
     page.click("#cSend")
 
 
+def test_chat_wait_only_displays_the_live_stage(browser, tmp_path, monkeypatch):
+    with _desktop(browser, tmp_path) as (page, api):
+        progress = {"stage": "review", "last": "search_files", "tools": 2}
+        monkeypatch.setattr(api, "chat_progress", lambda chat: progress)
+        wait = page.locator("#chatScroll .chatWait")
+        for lang, label in [("en", "Reviewing results"), ("zh-Hans", "正在整理查找结果"),
+                            ("zh-Hant", "正在整理搜尋結果")]:
+            page.evaluate("""lang => {
+                LANG = lang;
+                thread = [{q:"invoice", pending:true, ts:Date.now()/1000 - 25}];
+                renderChat();
+            }""", lang)
+            playwright.expect(wait).to_have_text(label)
+            playwright.expect(wait.locator(".dots")).to_be_visible()
+            assert not wait.locator("time").count()
+        progress["stage"] = "search_screen"
+        playwright.expect(wait).to_have_text("正在搜尋螢幕記錄")
+        page.evaluate("""() => {
+            thread = [{q:"invoice", answer:"Found", model:"demo", s:25, points:1}];
+            renderChat();
+        }""")
+        assert not wait.count()
+        playwright.expect(page.locator("#chatScroll .tools2 .meta")).to_contain_text("demo · 25")
+
+
 def test_chat_reopens_with_both_records_after_model_switch(browser, tmp_path, monkeypatch):
     calls = []
 

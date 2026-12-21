@@ -3556,12 +3556,10 @@ class Api:
         return out
 
     def beta_channel(self) -> bool:
-        """12-14: test versions (GitHub pre-releases) for people helping test. On when chosen in
-        Settings > Updates, and by default on a copy that is itself a test version."""
+        """Only beta builds follow prereleases. Ignore stale opt-ins on stable builds."""
         from . import __version__
         from .changelog import is_beta
-        v = self.flag("upd_beta")["value"]
-        return v == "1" or (v == "" and is_beta(__version__))
+        return is_beta(__version__) and self.flag("upd_beta")["value"] != "0"
 
     # ---- one-click update (12-08, updater.py) ------------------------------------------------
     def _updater(self):

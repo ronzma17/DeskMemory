@@ -308,3 +308,17 @@ def test_standalone_window_drains_queue_without_periodic_checks(tmp_path, monkey
     server = SimpleNamespace(api=api, sessions_stop=SimpleNamespace(wait=lambda _: next(ticks)))
     WebUI._updates(server)
     assert calls == [api._last_update] and api._queued_update is None
+
+
+def test_stable_build_does_not_keep_a_hidden_beta_opt_in(tmp_path, monkeypatch):
+    import deskmemory
+    from test_forget import api_of
+
+    api = api_of(tmp_path)
+    monkeypatch.setattr(deskmemory, "__version__", "1.0.2")
+    api.set_flag({"name": "upd_beta", "value": "1"})
+    assert not api.beta_channel()
+    monkeypatch.setattr(deskmemory, "__version__", "1.0.3-beta.1")
+    assert api.beta_channel()
+    api.set_flag({"name": "upd_beta", "value": "0"})
+    assert not api.beta_channel()
