@@ -831,6 +831,8 @@ def test_drop_anywhere_with_no_local_import_even_for_fast_drop(ui):
         }
     }""")
     playwright.expect(ui.locator("#phoneProgress")).to_contain_text("anywhere.txt")
+    # The filename is painted before the send request reaches the route.
+    playwright.expect(ui.locator("#phoneProgress .phoneLocal span")).to_contain_text("queued")
     assert len(sent)==1 and sent[0][1]["mode"]==["drive"]
     assert not ui.is_visible("#upGo") and not ui.is_visible("#dropOv")
 
