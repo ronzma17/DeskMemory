@@ -2879,8 +2879,12 @@ def test_news_date_retry_and_verified_sources(relay, monkeypatch):
     evidence = result["response"]["candidates"][0]["groundingMetadata"]
     assert evidence["groundingSupports"][0]["groundingChunkIndices"] == [1]
     assert evidence["groundingChunks"][0] == {}
+    assert "news_diagnostics" not in result
+    monkeypatch.setenv("K_SERVICE", "screenmemory-relay-beta")
     indices[:] = [0]
     weak = ask()
+    assert weak["news_diagnostics"]["retained"] == 0
+    assert weak["news_diagnostics"]["raw_chunks"] == 2
     assert len(calls) == 3 and weak["points"] == 1
     assert "新闻摘要" not in str(weak["response"])
     assert "没找到可靠" in str(weak["response"])
