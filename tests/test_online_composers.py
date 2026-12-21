@@ -1,5 +1,6 @@
 """The two Online buttons share a mode, never approval for a public query."""
 import json
+import re
 
 from deskmemory.web import page_html
 from test_phone_ui import browser, playwright  # noqa: F401
@@ -69,7 +70,7 @@ def test_online_buttons_share_the_setting_and_still_require_review(browser, api)
         page.press("#q", "Enter")
         page.locator(".webQuery").wait_for()
         assert page.input_value(".webQuery textarea") == "Today's prices"
-        assert "14" in page.inner_text(".webQuery")
+        assert {"20", "40"} <= set(re.findall(r"\d+", page.inner_text(".webQuery")))
         page.click(".webQuery [data-no]")
         assert page.evaluate("sent") == []
         page.wait_for_function("window.saved?.webSearch === true")

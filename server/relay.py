@@ -4596,9 +4596,43 @@ def suggestions(body: dict, authorization: str | None = Header(None)):
             usage.lease(user, ticket)
 
 
-# A flat product surcharge per grounded answer. Google may bill multiple queries
-# for one response. webSearchQueries is not an invoice or a reliable query count.
-WEB_CREDITS = 14
+# The client confirms the tariff it displayed. Older releases quoted a flat
+# surcharge plus tokens. Never silently upgrade those confirmations.
+WEB_QUERY_POINTS = 20
+LEGACY_WEB_SURCHARGE = 14
+
+
+def _web_queries(grounding):
+    # A product-side estimate, not a provider invoice. Count the final response
+    # only. A citation without query strings implies one lookup.
+    distinct = {" ".join(q.split()).casefold() for q in grounding.get("webSearchQueries") or []
+                if isinstance(q, str) and q.strip()}
+    return len(distinct) or int(bool(grounding.get("groundingChunks")))
+
+
+def _usable_web_answer(data, question):
+    """Match the public citations and exact player handles the app can display."""
+    candidate = (data.get("candidates") or [{}])[0]
+    if scope.reply_issue(data):
+        return False
+    text = "".join(p.get("text", "") for p in (candidate.get("content") or {}).get("parts", [])
+                   if not p.get("thought"))
+    if re.search(r"段位|牌位|战绩|戰績|rank|elo|mmr", question, re.I):
+        if any(h.casefold() not in text.casefold() for h in re.findall(r"[a-zA-Z0-9_-]{2,20}#[a-zA-Z0-9_-]{2,6}", question)):
+            return False
+    meta = candidate.get("groundingMetadata") or {}
+    chunks = meta.get("groundingChunks") or []
+    for support in meta.get("groundingSupports") or []:
+        for i in support.get("groundingChunkIndices") or []:
+            if type(i) is not int or not 0 <= i < len(chunks):
+                continue
+            try:
+                url = urllib.parse.urlsplit((chunks[i].get("web") or {}).get("uri") or "")
+                if url.scheme == "https" and url.hostname and url.username is None:
+                    return True
+            except (ValueError, AttributeError, TypeError):
+                continue
+    return False
 
 
 def _plain_response(text):
@@ -4728,6 +4762,8 @@ async def step(request: Request, authorization: str | None = Header(None),
         raise HTTPException(400, "expected an object")
     plan = plan_of(user, account(user))
     online = request.url.path.endswith("/web-search")
+    dynamic_web = online and body.get("pricing") == "per_query_v1"
+    web_min = WEB_QUERY_POINTS if dynamic_web else LEGACY_WEB_SURCHARGE + 1
     if online:
         question = body.get("query")
         if body.get("confirmed") is not True or not isinstance(question, str) or not 0 < len(question.strip()) <= 1200:
@@ -4795,7 +4831,7 @@ async def step(request: Request, authorization: str | None = Header(None),
     if pack_only and credits_left(user) <= 0:
         raise HTTPException(429, _over(plan["points"], period))
     if online and (max(0, plan["points"] - used_now) + get_usage().used(user, "lesson-left")
-                   + credits_left(user) < WEB_CREDITS + 1):
+                   + credits_left(user) < web_min):
         raise HTTPException(429, "Insufficient points for web search")
     day = period_key("day")
     # a ceiling on what FREE users may cost in one day, all of them together (12-04): if a
@@ -4812,13 +4848,13 @@ async def step(request: Request, authorization: str | None = Header(None),
     routes = [model, FLASH_LITE] if model == HAIKU and FLASH_LITE in plan["models"] else [model]
     reserve = 0 if diary else max(request_cost(m, meta)[1] for m in routes)
     if online:
-        reserve += WEB_CREDITS
+        reserve = max(reserve, 2 * WEB_QUERY_POINTS) if dynamic_web else reserve + LEGACY_WEB_SURCHARGE
     ticket = os.urandom(16).hex()
     usage = get_usage()
     diary_hold = (diary_limit(plan), diary_day(tz_of(x_tz_offset)), diary_slot(body)) if diary else None
     usage.lease(user, ticket, (period, plan["points"], reserve), diary=diary_hold)
     try:
-        result = await run_in_threadpool(_answer, user, model, upstream, plan, period, diary, free, day, x_tz_offset, turn)
+        result = await run_in_threadpool(_answer, user, model, upstream, plan, period, diary, free, day, x_tz_offset, turn, dynamic_web)
         # _answer returns JSONResponse on provider errors, a dict on success.
         # Only successful generations consume a slot and start the cooldown.
         if diary_hold and isinstance(result, dict):
@@ -4832,7 +4868,7 @@ async def step(request: Request, authorization: str | None = Header(None),
             usage.lease(user, ticket)
 
 
-def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, turn):
+def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, turn, dynamic_web=False):
     requested = model
     model = route_input(requested, upstream, plan)
     if requested == HAIKU and model != requested:
@@ -4895,12 +4931,9 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, 
     if online:
         candidates = data.get("candidates") or [{}]
         grounding = candidates[0].get("groundingMetadata") or {}
-        if grounding.get("webSearchQueries") or grounding.get("groundingChunks"):
-            if not news:
-                points += WEB_CREDITS
-            # Conservative floor for the free-plan budget, not provider billing.
-            queries = {q.strip() for q in grounding.get("webSearchQueries", []) if isinstance(q, str) and q.strip()}
-            usd += 0.014 * max(1, len(queries))
+        query_count = _web_queries(grounding)
+        # Include paid work even if the answer later fails citation checks.
+        usd += 0.014 * query_count
     if issue:
         # Discard the whole incomplete candidate, including any partial tool
         # calls. Older clients still receive a readable, localized message.
@@ -4916,9 +4949,12 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, 
         candidate = scope.news_evidence((data.get("candidates") or [{}])[0], news_stats)
         if candidate:
             data = dict(data, candidates=[candidate])
-            points += WEB_CREDITS
         else:
             data = _plain_response(scope.news_unavailable(turn.question))
+    if online:
+        billable = query_count if _usable_web_answer(data, turn.question) else 0
+        if billable:
+            points = WEB_QUERY_POINTS * billable if dynamic_web else points + LEGACY_WEB_SURCHARGE
     from_pack = 0
     if diary or issue:
         points = 0                                   # tokens still counted below
@@ -4941,6 +4977,7 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, 
         return JSONResponse({"error": {"code": 502, "message": message}}, status_code=502)
     return {"model": model, **_status(user, plan, tz_of(x_tz_offset)), "points": points,
             "credits_spent": from_pack, "usd": round(usd, 5),
+            **({"web_queries": billable, "pricing": "per_query_v1" if dynamic_web else "legacy"} if online else {}),
             **({"chat_diagnostics": chat_stats} if chat_stats else {}),
             "response": data, **({"news_diagnostics": news_stats} if news_stats is not None else {})}
 

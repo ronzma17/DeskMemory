@@ -685,7 +685,7 @@ class Asker:
         self.on_stage("request")
         self.provider.model = "gemini-3.5-flash-lite"
         if isinstance(self.provider, RelayProvider):
-            result = self.provider._generate({"query": q, "confirmed": True}, web=True)
+            result = self.provider._generate({"query": q, "confirmed": True, "pricing": "per_query_v1"}, web=True)
         else:
             result = self.provider._generate({
                 "systemInstruction": {"parts": [{"text": (
