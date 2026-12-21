@@ -407,6 +407,8 @@ def test_second_computer_merges_into_the_account_memory(data, monkeypatch, tmp_p
     from deskmemory.store import Store
     from deskmemory.privacy import load_settings, save_settings
     files, vault = {}, {}
+    # Both simulated PCs are idle, including the automatic upload after restart.
+    monkeypatch.setattr(cloud.busy, "busy", lambda: "")
     monkeypatch.setattr(cloud, "relay_call", lambda *a, **kw: {"ok": True, "user": "me@x.com", "id": "ticket"})
     monkeypatch.setattr(cloud, "drive_token", lambda d, s: "DT")
     monkeypatch.setattr(drive, "list_packs", lambda token: [])  # this fixture has no picture packs
