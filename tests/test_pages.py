@@ -1049,3 +1049,44 @@ def test_luck_first_win_waits_for_confirmation(data, monkeypatch):
     assert api.lesson("luck")["points"] == 100
     assert not api.set_flag(win)["pending"]
     assert not api.lesson("luck")["claimed"]
+
+
+def test_gift_example_stays_local(data, monkeypatch):
+    from deskmemory import consent, cloud
+    from deskmemory.uploads import UPLOAD_APP
+    folder, _ = data
+    api = api_of(folder)
+    now = time.time() + 10000
+    monkeypatch.setattr(time, "time", lambda: now)
+    consent.configure(folder, True)
+    now += 700
+    owner = "demo@example.com"
+
+    def add(age, text, app="editor"):
+        api.store.add(ts=now-age, image_path="s.webp", dhash="1", app=app,
+                      window_title="Private", size=(40, 30), text=text)
+
+    add(610, "作业")
+    add(30, "作业", UPLOAD_APP)
+    add(22, "作业 Alice")
+    assert api._gift_example(owner) is None
+    add(20, "数学作业 Bob")
+    sent = []
+    api._me_real = lambda: {"user": owner}
+    api.welcome_progress = lambda: {"seconds": 600}
+    api._relay_post = lambda path, body: sent.append(body) or {"claimed": True}
+    assert api.welcome_claim(manual=True, owner=owner)["lesson"] == {"topic": "homework", "term": "作业"}
+    assert sent == [{"pc": api.pc_id(), "manual": True, "used_seconds": 600}]
+    api.store.set_meta(cloud.OWNER, "other")
+    assert api._gift_example(owner) is None
+    api.store.set_meta(cloud.OWNER, owner)
+    add(14, "密码")
+    assert api._gift_example(owner) is None
+    now += 700
+    add(12, "lecture python")
+    add(10, "lecture python")
+    assert api._gift_example(owner) is None
+    add(8, "lecture")
+    assert api._gift_example(owner)["topic"] == "study"
+    consent.configure(folder, False)
+    assert api._gift_example(owner) is None

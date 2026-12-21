@@ -205,7 +205,7 @@ assert.match(beta, /data-section="sub"/);
 assert.doesNotMatch(beta, /meter|ncProg|ncSearch|ncWaiting/);
 assert.match(giftCard(false), /gfBar/);
 assert.doesNotMatch(giftCard(false), /ncSearch/);
-assert.match(giftCard(true), /nb-eye/);
+assert.doesNotMatch(giftCard(true), /ncSearch|gfExamples/);
 for (const [state, title] of [["unavailable","ncViewer"],["paused","ncPaused"],["off","ncOff"]]) {
   const card = newcomerCard(empty, state, false);
   assert.ok(card.includes(title));
@@ -217,4 +217,68 @@ assert.match(newcomerCard(empty, "enabled", false), /ncWaiting/);
 assert.doesNotMatch(newcomerCard(empty, "enabled", false), /meter|ncSearch/);
 assert.match(newcomerCard(recent, "enabled", false), /width:30%/);
 assert.match(newcomerCard({...recent,active_s:599}, "enabled", false), /width:99%/);
+""")
+
+
+def test_gift_examples_prefill_without_sending_or_overwriting(gift_js):
+    run_gift(gift_js + """
+const localPrice=(en,cn)=>cn;
+let mode;
+const setMode=m=>{mode=m}, paintQx=()=>{};
+""", """
+const lesson=giftLesson({topic:"homework",term:"作业"});
+assert.equal(lesson.ask,"刚才的作业要做什么？");
+assert.equal(giftLesson().search,"");
+elements.q={value:"",focus(){}};
+tryGiftExample({mode:"ask",text:lesson.ask});
+assert.equal(mode,"ask");
+assert.equal(elements.q.value,lesson.ask);
+tryGiftExample({mode:"search",text:lesson.search});
+assert.equal(elements.q.value,lesson.ask);
+elements.q.value="";
+tryGiftExample({mode:"search",text:lesson.search});
+assert.equal(elements.q.value,"作业");
+assert.equal(mode,"search");
+assert.equal(calls.length,0);
+""")
+
+
+def test_boot_ask_limits(gift_js):
+    html = (Path(__file__).parents[1] / "deskmemory/web/index.html").read_text(encoding="utf8")
+    js = html[html.index("const BOOT_FIRST ="):html.index('// turning "Start with Windows" off')]
+    run_gift(js + """
+const assert=require("node:assert/strict");
+let now=1700000000000;
+Date.now=()=>now;
+const guideState={firstAt:now}, muted={}, welcoming=false;
+const elements={modal:{classList:{contains:()=>false,add(){},remove(){}}},modalBody:{},bootNo:{},bootYes:{}};
+const $=id=>elements[id],t=k=>k,noticeIcon=t,reserveGuide=async()=>true,saveGuides=async()=>{};
+let saved="",shows=0,auto=false;
+const promptNotice=()=>{shows++};
+const api=async(path,body)=>{
+  if(path==="/api/system")return {can_autostart:true,autostart:auto};
+  if(body) saved=body.value;
+  return {value:path.endsWith("mute_boot")?"":saved};
+};
+""", """
+now+=86400000-1;
+await bootAsk();
+assert.equal(shows,0);
+now++;
+for(let i=1;i<=10;i++){
+  await bootAsk();
+  assert.equal(shows,i);
+  now+=604800000-1;
+  await bootAsk();
+  assert.equal(shows,i);
+  now++;
+}
+auto=true;
+await bootAsk();
+auto=false;
+await bootAsk();
+assert.equal(shows,10);
+saved="off";
+await bootAsk();
+assert.equal(shows,10);
 """)

@@ -81,7 +81,7 @@ def prompt(folder, action):
             if shown == 1:
                 db.execute("UPDATE reminder SET dismissed=? WHERE id=1", (now,))
             return False
-        due = (shown == 0 and now >= first + 3 * 86400 or
+        due = (shown == 0 and now >= first + 5 * 86400 or
                shown == 1 and now >= dismissed + 7 * 86400)
         if due and action == "show":
             # Reserve atomically across windows. Abrupt exits use display time

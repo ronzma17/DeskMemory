@@ -937,6 +937,50 @@ class Api:
             self._me = None
         return result
 
+    def _gift_example(self, owner: str) -> dict | None:
+        """Use recent local OCR only. Never return free-form OCR or window titles."""
+        from . import cloud
+        from .uploads import UPLOAD_APP
+        since = consent.since(self.data_dir)
+        if not since:
+            return None
+        now = time.time()
+        with self.store.lock:
+            if self.store.get_meta(cloud.OWNER) not in (None, "", owner):
+                return None
+            rows = self.store.conn.execute(
+                "SELECT id FROM captures WHERE ts BETWEEN ? AND ? AND coalesce(app,'') != ?"
+                " ORDER BY ts DESC LIMIT 12", (max(since, now - 600), now, UPLOAD_APP)).fetchall()
+            texts = [self.store.capture_text(cid)[:8000].lower() for cid, in rows]
+        # Only offer a known search term present on multiple screens. Avoid guessing
+        # about personal topics, and use the neutral lesson if the activity is mixed.
+        if len(texts) < 2 or any(re.search(
+                r"password|passcode|verification code|bank account|medical record|patient id|"
+                r"密码|密碼|验证码|驗證碼|银行卡|銀行卡|病历|病歷", t) for t in texts):
+            return None
+        topics = {
+            "homework": ("homework", "assignment", "作业", "作業"),
+            "study": ("lecture", "syllabus", "coursework", "study", "学习", "學習", "课程", "課程", "课件", "課件", "复习", "複習"),
+            "code": ("python", "javascript", "typescript", "traceback", "debug", "编程", "程式碼"),
+            "meeting": ("agenda", "meeting notes", "会议纪要", "會議紀要"),
+            "sheet": ("excel", "spreadsheet", "worksheet", "电子表格", "試算表"),
+            "recipe": ("recipe", "ingredients", "食谱", "食譜", "食材"),
+        }
+        matches = []
+        for topic, terms in topics.items():
+            for term in terms:
+                pattern = re.compile(r"\b" + term + r"\b" if term.isascii() else term)
+                count = sum(bool(pattern.search(t)) for t in texts)
+                if count >= 2 and count * 2 > len(texts):
+                    matches.append((count, topic, term))
+        if not matches:
+            return None
+        matches.sort(key=lambda item: -item[0])
+        count, topic, term = matches[0]
+        if any(n == count and other != topic for n, other, _ in matches):
+            return None
+        return {"topic": topic, "term": term}
+
     def welcome_claim(self, *, manual: bool = False, owner: str = "") -> dict:
         # Old pages post {} at sign-in. Only a new manual action can claim, and
         # only this local clock decides readiness. Report the threshold alone.
@@ -948,6 +992,14 @@ class Api:
             return {"claimed": False, "why": "account_changed"}
         r = self._relay_post("/v1/welcome/claim", {"pc": self.pc_id(), "manual": True, "used_seconds": required})
         self._me = None                               # the plan just changed
+        if isinstance(r, dict) and r.get("claimed") is True:
+            r.pop("lesson", None)
+            try:
+                example = self._gift_example(owner)
+                if example:
+                    r["lesson"] = example
+            except Exception:
+                pass  # A local read failure must never undo a successful grant.
         return r if isinstance(r, dict) else {"claimed": False}
 
     # ---- help: feedback and crash reports (12-03) --------------------------------------------

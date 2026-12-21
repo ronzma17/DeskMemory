@@ -109,7 +109,7 @@ def test_source_location_without_user_path(tmp_path, monkeypatch):
     assert sent[0]["site"].split(":")[1].isdecimal()
 
 
-def test_prompt_after_three_days_then_seven_from_dismissal(tmp_path, monkeypatch):
+def test_prompt_after_five_days_then_seven_from_dismissal(tmp_path, monkeypatch):
     day = 86400
     now = 1700000000
     monkeypatch.setattr(diag.time, "time", lambda: now)
@@ -117,7 +117,7 @@ def test_prompt_after_three_days_then_seven_from_dismissal(tmp_path, monkeypatch
         return diag.prompt(tmp_path, action)
 
     assert not reminder("open")
-    now += 3 * day - 1
+    now += 5 * day - 1
     assert not reminder("open")
     now += 1
     assert reminder("open")
@@ -144,7 +144,7 @@ def test_explicit_choice_stops_all_reminders(tmp_path, monkeypatch, choice):
     now = 1700000000
     monkeypatch.setattr(diag.time, "time", lambda: now)
     assert not diag.prompt(tmp_path, "open")
-    now += 3 * 86400
+    now += 5 * 86400
     assert diag.prompt(tmp_path, "open")
     diag.configure(tmp_path, choice)  # privacy settings changed during a pending reminder
     assert not diag.prompt(tmp_path, "show")
@@ -159,7 +159,7 @@ def test_existing_install_and_abrupt_exit(tmp_path, monkeypatch):
     now = 1700000000
     monkeypatch.setattr(diag.time, "time", lambda: now)
     consent.configure(tmp_path, True)
-    now += 4 * 86400
+    now += 6 * 86400
     assert diag.prompt(tmp_path, "open")
     with ThreadPoolExecutor(2) as pool:
         assert sum(pool.map(lambda _: diag.prompt(tmp_path, "show"), range(2))) == 1
