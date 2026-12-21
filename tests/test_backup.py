@@ -1,5 +1,8 @@
 import io
 import json
+import ntpath
+import os
+import zipfile
 
 import pytest
 from PIL import Image
@@ -7,6 +10,33 @@ from PIL import Image
 from deskmemory import backup
 from deskmemory.crypto import load_key, open_image, write_encrypted
 from deskmemory.store import Store
+
+
+@pytest.mark.parametrize("suffix", ["webp", "bands.dmr"])
+def test_backup_can_read_anchor_before_closing_zip(tmp_path, monkeypatch, suffix):
+    # Exercise Windows name normalization in zipfile even on POSIX CI.
+    class WindowsPaths:
+        path = ntpath
+        sep, altsep = ntpath.sep, ntpath.altsep
+
+        def __getattr__(self, name):
+            return getattr(os, name)
+
+    monkeypatch.setattr(zipfile, "os", WindowsPaths())
+    key = bytes(range(32))
+    rel = f"shots/day/102030_000-1234567890abcdef1234.{suffix}.enc"
+    path = tmp_path / rel
+    path.parent.mkdir(parents=True)
+    write_encrypted(key, path, b"synthetic anchor")
+    encrypted = path.read_bytes()
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        backup._write_media(z, tmp_path, key, path, partial=False)
+        # Export checks a delta against the archived anchor while still writing.
+        assert z.read(rel) == encrypted
+    with zipfile.ZipFile(buf) as z:
+        assert z.namelist() == [rel]
+        assert z.read(rel) == encrypted
 
 
 def test_code_shape_and_forgiving_typing():

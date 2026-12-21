@@ -22,6 +22,7 @@ import hashlib
 import os
 import secrets
 import shutil
+import time
 import zipfile
 from pathlib import Path
 
@@ -228,7 +229,17 @@ def _write_media(z, data_dir, master, path, partial):
     from . import delta
     rel = path.relative_to(data_dir).as_posix()
     if not rel.startswith("shots/") or not rel.lower().endswith(".dmd.enc"):
-        z.write(path, rel)
+        # ZipFile.write normalizes rel with the host OS. On Windows this
+        # leaves backslashes in the in-memory name, so the anchor read below
+        # fails its comparison with the slash-separated ZIP header.
+        with path.open("rb") as src:
+            stat = os.fstat(src.fileno())
+            info = zipfile.ZipInfo(rel, time.localtime(stat.st_mtime)[:6])
+            info.file_size = stat.st_size  # let zipfile select ZIP64 for large uploads
+            info.external_attr = (stat.st_mode & 0xFFFF) << 16
+            info.compress_type = z.compression
+            with z.open(info, "w") as dst:
+                shutil.copyfileobj(src, dst, 1024 * 1024)
         return
     blob = path.read_bytes()
     data = decrypt_bytes(master, blob)
@@ -308,7 +319,6 @@ def backup_due(store, s, now: float) -> bool:
 def auto_backup(store, data_dir: Path, db_path: Path, s, now: float | None = None) -> dict:
     """Write a new automatic backup into s.backup_folder, keep only the newest
     s.backup_keep of them (only OUR auto files are ever deleted there)."""
-    import time
     from datetime import datetime
     now = now or time.time()
     folder = Path(s.backup_folder)
