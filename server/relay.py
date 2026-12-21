@@ -1640,15 +1640,37 @@ def _reply_address(value) -> str:
     return local + "@" + domain.lower()
 
 
-def _report_notice(to: str, kind: str, rating: int | None, link: str | None, received: str,
+# Only server-selected categories can choose a mailbox. Older deployments keep one inbox.
+def _notice_to(category: str) -> str:
+    key = f"RELAY_{category.upper()}_TO"
+    target = env(key, env("RELAY_REPORT_TO"))
+    address = _reply_address(target)
+    if target and not address:
+        print(f"[reports] invalid mailbox for {key}", flush=True)
+    return address
+
+
+def _report_category(kind, data):
+    if kind == "crash":
+        return "crashes"
+    # The help form defaults to bug, even when someone only selects stars.
+    topic = data["topic"].strip().lower()
+    if data["rating"] and (topic == "rating" or not data["text"].strip()):
+        return "reviews"
+    if topic in {"bug", "support", "problem", "help"}:
+        return "support"
+    return "feedback"
+
+
+def _report_notice(to: str, category: str, rating: int | None, link: str | None, received: str,
                    contact: str, account: str):
-    # Customer addresses never control the sender or notification recipient.
-    category = "错误报告" if kind == "crash" else "用户反馈"
+    label = {"crashes": "错误报告", "support": "用户求助", "feedback": "用户反馈",
+             "reviews": "用户评价"}[category]
     if rating is not None:
-        category = f"{rating} 星评价"
-    subject = f"[DeskMemory] 新增{category}"
-    text = f"DeskMemory 收到一条{category}。\n收到时间 {received} UTC\n"
-    if kind == "feedback":
+        label += f" · {rating} 星评价"
+    subject = f"[DeskMemory][{category}] {label}"
+    text = f"DeskMemory 收到一条{label}。\n收到时间 {received} UTC\n"
+    if category != "crashes":
         subject += f" · {contact}"
         text += f"回复邮箱  {contact}\n账号邮箱  {account or '未登录'}\n"
         if not account or account.lower() != contact.lower():
@@ -1658,7 +1680,7 @@ def _report_notice(to: str, kind: str, rating: int | None, link: str | None, rec
     else:
         text += "\n请在服务器的 reports 表中查看原文。\n"
     try:
-        get_auth().send.email(to, subject, text, private=True, reply_to=contact or None)
+        get_auth().send.email(to, subject, text, private=True, reply_to=contact or None, category=category)
     except Exception as exc:
         # The report is already durable. Never induce resubmission on mail failure.
         print(f"[reports] notification failed ({type(exc).__name__})", flush=True)
@@ -1783,8 +1805,8 @@ def _diag_rows(backend, date):
 
 def send_diagnostic_digest():
     """Run after midnight UTC from a private job. Concurrent workers share a delivery lease."""
-    to = env("RELAY_REPORT_TO").strip()
-    if not env("RELAY_MAIL_KEY").strip() or not re.fullmatch(r"[^\s@,;<>]+@[^\s@,;<>]+", to):
+    to = _notice_to("diagnostics")
+    if not env("RELAY_MAIL_KEY").strip() or not to:
         return False
     backend = get_usage()
     date = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
@@ -1806,7 +1828,7 @@ def send_diagnostic_digest():
             lines.extend(f"{n} × {signature}" for signature, n in rows[:100])
             if len(rows) > 100:
                 lines.append("仅展示次数最多的 100 类。")
-            get_auth().send.email(to, f"[DeskMemory] 诊断日报 · {date} UTC", "\n".join(lines), private=True)
+            get_auth().send.email(to, f"[DeskMemory][diagnostics] 诊断日报 · {date} UTC", "\n".join(lines), private=True, category="digest")
     except Exception:
         _diag_update(backend, date, lambda read: (None, {key: {"until": 0}}))
         raise
@@ -1831,12 +1853,12 @@ def _diag_catchup(date):
 
 def _diag_mail(to, event, date, total):
     title = "崩溃" if event["code"] == "fatal" else ("重要诊断" if _diag_urgent(event) else "诊断频次异常")
-    subject = f"[DeskMemory] {title} · {event['module']} · {event['code']}"
+    subject = f"[DeskMemory][diagnostics] {title} · {event['module']} · {event['code']}"
     text = (f"模块  {event['module']}\n错误类型  {event['code']}\n"
             f"代码位置  {event['site'] or '未知'}\n系统  {event['os']}\n版本  {event['version']}\n"
             f"{date} UTC 累计收到 {total} 次。次数为客户端报告的估计值，并非用户数。")
     try:
-        get_auth().send.email(to, subject, text, private=True)
+        get_auth().send.email(to, subject, text, private=True, category="diagnostics")
     except Exception as exc:
         print(f"[diagnostics] notification failed ({type(exc).__name__})", flush=True)
 
@@ -1867,8 +1889,8 @@ async def diagnostics(request: Request, background: BackgroundTasks):
     if _legacy_capture_skip(event):
         return {"ok": True}
     total, notify = _diag_save(get_usage(), event, date)
-    to = env("RELAY_REPORT_TO").strip()
-    if notify and env("RELAY_MAIL_KEY").strip() and re.fullmatch(r"[^\s@,;<>]+@[^\s@,;<>]+", to):
+    to = _notice_to("diagnostics")
+    if notify and env("RELAY_MAIL_KEY").strip() and to:
         background.add_task(_diag_mail, to, event, date, total)
     if to and env("RELAY_MAIL_KEY").strip():
         background.add_task(_diag_catchup, date)
@@ -1914,12 +1936,13 @@ async def report(request: Request, background: BackgroundTasks, authorization: s
                     frames=[str(f)[:160] for f in (body.get("frames") or [])[:15]])
     received = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     link = get_usage().add_report(kind, user, keep)
-    to = env("RELAY_REPORT_TO").strip()
+    category = _report_category(kind, keep)
+    to = _notice_to(category)
     if to:
-        if not env("RELAY_MAIL_KEY").strip() or not re.fullmatch(r"[^\s@,;<>]+@[^\s@,;<>]+", to):
-            print("[reports] check RELAY_REPORT_TO and RELAY_MAIL_KEY", flush=True)
+        if not env("RELAY_MAIL_KEY").strip():
+            print("[reports] check RELAY_MAIL_KEY", flush=True)
         else:
-            background.add_task(_report_notice, to, kind, keep.get("rating"), link, received, contact, account)
+            background.add_task(_report_notice, to, category, keep.get("rating"), link, received, contact, account)
     return {"ok": True}
 
 
@@ -2580,12 +2603,12 @@ def _duplicate_alert(job):
     print(json.dumps({"severity": "ERROR", "message": "Duplicate Stripe checkout needs attention",
                       "pending": pending, "attempt": job["attempt"],
                       "reference": hashlib.sha256(job["sub"].encode()).hexdigest()[:16]}), flush=True)
-    to = env("RELAY_REPORT_TO").strip()
+    to = _notice_to("billing")
     if job["attempt"] in (1, 5, 12) and to and env("RELAY_MAIL_KEY").strip():
         try:
-            get_auth().send.email(to, "[DeskMemory] 重复订阅待核对",
+            get_auth().send.email(to, "[DeskMemory][billing] 重复订阅待核对",
                                   f"待确认 {', '.join(pending)}\n订阅 {job['sub']}\n账单 {job['invoice']}\n"
-                                  "请在 Stripe 核对。重试前先查看是否已退款。", private=True)
+                                  "请在 Stripe 核对。重试前先查看是否已退款。", private=True, category="billing")
         except Exception as exc:
             print(f"[stripe] duplicate alert failed ({type(exc).__name__})", flush=True)
 
@@ -3787,7 +3810,7 @@ def _welcome_mail(user: str, plan: str, cycle: str) -> None:
         mail = importlib.import_module(f"{__package__}.mail" if __package__ else "mail")
         lang = (get_usage().get_account(user) or {}).get("lang")
         subject, text, html = mail.render_subscribed(plan, cycle, lang)
-        get_auth().send.email(user, subject, text, html)
+        get_auth().send.email(user, subject, text, html, category="welcome")
     except Exception as e:
         print(f"[mail] welcome to {plan} for {user} not sent: {e}", flush=True)
 
@@ -3815,7 +3838,7 @@ def _renewal_reminder(user: str, acct: dict, sub: str, invoice: dict, now: float
     try:
         mail = importlib.import_module(f"{__package__}.mail" if __package__ else "mail")
         subject, text, html = mail.render_renewal(plan, at, acct.get("lang"))
-        get_auth().send.email(user, subject, text, html)
+        get_auth().send.email(user, subject, text, html, category="renewal")
     except Exception as e:
         print(f"[mail] renewal reminder for {user} not sent: {e}", flush=True)
     return {"ok": True, "note": "renewal reminder sent"}

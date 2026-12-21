@@ -19,7 +19,7 @@ The first accepted diagnostic of the day also tries to send yesterday's digest. 
 1. `-c`
 2. `import relay; relay.send_diagnostic_digest()`
 
-Use the same Firestore project, USAGE_BACKEND=firestore, RELAY_REPORT_TO and mail secret bindings as the matching relay. Keep Beta and production separate. No public route is needed. Retry a failed job after five minutes. A shared claim suppresses concurrent sends and successful reruns. A crash after mail acceptance but before marking success may cause a duplicate. Verify in Beta with synthetic counts and a test inbox before deploying to production.
+Use the same Firestore project, USAGE_BACKEND=firestore, RELAY_DIAGNOSTICS_TO (defaults to RELAY_REPORT_TO) and mail secret bindings as the matching relay. Keep Beta and production separate. No public route is needed. Retry a failed job after five minutes. A shared claim suppresses concurrent sends and successful reruns. A crash after mail acceptance but before marking success may cause a duplicate. Verify in Beta with synthetic counts and a test inbox before deploying to production.
 
 ## Smoke checks
 

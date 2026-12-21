@@ -1503,7 +1503,7 @@ def test_code_emails_are_localized_and_self_contained(relay, monkeypatch):
     from server import mail
     r, c, _ = relay
     sent = []
-    monkeypatch.setattr(r.get_auth().send, "email", lambda to, subject, text, html=None: sent.append((to, subject, text, html)))
+    monkeypatch.setattr(r.get_auth().send, "email", lambda to, subject, text, html=None, **kw: sent.append((to, subject, text, html)))
     assert c.post("/v1/auth/email-code", json={"email": "new@x.com", "purpose": "reset", "lang": "zh-Hans"}).json() == {"sent": True}
     to, subject, text, html = sent[-1]
     code = subject.split()[0]
@@ -1555,7 +1555,8 @@ def test_failed_sends_dont_use_up_the_hourly_codes(relay, monkeypatch):
     """12-12: five emails that Resend refused must not lock the address out for an hour."""
     from server import auth
     r, c, _ = relay
-    def broken(to, subject, text, html=None):
+    def broken(to, subject, text, html=None, *, category):
+        assert category == "verification"
         raise auth.AuthError(503, "can't send", need="mail")
     sender = r.get_auth().send
     works = sender.email
@@ -2542,3 +2543,55 @@ def test_daily_catchup_on_first_report_only(relay, monkeypatch):
     for _ in range(3):
         assert client.post("/v1/diagnostics", json=event).is_success
     assert len(mail) == 1 and yesterday in mail[0][1]
+
+
+@pytest.mark.parametrize("topic,rating,text,category", [
+    ("bug", 2, "cannot log in", "support"), ("bug", None, "problem", "support"),
+    ("bug", 5, "  ", "reviews"), ("rating", 4, "nice", "reviews"),
+    ("idea", 3, "add export", "feedback"), ("other", None, "hello", "feedback"),
+    ("billing", None, "user supplied topic", "feedback"), ("crash", None, "", "crashes"),
+])
+def test_report_mailboxes(relay, monkeypatch, topic, rating, text, category):
+    import io
+    r, client, _ = relay
+    monkeypatch.setenv("RELAY_MAIL_KEY", "test")
+    monkeypatch.setenv("RELAY_REPORT_TO", "fallback@example.invalid")
+    monkeypatch.setenv(f"RELAY_{category.upper()}_TO", category + "@example.invalid")
+    calls = []
+
+    def capture(req, timeout):
+        calls.append(json.loads(req.data))
+        return io.BytesIO(b"{}")
+
+    monkeypatch.setattr(r.urllib.request, "urlopen", capture)
+    kind = "crash" if topic == "crash" else "feedback"
+    assert client.post("/v1/report", headers=auth(r), json=dict(
+        kind=kind, topic=topic, rating=rating, text=text, to="other@example.invalid",
+        category="billing")).is_success
+    notice, = calls
+    assert notice["to"] == [category + "@example.invalid"]
+    assert notice["tags"] == [{"name": "category", "value": category}]
+    assert f"[{category}]" in notice["subject"]
+    assert ("reply_to" in notice) == (kind == "feedback")
+
+
+def test_operations_mailboxes(relay, monkeypatch):
+    r, client, _ = relay
+    monkeypatch.setenv("RELAY_MAIL_KEY", "test")
+    monkeypatch.setenv("RELAY_REPORT_TO", "support@example.invalid")
+    monkeypatch.setenv("RELAY_DIAGNOSTICS_TO", "ops@example.invalid")
+    monkeypatch.setenv("RELAY_BILLING_TO", "billing@example.invalid")
+    monkeypatch.setattr(r, "_digest_checked", None)
+    calls = []
+    monkeypatch.setattr(r.get_auth().send, "email", lambda to, *a, **kw: calls.append((to, kw["category"])))
+    event = dict(module="app", code="fatal", os="Windows", version="1.0.0", site="tray.py:4", count=1)
+    yesterday = (r.datetime.now(r.timezone.utc).date() - r.timedelta(days=1)).isoformat()
+    r._diag_save(r.get_usage(), event, yesterday)
+    assert client.post("/v1/diagnostics", json=event).is_success
+    r._duplicate_alert(dict(attempt=1, sub="sub_test", invoice="invoice_test"))
+    assert calls == [("ops@example.invalid", "diagnostics"), ("ops@example.invalid", "digest"),
+                     ("billing@example.invalid", "billing")]
+    for target in ("", "a@example.org,b@example.org", "a@example.org\nBcc: x@example.org"):
+        monkeypatch.setenv("RELAY_CRASHES_TO", target)
+        assert client.post("/v1/report", json={"kind": "crash"}).is_success
+    assert len(calls) == 3 and len(r.get_usage().reports("crash")) == 3

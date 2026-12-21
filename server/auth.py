@@ -157,7 +157,7 @@ class Senders:
         self.sent: list[tuple[str, str, str]] = []   # (kind, to, text): what dev mode "sent"
 
     def email(self, to: str, subject: str, text: str, html: str | None = None, *, private: bool = False,
-              reply_to: str | None = None) -> None:
+              reply_to: str | None = None, category: str = "") -> None:
         key = self.env("RELAY_MAIL_KEY")
         if not key:
             self.sent.append(("email", to, text))
@@ -170,6 +170,7 @@ class Senders:
             sender = f"{name.strip()} <{addr.strip()}>"
         body = json.dumps({"from": sender,
                            "to": [to], "subject": subject, "text": text,
+                           **({"tags": [{"name": "category", "value": category}]} if category else {}),
                            **({"reply_to": reply_to} if reply_to else {}),
                            **({"html": html} if html else {})}).encode()
         req = urllib.request.Request("https://api.resend.com/emails", data=body, method="POST",
@@ -291,7 +292,7 @@ class Auth:
         """12-12: send the code as a designed email (mail.py), in the app's language."""
         def send(c: str) -> None:
             subject, text, html = _mail().render(kind, c, lang, CODE_MINUTES)
-            self.send.email(email, subject, text, html)
+            self.send.email(email, subject, text, html, category="verification")
         return send
 
     def _not_taken(self, email: str) -> None:
