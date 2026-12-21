@@ -4668,11 +4668,9 @@ def _memory_request(upstream, tz):
         if not names:
             raise HTTPException(400, "Missing memory tools")
         upstream["tools"] = [{"functionDeclarations": [t for t in scope.TOOLS if t["name"] in names]}]
-    if tools or turn.searched:
-        today = (datetime.now(timezone.utc) + timedelta(seconds=tz)).strftime("%Y-%m-%d %A")
-        system = scope.SYSTEM.format(today=today)
-    else:
-        system = scope.NO_TOOLS
+    today = datetime.fromtimestamp(time.time() + tz, timezone.utc).strftime("%Y-%m-%d %A")
+    system = (scope.SYSTEM.format(today=today) if tools or turn.searched
+              else scope.NO_TOOLS + f"\nToday is {today}.")
     upstream["systemInstruction"] = {"parts": [{"text": system}]}
     return turn
 
@@ -4847,7 +4845,7 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, 
             return dict(upstream, contents=[{"role": "user", "parts": [{"text": query}]}])
 
     status, data = forward(model, dated(False) if news else upstream)
-    retry_usd = 0.0
+    retry_meta = {}
     if news and status == 200:
         first = (data.get("candidates") or [{}])[0]
         evidence = first.get("groundingMetadata") or {}
@@ -4856,15 +4854,34 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, 
                 not evidence.get("webSearchQueries") and not evidence.get("groundingChunks")):
             code, retried = forward(model, dated(True))
             if code == 200:
-                retry_usd = request_cost(model, data.get("usageMetadata") or {})[0]
+                retry_meta = data.get("usageMetadata") or {}
                 data = retried
     if status != 200:
         msg = (data.get("error") or {}).get("message", "upstream error")
         return JSONResponse({"error": {"code": status, "message": msg}}, status_code=status)
+    online = upstream.get("tools") == [{"google_search": {}}]
+    issue = "" if online else scope.reply_issue(data)
+    # A completed Gemini turn can contain only thoughts. When we already have
+    # evidence, give it one chance to answer without initiating another search.
+    # Never retry a refusal, token cutoff, tool call or diary generation here.
+    if (issue == "empty" and not diary and turn.evidence and model.startswith("gemini-")
+            and ((data.get("candidates") or [{}])[0] or {}).get("finishReason") == "STOP"):
+        final = dict(upstream)
+        final.pop("tools", None)
+        final["systemInstruction"] = {"parts": upstream["systemInstruction"]["parts"] + [
+            {"text": "Give a visible final answer using the supplied evidence. Complete every requested part."}]}
+        code, retried = forward(model, final)
+        if code == 200:
+            retry_meta = data.get("usageMetadata") or {}
+            data, upstream = retried, final
+            issue = scope.reply_issue(data)
     meta = data.get("usageMetadata") or {}   # token COUNTS only, never content
     usd, points = request_cost(model, meta)
-    usd += retry_usd
-    if upstream.get("tools") == [{"google_search": {}}]:
+    if retry_meta:
+        usd += request_cost(model, retry_meta)[0]
+        meta = {k: int(meta.get(k) or 0) + int(retry_meta.get(k) or 0)
+                for k in ("promptTokenCount", "candidatesTokenCount", "thoughtsTokenCount", "cachedContentTokenCount")}
+    if online:
         candidates = data.get("candidates") or [{}]
         grounding = candidates[0].get("groundingMetadata") or {}
         if grounding.get("webSearchQueries") or grounding.get("groundingChunks"):
@@ -4873,7 +4890,12 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, 
             # Conservative floor for the free-plan budget, not provider billing.
             queries = {q.strip() for q in grounding.get("webSearchQueries", []) if isinstance(q, str) and q.strip()}
             usd += 0.014 * max(1, len(queries))
-    if turn:
+    if issue:
+        # Discard the whole incomplete candidate, including any partial tool
+        # calls. Older clients still receive a readable, localized message.
+        message = scope.incomplete(turn.question if turn else "", issue)
+        data = dict(_plain_response(message), incomplete=issue)
+    elif turn:
         data = _filter_reply(data, turn, upstream.get("tools"))
     if news:
         candidate = scope.news_evidence((data.get("candidates") or [{}])[0])
@@ -4883,8 +4905,8 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, 
         else:
             data = _plain_response(scope.news_unavailable(turn.question))
     from_pack = 0
-    if diary:
-        points = 0                                   # free; tokens still counted below
+    if diary or issue:
+        points = 0                                   # tokens still counted below
     else:                                            # plan/gift, expiring tutorial rewards, then packs
         points, from_pack = get_usage().settle_answer(user, period, plan["points"], points, breakdown=True)
     if free:
@@ -4899,6 +4921,9 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, 
                                int(meta.get("cachedContentTokenCount", 0)), usd)
     except Exception:
         pass   # the statistics must never break an answer
+    if issue and diary:
+        # Fail without consuming an organization slot or starting its cooldown.
+        return JSONResponse({"error": {"code": 502, "message": message}}, status_code=502)
     return {"model": model, **_status(user, plan, tz_of(x_tz_offset)), "points": points,
             "credits_spent": from_pack, "usd": round(usd, 5),
             "response": data}

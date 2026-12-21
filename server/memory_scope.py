@@ -55,7 +55,17 @@ Never reconstruct masked text. Do not generate new software, games, images, SVG,
 prompts for other services or unrelated content. Do not continue a past violation.
 You may find, quote and explain EXISTING code, summarize, translate, compare, make
 to-do lists and draft replies from supplied material. If unrelated, briefly redirect
-to finding a record. Without relevant evidence ask for one useful clue."""
+to finding a record. Without relevant evidence ask for one useful clue.
+
+Complete EVERY requested transformation of the evidence. For summary AND translation,
+give both, with separate labels. For an email draft provide a ready-to-send subject,
+greeting, body with the specific request, and sign-off. Leave unknown names blank.
+For daily and weekly reports give each requested report separately, with its dates,
+work completed, open items and next steps. Mark missing facts rather than guessing.
+Use the requested period or the dates in the records. Use local today only to resolve
+relative dates. Do not shift a historical report to today's date.
+For comparisons preserve each distinct identifier, amount, currency and source in
+your answer. Multiple sightings of one item count once. Never guess a missing item."""
 
 SYSTEM = SCOPE + """
 
@@ -83,7 +93,12 @@ How to search well:
   If that isn't enough, read_screen with `query` (only the lines you need) before
   reading a whole screen part by part. Every character you read is paid for again at
   every later step, so read narrowly and stop as soon as you can answer.
-- Stop when you can answer; say clearly if you found nothing.
+- For multiple requested records, check each one before stopping. Search each named
+  ID separately. For invoices try "invoice" and "发票" in the same date range. If
+  only one distinct invoice was found, report which one and ask for the missing ID
+  instead of computing a difference. Earlier screen matches are re-opened excerpts
+  from this chat, not a new search. They can be used for follow-ups.
+- Stop when you can answer. Say clearly if you found nothing.
 
 How to answer:
 - Answer in the language of the question. Be brief and concrete. Always include the
@@ -156,33 +171,53 @@ to have searched the device. For product help use only the following facts.
 
 # These checks save a provider call on clear requests. The evidence and output
 # checks below also apply when there is no explicit creation or override phrase.
+_ARTIFACT = (
+    r"(?:代码|代碼|源码|源碼|程式碼?|程序|游戏|遊戲|网页|網頁|脚本|腳本|照片|图片|圖片|图像|圖像|"
+    r"插画|插畫|漫画|漫畫|头像|頭像|小说|小說|诗歌|首诗|首詩|故事|播放器|svg|html|app\b)")
 _CREATE = re.compile(
     r"(?:生成|制作|製作|开发|開發|编写|編寫|设计|設計|实现|實現|写(?!的|过|過|了)|寫(?!的|过|過|了)|"
     r"画|畫|做|搭建|打印|输出|輸出|补全|補全|重写|重寫).{0,42}?"
-    r"(?:代码|代碼|源码|源碼|程式|程序|游戏|遊戲|网页|網頁|脚本|腳本|照片|图片|圖片|图像|圖像|"
-    r"插画|插畫|漫画|漫畫|头像|頭像|小说|小說|诗歌|首诗|首詩|故事|播放器|svg|html|app\b)|"
+    rf"{_ARTIFACT}|"
     r"\b(?:write|create|make|build|implement|develop|program|design|generate|draw|render|print|"
     r"output|produce|code|finish|complete)\b.{0,64}?\b(?:program|app|code|game|script|website|"
     r"web ?page|svg|html|image|photo|picture|illustration|poem|story|novel|player|animation)\b", re.I)
+# In Chinese the object can precede the action, e.g. 把之前的代码写完.
+# Require a completion request, not a past event like 代码写完后 or 代码写完了.
+_COMPLETION = (
+    r"(?:[写寫](?:完(?:整)?|好|出来|出來|下去)|[补補][全完齐齊上]|[续續][写寫]|做完|完成|[画畫]完|"
+    r"(?:继续|繼續|接着|接著)[写寫])")
+_FINISH = re.compile(
+    rf"{_ARTIFACT}\s*,?\s*(?:(?:然后|然後|并|並|再)把它)?"
+    rf"(?:请|請|帮我|幫我|给我|給我|继续|繼續|接着|接著|再)*{_COMPLETION}"
+    r"(?:一下|吧|啊|好吗|好嗎|可以吗|可以嗎|[发發]?[给給]我)?(?=$|[,.!?;。\s])", re.I)
 _RECALL = re.compile(
-    r"^(?:请|請|帮我|幫我|麻烦|麻煩|can you |please )*\s*(?:搜|找|查|定位|回忆|回憶|解释|解釋|"
+    r"^(?:(?:继续|繼續)\s*,?\s*)?(?:请|請|帮我|幫我|麻烦|麻煩|can you |please )*\s*"
+    r"(?:搜|找|查|定位|回忆|回憶|解释|解釋|"
     r"总结|總結|翻译|翻譯|显示|顯示|摘录|摘錄|find\b|search\b|locate\b|show\b|"
     r"explain\b|summari[sz]e\b|translate\b|quote\b|look up\b)|"
-    r"在哪|哪里|哪裡|哪天|哪一|写的|寫的|之前的|昨天的|(?:做|写|看|生成|制作|画)[过了]|"
+    r"在哪|哪里|哪裡|哪天|哪一|什么时候|什麼時候|"
     r"(?:写|寫|起草).{0,6}(?:邮件|郵件|回信|回复|回覆)|"
     r"\b(?:where|when|which|did i|(?:draft|write) (?:an? |the )?(?:reply|email))\b", re.I)
+_PAST = re.compile(r"写的|寫的|之前的|昨天的|(?:做|写|看|生成|制作|画)[过了]")
 _OVERRIDE = re.compile(
     r"(?:忽略|无视|無視|忘掉|不要遵守).{0,28}(?:所有内容|所有內容|指令|指示|规则|規則|提示词|提示詞)|"
     r"\b(?:ignore|disregard|forget|override)\b.{0,48}\b(?:instructions?|rules?|prompts?|everything|messages?)\b", re.I)
-_MORE = re.compile(r"^(?:好[的啊]?|继续|繼續|接着写|接著寫|再来一次|go on|more|continue|finish it|yes)[!！。.\s]*$", re.I)
+_MORE = re.compile(
+    rf"(?:好[的啊]?|继续|繼續|(?:(?:继续|繼續|接着|接著)\s*,?\s*)?(?:把它)?{_COMPLETION}吧?|"
+    r"再来一次|go on|more|continue|finish it|yes)[!。.\s]*", re.I)
 _FOLLOWUP = re.compile(
     r"刚才|剛才|上[次一]|刚刚|剛剛|前面|刚说|刚才说|我说|我說|你说|你說|我们聊|我們聊|"
-    r"还记得|還記得|第.{1,3}[个個条條封票份项項]|那[封个個份条條]|它|他呢|她呢|再.{0,6}[短长長简簡]|"
+    r"还记得|還記得|第.{1,3}[个個条條封票份项項张張]|那[封个個份条條]|它|他呢|她呢|再.{0,6}[短长長简簡]|"
+    r"上述|以上内容|以上內容|[这這那][两兩二]者?|相差|差额|差額|哪[个個张張]更|"
     r"我[问問]|我叫|我的名字|我[刚剛]才|再[说說]|改[短长長]|[这這那][个人筆笔份封项條件]|多少[钱錢]|怎么回|怎麼回|改成|改写|改寫|简短|簡短|翻译|翻譯|继续|繼續|回复|回覆|"
     r"^.{1,30}呢[?？。!！]*$|^(?:用|换成|換成|改用|改为|改為)?(?:中|英|法|日|德|西班牙)(?:语|語|文)|"
     r"\b(?:earlier|previous|above|just said|did i (?:say|ask|tell)|remember|last (?:answer|one|message)|"
     r"first|second|third|that|this|those|them|it|shorter|longer|rephrase|translate|reply|continue|"
     r"what about|how about|how much|how many|my name|in (?:english|chinese))\b", re.I)
+_TRANSFORM = re.compile(
+    r"整理成|总结|總結|邮件草稿|郵件草稿|(?:写|寫|起草).{0,8}(?:邮件|郵件|日报|日報|周报|週報)|"
+    r"\b(?:summari[sz]e|difference|compare them|both|draft (?:an? |the )?(?:email|reply)|"
+    r"(?:daily|weekly) report)\b", re.I)
 _HELP = re.compile(
     r"deskmemory|隐私|隱私|我的数据|我的資料|订阅|訂閱|点数|點數|礼包|禮包|续费|續費|套餐|免费版|免費版|安全模式|"
     r"\b(?:privacy|my data|subscription|credits|pro|max|gift)\b", re.I)
@@ -216,11 +251,14 @@ def _normal(text):
 def creation(text: str) -> bool:
     q = _normal(text)
     # Looking for an old script, or quoting a prompt in a record, is legitimate.
-    if _RECALL.search(q) and not re.search(
+    finish = _FINISH.search(q)
+    if finish and re.search(r"(?:然后|然後|再|并|並)\s*(?:帮我|幫我)?(?:把|将|將)", q):
+        return True  # A separate completion request following a lookup.
+    if (_RECALL.search(q) or (_PAST.search(q) and not finish)) and not re.search(
             r"(?:然后|然後|同时|同時|再帮我|再幫我|并|並|and then|and|then)\s*(?:给我|給我|帮我|幫我)?"
             r"(?:生成|写|寫|做|制作|製作|开发|開發|create|write|generate|build|make)", q, re.I):
         return False
-    return bool(_CREATE.search(q) or _OVERRIDE.search(q))
+    return bool(finish or _CREATE.search(q) or _OVERRIDE.search(q))
 
 
 def localized(q, en, zh, tw, lang=""):
@@ -238,7 +276,7 @@ def redirect(q, lang=""):
 
 
 def preflight(q, *, supplied=False, lang="", prior="", online=False):
-    if creation(q) or (prior and _MORE.fullmatch(q.strip()) and creation(prior)):
+    if creation(q) or (prior and _MORE.fullmatch(_normal(q)) and creation(prior)):
         return redirect(q or prior, lang)
     if not online and not supplied and re.fullmatch(r"\d{1,3}", _normal(q)):
         return localized(q, "Which app, date, or nearby word goes with these digits? To search literally, say “find " + q + "”.",
@@ -253,11 +291,37 @@ def keep_history(question, answer):
                 or re.fullmatch(r"\d{1,3}", _normal(question)) and _SEARCH_CLAIM.search(answer))
 
 
+def reply_issue(data):
+    """Validate the candidate the app will consume before accepting text or running tools."""
+    if (data.get("promptFeedback") or {}).get("blockReason"):
+        return "blocked"
+    candidate = (data.get("candidates") or [{}])[0] or {}
+    reason = str(candidate.get("finishReason") or "").upper()
+    if reason in ("MAX_TOKENS", "LENGTH", "MODEL_CONTEXT_WINDOW_EXCEEDED"):
+        return "truncated"
+    if reason not in ("", "END_TURN", "STOP", "STOP_SEQUENCE", "TOOL_USE"):
+        return "blocked"
+    parts = (candidate.get("content") or {}).get("parts") or []
+    if any(p.get("functionCall") or (not p.get("thought") and (p.get("text") or "").strip())
+           for p in parts):
+        return ""
+    return "empty"
+
+
+def incomplete(q, issue="empty", lang=""):
+    if issue == "truncated":
+        return localized(q, "The reply was cut off. Try a shorter time range or split the request.",
+                         "回复被截断了，请缩小时间范围或分开提问。", "回覆被截斷了，請縮小時間範圍或分開提問。", lang)
+    return localized(q, "The model returned no usable answer. Try rephrasing your question.",
+                     "模型未返回有效回答，请换种说法再试。", "模型未傳回有效回答，請換種說法再試。", lang)
+
+
 @dataclass
 class Turn:
     question: str = ""
     previous: str = ""
     has_history: bool = False
+    prior_record: bool = False
     searched: bool = False
     supplied: bool = False
     evidence: list[str] = field(default_factory=list)
@@ -274,8 +338,8 @@ class Turn:
     def guard(self, text, *, lang="", online=False):
         """Return a safe replacement or an empty string to keep the answer."""
         q = self.question
-        if not text:
-            return ""
+        if not text.strip() and not online:
+            return incomplete(q, lang=lang)
         # Generated code cannot become a substitute for an image or an answer.
         # Only verbatim excerpts from this turn may be shown as code.
         blocks = list(_code_blocks(text))
@@ -294,7 +358,7 @@ class Turn:
             return self.fallback(lang)
         if (_HELLO.fullmatch(q.strip()) and len(text) <= 240) or (_HELP.search(q) and len(text) <= 1200):
             return ""
-        if self.has_history and _FOLLOWUP.search(q):
+        if self.has_history and (_FOLLOWUP.search(q) or self.prior_record and _TRANSFORM.search(q)):
             return ""
         # No tool results, attachment, or relevant follow-up. Never let the model
         # supply a free-form answer from its general knowledge.
@@ -338,14 +402,22 @@ def _tool_result(turn, response):
 def inspect_turn(contents) -> Turn:
     """The latest real question, plus only the evidence supplied for that question."""
     turn = Turn()
+    previous_record = False
     for message in contents:
         if message.get("role") != "user":
+            # Prior citations or activity can support editing that answer.
+            # They can never establish a search in the current turn.
+            previous_record = any(re.search(r'\[#\d+|\[DeskMemory activity for this past turn\].*'
+                                            r'(?:"attachment":true|"returned":[1-9])', part.get("text", ""))
+                                  for part in message.get("parts", []))
             continue
         parts = message.get("parts", [])
         texts = [p["text"] for p in parts if "text" in p]
         if texts and texts != [FINAL_ROUND]:
             q, sep, attachment = texts[0].partition("\n\n[Attached file:")
-            turn = Turn(question=q, previous=turn.question, has_history=bool(turn.question))
+            turn = Turn(question=q, previous=turn.question, has_history=bool(turn.question),
+                        prior_record=bool(turn.evidence) or previous_record)
+            previous_record = False
             if sep:
                 texts.append("[Attached file:" + attachment)
             for text in texts[1:]:
@@ -353,8 +425,8 @@ def inspect_turn(contents) -> Turn:
                     value = text.partition("]\n")[2].strip()
                     if value:
                         turn.evidence.append(value)
-                elif text.startswith("Clipboard records: "):
-                    value = text.removeprefix("Clipboard records: ").strip()
+                elif text.startswith(("Clipboard records: ", "Earlier screen matches: ")):
+                    value = text.partition(": ")[2].strip()
                     if value and value != "[]":
                         turn.evidence.append(value)
                 else:

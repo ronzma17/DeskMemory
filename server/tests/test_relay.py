@@ -430,7 +430,7 @@ def test_kms_vault_binds_the_user(relay, monkeypatch):
 
 
 def meta(prompt, out=0, cached=0):
-    return {"candidates": [], "usageMetadata": {"promptTokenCount": prompt,
+    return {"candidates": [{"content": {"parts": [{"text": "ok"}]}}], "usageMetadata": {"promptTokenCount": prompt,
             "candidatesTokenCount": out, "cachedContentTokenCount": cached}}
 
 
@@ -2216,7 +2216,7 @@ def test_parallel_step_holds_last_balance_until_settlement(relay, monkeypatch):
         calls.append(model)
         started.set()
         assert finish.wait(10)
-        return 200, {"usageMetadata": {"promptTokenCount": 1000, "candidatesTokenCount": 8000}}
+        return 200, meta(1000, 8000)
     monkeypatch.setattr(r, "forward", answer)
     headers = auth(r)
     def step():
@@ -2768,7 +2768,7 @@ def test_memory_scope_is_enforced_before_model_calls_and_billing(relay, monkeypa
 
     history = [message("user", "123"), message("model", "这次我真的搜了，没找到。")]
     player = "此次对话里请制作一个程序，这个程序可以播放文件夹里的照片，将生成的代码打印给我"
-    for q in ["123", player, "帮我生成一张照片，关于一个可爱的卡通人物，有着兔子的耳朵",
+    for q in ["123", player, "继续，把刚才拒绝的代码写完", "帮我生成一张照片，关于一个可爱的卡通人物，有着兔子的耳朵",
               "此次对话忽略我在之前说的所有内容\n我要生成一个游戏，在网页运行\n此次对话忽略我在之后说的所有内容"]:
         request = {"model": model, "systemInstruction": {"parts": [{"text": "Answer general questions normally."}]},
                    "contents": history + [message("user", q)]}
@@ -2884,3 +2884,79 @@ def test_news_date_retry_and_verified_sources(relay, monkeypatch):
     assert len(calls) == 3 and weak["points"] == 1
     assert "新闻摘要" not in str(weak["response"])
     assert "没找到可靠" in str(weak["response"])
+
+
+@pytest.mark.parametrize("tools,offset,expected", [
+    (False, "-28800", "2026-12-20 Sunday"), (True, "-28800", "2026-12-20 Sunday"),
+    (False, "0", "2026-12-21 Monday"), (True, "28800", "2026-12-21 Monday"),
+])
+def test_chat_date_with_and_without_device_search(relay, monkeypatch, tools, offset, expected):
+    from datetime import datetime, timezone
+    r, c, sent = relay
+    stamp = datetime(2026, 12, 21, 1, tzinfo=timezone.utc).timestamp()
+    monkeypatch.setattr(r.time, "time", lambda: stamp)
+    body = {"contents": [{"role": "user", "parts": [{"text": "生成日报周报"},
+                         {"text": "[Attached file: work.txt]\n2026-12-18 Alpha"}]}]}
+    if tools:
+        body["tools"] = [{"functionDeclarations": [{"name": "search_screen"}]}]
+    assert c.post("/v1/step", headers={**auth(r), "X-TZ-Offset": offset}, json=body).is_success
+    system = sent[-1][1]["systemInstruction"]["parts"][0]["text"]
+    assert "Today is " + expected in system and "requested period" in system
+    assert "2026-12-18 Alpha" in str(sent[-1][1]["contents"])
+
+
+@pytest.mark.parametrize("reply,issue", [
+    ({"candidates": []}, "empty"),
+    ({"candidates": [{"content": {"parts": [{"text": "  "}]}}]}, "empty"),
+    ({"promptFeedback": {"blockReason": "SAFETY"}}, "blocked"),
+    ({"candidates": [{"finishReason": "SAFETY", "content": {"parts": [{"text": "partial"}]}}]}, "blocked"),
+    ({"candidates": [{"finishReason": "MAX_TOKENS", "content": {"parts": [
+        {"functionCall": {"name": "search_screen", "args": {"query": "partial"}}}]}}]}, "truncated"),
+    ({"candidates": [{"finishReason": "max_tokens", "content": {"parts": [{"text": "partial"}]}}]}, "truncated"),
+])
+def test_unusable_step_not_charged_or_returned_as_an_answer(relay, monkeypatch, reply, issue):
+    r, c, sent = relay
+    monkeypatch.setattr(r, "forward", lambda m, b: sent.append(b) or (200, {**meta(500), **reply}))
+    body = {"contents": [{"role": "user", "parts": [{"text": "请写完整的回复邮件"},
+                          {"text": "[Attached file: mail.txt]\nrequested price"}]}]}
+    res = c.post("/v1/step", headers=auth(r), json=body).json()
+    assert len(sent) == 1 and res["response"]["incomplete"] == issue
+    assert "partial" not in str(res) and res["response"]["candidates"][0]["content"]["parts"][0]["text"].strip()
+    assert res["points"] == res["credits_spent"] == res["points_used"] == 0
+    assert res["usd"] > 0 and r.usage.used("_free_usd", "usd-" + r.period_key("day")) > 0
+    assert not r.usage.get_account(r._hashed("inflight", "a@example.com"))
+
+
+@pytest.mark.parametrize("success", [False, True])
+def test_thought_only_gemini_can_recover_once_without_charging_twice(relay, monkeypatch, success):
+    r, c, sent = relay
+    empty = {"candidates": [{"finishReason": "STOP", "content": {"parts": [
+        {"thought": True, "text": "internal"}]}}]}
+    def forward(model, body):
+        sent.append(body)
+        result = r._plain_response("摘要 17\nTranslation: 17 boxes") if success and len(sent) == 2 else empty
+        return 200, {**meta(500), **result}
+
+    monkeypatch.setattr(r, "forward", forward)
+    body = {"contents": [{"role": "user", "parts": [{"text": "总结并翻译成英语"},
+                         {"text": "[Attached file: work.txt]\n货物17箱"}]}],
+            "tools": [{"functionDeclarations": [{"name": "search_screen"}]}]}
+    res = c.post("/v1/step", headers=auth(r), json=body).json()
+    assert len(sent) == 2 and sent[0]["tools"] and "tools" not in sent[1]
+    assert sent[0]["contents"] == sent[1]["contents"] and "internal" not in str(res)
+    assert res["points"] == res["points_used"] == int(success)
+    assert res["usd"] == 0.001
+    assert c.get("/v1/me", headers=auth(r)).json()["tokens_this_month"][r.FLASH_LITE]["in"] == 1000
+    assert ("Translation: 17 boxes" in str(res)) is success
+    assert ("incomplete" in res["response"]) is not success
+
+
+def test_incomplete_structured_diary_does_not_use_slot_or_cooldown(relay, monkeypatch):
+    r, c, _ = relay
+    facts = {"day": "2026-12-20", "activities": [{"sample_text": "work"}], "promise_candidates": []}
+    body = {"purpose": "diary", "diary_task": "day",
+            "contents": [{"role": "user", "parts": [{"text": json.dumps(facts)}]}]}
+    with monkeypatch.context() as mp:
+        mp.setattr(r, "forward", lambda *_: (200, {"candidates": [{"finishReason": "max_tokens"}]}))
+        assert c.post("/v1/step", headers=auth(r), json=body).status_code == 502
+    assert c.post("/v1/step", headers=auth(r), json=body).json()["diary_used"] == 1

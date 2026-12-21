@@ -19,7 +19,8 @@ def app(monkeypatch):
     monkeypatch.setenv("RELAY_WELCOME_DAYS", "30")
     monkeypatch.setattr(r, "usage", r.Usage(":memory:"))
     monkeypatch.setattr(r, "vault", r.LocalVault(":memory:"))
-    monkeypatch.setattr(r, "forward", lambda *_: (200, {"usageMetadata": {"promptTokenCount": 80_000}}))
+    monkeypatch.setattr(r, "forward", lambda *_: (200, {**r._plain_response("ok"),
+                                                        "usageMetadata": {"promptTokenCount": 80_000}}))
     acct = {"welcome_pending": True}
     assert r._grant_gift(USER, acct, False, False, 0, time.time())["claimed"]
     r.usage.set_account(USER, acct)

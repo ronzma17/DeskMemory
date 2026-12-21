@@ -28,7 +28,7 @@ import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from server import memory_scope as scope
@@ -181,10 +181,12 @@ class GeminiProvider:
                         return self.step(system, contents, tools, retries)
                     raise
                 time.sleep(2 if attempt == 0 else 6)
-        try:
-            return r["candidates"][0]["content"]
-        except (KeyError, IndexError):
-            raise ProviderError(f"empty answer from Gemini: {json.dumps(r)[:300]}") from None
+        issue = r.get("incomplete") or scope.reply_issue(r)
+        if issue:
+            # Never put the raw provider envelope (which can include private
+            # excerpts) into a persisted error or save partial text as history.
+            raise ProviderError(scope.incomplete(scope.inspect_turn(contents).question, issue))
+        return r["candidates"][0]["content"]
 
 
 class RelayProvider(GeminiProvider):
@@ -313,12 +315,80 @@ def _day(text, end: bool = False) -> float | None:
         d = datetime.strptime(str(text)[:10], "%Y-%m-%d")
     except ValueError:
         return None
-    return d.timestamp() + (86400 if end else 0)
+    return (d + timedelta(days=1) if end else d).timestamp()
 
 
 HISTORY_TURNS = 8
 HISTORY_CHARS = 1500
 HistoryTurn = tuple[str, str] | tuple[str, str, dict]
+
+_INVOICE = re.compile(r"发票|發票|invoices?", re.I)
+_MULTIPLE = re.compile(r"[两兩二三四五几幾多\d][张張条條份个個封笔筆]|所有|全部|分别|分別|比较|比較|对比|對比|"
+                       r"\b(?:two|both|all|compare|invoices|each)\b", re.I)
+_COMPARE = re.compile(
+    r"(?:请|請|帮我|幫我|算一下|算算|比较|比較|对比|對比|那|刚才|剛才|上面|这|這|的){0,5}"
+    r"(?:[两兩][张張份笔筆]|第[一二三四1234][张張个個份]|哪[张張]|它[们們])?"
+    r"(?:的|发票|發票|金[额額]|价[钱錢]|分[别別]|[哪那][张張个個]|更|谁|誰|[贵貴]|便宜|大|小|"
+    r"是多少|相差|差[额額]|差|多[少钱錢]|合[计計]|一共|加起[来來]|呢|[吗嗎]|美元|元){1,10}"
+    r"(?:[?？。，,]\s*(?:只|请|請).{0,8}(?:[发發]票[号號][码碼]?|金[额額]))?|"
+    r"(?:what(?:'s| is) (?:the |their )?(?:difference|total)|how much (?:more|less|was the second one)|"
+    r"(?:what about )?(?:the )?(?:first|second|third) (?:one|invoice)|which (?:one )?(?:is|was) (?:larger|higher|cheaper)|"
+    r"compare (?:them|these|those|both)|their total)", re.I)
+_INVOICE_FIELD = re.compile(r"发票|發票|invoice|金额|金額|合计|合計|amount due|(?:grand )?total\b|"
+                            r"^(?:[$€¥￥]|USD|CNY|EUR)\s*\d", re.I)
+
+
+def _query_key(args):
+    query = str(args.get("query", "")).strip().casefold()
+    return "发票" if query == "發票" else query
+
+
+def _invoice_lines(text):
+    """Only short, redacted invoice lines are eligible for later comparisons."""
+    lines = text.splitlines()
+    fields = []
+    for i, line in enumerate(lines):
+        if _INVOICE_FIELD.search(line):
+            fields.append(line)
+        elif i and _INVOICE.search(lines[i-1]) and re.fullmatch(r"[A-Za-z]{1,8}-?\d{2,12}", line.strip()):
+            fields.append(line)
+    return "\n".join(fields)[:320]
+
+
+def _tool_json(result):
+    """Fit whole records into the per-tool budget. Never slice through JSON
+    or let the first lengthy window title crowd out later records.
+    """
+    def dump(value):
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+    def clip(value, size):
+        if isinstance(value, str) and len(value) > size:
+            return value[:size] + "…"
+        if isinstance(value, dict):
+            return {k: clip(v, size) for k, v in value.items()}
+        if isinstance(value, list):
+            return [clip(v, size) for v in value]
+        return value
+
+    safe = redact_data(result)
+    text = dump(safe)
+    if len(text) <= MAX_RESULT_CHARS:
+        return text
+    for size in (500, 240, 128, 80):
+        shorter = clip(safe, size)
+        text = dump(shorter)
+        if len(text) <= MAX_RESULT_CHARS:
+            return text
+    rows = shorter.get("results", [])
+    shorter["total"] = shorter.get("total", len(rows))
+    while len(rows) > 1:
+        rows.pop()
+        shorter["showing"] = len(rows)
+        text = dump(shorter)
+        if len(text) <= MAX_RESULT_CHARS:
+            return text
+    return dump({"error": "Result too large. Use a narrower query."})
 
 
 _STATUS_QUERY = re.compile(
@@ -372,7 +442,10 @@ def _history(history):
         oq = redact_for_ai(old_q)[:600 if recent else 180]
         oa = redact_for_ai(old_a)[:HISTORY_CHARS if recent else 360]
         if info:
-            activity = json.dumps(redact_data(info), ensure_ascii=False, separators=(",", ":"))
+            # Local bookmarks have no place in the model history. Re-open only
+            # relevant, still existing records on an explicit comparison.
+            activity = json.dumps(redact_data({k: v for k, v in info.items() if k != "invoice_refs"}),
+                                  ensure_ascii=False, separators=(",", ":"))
             oa += "\n[DeskMemory activity for this past turn] " + activity
         if not pairs or pairs[-1] != (oq, oa):
             pairs.append((oq, oa))
@@ -412,6 +485,8 @@ class Asker:
         what's going on instead of a frozen window. dates=False: the search tool
         has no date range (the 11-25 baseline, for tools/ask_eval.py)."""
         self.store, self.provider, self.dates = store, provider, dates
+        self._multiple = False
+        self._invoices = False
         # auto = {"simple": cheap model, "hard": better model}: a cheap model first
         # sorts the question (a few hundred tokens), then the right model answers.
         self.auto = auto
@@ -437,21 +512,42 @@ class Asker:
                 since = _day(args.get("since")) if self.dates and args.get("since") else None
                 until = (_day(args.get("until"), end=True)
                          if self.dates and args.get("until") else None)
-                hits = self.store.search(q, limit=200, since=since, until=until)
+                separate = self._multiple or bool(_INVOICE.fullmatch(q.strip()))
+                hits = self.store.search(q, limit=200, since=since, until=until, group_episodes=not separate)
                 total = len(hits)
-                hits = hits[:SEARCH_RESULTS]
                 if not hits:
                     when = " in that date range" if since or until else ""
                     return {"results": [], "hint": f"nothing contains '{q}'{when}. Try other"
                             " words, the other language, or an abbreviation."}
-                out = []
-                for i, h in enumerate(hits):
+                out, seen, last_raw = [], set(), None
+                for h in hits:
+                    context = fields = ""
+                    if separate or len(out) < SEARCH_CONTEXT:
+                        raw = self.store.capture_text(h.id)
+                        if separate and raw == last_raw:
+                            continue
+                        last_raw = raw
+                        safe = redact_for_ai(raw)
+                        context = _context(safe, q)
+                        if self._invoices:
+                            fields = _invoice_lines(safe)
+                    if separate:
+                        # Even the title and matching line can be identical on
+                        # two invoices. Compare the nearby redacted lines too.
+                        key = (h.snippet, context, fields)
+                        if key in seen:
+                            continue
+                        seen.add(key)
                     r = {"id": h.id, "time": _t(h.last_ts or h.ts), "program": h.app,
                          "window": h.window_title, "seen_on_screens": h.frames,
                          "line": redact_snippet(h.snippet).replace("\n", " ")[:240]}
-                    if i < SEARCH_CONTEXT:  # the best few: a little of the screen around the match
-                        r["context"] = _context(redact_for_ai(self.store.capture_text(h.id)), q)
+                    if len(out) < SEARCH_CONTEXT:
+                        r["context"] = context
+                    if fields and fields not in r.get("context", ""):
+                        r["invoice_lines"] = fields
                     out.append(r)
+                    if len(out) == SEARCH_RESULTS:
+                        break
                 more = {"total": total, "showing": len(out)} if total > len(out) else {}
                 return {"results": out, **more}
             if name == "read_screen":
@@ -515,6 +611,68 @@ class Asker:
         finally:
             if lock:
                 lock.release()
+
+    def _prior_invoices(self, history, q):
+        """Re-read just the invoice lines for a comparison in the same thread.
+        Never cache OCR, cross a topic change or reuse an ID after deletion.
+        """
+        if not history or not self.store or not _COMPARE.fullmatch(q.strip().rstrip("!?。！？.")):
+            return []
+        for old in reversed(history[-HISTORY_TURNS:]):
+            info = old[2] if len(old) > 2 else {}
+            refs = info.get("invoice_refs")
+            if info.get("blocked") or not scope.keep_history(*old[:2]):
+                return []
+            if refs:
+                break
+            if info.get("searches") or info.get("attachment") or not _COMPARE.fullmatch(old[0].strip().rstrip("!?。！？.")):
+                return []
+        else:
+            return []
+        records = []
+        with self.store.lock:
+            for cid, ts in refs[:4]:
+                if not self.store.conn.execute("SELECT 1 FROM captures WHERE id=? AND ts=?", (cid, ts)).fetchone():
+                    continue
+                fields = _invoice_lines(redact_for_ai(self.store.capture_text(cid)))
+                if fields:
+                    records.append({"id": cid, "time": _t(ts), "text": fields})
+        return records
+
+    def _tool_output(self, tool, args, ans, alternatives):
+        def run(params):
+            if tool in scope.TOOL_NAMES:
+                self.on_stage(tool)
+            result = self._run_tool(tool, params)
+            if tool in scope.TOOL_NAMES:
+                searches = ans.memory["searches"]
+                if len(searches) < 6:
+                    searches.append(_activity(tool, params, result))
+                else:
+                    ans.memory["more_searches"] = True
+            return result
+
+        result = run(args)
+        # The client can complete an exact search locally, without a second
+        # provider turn. Stay within the requested source and date bounds.
+        query = _query_key(args)
+        if (tool in ("search_screen", "search_files") and query in alternatives
+                and len(result.get("results", [])) < 2 and "error" not in result):
+            rows = list(result["results"])
+            queries = [query]
+            for other in alternatives:
+                if other == query or (other == "invoices" and "invoice" in queries):
+                    continue
+                extra = run(dict(args, query=other))
+                queries.append(other)
+                for row in extra.get("results", []):
+                    if not any((row["id"] == r["id"] if tool == "search_screen" else row == r) for r in rows):
+                        rows.append(row)
+                if len(rows) >= 2:
+                    break
+            if rows:
+                result = {"results": rows[:SEARCH_RESULTS], "queries": queries}
+        return _tool_json(result)
 
     def online(self, question: str, lang: str = "en") -> Answer:
         """One explicitly confirmed public search. Never mix in local tools or history."""
@@ -601,6 +759,15 @@ class Asker:
         if not self.dates:
             system = DATE_RULE.sub("", system)
         q = redact_for_ai(prompt)
+        self._multiple = bool(_MULTIPLE.search(q))
+        self._invoices = self._multiple and bool(_INVOICE.search(q))
+        alternatives = []
+        if self._invoices:
+            identifiers = list(dict.fromkeys(re.findall(r"(?<![a-z0-9])[a-z]{1,8}-?\d{2,12}(?![a-z0-9])", q.lower())))
+            if len(identifiers) >= 2:
+                alternatives = identifiers[:4]
+            elif not identifiers:
+                alternatives = ["invoice", "发票", "invoices"]
         contents = []
         ans = Answer(text="", memory={"searches": []})
         self._seen_files, self._seen_sites = {}, {}
@@ -615,6 +782,12 @@ class Asker:
             contents[-1]["parts"].append({"text": file_text})
             ans.sent.append({"what": "attachment", "text": file_text})
             ans.memory["attachment"] = True
+        elif not getattr(self, "clip_context", ""):
+            matches = self._prior_invoices(history, q)
+            if matches:
+                excerpts = json.dumps(redact_data(matches), ensure_ascii=False)
+                contents[-1]["parts"].append({"text": "Earlier screen matches: " + excerpts})
+                ans.sent.append({"what": "earlier screen matches", "text": excerpts})
         if self.auto:
             self.on_stage("select")
             self.provider.model = self.auto["simple"]
@@ -671,19 +844,23 @@ class Asker:
                     ans.memory["blocked"] = True
                 break
             parts = []
+            requested = {(c.get("name"), _query_key(c.get("args") or {})) for c in calls}
             for c in calls:
                 self.say(f"    {c.get('name')} {json.dumps(c.get('args') or {}, ensure_ascii=False)}")
                 tool = c.get("name", "")
-                if tool in scope.TOOL_NAMES:
-                    self.on_stage(tool)
-                result = self._run_tool(tool, c.get("args") or {})
-                if tool in scope.TOOL_NAMES:
-                    searches = ans.memory["searches"]
-                    if len(searches) < 6:
-                        searches.append(_activity(tool, c.get("args") or {}, result))
-                    else:
-                        ans.memory["more_searches"] = True
-                text = json.dumps(redact_data(result), ensure_ascii=False)[:MAX_RESULT_CHARS]
+                args = c.get("args") or {}
+                variants = alternatives if sum((tool, alt) in requested for alt in alternatives) == 1 else []
+                text = self._tool_output(tool, args, ans, variants)
+                if self._invoices and tool == "search_screen" and self.store:
+                    ids = [row["id"] for row in json.loads(text).get("results", [])]
+                    refs = ans.memory.setdefault("invoice_refs", [])
+                    with self.store.lock:
+                        for cid in ids:
+                            if len(refs) == 4:
+                                break
+                            row = self.store.conn.execute("SELECT ts FROM captures WHERE id=?", (cid,)).fetchone()
+                            if row and [cid, row[0]] not in refs:
+                                refs.append([cid, row[0]])
                 ans.sent.append({"what": f"{c.get('name')}({json.dumps(c.get('args') or {}, ensure_ascii=False)})",
                                  "text": text})
                 resp = {"name": c.get("name"), "response": {"result": text}}

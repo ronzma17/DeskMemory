@@ -1,0 +1,97 @@
+"""Exercise desktop Chats across fresh browser, server and SQLCipher sessions."""
+from contextlib import contextmanager
+from http.server import ThreadingHTTPServer
+import json
+from threading import Thread
+from types import SimpleNamespace
+
+from deskmemory import __main__ as cli, web
+from deskmemory.ask import Asker
+from deskmemory.store import Store
+from test_phone_ui import browser, playwright
+
+
+@contextmanager
+def _desktop(browser, root):
+    store = Store(root / "chat.db", bytes(range(32)), threads=True)
+    api = web.Api(store, root)
+    with ThreadingHTTPServer(("127.0.0.1", 0), None) as server:
+        server.RequestHandlerClass = web.make_handler(api, "test-only", server.server_port)
+        thread = Thread(target=server.serve_forever, args=(.02,), daemon=True)
+        thread.start()
+        page = browser.new_page(reduced_motion="reduce")
+        page.set_default_timeout(8000)
+        errors = []
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        try:
+            # Leave unrelated boot and account requests pending. All Chats
+            # requests use the normal desktop handler and its authentication.
+            page.add_init_script(r"""
+                const originalFetch = window.fetch.bind(window);
+                window.fetch = (url, opts) => /^\/api\/(ask|chat|chats|chat\/progress)(\?|$)/.test(url)
+                  ? originalFetch(url, opts) : new Promise(() => {});
+            """)
+            page.goto(f"http://127.0.0.1:{server.server_port}/?t=test-only")
+            page.evaluate("""() => {
+                me = {signed_in:true, user:"fixture", plan:"pro", ai:true,
+                      models:[{id:"auto"}, {id:"claude-haiku-5-5"}, {id:"claude-sonnet-5-5"}]};
+                settings.ai_enabled = true;
+                applyLang(); fillModels(); document.body.classList.remove("boot");
+            }""")
+            page.click("#nChats")
+            page.wait_for_selector("#cIn")
+            yield page, api
+            assert not errors
+        finally:
+            page.close()
+            server.shutdown()
+            thread.join(timeout=5)
+            store.close()
+
+
+def _send(page, model, question):
+    page.click("#cModelBtn")
+    page.click(f'#ctxBox button[data-id="{model}"]')
+    page.fill("#cIn", question)
+    page.click("#cSend")
+
+
+def test_chat_reopens_with_both_records_after_model_switch(browser, tmp_path, monkeypatch):
+    calls = []
+
+    def make_asker(cfg, store, relay_model, *, interactive=False):
+        def step(system, contents, tools, **kwargs):
+            calls.append((relay_model, json.dumps(contents, ensure_ascii=False)))
+            if len(calls) == 1:
+                part = {"functionCall": {"name": "search_screen", "args": {"query": "invoice"}}}
+            elif len(calls) == 2:
+                part = {"text": "Alpha USD 10 [#1], Beta USD 25 [#2]"}
+            else:
+                part = {"text": "Beta is USD 15 higher."}
+            return {"role": "model", "parts": [part]}
+
+        return Asker(store, SimpleNamespace(model=relay_model, step=step, spent=1)), ""
+
+    monkeypatch.setattr(cli, "make_asker", make_asker)
+    with _desktop(browser, tmp_path) as (page, api):
+        for n, text in enumerate(("Alpha USD 10", "Beta USD 25"), 1):
+            api.store.add(ts=n * 3600., image_path="", dhash=str(n), app="mail",
+                          window_title=f"Mail {n}", size=(1, 1), text="invoice " + text + "\nUnrelated detail.")
+        _send(page, "claude-sonnet-5-5", "Find my two invoices.")
+        playwright.expect(page.locator("#ans0")).to_contain_text("Beta USD 25")
+        model, records = calls[1]
+        assert model == "claude-sonnet-5-5"
+        assert "Alpha USD 10" in records and "Beta USD 25" in records and "Unrelated detail" in records
+        chat_id = page.locator(".chi.on").get_attribute("data-id")
+
+    with _desktop(browser, tmp_path) as (page, api):
+        page.click(f'button[data-open="{chat_id}"]')
+        playwright.expect(page.locator("#ans0")).to_contain_text("Beta USD 25")
+        _send(page, "claude-haiku-5-5", "What about the second one?")
+        playwright.expect(page.locator("#ans1")).to_contain_text("Beta is USD 15 higher")
+        first, second = api.chat_get(chat_id)["turns"]
+        assert [first["model"], second["model"]] == ["claude-sonnet-5-5", "claude-haiku-5-5"]
+        model, payload = calls[-1]
+        assert model == "claude-haiku-5-5"
+        assert "Alpha USD 10" in payload and "Beta USD 25" in payload and "search_screen" in payload
+        assert "Unrelated detail" not in payload

@@ -509,8 +509,11 @@ class Store:
 
     # ---------------------------------------------------------------- reading
     def search(self, query: str, limit: int = 20, since: float | None = None,
-               until: float | None = None, *, line_ids: tuple[int, ...] | None = None) -> list[Hit]:
-        """Find sightings, newest first. line_ids is for internally verified OCR token matches."""
+               until: float | None = None, *, line_ids: tuple[int, ...] | None = None,
+               group_episodes: bool = True) -> list[Hit]:
+        """Find sightings, newest first. line_ids is for internally verified OCR token matches.
+        A comparison can request individual frames to distinguish nearby documents.
+        """
         query = normalize(query).strip()  # same rules as stored text
         if not query or limit <= 0:
             return []
@@ -540,10 +543,10 @@ class Store:
         # Release only a read transaction we own, even on an early return.
         with self.lock:
             if self.conn.in_transaction:
-                return self._search_hits(source, args, query, limit, lo, hi)
+                return self._search_hits(source, args, query, limit, lo, hi, group_episodes)
             self.conn.execute("BEGIN")
             try:
-                return self._search_hits(source, args, query, limit, lo, hi)
+                return self._search_hits(source, args, query, limit, lo, hi, group_episodes)
             finally:
                 self.conn.rollback()
 
@@ -593,7 +596,7 @@ class Store:
                 return hits, lo
         return hits, hi
 
-    def _search_hits(self, source, args, query, limit, lo, hi) -> list[Hit]:
+    def _search_hits(self, source, args, query, limit, lo, hi, group_episodes) -> list[Hit]:
         # Sparse matches (typically an exact reference number) can jump straight
         # from the trigram index to the few captures involved. Bound the probe by
         # *links*, not distinct lines: a single menu label can occur on every frame.
@@ -632,7 +635,7 @@ class Store:
                       " CROSS JOIN capture_lines cl INDEXED BY idx_capture_lines_capture"
                       f" ON cl.capture_id=c.id AND cl.line_id={match}"
                       " WHERE c.ts >= ? AND c.ts < ?")
-            if match == "?":
+            if group_episodes and match == "?":
                 hits, hi = self._single_runs(clause, args[0], lo, hi, limit)
                 line_for_hit = [args[0]] * len(hits)
             rows = self.conn.execute(
@@ -646,7 +649,7 @@ class Store:
         try:
             for cid, ts, app, lid, path, title in frames:
                 app = app or ""
-                if (hit is not None and hit.app == app and hit.last_ts - ts <= EPISODE_GAP_SEC
+                if (group_episodes and hit is not None and hit.app == app and hit.last_ts - ts <= EPISODE_GAP_SEC
                         and (not crosses_midnight or date.fromtimestamp(ts) == last_day)):
                     hit.ts = ts
                     hit.frames += 1

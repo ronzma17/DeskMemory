@@ -200,3 +200,120 @@ def test_did_you_search_uses_local_log_even_when_previous_answer_disagrees():
     assert "屏幕 · invoice · 返回 2 条" in answer.text and "文件 · invoice · 返回 0 条" in answer.text
     assert not answer.sent and answer.steps == 0
     assert "2 returned" in a.ask("Did you actually search?", history=previous).text
+
+
+def test_same_app_invoices_are_separate_on_search_and_reopened_on_comparison(tmp_path):
+    from deskmemory.store import Store
+    path, key = tmp_path / "invoices.db", bytes(range(32))
+    s = Store(path, key)
+    try:
+        for i, ref in enumerate(("Alpha USD 10", "Beta USD 25", "Beta USD 25")):
+            s.add(ts=2000. + 12*i, image_path="", dhash=str(i), app="mail",
+                  window_title="Invoices", size=(1, 1),
+                  text=f"Invoice {ref}\nUnrelated private detail\npassword: NeverShow")
+        # Ordinary timeline search still groups all three frames in one sighting.
+        assert s.search("invoice")[0].frames == 3
+        provider = Mock(model="claude-sonnet-5-5")
+        provider.step.side_effect = [call("invoice"), reply("Beta USD 25 [#3]")]
+        q = "找两张发票，分别列出金额"
+        result = Asker(s, provider).ask(q)
+        first = json.loads(result.sent[-1]["text"])["results"]
+        assert [r["id"] for r in first] == [3, 1]
+        assert result.memory["searches"][0]["returned"] == 2
+        assert "Alpha" not in str(result.memory) and "NeverShow" not in str(result.sent)
+        history = [(q, result.text, json.loads(json.dumps(result.memory)))]
+    finally:
+        s.close()
+
+    s = Store(path, key)
+    try:
+        p = Mock(model="gemini-3.5-flash-lite")
+        p.step.return_value = reply("Beta is USD 15 higher.")
+        a = Asker(s, p)
+        follow = a.ask("这两张发票哪张更贵？", history=history)
+        assert "15" in follow.text
+        data = json.dumps(follow.sent)
+        assert "Alpha USD 10" in data and "Beta USD 25" in data
+        assert not any(x in data for x in ("NeverShow", "private detail", "invoice_refs"))
+        assert "Alpha" not in str(a.ask("DeskMemory隐私是什么？", history=history).sent)
+        assert "Alpha" not in str(a.ask("第二张呢？", history=history + [("找机票", "flight")]).sent)
+        s.conn.execute("DELETE FROM captures WHERE id=1")
+        assert "Alpha" not in str(a.ask("第二张呢？", history=history).sent)
+    finally:
+        s.close()
+
+
+@pytest.mark.parametrize("first,second,question", [
+    ("invoice", "发票", "找两张发票"),
+    ("qa-317", "qa-582", "比较发票 QA-317 和 QA-582"),
+])
+def test_multi_invoice_supplement_stays_within_original_dates(first, second, question):
+    provider = Mock(model="claude-sonnet-5-5")
+    message = call(first)
+    dates = dict(since="2026-12-15", until="2026-12-20")
+    message["parts"][0]["functionCall"]["args"].update(dates)
+    provider.step.side_effect = [message, reply("Alpha [#1] and Beta [#2]")]
+    a = Asker(None, provider)
+    a._run_tool = Mock(side_effect=[{"results": [{"id": 1, "line": "Alpha"}]},
+                                   {"results": [{"id": 2, "line": "Beta"}]}])
+    out = a.ask(question)
+    assert a._run_tool.call_args_list[-1].args == ("search_screen", {"query": second, **dates})
+    assert out.steps == 2 and len(out.memory["searches"]) == 2
+    assert [r["id"] for r in json.loads(out.sent[-1]["text"])["results"]] == [1, 2]
+
+
+def test_long_tool_responses_stay_valid_json_and_preserve_each_hit():
+    from deskmemory.ask import MAX_RESULT_CHARS, _tool_json
+    records = [{"id": i, "line": f"QA-{i} $5", "window": "x" * 10000, "context": "OTP: 123456 " * 30}
+               for i in range(10)]
+    text = _tool_json({"results": records})
+    assert len(text) <= MAX_RESULT_CHARS and "123456" not in text
+    assert [r["id"] for r in json.loads(text)["results"]] == list(range(10))
+
+
+@pytest.mark.parametrize("data", [
+    {"candidates": []},
+    {"candidates": [{"content": {"parts": [{"thought": True, "text": "private"}]}}]},
+    {"candidates": [{"content": {"parts": [{"text": "private"}]}, "finishReason": "max_tokens"}]},
+    {"candidates": [{"content": {"parts": [{"text": "private"}]}}], "incomplete": "empty"},
+])
+def test_provider_never_persists_blank_or_partial_content(data):
+    from deskmemory.ask import GeminiProvider, ProviderError
+    provider = GeminiProvider("fake", "test")
+    provider._generate = Mock(return_value=data)
+    with pytest.raises(ProviderError) as err:
+        Asker(None, provider).ask("总结并翻译\n\n[Attached file: note]\nexample")
+    assert "private" not in str(err.value) and str(err.value)
+    provider._generate.assert_called_once()
+
+
+@pytest.mark.parametrize("q", ["请根据上述内容写邮件草稿", "整理成日报和周报", "总结后翻译成英文", "draft an email",
+                               "write a weekly report", "compare both", "第二张多少钱？"])
+def test_grounded_transformations_keep_the_draft(q):
+    provider = Mock(model="test")
+    provider.step.return_value = reply("Alpha USD 10 and Beta USD 25")
+    result = Asker(None, provider).ask(q, history=[("找两张发票", "Alpha USD 10 [#1] and Beta USD 25 [#2]")])
+    assert result.text == "Alpha USD 10 and Beta USD 25"
+    assert scope.Turn(q).guard("unrelated")
+
+
+@pytest.mark.parametrize("q", ["Which is the best DeskMemory plan?", "What is the difference between Pro and Max?",
+                               "找昨天两张截图", "第一张照片是哪天拍的？", "介绍两张唱片"])
+def test_unrelated_topic_never_reopens_old_financial_records(q):
+    store = Mock()
+    history = [("找两张发票", "Alpha [#1]", {"invoice_refs": [[1, 2000.]]})]
+    assert Asker(store, None)._prior_invoices(history, q) == []
+    store.capture_text.assert_not_called()
+
+
+def test_invoice_fields_include_identifiers_on_separate_lines():
+    from deskmemory.ask import _invoice_lines
+    saved = _invoice_lines("Invoices\nInvoice number\nQA-123\nTotal due\nUSD 125\nUnrelated")
+    assert "QA-123" in saved and "USD 125" in saved and "Unrelated" not in saved
+
+
+def test_greeting_is_not_evidence_for_a_new_generic_draft():
+    p = Mock(model="test")
+    p.step.return_value = reply("Unrelated")
+    for q in ("写一封邮件", "总结世界历史", "draft an email", "write a weekly report"):
+        assert Asker(None, p).ask(q, history=[("hello", "hi")]).text != "Unrelated"

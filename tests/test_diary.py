@@ -53,11 +53,60 @@ class FakeAI:
     model = "cheap"
 
     def __init__(self, reply):
-        self.reply, self.asked = reply, []
+        self.reply, self.asked, self.systems = reply, [], []
 
     def step(self, system, contents, tools, **kw):
+        self.systems.append(system)
         self.asked.append(contents[0]["parts"][0]["text"])
         return {"role": "model", "parts": [{"text": self.reply}]}
+
+
+def test_reports_use_selected_local_dates_and_preserve_complete_text(tmp_path, monkeypatch):
+    monkeypatch.setattr(diary, "WEEK_MIN_S", 0)
+    s = Store(tmp_path / "reports.db", KEY)
+    sunday = "2026-12-20"
+    midnight = datetime(2026, 12, 21).timestamp()
+    try:
+        for delta, title in [(-1, "Draft for 2026-12-21"), (1, "Monday work")]:
+            s.add(ts=midnight+delta, app="Word", window_title=title, image_path="",
+                  dhash=str(delta), size=(1, 1), text=title)
+        assert diary.facts(s, sunday)["active_s"] == 1
+        summary = "Drafted the invoice report. " * 32 + "Pending review."
+        daily = FakeAI(json.dumps({"day": sunday, "summary": summary, "activities": [], "open_loops": []}))
+        assert diary.summarize(s, daily, sunday)["summary"] == summary
+        assert sunday in daily.systems[0] and "Monday work" not in daily.asked[0]
+        bullet = "Reviewed the invoices. " * 10 + "Pending approval."
+        weekly = FakeAI(json.dumps({"week_of": "2026-12-14", "done": [bullet], "next": []}))
+        assert diary.write_week(s, weekly, sunday)["done"] == [bullet]
+        assert "2026-12-14" in weekly.systems[0] and sunday in weekly.systems[0]
+        days = json.loads(weekly.asked[0])["days"]
+        assert len(days) == 1 and days[0]["day"] == sunday and len(days[0]["summary"]) == 800
+    finally:
+        s.close()
+
+
+def test_unusable_reports_do_not_replace_saved_work_or_trigger_extra_requests(tmp_path, monkeypatch):
+    import pytest
+    monkeypatch.setattr(diary, "WEEK_MIN_S", 0)
+    s = day(tmp_path)
+    d = "2026-11-25"
+    try:
+        daily = diary.summarize(s, FakeAI('{"summary":"First draft"}'), d)
+        weekly = diary.edit_week(s, "2026-11-23", "My edits")
+        for reply in (" ", "{}", '{"summary":null}', '{"day":"2026-11-26","summary":"Other day"}',
+                      '{"open_loops":[{"screen_id":11,"text":"Send the quote"}]}'):
+            ai = FakeAI(reply)
+            with pytest.raises(ValueError):
+                diary.summarize(s, ai, d)
+            assert len(ai.asked) == 1 and diary.saved(s, d) == daily
+        for reply in ("{}", '{"done":"partial","next":[]}', '{"done":["missing next"]}',
+                      '{"done":[],"next":[]}', '{"week_of":"2026-11-30","done":["other week"],"next":[]}'):
+            ai = FakeAI(reply)
+            with pytest.raises(ValueError):
+                diary.write_week(s, ai, d)
+            assert len(ai.asked) == 1 and diary.saved(s, "week:2026-11-23") == weekly
+    finally:
+        s.close()
 
 
 def test_broken_json_gets_one_more_try(tmp_path):

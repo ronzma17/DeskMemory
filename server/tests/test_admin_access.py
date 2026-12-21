@@ -25,7 +25,7 @@ def client(monkeypatch):
     monkeypatch.setattr(r, "usage", db)
     monkeypatch.setattr(r, "vault", SimpleNamespace(get=lambda user: None))
     monkeypatch.setattr(r, "_auth", None)
-    monkeypatch.setattr(r, "forward", lambda model, body: (200, {"candidates": []}))
+    monkeypatch.setattr(r, "forward", lambda model, body: (200, r._plain_response("ok")))
     for name in ("stripe_get", "stripe_api"):
         monkeypatch.setattr(r, name, lambda *args, **kwargs: pytest.fail("unexpected payment call"))
     with TestClient(r.app) as c:
