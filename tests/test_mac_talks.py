@@ -104,4 +104,5 @@ def test_drawn_windows_with_the_recognition_of_this_system(capsys):
     with capsys.disabled():                # shown with the checks on GitHub; everything in it is made up
         start = "::notice title=Found on screen::" if os.environ.get("GITHUB_ACTIONS") else ""
         print(f"\n{start}{name}: {len(right)} of {len(right) + len(wrong)} drawn windows read right. " + " | ".join(wrong)[:6000])
-    assert right
+    # All 32 with Chinese on Windows and 31 on a Mac (21 Dec 2026). English only: the 12 Chinese ones can't.
+    assert len(right) >= (29 if "zh" in name or name == "multilingual" else 18), wrong
