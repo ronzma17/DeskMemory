@@ -118,3 +118,7 @@ dialog{padding:19px}.emailActions button{min-height:44px}
 }
 @media(max-width:390px){nav svg,.brand img{display:none}.brand{font-size:16px}#env{padding:2px 4px}.bar{gap:4px}.item .user{font-size:12px}}
 @media(max-width:380px){#filter{display:grid;grid-template-columns:1fr}#filter input,#filter select{width:100%}.bar button{padding:6px}.item .end{max-width:104px}.emailActions button{padding:7px 9px;font-size:13px}}
+#userOptions{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:20px}
+#userOptions label{display:flex;align-items:center;gap:8px;cursor:pointer}
+#showEmails{margin:0;width:20px;min-height:20px;accent-color:var(--ink)}
+#exclude{flex:1 1 270px;max-width:440px;font-size:16px}

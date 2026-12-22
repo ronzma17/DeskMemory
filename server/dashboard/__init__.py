@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from .data import payments, registered_id, snapshot
+from .data import list_emails, payments, registered_id, snapshot
 
 ROOT = Path(__file__).parent
 COOKIE = "__Host-dm-admin"
@@ -68,6 +68,7 @@ def install(app, relay):
         if (not acct or not (acct.get("auth") or {}).get("pw")
                 or issued < max(acct.get("created", 0), acct["auth"].get("since", 0))):
             raise HTTPException(401, "sign in again")
+        request.state.admin_id = relay._sign("dashboard-preferences:" + user)[:16]
         return issued + LIFETIME
 
     @router.post("/login", dependencies=[Depends(trusted)])
@@ -109,7 +110,7 @@ def install(app, relay):
         key = hmac.digest(relay.env("RELAY_SECRET").encode(), context, "sha256")
         return Fernet(base64.urlsafe_b64encode(key))
 
-    async def email_input(request, field):
+    async def email_input(request, **fields):
         # Never put addresses in URLs, request logs, or validation error messages.
         raw = bytearray()
         async for chunk in request.stream():
@@ -120,18 +121,26 @@ def install(app, relay):
             body = json.loads(raw)
         except (ValueError, RecursionError):
             body = None
-        if not isinstance(body, dict) or set(body) != {field} or not isinstance(body[field], str):
+        if (not isinstance(body, dict) or body.keys() != fields.keys() or
+                any(not isinstance(body[k], kind) for k, kind in fields.items())):
             raise HTTPException(400, "invalid request")
-        return body[field]
+        return body
 
     @router.get("/summary")
     def summary(request: Request, expires=Depends(require_admin)):
         result = snapshot(relay, email_refs(request))
-        return JSONResponse(dict(result, expires=expires), headers=HEADERS)
+        return JSONResponse(dict(result, expires=expires, adminId=request.state.admin_id), headers=HEADERS)
+
+    @router.post("/email/list", dependencies=[Depends(require_admin)])
+    async def email_list(request: Request):
+        # Only an explicit reveal request may return addresses.
+        options = await email_input(request, exclude=str, reveal=bool)
+        result = await run_in_threadpool(list_emails, relay, **options)
+        return JSONResponse(result, headers=HEADERS)
 
     @router.post("/email/search", dependencies=[Depends(require_admin)])
     async def search_email(request: Request):
-        address = (await email_input(request, "email")).strip().lower()
+        address = (await email_input(request, email=str))["email"].strip().lower()
         if (not relay._authmod().EMAIL.fullmatch(address) or any(c in address for c in ":/")
                 or not address.isprintable()):
             raise HTTPException(400, "invalid email")
@@ -140,7 +149,7 @@ def install(app, relay):
 
     @router.post("/email/reveal", dependencies=[Depends(require_admin)])
     async def reveal_email(request: Request):
-        ref = await email_input(request, "ref")
+        ref = (await email_input(request, ref=str))["ref"]
         try:
             address = email_refs(request).decrypt(ref.encode("ascii"), ttl=LIFETIME).decode()
         except (InvalidToken, UnicodeError):

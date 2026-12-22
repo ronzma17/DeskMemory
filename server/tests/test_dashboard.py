@@ -283,3 +283,21 @@ def test_firestore_queries_are_projected_and_bounded(client, monkeypatch):
     assert data._accounts(u, data.FIELDS) == []
     assert data._rows(u, ["2026-12-19"], "m2026-12") == [[], [], []]
     assert seen == {"accounts", "usage", "tokens", "reports"}
+
+
+def test_list_emails_is_opt_in_and_excludes_before_disclosure(client, monkeypatch):
+    url = "/admin/email/list"
+    options = {"exclude": " RONZMA17，nobody ", "reveal": True}
+    assert client.post(url, json=options).status_code == 401
+    sign_in(client)
+    for email in ["ronzma17@example.com", "ron.other@example.com", "code:hidden@example.com"]:
+        r.usage.set_account(email, {"created": time.time()})
+    response = client.post(url, json=options)
+    assert response.headers["cache-control"] == "private, no-store"
+    assert set(response.json().values()) == {OWNER, "ron.other@example.com"}
+    masked = client.post(url, json=dict(options, reveal=False)).json()
+    assert masked == dict.fromkeys(response.json())
+    assert client.post(url, json=dict(options, reveal="false")).status_code == 400
+    assert client.post(url, json=options, headers={"Sec-Fetch-Site":"cross-site"}).status_code == 403
+    monkeypatch.setenv("RELAY_ADMINS", "")
+    assert client.post(url, json=options).status_code == 403

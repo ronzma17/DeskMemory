@@ -35,6 +35,7 @@ function line(u,middle,end) {
     '</span><span class="end">'+end+'</span><span class="chev">'+(u?"›":"")+'</span></'+tag+'>';
 }
 function userLine(u) {
+  if(listEmails?.[u.id])u={...u,email:listEmails[u.id]};
   return line(u,'<span class="tag '+u.plan+'">'+plan(u)+'</span> '+states[u.status],
     u.active.at(-1)?.slice(5) ? 'AI · '+u.active.at(-1).slice(5) : '<small>近 7 天无 AI 请求</small>');
 }
@@ -88,7 +89,7 @@ function overview() {
     '</section><section class="box"><h2>用户反馈</h2>'+pair("平均评分",rating)+pair("有效评分",data.stars.length)+
     '<small>取最近 '+data.reports+' 条反馈与错误报告，最多 200 条。</small></section></div>';
 }
-// Keep only the masked address in the lists. Closing the profile or leaving
+// Closing the profile or leaving
 // the tab invalidates pending responses as well as hiding the visible address.
 let hideEmail=()=>{};
 function bindEmail(u) {
@@ -170,12 +171,54 @@ function profile(id) {
   $("detail").scrollTop=0;
   $("detail").showModal();
 }
+let listEmails, listNote="", listSeq=0, listTimer;
+const prefsKey=()=>"dm.dashboard.users."+data.adminId;
+function restoreOptions(){
+  $("saveNote").textContent="";
+  $("showEmails").checked=false;$("exclude").value="";
+  try{
+    const prefs=JSON.parse(localStorage.getItem(prefsKey()));
+    $("showEmails").checked=prefs?.reveal===true;
+    if(typeof prefs?.exclude==="string")$("exclude").value=prefs.exclude;
+  }catch{$("saveNote").textContent="无法读取本机设置"}
+}
+function resetList(){
+  ++listSeq;clearTimeout(listTimer);listEmails=null;listNote="";
+}
+function loadList(delay=0){
+  resetList();
+  const reveal=$("showEmails").checked,exclude=$("exclude").value.trim();
+  if(page!=="users"||(!reveal&&!exclude))return;
+  const current=listSeq;
+  listNote="正在读取用户列表…";
+  listTimer=setTimeout(async()=>{
+    try{
+      const result=await request("email/list",{reveal,exclude});
+      if(current!==listSeq)return;
+      listEmails=result;listNote="";
+    }catch(e){
+      if(current!==listSeq||expired(e))return;
+      listNote="无法读取用户列表，请刷新重试。";
+    }
+    render();
+  },delay);
+}
+function saveOptions(e){
+  const prefs={reveal:$("showEmails").checked,exclude:$("exclude").value};
+  try{
+    localStorage.setItem(prefsKey(),JSON.stringify(prefs));
+    $("saveNote").textContent="";
+  }catch{$("saveNote").textContent="本机无法保存设置"}
+  offset=0;loadList(e.target===$("exclude")?400:0);render();
+}
+$("showEmails").onchange=saveOptions;
+$("exclude").oninput=saveOptions;
 function go(next,query="") {
   resetSearch();page=next;offset=0;$("search").value=query;
   const filters={users:{paid:"有效付费",pro:"Pro 订阅",max:"Max 订阅",stopping:"已关续费",refunded:"订阅全额退款",admin:"管理员",comped:"赠送 Pro",free:"Free",pending:"等待付款",failed:"付款异常",dispute:"争议冻结",gift:"已领礼包",active:"AI 活跃"},
     events:actions,billing:{succeeded:"扣款成功",failed:"未成功",pending:"处理中",refund:"含退款",full:"全额退款",partial:"部分退款",dispute:"有争议"}};
   $("scope").innerHTML='<option value="">全部</option>'+Object.entries(filters[page]||{}).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join("");
-  render();window.scrollTo(0,0);
+  loadList();render();window.scrollTo(0,0);
   if(page==="billing"&&!bills)loadPayments();
 }
 // Full addresses are matched on the server. Partial, masked and ID queries
@@ -208,7 +251,7 @@ function searchUsers(){
 function match(u) {
   if(exactMatch)return !!u && exactMatch.id===u.id;
   const q=$("search").value.toLowerCase().trim().replace(/^#/,"");
-  return !q || (u && (u.email+" "+u.id).toLowerCase().includes(q));
+  return !q || (u && (u.email+" "+u.id+" "+(listEmails?.[u.id]||"")).toLowerCase().includes(q));
 }
 function render() {
   if(!data)return;
@@ -220,18 +263,19 @@ function render() {
   $("filter").hidden=page==="home";
   $("paging").hidden=true;
   if(page==="home"){$("view").innerHTML=overview();return}
-  if(exactMatch?.note){
-    $("view").innerHTML='<section class="box" role="status">'+empty(exactMatch.note)+'</section>';
+  $("userOptions").hidden=page!=="users";
+  if(listNote||exactMatch?.note){
+    $("view").innerHTML='<section class="box" role="status">'+empty(listNote||exactMatch.note)+'</section>';
     return;
   }
   const mode=$("scope").value;
   let list,row,note;
   if(page==="users"){
-    list=data.users.filter(u=>match(u)&&(!mode||mode===u.status||
+    list=data.users.filter(u=>(!listEmails||Object.hasOwn(listEmails,u.id))&&match(u)&&(!mode||mode===u.status||
       (mode==="paid"&&u.paid)||(mode===u.plan&&(u.paid||mode==="free"))||
       (mode==="refunded"&&u.refunded)||(mode==="stopping"&&u.stopping)||
       (mode==="active"&&u.active.length)||(mode==="gift"&&u.gift))).sort((a,b)=>b.created-a.created);
-    row=userLine;note=mode==="refunded"?"仅列出有全额退款记录且订阅已结束的账号。历史退款请在付款页查看。":"按注册时间排序。点击用户可查看完整邮箱。";
+    row=userLine;note=mode==="refunded"?"仅列出有全额退款记录且订阅已结束的账号。历史退款请在付款页查看。":"按注册时间排序。点击用户查看详情。";
   }else if(page==="events"){
     list=data.events.filter(e=>match(byId.get(e.id))&&(!mode||e.action===mode));
     row=eventLine;note="由现有账号字段和最近报告整理。只保留部分事件，不能还原完整操作历史。";
@@ -277,7 +321,8 @@ async function request(name,body) {
   return payload;
 }
 function lock(message=""){
-  hideEmail();resetSearch();
+  hideEmail();resetSearch();resetList();
+  $("showEmails").checked=false;$("exclude").value="";
   generation++;clearTimeout(timer);data=null;bills=null;byId.clear();
   $("detail").close();$("view").replaceChildren();$("profile").replaceChildren();
   $("shell").hidden=true;$("gate").hidden=false;$("message").textContent=message;
@@ -301,13 +346,15 @@ async function load(first=false){
   try{
     const result=await request("summary");
     if(current!==generation)return;
+    const changed=data?.adminId!==result.adminId;
     data=result;byId=new Map(data.users.map(u=>[u.id,u]));bills=null;offset=0;
     $("status").textContent=data.partial?"已达到查询上限，下方仅统计部分记录。":"";
     $("gate").hidden=true;$("shell").hidden=false;
-    if(first){
+    if(first||changed){
+      restoreOptions();
       clearTimeout(timer);timer=setTimeout(()=>lock("会话已到期，请重新登录。"),(data.expires-data.now)*1000);
       go("home");
-    }else{searchUsers();if(page==="billing")loadPayments()}
+    }else{loadList();searchUsers();if(page==="billing")loadPayments()}
   }catch(e){
     if(current!==generation)return;
     if(first&&e.status===401){lock();return}

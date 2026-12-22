@@ -39,6 +39,11 @@
 <input type="search" id="search" aria-label="查找用户" placeholder="搜完整邮箱、脱敏邮箱或编号" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
 <select id="scope" aria-label="筛选"></select>
 </div>
+<div id="userOptions" hidden>
+<label><input type="checkbox" role="switch" id="showEmails" autocomplete="off">显示完整邮箱</label>
+<input id="exclude" type="search" placeholder="排除邮箱关键词或编号，逗号分隔" aria-label="排除邮箱关键词或编号" maxlength="256" autocomplete="off" spellcheck="false">
+<small id="saveNote" role="status"></small>
+</div>
 <div id="view"></div>
 <div id="paging" hidden><button id="prev">上一页</button><span></span><button id="next">下一页</button></div>
 <footer>仅限管理员查看　·　统计按 UTC 日历日计算　·　不包含屏幕、剪贴板、文件或对话内容</footer>

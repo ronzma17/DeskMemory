@@ -67,6 +67,19 @@ def _identity(r, user):
     return {"id": r._sign("dashboard-user:" + user)[:12], "email": name[:2] + "***@" + domain}
 
 
+def list_emails(r, exclude, reveal):
+    terms = re.split(r"[,，\s]+", exclude.lower())
+    terms = [term for term in terms if term]
+    result = {}
+    for address, _ in _accounts(r.get_usage(), ("created",))[:LIMIT]:
+        if not _valid(address):
+            continue
+        key = _identity(r, address)["id"]
+        if not any(term in address.lower() or term in key for term in terms):
+            result[key] = address if reveal else None
+    return result
+
+
 def _date(ts):
     return datetime.fromtimestamp(ts, timezone.utc).date().isoformat()
 
