@@ -34,6 +34,7 @@ CHANGES: list[dict] = [
             "Low on Credits? Your unfinished step pauses. After a refresh or top-up, choose Continue once your balance is verified. Progress is encrypted on this computer and can be resumed for up to 35 days.",
             "Found on screen picks up emails and messages you haven't answered, things you said you'd do, and upcoming deadlines.",
             "Small Chinese text on screen is much easier to find, search is faster, and screenshots take less computing power.",
+            "New picture quality option: choose “Smaller” and the screenshots that are kept take about half the space, with text still readable.",
             "Google Drive backups retry temporary connection errors. A problem removing an older copy no longer marks a saved backup as failed.",
             "Our updated privacy policy explains suggested questions, encrypted progress and usage alerts. Cost alerts use an account code and exclude your questions and answers."],
         "zh-Hans": [
@@ -41,6 +42,7 @@ CHANGES: list[dict] = [
             "点数不足时，未完成的步骤会暂停。点数重置或加购后，确认余额足够即可点击「继续」。进度在本机加密保存，可在 35 天内继续。",
             "「屏幕上发现」会找出没回复的邮件和消息、你答应过的事，以及快到的期限。",
             "屏幕上的小字中文更容易搜到，搜索更快，处理截图也更省电脑性能。",
+            "新增图片清晰度选项：选「省空间」，保留下来的截图占用约为一半，文字仍然看得清。",
             "Google Drive 备份遇到临时网络问题会自动重试。新备份保存成功后，清理旧副本出错会单独记录。",
             "隐私政策补充了推荐问题、暂停进度和用量提醒的说明。成本提醒使用账号代号，不含提问和回答。"],
         "zh-Hant": [
@@ -48,6 +50,7 @@ CHANGES: list[dict] = [
             "點數不足時，尚未完成的步驟會暫停。點數重設或加購後，確認餘額足夠即可點選「繼續」。進度在本機加密儲存，可在 35 天內繼續。",
             "「螢幕上發現」會找出沒回覆的郵件和訊息、你答應過的事，以及快到的期限。",
             "螢幕上的小字中文更容易搜到，搜尋更快，處理截圖也更省電腦效能。",
+            "新增圖片清晰度選項：選「省空間」，保留下來的截圖佔用約為一半，文字仍然看得清。",
             "Google Drive 備份遇到暫時的網路問題會自動重試。新備份儲存成功後，清理舊副本的錯誤會單獨記錄。",
             "隱私權政策補充了推薦問題、暫停進度和用量提醒的說明。成本提醒使用帳號代碼，不含提問和回答。"]}},
     {"version": "1.0.1", "date": "2026-12-20", "items": {
