@@ -6,7 +6,7 @@ from deskmemory import textlines
 c = sys.argv[1].replace("_", " "); only = sys.argv[2].split(","); k = CONFIGS[c][2]; W.PAGES = {n: f for n, f in PAGES.items() if n in only}; truth = W.draw([c]); m = MultiOcr()
 for n in W.PAGES:
     img = Image.open(SHOTS / f"{n}@{c}.png").convert("RGB"); text, lines = m.recognize_full(img); have = bits(text)[0]
-    old = bits("\n".join(e.recognize(img)[0] for e in m.engines))[0]; t = o = g = 0; out = []
+    old = bits("\n".join(read(e, img)[0] for e in m.engines))[0]; t = o = g = 0; out = []
     for size, line, rects in truth[n, c]:
         w = bits(line)[0]; t += sum(w.values()); a = sum(v for x, v in w.items() if have[x]); b = sum(v for x, v in w.items() if old[x]); g += a; o += b
         if a < sum(w.values()):

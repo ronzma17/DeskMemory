@@ -44,6 +44,7 @@ HAN = re.compile(r"[\u3400-\u9fff]")
 
 _BOX, _LANCZOS, _NEAREST = Image.Resampling.BOX, Image.Resampling.LANCZOS, Image.Resampling.NEAREST
 _INK = re.compile(rb"\xff+")
+_BORDER = re.compile(rb"(?<![\x60-\xff])[\x60-\xff]{1,4}(?![\x60-\xff])")     # columns with ink in 3 of 8 rows, and no such ones beside them
 
 
 def _beside(mask: Image.Image, by: int) -> Image.Image:
@@ -65,7 +66,10 @@ def find(img: Image.Image) -> tuple[list, list]:
         if tall < 30:
             continue
         parts = [q for q in lines if _middle_in(q, box)]
-        if not any(q[3] - q[1] >= .9 * (tall - 11) and q[2] - q[0] >= .8 * (wide - 24) for q in parts) and _one_line(img.crop(box)):
+        found = any(q[3] - q[1] >= .9 * (tall - 11) and q[2] - q[0] >= .8 * (wide - 24) for q in parts)
+        # Two rows of small letters are not one of large ones.
+        rows = sorted(((q[1], q[3]) for q in parts if q[3] - q[1] >= 8 and q[2] - q[0] >= max(.3 * wide, 3 * (q[3] - q[1]))), key=lambda r: r[1])
+        if not found and not (rows and max(r[0] for r in rows) >= rows[0][1]) and _one_line(img.crop(box)):
             lines = [q for q in lines if q not in parts] + [box]
             pictures = [q for q in pictures if not _middle_in(q, box)]
     return _whole(gray, lines), pictures
@@ -80,44 +84,55 @@ def _union(*boxes) -> tuple[int, int, int, int]:
 
 
 def _whole(gray: Image.Image, lines: list) -> list:
-    """Larger letters with nothing cut off. A wide stroke (一, 三) has edges at its two ends only, and they can be too
-    far apart to be seen as one. It is followed to its end here, and a line that fell apart in such a place is one again."""
+    """Larger letters in one piece. 16 pixels are less than the width of one of them, and of a wide stroke (一, 三)
+    only the two ends are edges, so a line falls apart there, or ends too early."""
     large = [q for q in lines if q[3] - q[1] >= 18]
     if not large or len(large) > 600:                  # so many are no text
         return lines
-    longer = {}
-    for box in large:
-        x0, y0, x1, y1 = box
-        ends = [gray.crop((x, y0, x + 1, y1)).getextrema() for x in (x0, x1 - 1)]
-        if all(most - least <= 40 for least, most in ends):
+
+    def even(x0, y0, x1, y1, enough=40):
+        least, most = gray.crop((x0, y0, x1, y1)).getextrema()
+        return most - least <= enough
+    # A wide stroke at the end is followed.
+    for i, (x0, y0, x1, y1) in enumerate(large):
+        if even(x0, y0, x0 + 1, y1) and even(x1 - 1, y0, x1, y1):
             continue
-        seen, tall = gray.crop(box).histogram(), y1 - y0
+        seen, far = gray.crop((x0, y0, x1, y1)).histogram(), int(1.3 * (y1 - y0)) + 2
         paper = seen.index(max(seen))
-        a, b = max(0, x0 - tall), min(gray.width, x1 + tall)
+        a, b = max(0, x0 - far), min(gray.width, x1 + far)
         strip = gray.crop((a, y0, b, y1)).point([255 * (abs(v - paper) > 40) for v in range(256)])
         columns = strip.resize((b - a, 1), _BOX).tobytes()
         left, right = columns.rfind(b"\0", 0, x0 - a + 1), columns.find(b"\0", x1 - a - 1)
-        # As high as the line is no stroke but a border, or another color beyond it.
-        left = -1 if max(columns[left + 1:x0 - a + 1], default=0) > 200 else left
-        right = -1 if max(columns[x1 - a - 1:right], default=0) > 200 else right
-        now = a + left if left >= 0 else x0, y0, a + right + 1 if right >= 0 else x1, y1
-        if now != box:
-            longer[box] = now
-    out = [q for q in lines if q not in longer]
-    for q in longer.values():
-        while hit := [o for o in out if q[0] < o[2] and q[2] > o[0]
-                      and min(q[3], o[3]) - max(q[1], o[1]) >= .6 * min(q[3] - q[1], o[3] - o[1])]:
-            out = [o for o in out if o not in hit]
-            q = _union(q, *hit)
+        # A stroke as high as the line is narrow, else another color begins there.
+        other = re.compile(rb"[\xc8-\xff]{%d}" % (max(3, (y1 - y0) // 4) + 1))
+        if left >= 0 and not other.search(columns[left:x0 - a + 1]):
+            x0 = a + left
+        if right >= 0 and not other.search(columns[x1 - a - 1:right + 1]):
+            x1 = a + right + 1
+        large[i] = x0, y0, x1, y1
+    # What stands in one row less than a letter apart is one line, unless there is a border between.
+    out: list[tuple] = []
+    near: list[tuple] = []
+    for q in sorted(large):
+        near = [o for o in near if q[0] - o[2] <= TALLEST]
+        for o in near:
+            low, high = sorted((q[3] - q[1], o[3] - o[1]))
+            if (min(q[3], o[3]) - max(q[1], o[1]) >= .6 * low and high <= 1.6 * low and q[0] - o[2] <= 1.1 * low
+                    and (q[0] <= o[2] or even(o[2] - 1, max(q[1], o[1]), q[0] + 1, min(q[3], o[3]), 10))):
+                out.remove(o)
+                near.remove(o)
+                q = _union(q, o)
+                break
         out.append(q)
+        near.append(q)
     # The dot on top of 六 can stand on its own as well.
     high = [q for q in out if q[3] - q[1] >= 28]
-    for q in [q for q in out if q[3] - q[1] < 16] if high else ():
-        for i, o in enumerate(high):
-            if q[3] - q[1] < .5 * (o[3] - o[1]) and _middle_in(q, o):
-                out.remove(q)
-                out[out.index(o)] = high[i] = _union(o, q)
-                break
+    for q in [q for q in lines if q[3] - q[1] < 18]:
+        o = next((o for o in high if q[3] - q[1] < .5 * (o[3] - o[1]) and _middle_in(q, o)), None)
+        if o:
+            out[out.index(o)] = high[high.index(o)] = _union(o, q)
+        else:
+            out.append(q)
     return out
 
 
@@ -205,18 +220,26 @@ def _gaps(profile: bytes, least: int) -> list[tuple[int, int]]:
     return out
 
 
-def _apart(edges: Image.Image, box, lines: list, pictures: list) -> None:
-    """Something high: a photo, or a photo with lines of text close to it. Those are told apart."""
+def _apart(edges: Image.Image, box, lines: list, pictures: list, deep: int = 0) -> None:
+    """Something high: a photo, or lines of text that touch a photo or the edge of a window in front of them.
+    It is cut along rows and columns with nothing in them until that ends."""
     left, top, right, bottom = box
     part = edges.crop(box)
-    for a, b in _gaps(part.resize((part.width, 1), _BOX).point([0] + [255] * 255).tobytes(), 6):
-        column = part.crop((a, 0, b, part.height))
-        if b - a < 8:
-            continue
-        for c, d in _gaps(column.resize((1, part.height), _BOX).point([0] + [255] * 255).tobytes(), 2):
-            if d - c < 6:
+    for m in _BORDER.finditer(part.resize((part.width, 1), _BOX).tobytes()):
+        part.paste(0, (m.start(), 0, m.end(), part.height))
+    for c, d in _gaps(part.resize((1, part.height), _BOX).point([0] + [255] * 255).tobytes(), 2):
+        band = part.crop((0, c, part.width, d))
+        for a, b in _gaps(band.resize((band.width, 1), _BOX).point([0] + [255] * 255).tobytes(), 6 if d - c > TALLEST else 16):
+            e, f = (inside := band.crop((a, 0, b, d - c)).getbbox())[1], inside[3]
+            now = left + a, top + c + e, left + b, top + c + f
+            if b - a < 8 or f - e < 6:
                 continue
-            (lines if d - c <= TALLEST else pictures).append((left + a, top + c, left + b, top + d))
+            if f - e <= TALLEST:
+                lines.append(now)
+            elif deep < 4 and now != box:
+                _apart(edges, now, lines, pictures, deep + 1)
+            else:
+                pictures.append(now)
 
 
 def _paper(piece: Image.Image) -> tuple[tuple, float]:
@@ -373,7 +396,8 @@ def _shown(piece: Image.Image, color, k: float, bold: float) -> Image.Image:
 
 
 def _sheets(shown: list[Image.Image], longest: int) -> list[tuple[Image.Image, list]]:
-    """Pictures side by side in rows on as few sheets as possible: [(sheet, [(number, x, y, width)])]."""
+    """Pictures side by side in rows on as few sheets as possible: [(sheet, [(number, x, y, width)])].
+    Small letters in one row with large ones are read badly, so the rows go by height."""
     edge, beside, below = 24, 28, 12
     sheets, places, x, y, tall = [], [], edge, edge, 0
 
@@ -384,7 +408,7 @@ def _sheets(shown: list[Image.Image], longest: int) -> list[tuple[Image.Image, l
                 sheet.paste(shown[n], (px, py))
             sheets.append((sheet, list(places)))
             places.clear()
-    for n, p in enumerate(shown):
+    for n, p in sorted(enumerate(shown), key=lambda q: q[1].height):
         if x > edge and x + p.width > longest - edge:
             x, y, tall = edge, y + tall + below, 0
         if y + p.height > longest - edge and places:
