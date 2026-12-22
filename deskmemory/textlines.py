@@ -12,7 +12,7 @@ with Chinese in them are shown a second time, larger and bolder. What one way ge
     Reader    what they say, for one recognition engine
 
 Pictures (a photo, a video, a game) have no plain background to cut letters from. They are read as they are.
-Measured in docs/SMALL_LETTERS.md.
+Measured in benchmarks/small-letters.
 """
 from __future__ import annotations
 
@@ -141,6 +141,11 @@ def _paper(piece: Image.Image) -> tuple[tuple, float]:
         piece = piece.resize((min(piece.width, 150), min(piece.height, 40)), _NEAREST)
     n, color = max(piece.getcolors(8192) or [(0, (255, 255, 255))])
     return color, n / (piece.width * piece.height)
+
+
+def is_photo(img: Image.Image) -> bool:
+    """Taken with a camera: hardly two pixels have the same color."""
+    return _paper(img)[1] < .15
 
 
 def _letters(p: Image.Image, color, labels: list) -> Image.Image:
@@ -320,6 +325,16 @@ def plain_text(lines: list) -> str:
     return re.sub(r"[\W_]+", "", normalize(" ".join(t for line in lines for t, _ in line)))
 
 
+def _differs(other: list, best: list, around: int = 8) -> list:
+    """Where the second reading differs, with a few letters around it: enough to find it by, and the rest is there already."""
+    a, b = [w for line in best for w in line], [w for line in other for w in line]
+    if not a or not b or plain_text(best) == plain_text(other):
+        return []
+    same = lambda x, y: next((i for i, (p, q) in enumerate(zip(x, y)) if p[0] != q[0]), min(len(x), len(y)))
+    left, right = same(a, b), same(a[::-1], b[::-1])
+    return [b[max(0, left - around):len(b) - max(0, right - around)]]
+
+
 def _small(lines: list, dx: float = 0, dy: float = 0) -> tuple[str, bytes]:
     """Lines of words as one string and one row of numbers: a tenth of the memory."""
     places = array("h", (round(v) for line in lines for _, (x, y, w, h) in line for v in (x + dx, y + dy, max(1, w), max(1, h))))
@@ -432,10 +447,9 @@ class Reader:
         second = dict(zip(again, await self._sheet([pieces[i][1] for i in again], WAYS[1]))) if again else {}
         for i, (key, (_, (dx, dy), *_)) in enumerate(pieces):
             best, other = first[i], second.get(i, [])
-            a, b = plain_text(best), plain_text(other)
-            if len(HAN.findall(b)) > len(HAN.findall(a)) or not a:
+            if len(HAN.findall(plain_text(other))) > len(HAN.findall(plain_text(best))) or not plain_text(best):
                 best, other = other, best
-            said[key].append((_small(best, dx, dy), _small(other, dx, dy) if a and b and a != b else ("", b"")))
+            said[key].append((_small(best, dx, dy), _small(_differs(other, best), dx, dy)))
         return said
 
     async def _picture(self, img, box, larger: float) -> list:

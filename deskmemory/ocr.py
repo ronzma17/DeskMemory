@@ -244,11 +244,13 @@ class MultiOcr:
         self.languages = [e.language for e in self.engines]
 
     def recognize(self, img: Image.Image) -> str:
-        """The text of a picture somebody chose. It may be a photo of a page, so all engines also see it as it is."""
+        """The text of a picture somebody chose. That can be a photo of a page: then all engines also see it as it is."""
         text = self.recognize_full(img)[0]
         self.forget()
         lined = [e for e in self.engines if getattr(e, "by_lines", False)]
-        return "\n".join([text, *(r[0] for r in asyncio.run(self._at_once(img, lined)))]) if lined else text
+        if lined and textlines.is_photo(img):
+            text = "\n".join([text, *(r[0] for r in asyncio.run(self._at_once(img, lined)))])
+        return text
 
     def recognize_full(self, img: Image.Image, only: list[str] | None = None) -> tuple[str, list]:
         """(all engines' text, all engines' words with positions in `img` pixels).
