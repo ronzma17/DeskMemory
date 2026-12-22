@@ -38,7 +38,8 @@ def test_needs_a_valid_token(relay):
     r, c, _ = relay
     assert c.get("/v1/me").status_code == 401
     assert c.get("/v1/me", headers={"Authorization": "Bearer x.y.z"}).status_code == 401
-    forged = r.mint("a@example.com")[:-2] + "AA"                    # change the signature
+    token = r.mint("a@example.com")                                 # change the signature. One in a thousand
+    forged = token[:-2] + ("BB" if token.endswith("AA") else "AA")  # already ends in AA
     assert c.get("/v1/me", headers={"Authorization": f"Bearer {forged}"}).status_code == 401
     assert c.get("/v1/me", headers=auth(r)).json()["user"] == "a@example.com"
 
