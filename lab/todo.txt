@@ -1,2 +1,1 @@
-lab/pieces.py FHD_125 slides
-lab/pieces.py UHD_150 slides
+lab/large.py
