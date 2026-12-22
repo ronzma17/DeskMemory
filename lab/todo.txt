@@ -1,3 +1,1 @@
--m pytest -q -rs --tb=short tests/test_textlines.py tests/test_ocr_langs.py tests/test_textnorm_fast.py -p no:cacheprovider
-lab/final.py QHD_100
-tools/found_screens.py
+lab/talkpages.py 1 1.25 1.5 2
