@@ -255,6 +255,7 @@ private struct PairControl: View {
     @EnvironmentObject private var connection: Connection
     @Environment(\.scenePhase) private var phase
     @Binding var pairing: Bool
+    var scanIdentifier = "welcome.scan"
     var onReplaced: () -> Void = {}
     @State private var scanning = false
     @State private var code: String?
@@ -286,7 +287,7 @@ private struct PairControl: View {
                 } label: {
                     Label(wording("Scan QR code", "扫码连接电脑"), systemImage: "qrcode.viewfinder")
                 }
-                .buttonStyle(DeskButton(primary: retryCode == nil)).accessibilityIdentifier("welcome.scan")
+                .buttonStyle(DeskButton(primary: retryCode == nil)).accessibilityIdentifier(scanIdentifier)
             }
         }
         .onChange(of: phase) { _, next in
@@ -364,7 +365,8 @@ private struct SettingsPage: View {
                             Text(wording("Open iPhone in the DeskMemory sidebar on your computer. Scan the code and choose the same Google Drive account.",
                                          "在电脑版侧栏打开「iPhone」，扫码后选择与电脑端相同的 Google 账号。"))
                         }
-                        PairControl(pairing: $pairing, onReplaced: { cloud.signOut() })
+                        PairControl(pairing: $pairing, scanIdentifier: "settings.scan",
+                                    onReplaced: { cloud.signOut() })
                         Button {
                             copyDesktopLink()
                             linkCopied = true
@@ -425,7 +427,8 @@ private struct SettingsPage: View {
                             Text(wording("Pairing a different computer replaces this copy, messages, local chats and inbox. Save important items first.",
                                          "换绑其他电脑会替换离线记录、设备消息、手机聊天和收件缓存。请先另存重要内容。"))
                         }
-                        PairControl(pairing: $pairing, onReplaced: { cloud.signOut() })
+                        PairControl(pairing: $pairing, scanIdentifier: "settings.scan",
+                                    onReplaced: { cloud.signOut() })
                     }.font(.callout)
                 }
                 Section {

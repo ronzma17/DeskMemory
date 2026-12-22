@@ -160,23 +160,36 @@ struct TodoEditor: View {
 
 private struct TodoShortcuts: View {
     @Binding var data: TodoMetadata
+    @Environment(\.dynamicTypeSize) private var typeSize
     let lists: [TodoList]
     let expand: () -> Void
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 7) { listMenu; dates; options; flag }
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack { dates; options; flag }
-                    listMenu
+                HStack(spacing: 8) { dates; options; flag }
+                VStack(spacing: 6) {
+                    HStack { dates }
+                    HStack { options; flag }
                 }
             }
             .buttonStyle(.bordered)
             .font(.subheadline)
-            Button(wording("More details", "更多详情"), action: expand)
-                .buttonStyle(.plain).foregroundStyle(Paper.accent)
-                .frame(minHeight: 36)
+            // Reserve a separate row for the list name. A bordered Menu
+            // can otherwise compress even the default “List” down to “Li…”.
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 4))
+                                                      : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                listMenu
+                Button(action: expand) {
+                    HStack(spacing: 5) {
+                        Text(wording("More details", "更多详情"))
+                        Image(systemName: "chevron.right").font(.caption.bold())
+                    }
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                }.fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
+            }
+            .font(.subheadline).foregroundStyle(Paper.accent).buttonStyle(.plain)
         }
         .frame(maxWidth: .infinity)
     }
@@ -188,8 +201,14 @@ private struct TodoShortcuts: View {
                 ForEach(lists) { list in Text(list.name).tag(list.id) }
             }
         } label: {
-            Label(lists.first { $0.id == data.list }?.name ?? wording("List", "清单"),
-                  systemImage: "list.bullet").lineLimit(1)
+            HStack(spacing: 6) {
+                Image(systemName: "list.bullet")
+                Text(lists.first { $0.id == data.list }?.name ?? wording("List", "清单"))
+                    .lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(.caption2.bold())
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
         }.accessibilityIdentifier("todo.quick.list")
     }
 

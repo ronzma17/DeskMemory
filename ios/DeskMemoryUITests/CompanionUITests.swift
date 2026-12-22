@@ -94,8 +94,13 @@ final class CompanionUITests: XCTestCase {
         snapshot("zh-Hans-transfer-empty")
         openSettings(app)
         XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 4))
-        XCTAssertTrue(scan.isHittable)
-        XCTAssertTrue(app.buttons["复制电脑版下载链接"].exists)
+        // The welcome button still exists behind the sheet. Check the
+        // actual control in Settings, then the welcome button on dismissal.
+        let settingsScan = app.buttons["settings.scan"]
+        XCTAssertTrue(settingsScan.appears(within: 4))
+        XCTAssertTrue(settingsScan.isHittable)
+        XCTAssertGreaterThanOrEqual(settingsScan.frame.height, 44)
+        XCTAssertTrue(app.buttons["复制电脑版下载链接"].isHittable)
         snapshot("zh-Hans-connect-settings")
         closeSettings(app)
         XCTAssertTrue(empty.waitForExistence(timeout: 4))
@@ -147,7 +152,8 @@ final class CompanionUITests: XCTestCase {
         let settings = app.buttons["前往设置"]
         XCTAssertTrue(settings.waitForExistence(timeout: 4))
         settings.tap()
-        XCTAssertTrue(app.buttons["welcome.scan"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["settings.scan"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["settings.scan"].isHittable)
         XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 4))
         closeSettings(app)
         XCTAssertTrue(app.tabBars.buttons["记录库"].isSelected)
@@ -381,7 +387,7 @@ final class CompanionUITests: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         XCTAssertEqual(title.value as? String, "Confirm pickup")
         XCTAssertEqual(notes.value as? String, "Parcel 618")
-        title.tap()
+        title.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         title.typeText(" today")
         save.tap()
         XCTAssertTrue(save.waitForNonExistence(timeout: 5))
