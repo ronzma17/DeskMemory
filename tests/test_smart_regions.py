@@ -68,7 +68,7 @@ def test_fast_flat_screen_is_lossless_and_does_not_try_avif(monkeypatch):
 def test_failed_probe_or_insufficient_savings_keeps_the_original(monkeypatch):
     img = sample()
     native = shotcodec._coverage(img, [(46, 46, 104, 100)])
-    assert shotcodec._mixed(img, native, 128, False) is None
+    assert shotcodec._mixed(img, native, lambda: 128, False) is None
     base = shotcodec.encode(img)
     monkeypatch.setattr(shotcodec, "_standard", lambda *a, **kw: base)
     assert shotcodec.encode(img, boxes=[(0, 0, 960, 540)]) == base
@@ -163,3 +163,68 @@ def test_static_screen_after_burst_has_one_fresh_retry(smart, monkeypatch, now_f
     assert records[0] == ("",) and len(records) == 1 + now_fits
     assert bool(records[-1][0]) == now_fits
     assert len(list(smart.cfg.shots_dir.rglob("*.enc"))) == int(now_fits)
+
+
+def call_screen(size=(1280, 720)):
+    """Video tiles with a flat bar between them, whose edges don't fall on multiples of four."""
+    img = Image.new("RGB", size, "#1f1f24")
+    noise = Image.frombytes("RGB", (size[0] // 8, 40), Random(9).randbytes(size[0] // 8 * 40 * 3)).resize((size[0], 319))
+    img.paste(noise, (0, 31))
+    img.paste(noise, (0, 366))
+    ImageDraw.Draw(img).text((600, 354), "Mute  Leave", fill="white")
+    return img
+
+
+def test_the_text_layer_stops_exactly_where_the_photo_starts():
+    img = call_screen()
+    native = shotcodec._coverage(img, [])
+    rows = [native.crop((0, y, img.width, y + 1)).getextrema() for y in range(img.height)]
+    assert rows[30] == rows[350] == rows[365] == rows[685] == (255, 255)      # the bars, to the last row
+    assert rows[31][0] == rows[349][0] == rows[366][0] == rows[684][0] == 0     # and nothing of the video
+    ext, data = shotcodec.encode(img, boxes=[], motion=True)
+    assert ext == ".dmr"
+    with regions.decode(data) as shown:
+        diff = ImageChops.difference(shown, img)
+        for box in ((0, 0, 1280, 31), (0, 350, 1280, 366), (0, 685, 1280, 720)):
+            assert diff.crop(box).getbbox() is None
+
+
+def test_the_file_to_beat_is_encoded_only_when_the_answer_is_unclear(monkeypatch):
+    asked = []
+    standard = shotcodec._standard
+    monkeypatch.setattr(shotcodec, "_standard", lambda *a, **kw: asked.append(1) or standard(*a, **kw))
+    assert shotcodec.encode(call_screen(), boxes=[], motion=True)[0] == ".dmr" and not asked
+    # Text all over the video: too much to protect without checking that it pays off.
+    words = [(x, y, x + 60, y + 16) for y in range(40, 700, 24) for x in range(0, 1200, 70)]
+    shotcodec.encode(call_screen(), boxes=words, motion=True)
+    assert asked == [1]
+    # No positions, no layers: straight to the native-size file, once.
+    assert shotcodec.encode(call_screen(), boxes=None)[0] == ".avif" and asked == [1, 1]
+
+
+def test_a_text_layer_that_cannot_win_is_dropped_after_a_sample(monkeypatch):
+    img = call_screen((1600, 900))
+    # A dithered slope counts as interface, but costs far more than a photo when kept exact.
+    slope = Image.linear_gradient("L").resize((1600, 500))
+    dither = Image.frombytes("L", (1600, 500), bytes(b % 3 for b in Random(4).randbytes(1600 * 500)))
+    img.paste(Image.merge("RGB", [ImageChops.add(slope, dither)] * 3), (0, 400))
+    kept = []
+    optional = shotcodec._optional
+    monkeypatch.setattr(shotcodec, "_optional", lambda i, fmt, **kw: kept.append((fmt, i.size)) or optional(i, fmt, **kw))
+    ext, data = shotcodec.encode(img, boxes=[], motion=True)
+    assert ext == ".avif" and kept == [("WEBP", (1600, 256)), ("AVIF", (1600, 900))]
+
+
+def test_a_large_lossless_copy_is_not_encoded_twice(monkeypatch):
+    img = Image.effect_noise((960, 540), 30).point([16 * (i // 16) for i in range(256)]).convert("RGB")
+    for y in range(20, 520, 60):
+        img.paste("white", (0, y, 960, y + 30))
+    assert shotcodec._flat(img)
+    tried = []
+    optional = shotcodec._optional
+    monkeypatch.setattr(shotcodec, "_optional", lambda i, fmt, **kw: tried.append(fmt) or optional(i, fmt, **kw))
+    from deskmemory import bands
+    packed = bands.encode(img)
+    assert packed and len(packed) > 960 * 540 * shotcodec.EXACT_LIMIT
+    shotcodec.encode(img, boxes=None)
+    assert tried == ["AVIF"]

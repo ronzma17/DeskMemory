@@ -1,6 +1,7 @@
 """Encode approved, already masked RGB screenshots without writing plaintext."""
 from __future__ import annotations
 
+from functools import cache
 from io import BytesIO
 from math import floor, ceil, isfinite
 
@@ -41,8 +42,11 @@ def _optional(img: Image.Image, fmt: str, **options) -> bytes | None:
     return None
 
 
-# Lossless pictures larger than this many bytes per pixel are worth a lossy trial.
+# Bytes per screen pixel. Lossless pictures larger than this are worth a lossy trial.
 EXACT_LIMIT = 0.15
+# With a text layer up to this size, a layered picture was at least 19% smaller than the
+# native-size AVIF on every test screen, so don't encode that one just to compare.
+SMALL_TEXT_LAYER = 0.03
 
 
 def _flat(img: Image.Image) -> bool:
@@ -50,28 +54,29 @@ def _flat(img: Image.Image) -> bool:
     return img.resize((160, 90), Image.Resampling.NEAREST).getcolors(1100) is not None
 
 
-def _standard(img: Image.Image, *, fast: bool = False) -> tuple[str, bytes]:
+def _standard(img: Image.Image, *, fast: bool = False, exact=None) -> tuple[str, bytes]:
     """Return a filename extension and a complete, independently readable image.
 
     Keep every pixel for flat UI where lossless WebP compresses well. When
     detail is expensive, preserve native dimensions and full chroma resolution.
+    exact: the (extension, data) of a lossless copy the caller already has.
     """
     if img.mode != "RGB" or not img.width or not img.height:
         raise ValueError("Expected a non-empty RGB screenshot")
     pixels = img.width * img.height
     # Bound the extra work on unusually large combined desktops or a busy PC.
     if not fast and pixels <= 40_000_000:
-        exact = None
-        if _flat(img):
+        if exact is None and _flat(img):
             # In lossless mode, quality controls effort, not fidelity.
-            exact = _optional(img, "WEBP", lossless=True, method=4, quality=90)
-            if exact is not None and len(exact) <= pixels * EXACT_LIMIT:
-                return ".webp", exact
+            data = _optional(img, "WEBP", lossless=True, method=4, quality=90)
+            exact = data and (".webp", data)
+        if exact and len(exact[1]) <= pixels * EXACT_LIMIT:
+            return exact
         other = _optional(img, "AVIF", quality=58, subsampling="4:4:4",
                           codec="aom", speed=8, max_threads=1, icc_profile=None)
         # Only sacrifice an available lossless copy for substantial savings.
-        if exact is not None and (other is None or len(other) >= len(exact) * 0.80):
-            return ".webp", exact
+        if exact and (other is None or len(other) >= len(exact[1]) * 0.80):
+            return exact
         if other is not None:
             return ".avif", other
     return ".jpg", _pack(img, "JPEG", quality=80, subsampling=0, optimize=True)
@@ -104,6 +109,18 @@ def text_regions(lines, size):
     return result
 
 
+def _flat_row(row):
+    """240 samples of one row: mostly one color, all the way across."""
+    colors = row.getcolors(121)
+    if not colors:
+        return False
+    count, color = max(colors)
+    if count < 120:
+        return False
+    pixels = list(row.get_flattened_data() if hasattr(row, "get_flattened_data") else row.getdata())
+    return all(color in pixels[x:x+20] for x in range(0, 240, 20))
+
+
 def _coverage(img, boxes, limit=None):
     """Native UI by default. Only high-color, non-flat tiles may use the background.
 
@@ -134,17 +151,18 @@ def _coverage(img, boxes, limit=None):
     # Require the same dominant color across the width, so a white sidebar
     # alone doesn't cause an adjacent photo to be kept losslessly.
     strips = img.resize((240, (img.height + 3) // 4), Image.Resampling.NEAREST)
+    flat = [_flat_row(strips.crop((0, y, 240, y+1))) for y in range(strips.height)]
     for y in range(strips.height):
-        row = strips.crop((0, y, 240, y+1))
-        colors = row.getcolors(121)
-        if not colors:
-            continue
-        count, color = max(colors)
-        if count >= 120:
-            pixels = list(row.get_flattened_data() if hasattr(row, "get_flattened_data") else row.getdata())
-            if all(color in pixels[x:x+20] for x in range(0, 240, 20)):
-                draw.rectangle((0, y*img.height//strips.height, img.width-1,
-                                (y+1)*img.height//strips.height-1), fill=255)
+        near = flat[max(0, y-1):y+2]
+        top, bottom = y*img.height//strips.height, (y+1)*img.height//strips.height
+        if all(near):
+            draw.rectangle((0, top, img.width-1, bottom-1), fill=255)
+        elif any(near):
+            # Where a strip meets a photo, go row by row. One row of noise in the lossless
+            # layer would make it several times slower to encode.
+            for n in range(top, bottom):
+                if _flat_row(img.crop((0, n, img.width, n+1)).resize((240, 1), Image.Resampling.NEAREST)):
+                    draw.line((0, n, img.width-1, n), fill=255)
     for x0, y0, x1, y1 in boxes:
         draw.rectangle((x0, y0, x1-1, y1-1), fill=255)
     if native.histogram()[0] < 0.04 * img.width * img.height:
@@ -160,19 +178,40 @@ def _coverage(img, boxes, limit=None):
     return native
 
 
-def _mixed(img, native, limit, motion):
-    """One exact foreground and one photographic background. Never resize the foreground."""
+def _expected(layer):
+    """About how many bytes a lossless layer will take, from eight slices of it."""
+    if layer.height < 512:
+        return 0
+    slices = Image.new(layer.mode, (layer.width, 256))
+    for i in range(8):
+        y = (2*i + 1) * layer.height // 16 - 16
+        slices.paste(layer.crop((0, y, layer.width, y + 32)), (0, 32*i))
+    data = _optional(slices, "WEBP", lossless=True, method=1, quality=60, exact=True)
+    return len(data or b"") * layer.height // 256
+
+
+def _mixed(img, native, limit, motion, small=0):
+    """One exact foreground and one photographic background. Never resize the foreground.
+
+    limit(): the most bytes worth saving. Finding out takes another encode, so it
+    is not asked when the foreground takes no more than `small` bytes.
+    """
     from . import regions
     from PIL import ImageFilter, ImageChops
     # Eliminate transparent RGB explicitly, including on platforms whose
     # lossless WebP encoders preserve hidden color.
     front = Image.new("RGBA", img.size)
     front.paste(img, mask=native)
+    if small and (expected := _expected(front)) > 1.5 * small and expected > 1.2 * limit():
+        return None  # A gradient or a photo without texture. Seconds of work on a 4K screen.
     # The RGB under transparent pixels is already zero. Keep it instead
     # of letting the encoder synthesize and compress replacement colors.
     fg = _optional(front, "WEBP", lossless=True, method=4, quality=90, exact=True)
     del front
-    if not fg or len(fg) >= limit:
+    if not fg:
+        return None
+    most = None if len(fg) <= small else limit()
+    if most is not None and len(fg) >= most:
         return None
     # Omit the covered areas from the background bitstream. Leave overlap
     # for the resampling filter to prevent outlines at the layer boundaries.
@@ -187,7 +226,7 @@ def _mixed(img, native, limit, motion):
     if not bg:
         return None
     data = regions.pack(fg, bg)
-    if len(data) > limit:
+    if most is not None and len(data) > most:
         return None
     # Verify the *combined* picture on this machine. All protected RGB
     # samples, including those touching a tile boundary, must match exactly.
@@ -206,36 +245,47 @@ def encode(img: Image.Image, *, fast: bool = False, boxes=None, motion=False) ->
     needs no text positions. Empty boxes permit visual detection alone.
     A failed trial retains the checked original-size file.
     """
-    if (fast and boxes is not None and img.mode == "RGB" and
-            0 < img.width * img.height <= 12_000_000 and
+    pixels = img.width * img.height
+    usable = img.mode == "RGB" and 0 < pixels <= 12_000_000
+    if (fast and boxes is not None and usable and
             img.resize((160, 90), Image.Resampling.NEAREST).getcolors(600) is not None):
         # Bound work on battery. The fast lossless preset still keeps tiny
         # UI strokes and often costs much less than full-size 4:4:4 JPEG.
         exact = _optional(img, "WEBP", lossless=True, method=1, quality=60)
-        if exact is not None and len(exact) <= img.width * img.height * EXACT_LIMIT:
+        if exact is not None and len(exact) <= pixels * EXACT_LIMIT:
             return ".webp", exact
-    if (not fast and not motion and img.mode == "RGB"
-            and 0 < img.width * img.height <= 12_000_000 and _flat(img)):
+    flat = usable and not fast and _flat(img)
+    exact = None
+    if flat and not motion:
         # A lossless encode is most of what a picture costs. Packed text rows are the
         # smaller layout on nearly every settled UI frame, so try them first, and
         # don't spend a second encode on the other one.
         from . import bands
         packed = bands.encode(img)
-        if packed and len(packed) <= img.width * img.height * EXACT_LIMIT:
-            return ".dmr", packed
-    original = _standard(img, fast=fast)
-    ext, payload = original
-    if (fast or boxes is None or ext != ".avif" or len(payload) < 32_000
-            or img.width * img.height > 12_000_000 or max(img.size) > 16383):
-        return original
+        exact = packed and (".dmr", packed)
+        if exact and len(packed) <= pixels * EXACT_LIMIT:
+            return exact
+
+    @cache
+    def original():
+        return _standard(img, fast=fast, exact=exact)
+
+    def limit():
+        ext, payload = original()
+        return len(payload) * 4 // 5 if ext == ".avif" and len(payload) >= 32_000 else 0
+
+    if (fast or boxes is None or not usable or max(img.size) > 16383
+            or (flat and not exact and original()[0] != ".avif")):
+        return original()
     try:
-        limit = len(payload) * 4 // 5
-        native = _coverage(img, boxes, limit)
-        if native is None:
-            return original
-        mixed = _mixed(img, native, limit, motion)
+        small = int(pixels * SMALL_TEXT_LAYER)
+        native = _coverage(img, boxes, small)
+        if native is None and limit():
+            # No photo at all, or a lot of text over one. The second may still pay off.
+            native = _coverage(img, boxes, limit())
+        mixed = native and _mixed(img, native, limit, motion, small)
         if mixed:
             return ".dmr", mixed
     except (ValueError, OSError, ImportError, RuntimeError, KeyError, MemoryError):
         pass
-    return original
+    return original()
