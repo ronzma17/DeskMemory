@@ -1,2 +1,3 @@
-lab/final.py UHD_200
-lab/why3.py UHD_200 slides,landing,photos
+-m pytest -q -rs --tb=short tests/test_textlines.py tests/test_ocr_langs.py tests/test_textnorm_fast.py -p no:cacheprovider
+lab/final.py QHD_100
+tools/found_screens.py
