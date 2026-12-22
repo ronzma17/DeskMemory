@@ -1,1 +1,1 @@
-lab/way3.py FHD_100
+lab/way3.py FHD_125
