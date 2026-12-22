@@ -134,9 +134,9 @@ def _paper(piece: Image.Image) -> tuple[tuple, float]:
     return color, n / (piece.width * piece.height)
 
 
-def _letters(p: Image.Image, color) -> Image.Image:
+def _letters(p: Image.Image, color, labels: list) -> Image.Image:
     """Where the letters of a piece are, as a mask. What is no letter is painted over in the piece itself:
-    frames, underlines, and the edges of colored labels and of pictures next to them."""
+    frames, underlines, edges of pictures next to them. Buttons and labels with a color of their own are cut out: labels."""
     w, h = p.size
     plain = Image.new("RGB", p.size, color)
     faint = max(14, int(.17 * ImageChops.difference(p, plain).convert("L").getextrema()[1]))   # borders of cells
@@ -144,61 +144,105 @@ def _letters(p: Image.Image, color) -> Image.Image:
     def look():
         return ImageChops.difference(p, plain).convert("L").point([0] * faint + [255] * (256 - faint))
     ink = look()
-    # Columns full of ink are borders, or beyond the edge of a label.
-    over = [(m.start(), 0, m.end(), h) for m in re.finditer(rb"[\xf6-\xff]+", ink.resize((w, 1), _BOX).tobytes())]
+    c = max(6, h // 4)                                 # the round corners of a label
+    over = [(0, 0, c, c), (w - c, 0, w, c), (0, h - c, c, h), (w - c, h - c, w, h)]
+    # Columns full of ink are borders, or beyond the edge of the label we are in.
+    for m in re.finditer(rb"[\xf6-\xff]+", ink.resize((w, 1), _BOX).tobytes()):
+        x0, x1 = m.span()
+        over.append((x0, 0, x1, h))
+        if x1 - x0 >= 3 and x0 <= 1:
+            over += [(x1, 0, x1 + c, c), (x1, h - c, x1 + c, h)]
+        elif x1 - x0 >= 3 and x1 >= w - 1:
+            over += [(x0 - c, 0, x0, c), (x0 - c, h - c, x0, h)]
     # So are rows with a run longer than any stroke. Strokes of two letters may touch, but a drawn line has one color all along.
-    long = re.compile(rb"\xff{%d,}" % max(22, int(1.25 * h)))
+    long = re.compile(rb"\xff{%d,}" % max(22, int(1.25 * min(h, 28))))
     if long.search(data := ink.tobytes()):
         gray = p.convert("L")
         even = ImageChops.difference(gray, ImageChops.offset(gray, 1, 0)).point([255] * 5 + [0] * 251)
         data = ImageChops.darker(ink, even).tobytes()
-        over += [(max(0, m.start() - 1), y, m.end(), y + 1) for y in range(h) for m in long.finditer(data[y * w:(y + 1) * w])]
-    if over:
-        c = max(6, h // 4)                             # and the round corners of the label
-        for box in (*over, (0, 0, c, c), (w - c, 0, w, c), (0, h - c, c, h), (w - c, h - c, w, h)):
+        blocks: list[list] = []                        # runs of the same width below each other
+        for y in range(h):
+            for m in long.finditer(data[y * w:(y + 1) * w]):
+                x0, x1 = max(0, m.start() - 1), m.end()
+                over.append((x0, y, x1, y + 1))
+                for q in blocks:
+                    if abs(q[0] - x0) <= 8 and abs(q[2] - x1) <= 8:
+                        q[0], q[2], q[3], q[4] = min(q[0], x0), max(q[2], x1), y + 1, q[4] + 1
+                        break
+                else:
+                    blocks.append([x0, y, x1, y + 1, 1])
+        for x0, y0, x1, y1, n in blocks:               # a frame has one or two such rows on top, a filled label many
+            if n >= 4 and n >= .22 * (y1 - y0) and y1 - y0 >= 12 and x1 - x0 < .95 * w:
+                labels.append((p.crop((x0, y0, x1, y1)), (x0, y0)))
+                over.append((max(0, x0 - 2), max(0, y0 - 2), x1 + 2, y1 + 2))
+    if len(over) > 4:
+        for box in over:
             p.paste(color, box)
         ink = look()
     # What stands apart from the letters and is none.
-    columns = ink.resize((w, 1), _BOX).tobytes()
-    parts = []
-    for a, b in _gaps(columns, max(5, min(h, 18) // 3)):
-        if box := ink.crop((a, 0, b, h)).getbbox():
-            parts.append((a + box[0], a + box[2], box[3] - box[1], sum(columns[a:b]) * h / 255))
-    usual = sorted(high for a, b, high, n in parts if b - a >= 8 and n < .8 * (b - a) * high)
+    parts = _parts(ink)
+    usual = sorted(d - c for a, c, b, d, n in parts if b - a >= 8 and n < .8 * (b - a) * (d - c))
     usual = usual[len(usual) // 2] if usual else 0
     dirty = False
-    for a, b, high, n in parts:
-        wide, dense = b - a, n / ((b - a) * high)
+    for i, (a, c, b, d, n) in enumerate(parts):
+        wide, high = b - a, d - c
+        dense, at_the_end = n / (wide * high), i in (0, len(parts) - 1)
         if (wide <= 2 and high > 4                                      # a hairline
                 or dense >= .86 and min(wide, high) >= 5                # a full block: the edge of a photo
-                or usual and wide < .5 * high and high >= 1.25 * usual  # the round end of a frame
+                or usual and wide < .5 * high and high >= (.9 if at_the_end and dense < .42 else 1.25) * usual     # the end of a frame
                 or wide <= 8 and dense < .3 and high >= .7 * h):        # specks in two corners
             p.paste(color, (a, 0, b, h))
             dirty = True
     return look() if dirty else ink
 
 
-def _cut(p: Image.Image) -> list | None:
-    """The letters on a piece of the screen, each line of them only as large as its ink: [(picture, (x, y), color)].
-    None: it has no plain background."""
+def _parts(ink: Image.Image) -> list[tuple[int, int, int, int, float]]:
+    """What stands next to each other in a mask, with some room between: [(left, top, right, bottom, pixels with ink)]"""
+    w, h = ink.size
+    columns, out = ink.resize((w, 1), _BOX).tobytes(), []
+    for a, b in _gaps(columns, max(4, h // 7)):
+        if box := ink.crop((a, 0, b, h)).getbbox():
+            out.append((a + box[0], box[1], a + box[2], box[3], sum(columns[a:b]) * h / 255))
+    return out
+
+
+def _cut(p: Image.Image, inside: bool = False) -> list | None:
+    """The letters on a piece of the screen, each line of them only as large as its ink:
+    [(picture, (x, y), color, height of the letters)]. None: it has no plain background."""
     color, share = _paper(p)
     if share <= PLAIN:
-        return None
-    ink = _letters(p, color)
+        return [] if inside else None
+    labels, out = [], []
+    ink = _letters(p, color, labels)
+    if not inside:
+        for piece, (x, y) in labels:
+            out += [(q, (x + a, y + b), *more) for q, (a, b), *more in _cut(piece, True)]
     box = ink.getbbox()
     if not box:
-        return []
+        return out
     bands = [(box[1], box[3])]
     if box[3] - box[1] > 20:                           # two lines that touch the same picture come as one
         rows = _gaps(ink.resize((1, p.height), _BOX).point([0] + [255] * 255).tobytes(), 1)
         if min(b - a for a, b in rows) >= 7:           # else 二 would be two lines
             bands = rows
-    out = []
     for top, bottom in bands:
-        line = ink.crop((0, top, p.width, bottom)).getbbox()
-        if line and line[2] - line[0] >= 5 and bottom - top >= 5:
-            at = max(0, line[0] - 1), max(0, top - 1)
-            out.append((p.crop((*at, min(p.width, line[2] + 1), min(p.height, bottom + 1))), at, color))
+        # An icon or a large number next to small letters: apart, or the letters would stay small.
+        groups: list[list] = []
+        for part in _parts(ink.crop((0, top, p.width, bottom))):
+            high = part[3] - part[1]
+            if groups and (max(high, groups[-1][4]) <= 18 or max(high, groups[-1][4]) <= 1.6 * min(high, groups[-1][4])):
+                g = groups[-1]
+                g[0], g[1], g[2], g[3] = g[0], min(g[1], part[1]), part[2], max(g[3], part[3])
+                if part[2] - part[0] >= 1.2 * high or g[5]:
+                    g[4], g[5] = (max(g[4], high) if g[5] and part[2] - part[0] >= 1.2 * high else g[4] if g[5] else high), True
+                else:
+                    g[4] = max(g[4], high)
+            else:
+                groups.append([*part[:4], high, part[2] - part[0] >= 1.2 * high])
+        for x0, y0, x1, y1, high, _ in groups:
+            if x1 - x0 >= 5 and y1 - y0 >= 5:
+                at = max(0, x0 - 1), max(0, top + y0 - 1)
+                out.append((p.crop((*at, min(p.width, x1 + 1), min(p.height, top + y1 + 1))), at, color, high))
     return out
 
 
@@ -329,10 +373,10 @@ class Reader:
         high, bold = way
         longest = min(SHEET, getattr(self.engine, "max_dim", SHEET))
         shown, scale = [], []
-        for p, _, color in pieces:
+        for p, _, color, tall in pieces:
             # One size of letters for most of them. A line without high letters ("name") would become too large.
-            k = high / (self.usual if .6 * self.usual <= p.height <= 1.3 * self.usual else p.height)
-            k = min(max(min(k, 2.6), min(1.0, 40 / p.height)), (longest - 60) / p.width)
+            k = high / (self.usual if .6 * self.usual <= tall <= 1.3 * self.usual else tall)
+            k = min(max(min(k, 2.6), min(1.0, 40 / tall)), (longest - 60) / p.width)
             shown.append(_shown(p, color, k, bold))
             scale.append(k)
         said: list[dict] = [{} for _ in pieces]
@@ -353,7 +397,7 @@ class Reader:
         """What lines say that were never seen. new: {pixels: its pieces, see _cut()}"""
         pieces = [(key, part) for key, parts in new.items() for part in parts or ()]
         if len(pieces) >= 8:
-            heights = sorted(part[0].height for _, part in pieces)
+            heights = sorted(part[3] for _, part in pieces)
             self.usual = heights[len(heights) // 2]
         said: dict[bytes, list | None] = {key: None if parts is None else [] for key, parts in new.items()}
         if not pieces:
@@ -362,7 +406,7 @@ class Reader:
         # Chinese, or so little that it could be. The English engine reads English well enough.
         again = [i for i, lines in enumerate(first) if len(text := plain_text(lines)) < 4 or HAN.search(text)]
         second = dict(zip(again, await self._sheet([pieces[i][1] for i in again], WAYS[1]))) if again else {}
-        for i, (key, (_, (dx, dy), _)) in enumerate(pieces):
+        for i, (key, (_, (dx, dy), *_)) in enumerate(pieces):
             best, other = first[i], second.get(i, [])
             a, b = plain_text(best), plain_text(other)
             if len(HAN.findall(b)) > len(HAN.findall(a)) or not a:
