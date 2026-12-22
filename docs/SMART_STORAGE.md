@@ -1,6 +1,10 @@
 # Smart storage
 
-Smart storage is built into desktop recording. In **Settings → Storage**, choose the capture interval (3, 5 or 10 seconds), cleanup schedule and retention periods. Fresh profiles start with weekly cleanup. Upgrading preserves existing intervals and keeps disabled cleanup off. Recording consent, Safe mode, exclusions, favorites, uploads and explicitly saved screenshots keep their existing protections.
+Smart storage is built into desktop recording. In **Settings → Storage**, choose the capture interval (3, 5 or 10 seconds), cleanup schedule and retention periods. The default capture interval is 5 seconds. Upgrading preserves manual intervals and keeps disabled cleanup off. Recording consent, Safe mode, exclusions, favorites, uploads and explicitly saved screenshots keep their existing protections.
+
+New profiles start with **Auto**. The recorder checks free space on the drive holding DeskMemory data hourly. It schedules cleanup daily below 15 GB, every 3 days from 15 GB to under 50 GB, and every 7 days from 50 GB. After switching to daily cleanup, it waits for 30 GB free before slowing down. If free space is unavailable, it keeps the previous schedule and shows that free space is unavailable.
+
+Choosing a specific interval fixes it until you select **Auto** again. The two recommendation labels mark automatic cleanup and **Auto**. The current interval appears above the controls. Changing the schedule affects when expired records are processed. It leaves the retention periods unchanged.
 
 ## Timing and native screenshots
 
@@ -40,7 +44,7 @@ MB and GB are decimal. For budgeting the app rounds individual encrypted files u
 
 Low disk space temporarily limits new automatic pictures and keys to 350/25 MB below 8 GB free and 300/20 MB below 4 GB free. These temporary limits leave saved preferences and retention periods intact. The recorder pauses below 1 GiB free and waits for at least 1.5 GiB to resume.
 
-At the default weekly cleanup interval and seven days of full pictures, the model allows 14 days of intake including backlog. It counts key images for the remaining 351 days. The first-year ceiling is 5.6 GB of recent pictures + 8.775 GB of key pictures + 2.16 GB for the database and WAL + 2 GB for other data, or **18.535 GB**. It assumes 365 days that all reach every limit, so the app only plans with it. A larger observed database or other measured overhead replaces the corresponding allowance.
+With weekly cleanup and seven days of full pictures, the model allows 14 days of intake including backlog. It counts key images for the remaining 351 days. The first-year ceiling is 5.6 GB of recent pictures + 8.775 GB of key pictures + 2.16 GB for the database and WAL + 2 GB for other data, or **18.535 GB**. It assumes 365 days that all reach every limit, so the app only plans with it. A larger observed database or other measured overhead replaces the corresponding allowance.
 
 The first-year target alone may reduce a higher allowance as far as 30 MB per day. It leaves the 25 MB default and the lower 20 MB pressure limit intact. A warning appears when the requested settings may still exceed the target. The app never shortens retention or deletes existing keys just to meet the target. If a day has no keys and no candidate fits, one picture can exceed the allowance. The estimate cannot bound existing history, protected data, uploads, delayed cleanup, backups or storage beyond year one. The standard retention periods are seven days for full screens, five years for key images and unlimited text. A one-year key retention option is available separately.
 

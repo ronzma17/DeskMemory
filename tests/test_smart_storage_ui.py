@@ -21,13 +21,13 @@ def test_smart_storage_controls_and_plan():
         block("let settingsWrites =", "function showSettings(msg)"),
         block("const fmtBytes =", '// "Storage":'),
         block("let storageVersion =", "function showStorage()"),
-        block("function keepDuration(", "// ---- the end of AI organization:"),
+        block("function storageRec(", "// ---- the end of AI organization:"),
         block("async function cleanUp(", "async function showAbout"),
         r"""
 const assert = require("node:assert/strict");
 let nodes, api, cleaning = false, estimating = false;
 const $ = id => nodes[id], noop = () => {}, toast = noop, cleanControls = noop, followClean = noop;
-const settings = {capture_every:5}, captureEveryBox = noop;
+const settings = {capture_every:5}, captureEveryBox = noop, drawSpace = drawStorageCards;
 const esc = v => v, sysCache = {data_dir:"/tmp"}, locationNote = noop, dmIcon = noop;
 const suitOf = noop, suitTag = () => "", suitLine = () => "";
 const document = {querySelectorAll:()=>[], querySelector:()=>({value:"3"})};
@@ -69,6 +69,18 @@ async function choose(id, value) {
     assert.equal($("spKeepNote").textContent,t("spSmartPick"));
     assert($("autoCard").html.includes(t("kpForever")));
     for (const d of [1,3,7,14,31]) assert($("autoCard").html.includes('data-every="'+d+'"'));
+    // Missing disk data must not trigger the daily recommendation. A full disk must.
+    Object.assign(spaceCache,{every_auto:true,recommended_every:null,free:0,low_disk:15e9});
+    drawStorageCards();
+    assert($("autoCard").html.includes(t("spSmartNoDisk")));
+    assert(!$("autoCard").html.includes("0 B"));
+    Object.assign(spaceCache,{every:1,recommended_every:1});
+    drawStorageCards();
+    assert($("autoCard").html.includes(t("spSmartAdaptive","0 B")));
+    assert(!$("autoCard").html.includes(t("spSmartRecover")));
+    spaceCache.free = 20e9;
+    drawStorageCards();
+    assert($("autoCard").html.includes(t("spSmartRecover")));
     Object.assign(spaceCache, {disk_pressure:true,effective_recent_budget_mb:350,today_shot_bytes:349999900});
     drawStorageCards();
     assert.equal($("spSmartPressure").textContent,t("spSmartPressure"));

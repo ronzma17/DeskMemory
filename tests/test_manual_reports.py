@@ -69,3 +69,50 @@ def test_full_length_feedback_fits_report_byte_limit(api, monkeypatch, character
 
     monkeypatch.setattr(urllib.request, "urlopen", accept)
     assert api.feedback({"text": text, "contact": "qa@example.invalid"}) == {"ok": True}
+
+
+def test_feedback_counts_only_receipts_across_help_rating_and_restart(api, monkeypatch):
+    # An older relay has no usage endpoint. Never label a local estimate as an account total.
+    now = 20000 * 86400 + 100
+    monkeypatch.setattr(web.time, "time", lambda: now)
+    receipts = []
+
+    def relay(path, body):
+        if path == "/v1/feedback/usage":
+            assert body is None
+            return {"status": 404, "error": "not found"}
+        assert path == "/v1/report"
+        if body["text"] == "fail":
+            return {"status": 400, "error": "invalid_reply_email"}
+        receipts.append(body["topic"])
+        return {"ok": True}
+
+    monkeypatch.setattr(web.Api, "_relay_post", staticmethod(relay))
+    assert api.feedback({"text": "fail"})["status"] == 400
+    usage = api.feedback_usage()
+    assert usage["local"] and usage["used"] == 0 and usage["remaining"] == 3
+    assert api.feedback({"topic": "bug", "text": "first"}) == {"ok": True}
+    reopened = web.Api(api.store, api.data_dir)
+    rating = {"action": "rated", "rating": 4}
+    assert reopened.rating_answer(rating) == dict(error="feedback_cooldown", status=429, retry_after=60)
+    assert reopened.feedback_usage()["remaining"] == 2
+    now += 60
+    assert reopened.rating_answer(rating) == {"ok": True}
+    now = usage["reset_at"] - 15
+    assert reopened.feedback({"topic": "idea", "text": "third"}) == {"ok": True}
+    assert reopened.feedback_usage()["remaining"] == 0
+    assert reopened.feedback({"text": "fourth"})["error"] == "feedback_limit"
+    assert receipts == ["bug", "rating", "idea"]
+    now += 15
+    assert reopened.feedback_usage()["remaining"] == 3
+    assert reopened.feedback_usage()["retry_after"] == 45
+
+
+def test_feedback_remote_totals_are_authoritative_and_only_counts_are_exposed(api, monkeypatch):
+    counts = dict(used=2, remaining=1, limit=3, retry_after=0, reset_at=20000 * 86400)
+    relay = Mock(return_value={**counts, "unrelated": "must not reach the UI"})
+    monkeypatch.setattr(api, "_relay_post", relay)
+    assert api.feedback_usage() == counts
+    relay.assert_called_once_with("/v1/feedback/usage", None)
+    relay.return_value = dict(counts, remaining=-1)
+    assert api.feedback_usage()["local"]

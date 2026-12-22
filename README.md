@@ -47,8 +47,9 @@ the app. Only remember the gist? Ask AI in plain words.
 
 ## Privacy
 
-- **Recording is your choice.** Allow desktop recording on each device. You can
-  change your mind in Settings → Privacy. Closing the window leaves the tray
+- **Recording is your choice.** On first launch, choose recording with automatic
+  AI summaries and to-dos, local recording only, or keep recording off. Updates
+  preserve your choice. Change it in Settings → Privacy. Closing the window leaves the tray
   running. Use Pause or Quit to stop recording. Running
   `python -m deskmemory record` starts a session directly.
 - **What's recorded.** Screenshots, recognized text, app names and window titles
@@ -79,11 +80,17 @@ the app. Only remember the gist? Ask AI in plain words.
   first-year target is an estimate. Older versions may lack support for
   layered pictures or incremental screenshots.
   [See the retention and testing notes](docs/SMART_STORAGE.md).
-- **Optional online features.** Sending an AI question can share its text,
+- **Background AI.** With your permission and an eligible plan or gift,
+  DeskMemory sends relevant record text to the model provider to generate
+  summaries and update to-dos automatically. Grant or withdraw permission in
+  Settings → Privacy → Background AI access. Spending Credits to refresh
+  suggested questions requires a separate opt-in in Settings → General.
+- **Optional online features.** Ask and Chats work independently of background
+  AI access. Sending a question can share its text,
   recent messages, relevant records and selected attachment text with the model
   provider. The Online button in Ask and Chats remembers your web search
-  preference. Each web search shares only the query you approve. Background
-  AI summaries, Google Drive backups and diagnostics are separate choices.
+  preference. Each web search shares only the query you approve.
+  Google Drive backups and diagnostics are separate choices.
   Automatic diagnostics are off by default. They send error categories,
   counts and technical details such as version, OS and code location.
   Manual reports may be linked to your account or network address.

@@ -448,7 +448,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     if not (cfg.data_dir / "key.recovery").exists():
         print("No recovery code yet: without it a new PC can't open your data."
               " Run: python -m deskmemory recovery")
-    retention.default_on(store)       # 12-10: new installs: on, weekly
+    retention.default_on(store)
     if store.get_meta(retention.CONFIRMED) != "1":
         print("Automatic clean-up is off (turn it on in Settings > Storage, or run"
               " `python -m deskmemory cleanup` once).")
@@ -621,7 +621,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                     and settings.pace_notes):
                 slow_told = slow                 # once per slow-down; announce() keeps it rare
                 try:
-                    announce(store, slow)
+                    announce(store, slow, interval=every)
                 except Exception:
                     pass
             new_app = last_win is not None and app != last_win[0]
@@ -870,7 +870,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
             if time.monotonic() - last_saved >= STATS_EVERY_SEC:
                 save_stats()
                 last_saved = time.monotonic()
-            # Clean-up and the local backup: due at most weekly, looked at hourly. 12-10: in their
+            # Clean-up and the local backup are checked hourly. 12-10: in their
             # own thread at background priority (they used to stop the screenshots while they ran),
             # after a game or call is over, and not on a laptop's battery below half.
             if time.monotonic() >= next_cleanup and not upkeep_busy.is_set():

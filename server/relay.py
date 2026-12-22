@@ -1009,11 +1009,20 @@ class Usage:
                             " DO UPDATE SET n=n+1", (user, period))
             return used + 1
 
+    def feedback_usage(self, user: str) -> dict:
+        with self.lock, self.db:
+            self.db.execute("BEGIN")  # one read-only snapshot, including across workers
+            return _report_counters(time.time(), lambda key: self.used(user, key))
+
     def add_report(self, kind: str, user: str, data: dict) -> str | None:
-        with self.lock:
+        with self.lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            now = time.time()
+            counts = _report_counters(now, lambda key: self.used(user, key), kind)
+            self.db.executemany("INSERT OR REPLACE INTO usage VALUES (?, ?, ?)",
+                                [(user, key, value) for key, value in counts.items()])
             self.db.execute("INSERT INTO reports VALUES (?, ?, ?, ?)",
-                            (time.time(), kind, user, json.dumps(data, ensure_ascii=False)))
-            self.db.commit()
+                            (now, kind, user, json.dumps(data, ensure_ascii=False)))
 
     def reports(self, kind: str) -> list[dict]:
         return [dict(json.loads(d), user=u) for u, d in self.db.execute(
@@ -1370,10 +1379,31 @@ class FirestoreUsage:
             return n
         return bump(self.db.transaction())
 
-    def add_report(self, kind: str, user: str, data: dict) -> str | None:
-        _, ref = self.db.collection("reports").add({"ts": time.time(), "kind": kind, "user": user, **data})
+    def feedback_usage(self, user: str) -> dict:
+        return self._report_transaction(user)
+
+    def add_report(self, kind: str, user: str, data: dict) -> str:
+        ref = self.db.collection("reports").document()
+        self._report_transaction(user, kind, ref, data)
         return (f"https://console.cloud.google.com/firestore/databases?project={self.db.project}"
                 f"\n(default) → reports → {ref.id}")
+
+    def _report_transaction(self, user, kind=None, ref=None, data=None):
+        from google.cloud import firestore
+
+        @firestore.transactional
+        def update(tx):
+            def read(key):
+                return (self._ref(user, key).get(transaction=tx).to_dict() or {}).get("n", 0)
+
+            now = time.time()
+            counts = _report_counters(now, read, kind)
+            if kind is None:
+                return counts
+            for key, value in counts.items():
+                tx.set(self._ref(user, key), {"user": user, "day": key, "n": value})
+            tx.set(ref, {"ts": now, "kind": kind, "user": user, **data})
+        return update(self.db.transaction())
 
     def count_period(self, period: str) -> int:
         return self.col.where("day", "==", period).count().get()[0][0].value
@@ -1916,6 +1946,59 @@ if _beta_service():
 REPORT_KINDS = {"feedback", "crash"}
 REPORT_MAX = 20_000          # bytes
 REPORTS_DAILY = 20           # per user (or per anonymous sender) per day
+FEEDBACK_DAILY = 3
+FEEDBACK_COOLDOWN = 60
+
+
+class _FeedbackBlocked(Exception):
+    def __init__(self, detail, retry_after):
+        self.detail = detail
+        self.retry_after = retry_after
+
+
+def _report_counters(now, read, kind=None):
+    """Read feedback status or compute the counter writes for one report in the same transaction."""
+    day = period_key("day", now)
+    reports = "reports-" + day
+    total = read(reports)
+    if kind == "crash":
+        if total >= REPORTS_DAILY:
+            raise HTTPException(429, _over(REPORTS_DAILY, reports))
+        return {reports: total + 1}
+
+    # All feedback shares one quota, including ratings and requests for help.
+    feedback = "feedback-" + day
+    used = read(feedback)
+    limit = min(FEEDBACK_DAILY, used + max(0, REPORTS_DAILY - total))
+    remaining = max(0, limit - used)
+    reset_at = (int(now) // 86400 + 1) * 86400
+    # The cooldown crosses midnight. Store microseconds so rounding the time of
+    # each submission to a whole second cannot shorten the minimum interval.
+    stamp = round(now * 1_000_000)
+    last = read("feedback-last-us")
+    cooldown = math.ceil((last - stamp) / 1_000_000) + FEEDBACK_COOLDOWN if last else 0
+    retry_after = max(0, cooldown, 0 if remaining else math.ceil(reset_at - now))
+    if kind is None:
+        return dict(used=used, limit=limit, remaining=remaining, retry_after=retry_after, reset_at=reset_at)
+    if retry_after:
+        raise _FeedbackBlocked("feedback_cooldown" if remaining else "feedback_limit", retry_after)
+    return {reports: total + 1, feedback: used + 1, "feedback-last-us": stamp}
+
+
+def _report_sender(request: Request, authorization: str | None) -> str:
+    try:
+        return user_of(authorization)
+    except HTTPException:
+        # Only Cloud Run supplies a trusted final forwarded address. Direct
+        # clients must not be able to choose a new quota key via headers.
+        host = request.client.host if request.client else "?"
+        return "anonymous:" + (client_ip(request) if env("K_SERVICE") else host)
+
+
+@app.get("/v1/feedback/usage")
+def feedback_usage(request: Request, authorization: str | None = Header(None)):
+    user = _report_sender(request, authorization)
+    return JSONResponse(get_usage().feedback_usage(user), headers={"Cache-Control": "no-store"})
 
 
 def _reply_address(value) -> str:
@@ -2318,10 +2401,7 @@ async def report(request: Request, background: BackgroundTasks, authorization: s
     kind = body.get("kind") if isinstance(body, dict) else None
     if not isinstance(kind, str) or kind not in REPORT_KINDS:
         raise HTTPException(400, "kind must be feedback or crash")
-    try:
-        user = user_of(authorization)
-    except HTTPException:
-        user = "anonymous:" + (request.client.host if request.client else "?")
+    user = await run_in_threadpool(_report_sender, request, authorization)
     contact = account = ""
     if kind == "feedback":
         account = _reply_address(user)
@@ -2329,7 +2409,6 @@ async def report(request: Request, background: BackgroundTasks, authorization: s
         contact = account if raw_contact == "" else _reply_address(raw_contact)
         if not contact:
             raise HTTPException(400, "invalid_reply_email")
-    get_usage().take(user, REPORTS_DAILY, 1, "reports-" + period_key("day"))
     keep = {"version": str(body.get("version", ""))[:20], "os": str(body.get("os", ""))[:60]}
     if kind == "feedback":
         rating = body.get("rating")
@@ -2341,7 +2420,11 @@ async def report(request: Request, background: BackgroundTasks, authorization: s
                     message=str(body.get("message", ""))[:400], python=str(body.get("python", ""))[:20],
                     frames=[str(f)[:160] for f in (body.get("frames") or [])[:15]])
     received = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-    link = get_usage().add_report(kind, user, keep)
+    try:
+        link = await run_in_threadpool(get_usage().add_report, kind, user, keep)
+    except _FeedbackBlocked as exc:
+        return JSONResponse({"detail": exc.detail, "retry_after": exc.retry_after}, status_code=429,
+                            headers={"Retry-After": str(exc.retry_after), "Cache-Control": "no-store"})
     category = _report_category(kind, keep)
     to = _notice_to(category)
     if to:

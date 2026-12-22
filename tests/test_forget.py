@@ -137,7 +137,14 @@ def test_picked_programs_and_editing_the_lists(tmp_path):
     assert p["titles"] == ["Bank of America"]                  # the same as another: merged
 
 
-def test_shortcuts_and_storage(data):
+def _roomy_disk(monkeypatch):
+    import shutil
+    usage = shutil.disk_usage(".")
+    monkeypatch.setattr(shutil, "disk_usage", lambda _: usage._replace(total=usage.used + 80_000_000_000, free=80_000_000_000))
+
+
+def test_shortcuts_and_storage(data, monkeypatch):
+    _roomy_disk(monkeypatch)
     tmp_path, ids = data
     api = api_of(tmp_path)
     assert api.settings()["shortcuts"] == {}
@@ -147,7 +154,7 @@ def test_shortcuts_and_storage(data):
     r = api.storage_auto({"on": True})
     assert r["tidy"] is True and r["tidy_next"] > __import__("time").time() + 6 * 86400   # 12-10: weekly by default
     from deskmemory import retention
-    assert not retention.auto_due(api.store)                       # first one two weeks from now
+    assert not retention.auto_due(api.store)                       # first one a week from now
     assert retention.auto_due(api.store, now=__import__("time").time() + 15 * 86400)
     assert api.storage_auto({"on": False})["tidy"] is False
 
@@ -239,9 +246,10 @@ def test_view_as_admins_only(data):
         api.set_preview({"state": "nope"})
 
 
-def test_cleanup_on_by_default_for_new_installs_only(tmp_path, data):
+def test_cleanup_on_by_default_for_new_installs_only(tmp_path, data, monkeypatch):
     """12-10: a brand-new install starts with weekly automatic clean-up; one with data from before stays off."""
     from deskmemory import retention
+    _roomy_disk(monkeypatch)
     (tmp_path / "new").mkdir()
     fresh = api_of(tmp_path / "new")
     S = fresh.storage()

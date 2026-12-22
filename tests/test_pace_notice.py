@@ -51,9 +51,62 @@ def test_the_recorder_says_it_once_after_two_minutes(tmp_path, monkeypatch):
     import test_capture_timing as ct
     from deskmemory import recorder
     said = []
-    monkeypatch.setattr(recorder, "announce", lambda store, why: said.append(why))
+    monkeypatch.setattr(recorder, "announce", lambda store, why, *, interval: said.append((why, interval)))
     still = lambda t: ("EXCEL.EXE", "Book1", int(t))             # noqa: E731
     ct.run(tmp_path, monkeypatch, 5, still, 100, sensors=lambda t: (0.0, (60, False), False))
     assert said == []                                            # under two minutes: nothing
     ct.run(tmp_path, monkeypatch, 5, still, 400, sensors=lambda t: (0.0, (60, False), False))
-    assert said == ["battery"]                                   # once, not every screenshot
+    assert said == [("battery", 10)]                             # once, not every screenshot
+
+
+def test_notices_save_custom_intervals_but_not_paused_infinity():
+    for reason in ("fullscreen", "battery"):
+        store = Meta()
+        assert pace.announce(store, reason, 1e9, interval=30)
+        assert store.notes()[0]["args"] == [reason, "30"]
+    store = Meta()
+    assert pace.announce(store, "paused", 1e9, interval=pace.PAUSE)
+    assert store.notes()[0]["args"] == ["paused"]
+
+
+def test_localized_pace_messages_use_actual_interval_and_handle_legacy_notes():
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    import pytest
+
+    if not shutil.which("node"):
+        pytest.skip("node unavailable")
+    ui = (Path(__file__).parents[1] / "deskmemory/web/index.html").read_text("utf8")
+    strings = ui[ui.index("const I18N ="):ui.index("// a change that didn't go through")]
+    notices = ui[ui.index("const NT = {"):ui.index("// 12-11: open Settings right at")]
+    checks = r"""
+const assert = require("node:assert/strict");
+const noticeIcon = key=>key, statusArt = String, esc = String, goSetting = (...args)=>args;
+for (LANG of ["en", "zh-Hans", "zh-Hant"]) {
+  const message = (...args) => NT.pace(args)[2];
+  for (const reason of reasons) {
+    const [icon, title, body, action] = NT.pace([reason]);
+    assert.equal(icon,reason);
+    assert.equal(title,I18N[LANG]["pcT_"+reason]);
+    assert(body.includes(I18N[LANG].pcRare));
+    assert(!/pcB_|CPU|undefined|\{0\}/.test(body));
+    assert.deepEqual(action[1](), ["general","pcCard"]);
+  }
+  for (const [reason, seconds] of [["fullscreen",15], ["battery",10]]) {
+    assert(message(reason,String(seconds)).includes(String(seconds)));
+    assert(message(reason,"30").includes("30"));
+    assert(!message(reason,"30").includes(String(seconds)));
+    assert(!message(reason).includes(String(seconds)));
+    assert(!message(reason,"<img>").includes("<img>"));
+  }
+  assert(message("slow").includes("20"));
+  assert(!/average|平均|3 秒/.test(message("slow")));
+  assert(message("busy").includes("30"));
+  assert(message("battery_low").includes("30"));
+  assert(!NT.diskfull(["0.2 GB"])[2].includes("Windows"));
+}
+"""
+    script = "\n".join([strings, notices, "const reasons="+json.dumps(pace.REASONS)+";", checks])
+    subprocess.run(["node"], input=script, text=True, encoding="utf8", check=True, timeout=10)
