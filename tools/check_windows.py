@@ -118,6 +118,12 @@ def run(scratch, current=False, beta=False, full=False):
             env["PLAYWRIGHT_BROWSERS_PATH"] = str(scratch / "browsers")
             # The desktop tests launch the full Chromium executable explicitly.
             execute("-m", "playwright", "install", "chromium", "--no-shell")
+    if full and os.environ.get("GITHUB_ACTIONS") == "true":
+        # GitHub's machines read English only. Without Chinese the checks still count.
+        try:
+            subprocess.run([str(python), "tools/chinese_recognition.py"], cwd=ROOT, timeout=120)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            print(f"No Chinese text recognition here: {exc}", flush=True)
     report = scratch / "tests.xml"
     cases = ("tests", "server/tests") if full else CASES
     # Print a stack trace for a stalled native call before CI kills the whole job.
