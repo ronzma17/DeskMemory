@@ -35,19 +35,70 @@ def paper(piece):
     if piece.width * piece.height > 6000: piece = piece.resize((min(piece.width, 150), min(piece.height, 40)), Image.Resampling.NEAREST)
     c = max(piece.getcolors(8192) or [(0, (255, 255, 255))]); return c[1], c[0] / (piece.width * piece.height)
 
+def _clean(p, color):
+    """The ink of a piece as a mask. What is no letter is painted over: frames, underlines, edges of coloured labels and of pictures."""
+    w, h = p.size; plain = Image.new("RGB", p.size, color)
+    faint = max(14, int(.17 * ImageChops.difference(p, plain).convert("L").getextrema()[1]))      # borders of cells, next to letters
+    mask = lambda: ImageChops.difference(p, plain).convert("L").point([0] * faint + [255] * (256 - faint))
+    ink = mask(); data = ink.tobytes(); over = []
+    # Columns full of ink: beyond the edge of a label, or a border. Rows: an unbroken run longer than any stroke.
+    over += [(m.start(), 0, m.end(), h) for m in re.finditer(rb"[\xf6-\xff]+", ink.resize((w, 1), Image.Resampling.BOX).tobytes())]
+    long = re.compile(rb"\xff{%d,}" % max(22, int(1.25 * h)))
+    if long.search(data):                      # (strokes of two letters may touch, but a drawn line has one colour all along)
+        g = p.convert("L"); data = ImageChops.darker(ink, ImageChops.difference(g, ImageChops.offset(g, 1, 0)).point([255] * 5 + [0] * 251)).tobytes()
+        over += [(max(0, m.start() - 1), y, m.end(), y + 1) for y in range(h) for m in long.finditer(data[y * w:(y + 1) * w])]
+    if over:
+        c = max(6, h // 4)                       # and the round corners of the label
+        for box in (*over, (0, 0, c, c), (w - c, 0, w, c), (0, h - c, c, h), (w - c, h - c, w, h)): p.paste(color, box)
+        ink = mask()
+    # What stands apart from the letters and is none: a full block (the edge of a photo), a hairline, a bracket (the end of a frame), specks in the corners.
+    cols = ink.resize((w, 1), Image.Resampling.BOX).tobytes(); parts, at = [], 0
+    for m in re.finditer(rb"\x00{%d,}" % max(5, min(h, 18) // 3), cols + b"\0" * 20):
+        if m.start() > at and (b := ink.crop((at, 0, m.start(), h)).getbbox()): parts.append((at + b[0], b[1], at + b[2], b[3], sum(cols[at:m.start()]) * h / 255))
+        at = m.end()
+    tall = sorted(q[3] - q[1] for q in parts if q[2] - q[0] >= 8 and q[4] < .8 * (q[2] - q[0]) * (q[3] - q[1])); tall = tall[len(tall) // 2] if tall else 0; dirty = False
+    for x0, y0, x1, y1, n in parts:
+        bw, bh = x1 - x0, y1 - y0; dense = n / (bw * bh)
+        if (bw <= 2 and bh > 4) or (dense >= .86 and min(bw, bh) >= 5) or (tall and bw < .5 * bh and bh >= 1.25 * tall) or (bw <= 8 and dense < .3 and bh >= .7 * h): p.paste(color, (x0, 0, x1, h)); dirty = True
+    return mask() if dirty else ink
+
+SEEN = OrderedDict()
 def cut(img, box):
-    """The line, only as large as its ink: the same text is the same piece wherever it stands. None: nothing there."""
+    """What stands in this box, see _cut(). The same pixels are not taken apart twice."""
     x0, y0, x1, y1 = max(0, box[0] - 3), max(0, box[1] - 2), min(img.width, box[2] + 3), min(img.height, box[3] + 2)
-    p = img.crop((x0, y0, x1, y1)); color, share = paper(p)
-    ink = ImageChops.difference(p, Image.new("RGB", p.size, color)).convert("L").point([0] * 24 + [255] * 232).getbbox() if share > .2 else (0, 0, *p.size)
-    if not ink or ink[2] - ink[0] < 5 or ink[3] - ink[1] < 5: return None
-    a = (max(0, ink[0] - 1), max(0, ink[1] - 1), min(p.width, ink[2] + 1), min(p.height, ink[3] + 1)); return p.crop(a), (x0 + a[0], y0 + a[1]), color, share
+    p = img.crop((x0, y0, x1, y1)); key = hashlib.blake2b(p.tobytes() + b"%d" % p.width, digest_size=16).digest()
+    if key not in SEEN:
+        SEEN[key] = [(q, at, color, share, hashlib.blake2b(q.tobytes() + b"%d" % q.width, digest_size=16).digest()) for q, at, color, share in _cut(p)]
+        while len(SEEN) > 8000: SEEN.popitem(last=False)
+    SEEN.move_to_end(key); return [(q, (x0 + at[0], y0 + at[1]), color, share, k) for q, at, color, share, k in SEEN[key]]
+
+def _cut(p):
+    """The letters of a line, each piece only as large as its ink, so the same text is the same piece wherever it
+    stands: [(piece, (x, y), paper, share of paper)]. Two lines that touch the same picture are told apart."""
+    color, share = paper(p)
+    if share <= .3: return [(p, (0, 0), color, share)]
+    ink = _clean(p, color); b = ink.getbbox()
+    if not b: return []
+    bands = [(b[1], b[3])]
+    if b[3] - b[1] > 20:
+        rows_ = ink.crop((b[0], 0, b[2], p.height)).resize((1, p.height), Image.Resampling.BOX).tobytes(); bands, at = [], None
+        for y in range(b[1], b[3] + 1):
+            on = y < b[3] and rows_[y] > 0
+            if on and at is None: at = y
+            elif not on and at is not None: bands.append((at, y)); at = None
+        if len(bands) > 1 and min(q - r for r, q in bands) < 7: bands = [(b[1], b[3])]
+    out = []
+    for top, bottom in bands:
+        c = ink.crop((0, top, p.width, bottom)).getbbox()
+        if not c or c[2] - c[0] < 5 or bottom - top < 5: continue
+        a = (max(0, c[0] - 1), max(0, top - 1), min(p.width, c[2] + 1), min(p.height, bottom + 1)); out.append((p.crop(a), (a[0], a[1]), color, share))
+    return out
 
 def show(piece, color, share, k, gamma=1.0, normal=True):
     big = piece.resize((max(1, round(piece.width * k)), max(1, round(piece.height * k))), Image.Resampling.LANCZOS)
-    if share <= .2 or not normal: return big.convert("L")
+    if share <= .3 or not normal: return big.convert("L")
     ink = ImageChops.difference(big, Image.new("RGB", big.size, color)).convert("L"); top = ink.getextrema()[1] or 1
-    return ink.point([255 - min(255, round(255 * (v / top if v < top else 1) ** gamma)) for v in range(256)])
+    return ink.point([255 - (0 if v < .15 * top else min(255, round(255 * (v / top if v < top else 1) ** gamma))) for v in range(256)])
 
 def pack(pieces, most, gap=28, space=12, width=2400):
     """Pictures full of lines: [(canvas, [(number of the piece, x, y, w, h)])], none larger than `most`."""
@@ -69,16 +120,14 @@ class Once:
     async def __call__(self, img, boxes, ways=((READ_AT, 1.0),), normal=True, gap=28, space=12, sheets=1, dark_gamma=None, usual=None):
         cuts, order = {}, []
         for b in boxes:
-            c = cut(img, b)
-            if c is None: continue
-            piece, at, color, share = c; key = hashlib.blake2b(piece.tobytes() + b"%d %d" % piece.size, digest_size=16).digest(); order.append((key, at, piece.height)); cuts.setdefault(key, (piece, color, share))
+            for piece, at, color, share, key in cut(img, b): order.append((key, at, piece.height)); cuts.setdefault(key, (piece, color, share))
         new = [k for k in cuts if k not in self.known]; self.asked = len(new)
         if new:
             tall = sorted(cuts[k][0].height for k in new if cuts[k][0].height < 26); usual = usual or (tall[len(tall) // 2] if tall else 14)
             shown, who = [], []
             for high, gamma in ways:
                 for key in new:
-                    piece, color, share = cuts[key]; h = piece.height if piece.height <= 1.9 * usual else usual; k = min(3.0, max(high / h, 24 / 36 if h > 36 else 1.0 if h > 24 else 0)); g = gamma
+                    piece, color, share = cuts[key]; h = piece.height if piece.height <= 1.9 * usual else usual; k = high / usual if .6 * usual <= h <= 1.3 * usual else min(2.6, max(high / h, 24 / 36 if h > 36 else 1.0 if h > 24 else 0)); g = gamma
                     if dark_gamma and share > .2 and sum(color) < 384: g = gamma * dark_gamma
                     if piece.width * k > self.most - 60: k = (self.most - 60) / piece.width
                     shown.append(show(piece, color, share, k, g, normal)); who.append((key, k))
@@ -89,16 +138,16 @@ class Once:
                 rows = {}
                 for p in places: rows.setdefault(p[2], []).append(p)
                 tops = sorted(rows)
-                for line in lines:
+                for number, line in enumerate(lines):
                     for t, (x, y, w, h) in line:
                         cx, cy = x + w / 2, y + h / 2; top = max((r for r in tops if r <= cy + 4), default=tops[0])
                         n = min(rows[top], key=lambda p: max(p[1] - cx, cx - p[1] - p[3], 0)); key, k = who[n[0]]
-                        got.setdefault((key, n[0] // len(new)), []).append((t, ((x - n[1]) / k, (y - n[2]) / k, w / k, h / k)))
-            for key in new: self.known[key] = [sorted(got.get((key, way), []), key=lambda v: v[1][0]) for way in range(len(ways))]
+                        got.setdefault((key, n[0] // len(new)), {}).setdefault(number, []).append((t, ((x - n[1]) / k, (y - n[2]) / k, w / k, h / k)))
+            for key in new: self.known[key] = [[sorted(l, key=lambda v: v[1][0]) for l in got.get((key, way), {}).values()] for way in range(len(ways))]
             while len(self.known) > self.keep: self.known.popitem(last=False)
         out = []
         for key, (x0, y0), h in order:
-            if key in self.known: self.known.move_to_end(key); out += [[(t, (x0 + x, y0 + y, w, hh)) for t, (x, y, w, hh) in way] for way in self.known[key] if way]
+            if key in self.known: self.known.move_to_end(key); out += [[(t, (x0 + x, y0 + y, w, hh)) for t, (x, y, w, hh) in l] for way in self.known[key] for l in way]
         return out
 
 def rows(lines, reach=2.0):

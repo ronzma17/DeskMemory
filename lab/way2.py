@@ -35,7 +35,7 @@ VARIANTS = {"28": {}, "24": dict(ways=((24, 1.0),)), "32": dict(ways=((32, 1.0),
             "24 and 32/.7": dict(ways=((24, 1.0), (32, .7))), "28 and 28/.6": dict(ways=((28, 1.0), (28, .6))), "26 and 36": dict(ways=((26, 1.0), (36, 1.0)))}
 def look(img, options, most=2500, pic=1.5):
     lines, big = T.find(img); once = T.Once(sheet, most); flat, rough = [], []
-    for b in lines: c = T.cut(img, b); (flat if c and c[3] >= .3 else rough).append(b)
+    for b in lines: c = T.cut(img, b); (flat if not c or c[0][3] > .3 else rough).append(b)
     usual = statistics.median([b[3] - b[1] for b in flat]) if flat else 14
     async def go():
         parts = [once(img, flat, **options)]

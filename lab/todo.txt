@@ -1,3 +1,1 @@
-lab/why.py calendar,shop,c_wx_promise,c_d_ding,c_d_wx_dark_me,photos,settings FHD_100
-lab/why.py shop,sheet,search,c_wx_draft FHD_125
-lab/why.py admin UHD_150
+lab/way3.py FHD_100
