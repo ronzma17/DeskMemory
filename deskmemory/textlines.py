@@ -183,13 +183,19 @@ def _letters(p: Image.Image, color, labels: list) -> Image.Image:
     parts = _parts(ink)
     usual = sorted(d - c for a, c, b, d, n in parts if b - a >= 8 and n < .8 * (b - a) * (d - c))
     usual = usual[len(usual) // 2] if usual else 0
+    # The round ends of a frame come in twos. (On its own such a thing can be the left stroke of 儿.)
+    ends = [parts[0], parts[-1]] if len(parts) > 2 else []
+    if not all(b - a < .5 * (d - c) and n < .42 * (b - a) * (d - c) and d - c >= .9 * usual for a, c, b, d, n in ends):
+        ends = []
     dirty = False
-    for i, (a, c, b, d, n) in enumerate(parts):
+    for part in parts:
+        a, c, b, d, n = part
         wide, high = b - a, d - c
-        dense, at_the_end = n / (wide * high), i in (0, len(parts) - 1)
-        if (wide <= 2 and high > 4                                      # a hairline
+        dense = n / (wide * high)
+        if (part in ends
+                or wide <= 2 and high > 4                               # a hairline
                 or dense >= .86 and min(wide, high) >= 5                # a full block: the edge of a photo
-                or usual and wide < .5 * high and high >= (.9 if at_the_end and dense < .42 else 1.25) * usual     # the end of a frame
+                or usual and wide < .5 * high and high >= 1.25 * usual  # a bracket: what is left of a larger frame
                 or wide <= 8 and dense < .3 and high >= .7 * h):        # specks in two corners
             p.paste(color, (a, 0, b, h))
             dirty = True
