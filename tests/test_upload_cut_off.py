@@ -4,6 +4,7 @@ import json
 import os
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -33,11 +34,18 @@ class FakeGoogle:
 
     def __init__(self):
         self.sessions, self.files, self.n = {}, {}, 0
-        self.cut_at = None            # break the connection on this PUT (count of piece PUTs)
+        self.cut_at = None            # go offline on this piece PUT until the test reconnects
         self.on_cut = None
         self.puts, self.starts = 0, []
+        self.probes, self.delays = [], []
 
     def call(self, method, url, token, data=None, headers=None, timeout=120):
+        if method == "PUT" and headers["Content-Range"].startswith("bytes */"):
+            self.probes.append(url)
+        # The failed piece triggered on_cut once. Further requests, including
+        # status probes, cannot reach Google while the connection is down.
+        if self.cut_at is not None and self.puts >= self.cut_at:
+            raise drive.DriveError("can't reach Google Drive: offline")
         if method == "POST":
             self.n += 1
             meta = json.loads(data)
@@ -80,6 +88,9 @@ class FakeGoogle:
 @pytest.fixture
 def google(monkeypatch):
     g = FakeGoogle()
+    # Skip retry sleeps only in Drive. Other tests use real timers and threads.
+    clock = SimpleNamespace(monotonic=time.monotonic, time=time.time, sleep=g.delays.append)
+    monkeypatch.setattr(drive, "time", clock)
     monkeypatch.setattr(drive, "free_bytes", lambda token: 15_000_000_000)
     monkeypatch.setattr(drive, "_call", g.call)
     monkeypatch.setattr(drive, "CHUNK", 256 * 1024)
@@ -114,6 +125,25 @@ def _packs(d: Path):
     return sorted(p.name for p in d.glob("cloud-upload-*.tmp*"))
 
 
+def test_transient_cut_recovers_in_the_same_backup(google, memory):
+    d, s = memory
+    packed = []
+
+    def reconnect():
+        pending = json.loads(s.get_meta(cloud.PENDING))
+        packed.append((pending["session"], (d / pending["file"]).read_bytes()))
+        google.cut_at = None  # only this piece failed, so the first probe can succeed
+
+    google.cut_at, google.on_cut = 3, reconnect
+    result = cloud.cloud_backup(s, d, d / "screenmemory.db", Settings(), now=1e9)
+    (session, data), = packed
+    assert google.n == 1 and google.probes == [session] and google.delays == [1]
+    assert google.starts[:4] == [0, drive.CHUNK, 2 * drive.CHUNK, 2 * drive.CHUNK]
+    assert list(google.files) == [result["name"]]
+    assert google.files[result["name"]]["data"] == data
+    assert s.get_meta(cloud.PENDING) == "" and _packs(d) == []
+
+
 def test_cut_off_mid_upload_carries_on_from_where_google_stopped(google, memory, monkeypatch):
     d, s = memory
     google.cut_at = 3
@@ -122,6 +152,7 @@ def test_cut_off_mid_upload_carries_on_from_where_google_stopped(google, memory,
     assert google.files == {}                            # nothing half-sent shows up in Drive
     pend = json.loads(s.get_meta(cloud.PENDING))
     assert pend["session"] and (d / pend["file"]).is_file()
+    assert google.probes == [pend["session"]] * 2 and sum(google.delays) == 3
     packed = (d / pend["file"]).read_bytes()
 
     packs = []
@@ -144,6 +175,7 @@ def test_killed_mid_upload_carries_on_after_the_app_starts_again(google, memory)
     frozen = {}
 
     def kill():
+        assert not frozen, "status retries must not trigger the original cut again"
         frozen["meta"] = s.get_meta(cloud.PENDING)
         p = json.loads(frozen["meta"])
         frozen["file"] = (p["file"], (d / p["file"]).read_bytes())
