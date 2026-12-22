@@ -215,7 +215,7 @@ def _note_talk(store, cid, app, title, lines, img, windows, origin, ocr=None) ->
         return
     ox, oy = origin
     box = next(((l - ox, t - oy, r - ox, b - oy) for a, w, (l, t, r, b), *_ in windows if (a, w) == (app, title)), None)
-    again = getattr(ocr, "best_words", None)          # for small letters, and for a name or an "ok" too short to be noticed
+    again = getattr(ocr, "words_at_once", None)          # for small letters, and for a name or an "ok" too short to be noticed
     talk = talks.read(app, title, lines, img, box, again=again and (lambda piece, _, chinese: again(piece, chinese)))
     if talk:
         talks.keep(store, cid, talk)

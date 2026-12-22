@@ -1,0 +1,416 @@
+"""What the lines on the screen say: each line is read once, with its letters enlarged (12-22).
+
+Windows' recognition wants Chinese letters about 25 pixels high. At 100% display scaling they are 12 to 16, and
+of the two-character words on a screen only 58% could be found again later. Enlarging the whole screenshot helps,
+but the engine's time goes into the letters, and nine out of ten lines were on the screenshot before already.
+
+So the lines of text are found from the pixels alone (20 ms), each is cut out as tightly as its letters, and only
+those never seen before are read: enlarged, black on white, packed onto one sheet like a page of a book. The ones
+with Chinese in them are shown a second time, larger and bolder. What one way gets wrong the other often gets right.
+
+    find()    where the lines of text are, and the pictures
+    Reader    what they say, for one recognition engine
+
+Pictures (a photo, a video, a game) have no plain background to cut letters from. They are read as they are.
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+import time
+from array import array
+from collections import OrderedDict
+
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
+
+from .textnorm import normalize
+
+CELL = 4                  # pixels: how finely a row is looked at
+TALLEST = 60              # higher than this is no line of text
+PLAIN = .3                # share of the most common color. Lines of text have .4 to .75, photos about 0
+WAYS = ((26, 1.0), (32, .7))      # how high the letters are shown, and how much bolder their thin strokes (1: as they are)
+SHEET = 2400              # pixels: the longest side of a sheet
+KEEP = 6000               # lines remembered (about 400 bytes each)
+KEEP_SEC = 1800           # ... until they were off the screen for this long
+HAN = re.compile(r"[\u3400-\u9fff]")
+
+_BOX, _LANCZOS, _NEAREST = Image.Resampling.BOX, Image.Resampling.LANCZOS, Image.Resampling.NEAREST
+_INK = re.compile(rb"\xff+")
+
+
+def _beside(mask: Image.Image, by: int) -> Image.Image:
+    """The same mask, moved sideways."""
+    moved = ImageChops.offset(mask, by, 0)
+    moved.paste(0, (0, 0, by, mask.height) if by > 0 else (mask.width + by, 0, mask.width, mask.height))
+    return moved
+
+
+def find(img: Image.Image) -> tuple[list, list]:
+    """(the lines of text, the pictures), as boxes. Letters have upright edges close to each other."""
+    gray = img.convert("L")
+    w, h = gray.size
+    across = w // CELL
+    if across < 6 or h < 8:
+        return [], []
+    edges = ImageChops.difference(gray, _beside(gray, 1)).point([0] * 22 + [255] * 234)
+    edges.paste(0, (0, 0, 1, h))
+    # Borders of cells and panes run through 28 rows and more without a break. Letters never do.
+    n = 14
+    if h >= 3 * n:
+        full = edges.resize((w, h // n), _BOX, (0, 0, w, h // n * n)).point([0] * 250 + [255] * 6)
+        border = ImageChops.darker(full, ImageChops.lighter(ImageChops.offset(full, 0, 1), ImageChops.offset(full, 0, -1)))
+        if border.getbbox():
+            edges = ImageChops.subtract(edges, border.resize((w, h // n * n), _NEAREST).crop((0, 0, w, h)))
+    ink = edges.resize((across, h), _BOX, (0, 0, across * CELL, h)).point([0] * 30 + [255] * 226)
+    near = ink
+    for _ in range(2):                                 # up to 16 pixels apart belongs together
+        near = ImageChops.lighter(near, ImageChops.lighter(_beside(near, 1), _beside(near, -1)))
+    lines, pictures = [], []
+    for x0, y0, x1, y1 in _connected(near):
+        if x1 - x0 <= 5:
+            continue
+        box = (max(0, (x0 + 1) * CELL), y0, min(w, (x1 - 1) * CELL), y1)
+        if 6 <= y1 - y0 <= TALLEST:
+            lines.append(box)
+        elif y1 - y0 > TALLEST:
+            _apart(edges, box, lines, pictures)
+    return lines, pictures
+
+
+def _connected(mask: Image.Image) -> list[tuple[int, int, int, int]]:
+    """Boxes around what is connected in a mask, row by row."""
+    w, h = mask.size
+    data = mask.tobytes()
+    going: list[list] = []                             # [left, top, right, last row, joined another one]
+    done: list[list] = []
+    for y in range(h + 1):
+        now = []
+        if y < h and any(row := data[y * w:(y + 1) * w]):
+            for m in _INK.finditer(row):
+                a, b = m.span()
+                touching = [c for c in going if c[0] < b and c[2] > a and not c[4]]
+                if touching:
+                    c = touching[0]
+                    for other in touching[1:]:
+                        c[0], c[1], c[2] = min(c[0], other[0]), min(c[1], other[1]), max(c[2], other[2])
+                        other[4] = True
+                    c[0], c[2], c[3] = min(c[0], a), max(c[2], b), y
+                else:
+                    now.append([a, y, b, y, False])
+        done += [c for c in going if not c[4] and c[3] < y]
+        going = [c for c in going if not c[4] and c[3] == y] + now
+    return [(x0, y0, x1, y1 + 1) for x0, y0, x1, y1, _ in done]
+
+
+def _gaps(profile: bytes, least: int) -> list[tuple[int, int]]:
+    """The stretches of a profile that have something in them, with at least so much nothing between them."""
+    out, at = [], 0
+    for m in re.finditer(rb"\x00{%d,}" % least, profile + b"\0" * least):
+        if m.start() > at:
+            out.append((at, m.start()))
+        at = m.end()
+    return out
+
+
+def _apart(edges: Image.Image, box, lines: list, pictures: list) -> None:
+    """Something high: a photo, or a photo with lines of text close to it. Those are told apart."""
+    left, top, right, bottom = box
+    part = edges.crop(box)
+    for a, b in _gaps(part.resize((part.width, 1), _BOX).point([0] + [255] * 255).tobytes(), 6):
+        column = part.crop((a, 0, b, part.height))
+        if b - a < 8:
+            continue
+        for c, d in _gaps(column.resize((1, part.height), _BOX).point([0] + [255] * 255).tobytes(), 2):
+            if d - c < 6:
+                continue
+            (lines if d - c <= TALLEST else pictures).append((left + a, top + c, left + b, top + d))
+
+
+def _paper(piece: Image.Image) -> tuple[tuple, float]:
+    """(its most common color, the share of it that has that color)"""
+    if piece.width * piece.height > 6000:
+        piece = piece.resize((min(piece.width, 150), min(piece.height, 40)), _NEAREST)
+    n, color = max(piece.getcolors(8192) or [(0, (255, 255, 255))])
+    return color, n / (piece.width * piece.height)
+
+
+def _letters(p: Image.Image, color) -> Image.Image:
+    """Where the letters of a piece are, as a mask. What is no letter is painted over in the piece itself:
+    frames, underlines, and the edges of colored labels and of pictures next to them."""
+    w, h = p.size
+    plain = Image.new("RGB", p.size, color)
+    faint = max(14, int(.17 * ImageChops.difference(p, plain).convert("L").getextrema()[1]))   # borders of cells
+
+    def look():
+        return ImageChops.difference(p, plain).convert("L").point([0] * faint + [255] * (256 - faint))
+    ink = look()
+    # Columns full of ink are borders, or beyond the edge of a label.
+    over = [(m.start(), 0, m.end(), h) for m in re.finditer(rb"[\xf6-\xff]+", ink.resize((w, 1), _BOX).tobytes())]
+    # So are rows with a run longer than any stroke. Strokes of two letters may touch, but a drawn line has one color all along.
+    long = re.compile(rb"\xff{%d,}" % max(22, int(1.25 * h)))
+    if long.search(data := ink.tobytes()):
+        gray = p.convert("L")
+        even = ImageChops.difference(gray, ImageChops.offset(gray, 1, 0)).point([255] * 5 + [0] * 251)
+        data = ImageChops.darker(ink, even).tobytes()
+        over += [(max(0, m.start() - 1), y, m.end(), y + 1) for y in range(h) for m in long.finditer(data[y * w:(y + 1) * w])]
+    if over:
+        c = max(6, h // 4)                             # and the round corners of the label
+        for box in (*over, (0, 0, c, c), (w - c, 0, w, c), (0, h - c, c, h), (w - c, h - c, w, h)):
+            p.paste(color, box)
+        ink = look()
+    # What stands apart from the letters and is none.
+    columns = ink.resize((w, 1), _BOX).tobytes()
+    parts = []
+    for a, b in _gaps(columns, max(5, min(h, 18) // 3)):
+        if box := ink.crop((a, 0, b, h)).getbbox():
+            parts.append((a + box[0], a + box[2], box[3] - box[1], sum(columns[a:b]) * h / 255))
+    usual = sorted(high for a, b, high, n in parts if b - a >= 8 and n < .8 * (b - a) * high)
+    usual = usual[len(usual) // 2] if usual else 0
+    dirty = False
+    for a, b, high, n in parts:
+        wide, dense = b - a, n / ((b - a) * high)
+        if (wide <= 2 and high > 4                                      # a hairline
+                or dense >= .86 and min(wide, high) >= 5                # a full block: the edge of a photo
+                or usual and wide < .5 * high and high >= 1.25 * usual  # the round end of a frame
+                or wide <= 8 and dense < .3 and high >= .7 * h):        # specks in two corners
+            p.paste(color, (a, 0, b, h))
+            dirty = True
+    return look() if dirty else ink
+
+
+def _cut(p: Image.Image) -> list | None:
+    """The letters on a piece of the screen, each line of them only as large as its ink: [(picture, (x, y), color)].
+    None: it has no plain background."""
+    color, share = _paper(p)
+    if share <= PLAIN:
+        return None
+    ink = _letters(p, color)
+    box = ink.getbbox()
+    if not box:
+        return []
+    bands = [(box[1], box[3])]
+    if box[3] - box[1] > 20:                           # two lines that touch the same picture come as one
+        rows = _gaps(ink.resize((1, p.height), _BOX).point([0] + [255] * 255).tobytes(), 1)
+        if min(b - a for a, b in rows) >= 7:           # else 二 would be two lines
+            bands = rows
+    out = []
+    for top, bottom in bands:
+        line = ink.crop((0, top, p.width, bottom)).getbbox()
+        if line and line[2] - line[0] >= 5 and bottom - top >= 5:
+            at = max(0, line[0] - 1), max(0, top - 1)
+            out.append((p.crop((*at, min(p.width, line[2] + 1), min(p.height, bottom + 1))), at, color))
+    return out
+
+
+def _shown(piece: Image.Image, color, k: float, bold: float) -> Image.Image:
+    """k times as large, black on white with full contrast."""
+    big = piece.resize((max(1, round(piece.width * k)), max(1, round(piece.height * k))), _LANCZOS)
+    ink = ImageChops.difference(big, Image.new("RGB", big.size, color)).convert("L")
+    most = ink.getextrema()[1] or 1
+    return ink.point([255 - (0 if v < .15 * most else min(255, round(255 * min(1.0, v / most) ** bold))) for v in range(256)])
+
+
+def _sheets(shown: list[Image.Image], longest: int) -> list[tuple[Image.Image, list]]:
+    """Pictures side by side in rows on as few sheets as possible: [(sheet, [(number, x, y, width)])]."""
+    edge, beside, below = 24, 28, 12
+    sheets, places, x, y, tall = [], [], edge, edge, 0
+
+    def close():
+        if places:
+            sheet = Image.new("RGB", (max(p[1] + p[3] for p in places) + edge, y + tall + edge), (255, 255, 255))
+            for n, px, py, _ in places:
+                sheet.paste(shown[n], (px, py))
+            sheets.append((sheet, list(places)))
+            places.clear()
+    for n, p in enumerate(shown):
+        if x > edge and x + p.width > longest - edge:
+            x, y, tall = edge, y + tall + below, 0
+        if y + p.height > longest - edge and places:
+            close()
+            x, y, tall = edge, edge, 0
+        places.append((n, x, y, p.width))
+        x, tall = x + p.width + beside, max(tall, p.height)
+    close()
+    return sheets
+
+
+def _together(boxes: list, size: tuple[int, int], grid: int = 32) -> list[tuple[int, int, int, int]]:
+    """Boxes that are close to each other, as one."""
+    if not boxes:
+        return []
+    mask = Image.new("L", (size[0] // grid + 1, size[1] // grid + 1), 0)
+    draw = ImageDraw.Draw(mask)
+    for x0, y0, x1, y1 in boxes:
+        draw.rectangle((x0 // grid, y0 // grid, (x1 - 1) // grid, (y1 - 1) // grid), fill=255)
+    out = []
+    for a, b, c, d in _connected(mask.filter(ImageFilter.MaxFilter(3))):
+        inside = [q for q in boxes if a <= (q[0] + q[2]) / 2 / grid < c and b <= (q[1] + q[3]) / 2 / grid < d]
+        if inside:
+            out.append((max(0, min(q[0] for q in inside) - 4), max(0, min(q[1] for q in inside) - 4),
+                        min(size[0], max(q[2] for q in inside) + 4), min(size[1], max(q[3] for q in inside) + 4)))
+    return out
+
+
+def _pixels(piece: Image.Image, kind: bytes = b"") -> bytes:
+    """The same for the same picture."""
+    return hashlib.blake2b(piece.tobytes() + b"%d" % piece.width + kind, digest_size=16).digest()
+
+
+def plain_text(lines: list) -> str:
+    """Only the letters and digits, to compare two readings."""
+    return re.sub(r"[\W_]+", "", normalize(" ".join(t for line in lines for t, _ in line)))
+
+
+def _small(lines: list, dx: float = 0, dy: float = 0) -> tuple[str, bytes]:
+    """Lines of words as one string and one row of numbers: a tenth of the memory."""
+    places = array("h", (round(v) for line in lines for _, (x, y, w, h) in line for v in (x + dx, y + dy, max(1, w), max(1, h))))
+    return "\n".join("\t".join(re.sub(r"[\t\n]", " ", t) for t, _ in line) for line in lines), places.tobytes()
+
+
+def _large(kept: tuple[str, bytes], dx: int, dy: int, size: tuple[int, int]) -> list:
+    """Back again, at a place on the screen and never outside of it."""
+    text, places = kept
+    if not text:
+        return []
+    numbers, out = iter(array("h", places)), []
+    for line in text.split("\n"):
+        words = []
+        for t in line.split("\t"):
+            x, y, w, h = next(numbers) + dx, next(numbers) + dy, next(numbers), next(numbers)
+            x0, y0 = min(max(0, x), size[0] - 1), min(max(0, y), size[1] - 1)
+            words.append((t, (x0, y0, max(1, min(x + w, size[0]) - x0), max(1, min(y + h, size[1]) - y0))))
+        out.append(words)
+    return out
+
+
+def _rows(lines: list, reach: float = 1.5) -> list:
+    """Pieces that stand close to each other in one row are one line again, from top to bottom."""
+    out: list[list] = []
+    for line in sorted(lines, key=lambda q: (q[0][1][1] + q[0][1][3] / 2, q[0][1][0])):
+        x0, x1 = line[0][1][0], max(b[0] + b[2] for _, b in line)
+        y0, y1 = min(b[1] for _, b in line), max(b[1] + b[3] for _, b in line)
+        for o in reversed(out[-40:]):
+            a0, a1, b0, b1, words = o
+            apart = max(x0 - a1, a0 - x1)
+            if (min(y1, b1) - max(y0, b0) > .5 * min(y1 - y0, b1 - b0)
+                    and -.3 * (b1 - b0) < apart < reach * max(y1 - y0, b1 - b0)):
+                o[:] = [min(x0, a0), max(x1, a1), min(y0, b0), max(y1, b1), sorted(words + line, key=lambda w: w[1][0])]
+                break
+        else:
+            out.append([x0, x1, y0, y1, line])
+    return [o[4] for o in out]
+
+
+class Reader:
+    """Reads screens with one engine and remembers what each line on them says, as long as it is around.
+    A line is known by its pixels, so scrolling and going back to a window cost next to nothing."""
+
+    def __init__(self, engine, clock=time.monotonic):
+        self.engine, self.clock = engine, clock
+        self.known: OrderedDict[bytes, list] = OrderedDict()     # pixels -> [last seen, what stands there]
+        self.usual = 13                                # how high a line of letters is here
+
+    def forget(self) -> None:
+        self.known.clear()
+
+    def tidy(self) -> None:
+        """What was not on the screen for half an hour is forgotten."""
+        old = self.clock() - KEEP_SEC
+        while self.known and (len(self.known) > KEEP or next(iter(self.known.values()))[0] < old):
+            self.known.popitem(last=False)
+
+    def _remember(self, key: bytes, what) -> list:
+        self.known[key] = entry = [self.clock(), what]
+        self.known.move_to_end(key)
+        return entry
+
+    async def _sheet(self, pieces: list, way) -> list[list]:
+        """What stands on each of these pieces, shown in this way: lines of words, as places on the piece."""
+        high, bold = way
+        longest = min(SHEET, getattr(self.engine, "max_dim", SHEET))
+        shown, scale = [], []
+        for p, _, color in pieces:
+            # One size of letters for most of them. A line without high letters ("name") would become too large.
+            k = high / (self.usual if .6 * self.usual <= p.height <= 1.3 * self.usual else p.height)
+            k = min(max(min(k, 2.6), min(1.0, 40 / p.height)), (longest - 60) / p.width)
+            shown.append(_shown(p, color, k, bold))
+            scale.append(k)
+        said: list[dict] = [{} for _ in pieces]
+        for sheet, places in _sheets(shown, longest):
+            rows: dict[int, list] = {}
+            for place in places:
+                rows.setdefault(place[2], []).append(place)
+            tops = sorted(rows)
+            for number, line in enumerate(await self.engine.read_image_async(sheet)):
+                for t, (x, y, w, h) in line:
+                    middle, top = x + w / 2, max((v for v in tops if v <= y + h / 2 + 4), default=tops[0])
+                    n, px, py, _ = min(rows[top], key=lambda q: max(q[1] - middle, middle - q[1] - q[3], 0))
+                    k = scale[n]
+                    said[n].setdefault(number, []).append((t, ((x - px) / k, (y - py) / k, w / k, h / k)))
+        return [[sorted(line, key=lambda word: word[1][0]) for line in lines.values()] for lines in said]
+
+    async def _read_new(self, new: dict[bytes, list | None]) -> dict:
+        """What lines say that were never seen. new: {pixels: its pieces, see _cut()}"""
+        pieces = [(key, part) for key, parts in new.items() for part in parts or ()]
+        if len(pieces) >= 8:
+            heights = sorted(part[0].height for _, part in pieces)
+            self.usual = heights[len(heights) // 2]
+        said: dict[bytes, list | None] = {key: None if parts is None else [] for key, parts in new.items()}
+        if not pieces:
+            return said
+        first = await self._sheet([part for _, part in pieces], WAYS[0])
+        # Chinese, or so little that it could be. The English engine reads English well enough.
+        again = [i for i, lines in enumerate(first) if len(text := plain_text(lines)) < 4 or HAN.search(text)]
+        second = dict(zip(again, await self._sheet([pieces[i][1] for i in again], WAYS[1]))) if again else {}
+        for i, (key, (_, (dx, dy), _)) in enumerate(pieces):
+            best, other = first[i], second.get(i, [])
+            a, b = plain_text(best), plain_text(other)
+            if len(HAN.findall(b)) > len(HAN.findall(a)) or not a:
+                best, other = other, best
+            said[key].append((_small(best, dx, dy), _small(other, dx, dy) if a and b and a != b else ("", b"")))
+        return said
+
+    async def _picture(self, img, box, larger: float) -> list:
+        """A picture as it is, a little larger where the letters around it are small: lines of words."""
+        piece = img.crop(box)
+        key = _pixels(piece, b"picture")
+        entry = self.known.get(key)
+        if entry is None:
+            shown = piece if larger == 1 else piece.resize((round(piece.width * larger), round(piece.height * larger)), _LANCZOS)
+            lines = [[(t, tuple(v / larger for v in place)) for t, place in line] for line in await self.engine.read_image_async(shown)]
+            entry = [0, _small(lines)]
+        return _large(self._remember(key, entry[1])[1], box[0], box[1], img.size)
+
+    async def read(self, img: Image.Image, found=None, cuts: dict | None = None) -> tuple[list, list]:
+        """(the lines on a screen from top to bottom, what else some of them could say). A line is a list of
+        (word, (x, y, w, h)), as from the engine itself. found: find(img). cuts: shared by the engines that
+        read this same screen, so its lines are taken apart once."""
+        lines, pictures = found or find(img)
+        cuts = {} if cuts is None else cuts
+        marks, new = [], {}
+        for x0, y0, x1, y1 in lines:
+            box = max(0, x0 - 3), max(0, y0 - 2), min(img.width, x1 + 3), min(img.height, y1 + 2)
+            piece = img.crop(box)
+            key = _pixels(piece)
+            marks.append((key, box))
+            if key not in self.known and key not in new:
+                new[key] = cuts[key] if key in cuts else cuts.setdefault(key, _cut(piece))
+        said = await self._read_new(new)               # nothing is remembered if this fails
+        best, other, rough, heights = [], [], list(pictures), []
+        for key, box in marks:
+            what = self._remember(key, said[key] if key in said else self.known[key][1])[1]
+            if what is None:
+                rough.append(box)
+                continue
+            heights.append(box[3] - box[1] - 4)
+            for main, more in what:
+                best += _large(main, box[0], box[1], img.size)
+                other += _large(more, box[0], box[1], img.size)
+        best = _rows(best)
+        small = not heights or sorted(heights)[len(heights) // 2] < 19
+        for box in _together(rough, img.size):
+            wide, tall = box[2] - box[0], box[3] - box[1]
+            if wide >= 40 and tall >= 14:
+                best += await self._picture(img, box, 1.5 if small and wide * tall <= 1_200_000 else 1)
+        self.tidy()
+        return best, other

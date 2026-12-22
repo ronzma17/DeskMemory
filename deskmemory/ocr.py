@@ -10,9 +10,12 @@ import io
 import math
 import re
 import sys
+import threading
 
 from PIL import Image
 
+from . import textlines
+from .redact import join_words
 from .textnorm import normalize
 
 # Kept as a name so older code/tests still work; see textnorm.py for the rules.
@@ -37,6 +40,9 @@ class WindowsOcr:
         self.engine = engine
         self.language = engine.recognizer_language.language_tag
         self.max_dim = OcrEngine.max_image_dimension
+        # Chinese letters are too small for it on many screens: line by line and enlarged, see textlines.py.
+        self.by_lines = lang_kind(self.language) != "other"
+        self._busy = threading.Lock()
 
     def recognize(self, img: Image.Image) -> str:
         return asyncio.run(self.recognize_async(img))
@@ -71,13 +77,27 @@ class WindowsOcr:
 
         decoder = await BitmapDecoder.create_async(stream)
         bitmap = await decoder.get_software_bitmap_async()
-        result = await self.engine.recognize_async(bitmap)
+        # An engine refuses a second picture while it reads one. Imports and selecting text share theirs.
+        while not self._busy.acquire(blocking=False):
+            await asyncio.sleep(.005)
+        try:
+            result = await self.engine.recognize_async(bitmap)
+        finally:
+            self._busy.release()
         lines = [[(w.text, (w.bounding_rect.x, w.bounding_rect.y,
                             w.bounding_rect.width, w.bounding_rect.height))
                   for w in line.words] for line in result.lines]
         lines = turned_back(lines, result.text_angle, (bitmap.pixel_width, bitmap.pixel_height))
         # One line of screen text per line of output (result.text joins with spaces).
         return clean_text("\n".join(line.text for line in result.lines)), lines
+
+
+    async def read_image_async(self, img: Image.Image) -> list:
+        """The lines of words on a picture, with their places on it."""
+        fitted = self.fit(img)
+        k = img.width / fitted.width
+        lines = (await self.read_bytes_async(encode_for_ocr(fitted)))[1]
+        return lines if k == 1 else [[(t, tuple(v * k for v in place)) for t, place in line] for line in lines]
 
 
 def turned_back(lines: list, degrees: float | None, size: tuple[int, int]) -> list:
@@ -224,48 +244,83 @@ class MultiOcr:
         self.languages = [e.language for e in self.engines]
 
     def recognize(self, img: Image.Image) -> str:
-        return self.recognize_full(img)[0]
+        """The text of a picture somebody chose. It may be a photo of a page, so all engines also see it as it is."""
+        text = self.recognize_full(img)[0]
+        lined = [e for e in self.engines if getattr(e, "by_lines", False)]
+        return "\n".join([text, *(r[0] for r in asyncio.run(self._at_once(img, lined)))]) if lined else text
 
     def recognize_full(self, img: Image.Image, only: list[str] | None = None) -> tuple[str, list]:
         """(all engines' text, all engines' words with positions in `img` pixels).
         only (12-10): just these languages (LangPlan); self.last_by_lang = what each one read."""
-        return asyncio.run(self._recognize_all(img, only))
+        engines, results = asyncio.run(self._recognize_all(img, only))
+        self.last_by_lang = {e.language: r[0] for e, r in zip(engines, results)}
+        self.last_lines = self._one_of(results)
+        return "\n".join(r[0] for r in results), [line for r in results for line in r[1]]
 
-    def best_words(self, img: Image.Image, chinese: bool | None = None) -> list:
-        """12-10: words with positions from ONE engine (the one that read the most), for
-        selecting text in a screenshot: [[(word, (x, y, w, h)), ...] per line], in `img` pixels.
-        12-21: but Chinese wins: the English engine makes "ilJ" of 刘芳, which is longer.
+    @staticmethod
+    def _one_of(results: list) -> list:
+        """The reading of one engine, for whoever needs each line once: the one that saw the most
+        Chinese on a Chinese screen (it reads English and numbers too), else the first."""
+        han = [len(CJK.findall(r[0])) for r in results]
+        return results[han.index(max(han))][2] if max(han, default=0) >= 6 else results[0][2] if results else []
+
+    def best_words(self, img: Image.Image) -> list:
+        """12-10: words with positions from ONE engine, for selecting text in a screenshot:
+        [[(word, (x, y, w, h)), ...] per line], in `img` pixels."""
+        return self._one_of(asyncio.run(self._recognize_all(img))[1])
+
+    def words_at_once(self, img: Image.Image, chinese: bool | None = None) -> list:
+        """12-21: the same for a small picture made to be read (talks.py), as it is.
         chinese: known to be so (or not), then the other engines don't have to run."""
-        return asyncio.run(self._best(img, chinese))
-
-    async def _best(self, img: Image.Image, chinese: bool | None = None) -> list:
         engines = [e for e in self.engines if chinese is None or (lang_kind(e.language) != "other") == chinese] or self.engines
-        fitted = min(engines, key=lambda e: e.max_dim).fit(img)
-        scale = img.width / fitted.width
-        data = encode_for_ocr(fitted)
-        results = await asyncio.gather(*(e.read_bytes_async(data) for e in engines))
+        results = asyncio.run(self._at_once(img, engines))
         size = lambda r: len("".join(r[0].split()))
-        han = max(results, key=lambda r: len(CJK.findall(r[0])), default=("", []))
+        han = max(results, key=lambda r: len(CJK.findall(r[0])), default=("", [], []))
         n, most = len(CJK.findall(han[0])), max(map(size, results), default=0)
-        # Without Chinese the first engine that read (nearly) everything: English comes first.
-        best = han if n >= 6 or 2 * n > size(han) else next((r for r in results if size(r) >= .8 * most), ("", []))
-        return [[(t, (x * scale, y * scale, w * scale, h * scale)) for t, (x, y, w, h) in line] for line in best[1]]
+        # Chinese wins: the English engine makes "ilJ" of 刘芳, which is longer. Without Chinese the first engine
+        # that read (nearly) everything: English comes first.
+        return (han if n >= 6 or 2 * n > size(han) else next((r for r in results if size(r) >= .8 * most), ("", [], [])))[2]
 
-    async def _recognize_all(self, img: Image.Image, only: list[str] | None = None) -> tuple[str, list]:
+    def forget(self) -> None:
+        """Nothing that was read stays in memory."""
+        for reader in self.__dict__.get("readers", {}).values():
+            reader.forget()
+
+    async def _recognize_all(self, img: Image.Image, only: list[str] | None = None) -> tuple[list, list]:
+        """(the engines that ran, what each one read: (text, lines, lines without second readings))"""
         engines = [e for e in self.engines if only is None or e.language in only] or self.engines
+        img = img if img.mode == "RGB" else img.convert("RGB")
+        lined = [e for e in engines if getattr(e, "by_lines", False)]
+        found = textlines.find(img) if lined else ([], [])
+        if not any(found):                             # a blank screen, or a tiny picture
+            lined = []
+        at_once = [e for e in engines if e not in lined]
+        cuts: dict = {}
+        # gather() starts all engines at once; Windows runs them on its own
+        # thread pool, so total time is close to the SLOWEST engine, not the sum.
+        first, *rest = await asyncio.gather(self._at_once(img, at_once), *(self._by_lines(e, img, found, cuts) for e in lined))
+        read = dict(zip(map(id, [*at_once, *lined]), [*first, *rest]))
+        return engines, [read[id(e)] for e in engines]
+
+    async def _at_once(self, img: Image.Image, engines: list) -> list:
+        """The whole picture as it is, by each of these engines."""
+        if not engines:
+            return []
         # Encode ONCE and share the bytes (previously each engine encoded its own copy).
         fitted = min(engines, key=lambda e: e.max_dim).fit(img)
         scale = img.width / fitted.width  # if we had to shrink it, positions scale back
         data = encode_for_ocr(fitted)
-        # gather() starts all engines at once; Windows runs them on its own
-        # thread pool, so total time is close to the SLOWEST engine, not the sum.
         results = await asyncio.gather(*(e.read_bytes_async(data) for e in engines))
-        self.last_by_lang = {e.language: r[0] for e, r in zip(engines, results)}
-        text = "\n".join(r[0] for r in results)
-        read = [[[(t, (x * scale, y * scale, w * scale, h * scale)) for t, (x, y, w, h) in line] for line in r[1]]
-                for r in results]
-        # The reading of one engine, for whoever needs each line once: the one that saw the most
-        # Chinese on a Chinese screen (it reads English and numbers too), else the first.
-        han = [len(CJK.findall(r[0])) for r in results]
-        self.last_lines = read[han.index(max(han))] if max(han, default=0) >= 6 else read[0] if read else []
-        return text, [line for lines in read for line in lines]
+        lines = [[[(t, (x * scale, y * scale, w * scale, h * scale)) for t, (x, y, w, h) in line] for line in r[1]] for r in results]
+        return [(r[0], found, found) for r, found in zip(results, lines)]
+
+    async def _by_lines(self, engine, img: Image.Image, found, cuts: dict) -> tuple:
+        """Line by line and enlarged (textlines.py). If that fails, the screen as it is, as it was until 12-22."""
+        readers = self.__dict__.setdefault("readers", {})
+        reader = readers.get(id(engine)) or readers.setdefault(id(engine), textlines.Reader(engine))
+        try:
+            best, other = await reader.read(img, found, cuts)
+        except Exception as e:                         # noqa: BLE001 (a screen read less well is better than none)
+            print(f"[ocr] line by line didn't work, read at once instead: {type(e).__name__}")
+            return (await self._at_once(img, [engine]))[0]
+        return clean_text("\n".join(join_words(line)[0] for line in best + other)), best + other, best
