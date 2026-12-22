@@ -409,7 +409,8 @@ def needed(data_dir: Path, master: bytes) -> dict[str, dict[str, str]]:
                 entries = out.setdefault(pack, {})
                 name = media_path(entry or rel)
                 if name in entries and entries[name] != rel:
-                    raise drive.DriveError("Drive backup incomplete: ambiguous pack entry")
+                    raise drive.DriveError("Drive backup incomplete: ambiguous pack entry",
+                                           reason="invalid", stage="download")
                 entries[name] = rel
         return out
     finally:
@@ -425,11 +426,13 @@ def fill(data_dir: Path, master: bytes, token: str | None, progress=None, *, all
     if not want:
         return {"screenshots": 0, "packs": 0}
     if not token:
-        raise drive.DriveError("Drive backup incomplete: sign in again to download the pictures")
+        raise drive.DriveError("Drive backup incomplete: sign in again to download the pictures",
+                               reason="auth", stage="download")
     ids = {f["name"]: f for f in drive.list_packs(token)}
     missing = want.keys() - ids.keys()
     if missing and not allow_text_only:
-        raise drive.DriveError("Drive backup incomplete: a required pack is missing")
+        raise drive.DriveError("Drive backup incomplete: a required pack is missing",
+                               reason="missing", stage="download")
     total = sum(int(ids[p].get("size") or 0) for p in want if p in ids)
     done, n = 0, 0
     for pack, rels in want.items():
@@ -464,14 +467,17 @@ def fill(data_dir: Path, master: bytes, token: str | None, progress=None, *, all
                         if rel.startswith("shots/"):
                             from . import delta
                             if delta.is_delta(raw):
-                                raise drive.DriveError("Drive backup incomplete: dependent screenshot in pack")
+                                raise drive.DriveError("Drive backup incomplete: dependent screenshot in pack",
+                                                       reason="invalid", stage="download")
                         target.write_bytes(blob)
                     del rels[entry]
                     n += 1
                 if rels:
-                    raise drive.DriveError("Drive backup incomplete: a pack is missing an expected file")
+                    raise drive.DriveError("Drive backup incomplete: a pack is missing an expected file",
+                                           reason="missing", stage="download")
         except (zipfile.BadZipFile, InvalidTag):
-            raise drive.DriveError("Drive backup incomplete: damaged pack") from None
+            raise drive.DriveError("Drive backup incomplete: damaged pack",
+                                   reason="invalid", stage="download") from None
         finally:
             tmp.unlink(missing_ok=True)
     return {"screenshots": n, "packs": len(want) - len(missing), "incomplete": bool(missing)}

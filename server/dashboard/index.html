@@ -31,6 +31,7 @@
 <nav aria-label="管理页面">
 <button data-page="home">概览</button><button data-page="users">用户</button>
 <button data-page="events">动态</button><button data-page="billing">付款</button>
+<button data-page="diagnostics">诊断</button>
 </nav>
 <main>
 <div class="heading"><h1 id="title"></h1><span id="stamp"></span></div>
@@ -43,6 +44,14 @@
 <label><input type="checkbox" role="switch" id="showEmails" autocomplete="off">显示完整邮箱</label>
 <input id="exclude" type="search" placeholder="排除邮箱关键词或编号，逗号分隔" aria-label="排除邮箱关键词或编号" maxlength="256" autocomplete="off" spellcheck="false">
 <small id="saveNote" role="status"></small>
+</div>
+<div id="diagFilter" hidden>
+<select id="diagDays" aria-label="诊断时间范围"><option value="1">今天</option><option value="7" selected>近 7 天</option><option value="30">近 30 天</option></select>
+<select id="diagModule" aria-label="诊断模块"></select>
+<select id="diagOS" aria-label="操作系统"></select>
+<select id="diagVersion" aria-label="客户端版本"></select>
+<select id="diagOutcome" aria-label="Drive 结果"><option value="">全部结果</option><option value="failed">Drive 操作失败</option><option value="recovered">Drive 重试恢复</option></select>
+<button id="diagReset">清除筛选</button>
 </div>
 <div id="view"></div>
 <div id="paging" hidden><button id="prev">上一页</button><span></span><button id="next">下一页</button></div>

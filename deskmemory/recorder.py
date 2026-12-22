@@ -865,6 +865,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                     cloud_busy.set()
 
                     def run_cloud(s=settings) -> None:
+                        st = None
                         try:
                             st = Store(cfg.db_path)
                             # 12-09: only the computer using the account uploads, and only over the
@@ -875,48 +876,44 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                             who = (relay_post(cfg.data_dir, "/v1/me", None) or {}).get("user") or ""
                             if owner and who and owner.lower() != who.lower():
                                 cloud.hold(st)
-                                st.close()
                                 print("[cloud] signed in as another account than this memory's: no upload")
                                 return
                             beat = relay_post(cfg.data_dir, "/v1/device/beat", {"device": dev})
                             if beat.get("active") is not True:
                                 cloud.hold(st)
-                                st.close()
                                 print("[cloud] the account is in use on another computer: no upload")
                                 return
-                            if not cloud.safe_to_upload(st, cloud.drive_token(cfg.data_dir, s)):
+                            with diagnostics.observe_drive(cfg.data_dir, st):
+                                safe = cloud.safe_to_upload(st, cloud.drive_token(cfg.data_dir, s))
+                            if not safe:
                                 st.set_meta("acct_behind", "1")
                                 cloud.hold(st)
-                                st.close()
                                 print("[cloud] another computer uploaded since: merge first (the app asks)")
                                 return
                             r = cloud.cloud_backup(st, cfg.data_dir, cfg.db_path, s)
                             if beat.get("active"):
                                 relay_post(cfg.data_dir, "/v1/device/beat", {"device": dev, "uploaded": True})
-                            st.close()
                             print(f"[cloud] {r['name'] or 'new screenshots only'}: {r['bytes'] / 1e6:,.0f} MB to Google Drive")
                         except Exception as e:
                             from . import drive
                             if not isinstance(e, cloud.Stopped):
-                                diagnostics.record(cfg.data_dir, "backup", e)
-                            if drive.is_full(e):             # 12-09: say so in the app, retry tomorrow
-                                try:
-                                    st2 = Store(cfg.db_path)
-                                    cloud.note_full(st2)
-                                    st2.close()
-                                except Exception:
-                                    pass
-                                print(f"[cloud] Google Drive is full; told the user, retry tomorrow: {type(e).__name__}")
-                            else:
-                                try:
-                                    st2 = Store(cfg.db_path)
-                                    cloud.hold(st2)
-                                    st2.close()
-                                except Exception:
-                                    pass
-                                print(f"[cloud] backup failed, will retry in an hour: {type(e).__name__}")
+                                diagnostics.record(cfg.data_dir, "backup", e, store=st)
+                            try:
+                                if st is None:
+                                    st = Store(cfg.db_path)
+                                if drive.is_full(e) and not isinstance(e, cloud.LowSpace):
+                                    cloud.note_full(st)
+                                else:
+                                    cloud.hold(st, max(3600, getattr(e, "retry_after", 0)))
+                            except Exception:
+                                pass
+                            print(f"[cloud] backup failed, will retry later: {type(e).__name__}")
                         finally:
-                            cloud_busy.clear()
+                            try:
+                                if st is not None:
+                                    st.close()
+                            finally:
+                                cloud_busy.clear()
                     threading.Thread(target=run_cloud, name="cloud", daemon=True).start()
             control.kept = st["kept"]
             # Sleep only what's left of the interval (OCR time counts toward it).

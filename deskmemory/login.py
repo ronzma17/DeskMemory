@@ -46,7 +46,10 @@ DRIVE_SCOPES = ("openid", "email", DRIVE_APPDATA)
 
 
 class LoginError(RuntimeError):
-    pass
+    def __init__(self, message, *, status=0, offline=False):
+        super().__init__(message)
+        self.status = status
+        self.offline = offline
 
 
 def _b64(b: bytes) -> str:
@@ -66,9 +69,10 @@ def _json(url: str, data: dict | None = None, timeout: float = 30) -> dict:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
-        raise LoginError(f"{url.split('/')[2]} said {e.code}: {e.read().decode(errors='replace')[:200]}") from None
+        raise LoginError(f"{url.split('/')[2]} said {e.code}: {e.read().decode(errors='replace')[:200]}",
+                         status=e.code) from None
     except (urllib.error.URLError, TimeoutError, OSError) as e:
-        raise LoginError(f"can't reach {url.split('/')[2]}: {e}") from None
+        raise LoginError(f"can't reach {url.split('/')[2]}: {e}", offline=True) from None
 
 
 def done_page(ok: bool) -> str:

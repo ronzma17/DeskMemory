@@ -706,7 +706,7 @@ class Api:
             from . import jobs
             if isinstance(e, jobs.Busy):
                 return {"error": "busy", "busy_with": e.what}
-            diagnostics.record(self.data_dir, "backup", e)
+            diagnostics.record(self.data_dir, "backup", e, store=self.store)
             return {"error": f"{type(e).__name__}: {e}"}
         return {"error": "no_backup_place"}
 
@@ -1311,10 +1311,12 @@ class Api:
                 "wait_for": self._waiting_for() if self._cloud.get("phase") == "wait" else None}
 
     def _cloud_why(self, e: Exception) -> str:
+        from . import cloud, drive
         reason = Api._classify_cloud_error(e)
-        if self is not None and reason in {"publish_unavailable", "identity_unavailable", "offline", "failed"}:
+        if self is not None and (isinstance(e, (drive.DriveError, cloud.NoDrive))
+                                 or reason in {"publish_unavailable", "identity_unavailable", "offline", "failed"}):
             codes = {"publish_unavailable": "service", "identity_unavailable": "service", "offline": "network"}
-            diagnostics.record(self.data_dir, "backup", e, code=codes.get(reason))
+            diagnostics.record(self.data_dir, "backup", e, code=codes.get(reason), store=getattr(self, "store", None))
         return reason
 
     @staticmethod
@@ -1335,7 +1337,12 @@ class Api:
         text = str(e)
         if text.startswith("Drive backup incomplete"):
             return "incomplete"
-        if drive.is_full(text):
+        if isinstance(e, drive.DriveError):
+            hint = {"auth": "signin", "permission": "need_drive", "network": "offline",
+                    "timeout": "offline", "storage": "drive_full"}.get(e.reason)
+            if hint:
+                return hint
+        if drive.is_full(e):
             return "drive_full"
         if "not enough free disk space" in text:          # 12-11: this PC's disk (jobs.need_room)
             return "disk_full"
@@ -1379,7 +1386,8 @@ class Api:
                 was = s.cloud_mode
                 s.cloud_mode = "convenient"
                 save_settings(self.data_dir, s)
-                self._link(st)
+                with diagnostics.observe_drive(self.data_dir, self.store):
+                    self._link(st)
                 st["done"] = True
             except Exception as e:                              # noqa: BLE001 (said on the page)
                 st["error"] = "stopped" if isinstance(e, JobStopped) else self._cloud_why(e)
@@ -1404,7 +1412,8 @@ class Api:
             return {"error": "off"}
         try:
             token = cloud.drive_token(self.data_dir, s)
-            free = drive.free_bytes(token)
+            with diagnostics.observe_drive(self.data_dir, self.store):
+                free = drive.free_bytes(token)
             st = self.storage()
             estimate = sum(st.get(k, 0) for k in ("shots_full", "shots_key", "uploads", "pics"))
             for name in ("screenmemory.db", "screenmemory.db-wal", "settings.json"):
@@ -1483,7 +1492,9 @@ class Api:
 
     def _manual_upload(self, s, full=False, progress=None, cancel=None):
         from . import cloud
-        if not cloud.safe_to_upload(self.store, cloud.drive_token(self.data_dir, s)):
+        with diagnostics.observe_drive(self.data_dir, self.store):
+            safe = cloud.safe_to_upload(self.store, cloud.drive_token(self.data_dir, s))
+        if not safe:
             with self.store.lock:
                 self.store.set_meta("acct_behind", "1")
             return {"error": "behind"}
@@ -1491,7 +1502,7 @@ class Api:
 
     def _cloud_now_failed(self, e: Exception) -> dict:
         from . import cloud
-        print(f"[cloud] backup now: {e}")
+        print(f"[cloud] backup now: {type(e).__name__}")
         why = self._cloud_why(e)
         if why == "drive_full":
             with self.store.lock:
@@ -1623,8 +1634,9 @@ class Api:
                 if device or not code:
                     token = ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE)
                 if device:
-                    r = cloud.restore(target, token, s.ai_relay_url, s, device=str(device),
-                                      drive_tok=cloud.drive_token(self.data_dir, s), progress=report)
+                    with diagnostics.observe_drive(self.data_dir, self.store):
+                        r = cloud.restore(target, token, s.ai_relay_url, s, device=str(device),
+                                          drive_tok=cloud.drive_token(self.data_dir, s), progress=report)
                     label = str(body.get("name") or device)
                 else:
                     src = Path(str(path))
@@ -1885,7 +1897,8 @@ class Api:
         def work() -> None:
             st = self._cloud
             try:
-                self._link(st)
+                with diagnostics.observe_drive(self.data_dir, self.store):
+                    self._link(st)
                 st["done"] = True
             except Exception as e:                          # noqa: BLE001 (said on the page)
                 st["error"] = "stopped" if isinstance(e, JobStopped) else self._cloud_why(e)

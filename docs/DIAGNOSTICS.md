@@ -25,3 +25,18 @@ Use the same Firestore project, USAGE_BACKEND=firestore, RELAY_DIAGNOSTICS_TO (d
 
 - Mac: deny recording, grant again and verify the next allowed capture. Check lock, unlock, screen saver and a system authentication prompt. Inspect the timeline for gaps on protected screens and resumed recording afterward.
 - Windows: verify normal capture, pause/resume, exclusions and capture after unlock. Ordinary permission errors on Windows still follow the normal diagnostic path.
+
+## Drive reports and recovery
+
+With automatic reports enabled, a desktop can send a closed set of Drive fields inside the existing backup code. An example is `drive.upload.rate.429.recovered.d1_7`. Both ends check the vocabulary, and the client rechecks the queue before sending. A 400 from an older relay falls back to `backup.runtime` for failures and skips recovery events. Deploy the relay before shipping the desktop build.
+
+- Stages cover quota checks, listing, uploads, downloads, cleanup and other Drive operations. Categories distinguish authentication, access, capacity, throttling, network, timeouts, server errors, missing items, invalid data and other errors. HTTP 0 means no status is available.
+- The age is measured from the last successfully backed-up database snapshot's pack time, excluding picture-only passes. Buckets are under 24 hours, 1–7 days, over 7 days, no saved record or unknown. Exact times, Drive file IDs, names, URLs, account identifiers and error text stay out of the report.
+- Each operation that succeeds after retry reports the first transient error once. A recovered operation contributes to the daily summary but never to burst alerts. A failure may be followed by a successful backup on a different run. Anonymous counters cannot establish that connection. Older `backup.runtime` counters do not reveal the cause or outcome.
+- Reads and uploads have two short retries for transient errors. Downloads have a separate capped resume schedule. A lost upload response is checked against the same session before sending more data. Never automatically replay a deletion. A failed cleanup after a confirmed upload leaves its backup timestamp intact and defers pack collection if older snapshots could still need those packs.
+
+## Read-only schedule check
+
+Run `python3 tools/check_diagnostic_scheduler.py` from an authenticated Cloud Shell. This prints serving revisions, yesterday's UTC processing marker and the results of two independent checks for production and Beta. It checks visible Scheduler locations for a direct OAuth POST to the matching private Cloud Run job in us-west1, then checks its command, required settings, most recent trigger and execution. It does not run a job, enable APIs, edit IAM, change projects or send mail.
+
+`REVIEW` or `UNKNOWN` requires investigation. Check permissions and any custom region, indirect trigger or command before creating another job. A processed day may have been handled by the relay's fallback, including days without any events. A successful run does not establish inbox delivery. Verify the subject in Resend when there were eligible events. Inspect bindings separately if a job was created from an older image.

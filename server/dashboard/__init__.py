@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from .data import list_emails, payments, registered_id, snapshot
+from .diagnostics import diagnostic_rows
 
 ROOT = Path(__file__).parent
 COOKIE = "__Host-dm-admin"
@@ -161,5 +162,11 @@ def install(app, relay):
     @router.get("/payments", dependencies=[Depends(require_admin)])
     def billing():
         return JSONResponse(payments(relay), headers=HEADERS)
+
+    @router.get("/diagnostics", dependencies=[Depends(require_admin)])
+    def diagnostics(days: str = "7"):
+        if days not in {"1", "7", "30"}:
+            raise HTTPException(400, "invalid date range")
+        return JSONResponse(diagnostic_rows(relay, int(days)), headers=HEADERS)
 
     app.include_router(router)

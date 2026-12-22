@@ -16,10 +16,14 @@ from __future__ import annotations
 
 import http.client
 import json
+import math
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager
+from contextvars import ContextVar
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 API = "https://www.googleapis.com/drive/v3/files"
@@ -28,28 +32,182 @@ PREFIX = "screenmemory-backup-"
 CHUNK = 8 * 1024 * 1024        # must be a multiple of 256 KB (Google's rule)
 
 
+def _reason(code: int, msg: str = "") -> str:
+    if is_full(msg):
+        return "storage"
+    if code == 401:
+        return "auth"
+    if code == 403:
+        return "permission"
+    if code == 429:
+        return "rate"
+    if code in (404, 410):
+        return "missing"
+    if 500 <= code < 600:
+        return "server"
+    if 400 <= code < 500:
+        return "invalid"
+    if "timed out" in msg.lower():
+        return "timeout"
+    return "network" if "can't reach Google Drive" in msg else "other"
+
+
 class DriveError(RuntimeError):
-    def __init__(self, msg: str, code: int = 0):
+    def __init__(self, msg: str, code: int = 0, *, reason=None, stage="other", retry_after=0):
         super().__init__(msg)
         self.code = code
+        self.reason = reason or _reason(code, msg)
+        self.stage = stage
+        self.retry_after = retry_after
+
+
+_observer = ContextVar("drive_retry_observer", default=None)
+
+
+@contextmanager
+def observe_retries(callback):
+    """Report the first transient error once, only if the whole operation succeeded."""
+    marker = _observer.set(callback)
+    try:
+        yield
+    finally:
+        _observer.reset(marker)
+
+
+class _Retries:
+    """One shared retry budget across all pages, chunks and status checks."""
+
+    def __init__(self, stage, check=None, waits=(1, 2)):
+        self.stage, self.check, self.waits = stage, check, iter(waits)
+        self.first = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, exc, tb):
+        if isinstance(exc, DriveError) and exc.stage == "other":
+            exc.stage = self.stage
+        observer = _observer.get()
+        if kind is None and self.first is not None and observer is not None:
+            try:
+                observer(self.first)
+            except Exception:
+                pass  # diagnostics must never affect backups
+
+    def pause(self, err):
+        if err.reason not in {"network", "timeout", "rate", "server"} or err.retry_after > 30:
+            raise err
+        delay = next(self.waits, None)
+        if delay is None:
+            raise err
+        if self.first is None:
+            err.stage = self.stage
+            self.first = err
+        delay = max(delay, err.retry_after)
+        if not self.check:
+            time.sleep(delay)
+            return
+        for _ in range(delay):
+            self.check()
+            time.sleep(1)
+        self.check()
+
+    def run(self, action, *args):
+        # Only for reads, status queries and creation of an empty resumable session.
+        while True:
+            try:
+                return action(*args)
+            except DriveError as err:
+                self.pause(err)
+
+
+def _retry_after(value):
+    """HTTP allows either seconds or an absolute date. Never shorten a long wait."""
+    if not value:
+        return 0
+    value = value.strip()
+    if value.isdecimal():
+        return int(value) if len(value) <= 10 else 2**31
+    try:
+        return max(0, math.ceil(parsedate_to_datetime(value).timestamp() - time.time()))
+    except (ValueError, TypeError, OverflowError, OSError):
+        return 0
+
+
+def _http_error(exc):
+    reason = _reason(exc.code)
+    if exc.code == 403:
+        # Read a bounded body. Only trust the structured reason, never an error
+        # message which could contain a filename, account, URL or access token.
+        try:
+            reasons = {item["reason"] for item in json.loads(exc.read(16384))["error"]["errors"]}
+            if reasons & {"storageQuotaExceeded", "quotaExceeded"}:
+                reason = "storage"
+            elif reasons and reasons <= {"rateLimitExceeded", "userRateLimitExceeded"}:
+                reason = "rate"
+        except (ValueError, TypeError, KeyError, OSError, http.client.HTTPException, RecursionError):
+            pass
+    label = {"storage": "storage quota exceeded", "permission": "no Drive permission",
+             "auth": "sign in again", "rate": "rate limit"}.get(reason, "request failed")
+    return DriveError(f"Google Drive {exc.code}: {label}", exc.code, reason=reason,
+                      retry_after=_retry_after((exc.headers or {}).get("Retry-After")))
+
+
+def _network_error(exc):
+    if isinstance(getattr(exc, "reason", exc), TimeoutError):
+        return DriveError("can't reach Google Drive: timed out", reason="timeout")
+    return DriveError("can't reach Google Drive", reason="network")
 
 
 def _call(method: str, url: str, token: str, data: bytes | None = None,
           headers: dict | None = None, timeout: float = 120):
-    req = urllib.request.Request(url, data=data, method=method,
-                                 headers={"Authorization": f"Bearer {token}", **(headers or {})})
     try:
+        req = urllib.request.Request(url, data=data, method=method,
+                                     headers={"Authorization": f"Bearer {token}", **(headers or {})})
         return urllib.request.urlopen(req, timeout=timeout)
     except urllib.error.HTTPError as e:
-        if e.code == 308:          # "resume incomplete": Google's normal answer mid-upload
+        if e.code == 308 and method == "PUT":  # normal mid-upload response
             return e
-        raise DriveError(f"Google Drive {e.code}: {e.read().decode(errors='replace')[:200]}", e.code) from None
-    except (urllib.error.URLError, TimeoutError, OSError) as e:
-        raise DriveError(f"can't reach Google Drive: {e}") from None
+        with e:
+            failure = _http_error(e)
+    except (OSError, http.client.HTTPException) as e:
+        failure = _network_error(e)
+    except ValueError:
+        failure = DriveError("Invalid Google Drive request", reason="invalid")
+    if method in ("POST", "PUT"):
+        failure.stage = "upload"
+    raise failure
+
+
+def _read(response, size=-1):
+    # Keep network retries confined to the connection, never local file writes
+    # or a cancellation/progress callback that happens to raise OSError.
+    try:
+        return response.read() if size == -1 else response.read(size)
+    except (OSError, http.client.HTTPException) as e:
+        failure = _network_error(e)
+    raise failure
+
+
+def _json(response):
+    try:
+        value = json.loads(_read(response))
+        if isinstance(value, dict):
+            return value
+    except (ValueError, RecursionError):
+        pass
+    raise DriveError("Invalid Google Drive response", reason="invalid")
+
+
+def _get_json(token, url, timeout=120):
+    with _call("GET", url, token, timeout=timeout) as response:
+        return _json(response)
 
 
 def is_full(err) -> bool:
     """Google said the account's storage is full (12-09): 403 storageQuotaExceeded."""
+    if getattr(err, "reason", "") == "storage":
+        return True
     text = str(err)
     return "storageQuotaExceeded" in text or "quotaExceeded" in text or "storage quota" in text.lower()
 
@@ -70,13 +228,13 @@ def device_of(f: dict) -> str:
 def free_bytes(token: str) -> int | None:
     """Google pools storage across Drive, Photos and Gmail. No limit means unmetered."""
     url = "https://www.googleapis.com/drive/v3/about?fields=storageQuota(limit,usage)"
-    with _call("GET", url, token, timeout=12) as response:
+    with _Retries("quota") as retry:
         try:
-            q = json.loads(response.read())["storageQuota"]
+            q = retry.run(_get_json, token, url, 12)["storageQuota"]
             used = int(q["usage"])
             return max(0, int(q["limit"]) - used) if "limit" in q else None
-        except (KeyError, TypeError, ValueError):
-            raise DriveError("Could not read Google storage usage.") from None
+        except (KeyError, TypeError, ValueError, OverflowError):
+            raise DriveError("Could not read Google storage usage.", reason="invalid") from None
 
 
 def list_backups(token: str) -> list[dict]:
@@ -84,15 +242,7 @@ def list_backups(token: str) -> list[dict]:
     query = {"spaces": "appDataFolder", "orderBy": "createdTime desc", "pageSize": 100,
              "q": f"name contains '{PREFIX}' and trashed = false",
              "fields": "nextPageToken,files(id,name,size,createdTime,appProperties,md5Checksum)"}
-    files = []
-    while True:
-        with _call("GET", f"{API}?{urllib.parse.urlencode(query)}", token) as r:
-            page = json.loads(r.read())
-        files.extend(f for f in page.get("files", [])
-                     if f.get("name", "").startswith(PREFIX) and f["name"].endswith(".smbak"))
-        if not page.get("nextPageToken"):
-            return files
-        query["pageToken"] = page["nextPageToken"]
+    return _list_files(token, query, PREFIX, ".smbak")
 
 
 def list_packs(token: str) -> list[dict]:
@@ -100,15 +250,26 @@ def list_packs(token: str) -> list[dict]:
     query = {"spaces": "appDataFolder", "orderBy": "createdTime", "pageSize": 1000,
              "q": "name contains 'screenmemory-pack-' and trashed = false",
              "fields": "nextPageToken,files(id,name,size,createdTime,appProperties)"}
-    files = []
-    while True:
-        with _call("GET", f"{API}?{urllib.parse.urlencode(query)}", token) as r:
-            page = json.loads(r.read())
-        files.extend(f for f in page.get("files", [])
-                     if f.get("name", "").startswith("screenmemory-pack-") and f["name"].endswith(".smpack"))
-        if not page.get("nextPageToken"):
-            return files
-        query["pageToken"] = page["nextPageToken"]
+    return _list_files(token, query, "screenmemory-pack-", ".smpack")
+
+
+def _list_files(token, query, prefix, suffix):
+    files, seen = [], set()
+    with _Retries("list") as retry:
+        while True:
+            page = retry.run(_get_json, token, f"{API}?{urllib.parse.urlencode(query)}")
+            rows = page.get("files", [])
+            if not isinstance(rows, list) or not all(isinstance(f, dict) and isinstance(f.get("name"), str)
+                                                     for f in rows):
+                raise DriveError("Invalid Google Drive listing", reason="invalid")
+            files.extend(f for f in rows if f["name"].startswith(prefix) and f["name"].endswith(suffix))
+            cursor = page.get("nextPageToken")
+            if not cursor:
+                return files
+            if not isinstance(cursor, str) or cursor in seen:
+                raise DriveError("Invalid Google Drive pagination", reason="invalid")
+            seen.add(cursor)
+            query["pageToken"] = cursor
 
 
 PROBE = 2 * 1024 * 1024        # 12-10: the first piece goes at full speed, to see what the line can do
@@ -164,7 +325,32 @@ def start_session(token: str, size: int, name: str, props: dict | None = None) -
                {"Content-Type": "application/json; charset=UTF-8",
                 "X-Upload-Content-Type": "application/octet-stream",
                 "X-Upload-Content-Length": str(size)}) as r:
-        return r.headers["Location"]
+        location = r.headers.get("Location")
+        if not location:
+            raise DriveError("Missing Google Drive upload session", reason="invalid", stage="upload")
+        return location
+
+
+def _put(token, session, size, body=b"", headers=None):
+    """A status probe sends no file bytes. Never replay a PUT after a lost reply."""
+    probe = headers is None
+    if probe:
+        headers = {"Content-Length": "0", "Content-Range": f"bytes */{size}"}
+    with _call("PUT", session, token, body, headers, timeout=120 if probe else 300) as response:
+        code = getattr(response, "code", 200)
+        if code in (200, 201):
+            result = _json(response)
+            if result.get("id"):
+                return size, result
+        if code == 308:
+            value = response.headers.get("Range")
+            if not value:
+                # A status query without Range means zero. On a normal mid-chunk
+                # acknowledgement retain the existing implicit end-of-piece offset.
+                return (0 if probe else None), None
+            if value.startswith("bytes=0-") and value[8:].isdecimal() and len(value) < 32:
+                return _stored(response), None
+    raise DriveError("Invalid Google Drive upload confirmation", reason="invalid")
 
 
 def upload(token: str, path: Path, name: str, props: dict | None = None, progress=None,
@@ -177,62 +363,72 @@ def upload(token: str, path: Path, name: str, props: dict | None = None, progres
     session (12-10): carry on an upload that was cut off (the app was closed or killed, the PC
     went to sleep): Google keeps what it got for about a week. on_session(url) is told a new
     one as soon as it exists, so it can be kept for that."""
-    import time
     size = path.stat().st_size
     sent, rate = 0, None
-    if session:
-        try:
-            r = _call("PUT", session, token, b"", {"Content-Length": "0", "Content-Range": f"bytes */{size}"})
-        except DriveError as e:
-            if e.code not in (400, 404, 410):          # gone / expired: start a new one below
-                raise
-            session = ""
-        else:
-            if getattr(r, "code", 200) in (200, 201):  # it had all arrived before the cut
+    with _Retries("upload", check or wait) as retry:
+        if check:
+            check()
+        if session:
+            try:
+                sent, result = retry.run(_put, token, session, size)
+            except DriveError as e:
+                if e.code not in (400, 404, 410):  # only a previously saved session may expire here
+                    raise
+                session = ""
+            else:
+                if result:
+                    if progress:
+                        progress(size, size)
+                    return result
+                if sent > size:
+                    raise DriveError("Invalid Google Drive resume offset", reason="invalid")
+        if not session:
+            session = retry.run(start_session, token, size, name, props)
+            if on_session:
+                on_session(session)
+        if progress:
+            progress(sent, size)
+        with open(path, "rb") as f:
+            while True:
+                if wait:
+                    wait()
+                if check:
+                    check()
+                f.seek(sent)
+                piece = f.read(PROBE if pace and rate is None else CHUNK)
+                limit = sent + len(piece)
+                if before_commit and limit >= size:
+                    before_commit()
+                headers = {"Content-Length": str(len(piece)),
+                           "Content-Range": f"bytes {sent}-{limit-1}/{size}" if piece else f"bytes */{size}"}
+                t0 = time.monotonic()
+                paced = bool(pace and rate and piece)
+                body = _Paced(piece, rate) if paced else piece
+                if check:
+                    body = _Cancelable(piece, check)
+                try:
+                    got, result = _put(token, session, size, body, headers)
+                except DriveError as err:
+                    # Even the final chunk may have committed. Only probe this
+                    # session; never open another one or replay unconfirmed data.
+                    retry.pause(err)
+                    got, result = retry.run(_put, token, session, size)
+                else:
+                    if piece and not paced and len(piece) >= PROBE:
+                        LINE["rate"] = len(piece) / max(0.05, time.monotonic() - t0)
+                    if pace and rate is None and piece:
+                        rate = max(MIN_RATE, SHARE * len(piece) / max(0.05, time.monotonic() - t0))
+                    if got is None:
+                        got = limit
+                    if got == sent and not result:
+                        raise DriveError("Google Drive upload made no progress", reason="invalid")
+                if not sent <= got <= limit:
+                    raise DriveError("Invalid Google Drive upload offset", reason="invalid")
+                sent = got
                 if progress:
-                    progress(size, size)
-                with r:
-                    return json.loads(r.read())
-            sent = _stored(r)
-    if not session:
-        session = start_session(token, size, name, props)
-        if on_session:
-            on_session(session)
-    if progress:
-        progress(sent, size)
-    with open(path, "rb") as f:
-        f.seek(sent)
-        while True:
-            if wait:
-                wait()
-            piece = f.read(PROBE if pace and rate is None else CHUNK)
-            end = sent + len(piece) - 1
-            if before_commit and end + 1 >= size:
-                before_commit()
-            headers = {"Content-Length": str(len(piece)),
-                       "Content-Range": f"bytes {sent}-{end}/{size}" if piece else f"bytes */{size}"}
-            t0 = time.monotonic()
-            paced = bool(pace and rate and piece)
-            body = _Paced(piece, rate) if paced else piece
-            if check:
-                body = _Cancelable(piece, check)
-            r = _call("PUT", session, token, body, headers, timeout=300)
-            if piece and not paced and len(piece) >= PROBE:
-                LINE["rate"] = len(piece) / max(0.05, time.monotonic() - t0)
-            if pace and rate is None and piece:
-                rate = max(MIN_RATE, SHARE * len(piece) / max(0.05, time.monotonic() - t0))
-            if getattr(r, "code", 200) in (200, 201):
-                if progress:
-                    progress(size, size)
-                with r:
-                    return json.loads(r.read())
-            if not piece:
-                raise DriveError("upload ended without Google confirming the file")
-            got = _stored(r)                # 308: what Google holds now; normally all of the piece
-            sent = got if 0 < got <= sent + len(piece) else sent + len(piece)
-            f.seek(sent)
-            if progress:
-                progress(sent, size)
+                    progress(sent, size)
+                if result:
+                    return result
 
 
 STALL = 30                      # seconds without a byte: the connection is dead, pick it up again
@@ -246,8 +442,9 @@ def download(token: str, file_id: str, dest: Path, progress=None, total: int = 0
     a few times with growing waits, instead of hanging on one read for minutes and then
     starting over. progress is also called while it waits, so a stop request gets through."""
     dest.parent.mkdir(parents=True, exist_ok=True)
-    n, waits = 0, iter(RETRY_WAITS)
-    with open(dest, "wb") as out:
+    n = 0
+    check = (lambda: progress(n, total)) if progress else None
+    with _Retries("download", check, RETRY_WAITS) as retry, open(dest, "wb") as out:
         while True:
             try:
                 with _call("GET", f"{API}/{file_id}?alt=media", token, timeout=STALL,
@@ -257,37 +454,35 @@ def download(token: str, file_id: str, dest: Path, progress=None, total: int = 0
                         out.truncate()
                         n = 0
                     if not total:
-                        total = int(r.headers.get("Content-Length") or 0) + n
+                        try:
+                            length = int(r.headers.get("Content-Length") or 0)
+                        except (ValueError, TypeError):
+                            raise DriveError("Invalid Google Drive download size", reason="invalid") from None
+                        if length < 0:
+                            raise DriveError("Invalid Google Drive download size", reason="invalid")
+                        if length:
+                            total = length + n
                     while True:
-                        block = r.read(1024 * 1024)
+                        block = _read(r, 1024 * 1024)
                         if not block:
                             break
                         out.write(block)
                         n += len(block)
-                        waits = iter(RETRY_WAITS)         # it's moving again: the full set of retries
                         if progress:
                             progress(n, total)
                         if total and n >= total:          # all here: don't wait on the server to hang up
                             break
                 if not total or n >= total:
                     return n
-                why = f"connection closed at {n} of {total} bytes"
-            except DriveError as e:
-                if e.code and e.code != 429 and e.code < 500:
-                    raise
-                why = str(e)
-            except (TimeoutError, OSError, http.client.HTTPException) as e:
-                why = f"connection to Google Drive dropped: {e}"
-            if total and n >= total:
-                return n
-            wait = next(waits, None)
-            if wait is None:
-                raise DriveError(f"can't reach Google Drive: download keeps stopping ({why})")
-            for _ in range(wait):
-                if progress:
-                    progress(n, total)
-                time.sleep(1)
+                raise DriveError("can't reach Google Drive: incomplete download", reason="network")
+            except DriveError as err:
+                retry.pause(err)
 
 
 def delete(token: str, file_id: str) -> None:
-    _call("DELETE", f"{API}/{file_id}", token).close()
+    # A lost response might already mean the file is gone. Never replay DELETE.
+    try:
+        _call("DELETE", f"{API}/{file_id}", token).close()
+    except DriveError as err:
+        err.stage = "cleanup"
+        raise

@@ -4,14 +4,15 @@ const esc = value => String(value ?? "").replace(/[&<>"']/g, c => "&#" + c.charC
 const money = v => "$" + Number(v).toFixed(2);
 const cost = v => v > 0 && v < .01 ? "<$0.01" : money(v);
 const utc = ts => ts ? new Date(ts*1000).toISOString().slice(0,16).replace("T"," ") : "—";
-const titles = {home:"运营概览",users:"用户列表",events:"近期动态",billing:"付款与退款"};
+const titles = {home:"运营概览",users:"用户列表",events:"近期动态",billing:"付款与退款",diagnostics:"诊断中心"};
 const actions = {created:"注册账号",gift:"领取新人礼包",checkout:"订阅结账",upgrade:"年付 Pro 升级",refund:"订阅全额退款",feedback:"提交反馈",crash:"提交错误报告"};
 const states = {free:"免费",paid:"订阅中",admin:"管理员",comped:"赠送权益",failed:"付款异常",pending:"等待付款",ending:"订阅已结束",refunded:"订阅已全额退款",stopping:"已关续费",dispute:"争议冻结"};
 const icons = [
   "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   "M16 21v-2a6 6 0 0 0-6-6H8a6 6 0 0 0-6 6v2 M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M16 4q6 3 0 6 M18 14q4 1 4 7",
   "M2 12h5l3-9 4 18 3-9h5",
-  "M3 5h18v14H3z M3 10h18 M7 15h3"
+  "M3 5h18v14H3z M3 10h18 M7 15h3",
+  "M3 3h18v14H3z M7 21h10 M12 17v4 M6 10h3l2-4 3 8 2-4h2"
 ];
 const nav = [...document.querySelectorAll("nav button")];
 nav.forEach((b,i)=>{
@@ -213,12 +214,134 @@ function saveOptions(e){
 }
 $("showEmails").onchange=saveOptions;
 $("exclude").oninput=saveOptions;
+// Anonymous daily counters are read only on the diagnostics page. A second
+// request (or leaving the page) invalidates a late response, including errors.
+const modules={app:"应用",recorder:"记录",web:"界面",script:"脚本",capture:"截图",ocr:"OCR",database:"数据库",
+  backup:"备份",settings:"设置",login:"登录",billing:"付款",ai:"AI"};
+const stages={quota:"检查额度",list:"读取列表",upload:"上传",download:"下载",cleanup:"清理",other:"其他环节"};
+const reasons={auth:"授权",permission:"权限",storage:"存储空间",rate:"限流",network:"网络",timeout:"超时",
+  server:"服务端",missing:"资源缺失",invalid:"无效数据",other:"其他原因"};
+const previous={unknown:"未知",lt24h:"不足 24 小时",d1_7:"1–7 天",gt7d:"超过 7 天",never:"无备份记录"};
+const diagFilters=[["diagModule","module","全部模块"],["diagOS","os","全部系统"],["diagVersion","version","全部版本"]];
+let diagnostics, diagSeq=0, diagDate="";
+function clearDiagnostics(){
+  ++diagSeq;diagnostics=null;diagDate="";
+  for(const [id] of diagFilters)$(id).replaceChildren();
+  $("diagDays").value="7";$("diagOutcome").value="";
+}
+function diagOptions(rows){
+  for(const [id,key,label] of diagFilters){
+    const input=$(id), value=input.value;
+    const options=[...new Set(rows.map(r=>r[key]))].sort((a,b)=>a.localeCompare(b,"en",{numeric:true}));
+    if(key==="version")options.reverse();
+    // A refresh with no matches should not silently broaden the filter.
+    if(value&&!options.includes(value))options.unshift(value);
+    input.replaceChildren(new Option(label,""));
+    for(const v of options)input.add(new Option(key==="module"?modules[v]||v:v,v));
+    input.value=value;
+  }
+}
+async function loadDiagnostics(){
+  const current=++diagSeq, days=Number($("diagDays").value);
+  diagnostics=null;diagDate="";offset=0;render();
+  try{
+    const result=await request("diagnostics?days="+days);
+    if(current!==diagSeq)return;
+    if(result.days!==days||!Number.isFinite(Date.parse(result.today))||!Array.isArray(result.rows))throw Error();
+    diagOptions(result.rows);
+    diagnostics=result;render();
+  }catch(e){
+    if(current!==diagSeq||expired(e))return;
+    diagnostics={error:true};render();
+  }
+}
+$("diagFilter").onchange=e=>{
+  if(e.target===$("diagDays")){loadDiagnostics();return}
+  diagDate="";offset=0;render();
+};
+$("diagReset").onclick=()=>{
+  for(const [id] of diagFilters)$(id).value="";
+  $("diagOutcome").value="";diagDate="";offset=0;render();
+};
+function diagnosticTrend(counts){
+  const {today,days}=diagnostics;
+  const dates=Array.from({length:days},(_,i)=>new Date(Date.parse(today)-(days-1-i)*86400000).toISOString().slice(0,10));
+  const max=Math.max(1,...counts.values());
+  return '<section class="box"><div class="row"><h2>每日上报</h2><small>选日期查看明细 · UTC</small></div>'+
+    '<div class="diagChart">'+dates.map(date=>{
+      const n=counts.get(date)||0, h=n?Math.max(3,96*n/max):0;
+      return '<button data-day="'+date+'" aria-pressed="'+(date===diagDate)+'" aria-label="'+date+' 上报 '+n+' 次">'+
+        '<b>'+n+'</b><svg width="24" height="100" aria-hidden="true"><rect x="1" y="'+(98-h)+'" width="22" height="'+h+'" rx="3"/></svg>'+
+        '<small>'+(date===today?"今天":date.slice(5))+'</small></button>';
+    }).join("")+'</div></section>';
+}
+function diagnosticRow(r){
+  let details="",tag="";
+  if(r.code==="drive"){
+    const stage=esc(stages[r.stage]||"操作");
+    if(r.outcome==="failed")tag='<span class="tag failed">'+stage+'失败</span>';
+    if(r.outcome==="recovered")tag='<span class="tag">'+stage+'重试恢复</span>';
+    details=esc(reasons[r.reason]||"原因未知")+
+      (r.http?" · HTTP "+esc(r.http):"")+'<small>距上次已备份的数据库快照 · '+esc(previous[r.last_success]||"未知")+'</small>';
+  }
+  return '<div class="diagRow"><span>'+esc(r.date)+'<small>'+esc(r.os)+' · '+esc(r.version)+'</small></span>'+
+    '<span><b>'+esc(modules[r.module]||r.module)+' · '+esc(r.code==="drive"?"Drive":r.code)+'</b> '+tag+
+    '<small>'+esc(r.site||"—")+'</small></span><span>'+details+'</span><strong>'+esc(r.count)+' 次</strong></div>';
+}
+function renderDiagnostics(){
+  const ready=diagnostics&&!diagnostics.error;
+  for(const control of $("diagFilter").children)control.disabled=control.id!=="diagDays"&&!ready;
+  $("stamp").textContent=ready?diagnostics.today+" UTC":"";
+  if(!ready){
+    $("view").innerHTML='<section class="box" role="status">'+empty(diagnostics?
+      "无法读取诊断数据，请刷新重试。":"正在读取诊断数据…")+'</section>';
+    return;
+  }
+  const filters=[...diagFilters,["diagOutcome","outcome"]].map(([id,key])=>[key,$(id).value]);
+  const rows=diagnostics.rows.filter(r=>filters.every(([key,value])=>!value||r[key]===value));
+  const daily=new Map(), byModule=new Map();
+  const failed={n:0,last:""}, recovered={n:0,last:""};
+  let count=0, last="";
+  for(const r of rows){
+    count+=r.count;
+    if(r.date>last)last=r.date;
+    daily.set(r.date,(daily.get(r.date)||0)+r.count);
+    byModule.set(r.module,(byModule.get(r.module)||0)+r.count);
+    if(r.code==="drive"&&(r.outcome==="failed"||r.outcome==="recovered")){
+      const group=r.outcome==="failed"?failed:recovered;
+      group.n+=r.count;
+      if(r.date>group.last)group.last=r.date;
+    }
+  }
+  const recent=date=>date?"最近上报 "+date:"暂无上报";
+  const list=rows.filter(r=>!diagDate||r.date===diagDate).sort((a,b)=>b.date.localeCompare(a.date)||b.count-a.count);
+  const notice=diagnostics.truncated?'<p class="diagWarning" role="status">已达到查询上限，以下仅统计部分上报。</p>':"";
+  $("view").innerHTML=notice+'<div class="stats">'+
+    card("b","上报总次数",count,"当前筛选 · "+diagnostics.days+" 天")+
+    card("c","今日上报",daily.get(diagnostics.today)||0,recent(last))+
+    card("d","Drive 操作失败",failed.n,recent(failed.last))+
+    card("a","Drive 重试恢复",recovered.n,recent(recovered.last))+'</div>'+
+    '<div class="grid">'+diagnosticTrend(daily)+'<section class="box"><div class="row"><h2>高频模块</h2><small>前 5 项</small></div>'+
+    ([...byModule].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([k,n])=>pair(modules[k]||k,n+" 次")).join("")||empty("暂无上报"))+
+    '</section></div><section class="box"><div class="row"><h2 id="diagDetails" tabindex="-1">'+
+    (diagDate||"每日明细")+' · '+list.length+' 组</h2>'+(diagDate?'<button class="link" data-day="">全部日期</button>':"")+'</div>'+
+    '<p class="muted">按 UTC 日期和异常特征汇总。匿名上报次数为估计值，无法推算人数。Drive 结果按操作统计，清理失败不代表备份失败。</p>'+
+    (list.slice(offset,offset+size).map(diagnosticRow).join("")||empty("当前范围内没有匹配的上报"))+'</section>';
+  const chart=$("view").querySelector(".diagChart");
+  if(chart.scrollWidth>chart.clientWidth)chart.previousElementSibling.querySelector("small").textContent="左右滚动选日期 · UTC";
+  const selected=chart.querySelector('[aria-pressed="true"]');
+  chart.scrollLeft=selected?selected.offsetLeft-(chart.clientWidth-selected.clientWidth)/2:chart.scrollWidth;
+  paginate(list.length);
+}
 function go(next,query="") {
   resetSearch();page=next;offset=0;$("search").value=query;
   const filters={users:{paid:"有效付费",pro:"Pro 订阅",max:"Max 订阅",stopping:"已关续费",refunded:"订阅全额退款",admin:"管理员",comped:"赠送 Pro",free:"Free",pending:"等待付款",failed:"付款异常",dispute:"争议冻结",gift:"已领礼包",active:"AI 活跃"},
     events:actions,billing:{succeeded:"扣款成功",failed:"未成功",pending:"处理中",refund:"含退款",full:"全额退款",partial:"部分退款",dispute:"有争议"}};
   $("scope").innerHTML='<option value="">全部</option>'+Object.entries(filters[page]||{}).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join("");
-  loadList();render();window.scrollTo(0,0);
+  loadList();
+  if(page==="diagnostics")loadDiagnostics();
+  else{clearDiagnostics();render()}
+  window.scrollTo(0,0);
   if(page==="billing"&&!bills)loadPayments();
 }
 // Full addresses are matched on the server. Partial, masked and ID queries
@@ -260,10 +383,14 @@ function render() {
   $("stamp").textContent=utc(data.now).slice(5)+" UTC";
   $("env").textContent=data.demo?"模拟数据":data.beta?"测试环境":"正式环境";
   $("env").className=data.demo?"demo":data.beta?"test":"";
-  $("filter").hidden=page==="home";
+  const diag=page==="diagnostics";
+  $("filter").hidden=page==="home"||diag;
+  $("status").hidden=diag;
+  $("diagFilter").hidden=!diag;
   $("paging").hidden=true;
-  if(page==="home"){$("view").innerHTML=overview();return}
   $("userOptions").hidden=page!=="users";
+  if(page==="home"){$("view").innerHTML=overview();return}
+  if(diag){renderDiagnostics();return}
   if(listNote||exactMatch?.note){
     $("view").innerHTML='<section class="box" role="status">'+empty(listNote||exactMatch.note)+'</section>';
     return;
@@ -298,12 +425,21 @@ function render() {
     '</div>':"";
   $("view").innerHTML=totals+'<section class="box"><div class="row"><h2>'+list.length+' 条记录</h2></div><p class="muted">'+note+'</p>'+
     '<div class="list">'+(list.slice(offset,offset+size).map(row).join("")||empty("没有匹配的记录"))+'</div></section>';
-  $("paging").hidden=list.length<=size;
-  $("prev").disabled=!offset;$("next").disabled=offset+size>=list.length;
-  $("paging").querySelector("span").textContent=(1+offset/size)+" / "+Math.ceil(list.length/size);
+  paginate(list.length);
+}
+function paginate(length){
+  $("paging").hidden=length<=size;
+  $("prev").disabled=!offset;$("next").disabled=offset+size>=length;
+  $("paging").querySelector("span").textContent=(1+offset/size)+" / "+Math.ceil(length/size);
 }
 $("view").onclick=e=>{
   const button=e.target.closest("button");if(!button)return;
+  if(button.hasAttribute("data-day")){
+    const date=button.dataset.day;
+    diagDate=diagDate===date?"":date;offset=0;render();
+    if(date)$("view").querySelector('[data-day="'+date+'"]').focus({preventScroll:true});
+    else $("diagDetails").focus({preventScroll:true});
+  }
   if(button.dataset.id)profile(button.dataset.id);
   if(button.dataset.go)go(button.dataset.go);
 };
@@ -321,7 +457,7 @@ async function request(name,body) {
   return payload;
 }
 function lock(message=""){
-  hideEmail();resetSearch();resetList();
+  hideEmail();resetSearch();resetList();clearDiagnostics();
   $("showEmails").checked=false;$("exclude").value="";
   generation++;clearTimeout(timer);data=null;bills=null;byId.clear();
   $("detail").close();$("view").replaceChildren();$("profile").replaceChildren();
@@ -354,7 +490,8 @@ async function load(first=false){
       restoreOptions();
       clearTimeout(timer);timer=setTimeout(()=>lock("会话已到期，请重新登录。"),(data.expires-data.now)*1000);
       go("home");
-    }else{loadList();searchUsers();if(page==="billing")loadPayments()}
+    }else if(page==="diagnostics")loadDiagnostics();
+    else{loadList();searchUsers();if(page==="billing")loadPayments()}
   }catch(e){
     if(current!==generation)return;
     if(first&&e.status===401){lock();return}
@@ -381,7 +518,7 @@ $("login").onsubmit=async e=>{
     }
   }finally{button.disabled=false}
 };
-$("refresh").onclick=()=>load();
+$("refresh").onclick=()=>page==="diagnostics"?loadDiagnostics():load();
 $("logout").onclick=async()=>{
   lock("正在退出…");
   try{await request("logout",{});$("message").textContent="已退出登录。"}

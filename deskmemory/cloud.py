@@ -27,7 +27,7 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-from . import busy, drive
+from . import busy, diagnostics, drive
 from .pace import TELL_UPLOAD_AFTER, announce
 from .crypto import _protect, _unprotect
 
@@ -112,6 +112,10 @@ def load_google(data_dir: Path) -> str | None:
     return _unprotect(path.read_bytes()).decode() if path.exists() else None
 
 
+class DriveTokenError(drive.DriveError, CloudError):
+    """Keep the cloud auth flow, but never pass on the OAuth response body."""
+
+
 class NoDrive(CloudError):
     """The Google permission kept here doesn't include the backup folder (12-10: signing in
     with Google kept an email-only one, so turning on backup skipped asking: Drive 403)."""
@@ -125,7 +129,11 @@ def drive_token(data_dir: Path, s) -> str:
     try:
         tok = refresh_access(s.google_client_id, s.google_client_secret, refresh)
     except LoginError as e:
-        raise CloudError(str(e)) from None
+        if e.offline:
+            raise DriveTokenError("can't reach Google Drive", reason="network") from None
+        if e.status == 429 or 500 <= e.status <= 599:
+            raise DriveTokenError("Google sign-in temporarily unavailable", e.status) from None
+        raise DriveTokenError("Google Drive: sign in again", e.status, reason="auth") from None
     if "scope" in tok and DRIVE_APPDATA not in str(tok["scope"]).split():
         raise NoDrive("no Drive permission yet: Google has to be asked for the backup folder")
     return tok["access_token"]
@@ -232,10 +240,10 @@ def check_room(store, token: str, size: int) -> None:
     if free is None or free - size >= DRIVE_RESERVE:
         return
     if free < size:
-        raise drive.DriveError("Google Drive storageQuotaExceeded")
+        raise drive.DriveError("Google Drive storageQuotaExceeded", reason="storage", stage="quota")
     with store.lock:
         jobs.notice(store, "drivelow", [], FULL_WAIT)
-    raise LowSpace("This backup would leave less than 500 MB free.")
+    raise LowSpace("This backup would leave less than 500 MB free.", reason="storage", stage="quota")
 
 
 def cleanup_plan(token: str) -> tuple[dict, list[str]]:
@@ -287,7 +295,7 @@ def cloud_backup(store, data_dir: Path, db_path: Path, s, now: float | None = No
         _ONE_AT_A_TIME.acquire()
     HURRY.clear()
     try:
-        with _FolderLock(data_dir, progress), busy.background():
+        with _FolderLock(data_dir, progress), busy.background(), diagnostics.observe_drive(data_dir, store):
             return _cloud_backup(store, data_dir, db_path, s, now, full, progress, gentle, cancel)
     finally:
         _ONE_AT_A_TIME.release()
@@ -528,7 +536,8 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
     import secrets
     with store.lock:
         if store.get_meta(PACKS_PENDING):
-            raise drive.DriveError("Drive backup incomplete: restore the missing files before uploading")
+            raise drive.DriveError("Drive backup incomplete: restore the missing files before uploading",
+                                   reason="missing", stage="upload")
     now = now or time.time()
     def check():
         _check_stop()
@@ -684,21 +693,24 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
     with store.lock:
         store.set_meta(ACCT_SYNCED, name)
         store.set_meta(UPLOAD_PENDING, "")
-    old = kept[KEEP_IN_DRIVE:]
-    for f in old:
-        drive.delete(token, f["id"])
-    try:                                           # 12-16: packs no kept snapshot needs any more
-        from . import packs
-        packs.forget_retired(store, token, kept[:KEEP_IN_DRIVE])
-    except drive.DriveError as e:
-        print(f"[cloud] old screenshot packs not removed yet: {e}")
-    with store.lock:
         store.set_meta(LAST_CLOUD, str(now))           # when it was packed: anything after goes up next time
         store.set_meta(LAST_DB, str(now))
         store.set_meta(FULL_AT, "")
         store.set_meta(RETRY_AT, "")
+    # Retention is best effort after a confirmed upload. A snapshot we couldn't
+    # remove may still reference its packs, so don't collect those on failure.
+    removed = 0
+    try:
+        from . import packs
+        for f in kept[KEEP_IN_DRIVE:]:
+            drive.delete(token, f["id"])
+            removed += 1
+        packs.forget_retired(store, token, kept[:KEEP_IN_DRIVE])
+    except drive.DriveError as e:
+        diagnostics.record(data_dir, "backup", e, store=store, stage="cleanup")
+        print("[cloud] backup saved, older copies will be checked again at the next backup")
     return {"name": name, "bytes": r["bytes"] + sent["bytes"], "screenshots": r["screenshots"] + sent["files"],
-            "removed": len(old)}
+            "removed": removed}
 
 
 LINE_RATE = "net_up_rate"       # 12-11: bytes/s this PC last uploaded at (Settings suggests from it)

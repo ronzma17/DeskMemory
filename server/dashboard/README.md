@@ -12,10 +12,10 @@ gcloud run deploy "${SERVICE:?}" --project "${PROJECT:?}" --region us-west1 \
   --source . --no-traffic --tag admin-check
 ```
 
-3. 使用输出中的 admin-check 标签网址，确认未登录时无法查看数据。把标签网址赋给 BASE 后运行以下命令，预期首页返回 200，其余五项均返回 401。
+3. 使用输出中的 admin-check 标签网址，确认未登录时无法查看数据。把标签网址赋给 BASE 后运行以下命令，预期首页返回 200，其余六项均返回 401。
 
 ```bash
-for path in admin admin/summary admin/payments; do
+for path in admin admin/summary admin/payments "admin/diagnostics?days=7"; do
   curl -sS -o /dev/null -w '%{http_code}\n' -H 'X-DM-Dashboard: 1' "${BASE:?}/$path"
 done
 for action in search reveal list; do
@@ -25,6 +25,12 @@ done
 ```
 
 4. 管理员自行登录，核对环境、已知账号、近期付款及退出后刷新。标签网址仍可读取目标服务的真实数据。不要向其他人转发密码、验证码或 Cookie。检查完成后另行决定切流或删除临时标签。
+
+## 诊断中心
+
+登录后选择「诊断中心」，按今天、近 7 天或近 30 天查看 UTC 接收日统计。可以按模块、系统、版本和 Drive 操作结果筛选，点击日期查看明细。每次最多读 2,001 组，超过 2,000 组时页面会标记为部分结果。只有进入此页或刷新时才需要读取诊断计数。
+
+操作失败和重试恢复分开计数。清理旧副本失败时，新备份可能已保存成功。时间范围按上次已备份的数据库快照计算。自动上报没有用户标识，不能推算人数或确认某个用户后来的备份结果。旧版滚动计数和已过滤的 Mac 截图事件不参与趋势统计。日报与调度检查见 [诊断说明](../../docs/DIAGNOSTICS.md)。
 
 ## 查看注册邮箱
 - 「用户」里的「显示完整邮箱」默认关闭。开启后各页直接显示完整邮箱。动态、付款和概览仍然脱敏。切换页面或退出时清除列表里的明文。

@@ -2076,6 +2076,29 @@ _diag_lock = threading.Lock()
 _diag_budget = {}
 
 
+# A closed vocabulary inside the existing code field. Keep desktop and relay in sync.
+_DRIVE_CODE = re.compile(
+    r"drive\.(quota|list|upload|download|cleanup|other)\."
+    r"(auth|permission|storage|rate|network|timeout|server|missing|invalid|other)\."
+    r"(0|[45][0-9]{2})\.(failed|recovered)\.(unknown|lt24h|d1_7|gt7d|never)"
+)
+
+
+def _drive_detail(code):
+    match = _DRIVE_CODE.fullmatch(code) if isinstance(code, str) else None
+    if not match:
+        return None
+    stage, reason, http, outcome, age = match.groups()
+    if outcome == "recovered" and reason not in {"rate", "network", "timeout", "server"}:
+        return None
+    return dict(stage=stage, reason=reason, http=int(http), outcome=outcome, last_success=age)
+
+
+def _valid_diag_site(site):
+    return isinstance(site, str) and (not site or (site.split(".")[0] in DIAG_SOURCES
+            and bool(re.fullmatch(r"[a-z_]+\.py:[1-9][0-9]{0,4}", site))))
+
+
 def _diag_allowed():
     # Limit work per instance without recording network or device identifiers.
     minute = int(time.monotonic() // 60)
@@ -2150,7 +2173,9 @@ def _diag_save(backend, event, date):
         window = row.get("window", 0) + event["count"]
         urgent = _diag_urgent(event)
         sent = row.get("alerted", False)
-        notify = not sent and (urgent or window >= 100)
+        detail = _drive_detail(event["code"])
+        recovered = detail and detail["outcome"] == "recovered"
+        notify = not recovered and not sent and (urgent or window >= 100)
         writes = {}
         if notify:
             quota = read(budget).get("n", 0)
@@ -2201,7 +2226,12 @@ def send_diagnostic_digest():
         rows = sorted(_diag_rows(backend, date), key=lambda item: (-item[1], item[0]))
         if rows:
             lines = [f"{date} UTC · {len(rows)} 类，共 {sum(n for _, n in rows)} 次（估计值，非用户数，含已提醒事件）"]
-            lines.extend(f"{n} × {signature}" for signature, n in rows[:100])
+            for signature, n in rows[:100]:
+                detail = _drive_detail(signature.split("-")[1]) if signature.startswith("backup-") else None
+                label = ""
+                if detail:
+                    label = "重试已恢复 · " if detail["outcome"] == "recovered" else "操作失败 · "
+                lines.append(f"{n} × {label}{signature}")
             if len(rows) > 100:
                 lines.append("仅展示次数最多的 100 类。")
             get_auth().send.email(to, f"[DeskMemory][diagnostics] 诊断日报 · {date} UTC", "\n".join(lines), private=True, category="digest")
@@ -2254,9 +2284,9 @@ async def diagnostics(request: Request, background: BackgroundTasks):
         raise HTTPException(400, "invalid diagnostics") from None
     if not (isinstance(event, dict) and set(event) == {"module", "code", "version", "os", "site", "count"}
             and all(isinstance(event[k], str) for k in ("module", "code", "version", "os", "site"))
-            and event["module"] in DIAG_MODULES and event["code"] in DIAG_CODES
-            and (event["site"] == "" or (event["site"].split(".")[0] in DIAG_SOURCES
-                 and re.fullmatch(r"[a-z_]+\.py:[1-9][0-9]{0,4}", event["site"])))
+            and event["module"] in DIAG_MODULES
+            and (event["code"] in DIAG_CODES or event["module"] == "backup" and _drive_detail(event["code"]))
+            and _valid_diag_site(event["site"])
             and event["os"] in {"Windows", "macOS", "other"}
             and re.fullmatch(r"[0-9]{1,3}(\.[0-9]{1,3}){2}", event["version"])
             and type(event["count"]) is int and 1 <= event["count"] <= 1000):
