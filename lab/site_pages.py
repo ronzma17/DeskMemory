@@ -128,4 +128,30 @@ PAGES = {"news": news, "search": search, "sheet": sheet, "sheet_song": lambda r:
 def write():
     OUT.mkdir(exist_ok=True)
     for i, (name, f) in enumerate(PAGES.items()): (OUT / f"{name}.html").write_text(f(R(100 + i)), "utf8")
+# ---- pictures with text on them ------------------------------------------------------------------
+def scenery(seed, w, h, rough=1.0):
+    """Something like a photograph: soft shapes, fine grain, and many small hard edges (leaves, a crowd)."""
+    import base64, io
+    from PIL import Image, ImageDraw
+    r = random.Random(seed); im = Image.new("RGB", (w, h), (110, 120, 100))
+    for n, weight in ((5, .55), (19, .4), (73, .25)):
+        m = n * 2 // 3 + 1; im = Image.blend(im, Image.frombytes("RGB", (n, m), bytes(r.randrange(20, 235) for _ in range(n * m * 3))).resize((w, h), Image.Resampling.BICUBIC), weight)
+    d = ImageDraw.Draw(im)
+    for _ in range(int(2600 * rough)):
+        x, y, s = r.randrange(w), r.randrange(h), r.randrange(3, 26); c = tuple(max(0, min(255, v + r.randrange(-60, 60))) for v in im.getpixel((x, y))); d.ellipse((x, y, x + s, y + s * r.uniform(.3, 1.4)), fill=c)
+    b = io.BytesIO(); im.save(b, "JPEG", quality=88); return "data:image/jpeg;base64," + base64.b64encode(b.getvalue()).decode()
+def video(r):
+    o = "text-shadow:0 0 2px #000,1px 1px 1px #000,-1px -1px 1px #000,1px -1px 1px #000,-1px 1px 1px #000"
+    fly = "".join(f"<div style='position:absolute;left:{r.randint(0, 1300)}px;top:{20 + 34 * i}px;font-size:{r.choice([18, 22, 25])}px;font-weight:600;color:#fff;white-space:nowrap;{o}'>{e(r.part(4, 12))}</div>" for i in range(12))
+    side = "".join(f"<div style='font-size:14px;color:#e3e5e7;padding:7px 0'>{e(r.part(8, 20))}<div style='font-size:12px;color:#9499a0'>{r.who()} &nbsp; {r.randint(1, 90)}万次观看</div></div>" for _ in range(12))
+    return page(tabs(r, dark=True) + f"<div class=row><div style='position:relative;width:1540px;height:866px;background:url({scenery(5, 1540, 866)})'>{fly}<div style='position:absolute;bottom:60px;left:0;right:0;text-align:center;font-size:30px;font-weight:600;color:#fff;{o}'>{e(r.part(8, 16))}</div><div style='position:absolute;bottom:14px;left:20px;font-size:13px;color:#fff'>12:04 / 45:30 &nbsp; 倍速 &nbsp; 高清 &nbsp; 字幕 &nbsp; 弹幕 &nbsp; 全屏</div></div><div style='padding:12px 18px;flex:1'>{side}</div></div>", bg="#17181a", ink="#fff")
+def photos(r):
+    cards = "".join(f"<div style='width:290px'><div style='position:relative;height:300px;border-radius:12px;background:url({scenery(20 + i, 290, 300, .3)})'>{f'<div style=position:absolute;left:14px;bottom:14px;font-size:22px;font-weight:700;color:#fff>{e(r.part(4, 9))}</div>' if i % 2 else ''}</div><div style='font-size:14px;margin:6px 2px'>{e(r.part(6, 20))}</div><div class=row style='font-size:12px;color:#666;justify-content:space-between'><span>{r.who()}</span><span>{r.randint(10, 9000)} 赞</span></div></div>" for i in range(12))
+    return page(f"<div class=row><div style='width:200px;padding:20px;font-size:16px;line-height:2.6'>发现<br>直播<br>发布<br>通知<br>我</div><div style='padding:16px'><div style='font-size:14px;color:#555;margin-bottom:12px'>推荐 &nbsp;&nbsp; 穿搭 &nbsp;&nbsp; 美食 &nbsp;&nbsp; 彩妆 &nbsp;&nbsp; 影视 &nbsp;&nbsp; 职场 &nbsp;&nbsp; 情感 &nbsp;&nbsp; 家居 &nbsp;&nbsp; 游戏 &nbsp;&nbsp; 旅行 &nbsp;&nbsp; 健身</div><div class=row style='flex-wrap:wrap;gap:22px'>{cards}</div></div></div>")
+def scenes(r):
+    """A game: numbers and short words over a moving picture, a quest list, a chat."""
+    chat = "".join(f"<div style='font-size:13px;color:{r.choice(['#ffd777', '#fff', '#9fe0ff'])}'>[{r.choice(['世界', '队伍', '公会'])}] {r.who()}：{e(r.part(4, 14))}</div>" for _ in range(9))
+    quest = "".join(f"<div style='font-size:15px;color:#ffe9b0;margin-top:9px'>{e(r.part(4, 9))}</div><div style='font-size:13px;color:#e8e8e8'>{e(r.part(5, 14))}（{r.randint(0, 9)}/10）</div>" for _ in range(5))
+    return page(f"<div style='position:relative;height:100vh;background:url({scenery(9, 1920, 1080)}) center/cover;text-shadow:0 0 3px #000,0 0 2px #000'><div style='position:absolute;right:30px;top:260px;width:260px'>{quest}</div><div style='position:absolute;left:20px;bottom:30px;width:480px;background:#0007;padding:10px'>{chat}</div><div style='position:absolute;left:24px;top:18px;color:#fff;font-size:16px'>等级 58 &nbsp; {r.who()}<br><span style='font-size:13px'>生命 12840 / 15200 &nbsp;&nbsp; 法力 3300 / 4100</span></div><div style='position:absolute;left:0;right:0;bottom:20px;text-align:center;color:#fff;font-size:13px'>背包 &nbsp;&nbsp; 技能 &nbsp;&nbsp; 任务 &nbsp;&nbsp; 好友 &nbsp;&nbsp; 商城 &nbsp;&nbsp; 设置</div></div>")
+PAGES.update(video=video, photos=photos, scenes=scenes)
 if __name__ == "__main__": write(); print(len(PAGES), "pages")
