@@ -841,6 +841,18 @@ _OFFER = re.compile(r"(?:yes|no(?:pe|t)?|sure|ok(?:ay)?|thanks?|got it|great|per
                     r"which|what|when|好的?|可以|没问题|沒問題|不(?:行|是|用|好|可以|确定|確定)|是的|行|明白|了解|收到|谢谢|謝謝|我|稍后|稍後|没有|沒有|还没|還沒|当然|當然)", re.I)
 
 
+def _joined(row: list[_Text]) -> list[_Text]:
+    """What stands closer than a letter was one piece: "2026/12/21周" and "一16:02" came back as two lines (12-22)."""
+    out: list[_Text] = []
+    for r in row:
+        last = out[-1] if out else None
+        if last and -.3 * r.h < r.x0 - last.x1 < .7 * min(r.h, last.h):
+            out[-1] = _Text(normalize(f"{last.text} {r.text}"), last.x0, min(last.y0, r.y0), max(last.x1, r.x1), max(last.y1, r.y1), max(last.h, r.h))
+        else:
+            out.append(r)
+    return out
+
+
 def _offered(row: list[_Text]) -> bool:
     return (len(row) > 1 and all(len(r.text) <= 45 for r in row) and sum(bool(_OFFER.match(r.text)) for r in row) > 1) \
         or bool(re.search(r"suggestions above helpful|(?:以上|上面的)建[议議].{0,6}(?:帮助|幫助|有用)", " ".join(r.text for r in row), re.I))
@@ -890,7 +902,7 @@ def _mail(family, title, runs, img, box, now=None, look=None) -> dict | None:
     left, top, right, bottom = pane = _pane(img, box)
     height = max(1, bottom - top)
     runs = _sharper(runs, pane, look)
-    rows = _rows(runs)
+    rows = [_joined(row) for row in _rows(runs)]
     texts = [" ".join(r.text for r in row) for row in rows]
     # The latest message of the thread starts at the last line that says who it is for.
     to = _headers(rows, texts)

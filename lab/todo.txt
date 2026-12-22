@@ -1,1 +1,1 @@
-lab/onetalk.py e_olk_cn 1.25
+benchmarks/small-letters/measure.py 1920x1080@1 1920x1080@1.25

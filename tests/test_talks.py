@@ -316,6 +316,15 @@ def test_an_email_without_a_line_for_whom():
     assert t["w"] == "刘芳" and t["o"] == 3 and t["m"] == [[THEM, "滞港费减免需要今天回复,可以吗?"]]
 
 
+def test_a_date_that_came_back_as_two_lines():
+    """12-22, enlarged at 125%: "2026/12/21周" and "一16:02" became two pieces, and the first one the sender."""
+    text = ["滞港费减免需要今天回复,可以吗?"]
+    img, lines, box = mail("刘芳", "收件人: 小马", "2026/12/18 周", text, subject="关于滞港费", buttons="答复 全部答复 转发")
+    lines.append(words("五 16:02", words("2026/12/18 周", 1080, 114, 12)[1], 114, 12)[0])
+    t = read("olk.exe", "邮件 - 小马 - Outlook", (img, lines, box))
+    assert t["w"] == "刘芳" and (t["o"], t["t"]) == (3, 16 * 60 + 2) and t["m"] == [[THEM, text[0]]]
+
+
 # ---- a week of them -----------------------------------------------------------------------------------------
 class Week:
     """Screens at given times. t: hours after Monday 9:00."""
