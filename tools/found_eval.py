@@ -70,11 +70,12 @@ def main() -> int:
     chosen = [int(a) for a in sys.argv[1:]] or list(range(1, len(GROUPS) + 1))
     cfg = Config()
     diary.FOUND_A_DAY = diary.FOUND_SHOWN = 99
+    settings = load_settings(cfg.data_dir)
     now, right, wrong = time.time(), 0, 0
     for g in chosen:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             store = build(Path(tmp), GROUPS[g - 1], now)
-            asker, why = make_asker(cfg, store)
+            asker, why = make_asker(cfg, store, relay_model=settings.diary_model or "")       # like the daily update
             if not asker:
                 print(why)
                 return 1
@@ -85,7 +86,7 @@ def main() -> int:
             asked = {c["with"] for c in diary.todo_candidates(store, datetime.fromtimestamp(now).strftime("%Y-%m-%d"), now)}
             for attempt in range(3):
                 try:
-                    diary.summarize(store, provider, datetime.fromtimestamp(now).strftime("%Y-%m-%d"), diary.LANGS.get(load_settings(cfg.data_dir).ui_lang, "English"))
+                    diary.summarize(store, provider, datetime.fromtimestamp(now).strftime("%Y-%m-%d"), diary.LANGS.get(settings.ui_lang, "English"))
                     break
                 except (ProviderError, ValueError) as e:
                     if getattr(e, "code", None) == 409 and attempt < 2:             # the server allows one update a minute
