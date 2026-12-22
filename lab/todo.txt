@@ -1,1 +1,2 @@
-benchmarks/small-letters/measure.py 3840x2160@1.5 3840x2160@2
+lab/why4.py video 3840x2160@1.5
+lab/why4.py shop 1920x1080@1.25
