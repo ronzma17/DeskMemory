@@ -143,7 +143,7 @@ def test_a_short_chinese_name_is_not_read_as_english():
 
 def test_places_are_where_the_words_are():
     """12-21: on a chat of two messages Windows saw a tilt of 6 degrees that wasn't there. The places it gave
-    were 50 pixels beside the words, and so would a black box over a password have been."""
+    on the enlarged picture were 56 pixels beside the words. On a login page the black box over a password was beside it too."""
     from deskmemory.ocr import turned_back
     given = [[("柜", (1451, 1385, 38, 34)), ("行", (1696, 1412, 36, 33))], [("好", (152, 1530, 37, 33)), ("谢", (259, 1542, 36, 33))]]      # as Windows said
     turned = turned_back(given, -6.35, (1975, 2150))

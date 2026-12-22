@@ -27,6 +27,12 @@ sent the matching lines to the AI and showed whatever came back. Four things wen
    screenshot at 1440p, 18 ms at 4K, all on this computer. The last eight messages
    are kept next to the screenshot in the encrypted database, are deleted with it, and are gone after
    three weeks or when "Find to-dos for me" is turned off.
+
+   Windows' recognition guesses at letters under about 20 pixels (100% and 125% display scaling) and leaves
+   out two or three Chinese characters that stand alone. So with automatic AI on, the message area is read
+   once more with its letters enlarged to 28 pixels when they are smaller than 19, about 0.2 to 0.3 s and only
+   when something in it changed. A name over a chat or a one-word answer is shown to it twelve times at once,
+   in four ways, and what most of them say counts (10 ms).
 3. **Who is waiting for whom.** `talks.waiting()` puts the screenshots of a week together per
    conversation and looks at how each one ends:
 
@@ -63,22 +69,38 @@ sent the matching lines to the AI and showed whatever came back. Four things wen
   others, light and dark) in two sizes, read with Tesseract. The 29 the reader was written with: all right.
   The other 23 at the first try: 39 of 46 right; after fixing what they showed 44 of 46, the last two were
   not recognized at all by the text recognition used for the test.
-* The same with the recognition the app really uses (tools/found_screens.py, 14 and later 16 windows in two
-  sizes): macOS 31 of 32 on GitHub's machines; a real Windows PC with English and Chinese 24 of 28. At 100%
-  Windows leaves out two or three Chinese characters that stand alone, like the name over a chat or the answer
-  "好", and it reads "(12)" as "(1 2)". Since then such a piece is enlarged three times and read again, once: 28 of
-  28 on the same PC, then 30 of 32 with the two windows of an AI: it reads 元宝 as 兀玉, which now counts as 元宝.
+* The same with the recognition the app really uses. Windows Server on GitHub with Microsoft's Chinese
+  recognition gives letter for letter what the owner's PC gives, so all of this is from there:
+
+  | Windows display scaling | 100% | 125% | 150% | 200% |
+  |---|---|---|---|---|
+  | 99 drawn pages (in Edge) read right, 21 Dec in the evening | 73 | 89 | 92 | |
+  | now | 95 | 98 | 98 | 98 |
+  | of the 40 that should be, reach the AI now | 39 | 39 | 40 | 40 |
+  | time for the second look per page, on GitHub's machine | 0.25 s | 0.23 s | 0.19 s | 0.02 s |
+  | 40 short Chinese names in a chat window: read at first | 18 | 24 | 32 | |
+  | the same, shown twelve times | 38 | 37 | 40 | |
+  | 140 short names, shown twelve times | 124 | 135 | 139 | 140 |
+
+  tools/found_screens.py (16 windows in two sizes): 27 of 32 before, 32 now. macOS 31 of 32.
+* Windows levels a picture before it reads and gives the places of the words on the levelled one. On nearly
+  empty screens it saw a tilt of 1 to 3 degrees that wasn't there (3 of 38 pictures): places up to 33 pixels
+  off, sides of a chat mixed up, and a black box beside the password it should cover. Turned back since.
+* Characters read in two halves (亻尔 for 你, 氵肖 for 消) are put together again, for the search too.
 * With an AI in it: 47 more drawn windows in two sizes (Claude, ChatGPT, DeepSeek and 豆包 pages, 元宝, Meta AI,
   Copilot, DingTalk, Feishu and Slack assistants, an AI in a group, panels next to a mail, offered answers).
   Before this was looked at, five of the assistants among the contacts passed for people waiting for an answer.
-  Now one of 94 pictures does: the test's recognition got the name wrong.
+  Now those with a known name don't. One called 小美 did where the small label under it couldn't be read.
 * Wording: of 40 requests and promises written after the patterns, 26 were recognized, 9 more reached the AI as
   a "maybe" and 5 did not (added since). Other messages: none recognized as either, nearly all of theirs go
   along as a "maybe". Those come last and fill at most half of a request.
 * Three weeks with 1,000 chat screenshots a day: 4.6 MB, 0.14 ms to keep one, 0.4 s to go through a week.
 
-Not measured: the AI's own judgement (no model was available where this was written), and real mail and
-chat windows. Three tools for that:
+* The AI's judgement, 23 made-up conversations with gemini-3.8-flash on the owner's account: 21 right. Nothing
+  came up that shouldn't. It left out a bill due on January 8 (it is told now to keep those), and one of the
+  questions was a bad one.
+
+Not measured: the models of the other plans (`--model`), and real mail and chat windows. Three tools for that:
 
 ```
 python tools/found_screens.py           # draws 16 windows in two sizes and reads them with this computer's recognition

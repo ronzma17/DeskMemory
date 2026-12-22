@@ -6,7 +6,7 @@
 "Found on screen" depends on the text recognition of the computer. This draws the windows with the fonts
 installed here, reads them with the same recognition as the recorder, and checks what deskmemory/talks.py
 makes of them. Where Chinese can be read it also tries 40 short names and messages: how many are read
-right at first, and how many when that piece is enlarged. Nothing of yours is read or sent. Safe to paste.
+right at first, and how many with the second look. Nothing of yours is read or sent. Safe to paste.
 """
 from __future__ import annotations
 
@@ -233,7 +233,8 @@ def check(read, k: float, save: Path | None = None, again=None) -> tuple[list[st
             screen.img.save(save / f"{re.sub(r'[^A-Za-z]+', '-', name)}-{int(k * 100)}.png")
         lines = read(screen)
         t = talks.read(app, title, lines, screen.img, None, NOW, again and again(screen))
-        ok = bool(t) and t["m"][-1][0] == last and talks.alike(t["w"], who, .6) and talks.assistant(t["w"]) == more.pop("ai", False) \
+        ai = more.pop("ai", False)                     # 元宝 comes back as 兀玉: known all the same
+        ok = bool(t) and t["m"][-1][0] == last and talks.assistant(t["w"]) == ai and (ai or talks.alike(t["w"], who, .6)) \
             and all((talks.alike(str(t.get(x, "")), v, .8) if isinstance(v, str) else t.get(x) == v) for x, v in more.items())
         # The words of the message area, to see what the recognition made of them.
         words = "; ".join(" ".join(w for w, _ in line) for line in lines if line and line[0][1][0] > 340 * k)
@@ -245,38 +246,35 @@ NAMES = ("王总 李姐 张伟 妈妈 爸爸 老婆 美玲 阿杰 小刘 陈房�
          "何总 高磊 宋佳 唐宁 许诺 韩雪 冯军 彭博 曾强 萧然 田野 董洁 袁泉 于洋 余华 叶子 苏苏 卢总 蒋工 老板娘").split()
 SAID = ("报价今天能给我吗？|合同盖章了没有？|柜子到了吗？|发票抬头发我一下|提单号是多少？|明天几点提柜？|钥匙放哪里了？|这个月房租转了吗？|把装箱单重新发一遍|周五之前能不能定下来？|"
         "滞港费谁来付？|你帮我问问船公司|会议改到三点可以吗？|样品寄出去了吗？|记得带身份证|仓库的门锁修好没？|尾款什么时候结？|车牌号告诉我|帮我把快递拿上来|保险单要不要重开？").split("|")
-WAYS = (("3x", 3, False), ("3x strong", 3, True), ("2x", 2, False), ("2x strong", 2, True), ("4x strong", 4, True))
-
-
 def short_ones(read, again) -> list[str]:
-    """How well are short names (40) and messages read, at first and enlarged in one way or another?"""
+    """How well are 40 short names and messages read, at first and with the second look of the app?"""
     from difflib import SequenceMatcher
 
     from deskmemory.textnorm import normalize
     plain = lambda t: re.sub(r"[\W_]+", "", normalize(t))
     out = []
     for k in (1, 1.25, 1.5):
-        score: dict[str, list] = {way: [0, 0.0, []] for way in ("at first", *(w[0] for w in WAYS))}
+        names, texts, wrong = [0, 0], [0.0, 0.0], []
         for n, name in enumerate(NAMES):
             said = SAID[n % len(SAID)]
             screen = chat(k, name, [(ME, "好的"), (THEM, said)], LIGHT if n % 3 else DARK)
             where = {}
             for line in screen.lines:                  # where they were drawn
                 x0, y0, x1, y1 = line[0][1][0], line[0][1][1], line[-1][1][0] + line[-1][1][2], line[0][1][1] + 1.35 * line[0][1][3]
-                where["".join(w for w, _ in line)] = tuple(int(v) for v in (x0 - 4 * k, y0 - 4 * k, x1 + 4 * k, y1 + 4 * k))
-            boxes = [(name, where[name]), (said, where[said])]
-            words = [(w, b) for line in read(screen) for w, b in line]
-            got = {"at first": ["".join(w for w, (x, y, a, b) in words if x0 <= x + a / 2 <= x1 and y0 <= y + b / 2 <= y1) for _, (x0, y0, x1, y1) in boxes]}
-            for way, times, strong in WAYS:
-                got[way] = ["".join(w for line in again(screen)(talks._enlarge(screen.img.crop(box), times, strong), box) for w, _ in line) for _, box in boxes]
-            for way, (a, b) in got.items():
-                right = plain(a) == plain(name)
-                score[way][0] += right
-                score[way][1] += SequenceMatcher(None, plain(b), plain(said), autojunk=False).ratio()
-                if not right:
-                    score[way][2].append(f"{name}>{plain(a) or '-'}")
-        out.append(f"{int(k * 100)}%: " + "; ".join(f"{way} {right}/{len(NAMES)} names, text {100 * text / len(NAMES):.1f}%" for way, (right, text, _) in score.items()))
-        out += [f"      {way}: {' '.join(wrong[:14])}" for way, (_, _, wrong) in score.items() if wrong and (way != "at first" or k == 1.5)]
+                where["".join(w for w, _ in line)] = tuple(int(v) for v in (x0 - 4 * k, y0 - 4 * k, x1 + 6 * k, y1 + 4 * k))
+            inside = lambda lines, box: plain("".join(w for line in lines for w, (x, y, a, b) in line if box[0] <= x + a / 2 <= box[2] + a / 2 and box[1] <= y + b / 2 <= box[3]))
+            look = talks._Look(screen.img, again(screen))
+            first = read(screen)
+            found = [inside(first, where[name]), plain("".join(t for t, _ in look(where[name], 17 * k)))]
+            pane = (int(341 * k), int(64 * k), int(1500 * k), int(760 * k))
+            for i in range(2):
+                names[i] += found[i] == plain(name)
+            for i, lines in enumerate((first, look.area(pane, 14.5 * k) or first)):
+                texts[i] += SequenceMatcher(None, inside(lines, where[said]), plain(said), autojunk=False).ratio() / len(NAMES)
+            if found[1] != plain(name):
+                wrong.append(f"{name}>{found[1] or '-'}")
+        out.append(f"{int(k * 100)}%: names {names[0]} of {len(NAMES)} at first, {names[1]} with the second look; messages {100 * texts[0]:.1f}% and {100 * texts[1]:.1f}% of the characters"
+                   + (f"\n      {' '.join(wrong)}" if wrong else ""))
     return out
 
 
@@ -291,7 +289,7 @@ def recognizer():
     def read(screen):
         ocr.recognize_full(screen.img)
         return ocr.last_lines
-    return read, ", ".join(ocr.languages), lambda screen: lambda piece, box: ocr.best_words(piece)
+    return read, ", ".join(ocr.languages), lambda screen: lambda piece, box, chinese: ocr.best_words(piece, chinese)
 
 
 def main() -> int:

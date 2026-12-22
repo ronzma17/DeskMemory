@@ -40,13 +40,36 @@ def as_windows_reads(screen):
     return [line for line in screen.lines if not (len(text := "".join(w for w, _ in line)) <= 3 and text[0] > "\u2e80" and alone(line))]
 
 
-def enlarged(screen):
-    """And read when that piece is shown again, three times as large."""
-    def again(piece, box):
-        assert piece.width >= 3 * (box[2] - box[0])
-        inside = [[(w, b) for w, b in line if box[0] <= b[0] + b[2] / 2 <= box[2] and box[1] <= b[1] + b[3] / 2 <= box[3]] for line in screen.lines]
-        return [line for line in inside if line]
+def enlarged(screen, areas=()):
+    """And read when that piece is shown again, large and three times side by side. The whole message area
+    enlarged once more: the same words as at first, the lone ones are still missing."""
+    def again(piece, box, chinese):
+        w, h = box[2] - box[0], box[3] - box[1]
+        inside = [[(t, b) for t, b in line if box[0] <= b[0] + b[2] / 2 <= box[2] and box[1] <= b[1] + b[3] / 2 <= box[3]] for line in screen.lines]
+        if h > 200:
+            k = piece.width / w
+            assert k > 1.2 and abs(piece.height / h - k) < .01
+            alone = [id(line) for line in screen.lines if line not in as_windows_reads(screen)]
+            return [[(t, ((x - box[0]) * k, (y - box[1]) * k, a * k, b * k)) for t, (x, y, a, b) in line] for line, all_ in zip(inside, screen.lines) if line and id(all_) not in alone]
+        letters, places = SHOWN
+        return [[(t, (40 + n * step + k * (x - box[0]), top + k * (y - box[1]), k * a, k * b)) for n in range(3) for t, (x, y, a, b) in line]
+                for (high, _), (top, _, step) in zip(talks._WAYS, places) if (k := high / letters) for line in inside if line]
     return again
+
+
+@pytest.fixture(autouse=True)
+def shown(monkeypatch):
+    """Remember where the copies of a small piece were put."""
+    real = talks._copies
+
+    def copies(piece, h):
+        canvas, places = real(piece, h)
+        SHOWN[:] = h, places
+        return canvas, places
+    monkeypatch.setattr(talks, "_copies", copies)
+
+
+SHOWN = []
 
 
 def test_a_name_too_short_to_be_noticed_gets_a_second_look():
@@ -55,7 +78,7 @@ def test_a_name_too_short_to_be_noticed_gets_a_second_look():
     right, wrong = found_screens.check(as_windows_reads, 1, again=enlarged)
     assert not wrong, wrong
     app, title, screen = next(c[1:4] for c in found_screens.cases(1) if c[0] == "WeChat, short answer")
-    talks._Look.seen.clear()
+    talks._Look.seen.clear(), talks._Look.areas.clear()
     talk = talks.read(app, title, as_windows_reads(screen), screen.img, None, found_screens.NOW, enlarged(screen))
     assert talk["w"] == "美玲" and talk["m"] == [["<", "发票抬头可以给我吗?"], [">", "好"]]
     assert talks.read(app, title, as_windows_reads(screen), screen.img, None, found_screens.NOW, lambda *a: 1 / 0) == talk      # seen before: not read again

@@ -231,20 +231,24 @@ class MultiOcr:
         only (12-10): just these languages (LangPlan); self.last_by_lang = what each one read."""
         return asyncio.run(self._recognize_all(img, only))
 
-    def best_words(self, img: Image.Image) -> list:
+    def best_words(self, img: Image.Image, chinese: bool | None = None) -> list:
         """12-10: words with positions from ONE engine (the one that read the most), for
         selecting text in a screenshot: [[(word, (x, y, w, h)), ...] per line], in `img` pixels.
-        12-21: but Chinese wins: the English engine makes "ilJ" of 刘芳, which is longer."""
-        return asyncio.run(self._best(img))
+        12-21: but Chinese wins: the English engine makes "ilJ" of 刘芳, which is longer.
+        chinese: known to be so (or not), then the other engines don't have to run."""
+        return asyncio.run(self._best(img, chinese))
 
-    async def _best(self, img: Image.Image) -> list:
-        fitted = min(self.engines, key=lambda e: e.max_dim).fit(img)
+    async def _best(self, img: Image.Image, chinese: bool | None = None) -> list:
+        engines = [e for e in self.engines if chinese is None or (lang_kind(e.language) != "other") == chinese] or self.engines
+        fitted = min(engines, key=lambda e: e.max_dim).fit(img)
         scale = img.width / fitted.width
         data = encode_for_ocr(fitted)
-        results = await asyncio.gather(*(e.read_bytes_async(data) for e in self.engines))
+        results = await asyncio.gather(*(e.read_bytes_async(data) for e in engines))
+        size = lambda r: len("".join(r[0].split()))
         han = max(results, key=lambda r: len(CJK.findall(r[0])), default=("", []))
-        n = len(CJK.findall(han[0]))
-        best = han if n >= 6 or 2 * n > len("".join(han[0].split())) else max(results, key=lambda r: len("".join(r[0].split())), default=("", []))
+        n, most = len(CJK.findall(han[0])), max(map(size, results), default=0)
+        # Without Chinese the first engine that read (nearly) everything: English comes first.
+        best = han if n >= 6 or 2 * n > size(han) else next((r for r in results if size(r) >= .8 * most), ("", []))
         return [[(t, (x * scale, y * scale, w * scale, h * scale)) for t, (x, y, w, h) in line] for line in best[1]]
 
     async def _recognize_all(self, img: Image.Image, only: list[str] | None = None) -> tuple[str, list]:

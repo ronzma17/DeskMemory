@@ -215,8 +215,8 @@ def _note_talk(store, cid, app, title, lines, img, windows, origin, ocr=None) ->
         return
     ox, oy = origin
     box = next(((l - ox, t - oy, r - ox, b - oy) for a, w, (l, t, r, b), *_ in windows if (a, w) == (app, title)), None)
-    again = getattr(ocr, "best_words", None)          # for a name or an "ok" too short to be noticed at first
-    talk = talks.read(app, title, lines, img, box, again=again and (lambda piece, _: again(piece)))
+    again = getattr(ocr, "best_words", None)          # for small letters, and for a name or an "ok" too short to be noticed
+    talk = talks.read(app, title, lines, img, box, again=again and (lambda piece, _, chinese: again(piece, chinese)))
     if talk:
         talks.keep(store, cid, talk)
 
@@ -785,8 +785,9 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                     detector.last_kept = h
                                     if settings.auto_todos:
                                         with suppress(Exception):       # never at the cost of a record
+                                            # The enlarged second look only where the AI uses what it finds.
                                             _note_talk(store, cid, app, title, getattr(ocr, "last_lines", None) or lines,
-                                                       img, windows, (ox, oy), ocr)
+                                                       img, windows, (ox, oy), ocr if settings.ai_enabled else None)
                                     if settings.smart_storage:
                                         local.commit(img)
                                         written = 0

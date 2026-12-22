@@ -19,7 +19,7 @@ KEY = bytes(range(32))
 
 @pytest.fixture(autouse=True)
 def nothing_seen_before():
-    talks._Look.seen.clear()                        # drawn bubbles have no letters in them, so they all look alike
+    talks._Look.seen.clear(), talks._Look.areas.clear()             # drawn bubbles have no letters in them, so they all look alike
 
 
 MONDAY = datetime(2026, 12, 21, 9, 0)
@@ -118,6 +118,8 @@ def read(app, title, shot, now=None):
     # ... but a mail about one is a mail
     ("chrome.exe", "Your Claude receipt - sam@lotus.example - Gmail - Google Chrome", "mail"), ("chrome.exe", "Claude - sam@lotus.example - Gmail - Google Chrome", "mail"),
     ("chrome.exe", "Mail - Claude Martin - Outlook - Google Chrome", "mail"), ("chrome.exe", "收件箱(3) - QQ邮箱 - Google Chrome", "mail"),
+    ("chrome.exe", "Meeting on Friday? - sam@lotus.example - Gmail - Google Chrome", "mail"), ("chrome.exe", "文件已收到 - sam@lotus.example - Gmail - Google Chrome", "mail"),
+    ("chrome.exe", "Calendar - Sam Lee - Outlook - Google Chrome", ""), ("chrome.exe", "日历 - Sam Lee - Outlook - Google Chrome", ""),
     ("chrome.exe", "腾讯企业邮箱-首页 - Google Chrome", "mail"), ("chrome.exe", "网易邮箱6.0版 - Google Chrome", "mail"), ("chrome.exe", "Outlook - Google Chrome", "mail"),
 ])
 def test_only_programs_for_writing_to_people(app, title, kind):
@@ -128,8 +130,9 @@ def test_only_programs_for_writing_to_people(app, title, kind):
 
 def test_the_names_of_assistants():
     ai = ["ChatGPT", "Claude", "Claude APP", "Gemini", "Google Gemini", "Copilot", "Microsoft 365 Copilot", "Meta AI", "Meta Al", "Meta AI with Llama 4", "My AI", "LINE AI", "Slack AI", "Zoom AI Companion",
-          "元宝", "腾讯元宝", "豆包", "DeepSeek", "通义千问", "AI助理", "AI 助手", "Al助手", "钉钉AI助理", "飞书智能伙伴", "顺丰智能客服", "Kimi 智能助手", "AI Assistant", "ChatGPT Bot"]
-    people = ["Claude Martin", "Claude M.", "Jean-Claude", "Claudia", "Gemini Shipping", "Copilot Freight Inc", "Big Al", "Uncle Al", "Ai Tanaka", "Dana (Scale AI)", "Kimi", "Devin", "Alexa", "AI 项目组", "Claude 学习群", "ChatGPT 用户群",
+          "元宝", "腾讯元宝", "豆包", "DeepSeek", "通义千问", "AI助理", "AI 助手", "Al助手", "A丨助理", "A》助手", "钉钉AI助理", "飞书智能伙伴", "顺丰智能客服", "Kimi 智能助手", "AI Assistant", "ChatGPT Bot"]
+    ai += ["兀玉·", "丿玉"]                                              # 元宝, as Windows reads it
+    people = ["Dana Assistant", "Sofia Agent", "元玉", "Claude Martin", "Claude M.", "Jean-Claude", "Claudia", "Gemini Shipping", "Copilot Freight Inc", "Big Al", "Uncle Al", "Ai Tanaka", "Dana (Scale AI)", "Kimi", "Devin", "Alexa", "AI 项目组", "Claude 学习群", "ChatGPT 用户群",
               "智能家居王总", "元宝妈妈", "豆包店老板", "人工智能学院 李老师", "客服小王", "王经理", ""]
     assert [n for n in ai if not talks.assistant(n)] == [] and [n for n in people if talks.assistant(n)] == []
 
@@ -184,15 +187,16 @@ def test_an_answer_in_between_that_was_not_read():
     t = talks.read("Weixin.exe", "微信", lines, img, box, AT())
     assert t["m"] == [[THEM, "明天能来吗?"], [ME, PICTURE], [THEM, "太好了,谢谢"]]
     asked = []
-    t = talks.read("Weixin.exe", "微信", lines, img, box, AT(), again=lambda piece, where: asked.append((piece.size, where)) or [[("好", (0, 0, 40, 40))]])
+    t = talks.read("Weixin.exe", "微信", lines, img, box, AT(), again=lambda piece, where, chinese: asked.append((piece.size, where)) or ([[("好", (60, 60, 30, 30))]] if where[3] - where[1] < 60 else []))
     assert t["m"][1] == [ME, "好"]
-    (size, (x0, y0, x1, y1)), = asked                               # the bubble, not the round picture next to it
-    assert x1 <= 1000 - 52 and x1 - x0 < 50 and size[0] >= 390
+    (large, area), (size, (x0, y0, x1, y1)) = asked                  # all messages once more, then the bubble without the round picture next to it
+    assert area == (260, 0, 1000, 700) and large[0] > 1.5 * 740
+    assert x1 <= 1000 - 52 and x1 - x0 < 50 and size[0] > 3 * (x1 - x0) and size[1] > 5 * (y1 - y0)            # twelve of it
 
 
 def test_a_chat_of_nothing_but_short_words():
     img, lines, box = chat([(ME, "嗨"), (THEM, "在吗")], who="阿杰")
-    read = lambda piece, where: [[("阿杰" if where[1] < 50 else "在吗" if where[0] < 500 else "嗨", (0, 0, 40, 40))]]
+    read = lambda piece, where, chinese: [[("阿杰" if where[1] < 50 else "在吗" if where[0] < 500 else "嗨", (60, 60, 30, 30))]] if where[3] - where[1] < 60 else []
     t = talks.read("Weixin.exe", "微信", [line for line in lines if line[0][1][0] < 260], img, box, AT(), again=read)
     assert t["w"] == "阿杰" and t["m"] == [[ME, "嗨"], [THEM, "在吗"]]
 
@@ -233,6 +237,39 @@ def test_an_ai_with_a_name_of_its_own():
     for name, x in (("Jira Cloud APP", 1), ("Jira Cloud", None)):
         t = read("slack.exe", "Jira Cloud (DM) - Lotus - Slack", (img, [*lines, words(name + " 2:11 PM", 400, 300)[0], words("Can you update OPS-212 by Friday?", 400, 330)[0]], (0, 0, 1300, 800)))
         assert t["m"] == [[THEM, "Can you update OPS-212 by Friday?"]] and t.get("x") == x
+
+
+def test_a_colleague_is_not_you():
+    """amy@ and sam@ at one company: alike enough to be taken for a misread sam@, so her mail counted as yours."""
+    title, text = "Holiday schedule - sam@lotus.example - Gmail - Google Chrome", ["Can you send me your dates?"]
+    t = read("chrome.exe", title, mail("Amy Chen <amy@lotus.example>", "to me", "4:02 PM (3 hours ago)", text))
+    assert t["w"] == "Amy Chen" and t["m"][0][0] == THEM
+    assert read("chrome.exe", title, mail("Sam Lee <5am@lotus.example>", "to Amy", "4:02 PM (3 hours ago)", text))["m"][0][0] == ME        # misread
+
+
+@pytest.mark.parametrize("name", ["物流群(12)", "物流群02)", "物流群(5司", "物流群卩8}", "AI项目组(8〕"])
+def test_the_number_of_people_in_a_group_read_badly(name):
+    t = read("Weixin.exe", "微信", chat([(THEM, "明天谁在仓库?", "Lily")], who=name))
+    assert (t["w"], t["g"]) == (re.split(r"[(\d卩]", name)[0], 1)
+
+
+def test_small_letters_are_read_again_enlarged():
+    """At 100% Windows made "今天鞋去玛头?" of 今天谁去码头?"""
+    img, lines, box = chat([(THEM, "今天鞋去玛头?")], who="老陈")
+    small = [[(w, (x, y, a, 12)) for w, (x, y, a, _) in line] for line in lines]
+    asked = []
+
+    def again(piece, where, chinese):
+        k = piece.width / (where[2] - where[0])
+        asked.append((where, chinese, round(k, 2)))
+        right = chat([(THEM, "今天谁去码头?")], who="老陈")[1]
+        return [[(w, ((x - where[0]) * k, (y - where[1]) * k, a * k, b * k)) for w, (x, y, a, b) in line] for line in right]
+    t = talks.read("Weixin.exe", "微信", small, img, box, AT(), again)
+    assert t["m"] == [[THEM, "今天谁去码头?"]] and asked[0] == ((260, 0, 1000, 700), True, 2.33)
+    talks._Look.areas.clear()
+    asked.clear()
+    talks.read("Weixin.exe", "微信", [[(w, (x, y, a, 22)) for w, (x, y, a, _) in line] for line in lines], img, box, AT(), again)
+    assert not [a for a in asked if a[0][3] - a[0][1] > 100]                # large enough: once is enough
 
 
 def test_replies_the_program_offers_are_nobodys_words():
