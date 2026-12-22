@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
-from deskmemory.clipboard import Clipboard, History, classify, read_clip, write_clip
+from deskmemory.clipboard import Clipboard, History, classify, encode_dib, read_clip, write_clip
 
 
 @pytest.fixture
@@ -51,6 +51,17 @@ def test_clip_limit_and_sensitive(history):
     assert history.rows()[1]["value"] == "line 104"
 
 
+def test_numbered_shortcuts_match_panel_slots_after_edits(history):
+    assert history.slot_id(1) is None
+    for i in range(12):
+        history.add("Notes", "text", f"project sample {i}", ts=100)
+    for action, i in (("pin", 3), ("pin", 1), ("pin", 3), ("delete", 12), ("clear", 0)):
+        history.edit(action, i)
+        visible = [row["id"] for row in history.rows()][:9]
+        assert [history.slot_id(k) for k in range(1, 10)] == visible + [None] * (9 - len(visible))
+        assert history.slot_id(0) is None and history.slot_id(10) is None
+
+
 def test_explicit_clip_questions(history):
     now = dt.datetime(2026, 12, 15, 10)
     history.add("web", "url", "https://example.org", ts=(now - dt.timedelta(days=1)).timestamp())
@@ -84,7 +95,9 @@ def test_formats_and_privacy_marker():
     buf = io.BytesIO()
     Image.new("RGB", (32, 40)).save(buf, "PNG")
     write_clip(c, ("image", "", buf.getvalue()))
-    assert read_clip(c)[:2] == ("image", "32 × 40")
+    kind, _, data = read_clip(c)
+    assert kind == "dib"
+    assert encode_dib(data)[:2] == ("image", "32 × 40")
 
 
 def test_toggle_persists_query_and_items(tmp_path, monkeypatch):

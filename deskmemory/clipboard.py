@@ -38,6 +38,9 @@ def classify(text):
 
 
 class History:
+    # Number keys must use the same slots as the unfiltered panel, including pins.
+    _ORDER = "pin=0,pin,ts DESC,id DESC"
+
     def __init__(self, path, key):
         self.mu = threading.RLock()
         self.db = sqlcipher3.connect(str(path), check_same_thread=False)
@@ -142,13 +145,24 @@ class History:
 
     def rows(self, query=""):
         with self.mu:
-            rows = self.db.execute("""SELECT id,ts,app,kind,value,pin FROM clips
-                ORDER BY pin=0,pin,ts DESC,id DESC""").fetchall()
+            rows = self.db.execute(
+                f"SELECT id,ts,app,kind,value,pin FROM clips ORDER BY {self._ORDER}"
+            ).fetchall()
         return [
             dict(id=i, ts=t, app=a, kind=k, value=v[:500], pin=p, slot=n)
             for n, (i, t, a, k, v, p) in enumerate(rows, 1)
             if query.casefold() in (a + " " + v).casefold()
         ]
+
+    def slot_id(self, slot: int) -> int | None:
+        """Resolve a numbered shortcut without loading every clip's text."""
+        if not 1 <= slot <= 9:
+            return None
+        with self.mu:
+            row = self.db.execute(
+                f"SELECT id FROM clips ORDER BY {self._ORDER} LIMIT 1 OFFSET ?", (slot - 1,)
+            ).fetchone()
+            return row[0] if row else None
 
     def get(self, i):
         with self.mu:
@@ -185,8 +199,7 @@ class History:
 
 
 def read_clip(c):
-    from PIL import Image
-
+    """Read the open Windows clipboard. Keep image bytes for conversion after close."""
     for fmt in (
         "ExcludeClipboardContentFromMonitorProcessing",
         "CanIncludeInClipboardHistory",
@@ -200,16 +213,22 @@ def read_clip(c):
     if c.IsClipboardFormatAvailable(15):
         return "file", "\n".join(c.GetClipboardData(15)), b""
     if c.IsClipboardFormatAvailable(8):
-        img = Image.open(io.BytesIO(c.GetClipboardData(8)))
+        return "dib", "", bytes(c.GetClipboardData(8))
+    if c.IsClipboardFormatAvailable(13):
+        v = c.GetClipboardData(13)
+        if v and v.strip():
+            return classify(v), v, b""
+
+
+def encode_dib(data):
+    from PIL import Image
+
+    with Image.open(io.BytesIO(data)) as img:
         if img.width * img.height > 16000000:
             return
         buf = io.BytesIO()
         img.convert("RGB").save(buf, "PNG", compress_level=1)
         return "image", f"{img.width} × {img.height}", buf.getvalue()
-    if c.IsClipboardFormatAvailable(13):
-        v = c.GetClipboardData(13)
-        if v and v.strip():
-            return classify(v), v, b""
 
 
 def write_clip(c, row):
@@ -307,7 +326,7 @@ class Clipboard:
         self.key = self.query = ""
         self.marker = api.data_dir / "clipboard.enabled"
         self.used = self.history.prefs.get("used") == "1"
-        if self.history.rows() and not self.history.prefs.get("learned"):
+        if not self.history.prefs.get("learned") and self.history.slot_id(1) is not None:
             self.history.setting("learned", "1")
         self.lesson = False
         self.target = None
@@ -583,6 +602,10 @@ class Clipboard:
             item = read_clip(c)
         finally:
             c.CloseClipboard()
+        # PNG encoding can take hundreds of milliseconds on a large desktop.
+        # Let other apps copy or paste immediately, then recheck before saving.
+        if item and item[0] == "dib":
+            item = encode_dib(item[2])
         if not item or not allowed_item(item, s):
             return
         # Conversion can be slow. Revalidate the original window and the latest rules.
@@ -650,13 +673,10 @@ class Clipboard:
                         if msg.wParam == 1:
                             self.toggle()
                         else:
-                            rows = self.history.rows()
-                            if len(rows) >= msg.wParam - 1:
-                                pending = (
-                                    rows[msg.wParam - 2]["id"],
-                                    u.GetForegroundWindow(),
-                                    time.monotonic(),
-                                )
+                            clip_id = self.history.slot_id(msg.wParam - 1)
+                            pending = None if clip_id is None else (
+                                clip_id, u.GetForegroundWindow(), time.monotonic(),
+                            )
                     if pending:
                         i, target, at = pending
                         if (

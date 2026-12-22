@@ -241,9 +241,9 @@ def run(panel):
         if number == 1:
             panel.toggle()
         else:
-            rows = panel.history.rows()
-            if number - 2 < len(rows):
-                paste(panel, rows[number - 2]["id"], direct=True)
+            clip_id = panel.history.slot_id(number - 1)
+            if clip_id is not None:
+                paste(panel, clip_id, direct=True)
 
     def report(ok):
         panel.failed = (
