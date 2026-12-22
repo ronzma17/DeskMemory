@@ -27,6 +27,8 @@ struct TodoState: Codable {
         let rev: Int64
         let acks: [String: Int64]
         let items: [Record]
+        let lists: [TodoList]?
+        let more: Bool?
     }
 
     struct Operation: Codable {
@@ -37,6 +39,7 @@ struct TodoState: Codable {
         var notes: String?
         var done: Bool?
         var ts: Double?
+        var metadata: TodoPatch?
     }
 
     private struct Outbox: Encodable {
@@ -53,6 +56,10 @@ struct TodoState: Codable {
     private(set) var pending: [Operation] = []
     private var base: [Record] = []
     private(set) var needsCleanup = false
+    // Presence of the list catalog, even [], signals that this computer
+    // accepts metadata edits. Older encrypted queues decode both as nil.
+    private(set) var lists: [TodoList]?
+    private(set) var more: Bool?
 
     init() {}
 
@@ -77,17 +84,24 @@ struct TodoState: Codable {
             let previous = byID[op.id]
             // Don't recreate a deleted row from a delayed edit or completion.
             guard previous != nil || op.action == "add" else { continue }
+            var metadata = previous?.todo ?? TodoMetadata()
+            op.metadata?.apply(to: &metadata)
+            if let lists, !metadata.list.isEmpty, !lists.contains(where: { $0.id == metadata.list }) {
+                metadata.list = ""
+            }
             byID[op.id] = Record(id: op.id, kind: "todo", title: op.title ?? previous?.title ?? "",
                                  text: previous?.text ?? "", ts: op.ts ?? previous?.ts ?? 0,
                                  app: previous?.app ?? "", image: false, done: op.done ?? previous?.done ?? false,
-                                 notes: op.notes ?? previous?.notes ?? "")
+                                 notes: op.notes ?? previous?.notes ?? "", todo: lists == nil ? nil : metadata)
         }
         // Include notes in search, local evidence and sharing without treating
         // any non-editable summary text (subtasks, due date...) as user input.
+        let names = Dictionary(uniqueKeysWithValues: (lists ?? []).map { ($0.id, $0.name) })
         return byID.values.map { row in
-            let text = [row.text, row.notes ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
+            let text = [row.todo?.summary ?? row.text, row.notes ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
+            let name = row.todo.map { names[$0.list] ?? "" } ?? row.app
             return Record(id: row.id, kind: "todo", title: row.title, text: text, ts: row.ts,
-                          app: row.app, image: false, done: row.done, notes: row.notes ?? "")
+                          app: name, image: false, done: row.done, notes: row.notes ?? "", todo: row.todo)
         }.sorted { $0.ts == $1.ts ? $0.id > $1.id : $0.ts > $1.ts }
     }
 
@@ -124,6 +138,17 @@ struct TodoState: Codable {
         // A duplicated or rolled-back Drive object cannot change local state
         // (including the acknowledgment cursor), even if its file ID changed.
         if let revision, feed.rev <= revision { return next }
+        if let lists = feed.lists {
+            let ids = Set(lists.map(\.id))
+            guard ids.count == lists.count, lists.count <= 100,
+                  lists.allSatisfy({ TodoMetadata.validID($0.id) && !$0.name.isEmpty && $0.name.unicodeScalars.count <= 60 }),
+                  feed.items.allSatisfy({ $0.notes != nil && $0.todo?.valid(day, lists: ids) == true })
+            else { throw PhoneError("invalid") }
+        } else if pending.contains(where: { $0.metadata != nil }) || feed.items.contains(where: { $0.todo != nil }) {
+            // A downgraded client cannot confirm a metadata edit. Keep the
+            // last rich feed and pending suffix until the desktop updates.
+            throw PhoneError("invalid")
+        }
         if let confirmed = feed.acks[client] {
             guard confirmed <= sequence else { throw PhoneError("invalid") }
             next.pending.removeAll { $0.seq <= confirmed }
@@ -131,6 +156,8 @@ struct TodoState: Codable {
         }
         next.revision = feed.rev
         next.base = feed.items
+        next.lists = feed.lists
+        next.more = feed.more
         return next
     }
 
@@ -143,21 +170,33 @@ struct TodoState: Codable {
         return day
     }
 
-    func saving(_ original: Record?, title: String, notes: String, done: Bool, now: Date = Date()) throws -> TodoState {
-        // Python str.strip also considers the four ASCII separators whitespace.
-        let spaces = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{1c}\u{1d}\u{1e}\u{1f}"))
-        let title = title.trimmingCharacters(in: spaces)
-        let notes = notes.trimmingCharacters(in: spaces)
+    // Python str.strip also considers the four ASCII separators whitespace.
+    static let spaces = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{1c}\u{1d}\u{1e}\u{1f}"))
+
+    func saving(_ original: Record?, title: String, notes: String, done: Bool,
+                metadata: TodoMetadata? = nil, now: Date = Date()) throws -> TodoState {
+        let title = title.trimmingCharacters(in: Self.spaces)
+        let notes = notes.trimmingCharacters(in: Self.spaces)
         guard ready, !title.isEmpty, title.unicodeScalars.count <= 300, notes.unicodeScalars.count <= 2000,
               !title.utf8.contains(0), !notes.utf8.contains(0)
         else { throw PhoneError("invalid") }
+        var patch: TodoPatch?
+        if var metadata {
+            let day = Self.dayFormatter()
+            day.timeZone = TimeZone(secondsFromGMT: 0)
+            guard let lists, metadata.valid(day, lists: Set(lists.map(\.id))) else { throw PhoneError("invalid") }
+            for i in metadata.subtasks.indices {
+                metadata.subtasks[i].text = metadata.subtasks[i].text.trimmingCharacters(in: Self.spaces)
+            }
+            patch = TodoPatch(from: original?.todo ?? TodoMetadata(), to: metadata)
+        }
         var next = self
         if let original {
             guard original.kind == "todo", records?.contains(original) == true else { throw TodoIssue.changed }
             let newTitle = original.title == title ? nil : title
             let newNotes = original.notes == notes ? nil : notes
-            if newTitle != nil || newNotes != nil {
-                next.append(original.id, "edit", title: newTitle, notes: newNotes)
+            if newTitle != nil || newNotes != nil || patch != nil {
+                next.append(original.id, "edit", title: newTitle, notes: newNotes, metadata: patch)
             }
             if original.done != done {
                 next.append(original.id, "done", done: done)
@@ -170,7 +209,7 @@ struct TodoState: Codable {
             let stamp = day.string(from: now)
             guard stamp.utf8.count == 10 else { throw PhoneError("invalid") }
             let id = stamp + "." + suffix
-            next.append(id, "add", title: title, notes: notes, done: done, ts: now.timeIntervalSince1970)
+            next.append(id, "add", title: title, notes: notes, done: done, ts: now.timeIntervalSince1970, metadata: patch)
         }
         _ = try next.upload()
         return next
@@ -185,20 +224,31 @@ struct TodoState: Codable {
     }
 
     private mutating func append(_ id: String, _ action: String, title: String? = nil,
-                                 notes: String? = nil, done: Bool? = nil, ts: Double? = nil) {
+                                 notes: String? = nil, done: Bool? = nil, ts: Double? = nil, metadata: TodoPatch? = nil) {
         needsCleanup = false
         sequence += 1
         pending.append(Operation(seq: sequence, id: id, action: action,
-                                 title: title, notes: notes, done: done, ts: ts))
+                                 title: title, notes: notes, done: done, ts: ts, metadata: metadata))
     }
 
     #if DEBUG && targetEnvironment(simulator)
     static func sample(_ records: [Record]) -> Self {
         var state = Self()
         state.revision = 0
+        let school = TodoList(id: "school", name: wording("Study", "学习"))
+        state.lists = [school, TodoList(id: "personal", name: wording("Personal", "生活"))]
+        let today = Self.dayFormatter().string(from: Date())
         state.base = records.filter { $0.kind == "todo" }.map {
-            Record(id: $0.id, kind: "todo", title: $0.title, text: "", ts: $0.ts,
-                   app: $0.app, image: false, done: $0.done, notes: $0.text)
+            var meta = TodoMetadata(due: today, time: "17:00", list: school.id)
+            if $0.done != true {
+                meta.flag = true
+                meta.subtasks = [
+                    TodoSubtask(text: wording("Chapter 3", "第 3 章"), done: true),
+                    TodoSubtask(text: wording("Chapter 5", "第 5 章"))
+                ]
+            }
+            return Record(id: $0.id, kind: "todo", title: $0.title, text: "", ts: $0.ts,
+                          app: school.name, image: false, done: $0.done, notes: $0.text, todo: meta)
         }
         return state
     }

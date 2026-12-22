@@ -83,7 +83,7 @@ class FakeDrive:
             assert "trashed = false" in query["q"][0]
             q = query["q"][0]
             assert q.startswith(f"name contains '{PREFIX}") or q.startswith(f"name = '{PREFIX}")
-            for label in (PREFIX + "ts", PREFIX + "tw"):
+            for label in (PREFIX + "ts", PREFIX + "tw", PREFIX + "md", PREFIX + "mp"):
                 if q == f"name = '{label}' and trashed = false":
                     assert query["pageSize"] == ["1"] and query["orderBy"] == ["modifiedTime desc"]
                     return Reply({"files": [row for row in self.files.values() if row["name"] == label]})
@@ -112,7 +112,7 @@ class FakeDrive:
             assert second.get_content_type() == "application/octet-stream"
             meta = json.loads(first.get_payload(decode=True))
             assert meta["parents"] == ["appDataFolder"]
-            if meta["name"] == PREFIX + "ts":
+            if meta["name"] in (PREFIX + "ts", PREFIX + "md"):
                 assert set(meta) == {"name", "parents", "mimeType"}
                 assert meta["mimeType"] == "application/octet-stream"
             else:
@@ -121,7 +121,7 @@ class FakeDrive:
         if method == "PATCH" and query.get("uploadType") == ["media"]:
             fid = path.rsplit("/", 1)[1]
             assert path == drive.UPLOAD + "/" + fid and query["fields"] == ["id,name,size"]
-            assert self.files[fid]["name"] == PREFIX + "ts"
+            assert self.files[fid]["name"] in (PREFIX + "ts", PREFIX + "md")
             assert headers["Content-Type"] == "application/octet-stream"
             return self.finish(self.files[fid], data, fid)
         if method in ("POST", "PATCH"):

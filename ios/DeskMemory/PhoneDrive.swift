@@ -165,12 +165,12 @@ struct PhoneDrive {
         return (reply.data, version)
     }
 
-    // Both todo files fit in a single AES.GCM combined box. Neither the
+    // Each small journal fits in one AES.GCM combined box. Neither the
     // unencrypted JSON nor a temporary upload file needs to touch disk.
-    private static let todoLimit = 2 * 1024 * 1024
-    private static let todoOverhead = 12 + 16
+    private static let journalLimit = 2 * 1024 * 1024
+    private static let journalOverhead = 12 + 16
 
-    private func todoEntry(_ label: String) async throws -> (id: String, size: Int, version: String?)? {
+    private func journalEntry(_ label: String) async throws -> (id: String, size: Int, version: String?)? {
         var req = try request(Self.api, [
             "spaces": "appDataFolder", "q": "trashed = false and name = '" + label + "'",
             "fields": "nextPageToken,files(id,name,size,version,mimeType)",
@@ -185,15 +185,22 @@ struct PhoneDrive {
               item.name == label, DriveEnvelope.validID(item.id),
               item.mimeType == nil || item.mimeType == "application/octet-stream",
               let raw = item.size, let size = Int(raw), String(size) == raw,
-              size > Self.todoOverhead, size <= Self.todoLimit + Self.todoOverhead
+              size > Self.journalOverhead, size <= Self.journalLimit + Self.journalOverhead
         else { throw PhoneError("invalid") }
         return (item.id, size, item.version)
     }
 
     /// Advance the marker only once the caller has committed the merged list.
     func readTodos(ifChanged previous: String?) async throws -> (bytes: Data, version: String)? {
-        let label = prefix + "ts"
-        guard let item = try await todoEntry(label) else { return nil }
+        try await readJournal(prefix + "ts", ifChanged: previous)
+    }
+
+    func readMessages(ifChanged previous: String?) async throws -> (bytes: Data, version: String)? {
+        try await readJournal(prefix + "md", ifChanged: previous)
+    }
+
+    private func readJournal(_ label: String, ifChanged previous: String?) async throws -> (bytes: Data, version: String)? {
+        guard let item = try await journalEntry(label) else { return nil }
         guard let revision = item.version, (1...20).contains(revision.utf8.count),
               revision.utf8.allSatisfy({ (48...57).contains($0) }) else { throw PhoneError("invalid") }
         let version = item.id + ":" + revision
@@ -214,9 +221,16 @@ struct PhoneDrive {
     /// The phone only replaces its own file. A single multipart create keeps
     /// an empty or partially uploaded object from becoming visible on Drive.
     func writeTodos(_ data: Data) async throws {
-        guard !data.isEmpty, data.count <= Self.todoLimit else { throw PhoneError("too_large") }
-        let label = prefix + "tw"
-        let item = try await todoEntry(label)
+        try await writeJournal(prefix + "tw", data)
+    }
+
+    func writeMessages(_ data: Data) async throws {
+        try await writeJournal(prefix + "mp", data)
+    }
+
+    private func writeJournal(_ label: String, _ data: Data) async throws {
+        guard !data.isEmpty, data.count <= Self.journalLimit else { throw PhoneError("too_large") }
+        let item = try await journalEntry(label)
         let box = try AES.GCM.seal(data, using: SymmetricKey(data: key), authenticating: Data(label.utf8))
         guard let sealed = box.combined else { throw PhoneError("invalid") }
         var req = try request(Self.uploadURL + (item.map { "/" + $0.id } ?? ""), [

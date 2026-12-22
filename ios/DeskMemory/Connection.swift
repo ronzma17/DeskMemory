@@ -42,6 +42,18 @@ final class Connection: ObservableObject {
     private var pending = false
     private(set) var modeID = UUID()
 
+    @Published private(set) var deviceMessages: [DeviceMessage] = []
+    @Published private(set) var messageProblem: String?
+    @Published private(set) var messageSyncing = false
+    private var demoMessages: DeviceMessageState?
+    private var messageTimer: Task<Void, Never>?
+    private var messageWork: Task<Void, Never>?
+    private var messageRetry: ContinuousClock.Instant?
+    private var messageVisible = false
+    private var messageReading = false
+    private var messageAgain = false
+    private var messageBackoff = 0
+
     @Published private(set) var todoRevision = 0
     @Published private(set) var todoSyncing = false
     @Published private(set) var todoProblem: String?
@@ -143,8 +155,11 @@ final class Connection: ObservableObject {
     private func displaySnapshot(_ opened: Snapshot) {
         cancelDriveTransfer?()
         stopTodos()
+        stopMessages()
         if opened.todoStorageUnavailable { todoProblem = PhoneError("storage").localizedDescription }
         snapshot = opened
+        if opened.messageStorageUnavailable { messageProblem = PhoneError("storage").localizedDescription }
+        publishMessages(opened.messages)
         computerAlias = ComputerAlias(pair: opened.inboxHistory.pair).read()
         modeID = UUID()
         session = opened.session
@@ -177,6 +192,9 @@ final class Connection: ObservableObject {
         guard !pending, session == nil else { return }
         modeID = UUID()
         session = Demo.session
+        let sampleMessages = DeviceMessageState.demo(files: DemoInbox.entries.map { $0.0 })
+        demoMessages = sampleMessages
+        publishMessages(sampleMessages)
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.environment["DM_UI_SAMPLE_TODOS"] == "1" {
             let items = chatContext.records
@@ -192,6 +210,7 @@ final class Connection: ObservableObject {
     func disconnect() {
         cancelDriveTransfer?()
         stopTodos()
+        stopMessages()
         #if DEBUG && targetEnvironment(simulator)
         sampleTodos = nil
         sampleIndex = nil
@@ -265,6 +284,7 @@ final class Connection: ObservableObject {
         let result = try await opened.withDrive { try await $0.inbox() }
         guard opened === snapshot else { throw CancellationError() }
         TransferExperience.observeInbox(result.files)
+        rememberMessageFiles(result.files, outgoing: false, in: opened)
         return result
     }
 
@@ -292,6 +312,7 @@ final class Connection: ObservableObject {
         }
         guard opened === snapshot else { throw CancellationError() }
         TransferExperience.markUsed()
+        rememberMessageFiles([file], outgoing: true, in: opened)
         return file
     }
 
@@ -318,6 +339,10 @@ extension Connection {
     }
 
     var canEditTodos: Bool { todoState?.ready == true }
+    var richTodos: Bool { todoState?.lists != nil }
+    var todoLists: [TodoList] { todoState?.lists ?? [] }
+    var todoRecords: [Record]? { todoState?.records }
+    var todoHasMore: Bool { todoState?.more == true }
     var todoPendingCount: Int { snapshot?.todos.pending.count ?? 0 }
 
     func currentTodo(_ original: Record) -> Record? {
@@ -329,9 +354,10 @@ extension Connection {
         return snapshot?.currentTodo(original)
     }
 
-    func saveTodo(_ original: Record?, title: String, text: String, done: Bool) throws {
+    func saveTodo(_ original: Record?, title: String, text: String, done: Bool,
+                  metadata: TodoMetadata? = nil) throws {
         guard let state = todoState, !pending else { throw PhoneError("busy") }
-        let next = try state.saving(original, title: title, notes: text, done: done)
+        let next = try state.saving(original, title: title, notes: text, done: done, metadata: metadata)
         if next.sequence != state.sequence { try saveTodos(next) }
     }
 
@@ -373,6 +399,7 @@ extension Connection {
     // time is best effort for an existing outbox, never a polling entitlement.
     func setTodoForeground(_ active: Bool) {
         todoForeground = active
+        setMessageForeground(active)
         if active {
             endTodoBackground()
             requestTodos(showProgress: !canEditTodos)
@@ -510,5 +537,178 @@ extension Connection {
         // Replace delivered contents with an empty journal on the same
         // serialized worker. The flag survives crashes until that succeeds.
         if updated.needsCleanup { todoAgain = true }
+    }
+}
+
+// One serialized writer per unlocked pairing. The privacy gate drives the
+// lifecycle, including foreground re-entry after a network or lock interruption.
+extension Connection {
+    private var messageState: DeviceMessageState? { demoMessages ?? snapshot?.messages }
+    var canMessage: Bool { isDemo || isCloud }
+    var messagePendingCount: Int { snapshot?.messages.pendingCount ?? 0 }
+    var messageUnreadCount: Int { messageState?.unreadCount ?? 0 }
+
+    private func publishMessages(_ state: DeviceMessageState) {
+        deviceMessages = state.messages.sorted { $0.ts < $1.ts }
+    }
+
+    private func saveMessages(_ state: DeviceMessageState, in opened: Snapshot) throws {
+        guard snapshot === opened else { throw CancellationError() }
+        let changed = opened.messages.messages != state.messages
+        try opened.commitMessages(state)
+        if changed { publishMessages(state) }
+    }
+
+    /// Return only after a protected, atomic local commit. The UI can safely
+    /// discard its draft even if the process exits before the first upload.
+    func sendMessage(_ text: String) throws {
+        guard !pending else { throw PhoneError("busy") }
+        if let demoMessages {
+            let next = try demoMessages.composing(text).simulatedDelivery()
+            self.demoMessages = next
+            publishMessages(next)
+            return
+        }
+        let opened = try transferSnapshot()
+        try saveMessages(opened.messages.composing(text), in: opened)
+        if messageReading { messageWork?.cancel() }
+        requestMessages()
+    }
+
+    private func rememberMessageFiles(_ files: [DropFile], outgoing: Bool, in opened: Snapshot) {
+        guard let next = opened.messages.addingFiles(files, outgoing: outgoing) else { return }
+        // A local transcript failure must never make a completed file upload
+        // look like it failed (or cause a duplicate transfer on retry).
+        do { try saveMessages(next, in: opened) }
+        catch { messageProblem = PhoneError("storage").localizedDescription }
+    }
+
+    func markMessagesRead() {
+        guard messageUnreadCount > 0, let opened = snapshot, todoForeground else { return }
+        do { try saveMessages(opened.messages.read(), in: opened) }
+        catch { messageProblem = PhoneError("storage").localizedDescription }
+    }
+
+    func setMessagesVisible(_ visible: Bool) {
+        messageVisible = visible
+        if visible { requestMessages() }
+    }
+
+    func refreshMessages() async {
+        requestMessages(showProgress: true)
+        await messageWork?.value
+    }
+
+    private func setMessageForeground(_ active: Bool) {
+        if active {
+            requestMessages()
+        } else {
+            messageTimer?.cancel()
+            messageWork?.cancel()
+        }
+    }
+
+    private func stopMessages() {
+        messageTimer?.cancel()
+        messageWork?.cancel()
+        messageWork = nil
+        messageRetry = nil
+        messageVisible = false
+        messageReading = false
+        messageAgain = false
+        messageBackoff = 0
+        messageProblem = nil
+        messageSyncing = false
+        demoMessages = nil
+        deviceMessages = []
+    }
+
+    private func requestMessages(showProgress: Bool = false) {
+        guard let opened = snapshot, todoForeground, cloudOnline else { return }
+        messageTimer?.cancel()
+        if showProgress { messageSyncing = true }
+        if messageWork != nil {
+            messageAgain = true
+            return
+        }
+        messageWork = Task { [weak self] in
+            guard let self else { return }
+            repeat {
+                self.messageAgain = false
+                guard self.snapshot === opened, self.todoForeground, !Task.isCancelled else { break }
+                do {
+                    if opened.messageStorageUnavailable {
+                        try opened.recoverMessages()
+                        self.publishMessages(opened.messages)
+                    }
+                    try await self.exchangeMessages(opened)
+                    guard self.snapshot === opened, !Task.isCancelled else { break }
+                    self.messageBackoff = 0
+                    if self.messageProblem != nil { self.messageProblem = nil }
+                } catch {
+                    guard self.snapshot === opened, !Task.isCancelled else { break }
+                    self.messageBackoff = min(45, max(3, self.messageBackoff * 2))
+                    let issue = error as? PhoneError ?? PhoneError("offline")
+                    if self.messageProblem != issue.localizedDescription {
+                        self.messageProblem = issue.localizedDescription
+                    }
+                }
+            } while self.messageAgain
+            guard self.snapshot === opened else { return }
+            self.messageWork = nil
+            if self.messageSyncing { self.messageSyncing = false }
+            guard self.todoForeground else { return }
+            if Task.isCancelled {
+                self.requestMessages()
+                return
+            }
+            let fast = self.messageVisible || self.messagePendingCount > 0
+            let seconds = self.messageBackoff > 0 ? self.messageBackoff : (fast ? 3 : 30)
+            self.messageTimer = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+                guard !Task.isCancelled, self?.snapshot === opened else { return }
+                self?.requestMessages()
+            }
+        }
+    }
+
+    private func exchangeMessages(_ opened: Snapshot) async throws {
+        try await opened.withDrive { drive in
+            try Task.checkCancellation()
+            guard snapshot === opened, todoForeground else { throw CancellationError() }
+            let state = opened.messages
+            let retry = state.pendingCount > 0 && (messageRetry ?? .now) <= .now
+            if state.needsWrite || retry {
+                let batch = try state.upload()
+                do {
+                    try await drive.writeMessages(batch.bytes)
+                } catch let issue as PhoneError where issue.code == "drive_quota" {
+                    // An incoming acknowledgment may let us replace a full
+                    // file with a smaller one. Don't block reads on quota.
+                    try await readMessages(opened, drive: drive)
+                    throw issue
+                }
+                try Task.checkCancellation()
+                guard snapshot === opened, todoForeground else { throw CancellationError() }
+                try saveMessages(opened.messages.uploaded(batch), in: opened)
+                messageRetry = .now.advanced(by: .seconds(60))
+            }
+            try await readMessages(opened, drive: drive)
+        }
+    }
+
+    private func readMessages(_ opened: Snapshot, drive: PhoneDrive) async throws {
+        try Task.checkCancellation()
+        guard snapshot === opened, todoForeground, !messageAgain else { return }
+        messageReading = true
+        defer { if snapshot === opened { messageReading = false } }
+        guard let reply = try await drive.readMessages(ifChanged: opened.messages.version) else { return }
+        try Task.checkCancellation()
+        guard snapshot === opened, todoForeground else { throw CancellationError() }
+        let next = try opened.messages.receiving(reply.bytes, version: reply.version)
+        // Acks and the Drive cursor become publishable only after storage
+        // succeeds. On failure the next pass will redownload this revision.
+        try saveMessages(next, in: opened)
+        if next.needsWrite { messageAgain = true }
     }
 }

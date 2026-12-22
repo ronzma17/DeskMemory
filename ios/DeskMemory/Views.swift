@@ -1,5 +1,28 @@
 import SwiftUI
 
+private struct ShowDeviceSettings: EnvironmentKey {
+    static let defaultValue: () -> Void = {}
+}
+
+private extension EnvironmentValues {
+    var showDeviceSettings: () -> Void {
+        get { self[ShowDeviceSettings.self] }
+        set { self[ShowDeviceSettings.self] = newValue }
+    }
+}
+
+// One presentation for all entry points. Dismiss back to the same tab and
+// navigation destination, including the current search or unsent message.
+struct DeviceSettingsButton: View {
+    @Environment(\.showDeviceSettings) private var showSettings
+
+    var body: some View {
+        Button(action: showSettings) { Image(systemName: "gearshape") }
+            .accessibilityLabel(wording("Settings", "设置"))
+            .accessibilityIdentifier("settings.open")
+    }
+}
+
 struct RootView: View {
     @EnvironmentObject private var connection: Connection
     @Environment(\.scenePhase) private var phase
@@ -8,47 +31,64 @@ struct RootView: View {
     @StateObject private var cloud = Demo.makeAccount()
     @State private var chatLoadError = false
     @State private var selected = 0
+    @State private var settings = false
+
+    private func openSettings() { settings = true }
+
     var body: some View {
         let session = connection.session
-        let watch = TransferInbox.Watch(connection, active: session != nil && phase == .active && selected != 3,
-                                        visible: selected == 0)
+        let active = session != nil && phase == .active && !settings
+        let watch = TransferInbox.Watch(connection, active: active, visible: selected == 0 || selected == 1)
         TabView(selection: $selected) {
             NavigationStack {
                 if let session {
-                    Transfers(session: session, openSettings: { selected = 3 })
+                    Transfers(session: session, openSettings: openSettings)
                 } else {
-                    Welcome(openSettings: { selected = 3 })
+                    Welcome(openSettings: openSettings)
                 }
             }
             .tabItem { Label(wording("Transfer", "秒传"), systemImage: "arrow.up.arrow.down") }
             .tag(0).badge(inbox.badge(for: watch))
+            NavigationStack {
+                if let session {
+                    Transfers(session: session, openSettings: openSettings, messages: true,
+                              readingMessages: active && selected == 1)
+                } else {
+                    ConnectForRecords(title: wording("Messages", "消息"), symbol: "message",
+                                      message: wording("Pair your computer to exchange messages and files.",
+                                                       "配对电脑后，即可互发消息和文件。"), openSettings: openSettings)
+                }
+            }
+            .tabItem { Label(wording("Messages", "消息"), systemImage: "message") }
+            .tag(1).badge(connection.messageUnreadCount)
             NavigationStack {
                 if session != nil {
                     SearchAndAsk()
                 } else {
                     ConnectForRecords(title: wording("Search & Ask", "搜索问答"), symbol: "magnifyingglass",
                                       message: wording("Connect to search your computer’s records offline.",
-                                                       "连接电脑后，即可离线搜索记录。")) { selected = 3 }
+                                                       "连接电脑后，即可离线搜索记录。"), openSettings: openSettings)
                 }
             }
             .tabItem { Label(wording("Search & Ask", "搜索问答"), systemImage: "magnifyingglass") }
-            .tag(1)
+            .tag(2)
             NavigationStack {
                 if let session {
                     Library(today: session.today)
                 } else {
                     ConnectForRecords(title: wording("Library", "记录库"), symbol: "books.vertical",
                                       message: wording("Connect to see your timeline, files and screenshots.",
-                                                       "连接电脑后，即可查看时间线、文件和截图。")) { selected = 3 }
+                                                       "连接电脑后，即可查看时间线、文件和截图。"), openSettings: openSettings)
                 }
             }
             .tabItem { Label(wording("Library", "记录库"), systemImage: "books.vertical") }
-            .tag(2)
-            SettingsPage(session: session)
-                .tabItem { Label(wording("Settings", "设置"), systemImage: "gearshape") }
-                .tag(3)
+            .tag(3)
         }
         .id(connection.modeID)
+        .environment(\.showDeviceSettings, openSettings)
+        .sheet(isPresented: $settings) {
+            SettingsPage(session: connection.session)
+        }
         .environmentObject(inbox)
         .environmentObject(chats)
         .environmentObject(cloud)
@@ -67,6 +107,7 @@ struct RootView: View {
         .privacySensitive()
         .onChange(of: connection.modeID) { _, _ in
             selected = 0
+            settings = false
             chatLoadError = false
             if connection.session == nil { inbox.clear() }
         }
@@ -103,6 +144,7 @@ private struct ConnectForRecords: View {
             .padding(.top, 60)
         }
         .deskPage().navigationTitle(title)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { DeviceSettingsButton() } }
     }
 }
 
@@ -162,8 +204,9 @@ private struct Welcome: View {
         }
         .deskPage().navigationTitle(wording("Transfer", "秒传"))
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { DeviceSettingsButton().disabled(pairing) }
             if !firstTransfer {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarLeading) {
                     Button(wording("Not connected", "未连接"), action: openSettings)
                         .font(.subheadline).foregroundStyle(Paper.muted)
                         .accessibilityHint(wording("Open Settings", "前往设置"))
@@ -299,6 +342,7 @@ private struct PairControl: View {
 }
 
 private struct SettingsPage: View {
+    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var cloud: ChatCloud
     @EnvironmentObject private var connection: Connection
     @State private var pairing = false
@@ -314,8 +358,8 @@ private struct SettingsPage: View {
                 if session == nil {
                     Section(wording("Connect your computer", "连接电脑")) {
                         if connection.hasSavedSession {
-                            Text(wording("Your saved copy couldn’t be opened. Pairing again will replace your offline records, local chats and inbox.",
-                                         "无法打开已保存的副本。重新绑定会替换离线记录、手机聊天和收件缓存。"))
+                            Text(wording("Your saved copy couldn’t be opened. Pairing again may replace your offline records, messages, local chats and inbox.",
+                                         "无法打开已保存的副本。重新绑定可能替换离线记录、设备消息、手机聊天和收件缓存。"))
                         } else {
                             Text(wording("Open iPhone in the DeskMemory sidebar on your computer. Scan the code and choose the same Google Drive account.",
                                          "在电脑版侧栏打开「iPhone」，扫码后选择与电脑端相同的 Google 账号。"))
@@ -367,14 +411,19 @@ private struct SettingsPage: View {
                 }
                 if session != nil && !connection.isDemo {
                     Section(wording("Pair a computer", "绑定电脑")) {
+                        if connection.messagePendingCount > 0 {
+                            Text(wording("Some messages are waiting for delivery. Reconnect to the same computer to finish sending them.",
+                                         "有消息等待送达。请重新连接同一台电脑，完成发送。"))
+                                .foregroundStyle(Paper.muted)
+                        }
                         if connection.todoPendingCount > 0 {
                             Text(wording("To-do edits are pending. Scan the same computer’s code to reconnect. Finish syncing before switching computers.",
                                          "还有待办尚未同步。可扫描原电脑的二维码重新连接，完成同步后再切换电脑。"))
                                 .foregroundStyle(Paper.muted)
                         }
                         if connection.hasSnapshot {
-                            Text(wording("Re-pairing replaces this copy, local chats and inbox. Save important items first.",
-                                         "重新绑定会替换离线记录、手机聊天和收件缓存。请先另存重要内容。"))
+                            Text(wording("Pairing a different computer replaces this copy, messages, local chats and inbox. Save important items first.",
+                                         "换绑其他电脑会替换离线记录、设备消息、手机聊天和收件缓存。请先另存重要内容。"))
                         }
                         PairControl(pairing: $pairing, onReplaced: { cloud.signOut() })
                     }.font(.callout)
@@ -387,13 +436,15 @@ private struct SettingsPage: View {
                         DisclosureGroup(wording("Google Drive sync", "Google Drive 同步")) {
                             Text(wording("To-dos sync both ways through Google Drive with a compatible computer. Tap Save to keep edits on your iPhone, even offline. Reopen DeskMemory on both devices to finish syncing.",
                                          "使用支持双向同步的电脑版时，待办会通过 Google Drive 同步。离线时，点「保存」即可把改动保存在 iPhone。重新在两台设备上打开 DeskMemory 即可继续同步。"))
+                            Text(wording("Messages are saved on this device before sending. Open DeskMemory on both devices to finish delivery. Sent means uploaded to Drive. Delivered means the other device saved the text.",
+                                         "文字消息先在本机保存。请在两台设备上打开 DeskMemory 完成收发。「已发送」表示已上传到 Drive，「已送达」表示对方设备已保存文字。"))
                             Text(wording("Other computer records are read-only and searchable offline. Changes appear on the next sync.",
                                          "其他电脑记录只读，支持离线搜索。电脑上的改动会在下次同步后显示。"))
                         }
                     }
                     DisclosureGroup(wording("Privacy", "隐私")) {
-                        Text(wording("Chat edits stay on this iPhone. Sending a question shares the message, recent turns and selected attachments with cloud AI.",
-                                     "聊天改动仅保存在本机。提问时，云端 AI 会收到本次问题、近期对话和所选附件。"))
+                        Text(wording("Device messages use encrypted Google Drive sync and are not sent to AI. Ask AI conversations are separate. Asking a question shares that question, recent turns and selected attachments with cloud AI.",
+                                     "设备消息通过 Google Drive 加密同步，不发送给 AI。问 AI 使用独立的对话，提问时云端 AI 会收到本次问题、近期对话和所选附件。"))
                         Text(MemorySharing.disclosure)
                         Text(wording("Clipboard files are sent only when you tap Paste. Copies made here expire after five minutes.",
                                      "仅点「粘贴」时才会发送剪贴板中的文件。在这里复制的内容 5 分钟后过期。"))
@@ -409,7 +460,14 @@ private struct SettingsPage: View {
             }
             .scrollContentBackground(.hidden).deskPage()
             .navigationTitle(wording("Settings", "设置"))
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(wording("Done", "完成")) { dismiss() }
+                        .disabled(pairing).accessibilityIdentifier("settings.close")
+                }
+            }
         }
+        .interactiveDismissDisabled(pairing)
     }
 }
 

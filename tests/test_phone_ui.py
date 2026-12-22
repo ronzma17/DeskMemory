@@ -967,3 +967,202 @@ def test_locked_mid_paste_discards_names_and_next_paste_works(ui):
     ui.wait_for_selector("#devicePaste")
     ui.click("#devicePaste")
     playwright.expect(ui.locator("#phoneProgress")).to_contain_text("copied file.pdf")
+
+
+def _chat(ui):
+    ui.evaluate("""() => {
+        Object.assign(statusData,{phoneOnline:false,driveBound:true,
+          messageChannel:"a".repeat(32),messageRevision:"v1",messageUnread:0});
+        const other = window.fetch;
+        window.messages = [{id:"file",direction:"send",state:"sent",ts:1700000070,
+                            kind:"file",name:"Floor plan.pdf",size:500},
+                           {id:"note",direction:"receive",state:"delivered",ts:1700000080,
+                            kind:"text",text:"<img src=fixture> desk 140 × 70 cm"}];
+        inboxItems.push({id:"inbox",name:"Kitchen.txt",size:827,canOpen:true,ts:1700000000});
+        window.messageCalls = [];
+        window.fetch = async (url,opts) => {
+            if (url !== "/api/phone/messages") return other(url,opts);
+            const body = JSON.parse(opts.body);
+            messageCalls.push({...body,keepalive:opts.keepalive,auth:opts.headers["X-Unlock"]});
+            if (body.action === "send") {
+                if (window.saving) await new Promise(resolve => window.finishSave=resolve);
+                if (body.channel !== statusData.messageChannel) {
+                    window.previousPairRejected = true;
+                    return Response.json({error:"unpaired"});
+                }
+                if (window.full) return Response.json({error:"full"});
+                if (!messages.some(m => m.id === body.id)) {
+                    statusData.messageRevision += "s";
+                    messages.push({...body,kind:"text",direction:"send",state:"queued",ts:Date.now()/1000});
+                }
+            }
+            if (body.action === "read") statusData.messageUnread = 0;
+            const result = Response.json({ok:true,...statusData,items:messages});
+            if (window.delayList && body.action==="list") await new Promise(resolve => window.showList=resolve);
+            return result;
+        };
+    }""")
+    _open_transfer(ui)
+    ui.wait_for_selector("#dmcLog .dmcCopy", state="attached")
+    ui.wait_for_selector("#dmcLog button.dmcFile", state="attached")
+
+
+def test_device_message_saved_before_clear_and_retries_same_id(ui):
+    _chat(ui)
+    ui.fill("#dmcText", "窗" * 2731)
+    ui.press("#dmcText", "Enter")
+    playwright.expect(ui.locator("#dmcHint")).to_contain_text("8 KB")
+    ui.fill("#dmcText", "Window width")
+    ui.press("#dmcText", "Shift+Enter")
+    ui.keyboard.insert_text("2.4 m")
+    ui.dispatch_event("#dmcText", "keydown", {"key":"Enter","isComposing":True})
+    assert not ui.evaluate('messageCalls.some(m => m.action === "send")')
+    ui.evaluate("window.saving = window.full = true")
+    ui.press("#dmcText", "Enter")
+    ui.wait_for_function("!!window.finishSave")
+    assert ui.input_value("#dmcText") == "Window width\n2.4 m"
+    assert ui.is_disabled("#dmcSubmit")
+    ui.evaluate("window.saving=false; window.finishSave()")
+    playwright.expect(ui.locator("#dmcHint")).to_contain_text("Outbox full")
+    assert ui.input_value("#dmcText") == "Window width\n2.4 m"
+    ui.evaluate("window.full=false")
+    ui.click("#dmcSubmit")
+    playwright.expect(ui.locator("#dmcText")).to_have_value("")
+    playwright.expect(ui.locator("#dmcLog")).to_contain_text("Queued")
+    first, second = ui.evaluate('messageCalls.filter(m => m.action === "send")')
+    assert first == second and len(first["id"]) == 32 and int(first["id"], 16) >= 0
+    assert first["auth"] == "desktop-only" and first["keepalive"] and first["channel"] == "a" * 32
+    assert first["text"] == "Window width\n2.4 m"
+    ui.evaluate("""() => {
+        messages.at(-1).state = "delivered";
+        statusData.messageRevision = "v3";
+        phonePage.refresh();
+    }""")
+    playwright.expect(ui.locator("#dmcLog")).to_contain_text("Delivered")
+    assert not ui.is_visible("#dmcHint")
+
+
+def test_device_message_pending_send_survives_navigation_but_not_another_pair(ui):
+    _chat(ui)
+    ui.evaluate("window.saving=true")
+    ui.fill("#dmcText", "ready to send")
+    ui.press("#dmcText", "Enter")
+    ui.wait_for_function("!!window.finishSave")
+    ui.evaluate("setPage('day')")
+    assert not ui.locator("#devicePage").count()
+    ui.evaluate("window.finishSave()")
+    ui.wait_for_function("messages.at(-1).text === 'ready to send'")
+    ui.click("#nPhone")
+    playwright.expect(ui.locator("#dmcLog")).to_contain_text("ready to send")
+    assert ui.input_value("#dmcText") == ""
+    ui.evaluate("window.finishSave=undefined")
+    ui.fill("#dmcText", "second message")
+    ui.press("#dmcText", "Enter")
+    ui.wait_for_function("!!window.finishSave")
+    ui.evaluate("""() => {
+        statusData.messageChannel="b".repeat(32); messages=[];
+        phonePage.refresh();
+    }""")
+    playwright.expect(ui.locator("#dmcText")).to_have_value("")
+    ui.fill("#dmcText", "unrelated draft")
+    ui.evaluate("window.finishSave()")
+    ui.wait_for_function("window.previousPairRejected")
+    assert ui.input_value("#dmcText") == "unrelated draft"
+    assert "second message" not in ui.inner_text("#dmcLog")
+
+
+def test_device_message_copy_search_and_files_reuse_transfer(ui):
+    sent = _mock_send(ui)
+    _chat(ui)
+    assert not ui.locator("#dmcLog img").count()
+    assert ui.locator("#dmcLog .dmcFile").count() == 2
+    ui.evaluate("navigator.clipboard.writeText = async text => window.copiedNote = text")
+    ui.hover("#dmcLog .dmcCopy")
+    ui.click("#dmcLog .dmcCopy")
+    assert ui.evaluate("window.copiedNote") == "<img src=fixture> desk 140 × 70 cm"
+    ui.keyboard.press("Control+f")
+    ui.keyboard.insert_text("kitchen")
+    assert ui.locator("#dmcLog mark").inner_text() == "Kitchen"
+    assert ui.locator("#dmcLog .dmcItem").count() == 1
+    ui.click("#dmcLog button.dmcFile")
+    assert ui.evaluate("inboxCalls.at(-1)") == {"action":"open", "id":"inbox"}
+    ui.click("#dmcClear")
+    assert ui.locator("#dmcLog .dmcItem").count() == 3
+    with ui.expect_file_chooser() as picker:
+        ui.click("#dmcAttach")
+    picker.value.set_files({"name":"note.txt","mimeType":"text/plain","buffer":b"message"})
+    ui.wait_for_function("transferCalls.length>1")
+    assert len(sent) == 1 and sent[0][3] == b"message"
+    assert [m["action"] for m in ui.evaluate("messageCalls")] == ["list"]
+
+
+def test_device_message_pair_change_lock_and_stale_list(ui):
+    _chat(ui)
+    ui.fill("#dmcText", "draft A")
+    ui.evaluate("""() => {
+        window.delayList=true;
+        statusData.messageRevision="v2";
+        phonePage.refresh();
+    }""")
+    ui.wait_for_function("!!window.showList")
+    ui.evaluate("""() => {
+        window.delayList=false;
+        statusData.messageChannel="b".repeat(32);
+        messages[1].text="replacement";
+        phonePage.refresh();
+    }""")
+    playwright.expect(ui.locator("#dmcLog")).to_contain_text("replacement")
+    ui.evaluate("window.showList()")
+    assert ui.input_value("#dmcText") == ""
+    assert "desk 140" not in ui.inner_text("#dmcLog")
+    ui.fill("#dmcText", "draft B")
+    ui.evaluate("document.body.classList.add('locked')")
+    ui.wait_for_selector("#devicePage", state="detached")
+    assert not ui.locator("#nPhone[data-new]").count()
+    ui.evaluate("document.body.classList.remove('locked')")
+    ui.wait_for_selector("#dmcText")
+    assert ui.input_value("#dmcText") == ""
+    ui.evaluate("statusData.paired=false; phonePage.refresh()")
+    ui.wait_for_selector("#dmcText",state="detached")
+    assert "replacement" not in ui.inner_text("body")
+
+
+def test_device_message_read_only_on_visible_unfiltered_view(ui):
+    ui.set_viewport_size({"width": 1280, "height": 860})
+    _chat(ui)
+    ui.click("#dmcFind")
+    ui.fill("#dmcSearch", "other")
+    ui.evaluate("""() => {
+        Object.assign(statusData,{messageRevision:"v2",messageUnread:1});
+        phonePage.refresh();
+    }""")
+    ui.wait_for_selector("#nPhone[data-new='1']")
+    ui.wait_for_function('messageCalls.filter(m=>m.action==="list").length===2')
+    assert not ui.evaluate('messageCalls.some(m=>m.action==="read")')
+    ui.press("#dmcSearch","Escape")
+    ui.wait_for_selector("#nPhone[data-new]", state="detached")
+    assert ui.evaluate('messageCalls.find(m=>m.action==="read").revision') == "v2"
+    ui.evaluate("setPage('day')")
+    assert not ui.locator("#dmcText").count()
+    ui.evaluate("statusData.messageRevision='v3'; statusData.messageUnread=2")
+    ui.wait_for_selector("#nPhone[data-new='2']")
+    assert ui.evaluate('messageCalls.filter(m=>m.action==="list").length') == 2
+
+
+@pytest.mark.parametrize("lang", ["en","zh-Hans","zh-Hant"])
+def test_device_messages_narrow_dark_long_lines(ui, lang):
+    ui.set_viewport_size({"width": 505, "height": 680})
+    ui.evaluate("lang => { LANG=lang; applyLang(); applyTheme('dark'); applyFont('xl'); }", lang)
+    _chat(ui)
+    ui.evaluate("""() => {
+        messages[1].text="a".repeat(8000);
+        messages[0].name="b".repeat(218)+".pdf";
+        statusData.messageRevision="long";
+        phonePage.refresh();
+    }""")
+    ui.wait_for_function("document.getElementById('dmcLog').innerText.includes('a'.repeat(8000))")
+    for selector in ("#main","#dmcLog","#dmcForm"):
+        assert ui.locator(selector).evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+    ui.click("#dmcFind")
+    ui.fill("#dmcSearch", "a")
+    assert ui.locator("#dmcLog mark").count() == 1

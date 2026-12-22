@@ -68,7 +68,7 @@ private final class PickedMedia: Transferable, @unchecked Sendable {
     }
 }
 
-// Metadata polling only runs in the foreground. Automatic downloads require the Transfer tab.
+// Metadata polling only runs in the foreground. Transfer and Messages share a single download queue.
 struct InboxState {
     private(set) var items: [DropFile] = []
     private(set) var unread = Set<String>()
@@ -206,7 +206,7 @@ final class TransferInbox: ObservableObject {
     private var plan = ReceiptPlan()
     private var worker: Task<Void, Never>?
     private var workerID = UUID()
-    private var manual = false
+    @Published private(set) var manual = false
     private var cachedLoaded = false
 
     func clear() {
@@ -349,7 +349,14 @@ final class TransferInbox: ObservableObject {
 
     // A user-requested send, preview or save has priority over the next queued
     // download. Already stored files are usable even as a new item arrives.
-    func beginManual() { manual = true; received = nil }
+    // A tab change can leave the original view alive until the transfer
+    // finishes. Both entry points share the same manual transfer slot.
+    func beginManual() -> Bool {
+        guard !manual else { return false }
+        manual = true
+        received = nil
+        return true
+    }
     func endManual(_ connection: Connection, mode: UUID) {
         guard owner?.mode == mode, connection.modeID == mode else { return }
         manual = false
@@ -490,7 +497,7 @@ private struct ExportPanel: UIViewControllerRepresentable {
 
 // The demo uses the real preview, save, share and copy controls without
 // pretending to deliver to a remote machine or asking for a cloud login.
-private enum DemoInbox {
+enum DemoInbox {
     private static let ts = Date().timeIntervalSince1970
     private static let bill = UIImage(named: "Bill")?.jpegData(compressionQuality: 0.92) ?? Data()
     static var entries: [(DropFile, Data)] {
@@ -505,11 +512,13 @@ private enum DemoInbox {
     }
 
     static func prepare(_ file: DropFile) throws -> URL {
-        guard let entry = entries.first(where: { $0.0 == file }), !entry.1.isEmpty else { throw PhoneError("missing") }
+        // A menu can survive a language change. Only accept a built-in ID
+        // and always take the name and bytes from that same localized entry.
+        guard let entry = entries.first(where: { $0.0.id == file.id }), !entry.1.isEmpty else { throw PhoneError("missing") }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let staged = Download(url)
         try entry.1.write(to: url, options: [.atomic, .completeFileProtection])
-        return try staged.stage(named: file.name)
+        return try staged.stage(named: entry.0.name)
     }
 }
 
@@ -560,8 +569,8 @@ struct TransferTips: View {
             Label(wording("Your computer collects uploads from Google Drive when DeskMemory is running and online.",
                           "电脑联网并运行 DeskMemory 后，会自动从 Google Drive 收取文件。"),
                   systemImage: "desktopcomputer")
-            Label(wording("Transfer downloads new files automatically, including over cellular data.",
-                          "打开秒传后会自动接收新文件，也会使用蜂窝数据。"),
+            Label(wording("Transfer and Messages download new files automatically, including over cellular data.",
+                          "打开秒传或消息会自动接收新文件，也会使用蜂窝数据。"),
                   systemImage: "arrow.down.doc")
             Label(wording("Tap to open. Hold to copy, share or save. Keep important files in Files. The cache lasts up to 7 days.",
                           "轻点打开，长按复制、分享或保存。缓存最多保留 7 天，重要文件请另存到「文件」。"),
@@ -574,7 +583,7 @@ struct TransferTips: View {
     }
 }
 
-private struct ComputerIndicator: View {
+struct ComputerIndicator: View {
     let signal: DesktopPresence
     // Only wake once at expiry, even if a slow Drive request is still in flight.
     @State private var elapsed: DesktopPresence.Tick = .now
@@ -620,6 +629,9 @@ struct Transfers: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let session: SessionInfo
     let openSettings: () -> Void
+    var messages = false
+    var readingMessages = false
+    @State private var photoPicker = false
     @State private var isTargeted = false
     @State private var filePicker = false
     @State private var photos: [PhotosPickerItem] = []
@@ -641,12 +653,12 @@ struct Transfers: View {
         #endif
         return enabled
     }
-    private var canSend: Bool { enabled && inbox.receiving == nil && task == nil }
+    private var canSend: Bool { enabled && inbox.receiving == nil && !inbox.manual && task == nil }
     private func size(_ count: Int) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(count), countStyle: .binary)
     }
 
-    var body: some View {
+    private var transferList: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 if enabled || connection.isDemo {
@@ -664,9 +676,31 @@ struct Transfers: View {
         .deskPage().navigationTitle(wording("Transfer", "秒传"))
         .toolbar {
             if showComputerStatus {
-                ToolbarItem(placement: .topBarTrailing) { ComputerIndicator(signal: inbox.desktop) }
+                ToolbarItem(placement: .topBarLeading) { ComputerIndicator(signal: inbox.desktop) }
             }
+            ToolbarItem(placement: .topBarTrailing) { DeviceSettingsButton() }
         }
+    }
+
+    @ViewBuilder private var content: some View {
+        if messages {
+            DeviceMessagesView(
+                session: session, reading: readingMessages && preview == nil && presented == nil
+                    && !filePicker && !photoPicker,
+                canAttach: canSend, openSettings: openSettings,
+                selectFiles: { filePicker = true }, selectPhotos: { photoPicker = true },
+                previewFile: { receive($0, action: .preview) },
+                fileActions: { file in
+                    actions(file, type: UTType(filenameExtension: (file.name as NSString).pathExtension) ?? .data)
+                }
+            )
+        } else {
+            transferList
+        }
+    }
+
+    var body: some View {
+        content
         .overlay {
             if isTargeted && canSend {
                 Label(wording("Drop to send", "松开发送"), systemImage: "arrow.up.doc")
@@ -711,7 +745,10 @@ struct Transfers: View {
             do { try await Task.sleep(for: .seconds(4)) } catch { return }
             if file == inbox.received { inbox.dismissReceipt() }
         }
-        .refreshable { await inbox.refresh(connection, manual: true) }
+        .refreshable {
+            if messages { await connection.refreshMessages() }
+            await inbox.refresh(connection, manual: true)
+        }
         .task(id: inbox.loading) {
             listingDelayed = false
             guard inbox.loading else { return }
@@ -730,6 +767,8 @@ struct Transfers: View {
             case .failure(let error): report(error)
             }
         }
+        .photosPicker(isPresented: $photoPicker, selection: $photos, maxSelectionCount: 20,
+                      matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
         .onChange(of: photos) { _, selection in
             guard !selection.isEmpty else { return }
             photos = []
@@ -986,7 +1025,7 @@ struct Transfers: View {
         }
         .padding(.trailing, 4).outlined()
         .contextMenu { actions(file, type: type) }
-        .disabled(task != nil || (!ready && inbox.receiving != nil))
+        .disabled(task != nil || inbox.manual || (!ready && inbox.receiving != nil))
     }
 
     @ViewBuilder private func actions(_ file: DropFile, type: UTType) -> some View {
@@ -1032,13 +1071,12 @@ struct Transfers: View {
     }
 
     @MainActor private func receive(_ file: DropFile, action: FileAction) {
-        guard task == nil else { return }
+        guard task == nil, inbox.beginManual() else { return }
         let mode = connection.modeID
         current = file.name
         progress = 0
         notice = ""
         retry = nil
-        inbox.beginManual()
         task = Task { @MainActor in
             defer {
                 task = nil
@@ -1092,13 +1130,16 @@ struct Transfers: View {
     // cause an entire selection to be materialized at once.
     private func send(_ selection: [UploadSource]) {
         guard enabled, task == nil, !selection.isEmpty else { return }
+        guard inbox.beginManual() else {
+            report(PhoneError("busy"), repeating: .send(selection))
+            return
+        }
         let count = selection.count
         let mode = connection.modeID
         progress = 0
         notice = ""
         retry = nil
         current = wording("Preparing…", "正在准备…")
-        inbox.beginManual()
         task = Task { @MainActor in
             defer {
                 task = nil

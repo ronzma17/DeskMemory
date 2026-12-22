@@ -456,6 +456,7 @@ class Mirror:
         todos = self.todos if active else None
         return {"synced": self.synced, "nativeDrive": delivery is not None,
                 **({"loopsRevision": todos.revision, "todoSyncError": todos.failed} if todos else {}),
+                **(delivery.messages.status() if active and hasattr(delivery, "messages") else {}),
                 "phoneOnline": online, "reconnectDrive": self.reconnect_drive,
                 "paired": bool(active and getattr(delivery.box, "paired", False)),
                 "pairedAt": getattr(delivery.box, "paired_at", 0) if active and not self.error else 0,

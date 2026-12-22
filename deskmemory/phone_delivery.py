@@ -44,6 +44,7 @@ class Delivery:
     def __init__(self, root, channel, key, expected, settings):
         from .phone_drive import DriveBox
         from .phone_inbox import RecentFiles
+        from .phone_messages import DeviceMessages
         if not re.fullmatch(r"[0-9a-f]{32}", channel) or len(key) != 32 or not expected:
             raise ValueError("Invalid connection")
         self.root = Path(root)
@@ -81,6 +82,7 @@ class Delivery:
                 raise PermissionError
             return result
         self.box = DriveBox(self.root, channel, key, self.inbox, token)
+        self.messages = DeviceMessages(self)
         if hasattr(self.box, "progress"):
             self.box.progress = self._progress
         if hasattr(self.box, "on_foreground"):
@@ -102,6 +104,11 @@ class Delivery:
             self._focus_until = now + FOCUS_LIFETIME
         if wake:
             self._inbox_wake.set()
+            self.messages.wake.set()
+
+    def focused(self):
+        with self._guard:
+            return time.monotonic() < self._focus_until
 
     def _wait_receive(self, began=None):
         # Re-evaluate a sleeping idle lane on the first focus. Repeated panel
@@ -111,9 +118,7 @@ class Delivery:
             self._inbox_wake.clear()
             if self.stopped.is_set():
                 return
-            with self._guard:
-                focused = time.monotonic() < self._focus_until
-            interval = min(FOCUS_POLL, POLL_SECONDS) if focused else POLL_SECONDS
+            interval = min(FOCUS_POLL, POLL_SECONDS) if self.focused() else POLL_SECONDS
             remaining = began + interval - time.monotonic()
             if remaining <= 0 or not self._inbox_wake.wait(remaining):
                 return
@@ -218,6 +223,12 @@ class Delivery:
             except Exception as exc:
                 self._progress("send", item["id"], item["name"], 0, "failed", upload_failure(exc))
                 raise
+            # The card is local history only. Never upload the file twice if
+            # the card couldn't be recorded after a successful transfer.
+            try:
+                self.messages.record_file(item)
+            except Exception:
+                pass
             self._progress("send", item["id"], item["name"], 1, "done")
             # Only retire our staging copy, never a newer file which happens
             # to have the same basename. An interrupted upload stays queued.
@@ -266,12 +277,18 @@ class Delivery:
                 else:
                     self._wait_receive(began)
 
+        if hasattr(self.box, "read_messages"):
+            self.messages.start()
         for lane in ("receive", "send"):
             threading.Thread(target=run, args=(lane,), daemon=True, name="phone-" + lane).start()
 
     def clear_staging(self):
         # The incoming folder is user-owned. Only discard this pairing's
         # private index and temporary outgoing copies.
+        try:
+            self.messages.forget()
+        except OSError:
+            pass
         try:
             self.recent.forget()
         except OSError:
@@ -289,6 +306,7 @@ class Delivery:
 
     def stop(self):
         self.stopped.set()
+        self.messages.wake.set()
         self.wake.set()
         self._inbox_wake.set()
         with self._guard:

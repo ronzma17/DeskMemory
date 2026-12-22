@@ -30,6 +30,7 @@ struct Record: Codable, Identifiable, Hashable {
     var chatTruncated: Bool? = nil
     // Only the live to-do feed separates editable notes from the desktop summary.
     var notes: String? = nil
+    var todo: TodoMetadata? = nil
 
     var rowID: String { kind + "/" + id }
 

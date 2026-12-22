@@ -175,3 +175,100 @@ def test_latest_100_same_visibility_rules_no_attachment_or_evidence_leaks(pair):
     assert len(feed["items"]) == 100
     assert feed["items"][0]["title"] == "Row109" and feed["items"][-1]["title"] == "Row10"
     assert all(k not in json.dumps(feed) for k in ["not accepted", "private quote", "unshared"])
+
+
+def test_metadata_roundtrip_offline_step_edits_merge_without_overwriting_desktop(pair):
+    store, sync = pair
+    work = diary.edit_lists(store, "add", {"name": "Office"})[0]["id"]
+    start = dict(new(), metadata={
+        "due": "2028-02-29", "time": "07:30", "list": work, "flag": True,
+        "steps": [{"id": "a", "action": "add", "text": "Call", "done": False},
+                  {"id": "b", "action": "add", "text": "Order", "done": True},
+                  {"id": "c", "action": "add", "text": "Old", "done": False}]})
+    sync.box.put(start)
+    sync._receive()
+    sync._publish()
+    first = sync.box.sent[-1]
+    assert first["lists"] == [{"id": work, "name": "Office"}] and not first["more"]
+    row, = first["items"]
+    assert row["app"] == "Office" and "✓ Order" in row["text"]  # older phones
+    assert row["todo"] == {
+        "due": "2028-02-29", "time": "07:30", "list": work, "flag": True, "details": "",
+        "subtasks": [{"id": "a", "text": "Call", "done": False},
+                     {"id": "b", "text": "Order", "done": True},
+                     {"id": "c", "text": "Old", "done": False}]}
+    diary.edit_lists(store, "edit", {"id": work, "name": "Lab"})
+    sync._publish()
+    assert sync.box.sent[-1]["lists"] == [{"id": work, "name": "Lab"}]
+    # While offline the computer deletes c, renames a and adds d.
+    diary.update_loop(store, DAY, KEY[11:], "set", item={
+        "due": "2030-01-01", "repeat": "weekly", "early": 15, "priority": 2,
+        "attachments": [{"kind": "file", "name": "Local only", "id": 1, "ts": 1}],
+        "tags": ["team"], "subtasks": [
+            dict(id="a", text="Call back"), dict(id="b", text="Order", done=True), dict(id="d", text="Print")]})
+    changes = op(2, "edit", metadata={
+        "flag": False, "steps": [
+            dict(id="a", action="edit", done=True), dict(id="b", action="delete"),
+            dict(id="c", action="edit", text="Stale"), dict(id="e", action="add", text="Mail", done=False)]})
+    for _ in range(2):
+        sync.box.put(start, changes)  # replay before ack
+        sync._receive()
+    sync._publish()
+    row, = sync.box.sent[-1]["items"]
+    assert row["app"] == "Lab" and row["todo"]["details"] == "#team"
+    assert row["todo"]["subtasks"] == [
+        dict(id="a", text="Call back", done=True), dict(id="d", text="Print", done=False),
+        dict(id="e", text="Mail", done=False)]
+    assert row["todo"]["due"] == "2030-01-01" and not row["todo"]["flag"]
+    assert "Local only" not in json.dumps(row)
+    item, = diary.loops(store, DAY)
+    assert item["attachments"] and item["priority"] == 2 and item["repeat"] == "weekly"
+    sync.box.put(op(3, "edit", metadata={"due": "", "time": "", "list": ""}))
+    sync._receive()
+    item, = diary.loops(store, DAY)
+    assert not any(item[k] for k in ("due", "time", "repeat", "early", "list"))
+    assert item["attachments"] and len(item["subtasks"]) == 3
+
+
+@pytest.mark.parametrize("patch", [
+    None, {}, {"due": "2027-02-29", "time": ""}, {"time": "08:00"}, {"due": "", "time": "08:00"},
+    {"due": "2027-07-01", "time": "24:00"}, {"list": None}, {"flag": 1}, {"details": "invalid"},
+    {"steps": []}, {"steps": [{"id": "a", "action": "edit", "done": True}]},
+    {"steps": [{"id": "a", "action": "add", "text": " ", "done": False}]},
+    {"steps": [{"id": "a", "action": "add", "text": "ok", "done": False, "attachments": []}]},
+    {"steps": [{"id": "a", "action": "add", "text": "ok", "done": False}]*2},
+    {"steps": [{"id": str(i), "action": "add", "text": "ok", "done": False} for i in range(31)]},
+])
+def test_invalid_metadata_is_not_acknowledged_or_partially_saved(pair, patch):
+    store, sync = pair
+    sync.box.put(dict(new(), metadata=patch))
+    with pytest.raises(ValueError):
+        sync._receive()
+    assert not diary.loops(store, DAY) and store.get_meta(sync.key) is None and sync.previous is None
+
+
+def test_live_selection_keeps_old_due_and_recent_completed_tasks(pair):
+    store, sync = pair
+    rows = [
+        dict(id="today", text="Now", added=1, due=DAY),
+        dict(id="late", text="Late", added=2, due="2001-02-03"),
+        dict(id="flag", text="Flagged", added=3, flag=True),
+        *[dict(id=str(i), text=f"Row{i}", added=i+10) for i in range(150)],
+        dict(id="done", text="Just done", added=5, status="done", done_at=300)]
+    diary.set_loops(store, DAY, rows)
+    sync._publish()
+    feed = sync.box.sent[-1]
+    assert feed["more"] and len(feed["items"]) == 100
+    assert {row["title"] for row in feed["items"]} >= {"Now", "Late", "Flagged", "Just done", "Row149"}
+
+
+def test_long_entries_do_not_break_wire_limit_or_truncate_editable_fields(pair):
+    store, sync = pair
+    chunks = [dict(id=str(i), text="💡"*200, done=True) for i in range(30)]
+    diary.set_loops(store, DAY, [dict(id=str(i), text=str(i), notes="💡"*2000,
+                                     subtasks=chunks, added=i+1) for i in range(100)])
+    sync._publish()
+    feed = sync.box.sent[-1]
+    assert len(phone_todos._encode(feed)) <= phone_todos.MAX_TODOS
+    assert feed["more"] and 0 < len(feed["items"]) < 100
+    assert all(row["todo"]["subtasks"] == chunks and row["notes"] == "💡"*2000 for row in feed["items"])

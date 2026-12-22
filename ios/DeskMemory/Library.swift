@@ -30,6 +30,7 @@ private enum Category: String {
 }
 
 struct Library: View {
+    @EnvironmentObject private var connection: Connection
     let today: String
     private static let groups: [[Category]] = [
         [.favorite, .todo],
@@ -47,6 +48,8 @@ struct Library: View {
                             NavigationLink {
                                 if category == .timeline {
                                     Timeline(today: today)
+                                } else if category == .todo, connection.canEditTodos {
+                                    TodoListView()
                                 } else {
                                     CollectionView(category: category)
                                 }
@@ -70,6 +73,7 @@ struct Library: View {
             }
             .padding(18)
         }.deskPage().navigationTitle(wording("Library", "记录库"))
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { DeviceSettingsButton() } }
     }
 }
 
@@ -84,6 +88,11 @@ private struct CollectionView: View {
             }.padding(.horizontal, 18).padding(.vertical, 8)
             RecordFeed(kind: category.rawValue, query: submitted, day: "").id(submitted)
         }.deskPage().navigationTitle(category.label)
+        .toolbar {
+            if category == .todo {
+                ToolbarItem(placement: .topBarTrailing) { DeviceSettingsButton() }
+            }
+        }
     }
 }
 
@@ -350,7 +359,7 @@ struct RecordFeed: View {
     }
 }
 
-private struct TodoSyncStatus: View {
+struct TodoSyncStatus: View {
     @EnvironmentObject private var connection: Connection
 
     var body: some View {
@@ -427,32 +436,38 @@ private struct TodoRow: View {
 
 // Keep the desktop's formatted details separate from the actual notes field.
 // An older read-only copy may contain dates, tags and subtasks in Record.text.
-private struct TodoDraft: Identifiable {
+struct TodoDraft: Identifiable {
     let id = UUID()
     let original: Record?
     var title: String
     var notes: String
     var done: Bool
+    var metadata: TodoMetadata
 
     init(_ original: Record? = nil) {
         self.original = original
         title = original?.title ?? ""
         notes = original?.notes ?? ""
         done = original?.done ?? false
+        metadata = original?.todo ?? TodoMetadata()
     }
 
     var dirty: Bool {
-        title != (original?.title ?? "") || notes != (original?.notes ?? "") || done != (original?.done ?? false)
+        title != (original?.title ?? "") || notes != (original?.notes ?? "") ||
+        done != (original?.done ?? false) || metadata != (original?.todo ?? TodoMetadata())
     }
     var valid: Bool {
         !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-            title.unicodeScalars.count <= 300 && notes.unicodeScalars.count <= 2_000
+            title.unicodeScalars.count <= 300 && notes.unicodeScalars.count <= 2_000 &&
+            metadata.subtasks.allSatisfy { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                $0.text.unicodeScalars.count <= 200 }
     }
 
     // TodoState appends notes to the searchable text. Show the remaining
     // desktop details once, without duplicating the editable notes below.
     var details: String {
         guard let original else { return "" }
+        if let metadata = original.todo { return metadata.details }
         guard let notes = original.notes, !notes.isEmpty else { return original.text }
         if original.text == notes { return "" }
         let suffix = "\n" + notes
@@ -460,141 +475,19 @@ private struct TodoDraft: Identifiable {
     }
 
     @MainActor func save(in connection: Connection, asNew: Bool = false) throws {
-        try connection.saveTodo(asNew ? nil : original, title: title, text: notes, done: done)
+        let rich = connection.richTodos
+        guard rich || metadata == (original?.todo ?? TodoMetadata()) else { throw TodoIssue.changed }
+        try connection.saveTodo(asNew ? nil : original, title: title, text: notes, done: done,
+                                metadata: rich ? metadata : nil)
     }
 }
 
-private extension View {
+extension View {
     func todoSaveError(_ failure: Binding<String?>) -> some View {
         alert(wording("Couldn’t save to-do", "待办保存失败"), isPresented: Binding(
             get: { failure.wrappedValue != nil }, set: { if !$0 { failure.wrappedValue = nil } })) {
             Button(wording("OK", "知道了"), role: .cancel) {}
         } message: { Text(failure.wrappedValue ?? "") }
-    }
-}
-
-private struct TodoEditor: View {
-    @EnvironmentObject private var connection: Connection
-    @Environment(\.dismiss) private var dismiss
-    @State private var draft: TodoDraft
-    @State private var failure: String?
-    @State private var deleting = false
-    @State private var discarding = false
-    @FocusState private var titleFocused: Bool
-
-    init(item: TodoDraft) {
-        _draft = State(initialValue: item)
-    }
-
-    private var stale: Bool {
-        guard let original = draft.original else { return false }
-        return connection.currentTodo(original) != original
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                if stale {
-                    Section {
-                        Text(wording("Another device changed or removed this to-do. Close to see the latest list or save your edits as a new to-do.",
-                                     "其他设备已更改或删除这条待办。关闭可查看最新列表，也可以把编辑内容另存为新待办。"))
-                        Button(wording("Save as new to-do", "另存为新待办")) { save(asNew: true) }
-                            .disabled(!draft.valid || !connection.canEditTodos)
-                    }
-                }
-                fields
-                if let record = draft.original {
-                    if !record.app.isEmpty || !draft.details.isEmpty {
-                        Section(wording("Computer details", "电脑端详情")) {
-                            if !record.app.isEmpty { Label(record.app, systemImage: "list.bullet") }
-                            if !draft.details.isEmpty { Text(draft.details).textSelection(.enabled) }
-                        }
-                        .font(.subheadline).foregroundStyle(Paper.muted)
-                    }
-                    Section {
-                        Button(role: .destructive) { deleting = true } label: {
-                            Label(wording("Delete to-do", "删除待办"), systemImage: "trash")
-                        }
-                        .disabled(stale || !connection.canEditTodos)
-                        .accessibilityIdentifier("todo.delete")
-                    }
-                }
-                TodoSyncStatus()
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .scrollContentBackground(.hidden).deskPage()
-            .navigationTitle(draft.original == nil ? wording("New to-do", "新建待办") : wording("Edit to-do", "编辑待办"))
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(wording("Cancel", "取消")) {
-                        if draft.dirty { discarding = true } else { dismiss() }
-                    }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(wording("Save", "保存")) { save() }
-                        .disabled(!draft.valid || !draft.dirty || stale || !connection.canEditTodos)
-                        .accessibilityIdentifier("todo.save")
-                }
-            }
-            .refreshable { await connection.refreshTodos() }
-            .interactiveDismissDisabled(draft.dirty)
-            .onAppear {
-                connection.setTodosVisible(true)
-                if draft.original == nil { titleFocused = true }
-            }
-            .onDisappear { connection.setTodosVisible(false) }
-            .onChange(of: connection.todoRevision) { _, _ in
-                if !draft.dirty, let original = draft.original,
-                   let latest = connection.currentTodo(original), latest.notes != nil {
-                    draft = TodoDraft(latest)
-                }
-            }
-            .todoSaveError($failure)
-            .alert(wording("Discard changes?", "放弃本次编辑？"), isPresented: $discarding) {
-                Button(wording("Discard", "放弃"), role: .destructive) { dismiss() }
-                Button(wording("Keep editing", "继续编辑"), role: .cancel) {}
-            }
-            .alert(wording("Delete to-do?", "删除待办？"), isPresented: $deleting) {
-                Button(wording("Delete", "删除"), role: .destructive) { remove() }
-                Button(wording("Cancel", "取消"), role: .cancel) {}
-            } message: {
-                Text(wording("This also removes it from your computer after sync.", "同步后，电脑端也会删除这条待办。"))
-            }
-        }
-        .privacySensitive()
-    }
-
-    private var fields: some View {
-        Section {
-            TextField(wording("Title", "标题"), text: $draft.title, axis: .vertical)
-                .font(.headline).lineLimit(1...5).focused($titleFocused)
-                .accessibilityIdentifier("todo.title")
-            TextField(wording("Notes (optional)", "备注（可选）"), text: $draft.notes, axis: .vertical)
-                .lineLimit(3...10).accessibilityIdentifier("todo.notes")
-            Toggle(wording("Completed", "已完成"), isOn: $draft.done)
-                .accessibilityIdentifier("todo.done")
-        } footer: {
-            if draft.title.unicodeScalars.count > 300 || draft.notes.unicodeScalars.count > 2_000 {
-                Text(wording("Use up to 300 characters for the title and 2,000 for notes.",
-                             "标题最多 300 个字符，备注最多 2,000 个字符。")).foregroundStyle(Paper.error)
-            }
-        }
-    }
-
-    private func save(asNew: Bool = false) {
-        // The encrypted queue must be safely written before closing the editor.
-        do {
-            try draft.save(in: connection, asNew: asNew)
-            dismiss()
-        } catch { failure = error.localizedDescription }
-    }
-
-    private func remove() {
-        guard let record = draft.original else { return }
-        do {
-            try connection.deleteTodo(record)
-            dismiss()
-        } catch { failure = error.localizedDescription }
     }
 }
 
@@ -675,7 +568,7 @@ struct RecordLink: View {
 }
 
 // Build a transcript only for the menu, never for every row while scrolling.
-private struct RecordActions: ViewModifier {
+struct RecordActions: ViewModifier {
     @EnvironmentObject private var connection: Connection
     let record: Record
     @State private var copyID: UUID?

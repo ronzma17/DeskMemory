@@ -6,46 +6,12 @@ the local desktop UI uses loopback HTTP, as it does in the packaged app.
 import json
 from types import SimpleNamespace
 import threading
-import time
 from http.server import ThreadingHTTPServer
-from pathlib import Path
 
-from deskmemory import cloud, phone_delivery, phone_drive, phone_paste, phone_sync, web
-import test_phone_drive as drive_fixture
+from deskmemory import phone_drive, phone_paste, phone_sync, web
+from phone_drive_fixture import _mock_drive, _until
 from test_phone_sync import fixture as profile, _add
 from test_phone_ui import browser, _native_drag, playwright
-
-
-def _until(check):
-    deadline = time.monotonic() + 8
-    while time.monotonic() < deadline:
-        if check():
-            return
-        time.sleep(.03)
-    raise AssertionError("Timed out waiting for automatic delivery")
-
-
-def _mock_drive(api, tmp_path, monkeypatch):
-    root = Path(api.data_dir)
-    home = tmp_path / "synthetic-user"
-    home.mkdir()
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
-    (root / cloud.REFRESH_FILE).write_bytes(b"synthetic-grant")
-    monkeypatch.setattr(cloud, "drive_token", lambda *args: drive_fixture.TOKEN)
-    monkeypatch.setattr(phone_delivery, "POLL_SECONDS", .15)
-    # Preserve random key material. Only match the fixture's namespace to the pair.
-    fake = drive_fixture.FakeDrive()
-    real_box = phone_drive.DriveBox
-
-    def new_box(root, channel, key, inbox, get_token):
-        box = real_box(root, channel, key, inbox, get_token)
-        monkeypatch.setattr(drive_fixture, "PREFIX", box.prefix)
-        monkeypatch.setattr(drive_fixture, "KEY", key)
-        return box
-
-    monkeypatch.setattr(phone_drive, "DriveBox", new_box)
-    monkeypatch.setattr(phone_drive, "_http", fake.request)
-    return home, fake
 
 
 def test_todo_drive_roundtrip_merges_into_desktop_without_replacing_snapshot(profile, tmp_path, monkeypatch):
@@ -118,7 +84,7 @@ def test_window_drag_delivery_and_return(browser, profile, tmp_path, monkeypatch
             # unmodified production server, authentication, CSP and HTTP body.
             page.add_init_script("""
                 const originalFetch = window.fetch.bind(window);
-                window.fetch = (url, opts) => ['/api/phone','/api/phone/transfers','/api/phone/inbox','/api/phone/paste'].includes(url)
+                window.fetch = (url, opts) => ['/api/phone','/api/phone/transfers','/api/phone/inbox','/api/phone/messages','/api/phone/paste'].includes(url)
                   ? originalFetch(url, opts) : new Promise(() => {});
             """)
             page.goto(f"http://127.0.0.1:{server.server_port}/?t=test-only&page=phone")
@@ -190,6 +156,32 @@ def test_window_drag_delivery_and_return(browser, profile, tmp_path, monkeypatch
                     phone_drive._metadata(delivery.box.cipher, r)[0] == copied.name]
             assert copied.name not in json.dumps(row, ensure_ascii=False)
             assert copied.read_bytes() not in fake.content[row["id"]]
+            # Real browser + API + ciphertext, including the pair transition.
+            # Two uploaded file cards must not enqueue another file transfer.
+            delivery.box._remember_pair()
+            delivery.messages.wake.set()
+            expect = playwright.expect
+            expect(page.locator("#dmcText")).to_be_visible(timeout=8000)
+            expect(page.locator("#dmcLog .out .dmcFile")).to_have_count(2)
+            expect(page.locator("#dmcLog button.dmcFile")).to_have_count(1)
+            page.fill("#dmcText", "Ready to review?")
+            page.press("#dmcText", "Enter")
+            expect(page.locator("#dmcText")).to_have_value("")
+            expect(page.locator(".dmcState").filter(has_text="Sent").last).to_be_visible()
+            label = delivery.box.prefix + "md"
+            _until(lambda: any(row["name"] == label for row in fake.files.copy().values()))
+            key, = [k for k, row in fake.files.copy().items() if row["name"] == label]
+            tx = json.loads(phone_drive._open(delivery.box.cipher, label, fake.content[key]))
+            assert [row["text"] for row in tx["items"]] == ["Ready to review?"]
+            label = delivery.box.prefix + "mp"
+            rx = dict(v=1, client="f"*32, acks={tx["client"]: 1}, items=[
+                dict(seq=1, id="a"*32, ts=tx["items"][0]["ts"]+1, text="收到，马上看")])
+            key = fake.insert(label, phone_drive._seal(delivery.box.cipher, label, json.dumps(rx).encode()))
+            fake.files[key]["version"] = "1"
+            delivery.messages.wake.set()
+            expect(page.locator("#dmcLog .dmcGroup:not(.out) .dmcBubble").filter(has_text="收到，马上看")).to_be_visible()
+            expect(page.locator("#dmcLog .out .dmcState").last).to_contain_text("Delivered")
+            assert len([r for r in fake.files.copy().values() if "-p-" in r["name"]]) == 2
             assert api.store.conn.total_changes == before
             assert not errors
         finally:

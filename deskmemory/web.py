@@ -4587,6 +4587,9 @@ def make_handler(api: Api, token: str, port: int):
                     if body:
                         return self._json({"ok": False, "error": "invalid", "names": []})
                     return self._json(paste(api, self.headers.get("X-Unlock", "")))
+                if url.path == "/api/phone/messages":
+                    from .phone_messages import command
+                    return self._json(command(api.phone(), body, self.headers.get("X-Unlock", "")))
                 if url.path == "/api/phone/inbox":
                     from .phone_inbox import command
                     return self._json(command(api.phone(), body, self.headers.get("X-Unlock", "")))

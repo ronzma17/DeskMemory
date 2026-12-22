@@ -673,7 +673,7 @@ enum PhoneAccountAction: String {
         }
     }
 
-    func warning(signedIn: Bool, pendingTodos: Int = 0) -> String {
+    func warning(signedIn: Bool, pendingTodos: Int = 0, pendingMessages: Int = 0) -> String {
         switch self {
         case .signOut:
             return wording("Google Drive stays connected. Your offline records, chats and files stay on this iPhone.",
@@ -682,9 +682,12 @@ enum PhoneAccountAction: String {
             let pending = pendingTodos > 0
                 ? wording("\(pendingTodos) pending to-do changes may be lost. ", "有 \(pendingTodos) 项待办更改尚未同步，删除副本可能导致这些更改丢失。")
                 : ""
+            let messages = pendingMessages > 0
+                ? wording("\(pendingMessages) undelivered messages may be lost. ", "有 \(pendingMessages) 条设备消息尚未送达，删除副本可能导致消息丢失。")
+                : ""
             let signOutNote = signedIn ? wording("You’ll be signed out. ", "将同时退出登录。") : ""
-            return pending + signOutNote + wording("This disconnects sync and deletes offline records, local chats and inbox files from this iPhone. The computer and Drive keep their copies.",
-                                         "将断开同步并删除本机的离线记录、聊天和收件缓存。电脑和云盘上的内容会保留。")
+            return pending + messages + signOutNote + wording("This disconnects sync and deletes offline records, messages, local chats and inbox files from this iPhone. The computer and Drive keep their copies.",
+                                         "将断开同步并删除本机的离线记录、设备消息、聊天和收件缓存。电脑和云盘上的内容会保留。")
         }
     }
 
@@ -778,7 +781,8 @@ struct ChatCloudSettings: View {
             Button(wording("Cancel", "取消"), role: .cancel) { confirming = nil }
                 .accessibilityIdentifier("account.cancel")
         } message: { action in
-            Text(action.warning(signedIn: cloud.signedIn, pendingTodos: connection.todoPendingCount))
+            Text(action.warning(signedIn: cloud.signedIn, pendingTodos: connection.todoPendingCount,
+                                pendingMessages: connection.messagePendingCount))
         }
         .onChange(of: cloud.email) { _, _ in confirming = nil }
         .onChange(of: address) { _, _ in

@@ -183,8 +183,14 @@ private struct LocalCopy: Codable {
                  readKey: { try self.key() })
     }
 
+    var messageFile: DeviceMessageFile {
+        DeviceMessageFile(directory: Self.url.deletingLastPathComponent(), pair: keyID, channel: channel ?? "",
+                          readKey: { try self.key() })
+    }
+
     func clearKey() {
         todoFile.remove()
+        messageFile.remove()
         SecItemDelete(item as CFDictionary)
         InboxCache.remove(pair: keyID)
         ChatScope.remove(pair: keyID)
@@ -259,6 +265,21 @@ final class Snapshot {
     private var refreshing = false
     private(set) var todos = TodoState()
     private(set) var todoStorageUnavailable = false
+    private(set) var messages = DeviceMessageState()
+    private(set) var messageStorageUnavailable = false
+
+    func commitMessages(_ next: DeviceMessageState) throws {
+        guard isCloud, activePair == Self.pairing else { throw CancellationError() }
+        guard !messageStorageUnavailable else { throw PhoneError("storage") }
+        try local.messageFile.save(next)
+        messages = next
+    }
+
+    func recoverMessages() throws {
+        guard isCloud, activePair == Self.pairing else { throw CancellationError() }
+        if let saved = try local.messageFile.load() { messages = saved }
+        messageStorageUnavailable = false
+    }
 
     func currentTodo(_ record: Record) -> Record? { index.record(record.rowID) }
 
@@ -307,6 +328,8 @@ final class Snapshot {
         index = contents
         inboxCache = InboxCache(pair: copy.keyID)
         if copy.channel != nil {
+            do { try recoverMessages() }
+            catch { messageStorageUnavailable = true }
             do { try recoverTodos() }
             catch {
                 // Never replace a protected or unreadable outbox with an empty one.
@@ -373,6 +396,13 @@ final class Snapshot {
                     try copy.todoFile.save(state)
                 } else if !state.pending.isEmpty {
                     throw TodoIssue.changePair
+                }
+            }
+            if let old, old.channel != nil, let state = try old.messageFile.load() {
+                if old.channel == channel, try old.key() == key {
+                    try copy.messageFile.save(state)
+                } else if state.pendingCount > 0 {
+                    throw DeviceMessageIssue.changePair
                 }
             }
             try commit { try staged.publish() }

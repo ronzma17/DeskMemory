@@ -40,7 +40,8 @@ MAX_BATCH = 8
 PRESENCE_SECONDS = 35
 _PRESENCE = re.compile(r"([1-9][0-9]{9,10}):([0-9a-f]{32})")
 MAX_SNAPSHOT = 17 * BLOCK
-MAX_TODOS = 2 * BLOCK
+MAX_CHANNEL = 2 * BLOCK
+MAX_TODOS = MAX_CHANNEL
 _HEX = re.compile(r"[0-9a-f]{32}")
 _DRIVE_ID = re.compile(r"[A-Za-z0-9_-]{1,256}")
 
@@ -584,7 +585,7 @@ class DriveBox(ReceiptInbox):
             self._put(label, st.st_size, iter(lambda: f.read(BLOCK), b""), active,
                       replace_id=rows[0]["id"] if rows else None)
 
-    def _todo_row(self, label, active):
+    def _channel_row(self, label, active):
         # An exact lookup must fail closed on malformed results. Treating an
         # invalid row as absent could fork one device's file on every retry.
         query = dict(spaces="appDataFolder", orderBy="modifiedTime desc", pageSize=1,
@@ -601,19 +602,25 @@ class DriveBox(ReceiptInbox):
                 or not isinstance(row.get("id"), str) or not _DRIVE_ID.fullmatch(row["id"])
                 or row.get("mimeType", "application/octet-stream") != "application/octet-stream"
                 or not isinstance(row.get("size"), str) or not re.fullmatch(r"[1-9][0-9]{0,6}", row["size"])
-                or not OVERHEAD < int(row["size"]) <= MAX_TODOS + OVERHEAD):
-            raise drive.DriveError("Invalid todo file")
+                or not OVERHEAD < int(row["size"]) <= MAX_CHANNEL + OVERHEAD):
+            raise drive.DriveError("Invalid channel file")
         return row
 
     def read_todos(self, previous, active):
         """Return the authenticated phone revision. The caller commits its marker."""
-        label = self.prefix + "tw"
-        row = self._todo_row(label, active)
+        return self._read_channel(self.prefix + "tw", previous, active)
+
+    def read_messages(self, previous, active):
+        return self._read_channel(self.prefix + "mp", previous, active)
+
+    def _read_channel(self, label, previous, active):
+        # The full, direction-specific name is also the authenticated context.
+        row = self._channel_row(label, active)
         if row is None:
             return None
         revision = row.get("version")
         if not isinstance(revision, str) or not re.fullmatch(r"[0-9]{1,20}", revision):
-            raise drive.DriveError("Invalid todo revision")
+            raise drive.DriveError("Invalid channel revision")
         version = row["id"] + ":" + revision
         if version == previous:
             return None
@@ -621,7 +628,7 @@ class DriveBox(ReceiptInbox):
         with self._call(active, "GET", drive.API + "/" + row["id"] + "?alt=media") as response:
             sealed = response.read(size + 1)
             if response.code != 200 or len(sealed) != size:
-                raise drive.DriveError("Incomplete todo file")
+                raise drive.DriveError("Incomplete channel file")
         _check(active)
         plain = _open(self.cipher, label, sealed)
         _check(active)
@@ -629,10 +636,15 @@ class DriveBox(ReceiptInbox):
 
     def write_todos(self, data: bytes, active):
         """Publish only the desktop revision, never a snapshot or inbox item."""
-        if not isinstance(data, bytes) or not 0 < len(data) <= MAX_TODOS:
-            raise ValueError("Invalid todo length")
-        label = self.prefix + "ts"
-        row = self._todo_row(label, active)
+        self._write_channel(self.prefix + "ts", data, active)
+
+    def write_messages(self, data: bytes, active):
+        self._write_channel(self.prefix + "md", data, active)
+
+    def _write_channel(self, label, data, active):
+        if not isinstance(data, bytes) or not 0 < len(data) <= MAX_CHANNEL:
+            raise ValueError("Invalid channel length")
+        row = self._channel_row(label, active)
         sealed = _seal(self.cipher, label, data)
         if row is None:
             self._send_small(label, None, sealed, active)

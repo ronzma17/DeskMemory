@@ -2534,6 +2534,13 @@
     aspect-ratio:1; border-radius:10px; background:white; image-rendering:pixelated }
   #phoneIntroOK { width:100%; margin-top:20px; min-height:42px }
   #nPhone { position:relative }
+  #nPhone[data-new]::before {
+    content:attr(data-new); min-width:17px; height:17px; padding:0 4px; box-sizing:border-box;
+    order:1; display:grid; place-items:center; border-radius:12px; background:var(--accent); color:var(--panel);
+    font-size:11px; font-weight:700; margin-left:auto;
+  }
+  #nPhone[data-new].online::before { margin-left:0 }
+  body.wide #nPhone[data-new]::before { position:absolute; right:1px; bottom:1px; height:15px; min-width:15px; font-size:10px }
   #nPhone.online::after, #deviceState.online::before {
     content:""; display:inline-block; width:8px; height:8px; flex:none; border-radius:50%; background:#19B66D;
     box-shadow:0 0 0 3px #1ac47b24;
@@ -2645,6 +2652,111 @@
     #deviceDrop .btn { min-width:min(100%,118px) }
     #deviceFolder { font-size:12px; gap:4px }
     #deviceList .deviceOpen small { font-size:11px; overflow-wrap:anywhere }
+  }
+
+  /* Matched with iPhone Messages. Keep both file actions and chat in view on
+     wide windows. On a small screen chat comes before the long inbox. */
+  #devicePage.hasMessages { max-width:1100px; padding-bottom:0 }
+  main:has(#devicePage.hasMessages) { padding-bottom:22px }
+  #deviceLayout,.deviceFileColumn { min-width:0 }
+  .hasMessages #deviceLayout { display:flex; flex-direction:column }
+  .hasMessages .deviceFileColumn { display:contents }
+  .hasMessages #deviceReceipts { order:2 }
+  #deviceChat {
+    --bubble-line:color-mix(in srgb,var(--muted) 21%,var(--panel));
+    display:flex; flex-direction:column; min-width:0; overflow:hidden;
+    margin-top:18px; height:clamp(350px,calc(100vh / var(--z,1) - var(--hdr,80px) - 125px),740px);
+    background:color-mix(in srgb,var(--panel) 70%,var(--bg)); border:1.5px solid var(--edge);
+    border-radius:12px; box-shadow:3px 3px 0 var(--hard);
+  }
+  @container content (min-width:750px) {
+    .hasMessages #deviceLayout { display:grid; grid-template-columns:minmax(0,.91fr) minmax(0,1.09fr); gap:24px; align-items:start }
+    .hasMessages .deviceFileColumn { display:block }
+    .hasMessages #deviceGuide { padding:13px 14px; gap:10px; flex-wrap:wrap }
+    .hasMessages #deviceGuide > div { flex:1 1 158px }
+    .hasMessages #deviceGuide b { font-size:14px }
+    .hasMessages #deviceGuide small { font-size:12px }
+    .hasMessages #devicePair { min-height:38px; padding-inline:12px; font-size:14px }
+    .hasMessages #deviceDrop { display:grid; justify-content:center; grid-template-columns:auto auto;
+      gap:26px 18px; padding:37px 16px 33px }
+    .hasMessages #deviceDrop .deviceArt { width:82px; height:69px; justify-self:end }
+    .hasMessages #deviceDrop .deviceActions { grid-column:1/-1; gap:14px; margin-left:0 }
+    .hasMessages #deviceDrop .btn { padding-inline:16px }
+    .hasMessages .deviceRow { padding:10px 12px; gap:4px }
+    .hasMessages .deviceOpen { gap:12px }
+    .hasMessages .deviceRow .deviceIcon { width:34px }
+    #deviceChat { position:sticky; top:calc(var(--hdr,80px) + 16px) }
+  }
+  @container content (min-width:750px) and (max-width:920px) {
+    .hasMessages #deviceDrop .btn { padding-inline:10px }
+    .hasMessages #deviceDrop kbd { display:none }
+    .hasMessages .deviceRow { padding-inline:5px; gap:0 }
+    .hasMessages .deviceOpen { gap:8px }
+    .hasMessages .deviceOpen small { font-size:11px }
+    .hasMessages #deviceFolder { padding:0; font-size:12px }
+    .hasMessages #deviceReceipts .deviceHead { gap:5px }
+  }
+  #deviceChat .dmcHead { display:flex; align-items:center; gap:9px; flex:none; min-height:54px; padding:6px 14px 6px 18px;
+    background:var(--panel); border-bottom:1px solid var(--line) }
+  #deviceChat .dmcHead > svg { width:21px; height:21px }
+  #deviceChat .dmcHead h2 { font-size:16px; flex:1 }
+  .dmcHead small,.dmcMeta,.dmcState { display:flex; gap:5px; align-items:center; color:var(--muted); font-size:12px }
+  .dmcHead small svg,.dmcMeta svg,.dmcState svg { width:14px; height:14px }
+  .dmcHead .deviceIcon[aria-expanded=true] { background:var(--bg); color:var(--accent) }
+  #dmcQuery { flex:none; display:flex; align-items:center; padding:6px 12px; gap:6px; border-bottom:1px solid var(--line) }
+  #dmcQuery input { min-width:0; flex:1; border:1px solid var(--edge); border-radius:8px; padding:6px 10px; background:var(--input) }
+  #dmcClear { font-size:21px }
+  #dmcLog { flex:1; min-height:0; overflow:auto; padding:16px 20px; overscroll-behavior:contain; scrollbar-width:thin }
+  .dmcDate { display:flex; align-items:center; justify-content:center; font-size:12px; color:var(--muted); margin:14px 0 }
+  .dmcDate:first-child { margin-top:0 }
+  .dmcGroup { display:flex; flex-direction:column; gap:5px; align-items:flex-start }
+  .dmcGroup.out { align-items:flex-end }
+  .dmcGroup + .dmcGroup { margin-top:15px }
+  .dmcMeta { font-weight:500; padding:0 2px; flex-wrap:wrap }
+  .dmcMeta time { margin-left:2px; font-variant-numeric:tabular-nums; color:var(--faint) }
+  .dmcState { margin-left:4px; color:var(--accent) }
+  .dmcState.wait { color:color-mix(in srgb,#c87f1c 60%,var(--ink)) }
+  .dmcItem { display:flex; align-items:center; gap:4px; max-width:94%; min-width:0 }
+  .dmcGroup.out .dmcItem { flex-direction:row-reverse }
+  .dmcBubble {
+    background:var(--panel); border:1px solid var(--bubble-line); border-radius:5px 15px 15px 15px;
+    min-width:0; padding:9px 14px; font:inherit; color:var(--ink); line-height:1.45;
+    white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; box-shadow:0 1px 0 #2815360b;
+  }
+  .dmcGroup.out .dmcBubble { border-radius:15px 5px 15px 15px;
+    background:color-mix(in srgb,#5b64ee 15%,var(--panel)); border-color:color-mix(in srgb,var(--accent) 24%,var(--panel)) }
+  .dmcCopy { opacity:0 }
+  .dmcItem:hover .dmcCopy,.dmcItem:focus-within .dmcCopy { opacity:1 }
+  @media(hover:none) { .dmcCopy { opacity:1 } }
+  .dmcItem:has(.dmcFile) { width:min(275px,100%) }
+  .dmcBubble.dmcFile { display:flex; align-items:center; text-align:left; gap:12px; padding:11px 14px;
+    min-width:min(212px,100%); max-width:100%; white-space:normal }
+  button.dmcFile { cursor:pointer }
+  button.dmcFile:hover { border-color:var(--accent); color:var(--accent) }
+  .dmcFile .fext { width:31px; height:37px }
+  .dmcFile > span:nth-child(2) { flex:1; min-width:0 }
+  .dmcFile b { display:block; font-size:14px; text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
+  .dmcFile small { font-size:12px; color:var(--muted) }
+  .dmcEmpty { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:10px;
+    min-height:100%; color:var(--muted); font-size:14px; text-align:center; line-height:1.6 }
+  #dmcHint { margin:0 16px 10px; font-size:13px; color:var(--muted); text-align:center }
+  #dmcHint.issue { color:var(--err) }
+  #dmcHint:empty { display:none }
+  #dmcForm { display:flex; flex:none; gap:6px; align-items:flex-end; background:var(--panel); border:1.5px solid var(--edge);
+    border-radius:13px; box-shadow:2px 2px var(--hard); padding:8px; margin:1px 17px 18px }
+  #dmcForm:focus-within { border-color:var(--accent) }
+  #dmcAttach svg,#dmcSubmit svg { width:21px; height:21px }
+  #dmcSubmit { background:var(--ink); color:var(--panel); border-radius:9px }
+  #dmcSubmit:disabled { opacity:.48; cursor:default }
+  #dmcSubmit:not(:disabled):hover { background:var(--accent) }
+  #dmcText { min-width:0; display:block; flex:1; resize:none; background:transparent; border:0; outline:0;
+    min-height:36px; max-height:92px; color:var(--ink); font:inherit; line-height:22px; padding:7px 2px; scrollbar-width:thin }
+  @container content (max-width:410px) {
+    #deviceChat .dmcHead { gap:6px; padding-inline:10px }
+    #deviceChat .dmcHead > svg { display:none }
+    #dmcLog { padding:12px 10px }
+    #dmcForm { margin:0 10px 12px; padding:6px }
+    .dmcItem { max-width:100% }
   }
 
   #phoneDialog h2 { text-transform:none; color:var(--ink); letter-spacing:normal; margin:0 0 5px }
@@ -3576,6 +3688,27 @@ applyTheme(document.documentElement.dataset.theme);
 const I18N = {
   en: {
     phoneNav: "iPhone",
+    dmcTitle: "Device messages",
+    dmcLock: "Encrypted",
+    dmcSelf: "This computer",
+    dmcType: "Message iPhone",
+    dmcFind: "Search messages and files",
+    dmcClear: "Clear search",
+    dmcEmpty: "Send a message or file to your iPhone.",
+    dmcNoMatch: "No matching messages or files.",
+    dmcWait: "Queued",
+    dmcSaved: "Saved on this computer. Uploads resume automatically.",
+    dmcSent: "Sent",
+    dmcSentHint: "Uploaded to Google Drive.",
+    dmcDelivered: "Delivered",
+    dmcSend: "Send message",
+    dmcUnread: "Unread messages · {0}",
+    dmcFail: "Can’t load messages.",
+    dmcSaveFail: "Couldn’t confirm saving. Check the message and try again.",
+    dmcCopyFailed: "Couldn’t copy the message.",
+    dmcFull: "Outbox full. Wait for iPhone to receive your messages.",
+    dmcInvalid: "Use plain text up to 8 KB per message.",
+    dmcYesterday: "Yesterday",
     phoneIntroTitle: "DeskMemory for iPhone",
     phoneIntroBody: "Get free, ultra-fast file transfers on your iPhone and browse the records your computer syncs to the cloud.",
     phoneIntroStore: "Once released, you’ll find DeskMemory on the App Store.",
@@ -3595,7 +3728,7 @@ const I18N = {
     phoneAway: "Offline",
     phonePairFirst: "Pair your iPhone",
     phonePairHelp: "Show the QR code, then scan it in DeskMemory on your iPhone.",
-    phoneOpenApp: "Open DeskMemory on your iPhone to receive files.",
+    phoneOpenApp: "Open DeskMemory on your iPhone to receive messages and files.",
     phonePairAgain: "Pairing a new device? Use the QR code.",
     phoneRebind: "Your Google account changed. Stop this pairing before connecting again.",
     phoneOnline: "Online",
@@ -3823,6 +3956,27 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, local s
   },
   "zh-Hans": {
     phoneNav: "iPhone",
+    dmcTitle: "设备消息",
+    dmcLock: "已加密",
+    dmcSelf: "这台电脑",
+    dmcType: "发消息到 iPhone",
+    dmcFind: "搜索消息或文件",
+    dmcClear: "清空搜索",
+    dmcEmpty: "给 iPhone 发一条消息或发送文件。",
+    dmcNoMatch: "没有匹配的消息或文件。",
+    dmcWait: "待发送",
+    dmcSaved: "已保存在本机，恢复连接后自动发送。",
+    dmcSent: "已发送",
+    dmcSentHint: "已上传到 Google Drive。",
+    dmcDelivered: "已送达",
+    dmcSend: "发送消息",
+    dmcUnread: "未读消息 · {0}",
+    dmcFail: "暂时无法载入消息。",
+    dmcSaveFail: "未能确认保存，请检查消息后重试。",
+    dmcCopyFailed: "未能复制消息。",
+    dmcFull: "发件箱已满，请等 iPhone 接收消息。",
+    dmcInvalid: "请发送不超过 8 KB 的纯文字。",
+    dmcYesterday: "昨天",
     phoneIntroTitle: "iPhone 版 DeskMemory",
     phoneIntroBody: "在 iPhone 上安装 DeskMemory，免费使用超快速文件传输，随时浏览电脑同步到云端的记录。",
     phoneIntroStore: "正式上架后，可在 App Store 搜索「DeskMemory」下载。",
@@ -3842,7 +3996,7 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, local s
     phoneAway: "离线",
     phonePairFirst: "首次连接 iPhone",
     phonePairHelp: "点击「显示二维码」，用 iPhone 上的 DeskMemory 扫码。",
-    phoneOpenApp: "打开 iPhone 上的 DeskMemory 即可接收文件。",
+    phoneOpenApp: "打开 iPhone 上的 DeskMemory 即可接收消息和文件。",
     phonePairAgain: "绑定新设备时，请使用二维码。",
     phoneRebind: "Google 账号授权已更改。请先停止原配对，再重新连接。",
     phoneOnline: "在线",
@@ -4070,6 +4224,27 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、本地搜索�
   },
   "zh-Hant": {
     phoneNav: "iPhone",
+    dmcTitle: "裝置訊息",
+    dmcLock: "已加密",
+    dmcSelf: "這部電腦",
+    dmcType: "傳訊息到 iPhone",
+    dmcFind: "搜尋訊息或檔案",
+    dmcClear: "清除搜尋",
+    dmcEmpty: "傳一則訊息或檔案到 iPhone。",
+    dmcNoMatch: "沒有相符的訊息或檔案。",
+    dmcWait: "待傳送",
+    dmcSaved: "已儲存於本機，恢復連線後會自動傳送。",
+    dmcSent: "已傳送",
+    dmcSentHint: "已上傳至 Google Drive。",
+    dmcDelivered: "已送達",
+    dmcSend: "傳送訊息",
+    dmcUnread: "未讀訊息 · {0}",
+    dmcFail: "暫時無法載入訊息。",
+    dmcSaveFail: "無法確認儲存狀態，請檢查訊息後再試。",
+    dmcCopyFailed: "無法複製訊息。",
+    dmcFull: "寄件匣已滿，請等 iPhone 接收訊息。",
+    dmcInvalid: "請傳送不超過 8 KB 的純文字。",
+    dmcYesterday: "昨天",
     phoneIntroTitle: "iPhone 版 DeskMemory",
     phoneIntroBody: "在 iPhone 上安裝 DeskMemory，免費使用超快速檔案傳輸，隨時瀏覽電腦同步到雲端的記錄。",
     phoneIntroStore: "正式上架後，可在 App Store 搜尋「DeskMemory」下載。",
@@ -4089,7 +4264,7 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、本地搜索�
     phoneAway: "離線",
     phonePairFirst: "首次連接 iPhone",
     phonePairHelp: "點選「顯示 QR 碼」，用 iPhone 上的 DeskMemory 掃描。",
-    phoneOpenApp: "打開 iPhone 上的 DeskMemory 即可接收檔案。",
+    phoneOpenApp: "打開 iPhone 上的 DeskMemory 即可接收訊息和檔案。",
     phonePairAgain: "配對新裝置時，請使用 QR 碼。",
     phoneRebind: "Google 帳號授權已變更。請先停止原配對，再重新連接。",
     phoneOnline: "在線",
@@ -4580,17 +4755,18 @@ async function api(path, body, signal) {
   // Let a small Add reach the local database even if the window closes immediately.
   // Keep well under the browser's 64 KiB in-flight limit, including UTF-8 expansion.
   const adding = path === "/api/loops/update" && body?.action === "add" && payload.length < 16000;
+  const message = path === "/api/phone/messages" && body?.action === "send";
   if (loopWrite) ++loopWrites;
   let r;
   try {
     r = await fetch(path, body === undefined ? { headers: h, signal }
       : { method: "POST", headers: { ...h, "Content-Type": "application/json" }, body: payload, signal,
-          keepalive: adding || (path === "/api/diagnostics/prompt" && body?.action === "dismiss") });
+          keepalive: adding || message || (path === "/api/diagnostics/prompt" && body?.action === "dismiss") });
   } finally { if (loopWrite) --loopWrites; }
   if (r.status === 423) {
     UNLOCK = ""; showLock();
     // Let the gift timer resume and release the single-click guard after a lock.
-    if (path === "/api/phone/paste" || path === "/api/welcome" || path === "/api/welcome/claim") return null;
+    if (path === "/api/phone/paste" || path === "/api/phone/messages" || path === "/api/welcome" || path === "/api/welcome/claim") return null;
     return new Promise(() => {});
   }
   if (!r.ok && path === "/api/ask") throw new Error("HTTP " + r.status);
@@ -7685,6 +7861,266 @@ function upDialog(files) {
   draw();
   $("modal").classList.add("on", "top");
 }
+// Device chat is independent of Ask AI. Its text only goes to the authenticated
+// local pairing endpoint. Keep an unsent draft in memory for this pairing only.
+const deviceMessages = (() => {
+  const endpoint = "/api/phone/messages";
+  let session = null, panel = null;
+  const active = p => !!p && p === panel && p.root.isConnected && page === "phone" && !phoneBlocked();
+  function badge(count) {
+    const nav = $("nPhone");
+    if (count > 0) nav.dataset.new = count > 99 ? "99+" : String(count);
+    else delete nav.dataset.new;
+  }
+  function close() {
+    if (!panel) return;
+    panel.request?.abort();
+    panel.root.replaceChildren();
+    panel.root.hidden = true;
+    panel.root.closest("#devicePage")?.classList.remove("hasMessages");
+    panel = null;
+  }
+  function clear() { close(); session = null; badge(0); }
+  function revoked(r) {
+    if (r?.error === "locked" || r?.error === "unpaired" || (r?.ok && r.messageChannel !== session.channel)) {
+      clear(); return true;
+    }
+    return false;
+  }
+  // Status updates already arrive from the local transfer poll. Fetch the text
+  // only while this page is open, and only if its local revision changed.
+  function observe(r) {
+    const channel = r?.paired !== false && r?.driveBound !== false && r?.messageChannel;
+    if (!channel) {
+      if (!session) return false;
+      clear();
+      return true;
+    }
+    const switched = session?.channel !== channel;
+    if (switched) {
+      clear();
+      session = {channel, value:"", id:null, saving:false, seen:null};
+    }
+    if (panel && session.rev !== r.messageRevision) panel.failed = false;
+    session.rev = r.messageRevision;
+    session.unread = session.seen === session.rev ? 0 : r.messageUnread;
+    badge(session.unread);
+    return switched;
+  }
+  function update() {
+    if (!session || page !== "phone" || phoneBlocked()) return;
+    if (!panel) mount();
+    if (panel.rev !== session.rev && !panel.failed) load(panel);
+    else maybeRead(panel);
+  }
+  function mount() {
+    const root = $("deviceChat");
+    const p = panel = {root, files:[], messages:[], rev:null};
+    root.hidden = false;
+    root.closest("#devicePage").classList.add("hasMessages");
+    const btn = (id,label,glyph) => `<button type="button" class="deviceIcon" id="${id}" title="${t(label)}" aria-label="${t(label)}">${dmIcon(glyph)}</button>`;
+    root.innerHTML = `<div class="dmcHead">${dmIcon("deviceChat")}<h2 id="dmcHeading">${t("dmcTitle")}</h2>
+      <small>${dmIcon("lock")}${t("dmcLock")}</small>${btn("dmcFind","dmcFind","lens")}</div>
+      <div id="dmcQuery" hidden><input id="dmcSearch" type="text" placeholder="${t("dmcFind")}" aria-label="${t("dmcFind")}" autocomplete="off" spellcheck="false">
+        <button type="button" class="deviceIcon" id="dmcClear" aria-label="${t("dmcClear")}">×</button></div>
+      <div id="dmcLog" tabindex="0" role="log" aria-labelledby="dmcHeading" aria-live="off"><div class="dmcEmpty">${t("loadingPage")}</div></div>
+      <div id="dmcHint" role="status"></div>
+      <form id="dmcForm">${btn("dmcAttach","phoneSelect","deviceClip")}
+        <textarea rows="1" id="dmcText" dir="auto" autocomplete="off" spellcheck="false" aria-label="${t("dmcType")}" placeholder="${t("dmcType")}"></textarea>
+        <button id="dmcSubmit" class="deviceIcon" type="submit" aria-label="${t("dmcSend")}" title="${t("dmcSend")}" disabled>${dmIcon("deviceSend")}</button></form>`;
+    p.log = $("dmcLog");
+    p.log.onscroll = () => maybeRead(p);
+    p.log.onclick = async e => {
+      if (!active(p)) return;
+      if (e.target.closest("#dmcRetry")) return load(p);
+      const button = e.target.closest("button[data-index]");
+      if (!button) return;
+      const item = p.visible[+button.dataset.index];
+      if (item.kind === "file") {
+        // Resolve only a registered inbox receipt. Never use a message name
+        // or a user-supplied path to open a file.
+        const row = [...document.querySelectorAll("#deviceList .deviceRow")].find(el => el.dataset.receipt === item.id);
+        if (row) row.querySelector(".deviceOpen").click();
+        else toast(t("phoneMissing"));
+      } else {
+        try { await copyText(item.text); } catch (_) { if (active(p)) toast(t("dmcCopyFailed")); }
+      }
+    };
+    const find = $("dmcFind"), query = $("dmcQuery"), search = p.search = $("dmcSearch");
+    find.setAttribute("aria-controls","dmcQuery");
+    find.setAttribute("aria-expanded","false");
+    find.onclick = () => {
+      query.hidden = !query.hidden;
+      find.setAttribute("aria-expanded",String(!query.hidden));
+      if (!query.hidden) search.focus();
+      else { search.value = ""; render(p,true); find.focus(); }
+    };
+    search.oninput = () => render(p,true);
+    search.onkeydown = e => {
+      if (e.key === "Escape" && !e.isComposing) { e.stopPropagation(); find.click(); }
+    };
+    $("dmcClear").onclick = () => { search.value = ""; render(p,true); search.focus(); };
+    $("dmcAttach").onclick = () => { if (active(p)) $("devicePicker")?.click(); };
+    const input = p.input = $("dmcText");
+    input.value = session.value;
+    input.oninput = () => {
+      if (!active(p)) return;
+      session.value = input.value;
+      session.id = session.error = null;
+      resize(p);
+    };
+    input.onkeydown = e => {
+      if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      if (!e.repeat) send(p);
+    };
+    $("dmcForm").onsubmit = e => { e.preventDefault(); send(p); };
+    resize(p);
+  }
+  function resize(p) {
+    const input = p.input;
+    const follow = atEnd(p.log);
+    input.style.height = "auto";
+    input.style.height = input.scrollHeight + "px";
+    input.readOnly = session.saving;
+    $("dmcSubmit").disabled = session.saving || !input.value.trim();
+    const hint = $("dmcHint");
+    hint.classList.toggle("issue",!!session.error);
+    hint.textContent = session.error ? t(session.error) :
+      p.messages.some(m => m.state === "queued") ? t("dmcSaved") : "";
+    if (follow) p.log.scrollTop = p.log.scrollHeight;
+  }
+  async function send(p) {
+    if (!active(p) || session.saving || !p.input.value.trim()) return;
+    const s = session, text = p.input.value;
+    if (text.includes("\0") || new TextEncoder().encode(text).length > 8192) {
+      s.error = "dmcInvalid"; resize(p); return;
+    }
+    // If the POST succeeded but its response got lost, retry the *same*
+    // identifier. Closing this view may cancel reads but never a local send.
+    s.id ||= Array.from(crypto.getRandomValues(new Uint8Array(16)),b => b.toString(16).padStart(2,"0")).join("");
+    s.saving = true;
+    s.error = null;
+    resize(p);
+    const ctrl = new AbortController(), timeout = setTimeout(() => ctrl.abort(),10000);
+    const r = await api(endpoint,{action:"send",channel:s.channel,id:s.id,text},ctrl.signal).catch(() => null);
+    clearTimeout(timeout);
+    if (s !== session || revoked(r)) return;
+    s.saving = false;
+    const saved = r?.ok && Array.isArray(r.items);
+    if (saved) { s.value = ""; s.id = null; }
+    else s.error = r?.error === "full" ? "dmcFull" : r?.error === "invalid" ? "dmcInvalid" : "dmcSaveFail";
+    if (!active(panel)) return;
+    const now = panel;
+    now.input.value = s.value;
+    if (saved) {
+      now.request?.abort();
+      now.request = null;
+      if (!$("dmcQuery").hidden) $("dmcFind").click();
+      apply(now,r,true);
+    }
+    resize(now);
+    if (p === now && !document.querySelector("dialog[open]") &&
+        (document.activeElement === document.body || document.activeElement.closest("#dmcForm")))
+      now.input.focus({preventScroll:true});
+  }
+  async function load(p) {
+    if (!active(p) || p.request || document.hidden) return;
+    const ctrl = p.request = new AbortController(), timeout = setTimeout(() => ctrl.abort(),8000);
+    const r = await api(endpoint,{action:"list",channel:session.channel},ctrl.signal).catch(() => null);
+    clearTimeout(timeout);
+    if (ctrl !== p.request || !active(p)) return;
+    p.request = null;
+    if (revoked(r)) return;
+    if (!r?.ok || !Array.isArray(r.items)) {
+      p.failed = true;
+      p.log.innerHTML = `<div class="dmcEmpty">${t("dmcFail")} <button type="button" class="linkbtn" id="dmcRetry">${t("retry")}</button></div>`;
+      return;
+    }
+    apply(p,r,p.rev === null);
+  }
+  function apply(p,r,jump) {
+    observe(r);
+    p.failed = false;
+    p.rev = r.messageRevision;
+    p.messages = r.items;
+    resize(p);
+    render(p,jump);
+  }
+  const atEnd = log => log.scrollHeight - log.clientHeight - log.scrollTop < 24;
+  async function maybeRead(p) {
+    if (!active(p) || !session.unread || p.failed || p.reading || !p.rev || session.rev !== p.rev ||
+        document.hidden || !document.hasFocus() || p.search.value.trim() || !atEnd(p.log) ||
+        document.querySelector("dialog[open],.modal.on,#viewer.on")) return;
+    const edge = p.log.getBoundingClientRect().bottom;
+    if (!p.log.clientHeight || edge <= 0 || edge > innerHeight) return;
+    const revision = p.rev;
+    p.reading = true;
+    const result = await api(endpoint,{action:"read",channel:session.channel,revision}).catch(() => null);
+    p.reading = false;
+    if (!active(p) || session.rev !== revision || revoked(result) || !result?.ok) return;
+    session.seen = revision;
+    observe(result);
+  }
+  function files(rows) {
+    if (!active(panel)) return;
+    panel.files = rows.map(f => ({...f,kind:"file",direction:"receive"}));
+    render(panel);
+  }
+  function render(p,jump=false) {
+    if (p.failed || !active(p) || p.rev === null) return;
+    const log = p.log, bottom = jump || atEnd(log), oldTop = log.scrollTop;
+    const q = p.search.value.trim(), lower = q.toLowerCase();
+    p.visible = p.messages.concat(p.files).filter(m => !q || (m.kind === "file" ? m.name : m.text).toLowerCase().includes(lower))
+      .sort((a,b) => a.ts-b.ts);
+    let day, group, html = "";
+    const latest = p.visible.findLast(m => m.direction === "send" && m.kind === "text");
+    // A one-letter search over repeated text must not create thousands of
+    // extra DOM nodes per message. Highlight its first occurrence only.
+    const highlight = text => {
+      if (!q) return esc(text);
+      const start = text.toLowerCase().indexOf(lower), end = start + q.length;
+      return esc(text.slice(0,start)) + "<mark>" + esc(text.slice(start,end)) + "</mark>" + esc(text.slice(end));
+    };
+    for (const [i,m] of p.visible.entries()) {
+      const out = m.direction === "send", when = fmt(m.ts), date = when.slice(0,10);
+      const next = when + m.direction + (out ? m.state : "");
+      if (group !== next) {
+        if (group) html += "</div>";
+        if (date !== day) {
+          day = date;
+          html += `<div class="dmcDate">${date === todayIso() ? t("today") : date === addDays(-1) ? t("dmcYesterday") : date}</div>`;
+        }
+        group = next;
+        let delivery = "";
+        if (out && (m.state !== "delivered" || (latest && fmt(latest.ts) === when))) {
+          const queued = m.state === "queued", got = m.state === "delivered";
+          delivery = `<span class="dmcState${queued ? " wait" : ""}" title="${t(queued ? "dmcSaved" : got ? "dmcDelivered" : "dmcSentHint")}">
+            ${dmIcon(queued ? "deviceTime" : got ? "deviceDelivered" : "done")}${t(queued ? "dmcWait" : got ? "dmcDelivered" : "dmcSent")}</span>`;
+        }
+        html += `<div class="dmcGroup${out ? " out" : ""}"><div class="dmcMeta">
+          ${dmIcon(out ? "deviceComputer" : "devicePhone")}${out ? t("dmcSelf") : "iPhone"} <time>${when.slice(11)}</time>${delivery}</div>`;
+      }
+      html += '<div class="dmcItem">';
+      if (m.kind === "file") {
+        const name = esc(m.name), size = m.size < 1000 ? m.size + " B" : fmtBytes(m.size);
+        html += (out ? `<div class="dmcBubble dmcFile" title="${name}">` :
+          `<button type="button" class="dmcBubble dmcFile" data-index="${i}" title="${t(m.canOpen ? "fOpen" : "phoneReveal")} · ${name}">`) +
+          `${fileIcon(m.name)}<span><b dir="auto">${highlight(m.name)}</b><small>${esc(size)}</small></span>` +
+          (out ? "</div>" : dmIcon("next")+"</button>");
+      } else {
+        html += `<div class="dmcBubble" dir="auto">${highlight(m.text)}</div>
+          <button type="button" class="deviceIcon dmcCopy" data-index="${i}" title="${t("copy")}" aria-label="${t("copy")}">${dmIcon("copyFile")}</button>`;
+      }
+      html += "</div>";
+    }
+    log.innerHTML = group ? html + "</div>" : `<div class="dmcEmpty">${t(q ? "dmcNoMatch" : "dmcEmpty")}</div>`;
+    log.scrollTop = bottom ? log.scrollHeight : oldTop;
+    requestAnimationFrame(() => maybeRead(p));
+  }
+  return {clear,close,observe,update,files};
+})();
+
 // The phone tab only keeps names in memory while visible and unlocked.
 const phonePage = (() => {
   let view = null, request = null, listRequest = null, checkAgain = false;
@@ -7700,7 +8136,8 @@ const phonePage = (() => {
     const nav = $("nPhone");
     online = on;
     nav.classList.toggle("online",on);
-    const label = on ? "iPhone · " + t("phoneOnline") : "iPhone";
+    const label = (on ? "iPhone · " + t("phoneOnline") : "iPhone") +
+      (nav.dataset.new ? " · " + t("dmcUnread",nav.dataset.new) : "");
     if (nav.getAttribute("aria-label") !== label) nav.setAttribute("aria-label",label);
     if (current()) drawStatus();
   }
@@ -7757,6 +8194,7 @@ const phonePage = (() => {
     d.showModal();
   }
   function close() {
+    deviceMessages.close();
     dismissIntro?.();
     request?.abort();
     listRequest?.abort();
@@ -7764,12 +8202,13 @@ const phonePage = (() => {
     checkAgain = reloadOnFocus = false;
     const progress = $("deviceProgress")?.querySelector("#phoneProgress");
     if (progress) document.body.appendChild(progress);
+    $("devicePage")?.remove();
   }
   function lock() {
+    deviceMessages.clear();
     presence(false);
     if (!view) return;
     close();
-    $("devicePage")?.remove();
   }
   function open() {
     close();
@@ -7781,6 +8220,7 @@ const phonePage = (() => {
           ${button("deviceOptions","phoneManage","sliders")}
         </div>
       </div>
+      <div id="deviceLayout"><div class="deviceFileColumn">
       <div id="deviceGuide" hidden>
         <div><b id="deviceGuideTitle"></b><small id="deviceGuideHint"></small></div>
         <button type="button" class="btn dark" id="devicePair" aria-describedby="deviceGuideHint">${dmIcon("scanCode")} ${t("phoneStart")}</button>
@@ -7795,6 +8235,8 @@ const phonePage = (() => {
           <button type="button" id="deviceFolder" title="${t("phoneInbox")}">${dmIcon("kFiles")} ${t("phoneOpenFolder")}</button>
         </div>
         <div id="deviceList"></div>
+      </div></div>
+      <section id="deviceChat" aria-labelledby="dmcHeading" hidden></section>
       </div></section>`;
     view = $("devicePage");
     phoneProgressHost();
@@ -7835,14 +8277,22 @@ const phonePage = (() => {
   function report(r, full = false) {
     const unbound = r.nativeDrive && r.driveBound === false;
     const drive = !!r.nativeDrive && !unbound;
+    const switched = deviceMessages.observe(drive ? r : null);
     if ("phoneOnline" in r || !drive) presence(drive && !!r.phoneOnline);
     if (!current()) return;
+    if (switched && view.dataset.drive) {
+      request?.abort(); request = null;
+      listRequest?.abort(); listRequest = null;
+      $("deviceList").replaceChildren();
+      delete $("deviceList").rendered;
+      $("deviceCount").textContent = "";
+    }
     if (!full && !r.nativeDrive) {
       if (["yes","blocked"].includes(view.dataset.drive) && !request) refresh();
       return;
     }
     const state = unbound ? "blocked" : drive ? "yes" : r.reconnectDrive ? "old" : "no";
-    const changed = view.dataset.drive !== state;
+    const changed = view.dataset.drive !== state || switched;
     view.dataset.drive = state;
     view.dataset.paired = drive && (r.pairedAt || r.paired || online) ? "1" : "";
     view.dataset.issue = r.syncError || r.driveError ? "1" : "";
@@ -7858,6 +8308,7 @@ const phonePage = (() => {
     }
     note.hidden = !status;
     $("deviceTodoDelay").hidden = !drive || !r.todoSyncError;
+    if (drive) deviceMessages.update();
     if (!changed) return;
     const send = $("deviceSend");
     $("deviceReceipts").hidden = !drive;
@@ -7927,6 +8378,7 @@ const phonePage = (() => {
       node.innerHTML = `<div class="deviceEmpty">${t("phoneListError")} <button type="button" class="linkbtn" id="inboxRetry">${t("retry")}</button></div>`;
       $("inboxRetry").onclick = inbox;
       $("deviceCount").textContent = "";
+      deviceMessages.files([]);
     } else {
       $("deviceCount").textContent = files.length ? String(files.length) + (r.more ? "+" : "") : "";
       const focus = document.activeElement, id = focus.closest("[data-receipt]")?.dataset.receipt;
@@ -7934,6 +8386,7 @@ const phonePage = (() => {
         `<div class="deviceEmpty">${dmIcon("inTray")} ${t("phoneNoFiles")}</div>`;
       if (node.rendered !== html || node.querySelector("#inboxRetry")) {
         node.innerHTML = node.rendered = html;
+        deviceMessages.files(files);
         if (id) [...node.querySelectorAll("button")].find(b => b.dataset.op === focus.dataset.op &&
           b.closest("[data-receipt]").dataset.receipt === id)?.focus({preventScroll:true});
       }
@@ -8231,6 +8684,7 @@ const phoneActivity = (() => {
     // Ignore any transfer response from before this code was issued.
     if (r.snapshotQR) { pause(); phoneLoopsApplied = 0; }
     if (op === "syncStop" && !r.syncing) {
+      deviceMessages.clear();
       pause(); reset();
       removePhoneItem(document.querySelector("#phoneProgress .phoneLocal"));
     }
@@ -10235,6 +10689,12 @@ function setupFind(day) {
 }
 document.addEventListener("keydown", (e) => {        // Ctrl+F on the timeline: jump into its search box
   if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase()!=="f" || cur || $("modal").classList.contains("on")) return;
+  if (page === "phone" && $("dmcFind") && !phoneBlocked() && !document.querySelector("dialog[open]")) {
+    e.preventDefault();
+    if ($("dmcQuery").hidden) $("dmcFind").click();
+    $("dmcSearch").select();
+    return;
+  }
   const id={day:"dFind",gallery:"gQ",files:"fQ"}[page];
   if (id && $(id)) { e.preventDefault(); $(id).focus(); $(id).select(); }
 });
@@ -11184,6 +11644,11 @@ async function startGuides(){
 
 function dmIcon(k){
  const d={
+ deviceChat:'M21 12a9 8 0 0 1-9 8 11 11 0 0 1-4-.8L3 21l1.5-4.6A8 8 0 0 1 3 12a9 8 0 1 1 18 0ZM8 12h.1m3.9 0h.1m3.9 0h.1',
+ deviceComputer:'M3 3h18v14H3zM12 17v4M8 21h8',
+ devicePhone:'M8 2h8a2.5 2.5 0 0 1 2.5 2.5v15A2.5 2.5 0 0 1 16 22H8a2.5 2.5 0 0 1-2.5-2.5v-15A2.5 2.5 0 0 1 8 2ZM10.5 19h3',
+ deviceClip:'M20.5 11.6l-8.2 8.1a6 6 0 0 1-8.4-8.4L13 2.6a4.1 4.1 0 0 1 5.7 5.7l-8.5 8.4a2.5 2.5 0 0 1-3.5-3.5l7.7-7.5',
+ deviceSend:'M12 20V4M5 11l7-7 7 7',deviceTime:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M12 7v5l3 2',deviceDelivered:'M1 13l4 4L15 7m-5 7 3 3L23 7',
  lens:'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM16 16l5 5',
  sliders:'M3 7h3m5 0h10M3 17h10m5 0h3M11 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Zm7 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Z',
  pasteFile:'M8 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 2h6v5H9zM9 12h6m-6 5h5',

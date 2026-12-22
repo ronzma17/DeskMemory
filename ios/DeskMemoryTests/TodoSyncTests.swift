@@ -165,3 +165,115 @@ extension OfflineTests {
         XCTAssertThrowsError(try paired.commitTodos(paired.todos))
     }
 }
+
+extension TodoSyncTests {
+    private func richFeed(_ revision: Int, task: String = "Call", due: String = "2028-02-29") -> Data {
+        Data("""
+        {"v":1,"rev":\(revision),"acks":{},"lists":[{"id":"work","name":"Work"}],"more":true,
+         "items":[{"id":"2026-12-21.1234567890abcdef","kind":"todo","title":"Plan","app":"Work",
+         "text":"Legacy summary","notes":"Morning","done":false,"ts":1234,"image":false,
+         "todo":{"list":"work","due":"\(due)","time":"08:15","flag":true,"details":"#team",
+         "subtasks":[{"id":"a","text":"\(task)","done":false},{"id":"b","text":"File","done":false}]}}]}
+        """.utf8)
+    }
+
+    func testOfflineSubtaskToggleDoesNotRevertDesktopChangesOrAcceptOldAcknowledgments() throws {
+        let initial = try TodoState().receiving(richFeed(1), version: "1")
+        XCTAssertEqual(initial.lists?.first?.name, "Work")
+        XCTAssertEqual(initial.more, true)
+        let record = try XCTUnwrap(initial.records?.first)
+        XCTAssertEqual(record.text, "#team\n2028-02-29 08:15\n○ Call\n○ File\nMorning")
+        var draft = try XCTUnwrap(record.todo)
+        draft.subtasks[0].done = true
+        let queued = try initial.saving(record, title: "Plan", notes: "Morning", done: false, metadata: draft)
+        // Simulate a restart immediately after saving and before the first upload.
+        let state = try JSONDecoder().decode(TodoState.self, from: JSONEncoder().encode(queued))
+        let outbox = try XCTUnwrap(JSONSerialization.jsonObject(with: state.upload()) as? [String: Any])
+        let ops = try XCTUnwrap(outbox["ops"] as? [[String: Any]])
+        XCTAssertEqual(ops.count, 1)
+        let patch = try XCTUnwrap(ops.first?["metadata"] as? [String: Any])
+        XCTAssertEqual(Set(patch.keys), Set(["steps"]))
+        let steps = try XCTUnwrap(patch["steps"] as? [[String: Any]])
+        XCTAssertEqual(steps.count, 1)
+        XCTAssertEqual(steps.first?["id"] as? String, "a")
+        XCTAssertEqual(steps.first?["action"] as? String, "edit")
+        XCTAssertEqual(steps.first?["done"] as? Bool, true)
+        XCTAssertNil(steps.first?["text"])
+        XCTAssertThrowsError(try state.receiving(desktopFeed(2, acks: [state.client: 1]), version: "2"))
+        let updated = richFeed(3, task: "Call doctor", due: "2030-01-01")
+        let merged = try state.receiving(updated, version: "3")
+        let result = try XCTUnwrap(merged.records?.first)
+        XCTAssertEqual(result.todo?.due, "2030-01-01")
+        XCTAssertEqual(result.todo?.subtasks.first?.text, "Call doctor")
+        XCTAssertTrue(result.text.contains("✓ Call doctor"))
+        XCTAssertEqual(merged.pending.count, 1)
+    }
+
+    func testNewRichTaskClearingScheduleAndLegacyCompatibility() throws {
+        let old = try TodoState().receiving(desktopFeed(1), version: "1")
+        let step = TodoSubtask(text: "Read")
+        var draft = TodoMetadata(due: "2027-01-01", time: "09:30", list: "work", flag: true, subtasks: [step])
+        XCTAssertThrowsError(try old.saving(nil, title: "Book", notes: "", done: false, metadata: draft))
+        XCTAssertThrowsError(try old.receiving(richFeed(2, due: "2027-02-29"), version: "2"))
+        let connected = try old.receiving(richFeed(3), version: "3")
+        let created = try connected.saving(nil, title: "Book", notes: "", done: false, metadata: draft)
+        let row = try XCTUnwrap(created.records?.first)
+        XCTAssertEqual(row.todo, draft)
+        XCTAssertEqual(row.app, "Work")
+        XCTAssertEqual(created.pending.first?.metadata?.steps?.first?.action, "add")
+        draft.due = ""
+        XCTAssertThrowsError(try created.saving(row, title: "Book", notes: "", done: false, metadata: draft))
+        draft.time = ""
+        draft.list = ""
+        draft.flag = false
+        draft.subtasks = []
+        let updated = try created.saving(row, title: "Book", notes: "", done: true, metadata: draft)
+        XCTAssertEqual(updated.pending.map(\.action), ["add", "edit", "done"])
+        let patch = try XCTUnwrap(updated.pending.dropFirst().first?.metadata)
+        XCTAssertEqual(patch.time, "")
+        XCTAssertEqual(patch.due, "")
+        XCTAssertEqual(patch.flag, false)
+        XCTAssertEqual(patch.steps?.first?.action, "delete")
+        let after = try XCTUnwrap(updated.records?.first)
+        XCTAssertEqual(after.todo, TodoMetadata())
+        XCTAssertEqual(after.app, "")
+        XCTAssertEqual(after.done, true)
+        let undone = try updated.saving(after, title: "Book", notes: "", done: false)
+        XCTAssertEqual(undone.records?.first?.done, false)
+        XCTAssertEqual(undone.pending.last?.action, "done")
+        XCTAssertNil(undone.pending.last?.metadata)
+    }
+}
+
+extension TodoSyncTests {
+    func testListFiltersSeparateTimeSensitiveTodayTasksFromYesterdayAndUndatedTasks() throws {
+        let noon = DateComponents(year: 2026, month: 12, day: 21, hour: 12)
+        let now = try XCTUnwrap(TodoCalendar.calendar.date(from: noon))
+        func task(_ name: String, due: String = "", time: String = "",
+                  flag: Bool = false, done: Bool = false) -> Record {
+            let meta = TodoMetadata(due: due, time: time, flag: flag)
+            return Record(id: name, kind: "todo", title: name, text: "", ts: 1234,
+                          app: "", image: false, done: done, notes: "", todo: meta)
+        }
+        let today = "2026-12-21"
+        let rows = [
+            task("Morning", due: today, time: "09:00", flag: true),
+            task("All day", due: today),
+            task("Unscheduled"),
+            task("Last night", due: "2026-12-20"),
+            task("Evening", due: today, time: "18:00"),
+            task("Finished", due: today, flag: true, done: true)
+        ]
+        func sections(_ filter: TodoFilter, _ query: String = "", keep: String? = nil) -> [TodoSection] {
+            TodoSection.sections(rows, filter: filter, query: query, now: now, keep: keep)
+        }
+        XCTAssertEqual(sections(.all).map(\.id), [.overdue, .day(today), .undated])
+        XCTAssertEqual(sections(.all).first?.rows.map(\.id), ["Last night", "Morning"])
+        XCTAssertEqual(sections(.today).flatMap(\.rows).map(\.id), ["Morning", "All day", "Evening"])
+        XCTAssertEqual(sections(.flagged).flatMap(\.rows).map(\.id), ["Morning"])
+        XCTAssertEqual(sections(.completed).flatMap(\.rows).map(\.id), ["Finished"])
+        XCTAssertEqual(sections(.today, "  MORn ").flatMap(\.rows).map(\.id), ["Morning"])
+        XCTAssertTrue(sections(.today, "Finished").isEmpty)
+        XCTAssertEqual(sections(.today, "Finished", keep: "Finished").first?.rows.first?.id, "Finished")
+    }
+}

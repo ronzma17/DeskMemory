@@ -309,15 +309,24 @@ def _todos(store, s, deadline, *, q="", bounds=None, before=None, identity=None,
             if before and (ts, "todo", key) >= before:
                 continue
             name = lists.get(o["list"], "")
+            tags = " ".join("#"+t for t in o["tags"])
             lines = [o["who"], " ".join([o["due"], o["time"]]).strip(), "" if split_notes else o["notes"],
-                     " ".join("#"+t for t in o["tags"]), o["url"]]
+                     tags, o["url"]]
             lines += [("✓ " if sub["done"] else "○ ") + sub["text"] for sub in o["subtasks"]]
             text = "\n".join(filter(None, lines))
             if q and q.casefold() not in f"{o['text']} {text} {name}".casefold():
                 continue
             item = _item("todo", key, ts, o["text"], text if identity or snapshot else text[:300], name, done=done)
             if split_notes:
+                # Preserve the flat excerpt for earlier iPhones. Only the
+                # dedicated feed carries editable fields and stable step IDs.
                 item["notes"] = o["notes"]
+                item["todo"] = {
+                    "due": o["due"], "time": o["time"], "flag": o["flag"],
+                    "list": o["list"] if o["list"] in lists else "",
+                    "subtasks": o["subtasks"],
+                    "details": "\n".join(filter(None, (o["who"], tags, o["url"])))[:1200],
+                }
             yield (ts, "todo", key), item
 
 

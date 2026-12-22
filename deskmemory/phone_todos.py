@@ -26,12 +26,59 @@ from .store import Store
 POLL = 3.0
 IDLE = 15.0
 DEBOUNCE = .45
-FIELDS = {"add": {"title", "notes", "ts", "done"}, "edit": {"title", "notes"},
+FIELDS = {"add": {"title", "notes", "ts", "done", "metadata"}, "edit": {"title", "notes", "metadata"},
           "done": {"done"}, "delete": set()}
 
 
 def _encode(data):
     return json.dumps(data, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
+
+
+def _valid_id(value):
+    return isinstance(value, str) and re.fullmatch("[a-zA-Z0-9_-]{1,16}", value)
+
+
+def _validate_metadata(patch, creating):
+    # Additions to the original wire format are advertised by the desktop.
+    # Receivers must reject unsupported writes, never silently acknowledge them.
+    if (not isinstance(patch, dict) or not patch or
+            set(patch) - {"due", "time", "flag", "list", "steps"}):
+        raise ValueError("Invalid to-do metadata")
+    if "flag" in patch and type(patch["flag"]) is not bool:
+        raise ValueError("Invalid flag")
+    if "list" in patch and patch["list"] != "" and not _valid_id(patch["list"]):
+        raise ValueError("Invalid list")
+    if "due" in patch or "time" in patch:
+        due, clock = patch.get("due"), patch.get("time")
+        if (not isinstance(due, str) or not isinstance(clock, str)
+                or (due and (not re.fullmatch(r"[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}", due)
+                             or diary._date(due) != due))
+                or (clock and (not due or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", clock)))):
+            raise ValueError("Invalid schedule")
+    if "steps" not in patch:
+        return
+    steps = patch["steps"]
+    # Replacing every subtask can require 30 deletions followed by 30 adds.
+    if not isinstance(steps, list) or not 0 < len(steps) <= 60:
+        raise ValueError("Invalid step count")
+    seen = set()
+    for step in steps:
+        if (not isinstance(step, dict) or not _valid_id(step.get("id")) or step["id"] in seen
+                or step.get("action") not in ("add", "edit", "delete")
+                or (creating and step["action"] != "add")):
+            raise ValueError("Invalid subtask")
+        seen.add(step["id"])
+        fields = set(step) - {"id", "action"}
+        if (fields - {"text", "done"}
+                or (step["action"] == "add" and fields != {"text", "done"})
+                or (step["action"] == "delete") != (not fields)
+                or ("done" in step and type(step["done"]) is not bool)):
+            raise ValueError("Invalid subtask edit")
+        if "text" in step:
+            text = step["text"]
+            if not isinstance(text, str) or not text.strip() or len(text) > 200 or "\0" in text:
+                raise ValueError("Invalid subtask text")
+            text.encode("utf-8")
 
 
 def _journal(raw):
@@ -59,8 +106,10 @@ def _journal(raw):
                                 or type(op.get("ts")) not in (int, float) or not 0 < op["ts"] < 253_402_300_800
                                 or "title" not in op):
             raise ValueError("Invalid new to-do")
-        if action == "edit" and not ({"title", "notes"} & op.keys()):
+        if action == "edit" and not (FIELDS["edit"] & op.keys()):
             raise ValueError("No changed fields")
+        if "metadata" in op:
+            _validate_metadata(op["metadata"], action == "add")
         if (action == "done" or "done" in op) and type(op.get("done")) is not bool:
             raise ValueError("Invalid completion")
         for field, limit in (("title", 300), ("notes", 2000)):
@@ -95,6 +144,32 @@ def _database(store):
         conn.close()
 
 
+def _patch(db, op, old):
+    fields = op.get("metadata", {})
+    patch = {k: fields[k] for k in ("due", "time", "flag", "list") if k in fields}
+    if patch.get("list") and not any(r["id"] == patch["list"] for r in diary.get_lists(db)):
+        # A list removed while the phone was offline cannot own new items.
+        patch["list"] = ""
+    if "steps" in fields:
+        # Edit individual fields by stable ID, retaining unrelated desktop
+        # additions/checks and never recreating a deleted step on a late edit.
+        subs = {s["id"]: s for s in old["subtasks"]} if old else {}
+        for change in fields["steps"]:
+            key = change["id"]
+            if change["action"] == "delete":
+                subs.pop(key, None)
+            elif change["action"] == "add":
+                if key in subs:
+                    raise ValueError("Conflicting subtask ID")
+                subs[key] = dict(id=key, text=change["text"], done=change["done"])
+            elif key in subs:
+                subs[key].update({k: change[k] for k in ("text", "done") if k in change})
+        if len(subs) > 30:
+            raise ValueError("Subtask capacity reached")
+        patch["subtasks"] = list(subs.values())
+    return patch
+
+
 def _apply(db, op, settings):
     day, ident = op["id"].split(".")
     rows = diary.loops(db, day)
@@ -109,7 +184,7 @@ def _apply(db, op, settings):
         rows.append({"id": ident, "text": op["title"], "notes": op.get("notes", ""),
                      "by": "you", "tidy": True, "added": op["ts"],
                      "status": "done" if done else "open", "done_at": op["ts"] if done else None,
-                     "done_by": "you" if done else None})
+                     "done_by": "you" if done else None, **_patch(db, op, old)})
         diary.set_loops(db, day, rows)
         return
     # Never re-create deleted rows or accept a hidden AI suggestion from a phone.
@@ -118,9 +193,10 @@ def _apply(db, op, settings):
         return
     patch = {}
     if action == "edit":
-        # Merge only the fields edited on the phone. Due dates, attachments,
-        # tags, reminders and concurrent desktop edits to other fields survive.
+        # Merge only changed fields. Attachments, tags and other desktop-only
+        # details remain local even when the user edits the schedule.
         action = "set"
+        patch = _patch(db, op, old)
         if "title" in op:
             patch["text"] = op["title"]
         if "notes" in op:
@@ -132,6 +208,45 @@ def _apply(db, op, settings):
         if action == "done" and old["repeat"] and old["due"] and len(rows) >= 500:
             raise ValueError("No room for next repeat")
     diary.update_loop(db, day, ident, action, item=patch, summary=False)
+
+
+def _projection(db, settings, acks, today):
+    # Keep slots for recent additions and completions (including Undo) even
+    # when there is a backlog. Older overdue / today items should not fall
+    # behind hundreds of newer completed tasks. Both heaps have a fixed bound.
+    limit = RECENT_LIMITS["todo"]
+    recent, ranked = [], []
+    total = 0
+    for key, row in _todos(db, settings, time.monotonic() + 5, snapshot=True, split_notes=True):
+        total += 1
+        due = row["todo"]["due"]
+        active = not row["done"]
+        rank = (active and due == today, active and bool(due) and due < today,
+                active and row["todo"]["flag"], key)
+        for heap, entry, cap in ((recent, (key, total, row), limit // 4), (ranked, (rank, total, row), limit)):
+            if len(heap) < cap:
+                heapq.heappush(heap, entry)
+            else:
+                heapq.heappushpop(heap, entry)
+    lists = [{"id": r["id"], "name": r["name"]} for r in diary.get_lists(db)]
+    data = {"v": 1, "acks": acks, "lists": lists, "items": []}
+    room = MAX_TODOS - len(_encode(data)) - 64  # revision and truncation marker
+    picked = {}
+    for _, _, row in sorted(recent, reverse=True) + sorted(ranked, reverse=True):
+        if len(picked) >= limit:
+            break
+        if row["id"] in picked:
+            continue
+        # Never truncate editable fields if an unusual combination of long
+        # notes and subtasks reaches the Drive limit. Omit whole rows instead.
+        row["text"] = row["text"][:1200]
+        size = len(_encode(row)) + 1
+        if size <= room:
+            picked[row["id"]] = row
+            room -= size
+    data["more"] = len(picked) < total
+    data["items"] = sorted(picked.values(), key=lambda row: (row["ts"], row["id"]), reverse=True)
+    return data
 
 
 class TodoSync:
@@ -198,18 +313,12 @@ class TodoSync:
         settings = self.settings()
         with _database(self.store) as db:
             db.conn.execute("BEGIN")
-            seen = (db.get_meta("todo-generation"), settings.auto_todos)
+            today = date.today().isoformat()
+            seen = (db.get_meta("todo-generation"), settings.auto_todos, today)
             if self.seen == seen:
                 return
             acks = json.loads(db.get_meta(self.key) or "{}")
-            rows = _todos(db, settings, time.monotonic() + 5, snapshot=True, split_notes=True)
-            recent = heapq.nlargest(RECENT_LIMITS["todo"], rows, key=lambda pair: pair[0])
-            items = [r for _, r in recent]
-            # Only the read-only detail excerpt may be shortened. Never trim
-            # an editable title/notes field or acknowledge a partial journal.
-            for item in items:
-                item["text"] = item["text"][:1200]
-            data = {"v": 1, "acks": acks, "items": items}
+            data = _projection(db, settings, acks, today)
             digest = hashlib.sha256(_encode(data)).digest()
             if digest == self.published:
                 self.seen = seen
