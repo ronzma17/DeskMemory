@@ -51,26 +51,106 @@ def desktop(browser, tmp_path):
     assert not errors
 
 
-def test_background_ai_permission_is_separate_and_revocable(desktop):
+def test_general_and_privacy_share_one_revocable_ai_permission(desktop):
     page = desktop
     page.evaluate('openSettings("general")')
     playwright.expect(page.locator("#autoTodo")).to_be_checked()
-    assert page.locator("#automaticSummaries, #manageAI").count() == 0
+    switch = page.get_by_role("checkbox", name="AI 自动整理", exact=True)
+    playwright.expect(switch).not_to_be_checked()
+    for word in ("每日小结", "周报", "待办", "还没回复的邮件", "AI 服务商"):
+        playwright.expect(page.locator("#autoAIDesc")).to_contain_text(word)
+    switch.click()
+    page.locator("dialog.privacyChoice [data-no]").click()
+    playwright.expect(switch).not_to_be_checked()
+    assert page.evaluate("changes") == []
+    switch.click()
+    page.locator("dialog.privacyChoice [data-yes]").click()
+    playwright.expect(switch).to_be_enabled()
+    playwright.expect(switch).to_be_checked()
+    assert page.evaluate("changes") == [{"ai_enabled": True}]
+
     page.locator("#sPriv").click()
     permission = page.locator("#manageAI")
+    playwright.expect(permission).to_have_text("撤回授权")
+    permission.click()
+    playwright.expect(permission).to_have_text("允许访问")
     grant = permission.inner_text()
     permission.click()
     page.locator("dialog.privacyChoice [data-no]").click()
     playwright.expect(permission).to_be_enabled()
-    assert page.evaluate("changes") == []
+    assert page.evaluate("changes") == [{"ai_enabled": True}, {"ai_enabled": False}]
 
     permission.click()
     page.locator("dialog.privacyChoice [data-yes]").click()
     playwright.expect(permission).to_have_text("撤回授权")
-    assert page.evaluate("changes") == [{"ai_enabled": True}]
-    permission.click()
+    page.locator("#sGeneral").click()
+    playwright.expect(switch).to_be_checked()
+    switch.click()
+    playwright.expect(switch).to_be_enabled()
+    playwright.expect(switch).not_to_be_checked()
+    playwright.expect(page.locator("#autoTodo")).to_be_checked()
+    page.locator("#sPriv").click()
     playwright.expect(permission).to_have_text(grant)
-    assert page.evaluate("changes") == [{"ai_enabled": True}, {"ai_enabled": False}]
+    assert page.evaluate("changes") == [{"ai_enabled": True}, {"ai_enabled": False}] * 2
+
+
+def test_failed_ai_write_restores_the_saved_choice(desktop):
+    page = desktop
+    page.evaluate("""() => {
+        settings.ai_enabled = true;
+        window.fetch = async () => Response.json({error:"busy"});
+        openSettings("general");
+    }""")
+    switch = page.locator("#automaticSummaries")
+    switch.click()
+    playwright.expect(switch).to_be_enabled()
+    playwright.expect(switch).to_be_checked()
+    assert page.evaluate("settings.ai_enabled") is True
+
+
+@pytest.mark.parametrize("language,detected,suggest", [
+    ("zh-Hans", "检测到", "建议"), ("zh-Hant", "偵測到", "建議"), ("en", "", "Try"),
+])
+def test_notice_measurements_and_cleanup_actions(desktop, language, detected, suggest):
+    page = desktop
+    notices = page.evaluate("""lang => {
+        LANG = lang;
+        const sample = (kind, ...args) => {
+            const [, title, body, [action]] = NT[kind](args);
+            return {title, body, action};
+        };
+        return {
+            pause: sample("diskfull", "0.4 GB"), low: sample("lowdisk", "4 GB"),
+            full: sample("drivefull"), reserve: sample("drivelow"),
+            folder: sample("folder", "old", "new"), boot: sample("boot"),
+            auto: sample("tidyday", "9 GB", "auto"), ask: sample("tidyday", "9 GB", "ask"),
+            off: sample("tidyday", "9 GB", "off"),
+            memory: sample("pcfit", "capture_every", "10", "ram", "4 GB"),
+            cores: sample("pcfit", "capture_every", "10", "cores", "2"),
+            speed: sample("pcfit", "cloud_every_min", "180", "up", "1.2 Mbit/s")
+        };
+    }""", language)
+    for entry in notices.values():
+        assert entry["title"].startswith(detected)
+        assert not any(word in str(entry) for word in ("{0}", "{1}", "undefined", "为了避免", "為了避免"))
+    assert "500 MB" in notices["reserve"]["title"]
+    assert "0.4 GB" in notices["pause"]["body"]
+    assert "4 GB" in notices["memory"]["title"]
+    assert "1.2 Mbit/s" in notices["speed"]["title"]
+    for key in ("memory", "cores", "speed"):
+        assert suggest in notices[key]["body"]
+    assert len({notices[k]["action"] for k in ("auto", "ask", "off")}) == 3
+    if language == "zh-Hans":
+        assert "已改为每天清理" in notices["auto"]["title"]
+        assert "仍按你设置" in notices["ask"]["body"]
+        assert "还没开启" in notices["off"]["body"]
+        page.evaluate("""() => {
+            renderAccount();
+            notices = {items:[{id:"test", kind:"tidyday", args:["9 GB", "off"]}]};
+            popReady = true;
+            popNew();
+        }""")
+        playwright.expect(page.locator("#wkPop .wkpgo")).to_contain_text(notices["off"]["action"])
 
 
 def _write_feedback(page):

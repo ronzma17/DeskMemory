@@ -90,6 +90,9 @@ for (LANG of ["en", "zh-Hans", "zh-Hant"]) {
     const [icon, title, body, action] = NT.pace([reason]);
     assert.equal(icon,reason);
     assert.equal(title,I18N[LANG]["pcT_"+reason]);
+    if (LANG === "zh-Hans") assert(title.startsWith("检测到") && title.includes("，已"));
+    if (LANG === "zh-Hant") assert(title.startsWith("偵測到") && title.includes("，已"));
+    assert(!/为避免|為避免|为了|為了|为节省|為節省|to avoid|to prevent|to save battery/i.test(title + body));
     assert(body.includes(I18N[LANG].pcRare));
     assert(!/pcB_|CPU|undefined|\{0\}/.test(body));
     assert.deepEqual(action[1](), ["general","pcCard"]);
@@ -102,6 +105,7 @@ for (LANG of ["en", "zh-Hans", "zh-Hant"]) {
     assert(!message(reason,"<img>").includes("<img>"));
   }
   assert(message("slow").includes("20"));
+  assert(!/lag|卡顿|卡頓/.test(NT.pace(["slow"])[1] + message("slow")));
   assert(!/average|平均|3 秒/.test(message("slow")));
   assert(message("busy").includes("30"));
   assert(message("battery_low").includes("30"));
