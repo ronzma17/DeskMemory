@@ -2,6 +2,7 @@
 from io import BytesIO
 from pathlib import Path
 from datetime import timedelta
+from random import Random
 
 from PIL import Image, ImageChops, ImageDraw
 import pytest
@@ -22,6 +23,8 @@ def page():
     for j in range(32):
         for i in range(6):
             draw.text((10+i*210, 4+j*22), f"Ref {i+23*j:05d}    USD {j*i:04d}.25", fill="#15376f", font_size=15)
+    # Something incompressible: a patch must be clearly smaller than the whole picture.
+    img.paste(Image.frombytes("RGB", (120, 60), Random(71).randbytes(120 * 60 * 3)), (0, 300))
     return img
 
 

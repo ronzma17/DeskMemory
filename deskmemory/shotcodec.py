@@ -41,6 +41,15 @@ def _optional(img: Image.Image, fmt: str, **options) -> bytes | None:
     return None
 
 
+# Lossless pictures larger than this many bytes per pixel are worth a lossy trial.
+EXACT_LIMIT = 0.15
+
+
+def _flat(img: Image.Image) -> bool:
+    """Flat UI, where lossless compresses well: few colors in a coarse sample."""
+    return img.resize((160, 90), Image.Resampling.NEAREST).getcolors(1100) is not None
+
+
 def _standard(img: Image.Image, *, fast: bool = False) -> tuple[str, bytes]:
     """Return a filename extension and a complete, independently readable image.
 
@@ -52,12 +61,11 @@ def _standard(img: Image.Image, *, fast: bool = False) -> tuple[str, bytes]:
     pixels = img.width * img.height
     # Bound the extra work on unusually large combined desktops or a busy PC.
     if not fast and pixels <= 40_000_000:
-        sample = img.resize((160, 90), Image.Resampling.NEAREST)
         exact = None
-        if sample.getcolors(1100) is not None:
+        if _flat(img):
             # In lossless mode, quality controls effort, not fidelity.
             exact = _optional(img, "WEBP", lossless=True, method=4, quality=90)
-            if exact is not None and len(exact) <= pixels * 0.15:
+            if exact is not None and len(exact) <= pixels * EXACT_LIMIT:
                 return ".webp", exact
         other = _optional(img, "AVIF", quality=58, subsampling="4:4:4",
                           codec="aom", speed=8, max_threads=1, icc_profile=None)
@@ -204,18 +212,19 @@ def encode(img: Image.Image, *, fast: bool = False, boxes=None, motion=False) ->
         # Bound work on battery. The fast lossless preset still keeps tiny
         # UI strokes and often costs much less than full-size 4:4:4 JPEG.
         exact = _optional(img, "WEBP", lossless=True, method=1, quality=60)
-        if exact is not None and len(exact) <= img.width * img.height * .15:
+        if exact is not None and len(exact) <= img.width * img.height * EXACT_LIMIT:
             return ".webp", exact
+    if (not fast and not motion and img.mode == "RGB"
+            and 0 < img.width * img.height <= 12_000_000 and _flat(img)):
+        # A lossless encode is most of what a picture costs. Packed text rows are the
+        # smaller layout on nearly every settled UI frame, so try them first, and
+        # don't spend a second encode on the other one.
+        from . import bands
+        packed = bands.encode(img)
+        if packed and len(packed) <= img.width * img.height * EXACT_LIMIT:
+            return ".dmr", packed
     original = _standard(img, fast=fast)
     ext, payload = original
-    if (not fast and not motion and ext == ".webp"
-            and len(payload) >= 32_768 and img.width * img.height <= 12_000_000):
-        # Only spend a second encode on substantial, settled UI frames.
-        # Retain ordinary WebP unless the new layout saves actual disk blocks.
-        from . import bands, budget
-        packed = bands.encode(img)
-        if packed and budget._round(len(packed) + 32) < budget._round(len(payload) + 32):
-            return ".dmr", packed
     if (fast or boxes is None or ext != ".avif" or len(payload) < 32_000
             or img.width * img.height > 12_000_000 or max(img.size) > 16383):
         return original

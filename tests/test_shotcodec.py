@@ -5,7 +5,7 @@ from random import Random
 import pytest
 from PIL import Image, ImageDraw, JpegImagePlugin
 
-from deskmemory import shotcodec
+from deskmemory import bands, regions, shotcodec
 
 
 def test_text_screen_stays_pixel_exact():
@@ -15,6 +15,11 @@ def test_text_screen_stays_pixel_exact():
         draw.text((20, y), f"Invoice {y:06}    $1,271.01", fill="#1447af")
         draw.rectangle((230, y, 237, y + 7), outline="#dc272e")
     ext, data = shotcodec.encode(img)
+    assert ext == ".dmr" and data.startswith(bands.MAGIC)
+    with regions.decode(data) as result:
+        assert result.size == img.size
+        assert result.convert("RGB").tobytes() == img.tobytes()
+    ext, data = shotcodec.encode(img, motion=True)
     assert ext == ".webp"
     assert shotcodec.image_type(data) == (ext, "image/webp")
     with Image.open(BytesIO(data)) as result:

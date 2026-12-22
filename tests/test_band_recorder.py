@@ -5,26 +5,35 @@ from random import Random
 import pytest
 from PIL import Image
 
-from deskmemory import bands, budget, crypto, delta, regions, shotcodec
+from deskmemory import bands, crypto, delta, regions, shotcodec
 from test_smart_delta import api, edit, forget, page, save, verify  # noqa: F401
 
 
-def test_offer_only_settled_nontrivial_webp_and_require_a_whole_block(page, monkeypatch):
-    # Include the 32-byte encryption overhead in both block boundaries.
-    original = (".webp", b"x" * (9 * budget.BLOCK - 31))
-    monkeypatch.setattr(shotcodec, "_standard", lambda *a, **kw: original)
+def test_a_settled_text_screen_costs_one_lossless_encode(page, monkeypatch):
+    plain = ".webp", b"x" * 50_000
+    tried = []
+    monkeypatch.setattr(shotcodec, "_standard", lambda *a, **kw: tried.append("plain") or plain)
 
     def skip(*args):
         pytest.fail("unnecessary band trial")
     monkeypatch.setattr(bands, "encode", skip)
-    assert shotcodec.encode(page, fast=True) == original
-    assert shotcodec.encode(page, motion=True) == original
-    monkeypatch.setattr(bands, "encode", lambda _: original[1])
-    assert shotcodec.encode(page) == original
-    monkeypatch.setattr(bands, "encode", lambda _: original[1][:-1])
-    assert shotcodec.encode(page) == (".dmr", original[1][:-1])
+    assert shotcodec.encode(page, fast=True) == plain
+    assert shotcodec.encode(page, motion=True) == plain
+    assert tried == ["plain"] * 2
+    # Packed rows are kept without trying the other layout ...
+    limit = int(page.width * page.height * shotcodec.EXACT_LIMIT)
+    monkeypatch.setattr(bands, "encode", lambda _: b"y" * limit)
+    assert shotcodec.encode(page) == (".dmr", b"y" * limit)
+    assert tried == ["plain"] * 2
+    # ... unless there are too few text rows, or lossless is too big for this picture.
     monkeypatch.setattr(bands, "encode", lambda _: None)
-    assert shotcodec.encode(page) == original
+    assert shotcodec.encode(page) == plain
+    monkeypatch.setattr(bands, "encode", lambda _: b"y" * (limit + 1))
+    assert shotcodec.encode(page) == plain
+    # Colorful pictures go straight to the lossy formats.
+    monkeypatch.setattr(bands, "encode", skip)
+    noise = Image.frombytes("RGB", (640, 360), Random(5).randbytes(640 * 360 * 3))
+    assert shotcodec.encode(noise) == plain
 
 
 def test_band_recording_view_reuse_and_anchor_deletion(api, page, monkeypatch):

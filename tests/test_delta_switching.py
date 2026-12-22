@@ -13,7 +13,7 @@ def test_switching_does_not_mix_similar_windows_or_depend_on_deleted_images(api,
     s = delta.Session(api.store)
     a, _ = save(api, s, page, view="A")
     b, path = save(api, s, edit(page, 2), 5, view="B")
-    assert path.endswith(".webp.enc")  # Even with the same digest, B needs its own anchor.
+    assert path.endswith(delta.LOSSLESS_SUFFIXES)  # Even with the same digest, B needs its own anchor.
     c, _ = save(api, s, edit(page, 3), 10, view="A")
     d, _ = save(api, s, edit(page, 4), 15, view="B")
     assert refs(api) == {(c, a), (d, b)}
@@ -23,7 +23,7 @@ def test_switching_does_not_mix_similar_windows_or_depend_on_deleted_images(api,
     verify(api, d, edit(page, 4))
     # A stale cached hint must never resurrect a deleted reference.
     e, path = save(api, s, edit(page, 5), 20, view="A")
-    assert path.endswith(".webp.enc") and refs(api) == {(d, b)}
+    assert path.endswith(delta.LOSSLESS_SUFFIXES) and refs(api) == {(d, b)}
     verify(api, e, edit(page, 5))
 
 
@@ -37,12 +37,12 @@ def test_returning_to_a_surface_cannot_extend_age_or_reset_fanout(api, page):
     assert sum(base == a for _, base in refs(api)) == 16
     save(api, s, edit(page, 60), 33, view="Mail")
     _, path = save(api, s, edit(page, 17), 34)
-    assert path.endswith(".webp.enc")
+    assert path.endswith(delta.LOSSLESS_SUFFIXES)
     # Committing a patch at exactly ten minutes does not restart the clock.
     _, path = save(api, s, edit(page, 18), 634)
     assert path.endswith(".dmd.enc")
     _, path = save(api, s, edit(page, 19), 635)
-    assert path.endswith(".webp.enc")
+    assert path.endswith(delta.LOSSLESS_SUFFIXES)
 
 
 @pytest.mark.parametrize("seconds,motion", [(601, False), (-1, False), (4, True)])
