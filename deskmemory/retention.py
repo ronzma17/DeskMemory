@@ -15,8 +15,8 @@ Under the original policy a full screenshot becomes one of two things:
 So years later you still see roughly what each window looked like, for about a
 tenth of the disk. Older than keep_text_days, everything about it is deleted.
 
-Automatic clean-up: on by default for new installs since 12-10 (every 7 days, the
-first one 7 days after installing; see default_on). Installs that already had data
+Automatic clean-up: on by default for new installs, with the interval based on
+free disk space unless explicitly set. Installs that already had data
 before then keep it off until the user turns it on (Settings > Storage) or runs
 `python -m deskmemory cleanup` once.
 """
@@ -52,20 +52,51 @@ CONFIRMED = "retention_confirmed"  # meta key: automatic clean-up is on (or the 
 LAST_AUTO = "retention_last"       # meta key: when the automatic clean-up last ran
 EVERY = "retention_every"          # meta key: days between automatic clean-ups (12-09: user's choice)
 EVERY_CHOICES = (1, 3, 7, 14, 31)    # 12-10: daily / every 3 days for computers short on space
-AUTO_EVERY = 7 * DAY               # the default (12-10: weekly, was two weeks), never right after you looked at something
+EVERY_BY = "retention_every_by"     # "user": fixed, "auto": follow free disk space
+AUTO_DAYS = "retention_auto_days"   # last automatic interval, separate from the user's choice
+GB = 1000 ** 3
+LOW_DISK = 15 * GB
+ROOMY = 30 * GB             # leave daily mode only after space has recovered
+TIGHT_DISK = 50 * GB
+
+
+def recommended_every(free: int | None, previous: int | None = None) -> int | None:
+    """Days between clean-ups on the drive containing the local memory."""
+    if free is None:
+        return None
+    if free < LOW_DISK or (previous == 1 and free < ROOMY):
+        return 1
+    return 3 if free < TIGHT_DISK else 7
+
+
+def stored_interval(store) -> tuple[int, bool]:
+    """Last interval and whether the recorder can adapt it. Keep legacy fixed choices."""
+    by = store.get_meta(EVERY_BY)
+    raw = store.get_meta(EVERY)
+    automatic = by == "auto" or (not by and raw in (None, "", "7"))
+    if automatic:
+        # Older versions stored the temporary daily override in EVERY.
+        raw = store.get_meta(AUTO_DAYS) or raw
+    try:
+        days = int(raw or 7)
+    except ValueError:
+        days = 7
+    return (days if days in EVERY_CHOICES else 7), automatic
 
 
 def auto_every(store) -> int:
-    try:
-        d = int(store.get_meta(EVERY) or 7)
-    except ValueError:
-        d = 7
-    return d if d in EVERY_CHOICES else 7
+    """Use the same effective interval for scheduling, previews and storage projections."""
+    from . import jobs
+    days, automatic = stored_interval(store)
+    path = getattr(store, "db_path", None)
+    if automatic and path is not None:
+        return recommended_every(jobs.free_bytes(path.parent), days) or days
+    return days
 
 
 def default_on(store, now: float | None = None) -> bool:
-    """12-10: a new install starts with automatic clean-up on, weekly, the first one a week
-    from now. Decided once, the first time DeskMemory opens: an install that already has
+    """Start a fresh profile with adaptive cleanup enabled, without running it immediately.
+    Decided once, the first time DeskMemory opens: an install that already has
     screenshots and never chose (from before this change) stays off. True if it turned it on."""
     if store.get_meta(CONFIRMED) is not None:
         return False                                   # already decided (by the user or by this)
@@ -592,38 +623,29 @@ def run(store, data_dir: Path, s, now: float | None = None, quiet=None, guard=No
 COMPACT_OWED = "retention_compact_owed"
 COMPACT_SPARE = 512 * 1024 * 1024
 
-# ---- 12-11: a nearly full disk cleans up every day -------------------------------------------
-GB = 1000 ** 3
-LOW_DISK = 15 * GB          # less free than this: clean up daily (a 128 / 256 GB laptop fills fast)
-ROOMY = 30 * GB             # more than this again: back to what it was
-EVERY_BY = "retention_every_by"     # "user": they picked how often in Settings; "auto": we did
-EVERY_WAS = "retention_every_was"
 ASK_GAP = 14 * DAY          # "clean up daily?" when the user picked otherwise / it's off: this rarely
 
 
 def fit_to_disk(store, data_dir: Path, now: float | None = None, free: int | None = None, after: float = 0) -> str:
-    """Looked at hourly. Short on space and the user never picked how often: clean up daily and
-    say so once ("auto"). Picked it themselves, or clean-up is off: only suggest it ("ask",
-    "off"), every two weeks at most. Plenty of space again: back to before, quietly ("back").
-    "" = nothing to do. after: the note isn't shown before then (a new user: from day 3)."""
+    """Hourly check. Only notify on low space. Never overwrite a fixed interval or turn cleanup on."""
     from . import jobs
     free = jobs.free_bytes(data_dir) if free is None else free
     if free is None:
         return ""
     on = store.get_meta(CONFIRMED) == "1"
-    by = store.get_meta(EVERY_BY) or ""
-    every = auto_every(store)
-    if free >= ROOMY and by == "auto":
-        store.set_meta(EVERY, store.get_meta(EVERY_WAS) or "7")
-        store.set_meta(EVERY_BY, "")
-        return "back"
-    if free >= LOW_DISK or (on and every == 1):
+    every, automatic = stored_interval(store)
+    if on and automatic:
+        target = recommended_every(free, every)
+        if target == every:
+            return ""
+        store.set_meta(AUTO_DAYS, str(target))
+        if target != 1:
+            return "back" if every == 1 else "adjusted"
+        kind = "auto"
+    elif free < LOW_DISK and (not on or every != 1):
+        kind = "ask" if on else "off"
+    else:
         return ""
     gb = f"{free / GB:.0f} GB" if free >= 10 * GB else f"{free / GB:.1f} GB"
-    if on and by != "user":
-        store.set_meta(EVERY_WAS, str(every))
-        store.set_meta(EVERY, "1")
-        store.set_meta(EVERY_BY, "auto")
-        jobs.notice(store, "tidyday", [gb, "auto"], ASK_GAP, now, after)
-        return "auto"
-    return ("ask" if on else "off") if jobs.notice(store, "tidyday", [gb, "ask" if on else "off"], ASK_GAP, now, after) else ""
+    sent = jobs.notice(store, "tidyday", [gb, kind], ASK_GAP, now, after)
+    return kind if sent or kind == "auto" else ""

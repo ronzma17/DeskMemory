@@ -396,7 +396,7 @@ class Api:
         shutil.rmtree(Path(data_dir) / "opened", ignore_errors=True)   # 12-10: uploaded files opened last time
         from . import retention
         with self.store.lock:
-            retention.default_on(self.store)            # 12-10: new installs start with weekly clean-up on
+            retention.default_on(self.store)
         try:
             from .restore import take_done
             done = take_done(data_dir)                  # just restored (swapped at start-up): say so once
@@ -2345,6 +2345,11 @@ class Api:
                             pass
             except OSError:
                 pass
+        try:
+            du = shutil.disk_usage(self.data_dir)
+            free, disk = du.free, du.total
+        except OSError:
+            free = disk = 0
         with self.store.lock:
             first = self.store.conn.execute("SELECT MIN(ts) FROM captures").fetchone()[0]
             on = self.store.get_meta(retention.CONFIRMED) == "1"
@@ -2352,16 +2357,14 @@ class Api:
                 last = float(self.store.get_meta(retention.LAST_AUTO) or 0)
             except ValueError:
                 last = 0
-            every = retention.auto_every(self.store)
+            every, every_auto = retention.stored_interval(self.store)
+            recommended = retention.recommended_every(free if disk else None, every if every_auto else None)
+            if every_auto and recommended is not None:
+                every = recommended
             every_by = self.store.get_meta(retention.EVERY_BY) or ""
             warn_low = self.store.get_meta("warn_low_disk") != "0"
         days = max(1.0, (time.time() - first) / 86400) if first else 1.0
         s = self._settings()
-        try:
-            du = shutil.disk_usage(self.data_dir)
-            free, disk = du.free, du.total
-        except OSError:
-            free = disk = 0
         with self.store.lock:
             lst = uploads.listing(self.store, Path(self.data_dir))
         up_n = sum(1 for x in lst if x["kind"] == "file")
@@ -2386,6 +2389,7 @@ class Api:
              "per_day": int(total / days), "free": free, "disk": disk, "tidy": on,
              "tidy_next": (last + every * 86400) if on else 0, "every": every, "warn_low": warn_low,
              "every_by": every_by, "low_disk": retention.LOW_DISK,
+             "every_auto": every_auto, "recommended_every": recommended,
              "keep_text": s.keep_text_days,
              "top_days": [{"day": d, "bytes": b} for d, b in sorted(per_day.items(), key=lambda x: -x[1])[:5]
                           if len(d) == 10],
@@ -2508,6 +2512,8 @@ class Api:
         changed = False
         if "every" in body and (type(body["every"]) is not int or body["every"] not in retention.EVERY_CHOICES):
             raise ValueError("every")
+        if "every_auto" in body and (body["every_auto"] is not True or "every" in body):
+            raise ValueError("every_auto")
         # Older clients must not silently rewrite policy or the cleanup schedule.
         for key in STORAGE_PREFS:
             if key in body:
@@ -2526,15 +2532,22 @@ class Api:
         with self.store.lock:
             if "every" in body:
                 self.store.set_meta(retention.EVERY, str(int(body["every"])))
-                self.store.set_meta(retention.EVERY_BY, "user")     # 12-11: a nearly full disk only suggests now
+                self.store.set_meta(retention.EVERY_BY, "user")
+            elif body.get("every_auto"):
+                from . import jobs
+                previous, automatic = retention.stored_interval(self.store)
+                if not automatic:
+                    # A fixed daily choice is not a low-space override.
+                    days = retention.recommended_every(jobs.free_bytes(self.data_dir))
+                    self.store.set_meta(retention.AUTO_DAYS, str(days or previous))
+                    self.store.set_meta(retention.EVERY_BY, "auto")
             if "warn_low" in body:
                 self.store.set_meta("warn_low_disk", "1" if body["warn_low"] else "0")
         self._storage = None
         return self.storage()
 
     def storage_auto(self, body: dict) -> dict:
-        """Automatic clean-up on / off. On: every two weeks (first time two weeks from now), everything
-        past the keep days, including what was never cleaned before."""
+        """Restart the interval on enable, keeping the user's fixed or adaptive schedule."""
         from . import retention
         with self.store.lock:
             if body.get("on"):

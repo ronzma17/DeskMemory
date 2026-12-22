@@ -140,10 +140,53 @@ def test_truncated_picture_stops_cleanup_before_drop(api):
     assert (api.data_dir / rel2).exists()
 
 
-def test_storage_controls_preserve_retention_and_user_cadence(api, monkeypatch):
+def _disk_free(monkeypatch, free):
     import shutil
     usage = shutil.disk_usage(".")
-    monkeypatch.setattr(shutil, "disk_usage", lambda _: usage._replace(free=20_000_000_000))
+    monkeypatch.setattr(shutil, "disk_usage", lambda _: usage._replace(total=usage.used + free, free=free))
+
+
+@pytest.mark.parametrize("free,days", [(0, 1), (15 * budget.GB - 1, 1), (15 * budget.GB, 3),
+                                       (50 * budget.GB - 1, 3), (50 * budget.GB, 7)])
+def test_storage_schedule_matches_recommendation_and_next_date(api, monkeypatch, free, days):
+    _disk_free(monkeypatch, free)
+    state = api.storage()
+    assert state["every_auto"] is True
+    assert state["every"] == state["recommended_every"] == days
+    last = float(api.store.get_meta(retention.LAST_AUTO))
+    assert state["tidy_next"] == last + days * retention.DAY
+    retention.fit_to_disk(api.store, api.data_dir)
+    assert not retention.auto_due(api.store, now=state["tidy_next"] - 1)
+    assert retention.auto_due(api.store, now=state["tidy_next"] + 1)
+
+
+def test_fixed_schedule_and_return_to_auto_with_disk_failure(api, monkeypatch):
+    import shutil
+    _disk_free(monkeypatch, 20 * budget.GB)
+    fixed = api.storage_settings({"every": 7})
+    assert not fixed["every_auto"] and fixed["every"] == 7 and fixed["recommended_every"] == 3
+    for patch in ({"every_auto": False}, {"every_auto": 1}, {"every_auto": True, "every": 14}):
+        with pytest.raises(ValueError):
+            api.storage_settings({**patch, "keep_shots": 3})
+    assert api._settings().keep_screenshots_days == 7
+    assert api.storage_auto({"on": False})["tidy_next"] == 0
+    assert not api.storage_auto({"on": True})["every_auto"]
+    auto = api.storage_settings({"every_auto": True})
+    assert auto["every_auto"] and auto["every"] == 3 and auto["projected_year_bytes"] == 17_035_000_000
+    retention.fit_to_disk(api.store, api.data_dir)
+
+    def unavailable(path):
+        raise OSError("disk unavailable")
+
+    monkeypatch.setattr(shutil, "disk_usage", unavailable)
+    retention.fit_to_disk(api.store, api.data_dir)
+    api._storage = None
+    unknown = api.storage()
+    assert unknown["recommended_every"] is None and unknown["every_auto"] and unknown["every"] == 3
+
+
+def test_storage_controls_preserve_retention_and_user_cadence(api, monkeypatch):
+    _disk_free(monkeypatch, 80 * budget.GB)
     retention.default_on(api.store)
     on = api.storage()
     assert on["smart_storage"]
