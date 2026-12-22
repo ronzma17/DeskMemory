@@ -5,6 +5,22 @@ import webbrowser
 import pytest
 
 
+@pytest.fixture(scope="session", autouse=True)
+def no_waiting_for_the_disk():
+    """Each commit waits until the disk really has it. Right for somebody's history, but the tests
+    make thousands of tiny ones, and on Windows that alone took minutes. No test pulls the plug."""
+    from deskmemory.store import Store
+    real = Store.__init__
+
+    def quick(self, *args, **kwargs):
+        real(self, *args, **kwargs)
+        self.conn.execute("PRAGMA synchronous = OFF")
+
+    Store.__init__ = quick
+    yield
+    Store.__init__ = real
+
+
 @pytest.fixture(autouse=True)
 def no_windows_opened(monkeypatch):
     """Tests click "Open" and "Show in folder" too. On Windows that really opened Explorer,

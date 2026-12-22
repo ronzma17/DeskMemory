@@ -386,7 +386,8 @@ class Store:
         # connections) write to the same database without "database is locked".
         fresh = self.conn.execute("PRAGMA page_count").fetchone()[0] == 0
         self.conn.execute("PRAGMA journal_mode=WAL")
-        self.conn.executescript(SCHEMA)
+        # A new one in one go. Forty small commits would each wait for the disk.
+        self.conn.executescript(f"BEGIN IMMEDIATE;{SCHEMA}COMMIT;" if fresh else SCHEMA)
         if fresh and self.conn.execute("PRAGMA page_size").fetchone()[0] == 4096:
             # Keep FTS blocks within a 4 KiB page after SQLCipher's reserve
             # and SQLite cell overhead. This sets only the new OCR index's
