@@ -150,8 +150,9 @@ COMMON = set(
 
 
 def chinese_in(text: str) -> int:
-    """How many characters of real Chinese: common ones, next to other ones."""
-    return sum(ch in COMMON for run in re.findall(r"[\u3400-\u9fff]{2,}", text) for ch in run)
+    """How many characters of real Chinese: common ones, in words where they are more than a third."""
+    known = [(sum(ch in COMMON for ch in run), len(run)) for run in re.findall(r"[\u3400-\u9fff]{2,}", text)]
+    return sum(n for n, all_ in known if 3 * n > all_)
 
 
 def lang_kind(tag: str) -> str:
