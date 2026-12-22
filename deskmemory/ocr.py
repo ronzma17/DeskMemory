@@ -139,6 +139,21 @@ TRAD_ONLY = set(
     "條紅綠藍黃態檢測試練習歲顏護療藥購優訊聯絡資軟儲")
 
 
+# The most common characters, without those that an icon can look like (口 一 日 回 中 十). A Chinese engine
+# reads such characters into every English screen with a few icons on it: 16 in a chat, 95 in a spreadsheet.
+COMMON = set(
+    "的是不了在人有我他这个们来大为和国地到以说时要就出会可也你对生能而子那得于着自之年过发后作里用道行所然家种事成方多经么去法学如都同现当没"
+    "动面起看定天分还进好小部其些主样理心本前开但因只从想实者意无力它与长把机民第公此使情明性知全又关点正业外将两高间由问很最重并物手应向头文"
+    "体政美相见被利什等产或新制身果加西月话合特代内信表化老给世位次度任常先海通教原东声提及比员解水名真论处走义各入几认条平系气题活更别打女变"
+    "神总何电数安少报才结反受太量再感建务做接必场件计管期市直资命金指许统区保至形社便空决治展科司基眼书非则听白却界达光放强即像难且权思完设式"
+    "色路记南品住告类求据程北边该交规万取格望觉术领共确传师观清今切院让识候带导运请谢吗您号单货价客户付款收订议录")
+
+
+def chinese_in(text: str) -> int:
+    """How many characters of real Chinese: common ones, next to other ones."""
+    return sum(ch in COMMON for run in re.findall(r"[\u3400-\u9fff]{2,}", text) for ch in run)
+
+
 def lang_kind(tag: str) -> str:
     t = tag.lower()
     if t.startswith(("zh-hant", "zh-tw", "zh-hk", "zh-mo")):
@@ -205,8 +220,8 @@ class LangPlan:
         """What each language read on this screenshot."""
         now = self.clock()
         before = dict(self.seen)
-        text = "".join(by_lang.values())
-        if len(CJK.findall(text)) >= 4:
+        text = "\n".join(by_lang.values())
+        if chinese_in(text) >= 4:
             self.seen["hans"] = now
         trad = "".join(t for lg, t in by_lang.items() if lang_kind(lg) == "hant")
         if len({ch for ch in trad if ch in TRAD_ONLY}) >= 3:
@@ -264,8 +279,8 @@ class MultiOcr:
     def _one_of(results: list) -> list:
         """The reading of one engine, for whoever needs each line once: the one that saw the most
         Chinese on a Chinese screen (it reads English and numbers too), else the first."""
-        han = [len(CJK.findall(r[0])) for r in results]
-        return results[han.index(max(han))][2] if max(han, default=0) >= 6 else results[0][2] if results else []
+        han = [chinese_in(r[0]) for r in results]
+        return results[han.index(max(han))][2] if max(han, default=0) >= 4 else results[0][2] if results else []
 
     def best_words(self, img: Image.Image) -> list:
         """12-10: words with positions from ONE engine, for selecting text in a screenshot:

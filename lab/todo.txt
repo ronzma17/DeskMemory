@@ -1,1 +1,3 @@
-lab/dayreal.py FHD 1 2.5 lines
+lab/icons.py FHD_100
+lab/icons.py FHD_125
+lab/icons.py UHD_150
