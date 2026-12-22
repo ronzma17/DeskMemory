@@ -331,6 +331,21 @@ def test_a_picture_is_read_as_it_is_and_once():
     assert len(engine.sheets) == 3
 
 
+def test_a_picture_about_which_the_engine_says_nothing_is_shown_once_more():
+    """Windows did that with a frame of a video at 150%: eleven lines at any other size, none at this one."""
+    class Moody(Engine):
+        async def read_image_async(self, img):
+            self.sheets.append(img)
+            return [] if len(self.sheets) == 1 else [[("字幕", (90, 45, 27, 18))]]
+    photo = Image.effect_noise((900, 600), 90).convert("RGB")
+    engine = Moody()
+    reader = Reader(engine)
+    (_, box), = asyncio.run(reader.read(photo))[0][0]
+    assert box == (67, 33, 20, 13) and [s.size for s in engine.sheets] == [(1350, 900), (1215, 810)]
+    asyncio.run(reader.read(photo))
+    assert len(engine.sheets) == 2
+
+
 def test_nothing_is_remembered_if_the_engine_fails():
     class Broken(Engine):
         async def read_image_async(self, img):

@@ -604,8 +604,12 @@ class Reader:
         key = _pixels(piece, b"picture")
         entry = self.known.get(key)
         if entry is None:
-            shown = piece if larger == 1 else piece.resize((round(piece.width * larger), round(piece.height * larger)), _LANCZOS)
-            lines = [[(t, tuple(v / larger for v in place)) for t, place in line] for line in await self.engine.read_image_async(shown)]
+            # Now and then the engine says nothing at all about a photo with text on it, and all of it at another size.
+            for k in (larger, .9 * larger) if piece.width * piece.height > 100_000 else (larger,):
+                shown = piece if k == 1 else piece.resize((round(piece.width * k), round(piece.height * k)), _LANCZOS)
+                lines = [[(t, tuple(v / k for v in place)) for t, place in line] for line in await self.engine.read_image_async(shown)]
+                if lines:
+                    break
             entry = [0, _small(lines)]
         self.last.append((key, box))
         return _large(self._remember(key, entry[1])[1], box[0], box[1], img.size)

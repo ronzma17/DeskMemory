@@ -1,1 +1,2 @@
-lab/pics.py 1920x1080@1 1920x1080@1.25 3840x2160@1.5 3840x2160@2
+benchmarks/small-letters/measure.py 1920x1080@1 1920x1080@1.25 2560x1440@1 --json r.json
+-c print(open('r.json',encoding='utf8').read())
