@@ -1,2 +1,2 @@
-lab/way4.py FHD_125
-lab/stats.py FHD_125
+lab/way4.py UHD_150
+lab/stats.py UHD_150
