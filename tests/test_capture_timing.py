@@ -3,7 +3,6 @@ window switch, and a video-like window taken 3x less often."""
 import random
 import threading
 
-import pytest
 from PIL import Image
 
 from deskmemory import recorder
@@ -177,32 +176,6 @@ def test_clean_up_runs_beside_recording_and_waits_for_the_charger(tmp_path, monk
         if th.name == "upkeep":
             th.join(5)
     assert ran == ["upkeep"] and [t for t, _ in grabs] == [0, 5, 10, 15]   # not on the recording thread
-
-
-@pytest.mark.parametrize("choice,battery,busy_with,expected", [
-    ("original", (90, True), "", None), ("small", (90, True), "", 300), ("small", (90, False), "", 60),
-    ("small", (30, False), "", None), ("small", (90, True), "call", "stopped")])
-def test_smaller_pictures_only_if_chosen_and_not_in_the_way(tmp_path, monkeypatch, choice, battery, busy_with, expected):
-    from deskmemory import busy, retention
-    ran = []
-    s = load_settings(tmp_path)
-    s.kept_pictures = choice
-    save_settings(tmp_path, s)
-    monkeypatch.setattr(recorder, "CLEANUP_FIRST_SEC", 0)
-    monkeypatch.setattr(recorder, "UPKEEP_MAX_WAIT", {"game": 0, "call": 0})
-    monkeypatch.setattr(retention, "auto_due", lambda store: False)
-    monkeypatch.setattr(retention, "keys_to_shrink", lambda store: True)
-    monkeypatch.setattr(busy, "busy", lambda: busy_with)
-
-    def shrink(store, data_dir, *, seconds, stop):
-        ran.append("stopped" if busy_with and stop() else seconds)
-        return dict(made=0, bytes_before=0, bytes_after=0)
-    monkeypatch.setattr(retention, "shrink_keys", shrink)
-    run(tmp_path, monkeypatch, 5, lambda t: ("EXCEL.EXE", "Book1", int(t)), 20, sensors=lambda t: (0.0, battery, False))
-    for th in threading.enumerate():
-        if th.name == "upkeep":
-            th.join(5)
-    assert ran == ([expected] if expected else [])
 
 
 def test_every_screenshot_is_saved_with_the_language_plan(tmp_path, monkeypatch, capsys):

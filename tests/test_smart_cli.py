@@ -86,7 +86,7 @@ def test_keep_reports_retention_without_user_adjustable_budget(cfg, capsys, monk
         store.set_meta(retention.EVERY, "7")
         cli.keep_cmd(cfg, args, store)
         out = capsys.readouterr().out
-        assert "at most ~18.5 GB" in out and "selected at original resolution" in out
+        assert "First-year peak:  ~18.5 GB" in out and "selected at original resolution" in out
         assert "budget" not in out and "MB/day" not in out
         assert cli.keep_cmd(cfg, SimpleNamespace(what="width", days=960), store) == 1
         assert "automatically" in capsys.readouterr().out
