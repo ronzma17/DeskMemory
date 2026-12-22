@@ -83,12 +83,19 @@ def main() -> int:
                 provider.model = asker.auto["simple"]
             provider.purpose, provider.diary_task = "diary", "day"
             asked = {c["with"] for c in diary.todo_candidates(store, datetime.fromtimestamp(now).strftime("%Y-%m-%d"), now)}
-            try:
-                diary.summarize(store, provider, datetime.fromtimestamp(now).strftime("%Y-%m-%d"), diary.LANGS.get(load_settings(cfg.data_dir).ui_lang, "English"))
-            except (ProviderError, ValueError) as e:
-                print(f"Group {g}: {e}")
-                store.close()
-                return 1
+            for attempt in range(3):
+                try:
+                    diary.summarize(store, provider, datetime.fromtimestamp(now).strftime("%Y-%m-%d"), diary.LANGS.get(load_settings(cfg.data_dir).ui_lang, "English"))
+                    break
+                except (ProviderError, ValueError) as e:
+                    if getattr(e, "code", None) == 409 and attempt < 2:             # the server allows one update a minute
+                        wait = int(float(getattr(e, "retry_after", None) or 60)) + 2
+                        print(f"Group {g}: waiting {wait} s, one update a minute")
+                        time.sleep(wait)
+                        continue
+                    print(f"Group {g}: {e}")
+                    store.close()
+                    return 1
             found = {o["quote"]: o["text"] for o in diary.all_loops(store)["suggestions"]}
             print(f"\nGroup {g} ({getattr(provider, 'model', '?')})")
             for want, who, said, _ in GROUPS[g - 1]:

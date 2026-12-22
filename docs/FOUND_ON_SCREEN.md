@@ -60,10 +60,11 @@ sent the matching lines to the AI and showed whatever came back. Four things wen
   along as a "maybe". Those come last and fill at most half of a request.
 * Three weeks with 1,000 chat screenshots a day: 4.6 MB, 0.14 ms to keep one, 0.4 s to go through a week.
 
-Not measured: the AI's own judgement (no model was available where this was written), and the text
-recognition of Windows and macOS on real mail and chat windows. Two tools for that:
+Not measured: the AI's own judgement (no model was available where this was written), and real mail and
+chat windows. Three tools for that:
 
 ```
+python tools/found_screens.py           # draws 14 windows in two sizes and reads them with this computer's recognition
 python tools/found_eval.py              # 21 made-up conversations through your AI: uses 3 daily updates
 python tools/day_report.py 2026-12-22   # counts only: how many mail and chat screens could be read
 ```
