@@ -16,13 +16,18 @@ class DHash:
 
     Written here instead of using the imagehash package: that one pulls in numpy,
     scipy and PyWavelets (~100 MB in the packaged app) for these 15 lines.
-    Same result and same hex text as imagehash.dhash."""
+    Same hex text as imagehash.dhash, and the same bits give or take a few."""
 
     def __init__(self, bits: list[bool]) -> None:
         self.bits = bits
 
     @classmethod
     def of(cls, img: Image.Image, size: int = 16) -> "DHash":
+        # This runs on every look, changed or not. Averaging blocks of pixels first (16 x 16 are
+        # left per hash cell) makes it 8x cheaper on a 4K screen.
+        blocks = min(img.size) // (16 * size)
+        if blocks > 1 and img.mode == "RGB":
+            img = img.reduce(blocks)
         small = img.convert("L").resize((size + 1, size), Image.Resampling.LANCZOS)
         px = small.tobytes()           # mode "L": one byte (0-255) per pixel, row by row
         w = size + 1

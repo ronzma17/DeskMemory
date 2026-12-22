@@ -286,7 +286,8 @@ def contains_word(text: str, word: str) -> bool:
 
 def is_blank(img: Image.Image, max_stddev: float = 4.0) -> bool:
     """Almost one solid color (black lock screen, white loading page): nothing to read."""
-    small = img.convert("L")
+    blocks = max(img.size) // 400
+    small = (img.reduce(blocks) if blocks > 1 and img.mode == "RGB" else img).convert("L")
     small.thumbnail((200, 200))
     return ImageStat.Stat(small).stddev[0] < max_stddev
 

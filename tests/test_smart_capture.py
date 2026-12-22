@@ -137,3 +137,30 @@ def test_retries_use_local_edits_even_with_same_dhash():
     assert retries.failures == 0
     local.reset()
     assert local.candidate_token is None
+
+
+def test_a_4k_look_averages_blocks_first_with_the_same_verdicts():
+    from PIL import ImageFilter
+    from deskmemory.privacy import is_blank
+    page = Image.new("RGB", (3840, 2160), "white")
+    draw = ImageDraw.Draw(page)
+    for y in range(30, 2100, 44):
+        draw.text((60 + y % 500, y), "Invoice CMAU1234567  Paid  $1,483.25", fill="#15376f", font_size=30)
+    page.paste("#203752", (0, 0, 3840, 90))
+    full = page.convert("L").resize((17, 16), Image.Resampling.LANCZOS).tobytes()
+    bits = [full[r * 17 + c + 1] > full[r * 17 + c] for r in range(16) for c in range(16)]
+    assert sum(a != b for a, b in zip(bits, DHash.of(page).bits)) <= 8         # of 256
+    assert DHash.of(page) - DHash.of(page.filter(ImageFilter.GaussianBlur(1))) <= 8
+    assert DHash.of(page) - DHash.of(page.transpose(Image.Transpose.ROTATE_180)) >= 48
+    # Other modes and small pictures (uploads) still work.
+    assert str(DHash.of(page.convert("P"))) and str(DHash.of(Image.new("1", (5, 3))))
+    assert not is_blank(page)
+    for size in ((3840, 2160), (1366, 768), (40, 30)):
+        assert is_blank(Image.new("RGB", size, "#101010"))
+    # A nearly empty 4K page: the few words on it are not averaged away.
+    loading = Image.new("RGB", (3840, 2160), "black")
+    ImageDraw.Draw(loading).text((1700, 1000), "Payment sent", fill="white", font_size=120)
+    small = loading.convert("L")
+    small.thumbnail((200, 200))
+    from PIL import ImageStat
+    assert is_blank(loading) == (ImageStat.Stat(small).stddev[0] < 4.0)
