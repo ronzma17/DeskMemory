@@ -2304,7 +2304,6 @@ class Api:
         with self.store.lock:
             kept = {os.path.normpath(os.path.join(self.data_dir, rel)) for rel in packs.kept_images(self.store)}
         per_day: dict = {}
-        cleaned: set = set()                            # days clean-up has been through
         stack = [str(self.data_dir)]
         shots = os.path.join(str(self.data_dir), "shots")
         ups = os.path.join(str(self.data_dir), "uploads") + os.sep
@@ -2340,7 +2339,6 @@ class Api:
                                     per_day[day] = per_day.get(day, 0) + n
                                     if retention.is_keyframe_path(e.name):
                                         keys += n
-                                        cleaned.add(day)
                                     else:
                                         full += n
                         except OSError:
@@ -2348,7 +2346,6 @@ class Api:
             except OSError:
                 pass
         with self.store.lock:
-            first = self.store.conn.execute("SELECT MIN(ts) FROM captures").fetchone()[0]
             on = self.store.get_meta(retention.CONFIRMED) == "1"
             try:
                 last = float(self.store.get_meta(retention.LAST_AUTO) or 0)
@@ -2367,26 +2364,15 @@ class Api:
             lst = uploads.listing(self.store, Path(self.data_dir))
         up_n = sum(1 for x in lst if x["kind"] == "file")
         pic = [x for x in lst if x["kind"] == "picture"]
-        from . import storage_metrics
         adjusted = budget.pressure_adjusted(s, free if disk else None)
-        with self.store.lock:
-            smart_days = storage_metrics.read(self.store) if s.smart_storage else []
         projection = budget.project_for_store(self.store, self.data_dir, s, every if on else 0)
         estimate = projection["projected_gb"] if on and s.keep_screenshots_days else None
-        db_bytes = budget.allocated(Path(self.store.db_path))
-        midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-        with self.store.lock:
-            records = self.store.conn.execute("SELECT count(*), coalesce(sum(ts >= ? AND ts < ?), 0) FROM captures", (
-                (midnight - timedelta(days=14)).timestamp(), midnight.timestamp())).fetchone()
-        year = budget.likely_year(per_day, cleaned, s, first=first, every=every if on else 0, key_mb=projection["effective_key_mb"],
-                                  db_bytes=db_bytes, records=records, other_bytes=max(0, total - full - keys - db_bytes))
         exceeded = bool(s.smart_storage and s.storage_limit_gb and total > s.storage_limit_gb * budget.GB)
         r = {"bytes": total, "drive_files": drive_files, "shots_full": full, "shots_key": keys, "data": total - full - keys - up_bytes,
              **{k: getattr(s, k) for k in STORAGE_PREFS},
              "today_shot_bytes": budget.recent_today(self.data_dir),
              "effective_recent_budget_mb": adjusted.recent_budget_mb,
-             "smart_days": smart_days, "disk_pressure": adjusted != s,
-             "likely_year_bytes": year,
+             "disk_pressure": adjusted != s,
              "effective_key_budget_mb": projection["effective_key_mb"],
              "storage_over_target": exceeded or (estimate is not None and projection["budget_warning"]),
              "uploads": sum(x["disk"] for x in lst if x["kind"] == "file"), "uploads_n": up_n,

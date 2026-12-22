@@ -1,14 +1,12 @@
 """Run the real desktop storage settings against a disposable encrypted profile."""
-import json
 import shutil
-from datetime import date, timedelta
 
 from PIL import Image
 
 from test_phone_ui import browser, playwright  # noqa: F401
 from test_smart_storage import KEY, OLD, api, shot  # noqa: F401
 
-from deskmemory import crypto, preview, retention, storage_metrics
+from deskmemory import crypto, preview, retention
 from deskmemory.config import Config
 from deskmemory.web import WebUI
 
@@ -88,18 +86,9 @@ def test_storage_preview_and_commit_in_browser(api, browser, monkeypatch):
         ui.stop()
 
 
-def test_encrypted_counters_are_newest_first_and_fit_narrow_windows(api, browser, monkeypatch):
+def test_storage_page_fits_a_narrow_window_and_follows_the_free_space(api, browser, monkeypatch):
     _disk_space(monkeypatch, api, 6)
     retention.default_on(api.store)
-    today = date.today()
-    rows = {}
-    for age in range(2):
-        day = storage_metrics._empty()
-        day.update(webp=3, dmr=1, delta=3, duplicate=1, preview=8, ocr_only=4,
-                   image_bytes=2_000_000 + age * 1_000_000)
-        day["times"][0] = 20
-        rows[(today - timedelta(days=age)).isoformat()] = day
-    api.store.set_meta(storage_metrics.KEY, json.dumps(rows))
     ui = WebUI(Config(api.data_dir), port=19679).start()
     page = browser.new_page(viewport={"width": 520, "height": 760}, reduced_motion="reduce")
     page.set_default_timeout(6000)
@@ -114,25 +103,14 @@ def test_encrypted_counters_are_newest_first_and_fit_narrow_windows(api, browser
             LANG = "zh-Hant"; applyLang(); document.body.classList.remove("boot");
             openSettings("storage");
         }""")
-        page.locator("#spSmartHistory").wait_for()
+        page.locator("#kpOpen").wait_for()
         assert page.locator("#spSmartPressure").inner_text()
-        assert page.locator("#smartCard input, #smartCard select, #spSmartDailyCap").count() == 0
-        assert not page.locator("#spSmartCoverage").is_visible() and not page.locator("#spSmartYearBox").is_visible()
-        page.locator("#spSmartHistory summary").click()
-        assert page.locator("#spSmartCoverage").inner_text() == "有圖紀錄佔 80%（含預覽圖）"
-        assert page.locator("#spSmartCounts strong").all_text_contents() == ["16", "16", "8"]
-        first = page.locator("#spSmartDays tr").first
-        assert first.locator("time").get_attribute("datetime") == today.isoformat()
-        assert first.locator("td").all_text_contents() == ["2 MB", "8", "8", "4", "3", "1"]
-        assert page.locator("#smartCard").evaluate("card => card.scrollWidth <= card.clientWidth")
         _disk_space(monkeypatch, api, 20)
         page.locator('#autoCard [data-every="3"]').click()
         playwright.expect(page.locator('#autoCard [data-every="3"]')).to_have_attribute("aria-pressed", "true")
         assert not page.locator("#spSmartPressure").text_content()
-        assert page.locator("#spSmartHistory").evaluate("details => details.open")
-        assert page.locator("#spSmartDays tr").count() == 2
-        for card in ["ceCard", "autoCard", "smartCard"]:
-            assert page.locator("#" + card).evaluate("card => card.scrollWidth <= card.clientWidth")
+        for card in ["ceCard", "autoCard", "spaceCard", "daysCard", "whereCard"]:
+            assert page.locator("#" + card).evaluate("card => card.scrollWidth <= card.clientWidth"), card
     finally:
         page.close()
         ui.stop()

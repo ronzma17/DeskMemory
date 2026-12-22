@@ -58,48 +58,6 @@ def project(s, *, every: int, db_bytes: int = 0, other_bytes: int = 0) -> dict:
                 budget_warning=bool(target and (projected > target or effective < requested)))
 
 
-def likely_year(days: dict[str, int], cleaned: set[str], s, *, first: float | None, every: int, key_mb: int,
-                db_bytes: int, records: tuple[int, int] = (0, 0), other_bytes: int = 0, now: float | None = None) -> int | None:
-    """What a year of DeskMemory will take if it goes on like the last weeks, in bytes (12-22).
-
-    project() adds up what the limits allow: 400 MB on each of 14 days, 25 MB on every other day of the year, 2 GB
-    of text and 2 GB of anything else. That is right for planning, but it told everybody 18.5 GB, whatever they did.
-
-    days: the pictures of each day that are on disk now. cleaned: the days clean-up has been through.
-    records: all of them, and those of the 14 days before today. Text is kept for good, so a busy autumn is still
-    in the database, but it says little about the year to come.
-    None with clean-up off, and until three whole days are known."""
-    if not every or not s.keep_screenshots_days:
-        return None
-    today = date.fromtimestamp(time.time() if now is None else now)
-    known = {}
-    for name, size in days.items():
-        try:
-            if (day := date.fromisoformat(name)) < today:
-                known[day] = size
-        except ValueError:
-            continue
-    if len(known) < 3:
-        return None
-    window = s.keep_screenshots_days + every           # full screenshots: so many days just before a clean-up
-    done = {day.isoformat() for day in known} & cleaned
-    fresh = [known[d] for d in sorted(known, reverse=True) if d.isoformat() not in done and (today - d).days <= window][:14]
-    old = [known[d] for d in sorted(known, reverse=True) if d.isoformat() in done][:60]
-    full = sum(fresh) / len(fresh) if fresh else sum(old) / len(old) if old else 0
-    kept = sum(old) / len(old) if len(old) >= 3 else min(full, key_mb * MB)
-    # On how many days of a week is the computer used? Taken from the last four weeks, and until there are four, partly five.
-    begin = max(today.toordinal() - 28, date.fromtimestamp(first).toordinal() if first else 0, min(known).toordinal())
-    span = today.toordinal() - begin
-    guess = max(0, 1 - span / 28)
-    share = min(1, (5 * guess + sum(d.toordinal() >= begin for d in known)) / (7 * guess + span))
-    recent = min(365, window)
-    keys = max(0, min(365, s.keep_keyframes_days or 365) - recent)
-    lately = sum((today - d).days <= 14 for d in known)
-    text = db_bytes * records[1] / records[0] / lately if lately and records[1] else db_bytes / len(known)
-    text *= min(365, s.keep_text_days or 365)
-    return round(share * (recent * full + keys * kept + text) + other_bytes)
-
-
 def _round(n: int) -> int:
     # Includes the encryption envelope when called with a saved file's size.
     return (max(0, n) + BLOCK - 1) // BLOCK * BLOCK
