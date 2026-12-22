@@ -288,7 +288,8 @@ def _record(conn, source, row, *, detail=False, q="", snapshot=False):
     return _item(source, key, ts, path.replace("\\", "/").split("/")[-1], path, action)
 
 
-def _todos(store, s, deadline, *, q="", bounds=None, before=None, identity=None, snapshot=False):
+def _todos(store, s, deadline, *, q="", bounds=None, before=None, identity=None, snapshot=False,
+           split_notes=False):
     lists = {r["id"]: r["name"] for r in diary.get_lists(store)}
     days = store.conn.execute("SELECT substr(key,7) FROM meta WHERE key GLOB 'loops:????-??-??'")
     for (day,) in days:
@@ -308,13 +309,15 @@ def _todos(store, s, deadline, *, q="", bounds=None, before=None, identity=None,
             if before and (ts, "todo", key) >= before:
                 continue
             name = lists.get(o["list"], "")
-            lines = [o["who"], " ".join([o["due"], o["time"]]).strip(), o["notes"],
+            lines = [o["who"], " ".join([o["due"], o["time"]]).strip(), "" if split_notes else o["notes"],
                      " ".join("#"+t for t in o["tags"]), o["url"]]
             lines += [("✓ " if sub["done"] else "○ ") + sub["text"] for sub in o["subtasks"]]
             text = "\n".join(filter(None, lines))
             if q and q.casefold() not in f"{o['text']} {text} {name}".casefold():
                 continue
             item = _item("todo", key, ts, o["text"], text if identity or snapshot else text[:300], name, done=done)
+            if split_notes:
+                item["notes"] = o["notes"]
             yield (ts, "todo", key), item
 
 

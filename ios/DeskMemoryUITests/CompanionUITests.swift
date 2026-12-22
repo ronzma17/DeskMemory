@@ -4,7 +4,7 @@ import XCTest
 final class CompanionUITests: XCTestCase {
     @MainActor
     private func launchDemo(language: String = "en", account: Bool = false, computer: String? = nil,
-                            maxPlan: Bool = false) -> XCUIApplication {
+                            maxPlan: Bool = false, editableTodos: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         let locale = language == "en" ? "en_US" : "zh_CN"
@@ -12,6 +12,7 @@ final class CompanionUITests: XCTestCase {
                                "-DeskMemory.desktopIntro.v1", "YES", "-DeskMemory.hasUsedTransfer.v1", "NO"]
         if account { app.launchEnvironment["DM_UI_SAMPLE_ACCOUNT"] = "1" }
         if maxPlan { app.launchEnvironment["DM_UI_MAX_PLAN"] = "1" }
+        if editableTodos { app.launchEnvironment["DM_UI_SAMPLE_TODOS"] = "1" }
         if let computer { app.launchEnvironment["DM_UI_DESKTOP_SIGNAL"] = computer }
         app.launch()
         let demo = app.buttons["welcome.demo"]
@@ -212,6 +213,88 @@ final class CompanionUITests: XCTestCase {
         XCTAssertTrue(match.waitForExistence(timeout: 5))
         match.tap()
         XCTAssertTrue(app.staticTexts["November power bill"].waitForExistence(timeout: 6))
+    }
+
+    @MainActor
+    func testEditToDoAndFindItByNotes() {
+        let app = launchDemo(editableTodos: true)
+        func element(_ id: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(identifier: id).firstMatch
+        }
+        app.tabBars.buttons["Library"].tap()
+        XCTAssertTrue(element("library.todo").waitForExistence(timeout: 5))
+        element("library.todo").tap()
+        let add = app.buttons["todo.new"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        let title = element("todo.title")
+        let notes = element("todo.notes")
+        let save = app.buttons["todo.save"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertFalse(save.isEnabled)
+        title.tap()
+        title.typeText("Confirm pickup")
+        notes.tap()
+        notes.typeText("Parcel 618")
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+        snapshot("en-todo-list")
+
+        app.tabBars.buttons["Search & Ask"].tap()
+        let search = element("search.field")
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("618")
+        app.buttons["search.submit"].tap()
+        XCTAssertTrue(app.staticTexts["Results"].waitForExistence(timeout: 5))
+        let match = element("record.todo")
+        XCTAssertTrue(match.waitForExistence(timeout: 5))
+        let check = app.buttons.matching(NSPredicate(format: "identifier == 'todo.toggle' AND label == 'Mark complete'")).firstMatch
+        let uncheck = app.buttons.matching(NSPredicate(format: "identifier == 'todo.toggle' AND label == 'Mark incomplete'")).firstMatch
+        XCTAssertTrue(check.waitForExistence(timeout: 5))
+        check.tap()
+        XCTAssertTrue(uncheck.waitForExistence(timeout: 5))
+        uncheck.tap()
+        XCTAssertTrue(check.waitForExistence(timeout: 5))
+        match.tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.value as? String, "Confirm pickup")
+        XCTAssertEqual(notes.value as? String, "Parcel 618")
+        title.tap()
+        title.typeText(" today")
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+        match.tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertTrue((title.value as? String)?.contains("today") == true)
+        snapshot("en-todo-detail")
+        let delete = app.buttons["todo.delete"]
+        if !delete.isHittable { app.swipeUp() }
+        delete.tap()
+        let confirm = app.alerts.buttons["Delete"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 4))
+        app.alerts.buttons["Cancel"].tap()
+        XCTAssertTrue(delete.waitForExistence(timeout: 4))
+        delete.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 4))
+        confirm.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(match.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testOlderToDoRecordsRemainReadable() {
+        let app = launchDemo()
+        app.tabBars.buttons["Library"].tap()
+        let link = app.descendants(matching: .any).matching(identifier: "library.todo").firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        link.tap()
+        let row = app.descendants(matching: .any).matching(identifier: "record.todo").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["todo.new"].exists)
+        XCTAssertFalse(app.buttons["todo.toggle"].exists)
+        row.tap()
+        XCTAssertTrue(app.staticTexts["Finish practice questions"].waitForExistence(timeout: 5))
     }
 
     @MainActor

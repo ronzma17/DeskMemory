@@ -55,7 +55,18 @@ struct OfflineIndex {
     private let byID: [String: Int]
     private let sections: [String: [Int]]
 
-    init(_ archive: Archive) {
+    // Reuse the already folded OCR, chats and file text when only a to-do
+    // changes. The immutable index stays coherent for searches already in flight.
+    func replacingTodos(with todos: [Record]) -> OfflineIndex {
+        var items = archive.items.filter { $0.kind != "todo" }
+        items.append(contentsOf: todos)
+        items.sort { $0.ts > $1.ts }
+        let updated = Archive(created: archive.created, name: archive.name, tzOffset: archive.tzOffset,
+                              items: items, images: archive.images, askModel: archive.askModel)
+        return OfflineIndex(updated, reusing: self)
+    }
+
+    init(_ archive: Archive, reusing previous: OfflineIndex? = nil) {
         self.archive = archive
         byID = Dictionary(uniqueKeysWithValues: archive.items.enumerated().map { ($1.rowID, $0) })
         // Favorites and pinned chats follow the desktop's custom order. Keep
@@ -71,6 +82,9 @@ struct OfflineIndex {
         }
         sections = ordered
         text = archive.items.map { record in
+            if let previous, let i = previous.byID[record.rowID], previous.archive.items[i] == record {
+                return previous.text[i]
+            }
             var fields = [record.title, record.app, record.text]
             if let note = record.favoriteNote { fields.append(note) }
             for turn in record.turns ?? [] { fields.append(turn.q); fields.append(turn.answer) }
@@ -164,7 +178,13 @@ private struct LocalCopy: Codable {
         return key
     }
 
+    var todoFile: TodoFile {
+        TodoFile(directory: Self.url.deletingLastPathComponent(), pair: keyID, channel: channel ?? "",
+                 readKey: { try self.key() })
+    }
+
     func clearKey() {
+        todoFile.remove()
         SecItemDelete(item as CFDictionary)
         InboxCache.remove(pair: keyID)
         ChatScope.remove(pair: keyID)
@@ -230,9 +250,36 @@ struct InboxHistory {
 @MainActor
 final class Snapshot {
     private static var generation = UUID()
+    // A fresh snapshot of the same pairing may arrive during a to-do write.
+    // Only a changed pairing invalidates the session and its in-flight requests.
+    private static var pairing = UUID()
+    private let activePair = Snapshot.pairing
     private var local: LocalCopy
     private var index: OfflineIndex
     private var refreshing = false
+    private(set) var todos = TodoState()
+    private(set) var todoStorageUnavailable = false
+
+    func currentTodo(_ record: Record) -> Record? { index.record(record.rowID) }
+
+    func commitTodos(_ next: TodoState) throws {
+        guard isCloud, activePair == Self.pairing else { throw CancellationError() }
+        guard !todoStorageUnavailable else { throw PhoneError("storage") }
+        try local.todoFile.save(next)
+        let changed = next.revision != todos.revision || next.sequence != todos.sequence
+        todos = next
+        if changed, let rows = next.records { index = index.replacingTodos(with: rows) }
+    }
+
+    func recoverTodos() throws {
+        guard activePair == Self.pairing else { throw CancellationError() }
+        if let saved = try local.todoFile.load() {
+            todos = saved
+            if let rows = saved.records { index = index.replacingTodos(with: rows) }
+        }
+        todoStorageUnavailable = false
+    }
+
     private(set) var problem: String?
     var date: Date { Date(timeIntervalSince1970: index.archive.created) }
     var desktopAskModel: String? { index.archive.askModel }
@@ -259,6 +306,13 @@ final class Snapshot {
         local = copy
         index = contents
         inboxCache = InboxCache(pair: copy.keyID)
+        if copy.channel != nil {
+            do { try recoverTodos() }
+            catch {
+                // Never replace a protected or unreadable outbox with an empty one.
+                todoStorageUnavailable = true
+            }
+        }
     }
 
     static var hasSavedSession: Bool { FileManager.default.fileExists(atPath: LocalCopy.url.path) }
@@ -299,7 +353,9 @@ final class Snapshot {
         let expected = generation
         let (index, staged, old) = try await Task.detached(priority: .userInitiated) {
             let archive = try Archive.decode(copy.bytes, key: key)
-            let previous = try? LocalCopy.read()
+            let previous: LocalCopy?
+            do { previous = try LocalCopy.read() }
+            catch let error as CocoaError where error.code == .fileReadNoSuchFile { previous = nil }
             if let previous, previous.channel == channel,
                let saved = try? Archive.decode(previous.bytes, key: key), saved.created > archive.created {
                 throw PhoneError("invalid")
@@ -309,9 +365,20 @@ final class Snapshot {
         try Task.checkCancellation()
         guard generation == expected else { throw CancellationError() }
         try copy.storeKey(key)
-        do { try commit { try staged.publish() } }
-        catch { copy.clearKey(); throw error }
+        do {
+            // Re-authorizing the same desktop (e.g. an expired Drive grant) must
+            // also recover unacknowledged edits. Never move them to another key.
+            if let old, old.channel != nil, let state = try old.todoFile.load() {
+                if old.channel == channel, try old.key() == key {
+                    try copy.todoFile.save(state)
+                } else if !state.pending.isEmpty {
+                    throw TodoIssue.changePair
+                }
+            }
+            try commit { try staged.publish() }
+        } catch { copy.clearKey(); throw error }
         generation = UUID()
+        pairing = UUID()
         old?.clearKey()
         try? FileManager.default.removeItem(at: InboxHistory.file)
         return Snapshot(copy, index)
@@ -319,30 +386,35 @@ final class Snapshot {
 
     func withDrive<T>(_ operation: (PhoneDrive) async throws -> T) async throws -> T {
         guard let channel = local.channel, DriveEnvelope.hexID(channel) else { throw PhoneError("drive_required") }
+        guard activePair == Self.pairing else { throw CancellationError() }
         let id = local.keyID
         let auth = DriveLogin.shared
         let token = try await auth.token()
-        guard id == local.keyID else { throw CancellationError() }
+        try Task.checkCancellation()
+        guard id == local.keyID, activePair == Self.pairing else { throw CancellationError() }
         let key = try local.key()
         do {
             return try await operation(PhoneDrive(channel: channel, key: key, token: token))
         } catch let issue as PhoneError where issue.code == "drive_auth" {
-            auth.invalidateAccessToken()
+            if activePair == Self.pairing { auth.invalidateAccessToken() }
             throw issue
         }
     }
 
     static func resume() async throws -> Snapshot? {
         guard hasSavedSession else { return nil }
+        let expectedPair = pairing
         let (copy, content) = try await Task.detached(priority: .userInitiated) {
             let copy = try LocalCopy.read()
             return (copy, OfflineIndex(try Archive.decode(copy.bytes, key: copy.key())))
         }.value
+        guard expectedPair == pairing else { throw CancellationError() }
         return Snapshot(copy, content)
     }
 
     static func remove() {
         generation = UUID()
+        pairing = UUID()
         let saved = try? LocalCopy.read()
         saved?.clearKey()
         if saved?.channel != nil { DriveLogin.shared.forget() }
@@ -357,7 +429,7 @@ final class Snapshot {
     }
 
     func refresh(fetch: (String?) async throws -> (bytes: Data, version: String)?) async -> Bool {
-        guard let channel = local.channel, !refreshing else { return false }
+        guard let channel = local.channel, activePair == Self.pairing, !refreshing else { return false }
         refreshing = true
         defer { refreshing = false }
         let existing = local
@@ -382,7 +454,9 @@ final class Snapshot {
             try staged.publish()
             Self.generation = UUID()
             local = copy
-            index = content
+            // A full export may have been captured before the latest desktop
+            // acknowledgment or before an offline edit made during this await.
+            index = todos.records.map { content.replacingTodos(with: $0) } ?? content
             return true
         } catch is CancellationError { return false }
         catch let issue as PhoneError where ["drive_auth", "drive_config", "drive_quota"].contains(issue.code) {

@@ -147,6 +147,10 @@ struct RecordFeed: View {
     @State private var visible = false
     @State private var failedPage = false
     @State private var hasMorePages = false
+    @State private var todoDraft: TodoDraft?
+    @State private var todoFailure: String?
+
+    private var includesTodos: Bool { kind == "todo" || kind == "all" }
 
     private var heading: String {
         if !query.isEmpty { return wording("Results", "搜索结果") }
@@ -160,6 +164,9 @@ struct RecordFeed: View {
     }
     private var emptyMessage: String {
         if !query.isEmpty { return wording("Try another keyword.", "换个关键词试试。") }
+        if kind == "todo" && connection.canEditTodos {
+            return wording("Tap + to add a to-do.", "点右上角的 + 添加待办。")
+        }
         if kind == "favorite" { return wording("Star a record on your computer to see it here.", "在电脑上收藏记录，同步后即可在这里查看。") }
         if kind == "clip" {
             return wording("Check that clipboard history is enabled on your computer.",
@@ -174,13 +181,11 @@ struct RecordFeed: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text(heading).font(.subheadline.bold())
-                    Spacer()
-                    if loading { ProgressView().controlSize(.small) }
-                    else if connection.snapshotRefreshing {
-                        SyncActivity(title: wording("Syncing", "正在同步")).font(.caption)
-                    }
+                if kind == "todo" {
+                    TodoSyncStatus()
+                } else {
+                    feedHeading
+                    if kind == "all" && connection.todoPendingCount > 0 { TodoSyncStatus() }
                 }
                 if let errorText {
                     DeskNotice(symbol: "exclamationmark.triangle", title: wording("Couldn’t load records", "无法加载记录"),
@@ -191,39 +196,60 @@ struct RecordFeed: View {
                     DeskNotice(symbol: "tray", title: wording("No records found", "没有找到记录"), message: emptyMessage)
                 }
                 ForEach(visibleRecords, id: \.rowID) { record in
-                    RecordLink(record: record, timeline: kind == "timeline",
-                               preview: ["screen", "timeline", "clip", "favorite"].contains(kind))
-                }
-                if !cursor.isEmpty && errorText == nil {
-                    Button {
-                        Task { await load(more: true) }
-                    } label: {
-                        if loading { ProgressView() }
-                        else { Text(wording("Load more", "加载更多")) }
-                    }
-                    .buttonStyle(DeskButton()).disabled(loading)
-                    .accessibilityIdentifier("records.more")
-                    .task(id: cursor) {
-                        // Advance the chat list only when its footer is on screen.
-                        if kind == "chat" && !loading { await load(more: true) }
+                    if record.kind == "todo", connection.canEditTodos,
+                       let current = connection.currentTodo(record), current.notes != nil {
+                        TodoRow(record: current, edit: { todoDraft = TodoDraft(current) },
+                                toggle: { toggleTodo(current) })
+                    } else {
+                        RecordLink(record: record, timeline: kind == "timeline",
+                                   preview: ["screen", "timeline", "clip", "favorite"].contains(kind))
                     }
                 }
+                pagination
             }
             .padding(18)
         }
+        .toolbar {
+            if kind == "todo" && connection.canEditTodos {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { todoDraft = TodoDraft() } label: {
+                        Label(wording("Add to-do", "添加待办"), systemImage: "plus")
+                    }
+                    .accessibilityIdentifier("todo.new")
+                }
+            }
+        }
+        // Keep the draft outside the row. A Drive refresh can replace or remove
+        // the whole list while the user is typing.
+        .sheet(item: $todoDraft) { item in
+            TodoEditor(item: item)
+        }
+        .todoSaveError($todoFailure)
         .scrollDismissesKeyboard(.interactively)
         .refreshable {
             let previous = connection.snapshotDate
-            if connection.isSnapshot { await connection.refreshSnapshot() }
-            // A changed copy already schedules a reload with the current query.
-            if previous == connection.snapshotDate { await load() }
+            let revision = connection.todoRevision
+            if includesTodos { await connection.refreshTodos() }
+            if connection.isSnapshot && (kind != "todo" || !connection.canEditTodos) {
+                await connection.refreshSnapshot()
+            }
+            // Changes above already schedule a reload with the current search.
+            if previous == connection.snapshotDate && (revision == connection.todoRevision || !includesTodos) {
+                await load()
+            }
         }
         .task(id: refreshID) {
             // Retain the current page when navigating back from a detail view.
             if !hasMorePages { await load() }
         }
-        .onAppear { visible = true }
-        .onDisappear { visible = false }
+        .onAppear {
+            visible = true
+            if kind == "todo" { connection.setTodosVisible(true) }
+        }
+        .onDisappear {
+            visible = false
+            if kind == "todo" { connection.setTodosVisible(false) }
+        }
         .onChange(of: phase) { _, newPhase in
             if visible && newPhase == .active {
                 hasMorePages = false
@@ -233,6 +259,46 @@ struct RecordFeed: View {
         .onChange(of: connection.snapshotDate) { _, _ in
             clearRecords()
             if visible { refreshID = UUID() }
+        }
+        .onChange(of: connection.todoRevision) { _, _ in
+            guard includesTodos else { return }
+            hasMorePages = false
+            if visible { refreshID = UUID() }
+        }
+    }
+
+    @MainActor private func toggleTodo(_ item: Record) {
+        var changed = TodoDraft(item)
+        changed.done.toggle()
+        do { try changed.save(in: connection) }
+        catch { todoFailure = error.localizedDescription }
+    }
+
+    private var feedHeading: some View {
+        HStack {
+            Text(heading).font(.subheadline.bold())
+            Spacer()
+            if loading { ProgressView().controlSize(.small) }
+            else if connection.snapshotRefreshing {
+                SyncActivity(title: wording("Syncing", "正在同步")).font(.caption)
+            }
+        }
+    }
+
+    @ViewBuilder private var pagination: some View {
+        if !cursor.isEmpty && errorText == nil {
+            Button {
+                Task { await load(more: true) }
+            } label: {
+                if loading { ProgressView() }
+                else { Text(wording("Load more", "加载更多")) }
+            }
+            .buttonStyle(DeskButton()).disabled(loading)
+            .accessibilityIdentifier("records.more")
+            .task(id: cursor) {
+                // Advance the chat list only when its footer is on screen.
+                if kind == "chat" && !loading { await load(more: true) }
+            }
         }
     }
 
@@ -257,14 +323,23 @@ struct RecordFeed: View {
         errorText = nil
         defer { if loadID == id { loading = false } }
         do {
-            let page = try await connection.list(kind: kind, q: query, day: day, cursor: more ? cursor : "")
-            try Task.checkCancellation()
-            guard loadID == id else { return }
+            // A checkbox change on page two must not throw the user back to page one.
+            let keepCount = includesTodos && !more ? records.count : 0
+            var next = more ? cursor : ""
             var keys: Set<String> = more ? Set(records.map(\.rowID)) : []
-            let rows = page.items.filter { keys.insert($0.rowID).inserted }
+            var rows: [Record] = []
+            repeat {
+                let page = try await connection.list(kind: kind, q: query, day: day, cursor: next)
+                try Task.checkCancellation()
+                guard loadID == id else { return }
+                rows += page.items.filter { keys.insert($0.rowID).inserted }
+                next = page.next
+            } while rows.count < keepCount && !next.isEmpty
             records = more ? records + rows : rows
             hasMorePages = more
-            cursor = page.next
+            cursor = next
+        } catch is CancellationError {
+            // A new snapshot or to-do revision has already invalidated this page.
         } catch {
             if loadID == id && !Task.isCancelled {
                 if !more { records = []; cursor = "" }
@@ -272,6 +347,254 @@ struct RecordFeed: View {
                 errorText = error.localizedDescription
             }
         }
+    }
+}
+
+private struct TodoSyncStatus: View {
+    @EnvironmentObject private var connection: Connection
+
+    var body: some View {
+        let pending = connection.todoPendingCount
+        VStack(alignment: .leading, spacing: 6) {
+            if connection.isDemo {
+                Label(wording("Sample to-dos", "示例待办"), systemImage: "checklist")
+            } else if pending > 0 {
+                Label(wording("Saved on iPhone · \(pending) pending",
+                              "已保存到 iPhone · \(pending) 项待同步"), systemImage: "arrow.up.circle")
+            } else if connection.todoSyncing {
+                SyncActivity(title: wording("Syncing to-dos", "正在同步待办"))
+            } else if !connection.canEditTodos {
+                Label(wording("Read-only · Open the latest DeskMemory on your computer with Google Drive connected.",
+                              "当前只读。请在电脑打开最新版 DeskMemory，并连接 Google Drive。"),
+                      systemImage: "info.circle")
+            } else if connection.todoProblem == nil {
+                Label(wording("Two-way sync via Google Drive", "通过 Google Drive 双向同步"),
+                      systemImage: "arrow.triangle.2.circlepath")
+            }
+            if let problem = connection.todoProblem {
+                HStack {
+                    Text(problem).foregroundStyle(Paper.error)
+                    Spacer()
+                    Button(wording("Retry", "重试")) { Task { await connection.refreshTodos() } }
+                        .frame(minHeight: 44).disabled(connection.todoSyncing)
+                }
+            }
+        }
+        .font(.footnote).foregroundStyle(Paper.muted)
+        .accessibilityIdentifier("todo.sync")
+    }
+}
+
+private struct TodoRow: View {
+    let record: Record
+    let edit: () -> Void
+    let toggle: () -> Void
+
+    var body: some View {
+        let done = record.done == true
+        HStack(alignment: .top, spacing: 6) {
+            Button(action: toggle) {
+                Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                    .font(.title2).foregroundStyle(done ? Paper.success : Paper.accent)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel(done ? wording("Mark incomplete", "标为未完成") : wording("Mark complete", "标为已完成"))
+            .accessibilityValue(record.title)
+            .accessibilityIdentifier("todo.toggle")
+            Button(action: edit) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(record.title).font(.headline).lineLimit(2).strikethrough(done)
+                        .foregroundStyle(done ? Paper.muted : Paper.ink)
+                    if !record.text.isEmpty {
+                        Text(record.text).font(.subheadline).lineLimit(2).foregroundStyle(Paper.muted)
+                    }
+                    if !record.app.isEmpty {
+                        Label(record.app, systemImage: "list.bullet").lineLimit(1)
+                            .font(.caption).foregroundStyle(Paper.accent)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .padding(.vertical, 10).padding(.trailing, 10)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+            }
+            .accessibilityHint(wording("Edit to-do", "编辑待办"))
+            .accessibilityIdentifier("record.todo")
+            .modifier(RecordActions(record: record))
+        }
+        .padding(6).buttonStyle(.plain).outlined()
+    }
+}
+
+// Keep the desktop's formatted details separate from the actual notes field.
+// An older read-only copy may contain dates, tags and subtasks in Record.text.
+private struct TodoDraft: Identifiable {
+    let id = UUID()
+    let original: Record?
+    var title: String
+    var notes: String
+    var done: Bool
+
+    init(_ original: Record? = nil) {
+        self.original = original
+        title = original?.title ?? ""
+        notes = original?.notes ?? ""
+        done = original?.done ?? false
+    }
+
+    var dirty: Bool {
+        title != (original?.title ?? "") || notes != (original?.notes ?? "") || done != (original?.done ?? false)
+    }
+    var valid: Bool {
+        !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+            title.unicodeScalars.count <= 300 && notes.unicodeScalars.count <= 2_000
+    }
+
+    // TodoState appends notes to the searchable text. Show the remaining
+    // desktop details once, without duplicating the editable notes below.
+    var details: String {
+        guard let original else { return "" }
+        guard let notes = original.notes, !notes.isEmpty else { return original.text }
+        if original.text == notes { return "" }
+        let suffix = "\n" + notes
+        return original.text.hasSuffix(suffix) ? String(original.text.dropLast(suffix.count)) : original.text
+    }
+
+    @MainActor func save(in connection: Connection, asNew: Bool = false) throws {
+        try connection.saveTodo(asNew ? nil : original, title: title, text: notes, done: done)
+    }
+}
+
+private extension View {
+    func todoSaveError(_ failure: Binding<String?>) -> some View {
+        alert(wording("Couldn’t save to-do", "待办保存失败"), isPresented: Binding(
+            get: { failure.wrappedValue != nil }, set: { if !$0 { failure.wrappedValue = nil } })) {
+            Button(wording("OK", "知道了"), role: .cancel) {}
+        } message: { Text(failure.wrappedValue ?? "") }
+    }
+}
+
+private struct TodoEditor: View {
+    @EnvironmentObject private var connection: Connection
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: TodoDraft
+    @State private var failure: String?
+    @State private var deleting = false
+    @State private var discarding = false
+    @FocusState private var titleFocused: Bool
+
+    init(item: TodoDraft) {
+        _draft = State(initialValue: item)
+    }
+
+    private var stale: Bool {
+        guard let original = draft.original else { return false }
+        return connection.currentTodo(original) != original
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if stale {
+                    Section {
+                        Text(wording("Another device changed or removed this to-do. Close to see the latest list or save your edits as a new to-do.",
+                                     "其他设备已更改或删除这条待办。关闭可查看最新列表，也可以把编辑内容另存为新待办。"))
+                        Button(wording("Save as new to-do", "另存为新待办")) { save(asNew: true) }
+                            .disabled(!draft.valid || !connection.canEditTodos)
+                    }
+                }
+                fields
+                if let record = draft.original {
+                    if !record.app.isEmpty || !draft.details.isEmpty {
+                        Section(wording("Computer details", "电脑端详情")) {
+                            if !record.app.isEmpty { Label(record.app, systemImage: "list.bullet") }
+                            if !draft.details.isEmpty { Text(draft.details).textSelection(.enabled) }
+                        }
+                        .font(.subheadline).foregroundStyle(Paper.muted)
+                    }
+                    Section {
+                        Button(role: .destructive) { deleting = true } label: {
+                            Label(wording("Delete to-do", "删除待办"), systemImage: "trash")
+                        }
+                        .disabled(stale || !connection.canEditTodos)
+                        .accessibilityIdentifier("todo.delete")
+                    }
+                }
+                TodoSyncStatus()
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .scrollContentBackground(.hidden).deskPage()
+            .navigationTitle(draft.original == nil ? wording("New to-do", "新建待办") : wording("Edit to-do", "编辑待办"))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(wording("Cancel", "取消")) {
+                        if draft.dirty { discarding = true } else { dismiss() }
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(wording("Save", "保存")) { save() }
+                        .disabled(!draft.valid || !draft.dirty || stale || !connection.canEditTodos)
+                        .accessibilityIdentifier("todo.save")
+                }
+            }
+            .refreshable { await connection.refreshTodos() }
+            .interactiveDismissDisabled(draft.dirty)
+            .onAppear {
+                connection.setTodosVisible(true)
+                if draft.original == nil { titleFocused = true }
+            }
+            .onDisappear { connection.setTodosVisible(false) }
+            .onChange(of: connection.todoRevision) { _, _ in
+                if !draft.dirty, let original = draft.original,
+                   let latest = connection.currentTodo(original), latest.notes != nil {
+                    draft = TodoDraft(latest)
+                }
+            }
+            .todoSaveError($failure)
+            .alert(wording("Discard changes?", "放弃本次编辑？"), isPresented: $discarding) {
+                Button(wording("Discard", "放弃"), role: .destructive) { dismiss() }
+                Button(wording("Keep editing", "继续编辑"), role: .cancel) {}
+            }
+            .alert(wording("Delete to-do?", "删除待办？"), isPresented: $deleting) {
+                Button(wording("Delete", "删除"), role: .destructive) { remove() }
+                Button(wording("Cancel", "取消"), role: .cancel) {}
+            } message: {
+                Text(wording("This also removes it from your computer after sync.", "同步后，电脑端也会删除这条待办。"))
+            }
+        }
+        .privacySensitive()
+    }
+
+    private var fields: some View {
+        Section {
+            TextField(wording("Title", "标题"), text: $draft.title, axis: .vertical)
+                .font(.headline).lineLimit(1...5).focused($titleFocused)
+                .accessibilityIdentifier("todo.title")
+            TextField(wording("Notes (optional)", "备注（可选）"), text: $draft.notes, axis: .vertical)
+                .lineLimit(3...10).accessibilityIdentifier("todo.notes")
+            Toggle(wording("Completed", "已完成"), isOn: $draft.done)
+                .accessibilityIdentifier("todo.done")
+        } footer: {
+            if draft.title.unicodeScalars.count > 300 || draft.notes.unicodeScalars.count > 2_000 {
+                Text(wording("Use up to 300 characters for the title and 2,000 for notes.",
+                             "标题最多 300 个字符，备注最多 2,000 个字符。")).foregroundStyle(Paper.error)
+            }
+        }
+    }
+
+    private func save(asNew: Bool = false) {
+        // The encrypted queue must be safely written before closing the editor.
+        do {
+            try draft.save(in: connection, asNew: asNew)
+            dismiss()
+        } catch { failure = error.localizedDescription }
+    }
+
+    private func remove() {
+        guard let record = draft.original else { return }
+        do {
+            try connection.deleteTodo(record)
+            dismiss()
+        } catch { failure = error.localizedDescription }
     }
 }
 
@@ -457,10 +780,29 @@ private struct RowPreview: View {
 private struct RecordDetail: View {
     @EnvironmentObject private var connection: Connection
     let summary: Record
+    @State private var todoDraft: TodoDraft?
 
     var body: some View {
-        // Discard old detail state, including a zoomed image, on a new export.
-        RecordDetailBody(summary: summary).id(connection.snapshotDate)
+        if summary.kind == "todo" {
+            // Links from chat evidence can point at an older copy. Only offer
+            // editing for the matching full record in the current pairing.
+            RecordDetailBody(summary: summary)
+                .id(connection.todoRevision)
+                .id(connection.snapshotDate)
+                .toolbar {
+                    if connection.canEditTodos, let current = connection.currentTodo(summary), current.notes != nil {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button(wording("Edit", "编辑")) { todoDraft = TodoDraft(current) }
+                        }
+                    }
+                }
+                .sheet(item: $todoDraft) { TodoEditor(item: $0) }
+                .onAppear { connection.setTodosVisible(true) }
+                .onDisappear { connection.setTodosVisible(false) }
+        } else {
+            // Discard old detail state, including a zoomed image, on a new export.
+            RecordDetailBody(summary: summary).id(connection.snapshotDate)
+        }
     }
 }
 
@@ -538,7 +880,8 @@ private struct RecordDetailBody: View {
         .deskPage()
         .navigationTitle(Category(rawValue: summary.kind)?.label ?? "")
         .refreshable {
-            if connection.isSnapshot { await connection.refreshSnapshot() }
+            if summary.kind == "todo" && connection.canEditTodos { await connection.refreshTodos() }
+            else if connection.isSnapshot { await connection.refreshSnapshot() }
             detail = nil
             copied = false
             retry += 1

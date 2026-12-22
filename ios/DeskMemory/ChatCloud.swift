@@ -673,14 +673,17 @@ enum PhoneAccountAction: String {
         }
     }
 
-    func warning(signedIn: Bool) -> String {
+    func warning(signedIn: Bool, pendingTodos: Int = 0) -> String {
         switch self {
         case .signOut:
             return wording("Google Drive stays connected. Your offline records, chats and files stay on this iPhone.",
                            "Google Drive 会保持连接。离线记录、聊天和文件会保留在本机。")
         case .removeCopy:
+            let pending = pendingTodos > 0
+                ? wording("\(pendingTodos) pending to-do changes may be lost. ", "有 \(pendingTodos) 项待办更改尚未同步，删除副本可能导致这些更改丢失。")
+                : ""
             let signOutNote = signedIn ? wording("You’ll be signed out. ", "将同时退出登录。") : ""
-            return signOutNote + wording("This disconnects sync and deletes offline records, local chats and inbox files from this iPhone. The computer and Drive keep their copies.",
+            return pending + signOutNote + wording("This disconnects sync and deletes offline records, local chats and inbox files from this iPhone. The computer and Drive keep their copies.",
                                          "将断开同步并删除本机的离线记录、聊天和收件缓存。电脑和云盘上的内容会保留。")
         }
     }
@@ -702,6 +705,7 @@ enum PhoneAccountAction: String {
 /// composer. Logging in only fetches account status, never a model result.
 struct ChatCloudSettings: View {
     @ObservedObject var cloud: ChatCloud
+    @EnvironmentObject private var connection: Connection
     var disconnect: (@MainActor () -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var confirming: PhoneAccountAction?
@@ -772,7 +776,7 @@ struct ChatCloudSettings: View {
             Button(wording("Cancel", "取消"), role: .cancel) { confirming = nil }
                 .accessibilityIdentifier("account.cancel")
         } message: { action in
-            Text(action.warning(signedIn: cloud.signedIn))
+            Text(action.warning(signedIn: cloud.signedIn, pendingTodos: connection.todoPendingCount))
         }
         .onChange(of: cloud.email) { _, _ in confirming = nil }
         .onChange(of: address) { _, _ in

@@ -319,6 +319,7 @@ class Store:
         self.conn = sqlcipher3.connect(str(self.db_path), timeout=30,
                                        check_same_thread=not threads)
         self.lock = threading.RLock()
+        self.todo_changed = threading.Event()
         # The key MUST be the first thing said to the database, before any read.
         if not plain:
             self.conn.execute(db_key_pragma(self.key))
@@ -1189,8 +1190,16 @@ class Store:
         return row[0] if row else None
 
     def set_meta(self, key: str, value: str) -> None:
+        todo = key.startswith("loops:") or key == "todo_lists"
         with self.conn:
             self.conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, value))
+            if todo:
+                # This counter survives an immediate exit and also covers other
+                # Store connections. The event is just a low-latency wake-up.
+                self.conn.execute("INSERT INTO meta(key,value) VALUES ('todo-generation','1') "
+                                  "ON CONFLICT(key) DO UPDATE SET value=value+1")
+        if todo:
+            self.todo_changed.set()
 
     # ------------------------------------------------------------ maintenance
     def has_legacy_table(self) -> bool:

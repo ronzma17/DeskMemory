@@ -28,6 +28,8 @@ struct Record: Codable, Identifiable, Hashable {
     var favoriteNote: String? = nil
     var sectionOrder: Int? = nil
     var chatTruncated: Bool? = nil
+    // Only the live to-do feed separates editable notes from the desktop summary.
+    var notes: String? = nil
 
     var rowID: String { kind + "/" + id }
 

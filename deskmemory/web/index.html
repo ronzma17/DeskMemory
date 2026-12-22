@@ -2603,6 +2603,7 @@
   .deviceSetup .btn { min-height:45px; padding:0 18px }
   #deviceNotice { margin-top:10px; font-size:13px; color:var(--muted) }
   #deviceNotice.issue { color:var(--err) }
+  .phoneTodoDelay { margin-top:8px; font-size:13px; color:var(--err) }
   #deviceReceipts { margin-top:25px }
   #deviceFolder,.deviceIcon,.deviceOpen { background:none; cursor:pointer; font:inherit; border:0;
      border-radius:7px; color:var(--muted); padding:0 }
@@ -2719,13 +2720,22 @@
   .askSharing { flex-basis:100%; font-size:12px; color:var(--muted); line-height:1.4; overflow-wrap:anywhere; }
   .composer .askSharing { margin-top:4px; }
   .webToggle { display:inline-flex; align-items:center; gap:5px; flex:none; position:relative; cursor:pointer;
-    min-height:34px; padding:0 10px; border-radius:9px; border:1.5px dashed var(--muted);
+    min-height:34px; padding:0 10px; border-radius:9px; border:1.5px solid transparent;
     color:var(--muted); background:transparent; font-size:12.5px; font-weight:650; }
-  .webToggle:hover, .webToggle[aria-pressed=true] {
-    color:var(--accent); border-color:color-mix(in srgb, #7566eb 70%, var(--accent));
-    background:color-mix(in srgb, #786af6 12%, var(--panel)); }
-  .webToggle[aria-pressed=true]::after { content:""; position:absolute; width:7px; height:7px;
-    background:currentColor; bottom:-3px; right:-3px; border:2px solid var(--panel); border-radius:50%; }
+  .webToggle .webRim { position:absolute; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none; fill:none }
+  .webRim rect { stroke:currentColor; stroke-width:1.25; stroke-dasharray:2 2; stroke-dashoffset:0; }
+  .webToggle:hover { background:color-mix(in srgb, var(--accent) 5%, var(--panel)); color:var(--accent) }
+  .webToggle[aria-pressed=true] { color:var(--accent); background:color-mix(in srgb,#786af6 12%,var(--panel)); }
+  .webToggle[aria-pressed=true] .webRim rect { stroke-dasharray:4 0; stroke-dashoffset:1; stroke:color-mix(in srgb,#7566eb 70%,var(--accent)); }
+  @media (prefers-reduced-motion:no-preference) {
+    .webToggle { transition:background-color .22s ease, color .22s ease }
+    .webRim rect { transition:stroke-dasharray .28s cubic-bezier(.4,0,.2,1), stroke-dashoffset .28s cubic-bezier(.4,0,.2,1), stroke .22s ease }
+  }
+  @media (forced-colors:active) {
+    .webToggle { border:1.5px dashed ButtonText }
+    .webToggle[aria-pressed=true] { border:1.5px solid Highlight }
+    .webRim { display:none }
+  }
   #f:not(.ai) #webBtn { display:none }
   .composer #cIn { min-width:0 }
   .crow .webToggle { margin-bottom:2px }
@@ -3192,6 +3202,25 @@ body.setmode #gearBtn,.btn.dmOn,#favQ:not(:placeholder-shown){border-color:#9675
 .dayNow[aria-hidden="true"] { visibility:hidden }
 .dayControls .btn.datebtn.bigday { width:12.75em; white-space:nowrap; justify-content:space-between; }
 .head:has(.dayControls) > .row { margin-left:auto; justify-content:flex-end }
+.head.browseHead { align-items:center; gap:12px; margin-bottom:16px }
+.browseLead,.browseActions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-width:0 }
+.browseCount { display:inline-flex; align-items:baseline; gap:5px; white-space:nowrap; font-size:15px; font-weight:650; line-height:1.25; color:var(--ink); }
+.browseCount strong { font-size:23px; font-variant-numeric:tabular-nums; font-weight:760; letter-spacing:-.02em }
+.browseActions { flex-wrap:nowrap; margin-left:7px; padding-left:16px; position:relative }
+.browseActions::before { content:""; position:absolute; inset:6px auto 6px 0; width:1px; background:color-mix(in srgb,var(--muted) 36%,transparent) }
+.browseHead .dayControls .btn { min-height:34px; height:34px; display:inline-flex; align-items:center; justify-content:center; padding:0 8px; box-shadow:1px 2px 0 #24173240 }
+.browseHead .dayControls .btn:not(.datebtn) { width:34px; padding:0 }
+.browseHead .dayControls .datebtn.bigday { justify-content:space-between; padding:0 10px }
+.browseHead .dayControls { max-width:100%; min-width:0; }
+.browseHead .dayControls .dayNow { padding-left:0; }
+.browseHead .dayControls .btn.datebtn { min-width:0; width:auto; gap:12px; }
+.browseHead .dayControls .dayNow[aria-hidden="true"] { display:none }
+@media(max-width:560px) {
+ .browseHead .dayControls { gap:5px }
+ .browseHead .dayControls .btn.datebtn { padding-inline:6px; font-size:13px; gap:5px }
+ .browseHead .dayControls .dayNow { padding:0; font-size:12px }
+}
+
 @media(max-width:520px) {
   .dayControls { gap:5px }
   .dayControls .dayNow { font-size:12px; padding:0 }
@@ -3448,6 +3477,7 @@ applyTheme(document.documentElement.dataset.theme);
         <input id="q" type="text">
         <button class="qx" type="button" id="qClear" hidden><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
         <button type="button" id="webBtn" class="webToggle" aria-pressed="false">
+          <svg class="webRim" aria-hidden="true"><rect x="0" y="0" width="100%" height="100%" rx="8" pathLength="128"/></svg>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>Online</button>
         <button class="go" type="submit" aria-label="Go">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
@@ -3584,7 +3614,8 @@ const I18N = {
     phoneWelcome: "Send files both ways. Search recent records offline, including screenshot previews and clipboard history if enabled. Your records are encrypted.",
     phoneMove: "Pair again using Google Drive. Your previous files will stay where they are.",
     phonePairSteps: "Next, scan the QR code in DeskMemory on your iPhone.",
-    phoneChoiceNote: "Pair once for automatic sync.",
+    phoneChoiceNote: "Pair once for automatic sync. To-do changes sync both ways.",
+    phoneTodoDelay: "To-do sync is delayed. DeskMemory will retry automatically.",
     phoneSyncError: "Couldn’t sync. Check your connection and storage.",
     phoneQueuedExtra: "Added to queue · {0}",
     phoneSend: "Send to iPhone",
@@ -3626,7 +3657,7 @@ const I18N = {
     phoneAutomatic: "Automatic sync is on",
     phoneSyncIssue: "Sync needs attention",
     phoneSnapInfo: "Search up to 3,000 recent records offline and send files from anywhere. The encrypted copy includes some screenshot previews and clipboard history if enabled.",
-    phoneSchedule: "Records update automatically while DeskMemory is running and unlocked. Deletions appear after the next refresh.",
+    phoneSchedule: "While DeskMemory is running and unlocked, to-dos sync both ways and other records update automatically. Deletions appear after the next refresh.",
     phoneDriveScan: "Scan in DeskMemory on iPhone and authorize the same Google account.",
     phoneDriveError: "Couldn’t sync with Google Drive. Check your connection, account and available space.",
     phoneDrivePending: "Waiting to sync · {0}",
@@ -3824,7 +3855,8 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     phoneWelcome: "互传文件，离线查记录。近期记录、截图预览和已开启的剪贴板历史会加密同步。",
     phoneMove: "请用 Google Drive 重新配对，原云盘文件会保留。",
     phonePairSteps: "连接后，用 iPhone 上的 DeskMemory 扫描二维码。",
-    phoneChoiceNote: "扫码配对后自动同步。",
+    phoneChoiceNote: "扫码配对后自动同步，电脑和 iPhone 上的待办改动会双向同步。",
+    phoneTodoDelay: "待办同步延迟，DeskMemory 会自动重试。",
     phoneSyncError: "同步失败，请检查网络和剩余空间。",
     phoneQueuedExtra: "已加入队列 · {0}",
     phoneSend: "发到 iPhone",
@@ -3866,7 +3898,7 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, search,
     phoneAutomatic: "已开启自动同步",
     phoneSyncIssue: "同步遇到问题",
     phoneSnapInfo: "离线可查最近 3,000 条记录，联网可互传文件。加密副本包含部分截图预览和已启用的剪贴板历史。",
-    phoneSchedule: "运行并解锁后自动更新记录。删除的内容会在 iPhone 下次刷新后消失。",
+    phoneSchedule: "运行并解锁后，待办会双向同步，其他记录会自动更新。删除的内容会在 iPhone 下次刷新后消失。",
     phoneDriveScan: "用 iPhone 上的 DeskMemory 扫码，并授权同一 Google 账号。",
     phoneDriveError: "Google Drive 同步失败，请检查网络、账号和剩余空间。",
     phoneDrivePending: "等待同步 · {0} 项",
@@ -4064,7 +4096,8 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     phoneWelcome: "互傳檔案，離線查記錄。近期記錄、截圖預覽和已啟用的剪貼簿歷史會加密同步。",
     phoneMove: "請用 Google Drive 重新配對，原雲端檔案會保留。",
     phonePairSteps: "連接後，用 iPhone 上的 DeskMemory 掃描 QR 碼。",
-    phoneChoiceNote: "掃碼配對後自動同步。",
+    phoneChoiceNote: "掃碼配對後自動同步，電腦和 iPhone 上的待辦變更會雙向同步。",
+    phoneTodoDelay: "待辦同步延遲，DeskMemory 會自動重試。",
     phoneSyncError: "同步失敗，請檢查網路和剩餘空間。",
     phoneQueuedExtra: "已加入佇列 · {0}",
     phoneSend: "傳送到 iPhone",
@@ -4106,7 +4139,7 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、搜索、时�
     phoneAutomatic: "已開啟自動同步",
     phoneSyncIssue: "同步遇到問題",
     phoneSnapInfo: "離線可查詢最近 3,000 筆記錄，連網可互傳檔案。加密副本包含部分螢幕截圖預覽和已啟用的剪貼簿記錄。",
-    phoneSchedule: "執行並解鎖後自動更新記錄。刪除的內容會在 iPhone 下次重新整理後消失。",
+    phoneSchedule: "執行並解鎖後，待辦會雙向同步，其他記錄會自動更新。刪除的內容會在 iPhone 下次重新整理後消失。",
     phoneDriveScan: "用 iPhone 上的 DeskMemory 掃碼，並授權同一 Google 帳號。",
     phoneDriveError: "Google Drive 同步失敗，請檢查網路、帳號和剩餘空間。",
     phoneDrivePending: "等候同步 · {0} 項",
@@ -4521,11 +4554,21 @@ function showMaintenance(message) {
   }
   maintenanceTimer = setTimeout(refresh, 30000);
 }
+let loopWrites = 0;
 async function api(path, body, signal) {
   const h = { "X-Token": TOKEN }; if (UNLOCK) h["X-Unlock"] = UNLOCK;
-  const r = await fetch(path, body === undefined ? { headers: h, signal }
-    : { method: "POST", headers: { ...h, "Content-Type": "application/json" }, body: JSON.stringify(body), signal,
-        keepalive: path === "/api/diagnostics/prompt" && body?.action === "dismiss" });
+  const payload = body === undefined ? undefined : JSON.stringify(body);
+  const loopWrite = body !== undefined && path.startsWith("/api/loops/");
+  // Let a small Add reach the local database even if the window closes immediately.
+  // Keep well under the browser's 64 KiB in-flight limit, including UTF-8 expansion.
+  const adding = path === "/api/loops/update" && body?.action === "add" && payload.length < 16000;
+  if (loopWrite) ++loopWrites;
+  let r;
+  try {
+    r = await fetch(path, body === undefined ? { headers: h, signal }
+      : { method: "POST", headers: { ...h, "Content-Type": "application/json" }, body: payload, signal,
+          keepalive: adding || (path === "/api/diagnostics/prompt" && body?.action === "dismiss") });
+  } finally { if (loopWrite) --loopWrites; }
   if (r.status === 423) {
     UNLOCK = ""; showLock();
     // Let the gift timer resume and release the single-click guard after a lock.
@@ -6835,6 +6878,10 @@ function newcomerCard(f, recording, betaWindow) {
 
 // Shared compact search and filter controls for local history views.
 let filterPanel = "";
+function browseCount(key, n) {
+  const label = LANG==="en" && n===1 ? (key==="nShots" ? "screenshot" : "file") : t(key,"").trim();
+  return `<span class="browseCount"><strong>${n.toLocaleString(LANG)}</strong> ${label}</span>`;
+}
 function browseUpload(id) {
   const label = esc(t("ulBtn"));
   return `<button class="btn dmTiny browseUpload" id="${id}" title="${label}" aria-label="${label}">${dmIcon("sendFile")}</button>`;
@@ -6953,8 +7000,8 @@ function renderGallery() {
         : x.app === "DeskMemory.Snip" ? `<span class="upbadge snbadge">${cxIcon("✂")}${t("snApp")}</span>`
         : keptSet.has(x.id) ? `<span class="keepbadge" role="button" data-unkeep="${x.id}" title="${esc(t("skIn"))}">${cxIcon("✓")}${t("keepDone")}</span>`
         : `<span class="keepbtn" role="button" data-keep="${x.id}" title="${esc(t("skTip"))}">${cxIcon("⤓")}${t("keepBtn")}</span>`}<div class="ellip"><b>${fmt(x.ts, false)}</b> <em>${esc(app(x.app))} — ${esc(x.title)}</em></div></button>`;
-  mainFor("gallery").innerHTML = `<div class="head"><div><div class="meta">${t("nShots", shown.length)}</div></div>
-      <div class="row">${dmButton("dmFold","stack",localPrice("Group similar shots","折叠相似截图","摺疊相似截圖"),pref("dmFold",true))}${browseUpload("gUp")}${dateControls("g", r.day, prev, next)}</div></div>
+  mainFor("gallery").innerHTML = `<div class="head browseHead"><div class="browseLead">${browseCount("nShots",shown.length)}
+      <div class="browseActions">${dmButton("dmFold","stack",localPrice("Group similar shots","折叠相似截图","摺疊相似截圖"),pref("dmFold",true))}${browseUpload("gUp")}</div></div>${dateControls("g",r.day,prev,next)}</div>
     <div class="ftabs"><button class="ftab on" id="gDayTab">${t("skDays")}</button><button class="ftab" id="gLibTab">${t("skTab")}${shotLib ? `<span>${shotLib.length}</span>` : ""}</button>
       ${browseSearch("gQ",localPrice("Search screens or apps","搜索画面文字或应用","搜尋畫面文字或應用程式"),gallerySearch.day)}</div>
     ${r.shots.length ? `<div class="gfilters"><button class="gchip${gal.hour === null ? " on" : ""}" data-h="">${t("allDay")}</button>
@@ -7231,6 +7278,8 @@ function wireTodoAdd(prefix, day, base={}) {
     renderFiles(); inp.focus();
   }
   inp.onpaste=e=>todoFilePaste(e,stage);
+  inp.addEventListener("compositionstart", () => { inp.dataset.composing = "1"; });
+  inp.addEventListener("compositionend", () => { delete inp.dataset.composing; });
   upload.onclick=()=>picker.click();
   picker.onchange=()=>{stage(Array.from(picker.files));picker.value="";};
   inp.oninput=paint;
@@ -7419,12 +7468,13 @@ function renderFiles() {
   const ups = (r.uploads || []).filter(u => !q || u.name.toLowerCase().includes(q));
   const count = {}; r.files.forEach(f => (f.kinds || []).forEach(k => { const kk = k === "renamed" ? "moved" : k; count[kk] = (count[kk] || 0) + 1; }));
   const tab = (k, label, n) => `<button class="ftab${filesTab === k ? " on" : ""}" data-tab="${k}">${label}${n != null ? `<span>${n}</span>` : ""}</button>`;
-  let body = "";
+  let body = "", selectedCount = null;
   if (filesTab === "files") {
     // 12-10: what you uploaded sits among the day's files by its time (an "Uploaded" chip shows only those)
     const allUps = r.uploads || [];
     const mixed = [...(filesKind === "uploaded" ? [] : files.map(f => ({ at: f.last || f.ts || 0, html: fileRow(f) }))),
       ...(filesKind === "all" || filesKind === "uploaded" ? ups.map(u => ({ at: u.ts, html: upRow(u) })) : [])].sort((a, b) => b.at - a.at);
+    selectedCount = mixed.length;
     body = `<div class="gfilters">${[["all", t("fAll"), r.files.length + allUps.length], ...["downloaded", "created", "modified", "moved", "deleted"].map(k => [k, t("fk_" + k), count[k] || 0]),
         ["uploaded", t("ulApp"), allUps.length]]
         .filter(([k, , n]) => k === "all" || n).map(([k, l, n]) => `<button class="gchip${filesKind === k ? " on" : ""}" data-k="${k}">${l} · ${n}</button>`).join("")}</div>
@@ -7443,9 +7493,9 @@ function renderFiles() {
     body = sites.length ? `<div class="flist">${sites.map(siteRow).join("")}</div>` : `<div class="fempty">${statusArt(r.sites.length ? 28 : 23)}${t(r.sites.length ? "fNoneQ" : "sNone")}</div>`;
   }
   const allDays = filesTab === "downloads" || filesTab === "library";
-  mainFor("files").innerHTML = `<div class="head"><div><div class="meta">${filesTab === "downloads" ? t("dlAllDays") : filesTab === "library" ? t("libSub") : ""}</div></div>
-      <div class="row"><button type="button" class="btn dmTiny browseUpload" id="fPhone" title="${t("phoneFiles")}" aria-label="${t("phoneFiles")}">${dmIcon("iphone")}</button>${browseUpload("fUp")}${allDays ? "" : dateControls("f", r.day, prev, next)}</div></div>
-    <div class="ftabs">${tab("files", t("fTabFiles"), r.files.length + (r.uploads || []).length)}${tab("library", t("libTab"), libData ? libData.length : null)}
+  mainFor("files").innerHTML = `<div class="head browseHead"><div class="browseLead">${allDays ? `<div class="meta">${t(filesTab==="library"?"libSub":"dlAllDays")}</div>` : browseCount("nfiles",selectedCount)}
+      <div class="browseActions"><button type="button" class="btn dmTiny browseUpload" id="fPhone" title="${t("phoneFiles")}" aria-label="${t("phoneFiles")}">${dmIcon("iphone")}</button>${browseUpload("fUp")}</div></div>${allDays ? "" : dateControls("f", r.day, prev, next)}</div>
+    <div class="ftabs">${tab("files", t("fTabFiles"), null)}${tab("library", t("libTab"), libData ? libData.length : null)}
       ${browseSearch("fQ",t("fSearch"),filesQ)}</div>
     ${body}
     <div class="fhint">${dmIcon("lock")} ${t("fHint")} <button class="linkbtn" id="fPriv">${t("fHintGo")}</button></div>
@@ -7720,6 +7770,7 @@ const phonePage = (() => {
       <div id="deviceSend" aria-live="polite"><div class="phoneWait">${phoneDots}</div></div>
       <div id="deviceProgress"></div>
       <div id="deviceNotice" role="status" hidden></div>
+      <div id="deviceTodoDelay" class="phoneTodoDelay" role="status" hidden>${t("phoneTodoDelay")}</div>
       <div id="deviceReceipts" hidden>
         <div class="deviceHead">
           <h2>${t("phoneReceivedTitle")}<span id="deviceCount"></span></h2>
@@ -7788,6 +7839,7 @@ const phonePage = (() => {
       if (!issue && r.syncBusy && !queue) note.insertAdjacentHTML("beforeend",phoneDots);
     }
     note.hidden = !status;
+    $("deviceTodoDelay").hidden = !drive || !r.todoSyncError;
     if (!changed) return;
     const send = $("deviceSend");
     $("deviceReceipts").hidden = !drive;
@@ -7995,6 +8047,8 @@ const phoneActivity = (() => {
   }
   function reset() {
     enabled = false;
+    phoneLoopsRead?.abort();
+    phoneLoopsApplied = 0;
     phonePage.presence(false);
     since = Date.now()/1000;
     for (const entry of events.values()) dismiss(entry);
@@ -8111,6 +8165,7 @@ const phoneActivity = (() => {
 
   function pause() {
     clearTimeout(timer);
+    phoneLoopsRead?.abort();
     request?.abort();
     request = null;
     recheck = false;
@@ -8136,7 +8191,10 @@ const phoneActivity = (() => {
       if (r.driveBound === false) {
         reset();
         enabled = true;
-      } else update(r.transfers);
+      } else {
+        update(r.transfers);
+        refreshPhoneLoops(r.loopsRevision);
+      }
       report(r);
     } else if (r?.active === false) { reset(); report(r); }
     else if (!r) {
@@ -8153,7 +8211,7 @@ const phoneActivity = (() => {
   function pairing(r, op) {
     if (!r || r.error || phoneBlocked()) return;
     // Ignore any transfer response from before this code was issued.
-    if (r.snapshotQR) pause();
+    if (r.snapshotQR) { pause(); phoneLoopsApplied = 0; }
     if (op === "syncStop" && !r.syncing) {
       pause(); reset();
       removePhoneItem(document.querySelector("#phoneProgress .phoneLocal"));
@@ -8775,7 +8833,7 @@ function makeComposer(inp, box, onChange, defaultDay="") {
     box.querySelectorAll("[data-o]").forEach(b => b.onclick = () => open(b.dataset.o, b));
     if (onChange) onChange(r);
   };
-  const set = (v) => { pick = { ...pick, ...v }; paint(); };
+  const set = (v) => { pick = { ...pick, ...v }; box.dataset.picked = "1"; paint(); };
   const nextHour = () => `${pad(Math.min(23, new Date().getHours() + 1))}:00`;
   const open = (k, b) => {
     const r = now();
@@ -8830,7 +8888,7 @@ function makeComposer(inp, box, onChange, defaultDay="") {
   return {
     paint,
     item() { const r = now(); const it = { ...r }; delete it.text; delete it.who; if (!it.tags.length) delete it.tags; return { item: it, text: r.text || inp.value.trim(), who: r.who || "" }; },
-    reset() { pick = {}; paint(); },
+    reset() { pick = {}; delete box.dataset.picked; paint(); },
   };
 }
 
@@ -8857,6 +8915,62 @@ async function runCheck() {
   afterLoops();
 }
 function afterLoops() { paintTodoCount(); if ($("loops")) renderLoops(); if ($("todoList")) renderTodos(); }
+// The existing transfer heartbeat reports a new revision only after a phone change
+// commits locally. Don't call showTodos/loadLoops here: they can initiate AI work.
+let phoneLoopsApplied = 0, phoneLoopsRead = null;
+function loopFocusSelector(el) {
+  if (el.id) return "#" + CSS.escape(el.id);
+  if (el.dataset.view) return `button[data-view="${CSS.escape(el.dataset.view)}"]`;
+  const row = el.closest(".rrow");
+  if (row && el.dataset.a) return `.rrow[data-k="${CSS.escape(row.dataset.k)}"] button[data-a="${CSS.escape(el.dataset.a)}"]`;
+  if (el.matches("#tdFold summary")) return "#tdFold summary";
+  return "";
+}
+function phoneLoopsReady() {
+  if (document.hidden || phoneBlocked() || mainHidden || !loopData || checking ||
+      loopWrites || loopBusy.size || todoSaving.size || busyTodoFiles.size) return false;
+  if (page !== "todos" && page !== "today") return true; // only the navigation badge
+  const root = page === "todos" ? $("todoList")?.closest(".rmd") : $("loops");
+  if (!root || todoDrag || root.querySelector("#rPane,#rtIn,.leaving,:active,[data-composing],.rqopts[data-picked],.tdQueue .tdFile") ||
+      document.querySelector("dialog[open],.rqpop,.ctxmenu,#modal.on,#viewer.on,.errov")) return false;
+  if (root.querySelector(".rqadd textarea,.hladd textarea")?.value) return false;
+  const selection = window.getSelection();
+  if (selection && !selection.isCollapsed && root.contains(selection.anchorNode)) return false;
+  const active = document.activeElement;
+  // Empty quick-add fields often keep focus after Add. Restore it without scrolling.
+  return !root.contains(active) || active.matches("#rqIn,#hlIn") ||
+    (active.matches("button,summary") && !!loopFocusSelector(active));
+}
+async function refreshPhoneLoops(revision) {
+  if (!Number.isSafeInteger(revision) || revision < 0 || revision === phoneLoopsApplied) return;
+  // A replacement pairing has its own counter, starting over from zero.
+  if (revision === 0) { phoneLoopsRead?.abort(); phoneLoopsApplied = 0; return; }
+  if (phoneLoopsRead || !phoneLoopsReady()) return;
+  const seen = loopsSeq, previous = loopData, view = page;
+  const reader = phoneLoopsRead = new AbortController();
+  const timer = setTimeout(() => reader.abort(), 8000);
+  // On lock, api() deliberately leaves ordinary requests pending until reload.
+  reader.signal.addEventListener("abort", () => { if (phoneLoopsRead === reader) phoneLoopsRead = null; }, {once:true});
+  try {
+    const data = await api("/api/loops", undefined, reader.signal).catch(() => null);
+    // Recheck after the read. A new edit, failed read or view change leaves this
+    // revision pending for the next heartbeat.
+    if (reader.signal.aborted || !data?.open || data.error || seen !== loopsSeq ||
+        previous !== loopData || view !== page || !phoneLoopsReady()) return;
+    const focus = document.activeElement, selector = loopFocusSelector(focus), top = document.body.scrollTop;
+    loopsApplied = ++loopsSeq;
+    loopData = data;
+    paintTodoCount();
+    if (page === "todos") renderTodos();
+    if (page === "today") renderLoops();
+    if (!focus.isConnected && selector) $("main").querySelector(selector)?.focus({preventScroll:true});
+    if (document.body.scrollTop !== top) document.body.scrollTop = top;
+    phoneLoopsApplied = revision;
+  } finally {
+    clearTimeout(timer);
+    if (phoneLoopsRead === reader) phoneLoopsRead = null;
+  }
+}
 // 12-11: the red dot counts only what is overdue and still open. A to-do that is simply waiting
 // (a birthday next month) shouldn't keep a red badge lit; it lights up once its time has passed.
 function paintTodoCount() {
@@ -11665,6 +11779,7 @@ function phoneBox(first,authorized=false) {
     if (get("Last").textContent !== last) get("Last").textContent = last;
     const queue = phoneQueueLabel(r);
     if (get("Queue").textContent !== queue) get("Queue").textContent = queue;
+    get("TodoDelay").hidden = !r.todoSyncError;
   }
   // Reuse foreground transfer updates. The receipt confirms an import, not current connectivity.
   d.addEventListener("phoneStatus",e => {
@@ -11699,6 +11814,7 @@ function phoneBox(first,authorized=false) {
           <button type="button" class="btn dark" id="phoneShow">${dmIcon("scanCode")} ${t("phoneStart")}</button></div>` : ""}
         ${qr ? "" : folder()}
         <div id="phoneQueue" class="meta"></div>
+        <div id="phoneTodoDelay" class="phoneTodoDelay" role="status" hidden>${t("phoneTodoDelay")}</div>
         ${qr ? "" : `<div class="meta phoneDetails">${t("phoneSchedule")}</div>`}`;
       if (qr) showQR(r.snapshotQR);
       action.innerHTML = qr ? button("Hide","phoneHide") : button("SyncStop","phoneSyncStop","danger");

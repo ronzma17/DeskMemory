@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 @testable import DeskMemory
 
@@ -12,6 +13,10 @@ private let sampleLabel = "dm1-" + sampleChannel + "-p-" + String(repeating: "b"
 private let sampleKey = Data((0..<32).map { UInt8($0) })
 private let sealedDescription = "/Mu4CTZd2uy/XUUzwW5IHC/mSS3tKNwdjScn8QuAoy5oottRwWH6PBDIee0dmNkWNV3thYexslo1F5sUifdAOzn/PRDmY6wwmoSkpOw="
 private let sealedContent = "SCIPmmUAZoE0DG0zKLwCFOZ5W6PTvnVzBcn2RVzkRmF3jXEZtCJRew=="
+private let todoPrefix = "dm1-" + sampleChannel + "-t"
+private let todoPlain = Data(#"{"title":"会面","v":1}"#.utf8)
+private let todoTS = Data(base64Encoded: "AAECAwQFBgcICQoLPCCicrGJpzm3Y3M3KwDlz6H6pULSQW4BnXDwvALKqsf4irpLZXorCQ==")!
+private let todoTW = Data(base64Encoded: "DA0ODxAREhMUFRYX49wdsQsamXENCKxpC2K7RXcvz5jURwrX9vzupIntDGBlJ4u/uxfpZg==")!
 
 /// No network or Google account is used, including on the simulator.
 private final class DriveFixtureProtocol: URLProtocol {
@@ -23,6 +28,8 @@ private final class DriveFixtureProtocol: URLProtocol {
     }
     private static let desktopPolls = Counter()
     static var pollCount: Int { desktopPolls.value }
+    private static let todoDownloads = Counter()
+    static var downloadCount: Int { todoDownloads.value }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -42,6 +49,47 @@ private final class DriveFixtureProtocol: URLProtocol {
             send(200, try! JSONSerialization.data(withJSONObject: object))
         }
         let auth = request.value(forHTTPHeaderField: "Authorization") ?? ""
+        if auth.hasPrefix("Bearer todo") {
+            let desktop = todoPrefix + "s", phone = todoPrefix + "w"
+            let size = String(todoTS.count)
+            switch (request.httpMethod, url.path) {
+            case ("GET", "/drive/v3/files") where args["spaces"] == "appDataFolder":
+                guard args["orderBy"] == "modifiedTime desc", args["pageSize"] == "1",
+                      let query = args["q"], [desktop, phone].contains(where: {
+                          query == "trashed = false and name = '" + $0 + "'"
+                      }) else { send(400, Data()); return }
+                if auth == "Bearer todoEmpty" { json(["files": []]); return }
+                let reading = query.contains(desktop)
+                var row = ["id": reading ? "computer" : "mobile", "name": reading ? desktop : phone,
+                           "version": "7", "size": size, "mimeType": "application/octet-stream"]
+                if auth == "Bearer todoBadID" { row["id"] = "foreign/id" }
+                if auth == "Bearer todoBadName" { row["name"] = sampleLabel }
+                if auth == "Bearer todoOversize" { row["size"] = String(2 * 1024 * 1024 + 29) }
+                if auth == "Bearer todoRevision" { row["version"] = "" }
+                if auth == "Bearer todoMime" { row["mimeType"] = "application/vnd.google-apps.folder" }
+                json(["files": [row]])
+            case ("GET", "/drive/v3/files/computer") where args["alt"] == "media":
+                Self.todoDownloads.increment()
+                var bytes = auth == "Bearer todoReflection" ? todoTW : todoTS
+                if auth == "Bearer todoDamaged" { bytes[16] ^= 1 }
+                if auth == "Bearer todoTruncated" { bytes.removeLast() }
+                send(200, bytes)
+            case ("POST", "/upload/drive/v3/files") where args["uploadType"] == "multipart":
+                guard auth == "Bearer todoEmpty",
+                      request.value(forHTTPHeaderField: "Content-Type")?.hasPrefix("multipart/related;") == true
+                else { send(400, Data()); return }
+                json(["id": "mobile", "name": phone, "size": size])
+            case ("PATCH", "/upload/drive/v3/files/mobile") where args["uploadType"] == "media":
+                guard auth != "Bearer todoEmpty",
+                      request.value(forHTTPHeaderField: "Content-Type") == "application/octet-stream"
+                else { send(400, Data()); return }
+                let id = auth == "Bearer todoBadAck" ? "different" : "mobile"
+                json(["id": id, "name": phone, "size": size])
+            default:
+                send(400, Data())
+            }
+            return
+        }
         if auth == "Bearer desktop" { Self.desktopPolls.increment() }
         guard ["Bearer sample", "Bearer revised", "Bearer damaged", "Bearer desktop",
                "Bearer full", "Bearer badReply"].contains(auth) else {
@@ -130,6 +178,58 @@ private final class DriveFixtureProtocol: URLProtocol {
 }
 
 final class PhoneDriveTests: XCTestCase {
+    func testTodosMatchPythonAndSkipUnchangedDesktopRevisions() async throws {
+        let http = DriveTransport.makeSession(protocols: [DriveFixtureProtocol.self])
+        defer { http.invalidateAndCancel() }
+        let first = PhoneDrive(channel: sampleChannel, key: sampleKey, token: "todoEmpty", http: http)
+        let absent = try await first.readTodos(ifChanged: nil)
+        XCTAssertNil(absent)
+        try await first.writeTodos(todoPlain)
+        let drive = PhoneDrive(channel: sampleChannel, key: sampleKey, token: "todo", http: http)
+        let read = try await drive.readTodos(ifChanged: "computer:6")
+        let fetched = try XCTUnwrap(read)
+        XCTAssertEqual(fetched.bytes, todoPlain)
+        XCTAssertEqual(fetched.version, "computer:7")
+        let count = DriveFixtureProtocol.downloadCount
+        let unchanged = try await drive.readTodos(ifChanged: fetched.version)
+        XCTAssertNil(unchanged)
+        XCTAssertEqual(count, DriveFixtureProtocol.downloadCount)
+        try await drive.writeTodos(todoPlain)
+        let mobile = try AES.GCM.SealedBox(combined: todoTW)
+        let plain = try AES.GCM.open(mobile, using: SymmetricKey(data: sampleKey),
+                                     authenticating: Data((todoPrefix + "w").utf8))
+        XCTAssertEqual(plain, todoPlain)
+    }
+
+    func testTodoFilesRejectCorruptionOversizeAndWrongDirection() async throws {
+        let http = DriveTransport.makeSession(protocols: [DriveFixtureProtocol.self])
+        defer { http.invalidateAndCancel() }
+        func drive(_ token: String) -> PhoneDrive {
+            PhoneDrive(channel: sampleChannel, key: sampleKey, token: "todo" + token, http: http)
+        }
+        let invalid = ["BadID", "BadName", "Mime", "Oversize"]
+        for mode in invalid + ["Revision", "Reflection", "Damaged", "Truncated"] {
+            do {
+                _ = try await drive(mode).readTodos(ifChanged: nil)
+                XCTFail("A bad revision or envelope must never be merged")
+            } catch let issue as PhoneError {
+                XCTAssertEqual(issue.code, mode == "Truncated" ? "incomplete" : "invalid")
+            }
+        }
+        for mode in invalid + ["BadAck"] {
+            do {
+                try await drive(mode).writeTodos(todoPlain)
+                XCTFail("An unexpected file or receipt must not acknowledge pending edits")
+            } catch let issue as PhoneError {
+                XCTAssertEqual(issue.code, mode == "BadAck" ? "incomplete" : "invalid")
+            }
+        }
+        do {
+            try await drive("").writeTodos(Data(repeating: 0, count: 2 * 1024 * 1024 + 1))
+            XCTFail("Oversized documents should fail locally")
+        } catch let issue as PhoneError { XCTAssertEqual(issue.code, "too_large") }
+    }
+
     func testDesktopReplyMatchesPythonAndExpiresFromPhoneTime() {
         let time = Date(timeIntervalSince1970: 1700000000)
         func read(_ value: String, age: TimeInterval = 0) -> Int64? {

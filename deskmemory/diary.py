@@ -889,7 +889,7 @@ def _tick_copies(store, src: dict, now: float, skip: str) -> None:
 
 
 def update_loop(store, d: str, item_id: str, action: str, who: str = "", text: str = "",
-                item: dict | None = None) -> dict:
+                item: dict | None = None, *, summary: bool = True) -> dict:
     """done / undo / archive / unarchive / edit / delete one item; add with item_id ''.
     12-09, ways back: "undelete" puts a just-deleted item back as it was (item = the item);
     "unignore" brings back one from the ignored list (text) as an open to-do on day d."""
@@ -909,6 +909,8 @@ def update_loop(store, d: str, item_id: str, action: str, who: str = "", text: s
     if action == "add":
         if not text.strip():
             raise ValueError("empty")
+        if len(items) >= 500:
+            raise ValueError("This day's to-do list is full")
         extra = {k: v for k, v in (item or {}).items() if k in DETAILS}
         items.append(_clean({**extra, "who": who, "text": text, "by": "you", "added": now}))
         set_loops(store, d, items)
@@ -976,7 +978,9 @@ def update_loop(store, d: str, item_id: str, action: str, who: str = "", text: s
         set_loops(store, d, items)
         if action == "done":
             _tick_copies(store, o, now, d)
-        return all_loops(store)
+        # A phone batch only needs the final projection, not a full history
+        # scan on every keystroke or checkbox.
+        return all_loops(store) if summary else {}
     raise KeyError(f"no item {item_id} on {d}")
 
 

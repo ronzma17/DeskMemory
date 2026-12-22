@@ -53,8 +53,12 @@ def test_online_buttons_share_the_setting_and_still_require_review(browser, api)
         for button in controls.all():
             assert button.is_visible() and button.inner_text().strip() == "Online"
             assert button.get_attribute("aria-pressed") == str(enabled).lower()
-            assert button.evaluate("b => getComputedStyle(b).borderStyle") == "dashed"
-            assert button.locator("svg").count() == 1
+            assert button.locator("svg:not(.webRim)").count() == 1  # globe
+            assert button.evaluate("b => getComputedStyle(b,'::after').content") == "none"
+            rim = button.locator(".webRim rect")
+            assert rim.evaluate("r => getComputedStyle(r).strokeDasharray") == (
+                "4px, 0px" if enabled else "2px, 2px")
+            assert rim.evaluate("r => getComputedStyle(r).transitionDuration") == "0s"
 
     try:
         launch()
@@ -102,6 +106,10 @@ def test_online_buttons_share_the_setting_and_still_require_review(browser, api)
         assert page.evaluate("sent.every(message => message.interactive === true)")
         assert page.evaluate("settings.ai_enabled") is False
         assert not page.locator(".webQuery").count()
+        page.emulate_media(reduced_motion="no-preference")
+        for rim in page.locator(".webToggle .webRim rect").all():
+            assert "stroke-dasharray" in rim.evaluate("r => getComputedStyle(r).transitionProperty")
+            assert rim.evaluate("r => getComputedStyle(r).transitionDuration") != "0s"
         assert not errors
     finally:
         page.close()

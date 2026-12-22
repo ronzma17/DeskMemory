@@ -26,9 +26,12 @@ struct PhoneDrive {
     private struct Entry: Decodable {
         let id, name: String
         // Drive can omit the size of a metadata-only marker.
-        let size, description, version, modifiedTime: String?
+        let size, description, version, modifiedTime, mimeType: String?
     }
-    private struct Listing: Decodable { let files: [Entry] }
+    private struct Listing: Decodable {
+        let files: [Entry]
+        let nextPageToken: String?
+    }
 
     private func request(_ address: String, _ query: [String: String]) throws -> URLRequest {
         guard DriveEnvelope.hexID(channel), key.count == 32 else { throw PhoneError("qr") }
@@ -160,6 +163,88 @@ struct PhoneDrive {
         let reply = try await DriveTransport.send(req, session: http, maxBytes: size)
         guard reply.data.count == size else { throw PhoneError("incomplete") }
         return (reply.data, version)
+    }
+
+    // Both todo files fit in a single AES.GCM combined box. Neither the
+    // unencrypted JSON nor a temporary upload file needs to touch disk.
+    private static let todoLimit = 2 * 1024 * 1024
+    private static let todoOverhead = 12 + 16
+
+    private func todoEntry(_ label: String) async throws -> (id: String, size: Int, version: String?)? {
+        var req = try request(Self.api, [
+            "spaces": "appDataFolder", "q": "trashed = false and name = '" + label + "'",
+            "fields": "nextPageToken,files(id,name,size,version,mimeType)",
+            "orderBy": "modifiedTime desc", "pageSize": "1"
+        ])
+        req.timeoutInterval = 12
+        let reply = try await DriveTransport.send(req, session: http, maxBytes: 16384)
+        guard let page = try? JSONDecoder().decode(Listing.self, from: reply.data)
+        else { throw PhoneError("invalid") }
+        if page.files.isEmpty && page.nextPageToken == nil { return nil }
+        guard page.files.count == 1, let item = page.files.first,
+              item.name == label, DriveEnvelope.validID(item.id),
+              item.mimeType == nil || item.mimeType == "application/octet-stream",
+              let raw = item.size, let size = Int(raw), String(size) == raw,
+              size > Self.todoOverhead, size <= Self.todoLimit + Self.todoOverhead
+        else { throw PhoneError("invalid") }
+        return (item.id, size, item.version)
+    }
+
+    /// Advance the marker only once the caller has committed the merged list.
+    func readTodos(ifChanged previous: String?) async throws -> (bytes: Data, version: String)? {
+        let label = prefix + "ts"
+        guard let item = try await todoEntry(label) else { return nil }
+        guard let revision = item.version, (1...20).contains(revision.utf8.count),
+              revision.utf8.allSatisfy({ (48...57).contains($0) }) else { throw PhoneError("invalid") }
+        let version = item.id + ":" + revision
+        guard version != previous else { return nil }
+        var req = try request(Self.api + "/" + item.id, ["alt": "media"])
+        req.timeoutInterval = 15
+        let reply = try await DriveTransport.send(req, session: http, maxBytes: item.size)
+        guard reply.response.statusCode == 200, reply.data.count == item.size
+        else { throw PhoneError("incomplete") }
+        guard let box = try? AES.GCM.SealedBox(combined: reply.data),
+              let plain = try? AES.GCM.open(box, using: SymmetricKey(data: key),
+                                            authenticating: Data(label.utf8))
+        else { throw PhoneError("invalid") }
+        try Task.checkCancellation()
+        return (plain, version)
+    }
+
+    /// The phone only replaces its own file. A single multipart create keeps
+    /// an empty or partially uploaded object from becoming visible on Drive.
+    func writeTodos(_ data: Data) async throws {
+        guard !data.isEmpty, data.count <= Self.todoLimit else { throw PhoneError("too_large") }
+        let label = prefix + "tw"
+        let item = try await todoEntry(label)
+        let box = try AES.GCM.seal(data, using: SymmetricKey(data: key), authenticating: Data(label.utf8))
+        guard let sealed = box.combined else { throw PhoneError("invalid") }
+        var req = try request(Self.uploadURL + (item.map { "/" + $0.id } ?? ""), [
+            "uploadType": item == nil ? "multipart" : "media", "fields": "id,name,size"
+        ])
+        req.timeoutInterval = 15
+        if item != nil {
+            req.httpMethod = "PATCH"
+            req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+            req.httpBody = sealed
+        } else {
+            let boundary = UUID().uuidString
+            let metadata = try JSONSerialization.data(withJSONObject: [
+                "name": label, "parents": ["appDataFolder"], "mimeType": "application/octet-stream"
+            ])
+            var body = Data(("--" + boundary + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n").utf8)
+            body.append(metadata)
+            body.append(Data(("\r\n--" + boundary + "\r\nContent-Type: application/octet-stream\r\n\r\n").utf8))
+            body.append(sealed)
+            body.append(Data(("\r\n--" + boundary + "--\r\n").utf8))
+            req.httpMethod = "POST"
+            req.setValue("multipart/related; boundary=" + boundary, forHTTPHeaderField: "Content-Type")
+            req.httpBody = body
+        }
+        let reply = try await DriveTransport.send(req, session: http, maxBytes: 16384)
+        guard let ack = try? JSONDecoder().decode(Entry.self, from: reply.data),
+              DriveEnvelope.validID(ack.id), ack.name == label, ack.size == String(sealed.count),
+              item == nil || item?.id == ack.id else { throw PhoneError("incomplete") }
     }
 
     private func incoming(_ row: Entry) throws -> DropFile {

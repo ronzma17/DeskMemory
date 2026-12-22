@@ -40,6 +40,7 @@ MAX_BATCH = 8
 PRESENCE_SECONDS = 35
 _PRESENCE = re.compile(r"([1-9][0-9]{9,10}):([0-9a-f]{32})")
 MAX_SNAPSHOT = 17 * BLOCK
+MAX_TODOS = 2 * BLOCK
 _HEX = re.compile(r"[0-9a-f]{32}")
 _DRIVE_ID = re.compile(r"[A-Za-z0-9_-]{1,256}")
 
@@ -150,7 +151,8 @@ def _http(method, url, token, data=None, headers=None):
         # Fail a stalled lookup or small upload quickly so the outbox can retry.
         # Keep the larger timeout for streaming downloads and resumable PUTs.
         small = (method == "GET" and url.startswith(drive.API + "?") or
-                 method == "POST" and "uploadType=multipart" in url)
+                 method == "POST" and "uploadType=multipart" in url or
+                 method == "PATCH" and "uploadType=media" in url)
         metadata_write = method in ("POST", "PATCH") and url.startswith(drive.API)
         timeout = 8 if metadata_write else 15 if small else 45
         return urllib.request.build_opener(_NoRedirect).open(request, timeout=timeout)
@@ -582,10 +584,80 @@ class DriveBox(ReceiptInbox):
             self._put(label, st.st_size, iter(lambda: f.read(BLOCK), b""), active,
                       replace_id=rows[0]["id"] if rows else None)
 
+    def _todo_row(self, label, active):
+        # An exact lookup must fail closed on malformed results. Treating an
+        # invalid row as absent could fork one device's file on every retry.
+        query = dict(spaces="appDataFolder", orderBy="modifiedTime desc", pageSize=1,
+                     q=f"name = '{label}' and trashed = false",
+                     fields="nextPageToken,files(id,name,size,version,mimeType)")
+        with self._call(active, "GET", drive.API + "?" + urllib.parse.urlencode(query)) as response:
+            page = _json(response)
+        _check(active)
+        rows = page.get("files")
+        if rows == [] and not page.get("nextPageToken"):
+            return None
+        row = rows[0] if isinstance(rows, list) and len(rows) == 1 else None
+        if (not isinstance(row, dict) or row.get("name") != label
+                or not isinstance(row.get("id"), str) or not _DRIVE_ID.fullmatch(row["id"])
+                or row.get("mimeType", "application/octet-stream") != "application/octet-stream"
+                or not isinstance(row.get("size"), str) or not re.fullmatch(r"[1-9][0-9]{0,6}", row["size"])
+                or not OVERHEAD < int(row["size"]) <= MAX_TODOS + OVERHEAD):
+            raise drive.DriveError("Invalid todo file")
+        return row
+
+    def read_todos(self, previous, active):
+        """Return the authenticated phone revision. The caller commits its marker."""
+        label = self.prefix + "tw"
+        row = self._todo_row(label, active)
+        if row is None:
+            return None
+        revision = row.get("version")
+        if not isinstance(revision, str) or not re.fullmatch(r"[0-9]{1,20}", revision):
+            raise drive.DriveError("Invalid todo revision")
+        version = row["id"] + ":" + revision
+        if version == previous:
+            return None
+        size = int(row["size"])
+        with self._call(active, "GET", drive.API + "/" + row["id"] + "?alt=media") as response:
+            sealed = response.read(size + 1)
+            if response.code != 200 or len(sealed) != size:
+                raise drive.DriveError("Incomplete todo file")
+        _check(active)
+        plain = _open(self.cipher, label, sealed)
+        _check(active)
+        return plain, version
+
+    def write_todos(self, data: bytes, active):
+        """Publish only the desktop revision, never a snapshot or inbox item."""
+        if not isinstance(data, bytes) or not 0 < len(data) <= MAX_TODOS:
+            raise ValueError("Invalid todo length")
+        label = self.prefix + "ts"
+        row = self._todo_row(label, active)
+        sealed = _seal(self.cipher, label, data)
+        if row is None:
+            self._send_small(label, None, sealed, active)
+        else:
+            url = drive.UPLOAD + "/" + row["id"] + "?uploadType=media&fields=id,name,size"
+            with self._call(active, "PATCH", url, data=sealed,
+                            headers={"Content-Type": "application/octet-stream"}) as response:
+                self._confirm_small(response, label, len(sealed), row["id"])
+        _check(active)
+
+    @staticmethod
+    def _confirm_small(response, label, size, expected_id=None):
+        result = _json(response)
+        fid = result.get("id")
+        if (response.code not in (200, 201) or not isinstance(fid, str)
+                or not _DRIVE_ID.fullmatch(fid) or result.get("name") != label
+                or (expected_id is not None and fid != expected_id)
+                or str(result.get("size")) != str(size)):
+            raise drive.DriveError("Unconfirmed upload")
+
     def _send_small(self, label, description, sealed, active):
         """Send one sealed block with its metadata, without a session round trip."""
-        metadata = {"name": label, "description": description, "parents": ["appDataFolder"],
-                    "mimeType": "application/octet-stream"}
+        metadata = {"name": label, "parents": ["appDataFolder"], "mimeType": "application/octet-stream"}
+        if description is not None:
+            metadata["description"] = description
         boundary = secrets.token_hex(24)
         marker = b"--" + boundary.encode("ascii")
         body = b"".join((
@@ -598,12 +670,7 @@ class DriveBox(ReceiptInbox):
                    "Content-Length": str(len(body))}
         url = drive.UPLOAD + "?uploadType=multipart&fields=id,name,size"
         with self._call(active, "POST", url, data=body, headers=headers) as response:
-            result = _json(response)
-            fid = result.get("id")
-            if (response.code not in (200, 201) or not isinstance(fid, str)
-                    or not _DRIVE_ID.fullmatch(fid) or result.get("name") != label
-                    or str(result.get("size")) != str(len(sealed))):
-                raise drive.DriveError("Unconfirmed upload")
+            self._confirm_small(response, label, len(sealed))
 
     def send(self, path, name, active):
         """The same immutable queue item keeps its ID across retries and restarts."""

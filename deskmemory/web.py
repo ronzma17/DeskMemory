@@ -5115,6 +5115,12 @@ class WebUI:
 
     def stop(self) -> None:
         self.sessions_stop.set()
+        # Only a graceful tray/application exit gets a bounded upload attempt.
+        # Lock, logout and disconnect revoke access immediately.
+        phone = self.api._phone
+        todos = phone.mirror.todos if phone else None
+        if todos:
+            todos.flush(timeout=2.0)
         self.api.stop_phone()
         if self.api.clips:
             self.api.clips.close()

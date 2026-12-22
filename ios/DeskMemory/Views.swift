@@ -367,6 +367,11 @@ private struct SettingsPage: View {
                 }
                 if session != nil && !connection.isDemo {
                     Section(wording("Pair a computer", "绑定电脑")) {
+                        if connection.todoPendingCount > 0 {
+                            Text(wording("To-do edits are pending. Scan the same computer’s code to reconnect. Finish syncing before switching computers.",
+                                         "还有待办尚未同步。可扫描原电脑的二维码重新连接，完成同步后再切换电脑。"))
+                                .foregroundStyle(Paper.muted)
+                        }
                         if connection.hasSnapshot {
                             Text(wording("Re-pairing replaces this copy, local chats and inbox. Save important items first.",
                                          "重新绑定会替换离线记录、手机聊天和收件缓存。请先另存重要内容。"))
@@ -380,8 +385,10 @@ private struct SettingsPage: View {
                     }
                     if !connection.isDemo {
                         DisclosureGroup(wording("Google Drive sync", "Google Drive 同步")) {
-                            Text(wording("DeskMemory syncs automatically while open. Saved records are read-only and searchable offline. Deletions sync with the next update.",
-                                         "打开应用时自动同步。记录只读，支持离线搜索。电脑上删除的记录会在下次同步后消失。"))
+                            Text(wording("To-dos sync both ways through Google Drive with a compatible computer. Tap Save to keep edits on your iPhone, even offline. Reopen DeskMemory on both devices to finish syncing.",
+                                         "使用支持双向同步的电脑版时，待办会通过 Google Drive 同步。离线时，点「保存」即可把改动保存在 iPhone。重新在两台设备上打开 DeskMemory 即可继续同步。"))
+                            Text(wording("Other computer records are read-only and searchable offline. Changes appear on the next sync.",
+                                         "其他电脑记录只读，支持离线搜索。电脑上的改动会在下次同步后显示。"))
                         }
                     }
                     DisclosureGroup(wording("Privacy", "隐私")) {

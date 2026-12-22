@@ -2,6 +2,7 @@ import Foundation
 import Combine
 import CryptoKit
 import Security
+import UIKit
 
 typealias ProgressUpdate = @MainActor (Double) -> Void
 
@@ -41,6 +42,23 @@ final class Connection: ObservableObject {
     private var pending = false
     private(set) var modeID = UUID()
 
+    @Published private(set) var todoRevision = 0
+    @Published private(set) var todoSyncing = false
+    @Published private(set) var todoProblem: String?
+    private var todoTimer: Task<Void, Never>?
+    private var todoWork: Task<Void, Never>?
+    private var todoAgain = false
+    private var todoReading = false
+    private var todoReaders = 0
+    private var todoForeground = false
+    private var todoBackoff = 0
+    private var sentTodos: (sequence: Int64, retry: ContinuousClock.Instant)?
+    private var todoBackground: UIBackgroundTaskIdentifier = .invalid
+    #if DEBUG && targetEnvironment(simulator)
+    private var sampleTodos: TodoState?
+    private var sampleIndex: OfflineIndex?
+    #endif
+
     var isDemo: Bool { session != nil && snapshot == nil }
     var isSnapshot: Bool { snapshot != nil }
     var isCloud: Bool { snapshot?.isCloud ?? false }
@@ -61,6 +79,9 @@ final class Connection: ObservableObject {
     var chatContext: (scope: ChatScope?, records: [Record]) {
         if let snapshot { return snapshot.chatContext }
         guard isDemo else { return (nil, []) }
+        #if DEBUG && targetEnvironment(simulator)
+        if let sampleIndex { return (nil, sampleIndex.archive.items) }
+        #endif
         var records = [Record]()
         var cursor = ""
         repeat {
@@ -121,6 +142,8 @@ final class Connection: ObservableObject {
 
     private func displaySnapshot(_ opened: Snapshot) {
         cancelDriveTransfer?()
+        stopTodos()
+        if opened.todoStorageUnavailable { todoProblem = PhoneError("storage").localizedDescription }
         snapshot = opened
         computerAlias = ComputerAlias(pair: opened.inboxHistory.pair).read()
         modeID = UUID()
@@ -154,10 +177,25 @@ final class Connection: ObservableObject {
         guard !pending, session == nil else { return }
         modeID = UUID()
         session = Demo.session
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.environment["DM_UI_SAMPLE_TODOS"] == "1" {
+            let items = chatContext.records
+            let sample = TodoState.sample(items)
+            sampleTodos = sample
+            let archive = Archive(created: Date().timeIntervalSince1970, name: Demo.session.name,
+                                  tzOffset: 0, items: items, images: [:])
+            sampleIndex = OfflineIndex(archive).replacingTodos(with: sample.records ?? [])
+        }
+        #endif
     }
 
     func disconnect() {
         cancelDriveTransfer?()
+        stopTodos()
+        #if DEBUG && targetEnvironment(simulator)
+        sampleTodos = nil
+        sampleIndex = nil
+        #endif
         if snapshot != nil { Snapshot.remove() }
         try? FileManager.default.removeItem(at: Download.folder)
         snapshot = nil
@@ -167,15 +205,26 @@ final class Connection: ObservableObject {
     }
 
     func list(kind: String, q: String = "", day: String = "", cursor: String = "") async throws -> RecordPage {
+        #if DEBUG && targetEnvironment(simulator)
+        if let sampleIndex { return sampleIndex.page(kind: kind, q: q, day: day, cursor: cursor) }
+        #endif
         if isDemo { return Demo.list(kind: kind, q: q, day: day, cursor: cursor) }
         guard let opened = snapshot else { throw PhoneError("unauthorized") }
         let version = opened.date
+        let fresh = todoRevision
         let page = await opened.list(kind: kind, q: q, day: day, cursor: cursor)
         guard opened === snapshot, version == opened.date else { throw CancellationError() }
+        guard fresh == todoRevision || (kind != "todo" && kind != "all") else { throw CancellationError() }
         return page
     }
 
     func detail(_ record: Record) async throws -> Record {
+        #if DEBUG && targetEnvironment(simulator)
+        if let sampleIndex {
+            guard let item = sampleIndex.record(record.rowID) else { throw PhoneError("missing") }
+            return item
+        }
+        #endif
         if isDemo { return Demo.detail(record) }
         guard let snapshot else { throw PhoneError("unauthorized") }
         return try snapshot.detail(record)
@@ -193,8 +242,9 @@ final class Connection: ObservableObject {
             throw PhoneError("unauthorized")
         }
         let version = opened.date
+        let fresh = todoRevision
         let rows = await opened.evidence(question)
-        guard opened === snapshot, version == opened.date else { throw CancellationError() }
+        guard opened === snapshot, version == opened.date, fresh == todoRevision else { throw CancellationError() }
         return rows
     }
 
@@ -256,5 +306,209 @@ final class Connection: ObservableObject {
         }
         TransferExperience.markUsed()
         return url
+    }
+}
+
+extension Connection {
+    private var todoState: TodoState? {
+        #if DEBUG && targetEnvironment(simulator)
+        if let sampleTodos { return sampleTodos }
+        #endif
+        return snapshot?.todos
+    }
+
+    var canEditTodos: Bool { todoState?.ready == true }
+    var todoPendingCount: Int { snapshot?.todos.pending.count ?? 0 }
+
+    func currentTodo(_ original: Record) -> Record? {
+        guard original.kind == "todo" else { return nil }
+        #if DEBUG && targetEnvironment(simulator)
+        if let sampleIndex { return sampleIndex.record(original.rowID) }
+        #endif
+        if isDemo { return Demo.detail(original) }
+        return snapshot?.currentTodo(original)
+    }
+
+    func saveTodo(_ original: Record?, title: String, text: String, done: Bool) throws {
+        guard let state = todoState, !pending else { throw PhoneError("busy") }
+        let next = try state.saving(original, title: title, notes: text, done: done)
+        if next.sequence != state.sequence { try saveTodos(next) }
+    }
+
+    func deleteTodo(_ original: Record) throws {
+        guard let state = todoState, !pending else { throw PhoneError("busy") }
+        try saveTodos(state.deleting(original))
+    }
+
+    private func saveTodos(_ next: TodoState) throws {
+        #if DEBUG && targetEnvironment(simulator)
+        if sampleTodos != nil {
+            sampleTodos = next
+            sampleIndex = sampleIndex?.replacingTodos(with: next.records ?? [])
+            todoRevision += 1
+            return
+        }
+        #endif
+        guard let snapshot else { throw PhoneError("unauthorized") }
+        // Synchronous, protected atomic commit before SwiftUI dismisses the
+        // editor. No Drive request on this path can block Save or mark it saved.
+        try snapshot.commitTodos(next)
+        todoRevision += 1
+        // Don't make an immediate close wait for a slow periodic download.
+        if todoReading { todoWork?.cancel() }
+        requestTodos(showProgress: true)
+    }
+
+    func setTodosVisible(_ visible: Bool) {
+        todoReaders = max(0, todoReaders + (visible ? 1 : -1))
+        if visible { requestTodos(showProgress: !canEditTodos) }
+    }
+
+    func refreshTodos() async {
+        requestTodos(showProgress: true)
+        await todoWork?.value
+    }
+
+    // Called by the privacy gate. Resume only after local unlock. Background
+    // time is best effort for an existing outbox, never a polling entitlement.
+    func setTodoForeground(_ active: Bool) {
+        todoForeground = active
+        if active {
+            endTodoBackground()
+            requestTodos(showProgress: !canEditTodos)
+        } else {
+            todoTimer?.cancel()
+            if todoPendingCount > 0, todoBackground == .invalid {
+                todoBackground = UIApplication.shared.beginBackgroundTask(withName: "Save to-dos") { [weak self] in
+                    Task { @MainActor in
+                        self?.todoWork?.cancel()
+                        self?.endTodoBackground()
+                    }
+                }
+                requestTodos()
+                if todoWork == nil { endTodoBackground() }
+            } else if todoPendingCount == 0 {
+                todoWork?.cancel()
+            }
+        }
+    }
+
+    private func endTodoBackground() {
+        guard todoBackground != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(todoBackground)
+        todoBackground = .invalid
+    }
+
+    private func stopTodos() {
+        todoTimer?.cancel()
+        todoWork?.cancel()
+        todoWork = nil
+        todoAgain = false
+        todoReading = false
+        todoForeground = false
+        sentTodos = nil
+        todoBackoff = 0
+        todoProblem = nil
+        todoSyncing = false
+        endTodoBackground()
+    }
+
+    // Serialize writes to the cumulative Drive outbox. A save during an await
+    // asks the same worker for another pass instead of starting a racing PATCH.
+    private func requestTodos(showProgress: Bool = false) {
+        guard let opened = snapshot, cloudOnline, todoForeground || todoBackground != .invalid else { return }
+        if opened.todoStorageUnavailable {
+            do {
+                try opened.recoverTodos()
+                todoRevision += 1
+            } catch { return }
+        }
+        todoTimer?.cancel()
+        if showProgress && !todoSyncing { todoSyncing = true }
+        if todoWork != nil {
+            todoAgain = true
+            return
+        }
+        todoWork = Task { [weak self] in
+            guard let self else { return }
+            repeat {
+                self.todoAgain = false
+                guard !Task.isCancelled, self.snapshot === opened else { break }
+                do {
+                    try await self.exchangeTodos(opened)
+                    guard !Task.isCancelled, self.snapshot === opened else { break }
+                    self.todoBackoff = 0
+                    if self.todoProblem != nil { self.todoProblem = nil }
+                } catch is CancellationError { break }
+                catch {
+                    guard !Task.isCancelled, self.snapshot === opened else { break }
+                    self.todoBackoff = min(45, max(3, self.todoBackoff * 2))
+                    let issue = error as? PhoneError ?? PhoneError("offline")
+                    if self.todoProblem != issue.localizedDescription { self.todoProblem = issue.localizedDescription }
+                }
+            } while self.todoAgain && (self.todoForeground || self.todoBackground != .invalid)
+            guard self.snapshot === opened else { return }
+            self.todoWork = nil
+            if Task.isCancelled && (self.todoForeground || self.todoBackground != .invalid) {
+                self.requestTodos()
+                return
+            }
+            if self.todoSyncing { self.todoSyncing = false }
+            self.endTodoBackground()
+            guard self.todoForeground else { return }
+            let fast = self.todoReaders > 0 || self.todoPendingCount > 0
+            let seconds = self.todoBackoff > 0 ? self.todoBackoff : (fast ? 3 : 60)
+            self.todoTimer = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+                guard !Task.isCancelled, self?.snapshot === opened else { return }
+                self?.requestTodos()
+            }
+        }
+    }
+
+    private func exchangeTodos(_ opened: Snapshot) async throws {
+        try await opened.withDrive { drive in
+            try Task.checkCancellation()
+            let state = opened.todos
+            let retry = sentTodos?.retry ?? ContinuousClock.Instant.now
+            let upload = !state.pending.isEmpty && (sentTodos?.sequence != state.sequence || retry <= .now)
+            if state.needsCleanup || upload {
+                do {
+                    try await drive.writeTodos(state.upload())
+                    try Task.checkCancellation()
+                    guard snapshot === opened else { throw CancellationError() }
+                    if state.needsCleanup {
+                        // A save during the empty write supersedes this cleanup.
+                        if opened.todos.sequence == state.sequence { try opened.commitTodos(state.cleaned()) }
+                    } else {
+                        // Keep retrying the same sequences until the desktop acks.
+                        sentTodos = (state.sequence, .now.advanced(by: .seconds(60)))
+                    }
+                } catch let issue as PhoneError where issue.code == "drive_quota" && todoForeground {
+                    // A failed write must not prevent incoming changes or acks.
+                    try await readTodos(opened, drive: drive)
+                    throw issue
+                }
+            }
+            try await readTodos(opened, drive: drive)
+        }
+    }
+
+    private func readTodos(_ opened: Snapshot, drive: PhoneDrive) async throws {
+        try Task.checkCancellation()
+        guard snapshot === opened else { throw CancellationError() }
+        guard todoForeground, !todoAgain else { return }
+        todoReading = true
+        defer { if snapshot === opened { todoReading = false } }
+        guard let reply = try await drive.readTodos(ifChanged: opened.todos.version) else { return }
+        try Task.checkCancellation()
+        guard snapshot === opened, todoForeground else { throw CancellationError() }
+        let previous = opened.todos
+        let updated = try previous.receiving(reply.bytes, version: reply.version)
+        try opened.commitTodos(updated)
+        if previous.revision != updated.revision { todoRevision += 1 }
+        // Replace delivered contents with an empty journal on the same
+        // serialized worker. The flag survives crashes until that succeeds.
+        if updated.needsCleanup { todoAgain = true }
     }
 }

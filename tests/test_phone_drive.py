@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from deskmemory import drive, phone_drive as pd, phone_sync
@@ -23,6 +24,10 @@ TOKEN = "fake"
 LIVE = lambda: True
 DESKTOP_MARKER = PREFIX + "p-2ee2b9d98d306d39013a5fd4e1999de4"
 DESKTOP_PROOF = "1700000000:fabb5ae6c917ea186d799d76b5f25c90"
+# Cross-client fixtures shared with PhoneDriveTests.swift.
+TODO_PLAIN = '{"title":"会面","v":1}'.encode()
+TODO_TS = base64.b64decode("AAECAwQFBgcICQoLPCCicrGJpzm3Y3M3KwDlz6H6pULSQW4BnXDwvALKqsf4irpLZXorCQ==")
+TODO_TW = base64.b64decode("DA0ODxAREhMUFRYX49wdsQsamXENCKxpC2K7RXcvz5jURwrX9vzupIntDGBlJ4u/uxfpZg==")
 
 
 class Reply(io.BytesIO):
@@ -78,6 +83,10 @@ class FakeDrive:
             assert "trashed = false" in query["q"][0]
             q = query["q"][0]
             assert q.startswith(f"name contains '{PREFIX}") or q.startswith(f"name = '{PREFIX}")
+            for label in (PREFIX + "ts", PREFIX + "tw"):
+                if q == f"name = '{label}' and trashed = false":
+                    assert query["pageSize"] == ["1"] and query["orderBy"] == ["modifiedTime desc"]
+                    return Reply({"files": [row for row in self.files.values() if row["name"] == label]})
             # Deliberately include unrelated results to check local validation.
             return Reply({"files": list(self.files.values())})
         if method in ("POST", "PATCH") and path.startswith(drive.API):
@@ -102,8 +111,19 @@ class FakeDrive:
             assert first.get_content_type() == "application/json" and first.get_content_charset() == "utf-8"
             assert second.get_content_type() == "application/octet-stream"
             meta = json.loads(first.get_payload(decode=True))
-            assert meta["parents"] == ["appDataFolder"] and meta["name"].startswith(PREFIX + "p-")
+            assert meta["parents"] == ["appDataFolder"]
+            if meta["name"] == PREFIX + "ts":
+                assert set(meta) == {"name", "parents", "mimeType"}
+                assert meta["mimeType"] == "application/octet-stream"
+            else:
+                assert meta["name"].startswith(PREFIX + "p-")
             return self.finish(meta, second.get_payload(decode=True))
+        if method == "PATCH" and query.get("uploadType") == ["media"]:
+            fid = path.rsplit("/", 1)[1]
+            assert path == drive.UPLOAD + "/" + fid and query["fields"] == ["id,name,size"]
+            assert self.files[fid]["name"] == PREFIX + "ts"
+            assert headers["Content-Type"] == "application/octet-stream"
+            return self.finish(self.files[fid], data, fid)
         if method in ("POST", "PATCH"):
             assert query["uploadType"] == ["resumable"]
             self.meta = json.loads(data)
@@ -148,6 +168,113 @@ def env(tmp_path, monkeypatch):
         return pd.DriveBox(tmp_path, CHANNEL, KEY, tmp_path / "From iPhone",
                            lambda: tokens.append(1) or TOKEN)
     return api, box, tokens
+
+
+def test_todos_cross_platform_vectors_and_revision_checks(env, tmp_path, monkeypatch):
+    api, new, tokens = env
+    client = new()
+    snapshot = api.insert(PREFIX + "s", b"snapshot")
+    assert client.read_todos(None, LIVE) is None
+    incoming = api.insert(PREFIX + "tw", TODO_TW)
+    api.files[incoming]["version"] = "8"
+    plain, marker = client.read_todos(None, LIVE)
+    assert plain == TODO_PLAIN and marker == incoming + ":8"
+    before = len(api.calls)
+    assert client.read_todos(marker, LIVE) is None
+    assert len(api.calls) == before + 1 and "?alt=media" not in api.calls[-1][1]
+    api.files[incoming]["version"] = "9"
+    assert client.read_todos(marker, LIVE) == (plain, incoming + ":9")
+
+    with monkeypatch.context() as fixed:
+        fixed.setattr(pd.secrets, "token_bytes", lambda n: bytes(range(n)))
+        client.write_todos(TODO_PLAIN, LIVE)
+    outgoing, = [f for f in api.files if api.files[f]["name"] == PREFIX + "ts"]
+    assert api.content[outgoing] == TODO_TS
+    api.stale_token = True
+    client.write_todos(TODO_PLAIN, LIVE)
+    assert tokens == [1, 1] and api.calls[-1][0] == "PATCH"
+    sealed = api.content[outgoing]
+    assert sealed != TODO_TS and TODO_PLAIN not in sealed
+    assert pd._open(client.cipher, PREFIX + "ts", sealed) == TODO_PLAIN
+    assert api.content[snapshot] == b"snapshot" and api.content[incoming] == TODO_TW
+    assert client.receive(LIVE) == 0 and not api.deleted and len(api.files) == 3
+    assert not list(tmp_path.iterdir())
+
+
+def test_todos_lost_reply_and_oversize_never_lose_pending_write(env, monkeypatch):
+    api, new, _ = env
+    api.lost_reply = True
+    with pytest.raises(drive.DriveError):
+        new().write_todos(TODO_PLAIN, LIVE)
+    data = b'"' + b"x" * (pd.MAX_TODOS - 2) + b'"'
+    new().write_todos(data, LIVE)
+    assert [m for m, _ in api.calls] == ["GET", "POST", "GET", "PATCH"]
+    assert len(api.files) == 1
+    fid, = api.files
+    assert len(api.content[fid]) == pd.MAX_TODOS + pd.OVERHEAD
+    with pytest.raises(ValueError):
+        new().write_todos(data + b" ", LIVE)
+    assert len(api.calls) == 4
+
+    def mismatched(method, *args, **kwargs):
+        reply = api.request(method, *args, **kwargs)
+        if method == "PATCH":
+            return Reply({**json.load(reply), "id": "other"})
+        return reply
+    monkeypatch.setattr(pd, "_http", mismatched)
+    with pytest.raises(drive.DriveError, match="Unconfirmed upload"):
+        new().write_todos(TODO_PLAIN, LIVE)
+
+
+@pytest.mark.parametrize("field,value", [("id", "x/y"), ("name", PREFIX + "s"), ("size", "28"),
+                                         ("size", str(pd.MAX_TODOS + 29)), ("mimeType", "text/plain")])
+def test_todo_unexpected_metadata_blocks_both_directions(env, monkeypatch, field, value):
+    api, new, _ = env
+    api.insert(PREFIX + "ts", TODO_TS)
+    api.insert(PREFIX + "tw", TODO_TW)
+
+    def unexpected(*args, **kwargs):
+        page = json.load(api.request(*args, **kwargs))
+        page["files"][0][field] = value
+        return Reply(page)
+    monkeypatch.setattr(pd, "_http", unexpected)
+    with pytest.raises(drive.DriveError):
+        new().read_todos(None, LIVE)
+    with pytest.raises(drive.DriveError):
+        new().write_todos(TODO_PLAIN, LIVE)
+    assert [m for m, _ in api.calls] == ["GET", "GET"]
+
+
+def test_todos_corruption_cancellation_and_invalid_revision(env, monkeypatch):
+    api, new, _ = env
+    client = new()
+    fid = api.insert(PREFIX + "tw", TODO_TW)
+    with pytest.raises(drive.DriveError):
+        client.read_todos(None, LIVE)
+    api.files[fid]["version"] = "7"
+    for raw in (TODO_TW[:-1], TODO_TW + b"x"):
+        api.content[fid] = raw
+        with pytest.raises(drive.DriveError):
+            client.read_todos(None, LIVE)
+    for raw in (TODO_TS, TODO_TW[:-1] + bytes([TODO_TW[-1] ^ 1])):
+        api.content[fid] = raw
+        with pytest.raises(InvalidTag):
+            client.read_todos(None, LIVE)
+    api.content[fid] = TODO_TW
+    active = True
+
+    def lock(method, url, *args, **kwargs):
+        nonlocal active
+        reply = api.request(method, url, *args, **kwargs)
+        if "?alt=media" in url:
+            active = False
+        return reply
+    monkeypatch.setattr(pd, "_http", lock)
+    with pytest.raises(PermissionError):
+        client.read_todos(None, lambda: active)
+    with pytest.raises(PermissionError):
+        client.write_todos(TODO_PLAIN, lambda: active)
+    assert all(m == "GET" for m, _ in api.calls)
 
 
 def test_only_updates_own_snapshot_and_reuses_google_authorization(env, tmp_path):

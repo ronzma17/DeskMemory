@@ -100,6 +100,8 @@ def prepare_drive(api, home, monkeypatch):
     monkeypatch.setattr(cloud, "has_drive", lambda *_: True)
     monkeypatch.setattr(phone_drive.DriveBox, "publish", publish)
     monkeypatch.setattr(phone_drive.DriveBox, "receive", lambda self, active: 0)
+    monkeypatch.setattr(phone_drive.DriveBox, "read_todos", lambda self, previous, active: None)
+    monkeypatch.setattr(phone_drive.DriveBox, "write_todos", lambda self, data, active: None)
     monkeypatch.setattr(phone_drive.DriveBox, "send", offline)
     (api.data_dir / cloud.REFRESH_FILE).write_bytes(b"synthetic grant")
 

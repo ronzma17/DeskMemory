@@ -278,12 +278,18 @@ def test_preview_states_change_only_what_the_page_sees(data):
 
 def test_subscription_assets_are_shared_and_available_offline(tmp_path):
     from deskmemory import web
+    from deskmemory.plan_terms import plan_copy
     page = web.page_html(tmp_path)
     site = web.PAGE.parents[2] / "site"
     home = (site / "index.html").read_bytes()
     for asset in ("plans.js", "plans.css"):
         assert asset.encode() in home
-        assert (site / asset).read_bytes() in page
+        # The desktop stages its plan text before the live website switches.
+        if asset == "plans.js":
+            script = plan_copy((site / asset).read_text(encoding="utf-8"))
+            assert b"<script>" + script.encode("utf-8") + b"</script>" in page
+        else:
+            assert b"<style>" + (site / asset).read_bytes() + b"</style>" in page
         assert b"../../site/" + asset.encode() not in page
 
 
@@ -600,7 +606,8 @@ def test_public_web_ask_keeps_context_local_and_persists_citations(data, monkeyp
     q = "Valorant Example#NA1 rank"
     assert api.ask(q, attach={"text": "private"}, online=True)["error"]
     result = api.ask(q, "abc", online=True)
-    assert seen == [("https://relay.example.org/v1/web-search", {"query": q, "confirmed": True})]
+    assert seen == [("https://relay.example.org/v1/web-search",
+                     {"query": q, "confirmed": True, "pricing": "per_query_v1", "allow_pause": True})]
     assert result["points"] == 15 and result["online"]
     assert [s["url"] for s in result["sites"]] == ["https://example.org/match"]
     assert api.chat_get("abc")["turns"][-1]["sites"] == result["sites"]

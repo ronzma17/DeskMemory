@@ -25,11 +25,7 @@ def _until(check):
     raise AssertionError("Timed out waiting for automatic delivery")
 
 
-def test_window_drag_delivery_and_return(browser, profile, tmp_path, monkeypatch):
-    api, _, _ = profile
-    _add(api, "This is not a file upload")
-    notifications = []
-    api.recorder = SimpleNamespace(phone_received=lambda: notifications.append("saved"))
+def _mock_drive(api, tmp_path, monkeypatch):
     root = Path(api.data_dir)
     home = tmp_path / "synthetic-user"
     home.mkdir()
@@ -49,6 +45,66 @@ def test_window_drag_delivery_and_return(browser, profile, tmp_path, monkeypatch
 
     monkeypatch.setattr(phone_drive, "DriveBox", new_box)
     monkeypatch.setattr(phone_drive, "_http", fake.request)
+    return home, fake
+
+
+def test_todo_drive_roundtrip_merges_into_desktop_without_replacing_snapshot(profile, tmp_path, monkeypatch):
+    from deskmemory import phone_todos
+
+    api, _, _ = profile
+    _, fake = _mock_drive(api, tmp_path, monkeypatch)
+    monkeypatch.setattr(phone_todos, "IDLE", .1)
+    monkeypatch.setattr(phone_todos, "POLL", .1)
+    monkeypatch.setattr(phone_todos, "DEBOUNCE", .01)
+    assert api.phone().command({"action": "driveStart"}, "")["syncing"]
+    box = api.phone().mirror.delivery.box
+    snapshot, = [fid for fid, row in fake.files.copy().items() if row["name"] == box.prefix + "s"]
+    original = fake.content[snapshot]
+
+    def desktop():
+        rows = [fid for fid, row in fake.files.copy().items() if row["name"] == box.prefix + "ts"]
+        if not rows or rows[0] not in fake.content:
+            return {"items": [], "acks": {}}
+        fid, = rows
+        return json.loads(phone_drive._open(box.cipher, box.prefix + "ts", fake.content[fid]))
+
+    try:
+        api.update_loop({"action": "add", "text": "Private task"})
+        _until(lambda: desktop()["items"])
+        created = desktop()
+        item, = created["items"]
+        assert item["title"] == "Private task"
+        # Simulate the phone's cumulative journal in its own, independently
+        # authenticated file. Exercise the real desktop download and PATCH.
+        client = "e" * 32
+        data = {"v": 1, "client": client, "ops": [
+            {"seq": 1, "action": "edit", "id": item["id"], "notes": "From phone"},
+            {"seq": 2, "action": "done", "id": item["id"], "done": True},
+        ]}
+        label = box.prefix + "tw"
+        mobile = phone_drive._seal(box.cipher, label, json.dumps(data).encode())
+        fid = fake.insert(label, mobile)
+        fake.files[fid]["version"] = "1"
+        _until(lambda: desktop()["acks"].get(client) == 2)
+        result = desktop()
+        assert result["rev"] > created["rev"]
+        changed, = result["items"]
+        assert changed["done"] and changed["notes"] == "From phone"
+        done, = api.loops()["done"]
+        assert done["text"] == item["title"] and done["notes"] == "From phone"
+        assert fake.content[fid] == mobile and fake.content[snapshot] == original
+        assert len(fake.files) == 3 and not api.phone().transfers("")["transfers"]
+        assert all(b"From phone" not in raw and b"Private task" not in raw for raw in fake.content.values())
+    finally:
+        api.stop_phone()
+
+
+def test_window_drag_delivery_and_return(browser, profile, tmp_path, monkeypatch):
+    api, _, _ = profile
+    _add(api, "This is not a file upload")
+    notifications = []
+    api.recorder = SimpleNamespace(phone_received=lambda: notifications.append("saved"))
+    home, fake = _mock_drive(api, tmp_path, monkeypatch)
     with ThreadingHTTPServer(("127.0.0.1", 0), None) as server:
         server.RequestHandlerClass = web.make_handler(api, "test-only", server.server_port)
         thread = threading.Thread(target=server.serve_forever, args=(.02,), daemon=True)
@@ -95,7 +151,9 @@ def test_window_drag_delivery_and_return(browser, profile, tmp_path, monkeypatch
             _native_drag(page, '#deviceDrop', source)
             playwright.expect(page.locator("#phoneProgress")).to_contain_text("Uploaded to Google Drive", timeout=8000)
             delivery = api.phone().mirror.delivery
-            _until(lambda: len(fake.files) == 2 and delivery.status()["drivePending"] == 0)
+            _until(lambda: len(fake.files) == 3 and delivery.status()["drivePending"] == 0)
+            assert {delivery.box.prefix + "s", delivery.box.prefix + "ts"} <= {
+                r["name"] for r in fake.files.values()}
             row, = [r for r in fake.files.values() if "-p-" in r["name"]]
             assert source.name not in json.dumps(row, ensure_ascii=False)
             assert original[:80] not in fake.content[row["id"]]

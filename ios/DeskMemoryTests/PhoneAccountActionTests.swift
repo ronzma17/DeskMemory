@@ -21,6 +21,14 @@ final class PhoneAccountActionTests: XCTestCase {
         XCTAssertTrue(cloud.email.isEmpty)
     }
 
+    func testPendingToDosWarnOnlyWhenRemovingTheOfflineCopy() {
+        let remove = PhoneAccountAction.removeCopy
+        let signOut = PhoneAccountAction.signOut
+        XCTAssertTrue(remove.warning(signedIn: false, pendingTodos: 3).contains("3"))
+        XCTAssertNotEqual(remove.warning(signedIn: true, pendingTodos: 1), remove.warning(signedIn: true))
+        XCTAssertEqual(signOut.warning(signedIn: true, pendingTodos: 3), signOut.warning(signedIn: true))
+    }
+
     @MainActor
     func testOfflineCopyRemovalWorksWithOrWithoutAnAccount() {
         for signedIn in [true, false] {

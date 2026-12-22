@@ -98,6 +98,9 @@ private struct PrivacyGate: View {
         }
         // Publish only after local unlock. Switching accounts, locking the app
         // or leaving the foreground cancels both the timer and its HTTP task.
+        .onChange(of: presenceSession, initial: true) { _, active in
+            connection.setTodoForeground(active != nil)
+        }
         .task(id: presenceSession) {
             guard presenceSession != nil, let snapshot = connection.presenceSnapshot else { return }
             await reportActivity(snapshot)

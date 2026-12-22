@@ -233,7 +233,8 @@ def seal(payload, key):
 
 class Mirror:
     """One small export at a time. No loop when disabled, no desktop Store lock."""
-    def __init__(self, root, lock, blocked, settings=None, notify=None):
+    def __init__(self, root, lock, blocked, settings=None, notify=None, store=None):
+        self.store, self.todos = store, None
         self.notify = notify or (lambda name: None)
         self.settings = settings
         self.delivery = None
@@ -295,6 +296,10 @@ class Mirror:
 
         delivery.notify = self.notify
         delivery.start(active)
+        if self.store is not None and hasattr(delivery.box, "read_todos"):
+            from .phone_todos import TodoSync
+            self.todos = TodoSync(self.store, delivery, self.settings)
+            self.todos.start()
         self.worker = threading.Event()
 
         def run(stop):
@@ -325,6 +330,9 @@ class Mirror:
     def suspend(self, forget=False):
         with self.guard:
             self.generation += 1
+            if self.todos:
+                self.todos.stop()
+                self.todos = None
             if self.worker:
                 self.worker.set()
                 self.worker = None
@@ -445,7 +453,9 @@ class Mirror:
         # provider requests or guesses based on pairing time in this path.
         active = bool(delivery and delivery._active())
         online = bool(active and getattr(delivery.box, "phone_online", False))
+        todos = self.todos if active else None
         return {"synced": self.synced, "nativeDrive": delivery is not None,
+                **({"loopsRevision": todos.revision, "todoSyncError": todos.failed} if todos else {}),
                 "phoneOnline": online, "reconnectDrive": self.reconnect_drive,
                 "paired": bool(active and getattr(delivery.box, "paired", False)),
                 "pairedAt": getattr(delivery.box, "paired_at", 0) if active and not self.error else 0,
@@ -467,6 +477,8 @@ class Mirror:
         elif action == "driveStart":
             self.refresh(start=True)
         elif action == "syncNow":
+            if self.todos:
+                self.todos.wake.set()
             self.refresh(force=True)
         if action in ("driveStart", "syncQR"):
             with self.guard:
@@ -483,7 +495,8 @@ class Phone:
         self.api = api
         self.root = Path(api.data_dir)
         self.closed = False
-        self.mirror = Mirror(self.root, api.lock, self._blocked, api._settings, self._received)
+        self.mirror = Mirror(self.root, api.lock, self._blocked, api._settings,
+                             self._received, getattr(api, "store", None))
 
     def _received(self, _name):
         # Tray notices never include file names or paths.
