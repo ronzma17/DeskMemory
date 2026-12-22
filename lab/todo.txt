@@ -1,1 +1,1 @@
-lab/sizes.py
+lab/ways.py FHD_100 FHD_125
