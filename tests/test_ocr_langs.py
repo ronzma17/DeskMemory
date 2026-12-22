@@ -135,7 +135,7 @@ def test_a_short_chinese_name_is_not_read_as_english():
                 return text, [[(w, (0, 0, 9, 9)) for w in text.split()]] if text else []
             return NS(max_dim=2600, fit=lambda img: img, read_bytes_async=read)
         m.engines = [engine(t) for t in texts]
-        return "".join(w for line in m.best_words(Image.new("RGB", (40, 20))) for w, _ in line)
+        return "".join(w for line in m.words_at_once(Image.new("RGB", (40, 20))) for w, _ in line)
     assert reads("ilJ", "刘 芳", "") == "刘芳" and reads("BJjj", "孙 丽") == "孙丽"
     assert reads("Dana Li", "Dana L i") == "DanaLi"
     assert reads("", "") == "" and reads("BL 774201", "") == "BL774201"
