@@ -28,7 +28,7 @@ def on_sheets(engine, flat, way, most=2400, gap=28, space=12):
                 out.setdefault(n[0], {}).setdefault(number, []).append((t, (at_[0] + (x - n[1]) / f, at_[1] + (y - n[2]) / f, w / f, h / f)))
     return {n: list(v.values()) for n, v in out.items()}
 def text(readings): return text_of(T.rows([sorted(l, key=lambda w: w[1][0]) for v in readings.values() for l in v]))
-FIRST = [(a, 1.0) for a in (22, 24, 26, 28)] + [(28, .7)]; SECOND = [(a, g) for a in (22, 25, 28, 30, 32, 36) for g in (1.0, .7, .5)]; ENG = [(a, g) for a in (22, 26, 30) for g in (1.0, .7)]
+FIRST = [(26, 1.0), (28, 1.0), (30, 1.0)]; SECOND = [(20, 1.0), (22, 1.0), (22, .7), (22, .5), (32, .7), (32, .5), (36, .7), (36, .5), (40, .6)]; ENG = []
 total = eng = now = 0; one, two, cpu, e_got = Counter(), Counter(), Counter(), Counter(); per = {}
 for n in names:
     img = Image.open(SHOTS / f"{n}@{c}.png").convert("RGB"); want, wante = Counter(), Counter(); T.SEEN.clear()
@@ -50,7 +50,7 @@ for n in names:
         with Timer() as t: r1 = on_sheets(zh, flat, a)
         cpu["first", a] += t.cpu; t1 = text(r1) + "\n" + pics; h1 = bits(t1); one[a] += share(h1[0], want); e_got["1x and first", a] += share(h1[1] + e_have, wante)
         chinese = [q for i, q in enumerate(flat) if (s := "".join(t for l in r1.get(i, []) for t, _ in l)) is not None and (HAN.search(s) or len(re.sub(r"\W", "", s)) < 4)]
-        if a[0] in (22, 26) or a == (28, .7) or n in ("c_wx_promise", "c_wx_draft"):
+        if True:
             for b in SECOND:
                 if a == b: continue
                 with Timer() as t: r2 = on_sheets(zh, chinese, b)
@@ -59,6 +59,6 @@ N = len(names); print(f"{c}: {total} two-character words on {N} pages. Now {100 
 print("first way:", "; ".join(f"[{a[0]}/{a[1]}] {100 * v / total:.1f}% ({cpu['first', a] / N:.0f} ms)" for a, v in one.items())); print("processor:", "; ".join(f"{w} {cpu[w] / N:.0f} ms" for w in ("English 1x", "Chinese 1x", "find and cut")))
 print("with a second way for the lines with Chinese in them (rows: first, columns: second)\n          " + "".join(f"{a}/{g}".rjust(8) for a, g in SECOND) + "\n       ms " + "".join(f"{cpu['second', b] / max(1, cpu['n', b]):8.0f}" for b in SECOND))
 for a in FIRST:
-    if a[0] in (22, 26) or a == (28, .7): print(f"{a[0]}/{a[1]}".rjust(9) + " " + "".join("       -" if a == b else f"{100 * two[a, b] / total:8.1f}" for b in SECOND))
+    print(f"{a[0]}/{a[1]}".rjust(9) + " " + "".join("       -" if a == b else f"{100 * two[a, b] / total:8.1f}" for b in SECOND))
 print(f"English words and numbers, {eng}:", "; ".join(f"{w if isinstance(w, str) else w[0] + ' ' + str(w[1][0]) + '/' + str(w[1][1])} {100 * v / eng:.1f}%" for w, v in e_got.items())); print("   English engine on sheets:", "; ".join(f"{w} {cpu['English', w] / N:.0f} ms" for w in ENG))
-best = max(two, key=lambda x: two[x]); print("by page with", best, ":", "; ".join(f"{n} {100 * v[1] / v[0]:.0f} > {100 * next((s for a, b, s in v[2:] if (a, b) == best), 0) / v[0]:.0f}" for n, v in per.items() if v[0]))
+for best in (((26, 1.0), (32, .7)), ((28, 1.0), (32, .5)), ((28, 1.0), (22, .5)), ((28, 1.0), (36, .5))): print("by page with", best, ":", "; ".join(f"{n} {100 * v[1] / v[0]:.0f} > {100 * next((s for a, b, s in v[2:] if (a, b) == best), 0) / v[0]:.0f}" for n, v in per.items() if v[0]))
