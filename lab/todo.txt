@@ -1,1 +1,1 @@
-benchmarks/small-letters/measure.py 1920x1080@1 1920x1080@1.25
+benchmarks/small-letters/measure.py 3840x2160@1.5 3840x2160@2
