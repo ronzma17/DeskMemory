@@ -2346,7 +2346,6 @@ class Api:
             except OSError:
                 pass
         with self.store.lock:
-            first = self.store.conn.execute("SELECT MIN(ts) FROM captures").fetchone()[0]
             on = self.store.get_meta(retention.CONFIRMED) == "1"
             try:
                 last = float(self.store.get_meta(retention.LAST_AUTO) or 0)
@@ -2355,7 +2354,6 @@ class Api:
             every = retention.auto_every(self.store)
             every_by = self.store.get_meta(retention.EVERY_BY) or ""
             warn_low = self.store.get_meta("warn_low_disk") != "0"
-        days = max(1.0, (time.time() - first) / 86400) if first else 1.0
         s = self._settings()
         try:
             du = shutil.disk_usage(self.data_dir)
@@ -2366,10 +2364,7 @@ class Api:
             lst = uploads.listing(self.store, Path(self.data_dir))
         up_n = sum(1 for x in lst if x["kind"] == "file")
         pic = [x for x in lst if x["kind"] == "picture"]
-        from . import storage_metrics
         adjusted = budget.pressure_adjusted(s, free if disk else None)
-        with self.store.lock:
-            smart_days = storage_metrics.read(self.store) if s.smart_storage else []
         projection = budget.project_for_store(self.store, self.data_dir, s, every if on else 0)
         estimate = projection["projected_gb"] if on and s.keep_screenshots_days else None
         exceeded = bool(s.smart_storage and s.storage_limit_gb and total > s.storage_limit_gb * budget.GB)
@@ -2377,19 +2372,19 @@ class Api:
              **{k: getattr(s, k) for k in STORAGE_PREFS},
              "today_shot_bytes": budget.recent_today(self.data_dir),
              "effective_recent_budget_mb": adjusted.recent_budget_mb,
-             "smart_days": smart_days, "disk_pressure": adjusted != s,
-             "projected_year_bytes": round(estimate * budget.GB) if estimate is not None else None,
+             "disk_pressure": adjusted != s,
              "effective_key_budget_mb": projection["effective_key_mb"],
              "storage_over_target": exceeded or (estimate is not None and projection["budget_warning"]),
              "uploads": sum(x["disk"] for x in lst if x["kind"] == "file"), "uploads_n": up_n,
              "pics_n": len(pic), "pics": sum(x["disk"] for x in pic),
-             "per_day": int(total / days), "free": free, "disk": disk, "tidy": on,
+             "free": free, "disk": disk, "tidy": on,
              "tidy_next": (last + every * 86400) if on else 0, "every": every, "warn_low": warn_low,
              "every_by": every_by, "low_disk": retention.LOW_DISK,
              "keep_text": s.keep_text_days,
              "top_days": [{"day": d, "bytes": b} for d, b in sorted(per_day.items(), key=lambda x: -x[1])[:5]
                           if len(d) == 10],
-             "keep_shots": s.keep_screenshots_days, "keep_keys": s.keep_keyframes_days}
+             "keep_shots": s.keep_screenshots_days, "keep_keys": s.keep_keyframes_days,
+             "kept_pictures": s.kept_pictures}
         self._storage = (time.time(), r)
         return r
 
@@ -2419,7 +2414,7 @@ class Api:
     def _plan_digest(plan, s):
         """Bind smart cleanup confirmation to the exact set of affected files."""
         prefs = [getattr(s, k) for k in STORAGE_PREFS]
-        prefs.extend([s.keep_screenshots_days, s.keep_keyframes_days, s.keep_text_days])
+        prefs.extend([s.keep_screenshots_days, s.keep_keyframes_days, s.keep_text_days, s.kept_pictures])
         return hashlib.sha256(json.dumps([prefs, plan.to_keyframe, plan.to_drop]).encode()).hexdigest()
 
     def storage_plan(self) -> dict:
@@ -2503,7 +2498,7 @@ class Api:
     def storage_settings(self, body: dict) -> dict:
         """12-09 Storage page: how often to clean up, how long things are kept, low-disk warning."""
         from . import retention
-        from .privacy import save_settings
+        from .privacy import KEPT_PICTURES, save_settings
         s = self._settings()
         changed = False
         if "every" in body and (type(body["every"]) is not int or body["every"] not in retention.EVERY_CHOICES):
@@ -2521,6 +2516,11 @@ class Api:
                     raise ValueError(key)
                 setattr(s, attr, v)
                 changed = True
+        if "kept_pictures" in body:
+            if body["kept_pictures"] not in KEPT_PICTURES:
+                raise ValueError("kept_pictures")
+            s.kept_pictures = body["kept_pictures"]
+            changed = True
         if changed:
             save_settings(self.data_dir, s)
         with self.store.lock:

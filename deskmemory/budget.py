@@ -14,6 +14,7 @@ MB = 1_000_000
 GB = 1_000 * MB
 BLOCK = 4096
 MIN_KEY_MB = 30
+SMALL_KEY_MB = 12           # a day's kept pictures, if the user chose smaller ones (retention.SMALL)
 DB_RESERVE = 2_160 * MB     # first-year OCR/index model, 2,000 records per active day
 OTHER_RESERVE = 2 * GB     # uploads, protected images, caches and working space
 
@@ -33,7 +34,7 @@ def project(s, *, every: int, db_bytes: int = 0, other_bytes: int = 0) -> dict:
     Respect the requested retention periods. Only the daily allowance for new
     key images can shrink. Only explicit settings may go below 30 MB.
     """
-    requested = s.key_budget_mb
+    requested = min(s.key_budget_mb, SMALL_KEY_MB) if s.kept_pictures == "small" else s.key_budget_mb
     if not s.smart_storage:
         return dict(effective_key_mb=requested, projected_gb=None, budget_warning=False)
 

@@ -148,7 +148,7 @@ def test_storage_controls_preserve_retention_and_user_cadence(api, monkeypatch):
     on = api.storage()
     assert on["smart_storage"]
     assert (on["every"], on["keep_shots"], on["keep_keys"], on["keep_text"]) == (7, 7, 1825, 0)
-    assert on["projected_year_bytes"] == 18_535_000_000 and not on["storage_over_target"]
+    assert not on["storage_over_target"]
     path = privacy.settings_path(api.data_dir)
     assert not privacy.STORAGE_PREFS.keys() & json.loads(path.read_text("utf8")).keys()
 
@@ -163,7 +163,7 @@ def test_storage_controls_preserve_retention_and_user_cadence(api, monkeypatch):
     assert (s.smart_storage, s.storage_limit_gb, s.recent_budget_mb, s.key_budget_mb) == (True, 25, 400, 25)
     assert s.capture_every == 10
     manual = api.storage_settings({"warn_low": False})
-    assert not manual["tidy"] and manual["projected_year_bytes"] is None
+    assert not manual["tidy"]
     assert (manual["every"], manual["keep_shots"], manual["keep_keys"], manual["keep_text"]) == (3, 14, 1095, 365)
     assert retention.make_plan(api.store, api.data_dir, s, now=TODAY.timestamp()).empty()
     assert paths(api)[cid] == rel and api.image(cid) == raw
