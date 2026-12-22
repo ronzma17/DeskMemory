@@ -3402,6 +3402,10 @@ body.setmode #gearBtn,.btn.dmOn,#favQ:not(:placeholder-shown){border-color:#9675
 }
 .foundBox { background:color-mix(in srgb,#b57bff 9%,var(--panel)); border-color:color-mix(in srgb,#b57bff 70%,var(--line)) }
 .foundText { color:var(--ink) }
+.foundKind { display:inline-block; margin-right:7px; padding:0 8px; border:1px solid; border-radius:99px; font-size:12px; line-height:19px; font-weight:650; white-space:nowrap; vertical-align:1px;
+  color:color-mix(in srgb,var(--fk) 62%,var(--ink)); background:color-mix(in srgb,var(--fk) 15%,var(--panel)); border-color:color-mix(in srgb,var(--fk) 45%,transparent) }
+.foundKind.reply { --fk:#4c74ff } .foundKind.promise { --fk:#a45cff } .foundKind.chase { --fk:#e09a1f } .foundKind.due { --fk:#ff5f7f }
+.foundQuote { margin-top:2px; font-size:12.5px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .foundActions [data-accept] { background:color-mix(in srgb,#b57bff 17%,var(--panel)); border-radius:7px; padding-inline:9px }
 .rmd:has(.rtile.on) .rqgo:not(:disabled) { background:var(--c); color:var(--td-deep) }
 #dmPredict{position:fixed;z-index:999;background:var(--paper);color:var(--ink);border:1px solid currentColor;border-radius:9px;box-shadow:2px 3px #271d3940;padding:7px 11px;font-size:13px;pointer-events:none;max-width:calc(100vw - 24px)}
@@ -3915,7 +3919,7 @@ const I18N = {
     ncOff: "Screen recording is off", ncPrivacy: "Choose whether DeskMemory can save screens.", ncPaused: "Screen recording is paused", ncResume: "You can resume recording in General settings.",
     ncViewer: "This window only shows saved activity", ncTray: "Use the desktop recorder to add new screens.", ncWaiting: "Search will be available after your first screen is saved.",
     bootT: "Start DeskMemory with Windows?", boot1: "I’ll open quietly in the background.", boot2: "Everything is encrypted and stored only on this computer.", boot3: "Doesn't slow start-up: it starts in the background once Windows has finished starting.", bootNote: "You can turn this off anytime in Settings.", keepT: "Keep it starting with Windows?", keepWhy: "If off, nothing is recorded until you open DeskMemory.", keepLight: "Very low resource use; everyday work and games are virtually unaffected.", keepNet: "Recording happens entirely on this computer and needs no internet.", keepOn: "Keep it on", keepOff: "Turn off anyway", bootOn: "Turn it on", bootLater: "Not now", bootBlocked: "Windows didn't allow it. Turn on DeskMemory in Task Manager > Startup apps.",
-    todoT: "To-dos", autoTodo: "Find to-dos for me", autoTodoNote: "The AI records commitments you make and checks them off once done.",
+    todoT: "To-dos", autoTodo: "Find to-dos for me", autoTodoNote: "Finds unanswered messages, things you said you'd do and deadlines in your email and chats. Ones you add are checked off once done.",
     diaryModel: "AI model for summaries and to-dos", diaryModelNote: "Used for daily summaries, weekly reports and to-do checks.", saved: "Saved", plan: "Plan", free: "Free", pro: "Pro", trial: "Pro (free trial until {0})",
     comped: "Pro (complimentary)", usedToday: "{0} / {1} Credits today", usedMonth: "{0} / {1} Credits this cycle", usedGift: "{0} / {1} welcome Credits used", welPlanLegacy: "Welcome gift · Credits never expire", welPlan: "Welcome gift · 30 days", subWelcomeLegacy: "Your {0} free Credits for Ask and Chat never expire. This is a one-time gift.", subWelcome: "Your {0} gift Credits for Ask and Chat are valid for 30 days.",
     signInTitle: "Sign in to use Ask", signInBody: "Sign in with Google. Only content relevant to each question is sent, with passwords and card numbers masked first. Your recordings always stay on this computer.",
@@ -4183,7 +4187,7 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, local s
     ncOff: "屏幕录制未开启", ncPrivacy: "你可以在隐私设置中选择是否记录屏幕。", ncPaused: "屏幕录制已暂停", ncResume: "你可以在通用设置中恢复录制。",
     ncViewer: "这个窗口只显示已有记录", ncTray: "请使用桌面端录制新的屏幕内容。", ncWaiting: "记下第一屏后，就可以搜索屏幕上的文字了。",
     bootT: "让 DeskMemory 开机自动启动？", boot1: "我会在后台悄悄启动。", boot2: "所有内容加密，仅保存在本机。", boot3: "不影响开机速度：开机完成后才在后台启动。", bootNote: "可随时在设置中关闭。", keepT: "建议保持开机自动启动", keepWhy: "关闭后，不打开 DeskMemory 就不会记录。", keepLight: "资源占用很低，日常使用和游戏几乎不受影响。", keepNet: "录制完全在本机进行，无需联网。", keepOn: "保持开启", keepOff: "仍然关闭", bootOn: "开启", bootLater: "以后再说", bootBlocked: "Windows 没有允许。请在任务管理器 > 启动应用里打开 DeskMemory。",
-    todoT: "待办", autoTodo: "帮我找待办", autoTodoNote: "AI 自动记录你答应他人的事项，完成后自动勾选。",
+    todoT: "待办", autoTodo: "帮我找待办", autoTodoNote: "从邮件和聊天里找出没回复的消息、答应过的事和快到的期限。加入待办后，做完会自动勾选。",
     diaryModel: "AI 整理模型", diaryModelNote: "用于每日小结、周报和待办检查。", saved: "已保存", plan: "套餐", free: "免费版", pro: "Pro", trial: "Pro（免费试用到 {0}）",
     comped: "Pro（赠送）", usedToday: "今天已用 {0} / {1} 点", usedMonth: "本期已用 {0} / {1} 点", usedGift: "新人点数已用 {0} / {1}", welPlanLegacy: "新人礼包 · 赠送点数永久有效", welPlan: "新人礼包 · 30 天", subWelcomeLegacy: "免费赠送 {0} 点，永久有效。问 AI 和聊天共用，一次性发放。", subWelcome: "赠送 {0} 点，问 AI 和聊天共用，领取后 30 天有效。",
     signInTitle: "登录后才能“问 AI”", signInBody: "使用 Google 登录。提问时仅发送与问题相关的内容，并预先遮盖密码、卡号等信息；录制内容始终保留在本机。",
@@ -4451,7 +4455,7 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、本地搜索�
     ncOff: "螢幕錄製未開啟", ncPrivacy: "你可以在隱私設定中選擇是否記錄螢幕。", ncPaused: "螢幕錄製已暫停", ncResume: "你可以在一般設定中恢復錄製。",
     ncViewer: "這個視窗只顯示已有記錄", ncTray: "請使用桌面版錄製新的螢幕內容。", ncWaiting: "記下第一個畫面後，就可以搜尋螢幕上的文字了。",
     bootT: "讓 DeskMemory 開機自動啟動？", boot1: "我會在背景悄悄啟動。", boot2: "所有內容加密，僅儲存在本機。", boot3: "不影響開機速度：開機完成後才在背景啟動。", bootNote: "可隨時在設定中關閉。", keepT: "建議保持開機自動啟動", keepWhy: "關閉後，不開啟 DeskMemory 就不會記錄。", keepLight: "資源佔用很低，日常使用和遊戲幾乎不受影響。", keepNet: "錄製完全在本機進行，無需聯網。", keepOn: "保持開啟", keepOff: "仍然關閉", bootOn: "開啟", bootLater: "以後再說", bootBlocked: "Windows 沒有允許。請在工作管理員 > 啟動應用程式裡開啟 DeskMemory。",
-    todoT: "待辦", autoTodo: "幫我找待辦", autoTodoNote: "AI 自動記錄你答應他人的事項，完成後自動勾選。",
+    todoT: "待辦", autoTodo: "幫我找待辦", autoTodoNote: "從郵件和聊天裡找出沒回覆的訊息、答應過的事和快到的期限。加入待辦後，做完會自動勾選。",
     diaryModel: "AI 整理模型", diaryModelNote: "用於每日小結、週報和待辦檢查。", saved: "已儲存", plan: "方案", free: "免費版", pro: "Pro", trial: "Pro（免費試用到 {0}）",
     comped: "Pro（贈送）", usedToday: "今天已用 {0} / {1} 點", usedMonth: "本期已用 {0} / {1} 點", usedGift: "新人點數已用 {0} / {1}", welPlanLegacy: "新人禮包 · 贈送點數永久有效", welPlan: "新人禮包 · 30 天", subWelcomeLegacy: "免費贈送 {0} 點，永久有效。問 AI 和聊天共用，一次性發放。", subWelcome: "贈送 {0} 點，問 AI 和聊天共用，領取後 30 天有效。",
     signInTitle: "登入後才能「問 AI」", signInBody: "使用 Google 登入。提問時僅傳送與問題相關的內容，並預先遮蓋密碼、卡號等資訊；錄製內容始終保留在本機。",
@@ -7267,6 +7271,18 @@ const ICON = {
   box: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7h18v13H3zM3 7l2-3h14l2 3M9 12h6"/></svg>`,
 };
 const repMark = (o) => o.repeat ? `<span class="rrep" title="${esc(t("rp_" + o.repeat))}">${cxIcon("🔁")}</span>` : "";
+// 12-21: what kind of loose end, their own words, where and when: enough to decide without opening the screenshot.
+const FOUND_KIND = {reply:["Needs a reply","等你回复","等你回覆"], promise:["You promised","你答应的","你答應的"],
+  chase:["No answer yet","还没有下文","還沒有下文"], due:["Deadline","有截止日期","有截止日期"]};
+const FOUND_APP = {wechat:["WeChat","微信","微信"], wecom:["WeCom","企业微信","企業微信"], dingtalk:["DingTalk","钉钉","釘釘"], feishu:["Feishu","飞书","飛書"],
+  messages:["Messages","信息","訊息"], webmail:["Email","邮件","郵件"], mail:["Mail","邮件","郵件"], qq:["QQ"], line:["LINE"], gchat:["Google Chat"], linkedin:["LinkedIn"], whatsapp:["WhatsApp"], kakaotalk:["KakaoTalk"]};
+function foundWhere(o) {
+  const f = (o.key || "").split("|")[0], name = FOUND_APP[f], day = iso(new Date(o.asked * 1000));
+  if (!f || !o.asked) return localPrice("Source","来源","來源");
+  return (name ? localPrice(...name) || name[0] : f[0].toUpperCase() + f.slice(1)) + " · " + dueDay(day) + (day === todayIso() ? " " + fmt(o.asked, false) : "");
+}
+// "Carlos Ruiz · Ask Carlos again ...": the name once is enough.
+const foundNamed = (o) => !o.who || o.text.includes(o.who) || o.who.split(/\s+/).some(w => w.length > 2 && o.text.includes(w));
 function foundSection(items, home = false) {
   if (!items.length) return "";
   const add = localPrice("Add to to-dos", "加入待办", "加入待辦");
@@ -7277,8 +7293,9 @@ function foundSection(items, home = false) {
     ${home ? `<div class="foundHead">${cxIcon("✨")} <span>${t("tdFound")}</span></div>` : ""}
     <div class="foundHint">${hint}</div>
     ${items.slice(0,home ? 2 : items.length).map((o,i) => `<div class="foundRow">
-      <div class="foundText">${o.who && !o.text.includes(o.who) ? esc(o.who)+" · " : ""}${esc(o.text)}</div>
-      <div class="foundActions">${o.screen_id ? `<button data-found-src="${i}" title="${t("tdFound")}">${cxIcon("🖼")} ${localPrice("Source","来源","來源")}</button>` : ""}
+      <div class="foundText">${FOUND_KIND[o.kind] ? `<span class="foundKind ${o.kind}">${localPrice(...FOUND_KIND[o.kind])}</span>` : ""}${foundNamed(o) ? "" : esc(o.who)+" · "}${esc(o.text)}</div>
+      ${o.key && o.quote ? `<div class="foundQuote" title="${esc(o.quote)}">“${esc(o.quote)}”</div>` : ""}
+      <div class="foundActions">${o.screen_id ? `<button data-found-src="${i}" title="${localPrice("See the screenshot","查看来源截图","查看來源截圖")}">${cxIcon("🖼")} ${foundWhere(o)}</button>` : ""}
       <button data-ignore="${i}">${ignore}</button><button data-accept="${i}">＋ ${add}</button></div></div>`).join("")}
     ${home && items.length>2 ? `<button data-found-more>${t("tdMore", items.length-2)} →</button>` : ""}
   </section>`;
