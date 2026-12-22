@@ -1,1 +1,1 @@
-lab/icons.py FHD_100
+lab/icons.py UHD_150
