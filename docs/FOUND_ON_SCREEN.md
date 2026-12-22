@@ -29,8 +29,9 @@ sent the matching lines to the AI and showed whatever came back. Four things wen
    three weeks or when "Find to-dos for me" is turned off.
 
    Windows' recognition guesses at letters under about 20 pixels (100% and 125% display scaling) and leaves
-   out two or three Chinese characters that stand alone. So with automatic AI on, the message area is read
-   once more with its letters enlarged to 28 pixels when they are smaller than 19, about 0.2 to 0.3 s and only
+   out two or three Chinese characters that stand alone. Lines with Chinese are read enlarged anyway
+   ([measured](../benchmarks/small-letters)). With automatic AI on, the message area is also read once more as a
+   whole with its letters enlarged to 28 pixels when they are smaller than 19, about 0.2 to 0.3 s and only
    when something in it changed. A name over a chat or a one-word answer is shown to it twelve times at once,
    in four ways, and what most of them say counts (10 ms).
 3. **Who is waiting for whom.** `talks.waiting()` puts the screenshots of a week together per
@@ -75,10 +76,11 @@ sent the matching lines to the AI and showed whatever came back. Four things wen
   | Windows display scaling | 100% | 125% | 150% | 200% |
   |---|---|---|---|---|
   | 99 drawn pages (in Edge) read right, 21 Dec in the evening | 73 | 89 | 92 | |
-  | now | 95 | 98 | 98 | 98 |
-  | of the 40 that should be, reach the AI now | 39 | 39 | 40 | 40 |
+  | now | 96 | 97 | 99 | 98 |
+  | of the 40 that should be, reach the AI now | 40 | 39 | 40 | 40 |
   | time for the second look per page, on GitHub's machine | 0.25 s | 0.23 s | 0.19 s | 0.02 s |
-  | 40 short Chinese names in a chat window: read at first | 18 | 24 | 32 | |
+  | 40 short Chinese names in a chat window: read at first, 21 Dec | 18 | 24 | 32 | |
+  | the same since every line is read enlarged | 29 | 36 | 39 | |
   | the same, shown twelve times | 38 | 37 | 40 | |
   | 140 short names, shown twelve times | 124 | 135 | 139 | 140 |
 
@@ -96,11 +98,11 @@ sent the matching lines to the AI and showed whatever came back. Four things wen
   along as a "maybe". Those come last and fill at most half of a request.
 * Three weeks with 1,000 chat screenshots a day: 4.6 MB, 0.14 ms to keep one, 0.4 s to go through a week.
 
-* The AI's judgement, 23 made-up conversations with gemini-3.8-flash on the owner's account: 21 right. Nothing
-  came up that shouldn't. It left out a bill due on January 8 (it is told now to keep those), and one of the
-  questions was a bad one.
+* The AI's judgement, 23 made-up conversations on the owner's account, 22 Dec: claude-haiku-5-5 23 right, gemini-3.8-flash
+  23 in two runs, gemini-3.5-flash-lite 22 (it left out a lease that was promised a week ago; what the user waits for
+  has an example in the instructions since). With all three nothing came up that shouldn't.
 
-Not measured: the models of the other plans (`--model`), and real mail and chat windows. Three tools for that:
+Not measured: real mail and chat windows. Three tools for that:
 
 ```
 python tools/found_screens.py           # draws 16 windows in two sizes and reads them with this computer's recognition
