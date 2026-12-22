@@ -1,2 +1,2 @@
-lab/final.py FHD_100
-lab/splits.py FHD_100
+lab/final.py FHD_125
+lab/splits.py FHD_125
