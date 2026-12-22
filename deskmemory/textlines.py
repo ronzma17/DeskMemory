@@ -30,6 +30,7 @@ from .textnorm import normalize
 
 CELL = 4                  # pixels: how finely a row is looked at
 TALLEST = 60              # higher than this is no line of text
+LESS = 3                  # so much smaller is the picture on which larger letters are looked for
 BUSY = 80_000             # so many beginnings of something on one screen are no text
 PLAIN = .3                # share of the most common color. Lines of text have .4 to .75, photos about 0
 # How large the letters are shown: half their height and so many pixels more, thus small ones grow most.
@@ -53,8 +54,41 @@ def _beside(mask: Image.Image, by: int) -> Image.Image:
 
 
 def find(img: Image.Image) -> tuple[list, list]:
-    """(the lines of text, the pictures), as boxes. Letters have upright edges close to each other."""
+    """(the lines of text, the pictures), as boxes."""
     gray = img.convert("L")
+    lines, pictures = _edges(gray)
+    # The strokes of large letters (a slide, a headline) stand too far apart to be seen as one line. On a picture
+    # a third as large they are small letters.
+    for x0, y0, x1, y1 in _edges(gray.reduce(LESS))[0]:
+        box = max(0, LESS * x0 - 6), max(0, LESS * y0 - 4), min(img.width, LESS * x1 + 6), min(img.height, LESS * y1 + 4)
+        wide, tall = box[2] - box[0], box[3] - box[1]
+        if tall < 30:
+            continue
+        inside = [q for q in (*lines, *pictures) if box[0] <= (q[0] + q[2]) / 2 < box[2] and box[1] <= (q[1] + q[3]) / 2 < box[3]]
+        if not any(q[3] - q[1] >= .6 * tall and q[2] - q[0] >= .8 * wide for q in inside) and _one_line(img.crop(box)):
+            lines = [q for q in lines if q not in inside] + [box]
+            pictures = [q for q in pictures if q not in inside]
+    return lines, pictures
+
+
+def _one_line(p: Image.Image) -> bool:
+    """One line of large letters, and not a portrait with a few lines of small ones."""
+    color, share = _paper(p)
+    if share <= PLAIN:
+        return False
+    ink = ImageChops.difference(p, Image.new("RGB", p.size, color)).convert("L").point([0] * 40 + [255] * 216)
+    large = small = 0
+    for x0, y0, x1, y1, n in _parts(ink, 6):
+        rows = _gaps(ink.crop((x0, 0, x1, p.height)).resize((1, p.height), _BOX).point([0] + [255] * 255).tobytes(), 1)
+        if max(b - a for a, b in rows) >= .6 * p.height and n < .8 * (x1 - x0) * (y1 - y0):
+            large += x1 - x0
+        else:
+            small += x1 - x0
+    return large > 2 * small
+
+
+def _edges(gray: Image.Image) -> tuple[list, list]:
+    """The same for letters up to TALLEST: they have upright edges close to each other."""
     w, h = gray.size
     across = w // CELL
     if across < 6 or h < 8:
@@ -169,26 +203,29 @@ def _letters(p: Image.Image, color, labels: list) -> Image.Image:
         elif x1 - x0 >= 3 and x1 >= w - 1:
             over += [(x0 - c, 0, x0, c), (x0 - c, h - c, x0, h)]
     # So are rows with a run longer than any stroke. Strokes of two letters may touch, but a drawn line has one color all along.
-    long = re.compile(rb"\xff{%d,}" % max(22, int(1.25 * h)))
+    line = max(22, int(1.25 * h))
+    long = re.compile(rb"\xff{%d,}" % min(line, 35))
     if long.search(data := ink.tobytes()):
         gray = p.convert("L")
         even = ImageChops.difference(gray, ImageChops.offset(gray, 1, 0)).point([255] * 5 + [0] * 251)
         data = ImageChops.darker(ink, even).tobytes()
-        blocks: list[list] = []                        # runs of the same width below each other
+        blocks: list[list] = []                        # [left, top, right, bottom, rows on end, the most of them]
         for y in range(h):
             for m in long.finditer(data[y * w:(y + 1) * w]):
                 x0, x1 = max(0, m.start() - 1), m.end()
-                over.append((x0, y, x1, y + 1))
+                if x1 - x0 >= line:
+                    over.append((x0, y, x1, y + 1))
                 for q in blocks:
                     if abs(q[0] - x0) <= 8 and abs(q[2] - x1) <= 8:
-                        q[0], q[2], q[3], q[4] = min(q[0], x0), max(q[2], x1), y + 1, q[4] + 1
+                        q[4] = q[4] + 1 if q[3] == y else 1
+                        q[0], q[2], q[3], q[5] = min(q[0], x0), max(q[2], x1), y + 1, max(q[5], q[4])
                         break
                 else:
-                    blocks.append([x0, y, x1, y + 1, 1])
-        for x0, y0, x1, y1, n in blocks:               # a frame has one or two such rows on top, a filled label many
-            if n >= 4 and n >= .22 * (y1 - y0) and y1 - y0 >= 12 and x1 - x0 < .95 * w:
+                    blocks.append([x0, y, x1, y + 1, 1, 1])
+        for x0, y0, x1, y1, _, most in blocks:         # filled: a button, a portrait. Bold strokes are not that thick
+            if most >= max(5, .2 * h) and y1 - y0 >= 12 and x1 - x0 < .95 * w:
                 labels.append((p.crop((x0, y0, x1, y1)), (x0, y0)))
-                over.append((max(0, x0 - 2), max(0, y0 - 2), x1 + 2, y1 + 2))
+                over.append((max(0, x0 - 2), 0, x1 + 2, h))
     if len(over) > 4:
         for box in over:
             p.paste(color, box)
@@ -216,11 +253,11 @@ def _letters(p: Image.Image, color, labels: list) -> Image.Image:
     return look() if dirty else ink
 
 
-def _parts(ink: Image.Image) -> list[tuple[int, int, int, int, float]]:
+def _parts(ink: Image.Image, room: int = 0) -> list[tuple[int, int, int, int, float]]:
     """What stands next to each other in a mask, with some room between: [(left, top, right, bottom, pixels with ink)]"""
     w, h = ink.size
     columns, out = ink.resize((w, 1), _BOX).tobytes(), []
-    for a, b in _gaps(columns, max(4, h // 7)):
+    for a, b in _gaps(columns, room or max(4, h // 7)):
         if box := ink.crop((a, 0, b, h)).getbbox():
             out.append((a + box[0], box[1], a + box[2], box[3], sum(columns[a:b]) * h / 255))
     return out
@@ -247,22 +284,24 @@ def _cut(p: Image.Image, inside: bool = False) -> list | None:
             bands = rows
     for top, bottom in bands:
         # An icon or a large number next to small letters: apart, or the letters would stay small.
-        groups: list[list] = []
-        for part in _parts(ink.crop((0, top, p.width, bottom))):
-            high = part[3] - part[1]
-            if groups and (max(high, groups[-1][4]) <= 18 or max(high, groups[-1][4]) <= 1.6 * min(high, groups[-1][4])):
-                g = groups[-1]
-                g[0], g[1], g[2], g[3] = g[0], min(g[1], part[1]), part[2], max(g[3], part[3])
-                if part[2] - part[0] >= 1.2 * high or g[5]:
-                    g[4], g[5] = (max(g[4], high) if g[5] and part[2] - part[0] >= 1.2 * high else g[4] if g[5] else high), True
-                else:
-                    g[4] = max(g[4], high)
+        groups: list[list] = []                        # [left, top, right, bottom, height of what is wide, of anything]
+        for x0, y0, x1, y1, n in _parts(ink.crop((0, top, p.width, bottom))):
+            wide, high = x1 - x0, y1 - y0
+            g = groups[-1] if groups else None
+            now = g and (g[4] or g[5])
+            letters = n < .8 * wide * high and high >= 6      # and not 一 or a dot, which go with their neighbors
+            if g and (not letters or not now or max(high, now) <= 18 or max(high, now) <= 1.6 * min(high, now)
+                      or max(wide, high) <= .45 * now):
+                g[0], g[1], g[2], g[3] = min(g[0], x0), min(g[1], y0), x1, max(g[3], y1)
             else:
-                groups.append([*part[:4], high, part[2] - part[0] >= 1.2 * high])
-        for x0, y0, x1, y1, high, _ in groups:
+                g = [x0, y0, x1, y1, 0, 0]
+                groups.append(g)
+            if letters:
+                g[4 if wide >= 1.2 * high else 5] = max(g[4 if wide >= 1.2 * high else 5], high)
+        for x0, y0, x1, y1, *high in groups:
             if x1 - x0 >= 5 and y1 - y0 >= 5:
                 at = max(0, x0 - 1), max(0, top + y0 - 1)
-                out.append((p.crop((*at, min(p.width, x1 + 1), min(p.height, top + y1 + 1))), at, color, high))
+                out.append((p.crop((*at, min(p.width, x1 + 1), min(p.height, top + y1 + 1))), at, color, high[0] or high[1] or y1 - y0))
     return out
 
 
