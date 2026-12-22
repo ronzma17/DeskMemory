@@ -171,6 +171,9 @@ screenshot ─► changed? (dHash) ─► OCR (Windows / Apple Vision) ─► en
 
 - **Change detection** uses a 256-bit perceptual hash. Smart storage also checks
   local changes such as a single new digit.
+- **Small letters:** Windows' OCR wants Chinese letters about twice as large as they are at
+  100% display scaling. Each line of text is found from its pixels and read once, enlarged:
+  93% of two-character words can be found instead of 66% ([measured](benchmarks/small-letters)).
 - **Search:** SQLite FTS5 with the trigram tokenizer, so IDs like `CMAU1234567`
   and Chinese text without spaces both match.
 - **AI:** the model calls local tools (search the screen text, read one screen,
