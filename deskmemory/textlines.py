@@ -169,7 +169,7 @@ def _letters(p: Image.Image, color, labels: list) -> Image.Image:
         elif x1 - x0 >= 3 and x1 >= w - 1:
             over += [(x0 - c, 0, x0, c), (x0 - c, h - c, x0, h)]
     # So are rows with a run longer than any stroke. Strokes of two letters may touch, but a drawn line has one color all along.
-    long = re.compile(rb"\xff{%d,}" % max(22, int(1.25 * min(h, 28))))
+    long = re.compile(rb"\xff{%d,}" % max(22, int(1.25 * h)))
     if long.search(data := ink.tobytes()):
         gray = p.convert("L")
         even = ImageChops.difference(gray, ImageChops.offset(gray, 1, 0)).point([255] * 5 + [0] * 251)
@@ -328,7 +328,7 @@ def plain_text(lines: list) -> str:
 def _differs(other: list, best: list, around: int = 8) -> list:
     """Where the second reading differs, with a few letters around it: enough to find it by, and the rest is there already."""
     a, b = [w for line in best for w in line], [w for line in other for w in line]
-    if not a or not b or plain_text(best) == plain_text(other):
+    if not a or plain_text(other) in ("", plain_text(best)):
         return []
     same = lambda x, y: next((i for i, (p, q) in enumerate(zip(x, y)) if p[0] != q[0]), min(len(x), len(y)))
     left, right = same(a, b), same(a[::-1], b[::-1])

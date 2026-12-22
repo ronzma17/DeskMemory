@@ -29,3 +29,9 @@ for way in ("before", "now", "now, one reading", "both"): print(f"   {way:<20} C
 print(f"   the same screen again: {cpu['now, the same again'] / N:.0f} ms of processor, {wall['now, the same again'] / N:.0f} ms;  of that English {0:.0f}"); print("  ", "; ".join(f"{a} {b / N:.0f}" for a, b in size.items()))
 off.sort(key=max); print(f"   places: {len(off)} lines checked, middle {max(off[len(off) // 2]):.1f} px off, 95% within {max(off[int(.95 * len(off))]):.1f}, worst {max(off[-1]):.1f}" if off else "   no places")
 print("   by page, before > one reading > now:", "; ".join(f"{n} {100 * v[1] / v[0]:.0f}>{100 * v[3] / v[0]:.0f}>{100 * v[2] / v[0]:.0f}" for n, v in per.items() if v[0]))
+size = Counter()
+for n in PAGES:
+    img = Image.open(SHOTS / f"{n}@{c}.png").convert("RGB"); e_text, _ = read(en, img); z_text, _ = read(zh, img); m.forget(); text, lines = m.recognize_full(img, ["zh-Hans-CN"]); best = text_of(m.last_lines); other = text[len(normalize(best)):]
+    size["English"] += len(normalize(e_text)); size["Chinese before"] += len(normalize(z_text)); size["now, best"] += len(normalize(best)); size["now, second"] += len(normalize(text_of(lines[len(m.last_lines):]))); size["lines before"] += len(z_text.split("\n")); size["best lines"] += len(m.last_lines); size["second lines"] += len(lines) - len(m.last_lines)
+print("characters:", {a: round(b / len(PAGES)) for a, b in size.items()}); from deskmemory.ocr import COMMON
+for n in ("office_en", "chat_en"): t = m.recognize_full(Image.open(SHOTS / f"{n}@{c}.png").convert("RGB"), ["zh-Hans-CN"])[0]; print(n, [r for r in re.findall(r"[\u3400-\u9fff]{2,}", t) if set(r) & COMMON])
