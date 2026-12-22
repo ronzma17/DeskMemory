@@ -139,3 +139,21 @@ def test_a_short_chinese_name_is_not_read_as_english():
     assert reads("ilJ", "刘 芳", "") == "刘芳" and reads("BJjj", "孙 丽") == "孙丽"
     assert reads("Dana Li", "Dana L i") == "DanaLi"
     assert reads("", "") == "" and reads("BL 774201", "") == "BL774201"
+
+
+def test_places_are_where_the_words_are():
+    """12-21: on a chat of two messages Windows saw a tilt of 6 degrees that wasn't there. The places it gave
+    were 50 pixels beside the words, and so would a black box over a password have been."""
+    from deskmemory.ocr import turned_back
+    given = [[("柜", (1451, 1385, 38, 34)), ("行", (1696, 1412, 36, 33))], [("好", (152, 1530, 37, 33)), ("谢", (259, 1542, 36, 33))]]      # as Windows said
+    turned = turned_back(given, -6.35, (1975, 2150))
+    for line in turned:
+        assert abs(line[0][1][1] - line[1][1][1]) < 3                      # level again
+        assert [t for t, _ in line] in (["柜", "行"], ["好", "谢"])
+    (x, y, w, h) = turned[0][0][1]
+    assert abs(x - 1485) < 4 and abs(y - 1329) < 4 and (w, h) == (38, 34)    # where the bubble is in the picture
+    assert turned_back(given, 0.0, (10, 10)) is given and turned_back(given, None, (10, 10)) is given
+    assert turned_back([[("x", (0, 0, 40, 20))]], 3, (400, 300))[0][0][1][1] == 0            # never outside the picture
+    # Turned there and back: the same.
+    there = turned_back(given, 2.5, (1975, 2150))
+    assert all(abs(p - q) < 1e-6 for a, b in zip(turned_back(there, -2.5, (1975, 2150)), given) for (_, c), (_, d) in zip(a, b) for p, q in zip(c, d))

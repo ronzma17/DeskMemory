@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import math
 import re
 import sys
 
@@ -74,8 +75,26 @@ class WindowsOcr:
         lines = [[(w.text, (w.bounding_rect.x, w.bounding_rect.y,
                             w.bounding_rect.width, w.bounding_rect.height))
                   for w in line.words] for line in result.lines]
+        lines = turned_back(lines, result.text_angle, (bitmap.pixel_width, bitmap.pixel_height))
         # One line of screen text per line of output (result.text joins with spaces).
         return clean_text("\n".join(line.text for line in result.lines)), lines
+
+
+def turned_back(lines: list, degrees: float | None, size: tuple[int, int]) -> list:
+    """Where the words are in the picture. Windows levels a tilted picture before it reads, turning it
+    around its middle, and gives the places on the levelled one. Nearly empty screens (a login page, a
+    chat of two words) look tilted to it by some degrees when they aren't: the places were up to 33
+    pixels off, and so was the black box over a password (12-21)."""
+    if not degrees or abs(degrees) < .02:
+        return lines
+    a, cx, cy = math.radians(degrees), size[0] / 2, size[1] / 2
+    cos, sin = math.cos(a), math.sin(a)
+
+    def place(x, y, w, h):
+        dx, dy = x + w / 2 - cx, y + h / 2 - cy
+        left, top = cx + dx * cos - dy * sin - w / 2, cy + dx * sin + dy * cos - h / 2
+        return max(0.0, min(left, size[0] - w)), max(0.0, min(top, size[1] - h)), w, h
+    return [[(t, place(*box)) for t, box in line] for line in lines]
 
 
 def encode_for_ocr(img: Image.Image) -> bytes:
