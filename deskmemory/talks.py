@@ -53,7 +53,8 @@ _CHAT_APPS = {"wechat": "wechat", "weixin": "wechat", "微信": "wechat", "wxwor
 # An AI assistant hands out things to do in every answer and ends with an offer to help. Nobody waits
 # for you there: neither on its own page nor where it is a contact among people (元宝, Meta AI, AI助理).
 _AI = (r"chat ?gpt|openai|claude|gemini|copilot|grok|perplexity|deep ?seek|qwen|doubao|yuanbao|codex|"
-       r"豆包|(?:腾讯|騰訊)?元[宝寶]|通[义義]千[问問]|文心一言|文小言|智[谱譜]清言|[讯訊][飞飛]星火")
+       r"豆包|(?:腾讯|騰訊)?(?:[元兀][宝寶]|兀玉)|通[义義]千[问問]|文心一言|文小言|智[谱譜]清言|[讯訊][飞飛]星火")
+# "兀玉": what Windows makes of 元宝, which loses its thin strokes on top.
 _ASSISTANT = re.compile(
     rf"(?:(?:google|microsoft|microsoft 365|m365|github|openai) )?(?:{_AI})(?: ?(?:ai|app|bot|code|beta|plus|pro|assistant|助手|[\d.]+|\((?:ai|app|bot)\)))*|"
     r"(?:meta|my|line|notion|slack|zoom|wps|ding|snapchat|钉钉|釘釘|飞书|飛書|微信|百度) ?a[il1|](?: \S{1,2}| with llama.*)?|"       # and a badge
@@ -518,6 +519,22 @@ def _bubble(img, thing, plain, side) -> tuple[int, int, int, int]:
     return (pieces[0][0], y0, pieces[-1][1], y1) if pieces else thing
 
 
+def _enlarge(piece: Image.Image, k: int, strong: bool = False) -> Image.Image:
+    """The piece k times as large, with some room around it. strong: black on white, and thin strokes
+    (which are drawn half as dark as thick ones) nearly as dark as the others."""
+    paper = (strong and _color(piece)) or piece.getpixel((0, 0))
+    big = piece.resize((piece.width * k, piece.height * k), Image.Resampling.BICUBIC)
+    if strong:
+        ink = ImageChops.difference(big, Image.new("RGB", big.size, paper)).convert("L")
+        most = ink.getextrema()[1] or 1
+        big = ink.point([255 - round(255 * min(1, v / most) ** .6) for v in range(256)]).convert("RGB")
+        paper = (255, 255, 255)
+    edge = (max(40, (400 - big.width) // 2), max(30, (120 - big.height) // 2))
+    canvas = Image.new("RGB", (big.width + 2 * edge[0], big.height + 2 * edge[1]), paper)
+    canvas.paste(big, edge)
+    return canvas
+
+
 class _Look:
     """A second, enlarged look at a small piece. At 100% Windows' recognition leaves out two or three
     Chinese characters that stand alone: a name on top of the chat, the answer "好". At three times the
@@ -539,11 +556,7 @@ class _Look:
                 return []
             self.left -= 1
             k = 3 if piece.height < 60 else 2
-            big = piece.resize((piece.width * k, piece.height * k), Image.Resampling.BICUBIC)
-            edge = (max(40, (400 - big.width) // 2), max(30, (120 - big.height) // 2))
-            canvas = Image.new("RGB", (big.width + 2 * edge[0], big.height + 2 * edge[1]), piece.getpixel((0, 0)))
-            canvas.paste(big, edge)
-            found = [(normalize(" ".join(str(t).strip() for t, _ in line)).strip(), max(b[3] for _, b in line) / k) for line in self.again(canvas, box) if line]
+            found = [(normalize(" ".join(str(t).strip() for t, _ in line)).strip(), max(b[3] for _, b in line) / k) for line in self.again(_enlarge(piece, k), box) if line]
             self.seen[key] = [f for f in found if _LETTERS.search(f[0])]
             while len(self.seen) > 300:
                 self.seen.popitem(last=False)

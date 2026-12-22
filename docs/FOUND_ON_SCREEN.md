@@ -63,11 +63,11 @@ sent the matching lines to the AI and showed whatever came back. Four things wen
   others, light and dark) in two sizes, read with Tesseract. The 29 the reader was written with: all right.
   The other 23 at the first try: 39 of 46 right; after fixing what they showed 44 of 46, the last two were
   not recognized at all by the text recognition used for the test.
-* The same with the recognition the app really uses (tools/found_screens.py draws 14 windows in two sizes):
-  macOS 27 of 28 on GitHub's machines; a real Windows PC with English and Chinese 24 of 28. At 100% Windows
-  leaves out two or three Chinese characters that stand alone, like the name over a chat or the answer "好",
-  and it reads "(12)" as "(1 2)". Since then such a piece is enlarged three times and read again, once: 28 of 28 on
-  the same PC.
+* The same with the recognition the app really uses (tools/found_screens.py, 14 and later 16 windows in two
+  sizes): macOS 31 of 32 on GitHub's machines; a real Windows PC with English and Chinese 24 of 28. At 100%
+  Windows leaves out two or three Chinese characters that stand alone, like the name over a chat or the answer
+  "好", and it reads "(12)" as "(1 2)". Since then such a piece is enlarged three times and read again, once: 28 of
+  28 on the same PC, then 30 of 32 with the two windows of an AI: it reads 元宝 as 兀玉, which now counts as 元宝.
 * With an AI in it: 47 more drawn windows in two sizes (Claude, ChatGPT, DeepSeek and 豆包 pages, 元宝, Meta AI,
   Copilot, DingTalk, Feishu and Slack assistants, an AI in a group, panels next to a mail, offered answers).
   Before this was looked at, five of the assistants among the contacts passed for people waiting for an answer.

@@ -5,7 +5,8 @@
 
 "Found on screen" depends on the text recognition of the computer. This draws the windows with the fonts
 installed here, reads them with the same recognition as the recorder, and checks what deskmemory/talks.py
-makes of them. Nothing of yours is read or sent. Safe to paste.
+makes of them. Where Chinese can be read it also tries 40 short names and messages: how many are read
+right at first, and how many when that piece is enlarged. Nothing of yours is read or sent. Safe to paste.
 """
 from __future__ import annotations
 
@@ -13,11 +14,12 @@ import re
 import sys
 import time
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from PIL import Image, ImageDraw, ImageFont  # noqa: E402
+from PIL import Image, ImageColor, ImageDraw, ImageFont  # noqa: E402
 
 from deskmemory import talks  # noqa: E402
 from deskmemory.talks import ME, THEM  # noqa: E402
@@ -33,6 +35,7 @@ VIOLET = dict(LIGHT, nav="#ebebeb", list="#f5f5f5", pane="#ffffff", bar="#ffffff
 BLUE = dict(LIGHT, nav="#e9e9eb", list="#f2f2f4", pane="#ffffff", bar="#ffffff", me="#0a7cff", them="#e9e9eb", ink_me="#ffffff")
 
 
+@lru_cache(None)
 def _font(size: int, han: bool):
     for name in HAN if han else LATIN:
         try:
@@ -40,6 +43,68 @@ def _font(size: int, han: bool):
         except OSError:
             continue
     return None
+
+
+class _WindowsPen:
+    """Text drawn by Windows itself, as most programs on the screen are: thicker than the same font drawn by Pillow."""
+    def __init__(self):
+        import win32con
+        import win32gui
+        import win32ui
+        self.ui, self.fonts = win32ui, {}
+        base = win32ui.CreateDCFromHandle(win32gui.GetDC(0))
+        self.dc, self.bitmap, self.size = base.CreateCompatibleDC(), win32ui.CreateBitmap(), (3200, 160)
+        self.bitmap.CreateCompatibleBitmap(base, *self.size)
+        self.dc.SelectObject(self.bitmap)
+        self.dc.SetBkMode(win32con.TRANSPARENT)
+        for han, text in ((False, "Windows"), (True, "王经理")):
+            test = Image.new("RGB", (400, 100), "#ffffff")
+            self.draw(test, 10, 10, text, 40, han, "#000000")
+            if not 300 < sum(test.convert("L").histogram()[:100]) < 20000:
+                raise RuntimeError("nothing was drawn")
+
+    def _use(self, px, han):
+        if (px, han) not in self.fonts:
+            self.fonts[px, han] = self.ui.CreateFont({"name": "Microsoft YaHei UI" if han else "Segoe UI", "height": -px, "weight": 400})
+        self.dc.SelectObject(self.fonts[px, han])
+
+    def width(self, text, px, han) -> float:
+        self._use(px, han)
+        return self.dc.GetTextExtent(text)[0]
+
+    def draw(self, img, x, y, text, px, han, ink):
+        self._use(px, han)
+        w, h = (min(a, b) for a, b in zip(self.dc.GetTextExtent(text), self.size))
+        paper = img.getpixel((min(max(0, int(x) - 1), img.width - 1), min(int(y), img.height - 1)))
+        color = lambda c: c[0] | c[1] << 8 | c[2] << 16
+        self.dc.FillSolidRect((0, 0, *self.size), color(paper))
+        self.dc.SetTextColor(color(ImageColor.getrgb(ink)))
+        self.dc.TextOut(0, 0, text)
+        drawn = Image.frombuffer("RGB", self.size, self.bitmap.GetBitmapBits(True), "raw", "BGRX", 0, 1)
+        img.paste(drawn.crop((0, 0, w, h)), (int(x), int(y)))
+
+
+class _Pen:
+    """The same by Pillow, where there is no Windows."""
+    def width(self, text, px, han) -> float:
+        return _font(px, han).getlength(text)
+
+    def draw(self, img, x, y, text, px, han, ink):
+        ImageDraw.Draw(img).text((x, y), text, font=_font(px, han), fill=ink)
+
+
+def _pen():
+    global PEN
+    if PEN is None:
+        try:
+            PEN = _WindowsPen() if sys.platform == "win32" else _Pen()
+        except Exception as e:
+            print(f"(drawn without Windows: {type(e).__name__}: {e})")
+            PEN = _Pen()
+    return PEN
+
+
+PEN = None
 
 
 class Screen:
@@ -56,11 +121,10 @@ class Screen:
         px, line, cx = max(8, round(size * self.k)), [], x * self.k
         for piece in re.findall(r"[\u2e80-\uffff]+|[^\u2e80-\uffff]+", s):
             han = piece[0] >= "\u2e80"
-            font = _font(px, han)
-            self.d.text((cx, y * self.k), piece, font=font, fill=fill)
+            _pen().draw(self.img, cx, y * self.k, piece, px, han, fill)
             at = cx
             for word in piece if han else re.findall(r"\S+|\s+", piece):
-                w = font.getlength(word)
+                w = _pen().width(word, px, han)
                 if word.strip():
                     line.append((word, (at, y * self.k, w, px * 1.1)))
                 at += w
@@ -70,7 +134,7 @@ class Screen:
 
     def width(self, s, size) -> float:
         px = max(8, round(size * self.k))
-        return sum(_font(px, p[0] >= "\u2e80").getlength(p) for p in re.findall(r"[\u2e80-\uffff]+|[^\u2e80-\uffff]+", s)) / self.k
+        return sum(_pen().width(p, px, p[0] >= "\u2e80") for p in re.findall(r"[\u2e80-\uffff]+|[^\u2e80-\uffff]+", s)) / self.k
 
 
 def chat(k, who, said, look, sub="", hint="", pictures=True, group=False):
@@ -177,6 +241,45 @@ def check(read, k: float, save: Path | None = None, again=None) -> tuple[list[st
     return right, wrong
 
 
+NAMES = ("王总 李姐 张伟 妈妈 爸爸 老婆 美玲 阿杰 小刘 陈房东 赵总 王经理 元宝 豆包 刘芳 孙丽 林峰 黄工 周姐 吴老师 "
+         "何总 高磊 宋佳 唐宁 许诺 韩雪 冯军 彭博 曾强 萧然 田野 董洁 袁泉 于洋 余华 叶子 苏苏 卢总 蒋工 老板娘").split()
+SAID = ("报价今天能给我吗？|合同盖章了没有？|柜子到了吗？|发票抬头发我一下|提单号是多少？|明天几点提柜？|钥匙放哪里了？|这个月房租转了吗？|把装箱单重新发一遍|周五之前能不能定下来？|"
+        "滞港费谁来付？|你帮我问问船公司|会议改到三点可以吗？|样品寄出去了吗？|记得带身份证|仓库的门锁修好没？|尾款什么时候结？|车牌号告诉我|帮我把快递拿上来|保险单要不要重开？").split("|")
+WAYS = (("3x", 3, False), ("3x strong", 3, True), ("2x", 2, False), ("2x strong", 2, True), ("4x strong", 4, True))
+
+
+def short_ones(read, again) -> list[str]:
+    """How well are short names (40) and messages read, at first and enlarged in one way or another?"""
+    from difflib import SequenceMatcher
+
+    from deskmemory.textnorm import normalize
+    plain = lambda t: re.sub(r"[\W_]+", "", normalize(t))
+    out = []
+    for k in (1, 1.25, 1.5):
+        score: dict[str, list] = {way: [0, 0.0, []] for way in ("at first", *(w[0] for w in WAYS))}
+        for n, name in enumerate(NAMES):
+            said = SAID[n % len(SAID)]
+            screen = chat(k, name, [(ME, "好的"), (THEM, said)], LIGHT if n % 3 else DARK)
+            where = {}
+            for line in screen.lines:                  # where they were drawn
+                x0, y0, x1, y1 = line[0][1][0], line[0][1][1], line[-1][1][0] + line[-1][1][2], line[0][1][1] + 1.35 * line[0][1][3]
+                where["".join(w for w, _ in line)] = tuple(int(v) for v in (x0 - 4 * k, y0 - 4 * k, x1 + 4 * k, y1 + 4 * k))
+            boxes = [(name, where[name]), (said, where[said])]
+            words = [(w, b) for line in read(screen) for w, b in line]
+            got = {"at first": ["".join(w for w, (x, y, a, b) in words if x0 <= x + a / 2 <= x1 and y0 <= y + b / 2 <= y1) for _, (x0, y0, x1, y1) in boxes]}
+            for way, times, strong in WAYS:
+                got[way] = ["".join(w for line in again(screen)(talks._enlarge(screen.img.crop(box), times, strong), box) for w, _ in line) for _, box in boxes]
+            for way, (a, b) in got.items():
+                right = plain(a) == plain(name)
+                score[way][0] += right
+                score[way][1] += SequenceMatcher(None, plain(b), plain(said), autojunk=False).ratio()
+                if not right:
+                    score[way][2].append(f"{name}>{plain(a) or '-'}")
+        out.append(f"{int(k * 100)}%: " + "; ".join(f"{way} {right}/{len(NAMES)} names, text {100 * text / len(NAMES):.1f}%" for way, (right, text, _) in score.items()))
+        out += [f"      {way}: {' '.join(wrong[:14])}" for way, (_, _, wrong) in score.items() if wrong and (way != "at first" or k == 1.5)]
+    return out
+
+
 def recognizer():
     """The recognition of this computer: (read, its languages, the second look), or None as the first."""
     try:
@@ -209,6 +312,10 @@ def main() -> int:
             print("  WRONG " + w)
         total = [total[0] + len(right), total[1] + len(wrong)]
     print(f"\n{total[0]} right, {total[1]} wrong")
+    if "zh" in name or sys.platform == "darwin":
+        t = time.perf_counter()
+        print(f"\nShort names and messages, drawn by {type(_pen()).__name__.strip('_')}:")
+        print("\n".join(short_ones(read, again)) + f"\n({time.perf_counter() - t:.0f} s)")
     return 0
 
 
