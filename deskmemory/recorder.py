@@ -474,6 +474,13 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     def _upkeep(s, do_keep: bool, do_backup: bool) -> None:
         st2 = Store(cfg.db_path)
         try:
+            if not st2.has_word_ends():
+                try:
+                    with _Compacting():   # one write of a few seconds: let no screenshot wait for it
+                        st2.index_word_ends()
+                    print("[search] two-character words are indexed now")
+                except Exception as e:    # searches keep reading every line until next time
+                    print(f"[search] index not built, will retry: {type(e).__name__}")
             if do_keep and retention.auto_due(st2):
                 try:
                     # We may have waited for a game or a manual cleanup to finish.
@@ -823,9 +830,10 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                     print(f"[keep] disk check: {type(e).__name__}")
                 do_keep = retention.auto_due(store)
                 do_backup = backup.backup_due(store, settings, time.time())
-                if (do_keep or do_backup) and b is not None and b < UPKEEP_MIN_BATTERY:
+                do_index = not store.has_word_ends()          # once, after an update
+                if (do_keep or do_backup or do_index) and b is not None and b < UPKEEP_MIN_BATTERY:
                     print(f"[keep] clean-up / backup waits: on battery ({b:.0f}%)")
-                elif do_keep or do_backup:
+                elif do_keep or do_backup or do_index:
                     upkeep_busy.set()
                     threading.Thread(target=upkeep, args=(settings, do_keep, do_backup),
                                      name="upkeep", daemon=True).start()

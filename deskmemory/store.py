@@ -10,7 +10,9 @@ storing each screenshot's full text we store:
 
 Trigram indexes every 3-character slice, so substring search works for
 Chinese (no spaces between words) and for IDs like "CMAU1234567".
-Queries shorter than 3 characters fall back to a LIKE scan.
+Two-character words (most Chinese words) are found as the start of a slice,
+plus a small index of how lines end. Other queries shorter than 3 characters
+look through the newest screenshots first, then read every line.
 """
 from __future__ import annotations
 
@@ -294,6 +296,49 @@ def next_id_sql(table: str) -> str:
             f"coalesce((SELECT CAST(value AS INTEGER) FROM meta WHERE key='retired:{table}'), 0)) + 1")
 
 
+# Two-character words. Every trigram that STARTS with one is in the trigram index, with its
+# rows, so that finds the word anywhere but at the end of a text. The last two characters,
+# if one of them is Chinese, Japanese or Korean, get a small index of their own. Partial:
+# Latin text costs nothing. About 0.7% of a long history.
+_CJK_FROM = "\u2e80"
+_SEARCHED = {"lines": "text", "file_events": "search_text", "web_visits": "search_text"}
+
+
+def _tail_index(table: str) -> str:
+    col = _SEARCHED[table]
+    return (f"CREATE INDEX IF NOT EXISTS idx_{table}_tail ON {table}(substr({col}, -2) COLLATE NOCASE)"
+            f" WHERE {_ends_in_cjk(col)}")
+
+
+def _ends_in_cjk(col: str) -> str:
+    return f"max(substr({col}, -2, 1), substr({col}, -1)) >= '{_CJK_FROM}'"
+
+
+# Two ways to put matches in time order. Following every link of the matching lines costs
+# about 1 us per link, wherever in the history they are. Walking back through screenshots
+# costs 10-20 us each, found or not, and can stop early. So: follow a few links at once, look
+# for frequent words on the newest screenshots, and follow links again for anything older.
+_FEW_LINKS = 5_000
+_SOME_LINKS = 60_000
+_MANY_LINES = 4_000
+_RECENT_FRAMES = 1_000
+
+# The reverse index stores (capture_id, line_id) in order. Pick just the first matching line
+# of each capture: the smallest ID, whichever of the tests below finds it.
+_MATCHING = (" FROM captures c INDEXED BY idx_captures_ts"
+             " CROSS JOIN capture_lines cl INDEXED BY idx_capture_lines_capture"
+             " ON cl.capture_id=c.id AND cl.line_id={}"
+             " WHERE c.ts >= ? AND c.ts < ?")
+# Unary + makes IN a membership test, avoiding a loop over every matching line in the
+# entire history for each capture. SQLite gathers those lines once, on the first row.
+_MEMBER = ("(SELECT x.line_id FROM capture_lines x INDEXED BY idx_capture_lines_capture"
+           " WHERE x.capture_id=c.id AND +x.line_id IN ({}) ORDER BY x.line_id LIMIT 1)")
+_LISTED = "SELECT value FROM json_each(?)"
+# The same answer from the text of this one capture. Costs nothing before the first row.
+_DIRECT = ("(SELECT x.line_id FROM capture_lines x INDEXED BY idx_capture_lines_capture"
+           " CROSS JOIN lines l ON l.id=x.line_id"
+           " WHERE x.capture_id=c.id AND l.text LIKE ? ESCAPE '\\' ORDER BY x.line_id LIMIT 1)")
+
 CACHE_MB = 64  # see Store.__init__
 _LINE_BATCH = 128  # Bound temporary mappings and SQL parameter counts, even on large imports.
 
@@ -341,6 +386,8 @@ class Store:
             # segment target. Never rewrite an existing profile on startup.
             with self.conn:
                 self.conn.execute("INSERT INTO lines_fts(lines_fts, rank) VALUES('pgsz', 3968)")
+        if fresh:
+            self.index_word_ends()  # older histories get it from the recorder's background upkeep
         # Columns added after a table already existed: CREATE TABLE IF NOT EXISTS
         # won't add them to an old table, so add them by hand.
         run_cols = {r[1] for r in self.conn.execute("PRAGMA table_info(runs)")}
@@ -349,6 +396,44 @@ class Store:
                 self.conn.execute(f"ALTER TABLE runs ADD COLUMN {col} INTEGER DEFAULT 0")
 
         self._repair_history()
+
+    def index_word_ends(self) -> bool:
+        """Add the indexes for two-character words to a history that predates them. Takes a
+        second or two per gigabyte and blocks other writers meanwhile, so opening a profile
+        never does it. Search works without them, by reading every line. True: built now."""
+        if self.has_word_ends():
+            return False
+        for table in _SEARCHED:
+            with self.conn:
+                self.conn.execute(_tail_index(table))
+        return True
+
+    def has_word_ends(self) -> bool:
+        return self.conn.execute("SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name IN ("
+                                 + ",".join("?" for _ in _SEARCHED) + ")",
+                                 [f"idx_{table}_tail" for table in _SEARCHED]).fetchone()[0] == len(_SEARCHED)
+
+    def _containing(self, query: str, table: str) -> tuple[str, tuple, bool]:
+        """(SQL, its arguments, indexed): ids, as `lid`, of the rows whose text contains the
+        normalized query. indexed: without reading every row. Some ids may come twice."""
+        if len(query) >= 3:
+            return (f"SELECT rowid AS lid FROM {table}_fts WHERE {table}_fts MATCH ?",
+                    ('"' + query.replace('"', '""') + '"',), True)
+        col = _SEARCHED[table]
+        if len(query) == 2 and max(query) >= _CJK_FROM and _caseless(query):
+            sql = (f"SELECT doc AS lid FROM temp.{table}_terms WHERE term >= ? AND term <= ?"
+                   f" UNION ALL SELECT id FROM {table} INDEXED BY idx_{table}_tail"
+                   f" WHERE substr({col}, -2) = ? COLLATE NOCASE AND {_ends_in_cjk(col)}")
+            args = (query.lower(), query.lower() + "\U0010ffff", query)
+            try:
+                # A view of the trigram index's own word list. Per connection, holds no data.
+                self.conn.execute(f"CREATE VIRTUAL TABLE IF NOT EXISTS temp.{table}_terms"
+                                  f" USING fts5vocab('main', '{table}_fts', 'instance')")
+                self.conn.execute(sql + " LIMIT 0", args)
+                return sql, args, True
+            except sqlcipher3.Error:
+                pass  # this history has no index of word ends yet
+        return f"SELECT id AS lid FROM {table} WHERE {col} LIKE ? ESCAPE '\\'", (_like(query),), False
 
     def _repair_history(self) -> None:
         """One upgrade for old installs: retention used to leave stale FTS postings."""
@@ -519,35 +604,32 @@ class Store:
         if not query or limit <= 0:
             return []
 
+        lo = since if since is not None else float("-inf")
+        hi = until if until is not None else float("inf")
+        if lo >= hi:
+            return []
         if line_ids is not None:
             # A substring search would reintroduce longer or embedded codes
             # already rejected when verifying the candidate's token boundaries.
             if not line_ids:
                 return []
             source = "SELECT id AS lid FROM lines WHERE id IN (" + ",".join("?" for _ in line_ids) + ")"
-            args = line_ids
-        elif len(query) >= 3:
-            arg = '"' + query.replace('"', '""') + '"'
-            source = "SELECT rowid AS lid FROM lines_fts WHERE lines_fts MATCH ?"
-            args = (arg,)
+            args, indexed, like = line_ids, True, None
         else:
-            arg = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-            source = "SELECT id AS lid FROM lines WHERE text LIKE ? ESCAPE '\\'"
-            args = (arg,)
-        lo = since if since is not None else float("-inf")
-        hi = until if until is not None else float("inf")
-        if lo >= hi:
-            return []
+            # Prepared before the read transaction below, which is always rolled back.
+            with self.lock:
+                source, args, indexed = self._containing(query, "lines")
+            like = _like(query) if len(query) < 3 or _caseless(query) else None
 
         # Keep lookups of line IDs, captures and snippets on the same snapshot.
         # Cleanup on a second connection can delete a line between queries.
         # Release only a read transaction we own, even on an early return.
         with self.lock:
             if self.conn.in_transaction:
-                return self._search_hits(source, args, query, limit, lo, hi, group_episodes)
+                return self._search_hits(source, args, query, limit, lo, hi, group_episodes, like, indexed)
             self.conn.execute("BEGIN")
             try:
-                return self._search_hits(source, args, query, limit, lo, hi, group_episodes)
+                return self._search_hits(source, args, query, limit, lo, hi, group_episodes, like, indexed)
             finally:
                 self.conn.rollback()
 
@@ -597,7 +679,52 @@ class Store:
                 return hits, lo
         return hits, hi
 
-    def _search_hits(self, source, args, query, limit, lo, hi, group_episodes) -> list[Hit]:
+    def _recent_from(self, lo, hi, frames):
+        """Start of the newest `frames` screenshots in [lo, hi). lo: there are no more than that."""
+        row = self.conn.execute("SELECT ts FROM captures INDEXED BY idx_captures_ts WHERE ts >= ? AND ts < ?"
+                                " ORDER BY ts DESC LIMIT 1 OFFSET ?", (lo, hi, frames)).fetchone()
+        # Every screenshot of that same instant belongs to the older part.
+        return lo if row is None else max(lo, math.nextafter(row[0], math.inf))
+
+    def _frames(self, match, args, lo, hi):
+        """Walk back through [lo, hi): screenshots for which `match` finds a line, newest first."""
+        if lo < hi:
+            yield from self._rows("SELECT c.id, c.ts, c.app, cl.line_id, c.image_path, c.window_title"
+                                  + _MATCHING.format(match) + " ORDER BY c.ts DESC, c.id DESC", (*args, lo, hi))
+
+    def _linked(self, lids, lo, hi):
+        """The same rows from the links of these lines (a JSON list), however old they are."""
+        return self._rows(
+            "SELECT c.id, c.ts, c.app, m.lid, c.image_path, c.window_title FROM"
+            " (SELECT capture_id AS cid, min(line_id) AS lid FROM capture_lines"
+            f"  WHERE line_id IN ({_LISTED}) GROUP BY capture_id) m"
+            " CROSS JOIN captures c ON c.id = m.cid WHERE c.ts >= ? AND c.ts < ? ORDER BY c.ts DESC, c.id DESC",
+            (lids, lo, hi))
+
+    def _rows(self, sql, args):
+        rows = self.conn.execute(sql, args)
+        try:
+            yield from rows
+        finally:
+            rows.close()
+
+    def _links(self, lids, limit):
+        return self.conn.execute("SELECT count(*) FROM (SELECT 1 FROM capture_lines"
+                                 f" WHERE line_id IN ({_LISTED}) LIMIT ?)", (lids, limit)).fetchone()[0]
+
+    def _search_hits(self, source, args, query, limit, lo, hi, group_episodes, like, indexed) -> list[Hit]:
+        """like: a pattern that means exactly the same as `source`, or None. indexed: `source`
+        finds its lines without reading them all."""
+        def answer(frames, *first):
+            return self._sightings(frames, query, limit, group_episodes, *first)
+
+        few = _RECENT_FRAMES
+        if not indexed:
+            # Reading every line costs as much as looking at (lines / 85) screenshots directly.
+            # Try a quarter of that first. A short range, such as one day, ends there.
+            few = max(few, (self.conn.execute("SELECT max(id) FROM lines").fetchone()[0] or 0) // 340)
+            if self._recent_from(lo, hi, few) == lo:
+                return answer(self._frames(_DIRECT, (like,), lo, hi))
         # Sparse matches (typically an exact reference number) can jump straight
         # from the trigram index to the few captures involved. Bound the probe by
         # *links*, not distinct lines: a single menu label can occur on every frame.
@@ -606,47 +733,47 @@ class Store:
             " CROSS JOIN capture_lines cl ON cl.line_id = m.lid LIMIT 769", args).fetchall()
         if not probe:
             return []
-        hits: list[Hit] = []
-        line_for_hit = []
         if len(probe) <= 768:
             matched = {}
             for cid, lid in probe:
                 matched[cid] = min(lid, matched.get(cid, lid))
             slots = ",".join("?" for _ in matched)
-            rows = self.conn.execute(
+            return answer(((cid, ts, app, matched[cid], path, title) for cid, ts, app, path, title in self._rows(
                 f"SELECT id, ts, app, image_path, window_title FROM captures WHERE id IN ({slots}) AND ts >= ? AND ts < ?"
-                " ORDER BY ts DESC, id DESC", (*matched, lo, hi))
-            frames = ((cid, ts, app, matched[cid], path, title) for cid, ts, app, path, title in rows)
-        else:
-            # The reverse index stores (capture_id, line_id) in order. Pick
-            # just its first matching line per capture. That is the same
-            # minimum ID as the sparse path, even for multi-line matches.
-            # Unary + makes IN a membership test, avoiding a loop over every
-            # matching line in the entire history for each capture.
-            match = ("(SELECT x.line_id FROM capture_lines x INDEXED BY idx_capture_lines_capture"
-                     f" WHERE x.capture_id=c.id AND +x.line_id IN ({source})"
-                     " ORDER BY x.line_id LIMIT 1)")
-            # One recurring menu label can fill the probe. Verify uniqueness
-            # before replacing the correlated lookup with a direct index seek.
-            if probe[0][1] == probe[-1][1]:
-                ids = self.conn.execute(f"{source} LIMIT 2", args).fetchall()
-                if len(ids) == 1:
-                    match, args = "?", ids[0]
-            clause = (" FROM captures c INDEXED BY idx_captures_ts"
-                      " CROSS JOIN capture_lines cl INDEXED BY idx_capture_lines_capture"
-                      f" ON cl.capture_id=c.id AND cl.line_id={match}"
-                      " WHERE c.ts >= ? AND c.ts < ?")
-            if group_episodes and match == "?":
-                hits, hi = self._single_runs(clause, args[0], lo, hi, limit)
-                line_for_hit = [args[0]] * len(hits)
-            rows = self.conn.execute(
-                "SELECT c.id, c.ts, c.app, cl.line_id, c.image_path, c.window_title" + clause +
-                " ORDER BY c.ts DESC, c.id DESC", (*args, lo, hi))
-            frames = rows
+                " ORDER BY ts DESC, id DESC", (*matched, lo, hi))))
+        near = (_DIRECT, (like,)) if like else (_MEMBER.format(source), args)
+        if indexed:
+            lids = {x for (x,) in self.conn.execute(f"SELECT lid FROM ({source}) LIMIT {_MANY_LINES}", args)}
+            if len(lids) < _MANY_LINES:  # that is all of them: never gather them again
+                source, args = _LISTED, (json.dumps(sorted(lids)),)
+                if self._links(*args, _FEW_LINKS + 1) <= _FEW_LINKS:
+                    return answer(self._linked(*args, lo, hi))
+                if len(lids) == 1:
+                    # One recurring menu label: a direct index seek replaces the membership test.
+                    hits = []
+                    if group_episodes:
+                        hits, hi = self._single_runs(_MATCHING.format("?"), *lids, lo, hi, limit)
+                    return answer(self._frames("?", tuple(lids), lo, hi), hits, [*lids] * len(hits))
+                near = _MEMBER.format(source), args
+        recent = lo if self._recent_from(lo, hi, 4 * few) == lo else self._recent_from(lo, hi, few)
 
-        # Build groups newest-first. The latest match owns the text and id.
-        # An older matching image can improve its illustration, never its identity.
-        hit = None
+        def frames():
+            yield from self._frames(*near, recent, hi)
+            if recent > lo:
+                every = json.dumps([x for (x,) in self.conn.execute(source, args)])
+                if self._links(every, _SOME_LINKS) < _SOME_LINKS:
+                    yield from self._linked(every, lo, recent)
+                else:
+                    yield from self._frames(_MEMBER.format(_LISTED), (every,), lo, recent)
+        return answer(frames())
+
+    def _sightings(self, frames, query, limit, group_episodes, hits=None, line_for_hit=None) -> list[Hit]:
+        """Build groups newest-first. The latest match owns the text and id.
+        An older matching image can improve its illustration, never its identity."""
+        hits: list[Hit] = hits or []
+        line_for_hit = line_for_hit or []
+        hit = last_day = best = None
+        crosses_midnight = want_image = False
         try:
             for cid, ts, app, lid, path, title in frames:
                 app = app or ""
@@ -677,7 +804,7 @@ class Store:
                 hits.append(hit)
                 line_for_hit.append(lid)
         finally:
-            rows.close()
+            frames.close()  # ends its query before the caller's read transaction ends
         # Only fetch the selected OCR lines. Batch them instead of querying
         # once per group or retransmitting long lines for every matching frame.
         for start in range(0, len(hits), 500):
@@ -754,46 +881,30 @@ class Store:
         query = normalize(query).strip()
         if not query:
             return []
-        if len(query) >= 3:
-            phrase = '"' + query.replace('"', '""') + '"'
-            ids = [r for (r,) in self.conn.execute(
-                "SELECT rowid FROM file_events_fts WHERE file_events_fts MATCH ?", (phrase,))]
-        else:
-            like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-            ids = [r for (r,) in self.conn.execute(
-                "SELECT id FROM file_events WHERE search_text LIKE ? ESCAPE '\\'", (like,))]
-
-        # path -> (time of the latest REAL event, or None if we only saw it in the
-        #          snapshot; time of the latest event of any kind)
-        seeds: dict[str, tuple[float | None, float]] = {}
-        if ids:
-            for path, real_ts, any_ts in self.conn.execute(
-                    f"SELECT path, MAX(CASE WHEN kind != 'snapshot' THEN ts END), MAX(ts)"
-                    f" FROM file_events WHERE id IN ({','.join('?' * len(ids))}) AND is_dir = 0"
-                    f" GROUP BY path", ids):
-                seeds[path] = (real_ts, any_ts)
         q = query.lower()
-        for ts, target in self.conn.execute("SELECT ts, target_path FROM web_downloads"):
-            if q in normalize(Path(target.replace("\\", "/")).name).lower():
-                real, latest = seeds.get(target, (None, 0.0))
-                seeds[target] = (max(real or 0.0, ts), max(latest, ts))
-        if not seeds:
-            return []
-
+        downloads = [(target, ts) for ts, target in self.conn.execute("SELECT ts, target_path FROM web_downloads")
+                     if q in normalize(target.replace("\\", "/").rstrip("/").rpartition("/")[2]).lower()]
+        source, args, _ = self._containing(query, "file_events")
         # Files with real activity (download, rename, move...) first, newest first;
-        # files we only know from the first-run snapshot after them.
-        order = sorted(seeds, key=lambda p: (seeds[p][0] is None,
-                                             -(seeds[p][0] or 0.0), -seeds[p][1]))
+        # files we only know from the first-run snapshot after them. SQLite sorts:
+        # a short word can match most of a disk, and only the first few are shown.
+        seeds = self.conn.execute(
+            "SELECT path FROM (SELECT path, CASE WHEN kind != 'snapshot' THEN ts END AS real, ts FROM file_events"
+            f" WHERE id IN ({source}) AND is_dir = 0"
+            " UNION ALL SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[1]') FROM json_each(?))"
+            " GROUP BY path ORDER BY MAX(real) IS NULL, MAX(real) DESC, MAX(ts) DESC, path", (*args, json.dumps(downloads)))
         trails: list[FileTrail] = []
         covered: set[str] = set()
-        for seed in order:
-            if seed in covered:
-                continue
-            paths = self._connected_paths(seed)
-            covered |= paths
-            trails.append(self._build_trail(paths))
-            if len(trails) >= limit:
-                break
+        try:
+            for seed, in seeds:
+                if len(trails) >= limit:
+                    break
+                if seed not in covered:
+                    paths = self._connected_paths(seed)
+                    covered |= paths
+                    trails.append(self._build_trail(paths))
+        finally:
+            seeds.close()
         return trails
 
     def _connected_paths(self, seed: str, cap: int = 100) -> set[str]:
@@ -926,18 +1037,12 @@ class Store:
         query = normalize(url_to_query(query)).strip()
         if not query:
             return []
-        if len(query) >= 3:
-            phrase = '"' + query.replace('"', '""') + '"'
-            where, arg = ("id IN (SELECT rowid FROM web_visits_fts WHERE web_visits_fts MATCH ?)",
-                          phrase)
-        else:
-            like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-            where, arg = "search_text LIKE ? ESCAPE '\\'", like
+        source, args, _ = self._containing(query, "web_visits")
         rows = self.conn.execute(
             f"""SELECT url, MAX(title), MAX(domain), MAX(browser), MIN(ts), MAX(ts),
                        COUNT(*), COALESCE(SUM(duration), 0)
-                FROM web_visits WHERE {where}
-                GROUP BY url ORDER BY MAX(ts) DESC LIMIT ?""", (arg, limit)).fetchall()
+                FROM web_visits WHERE id IN ({source})
+                GROUP BY url ORDER BY MAX(ts) DESC LIMIT ?""", (*args, limit)).fetchall()
         return [WebHit(*r) for r in rows]
 
     def delete_noise_web_visits(self) -> int:
@@ -1236,6 +1341,15 @@ class Store:
                         self.conn.execute("UPDATE captures SET window_title=? WHERE id=?", (safe, cid))
                 self._index_text(cid, text, None)  # title is already one of the lines
         return len(texts)
+
+
+def _like(query: str) -> str:
+    return "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def _caseless(query: str) -> bool:
+    """LIKE and the trigram index agree on every line: LIKE only ignores the case of a-z."""
+    return all(c.isascii() or c.lower() == c.upper() for c in query)
 
 
 def make_snippet(text: str, query: str, width: int = 30) -> str:

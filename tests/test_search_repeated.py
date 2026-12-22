@@ -110,6 +110,8 @@ def test_failed_search_releases_owned_snapshot_only(history, monkeypatch):
 
 @pytest.mark.parametrize("query", ["Total", "订单"])
 def test_single_line_runs_match_the_regular_scan_at_every_boundary(history, monkeypatch, query):
+    # A label on every screen for months has too many links to follow at once.
+    monkeypatch.setattr("deskmemory.store._FEW_LINKS", 0)
     # At five-second intervals a ten-minute sighting has 121 frames,
     # including the first and the last. Insert real shared OCR links.
     start = MIDNIGHT - 1800.25
