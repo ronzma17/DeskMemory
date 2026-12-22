@@ -1,0 +1,69 @@
+# Found on screen
+
+To-dos suggested from what was on the screen: messages nobody answered, things you said you would do,
+things you wait for, and deadlines. Rewritten on 2026-12-21.
+
+## Why
+
+The first version searched the day's text for thirteen phrases ("I'll send", "我会") in every program,
+sent the matching lines to the AI and showed whatever came back. Four things went wrong:
+
+| What you saw | Why |
+|---|---|
+| Trash talk from a game became a to-do | The phrases are as common in games and novels as at work |
+| An unanswered email was never found | It contains none of the phrases |
+| New suggestions over and over | Every update asked about the same screens and got new words for them; ignoring compared words only |
+| Suddenly nothing at all | Touching any to-do of a day froze that day's list, so later finds never showed |
+| "Send it to the other party after the notice" | The AI saw one line of about 60 characters, without who or what |
+
+## How it works now
+
+1. **Only where people write to each other.** `talks.source()` is a list of mail and chat programs and
+   sites. Games, videos, feeds, novels, AI chats, code and terminals are never looked at. Discord: only
+   direct messages. Private windows: never.
+2. **Read like a person reads.** Right after text recognition the positions of the words are known.
+   `talks.read()` finds the pane with the messages, who they are with, which side each message is on
+   and what stands at the end. About 3 ms per screenshot, all on this computer. The last eight messages
+   are kept next to the screenshot in the encrypted database, are deleted with it, and are gone after
+   three weeks or when "Find to-dos for me" is turned off.
+3. **Who is waiting for whom.** `talks.waiting()` puts the screenshots of a week together per
+   conversation and looks at how each one ends:
+
+   | Kind | When |
+   |---|---|
+   | reply | They asked and got no answer for 3 hours (45 minutes when it says today / urgent) |
+   | promise | You said you would, or said "ok" to a request, and nothing shows it is done |
+   | chase | You wait for something for 2 working days (chat) or 3 (email) |
+   | due | An automatic email names a date to pay or renew. Everything else automatic is left out |
+
+   Not while you are in that conversation. In a group only when you are named, or everybody has to do it
+   by a given time. An old email opened to look something up is not news.
+4. **The AI decides,** together with the daily summary, so it costs no extra request: at most eight
+   conversations and 2,400 characters, passwords and numbers blacked out as everywhere. It is told that
+   an empty answer is a good answer.
+5. **Checks on the answer.** It must name a conversation it was shown. Words that say neither who nor
+   what are refused, and so are amounts and IDs that are not in the conversation.
+6. **Never twice.** Each message is judged once (`found-log`), whatever words the AI finds for it. A "no"
+   gets one more look a day later. Ignoring sticks to the message; two ignored from one conversation
+   keep it quiet for a month.
+7. **A few, and they leave by themselves.** Three new ones a day, five at a time. Gone when you answered,
+   when they answered, when the screenshot is deleted, and after 3 to 14 days.
+
+## Measured (made-up screens and messages only)
+
+* Reading: 52 drawn windows (WeChat, WhatsApp, Teams, Slack, Outlook, Gmail, DingTalk, QQ, LINE, Telegram and
+  others, light and dark) in two sizes, read with Tesseract. The 29 the reader was written with: all right.
+  The other 23 at the first try: 39 of 46 right; after fixing what they showed 44 of 46, the last two were
+  not recognized at all by the text recognition used for the test.
+* Wording: of 40 requests and promises written after the patterns, 26 were recognized, 9 more reached the AI as
+  a "maybe" and 5 did not (added since). Other messages: none recognized as either, nearly all of theirs go
+  along as a "maybe". Those come last and fill at most half of a request.
+* Three weeks with 1,000 chat screenshots a day: 4.6 MB, 0.14 ms to keep one, 0.4 s to go through a week.
+
+Not measured: the AI's own judgement (no model was available where this was written), and the text
+recognition of Windows and macOS on real mail and chat windows. Two tools for that:
+
+```
+python tools/found_eval.py              # 21 made-up conversations through your AI: uses 3 daily updates
+python tools/day_report.py 2026-12-22   # counts only: how many mail and chat screens could be read
+```

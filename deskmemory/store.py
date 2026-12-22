@@ -69,6 +69,13 @@ CREATE TABLE IF NOT EXISTS capture_lines (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_capture_lines_capture ON capture_lines(capture_id);
 
+-- 12-21: the end of the email or chat on a screenshot: who with, and the last messages with their
+-- side (talks.py). Kept for three weeks. The trigger removes it with its screenshot, whichever way
+-- that is deleted.
+CREATE TABLE IF NOT EXISTS talks (capture_id INTEGER PRIMARY KEY, data TEXT NOT NULL);
+CREATE TRIGGER IF NOT EXISTS talk_forgotten AFTER DELETE ON captures BEGIN
+    DELETE FROM talks WHERE capture_id = OLD.id; END;
+
 -- content='lines': the index reads text from `lines` instead of keeping its own copy.
 -- We search for literal phrases and never rank by document length. New
 -- profiles can omit token counts while keeping all trigram positions.
@@ -1162,7 +1169,7 @@ class Store:
             for fts in ("lines_fts", "file_events_fts", "web_visits_fts"):
                 self.conn.execute(f"INSERT INTO {fts} ({fts}) VALUES ('delete-all')")
             self.conn.execute("DELETE FROM meta WHERE key LIKE 'diary:%' OR key LIKE 'loops:%'"
-                              " OR key IN ('dismissed-loops', 'loops_checked_at', 'todo_lists', 'todo_when',"
+                              " OR key IN ('dismissed-loops', 'found-log', 'loops_checked_at', 'todo_lists', 'todo_when',"
                               " 'todo_when_cursor', 'todo_alerted', 'notes', 'favs', 'favs_items', 'favs_order',"
                               " 'kept_shots', 'day_pins', 'lib_pins', 'pinned_chats', 'notices', 'storage_metrics_v1')")
         return paths

@@ -21,7 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from deskmemory import budget, storage_metrics  # noqa: E402
+from deskmemory import budget, diary, storage_metrics, talks  # noqa: E402
 from deskmemory.config import Config  # noqa: E402
 from deskmemory.store import Store  # noqa: E402
 
@@ -116,6 +116,34 @@ def search_times(store, texts: list[str], each: int = 25, seed: int = 7) -> list
     return out
 
 
+def found_on_screen(store, since: float, until: float) -> list[str]:
+    """How well emails and chats are read for "Found on screen", and what became of it. Counts only."""
+    until = min(until, time.time())
+    shown, read, sides, by = Counter(), Counter(), Counter(), Counter()
+    noted = {cid: talk for cid, _, talk in talks.recent(store, since, until)}
+    for cid, app, title in store.conn.execute("SELECT id, app, window_title FROM captures WHERE ts >= ? AND ts < ?", (since, until)):
+        family = talks.source(app, title)[1]
+        if family:
+            shown[family] += 1
+            read[family] += cid in noted
+    if not shown:
+        return []
+    for talk in noted.values():
+        sides[talk["m"][-1][0]] += 1
+        by["groups"] += bool(talk["g"])
+        by["written by a program"] += bool(talk.get("x"))
+        by["marked as answered"] += bool(talk.get("a"))
+    out = ["Found on screen (counts only, no names):",
+           "  emails and chats read: " + ", ".join(f"{f} {read[f]} of {n}" for f, n in shown.most_common()),
+           f"  last word: theirs {sides[talks.THEM]}, yours {sides[talks.ME]}, unknown {sides[talks.UNKNOWN]}; "
+           + ", ".join(f"{k} {n}" for k, n in by.items() if n)]
+    open_now = Counter(w["kind"] for w in talks.waiting(store, until))
+    log = [x for x in diary._found_log(store, time.time()) if since <= x["ts"] < until]
+    out.append("  still open at the end: " + (", ".join(f"{k} {n}" for k, n in open_now.most_common()) or "none")
+               + "; judged by the AI: " + (", ".join(f"{k} {n}" for k, n in Counter(x["v"] for x in log).most_common()) or "none yet"))
+    return out
+
+
 def main() -> None:
     cfg = Config()
     day = sys.argv[1] if len(sys.argv) > 1 else None
@@ -133,7 +161,7 @@ def main() -> None:
     details = []
     if rows:
         details = [*smart_storage(rows, cfg.data_dir, storage_metrics.read(store)), "",
-                   *search_times(store, [r[5] for r in rows])]
+                   *search_times(store, [r[5] for r in rows]), "", *found_on_screen(store, since, until)]
     st = store.stats()
     fev = store.conn.execute("SELECT ts, kind FROM file_events").fetchall()
     runs = store.conn.execute(

@@ -21,7 +21,7 @@ from .ocr import LangPlan, MultiOcr
 from .privacy import (apply_mask, is_blank, load_settings, privacy_mask, settings_path,
                       skip_reason)
 from .redact import sensitive_boxes
-from . import advice, backup, budget, busy, cloud, diagnostics, jobs, retention, selfscreen
+from . import advice, backup, budget, busy, cloud, diagnostics, jobs, retention, selfscreen, talks
 from .pace import Pace, announce, system_sensors, TELL_AFTER
 from .pacing import DailyPacer, image_profile
 from .timing import SmartTiming
@@ -207,6 +207,17 @@ def describe(s) -> str:
     parts = [f"{len(s.exclude_apps)} apps", f"{len(s.exclude_title_words)} title words",
              f"{len(s.exclude_domains)} sites", f"{len(s.exclude_folders)} folders"]
     return ", ".join(parts)
+
+
+def _note_talk(store, cid, app, title, lines, img, windows, origin) -> None:
+    """For "Found on screen": who is waiting for whom in the email or chat in front (talks.py)."""
+    if not talks.source(app, title)[0]:
+        return
+    ox, oy = origin
+    box = next(((l - ox, t - oy, r - ox, b - oy) for a, w, (l, t, r, b), *_ in windows if (a, w) == (app, title)), None)
+    talk = talks.read(app, title, lines, img, box)
+    if talk:
+        talks.keep(store, cid, talk)
 
 
 class PauseEvent(threading.Event):
@@ -771,6 +782,10 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                         if cid is None:
                                             raise
                                     detector.last_kept = h
+                                    if settings.auto_todos:
+                                        with suppress(Exception):       # never at the cost of a record
+                                            _note_talk(store, cid, app, title, getattr(ocr, "last_lines", None) or lines,
+                                                       img, windows, (ox, oy))
                                     if settings.smart_storage:
                                         local.commit(img)
                                         written = 0
@@ -811,6 +826,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
             img = kept = mask = draw = before = windows = text = lines = saved_title = title = cleaned = None
             if getattr(ocr, "last_by_lang", None):
                 ocr.last_by_lang.clear()
+            if getattr(ocr, "last_lines", None):
+                ocr.last_lines = []
             if time.monotonic() - last_saved >= STATS_EVERY_SEC:
                 save_stats()
                 last_saved = time.monotonic()
@@ -826,6 +843,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                     if fit:
                         print(f"[keep] disk space: clean-up {fit}")
                     advice.tell(store, cfg.data_dir, settings, after=settle)
+                    talks.prune(store, days=talks.KEEP_DAYS if settings.auto_todos else 0)      # turned off: none
                 except Exception as e:
                     print(f"[keep] disk check: {type(e).__name__}")
                 do_keep = retention.auto_due(store)

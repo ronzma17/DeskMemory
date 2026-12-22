@@ -376,10 +376,9 @@ def test_a_day_becomes_a_few_tidy_blocks():
 
 def test_same_promise_read_twice_shows_once():
     """12-08: OCR read one promise four ways, and the AI put the app as "who"."""
-    from deskmemory.diary import _dedupe, _who, same_loop
+    from deskmemory.diary import _who, same_loop
     reads = ["到时我会新-下卡价格给你。", "到时我会更新-下卡车价格给你。", "到时我会圭新一下卡车价格给你。", "到时我会圭新一下卡车价格名你."]
     assert all(same_loop(reads[1], r) for r in reads)
-    assert len(_dedupe([{"text": r} for r in reads])) == 1
     assert not same_loop("Send the invoice to Wang", "Book the truck for Friday")
     assert not same_loop("到时我会更新一下卡车价格给你", "明天把发票发给你")
     assert _who("Claude") == "" and _who("Chrome") == "" and _who("Wang Lei") == "Wang Lei"
@@ -568,16 +567,15 @@ def test_remind_me_when_never_nags(tmp_path):
 def test_ai_suggests_a_date_but_does_not_set_it(tmp_path):
     s = day(tmp_path)
     ai = FakeAI(json.dumps({"summary": "x", "activities": [], "open_loops": [
-        {"text": "send quote", "who": "Wang", "screen_id": 11, "by_when": "2026-11-26 15:00"},
-        {"text": "call back", "who": "", "screen_id": 11, "by_when": "soon"}]}))
+        {"text": "send quote", "who": "Wang", "screen_id": 11, "by_when": "2026-11-26 15:00"}]}))
     systems = []
     step = ai.step
     ai.step = lambda system, *a, **k: (systems.append(system), step(system, *a, **k))[1]
     diary.summarize(s, ai, "2026-11-25")
-    assert "counted from the day of these facts, 2026-11-25" in systems[0]
+    assert 'counted from the candidate\'s "when"' in systems[0]
     by = {o["text"]: o for o in diary.loops(s, "2026-11-25")}
     assert by["send quote"]["suggest"] == {"due": "2026-11-26", "time": "15:00"} and by["send quote"]["due"] == ""
-    assert by["call back"]["suggest"] is None
+    assert diary._by_when("soon") is None and diary._by_when("") is None
     o = by["send quote"]
     r = diary.update_loop(s, "2026-11-25", o["id"], "set", item={"due": "2026-11-26", "time": "15:00", "suggest": None})
     x = [i for i in r["open"] if i["text"] == "send quote"][0]

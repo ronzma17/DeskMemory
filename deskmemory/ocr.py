@@ -236,6 +236,10 @@ class MultiOcr:
         results = await asyncio.gather(*(e.read_bytes_async(data) for e in engines))
         self.last_by_lang = {e.language: r[0] for e, r in zip(engines, results)}
         text = "\n".join(r[0] for r in results)
-        lines = [[(t, (x * scale, y * scale, w * scale, h * scale)) for t, (x, y, w, h) in line]
-                 for r in results for line in r[1]]
-        return text, lines
+        read = [[[(t, (x * scale, y * scale, w * scale, h * scale)) for t, (x, y, w, h) in line] for line in r[1]]
+                for r in results]
+        # The reading of one engine, for whoever needs each line once: the one that saw the most
+        # Chinese on a Chinese screen (it reads English and numbers too), else the first.
+        han = [len(CJK.findall(r[0])) for r in results]
+        self.last_lines = read[han.index(max(han))] if max(han, default=0) >= 6 else read[0] if read else []
+        return text, [line for lines in read for line in lines]

@@ -112,3 +112,11 @@ def test_only_the_picked_engines_run():
     assert [e.ran for e in m.engines] == [1, 0, 0] and text == "en-US" and m.last_by_lang == {"en-US": "en-US"}
     m.recognize_full(Image.new("RGB", (4, 4)))
     assert [e.ran for e in m.engines] == [2, 1, 1]
+    # One engine's lines, each line once: English unless another one saw a good deal of Chinese.
+    assert m.last_lines == [[("w", (0, 0, 1, 1))]] and len(lines) == 1
+
+    class C(E):
+        async def read_bytes_async(self, data):
+            return "合同改好了吗下午要签", [[("合同", (1, 2, 3, 4))]]
+    m.engines[1] = C("zh-Hans-CN")
+    assert len(m.recognize_full(Image.new("RGB", (4, 4)))[1]) == 3 and m.last_lines == [[("合同", (1, 2, 3, 4))]]

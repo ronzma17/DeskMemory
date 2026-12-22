@@ -22,9 +22,11 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+from . import talks
 from .redact import redact_data, redact_for_ai, redact_snippet
 from .selfscreen import own_window
 from .sensitive import is_private
+from .textnorm import normalize
 
 IDLE = 120            # seconds a screen can own at most
 SPAN_GAP = 600        # same activity again within 10 min = one time span
@@ -248,6 +250,8 @@ _CHAT_UI = re.compile(r"chatgpt can make mistakes|claude (?:is ai|can make mista
 
 def _task_source(store, hit) -> bool:
     title = hit.window_title or ""
+    if not talks.source(hit.app, title)[0]:
+        return False              # 12-21: a game, a novel or a video never gives you something to do
     if is_private(hit.app, title) or _ASSISTANT.search(f"{hit.app} {title}") or _EXAMPLE.search(title):
         return False
     if _EXAMPLE.search(hit.snippet) or _ASSISTANT.search(hit.snippet):
@@ -255,12 +259,22 @@ def _task_source(store, hit) -> bool:
     return not _CHAT_UI.search(store.capture_text(hit.id) or "")
 
 
+def _evidence_source(store, hit) -> bool:
+    """Proof that something got done can be anywhere (a sent form, a saved file), except where text
+    is advice or an example."""
+    title = hit.window_title or ""
+    return not (is_private(hit.app, title) or _ASSISTANT.search(f"{hit.app} {title}") or _EXAMPLE.search(title)
+                or _EXAMPLE.search(hit.snippet) or _ASSISTANT.search(hit.snippet)
+                or _CHAT_UI.search(store.capture_text(hit.id) or ""))
+
+
 def promise_lines(store, d: str, limit: int = 12) -> list[dict]:
     """Lines of that day that sound like a promise. Only CANDIDATES: the AI decides."""
     a, b = day_bounds(d)
     seen, out = set(), []
     for w in PROMISE_WORDS:
-        for h in store.search(w, limit=6, since=a, until=b):
+        # Many screens of a day can show the words before the ones in a mail or a chat.
+        for h in store.search(w, limit=40, since=a, until=b)[:40]:
             if not _task_source(store, h):
                 continue
             line = redact_snippet(h.snippet).strip()
@@ -297,31 +311,218 @@ Reply with ONLY a JSON object, no other text:
 {"day": "{day}", "summary": "2-3 sentences: what the day was mostly about, plain words, the user as 'you'",
  "activities": [{"i": 0, "label": "a short human name for it",
                  "what": "one sentence on what was done, concrete (names, numbers)"}],
- "open_loops": [{"text": "a clear, short to-do in your own words", "who": "to / from whom",
-                 "quote": "the line on the screen it came from", "screen_id": 0,
-                 "by_when": "YYYY-MM-DD or YYYY-MM-DD HH:MM, or an empty string"}]}
+ "open_loops": [{"screen_id": 0, "kind": "reply", "text": "a short to-do that is clear on its own",
+                 "who": "the person or company", "by_when": "YYYY-MM-DD or YYYY-MM-DD HH:MM, or an empty string"}]}
 Use actual i and screen_id values from the input in place of the example zeros.
 Return every field, with a complete summary and one entry per non-private activity index.
 Use only the given facts. Cover the main work, outcomes and any known pending work.
 Distinguish viewed or drafted material from completed or sent work. Never invent.
-open_loops: ONLY explicit promises the user made or clear requests still waiting, taken
-from promise_candidates. Cite the exact candidate id as screen_id. Return [] if uncertain.
-Never turn AI replies, advice, draft or quoted messages, examples, tutorials, marketing,
-questions about hypothetical actions or another person's work into tasks. Require a direct
-commitment by the user or an outstanding request addressed to them personally. The same promise seen several times (also with small
-reading differences) is ONE loop. "who" is the person or company it is to / from, never an
-app or AI assistant (not Claude, ChatGPT, WeChat, Outlook, Chrome...): "" if not known.
-"text" is NOT a copy of the screen: the screen text is OCR, often broken. Write what has to
-be done as a short, clean to-do (at most ~60 characters), keeping the names, numbers and
-dates, fixing misread characters: e.g. "Send the packing list to Lily after shipping".
-"quote" is the original line, as seen (shortened if long).
-"by_when": only if the promise itself names when ("tomorrow", "by Friday 3pm", "下周一前"):
-that date (and time), counted from the day of these facts, {day}. Otherwise "".
+
+open_loops: promise_candidates are the ends of the user's own emails and chats where something may
+still be open. In "messages", "them:" is the other person, "me:" the user, "?:" unknown. "guess" is
+only a program's guess:
+  reply    someone asked the user something and got no answer
+  promise  the user said they would do something, or said yes to a request, and nothing shows it is done
+  chase    the user waits for something (asked for it, or was promised it) and nothing came for days
+  due      an automatic message names a date by which the user must pay, renew or send something
+  unclear  it is not known who wrote what
+  maybe    nothing in the words says so; most of these need nothing
+Decide for each one whether the user would be glad to be reminded of it. Return only those, at most
+3, the most useful first, each with the exact screen_id of its candidate. [] is a good answer: a
+wrong or pointless reminder is worse than none.
+Leave out: small talk, thanks, jokes, teasing, arguments and rhetorical questions; anything settled
+or answered in a later message; requests to a whole group, unless the user is named or everybody has
+to do it by a given time; another person's work; advertising, newsletters, surveys, codes,
+deliveries, security and status notices; examples, drafts and quoted text.
+"text": the user reads it days later, without the screen. Start with the action, name the person AND
+the thing, keep numbers, IDs and deadlines, and fix misread characters (the text is OCR), at most ~60
+characters: "Reply to Dana: quote for two 40HC to Savannah", "Send Lily the packing list for BL
+774201", "回复王经理：40HQ 报价，客户今天下午要". Never "them", "the other party", "that matter",
+"对方", "相关人员", "那件事". If the messages do not say who or what, leave the candidate out.
+"who" is the person or company, never an app or AI assistant (not Claude, ChatGPT, WeChat, Outlook,
+Chrome...): "" if not known.
+"by_when": only if the messages themselves name when ("tomorrow", "by Friday 3pm", "下周一前"):
+that date (and time), counted from the candidate's "when". Otherwise "".
 Write in {lang}.
 Privacy (very important: people share these): never mention adult or sexual content, dating,
 violence or gore, or anything personal (own health, religion, politics, money troubles, anyone's
 private life), even if it is in the facts. Leave such things out; at most say "personal
 browsing". Never quote or name such a site, video, person or search."""
+
+
+# ---- 12-21: "Found on screen" ------------------------------------------------------------------
+# Three things went wrong before. The words searched for ("我会", "I'll send") are as common in games
+# and novels as in work, and an unanswered email has none of them. The AI was asked again about the
+# same screens every time and answered in new words each time, so what you had ignored came back. And
+# once you touched any to-do of a day, nothing new could show up on that day any more.
+# Now: talks.py picks the few conversations that end with something open, each of those is judged
+# once, and what is found stays until you add it, ignore it or it settles itself.
+KINDS = ("reply", "promise", "chase", "due", "unclear")
+# What was already judged: [{key, q: the message, kind, v: "yes" | "no" | "ignored", n: how often, ts: when, f: when it
+# was suggested, t: in which words}]
+FOUND = "found-log"
+FOUND_KEEP = 45 * 86400
+FOUND_A_DAY = 3                # new ones at most
+FOUND_SHOWN = 5                # waiting for you at most
+FOUND_DAYS = {"reply": 5, "unclear": 3, "promise": 7, "chase": 7, "due": 14}     # then it leaves by itself
+CANDIDATES, CANDIDATE_CHARS = 8, 2400
+
+
+def _found_log(store, now: float) -> list[dict]:
+    try:
+        log = json.loads(store.get_meta(FOUND) or "[]")
+    except ValueError:
+        return []
+    return [x for x in log if isinstance(x, dict) and now - x.get("ts", 0) < FOUND_KEEP]
+
+
+def _judged(log: list[dict], key: str, quote: str, kind: str = "") -> dict | None:
+    """Was this very message of this conversation judged before, whatever words the answer had? Something
+    you answered with "ok" can come up once more later, as a promise. Something you ignored can't."""
+    family, _, name = key.partition("|")
+    for x in reversed(log):
+        k, _, other = str(x.get("key", "")).partition("|")
+        if k == family and (x.get("v") == "ignored" or not kind or not x.get("kind") or x["kind"] == kind) \
+                and (other == name or talks.alike(other, name, .8)) and talks.same_message(x.get("q", ""), quote[:120], .7):
+            return x
+    return None
+
+
+def _room(log: list[dict], now: float) -> int:
+    """How many more may be suggested today."""
+    today = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
+    return FOUND_A_DAY - sum(1 for x in log if x.get("f") and datetime.fromtimestamp(x["f"]).strftime("%Y-%m-%d") == today)
+
+
+def _note_judged(log: list[dict], now: float, key: str, quote: str, kind: str, verdict: str, text: str = "") -> None:
+    old = _judged(log, key, quote, kind) or {}
+    if old:
+        log.remove(old)
+    log.append({"key": key, "q": quote[:120], "kind": kind, "v": verdict, "n": old.get("n", 0) + 1, "ts": now,
+                "f": old.get("f") or (now if verdict == "yes" else 0), "t": text[:300] or old.get("t", "")})
+
+
+def todo_candidates(store, d: str, now: float | None = None) -> list[dict]:
+    """The few conversations worth asking the AI about: open, not judged yet, not one you keep ignoring."""
+    now = now or time.time()
+    if not store.conn.execute("SELECT 1 FROM talks LIMIT 1").fetchone():
+        # Nothing read with positions yet (just updated): look for promises in mail and chat as before.
+        return [{"screen_id": p["id"], "guess": "promise", "where": p["program"], "with": "", "when": f"{d} {p['time']}",
+                 "messages": ["?: " + p["line"]], "_quote": p["line"], "_key": "", "_asked": 0, "_kind": "promise"} for p in promise_lines(store, d)]
+    # With today's report, and in the morning with that of the last day you worked. Not with an old one.
+    start = day_bounds(datetime.fromtimestamp(now).strftime("%Y-%m-%d"))[0]
+    before = store.conn.execute("SELECT MAX(ts) FROM captures WHERE ts < ?", (start,)).fetchone()[0]
+    if day_bounds(d)[1] <= start and not (before and day_bounds(d)[0] <= before < day_bounds(d)[1]):
+        return []
+    log = _found_log(store, now)
+    if _room(log, now) <= 0:
+        return []                                      # enough for today: the others tomorrow
+    ignored: dict[str, int] = {}
+    for x in log:
+        if x.get("v") == "ignored" and now - x["ts"] < 30 * 86400:
+            ignored[x["key"]] = ignored.get(x["key"], 0) + 1
+    out, chars = [], 0
+    for c in talks.waiting(store, now):
+        if ignored.get(c["key"], 0) >= 2 or _ASSISTANT.search(c["w"]) \
+                or (not c["sure"] and sum(x["guess"] == "maybe" for x in out) >= CANDIDATES // 2):
+            continue
+        old = _judged(log, c["key"], c["quote"], c["kind"])
+        # A "no" gets one more look a day later, in case there was too little to go by.
+        if old and not (old["v"] == "no" and c["sure"] and old.get("n", 1) < 2 and now - old["ts"] > 20 * 3600):
+            continue
+        limit = 500 if c["k"] == "mail" else 160
+        said = [{talks.THEM: "them: ", talks.ME: "me: "}.get(side, "?: ") + redact_for_ai(text)[:limit] for side, text in c["m"]]
+        size = sum(map(len, said))
+        if out and chars + size > CANDIDATE_CHARS:
+            continue
+        chars += size
+        item = {"screen_id": c["screen"], "guess": c["kind"] if c["sure"] else "maybe", "where": f"{c['f']} {'email' if c['k'] == 'mail' else 'group chat' if c['g'] else 'chat'}",
+                "with": redact_for_ai(c["w"])[:60], "when": datetime.fromtimestamp(c["ts"]).strftime("%Y-%m-%d %H:%M"), "messages": said,
+                "_quote": c["quote"], "_key": c["key"], "_asked": c["ts"], "_kind": c["kind"]}
+        if c["s"]:
+            item["subject"] = redact_for_ai(c["s"])[:120]
+        out.append(item)
+        if len(out) >= CANDIDATES:
+            break
+    return out
+
+
+# Words that say nothing about who or what: a to-do made only of these can't be understood later.
+_NOBODY = re.compile(r"对方|某人|某个人|相关(?:人员|部门|方)|有关(?:人员|部门)|"
+                     r"\b(?:the other (?:party|person|side)|someone|somebody|the (?:sender|recipient|person|contact))\b", re.I)
+_EMPTY = re.compile(
+    r"收到|通知|之后|以后|后|之前|前|发送|发给|发|送|给|回复|回|答复|处理|跟进|确认|联系|告诉|提醒|完成|安排|落实|解决|查看|看|检查|准备|提供|转发|沟通|"
+    r"资料|文件|信息|消息|内容|东西|事情|事宜|事项|事|问题|情况|客户|同事|他们|她们|他|她|它|这个|那个|这件|那件|这|那|件|个|一下|尽快|及时|需要|记得|"
+    r"今天|明天|后天|昨天|上午|下午|晚上|本周|下周|周[一二三四五六日]|的|了|把|将|和|与|向|跟|请|并|在|到|"
+    r"\b(?:reply|respond|answer|send|forward|confirm|follow|up|on|check|contact|call|email|message|tell|ask|remind|do|get|back|handle|finish|review|"
+    r"to|the|a|an|and|of|for|with|about|from|by|it|its|this|that|these|those|them|him|her|they|their|his|your|you|after|before|when|once|"
+    r"notice|notification|notified|received|receiving|request|requested|matter|issue|thing|things|stuff|item|task|information|info|details?|documents?|files?|materials?|"
+    r"client|customer|team|soon|asap|later|today|tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b", re.I)
+
+
+def vague(text: str, who: str = "") -> bool:
+    """Could anyone tell from these words alone what to do? "收到通知后发送给对方" / "Follow up on it": no."""
+    text, who = normalize(str(text or "")), normalize(who or "")        # Traditional reads like Simplified
+    if _NOBODY.search(text):
+        return True
+    rest = text
+    for name in [who, *(w for w in who.split() if len(w) > 1)]:
+        rest = re.sub(re.escape(name), " ", rest, flags=re.I) if name else rest
+    rest = _EMPTY.sub(" ", rest)
+    return not (re.search(r"\d", rest) or re.search(r"[\u3400-\u9fff]{2,}", rest) or re.search(r"[a-z]{3,}", rest, re.I))
+
+
+def _made_up(text: str, c: dict) -> bool:
+    """Does it name a long number (an amount, an ID) that isn't in the conversation?"""
+    seen = re.sub(r"\D", "", " ".join([*c["messages"], c.get("subject", ""), c["with"], c["when"], c["_quote"]]))
+    numbers = [re.sub(r"\D", "", n) for n in re.findall(r"\d[\d,.\s-]*\d", text)]
+    return any(len(n) >= 4 and n not in seen and not re.fullmatch(r"20[2-3]\d(?:\d{4})?", n) for n in numbers)
+
+
+def _keep_found(store, d: str, answers, candidates: list[dict], now: float) -> list[dict]:
+    """Turn the AI's answers into suggestions, and write down what was judged. Call with the lock held."""
+    if not isinstance(answers, list) or not candidates:
+        return []                                      # it didn't say: ask again next time
+    by_screen: dict[int, list[dict]] = {}
+    for c in candidates:
+        by_screen.setdefault(c["screen_id"], []).append(c)
+    log = _found_log(store, now)
+    today, room = datetime.fromtimestamp(now).strftime("%Y-%m-%d"), _room(log, now)
+    known = all_loops(store, now)
+    taken = [*known["open"], *known["suggestions"], *({"text": x} for x in known["ignored"])]
+    found: list[tuple[str, dict]] = []
+    chosen, later = set(), set()
+    for o in answers:
+        if not isinstance(o, dict) or not isinstance(o.get("text"), str) or type(o.get("screen_id")) is not int:
+            continue
+        c = next((c for c in by_screen.get(o["screen_id"], []) if id(c) not in chosen), None)
+        text = o["text"].strip()[:200]
+        if c is None or not text or (not c["_key"] and _EXAMPLE.search(text + " " + c["_quote"])) or _made_up(text, c):
+            continue
+        who = _who(o.get("who", ""))
+        if not who or (c["_key"] and not talks.alike(who, c["with"], .6)
+                       and who.lower() not in " ".join([c.get("subject", ""), *c["messages"]]).lower()):
+            who = _who(c["with"])                      # a name from the conversation, not one it came up with
+        new = {"text": text, "key": c["_key"], "quote": c["_quote"], "who": who}
+        if vague(text, who) or any(_twin(new, x) for x in taken):
+            continue
+        if len(found) >= room:
+            later.add(id(c))                           # good, but enough for today: not judged yet
+            continue
+        chosen.add(id(c))
+        taken.append(new)
+        found.append((today if c["_key"] else d, _clean({
+            "id": _new_id(), "by": "ai", "pending": True, "text": text, "who": who, "quote": c["_quote"], "tidy": True,
+            "screen_id": c["screen_id"], "suggest": _by_when(o.get("by_when")), "added": now, "key": c["_key"],
+            "kind": c["_kind"] if c["_kind"] != "unclear" else o.get("kind"), "asked": c["_asked"]})))
+    for c in candidates:
+        if c["_key"] and id(c) not in later:
+            text = next((o["text"] for _, o in found if o["key"] == c["_key"] and o["quote"] == c["_quote"].strip()[:300]), "")
+            _note_judged(log, now, c["_key"], c["_quote"], c["_kind"], "yes" if id(c) in chosen else "no", text)
+    store.set_meta(FOUND, json.dumps(log[-400:], ensure_ascii=False))
+    for day in {day for day, _ in found}:
+        set_loops(store, day, loops(store, day) + [o for x, o in found if x == day])
+    return [o for _, o in found]
 
 
 def _parse(text: str) -> dict:
@@ -372,9 +573,8 @@ def summarize(store, provider, d: str, lang: str = "Simplified Chinese", *, disc
         f = facts(store, d)
         if not f["activities"]:
             return {"summary": "", "activities": [], "open_loops": [], "made_at": time.time()}
-        candidates = promise_lines(store, d) if discover else []
-        sources = {h["id"] for h in candidates}
-        payload = digest(store, f, candidates)
+        candidates = todo_candidates(store, d) if discover else []
+        payload = digest(store, f, [{k: v for k, v in c.items() if k[0] != "_"} for c in candidates])
     out = _ask_json(provider, SYSTEM.replace("{lang}", lang).replace("{day}", d), payload)
     summary = out.get("summary", "")
     if (out.get("day", d) != d or not isinstance(summary, str) or len(summary) > EDIT_CHARS
@@ -386,23 +586,19 @@ def summarize(store, provider, d: str, lang: str = "Simplified Chinese", *, disc
         if isinstance(a, dict) and (i := indices.get(str(a.get("i")))) is not None:
             activities.append({"i": i, "label": str(a.get("label", ""))[:80],
                                "what": str(a.get("what", ""))[:300]})
-    keep = {"summary": summary.strip(), "activities": activities,
-            "open_loops": _dedupe([{"text": str(o.get("text", ""))[:200], "who": _who(o.get("who", "")),
-                                    "quote": str(o.get("quote", ""))[:300], "screen_id": o.get("screen_id"),
-                                    "suggest": _by_when(o.get("by_when"))}
-                                   for o in out.get("open_loops", []) if isinstance(o, dict)
-                                   and isinstance(o.get("text"), str) and o["text"].strip()
-                                   and type(o.get("screen_id")) is int and o["screen_id"] in sources
-                                   and not _EXAMPLE.search(str(o.get("quote", "")) + " " + str(o.get("text", "")))])[:3],
+    keep = {"summary": summary.strip(), "activities": activities, "open_loops": [],
             "made_at": time.time(), "screens_then": f["screens"],
             "model": getattr(provider, "model", ""), "sent_chars": len(payload)}
     with lock:
+        # What was found goes into the day's list at once and stays there. A rewritten summary
+        # neither repeats it in other words nor takes it away.
+        found = _keep_found(store, d, out.get("open_loops"), candidates, time.time())
         # A first run can still surface verified suggestions with the local summary.
         # A blank refresh must never clear a report the user already has.
-        if not keep["summary"] and (not keep["open_loops"] or saved(store, d)):
+        if not keep["summary"] and (not found or saved(store, d)):
             raise ValueError("incomplete daily report")
         store.set_meta(META + d, json.dumps(keep, ensure_ascii=False))
-    return keep
+    return keep | {"open_loops": found}
 
 
 LOOPS = "loops:"   # meta key: one day's list of open loops, once it was saved / edited
@@ -445,12 +641,19 @@ def same_loop(a: str, b: str) -> bool:
     return SequenceMatcher(None, x, y).ratio() >= 0.75
 
 
-def _dedupe(items: list[dict]) -> list[dict]:
-    out: list[dict] = []
-    for o in items:
-        if not any(same_loop(o.get("text", ""), k.get("text", "")) for k in out):
-            out.append(o)
-    return out
+def _twin(a: dict, b: dict) -> bool:
+    """One to-do noted twice? Older ones are raw screen text, often misread, so nearly the same words
+    count. Those from a conversation have clean words and know where they come from: "Send Dana invoice
+    4100", "Send Dana invoice 4113" and "Send Lily invoice 4113" are three."""
+    if not a.get("key"):
+        return same_loop(a["text"], b["text"])
+    if _norm(a["text"]) == _norm(b["text"]):
+        return True
+    if b.get("key"):
+        return a["key"] == b["key"] and talks.same_message(a.get("quote", ""), b.get("quote", ""), .7)
+    x, y = (re.findall(r"\d+", t["text"]) for t in (a, b))
+    who = _norm(a.get("who", ""))
+    return same_loop(a["text"], b["text"]) and not (x and y and x != y) and (not who or who in _norm(b["text"] + b.get("who", "")))
 
 
 def _clean(o: dict) -> dict:
@@ -475,6 +678,9 @@ def _clean(o: dict) -> dict:
                          "screen_id": ev.get("screen_id") if isinstance(ev.get("screen_id"), int) else None}
             if ev else None,
             "archived": bool(o.get("archived")), "no_auto": bool(o.get("no_auto")),
+            # 12-21: which conversation a suggestion came from, what kind of loose end, and since when
+            "key": str(o.get("key") or "")[:120], "kind": o.get("kind") if o.get("kind") in KINDS else "",
+            "asked": o.get("asked") if isinstance(o.get("asked"), (int, float)) else 0,
             "added": o.get("added") if isinstance(o.get("added"), (int, float)) else time.time(),
             **_details(o)}
 
@@ -842,10 +1048,10 @@ def all_loops(store, now: float | None = None, days_back: int = 60, ai: bool = T
     # ("call mum" on two days) are both real
     kept: list[dict] = [o for o in out["open"] if o["by"] == "you"]
     for o in out["open"]:
-        if o["by"] == "you" or any(same_loop(o["text"], k["text"]) for k in kept + finished):
+        if o["by"] == "you" or any(_twin(o, k) for k in kept + finished):
             continue
         kept.append(o)
-    out["suggestions"] = [o for o in kept if o["pending"]]
+    out["suggestions"] = _still_open(store, [o for o in kept if o["pending"]], now)
     out["open"] = sorted((o for o in kept if not o["pending"]), key=lambda o: (o["day"], o["added"]), reverse=True)
     muted = when_muted(store)
     for o in out["open"]:
@@ -858,9 +1064,34 @@ def all_loops(store, now: float | None = None, days_back: int = 60, ai: bool = T
     return out
 
 
+def _still_open(store, pending: list[dict], now: float) -> list[dict]:
+    """Suggestions leave by themselves: when they get old, when the screenshot they came from was
+    deleted, and when it was taken care of in that conversation. The rest: a handful, most pressing first."""
+    out, rows = [], None
+    for o in pending:
+        if now - o["added"] > FOUND_DAYS.get(o["kind"], 7) * 86400 or vague(o["text"], o["who"]):
+            continue
+        if o["screen_id"]:
+            shot = store.conn.execute("SELECT app, window_title FROM captures WHERE id = ?", (o["screen_id"],)).fetchone()
+            if not shot or not (o["key"] or talks.source(*shot)[0]):       # found the old way, in a game or a novel
+                continue
+        if o["key"]:
+            if rows is None:
+                rows = talks.recent(store, min(x["asked"] for x in pending if x["key"]) - 1, now + 1)
+            if talks.settled(rows, o["key"], o["kind"], o["asked"]):
+                continue
+        out.append(o)
+    first = {"reply": 0, "promise": 1, "due": 2, "chase": 3}
+    out.sort(key=lambda o: (-(o["added"] // 86400), first.get(o["kind"], 4), -o["asked"]))
+    return out[:FOUND_SHOWN]
+
+
 def _unforget(store, text: str) -> None:
     old = json.loads(store.get_meta(DISMISSED) or "[]")
     store.set_meta(DISMISSED, json.dumps([x for x in old if x != text], ensure_ascii=False))
+    log = _found_log(store, time.time())
+    if any(x.get("v") == "ignored" and x.get("t") == text for x in log):
+        store.set_meta(FOUND, json.dumps([{**x, "v": "yes"} if x.get("v") == "ignored" and x.get("t") == text else x for x in log], ensure_ascii=False))
 
 
 def _same_tick(a: dict, b: dict) -> bool:
@@ -973,6 +1204,10 @@ def update_loop(store, d: str, item_id: str, action: str, who: str = "", text: s
         elif action == "delete":
             items = [x for x in items if x["id"] != item_id]
             _forget(store, o["text"])
+            if o["key"] and o["pending"]:        # the message itself, not only the words we had for it
+                log = _found_log(store, now)
+                _note_judged(log, now, o["key"], o["quote"], o["kind"], "ignored", o["text"])
+                store.set_meta(FOUND, json.dumps(log, ensure_ascii=False))
         else:
             raise ValueError(f"unknown action {action}")
         set_loops(store, d, items)
@@ -1002,16 +1237,23 @@ def terms(text: str, limit: int = 4) -> list[str]:
 
 
 def evidence_for(store, item: dict, per_item: int = 8) -> list[dict]:
-    """Screen lines seen AFTER the item was noted that mention its key words."""
+    """Screen lines seen AFTER the item was noted that mention its key words, and first what was
+    written in the same conversation since."""
     start = item.get("added") or day_bounds(item["day"])[0]
     if item.get("screen_id"):
         row = store.conn.execute("SELECT ts FROM captures WHERE id = ?", (item["screen_id"],)).fetchone()
         if row:
             start = max(start, row[0] + 1)
     seen, out = set(), []
+    if item.get("key"):
+        for cid, ts, side, text in talks.since(store, item["key"], item.get("asked") or start)[-4:]:
+            seen.add(cid)
+            out.append({"screen_id": cid, "time": datetime.fromtimestamp(ts).strftime("%m-%d %H:%M"),
+                        "window": redact_for_ai(f"conversation with {item.get('who', '')}")[:80],
+                        "line": redact_for_ai({talks.ME: "me: ", talks.THEM: "them: "}.get(side, "?: ") + text)[:220]})
     for w in terms(f"{item.get('text', '')} {item.get('who', '')}"):
         for h in store.search(w, limit=5, since=start):
-            if h.id in seen or not _task_source(store, h):
+            if h.id in seen or not (_task_source(store, h) or _evidence_source(store, h)):
                 continue
             seen.add(h.id)
             out.append({"screen_id": h.id, "time": datetime.fromtimestamp(h.last_ts or h.ts).strftime("%m-%d %H:%M"),

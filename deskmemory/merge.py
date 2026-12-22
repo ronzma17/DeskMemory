@@ -15,6 +15,7 @@ it twice adds nothing the second time.
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from types import SimpleNamespace as NS
 
@@ -46,7 +47,7 @@ def _copy_picture(src_dir: Path, src_key: bytes, rel: str, dst_dir: Path, dst_ke
 
 
 def merge(src, src_dir: Path, dst, dst_dir: Path, progress=None) -> dict:
-    from . import diary
+    from . import diary, talks
     from .files import FileEvent
     counts = {"screens": 0, "files": 0, "visits": 0, "downloads": 0, "chats": 0, "todos": 0, "favorites": 0}
     dst.redact_enabled = False                               # already cleaned when recorded
@@ -134,6 +135,10 @@ def merge(src, src_dir: Path, dst, dst_dir: Path, progress=None) -> dict:
         if key.startswith(diary.LOOPS):
             mine = json.loads(dst.get_meta(key) or "[]")
             theirs = json.loads(value or "[]")
+            for o in theirs:                      # its screenshot has a new number here
+                for x in (o, o.get("evidence")):
+                    if isinstance(x, dict) and x.get("screen_id"):
+                        x["screen_id"] = ids.get(x["screen_id"])
             add = [o for o in theirs if not any(o.get("id") == m.get("id") or diary._norm(o.get("text", "")) == diary._norm(m.get("text", ""))
                                                 for m in mine)]
             if add:
@@ -143,6 +148,10 @@ def merge(src, src_dir: Path, dst, dst_dir: Path, progress=None) -> dict:
             dst.set_meta(key, value)
         elif key.startswith("ui:") and value not in (None, ""):
             dst.set_meta(key, value)          # 12-11: the page's choices made on this computer win
+    talks.merge(dst, src, ids)
+    judged = [x for x in diary._found_log(src, time.time()) if not diary._judged(diary._found_log(dst, time.time()), x["key"], x["q"], x.get("kind", ""))]
+    if judged:
+        dst.set_meta(diary.FOUND, json.dumps(judged + diary._found_log(dst, time.time()), ensure_ascii=False))
     from . import favs, uploads
     # Capture ids change on a merge. Keep the local library selection on the
     # matching copies so retention and the next cloud backup still protect it.

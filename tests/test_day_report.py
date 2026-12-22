@@ -54,6 +54,26 @@ def test_one_day_with_smart_storage_and_search_times(profile, monkeypatch, capsy
         assert private not in out
 
 
+def test_how_well_conversations_are_read_without_a_word_of_them(profile, monkeypatch, capsys):
+    from deskmemory import talks
+    store = Store(profile.db_path)
+    for k, (app, title, talk) in enumerate([
+            ("Weixin.exe", "微信", {"k": "chat", "f": "wechat", "w": "Hidden Name", "g": 0, "m": [["<", "Can you send me the Zebra file?"]]}),
+            ("Weixin.exe", "微信", None), ("OUTLOOK.EXE", "Inbox - Outlook", {"k": "mail", "f": "outlook", "w": "Shop", "s": "Zebra", "g": 0, "x": 1, "a": 0, "m": [["<", "hello"]]})]):
+        cid = store.add(ts=DAY.timestamp() + 5000 + k, app=app, window_title=title, image_path="", dhash="0", size=(9, 9), text=f"Zebra {k}")
+        if talk:
+            talks.keep(store, cid, talk)
+    store.set_meta("found-log", '[{"key": "wechat|x", "q": "Zebra", "v": "no", "ts": %f}]' % (DAY.timestamp() + 9000))
+    store.close()
+    monkeypatch.setattr("sys.argv", ["day_report.py", "2026-12-21"])
+    monkeypatch.setattr("time.time", lambda: DAY.timestamp() + 12 * 3600)
+    day_report.main()
+    out = capsys.readouterr().out
+    assert "emails and chats read: wechat 1 of 2, outlook 1 of 1" in out and "last word: theirs 2, yours 0" in out and "written by a program 1" in out
+    assert "still open at the end: reply 1; judged by the AI: no 1" in out
+    assert "Zebra" not in out and "Hidden" not in out and "Shop" not in out
+
+
 def test_everything_and_a_day_without_records(profile, monkeypatch, capsys):
     monkeypatch.setattr("sys.argv", ["day_report.py"])
     day_report.main()

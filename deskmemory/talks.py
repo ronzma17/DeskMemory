@@ -1,0 +1,1108 @@
+"""Who is waiting for whom: the end of each email or chat that was on the screen (12-21).
+
+"Found on screen" (to-dos) used to search the day's text for thirteen fixed phrases ("I'll send",
+"我会"...). That never noticed an email nobody answered, and did notice trash talk in a game. This
+looks only at programs and sites made for writing to people, and reads the screen the way a person
+does: which pane holds the messages, who is on which side of it, and who spoke last.
+
+It runs right after text recognition, because only then are the positions of the words known. All of
+it happens on this computer. What stays is the last few messages of a conversation, in the same
+encrypted database: deleted together with the screenshot it came from (a trigger, so no way of
+deleting can forget it) and after KEEP_DAYS in any case.
+
+    source()   is this window for writing to people at all?
+    read()     one screenshot -> {who, subject, the last messages with their side}
+    waiting()  a week of those -> the few conversations where something is still open
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+from collections import Counter
+from datetime import date, datetime, timedelta
+from difflib import SequenceMatcher
+from functools import lru_cache
+
+from PIL import Image, ImageChops
+
+from .redact import redact
+from .sensitive import is_private
+from .textnorm import normalize
+
+KEEP_DAYS = 21
+MESSAGES = 8           # per screenshot
+MESSAGE_CHARS = 220
+MAIL_CHARS = 700
+ME, THEM, UNKNOWN = ">", "<", ""
+PICTURE = "[...]"      # something without text
+
+# ---- where people write to each other -----------------------------------------------------------
+_MAIL_APPS = {"outlook", "olk", "hxoutlook", "hxmail", "microsoft outlook", "thunderbird", "foxmail", "mailmaster",
+              "网易邮箱大师", "mailspring", "mailclient", "em client", "postbox", "mail", "spark", "spark desktop",
+              "airmail", "canary mail", "superhuman"}
+_CHAT_APPS = {"wechat": "wechat", "weixin": "wechat", "微信": "wechat", "wxwork": "wecom", "企业微信": "wecom",
+              "wecom": "wecom", "dingtalk": "dingtalk", "钉钉": "dingtalk", "feishu": "feishu", "飞书": "feishu",
+              "lark": "feishu", "ms-teams": "teams", "msteams": "teams", "teams": "teams", "microsoft teams": "teams",
+              "slack": "slack", "whatsapp": "whatsapp", "whatsapp.root": "whatsapp", "whatsappdesktop": "whatsapp",
+              "\u200ewhatsapp": "whatsapp", "telegram": "telegram", "line": "line", "messenger": "messenger",
+              "signal": "signal", "skype": "skype", "qq": "qq", "qqnt": "qq", "tim": "qq", "zalo": "zalo",
+              "viber": "viber", "kakaotalk": "kakaotalk", "messages": "messages", "信息": "messages", "訊息": "messages",
+              "discord": "discord"}
+_BROWSERS = {"chrome", "google chrome", "msedge", "microsoft edge", "firefox", "safari", "brave", "brave browser",
+             "arc", "opera", "vivaldi", "chromium", "360chrome", "360se", "qqbrowser", "sogouexplorer"}
+_BROWSER_TAIL = re.compile(r"\s+[-–—]\s+(?:Google Chrome|Microsoft\W{0,3}Edge|Mozilla Firefox|"
+                           r"Firefox|Brave|Opera|Vivaldi|Arc|Safari|Chromium|360\S*|QQ浏览器)\s*$", re.I)
+_MORE_TABS = re.compile(r"\s+(?:and \d+ more pages?|和其他\s*\d+\s*个页面|和另外\s*\d+\s*个页面)", re.I)
+_UNREAD = r"^(?:\(\d+\+?\)\s*)?"
+_WEB = (
+    ("mail", "gmail", re.compile(r"(?:^|\s[-–]\s)Gmail$|\S+@\S+\.\S+\s+[-–]\s+.{0,60}(?:Mail|邮件|郵件|邮箱)$", re.I)),
+    ("mail", "outlook", re.compile(r"^(?:Mail|邮件|郵件|Email|Inbox|收件箱|收件匣|.{1,200}\s[-–])\s.*Outlook$|^Outlook$", re.I)),
+    ("mail", "webmail", re.compile(r"QQ邮箱|腾讯企业邮|企业邮箱|网易\S{0,4}邮|1(?:63|26)\S{0,4}免费邮|新浪邮箱|阿里\S{0,2}邮箱|搜狐邮箱|"
+                                   r"(?:Yahoo Mail|Yahoo 邮箱|Proton Mail|Zoho Mail|iCloud (?:Mail|邮件)|Fastmail|AOL Mail|Roundcube Webmail)$", re.I)),
+    ("chat", "whatsapp", re.compile(_UNREAD + r"WhatsApp(?: Business| Web)?$", re.I)),
+    ("chat", "messenger", re.compile(_UNREAD + r"Messenger(?: \| .*)?$|\| Messenger$", re.I)),
+    ("chat", "telegram", re.compile(_UNREAD + r"Telegram(?: Web)?.{0,4}$", re.I)),
+    ("chat", "slack", re.compile(r"\s[-–]\sSlack$", re.I)),
+    ("chat", "teams", re.compile(r"\| Microsoft Teams$", re.I)),
+    ("chat", "linkedin", re.compile(r"(?:Messaging|Messages|消息|訊息|私信).{0,20}LinkedIn$", re.I)),
+    ("chat", "gchat", re.compile(r"(?:^|\s[-–]\s)(?:Google )?Chat$", re.I)),
+    ("chat", "messages", re.compile(r"^(?:Google )?Messages(?: for web)?$", re.I)),
+    ("chat", "instagram", re.compile(_UNREAD + r"Instagram • (?:Messages|Direct|Chats|消息|訊息|私信)", re.I)),
+)
+# Pages of these programs that are not a conversation.
+_NOT_TALK = re.compile(r"^(?:calendar|activity|calls?|files|meeting|meet|日历|日曆|活动|活動|通话|通話|文件|会议|會議|settings|设置|設定|"
+                       r"朋友圈|视频号|小程序|公众号|搜一搜|看一看|moments|channels|mini programs?)\b", re.I)
+
+
+def _web(title: str):
+    """(kind, program, page title without the browser's own words) for a mail or chat page."""
+    page = _BROWSER_TAIL.sub("", _MORE_TABS.sub("", title or "")).strip()
+    # Edge puts the name of the browser profile in between: "... - Gmail - Personal - Microsoft Edge".
+    for page in (page, re.sub(r"\s+[-–—]\s+[^-–—]{1,40}$", "", page)):
+        for kind, family, pattern in _WEB:
+            if pattern.search(page) and not _NOT_TALK.match(page):
+                return kind, family, page
+    return "", "", page
+
+
+def _page(title: str) -> str:
+    return _web(title)[2] if _web(title)[0] else _BROWSER_TAIL.sub("", _MORE_TABS.sub("", title or "")).strip()
+
+
+def source(app: str, title: str) -> tuple[str, str]:
+    """("mail" or "chat", which program), or ("", "") for everything else: games, videos, feeds,
+    novels, AI chats, code, terminals. Their text never becomes a to-do."""
+    if is_private(app, title):
+        return "", ""
+    name = re.sub(r"\.(?:exe|app)$", "", (app or "").strip(), flags=re.I).lower()
+    title = (title or "").strip()
+    if name in _MAIL_APPS:
+        return "mail", "outlook" if name in ("olk", "hxoutlook", "hxmail", "microsoft outlook") else name
+    if name in _CHAT_APPS:
+        family = _CHAT_APPS[name]
+        # Discord servers are rooms full of strangers and games. Only a direct message has "@name".
+        if (family == "discord" and not title.startswith("@")) or _NOT_TALK.match(title):
+            return "", ""
+        return "chat", family
+    return _web(title)[:2] if name in _BROWSERS else ("", "")
+
+
+# Senders that are programs, not people.
+_NOT_PEOPLE = re.compile(
+    r"no[-_. ]?reply|do[-_. ]?not[-_. ]?reply|notif(?:y|ications?)\b|mailer|postmaster|newsletter|\bnews@|marketing|promo|"
+    r"\boffers?@|\balerts?\b|\bupdates?@|automat(?:ed|ic)|slackbot|\bbot\b|workflows?\b|power automate|"
+    r"服务通知|服務通知|服务号|订阅号|訂閱號|公众号|公眾號|微信支付|微信团队|微信運動|微信运动|文件传输助手|檔案傳輸|file transfer|"
+    r"^saved messages$|note to self|"
+    r"腾讯新闻|騰訊新聞|系统消息|系統訊息|机器人|機器人|小助手|通知$", re.I)
+_AUTOMATED = re.compile(
+    r"unsubscribe|manage (?:your )?(?:e-?mail )?preferences|view (?:this (?:e-?mail|message) )?in (?:your |a )?browser|"
+    r"(?:this is an?|an) auto(?:mated|matically)|automatically generated|auto-?generated|do not reply|don['’]t reply|"
+    r"you(?:['’]re| are) receiving this|all rights reserved|退订|取消订阅|取消訂閱|请勿(?:直接)?回复|請勿(?:直接)?回覆|"
+    r"系统(?:自动)?(?:发送|邮件)|系統(?:自動)?(?:發送|郵件)|自动发送|自動發送|验证码|驗證碼|verification code|one[- ]time (?:pass)?code", re.I)
+_AD = re.compile(
+    r"\d+\s*% off|\bsale\b|\bdeals?\b|\bcoupon|promo(?:tion)?s?\b|discount|free shipping|shop now|buy now|limited[- ]time|last chance|\bsave \$|webinar|"
+    r"special offer|\d\s*折|优惠|優惠|促销|促銷|特价|特價|立减|立減|限时|限時|抢购|搶購|领券|領券|包邮|包郵", re.I)
+_COMPANY = re.compile(
+    r"\b(?:inc|llc|ltd|corp|team|support|services?|rewards|bank|store|shop|care|billing|accounts?|security|sales|info|hello|contact|admin|club|airlines?|hotels?)\b|"
+    r"公司|客服|银行|銀行|商城|官方|中心", re.I)
+_DUE = re.compile(
+    r"\bdue\b|deadline|expir(?:es?|ing|ation)|overdue|past due|late (?:fee|penalt)|pay(?:ment)? by|renew(?:al)? by|no later than|"
+    r"respond by|before (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d)|截止|到期|逾期|最晚|最迟|最遲|之前(?:缴|繳|完成|提交|支付)|滞纳金|滯納金", re.I)
+_DATE = re.compile(
+    r"\b\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?\b|\b\d{4}[/.-]\d{1,2}[/.-]\d{1,2}\b|\d{1,2}\s*月\s*\d{1,2}|"
+    r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.? \d{1,2}\b|\b\d{1,2} (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)", re.I)
+
+# What the end of a conversation sounds like. Deliberately broad: these only choose what is worth a
+# closer look, and only among real conversations. The AI decides.
+_START = r"(?:^|[.!?,;:。，！？；：、]\s*|\b(?:and|then|please|kindly|so|also|just)\s+)"
+_ASK = re.compile(
+    # questions
+    r"[?？]|吗|嗎|多少|几[个点号票箱天时位件]|幾[個點號票箱天時位件]|什么|什麼|啥|哪|谁|誰|怎么|怎麼|咋|为何|為何|如何|呢(?=\W|$)|[^没沒]没(?:有)?(?=\W|$)|[^沒没]沒(?:有)?(?=\W|$)|"
+    r"(.)不\1|可不可以|有没有|有沒有|是否|(?:你|您|要|选|選).{0,10}还是|(?:你|您|要|選).{0,10}還是|意见|意見|"
+    r"\b(?:what|which|who|whom|whose|where|when|why|how)(?:['’]s|\s+(?:is|are|was|were|do|does|did|can|could|should|will|would|many|much|long|far|soon|often|about|time|day|one|date|gate|size))\b|\bwhich \w+ (?:is|are|do|does|did|should|can|will|would)\b|"
+    + _START + r"(?:can|could|would|will|do|does|did|are|is|am|was|were|have|has|should|shall|may)\s+(?:you|u|we|i|he|she|it|they|the|this|that|there|your|my|our|someone|anyone|anybody|somebody|any|all|these|those|\d+)\b|"
+    # requests
+    r"麻烦|麻煩|劳驾|勞駕|帮|幫|请|請|催|记得|記得|别忘|別忘|务必|務必|尽快|盡快|抓紧|抓緊|一下(?=\W|$|吧|呗|哈|啊|呀|有|再|第|这|那|你)|(?:给|給|发|發|传|傳|告诉|告訴|通知|联系|聯繫|找|拉|教|回|借|寄|带|帶)(?:给|給)?我|"
+    r"(?:跟|和|同)我(?:说|說|讲|講|确认|確認)|(?:说|說|回|吱)(?:一)?[声聲个個](?!人)|(?:等|差|缺|要|靠|看|问|問)(?:你|您)|还(?:差|缺)|還(?:差|缺)|[给給发發填写寫弄搞报報]错|[給发發填写寫弄搞报報]錯|带上|帶上|"
+    r"(?:你|您)(?:们|們)?(?:那边|那邊|再|先|来|來|去|帮|把|看|定|决定|決定|安排|处理|處理|确认|確認|回|发|發|改|查|问|問|联系|聯繫|通知|准备|準備|选|選|填|签|簽|报|報|给|給|写|寫|算|核对|核對|要|得|需要|方便|有空|今天|明天|下午|上午)|"
+    r"有空|方便的?(?:话|話)|寄回|选一|選一|盖章|蓋章|(?:重新|再)(?:发|發|寄|做|填|改|报|報|开|開)|(?:之前|以前|前)(?:要|得|把|给|給|交|发|發|完成|回|定|搞定|提交|必须|必須)|今天(?:要|得|把|做完|给|給|截止|之内|之內)|截止|答复|答覆|"
+    r"\bplease\b|\bpls\b|\bplz\b|\bkindly\b|let me know|\blmk\b|(?:send|give|tell|call|text|email|forward|show|remind) (?:me|us)\b|get back to (?:me|us)|\basap\b|\brsvp\b|remind(?:er|ing)\b|don['’]?t forget|"
+    r"(?:would|do) you mind|if you (?:could|can|have|get)|up to you|your (?:turn|signature|input|feedback|approval|thoughts|opinion|side|part|end)\b|"
+    r"\bneed(?:s|ed)?\b|\bmissing\b|waiting (?:for|on)|wants? (?:an?|the|to know|your)\b|any (?:update|news|thoughts|luck|chance|word|idea)s?\b|following up|checking in|circling back|just a bump|"
+    r"\b(?:by|before) (?:today|tomorrow|tonight|noon|eod|end of|mon|tue|wed|thu|fri|sat|sun|\d)|"
+    + _START + r"(?:(?:re)?send|call|email|text|check|confirm|fix|update|review|approve|sign|pay|book|bring|ask|tell|forward|share|reply|respond|pick|choose|fill|complete|submit|upload|print|scan|add|remove|"
+    r"change|move|join|(?:re)?schedule|mark|advise|make sure|let (?!me|us|him|her|it)|take a look|have a look|remember|order|return|cancel|verify|provide|include|hold|get (?:it|me|us|the|your))\b(?! (?:sent|sounds|is|was|received|cleared|passed)\b)", re.I)
+_PROMISE = re.compile(
+    r"我(?:会|會|来|來|去|明天|今晚|今天|晚上|晚点|晚點|等下|等会|等會|待会|待會|一会|一會|稍后|稍後|回头|回頭|马上|馬上|尽快|盡快|通知|下午|上午|周[一二三四五六日末]|星期[一二三四五六日]|"
+    r"下周|下週|这边|這邊|再|先|就|现在|現在|问|問|查|看|确认|確認|让|讓|约|約|催|核对|核對|改完|弄完|做完|到时|到時|帮你|幫你|给你|給你|联系|聯繫|安排|处理|處理|跟进|跟進|负责|負責|想办法|想辦法)|"
+    r"等我|(?:包在|交给|交給)我|放心|我把.{1,20}(?:一遍|一下|发|發|给|給|传|傳|弄|改)|没问题.{0,6}(?:给|發|发)|"
+    r"(?:明天|明早|今晚|晚点|晚點|晚些|稍后|稍後|回头|回頭|待会|待會|一会|一會|等下|下午|上午|中午|晚上|下班|月底|月初|到家|回公司|(?:签|簽|写|寫|吃|忙|开|開|办|辦)完|周[一二三四五六日末]|星期[一二三四五六日]|下周|下週|马上|馬上|[点點日号號]前)儿?.{0,14}"
+    r"(?:给|給|发|發|传|傳|带|帶|回(?:你|您|复|覆|电|電)|告诉|告訴|跟你说|跟你說|弄|确认|確認|搞|处理|處理|转|轉|打(?:给|給|电话|電話)|办|辦|赶|趕|寄|送|交|改)|"
+    r"\b(?:i|we)(?:['’]?ll| will| shall| can (?!['’]?t)(?:bring|send|do|get|check|ask|call|take|look|have|make|fix|help|pick|drop|share)| am going to|['’]m (?:going to|gonna)|['’]re going to| promise| need to (?:check|double|ask|confirm|look))\b|"
+    r"\blet me (?!know)\w+|\bwill (?!you\b|it\b|he\b|she\b|they\b|the\b)\w+|\bgoing to (?:call|send|check|ask|do|get|look|email|pay|book|order|fix)|get back to you|follow up|working on (?:it|that|this)|"
+    r"\bon it\b|on my (?:list|way)|give me (?:a|an|\d|until|till|some)|\bsending (?:it|you|the|that|over|now)\b(?! was)", re.I)
+# Something still ahead, said by the user: a promise in words of its own ("后天出报告", "we can ship it Thursday").
+_AHEAD = re.compile(
+    r"明天|后天|後天|今晚|今天|晚上|晚点|晚點|下班|周[一二三四五六日末]|星期[一二三四五六日]|这周|這週|下周|下週|月底|月初|下个?月|下個?月|下次|这两天|這兩天|抽空|忙完|回头|回頭|到时|到時|之内|之內|小时|小時|分钟|分鐘|商量|"
+    r"\b(?:tomorrow|tonight|later|soon|gonna|next (?:week|month|time)|this (?:week|weekend|afternoon|evening)|(?:mon|tues|wednes|thurs|fri|satur|sun)day|end of (?:the )?(?:day|week|month)|after (?:work|lunch|school|the)|"
+    r"(?:in|at|by) \d+|(?:i|we) can(?!['’]?t|not)|(?:i|we) owe|expect|going to)\b", re.I)
+_PAST = re.compile(r"(?:了|过了|過了)\W*$|昨天|昨晚|上周|上週|已经|已經|刚|剛|\b(?:yesterday|last (?:night|week|month|year)|already|ago|was|were|went|had|did|got)\b", re.I)
+# "It's done": after this a promise is kept.
+_DONE = re.compile(
+    r"(?:已经?|刚刚?|都|全)(?:发|發|传|傳|寄|付|转|轉|处理|處理|完成|确认|確認|更新|改|订|訂|约|約|搞|弄|交|给|給)|"
+    r"(?:发|發|传|傳|寄|付|转|轉|改|弄|搞|订|訂|约|約|交|填|签|簽|做)(?:过去|過去|给你|給你|你|好|定|完)*了(?!吗|嗎|没|沒)|搞定(?:了|啦)|^\W*搞定\W*$|见附件|見附件|"
+    r"\bdone\b|(?:^|\bi\s|\bi['’]ve\s|\bwe\s|\bjust\s|\balready\s|\bresent\s*)(?:just\s)?(?:re)?sent\b(?! from)|here (?:it is|you go|they are|is the|are the)|see attached|(?:is|are|have) attached|\bfinished\b|\bfixed\b|\buploaded\b|just (?:sent|shared|paid)", re.I)
+# "Yes, I'll do that" in one word. Not "thanks" and not "no".
+_AGREED = re.compile(r"(?:好(?:的|嘞|滴|啊|呀)?|收到|行|可以|没问题|沒問題|嗯+|了解|明白|知道了|ok(?:ay)?|sure|yes|yep|yeah|got it|no problem|np|will do|noted|sounds good|[\W_])+", re.I)
+_CLOSING = re.compile(
+    r"(?:好(?:的|嘞|滴|啊|呀|吧|哒|呢)?|收到|谢谢(?:你|您|啦|了)?|謝謝(?:你|您)?|多谢|多謝|感谢|感謝|辛苦(?:了|啦)?|没事|沒事|没关系|沒關係|不用(?:了|谢)?|不客气|不客氣|行(?:吧|呗|啊)?|可以(?:的|啊)?|"
+    r"嗯+|哦+|噢+|哈+|嘿+|嘻+|对|對|是的?|没问题|沒問題|了解|明白|知道了|晚安|拜拜|再见|再見|早|早上好|下午好|晚上好|大家好|你好|您好|恭喜|"
+    r"早点(?:休息|睡|回家)|早點(?:休息|睡|回家)|好好休息|注意(?:安全|身体|身體)|路上小心|一路平安|加油|明天见|明天見|下次见|下次見|(?:周末|假期|生日|新年|节日|節日|圣诞|聖誕|中秋)(?:愉快|快乐|快樂)|"
+    r"(?:have a |enjoy (?:the |your )?)?(?:good|great|nice|safe|happy|merry) (?:day|one|week(?:end)?|trip|flight|time|holidays?|birthday|new year|christmas|luck|night|evening|job|game)|take care|get some rest|congrat(?:s|ulations)|enjoy|"
+    r"ok(?:ay)?|k+|thanks?|thank you|thx|ty|so much|very much|you|too|np|no problem|got it|sounds good|great|perfect|cool|nice|sure|yes|yep|yeah|no|nope|"
+    r"lol|(?:ha)+h?|bye|good (?:night|morning|afternoon)|morning|hi|hey|hello|see you(?: tomorrow| then| there)?|will do|noted|agreed|exactly|awesome|"
+    r"\[[^\]]{1,12}\]|[\W\d_])+", re.I)
+
+
+_MONTHS = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
+_WEEKDAY = {**{d: i for i, d in enumerate("mon tue wed thu fri sat sun".split())}, **{d: i for i, d in enumerate("一二三四五六日")}, "天": 6}
+_AGO = re.compile(r"(\d+)\s*(?:(days?)|(weeks?)|(months?)|(years?)) ago|(\d+)\s*(?:(天)|(周|星期)|(个月)|(年))前", re.I)
+_MD = re.compile(r"\b(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? (\d{1,2})(?:st|nd|rd|th)?|(\d{1,2}) (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?)(?:,? (\d{4}))?\b", re.I)
+
+
+def days_old(text: str, now: float | None = None) -> int:
+    """How many days ago the date written in this text was; 0 when there is none or it is today.
+    An old email opened to look something up is not news."""
+    today = datetime.fromtimestamp(now or time.time()).date()
+    text = text or ""
+
+    def back(year, month, day):
+        try:
+            if year:
+                return (today - date(int(year), int(month), int(day))).days
+            d = date(today.year, int(month), int(day))
+            return (today - (d if d <= today else date(today.year - 1, int(month), int(day)))).days
+        except ValueError:
+            return -1
+    if m := _AGO.search(text):
+        n = int(m[1] or m[6])
+        return min(9999, n * (1 if m[2] or m[7] else 7 if m[3] or m[8] else 30 if m[4] or m[9] else 365))
+    found = []
+    for m in re.finditer(r"(?<!\d)(20\d{2})\s*[年/.-]\s*(\d{1,2})\s*[月/.-]\s*(\d{1,2})", text):
+        found.append(back(m[1], m[2], m[3]))
+    if not found:
+        for m in re.finditer(r"(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})", text):
+            found.append(back("", m[1], m[2]))
+        for m in _MD.finditer(text):
+            found.append(back(m[5], _MONTHS[(m[1] or m[4]).lower()], m[2] or m[3]))
+        for m in re.finditer(r"(?<![\d/])(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})(?![\d/])", text):
+            year = m[3] if len(m[3]) == 4 else "20" + m[3]
+            both = [v for v in (back(year, m[1], m[2]), back(year, m[2], m[1])) if v >= 0]      # 12/3 or 3/12: the nearer one
+            found += [min(both)] if both else []
+    if found := [v for v in found if v >= 0]:
+        return min(found)
+    if re.search(r"前天", text):
+        return 2
+    if re.search(r"昨天|昨日|\byesterday\b", text, re.I):
+        return 1
+    if m := re.search(r"(?:星期|周|週)([一二三四五六日天])|\b(mon|tue|wed|thu|fri|sat|sun)[a-z]*\b", text, re.I):
+        return (today.weekday() - _WEEKDAY[(m[1] or m[2]).lower()]) % 7
+    return 0
+
+
+def _clock(text: str) -> int | None:
+    """Minutes since midnight of the time written in this text."""
+    m = re.search(r"(上午|下午|中午|早上|晚上|凌晨|傍晚)?\s*(?<!\d)(\d{1,2})[:：](\d{2})(?!\d)(?:\s*([ap])\.?\s?m\b)?", text, re.I)
+    if not m or int(m[2]) > 23 or int(m[3]) > 59:
+        return None
+    hour, late = int(m[2]), (m[4] or "").lower() == "p" or m[1] in ("下午", "晚上", "傍晚")
+    hour = hour + 12 if late and hour < 12 else 0 if hour == 12 and ((m[4] or "").lower() == "a" or m[1] == "凌晨") else hour
+    return hour * 60 + int(m[3])
+
+
+def _written(ts: float, talk: dict) -> float:
+    """When the messages on a screen were written, as far as it says so."""
+    if talk.get("t") is None:
+        return ts - talk.get("o", 0) * 86400
+    day = datetime.fromtimestamp(ts).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=talk.get("o", 0))
+    return min(ts, (day + timedelta(minutes=talk["t"])).timestamp())
+
+
+def closing(text: str) -> bool:
+    """Only thanks, okay, a greeting or a sticker: nothing in it waits for an answer."""
+    return bool(_CLOSING.fullmatch(text.strip()))
+
+
+def _substance(text: str) -> bool:
+    """Enough words to be about something."""
+    return len(re.findall(r"[\u3400-\u9fff]|[^\W\d_]{2,}", text)) >= 4
+
+
+def asks(text: str) -> float:
+    """1: it asks for something. .5: a third of all requests has no such words ("家里没牛奶了", "we never
+    got the signed copy"), so anything with substance may be one. 0: surely not."""
+    return 1 if _ASK.search(text) else .5 if _substance(text) and not _DONE.search(text) else 0
+
+
+def promises(text: str) -> float:
+    """The same for "I will"."""
+    if _DONE.search(text):
+        return 0
+    return 1 if _PROMISE.search(text) else .5 if _AHEAD.search(text) and not _PAST.search(text) else 0
+
+
+# ---- reading one screenshot -----------------------------------------------------------------------
+class _Text:
+    """A run of words on one line, or a few such lines that belong together."""
+    __slots__ = ("text", "x0", "y0", "x1", "y1", "h", "bg", "side")
+
+    def __init__(self, text, x0, y0, x1, y1, h):
+        self.text, self.x0, self.y0, self.x1, self.y1, self.h = text, x0, y0, x1, y1, h
+        self.bg, self.side = None, UNKNOWN
+
+    @property
+    def yc(self):
+        return (self.y0 + self.y1) / 2
+
+
+_LETTERS = re.compile(r"[^\W_]")
+
+
+def _middle(values, default=0):
+    values = sorted(values)
+    return values[len(values) // 2] if values else default
+
+
+def _runs(lines, box) -> list[_Text]:
+    """Recognized lines cut at wide gaps (two columns often come back as one line), inside box.
+    Pictures and icons are often read as one or two big characters: those are left out."""
+    left, top, right, bottom = box
+    rows = []
+    for line in lines:
+        words = [(str(t).strip(), x, y, x + w, y + h) for t, (x, y, w, h) in line if str(t).strip()]
+        words = [w for w in words if left <= (w[1] + w[3]) / 2 < right and top <= (w[2] + w[4]) / 2 < bottom]
+        if words:
+            rows.append(sorted(words, key=lambda w: w[1]))
+    usual = _middle([w[4] - w[2] for row in rows for w in row if _LETTERS.search(w[0])])
+    out = []
+    for row in rows:
+        size = _middle([w[4] - w[2] for w in row if _LETTERS.search(w[0])], usual)
+        row = [w for w in row if len(w[0]) > 2 or w[4] - w[2] <= 1.8 * min(size, 1.6 * usual)]
+        run: list = []
+        for w in [*row, None]:
+            tall = _middle([r[4] - r[2] for r in run if _LETTERS.search(r[0])], size)
+            if run and (w is None or w[1] - run[-1][3] > 1.8 * tall):
+                text = normalize(" ".join(r[0] for r in run)).strip()
+                if _LETTERS.search(text) or re.search(r"[?？!！]", text):
+                    out.append(_Text(text, min(r[1] for r in run), min(r[2] for r in run), max(r[3] for r in run), max(r[4] for r in run), tall))
+                run = []
+            if w is not None:
+                run.append(w)
+    return out
+
+
+def _edges(img: Image.Image, across: bool, share: float) -> list[int]:
+    """Where a straight line runs across most of the picture: x of vertical ones, or (across) y of
+    horizontal ones. Programs draw their panes with such lines, or with two flat colors that meet."""
+    w, h = img.size
+    if across:
+        strip = img.resize((64, h), Image.Resampling.NEAREST)
+        moved, length = ImageChops.offset(strip, 0, 1), h
+    else:
+        strip = img.resize((w, 64), Image.Resampling.NEAREST)
+        moved, length = ImageChops.offset(strip, 1, 0), w
+    r, g, b = ImageChops.difference(strip, moved).split()
+    hit = ImageChops.lighter(ImageChops.lighter(r, g), b).point([0] * 4 + [255] * 252)
+    score = hit.resize((1, h) if across else (w, 1), Image.Resampling.BOX).tobytes()
+    out: list[int] = []
+    for i in range(1, length):
+        if score[i] >= share * 255 and (not out or i - out[-1] > 4):
+            out.append(i)
+    return out
+
+
+def _pane(img: Image.Image, box) -> tuple[int, int, int, int]:
+    """The widest column of the window: the messages. Lists and menus next to it are narrower."""
+    left, top, right, bottom = box
+    cuts = [0, *_edges(img.crop(box), False, .6), right - left]
+    a, b = max(zip(cuts, cuts[1:]), key=lambda c: (c[1] - c[0], c[0]))
+    return (left + a, top, left + b, bottom) if b - a >= .25 * (right - left) else box
+
+
+def _color(img: Image.Image):
+    """The most common color of a small area."""
+    if img.width * img.height > 6000:
+        img = img.resize((min(img.width, 120), min(img.height, 50)), Image.Resampling.NEAREST)
+    found = img.getcolors(8192)
+    return max(found)[1] if found else None
+
+
+def _far(a, b, d=5) -> bool:
+    return a is None or b is None or max(abs(x - y) for x, y in zip(a, b)) > d
+
+
+_CLOCK = r"(?:[上下中]午|早上|晚上|凌晨|傍晚)?\s*\d{1,2}[:：.]\d{2}(?:\s*[ap]\.?\s?m\.?)?"
+_DAY = (r"(?:昨天|前天|今天|星期[一二三四五六日天]|周[一二三四五六日]|yesterday|today(?: at)?|(?:mon|tues?|wed(?:nes)?|thur?s?|fri|satur?|sun)(?:day)?|"
+        r"\d{1,4}\s*[年/.-]\s*\d{1,2}(?:\s*[月/.-]\s*\d{1,4}\s*日?)?|\d{1,2}\s*月\s*\d{1,2}\s*日?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}(?:,? \d{4})?)")
+_WHEN = re.compile(rf"\s*(?:{_DAY}[\s,]*)*(?:{_CLOCK})?\s*", re.I)
+_BUBBLE_TIME = re.compile(rf"\s*{_CLOCK}\s*[✓√vV/jJ]{{0,3}}\s*$", re.I)
+_NAMED = re.compile(rf"(?P<name>[^\d:：?？!！]{{1,40}}?)\s*[•·]?\s*(?:{_DAY}[\s,]*)*{_CLOCK}\s*", re.I)
+_COUNT = re.compile(r"^(?P<name>.*?)\s*[(（\[]\s*(?P<n>\d{1,4})\s*[)）\]]$")
+_INPUT = re.compile(r"(?:type a (?:new )?message|message \S.*|write a message|aa|send(?: a message)?|发送(?:\(s\))?|發送|输入.{0,6}(?:消息|内容)|"
+                    r"輸入.{0,6}(?:訊息|內容)|发消息.*|reply|回复|回覆)", re.I)
+
+
+_STATUS = re.compile(r"(?:last seen|online|active|typing|click here|tap here|在线|在線|正在输入|对方正在|手机在线|search|搜索|搜尋)", re.I)
+_STATUS_TAIL = re.compile(r"\s+(?:last seen\b.*|online|active (?:now|\d).*|(?:is )?typing.*|在线|在線|手机在线|离线|離線)$", re.I)
+
+
+def _rows(runs: list[_Text]) -> list[list[_Text]]:
+    """What stands on one line, left to right."""
+    rows: list[list[_Text]] = []
+    for r in sorted(runs, key=lambda r: r.yc):
+        if rows and abs(r.yc - rows[-1][0].yc) < .5 * min(r.h, rows[-1][0].h):
+            rows[-1].append(r)
+        else:
+            rows.append([r])
+    return [sorted(row, key=lambda r: r.x0) for row in rows]
+
+
+def _blocks(runs: list[_Text], img: Image.Image) -> list[_Text]:
+    """Lines that share a background, a left edge and a small gap are one message."""
+    out: list[_Text] = []
+    for row in _rows(runs):
+        line: list[_Text] = []
+        for r in row:
+            r.bg = _color(img.crop((max(0, int(r.x0) - 2), max(0, int(r.y0) - 2), min(img.width, int(r.x1) + 2), min(img.height, int(r.y1) + 2))))
+            if line and not _far(r.bg, line[-1].bg) and r.x0 - line[-1].x1 < 5 * r.h:      # a gap inside one line
+                a = line[-1]
+                a.text = normalize(a.text + " " + r.text).strip()
+                a.x1, a.y0, a.y1, a.h = max(a.x1, r.x1), min(a.y0, r.y0), max(a.y1, r.y1), max(a.h, r.h)
+            else:
+                new = _Text(r.text, r.x0, r.y0, r.x1, r.y1, r.h)     # a copy: the lines are still needed
+                new.bg = r.bg
+                line.append(new)
+        for r in line:
+            for b in reversed(out[-3:]):
+                h = max(r.h, b.h)
+                if not _far(r.bg, b.bg) and abs(r.x0 - b.x0) < 1.2 * h and -.4 * h <= r.y0 - b.y1 < .95 * h:
+                    b.text = normalize(b.text + " " + r.text).strip()
+                    b.x0, b.x1, b.y1, b.h = min(b.x0, r.x0), max(b.x1, r.x1), max(b.y1, r.y1), h
+                    break
+            else:
+                out.append(r)
+    return out
+
+
+def _after(img, pane, plain, last: _Text, foot: int) -> str:
+    """Something below the last message that isn't text: a photo, a sticker, a one-letter answer
+    that wasn't recognized. Whose side it is on, or ""."""
+    left, _, right, _ = pane
+    top = int(last.y1 + .3 * last.h)
+    if plain is None or foot - top < 1.4 * last.h:
+        return UNKNOWN
+    area = img.crop((left, top, right, foot))
+    r, g, b = ImageChops.difference(area, Image.new("RGB", area.size, plain)).split()
+    mask = ImageChops.lighter(ImageChops.lighter(r, g), b).point([0] * 8 + [255] * 248)
+    # Ignore hairlines and small print ("Seen", a tick): shrink first.
+    k = max(1, int(last.h // 3))
+    small = mask.reduce(k).point(lambda v: 255 if v > 150 else 0)
+    # Only the lowest of the things there. The rest of the last bubble and of the round picture next
+    # to it is too flat to count.
+    lines = [small.crop((0, y, small.width, y + 1)).getbbox() is not None for y in range(small.height)]
+    if True not in lines:
+        return UNKNOWN
+    end = len(lines) - lines[::-1].index(True)
+    start = end
+    while start > 0 and any(lines[max(0, start - 2):start]):
+        start -= 1
+    x0, y0, x1, y1 = (v * k for v in small.crop((0, start, small.width, end)).getbbox())
+    y0, y1 = y0 + start * k, y1 + start * k
+    if y1 - y0 < 1.3 * last.h or x1 - x0 < 1.3 * last.h or x1 - x0 > .9 * area.width:
+        return UNKNOWN
+    lean = ((area.width - x1) - x0) / area.width
+    return THEM if lean > .12 else ME if lean < -.12 else UNKNOWN
+
+
+def _sides(blocks: list[_Text], pane, plain) -> None:
+    """Mark messages in bubbles as ours (right) or theirs (left). Both colors on the screen: the
+    color decides, so a long message that fills the width is still on the correct side."""
+    left, _, right, _ = pane
+    width = right - left
+    bubbles = [b for b in blocks if _far(b.bg, plain)]
+    lean = {id(b): ((right - b.x1) - (b.x0 - left)) / width for b in bubbles}     # > 0: on the left
+    groups: list[list[_Text]] = []
+    for b in bubbles:
+        for g in groups:
+            if not _far(g[0].bg, b.bg):
+                g.append(b)
+                break
+        else:
+            groups.append([b])
+
+    def of(g):
+        values = sorted(lean[id(b)] for b in g)
+        return values[len(values) // 2]
+    groups.sort(key=of)
+    if len(groups) >= 2 and of(groups[0]) < -.06 and of(groups[-1]) > .06:
+        for b in groups[0]:
+            b.side = ME
+        for b in groups[-1]:
+            b.side = THEM
+        bubbles = [b for g in groups[1:-1] for b in g]
+    for b in bubbles:
+        if abs(lean[id(b)]) > .12:
+            b.side = THEM if lean[id(b)] > 0 else ME
+    for g in groups:                                      # a wide one goes with its color
+        known = Counter(b.side for b in g if b.side)
+        for b in g:
+            if not b.side and known:
+                b.side = known.most_common(1)[0][0]
+
+
+def _with(family: str, title: str) -> tuple[str, bool | None]:
+    """The other person or room, when the window title names it: (name, is it a room)."""
+    title = re.sub(r"^\(\d+\+?\)\s*", "", _page(title))
+    if family == "teams":
+        parts = [p.strip() for p in title.split("|")]
+        parts = [p for p in parts if p and not re.fullmatch(r"chat|聊天|microsoft teams|\S+@\S+", p, re.I)]
+        return (parts[0], None) if parts else ("", None)
+    if family == "slack":
+        m = re.match(r"(.+?)\s*\(([^)]*)\)\s+[-–]", title)
+        return (m[1].lstrip("# "), not re.search(r"\bdm\b|direct|私信", m[2], re.I)) if m else ("", None)
+    if family == "discord":
+        return re.sub(r"\s+[-–]\s+Discord$", "", title).lstrip("@ "), False
+    if family == "telegram":
+        name = re.sub(r"\s*[-–]?\s*\(\d+\)$", "", title)
+        return ("", None) if re.match(r"telegram", name, re.I) else (name, None)
+    if family in ("wechat", "wecom", "qq", "dingtalk", "feishu", "line", "messages"):      # a chat in its own window
+        generic = {"微信", "wechat", "weixin", "企业微信", "wecom", "qq", "tim", "钉钉", "dingtalk", "飞书", "feishu", "lark", "line", "messages", "信息", "訊息"}
+        return ("", None) if title.lower() in generic else (title, None)
+    return "", None
+
+
+def _chat(family, title, runs, img, box, now=None) -> dict | None:
+    pane = _pane(img, box)
+    left, top, right, bottom = pane
+    height = bottom - top
+    runs = [r for r in runs if left <= (r.x0 + r.x1) / 2 < right]
+    if not runs:
+        return None
+    lines = _edges(img.crop(pane), True, .8)        # wider than any message bubble
+    # The bar with the name on top ...
+    head = next((y for y in lines if .02 * height < y < .3 * height and any(r.yc < top + y for r in runs)), 0)
+    header = sorted((r for r in runs if r.yc < top + head), key=lambda r: (round(r.yc / max(r.h, 1)), r.x0))
+    # ... and the box to type in at the bottom. A line with a date written on it is not that box.
+    foot = height
+    for y in lines:
+        if y > max(head, .45 * height) and not any(r.y0 < top + y < r.y1 for r in runs):
+            below = {round(r.yc / max(r.h, 1)) for r in runs if r.yc > top + y}
+            if len(below) <= 3 or y == lines[-1]:
+                foot = y
+                break
+    body = [r for r in runs if top + head <= r.yc < top + foot]
+    if foot == height:
+        while body and _INPUT.fullmatch(max(body, key=lambda r: r.yc).text):
+            body.remove(max(body, key=lambda r: r.yc))
+    who, room = _with(family, title)
+    names = [r for r in header if len(_LETTERS.findall(r.text)) >= 2 and not _STATUS.match(r.text)]
+    if not who and names:
+        size = max(r.h for r in names)
+        who = next(r.text for r in names if r.h >= .85 * size)       # the name is the biggest of them
+    who = _STATUS_TAIL.sub("", who)
+    if (m := _COUNT.match(who)):
+        who, room = m["name"], int(m["n"]) > 2
+    if room is None:
+        room = bool(re.search(r"群$|群聊|讨论组|討論組|\bgroup\b|\bteam\b|^#", who, re.I)) or len(re.findall(r"[,，、]", who)) >= 2
+    plain = _color(img.crop(pane))
+    blocks = _blocks(body, img)
+    _sides(blocks, pane, plain)
+    messages: list[list[str]] = []
+    written = sum(len(b.text) for b in blocks if b.side)
+    if written and written >= .4 * sum(len(b.text) for b in blocks if not _WHEN.fullmatch(b.text)):
+        name = ""
+        for b in blocks:
+            if not b.side:
+                # A short grey line over their message: who in the group wrote it.
+                name = "" if _WHEN.fullmatch(b.text) else _NAMED.sub(r"\g<name>", b.text) if len(b.text) <= 40 else ""
+                continue
+            text = _BUBBLE_TIME.sub("", b.text).strip()
+            if text and not _WHEN.fullmatch(text):
+                messages.append([b.side, f"{name}: {text}" if room and name and b.side == THEM else text])
+            name = ""
+        final = next(b for b in reversed(blocks) if b.side)
+        if (more := _after(img, pane, plain, final, top + foot)) and messages:
+            messages.append([more, PICTURE])
+    else:                                                  # Slack, Discord: a name and a time, the text below
+        name = None
+        for row in _rows(body):
+            text = " ".join(r.text for r in row)
+            m = _NAMED.fullmatch(text)
+            if m and m["name"].strip():
+                name = m["name"].strip()
+                messages.append([UNKNOWN, ""])
+                if not room and who:                      # two people: whoever is not them is us
+                    messages[-1][0] = THEM if alike(name, who) else ME
+                elif room:
+                    messages[-1][1] = name + ":"
+            elif name is not None and not _WHEN.fullmatch(text):
+                messages[-1][1] = (messages[-1][1] + " " + text).strip()
+            elif name is None and not _WHEN.fullmatch(text):
+                messages.append([UNKNOWN, text])
+    messages = [[s, t] for s, t in messages if t.strip(" :")]
+    if not messages:
+        return None
+    talk = {"w": who[:60], "g": int(room), "m": [[s, t[:MESSAGE_CHARS]] for s, t in messages[-MESSAGES:]]}
+    # "Friday 14:20", "11月30日": the line over the last messages says when they were written.
+    dates = [t for row in _rows(body) if len(t := " ".join(r.text for r in row)) < 50 and _WHEN.fullmatch(t)]
+    if dates and (old := days_old(dates[-1], now)) > 1:
+        talk["o"] = old
+    return talk
+
+
+_SUBJECT_TAIL = re.compile(r"\s+[-–]\s+(?:(?:Message|邮件|郵件|消息)\s*\([^)]*\).*|\S+@\S+\.\S+.*|Outlook.*|Gmail.*)$", re.I)
+_REPLY_MARK = re.compile(r"^\s*(?:(?:re|fwd?|aw|回复|回覆|答复|答覆|转发|轉寄)\s*[:：]\s*)+", re.I)
+_FOLDERS = re.compile(r"^(?:inbox|收件箱|收件匣|sent(?: items| mail)?|已发送.*|寄件備份|drafts?|草稿.*|archive|all mail|所有邮件|search results.*|mail|邮件|starred|important|"
+                      r"calendar|日历|contacts|people)\b", re.I)
+_TO = re.compile(r"^\s*(?:to(?=[\s:：○]|me\b)|收件人|发送至|发给|寄給|收件者)\s*[:：]?\s*(?P<whom>.*)$", re.I)
+_LABEL = re.compile(r"^\s*(?:(?P<sender>from|发件人|寄件者|寄件人)|(?P<subject>subject|主题|主題|主旨|标题|標題)|(?P<date>date|sent|时间|時間|日期|发送时间|寄件日期)|(?P<cc>b?cc|抄送|副本|密送)|"
+                    r"(?P<files>attachments?|附件))(?:\s*[:：]\s*|\s+(?=[^<]{1,40}<\S+@)|(?<=ubject)\s+)", re.I)
+_TO_ME = re.compile(r"^(?:me|我|自己)\b", re.I)
+_ANSWERED = re.compile(r"\byou (?:replied|responded|forwarded)\b|^\W*replied\b|你已?(?:回复|答复|转发)|您已?(?:回复|答复)|已(?:答复|回复|答覆|回覆)(?:此|该|這|这)?|于.{4,30}答复", re.I)
+_QUOTED = re.compile(r"^(?:-{2,}\s*(?:original message|原始邮件|原始郵件|forwarded message)|from\s*:\s*\S|发件人\s*[:：]|寄件者\s*[:：]|on .{6,60} wrote\s*:|在.{4,40}写道\s*[:：]|_{8,})", re.I)
+_BUTTONS = {"reply", "all", "forward", "回复", "全部回复", "转发", "答复", "全部答复", "回覆", "轉寄", "回复转发", "add", "reaction", "summarize"}
+_COMPOSING = re.compile(r"^(?:send|发送|傳送|寄出)$", re.I)
+_ADDRESS = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+
+
+def subject_key(s: str) -> str:
+    return _REPLY_MARK.sub("", s or "").strip()
+
+
+def _headers(rows: list[list[_Text]], texts: list[str]) -> list[int]:
+    """The lines "To: ..." of the messages on the screen, not those of quoted older ones, nor a line of
+    the text that happens to start with "to"."""
+    out: list[int] = []
+    for i, t in enumerate(texts):
+        m = _TO.match(t)
+        if not i or not m or len(t) >= 160:
+            continue
+        # Without a colon ("to me", "to Dana"): with the time at the end of the line, or after a name and a time.
+        time_right = _clock(t) is not None and (len(rows[i]) > 1 or bool(_TO_ME.match(m["whom"]) or _ADDRESS.search(t)))
+        name_over = any(len(texts[k]) < 90 and _clock(texts[k]) is not None and (len(rows[k]) > 1 or _ADDRESS.search(texts[k]) or _NAMED.fullmatch(texts[k] + " "))
+                        for k in range(max(0, i - 2), i))
+        if not re.match(r"\s*\S{1,4}\s*[:：]", t) and not time_right and (not name_over or len(t) > 60):
+            continue
+        if out and any(_QUOTED.match(x) or _LABEL.match(x) for x in texts[out[-1] + 4:i]):
+            break                                      # From / Sent / To / Subject of the mail it answers
+        out.append(i)
+    return out
+
+
+def _mail(family, title, runs, img, box, now=None) -> dict | None:
+    left, top, right, bottom = _pane(img, box)
+    height = max(1, bottom - top)
+    runs = [r for r in runs if left <= (r.x0 + r.x1) / 2 < right]
+    rows = _rows(runs)
+    texts = [" ".join(r.text for r in row) for row in rows]
+    # The latest message of the thread starts at the last line that says who it is for.
+    to = _headers(rows, texts)
+    if not to:
+        # Not shown, or misread: then at the last line with a name and a full time. A line under it
+        # that is much shorter than the text is who it was for.
+        head = [i for i, t in enumerate(texts) if i and len(t) < 90 and (m := _NAMED.fullmatch(t + " ")) and len(_LETTERS.findall(m["name"])) >= 2]
+        if not head:
+            return None
+        nothing = head[-1] + 1 < len(texts) and len(texts[head[-1] + 1]) < 40 and re.match(r"\S{1,6}\s*[:：]", texts[head[-1] + 1])
+        to = [head[-1] + 1 if nothing else head[-1]]
+    at = to[-1]
+    named = _TO.match(texts[at])
+    # Around it, in any order: From, Date, Cc, Subject. The one with the time has the sender's name.
+    first = max(0, at - 3)
+    over = [k for k in range(first, at + (0 if named or _NAMED.fullmatch(texts[at] + " ") is None else 1)) if not _ANSWERED.search(texts[k])]
+    end = at
+    while end + 1 < min(len(texts), at + 6) and _LABEL.match(texts[end + 1]):
+        end += 1
+    labels = {m.lastgroup: texts[k][m.end():].strip() for k in [*over, *range(at + 1, end + 1)] if (m := _LABEL.match(texts[k]))}
+    page = _page(title)
+    subject = _SUBJECT_TAIL.sub("", page).strip()
+    timed = next((k for k in reversed(over) if _clock(texts[k]) is not None and not _WHEN.fullmatch(texts[k]) and not _LABEL.match(texts[k])), None)
+    if _FOLDERS.match(subject) or subject == page:
+        above = [r for row in rows[:to[0]] for r in row if r.yc > top + .04 * height and len(r.text) > 2]
+        normal = sorted(r.h for r in runs)[len(runs) // 2]
+        big = [r for r in above if r.h >= 1.2 * normal]
+        between = [k for k in over if timed is not None and k > timed and not _WHEN.fullmatch(texts[k])]        # Apple Mail: name, subject, To
+        subject = labels.get("subject") or (max(big, key=lambda r: (r.h, -r.yc)).text if big else texts[between[-1]] if between else above[0].text if above else "")
+    subject = re.sub(r"\s*(?:inbox|收件箱)\s*[xX×]?$", "", subject, flags=re.I)
+    sender = labels.get("sender") or (texts[timed] if timed is not None else "") or \
+        next((texts[k] for k in reversed(over) if texts[k] != subject and not _WHEN.fullmatch(texts[k]) and not _LABEL.match(texts[k])), "")
+    address = (_ADDRESS.search(sender) or [""])[0]
+    name = re.split(r"\s*[<＜(]|\s+[\w.+-]+@", sender)[0]
+    m = _NAMED.match(name + " ")
+    name = (m["name"] if m else re.sub(rf"\s*(?:{_DAY}[\s,]*)*{_CLOCK}.*$", "", name)).strip(" -|·•")
+    name = re.sub(r"\s+(?:inbox|收件箱|收件匣)\b.*$", "", name, flags=re.I)
+    body = []
+    for t in texts[end + 1:]:
+        if _QUOTED.match(t):
+            break
+        tokens = re.findall(r"[a-z]{3,}|[\u4e00-\u9fff]{2,}", t.lower())
+        if tokens and _BUTTONS.issuperset(tokens):
+            continue
+        body.append(t)
+    text = " ".join(body).strip()
+    if not text:
+        return None
+    whom = named["whom"] if named else ""
+    sent = bool(re.search(r"\b(?:sent items|sent mail|已发送|寄件備份)", page, re.I)) or any(_COMPOSING.match(t.strip()) for t in texts[:at])
+    # Gmail writes "to me" on what you got and "to Dana" on what you sent.
+    if family == "gmail" and whom and not _TO_ME.match(whom) and any(_TO_ME.match(_TO.match(texts[i])["whom"] or "") for i in to[:-1]):
+        sent = True
+    if family == "gmail" and whom and not _TO_ME.match(whom) and not re.search(r",|\bme\b|我", whom):
+        sent = True
+    # Your own address is in the title of the page. Next to the sender it settles who wrote it (a mail
+    # to a whole list isn't "to me" either).
+    mine = _ADDRESS.search(title or "")
+    if address and mine:
+        sent = alike(address, mine[0], .85)
+    talk = {"w": (whom if sent else name)[:60], "s": subject[:120], "g": 0, "x": int(bool(_NOT_PEOPLE.search(sender) or _NOT_PEOPLE.search(address) or _AUTOMATED.search(text))),
+            "a": int(any(_ANSWERED.search(t) for t in texts)), "m": [[ME if sent else THEM, text[:MAIL_CHARS]]]}
+    # The date in the lines around the sender. Never one from the text: "by Dec 3" is no date of writing.
+    when = next((t for t in reversed(texts[first:end + 1]) if not _ANSWERED.search(t) and _clock(t) is not None), "")
+    if when:
+        talk["o"], talk["t"] = days_old(when, now), _clock(when)
+    return talk
+
+
+def read(app: str, title: str, lines, img: Image.Image, box=None, now: float | None = None) -> dict | None:
+    """The conversation on this screenshot, or None. lines: text recognition's words with positions,
+    from ONE engine. box: the window in front, in the picture's pixels (None: all of it).
+
+    {"k": mail/chat, "f": program, "w": with whom, "g": a group, "m": [[side, text], ...]}, and
+    "s" subject, "x" written by a program, "a" marked as answered; "o": the messages are that many
+    days old, "t": written at that minute of the day."""
+    kind, family = source(app, title)
+    if not kind or not lines or img.mode != "RGB":
+        return None
+    w, h = img.size
+    left, top, right, bottom = (int(v) for v in (box or (0, 0, w, h)))
+    box = max(0, left), max(0, top), min(w, right), min(h, bottom)
+    if box[2] - box[0] < 200 or box[3] - box[1] < 150:
+        return None
+    runs = _runs(lines, box)
+    talk = (_mail if kind == "mail" else _chat)(family, title, runs, img, box, now)
+    if talk is None:
+        return None
+    # The same cleaning as every other text we keep, over all of it at once: a code is only
+    # recognized next to its label.
+    cleaned = redact("\n".join([talk["w"], talk.get("s", ""), *(t for _, t in talk["m"])]).replace("\r", " "))[0].split("\n")
+    if len(cleaned) != 2 + len(talk["m"]):
+        return None
+    talk["w"] = cleaned[0]
+    if "s" in talk:
+        talk["s"] = cleaned[1]
+    talk["m"] = [[s, t] for (s, _), t in zip(talk["m"], cleaned[2:])]
+    return {"k": kind, "f": family, **talk}
+
+
+# ---- keeping them -----------------------------------------------------------------------------------
+def _same(a: dict, b: dict) -> bool:
+    """Nothing new to see: the same end of the same conversation, give or take a misread character."""
+    return all(a.get(k) == b.get(k) for k in ("k", "f", "g", "x", "a")) and len(a["m"]) == len(b["m"]) \
+        and (a["w"] == b["w"] or alike(a["w"], b["w"])) and (a.get("s") == b.get("s") or alike(a.get("s", ""), b.get("s", ""))) \
+        and all(x[0] == y[0] and same_message(x[1], y[1], .9) for x, y in zip(a["m"], b["m"]))
+
+
+def keep(store, capture_id: int, talk: dict) -> None:
+    """Next to the screenshot it came from. The same screen again only points at the first one."""
+    same = None
+    for cid, old in store.conn.execute("SELECT capture_id, data FROM talks WHERE data NOT LIKE '=%' ORDER BY capture_id DESC LIMIT 6").fetchall():
+        if _same(json.loads(old), talk):
+            same = cid
+            break
+    with store.conn:
+        store.conn.execute("INSERT OR REPLACE INTO talks (capture_id, data) VALUES (?, ?)",
+                           (capture_id, f"={same}" if same else json.dumps(talk, ensure_ascii=False, separators=(",", ":"))))
+
+
+def prune(store, now: float | None = None, days: int = KEEP_DAYS) -> None:
+    with store.conn:
+        store.conn.execute("DELETE FROM talks WHERE capture_id IN (SELECT t.capture_id FROM talks t JOIN captures c ON c.id = t.capture_id WHERE c.ts < ?)",
+                           ((now or time.time()) - days * 86400,))
+
+
+def merge(dst, src, ids: dict[int, int]) -> None:
+    """Two computers' records put together: captures got new numbers (ids: old -> new)."""
+    if not src.conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'talks'").fetchone():
+        return
+    rows = []
+    for cid, data in src.conn.execute("SELECT capture_id, data FROM talks"):
+        if data.startswith("="):
+            data = f"={ids[int(data[1:])]}" if int(data[1:]) in ids else ""
+        if data and cid in ids:
+            rows.append((ids[cid], data))
+    with dst.conn:
+        dst.conn.executemany("INSERT OR IGNORE INTO talks (capture_id, data) VALUES (?, ?)", rows)
+
+
+def recent(store, since: float, until: float = float("inf")) -> list[tuple[int, float, dict]]:
+    """(screenshot, time, conversation), oldest first."""
+    rows = store.conn.execute("SELECT c.id, c.ts, t.data FROM talks t CROSS JOIN captures c ON c.id = t.capture_id"
+                              " WHERE c.ts >= ? AND c.ts < ? ORDER BY c.ts, c.id", (since, until)).fetchall()
+    read: dict[int, dict | None] = {}
+
+    def load(cid, data):
+        if cid not in read:
+            if data is None:
+                data = (store.conn.execute("SELECT data FROM talks WHERE capture_id = ?", (cid,)).fetchone() or [""])[0]
+            try:
+                read[cid] = json.loads(data) if not data.startswith("=") else None
+            except ValueError:
+                read[cid] = None                   # the screenshot it pointed at was deleted
+        return read[cid]
+    out = []
+    for cid, ts, data in rows:
+        talk = load(int(data[1:]), None) if data.startswith("=") else load(cid, data)
+        if talk:
+            out.append((cid, ts, talk))
+    return out
+
+
+def _flat(text: str) -> str:
+    return re.sub(r"[\W_一－—\-]+", "", str(text).lower())
+
+
+def alike(a: str, b: str, ratio: float = .75) -> bool:
+    """The same words, give or take what text recognition misreads."""
+    x, y = _flat(a), _flat(b)
+    if not x or not y:
+        return False
+    if x == y or (min(len(x), len(y)) >= 6 and (x in y or y in x)):
+        return True
+    if 2 * min(len(x), len(y)) < ratio * (len(x) + len(y)):       # can't reach it: too different in length
+        return False
+    m = SequenceMatcher(None, x, y, autojunk=False)
+    return m.quick_ratio() >= ratio and m.ratio() >= ratio
+
+
+def same_message(a: str, b: str, ratio: float = .8) -> bool:
+    """One message read twice. "Invoice 4100?" and "Invoice 4113?" look alike but are two."""
+    if a == b:
+        return True
+    x, y = ("".join(re.findall(r"\d", t)) for t in (a, b))
+    return (x == y or (min(len(x), len(y)) >= 10 and SequenceMatcher(None, x, y).ratio() >= .9)) and alike(a, b, ratio)
+
+
+# ---- what is still open -------------------------------------------------------------------------------
+# Half of all emails that get an answer get it within the hour and nine in ten within a day (Kooti et
+# al. 2015, 16 billion emails). So give a person some hours before calling something forgotten.
+REPLY_AFTER = 3 * 3600
+URGENT_AFTER = 45 * 60
+PROMISE_AFTER = 30 * 60
+CHASE_AFTER = {"chat": 2 * 86400, "mail": 3 * 86400}       # working days
+MAX_AGE = 7 * 86400
+_URGENT = re.compile(r"今天|今晚|今日|马上|馬上|尽快|盡快|急|现在|現在|催|\basap\b|\btoday\b|tonight|urgent|right (?:now|away)|\beod\b|this (?:morning|afternoon)", re.I)
+_MENTION = re.compile(r"[@＠]\s*([^\s@＠,，:：]{1,30})")
+_EVERYONE = re.compile(r"(?:所有人|全体|全體|大家|all|everyone|channel|here)", re.I)
+
+
+class _Said:
+    """One message of a conversation: whose, what, when it was first and last on the screen."""
+    __slots__ = ("side", "text", "first", "last", "screen", "label")
+
+    def __init__(self, side, text, ts, screen, label):
+        self.side, self.text, self.first, self.last, self.screen, self.label = side, text, ts, ts, screen, label
+
+
+@lru_cache(4096)
+def _topic(kind: str, who: str, subject: str) -> str:
+    subject = subject_key(subject)
+    size = sum(2 if c > "\u2e80" else 1 for c in _flat(subject))
+    return _flat(who if kind != "mail" else subject if size >= 10 else f"{subject} {who}")[:60]
+
+
+def _name(talk: dict) -> str:
+    """What a conversation is told apart by: the person or room; for email the subject, and when that
+    says little ("Invoice", "报价") also who with."""
+    return _topic(talk["k"], talk["w"], talk.get("s", ""))
+
+
+def _near(a: str, b: str) -> bool:
+    return a == b or alike(a, b, .8) or (len(a) == len(b) <= 4 and sum(x != y for x, y in zip(a, b)) == 1)
+
+
+def _same_name(c: dict, name: str, talk: dict) -> bool:
+    """A name read a little differently (王经理 / 王经埋), or somebody else (Customer A / Customer B)?
+    The messages on the screen tell."""
+    a, b = c["name"], name
+    if not _near(a, b):
+        return False
+    if talk["k"] == "mail":                            # the same subject and the same person
+        return alike(c["views"][-1][2]["w"], talk["w"]) and re.findall(r"\d+", a) == re.findall(r"\d+", b)
+    texts = [t for _, t in talk["m"] if len(_flat(t)) > 3]
+    old = [t for _, t in c["views"][-1][2]["m"]]
+    return bool(texts) and sum(any(same_message(t, u, .85) for u in old) for t in texts) >= max(1, .6 * len(texts))
+
+
+def _conversations(rows) -> list[dict]:
+    """Group the screenshots by who they are with."""
+    out: list[dict] = []
+    known: dict[tuple[str, str], dict] = {}
+    for cid, ts, talk in rows:
+        family, name = talk["f"], _name(talk)
+        if not name:
+            continue
+        c = known.get((family, name))
+        if c is None:
+            c = next((o for o in out if o["f"] == family and _same_name(o, name, talk)), None)
+            if c is None:
+                c = {"f": family, "k": talk["k"], "name": name, "views": []}
+                out.append(c)
+            known[family, name] = c
+        c["views"].append((cid, ts, talk))
+    return out
+
+
+NEW_VISIT = 10 * 60
+
+
+def _thread(views) -> tuple[list[_Said], bool]:
+    """(one list of messages out of overlapping screenshots, is its end really the end?)."""
+    labels: list[tuple[str, str]] = []
+    known: dict[tuple[str, str], int] = {}
+
+    def label(side, text):
+        flat = _flat(text) or text
+        if (side, flat) not in known:
+            for i in range(len(labels) - 1, max(-1, len(labels) - 40), -1):
+                if labels[i][0] == side and len(flat) > 5 and same_message(labels[i][1], flat):
+                    known[side, flat] = i
+                    break
+            else:
+                labels.append((side, flat))
+                known[side, flat] = len(labels) - 1
+        return known[side, flat]
+    said: list[_Said] = []
+    if views and views[-1][2]["k"] == "mail":          # one message a screen, with its own time
+        for cid, ts, talk in views[-120:]:
+            for side, text in talk["m"]:
+                k = label(side, text)
+                m = next((m for m in said if m.label == k), None)
+                if m is None:
+                    said.append(m := _Said(side, text, ts, cid, k))
+                m.first, m.last, m.screen = min(m.first, _written(ts, talk)), ts, cid
+        return sorted(said, key=lambda m: m.first), True
+    before, shown, last, away = None, [], 0.0, False
+    for cid, ts, talk in views[-120:]:
+        visit, last = ts - last >= NEW_VISIT, ts
+        if talk is before:                             # nothing changed on the screen
+            for m in shown:
+                m.last, m.screen = ts, cid
+            continue
+        before, shown, written = talk, [], _written(ts, talk)
+        new = [(s, t, label(s, t)) for s, t in talk["m"]]
+        # Lay the new screen over what we have, where most of it matches. Before the start of it
+        # (at < 0): scrolled back to messages that were never on the screen before.
+        best, at = 0, None
+        for start in range(max(1 - len(new), len(said) - 48), len(said)):
+            pairs = [(said[start + i], n) for i, n in enumerate(new) if 0 <= start + i < len(said)]
+            match = sum(a.label == n[2] for a, n in pairs)
+            score = match - 2 * (len(pairs) - match)
+            if match and score >= best:
+                best, at = score, start
+        if at is None:
+            # Not one message in common. A chat opens at its end, so on a new visit these are newer
+            # ones. In the middle of a visit somebody scrolled far up: don't take that for the end.
+            if said and (not visit or written < said[-1].first - 86400):
+                away = True
+                continue
+            at = len(said)
+        away = False
+        for i, (s, t, k) in enumerate(new):
+            if 0 <= at + i < len(said):
+                m = said[at + i]
+                if m.label == k:
+                    m.last, m.screen, m.first = ts, cid, min(m.first, written)
+                    shown.append(m)
+            elif at + i >= len(said):
+                said.append(_Said(s, t, written, cid, k))
+                said[-1].last = ts
+                shown.append(said[-1])
+        if at < 0:
+            said[:0] = [_Said(s, t, said[0].first, cid, k) for s, t, k in new[:-at]]
+    return said, not away
+
+
+def _working(a: float, b: float) -> float:
+    """Seconds from a to b without Saturdays and Sundays."""
+    total, t = 0.0, a
+    while t < b:
+        d = time.localtime(t)
+        midnight = time.mktime((d.tm_year, d.tm_mon, d.tm_mday + 1, 0, 0, 0, 0, 0, -1))
+        if d.tm_wday < 5:
+            total += min(midnight, b) - t
+        t = midnight
+    return total
+
+
+def _for_you(text: str, others: set[str]) -> bool:
+    """In a group: is somebody addressed who isn't one of the others writing there?"""
+    for name in _MENTION.findall(text):
+        if _EVERYONE.match(name):
+            if _DATE.search(text) or re.search(r"\bby\b|之前|前(?:交|发|發|填|回|报|報|提交|完成)|今天|明天|周[一二三四五]|星期[一二三四五]", text, re.I):
+                return True                            # everybody has to, by then
+        elif not any(_flat(name).startswith(o) or o.startswith(_flat(name)) for o in others if o):
+            return True
+    return False
+
+
+def _open_end(talk: dict, said: list[_Said], now: float, seen: float) -> tuple[str, _Said, float, float] | None:
+    """(what kind of loose end, the message it hangs on, since when, how sure), or None: nobody waits."""
+    mail, room = talk["k"] == "mail", bool(talk.get("g"))
+    if mail and _AD.search(talk.get("s", "") + " " + said[-1].text):
+        return None
+    if mail and (talk.get("x") or _NOT_PEOPLE.search(talk["w"])):
+        # A program wrote it: nobody waits for an answer. A bill or a renewal still has a date.
+        m = said[-1]
+        return ("due", m, m.first, 1) if m.side == THEM and now - m.last >= 60 and _DUE.search(m.text) and _DATE.search(m.text) else None
+    if _NOT_PEOPLE.search(talk["w"]):
+        return None
+    end = len(said)
+    while end and said[end - 1].side == THEM and said[end - 1].text != PICTURE and closing(said[end - 1].text):
+        end -= 1                                       # their "thanks" or "ok" at the end
+    if not end:
+        return None
+    after = said[end:]
+    side = said[end - 1].side
+    start = end
+    while start and said[start - 1].side == side and end - start < (40 if room else 12):
+        start -= 1
+    tail = said[start:end]
+    words = [m for m in tail if m.text != PICTURE and not closing(m.text)]
+    away = now - seen >= 10 * 60                       # not while they are in that conversation
+    others = {_flat(m.text.split(":", 1)[0]) for m in said if ":" in m.text[:40]} if room else set()
+
+    def asked(messages):
+        """The last thing they want, and how sure. In a group only when you are named."""
+        found = [(m, float(_for_you(m.text, others)) if room else asks(m.text)) for m in messages]
+        best = max((v for _, v in found), default=0)
+        # Something half sure is only the very last thing they said.
+        return next(((m, v) for m, v in reversed(found) if v == best), None) if best == 1 or (best and found[-1][1]) else None
+
+    def came(messages):
+        """They said they would, and nothing came."""
+        m = next((m for m in reversed(messages) if m.text == PICTURE or _DONE.search(m.text) or _PROMISE.search(m.text)), None)
+        if room or m is None or m.text == PICTURE or _DONE.search(m.text) or _working(m.first, now) < CHASE_AFTER[talk["k"]]:
+            return None
+        return "chase", m, m.first, 1
+    if side == THEM or (side == UNKNOWN and room):
+        if mail and talk.get("a"):
+            return None
+        found = asked(words)
+        if found and found[1] < 1 and side == THEM and any(_PROMISE.search(m.text) for m in words):
+            found = None                               # it is them who will do something
+        if found:
+            m, sure = found
+            first = next(x for x in words if asks(x.text) or room).first
+            wait = URGENT_AFTER if sure == 1 and any(_URGENT.search(x.text) for x in words) else REPLY_AFTER
+            # ... unless it has been standing there all day.
+            return ("reply", m, first, sure) if now - first >= wait and (away or now - first >= 8 * 3600) else None
+        return came(tail) if side == THEM else None
+    if side == ME:
+        mine = [(m, promises(m.text)) for m in words]
+        best = max((v for _, v in mine), default=0)
+        if best:
+            m = next(m for m, v in reversed(mine) if v == best)
+            kept = any(x.text == PICTURE or _DONE.search(x.text) for x in tail[tail.index(m) + 1:])
+            if best == 1 or kept or not any(_ASK.search(x.text) for x in words):
+                return ("promise", m, m.first, best) if not kept and away and now - m.first >= (PROMISE_AFTER if best == 1 else REPLY_AFTER) else None
+        if not words and tail[-1].text != PICTURE and start and any(_AGREED.fullmatch(m.text) for m in tail):
+            # They asked, you said "ok", and that was it.
+            first = start
+            while first and said[first - 1].side == THEM and start - first < 6:
+                first -= 1
+            theirs = [m for m in said[first:start] if m.text != PICTURE and not closing(m.text)]
+            found = asked(theirs)
+            if found and found[1] == 1:
+                ready = away and now - tail[-1].first >= (URGENT_AFTER if _URGENT.search(found[0].text) else REPLY_AFTER)
+                return ("promise", found[0], tail[-1].first, 1) if ready else None
+            return came(theirs)
+        wanted = [m for m in words if _ASK.search(m.text)]
+        if wanted and not room and not any(m.text == PICTURE for m in after) and _working(wanted[-1].first, now) >= CHASE_AFTER[talk["k"]]:
+            return "chase", wanted[-1], wanted[-1].first, 1
+        return None
+    latest = [m for m in said[-3:] if not closing(m.text) and (_ASK.search(m.text) or _PROMISE.search(m.text))]
+    return ("unclear", latest[-1], latest[-1].first, .5) if latest and away and now - latest[-1].first >= REPLY_AFTER else None
+
+
+def waiting(store, now: float | None = None, rows=None) -> list[dict]:
+    """The conversations of the last week that end with something open, most pressing first.
+    Only a suggestion of where to look: the AI reads these few and decides."""
+    now = now or time.time()
+    out = []
+    for c in _conversations(recent(store, now - MAX_AGE, now + 1) if rows is None else rows):
+        said, whole = _thread(c["views"])
+        _, seen, talk = c["views"][-1]
+        found = _open_end(talk, said, now, seen) if said and whole else None
+        if not found or now - found[2] > MAX_AGE:
+            continue
+        kind, m, asked, sure = found
+        again = any(ts > m.first + 1800 for _, ts, _ in c["views"])           # came back to it and left it
+        score = {"due": 2, "reply": 3, "promise": 3, "chase": 2, "unclear": 1}[kind] + bool(_URGENT.search(m.text)) \
+            + again - (now - asked > 3 * 86400) - bool(_COMPANY.search(talk["w"])) - 3 * (sure < 1)
+        out.append({"key": f"{c['f']}|{c['name']}", "kind": kind, "k": c["k"], "f": c["f"], "w": talk["w"], "s": talk.get("s", ""),
+                    "g": talk.get("g", 0), "x": talk.get("x", 0), "quote": m.text, "ts": asked, "screen": m.screen, "score": score, "sure": sure == 1,
+                    "m": [[x.side, x.text] for x in said[-6:]]})
+    return sorted(out, key=lambda o: (-o["score"], -o["ts"]))
+
+
+def _later(rows, key: str, ts: float) -> tuple[list[_Said], list[tuple[int, float]]]:
+    """What was said in that conversation after ts, and the screens that show it marked as answered."""
+    family, _, name = key.partition("|")
+    near: dict[str, bool] = {}
+    some = []
+    for row in rows:
+        if row[2]["f"] == family:
+            other = _name(row[2])
+            if other not in near:
+                near[other] = _near(other, name)
+            if near[other]:
+                some.append(row)
+    views = next((c["views"] for c in _conversations(some) if any(_name(talk) == name for _, _, talk in c["views"])), [])
+    return [m for m in _thread(views)[0] if m.first > ts + 1], [(cid, t) for cid, t, talk in views if talk.get("a") and t > ts + 1]
+
+
+def since(store, key: str, ts: float, now: float | None = None) -> list[tuple[int, float, str, str]]:
+    """What was written in the conversation after ts: [(screenshot, time, side, text)]."""
+    said, answered = _later(recent(store, ts - 1, (now or time.time()) + 1), key, ts)
+    return [(m.screen, m.first, m.side, m.text) for m in said] + [(cid, t, ME, "(answered)") for cid, t in answered[:1]]
+
+
+def settled(rows, key: str, kind: str, ts: float) -> bool:
+    """Has it taken care of itself since? rows: recent() from ts on."""
+    said, answered = _later(rows, key, ts)
+    if kind == "promise":
+        return any(m.side == ME and (m.text == PICTURE or _DONE.search(m.text)) for m in said)
+    if kind == "chase":
+        return any(m.side == THEM and (m.text == PICTURE or not closing(m.text)) for m in said)
+    return kind != "due" and (bool(answered) or any(m.side == ME for m in said))
