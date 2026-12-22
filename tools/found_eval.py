@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from deskmemory import diary, talks  # noqa: E402
 from deskmemory.__main__ import make_asker  # noqa: E402
-from deskmemory.ask import ProviderError  # noqa: E402
+from deskmemory.ask import RELAY_TOKEN_FILE, ProviderError, load_ai_key  # noqa: E402
 from deskmemory.config import Config  # noqa: E402
 from deskmemory.privacy import load_settings  # noqa: E402
 from deskmemory.store import Store  # noqa: E402
@@ -81,7 +81,8 @@ def main() -> int:
             # conversations, so it runs with automatic AI off too.
             asker, why = make_asker(cfg, store, relay_model=settings.diary_model or "", interactive=True)
             if not asker:
-                print("Not signed in on this computer. Open DeskMemory, sign in, then run this again.\n(" + why + ")")
+                print(why if settings.ai_provider == "relay" and load_ai_key(cfg.data_dir, RELAY_TOKEN_FILE)
+                      else "Not signed in on this computer. Open DeskMemory, sign in, then run this again.")
                 return 1
             provider = asker.provider
             if asker.auto:

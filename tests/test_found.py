@@ -276,6 +276,18 @@ def test_two_computers_put_together(tmp_path, monkeypatch, desk):
     other.close()
 
 
+def test_the_evaluation_tool_without_an_account(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace as NS
+    from tools import found_eval
+    monkeypatch.setattr(found_eval, "Config", lambda: NS(data_dir=tmp_path))
+    monkeypatch.setattr("sys.argv", ["found_eval.py", "1"])
+    monkeypatch.setattr(diary, "FOUND_A_DAY", diary.FOUND_A_DAY)
+    monkeypatch.setattr(diary, "FOUND_SHOWN", diary.FOUND_SHOWN)
+    assert found_eval.main() == 1
+    out = capsys.readouterr().out
+    assert "Open DeskMemory, sign in, then run this again." in out and "Questions are off" not in out        # which read like an error
+
+
 def test_the_evaluation_tool_with_a_perfect_ai(tmp_path, monkeypatch, capsys):
     """tools/found_eval.py: everything worth suggesting reaches the AI, and right answers count as right."""
     from types import SimpleNamespace as NS
