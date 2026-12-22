@@ -59,13 +59,15 @@ def project(s, *, every: int, db_bytes: int = 0, other_bytes: int = 0) -> dict:
 
 
 def likely_year(days: dict[str, int], cleaned: set[str], s, *, first: float | None, every: int, key_mb: int,
-                db_bytes: int, other_bytes: int = 0, now: float | None = None) -> int | None:
+                db_bytes: int, records: tuple[int, int] = (0, 0), other_bytes: int = 0, now: float | None = None) -> int | None:
     """What a year of DeskMemory will take if it goes on like the last weeks, in bytes (12-22).
 
     project() adds up what the limits allow: 400 MB on each of 14 days, 25 MB on every other day of the year, 2 GB
     of text and 2 GB of anything else. That is right for planning, but it told everybody 18.5 GB, whatever they did.
 
     days: the pictures of each day that are on disk now. cleaned: the days clean-up has been through.
+    records: all of them, and those of the 14 days before today. Text is kept for good, so a busy autumn is still
+    in the database, but it says little about the year to come.
     None with clean-up off, and until three whole days are known."""
     if not every or not s.keep_screenshots_days:
         return None
@@ -92,7 +94,9 @@ def likely_year(days: dict[str, int], cleaned: set[str], s, *, first: float | No
     share = min(1, (5 * guess + sum(d.toordinal() >= begin for d in known)) / (7 * guess + span))
     recent = min(365, window)
     keys = max(0, min(365, s.keep_keyframes_days or 365) - recent)
-    text = db_bytes / len(known) * min(365, s.keep_text_days or 365)
+    lately = sum((today - d).days <= 14 for d in known)
+    text = db_bytes * records[1] / records[0] / lately if lately and records[1] else db_bytes / len(known)
+    text *= min(365, s.keep_text_days or 365)
     return round(share * (recent * full + keys * kept + text) + other_bytes)
 
 

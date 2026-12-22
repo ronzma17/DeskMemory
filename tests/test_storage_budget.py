@@ -180,6 +180,15 @@ def test_the_year_goes_by_what_the_days_really_take():
     assert year({n: 10 * MB for n in range(1, 29)}, other_bytes=GB) == pytest.approx(3650 * MB + GB, rel=.01)
 
 
+def test_the_text_of_a_busy_autumn_is_not_expected_every_month():
+    MB = budget.MB
+    days = {n: 100 * MB for n in range(1, 29)}
+    pictures = (14 * 100 + 351 * 25) * MB
+    assert year(days, db=280 * MB) == pytest.approx(pictures + 365 * 10 * MB, rel=.01)
+    # 20,000 records in the database, 1,400 of them from the last two weeks: 100 a day, 14 KB each.
+    assert year(days, db=280 * MB, records=(20_000, 1_400)) == pytest.approx(pictures + 365 * 1.4 * MB, rel=.01)
+
+
 def test_the_first_days_are_not_taken_for_the_whole_year():
     MB = budget.MB
     # Three days in a row are no proof of 365 a year, and somebody who comes by once a week is not there every day.

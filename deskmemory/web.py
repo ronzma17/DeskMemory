@@ -2374,8 +2374,12 @@ class Api:
         projection = budget.project_for_store(self.store, self.data_dir, s, every if on else 0)
         estimate = projection["projected_gb"] if on and s.keep_screenshots_days else None
         db_bytes = budget.allocated(Path(self.store.db_path))
+        midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        with self.store.lock:
+            records = self.store.conn.execute("SELECT count(*), coalesce(sum(ts >= ? AND ts < ?), 0) FROM captures", (
+                (midnight - timedelta(days=14)).timestamp(), midnight.timestamp())).fetchone()
         year = budget.likely_year(per_day, cleaned, s, first=first, every=every if on else 0, key_mb=projection["effective_key_mb"],
-                                  db_bytes=db_bytes, other_bytes=max(0, total - full - keys - db_bytes))
+                                  db_bytes=db_bytes, records=records, other_bytes=max(0, total - full - keys - db_bytes))
         exceeded = bool(s.smart_storage and s.storage_limit_gb and total > s.storage_limit_gb * budget.GB)
         r = {"bytes": total, "drive_files": drive_files, "shots_full": full, "shots_key": keys, "data": total - full - keys - up_bytes,
              **{k: getattr(s, k) for k in STORAGE_PREFS},
