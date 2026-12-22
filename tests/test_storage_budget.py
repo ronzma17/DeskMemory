@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -155,3 +155,36 @@ def test_disk_pressure_caps_are_transient_and_never_raise_user_choices(gb, recen
     assert budget.pressure_adjusted(prefs, None) == prefs
     legacy = Settings(smart_storage=False)
     assert budget.pressure_adjusted(legacy, gb * budget.GB) == legacy
+
+
+def year(days, cleaned=(), *, today=date(2026, 12, 22), first=None, every=7, db=0, **more):
+    s = Settings(smart_storage=True)
+    names = {(today - timedelta(days=n)).isoformat(): size for n, size in days.items()}
+    first = datetime.combine(today - timedelta(days=max(days, default=0) if first is None else first), datetime.min.time()).timestamp()
+    return budget.likely_year(names, {(today - timedelta(days=n)).isoformat() for n in cleaned}, s, first=first, every=every, key_mb=25,
+                              db_bytes=db, now=datetime.combine(today, datetime.min.time()).timestamp() + 50_000, **more)
+
+
+def test_the_year_goes_by_what_the_days_really_take():
+    """12-22: Settings told everybody 18.5 GB, the sum of all limits. Nobody reaches them."""
+    MB, GB = budget.MB, budget.GB
+    assert year({0: 90 * MB, 1: 90 * MB, 2: 90 * MB}) is None                       # today is not over: two whole days are too few
+    assert year({n: 90 * MB for n in range(1, 9)}, every=0) is None                 # without clean-up it only grows
+    # Office hours, five days a week for four weeks. 150 MB a day, 20 MB of it stay, 3 MB of text a day.
+    week = [n for n in range(1, 29) if (date(2026, 12, 22) - timedelta(days=n)).weekday() < 5]
+    days = {n: 20 * MB if n > 12 else 150 * MB for n in week}
+    got = year(days, [n for n in week if n > 12], db=3 * MB * len(week), first=28)
+    assert got == pytest.approx(5 / 7 * (14 * 150 + 351 * 20 + 365 * 3) * MB, rel=.01) and 7 * GB < got < 8 * GB
+    # Every day of the week, nothing cleaned yet: the limit is what will be kept, or less if there is less.
+    assert year({n: 300 * MB for n in range(1, 29)}) == pytest.approx((14 * 300 + 351 * 25) * MB, rel=.01)
+    assert year({n: 10 * MB for n in range(1, 29)}, other_bytes=GB) == pytest.approx(3650 * MB + GB, rel=.01)
+
+
+def test_the_first_days_are_not_taken_for_the_whole_year():
+    MB = budget.MB
+    # Three days in a row are no proof of 365 a year, and somebody who comes by once a week is not there every day.
+    assert year({1: 100 * MB, 2: 100 * MB, 3: 100 * MB}) == pytest.approx(.81 * (14 * 100 + 351 * 25) * MB, rel=.03)
+    assert year({n: 100 * MB for n in (3, 10, 17, 24)}, first=60) == pytest.approx(.19 * (14 * 100 + 351 * 25) * MB, rel=.03)
+    # Folders that are no days, and the days of a clock that ran ahead, don't count.
+    assert budget.likely_year({"2026-12-30": 9, "thumbs": 9, "": 9}, set(), Settings(), first=None, every=7, key_mb=25, db_bytes=0,
+                              now=datetime(2026, 12, 22).timestamp()) is None

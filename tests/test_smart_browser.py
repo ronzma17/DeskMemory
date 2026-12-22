@@ -117,9 +117,10 @@ def test_encrypted_counters_are_newest_first_and_fit_narrow_windows(api, browser
         page.locator("#spSmartHistory").wait_for()
         assert page.locator("#spSmartPressure").inner_text()
         assert page.locator("#smartCard input, #smartCard select, #spSmartDailyCap").count() == 0
+        assert not page.locator("#spSmartCoverage").is_visible() and not page.locator("#spSmartYearBox").is_visible()
+        page.locator("#spSmartHistory summary").click()
         assert page.locator("#spSmartCoverage").inner_text() == "有圖紀錄佔 80%（含預覽圖）"
         assert page.locator("#spSmartCounts strong").all_text_contents() == ["16", "16", "8"]
-        page.locator("#spSmartBreakdown summary").click()
         first = page.locator("#spSmartDays tr").first
         assert first.locator("time").get_attribute("datetime") == today.isoformat()
         assert first.locator("td").all_text_contents() == ["2 MB", "8", "8", "4", "3", "1"]
@@ -128,7 +129,7 @@ def test_encrypted_counters_are_newest_first_and_fit_narrow_windows(api, browser
         page.locator('#autoCard [data-every="3"]').click()
         playwright.expect(page.locator('#autoCard [data-every="3"]')).to_have_attribute("aria-pressed", "true")
         assert not page.locator("#spSmartPressure").text_content()
-        assert page.locator("#spSmartBreakdown").evaluate("details => details.open")
+        assert page.locator("#spSmartHistory").evaluate("details => details.open")
         assert page.locator("#spSmartDays tr").count() == 2
         for card in ["ceCard", "autoCard", "smartCard"]:
             assert page.locator("#" + card).evaluate("card => card.scrollWidth <= card.clientWidth")

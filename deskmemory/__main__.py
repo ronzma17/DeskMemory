@@ -1182,7 +1182,7 @@ def keep_cmd(cfg: Config, args, store=None) -> int:
             print("Automatic cleanup is off.")
         elif s.keep_screenshots_days:
             estimate = budget.project_for_store(store, cfg.data_dir, s, retention.auto_every(store))
-            print(f"First-year peak:  ~{estimate['projected_gb']:.1f} GB")
+            print(f"First year:       at most ~{estimate['projected_gb']:.1f} GB (every day at the limit)")
     print("Change: python -m deskmemory keep screenshots|keyframes|text DAYS")
     return 0
 

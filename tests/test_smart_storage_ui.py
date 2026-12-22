@@ -59,7 +59,7 @@ async function choose(id, value) {
     drawStorageCards();
     assert($("smartCard").hidden); // older desktop service
     Object.assign(spaceCache,{smart_storage:true, recent_budget_mb:650, key_budget_mb:40,
-      storage_limit_gb:25, today_shot_bytes:0, effective_key_budget_mb:40, projected_year_bytes:23.64e9});
+      storage_limit_gb:25, today_shot_bytes:0, effective_key_budget_mb:40, likely_year_bytes:11.64e9, disk:512e9});
     drawStorageCards();
     assert(!$("smartCard").hidden);
     for (const id of ["On", "Recent", "Keys", "Target", "Effective", "DailyCap", "Cap"])
@@ -69,14 +69,17 @@ async function choose(id, value) {
     assert.equal($("spKeepNote").textContent,t("spSmartPick"));
     assert($("autoCard").html.includes(t("kpForever")));
     for (const d of [1,3,7,14,31]) assert($("autoCard").html.includes('data-every="'+d+'"'));
-    assert.equal($("spSmartYear").textContent,"23.6 GB");
+    assert.equal($("spSmartYear").textContent,"12 GB");
+    assert(!$("spSmartYearBox").hidden && $("spSmartAnnual").textContent.includes("2%"));
     assert.equal($("spSmartToday").textContent,"0 B");
+    assert.equal($("spSmartShrinks").textContent,"");   // nothing to cut down yet
     assert($("spSmartHistory").hidden);  // backend without counters
     Object.assign(spaceCache, {smart_days:[],disk_pressure:true,effective_recent_budget_mb:350,
                               today_shot_bytes:349999900});
     drawStorageCards();
     assert.equal($("spSmartPressure").textContent,t("spSmartPressure"));
     assert.equal($("spSmartPaused").textContent,t("spSmartPaused"));
+    assert.equal($("spSmartShrinks").textContent,t("spSmartShrinks",7,"40 MB"));
     assert(!$("spSmartHistory").hidden && $("spSmartBreakdown").hidden);
     assert($("spSmartCounts").html.includes(t("spSmartEmpty")));
     Object.assign(spaceCache, {smart_days:[
@@ -104,7 +107,7 @@ async function choose(id, value) {
     api = async(path, patch) => {
       assert.equal(path,"/api/storage/settings");
       edits.push(patch);
-      return {...patch,projected_year_bytes:20e9};
+      return {...patch,likely_year_bytes:0.6e9};
     };
     // A custom period from an older client must survive unrelated changes.
     spaceCache.keep_shots = 9;
@@ -116,13 +119,17 @@ async function choose(id, value) {
     $("kpShots").value = "14";
     await $("kpSave").onclick();
     assert.deepEqual(edits,[{keep_shots:14}]);
-    assert.equal($("spSmartYear").textContent,"20.0 GB");
+    assert.equal($("spSmartYear").textContent,t("spSmartUnder","1 GB"));
+    assert($("spSmartAnnual").textContent.includes(t("spSmartUnder","1%")));
+    Object.assign(spaceCache,{likely_year_bytes:null});                // the first days: nothing, rather than a guess
+    drawStorageCards();
+    assert($("spSmartYearBox").hidden);
     api = async()=>({error:"failed"});
     await choose("spWarn",true);
     assert.equal($("setMsg").textContent,t("saveChoiceError"));
-    Object.assign(spaceCache,{tidy:false,projected_year_bytes:null,storage_limit_gb:25,bytes:26e9});
+    Object.assign(spaceCache,{tidy:false,likely_year_bytes:9e9,storage_limit_gb:25,bytes:26e9,today_shot_bytes:90e6});
     drawStorageCards();
-    assert.equal($("spSmartYear").textContent,"—");
+    assert($("spSmartYearBox").hidden && !$("spSmartShrinks").textContent);
     assert($("autoCard").html.includes(t("spSmartOff")));
     assert(!$("autoCard").html.includes('data-every='));
     Object.assign(spaceCache,{tidy:true,keep_shots:0});

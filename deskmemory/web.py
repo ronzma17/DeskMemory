@@ -2304,6 +2304,7 @@ class Api:
         with self.store.lock:
             kept = {os.path.normpath(os.path.join(self.data_dir, rel)) for rel in packs.kept_images(self.store)}
         per_day: dict = {}
+        cleaned: set = set()                            # days clean-up has been through
         stack = [str(self.data_dir)]
         shots = os.path.join(str(self.data_dir), "shots")
         ups = os.path.join(str(self.data_dir), "uploads") + os.sep
@@ -2339,6 +2340,7 @@ class Api:
                                     per_day[day] = per_day.get(day, 0) + n
                                     if retention.is_keyframe_path(e.name):
                                         keys += n
+                                        cleaned.add(day)
                                     else:
                                         full += n
                         except OSError:
@@ -2355,7 +2357,6 @@ class Api:
             every = retention.auto_every(self.store)
             every_by = self.store.get_meta(retention.EVERY_BY) or ""
             warn_low = self.store.get_meta("warn_low_disk") != "0"
-        days = max(1.0, (time.time() - first) / 86400) if first else 1.0
         s = self._settings()
         try:
             du = shutil.disk_usage(self.data_dir)
@@ -2372,18 +2373,21 @@ class Api:
             smart_days = storage_metrics.read(self.store) if s.smart_storage else []
         projection = budget.project_for_store(self.store, self.data_dir, s, every if on else 0)
         estimate = projection["projected_gb"] if on and s.keep_screenshots_days else None
+        db_bytes = budget.allocated(Path(self.store.db_path))
+        year = budget.likely_year(per_day, cleaned, s, first=first, every=every if on else 0, key_mb=projection["effective_key_mb"],
+                                  db_bytes=db_bytes, other_bytes=max(0, total - full - keys - db_bytes))
         exceeded = bool(s.smart_storage and s.storage_limit_gb and total > s.storage_limit_gb * budget.GB)
         r = {"bytes": total, "drive_files": drive_files, "shots_full": full, "shots_key": keys, "data": total - full - keys - up_bytes,
              **{k: getattr(s, k) for k in STORAGE_PREFS},
              "today_shot_bytes": budget.recent_today(self.data_dir),
              "effective_recent_budget_mb": adjusted.recent_budget_mb,
              "smart_days": smart_days, "disk_pressure": adjusted != s,
-             "projected_year_bytes": round(estimate * budget.GB) if estimate is not None else None,
+             "likely_year_bytes": year,
              "effective_key_budget_mb": projection["effective_key_mb"],
              "storage_over_target": exceeded or (estimate is not None and projection["budget_warning"]),
              "uploads": sum(x["disk"] for x in lst if x["kind"] == "file"), "uploads_n": up_n,
              "pics_n": len(pic), "pics": sum(x["disk"] for x in pic),
-             "per_day": int(total / days), "free": free, "disk": disk, "tidy": on,
+             "free": free, "disk": disk, "tidy": on,
              "tidy_next": (last + every * 86400) if on else 0, "every": every, "warn_low": warn_low,
              "every_by": every_by, "low_disk": retention.LOW_DISK,
              "keep_text": s.keep_text_days,

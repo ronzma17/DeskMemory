@@ -140,6 +140,20 @@ def test_truncated_picture_stops_cleanup_before_drop(api):
     assert (api.data_dir / rel2).exists()
 
 
+def test_the_year_in_settings_goes_by_the_pictures_on_disk(api):
+    """12-22: "这块看着很劝退用户，占比太大了". 200 KB a day are not on their way to 18.5 GB."""
+    retention.default_on(api.store)
+    for age in range(1, 29):
+        day = api.data_dir / "shots" / str((TODAY - timedelta(days=age)).date())
+        day.mkdir(parents=True)
+        (day / ("a.webp.enc" if age < 9 else "a.thumb.webp.enc")).write_bytes(bytes(200_000 if age < 9 else 40_000))
+    api.store.add(ts=(TODAY - timedelta(days=28)).timestamp(), image_path="", dhash="0", app="Calc", window_title="", size=(0, 0), text="one")
+    pictures, year = 14 * 200_000 + 351 * 40_000, api.storage()["likely_year_bytes"]
+    assert pictures < year < pictures + 365 * budget.allocated(api.data_dir / "screenmemory.db") / 28 + 5_000_000
+    api.storage_auto({"on": False})
+    assert api.storage()["likely_year_bytes"] is None            # it would only grow, and by how much depends on the user
+
+
 def test_storage_controls_preserve_retention_and_user_cadence(api, monkeypatch):
     import shutil
     usage = shutil.disk_usage(".")
@@ -148,7 +162,7 @@ def test_storage_controls_preserve_retention_and_user_cadence(api, monkeypatch):
     on = api.storage()
     assert on["smart_storage"]
     assert (on["every"], on["keep_shots"], on["keep_keys"], on["keep_text"]) == (7, 7, 1825, 0)
-    assert on["projected_year_bytes"] == 18_535_000_000 and not on["storage_over_target"]
+    assert on["likely_year_bytes"] is None and not on["storage_over_target"]       # nothing recorded: no estimate
     path = privacy.settings_path(api.data_dir)
     assert not privacy.STORAGE_PREFS.keys() & json.loads(path.read_text("utf8")).keys()
 
@@ -163,7 +177,7 @@ def test_storage_controls_preserve_retention_and_user_cadence(api, monkeypatch):
     assert (s.smart_storage, s.storage_limit_gb, s.recent_budget_mb, s.key_budget_mb) == (True, 25, 400, 25)
     assert s.capture_every == 10
     manual = api.storage_settings({"warn_low": False})
-    assert not manual["tidy"] and manual["projected_year_bytes"] is None
+    assert not manual["tidy"] and manual["likely_year_bytes"] is None
     assert (manual["every"], manual["keep_shots"], manual["keep_keys"], manual["keep_text"]) == (3, 14, 1095, 365)
     assert retention.make_plan(api.store, api.data_dir, s, now=TODAY.timestamp()).empty()
     assert paths(api)[cid] == rel and api.image(cid) == raw
