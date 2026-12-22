@@ -122,3 +122,12 @@ def test_smart_cleanup_previews_real_file_size_and_preserves_data(cfg, monkeypat
         assert crypto.decrypt_bytes(store.key, path.read_bytes()) == buf.getvalue()
     finally:
         store.close()
+
+
+def test_sign_in_needs_no_address(tmp_path, monkeypatch):
+    """python -m deskmemory login: our own server, unless another one is given."""
+    asked = []
+    monkeypatch.setenv("DESKMEMORY_HOME", str(tmp_path))
+    monkeypatch.setattr(cli, "google_login", lambda cfg, url, **kw: asked.append(url) or True)
+    assert cli.main(["login"]) == 0 and cli.main(["ai", "login"]) == 0 and cli.main(["login", "http://127.0.0.1:8080"]) == 0
+    assert asked == [cli.DEFAULT_RELAY, cli.DEFAULT_RELAY, "http://127.0.0.1:8080"]

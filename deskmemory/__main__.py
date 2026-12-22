@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from datetime import datetime
 
-from .config import Config
+from .config import DEFAULT_RELAY, Config
 from .store import Store
 
 
@@ -105,7 +105,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("days", help="which days were recorded, from when to when")
 
     p_login = sub.add_parser("login", help="sign in with Google to the DeskMemory server")
-    p_login.add_argument("url")
+    p_login.add_argument("url", nargs="?", default=DEFAULT_RELAY)
 
     p_cloud = sub.add_parser("cloud", help="convenient mode: on / off / now (daily Drive backup)")
     p_cloud.add_argument("action", nargs="?", choices=["on", "off", "now"])
@@ -790,10 +790,7 @@ def ai_cmd(cfg: Config, args) -> int:
         ask.save_ai_key(cfg.data_dir, key)
         return 1
     if args.action == "login":
-        url = (args.name or s.ai_relay_url or "").rstrip("/")
-        if not url:
-            print("Which server? e.g. python -m deskmemory ai login http://127.0.0.1:8080")
-            return 1
+        url = (args.name or s.ai_relay_url or DEFAULT_RELAY).rstrip("/")
         if not google_login(cfg, url):
             return 1
         s = load_settings(cfg.data_dir)

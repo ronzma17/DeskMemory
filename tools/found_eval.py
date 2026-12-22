@@ -8,6 +8,7 @@ holds only the conversations below. Nothing of yours is read, sent or changed. S
 """
 from __future__ import annotations
 
+import os
 import sys
 import tempfile
 import time
@@ -68,6 +69,15 @@ def build(path: Path, group: list, now: float) -> Store:
     return store
 
 
+def here(program: str) -> str:
+    """How to start it from this folder: .\\.venv\\Scripts\\python.exe"""
+    try:
+        path = Path(program).relative_to(Path.cwd())
+        return f".{os.sep}{path}"
+    except ValueError:
+        return program
+
+
 def main() -> int:
     chosen = [int(a) for a in sys.argv[1:]] or list(range(1, len(GROUPS) + 1))
     cfg = Config()
@@ -83,8 +93,11 @@ def main() -> int:
             # conversations, so it runs with automatic AI off too.
             asker, why = make_asker(cfg, store, relay_model=settings.diary_model or "", interactive=True)
             if not asker:
-                print(why if settings.ai_provider == "relay" and load_ai_key(cfg.data_dir, RELAY_TOKEN_FILE)
-                      else "Not signed in on this computer. Open DeskMemory, sign in, then run this again.")
+                if settings.ai_provider == "relay" and load_ai_key(cfg.data_dir, RELAY_TOKEN_FILE):
+                    print(why)
+                else:
+                    print("Not signed in on this computer. This opens Google's sign-in in your browser:\n\n"
+                          f"    {here(sys.executable)} -m deskmemory login\n\nThen run this again.")
                 return 1
             provider = asker.provider
             if asker.auto:

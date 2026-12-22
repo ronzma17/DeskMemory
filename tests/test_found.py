@@ -312,7 +312,7 @@ def test_the_evaluation_tool_without_an_account(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(diary, "FOUND_SHOWN", diary.FOUND_SHOWN)
     assert found_eval.main() == 1
     out = capsys.readouterr().out
-    assert "Open DeskMemory, sign in, then run this again." in out and "Questions are off" not in out        # which read like an error
+    assert "-m deskmemory login" in out and "Questions are off" not in out        # which read like an error
 
 
 def test_the_evaluation_tool_with_a_perfect_ai(tmp_path, monkeypatch, capsys):
