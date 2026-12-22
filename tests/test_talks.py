@@ -97,12 +97,12 @@ def read(app, title, shot, now=None):
 
 # ---- which windows ---------------------------------------------------------------------------------
 @pytest.mark.parametrize("app, title, kind", [
-    ("OUTLOOK.EXE", "Inbox - ron@awell.example - Outlook", "mail"), ("olk.exe", "Mail - Ron - Outlook", "mail"), ("Mail", "Inbox", "mail"),
-    ("chrome.exe", "Quote - ron@awell.example - Gmail - Google Chrome", "mail"),
-    ("msedge.exe", "Inbox (3) - ron@awell.example - Gmail and 4 more pages - Personal - Microsoft\u200b Edge", "mail"),
+    ("OUTLOOK.EXE", "Inbox - sam@lotus.example - Outlook", "mail"), ("olk.exe", "Mail - Sam - Outlook", "mail"), ("Mail", "Inbox", "mail"),
+    ("chrome.exe", "Quote - sam@lotus.example - Gmail - Google Chrome", "mail"),
+    ("msedge.exe", "Inbox (3) - sam@lotus.example - Gmail and 4 more pages - Personal - Microsoft\u200b Edge", "mail"),
     ("firefox.exe", "QQ邮箱 - Mozilla Firefox", "mail"),
     ("Weixin.exe", "微信", "chat"), ("WXWork.exe", "企业微信", "chat"), ("DingTalk.exe", "钉钉", "chat"), ("ms-teams.exe", "Chat | Priya | Microsoft Teams", "chat"),
-    ("slack.exe", "Dana (DM) - Awell - Slack", "chat"), ("chrome.exe", "(2) WhatsApp - Google Chrome", "chat"), ("Discord.exe", "@Tom - Discord", "chat"),
+    ("slack.exe", "Dana (DM) - Lotus - Slack", "chat"), ("chrome.exe", "(2) WhatsApp - Google Chrome", "chat"), ("Discord.exe", "@Tom - Discord", "chat"),
     # none of these has anybody waiting for you
     ("LeagueClientUx.exe", "League of Legends", ""), ("Wow.exe", "World of Warcraft", ""), ("steam.exe", "Friends & Chat", ""),
     ("Discord.exe", "#general | Raid Night - Discord", ""), ("ms-teams.exe", "Calendar | Microsoft Teams", ""), ("Weixin.exe", "朋友圈", ""),
@@ -116,7 +116,7 @@ def read(app, title, shot, now=None):
     ("chrome.exe", "企业邮箱配置 - Claude - Google Chrome", ""), ("chrome.exe", "QQ邮箱登录问题 - DeepSeek - Google Chrome", ""),
     ("chrome.exe", "怎么设置企业邮箱 - Google Chrome", ""), ("chrome.exe", "Email for Outlook - Google Chrome", ""),
     # ... but a mail about one is a mail
-    ("chrome.exe", "Your Claude receipt - ron@awell.example - Gmail - Google Chrome", "mail"), ("chrome.exe", "Claude - ron@awell.example - Gmail - Google Chrome", "mail"),
+    ("chrome.exe", "Your Claude receipt - sam@lotus.example - Gmail - Google Chrome", "mail"), ("chrome.exe", "Claude - sam@lotus.example - Gmail - Google Chrome", "mail"),
     ("chrome.exe", "Mail - Claude Martin - Outlook - Google Chrome", "mail"), ("chrome.exe", "收件箱(3) - QQ邮箱 - Google Chrome", "mail"),
     ("chrome.exe", "腾讯企业邮箱-首页 - Google Chrome", "mail"), ("chrome.exe", "网易邮箱6.0版 - Google Chrome", "mail"), ("chrome.exe", "Outlook - Google Chrome", "mail"),
 ])
@@ -139,8 +139,8 @@ def test_the_names_of_assistants():
     ("Outlook", "chatgpt.com/c/68f0-91", "", True), ("Messages", "", "ChatGPT can make mistakes. Check important info.", True),
     ("Messages", "", "ChatGPT 也可能会犯错。请核查重要信息。", True), ("QQ邮箱", "", "内容由 AI 生成，请仔细甄别", True), ("Weekly plan - Chat", "", "AI-generated content may be incorrect.", True),
     # A bookmark with that address, or an assistant's panel next to a mail, changes nothing.
-    ("WhatsApp", "web.whatsapp.com claude.ai", "", False), ("Mail - Ron Ma - Outlook", "chatgpt.com", "AI-generated content may be incorrect.", False),
-    ("Quote - ron@awell.example - Gmail", "mail.google.com", "Gemini in Workspace can make mistakes.", False), ("Outlook", "outlook.live.com/mail", "", False),
+    ("WhatsApp", "web.whatsapp.com claude.ai", "", False), ("Mail - Sam Lee - Outlook", "chatgpt.com", "AI-generated content may be incorrect.", False),
+    ("Quote - sam@lotus.example - Gmail", "mail.google.com", "Gemini in Workspace can make mistakes.", False), ("Outlook", "outlook.live.com/mail", "", False),
 ])
 def test_an_assistant_under_the_name_of_a_mail_program(title, over, under, is_ai):
     lines = [words(over, 200, 30, 13)[0]] * bool(over) + [words("Can you send me the quote?", 500, 400)[0]] + [words(under, 600, 780, 12)[0]] * bool(under)
@@ -215,8 +215,8 @@ def test_codes_are_never_kept():
 
 # ---- email --------------------------------------------------------------------------------------------------
 def test_an_email():
-    t = read("OUTLOOK.EXE", "Inbox - ron@awell.example - Outlook",
-             mail("Dana Li", "To: Ron Ma", "Mon 12/21/2026 4:02 PM", ["Hi Ron,", "Can you send me the quote for two 40HC to Savannah by Friday?", "Dana"]))
+    t = read("OUTLOOK.EXE", "Inbox - sam@lotus.example - Outlook",
+             mail("Dana Li", "To: Sam Lee", "Mon 12/21/2026 4:02 PM", ["Hi Sam,", "Can you send me the quote for two 40HC to Savannah by Friday?", "Dana"]))
     assert (t["k"], t["w"], t["s"], t["x"], t["a"], t["o"], t["t"]) == ("mail", "Dana Li", "Quote for 40HC", 0, 0, 0, 16 * 60 + 2)
     assert t["m"][0][0] == THEM and "two 40HC to Savannah" in t["m"][0][1] and "Evergreen" not in t["m"][0][1]
 
@@ -231,47 +231,47 @@ def test_an_ai_with_a_name_of_its_own():
     img, lines = Image.new("RGB", (1300, 800), "#ffffff"), [words("Jira Cloud", 400, 20, 18)[0]]
     ImageDraw.Draw(img).line((0, 50, 1300, 50), fill="#c0c0c0")
     for name, x in (("Jira Cloud APP", 1), ("Jira Cloud", None)):
-        t = read("slack.exe", "Jira Cloud (DM) - Awell - Slack", (img, [*lines, words(name + " 2:11 PM", 400, 300)[0], words("Can you update OPS-212 by Friday?", 400, 330)[0]], (0, 0, 1300, 800)))
+        t = read("slack.exe", "Jira Cloud (DM) - Lotus - Slack", (img, [*lines, words(name + " 2:11 PM", 400, 300)[0], words("Can you update OPS-212 by Friday?", 400, 330)[0]], (0, 0, 1300, 800)))
         assert t["m"] == [[THEM, "Can you update OPS-212 by Friday?"]] and t.get("x") == x
 
 
 def test_replies_the_program_offers_are_nobodys_words():
     """"Yes, it is confirmed." under a question, on a button: with that in the text it looked answered."""
-    img, lines, box = mail("Grace Kim", "To: Ron Ma", "Mon 12/21/2026 4:02 PM", ["Can you confirm the pickup time?", "Container   CMAU7654321"])
+    img, lines, box = mail("Grace Kim", "To: Sam Lee", "Mon 12/21/2026 4:02 PM", ["Can you confirm the pickup time?", "Container   CMAU7654321"])
     for k, t in enumerate(["Yes, it is confirmed.", "I'll check and get back to you.", "No, not yet."]):
         lines.append(words(t, 450 + 290 * k, 300, 14)[0])
     lines.append(words("Are the suggestions above helpful? Yes No", 450, 330, 12)[0])
-    t = read("OUTLOOK.EXE", "Inbox - ron@awell.example - Outlook", (img, lines, box))
+    t = read("OUTLOOK.EXE", "Inbox - sam@lotus.example - Outlook", (img, lines, box))
     assert t["m"] == [[THEM, "Can you confirm the pickup time? Container CMAU7654321"]] and t["w"] == "Grace Kim"
 
 
 def test_an_answered_an_automatic_and_a_sent_one():
     text = ["Can you confirm the pickup time?"]
-    assert read("olk.exe", "Mail - Ron - Outlook", mail("Dana Li", "To: You", "4:02 PM", text, note="You replied on Mon 12/21/2026 4:40 PM"))["a"] == 1
-    assert read("olk.exe", "Mail - Ron - Outlook", mail("DMV", "To: You", "4:02 PM", ["Renew by January 5.", "Please do not reply to this email."]))["x"] == 1
-    assert read("OUTLOOK.EXE", "Sent Items - ron@awell.example - Outlook", mail("Ron Ma", "To: Dana Li", "4:02 PM", text))["m"][0][0] == ME
-    gmail = "Quote for 40HC - ron@awell.example - Gmail - Google Chrome"
-    assert read("chrome.exe", gmail, mail("Ron Ma <ron@awell.example>", "to Dana", "4:02 PM (3 hours ago)", text))["m"][0][0] == ME
+    assert read("olk.exe", "Mail - Sam - Outlook", mail("Dana Li", "To: You", "4:02 PM", text, note="You replied on Mon 12/21/2026 4:40 PM"))["a"] == 1
+    assert read("olk.exe", "Mail - Sam - Outlook", mail("DMV", "To: You", "4:02 PM", ["Renew by January 5.", "Please do not reply to this email."]))["x"] == 1
+    assert read("OUTLOOK.EXE", "Sent Items - sam@lotus.example - Outlook", mail("Sam Lee", "To: Dana Li", "4:02 PM", text))["m"][0][0] == ME
+    gmail = "Quote for 40HC - sam@lotus.example - Gmail - Google Chrome"
+    assert read("chrome.exe", gmail, mail("Sam Lee <sam@lotus.example>", "to Dana", "4:02 PM (3 hours ago)", text))["m"][0][0] == ME
     t = read("chrome.exe", gmail, mail("Dana Li <dana@orchid.example>", "to all-staff", "4:02 PM (3 hours ago)", text))
     assert t["m"][0][0] == THEM and t["w"] == "Dana Li"
 
 
 @pytest.mark.parametrize("program, title, head", [
-    ("Mail", "Inbox – iCloud (12 messages)", ["Dana Li Inbox - iCloud 12/18/26 4:02 PM", "Quote for 40HC", "To: Ron Ma"]),                          # Apple Mail
-    ("Foxmail.exe", "Foxmail", ["BIG Quote for 40HC", "发件人: Dana Li <dana@orchid.example>", "时间: 2026/12/18 16:02", "收件人: ron <ron@awell.example>"]),
-    ("MailMaster.exe", "网易邮箱大师", ["BIG Quote for 40HC", "发件人: Dana Li <dana@orchid.example>", "收件人: 我 <ron@awell.example>", "抄送: Lily <lily@awell.example>", "时间: 2026年12月18日 16:02", "附件: rates.pdf"]),
-    ("thunderbird.exe", "Mozilla Thunderbird", ["From Dana Li <dana@orchid.example>", "To Me <ron@awell.example> 12/18/2026, 4:02 PM", "Subject Quote for 40HC"]),
-    ("OUTLOOK.EXE", "Quote for 40HC - Message (HTML)", ["BIG Quote for 40HC", "Dana Li", "To: Ron Ma Fri 12/18/2026 4:02 PM"]),
+    ("Mail", "Inbox – iCloud (12 messages)", ["Dana Li Inbox - iCloud 12/18/26 4:02 PM", "Quote for 40HC", "To: Sam Lee"]),                          # Apple Mail
+    ("Foxmail.exe", "Foxmail", ["BIG Quote for 40HC", "发件人: Dana Li <dana@orchid.example>", "时间: 2026/12/18 16:02", "收件人: sam <sam@lotus.example>"]),
+    ("MailMaster.exe", "网易邮箱大师", ["BIG Quote for 40HC", "发件人: Dana Li <dana@orchid.example>", "收件人: 我 <sam@lotus.example>", "抄送: Lily <lily@lotus.example>", "时间: 2026年12月18日 16:02", "附件: rates.pdf"]),
+    ("thunderbird.exe", "Mozilla Thunderbird", ["From Dana Li <dana@orchid.example>", "To Me <sam@lotus.example> 12/18/2026, 4:02 PM", "Subject Quote for 40HC"]),
+    ("OUTLOOK.EXE", "Quote for 40HC - Message (HTML)", ["BIG Quote for 40HC", "Dana Li", "To: Sam Lee Fri 12/18/2026 4:02 PM"]),
 ], ids=["apple", "foxmail", "netease", "thunderbird", "outlook window"])
 def test_the_headers_of_other_programs(program, title, head):
     img = Image.new("RGB", (1300, 800), "#ffffff")
     d = ImageDraw.Draw(img)
     d.rectangle((0, 0, 420, 800), fill="#f0f0f0")
-    text = ["Hi Ron, we got your rates. I would like", "to confirm the booking today at 5:00 PM,", "can you send me the form?", "From: Ron Ma", "Sent: Thursday 3:10 PM", "To: Dana Li", "Subject: Rates", "The rates are attached."]
+    text = ["Hi Sam, we got your rates. I would like", "to confirm the booking today at 5:00 PM,", "can you send me the form?", "From: Sam Lee", "Sent: Thursday 3:10 PM", "To: Dana Li", "Subject: Rates", "The rates are attached."]
     lines = [words(t.removeprefix("BIG "), 450, 40 + 34 * k, 24 if t.startswith("BIG ") else 15)[0] for k, t in enumerate([*head, *text])]
     t = talks.read(program, title, lines, img, None, AT(hours=8))
     assert (t["w"], t["s"], t["o"], t["t"], t["x"]) == ("Dana Li", "Quote for 40HC", 3, 16 * 60 + 2, 0)
-    assert [(side, text.replace(" ", "")) for side, text in t["m"]] == [(THEM, "HiRon,wegotyourrates.Iwouldliketoconfirmthebookingtodayat5:00PM,canyousendmetheform?")]
+    assert [(side, text.replace(" ", "")) for side, text in t["m"]] == [(THEM, "HiSam,wegotyourrates.Iwouldliketoconfirmthebookingtodayat5:00PM,canyousendmetheform?")]
 
 
 def test_an_email_without_a_line_for_whom():
@@ -392,7 +392,7 @@ def test_nobody_waits_at_an_assistant(week):
     week.show(0, "Meta AI", (THEM, "Would you like me to add packing tips?"), f="whatsapp")
     week.show(0, "Claude", (ME, "check the shipments"), (THEM, "Three need you. Can you confirm the pickup time by 5pm today?"), (ME, "ok, will do"), f="slack")
     week.mail(0, "ChatGPT", "Reminder: call the terminal", "Would you like me to prepare the questions for the call?")
-    week.mail(0, "Otter.ai", "Action items from Ops sync", "Ron to send the packing list. Could you follow up with the vendor?", x=1)
+    week.mail(0, "Otter.ai", "Action items from Ops sync", "Sam to send the packing list. Could you follow up with the vendor?", x=1)
     # In a room it is one of many who write there: only what people ask counts.
     week.show(0, "物流群", (THEM, "老陈: 下午见"), (THEM, "AI助手: @小马 今日待办:1. 发放行单 2. 确认提柜时间"), g=1)
     week.show(0, "采购群", (THEM, "老陈: @AI助手 你能不能总结一下?"), (THEM, "AI助手: 好的,需要我提醒大家吗?"), g=1)
@@ -441,9 +441,9 @@ def test_misread_characters_stay_one_conversation(week):
 
 
 def test_a_message_without_request_words_is_a_maybe(week):
-    week.show(0, "Mia", (THEM, "家里没牛奶了"))
+    week.show(0, "Amy", (THEM, "家里没牛奶了"))
     week.show(0, "Lily", (THEM, "Can you call the terminal?"))
-    assert [(w["w"], w["sure"]) for w in talks.waiting(week.store, AT(hours=4))] == [("Lily", True), ("Mia", False)]
+    assert [(w["w"], w["sure"]) for w in talks.waiting(week.store, AT(hours=4))] == [("Lily", True), ("Amy", False)]
 
 
 def test_what_settles_it(week):

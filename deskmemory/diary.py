@@ -334,7 +334,8 @@ only a program's guess:
   reply    someone asked the user something and got no answer
   promise  the user said they would do something, or said yes to a request, and nothing shows it is done
   chase    the user waits for something (asked for it, or was promised it) and nothing came for days
-  due      an automatic message names a date by which the user must pay, renew or send something
+  due      an automatic message names a date by which the user must pay, renew or send something: a bill,
+           a renewal, a form. Nobody reminds them again, so keep it, with the amount and the date
   unclear  it is not known who wrote what
   maybe    nothing in the words says so; most of these need nothing
 Decide for each one whether the user would be glad to be reminded of it. Return only those, at most
@@ -344,7 +345,8 @@ Leave out: small talk, thanks, jokes, teasing, arguments and rhetorical question
 assistant or a bot wrote, by any name: its lists of things to do, its offers ("Would you like me
 to...?", "需要我帮你...吗？"); anything settled or answered in a later message; requests to a whole group, unless the user is named or everybody has
 to do it by a given time; another person's work; advertising, newsletters, surveys, codes,
-deliveries, security and status notices; examples, drafts and quoted text.
+deliveries, security and status notices without anything to do by a date; examples, drafts and
+quoted text.
 "text": the user reads it days later, without the screen. Start with the action, name the person AND
 the thing, keep numbers, IDs and deadlines, and fix misread characters (the text is OCR), at most ~60
 characters: "Reply to Dana: quote for two 40HC to Savannah", "Send Lily the packing list for BL

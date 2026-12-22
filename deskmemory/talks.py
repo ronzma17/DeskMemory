@@ -157,7 +157,7 @@ def _ai_page(title: str, lines, box) -> bool:
     """Is it an assistant after all? A chat with ChatGPT about Outlook can have the title "Outlook"."""
     page = _page(title)
     if re.search(r"\s[-–|]\s|@", page) and not re.search(r"\bchat$", page, re.I):
-        return False                                   # "Mail - Ron Ma - Outlook": surely the program itself
+        return False                                   # "Mail - Sam Lee - Outlook": surely the program itself
     left, top, right, bottom = box
     over, under = [], []
     for line in lines:

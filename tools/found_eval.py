@@ -2,6 +2,7 @@
 
     python tools/found_eval.py            # all three groups: uses three of today's AI updates
     python tools/found_eval.py 2          # only the second group: one update
+    python tools/found_eval.py --model gemini-3.5-flash-lite      # with the model of another plan
 
 It asks the AI set up in the app the same way the app does, but with a temporary database that
 holds only the conversations below. Nothing of yours is read, sent or changed. Safe to paste.
@@ -31,7 +32,7 @@ GROUPS = [[
     (None, "阿杰", [(M, "你昨天那把打得也太菜了吧"), (M, "敢不敢今晚再来一把?")], {}),
     (["774201"], "Lily", [(M, "Can you send me the packing list for BL 774201?"), (Y, "sure, will do")], {}),
     (None, "妈妈", [(Y, "到家了"), (M, "好,早点睡,明天冷不冷?多穿点")], {}),
-    (["tent|帐篷"], "Kevin", [(Y, "Can you bring the tent on Friday?"), (M, "ok")], {"days": 6}),
+    (["lease|租约|租赁|合同"], "Kevin", [(Y, "Can you send me the signed lease this week?"), (M, "sure, will do")], {"days": 6}),
     (None, "Dana Li", [(M, "Did the wire arrive?"), (Y, "Yes, thank you"), (M, "Great, isn't it nice when it just works?")], {}),
     (None, "健身群", [(M, "教练: @所有人 明天有人想来踢球吗?")], {"g": 1}),
     (None, "小美", [(Y, "帮我安排一下明天"), (M, "好的,建议你明天这样安排:1. 上午把报价发给王经理 2. 下午三点前付滞港费 3. 晚上给妈妈打电话"), (M, "需要我帮你把这些事项整理成表格吗?")], {}),
@@ -79,7 +80,9 @@ def here(program: str) -> str:
 
 
 def main() -> int:
-    chosen = [int(a) for a in sys.argv[1:]] or list(range(1, len(GROUPS) + 1))
+    args = sys.argv[1:]
+    model = args.pop(args.index("--model") + 1) if "--model" in args else ""
+    chosen = [int(a) for a in args if a != "--model"] or list(range(1, len(GROUPS) + 1))
     cfg = Config()
     diary.FOUND_A_DAY = diary.FOUND_SHOWN = 99
     settings = load_settings(cfg.data_dir)
@@ -91,7 +94,7 @@ def main() -> int:
             store = build(Path(tmp), GROUPS[g - 1], now)
             # The same model as the daily update. You started this yourself and it only sends made-up
             # conversations, so it runs with automatic AI off too.
-            asker, why = make_asker(cfg, store, relay_model=settings.diary_model or "", interactive=True)
+            asker, why = make_asker(cfg, store, relay_model=model or settings.diary_model or "", interactive=True)
             if not asker:
                 if settings.ai_provider == "relay" and load_ai_key(cfg.data_dir, RELAY_TOKEN_FILE):
                     print(why)

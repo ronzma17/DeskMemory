@@ -214,7 +214,8 @@ class MultiOcr:
 
     def best_words(self, img: Image.Image) -> list:
         """12-10: words with positions from ONE engine (the one that read the most), for
-        selecting text in a screenshot: [[(word, (x, y, w, h)), ...] per line], in `img` pixels."""
+        selecting text in a screenshot: [[(word, (x, y, w, h)), ...] per line], in `img` pixels.
+        12-21: but Chinese wins: the English engine makes "ilJ" of 刘芳, which is longer."""
         return asyncio.run(self._best(img))
 
     async def _best(self, img: Image.Image) -> list:
@@ -222,7 +223,9 @@ class MultiOcr:
         scale = img.width / fitted.width
         data = encode_for_ocr(fitted)
         results = await asyncio.gather(*(e.read_bytes_async(data) for e in self.engines))
-        best = max(results, key=lambda r: len("".join(r[0].split())), default=("", []))
+        han = max(results, key=lambda r: len(CJK.findall(r[0])), default=("", []))
+        n = len(CJK.findall(han[0]))
+        best = han if n >= 6 or 2 * n > len("".join(han[0].split())) else max(results, key=lambda r: len("".join(r[0].split())), default=("", []))
         return [[(t, (x * scale, y * scale, w * scale, h * scale)) for t, (x, y, w, h) in line] for line in best[1]]
 
     async def _recognize_all(self, img: Image.Image, only: list[str] | None = None) -> tuple[str, list]:

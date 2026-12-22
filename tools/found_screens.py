@@ -200,8 +200,8 @@ def mail(k, subject, sender, to, when, body, zh=False, note="", second=None):
 
 def cases(k):
     """(name, program, window title, what is drawn, what should be read: with whom, whose last words, more)"""
-    out = "Inbox - ron@awell.example - Outlook"
-    web = "ron@awell.example - Gmail - Google Chrome"
+    out = "Inbox - sam@lotus.example - Outlook"
+    web = "sam@lotus.example - Gmail - Google Chrome"
     return [
         ("WeChat, light", "Weixin.exe", "微信", chat(k, "王经理", [(ME, "早上好"), (THEM, "客户那边催，40HQ 的报价今天能给吗？")], LIGHT), "王经理", THEM, {}),
         ("WeChat, dark", "Weixin.exe", "微信", chat(k, "赵总", [(THEM, "合同改好了吗？老板下午要签"), (ME, "还差一条，我今晚改完发你")], DARK), "赵总", ME, {}),
@@ -213,14 +213,14 @@ def cases(k):
         # An AI among the contacts: its name has to be read, or its offers look like somebody waiting.
         ("WeChat, an AI", "Weixin.exe", "微信", chat(k, "元宝", [(ME, "帮我安排一下明天"), (THEM, "需要我帮你把这些事项整理成表格吗？")], LIGHT), "元宝", THEM, {"ai": True}),
         ("WhatsApp, an AI", "chrome.exe", "WhatsApp - Google Chrome", chat(k, "Meta AI", [(ME, "What should I do before the trip"), (THEM, "Would you like me to make a checklist?")], GREEN, "with Llama 4", "Type a message", False), "Meta AI", THEM, {"ai": True}),
-        ("Outlook", "OUTLOOK.EXE", out, mail(k, "Quote for two 40HC", "Dana Li", "To: Ron Ma", "Mon 12/21/2026 4:02 PM", ["Hi Ron,", "Can you send me the quote for two 40HC to Savannah by Friday?", "Dana"]), "Dana Li", THEM, {"s": "Quote for two 40HC", "x": 0, "a": 0}),
+        ("Outlook", "OUTLOOK.EXE", out, mail(k, "Quote for two 40HC", "Dana Li", "To: Sam Lee", "Mon 12/21/2026 4:02 PM", ["Hi Sam,", "Can you send me the quote for two 40HC to Savannah by Friday?", "Dana"]), "Dana Li", THEM, {"s": "Quote for two 40HC", "x": 0, "a": 0}),
         ("Outlook, Chinese", "olk.exe", "邮件 - 小马 - Outlook", mail(k, "关于滞港费的减免方案", "刘芳", "收件人: 小马", "2026/12/21 周一 16:02", ["小马你好，", "船公司给了减免方案，今天下班前需要回复是否接受。", "刘芳"], True), "刘芳", THEM, {"x": 0, "a": 0}),
-        ("Outlook, answered", "OUTLOOK.EXE", out, mail(k, "Pickup time", "Dana Li", "To: Ron Ma", "Mon 12/21/2026 4:02 PM", ["Can you confirm the pickup time?"], note="You replied on Mon 12/21/2026 4:40 PM"), "Dana Li", THEM, {"a": 1}),
-        ("Outlook, automatic", "OUTLOOK.EXE", out, mail(k, "Your registration renewal", "DMV Notices", "To: Ron Ma", "Mon 12/21/2026 9:02 AM", ["Your renewal is due by January 5, 2027.", "This is an automated message. Please do not reply."]), "DMV Notices", THEM, {"x": 1}),
-        ("Outlook, old", "OUTLOOK.EXE", out, mail(k, "Rates for November", "Dana Li", "To: Ron Ma", "Mon 11/30/2026 4:02 PM", ["Can you send me the rates?"]), "Dana Li", THEM, {"o": 21}),
+        ("Outlook, answered", "OUTLOOK.EXE", out, mail(k, "Pickup time", "Dana Li", "To: Sam Lee", "Mon 12/21/2026 4:02 PM", ["Can you confirm the pickup time?"], note="You replied on Mon 12/21/2026 4:40 PM"), "Dana Li", THEM, {"a": 1}),
+        ("Outlook, automatic", "OUTLOOK.EXE", out, mail(k, "Your registration renewal", "DMV Notices", "To: Sam Lee", "Mon 12/21/2026 9:02 AM", ["Your renewal is due by January 5, 2027.", "This is an automated message. Please do not reply."]), "DMV Notices", THEM, {"x": 1}),
+        ("Outlook, old", "OUTLOOK.EXE", out, mail(k, "Rates for November", "Dana Li", "To: Sam Lee", "Mon 11/30/2026 4:02 PM", ["Can you send me the rates?"]), "Dana Li", THEM, {"o": 21}),
         ("Gmail", "chrome.exe", "Quote for two 40HC - " + web, mail(k, "Quote for two 40HC", "Dana Li <dana@orchid.example>", "to me", "4:02 PM (1 hour ago)", ["Can you send me the quote by Friday?"]), "Dana Li", THEM, {"s": "Quote for two 40HC"}),
         ("Gmail, you wrote last", "chrome.exe", "Quote for two 40HC - " + web, mail(k, "Quote for two 40HC", "Dana Li <dana@orchid.example>", "to me", "4:02 PM (1 hour ago)", ["Can you send me the quote by Friday?"],
-                                                                                                       second=("Ron Ma <ron@awell.example>", "to Dana", "4:40 PM (20 minutes ago)", ["Here it is, please see attached."])), "Dana", ME, {}),
+                                                                                                       second=("Sam Lee <sam@lotus.example>", "to Dana", "4:40 PM (20 minutes ago)", ["Here it is, please see attached."])), "Dana", ME, {}),
     ]
 
 

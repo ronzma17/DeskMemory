@@ -103,7 +103,7 @@ def test_an_ai_saying_it_is_done_proves_nothing(desk):
     seen = lambda k, app, title, text: desk.store.add(ts=desk.now + 60 * k, image_path="", dhash=f"e{k}", app=app, window_title=title, size=(1, 1), text=text)
     seen(1, "chrome.exe", "Packing list - Google Chrome", "The packing list for BL 774201 is on its way to Lily.\nChatGPT 也可能会犯错。请核查重要信息。")
     seen(2, "Kimi.exe", "Kimi", "BL 774201 的装箱单已经发给 Lily 了")
-    seen(3, "chrome.exe", "Sent - ron@example.com - Gmail - Google Chrome", "To Lily: packing list for BL 774201 attached\nGemini in Workspace can make mistakes. Learn more")
+    seen(3, "chrome.exe", "Sent - sam@example.com - Gmail - Google Chrome", "To Lily: packing list for BL 774201 attached\nGemini in Workspace can make mistakes. Learn more")
     seen(4, "EXCEL.EXE", "BL 774201 packing list - Excel", "BL 774201 packing list for Lily, saved")
     for hours in (4.6, 4.7):                           # the same screen twice: the second only points at the first
         desk.show(hours, "元宝", (THEM, "BL 774201 的装箱单已经发给 Lily 了"))

@@ -120,3 +120,22 @@ def test_only_the_picked_engines_run():
             return "合同改好了吗下午要签", [[("合同", (1, 2, 3, 4))]]
     m.engines[1] = C("zh-Hans-CN")
     assert len(m.recognize_full(Image.new("RGB", (4, 4)))[1]) == 3 and m.last_lines == [[("合同", (1, 2, 3, 4))]]
+
+
+def test_a_short_chinese_name_is_not_read_as_english():
+    """12-21, on a real PC: the English engine makes "ilJ" of 刘芳. More characters, but wrong."""
+    from types import SimpleNamespace as NS
+
+    from PIL import Image
+    m = MultiOcr.__new__(MultiOcr)
+
+    def reads(*texts):
+        def engine(text):
+            async def read(data):
+                return text, [[(w, (0, 0, 9, 9)) for w in text.split()]] if text else []
+            return NS(max_dim=2600, fit=lambda img: img, read_bytes_async=read)
+        m.engines = [engine(t) for t in texts]
+        return "".join(w for line in m.best_words(Image.new("RGB", (40, 20))) for w, _ in line)
+    assert reads("ilJ", "刘 芳", "") == "刘芳" and reads("BJjj", "孙 丽") == "孙丽"
+    assert reads("Dana Li", "Dana L i") == "DanaLi"
+    assert reads("", "") == "" and reads("BL 774201", "") == "BL774201"

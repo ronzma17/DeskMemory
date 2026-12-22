@@ -68,7 +68,7 @@ def test_query_is_normalized_like_stored_text(tmp_path):
 # ---- v2: Traditional / Simplified --------------------------------------------
 def test_traditional_and_simplified_find_each_other(tmp_path):
     s = Store(tmp_path / "z.db")
-    add(s, 1, "Michelle Hon-AWELL國際物流公司")
+    add(s, 1, "Grace Lin-ORCHID國際物流公司")
     add(s, 2 * 3600, "确认几件事")
     assert len(s.search("国际物流")) == 1   # simplified query, traditional screen
     assert len(s.search("國際物流")) == 1   # traditional query
