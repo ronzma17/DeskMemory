@@ -29,6 +29,7 @@ CELL = 4                  # pixels: how finely a row is looked at
 TALLEST = 60              # higher than this is no line of text
 PLAIN = .3                # share of the most common color. Lines of text have .4 to .75, photos about 0
 WAYS = ((26, 1.0), (32, .7))      # how high the letters are shown, and how much bolder their thin strokes (1: as they are)
+ON_DARK = 1.0             # light letters on a dark ground look thicker than they are
 SHEET = 2400              # pixels: the longest side of a sheet
 KEEP = 6000               # lines remembered (about 400 bytes each)
 KEEP_SEC = 1800           # ... until they were off the screen for this long
@@ -383,7 +384,7 @@ class Reader:
             # One size of letters for most of them. A line without high letters ("name") would become too large.
             k = high / (self.usual if .6 * self.usual <= tall <= 1.3 * self.usual else tall)
             k = min(max(min(k, 2.6), min(1.0, 40 / tall)), (longest - 60) / p.width)
-            shown.append(_shown(p, color, k, bold))
+            shown.append(_shown(p, color, k, bold * (ON_DARK if sum(color) < 384 else 1)))
             scale.append(k)
         said: list[dict] = [{} for _ in pieces]
         for sheet, places in _sheets(shown, longest):
