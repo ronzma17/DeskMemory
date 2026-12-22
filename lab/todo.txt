@@ -1,1 +1,2 @@
-lab/sweep.py UHD_150
+lab/final.py FHD_100
+lab/why2.py FHD_100

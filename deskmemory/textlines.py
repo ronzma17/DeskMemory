@@ -1,6 +1,6 @@
 """What the lines on the screen say: each line is read once, with its letters enlarged (12-22).
 
-Windows' recognition wants Chinese letters about 25 pixels high. At 100% display scaling they are 12 to 16, and
+Windows' recognition wants Chinese letters 20 to 30 pixels high. At 100% display scaling they are 11 to 15, and
 of the two-character words on a screen only 58% could be found again later. Enlarging the whole screenshot helps,
 but the engine's time goes into the letters, and nine out of ten lines were on the screenshot before already.
 
@@ -12,11 +12,14 @@ with Chinese in them are shown a second time, larger and bolder. What one way ge
     Reader    what they say, for one recognition engine
 
 Pictures (a photo, a video, a game) have no plain background to cut letters from. They are read as they are.
+Measured in docs/SMALL_LETTERS.md.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import re
+import threading
 import time
 from array import array
 from collections import OrderedDict
@@ -27,11 +30,14 @@ from .textnorm import normalize
 
 CELL = 4                  # pixels: how finely a row is looked at
 TALLEST = 60              # higher than this is no line of text
+BUSY = 80_000             # so many beginnings of something on one screen are no text
 PLAIN = .3                # share of the most common color. Lines of text have .4 to .75, photos about 0
-WAYS = ((26, 1.0), (32, .7))      # how high the letters are shown, and how much bolder their thin strokes (1: as they are)
-ON_DARK = 1.0             # light letters on a dark ground look thicker than they are
+# How large the letters are shown: half their height and so many pixels more, thus small ones grow most.
+# And how much bolder (under 1) or thinner their strokes are made.
+WAYS = ((14, 1.0), (20, .7))
+ON_DARK = 1.4             # light letters on a dark ground look bolder than they are
 SHEET = 2400              # pixels: the longest side of a sheet
-KEEP = 6000               # lines remembered (about 400 bytes each)
+KEEP = 6000               # lines remembered (half a kilobyte each)
 KEEP_SEC = 1800           # ... until they were off the screen for this long
 HAN = re.compile(r"[\u3400-\u9fff]")
 
@@ -66,6 +72,8 @@ def find(img: Image.Image) -> tuple[list, list]:
     near = ink
     for _ in range(2):                                 # up to 16 pixels apart belongs together
         near = ImageChops.lighter(near, ImageChops.lighter(_beside(near, 1), _beside(near, -1)))
+    if near.tobytes().count(b"\x00\xff") > BUSY:       # noise all over: don't look for lines in it
+        return [], [(0, 0, w, h)]
     lines, pictures = [], []
     for x0, y0, x1, y1 in _connected(near):
         if x1 - x0 <= 5:
@@ -359,10 +367,19 @@ class Reader:
     def __init__(self, engine, clock=time.monotonic):
         self.engine, self.clock = engine, clock
         self.known: OrderedDict[bytes, list] = OrderedDict()     # pixels -> [last seen, what stands there]
-        self.usual = 13                                # how high a line of letters is here
+        self.last: list[tuple[bytes, tuple]] = []      # what was on the last screen, and where
+        self.usual = 12                                # how high a line of letters is here
+        self._busy = threading.Lock()
 
-    def forget(self) -> None:
-        self.known.clear()
+    def forget(self, places: list | None = None) -> None:
+        """All of it, or what stood at these places (left, top, right, bottom) on the last screen."""
+        if places is None:
+            self.known.clear()
+            self.last = []
+        for x0, y0, x1, y1 in places or ():
+            for key, (a, b, c, d) in self.last:
+                if a < x1 and c > x0 and b < y1 and d > y0:
+                    self.known.pop(key, None)
 
     def tidy(self) -> None:
         """What was not on the screen for half an hour is forgotten."""
@@ -377,13 +394,13 @@ class Reader:
 
     async def _sheet(self, pieces: list, way) -> list[list]:
         """What stands on each of these pieces, shown in this way: lines of words, as places on the piece."""
-        high, bold = way
+        more, bold = way
         longest = min(SHEET, getattr(self.engine, "max_dim", SHEET))
         shown, scale = [], []
         for p, _, color, tall in pieces:
             # One size of letters for most of them. A line without high letters ("name") would become too large.
-            k = high / (self.usual if .6 * self.usual <= tall <= 1.3 * self.usual else tall)
-            k = min(max(min(k, 2.6), min(1.0, 40 / tall)), (longest - 60) / p.width)
+            high = self.usual if .6 * self.usual <= tall <= 1.3 * self.usual else tall
+            k = min(max(min(.5 + more / high, 2.6), min(1.0, 40 / tall)), (longest - 60) / p.width)
             shown.append(_shown(p, color, k, bold * (ON_DARK if sum(color) < 384 else 1)))
             scale.append(k)
         said: list[dict] = [{} for _ in pieces]
@@ -430,26 +447,39 @@ class Reader:
             shown = piece if larger == 1 else piece.resize((round(piece.width * larger), round(piece.height * larger)), _LANCZOS)
             lines = [[(t, tuple(v / larger for v in place)) for t, place in line] for line in await self.engine.read_image_async(shown)]
             entry = [0, _small(lines)]
+        self.last.append((key, box))
         return _large(self._remember(key, entry[1])[1], box[0], box[1], img.size)
 
     async def read(self, img: Image.Image, found=None, cuts: dict | None = None) -> tuple[list, list]:
         """(the lines on a screen from top to bottom, what else some of them could say). A line is a list of
         (word, (x, y, w, h)), as from the engine itself. found: find(img). cuts: shared by the engines that
         read this same screen, so its lines are taken apart once."""
-        lines, pictures = found or find(img)
-        cuts = {} if cuts is None else cuts
-        marks, new = [], {}
+        while not self._busy.acquire(blocking=False):  # an import in one thread, selecting text in another
+            await asyncio.sleep(.005)
+        try:
+            return await self._read(img, found or find(img), {} if cuts is None else cuts)
+        finally:
+            self._busy.release()
+
+    async def _read(self, img: Image.Image, found, cuts: dict) -> tuple[list, list]:
+        lines, pictures = found
+        marks, said, new = [], {}, {}
         for x0, y0, x1, y1 in lines:
             box = max(0, x0 - 3), max(0, y0 - 2), min(img.width, x1 + 3), min(img.height, y1 + 2)
             piece = img.crop(box)
             key = _pixels(piece)
             marks.append((key, box))
-            if key not in self.known and key not in new:
+            if key in said or key in new:
+                continue
+            if entry := self.known.get(key):
+                said[key] = entry[1]
+            else:
                 new[key] = cuts[key] if key in cuts else cuts.setdefault(key, _cut(piece))
-        said = await self._read_new(new)               # nothing is remembered if this fails
+        said.update(await self._read_new(new))         # nothing is remembered if this fails
+        self.last = marks
         best, other, rough, heights = [], [], list(pictures), []
         for key, box in marks:
-            what = self._remember(key, said[key] if key in said else self.known[key][1])[1]
+            what = self._remember(key, said[key])[1]
             if what is None:
                 rough.append(box)
                 continue

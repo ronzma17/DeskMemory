@@ -246,6 +246,7 @@ class MultiOcr:
     def recognize(self, img: Image.Image) -> str:
         """The text of a picture somebody chose. It may be a photo of a page, so all engines also see it as it is."""
         text = self.recognize_full(img)[0]
+        self.forget()
         lined = [e for e in self.engines if getattr(e, "by_lines", False)]
         return "\n".join([text, *(r[0] for r in asyncio.run(self._at_once(img, lined)))]) if lined else text
 
@@ -267,7 +268,9 @@ class MultiOcr:
     def best_words(self, img: Image.Image) -> list:
         """12-10: words with positions from ONE engine, for selecting text in a screenshot:
         [[(word, (x, y, w, h)), ...] per line], in `img` pixels."""
-        return self._one_of(asyncio.run(self._recognize_all(img))[1])
+        lines = self._one_of(asyncio.run(self._recognize_all(img))[1])
+        self.forget()
+        return lines
 
     def words_at_once(self, img: Image.Image, chinese: bool | None = None) -> list:
         """12-21: the same for a small picture made to be read (talks.py), as it is.
@@ -281,16 +284,16 @@ class MultiOcr:
         # that read (nearly) everything: English comes first.
         return (han if n >= 6 or 2 * n > size(han) else next((r for r in results if size(r) >= .8 * most), ("", [], [])))[2]
 
-    def forget(self) -> None:
-        """Nothing that was read stays in memory."""
+    def forget(self, places: list | None = None) -> None:
+        """What was read doesn't stay in memory: nothing of it, or not what stood at these places of the last screen."""
         for reader in self.__dict__.get("readers", {}).values():
-            reader.forget()
+            reader.forget(places)
 
     async def _recognize_all(self, img: Image.Image, only: list[str] | None = None) -> tuple[list, list]:
         """(the engines that ran, what each one read: (text, lines, lines without second readings))"""
         engines = [e for e in self.engines if only is None or e.language in only] or self.engines
         img = img if img.mode == "RGB" else img.convert("RGB")
-        lined = [e for e in engines if getattr(e, "by_lines", False)]
+        lined = [e for e in engines if getattr(e, "by_lines", False) and img.width * img.height <= 40_000_000]
         found = textlines.find(img) if lined else ([], [])
         if not any(found):                             # a blank screen, or a tiny picture
             lined = []

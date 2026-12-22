@@ -331,6 +331,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     metrics = Metrics()
     retries = FrameRetries()
     ocr = MultiOcr(cfg.ocr_languages)
+    forget = getattr(ocr, "forget", lambda places=None: None)    # it remembers the lines on the last screens
     import json as _json
     try:
         lang_seen = _json.loads(store.get_meta(LANG_SEEN) or "{}")
@@ -411,6 +412,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 if browser:
                     browser.settings = settings
                 detector.last_kept = None
+                forget()
                 local.reset()
                 daily.reset()
                 pacing.reset()
@@ -537,6 +539,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
             generation = control.paused.generation
             if control.paused.is_set():
                 last_win = None
+                forget()
                 local.reset()
                 pacing.reset()
                 media.reset()
@@ -739,6 +742,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                             source=((title or "").replace("\n", " ") + "\n" + (text or ""))
                                             if found else None)
                                         text = cleaned
+                                        if found:             # the recognition remembers lines, but not these
+                                            forget(boxes or None)
                                         if boxes:
                                             draw = ImageDraw.Draw(img)
                                             for box in boxes:

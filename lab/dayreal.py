@@ -42,7 +42,8 @@ with TemporaryDirectory() as folder:
     space = day.SimpleNamespace; day.SimpleNamespace = lambda **k: Front(r) if "recognize_full" in k else space(**k)
     with stub: r.run(cfg, key, settings)
     db = Store(cfg.db_path, key=key); rows = db.conn.execute("SELECT id, ts FROM captures ORDER BY ts").fetchall(); n = len(rows); want = found = 0
-    for (cid, ts), i in zip(rows, sorted(shown)):
+    assert n == len(used), (n, len(used))
+    for i, (cid, ts) in enumerate(rows):
         text = db.capture_text(cid); want += len(shown[i]); found += sum(w in text for w in shown[i])
     kept = Counter(); [kept.update([p]) for *_, p in used]
     L = db.conn.execute("SELECT count(*), sum(length(text)) FROM lines").fetchone(); links = db.conn.execute("SELECT count(*) FROM capture_lines").fetchone()[0]; db.close(); mb = cfg.db_path.stat().st_size / 1e6
