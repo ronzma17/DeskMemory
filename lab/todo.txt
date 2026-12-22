@@ -1,1 +1,1 @@
-lab/why2.py FHD_100
+lab/why2.py UHD_150
