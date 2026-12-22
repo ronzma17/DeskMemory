@@ -380,6 +380,7 @@ def _runs(lines, box) -> list[_Text]:
         run: list = []
         for w in [*row, None]:
             tall = _middle([r[4] - r[2] for r in run if _LETTERS.search(r[0])], size)
+            tall = tall if tall >= .4 * usual else usual                 # 一 on its own is a flat stroke
             if run and (w is None or w[1] - run[-1][3] > 1.8 * tall):
                 text = normalize(" ".join(r[0] for r in run)).strip()
                 if _LETTERS.search(text) or re.search(r"[?？!！]", text):
@@ -841,13 +842,16 @@ _OFFER = re.compile(r"(?:yes|no(?:pe|t)?|sure|ok(?:ay)?|thanks?|got it|great|per
                     r"which|what|when|好的?|可以|没问题|沒問題|不(?:行|是|用|好|可以|确定|確定)|是的|行|明白|了解|收到|谢谢|謝謝|我|稍后|稍後|没有|沒有|还没|還沒|当然|當然)", re.I)
 
 
+_HOUR_APART = re.compile(r"(?<=[\u3400-\u9fff][12]) (?=\d[:：]\d{2})")          # 周一1 6:02
+
+
 def _joined(row: list[_Text]) -> list[_Text]:
     """What stands closer than a letter was one piece: "2026/12/21周" and "一16:02" came back as two lines (12-22)."""
     out: list[_Text] = []
     for r in row:
         last = out[-1] if out else None
         if last and -.3 * r.h < r.x0 - last.x1 < .7 * min(r.h, last.h):
-            out[-1] = _Text(normalize(f"{last.text} {r.text}"), last.x0, min(last.y0, r.y0), max(last.x1, r.x1), max(last.y1, r.y1), max(last.h, r.h))
+            out[-1] = _Text(_HOUR_APART.sub("", normalize(f"{last.text} {r.text}")), last.x0, min(last.y0, r.y0), max(last.x1, r.x1), max(last.y1, r.y1), max(last.h, r.h))
         else:
             out.append(r)
     return out

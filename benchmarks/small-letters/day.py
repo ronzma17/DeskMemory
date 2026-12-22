@@ -59,12 +59,12 @@ class Front:
     """What the recorder gets instead of MultiOcr."""
     def __init__(self, replay):
         self.replay, self.languages, self.forget = replay, replay.ocr.languages, replay.ocr.forget
+        self.last_by_lang, self.last_lines = {}, []
 
     def recognize_full(self, img, langs=None):
-        return self.replay.recognize(img, langs or self.languages)
-
-    last_by_lang = property(lambda self: self.replay.ocr.last_by_lang)
-    last_lines = property(lambda self: self.replay.ocr.last_lines)
+        text, lines = self.replay.recognize(img, langs or self.languages)
+        self.last_by_lang, self.last_lines = self.replay.ocr.last_by_lang, self.replay.ocr.last_lines
+        return text, lines
 
 
 def main() -> None:

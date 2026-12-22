@@ -333,7 +333,8 @@ still be open. In "messages", "them:" is the other person, "me:" the user, "?:" 
 only a program's guess:
   reply    someone asked the user something and got no answer
   promise  the user said they would do something, or said yes to a request, and nothing shows it is done
-  chase    the user waits for something (asked for it, or was promised it) and nothing came for days
+  chase    the user waits for something (asked for it, or was promised it) and nothing came for days.
+           "Sure, will do" is not the thing itself: remind the user to ask again
   due      an automatic message names a date by which the user must pay, renew or send something: a bill,
            a renewal, a form. Nobody reminds them again, so keep it, with the amount and the date
   unclear  it is not known who wrote what
@@ -350,7 +351,7 @@ quoted text.
 "text": the user reads it days later, without the screen. Start with the action, name the person AND
 the thing, keep numbers, IDs and deadlines, and fix misread characters (the text is OCR), at most ~60
 characters: "Reply to Dana: quote for two 40HC to Savannah", "Send Lily the packing list for BL
-774201", "回复王经理：40HQ 报价，客户今天下午要". Never "them", "the other party", "that matter",
+774201", "Ask Omar again for the insurance certificate", "回复王经理：40HQ 报价，客户今天下午要". Never "them", "the other party", "that matter",
 "对方", "相关人员", "那件事". If the messages do not say who or what, leave the candidate out.
 "who" is the person or company, never an app or AI assistant (not Claude, ChatGPT, WeChat, Outlook,
 Chrome...): "" if not known.

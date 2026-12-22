@@ -1,1 +1,2 @@
-lab/onetalk2.py e_olk_cn 1.25
+benchmarks/small-letters/day.py --hours 1 --at-once
+benchmarks/small-letters/day.py --hours 1
