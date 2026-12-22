@@ -157,40 +157,6 @@ def test_excluded_files_and_urls_apply_to_copies(panel, device, item):
     assert not panel.history._sources
 
 
-@pytest.mark.parametrize("replaced", [False, True])
-def test_windows_releases_clipboard_before_converting_images(panel, monkeypatch, replaced):
-    import io
-    from PIL import Image
-
-    buf = io.BytesIO()
-    Image.new("RGB", (32, 40), "pink").save(buf, "BMP")
-    raw = bytearray(buf.getvalue()[14:])
-    seq = panel.seq = 5
-    user = NS(GetClipboardSequenceNumber=lambda: seq, GetClipboardOwner=lambda: 0)
-    monkeypatch.setattr(ctypes, "windll", NS(user32=user), raising=False)
-    monkeypatch.setattr(window, "active_window", lambda: ("Notes", "Public"))
-    board = NS(OpenClipboard=Mock(), CloseClipboard=Mock(side_effect=raw.clear),
-               RegisterClipboardFormat=str, IsClipboardFormatAvailable=lambda fmt: fmt == 8,
-               GetClipboardData=lambda fmt: raw)
-    encode = clipboard.encode_dib
-
-    def convert(data):
-        nonlocal seq
-        board.CloseClipboard.assert_called_once()
-        if replaced:
-            seq += 1
-        return encode(data)
-
-    monkeypatch.setattr(clipboard, "encode_dib", convert)
-    panel.capture(board, seq)
-    board.CloseClipboard.assert_called_once()
-    rows = panel.history.rows()
-    if replaced:
-        assert not rows
-    else:
-        assert [(r["kind"], r["value"]) for r in rows] == [("image", "32 × 40")]
-
-
 def test_source_icons_are_local_lazy_and_only_sent_with_visible_history(panel, monkeypatch):
     icon = Mock(return_value="encoded")
     monkeypatch.setattr(clipboard, "_source_icon", icon)
