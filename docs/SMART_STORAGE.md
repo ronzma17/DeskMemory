@@ -63,6 +63,8 @@ Track missed edits separately on known tasks with a reference set. Compare the s
 
 ## Synthetic benchmarks
 
+The [office day](../benchmarks/office-day/README.md) replays nine hours with 955 changes of window at 1440p and 4K, before and after the encoder work of 2026-12-21. `python tools/day_report.py DATE` gives the same kind of numbers for a real day.
+
 The [v7 benchmark report](../benchmarks/smart-storage-v7/README.md) measures reversible text bands, mixed office activity, archive integrity and the cost of short confirmation checks. It distinguishes simulated exposure from actual saved images.
 
 The [v6 benchmark report](../benchmarks/smart-storage-v6/README.md) adds 4K window switching, sparse cell edits, brief confirmations and paired encrypted search measurements. It keeps the independent-frame daily replay separate.

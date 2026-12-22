@@ -1,0 +1,150 @@
+{
+ "size": "UHD",
+ "hours": 9.0,
+ "seed": 22,
+ "slow": 1.0,
+ "ocr_ms": 450,
+ "switches": 955,
+ "screens_up_2s_or_more": 2046,
+ "seen": 2034,
+ "seen_percent": 99.41,
+ "seen_by_time_on_screen": {
+  "2 s": "107/119",
+  "3-4 s": "334/334",
+  "5-9 s": "760/760",
+  "10 s or more": "833/833"
+ },
+ "seen_by_activity": {
+  "away": "4/4",
+  "chat": "64/64",
+  "edit": "215/215",
+  "flip_chat": "21/21",
+  "flip_edit": "337/340",
+  "flip_look": "340/340",
+  "mail": "148/148",
+  "meeting_doc": "26/26",
+  "read": "368/368",
+  "reply": "30/30",
+  "scroll": "158/158",
+  "sent": "21/30",
+  "written": "302/302"
+ },
+ "seconds_until_first_look": {
+  "median": 1.5,
+  "p95": 2.8
+ },
+ "missed": [
+  {
+   "at": "0:17:10",
+   "seconds": 2,
+   "phase": "sent"
+  },
+  {
+   "at": "0:24:27",
+   "seconds": 2,
+   "phase": "sent"
+  },
+  {
+   "at": "1:19:48",
+   "seconds": 2,
+   "phase": "sent"
+  },
+  {
+   "at": "2:59:26",
+   "seconds": 2,
+   "phase": "flip_edit"
+  },
+  {
+   "at": "3:04:19",
+   "seconds": 2,
+   "phase": "flip_edit"
+  },
+  {
+   "at": "3:21:53",
+   "seconds": 2,
+   "phase": "sent"
+  },
+  {
+   "at": "3:24:23",
+   "seconds": 2,
+   "phase": "sent"
+  },
+  {
+   "at": "4:46:38",
+   "seconds": 2,
+   "phase": "flip_edit"
+  },
+  {
+   "at": "5:20:21",
+   "seconds": 2,
+   "phase": "sent"
+  },
+  {
+   "at": "5:21:25",
+   "seconds": 2,
+   "phase": "sent"
+  },
+  {
+   "at": "8:10:19",
+   "seconds": 2,
+   "phase": "sent"
+  },
+  {
+   "at": "8:11:20",
+   "seconds": 2,
+   "phase": "sent"
+  }
+ ],
+ "typed_values": 1035,
+ "typed_values_found": 1011,
+ "typed_values_with_full_picture": 1010,
+ "records": 3705,
+ "pictures": {
+  "original size": 3639,
+  "preview": 66
+ },
+ "original_size_percent": 98.22,
+ "last_hour": {
+  "records": 334,
+  "original_size": 313
+ },
+ "formats": {
+  ".dmd": 1969,
+  ".bands.dmr": 1036,
+  ".dmr": 634,
+  ".preview.webp": 64,
+  ".preview.dmr": 2
+ },
+ "pictures_mb": 224.5,
+ "database_mb": 15.4,
+ "search_ms": {
+  "typed_values_p50": 0.3,
+  "typed_values_p95": 4.0,
+  "words_p50": 4.5,
+  "words_p95": 18.0
+ },
+ "after_cleanup": {
+  "pictures": 258,
+  "mb": 25.0,
+  "typed_values_found": 1011,
+  "typed_values_with_a_picture": 461
+ },
+ "looks": 6495,
+ "cpu_seconds": {
+  "picture": 1635.1,
+  "small changes": 102.4,
+  "blank check": 36.7,
+  "whole-screen hash": 34.4,
+  "database": 9.6
+ },
+ "picture_ms": {
+  "p50": 133.1,
+  "p95": 2072.7,
+  "longest": 2486.1
+ },
+ "database_ms": {
+  "p50": 1.9,
+  "p95": 5.4
+ },
+ "process_mb": 521
+}
