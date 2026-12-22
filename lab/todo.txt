@@ -1,2 +1,1 @@
-lab/final.py UHD_150
-lab/why2.py UHD_150
+lab/dayreal.py FHD 1 2.5 whole

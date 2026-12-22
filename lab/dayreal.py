@@ -29,11 +29,17 @@ class Replay(day.Replay):
                 for w, _ in l:
                     for m in re.findall(r"[\u3400-\u9fff]{2,}", w): shown[len(used) - 1].update(m[i:i + 2] for i in range(len(m) - 1))
         self.last_by = real.last_by_lang; self.clock.spend(wall); return text, lines
+class Front:
+    """What the recorder sees: the real recognition, timed by the replay."""
+    def __init__(self, replay): self.languages, self.replay = real.languages, replay
+    def recognize_full(self, img, langs=None): return self.replay.recognize(img, langs or real.languages)
+    last_by_lang = property(lambda self: real.last_by_lang)
 begin = datetime(2026, 12, 22, 9).timestamp()
 with TemporaryDirectory() as folder:
     cfg = Config(data_dir=Path(folder), watch_files=False, browser_history=False); settings = privacy.Settings(capture_every=5); privacy.save_settings(cfg.data_dir, settings); key = os.urandom(32); r = Replay(args, spans, begin); t = time.perf_counter()
     stub = patch.object(recorder, "_smart_shot", lambda *a, **k: "") if not pictures else patch.object(recorder, "TICK_SEC", recorder.TICK_SEC)
     if not pictures: r.timed = lambda name, fn: fn
+    space = day.SimpleNamespace; day.SimpleNamespace = lambda **k: Front(r) if "recognize_full" in k else space(**k)
     with stub: r.run(cfg, key, settings)
     db = Store(cfg.db_path, key=key); rows = db.conn.execute("SELECT id, ts FROM captures ORDER BY ts").fetchall(); n = len(rows); want = found = 0
     for (cid, ts), i in zip(rows, sorted(shown)):
