@@ -1,3 +1,1 @@
-lab/final.py QHD_100
-tools/found_screens.py
-lab/hant.py
+lab/talkpages.py 1 1.25 1.5 2
