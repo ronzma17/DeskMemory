@@ -1,1 +1,1 @@
-lab/why3.py FHD_125 slides,landing,scenes,photos,calendar
+lab/why3.py UHD_150 slides,landing,scenes,photos,calendar
