@@ -37,7 +37,7 @@ GROUPS = [[
     (None, "健身群", [(M, "教练: @所有人 明天有人想来踢球吗?")], {"g": 1}),
     (None, "小美", [(Y, "帮我安排一下明天"), (M, "好的,建议你明天这样安排:1. 上午把报价发给王经理 2. 下午三点前付滞港费 3. 晚上给妈妈打电话"), (M, "需要我帮你把这些事项整理成表格吗?")], {}),
 ], [
-    (["gate|entrance|pickup|门|閘|闸|入口|取货|取車|取车|提货"], "Carlos Ruiz", [(M, "The driver is ready"), (M, "Which gate should he use, and what is the pickup number?")], {}),
+    (["gate|门|閘"], "Carlos Ruiz", [(M, "The driver is ready"), (M, "Which gate should he use, and what is the pickup number?")], {}),
     (["148|PG"], "PG&E", [(M, "Your statement is ready. Amount due $148.20. Payment due by January 8, 2027. Please do not reply.")], {"mail": "Your electricity bill is ready", "x": 1}),
     (None, "Orbit Rewards", [(M, "Can you believe it? Your points expire on December 24. Use them on a new kettle today.")], {"mail": "Your points are about to expire"}),
     (None, "Tom Baker", [(M, "Can you believe that referee?"), (M, "are you kidding me")], {}),
