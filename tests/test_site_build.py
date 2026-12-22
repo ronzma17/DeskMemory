@@ -6,6 +6,8 @@ import shutil
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import build_site  # noqa: E402
@@ -20,11 +22,16 @@ def _built(tmp_path):
 
 def test_every_language_has_its_own_page_with_the_words_in_it(tmp_path):
     site, T = _built(tmp_path)
-    en = (site / "index.html").read_text(encoding="utf-8")
-    zh = (site / "zh" / "index.html").read_text(encoding="utf-8")
+    assert set(T) == set(build_site.PAGES) == {"en", "zhs", "zht"}
+    assert T["en"].keys() == T["zhs"].keys() == T["zht"].keys()
     body = lambda p: p[:p.index("<script src=")]
-    assert not re.search(r'data-t="\w+"[^>]*>\s*</', body(en)), "an empty tag was left"
-    for page, t, code in ((en, T["en"], "en"), (zh, T["zhs"], "zh-Hans")):
+    for lang, (route, code, locale, _) in build_site.PAGES.items():
+        page = (site / route.strip("/") / "index.html").read_text(encoding="utf-8")
+        t = T[lang]
+        assert not re.search(r'data-t="\w+"[^>]*>\s*</', body(page)), "an empty tag was left"
+        assert f'<meta name="dm-lang" content="{lang}">' in page
+        assert f'<meta property="og:locale" content="{locale}">' in page
+        assert f'<link rel="canonical" href="{build_site.ORIGIN}{route}">' in page
         assert f'<html lang="{code}"' in page
         assert page.index('id="demo"') < page.index('id="recallTitle"') < page.index('id="download"') < page.index('id="privacy"')
         assert 'href="#iphone"' in body(page) and 'id="iphone"' in body(page)
@@ -40,42 +47,52 @@ def test_every_language_has_its_own_page_with_the_words_in_it(tmp_path):
         for k in ("h1", "lead", "recallTitle", "recallBody", "recallExample", "room", "classMail", "faq1q", "faq9a", "p3"):
             assert build_site.esc(t[k]) in body(page), k
         assert 'hreflang="zh-Hans" href="https://mydeskmemory.com/zh/"' in page and 'hreflang="x-default"' in page
-    assert '<link rel="canonical" href="https://mydeskmemory.com/zh/">' in zh
-    # one folder down: its own files are reached with ../ ; in-page and full links are left alone
-    for asset in ("style.css", "plans.css", "plans.js", "lang.js", "config.js"):
-        digest = hashlib.sha256((site / asset).read_bytes()).hexdigest()[:12]
-        assert f'"{asset}?v={digest}"' in en and f'"../{asset}?v={digest}"' in zh
-    assert 'src="../img/brain.png"' in zh and 'href="../changelog.html"' in zh
-    assert 'href="#faq"' in zh and 'href="https://fonts.googleapis.com' in zh
-    assert not re.search(r'(?:src|href)="(?:img|style|plans|lang|config)\b', zh)
+        assert 'hreflang="zh-Hant" href="https://mydeskmemory.com/zh-hant/"' in page
+        prefix = "" if route == "/" else "../"
+        for asset in ("style.css", "plans.css", "plans.js", "lang.js", "config.js"):
+            digest = hashlib.sha256((site / asset).read_bytes()).hexdigest()[:12]
+            assert f'"{prefix}{asset}?v={digest}"' in page
+        assert f'src="{prefix}img/brain.png"' in page and f'href="{prefix}changelog.html"' in page
+        assert 'href="#faq"' in page and 'href="https://fonts.googleapis.com' in page
+        if prefix:
+            assert not re.search(r'(?:src|href)="(?:img|style|plans|lang|config)\b', page)
+    for path in (*build_site.OTHER_PAGES, "thanks.html"):
+        document = (site / path).read_text(encoding="utf-8")
+        for asset in ("style.css", "lang.js", "config.js"):
+            digest = hashlib.sha256((site / asset).read_bytes()).hexdigest()[:12]
+            assert f'"{asset}?v={digest}"' in document
 
 
-def test_structured_data_matches_the_page(tmp_path):
+@pytest.mark.parametrize("lang", ("en", "zhs", "zht"))
+def test_structured_data_matches_the_page(tmp_path, lang):
     site, T = _built(tmp_path)
-    page = (site / "zh" / "index.html").read_text(encoding="utf-8")
+    route, code, *_ = build_site.PAGES[lang]
+    page = (site / route.strip("/") / "index.html").read_text(encoding="utf-8")
     blocks = [json.loads(b) for b in re.findall(r'<script type="application/ld\+json">(.*?)</script>', page, re.S)]
     app = next(b for b in blocks if b["@type"] == "SoftwareApplication")
     faq = next(b for b in blocks if b["@type"] == "FAQPage")
     assert app["offers"]["price"] == "0" and "Windows" in app["operatingSystem"]
-    assert app["image"] == "https://mydeskmemory.com/img/og-zh.png"
+    assert app["inLanguage"] == faq["inLanguage"] == code
+    cover = "og-en.png" if lang == "en" else "og-zh.png"
+    assert app["image"] == "https://mydeskmemory.com/img/" + cover
     assert (ROOT / "site" / "img" / "og-zh.png").is_file() and (ROOT / "site" / "img" / "og-en.png").is_file()
     # Use the visible questions as the source of truth, so adding one cannot
     # leave either the rendered answers or search metadata out of sync.
-    faq_ids = re.findall(r'<summary data-t="faq(\d+)q">', page)
-    assert len(faq_ids) >= 12 and len(faq_ids) == len(set(faq_ids))
-    expected = [(T["zhs"][f"faq{i}q"], T["zhs"][f"faq{i}a"]) for i in faq_ids]
+    faq_ids = re.findall(r'data-t="faq(\d+)q"', page)
+    assert len(faq_ids) >= 14 and len(faq_ids) == len(set(faq_ids))
+    expected = [(T[lang][f"faq{i}q"], T[lang][f"faq{i}a"]) for i in faq_ids]
     assert [(q["name"], q["acceptedAnswer"]["text"]) for q in faq["mainEntity"]] == expected
     for i, (question, answer) in zip(faq_ids, expected):
-        assert f'<summary data-t="faq{i}q">{build_site.esc(question)}</summary>' in page
+        assert f'data-t="faq{i}q">{build_site.esc(question)}</summary>' in page
         assert f'<p data-t="faq{i}a">{build_site.esc(answer)}</p>' in page
     sitemap = (site / "sitemap.xml").read_text(encoding="utf-8")
-    assert "<loc>https://mydeskmemory.com/zh/</loc>" in sitemap and "privacy.html" in sitemap
+    assert f"<loc>{build_site.ORIGIN}{route}</loc>" in sitemap and "privacy.html" in sitemap
+    assert 'hreflang="zh-Hant" href="https://mydeskmemory.com/zh-hant/"' in sitemap
     assert "Sitemap: https://mydeskmemory.com/sitemap.xml" in (ROOT / "site" / "robots.txt").read_text()
 
 
 def test_public_changelog_follows_the_download(tmp_path, monkeypatch):
     from tools import export_changelog
-    import pytest
 
     entries = [{"version": v} for v in ("1.0.0", "1.0.0-beta.3", "0.9.0")]
     monkeypatch.setattr(export_changelog, "CHANGES", entries)

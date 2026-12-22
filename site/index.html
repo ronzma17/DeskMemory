@@ -80,6 +80,21 @@
   </div>
 </section>
 
+<section class="wrap online" aria-labelledby="onlineTitle">
+  <div class="online-panel">
+    <div>
+      <h2 id="onlineTitle" data-t="onlineTitle"></h2>
+      <p data-t="onlineText"></p>
+      <a href="#online-cost" data-t="onlineLink"></a>
+    </div>
+    <div class="online-preview">
+      <b lang="en"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/></svg> Online</b>
+      <p data-t="onlineQuestion"></p>
+      <small data-t="onlineReview"></small>
+    </div>
+  </div>
+</section>
+
 <section id="iphone" class="wrap recall" aria-labelledby="phoneTitle">
   <div>
     <span class="phone-label" data-t="phoneName"></span>
@@ -196,6 +211,8 @@
     <details class="faq"><summary data-t="faq10q"></summary><p data-t="faq10a"></p></details>
     <details class="faq"><summary data-t="faq11q"></summary><p data-t="faq11a"></p></details>
     <details class="faq"><summary data-t="faq12q"></summary><p data-t="faq12a"></p></details>
+    <details class="faq"><summary id="online-cost" data-t="faq13q"></summary><p data-t="faq13a"></p></details>
+    <details class="faq"><summary data-t="faq14q"></summary><p data-t="faq14a"></p></details>
     <a class="guideMore" href="/guides/" data-t="guideMore"></a>
   </div>
 </section>
@@ -221,6 +238,15 @@
 <script>
 const T = {
   "en": {
+    "onlineTitle": "Look up what’s changed",
+    "onlineText": "In Ask or Chat, turn on Online and review the search text before sending it to Gemini and Google Search. Open the sources to check the answer.",
+    "onlineQuestion": "Is the Louvre open this Sunday?",
+    "onlineReview": "Review search text",
+    "onlineLink": "How Online uses Credits",
+    "faq13q": "How much does an Online search cost?",
+    "faq13a": "On desktop 1.0.2 and later, a sourced answer costs 20 Credits per distinct search query in the final result, including AI use. One question can trigger several queries. Two cost 40 Credits. Without usable sources, you pay only for AI use. On older versions, check the price shown before confirming. Local keyword searches stay free.",
+    "faq14q": "What happens if I run out of Credits?",
+    "faq14a": "On desktop 1.0.2 and later, the unfinished step pauses. Wait for your monthly refresh or, with Pro or Max, buy a one-time Credit pack. Choose Continue once the app confirms you have enough. You can resume on this computer for up to 35 days. Extra Credits do not raise the separate daily limits for summaries and to-do checks.",
     "title": "DeskMemory · Search what you saw on your PC",
     "desc": "DeskMemory keeps a private, searchable history of your PC screen. Search a word to find an email, page, file or screenshot you saw before, or ask AI. Encrypted on Windows 10 and 11.",
     "navFaq": "FAQ",
@@ -393,6 +419,15 @@ const T = {
     "sourceGuide": "Run from source ↗"
   },
   "zhs": {
+    "onlineTitle": "想知道最新情况？",
+    "onlineText": "在「问 AI」或「对话」中开启 Online。先核对搜索词，确认后才发给 Gemini 和 Google 搜索。点开来源就能核对答案。",
+    "onlineQuestion": "卢浮宫这个周日开放吗？",
+    "onlineReview": "确认搜索词",
+    "onlineLink": "了解联网扣点规则",
+    "faq13q": "联网搜索一次要多少点？",
+    "faq13a": "桌面版 1.0.2 起，回答有可用来源时，按最终结果中的不同搜索词计费，每个 20 点，已含 AI 用量。一个问题可能触发多次搜索，两个不同的搜索词共 40 点。没有可用来源时只扣 AI 用量。旧版请查看确认框里的价格。本地关键词搜索始终免费。",
+    "faq14q": "点数不够了怎么办？",
+    "faq14a": "桌面版 1.0.2 起，未完成的步骤会暂停。可以等每月点数重置，Pro 和 Max 用户也可以一次性加购点数。App 确认余额足够后，点击「继续」即可。可在 35 天内回到这台电脑上继续。加购点数不会增加 AI 整理的每日次数或预算。",
     "title": "DeskMemory · 记住你看过的，想不起来就搜一下",
     "desc": "DeskMemory 在你的电脑上保存可搜索的屏幕记录：搜一个词，就能找回之前看过的邮件、网页、文件和截图；只记得大概，也可以问 AI。本地加密，支持 Windows 10 和 11。",
     "navFaq": "常见问题",
@@ -565,6 +600,45 @@ const T = {
     "sourceGuide": "从源码运行 ↗"
   },
   "zht": {
+    "desc": "DeskMemory 將螢幕記錄加密保存在電腦上。搜尋關鍵字，找回看過的郵件、網頁、檔案和截圖，也可以直接問 AI。支援 Windows 10 和 11。",
+    "navFaq": "常見問題",
+    "navGuides": "使用指南",
+    "faqT": "常見問題",
+    "guideMore": "瀏覽所有使用指南 →",
+    "guideRead": "查看圖解步驟 →",
+    "faq1q": "怎麼查看今天早上用電腦做了什麼？",
+    "faq1a": "先看看瀏覽紀錄和最近開啟的檔案。如果當時有啟用 DeskMemory 記錄，打開時間軸，選擇今天，再依時段或應用程式篩選，就能看到當時的畫面。",
+    "faq2q": "忘了檔名，還能找到檔案嗎？",
+    "faq2a": "先到「下載」資料夾依日期排序。如果還記得文件裡的一句話，就用 DeskMemory 搜尋那句話。即使忘了資料夾，記錄的畫面也可能顯示檔名或應用程式。",
+    "faq3q": "關掉網頁又忘了加書籤，怎麼找回來？",
+    "faq3a": "在 Windows 的 Chrome 或 Edge 按 Ctrl + Shift + T，重新開啟最近關閉的分頁。較早的網頁可以按 Ctrl + H 查看瀏覽紀錄，或在 DeskMemory 搜尋頁面上的一段文字。",
+    "faq4q": "怎麼找之前複製的內容？",
+    "faq4a": "若已啟用 Windows 剪貼簿歷程記錄，按 Win + V 查看。若有開啟 DeskMemory 的剪貼簿記錄，進入「剪貼簿」搜尋文字，或依類型篩選。",
+    "faq5q": "怎麼提醒自己回覆郵件？",
+    "faq5a": "答應回覆時就新增一則待辦，寫下要做的事並設定提醒時間。把郵件連結也放進去，之後就能直接接著處理。",
+    "faq6q": "忘了這週做過什麼，週報怎麼寫？",
+    "faq6a": "先看行事曆、寄件備份和已完成的待辦，再到 DeskMemory 的「這週」逐日回顧。若有 AI 產生的摘要，請對照實際完成的工作確認內容。",
+    "faq7q": "可以同時搜尋郵件、截圖和文件嗎？",
+    "faq7a": "DeskMemory 會用光學字元辨識（OCR）讀取記錄畫面上的文字。搜尋專案名稱或訂單編號，就能跨應用程式找回內容。文字太小或模糊時可能漏掉，試試更短的關鍵字或依時間瀏覽。",
+    "faq8q": "能看到安裝 DeskMemory 之前的畫面嗎？",
+    "faq8a": "只能查看 DeskMemory 已儲存或從備份還原的截圖。你可以在設定中另外匯入較早的瀏覽紀錄，但無法藉此還原當時的畫面。",
+    "faq9q": "Windows 10 和 11 有替代 Microsoft Recall 的工具嗎？",
+    "faq9a": "支援的 64 位元 Windows 10 和 11 電腦可用 DeskMemory 搜尋螢幕記錄，無需 Copilot+ PC。你可隨時暫停錄製或排除特定應用程式。",
+    "faq10q": "截圖放在哪裡？能加上標記嗎？",
+    "faq10a": "到圖庫的「我的截圖」查看。使用截圖工具選取範圍後，可以加上箭頭、文字或馬賽克，再複製圖片。",
+    "faq11q": "DeskMemory 會上傳我的螢幕畫面嗎？",
+    "faq11a": "關鍵字搜尋在本機執行。Google Drive 備份可包含加密截圖，選用 iPhone 同步也可能傳送加密的截圖預覽。雲端 AI 會處理相關文字。若不想讓某個網頁出現在截圖中，請暫停錄製或排除該瀏覽器。",
+    "faq12q": "DeskMemory 免費嗎？能在 Mac 上使用嗎？",
+    "faq12a": "本機記錄、關鍵字搜尋和 iPhone 檔案互傳都免費。問 AI 和聊天使用點數。Windows、macOS 和 iPhone 的供應情況請見下載區。",
+    "onlineTitle": "想知道最新消息？",
+    "onlineText": "在「問 AI」或「對話」開啟 Online。先核對搜尋詞，確認後才會傳送給 Gemini 和 Google 搜尋。點開來源就能核對答案。",
+    "onlineQuestion": "羅浮宮這個星期天有開嗎？",
+    "onlineReview": "確認搜尋詞",
+    "onlineLink": "瞭解連網搜尋如何計費",
+    "faq13q": "連網搜尋一次要多少點？",
+    "faq13a": "桌面版 1.0.2 起，回答有可用來源時，依最終結果中的不同搜尋詞計費，每個 20 點，已含 AI 用量。一個問題可能觸發多次搜尋，兩個不同的搜尋詞共 40 點。沒有可用來源時只扣 AI 用量。舊版請查看確認視窗中的價格。本機關鍵字搜尋一律免費。",
+    "faq14q": "點數不足怎麼辦？",
+    "faq14a": "桌面版 1.0.2 起，尚未完成的步驟會暫停。可以等待每月點數重設，Pro 和 Max 用戶也能一次加購點數。App 確認餘額足夠後，點選「繼續」即可。可在 35 天內回到這台電腦上繼續。加購點數不會增加 AI 整理的每日次數或預算。",
     "title": "DeskMemory · 記住你看過的，想不起來就搜一下",
     "navPrivacy": "隱私",
     "navPricing": "價格",
@@ -921,6 +995,11 @@ el('tryIt').onclick = () => {
     if (n >= chars.length) { clearInterval(typing); typing = 1; setTimeout(finish, 250); }
   }, Math.max(22, Math.min(55, 900 / chars.length)));
 };
+function showOnlinePricing() {
+  document.getElementById('online-cost').parentElement.open = true;
+}
+document.querySelector('a[href="#online-cost"]').addEventListener('click', showOnlinePricing);
+if (location.hash === '#online-cost') showOnlinePricing();
 let yearlyPricing = false;
 function renderPricing(lang) {
   const picker = el("planPicker");
@@ -929,7 +1008,7 @@ function renderPricing(lang) {
 }
 DM.start(T, (strings, lang) => {
   document.querySelectorAll('a[data-t^="guide"],a[data-t="navGuides"]').forEach(a => {
-    a.href = a.pathname.replace(/^\/(zh\/)?guides\//, lang === "en" ? "/guides/" : "/zh/guides/");
+    a.href = a.pathname.replace(/^\/(zh(?:-hant)?\/)?guides\//, DM.home(lang) + "guides/");
   });
   t = strings;
   if (el('tryIt').dataset.again) requestAnimationFrame(() => { el('tryIt').querySelector('span').textContent = t.tryAgain; el('tryIn').querySelector('span').textContent = t.tryInAgain; });

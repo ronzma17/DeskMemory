@@ -21,6 +21,37 @@ final class MembershipTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(MembershipStatus(sample)).diaryBudgetReached)
     }
 
+    func testUsageShowsAccountLimitsAndLocalizedTerms() throws {
+        let existing = try XCTUnwrap(MembershipStatus(sample))
+        XCTAssertEqual(existing.diaryLimit, 30)
+        var data = sample
+        data["diary_limit"] = 6
+        data["diary_used"] = 2
+        let member = try XCTUnwrap(MembershipStatus(data))
+        XCTAssertEqual(member.diaryLimit, 6)
+        XCTAssertEqual(member.diaryLeft, 4)
+        for (language, reset, daily) in [(AppLanguage.english, "subscription date", "daily limits"),
+                                         (.simplified, "订阅日", "每日上限"), (.traditional, "訂閱日", "每日上限")] {
+            let copy = member.usageNotes(language).joined()
+            XCTAssertTrue(copy.contains(reset))
+            XCTAssertTrue(copy.contains(daily))
+        }
+        data["plan"] = "welcome"
+        data["why"] = "welcome"
+        let gift = try XCTUnwrap(MembershipStatus(data))
+        XCTAssertFalse(gift.usageNotes(.english).joined().contains("subscription date"))
+    }
+
+    func testCancellationKeepsOnlyResetsBeforeAnnualExpiration() throws {
+        var data = sample
+        data["billing_cycle"] = "year"
+        data["cancels"] = true
+        data["resets_at"] = 2_080_000_000
+        XCTAssertNotNil(try XCTUnwrap(MembershipStatus(data)).nextCreditReset)
+        data["resets_at"] = data["billing_until"]
+        XCTAssertNil(try XCTUnwrap(MembershipStatus(data)).nextCreditReset)
+    }
+
     func testBalanceExcludesDoubleCountingAndRenewalExcludesGrace() throws {
         let data = try JSONSerialization.data(withJSONObject: sample)
         let account = try XCTUnwrap(MembershipStatus(try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])))

@@ -2,7 +2,7 @@
 const DeskPlans = (() => {
   const en = {
     title: "Your PC <mark>remembers</mark>. AI sorts it out.",
-    sub: "Find what you saw for free. Upgrade to ask questions, summarize your week and compare documents.",
+    sub: "Search locally for free. Try AI with your welcome gift or choose a monthly Credit allowance.",
     cycle: "Billing cycle",
     monthly: "Monthly",
     annual: "Yearly",
@@ -14,20 +14,21 @@ const DeskPlans = (() => {
     per: "/ month",
     first: "first month",
     was: "Regular price",
-    freeNote: "Unlimited recording and search. No card needed.",
-    intro: "First month, then renews at $16.99/month until you cancel",
+    freeNote: "Unlimited recording and local search. No card needed.",
+    intro: "For eligible new subscribers. Renews at $16.99/month until canceled.",
     monthlyNote: "Renews monthly until you cancel. Cancel anytime.",
     annualNote: "{0} a year, renews yearly until you cancel.",
     annualShort: "Renews yearly until you cancel. Cancel anytime.",
     gift: "Welcome gift",
-    webGift: { title: "Free Gift", amount: "1,000 free Credits", term: "For new users · Valid for 30 days", extra: "+ 30 days of AI summaries & to‑dos", stamp: "No card" },
+    webGift: { title: "Free Gift", amount: "1,000 free Credits", term: "For new users · Valid for 30 days", extra: "AI updates · Up to 2/day", stamp: "No card" },
     trial: "After 10 minutes of use, new users can claim <strong>1,000 free Credits</strong> while signed in. Enjoy your Credits, AI summaries and to-do updates for 30 days. No card needed.",
     labels: ["Explore Free", "Explore Pro", "Explore Max"],
     compare: "Compare all features and prices",
+    limits: "These limits apply to new plans and gifts. AI updates may pause earlier if you reach the daily processing budget. See Usage for your limits.",
     feature: "Feature",
     benefits: [
       [
-        "<b>Unlimited</b> recording and search",
+        "<b>Unlimited</b> recording and local search",
         "<b>Local keyword search in milliseconds.</b>",
         "<b>Daily timeline.</b> See your day at a glance.",
         "<b>Personal to-dos.</b> Try automatic progress checks with AI.",
@@ -38,23 +39,24 @@ const DeskPlans = (() => {
         "Everything in Free, plus <b>AI chat and automatic summaries</b>",
         "<b>9,000 Credits a month</b> for more questions and follow-ups.",
         "<b>Only remember the gist?</b> Ask AI to find the answer and check the screenshots and files it cites.",
-        "<b>Daily AI updates included.</b> Summaries, weekly reports and to-do checks use no Credits.",
+        "<b>Up to 6 AI updates a day</b> for summaries, weekly reports and to-do checks. No Credits used.",
         "Unlock more Claude and Gemini models. <b>Auto</b> picks one for each question."
       ],
       [
         "Everything in <b>Pro</b>",
         "<b>60,000 Credits a month</b> for longer chats, more follow-ups and deeper analysis.",
         "Exclusive <b>Claude Opus 5.5</b> and our <b>strongest analysis</b> to spot key differences across documents.",
+        "<b>Up to 12 AI updates a day</b> without using Credits.",
         "<b>Priority access</b> at busy times",
         "<b>Early access</b>: new features first, and your feedback handled first."
       ]
     ],
     rows: [
-      ["Recording, search and timeline", "Unlimited", "Unlimited", "Unlimited"],
+      ["Recording, local search and timeline", "Unlimited", "Unlimited", "Unlimited"],
       ["Time stats, to-dos and encrypted backups", "Included", "Included", "Included"],
       ["Ultra-fast file transfers with iPhone", "Included", "Included", "Included"],
       ["Ask and Chat", "1,000 free Credits · 30 days", "9,000 Credits/month", "60,000 Credits/month"],
-      ["AI updates", "8/day for 30 days", "Up to 30/day", "Up to 50/day"],
+      ["AI updates", "Up to 2/day for 30 days", "Up to 6/day", "Up to 12/day"],
       ["Auto model selection", "Usually Haiku", "Usually Gemini 3.8 Flash", "Usually Gemini 4 Carbon"],
       ["Manual selection", "Haiku 5.5, Flash-Lite and Sonnet 5.5", "Free models plus Gemini 3.8 Flash and Gemini 4 Carbon", "Pro models plus Claude Opus 5.5"],
       ["Priority access at peak times", "—", "—", "Opus is reserved for Max, so you never compete with other users for it"],
@@ -64,18 +66,20 @@ const DeskPlans = (() => {
     ],
     notes: [
       "<b>Search speed.</b> A local keyword benchmark on a 113 MB database took 73 ms. Results depend on the device, data and query. Opening files, loading pages and AI responses take additional time.",
-      "<b>Credits.</b> Ask and Chat share Credits. Usage depends on the model and how much it reads and writes. Monthly and yearly plans refresh Credits each month on the subscription date and time (UTC). In shorter months, the last day applies if needed.",
-      "<b>AI updates.</b> Daily summaries, weekly reports and to-do checks share a daily run limit and budget. A larger model or longer input can use up the budget before the run limit.",
+      "<b>Credits.</b> Ask and Chat share Credits. Usage depends on the model and how much it reads and writes. Monthly and yearly plans refresh Credits each month on the subscription date and time (UTC). Shorter months use the last day if needed. Unused plan Credits do not roll over.",
+      "<b>Online</b> Desktop 1.0.2 and later charge 20 Credits per distinct search query in the final sourced answer, including AI use. Two queries cost 40. Without usable sources, only AI use is charged. Check the rate before confirming on older versions.",
+      "<b>Low balance.</b> On desktop 1.0.2 and later, the current step pauses until you have enough Credits. After a monthly refresh or one-time purchase, choose Continue once your balance is verified.",
+      "<b>AI updates.</b> Daily summaries, weekly reports and to-do checks share a daily run limit and budget. Long inputs can exhaust the budget sooner. Earlier gifts and uninterrupted renewals on the same plan and cycle keep their limits. New limits apply when you resubscribe or change plans or billing cycles. Adding Credits does not raise these limits.",
       { app: "<b>Welcome gift.</b> After 10 minutes of total use, new users can click the gift button while signed in to claim 1,000 free Credits. Time before sign-in counts too. ",
-        web: "<b>Free Gift.</b> New users can sign in and click the gift icon in the app to claim 1,000 free Credits. ",
+        web: "<b>Free Gift.</b> After 10 minutes of use, new users can sign in and click the gift icon in the app to claim 1,000 free Credits. ",
         common: "One gift per account and device. Gift Credits expire 30 days after you claim them. AI summaries and to-do updates are included for the same 30 days and use no Credits. Previously granted lifetime Credits keep their original terms. No card or automatic billing." },
-      "<b>Extra Credits.</b> Pro and Max can add 3,000 Credits for $5 or 13,000 for $20. Gift or monthly Credits are used first. Purchased Credits never expire and remain usable for Ask and Chat with the entry model after your plan ends.",
+      "<b>Extra Credits.</b> One-time purchases. Pro and Max can add 3,000 Credits for $5 or 13,000 for $20. Gift or monthly Credits are used first. Purchased Credits never expire while your account is open and remain usable for Ask and Chat with the entry model after your plan ends.",
       "Prices are in USD. Subscriptions renew automatically on your chosen cycle until canceled."
     ],
   };
   const zhs = {
     title: "电脑帮你<mark>记住</mark>，AI 帮你整理",
-    sub: "免费找回看过的内容，升级后还能直接提问、整理工作、分析资料。",
+    sub: "本地搜索免费。先用新人礼包体验 AI，再按需要选择每月点数。",
     cycle: "计费周期",
     monthly: "月付",
     annual: "年付",
@@ -87,20 +91,21 @@ const DeskPlans = (() => {
     per: "/ 月",
     first: "首月",
     was: "原价",
-    freeNote: "无需绑卡，录制和搜索不限次数",
-    intro: "首月优惠，之后每月自动续费 $16.99，可随时取消",
+    freeNote: "无需绑卡，录制和本地搜索不限次数",
+    intro: "符合条件的新订户享首月优惠，之后每月自动续费 $16.99，可随时取消",
     monthlyNote: "每月自动续费，可随时取消",
     annualNote: "每年 {0}，自动续费，可随时取消",
     annualShort: "每年自动续费，可随时取消",
     gift: "新人礼遇",
-    webGift: { title: "新人礼包", amount: "免费领取 1,000 点", term: "领取后 30 天有效", extra: "+ 30 天 AI 整理体验", stamp: "无需绑卡" },
+    webGift: { title: "新人礼包", amount: "免费领取 1,000 点", term: "领取后 30 天有效", extra: "AI 整理每天最多 2 次", stamp: "无需绑卡" },
     trial: "新用户累计使用满 10 分钟，登录后可手动领取 <strong>1,000 点</strong>和 AI 整理体验。领取后 30 天有效，无需绑卡。",
     labels: ["看看免费版能做什么", "查看 Pro 权益", "查看 Max 权益"],
     compare: "查看完整套餐对比",
+    limits: "这里显示新套餐和新礼包的整理上限，另有每日处理预算。个人额度请看「用量」。",
     feature: "功能",
     benefits: [
       [
-        "<b>不限次数</b>录制和搜索",
+        "<b>不限次数</b>录制和本地搜索",
         "<b>本地关键词搜索，毫秒级响应</b>",
         "<b>每日活动时间线</b>，一目了然",
         "<b>个人待办清单</b>，体验 AI 自动检查进度",
@@ -111,23 +116,24 @@ const DeskPlans = (() => {
         "包含免费版全部功能，解锁 <b>AI 聊天与自动整理</b>",
         "<b>每月 9,000 点</b>，提问和聊天共享更高额度",
         "<b>只记得个大概？</b> AI 快速查记录、找答案，还能点开相关截图和文件核对",
-        "<b>每天免费使用 AI 整理</b>，自动生成小结和周报、跟进待办，不消耗点数",
+        "<b>AI 整理每天最多 6 次</b>，小结、周报和待办检查共享，不扣点数",
         "解锁更多 Claude 和 Gemini 模型，由 AI 根据问题<b>智能匹配</b>"
       ],
       [
         "包含 <b>Pro 全部功能</b>",
         "<b>每月 60,000 点</b>，适合长对话、多轮追问和深度分析",
         "独享 <b>Claude Opus 5.5</b> 和<b style=\"white-space:nowrap\">最强分析能力</b>，一眼看清多份资料的关键差异",
+        "<b>AI 整理每天最多 12 次</b>，不扣点数",
         "<b>高峰期优先访问</b>",
         "<b>抢先体验</b>，新功能第一批用上，反馈优先处理"
       ]
     ],
     rows: [
-      ["录制、搜索、时间线", "不限次数", "不限次数", "不限次数"],
+      ["录制、本地搜索、时间线", "不限次数", "不限次数", "不限次数"],
       ["时间统计、待办、加密备份", "包含", "包含", "包含"],
       ["iPhone 超快速文件传输", "包含", "包含", "包含"],
       ["问 AI 和聊天", "赠送 1,000 点，领取后 30 天有效", "每月 9,000 点", "每月 60,000 点"],
-      ["AI 整理", "前 30 天每天 8 次", "每天最多 30 次", "每天最多 50 次"],
+      ["AI 整理", "前 30 天每天最多 2 次", "每天最多 6 次", "每天最多 12 次"],
       ["智能选择模型", "优先用 Haiku", "优先用 Gemini 3.8 Flash", "优先用 Gemini 4 Carbon"],
       ["手动选择模型", "可选 Haiku 5.5、Flash-Lite、Sonnet 5.5", "免费版模型，另加 Gemini 3.8 Flash 和 Gemini 4 Carbon", "全部 Pro 模型，另加 Claude Opus 5.5"],
       ["高峰期优先访问", "—", "—", "Opus 只对 Max 开放，高峰期也不用跟其他用户抢"],
@@ -137,18 +143,20 @@ const DeskPlans = (() => {
     ],
     notes: [
       "<b>搜索速度</b> 项目在 113 MB 本地数据库上的一次关键词检索测试结果为 73 毫秒。实际速度取决于设备、数据量和关键词，不含打开文件、加载网页或 AI 回答的时间。",
-      "<b>点数怎么算？</b> 问 AI 和聊天共用点数。用的模型不同、阅读的资料长短不同，每次花的点数也不同。月付和年付均按订阅日期和时间（UTC）每月重置点数。当月没有对应日期时，改在当月最后一天重置。",
-      "<b>AI 整理</b> 每日小结、周报和待办检查共用每日次数与预算。模型越大、内容越多，越可能先用完预算。",
+      "<b>点数怎么算？</b> 问 AI 和聊天共用点数。用的模型不同、阅读的资料长短不同，每次花的点数也不同。月付和年付均按订阅日期和时间（UTC）每月重置点数。当月没有对应日期时在月末重置。套餐点数不结转。",
+      "<b>Online</b> 桌面版 1.0.2 起，有可用来源时按最终结果中的不同搜索词计费，每个 20 点，两个共 40 点，已含 AI 用量。没有可用来源时只扣 AI 用量。旧版按确认框显示的价格计费。",
+      "<b>点数不足</b> 桌面版 1.0.2 起，余额不足时会暂停当前步骤。等每月点数重置或一次性加购，确认余额足够后点击「继续」。",
+      "<b>AI 整理</b> 每日小结、周报和待办检查共用每日次数与预算。内容越多，越可能先用完预算。此前已领取的礼包和同周期的原套餐续费保留原额度。重新订阅、换套餐或更改付费周期后适用新额度。加购点数不增加整理额度。",
       { app: "<b>新人如何领取？</b> 新用户累计使用 DeskMemory 满 10 分钟后，可在登录状态下点击礼包按钮，免费领取 1,000 点，领取后 30 天有效。登录前的使用时间也计入进度。",
-        web: "<b>新人礼包</b> 新用户登录后可在应用内点击礼物图标领取 1,000 点，领取后 30 天有效。",
+        web: "<b>新人礼包</b> 新用户累计使用满 10 分钟，登录后可在应用内点击礼物图标领取 1,000 点，领取后 30 天有效。",
         common: "每个账号、每台设备限领一次。另享 30 天 AI 整理体验，不消耗点数。到期后未用完的赠送点数失效。此前已领取的永久礼包不受影响。无需绑卡，不自动扣费。" },
-      "<b>点数不够用？</b> Pro 和 Max 可加购 3,000 点（$5）或 13,000 点（$20）。优先使用赠送或每月点数。加购点数不会过期，套餐到期后仍可通过基础模型提问和聊天。",
+      "<b>点数不够用？</b> Pro 和 Max 可一次性加购 3,000 点（$5）或 13,000 点（$20）。优先使用赠送或每月点数。账号存续期间加购点数不会过期，套餐到期后仍可通过基础模型提问和聊天。",
       "价格均为美元。付费订阅按所选周期自动续费，可随时取消续费。"
     ],
   };
   const zht = {
     title: "電腦幫你<mark>記住</mark>，AI 幫你整理",
-    sub: "免費找回看過的內容，升級後還能直接提問、整理工作、分析資料。",
+    sub: "本機搜尋免費。先用新人禮包體驗 AI，再依需求選擇每月點數。",
     cycle: "計費週期",
     monthly: "月付",
     annual: "年付",
@@ -160,20 +168,21 @@ const DeskPlans = (() => {
     per: "/ 月",
     first: "首月",
     was: "原價",
-    freeNote: "無需綁卡，錄製和搜尋不限次數",
-    intro: "首月優惠，之後每月自動續費 $16.99，可隨時取消",
+    freeNote: "無需綁卡，錄製和本機搜尋不限次數",
+    intro: "符合資格的新訂戶享首月優惠，之後每月自動續訂 $16.99，可隨時取消",
     monthlyNote: "每月自動續費，可隨時取消",
     annualNote: "每年 {0}，自動續費，可隨時取消",
     annualShort: "每年自動續訂，可隨時取消",
     gift: "新人禮遇",
-    webGift: { title: "新人禮包", amount: "免費領取 1,000 點", term: "領取後 30 天有效", extra: "+ 30 天 AI 整理體驗", stamp: "無需綁卡" },
+    webGift: { title: "新人禮包", amount: "免費領取 1,000 點", term: "領取後 30 天有效", extra: "AI 整理每天最多 2 次", stamp: "無需綁卡" },
     trial: "新用戶累計使用滿 10 分鐘，登入後可手動領取 <strong>1,000 點</strong>和 AI 整理體驗。領取後 30 天有效，無需綁卡。",
     labels: ["看看免費版能做什麼", "檢視 Pro 權益", "檢視 Max 權益"],
     compare: "檢視完整方案比較",
+    limits: "此處列出新方案與新禮包的整理上限，另有每日處理預算。個人額度請見「用量」。",
     feature: "功能",
     benefits: [
       [
-        "<b>不限次數</b>錄製和搜尋",
+        "<b>不限次數</b>錄製和本機搜尋",
         "<b>本地關鍵字搜尋，毫秒級響應</b>",
         "<b>每日活動時間線</b>，一目瞭然",
         "<b>個人待辦清單</b>，體驗 AI 自動檢查進度",
@@ -184,23 +193,24 @@ const DeskPlans = (() => {
         "包含免費版全部功能，解鎖 <b>AI 聊天與自動整理</b>",
         "<b>每月 9,000 點</b>，提問和聊天共享更高額度",
         "<b>只記得個大概？</b> AI 快速查記錄、找答案，還能點開相關截圖和檔案核對",
-        "<b>每天免費使用 AI 整理</b>，自動生成小結和週報、跟進待辦，不消耗點數",
+        "<b>AI 整理每天最多 6 次</b>，摘要、週報和待辦檢查共用，不扣點數",
         "解鎖更多 Claude 和 Gemini 模型，由 AI 根據問題<b>智慧匹配</b>"
       ],
       [
         "包含 <b>Pro 全部功能</b>",
         "<b>每月 60,000 點</b>，適合長對話、多輪追問和深度分析",
         "獨享 <b>Claude Opus 5.5</b> 和<b style=\"white-space:nowrap\">最強分析能力</b>，一眼看清多份資料的關鍵差異",
-        "<b>高峰期優先訪問</b>",
+        "<b>AI 整理每天最多 12 次</b>，不扣點數",
+        "<b>尖峰時段優先使用</b>",
         "<b>搶先體驗</b>，新功能第一批用上，回饋優先處理"
       ]
     ],
     rows: [
-      ["錄製、搜尋、時間線", "不限次數", "不限次數", "不限次數"],
+      ["錄製、本機搜尋、時間軸", "不限次數", "不限次數", "不限次數"],
       ["時間統計、待辦、加密備份", "包含", "包含", "包含"],
       ["iPhone 超快速檔案傳輸", "包含", "包含", "包含"],
       ["問 AI 和聊天", "贈送 1,000 點，領取後 30 天有效", "每月 9,000 點", "每月 60,000 點"],
-      ["AI 整理", "前 30 天每天 8 次", "每天最多 30 次", "每天最多 50 次"],
+      ["AI 整理", "前 30 天每天最多 2 次", "每天最多 6 次", "每天最多 12 次"],
       ["智慧選擇模型", "優先用 Haiku", "優先用 Gemini 3.8 Flash", "優先用 Gemini 4 Carbon"],
       ["手動選擇模型", "可選 Haiku 5.5、Flash-Lite、Sonnet 5.5", "免費版模型，另加 Gemini 3.8 Flash 和 Gemini 4 Carbon", "全部 Pro 模型，另加 Claude Opus 5.5"],
       ["高峰期優先訪問", "—", "—", "Opus 只對 Max 開放，高峰期也不用跟其他使用者搶"],
@@ -210,12 +220,14 @@ const DeskPlans = (() => {
     ],
     notes: [
       "<b>搜尋速度</b> 專案在 113 MB 本地資料庫上的一次關鍵字檢索測試結果為 73 毫秒。實際速度取決於裝置、資料量和關鍵字，不含開啟檔案、載入網頁或 AI 回答的時間。",
-      "<b>點數怎麼算？</b> 問 AI 和聊天共用點數。用的模型不同、閱讀的資料長短不同，每次花的點數也不同。月付和年付皆按訂閱日期和時間（UTC）每月重設點數。當月沒有對應日期時，改在當月最後一天重設。",
-      "<b>AI 整理</b> 每日小結、週報和待辦檢查共用每日次數與預算。模型越大、內容越多，越可能先用完預算。",
+      "<b>點數怎麼算？</b> 問 AI 和聊天共用點數。用的模型不同、閱讀的資料長短不同，每次花的點數也不同。月付和年付皆按訂閱日期和時間（UTC）每月重設點數。當月沒有對應日期時在月底重設。方案點數不累計到下個月。",
+      "<b>Online</b> 桌面版 1.0.2 起，有可用來源時依最終結果中的不同搜尋詞計費，每個 20 點，兩個共 40 點，已含 AI 用量。沒有可用來源時只扣 AI 用量。舊版依確認視窗顯示的價格計費。",
+      "<b>點數不足</b> 桌面版 1.0.2 起，餘額不足時會暫停目前的步驟。等每月點數重設或一次加購，確認餘額足夠後點選「繼續」。",
+      "<b>AI 整理</b> 每日小結、週報和待辦檢查共用每日次數與預算。內容越多，越可能先用完預算。先前已領取的禮包和同週期的原方案續訂保留原額度。重新訂閱、變更方案或付款週期後適用新額度。加購點數不會增加整理額度。",
       { app: "<b>新人如何領取？</b> 新用戶累計使用 DeskMemory 滿 10 分鐘後，可在登入狀態下點選禮包按鈕，免費領取 1,000 點，領取後 30 天有效。登入前的使用時間也計入進度。",
-        web: "<b>新人禮包</b> 新用戶登入後可在應用程式內點選禮物圖示領取 1,000 點，領取後 30 天有效。",
+        web: "<b>新人禮包</b> 新用戶累計使用滿 10 分鐘，登入後可在應用程式內點選禮物圖示領取 1,000 點，領取後 30 天有效。",
         common: "每個帳號、每台裝置限領一次。另享 30 天 AI 整理體驗，不消耗點數。到期後未用完的贈送點數失效。先前已領取的永久禮包不受影響。無需綁卡，不自動扣費。" },
-      "<b>點數不夠用？</b> Pro 和 Max 可加購 3,000 點（$5）或 13,000 點（$20）。優先使用贈送或每月點數。加購點數不會過期，方案到期後仍可透過基礎模型提問和聊天。",
+      "<b>點數不夠用？</b> Pro 和 Max 可一次性加購 3,000 點（$5）或 13,000 點（$20）。優先使用贈送或每月點數。帳號存續期間加購點數不會過期，方案到期後仍可透過基礎模型提問和聊天。",
       "價格均為美元。付費訂閱按所選週期自動續費，可隨時取消續費。"
     ],
   };
@@ -283,6 +295,7 @@ const DeskPlans = (() => {
       </div>
       <div class="plans prices">${cards.join("")}</div>
       ${app?.showGift ? `<div class="dp-gift"><b>${copy.gift}</b><span>${copy.trial}</span></div>` : ""}
+      <p class="dp-limits">${copy.limits}</p>
       <details><summary>${copy.compare}</summary>
         <div class="dp-scroll" tabindex="0" role="region" aria-label="${copy.compare}">
           <table><thead><tr>${[copy.feature, ...names].map(name => `<th scope="col">${name}</th>`).join("")}</tr></thead>

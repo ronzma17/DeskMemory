@@ -28,6 +28,25 @@ CHECK_EVERY = 24 * 3600          # the automatic check asks GitHub at most once 
 
 # newest first. "items" per language; the page falls back to English.
 CHANGES: list[dict] = [
+    {"version": "1.0.2", "date": "2026-12-21", "items": {
+        "en": [
+            "Online sends the text you confirm to Gemini, which may run several Google searches. A sourced answer costs 20 Credits per distinct query in the final result, including AI use. Without usable sources, only AI use is charged.",
+            "Low on Credits? Your unfinished step pauses. After a refresh or top-up, choose Continue once your balance is verified. Progress is encrypted on this computer and can be resumed for up to 35 days.",
+            "Monthly and annual plans refresh Credits each month on your subscription date (UTC). Unused plan Credits do not carry over. Purchased Credits do.",
+            "New gifts, Pro and Max include up to 2, 6 and 12 AI updates a day respectively, subject to a separate daily budget. Earlier gifts and uninterrupted renewals on the same plan and cycle keep their limits.",
+            "Our updated privacy policy explains suggested questions, encrypted progress and usage alerts. Cost alerts use an account code and exclude your questions and answers."],
+        "zh-Hans": [
+            "Online 会把你确认的搜索词发给 Gemini，可能触发多次 Google 搜索。有可用来源时按最终结果中的不同搜索词计费，每个 20 点，已含 AI 用量。没有可用来源时只扣 AI 用量。",
+            "点数不足时，未完成的步骤会暂停。点数重置或加购后，确认余额足够即可点击「继续」。进度在本机加密保存，可在 35 天内继续。",
+            "月付和年付均按订阅日（UTC）每月重置点数。未用完的套餐点数不结转，加购点数保留。",
+            "新礼包、Pro 和 Max 的 AI 整理每天分别最多 2、6、12 次，另有每日预算。此前领取的礼包和同套餐同周期连续续费的用户保留原额度。",
+            "隐私政策补充了推荐问题、暂停进度和用量提醒的说明。成本提醒使用账号代号，不含提问和回答。"],
+        "zh-Hant": [
+            "Online 會把你確認的搜尋詞傳送給 Gemini，可能觸發多次 Google 搜尋。有可用來源時依最終結果中的不同搜尋詞計費，每個 20 點，已含 AI 用量。沒有可用來源時只扣 AI 用量。",
+            "點數不足時，尚未完成的步驟會暫停。點數重設或加購後，確認餘額足夠即可點選「繼續」。進度在本機加密儲存，可在 35 天內繼續。",
+            "月付和年付皆依訂閱日（UTC）每月重設點數。未用完的方案點數不累計至下個月，加購點數保留。",
+            "新禮包、Pro 和 Max 的 AI 整理每天分別最多 2、6、12 次，另有每日預算。先前領取的禮包及同方案同週期連續續訂的用戶保留原額度。",
+            "隱私權政策補充了推薦問題、暫停進度和用量提醒的說明。成本提醒使用帳號代碼，不含提問和回答。"]}},
     {"version": "1.0.1", "date": "2026-12-20", "items": {
         "en": [
             "Smart storage saves space when only part of the screen changes. You can still adjust capture and cleanup intervals.",

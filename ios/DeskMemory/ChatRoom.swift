@@ -269,6 +269,11 @@ private struct CreditPauseBar: View {
 
     private var ready: Bool { checked && phase == .active && cloud.canResume(step) }
     private var balance: MembershipStatus? { MembershipStatus(cloud.me) }
+    private var title: String {
+        if ready { return wording("Ready to continue", "点数已足够，可以继续") }
+        let needed = step.required == 1 ? "1 credit" : "\(step.required) credits"
+        return wording("Paused · \(needed) needed", "已暂停 · 需要 \(step.required) 点")
+    }
     private var action: String {
         #if DEBUG || DM_DIRECT_BILLING
         return wording("Add credits", "加购点数")
@@ -280,27 +285,29 @@ private struct CreditPauseBar: View {
         guard let balance, cloud.issue == nil else {
             return wording("Couldn’t verify your balance.", "暂时无法核实余额。")
         }
-        var text = wording("\(balance.total) credits available.", "可用 \(balance.total) 点。")
-        if let reset = balance.resets {
+        var text = wording("Available credits · \(balance.total)", "可用 \(balance.total) 点")
+        if let reset = balance.nextCreditReset {
             let date = reset.formatted(date: .abbreviated, time: .shortened)
-            text += wording(" Resets \(date).", "重置时间 \(date)。")
+            text += AppLanguage.current.text("\nPlan credits reset \(date).", "\n套餐点数于 \(date) 重置。",
+                                             traditional: "\n方案點數於 \(date) 重設。")
         }
         #if DEBUG || DM_DIRECT_BILLING
-        text += wording(" Add a one-time credit pack on your computer.", "可在电脑端一次性加购点数。")
+        if balance.paid && balance.total < step.required {
+            text += AppLanguage.current.text("\nYou can add a one-time credit pack on your computer.", "\n可在电脑端一次性加购点数。",
+                                             traditional: "\n可在電腦版一次加購點數。")
+        }
         #endif
         return text
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label(ready ? wording("Ready to continue", "点数已足够，可以继续")
-                  : wording("Paused · \(step.required) credits needed", "已暂停 · 需要 \(step.required) 点"),
-                  systemImage: ready ? "checkmark.circle" : "pause.circle")
+            Label(title, systemImage: ready ? "checkmark.circle" : "pause.circle")
                 .font(.subheadline.bold())
             Text(summary).font(.footnote).foregroundStyle(Paper.muted)
             HStack {
                 if ready {
-                    Button(wording("Cancel", "取消")) { session.cancelPause() }
+                    Button(wording("Back to draft", "返回草稿")) { session.cancelPause() }
                         .frame(minHeight: 44)
                     Spacer()
                     Button(wording("Continue", "继续")) {
@@ -319,11 +326,13 @@ private struct CreditPauseBar: View {
         .padding(.horizontal, 6)
         .alert(action, isPresented: $details) {
             Button(wording("Refresh", "刷新")) { Task { await cloud.refresh() } }
-            Button(wording("Discard paused request", "放弃本次请求"), role: .destructive) { session.cancelPause() }
+            Button(wording("Back to draft", "返回草稿")) { session.cancelPause() }
             Button(wording("Close", "关闭"), role: .cancel) {}
         } message: {
-            Text(summary + wording(" This draft stays in this chat until you leave or close the app.",
-                                   "暂停内容仅在本次聊天中保留，离开或退出应用后失效。"))
+            Text(summary + AppLanguage.current.text(
+                "\nWhen you have enough credits, tap Continue. Leaving this chat or closing the app clears your progress.",
+                "\n确认点数足够后，点「继续」即可恢复。离开本次聊天或退出应用会清除暂停进度。",
+                traditional: "\n確認點數足夠後，點選「繼續」即可恢復。離開這個對話或關閉 App 會清除暫停進度。"))
         }
         .task(id: phase == .active) {
             checked = false

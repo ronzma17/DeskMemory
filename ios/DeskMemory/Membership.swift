@@ -13,6 +13,7 @@ struct MembershipStatus {
     let left: Int
     let extra: Int
     private let metered: Bool
+    let diaryLimit: Int?
     let diaryLeft: Int?
     let diaryBudgetReached: Bool
     let resets: Date?
@@ -40,8 +41,10 @@ struct MembershipStatus {
         left = max(0, allowance - used)
         extra = bought
         if let max = Self.integer(data["diary_limit"]), max > 0, let count = Self.integer(data["diary_used"]) {
+            diaryLimit = max
             diaryLeft = Swift.max(0, max - count)
         } else {
+            diaryLimit = nil
             diaryLeft = nil
         }
         diaryBudgetReached = data["diary_budget_reached"] as? Bool == true
@@ -94,6 +97,37 @@ struct MembershipStatus {
     #endif
     var current: String { plan + (cycle == "year" ? "_year" : "") }
     var total: Int { left + extra }
+    var nextCreditReset: Date? {
+        guard limit > 0, let resets, !cancels || (ends ?? .distantFuture) > resets else { return nil }
+        return resets
+    }
+
+    func usageNotes(_ language: AppLanguage) -> [String] {
+        var notes: [String] = []
+        if paid {
+            notes.append(language.text(
+                "Monthly and annual plans reset credits each month on your subscription date (UTC). Unused plan credits expire at reset.",
+                "月付和年付的套餐点数均按订阅日（UTC）每月重置，未用完的套餐点数不结转。",
+                traditional: "月繳和年繳方案的點數都會在每月的訂閱日（UTC）重設，剩餘的方案點數不累計。"))
+        }
+        if paid || extra > 0 {
+            notes.append(language.text("Purchased credits never expire.", "加购点数长期有效。",
+                                       traditional: "加購點數沒有使用期限。"))
+        }
+        if diaryLimit != nil {
+            notes.append(language.text(
+                "Journal entries, weekly reports and to-dos share daily limits. AI updates pause until tomorrow if the count or budget runs out, even with credits left.",
+                "日记、周报和待办共用每日整理次数和预算。任一用完，即使还有点数，自动整理也会暂停到次日。",
+                traditional: "日記、週報與待辦事項共用每日整理次數和預算。任一用完，即使還有點數，自動整理也會暫停到隔天。"))
+            if paid {
+                notes.append(language.text(
+                    "Renewing the same plan on the same billing cycle keeps your existing daily limits.",
+                    "按原套餐和原计费周期续费，可保留原有每日上限。",
+                    traditional: "以原方案和原繳費週期續訂，可保留原有的每日上限。"))
+            }
+        }
+        return notes
+    }
     // Only the allowance has a denominator. Keep purchased credits in the
     // details and never round a nearly empty or nearly full balance to an endpoint.
     var remainingShare: String? {
@@ -453,23 +487,24 @@ private struct MembershipDetails: View {
                 Text(member.paid ? MembershipBilling.title(member.current) : member.label)
                     .font(.headline).foregroundStyle(Paper.accent)
                 Spacer()
-                Text(wording("\(member.total.formatted()) left", "剩余 \(member.total.formatted()) 点"))
+                Text(wording("Credits left · \(member.total.formatted())", "剩余 \(member.total.formatted()) 点"))
                     .font(.subheadline.bold()).monospacedDigit()
             }
             if member.limit > 0 {
                 ProgressView(value: Double(member.left), total: Double(member.limit))
                     .tint(Paper.accent)
-                LabeledContent(wording("Plan points left", "套餐剩余点数"),
+                LabeledContent(AppLanguage.current.text("Plan credits left", "套餐剩余点数", traditional: "方案剩餘點數"),
                                value: "\(member.left.formatted()) / \(member.limit.formatted())")
-                if let when = member.resets, !member.cancels || (member.ends ?? .distantFuture) > when {
-                    LabeledContent(wording("Next points reset", "下次点数重置"),
+                if let when = member.nextCreditReset {
+                    LabeledContent(AppLanguage.current.text("Next credit reset", "下次点数重置", traditional: "下次點數重設"),
                                    value: when.formatted(date: .abbreviated, time: .shortened))
                 }
             }
             LabeledContent(wording("Purchased credits", "加购点数"), value: member.extra.formatted())
-            if let diary = member.diaryLeft {
+            if let diary = member.diaryLeft, let limit = member.diaryLimit {
                 LabeledContent(wording("AI updates left today", "今日整理剩余次数"),
-                               value: member.diaryBudgetReached ? wording("Budget used up", "预算已用完") : diary.formatted())
+                               value: member.diaryBudgetReached ? wording("Budget used up", "预算已用完") :
+                                    "\(diary.formatted()) / \(limit.formatted())")
             }
             if member.pendingGift {
                 Text(wording("Welcome gift not yet claimed.", "新手礼包尚未领取。")).font(.callout)
@@ -477,9 +512,9 @@ private struct MembershipDetails: View {
         } header: {
             Text(member.user).textCase(nil)
         } footer: {
-            if member.paid {
-                Text(wording("Points refresh monthly on your subscription date, even on yearly plans. AI updates can pause early at the daily budget.",
-                             "月付、年付均按订阅日每月重置点数。达到每日整理预算后，AI 整理会提前暂停。"))
+            let notes = member.usageNotes(.current)
+            if !notes.isEmpty {
+                Text(notes.joined(separator: "\n"))
             } else if member.plan == "free" || member.plan == "welcome" {
                 Text(AppLanguage.current == .traditional ? "免費版支援超快速檔案傳輸" :
                      wording("Free includes ultra-fast file transfers with your computer.", "免费版支持超快速文件传输"))
@@ -494,7 +529,8 @@ private struct MembershipDetails: View {
                     LabeledContent(title) { Text(ends, style: .date) }
                 }
                 if let next = member.scheduled, next != "unknown" {
-                    LabeledContent(wording("Next plan", "下期套餐"), value: MembershipBilling.title(next))
+                    LabeledContent(AppLanguage.current.text("Next plan", "下期套餐", traditional: "下期方案"),
+                                   value: MembershipBilling.title(next))
                 }
                 if member.cancels { Text(wording("Auto-renewal off", "已关闭自动续费")) }
                 if let status = member.paymentNotice {

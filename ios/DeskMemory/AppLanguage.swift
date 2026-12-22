@@ -53,6 +53,11 @@ enum AppLanguage: String, CaseIterable {
         }
     }
 
+    // Allow regional wording when character conversion alone changes the meaning.
+    func text(_ english: String, _ chinese: String, traditional: String) -> String {
+        resolved == .traditional ? traditional : text(english, chinese)
+    }
+
     var label: String {
         switch self {
         case .system: return wording("Follow System", "跟随系统")

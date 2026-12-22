@@ -5,8 +5,6 @@ from pathlib import Path
 
 import pytest
 
-from deskmemory.plan_terms import CHANGES, plan_copy
-
 
 @pytest.fixture(scope="module")
 def js():
@@ -20,7 +18,7 @@ def js():
         return app[start:app.index(b, start)]
 
     return "\n".join([
-        plan_copy((root / "site/plans.js").read_text(encoding="utf8")),
+        (root / "site/plans.js").read_text(encoding="utf8"),
         part("const I18N =", "// a change that didn't go through"),
         part("const freePlan =", "// 12-09: signed out"),
         part("const LOCALE =", "let usageHidden"),
@@ -614,8 +612,25 @@ assert.ok(diaryFull());
 """)
 
 
-def test_desktop_plan_preview_matches_the_prepared_site():
-    script = (Path(__file__).parents[1] / "site/plans.js").read_text(encoding="utf-8")
-    prepared = plan_copy(script)
-    assert plan_copy(prepared) == prepared
-    assert all(old not in prepared and new in prepared for old, new in CHANGES)
+def test_plan_comparison_and_prices_stay_in_sync_in_all_locales(js):
+    check(js, r"""
+for (const [lang, desktop, rate, caps, pack] of [
+  ['en','en',/20 Credits.*40/,/2\/day.*6\/day.*12\/day/,'One-time purchases'],
+  ['zhs','zh-Hans',/20 点.*40 点/,/最多 2 次.*最多 6 次.*最多 12 次/,'一次性加购'],
+  ['zht','zh-Hant',/20 點.*40 點/,/最多 2 次.*最多 6 次.*最多 12 次/,'一次性加購'],
+]) {
+  for (const year of [false,true]) {
+    const web = DeskPlans.html(lang, year);
+    const app = DeskPlans.html(desktop, year, {intro:true,actions:{}});
+    const table = h => h.match(/<table>.*?<\/table>/s)[0];
+    assert.equal(table(web), table(app));
+    for (const h of [web, app]) {
+      assert.match(table(h), caps);
+      assert.match(h, rate);
+      assert.ok(h.includes(pack));
+      for (const v of ['$8.99', '$16.99', '$179.88', '$1,068', '9,000','60,000','3,000','13,000'])
+        assert.ok(h.includes(v), v);
+    }
+  }
+}
+""")

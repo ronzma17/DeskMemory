@@ -731,8 +731,10 @@ struct ChatCloudSettings: View {
                 signInFields
             }
             Section {
-                Text(wording("Cloud answers use points. DeskMemory and the model provider receive your question, recent messages, attachments and up to five relevant record excerpts.",
-                             "云端问答会消耗点数。DeskMemory 和模型服务商会收到问题、近期对话、附件及最多 5 条相关记录的文字节选。"))
+                Text(AppLanguage.current.text(
+                    "Cloud answers use credits based on the model and usage. DeskMemory and the model provider receive your question, recent messages, attachments and up to five relevant record excerpts.",
+                    "云端问答按模型和用量扣点。DeskMemory 和模型服务商会收到问题、近期对话、附件及最多 5 条相关记录的文字节选。",
+                    traditional: "雲端問答依模型和用量扣點。DeskMemory 和模型供應商會收到你的問題、近期對話、附件，以及最多 5 筆相關紀錄的文字摘錄。"))
                     .font(.footnote).foregroundStyle(Paper.muted)
             }
             if cloud.signedIn || disconnect != nil {

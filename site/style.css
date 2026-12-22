@@ -19,13 +19,19 @@ header .wrap { padding-top: 20px; padding-bottom: 20px; display: flex; flex-wrap
 .brand span { font-family: 'Pixelify Sans', sans-serif; font-weight: 700; font-size: 22px; }
 header nav { display: flex; flex-wrap: wrap; gap: 24px; font-size: 15px; }
 header nav a { color: var(--ink); text-decoration: none; } header nav a:hover { color: var(--rose); }
-/* 12-11: one big language button ("中文" / "English") instead of three small ones */
-#langs { display: flex; }
-#langs button { display: inline-flex; align-items: center; gap: 7px; border: 2px solid var(--ink); border-radius: 9px; padding: 7px 15px 7px 12px; min-height: 42px;
-  font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; background: var(--blush); color: var(--ink); box-shadow: 3px 3px 0 var(--ink); transition: transform .1s, box-shadow .1s; }
-#langs button:hover { background: #ffd0e0; }
-#langs button:active { transform: translate(2px,2px); box-shadow: 1px 1px 0 var(--ink); }
-#langs svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; }
+#langs { display:flex; }
+#langs select { max-width:100%; min-height:42px; padding:6px 9px; border:2px solid var(--ink); border-radius:9px;
+  font:700 15px var(--ff); cursor:pointer; background:var(--blush); color:var(--ink); box-shadow:3px 3px 0 var(--ink); }
+#langs select:hover { background:#ffd0e0; }
+.guideLanguages { font-size:14px; white-space:nowrap; }
+@media (max-width:520px) {
+  .guideLanguages { order:3; flex-basis:100%; }
+  header .wrap { gap:8px; }
+  header .brand { gap:6px; }
+  header .brand img { width:32px; height:32px; }
+  header .brand span { font-size:19px; }
+  #langs select { padding-inline:5px; font-size:14px; }
+}
 .btn-dark { background: var(--ink); color: var(--paper); text-decoration: none; font-weight: 600; font-size: 15px; padding: 12px 18px; border-radius: 4px; }
 .btn-dark:hover { color: var(--paper); background: #3a2d55; }
 .btn-pink { display: inline-block; background: var(--pink); color: var(--ink); text-decoration: none; font-weight: 600; font-size: 17px; padding: 16px 26px; border: 2px solid var(--ink);
@@ -39,7 +45,7 @@ header nav a { color: var(--ink); text-decoration: none; } header nav a:hover { 
 .home header .wrap { min-height:78px; padding-block:15px; gap:26px; }
 .home .brand span { font-size:25px; font-weight:800; letter-spacing:-.8px; }
 .home header nav { gap:28px; font-weight:600; }
-.home #langs button { min-height:40px; }
+.home #langs select { min-height:40px; }
 .home .btn-dark { border-radius:7px; padding:11px 19px; }
 .home button { color:inherit; font-family:inherit; cursor:pointer; }
 .hero { display:grid; grid-template-columns: 1fr 1.04fr; gap:6%; padding-block:66px 80px; align-items:center; }
@@ -165,6 +171,18 @@ html[lang="en"] .hero h1 { font-size:clamp(45px,5.05vw,68px); line-height:1.1; }
 .recall-hit svg { width:32px; flex:none; }
 .recall-hit span { display:block; margin-top:4px; font-size:14px; }
 .recall-hit mark { background:#ffe38a; color:inherit; padding:1px 4px; border-radius:3px; }
+.online { padding-bottom:54px; }
+.online-panel { display:grid; grid-template-columns:1.35fr 1fr; align-items:center; gap:clamp(24px,5vw,64px);
+  padding:clamp(22px,4vw,46px); border:2px solid var(--ink); border-radius:20px; background:#e1f8f0; }
+.online h2 { margin:0; font-size:clamp(25px,3vw,36px); letter-spacing:-.035em; line-height:1.2; }
+.online p { margin:12px 0; line-height:1.6; }
+.online a { font-size:15px; font-weight:600; text-underline-offset:3px; }
+.online-preview { padding:18px 22px; border:2px solid var(--ink); border-radius:14px; box-shadow:5px 5px 0 #b3a0ea; background:white; }
+.online-preview b { display:inline-flex; align-items:center; gap:7px; }
+.online-preview p { margin:8px 0; font-weight:600; }
+.online-preview small { color:var(--soft); }
+#online-cost { scroll-margin-top:32px; }
+@media (max-width:740px) { .online-panel { grid-template-columns:1fr; } }
 #iphone .phone-label { display:inline-block; font-size:15px; font-weight:700; color:var(--rose); margin-bottom:10px; }
 #iphone small { display:block; color:var(--muted); font-size:14px; margin-top:16px; }
 #iphone .recall-art { padding-block:12px; }
@@ -208,7 +226,7 @@ html[lang="en"] .hero h1 { font-size:clamp(45px,5.05vw,68px); line-height:1.1; }
   .home .brand img { width:30px; height:30px; }
   .home .brand span { font-size:20px; letter-spacing:-.6px; }
   .home header .btn-dark { display:none; }
-  .home #langs button { min-height:36px; padding:5px 11px 5px 9px; font-size:15px; }
+  .home #langs select { min-height:36px; }
   .hero { padding-block:32px 48px; gap:14px; }
   .hero h1 { font-size:clamp(46px,14vw,65px); }
   html[lang="en"] .hero h1 { font-size:clamp(36px,10.8vw,54px); }

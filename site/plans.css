@@ -93,6 +93,7 @@
 .dmPlans .max .dp-mascot:before { content:""; position:absolute; width:3px; height:3px; left:-5px; top:10px; color:#ffdc7f;
   background:currentColor; box-shadow:0 -3px,0 3px,3px 0,-3px 0,62px 15px,62px 12px,62px 18px,59px 15px,65px 15px,54px -9px,0 23px; }
 .dmPlans .max small { padding:1px 6px; border:1px solid #ae8745; border-radius:5px; background:#392e1b; color:#ffdb81; white-space:nowrap; }
+.dmPlans .dp-limits { margin:18px auto 0; max-width:68ch; text-align:center; font-size:14px; line-height:1.55; color:var(--muted); }
 .dmPlans .dp-gift { margin:26px auto 12px; gap:10px; flex-wrap:wrap; }
 .dmPlans .dp-gift b { background:#fff0b6; color:#261c37; padding:2px 8px; border:1.5px solid; border-radius:6px; }
 .dmPlans summary { cursor:pointer; font-weight:bold; text-decoration:underline; text-underline-offset:5px; padding:10px; }

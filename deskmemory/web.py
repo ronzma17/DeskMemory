@@ -139,7 +139,6 @@ def page_html(data_dir) -> bytes:
     theme = theme if theme in THEMES else "system"
     font = font if font in FONTS else "m"
     # Embed both shared assets locally. The desktop WebView never contacts the website.
-    from .plan_terms import plan_copy
     assets = PAGE.parents[2] / "site"
     page = PAGE.read_bytes()
     if not getattr(sys, "frozen", False):
@@ -147,7 +146,7 @@ def page_html(data_dir) -> bytes:
     page = page.replace(b'<link rel="stylesheet" href="../../site/plans.css">',
                         b"<style>" + (assets / "plans.css").read_bytes() + b"</style>")
     page = page.replace(b'<script src="../../site/plans.js"></script>',
-                        b"<script>" + plan_copy((assets / "plans.js").read_text(encoding="utf-8")).encode("utf-8") + b"</script>")
+                        b"<script>" + (assets / "plans.js").read_bytes() + b"</script>")
     return page.replace(b"<html ", f'<html data-theme="{theme}" data-font="{font}" '.encode(), 1)
 ATTACH_CHARS = 20_000  # of an attached text file
 RATE_MIN_DAYS = 7     # days with recordings before we ever ask for a rating

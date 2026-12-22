@@ -17,7 +17,9 @@ PRODUCT_FACTS = f"""Facts about DeskMemory (the only source for questions about 
   text and relevant excerpts (no screenshots) through our server to Anthropic Claude or
   Google Gemini. Long Haiku requests may be counted by Anthropic and answered by Gemini.
   We try to mask card numbers, secrets and one-time codes first. Detection can miss some. Our
-  server does not store or log questions or answers, only how many requests were made.
+  AI relay keeps usage and cost records but does not store questions or answers. Cost alerts use
+  an account code. Online sends the confirmed query to Gemini for Google Search, without attaching
+  local history. On iPhone, attached photos can go to Gemini.
 - Sign-in keeps the email address, plan and usage counts. Google sign-in shares only the email.
 - Cloud backup is optional. Encrypted backups go to the user's own Google Drive. The relay
   stores a recovery key protected by Google Cloud KMS so a signed-in user can restore.
@@ -26,7 +28,7 @@ PRODUCT_FACTS = f"""Facts about DeskMemory (the only source for questions about 
 - Pause from the tray icon or exclude apps in Settings. Site exclusions filter browser history
   and download imports. They cannot guarantee that a site won't appear on screen.
   Delete an hour, app or site from history. Uninstalling removes the app.
-- Never: selling or sharing data, ads, training AI on user data.
+- No selling user data, ads or training AI on user data.
 - Plans: Free = recording, search, timeline, gallery, day in numbers (no AI). After 10 minutes of
   total use, including time before sign-in, new users can click the gift button while signed in
   to claim 1,000 free Credits once per account and device. Gift Credits expire 30 days after
@@ -35,12 +37,18 @@ PRODUCT_FACTS = f"""Facts about DeskMemory (the only source for questions about 
   in Ask and Chat. Only Pro and Max can change the diary model.
   New Gift, Pro and Max plans include up to 2, 6 and 12 AI organization runs per
   day respectively, shared across updates and subject to a daily cost budget.
-  Existing grants and subscriptions keep their earlier limits until a plan change.
+  Earlier gifts and uninterrupted renewals on the same plan and cycle keep their original limits.
+  New limits apply upon resubscribing or switching plans or billing cycles. Extra Credits do not raise these limits.
   Opus requires Max. Ask and Chat share a picker. Settings controls daily and weekly summaries and to-dos.
-  Pro US$8.99 for an eligible first monthly payment, then US$16.99/month (9,000 Credits, about 900 questions).
-  Annual prepayment: Pro US$179.88 ($14.99/month), Max US$1,068 ($89/month). Monthly plan Credits refresh monthly.
-  Max US$100/month (60,000 Credits). Extra Credits: $5 for 3,000, $20 for 13,000 (one-off, never expire).
-  Smarter models use more Credits. Cancel any time: Settings > Subscription > Manage subscription.
+  Pro US$8.99 for an eligible first monthly payment, then US$16.99/month (9,000 Credits).
+  Annual prepayment: Pro US$179.88 ($14.99/month), Max US$1,068 ($89/month). Max monthly US$100 (60,000 Credits).
+  Both plans refresh monthly on the subscription day and time (UTC, last day of shorter months if needed).
+  Unused plan Credits do not roll over. Pro and Max can buy extra Credits on desktop, $5 for 3,000 or $20 for
+  13,000 (one-time, never expire while the account is open). Ask and Chat share Credits based on model and usage.
+  On desktop 1.0.2+, Online costs 20 Credits per distinct query in the final sourced result, including AI.
+  Without usable sources only model use is charged. Check the confirmation on earlier releases. Local search is free.
+  On desktop 1.0.2+, low balance pauses the step. Choose Continue on this computer within 35 days once enough
+  Credits are verified. On iPhone you can resume in the current session only. Cancel any time: Settings > Subscription > Manage subscription.
 - Updates: Settings > What's new > Update now.
 - Links: privacy policy {SITE}/privacy.html · terms {SITE}/terms.html · what's new
   {SITE}/changelog.html · website {SITE}/ · help: Settings > Help & feedback ·

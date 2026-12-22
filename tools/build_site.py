@@ -4,7 +4,7 @@
 * The home page's words are filled in by JavaScript (site/index.html, `const T`), so a search
   engine reading the page itself sees empty tags. This writes the words into the HTML.
 * One address per language, so each can be found in its own language's searches:
-  site/index.html (English) and site/zh/index.html (简体中文), linked to each other (hreflang).
+  site/index.html (English), site/zh/index.html (简体中文) and site/zh-hant/index.html (繁體中文).
 * The page's description, sharing picture, canonical address, and "structured data" telling
   search engines this is a Windows app (with its price) and listing the FAQ.
 * site/sitemap.xml (robots.txt points to it).
@@ -24,9 +24,12 @@ from datetime import date
 from pathlib import Path
 
 ORIGIN = "https://mydeskmemory.com"
-PAGES = {"en": ("/", "en", "en_US", "img/og-en.png"), "zhs": ("/zh/", "zh-Hans", "zh_CN", "img/og-zh.png")}
+PAGES = {
+    "en": ("/", "en", "en_US", "img/og-en.png"),
+    "zhs": ("/zh/", "zh-Hans", "zh_CN", "img/og-zh.png"),
+    "zht": ("/zh-hant/", "zh-Hant", "zh_TW", "img/og-zh.png"),
+}
 OTHER_PAGES = ("changelog.html", "privacy.html", "terms.html")
-FAQ_COUNT = 12
 
 
 def strings(page: str) -> dict:
@@ -54,7 +57,7 @@ def fill(page: str, t: dict) -> str:
     return body + rest
 
 
-def structured(t: dict, lang: str, version: str) -> str:
+def structured(t: dict, lang: str, version: str, faq_ids: list[str]) -> str:
     path, code, _, img = PAGES[lang]
     app = {
         "@context": "https://schema.org", "@type": "SoftwareApplication", "name": "DeskMemory",
@@ -69,7 +72,7 @@ def structured(t: dict, lang: str, version: str) -> str:
         "@context": "https://schema.org", "@type": "FAQPage", "inLanguage": code,
         "mainEntity": [{"@type": "Question", "name": t[f"faq{i}q"],
                         "acceptedAnswer": {"@type": "Answer", "text": t[f"faq{i}a"]}}
-                       for i in range(1, FAQ_COUNT + 1) if t.get(f"faq{i}q")],
+                       for i in faq_ids],
     }
     out = ""
     for block in (app, faq):
@@ -88,6 +91,7 @@ def head(page: str, t: dict, lang: str, version: str) -> str:
     page = re.sub(r'<meta property="og:description" content="[^"]*">', f'<meta property="og:description" content="{desc}">', page, count=1)
     page = re.sub(r'<meta property="og:image" content="[^"]*">', f'<meta property="og:image" content="{ORIGIN}/{img}">', page, count=1)
     alts = "".join(f'<link rel="alternate" hreflang="{c}" href="{ORIGIN}{p}">\n' for p, c, _, _ in PAGES.values())
+    faq_ids = re.findall(r'<summary\b[^>]*\bdata-t="faq(\d+)q"', page)
     extra = (f'<meta name="dm-lang" content="{lang}">\n'
              f'<link rel="canonical" href="{ORIGIN}{path}">\n'
              f'{alts}<link rel="alternate" hreflang="x-default" href="{ORIGIN}/">\n'
@@ -95,12 +99,12 @@ def head(page: str, t: dict, lang: str, version: str) -> str:
              f'<meta property="og:site_name" content="DeskMemory">\n<meta property="og:locale" content="{locale}">\n'
              f'<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">\n'
              f'<meta name="twitter:card" content="summary_large_image">\n'
-             + structured(t, lang, version))
+             + structured(t, lang, version, faq_ids))
     return page.replace("</head>", extra + "</head>", 1)
 
 
 def one_folder_down(page: str) -> str:
-    """site/zh/index.html: relative links ("style.css", "img/x.png", "privacy.html") gain "../"."""
+    """Localized home pages: relative links ("style.css", "img/x.png", "privacy.html") gain "../"."""
     def fix(m):
         url = m.group(2)
         if re.match(r"(?:[a-z]+:|//|/|#|\.\./|\$\{)", url, re.I) or not url:
@@ -126,35 +130,54 @@ def guide_path(lang, slug=""):
     return PAGES[lang][0] + "guides/" + (slug + "/" if slug else "")
 
 
+GUIDE_LABELS = {
+    "en": {
+        "language": "English", "switch": "Language", "title": "Guides to finding your computer history",
+        "intro": "Find a closed tab, a missing file or the work you did this week. Start with the detail you still remember.",
+        "caption": "Sample data · Click to enlarge. Features vary by version.",
+        "example": "Example", "reference": "Reference", "next": "Read next",
+    },
+    "zhs": {
+        "language": "简体中文", "switch": "语言", "title": "电脑使用记录与工作回顾指南",
+        "intro": "找回刚关掉的网页、昨天的文件，或这一周做过的事。从你还记得的那一点开始。",
+        "caption": "示例数据 · 点击放大，界面以安装版本为准。",
+        "example": "举个例子", "reference": "参考资料", "next": "接着读",
+    },
+    "zht": {
+        "language": "繁體中文", "switch": "語言", "title": "電腦使用記錄與工作回顧指南",
+        "intro": "想找回剛關掉的網頁、昨天的檔案，或回顧這週做了什麼？從還記得的線索開始找。",
+        "caption": "簡體中文介面範例 · 點選放大，畫面依安裝版本而異。",
+        "example": "舉個例子", "reference": "參考資料", "next": "接著讀",
+    },
+}
+
+
 def guide_page(lang, slug, t):
-    zh = lang == "zhs"
     home, code, locale, cover = PAGES[lang]
-    other = "en" if zh else "zhs"
+    labels = GUIDE_LABELS[lang]
     hub = guide_path(lang)
     path = guide_path(lang, slug)
     url = ORIGIN + path
-    title = "电脑使用记录与工作回顾指南" if zh else "Guides to finding your computer history"
-    intro = ("找回刚关掉的网页、昨天的文件，或这一周做过的事。从你还记得的那一点开始。"
-             if zh else "Find a closed tab, a missing file or the work you did this week. Start with the detail you still remember.")
+    title, intro = labels["title"], labels["intro"]
     if slug:
         guide = GUIDES[slug]
         data = guide[lang]
         title, intro = data["title"], data["intro"]
-        cover = "img/guides/" + guide["image"] + ("-zh.jpg" if zh else "-en.jpg")
+        cover = "img/guides/" + guide["image"] + ("-en.jpg" if lang == "en" else "-zh.jpg")
         content = '<ol class="steps">'
-        for i, (heading, body) in enumerate(data["steps"]):
+        for heading, body in data["steps"]:
             content += f'<li><h2>{esc(heading)}</h2><p>{esc(body)}</p></li>'
         content += '</ol>'
         content += f"""<figure><a href="/{cover}"><img src="/{cover}" alt="{esc(data['caption'])}"></a>
-<figcaption>{esc(data['caption'])} {'示例数据 · 点击放大，界面以安装版本为准。' if zh else 'Sample data · Click to enlarge. Features vary by version.'}</figcaption></figure>
-<aside><b>{'举个例子' if zh else 'Example'}</b><p>{esc(data['example'])}</p></aside>"""
+<figcaption>{esc(data['caption'])} {esc(labels['caption'])}</figcaption></figure>
+<aside><b>{esc(labels['example'])}</b><p>{esc(data['example'])}</p></aside>"""
         if guide.get("source"):
             name, link = SOURCES[guide["source"]]
             if guide["source"] == "chrome":
-                link += "zh-Hans" if zh else "en"
-            content += f'<p class="ref">{"参考资料" if zh else "Reference"} · <a href="{link}">{name}</a></p>'
+                link += code
+            content += f'<p class="ref">{esc(labels["reference"])} · <a href="{link}">{name}</a></p>'
         nxt = guide["related"]
-        content += f'<a class="next" href="{hub}{nxt}/">{"接着读" if zh else "Read next"} · {esc(GUIDES[nxt][lang]["title"])} →</a>'
+        content += f'<a class="next" href="{hub}{nxt}/">{esc(labels["next"])} · {esc(GUIDES[nxt][lang]["title"])} →</a>'
     else:
         content = '<div class="guideGrid">'
         for i, (key, guide) in enumerate(GUIDES.items(), 1):
@@ -164,6 +187,8 @@ def guide_page(lang, slug, t):
         content += '</div>'
     alternates = ''.join(f'<link rel="alternate" hreflang="{v[1]}" href="{ORIGIN}{guide_path(k, slug)}">\n'
                          for k, v in PAGES.items())
+    switches = ' · '.join(f'<a href="{guide_path(k, slug)}" lang="{v[1]}">{esc(GUIDE_LABELS[k]["language"])}</a>'
+                          for k, v in PAGES.items() if k != lang)
     crumbs = [("DeskMemory", home), (t["navGuides"], hub)]
     if slug:
         crumbs.append((title, path))
@@ -194,7 +219,7 @@ def guide_page(lang, slug, t):
 <body class="reading">
 <header><div class="wrap">
 <a class="brand" href="{home}"><img class="px" src="/img/brain.png" alt=""><span>DeskMemory</span></a>
-<a id="switch" href="{guide_path(other, slug)}" lang="{PAGES[other][1]}">{'English' if zh else '中文'}</a>
+<div class="guideLanguages" role="group" aria-label="{esc(labels['switch'])}">{switches}</div>
 <a class="btn-dark" href="{home}#download">{esc(t['download'])}</a></div></header>
 <main class="wrap{' article' if slug else ''}">
 <a href="{back}">← {esc(label)}</a>
@@ -204,9 +229,13 @@ def guide_page(lang, slug, t):
 <footer><div class="wrap"><span>DeskMemory</span><a href="{hub}">{esc(t['navGuides'])}</a>
 <a href="{home}#faq">{esc(t['navFaq'])}</a><a href="{home}#download">{esc(t['download'])}</a></div></footer>
 <script>
-document.getElementById("switch").addEventListener("click", () => {{
-  try {{ localStorage.setItem("deskmemory-lang", "{other}"); }} catch (e) {{}}
-}});
+try {{
+  localStorage.setItem("deskmemory-lang", "{lang}");
+}} catch (e) {{
+  for (const link of document.links) {{
+    if (link.origin === location.origin && link.pathname === "{home}") link.search = "?lang={lang}";
+  }}
+}}
 </script></body></html>
 """
 
@@ -226,11 +255,21 @@ def sitemap(site: Path) -> str:
 
 
 def build(site: Path) -> None:
-    src = (site / "index.html").read_text(encoding="utf-8")
-    # Both home pages must load the assets that match their markup, even on a warm cache.
-    for asset in ("style.css", "plans.css", "plans.js", "lang.js", "config.js"):
-        digest = hashlib.sha256((site / asset).read_bytes()).hexdigest()[:12]
-        src = src.replace(f'"{asset}"', f'"{asset}?v={digest}"')
+    # The language picker must stay in sync across home, policy and account pages.
+    assets = {asset: hashlib.sha256((site / asset).read_bytes()).hexdigest()[:12]
+              for asset in ("style.css", "plans.css", "plans.js", "lang.js", "config.js")}
+
+    def version_assets(page):
+        for asset, digest in assets.items():
+            page = page.replace(f'"{asset}"', f'"{asset}?v={digest}"')
+            page = page.replace(f'"/{asset}"', f'"/{asset}?v={digest}"')
+        return page
+
+    for name in (*OTHER_PAGES, "thanks.html"):
+        document = site / name
+        if document.is_file():
+            document.write_text(version_assets(document.read_text(encoding="utf-8")), encoding="utf-8")
+    src = version_assets((site / "index.html").read_text(encoding="utf-8"))
     T = strings(src)
     version = version_of(site)
     for lang, (path, *_rest) in PAGES.items():
@@ -238,7 +277,7 @@ def build(site: Path) -> None:
         for slug in ("", *GUIDES):
             target = site / guide_path(lang, slug).strip("/") / "index.html"
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(guide_page(lang, slug, T[lang]), encoding="utf-8")
+            target.write_text(version_assets(guide_page(lang, slug, T[lang])), encoding="utf-8")
         page = page.replace('href="/guides/', f'href="{guide_path(lang)}')
         if path == "/":
             (site / "index.html").write_text(page, encoding="utf-8")

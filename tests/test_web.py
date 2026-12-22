@@ -278,18 +278,13 @@ def test_preview_states_change_only_what_the_page_sees(data):
 
 def test_subscription_assets_are_shared_and_available_offline(tmp_path):
     from deskmemory import web
-    from deskmemory.plan_terms import plan_copy
     page = web.page_html(tmp_path)
     site = web.PAGE.parents[2] / "site"
     home = (site / "index.html").read_bytes()
     for asset in ("plans.js", "plans.css"):
         assert asset.encode() in home
-        # The desktop stages its plan text before the live website switches.
-        if asset == "plans.js":
-            script = plan_copy((site / asset).read_text(encoding="utf-8"))
-            assert b"<script>" + script.encode("utf-8") + b"</script>" in page
-        else:
-            assert b"<style>" + (site / asset).read_bytes() + b"</style>" in page
+        tag = b"script" if asset.endswith(".js") else b"style"
+        assert b"<" + tag + b">" + (site / asset).read_bytes() + b"</" + tag + b">" in page
         assert b"../../site/" + asset.encode() not in page
 
 

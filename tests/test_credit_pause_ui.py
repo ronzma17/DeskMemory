@@ -51,6 +51,31 @@ def chat(browser, tmp_path):
     assert not errors
 
 
+@pytest.mark.parametrize(("language", "reset", "deadline", "no_source"), [
+    ("en", "Resets", "Resume by", "only AI usage"),
+    ("zh-Hans", "重置", "前继续", "只按 AI 用量"),
+    ("zh-Hant", "重設", "前繼續", "只按 AI 用量"),
+])
+def test_online_rates_and_pause_dates(chat, language, reset, deadline, no_source):
+    p = chat
+    p.evaluate("lang => { LANG=lang; applyLang(); }", language)
+    p.click("#mAsk")
+    p.click("#webBtn")
+    p.fill("#q", "Today's headlines")
+    p.press("#q", "Enter")
+    quote = p.inner_text(".webQuery")
+    assert all(text in quote for text in ("20", "40", no_source))
+    p.click(".webQuery [data-yes]")
+    p.locator("[data-action=addCredits]").wait_for()
+    dates = p.inner_text(".creditPause .meta")
+    assert reset in dates and deadline in dates
+    p.evaluate("current.credits=40; checkChatCredits()")
+    p.locator("[data-action=resume]").wait_for()
+    dates = p.inner_text(".creditPause .meta")
+    assert reset not in dates and deadline in dates
+    assert p.evaluate("sent.length") == 1
+
+
 def test_empty_and_insufficient_pack_require_manual_continue(chat):
     p = chat
     p.click("#mAsk")
