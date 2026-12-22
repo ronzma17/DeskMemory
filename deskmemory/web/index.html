@@ -1472,7 +1472,9 @@
   .ceopt.on { border-color: var(--ink); box-shadow: 0 0 0 1.5px var(--ink); } .ceopt input { margin-top: 4px; }
   nav.side button.ndragging, .nvrow.ndragging { opacity: .4; }
   nav.side button.ndropb, .nvrow.ndropb { box-shadow: 0 -2.5px 0 var(--ink); } nav.side button.ndropa, .nvrow.ndropa { box-shadow: 0 2.5px 0 var(--ink); }
-  .nvlist { display: grid; gap: 4px; }
+  /* Scroll just the list so Save and Cancel stay reachable in a short window. */
+  #modalBody:has(#nvList) { display: flex; flex-direction: column; max-height: calc(100vh / var(--z, 1) - 36px); overflow-y: auto; }
+  .nvlist { display: grid; gap: 4px; overflow-y: auto; }
   .nvrow { display: grid; grid-template-columns: auto 1fr auto auto auto; align-items: center; gap: 10px; border: 1.5px solid var(--edge); border-radius: 10px;
     padding: 6px 8px 6px 10px; background: var(--panel); }
   .nvic { display: inline-flex; } .nvname { font-weight: 600; }
@@ -3261,6 +3263,8 @@ body.setmode #sBack {
 body.setmode #sBack:hover { background:color-mix(in srgb,#9772ed 26%,var(--panel)) }
 body.setmode #sBack:active { transform:translate(1px,1px); box-shadow:none }
 @media (min-width:761px) {
+  /* Keep settings beside the sticky sidebar even when large text reduces the layout width. */
+  body.setmode .wrap { flex-wrap:nowrap }
   body.setmode nav.side { padding-bottom:6px; scrollbar-width:thin }
   body.setmode #mainNav { flex:none }
   body.setmode #setNav {
@@ -3275,13 +3279,16 @@ body.setmode #sBack:active { transform:translate(1px,1px); box-shadow:none }
 @media (min-width:761px) and (min-height:621px) {
   body.setmode nav.side { max-height:calc(100vh / var(--z,1) - var(--hdr,0px) - 152px) }
 }
-@media (max-height:620px) { body.setmode .pet { display:none } }
+@media (max-height:620px) {
+  body.setmode .pet { display:none }
+  #nvCard { scroll-margin-top:var(--hdr,0px) }
+}
 body.setmode #mainNav #nPhone{display:none}
 body.setmode #mainNav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:4px 3px 10px;border-bottom:1px solid color-mix(in srgb,currentColor 19%,transparent);margin-bottom:6px}
 body.setmode #mainNav button{min-width:0;width:auto;justify-content:center;padding:7px;min-height:31px}
 body.setmode #mainNav button>:not(svg){display:none!important}
 body.setmode #gearBtn,.btn.dmOn,#favQ:not(:placeholder-shown){border-color:#9675d7;box-shadow:0 0 0 2px #9775df42;background:color-mix(in srgb,#9872e5 13%,var(--paper))}
-@media(max-width:780px){body.setmode #mainNav{width:100%;grid-template-columns:repeat(8,1fr)}}
+@media(max-width:760px){body.setmode #mainNav{width:100%;grid-template-columns:repeat(8,1fr)}}
 #accOut.btn.danger{color:#b42840!important;background:white!important;border-color:#cc5669}
 #favClear{color:var(--accent);font-weight:700}
 .fgrid.compact{grid-template-columns:repeat(auto-fill,minmax(min(173px,100%),1fr));gap:10px}
@@ -12134,7 +12141,7 @@ function showSettings(msg) {
       <div class="card"><h2>${t("diaryModel")}${!canChoose && models.length ? " " + PRO : ""}</h2><div class="meta">${t("diaryModelNote")}</div>
         ${diaryChoices(models, chosen, canChoose)}
         ${me && !me.signed_in && !me.own_key ? `<div class="meta" style="margin-top:8px">${t("aiOff")}</div>` : ""}</div>
-      <div class="card"><h2>${t("nvT")}</h2><div class="meta">${t("nvNote")}</div>
+      <div class="card" id="nvCard"><h2>${t("nvT")}</h2><div class="meta">${t("nvNote")}</div>
         <div class="row" style="margin-top:12px"><button class="btn" id="nvOpen">${t("nvArrange")}…</button></div></div>
       <div class="card" id="pcCard"><h2>${t("pcCardT")}</h2>
         <div class="meta" id="cePace">${t("cePace")}</div>
@@ -17873,7 +17880,7 @@ function navMove(id, by) { const o = navNow(), i = o.indexOf(id), j = i + by; if
 function navMenu(e, b) {
   const o = navNow(), i = o.indexOf(b.id);
   return ctxMenu(e, [{ icon: "↗", label: t("cxOpen"), act: () => b.click() }, "-",
-    { icon: "☰", label: t("nvArrangeSet"), act: () => openSettings("general") }]);   // 12-10: the order is changed in Settings only
+    { icon: "☰", label: t("nvArrangeSet"), act: () => goSetting("general", "nvCard") }]);   // 12-10: the order is changed in Settings only
 }
 // a window to put them in order: drag the rows, or ↑ ↓
 function navArrange() {

@@ -4,6 +4,27 @@ import pytest
 from test_phone_ui import browser, playwright, ui  # noqa: F401
 
 
+@pytest.mark.parametrize("width,height,font", [(980, 720, "m"), (900, 610, "xl")])
+def test_sidebar_menu_jumps_to_order_card_and_preserves_return_page(ui, width, height, font):
+    ui.set_viewport_size({"width": width, "height": height})
+    ui.evaluate("font => { applyFont(font); setPage('today'); }", font)
+    order = ui.evaluate("navNow()")
+    ui.click("#nWeek", button="right")
+    item = ui.get_by_role("menuitem", name=ui.evaluate("t('nvArrangeSet')"))
+    ui.wait_for_timeout(350)  # ctxMenu ignores clicks for 300 ms after a right-click.
+    item.click()
+    ui.wait_for_selector("#sGeneral.on")
+    playwright.expect(ui.locator(".card.setflash:has(#nvOpen)")).to_be_in_viewport(ratio=1)
+    assert not ui.is_visible("#nvList")
+    ui.click("#nvOpen")
+    playwright.expect(ui.locator("#nvOk")).to_be_in_viewport(ratio=1)
+    playwright.expect(ui.locator("#nvNo")).to_be_in_viewport(ratio=1)
+    ui.click("#nvNo")
+    ui.click("#sBack")
+    assert ui.evaluate("page") == "today"
+    assert ui.evaluate("navNow()") == order
+
+
 @pytest.mark.parametrize("previous_days,button,action", [
     (1, "snip", "snip"),
     (2, "clip", "toggle"),
@@ -220,3 +241,58 @@ def test_day_counts_include_uploads_and_follow_live_filters(ui):
     p.click("#browseFilter")
     p.select_option("#gApp", "B")
     playwright.expect(count).to_have_text("1 screenshot")
+
+
+def test_clipboard_choices_survive_restart_and_hide(browser, tmp_path, monkeypatch):
+    import os
+    from pathlib import Path
+    from types import SimpleNamespace
+    from deskmemory import clipboard
+
+    monkeypatch.setattr(clipboard.Clipboard, "run", lambda self: None)
+    html = (Path(clipboard.__file__).parent / "web" / "clipboard.html").read_text("utf8")
+    api = SimpleNamespace(data_dir=tmp_path, store=SimpleNamespace(key=os.urandom(32)))
+    url = "http://127.0.0.1:8765/"
+    page = browser.new_page(viewport={"width": 293, "height": 486})
+    page.set_default_timeout(4000)
+    panel = clipboard.Clipboard(api, url)
+
+    def respond(route):
+        if route.request.url.endswith("/api/clipboard"):
+            route.fulfill(json=panel.command(route.request.post_data_json, ""))
+        else:
+            route.fulfill(body=html, content_type="text/html; charset=utf-8")
+
+    page.route("**/*", respond)
+    try:
+        page.goto(url + "clipboard")
+        assert not page.is_checked("#allow")
+        page.check("#allow")
+        page.click("#decline")
+        page.wait_for_selector("#configure")
+        assert panel.history.prefs["ai"] == "0" and not panel.marker.exists()
+        panel.close()
+        panel = clipboard.Clipboard(api, url)
+        page.reload()
+        page.click("#configure")
+        assert not page.is_checked("#allow")
+        page.click("#enable")
+        page.click("#settings")
+        assert page.get_attribute(".backgroundKeys", "aria-pressed") == "true"
+        page.click(".backgroundKeys")
+        page.wait_for_function("prefs.keys === '0'")
+        assert page.is_hidden("#hint")
+        assert panel.marker.exists() and panel.history.prefs["ai"] == "0"
+        panel.close()
+        panel = clipboard.Clipboard(api, url)
+        page.reload()
+        page.click("#settings")
+        assert page.get_attribute(".backgroundKeys", "aria-pressed") == "false"
+        page.click(".backgroundKeys")
+        page.wait_for_selector("#hint")
+        page.evaluate("() => { clipVisibility(1, false); clipVisibility(2, true); }")
+        page.wait_for_function("version !== 0 && prefs.keys === '1'")
+        assert page.is_visible("#settings") and not page.locator("#setup").count()
+    finally:
+        page.close()
+        panel.close()
