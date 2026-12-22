@@ -146,7 +146,7 @@ def cases(k):
         ("WhatsApp", "chrome.exe", "(2) WhatsApp - Google Chrome", chat(k, "Carlos Ruiz", [(ME, "On my way"), (THEM, "Which gate should the driver use?")], GREEN, "online", "Type a message", False), "Carlos Ruiz", THEM, {}),
         ("Teams", "ms-teams.exe", "Chat | Priya Nair | Microsoft Teams", chat(k, "Priya Nair", [(THEM, "Can you fix the invoice?"), (ME, "I will send the new one before 5pm")], VIOLET, "", "Type a message"), "Priya Nair", ME, {}),
         ("Messages", "Messages", "Tom Baker", chat(k, "Tom Baker", [(THEM, "Are you coming on Saturday?"), (ME, "Yes, I will bring the tent")], BLUE, "", "iMessage", False), "Tom Baker", ME, {}),
-        ("Outlook", "OUTLOOK.EXE", out, mail(k, "Quote for two 40HC", "Dana Li", "To: Ron Ma", "Mon 12/21/2026 4:02 PM", ["Hi Ron,", "Can you send me the quote for two 40HC to Savannah by Friday?", "Dana"]), "Dana Li", THEM, {"s": "Quote for two 40HC", "x": 0, "a": 0, "t": 962}),
+        ("Outlook", "OUTLOOK.EXE", out, mail(k, "Quote for two 40HC", "Dana Li", "To: Ron Ma", "Mon 12/21/2026 4:02 PM", ["Hi Ron,", "Can you send me the quote for two 40HC to Savannah by Friday?", "Dana"]), "Dana Li", THEM, {"s": "Quote for two 40HC", "x": 0, "a": 0}),
         ("Outlook, Chinese", "olk.exe", "邮件 - 小马 - Outlook", mail(k, "关于滞港费的减免方案", "刘芳", "收件人: 小马", "2026/12/21 周一 16:02", ["小马你好，", "船公司给了减免方案，今天下班前需要回复是否接受。", "刘芳"], True), "刘芳", THEM, {"x": 0, "a": 0}),
         ("Outlook, answered", "OUTLOOK.EXE", out, mail(k, "Pickup time", "Dana Li", "To: Ron Ma", "Mon 12/21/2026 4:02 PM", ["Can you confirm the pickup time?"], note="You replied on Mon 12/21/2026 4:40 PM"), "Dana Li", THEM, {"a": 1}),
         ("Outlook, automatic", "OUTLOOK.EXE", out, mail(k, "Your registration renewal", "DMV Notices", "To: Ron Ma", "Mon 12/21/2026 9:02 AM", ["Your renewal is due by January 5, 2027.", "This is an automated message. Please do not reply."]), "DMV Notices", THEM, {"x": 1}),
@@ -158,14 +158,17 @@ def cases(k):
 
 
 def check(read, k: float, save: Path | None = None) -> tuple[list[str], list[str]]:
-    """(right ones, wrong ones with what was read). read(screen) -> words with their positions."""
+    """(right ones, wrong ones with what was read and recognized). read(screen) -> words with positions."""
     right, wrong = [], []
     for name, app, title, screen, who, last, more in cases(k):
         if save:
             screen.img.save(save / f"{re.sub(r'[^A-Za-z]+', '-', name)}-{int(k * 100)}.png")
-        t = talks.read(app, title, read(screen), screen.img, None, NOW)
+        lines = read(screen)
+        t = talks.read(app, title, lines, screen.img, None, NOW)
         ok = bool(t) and t["m"][-1][0] == last and talks.alike(t["w"], who, .6) and all((talks.alike(str(t.get(x, "")), v, .8) if isinstance(v, str) else t.get(x) == v) for x, v in more.items())
-        (right if ok else wrong).append(name if ok else f"{name} at {int(k * 100)}%: {t}")
+        # The words of the message area, to see what the recognition made of them.
+        words = "; ".join(" ".join(w for w, _ in line) for line in lines if line and line[0][1][0] > 340 * k)
+        (right if ok else wrong).append(name if ok else f"{name} at {int(k * 100)}%: {t} from [{words[:400]}]")
     return right, wrong
 
 

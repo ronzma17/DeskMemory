@@ -216,7 +216,8 @@ def days_old(text: str, now: float | None = None) -> int:
             found.append(back("", m[1], m[2]))
         for m in _MD.finditer(text):
             found.append(back(m[5], _MONTHS[(m[1] or m[4]).lower()], m[2] or m[3]))
-        for m in re.finditer(r"(?<![\d/])(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})(?![\d/])", text):
+        for m in re.finditer(r"(?<![\d/])(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})(?![\d/])|(?<!\d)(\d{1,2})(\d{2})(20\d{2})(?!\d)", text):
+            m = [m[0], m[1] or m[4], m[2] or m[5], m[3] or m[6]]            # the slashes got lost: 12212026
             year = m[3] if len(m[3]) == 4 else "20" + m[3]
             both = [v for v in (back(year, m[1], m[2]), back(year, m[2], m[1])) if v >= 0]      # 12/3 or 3/12: the nearer one
             found += [min(both)] if both else []
@@ -585,11 +586,11 @@ _SUBJECT_TAIL = re.compile(r"\s+[-–]\s+(?:(?:Message|邮件|郵件|消息)\s*\
 _REPLY_MARK = re.compile(r"^\s*(?:(?:re|fwd?|aw|回复|回覆|答复|答覆|转发|轉寄)\s*[:：]\s*)+", re.I)
 _FOLDERS = re.compile(r"^(?:inbox|收件箱|收件匣|sent(?: items| mail)?|已发送.*|寄件備份|drafts?|草稿.*|archive|all mail|所有邮件|search results.*|mail|邮件|starred|important|"
                       r"calendar|日历|contacts|people)\b", re.I)
-_TO = re.compile(r"^\s*(?:to(?=[\s:：○]|me\b)|收件人|发送至|发给|寄給|收件者)\s*[:：]?\s*(?P<whom>.*)$", re.I)
+_TO = re.compile(r"^\s*(?:to(?=[\s:：○.;-]|me\b)|收件人|发送至|发给|寄給|收件者)\s*[:：]?\s*(?P<whom>.*)$", re.I)
 _LABEL = re.compile(r"^\s*(?:(?P<sender>from|发件人|寄件者|寄件人)|(?P<subject>subject|主题|主題|主旨|标题|標題)|(?P<date>date|sent|时间|時間|日期|发送时间|寄件日期)|(?P<cc>b?cc|抄送|副本|密送)|"
                     r"(?P<files>attachments?|附件))(?:\s*[:：]\s*|\s+(?=[^<]{1,40}<\S+@)|(?<=ubject)\s+)", re.I)
 _TO_ME = re.compile(r"^(?:me|我|自己)\b", re.I)
-_ANSWERED = re.compile(r"\byou (?:replied|responded|forwarded)\b|^\W*replied\b|你已?(?:回复|答复|转发)|您已?(?:回复|答复)|已(?:答复|回复|答覆|回覆)(?:此|该|這|这)?|于.{4,30}答复", re.I)
+_ANSWERED = re.compile(r"\byou (?:rep[li1|]+ed|responded|forwarded)\b|^\W*replied\b|你已?(?:回复|答复|转发)|您已?(?:回复|答复)|已(?:答复|回复|答覆|回覆)(?:此|该|這|这)?|于.{4,30}答复", re.I)
 _QUOTED = re.compile(r"^(?:-{2,}\s*(?:original message|原始邮件|原始郵件|forwarded message)|from\s*:\s*\S|发件人\s*[:：]|寄件者\s*[:：]|on .{6,60} wrote\s*:|在.{4,40}写道\s*[:：]|_{8,})", re.I)
 _BUTTONS = {"reply", "all", "forward", "回复", "全部回复", "转发", "答复", "全部答复", "回覆", "轉寄", "回复转发", "add", "reaction", "summarize"}
 _COMPOSING = re.compile(r"^(?:send|发送|傳送|寄出)$", re.I)
@@ -598,6 +599,14 @@ _ADDRESS = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 
 def subject_key(s: str) -> str:
     return _REPLY_MARK.sub("", s or "").strip()
+
+
+def _time_apart(row: list[_Text]) -> str:
+    """The date or time at the right end of a line, away from the rest. It is small print: colons and
+    slashes get lost ("12212026 402 PM"), so a few digits standing alone are enough."""
+    last = row[-1]
+    apart = len(row) > 1 and last.x0 - row[-2].x1 > 3 * last.h
+    return last.text if apart and len(last.text) <= 45 and len(re.findall(r"\d", last.text)) >= 3 else ""
 
 
 def _headers(rows: list[list[_Text]], texts: list[str]) -> list[int]:
@@ -609,8 +618,8 @@ def _headers(rows: list[list[_Text]], texts: list[str]) -> list[int]:
         if not i or not m or len(t) >= 160:
             continue
         # Without a colon ("to me", "to Dana"): with the time at the end of the line, or after a name and a time.
-        time_right = _clock(t) is not None and (len(rows[i]) > 1 or bool(_TO_ME.match(m["whom"]) or _ADDRESS.search(t)))
-        name_over = any(len(texts[k]) < 90 and _clock(texts[k]) is not None and (len(rows[k]) > 1 or _ADDRESS.search(texts[k]) or _NAMED.fullmatch(texts[k] + " "))
+        time_right = bool(_time_apart(rows[i])) or (_clock(t) is not None and bool(_TO_ME.match(m["whom"]) or _ADDRESS.search(t)))
+        name_over = any(_time_apart(rows[k]) or (len(texts[k]) < 90 and _clock(texts[k]) is not None and (_ADDRESS.search(texts[k]) or _NAMED.fullmatch(texts[k] + " ")))
                         for k in range(max(0, i - 2), i))
         if not re.match(r"\s*\S{1,4}\s*[:：]", t) and not time_right and (not name_over or len(t) > 60):
             continue
@@ -631,23 +640,25 @@ def _mail(family, title, runs, img, box, now=None) -> dict | None:
     if not to:
         # Not shown, or misread: then at the last line with a name and a full time. A line under it
         # that is much shorter than the text is who it was for.
-        head = [i for i, t in enumerate(texts) if i and len(t) < 90 and (m := _NAMED.fullmatch(t + " ")) and len(_LETTERS.findall(m["name"])) >= 2]
+        head = [i for i, t in enumerate(texts) if i and ((len(t) < 90 and (m := _NAMED.fullmatch(t + " ")) and len(_LETTERS.findall(m["name"])) >= 2)
+                                                        or (_time_apart(rows[i]) and rows[i][0].x1 - rows[i][0].x0 < .5 * (right - left) and not _WHEN.fullmatch(rows[i][0].text)))]
         if not head:
             return None
-        nothing = head[-1] + 1 < len(texts) and len(texts[head[-1] + 1]) < 40 and re.match(r"\S{1,6}\s*[:：]", texts[head[-1] + 1])
+        nothing = head[-1] + 1 < len(texts) and len(texts[head[-1] + 1]) < 40 and re.match(r"\S{1,6}\s*[:：.;-]|to\b", texts[head[-1] + 1], re.I)
         to = [head[-1] + 1 if nothing else head[-1]]
     at = to[-1]
     named = _TO.match(texts[at])
     # Around it, in any order: From, Date, Cc, Subject. The one with the time has the sender's name.
     first = max(0, at - 3)
-    over = [k for k in range(first, at + (0 if named or _NAMED.fullmatch(texts[at] + " ") is None else 1)) if not _ANSWERED.search(texts[k])]
+    whens = {k: _time_apart(rows[k]) or (texts[k] if _clock(texts[k]) is not None else "") for k in range(first, min(len(texts), at + 6))}
+    over = [k for k in range(first, at + (1 if not named and whens[at] else 0)) if not _ANSWERED.search(texts[k])]
     end = at
     while end + 1 < min(len(texts), at + 6) and _LABEL.match(texts[end + 1]):
         end += 1
     labels = {m.lastgroup: texts[k][m.end():].strip() for k in [*over, *range(at + 1, end + 1)] if (m := _LABEL.match(texts[k]))}
     page = _page(title)
     subject = _SUBJECT_TAIL.sub("", page).strip()
-    timed = next((k for k in reversed(over) if _clock(texts[k]) is not None and not _WHEN.fullmatch(texts[k]) and not _LABEL.match(texts[k])), None)
+    timed = next((k for k in reversed(over) if whens[k] and not _WHEN.fullmatch(texts[k]) and not _LABEL.match(texts[k])), None)
     if _FOLDERS.match(subject) or subject == page:
         above = [r for row in rows[:to[0]] for r in row if r.yc > top + .04 * height and len(r.text) > 2]
         normal = sorted(r.h for r in runs)[len(runs) // 2]
@@ -655,7 +666,7 @@ def _mail(family, title, runs, img, box, now=None) -> dict | None:
         between = [k for k in over if timed is not None and k > timed and not _WHEN.fullmatch(texts[k])]        # Apple Mail: name, subject, To
         subject = labels.get("subject") or (max(big, key=lambda r: (r.h, -r.yc)).text if big else texts[between[-1]] if between else above[0].text if above else "")
     subject = re.sub(r"\s*(?:inbox|收件箱)\s*[xX×]?$", "", subject, flags=re.I)
-    sender = labels.get("sender") or (texts[timed] if timed is not None else "") or \
+    sender = labels.get("sender") or (" ".join(r.text for r in rows[timed][:-1 if _time_apart(rows[timed]) else None]) if timed is not None else "") or \
         next((texts[k] for k in reversed(over) if texts[k] != subject and not _WHEN.fullmatch(texts[k]) and not _LABEL.match(texts[k])), "")
     address = (_ADDRESS.search(sender) or [""])[0]
     name = re.split(r"\s*[<＜(]|\s+[\w.+-]+@", sender)[0]
@@ -688,9 +699,11 @@ def _mail(family, title, runs, img, box, now=None) -> dict | None:
     talk = {"w": (whom if sent else name)[:60], "s": subject[:120], "g": 0, "x": int(bool(_NOT_PEOPLE.search(sender) or _NOT_PEOPLE.search(address) or _AUTOMATED.search(text))),
             "a": int(any(_ANSWERED.search(t) for t in texts)), "m": [[ME if sent else THEM, text[:MAIL_CHARS]]]}
     # The date in the lines around the sender. Never one from the text: "by Dec 3" is no date of writing.
-    when = next((t for t in reversed(texts[first:end + 1]) if not _ANSWERED.search(t) and _clock(t) is not None), "")
+    when = next((whens[k] for k in reversed(range(first, end + 1)) if whens[k] and not _ANSWERED.search(texts[k])), "")
     if when:
-        talk["o"], talk["t"] = days_old(when, now), _clock(when)
+        talk["o"] = days_old(when, now)
+        if _clock(when) is not None:
+            talk["t"] = _clock(when)
     return talk
 
 

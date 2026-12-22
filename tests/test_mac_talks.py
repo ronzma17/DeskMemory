@@ -13,6 +13,24 @@ def test_drawn_windows_are_read_right(scale):
     assert not wrong and len(right) == 14
 
 
+def test_small_print_read_badly():
+    """What macOS made of a 12 pixel header line at 100%: "Mon 12/21/2026 4:02 PM" -> "00 12212026 402 FM"."""
+    def blurred(screen):
+        out = []
+        for line in screen.lines:
+            small = line and line[0][1][3] < 15
+            text = " ".join(word for word, _ in line)
+            bad = text.replace("/", "").replace(":", "-" if text.lower().startswith("to") else "").replace("PM", "FM").replace("Mon", "00").replace("replied", "replled")
+            if not small or bad == text:
+                out.append(line)
+            else:                         # one box for the whole line, like macOS
+                x, y, _, h = line[0][1]
+                out.append([(bad, (x, y, line[-1][1][0] + line[-1][1][2] - x, h))])
+        return out
+    right, wrong = found_screens.check(blurred, 1)
+    assert not wrong, wrong
+
+
 def test_drawn_windows_with_the_recognition_of_this_system(capsys):
     read, name = found_screens.recognizer()
     if read is None:                       # nothing to try here (Linux, or no language installed)
@@ -23,5 +41,5 @@ def test_drawn_windows_with_the_recognition_of_this_system(capsys):
         right, wrong = right + r, wrong + w
     with capsys.disabled():                # shown with the checks on GitHub; everything in it is made up
         start = "::notice title=Found on screen::" if os.environ.get("GITHUB_ACTIONS") else ""
-        print(f"\n{start}{name}: {len(right)} of {len(right) + len(wrong)} drawn windows read right. " + " | ".join(wrong)[:2500])
+        print(f"\n{start}{name}: {len(right)} of {len(right) + len(wrong)} drawn windows read right. " + " | ".join(wrong)[:6000])
     assert right
