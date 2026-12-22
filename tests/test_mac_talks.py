@@ -4,6 +4,7 @@ import os
 
 import pytest
 
+from deskmemory import talks
 from tools import found_screens
 
 
@@ -29,6 +30,15 @@ def test_small_print_read_badly():
         return out
     right, wrong = found_screens.check(blurred, 1)
     assert not wrong, wrong
+
+
+def test_small_print_not_read_at_all():
+    """The time of the last message in a Gmail thread was missing altogether."""
+    name, app, title, screen, who, last, _ = next(c for c in found_screens.cases(1) if c[0] == "Gmail, you wrote last")
+    lines = [line for line in screen.lines if not any(word == "minutes" for word, _ in line)]
+    talk = talks.read(app, title, lines, screen.img, None, found_screens.NOW)
+    (side, text), = talk["m"]
+    assert len(lines) == len(screen.lines) - 1 and (side, talk["w"]) == (last, who) and text.startswith("Here it is") and "Friday" not in text
 
 
 def test_drawn_windows_with_the_recognition_of_this_system(capsys):

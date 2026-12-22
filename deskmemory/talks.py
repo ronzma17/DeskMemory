@@ -617,10 +617,11 @@ def _headers(rows: list[list[_Text]], texts: list[str]) -> list[int]:
         m = _TO.match(t)
         if not i or not m or len(t) >= 160:
             continue
-        # Without a colon ("to me", "to Dana"): with the time at the end of the line, or after a name and a time.
+        # Without a colon ("to me", "to Dana"): with the time at the end of the line, or under a name with a
+        # time or an address.
         time_right = bool(_time_apart(rows[i])) or (_clock(t) is not None and bool(_TO_ME.match(m["whom"]) or _ADDRESS.search(t)))
         name_over = any(_time_apart(rows[k]) or (len(texts[k]) < 90 and _clock(texts[k]) is not None and (_ADDRESS.search(texts[k]) or _NAMED.fullmatch(texts[k] + " ")))
-                        for k in range(max(0, i - 2), i))
+                        for k in range(max(0, i - 2), i)) or (len(texts[i - 1]) < 70 and bool(_ADDRESS.search(texts[i - 1])))
         if not re.match(r"\s*\S{1,4}\s*[:：]", t) and not time_right and (not name_over or len(t) > 60):
             continue
         if out and any(_QUOTED.match(x) or _LABEL.match(x) for x in texts[out[-1] + 4:i]):

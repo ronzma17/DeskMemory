@@ -55,6 +55,9 @@ sent the matching lines to the AI and showed whatever came back. Four things wen
   others, light and dark) in two sizes, read with Tesseract. The 29 the reader was written with: all right.
   The other 23 at the first try: 39 of 46 right; after fixing what they showed 44 of 46, the last two were
   not recognized at all by the text recognition used for the test.
+* The same with the recognition the app really uses, on GitHub's machines (tests/test_mac_talks.py draws 14
+  windows in two sizes): macOS 26 of 28, Windows all 18 in English. Chinese recognition is not installed on
+  those Windows machines, so the 10 Chinese windows are still to be tried on a real one.
 * Wording: of 40 requests and promises written after the patterns, 26 were recognized, 9 more reached the AI as
   a "maybe" and 5 did not (added since). Other messages: none recognized as either, nearly all of theirs go
   along as a "maybe". Those come last and fill at most half of a request.
