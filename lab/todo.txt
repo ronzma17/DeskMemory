@@ -1,1 +1,1 @@
-lab/way2.py FHD_125 UHD_150
+lab/way2.py FHD_100
