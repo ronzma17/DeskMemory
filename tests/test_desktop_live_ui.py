@@ -4,6 +4,27 @@ import pytest
 from test_phone_ui import browser, playwright, ui  # noqa: F401
 
 
+@pytest.mark.parametrize("width,height,font", [(980, 720, "m"), (900, 610, "xl")])
+def test_sidebar_menu_jumps_to_order_card_and_preserves_return_page(ui, width, height, font):
+    ui.set_viewport_size({"width": width, "height": height})
+    ui.evaluate("font => { applyFont(font); setPage('today'); }", font)
+    order = ui.evaluate("navNow()")
+    ui.click("#nWeek", button="right")
+    item = ui.get_by_role("menuitem", name=ui.evaluate("t('nvArrangeSet')"))
+    ui.wait_for_timeout(350)  # ctxMenu ignores clicks for 300 ms after a right-click.
+    item.click()
+    ui.wait_for_selector("#sGeneral.on")
+    playwright.expect(ui.locator(".card.setflash:has(#nvOpen)")).to_be_in_viewport(ratio=1)
+    assert not ui.is_visible("#nvList")
+    ui.click("#nvOpen")
+    playwright.expect(ui.locator("#nvOk")).to_be_in_viewport(ratio=1)
+    playwright.expect(ui.locator("#nvNo")).to_be_in_viewport(ratio=1)
+    ui.click("#nvNo")
+    ui.click("#sBack")
+    assert ui.evaluate("page") == "today"
+    assert ui.evaluate("navNow()") == order
+
+
 @pytest.mark.parametrize("previous_days,button,action", [
     (1, "snip", "snip"),
     (2, "clip", "toggle"),
