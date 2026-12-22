@@ -17,6 +17,18 @@ from opencc import OpenCC
 # dictionaries from disk, which is slow; converting text afterwards is fast.
 _T2S = OpenCC("t2s")
 
+
+def _can_change(converter: OpenCC) -> frozenset[str]:
+    """Characters without which the converter returns its input: the ones it lists on their
+    own, plus the start of the few phrases without any (such as 沈船 -> 沉船). Most screens are
+    Simplified already and never need to go through the converter, which is slow."""
+    words = {k: v for _, _, entries in converter.dict_cache.values() for k, v in entries.items()}
+    alone = {k for k in words if len(k) == 1}
+    return frozenset(alone | {k[0] for k, v in words.items() if k != v and alone.isdisjoint(k)})
+
+
+_TRADITIONAL = _can_change(_T2S)
+
 # CJK characters and CJK punctuation.
 _CJK = r"⺀-鿿　-〿豈-﫿"
 # ASCII punctuation (after NFKC, full-width ones like ：％（ become these).
@@ -32,10 +44,10 @@ def normalize(text: str) -> str:
     text = unicodedata.normalize("NFKC", text)
     # 1b) Traditional -> Simplified: "國際物流" -> "国际物流". Search for either, find both.
     # OpenCC's t2s rules have no ASCII substitutions and the converter
-    # splits at whitespace. Skip ASCII lines even on a mixed-language
-    # screen, preserving all separators. No OCR text is cached.
+    # splits at whitespace. Skip every line it can't change even on a mixed-
+    # language screen, preserving all separators. No OCR text is cached.
     if not text.isascii():
-        text = "\n".join(line if line.isascii() else _T2S.convert(line)
+        text = "\n".join(line if _TRADITIONAL.isdisjoint(line) else _T2S.convert(line)
                          for line in text.split("\n"))
     # 2) No spaces around punctuation: "铁 + 玻璃" -> "铁+玻璃", "562 - 951" -> "562-951".
     text = _SPACE_AROUND_PUNCT.sub(r"\1", text)
