@@ -289,7 +289,7 @@ def recognizer():
     def read(screen):
         ocr.recognize_full(screen.img)
         return ocr.last_lines
-    return read, ", ".join(ocr.languages), lambda screen: lambda piece, box, chinese: ocr.best_words(piece, chinese)
+    return read, ", ".join(ocr.languages), lambda screen: lambda piece, box, chinese: ocr.words_at_once(piece, chinese)
 
 
 def main() -> int:
