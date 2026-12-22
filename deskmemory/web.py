@@ -2383,7 +2383,8 @@ class Api:
              "keep_text": s.keep_text_days,
              "top_days": [{"day": d, "bytes": b} for d, b in sorted(per_day.items(), key=lambda x: -x[1])[:5]
                           if len(d) == 10],
-             "keep_shots": s.keep_screenshots_days, "keep_keys": s.keep_keyframes_days}
+             "keep_shots": s.keep_screenshots_days, "keep_keys": s.keep_keyframes_days,
+             "kept_pictures": s.kept_pictures}
         self._storage = (time.time(), r)
         return r
 
@@ -2413,7 +2414,7 @@ class Api:
     def _plan_digest(plan, s):
         """Bind smart cleanup confirmation to the exact set of affected files."""
         prefs = [getattr(s, k) for k in STORAGE_PREFS]
-        prefs.extend([s.keep_screenshots_days, s.keep_keyframes_days, s.keep_text_days])
+        prefs.extend([s.keep_screenshots_days, s.keep_keyframes_days, s.keep_text_days, s.kept_pictures])
         return hashlib.sha256(json.dumps([prefs, plan.to_keyframe, plan.to_drop]).encode()).hexdigest()
 
     def storage_plan(self) -> dict:
@@ -2497,7 +2498,7 @@ class Api:
     def storage_settings(self, body: dict) -> dict:
         """12-09 Storage page: how often to clean up, how long things are kept, low-disk warning."""
         from . import retention
-        from .privacy import save_settings
+        from .privacy import KEPT_PICTURES, save_settings
         s = self._settings()
         changed = False
         if "every" in body and (type(body["every"]) is not int or body["every"] not in retention.EVERY_CHOICES):
@@ -2515,6 +2516,11 @@ class Api:
                     raise ValueError(key)
                 setattr(s, attr, v)
                 changed = True
+        if "kept_pictures" in body:
+            if body["kept_pictures"] not in KEPT_PICTURES:
+                raise ValueError("kept_pictures")
+            s.kept_pictures = body["kept_pictures"]
+            changed = True
         if changed:
             save_settings(self.data_dir, s)
         with self.store.lock:

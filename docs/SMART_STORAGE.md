@@ -44,6 +44,18 @@ At the default weekly cleanup interval and seven days of full pictures, the mode
 
 The first-year target alone may reduce a higher allowance as far as 30 MB per day. It leaves the 25 MB default and the lower 20 MB pressure limit intact. A warning appears when the requested settings may still exceed the target. The app never shortens retention or deletes existing keys just to meet the target. If a day has no keys and no candidate fits, one picture can exceed the allowance. The estimate cannot bound existing history, protected data, uploads, delayed cleanup, backups or storage beyond year one. The standard retention periods are seven days for full screens, five years for key images and unlimited text. A one-year key retention option is available separately.
 
+## Picture quality
+
+**Settings → Storage → Picture quality** decides how key images are kept. **Original** is the default. They stay exactly as they were taken. **Smaller** (`kept_pictures = "small"`) gives up some sharpness for space.
+
+- Cleanup works the same way and stays quick. It selects and promotes original files. The daily budget is 12 MB instead of 25 MB, and each picture counts for at most 36 KiB of it, which is about what it will take in the end.
+- `retention.shrink_keys` then replaces them one by one in the background. A copy is at most 900 pixels on the short side, in AVIF at quality 36 with full chroma. Small gray print can still be read. At quality 30 it could not. A picture that would not get at least a quarter smaller keeps its original file. Those are mostly plain text and spreadsheets, which the lossless formats already store in little space.
+- On the synthetic office day (2560 × 1440, 3,732 records) Original keeps 333 pictures in 25.0 MB and Smaller 325 in 11.5 MB. Both show a picture for about half of the typed numbers. Each copy takes about 0.6 seconds of one core.
+- Pictures from the latest cleanup come first, then older ones going back in time. The recorder spends up to five minutes an hour on this, one on battery, and nothing below 50% battery, during a game or a call, or next to another heavy job. `keys_small` in the encrypted database marks the period that is done.
+- The new file is written first. Then the database points at it and the old file is deleted. Favorites, uploads and manually saved screenshots are left alone, including those the user protects while a copy is being made. A damaged picture stays as it is.
+- This cannot be undone, so Settings asks first when there are key images already. Going back to Original only affects pictures kept from then on.
+- An automatic Drive backup leaves the originals of a cleanup in the last two days for a later run, so that each picture goes up once. **Back up now** sends everything.
+
 ## Local checks before rollout
 
 Use disposable profiles and synthetic screens for automated tests. In a source checkout with dependencies installed, run

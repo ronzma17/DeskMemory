@@ -1174,7 +1174,8 @@ def keep_cmd(cfg: Config, args, store=None) -> int:
         setattr(s, KEEP_FIELDS[args.what], args.days)
         save_settings(cfg.data_dir, s)
     print(f"Full screenshots: {_days(s.keep_screenshots_days)}")
-    print(f"Key screenshots:  {_days(s.keep_keyframes_days)}  (selected at original resolution)")
+    size = "smaller copies, text stays readable" if s.kept_pictures == "small" else "selected at original resolution"
+    print(f"Key screenshots:  {_days(s.keep_keyframes_days)}  ({size})")
     print(f"Text and events:  {_days(s.keep_text_days)}  (what search uses)")
     if store is not None:
         from . import budget, retention

@@ -86,6 +86,61 @@ def test_storage_preview_and_commit_in_browser(api, browser, monkeypatch):
         ui.stop()
 
 
+def test_picture_quality_is_a_choice(api, browser, monkeypatch):
+    """12-22: originals unless the user picks the other one. It asks first if that replaces pictures they have."""
+    _disk_space(monkeypatch, api, 20)
+    retention.default_on(api.store)
+    ui = WebUI(Config(api.data_dir), port=19681).start()
+    page = browser.new_page(viewport={"width": 900, "height": 900}, reduced_motion="reduce")
+    page.set_default_timeout(6000)
+    pressed = lambda: page.locator('#autoCard [data-kept][aria-pressed="true"]').all_text_contents()     # noqa: E731
+    try:
+        page.add_init_script("""
+            const localFetch = window.fetch.bind(window);
+            window.fetch = (url, opts) => String(url).startsWith("/api/storage")
+                ? localFetch(url, opts) : new Promise(() => {});
+        """)
+        page.goto(ui.url)
+        page.evaluate("""() => {
+            LANG = "zh-Hans"; applyLang(); document.body.classList.remove("boot");
+            openSettings("storage");
+        }""")
+        page.locator("#kqRow").wait_for()
+        assert page.locator("#kqRow button").all_text_contents() == ["原图", "省空间"] and pressed() == ["原图"]
+        page.locator('[data-kept="small"]').click()                     # no kept pictures yet: nothing to ask
+        playwright.expect(page.locator('[data-kept="small"]')).to_have_attribute("aria-pressed", "true")
+        assert api._settings().kept_pictures == "small"
+        page.locator('[data-kept="original"]').click()
+        playwright.expect(page.locator('[data-kept="original"]')).to_have_attribute("aria-pressed", "true")
+        assert api._settings().kept_pictures == "original"
+
+        cid, rel, _ = shot(api)
+        kept = rel.replace(".webp.enc", ".thumb.webp.enc")
+        (api.data_dir / rel).rename(api.data_dir / kept)
+        with api.store.conn:
+            api.store.conn.execute("UPDATE captures SET image_path=? WHERE id=?", (kept, cid))
+        ui.api._storage = None
+        page.evaluate("showStorage()")
+        playwright.expect(page.locator("#spaceCard")).to_contain_text("关键截图")
+        page.locator('[data-kept="small"]').click()
+        assert "无法恢复成原图" in page.locator("#modalBody").inner_text()
+        page.locator("#cbNo").click()
+        assert pressed() == ["原图"] and api._settings().kept_pictures == "original"
+        page.locator('[data-kept="small"]').click()
+        page.locator("#cbYes").click()
+        playwright.expect(page.locator('[data-kept="small"]')).to_have_attribute("aria-pressed", "true")
+        assert api._settings().kept_pictures == "small"
+        page.set_viewport_size({"width": 420, "height": 900})
+        assert page.locator("#autoCard").evaluate("card => card.scrollWidth <= card.clientWidth")
+        with page.expect_response("**/api/storage/settings"):           # screenshots kept in full for good: no such choice
+            page.evaluate("saveStorage('keep_shots', 30)")
+        page.evaluate("spaceCache.keep_shots = 0; drawStorageCards()")
+        assert page.locator("#kqRow").count() == 0
+    finally:
+        page.close()
+        ui.stop()
+
+
 def test_storage_page_fits_a_narrow_window_and_follows_the_free_space(api, browser, monkeypatch):
     _disk_space(monkeypatch, api, 6)
     retention.default_on(api.store)
