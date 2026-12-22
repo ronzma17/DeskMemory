@@ -1856,9 +1856,10 @@ def test_last_answer_never_creates_credit_debt_and_diary_is_separate(relay, monk
     def step(**kw):
         return c.post("/v1/step", headers=auth(r), json={"contents": [], **kw})
 
-    answer = step().json()
-    assert answer["points"] == 5 and answer["points_used"] == 3
-    assert answer["credits"] == 0 and answer["response"]
+    held = step()
+    assert held.status_code == 429 and held.json()["required_points"] == 9
+    assert "response" not in held.json() and r.credits_left(user) == 2
+    assert r.usage.used(user, r.period_key("day")) == 0
     assert step().status_code == 429
     report = step(purpose="diary", diary_task="day").json()
     assert report["points"] == 0 and report["diary_used"] == 1
@@ -1866,8 +1867,11 @@ def test_last_answer_never_creates_credit_debt_and_diary_is_separate(relay, monk
     denied = step(purpose="diary", diary_task="week")
     assert denied.status_code == 429 and "organization limit" in denied.json()["detail"]
     r.add_credits(user, 3000)
-    assert r.credits_left(user) == 3000
-    assert step().json()["credits"] == 2991
+    assert r.credits_left(user) == 3002
+    answer = step(resume_id=held.json()["resume_id"]).json()
+    assert answer["points"] == 9 and answer["points_used"] == 3
+    assert answer["credits"] == 2996 and answer["response"]
+    assert step().json()["credits"] == 2987
 
 
 def test_simultaneous_answers_share_one_balance(relay, tmp_path):

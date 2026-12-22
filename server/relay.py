@@ -139,15 +139,8 @@ def _billing_return(name, default=""):
 # input tokens on Gemini 4 Carbon (~$0.50, ~$1 from Dec 1) but ~20,000 on Flash-Lite
 # (well under a cent). Charging per request (1 point vs 12) would have lost money.
 #
-# 12-08 pricing (guide 7.49, 7.50):
-#   free     no AI at all: recording, search, timeline, gallery and the local day summary
-#            cost us nothing, so a free account can never lose money.
-#   welcome  a NEW account: 1,000 Credits and AI organization for 30 days
-#            (summary / weekly report / to-do checks, at most RELAY_DIARY_DAILY a day).
-#            Only the organization allowance expires.
-#   pro      $16.99 a month (12-08, was $8.99): 9,000 points ($9 of AI at most) + 30 AI diary
-#            runs a day (~$4.50 a month at most). After Stripe (2.9% + $0.30, Billing 0.7%)
-#            about $16.08 is left: even a user who uses every last point leaves ~$2.50.
+# Organization is included separately from chat Credits. The run limit and
+# microdollar budget are shared by summaries, weekly reports and to-do checks.
 LONG_BODY = 2_000_000  # allow large Haiku inputs to reach the token check
 HAIKU = "claude-haiku-5-5"
 FLASH_LITE = "gemini-3.5-flash-lite"
@@ -159,12 +152,12 @@ PRO_MODELS = [HAIKU, FLASH_LITE, FLASH, SONNET, CARBON]
 MAX_MODELS = PRO_MODELS + ["claude-opus-5-5"]                  # 12-12: Opus only on Max
 DEFAULT_PLANS = {
     "free": {"points": 0, "per": "month", "models": []},
-    "welcome": {"points": 1000, "per": "gift", "models": WELCOME_MODELS, "diary": 8},
-    "pro": {"points": 9000, "per": "month", "models": PRO_MODELS, "diary": 30},
-    # 12-08: Max, $100 a month: 60,000 points ($60) + 50 diary runs a day (~$7.50). After
-    # Stripe (~$3.90) about $96 is left: a user who uses every last point still leaves ~$28.
-    "max": {"points": 60000, "per": "month", "models": MAX_MODELS, "diary": 50},
+    "welcome": {"points": 1000, "per": "gift", "models": WELCOME_MODELS, "diary": 2},
+    "pro": {"points": 9000, "per": "month", "models": PRO_MODELS, "diary": 6},
+    "max": {"points": 60000, "per": "month", "models": MAX_MODELS, "diary": 12},
 }
+DIARY_V2_MICROS = {"welcome": 10000, "pro": 40000, "max": 80000}
+LEGACY_DIARY_RUNS = {"welcome": 8, "pro": 30, "max": 50}
 PAID = ("pro", "max")
 # Extra points to buy once (12-08), when the month's points run out. Used after the plan's
 # points. 12-09: they add up and NEVER expire (no "a year after"). $5 -> 3,000 (we keep ~$1.55),
@@ -192,10 +185,11 @@ MANUAL_MODELS = "claude-sonnet-5-5,claude-opus-5-5"
 
 
 def diary_limit(plan: dict) -> int:
-    """AI diary requests a day (summary / weekly report / to-do checks; no points) for this
-    plan. 12-08: Pro 30 (30 x ~$0.005 x 30 days + 9,000 points stays under the ~$16.08 we keep), welcome 8; RELAY_DIARY_DAILY overrides plans without one."""
+    """Included AI updates per day for this specific entitlement."""
     if plan.get("diary_expired"):
         return 0
+    if plan.get("diary_version") == 2 and "diary" in plan:
+        return int(plan["diary"])
     return int(plan.get("diary") or diary_daily())
 
 
@@ -249,18 +243,29 @@ def add_credits(user: str, points: int, now: float | None = None) -> None:
 
 
 def diary_daily() -> int:
-    """Free diary requests per user per day (a summary is 1, a weekly report 1)."""
-    return int(env("RELAY_DIARY_DAILY", "8"))   # 12-08: was 20; summary + weekly + to-do checks fit in 8
+    """Fallback for legacy custom plans that do not provide their own run limit."""
+    return int(env("RELAY_DIARY_DAILY", "8"))
 
 
-def plans() -> dict:
+def plans(*, legacy_diary=False) -> dict:
     if not env("RELAY_PLANS"):
+        if legacy_diary:
+            return {name: dict(plan, diary=LEGACY_DIARY_RUNS[name]) if name in LEGACY_DIARY_RUNS else plan
+                    for name, plan in DEFAULT_PLANS.items()}
         return DEFAULT_PLANS
     configured = json.loads(env("RELAY_PLANS"))
     if "welcome" in configured:
         # Ignore obsolete launch amounts in older Cloud Run configurations.
         configured["welcome"].update(points=1000, per="gift")
-    for plan in configured.values():
+    for name, plan in configured.items():
+        if not legacy_diary and name in DIARY_V2_MICROS:
+            # An existing Cloud Run configuration can still contain old limits.
+            # Retain stricter custom settings and preserve every other plan field.
+            limit = DEFAULT_PLANS[name]["diary"]
+            configured_runs = plan.get("diary")
+            if configured_runs is None:
+                configured_runs = env("RELAY_DIARY_DAILY", str(limit))
+            plan["diary"] = max(0, min(limit, int(configured_runs)))
         plan["models"] = list(dict.fromkeys(CARBON if m == "gemini-4-argon" else m
                                             for m in plan.get("models", [])))
     return configured
@@ -526,10 +531,10 @@ def plan_of(user: str, acct: dict | None, now: float | None = None) -> dict:
     if user.lower() in admins():
         # Access follows the verified account, independent of Stripe. Keep the
         # real subscription intact so removing the role restores normal rules.
-        maximum = plans().get("max")
+        maximum = plans(legacy_diary=True).get("max")
         if not maximum:
             # Legacy configurations can omit Max. Respect their model allowlist.
-            maximum = dict(DEFAULT_PLANS["max"], models=allowed_models())
+            maximum = dict(DEFAULT_PLANS["max"], models=allowed_models(), diary=LEGACY_DIARY_RUNS["max"])
         return dict(maximum, name="max", why="admin", until=None)
     now = now or time.time()
     name, why, until = "free", "free", None
@@ -555,7 +560,14 @@ def plan_of(user: str, acct: dict | None, now: float | None = None) -> dict:
             name, why, until = "welcome", "welcome", gift_end
         else:
             name, why, until = "free", "free", None
-    p = dict(plans().get(name) or plans()["free"])
+    # A subscription and a claimed gift have independent terms. Returning to
+    # an unexpired gift after cancellation must restore that original grant.
+    version_key = "gift_diary_version" if name == "welcome" else "diary_version"
+    revised = name in DIARY_V2_MICROS and (acct or {}).get(version_key) == 2
+    available = plans(legacy_diary=not revised)
+    p = dict(available.get(name) or available["free"])
+    if revised:
+        p["diary_version"] = 2
     if name == "welcome":
         p.update(diary_until=diary_end, diary_expired=(diary_end or 0) <= now)
     elif name == "free" and acct and acct.get("welcome_pending"):
@@ -706,9 +718,11 @@ def _diary_cap(plan):
     raw = env("RELAY_DIARY_" + plan["name"].upper() + "_USD")
     if raw:
         try:
-            return max(0, round(float(raw) * 1e6))
+            default = max(0, round(float(raw) * 1e6))
         except (ValueError, OverflowError):
             pass
+    if plan.get("diary_version") == 2:
+        return min(default, DIARY_V2_MICROS[plan["name"]])
     return default
 
 
@@ -930,20 +944,28 @@ class Usage:
                 self.db.execute("DELETE FROM accounts WHERE user=?", (key,))
             return live.get(ticket, {}).get("max_output")
 
-    def settle_answer(self, user, period, limit, cost, *, breakdown=False):
+    def settle_answer(self, user, period, limit, cost, *, breakdown=False, hold=None, redeem=False):
         # The provider reports the price only after answering. Never turn the
         # final step into debt against a future pack, even with concurrent chats.
         with self.lock, self.db:
             self.db.execute("INSERT OR IGNORE INTO usage VALUES (?, ?, 0)", (user, period))
+            def mark(key, amount):
+                self.db.execute("INSERT OR REPLACE INTO usage VALUES (?,?,?)", (user, key, amount))
+
+            if redeem and _already_delivered(self.used(user, hold[0]), cost):
+                return 0, 0
             used = self.used(user, period)
             overflow = max(0, cost - max(0, limit - used))
             lots = self._reward_lots(user) if overflow else {}
             bonus = _spend_rewards(lots, overflow)
+            plan, extra = _split_cost(cost - bonus, limit, used, self.used(user, "credits-bought"),
+                                      self.used(user, "credits-used"))
+            if hold and not _can_deliver(hold, cost, plan + bonus + extra, redeem, mark,
+                                         self.used(user, hold[1])):
+                return None, 0
             if bonus:
                 self.db.executemany("UPDATE usage SET n=? WHERE user=? AND day=?",
                                     [(n, user, "lesson:" + k) for k, n in lots.items()])
-            plan, extra = _split_cost(cost - bonus, limit, used, self.used(user, "credits-bought"),
-                                      self.used(user, "credits-used"))
             for key, n in ((period, plan), ("credits-used", extra)):
                 if n:
                     self.db.execute("INSERT INTO usage VALUES (?, ?, ?) ON CONFLICT(user, day)"
@@ -1059,6 +1081,38 @@ class Usage:
                 for m, i, o, c, u in self.db.execute(
                     "SELECT model, inp, out, cached, usd FROM tokens WHERE user = ? AND month = ?",
                     (user, period_key("month")))}
+
+
+def _already_delivered(value, cost):
+    # Only the holder of a server-sealed receipt can enter this transition.
+    # An absent marker also rejects a ticket from a deleted/recreated account.
+    if value == cost:
+        return True
+    if value != -cost:
+        raise HTTPException(410, "resume_expired")
+    return False
+
+
+def _can_deliver(hold, cost, available, redeem, mark, prior_floor):
+    """Atomically settle all or none, including tutorial and pack balances.
+
+    Negative receipt values mark undelivered results, never a debit. Only the
+    client holds the sealed result. Clear the spending guard on replenishment.
+    """
+    receipt, floor, checked_floor = hold
+    if available < cost:
+        if not redeem:
+            mark(receipt, -cost)
+            mark(floor, max(prior_floor, cost))
+        return False
+    if redeem:
+        mark(receipt, cost)
+    # Replenishment may be followed by a different, cheaper request. Clear
+    # only a guard covered at preflight or settlement, never a larger one
+    # installed by another request while this step was running.
+    if prior_floor and max(checked_floor, cost) >= prior_floor:
+        mark(floor, 0)
+    return True
 
 
 def _split_cost(cost, limit, used, bought, spent):
@@ -1232,13 +1286,18 @@ class FirestoreUsage:
             return live.get(ticket, {}).get("max_output")
         return change(self.db.transaction())
 
-    def settle_answer(self, user, period, limit, cost, *, breakdown=False):
+    def settle_answer(self, user, period, limit, cost, *, breakdown=False, hold=None, redeem=False):
         from google.cloud import firestore
 
         @firestore.transactional
         def settle(tx):
             def read(key):
                 return (self._ref(user, key).get(transaction=tx).to_dict() or {}).get("n", 0)
+            def mark(key, amount):
+                tx.set(self._ref(user, key), {"user": user, "day": key, "n": amount})
+
+            if redeem and _already_delivered(read(hold[0]), cost):
+                return 0, 0
             used = read(period)
             spent = bought = 0
             overflow = max(0, cost - max(0, limit - used))
@@ -1248,6 +1307,8 @@ class FirestoreUsage:
             if overflow > bonus:
                 bought, spent = read("credits-bought"), read("credits-used")
             plan, extra = _split_cost(cost - bonus, limit, used, bought, spent)
+            if hold and not _can_deliver(hold, cost, plan + bonus + extra, redeem, mark, read(hold[1])):
+                return None, 0
             if bonus:
                 tx.set(ref, {"user": user, "day": "lesson-left", "lots": lots})
             for key, current, n in ((period, used, plan),
@@ -3761,6 +3822,11 @@ def _upgrade_carry(acct, target, start):
 def _apply_payment(acct, fields):
     previous = acct.get("paid_invoice")
     nxt = acct.get("next_plan") or {}
+    # A paid switch starts new terms. Ordinary renewals, credit resets and
+    # failed or scheduled switches do not change an existing entitlement.
+    if (acct.get("paid_plan") != fields["paid_plan"] or
+            (acct.get("billing_cycle") and acct["billing_cycle"] != fields["billing_cycle"])):
+        acct["diary_version"] = 2
     acct.pop("paid_downgrade", None)
     if (acct.get("paid_plan") == "max" and fields["paid_plan"] == nxt.get("plan") == "pro"
             and fields["billing_cycle"] == nxt.get("cycle") and fields["invoice_start"] == nxt.get("at")
@@ -4096,7 +4162,7 @@ async def stripe_webhook(request: Request):
             if acct.get("stripe_customer") != customer:
                 acct.pop("last_upgrade", None)
             acct.update(plan=what, paid_plan=what, why="paid", until=end, ever_subscribed=True,
-                        checkout_start=start, credit_carry=carry,
+                        checkout_start=start, credit_carry=carry, diary_version=2,
                         credit_seed=_credit_seed(session) if now >= _cycle_cutover() else None,
                         credit_day=datetime.fromtimestamp(start, timezone.utc).day,
                         cost_receipt=cost_alerts.receipt(obj, obj.get("amount_subtotal")),
@@ -4765,7 +4831,7 @@ def _grant_gift(user, acct, device_used, mailbox_used, count, now):
         return {"claimed": False, "why": "busy"}
     end = now + WELCOME_DIARY_DAYS * 86400
     acct.update(plan="welcome", why="welcome", until=0, welcome_pending=False,
-                welcomed_at=now, gift_until=end)
+                welcomed_at=now, gift_until=end, gift_diary_version=2)
     return {"claimed": True, "days": WELCOME_DIARY_DAYS, "points": w["points"],
             "until": end, "diary_until": end}
 
@@ -5019,6 +5085,54 @@ def _filter_reply(data, turn, tools, diagnostics=None):
     return _plain_response(replacement) if replacement else dict(data, candidates=candidates[:1])
 
 
+RESUME_TTL = 35 * 86400
+
+
+def _resume_box(user, online):
+    # Bound to the authenticated account and the original endpoint. No raw
+    # prompt, answer or decryption key is written to Firestore.
+    from cryptography.fernet import Fernet
+    key = hmac.digest(env("RELAY_SECRET").encode(),
+                      f"desk-resume-v1|{int(online)}|{user}".encode(), "sha256")
+    return Fernet(base64.urlsafe_b64encode(key))
+
+
+def _pause_floor(online, period):
+    # Separate channels: an unaffordable search must not block cheaper local
+    # questions. A fresh allowance uses a new key even without a top-up.
+    return ("web-floor-" if online else "ask-floor-") + period
+
+
+def _insufficient(online, required, token=None, expires=None):
+    body = dict(detail="Insufficient points for web search" if online else "Insufficient points to finish answer",
+                quota="points", paused=True, required_points=required, points=0, credits_spent=0)
+    if token:
+        body.update(resume_id=token, expires_at=expires)
+    return JSONResponse(body, status_code=429, headers={"Cache-Control": "no-store"})
+
+
+def _resume_answer(user, plan, online, token, tz):
+    from cryptography.fernet import InvalidToken
+    try:
+        if not isinstance(token, str) or not token:
+            raise ValueError
+        decoded = _resume_box(user, online).decrypt_at_time(token.encode("ascii"), RESUME_TTL, int(time.time()))
+        ticket = json.loads(decoded)
+    except (ValueError, InvalidToken):
+        raise HTTPException(410, "resume_expired") from None
+    period = _points_period(plan)
+    amount, hold = ticket["required"], (ticket["receipt"], _pause_floor(online, period), 0)
+    points, extra = get_usage().settle_answer(user, period, plan["points"], amount,
+                                             hold=hold, redeem=True, breakdown=True)
+    if points is None:
+        return _insufficient(online, amount, token, ticket["expires_at"])
+    # A lost HTTP reply can be fetched again without a new provider call or
+    # a second charge. Usage and vendor costs were recorded at generation.
+    return JSONResponse({**ticket["result"], **_status(user, plan, tz), "points": points,
+                         "credits_spent": extra, "usd": 0, "resumed": True, "replayed": points == 0},
+                        headers={"Cache-Control": "no-store"})
+
+
 @app.post("/v1/web-search")
 @app.post("/v1/step")
 async def step(request: Request, authorization: str | None = Header(None),
@@ -5039,6 +5153,8 @@ async def step(request: Request, authorization: str | None = Header(None),
         raise HTTPException(400, "expected an object")
     plan = plan_of(user, account(user))
     online = request.url.path.endswith("/web-search")
+    if "resume_id" in body:
+        return await run_in_threadpool(_resume_answer, user, plan, online, body["resume_id"], tz_of(x_tz_offset))
     dynamic_web = online and body.get("pricing") == "per_query_v1"
     web_min = WEB_QUERY_POINTS if dynamic_web else LEGACY_WEB_SURCHARGE + 1
     if online:
@@ -5105,11 +5221,16 @@ async def step(request: Request, authorization: str | None = Header(None),
     period = _points_period(plan)
     used_now = get_usage().used(user, period)
     pack_only = not diary and used_now >= plan["points"] and not get_usage().used(user, "lesson-left")
-    if pack_only and credits_left(user) <= 0:
-        raise HTTPException(429, _over(plan["points"], period))
-    if online and (max(0, plan["points"] - used_now) + get_usage().used(user, "lesson-left")
-                   + credits_left(user) < web_min):
-        raise HTTPException(429, "Insufficient points for web search")
+    floor = 0
+    if not diary:
+        floor = get_usage().used(user, _pause_floor(online, period))
+        minimum = max(floor, web_min if online else 1)
+        if max(0, plan["points"] - used_now) < minimum:
+            balance = max(0, plan["points"] - used_now) + get_usage().used(user, "lesson-left") + credits_left(user)
+            if balance < minimum:
+                if not online and not floor and not body.get("allow_pause"):
+                    raise HTTPException(429, _over(plan["points"], period))
+                return _insufficient(online, minimum)
     day = period_key("day")
     # a ceiling on what FREE users may cost in one day, all of them together (12-04): if a
     # crowd shows up, the bill can't run away. Pro is never stopped by it.
@@ -5138,7 +5259,7 @@ async def step(request: Request, authorization: str | None = Header(None),
         if diary_hold:
             upstream["generationConfig"]["maxOutputTokens"] = allowed
         result = await run_in_threadpool(_answer, user, model, upstream, plan, period, diary, free, day,
-                                         x_tz_offset, turn, dynamic_web, diary_hold)
+                                         x_tz_offset, turn, dynamic_web, diary_hold, floor)
         # _answer returns JSONResponse on provider errors, a dict on success.
         # Only successful generations consume a slot and start the cooldown.
         if diary_hold and isinstance(result, dict):
@@ -5153,7 +5274,7 @@ async def step(request: Request, authorization: str | None = Header(None),
 
 
 def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, turn,
-            dynamic_web, diary_hold):
+            dynamic_web, diary_hold, floor=0):
     requested = model
     model = route_input(requested, upstream, plan)
     if requested == HAIKU and model != requested:
@@ -5241,10 +5362,14 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, 
         if billable:
             points = WEB_QUERY_POINTS * billable if dynamic_web else points + LEGACY_WEB_SURCHARGE
     from_pack = 0
+    held = False
     if diary or issue:
         points = 0                                   # tokens still counted below
     else:                                            # plan/gift, expiring tutorial rewards, then packs
-        points, from_pack = get_usage().settle_answer(user, period, plan["points"], points, breakdown=True)
+        hold = ("resume-" + os.urandom(16).hex(), _pause_floor(online, period), floor)
+        charged, from_pack = get_usage().settle_answer(user, period, plan["points"], points,
+                                                       hold=hold, breakdown=True)
+        held = charged is None
     if diary_hold:
         # Persist spend before releasing the lease, even for a truncated reply.
         # Failures without a provider response consume neither budget nor a run.
@@ -5265,11 +5390,18 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, 
     if issue and diary:
         # Fail without consuming an organization slot or starting its cooldown.
         return JSONResponse({"error": {"code": 502, "message": message}}, status_code=502)
-    return {"model": model, **_status(user, plan, tz_of(x_tz_offset)), "points": points,
-            "credits_spent": from_pack, "usd": round(usd, 5),
-            **({"web_queries": billable, "pricing": "per_query_v1" if dynamic_web else "legacy"} if online else {}),
-            **({"chat_diagnostics": chat_stats} if chat_stats else {}),
-            "response": data, **({"news_diagnostics": news_stats} if news_stats is not None else {})}
+    result = {"model": model, "response": data,
+              **({"web_queries": billable, "pricing": "per_query_v1" if dynamic_web else "legacy"} if online else {}),
+              **({"chat_diagnostics": chat_stats} if chat_stats else {}),
+              **({"news_diagnostics": news_stats} if news_stats is not None else {})}
+    if held:
+        now = int(time.time())
+        pending = dict(receipt=hold[0], required=points, expires_at=now + RESUME_TTL, result=result)
+        raw = json.dumps(pending, separators=(",", ":"), ensure_ascii=False).encode()
+        token = _resume_box(user, online).encrypt_at_time(raw, now).decode("ascii")
+        return _insufficient(online, points, token, pending["expires_at"])
+    return {**result, **_status(user, plan, tz_of(x_tz_offset)), "points": points,
+            "credits_spent": from_pack, "usd": round(usd, 5)}
 
 
 # The admin surface is served by the relay, never by public GitHub Pages.

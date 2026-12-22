@@ -6,7 +6,7 @@ enum CloudProblem: LocalizedError, Equatable {
     case credentials, googleOnly, googleFailed, useEmail, secondFactor, wrongCode, expired, restricted
     case googleUnavailable, googleAuthorization, googleExpired, googleUnverified, inviteRequired
     case quota, busy, network, malformed, size, chooseImageModel, noText, incomplete
-    case storage, billing, appInactive
+    case storage, billing, appInactive, resumeExpired
     case maintenance(Int)
 
     var errorDescription: String? {
@@ -34,7 +34,9 @@ enum CloudProblem: LocalizedError, Equatable {
         case .wrongCode: return wording("Enter a fresh authenticator code.", "请使用身份验证器中的新验证码。")
         case .expired: return wording("Sign in to DeskMemory again.", "请重新登录 DeskMemory。")
         case .restricted: return wording("Check your plan and available models.", "请检查订阅和可用模型。")
-        case .quota: return wording("No AI points left. Check your balance.", "AI 点数已用完，请查看余额。")
+        case .quota: return wording("Not enough credits to continue.", "点数不足，暂时无法继续。")
+        case .resumeExpired: return wording("This pause expired. Review the draft before sending again.",
+                                            "暂停已过期，请检查草稿后重新发送。")
         case .busy: return wording("Please wait before trying again.", "请稍后再试。")
         case .network: return wording("Check your connection and try again.", "请检查网络后重试。")
         case .malformed: return wording("Couldn’t verify the server response.", "无法验证服务器响应。")
@@ -109,11 +111,16 @@ enum ChatRelay {
         // DeskMemory session error should clear this iPhone's credentials.
         if path == "/v1/step", body["error"] != nil, status == 401 || status == 403 { return .incomplete }
         if status == 401 { return .expired }
+        if path == "/v1/step", status == 410, body["detail"] as? String == "resume_expired" {
+            return .resumeExpired
+        }
         if path.hasPrefix("/v1/billing/") { return .billing }
         if [402, 403].contains(status) { return .restricted }
         if status == 413 { return .size }
         if status == 429 {
-            return (body["detail"] as? String)?.contains("points are used up") == true ? .quota : .busy
+            guard path == "/v1/step", body["error"] == nil, let detail = body["detail"] as? String else { return .busy }
+            return detail.contains("points are used up") || detail == "Insufficient points to finish answer"
+                || detail == "Insufficient points for web search" ? .quota : .busy
         }
         if status == 503 { return .busy }
         return path == "/v1/step" ? .incomplete : .network
@@ -196,7 +203,7 @@ enum ChatRelay {
             """
         let maxBytes = ["gemini-3.5-flash-lite", "claude-haiku-5-5"].contains(selected) ? 2_000_000 : 200_000
         while true {
-            let object: JSON = ["model": selected, "contents": contents, "systemInstruction": ["parts": [["text": instructions]]],
+            let object: JSON = ["allow_pause": true, "model": selected, "contents": contents, "systemInstruction": ["parts": [["text": instructions]]],
                                 "generationConfig": ["maxOutputTokens": 4096]]
             let data = try JSONSerialization.data(withJSONObject: object, options: [.withoutEscapingSlashes])
             if data.count <= maxBytes { return data }
@@ -347,10 +354,12 @@ final class ChatCloud: ObservableObject {
         catch { issue = CloudProblem.storage.localizedDescription }
     }
 
-    private func perform(_ path: String, data: Data?, auth: String?) async throws -> ChatRelay.JSON {
+    private func perform(_ path: String, data: Data?, auth: String?,
+                         onQuota: ((ChatRelay.JSON) throws -> Void)? = nil) async throws -> ChatRelay.JSON {
         try Task.checkCancellation()
         let id = generation
         var request = URLRequest(url: URL(string: ChatRelay.origin + path)!)
+        if path == "/v1/me" { request.cachePolicy = .reloadIgnoringLocalCacheData }
         request.httpMethod = data == nil ? "GET" : "POST"
         request.timeoutInterval = path == "/v1/step" ? 75 : 25
         request.httpBody = data
@@ -373,6 +382,10 @@ final class ChatCloud: ObservableObject {
                 throw error
             }
             let problem = ChatRelay.failure(path, status: code, body: dictionary ?? [:])
+            if problem == .quota, let dictionary {
+                lastProfileLoad = nil
+                try onQuota?(dictionary)
+            }
             if problem == .expired, let auth, auth == token {
                 signOut()
                 issue = problem.localizedDescription
@@ -561,26 +574,74 @@ final class ChatCloud: ObservableObject {
         catch { if generation == session { issue = error.localizedDescription } }
     }
 
+    // Kept only in the approved chat. An already generated answer resumes from
+    // an opaque ticket, never by resending the original inference.
+    struct PausedStep {
+        let id = UUID()
+        let required: Int
+        let model: String
+        fileprivate let login: UUID
+        fileprivate let body: Data
+        let ticketed: Bool
+    }
+
+    func canResume(_ step: PausedStep) -> Bool {
+        guard signedIn, generation == step.login, !loading, issue == nil, me["ai"] as? Bool != false,
+              let loaded = lastProfileLoad, (0..<45).contains(Date().timeIntervalSince(loaded)),
+              let balance = MembershipStatus(me), balance.user == email, balance.total >= step.required else { return false }
+        return step.ticketed || models.contains(step.model)
+    }
+
     // Called only after the composer has the user's cloud consent for this chat.
     // A billable POST is never automatically retried or sent as a local fallback.
     func ask(question: String, history: [Turn], attachments: [ChatAttachment],
-             sources: [Record], model: String, stillApproved: @MainActor () -> Bool = { true }) async throws -> Answer {
+             sources: [Record], model: String, resuming step: PausedStep? = nil,
+             onPause: ((PausedStep) -> Void)? = nil,
+             stillApproved: @MainActor () -> Bool = { true }) async throws -> Answer {
         guard let token else { throw CloudProblem.expired }
         guard foreground() else { throw CloudProblem.appInactive }
         guard !answering else { throw CloudProblem.busy }
         let session = generation
         answering = true
         defer { if generation == session { answering = false } }
-        if me.isEmpty { _ = try await request("/v1/me") }
-        let available = models
-        let data = try await Task.detached(priority: .userInitiated) {
-            try ChatRelay.payload(question: question, history: history, attachments: attachments,
-                                  sources: sources, model: model, models: available)
-        }.value
+        let data: Data
+        if let step {
+            guard step.login == session, step.model == model, stillApproved() else { throw CloudProblem.resumeExpired }
+            // Another device can spend these credits after the button became enabled.
+            lastProfileLoad = nil
+            _ = try await request("/v1/me")
+            guard canResume(step) else { throw CloudProblem.quota }
+            data = step.body
+        } else {
+            if me.isEmpty { _ = try await request("/v1/me") }
+            let available = models
+            data = try await Task.detached(priority: .userInitiated) {
+                try ChatRelay.payload(question: question, history: history, attachments: attachments,
+                                      sources: sources, model: model, models: available)
+            }.value
+        }
         // The user may cancel, disconnect or change accounts while preparing a large attachment.
         guard !Task.isCancelled, generation == session, stillApproved() else { throw CancellationError() }
         guard foreground() else { throw CloudProblem.appInactive }
-        let reply = try await perform("/v1/step", data: data, auth: token)
+        let reply = try await perform("/v1/step", data: data, auth: token) { error in
+            guard let onPause else { return }
+            let reported = MembershipStatus.integer(error["required_points"])
+            let required = reported ?? step?.required ?? 1
+            guard required > 0, error["required_points"] == nil || reported != nil else { throw CloudProblem.malformed }
+            if let raw = error["resume_id"] {
+                guard let id = raw as? String, !id.isEmpty, reported != nil else { throw CloudProblem.malformed }
+                let body = try JSONSerialization.data(withJSONObject: ["allow_pause": true, "resume_id": id] as ChatRelay.JSON)
+                onPause(PausedStep(required: required, model: model, login: session, body: body, ticketed: true))
+            } else {
+                // A pre-provider rejection has no ticket. Retry only the exact
+                // approved bytes, keeping an existing ticket if one was sent.
+                guard step?.ticketed == true || error["detail"] as? String != "Insufficient points to finish answer"
+                        || (error["paused"] as? Bool == true && error["quota"] as? String == "points" && reported != nil)
+                    else { throw CloudProblem.incomplete }
+                onPause(PausedStep(required: required, model: model, login: session, body: data,
+                                   ticketed: step?.ticketed == true))
+            }
+        }
         var profile = me
         for field in ["points_used", "points_limit", "credits", "plan", "resets_at"] {
             if let value = reply[field] { profile[field] = value }

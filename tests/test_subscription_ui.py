@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from deskmemory.plan_terms import CHANGES, plan_copy
+
 
 @pytest.fixture(scope="module")
 def js():
@@ -18,7 +20,7 @@ def js():
         return app[start:app.index(b, start)]
 
     return "\n".join([
-        (root / "site/plans.js").read_text(encoding="utf8"),
+        plan_copy((root / "site/plans.js").read_text(encoding="utf8")),
         part("const I18N =", "// a change that didn't go through"),
         part("const freePlan =", "// 12-09: signed out"),
         part("const LOCALE =", "let usageHidden"),
@@ -585,7 +587,9 @@ me={...base,per:"month",billing_cycle:"year",resets_at:now+86400*12,billing_unti
     diary_limit:30,diary_used:7,diary_resets_at:now+3600};
 assert.ok(subscriptionHtml().includes(when(me.resets_at)));
 assert.ok(subscriptionHtml().includes("subscription date"));
-assert.ok(DeskPlans.html("en",true).includes("Up to 30/day"));
+for(const label of ["Up to 2/day for 30 days", "Up to 6/day", "Up to 12/day", "One-time purchases"])
+  assert.ok(DeskPlans.html("en",true).includes(label));
+assert.ok(DeskPlans.html("zhs",false).includes("原套餐续费保留原额度"));
 assert.ok(DeskPlans.html("zhs",false).includes("每月重置"));
 assert.ok(DeskPlans.html("zht",true).includes("每日次數與預算"));
 me.cancels=true;
@@ -608,3 +612,10 @@ await diaryCall(async()=>({quota:"diary",error:"count"}),true);
 assert.equal(me.diary_used,30);
 assert.ok(diaryFull());
 """)
+
+
+def test_desktop_plan_preview_matches_the_prepared_site():
+    script = (Path(__file__).parents[1] / "site/plans.js").read_text(encoding="utf-8")
+    prepared = plan_copy(script)
+    assert plan_copy(prepared) == prepared
+    assert all(old not in prepared and new in prepared for old, new in CHANGES)

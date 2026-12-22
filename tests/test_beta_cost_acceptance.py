@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from server import relay as r
 from server.tests.test_relay import fake_firestore_client
 from tools import check_beta_costs as qa
+from tools import check_beta_pause as pause
 
 
 @pytest.mark.parametrize("stamp", ["2026-01-01", "2028-02-29", "2026-12-31"])
@@ -55,6 +56,11 @@ def sandbox(monkeypatch):
             assert not target.get().exists
             target.set(data)
 
+        def update(self, target, data, option):
+            snap = target.get()
+            assert snap.exists and option == snap.update_time
+            target.set({**snap.to_dict(), **data})
+
         def delete(self, target, option):
             assert option == target.get().update_time
             target.delete()
@@ -63,6 +69,7 @@ def sandbox(monkeypatch):
             pass
 
     db.batch = Batch
+    db.project = qa.dm.PROJECT
     db.write_option = lambda last_update_time: last_update_time
     monkeypatch.setattr(qa, "rows", find)
     monkeypatch.setattr(r, "usage", r.FirestoreUsage(db))
@@ -141,3 +148,42 @@ def test_logging_check_scoped_to_candidate(monkeypatch, capsys):
     monkeypatch.setattr(qa.dm, "run", denied)
     qa.check_logs("candidate")
     assert "UNVERIFIED" in capsys.readouterr().out
+
+
+def test_beta_pause_pinned_and_zero_provider_use(sandbox, monkeypatch, capsys):
+    s = sandbox
+    monkeypatch.delenv("FIRESTORE_EMULATOR_HOST", raising=False)
+    sha = "a" * 40
+    revision = "dm-" + sha[:9] + "-123456"
+    actions = []
+    monkeypatch.setattr(pause.dm, "check", lambda url: actions.append(url))
+    monkeypatch.setattr(qa, "check_logs", lambda name: actions.append(name))
+
+    def main(prefix=None, setup=False, *, expected_old):
+        actions.append((prefix, setup, expected_old))
+        return qa.dm.SERVICE + "-" + revision
+
+    monkeypatch.setattr(pause.dm, "main", main)
+    monkeypatch.setattr(pause.secrets, "token_hex", lambda n: "f" * (2*n))
+    unrelated = s.db.collection("accounts").document("customer@example.com")
+    unrelated.set({"plan": "pro"})
+    pause.deploy(s.db, sha)
+    assert actions == [qa.URL, (sha, False, "dm-7db6c9a23-d1b1ac"), qa.URL,
+                       (None, False, revision), qa.dm.SERVICE + "-" + revision]
+    assert not s.calls and not s.mail
+    assert unrelated.get().to_dict() == {"plan": "pro"}
+    for cycle in ("month", "year"):
+        user = qa.user_for(s.run, cycle)
+        assert not s.db.collection("accounts").document(user).get().exists
+        assert not qa.rows(s.db, "usage", user)
+    output = capsys.readouterr().out
+    assert "Silver Harbor" in output and "SKIP paid web" in output
+
+
+def test_beta_pause_blocks_wrong_target_and_short_commit(sandbox, monkeypatch):
+    monkeypatch.setattr(pause.dm, "check", lambda *_: pytest.fail("unexpected network call"))
+    with pytest.raises(RuntimeError, match="full 40"):
+        pause.deploy(sandbox.db, "a" * 7)
+    sandbox.db.project = "other"
+    with pytest.raises(RuntimeError, match="database"):
+        pause.deploy(sandbox.db, "a" * 40)

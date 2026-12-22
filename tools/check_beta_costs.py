@@ -80,7 +80,7 @@ def cleanup(db, run, cycle):
 
 
 @contextmanager
-def fixture(db, run, cycle):
+def fixture(db, run, cycle, *, pause=False):
     now = datetime.now(timezone.utc)
     annual = cycle == "year"
     user = user_for(run, cycle)
@@ -93,12 +93,19 @@ def fixture(db, run, cycle):
                 invoice_start=start, invoice_end=end, until=end + 86400, credit_seed=seed,
                 cost_receipt=dict(revenue_cents=amount, paid_cents=amount),
                 auth={"pw": hash_password(password)}, acceptance=MARKER + run)
+    if pause and not annual:
+        acct["diary_version"] = 2
     batch = db.batch()
     batch.create(db.collection("accounts").document(user), acct)
     key = seed + "-0"
     values = ({key: 9000, "credits-bought": 3000, "credits-used": 10} if annual else
               {key: 8981, "member-cost-" + key: 8_366_359,
                "cost-diary-" + now.date().isoformat(): 150000})
+    if pause:
+        # Compare an existing annual grant and a new monthly grant at the same
+        # daily cost. Do not prime the separate loss-notification experiment.
+        values = values if annual else {key: 8981}
+        values["cost-diary-" + now.date().isoformat()] = 40_000
     for day, n in values.items():
         batch.create(db.collection("usage").document(user + "|" + day), dict(user=user, day=day, n=n))
     batch.commit()

@@ -51,7 +51,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import consent, diagnostics
+from . import consent, diagnostics, paused
 from . import notes as notes_mod
 from .config import Config
 from .crash import submit_report
@@ -139,6 +139,7 @@ def page_html(data_dir) -> bytes:
     theme = theme if theme in THEMES else "system"
     font = font if font in FONTS else "m"
     # Embed both shared assets locally. The desktop WebView never contacts the website.
+    from .plan_terms import plan_copy
     assets = PAGE.parents[2] / "site"
     page = PAGE.read_bytes()
     if not getattr(sys, "frozen", False):
@@ -146,7 +147,7 @@ def page_html(data_dir) -> bytes:
     page = page.replace(b'<link rel="stylesheet" href="../../site/plans.css">',
                         b"<style>" + (assets / "plans.css").read_bytes() + b"</style>")
     page = page.replace(b'<script src="../../site/plans.js"></script>',
-                        b"<script>" + (assets / "plans.js").read_bytes() + b"</script>")
+                        b"<script>" + plan_copy((assets / "plans.js").read_text(encoding="utf-8")).encode("utf-8") + b"</script>")
     return page.replace(b"<html ", f'<html data-theme="{theme}" data-font="{font}" '.encode(), 1)
 ATTACH_CHARS = 20_000  # of an attached text file
 RATE_MIN_DAYS = 7     # days with recordings before we ever ask for a rating
@@ -287,7 +288,7 @@ def _preview_me(state: str, base: dict) -> dict:
            else month.replace(month=month.month + 1)).timestamp()
     pro = {"plan": "pro", "why": "paid", "ai": True, "per": "month", "points_limit": 9000,
            "points_used": 1830, "resets_at": nxt, "plan_until": nxt, "diary_used": 5,
-           "diary_limit": 30, "credits": 0, "cancels": False}
+           "diary_limit": 6, "credits": 0, "cancels": False}
     states = {
         "free": {"plan": "free", "why": "free", "ai": False, "per": "month", "points_limit": 0,
                  "points_used": 0, "credits": 0, "diary_limit": 0, "plan_until": None},
@@ -297,13 +298,13 @@ def _preview_me(state: str, base: dict) -> dict:
                  "welcome": {"pending": True, "days": 30, "points": 1000, "after_min": WELCOME_AFTER_MIN}},
         "welcome": {**pro, "plan": "welcome", "why": "welcome", "per": "gift", "points_limit": 1000,
                     "points_used": 120, "plan_until": now + 29 * 86400, "resets_at": None, "diary_until": now + 29 * 86400,
-                    "diary_limit": 8, "diary_used": 2},
+                    "diary_limit": 2, "diary_used": 1},
         "pro": pro,
         "pro86": {**pro, "points_used": 7740},
         "out": {**pro, "points_used": 9000},
         "credits": {**pro, "points_used": 9000, "credits": 2998, "credits_until": None},
         "cancel": {**pro, "cancels": True},
-        "max": {**pro, "plan": "max", "points_limit": 60000, "points_used": 12000, "diary_limit": 50},
+        "max": {**pro, "plan": "max", "points_limit": 60000, "points_used": 12000, "diary_limit": 12},
     }
     if state == "guest":                       # signed out: only what the page needs to draw that
         return {"login": base.get("login"), "ai_enabled": base.get("ai_enabled"), "has_token": False,
@@ -384,6 +385,7 @@ class Api:
         self._cloud: dict = {}                          # 12-09: turning on cloud backup, step by step
         self._restore: dict = {}                        # 12-09: Settings > Backup & restore, step by step
         self._clean_status = {"running": False}
+        self._paused = paused.PausedAsks(data_dir)
         self._chat_progress = {}
         self._progress_lock = threading.Lock()
         self._refresh_lock = threading.Lock()
@@ -776,9 +778,9 @@ class Api:
                 "SELECT MIN(ts) FROM captures WHERE app IS NOT ?", (UPLOAD_APP,)).fetchone()
         return first is None or now - first < self.GIFT_FRESH_DAYS * 86400
 
-    def me(self) -> dict:
+    def me(self, *, fresh=False) -> dict:
         p = self._preview()
-        real = self._me_real()
+        real = self._me_real(fresh=True) if fresh else self._me_real()
         if real.get("signed_in") or real.get("has_token"):
             with self.store.lock:
                 if self.store.get_meta("acct:ever") != "1":
@@ -802,7 +804,7 @@ class Api:
             self.store.set_meta("dev:preview", "" if state == "off" else state)
         return self.me()
 
-    def _me_real(self) -> dict:
+    def _me_real(self, *, fresh=False) -> dict:
         """Who is signed in, the plan and the models it allows (from the relay)."""
         from . import ask
         s = self._settings()
@@ -820,7 +822,7 @@ class Api:
             return {**base, "signed_in": False}
         session = hashlib.sha256(f"{s.ai_relay_url}\0{token}".encode()).digest()
         cached = self._me
-        if cached and time.time() - cached[0] < 60 and cached[1] == session:
+        if not fresh and cached and time.time() - cached[0] < 60 and cached[1] == session:
             info = cached[2]
         else:
             try:
@@ -2135,6 +2137,8 @@ class Api:
                     # account's memory can come to this computer right after signing in
                     ok = google_login(Config(data_dir=self.data_dir), url, drive=True, progress=stage)
                 if ok:
+                    with self.store.lock:
+                        self._paused.prune(all_items=True)
                     self._claimed = self._switched = False
                     self.login_state = {"running": False, "error": ""}
                 else:
@@ -2156,6 +2160,8 @@ class Api:
         from .privacy import save_settings
         if r.get("token"):
             with self._session_guard:
+                with self.store.lock:
+                    self._paused.prune(all_items=True)
                 ask.save_relay_token(self.data_dir, r["token"])
                 self._claimed = self._switched = False
             s = self._settings()
@@ -2605,6 +2611,7 @@ class Api:
         if not preview:
             with self.store.lock:
                 self.store.set_meta("suggestions", "")
+                self._paused.prune(all_items=True)
         if isinstance(body.get("ranges"), list) and not body.get("all"):
             ranges = [(float(a), float(b)) for a, b in body["ranges"][:2000] if float(b) > float(a)]
             if preview:
@@ -2794,6 +2801,7 @@ class Api:
         if op == "add" and body.get("purge"):
             self._use_ticket(body.get("ticket"))
             with self.store.lock:
+                self._paused.prune(all_items=True)
                 self.store.conn.execute("PRAGMA secure_delete = ON")
                 ids = self._past(kind, value)
                 if ids is not None:
@@ -2875,6 +2883,7 @@ class Api:
             save_settings(self.data_dir, s)
         with self.store.lock:
             self.store.set_meta("ui:cloud_ask", "")
+            self._paused.prune(all_items=True)
         from . import ask
         p = Path(self.data_dir) / ask.RELAY_TOKEN_FILE
         if p.exists():
@@ -3303,19 +3312,70 @@ class Api:
                         return players
         return players
 
+    def _ask_session(self):
+        from .ask import RELAY_TOKEN_FILE, load_ai_key
+        cfg = self._settings()
+        if cfg.ai_provider != "relay":
+            return ""
+        return paused.session(cfg.ai_relay_url, load_ai_key(self.data_dir, RELAY_TOKEN_FILE))
+
     def ask(self, question: str, chat: str = "", model: str = "", attach: dict | None = None,
-            *, online: bool = False, interactive: bool = False) -> dict:
+            *, online: bool = False, interactive: bool = False, resume_id: str = "",
+            cancel_resume: bool = False) -> dict:
+        if not resume_id and not cancel_resume:
+            return self._ask(question, chat, model, attach, online, interactive)
+        if not cancel_resume and (interactive is not True or self._preview()):
+            return {"error": "resume_expired"}
+        # The page knows only a random local handle. Never replace a stored
+        # question or model with fields supplied in a Continue request.
+        owner = self._ask_session()
+        with self.store.lock:
+            saved = self._paused.load(self.store.key, resume_id, owner, chat)
+            if not saved:
+                return {"error": "resume_expired"}
+            if resume_id in self._paused.running:
+                return {"error": "resume_busy"}
+            if cancel_resume:
+                if chat:
+                    self._finish_turn(chat, dict(saved["turn"], error="resume_cancelled",
+                                      points=saved["pause"]["points"], online=saved["online"]), resume_id)
+                self._paused.discard(resume_id)
+                return {"cancelled": True}
+            self._paused.running.add(resume_id)
+        try:
+            return self._ask(saved["turn"]["q"], chat, saved["model"], None, saved["online"], True, saved)
+        finally:
+            with self.store.lock:
+                self._paused.running.discard(resume_id)
+
+    def _ask(self, question, chat, model, attach, online, interactive, saved=None):
         from .__main__ import make_asker
-        from .ask import ProviderError, scope
+        from .ask import ProviderError, RelayProvider, scope
         from .config import Config
         # Check the real plan before reading private context or writing a turn.
         # A preview never grants access, and a paid pack works independently.
         cfg = self._settings()
+        account = {}
+        generation = self._paused.generation
+        handle = saved["pause"]["resume_id"] if saved else secrets.token_hex(16)
         explicit = interactive is True and bool(question.strip()) and cfg.ai_provider == "relay"
-        if (cfg.ai_enabled or explicit) and cfg.ai_provider == "relay":
+        if saved:
+            if not explicit:
+                return {"error": "resume_expired"}
+            account = self._me_real(fresh=True)
+            remaining = paused.available(account)
+            if self._ask_session() != saved["owner"]:
+                return {"error": "resume_expired"}
+            if remaining is None:
+                return dict(saved["pause"], balance_unverified=True)
+            if saved.get("user") and account.get("user") != saved["user"]:
+                return {"error": "resume_expired"}
+            if remaining < saved["pause"]["required_points"]:
+                return dict(saved["pause"], resets_at=account.get("resets_at"))
+        elif (cfg.ai_enabled or explicit) and cfg.ai_provider == "relay":
             account = self._me_real()
-            if self._preview() == "gift" or (_pending_gift(account) and account.get("why") != "credits"):
-                return {"error": "gift_pending"}
+        if account and (self._preview() == "gift" or (_pending_gift(account) and account.get("why") != "credits")):
+            return {"error": "gift_pending"}
         asker, why = make_asker(Config(data_dir=self.data_dir), self.store,
                                 relay_model="" if model == "auto" else model, interactive=explicit)
         if not asker:
@@ -3325,11 +3385,26 @@ class Api:
             asker.auto = None
             asker.provider.model = model
         asker.lang = cfg.ui_lang
+        provider = asker.provider
+        owner = ""
+        if isinstance(provider, RelayProvider):
+            owner = paused.session(provider.url, provider.key)
+            provider.allow_pause = True
+        if saved:
+            if owner != saved["owner"] or generation != self._paused.generation:
+                return {"error": "resume_expired"}
+            provider.resume_id = saved["ticket"]
+            provider.spent = saved["pause"]["points"]
+            provider.thinking = saved["thinking"]
+        elif owner:
+            remaining = paused.available(account)
+            if remaining is not None and remaining < (20 if online else 1):
+                provider.quota_reached = "points"
         clips = []
         if online:
             if attach or not question.strip() or len(question) > 1200:
                 return {"error": "Invalid web query"}
-        if (not online and self.clips and self.clips.history.prefs.get("ai") == "1"
+        if (not saved and not online and self.clips and self.clips.history.prefs.get("ai") == "1"
                 and not scope.preflight(question, supplied=bool(attach))):
             clips = self.clips.history.matches(question)
             if clips:
@@ -3346,10 +3421,16 @@ class Api:
         history = [(x["q"], x["answer"], x["memory"]) if x.get("memory") else (x["q"], x["answer"])
                    for x in turns if x.get("answer")]
         att_name = (attach or {}).get("name", "") if attach else ""
-        if chat:
+        turn_info = saved["turn"] if saved else {"q": question, "att": att_name, "ts": time.time()}
+        number = len(turns) + 1
+        if saved and chat:
+            number = next((i for i, t in enumerate(turns, 1) if t.get("resume_id") == handle), None)
+            if number is None:
+                return {"error": "resume_expired"}
+        if chat and not saved:
             # 12-09: the question is saved the moment you send it (the chat shows up in the list
             # right away, "answering…"), so leaving the page and coming back never loses it
-            if not self._save_turn(chat, question, {"q": question, "att": att_name, "ts": time.time(), "pending": True}):
+            if not self._save_turn(chat, question, dict(turn_info, pending=True, _request=handle)):
                 lang = self._settings().ui_lang
                 return {"error": {"zh-Hans": "已达 300 个对话。请继续已有对话或删除不用的对话。",
                                   "zh-Hant": "已達 300 個對話。請繼續現有對話或刪除不用的對話。"
@@ -3369,16 +3450,42 @@ class Api:
 
             asker.on_stage = stage
         try:
-            a = asker.online(question, cfg.ui_lang) if online else asker.ask(full, history=history)
+            if online:
+                a = asker.online(question, cfg.ui_lang)
+            elif saved:
+                a = asker.continue_ask(saved["checkpoint"])
+            else:
+                a = asker.ask(full, history=history)
         except Exception as e:                       # ProviderError, or anything: never leave it "answering"
             if not getattr(e, "quota", None) and not getattr(e, "maintenance", False):
                 diagnostics.record(self.data_dir, "ai", e)
             failure = {"error": str(e)}
             if getattr(e, "quota", None) == "points":
-                failure["quota"] = "points"
-                failure["points"] = getattr(asker.provider, "spent", 0)
-            if chat:
-                self._finish_turn(chat, {"q": question, "att": att_name, "ts": time.time(), **failure})
+                failure.update(quota="points", points=getattr(provider, "spent", 0))
+                if owner:
+                    expires = saved["pause"]["expires_at"] if saved else time.time() + paused.TTL
+                    failure.update(paused=True, resume_id=handle, online=online,
+                                   required_points=getattr(e, "required_points", 20 if online else 1),
+                                   resets_at=account.get("resets_at"),
+                                   expires_at=min(expires, getattr(e, "expires_at", expires)))
+                    state = dict(chat=chat, turn=turn_info, owner=owner, user=account.get("user"), pause=failure,
+                                 model=provider.model, thinking=provider.thinking, online=online,
+                                 ticket=provider.resume_id, checkpoint=None if online else asker.checkpoint)
+                    with self.store.lock:
+                        if generation != self._paused.generation or self._ask_session() != owner:
+                            return {"error": "resume_expired"}
+                        self._paused.save(self.store.key, handle, state)
+                    self._me = None
+            elif saved and isinstance(e, ProviderError) and e.code != 410 and (
+                    provider.resume_id or provider.spent == saved["pause"]["points"]):
+                # A failed connection or transient provider error leaves the
+                # original ticket usable. Never submit it on a retry timer.
+                return dict(saved["pause"], balance_unverified=True)
+            if chat and not self._finish_turn(chat, {**turn_info, **failure}, handle):
+                self._paused.discard(handle)
+                return {"error": "resume_expired"}
+            if saved and not failure.get("paused"):
+                self._paused.discard(handle)
             if not isinstance(e, ProviderError):
                 raise
             return failure
@@ -3400,19 +3507,21 @@ class Api:
         out = {"clips": clips, "answer": a.text, "sources": src, "files": getattr(a, "files", []), "sites": getattr(a, "sites", []),
                "sent": a.sent, "steps": a.steps,
                "s": round(time.perf_counter() - t0, 1), "model": a.model,
-               "points": getattr(asker.provider, "spent", 0 if a.model == "DeskMemory" else None), "turn": len(turns) + 1}
+               "points": getattr(asker.provider, "spent", 0 if a.model == "DeskMemory" else None), "turn": number}
         if online:
             out.update(online=True, widget=a.widget)
         if getattr(asker.provider, "quota_reached", None) == "points":
             out["quota"] = "points"
         if chat:      # kept for the Chats page ("sent", the context shown once, is not kept)
-            turn = {"q": question, "att": att_name, "ts": time.time(),
+            turn = {**turn_info,
                     **{k: out[k] for k in ("answer", "sources", "files", "sites", "steps", "s", "model", "points")}}
             if getattr(a, "memory", None):
                 turn["memory"] = a.memory
             if online:
                 turn.update(online=True, widget=a.widget)
-            self._finish_turn(chat, turn)
+            self._finish_turn(chat, turn, handle)
+        if saved:
+            self._paused.discard(handle)
         return out
 
     # ---- small things the page remembers (12-08): e.g. "the welcome was shown" -------------
@@ -3686,25 +3795,18 @@ class Api:
 
     PENDING_MAX = 300      # an "answering…" turn older than this: the app was closed while it waited
 
-    def _finish_turn(self, chat: str, turn: dict) -> None:
-        """Put the answer (or the error) in place of the newest "answering…" turn."""
-        with self.store.lock:
+    def _finish_turn(self, chat: str, turn: dict, handle: str) -> bool:
+        """Replace only this exact pending/paused turn. Never recreate a deleted chat."""
+        with self.store.lock, self.store.conn:
             row = self.store.conn.execute("SELECT turns FROM chats WHERE id = ?", (chat,)).fetchone()
             turns = json.loads(row[0]) if row else []
-            for i in range(len(turns) - 1, -1, -1):
-                if turns[i].get("pending") and turns[i].get("q") == turn.get("q"):
+            for i, current in enumerate(turns):
+                if (current.get("_request") or current.get("resume_id")) == handle:
                     turns[i] = turn
-                    break
-            else:
-                turns.append(turn)
-            with self.store.conn:
-                if row:
                     self.store.conn.execute("UPDATE chats SET turns = ?, updated = ? WHERE id = ?",
                                             (json.dumps(turns, ensure_ascii=False), time.time(), chat))
-                else:
-                    self.store.conn.execute("INSERT INTO chats VALUES (?, ?, ?, ?, ?)",
-                                            (chat, str(turn.get("q", "")).strip()[:80], time.time(), time.time(),
-                                             json.dumps(turns, ensure_ascii=False)))
+                    return True
+            return False
 
     def _settle(self, turns: list) -> list:
         """An "answering…" turn left from a closed app can't finish any more: say so."""
@@ -3819,6 +3921,13 @@ class Api:
         if not row:
             return None
         turns = self._settle(json.loads(row[3] or "[]"))
+        owner = self._ask_session() if any(t.get("paused") for t in turns) else ""
+        for turn in turns:
+            turn.pop("_request", None)
+            if turn.get("paused") and not self._paused.load(self.store.key, turn.get("resume_id"), owner, chat):
+                turn["error"] = "resume_expired"
+                for key in ("paused", "resume_id", "quota", "expires_at", "required_points", "resets_at"):
+                    turn.pop(key, None)
         # 12-11: a picture may have been cleaned up since the answer: say so now, with a stand-in
         with self.store.lock:
             for tn in turns:
@@ -4097,7 +4206,11 @@ class Api:
 
     def chat_delete(self, body: dict) -> dict:
         with self.store.lock, self.store.conn:
-            self.store.conn.execute("DELETE FROM chats WHERE id = ?", (str(body.get("id", ""))[:40],))
+            chat = str(body.get("id", ""))[:40]
+            row = self.store.conn.execute("SELECT turns FROM chats WHERE id = ?", (chat,)).fetchone()
+            for turn in json.loads(row[0]) if row else []:
+                self._paused.discard(turn.get("resume_id"))
+            self.store.conn.execute("DELETE FROM chats WHERE id = ?", (chat,))
         return self.chat_list()
 
     def today(self, d: str) -> dict:
@@ -4607,7 +4720,9 @@ def make_handler(api: Api, token: str, port: int):
                                               str(body.get("model", ""))[:60],
                                               body.get("attach") if isinstance(body.get("attach"), dict) else None,
                                               online=body.get("online") is True,
-                                              interactive=body.get("interactive") is True))
+                                              interactive=body.get("interactive") is True,
+                                              resume_id=str(body.get("resume_id", "")),
+                                              cancel_resume=body.get("cancel_resume") is True))
                 if url.path == "/api/capture/consent":
                     return self._json(api.set_capture(body))
                 if url.path == "/api/history/import-past":
@@ -4858,9 +4973,7 @@ def make_handler(api: Api, token: str, port: int):
                 if url.path == "/api/login/status":          # cheap: the page asks often while you sign in
                     return self._json(dict(api.login_state))
                 if url.path == "/api/me":
-                    if qs.get("fresh"):                       # 12-11: just paid: ask the server now, not from the 60 s cache
-                        api._me = None
-                    return self._json(api.me())
+                    return self._json(api.me(fresh=True) if qs.get("fresh") else api.me())
                 if url.path == "/api/settings":
                     return self._json(api.settings())
                 if url.path == "/api/stats":

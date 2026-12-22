@@ -20,6 +20,19 @@ final class ChatSession: ObservableObject {
     @Published private(set) var sending: ChatTurn?
     @Published private(set) var unsaved: ChatThread?
     @Published private(set) var position = UUID()
+    // One approved, in-memory turn. Avoid persisting attachments, excerpts
+    // or a claim ticket alongside saved chats or recent questions.
+    private struct Pause {
+        let input: ChatTurn
+        let step: ChatCloud.PausedStep
+        let mode: UUID
+        let owner: String
+        let history: [Turn]
+        let sources: [Record]
+    }
+    @Published private var paused: Pause?
+    var pausedStep: ChatCloud.PausedStep? { paused?.step }
+    var pausedInput: ChatTurn? { paused?.input }
     private var request: Task<Void, Never>?
     private var ticket = UUID()
     private var consent: (model: String, owner: String)?
@@ -32,7 +45,7 @@ final class ChatSession: ObservableObject {
     }
     private var drafts = [String: Draft]()
     private var draftKey: String { selected ?? "new" }
-    var canSwitch: Bool { sending == nil && unsaved == nil }
+    var canSwitch: Bool { sending == nil && unsaved == nil && paused == nil }
 
     init(id: String? = nil) {
         self.selected = id
@@ -48,7 +61,7 @@ final class ChatSession: ObservableObject {
     }
 
     var canSend: Bool {
-        sending == nil && unsaved == nil &&
+        canSwitch &&
         (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty)
     }
     var needsConsent: Bool {
@@ -81,6 +94,7 @@ final class ChatSession: ObservableObject {
 
     func resetAccount() {
         stop()
+        paused = nil
         resetChoice()
     }
 
@@ -91,6 +105,7 @@ final class ChatSession: ObservableObject {
     }
 
     func open(_ id: String?) {
+        guard paused == nil else { return }
         guard selected != id else {
             if id == nil && canSwitch { resetChoice() }
             return
@@ -122,6 +137,7 @@ final class ChatSession: ObservableObject {
         drafts.removeValue(forKey: id)
         if selected == id {
             stop()
+            paused = nil
             unsaved = nil
             draft = ""
             attachments = []
@@ -144,12 +160,21 @@ final class ChatSession: ObservableObject {
         request?.cancel()
         request = nil
         ticket = UUID()
-        if let pending = sending {
+        if let pending = sending, paused == nil {
             draft = pending.q
             attachments = pending.attachments
             if !model.isEmpty { problem = CloudProblem.incomplete.localizedDescription }
         }
         sending = nil
+    }
+
+    func cancelPause() {
+        guard let pending = paused, sending == nil else { return }
+        paused = nil
+        draft = pending.input.q
+        attachments = pending.input.attachments
+        resetConsent()
+        problem = nil
     }
 
     func saveAgain(_ store: ChatStore) async {
@@ -191,9 +216,31 @@ final class ChatSession: ObservableObject {
             return
         }
         if approved != nil && !demo { consent = (model, cloud.email) }
+        let input = ChatTurn(q: question, answer: "", attachments: attachments)
+        start(input, connection: connection, store: store, cloud: cloud, resume: nil)
+    }
+
+    func resume(_ connection: Connection, store: ChatStore, cloud: ChatCloud) {
+        guard let paused, sending == nil, unsaved == nil, !connection.isDemo,
+              paused.owner == cloud.email, paused.mode == connection.modeID,
+              model == paused.step.model, cloud.canResume(paused.step) else { return }
+        start(paused.input, connection: connection, store: store, cloud: cloud, resume: paused)
+    }
+
+    private func start(_ input: ChatTurn, connection: Connection, store: ChatStore,
+                       cloud: ChatCloud, resume: Pause?) {
+        let demo = connection.isDemo
         let thread = current(in: store) ?? store.new()
         let previous = thread.turns.suffix(12).map { Turn(q: $0.q, answer: $0.answer, ts: $0.ts) }
-        let input = ChatTurn(q: question, answer: "", attachments: attachments)
+        if let resume {
+            guard (selected == nil || selected == thread.id), resume.history == previous,
+                  resume.sources.allSatisfy({ !store.isDeleted($0) && connection.chatContext.records.contains($0) })
+            else {
+                cancelPause()
+                problem = wording("Records changed. Review the draft before sending.", "记录已更改，请检查草稿后再发送。")
+                return
+            }
+        }
         let key = UUID(), mode = connection.modeID, strategy = model
         let owner = cloud.email
         ticket = key
@@ -208,8 +255,8 @@ final class ChatSession: ObservableObject {
                 if ticket == key { sending = nil; request = nil; position = UUID() }
             }
             do {
-                var sources: [Record] = []
-                if !demo {
+                var sources = resume?.sources ?? []
+                if !demo && resume == nil {
                     let matches = try await connection.chatEvidence(input.q)
                     sources = matches.filter {
                         $0.rowID != thread.id && !store.isDeleted($0) &&
@@ -223,10 +270,19 @@ final class ChatSession: ObservableObject {
                     result = Demo.ask(input.q)
                 } else {
                     guard owner == cloud.email else { throw CloudProblem.expired }
+                    let approvedSources = sources
+                    let date = connection.snapshotDate
                     result = try await cloud.ask(question: input.q, history: previous, attachments: input.attachments,
                                                  sources: sources, model: strategy,
+                                                 resuming: resume?.step,
+                                                 onPause: { [weak self] step in
+                                                     guard let self, self.ticket == key else { return }
+                                                     self.paused = Pause(input: input, step: step, mode: mode, owner: owner,
+                                                                         history: previous, sources: approvedSources)
+                                                 },
                                                  stillApproved: {
                                                      self.ticket == key && connection.modeID == mode &&
+                                                     connection.snapshotDate == date &&
                                                      self.model == strategy && cloud.email == owner
                                                  })
                 }
@@ -241,6 +297,7 @@ final class ChatSession: ObservableObject {
                                               attachments: input.attachments, sources: result.sources, ts: input.ts))
                 updated.updated = input.ts
                 problem = nil
+                paused = nil
                 // Retain the completed result on a disk error. Retry saving,
                 // never automatically repeat a billable model request.
                 sending = nil
@@ -248,6 +305,14 @@ final class ChatSession: ObservableObject {
                 await saveAgain(store)
             } catch {
                 guard ticket == key else { return }
+                let uncertain = paused?.step.ticketed == false && (error as? CloudProblem) == .incomplete
+                if paused != nil, (error as? CloudProblem) != .resumeExpired, !uncertain {
+                    if !(error is CancellationError), (error as? CloudProblem) != .quota {
+                        problem = error.localizedDescription
+                    }
+                    return
+                }
+                if paused != nil { paused = nil; resetConsent() }
                 draft = input.q
                 attachments = input.attachments
                 if !(error is CancellationError) { problem = error.localizedDescription }

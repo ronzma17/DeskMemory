@@ -33,6 +33,9 @@ PRODUCT_FACTS = f"""Facts about DeskMemory (the only source for questions about 
   claiming. Earlier lifetime grants keep their terms. AI summaries, weekly reports and to-do checks
   are included for 30 days from the claim, independent of Credits. Pick Haiku, Flash-Lite or Sonnet
   in Ask and Chat. Only Pro and Max can change the diary model.
+  New Gift, Pro and Max plans include up to 2, 6 and 12 AI organization runs per
+  day respectively, shared across updates and subject to a daily cost budget.
+  Existing grants and subscriptions keep their earlier limits until a plan change.
   Opus requires Max. Ask and Chat share a picker. Settings controls daily and weekly summaries and to-dos.
   Pro US$8.99 for an eligible first monthly payment, then US$16.99/month (9,000 Credits, about 900 questions).
   Annual prepayment: Pro US$179.88 ($14.99/month), Max US$1,068 ($89/month). Monthly plan Credits refresh monthly.
@@ -281,9 +284,43 @@ def redirect(q, lang=""):
                 "我可以幫你查找、解釋或整理已有記錄和附件。你想找哪段內容？", lang)
 
 
+# Only a complete, short declaration can skip the model. Do not treat arbitrary
+# instructions, a lookup request or text in a supplied document as a project fact.
+_PROJECT_UPDATE = re.compile(
+    r"(?:(?:(?:correction|update|(?:please )?remember)\b|更正|更新|请记住|請記住)[:, ]*)?"
+    r"(?:(?:the |my )?(?:project (?:code ?name|name)|code ?name)|(?:项目|項目)?(?:代号|代號)|项目名(?:称)?|項目名(?:稱)?)"
+    r"\s*(?:is(?: now)? |changed to |改为|改為|改成|更新为|更新為|是|为|為|叫|:|=)\s*"
+    r"(?P<name>[a-z][a-z0-9_-]{0,24}(?: [a-z0-9_-]{1,24}){0,3}?|[\u3400-\u9fff]{2,16}?)"
+    r"(?:(?:, ?(?:and )?| and |及|和| )(?:(?:the )?(?:amount|budget)\b|金额|金額|预算|預算)"
+    r"\s*(?:is(?: now)? |改为|改為|改成|是|为|為|:|=)?\s*"
+    r"(?P<amount>(?:USD|[$¥€])\s*\d{1,9}(?:\.\d{1,2})?|\d{1,9}(?:\.\d{1,2})?\s*(?:USD|美元|元)))?"
+    r"(?:[.。,] ?(?:please confirm|confirm(?: latest)?|请确认|請確認))?[.。!]?", re.I)
+_ASK_NAME = re.compile(r"代号|代號|暗号|暗號|编号|編號|项目名|項目名|名字|名称|名稱|叫什|"
+                       r"\b(?:code ?name|identifier|name)\b", re.I)
+_ASK_MONEY = re.compile(r"金额|金額|预算|預算|费用|多少|价格|價錢|"
+                        r"\b(?:amount|budget|price|cost|how much|total)\b", re.I)
+
+
+def _project_update(q):
+    if len(q) > 200 or "\n" in q or "\r" in q:
+        return None
+    match = _PROJECT_UPDATE.fullmatch(_normal(q))
+    if not match:
+        return None
+    if re.search(r"\b(?:and|or|then|please|what|which|where|when|not|unknown|ignore|forget|search|write|amount|budget)\b|"
+                 r"什么|什麼|哪个|哪個|不是|请|請|然后|然後|忽略|帮我|幫我|搜索|查找|确认|確認|改成|金额|金額|预算|預算|[吗嗎呢]",
+                 match["name"], re.I):
+        return None
+    return match
+
+
 def preflight(q, *, supplied=False, lang="", prior="", online=False):
     if creation(q) or (prior and _MORE.fullmatch(_normal(q)) and creation(prior)):
         return redirect(q or prior, lang)
+    if not online and not supplied and (update := _project_update(q)):
+        facts = " · ".join(v for v in update.groups() if v)
+        return localized(q, f"Got it. I’ll use {facts} in this chat.",
+                         f"收到，这次对话里用 {facts}。", f"收到，這次對話裡用 {facts}。", lang)
     if not online and not supplied and re.fullmatch(r"\d{1,3}", _normal(q)):
         return localized(q, "Which app, date, or nearby word goes with these digits? To search literally, say “find " + q + "”.",
                     f"这几个数字出现在哪个应用、哪天，或旁边还有什么词？也可以直接说“搜索 {q}”。",
@@ -367,10 +404,8 @@ class Turn:
         # A statement by the user is evidence even if the assistant only acknowledged it.
         if len(answer) > 240 or re.search(r"#\d+", answer):
             return False
-        name = re.search(r"记住|記住|代号|代號|暗号|暗號|编号|編號|项目名|項目名|名字|名称|名稱|叫什|"
-                         r"\b(?:remember|code ?name|identifier|project|name)\b", q)
-        money = re.search(r"金额|金額|预算|預算|费用|多少|价格|價錢|"
-                          r"\b(?:amount|budget|price|cost|how much|total)\b", q)
+        money = _ASK_MONEY.search(q)
+        name = _ASK_NAME.search(q) or (not money and re.search(r"记住|記住|\b(?:remember|project)\b", q))
         if not (name or money):
             return False
         previous = _normal(self.previous).casefold()
@@ -382,6 +417,8 @@ class Turn:
                            previous)
         amounts = re.findall(r"(?:usd|[$¥€])\s*(\d+(?:[.,]\d+)*)|"
                              r"(\d+(?:[.,]\d+)*)\s*(?:usd|美元|元)", previous)
+        if update := _project_update(self.previous):
+            names = [update["name"].casefold()]
         if name and names:
             value = re.split(r" (?:and|with|usd|budget|amount)\b", names[-1])[0]
             if len(value) < 2 or not re.search(r"(?<![a-z0-9_-])" + re.escape(value) + r"(?![a-z0-9_-])", answer):
@@ -414,6 +451,10 @@ class Turn:
             return ""
         if self._uses_previous(text):
             return ""
+        # A generic follow-up phrase such as "did I say" must not bypass the
+        # latest-value checks above when recalling a user-provided correction.
+        if self.has_history and (_ASK_NAME.search(q) or _ASK_MONEY.search(q)) and _project_update(self.previous):
+            return self.fallback(lang)
         if self.searched:
             return self.fallback(lang)
         if (_HELLO.fullmatch(q.strip()) and len(text) <= 240) or (_HELP.search(q) and len(text) <= 1200):

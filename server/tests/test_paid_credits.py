@@ -80,8 +80,12 @@ def test_expiry_allows_paid_questions_without_restoring_other_entitlements(app, 
     assert app.post("/v1/step", json={"model": "claude-opus-5-5"}).status_code == 402
     assert app.post("/v1/step", json={"purpose": "diary"}).status_code == 402
     assert r.credits_left(USER) == 2
-    answer = app.post("/v1/step", json={"contents": []}).json()
-    assert answer["points"] == answer["credits_spent"] == 2
+    held = app.post("/v1/step", json={"contents": []})
+    assert held.status_code == 429 and held.json()["required_points"] == 8
+    assert "response" not in held.json() and r.credits_left(USER) == 2
+    r.add_credits(USER, 6)
+    answer = app.post("/v1/step", json={"resume_id": held.json()["resume_id"]}).json()
+    assert answer["points"] == answer["credits_spent"] == 8
     assert answer["credits"] == 0
     assert r.usage.used(USER, month) == 903 and r.usage.used(USER, "gift") == 130
     assert not app.get("/v1/me").json()["ai"]

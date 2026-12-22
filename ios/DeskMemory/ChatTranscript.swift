@@ -41,11 +41,13 @@ struct ChatTranscript: View {
                                             highlight: turn.id == selectedHit ? term : "")
                                     .id(turn.id)
                             }
-                        } else if session.sending == nil {
+                        } else if session.sending == nil && session.pausedInput == nil {
                             welcome
                         }
-                        if let pending = session.sending {
+                        if let pending = session.sending ?? session.pausedInput {
                             SentMessage(turn: pending, highlight: "")
+                        }
+                        if session.sending != nil {
                             HStack(spacing: 9) {
                                 PixelBrain(side: 24)
                                 SyncActivity(title: !connection.isDemo ? wording("Looking through your records", "正在翻找记忆")
@@ -79,7 +81,7 @@ struct ChatTranscript: View {
                 }
                 .onChange(of: session.position) { _, _ in
                     // Anchor on the top of a long new reply rather than skipping it.
-                    if session.sending == nil, let id = thread?.turns.last?.id {
+                    if session.sending == nil, session.pausedInput == nil, let id = thread?.turns.last?.id {
                         proxy.scrollTo(id, anchor: .top)
                     } else { proxy.scrollTo(bottom, anchor: .bottom) }
                 }

@@ -15,7 +15,7 @@ struct ChatRoom: View {
     @State private var preparing = false
 
     private var thread: ChatThread? { session.current(in: store) }
-    private var active: Bool { preparing || session.sending != nil || session.waitingToSave }
+    private var active: Bool { preparing || !session.canSwitch }
     private var sample: Bool { connection.isDemo && !Demo.sampleAccount }
     private var mode: AskMode {
         session.pickedMode ?? cloud.startingMode(desktop: connection.desktopAskModel)
@@ -76,8 +76,13 @@ struct ChatRoom: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 5) {
                 if let message = voice.problem ?? session.problem { warning(message) }
-                ChatComposer(session: session, voice: voice, preparing: $preparing, submit: submit)
-                    .id(session.selected ?? "new")
+                if let step = session.pausedStep, session.sending == nil {
+                    CreditPauseBar(session: session, step: step)
+                        .id(step.id)
+                } else {
+                    ChatComposer(session: session, voice: voice, preparing: $preparing, submit: submit)
+                        .id(session.selected ?? "new")
+                }
             }
             .padding(.horizontal, 12).padding(.vertical, 6)
             .background(Paper.background)
@@ -247,6 +252,90 @@ struct ChatRoom: View {
                 Button { session.problem = nil; voice.problem = nil } label: {
                     Image(systemName: "xmark").frame(width: 44, height: 44)
                 }.accessibilityLabel(wording("Close", "关闭"))
+            }
+        }
+    }
+}
+
+private struct CreditPauseBar: View {
+    @EnvironmentObject private var cloud: ChatCloud
+    @EnvironmentObject private var connection: Connection
+    @EnvironmentObject private var store: ChatStore
+    @Environment(\.scenePhase) private var phase
+    @ObservedObject var session: ChatSession
+    let step: ChatCloud.PausedStep
+    @State private var checked = false
+    @State private var details = false
+
+    private var ready: Bool { checked && phase == .active && cloud.canResume(step) }
+    private var balance: MembershipStatus? { MembershipStatus(cloud.me) }
+    private var action: String {
+        #if DEBUG || DM_DIRECT_BILLING
+        return wording("Add credits", "加购点数")
+        #else
+        return wording("Usage", "查看用量")
+        #endif
+    }
+    private var summary: String {
+        guard let balance, cloud.issue == nil else {
+            return wording("Couldn’t verify your balance.", "暂时无法核实余额。")
+        }
+        var text = wording("\(balance.total) credits available.", "可用 \(balance.total) 点。")
+        if let reset = balance.resets {
+            let date = reset.formatted(date: .abbreviated, time: .shortened)
+            text += wording(" Resets \(date).", "重置时间 \(date)。")
+        }
+        #if DEBUG || DM_DIRECT_BILLING
+        text += wording(" Add a one-time credit pack on your computer.", "可在电脑端一次性加购点数。")
+        #endif
+        return text
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(ready ? wording("Ready to continue", "点数已足够，可以继续")
+                  : wording("Paused · \(step.required) credits needed", "已暂停 · 需要 \(step.required) 点"),
+                  systemImage: ready ? "checkmark.circle" : "pause.circle")
+                .font(.subheadline.bold())
+            Text(summary).font(.footnote).foregroundStyle(Paper.muted)
+            HStack {
+                if ready {
+                    Button(wording("Cancel", "取消")) { session.cancelPause() }
+                        .frame(minHeight: 44)
+                    Spacer()
+                    Button(wording("Continue", "继续")) {
+                        guard ready else { return }
+                        session.resume(connection, store: store, cloud: cloud)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("chat.continue")
+                } else {
+                    Button(action) { details = true }
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("chat.credits")
+                }
+            }
+        }
+        .padding(.horizontal, 6)
+        .alert(action, isPresented: $details) {
+            Button(wording("Refresh", "刷新")) { Task { await cloud.refresh() } }
+            Button(wording("Discard paused request", "放弃本次请求"), role: .destructive) { session.cancelPause() }
+            Button(wording("Close", "关闭"), role: .cancel) {}
+        } message: {
+            Text(summary + wording(" This draft stays in this chat until you leave or close the app.",
+                                   "暂停内容仅在本次聊天中保留，离开或退出应用后失效。"))
+        }
+        .task(id: phase == .active) {
+            checked = false
+            guard phase == .active else { return }
+            // Refresh only while this card is visible. Never auto-resend.
+            while !Task.isCancelled && session.pausedStep?.id == step.id && cloud.signedIn {
+                await cloud.refresh()
+                if Task.isCancelled { return }
+                checked = true
+                let untilReset = balance?.resets?.timeIntervalSinceNow ?? 30
+                let delay = untilReset > 0 ? min(30, untilReset + 1) : 30
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
             }
         }
     }

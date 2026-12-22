@@ -28,6 +28,105 @@ final class ChatCloudTests: XCTestCase {
     private let identity = "eyJhbGciOiJSUzI1NiJ9.eyJhdWQiOiJmaXh0dXJlIn0.c2ln"
 
     @MainActor
+    func testCreditResumeChecksTheLatestBalanceAndOnlyClaimsTicket() async throws {
+        let fixture = RelayFixture()
+        fixture.saved = ChatCredential(user: "person@example.test", token: "fixture")
+        let model = "gemini-3.5-flash-lite"
+        var depleted = fixture.profile
+        depleted["plan"] = "pro"
+        depleted["why"] = "paid"
+        depleted["points_used"] = 100
+        depleted["credits"] = 2
+        var funded = depleted
+        funded["credits"] = 3
+        let hold: ChatRelay.JSON = ["detail": "Insufficient points to finish answer", "quota": "points",
+                                    "required_points": 3, "paused": true, "resume_id": "single-ticket"]
+        let answer: ChatRelay.JSON = ["candidates": [["content": ["parts": [["text": "Done"]]]]]]
+        fixture.answers = [(200, depleted), (429, hold), (200, depleted), (200, funded),
+                           (200, depleted), (200, funded), (200, funded), (200, ["response": answer, "credits": 0])]
+        let cloud = fixture.cloud()
+        var pending: ChatCloud.PausedStep?
+        do {
+            _ = try await cloud.ask(question: "private question", history: [], attachments: [], sources: [],
+                                    model: model, onPause: { pending = $0 })
+            XCTFail("The initial request must pause")
+        } catch { XCTAssertEqual(error as? CloudProblem, .quota) }
+        let step = try XCTUnwrap(pending)
+        XCTAssertEqual(step.required, 3)
+        XCTAssertFalse(cloud.canResume(step))
+        await cloud.refresh()
+        XCTAssertFalse(cloud.canResume(step))
+        await cloud.refresh()
+        XCTAssertTrue(cloud.canResume(step))
+        do {
+            _ = try await cloud.ask(question: "", history: [], attachments: [], sources: [], model: model, resuming: step)
+            XCTFail("Another device spent the balance")
+        } catch { XCTAssertEqual(error as? CloudProblem, .quota) }
+        XCTAssertFalse(cloud.canResume(step))
+        await cloud.refresh()
+        XCTAssertTrue(cloud.canResume(step))
+        XCTAssertEqual(fixture.requests.filter { $0.url?.path == "/v1/step" }.count, 1)
+        let result = try await cloud.ask(question: "", history: [], attachments: [], sources: [],
+                                         model: model, resuming: step)
+        XCTAssertEqual(result.answer, "Done")
+        XCTAssertEqual(cloud.remaining, 0)
+        let bytes = try XCTUnwrap(fixture.requests.last?.httpBody)
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? ChatRelay.JSON)
+        XCTAssertEqual(Set(body.keys), ["allow_pause", "resume_id"])
+        XCTAssertEqual(body["resume_id"] as? String, "single-ticket")
+        XCTAssertEqual(body["allow_pause"] as? Bool, true)
+        cloud.signOut()
+        XCTAssertFalse(cloud.canResume(step))
+    }
+
+    @MainActor
+    func testQuotaBeforeInferenceKeepsTheApprovedPayloadAndResetEnablesIt() async throws {
+        let fixture = RelayFixture()
+        fixture.saved = ChatCredential(user: "person@example.test", token: "fixture")
+        let model = "claude-haiku-5-5"
+        var profile = fixture.profile
+        profile["plan"] = "pro"
+        profile["why"] = "paid"
+        profile["credits"] = 0
+        profile["points_used"] = 0
+        let hold: ChatRelay.JSON = ["detail": "Insufficient points to finish answer",
+                                    "quota": "points", "paused": true, "required_points": 1]
+        let answer: ChatRelay.JSON = ["candidates": [["content": ["parts": [["text": "Restored"]]]]]]
+        fixture.answers = [(200, profile), (429, hold), (503, [:]), (200, profile),
+                           (200, profile), (200, ["response": answer])]
+        let cloud = fixture.cloud()
+        var pending: ChatCloud.PausedStep?
+        do {
+            _ = try await cloud.ask(question: "original", history: [], attachments: [], sources: [],
+                                    model: model, onPause: { pending = $0 })
+            XCTFail("Should pause")
+        } catch { XCTAssertEqual(error as? CloudProblem, .quota) }
+        let step = try XCTUnwrap(pending)
+        XCTAssertFalse(cloud.canResume(step))
+        await cloud.refresh()
+        XCTAssertFalse(cloud.canResume(step))
+        await cloud.refresh()
+        XCTAssertTrue(cloud.canResume(step))
+        do {
+            _ = try await cloud.ask(question: "new prompt", history: [], attachments: [], sources: [],
+                                    model: "gemini-3.5-flash-lite", resuming: step)
+            XCTFail("Model changed")
+        } catch { XCTAssertEqual(error as? CloudProblem, .resumeExpired) }
+        XCTAssertEqual(fixture.requests.count, 4)
+        let restored = try await cloud.ask(question: "", history: [], attachments: [],
+                                           sources: [], model: model, resuming: step)
+        XCTAssertEqual(restored.answer, "Restored")
+        XCTAssertEqual(fixture.requests.last?.httpBody, fixture.requests[1].httpBody)
+        XCTAssertTrue(fixture.answers.isEmpty)
+    }
+
+    func testProviderRateLimitAndExpiredTicketAreNotCreditPauses() {
+        XCTAssertEqual(ChatRelay.failure("/v1/step", status: 429, body: ["error": ["code": 429]]), .busy)
+        XCTAssertEqual(ChatRelay.failure("/v1/step", status: 410, body: ["detail": "resume_expired"]), .resumeExpired)
+        XCTAssertEqual(ChatRelay.failure("/v1/step", status: 429, body: ["detail": "the purchased points are used up"]), .quota)
+    }
+
+    @MainActor
     func testGoogleLoginUsesOnlyIDTokenAndSavesVerifiedDeskMemorySession() async throws {
         let fixture = RelayFixture()
         let account = "person@example.test"
