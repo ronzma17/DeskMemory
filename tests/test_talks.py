@@ -15,6 +15,13 @@ from deskmemory.talks import ME, PICTURE, THEM, UNKNOWN
 from test_recorder_privacy import loop  # noqa: F401
 
 KEY = bytes(range(32))
+
+
+@pytest.fixture(autouse=True)
+def nothing_seen_before():
+    talks._Look.seen.clear()                        # drawn bubbles have no letters in them, so they all look alike
+
+
 MONDAY = datetime(2026, 12, 21, 9, 0)
 AT = lambda **k: (MONDAY + timedelta(**k)).timestamp()
 LIGHT = dict(list="#f3f3f3", pane="#ffffff", bar="#fafafa", me="#95ec69", them="#ececec", line="#d6d6d6")
@@ -46,6 +53,7 @@ def chat(messages, who="Dana Li", size=(1000, 700), at=(0, 0), look=LIGHT, scree
         lines.append(words(name, ox + 60, oy + 80 + 60 * k, 13)[0])
     d.line((left, oy + 50, ox + w - 1, oy + 50), fill=look["line"])
     lines.append(words(who, left + 20, oy + 16, 18)[0])
+    d.rectangle((left + 20, oy + 20, words(who, left + 20, 0, 18)[1] - 8, oy + 30), fill="#555555")          # something to see there
     d.rectangle((left + 1, oy + h - 100, ox + w - 1, oy + h - 1), fill=look["bar"])
     d.line((left, oy + h - 100, ox + w - 1, oy + h - 100), fill=look["line"])
     y = oy + h - 120 - 52 * len(messages) - (70 if sticker else 0) - 22 * sum(len(m) > 2 for m in messages)
@@ -134,6 +142,31 @@ def test_an_answer_without_words_is_still_an_answer():
     shot = chat([(ME, "看一下"), (THEM, "明天能来吗?")], sticker=ME)
     assert read("Weixin.exe", "微信", shot)["m"][-1] == [ME, PICTURE]
     assert read("Weixin.exe", "微信", chat([(ME, "看一下"), (THEM, "明天能来吗?")]))["m"][-1][0] == THEM
+
+
+def test_an_answer_in_between_that_was_not_read():
+    """They ask, you answer with something the recognition missed, they say thanks. Nobody is waiting."""
+    img, lines, box = chat([(THEM, "明天能来吗?"), (ME, "好"), (THEM, "太好了,谢谢")])
+    lines = [line for line in lines if line[0][0] != "好"]
+    t = talks.read("Weixin.exe", "微信", lines, img, box, AT())
+    assert t["m"] == [[THEM, "明天能来吗?"], [ME, PICTURE], [THEM, "太好了,谢谢"]]
+    asked = []
+    t = talks.read("Weixin.exe", "微信", lines, img, box, AT(), again=lambda piece, where: asked.append((piece.size, where)) or [[("好", (0, 0, 40, 40))]])
+    assert t["m"][1] == [ME, "好"]
+    (size, (x0, y0, x1, y1)), = asked                               # the bubble, not the round picture next to it
+    assert x1 <= 1000 - 52 and x1 - x0 < 50 and size[0] >= 390
+
+
+def test_a_chat_of_nothing_but_short_words():
+    img, lines, box = chat([(ME, "嗨"), (THEM, "在吗")], who="阿杰")
+    read = lambda piece, where: [[("阿杰" if where[1] < 50 else "在吗" if where[0] < 500 else "嗨", (0, 0, 40, 40))]]
+    t = talks.read("Weixin.exe", "微信", [line for line in lines if line[0][1][0] < 260], img, box, AT(), again=read)
+    assert t["w"] == "阿杰" and t["m"] == [[ME, "嗨"], [THEM, "在吗"]]
+
+
+def test_a_group_with_a_gap_in_its_number():
+    t = read("Weixin.exe", "微信", chat([(THEM, "明天谁在仓库?", "Lily")], who="物流群 (1 2)"))
+    assert (t["w"], t["g"]) == ("物流群", 1)
 
 
 def test_old_messages_say_so():

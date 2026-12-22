@@ -23,7 +23,8 @@ sent the matching lines to the AI and showed whatever came back. Four things wen
    direct messages. Private windows: never.
 2. **Read like a person reads.** Right after text recognition the positions of the words are known.
    `talks.read()` finds the pane with the messages, who they are with, which side each message is on
-   and what stands at the end. About 3 ms per screenshot, all on this computer. The last eight messages
+   and what stands at the end. A bubble without recognized text still counts as a message. About 5 ms per
+   screenshot at 1440p, 18 ms at 4K, all on this computer. The last eight messages
    are kept next to the screenshot in the encrypted database, are deleted with it, and are gone after
    three weeks or when "Find to-dos for me" is turned off.
 3. **Who is waiting for whom.** `talks.waiting()` puts the screenshots of a week together per
@@ -55,9 +56,10 @@ sent the matching lines to the AI and showed whatever came back. Four things wen
   others, light and dark) in two sizes, read with Tesseract. The 29 the reader was written with: all right.
   The other 23 at the first try: 39 of 46 right; after fixing what they showed 44 of 46, the last two were
   not recognized at all by the text recognition used for the test.
-* The same with the recognition the app really uses, on GitHub's machines (tests/test_mac_talks.py draws 14
-  windows in two sizes): macOS 27 of 28, Windows all 18 in English. Chinese recognition is not installed on
-  those Windows machines, so the 10 Chinese windows are still to be tried on a real one.
+* The same with the recognition the app really uses (tools/found_screens.py draws 14 windows in two sizes):
+  macOS 27 of 28 on GitHub's machines; a real Windows PC with English and Chinese 24 of 28. At 100% Windows
+  leaves out two or three Chinese characters that stand alone, like the name over a chat or the answer "好",
+  and it reads "(12)" as "(1 2)". Since then such a piece is enlarged three times and read again, once.
 * Wording: of 40 requests and promises written after the patterns, 26 were recognized, 9 more reached the AI as
   a "maybe" and 5 did not (added since). Other messages: none recognized as either, nearly all of theirs go
   along as a "maybe". Those come last and fill at most half of a request.

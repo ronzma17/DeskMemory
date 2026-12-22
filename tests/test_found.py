@@ -291,7 +291,7 @@ def test_the_evaluation_tool_with_a_perfect_ai(tmp_path, monkeypatch, capsys):
                      for c in facts["promise_candidates"] if (want := next((wanted[m.split(": ", 1)[1]] for m in c["messages"] if m.split(": ", 1)[1] in wanted), None))]
             return {"parts": [{"text": json.dumps({"day": facts["day"], "summary": "x", "activities": [], "open_loops": loops})}]}
     monkeypatch.setattr(found_eval, "Config", lambda: NS(data_dir=tmp_path))
-    monkeypatch.setattr(found_eval, "make_asker", lambda cfg, store, relay_model: (NS(provider=Perfect(), auto=None), ""))
+    monkeypatch.setattr(found_eval, "make_asker", lambda cfg, store, relay_model, interactive: (NS(provider=Perfect(), auto=None), ""))
     monkeypatch.setattr(diary, "FOUND_A_DAY", diary.FOUND_A_DAY)
     monkeypatch.setattr(diary, "FOUND_SHOWN", diary.FOUND_SHOWN)
     monkeypatch.setattr("sys.argv", ["found_eval.py"])

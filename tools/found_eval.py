@@ -71,13 +71,17 @@ def main() -> int:
     cfg = Config()
     diary.FOUND_A_DAY = diary.FOUND_SHOWN = 99
     settings = load_settings(cfg.data_dir)
+    if not settings.ai_enabled:
+        print("Note: automatic AI is off in the settings of this computer, so \"Found on screen\" stays empty in the app.")
     now, right, wrong = time.time(), 0, 0
     for g in chosen:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             store = build(Path(tmp), GROUPS[g - 1], now)
-            asker, why = make_asker(cfg, store, relay_model=settings.diary_model or "")       # like the daily update
+            # The same model as the daily update. You started this yourself and it only sends made-up
+            # conversations, so it runs with automatic AI off too.
+            asker, why = make_asker(cfg, store, relay_model=settings.diary_model or "", interactive=True)
             if not asker:
-                print(why)
+                print("Not signed in on this computer. Open DeskMemory, sign in, then run this again.\n(" + why + ")")
                 return 1
             provider = asker.provider
             if asker.auto:

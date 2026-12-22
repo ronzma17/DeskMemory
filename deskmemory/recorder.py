@@ -209,13 +209,14 @@ def describe(s) -> str:
     return ", ".join(parts)
 
 
-def _note_talk(store, cid, app, title, lines, img, windows, origin) -> None:
+def _note_talk(store, cid, app, title, lines, img, windows, origin, ocr=None) -> None:
     """For "Found on screen": who is waiting for whom in the email or chat in front (talks.py)."""
     if not talks.source(app, title)[0]:
         return
     ox, oy = origin
     box = next(((l - ox, t - oy, r - ox, b - oy) for a, w, (l, t, r, b), *_ in windows if (a, w) == (app, title)), None)
-    talk = talks.read(app, title, lines, img, box)
+    again = getattr(ocr, "best_words", None)          # for a name or an "ok" too short to be noticed at first
+    talk = talks.read(app, title, lines, img, box, again=again and (lambda piece, _: again(piece)))
     if talk:
         talks.keep(store, cid, talk)
 
@@ -785,7 +786,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                     if settings.auto_todos:
                                         with suppress(Exception):       # never at the cost of a record
                                             _note_talk(store, cid, app, title, getattr(ocr, "last_lines", None) or lines,
-                                                       img, windows, (ox, oy))
+                                                       img, windows, (ox, oy), ocr)
                                     if settings.smart_storage:
                                         local.commit(img)
                                         written = 0

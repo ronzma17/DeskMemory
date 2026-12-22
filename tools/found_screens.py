@@ -157,14 +157,15 @@ def cases(k):
     ]
 
 
-def check(read, k: float, save: Path | None = None) -> tuple[list[str], list[str]]:
-    """(right ones, wrong ones with what was read and recognized). read(screen) -> words with positions."""
+def check(read, k: float, save: Path | None = None, again=None) -> tuple[list[str], list[str]]:
+    """(right ones, wrong ones with what was read and recognized). read(screen) -> words with positions.
+    again(screen) -> the second look of the recorder, (enlarged piece, where it was) -> words."""
     right, wrong = [], []
     for name, app, title, screen, who, last, more in cases(k):
         if save:
             screen.img.save(save / f"{re.sub(r'[^A-Za-z]+', '-', name)}-{int(k * 100)}.png")
         lines = read(screen)
-        t = talks.read(app, title, lines, screen.img, None, NOW)
+        t = talks.read(app, title, lines, screen.img, None, NOW, again and again(screen))
         ok = bool(t) and t["m"][-1][0] == last and talks.alike(t["w"], who, .6) and all((talks.alike(str(t.get(x, "")), v, .8) if isinstance(v, str) else t.get(x) == v) for x, v in more.items())
         # The words of the message area, to see what the recognition made of them.
         words = "; ".join(" ".join(w for w, _ in line) for line in lines if line and line[0][1][0] > 340 * k)
@@ -173,24 +174,24 @@ def check(read, k: float, save: Path | None = None) -> tuple[list[str], list[str
 
 
 def recognizer():
-    """The recognition of this computer, or None."""
+    """The recognition of this computer: (read, its languages, the second look), or None as the first."""
     try:
         from deskmemory.ocr import MultiOcr
         ocr = MultiOcr()
     except Exception:                       # no recognition on this system, or no language for it
-        return None, "none"
+        return None, "none", None
 
     def read(screen):
         ocr.recognize_full(screen.img)
         return ocr.last_lines
-    return read, ", ".join(ocr.languages)
+    return read, ", ".join(ocr.languages), lambda screen: lambda piece, box: ocr.best_words(piece)
 
 
 def main() -> int:
     save = Path(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[1] == "--save" else None
     if save:
         save.mkdir(parents=True, exist_ok=True)
-    read, name = recognizer()
+    read, name, again = recognizer()
     if not read:
         print("No text recognition here. Run this on Windows or a Mac.")
         return 1
@@ -198,7 +199,7 @@ def main() -> int:
     total = [0, 0]
     for k in (1, 1.5):
         t = time.perf_counter()
-        right, wrong = check(read, k, save)
+        right, wrong = check(read, k, save, again)
         print(f"{int(k * 100)}%: {len(right)} of {len(right) + len(wrong)} read right ({time.perf_counter() - t:.1f} s)")
         for w in wrong:
             print("  WRONG " + w)

@@ -16,10 +16,11 @@ deleting can forget it) and after KEEP_DAYS in any case.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import time
-from collections import Counter
+from collections import Counter, OrderedDict
 from datetime import date, datetime, timedelta
 from difflib import SequenceMatcher
 from functools import lru_cache
@@ -369,7 +370,7 @@ _DAY = (r"(?:昨天|前天|今天|星期[一二三四五六日天]|周[一二三
 _WHEN = re.compile(rf"\s*(?:{_DAY}[\s,]*)*(?:{_CLOCK})?\s*", re.I)
 _BUBBLE_TIME = re.compile(rf"\s*{_CLOCK}\s*[✓√vV/jJ]{{0,3}}\s*$", re.I)
 _NAMED = re.compile(rf"(?P<name>[^\d:：?？!！]{{1,40}}?)\s*[•·]?\s*(?:{_DAY}[\s,]*)*{_CLOCK}\s*", re.I)
-_COUNT = re.compile(r"^(?P<name>.*?)\s*[(（\[]\s*(?P<n>\d{1,4})\s*[)）\]]$")
+_COUNT = re.compile(r"^(?P<name>.*?)\s*[(（\[]\s*(?P<n>\d(?:\s?\d){0,3})\s*[)）\]]$")       # "(1 2)" is 12
 _INPUT = re.compile(r"(?:type a (?:new )?message|message \S.*|write a message|aa|send(?: a message)?|发送(?:\(s\))?|發送|输入.{0,6}(?:消息|内容)|"
                     r"輸入.{0,6}(?:訊息|內容)|发消息.*|reply|回复|回覆)", re.I)
 
@@ -416,34 +417,98 @@ def _blocks(runs: list[_Text], img: Image.Image) -> list[_Text]:
     return out
 
 
-def _after(img, pane, plain, last: _Text, foot: int) -> str:
-    """Something below the last message that isn't text: a photo, a sticker, a one-letter answer
-    that wasn't recognized. Whose side it is on, or ""."""
-    left, _, right, _ = pane
-    top = int(last.y1 + .3 * last.h)
-    if plain is None or foot - top < 1.4 * last.h:
-        return UNKNOWN
-    area = img.crop((left, top, right, foot))
-    r, g, b = ImageChops.difference(area, Image.new("RGB", area.size, plain)).split()
+def _things(img, area, plain, h) -> list[tuple[int, int, int, int]]:
+    """What stands out from the background in this area, from top to bottom: bubbles, photos, a name.
+    Together what is next to each other. Too flat to be a line of text in a bubble: left out."""
+    left, top, right, bottom = (int(v) for v in area)
+    if plain is None or bottom - top < 1.3 * h or right - left < 4 * h:
+        return []
+    r, g, b = ImageChops.difference(img.crop((left, top, right, bottom)), Image.new("RGB", (right - left, bottom - top), plain)).split()
     mask = ImageChops.lighter(ImageChops.lighter(r, g), b).point([0] * 8 + [255] * 248)
     # Ignore hairlines and small print ("Seen", a tick): shrink first.
-    k = max(1, int(last.h // 3))
+    k = max(1, int(h // 3))
     small = mask.reduce(k).point(lambda v: 255 if v > 150 else 0)
-    # Only the lowest of the things there. The rest of the last bubble and of the round picture next
-    # to it is too flat to count.
-    lines = [small.crop((0, y, small.width, y + 1)).getbbox() is not None for y in range(small.height)]
-    if True not in lines:
-        return UNKNOWN
-    end = len(lines) - lines[::-1].index(True)
-    start = end
-    while start > 0 and any(lines[max(0, start - 2):start]):
-        start -= 1
-    x0, y0, x1, y1 = (v * k for v in small.crop((0, start, small.width, end)).getbbox())
-    y0, y1 = y0 + start * k, y1 + start * k
-    if y1 - y0 < 1.3 * last.h or x1 - x0 < 1.3 * last.h or x1 - x0 > .9 * area.width:
-        return UNKNOWN
-    lean = ((area.width - x1) - x0) / area.width
-    return THEM if lean > .12 else ME if lean < -.12 else UNKNOWN
+    out, start = [], None
+    for y in range(small.height + 1):
+        full = y < small.height and small.crop((0, y, small.width, y + 1)).getbbox() is not None
+        if full and start is None:
+            start = y
+        elif not full and start is not None:
+            x0, _, x1, _ = small.crop((0, start, small.width, y)).getbbox()
+            if (y - start) * k >= 1.3 * h and (x1 - x0) * k >= 1.3 * h:
+                out.append((left + x0 * k, top + start * k, min(right, left + x1 * k), min(bottom, top + y * k)))
+            start = None
+    return out
+
+
+def _bubble(img, thing, plain, side) -> tuple[int, int, int, int]:
+    """Without the round picture of the person next to it, which is the outermost of the pieces."""
+    x0, y0, x1, y1 = thing
+    row = ImageChops.difference(img.crop(thing), Image.new("RGB", (x1 - x0, y1 - y0), plain)).convert("L").point([0] * 5 + [255] * 251).resize((x1 - x0, 1), Image.Resampling.BOX).tobytes()
+    pieces, start = [], None
+    for x in range(len(row) + 1):
+        if x < len(row) and row[x] > 25:
+            start = x if start is None else start
+        elif start is not None:
+            pieces.append((x0 + start, x0 + x))
+            start = None
+    if len(pieces) > 1:
+        pieces = pieces[1:] if side == THEM else pieces[:-1]
+    return (pieces[0][0], y0, pieces[-1][1], y1) if pieces else thing
+
+
+class _Look:
+    """A second, enlarged look at a small piece. At 100% Windows' recognition leaves out two or three
+    Chinese characters that stand alone: a name on top of the chat, the answer "好". At three times the
+    size it reads them. The same piece is only looked at once."""
+    seen: OrderedDict = OrderedDict()
+
+    def __init__(self, img, again):
+        self.img, self.again, self.left = img, again, 4
+
+    def __call__(self, box) -> list[tuple[str, float]]:
+        """[(text, its height)] in reading order."""
+        box = tuple(int(v) for v in box)
+        if not self.again or box[2] - box[0] < 6 or box[3] - box[1] < 6:
+            return []
+        piece = self.img.crop(box)
+        key = hashlib.blake2b(piece.tobytes() + bytes(str(piece.size), "ascii"), digest_size=16).digest()
+        if key not in self.seen:
+            if self.left <= 0:
+                return []
+            self.left -= 1
+            k = 3 if piece.height < 60 else 2
+            big = piece.resize((piece.width * k, piece.height * k), Image.Resampling.BICUBIC)
+            edge = (max(40, (400 - big.width) // 2), max(30, (120 - big.height) // 2))
+            canvas = Image.new("RGB", (big.width + 2 * edge[0], big.height + 2 * edge[1]), piece.getpixel((0, 0)))
+            canvas.paste(big, edge)
+            found = [(normalize(" ".join(str(t).strip() for t, _ in line)).strip(), max(b[3] for _, b in line) / k) for line in self.again(canvas, box) if line]
+            self.seen[key] = [f for f in found if _LETTERS.search(f[0])]
+            while len(self.seen) > 300:
+                self.seen.popitem(last=False)
+        self.seen.move_to_end(key)
+        return self.seen[key]
+
+
+def _unread(img, pane, plain, blocks, top, foot, usual, look) -> list[tuple[float, str, str]]:
+    """Messages the recognition didn't see, between the ones it did and after them: [(y, side, text)].
+    A photo, a sticker or a file has no text. Without them a question would look unanswered."""
+    left, _, right, _ = pane
+    known = sorted((b for b in blocks if b.side), key=lambda b: b.yc)
+    h = _middle([b.h for b in known], usual)
+    out = []
+    # What stands above the first one is older: it changes nothing.
+    for a, b in zip(known, [*known[1:], None]) if known else [(None, None)]:
+        y0, y1 = a.y1 + .3 * a.h if a else top, b.y0 - .3 * b.h if b else foot
+        for thing in _things(img, (left, y0, right, y1), plain, h):
+            x0, t0, x1, t1 = thing
+            lean = ((right - x1) - (x0 - left)) / (right - left)
+            if x1 - x0 > .9 * (right - left) or abs(lean) <= .12:
+                continue
+            side = THEM if lean > 0 else ME
+            words = " ".join(t for t, _ in look(_bubble(img, thing, plain, side))) if t1 - t0 <= 3.6 * h else ""
+            out.append(((t0 + t1) / 2, side, words or PICTURE))
+    return out
 
 
 def _sides(blocks: list[_Text], pane, plain) -> None:
@@ -503,13 +568,12 @@ def _with(family: str, title: str) -> tuple[str, bool | None]:
     return "", None
 
 
-def _chat(family, title, runs, img, box, now=None) -> dict | None:
+def _chat(family, title, runs, img, box, now=None, look=None) -> dict | None:
     pane = _pane(img, box)
     left, top, right, bottom = pane
     height = bottom - top
+    usual = _middle([r.h for r in runs], 16)
     runs = [r for r in runs if left <= (r.x0 + r.x1) / 2 < right]
-    if not runs:
-        return None
     lines = _edges(img.crop(pane), True, .8)        # wider than any message bubble
     # The bar with the name on top ...
     head = next((y for y in lines if .02 * height < y < .3 * height and any(r.yc < top + y for r in runs)), 0)
@@ -527,34 +591,42 @@ def _chat(family, title, runs, img, box, now=None) -> dict | None:
         while body and _INPUT.fullmatch(max(body, key=lambda r: r.yc).text):
             body.remove(max(body, key=lambda r: r.yc))
     who, room = _with(family, title)
-    names = [r for r in header if len(_LETTERS.findall(r.text)) >= 2 and not _STATUS.match(r.text)]
+    names = [(r.text, r.h) for r in header if len(_LETTERS.findall(r.text)) >= 2 and not _STATUS.match(r.text)]
+    plain = _color(img.crop(pane))
+    if not who and not names:
+        # Not one name over the messages: too short to be noticed. Look at that bar again.
+        bar = head or next((y for y in lines if .02 * height < y < .2 * height), 0)
+        strip = (left + 2, top, left + int(.6 * (right - left)), top + bar - 1)
+        ink = ImageChops.difference(img.crop(strip), Image.new("RGB", (strip[2] - strip[0], max(1, strip[3] - strip[1])), _color(img.crop(strip)) or (0, 0, 0))).convert("L") \
+            .point([0] * 40 + [255] * 216).getbbox() if bar > 12 else None
+        if ink:
+            names = [n for n in look((max(left, strip[0] + ink[0] - 4), max(top, strip[1] + ink[1] - 4), min(right, strip[0] + ink[2] + 4), min(top + bar, strip[1] + ink[3] + 4)))
+                     if not _STATUS.match(n[0])]
+            head = head or bar
+            body = [r for r in body if r.yc >= top + head]
     if not who and names:
-        size = max(r.h for r in names)
-        who = next(r.text for r in names if r.h >= .85 * size)       # the name is the biggest of them
+        size = max(h for _, h in names)
+        who = next(text for text, h in names if h >= .85 * size)     # the name is the biggest of them
     who = _STATUS_TAIL.sub("", who)
     if (m := _COUNT.match(who)):
-        who, room = m["name"], int(m["n"]) > 2
+        who, room = m["name"], int(re.sub(r"\s", "", m["n"])) > 2
     if room is None:
         room = bool(re.search(r"群$|群聊|讨论组|討論組|\bgroup\b|\bteam\b|^#", who, re.I)) or len(re.findall(r"[,，、]", who)) >= 2
-    plain = _color(img.crop(pane))
     blocks = _blocks(body, img)
     _sides(blocks, pane, plain)
     messages: list[list[str]] = []
     written = sum(len(b.text) for b in blocks if b.side)
-    if written and written >= .4 * sum(len(b.text) for b in blocks if not _WHEN.fullmatch(b.text)):
+    if not blocks or (written and written >= .4 * sum(len(b.text) for b in blocks if not _WHEN.fullmatch(b.text))):
         name = ""
-        for b in blocks:
-            if not b.side:
+        for _, side, line in sorted([(b.yc, b.side, b.text) for b in blocks] + _unread(img, pane, plain, blocks, top + head, top + foot, usual, look), key=lambda e: e[0]):
+            if not side:
                 # A short grey line over their message: who in the group wrote it.
-                name = "" if _WHEN.fullmatch(b.text) else _NAMED.sub(r"\g<name>", b.text) if len(b.text) <= 40 else ""
+                name = "" if _WHEN.fullmatch(line) else _NAMED.sub(r"\g<name>", line) if len(line) <= 40 else ""
                 continue
-            text = _BUBBLE_TIME.sub("", b.text).strip()
+            text = _BUBBLE_TIME.sub("", line).strip()
             if text and not _WHEN.fullmatch(text):
-                messages.append([b.side, f"{name}: {text}" if room and name and b.side == THEM else text])
+                messages.append([side, f"{name}: {text}" if room and name and side == THEM else text])
             name = ""
-        final = next(b for b in reversed(blocks) if b.side)
-        if (more := _after(img, pane, plain, final, top + foot)) and messages:
-            messages.append([more, PICTURE])
     else:                                                  # Slack, Discord: a name and a time, the text below
         name = None
         for row in _rows(body):
@@ -630,7 +702,7 @@ def _headers(rows: list[list[_Text]], texts: list[str]) -> list[int]:
     return out
 
 
-def _mail(family, title, runs, img, box, now=None) -> dict | None:
+def _mail(family, title, runs, img, box, now=None, look=None) -> dict | None:
     left, top, right, bottom = _pane(img, box)
     height = max(1, bottom - top)
     runs = [r for r in runs if left <= (r.x0 + r.x1) / 2 < right]
@@ -708,9 +780,10 @@ def _mail(family, title, runs, img, box, now=None) -> dict | None:
     return talk
 
 
-def read(app: str, title: str, lines, img: Image.Image, box=None, now: float | None = None) -> dict | None:
+def read(app: str, title: str, lines, img: Image.Image, box=None, now: float | None = None, again=None) -> dict | None:
     """The conversation on this screenshot, or None. lines: text recognition's words with positions,
-    from ONE engine. box: the window in front, in the picture's pixels (None: all of it).
+    from ONE engine. box: the window in front, in the picture's pixels (None: all of it). again: reads
+    an enlarged piece of it, (picture, where it was) -> lines, for what was missed at first.
 
     {"k": mail/chat, "f": program, "w": with whom, "g": a group, "m": [[side, text], ...]}, and
     "s" subject, "x" written by a program, "a" marked as answered; "o": the messages are that many
@@ -724,7 +797,7 @@ def read(app: str, title: str, lines, img: Image.Image, box=None, now: float | N
     if box[2] - box[0] < 200 or box[3] - box[1] < 150:
         return None
     runs = _runs(lines, box)
-    talk = (_mail if kind == "mail" else _chat)(family, title, runs, img, box, now)
+    talk = (_mail if kind == "mail" else _chat)(family, title, runs, img, box, now, _Look(img, again))
     if talk is None:
         return None
     # The same cleaning as every other text we keep, over all of it at once: a code is only
