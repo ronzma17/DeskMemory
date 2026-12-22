@@ -1,1 +1,2 @@
-lab/large.py
+lab/final.py FHD_100
+lab/why3.py FHD_100 slides,landing,photos

@@ -64,11 +64,61 @@ def find(img: Image.Image) -> tuple[list, list]:
         wide, tall = box[2] - box[0], box[3] - box[1]
         if tall < 30:
             continue
-        inside = [q for q in (*lines, *pictures) if box[0] <= (q[0] + q[2]) / 2 < box[2] and box[1] <= (q[1] + q[3]) / 2 < box[3]]
-        if not any(q[3] - q[1] >= .6 * tall and q[2] - q[0] >= .8 * wide for q in inside) and _one_line(img.crop(box)):
-            lines = [q for q in lines if q not in inside] + [box]
-            pictures = [q for q in pictures if q not in inside]
-    return lines, pictures
+        parts = [q for q in lines if _middle_in(q, box)]
+        if not any(q[3] - q[1] >= .9 * (tall - 11) and q[2] - q[0] >= .8 * (wide - 24) for q in parts) and _one_line(img.crop(box)):
+            lines = [q for q in lines if q not in parts] + [box]
+            pictures = [q for q in pictures if not _middle_in(q, box)]
+    return _whole(gray, lines), pictures
+
+
+def _middle_in(q, box) -> bool:
+    return box[0] <= (q[0] + q[2]) / 2 < box[2] and box[1] <= (q[1] + q[3]) / 2 < box[3]
+
+
+def _union(*boxes) -> tuple[int, int, int, int]:
+    return min(q[0] for q in boxes), min(q[1] for q in boxes), max(q[2] for q in boxes), max(q[3] for q in boxes)
+
+
+def _whole(gray: Image.Image, lines: list) -> list:
+    """Larger letters with nothing cut off. A wide stroke (一, 三) has edges at its two ends only, and they can be too
+    far apart to be seen as one. It is followed to its end here, and a line that fell apart in such a place is one again."""
+    large = [q for q in lines if q[3] - q[1] >= 18]
+    if not large or len(large) > 600:                  # so many are no text
+        return lines
+    longer = {}
+    for box in large:
+        x0, y0, x1, y1 = box
+        ends = [gray.crop((x, y0, x + 1, y1)).getextrema() for x in (x0, x1 - 1)]
+        if all(most - least <= 40 for least, most in ends):
+            continue
+        seen, tall = gray.crop(box).histogram(), y1 - y0
+        paper = seen.index(max(seen))
+        a, b = max(0, x0 - tall), min(gray.width, x1 + tall)
+        strip = gray.crop((a, y0, b, y1)).point([255 * (abs(v - paper) > 40) for v in range(256)])
+        columns = strip.resize((b - a, 1), _BOX).tobytes()
+        left, right = columns.rfind(b"\0", 0, x0 - a + 1), columns.find(b"\0", x1 - a - 1)
+        # As high as the line is no stroke but a border, or another color beyond it.
+        left = -1 if max(columns[left + 1:x0 - a + 1], default=0) > 200 else left
+        right = -1 if max(columns[x1 - a - 1:right], default=0) > 200 else right
+        now = a + left if left >= 0 else x0, y0, a + right + 1 if right >= 0 else x1, y1
+        if now != box:
+            longer[box] = now
+    out = [q for q in lines if q not in longer]
+    for q in longer.values():
+        while hit := [o for o in out if q[0] < o[2] and q[2] > o[0]
+                      and min(q[3], o[3]) - max(q[1], o[1]) >= .6 * min(q[3] - q[1], o[3] - o[1])]:
+            out = [o for o in out if o not in hit]
+            q = _union(q, *hit)
+        out.append(q)
+    # The dot on top of 六 can stand on its own as well.
+    high = [q for q in out if q[3] - q[1] >= 28]
+    for q in [q for q in out if q[3] - q[1] < 16] if high else ():
+        for i, o in enumerate(high):
+            if q[3] - q[1] < .5 * (o[3] - o[1]) and _middle_in(q, o):
+                out.remove(q)
+                out[out.index(o)] = high[i] = _union(o, q)
+                break
+    return out
 
 
 def _one_line(p: Image.Image) -> bool:
@@ -305,6 +355,15 @@ def _cut(p: Image.Image, inside: bool = False) -> list | None:
     return out
 
 
+def _bullet(piece: Image.Image, at, color, tall: int, usual: int) -> bool:
+    """A dot in front of a line. Enlarged it would be read as some letter."""
+    wide, high = piece.width - 2, piece.height - 2
+    if max(wide, high) >= .5 * usual:
+        return False
+    ink = ImageChops.difference(piece, Image.new("RGB", piece.size, color)).convert("L")
+    return sum(ink.histogram()[41:]) >= .6 * wide * high
+
+
 def _shown(piece: Image.Image, color, k: float, bold: float) -> Image.Image:
     """k times as large, black on white with full contrast."""
     big = piece.resize((max(1, round(piece.width * k)), max(1, round(piece.height * k))), _LANCZOS)
@@ -454,7 +513,7 @@ class Reader:
         for p, _, color, tall in pieces:
             # One size of letters for most of them. A line without high letters ("name") would become too large.
             high = self.usual if .6 * self.usual <= tall <= 1.3 * self.usual else tall
-            k = min(max(min(.5 + more / high, 2.6), min(1.0, 40 / tall)), (longest - 60) / p.width)
+            k = min(max(min(.5 + more / high, 2.6), min(1.0, 32 / tall)), (longest - 60) / p.width)
             shown.append(_shown(p, color, k, bold * (ON_DARK if sum(color) < 384 else 1)))
             scale.append(k)
         said: list[dict] = [{} for _ in pieces]
@@ -477,6 +536,7 @@ class Reader:
         if len(pieces) >= 8:
             heights = sorted(part[3] for _, part in pieces)
             self.usual = heights[len(heights) // 2]
+        pieces = [q for q in pieces if not _bullet(*q[1], self.usual)]
         said: dict[bytes, list | None] = {key: None if parts is None else [] for key, parts in new.items()}
         if not pieces:
             return said
