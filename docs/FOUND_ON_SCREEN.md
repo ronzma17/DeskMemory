@@ -47,7 +47,14 @@ sent the matching lines to the AI and showed whatever came back. Four things wen
 6. **Never twice.** Each message is judged once (`found-log`), whatever words the AI finds for it. A "no"
    gets one more look a day later. Ignoring sticks to the message; two ignored from one conversation
    keep it quiet for a month.
-7. **A few, and they leave by themselves.** Three new ones a day, five at a time. Gone when you answered,
+7. **An AI is nobody waiting for you.** It hands out things to do in every answer and ends with an offer to
+   help. Its own window or page is never read, also when the chat is called "Email for Outlook - Claude" or
+   just "Outlook" (then the address or the note under the page tells). As a contact among people it is known by
+   its name (元宝, Meta AI, AI助理; "Claude Martin" is a person), by the line "内容由AI生成" under its messages
+   or by Slack's "APP" next to its name; in a group what it writes is left out. The answers a program offers
+   under an email ("Yes, it is confirmed.") are nobody's words. For one under a name nobody knows the AI that
+   decides is told. An AI saying "done" ticks nothing off either.
+8. **A few, and they leave by themselves.** Three new ones a day, five at a time. Gone when you answered,
    when they answered, when the screenshot is deleted, and after 3 to 14 days.
 
 ## Measured (made-up screens and messages only)
@@ -61,6 +68,10 @@ sent the matching lines to the AI and showed whatever came back. Four things wen
   leaves out two or three Chinese characters that stand alone, like the name over a chat or the answer "好",
   and it reads "(12)" as "(1 2)". Since then such a piece is enlarged three times and read again, once: 28 of 28 on
   the same PC.
+* With an AI in it: 47 more drawn windows in two sizes (Claude, ChatGPT, DeepSeek and 豆包 pages, 元宝, Meta AI,
+  Copilot, DingTalk, Feishu and Slack assistants, an AI in a group, panels next to a mail, offered answers).
+  Before this was looked at, five of the assistants among the contacts passed for people waiting for an answer.
+  Now one of 94 pictures does: the test's recognition got the name wrong.
 * Wording: of 40 requests and promises written after the patterns, 26 were recognized, 9 more reached the AI as
   a "maybe" and 5 did not (added since). Other messages: none recognized as either, nearly all of theirs go
   along as a "maybe". Those come last and fill at most half of a request.
@@ -70,7 +81,7 @@ Not measured: the AI's own judgement (no model was available where this was writ
 chat windows. Three tools for that:
 
 ```
-python tools/found_screens.py           # draws 14 windows in two sizes and reads them with this computer's recognition
-python tools/found_eval.py              # 21 made-up conversations through your AI: uses 3 daily updates
+python tools/found_screens.py           # draws 16 windows in two sizes and reads them with this computer's recognition
+python tools/found_eval.py              # 23 made-up conversations through your AI: uses 3 daily updates
 python tools/day_report.py 2026-12-22   # counts only: how many mail and chat screens could be read
 ```

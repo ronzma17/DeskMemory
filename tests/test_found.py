@@ -85,6 +85,33 @@ def test_only_open_conversations_reach_the_ai(desk):
     assert c["when"] == "2026-12-21 09:00" and set(c) == {"screen_id", "guess", "where", "with", "when", "messages"}
 
 
+def test_what_an_ai_suggests_is_not_for_you(desk):
+    """Asked for a plan, an AI answers with a list of things to do and an offer. None of it becomes a to-do."""
+    todo = "1. 今天下班前付执照费 2. 明天上午把报价发给王经理。需要我帮你整理成表格吗?"
+    desk.show(0, "", (ME, "下一步干啥"), (THEM, todo), app="Claude.exe", title="DeskMemory")
+    desk.show(0, "", (ME, "下一步干啥"), (THEM, todo), app="chrome.exe", title="企业邮箱配置 - Claude - Google Chrome")
+    desk.show(0, "元宝", (ME, "下一步干啥"), (THEM, todo))
+    assert desk.update(4, every("付执照费", "把报价发给王经理", "整理表格")) == [] and desk.ai.got == [[]]
+    assert "AI\nassistant or a bot wrote" in desk.ai.systems[0]                    # and one with a name nobody knows: the AI is told
+
+
+def test_an_ai_saying_it_is_done_proves_nothing(desk):
+    desk.show(0, "Lily", (THEM, "Can you send me the packing list for BL 774201?"))
+    desk.update(4, every("Send Lily the packing list for BL 774201"))
+    o = diary.all_loops(desk.store)["suggestions"][0]
+    diary.update_loop(desk.store, o["day"], o["id"], "accept", text=o["text"])
+    seen = lambda k, app, title, text: desk.store.add(ts=desk.now + 60 * k, image_path="", dhash=f"e{k}", app=app, window_title=title, size=(1, 1), text=text)
+    seen(1, "chrome.exe", "Packing list - Google Chrome", "The packing list for BL 774201 is on its way to Lily.\nChatGPT 也可能会犯错。请核查重要信息。")
+    seen(2, "Kimi.exe", "Kimi", "BL 774201 的装箱单已经发给 Lily 了")
+    seen(3, "chrome.exe", "Sent - ron@example.com - Gmail - Google Chrome", "To Lily: packing list for BL 774201 attached\nGemini in Workspace can make mistakes. Learn more")
+    seen(4, "EXCEL.EXE", "BL 774201 packing list - Excel", "BL 774201 packing list for Lily, saved")
+    for hours in (4.6, 4.7):                           # the same screen twice: the second only points at the first
+        desk.show(hours, "元宝", (THEM, "BL 774201 的装箱单已经发给 Lily 了"))
+    desk.at(6)
+    task, = diary.all_loops(desk.store)["open"]
+    assert {e["window"].split(" - ")[0] for e in diary.evidence_for(desk.store, task)} == {"Sent", "BL 774201 packing list"}
+
+
 def test_found_once_whatever_the_words(desk):
     """The flood: every update asked about the same screens and got new words for them."""
     desk.show(0, "王经理", (THEM, "客户今天下午要 40HQ 报价,能不能先给我?"))

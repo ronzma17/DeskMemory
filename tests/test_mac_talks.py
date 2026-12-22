@@ -11,7 +11,7 @@ from tools import found_screens
 @pytest.mark.parametrize("scale", [1, 1.5])
 def test_drawn_windows_are_read_right(scale):
     right, wrong = found_screens.check(lambda screen: screen.lines, scale)          # the words as they were drawn
-    assert not wrong and len(right) == 14
+    assert not wrong and len(right) == 16
 
 
 def test_small_print_read_badly():
@@ -51,7 +51,7 @@ def enlarged(screen):
 
 def test_a_name_too_short_to_be_noticed_gets_a_second_look():
     right, wrong = found_screens.check(as_windows_reads, 1)
-    assert sorted(w.split(" at ")[0] for w in wrong) == ["WeChat, dark", "WeChat, light", "WeChat, short answer"]        # what the PC said
+    assert sorted(w.split(" at ")[0] for w in wrong) == ["WeChat, an AI", "WeChat, dark", "WeChat, light", "WeChat, short answer"]        # what the PC said
     right, wrong = found_screens.check(as_windows_reads, 1, again=enlarged)
     assert not wrong, wrong
     app, title, screen = next(c[1:4] for c in found_screens.cases(1) if c[0] == "WeChat, short answer")

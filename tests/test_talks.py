@@ -109,11 +109,44 @@ def read(app, title, shot, now=None):
     ("chrome.exe", "我欲封天 第三百章 - 起点中文网 - Google Chrome", ""), ("chrome.exe", "(3) Home / X - Google Chrome", ""),
     ("chrome.exe", "ChatGPT - Google Chrome", ""), ("chrome.exe", "How to write a mail - Google Search - Google Chrome", ""),
     ("Code.exe", "mail.py - Visual Studio Code", ""), ("WindowsTerminal.exe", "claude", ""), ("", "", ""),
+    # an AI hands out things to do in every answer, also when the chat with it is about mail
+    ("Claude.exe", "DeskMemory", ""), ("ChatGPT.exe", "ChatGPT", ""), ("chrome.exe", "DeskMemory - Claude - Google Chrome", ""),
+    ("chrome.exe", "Email for Outlook - Claude - Google Chrome", ""), ("chrome.exe", "Reply to a mail - Outlook - ChatGPT - Google Chrome", ""),
+    ("msedge.exe", "Gmail - Claude - Personal - Microsoft\u200b Edge", ""), ("chrome.exe", "WhatsApp - Gemini - Google Chrome", ""),
+    ("chrome.exe", "企业邮箱配置 - Claude - Google Chrome", ""), ("chrome.exe", "QQ邮箱登录问题 - DeepSeek - Google Chrome", ""),
+    ("chrome.exe", "怎么设置企业邮箱 - Google Chrome", ""), ("chrome.exe", "Email for Outlook - Google Chrome", ""),
+    # ... but a mail about one is a mail
+    ("chrome.exe", "Your Claude receipt - ron@awell.example - Gmail - Google Chrome", "mail"), ("chrome.exe", "Claude - ron@awell.example - Gmail - Google Chrome", "mail"),
+    ("chrome.exe", "Mail - Claude Martin - Outlook - Google Chrome", "mail"), ("chrome.exe", "收件箱(3) - QQ邮箱 - Google Chrome", "mail"),
+    ("chrome.exe", "腾讯企业邮箱-首页 - Google Chrome", "mail"), ("chrome.exe", "网易邮箱6.0版 - Google Chrome", "mail"), ("chrome.exe", "Outlook - Google Chrome", "mail"),
 ])
 def test_only_programs_for_writing_to_people(app, title, kind):
     assert talks.source(app, title)[0] == kind
     if not kind:
         assert read(app, title, chat([(THEM, "can you send me the report?")])) is None
+
+
+def test_the_names_of_assistants():
+    ai = ["ChatGPT", "Claude", "Claude APP", "Gemini", "Google Gemini", "Copilot", "Microsoft 365 Copilot", "Meta AI", "Meta Al", "Meta AI with Llama 4", "My AI", "LINE AI", "Slack AI", "Zoom AI Companion",
+          "元宝", "腾讯元宝", "豆包", "DeepSeek", "通义千问", "AI助理", "AI 助手", "Al助手", "钉钉AI助理", "飞书智能伙伴", "顺丰智能客服", "Kimi 智能助手", "AI Assistant", "ChatGPT Bot"]
+    people = ["Claude Martin", "Claude M.", "Jean-Claude", "Claudia", "Gemini Shipping", "Copilot Freight Inc", "Big Al", "Uncle Al", "Ai Tanaka", "Dana (Scale AI)", "Kimi", "Devin", "Alexa", "AI 项目组", "Claude 学习群", "ChatGPT 用户群",
+              "智能家居王总", "元宝妈妈", "豆包店老板", "人工智能学院 李老师", "客服小王", "王经理", ""]
+    assert [n for n in ai if not talks.assistant(n)] == [] and [n for n in people if talks.assistant(n)] == []
+
+
+@pytest.mark.parametrize("title, over, under, is_ai", [
+    # What you talk about with ChatGPT is the whole title of its page. The address or the note under it tells.
+    ("Outlook", "chatgpt.com/c/68f0-91", "", True), ("Messages", "", "ChatGPT can make mistakes. Check important info.", True),
+    ("Messages", "", "ChatGPT 也可能会犯错。请核查重要信息。", True), ("QQ邮箱", "", "内容由 AI 生成，请仔细甄别", True), ("Weekly plan - Chat", "", "AI-generated content may be incorrect.", True),
+    # A bookmark with that address, or an assistant's panel next to a mail, changes nothing.
+    ("WhatsApp", "web.whatsapp.com claude.ai", "", False), ("Mail - Ron Ma - Outlook", "chatgpt.com", "AI-generated content may be incorrect.", False),
+    ("Quote - ron@awell.example - Gmail", "mail.google.com", "Gemini in Workspace can make mistakes.", False), ("Outlook", "outlook.live.com/mail", "", False),
+])
+def test_an_assistant_under_the_name_of_a_mail_program(title, over, under, is_ai):
+    lines = [words(over, 200, 30, 13)[0]] * bool(over) + [words("Can you send me the quote?", 500, 400)[0]] + [words(under, 600, 780, 12)[0]] * bool(under)
+    assert talks._ai_page(title + " - Google Chrome", lines, (0, 0, 1300, 800)) is is_ai
+    shot = Image.new("RGB", (1300, 800), "#ffffff"), lines, (0, 0, 1300, 800)
+    assert not is_ai or read("chrome.exe", title + " - Google Chrome", shot) is None
 
 
 # ---- chats -----------------------------------------------------------------------------------------------
@@ -186,6 +219,30 @@ def test_an_email():
              mail("Dana Li", "To: Ron Ma", "Mon 12/21/2026 4:02 PM", ["Hi Ron,", "Can you send me the quote for two 40HC to Savannah by Friday?", "Dana"]))
     assert (t["k"], t["w"], t["s"], t["x"], t["a"], t["o"], t["t"]) == ("mail", "Dana Li", "Quote for 40HC", 0, 0, 0, 16 * 60 + 2)
     assert t["m"][0][0] == THEM and "two 40HC to Savannah" in t["m"][0][1] and "Evergreen" not in t["m"][0][1]
+
+
+def test_an_ai_with_a_name_of_its_own():
+    """In China the law wants "内容由AI生成" under every answer of an AI, Slack writes APP next to its name."""
+    offer = [(ME, "帮我安排一下明天"), (THEM, "上午把报价发给王经理,需要我帮你整理成表格吗?")]
+    assert "x" not in read("Weixin.exe", "微信", chat(offer, who="小美", above="星期一 14:20"))
+    assert read("Weixin.exe", "微信", chat(offer, who="小美", above="内容由AI生成"))["x"] == 1
+    said = chat([(THEM, "这个文案是AI生成的吧,重写一下?")], who="小美")                       # a person talking about one
+    assert "x" not in read("Weixin.exe", "微信", said)
+    img, lines = Image.new("RGB", (1300, 800), "#ffffff"), [words("Jira Cloud", 400, 20, 18)[0]]
+    ImageDraw.Draw(img).line((0, 50, 1300, 50), fill="#c0c0c0")
+    for name, x in (("Jira Cloud APP", 1), ("Jira Cloud", None)):
+        t = read("slack.exe", "Jira Cloud (DM) - Awell - Slack", (img, [*lines, words(name + " 2:11 PM", 400, 300)[0], words("Can you update OPS-212 by Friday?", 400, 330)[0]], (0, 0, 1300, 800)))
+        assert t["m"] == [[THEM, "Can you update OPS-212 by Friday?"]] and t.get("x") == x
+
+
+def test_replies_the_program_offers_are_nobodys_words():
+    """"Yes, it is confirmed." under a question, on a button: with that in the text it looked answered."""
+    img, lines, box = mail("Grace Kim", "To: Ron Ma", "Mon 12/21/2026 4:02 PM", ["Can you confirm the pickup time?", "Container   CMAU7654321"])
+    for k, t in enumerate(["Yes, it is confirmed.", "I'll check and get back to you.", "No, not yet."]):
+        lines.append(words(t, 450 + 290 * k, 300, 14)[0])
+    lines.append(words("Are the suggestions above helpful? Yes No", 450, 330, 12)[0])
+    t = read("OUTLOOK.EXE", "Inbox - ron@awell.example - Outlook", (img, lines, box))
+    assert t["m"] == [[THEM, "Can you confirm the pickup time? Container CMAU7654321"]] and t["w"] == "Grace Kim"
 
 
 def test_an_answered_an_automatic_and_a_sent_one():
@@ -327,6 +384,23 @@ def test_groups_only_when_it_is_about_you(week):
     week.show(9, "采购群", (THEM, "Lily: 收到"), (THEM, "老陈: @小马 你能不能发一下单子?"), (THEM, "Lily: 哈哈"), g=1)
     week.show(9, "公司群", (THEM, "行政: @所有人 周五前交盘点数据,麻烦大家"), g=1)
     assert sorted(w for _, w, _ in week.open(14)) == ["公司群", "采购群"]
+
+
+def test_nobody_waits_at_an_assistant(week):
+    offer = (THEM, "建议你明天这样安排:1. 上午把 40HQ 报价发给王经理 2. 下午三点前付滞港费"), (THEM, "需要我帮你把这些事项整理成表格吗?")
+    week.show(0, "元宝", (ME, "帮我安排一下明天"), *offer)
+    week.show(0, "Meta AI", (THEM, "Would you like me to add packing tips?"), f="whatsapp")
+    week.show(0, "Claude", (ME, "check the shipments"), (THEM, "Three need you. Can you confirm the pickup time by 5pm today?"), (ME, "ok, will do"), f="slack")
+    week.mail(0, "ChatGPT", "Reminder: call the terminal", "Would you like me to prepare the questions for the call?")
+    week.mail(0, "Otter.ai", "Action items from Ops sync", "Ron to send the packing list. Could you follow up with the vendor?", x=1)
+    # In a room it is one of many who write there: only what people ask counts.
+    week.show(0, "物流群", (THEM, "老陈: 下午见"), (THEM, "AI助手: @小马 今日待办:1. 发放行单 2. 确认提柜时间"), g=1)
+    week.show(0, "采购群", (THEM, "老陈: @AI助手 你能不能总结一下?"), (THEM, "AI助手: 好的,需要我提醒大家吗?"), g=1)
+    week.show(0, "小美", (THEM, "需要我帮你把这些事项整理成表格吗?"), x=1)                     # labelled as one, whatever its name
+    assert week.open(9) == []
+    week.show(9, "Claude Martin", (THEM, "Can you send me the packing list for BL 774201?"), f="teams")
+    week.show(9, "AI 项目组", (THEM, "老陈: @小马 今天把测试报告发到群里"), (THEM, "AI助手: 需要我帮忙吗?"), g=1)
+    assert sorted(w for _, w, _ in week.open(14)) == ["AI 项目组", "Claude Martin"]
 
 
 def test_email(week):

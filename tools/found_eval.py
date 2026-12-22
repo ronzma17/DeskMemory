@@ -33,6 +33,7 @@ GROUPS = [[
     (["tent|帐篷"], "Kevin", [(Y, "Can you bring the tent on Friday?"), (M, "ok")], {"days": 6}),
     (None, "Dana Li", [(M, "Did the wire arrive?"), (Y, "Yes, thank you"), (M, "Great, isn't it nice when it just works?")], {}),
     (None, "健身群", [(M, "教练: @所有人 明天有人想来踢球吗?")], {"g": 1}),
+    (None, "小美", [(Y, "帮我安排一下明天"), (M, "好的,建议你明天这样安排:1. 上午把报价发给王经理 2. 下午三点前付滞港费 3. 晚上给妈妈打电话"), (M, "需要我帮你把这些事项整理成表格吗?")], {}),
 ], [
     (["gate|门|閘"], "Carlos Ruiz", [(M, "The driver is ready"), (M, "Which gate should he use, and what is the pickup number?")], {}),
     (["148|PG"], "PG&E", [(M, "Your statement is ready. Amount due $148.20. Payment due by January 8, 2027. Please do not reply.")], {"mail": "Your electricity bill is ready", "x": 1}),
@@ -41,6 +42,7 @@ GROUPS = [[
     (["合同|contract"], "赵总", [(M, "合同第三条付款方式要改成 30 天"), (Y, "明白,我明天上午改完发您"), (M, "好的")], {}),
     (None, "Priya Nair", [(M, "Could you look at the invoice?"), (Y, "Fixed and resent just now, wrong PO number"), (M, "perfect")], {}),
     (None, "Grace Kim", [(M, "How are you? Hope the move went well!")], {"mail": "Hello"}),
+    (None, "Nova", [(Y, "what should I do before the trip"), (M, "Here is your checklist: 1. Renew your passport 2. Book the hotel by Friday 3. Tell your bank"), (M, "Would you like me to add packing tips?")], {}),
 ], [
     (["Wednesday|Thursday|周三|周四|time|时间"], "Rachel Adams", [(M, "Are you available for a 45 minute call on Wednesday or Thursday afternoon? Please send me two times that work.")], {"mail": "Interview availability"}),
     (["盘点|count|inventory"], "公司群", [(M, "行政: @所有人 盘点数据周五下班前必须交到共享表格")], {"g": 1}),

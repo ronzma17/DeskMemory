@@ -1,6 +1,6 @@
 """Can this computer read who is waiting for whom? Tried on MADE-UP mail and chat windows.
 
-    python tools/found_screens.py              # draws 14 windows in two sizes, reads them, prints a table
+    python tools/found_screens.py              # draws 16 windows in two sizes, reads them, prints a table
     python tools/found_screens.py --save DIR   # also keeps the pictures, to look at one that went wrong
 
 "Found on screen" depends on the text recognition of the computer. This draws the windows with the fonts
@@ -146,6 +146,9 @@ def cases(k):
         ("WhatsApp", "chrome.exe", "(2) WhatsApp - Google Chrome", chat(k, "Carlos Ruiz", [(ME, "On my way"), (THEM, "Which gate should the driver use?")], GREEN, "online", "Type a message", False), "Carlos Ruiz", THEM, {}),
         ("Teams", "ms-teams.exe", "Chat | Priya Nair | Microsoft Teams", chat(k, "Priya Nair", [(THEM, "Can you fix the invoice?"), (ME, "I will send the new one before 5pm")], VIOLET, "", "Type a message"), "Priya Nair", ME, {}),
         ("Messages", "Messages", "Tom Baker", chat(k, "Tom Baker", [(THEM, "Are you coming on Saturday?"), (ME, "Yes, I will bring the tent")], BLUE, "", "iMessage", False), "Tom Baker", ME, {}),
+        # An AI among the contacts: its name has to be read, or its offers look like somebody waiting.
+        ("WeChat, an AI", "Weixin.exe", "微信", chat(k, "元宝", [(ME, "帮我安排一下明天"), (THEM, "需要我帮你把这些事项整理成表格吗？")], LIGHT), "元宝", THEM, {"ai": True}),
+        ("WhatsApp, an AI", "chrome.exe", "WhatsApp - Google Chrome", chat(k, "Meta AI", [(ME, "What should I do before the trip"), (THEM, "Would you like me to make a checklist?")], GREEN, "with Llama 4", "Type a message", False), "Meta AI", THEM, {"ai": True}),
         ("Outlook", "OUTLOOK.EXE", out, mail(k, "Quote for two 40HC", "Dana Li", "To: Ron Ma", "Mon 12/21/2026 4:02 PM", ["Hi Ron,", "Can you send me the quote for two 40HC to Savannah by Friday?", "Dana"]), "Dana Li", THEM, {"s": "Quote for two 40HC", "x": 0, "a": 0}),
         ("Outlook, Chinese", "olk.exe", "邮件 - 小马 - Outlook", mail(k, "关于滞港费的减免方案", "刘芳", "收件人: 小马", "2026/12/21 周一 16:02", ["小马你好，", "船公司给了减免方案，今天下班前需要回复是否接受。", "刘芳"], True), "刘芳", THEM, {"x": 0, "a": 0}),
         ("Outlook, answered", "OUTLOOK.EXE", out, mail(k, "Pickup time", "Dana Li", "To: Ron Ma", "Mon 12/21/2026 4:02 PM", ["Can you confirm the pickup time?"], note="You replied on Mon 12/21/2026 4:40 PM"), "Dana Li", THEM, {"a": 1}),
@@ -166,7 +169,8 @@ def check(read, k: float, save: Path | None = None, again=None) -> tuple[list[st
             screen.img.save(save / f"{re.sub(r'[^A-Za-z]+', '-', name)}-{int(k * 100)}.png")
         lines = read(screen)
         t = talks.read(app, title, lines, screen.img, None, NOW, again and again(screen))
-        ok = bool(t) and t["m"][-1][0] == last and talks.alike(t["w"], who, .6) and all((talks.alike(str(t.get(x, "")), v, .8) if isinstance(v, str) else t.get(x) == v) for x, v in more.items())
+        ok = bool(t) and t["m"][-1][0] == last and talks.alike(t["w"], who, .6) and talks.assistant(t["w"]) == more.pop("ai", False) \
+            and all((talks.alike(str(t.get(x, "")), v, .8) if isinstance(v, str) else t.get(x) == v) for x, v in more.items())
         # The words of the message area, to see what the recognition made of them.
         words = "; ".join(" ".join(w for w, _ in line) for line in lines if line and line[0][1][0] > 340 * k)
         (right if ok else wrong).append(name if ok else f"{name} at {int(k * 100)}%: {t} from [{words[:400]}]")

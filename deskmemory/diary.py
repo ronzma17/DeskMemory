@@ -238,7 +238,7 @@ def facts(store, d: str, *, timeline=False, weekly=False) -> dict:
 # Keep those screens in the activity timeline, but out of discovery and completion evidence.
 _ASSISTANT = re.compile(
     r"(?<![a-z0-9])(?:chatgpt|openai|claude|gemini|copilot|perplexity|grok|deepseek|"
-    r"deskmemory|chat\.gpt|chat\.qwen|kimi\.com|poe\.com|aistudio\.google|chat\.openai|cursor|codex|doubao)(?![a-z0-9])"
+    r"deskmemory|chat\.gpt|chat\.qwen|kimi|poe\.com|aistudio\.google|ai studio|notebooklm|meta ai|chat\.openai|cursor|codex|doubao|yuanbao)(?![a-z0-9])"
     r"|豆包|通义千问|通義千問|文心一言|腾讯元宝|騰訊元寶", re.I)
 _EXAMPLE = re.compile(
     r"\b(?:tutorial|walkthrough|sample (?:email|reply|letter)|example(?!\.com)|template|how to|you (?:could|should|can also)|"
@@ -256,16 +256,25 @@ def _task_source(store, hit) -> bool:
         return False
     if _EXAMPLE.search(hit.snippet) or _ASSISTANT.search(hit.snippet):
         return False
-    return not _CHAT_UI.search(store.capture_text(hit.id) or "")
+    return not _written_by_ai(store, hit)
+
+
+def _written_by_ai(store, hit) -> bool:
+    """A page of an assistant, or a chat with one. A mail with its panel next to it is still a mail."""
+    text = normalize(store.capture_text(hit.id) or "")
+    if _CHAT_UI.search(text) or talks.with_assistant(store, hit.id):
+        return True
+    return not talks.source(hit.app, hit.window_title or "")[0] and bool(talks.AI_NOTE.search(text))
 
 
 def _evidence_source(store, hit) -> bool:
     """Proof that something got done can be anywhere (a sent form, a saved file), except where text
     is advice or an example."""
     title = hit.window_title or ""
-    return not (is_private(hit.app, title) or _ASSISTANT.search(f"{hit.app} {title}") or _EXAMPLE.search(title)
-                or _EXAMPLE.search(hit.snippet) or _ASSISTANT.search(hit.snippet)
-                or _CHAT_UI.search(store.capture_text(hit.id) or ""))
+    if is_private(hit.app, title) or _EXAMPLE.search(title) or _EXAMPLE.search(hit.snippet) or _written_by_ai(store, hit):
+        return False
+    # The name of one in a mail or a chat with people is a subject like any other.
+    return bool(talks.source(hit.app, title)[0]) or not _ASSISTANT.search(f"{hit.app} {title} {hit.snippet}")
 
 
 def promise_lines(store, d: str, limit: int = 12) -> list[dict]:
@@ -316,7 +325,8 @@ Reply with ONLY a JSON object, no other text:
 Use actual i and screen_id values from the input in place of the example zeros.
 Return every field, with a complete summary and one entry per non-private activity index.
 Use only the given facts. Cover the main work, outcomes and any known pending work.
-Distinguish viewed or drafted material from completed or sent work. Never invent.
+Distinguish viewed or drafted material from completed or sent work. What an AI assistant answered
+is advice, not something the user planned, promised or did. Never invent.
 
 open_loops: promise_candidates are the ends of the user's own emails and chats where something may
 still be open. In "messages", "them:" is the other person, "me:" the user, "?:" unknown. "guess" is
@@ -330,8 +340,9 @@ only a program's guess:
 Decide for each one whether the user would be glad to be reminded of it. Return only those, at most
 3, the most useful first, each with the exact screen_id of its candidate. [] is a good answer: a
 wrong or pointless reminder is worse than none.
-Leave out: small talk, thanks, jokes, teasing, arguments and rhetorical questions; anything settled
-or answered in a later message; requests to a whole group, unless the user is named or everybody has
+Leave out: small talk, thanks, jokes, teasing, arguments and rhetorical questions; whatever an AI
+assistant or a bot wrote, by any name: its lists of things to do, its offers ("Would you like me
+to...?", "需要我帮你...吗？"); anything settled or answered in a later message; requests to a whole group, unless the user is named or everybody has
 to do it by a given time; another person's work; advertising, newsletters, surveys, codes,
 deliveries, security and status notices; examples, drafts and quoted text.
 "text": the user reads it days later, without the screen. Start with the action, name the person AND
@@ -423,7 +434,7 @@ def todo_candidates(store, d: str, now: float | None = None) -> list[dict]:
             ignored[x["key"]] = ignored.get(x["key"], 0) + 1
     out, chars = [], 0
     for c in talks.waiting(store, now):
-        if ignored.get(c["key"], 0) >= 2 or _ASSISTANT.search(c["w"]) \
+        if ignored.get(c["key"], 0) >= 2 \
                 or (not c["sure"] and sum(x["guess"] == "maybe" for x in out) >= CANDIDATES // 2):
             continue
         old = _judged(log, c["key"], c["quote"], c["kind"])
@@ -1269,7 +1280,8 @@ their screen AFTER each item was noted. Reply with ONLY a JSON object:
               "screen_id": <the evidence line's screen_id>,
               "title": "only for items with \"tidy\": true, see below"}]}
 Mark done ONLY with clear evidence (the promised email was sent, the file was delivered, the
-awaited reply arrived). When unsure, or with no evidence, done = false.
+awaited reply arrived). What an AI assistant says or drafts is none. When unsure, or with no
+evidence, done = false.
 Items with "tidy": true were copied straight from the screen (OCR, often broken): also give
 "title", what has to be done as a short, clean to-do (at most ~60 characters), keeping names,
 numbers and dates, fixing misread characters. Write "what" and "title" in {lang}.
