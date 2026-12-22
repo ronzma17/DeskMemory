@@ -18,7 +18,7 @@ def draw(configs):
         b.close()
     return truth
 def text_of(lines): return "\n".join(join_words(l)[0] for l in lines)
-truth = draw(configs); _, en, zh = engines(); read(zh, Image.new("RGB", (300, 100), "white")); read(en, Image.new("RGB", (300, 100), "white")); print(len(PAGES), "pages;", zh.max_dim, flush=True)
+truth = draw(configs) if __name__ == "__main__" else {}; _, en, zh = engines(); read(zh, Image.new("RGB", (300, 100), "white")); read(en, Image.new("RGB", (300, 100), "white")); print(len(PAGES), "pages;", zh.max_dim, flush=True)
 from deskmemory.ocr import WindowsOcr
 POOL = [zh, WindowsOcr("zh-Hans-CN"), WindowsOcr("zh-Hans-CN")]; USE = 1; BUSY = set()
 async def one_of_them(data):
@@ -45,7 +45,7 @@ def look(img, options, most=2500, pic=1.5):
         r = await asyncio.gather(*parts); return T.rows(r[0]) + [l for x in r[1:] for l in x]
     async def area(p, a, k): return [[(t, (a[0] + x / k, a[1] + y / k, w / k, h / k)) for t, (x, y, w, h) in l] for l in await one_of_them(encode_for_ocr(p))]
     return asyncio.run(go()), once, flat, rough, big
-for c in configs:
+for c in configs if __name__ == "__main__" else ():
     k = CONFIGS[c][2]; got, cost, wall, total, per, miss = {}, Counter(), Counter(), Counter(), {}, Counter()
     for n in PAGES:
         img = Image.open(SHOTS / f"{n}@{c}.png").convert("RGB"); want = Counter(); T_ = {}; kind = "pictures" if n in PICTURES else "clean" if n in CLEAN else n
