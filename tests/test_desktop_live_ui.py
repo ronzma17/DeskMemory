@@ -4,6 +4,61 @@ import pytest
 from test_phone_ui import browser, playwright, ui  # noqa: F401
 
 
+@pytest.mark.parametrize("previous_days,button,action", [
+    (1, "snip", "snip"),
+    (2, "clip", "toggle"),
+])
+def test_tool_dot_opens_tool_in_one_click(ui, previous_days, button, action):
+    ui.evaluate("""async days => {
+        const original = window.fetch;
+        window.toolActions = [];
+        window.fetch = async (url, opts) => {
+            if (url === "/api/clipboard") {
+                const {action} = JSON.parse(opts.body);
+                if (action !== "status") toolActions.push(action);
+                return Response.json({available:true,open:false,used:false});
+            }
+            if (url === "/api/flag") {
+                const {name,value} = JSON.parse(opts.body);
+                if (name === "guides") window.savedGuides = JSON.parse(value);
+                return Response.json({value});
+            }
+            return original(url, opts);
+        };
+        settings.clipboard = true;
+        guideState = {days,activeDay:"2020-01-01"};
+        renderAccount();
+        await clipSync();
+        await guideTick();
+    }""", previous_days)
+    assert ui.evaluate("[...document.querySelectorAll('.lessonDot')].map(b=>b.id)") == [button+"Btn"]
+    ui.click("#"+button+"Btn")
+    ui.evaluate("() => guideWrites")
+    assert ui.evaluate("toolActions") == [action]
+    assert ui.evaluate("savedGuides")[button+"Clicked"]
+    ui.evaluate("renderAccount()")
+    assert not ui.locator(".lessonDot, #toolGuide").count()
+
+
+def test_tool_dots_skip_shortcuts_but_not_passive_clipboard_history(ui):
+    ui.evaluate("""async () => {
+        settings.clipboard = true;
+        const day = iso(new Date());
+        guideState = {days:2,activeDay:day,wonSnip:true,wonClip:true};
+        renderAccount();
+        await lessonStatus({available:true,shot:true,learned:true,used:false});
+    }""")
+    assert not ui.locator(".lessonDot").count()
+    ui.evaluate("""() => {
+        guideState.days = 3;
+        guideState.clipDotDay = guideState.activeDay;
+        paintDots();
+    }""")
+    assert ui.locator("#clipBtn.lessonDot").count() == 1
+    ui.evaluate("lessonStatus({available:true,used:true})")
+    assert not ui.locator(".lessonDot").count()
+
+
 @pytest.fixture
 def todos(ui):
     ui.evaluate("""() => {

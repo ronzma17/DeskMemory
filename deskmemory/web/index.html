@@ -3251,23 +3251,6 @@
   header #acct:has(#clipBtn) #miniBtn{width:33px;padding:0}
 }
 
-#toolGuide{position:fixed;z-index:180;right:18px;top:88px;width:min(320px,88vw);border:2px solid var(--ink);border-radius:13px;padding:16px;background:var(--paper);color:var(--ink);box-shadow:4px 4px var(--hard)}
-#toolGuide strong{font-size:17px}#toolGuide p{line-height:1.55;color:var(--ink2);margin:6px 0 14px;font-size:14px}
-.toolDemo{height:64px;position:relative;overflow:hidden;background:color-mix(in srgb,#9978ff 13%,transparent);margin-bottom:14px;border-radius:7px}
-.toolDemo>*{position:absolute;top:12px;left:calc(50% - 34px);width:68px;height:40px;background:#efeaff;border:2px solid #322747;box-shadow:3px 3px #322747}
-.toolDemo i{background:linear-gradient(#ae9ddd 8px,#fffdf6 8px)}
-.toolDemo.snip b{background:#71dbbb55;border:2px dashed #38947d;box-shadow:none;transform-origin:top left;animation:snArea 3.4s steps(24) infinite}
-.toolDemo.snip span{width:28px;height:4px;top:36px;left:47%;background:#df658f;box-shadow:none;border:0;animation:snMark 3.4s steps(24) infinite}
-.toolDemo.snip i{animation:snSave 3.4s steps(32) infinite}
-.toolDemo.clip b,.toolDemo.clip span{width:50px;height:29px;top:17px;background:repeating-linear-gradient(#c1b3eb 0 3px,#faf5ff 3px 8px);animation:clipStack 3.2s steps(26) infinite}
-.toolDemo.clip span{background:#ffd777;animation-delay:.35s;left:51%}
-.toolDemo.clip span:after{content:"1";color:#251b35;padding:4px;font-weight:bold}
-@keyframes snArea{0%,80%,100%{transform:scale(0)}35%,73%{transform:scale(1)}}
-@keyframes snMark{0%,35%,78%,100%{transform:scaleX(0)}56%,74%{transform:scaleX(1) rotate(-12deg)}}
-@keyframes snSave{0%,74%{transform:none;opacity:1}94%,100%{transform:translate(86px,16px) scale(.2);opacity:0}}
-@keyframes clipStack{0%,10%{transform:translate(-68px,-6px);opacity:0}44%,80%{transform:translate(12px,6px);opacity:1}100%{transform:translate(12px,-32px);opacity:0}}
-@media(prefers-reduced-motion:reduce){.toolDemo>*{animation:none!important}}
-
 .dmGlyph{width:17px;height:17px;vertical-align:middle;flex:none}
 body.setmode #sBack {
   flex:none; color:var(--ink); font-weight:700; margin-bottom:6px;
@@ -6980,7 +6963,6 @@ function giftCongrats(example, until) {
   }
   const lesson = giftLesson(example);
   const searchHint = lesson.search || localPrice("A word you just saw", "试试刚看到的词", "試試剛看到的詞");
-  $("toolGuide")?.remove();
   const ov = document.createElement("div"); ov.className = "errov gfov"; ov.id = "gfCongrats"; ov.setAttribute("role", "dialog");
   ov.innerHTML = `<div class="errbox gfmodal"><div class="gfburst" aria-hidden="true">${Array.from({length:12}, (_, i) => `<i style="--i:${i}"></i>`).join("")}</div>
     <div class="gfbig">${giftArt("open")}</div><div class="wnT">${t("gfCongT")}</div>
@@ -11449,7 +11431,6 @@ async function clipSync(action='status'){
     if($("snipBtn"))$("snipBtn").title=$("snipBtn").getAttribute("aria-label")+" · "+(platformKey(keyOf("snip"))||localPrice("Off","未启用","未啟用"))+(r.snipKey?.ok===false?" · "+t("kyTaken"):"");
     if(action==='status')lessonStatus(r).catch(()=>{});
     $('clipBtn')?.setAttribute('aria-pressed',String(clipOpen));
-    if(clipOpen)$('toolGuide')?.remove();
   }finally{clipChecking=false}
 }
 function clipResults(rows){
@@ -11469,32 +11450,39 @@ let guideSession=0,lastGuideTick=performance.now(),nextGuideCheck=0,guideWrites=
 document.addEventListener('input',()=>{lastTyping=Date.now()});
 function guideBusy(){
   return bootBusy() || !document.hasFocus() || Date.now()-lastTyping<12000 || !!giftClaim || claimRunning ||
-    !!document.querySelector('.errov,.say,#wkPop,#updToast,#npanel,#toolGuide,.gameOverlay,#purchaseSuccess');
+    !!document.querySelector('.errov,.say,#wkPop,#updToast,#npanel,.gameOverlay,#purchaseSuccess');
 }
-const learnedTools={snip:false,clip:false};
+// Wait for the first local status so a tool already used by shortcut never flashes a dot.
+const learnedTools={snip:null,clip:null};
 function toolDots(s,day){
-  return {snip:!s.stopSnip&&!s.snipClicked,clip:day>s.first&&!s.stopClip&&!s.clipClicked};
+  const active=s.activeDay===day;
+  return {
+    snip:active&&s.days===2&&!s.stopSnip&&!s.snipClicked,
+    clip:active&&s.days===3&&s.clipDotDay===day&&!s.stopClip&&!s.clipClicked
+  };
 }
 function paintDots(){
   if(!guideState)return;
   const dots=toolDots(guideState,iso(new Date()));
-  for(const tool of ['snip','clip'])$(tool+'Btn')?.classList.toggle('lessonDot',dots[tool]);
+  for(const tool of ['snip','clip']){
+    $(tool+'Btn')?.classList.toggle('lessonDot',dots[tool]&&learnedTools[tool]===false);
+  }
 }
 function openTool(tool){
-  const card=$('toolGuide'),same=card?.dataset.tool===tool;
-  card?.remove();
-  const teach=$(tool+'Btn').classList.contains('lessonDot')&&!(tool==='clip'&&clipOpen);
-  if(guideState){
+  learnedTools[tool]=true;
+  if(guideState&&!guideState[tool+'Clicked']){
     guideState[tool+'Clicked']=true;
-    guideState[tool]=1;
     paintDots();saveGuides().catch(showErr);
   }
-  if(teach&&!learnedTools[tool]){toolCard(tool);return}
-  if(!same || tool==='snip')clipSync(tool==='snip'?'snip':'toggle').catch(showErr);
+  clipSync(tool==='snip'?'snip':'toggle').catch(showErr);
 }
 function countGuideTime(s,day,seconds,user){
   s.seconds=Math.min(900,(s.seconds||0)+seconds);
-  if(day!==s.activeDay){s.activeDay=day;s.days=Math.min(3,(s.days||0)+1)}
+  if(!s.activeDay||day>s.activeDay){
+    // Older profiles also have days === 3. Record the actual third visit date only once.
+    if(s.days===2)s.clipDotDay=day;
+    s.activeDay=day;s.days=Math.min(3,(s.days||0)+1);
+  }
   if(user){
     if(s.owner!==user){s.owner=user;s.signedDays=0;s.signedDay=''}
     if(day!==s.signedDay){s.signedDay=day;s.signedDays=Math.min(3,s.signedDays+1)}
@@ -11521,25 +11509,6 @@ async function reserveGuide(){
     guideShown=true;return true;
   }finally{guideSaving=false}
 }
-const tryLabel=()=>localPrice('Try & earn Credits','试用拿点数','試用拿點數');
-function toolCard(tool){
-  const sn=tool==='snip',el=document.createElement('section');
-  const title=sn?localPrice('Save a screenshot','随手截图','隨手截圖'):clipName();
-  const body=sn?localPrice('Click once to edit, then again to copy.','点一下选窗口，再点一下复制。','點一下選視窗，再點一下複製。'):
-    localPrice('Copy the sample to try it.','复制一条示例就会了。','複製一筆範例就會了。');
-  const reward=localPrice('50–100 Credits · Valid for 30 days','首次使用送 50–100 点，有效期 30 天','首次使用送 50–100 點，有效期 30 天');
-  const login=me?.signed_in?'':localPrice(' · Sign in to collect',' · 登录领取',' · 登入領取');
-  el.id='toolGuide';el.dataset.tool=tool;el.setAttribute('aria-live','polite');
-  el.innerHTML=`<div class="toolDemo ${tool}" aria-hidden="true"><i></i><b></b><span></span></div><strong>${title}</strong><p>${body}<br><b>${reward}${login}</b></p><div class="row" style="flex-wrap:wrap;gap:9px"><button class="btn dark">${tryLabel()}</button><button class="btn">${localPrice('Later','稍后','稍後')}</button></div>`;
-  const z=parseFloat(getComputedStyle(document.documentElement).zoom)||1;
-  const rect=$(tool+'Btn').getBoundingClientRect();
-  el.style.top=(document.querySelector('header').getBoundingClientRect().bottom/z+8)+'px';
-  el.style.right=Math.max(12,Math.min(innerWidth/z-335,(innerWidth-rect.right)/z))+'px';
-  document.body.appendChild(el);
-  const [go,later]=el.querySelectorAll('button');
-  go.onclick=()=>{el.remove();clipSync(sn?'snip':'teach').catch(showErr)};
-  later.onclick=()=>el.remove();
-}
 let claimRunning=false,claimAfter=0;
 function rewardNotice(tool,points){
   const title=tool==="luck"?localPrice("Congratulations! Your first King of Luck!","恭喜首次达成 King of Luck！","恭喜首次達成 King of Luck！"):
@@ -11558,8 +11527,9 @@ async function lessonStatus(r){
   if(!guideState||me?.preview)return;
   if(r.stopClip&&!guideState.stopClip){guideState.stopClip=true;saveGuides().catch(()=>{})}
   if(r.available){
-    learnedTools.snip=!!r.shot;
-    learnedTools.clip=!!r.learned;
+    learnedTools.snip ||= !!r.shot;
+    // Passive history recording can set learned without ever opening the panel.
+    learnedTools.clip ||= !!r.used;
     paintDots();
   }
   const s=guideState;
@@ -11600,10 +11570,10 @@ async function guideTick(){
   lastGuideTick=now;
   if(!guideState||document.hidden||document.body.matches('.locked,.auth,.boot,.miniMode')||!document.hasFocus())return;
   const day=iso(new Date()),s=guideState;
-  paintDots();
   guideSession+=delta;
   const before=JSON.stringify(s);
   countGuideTime(s,day,delta,me?.signed_in?me.user:'');
+  paintDots();
   if(before!==JSON.stringify(s))saveGuides().catch(()=>{});
   if(guideRunning||now<nextGuideCheck||guideBusy()||!guideAllowed(s,guideSession,guideShown,day,Date.now()))return;
   guideRunning=true;nextGuideCheck=now+30000;
@@ -11621,6 +11591,8 @@ async function guideTick(){
 async function startGuides(){
   const f=await api('/api/flag?name=guides');
   guideState=JSON.parse(f.value||'{}');
+  // Both toolbar buttons work while the saved flags are still loading.
+  for(const tool of ['snip','clip'])if(learnedTools[tool])guideState[tool+'Clicked']=true;
   // Older profiles have a local date only. Start at its end so we never ask early.
   guideState.firstAt ||= Math.min(Date.now(), Date.parse(guideState.first+"T23:59:59.999") || Date.now());
   guideState.first ||= iso(new Date());
@@ -11633,12 +11605,13 @@ async function startGuides(){
     if(guideState?.luckPending&&!settings.clipboard)lessonStatus({}).catch(()=>{});
     clipSync().catch(()=>{});
   },1500);
-  window.addEventListener('focus',()=>clipSync().catch(()=>{}));
-  const watch=new MutationObserver(()=>{
-    if($('toolGuide')&&(bootBusy()||document.querySelector('.errov,.say,#wkPop,#updToast,#npanel')))$('toolGuide').remove();
-  });
-  watch.observe(document.body,{childList:true,attributes:true,attributeFilter:['class']});
-  watch.observe($('modal'),{attributes:true,attributeFilter:['class']});
+  // Count even a short visit without waiting for the five-second foreground timer.
+  const onFocus=()=>{
+    if(guideState.activeDay!==iso(new Date()))guideTick().catch(()=>{});
+    clipSync().catch(()=>{});
+  };
+  window.addEventListener('focus',onFocus);
+  onFocus();
 }
 
 

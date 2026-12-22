@@ -128,15 +128,28 @@ def test_guide_order_busy_and_days():
             code + """
 const assert=require("node:assert/strict");
 const today="2026-12-15",tomorrow="2026-12-16",s={first:today},now=Date.now();
+const neither={snip:false,clip:false};
 countGuideTime(s,today,180,'');
-assert.deepEqual(toolDots(s,today),{snip:true,clip:false});
-const resumed=JSON.parse(JSON.stringify(s));
-countGuideTime(resumed,tomorrow,180,'');
-assert.deepEqual(toolDots(resumed,tomorrow),{snip:true,clip:true});
-resumed.snipClicked=true;
-assert.deepEqual(toolDots(resumed,"2027-01-17"),{snip:false,clip:true});
-resumed.clipClicked=true;
-assert.deepEqual(toolDots(resumed,"2027-02-17"),{snip:false,clip:false});
+assert.deepEqual(toolDots(s,today),neither);
+const resume=(state,day)=>{
+  const loaded=JSON.parse(JSON.stringify(state));
+  countGuideTime(loaded,day,1,'');
+  return loaded;
+};
+assert.deepEqual(toolDots(resume(s,today),today),neither);
+const second=resume(s,tomorrow);
+assert.deepEqual(toolDots(second,tomorrow),{snip:true,clip:false});
+assert.deepEqual(toolDots({...second,snipClicked:true},tomorrow),neither);
+assert.deepEqual(toolDots({...second,stopSnip:true},tomorrow),neither);
+// Ignoring a dot does not carry it into the next visit. Skipped dates don't count.
+const later="2027-01-17",fourth="2027-02-17";
+assert.deepEqual(toolDots(second,later),neither);
+const third=resume(second,later);
+assert.deepEqual(toolDots(resume(third,later),later),{snip:false,clip:true});
+assert.deepEqual(toolDots({...third,clipClicked:true},later),neither);
+assert.deepEqual(toolDots({...third,stopClip:true},later),neither);
+assert.deepEqual(toolDots(resume(third,fourth),fourth),neither);
+assert.deepEqual(toolDots({days:3,activeDay:later},later),neither);
 countGuideTime(s,today,420,'abc');
 assert.equal(s.days,1);
 assert.equal(guideAllowed(s,119,false,today,now),false);
