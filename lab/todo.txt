@@ -1,2 +1,2 @@
-benchmarks/small-letters/measure.py 3840x2160@1.5 3840x2160@2 --json r.json
--c print(open('r.json',encoding='utf8').read())
+lab/dayreal.py FHD 1 2.5 whole
+lab/dayreal.py FHD 1 2.5 lines
