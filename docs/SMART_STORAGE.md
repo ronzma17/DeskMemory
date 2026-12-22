@@ -1,10 +1,10 @@
 # Smart storage
 
-Smart storage is built into desktop recording. In **Settings → Storage**, choose the capture interval (3, 5 or 10 seconds), cleanup schedule and retention periods. The recommended capture interval is 5 seconds. Upgrading preserves manual intervals and keeps disabled cleanup off. Recording consent, Safe mode, exclusions, favorites, uploads and explicitly saved screenshots keep their existing protections.
+Smart storage is built into desktop recording. In **Settings → Storage**, choose the capture interval (3, 5 or 10 seconds), cleanup schedule and retention periods. The default capture interval is 5 seconds. Upgrading preserves manual intervals and keeps disabled cleanup off. Recording consent, Safe mode, exclusions, favorites, uploads and explicitly saved screenshots keep their existing protections.
 
-New profiles start with **Auto**. The recorder checks free space on the drive holding DeskMemory data hourly. It schedules cleanup daily below 15 GB, every 3 days from 15 GB to under 50 GB, and every 7 days from 50 GB. After switching to daily cleanup, it waits for 30 GB free before slowing down. If free space is unavailable, it keeps the previous schedule and hides the disk-based recommendation.
+New profiles start with **Auto**. The recorder checks free space on the drive holding DeskMemory data hourly. It schedules cleanup daily below 15 GB, every 3 days from 15 GB to under 50 GB, and every 7 days from 50 GB. After switching to daily cleanup, it waits for 30 GB free before slowing down. If free space is unavailable, it keeps the previous schedule and shows that free space is unavailable.
 
-Choosing a specific interval fixes it until you select **Auto** again. The recommended interval stays visible beside the matching choice. Changing the schedule affects when expired records are processed. It leaves the retention periods unchanged.
+Choosing a specific interval fixes it until you select **Auto** again. The two recommendation labels mark automatic cleanup and **Auto**. The current interval appears above the controls. Changing the schedule affects when expired records are processed. It leaves the retention periods unchanged.
 
 ## Timing and native screenshots
 

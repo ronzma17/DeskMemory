@@ -12437,7 +12437,7 @@ function captureEveryBox() {
   const label = t("spSmartInterval");
   $("modalBody").innerHTML = `<h1 style="font-size:19px;margin:0 0 16px">${label}</h1>
     <div id="ceChoices" class="storageChoices" role="group" aria-label="${label}">
-      ${[3, 5, 10].map(k => `<button type="button" class="btn" data-seconds="${k}" aria-pressed="${k === cur}">${storageSeconds(k)}</button>`).join("")}
+      ${[3, 5, 10].map(k => `<button type="button" class="btn" data-seconds="${k}" aria-pressed="${k === cur}">${t("spSmartSeconds", k)}</button>`).join("")}
     </div>
     <p class="meta" style="margin-top:16px">${t("spSmartCheck")}</p>
     ${suitLine("capture_every", cur, v => t("spSmartSeconds", v))}
@@ -12459,7 +12459,7 @@ function captureEveryBox() {
     for (const btn of [...choices, save, cancel]) btn.disabled = true;
     try {
       await saveChoice("/api/settings", {capture_every:selected});
-      if ($("ceOpen")) $("ceOpen").innerHTML = label + " · " + storageSeconds(selected);
+      if ($("ceOpen")) $("ceOpen").textContent = label + " · " + t("spSmartSeconds", selected);
       if (save.isConnected) close();
     } catch {
       for (const btn of [...choices, save, cancel]) btn.disabled = false;
@@ -16893,9 +16893,6 @@ function drawSmartDays(days) {
 function storageRec(key = "spRec") {
   return ` <span class="storageRec">${t(key)}</span>`;
 }
-function storageSeconds(seconds) {
-  return esc(t("spSmartSeconds", seconds)) + (seconds === 5 ? storageRec() : "");
-}
 function cleanupPeriod(days) {
   return days === 1 ? t("spDaily") : t("spEvery", days);
 }
@@ -16914,22 +16911,22 @@ function keepDuration(days) {
     days % 365 ? t("kpDays", days) : t("kpYears", days / 365);
 }
 const keepPeriods = [
-  ["keep_shots", "kpShots", "spSmartFullNote", [3, 7, 14, 30], 7],
-  ["keep_keys", "kpKeys", "spSmartKeyNote", [365, 1095, 1825], 1825],
-  ["keep_text", "kpText", "kpTextNote", [365, 1825, 0], 0]
+  ["keep_shots", "kpShots", "spSmartFullNote", [3, 7, 14, 30]],
+  ["keep_keys", "kpKeys", "spSmartKeyNote", [365, 1095, 1825]],
+  ["keep_text", "kpText", "kpTextNote", [365, 1825, 0]]
 ];
 function retentionBox() {
   if (!spaceCache?.tidy) return;
   const current = {...spaceCache};
   $("modalBody").innerHTML = `<h1 style="font-size:19px;margin:0 0 8px">${t("kpT")}</h1>
     <div class="meta">${t("kpNote")}</div>
-    ${keepPeriods.map(([key, id, note, values, recommended]) => {
+    ${keepPeriods.map(([key, id, note, values]) => {
       // Older clients allowed additional retention periods. Never silently replace them.
       const options = values.includes(current[key]) ? values : [current[key], ...values];
       return `<div class="kprow"><div><label for="${id}"><b>${t(id)}</b></label>
         <div class="meta">${t(note)}</div></div>
         <select id="${id}" class="spsel">${options.map(v =>
-          `<option value="${v}" ${current[key] === v ? "selected" : ""} ${values.includes(v) ? "" : "disabled"}>${keepDuration(v)}${v === recommended ? " · " + t("spRec") : ""}</option>`).join("")}</select></div>`;
+          `<option value="${v}" ${current[key] === v ? "selected" : ""} ${values.includes(v) ? "" : "disabled"}>${keepDuration(v)}</option>`).join("")}</select></div>`;
     }).join("")}
     <div class="row" style="justify-content:flex-end;gap:8px;margin-top:16px"><button class="btn" id="kpCancel">${t("cancel")}</button>
       <button class="btn dark" id="kpSave">${t("save")}</button></div>`;
@@ -16975,7 +16972,7 @@ function drawStorageCards() {
   // automatic clean-up: on/off and how often. The recorder manages space itself.
   $("ceCard").innerHTML = `<div class="storageHead">
     <div><h2>${t("spSmartT")}</h2><div class="small">${t("spSmartAbout")}</div></div>
-    <button class="btn" id="ceOpen" aria-haspopup="dialog">${t("spSmartInterval")} · ${storageSeconds(settings.capture_every || 5)}</button>
+    <button class="btn" id="ceOpen" aria-haspopup="dialog">${t("spSmartInterval")} · ${esc(t("spSmartSeconds", settings.capture_every || 5))}</button>
     </div><div class="smartwarning" id="spSmartPressure" role="status"></div>
     <div class="smartwarning" id="spSmartPaused" role="status"></div>`;
   $("ceOpen").onclick = captureEveryBox;
@@ -16983,14 +16980,13 @@ function drawStorageCards() {
   const remaining = S.effective_recent_budget_mb * 1e6 - S.today_shot_bytes;
   $("spSmartPaused").textContent = remaining < 4096 ? t("spSmartPaused") : remaining < 1e6 ? t("spSmartNear") : "";
   const summary = keepPeriods.map(([key, id]) => t(id) + " " + keepDuration(S[key])).join(" · ");
-  const recommendedKeep = keepPeriods.every(([key,,,, recommended]) => S[key] === recommended);
   $("autoCard").innerHTML = `<label class="opt"><input type="checkbox" id="spAutoOn" ${S.tidy ? "checked" : ""}>${t("spAuto")}${storageRec("spSmartOnRec")}</label>
     <div class="small" id="spSchedule" role="status">${cleanupNote(S)}</div>
     ${S.tidy ? `<div class="storageChoices" role="group" aria-label="${t("spEveryT")}" aria-describedby="spSchedule">
-      ${S.every_auto == null ? "" : `<button class="btn" id="spAdaptive" aria-pressed="${S.every_auto}">${t("spSmartAuto")}</button>`}
+      ${S.every_auto == null ? "" : `<button class="btn" id="spAdaptive" aria-pressed="${S.every_auto}">${t("spSmartAuto")}${storageRec()}</button>`}
       ${[1,3,7,14,31].map(d =>
-        `<button class="btn" data-every="${d}" aria-pressed="${!S.every_auto && S.every === d}">${cleanupPeriod(d)}${d === S.recommended_every ? storageRec() : ""}</button>`).join("")}</div>` : ""}
-    <div class="storageHead" id="kpRow"><div><b>${t("kpT")}</b>${recommendedKeep && S.tidy ? storageRec() : ""}<div class="small">${summary}</div></div>
+        `<button class="btn" data-every="${d}" aria-pressed="${!S.every_auto && S.every === d}">${cleanupPeriod(d)}</button>`).join("")}</div>` : ""}
+    <div class="storageHead" id="kpRow"><div><b>${t("kpT")}</b><div class="small">${summary}</div></div>
       <button class="btn" id="kpOpen" aria-haspopup="dialog" ${S.tidy ? "" : "disabled"}>${t("spSmartAdjust")}</button></div>`;
   $("kpOpen").onclick = retentionBox;
   $("spKeepNote").textContent = !S.tidy ? t("kpNoteOff") : t(S.keep_shots ? "spSmartPick" : "spSmartForever");
@@ -17014,7 +17010,7 @@ function drawStorageCards() {
   document.querySelectorAll("#daysCard [data-day]").forEach(b => b.onclick = () => { closeSettings(); setPage("gallery"); gal.hour = null; gal.app = ""; gallerySearch.day = ""; gallerySearch.matches=null; showGallery(b.dataset.day).catch(showErr); });
   $("whereCard").innerHTML = `<h2>${t("abData")}</h2><div class="meta" id="spDataDir" style="word-break:break-all">${esc((sysCache && sysCache.data_dir) || "")}</div>
     <div class="small" style="margin-top:6px;color:var(--muted)">${dmIcon("lock")} <span id="spLocationNote">${locationNote(sysCache)}</span></div>
-    <label class="opt" style="margin-top:10px"><input type="checkbox" id="spWarn" ${S.warn_low ? "checked" : ""}>${t("ldOpt")}${storageRec("spSmartOnRec")}</label>
+    <label class="opt" style="margin-top:10px"><input type="checkbox" id="spWarn" ${S.warn_low ? "checked" : ""}>${t("ldOpt")}</label>
     <div class="row" style="margin-top:10px"><button class="btn" id="spOpen">${t("abOpen")}</button></div>`;
   $("spWarn").onchange = () => saved("warn_low",$("spWarn").checked);
   $("spOpen").onclick = () => api("/api/system/open", { what: "folder" }).catch(() => {});
@@ -17602,7 +17598,7 @@ async function cleanUp() {
       <div class="spexp"><p>${t(smart ? "spSmartManual" : "spWhat")}</p><p>${t("spEffect")}</p><p>${t("spAfter")}</p></div>
       <div class="small" style="margin:12px 0 6px;font-weight:700">${t("spChoose")}</div>
       ${opts.map((c, i) => `<label class="opt spopt"><input type="radio" name="spKeep" value="${c.keep}" ${i === 0 ? "checked" : ""}>
-        <span>${t(c.keep === 1 ? "spKeep1" : "spKeep", c.keep)}${c.keep === spaceCache?.keep_shots ? storageRec() : ""}</span><b>${t("spFrees", c.free ? fmtBytes(c.free) : "0 B")}</b></label>`).join("")}
+        <span>${t(c.keep === 1 ? "spKeep1" : "spKeep", c.keep)}</span><b>${t("spFrees", c.free ? fmtBytes(c.free) : "0 B")}</b></label>`).join("")}
       <div class="row" style="justify-content:flex-end;gap:8px;margin-top:14px"><button class="btn" id="spNo">${t("cancel")}</button>
         <button class="btn dark" id="spYes">${t("spGo")}</button></div>`;
     $("modal").classList.add("on", "top");

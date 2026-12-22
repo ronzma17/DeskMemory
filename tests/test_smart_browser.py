@@ -20,6 +20,12 @@ def _disk_space(monkeypatch, api, free_gb):
     monkeypatch.setattr(shutil, "disk_usage", lambda path: usage._replace(total=usage.used + free, free=free))
 
 
+def _only_cleanup_badges(page, on="推荐开启", adaptive="推荐"):
+    assert page.locator(".storageRec").count() == 2
+    assert page.locator("#autoCard label:has(#spAutoOn) .storageRec").inner_text() == on
+    assert page.locator("#spAdaptive .storageRec").inner_text() == adaptive
+
+
 def test_storage_preview_and_commit_in_browser(api, browser, monkeypatch):
     _disk_space(monkeypatch, api, 20)
     retention.default_on(api.store)
@@ -46,14 +52,13 @@ def test_storage_preview_and_commit_in_browser(api, browser, monkeypatch):
         page.locator("#ceOpen").wait_for()
         assert api._settings().smart_storage
         assert page.locator("#spSmartOn, #spSmartRecent, #spSmartTarget, #spSmartKeys, #spSmartDailyCap").count() == 0
-        assert page.locator("#ceOpen").inner_text() == "截图间隔 · 5 秒 推荐"
+        assert page.locator("#ceOpen").inner_text() == "截图间隔 · 5 秒"
         assert page.locator("#spAdaptive").get_attribute("aria-pressed") == "true"
         assert page.locator("#spSchedule").inner_text().startswith("每 3 天 · 磁盘可用 20.0 GB")
-        assert page.locator("#autoCard [data-every] .storageRec").count() == 1
-        assert page.locator('[data-every="3"] .storageRec').inner_text() == "推荐"
-        assert page.locator("#whereCard .storageRec").inner_text() == "推荐开启"
+        _only_cleanup_badges(page)
         page.locator("#ceOpen").click()
-        assert page.locator("#ceChoices button").all_text_contents() == ["3 秒", "5 秒 推荐", "10 秒"]
+        assert page.locator("#ceChoices button").all_text_contents() == ["3 秒", "5 秒", "10 秒"]
+        _only_cleanup_badges(page)
         page.locator('[data-seconds="3"]').click()
         page.locator("#ceNo").click()
         assert api._settings().capture_every == 5
@@ -65,23 +70,25 @@ def test_storage_preview_and_commit_in_browser(api, browser, monkeypatch):
         page.locator("#ceOpen").click()
         page.locator('[data-seconds="5"]').click()
         page.locator("#ceGo").click()
-        playwright.expect(page.locator("#ceOpen .storageRec")).to_have_text("推荐")
+        playwright.expect(page.locator("#ceOpen")).to_have_text("截图间隔 · 5 秒")
+        _only_cleanup_badges(page)
         page.locator('#autoCard [data-every="14"]').click()
         playwright.expect(page.locator('#autoCard [data-every="14"]')).to_have_attribute("aria-pressed", "true")
         assert ui.api.storage()["every"] == 14
         assert page.locator("#spAdaptive").get_attribute("aria-pressed") == "false"
         assert "已固定" in page.locator("#spSchedule").inner_text()
-        assert page.locator('[data-every="3"] .storageRec').inner_text() == "推荐"
+        _only_cleanup_badges(page)
         _disk_space(monkeypatch, api, 55)
         page.locator("#spAdaptive").click()
         playwright.expect(page.locator("#spAdaptive")).to_have_attribute("aria-pressed", "true")
         assert ui.api.storage()["every"] == 7
-        assert page.locator('[data-every="7"] .storageRec').inner_text() == "推荐"
+        _only_cleanup_badges(page)
         assert page.locator("#spSchedule").inner_text().startswith("每 7 天 · 磁盘可用 55.0 GB")
         assert "可用 55.0 GB" in page.locator("#spaceCard").inner_text()
         page.locator("#kpOpen").click()
-        assert page.locator(".kprow option:checked").all_text_contents() == [
-            "7 天 · 推荐", "5 年 · 推荐", "永久 · 推荐"]
+        assert page.locator(".kprow option:checked").all_text_contents() == ["7 天", "5 年", "永久"]
+        assert "推荐" not in page.locator("#modalBody").text_content()
+        _only_cleanup_badges(page)
         page.locator("#kpShots").select_option("3")
         page.locator("#kpSave").click()
         page.locator("#cbNo").click()
@@ -98,6 +105,8 @@ def test_storage_preview_and_commit_in_browser(api, browser, monkeypatch):
         page.locator("#cbNo").click()
         assert page.locator("#spAutoOn").is_checked() and ui.api.storage()["tidy"]
         page.locator(".spgo").first.click()
+        page.locator("#spYes").wait_for()
+        _only_cleanup_badges(page)
         with page.expect_response("**/api/storage/clean") as response:
             page.locator("#spYes").click()
         assert response.value.json()["dropped"] == 1
@@ -138,7 +147,7 @@ def test_encrypted_counters_are_newest_first_and_fit_narrow_windows(api, browser
         }""")
         page.locator("#spSmartHistory").wait_for()
         assert page.locator("#spSmartPressure").inner_text()
-        assert page.locator('[data-every="1"] .storageRec').inner_text() == "推薦"
+        _only_cleanup_badges(page, "推薦開啟", "推薦")
         assert page.locator("#smartCard input, #smartCard select, #spSmartDailyCap").count() == 0
         assert page.locator("#spSmartCoverage").inner_text() == "有圖紀錄佔 80%（含預覽圖）"
         assert page.locator("#spSmartCounts strong").all_text_contents() == ["16", "16", "8"]
@@ -150,6 +159,7 @@ def test_encrypted_counters_are_newest_first_and_fit_narrow_windows(api, browser
         _disk_space(monkeypatch, api, 20)
         page.locator('#autoCard [data-every="3"]').click()
         playwright.expect(page.locator('#autoCard [data-every="3"]')).to_have_attribute("aria-pressed", "true")
+        _only_cleanup_badges(page, "推薦開啟", "推薦")
         assert not page.locator("#spSmartPressure").text_content()
         assert page.locator("#spSmartBreakdown").evaluate("details => details.open")
         assert page.locator("#spSmartDays tr").count() == 2
