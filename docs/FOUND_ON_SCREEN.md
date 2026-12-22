@@ -59,7 +59,8 @@ sent the matching lines to the AI and showed whatever came back. Four things wen
 * The same with the recognition the app really uses (tools/found_screens.py draws 14 windows in two sizes):
   macOS 27 of 28 on GitHub's machines; a real Windows PC with English and Chinese 24 of 28. At 100% Windows
   leaves out two or three Chinese characters that stand alone, like the name over a chat or the answer "好",
-  and it reads "(12)" as "(1 2)". Since then such a piece is enlarged three times and read again, once.
+  and it reads "(12)" as "(1 2)". Since then such a piece is enlarged three times and read again, once: 28 of 28 on
+  the same PC.
 * Wording: of 40 requests and promises written after the patterns, 26 were recognized, 9 more reached the AI as
   a "maybe" and 5 did not (added since). Other messages: none recognized as either, nearly all of theirs go
   along as a "maybe". Those come last and fill at most half of a request.
