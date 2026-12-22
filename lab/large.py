@@ -26,7 +26,10 @@ for dark, px, weight, ls, img, boxes in JOBS:
             for bold in (1.0, .7):
                 for s in SHOW:
                     k = s / tall; shown = [X._shown(q[0], q[2], k, bold * (X.ON_DARK if dark else 1)) for q in pieces]
-                    async def go(): return "\n".join("".join(t for t, _ in line) for sheet, _ in X._sheets(shown, 2400) for line in await zh.read_image_async(sheet))
+                    async def go():
+                        out = []
+                        for sheet, _ in X._sheets(shown, 2400): out += await zh.read_image_async(sheet)
+                        return "\n".join("".join(t for t, _ in line) for line in out)
                     got = bits(asyncio.run(go()))[0]; row.append(100 * sum((want & got).values()) / sum(want.values()))
             whole = bits("\n".join("".join(t for t, _ in l) for l in read(zh, img)[1]))[0]
             print(f"  {'dark ' if dark else ''}{px}px {weight} ({tall} high, {len(pieces)} pieces; as it is {100 * sum((want & whole).values()) / sum(want.values()):.0f}): " + " ".join(f"{s}:{v:.0f}" for s, v in zip(SHOW, row)) + "  |  " + " ".join(f"{s}:{v:.0f}" for s, v in zip(SHOW, row[len(SHOW):])), flush=True)
