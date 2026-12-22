@@ -1,3 +1,1 @@
-lab/icons.py FHD_100
-lab/icons.py FHD_125
-lab/icons.py UHD_150
+lab/talkpages.py 1 1.25 1.5 2
