@@ -23,6 +23,7 @@ import threading
 import time
 from array import array
 from collections import OrderedDict
+from heapq import nlargest
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
@@ -72,7 +73,9 @@ def find(img: Image.Image) -> tuple[list, list]:
         if not found and not (rows and max(r[0] for r in rows) >= rows[0][1]) and _one_line(img.crop(box)):
             lines = [q for q in lines if q not in parts] + [box]
             pictures = [q for q in pictures if not _middle_in(q, box)]
-    return _whole(gray, lines), pictures
+    for least in (18, 48, 48):                         # the largest fall into more parts than once around can join
+        lines = _whole(gray, lines, least)
+    return lines, pictures
 
 
 def _middle_in(q, box) -> bool:
@@ -83,10 +86,29 @@ def _union(*boxes) -> tuple[int, int, int, int]:
     return min(q[0] for q in boxes), min(q[1] for q in boxes), max(q[2] for q in boxes), max(q[3] for q in boxes)
 
 
-def _whole(gray: Image.Image, lines: list) -> list:
+def _parts_in(lines: list) -> list:
+    """Parts of a large letter can stand on their own, like the dot on top of 六. They go into the line they belong to."""
+    if len(lines) * sum(q[3] - q[1] >= 28 for q in lines) > 200_000:                    # so many are no text
+        return lines
+    whole: list[tuple] = []
+    for q in sorted(lines, key=lambda q: q[1] - q[3]):                                  # the highest first
+        for i, o in enumerate(whole):
+            if o[3] - o[1] < 28 or q[3] - q[1] >= .6 * (o[3] - o[1]):
+                whole.append(q)
+                break
+            if q[0] < o[2] and q[2] > o[0] and o[1] <= (q[1] + q[3]) / 2 < o[3]:
+                whole[i] = _union(o, q)
+                break
+        else:
+            whole.append(q)
+    return whole
+
+
+def _whole(gray: Image.Image, lines: list, least: int = 18) -> list:
     """Larger letters in one piece. 16 pixels are less than the width of one of them, and of a wide stroke (一, 三)
     only the two ends are edges, so a line falls apart there, or ends too early."""
-    large = [q for q in lines if q[3] - q[1] >= 18]
+    lines = _parts_in(lines)
+    large = [q for q in lines if q[3] - q[1] >= least]
     if not large or len(large) > 600:                  # so many are no text
         return lines
 
@@ -95,7 +117,8 @@ def _whole(gray: Image.Image, lines: list) -> list:
         return most - least <= enough
     # A wide stroke at the end is followed.
     for i, (x0, y0, x1, y1) in enumerate(large):
-        if even(x0, y0, x0 + 1, y1) and even(x1 - 1, y0, x1, y1):
+        if (even(x0, y0, x0 + 1, y1) and even(x1 - 1, y0, x1, y1)
+                and abs(gray.getpixel((x0, y0)) - gray.getpixel((x1 - 1, y0))) <= 40):     # and neither is within a stroke
             continue
         seen, far = gray.crop((x0, y0, x1, y1)).histogram(), int(1.3 * (y1 - y0)) + 2
         paper = seen.index(max(seen))
@@ -114,7 +137,7 @@ def _whole(gray: Image.Image, lines: list) -> list:
     out: list[tuple] = []
     near: list[tuple] = []
     for q in sorted(large):
-        near = [o for o in near if q[0] - o[2] <= TALLEST]
+        near = [o for o in near if q[0] - o[2] <= 2 * TALLEST]
         for o in near:
             low, high = sorted((q[3] - q[1], o[3] - o[1]))
             if (min(q[3], o[3]) - max(q[1], o[1]) >= .6 * low and high <= 1.6 * low and q[0] - o[2] <= 1.1 * low
@@ -125,15 +148,7 @@ def _whole(gray: Image.Image, lines: list) -> list:
                 break
         out.append(q)
         near.append(q)
-    # The dot on top of 六 can stand on its own as well.
-    high = [q for q in out if q[3] - q[1] >= 28]
-    for q in [q for q in lines if q[3] - q[1] < 18]:
-        o = next((o for o in high if q[3] - q[1] < .5 * (o[3] - o[1]) and _middle_in(q, o)), None)
-        if o:
-            out[out.index(o)] = high[high.index(o)] = _union(o, q)
-        else:
-            out.append(q)
-    return out
+    return _parts_in(out + [q for q in lines if q[3] - q[1] < least])
 
 
 def _one_line(p: Image.Image) -> bool:
@@ -145,7 +160,9 @@ def _one_line(p: Image.Image) -> bool:
     large = small = 0
     for x0, y0, x1, y1, n in _parts(ink, 6):
         rows = _gaps(ink.crop((x0, 0, x1, p.height)).resize((1, p.height), _BOX).point([0] + [255] * 255).tobytes(), 1)
-        if max(b - a for a, b in rows) >= .6 * p.height and n < .8 * (x1 - x0) * (y1 - y0):
+        # Of 三 no row reaches far, but it is nothing but strokes.
+        high = y1 - y0 if n >= .6 * (x1 - x0) * sum(b - a for a, b in rows) else max(b - a for a, b in rows)
+        if high >= .6 * p.height and n < .8 * (x1 - x0) * (y1 - y0):
             large += x1 - x0
         else:
             small += x1 - x0
@@ -246,8 +263,14 @@ def _paper(piece: Image.Image) -> tuple[tuple, float]:
     """(its most common color, the share of it that has that color)"""
     if piece.width * piece.height > 6000:
         piece = piece.resize((min(piece.width, 150), min(piece.height, 40)), _NEAREST)
-    n, color = max(piece.getcolors(8192) or [(0, (255, 255, 255))])
-    return color, n / (piece.width * piece.height)
+    w, h = piece.size
+    (n, color), *others = nlargest(2, piece.getcolors(8192) or [(0, (255, 255, 255))])
+    # Very bold letters can cover more than half. Then it is the color above and below them.
+    if others and others[0][0] > .9 * n:
+        edges = [max(piece.crop((0, y, w, y + 1)).getcolors())[1] for y in (0, h - 1)]
+        if edges == [others[0][1]] * 2:
+            n, color = others[0]
+    return color, n / (w * h)
 
 
 def is_photo(img: Image.Image) -> bool:
@@ -557,10 +580,10 @@ class Reader:
     async def _read_new(self, new: dict[bytes, list | None]) -> dict:
         """What lines say that were never seen. new: {pixels: its pieces, see _cut()}"""
         pieces = [(key, part) for key, parts in new.items() for part in parts or ()]
+        heights = sorted(part[3] for _, part in pieces)
         if len(pieces) >= 8:
-            heights = sorted(part[3] for _, part in pieces)
             self.usual = heights[len(heights) // 2]
-        pieces = [q for q in pieces if not _bullet(*q[1], self.usual)]
+        pieces = [q for q in pieces if not _bullet(*q[1], max(self.usual, heights[len(heights) // 2]))]
         said: dict[bytes, list | None] = {key: None if parts is None else [] for key, parts in new.items()}
         if not pieces:
             return said

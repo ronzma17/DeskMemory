@@ -1,2 +1,2 @@
-lab/final.py UHD_200
-lab/splits.py UHD_200
+lab/final.py FHD_100
+lab/why3.py FHD_100 slides,landing,photos

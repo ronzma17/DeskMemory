@@ -5,6 +5,7 @@ shown, how often, and where the words end up can be checked without Windows. The
 import asyncio
 import re
 import sys
+from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
@@ -14,14 +15,14 @@ from deskmemory import ocr, textlines
 from deskmemory.ocr import LangPlan, MultiOcr, chinese_in
 from deskmemory.textlines import Reader, _cut, _differs, find
 
-LOOKS, NAMES = {}, {}
+# Every character of this file has a look of its own: two to four of eleven blocks.
+LOOKS = dict(zip(sorted(set(Path(__file__).read_text("utf8"))), (v for v in range(2048) if 2 <= bin(v).count("1") <= 4)))
+NAMES = {look: ch for ch, look in LOOKS.items()}
 
 
 def pattern(ch):
     """Upper row full, last block full, eleven blocks of its own in between."""
-    bits = LOOKS.setdefault(ch, (len(LOOKS) * 787 + 331) % 2048)
-    NAMES[bits] = ch
-    return [True] * 4 + [bool(bits >> i & 1) for i in range(11)] + [True]
+    return [True] * 4 + [bool(LOOKS[ch] >> i & 1) for i in range(11)] + [True]
 
 
 def write(d, x, y, text, size=12, ink="#222222"):
@@ -88,6 +89,9 @@ def places(reader, img):
     return {t: box for line in asyncio.run(reader.read(img))[0] for t, box in line}
 
 
+TEXT = ["这批货已经清关完毕", "请提前安排好卸货的人手", "会议改到周四上午十点", "合同第七条需要重新确认", "发票抬头一定要写公司全称", "库存只剩最后十二箱"]
+
+
 # ---- where is text? -----------------------------------------------------------------------------
 def test_lines_of_text_are_found_and_pictures_told_apart():
     img, d = page()
@@ -150,9 +154,104 @@ def test_two_lines_beside_a_portrait_and_an_icon_beside_small_letters():
     assert _cut(Image.effect_noise((120, 16), 90).convert("RGB")) is None    # no paper to cut from
 
 
-# ---- each line once -----------------------------------------------------------------------------
-TEXT = ["这批货已经清关完毕", "请提前安排好卸货的人手", "会议改到周四上午十点", "合同第七条需要重新确认", "发票抬头一定要写公司全称", "库存只剩最后十二箱"]
+def headline(d, x, y, text, size, ink="#222222"):
+    """Real letters, as strokes: across (from, to, height) and upright (at, from, to), in tenths."""
+    strokes = {"三": ([(1, 9, 1), (2, 8, 5), (0, 10, 9)], []), "王": ([(1, 9, 1), (2, 8, 5), (0, 10, 9)], [(5, 1, 9)]), "川": ([], [(1, 1, 9), (5, 1, 9), (9, 0, 10)]),
+               "口": ([(1, 9, 1), (1, 9, 9)], [(1, 1, 9), (9, 1, 9)]), "十": ([(0, 10, 4)], [(5, 0, 10)]), "二": ([(1, 9, 2), (0, 10, 9)], [])}
+    wide = max(2, size // 11)
+    for ch in text:
+        for a, b, at in strokes[ch][0]:
+            d.rectangle((x + a * size // 10, y + at * size // 10 - wide // 2, x + b * size // 10 - 1, y + at * size // 10 - wide // 2 + wide - 1), fill=ink)
+        for at, a, b in strokes[ch][1]:
+            d.rectangle((x + at * size // 10 - wide // 2, y + a * size // 10, x + at * size // 10 - wide // 2 + wide - 1, y + b * size // 10 - 1), fill=ink)
+        x += size + size // 12
+    return x - size // 12
 
+
+@pytest.mark.parametrize("ink, color", [("#222222", "#ffffff"), ("#ffffff", "#203864")])
+def test_large_letters_are_one_line_and_not_a_picture(ink, color):
+    """The strokes of a headline are further apart than two small lines."""
+    for text in ("三王口川十三", "口王三", "十川王口二"):
+        for size in (20, 28, 36, 44, 64, 90, 120, 150):
+            img, d = page((1300, 400), color)
+            end = headline(d, 60, 90, text, size, ink)
+            lines, pictures = find(img)
+            assert not pictures and len(lines) == 1, (text, size, lines, pictures)
+            (x0, y0, x1, y1), = lines
+            assert x0 <= 60 + size // 10 and x1 >= end - size // 10 and y0 <= 90 + size // 10 and y1 >= 90 + size * 9 // 10, (text, size, lines)
+            (piece, _, _, high), = one(img)
+            assert piece.width >= end - 60 - size // 5 and high >= size * 7 // 10, (text, size, piece.size)
+
+
+def test_very_bold_letters_are_still_the_ink():
+    piece = Image.new("RGB", (100, 24), "#ffffff")
+    ImageDraw.Draw(piece).rectangle((4, 2, 65, 21), fill="#222222")
+    assert max(piece.getcolors())[1] == (34, 34, 34) and textlines._paper(piece)[0] == (255, 255, 255)
+    label = Image.new("RGB", (200, 24), "#ffffff")              # a label has its own color, whatever is around it
+    d = ImageDraw.Draw(label)
+    d.rectangle((3, 2, 196, 21), fill="#d50000")
+    write(d, 10, 6, "会议改到周四", ink="#ffffff")
+    assert textlines._paper(label)[0] == (213, 0, 0)
+
+
+def test_a_wide_stroke_does_not_cut_a_line_in_two():
+    """Of 一 only the ends are edges, and at 28 pixels they are far apart."""
+    img, d = page((900, 200))
+    write(d, 60, 60, "本店支", 28)
+    d.rectangle((160, 73, 185, 75), fill="#222222")              # in the middle
+    write(d, 192, 60, "持七天", 28)
+    d.rectangle((292, 73, 317, 75), fill="#222222")              # and at the end
+    assert [(q[0] <= 60, q[2] >= 317) for q in find(img)[0]] == [(True, True)]
+
+
+def test_the_loose_dot_of_a_large_letter_belongs_to_it():
+    gray = Image.new("L", (900, 300), 255)
+    found = [(100, 60, 700, 110), (300, 57, 312, 66), (300, 200, 312, 209), (420, 95, 460, 120)]
+    assert sorted(textlines._whole(gray, found)) == [(100, 57, 700, 120), (300, 200, 312, 209)]
+
+
+def test_colored_labels_on_top_of_each_other_stay_apart():
+    img, d = page((400, 200))
+    for i, color in enumerate(("#d50000", "#0b8043", "#8e24aa")):
+        d.rounded_rectangle((40, 40 + 22 * i, 220, 59 + 22 * i), 4, fill=color)
+        write(d, 50, 44 + 22 * i, TEXT[i][:8], ink="#ffffff")
+    assert len([q for q in find(img)[0] if q[2] - q[0] > 60]) == 3                 # (and three bare ends)
+    assert read(Reader(Engine()), img)[0] == [t[:8] for t in TEXT[:3]]
+
+
+def test_lines_that_run_under_a_window_are_found_one_by_one():
+    """Where a dark letter touches the edge of a dark window the edge is interrupted, and it holds all lines together."""
+    img, d = page((900, 700))
+    text = "".join(TEXT)
+    for i in range(16):
+        write(d, 40, 30 + 40 * i, text[i:i + 20], 20)
+    d.rectangle((300, 10, 899, 690), fill="#1e1e1e")
+    for y in range(30, 680, 40):
+        d.rectangle((292, y + 5, 300, y + 9), fill="#1e1e1e")
+    lines, pictures = find(img)
+    assert not pictures and len(lines) == 16 and all(q[0] <= 40 and 288 <= q[2] <= 312 for q in lines), (len(lines), pictures)
+
+
+def test_a_dot_in_front_of_a_line_is_not_shown():
+    img, d = page((900, 700))
+    for i, t in enumerate(TEXT * 2):
+        d.ellipse((40, 40 + 50 * i, 48, 48 + 50 * i), fill="#222222")
+        write(d, 140, 30 + 50 * i, t, 28)
+    engine = Engine()
+    assert read(Reader(engine), img)[0] == TEXT * 2
+    dots = [part for part in one(img) if textlines._bullet(*part, 28)]
+    assert len(dots) == 12 and len(one(img)) == 24 and all(high < 12 for *_, high in dots)
+
+
+def test_rows_of_a_sheet_go_by_height():
+    """A small line beside a headline was read badly."""
+    shown = [Image.new("L", (900, h)) for h in (20, 40, 20, 40)]
+    (_, places), = textlines._sheets(shown, 2400)
+    y = {n: top for n, _, top, _ in places}
+    assert y[0] == y[2] < y[1] == y[3]
+
+
+# ---- each line once -----------------------------------------------------------------------------
 
 def screen(lines, top=40, dy=0, **kw):
     img, d = page(color=kw.pop("color", "#ffffff"))

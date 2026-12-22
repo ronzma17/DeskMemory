@@ -45,3 +45,16 @@ def test_characters_read_in_two_halves_are_put_together():
     for left, pairs in textnorm._HALVES.items():
         assert len(pairs) % 2 == 0 and len(set(pairs[::2])) == len(pairs) // 2, left             # no right half twice
         assert _T2S.convert(pairs[1::2]) == pairs[1::2]
+
+
+def test_halves_that_only_stand_on_the_right():
+    """12-22, large letters too: 外 came back as 夕卜 in 15 of 24 places at 200%, 津 as 氵聿 in 18 of 20 at 125%."""
+    for read, right in {"窗 夕卜 下起了小雨": "窗外下起了小雨", "天氵聿 港": "天津港", "由阝件已发": "邮件已发", "由阝东说": "由陈说", "交阝区": "郊区", "另刂忘了": "别忘了",
+                        "禾刂润": "利润", "娄攵据": "数据", "禾火天": "秋天", "女丿和丿子在四丿": "女儿和儿子在四川", "门囗的快递": "门口的快递",
+                        "青松贸易有限/乙司": "青松贸易有限公司", "丿玉": "丿玉"}.items():
+        assert normalize(read) == right, read
+    same = "除夕晚上,占卜,公斤,弓箭,禾苗,甲/乙双方,1/2,亲自"
+    assert normalize(same) == same
+    for right, pairs in textnorm._ENDS.items():
+        assert len(pairs) % 2 == 0 and len(set(pairs[::2])) == len(pairs) // 2, right
+        assert _T2S.convert(pairs[1::2]) == pairs[1::2]
