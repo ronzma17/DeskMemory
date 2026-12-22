@@ -78,7 +78,7 @@ def _frames(tb) -> list[str]:
         # our own code: path inside the package; anything else: just the file name
         # the LAST folder called deskmemory is the package (the repo folder has that name too)
         at = len(parts) - 1 - parts[::-1].index("deskmemory") if "deskmemory" in parts else -1
-        rel = "/".join(parts[at:]) if at >= 0 else name.name
+        rel = "/".join(parts[at:]) if at >= 0 and len(parts) - at == 2 else name.name
         out.append(f"{rel}:{f.lineno} {f.name}")
     return out
 
