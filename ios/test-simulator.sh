@@ -8,8 +8,6 @@ derived="$PWD/build/DerivedData"
 result="$reports/DeskMemory.xcresult"
 rm -rf "$result" "$reports/Screenshots" "$reports/DeskMemory-Simulator.zip"
 xcodebuild -version
-# Temporary: with this version, GitHub's Mac tries the import on the Mac itself instead.
-if [[ "${GITHUB_ACTIONS:-}" == true && "$(xcodebuild -version)" == "Xcode 16.4"* ]]; then exec bash mac-once.sh; fi
 plutil -lint -- Info.plist DeskMemory/PrivacyInfo.xcprivacy DeskMemory.xcodeproj/project.pbxproj DeskMemory/*.lproj/InfoPlist.strings
 device=$(python3 simulator-device.py --temporary)
 echo "Testing on $device"
