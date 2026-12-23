@@ -196,6 +196,7 @@ def test_desktop_resume_with_real_relay(local, monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
     from server import relay
     api, stub = local
+    monkeypatch.setattr(api.memory, "wake", lambda **_: None)     # titles come from a thread of their own, with its own tests
     user = stub.me["user"]
     monkeypatch.setenv("RELAY_SECRET", "test-secret-test-secret")
     monkeypatch.delenv("RELAY_PLANS", raising=False)

@@ -32,6 +32,8 @@ def _page(browser, tmp_path, monkeypatch, features=MAX, lang="en"):
     def remember(body):
         if body["task"] == "cues":
             return {"cues": [["x"]] * len(body["memories"])}
+        if body["task"] == "titles":
+            return {"titles": [""] * len(body["chats"])}
         ai.hold.wait(8)
         return scope.learned(body, json.dumps({"changes": ai.notes.pop(0) if ai.notes else []}))
     monkeypatch.setattr(cli, "make_asker", make_asker)

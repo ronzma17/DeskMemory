@@ -9,7 +9,7 @@ What it remembers from one chat to the next is in [AI_MEMORY.md](AI_MEMORY.md).
 | Who answers on Auto | Claude Haiku 5.5, high effort | Claude Sonnet 5.6, medium | Claude Opus 5.6, medium |
 | A chat goes along word for word, up to | 24,000 tokens, about 40 exchanges | the same | 96,000 tokens, about 160 |
 | Web searches and pages in one question | 5 and 5 | 5 and 5 | 10 and 10 |
-| A question without the web, about | 2 to 3 Credits | 22 to 34 | 43 to 77 |
+| A question without the web, about | 2 to 3 Credits | 22 to 34 | 43 to 80 |
 
 One Credit is $0.001 of real AI cost. The costs are estimates and were not measured with the real models. Tokens
 are those of `memory_scope.tokens`; Claude counts up to 1.7 times as many.
