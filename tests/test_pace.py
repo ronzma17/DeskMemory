@@ -245,3 +245,33 @@ def test_a_borderless_game_is_found_even_if_other_checks_fail(monkeypatch):
     assert busy.game_in_front()
     monkeypatch.setattr(busy, "_front_program", broken)
     assert not busy.game_in_front()
+
+
+def test_a_maximized_window_is_not_full_screen_when_the_taskbar_hides_itself(monkeypatch):
+    import ctypes
+    import types
+    from deskmemory import busy
+    window = {"rect": (-8, -8, 1928, 1088), "zoomed": 1, "style": 0x15CF0000}
+
+    def rect_of(_, at):
+        r = at._obj
+        r.left, r.top, r.right, r.bottom = window["rect"]
+        return 1
+
+    def monitor(_, at):
+        r = at._obj.rcMonitor
+        r.left, r.top, r.right, r.bottom = 0, 0, 1920, 1080
+        return 1
+    user32 = types.SimpleNamespace(
+        GetForegroundWindow=lambda: 7, GetShellWindow=lambda: 1, GetDesktopWindow=lambda: 2, GetClassNameW=lambda *a: 0,
+        IsZoomed=lambda _: window["zoomed"], GetWindowLongW=lambda *a: window["style"], GetWindowRect=rect_of,
+        MonitorFromWindow=lambda *a: 3, GetMonitorInfoW=monitor)
+    monkeypatch.setattr(busy, "IS_WIN", True)
+    monkeypatch.setattr(ctypes, "windll", types.SimpleNamespace(user32=user32), raising=False)
+    assert not busy.fullscreen_in_front()                  # as measured on Windows 11 with Notepad
+    window.update(rect=(0, 0, 1920, 1080), zoomed=0, style=0x94000000)
+    assert busy.fullscreen_in_front()                      # a film, slides, a borderless game
+    window.update(zoomed=1)
+    assert busy.fullscreen_in_front()                      # some of them are maximized as well, without a title bar
+    window.update(rect=(0, 0, 1920, 1040))
+    assert not busy.fullscreen_in_front()
