@@ -6360,6 +6360,16 @@ function pollPending() {          // a chat answering elsewhere (or before a rel
     else pollPending();
   }, 1500);
 }
+// A browser waits only so long for one reply, and an answer may take minutes. The app goes on with it
+// and keeps it in the chat.
+async function answeredAnyway(cid, wait) {
+  for (;;) {
+    const c = await api(`/api/chat?id=${encodeURIComponent(cid)}`).catch(() => null), last = c?.turns?.at(-1);
+    if (!last || last.q !== wait.q || last.ts < wait.ts - 1) return null;
+    if (!last.pending) return last;
+    await new Promise(r => setTimeout(r, 1500));
+  }
+}
 newChat();
 $("file").onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = "";
@@ -6597,6 +6607,7 @@ function chatWaitText(stage) {
     save_memory: ["Noting that down", "正在记下来", "正在記下來"],
     forget_memory: ["Forgetting that", "正在删掉这条记忆", "正在刪掉這項記憶"],
     search_past_chats: ["Looking through earlier chats", "正在查找以前的对话", "正在查找以前的對話"],
+    search_this_chat: ["Looking back in this chat", "正在往前翻这个对话", "正在往前翻這個對話"],
     confirm_web: ["Search the web for this?", "可以上网查这个吗？", "可以上網查這個嗎？"],
     review: ["Reviewing results", "正在整理查找结果", "正在整理搜尋結果"]
   };
@@ -7302,7 +7313,7 @@ async function ask(q, fromQuick = false, online = false, fromTop = false) {
     turn = { q, att: att && att.name, ...r };
     if (turn.paused) pauseOwners.set(turn, JSON.stringify([owner,preview]));
     if (!r.error && (typeof r.answer !== "string" || !r.answer.trim())) turn.error = "Invalid response error";
-  } catch (e) { turn = { q, error: e.message || "Request error" }; }
+  } catch (e) { turn = await answeredAnyway(cid, wait) || { q, error: e.message || "Request error" }; }
   if (turn.error && owner === me?.user && preview === me?.preview && !turn.quota) {
     const kind = netKind(turn.error);
     const scene = askFailure(turn.error)[0];

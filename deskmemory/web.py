@@ -1114,6 +1114,7 @@ class Api:
                 "diary_budget_reached": info.get("diary_budget_reached") is True,
                 "per": info.get("per"), "models": models,
                 "auto_model": info.get("assistant_model") or info.get("auto_model", ""),
+                "chat": info.get("chat") if isinstance(info.get("chat"), dict) else None,     # conversation.py
                 "features": [f for f in info.get("features") or [] if isinstance(f, str)],
                 "admin": bool(info.get("admin"))}
 
@@ -3699,10 +3700,21 @@ class Api:
             return wait["yes"]
 
     def _ask(self, question, chat, model, attach, online, interactive, saved=None, web="off"):
+        progress = {"stage": "prepare", "tools": 0}
+        try:
+            return self._answer(question, chat, model, attach, online, interactive, saved, web, progress)
+        finally:
+            with self._progress_lock:          # only its own: another question may be under way by now
+                if self._chat_progress.get(chat) is progress:
+                    del self._chat_progress[chat]
+
+    def _answer(self, question, chat, model, attach, online, interactive, saved, web, progress):
+        from . import conversation
         from .__main__ import make_asker
         from .ask import ProviderError, RelayProvider, scope
         from .clipboard import own_clips_question
         from .config import Config
+        from .redact import redact_for_ai
         # Check the real plan before reading private context or writing a turn.
         # A preview never grants access, and a paid pack works independently.
         cfg = self._settings()
@@ -3769,39 +3781,43 @@ class Api:
                 asker.clip_context = json.dumps([
                     [time.strftime("%Y-%m-%d %H:%M", time.localtime(r["ts"])), r["app"], r["value"][:300]]
                     for r in clips if r["kind"] in ("text","code","url")], ensure_ascii=False)
-        full = question
+        full, file = question, ""
         if attach and attach.get("text"):
-            # an attached text file goes along with THIS question only (redacted by ask())
-            full += (f"\n\n[Attached file: {str(attach.get('name', 'file'))[:80]}]\n"
-                     + str(attach["text"])[:ATTACH_CHARS])
-        old = self.chat_get(chat) if chat else None
+            # An attached text file stays with the chat, the way the AI gets it (redacted).
+            file = f"[Attached file: {str(attach.get('name', 'file'))[:80]}]\n" + str(attach["text"])[:ATTACH_CHARS]
+            full += "\n\n" + file
+            file = redact_for_ai(file)
+        old = self.chat_get(chat, whole=True) if chat else None
         turns = (old or {}).get("turns", [])
         history = [(x["q"], x["answer"], x["memory"]) if x.get("memory") else (x["q"], x["answer"])
                    for x in turns if x.get("answer")]
+        # How much of a chat may go along. A server that doesn't say so gets the last few exchanges.
+        size = (account.get("chat") if cfg.ai_provider == "relay" else conversation.OWN_KEY) if asker.assistant and chat else None
+        if size:
+            asker.earlier = conversation.versions(turns, size["most"], size["short"], asked=scope.tokens(question + file))
         remember = memories.prefs(self.store)
         if asker.assistant and remember["use"] and ("memory" in features or cfg.ai_provider != "relay"):
             asker.notebook = Notebook(self.store, chat=chat, keep=self._in_play([x for x in turns if x.get("answer")]),
-                                      was=self.memory.was)
+                                      was=self.memory.was, stay=any((x.get("window") or {}).get("memory") for x in turns))
         if asker.assistant and "past_chats" in features:
             with self.store.lock:              # only when there are any
                 asker.past_chats = bool(self.store.conn.execute("SELECT 1 FROM chats WHERE id <> ? LIMIT 1", (chat,)).fetchone())
         asker.chat = chat
         att_name = (attach or {}).get("name", "") if attach else ""
-        turn_info = saved["turn"] if saved else {"q": question, "att": att_name, "ts": time.time()}
+        turn_info = saved["turn"] if saved else {"q": question, "att": att_name, "ts": time.time(), **({"file": file} if file else {})}
         number = len(turns) + 1
         if saved and chat:
             number = next((i for i, t in enumerate(turns, 1) if t.get("resume_id") == handle), None)
             if number is None:
                 return {"error": "resume_expired"}
-        if chat and not saved:
-            # 12-09: the question is saved the moment you send it (the chat shows up in the list
-            # right away, "answering…"), so leaving the page and coming back never loses it
-            self._save_turn(chat, question, dict(turn_info, pending=True, _request=handle))
         if chat:
-            # Only the current request may update/clear its own in-memory snapshot.
-            progress = {"stage": "prepare", "tools": 0}
+            progress["_request"] = handle
             with self._progress_lock:
                 self._chat_progress[chat] = progress
+            if not saved:
+                # 12-09: the question is saved the moment you send it (the chat shows up in the list
+                # right away, "answering…"), so leaving the page and coming back never loses it
+                self._save_turn(chat, question, dict(turn_info, pending=True, _request=handle))
 
             def stage(code):
                 with self._progress_lock:
@@ -3852,11 +3868,6 @@ class Api:
             if not isinstance(e, ProviderError):
                 raise
             return failure
-        finally:
-            if chat:
-                with self._progress_lock:
-                    if self._chat_progress.get(chat) is progress:
-                        del self._chat_progress[chat]
         with self.store.lock:
             src = []
             for cid in a.sources:
@@ -3892,10 +3903,14 @@ class Api:
                 turn["web"] = a.web
             if mem:
                 turn["mem"] = mem
-            if (self._finish_turn(chat, turn, handle) and explicit and not online and a.steps
-                    and remember["learn"] and "auto_memory" in features):
-                self.memory.add(chat, turn["ts"])
-                out["noting"] = True           # the page looks again in a moment
+            if getattr(a, "window", None):
+                turn["window"] = a.window
+            if self._finish_turn(chat, turn, handle) and explicit and not online and a.steps:
+                if remember["learn"] and "auto_memory" in features:
+                    self.memory.add(chat, turn["ts"])
+                    out["noting"] = True       # the page looks again in a moment
+                if size:
+                    self.memory.summarize(chat, size["short"])
         if saved:
             self._paused.discard(handle)
         return out
@@ -4180,11 +4195,12 @@ class Api:
                     return True
             return False
 
-    def _settle(self, turns: list) -> list:
-        """An "answering…" turn left from a closed app can't finish any more: say so."""
-        now = time.time()
+    def _settle(self, turns: list, chat: str) -> list:
+        """An "answering…" turn left from a closed app can't finish any more: say so. One that this app
+        is still working on may take longer."""
+        now, working = time.time(), self._chat_progress.get(chat, {}).get("_request", "")
         for x in turns:
-            if x.get("pending") and now - float(x.get("ts") or 0) > self.PENDING_MAX:
+            if x.get("pending") and x.get("_request") != working and now - float(x.get("ts") or 0) > self.PENDING_MAX:
                 x.pop("pending", None)
                 x["error"] = "interrupted: DeskMemory was closed while answering"
         return turns
@@ -4192,12 +4208,14 @@ class Api:
     def chat_list(self) -> dict:
         """Every chat, by title. 12-23: there is no limit any more, so only the ones that can still be
         answering are taken apart."""
+        with self._progress_lock:
+            busy = set(self._chat_progress)
         with self.store.lock:
             rows = self.store.conn.execute("SELECT id, title, updated FROM chats ORDER BY updated DESC").fetchall()
             recent = self.store.conn.execute("SELECT id, turns FROM chats WHERE updated > ?",
                                              (time.time() - self.PENDING_MAX - 60,)).fetchall()
             pins = json.loads(self.store.get_meta("pinned_chats") or "[]")
-        busy = {i for i, turns in recent if any(y.get("pending") for y in self._settle(json.loads(turns or "[]")))}
+        busy |= {i for i, turns in recent if any(y.get("pending") for y in self._settle(json.loads(turns or "[]"), i))}
         out = [{"id": i, "title": t, "updated": u, "busy": i in busy, "pinned": i in pins} for i, t, u in rows]
         # 12-09: pinned chats first, newest pin on top unless rearranged (12-10: dragging sets the order)
         out.sort(key=lambda c: (not c["pinned"], -pins.index(c["id"]) if c["pinned"] else -(c["updated"] or 0)))
@@ -4280,15 +4298,19 @@ class Api:
             self.store.set_meta("pinned_chats", json.dumps(list(reversed(new))[-50:]))
         return self.chat_list()
 
-    def chat_get(self, chat: str) -> dict | None:
+    def chat_get(self, chat: str, *, whole: bool = False) -> dict | None:
+        """whole: also what the turns hold for the AI only."""
         with self.store.lock:
             row = self.store.conn.execute("SELECT id, title, updated, turns FROM chats WHERE id = ?",
                                           (chat,)).fetchone()
         if not row:
             return None
-        turns = self._settle(json.loads(row[3] or "[]"))
+        from . import conversation
+        turns = self._settle(json.loads(row[3] or "[]"), chat)
         owner = self._ask_session() if any(t.get("paused") for t in turns) else ""
         for turn in turns:
+            for key in () if whole else conversation.KEPT:
+                turn.pop(key, None)
             turn.pop("_request", None)
             if turn.get("paused") and not self._paused.load(self.store.key, turn.get("resume_id"), owner, chat):
                 turn["error"] = "resume_expired"

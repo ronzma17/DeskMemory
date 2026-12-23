@@ -1,5 +1,6 @@
 import io
 import json
+import time
 import urllib.error
 import urllib.request
 
@@ -350,6 +351,30 @@ def test_a_question_is_kept_the_moment_it_is_sent(tmp_path, monkeypatch):
     assert len(t) == 2 and t[1]["error"] and "pending" not in t[1]
     api._save_turn("c1", "old", {"q": "old", "ts": 1.0, "pending": True})   # app closed while waiting
     assert "interrupted" in api.chat_get("c1")["turns"][-1]["error"]
+
+
+def test_a_question_may_take_many_minutes(tmp_path, monkeypatch):
+    """Only an answer that nobody is working on any more was interrupted."""
+    from deskmemory import __main__ as cli
+    from deskmemory.ask import Answer
+    api = Api(Store(tmp_path / "screenmemory.db", threads=True), tmp_path)
+    monkeypatch.setattr(Api, "PENDING_MAX", -1)                          # every wait is a long one
+    api._save_turn("c1", "old", {"q": "old", "ts": time.time() - 5, "pending": True, "_request": "of an app that was closed"})
+    during = {}
+
+    class FakeAsker:
+        auto = None
+        provider = type("P", (), {"model": "lite", "spent": 1})()
+
+        def ask(self, q, history=None):
+            during.update(turns=api.chat_get("c1")["turns"], busy=api.chat_list()["chats"][0]["busy"])
+            return Answer(text="here it is", model="lite")
+    monkeypatch.setattr(cli, "make_asker", lambda *a, **k: (FakeAsker(), ""))
+    api.ask("a hard one", "c1")
+    old, new = during["turns"]
+    assert "interrupted" in old["error"] and new.get("pending") and during["busy"]
+    assert not api.chat_list()["chats"][0]["busy"] and api.chat_get("c1")["turns"][1]["answer"] == "here it is"
+    api.store.close()
 
 
 def test_a_cleaned_up_screenshot_shows_a_nearby_picture_of_the_same_window(data):

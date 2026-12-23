@@ -22,6 +22,7 @@ class AI:
         self.steps, self.notes, self.seen, self.read = [], [], [], []
 
     def step(self, provider, system, contents, tools=None, **kw):
+        self.contents = json.loads(json.dumps(contents))
         self.seen.append({"system": system, "tools": [t["name"] for t in tools or []],
                           "sent": "\n".join(p.get("text", "") for p in contents[-1]["parts"]),
                           "got": [p["functionResponse"]["response"] for p in contents[-1]["parts"] if "functionResponse" in p]})
@@ -286,3 +287,32 @@ def test_closing_waits_for_the_database(tmp_path, monkeypatch):
     made.close()
     assert not made._thread.is_alive()
     store.close()
+
+
+def test_a_long_chat(app):
+    """What the turns keep for the AI stays off the page, and the summary is written in the background."""
+    app.account["chat"] = {"most": 24000, "short": 4000}
+    long = "一句有内容的话。" * 100
+    app.ai.steps = [long] * 30
+    read = app.ai.remember
+    app.ai.remember = lambda provider, body: (scope.learning(body), {"recap": f"到 {body['exchanges'][-1]['q']} 为止"})[1] \
+        if body["task"] == "recap" else read(provider, body)
+    app.ask("问题 0", "c1", interactive=True, attach={"name": "合同.txt", "text": "押金两个月"})
+    for i in range(1, 25):
+        say(app, f"问题 {i}")
+    for _ in range(200):
+        if any(t.get("recap") for t in app.chat_get("c1", whole=True)["turns"]):
+            break
+        time.sleep(.02)
+    turns = app.chat_get("c1", whole=True)["turns"]
+    done = [i for i, t in enumerate(turns) if t.get("recap")]
+    assert done and turns[done[0]]["recap"] == f"到 问题 {done[0]} 为止"
+    assert "押金两个月" in turns[0]["file"] and "押金两个月" in str(app.ai.seen[-1]["system"]) + str(app.ai.contents)
+    page = json.dumps(app.chat_get("c1"), ensure_ascii=False)
+    assert "押金两个月" not in page and "recap" not in page and "window" not in page and '"att": "合同.txt"' in page
+
+
+def test_a_server_that_says_nothing_about_long_chats(app):
+    for i in range(12):
+        say(app, f"问题 {i}")
+    assert len(app.ai.contents) == 2 * 8 + 1 and "window" not in app.chat_get("c1", whole=True)["turns"][-1]

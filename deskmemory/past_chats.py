@@ -1,5 +1,6 @@
-"""Find what was said in earlier chats, however long ago (Max). It runs on this computer; the AI gets the
-few exchanges that fit best, the way it gets a few screens from a search of the records."""
+"""Find what was said in earlier chats, however long ago (Max), or in the part of a long chat that no longer
+goes along word for word. It runs on this computer; the AI gets the few exchanges that fit best, the way it
+gets a few screens from a search of the records."""
 from __future__ import annotations
 
 import json
@@ -9,12 +10,14 @@ import unicodedata
 from datetime import datetime, timedelta
 
 from .recall import _GRAMMAR, _STOP_PAIRS, _STOP_WORDS, _stem
+from .redact import redact_for_ai
 from .textnorm import normalize
 
 FOUND = 8              # exchanges in one result
 PER_CHAT = 3
 READ = 80              # chats that are taken apart, of those that have the words at all
 IN_CONTEXT = 8         # exchanges of the open chat that go along anyway (ask.HISTORY_TURNS)
+PAGE = 3400            # characters of one exchange that is read in full (ask.MAX_RESULT_CHARS)
 
 _SMALL = _STOP_PAIRS | frozenset("聊过 聊天 对话 说过 讨论 提到 上次 以前".split())
 _FILLER = _STOP_WORDS | frozenset("chat chats conversation talked discussed said mentioned earlier previous".split())
@@ -66,9 +69,58 @@ def _around(text: str, words, size: int) -> str:
     return ("…" if start else "") + text[start:start + size] + ("…" if start + size < len(text) else "")
 
 
-def search(store, query: str, *, since=None, until=None, chat: str = "") -> list[dict]:
+def _scores(texts: list[tuple[str, str]], rare: dict[str, float], name: str = "") -> list[float]:
+    """How well each (question, answer) fits the pieces."""
+    found = []
+    for q, a in texts:
+        q, a = _same_width(q), _same_width(a)
+        found.append(sum(weight * (min(1.5 * _count(w, q) + _count(w, a), 4) ** .5 + .3 * bool(name and _count(w, name)))
+                         for w, weight in rare.items()))
+    # What came right before or after belongs to it: "I like the second one best".
+    top = max(range(len(found)), key=found.__getitem__, default=0)
+    return [max(score, .35 * found[top] if abs(i - top) == 1 else 0) for i, score in enumerate(found)]
+
+
+def _when(ts: float) -> str:
+    return datetime.fromtimestamp(ts).strftime("%Y-%m-%d") if ts else ""
+
+
+def within(store, chat: str, start, *, query=None, number=None, part=None) -> dict:
+    """search_this_chat: the exchanges before `start` (the "ts" of the first one that the AI has in front of
+    it, None: it has them all), or one of them in full by its number."""
+    with store.lock:
+        row = store.conn.execute("SELECT turns FROM chats WHERE id = ?", (chat,)).fetchone()
+    turns = [t for t in json.loads(row[0]) if t.get("answer")] if row else []
+    texts = [("\n".join(filter(None, [redact_for_ai(str(t.get("q") or "")), t.get("file")])), redact_for_ai(str(t["answer"])))
+             for t in turns]
+    if number is not None:
+        try:
+            n, page = int(number), max(1, int(part or 1))
+        except (TypeError, ValueError):
+            n, page = 0, 1
+        if not 0 < n <= len(turns):
+            return {"error": "there is no exchange with that number in this chat"}
+        text = "User: {}\n\nYou: {}".format(*texts[n - 1])
+        pages = -(-len(text) // PAGE)
+        return {"number": n, "day": _when(float(turns[n - 1].get("ts") or 0)),
+                **({"part": page, "of_parts": pages} if pages > 1 else {}), "text": text[(page - 1) * PAGE:page * PAGE]}
+    end = next((i for i, t in enumerate(turns) if start is not None and t.get("ts") == start), 0)
+    if not end:
+        return {"results": [], "hint": "All of this chat is in front of you already."}
+    want = pieces(str(query or ""))
+    seen_in = {w: sum(_count(w, _same_width(q + "\n" + a)) > 0 for q, a in texts[:end]) for w in want}
+    scores = _scores(texts[:end], {w: weight * math.log(1 + end / seen_in[w]) + .1 for w, weight in want.items() if seen_in[w]})
+    best = sorted((i for i in range(end) if scores[i] and scores[i] >= max(scores) * .3), key=lambda i: -scores[i])[:FOUND]
+    if not best:
+        return {"results": [], "hint": "Not in the earlier part of this chat. Try other words."}
+    return {"results": [{"number": i + 1, "day": _when(float(turns[i].get("ts") or 0)), "user": _around(texts[i][0], want, 180),
+                         "you": _around(texts[i][1], want, 280)} for i in best],
+            "hint": "Give a number to read that exchange in full."}
+
+
+def search(store, query: str, *, since=None, until=None, chat: str = "", whole: bool = False) -> list[dict]:
     """The best exchanges, best first; without telling words the latest ones in these days.
-    `chat` is the open one: what the AI sees of it anyway is left out."""
+    `chat` is the open one: what the AI sees of it anyway is left out. `whole`: it is left out altogether."""
     first, last = _day(since) if since else None, _day(until, 1) if until else None
     want = pieces(query)
     if max(want.values(), default=0) < .5:     # "what did we talk about": only the days say something
@@ -100,20 +152,12 @@ def search(store, query: str, *, since=None, until=None, chat: str = "") -> list
     out = []
     for id, title, _, raw in chats[:READ]:
         turns = [t for t in json.loads(raw) if t.get("answer")]
-        turns = turns[:-IN_CONTEXT] if id == chat else turns
-        name = _same_width(str(title or ""))
-        scores = []
-        for turn in turns:
-            q, a = _same_width(str(turn.get("q") or "")), _same_width(str(turn["answer"]))
-            scores.append(sum(weight * (min(1.5 * _count(w, q) + _count(w, a), 4) ** .5 + .3 * bool(_count(w, name)))
-                              for w, weight in rare.items()))
-        top = max(range(len(scores)), key=scores.__getitem__, default=0)
-        for i, turn in enumerate(turns):
+        turns = turns[:0 if whole else -IN_CONTEXT] if id == chat else turns
+        scores = _scores([(str(t.get("q") or ""), str(t["answer"])) for t in turns], rare, _same_width(str(title or "")))
+        for turn, score in zip(turns, scores):
             ts = float(turn.get("ts") or 0)
             if first is not None and ts < first or last is not None and ts >= last:
                 continue
-            # What came right before or after belongs to it: "I like the second one best".
-            score = max(scores[i], .35 * scores[top] if abs(i - top) == 1 else 0)
             if score or not want:
                 out.append((score, ts, id, title, turn))
     if want:
@@ -125,7 +169,7 @@ def search(store, query: str, *, since=None, until=None, chat: str = "") -> list
         if taken.get(id, 0) >= PER_CHAT:
             continue
         taken[id] = taken.get(id, 0) + 1
-        result.append({"day": datetime.fromtimestamp(ts).strftime("%Y-%m-%d") if ts else "", "chat": str(title)[:80],
+        result.append({"day": _when(ts), "chat": str(title)[:80],
                        "user": _around(str(turn.get("q") or ""), want, 180), "you": _around(str(turn["answer"]), want, 280)})
         if len(result) == FOUND:
             break

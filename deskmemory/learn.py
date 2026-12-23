@@ -6,6 +6,9 @@ back. Private matters, and whatever comes from a daily summary, wait for the use
 
 The same thread asks once for the cues of memories that were added by hand or imported (recall.py).
 What still has to be done is kept in the database, so closing the app loses nothing.
+
+It also keeps the summary of a long chat up to date (conversation.py). That is on every plan with AI, and
+has nothing to do with the memories: it stays in the chat it is about.
 """
 from __future__ import annotations
 
@@ -17,7 +20,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from server import memory_scope as scope
 
-from . import memories, recall
+from . import conversation, memories, recall
 from .notebook import change, keep
 from .redact import redact_for_ai
 
@@ -79,6 +82,7 @@ class Learner:
         self._wake, self._guard = threading.Event(), threading.Lock()
         self._thread = None
         self._asked = self._closed = False
+        self._long: dict[str, int] = {}        # chats whose summary may be behind, and conversation.py's `short`
 
     # ---- what is still to do
     def queue(self) -> list[dict]:
@@ -102,6 +106,12 @@ class Learner:
     def waiting(self, chat: str) -> bool:
         """Is something of this chat still being read?"""
         return any(x["chat"] == chat for x in self.queue())
+
+    def summarize(self, chat: str, short: int) -> None:
+        """See to the summary of this chat, soon. If it doesn't work now, the next question tries again."""
+        with self._guard:
+            self._long[chat] = short
+        self.wake(asked=True)
 
     # ---- the background thread
     def wake(self, *, asked: bool = False) -> None:
@@ -130,6 +140,10 @@ class Learner:
             if self._closed:
                 return
             asked, self._asked = self._asked, False
+            try:
+                self.summaries()
+            except Exception:                  # the chat goes along without a summary, or with an older one
+                pass
             try:
                 later = None if self.round(asked) else RETRY
             except Exception:                  # the database was closed, or a surprise: never disturb the app
@@ -162,11 +176,47 @@ class Learner:
             if "memory" in may:
                 self._cues(provider)
         except ProviderError as e:
-            if e.code == 429 and "memory limit" in str(e):
-                self.full = month
-                return True
-            return e.code in (400, 402)        # not understood, or not for this account: asking again won't help
+            # Not understood, or not for this account: asking again won't help.
+            return self._limit(e) or e.code in (400, 402)
         return True
+
+    def _limit(self, error) -> bool:
+        """Was it the server's monthly limit? Then nothing more until the next month."""
+        if error.code != 429 or "memory limit" not in str(error):
+            return False
+        self.full = datetime.now(timezone.utc).strftime("%Y-%m")
+        return True
+
+    # ---- the summary of a long chat
+    def summaries(self) -> None:
+        from .ask import ProviderError
+        with self._guard:
+            chats, self._long = self._long, {}
+        for chat, short in chats.items():
+            try:
+                for _ in range(12):            # a chat from before there were summaries can be very long
+                    if not self._summarize(chat, short):
+                        break
+            except ProviderError as e:         # the chat goes along without a summary, or with an older one
+                self._limit(e)
+            except (ValueError, TypeError, KeyError, AttributeError):
+                pass
+
+    def _summarize(self, chat: str, short: int) -> bool:
+        """One part of it. False: there is nothing (more) to do, or it isn't possible now."""
+        part = conversation.to_summarize(self._turns(chat), short)
+        if not part or self._closed or self.full == datetime.now(timezone.utc).strftime("%Y-%m"):
+            return False
+        provider, may = self.connect(True)
+        if provider is None or hasattr(provider, "remember") and "assistant" not in may:
+            return False
+        before, rows, ts = part
+        found = self._ask(provider, {"task": "recap", "today": datetime.now().strftime("%Y-%m-%d %A"), "before": before,
+                                     "exchanges": rows, "brief": short < 8000})
+        text = redact_for_ai(str(found.get("recap") or "").strip())[:scope.MAX_SUMMARY - 200]
+        if text:
+            self._change_turn(chat, ts, lambda turn: turn.update(recap=text))
+        return bool(text)
 
     def _ask(self, provider, body: dict) -> dict:
         if hasattr(provider, "remember"):
@@ -248,16 +298,18 @@ class Learner:
         return out
 
     def _mark(self, item: dict, changes: list[dict]) -> None:
-        """Under the answer: what was noted. The chat keeps its place in the list."""
-        if not changes:
-            return
+        """Under the answer: what was noted."""
+        if changes:
+            self._change_turn(item["chat"], item["ts"], lambda turn: turn.setdefault("mem", {}).setdefault("changes", []).extend(changes))
+
+    def _change_turn(self, chat: str, ts: float, change) -> None:
+        """The chat keeps its place in the list."""
         with self.store.lock, self.store.conn:
-            turns = self._turns(item["chat"])
+            turns = self._turns(chat)
             for t in turns:
-                if t.get("ts") == item["ts"]:
-                    t.setdefault("mem", {}).setdefault("changes", []).extend(changes)
-                    self.store.conn.execute("UPDATE chats SET turns = ? WHERE id = ?",
-                                            (json.dumps(turns, ensure_ascii=False), item["chat"]))
+                if t.get("ts") == ts:
+                    change(t)
+                    self.store.conn.execute("UPDATE chats SET turns = ? WHERE id = ?", (json.dumps(turns, ensure_ascii=False), chat))
                     return
 
     # ---- from daily summaries (off by default)

@@ -48,8 +48,8 @@ def _copy_picture(src_dir: Path, src_key: bytes, rel: str, dst_dir: Path, dst_ke
 
 
 def _said(turns: list) -> list:
-    """A chat without what the AI noted down from it: that comes a moment after the answer."""
-    return [{k: v for k, v in t.items() if k != "mem"} for t in turns]
+    """A chat without what the AI noted down from it and about it: that comes a moment after the answer."""
+    return [{k: v for k, v in t.items() if k not in ("mem", "recap", "window")} for t in turns]
 
 
 def merge(src, src_dir: Path, dst, dst_dir: Path, progress=None) -> dict:

@@ -2,11 +2,11 @@
 from contextlib import contextmanager
 from http.server import ThreadingHTTPServer
 import json
-from threading import Thread
+from threading import Event, Thread
 from types import SimpleNamespace
 
 from deskmemory import __main__ as cli, web
-from deskmemory.ask import Asker
+from deskmemory.ask import Answer, Asker
 from deskmemory.store import Store
 from test_phone_ui import browser, playwright
 
@@ -120,3 +120,36 @@ def test_chat_reopens_with_both_records_after_model_switch(browser, tmp_path, mo
         assert model == "claude-haiku-5-5"
         assert "Alpha USD 10" in payload and "Beta USD 25" in payload and "search_screen" in payload
         assert "Unrelated detail" not in payload
+
+
+def test_an_answer_that_takes_longer_than_the_browser_waits(browser, tmp_path, monkeypatch):
+    """The request of the page ends, the app goes on with the answer: it still shows up, and only once."""
+    go = Event()
+
+    def make_asker(cfg, store, relay_model, *, interactive=False):
+        def ask(question, history=None):
+            go.wait(8)
+            return Answer(text="All 14 invoices, sorted.", model="demo")
+        return SimpleNamespace(auto=None, ask=ask, provider=SimpleNamespace(model="demo", spent=9)), ""
+    monkeypatch.setattr(cli, "make_asker", make_asker)
+    with _desktop(browser, tmp_path) as (page, api):
+        page.evaluate("""() => {
+            const real = window.fetch;
+            window.fetch = (url, opts) => {
+                const reply = real(url, opts);
+                return url === "/api/ask" ? new Promise((_, no) => setTimeout(() => no(new TypeError("Load failed")), 200)) : reply;
+            };
+        }""")
+        _send(page, "claude-sonnet-5-5", "Sort all my invoices.")
+        page.wait_for_timeout(2500)                                      # it is over for the browser, and still waiting
+        playwright.expect(page.locator("#chatScroll .chatWait")).to_be_visible()
+        go.set()
+        playwright.expect(page.locator("#ans0")).to_contain_text("All 14 invoices")
+        playwright.expect(page.locator("#chatScroll .tools2 .meta")).to_contain_text("9")
+        assert page.locator("#chatScroll .me").count() == 1 and len(api.chat_get(page.evaluate("chatId"))["turns"]) == 1
+        # Nothing arrived at all: that is an error, right away.
+        page.evaluate("() => { window.fetch = async () => { throw new TypeError('Load failed'); }; }")
+        page.fill("#cIn", "And now?")
+        page.click("#cSend")
+        playwright.expect(page.locator("#chatScroll .chatWait")).to_have_count(0)
+        assert page.evaluate("thread.at(-1).error")

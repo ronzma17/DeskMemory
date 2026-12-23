@@ -55,10 +55,11 @@ def change(op: str, row: dict, was: str = "") -> dict:
 
 
 class Notebook:
-    def __init__(self, store, *, chat: str = "", keep=(), was: dict | None = None):
+    def __init__(self, store, *, chat: str = "", keep=(), was: dict | None = None, stay: bool = False):
         """keep: memories that went along earlier in this chat. was: gets each memory as it was before
-        the AI changed or forgot it, so that the user can take that back."""
-        self.store, self.chat, self.keep = store, chat, tuple(keep)
+        the AI changed or forgot it, so that the user can take that back. stay: the chat had these tools
+        before, so they go along even when there is nothing to remember (the AI's cache goes by them)."""
+        self.store, self.chat, self.keep, self.stay = store, chat, tuple(keep), stay
         self.was = {} if was is None else was
         self.shown: list[str] = []             # ids by number: mem1 is shown[0]
         self.changes: list[dict] = []          # see change() above

@@ -22,6 +22,7 @@ or a local model later. Swapping one doesn't change anything else here.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import time
 import re
@@ -40,6 +41,10 @@ from .redact import redact_data, redact_for_ai, redact_snippet
 AI_KEY_FILE = "ai_key.dpapi"
 MAX_STEPS = 8            # tool rounds before we stop the AI from searching forever
 MAX_SECONDS = 120        # a whole question: give up (with what we have) after 2 minutes
+# The assistant may take its time. After that it is asked to answer with what it has found.
+LONG_STEPS, LONG_SECONDS = 16, 600
+LONG_WAIT = 240          # one answer of the user's own AI. Our server sends a sign of life every ten seconds,
+SIGN_OF_LIFE = 120       # so when nothing comes for this long, the connection is gone
 MAX_RESULT_CHARS = 4000  # per tool result (was 6000 until 11-27)
 SEARCH_RESULTS = 10      # sightings per search (was 15)
 SEARCH_CONTEXT = 3       # of those, how many get nearby lines (was 5)
@@ -175,6 +180,13 @@ class GeminiProvider:
                 if isinstance(self, RelayProvider) and self.resume_id:
                     # Only an explicit Continue may attempt a held response.
                     raise
+                if isinstance(self, RelayProvider) and self.assistant:
+                    # The server has already tried another model when one was busy. Once more, if a moment later
+                    # can be better or the reply got lost on the way.
+                    if attempt or getattr(e, "quota", None) or e.code not in (429, 500, 502, 503) and not getattr(e, "lost", False):
+                        raise
+                    time.sleep(3)
+                    continue
                 if e.code == 400 and self.thinking and "think" in str(e).lower():
                     self.thinking = None          # this model doesn't take thinkingLevel
                     continue
@@ -203,67 +215,80 @@ class RelayProvider(GeminiProvider):
         self.allow_pause = False
         self.resume_id = ""
         self.assistant = False
+        self.lengths = None                # the versions of a long chat it may choose from (conversation.py)
+        self.sent = None                   # and which one it took: {"length", "keep", "as"}
 
     def _post(self, url: str, body: dict | None = None) -> dict:
         req = urllib.request.Request(
-            url, data=json.dumps(body).encode() if body is not None else None,
+            url, data=json.dumps(body, ensure_ascii=False).encode("utf-8", "surrogatepass") if body is not None else None,
             headers={"Authorization": f"Bearer {self.key}", "Content-Type": "application/json",
                      # 12-14: the daily AI organization limit resets at the user's own midnight
                      "X-TZ-Offset": str(time.localtime().tm_gmtoff or 0)},
             method="POST" if body is not None else "GET")
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
-                return json.loads(r.read())
+                data = json.loads(r.read())
         except urllib.error.HTTPError as e:
             try:
                 d = json.loads(e.read())
-                msg = d.get("detail") or (d.get("error") or {}).get("message") or ""
             except ValueError:
-                d, msg = {}, ""
-            # A provider rate limit is transient. Only our relay's own quota
-            # responses should stop retries or prompt a points purchase.
-            if getattr(self, "purpose", "") == "diary" and isinstance(msg, str) and (
-                    (e.code == 429 and msg.startswith("daily AI organization budget reached")) or
-                    (e.code == 413 and msg == "AI organization input too large")):
-                error = ProviderError(msg, e.code)
-                error.quota = "diary"  # Do not retry this request as provider throttling.
-                error.diary_reason = "budget" if e.code == 429 else "input"
-                raise error from None
-            if e.code == 429 and isinstance(msg, str) and (
-                    msg.startswith("daily AI organization limit reached") or msg == "Insufficient points for web search" or
-                    msg == "Insufficient points to finish answer" or
-                    ("points are used up" in msg and msg.startswith(("this month", "today", "the ")))):
-                error = ProviderError(msg, 429)
-                error.quota = "diary" if getattr(self, "purpose", "") == "diary" else "points"
-                if error.quota == "points" and self.allow_pause:
-                    if isinstance(d.get("resume_id"), str) and d["resume_id"]:
-                        self.resume_id = d["resume_id"]
-                    if type(d.get("required_points")) is int and d["required_points"] > 0:
-                        error.required_points = d["required_points"]
-                    if type(d.get("expires_at")) in (int, float):
-                        error.expires_at = d["expires_at"]
-                raise error from None
-            if e.code == 410 and self.resume_id:
-                raise ProviderError("resume_expired", 410) from None
-            hint = {401: "sign in again", 429: "busy", 402: "needs Pro",
-                    413: "question too large"}.get(e.code, "")
-            if e.code == 402 and msg == "welcome AI organization ended":
-                raise ProviderError(msg, 402) from None
-            if e.code == 409 and isinstance(d, dict) and d.get("need") == "maintenance":
-                error = ProviderError(str(msg)[:200], 409)
-                error.maintenance = True
-                raise error from None
-            if e.code == 409 and msg == "diary refresh cooldown":
-                error = ProviderError(msg, 409)
-                seconds = e.headers.get("Retry-After", "")
-                error.retry_after = max(1, min(60, int(seconds))) if seconds.isdigit() else 60
-                raise error from None
-            raise ProviderError(f"Relay {e.code} ({hint}): {str(msg)[:200]}", e.code) from None
+                d = {}
+            raise self._refused(e.code, d, e.headers) from None
         except urllib.error.URLError as e:
             raise ProviderError(f"can't reach the DeskMemory server: {e.reason}") from None
-        except (TimeoutError, OSError) as e:
-            raise ProviderError(f"the server didn't answer within {self.timeout:.0f} s ({e})",
-                                504) from None
+        except (TimeoutError, OSError, http.client.HTTPException, ValueError) as e:
+            error = ProviderError(f"the server didn't answer within {self.timeout:.0f} s ({e})", 504)
+            error.lost = True              # it got the question, but its reply didn't arrive
+            raise error from None
+        # A reply that was kept waiting has begun long before an error is known, so it carries the status itself.
+        if self.assistant and type(data.get("status")) is int and data["status"] >= 400:
+            raise self._refused(data["status"], data, {})
+        return data
+
+    def _refused(self, code: int, d: dict, headers) -> ProviderError:
+        try:
+            msg = d.get("detail") or (d.get("error") or {}).get("message") or ""
+        except AttributeError:
+            d, msg = {}, ""
+        # A provider rate limit is transient. Only our relay's own quota
+        # responses should stop retries or prompt a points purchase.
+        if getattr(self, "purpose", "") == "diary" and isinstance(msg, str) and (
+                (code == 429 and msg.startswith("daily AI organization budget reached")) or
+                (code == 413 and msg == "AI organization input too large")):
+            error = ProviderError(msg, code)
+            error.quota = "diary"  # Do not retry this request as provider throttling.
+            error.diary_reason = "budget" if code == 429 else "input"
+            return error
+        if code == 429 and isinstance(msg, str) and (
+                msg.startswith("daily AI organization limit reached") or msg == "Insufficient points for web search" or
+                msg == "Insufficient points to finish answer" or
+                ("points are used up" in msg and msg.startswith(("this month", "today", "the ")))):
+            error = ProviderError(msg, 429)
+            error.quota = "diary" if getattr(self, "purpose", "") == "diary" else "points"
+            if error.quota == "points" and self.allow_pause:
+                if isinstance(d.get("resume_id"), str) and d["resume_id"]:
+                    self.resume_id = d["resume_id"]
+                if type(d.get("required_points")) is int and d["required_points"] > 0:
+                    error.required_points = d["required_points"]
+                if type(d.get("expires_at")) in (int, float):
+                    error.expires_at = d["expires_at"]
+            return error
+        if code == 410 and self.resume_id:
+            return ProviderError("resume_expired", 410)
+        hint = {401: "sign in again", 429: "busy", 402: "needs Pro",
+                413: "question too large"}.get(code, "")
+        if code == 402 and msg == "welcome AI organization ended":
+            return ProviderError(msg, 402)
+        if code == 409 and d.get("need") == "maintenance":
+            error = ProviderError(str(msg)[:200], 409)
+            error.maintenance = True
+            return error
+        if code == 409 and msg == "diary refresh cooldown":
+            error = ProviderError(msg, 409)
+            seconds = headers.get("Retry-After", "")
+            error.retry_after = max(1, min(60, int(seconds))) if seconds.isdigit() else 60
+            return error
+        return ProviderError(f"Relay {code} ({hint}): {str(msg)[:200]}", code)
 
     def _generate(self, body: dict, *, web=False) -> dict:
         # One question can require several search/tool rounds. If the last
@@ -274,7 +299,7 @@ class RelayProvider(GeminiProvider):
             raise error
         extra = {"purpose": self.purpose} if getattr(self, "purpose", "") else {}
         if self.assistant and not extra:
-            body = dict(body, assistant=True)
+            body = dict(body, assistant=True, keep_alive=True, **({"lengths": self.lengths} if self.lengths else {}))
         if getattr(self, "diary_task", ""):
             extra["diary_task"] = self.diary_task
         payload = body if web else dict(body, model=self.model, **extra)
@@ -283,6 +308,7 @@ class RelayProvider(GeminiProvider):
                        else dict(payload, allow_pause=True))
         r = self._post(f"{self.url}/v1/" + ("web-search" if web else "step"), payload)
         self.resume_id = ""
+        self.sent = r.get("sent")
         self.model = r.get("model", self.model)
         self.usage = (r.get("points_used", r.get("used_today")),
                       r.get("points_limit", r.get("daily_limit")))
@@ -347,6 +373,7 @@ class Answer:
     web: list[dict] = field(default_factory=list)          # automatic web searches: query and its sources
     memory: dict = field(default_factory=dict)  # bounded activity summary, never raw tool results
     used: list[str] = field(default_factory=list)          # which of the user's memories shaped the answer (ids)
+    window: dict = field(default_factory=dict)             # how much of the chat went along (conversation.versions)
 
 
 DATE_RULE = re.compile(r"- Questions about a time.*?Say the date range you used in the answer.\n",
@@ -367,6 +394,16 @@ HISTORY_CHARS = 1500
 LAST_TURN_CHARS = 8000   # the assistant sees the last exchange whole: "make the ending shorter"
 ACTIVITY_NOTE = "[DeskMemory activity for this past turn]"
 HistoryTurn = tuple[str, str] | tuple[str, str, dict]
+
+
+def activity_note(info: dict) -> str:
+    """What was looked up for an earlier answer. Only the AI sees this."""
+    # Local bookmarks have no place in the model history. Re-open only
+    # relevant, still existing records on an explicit comparison.
+    noted = {k: v for k, v in info.items() if k not in ("invoice_refs", "general")}
+    return (f"\n{ACTIVITY_NOTE} " + json.dumps(redact_data(noted), ensure_ascii=False, separators=(",", ":"))
+            if any(noted.values()) else "")
+
 
 _INVOICE = re.compile(r"发票|發票|invoices?", re.I)
 _MULTIPLE = re.compile(r"[两兩二三四五几幾多\d][张張条條份个個封笔筆]|所有|全部|分别|分別|比较|比較|对比|對比|"
@@ -483,7 +520,8 @@ def _what_was_checked(q, last, lang):
     names = {"search_screen": ("Screens", "屏幕记录", "螢幕記錄"), "search_files": ("Files", "文件", "檔案"),
              "search_web": ("Browsing history", "浏览记录", "瀏覽記錄"), "search_notes": ("Notes", "笔记", "筆記"),
              "read_screen": ("Screenshot", "截图", "截圖"), scope.WEB_TOOL: ("Web", "网上", "網上"),
-             scope.CHATS_TOOL: ("Earlier chats", "以前的聊天", "以前的聊天")}
+             scope.CHATS_TOOL: ("Earlier chats", "以前的聊天", "以前的聊天"),
+             scope.THIS_CHAT_TOOL: ("Earlier in this chat", "这个聊天前面的内容", "這個聊天前面的內容")}
     lines = [say("Yes. I looked here:", "查过，查了这些：", "查過，查了這些：")]
     for entry in info["searches"]:
         count, web = entry.get("returned"), entry["tool"] == scope.WEB_TOOL
@@ -495,7 +533,7 @@ def _what_was_checked(q, last, lang):
             found = "" if web or entry["tool"] == "read_screen" else say(f" ({count} found)", f"（找到 {count} 条）",
                                                                          f"（找到 {count} 筆）")
         lines.append("- " + say(*names[entry["tool"]]) + say(": ", "：", "：")
-                     + (entry.get("query") or "#" + entry.get("id", "")) + found)
+                     + (entry.get("query") or "#" + (entry.get("id") or entry.get("number", ""))) + found)
     if info.get("more_searches"):
         lines.append(say("…and a few more.", "还有几次没列出来。", "還有幾次沒列出來。"))
     return "\n".join(lines)
@@ -524,10 +562,10 @@ def _history(history, assistant=False):
         oq = redact_for_ai(old_q)[:q_size]
         # An answer made without the user's records has nothing to mask, only code to break.
         oa = (old_a if assistant and info.get("general") else redact_for_ai(old_a))[:a_size]
-        # Local bookmarks have no place in the model history. Re-open only
-        # relevant, still existing records on an explicit comparison.
-        noted = {k: v for k, v in info.items() if k not in ("invoice_refs", "general")}
-        if any(noted.values()) if assistant else info:
+        if assistant:
+            oa += activity_note(info)
+        elif info:
+            noted = {k: v for k, v in info.items() if k not in ("invoice_refs", "general")}
             oa += f"\n{ACTIVITY_NOTE} " + json.dumps(redact_data(noted), ensure_ascii=False, separators=(",", ":"))
         if not pairs or pairs[-1] != (oq, oa):
             pairs.append((oq, oa))
@@ -536,13 +574,13 @@ def _history(history, assistant=False):
 
 def _activity(tool, args, result):
     entry = {"tool": tool}
-    for k in ("query", "since", "until", "id"):
+    for k in ("query", "since", "until", "id", "number"):
         if k in args:
             entry[k] = redact_for_ai(str(args[k]))[:64]
     if "error" in result:
         entry["error"] = True
     else:
-        entry["returned"] = len(result.get("results", [])) if tool != "read_screen" else 1
+        entry["returned"] = 1 if "text" in result else len(result.get("results", []))
     return entry
 
 
@@ -580,6 +618,8 @@ class Asker:
         self.notebook = None                # notebook.Notebook: what the user wants remembered. None: not used
         self.past_chats = False             # may the AI look into the user's earlier chats?
         self.chat = ""                      # the open one
+        self.earlier = None                 # it, in the versions of conversation.py. None: the last few exchanges
+        self.window: dict = {}              # how much of it went along
         self.waited = 0.0                   # time spent waiting for that, not counted in MAX_SECONDS
         self.tools = TOOLS
         if not dates:
@@ -697,10 +737,14 @@ class Asker:
                             r[x] = n[x]
                     out.append(r)
                 return {"results": out} if out else {"results": [], "hint": "no note contains that; try other words"}
+            if name == scope.THIS_CHAT_TOOL and self.window:
+                from . import past_chats
+                return past_chats.within(self.store, self.chat, self.window["from"], **{
+                    k: args.get(k) for k in ("query", "number", "part")})
             if name == scope.CHATS_TOOL and self.past_chats:
                 from . import past_chats
                 found = past_chats.search(self.store, str(args.get("query") or ""), since=args.get("since"),
-                                          until=args.get("until"), chat=self.chat)
+                                          until=args.get("until"), chat=self.chat, whole=bool(self.window))
                 return {"results": found} if found else {
                     "results": [], "hint": "nothing in the earlier chats; try other words, or since and until"}
             return {"error": f"unknown tool {name}"}
@@ -785,7 +829,8 @@ class Asker:
             self.on_stage(tool)
             return _tool_json(self.notebook.run(tool, args) if self.notebook else {"error": "memory is off"})
 
-        searches_here = tool in scope.TOOL_NAMES or tool == scope.CHATS_TOOL and self.past_chats
+        searches_here = (tool in scope.TOOL_NAMES or tool == scope.CHATS_TOOL and self.past_chats
+                         or tool == scope.THIS_CHAT_TOOL and bool(self.window))
 
         def run(params):
             if searches_here:
@@ -905,7 +950,8 @@ class Asker:
             if notice == scope.redirect(prompt, self.lang):
                 memory["blocked"] = True
             return Answer(text=notice, model="DeskMemory", memory=memory)
-        pairs = _history(history, self.assistant)
+        earlier = self.earlier if self.assistant else None
+        pairs = [] if earlier else _history(history, self.assistant)
         started = time.monotonic()
         today = today or datetime.now().strftime("%Y-%m-%d %A")
         web = self.assistant and self.web in ("auto", "ask")
@@ -913,9 +959,10 @@ class Asker:
             self.notebook, self.past_chats = None, False
         q = redact_for_ai(prompt)
         known = redact_for_ai(self.notebook.start(q, history[-1][1] if history else "")) if self.notebook else ""
-        if self.notebook and not known and not self.notebook.may_write:
+        if self.notebook and not known and not self.notebook.may_write and not self.notebook.stay:
             self.notebook = None               # nothing remembered, nothing to note: the question needn't pay for it
-        system = (scope.assistant_system(today, web=web, memory=bool(self.notebook), chats=self.past_chats)
+        system = (scope.assistant_system(today, web=web, memory=bool(self.notebook), chats=self.past_chats,
+                                         long=bool(earlier))
                   if self.assistant else SYSTEM.format(today=today))
         if not self.dates:
             system = DATE_RULE.sub("", system)
@@ -928,7 +975,7 @@ class Asker:
                 alternatives = identifiers[:4]
             elif not identifiers:
                 alternatives = ["invoice", "发票", "invoices"]
-        contents = []
+        contents, versions = [list(x) for x in earlier] if earlier else ([], None)
         ans = Answer(text="", memory={"searches": []})
         for oq, oa in pairs:
             contents += [{"role": "user", "parts": [{"text": oq}]},
@@ -961,12 +1008,13 @@ class Asker:
         if known:
             contents[-1]["parts"].append({"text": known})
             ans.sent.append({"what": "memories", "text": known[len(scope.MEMORIES):].strip()})
-        previous = f"(follow-up to: {pairs[-1][0][:600]})\n" if pairs else ""
+        before = redact_for_ai(history[-1][0]) if earlier and history else pairs[-1][0] if pairs else ""
+        previous = f"(follow-up to: {before[:600]})\n" if before else ""
         return self.continue_ask(dict(
             contents=contents, answer=vars(ans), system=system, prompt=q, alternatives=alternatives,
             multiple=self._multiple, invoices=self._invoices, files={}, sites={}, step=1,
             assistant=self.assistant, web=self.web if web else "off",
-            notebook=self.notebook.state if self.notebook else None, past_chats=self.past_chats,
+            notebook=self.notebook.state if self.notebook else None, past_chats=self.past_chats, versions=versions,
             classifier=self.auto, classify_text=previous + q if self.auto else ""), started=started)
 
     def continue_ask(self, state: dict, *, started: float | None = None) -> Answer:
@@ -980,18 +1028,22 @@ class Asker:
         self.assistant, self.web = state.get("assistant") is True, state.get("web", "off")
         if isinstance(self.provider, RelayProvider):
             self.provider.assistant = self.assistant
+        if self.assistant and hasattr(self.provider, "timeout"):
+            self.provider.timeout = SIGN_OF_LIFE if isinstance(self.provider, RelayProvider) else LONG_WAIT
         # Continued later: go on with the memories it was asked with, if memory is still on.
         self.past_chats = self.past_chats and state.get("past_chats") is True
         if self.notebook and state.get("notebook"):
             self.notebook.resume(state["notebook"])
         else:
             self.notebook = None
+        long = bool(state.get("versions"))
         tools = (self.tools + (scope.WEB_TOOLS if self.web != "off" else [])
-                 + (scope.MEMORY_TOOLS if self.notebook else []) + (scope.CHAT_TOOLS if self.past_chats else []))
+                 + (scope.MEMORY_TOOLS if self.notebook else []) + (scope.CHAT_TOOLS if self.past_chats else [])
+                 + (scope.LONG_CHAT_TOOLS if long else []))
         self.waited = 0.0
         alternatives = state["alternatives"]
         ans = Answer(**state["answer"])
-        state["answer"] = vars(ans)
+        state["answer"], self.window = vars(ans), ans.window
         if auto := state.get("classifier"):
             self.on_stage("select")
             self.provider.model = auto["simple"]
@@ -1010,9 +1062,11 @@ class Asker:
             state["classifier"] = None
             self.say(f"auto: {kind.lower()} question -> {self.provider.model}")
         ans.model = getattr(self.provider, "model", "")
-        for step in range(state["step"], MAX_STEPS + 1):
+        most, seconds, more = (LONG_STEPS, LONG_SECONDS, 2) if self.assistant else (MAX_STEPS, MAX_SECONDS, 0)
+        for step in range(state["step"], most + more + 1):
             state["step"] = ans.steps = step
-            if time.monotonic() - started - self.waited > MAX_SECONDS:
+            late = time.monotonic() - started - self.waited > seconds
+            if late and not self.assistant:
                 ans.text = scope.localized(
                     prompt, f"Stopped after {MAX_SECONDS} s without a final answer. The"
                     " searches so far are listed below.", "这个问题查得太久，我先停下了。可以把问题拆小一点再问。",
@@ -1023,13 +1077,18 @@ class Asker:
                 # the local records until the user explicitly resumes.
                 raw = reply = contents[-1]
             else:
-                if step == MAX_STEPS and contents[-1]["parts"] != [{"text": scope.FINAL_ROUND}]:
-                    contents.append({"role": "user", "parts": [{"text": scope.FINAL_ROUND}]})
+                last = step >= most or late
+                # The AI service has the chat in its cache together with the tools. Without them it would read
+                # all of it again, so the assistant keeps them in its last round, unless it goes on searching.
+                offer = tools if not last or self.assistant and not state.get("last") else None
+                if last:
+                    state["last"] = True
+                    if contents[-1]["parts"] != [{"text": scope.FINAL_ROUND}]:
+                        contents.append({"role": "user", "parts": [{"text": scope.FINAL_ROUND}]})
                 t0 = time.monotonic()
                 self.on_stage("request" if step == 1 else "review")
                 self.say(f"[{step}] asking the AI...")
-                raw = self.provider.step(system, contents, tools if step < MAX_STEPS else None,
-                                         retries=1)
+                raw = self._round(system, offer, state, ans)
                 self.say(f"    answered in {time.monotonic() - t0:.1f} s")
                 ans.model = getattr(self.provider, "model", "")
                 reply = _model_reply(raw)
@@ -1090,6 +1149,45 @@ class Asker:
         ans.files = [f for k, f in self._seen_files.items() if k and k in low][:8]
         ans.sites = [w for k, w in self._seen_sites.items() if k and k.lower().removeprefix("www.") in low][:6]
         return ans
+
+
+    def _round(self, system: str, tools: list | None, state: dict, ans: Answer) -> dict:
+        """One request. The first one of a question settles how much of a long chat goes along: `contents` is
+        shortened to that. ans.window tells the next question what the AI service has in its cache now."""
+        contents, versions, provider = state["contents"], state.get("versions"), self.provider
+        if not versions:
+            return provider.step(system, contents, tools, retries=1)
+
+        def settle(took):
+            if not ans.window:
+                ans.window.update(took["window"])
+                said = ["\n".join(p["text"] for p in m["parts"]) for m in contents[took["skip"]:-1]]
+                ans.sent[:0] = ([{"what": "summary of this chat", "text": took["head"]}] if took["head"] else []) + [
+                    {"what": "earlier in this chat", "text": f"Q: {q}\nA: {a}"} for q, a in zip(said[::2], said[1::2])]
+            contents[:] = scope.shortened(contents, took)
+            versions[:] = [dict(took, skip=0, head="")]
+
+        began = time.time()
+        offered = [{"skip": v["skip"], "head": v["head"], "warm": {
+            model: {"idle": max(0, round(began - read["at"], 1)), "keep": read["keep"], "as": read["as"]}
+            for model, read in v["reads"].items()}} for v in versions]
+        if isinstance(provider, RelayProvider):
+            if provider.resume_id:
+                began = 0                      # an answer from when the question was paused, not a new one
+            provider.lengths, provider.sent = offered, None
+            reply = provider.step(system, contents, tools, retries=1)
+            sent = provider.sent or {"length": 0, "keep": 300, "as": ""}
+            settle(versions[sent["length"]])
+        else:                                  # the user's own AI key: no server in between that could choose
+            sent = {"keep": 300, "as": scope.setup(system, tools)}
+            settle(versions[scope.which_length(getattr(provider, "model", ""), contents, offered, sent["as"])])
+            reply = provider.step(system, contents, tools, retries=1)
+        if tools:
+            model = getattr(provider, "model", "")
+            read = {"at": began, "keep": sent["keep"], "as": sent["as"]}
+            versions[0]["reads"] = {model: read}
+            ans.window.update(read, model=model, memory=bool(self.notebook))
+        return reply
 
 
 def _known_citations(text: str, contents: list) -> str:

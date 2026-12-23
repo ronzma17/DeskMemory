@@ -315,3 +315,49 @@ def test_relay_limits_are_not_provider_throttling(monkeypatch):
         with pytest.raises(ProviderError) as e:
             provider.step("", [], None, retries=0)
         assert getattr(e.value, "quota", None) == expected
+
+
+def test_the_assistant_waits_for_its_answer_and_tries_once_more(monkeypatch):
+    """The server keeps the line open with spaces while the AI works, so an error comes inside the reply."""
+    import http.client
+    import io
+    import urllib.request
+    import pytest
+    from deskmemory.ask import ProviderError, RelayProvider
+    ok = b"    " + json.dumps({"response": {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}, "points": 3,
+                               "sent": {"length": 0, "keep": 300, "as": "x"}}).encode()
+    busy = b"  " + json.dumps({"status": 503, "error": {"code": 503, "message": "overloaded"}}).encode()
+    slept, sent = [], []
+    monkeypatch.setattr("time.sleep", slept.append)
+
+    def ask(*replies):
+        replies, provider = list(replies), RelayProvider("https://example.invalid", "test", "claude-opus-5-6")
+        provider.assistant, provider.lengths = True, [{"skip": 0, "head": "", "warm": {}}]
+        slept.clear(), sent.clear()
+
+        def urlopen(req, timeout):
+            sent.append(json.loads(req.data))
+            reply = replies.pop(0)
+            if isinstance(reply, Exception):
+                raise reply
+            return io.BytesIO(reply)
+        monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+        return provider, provider.step("s", [{"role": "user", "parts": [{"text": "hi \ud83d"}]}], None, retries=1)
+
+    provider, reply = ask(ok)
+    assert reply["parts"][0]["text"] == "ok" and provider.sent["keep"] == 300 and provider.spent == 3
+    assert sent[0]["assistant"] and sent[0]["keep_alive"] and sent[0]["lengths"] == provider.lengths and not slept
+    # Busy, or the reply got lost on the way: once more, a moment later, with the same model.
+    for first in (busy, b"     ", TimeoutError("timed out"), http.client.IncompleteRead(b" "), ConnectionResetError()):
+        provider, reply = ask(first, ok)
+        assert reply["parts"][0]["text"] == "ok" and slept == [3] and [s["model"] for s in sent] == ["claude-opus-5-6"] * 2
+        with pytest.raises(ProviderError):
+            ask(first, first, ok)
+        assert len(sent) == 2
+    # What another try can't change comes back at once.
+    for body, code, quota in [({"status": 402, "detail": "AI features need Pro"}, 402, None),
+                              ({"status": 429, "detail": "this month's 9000 points are used up (resets on the 1st, UTC)"}, 429, "points"),
+                              ({"status": 413, "detail": "request too large"}, 413, None)]:
+        with pytest.raises(ProviderError) as e:
+            ask(json.dumps(body).encode(), ok)
+        assert (e.value.code, getattr(e.value, "quota", None), len(sent)) == (code, quota, 1)

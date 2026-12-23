@@ -1,0 +1,348 @@
+"""A long chat from the app through the relay to Claude, with a stand-in for Claude that refuses what the real
+one refuses, keeps a prompt cache by the documented rules and ties its thinking to what came before it."""
+import hashlib
+import io
+import json
+import re
+import time
+import urllib.error
+import urllib.request
+
+import pytest
+
+from deskmemory import ask, conversation, privacy, web
+from deskmemory.store import Store
+from server import anthropic, memory_scope as scope
+from server.tests.test_assistant import USER, paid  # noqa: F401
+from server.tests.test_relay import relay  # noqa: F401
+
+OPUS, SONNET = "claude-opus-5-6", "claude-sonnet-5-6"
+FIELDS = {"model", "max_tokens", "messages", "system", "tools", "cache_control", "thinking", "output_config", "fallbacks"}
+
+
+class Refused(Exception):
+    pass
+
+
+class Claude:
+    def __init__(self, clock):
+        self.clock, self.cache, self.log, self.down = clock, {}, [], []
+
+    def __call__(self, body, headers):
+        try:
+            return 200, self.answer(body, headers)
+        except Refused as e:
+            return 400, {"error": {"message": str(e)}}
+
+    # ---- what a request must look like
+    def check(self, body, headers):
+        if unknown := set(body) - FIELDS:
+            raise Refused(f"{sorted(unknown)[0]}: Extra inputs are not permitted")
+        betas = headers.get("anthropic-beta", "")
+        if "fallbacks" in body and ("server-side-fallback" not in betas or "haiku" in body["model"]):
+            raise Refused("fallbacks: not available")
+        if "block_binding" in body.get("thinking", {}) and "thinking-binding-controls" not in betas:
+            raise Refused("thinking.block_binding: Extra inputs are not permitted")
+        role, calls = "assistant", set()
+        for m in body["messages"]:
+            if m["role"] == role or not m["content"]:
+                raise Refused("messages: roles must alternate")
+            role = m["role"]
+            results = {b["tool_use_id"] for b in m["content"] if b["type"] == "tool_result"}
+            if results != calls:
+                raise Refused("messages: tool_use without tool_result")
+            calls = {b["id"] for b in m["content"] if b["type"] == "tool_use"}
+            if any(b["type"] == "text" and not b["text"].strip() for b in m["content"]):
+                raise Refused("messages: text content blocks must be non-empty")
+        if role != "user":
+            raise Refused("messages: the last one must be the user's")
+
+    @staticmethod
+    def name(*prefix):
+        return hashlib.sha256(json.dumps(prefix).encode()).hexdigest()
+
+    # ---- the prompt cache
+    def read(self, body):
+        """(tokens from the cache, written for 5 minutes, written for an hour, neither)"""
+        blocks = [("tool", t, None) for t in body.get("tools", [])]
+        system = body.get("system", [])
+        blocks += [("system", {k: v for k, v in b.items() if k != "cache_control"}, b.get("cache_control"))
+                   for b in ([{"type": "text", "text": system}] if isinstance(system, str) else system)]
+        blocks += [(b["type"], [m["role"], {k: v for k, v in b.items() if k != "cache_control"}], b.get("cache_control"))
+                   for m in body["messages"] for b in m["content"]]
+        marks = {i: 3600 if mark.get("ttl") == "1h" else 300 for i, (*_, mark) in enumerate(blocks) if mark}
+        if "cache_control" in body:
+            if marks.get(len(blocks) - 1, 300) != 300:
+                raise Refused("cache_control: another ttl on the last block")
+            marks[len(blocks) - 1] = 300
+        if len(marks) > 4:
+            raise Refused("A maximum of 4 blocks with cache_control may be provided")
+        if list(marks.values()) != sorted(marks.values(), reverse=True):
+            raise Refused("a ttl='1h' cache_control block must not come after a ttl='5m' cache_control block")
+        names, sizes, places, prefix = [], [], [], self.name(body["model"])
+        for i, (kind, block, _) in enumerate(blocks):
+            prefix = self.name(prefix, block, body.get("output_config") if kind not in ("tool", "system") else None)
+            names.append(prefix)
+            sizes.append(round(1.55 * scope.tokens(json.dumps(block, ensure_ascii=False))))
+            same = i and kind == blocks[i - 1][0] and kind in ("tool_use", "tool_result")
+            places.append((places[-1] if places else 0) + (not same))
+        now, hour = self.clock.now, max((i for i, ttl in marks.items() if ttl == 3600), default=-1)
+        found = -1
+        for mark in marks:
+            for i in range(mark, -1, -1):
+                until, ttl = self.cache.get(names[i], (0, 0))
+                if places[mark] - places[i] > 20:
+                    break
+                if until > now and (ttl == 3600 or i >= hour):
+                    found = max(found, i)
+                    self.cache[names[i]] = (now + ttl, ttl)
+                    break
+        for mark, ttl in marks.items():
+            if mark > found and sum(sizes[:mark + 1]) >= 512:
+                self.cache[names[mark]] = (now + ttl, ttl)
+        last = max(marks, default=-1)
+        return (sum(sizes[:found + 1]), sum(sizes[max(found, hour) + 1:last + 1]), sum(sizes[found + 1:hour + 1]),
+                sum(sizes[max(found, last) + 1:]))
+
+    # ---- its thinking
+    def thoughts(self, body):
+        """Drop what doesn't belong to this conversation, or refuse it."""
+        dropped, before = 0, [body.get("system") and "system", body.get("tools")]
+        strict = body.get("thinking", {}).get("block_binding", {}).get("prefix_mismatch_behavior") != "drop_block"
+        for m in body["messages"]:
+            for b in list(m["content"]):
+                if b["type"] == "thinking" and b["signature"] != self.name(body["model"], before):
+                    if strict:
+                        raise Refused("thinking: signature does not match")
+                    m["content"].remove(b)
+                    dropped += 1
+                    continue
+                before.append({k: v for k, v in b.items() if k != "cache_control"})
+        self.before = before
+        return dropped
+
+    def answer(self, body, headers):
+        self.check(body, headers)
+        dropped = self.thoughts(body)
+        read, five, hour, plain = self.read(body)
+        content = self.say(body)
+        if any(b["type"] == "tool_use" for b in content):
+            content.insert(0, {"type": "thinking", "thinking": "", "signature": self.name(body["model"], self.before)})
+        self.log.append({"model": body["model"], "read": read, "five": five, "hour": hour, "plain": plain, "dropped": dropped,
+                         "messages": body["messages"], "tools": [t["name"] for t in body.get("tools", [])],
+                         "system": body.get("system")})
+        return {"content": content, "stop_reason": "tool_use" if content[0]["type"] == "thinking" else "end_turn",
+                "usage": {"input_tokens": plain, "cache_read_input_tokens": read, "cache_creation_input_tokens": five + hour,
+                          "cache_creation": {"ephemeral_1h_input_tokens": hour, "ephemeral_5m_input_tokens": five},
+                          "output_tokens": 500}}
+
+    def say(self, body):
+        system, last = str(body.get("system")), body["messages"][-1]["content"]
+        words = "\n".join(b["text"] for b in last if b["type"] == "text")
+        if "You keep the summary" in system:
+            said = json.loads(words)
+            numbers = re.findall(r"第(\d+)题", said["before"] + str(said["exchanges"]))
+            return [{"type": "text", "text": "摘要：说到第" + max(numbers, key=int) + "题。"}]
+        rounds = sum(b["type"] == "tool_result" for m in body["messages"][-20:] for b in m["content"])
+        question = next((b["text"] for m in reversed(body["messages"]) if m["role"] == "user"
+                         for b in m["content"] if b["type"] == "text" and "题" in b["text"] and "摘要" not in b["text"]), "")
+        wanted = re.search(r"查(\d+)次", question)
+        if wanted and rounds < int(wanted[1]) and "Stop searching now" not in words:
+            tool, value = re.search(r"用(\w+)(?:=(\{.*?\}))?", question + "用search_screen").groups()
+            args = json.loads(value) if value else {"query": f"发票 {rounds}"}
+            return [{"type": "tool_use", "id": f"t{len(self.log)}", "name": tool, "input": args}]
+        return [{"type": "text", "text": "回答：" + "这是一个有内容的回答。" * 60}]
+
+
+def gemini(body):
+    """The stand-in when Claude is busy. It takes a tool call only with the trace of who made it."""
+    for m in body["contents"]:
+        if calls := [p for p in m["parts"] if "functionCall" in p]:
+            if not calls[0].get("thoughtSignature"):
+                return 400, {"error": {"message": "Function call is missing a thought_signature"}}
+    size = round(1.1 * scope.tokens(json.dumps(body, ensure_ascii=False)))
+    return 200, {"candidates": [{"content": {"role": "model", "parts": [{"text": "回答：换了一个模型来答。"}]}, "finishReason": "STOP"}],
+                 "usageMetadata": {"promptTokenCount": size, "candidatesTokenCount": 300}}
+
+
+class Clock:
+    now = time.time()
+
+
+@pytest.fixture
+def world(paid, tmp_path, monkeypatch):  # noqa: F811
+    r, c = paid
+    monkeypatch.undo()                                       # the real forward() again, down to the connection
+    clock = Clock()
+    claude = Claude(clock)
+    for name, value in {"RELAY_SECRET": "test-secret-test-secret", "ANTHROPIC_API_KEY": "test", "GEMINI_API_KEY": "test",
+                        "RELAY_WELCOME_DAYS": "0"}.items():
+        monkeypatch.setenv(name, value)
+    r.usage = r.Usage(str(tmp_path / "relay.db"))
+    token = r.mint(USER)
+
+    def reply(req, status, content, headers=None):
+        if status != 200:
+            raise urllib.error.HTTPError(req.full_url, status, "", headers or {}, io.BytesIO(content))
+        done = io.BytesIO(content)
+        done.status = 200
+        return done
+
+    def urlopen(req, timeout=0):
+        if req.full_url.startswith("http://relay"):
+            res = c.request(req.get_method(), req.full_url.removeprefix("http://relay"), headers=dict(req.header_items()),
+                            content=req.data)
+            return reply(req, res.status_code, res.content, res.headers)
+        if "googleapis" in req.full_url:
+            status, data = gemini(json.loads(req.data))
+            return reply(req, status, json.dumps(data).encode())
+        assert req.full_url == anthropic.URL, req.full_url
+        if claude.down and claude.down.pop(0):
+            return reply(req, 529, b'{"error": {"message": "overloaded"}}')
+        status, data = claude(json.loads(req.data), {k.lower(): v for k, v in req.header_items()})
+        return reply(req, status, json.dumps(data).encode())
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(time, "time", lambda: clock.now)
+    monkeypatch.setattr(ask, "load_ai_key", lambda *a: token)
+    privacy.save_settings(tmp_path, privacy.Settings(ai_enabled=True, ai_provider="relay", ai_relay_url="http://relay"))
+    store = Store(tmp_path / "screenmemory.db", key=bytes(range(32)), threads=True)
+    api = web.Api(store, tmp_path)
+    monkeypatch.setattr(api.memory, "wake", lambda **kw: None)          # the test says when it works
+
+    def plan(name):
+        r.usage.set_account(USER, {"plan": name, "why": "paid", "until": clock.now + 9e6})
+
+    def say(question, wait=40, chat="c", **more):
+        clock.now += wait
+        claude.log.clear()
+        out = api.ask(question, chat, interactive=True, **more)
+        out["log"] = [x for x in claude.log]
+        api.memory.summaries()
+        return out
+    api.r, api.c, api.claude, api.clock, api.plan, api.say = r, c, claude, clock, plan, say
+    plan("max")
+    yield api
+    api.memory.close()
+    store.close()
+
+
+def read_again(entry):
+    """How many tokens Claude had to read at full price or more."""
+    return entry["five"] + entry["hour"] + entry["plain"]
+
+
+def asked(out):
+    """The requests for the answer, without the ones for the summary."""
+    return [x for x in out["log"] if x["tools"]]
+
+
+def words(entry):
+    """What one request showed Claude of the chat."""
+    return "\n".join(b.get("text", "") for m in entry["messages"] for b in m["content"])
+
+
+def test_a_long_chat_goes_along_whole_and_is_read_only_once(world):
+    points = []
+    for i in range(1, 61):
+        out = world.say(f"第{i}题，查2次发票" if i % 5 == 0 else f"第{i}题")
+        assert "error" not in out and out["model"] == OPUS, out
+        points.append(out["points"])
+        for round, entry in enumerate(asked(out)):
+            assert not entry["dropped"]                                  # its thinking stays valid
+            assert "第1题" in words(entry) and f"第{i}题" in words(entry)
+            assert i == 1 or read_again(entry) < 1500, (i, round, entry)
+        assert len(asked(out)) == (3 if i % 5 == 0 else 1)
+    assert max(points) < 90 and sum(points) / 60 < 40                    # 60 exchanges cost hardly more than ten
+
+
+def test_a_chat_longer_than_the_plan_goes_on_with_a_summary(world):
+    world.plan("pro")
+    summed, most = [], 0
+    for i in range(1, 101):
+        out = world.say(f"第{i}题")
+        assert "error" not in out and out["model"] == SONNET
+        entry, = asked(out)
+        text = words(entry)
+        most = max(most, scope.tokens(text))
+        if "第1题" not in text:
+            summed.append(i)
+            told, first = (int(n) for n in re.findall(r"第(\d+)题", text)[:2])
+            assert text.startswith(scope.EARLIER) and first == told + 1      # nothing is missing in between
+    assert 20 < summed[0] < 50 and summed == list(range(summed[0], 101)) and most < 26_000
+    # What is no longer in front of it can be looked up, word for word.
+    out = world.say('第101题，查1次，用search_this_chat={"query": "第3题"}')
+    found = json.dumps(asked(out)[1]["messages"][-1], ensure_ascii=False)
+    assert '第3题' in found and "error" not in out
+
+
+def test_after_a_break_the_short_chat_is_enough(world):
+    for i in range(1, 51):
+        world.say(f"第{i}题")
+    whole = world.say("第51题")
+    assert "第1题" in words(asked(whole)[0]) and whole["points"] < 40
+    out = world.say("第52题", wait=3 * 3600)                               # nothing of it is in the cache any more
+    entry, = asked(out)
+    assert "第1题" not in words(entry) and scope.EARLIER in words(entry) and out["points"] < 150
+    assert entry["hour"] == 0
+    out = world.say("第53题", wait=30 * 60)                                # back after half an hour: worth an hour in the cache
+    assert asked(out)[0]["hour"] > 5000
+    out = world.say("第54题", wait=50 * 60)
+    assert asked(out)[0]["read"] > 5000 and out["points"] < 40
+
+
+def test_what_was_attached_stays_with_the_chat(world):
+    world.say("第1题", attach={"name": "合同.txt", "text": "甲方：林小雨\n房租每月 4200 元\n卡号 4111 1111 1111 1111"})
+    for i in range(2, 14):
+        out = world.say(f"第{i}题")
+    text = words(asked(out)[0])
+    assert "[Attached file: 合同.txt]" in text and "4200" in text and "4111" not in text
+    assert "4200" not in json.dumps(world.chat_get("c"), ensure_ascii=False)       # the page has no use for it
+
+
+def test_a_cache_that_forgets_costs_one_dear_question(world, capsys):
+    for i in range(1, 61):
+        world.say(f"第{i}题")
+    world.claude.cache.clear()                                           # Anthropic promises nothing
+    dear = world.say("第61题")
+    assert dear["points"] > 300 and "prompt cache" in capsys.readouterr().out
+    out = world.say("第62题")
+    assert "第1题" not in words(asked(out)[0]) and out["points"] < 150
+    assert world.say("第63题")["points"] < 40
+
+
+def test_another_model_answers_while_claude_is_busy(world):
+    for i in range(1, 41):
+        world.say(f"第{i}题")
+    world.claude.down = [True] * 20
+    out = world.say("第41题")
+    assert "error" not in out and out["model"].startswith("gemini-") and out["points"] < 90
+    # Claude gives up in the middle of a question: the other one reads what this question began with.
+    world.claude.down = [False] + [True] * 20
+    out = world.say("第42题，查2次发票")
+    assert "error" not in out and out["model"].startswith("gemini-") and out["points"] < 250
+    # Later it goes on where it was, with the whole chat still in its cache.
+    world.claude.down = []
+    out = world.say("第43题")
+    assert out["model"] == OPUS and "第1题" in words(asked(out)[0]) and out["points"] < 60
+    assert "换了一个模型来答" in words(asked(out)[0])
+
+
+def test_with_a_point_pack_the_whole_chat_goes_along_even_after_a_break(world):
+    world.r.usage.set_account(USER, {"plan": "free"})
+    world.r.add_credits(USER, 5000)
+    for i in range(1, 31):
+        out = world.say(f"第{i}题", wait=2 * 3600 if i % 10 == 0 else 45)
+        assert "error" not in out and out["model"] == "claude-haiku-5-5"
+        assert "第1题" in words(asked(out)[0]) and out["points"] <= 8        # reading it again costs hardly anything
+
+
+def test_a_memory_that_comes_up_later_keeps_its_tools(world):
+    from deskmemory import memories
+    for i in range(1, 11):
+        world.say(f"第{i}题")
+    memories.add(world.store, "用户对花生过敏", source="manual")
+    out = world.say("第11题，周五和妈妈吃饭订哪家？我对花生过敏")
+    assert "花生" in str(asked(out)[0]["messages"][-1]) and "recall_memories" in asked(out)[0]["tools"]
+    for i in range(12, 16):                                             # nothing to remember here, but the tools stay
+        out = world.say(f"第{i}题")
+        assert "recall_memories" in asked(out)[0]["tools"] and read_again(asked(out)[0]) < 1500
