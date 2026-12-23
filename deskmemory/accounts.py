@@ -3,6 +3,9 @@ there. Read only.
 
 What we get is a permission. It stays on this computer, protected like every other secret (DPAPI on Windows,
 the Keychain on a Mac), and never goes to our server.
+
+Todoist and TickTick let a program introduce itself at the moment you sign in ("dynamic client registration",
+RFC 7591). So there is no secret in this program, and no app of ours to look after at their end.
 """
 from __future__ import annotations
 
@@ -20,6 +23,8 @@ from pathlib import Path
 from . import __version__
 from .crypto import _protect, _unprotect
 from .login import LoginError, pkce_pair, wait_for_code
+
+SITE = "https://mydeskmemory.com"
 
 
 class SignIn(Exception):
@@ -107,3 +112,72 @@ def from_browser(page, open_browser=webbrowser.open, path: str = "") -> tuple[st
     if "error" in back:
         raise back["error"]
     return back["code"], redirect, verifier
+
+
+class Open:
+    """An app where any program may introduce itself. name: of the file with its permission."""
+
+    def __init__(self, name: str, scope: str):
+        self.kept, self.scope = Kept(name), scope
+        self.forget = self.kept.forget
+
+    def addresses(self) -> dict:
+        """registration_endpoint, authorization_endpoint and token_endpoint"""
+        raise NotImplementedError
+
+    def sign_in(self, data_dir, conn: str, open_browser=webbrowser.open) -> None:
+        at, me = self.addresses(), {}
+
+        def page(redirect: str, challenge: str, state: str) -> str:
+            me.update(ask(at["registration_endpoint"], body={
+                "client_name": "DeskMemory", "client_uri": SITE, "redirect_uris": [redirect], "response_types": ["code"],
+                "grant_types": ["authorization_code", "refresh_token"], "token_endpoint_auth_method": "none", "scope": self.scope}))
+            return at["authorization_endpoint"] + "?" + urllib.parse.urlencode({
+                "client_id": me["client_id"], "response_type": "code", "redirect_uri": redirect, "scope": self.scope,
+                "state": state, "code_challenge": challenge, "code_challenge_method": "S256"})
+        code, redirect, verifier = from_browser(page, open_browser, "/callback")
+        self._keep(data_dir, conn, {"client": me["client_id"], "url": at["token_endpoint"], "refresh": ""}, {
+            "grant_type": "authorization_code", "code": code, "redirect_uri": redirect, "code_verifier": verifier})
+
+    def _keep(self, data_dir, conn: str, kept: dict, grant: dict) -> str:
+        token = ask(kept["url"], form={"client_id": kept["client"], **grant})
+        if not token.get("access_token"):
+            raise LoginError("no permission in the answer")
+        self.kept.save(data_dir, conn, {**kept, "access": token["access_token"], "refresh": token.get("refresh_token") or kept["refresh"],
+                                        "until": time.time() + (token.get("expires_in") or 10 * 365 * 86400)})
+        return token["access_token"]
+
+    def _access(self, data_dir, conn: str, again: bool = False) -> str:
+        """again: the one we have was just refused."""
+        kept = self.kept.load(data_dir, conn)
+        if not again and time.time() < kept["until"] - 120:
+            return kept["access"]
+        if not kept["refresh"]:
+            raise SignIn
+        try:                                                   # it can only be used once: the answer has the next one
+            return self._keep(data_dir, conn, kept, {"grant_type": "refresh_token", "refresh_token": kept["refresh"]})
+        except urllib.error.HTTPError as e:
+            if e.code in (400, 401):
+                raise SignIn from None
+            raise
+
+    def todos(self, token: str, waiting: dict, since: float) -> tuple[list, set]:
+        """(every list with its open to-dos, the ones of waiting that were finished there)"""
+        raise NotImplementedError
+
+    def read(self, data_dir, conn: str, waiting: dict, full: bool, since: float) -> dict:
+        """See outside.py. waiting = {id: list} of the to-dos we still hold as open."""
+        try:
+            try:
+                lists, done = self.todos(self._access(data_dir, conn), waiting, since)
+            except urllib.error.HTTPError as e:
+                if e.code != 401:
+                    raise
+                lists, done = self.todos(self._access(data_dir, conn, again=True), waiting, since)
+            return {"state": "ok", "denied": [], "lists": lists, "done": done, "events": None}
+        except SignIn:
+            return {"state": "signin"}
+        except urllib.error.HTTPError as e:
+            return {"state": "signin" if e.code == 401 else "denied" if e.code == 403 else "error"}
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            return {"state": "offline"}

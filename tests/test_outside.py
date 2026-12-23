@@ -406,7 +406,8 @@ def wait(api):
 
 def test_the_page(store, tmp_path, apple, monkeypatch):
     api = web.Api(store, tmp_path)
-    assert api.import_data({"action": "sources"}) == {"offer": ["apple"], "connected": {}, "job": {}, "scan": False}
+    signs_in = ["dida", "ticktick", "todoist"]                                          # needs nothing from us beforehand
+    assert api.import_data({"action": "sources"}) == {"offer": ["apple", *signs_in], "connected": {}, "job": {}, "scan": False}
     monkeypatch.setattr("deskmemory.phone_sync.APP_STORE_ID", "1234567890")
     assert api.import_data({"action": "sources"})["scan"]
     api.import_data({"action": "connect", "source": "apple"})
@@ -502,7 +503,7 @@ def test_reading_microsoft(monkeypatch, tmp_path, new_york):
 
 def test_all_of_the_calendar_is_read_once_a_day(store, monkeypatch, tmp_path):
     asked = []
-    monkeypatch.setattr(microsoft, "read", lambda data_dir, conn, waiting, full: (asked.append(full), {"state": "ok", "events": []})[1])
+    monkeypatch.setattr(microsoft, "read", lambda data_dir, conn, waiting, full, since: (asked.append(full), {"state": "ok", "events": []})[1])
     outside.refresh(store, tmp_path, "microsoft", connect="ab")
     outside.refresh(store, tmp_path, "microsoft")
     conn = outside.connections(store)["microsoft"]
@@ -577,7 +578,7 @@ def test_microsoft_token_belongs_to_one_connection(monkeypatch, tmp_path):
 def test_disconnecting_while_reading_leaves_no_token(store, monkeypatch, tmp_path):
     outside._connect(store, "microsoft", {"id": "ab"})
 
-    def read(data_dir, conn, waiting, full):
+    def read(data_dir, conn, waiting, full, since):
         outside.stop(store, "microsoft")                                              # the person disconnects meanwhile
         microsoft.forget(tmp_path)
         microsoft.KEPT.save(tmp_path, conn, {"token": "a newer one"})
