@@ -34,9 +34,9 @@ def test_every_sentence_is_in_all_three_languages():
 def test_from_another_ai_to_saved(page, lang, title, save):  # noqa: F811
     page.evaluate(SETUP, lang)
     page.evaluate("items => { answers.clipboard = {items: []}; window.found = {items, removed: 1}; }", ITEMS)
-    page.click("#imGoAI")
+    page.click("[data-do=ai]")
     page.wait_for_timeout(1500)
-    assert not page.evaluate("sent.length")                         # the clipboard isn't looked at yet
+    assert not page.evaluate("sent.some(x => x[1].action === 'clipboard')")     # not looked at yet
     page.click('[data-ai="chatgpt"]')
     assert page.evaluate("[copied === t('imPrompt'), opened]") == [True, ["https://chatgpt.com/"]]
     page.wait_for_function("() => sent.some(x => x[1].action === 'clipboard')")
@@ -44,7 +44,7 @@ def test_from_another_ai_to_saved(page, lang, title, save):  # noqa: F811
     page.wait_for_selector(".imitem")
     assert page.inner_text(".imbox h1") == title and page.inner_text("#imSave") == save
     assert page.locator(".imitem img").count() == 0
-    assert page.evaluate("sent.every(x => x[1].action === 'clipboard')")
+    assert not page.evaluate("sent.some(x => x[1].action === 'memories')")
     page.locator("#imx1").fill("Very short answers")
     page.evaluate("() => { answers.memories = b => ({import_id: 'ab', added: b.items.length}); }")
     page.click("#imSave")
@@ -60,7 +60,7 @@ def test_from_another_ai_to_saved(page, lang, title, save):  # noqa: F811
 def test_closing_stops_looking_at_the_clipboard(page):  # noqa: F811
     page.evaluate(SETUP, "en")
     page.evaluate("answers.clipboard = {items: []}")
-    page.click("#imGoAI")
+    page.click("[data-do=ai]")
     page.click('[data-ai="other"]')
     page.wait_for_function("() => sent.length > 0")
     page.keyboard.press("Escape")
@@ -80,22 +80,143 @@ def test_a_failed_save_is_taken_back(page):  # noqa: F811
     page.wait_for_function("() => !$('imSave').disabled")
 
 
-def test_reminders_choose_lists_or_say_why_not(page):  # noqa: F811
+CARD = """() => { delete PREFS.importOff; imState = {offer: ["apple"], connected: {}, job: {}}; importClose(); $("x")?.remove();
+    document.body.insertAdjacentHTML("beforeend", '<div id="x" style="position:fixed;inset:0;z-index:9999">' + importCard() + '</div>'); wireImportCard(); }"""
+DONE = {"since": 5, "at": 5, "state": "ok", "denied": [], "todos": 33, "events": 58}
+
+
+def state(page, **kw):  # noqa: F811
+    page.evaluate("s => { window.server = {offer: ['apple'], connected: {}, job: {}, ...s}; answers.sources = () => server; }", kw)
+
+
+@pytest.mark.parametrize("lang, title, note", [
+    ("en", "Imported reminders: 33, events: 58", "New ones are added automatically"),
+    ("zh-Hans", "已导入 33 条提醒事项、58 个日程", "以后有新的，会自动更新"), ("zh-Hant", "已匯入 33 項提醒事項、58 個行程", "以後有新的，會自動更新")])
+def test_one_click_on_a_mac(page, lang, title, note):  # noqa: F811
+    page.evaluate(SETUP, lang)
+    state(page)
+    page.evaluate(CARD)
+    page.evaluate("""done => { answers.connect = b => { server.job = {source: b.source, running: true, state: ''};
+        setTimeout(() => { server.connected = {apple: done}; server.job = {source: b.source, running: false, state: 'ok'}; }, 300); return server; }; }""", DONE)
+    page.click("#imCard .dark")
+    assert page.locator("#imCard button").count() == 0                                   # nothing more to click
+    page.wait_for_function("() => !imState.job.running && $('imCard').querySelector('button')")
+    assert [page.inner_text("#imCard b"), page.inner_text("#imCard .meta")] == [title, note]
+    assert page.evaluate("sent.filter(x => x[1].action === 'connect').map(x => x[1].source)") == ["apple"]
+    page.evaluate("() => { answers.undo = () => { server.connected = {}; return {...server, kept: 2}; }; }")
+    page.locator("#imCard button").last.click()
+    page.wait_for_function("() => $('imCard').querySelector('.dark')")
+    assert page.evaluate("sent.at(-1)[1]") == {"action": "undo", "source": "apple"}
+
+
+def test_the_card_says_what_is_missing(page):  # noqa: F811
     page.evaluate(SETUP, "zh-Hans")
-    page.evaluate("answers.reminders = {state: 'denied', lists: []}; importReminders()")
-    page.click("#imAllow")
-    assert page.evaluate("sent.at(-1)") == ["/api/system/open", {"what": "mac_reminders"}]
-    page.evaluate("""answers.reminders = {state: 'ok', lists: [{id: 'a', name: '工作', new: 9}, {id: 'b', name: '家', new: 2}, {id: 'c', name: '旧', new: 0}]};
-        answers.save_reminders = {state: 'ok', import_id: 'ef', added: 9}; importReminders()""")
-    page.wait_for_selector("#imr1")
-    assert page.locator(".imitem").count() == 2 and page.inner_text("#imSave") == "导入 11 条"
-    page.uncheck("#imr1")
-    page.click("#imSave")
-    page.wait_for_selector(".say.tl")
-    assert page.evaluate("sent.find(x => x[1].action === 'save_reminders')[1].lists") == ["a"]
+    state(page, job={"source": "apple", "running": False, "state": "denied"})
+    page.evaluate(CARD)
+    page.wait_for_function("() => $('imCard').querySelectorAll('button').length === 3")
+    page.click("#imCard button >> nth=0")
+    assert "权限" in page.inner_text("#imCard .meta") and page.evaluate("sent.at(-1)") == ["/api/system/open", {"what": "mac_reminders"}]
+    state(page, connected={"apple": {**DONE, "denied": ["calendar"], "events": 0}})
+    page.evaluate(CARD)
+    page.wait_for_function("() => $('imCard').innerText.includes('33')")
+    page.click("#imCard button >> nth=0")
+    assert page.inner_text("#imCard .meta") == "日历没有导入，需要在系统设置里允许。"
+    assert page.evaluate("sent.at(-1)[1]") == {"what": "mac_calendar"}
+
+
+def test_the_window_offers_only_what_works(page):  # noqa: F811
+    page.evaluate(SETUP, "en")
+    rows = lambda: page.locator(".imsrc b").all_inner_texts()  # noqa: E731
+    assert rows() == ["Memories from other AIs"]                                          # Windows, no Microsoft yet
+    state(page, offer=["microsoft"])
+    page.evaluate("importHub()")
+    page.wait_for_selector("[data-what=microsoft]")
+    page.evaluate("() => { answers.connect = b => (server.job = {source: b.source, running: false, state: 'denied'}, server); }")
+    page.click("[data-what=microsoft]")
+    page.wait_for_function("() => $('modalBody').innerText.includes('Sign-in didn’t finish')")
+    state(page, offer=["microsoft"], connected={"microsoft": DONE})
+    page.evaluate("importHub()")
+    page.wait_for_selector("[data-do=stop]")
+    page.evaluate("() => { answers.stop = answers.undo = () => (server.connected = {}, server); }")
+    page.click("[data-do=stop]")
+    page.wait_for_function("() => !document.querySelector('[data-do=stop]')")
+    assert page.evaluate("sent.at(-1)[1]") == {"action": "stop", "source": "microsoft"}
+
+
+def test_what_came_with_another_computers_backup(page):  # noqa: F811
+    page.evaluate(SETUP, "en")
+    undo = "() => { answers.undo = () => (server.connected = {}, server); }"
+    # a Mac's reminders on Windows: nothing updates them there, but they can be taken back
+    state(page, offer=[], connected={"apple": DONE})
+    page.evaluate(undo)
+    page.evaluate(CARD)
+    page.wait_for_function("() => imState.connected.apple")
+    assert "33" not in page.inner_text("#imCard")
+    page.evaluate("() => { $('x').remove(); importHub(); }")
+    page.wait_for_selector("[data-what=apple]")
+    row = page.locator(".imsrc").first
+    assert row.locator("button").all_inner_texts() == ["Undo"] and "33" in row.inner_text() and "Updating" not in row.inner_text()
+    row.locator("button").click()
+    page.wait_for_function("() => !document.querySelector('[data-what=apple]')")
+    assert page.evaluate("sent.at(-1)[1]") == {"action": "undo", "source": "apple"}
+    # on another Mac: one more click, because that Mac has to ask you first
+    state(page, connected={"apple": {**DONE, "state": "ask"}})
+    page.evaluate(CARD)
+    page.wait_for_function("() => $('imCard').innerText.includes('33')")
+    assert page.inner_text("#imCard .meta") == "Not allowed on this Mac yet. Import again to keep it up to date."
+    page.locator("#imCard button").first.click()
+    page.wait_for_function("() => sent.some(x => x[1].action === 'connect' && x[1].source === 'apple')")
+
+
+def test_waiting_survives_the_app_lock(page):  # noqa: F811
+    page.evaluate(SETUP, "en")
+    state(page, offer=["microsoft"], job={"source": "microsoft", "running": True, "state": ""})
+    page.evaluate(CARD)
+    page.wait_for_function("() => $('imCard').innerText.includes('Sign in in your browser')")
+    page.evaluate("() => { answers.sources = () => new Promise(() => {}); }")              # locked: that answer never comes
+    page.wait_for_timeout(900)
+    state(page, offer=["microsoft"], connected={"microsoft": DONE}, job={"source": "microsoft", "running": True, "state": ""})
+    page.evaluate(CARD)
+    page.evaluate("server.job = {source: 'microsoft', running: false, state: 'ok'}")
+    page.wait_for_function("() => $('imCard').innerText.includes('33')")
+
+
+EVENTS = [{"title": "Trip <img src=x onerror=boom()>", "place": "", "url": "", "calendar": "Home", "color": "#34a853", "all_day": True,
+           "from": "2026-12-24", "to": "2026-12-26", "time": "", "end": ""},
+          {"title": "Standup", "place": "Room 5", "url": "https://www.example.com/m?a=1&b=2", "calendar": "Work", "color": "", "all_day": False,
+           "from": "2026-12-24", "to": "2026-12-24", "time": "09:30", "end": "10:00"},
+          {"title": "Third", "place": "", "url": "", "calendar": "", "color": "", "all_day": False, "from": "2026-12-24", "to": "2026-12-24", "time": "11:00", "end": ""}]
+
+
+def test_events_are_in_the_month_the_day_and_the_search(page):  # noqa: F811
+    page.set_viewport_size({"width": 1100, "height": 800})
+    page.evaluate(SETUP, "en")
+    page.evaluate("""events => { importClose(); window.asked = []; const before = api;
+        api = async (path, body) => { if (!path.startsWith('/api/events')) return before(path, body); asked.push(path); return {events}; };
+        const o = {day: '2026-12-20', id: 'a', who: '', text: 'Pay rent', status: 'open', due: '2026-12-24', time: '10:00', by: 'you', priority: 0, tags: [], subtasks: [], attachments: [], added: 1};
+        loopData = {open: [o], done: [], archived: [], suggestions: [], ignored: [], lists: []};
+        setPage('todos'); todoView = 'calendar'; tdDay = ''; tdMonth = '2026-12-01'; renderTodos(); }""", EVENTS)
+    page.wait_for_selector(".tdEvent[data-cal-day]")
+    cell = page.locator(".tdCell", has=page.locator("[data-cal-day='2026-12-24'].tdDate"))
+    assert [" ".join(x.split()) for x in cell.locator(".tdEvent").all_inner_texts()] == ["Trip <img src=x onerror=boom()>", "09:30 Standup"]
+    assert "+2" in cell.inner_text() and page.locator(".tdGrid img").count() == 0
+    page.locator(".tdEvent[data-cal-day='2026-12-24']").first.click()
+    assert page.locator(".evrow").count() == 3 and page.locator(".rrow").count() == 1
+    assert page.inner_text(".rtop .meta") == "4 item(s)"
+    page.click(".evrow .sbtn")
+    assert page.evaluate("opened") == ["https://www.example.com/m?a=1&b=2"]
+    page.evaluate("() => { $('rqIn').value = 'half a sentence'; tdEvents.list = []; tdLoadEvents(true); }")
+    page.wait_for_timeout(200)
+    assert page.locator(".evrow").count() == 3 and page.input_value("#rqIn") == "half a sentence"     # typing isn't disturbed
+    assert set(page.evaluate("asked")) == {"/api/events?from=2026-11-24&to=2027-01-14"}
+    page.click("#tdListMode")
+    page.fill("#tdQ", "stand&up")
+    page.wait_for_function("() => asked.at(-1) === '/api/events?q=stand%26up'")
+    page.wait_for_selector("#tdEvents .evrow")
+    assert page.evaluate("dueDay('2026-12-24')") in page.locator(".evrow").nth(1).inner_text() and page.evaluate("document.activeElement.id") == "tdQ"
 
 
 def test_the_card_stays_away_once_dismissed(page):  # noqa: F811
     page.evaluate(SETUP, "en")
     assert page.evaluate("""() => { delete PREFS.importOff; document.body.innerHTML = '<div id="x">' + importCard() + '</div>'; wireImportCard();
-        $("imCardNo").click(); return [document.querySelectorAll('.imcard').length, importCard(), pref('importOff', false)]; }""") == [0, "", True]
+        $("imCard").querySelectorAll("button")[1].click(); return [document.querySelectorAll('.imcard').length, importCard(), pref('importOff', false)]; }""") == [0, "", True]
