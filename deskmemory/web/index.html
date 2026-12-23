@@ -2863,8 +2863,7 @@
   .say.side.choosing .choices { gap:6px }
   .say.side.choosing .choices .btn { flex:auto; padding:8px; font-size:13px }
   .say.side.choosing { width:540px; max-width:calc(100vw - 32px); max-height:calc(85vh - 16px); overflow:auto }
-  .pvcard #pastImport { margin-top:12px }
-  .pvcard #pastImport[hidden], .privacyChoice pre[hidden] { display:none }
+  .privacyChoice pre[hidden] { display:none }
   .say.side::before { content: ""; position: absolute; left: -9px; bottom: 26px; width: 14px; height: 14px; background: var(--panel);
                       border-left: 2px solid var(--edge); border-bottom: 2px solid var(--edge); transform: rotate(45deg); }
   .say p { margin: 0 0 8px; }
@@ -3976,7 +3975,7 @@ const I18N = {
     gwOpening: "Opening your browser…", gwOpeningP: "Google sign-in opens in a new browser tab.", gwBrowser: "Sign in in your browser", gwBrowserP: "Choose your Google account in your browser. This continues by itself.", gwHint: "Don't see the page? It may be behind this window.", gwDone: "Signed in", gwDoneP: "Getting ready…",
     ncH: "Welcome", ncT: "Hi! I'm still getting to know you", ncBody: "Use your other apps as usual. You’ll see your first overview after about 10 minutes of activity.", ncProg: "Saved screens ({0}) · about {1} min of activity to go", ncTip: "Try a word you saw.", ncTry: "Try search",
     ncBeta: "DeskMemory Beta", ncBetaBody: "Test sign-in and payments here. This window doesn’t record your screen.", ncPlan: "Check your plan and Credits.", ncView: "View subscription",
-    ncOff: "Screen recording is off", ncPrivacy: "Choose whether DeskMemory can save screens.", ncPaused: "Screen recording is paused", ncResume: "You can resume recording in General settings.",
+    ncOff: "Screen recording is off", ncPrivacy: "Turn it on to save new screens.", ncPaused: "Screen recording is paused", ncResume: "You can resume recording in General settings.",
     ncViewer: "This window only shows saved activity", ncTray: "Use the desktop recorder to add new screens.", ncWaiting: "Search will be available after your first screen is saved.",
     bootT: "DeskMemory isn’t set to start with Windows", boot1: "When enabled, DeskMemory opens in the background after you sign in.", boot2: "Everything is encrypted and stored only on this computer.", boot3: "Turn it on to open DeskMemory in the background after Windows starts.", bootNote: "You can turn this off anytime in Settings.", keepT: "Keep it starting with Windows?", keepWhy: "If off, nothing is recorded until you open DeskMemory.", keepLight: "Very low resource use; everyday work and games are virtually unaffected.", keepNet: "Recording happens entirely on this computer and needs no internet.", keepOn: "Keep it on", keepOff: "Turn off anyway", bootOn: "Turn it on", bootLater: "Not now", bootBlocked: "Windows didn't allow it. Turn on DeskMemory in Task Manager > Startup apps.",
     todoT: "To-dos", autoTodo: "Find to-dos for me", autoTodoNote: "Finds unanswered messages, things you said you'd do and deadlines in your email and chats. Ones you add are checked off once done.",
@@ -4243,7 +4242,7 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, local s
     gwOpening: "正在打开浏览器…", gwOpeningP: "Google 登录会在浏览器的新标签页里打开。", gwBrowser: "请在浏览器里登录", gwBrowserP: "在浏览器里选择 Google 账号，完成后会自动继续。", gwHint: "没看到网页？它可能在此窗口后面。", gwDone: "登录成功", gwDoneP: "正在准备…",
     ncH: "欢迎", ncT: "你好！我还在认识你", ncBody: "照常使用其他应用，累计约 10 分钟的活动后，就能在这里看到今天的回顾。", ncProg: "已记下 {0} 屏 · 还需约 {1} 分钟的活动", ncTip: "搜个刚看过的词。", ncTry: "试试搜索",
     ncBeta: "DeskMemory 测试版", ncBetaBody: "这里可以测试登录和付款，不会录制屏幕。", ncPlan: "查看当前套餐和点数余额。", ncView: "查看订阅",
-    ncOff: "屏幕录制未开启", ncPrivacy: "你可以在隐私设置中选择是否记录屏幕。", ncPaused: "屏幕录制已暂停", ncResume: "你可以在通用设置中恢复录制。",
+    ncOff: "屏幕录制未开启", ncPrivacy: "开启后才会保存新的屏幕内容。", ncPaused: "屏幕录制已暂停", ncResume: "你可以在通用设置中恢复录制。",
     ncViewer: "这个窗口只显示已有记录", ncTray: "请使用桌面端录制新的屏幕内容。", ncWaiting: "记下第一屏后，就可以搜索屏幕上的文字了。",
     bootT: "检测到开机自启已关闭", boot1: "开启后，登录电脑时 DeskMemory 会自动在后台运行。", boot2: "所有内容加密，仅保存在本机。", boot3: "开启后，电脑启动完成时，DeskMemory 会自动在后台运行。", bootNote: "可随时在设置中关闭。", keepT: "建议保持开机自动启动", keepWhy: "关闭后，不打开 DeskMemory 就不会记录。", keepLight: "资源占用很低，日常使用和游戏几乎不受影响。", keepNet: "录制完全在本机进行，无需联网。", keepOn: "保持开启", keepOff: "仍然关闭", bootOn: "开启", bootLater: "以后再说", bootBlocked: "Windows 没有允许。请在任务管理器 > 启动应用里打开 DeskMemory。",
     todoT: "待办", autoTodo: "帮我找待办", autoTodoNote: "从邮件和聊天里找出没回复的消息、答应过的事和快到的期限。加入待办后，做完会自动勾选。",
@@ -4510,7 +4509,7 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、本地搜索�
     gwOpening: "正在開啟瀏覽器…", gwOpeningP: "Google 登入會在瀏覽器的新分頁裡開啟。", gwBrowser: "請在瀏覽器裡登入", gwBrowserP: "在瀏覽器裡選擇 Google 帳號，完成後會自動繼續。", gwHint: "沒看到網頁？它可能在此視窗後面。", gwDone: "登入成功", gwDoneP: "正在準備…",
     ncH: "歡迎", ncT: "你好！我還在認識你", ncBody: "照常使用其他應用程式，累積約 10 分鐘的活動後，就能在這裡看到今天的回顧。", ncProg: "已記下 {0} 屏 · 還需約 {1} 分鐘的活動", ncTip: "搜個剛看過的詞。", ncTry: "試試搜尋",
     ncBeta: "DeskMemory 測試版", ncBetaBody: "這裡可以測試登入和付款，不會錄製螢幕。", ncPlan: "查看目前方案和點數餘額。", ncView: "查看訂閱",
-    ncOff: "螢幕錄製未開啟", ncPrivacy: "你可以在隱私設定中選擇是否記錄螢幕。", ncPaused: "螢幕錄製已暫停", ncResume: "你可以在一般設定中恢復錄製。",
+    ncOff: "螢幕錄製未開啟", ncPrivacy: "開啟後才會儲存新的螢幕內容。", ncPaused: "螢幕錄製已暫停", ncResume: "你可以在一般設定中恢復錄製。",
     ncViewer: "這個視窗只顯示已有記錄", ncTray: "請使用桌面版錄製新的螢幕內容。", ncWaiting: "記下第一個畫面後，就可以搜尋螢幕上的文字了。",
     bootT: "偵測到開機自動啟動已關閉", boot1: "開啟後，登入電腦時 DeskMemory 會自動在背景執行。", boot2: "所有內容加密，僅儲存在本機。", boot3: "開啟後，電腦啟動完成時，DeskMemory 會自動在背景執行。", bootNote: "可隨時在設定中關閉。", keepT: "建議保持開機自動啟動", keepWhy: "關閉後，不開啟 DeskMemory 就不會記錄。", keepLight: "資源佔用很低，日常使用和遊戲幾乎不受影響。", keepNet: "錄製完全在本機進行，無需聯網。", keepOn: "保持開啟", keepOff: "仍然關閉", bootOn: "開啟", bootLater: "以後再說", bootBlocked: "Windows 沒有允許。請在工作管理員 > 啟動應用程式裡開啟 DeskMemory。",
     todoT: "待辦", autoTodo: "幫我找待辦", autoTodoNote: "從郵件和聊天裡找出沒回覆的訊息、答應過的事和快到的期限。加入待辦後，做完會自動勾選。",
@@ -4579,7 +4578,8 @@ if (IS_MAC) for (const [lang, words] of Object.entries(MAC_TEXT)) Object.assign(
 const PRIVACY_TEXT = {
   "en": {
     "recordingTitle": "Automatic recording on this device",
-    "consent": "Once you agree, DeskMemory periodically saves screenshots, recognized text, file activity, and supported browser visits and downloads. Records are encrypted on this device. You can turn recording off in Settings → Privacy. Earlier browser history needs separate permission.",
+    "recAllow": "Turn on recording",
+    "consent": "Once you agree, DeskMemory periodically saves screenshots, recognized text, file activity, and supported browser visits and downloads. Records are encrypted on this device. You can pause anytime.",
     "welEmpty": "You decide when I record.",
     "decline": "Keep off",
     "autoAI": "Automatic AI summaries and tasks",
@@ -4607,7 +4607,8 @@ const PRIVACY_TEXT = {
   },
   "zh-Hans": {
     "recordingTitle": "本机自动记录",
-    "consent": "同意后，DeskMemory 会定时截图并识别文字，记录文件活动，以及支持的浏览器中的访问和下载记录。记录在本机加密保存，可随时在「设置 → 隐私」中关闭。导入旧浏览记录需另行确认。",
+    "recAllow": "开启录制",
+    "consent": "同意后，DeskMemory 会定时截图并识别文字，记录文件活动，以及支持的浏览器中的访问和下载记录。记录在本机加密保存，可随时暂停。",
     "welEmpty": "什么时候记录，你说了算。",
     "decline": "暂不开启",
     "autoAI": "AI 自动整理",
@@ -4635,7 +4636,8 @@ const PRIVACY_TEXT = {
   },
   "zh-Hant": {
     "recordingTitle": "這部裝置的自動記錄",
-    "consent": "同意後，DeskMemory 會定時截圖並辨識文字，記錄檔案活動，以及支援的瀏覽器中的瀏覽與下載紀錄。紀錄會在本機加密儲存，可隨時在「設定 → 隱私」中關閉。匯入舊瀏覽紀錄需另外確認。",
+    "recAllow": "開啟錄製",
+    "consent": "同意後，DeskMemory 會定時截圖並辨識文字，記錄檔案活動，以及支援的瀏覽器中的瀏覽與下載紀錄。紀錄會在本機加密儲存，可隨時暫停。",
     "welEmpty": "什麼時候記錄，你說了算。",
     "decline": "暫不開啟",
     "autoAI": "AI 自動整理",
@@ -6811,6 +6813,7 @@ function renderToday(r, writing) {
   }, 30000);
   if ($("ncSearch")) $("ncSearch").onclick = () => $("mSearch").click();
   if ($("ncSettings")) $("ncSettings").onclick = e => openSettings(e.currentTarget.dataset.section);
+  if ($("ncRecord")) $("ncRecord").onclick = askCapture;
   wireGift();
 }
 // ---- Welcome gift: ten minutes of local use unlocks a manual claim.
@@ -7115,7 +7118,7 @@ function newcomerCard(f, recording, betaWindow) {
   const search = f.screens ? newcomerSearch() : "";
   const status = (title, key, button = "") => card(title, search
     ? `<div class="nb-tip"><span>${t(key)}</span>${button}</div>` + search : newcomerTip(key, button));
-  if (recording === "off") return status("ncOff", "ncPrivacy", settingsButton("priv", "setPriv"));
+  if (recording === "off") return status("ncOff", "ncPrivacy", `<button class="linkbtn" id="ncRecord">${t("recAllow")}</button>`);
   if (recording === "paused") return status("ncPaused", "ncResume", settingsButton("general", "general"));
   if (recording !== "enabled") return status("ncViewer", "ncTray");
   const body = `<div class="nb-p">${t("ncBody")}</div>`;
@@ -12903,7 +12906,7 @@ async function loadSystem(sys) {
   const rec = sys.recorder;
   $("sysRec").innerHTML = `<h2>${t("recT")}</h2>
     ${rec ? `<div class="row" style="align-items:center"><span class="meta">${rec.paused ? t("recPaused") : t("recNow", rec.kept.toLocaleString())}</span>
-      <button class="btn sm${rec.paused ? " dark" : " ghost"}" id="sPause">${t(settings.capture_enabled === false || settings.capture_enabled === null ? "pvT" : rec.paused ? "resumeRec" : "pauseRec")}</button></div>
+      <button class="btn sm${rec.paused ? " dark" : " ghost"}" id="sPause">${t(settings.capture_enabled !== true ? "recAllow" : rec.paused ? "resumeRec" : "pauseRec")}</button></div>
       ${keyOf("pause") ? `<div class="small" style="color:var(--muted);margin-top:4px">${t("pzKey", "")}${keyLabel(keyOf("pause"))}</div>` : ""}` : `<div class="meta">${t("recOff")}</div>`}
     <label class="opt"><input type="checkbox" id="sSafe" ${sys.safe_mode ? "checked" : ""}>${t("safeT")}</label><div class="small good">✓ ${t("safeGood")}</div><div class="small bad">✗ ${t("safeBad")}</div>
     <label class="opt"><input type="checkbox" id="sRecordPrivate" ${sys.record_private && !sys.safe_mode ? "checked" : ""} ${sys.safe_mode ? "disabled" : ""}>${t("privRecT")}</label><div class="small" style="color:var(--muted)">${t("privRecNote")}</div>
@@ -12940,7 +12943,7 @@ async function loadSystem(sys) {
     if (body.safe_mode && sys.safe_mode) petSafe();
     if (body.autostart && !sys.autostart) toast(t("bootBlocked"));
   };
-  if (pause) pause.onclick = async () => { if (settings.capture_enabled !== true) return openSettings("priv"); if (rec.paused || await askPause()) set({ paused: !rec.paused }); };
+  if (pause) pause.onclick = async () => { if (settings.capture_enabled !== true) return askCapture(); if (rec.paused || await askPause()) set({ paused: !rec.paused }); };
   safe.onchange = () => set({ safe_mode: safe.checked });
   privateWindow.onchange = () => set({ record_private: privateWindow.checked });
   $("sAuto").onchange = () => $("sAuto").checked ? set({ autostart: true }) : ($("sAuto").checked = true, keepBoot($("sAuto")));
@@ -16802,52 +16805,12 @@ function wireAutomaticSummaries() {
     };
   }
 }
-function recordPermission() {
-  return settings.capture_enabled ? localPrice("Allowed","已允许","已允許") : localPrice("Off","未开启","未開啟");
-}
-function manageRecording() {
-  if ($("recordDialog")) return;
-  const d = document.createElement("dialog");
-  d.className = "privacyChoice";
-  d.id = "recordDialog";
-  d.setAttribute("aria-labelledby","recordingTitle");
-  d.innerHTML = `<div class="pvhead"><h2 style="margin:0" id="recordingTitle">${localPrice("Allow automatic recording on this device","允许本机自动记录","允許本機自動記錄")}</h2>
-    <label class="tg"><input id="autoCapture" type="checkbox" aria-labelledby="recordingTitle">${TG}</label></div>
-    <p style="margin:15px 0 10px">${t("consent")}</p>
-    <p class="meta" style="margin-bottom:16px;font-size:13px">${localPrice("Recording stays off after a restart. Your existing records remain searchable.","关闭后，重启 DeskMemory 也不会自动恢复记录。已有记录仍可搜索。","關閉後，重新啟動 DeskMemory 也不會自動恢復記錄。已有記錄仍可搜尋。")}</p>
-    <div class="row" style="align-items:center;justify-content:space-between;border-top:1px dashed var(--dash);padding-top:16px">
-      <button class="btn sm" id="pastImport" ${settings.capture_enabled ? "" : "hidden"}>${t("pastImport")}</button>
-      <button class="btn sm dark" style="margin-left:auto" id="recClose">${localPrice("Done","完成")}</button></div>`;
-  document.body.appendChild(d);
-  const box = $("autoCapture"), past = $("pastImport"), close = $("recClose");
-  box.checked = settings.capture_enabled === true;
-  box.onchange = async () => {
-    close.disabled = past.disabled = box.disabled = true;
-    try { await setCapture(box.checked); }
-    catch { toast(t("saveChoiceError")); }
-    finally {
-      box.checked = settings.capture_enabled === true;
-      past.hidden = !box.checked;
-      close.disabled = past.disabled = box.disabled = false;
-    }
-  };
-  d.onkeydown = e => e.stopPropagation();
-  d.oncancel = e => { if (close.disabled) e.preventDefault(); };
-  close.onclick = () => d.close();
-  d.onclose = () => {
-    d.remove();
-    if ($("permissionState")) $("permissionState").textContent = recordPermission();
-    $("manageRecord")?.focus();
-  };
-  d.showModal();
-  if (past) past.onclick = async () => {
-    if (!await privacyChoice(t("pastImport"), t("pastDetail"), t("pastImport"), t("cancel"))) return;
-    past.disabled = true;
-    const r = await api("/api/history/import-past", { confirmed:true }).catch(() => null);
-    past.disabled = false;
-    toast(Number.isInteger(r?.visits) && Number.isInteger(r?.downloads)
-      ? t("pastResult", r.visits, r.downloads) : t("pastError"));
-  };
+// Without permission every recording button asks the first-run question again.
+async function askCapture() {
+  const allowed = await privacyChoice(t("recordingTitle"), t("consent"), t("agreeGo"), t("decline"));
+  if (allowed === null) return;
+  await setCapture(allowed).catch(() => toast(t("saveChoiceError")));
+  loadSystem();
 }
 async function showPrivacy(note) {
   privOpen = null;
@@ -16855,10 +16818,6 @@ async function showPrivacy(note) {
   privCache = P;
   const SHOW = 3;                                 // only what you just added (a day); the rest is in Manage
   mainFor("set:priv").innerHTML = `<div class="head"><h1>${t("pvT")}</h1></div><div class="cols"><section class="col-main">
-    ${settings.capture_supported ? `<div class="card pvcard" id="capturePrefRow">
-      <div class="pvhead"><h2>${localPrice("Local recording","本机记录","本機記錄")}</h2>
-      <div class="row" style="align-items:center;gap:14px"><span id="permissionState" class="meta">${recordPermission()}</span>
-      <button type="button" class="btn sm" id="manageRecord" aria-haspopup="dialog">${localPrice("Manage","管理")}</button></div></div></div>` : ""}
     <div class="card pvcard"><div class="pvhead"><h2 id="autoDiagTitle">${t("diagTitle")}</h2>
       <label class="tg"><input id="autoDiag" type="checkbox" aria-labelledby="autoDiagTitle" disabled>${TG}</label></div>
       ${diagDetails()}<div class="small err" role="alert" id="autoDiagErr"></div></div>
@@ -16878,7 +16837,6 @@ async function showPrivacy(note) {
         <div class="pvlist">${P.seen.map(s => `<button class="pvseen" data-a="${esc(s.app)}">+ ${esc(app(s.app))}</button>`).join("")}</div>` : ""}</div>`).join("")}
     <div class="small" style="color:var(--muted)">${t("pvBuiltIn")}</div>
     <div class="meta" id="setMsg" style="margin-top:10px">${esc(note || "")}</div></section></div>`;
-  if ($("manageRecord")) $("manageRecord").onclick = manageRecording;
   wireDiagnostics();
   wirePrivAdd(showPrivacy);
   document.querySelectorAll(".pvseen").forEach(b => b.onclick = async () => { const n = await privAdd("app", b.dataset.a); if (n) showPrivacy(n); });
@@ -17938,7 +17896,7 @@ function paletteList() {
     ["pkDo", t(dark ? "pkLight" : "pkDark"), async () => { const m = dark ? "light" : "dark"; applyTheme(m); settings = await api("/api/settings", { theme: m }); }],
     ["pkDo", t(sysCache && sysCache.safe_mode ? "pkSafeOff" : "pkSafeOn"), async () => { const on = !(sysCache && sysCache.safe_mode);
       if (on) petSafe(); sysCache = await api("/api/system", { safe_mode: on }); showSafe(on); }],
-    ...(rec ? [["pkDo", t(settings.capture_enabled !== true ? "recordingTitle" : rec.paused ? "pkResume" : "pkPause"), async () => { if (settings.capture_enabled !== true) return openSettings("priv"); if (!rec.paused && !(await askPause())) return; sysCache = await api("/api/system", { paused: !rec.paused }); }]] : []),
+    ...(rec ? [["pkDo", t(settings.capture_enabled !== true ? "recAllow" : rec.paused ? "pkResume" : "pkPause"), async () => { if (settings.capture_enabled !== true) return askCapture(); if (!rec.paused && !(await askPause())) return; sysCache = await api("/api/system", { paused: !rec.paused }); }]] : []),
     ["pkGo", t("settings") + " · " + t("setKeys"), () => openSettings("keys")],
     ["pkGo", t("settings") + " · " + t("spT"), () => openSettings("storage")],
     ["pkGo", t("settings") + " · " + t("brT"), () => openSettings("backup")],
@@ -20893,8 +20851,7 @@ async function maybeWelcome() {
   } else if (f?.on && settings.capture_supported && settings.capture_enabled === null) {
     // Existing installations may have completed the tour before consent was tracked.
     document.body.classList.remove("boot");
-    const allowed = await privacyChoice(t("recordingTitle"), t("consent"), t("agreeGo"), t("decline"));
-    if (allowed !== null) await setCapture(allowed).catch(() => toast(t("saveChoiceError")));
+    await askCapture();
   }
 }
 function endWelcome() {

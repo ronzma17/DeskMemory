@@ -78,6 +78,51 @@ def test_welcome_waits_for_confirmation_before_saving_ai_choice(desktop, choice)
     assert page.evaluate("changes") == ([{"ai_enabled": True}] if choice == "welNext" else [])
 
 
+def test_privacy_has_no_recording_switch_or_history_import(desktop):
+    page = desktop
+    page.evaluate("""() => {
+        Object.assign(settings, {capture_supported:true, capture_enabled:true});
+        openSettings("priv");
+    }""")
+    playwright.expect(page.locator("#autoDiagTitle")).to_be_visible()
+    for text in ("本机记录", "导入以前的浏览记录"):
+        playwright.expect(page.locator("#main")).not_to_contain_text(text)
+    # The first-run question no longer points to a setting that is gone.
+    texts = page.evaluate("Object.values(I18N).map(x => x.consent).filter(Boolean)")
+    assert len(texts) == 3
+    assert not any(gone in text for text in texts for gone in ("→", "Earlier browser", "导入", "匯入"))
+
+
+@pytest.mark.parametrize("language,turn_on,pause", [
+    ("zh-Hans", "开启录制", "暂停录制"), ("zh-Hant", "開啟錄製", "暫停錄製"), ("en", "Turn on recording", "Pause recording"),
+])
+def test_recording_left_off_can_be_turned_on_from_general(desktop, language, turn_on, pause):
+    page = desktop
+    page.evaluate("""language => {
+        LANG = language;
+        applyLang();
+        Object.assign(settings, {capture_supported:true, capture_enabled:false});
+        const request = window.fetch;
+        window.fetch = async (url, opts = {}) => url === "/api/system"
+            ? Response.json({recorder:{paused:!settings.capture_enabled, kept:0}, safe_mode:false, autostart:true})
+            : request(url, opts);
+        openSettings("general");
+    }""", language)
+    button, dialog = page.locator("#sPause"), page.locator("dialog.privacyChoice")
+    playwright.expect(button).to_have_text(turn_on)
+    for dismiss in (lambda: page.keyboard.press("Escape"), lambda: dialog.locator("[data-no]").click()):
+        button.click()
+        playwright.expect(dialog.locator("p")).to_have_text(page.evaluate("t('consent')"))
+        dismiss()
+        playwright.expect(dialog).to_have_count(0)
+        assert page.evaluate("settings.capture_enabled") is False
+        playwright.expect(button).to_have_text(turn_on)
+    button.click()
+    dialog.locator("[data-yes]").click()
+    playwright.expect(button).to_have_text(pause)
+    assert page.evaluate("settings.capture_enabled") is True
+
+
 def test_only_general_controls_automatic_ai_and_remembers_the_choice(desktop):
     page = desktop
     page.evaluate('openSettings("general")')

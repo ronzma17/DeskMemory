@@ -457,7 +457,8 @@ class Api:
         return {"capture_enabled": enabled, "clipboard": self.clips is not None}
 
     def import_past(self, body: dict) -> dict:
-        """Separate affirmative action, limited to history before the *first* agreement."""
+        """Separate affirmative action, limited to history before the *first* agreement.
+        12-23: no button calls this for now, it may come back."""
         from . import browser
         cutoff = consent.first(self.data_dir)
         session = consent.since(self.data_dir)
