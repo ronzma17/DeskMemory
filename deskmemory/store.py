@@ -397,6 +397,7 @@ class Store:
         for col in ("masked", "redacted", "skipped_self"):
             if col not in run_cols:
                 self.conn.execute(f"ALTER TABLE runs ADD COLUMN {col} INTEGER DEFAULT 0")
+        memories.upgrade(self.conn)
 
         self._repair_history()
 
@@ -1109,7 +1110,7 @@ class Store:
         return n
 
     def delete_everything(self) -> list[str]:
-        """Every recording (screens, text, files, browser history, day notes, chats).
+        """Every recording (screens, text, files, browser history, day notes, chats, what the AI remembers).
         Settings, sign-in and the app's own flags stay. Returns image paths to delete."""
         from . import slim
         with self.conn:
@@ -1126,14 +1127,14 @@ class Store:
                 self.conn.execute("DELETE FROM uploads")
                 self.conn.execute("INSERT INTO uploads_fts (uploads_fts) VALUES ('delete-all')")
             for t in ("shot_refs", "shot_hashes", "captures", "lines", "file_events", "web_visits",
-                      "web_downloads", "runs", "pauses", "chats"):
+                      "web_downloads", "runs", "pauses", "chats", "memories"):
                 self.conn.execute(f"DELETE FROM {t}")
             if self.has_legacy_table():
                 self.conn.execute("DELETE FROM captures_fts")
             for fts in ("lines_fts", "file_events_fts", "web_visits_fts"):
                 self.conn.execute(f"INSERT INTO {fts} ({fts}) VALUES ('delete-all')")
             self.conn.execute("DELETE FROM meta WHERE key LIKE 'diary:%' OR key LIKE 'loops:%'"
-                              " OR key IN ('dismissed-loops', 'found-log', 'loops_checked_at', 'todo_lists', 'todo_when',"
+                              " OR key IN ('memory_queue', 'dismissed-loops', 'found-log', 'loops_checked_at', 'todo_lists', 'todo_when',"
                               " 'todo_when_cursor', 'todo_alerted', 'notes', 'favs', 'favs_items', 'favs_order',"
                               " 'kept_shots', 'day_pins', 'lib_pins', 'pinned_chats', 'notices', 'storage_metrics_v1')")
         return paths
