@@ -32,6 +32,10 @@ class Site(BaseHTTPRequestHandler):
 
     def do_GET(self):                                                                    # noqa: N802
         s = self.server
+        if self.path == "/moved":
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{s.server_port}/todos")
+            return self.end_headers()
         ok = self.headers["Authorization"] in {f"Bearer {x}" for x in s.valid}
         self.answer(200 if ok else 401, {"todos": 3} if ok else {})
 
@@ -112,6 +116,13 @@ def test_a_permission_that_runs_out_is_renewed(app, tmp_path):
     assert app.look(tmp_path) == "ok" and len(app.server.forms) == 5
     app.server.valid, app.server.once = set(), set()                                     # you removed DeskMemory over there
     assert app.look(tmp_path) == "signin"
+
+
+def test_the_permission_is_not_passed_on_to_another_address(app):
+    app.server.valid = {"access"}
+    assert accounts.ask(app.site + "/todos", "access") == {"todos": 3}
+    with pytest.raises(urllib.error.HTTPError, match="401"):
+        accounts.ask(app.site + "/moved", "access")
 
 
 def test_one_that_cannot_be_renewed_asks_you_to_sign_in_again(app, tmp_path):

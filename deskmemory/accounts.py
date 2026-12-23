@@ -74,15 +74,16 @@ def ask(url: str, token: str = "", *, form: dict | None = None, body: dict | Non
     """Their server's answer. A busy one is asked again."""
     headers = {"User-Agent": f"DeskMemory/{__version__}", "Accept-Encoding": "gzip"}
     data = None
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
     if form is not None:
         data = urllib.parse.urlencode(form).encode()
     elif body is not None:
         data, headers["Content-Type"] = json.dumps(body).encode(), "application/json"
+    question = urllib.request.Request(url, data, headers)
+    if token:
+        question.add_unredirected_header("Authorization", f"Bearer {token}")          # never to another site
     for turn in range(3):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, data, headers), timeout=60) as r:
+            with urllib.request.urlopen(question, timeout=60) as r:
                 raw = r.read()
                 return json.loads(gzip.decompress(raw) if r.headers.get("Content-Encoding") == "gzip" else raw)
         except urllib.error.HTTPError as e:
