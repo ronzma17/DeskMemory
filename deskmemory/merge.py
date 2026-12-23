@@ -79,9 +79,11 @@ def merge(src, src_dir: Path, dst, dst_dir: Path, progress=None) -> dict:
             counts["screens"] += 1
             if k % 200 == 199:
                 dst.conn.commit()
+                dst.pack_links()
             if progress and k % 200 == 0:
                 progress(k, len(rows))
         dst.conn.commit()
+        dst.pack_links()
     except BaseException:
         dst.conn.rollback()
         raise

@@ -4,7 +4,7 @@ import random
 
 import pytest
 
-from deskmemory import store as store_module
+from deskmemory import links, store as store_module
 from deskmemory.store import Store
 
 NOON = 1_770_897_600.0
@@ -69,9 +69,9 @@ def test_older_history_gives_the_same_answers_before_and_after_its_index(tmp_pat
         assert {q: view(older.search(q, limit=500)) for q in queries} == indexed
         assert older.index_word_ends() is True and older.index_word_ends() is False
         assert {q: view(older.search(q, limit=500)) for q in queries} == indexed
-        everything = {i: t for i, t in older.conn.execute("SELECT id, text FROM lines")}
+        everything = older.links.texts(range(1, 261)).values()
         for q in queries:      # and both are what reading every line finds
-            frames = {c for c, l in older.conn.execute("SELECT capture_id, line_id FROM capture_lines") if q.lower() in everything[l].lower()}
+            frames = [lines for lines in everything if any(q.lower() in text.lower() for _, text in lines)]
             assert sum(h[3] for h in indexed[q]) == len(frames), q
     finally:
         older.close()
@@ -89,8 +89,7 @@ def test_forgotten_words_leave_the_index(history):
 
 def test_frequent_words_stop_at_the_newest_screens(history, monkeypatch):
     monkeypatch.setattr(store_module, "_MANY_LINES", 40)
-    monkeypatch.setattr(store_module, "_FEW_LINKS", 20)
-    monkeypatch.setattr(store_module, "_RECENT_FRAMES", 50)
+    monkeypatch.setattr(links, "SIZE", 64)
     for i in range(900):
         shot(history, i * 20, f"发票 {i}", f"po {i}", app="Mail" if i // 3 % 2 else "Calc")
     for query in ("发票", "po", "票", "p", "发票 8"):
@@ -98,14 +97,15 @@ def test_frequent_words_stop_at_the_newest_screens(history, monkeypatch):
         hits, seen = statements(history, query, limit=5)
         assert view(hits) == view(expected[:5]) and all(h.frames for h in hits)
         if query in ("发票", "po"):
-            gathering = [s for s in seen if "json_each" in s or "count(*)" in s]
-            assert not gathering, "older history was read for a page of recent results"
+            packs = [s for s in seen if "FROM link_packs WHERE" in s]
+            everything = [s for s in seen if "SELECT doc AS lid" in s and "LIMIT" not in s or FULL_SCAN in s]
+            assert len(packs) <= 1 and not everything, "older history was read for a page of recent results"
 
 
 @pytest.mark.parametrize("query", ["发票", "po", "invoice 7", "票"])
 def test_words_only_seen_long_ago_are_reached_through_their_links(history, monkeypatch, query):
-    monkeypatch.setattr(store_module, "_FEW_LINKS", 10)
-    monkeypatch.setattr(store_module, "_RECENT_FRAMES", 30)
+    monkeypatch.setattr(store_module, "_MANY_LINES", 10)
+    monkeypatch.setattr(store_module, "_RECENT_PACKS", 1)
     ids = [shot(history, i * 30, f"发票 {i}", f"PO {i}", "Invoice 7") for i in range(800)]
     for i in range(400):
         shot(history, 100_000 + i, f"later {i}")

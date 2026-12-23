@@ -372,7 +372,7 @@ def _run(cfg: Config, args: argparse.Namespace) -> int:
                 if s["avg_ocr_ms"] is not None:
                     print(f"Avg OCR time: {s['avg_ocr_ms']:.0f} ms")
             print(f"Unique lines: {s['unique_lines']} ({s['unique_chars'] / 1e6:.2f} M chars), "
-                  f"{s['links']} line-to-screenshot links")
+                  f"{store.links.count()} line-to-screenshot links")
             (n_files,) = store.conn.execute("SELECT COUNT(*) FROM file_events").fetchone()
             print(f"File events:  {n_files}")
             (n_web,) = store.conn.execute("SELECT COUNT(*) FROM web_visits").fetchone()

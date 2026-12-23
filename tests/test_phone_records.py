@@ -108,6 +108,14 @@ def test_read_screens_timeline_day_and_literal_search(tmp_path, desktop):
     assert not records.list("all", '" or * NOT "fa"')["items"]
 
 
+def test_two_characters_are_looked_up_without_reading_every_line(tmp_path, desktop):
+    _capture(desktop, text="电子发票\n发票已开")
+    records = PhoneRecords(tmp_path)
+    with records.reader() as reader:
+        assert reader._containing("发票", "lines")[2] and reader._containing("鑫鑫", "lines")[2]
+    assert "[发票]" in records.list("screen", "發票")["items"][0]["text"] and not records.list("screen", "鑫鑫")["items"]
+
+
 def test_mixed_cursor_timestamp_ties_and_changes(tmp_path, desktop):
     n = PAGE_SIZE + 7
     for i in range(n):
@@ -363,7 +371,7 @@ def test_dense_term_pagination_and_new_exclusions(tmp_path, desktop):
         desktop.conn.executemany(
             "INSERT INTO captures(id,ts,app,window_title,image_path,dhash) VALUES (?, ?, ?, 'Dock','','0')",
             ((i, TS+i, "Secret" if i > 770 else "Mail") for i in range(2, 820)))
-        desktop.conn.execute("INSERT INTO capture_lines(line_id,capture_id) "
+        desktop.conn.execute("INSERT INTO links(line_id,capture_id) "
                              "SELECT l.id,c.id FROM lines l CROSS JOIN captures c WHERE l.text='Dock' AND c.id>1")
     records = PhoneRecords(tmp_path)
     assert records.list("all", "Dock")["items"][0]["id"] == "819"
