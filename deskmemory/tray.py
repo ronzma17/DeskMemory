@@ -711,16 +711,16 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
         return load_settings(cfg.data_dir).safe_mode
 
     shown: list = [None, 0]  # the state the icon shows now, and at what size
-    in_menu: list = [None]   # (safe mode, paused, language) as the right-click menu last showed them
+    in_menu: list = [None]   # (safe mode, recording on, paused, language) as the right-click menu last showed them
 
     def refresh(icon) -> None:
         settings = load_settings(cfg.data_dir)
         safe = settings.safe_mode
         # Windows builds the menu once and keeps it: the tick next to "Safe mode" (and
         # "Pause" / "Resume") didn't follow a change made in the app (12-09), nor did its
-        # language (12-23). Rebuild it when any of them changed, from anywhere: the app,
-        # this menu, or `safe on` in a terminal.
-        now = (safe, control.paused.is_set(), settings.ui_lang)
+        # language, nor recording turned off during a pause (12-23). Rebuild it when any of
+        # them changed, from anywhere: the app, this menu, or `safe on` in a terminal.
+        now = (safe, gate.enabled, control.paused.is_set(), settings.ui_lang)
         if now != in_menu[0]:
             in_menu[0] = now
             try:

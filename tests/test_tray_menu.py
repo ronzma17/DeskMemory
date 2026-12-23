@@ -23,6 +23,8 @@ MENU = {
                 "iPhone 快傳", "截圖", "剪貼簿", "結束 DeskMemory"],
 }
 RESUME = {"en": "Resume recording", "zh-Hans": "继续录制", "zh-Hant": "繼續錄製"}
+OFF = {"en": "Recording off · Open DeskMemory", "zh-Hans": "录制未开启 · 打开 DeskMemory",
+       "zh-Hant": "錄製未開啟 · 開啟 DeskMemory"}
 # What pointing at the icon shows: while it records, while it is paused, with recording off.
 HOVER = {
     "en": ("DeskMemory: Recording · 1,234 kept since it started",
@@ -114,12 +116,13 @@ def test_menu_and_hover_text_follow_the_app_language(tmp_path, monkeypatch, plat
             app.set_settings({"lang": lang})
             assert icon.shown == [RESUME[lang] if text == MENU[lang][2] else text for text in MENU[lang]]
             assert icon.title == HOVER[lang][1]
-        consent.configure(tmp_path, False)
-        hooks.consent_changed()
+        app.set_capture({"enabled": False})                     # turned off during the pause
+        assert icon.shown[2] == OFF["zh-Hant"]                  # not "Resume recording"
         for lang in MENU:
             app.set_settings({"lang": lang})
-            assert icon.title == HOVER[lang][2]
-            assert icon.shown[2].startswith(HOVER[lang][2][len("DeskMemory："):].strip())   # the menu says it too
+            assert (icon.shown[2], icon.title) == (OFF[lang], HOVER[lang][2])
+        app.set_capture({"enabled": True})
+        assert (icon.shown, icon.title) == (MENU["zh-Hant"], HOVER["zh-Hant"][0])
 
     steps = user()
 
