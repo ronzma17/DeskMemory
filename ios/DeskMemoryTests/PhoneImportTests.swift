@@ -574,7 +574,6 @@ final class PhoneCalendarsTests: XCTestCase {
 
         await source.ask()                          // allowed already, so nothing is asked
         let lately = Date.now.addingTimeInterval(-86400), found = try await source.read(since: lately)
-        print("IMPORT", String(decoding: try ImportFile.encoder.encode(ImportFile(id: "sample", n: 1, contents: found)), as: UTF8.self))
         func open(_ contents: ImportContents) throws -> [ImportContents.Reminder] {
             try XCTUnwrap(contents.lists?.first { $0.id == list.calendarIdentifier }).items
         }
@@ -600,7 +599,7 @@ final class PhoneCalendarsTests: XCTestCase {
         XCTAssertEqual(found.done?.contains(real["Finished"]?.calendarItemExternalIdentifier ?? ""), true, "\(found.done ?? [])")
 
         let number = try XCTUnwrap(found.calendars?.firstIndex { $0.id == calendar.calendarIdentifier })
-        XCTAssertEqual(found.calendars?[number].color, "#ff0000")
+        XCTAssertEqual(found.calendars?[number].color.prefix(3), "#ff")     // iOS 26 takes the closest one of its own
         let events = (found.events ?? []).filter { $0.cal == number }
         XCTAssertEqual(events.map(\.title).sorted(), ["Coffee", "Hike", "Standup", "Standup", "Standup"], "\(events)")
         XCTAssertEqual(Set(events.filter { $0.title == "Standup" }.map(\.id)).count, 1)
@@ -620,7 +619,6 @@ final class PhoneCalendarsTests: XCTestCase {
         for _ in 0..<5 where !calm {
             let next = try await source.read(since: lately)
             calm = try next.digest() == same.digest()
-            print("IMPORT", calm, String(decoding: try ImportFile.encoder.encode(next), as: UTF8.self))
             same = next
         }
         XCTAssertTrue(calm, "Every read is different")
