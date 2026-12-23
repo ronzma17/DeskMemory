@@ -423,6 +423,86 @@ def pause_text(paused: bool, lang: str, key: str) -> tuple[str, str]:
     return body.format(key), title
 
 
+# 12-23: what the icon says when you point at it (English, Simplified, Traditional), in the
+# words the app's pages already use. The long names are the recorder's own status, see recorder.py.
+WINDOW_SKIPPED = ("Skips screenshots and OCR while this window is in front",
+                  "这个窗口在前台时，跳过截图和文字识别", "這個視窗在前景時，略過截圖和文字辨識")
+HOVER_SAY = {
+    "colon": (": ", "：", "："),
+    "off": ("Recording off", "录制未开启", "錄製未開啟"),
+    "paused": ("Paused", "已暂停", "已暫停"),
+    "recording": ("Recording", "正在录制", "正在錄製"),
+    "kept": ("{0} kept since it started", "本次启动以来存了 {0} 屏", "本次啟動以來存了 {0} 屏"),
+    "safe": ("Safe mode", "安全模式", "安全模式"),
+    "recording, slower: on battery": (
+        "Battery power detected. Taking fewer screenshots",
+        "检测到电脑正在用电池，已减少截图次数", "偵測到電腦正在使用電池，已減少截圖次數"),
+    "recording, slower: battery low": (
+        "Battery at 20% or less. Taking fewer screenshots",
+        "检测到电量只剩 20% 或更少，已减少截图次数", "偵測到電量只剩 20% 或更少，已減少截圖次數"),
+    "recording, slower: something is full screen": (
+        "Full-screen app detected. Taking fewer screenshots",
+        "检测到有应用全屏显示，已减少截图次数", "偵測到有應用程式全螢幕顯示，已減少截圖次數"),
+    "recording, slower: high CPU usage": (
+        "High CPU usage detected. Taking fewer screenshots",
+        "检测到电脑 CPU 占用较高，已减少截图次数", "偵測到電腦 CPU 使用率偏高，已減少截圖次數"),
+    "recording, slower: slower response detected": (
+        "Slower response detected. Taking fewer screenshots",
+        "检测到响应变慢，已减少截图次数", "偵測到反應變慢，已減少截圖次數"),
+    "not capturing": ("Screenshots paused", "已暂停截图", "已暫停截圖"),     # any reason not listed below
+    "not capturing: high CPU usage": (
+        "High CPU usage detected. Screenshots paused",
+        "检测到电脑 CPU 占用过高，已暂停截图", "偵測到電腦 CPU 使用率過高，已暫停截圖"),
+    "not capturing: the disk is almost full": (
+        "Your drive is almost full. Screenshots paused",
+        "检测到磁盘快满了，已暂停截图", "偵測到磁碟快滿了，已暫停截圖"),
+    "not capturing: a game is in front": (
+        "Screenshots pause when a game is detected", "识别到游戏时会暂停截图", "識別到遊戲時會暫停截圖"),
+    "not capturing: something is full screen": (
+        "No recording in full screen; resumes automatically on exit",
+        "全屏期间不记录，退出全屏后自动恢复", "全螢幕期間不記錄，退出全螢幕後自動恢復"),
+    "not capturing: storage cleanup": ("Cleaning up…", "正在清理…", "正在清理…"),
+    "not capturing: allow Screen Recording in System Settings, then reopen DeskMemory if needed": (     # Mac
+        "Allow screen recording to start recording", "需要屏幕录制权限才能开始记录", "需要螢幕錄製權限才能開始記錄"),
+    "not capturing: private browser window": (
+        "InPrivate and Incognito windows aren't recorded",
+        "不录制 InPrivate、无痕等隐私窗口", "不錄製 InPrivate、無痕等隱私視窗"),
+    "not capturing: password manager": ("Skips password managers", "不录密码管理器", "不錄密碼管理器"),
+    "not capturing: excluded window": WINDOW_SKIPPED,
+    "not capturing: DeskMemory's own window": WINDOW_SKIPPED,
+    "not capturing: browser title unavailable": WINDOW_SKIPPED,
+    "not capturing: app identity unavailable": WINDOW_SKIPPED,
+}
+
+
+def hover_text(name: str, settings, control, enabled: bool, failed: bool) -> str:
+    """What the icon says when you point at it: "DeskMemory: Recording · 12 kept since it started"."""
+    lang, status = settings.ui_lang, control.status
+
+    def say(key: str) -> str:
+        en, hans, hant = HOVER_SAY[key]
+        return {"zh-Hans": hans, "zh-Hant": hant}.get(lang, en)
+
+    if failed:
+        return STOPPED.get(lang, STOPPED["en"])[0]
+    kept = say("kept").format(f"{control.kept:,}")
+    if not enabled:
+        parts = [say("off")]
+    elif control.paused.is_set():
+        parts = [say("paused"), kept]
+    elif status.startswith("not capturing"):
+        parts = [say(status if status in HOVER_SAY else "not capturing"), kept]
+    elif status.startswith("recording"):
+        parts = [say("recording"), kept]
+        if status != "recording" and status in HOVER_SAY:
+            parts.append(say(status))         # why it takes fewer
+    else:
+        parts = []                            # just started: only the name
+    if settings.safe_mode:
+        parts.append(say("safe"))
+    return name + (say("colon") + " · ".join(parts) if parts else "")
+
+
 def remind_text(due: list[dict], lang: str) -> tuple[str, str]:
     """(message, title) for the corner notice: the first one or two, then "+ n more"."""
     title, more = REMIND.get(lang, REMIND["en"])
@@ -631,16 +711,16 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
         return load_settings(cfg.data_dir).safe_mode
 
     shown: list = [None, 0]  # the state the icon shows now, and at what size
-    in_menu: list = [None]   # (safe mode, paused, language) as the right-click menu last showed them
+    in_menu: list = [None]   # (safe mode, recording on, paused, language) as the right-click menu last showed them
 
     def refresh(icon) -> None:
         settings = load_settings(cfg.data_dir)
         safe = settings.safe_mode
         # Windows builds the menu once and keeps it: the tick next to "Safe mode" (and
         # "Pause" / "Resume") didn't follow a change made in the app (12-09), nor did its
-        # language (12-23). Rebuild it when any of them changed, from anywhere: the app,
-        # this menu, or `safe on` in a terminal.
-        now = (safe, control.paused.is_set(), settings.ui_lang)
+        # language, nor recording turned off during a pause (12-23). Rebuild it when any of
+        # them changed, from anywhere: the app, this menu, or `safe on` in a terminal.
+        now = (safe, gate.enabled, control.paused.is_set(), settings.ui_lang)
         if now != in_menu[0]:
             in_menu[0] = now
             try:
@@ -655,10 +735,8 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
         elif brainicon_size() != shown[1]:      # scaling changed in Settings: redraw at the new size
             shown[1] = brainicon_size()
             show_state(icon, None, st)
-        mode = "safe mode" if safe else "normal mode"
-        title = (name + ": " + (error[0] if error else
-                 f"{control.status} ({mode}), {control.kept} kept this session"))
-        icon.title = title[:120]  # Windows allows at most 127 characters here
+        title = hover_text(name, settings, control, gate.enabled, bool(error))
+        icon.title = title[:127]  # the most Windows allows here
 
     # -- menu actions (pystray calls them with (icon, item)) --
     def toggle_pause(icon, item) -> None:

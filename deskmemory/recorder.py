@@ -302,7 +302,8 @@ class Control:
     """How the tray (another thread) talks to a running recorder.
 
     threading.Event is a thread-safe on/off flag: one thread sets it, another
-    checks it, no locks needed. `status` is a short line the tray shows.
+    checks it, no locks needed. `status` is a short line in English; the tray says it in
+    the app's language (HOVER_SAY in tray.py).
     """
 
     def __init__(self) -> None:

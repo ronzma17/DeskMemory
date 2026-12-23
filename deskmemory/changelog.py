@@ -30,11 +30,14 @@ CHECK_EVERY = 24 * 3600          # the automatic check asks GitHub at most once 
 CHANGES: list[dict] = [
     {"version": "1.0.7", "date": "2026-12-23", "items": {
         "en": [
-            "Maximized windows are now captured as usual when the taskbar is set to hide automatically."],
+            "Maximized windows are now captured as usual when the taskbar is set to hide automatically.",
+            "The tray icon's right-click menu now follows the language you choose in the app."],
         "zh-Hans": [
-            "任务栏设为自动隐藏时，最大化的窗口也会正常截图。"],
+            "任务栏设为自动隐藏时，最大化的窗口也会正常截图。",
+            "托盘图标的右键菜单会跟随应用里设置的语言。"],
         "zh-Hant": [
-            "工作列設為自動隱藏時，最大化的視窗也會正常截圖。"]}},
+            "工作列設為自動隱藏時，最大化的視窗也會正常截圖。",
+            "系統匣圖示的右鍵選單會跟隨應用程式裡設定的語言。"]}},
     {"version": "1.0.6", "date": "2026-12-23", "items": {
         "en": ["In Ask and Chat, select Online and send your question to search the web without a second confirmation.",
                "The chat input stays at the bottom of the window. Messages and conversation titles scroll independently."],
