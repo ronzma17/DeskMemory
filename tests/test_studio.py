@@ -43,13 +43,14 @@ def test_windows_cap(monkeypatch):
     assert recorder.stored_size(small) is small
 
 
-def test_chat_cap(data):
+def test_every_chat_is_kept(data):
     api=api_of(data[0])
     db=api.store.conn
     with db:
-        db.executemany("INSERT INTO chats VALUES(?, 'title', 1, 2, '[]')", [(str(i),) for i in range(300)])
-    assert not api._save_turn("new","query",{})
-    assert api._save_turn("1","query",{})
+        db.executemany("INSERT INTO chats VALUES(?, 'title', 1, 2, '[]')", [(str(i),) for i in range(1200)])
+    api._save_turn("new","query",{"q":"query","ts":time.time(),"pending":True})
+    chats=api.chat_list()["chats"]
+    assert len(chats)==1201 and chats[0]["id"]=="new" and chats[0]["busy"] and not chats[1]["busy"]
 
 
 def test_paste_checks_target(monkeypatch):

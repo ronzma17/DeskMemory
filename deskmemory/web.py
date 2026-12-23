@@ -46,16 +46,18 @@ import sys
 import threading
 import time
 import webbrowser
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import consent, diagnostics, paused
+from . import consent, diagnostics, memories, paused, recall
 from . import notes as notes_mod
 from .config import Config
 from .crash import submit_report
 from .crypto import decrypt_bytes
+from .notebook import Notebook
+from .notebook import keep as keep_memory
 from .privacy import PACE_PREFS, STORAGE_PREFS, SettingsBusy
 from .selfscreen import own_window
 from .store import Store
@@ -411,6 +413,8 @@ class Api:
         except Exception:
             pass
         self.login_state = {"running": False, "error": ""}
+        from .learn import Learner
+        self.memory = Learner(store, self._memory_ai)   # 12-23: what the AI notes down by itself, and Undo
         self._outside: dict = {}                        # 12-23: connecting Apple's or Microsoft's to-dos and calendar
         self._outside_tried: dict = {}
         self._phone_guard = threading.Lock()
@@ -490,6 +494,110 @@ class Api:
         finally:
             self._history_import.release()
 
+    # ---- what the AI remembers (12-23) -------------------------------------------------------
+    def _memory_ai(self, asked: bool):
+        """For learn.py: (the AI to ask, what the account includes). `asked`: the user just sent a question.
+        With automatic AI turned off, nothing is sent at any other time."""
+        from . import ask
+        s = self._settings()
+        if not (s.ai_enabled or asked) or self._preview():
+            return None, ()
+        if s.ai_provider != "relay":
+            key = ask.load_ai_key(self.data_dir)
+            return (ask.GeminiProvider(key, "gemini-3.5-flash-lite"), ("memory",)) if key else (None, ())
+        me, token = self._me_real(), ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE)
+        if not me.get("signed_in") or not token:
+            return None, ()
+        return ask.RelayProvider(s.ai_relay_url, token), me.get("features") or ()
+
+    @staticmethod
+    def _memory_row(row: dict) -> dict:
+        return {k: row[k] for k in ("id", "text", "kind", "source", "pinned", "status")} | {
+            "day": row["source_date"] or datetime.fromtimestamp(row["created"]).strftime("%Y-%m-%d")}
+
+    def _memory_view(self, mem: dict) -> dict:
+        """Under an answer: the memories it used and what was noted. The words come from the memories
+        themselves, so one that was deleted since is gone here too."""
+        used = [self._memory_row(row) for i in mem.get("used") or [] if (row := memories.get(self.store, i))]
+        changes = []
+        for c in mem.get("changes") or []:
+            row, was = memories.get(self.store, c["id"]), self.memory.was.get(c.get("was"))
+            if c["op"] == "forgot":
+                if not row:                    # not when it was taken back
+                    changes.append({**c, "text": was["text"] if was else "", "undo": bool(was)})
+            elif row:
+                changes.append({**c, "text": row["text"], "status": row["status"], "undo": c["op"] == "new" or bool(was)})
+        return {"used": used, "sent": mem.get("sent") or [], "changes": changes}
+
+    @staticmethod
+    def _in_play(turns: list) -> list[str]:
+        """Memories that a follow-up still needs: what the last answers used, and all that went along with the last one."""
+        mems = [t["mem"] for t in turns[-3:] if t.get("mem")]
+        return [x["id"] for m in mems for x in m["used"]] + (mems[-1]["sent"] if mems and turns[-1].get("mem") else [])
+
+    def _unmark(self, chat: str, was: str) -> None:
+        """A change was taken back: it is no longer shown under the answer."""
+        with self.store.lock, self.store.conn:
+            row = self.store.conn.execute("SELECT turns FROM chats WHERE id = ?", (chat,)).fetchone()
+            turns = json.loads(row[0]) if row else []
+            for mem in (t["mem"] for t in turns if t.get("mem")):
+                mem["changes"] = [c for c in mem.get("changes") or [] if c.get("was") != was]
+            if row:
+                self.store.conn.execute("UPDATE chats SET turns = ? WHERE id = ?", (json.dumps(turns, ensure_ascii=False), chat))
+
+    def memories_get(self) -> dict:
+        """Settings > AI memory, on every plan: what was saved can always be seen, changed and deleted."""
+        return {"memories": [self._memory_row(r) for r in memories.rows(self.store)],
+                "pending": [self._memory_row(r) for r in memories.rows(self.store, "pending")],
+                "prefs": memories.prefs(self.store),
+                "full": self.memory.full == datetime.now(timezone.utc).strftime("%Y-%m")}
+
+    def memories_noted(self, chat: str, ts: float) -> dict:
+        """Was anything noted from this message? The page asks for a short while after the answer."""
+        with self.store.lock:
+            row = self.store.conn.execute("SELECT turns FROM chats WHERE id = ?", (chat,)).fetchone()
+        turn = next((t for t in json.loads(row[0]) if t.get("ts") == ts), {}) if row else {}
+        return {"busy": self.memory.waiting(chat), "mem": self._memory_view(turn.get("mem") or {})}
+
+    def memories_set(self, body: dict) -> dict:
+        op, id, today = body.get("op"), str(body.get("id") or "")[:40], datetime.now().strftime("%Y-%m-%d")
+        undo = ""
+        if op in ("add", "edit"):
+            text, hidden = memories.clean(body.get("text"))
+            if hidden:
+                return {"error": "private"}
+            if not text:
+                raise ValueError("text")
+            if op == "add":
+                row, _ = memories.add(self.store, text, recall.kind(text), "manual", source_date=today)
+                id = row["id"]
+            elif not memories.change(self.store, id, text=text, source="manual", source_date=today, status="active"):
+                return {"error": "gone"}
+            self.memory.wake()                 # when does it matter? (cues)
+        elif op == "pin":
+            memories.change(self.store, id, pinned=body.get("on") is True)
+        elif op == "accept":
+            memories.change(self.store, id, status="active")
+        elif op == "delete":
+            if row := memories.get(self.store, id):
+                undo = keep_memory(self.memory.was, row)
+                memories.remove(self.store, [id])
+        elif op == "undo":                     # a change by the AI, or a deletion here
+            if body.get("what") == "new":
+                memories.remove(self.store, [id])
+            elif row := self.memory.was.pop(str(body.get("was") or ""), None):
+                memories.put_back(self.store, row)
+                self._unmark(str(body.get("c") or "")[:40], str(body["was"]))
+        elif op == "clear":
+            memories.clear(self.store)
+            self.memory.was.clear()
+        elif op == "prefs":
+            memories.set_prefs(self.store, body.get("prefs") if isinstance(body.get("prefs"), dict) else {})
+            self.memory.wake()
+        else:
+            raise ValueError("op")
+        return {**self.memories_get(), "id": id, **({"undo": undo} if undo else {})}
+
     def import_data(self, body: dict) -> dict:
         """Bring in what another AI remembers (the page shows it before it's saved), and to-dos and
         calendars from other apps (outside.py), which are kept up to date afterwards."""
@@ -500,7 +608,9 @@ class Api:
         if action == "text":
             return importing.preview(self.store, str(body.get("text") or ""))
         if action == "memories":
-            return importing.save_memories(self.store, body.get("items"), source, str(body.get("import_id") or ""))
+            result = importing.save_memories(self.store, body.get("items"), source, str(body.get("import_id") or ""))
+            self.memory.wake()                                   # when does each of them matter? (learn.py)
+            return result
         if action == "undo" and body.get("import_id"):
             return importing.undo(self.store, str(body["import_id"]))
         if action in ("connect", "stop", "undo"):
@@ -2814,6 +2924,7 @@ class Api:
                 if body.get("cloud") and self._drive_backups_gone() is None:
                     return {"error": "cloud_delete"}
                 paths = st.delete_everything()
+                self.memory.was.clear()
                 from . import microsoft
                 microsoft.forget(self.data_dir)
                 start = end = None
@@ -2849,6 +2960,7 @@ class Api:
                         d += timedelta(days=1)
                 for d in days:                      # day notes written from what's now gone
                     st.conn.execute("DELETE FROM meta WHERE key = ?", (diary.META + d,))
+                    st.conn.execute("DELETE FROM memories WHERE source = 'diary' AND source_ref = ? AND status = 'pending'", (d,))
                     monday = (datetime.strptime(d, "%Y-%m-%d") - timedelta(
                         days=datetime.strptime(d, "%Y-%m-%d").weekday())).strftime("%Y-%m-%d")
                     st.conn.execute("DELETE FROM meta WHERE key = ?", (diary.META + "week:" + monday,))
@@ -3633,6 +3745,11 @@ class Api:
         turns = (old or {}).get("turns", [])
         history = [(x["q"], x["answer"], x["memory"]) if x.get("memory") else (x["q"], x["answer"])
                    for x in turns if x.get("answer")]
+        remember = memories.prefs(self.store)
+        if asker.assistant and remember["use"] and ("memory" in features or cfg.ai_provider != "relay"):
+            asker.notebook = Notebook(self.store, chat=chat, keep=self._in_play([x for x in turns if x.get("answer")]),
+                                      was=self.memory.was)
+        asker.past_chats, asker.chat = asker.assistant and "past_chats" in features, chat
         att_name = (attach or {}).get("name", "") if attach else ""
         turn_info = saved["turn"] if saved else {"q": question, "att": att_name, "ts": time.time()}
         number = len(turns) + 1
@@ -3643,11 +3760,7 @@ class Api:
         if chat and not saved:
             # 12-09: the question is saved the moment you send it (the chat shows up in the list
             # right away, "answering…"), so leaving the page and coming back never loses it
-            if not self._save_turn(chat, question, dict(turn_info, pending=True, _request=handle)):
-                lang = self._settings().ui_lang
-                return {"error": {"zh-Hans": "已达 300 个对话。请继续已有对话或删除不用的对话。",
-                                  "zh-Hant": "已達 300 個對話。請繼續現有對話或刪除不用的對話。"
-                                  }.get(lang, "300 chats reached. Continue an existing chat or delete an old one.")}
+            self._save_turn(chat, question, dict(turn_info, pending=True, _request=handle))
         if chat:
             # Only the current request may update/clear its own in-memory snapshot.
             progress = {"stage": "prepare", "tools": 0}
@@ -3726,6 +3839,10 @@ class Api:
             out.update(online=True, widget=a.widget)
         if a.web:
             out["web"] = a.web
+        mem = {}
+        if asker.notebook and (asker.notebook.shown or asker.notebook.changes):
+            mem = {"sent": asker.notebook.shown[:40], "used": a.used, "changes": asker.notebook.changes}
+            out["mem"] = self._memory_view(mem)
         if getattr(asker.provider, "quota_reached", None) == "points":
             out["quota"] = "points"
         if chat:      # kept for the Chats page ("sent", the context shown once, is not kept)
@@ -3737,7 +3854,12 @@ class Api:
                 turn.update(online=True, widget=a.widget)
             if a.web:
                 turn["web"] = a.web
-            self._finish_turn(chat, turn, handle)
+            if mem:
+                turn["mem"] = mem
+            if (self._finish_turn(chat, turn, handle) and explicit and not online and a.steps
+                    and remember["learn"] and "auto_memory" in features):
+                self.memory.add(chat, turn["ts"])
+                out["noting"] = turn["ts"]     # the page looks again in a moment
         if saved:
             self._paused.discard(handle)
         return out
@@ -3993,12 +4115,10 @@ class Api:
 
 
     # ---- chats (12-04): every conversation is kept and can be reopened ---------------------
-    def _save_turn(self, chat: str, question: str, turn: dict) -> bool:
+    def _save_turn(self, chat: str, question: str, turn: dict) -> None:
         now = time.time()
         with self.store.lock:
             row = self.store.conn.execute("SELECT turns FROM chats WHERE id = ?", (chat,)).fetchone()
-            if not row and self.store.conn.execute("SELECT count(*) FROM chats").fetchone()[0] >= 300:
-                return False
             turns = (json.loads(row[0]) if row else []) + [turn]
             with self.store.conn:
                 if row:
@@ -4008,8 +4128,6 @@ class Api:
                     self.store.conn.execute("INSERT INTO chats VALUES (?, ?, ?, ?, ?)",
                                             (chat, question.strip()[:80], now, now,
                                              json.dumps(turns, ensure_ascii=False)))
-
-            return True
 
     PENDING_MAX = 300      # an "answering…" turn older than this: the app was closed while it waited
 
@@ -4036,21 +4154,15 @@ class Api:
         return turns
 
     def chat_list(self) -> dict:
+        """Every chat, by title. 12-23: there is no limit any more, so only the ones that can still be
+        answering are taken apart."""
         with self.store.lock:
-            rows = self.store.conn.execute(
-                "SELECT id, title, updated FROM chats ORDER BY updated DESC LIMIT 300").fetchall()
+            rows = self.store.conn.execute("SELECT id, title, updated FROM chats ORDER BY updated DESC").fetchall()
+            recent = self.store.conn.execute("SELECT id, turns FROM chats WHERE updated > ?",
+                                             (time.time() - self.PENDING_MAX - 60,)).fetchall()
             pins = json.loads(self.store.get_meta("pinned_chats") or "[]")
-        out = []
-        for i, t, u in rows:
-            # Bound peak memory even when many long answers contain source lists.
-            with self.store.lock:
-                row = self.store.conn.execute("SELECT turns FROM chats WHERE id=?", (i,)).fetchone()
-            if not row:
-                continue
-            turns = self._settle(json.loads(row[0] or "[]"))
-            out.append({"id": i, "title": t, "updated": u, "n": len(turns),
-                        "busy": any(y.get("pending") for y in turns),       # still answering
-                        "pinned": i in pins})
+        busy = {i for i, turns in recent if any(y.get("pending") for y in self._settle(json.loads(turns or "[]")))}
+        out = [{"id": i, "title": t, "updated": u, "busy": i in busy, "pinned": i in pins} for i, t, u in rows]
         # 12-09: pinned chats first, newest pin on top unless rearranged (12-10: dragging sets the order)
         out.sort(key=lambda c: (not c["pinned"], -pins.index(c["id"]) if c["pinned"] else -(c["updated"] or 0)))
         return {"chats": out}
@@ -4146,6 +4258,9 @@ class Api:
                 turn["error"] = "resume_expired"
                 for key in ("paused", "resume_id", "quota", "expires_at", "required_points", "resets_at"):
                     turn.pop(key, None)
+        for turn in turns:
+            if turn.get("mem"):
+                turn["mem"] = self._memory_view(turn["mem"])
         # 12-11: a picture may have been cleaned up since the answer: say so now, with a stand-in
         with self.store.lock:
             for tn in turns:
@@ -4958,6 +5073,8 @@ def make_handler(api: Api, token: str, port: int):
                                               cancel_resume=body.get("cancel_resume") is True))
                 if url.path == "/api/capture/consent":
                     return self._json(api.set_capture(body))
+                if url.path == "/api/memories":
+                    return self._json(api.memories_set(body))
                 if url.path == "/api/import":
                     return self._json(api.import_data(body))
                 if url.path == "/api/history/import-past":
@@ -5198,6 +5315,10 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.chat_list())
                 if url.path == "/api/flag":
                     return self._json(api.flag(qs.get("name", [""])[0]))
+                if url.path == "/api/memories":
+                    return self._json(api.memories_get())
+                if url.path == "/api/memories/noted":
+                    return self._json(api.memories_noted(qs.get("c", [""])[0][:40], float(qs.get("ts", ["0"])[0])))
                 if url.path == "/api/chat/progress":
                     return self._json(api.chat_progress(qs.get("id", [""])[0][:40]))
                 if url.path == "/api/chat":
@@ -5358,6 +5479,7 @@ class WebUI:
             wait = 600
             try:
                 if not busy.busy():
+                    self.api.memory.wake()     # yesterday's summary, or what had no connection
                     self.api.refresh_outside(background=True)
             except Exception as exc:
                 print("[outside] update deferred:", type(exc).__name__)
@@ -5374,6 +5496,7 @@ class WebUI:
         if todos:
             todos.flush(timeout=2.0)
         self.api.stop_phone()
+        self.api.memory.close()
         if self.api.clips:
             self.api.clips.close()
         self.server.shutdown()

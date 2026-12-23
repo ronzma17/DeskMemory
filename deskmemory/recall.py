@@ -446,3 +446,17 @@ def echoed(answer: str, question: str, rows: list[dict]) -> list[dict]:
         if hits > 1 or hits and len(own) == 1:
             out.append(row)
     return out
+
+
+_LIKES = re.compile(r"喜欢|讨厌|不爱|偏好|习惯用|最爱|\b(?:likes?|loves?|hates?|prefers?|dislikes?|favou?rite|rather)\b", re.I)
+_PROJECT = re.compile(r"项目|在做|正在|计划|打算|准备|目标|上线|\b(?:project|working on|planning|launch\w*|goal|building)\b", re.I)
+
+
+def kind(text: str) -> str:
+    """Where a memory that the user typed in belongs: me, preference, person or project."""
+    plain = _plain(text)
+    if "style" in subjects(text):
+        return "preference"
+    if _owner(plain, _names([{"text": text}])):
+        return "person"
+    return "preference" if _LIKES.search(plain) else "project" if _PROJECT.search(plain) else "me"

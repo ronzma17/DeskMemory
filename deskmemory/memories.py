@@ -218,6 +218,7 @@ def change(store, id: str, *, text=None, kind=None, cues=None, pinned=None, stat
 
 
 def _forget(store, ids) -> int:
+    store.conn.execute("PRAGMA secure_delete = ON")            # deleted text is overwritten
     return sum(store.conn.execute("UPDATE memories SET status = 'deleted', text = '', cues = '', source_ref = '', pinned = 0,"
                                   " updated = ? WHERE id = ? AND status != 'deleted'", (time.time(), str(i))).rowcount for i in ids)
 
@@ -259,7 +260,7 @@ PREFS = "memory_prefs"
 DEFAULTS = {"use": True, "learn": True, "diary": False}      # in answers; from chats (Max); from daily summaries (Max)
 
 
-def prefs(store) -> dict:
+def _saved_prefs(store) -> dict:
     try:
         saved = json.loads(store.get_meta(PREFS) or "{}")
     except ValueError:
@@ -267,10 +268,15 @@ def prefs(store) -> dict:
     return {k: bool(saved.get(k, v)) for k, v in DEFAULTS.items()}
 
 
+def prefs(store) -> dict:
+    """Turned off as a whole ("use"), nothing is noted down either; the other two come back with it."""
+    saved = _saved_prefs(store)
+    return {k: v and saved["use"] for k, v in saved.items()}
+
+
 def set_prefs(store, changes: dict) -> dict:
-    new = {**prefs(store), **{k: bool(v) for k, v in changes.items() if k in DEFAULTS}}
-    store.set_meta(PREFS, json.dumps(new))
-    return new
+    store.set_meta(PREFS, json.dumps({**_saved_prefs(store), **{k: bool(v) for k, v in changes.items() if k in DEFAULTS}}))
+    return prefs(store)
 
 
 def undo(store, import_id: str) -> int:
@@ -286,6 +292,8 @@ def merge(dst, src) -> None:
     also when that change was deleting it."""
     if not src.conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'memories'").fetchone():
         return
+    if choices := src.get_meta(PREFS):
+        dst.set_meta(PREFS, choices)               # made on this computer: they win, as for the page's
     here = {r[1] for r in src.conn.execute("PRAGMA table_info(memories)")}
     names = [c for c in COLUMNS if c in here]
     with dst.conn:

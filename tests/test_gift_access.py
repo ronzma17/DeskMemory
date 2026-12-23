@@ -30,7 +30,7 @@ def desktop(tmp_path, monkeypatch):
 def test_unclaimed_account_cannot_send_or_read_context(desktop, preview, monkeypatch):
     api, account, reply = desktop
     api.store.set_meta("dev:preview", preview)
-    assert api._save_turn("old", "demo", {"q": "demo", "answer": "kept", "ts": 1})
+    api._save_turn("old", "demo", {"q": "demo", "answer": "kept", "ts": 1})
     original = api.chat_get("old")
     api.clips = Mock()
     api.clips.history.prefs = {"ai": "1"}

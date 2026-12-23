@@ -226,12 +226,15 @@ def test_returning_device_preserves_original_and_divergent_chat(tmp_path):
     (rd / rel).unlink()
     for db, branch in ((local, "left"), (remote, "right")):
         with db.conn:
-            db.conn.execute("UPDATE chats SET turns=?", (json.dumps(["common", branch]),))
+            db.conn.execute("UPDATE chats SET turns=?", (json.dumps([{"q": "common"}, {"q": branch}]),))
     for _ in range(2):
         merge.merge(local, ld, remote, rd)
+        with local.conn:       # what the AI noted from a chat comes a moment later: still the same chat
+            local.conn.execute("UPDATE chats SET turns=?", (json.dumps(
+                [{"q": "common"}, {"q": "left", "mem": {"changes": [{"id": "a", "op": "new"}]}}]),))
     assert remote.conn.execute("SELECT count(*) FROM captures").fetchone()[0] == 1
     assert decrypt_bytes(remote.key, (rd / rel).read_bytes()).endswith(b"abc")
-    assert sorted(json.loads(r[0])[-1] for r in remote.conn.execute("SELECT turns FROM chats")) == ["left", "right"]
+    assert sorted(json.loads(r[0])[-1]["q"] for r in remote.conn.execute("SELECT turns FROM chats")) == ["left", "right"]
     local.close()
     remote.close()
 

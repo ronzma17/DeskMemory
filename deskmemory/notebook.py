@@ -17,6 +17,7 @@ from server import memory_scope as scope
 from . import memories, recall
 
 FOUND = 20             # memories in one answer to recall_memories
+CLOSE = 10             # memories to compare a "remember that..." with
 CHANGES = 10           # in one question
 
 # The words of somebody who wants something remembered, corrected or forgotten. Simplified Chinese:
@@ -86,6 +87,9 @@ class Notebook:
         if not rows:
             return ""
         chosen = recall.pick(question, rows, keep=self.keep)
+        if self.may_write:                     # what it may be about to correct or forget: anything close
+            picked = {r["id"] for r in chosen}
+            chosen += [r for score, r in recall.rank(question, rows)[:CLOSE] if score > .5 and r["id"] not in picked]
         lines = [f"{self._number(r['id'])} ({self._noted(r)}) {r['text']}" for r in chosen]
         have = {r["id"] for r in chosen}
         rest = [r for r in rows if r["id"] not in have]

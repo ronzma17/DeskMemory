@@ -115,8 +115,12 @@ class Learner:
         self._wake.set()
 
     def close(self) -> None:
+        """The database is closed next. Let the thread finish what it is reading or writing there; it stops
+        at the first request to the AI."""
         self._closed = True
         self._wake.set()
+        if self._thread:
+            self._thread.join(2)
 
     def _run(self) -> None:
         later = None
@@ -139,7 +143,7 @@ class Learner:
         if self.full == month or not (self.queue() or self._uncued() or prefs["diary"] and self._unread()):
             return True
         provider, may = self.connect(asked)
-        if provider is None:
+        if provider is None or self._closed:
             return False
         try:
             for item in self.queue():
@@ -163,13 +167,16 @@ class Learner:
             return e.code in (400, 402)        # not understood, or not for this account: asking again won't help
         return True
 
-    @staticmethod
-    def _ask(provider, body: dict) -> dict:
+    def _ask(self, provider, body: dict) -> dict:
         if hasattr(provider, "remember"):
-            return provider.remember(body)
-        system, message, _ = scope.learning(body)      # the user's own AI key: no server in between
-        reply = provider.step(system, [{"role": "user", "parts": [{"text": message}]}], None, retries=1)
-        return scope.learned(body, "".join(p.get("text", "") for p in reply.get("parts", []) if not p.get("thought")))
+            found = provider.remember(body)
+        else:                                  # the user's own AI key: no server in between
+            system, message, _ = scope.learning(body)
+            reply = provider.step(system, [{"role": "user", "parts": [{"text": message}]}], None, retries=1)
+            found = scope.learned(body, "".join(p.get("text", "") for p in reply.get("parts", []) if not p.get("thought")))
+        if self._closed:                       # in the meantime: the database may be gone
+            raise RuntimeError("closed")
+        return found
 
     # ---- from chats
     def _turns(self, chat: str) -> list[dict]:

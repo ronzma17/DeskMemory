@@ -113,8 +113,9 @@ def test_the_later_change_wins_between_two_computers(tmp_path):
     memories.merge(a, b)
     assert len(texts(a)) == 2
     memories.remove(b, [r["id"] for r in memories.rows(b) if "chess" in r["text"]])
+    memories.set_prefs(b, {"use": False})
     memories.merge(a, b)
-    assert texts(a) == ["Drives a Polo"]
+    assert texts(a) == ["Drives a Polo"] and not memories.prefs(a)["use"], "turned off stays off"
     a.close(), b.close()
 
 
@@ -133,5 +134,6 @@ def test_a_database_from_an_earlier_build_gets_the_cues(tmp_path):
 
 def test_the_switches(store):
     assert memories.prefs(store) == {"use": True, "learn": True, "diary": False}
-    assert memories.set_prefs(store, {"use": False, "diary": 1, "nonsense": True}) == {"use": False, "learn": True, "diary": True}
+    assert memories.set_prefs(store, {"use": False, "diary": 1, "nonsense": True}) == {"use": False, "learn": False, "diary": False}
     assert memories.prefs(store)["use"] is False
+    assert memories.set_prefs(store, {"use": True}) == {"use": True, "learn": True, "diary": True}, "as they were"

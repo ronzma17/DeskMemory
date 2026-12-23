@@ -47,6 +47,11 @@ def _copy_picture(src_dir: Path, src_key: bytes, rel: str, dst_dir: Path, dst_ke
     return str(target.relative_to(dst_dir)).replace("\\", "/")
 
 
+def _said(turns: list) -> list:
+    """A chat without what the AI noted down from it: that comes a moment after the answer."""
+    return [{k: v for k, v in t.items() if k != "mem"} for t in turns]
+
+
 def merge(src, src_dir: Path, dst, dst_dir: Path, progress=None) -> dict:
     from . import diary, talks
     from .files import FileEvent
@@ -123,13 +128,13 @@ def merge(src, src_dir: Path, dst, dst_dir: Path, progress=None) -> dict:
                 import hashlib
                 remote = json.loads(dst.conn.execute("SELECT turns FROM chats WHERE id=?", (row[0],)).fetchone()[0])
                 local = json.loads(row[4])
-                if local == remote[:len(local)]:
+                if _said(local) == _said(remote[:len(local)]):
                     continue
-                if remote == local[:len(remote)]:
+                if _said(remote) == _said(local[:len(remote)]):
                     dst.conn.execute("UPDATE chats SET updated=?, turns=? WHERE id=?", (row[3], row[4], row[0]))
                     continue
                 # Independently extended histories. Stable id makes retries idempotent.
-                fork = hashlib.sha256(json.dumps([row[0], local], sort_keys=True).encode()).hexdigest()[:32]
+                fork = hashlib.sha256(json.dumps([row[0], _said(local)], sort_keys=True).encode()).hexdigest()[:32]
                 row = (fork, *row[1:])
             if row[0] not in have_chats:
                 dst.conn.execute("INSERT INTO chats (id, title, created, updated, turns) VALUES (?, ?, ?, ?, ?)", row)
