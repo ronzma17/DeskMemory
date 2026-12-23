@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace as NS
 
+from . import memories
 from .crypto import decrypt_bytes, write_encrypted
 
 
@@ -200,6 +201,7 @@ def merge(src, src_dir: Path, dst, dst_dir: Path, progress=None) -> dict:
         b = json.loads(meta.get(key) or "[]")
         if b:
             dst.set_meta(key, json.dumps(a + [x for x in b if x not in a], ensure_ascii=False))
+    memories.merge(dst, src)
     dst.redact_enabled = True
     from .uploads import merge as merge_uploads
     counts["uploads"] = merge_uploads(src, src_dir, dst, dst_dir)        # 12-10
