@@ -406,8 +406,11 @@ def wait(api):
 
 def test_the_page(store, tmp_path, apple, monkeypatch):
     api = web.Api(store, tmp_path)
-    signs_in = ["dida", "ticktick", "todoist"]                                          # needs nothing from us beforehand
-    assert api.import_data({"action": "sources"}) == {"offer": ["apple", *signs_in], "connected": {}, "job": {}, "scan": False}
+    assert api.import_data({"action": "sources"}) == {"offer": ["apple"], "connected": {}, "job": {}, "scan": False}
+    with pytest.raises(ValueError):                                                      # nobody has tried it with a real account
+        api.import_data({"action": "connect", "source": "todoist"})
+    monkeypatch.setattr(outside, "UNTRIED", ("dida", "ticktick"))
+    assert api.import_data({"action": "sources"})["offer"] == ["apple", "todoist"]
     monkeypatch.setattr("deskmemory.phone_sync.APP_STORE_ID", "1234567890")
     assert api.import_data({"action": "sources"})["scan"]
     api.import_data({"action": "connect", "source": "apple"})

@@ -645,7 +645,7 @@ class Api:
         from .phone_sync import APP_STORE_ID
         here = {"apple": sys.platform == "darwin", "microsoft": bool(microsoft.CLIENT_ID), "google": google.READY,
                 "iphone": self._phone_paired()}
-        offer = [x for x in outside.SOURCES if here.get(x, True)]
+        offer = [x for x in outside.SOURCES if here.get(x, x not in outside.UNTRIED)]
         connected, job = outside.summary(self.store), self._outside
         if job.get("source") == "iphone" and job["running"]:     # until it's all here, or nobody opened the phone
             got = connected.get("iphone", {}).get("at", 0) >= job["since"]
