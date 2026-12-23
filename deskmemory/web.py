@@ -3738,7 +3738,7 @@ class Api:
         answer is there already it is the next question, and the page gets that turn as "next"."""
         chat, text = str(body.get("c", ""))[:40], str(body.get("text", "")).strip()
         attach = body.get("attach") if isinstance(body.get("attach"), dict) else None
-        if not chat or not text and not attach:
+        if not chat or not text:
             raise ValueError("nothing to add")
         item = {"text": text, "attach": attach, "file": self._attached(attach), "web": str(body.get("web", "")),
                 "model": str(body.get("model", ""))[:60]}
@@ -3754,7 +3754,7 @@ class Api:
 
     def _go_on(self, chat: str, items: list[dict]) -> dict:
         """Ask what came too late for the last answer. The page follows it like any chat that is being answered."""
-        question, files = "\n\n".join(x["text"] for x in items if x["text"]), [x["attach"] for x in items if x["attach"]]
+        question, files = "\n\n".join(x["text"] for x in items), [x["attach"] for x in items if x["attach"]]
         attach = {"name": ", ".join(str(f.get("name", "")) for f in files),
                   "text": "\n\n".join(str(f.get("text", "")) for f in files)} if files else None
         progress, turn, handle = self._follow(chat), self._new_turn(question, attach), secrets.token_hex(16)
@@ -3774,6 +3774,11 @@ class Api:
                 self._finish_turn(chat, {**self._with(turn, progress["_live"].said), "error": result["error"]}, handle)
         threading.Thread(target=run, name="ask", daemon=True).start()
         return {k: turn[k] for k in ("q", "att", "ts")}
+
+    @staticmethod
+    def _said(turn: dict) -> dict:
+        """What the page shows of the question, when its answer comes."""
+        return {"q": turn["q"], "added": turn.get("added", []), "ts": turn["ts"]}
 
     @staticmethod
     def _attached(attach: dict | None) -> str:
@@ -3803,13 +3808,13 @@ class Api:
         return turn
 
     def _paid_later(self, chat: str, ts: float, points: int) -> None:
-        """What a stopped answer has cost, when that is known only after the page has shown it."""
+        """What an answer has cost, when that is known only after the page has shown it."""
         with self.store.lock, self.store.conn:
             row = self.store.conn.execute("SELECT turns FROM chats WHERE id = ?", (chat,)).fetchone()
             turns = json.loads(row[0]) if row else []
             for turn in turns:
                 if turn.get("ts") == ts:
-                    turn["points"] = (turn.get("points") or 0) + points
+                    turn["points"] = points
                     self.store.conn.execute("UPDATE chats SET turns = ? WHERE id = ?", (json.dumps(turns, ensure_ascii=False), chat))
         self._me = None
 
@@ -3888,8 +3893,14 @@ class Api:
             live.alone = online or not provider.can_stop
         if chat:
             asker.live = provider.live = live
-            live.late = lambda points: (self._paid_later(chat, turn_info["ts"], points) if live.over else
-                                        setattr(provider, "spent", getattr(provider, "spent", 0) + points))
+
+            def late(points):
+                with provider.counting:
+                    provider.spent = getattr(provider, "spent", 0) + points
+                if live.over and progress["_done"].wait(10) and not live.owing:
+                    self._paid_later(chat, turn_info["ts"], provider.spent)
+
+            live.late = late
         if saved:
             if owner != saved["owner"] or generation != self._paused.generation:
                 return {"error": "resume_expired"}
@@ -3975,7 +3986,7 @@ class Api:
             whole = self._with(turn_info, rest)
             if not getattr(e, "quota", None) and not getattr(e, "maintenance", False):
                 diagnostics.record(self.data_dir, "ai", e)
-            failure = {"error": str(e), **{k: whole[k] for k in ("q", "added") if whole.get("added")}}
+            failure = {"error": str(e), **self._said(whole)}
             if getattr(e, "quota", None) == "points":
                 failure.update(quota="points", points=getattr(provider, "spent", 0))
                 if owner:
@@ -4028,10 +4039,12 @@ class Api:
         out = {"clips": clips, "answer": a.text, "sources": src, "files": getattr(a, "files", []), "sites": getattr(a, "sites", []),
                "sent": a.sent, "steps": a.steps,
                "s": round(time.perf_counter() - t0, 1), "model": a.model,
-               "points": getattr(asker.provider, "spent", 0 if a.model == "DeskMemory" else None), "turn": number, "ts": turn_info["ts"],
-               **{k: turn_info[k] for k in ("q", "added") if turn_info.get("added")}}
+               "points": getattr(asker.provider, "spent", 0 if a.model == "DeskMemory" else None), "turn": number,
+               **self._said(turn_info)}
         if a.stopped:
             out.update(stopped=True, model=a.model if a.text else "", points=out["points"] or (0 if owner else None))
+        if live.owing and owner:
+            out.update(owing=True, points=None)
         if online:
             out.update(online=True, widget=a.widget)
         if a.web:

@@ -32,7 +32,8 @@ class Live:
         self.now = False                  # an addition came that shouldn't wait
         self.go_on = False                # it is stopped only to begin with the next question
         self.over = False                 # the answer is there
-        self.late = lambda points: None   # what a request has cost whose reply came too late
+        self.owing = 0                    # cut requests whose reply still has to come: it says what they have cost
+        self.late = lambda points: None   # called with that
 
     @property
     def cut(self) -> bool:
@@ -107,9 +108,10 @@ class Live:
             with self.changed:
                 out.append(result)
                 self.changed.notify_all()
-                late = left.is_set()
-            if late and isinstance(result[0], dict) and result[0].get("points"):
-                self.late(int(result[0]["points"]))
+                late = left.is_set() and isinstance(result[0], dict) and "points" in result[0]
+                self.owing -= late
+            if late:
+                self.late(int(result[0]["points"] or 0))
 
         def tell():
             for _ in range(round(PATIENCE / AGAIN)):
@@ -130,6 +132,7 @@ class Live:
                 self.changed.wait_for(lambda: out, PATIENCE)
             if not out:
                 left.set()
+                self.owing += 1
                 raise Cut()
         result, error = out[0]
         if error is None:

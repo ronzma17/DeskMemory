@@ -246,7 +246,7 @@ def test_more_that_comes_with_the_last_words_is_the_next_question(desk):
     desk.add("With whom?")
     desk.relay.go()
     out = asking.result(10)
-    assert out["answer"] == "At noon." and "q" not in out and out["next"]["q"] == "And dinner?\n\nWith whom?"
+    assert out["answer"] == "At noon." and out["q"] == "When was lunch?" and not out["added"] and out["next"]["q"] == "And dinner?\n\nWith whom?"
     first, second = desk.settled()
     assert (first["q"], first["answer"], first["points"]) == ("When was lunch?", "At noon.", 10) and "added" not in first
     assert (second["q"], second["answer"], second["points"]) == ("And dinner?\n\nWith whom?", "At seven.", 4)
@@ -299,7 +299,7 @@ def test_typed_right_after_stopping(desk, monkeypatch):
     assert desk.add("Dinner, I mean") == {"ok": True}
     desk.relay.go()
     out = asking.result(10)
-    assert out["stopped"] and out["next"]["q"] == "Dinner, I mean" and "q" not in out
+    assert out["stopped"] and out["next"]["q"] == "Dinner, I mean" and out["q"] == "When was lunch?"
     first, second = desk.settled()
     assert first["stopped"] and first["answer"] == "At noon, or" and second["answer"] == "At seven." and "stopped" not in second
     assert conversation.STOPPED in desk.relay.calls[-1][1]["contents"][1]["parts"][0]["text"]
@@ -313,16 +313,37 @@ def test_a_server_that_cannot_stop(desk, monkeypatch):
     assert "id" not in desk.relay.calls[0][1]
     desk.add("And dinner?", now=True)              # it can't be added there, so it is the next question
     out = asking.result(10)                        # without waiting for the server
-    assert out["stopped"] and out["points"] == 0 and out["next"]["q"] == "And dinner?" and not desk.relay.stops
+    assert out["stopped"] and out["points"] is None and out["owing"] and out["next"]["q"] == "And dinner?" and not desk.relay.stops
     first, second = desk.settled()
-    assert first["stopped"] and first["answer"] == "" and second["answer"] == "At seven."
+    assert first["stopped"] and first["answer"] == "" and second["answer"] == "At seven." and second["points"] == 5
     held = next(iter(desk.relay.running.values()))
     held.went = True
     held.set()                                     # what it has cost is known only now
+    assert cost(desk) == 9 and desk.turns()[1]["points"] == 5
+
+
+def cost(desk):
+    """What the first question has cost, as soon as that is known."""
     deadline = time.monotonic() + 5
-    while not desk.turns()[0]["points"] and time.monotonic() < deadline:
+    while desk.turns()[0]["points"] is None and time.monotonic() < deadline:
         time.sleep(.01)
-    assert [t["points"] for t in desk.turns()] == [9, 5]
+    return desk.turns()[0]["points"]
+
+
+@pytest.mark.parametrize("reply, total", [(says("", 6, stopped=True), 14), (says("", 0, stopped=True), 8)])
+def test_an_answer_whose_cost_is_not_known_yet(desk, monkeypatch, reply, total):
+    """The AI hadn't begun when it was interrupted. The server knows only later whether that cost anything."""
+    monkeypatch.setattr(live, "PATIENCE", .1)
+    desk.relay.knows = False
+    desk.relay.replies = [desk.relay.held(None, reply), says("Dinner was at seven.", 8)]
+    asking = desk.begin("When was lunch?")
+    desk.add("No, I mean dinner", now=True)
+    out = asking.result(10)
+    assert out["answer"] == "Dinner was at seven." and out["points"] is None and out["owing"] and "stopped" not in out
+    turn, = desk.settled()
+    assert turn["points"] is None and "owing" not in turn
+    desk.relay.now.set()
+    assert cost(desk) == total
 
 
 def test_when_the_answer_is_there_already(desk):
@@ -386,7 +407,7 @@ def test_a_pause_whose_held_reply_was_the_answer(desk):
     pause = asking.result(10)
     desk.relay.replies = [says("At noon."), says("At seven.")]
     out = desk.api.ask("", "one", interactive=True, resume_id=pause["resume_id"])
-    assert out["answer"] == "At noon." and "q" not in out and out["next"]["q"] == "And dinner?"
+    assert out["answer"] == "At noon." and out["q"] == "When was lunch?" and not out["added"] and out["next"]["q"] == "And dinner?"
     first, second = desk.settled()
     assert (first["q"], second["q"]) == ("When was lunch?", "And dinner?") and second["answer"] == "At seven." and "added" not in first
 
