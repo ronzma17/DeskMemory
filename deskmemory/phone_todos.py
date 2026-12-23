@@ -18,7 +18,7 @@ from datetime import date
 
 import sqlcipher3
 
-from . import crypto, diary
+from . import crypto, diary, outside
 from .phone_drive import MAX_TODOS
 from .phone_records import RECENT_LIMITS, _todos
 from .store import Store
@@ -210,7 +210,7 @@ def _apply(db, op, settings):
     diary.update_loop(db, day, ident, action, item=patch, summary=False)
 
 
-def _projection(db, settings, acks, today):
+def _projection(db, settings, acks, today, phone):
     # Keep slots for recent additions and completions (including Undo) even
     # when there is a backlog. Older overdue / today items should not fall
     # behind hundreds of newer completed tasks. Both heaps have a fixed bound.
@@ -229,7 +229,7 @@ def _projection(db, settings, acks, today):
             else:
                 heapq.heappushpop(heap, entry)
     lists = [{"id": r["id"], "name": r["name"]} for r in diary.get_lists(db)]
-    data = {"v": 1, "acks": acks, "lists": lists, "items": []}
+    data = {"v": 1, "acks": acks, "lists": lists, "outside": phone, "items": []}
     room = MAX_TODOS - len(_encode(data)) - 64  # revision and truncation marker
     picked = {}
     for _, _, row in sorted(recent, reverse=True) + sorted(ranked, reverse=True):
@@ -314,11 +314,12 @@ class TodoSync:
         with _database(self.store) as db:
             db.conn.execute("BEGIN")
             today = date.today().isoformat()
-            seen = (db.get_meta("todo-generation"), settings.auto_todos, today)
+            phone = outside.for_phone(db)
+            seen = (db.get_meta("todo-generation"), settings.auto_todos, today, phone)
             if self.seen == seen:
                 return
             acks = json.loads(db.get_meta(self.key) or "{}")
-            data = _projection(db, settings, acks, today)
+            data = _projection(db, settings, acks, today, phone)
             digest = hashlib.sha256(_encode(data)).digest()
             if digest == self.published:
                 self.seen = seen

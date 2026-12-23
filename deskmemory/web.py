@@ -155,6 +155,7 @@ RATE_GAP = 45         # days between two asks
 RATE_TIMES = 3        # asks at most, ever
 STRIP = 7          # screens before and after, in the viewer's film strip
 SESSION_GAP = 120  # seconds: same window again within 2 min = same session on the timeline
+PHONE_WAIT = 600   # seconds the page waits for someone to open DeskMemory on the iPhone and import there
 
 
 def qr_svg(text: str) -> str:
@@ -522,14 +523,30 @@ class Api:
 
     def outside_status(self) -> dict:
         from . import microsoft, outside
-        offer = [x for x, ok in (("apple", sys.platform == "darwin"), ("microsoft", bool(microsoft.CLIENT_ID))) if ok]
-        return {"offer": offer, "connected": outside.summary(self.store), "job": self._outside}
+        offer = [x for x, ok in (("apple", sys.platform == "darwin"), ("microsoft", bool(microsoft.CLIENT_ID)),
+                                 ("iphone", self._phone_paired())) if ok]
+        connected, job = outside.summary(self.store), self._outside
+        if job.get("source") == "iphone" and job["running"]:     # until it's all here, or nobody opened the phone
+            got = connected.get("iphone", {}).get("at", 0) >= job["since"]
+            if got or not 0 <= time.time() - job["since"] < PHONE_WAIT:
+                job.update(running=False, state="ok" if got else "")
+        return {"offer": offer, "connected": connected, "job": job}
+
+    def _phone_paired(self) -> bool:
+        try:
+            return (Path(self.data_dir) / "phone-sync-v1.dpapi").is_file() and self.phone().mirror.progress()["paired"]
+        except ValueError:                                       # closing
+            return False
 
     def _connect_outside(self, source: str) -> dict:
         """In the background: the computer or the browser asks the person first. The page polls "sources"."""
         from . import microsoft, outside
         if source not in self.outside_status()["offer"]:
             raise ValueError("not available")
+        if source == "iphone":                                   # the click that starts it is on the phone
+            self._outside = {"source": source, "running": True, "state": "", "since": time.time()}
+            outside.ask_phone(self.store)
+            return self.outside_status()
         job = self._outside = {"source": source, "running": True, "state": ""}
 
         def work() -> None:
@@ -558,6 +575,8 @@ class Api:
         from . import outside
         now, changed = time.time(), False
         for source, conn in outside.summary(self.store).items():
+            if source not in outside.FRESH:                      # an iPhone sends its own (phone_import.py)
+                continue
             older = outside.FRESH[source][background]
             if not 0 <= now - conn["at"] < older and now - self._outside_tried.get(source, 0) >= older:
                 self._outside_tried[source] = now

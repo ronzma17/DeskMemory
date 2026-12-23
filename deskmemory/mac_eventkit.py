@@ -14,7 +14,7 @@ WAIT = 120                  # seconds for the person to answer macOS
 UNSET = 1 << 40             # NSDateComponentUndefined is NSIntegerMax
 
 
-def _priority(value: int) -> int:
+def priority(value: int) -> int:
     """Apple: 1-4 high, 5 medium, 6-9 low, 0 none. Ours: 3, 2, 1, 0."""
     return 0 if not 0 < value < 10 else 3 if value < 5 else 2 if value == 5 else 1
 
@@ -32,15 +32,19 @@ def _due(parts) -> tuple[str, str]:
 
 
 def _repeat(rules) -> tuple[str, bool]:
-    """(one of diary.REPEATS, True if its real schedule is more than we can keep)"""
     if not rules:
         return "", False
     rule = rules[0]
     days = sorted(d.dayOfTheWeek() for d in rule.daysOfTheWeek() or ())
     fancy = (len(rules) > 1 or rule.recurrenceEnd() is not None or rule.setPositions() or rule.daysOfTheYear()
              or rule.weeksOfTheYear() or len(rule.daysOfTheMonth() or ()) > 1 or len(rule.monthsOfTheYear() or ()) > 1)
+    return repeat_name(rule.frequency(), rule.interval(), days, bool(fancy))
+
+
+def repeat_name(kind: int, every: int, days: list[int], fancy: bool) -> tuple[str, bool]:
+    """(one of diary.REPEATS, True if its real schedule is more than we can keep)
+    kind: 0 daily, 1 weekly, 2 monthly, 3 yearly. days: 1 = Sunday. An iPhone sends the same (phone_import.py)."""
     if not fancy:
-        kind, every = rule.frequency(), rule.interval()
         if kind == 1 and every == 1 and days == [2, 3, 4, 5, 6]:
             return "weekdays", False
         if len(days) <= (1 if kind == 1 else 0):
@@ -71,7 +75,7 @@ def _reminder(key: str, reminder) -> dict:
     due, clock = _due(reminder.dueDateComponents())
     repeat, custom = _repeat(reminder.recurrenceRules()) if due else ("", False)
     return {"id": key, "title": str(reminder.title() or ""), "notes": str(reminder.notes() or ""), "due": due, "time": clock,
-            "priority": _priority(reminder.priority()), "repeat": repeat, "custom_repeat": custom, "url": _url(reminder)}
+            "priority": priority(reminder.priority()), "repeat": repeat, "custom_repeat": custom, "url": _url(reminder)}
 
 
 def _color(calendar) -> str:

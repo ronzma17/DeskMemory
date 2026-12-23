@@ -102,6 +102,7 @@ def prepare_drive(api, home, monkeypatch):
     monkeypatch.setattr(phone_drive.DriveBox, "receive", lambda self, active: 0)
     monkeypatch.setattr(phone_drive.DriveBox, "read_todos", lambda self, previous, active: None)
     monkeypatch.setattr(phone_drive.DriveBox, "write_todos", lambda self, data, active: None)
+    monkeypatch.setattr(phone_drive.DriveBox, "read_import", lambda self, previous, active: None)
     monkeypatch.setattr(phone_drive.DriveBox, "read_messages", lambda self, previous, active: None)
     monkeypatch.setattr(phone_drive.DriveBox, "write_messages", lambda self, data, active: None)
     monkeypatch.setattr(phone_drive.DriveBox, "send", offline)
