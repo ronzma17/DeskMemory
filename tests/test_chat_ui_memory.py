@@ -163,7 +163,7 @@ def test_a_chat_is_listed_under_what_it_is_about(browser, tmp_path, monkeypatch)
         def remember(self, body):
             asked.append(body["chats"])
             assert "parking" in str(body) or named.wait(20)
-            return {"titles": ["Parking costs" if "parking" in chat[0] else "Three mailboxes" for chat in body["chats"]]}
+            return {"titles": ["Parking costs" if "parking" in chat[0]["q"] else "Three mailboxes" for chat in body["chats"]]}
 
     def make_asker(cfg, store, relay_model, *, interactive=False):
         def step(system, contents, tools, **kwargs):

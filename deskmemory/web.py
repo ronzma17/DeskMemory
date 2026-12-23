@@ -3925,7 +3925,10 @@ class Api:
                 turn["mem"] = mem
             if getattr(a, "window", None):
                 turn["window"] = a.window
-            if self._finish_turn(chat, turn, handle) and explicit and not online and a.steps:
+            done = self._finish_turn(chat, turn, handle)
+            if done and asker.assistant and explicit and number <= FIRST:
+                self.memory.name(chat)         # when the question alone didn't say what it is about
+            if done and explicit and not online and a.steps:
                 if remember["learn"] and "auto_memory" in features:
                     self.memory.add(chat, turn["ts"])
                     out["noting"] = True       # the page looks again in a moment

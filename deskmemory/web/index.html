@@ -7446,6 +7446,7 @@ async function ask(q, fromQuick = false, online = false, fromTop = false) {
   markChatsNav();
   chatList = (await api("/api/chats").catch(() => ({ chats: chatList }))).chats;
   if (page === "chats") renderChat(null, here && !turn.error);
+  if (chatList.some(c => c.id === cid && c.title === mine[0]?.q?.trim().slice(0, 80))) watchTitles(cid);   // a link says little, its answer more
   if (turn.noting) watchNoted(cid, turn.ts);
   // Keep completed answers visible. An interrupted search also retains its
   // question in the conversation, even if the user switched tabs meanwhile.

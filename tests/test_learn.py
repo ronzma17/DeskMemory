@@ -454,7 +454,7 @@ def test_a_new_chat_gets_a_title_from_what_was_asked(store, ai, learner):
     ai.replies = [{"1": "「Mia 等三人的邮箱」"}]
     before = store.conn.execute("SELECT updated FROM chats").fetchone()
     assert learner.titles() is None
-    assert ai.asked == [{"task": "titles", "chats": [["mia、north07、leo这三个邮箱，卡号 [CARD]"]]}]
+    assert ai.asked == [{"task": "titles", "chats": [[{"q": "mia、north07、leo这三个邮箱，卡号 [CARD]"}]]}]
     assert titles(store) == {"c1": "Mia 等三人的邮箱"} and store.conn.execute("SELECT updated FROM chats").fetchone() == before
     learner.name("c1")                                         # the next question: it has a title already
     assert learner.titles() is None and len(ai.asked) == 1
@@ -472,7 +472,23 @@ def test_a_greeting_waits_for_a_subject(store, ai, learner):
     chat(store, "c1", "你好", "电费多少？", att="账单.txt")
     learner.name("c1")
     learner.titles()
-    assert ai.asked[-1]["chats"] == [["你好 (账单.txt)", "电费多少？ (账单.txt)"]] and titles(store) == {"c1": "电费金额"}
+    assert ai.asked[-1]["chats"] == [[{"q": "你好 (账单.txt)"}, {"q": "电费多少？ (账单.txt)"}]] and titles(store) == {"c1": "电费金额"}
+
+
+def test_a_link_gets_its_title_once_the_answer_says_what_it_is(store, ai, learner):
+    learner.may.add("assistant")
+    link = "https://mp.weixin.qq.com/s/Zx8KqLm3NvTtR5yPwQ2abc"
+    chat(store, "c1", link + " 讲了什么")
+    learner.name("c1")
+    ai.replies = [{"1": ""}, {"1": "搬家清单文章"}]
+    learner.titles()
+    said = ai.asked[0]["chats"][0][0]
+    assert "[link " in said["q"] and "Zx8K" not in said["q"] and "a" not in said
+    chat(store, "c1", link + " 讲了什么", answer="这篇讲搬家前一周要做的事。" * 40)
+    learner.name("c1")
+    learner.titles()
+    said = ai.asked[1]["chats"][0][0]
+    assert said["a"].startswith("这篇讲搬家前") and len(said["a"]) == 200 and titles(store) == {"c1": "搬家清单文章"}
 
 
 def test_older_chats_get_titles_too_but_never_one_the_user_renamed(store, ai, learner, monkeypatch):
@@ -483,7 +499,7 @@ def test_older_chats_get_titles_too_but_never_one_the_user_renamed(store, ai, le
     chat(store, "mine", "how much is it", title="Rent")
     ai.replies = [{str(i): f"Title {i}" for i in range(1, 21)}, {"1": "One", "2": "", "3": "question number 0"}]
     assert learner.titles() == 0                               # the latest ones first, 20 at a time
-    assert ai.asked[0]["chats"][0] == ["question number 22"] and len(ai.asked[0]["chats"]) == 20
+    assert ai.asked[0]["chats"][0] == [{"q": "question number 22"}] and len(ai.asked[0]["chats"]) == 20
     assert learner.titles() is None and titles(store) == {
         "mine": "Rent", **{f"c{22 - i}": f"Title {i + 1}" for i in range(20)},
         "c2": "One", "c1": "question number 1", "c0": "question number 0"}
@@ -523,8 +539,8 @@ def test_titles_wait_or_stay_away(store, ai, learner, monkeypatch, why):
     if why == "limit":
         ai.error = ProviderError("memory limit reached", 429)
     assert learner.titles() == {"busy": learn.RETRY, "network": learn.RETRY}.get(why)
-    assert [x["chats"] for x in ai.asked] == {"off": [[["你好"]]], "network": [[["你好"], ["what was the parking garage called"]]],
-                                              "limit": [[["你好"], ["what was the parking garage called"]]]}.get(why, [])
+    both = [["你好", "what was the parking garage called"]]
+    assert [[c[0]["q"] for c in x["chats"]] for x in ai.asked] == {"off": [["你好"]], "network": both, "limit": both}.get(why, [])
     assert titles(store) == {"old": "what was the parking garage called", "new": "你好"}
     if why == "network":                                       # it comes back
         ai.error, ai.replies = None, [{"1": "", "2": "Parking garage name"}]

@@ -139,7 +139,8 @@ class Learner:
         self.wake(asked=True)
 
     def name(self, chat: str) -> None:
-        """Give this chat a title, now: the user just wrote one of its first questions."""
+        """Give this chat a title, now: one of its first questions was just asked, or answered. Nothing is
+        sent for one that has a title."""
         with self._guard:
             self._names[chat] = True
         self.wake(asked=True)
@@ -282,15 +283,19 @@ class Learner:
             time.sleep(.001)                   # there can be thousands, and whatever the user does comes first
         return out
 
-    def _own_words(self, chat: str) -> list[str]:
-        """The first questions of a chat that is still listed under the first of them. [] for one that has a title."""
+    def _own_words(self, chat: str) -> list[dict]:
+        """The first questions of a chat that is still listed under the first of them, and how their answers
+        begin. [] for one that has a title."""
         with self.store.lock:
             row = self.store.conn.execute("SELECT title, turns FROM chats WHERE id = ?", (chat,)).fetchone()
         turns = json.loads(row[1] or "[]") if row else []
         if not turns or row[0] != str(turns[0].get("q") or "").strip()[:80]:
             return []
-        asked = (str(t.get("q") or "")[:2000] + (f" ({t['att']})" if t.get("att") else "") for t in turns[:FIRST])
-        return [words for q in asked if (words := redact_for_ai(hide(q)).strip()[:400])]
+        out, masked = [], lambda text, size: redact_for_ai(hide(str(text or "")[:2000])).strip()[:size]
+        for t in turns[:FIRST]:
+            if q := masked(str(t.get("q") or "") + (f" ({t['att']})" if t.get("att") else ""), 400):
+                out.append({"q": q, **({"a": a} if (a := masked(t.get("answer"), 200)) else {})})
+        return out
 
     def _entitle(self, chats: list[str], ai) -> None:
         provider, may = ai

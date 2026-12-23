@@ -113,12 +113,15 @@ def test_remember_belongs_to_max_and_cues_to_every_plan_with_ai(paid):  # noqa: 
 
 def test_titles_come_with_every_plan_with_ai_and_cost_the_member_nothing(paid):  # noqa: F811
     r, c = paid
-    body = {"task": "titles", "chats": [["mia、north07、leo这三个邮箱"], ["hi", "what do I still have to pack?"], ["你好"]]}
+    body = {"task": "titles", "chats": [[{"q": "mia、north07、leo这三个邮箱"}], [{"q": "hi", "a": "Hi! " * 80, "x": "no"},
+                                        {"q": "what do I still have to pack?"}], [{"q": "你好", "a": ""}]]}
     reply(r, {"1": "“Mia 等三人的邮箱”", "2": "Packing [CARD] list.", "3": "", "4": "one too many"})
     assert c.post("/v1/remember", json=body).json() == {"titles": ["Mia 等三人的邮箱", "Packing list", ""]}
     model, sent = r.test.calls[-1]
     assert model == r.HAIKU and sent["systemInstruction"]["parts"][0]["text"] == scope.TITLES and "tools" not in sent
-    assert json.loads(sent["contents"][0]["parts"][0]["text"])["2"] == ["hi", "what do I still have to pack?"]
+    told = json.loads(sent["contents"][0]["parts"][0]["text"])
+    assert told["2"] == [{"user": "hi", "answer": ("Hi! " * 80)[:200]}, {"user": "what do I still have to pack?"}]
+    assert told["3"] == [{"user": "你好"}]
     assert c.get("/v1/me").json()["points_used"] == 0
     reply(r, "Sorry, I can't do that.")
     assert c.post("/v1/remember", json=body).json() == {"titles": ["", "", ""]}
@@ -159,7 +162,8 @@ def test_a_failed_request_holds_nothing(maxed, monkeypatch):
     {"task": "chat", "said": "x", "today": "x", "known": "x"}, {"task": "chat", "said": "x", "today": "x", "known": ["x"]},
     {"task": "cues", "memories": []}, {"task": "cues", "memories": ["x"] * 31}, {"task": "cues", "memories": [1]},
     {"task": "titles"}, {"task": "titles", "chats": []}, {"task": "titles", "chats": ["x"]}, {"task": "titles", "chats": [[]]},
-    {"task": "titles", "chats": [["x"]] * 21}, {"task": "titles", "chats": [["x"] * 5]}, {"task": "titles", "chats": [[" "]]},
+    {"task": "titles", "chats": [["x"]]}, {"task": "titles", "chats": [[{"q": "x"}]] * 21}, {"task": "titles", "chats": [[{"q": "x"}] * 5]},
+    {"task": "titles", "chats": [[{"q": " "}]]}, {"task": "titles", "chats": [[{"a": "x"}]]},
     {"task": "chats", "said": "x", "today": "x"}, {"task": "chats", "said": [], "today": "x"}, {"task": "chats", "said": ["x"], "today": "x"},
     {"task": "chats", "said": [{"day": "2026-01-02", "text": "x"}] * 41, "today": "x"}, {"task": "chats", "said": [{"text": "x"}], "today": "x"}])
 def test_remember_refuses_what_it_does_not_know(maxed, body):
