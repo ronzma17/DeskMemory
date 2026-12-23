@@ -22,7 +22,7 @@
 <script>
 // 12-08 first draft. Not legal advice: have it read by a lawyer before taking payments.
 const T = {
-  en: { back: '← Back to home', title: 'Terms of use · DeskMemory', home: 'Home', terms: 'Privacy policy', h: 'Terms of use', upd: 'Last updated: December 21, 2026',
+  en: { back: '← Back to home', title: 'Terms of use · DeskMemory', home: 'Home', terms: 'Privacy policy', h: 'Terms of use', upd: 'Last updated: December 23, 2026',
     box: 'Recording and local search stay free. Paid plans renew monthly or annually until you cancel in Settings. Extra Credits are a one-time purchase.',
     s: [
       ['1. The service', ['DeskMemory records what is on your screen and keeps it encrypted on your computer, so you can search it. Optional features use AI through our server; see the {privacy}.']],
@@ -32,7 +32,7 @@ const T = {
         'After 10 minutes of total use, new users can click the gift button while signed in to claim 1,000 free Credits. Time before sign-in counts too. One gift per account and device. Gift Credits expire 30 days after you claim them. AI summaries and to-do updates are included for the same 30 days and use no Credits. Previously granted lifetime Credits keep their original terms. No card or automatic billing.',
         'Pro includes 9,000 Credits a month and Max includes 60,000. For both monthly and annual plans, Credits refresh each month on the day and time your paid subscription period began (UTC). Shorter months use the last day if needed. Unused plan Credits do not carry over.',
         'Ask and Chat use Credits based on model and usage. AI suggestions are included during the 30-day gift. After that, paid members can opt in to refresh them with monthly plan Credits.',
-        'For desktop Online searches, check the rate shown before confirming. With per-query pricing, you need at least 20 Credits to start. Each distinct query reported for the final answer costs 20 Credits, including model use. One question can trigger multiple searches. Two cost 40 Credits. If the provider returns usable sources without listing queries, we count one search. With no usable sources, we charge only for model use. Older versions use the rate shown in their confirmation.',
+        'When you enable Online in the desktop app’s Ask or Chat, pressing Send starts a web search without a separate confirmation. Check the rate before sending. You need at least 20 Credits to start a search with per-query pricing. Each distinct query reported for the final answer costs 20 Credits, including model use. One question can trigger multiple searches. Two cost 40 Credits. If the provider returns usable sources without listing queries, we count one search. With no usable sources, we charge only for model use. Older versions may ask for confirmation and use the rate shown in the app.',
         'On supported versions, insufficient Credits pause the current step without a partial charge. Completed steps stay charged. After a refresh or purchase, you can choose Continue once we verify sufficient Credits. We charge the resumed step only once. You can resume on the same computer for up to 35 days or on iPhone during the current chat session.',
         'Pro and Max members can buy 3,000 extra Credits for $5 or 13,000 for $20 on desktop. These are one-time purchases. We use gift or monthly Credits first. Purchased Credits never expire while your account is open. After your plan ends, you can still spend them on Ask and Chat using the entry model. Used Credits are nonrefundable.',
         'Daily summaries, weekly reports and to-do checks share a daily limit and a separate processing budget. They use no Credits. New gifts allow up to 2 updates a day for 30 days, Pro up to 6 and Max up to 12. Longer inputs can exhaust the budget sooner. Both limits reset at local midnight. Buying Credits does not raise either limit.',
@@ -53,7 +53,7 @@ const T = {
       ['8. No warranty and limits of liability', ['DeskMemory is provided “as is”. Keep your own backups of anything important. To the extent the law allows, our total liability is limited to what you paid us in the 12 months before the claim.']],
       ['9. Changes and the law', ['We may update these terms; if a change matters, we tell you in the app first. These terms are governed by the laws of the State of California, USA. Questions: email {mail} or open an issue on {gh}.']],
     ] },
-  zhs: { back: '← 返回首页', title: '使用条款 · DeskMemory', home: '首页', terms: '隐私政策', h: '使用条款', upd: '最后更新：2026 年 12 月 21 日',
+  zhs: { back: '← 返回首页', title: '使用条款 · DeskMemory', home: '首页', terms: '隐私政策', h: '使用条款', upd: '最后更新：2026 年 12 月 23 日',
     box: '录制和本地搜索一直免费。付费套餐按月或按年自动续费，可随时在设置中取消。加购点数只需一次性付款。',
     s: [
       ['1. 服务内容', ['DeskMemory 记录你屏幕上的内容，加密保存在你的电脑上，方便你搜索。部分可选功能会通过我们的服务器使用 AI，详见{privacy}。']],
@@ -63,7 +63,7 @@ const T = {
         '新用户累计使用 DeskMemory 满 10 分钟后，可在登录状态下点击礼包按钮，免费领取 1,000 点，领取后 30 天有效。登录前的使用时间也计入进度。每个账号、每台设备限领一次。另享 30 天 AI 整理体验，不消耗点数。到期后未用完的赠送点数失效。此前已领取的永久礼包不受影响。无需绑卡，不自动扣费。',
         'Pro 每月有 9,000 点，Max 每月有 60,000 点。月付和年付均按本期订阅开始的日期和时间（UTC）每月重置。某月没有对应日期时，仅该月改用月末同一时间。未用完的套餐点数不结转。',
         '问 AI 和聊天按模型和用量扣点。礼包的 30 天内，AI 推荐问题不扣点。之后，付费会员可主动开启，用每月套餐点数刷新推荐。',
-        '桌面端使用 Online 联网搜索前，请查看确认框中的费率。按次计费时，开始搜索至少需要 20 点。服务商在最终结果中返回的每个不同搜索词收取 20 点，含模型用量。一个问题可能触发多次搜索，两次共 40 点。有可用来源但未列出搜索词时按一次计费，没有可用来源时只扣模型用量。旧版按确认框显示的费率计费。',
+        '在桌面端的「问 AI」或「对话」中开启 Online 后，点击「发送」即开始联网搜索，无需再次确认。请在发送前查看费率。按搜索词计费时，开始搜索至少需要 20 点。服务商在最终结果中返回的每个不同搜索词收取 20 点，含模型用量。一个问题可能触发多次搜索，两次共 40 点。有可用来源但未列出搜索词时按一次计费，没有可用来源时只扣模型用量。旧版可能要求再次确认，按应用内显示的费率计费。',
         '在支持暂停的版本中，点数不足时会暂停当前步骤，不会部分扣点。已完成步骤的扣点保留。点数重置或加购到账后，系统核实余额足够时，你可以点击「继续」。恢复的步骤只扣一次点。在原电脑上，恢复期限最长为 35 天。iPhone 上只能在本次聊天期间恢复。',
         'Pro 和 Max 会员可以在桌面端一次性加购 3,000 点（5 美元）或 13,000 点（20 美元），不自动续费。优先使用赠送或每月点数。账号保留期间，加购点数不会过期。套餐到期后，仍可用加购点数通过基础模型提问和聊天。用掉的部分不退款。',
         'AI 自动整理不扣点。每日小结、周报和待办检查共享每天的整理次数和独立的处理预算。新礼包在 30 天内每天最多整理 2 次，Pro 每天最多 6 次，Max 每天最多 12 次。内容较长时可能先用完预算。两项额度均在当地零点重置，加购点数不会增加整理额度。',
@@ -84,7 +84,7 @@ const T = {
       ['8. 免责和责任上限', ['DeskMemory 按“现状”提供。重要的东西请自己另外备份。在法律允许的范围内，我们的总责任以你在索赔前 12 个月里付给我们的金额为上限。']],
       ['9. 条款变更和适用法律', ['我们可能会更新这些条款；重要的变化会先在 app 里告诉你。本条款适用美国加利福尼亚州法律。有问题请发邮件到 {mail}，或在 {gh} 上提 issue。']],
     ] },
-  zht: { back: '← 返回首頁', title: '使用條款 · DeskMemory', home: '首頁', terms: '隱私權政策', h: '使用條款', upd: '最後更新：2026 年 12 月 21 日',
+  zht: { back: '← 返回首頁', title: '使用條款 · DeskMemory', home: '首頁', terms: '隱私權政策', h: '使用條款', upd: '最後更新：2026 年 12 月 23 日',
     box: '錄製和本機搜尋一直免費。付費方案按月或按年自動續訂，可隨時在設定中取消。加購點數只需一次性付款。',
     s: [
       ['1. 服務內容', ['DeskMemory 記錄你螢幕上的內容，加密保存在你的電腦上，方便你搜尋。部分選用功能會透過我們的伺服器使用 AI，詳見{privacy}。']],
@@ -94,7 +94,7 @@ const T = {
         '新用戶累計使用 DeskMemory 滿 10 分鐘後，可在登入狀態下點選禮包按鈕，免費領取 1,000 點，領取後 30 天有效。登入前的使用時間也計入進度。每個帳號、每台裝置限領一次。另享 30 天 AI 整理體驗，不消耗點數。到期後未用完的贈送點數失效。先前已領取的永久禮包不受影響。無需綁卡，不自動扣費。',
         'Pro 每月有 9,000 點，Max 每月有 60,000 點。月付和年付均按本期訂閱開始的日期和時間（UTC）每月重設。某月沒有對應日期時，僅該月改用月底同一時間。未用完的方案點數不累計到下個月。',
         '問 AI 和聊天依模型和用量扣點。禮包的 30 天內，AI 推薦問題不扣點。之後，付費會員可自行開啟，用每月方案點數更新推薦。',
-        '桌面版使用 Online 連網搜尋前，請查看確認視窗中的費率。按次計費時，開始搜尋至少需要 20 點。服務商在最終結果中傳回的每個不同搜尋詞收取 20 點，含模型用量。一個問題可能觸發多次搜尋，兩次共 40 點。有可用來源但未列出搜尋詞時按一次計費，沒有可用來源時只扣模型用量。舊版依確認視窗顯示的費率計費。',
+        '在桌面版的「問 AI」或「對話」中開啟 Online 後，點選「傳送」即開始連網搜尋，無須再次確認。請在傳送前查看費率。依搜尋詞計費時，開始搜尋至少需要 20 點。服務商在最終結果中傳回的每個不同搜尋詞收取 20 點，含模型用量。一個問題可能觸發多次搜尋，兩次共 40 點。有可用來源但未列出搜尋詞時按一次計費，沒有可用來源時只扣模型用量。舊版可能要求再次確認，依應用程式內顯示的費率計費。',
         '在支援暫停的版本中，點數不足時會暫停目前步驟，不會部分扣點。已完成步驟的扣點保留。點數重設或加購到帳後，系統確認餘額足夠時，你可以點選「繼續」。恢復的步驟只扣一次點。在原電腦上，恢復期限最長為 35 天。iPhone 上只能在本次聊天期間恢復。',
         'Pro 和 Max 會員可以在桌面版一次性加購 3,000 點（5 美元）或 13,000 點（20 美元），不會自動續訂。優先使用贈送或每月點數。帳號保留期間，加購點數不會過期。方案到期後，仍可用加購點數透過基礎模型提問和聊天。用掉的部分不退款。',
         'AI 自動整理不扣點。每日小結、週報和待辦檢查共用每天的整理次數和獨立的處理預算。新禮包在 30 天內每天最多整理 2 次，Pro 每天最多 6 次，Max 每天最多 12 次。內容較長時可能先用完預算。兩項額度均於當地午夜重設，加購點數不會增加整理額度。',

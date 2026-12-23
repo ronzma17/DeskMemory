@@ -61,12 +61,17 @@ def test_online_rates_and_pause_dates(chat, language, reset, deadline, no_source
     p.evaluate("lang => { LANG=lang; applyLang(); }", language)
     p.click("#mAsk")
     p.click("#webBtn")
+    for selector in ("#webBtn", "#cWeb", "#tools .askSharing", "#cForm .askSharing"):
+        quote = p.get_attribute(selector, "title")
+        assert all(text in quote for text in ("20", "40", no_source))
+    assert p.evaluate("sent") == []
     p.fill("#q", "Today's headlines")
     p.press("#q", "Enter")
-    quote = p.inner_text(".webQuery")
-    assert all(text in quote for text in ("20", "40", no_source))
-    p.click(".webQuery [data-yes]")
     p.locator("[data-action=addCredits]").wait_for()
+    assert not p.locator("dialog[open], .webQuery").count()
+    for meter in ("#ptsLeft", "#chatUsage"):
+        playwright.expect(p.locator(meter)).to_be_visible()
+        assert "100%" in p.get_attribute(meter, "aria-label")
     dates = p.inner_text(".creditPause .meta")
     assert reset in dates and deadline in dates
     p.evaluate("current.credits=40; checkChatCredits()")
@@ -82,14 +87,14 @@ def test_empty_and_insufficient_pack_require_manual_continue(chat):
     p.click("#webBtn")
     p.fill("#q", "Today's headlines")
     p.press("#q", "Enter")
-    p.fill(".webQuery textarea", "approved text")
-    p.click(".webQuery [data-yes]")
     p.locator(".creditPause [data-action=addCredits]").wait_for()
     p.wait_for_function("reads >= 2 && !asking[chatId]")
     assert p.locator(".creditPause button:visible").count() == 1
     assert p.locator("[data-action=resume]").count() == 0
     assert p.evaluate("sent.length") == 1
-    assert p.evaluate("sent[0].q") == "approved text"
+    assert p.evaluate("sent[0].q") == "Today's headlines"
+    assert p.evaluate("sent[0].online") is True
+    assert not p.locator("dialog[open], .webQuery").count()
     p.click(".creditPause button")
     assert p.locator("#modalBody [data-pack]").count() == 2
     assert "不自动续费" in p.inner_text("#modalBody")

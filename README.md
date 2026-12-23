@@ -90,10 +90,14 @@ the app. Only remember the gist? Ask AI in plain words.
   Background AI access. Spending Credits on suggested questions requires
   a separate opt-in in Settings → General.
 - **Optional online features.** Ask and Chats work independently of background
-  AI access. Sending a question can share its text,
-  recent messages, relevant records and selected attachment text with the model
-  provider. The Online button in Ask and Chats remembers your web search
-  preference. Each web search shares only the query you approve.
+  AI access. A regular AI question can share its text, recent messages,
+  relevant records and selected attachment text with the model provider.
+  Ask and Chat share and remember the **Online** setting. With Online on,
+  edit your question before pressing **Send**. This starts a web search
+  immediately, without a separate preview or confirmation. Only your typed
+  question goes through our server to Gemini for the search. Screen history,
+  earlier messages and attachments are excluded. Gemini may generate several
+  queries for Google Search. You can open the sources to check the answer.
   Google Drive backups and diagnostics are separate choices.
   Automatic diagnostics are off by default. They send error categories,
   counts and technical details such as version, OS and code location.
