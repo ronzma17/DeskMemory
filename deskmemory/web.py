@@ -149,6 +149,7 @@ def page_html(data_dir) -> bytes:
                         b"<script>" + (assets / "plans.js").read_bytes() + b"</script>")
     return page.replace(b"<html ", f'<html data-theme="{theme}" data-font="{font}" '.encode(), 1)
 ATTACH_CHARS = 20_000  # of an attached text file
+WEB_CONFIRM_S = 60     # how long a question waits for "may the AI search for this?"
 RATE_MIN_DAYS = 7     # days with recordings before we ever ask for a rating
 RATE_AFTER = 10       # ...and at least this many days after the first one
 RATE_GAP = 45         # days between two asks
@@ -895,6 +896,7 @@ class Api:
                 "diary_limit": info.get("diary_limit"),
                 "diary_budget_reached": info.get("diary_budget_reached") is True,
                 "per": info.get("per"), "models": models, "auto_model": info.get("auto_model", ""),
+                "features": [f for f in info.get("features") or [] if isinstance(f, str)],
                 "admin": bool(info.get("admin"))}
 
     # ---- Local usage toward the welcome gift includes time before sign-in. ----
@@ -3383,7 +3385,7 @@ class Api:
 
     def chat_progress(self, chat):
         with self._progress_lock:
-            return dict(self._chat_progress.get(chat, {}))
+            return {k: v for k, v in self._chat_progress.get(chat, {}).items() if not k.startswith("_")}
 
     def recent_players(self):
         """Local, user-invoked picker. Only ID#tag candidates, never a whole OCR line."""
@@ -3419,9 +3421,9 @@ class Api:
 
     def ask(self, question: str, chat: str = "", model: str = "", attach: dict | None = None,
             *, online: bool = False, interactive: bool = False, resume_id: str = "",
-            cancel_resume: bool = False) -> dict:
+            cancel_resume: bool = False, web: str = "off") -> dict:
         if not resume_id and not cancel_resume:
-            return self._ask(question, chat, model, attach, online, interactive)
+            return self._ask(question, chat, model, attach, online, interactive, web=web)
         if not cancel_resume and (interactive is not True or self._preview()):
             return {"error": "resume_expired"}
         # The page knows only a random local handle. Never replace a stored
@@ -3446,7 +3448,29 @@ class Api:
             with self.store.lock:
                 self._paused.running.discard(resume_id)
 
-    def _ask(self, question, chat, model, attach, online, interactive, saved=None):
+    def web_answer(self, body: dict) -> dict:
+        """The user's reply to "may the AI search for this?" (web search set to ask first)."""
+        with self._progress_lock:
+            progress = self._chat_progress.get(str(body.get("c", ""))) or {}
+            wait = progress.get("_wait")
+            if not wait or wait["id"] != body.get("id"):
+                return {"ok": False}
+            wait["yes"] = body.get("yes") is True
+            wait["event"].set()
+        return {"ok": True}
+
+    def _approve_web(self, progress, query):
+        wait = {"id": secrets.token_hex(8), "event": threading.Event(), "yes": False}
+        with self._progress_lock:
+            progress.update(stage="confirm_web", confirm={"id": wait["id"], "query": query}, _wait=wait)
+        wait["event"].wait(WEB_CONFIRM_S)          # no reply: answer without the web
+        with self._progress_lock:
+            progress.pop("confirm", None)
+            progress.pop("_wait", None)
+            progress["stage"] = "review"
+            return wait["yes"]
+
+    def _ask(self, question, chat, model, attach, online, interactive, saved=None, web="off"):
         from .__main__ import make_asker
         from .ask import ProviderError, RelayProvider, scope
         from .config import Config
@@ -3484,6 +3508,12 @@ class Api:
             asker.provider.model = model
         asker.lang = cfg.ui_lang
         provider = asker.provider
+        # Only a server that knows the new policy may be asked for it. A saved question
+        # keeps the choices it was sent with (they are in its checkpoint).
+        features = account.get("features") or []
+        asker.assistant = "assistant" in features or cfg.ai_provider != "relay"
+        if "auto_web" in features and explicit and web in ("auto", "ask") and (web == "auto" or chat):
+            asker.web = web
         owner = ""
         if isinstance(provider, RelayProvider):
             owner = paused.session(provider.url, provider.key)
@@ -3503,7 +3533,7 @@ class Api:
             if attach or not question.strip() or len(question) > 1200:
                 return {"error": "Invalid web query"}
         if (not saved and not online and self.clips and self.clips.history.prefs.get("ai") == "1"
-                and not scope.preflight(question, supplied=bool(attach))):
+                and not scope.preflight(question, supplied=bool(attach), assistant=asker.assistant)):
             clips = self.clips.history.matches(question)
             if clips:
                 asker.clip_context = json.dumps([
@@ -3547,6 +3577,7 @@ class Api:
                         progress["tools"] += 1
 
             asker.on_stage = stage
+            asker.approve_web = lambda query: self._approve_web(progress, query)
         try:
             if online:
                 a = asker.online(question, cfg.ui_lang)
@@ -3608,6 +3639,8 @@ class Api:
                "points": getattr(asker.provider, "spent", 0 if a.model == "DeskMemory" else None), "turn": number}
         if online:
             out.update(online=True, widget=a.widget)
+        if a.web:
+            out["web"] = a.web
         if getattr(asker.provider, "quota_reached", None) == "points":
             out["quota"] = "points"
         if chat:      # kept for the Chats page ("sent", the context shown once, is not kept)
@@ -3617,6 +3650,8 @@ class Api:
                 turn["memory"] = a.memory
             if online:
                 turn.update(online=True, widget=a.widget)
+            if a.web:
+                turn["web"] = a.web
             self._finish_turn(chat, turn, handle)
         if saved:
             self._paused.discard(handle)
@@ -4825,12 +4860,15 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.delete_account(body))
                 if url.path == "/api/recent-players":
                     return self._json({"players": api.recent_players()})
+                if url.path == "/api/ask/web":
+                    return self._json(api.web_answer(body))
                 if url.path == "/api/ask":
                     return self._json(api.ask(str(body.get("q", "")), str(body.get("c", ""))[:40],
                                               str(body.get("model", ""))[:60],
                                               body.get("attach") if isinstance(body.get("attach"), dict) else None,
                                               online=body.get("online") is True,
                                               interactive=body.get("interactive") is True,
+                                              web=str(body.get("web", "")),
                                               resume_id=str(body.get("resume_id", "")),
                                               cancel_resume=body.get("cancel_resume") is True))
                 if url.path == "/api/capture/consent":

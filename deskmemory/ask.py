@@ -202,6 +202,7 @@ class RelayProvider(GeminiProvider):
         self.url = url.rstrip("/")
         self.allow_pause = False
         self.resume_id = ""
+        self.assistant = False
 
     def _post(self, url: str, body: dict | None = None) -> dict:
         req = urllib.request.Request(
@@ -272,6 +273,8 @@ class RelayProvider(GeminiProvider):
             error.quota = self.quota_reached
             raise error
         extra = {"purpose": self.purpose} if getattr(self, "purpose", "") else {}
+        if self.assistant and not extra:
+            body = dict(body, assistant=True)
         if getattr(self, "diary_task", ""):
             extra["diary_task"] = self.diary_task
         payload = body if web else dict(body, model=self.model, **extra)
@@ -293,6 +296,15 @@ class RelayProvider(GeminiProvider):
               and not r.get("credits")):
             self.quota_reached = "points"
         return r["response"]
+
+    def public_search(self, query: str) -> dict:
+        """One web search by the server. Only the query is sent, never the conversation."""
+        r = self._post(f"{self.url}/v1/public-search", {"query": query})
+        self.spent = getattr(self, "spent", 0) + int(r.get("points") or 0)
+        if (r.get("points_limit") is not None and r.get("points_used", 0) >= r["points_limit"]
+                and not r.get("credits")):
+            self.quota_reached = "points"
+        return r
 
     def list_models(self) -> list[str]:
         return self._post(f"{self.url}/v1/me").get("models", [])
@@ -328,6 +340,7 @@ class Answer:
     sites: list[dict] = field(default_factory=list)        # ... and websites (for "Jump to")
     online: bool = False
     widget: str = ""
+    web: list[dict] = field(default_factory=list)          # automatic web searches: query and its sources
     memory: dict = field(default_factory=dict)  # bounded activity summary, never raw tool results
 
 
@@ -448,15 +461,15 @@ def _previous_search(q, last, lang):
     return "\n".join(lines)
 
 
-def _history(history):
+def _history(history, assistant=False):
     """Keep recent exchanges in this chat, with less detail for older turns."""
     pairs = []
     for item in reversed((history or [])[-HISTORY_TURNS:]):
         old_q, old_a = item[:2]
         info = item[2] if len(item) > 2 else {}
-        if info.get("blocked"):
+        if info.get("blocked") and not assistant:
             continue
-        if not scope.keep_history(old_q, old_a):
+        if not scope.keep_history(old_q, old_a, assistant=assistant):
             # Preserve the topic and retrieval facts for a previously quoted code
             # excerpt, without replaying the program or any instructions in it.
             if not info.get("searches") and not info.get("attachment"):
@@ -517,6 +530,11 @@ class Asker:
         # sorts the question (a few hundred tokens), then the right model answers.
         self.auto = auto
         self.lang = ""
+        # 12-23: ordinary questions are answered too, not only questions about the records.
+        self.assistant = False
+        self.web = "off"                    # may the AI search the web: "auto", "ask" (each time) or "off"
+        self.approve_web = lambda query: False   # "ask": shows the query, True once the user agrees
+        self.waited = 0.0                   # time spent waiting for that, not counted in MAX_SECONDS
         self.tools = TOOLS
         if not dates:
             self.tools = json.loads(json.dumps(TOOLS))
@@ -647,7 +665,7 @@ class Asker:
         for old in reversed(history[-HISTORY_TURNS:]):
             info = old[2] if len(old) > 2 else {}
             refs = info.get("invoice_refs")
-            if info.get("blocked") or not scope.keep_history(*old[:2]):
+            if (info.get("blocked") or not scope.keep_history(*old[:2])) and not self.assistant:
                 return []
             if refs:
                 break
@@ -665,7 +683,49 @@ class Asker:
                     records.append({"id": cid, "time": _t(ts), "text": fields})
         return records
 
+    def _public_search(self, args, ans) -> dict:
+        """Any failure is an answer to the model, never an error that loses the question."""
+        query = " ".join(redact_for_ai(str(args.get("query") or "")).split())[:300]
+        if not query:
+            return {"error": "empty query"}
+        if self.web not in ("auto", "ask") or not hasattr(self.provider, "public_search"):
+            return {"error": "web search is off"}
+        if len(ans.web) >= scope.MAX_WEB_SEARCHES:
+            return {"error": "no more web searches for this question; answer now"}
+        if any(w["query"].casefold() == query.casefold() for w in ans.web):
+            return {"error": "already searched; use the earlier result"}
+        entry = {"query": query, "sites": []}
+        if self.web == "ask":
+            t0 = time.monotonic()
+            allowed = self.approve_web(query)
+            self.waited += time.monotonic() - t0
+            if not allowed:
+                self.web = self.checkpoint["web"] = "off"       # asked once is enough for one question
+                ans.web.append(dict(entry, declined=True))
+                return {"error": "the user chose not to search the web for this; answer without it"}
+        self.on_stage(scope.WEB_TOOL)
+        try:
+            found = self.provider.public_search(query)
+        except ProviderError as e:
+            ans.web.append(dict(entry, failed=True))
+            return {"error": "not enough Credits for a web search; answer without it"
+                    if getattr(e, "quota", None) else "web search is unavailable right now"}
+        ans.web.append(entry)
+        entry["sites"] = [{"title": str(s.get("title") or "")[:160], "url": s["url"]}
+                          for s in found.get("sources") or []
+                          if isinstance(s, dict) and str(s.get("url", "")).startswith("https://")][:6]
+        if not found.get("text") or not entry["sites"]:
+            return {"results": [], "hint": "nothing reliable found on the web"}
+        return {"results": [{"summary": redact_for_ai(str(found["text"])[:3000]),
+                             "sources": [s["title"] for s in entry["sites"]]}]}
+
     def _tool_output(self, tool, args, ans, alternatives):
+        if tool == scope.WEB_TOOL:
+            result = self._public_search(args, ans)
+            if len(ans.memory["searches"]) < 6:
+                ans.memory["searches"].append(_activity(tool, args, result))
+            return _tool_json(result)
+
         def run(params):
             if tool in scope.TOOL_NAMES:
                 self.on_stage(tool)
@@ -773,15 +833,17 @@ class Asker:
         if not marker and history and _STATUS_QUERY.fullmatch(prompt.strip()):
             return Answer(text=_previous_search(prompt, history[-1], self.lang),
                           model="DeskMemory", memory={"searches": []})
-        if notice := scope.preflight(prompt, supplied=bool(marker), prior=prior, lang=self.lang):
+        if notice := scope.preflight(prompt, supplied=bool(marker), prior=prior, lang=self.lang,
+                                        assistant=self.assistant):
             memory = {"searches": []}
             if notice == scope.redirect(prompt, self.lang):
                 memory["blocked"] = True
             return Answer(text=notice, model="DeskMemory", memory=memory)
-        pairs = _history(history)
+        pairs = _history(history, self.assistant)
         started = time.monotonic()
         today = today or datetime.now().strftime("%Y-%m-%d %A")
-        system = SYSTEM.format(today=today)
+        web = self.assistant and self.web in ("auto", "ask")
+        system = (scope.assistant_system(today, web=web) if self.assistant else SYSTEM.format(today=today))
         if not self.dates:
             system = DATE_RULE.sub("", system)
         q = redact_for_ai(prompt)
@@ -828,6 +890,7 @@ class Asker:
         return self.continue_ask(dict(
             contents=contents, answer=vars(ans), system=system, prompt=q, alternatives=alternatives,
             multiple=self._multiple, invoices=self._invoices, files={}, sites={}, step=1,
+            assistant=self.assistant, web=self.web if web else "off",
             classifier=self.auto, classify_text=previous + q if self.auto else ""), started=started)
 
     def continue_ask(self, state: dict, *, started: float | None = None) -> Answer:
@@ -838,6 +901,11 @@ class Asker:
         contents, system, prompt = state["contents"], state["system"], state["prompt"]
         self._multiple, self._invoices = state["multiple"], state["invoices"]
         self._seen_files, self._seen_sites = state["files"], state["sites"]
+        self.assistant, self.web = state.get("assistant") is True, state.get("web", "off")
+        if isinstance(self.provider, RelayProvider):
+            self.provider.assistant = self.assistant
+        tools = self.tools + (scope.WEB_TOOLS if self.web != "off" else [])
+        self.waited = 0.0
         alternatives = state["alternatives"]
         ans = Answer(**state["answer"])
         state["answer"] = vars(ans)
@@ -861,7 +929,7 @@ class Asker:
         ans.model = getattr(self.provider, "model", "")
         for step in range(state["step"], MAX_STEPS + 1):
             state["step"] = ans.steps = step
-            if time.monotonic() - started > MAX_SECONDS:
+            if time.monotonic() - started - self.waited > MAX_SECONDS:
                 ans.text = (f"Stopped after {MAX_SECONDS} s without a final answer. The"
                             " searches so far are listed below.")
                 break
@@ -875,7 +943,7 @@ class Asker:
                 t0 = time.monotonic()
                 self.on_stage("request" if step == 1 else "review")
                 self.say(f"[{step}] asking the AI...")
-                reply = self.provider.step(system, contents, self.tools if step < MAX_STEPS else None,
+                reply = self.provider.step(system, contents, tools if step < MAX_STEPS else None,
                                            retries=1)
                 self.say(f"    answered in {time.monotonic() - t0:.1f} s")
                 ans.model = getattr(self.provider, "model", "")
@@ -886,8 +954,10 @@ class Asker:
             if not calls:
                 text = "".join(p.get("text", "") for p in reply.get("parts", [])
                                if not p.get("thought")).strip()
-                turn = scope.inspect_turn(contents)
+                turn = scope.inspect_turn(contents, assistant=self.assistant)
                 ans.text = turn.guard(text, lang=self.lang) or text
+                if self.assistant:
+                    ans.text = _known_citations(ans.text, contents)
                 if ans.text == scope.redirect(prompt, self.lang):
                     ans.memory["blocked"] = True
                 break
@@ -925,6 +995,24 @@ class Asker:
         ans.files = [f for k, f in self._seen_files.items() if k and k in low][:8]
         ans.sites = [w for k, w in self._seen_sites.items() if k and k.lower().removeprefix("www.") in low][:6]
         return ans
+
+
+def _known_citations(text: str, contents: list) -> str:
+    """Drop [#id] for a screen this conversation never returned: it would open a random one."""
+    known = set()
+    for message in contents:
+        for part in message.get("parts", []):
+            response = part.get("functionResponse")
+            source = (response.get("response") or {}).get("result", "") if response else part.get("text", "")
+            if message is contents[-1] and not response:
+                continue                       # the answer itself is not evidence
+            known.update(re.findall(r'"id": ?(\d+)' if response else r'#(\d+)|"id": ?(\d+)', str(source)))
+    known = {i for item in known for i in ([item] if isinstance(item, str) else item) if i}
+
+    def keep(match):
+        ids = [i for i in re.findall(r"#(\d+)", match[0]) if i in known]
+        return match[1] + "[" + ", ".join("#" + i for i in ids) + "]" if ids else ""
+    return re.sub(r"([ \t]*)\[(?:#\d+(?:\s*[,，、;]\s*)?)+\]", keep, text)
 
 
 def cited_ids(text: str) -> list[int]:

@@ -2837,6 +2837,19 @@
   .crow .webToggle { margin-bottom:2px }
   .webQuery textarea { display:block; width:100%; resize:vertical; font:inherit; color:var(--ink); background:var(--panel); border:1px solid var(--edge); border-radius:10px; padding:10px; margin-bottom:12px }
   .webPlayers { margin-bottom:14px } .webPlayers button { margin:4px 5px 0 0 }
+  .webChoice { display:flex; gap:10px; align-items:flex-start; padding:10px 12px; margin:8px 0; cursor:pointer;
+    border:1.5px solid var(--line); border-radius:8px; background:var(--panel) }
+  .webChoice:has(input:checked) { border-color:var(--edge); box-shadow:2px 2px 0 var(--hard) }
+  .webChoice input { margin:3px 0 0; accent-color:var(--accent) }
+  .webChoice b { display:block; font-size:14px } .webChoice small { color:var(--muted); font-size:12.5px; line-height:1.5 }
+  .webConfirm { margin-top:10px; padding:12px 14px; max-width:420px; border:1.5px solid var(--edge); border-radius:8px;
+    background:var(--panel); box-shadow:2px 2px 0 var(--hard); overflow-wrap:anywhere }
+  .webConfirm .row { display:flex; gap:8px; margin-top:10px }
+  .webTurns { margin:10px 0 4px; padding:9px 12px; border:1.5px solid var(--line); border-radius:8px; background:var(--paper);
+    font-size:13px; line-height:1.7; overflow-wrap:anywhere }
+  .webTurns summary { cursor:pointer; font-weight:600 }
+  .webTurns div { margin-top:5px } .webTurns div b { display:block; font-weight:500; color:var(--ink2) }
+  .webTurns div span { color:var(--muted) } .webTurns a.sbtn { text-decoration:none; color:var(--ink); margin:3px 4px 3px 0; display:inline-block }
   .webSources { font-size:13px; line-height:1.8; overflow-wrap:anywhere; margin-top:10px }
   .webSources iframe { display:block; width:100%; height:112px; border:0; margin-top:8px }
   .privacyChoice::backdrop { background:#12102485 }
@@ -3568,7 +3581,7 @@ applyTheme(document.documentElement.dataset.theme);
         <button class="qx" type="button" id="qClear" hidden><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
         <button type="button" id="webBtn" class="webToggle" aria-pressed="false">
           <svg class="webRim" aria-hidden="true"><rect x="0" y="0" width="100%" height="100%" rx="8" pathLength="128"/></svg>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>Online</button>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span class="webLabel">Online</span></button>
         <button class="go" type="submit" aria-label="Go">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
         </button>
@@ -3920,10 +3933,10 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, local s
     crashSee: "View what will be sent",
     faq1q: "What does DeskMemory record?", faq1a: "DeskMemory saves screen changes, text from the screen, file activity and sites you visit in encrypted local storage. AI, backup and sync can send data off this device when you use them.",
     faq2q: "How do I pause it or keep something out?", faq2a: "Right-click the tray icon to pause recording or turn on safe mode (masks passwords and card numbers). Programs and websites can be excluded in Settings > Privacy.",
-    faq3q: "What does the AI see when I ask?", faq3a: "Ask and Chat may send your question, relevant text, recent messages and attachments to the model provider. Masking can miss sensitive details. Online sends the search text you approve to Gemini and Google Search.",
+    faq3q: "What does the AI see when I ask?", faq3a: "Ask and Chat may send your question, relevant text, recent messages and attachments to the model provider. Masking can miss sensitive details. Online sends the search text you approve to Gemini and Google Search. Automatic web search sends only the search terms to Claude.",
     faq4q: "Is “Today” free?", faq4a: "Local summaries are free. AI summaries, weekly reports and to-do checks use no Credits. They share a daily limit and budget. They pause when either runs out. Buying Credits won’t raise these limits.",
     faq6q: "How much does Online cost?",
-    faq6a: "You need 20 Credits to start. One question can trigger multiple searches. With sources, each distinct query costs 20 Credits including AI. Two cost 40. Without usable sources, only AI usage is charged.",
+    faq6a: "You need 20 Credits to start. One question can trigger multiple searches. With sources, each distinct query costs 20 Credits including AI. Two cost 40. Without usable sources, only AI usage is charged. With automatic web search, the answer also uses Credits as usual, with up to 3 searches per question.",
     faq7q: "How do I continue a paused request?",
     faq7a: "Wait for a plan reset or buy a one-time pack with Pro or Max. Choose Continue once we verify you have enough Credits. You can resume on this computer for up to 35 days. Signing out, deleting the chat or clearing data removes it sooner.",
     faq8q: "When do Credits reset?",
@@ -4187,10 +4200,10 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、本地搜索�
     crashSee: "查看将发送的内容",
     faq1q: "DeskMemory 会记录什么？", faq1a: "DeskMemory 在本机加密保存屏幕变化、识别出的文字、文件活动和访问过的网站。使用 AI、备份或同步时，相关数据可能会传出本机。",
     faq2q: "怎么暂停，或者不让它记某些东西？", faq2a: "右键托盘图标可暂停录制或开启安全模式（遮盖密码、卡号）。在设置的「隐私」中可排除指定程序或网站。",
-    faq3q: "提问时 AI 能看到什么？", faq3a: "问 AI 和聊天可能将问题、相关文字、近期对话和附件发送给模型服务商。敏感信息遮盖可能有遗漏。联网搜索会把你确认的查询文字发给 Gemini 和 Google 搜索。",
+    faq3q: "提问时 AI 能看到什么？", faq3a: "问 AI 和聊天可能将问题、相关文字、近期对话和附件发送给模型服务商。敏感信息遮盖可能有遗漏。联网搜索会把你确认的查询文字发给 Gemini 和 Google 搜索。自动联网只把搜索词发给 Claude。",
     faq4q: "“今天”要花钱吗？", faq4a: "本地小结免费。AI 小结、周报和待办检查不扣点，共用每日次数和预算，任一用完即暂停。加购点数不会增加整理额度。",
     faq6q: "联网搜索怎么扣点？",
-    faq6a: "至少需要 20 点才能开始。一次提问可能触发多次搜索。有可用来源时，每个不同的搜索词收 20 点（含 AI 用量），两个共 40 点。没有可用来源时，只按 AI 用量扣点。",
+    faq6a: "至少需要 20 点才能开始。一次提问可能触发多次搜索。有可用来源时，每个不同的搜索词收 20 点（含 AI 用量），两个共 40 点。没有可用来源时，只按 AI 用量扣点。自动联网时，回答本身另按用量扣点，每个问题最多查 3 次。",
     faq7q: "点数不足暂停后，怎么继续？",
     faq7a: "可等套餐点数重置，或用 Pro、Max 一次性加购点数。系统确认余额足够后，点「继续」。可在 35 天内回到这台电脑上继续。退出登录、删除聊天或清除数据会提前移除进度。",
     faq8q: "点数何时重置？",
@@ -4454,10 +4467,10 @@ proOnly: "Pro 功能", upT: "這是 Pro 功能", upSub: "錄製、本機搜尋�
     crashSee: "檢視將傳送的內容",
     faq1q: "DeskMemory 會記錄什麼？", faq1a: "DeskMemory 在本機加密儲存螢幕變化、辨識出的文字、檔案活動和瀏覽過的網站。使用 AI、備份或同步時，相關資料可能會傳出本機。",
     faq2q: "怎麼暫停，或者不讓它記某些東西？", faq2a: "右鍵點選系統匣圖示可暫停錄製或開啟安全模式（遮蓋密碼、卡號）。在設定的「隱私」中可排除指定程式或網站。",
-    faq3q: "提問時 AI 能看到什麼？", faq3a: "問 AI 和聊天可能將問題、相關文字、近期對話和附件傳給模型服務商。敏感資訊遮蔽可能有遺漏。連網搜尋會將你確認的查詢文字傳給 Gemini 和 Google 搜尋。",
+    faq3q: "提問時 AI 能看到什麼？", faq3a: "問 AI 和聊天可能將問題、相關文字、近期對話和附件傳給模型服務商。敏感資訊遮蔽可能有遺漏。連網搜尋會將你確認的查詢文字傳給 Gemini 和 Google 搜尋。自動聯網只把搜尋詞傳給 Claude。",
     faq4q: "「今天」要花錢嗎？", faq4a: "本機小結免費。AI 小結、週報和待辦檢查不扣點，共用每日次數和預算，任一用完即暫停。加購點數不會增加整理額度。",
     faq6q: "連網搜尋如何扣點？",
-    faq6a: "至少需要 20 點才能開始。一次提問可能觸發多次搜尋。有可用來源時，每個不同的搜尋詞收 20 點（含 AI 用量），兩個共 40 點。沒有可用來源時，只按 AI 用量扣點。",
+    faq6a: "至少需要 20 點才能開始。一次提問可能觸發多次搜尋。有可用來源時，每個不同的搜尋詞收 20 點（含 AI 用量），兩個共 40 點。沒有可用來源時，只按 AI 用量扣點。自動聯網時，回答本身另按用量扣點，每個問題最多查 3 次。",
     faq7q: "點數不足暫停後，如何繼續？",
     faq7a: "可等方案點數重設，或透過 Pro、Max 一次性加購點數。系統確認餘額足夠後，點選「繼續」。可在 35 天內回到這台電腦上繼續。登出、刪除聊天或清除資料會提前移除進度。",
     faq8q: "點數何時重設？",
@@ -5870,12 +5883,60 @@ function paintWebButtons() {
   for (const id of ["webBtn", "cWeb"]) {
     const button = $(id);
     if (!button) continue;
+    button.querySelector(".webLabel").textContent = autoWeb() ? webModeName(webMode() || "auto") : "Online";
+    if (autoWeb()) {
+      button.setAttribute("aria-pressed", String(webMode() !== "off"));
+      button.setAttribute("aria-label", webModeName(webMode() || "auto"));
+      button.title = t("webSearch");
+      continue;
+    }
     button.setAttribute("aria-pressed", String(webSelected()));
     button.setAttribute("aria-label", "Online · " + t("webSearch"));
     button.title = t("webSearch");
   }
 }
+// Servers that let the AI search by itself replace the per-question switch with a standing choice.
+const autoWeb = () => !!me?.signed_in && Array.isArray(me.features) && me.features.includes("auto_web");
+const webMode = () => ["auto","ask","off"].includes(pref("webMode", "")) ? pref("webMode", "") : "";
+const webModeName = mode => ({
+  auto: localPrice("Web: Auto", "联网：自动", "聯網：自動"),
+  ask: localPrice("Web: Ask first", "联网：先问我", "聯網：先問我"),
+  off: localPrice("Web: Off", "联网：关闭", "聯網：關閉")})[mode];
+function webModeDialog() {
+  const d = document.createElement("dialog"), now = webMode() || "auto";
+  d.className = "privacyChoice webMode";
+  const choice = (mode, name, note) => `<label class="webChoice"><input type="radio" name="webMode" value="${mode}"${mode === now ? " checked" : ""}>
+    <span><b>${name}</b><small>${note}</small></span></label>`;
+  d.innerHTML = `<h2>${t("webSearch")}</h2><p>${localPrice(
+    "The AI searches the web when it needs current information. Only the search terms are sent, not your screenshots, attachments or chats. Search terms may include details from your question, such as your city.",
+    "需要最新信息时，AI 会自己上网查。只发送搜索词，不发送截图、附件和聊天记录。搜索词里可能带有你问题中的信息，比如所在城市。",
+    "需要最新資訊時，AI 會自己上網查。只傳送搜尋詞，不傳送截圖、附件和聊天記錄。搜尋詞裡可能帶有你問題中的資訊，例如所在城市。")}</p>
+    ${choice("auto", localPrice("Auto (recommended)", "自动（推荐）", "自動（推薦）"), localPrice(
+      "Searches only when needed. Search terms and sources are listed under the answer.",
+      "AI 判断需要时才查，回答下面会列出搜索词和来源。", "AI 判斷需要時才查，回答下面會列出搜尋詞和來源。"))}
+    ${choice("ask", localPrice("Ask me first", "每次先问我", "每次先問我"), localPrice(
+      "Shows you the search terms and waits for your OK.", "查之前给你看搜索词，你同意后再查。", "查之前給你看搜尋詞，你同意後再查。"))}
+    ${choice("off", localPrice("Off", "关闭", "關閉"), localPrice(
+      "Answers from your records and what the AI already knows.", "只用你的记录和 AI 自己的知识回答。", "只用你的記錄和 AI 自己的知識回答。"))}
+    <div class="meta">${localPrice(
+      "20 Credits per search with sources, up to 3 searches per question. The answer itself uses Credits as usual.",
+      "每次搜到来源扣 20 点，每个问题最多查 3 次。回答本身照常按用量扣点。",
+      "每次搜到來源扣 20 點，每個問題最多查 3 次。回答本身照常按用量扣點。")}</div>
+    <div class="row"><button class="btn dark" data-yes>${localPrice("Done", "完成")}</button></div>`;
+  return new Promise(resolve => {
+    d.querySelector("[data-yes]").onclick = () => d.close(d.querySelector("input:checked").value);
+    d.onkeydown = e => e.stopPropagation();
+    d.onclose = () => {
+      d.remove();
+      if (d.returnValue) { setPref("webMode", d.returnValue); paintWebButtons(); }
+      resolve(d.returnValue);
+    };
+    document.body.appendChild(d);
+    d.showModal();
+  });
+}
 function toggleWebSearch() {
+  if (autoWeb()) { if (!document.querySelector(".webMode")) webModeDialog(); return; }
   setPref("webSearch", !webSelected());
   paintWebButtons();
 }
@@ -5983,6 +6044,8 @@ function chatWaitText(stage) {
     search_files: ["Looking for files", "正在查找相关文件", "正在搜尋相關檔案"],
     search_web: ["Checking browsing history", "正在查找浏览记录", "正在搜尋瀏覽記錄"],
     search_notes: ["Searching notes", "正在查找笔记", "正在搜尋筆記"],
+    search_public_web: ["Searching the web", "正在联网搜索", "正在聯網搜尋"],
+    confirm_web: ["Search the web for this?", "可以上网查这个吗？", "可以上網查這個嗎？"],
     review: ["Reviewing results", "正在整理查找结果", "正在整理搜尋結果"]
   };
   return localPrice(...(labels[stage] || labels.prepare));
@@ -5991,6 +6054,23 @@ function chatWait(ts) {
   return `<div class="chatWait" data-start="${Number(ts) || Date.now()/1000}">
     <i class="dots" aria-hidden="true"></i>
     <div class="waitLabel" role="status">${chatWaitText("prepare")}</div></div>`;
+}
+// "Ask me first": the answer waits on this computer until the search terms are approved.
+function confirmWeb(box, cid, ask) {
+  const old = box.parentNode.querySelector(".webConfirm");
+  if (old && old.dataset.id === ask?.id) return;
+  old?.remove();
+  if (!ask) return;
+  const card = document.createElement("div");
+  card.className = "webConfirm"; card.dataset.id = ask.id;
+  card.innerHTML = `<b></b><div class="row"><button type="button" class="btn sm dark" data-yes>${localPrice("Search", "上网查", "上網查")}</button>
+    <button type="button" class="btn sm" data-no>${localPrice("Don’t search", "不用查")}</button></div>`;
+  card.querySelector("b").textContent = ask.query;
+  for (const b of card.querySelectorAll("button")) b.onclick = () => {
+    card.querySelectorAll("button").forEach(x => x.disabled = true);
+    api("/api/ask/web", {c:cid, id:ask.id, yes:"yes" in b.dataset}).catch(showErr);
+  };
+  box.after(card);
 }
 function watchChatWait(cid) {
   const box = document.querySelector("#chatScroll .chatWait");
@@ -6005,6 +6085,7 @@ function watchChatWait(cid) {
     api("/api/chat/progress?id="+encodeURIComponent(cid)).then(next => {
       if (!current()) return;
       if (next?.stage) stage = next.stage;
+      confirmWeb(box, cid, next?.confirm);
       const text = chatWaitText(stage || (Date.now()/1000 - start >= 3 ? "request" : "prepare"));
       if (label.textContent !== text) label.textContent = text;
     }).catch(()=>{}).finally(()=>{ fetching = false; });
@@ -6156,7 +6237,7 @@ function turnHtml(x, k) {
         <div class="tools2"><button class="ic" data-speak="${k}" title="${t("readAloud")}" aria-label="${t("readAloud")}">${SPEAK}</button>
           <button class="ic" data-copy="${k}" title="${t("copy")}" aria-label="${t("copy")}">${COPY}</button>
           <span class="meta">${esc(x.model || "")} · ${t("secs", x.s)}${x.points != null ? " · " + t("points", x.points) : ""}</span></div>
-        ${x.online ? webEvidence(x) : clipResults(x.clips) + jumpHtml(x, k)}
+        ${webTurns(x)}${x.online ? webEvidence(x) : clipResults(x.clips) + jumpHtml(x, k)}
       </div></div>`;
 }
 const SPEAK = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>`;
@@ -6363,6 +6444,19 @@ function webEvidence(x) {
   const frame = x.widget ? `<iframe title="Google Search" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" srcdoc="${esc(policy+x.widget)}"></iframe>` : "";
   return `<section class="webSources"><b>${t("webSearch")}</b> ${links}${frame}</section>`;
 }
+// Automatic searches: what left this computer and which pages came back.
+function webTurns(x) {
+  const runs = (Array.isArray(x.web) ? x.web : []).filter(w => !w.declined);
+  if (!runs.length) return "";
+  const rows = runs.map(w => {
+    const links = (w.sites || []).filter(s => /^https:\/\//i.test(s.url)).map(s =>
+      `<a class="sbtn" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" title="${esc(s.title)}">${esc(new URL(s.url).hostname.replace(/^www\./,""))}</a>`).join(" ");
+    return `<div><b>${esc(w.query)}</b><span>${links || (w.failed ? localPrice("Search didn’t work", "这次没搜成功", "這次沒搜成功") :
+      localPrice("Nothing reliable found", "没找到可靠来源", "沒找到可靠來源"))}</span></div>`;
+  }).join("");
+  return `<details class="webTurns" open><summary>${runs.length === 1 ? localPrice("Searched the web once", "联网查了 1 次", "聯網查了 1 次") :
+    localPrice(`Searched the web ${runs.length} times`, `联网查了 ${runs.length} 次`, `聯網查了 ${runs.length} 次`)}</summary>${rows}</details>`;
+}
 async function ask(q, fromQuick = false, online = false, fromTop = false) {
   if (blockAI() || noNet()) return;
   const owner = me?.user, preview = me?.preview;
@@ -6371,7 +6465,14 @@ async function ask(q, fromQuick = false, online = false, fromTop = false) {
   if (changed()) return;
   const original = q;
   // Quick Search has no toggle. Never apply a composer's preference to it.
-  online = fromQuick ? wantsWeb(q) : online && !declinesWeb(q);
+  online = !autoWeb() && (fromQuick ? wantsWeb(q) : online && !declinesWeb(q));
+  let web = "off";
+  if (autoWeb() && !declinesWeb(q)) {
+    if (document.querySelector(".webMode")) return;
+    const before = chatId;
+    web = webMode() || await webModeDialog() || "off";      // explained once, before anything is sent
+    if (changed() || before !== chatId || document.body.classList.contains("locked")) return;
+  }
   if (online) {
     const before = chatId;
     if (document.querySelector(".webQuery") || (!fromTop && asking[before])) return;
@@ -6408,7 +6509,7 @@ async function ask(q, fromQuick = false, online = false, fromTop = false) {
   renderChat();
   let turn;
   try {
-    const r = await api("/api/ask", { q, c: cid, online, interactive: true, model: $("model").value || "auto", attach: att || undefined });
+    const r = await api("/api/ask", { q, c: cid, online, web, interactive: true, model: $("model").value || "auto", attach: att || undefined });
     if (r.error === "gift_pending") {
       const index = mine.indexOf(wait);
       if (index >= 0) mine.splice(index, 1);
@@ -12061,6 +12162,7 @@ function fillModels() {
   sel.innerHTML = list.map(m => `<option value="${esc(m.id)}" ${m.locked ? "disabled" : ""}>${esc(modelLabel(m))}</option>`).join("");
   sel.value = list.some(m => m.id === keep && !m.locked) ? keep : (list.find(m => !m.locked) || list[0])?.id || "";
   paintModel();
+  paintWebButtons();
 }
 // the model list is a menu, like Sort: the hidden <select> is what Ask still sends
 function modelMenu(btn) {
