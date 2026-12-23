@@ -20,6 +20,48 @@ def _built(tmp_path):
     return site, build_site.strings((ROOT / "site" / "index.html").read_text(encoding="utf-8"))
 
 
+def _image_url(site, name):
+    digest = hashlib.sha256((site / "img" / name).read_bytes()).hexdigest()[:12]
+    return f"img/{name}?v={digest}"
+
+
+def test_mascot_urls_follow_the_artwork(tmp_path):
+    site, _ = _built(tmp_path)
+    for path in [*site.rglob("*.html"), site / "plans.js"]:
+        page = path.read_text(encoding="utf-8")
+        images = re.findall(r'img/([\w-]+\.png)([^"]*)"', page)
+        assert images, path
+        for name, query in images:
+            assert f"img/{name}{query}" == _image_url(site, name), path
+    plans = (site / "plans.js").read_text(encoding="utf-8")
+    for asset in ("brain.png", "sunglasses.png"):
+        assert f'"/{_image_url(site, asset)}"' in plans
+
+
+def test_website_uses_desktop_sprite_with_white_eye_highlights():
+    from PIL import Image
+    from deskmemory import brainicon
+
+    images = ROOT / "site" / "img"
+    assert (images / "favicon-32.png").read_bytes() == (images / "brain.png").read_bytes()
+    for name, state in (("brain", "recording"), ("brain-safe", "safe"), ("brain-paused", "paused")):
+        with Image.open(images / (name + ".png")) as image:
+            actual = image.convert("RGBA")
+        assert actual.size == (32, 32)
+        reference = brainicon.icon(state, 32)
+        # Preserve a half-cell glint in the upper-right of each uncovered eye.
+        for y in range(32):
+            for x in range(32):
+                expected = reference.getpixel((x, y))
+                if (x, y) in ((9, 18), (21, 18)) and expected == (40, 20, 40, 255):
+                    expected = (255, 255, 255, 255)
+                assert actual.getpixel((x, y)) == expected, (name, x, y)
+    with Image.open(images / "sunglasses.png") as glasses:
+        rgba = glasses.convert("RGBA")
+        for x, y in brainicon.GLINT:
+            assert rgba.getpixel((2*x+1, 2*(brainicon.GLASSES_ROW+y))) == (255, 255, 255, 255)
+
+
 def test_every_language_has_its_own_page_with_the_words_in_it(tmp_path):
     site, T = _built(tmp_path)
     assert set(T) == set(build_site.PAGES) == {"en", "zhs", "zht"}
@@ -52,7 +94,8 @@ def test_every_language_has_its_own_page_with_the_words_in_it(tmp_path):
         for asset in ("style.css", "plans.css", "plans.js", "lang.js", "config.js"):
             digest = hashlib.sha256((site / asset).read_bytes()).hexdigest()[:12]
             assert f'"{prefix}{asset}?v={digest}"' in page
-        assert f'src="{prefix}img/brain.png"' in page and f'href="{prefix}changelog.html"' in page
+        brain = _image_url(site, "brain.png")
+        assert f'src="{prefix}{brain}"' in page and f'href="{prefix}changelog.html"' in page
         assert 'href="#faq"' in page and 'href="https://fonts.googleapis.com' in page
         if prefix:
             assert not re.search(r'(?:src|href)="(?:img|style|plans|lang|config)\b', page)
@@ -74,7 +117,8 @@ def test_structured_data_matches_the_page(tmp_path, lang):
     assert app["offers"]["price"] == "0" and "Windows" in app["operatingSystem"]
     assert app["inLanguage"] == faq["inLanguage"] == code
     cover = "og-en.png" if lang == "en" else "og-zh.png"
-    assert app["image"] == "https://mydeskmemory.com/img/" + cover
+    assert app["image"] == "https://mydeskmemory.com/" + _image_url(site, cover)
+    assert f'<meta property="og:image" content="{app["image"]}">' in page
     assert (ROOT / "site" / "img" / "og-zh.png").is_file() and (ROOT / "site" / "img" / "og-en.png").is_file()
     # Use the visible questions as the source of truth, so adding one cannot
     # leave either the rendered answers or search metadata out of sync.

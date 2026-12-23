@@ -255,25 +255,34 @@ def sitemap(site: Path) -> str:
 
 
 def build(site: Path) -> None:
-    # The language picker must stay in sync across home, policy and account pages.
-    assets = {asset: hashlib.sha256((site / asset).read_bytes()).hexdigest()[:12]
-              for asset in ("style.css", "plans.css", "plans.js", "lang.js", "config.js")}
+    def digest(path):
+        return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+
+    assets = {f"img/{p.name}": digest(p) for p in (site / "img").glob("*.png")}
 
     def version_assets(page):
-        for asset, digest in assets.items():
-            page = page.replace(f'"{asset}"', f'"{asset}?v={digest}"')
-            page = page.replace(f'"/{asset}"', f'"/{asset}?v={digest}"')
+        for asset, version in assets.items():
+            for prefix in ("", "/", ORIGIN + "/"):
+                url = prefix + asset
+                page = page.replace(f'"{url}"', f'"{url}?v={version}"')
         return page
 
-    for name in (*OTHER_PAGES, "thanks.html"):
+    # Pricing cards create their mascot images at runtime. Hash the script after
+    # updating its image URLs, leaving the desktop app's source copy unchanged.
+    plans = site / "plans.js"
+    plans.write_text(version_assets(plans.read_text(encoding="utf-8")), encoding="utf-8")
+    for name in ("style.css", "plans.css", "plans.js", "lang.js", "config.js"):
+        assets[name] = digest(site / name)
+
+    for name in (*OTHER_PAGES, "thanks.html", "404.html"):
         document = site / name
         if document.is_file():
             document.write_text(version_assets(document.read_text(encoding="utf-8")), encoding="utf-8")
-    src = version_assets((site / "index.html").read_text(encoding="utf-8"))
+    src = (site / "index.html").read_text(encoding="utf-8")
     T = strings(src)
     version = version_of(site)
     for lang, (path, *_rest) in PAGES.items():
-        page = head(fill(src, T[lang]), T[lang], lang, version)
+        page = version_assets(head(fill(src, T[lang]), T[lang], lang, version))
         for slug in ("", *GUIDES):
             target = site / guide_path(lang, slug).strip("/") / "index.html"
             target.parent.mkdir(parents=True, exist_ok=True)
