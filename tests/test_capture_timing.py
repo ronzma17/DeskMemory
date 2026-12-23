@@ -140,6 +140,9 @@ def test_on_battery_every_10_seconds(tmp_path, monkeypatch):
 def test_a_full_screen_game_every_15_seconds_and_switches_wait(tmp_path, monkeypatch):
     def script(t):                                   # the game's own windows flicker titles
         return ("game.exe", f"Level {int(t) // 3}", int(t))
+    s = load_settings(tmp_path)
+    s.pace_fullscreen = 15                           # chosen: on Windows the default is none at all
+    save_settings(tmp_path, s)
     grabs = run(tmp_path, monkeypatch, 5, script, 62, sensors=lambda t: (10.0, None, True))
     assert [t for t, _ in grabs] == [0, 15, 30, 45, 60]
 

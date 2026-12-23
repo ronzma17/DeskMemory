@@ -4,7 +4,8 @@ would get in their way.
   * on battery: at most every 10 s; battery at 20% or less: every 30 s
   * a game in front: none at all. Even one every 15 s was reported as stutter on fast PCs,
     and every frame of a game is new, so each one goes through the whole text recognition
-  * something else full screen in front (a film, slides): every 15 s
+  * something else full screen in front (a film, slides): none on Windows, every 15 s on a Mac
+    (privacy.FULLSCREEN), or what the user chose
   * the computer is busy with OTHER programs (ours don't count, or our own OCR would slow us
     down): from 85% CPU every 30 s; from 95%, or 85% with a game in front, none at all until
     it is back under 80%

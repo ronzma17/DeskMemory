@@ -204,3 +204,26 @@ def test_what_counts_as_a_game():
     assert not is_game(r"c:\office\powerpnt.exe", True, False, known)         # slides
     assert not is_game(r"c:\program files\google\chrome\application\chrome.exe", True, True, known)
     assert not is_game("", True, False, known)
+
+
+def test_full_screen_is_set_to_pause_once_on_windows(tmp_path, monkeypatch):
+    import json
+    from deskmemory import privacy
+    path = privacy.settings_path(tmp_path)
+
+    def older(value):                                   # a file from 1.0.3, with a choice in it
+        privacy.save_settings(tmp_path, privacy.Settings(pace_fullscreen=value, pace_battery=30))
+        data = json.loads(path.read_text(encoding="utf-8"))
+        del data["pace_v"]
+        path.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setattr(privacy, "FULLSCREEN", -1)
+    for value in (15, 0, 30, -1):
+        older(value)
+        s = privacy.load_settings(tmp_path)
+        assert s.pace_fullscreen == -1 and s.pace_battery == 30       # nothing else changes
+    s.pace_fullscreen = 15                              # chosen after the update: stays
+    privacy.save_settings(tmp_path, s)
+    assert privacy.load_settings(tmp_path).pace_fullscreen == 15
+    monkeypatch.setattr(privacy, "FULLSCREEN", 15)      # a Mac keeps what was chosen
+    older(30)
+    assert privacy.load_settings(tmp_path).pace_fullscreen == 30
