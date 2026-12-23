@@ -38,6 +38,7 @@ SLOW_SAY = {"battery": "on battery", "battery_low": "battery low", "fullscreen":
             "busy": "high CPU usage", "slow": "slower response detected", "paused": "paused, high CPU usage",
             "paused_cleanup": "paused during storage cleanup",
             "paused_fullscreen": "paused while something is full screen",
+            "paused_game": "paused while a game is in front",
             "paused_disk": "paused, the disk is almost full"}
 DISK_STOP = 1 << 30        # 12-11: less free than 1 GB: no screenshots (Windows itself needs the room)
 DISK_GO = 3 * (1 << 29)    # ... until 1.5 GB is free again
@@ -663,6 +664,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 switched = False          # the PC needs the room: window switches wait their turn too
             if slow.startswith("paused"):
                 control.status = ("not capturing: something is full screen" if slow == "paused_fullscreen"
+                                  else "not capturing: a game is in front" if slow == "paused_game"
                                   else "not capturing: the disk is almost full" if slow == "paused_disk"
                                   else "not capturing: storage cleanup" if slow == "paused_cleanup"
                                   else "not capturing: high CPU usage")

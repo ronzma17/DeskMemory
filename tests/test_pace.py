@@ -177,3 +177,30 @@ def test_the_smooth_settings_are_saved_and_checked(tmp_path):
     assert r["pace_busy"] == "slow" and r["pace_fullscreen"] == -1 and r["wait_games"] is True and r["pace_battery"] == 0
     s = load_settings(tmp_path)
     assert s.pace_fullscreen == -1 and s.upload_half is False
+
+
+def test_nothing_while_a_game_is_in_front_and_films_stay_at_15_s():
+    playing = [True]
+    p = Pace(fullscreen=lambda: True, game=lambda: playing[0])
+    p.tick()
+    assert p.every(5) == (pace.PAUSE, "paused_game")
+    p.prefs = Prefs(pace_battery=0, pace_fullscreen=0, pace_busy="auto")      # "as usual" stays the user's choice
+    assert p.every(5) == (5, "")
+    p.prefs, playing[0] = None, False
+    p.tick()
+    assert p.every(5) == (15, "fullscreen")
+
+
+def test_what_counts_as_a_game():
+    from deskmemory.busy import is_game
+    known = {r"d:\play\tower.exe", r"c:\program files\google\chrome\application\chrome.exe"}
+    steam = r"d:\steamapps\common\tower\tower.exe"
+    assert is_game(r"d:\play\tower.exe", False, False, known)                 # in a window, but Windows knows it
+    assert is_game(steam, True, False, ()) and not is_game(steam, False, False, ())
+    assert is_game(r"e:\old\tower.exe", True, True, ())                       # has the screen for itself
+    lol = r"c:\riot games\league of legends"
+    assert is_game(lol + r"\game\league of legends.exe", False, False, ()) and is_game(lol + r"\game\league of legends.exe", True, False, ())
+    assert not is_game(lol + r"\leagueclientux.exe", False, False, ())        # the lobby
+    assert not is_game(r"c:\office\powerpnt.exe", True, False, known)         # slides
+    assert not is_game(r"c:\program files\google\chrome\application\chrome.exe", True, True, known)
+    assert not is_game("", True, False, known)

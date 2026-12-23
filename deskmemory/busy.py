@@ -54,6 +54,79 @@ def fullscreen_in_front() -> bool:
     return r.left <= m.left and r.top <= m.top and r.right >= m.right and r.bottom >= m.bottom
 
 
+# Folders the game stores install into. Only believed for a program that is full screen:
+# Steam also sells tools, and somebody works in those.
+GAME_FOLDERS = ("\\steamapps\\common\\", "\\epic games\\", "\\riot games\\", "\\xboxgames\\",
+                "\\gog galaxy\\games\\", "\\gog games\\", "\\ubisoft game launcher\\games\\", "\\ea games\\", "\\wegameapps\\")
+GAMES = {"league of legends.exe"}      # wherever it is installed, in a window too (its lobby is another program)
+# Windows' own list can have these in it, for a game in a web page or a stream.
+NOT_GAMES = {"chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe",
+             "discord.exe", "obs64.exe", "vlc.exe", "steam.exe", "steamwebhelper.exe", "explorer.exe"}
+GAMES_KEY = r"System\GameConfigStore\Children"
+_games: tuple[float, frozenset] = (float("-inf"), frozenset())     # (when read, the programs)
+
+
+def known_games() -> frozenset:
+    """The programs Windows itself took for games (its Game Bar and Game Mode keep this list), in
+    lower case. Undocumented, so an unexpected answer is an empty list. Read once a minute."""
+    global _games
+    if time.monotonic() - _games[0] < 60:
+        return _games[1]
+    found = set()
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, GAMES_KEY) as root:
+            for i in range(winreg.QueryInfoKey(root)[0]):
+                try:
+                    with winreg.OpenKey(root, winreg.EnumKey(root, i)) as k:
+                        found.add(str(winreg.QueryValueEx(k, "MatchedExeFullPath")[0]).lower())
+                except OSError:
+                    continue
+    except (ImportError, OSError):
+        pass
+    _games = time.monotonic(), frozenset(found)
+    return _games[1]
+
+
+def _front_program() -> str:
+    """The full path of the program in front, in lower case. "" if Windows won't say."""
+    import ctypes
+    from ctypes import wintypes
+    import psutil
+    pid = wintypes.DWORD()
+    u = ctypes.windll.user32
+    u.GetWindowThreadProcessId(u.GetForegroundWindow(), ctypes.byref(pid))
+    try:
+        return psutil.Process(pid.value).exe().lower() if pid.value else ""
+    except (psutil.Error, OSError):
+        return ""
+
+
+def _exclusive() -> bool:
+    """A Direct3D program has the screen for itself (not "borderless")."""
+    import ctypes
+    state = ctypes.c_int(0)
+    return ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state)) == 0 and state.value == 3
+
+
+def is_game(program: str, full: bool, exclusive: bool, known) -> bool:
+    name = program.rsplit("\\", 1)[-1]
+    if name in NOT_GAMES:
+        return False
+    return name in GAMES or program in known or full and (exclusive or any(f in program for f in GAME_FOLDERS))
+
+
+def game_in_front() -> bool:
+    """A game, not just anything full screen (a film, slides, a browser): Windows only.
+    One in a window counts too, if Windows knows it."""
+    if not IS_WIN:
+        return False
+    try:
+        return is_game(_front_program(), fullscreen_in_front(), _exclusive(), known_games())
+    except Exception:            # never let a check stop the recording
+        return False
+
+
 def mic_in_use() -> bool:
     """Some app is using the microphone right now: Windows keeps, per app, when it last
     started and stopped using it (Settings > Privacy > Microphone); stop = 0 means now."""
@@ -102,7 +175,7 @@ def mic_in_use() -> bool:
 def busy() -> str:
     """"game" (full screen in front), "call" (microphone in use) or "" (go ahead)."""
     try:
-        if fullscreen_in_front():
+        if fullscreen_in_front() or game_in_front():
             return "game"
         if mic_in_use():
             return "call"

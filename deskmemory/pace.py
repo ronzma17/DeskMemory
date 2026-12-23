@@ -2,7 +2,9 @@
 would get in their way.
 
   * on battery: at most every 10 s; battery at 20% or less: every 30 s
-  * something full screen in front (a game, a film): every 15 s
+  * a game in front: none at all. Even one every 15 s was reported as stutter on fast PCs,
+    and every frame of a game is new, so each one goes through the whole text recognition
+  * something else full screen in front (a film, slides): every 15 s
   * the computer is busy with OTHER programs (ours don't count, or our own OCR would slow us
     down): from 85% CPU every 30 s; from 95%, or 85% with a game in front, none at all until
     it is back under 80%
@@ -28,16 +30,17 @@ PAUSE = float("inf")
 
 
 class Pace:
-    def __init__(self, cpu=None, battery=None, fullscreen=None, clock=time.monotonic):
+    def __init__(self, cpu=None, battery=None, fullscreen=None, game=None, clock=time.monotonic):
         """cpu() -> % CPU of other programs since the last call; battery() -> (percent, plugged)
-        or None (a desktop); fullscreen() -> bool."""
+        or None (a desktop); fullscreen() -> bool; game() -> bool."""
         self.cpu, self.battery, self.fullscreen, self.clock = cpu, battery, fullscreen, clock
+        self.game = game
         self.prefs = None         # the user's Settings (Settings > Smooth); None = the defaults
         self.load = 0.0
         self.shot = 0.0
         self.paused = False
         self._batt, self._batt_at = None, -1e9
-        self._full = False
+        self._full = self._game = False
 
     def tick(self) -> None:
         """Once a second: read the sensors (the battery every 30 s; it changes slowly)."""
@@ -58,6 +61,11 @@ class Pace:
                 self._full = bool(self.fullscreen())
             except Exception:
                 self._full = False
+        if self.game:
+            try:
+                self._game = bool(self.game())
+            except Exception:
+                self._game = False
 
     def took(self, seconds: float) -> None:
         """How long the last kept screenshot took, grab to text."""
@@ -68,7 +76,7 @@ class Pace:
 
     def every(self, base: float) -> tuple[float, str]:
         """(seconds between screenshots, why it is longer than base: "" | "battery" |
-        "battery_low" | "fullscreen" | "busy" | "slow" | "paused" | "paused_fullscreen").
+        "battery_low" | "fullscreen" | "busy" | "slow" | "paused" | "paused_fullscreen" | "paused_game").
         What the user chose in Settings > Smooth (self.prefs) decides each rule."""
         busy_rule = self._pref("pace_busy", "auto")            # auto | slow | off
         full_rule = self._pref("pace_fullscreen", FULLSCREEN_EVERY)
@@ -82,6 +90,8 @@ class Pace:
                 self.paused = True
         if self.paused:
             return PAUSE, "paused"
+        if self._game and full_rule:          # 0: they want full screen recorded as usual
+            return PAUSE, "paused_game"
         if self._full and full_rule == -1:
             return PAUSE, "paused_fullscreen"
         every, why = float(base), ""
@@ -162,7 +172,7 @@ def announce(store, reason: str, now: float | None = None, *, interval: float | 
 
 
 def system_sensors(me):
-    """The real ones (psutil + busy.fullscreen_in_front)."""
+    """The real ones (psutil + busy.py)."""
     import psutil
     from . import busy
     cores = psutil.cpu_count() or 1
@@ -177,4 +187,4 @@ def system_sensors(me):
     def battery():
         b = psutil.sensors_battery() if hasattr(psutil, "sensors_battery") else None
         return (b.percent, b.power_plugged is not False) if b is not None else None   # None = can't tell: as plugged in
-    return cpu, battery, busy.fullscreen_in_front
+    return cpu, battery, busy.fullscreen_in_front, busy.game_in_front

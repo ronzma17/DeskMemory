@@ -246,3 +246,16 @@ def test_no_clean_up_while_the_app_is_starting(tmp_path, monkeypatch):
                         or {"keyframes": 0, "dropped": 0, "captures_deleted": 0})
     run(tmp_path, monkeypatch, 5, lambda t: ("EXCEL.EXE", "Book1", int(t)), 20, sensors=lambda t: (0.0, (90, True), False))
     assert ran == []                                                     # 12-11: not in the first 10 minutes
+
+
+def test_no_screenshot_during_a_game_and_at_once_after_it(tmp_path, monkeypatch):
+    real = recorder.Pace
+    now = []
+
+    def script(t):
+        now[:] = [t]
+        return ("tower.exe", "Tower", int(t)) if 10 <= t < 60 else ("EXCEL.EXE", "Book1", int(t))
+    monkeypatch.setattr(recorder, "Pace", lambda *sensors: real(*sensors[:3], game=lambda: 10 <= now[0] < 60))
+    times = [t for t, _ in run(tmp_path, monkeypatch, 5, script, 75)]
+    assert not [t for t in times if 10 <= t < 60]
+    assert 60 in times and [t for t in times if t > 60]
