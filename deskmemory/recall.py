@@ -36,7 +36,8 @@ PEOPLE = {
     "boss": "领导 上司 主管 老板 boss supervisor manager principal", "colleague": "同事 coworker* colleague* teammate*",
     "client": "客户 client* customer*", "supplier": "供应商 supplier*", "apprentice": "徒弟 apprentice*",
     "landlord": "房东 landlord*", "agent": "经纪人 agent", "teacher": "班主任 老师",
-    "cat": "猫 猫咪 cat cats kitten", "dog": "狗 狗狗 dog dogs puppy collie retriever terrier poodle", "pet": "宠物 pet pets",
+    "cat": "猫 猫咪 英短 美短 cat cats kitten",
+    "dog": "狗 狗狗 金毛 柯基 泰迪 边牧 哈士奇 拉布拉多 柴犬 博美 法斗 dog dogs puppy collie retriever terrier poodle", "pet": "宠物 pet pets",
     "tortoise": "乌龟 tortoise turtle", "fish": "孔雀鱼 金鱼 鱼缸 aquarium guppies goldfish",
 }
 _PETS = frozenset(("cat", "dog", "pet", "tortoise", "fish"))
@@ -171,6 +172,8 @@ def _words(plain: str) -> dict[str, float]:
         word = word.strip(".'-")
         if len(word) > 1 and word not in _STOP_WORDS and not re.fullmatch(r"\d{1,3}", word):
             found[_stem(word)] = .8 if _CALENDAR.fullmatch(word) else 1.6
+            if model := re.match(r"[a-z]+\d+(?=[a-z])", word):               # A7M5: "my A7"
+                found[model[0]] = 1.6
     for day in re.findall(r"(?<!\d)(\d{1,2}) ?(?:号|日|th\b|st\b|nd\b|rd\b)", plain):
         found["day " + day] = 1.6
     for run in re.findall(r"[\u3400-\u9fff]+", plain):

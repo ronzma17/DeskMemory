@@ -6,9 +6,10 @@ never counted.
 
 deskmemory/recall.py has been improved on all of these, so their numbers only show that nothing got
 worse. On questions it had not seen before (12-23) it found, of the memories that were needed:
-74% for NEW with a smaller lexicon; 90% for YUN with the words an AI adds, 63% without; and on 51
-preferences and questions written by others (PrefEval) 96% with those words, 78% without. To measure
-again, write new people first and run them before changing anything.
+74% for NEW with a smaller lexicon; 90% for YUN with the words an AI adds, 63% without; on 51
+preferences and questions written by others (PrefEval) 96% with those words, 78% without; and last
+91% for KAI and 100% for PRIYA, 59% and 87% without. To measure again, write new people first and run
+them before changing anything.
 """
 
 LAN = {
@@ -754,7 +755,112 @@ YUN = {
     ],
 }
 
+KAI = {
+    "memories": {
+        1: ("me", "在成都做自由婚礼摄影师", "拍照, 婚礼, 客户, 档期, 报价, 器材, 修图, 作品集"),
+        2: ("me", "家里有一对四岁的双胞胎，哥哥叫豆豆，妹妹叫米粒", "孩子, 幼儿园, 玩具, 亲子, 周末带娃, 绘本, 生日, 游乐园"),
+        3: ("person", "岳母和我们一起住，有高血压", "做饭, 少盐, 体检, 降压药, 保健品, 老人, 旅行, 血压"),
+        4: ("me", "对青霉素过敏", "感冒, 发烧, 吃药, 看医生, 消炎药, 输液, 医院, 拔牙"),
+        5: ("preference", "喜欢野钓，常去三岔湖", "钓鱼, 周末, 渔具, 水库, 天气, 鱼竿, 露营"),
+        6: ("me", "用索尼 A7M5，主力镜头是 35mm F1.4", "相机, 镜头, 拍照, 器材, 滤镜, 存储卡, 升级, 索尼"),
+        7: ("me", "房贷每月 6,800 元，20 号扣款", "房贷, 还款, 预算, 存款, 利率, 理财, 提前还贷, 月底"),
+        8: ("person", "老婆小沐是小学语文老师", "老婆, 礼物, 寒暑假, 教师节, 教案, 作文, 家长会"),
+        9: ("preference", "回答用大白话，别用专业术语", "-"),
+        10: ("me", "车是 2022 年的比亚迪宋，纯电版", "充电, 自驾, 高速, 续航, 保养, 车险, 长途, 停车"),
+        11: ("me", "早上六点起来跑步，每次 5 公里", "跑步, 跑鞋, 锻炼, 早起, 膝盖, 心率, 减肥, 马拉松"),
+        12: ("project", "2027 年 5 月想开一家自己的工作室，正在找铺面", "开店, 租房, 铺面, 装修, 预算, 注册公司, 营业执照, 选址"),
+        13: ("me", "微信公众号叫「凯拍」，每周三更新", "公众号, 文章, 标题, 排版, 更新, 粉丝, 选题"),
+        14: ("person", "助理小罗，负责打光和跟拍", "助理, 拍摄, 打光, 排班, 工资, 团队, 带徒弟"),
+        15: ("me", "不喝酒，酒精过敏", "聚餐, 喝酒, 应酬, 饭局, 啤酒, 酒席, 年会"),
+        16: ("me", "10 月和 5 月最忙，几乎每个周末都有婚礼", "档期, 旺季, 请假, 旅行, 安排, 五一, 国庆, 周末"),
+        17: ("person", "米粒怕狗", "遛狗, 宠物, 小区, 养狗, 朋友家, 公园, 动物园"),
+        18: ("me", "腰不好，久坐会疼", "椅子, 久坐, 修图, 开车, 按摩, 床垫, 运动, 拉伸"),
+        19: ("me", "修图用 Lightroom，电脑是 MacBook Pro M3", "修图, 电脑, 软件, 预设, 硬盘, 备份, 屏幕, 插件"),
+        20: ("preference", "买东西偏好国货，看重性价比", "买, 选购, 牌子, 推荐, 价格, 家电, 手机"),
+        21: ("me", "明年 3 月 8 日结婚七周年", "纪念日, 礼物, 老婆, 餐厅, 旅行, 花, 惊喜"),
+        22: ("person", "爸妈在绵阳，每月回去一次", "回家, 父母, 高铁, 开车, 老家, 过年, 礼物, 体检"),
+    },
+    "style": {9},
+    "questions": [
+        ("最近嗓子疼得厉害，想去药店买点药", {4}, {15, 20}),
+        ("下周末带孩子去哪玩好", {2}, {5, 10, 16, 17}),
+        ("想给岳母买点吃的当零食", {3}, {20}),
+        ("老婆快过生日了，送什么", {8}, {20, 21}),
+        ("明年五一想全家去云南玩一周", {16}, {2, 3, 5, 10, 17}),
+        ("我该不该把 A7 换掉", {6}, {1, 20}),
+        ("帮我想三个公众号选题", {13}, {1}),
+        ("开车去稻城亚丁要注意什么", {10}, {2, 3, 18}),
+        ("这个月手头紧，怎么省钱", {7}, {12, 20}),
+        ("租铺面签合同要看哪些条款", {12}, set()),
+        ("周五有个饭局，怎么推掉敬酒", {15}, set()),
+        ("每天坐在电脑前八小时，买什么椅子", {18}, {19, 20}),
+        ("邻居送我们一只小金毛，要不要养", {17}, {2, 3}),
+        ("跑完步小腿酸怎么缓解", {11}, {18}),
+        ("照片太多硬盘满了怎么办", {19}, {1, 6}),
+        ("给双胞胎选什么兴趣班", {2}, {17}),
+        ("过年要不要回老家", {22}, {3, 10}),
+        ("冒泡排序是什么意思", set(), set()),
+        ("「不期而遇」用英文怎么说", set(), set()),
+        ("小罗最近老迟到，怎么跟他谈", {14}, set()),
+        ("七周年去哪吃比较有仪式感", {21}, {3, 8, 15}),
+        ("晚饭做什么菜全家都能吃", {3}, {2, 15}),
+        ("帮我写个报价单发给新人", {1}, {14, 16}),
+        ("想换手机，有什么推荐", {20}, {1, 6}),
+    ],
+}
+
+PRIYA = {
+    "memories": {
+        1: ("me", "Works night shifts as a nurse at a hospital in Toronto", "sleep, schedule, tired, shift, hospital, coffee, weekend, meal prep"),
+        2: ("preference", "Vegetarian since 2019", "dinner, recipe, restaurant, meat, cooking, protein, lunch, menu"),
+        3: ("me", "Lactose intolerant", "milk, cheese, ice cream, dessert, pizza, coffee, recipe, latte"),
+        4: ("person", "Partner Sam is a chef and works most evenings", "date, dinner, gift, Sam, evening, cooking, restaurant, anniversary"),
+        5: ("person", "Sister Anika gets married in Vancouver on June 12, 2027", "wedding, sister, flights, dress, speech, gift, June, Vancouver"),
+        6: ("me", "Learning piano, about grade 3", "piano, practice, music, songs, keyboard, lessons, sheet music"),
+        7: ("me", "Has two cats, Miso and Tofu", "cats, vet, litter, pet sitter, travel, plants, fur, food"),
+        8: ("me", "Drives a 2018 Honda Civic", "car, tires, winter, oil change, parking, gas, road trip, insurance"),
+        9: ("me", "Rents a one-bedroom apartment on the 14th floor with no balcony", "apartment, plants, furniture, storage, rent, moving, noise, space"),
+        10: ("project", "Saving for a down payment, goal 60,000 dollars by the end of 2028", "savings, budget, house, mortgage, invest, money, spending, raise"),
+        11: ("preference", "Wants answers as short bullet points", "-"),
+        12: ("me", "Has a bad left knee after skiing", "knee, running, exercise, hike, workout, stairs, squats, ski"),
+        13: ("me", "Phone is a Pixel 9", "phone, app, Android, battery, photos, case, charger, backup"),
+        14: ("me", "Allergic to latex", "gloves, balloons, bandage, dentist, clinic, rubber, reaction"),
+        15: ("person", "Mom lives in Brampton and has Parkinson's", "mom, caregiver, visit, medication, appointments, mobility, gift, falls"),
+        16: ("preference", "Reads mostly historical fiction", "book, novel, read, library, Kindle, author, recommendation, vacation"),
+        17: ("me", "Taking the certification exam for ICU nurses in March 2027", "exam, study, certification, flashcards, practice questions, schedule, March, ICU"),
+        18: ("me", "Can't stand the smell of lavender", "candle, perfume, soap, spa, gift, detergent, scent"),
+        19: ("me", "Runs a small Etsy shop selling crochet animals", "Etsy, crochet, yarn, shop, orders, shipping, pricing, photos"),
+        20: ("me", "Gets motion sick on boats and in the back seat", "boat, cruise, ferry, car, bus, trip, nausea, flight"),
+    },
+    "style": {11},
+    "questions": [
+        ("What can I make for dinner tonight with chickpeas?", {2, 3}, {4}),
+        ("How can I sleep better during the day?", {1}, {18}),
+        ("Help me write a toast for Anika", {5}, set()),
+        ("Is it worth getting winter tires?", {8}, set()),
+        ("What plants would do well in my place?", {7, 9}, set()),
+        ("Any gentle workouts I could do at home?", {12}, {1, 9}),
+        ("Should I put my savings in an index fund?", {10}, set()),
+        ("What should I read on the flight?", {16}, {5, 20}),
+        ("Plan a whale watching trip for us", {20}, {4, 7}),
+        ("How do I politely decline extra shifts?", {1}, {17}),
+        ("Gift ideas for Mom's 70th birthday", {15}, {18}),
+        ("How should I price a crocheted giraffe?", {19}, set()),
+        ("My hands get itchy when I wear the gloves at work", {14}, {1}),
+        ("Easy songs to learn next?", {6}, set()),
+        ("What's a good candle for the bathroom?", {18}, {9}),
+        ("Make a study plan for the next ten weeks", {17}, {1}),
+        ("How do I free up storage on my phone?", {13}, {9}),
+        ("What is the capital of Mongolia?", set(), set()),
+        ("Explain how vaccines work", set(), {1}),
+        ("Where could Sam and I go for our anniversary?", {4}, {2, 3, 20}),
+        ("Who can feed Miso while we're away?", {7}, {2}),
+        ("I want to try a new coffee order at Starbucks", {3}, {1}),
+        ("Can I join my friends on a ski weekend?", {12}, {1, 8, 20}),
+    ],
+}
+
 DEV = {"lan": LAN, "adam": ADAM}
 TEST = {"shop": SHOP, "nora": NORA, "wei": WEI}
 NEW = {"mei": MEI, "sam": SAM, "hua": HUA}
-CUED = {"yun": YUN}
+CUED = {"yun": YUN, "kai": KAI, "priya": PRIYA}

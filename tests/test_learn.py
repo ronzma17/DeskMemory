@@ -240,6 +240,16 @@ def test_cues_are_written_once_for_what_was_added_by_hand(store, learner, ai):
     assert learner.round() and len(ai.asked) == 1
 
 
+def test_turned_off_nothing_goes_to_the_ai(store, learner, ai):
+    memories.add(store, "有糖尿病")
+    memories.set_prefs(store, {"diary": True, "use": False})
+    summary(store, (date.today() - timedelta(days=1)).isoformat(), "上午整理海运报价。")
+    say(store, learner, "我妈不吃辣，去哪吃好")
+    assert learner.round() and not ai.asked
+    memories.set_prefs(store, {"use": True})
+    assert learner.round() and [b["task"] for b in ai.asked] == ["chat", "day", "cues"]
+
+
 def test_imports_get_their_cues_in_batches(store, learner, ai):
     memories.add_many(store, [{"text": f"第 {i} 件事"} for i in range(70)], "import:chatgpt")
     ai.replies = [{str(i): ["词"] for i in range(1, 31)} for _ in range(3)]

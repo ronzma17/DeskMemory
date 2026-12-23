@@ -140,8 +140,9 @@ class Learner:
         from .ask import ProviderError
         prefs = memories.prefs(self.store)
         month = datetime.now(timezone.utc).strftime("%Y-%m")
-        if self.full == month or not (self.queue() or self._uncued() or prefs["diary"] and self._unread()):
-            return True
+        if not prefs["use"] or self.full == month or not (
+                self.queue() or self._uncued() or prefs["diary"] and self._unread()):
+            return True                        # nothing to do, or turned off: then nothing goes to the AI
         provider, may = self.connect(asked)
         if provider is None or self._closed:
             return False
