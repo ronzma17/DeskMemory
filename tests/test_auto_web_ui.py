@@ -66,3 +66,26 @@ def test_choice_confirmation_and_sources(browser, tmp_path, monkeypatch):
         send("不要联网，周一呢？")
         playwright.expect(page.locator("#ans3")).to_contain_text("21:30")
         assert len(queries) == 2
+
+
+def test_code_tables_and_copying(browser, tmp_path):
+    answer = ("Run **`pip list`** first, *not* later. It's [what's new] in C#.\n\n```python\n# not a heading\n"
+              "if a > 3 and x != \"a**b\":\n    print(x)  # [#12]\n```\n\n| Plan | Price |\n|---|---:|\n| A | $1 |\n"
+              "| <b>B</b> |\n\n- one\n  - two\n\n2 * 3 * 4 = 24, see [site](https://example.org/a) and [#7]")
+    with _desktop(browser, tmp_path) as (page, api):
+        page.evaluate("a => { thread = [{q:'q', answer:a, s:1, model:'demo'}]; renderChat(); }", answer)
+        shown = page.locator("#ans0")
+        code = '# not a heading\nif a > 3 and x != "a**b":\n    print(x)  # [#12]'
+        assert shown.locator(".acode pre").evaluate("e => e.textContent") == code
+        assert shown.locator("th").all_inner_texts() == ["Plan", "Price"]
+        assert shown.locator("td").all_inner_texts() == ["A", "$1", "<b>B</b>", ""]
+        assert shown.locator("b code").inner_text() == "pip list" and shown.locator("i").inner_text() == "not"
+        assert shown.locator("a").all_inner_texts() == ["#7"] and "[what's new] in C#" in shown.inner_text()
+        assert "2 * 3 * 4 = 24, see site (https://example.org/a)" in shown.inner_text()
+        page.evaluate("navigator.clipboard.writeText = async text => { window.copied = text; }")
+        shown.locator("[data-code]").click()
+        assert page.evaluate("copied") == code
+        page.click('[data-copy="0"]')
+        copied = page.evaluate("copied")
+        assert code in copied and "2 * 3 * 4 = 24" in copied and "in C#." in copied
+        assert "```" not in copied and "**`" not in copied and "[#7]" not in copied
