@@ -1001,6 +1001,28 @@
   .imitem label { flex:1; min-width:0; overflow-wrap:anywhere; }
   .imitem small { color:var(--muted); white-space:nowrap; }
   .imfoot { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:16px; }
+  /* ==== what the AI remembers (12-23) ==== */
+  #modalBody:has(.mmbox) { width:min(660px,100%); max-width:660px; display:flex; max-height:calc(100vh / var(--z, 1) - 36px); overflow-y:auto; }
+  .mmbox { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; }
+  .mmbox > * { flex:none; }
+  .mmbox h1 { font-size:20px; margin:0 0 4px; }
+  .mmbox > p { margin:0 0 8px; line-height:1.55; }
+  .mmbox .opt { border-bottom:1px solid var(--line); padding:9px 0; margin:0; }
+  .mmbox .opt small { display:block; color:var(--muted); font-size:12.5px; line-height:1.5; }
+  .mmtools { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:12px; }
+  .mmtools[hidden], #mmQ[hidden] { display:none; } #mmDone { margin-left:auto; }
+  .mmtools .inp { flex:1; min-width:200px; margin:0; } #mmQ { margin:10px 0 0; }
+  .mmbox > #mmList { flex:1 1 auto; min-height:150px; overflow-y:auto; margin-top:14px; padding-right:4px; border-top:1px solid var(--line); }
+  #mmList h2 { font-size:13px; margin:14px 0 6px; color:var(--muted); }
+  .mmrow { display:flex; align-items:center; gap:12px; border:1.5px solid var(--edge); border-radius:10px; background:var(--panel); padding:8px 10px 8px 13px; margin-bottom:7px; }
+  .mmrow > span, .mmrow > textarea { flex:1; min-width:0; font-size:14px; line-height:1.5; overflow-wrap:anywhere; }
+  .mmrow > textarea { margin:0; resize:vertical; }
+  .mmrow > small { color:var(--muted); font-size:12.5px; text-align:right; }
+  .mmrow > div { display:flex; gap:6px; flex:none; }
+  .mmrow .btn { white-space:nowrap; } .mmrow .btn svg { width:14px; height:14px; display:block; }
+  .mmrow.flash { animation: gHere 2.2s ease-out; }
+  .mmempty { padding:26px 8px; text-align:center; line-height:1.7; }
+  @media (max-width:620px) { .mmrow { flex-wrap:wrap; } .mmrow > span, .mmrow > textarea { flex-basis:100%; } .mmrow > small { flex:1; text-align:left; } }
 
   /* ==== "pixel desk" look (12-04): paper, ink outlines, hard shadows; pink only on the brain ==== */
   :root { --bg: #F6F3EC; --panel: #FFFFFF; --ink: #1E1530; --muted: #5E5670; --line: #DDD6C8;
@@ -2887,7 +2909,10 @@
   .webConfirm .row { display:flex; gap:8px; margin-top:10px }
   .webTurns { margin:10px 0 4px; padding:9px 12px; border:1.5px solid var(--line); border-radius:8px; background:var(--paper);
     font-size:13px; line-height:1.7; overflow-wrap:anywhere }
-  .webTurns summary { cursor:pointer; font-weight:600 }
+  .drew { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px } .drew .btn { display:inline-flex; align-items:center; gap:5px }
+  .drew [aria-expanded=true] .chev { transform:rotate(180deg) } .webTurns[hidden] { display:none } .webTurns > .sbtn { margin-top:8px }
+  .memLine { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:10px; font-size:13.5px }
+  .memLine .said { text-align:left; white-space:normal; overflow-wrap:anywhere; max-width:100% } .memLine > span { overflow-wrap:anywhere }
   .webTurns div { margin-top:5px } .webTurns div b { display:block; font-weight:500; color:var(--ink2) }
   .webTurns div span { color:var(--muted) } .webTurns a.sbtn { text-decoration:none; color:var(--ink); margin:3px 4px 3px 0; display:inline-flex; align-items:center }
   .webSources { font-size:13px; line-height:1.8; overflow-wrap:anywhere; margin-top:10px }
@@ -4566,7 +4591,7 @@ const PRIVACY_TEXT = {
     "aiOff": "Sign in to use Ask. You can turn on automatic AI summaries and tasks in Settings → General.",
     "welOrganize": "Record with AI",
     "welLocalOnly": "Record locally only",
-    "askSharing": "Sending a question shares it, relevant records and selected attachment text with AI providers.",
+    "askSharing": "Sending a question shares it, relevant records and memories, and selected attachment text with AI providers.",
     "pvT": "Privacy",
     "pvNote": "Exclusions affect new records of the type listed. They do not erase existing records.",
     "pvSitesNote": "Skip visit and download records for these sites and subdomains. Pages can still appear in screenshots and recognized text. To avoid that, exclude the browser app or pause recording.",
@@ -4595,7 +4620,7 @@ const PRIVACY_TEXT = {
     "aiOff": "登录后即可使用「问 AI」。可在「设置 → 通用」里开启「AI 自动整理」。",
     "welOrganize": "同意记录并自动整理",
     "welLocalOnly": "仅本机记录",
-    "askSharing": "发送时会向 AI 服务商提供问题、相关记录和所选附件中的文字。",
+    "askSharing": "发送时会向 AI 服务商提供问题、相关的记录和记忆，以及所选附件中的文字。",
     "pvT": "隐私",
     "pvNote": "排除规则只影响对应类型的新记录，已有记录会保留。",
     "pvSitesNote": "跳过这些网站及子域名的访问和下载记录。网页仍可能出现在截图和识别文字里。要避开这些内容，请排除整个浏览器应用或暂停记录。",
@@ -4624,7 +4649,7 @@ const PRIVACY_TEXT = {
     "aiOff": "登入後即可使用「問 AI」。可在「設定 → 一般」裡開啟「AI 自動整理」。",
     "welOrganize": "同意記錄並自動整理",
     "welLocalOnly": "僅在本機記錄",
-    "askSharing": "傳送時會向 AI 服務商提供問題、相關記錄和所選附件中的文字。",
+    "askSharing": "傳送時會向 AI 服務商提供問題、相關的記錄和記憶，以及所選附件中的文字。",
     "pvT": "隱私",
     "pvNote": "排除規則只影響對應類型的新紀錄，已有紀錄會保留。",
     "pvSitesNote": "略過這些網站及子網域的瀏覽與下載紀錄。網頁仍可能出現在截圖和辨識文字裡。要避開這些內容，請排除整個瀏覽器應用程式或暫停記錄。",
@@ -4679,7 +4704,7 @@ const IMPORT_TEXT = {
     imK_project: "Projects",
     imK_other: "Other",
     imHave: "Already saved",
-    imRemoved: "Possible passwords or card numbers removed: {0}",
+    imRemoved: "Possible passwords, card or document numbers removed: {0}",
     imNoneSel: "Clear all",
     imAll: "Select all",
     imN: "Import {0}",
@@ -4758,11 +4783,11 @@ const IMPORT_TEXT = {
     imFromOther: "其他 AI",
     imK_me: "关于我",
     imK_preference: "偏好",
-    imK_person: "人",
+    imK_person: "身边的人",
     imK_project: "项目",
     imK_other: "其他",
     imHave: "已有",
-    imRemoved: "已去掉 {0} 处疑似密码或卡号",
+    imRemoved: "已去掉 {0} 处疑似密码、卡号或证件号",
     imNoneSel: "全不选",
     imAll: "全选",
     imN: "导入 {0} 条",
@@ -4841,11 +4866,11 @@ const IMPORT_TEXT = {
     imFromOther: "其他 AI",
     imK_me: "關於我",
     imK_preference: "偏好",
-    imK_person: "人",
+    imK_person: "身邊的人",
     imK_project: "專案",
     imK_other: "其他",
     imHave: "已有",
-    imRemoved: "已去掉 {0} 處疑似密碼或卡號",
+    imRemoved: "已去掉 {0} 處疑似密碼、卡號或證件號",
     imNoneSel: "全不選",
     imAll: "全選",
     imN: "匯入 {0} 項",
@@ -4894,6 +4919,154 @@ const IMPORT_TEXT = {
   },
 };
 for (const [lang, words] of Object.entries(IMPORT_TEXT)) Object.assign(I18N[lang], words);
+// 12-23: what the AI remembers
+const MEMORY_TEXT = {
+  en: {
+    mmT: "AI memory",
+    mmNote: "The AI takes these into account when it answers. They’re stored encrypted on this computer, and you can change or delete them at any time. Anything you add is sent to an AI provider once, to work out when it’s useful. This uses no Credits.",
+    mmUse: "Use memories in answers",
+    mmLearn: "Remember from chats",
+    mmLearnNote: "Lasting facts you mention are noted down. For health, religion and similar topics it asks you first.",
+    mmDiary: "Learn from daily summaries",
+    mmDiaryNote: "Each day’s summary is read once. What it finds waits for your OK.",
+    mmFull: "Automatic remembering has reached this month’s limit and continues next month. Answers aren’t affected.",
+    mmAdd: "Add",
+    mmAddPh: "One sentence, like: Mom doesn’t eat spicy food",
+    mmImport: "Import from another AI",
+    mmFind: "Search",
+    mmFindPh: "Search memories",
+    mmWaiting: "Waiting for your OK",
+    mmPinned: "Pinned",
+    mmPin: "Pin: used for every question",
+    mmUnpin: "Unpin",
+    mmYes: "Remember",
+    mmNo: "No",
+    mmEdit: "Edit",
+    mmEmpty: "Nothing yet. Add something, import it from another AI, or say “remember that my mom doesn’t eat spicy food” in a chat.",
+    mmNoHit: "No matching memories.",
+    mmMore: "Show more",
+    mmClear: "Delete all memories",
+    mmClearBody: "All {0} memories will be deleted. This can’t be undone. Your chats stay, and you can delete them in Chats.",
+    mmDone: "Done",
+    mmCard: "See, change or delete what the AI remembers about you.",
+    mmManage: "Manage",
+    mmCount: "Waiting for your OK: {0}.",
+    mmPrivate: "Passwords, codes, and card or document numbers can’t be saved as memories.",
+    mmGone: "This memory has already been deleted.",
+    mmByYou: "Added by you",
+    mmBySum: "From a daily summary",
+    mmByChat: "From a chat",
+    mmOnDay: "Noted in a chat on {0}",
+    mmByAI: "Imported from {0}",
+    mmByOther: "Imported from another AI",
+    mmUsed1: "Used 1 memory",
+    mmUsed: "Used {0} memories",
+    mmNew: "Remembered: {0}",
+    mmChanged: "Updated: {0}",
+    mmForgot: "Forgotten: {0}",
+    mmForgot0: "Forgot a memory",
+    mmAsk: "Remember “{0}”?",
+    mmUndone: "Undone.",
+    chOlder: "Show earlier chats",
+  },
+  "zh-Hans": {
+    mmT: "AI 记忆",
+    mmNote: "AI 回答时会参考这些内容。记忆加密存在这台电脑上，你可以随时修改或删除。新加的内容会发给 AI 服务商一次，用来判断什么时候用得上，不扣点数。",
+    mmUse: "回答时参考记忆",
+    mmLearn: "聊天时自动记住",
+    mmLearnNote: "会记下你提到的长期信息。健康、宗教这类内容会先问你。",
+    mmDiary: "从每日小结里学习",
+    mmDiaryNote: "每天的小结会读一次，学到的先放在「待确认」。",
+    mmFull: "这个月的自动记忆已到上限，下个月恢复。提问不受影响。",
+    mmAdd: "添加",
+    mmAddPh: "写一句话，比如：妈妈不吃辣",
+    mmImport: "从其他 AI 导入",
+    mmFind: "搜索",
+    mmFindPh: "搜索记忆",
+    mmWaiting: "待确认",
+    mmPinned: "置顶",
+    mmPin: "置顶：每次提问都会用到",
+    mmUnpin: "取消置顶",
+    mmYes: "记住",
+    mmNo: "不用",
+    mmEdit: "改",
+    mmEmpty: "还没有记忆。可以自己添加、从其他 AI 导入，或者在对话里说一句「记住我妈妈不吃辣」。",
+    mmNoHit: "没有找到相关的记忆。",
+    mmMore: "显示更多",
+    mmClear: "清空全部记忆",
+    mmClearBody: "会删除全部 {0} 条记忆，不能撤销。以前的对话会保留，可以在「对话」里删除。",
+    mmDone: "完成",
+    mmCard: "查看、修改或删除 AI 记住的内容。",
+    mmManage: "管理",
+    mmCount: "有 {0} 条待确认。",
+    mmPrivate: "密码、验证码、卡号和证件号不能存进记忆。",
+    mmGone: "这条记忆已经删除了。",
+    mmByYou: "手动添加",
+    mmBySum: "来自每日小结",
+    mmByChat: "聊天",
+    mmOnDay: "{0}聊天时记下",
+    mmByAI: "从 {0} 导入",
+    mmByOther: "从其他 AI 导入",
+    mmUsed1: "用到 1 条记忆",
+    mmUsed: "用到 {0} 条记忆",
+    mmNew: "记住了：{0}",
+    mmChanged: "更新了：{0}",
+    mmForgot: "忘掉了：{0}",
+    mmForgot0: "忘掉了一条记忆",
+    mmAsk: "要记住「{0}」吗？",
+    mmUndone: "已撤销。",
+    chOlder: "显示更早的对话",
+  },
+  "zh-Hant": {
+    mmT: "AI 記憶",
+    mmNote: "AI 回答時會參考這些內容。記憶加密存在這台電腦上，你可以隨時修改或刪除。新加的內容會傳給 AI 服務商一次，用來判斷什麼時候用得上，不扣點數。",
+    mmUse: "回答時參考記憶",
+    mmLearn: "聊天時自動記住",
+    mmLearnNote: "會記下你提到的長期資訊。健康、宗教這類內容會先問你。",
+    mmDiary: "從每日摘要裡學習",
+    mmDiaryNote: "每天的摘要會讀一次，學到的先放在「待確認」。",
+    mmFull: "這個月的自動記憶已達上限，下個月恢復。提問不受影響。",
+    mmAdd: "新增",
+    mmAddPh: "寫一句話，例如：媽媽不吃辣",
+    mmImport: "從其他 AI 匯入",
+    mmFind: "搜尋",
+    mmFindPh: "搜尋記憶",
+    mmWaiting: "待確認",
+    mmPinned: "置頂",
+    mmPin: "置頂：每次提問都會用到",
+    mmUnpin: "取消置頂",
+    mmYes: "記住",
+    mmNo: "不用",
+    mmEdit: "改",
+    mmEmpty: "還沒有記憶。可以自己新增、從其他 AI 匯入，或者在對話裡說一句「記住我媽媽不吃辣」。",
+    mmNoHit: "沒有找到相關的記憶。",
+    mmMore: "顯示更多",
+    mmClear: "清空全部記憶",
+    mmClearBody: "會刪除全部 {0} 項記憶，不能復原。以前的對話會保留，可以在「對話」裡刪除。",
+    mmDone: "完成",
+    mmCard: "查看、修改或刪除 AI 記住的內容。",
+    mmManage: "管理",
+    mmCount: "有 {0} 項待確認。",
+    mmPrivate: "密碼、驗證碼、卡號和證件號不能存進記憶。",
+    mmGone: "這項記憶已經刪除了。",
+    mmByYou: "手動新增",
+    mmBySum: "來自每日摘要",
+    mmByChat: "聊天",
+    mmOnDay: "{0}聊天時記下",
+    mmByAI: "從 {0} 匯入",
+    mmByOther: "從其他 AI 匯入",
+    mmUsed1: "用到 1 項記憶",
+    mmUsed: "用到 {0} 項記憶",
+    mmNew: "記住了：{0}",
+    mmChanged: "更新了：{0}",
+    mmForgot: "忘掉了：{0}",
+    mmForgot0: "忘掉了一項記憶",
+    mmAsk: "要記住「{0}」嗎？",
+    mmUndone: "已復原。",
+    chOlder: "顯示更早的對話",
+  },
+};
+for (const [lang, words] of Object.entries(MEMORY_TEXT)) Object.assign(I18N[lang], words);
 let LANG = "en";
 const t = (k, ...a) => { const v = (I18N[LANG] || I18N.en)[k] ?? I18N.en[k] ?? k;
   return Array.isArray(v) ? v : String(v).replace(/\{(\d)\}/g, (_, i) => a[+i] ?? ""); };
@@ -6388,6 +6561,10 @@ function chatWaitText(stage) {
     search_web: ["Checking browsing history", "正在查找浏览记录", "正在搜尋瀏覽記錄"],
     search_notes: ["Searching notes", "正在查找笔记", "正在搜尋筆記"],
     search_public_web: ["Searching the web", "正在联网搜索", "正在聯網搜尋"],
+    recall_memories: ["Going through its memories", "正在查看记忆", "正在查看記憶"],
+    save_memory: ["Noting that down", "正在记下来", "正在記下來"],
+    forget_memory: ["Forgetting that", "正在删掉这条记忆", "正在刪掉這項記憶"],
+    search_past_chats: ["Looking through earlier chats", "正在查找以前的对话", "正在查找以前的對話"],
     confirm_web: ["Search the web for this?", "可以上网查这个吗？", "可以上網查這個嗎？"],
     review: ["Reviewing results", "正在整理查找结果", "正在整理搜尋結果"]
   };
@@ -6546,6 +6723,7 @@ async function resumeTurn(x) {
     mine[k] = turn;
     if (cid === chatId && mine !== thread && (thread[k]?.pending || thread[k]?.resume_id === x.resume_id)) thread[k] = turn;
     if (page !== "chats" || cid !== chatId) unseen[cid] = true;
+    if (turn.noting) watchNoted(cid, turn.ts);
     loadMe(true);
   } finally {
     if (pending && mine[k] === pending) mine[k] = x;
@@ -6576,19 +6754,19 @@ function turnHtml(x, k) {
 
   return mine + `<div class="bot" data-k="${k}">
       <div class="answer" id="ans${k}">${answerHtml(x) || t("noAnswer")}</div>
-      <div class="after">
+      <div class="after"><div class="drewOn">${drewOn(x)}</div>
         <div class="tools2"><button class="ic" data-speak="${k}" title="${t("readAloud")}" aria-label="${t("readAloud")}">${SPEAK}</button>
           <button class="ic" data-copy="${k}" title="${t("copy")}" aria-label="${t("copy")}">${COPY}</button>
           <span class="meta">${esc(x.model || "")} · ${t("secs", x.s)}${x.points != null ? " · " + t("points", x.points) : ""}</span></div>
-        ${webTurns(x)}${x.online ? webEvidence(x) : clipResults(x.clips) + jumpHtml(x, k)}
-      </div></div>`;
+        ${x.online ? webEvidence(x) : clipResults(x.clips) + jumpHtml(x, k)}
+        <div class="memNoted" role="status">${memNoted(x)}</div></div></div>`;
 }
 const SPEAK = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>`;
 const STOP = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>`;
 const COPY = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>`;
 // 12-10: pinned chats are a section of their own, in the order you drag them into
 // (the others stay newest first, so the chat you just used is easy to find)
-let chatDrag = null;
+let chatDrag = null, chatsShown = 300;
 function wireChatDrag() {
   const clear = () => document.querySelectorAll(".chi.dropb, .chi.dropa").forEach(x => x.classList.remove("dropb", "dropa"));
   const side = (e, el) => { const r = el.getBoundingClientRect(); return e.clientY < r.top + r.height / 2 ? "b" : "a"; };
@@ -6612,13 +6790,14 @@ function renderChat(pending, typeLast) {
   if (ctxOpen?.dataset.for === "chatUsage") closeCtx();
   const needSignIn = me && !me.signed_in && !me.own_key;
   const firstOther = chatList.findIndex(c => !c.pinned);
-  const list = chatList.map((c, i) => `${i === 0 && c.pinned ? `<div class="chgrp" title="${t("chDragHint")}">${cxIcon("📌")}${t("chPinned")}</div>` : ""}${i === firstOther && firstOther > 0 ? `<div class="chgrp">${t("chRecent")}</div>` : ""}<div class="chi${c.id === chatId ? " on" : ""}${unseen[c.id] ? " fresh" : ""}${c.pinned ? " pinned" : ""}" data-id="${esc(c.id)}"${c.pinned ? " data-sortable" : ""}><button class="cht" data-open="${esc(c.id)}">
+  const list = chatList.slice(0, chatsShown).map((c, i) => `${i === 0 && c.pinned ? `<div class="chgrp" title="${t("chDragHint")}">${cxIcon("📌")}${t("chPinned")}</div>` : ""}${i === firstOther && firstOther > 0 ? `<div class="chgrp">${t("chRecent")}</div>` : ""}<div class="chi${c.id === chatId ? " on" : ""}${unseen[c.id] ? " fresh" : ""}${c.pinned ? " pinned" : ""}" data-id="${esc(c.id)}"${c.pinned ? " data-sortable" : ""}><button class="cht" data-open="${esc(c.id)}">
       <b class="ellip">${c.pinned ? `<span class="pin" aria-hidden="true">${cxIcon("📌")}</span>` : ""}${esc(c.title || "…")}</b><span>${asking[c.id] || c.busy ? `${t("answering")}<i class="dots"></i>` : fmt(c.updated)}</span></button>
       <button class="ic chmore" data-menu="${esc(c.id)}" title="${t("chMenu")}" aria-label="${t("chMenu")}" aria-haspopup="menu">⋯</button>${c.pinned ? grip() : ""}</div>`).join("");
   const turns = thread.map(turnHtml).join("");
   mainFor("chats").innerHTML = `<div class="chatpage">
     <aside class="chatlist"><button class="btn dark" id="cNew" style="width:100%">+ ${t("newChat")}</button>
-      <div class="chis">${list || `<div class="small" style="padding:10px 4px">${t("noChats")}</div>`}</div></aside>
+      <div class="chis">${list || `<div class="small" style="padding:10px 4px">${t("noChats")}</div>`}
+        ${chatList.length > chatsShown ? `<button type="button" class="sbtn" id="chOlder">${t("chOlder")}</button>` : ""}</div></aside>
     <section class="chatmain">
       <div class="chat" id="chatScroll">${turns || (pending ? "" : `<div class="empty">${statusArt(26)}${t("askHello")}${needSignIn ? `<br><br><button class="btn dark" id="chatSignIn">${t("signIn")}</button>` : ""}</div>`)}
         ${pending ? `<div class="me">${esc(pending)}</div><div class="bot">${chatWait()}</div>` : ""}</div>
@@ -6646,6 +6825,10 @@ function renderChat(pending, typeLast) {
   $("cNew").onclick = () => { if (blockAI()) return; stopSpeaking(); newChat(); renderChat(); $("cIn").focus(); };
   document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { stopSpeaking(); showChats(b.dataset.open).catch(showErr); });
   wireChatDrag();
+  if ($("chOlder")) $("chOlder").onclick = () => {
+    const at = document.querySelector(".chis").scrollTop;
+    chatsShown += 300; renderChat(); document.querySelector(".chis").scrollTop = at;
+  };
   document.querySelectorAll("[data-menu]").forEach(b => b.onclick = (e) => { e.stopPropagation(); chatMenu(b); });
   const box = $("cIn");
   keepDraft(box, "chat:" + chatId);
@@ -6787,10 +6970,17 @@ function webEvidence(x) {
   const frame = x.widget ? `<iframe title="Google Search" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" srcdoc="${esc(policy+x.widget)}"></iframe>` : "";
   return `<section class="webSources"><b>${t("webSearch")}</b> ${links}${frame}</section>`;
 }
+// What an answer drew on: a button each for memories and the web, which show the details in place.
+function drewOn(x) {
+  const parts = [memUsed(x), webTurns(x)].filter(Boolean);
+  if (!parts.length) return "";
+  return `<div class="drew">${parts.map(([label, , open], i) => `<button type="button" class="btn sm" data-drew="${i}" aria-expanded="${open}">${label}${ASKCHEV}</button>`).join("")}</div>
+    ${parts.map(([, rows, open]) => `<div class="webTurns"${open ? "" : " hidden"}>${rows}</div>`).join("")}`;
+}
 // Automatic searches: what left this computer and which pages came back.
 function webTurns(x) {
   const runs = (Array.isArray(x.web) ? x.web : []).filter(w => !w.declined);
-  if (!runs.length) return "";
+  if (!runs.length) return null;
   const rows = runs.map(w => {
     const links = (w.sites || []).filter(s => /^https:\/\//i.test(s.url)).map(s =>
       `<a class="sbtn" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" title="${esc(s.title)}">${esc(new URL(s.url).hostname.replace(/^www\./,""))}</a>`).join(" ");
@@ -6799,9 +6989,219 @@ function webTurns(x) {
       localPrice("Nothing reliable found", "没找到可靠来源", "沒找到可靠來源"))}</span></div>`;
   }).join("");
   const n = runs.filter(w => !w.failed).length;
-  return `<details class="webTurns" open><summary>${!n ? localPrice("Couldn’t search the web", "这次没能联网", "這次沒能聯網") :
+  return [!n ? localPrice("Couldn’t search the web", "这次没能联网", "這次沒能聯網") :
     n === 1 ? localPrice("Searched the web once", "联网查了 1 次", "聯網查了 1 次") :
-    localPrice(`Searched the web ${n} times`, `联网查了 ${n} 次`, `聯網查了 ${n} 次`)}</summary>${rows}</details>`;
+    localPrice(`Searched the web ${n} times`, `联网查了 ${n} 次`, `聯網查了 ${n} 次`), rows, true];
+}
+// ---- what the AI remembers (12-23). The words come from the encrypted database each time; nothing is kept in the page.
+function memDay(d) {
+  const [y, m, day] = d.split("-").map(Number), old = y !== new Date().getFullYear();
+  return LANG === "en" ? new Date(y, m - 1, day).toLocaleDateString("en-US", { month:"short", day:"numeric", ...(old ? { year:"numeric" } : {}) })
+    : `${old ? y + " 年 " : ""}${m} 月 ${day} 日`;
+}
+function memFrom(m, dated) {
+  if (m.source.startsWith("import:")) return IM_AI[m.source.slice(7)]?.[0] ? t("mmByAI", IM_AI[m.source.slice(7)][0]) : t("mmByOther");
+  return m.source === "manual" ? t("mmByYou") : m.source === "diary" ? t("mmBySum") : dated ? t("mmOnDay", memDay(m.day)) : t("mmByChat");
+}
+function memUsed(x) {
+  const used = x.mem?.used || [];
+  return used.length ? [t(used.length === 1 ? "mmUsed1" : "mmUsed", used.length),
+    used.map(m => `<div>${esc(m.text)}<span> · ${esc(memFrom(m, true))}</span></div>`).join("") +
+      `<button type="button" class="sbtn" data-mem="open" data-id="${esc(used[0].id)}">${t("mmManage")}</button>`, false] : null;
+}
+function memNoted(x) {
+  return (x.mem?.changes || []).map((c, i) => {
+    const asks = c.status === "pending";
+    const words = asks ? t("mmAsk", c.text) : c.op === "forgot" ? c.text ? t("mmForgot", c.text) : t("mmForgot0") : t(c.op === "new" ? "mmNew" : "mmChanged", c.text);
+    const button = (act, label, cls = "") => `<button type="button" class="btn sm${cls}" data-mem="${act}">${label}</button>`;
+    return `<div class="memLine" data-i="${i}">${asks ? `<span>${esc(words)}</span>${button("accept", t("mmYes"), " dark")}${button("delete", t("mmNo"))}`
+      : button("open", esc(words), " said") + (c.undo ? button("undo", t("tdUndo")) : "")}</div>`;
+  }).join("");
+}
+function paintMem(x, all) {
+  const bot = document.querySelector(`#chatScroll .bot[data-k="${thread.indexOf(x)}"]`), sc = $("chatScroll");
+  if (!bot) return;
+  const atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 30;
+  if (all) bot.querySelector(".drewOn").innerHTML = drewOn(x);
+  bot.querySelector(".memNoted").innerHTML = memNoted(x);
+  if (atEnd) sc.scrollTop = sc.scrollHeight;
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest?.("#chatScroll [data-drew], #chatScroll [data-mem]");
+  if (!b) return;
+  if (b.dataset.mem) return memAct(b).catch(showErr);
+  const box = b.closest(".drewOn").querySelectorAll(".webTurns")[+b.dataset.drew];
+  box.hidden = !box.hidden;
+  b.setAttribute("aria-expanded", String(!box.hidden));
+});
+async function memAct(b) {
+  const x = thread[+b.closest(".bot").dataset.k], c = x?.mem?.changes[+b.closest(".memLine")?.dataset.i], act = b.dataset.mem;
+  if (act === "open") return memoryBox(b.dataset.id || c?.op !== "forgot" && c?.id);
+  if (!c) return;
+  b.disabled = true;
+  const r = await api("/api/memories", act === "undo" ? { op:"undo", what:c.op, id:c.id, was:c.was, c:chatId } : { op:act, id:c.id }).catch(() => null);
+  if (!r) { b.disabled = false; return toast(t("tryLater")); }
+  if (act === "accept") c.status = "active";
+  else x.mem.changes.splice(x.mem.changes.indexOf(c), 1);
+  paintMem(x);
+  if (act === "undo") toast(t("mmUndone"));
+}
+// Max: what the AI notes down from your message comes a moment after its answer.
+async function watchNoted(cid, ts) {
+  for (const pause of [1500, 1500, 2000, 3000, 5000, 8000, 12000, 20000]) {
+    await new Promise(r => setTimeout(r, pause));
+    const r = await api(`/api/memories/noted?c=${encodeURIComponent(cid)}&ts=${ts}`).catch(() => null);
+    if (r?.busy) continue;
+    const x = r && cid === chatId && thread.find(y => y.ts === ts);
+    if (x) { x.mem = r.mem; paintMem(x); }
+    return;
+  }
+}
+// A memory was changed or deleted in its window: the answers that show it follow.
+async function memRefresh() {
+  if (page !== "chats" || !thread.some(x => x.mem)) return;
+  const cid = chatId, c = await api(`/api/chat?id=${encodeURIComponent(cid)}`).catch(() => null);
+  if (cid !== chatId || !c?.turns) return;
+  for (const x of thread) {
+    const now = x.mem && c.turns.find(y => y.ts === x.ts);
+    if (now?.mem) { x.mem = now.mem; paintMem(x, true); }
+  }
+}
+const MEM_KINDS = ["me", "preference", "person", "project", "other"], MEM_STEP = 200;
+async function memoryBox(at) {
+  let data = await api("/api/memories").catch(() => null);
+  if (!data) return toast(t("tryLater"));
+  let editing = "", shown = MEM_STEP;
+  const may = (me?.features || []).includes("auto_memory");
+  const choice = (key, label, note) => `<label class="opt"><input type="checkbox" data-pref="${key}">${t(label)}${note ? ` ${MAX}<small>${t(note)}</small>` : ""}</label>`;
+  $("modalBody").innerHTML = `<div class="mmbox"><h1>${t("mmT")}</h1><p class="meta">${t("mmNote")}</p>
+    ${choice("use", "mmUse")}${choice("learn", "mmLearn", "mmLearnNote")}${choice("diary", "mmDiary", "mmDiaryNote")}
+    ${data.full ? `<p class="meta">${t("mmFull")}</p>` : ""}
+    <div class="mmtools"><button type="button" class="btn sm dark" id="mmAdd" aria-expanded="false">+ ${t("mmAdd")}</button>
+      <button type="button" class="btn sm" id="mmImport">${t("mmImport")}</button><button type="button" class="btn sm" id="mmFind" aria-expanded="false">${t("mmFind")}</button></div>
+    <form class="mmtools" id="mmNew" hidden><input class="inp" maxlength="300" placeholder="${esc(t("mmAddPh"))}" aria-label="${esc(t("mmAddPh"))}">
+      <button class="btn sm dark">${t("save")}</button></form>
+    <input class="inp" id="mmQ" type="search" placeholder="${esc(t("mmFindPh"))}" aria-label="${esc(t("mmFindPh"))}" hidden>
+    <div id="mmList"></div>
+    <div class="imfoot"><button type="button" class="btn" id="mmClear">${t("mmClear")}</button><button type="button" class="btn dark" id="mmDone">${t("mmDone")}</button></div></div>`;
+  const box = $("modalBody").firstElementChild, list = $("mmList"), find = $("mmQ"), add = $("mmNew").querySelector("input");
+  const row = (m) => {
+    const act = (op, label, cls = "", more = "") => `<button type="button" class="btn sm${cls}" data-act="${op}" ${more}>${label}</button>`;
+    const pin = esc(t(m.pinned ? "mmUnpin" : "mmPin"));
+    return `<div class="mmrow" data-id="${esc(m.id)}">${editing === m.id ? `<textarea class="inp" rows="2" maxlength="300">${esc(m.text)}</textarea>` : `<span>${esc(m.text)}</span>`}
+      <small title="${esc(m.day)}">${esc(memFrom(m))}</small><div>${m.status === "pending" ? act("accept", t("mmYes"), " dark") + act("delete", t("mmNo"))
+        : act("pin", cxIcon("📌"), m.pinned ? " dark" : "", `aria-pressed="${!!m.pinned}" title="${pin}" aria-label="${pin}"`) + act("edit", t("mmEdit")) + act("delete", t("del"))}</div></div>`;
+  };
+  const draw = () => {
+    const words = find.hidden ? [] : find.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const fits = (m) => words.every(w => m.text.toLowerCase().includes(w));
+    const all = data.memories.filter(fits), groups = [["mmWaiting", data.pending.filter(fits)], ["mmPinned", all.filter(m => m.pinned)],
+      ...MEM_KINDS.map(k => ["imK_" + k, all.filter(m => !m.pinned && m.kind === k)])];
+    let left = shown;
+    const keep = list.scrollTop;
+    list.innerHTML = groups.filter(([, rows]) => rows.length).map(([name, rows]) => {
+      const now = rows.slice(0, Math.max(0, left)); left -= rows.length;
+      return now.length ? `<h2>${t(name)} · ${rows.length}</h2>${now.map(row).join("")}` : "";
+    }).join("") || `<p class="meta mmempty">${t(words.length ? "mmNoHit" : "mmEmpty")}</p>`;
+    if (left < 0) list.insertAdjacentHTML("beforeend", `<button type="button" class="btn sm" data-act="more">${t("mmMore")}</button>`);
+    list.scrollTop = keep;
+    $("mmClear").hidden = !data.memories.length && !data.pending.length;
+    box.querySelectorAll("[data-pref]").forEach(i => {
+      const key = i.dataset.pref;
+      i.checked = data.prefs[key] && (key === "use" || may);
+      i.disabled = key !== "use" && !data.prefs.use;
+    });
+    const edit = list.querySelector("textarea");
+    if (edit) wireEdit(edit);
+  };
+  const send = async (body) => {
+    const r = await api("/api/memories", body).catch(() => null);
+    if (r && !r.error) { data = r; return r; }
+    toast(t(r?.error === "private" ? "mmPrivate" : r?.error === "gone" ? "mmGone" : "tryLater"));
+    return null;
+  };
+  const wireEdit = (el) => {
+    const id = editing, before = el.value;
+    const end = () => { if (editing === id) editing = ""; if (box.isConnected) draw(); };
+    const save = async () => {
+      if (!el.value.trim() || el.value === before) return end();
+      if (await send({ op:"edit", id, text:el.value })) return end();
+      if (el.isConnected) autoSave(el, save);           // what you typed stays, to put right
+    };
+    autoSave(el, save);
+    el.onkeydown = (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); el.blur(); }
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); el._noSave(); end(); }
+    };
+    el.focus(); el.setSelectionRange(before.length, before.length);
+  };
+  list.onclick = async (e) => {
+    const b = e.target.closest("[data-act]"), id = b?.closest(".mmrow")?.dataset.id, op = b?.dataset.act;
+    if (!b) return;
+    if (op === "more") { shown += MEM_STEP; return draw(); }
+    if (op === "edit") { editing = id; return draw(); }
+    b.disabled = true;
+    const r = await send({ op, id, ...(op === "pin" ? { on:b.getAttribute("aria-pressed") !== "true" } : {}) });
+    if (box.isConnected) draw();
+    if (r && op === "delete" && r.undo) toastLink(t("tdDeleted"), t("tdUndo"), async () => {
+      if (await send({ op:"undo", was:r.undo }) && box.isConnected) draw();
+    });
+  };
+  const open = (button, el, field) => button.onclick = () => {
+    el.hidden = !el.hidden;
+    button.setAttribute("aria-expanded", String(!el.hidden));
+    if (!el.hidden) field.focus();
+    if (el === find) draw();
+  };
+  open($("mmAdd"), $("mmNew"), add);
+  open($("mmFind"), find, find);
+  keepDraft(add, "memory");
+  find.oninput = () => { shown = MEM_STEP; draw(); };
+  $("mmNew").onsubmit = async (e) => {
+    e.preventDefault();
+    if (!add.value.trim()) return;
+    const r = await send({ op:"add", text:add.value });
+    if (!r) return;
+    delete drafts.memory; add.value = "";
+    if (box.isConnected) { draw(); point(r.id); add.focus(); }
+  };
+  $("mmImport").onclick = () => importAI("memory");
+  box.querySelectorAll("[data-pref]").forEach(i => i.onchange = async () => {
+    const key = i.dataset.pref;
+    if (key !== "use" && !may) {
+      i.checked = false; $("modal").classList.remove("on", "top");
+      return freePlan() || !me?.signed_in ? needPro() : openSettings("sub");
+    }
+    await send({ op:"prefs", prefs:{ [key]:i.checked } });
+    if (box.isConnected) draw();
+  });
+  $("mmClear").onclick = async () => {
+    if (!await privacyChoice(t("mmClear"), t("mmClearBody", data.memories.length + data.pending.length), t("mmClear"), t("cancel"))) return;
+    if (await send({ op:"clear" }) && box.isConnected) draw();
+  };
+  $("mmDone").onclick = () => $("modal").classList.remove("on", "top");
+  const point = (id) => {
+    const el = [...list.querySelectorAll(".mmrow")].find(r => r.dataset.id === id);
+    if (el) { el.scrollIntoView({ block:"center" }); el.classList.add("flash"); }
+  };
+  $("modal").classList.add("on");
+  draw();
+  if (at) {
+    if ([...data.pending, ...data.memories].findIndex(m => m.id === at) >= shown) { shown = Infinity; draw(); }
+    point(at);
+  }
+  const closed = new MutationObserver(() => {
+    if ($("modal").classList.contains("on") && box.isConnected) return;
+    closed.disconnect(); memRefresh(); paintMemCard();
+  });
+  closed.observe($("modal"), { attributes:true, attributeFilter:["class"] });
+  closed.observe($("modalBody"), { childList:true });
+}
+// Settings > General: how many wait for a yes
+async function paintMemCard() {
+  if (!$("mmWait")) return;
+  const data = await api("/api/memories").catch(() => null), n = data?.pending.length;
+  if ($("mmWait")) $("mmWait").textContent = n ? t("mmCount", n) : "";
 }
 async function ask(q, fromQuick = false, online = false, fromTop = false) {
   if (blockAI() || noNet()) return;
@@ -6889,6 +7289,7 @@ async function ask(q, fromQuick = false, online = false, fromTop = false) {
   markChatsNav();
   chatList = (await api("/api/chats").catch(() => ({ chats: chatList }))).chats;
   if (page === "chats") renderChat(null, here && !turn.error);
+  if (turn.noting) watchNoted(cid, turn.ts);
   // Keep completed answers visible. An interrupted search also retains its
   // question in the conversation, even if the user switched tabs meanwhile.
   if (owner !== me?.user) return;
@@ -7202,7 +7603,7 @@ const IM_ICON = (d) => `<i aria-hidden="true"><svg width="20" height="20" viewBo
 const IM_CHAT = IM_ICON(`<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>`);
 const IM_TODO = IM_ICON(`<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/>`);
 const IM_MS = IM_ICON(`<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>`);
-let imTimer = null, imRun = 0;
+let imTimer = null, imRun = 0, imFrom = "";
 // Reminders and calendars (outside.py): what this computer offers, what is connected, and the connection being made now.
 let imState = { offer: [], connected: {}, job: {} }, imWatched = 0;
 const imSend = (action, source) => api("/api/import", { action, source }).then(r => { if (r?.connected) imState = r; return r; });
@@ -7322,8 +7723,9 @@ function drawImportHub() {
     toast(Number.isInteger(r?.visits) && Number.isInteger(r?.downloads) ? t("pastResult", r.visits, r.downloads) : t("pastError"));
   };
 }
-function importAI() {
+function importAI(from = "") {
   let source = "";
+  imFrom = from;                           // "memory": opened from the AI memory window, so back to there
   const step = (n, title, note, extra = "") => `<div class="imstep"><em>${n}</em><div><b>${t(title)}</b><span>${t(note)}</span>${extra}</div></div>`;
   const run = importStep(`<h1>${t("imAIT")}</h1><p class="meta" style="margin:0">${t("imAIBody")}</p>
     ${step(1, "imS1", "imS1Note", `<div class="imais">${Object.entries(IM_AI).map(([k, [name]]) =>
@@ -7351,7 +7753,7 @@ function importAI() {
     clearTimeout(imTimer);
     imTimer = setTimeout(look, 1200);
   });
-  $("imBack").onclick = importHub;
+  $("imBack").onclick = () => imFrom ? memoryBox() : importHub();
   $("imPaste").onclick = () => importPaste(source || "other");
 }
 function importPaste(source) {
@@ -7359,7 +7761,7 @@ function importPaste(source) {
     <div class="small err" role="alert" id="imErr"></div>
     <div class="imfoot"><button class="btn" id="imBack">${t("back")}</button><button class="btn dark" id="imRead">${t("imRead")}</button></div>`);
   $("imText").focus();
-  $("imBack").onclick = importAI;
+  $("imBack").onclick = () => importAI(imFrom);
   $("imRead").onclick = async () => {
     $("imRead").disabled = true;
     const r = await api("/api/import", { action:"text", text:$("imText").value.slice(0, 90000) }).catch(() => null);
@@ -7415,6 +7817,7 @@ function importDone(id, added) {
     toast(t(r ? "imUndone" : "imFail"));
     importRefresh();
   });
+  if (imFrom) memoryBox();
   importRefresh();
 }
 function importRefresh() {
@@ -12910,6 +13313,8 @@ function showSettings(msg) {
       <div class="card"><h2>${t("diaryModel")}${!canChoose && models.length ? " " + PRO : ""}</h2><div class="meta">${t("diaryModelNote")}</div>
         ${diaryChoices(models, chosen, canChoose)}
         ${me && !me.signed_in && !me.own_key ? `<div class="meta" style="margin-top:8px">${t("aiOff")}</div>` : ""}</div>
+      <div class="card" id="mmSet"><h2>${t("mmT")}</h2><div class="meta">${t("mmCard")} <b id="mmWait"></b></div>
+        <div class="row" style="margin-top:12px"><button class="btn" id="mmOpen">${t("mmManage")}…</button></div></div>
       <div class="card" id="imSet"><h2>${t("imT")}</h2><div class="meta">${t(imMac() ? "imCardMac" : imState.offer.includes("microsoft") ? "imCardMS" : "imCard")}</div>
         <div class="row" style="margin-top:12px"><button class="btn" id="imOpen">${t("imGo")}…</button></div></div>
       <div class="card" id="nvCard"><h2>${t("nvT")}</h2><div class="meta">${t("nvNote")}</div>
@@ -12954,6 +13359,8 @@ function showSettings(msg) {
   wireAutomaticSummaries();
   $("nvOpen").onclick = navArrange;
   $("imOpen").onclick = importHub;
+  $("mmOpen").onclick = () => memoryBox();
+  paintMemCard();
   $("pcOpen").onclick = () => paceBox().then(() => { if ($("pcCount")) $("pcCount").textContent = paceCustomCount() ? t("pcCustom", paceCustomCount()) : t("pcAllRec"); });
 }
 

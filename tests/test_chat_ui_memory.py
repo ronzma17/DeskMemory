@@ -28,7 +28,7 @@ def _desktop(browser, root):
             # requests use the normal desktop handler and its authentication.
             page.add_init_script(r"""
                 const originalFetch = window.fetch.bind(window);
-                window.fetch = (url, opts) => /^\/api\/(ask|ask\/web|chat|chats|chat\/progress)(\?|$)/.test(url)
+                window.fetch = (url, opts) => /^\/api\/(ask|ask\/web|chat|chats|chat\/progress|memories|memories\/noted|import)(\?|$)/.test(url)
                   ? originalFetch(url, opts) : new Promise(() => {});
             """)
             page.goto(f"http://127.0.0.1:{server.server_port}/?t=test-only")
