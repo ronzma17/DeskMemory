@@ -1092,7 +1092,7 @@ class Api:
         newer = info.get("newer_models") if isinstance(info.get("newer_models"), dict) else {}
         models = [{"id": m, "locked": m not in allowed, "needs": (everything[m] or {}).get("plan") or "pro",
                    **({"name": newer[m]} if isinstance(newer.get(m), str) else {})} for m in ordered]
-        admin = bool(info.get("admin"))
+        admin, web = bool(info.get("admin")), info.get("web")
         with self.store.lock:                     # remembered, so View as stays while previewing "signed out"
             if (self.store.get_meta("dev:admin") == "1") != admin:
                 self.store.set_meta("dev:admin", "1" if admin else "")
@@ -1120,6 +1120,8 @@ class Api:
                 "per": info.get("per"), "models": models,
                 "auto_model": info.get("assistant_model") or info.get("auto_model", ""),
                 "chat": info.get("chat") if isinstance(info.get("chat"), dict) else None,     # conversation.py
+                # how much one question may look up online
+                "web": web if isinstance(web, dict) and all(type(web.get(k)) is int for k in ("searches", "pages")) else None,
                 "features": [f for f in info.get("features") or [] if isinstance(f, str)],
                 "admin": bool(info.get("admin"))}
 
@@ -3694,10 +3696,12 @@ class Api:
             wait["event"].set()
         return {"ok": True}
 
-    def _approve_web(self, progress, query):
+    def _approve_web(self, progress, wanted):
+        """wanted: [{"query"} for a search, {"page", "query"} for a page]"""
         wait = {"id": secrets.token_hex(8), "event": threading.Event(), "yes": False}
+        stage = "confirm_web" if any("page" not in x for x in wanted) else "confirm_page"
         with self._progress_lock:
-            progress.update(stage="confirm_web", confirm={"id": wait["id"], "query": query}, _wait=wait)
+            progress.update(stage=stage, confirm={"id": wait["id"], "wanted": wanted}, _wait=wait)
         wait["event"].wait(WEB_CONFIRM_S)          # no reply: answer without the web
         with self._progress_lock:
             progress.pop("confirm", None)
@@ -3715,12 +3719,11 @@ class Api:
                     del self._chat_progress[chat]
 
     def _answer(self, question, chat, model, attach, online, interactive, saved, web, progress):
-        from . import conversation
+        from . import addresses, conversation
         from .__main__ import make_asker
         from .ask import ProviderError, RelayProvider, scope
         from .clipboard import own_clips_question
         from .config import Config
-        from .redact import redact_for_ai
         # Check the real plan before reading private context or writing a turn.
         # A preview never grants access, and a paid pack works independently.
         cfg = self._settings()
@@ -3761,6 +3764,8 @@ class Api:
         asker.assistant = "assistant" in features or cfg.ai_provider != "relay"
         if "auto_web" in features and explicit and web in ("auto", "ask") and (web == "auto" or chat):
             asker.web = web
+            if account.get("web"):             # how much one question may look up, by the plan
+                asker.lookups = account["web"]
         owner = ""
         if isinstance(provider, RelayProvider):
             owner = paused.session(provider.url, provider.key)
@@ -3787,14 +3792,16 @@ class Api:
                 asker.clip_context = json.dumps([
                     [time.strftime("%Y-%m-%d %H:%M", time.localtime(r["ts"])), r["app"], r["value"][:300]]
                     for r in clips if r["kind"] in ("text","code","url")], ensure_ascii=False)
-        full, file = question, ""
+        old = self.chat_get(chat, whole=True) if chat else None
+        turns = (old or {}).get("turns", [])
+        asker.addresses = addresses.of_chat(turns)
+        full, file, links = question, "", {}
         if attach and attach.get("text"):
             # An attached text file stays with the chat, the way the AI gets it (redacted).
             file = f"[Attached file: {str(attach.get('name', 'file'))[:80]}]\n" + str(attach["text"])[:ATTACH_CHARS]
             full += "\n\n" + file
-            file = redact_for_ai(file)
-        old = self.chat_get(chat, whole=True) if chat else None
-        turns = (old or {}).get("turns", [])
+            addresses.hide(file, links)
+            file = asker.addresses.given(file)
         history = [(x["q"], x["answer"], x["memory"]) if x.get("memory") else (x["q"], x["answer"])
                    for x in turns if x.get("answer")]
         # How much of a chat may go along. A server that doesn't say so gets the last few exchanges.
@@ -3810,7 +3817,8 @@ class Api:
                 asker.past_chats = bool(self.store.conn.execute("SELECT 1 FROM chats WHERE id <> ? LIMIT 1", (chat,)).fetchone())
         asker.chat = chat
         att_name = (attach or {}).get("name", "") if attach else ""
-        turn_info = saved["turn"] if saved else {"q": question, "att": att_name, "ts": time.time(), **({"file": file} if file else {})}
+        turn_info = saved["turn"] if saved else {"q": question, "att": att_name, "ts": time.time(), **({"file": file} if file else {}),
+                                                 **({"links": list(links.values())[:200]} if links else {})}
         number = len(turns) + 1
         if saved and chat:
             number = next((i for i, t in enumerate(turns, 1) if t.get("resume_id") == handle), None)
@@ -3833,7 +3841,7 @@ class Api:
                         progress["tools"] += 1
 
             asker.on_stage = stage
-            asker.approve_web = lambda query: self._approve_web(progress, query)
+            asker.approve_web = lambda wanted: self._approve_web(progress, wanted)
         try:
             if online:
                 a = asker.online(question, cfg.ui_lang)

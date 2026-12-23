@@ -59,14 +59,14 @@ def test_off_never_offers_or_runs_a_search(run):
 
 def test_at_most_three_different_searches(run):
     a, seen, queries = run([call("a"), call("A"), call("b"), call("c"), call("d")], [{"text": "好"}])
-    assert queries == ["a", "b", "c"] and len(a.web) == 3
+    assert sorted(queries) == ["a", "b", "c"] and [w["query"] for w in a.web] == ["a", "b", "c"]
 
 
 def test_ask_first_shows_the_exact_query_and_no_means_no(run):
     shown = []
     a, _, queries = run([call("a"), call("b")], [{"text": "好"}], web="ask",
                         approve=lambda q: shown.append(q) or False)
-    assert shown == ["a"] and not queries and a.text == "好"
+    assert shown == [[{"query": "a"}, {"query": "b"}]] and not queries and a.text == "好"      # one question for one round
     a, _, queries = run([call("a")], [{"text": "好"}], web="ask", approve=lambda q: True)
     assert queries == ["a"]
 

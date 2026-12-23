@@ -20,6 +20,7 @@ import time
 
 from server import memory_scope as scope
 
+from .addresses import hide
 from .ask import activity_note
 from .redact import redact_for_ai
 
@@ -27,7 +28,7 @@ OWN_KEY = {"most": 24_000, "short": 4_000}        # tokens, for an AI key of the
 QUESTION, ANSWER = 20_000, 60_000                 # characters of one message. Longer ones are pasted by accident
 NOT_HERE = "(Some of what was said before this message is not included. search_this_chat finds it.)"
 
-KEPT = ("file", "recap", "window")                # what a turn holds for the AI only: the page doesn't get it
+KEPT = ("file", "links", "recap", "window")       # what a turn holds for the AI only: the page doesn't get it
 
 RECAP_TOKENS = 30_000                             # exchanges in one request for a summary (scope.MAX_RECAP with room to spare)
 RECAP_QUESTION, RECAP_FILE, RECAP_ANSWER = 8_000, 6_000, 14_000
@@ -44,10 +45,10 @@ def _cut(text: str, size: int) -> str:
 
 def _words(turn: dict) -> list[str]:
     """What was asked, the file that came with it, and the answer, without private numbers."""
-    answer = str(turn["answer"])
+    answer = hide(str(turn["answer"]))
     if not (turn.get("memory") or {}).get("general"):        # made without records: nothing to mask, only code to break
         answer = redact_for_ai(answer)
-    return [redact_for_ai(str(turn.get("q") or "")), str(turn.get("file") or ""), answer]
+    return [redact_for_ai(hide(str(turn.get("q") or ""))), str(turn.get("file") or ""), answer]
 
 
 def exchange(turn: dict, most: int) -> list[dict]:

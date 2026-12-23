@@ -10,7 +10,7 @@ import urllib.request
 
 import pytest
 
-from deskmemory import ask, conversation, privacy, web
+from deskmemory import addresses, ask, conversation, privacy, web
 from deskmemory.store import Store
 from server import anthropic, memory_scope as scope
 from server.tests.test_assistant import USER, paid  # noqa: F401
@@ -18,6 +18,7 @@ from server.tests.test_relay import relay  # noqa: F401
 
 OPUS, SONNET = "claude-opus-5-6", "claude-sonnet-5-6"
 FIELDS = {"model", "max_tokens", "messages", "system", "tools", "cache_control", "thinking", "output_config", "fallbacks"}
+WECHAT, FOUND = "https://mp.weixin.qq.com/s/Ab3dEfGh1jKlMn0pQrStUv", "https://news.example.com/a"
 
 
 class Refused(Exception):
@@ -165,6 +166,23 @@ def gemini(body):
                  "usageMetadata": {"promptTokenCount": size, "candidatesTokenCount": 300}}
 
 
+def online(body, log):
+    """Claude's web search, and its web fetch as a stream. It opens only what stands in the message."""
+    tool, said = body["tools"][0], body["messages"][0]["content"]
+    log.append((tool["name"], said))
+    if tool["name"] == "web_search":
+        cite = [{"type": "web_search_result_location", "url": u, "title": "搜到的"} for u in (FOUND, WECHAT)]
+        return json.dumps({"content": [{"type": "text", "text": "搜到两篇。", "citations": cite}], "usage": {
+            "input_tokens": 9000, "output_tokens": 300, "server_tool_use": {"web_search_requests": 1}}}).encode()
+    url = re.search(r"https?://\S+", said)[0]
+    events = [{"type": "message_start", "message": {"usage": {"input_tokens": 700, "output_tokens": 1}}},
+              {"type": "content_block_start", "content_block": {"type": "web_fetch_tool_result", "content": {
+                  "type": "web_fetch_result", "url": url, "content": {"type": "document", "title": "网页标题"}}}},
+              {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "网页说九点开始。"}},
+              {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"input_tokens": 9000, "output_tokens": 200}}]
+    return b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in events)
+
+
 class Clock:
     now = time.time()
 
@@ -174,7 +192,7 @@ def world(paid, tmp_path, monkeypatch):  # noqa: F811
     r, c = paid
     monkeypatch.undo()                                       # the real forward() again, down to the connection
     clock = Clock()
-    claude = Claude(clock)
+    claude, web_log = Claude(clock), []
     for name, value in {"RELAY_SECRET": "test-secret-test-secret", "ANTHROPIC_API_KEY": "test", "GEMINI_API_KEY": "test",
                         "RELAY_WELCOME_DAYS": "0"}.items():
         monkeypatch.setenv(name, value)
@@ -197,6 +215,8 @@ def world(paid, tmp_path, monkeypatch):  # noqa: F811
             status, data = gemini(json.loads(req.data))
             return reply(req, status, json.dumps(data).encode())
         assert req.full_url == anthropic.URL, req.full_url
+        if "max_uses" in str(json.loads(req.data).get("tools")):              # its web search and web fetch
+            return reply(req, 200, online(json.loads(req.data), web_log))
         if claude.down and claude.down.pop(0):
             return reply(req, 529, b'{"error": {"message": "overloaded"}}')
         status, data = claude(json.loads(req.data), {k.lower(): v for k, v in req.header_items()})
@@ -219,7 +239,7 @@ def world(paid, tmp_path, monkeypatch):  # noqa: F811
         out["log"] = [x for x in claude.log]
         api.memory.summaries()
         return out
-    api.r, api.c, api.claude, api.clock, api.plan, api.say = r, c, claude, clock, plan, say
+    api.r, api.c, api.claude, api.clock, api.plan, api.say, api.web_log = r, c, claude, clock, plan, say, web_log
     plan("max")
     yield api
     api.memory.close()
@@ -346,3 +366,30 @@ def test_a_memory_that_comes_up_later_keeps_its_tools(world):
     for i in range(12, 16):                                             # nothing to remember here, but the tools stay
         out = world.say(f"第{i}题")
         assert "recall_memories" in asked(out)[0]["tools"] and read_again(asked(out)[0]) < 1500
+
+
+def test_a_link_is_read_and_the_chat_goes_on_from_the_cache(world):
+    name = addresses.hide(WECHAT)
+    call = 'open_web_page={"url": "%s", "look_for": "几点开始"}'
+    for i in range(1, 6):
+        world.say(f"第{i}题")
+    before = world.c.get("/v1/me", headers={"Authorization": f"Bearer {world.r.mint(USER)}"}).json()["points_used"]
+    out = world.say(f"第6题，查1次，用{call % name} {WECHAT}", web="auto")
+    first, second = asked(out)
+    assert "error" not in out and WECHAT not in str(first["messages"]) and name in str(first["messages"])
+    assert world.web_log == [("web_fetch", f"Address: {WECHAT}\nQuestion: 几点开始")]          # nothing of the chat
+    assert "网页说九点开始" in str(second["messages"][-1]) and read_again(second) < 1500
+    assert out["web"] == [{"page": WECHAT, "query": "几点开始", "sites": [{"title": "网页标题", "url": WECHAT}]}]
+    after = world.c.get("/v1/me", headers={"Authorization": f"Bearer {world.r.mint(USER)}"}).json()["points_used"]
+    assert out["points"] == after - before                                  # with the five Credits for the page
+    # The next question finds all of this in the cache, and the page can be read again.
+    out = world.say(f"第7题，查1次，用{call.replace('几点', '哪里') % name}", web="auto")
+    entry = asked(out)[0]
+    assert read_again(entry) < 1500 and name in words(entry) and WECHAT not in words(entry)
+    assert world.web_log[-1] == ("web_fetch", f"Address: {WECHAT}\nQuestion: 哪里开始")
+    # What a search found in one question can be opened in a later one.
+    out = world.say('第8题，查1次，用search_public_web={"query": "发布会"}', web="auto")
+    assert [s["url"] for s in out["web"][0]["sites"]] == [FOUND, WECHAT] and FOUND in str(asked(out)[1]["messages"][-1])
+    world.say("第9题", web="auto")
+    out = world.say(f"第10题，查1次，用{call % FOUND}", web="auto")
+    assert out["web"][0]["page"] == FOUND and FOUND in words(asked(out)[0]) and read_again(asked(out)[0]) < 1500

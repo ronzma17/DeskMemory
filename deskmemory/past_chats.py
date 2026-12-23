@@ -91,18 +91,18 @@ def _said(turn: dict) -> tuple[str, str]:
     return "\n".join(filter(None, [str(turn.get("q") or ""), turn.get("file")])), str(turn["answer"])
 
 
-def _shown(turn: dict) -> tuple[str, str]:
-    """The same the way the AI may see it."""
+def _shown(turn: dict, mask) -> tuple[str, str]:
+    """The same the way the AI may see it. mask: redact_for_ai, or addresses.Addresses.given"""
     q, a = _said(turn)
-    return redact_for_ai(q), redact_for_ai(a)
+    return mask(q), mask(a)
 
 
 def _name(title) -> str:
     return redact_for_ai(str(title or ""))[:80]                # often the start of the first question
 
 
-def _piece(turn: dict, want, asked: int, answered: int) -> dict:
-    q, a = _shown(turn)
+def _piece(turn: dict, want, asked: int, answered: int, mask) -> dict:
+    q, a = _shown(turn, mask)
     return {"user": _around(q, want, asked), "you": _around(a, want, answered)}
 
 
@@ -118,8 +118,8 @@ def _pages(text: str) -> list[str]:
     return pages
 
 
-def _in_full(turn: dict, part) -> dict:
-    pages = _pages("User: {}\n\nYou: {}".format(*_shown(turn)))
+def _in_full(turn: dict, part, mask) -> dict:
+    pages = _pages("User: {}\n\nYou: {}".format(*_shown(turn, mask)))
     try:
         page = max(1, min(int(part or 1), len(pages)))
     except (TypeError, ValueError):
@@ -135,23 +135,24 @@ def _chat(store, id: str) -> tuple[str, list[dict]]:
     return (str(row[0] or ""), [t for t in json.loads(row[1]) if t.get("answer")]) if row else ("", [])
 
 
-def read(store, id: str, part=None) -> dict:
+def read(store, id: str, part=None, *, mask=redact_for_ai) -> dict:
     """One exchange of an earlier chat in full. id: from a result, the chat and the number in it."""
     chat, _, number = str(id).rpartition("#")
     title, turns = _chat(store, chat)
     if not number.isdecimal() or not 0 < int(number) <= len(turns):
         return {"error": "there is no exchange with that id; search for it first"}
-    return {"chat": _name(title), "number": int(number), "exchanges_in_this_chat": len(turns), **_in_full(turns[int(number) - 1], part)}
+    return {"chat": _name(title), "number": int(number), "exchanges_in_this_chat": len(turns),
+            **_in_full(turns[int(number) - 1], part, mask)}
 
 
-def within(store, chat: str, start, *, query=None, number=None, part=None) -> dict:
+def within(store, chat: str, start, *, query=None, number=None, part=None, mask=redact_for_ai) -> dict:
     """search_this_chat: the exchanges before `start` (the "ts" of the first one that the AI has in front of
     it, None: it has them all), or one of them in full by its number."""
     _, turns = _chat(store, chat)
     if number is not None:
         if not str(number).isdecimal() or not 0 < int(number) <= len(turns):
             return {"error": "there is no exchange with that number in this chat"}
-        return {"number": int(number), **_in_full(turns[int(number) - 1], part)}
+        return {"number": int(number), **_in_full(turns[int(number) - 1], part, mask)}
     end = next((i for i, t in enumerate(turns) if start is not None and t.get("ts") == start), 0)
     if not end:
         return {"results": [], "hint": "All of this chat is in front of you already."}
@@ -161,12 +162,12 @@ def within(store, chat: str, start, *, query=None, number=None, part=None) -> di
     best = sorted((i for i in range(end) if scores[i] and scores[i] >= max(scores) * .3), key=lambda i: -scores[i])[:FOUND]
     if not best:
         return {"results": [], "hint": "Not in the earlier part of this chat. Try other words."}
-    return {"results": [{"number": i + 1, "day": _when(float(turns[i].get("ts") or 0)), **_piece(turns[i], want, 180, 280)}
+    return {"results": [{"number": i + 1, "day": _when(float(turns[i].get("ts") or 0)), **_piece(turns[i], want, 180, 280, mask)}
                         for i in best],
             "hint": "Give a number to read that exchange in full."}
 
 
-def search(store, query: str, *, since=None, until=None, chat: str = "", whole: bool = False) -> list[dict]:
+def search(store, query: str, *, since=None, until=None, chat: str = "", whole: bool = False, mask=redact_for_ai) -> list[dict]:
     """The best exchanges, best first; without telling words the chats of these days, latest first.
     `chat` is the open one: what the AI sees of it anyway is left out. `whole`: it is left out altogether."""
     first, last = _day(since) if since else None, _day(until, 1) if until else None
@@ -218,7 +219,7 @@ def search(store, query: str, *, since=None, until=None, chat: str = "", whole: 
         if taken.get(id, 0) >= PER_CHAT:
             continue
         taken[id] = taken.get(id, 0) + 1
-        result.append({"id": f"{id}#{i + 1}", "day": _when(ts), "chat": _name(title), **_piece(turn, want, 160, 260)})
+        result.append({"id": f"{id}#{i + 1}", "day": _when(ts), "chat": _name(title), **_piece(turn, want, 160, 260, mask)})
         if len(result) == FOUND:
             break
     return result

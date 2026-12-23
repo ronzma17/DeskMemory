@@ -89,3 +89,63 @@ def test_code_tables_and_copying(browser, tmp_path):
         copied = page.evaluate("copied")
         assert code in copied and "2 * 3 * 4 = 24" in copied and "in C#." in copied
         assert "```" not in copied and "**`" not in copied and "[#7]" not in copied
+
+
+def test_pages_on_the_card_and_under_the_answer(browser, tmp_path, monkeypatch):
+    opened = []
+
+    def make_asker(cfg, store, relay_model, *, interactive=False):
+        def step(system, contents, tools, **kwargs):
+            if contents[-1]["parts"][0].get("functionResponse") or scope.PAGE_TOOL not in str(tools):
+                return {"role": "model", "parts": [{"text": "It starts at nine."}]}
+            asked = "".join(p.get("text", "") for p in contents[-1]["parts"])
+            return {"role": "model", "parts": [{"functionCall": {"name": scope.PAGE_TOOL, "args": {
+                "url": url, "look_for": "<i>start</i> time"}}} for url in asked.split() if url.startswith("http")]}
+
+        def open_page(url, look_for):
+            opened.append(url)
+            return {"text": "" if "members" in url else "Nine.", "sources": [{"title": "The \"news\"", "url": url}]}
+        return Asker(store, SimpleNamespace(model="demo", step=step, open_page=open_page, public_search=None, spent=6)), ""
+
+    monkeypatch.setattr(cli, "make_asker", make_asker)
+    with _desktop(browser, tmp_path) as (page, api):
+        account = {"signed_in": True, "user": "fixture", "plan": "max", "ai": True, "web": {"searches": 10, "pages": 10},
+                   "features": ["assistant", "auto_web"]}
+        real = api._settings()
+        real.ai_provider = "relay"
+        monkeypatch.setattr(api, "_settings", lambda: real)
+        monkeypatch.setattr(api, "_me_real", lambda **kw: account)
+        page.evaluate("me.features = ['assistant','auto_web']; me.web = {searches:10, pages:10}; fillModels()")
+
+        def send(text):
+            page.fill("#cIn", text)
+            page.click("#cSend")
+
+        send("When? http://www.example.org/a https://members.example.com/b")
+        dialog = page.locator(".webMode")
+        playwright.expect(dialog).to_contain_text("up to 10 searches per question")
+        playwright.expect(dialog).to_contain_text("5 Credits per page it reads, up to 10 pages")
+        dialog.locator("input[value=ask]").check()
+        dialog.locator("[data-yes]").click()
+        card = page.locator(".webConfirm")
+        playwright.expect(card.locator("b")).to_have_text(["http://www.example.org/a", "https://members.example.com/b"])
+        assert card.locator("small").all_inner_texts() == ["<i>start</i> time"] * 2 and not opened
+        assert page.locator(".waitLabel").inner_text() == "Open this page?"
+        assert card.locator("button").all_inner_texts() == ["Open", "Don’t open"]
+        card.locator("[data-yes]").click()
+        rows = page.locator(".webTurns")
+        playwright.expect(rows.locator("div")).to_have_count(2)
+        assert page.locator(".drew button").inner_text().strip() == "Read 1 page"
+        assert rows.locator("b").all_inner_texts() == ["Pages it read", "members.example.com"]
+        link = rows.locator("a")
+        assert link.get_attribute("href") == "http://www.example.org/a" and link.get_attribute("title") == 'The "news"'
+        assert "It may need a sign-in" in rows.inner_text() and sorted(opened) == ["http://www.example.org/a", "https://members.example.com/b"]
+
+        said = """web => ["en","zh-Hans","zh-Hant"].map(l => { LANG = l; const r = webTurns({web}); return [r[0], r[2]]; })"""
+        search, read = {"query": "q", "sites": [{"title": "t", "url": "https://a.example/1"}]}, {
+            "page": "https://a.example/1", "query": "q", "sites": [{"title": "t", "url": "https://a.example/1"}]}
+        assert page.evaluate(said, [search, search, read, dict(read, query="more"), dict(read, page="https://b.example")]) == [
+            ["Searched the web 2 times, read 2 pages", True], ["联网查了 2 次，看了 2 个网页", True], ["聯網查了 2 次，看了 2 個網頁", True]]
+        assert page.evaluate(said, [search] * 4)[1] == ["联网查了 4 次", False]                    # a long list starts closed
+        assert page.evaluate(said, [dict(read, sites=[], failed="error")])[1][0] == "没能打开网页"
+        assert page.evaluate("webTurns({web:[{page:'https://a.example/1', query:'q', sites:[], declined:true}]})") is None

@@ -24,17 +24,21 @@ from __future__ import annotations
 
 import http.client
 import json
+import threading
 import time
 import re
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from server import memory_scope as scope
 from server.memory_scope import CLASSIFY, PRODUCT_FACTS, SITE, SYSTEM, TOOLS
 
+from .addresses import Addresses
 from .crypto import _protect, _unprotect
 from .redact import redact_data, redact_for_ai, redact_snippet
 
@@ -49,6 +53,8 @@ MAX_RESULT_CHARS = 4000  # per tool result (was 6000 until 11-27)
 SEARCH_RESULTS = 10      # sightings per search (was 15)
 SEARCH_CONTEXT = 3       # of those, how many get nearby lines (was 5)
 SCREEN_PAGE = 2500       # read_screen gives a screen in pages of this many characters
+ONLINE_CHARS = 8000      # what a web search or a page says. The server keeps it to half of that
+ONLINE_AT_ONCE = 3       # searches and pages of one round that run at the same time
 # Why smaller (11-27): every step re-sends ALL earlier results, so each extra character
 # is paid for again at every later step. One question on 3.8 Flash took 140,568 input
 # tokens. Smaller results up front are cheaper AND keep the cache working (unlike
@@ -215,6 +221,7 @@ class RelayProvider(GeminiProvider):
         self.allow_pause = False
         self.resume_id = ""
         self.assistant = False
+        self.counting = threading.Lock()   # points of lookups that run at the same time
         self.lengths = None                # the versions of a long chat it may choose from (conversation.py)
         self.sent = None                   # and which one it took: {"length", "keep", "as"}
 
@@ -325,11 +332,19 @@ class RelayProvider(GeminiProvider):
 
     def public_search(self, query: str) -> dict:
         """One web search by the server. Only the query is sent, never the conversation."""
-        r = self._post(f"{self.url}/v1/public-search", {"query": query})
-        self.spent = getattr(self, "spent", 0) + int(r.get("points") or 0)
-        if (r.get("points_limit") is not None and r.get("points_used", 0) >= r["points_limit"]
-                and not r.get("credits")):
-            self.quota_reached = "points"
+        return self._online("public-search", {"query": query})
+
+    def open_page(self, url: str, look_for: str) -> dict:
+        """What a public web page says. Only its address and what to look for are sent."""
+        return self._online("open-page", {"url": url, "look_for": look_for})
+
+    def _online(self, what: str, body: dict) -> dict:
+        r = self._post(f"{self.url}/v1/{what}", body)
+        with self.counting:
+            self.spent = getattr(self, "spent", 0) + int(r.get("points") or 0)
+            if (r.get("points_limit") is not None and r.get("points_used", 0) >= r["points_limit"]
+                    and not r.get("credits")):
+                self.quota_reached = "points"
         return r
 
     def remember(self, body: dict) -> dict:
@@ -370,7 +385,7 @@ class Answer:
     sites: list[dict] = field(default_factory=list)        # ... and websites (for "Jump to")
     online: bool = False
     widget: str = ""
-    web: list[dict] = field(default_factory=list)          # automatic web searches: query and its sources
+    web: list[dict] = field(default_factory=list)          # looked up online: {"query", "sites"}, with "page" for one it read
     memory: dict = field(default_factory=dict)  # bounded activity summary, never raw tool results
     used: list[str] = field(default_factory=list)          # which of the user's memories shaped the answer (ids)
     window: dict = field(default_factory=dict)             # how much of the chat went along (conversation.versions)
@@ -438,7 +453,7 @@ def _invoice_lines(text):
     return "\n".join(fields)[:320]
 
 
-def _tool_json(result):
+def _tool_json(result, most=MAX_RESULT_CHARS):
     """Fit whole records into the per-tool budget. Never slice through JSON
     or let the first lengthy window title crowd out later records.
     """
@@ -456,12 +471,12 @@ def _tool_json(result):
 
     safe = redact_data(result)
     text = dump(safe)
-    if len(text) <= MAX_RESULT_CHARS:
+    if len(text) <= most:
         return text
     for size in (500, 240, 128, 80):
         shorter = clip(safe, size)
         text = dump(shorter)
-        if len(text) <= MAX_RESULT_CHARS:
+        if len(text) <= most:
             return text
     rows = shorter.get("results", [])
     shorter["total"] = shorter.get("total", len(rows))
@@ -469,7 +484,7 @@ def _tool_json(result):
         rows.pop()
         shorter["showing"] = len(rows)
         text = dump(shorter)
-        if len(text) <= MAX_RESULT_CHARS:
+        if len(text) <= most:
             return text
     return dump({"error": "Result too large. Use a narrower query."})
 
@@ -520,13 +535,16 @@ def _what_was_checked(q, last, lang):
     names = {"search_screen": ("Screens", "屏幕记录", "螢幕記錄"), "search_files": ("Files", "文件", "檔案"),
              "search_web": ("Browsing history", "浏览记录", "瀏覽記錄"), "search_notes": ("Notes", "笔记", "筆記"),
              "read_screen": ("Screenshot", "截图", "截圖"), scope.WEB_TOOL: ("Web", "网上", "網上"),
+             scope.PAGE_TOOL: ("Web page", "网页", "網頁"),
              scope.CHATS_TOOL: ("Earlier chats", "以前的聊天", "以前的聊天"),
              scope.THIS_CHAT_TOOL: ("Earlier in this chat", "这个聊天前面的内容", "這個聊天前面的內容")}
     lines = [say("Yes. I looked here:", "查过，查了这些：", "查過，查了這些：")]
     for entry in info["searches"]:
-        count, web = entry.get("returned"), entry["tool"] == scope.WEB_TOOL
+        count, web = entry.get("returned"), entry["tool"] in scope.WEB_NAMES
         if count is None:
             found = say(" (didn’t work)", "（没查成）", "（沒查成）")
+        elif not count and entry["tool"] == scope.PAGE_TOOL:
+            found = say(" (couldn’t be read)", "（没读到内容）", "（沒讀到內容）")
         elif not count:
             found = say(" (nothing found)", "（没找到）", "（沒找到）")
         else:
@@ -615,8 +633,10 @@ class Asker:
         self.lang = ""
         # 12-23: ordinary questions are answered too, not only questions about the records.
         self.assistant = False
-        self.web = "off"                    # may the AI search the web: "auto", "ask" (each time) or "off"
-        self.approve_web = lambda query: False   # "ask": shows the query, True once the user agrees
+        self.web = "off"                    # may the AI look things up online: "auto", "ask" (each time) or "off"
+        self.lookups = {"searches": scope.MAX_WEB_SEARCHES, "pages": 0}      # for one question. The server says how many
+        self.approve_web = lambda wanted: False  # shows [{"query"} or {"page"}], True once the user agrees
+        self.addresses = Addresses()        # the web pages that came up in this chat
         self.notebook = None                # notebook.Notebook: what the user wants remembered. None: not used
         self.past_chats = False             # may the AI look into the user's earlier chats?
         self.chat = ""                      # the open one
@@ -709,7 +729,8 @@ class Asker:
                 webs = self.store.search_web(str(args.get("query", "")), 10)
                 for w in webs:
                     self.__dict__.setdefault("_seen_sites", {}).setdefault(w.domain, {"site": w.domain, "url": w.url, "title": w.title, "ts": w.last_ts})
-                return {"results": [{"title": w.title, "site": w.domain, "url": w.url,
+                return {"results": [{"title": w.title, "site": w.domain,
+                                     "url": self.addresses.note(w.url, ask=True) if self.assistant else w.url,
                                      "last_visit": _t(w.last_ts), "visits": w.visits} for w in webs]}
             if name == "search_files":
                 found = self.store.find_files(str(args.get("query", "")), 5)
@@ -741,13 +762,13 @@ class Asker:
                 return {"results": out} if out else {"results": [], "hint": "no note contains that; try other words"}
             if name == scope.THIS_CHAT_TOOL and self.window:
                 from . import past_chats
-                return past_chats.within(self.store, self.chat, self.window["from"], **{
+                return past_chats.within(self.store, self.chat, self.window["from"], mask=self.addresses.seen, **{
                     k: args.get(k) for k in ("query", "number", "part")})
             if name == scope.CHATS_TOOL and self.past_chats:
                 from . import past_chats
                 if args.get("id"):
-                    return past_chats.read(self.store, args["id"], args.get("part"))
-                found = past_chats.search(self.store, str(args.get("query") or ""), since=args.get("since"),
+                    return past_chats.read(self.store, args["id"], args.get("part"), mask=self.addresses.seen)
+                found = past_chats.search(self.store, str(args.get("query") or ""), since=args.get("since"), mask=self.addresses.seen,
                                           until=args.get("until"), chat=self.chat, whole=bool(self.window))
                 return {"results": found} if found else {
                     "results": [], "hint": "nothing in the earlier chats; try other words, or since and until"}
@@ -783,54 +804,96 @@ class Asker:
                     records.append({"id": cid, "time": _t(ts), "text": fields})
         return records
 
-    def _public_search(self, args, ans) -> dict:
-        """Any failure is an answer to the model, never an error that loses the question."""
-        query = " ".join(redact_for_ai(str(args.get("query") or "")).split())[:300]
-        if not query:
-            return {"error": "empty query"}
-        if self.web not in ("auto", "ask") or not hasattr(self.provider, "public_search"):
-            return {"error": "web search is off"}
-        if len(ans.web) >= scope.MAX_WEB_SEARCHES:
-            return {"error": "no more web searches for this question; answer now"}
-        if any(w["query"].casefold() == query.casefold() for w in ans.web):
-            return {"error": "already searched; use the earlier result"}
-        entry = {"query": query, "sites": []}
-        if self.web == "ask":
+    def _look_online(self, calls, ans) -> dict[int, str]:
+        """The web searches and pages the AI asks for in one round: {place in calls: result}. They run at the
+        same time. Whatever goes wrong is an answer for the AI, never an error that loses the question."""
+        told, jobs = {}, []
+        for i, call in enumerate(calls):
+            if call.get("name") in scope.WEB_NAMES:
+                row = self._wanted(call["name"], call.get("args") or {}, ans)
+                if "error" in row:
+                    told[i] = row
+                else:
+                    ask = row.pop("ask")
+                    jobs.append((i, row, ask or self.web == "ask"))
+                    ans.web.append(row)
+        if asked := [row for _, row, ask in jobs if ask]:
             t0 = time.monotonic()
-            allowed = self.approve_web(query)
+            allowed = self.approve_web([{k: row[k] for k in ("page", "query") if k in row} for row in asked])
             self.waited += time.monotonic() - t0
             if not allowed:
-                self.web = self.checkpoint["web"] = "off"       # asked once is enough for one question
-                ans.web.append(dict(entry, declined=True))
-                return {"error": "the user chose not to search the web for this; answer without it"}
-        self.on_stage(scope.WEB_TOOL)
-        log = {"tool": scope.WEB_TOOL, "query": query[:64]}
+                for row in asked:
+                    row["declined"] = True
+                told.update((i, {"error": "the user chose not to look this up online; answer without it"})
+                            for i, row, ask in jobs if ask)
+                jobs = [job for job in jobs if not job[2]]
+                if self.web == "ask":
+                    self.web = self.checkpoint["web"] = "off"       # asked once is enough for one question
+        if jobs:
+            self.on_stage(scope.PAGE_TOOL if all("page" in row for _, row, _ in jobs) else scope.WEB_TOOL)
+
+            def look(job):
+                row = job[1]
+                try:
+                    return (self.provider.open_page(row["page"], row["query"]) if "page" in row
+                            else self.provider.public_search(row["query"]))
+                except ProviderError as e:
+                    return e
+            with ThreadPoolExecutor(ONLINE_AT_ONCE) as pool:
+                for (i, row, _), found in zip(jobs, pool.map(look, jobs)):
+                    told[i] = self._found_online(row, found, ans)
+        return {i: _tool_json(result, ONLINE_CHARS) for i, result in told.items()}
+
+    def _wanted(self, tool, args, ans) -> dict:
+        """One search or page the AI asks for: its row in ans.web, or an error."""
+        page = tool == scope.PAGE_TOOL
+        if self.web not in ("auto", "ask") or not hasattr(self.provider, "public_search"):
+            return {"error": "web search is off"}
+        words = " ".join(redact_for_ai(str(args.get("look_for" if page else "query") or "")).split())[:300]
+        url, ask = self.addresses.page(str(args.get("url") or "")) if page else ("", False)
+        if page and not url:
+            return {"error": "this address can't be opened. Only one that the user gave or a search returned can be, "
+                             "exactly as it stands there. Search for the page instead"}
+        if not words:
+            return {"error": "say what to look for" if page else "empty query"}
+        row = {"page": url, "query": words, "sites": []} if page else {"query": words, "sites": []}
+        earlier = [w for w in ans.web if ("page" in w) == page]
+        if any(w["query"].casefold() == words.casefold() and w.get("page") == row.get("page") for w in earlier):
+            return {"error": "already looked up; use the earlier result"}
+        if len(earlier) >= self.lookups["pages" if page else "searches"]:
+            return {"error": f"no more web {'pages' if page else 'searches'} for this question; answer now"}
+        return dict(row, ask=ask)
+
+    def _found_online(self, row, found, ans) -> dict:
+        page = "page" in row
+        log = ({"tool": scope.PAGE_TOOL, "query": urlsplit(row["page"]).hostname[:64]} if page else
+               {"tool": scope.WEB_TOOL, "query": row["query"][:64]})
         if len(ans.memory["searches"]) < 6:
             ans.memory["searches"].append(log)
         else:
             ans.memory["more_searches"] = True
-        try:
-            found = self.provider.public_search(query)
-        except ProviderError as e:
-            log["error"] = True
-            ans.web.append(dict(entry, failed="points" if getattr(e, "quota", None) else "error"))
-            return {"error": "not enough Credits for a web search; answer without it"
-                    if getattr(e, "quota", None) else "web search is unavailable right now"}
-        ans.web.append(entry)
-        entry["sites"] = [{"title": str(s.get("title") or "")[:160], "url": s["url"]}
-                          for s in found.get("sources") or []
-                          if isinstance(s, dict) and str(s.get("url", "")).startswith("https://")][:6]
-        log["returned"] = len(entry["sites"]) if found.get("text") else 0
-        if not log["returned"]:
+        if isinstance(found, ProviderError):
+            log["error"], short = True, getattr(found, "quota", None)
+            row["failed"] = "points" if short else "error"
+            return {"error": "not enough Credits to look this up online; answer without it" if short else
+                             "the web is unavailable right now"}
+        sites = [{"title": str(s.get("title") or "")[:160], "url": s["url"]} for s in found.get("sources") or []
+                 if isinstance(s, dict) and re.match(r"https?://" if page else "https://", str(s.get("url", "")))][:8]
+        text = str(found.get("text") or "") if sites else ""
+        log["returned"] = len(sites) if text else 0
+        if not text:
+            if page:
+                row["failed"] = "unread"
+                return {"error": "this page can't be read. It may need a sign-in or keep programs out. Don't guess what it says"}
             return {"results": [], "hint": "nothing reliable found on the web"}
-        return {"results": [{"summary": redact_for_ai(str(found["text"])[:3000]),
-                             "sources": [s["title"] for s in entry["sites"]]}]}
+        row["sites"] = sites
+        shown = [{"title": s["title"], "url": self.addresses.note(s["url"])} for s in sites]
+        return {"results": [dict(shown[0], says=text) if page else {"summary": text, "sources": shown}]}
 
     def _tool_output(self, tool, args, ans, alternatives):
-        if tool == scope.WEB_TOOL:
-            return _tool_json(self._public_search(args, ans))
         if tool in scope.MEMORY_NAMES:
             self.on_stage(tool)
+            args = {k: self.addresses.real(v) if isinstance(v, str) else v for k, v in args.items()}
             return _tool_json(self.notebook.run(tool, args) if self.notebook else {"error": "memory is off"})
 
         searches_here = (tool in scope.TOOL_NAMES or tool == scope.CHATS_TOOL and self.past_chats
@@ -872,7 +935,6 @@ class Asker:
 
     def online(self, question: str, lang: str = "en") -> Answer:
         """One explicitly confirmed public search. Never mix in local tools or history."""
-        from urllib.parse import urlsplit
         q = redact_for_ai(question.strip())
         if not 0 < len(q) <= 1200:
             raise ValueError("Invalid search query")
@@ -961,8 +1023,9 @@ class Asker:
         web = self.assistant and self.web in ("auto", "ask")
         if not self.assistant:
             self.notebook, self.past_chats = None, False
-        q = redact_for_ai(prompt)
-        known = redact_for_ai(self.notebook.start(q, history[-1][1] if history else "")) if self.notebook else ""
+        masked = self.addresses.given if self.assistant else redact_for_ai
+        q = masked(prompt)
+        known = masked(self.notebook.start(q, history[-1][1] if history else "")) if self.notebook else ""
         if self.notebook and not known and not self.notebook.may_write and not self.notebook.stay:
             self.notebook = None               # nothing remembered, nothing to note: the question needn't pay for it
         system = (scope.assistant_system(today, web=web, memory=bool(self.notebook), chats=self.past_chats,
@@ -988,7 +1051,7 @@ class Asker:
         contents.append({"role": "user", "parts": [{"text": q}]})
         ans.sent.append({"what": "question", "text": q})
         if marker:
-            file_text = redact_for_ai("[Attached file:" + attachment)
+            file_text = masked("[Attached file:" + attachment)
             contents[-1]["parts"].append({"text": file_text})
             ans.sent.append({"what": "attachment", "text": file_text})
             ans.memory["attachment"] = True
@@ -1041,13 +1104,16 @@ class Asker:
         else:
             self.notebook = None
         long = bool(state.get("versions"))
-        tools = (self.tools + (scope.WEB_TOOLS if self.web != "off" else [])
+        tools = (self.tools + (scope.WEB_TOOLS + (scope.PAGE_TOOLS if self.lookups["pages"] else [])
+                               if self.web != "off" else [])
                  + (scope.MEMORY_TOOLS if self.notebook else []) + (scope.CHAT_TOOLS if self.past_chats else [])
                  + (scope.LONG_CHAT_TOOLS if long else []))
         self.waited = 0.0
         alternatives = state["alternatives"]
         ans = Answer(**state["answer"])
         state["answer"], self.window = vars(ans), ans.window
+        for site in (s for row in ans.web for s in row["sites"]):
+            self.addresses.note(site["url"])
         if auto := state.get("classifier"):
             self.on_stage("select")
             self.provider.model = auto["simple"]
@@ -1104,7 +1170,7 @@ class Asker:
                 # Without records or attachments the reply has no private text to mask, and
                 # masking would damage ordinary code (`password = input(...)`).
                 general = self.assistant and not turn.supplied and all(
-                    s["tool"] == scope.WEB_TOOL for s in ans.memory["searches"])
+                    s["tool"] in scope.WEB_NAMES for s in ans.memory["searches"])
                 if general:
                     ans.memory["general"] = True
                 text = "".join(p.get("text", "") for p in (raw if general else reply).get("parts", [])
@@ -1115,7 +1181,7 @@ class Asker:
                     text, ans.used = self.notebook.finish(text, prompt)
                 ans.text = turn.guard(text, lang=self.lang) or text
                 if self.assistant:
-                    ans.text = _known_citations(ans.text, contents)
+                    ans.text = self.addresses.real(_known_citations(ans.text, contents))
                 if ans.text == scope.redirect(prompt, self.lang):
                     ans.memory["blocked"] = True
                 break
@@ -1123,14 +1189,14 @@ class Asker:
                 error = ProviderError("AI quota reached", 429)
                 error.quota = "points"
                 raise error
-            parts = []
+            parts, online = [], self._look_online(calls, ans)
             requested = {(c.get("name"), _query_key(c.get("args") or {})) for c in calls}
-            for c in calls:
+            for i, c in enumerate(calls):
                 self.say(f"    {c.get('name')} {json.dumps(c.get('args') or {}, ensure_ascii=False)}")
                 tool = c.get("name", "")
                 args = c.get("args") or {}
                 variants = alternatives if sum((tool, alt) in requested for alt in alternatives) == 1 else []
-                text = self._tool_output(tool, args, ans, variants)
+                text = online[i] if i in online else self._tool_output(tool, args, ans, variants)
                 if self._invoices and tool == "search_screen" and self.store:
                     ids = [row["id"] for row in json.loads(text).get("results", [])]
                     refs = ans.memory.setdefault("invoice_refs", [])
@@ -1141,7 +1207,7 @@ class Asker:
                             row = self.store.conn.execute("SELECT ts FROM captures WHERE id=?", (cid,)).fetchone()
                             if row and [cid, row[0]] not in refs:
                                 refs.append([cid, row[0]])
-                ans.sent.append({"what": f"{c.get('name')}({json.dumps(c.get('args') or {}, ensure_ascii=False)})",
+                ans.sent.append({"what": self.addresses.real(f"{tool}({json.dumps(args, ensure_ascii=False)})"),
                                  "text": text})
                 resp = {"name": c.get("name"), "response": {"result": text}}
                 if "id" in c:
@@ -1152,6 +1218,10 @@ class Asker:
         low = ans.text.lower()
         ans.files = [f for k, f in self._seen_files.items() if k and k in low][:8]
         ans.sites = [w for k, w in self._seen_sites.items() if k and k.lower().removeprefix("www.") in low][:6]
+        # The next question may ask for more from one of these pages.
+        pages = [w["page"] for w in ans.web if w["sites"] and "page" in w] + [s["url"] for w in ans.web for s in w["sites"]]
+        if pages:
+            ans.memory["pages"] = [self.addresses.note(url) for url in dict.fromkeys(pages)][:6]
         return ans
 
 

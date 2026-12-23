@@ -316,9 +316,10 @@ what you know and say that it may be out of date.
 _ASSISTANT_PAGES = """
 Web pages: a search returns a short summary. When the answer needs what is behind it (details, exact
 wording, steps, a table, a document), read the page with open_web_page. When the user gives a web address
-and wants to know something about it, read it first. You can open only addresses the user gave or a search
-returned in this chat, exactly as they stand there. One with "[link ...]" in it is complete, pass it on like
-that. At most {lookups} pages for one question. If a page can't be read, say so and never guess what it says.
+and wants to know something about it, read it first. You can open an address from the user or a web search,
+and one from the browsing history or an earlier chat, where the app asks the user first. Pass it on exactly
+as it stands there. One with "[link ...]" in it is complete. At most {lookups} pages for one question. If a
+page can't be read, say so and never guess what it says.
 """
 
 _ASSISTANT_OFFLINE = """
