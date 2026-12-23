@@ -23,7 +23,7 @@ def test_pause_skips_reads_and_rebases_on_resume(monkeypatch, tmp_path, pause):
     monkeypatch.setattr(clips.mac_native, "active_window", lambda: ("Notes", "Sample"))
     prefs = {"enabled": "1"}
     panel = NS(
-        mu=threading.Lock(), seq=None, key="", opened=lambda: False,
+        mu=threading.Lock(), seq=None, key="", clip_shortcuts="", opened=lambda: False,
         history=NS(prefs=prefs, add=Mock()),
         api=NS(
             data_dir=tmp_path, lock=NS(valid=lambda _: True),

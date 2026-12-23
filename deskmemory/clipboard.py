@@ -12,7 +12,7 @@ import time
 from urllib.parse import urlsplit
 
 import sqlcipher3
-from . import crypto, privacy, redact
+from . import crypto, hotkey, privacy, redact
 from .activity_icons import source_icon as _source_icon
 
 
@@ -52,9 +52,21 @@ class History:
         """)
         self.prefs = dict(self.db.execute("SELECT * FROM prefs"))
         self.version = 1
+        self._changed = threading.Condition(self.mu)
         self.watch_generation = 0
         # Session only. Never put process IDs or icons in the DB, searches or AI context.
         self._sources: dict[str, tuple[int, str | None]] = {}
+
+    def changed(self):
+        with self._changed:
+            self.version += 1
+            self._changed.notify_all()
+
+    def wait_for_change(self, version, stop, timeout=1.5):
+        # Wait without holding the database lock. A change just before the
+        # request arrived is also visible, and idle requests expire for reauth.
+        with self._changed:
+            self._changed.wait_for(lambda: self.version != version or stop.is_set(), timeout)
 
     def setting(self, k, value):
         with self.mu, self.db:
@@ -62,7 +74,7 @@ class History:
             if k in ("enabled", "paused") and self.prefs.get(k) != value:
                 self.watch_generation += 1
             self.prefs[k] = value
-            self.version += 1
+            self.changed()
 
     def set_history(self, enabled: bool, ai: bool):
         # Consent belongs to this activation. Never inherit AI access or a legacy pause.
@@ -73,7 +85,7 @@ class History:
                 self.db.executemany("REPLACE INTO prefs VALUES(?,?)", values.items())
             self.prefs.update(values)
             self.watch_generation += 1
-            self.version += 1
+            self.changed()
 
     def add(self, app, kind, value, data=b"", ts=None, *, source_pid=None):
         if len(value) > 64000 or len(data) > 4194304 or sensitive(value):
@@ -95,7 +107,7 @@ class History:
                 self._sources[app] = (source_pid, icon if source_pid == pid else None)
                 if len(self._sources) > 100:
                     self._sources.pop(next(iter(self._sources)))
-            self.version += 1
+            self.changed()
 
     def source_icons(self, rows):
         """Resolve once per source on panel refresh, outside capture and database locks."""
@@ -123,7 +135,7 @@ class History:
                 WHERE id=? AND kind IN ('text','url','code')""", (digest,kind,value,i))
             if not row.rowcount:
                 return False
-            self.version += 1
+            self.changed()
             return True
 
     def edit(self, action, i):
@@ -141,7 +153,7 @@ class History:
             if action in ("clear", "delete") and self._sources:
                 retained = {a for (a,) in self.db.execute("SELECT DISTINCT app FROM clips")}
                 self._sources = {a: entry for a, entry in self._sources.items() if a in retained}
-            self.version += 1
+            self.changed()
 
     def rows(self, query=""):
         with self.mu:
@@ -330,14 +342,38 @@ class Clipboard:
             self.history.setting("learned", "1")
         self.lesson = False
         self.target = None
+        self.clip_shortcuts = privacy.load_settings(api.data_dir).shortcuts
+        self.clip_keys = hotkey.clip_keys(self.clip_shortcuts)
         self.failed = []
         self.seq = None
         self._observed = None
         self.thread = threading.Thread(target=self.run, daemon=True, name="clipboard")
         self.thread.start()
 
+    def update_shortcuts(self, shortcuts: str):
+        """Publish saved settings. Only the native listener may register the new keys."""
+        with self.mu:
+            if shortcuts != self.clip_shortcuts:
+                self.clip_keys = hotkey.clip_keys(shortcuts)
+                self.clip_shortcuts = shortcuts
+                self.failed = []
+                self.history.changed()
+
+    def _report_shortcuts(self, requested, registered):
+        with self.mu:
+            if requested is not None and requested != self.clip_shortcuts:
+                return  # A delayed Cocoa callback for a superseded binding.
+            failed = [
+                code for i, (code, key) in enumerate(zip(hotkey.CLIP_CODES, self.clip_keys.values()), 1)
+                if requested is not None and key and i not in registered
+            ]
+            if failed != self.failed:
+                self.failed = failed
+                self.history.changed()
+
     def _running(self):
-        return bool(self.window.proc and self.window.proc.poll() is None)
+        proc = self.window.proc
+        return bool(proc and proc.poll() is None)
 
     def opened(self):
         signal = self._signal
@@ -416,39 +452,51 @@ class Clipboard:
                     self.used = True
                     self.history.setting("used", "1")
 
-    def paste(self, i):
+    def paste(self, i, handoff=None):
         if sys.platform == "darwin":
             from .mac_clipboard import paste
             return paste(self, i)
+        from .clip_window import send_paste
         import win32gui as g
         import win32process
         u = ctypes.windll.user32
-        target = self.target
         if i <= 0 or not self.opened() or not self.api.lock.valid(self.key) or not self.copy(i):
             return {"ok":False}
         result = {"ok":True,"pasted":False}
         try:
-            if not target or not self.opened():
+            if not self.opened():
                 return result
-            hwnd, pid = target
             owner = win32process.GetWindowThreadProcessId
-            if (owner(g.GetForegroundWindow())[1] != self.window.proc.pid
-                    or owner(hwnd)[1] != pid or not g.IsWindowVisible(hwnd) or g.IsIconic(hwnd)):
-                return result
-            g.SetForegroundWindow(hwnd)
-            time.sleep(.06)
-            if (g.GetForegroundWindow()==hwnd and owner(hwnd)[1]==pid
-                    and self.api.lock.valid(self.key) and u.GetClipboardSequenceNumber()==self.seq
-                    and not any(u.GetAsyncKeyState(k)&0x8000 for k in (16,17,18,91,92))):
-                for code, flag in ((17,0),(86,0),(86,2),(17,2)):
-                    u.keybd_event(code,0,flag,0)
-                result["pasted"] = True
+            signal = getattr(self, "_signal", None)
+            if signal:
+                # Only the foreground panel can restore focus. Never retarget
+                # the paste using the tray's (potentially stale) last poll.
+                hwnd = g.GetForegroundWindow()
+                pid = owner(hwnd)[1] if hwnd else 0
+                if not pid or pid == self.window.proc.pid or not signal.take_paste(handoff, i, hwnd, pid):
+                    return result
+            else:
+                # Legacy standalone panel granted the tray foreground access.
+                if not self.target or owner(g.GetForegroundWindow())[1] != self.window.proc.pid:
+                    return result
+                hwnd, pid = self.target
+                if owner(hwnd)[1] != pid or not g.IsWindowVisible(hwnd) or g.IsIconic(hwnd):
+                    return result
+                g.SetForegroundWindow(hwnd)
+                time.sleep(.06)
+            if (self.opened() and self.api.lock.valid(self.key)
+                    and g.IsWindowVisible(hwnd) and not g.IsIconic(hwnd)
+                    and u.GetClipboardSequenceNumber() == self.seq
+                    and not any(u.GetAsyncKeyState(k) & 0x8000 for k in (16,17,18,91,92))
+                    and owner(hwnd)[1] == pid and g.GetForegroundWindow() == hwnd):
+                result["pasted"] = send_paste(u)
         except Exception:
             pass
         return result
 
     def close(self):
         self.stop.set()
+        self.history.changed()
         with self.mu:
             self._dispose()
         self.thread.join(2)
@@ -497,7 +545,7 @@ class Clipboard:
         if action == "teach":
             self.key = key
             self.lesson = True
-            h.version += 1
+            h.changed()
             if not self.opened():
                 self.toggle()
         elif action == "toggle":
@@ -508,7 +556,7 @@ class Clipboard:
             self.key = key
         elif action == "paste":
             with self.mu:
-                return self.paste(i)
+                return self.paste(i, body.get("handoff"))
         elif action == "read":
             row = h.get(i)
             return {"value":row[1]} if row and row[0] in ("text","code","url") else {}
@@ -547,15 +595,24 @@ class Clipboard:
                 im.save(out, "PNG")
                 return {"png": base64.b64encode(out.getvalue()).decode()}
             return {}
-        from .hotkey import SNIP_STATE
+        # Return bindings and registration failures from the same revision so
+        # a waiting panel cannot miss a change between reading the two.
+        with self.mu:
+            version = h.version
+            shortcuts = h.prefs.get("enabled") == "1" and h.prefs.get("keys", "1") == "1"
+            failed = self.failed if shortcuts else []
+            clip_keys = dict(self.clip_keys)
         out = {
-            "snipKey": dict(SNIP_STATE),
+            "snipKey": dict(hotkey.SNIP_STATE),
             "open": self.opened(),
             "used": self.used or self.opened(),
             "stopClip": h.prefs.get("stopLesson") == "1",
-            "version": h.version,
-            "failed": list(self.failed),
-            "shortcuts": h.prefs.get("enabled")=="1" and h.prefs.get("keys","1")=="1",
+            "version": version,
+            "failed": list(failed),
+            "clipKeys": clip_keys,
+            "clipFailed": [name for name, code in zip(hotkey.CLIP_DEFAULTS, hotkey.CLIP_CODES)
+                           if code in failed],
+            "shortcuts": shortcuts,
         }
         if action == "list" and body.get("version") != out["version"]:
             settings = privacy.load_settings(self.api.data_dir)
@@ -623,14 +680,16 @@ class Clipboard:
             return run(self)
         from ctypes import wintypes
         import win32clipboard as c
+        from .clip_window import send_paste
 
         u = ctypes.windll.user32
         msg = wintypes.MSG()
-        registered = set()
+        registered = {}
         pending = None
         prefs = self.history.prefs
         next_log = 0
         previous = None
+        retry_at = None
         try:
             while not self.stop.is_set():
                 # Wake on WM_HOTKEY immediately. Keep the existing capture interval otherwise.
@@ -653,48 +712,50 @@ class Clipboard:
                     else:
                         self.target = None
                     keys = enabled and prefs.get("keys", "1") == "1"
-                    self._maintain(keys)
-                    if keys != previous:
-                        previous = keys
-                        for i in registered:
-                            u.UnregisterHotKey(None, i)
-                        registered.clear()
-                        self.failed.clear()
-                        if keys:
-                            for i, ch in enumerate("V123456789", 1):
-                                if u.RegisterHotKey(None, i, 0x4005, ord(ch)):
-                                    registered.add(i)
-                                else:
-                                    self.failed.append(ch)
-                        self.history.version += 1
+                    self._maintain(keys and bool(self.clip_keys["clipboard"]))
+                    wanted = self.clip_shortcuts if keys else None
+                    if wanted != previous or (retry_at and time.monotonic() >= retry_at):
+                        pending = None
+                        mapping = hotkey.clip_bindings(wanted, mac=False) if keys else {}
+                        hotkey.register_clipboard(u, mapping, registered)
+                        # The tray checks for settings every second. A key it just released may
+                        # still be held on our first attempt. Retry missing registrations once.
+                        retry = wanted != previous and len(registered) < len(mapping)
+                        retry_at = time.monotonic() + 1.2 if retry else None
+                        previous = wanted
+                        self._report_shortcuts(wanted, registered)
                     while u.PeekMessageW(ctypes.byref(msg), None, 0x312, 0x312, 1):
-                        if msg.wParam not in registered:
+                        pair = registered.get(msg.wParam)
+                        # Discard queued WM_HOTKEY events for a previous use of this ID.
+                        if (not pair or wanted != self.clip_shortcuts or
+                                (msg.lParam & 0xFFFF000F) != ((pair[1] << 16) | (pair[0] & 15))):
                             continue
                         if msg.wParam == 1:
                             self.toggle()
                         else:
                             clip_id = self.history.slot_id(msg.wParam - 1)
                             pending = None if clip_id is None else (
-                                clip_id, u.GetForegroundWindow(), time.monotonic(),
+                                clip_id, win32gui.GetForegroundWindow(), time.monotonic(),
                             )
                     if pending:
                         i, target, at = pending
                         if (
                             not keys
                             or not target
-                            or target != u.GetForegroundWindow()
+                            or target != win32gui.GetForegroundWindow()
                             or time.monotonic() - at > 2
                         ):
                             pending = None
                         elif not any(u.GetAsyncKeyState(k) & 0x8000 for k in (16, 17, 18, 91, 92)):
                             pending = None
                             with self.mu:
-                                if (self.api.lock.valid(self.key) and target == u.GetForegroundWindow()
-                                        and self.copy(i) and target == u.GetForegroundWindow()
+                                if (self.api.lock.valid(self.key) and wanted == self.clip_shortcuts
+                                        and prefs.get("enabled") == "1" and prefs.get("keys", "1") == "1"
+                                        and target == win32gui.GetForegroundWindow()
+                                        and self.copy(i) and target == win32gui.GetForegroundWindow()
                                         and self.api.lock.valid(self.key)
                                         and self.seq == u.GetClipboardSequenceNumber()):
-                                    for code, flag in ((17, 0), (86, 0), (86, 2), (17, 2)):
-                                        u.keybd_event(code, 0, flag, 0)
+                                    send_paste(u)
                     previous_seq = self.seq
                     # A Windows desktop without clipboard access reports zero.
                     change = sample_change(self, lambda: u.GetClipboardSequenceNumber() or None)

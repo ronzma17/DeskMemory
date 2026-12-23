@@ -1,7 +1,6 @@
-"""Tray shortcuts for pause / resume and Quick Search.
+"""Global tray and clipboard shortcuts on Windows and macOS.
 
-The tray registers shortcuts with Windows or macOS. Settings > Shortcuts can change
-or clear either one without restarting DeskMemory.
+The tray and clipboard own separate native registrations but read one settings map.
 """
 from __future__ import annotations
 
@@ -9,13 +8,21 @@ import json
 import sys
 import threading
 import time
+from collections import Counter
 from typing import Callable
 
 DEFAULT = "Alt+Shift+P"
 ACTION = "pause"
 QUICK = "Alt+Shift+M"
 SNIP = "Alt+Shift+S"          # 12-15: take a screenshot (snip.py)
-DEFAULTS = {ACTION: DEFAULT, "quick": QUICK, "snip": SNIP}
+# Preserve the original native IDs (1 toggles the panel, 2..10 paste slots 1..9).
+CLIP_CODES = "V123456789"
+CLIP_DEFAULTS = {"clipboard": "Alt+Shift+V", **{f"paste{i}": f"Alt+Shift+{i}" for i in range(1, 10)}}
+TRAY_DEFAULTS = {ACTION: DEFAULT, "quick": QUICK, "snip": SNIP}
+DEFAULTS = {**TRAY_DEFAULTS, **CLIP_DEFAULTS}
+# In-app defaults capable of colliding with a global shortcut (see KEYDEF).
+_APP_DEFAULTS = {"palette": "Ctrl+K", "settings": "Ctrl+,", "today": "Ctrl+1",
+                 "week": "Ctrl+2", "timeline": "Ctrl+3", "gallery": "Ctrl+4", "chats": "Ctrl+5"}
 
 MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x4000
 _NAMED = {"Space": 0x20, "Pause": 0x13, "Insert": 0x2D, "Delete": 0x2E, "Home": 0x24, "End": 0x23,
@@ -30,25 +37,31 @@ QUICK_STATE: dict = {"key": "", "ok": None}
 SNIP_STATE: dict = {"key": "", "ok": None}
 
 
+def _shortcuts(text: str) -> dict:
+    try:
+        mine = json.loads(text or "{}")
+    except (ValueError, TypeError):
+        return {}
+    return mine if isinstance(mine, dict) else {}
+
+
 def combo_of(shortcuts: str, action: str = ACTION) -> str:
     """The chosen combo from the settings' shortcuts JSON ("" = the user turned it off)."""
-    try:
-        mine = json.loads(shortcuts or "{}")
-    except ValueError:
-        mine = {}
-    if not isinstance(mine, dict):
-        mine = {}
-    return str(mine.get(action, DEFAULTS.get(action, QUICK)))
+    return str(_shortcuts(shortcuts).get(action, DEFAULTS.get(action, QUICK)))
+
+
+def clip_keys(shortcuts: str) -> dict[str, str]:
+    mine = _shortcuts(shortcuts)
+    return {name: str(mine.get(name, default)) for name, default in CLIP_DEFAULTS.items()}
 
 
 def parse(combo: str) -> tuple[int, int] | None:
     """'Alt+Shift+P' -> (modifiers, virtual key) for RegisterHotKey, or None if it can't be one.
     A single key needs Ctrl or Alt with it (a bare letter would stop you typing it anywhere),
     except F1-F24 and Pause, which nobody types."""
-    parts = [p for p in (combo or "").split("+") if p]
-    if not parts:
+    *mods, key = (combo or "").split("+")
+    if len(mods) != len(set(mods)):
         return None
-    *mods, key = parts
     m = 0
     for x in mods:
         bit = {"Ctrl": MOD_CONTROL, "Alt": MOD_ALT, "Shift": MOD_SHIFT}.get(x)
@@ -61,7 +74,7 @@ def parse(combo: str) -> tuple[int, int] | None:
         vk = _NAMED[key]
     elif key in _PUNCT:
         vk = _PUNCT[key]
-    elif key[:1] == "F" and key[1:].isdigit() and 1 <= int(key[1:]) <= 24:
+    elif key[:1] == "F" and 2 <= len(key) <= 3 and key[1:].isdecimal() and 1 <= int(key[1:]) <= 24:
         vk = 0x6F + int(key[1:])
     else:
         return None
@@ -75,20 +88,84 @@ def parse(combo: str) -> tuple[int, int] | None:
 BINDINGS = {1: ("pause", STATE), 2: ("quick", QUICK_STATE), 3: ("snip", SNIP_STATE)}
 
 
+def _parser(mac):
+    if mac:
+        from .mac_keys import combo
+        return combo
+    return parse
+
+
+def _other_keys(name, value, mac):
+    native = _parser(mac)
+    keys = {native(value)}
+    # In-app actions store Ctrl for both Control and Command. Tray shortcuts
+    # distinguish the physical modifiers, just like the clipboard does.
+    if mac and name not in TRAY_DEFAULTS:
+        keys.add(native(value.replace("Ctrl+", "Cmd+")))
+    keys.discard(None)
+    return keys
+
+
+def clip_bindings(shortcuts: str, *, mac: bool) -> dict[int, str]:
+    """Accepted native registration requests. Compare physical keys, not modifier order."""
+    native = _parser(mac)
+    requested = dict(enumerate(clip_keys(shortcuts).values(), 1))
+    pairs = {i: native(k) for i, k in requested.items()}
+    counts = Counter(pairs.values())
+    # Never intercept normal editing/paste shortcuts, even from a stale settings file.
+    blocked = {native(f"{mod}+{key}") for mod in ("Ctrl", "Cmd") for key in "CVXZYARPFW"}
+    blocked.update(native(k) for k in ("Ctrl+Insert", "Ctrl+Alt+Delete", "Alt+F4", "Alt+Space", "F5", "F11", "F12"))
+    for name, value in {**_APP_DEFAULTS, **TRAY_DEFAULTS, **_shortcuts(shortcuts)}.items():
+        if name not in CLIP_DEFAULTS:
+            blocked.update(_other_keys(name, str(value), mac))
+    return {i: requested[i] for i, pair in pairs.items()
+            if pair and pair not in blocked and counts[pair] == 1}
+
+
+def valid_shortcut_edit(shortcuts: str, action: str, *, mac: bool) -> bool:
+    """Check either side of a clipboard conflict against the merged settings."""
+    value = _shortcuts(shortcuts).get(action, DEFAULTS.get(action, _APP_DEFAULTS.get(action, "")))
+    if not isinstance(value, str):
+        return False
+    if not value:
+        return True
+    if action in CLIP_DEFAULTS:
+        number = tuple(CLIP_DEFAULTS).index(action) + 1
+        return number in clip_bindings(shortcuts, mac=mac)
+    native = _parser(mac)
+    reserved = {native(k) for k in clip_keys(shortcuts).values()}
+    return reserved.isdisjoint(_other_keys(action, value, mac))
+
+
+def register_clipboard(user32, requested: dict[int, str], held: dict) -> None:
+    """Release changed keys before registering replacements. Must run on the owner thread."""
+    wanted = {i: parse(key) for i, key in requested.items()}
+    for i, pair in list(held.items()):
+        if wanted.get(i) != pair:
+            user32.UnregisterHotKey(None, i)
+            del held[i]
+    for i, pair in wanted.items():
+        if i not in held and pair and user32.RegisterHotKey(None, i, *pair):
+            held[i] = pair
+
+
 def register(user32, shortcuts: str, held: dict, pause=True, snip=True) -> None:
     """Release changed bindings first, including when the two keys trade places."""
     bindings = {i: b for i, b in BINDINGS.items() if (pause or b[0] != "pause") and (snip or b[0] != "snip")}
-    wanted = {i: combo_of(shortcuts, action) for i, (action, _) in bindings.items()}
+    reserved = {parse(k) for k in clip_keys(shortcuts).values()}
+    wanted = {}
+    for i, (action, _) in bindings.items():
+        combo = combo_of(shortcuts, action)
+        pair = parse(combo)
+        wanted[i] = (combo, None if pair in reserved else pair)
     if wanted == held:
         return
     for i, (_, state) in bindings.items():
         if i in held and state["ok"]:
             user32.UnregisterHotKey(None, i)
     for i, (_, state) in bindings.items():
-        combo = wanted[i]
-        pair = parse(combo)
-        reserved = pair and pair[0] == (MOD_ALT | MOD_SHIFT | MOD_NOREPEAT) and chr(pair[1]) in "V123456789"
-        ok = bool(pair and not reserved and user32.RegisterHotKey(None, i, *pair))
+        combo, pair = wanted[i]
+        ok = bool(pair and user32.RegisterHotKey(None, i, *pair))
         state.update(key=combo, ok=ok if combo else None)
         if combo and not ok:
             print(f"[hotkey] {combo} couldn't be registered (another program has it?)")

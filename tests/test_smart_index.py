@@ -62,9 +62,9 @@ def test_duplicate_lines_across_batches_use_two_statements_per_batch(tmp_path, m
         finally:
             s.conn.set_trace_callback(None)
         assert s.capture_text(first) == s.capture_text(second) == text
-        assert s.stats()["links"] == 2 * len(lines) and s.stats()["unique_lines"] == len(lines)
+        assert s.links.count() == 2 * len(lines) and s.stats()["unique_lines"] == len(lines)
         assert sum(" FROM lines WHERE h " in q for q in log) == 3
-        assert sum(q.startswith("INSERT OR IGNORE INTO capture_lines") for q in log) == 3
+        assert sum(q.startswith("INSERT OR IGNORE INTO links") for q in log) == 3
         assert not any(q.startswith("INSERT INTO lines ") for q in log)
         assert s.search("item 00010")[0].frames == 2
 
@@ -73,7 +73,7 @@ def test_new_index_omits_unused_token_counts_and_preserves_phrases(tmp_path):
     db = tmp_path / "store.db"
     with closing(store.Store(db, KEY)) as s:
         assert not s.conn.execute("SELECT 1 FROM sqlite_master WHERE name='lines_fts_docsize'").fetchone()
-        if s.conn.execute("PRAGMA page_size").fetchone()[0] == 4096:
+        if int(s.conn.execute("PRAGMA page_size").fetchone()[0]) == 4096:
             assert s.conn.execute("SELECT v FROM lines_fts_config WHERE k='pgsz'").fetchone() == (3968,)
         first = add(s, 1, "提單號 CMAU1234567\n5%\nInvoice approved")
         second = add(s, 2, "提单号 CMAU1234567\nInvoice rejected")
@@ -94,7 +94,7 @@ def test_existing_index_configuration_and_history_are_untouched(tmp_path):
     db = tmp_path / "store.db"
     with closing(store.sqlcipher3.connect(str(db))) as conn:
         conn.execute(store.db_key_pragma(KEY))
-        conn.executescript(store.SCHEMA.replace(", columnsize = 0", ""))
+        conn.executescript(store.SCHEMA + store.OLDER.replace(", columnsize = 0", ""))
         with conn:
             conn.execute("INSERT INTO lines_fts(lines_fts, rank) VALUES('pgsz', 3910)")
             conn.execute("INSERT INTO captures(id,ts,image_path,dhash) VALUES (1,1000,'','0')")
@@ -140,4 +140,4 @@ def test_merge_uses_outer_transaction_and_links_only_once(tmp_path):
         assert s.capture_text(cid) == "\n".join(lines)
         s.conn.commit()
         assert [r.id for r in observer.search("row 271")] == [cid]
-        assert observer.stats()["links"] == len(lines)
+        assert observer.links.count() == len(lines)

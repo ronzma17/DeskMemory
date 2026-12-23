@@ -40,7 +40,6 @@ KEYS.update(
     }
 )
 MODS = {"Ctrl": 4096, "Alt": 2048, "Shift": 512, "Cmd": 256}
-CLIP = "V123456789"
 
 
 def combo(value):
@@ -158,7 +157,7 @@ class Bindings:
                             self.registered[n] = value, ref
             except Exception as exc:
                 print("[hotkey]", type(exc).__name__)
-            report({n for n in mapping if n in self.registered})
+            report({n for n, k in mapping.items() if n in self.registered and self.registered[n][0] == k})
 
         _on_main(apply)
 
@@ -187,6 +186,7 @@ def run(read, pause, stop, quick, snip):
         try:
             text = read()
             if last != text:
+                reserved = {combo(k) for k in hotkey.clip_keys(text).values()}
                 mapping = {
                     n: hotkey.combo_of(text, name)
                     for n, (name, _) in hotkey.BINDINGS.items()
@@ -201,7 +201,7 @@ def run(read, pause, stop, quick, snip):
                     {
                         n: k
                         for n, k in mapping.items()
-                        if k and k not in {"Alt+Shift+" + c for c in CLIP}
+                        if k and combo(k) not in reserved
                     },
                     report,
                 )

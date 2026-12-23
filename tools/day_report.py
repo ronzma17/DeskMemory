@@ -162,7 +162,7 @@ def main() -> None:
     if rows:
         details = [*smart_storage(rows, cfg.data_dir, storage_metrics.read(store)), "",
                    *search_times(store, [r[5] for r in rows]), "", *found_on_screen(store, since, until)]
-    st = store.stats()
+    st = {**store.stats(), "links": store.links.count()}
     fev = store.conn.execute("SELECT ts, kind FROM file_events").fetchall()
     runs = store.conn.execute(
         "SELECT started, seen, kept, skipped_same, skipped_blank, skipped_privacy,"

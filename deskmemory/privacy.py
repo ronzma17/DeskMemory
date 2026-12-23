@@ -65,6 +65,7 @@ class Settings:
     keep_screenshots_days: int = 7     # full screenshots
     keep_keyframes_days: int = 1825    # small "key" screenshots after that (12-09: 5 years; 1 or 3 to choose)
     keyframe_width: int = 1600         # px; 640 too blurry (11-25), 1280 still soft (12-04)
+    kept_pictures: str = "original"    # key screenshots: as they were taken | "small", half the space (12-22)
     # Built-in capture policy. Only intervals and retention periods are user settings.
     smart_storage: bool = True
     storage_limit_gb: int = 25
@@ -110,6 +111,7 @@ class Settings:
 
 
 CAPTURE_EVERY = (3, 5, 10)
+KEPT_PICTURES = ("original", "small")
 # Internal policy values also used by the storage benchmark, never loaded from disk.
 STORAGE_PREFS = {
     "smart_storage": (True, False),
@@ -225,6 +227,8 @@ def load_settings(data_dir: Path) -> Settings:
             known[k] = data[k]
     if data.get("capture_every") in CAPTURE_EVERY:
         known["capture_every"] = data["capture_every"]
+    if data.get("kept_pictures") in KEPT_PICTURES:
+        known["kept_pictures"] = data["kept_pictures"]
     if data.get("cloud_every_min") in CLOUD_EVERY_MIN:
         known["cloud_every_min"] = data["cloud_every_min"]
     for k, allowed in PACE_PREFS.items():

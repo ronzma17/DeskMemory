@@ -78,7 +78,7 @@ def test_dense_multiline_hits_batch_both_snippets_and_nearby_fallbacks(api):
         store.conn.set_trace_callback(None)
     assert len(hits) == 100 and all(hit.frames == 4 and "[Item]" in hit.snippet for hit in hits)
     assert sum(hit.match_image is not None for hit in hits) == 50
-    assert len([s for s in queries if s.startswith(("SELECT ", "WITH "))]) <= 6
+    assert len([s for s in queries if s.startswith(("SELECT ", "WITH "))]) <= 10      # one pack and the newest rows
 
 
 def test_fallback_matches_separate_from_exact_records_and_timelines(api, monkeypatch):

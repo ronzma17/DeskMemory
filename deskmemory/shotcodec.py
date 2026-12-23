@@ -42,6 +42,21 @@ def _optional(img: Image.Image, fmt: str, **options) -> bytes | None:
     return None
 
 
+# The short side of a kept screenshot in the long run: 83% of a full HD screen, 63% of a 1440p one.
+READABLE = 900
+
+
+def readable(img: Image.Image) -> bytes | None:
+    """A smaller copy for the years after the first week. Text can still be read, small grey print
+    included (at quality 30 it couldn't), and photos are a little softer. About 40 KB, where the
+    original takes 75 to 170 KB. None: this installation can't make one."""
+    scale = min(1, READABLE / min(img.size))
+    if scale < 1:
+        img = img.resize(tuple(max(1, round(n * scale)) for n in img.size), Image.Resampling.LANCZOS)
+    return _optional(img, "AVIF", quality=36, subsampling="4:4:4", codec="aom", speed=7, max_threads=1,
+                     autotiling=False, icc_profile=None)
+
+
 # Bytes per screen pixel. Lossless pictures larger than this are worth a lossy trial.
 EXACT_LIMIT = 0.15
 # With a text layer up to this size, a layered picture was at least 19% smaller than the

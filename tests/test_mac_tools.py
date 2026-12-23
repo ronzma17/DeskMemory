@@ -84,7 +84,7 @@ def test_clipboard_classification(cocoa):
 
 
 @pytest.mark.parametrize(
-    "condition", ["denied", "lost_focus", "locked", "changed", "ok"]
+    "condition", ["denied", "lost_focus", "locked", "changed", "stale_sample", "ok"]
 )
 @pytest.mark.parametrize("direct", [False, True])
 def test_paste_requires_current_target_and_permission(cocoa, monkeypatch, condition, direct):
@@ -117,13 +117,13 @@ def test_paste_requires_current_target_and_permission(cocoa, monkeypatch, condit
     )
     if not direct:
         panel.opened = lambda: True
-        panel.target = app
+        panel.target = other if condition == "stale_sample" else app
         panel.window = NS(proc=NS(pid=999))
         seq = iter([app, app, other if condition == "lost_focus" else app, app])
     result = clips.paste(panel, 1, direct=direct)
     assert result["ok"] == (condition != "locked")
     assert events == (
-        [(123, (9, True)), (123, (9, False))] if condition == "ok" else []
+        [(123, (9, True)), (123, (9, False))] if condition in ("ok", "stale_sample") else []
     )
 
 

@@ -25,7 +25,7 @@ const assert=require("node:assert/strict");
 const spaceCache={every:7,tidy:true,keep_shots:7},settings={font:'m'};
 const msg={isConnected:true,textContent:'saved'}, $=()=>msg, t=k=>k;
 let api, selected=7;
-const toast=()=>{},drawStorageCards=()=>selected=spaceCache.every;
+const toast=()=>{},drawSpace=()=>selected=spaceCache.every;
 (async()=>{
   const save=controls();
   for (const result of [null,{error:'busy'},{every:7},{}]) {

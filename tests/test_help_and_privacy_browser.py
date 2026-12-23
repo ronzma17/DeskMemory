@@ -1,0 +1,194 @@
+"""Exercise the desktop settings UI without sending feedback or granting real access."""
+import pytest
+
+from test_phone_ui import browser, playwright  # noqa: F401
+
+from deskmemory.web import page_html
+
+
+@pytest.fixture
+def desktop(browser, tmp_path):
+    page = browser.new_page(viewport={"width": 1180, "height": 830}, reduced_motion="reduce")
+    page.set_default_timeout(5000)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    # Keep unrelated boot requests pending. Exercise the real API wrapper and UI.
+    page.add_init_script("""
+        window.changes = [];
+        window.submissions = [];
+        window.usage = {used:0, limit:3, remaining:3, retry_after:0,
+                        reset_at:Math.floor(Date.now()/1000) + 3600};
+        window.fetch = async (url, opts = {}) => {
+            if (url === "/api/privacy")
+                return Response.json({apps:[], titles:[], sites:[], folders:[], files:[], seen:[]});
+            if (url === "/api/settings" && opts.method === "POST") {
+                const patch = JSON.parse(opts.body);
+                changes.push(patch);
+                return Response.json({...settings, ...patch});
+            }
+            if (url === "/api/feedback/usage" && !opts.method) return Response.json(usage);
+            if (url === "/api/feedback" && opts.method === "POST") {
+                submissions.push(JSON.parse(opts.body));
+                if (!usage.remaining) return Response.json({error:"feedback_limit", status:429});
+                usage.used++; usage.remaining--; usage.retry_after = 60;
+                return Response.json({ok:true});
+            }
+            return new Promise(() => {});
+        }
+    """)
+    page.route("**/*", lambda route: route.fulfill(body=page_html(tmp_path),
+                                                    content_type="text/html; charset=utf-8"))
+    page.goto("http://localhost:8410/?t=fixture")
+    page.evaluate("""() => {
+        UNLOCK = "desktop-only";
+        LANG = "zh-Hans";
+        settings.ai_enabled = false;
+        applyLang();
+        document.body.classList.remove("boot");
+    }""")
+    yield page
+    page.close()
+    assert not errors
+
+
+def test_general_and_privacy_share_one_revocable_ai_permission(desktop):
+    page = desktop
+    page.evaluate('openSettings("general")')
+    playwright.expect(page.locator("#autoTodo")).to_be_checked()
+    switch = page.get_by_role("checkbox", name="AI 自动整理", exact=True)
+    playwright.expect(switch).not_to_be_checked()
+    for word in ("每日小结", "周报", "待办", "还没回复的邮件", "AI 服务商"):
+        playwright.expect(page.locator("#autoAIDesc")).to_contain_text(word)
+    switch.click()
+    page.locator("dialog.privacyChoice [data-no]").click()
+    playwright.expect(switch).not_to_be_checked()
+    assert page.evaluate("changes") == []
+    switch.click()
+    page.locator("dialog.privacyChoice [data-yes]").click()
+    playwright.expect(switch).to_be_enabled()
+    playwright.expect(switch).to_be_checked()
+    assert page.evaluate("changes") == [{"ai_enabled": True}]
+
+    page.locator("#sPriv").click()
+    permission = page.locator("#manageAI")
+    playwright.expect(permission).to_have_text("撤回授权")
+    permission.click()
+    playwright.expect(permission).to_have_text("允许访问")
+    grant = permission.inner_text()
+    permission.click()
+    page.locator("dialog.privacyChoice [data-no]").click()
+    playwright.expect(permission).to_be_enabled()
+    assert page.evaluate("changes") == [{"ai_enabled": True}, {"ai_enabled": False}]
+
+    permission.click()
+    page.locator("dialog.privacyChoice [data-yes]").click()
+    playwright.expect(permission).to_have_text("撤回授权")
+    page.locator("#sGeneral").click()
+    playwright.expect(switch).to_be_checked()
+    switch.click()
+    playwright.expect(switch).to_be_enabled()
+    playwright.expect(switch).not_to_be_checked()
+    playwright.expect(page.locator("#autoTodo")).to_be_checked()
+    page.locator("#sPriv").click()
+    playwright.expect(permission).to_have_text(grant)
+    assert page.evaluate("changes") == [{"ai_enabled": True}, {"ai_enabled": False}] * 2
+
+
+def test_failed_ai_write_restores_the_saved_choice(desktop):
+    page = desktop
+    page.evaluate("""() => {
+        settings.ai_enabled = true;
+        window.fetch = async () => Response.json({error:"busy"});
+        openSettings("general");
+    }""")
+    switch = page.locator("#automaticSummaries")
+    switch.click()
+    playwright.expect(switch).to_be_enabled()
+    playwright.expect(switch).to_be_checked()
+    assert page.evaluate("settings.ai_enabled") is True
+
+
+@pytest.mark.parametrize("language,detected,suggest", [
+    ("zh-Hans", "检测到", "建议"), ("zh-Hant", "偵測到", "建議"), ("en", "", "Try"),
+])
+def test_notice_measurements_and_cleanup_actions(desktop, language, detected, suggest):
+    page = desktop
+    notices = page.evaluate("""lang => {
+        LANG = lang;
+        const sample = (kind, ...args) => {
+            const [, title, body, [action]] = NT[kind](args);
+            return {title, body, action};
+        };
+        return {
+            pause: sample("diskfull", "0.4 GB"), low: sample("lowdisk", "4 GB"),
+            full: sample("drivefull"), reserve: sample("drivelow"),
+            folder: sample("folder", "old", "new"), boot: sample("boot"),
+            auto: sample("tidyday", "9 GB", "auto"), ask: sample("tidyday", "9 GB", "ask"),
+            off: sample("tidyday", "9 GB", "off"),
+            memory: sample("pcfit", "capture_every", "10", "ram", "4 GB"),
+            cores: sample("pcfit", "capture_every", "10", "cores", "2"),
+            speed: sample("pcfit", "cloud_every_min", "180", "up", "1.2 Mbit/s")
+        };
+    }""", language)
+    for entry in notices.values():
+        assert entry["title"].startswith(detected)
+        assert not any(word in str(entry) for word in ("{0}", "{1}", "undefined", "为了避免", "為了避免"))
+    assert "500 MB" in notices["reserve"]["title"]
+    assert "0.4 GB" in notices["pause"]["body"]
+    assert "4 GB" in notices["memory"]["title"]
+    assert "1.2 Mbit/s" in notices["speed"]["title"]
+    for key in ("memory", "cores", "speed"):
+        assert suggest in notices[key]["body"]
+    assert len({notices[k]["action"] for k in ("auto", "ask", "off")}) == 3
+    if language == "zh-Hans":
+        assert "已改为每天清理" in notices["auto"]["title"]
+        assert "仍按你设置" in notices["ask"]["body"]
+        assert "还没开启" in notices["off"]["body"]
+        page.evaluate("""() => {
+            renderAccount();
+            notices = {items:[{id:"test", kind:"tidyday", args:["9 GB", "off"]}]};
+            popReady = true;
+            popNew();
+        }""")
+        playwright.expect(page.locator("#wkPop .wkpgo")).to_contain_text(notices["off"]["action"])
+
+
+def _write_feedback(page):
+    page.evaluate('openSettings("help")')
+    playwright.expect(page.locator("#fbUsage")).to_contain_text("0/3")
+    playwright.expect(page.locator("#fbSend")).to_be_enabled()
+    page.locator("#fbText").fill("测试反馈")
+    page.locator("#fbContact").fill("feedback@example.org")
+
+
+def test_feedback_count_and_cooldown_after_submission(desktop):
+    page = desktop
+    page.clock.install()
+    _write_feedback(page)
+    page.locator("#fbSend").click()
+    usage = page.locator("#fbUsage")
+    playwright.expect(usage).to_contain_text("1/3")
+    playwright.expect(usage).to_contain_text("还可提交 2 次")
+    assert page.evaluate("submissions.map(x => x.text)") == ["测试反馈"]
+
+    page.locator("#sGeneral").click()
+    page.locator("#sHelp").click()
+    playwright.expect(usage).to_contain_text("秒后可再次提交")
+    playwright.expect(page.locator("#fbSend")).to_be_disabled()
+    playwright.expect(page.locator("#fbText")).to_have_value("")
+    page.clock.fast_forward(61_000)
+    playwright.expect(page.locator("#fbSend")).to_be_enabled()
+
+
+def test_feedback_rejection_preserves_draft_and_refreshes_limit(desktop):
+    page = desktop
+    _write_feedback(page)
+    # Another device used the remaining allowance while this form was open.
+    page.evaluate("Object.assign(usage, {used:3, remaining:0, retry_after:3600})")
+    page.locator("#fbSend").click()
+    playwright.expect(page.locator("#fbUsage")).to_contain_text("3/3")
+    playwright.expect(page.locator("#fbUsage")).to_contain_text("恢复额度")
+    playwright.expect(page.locator("#fbSend")).to_be_disabled()
+    playwright.expect(page.locator("#fbErr")).to_be_visible()
+    playwright.expect(page.locator("#fbText")).to_have_value("测试反馈")
+    playwright.expect(page.locator("#fbContact")).to_have_value("feedback@example.org")

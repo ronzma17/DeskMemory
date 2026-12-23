@@ -391,12 +391,14 @@ class Api:
         self._refresh_running = set()
         self._refresh_until = {}
         self._settings_lock = threading.Lock()
+        self._feedback_lock = threading.Lock()
+        self._feedback_server_key = None
         self._job_lock = threading.Lock()               # 12-10: claiming the one long job (see _claim)
         import shutil
         shutil.rmtree(Path(data_dir) / "opened", ignore_errors=True)   # 12-10: uploaded files opened last time
         from . import retention
         with self.store.lock:
-            retention.default_on(self.store)            # 12-10: new installs start with weekly clean-up on
+            retention.default_on(self.store)
         try:
             from .restore import take_done
             done = take_done(data_dir)                  # just restored (swapped at start-up): say so once
@@ -565,10 +567,32 @@ class Api:
                 setattr(s, name, body[name])
         if body.get("quick_limit") in (3, 5, 7):
             s.quick_limit = int(body["quick_limit"])
-        if isinstance(body.get("shortcuts"), dict):        # {action: "Ctrl+K"}; "" = no shortcut
+        before = s.shortcuts
+        if isinstance(body.get("shortcut"), dict):
+            # Both settings windows can be open. Merge just the edited action
+            # under _settings_lock so neither overwrites the other's changes.
+            from .hotkey import valid_shortcut_edit
+            edit = body["shortcut"]
+            action, value = edit.get("action"), edit.get("value")
+            if (not isinstance(action, str) or not action.isalnum() or len(action) > 24
+                    or "value" not in edit or (value is not None and
+                    (not isinstance(value, str) or len(value) > 32))):
+                raise ValueError("shortcut_conflict")
+            keys = _keys_of(before)
+            if value is None:
+                keys.pop(action, None)
+            else:
+                keys[action] = value
+            s.shortcuts = json.dumps(keys)
+            if len(keys) > 40 or not valid_shortcut_edit(s.shortcuts, action, mac=sys.platform == "darwin"):
+                raise ValueError("shortcut_conflict")
+        elif isinstance(body.get("shortcuts"), dict):      # {action: "Ctrl+K"}; "" = no shortcut
             keys = {str(k)[:24]: str(v)[:32] for k, v in list(body["shortcuts"].items())[:40]}
             s.shortcuts = json.dumps(keys)
         save_settings(self.data_dir, s)
+        clips = self.clips
+        if before != s.shortcuts and clips:
+            clips.update_shortcuts(s.shortcuts)
         self._me = None
         return self.settings()
 
@@ -602,7 +626,7 @@ class Api:
             stars = body.get("rating")
             if stars not in (1, 2, 3, 4, 5):
                 raise ValueError("rating 1-5")
-            r = submit_report(self._relay_post, {
+            r = self._send_feedback({
                 "kind": "feedback", "rating": stars, "topic": "rating",
                 "contact": body.get("contact", ""), "text": str(body.get("text", ""))[:2000]})
             if r.get("error"):
@@ -1162,7 +1186,7 @@ class Api:
         return r if isinstance(r, dict) else {"claimed": False}
 
     # ---- help: feedback and crash reports (12-03) --------------------------------------------
-    def _relay_post(self, path: str, body: dict) -> dict:
+    def _relay_post(self, path: str, body: dict | None) -> dict:
         from . import crash
         result = crash.relay_post(self.data_dir, path, body)
         if (path.startswith(("/v1/auth/", "/v1/billing/")) and result.get("error")
@@ -1170,6 +1194,55 @@ class Api:
             module = "login" if path.startswith("/v1/auth/") else "billing"
             diagnostics.record(self.data_dir, module, code="service" if result.get("status") else "network")
         return result
+
+    def _feedback_key(self) -> str:
+        from . import ask
+        s = self._settings()
+        token = ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE) if s.ai_provider == "relay" else None
+        return "feedback:" + hashlib.sha256(f"{s.ai_relay_url}\0{token or ''}".encode()).hexdigest()
+
+    def _local_feedback_usage(self, key: str, now: float) -> dict:
+        """Older relays don't expose counts. Count only receipts on this device and session."""
+        with self.store.lock:
+            data = _keys_of(self.store.get_meta(key))
+        day = int(now) // 86400
+        used = data.get("used", 0) if data.get("day") == day else 0
+        reset_at = (day + 1) * 86400
+        wait = max(0, math.ceil(data.get("last", 0) + 60 - now))
+        if used >= 3:
+            wait = max(wait, math.ceil(reset_at - now))
+        return dict(local=True, used=used, limit=3, remaining=max(0, 3 - used),
+                    retry_after=wait, reset_at=reset_at)
+
+    def feedback_usage(self) -> dict:
+        key = self._feedback_key()
+        r = self._relay_post("/v1/feedback/usage", None)
+        fields = ("used", "limit", "remaining", "retry_after", "reset_at")
+        if (isinstance(r, dict) and not r.get("error")
+                and all(type(r.get(k)) is int and r[k] >= 0 for k in fields)
+                and r["remaining"] == r["limit"] - r["used"]):
+            self._feedback_server_key = key
+            return {k: r[k] for k in fields}
+        self._feedback_server_key = None
+        return self._local_feedback_usage(key, time.time())
+
+    def _send_feedback(self, report: dict) -> dict:
+        # Serialize the two entry points without holding a database lock over the network.
+        with self._feedback_lock:
+            key = self._feedback_key()
+            now = time.time()
+            usage = self._local_feedback_usage(key, now)
+            # When the server supports quotas it owns the clock and the limit (including
+            # after a relay upgrade or a change of network for an anonymous user).
+            if key != self._feedback_server_key and usage["retry_after"]:
+                reason = "feedback_cooldown" if usage["remaining"] else "feedback_limit"
+                return dict(error=reason, status=429, retry_after=usage["retry_after"])
+            result = submit_report(self._relay_post, report)
+            if result.get("ok") is True:
+                receipt = dict(day=int(now) // 86400, used=usage["used"] + 1, last=now)
+                with self.store.lock:
+                    self.store.set_meta(key, json.dumps(receipt))
+            return result
 
     def feedback(self, body: dict) -> dict:
         import platform
@@ -1179,7 +1252,7 @@ class Api:
         rating = body.get("rating")
         if not text and rating not in (1, 2, 3, 4, 5):
             raise ValueError("write something or pick a rating")
-        return submit_report(self._relay_post, {
+        return self._send_feedback({
             "kind": "feedback", "rating": rating if rating in (1, 2, 3, 4, 5) else None,
             "text": text[:4000], "topic": str(body.get("topic", ""))[:40],
             "contact": body.get("contact", ""), "version": __version__,
@@ -2345,31 +2418,29 @@ class Api:
                             pass
             except OSError:
                 pass
-        with self.store.lock:
-            first = self.store.conn.execute("SELECT MIN(ts) FROM captures").fetchone()[0]
-            on = self.store.get_meta(retention.CONFIRMED) == "1"
-            try:
-                last = float(self.store.get_meta(retention.LAST_AUTO) or 0)
-            except ValueError:
-                last = 0
-            every = retention.auto_every(self.store)
-            every_by = self.store.get_meta(retention.EVERY_BY) or ""
-            warn_low = self.store.get_meta("warn_low_disk") != "0"
-        days = max(1.0, (time.time() - first) / 86400) if first else 1.0
-        s = self._settings()
         try:
             du = shutil.disk_usage(self.data_dir)
             free, disk = du.free, du.total
         except OSError:
             free = disk = 0
         with self.store.lock:
+            on = self.store.get_meta(retention.CONFIRMED) == "1"
+            try:
+                last = float(self.store.get_meta(retention.LAST_AUTO) or 0)
+            except ValueError:
+                last = 0
+            every, every_auto = retention.stored_interval(self.store)
+            recommended = retention.recommended_every(free if disk else None, every if every_auto else None)
+            if every_auto and recommended is not None:
+                every = recommended
+            every_by = self.store.get_meta(retention.EVERY_BY) or ""
+            warn_low = self.store.get_meta("warn_low_disk") != "0"
+        s = self._settings()
+        with self.store.lock:
             lst = uploads.listing(self.store, Path(self.data_dir))
         up_n = sum(1 for x in lst if x["kind"] == "file")
         pic = [x for x in lst if x["kind"] == "picture"]
-        from . import storage_metrics
         adjusted = budget.pressure_adjusted(s, free if disk else None)
-        with self.store.lock:
-            smart_days = storage_metrics.read(self.store) if s.smart_storage else []
         projection = budget.project_for_store(self.store, self.data_dir, s, every if on else 0)
         estimate = projection["projected_gb"] if on and s.keep_screenshots_days else None
         exceeded = bool(s.smart_storage and s.storage_limit_gb and total > s.storage_limit_gb * budget.GB)
@@ -2377,19 +2448,20 @@ class Api:
              **{k: getattr(s, k) for k in STORAGE_PREFS},
              "today_shot_bytes": budget.recent_today(self.data_dir),
              "effective_recent_budget_mb": adjusted.recent_budget_mb,
-             "smart_days": smart_days, "disk_pressure": adjusted != s,
-             "projected_year_bytes": round(estimate * budget.GB) if estimate is not None else None,
+             "disk_pressure": adjusted != s,
              "effective_key_budget_mb": projection["effective_key_mb"],
              "storage_over_target": exceeded or (estimate is not None and projection["budget_warning"]),
              "uploads": sum(x["disk"] for x in lst if x["kind"] == "file"), "uploads_n": up_n,
              "pics_n": len(pic), "pics": sum(x["disk"] for x in pic),
-             "per_day": int(total / days), "free": free, "disk": disk, "tidy": on,
+             "free": free, "disk": disk, "tidy": on,
              "tidy_next": (last + every * 86400) if on else 0, "every": every, "warn_low": warn_low,
              "every_by": every_by, "low_disk": retention.LOW_DISK,
+             "every_auto": every_auto, "recommended_every": recommended,
              "keep_text": s.keep_text_days,
              "top_days": [{"day": d, "bytes": b} for d, b in sorted(per_day.items(), key=lambda x: -x[1])[:5]
                           if len(d) == 10],
-             "keep_shots": s.keep_screenshots_days, "keep_keys": s.keep_keyframes_days}
+             "keep_shots": s.keep_screenshots_days, "keep_keys": s.keep_keyframes_days,
+             "kept_pictures": s.kept_pictures}
         self._storage = (time.time(), r)
         return r
 
@@ -2419,7 +2491,7 @@ class Api:
     def _plan_digest(plan, s):
         """Bind smart cleanup confirmation to the exact set of affected files."""
         prefs = [getattr(s, k) for k in STORAGE_PREFS]
-        prefs.extend([s.keep_screenshots_days, s.keep_keyframes_days, s.keep_text_days])
+        prefs.extend([s.keep_screenshots_days, s.keep_keyframes_days, s.keep_text_days, s.kept_pictures])
         return hashlib.sha256(json.dumps([prefs, plan.to_keyframe, plan.to_drop]).encode()).hexdigest()
 
     def storage_plan(self) -> dict:
@@ -2503,11 +2575,13 @@ class Api:
     def storage_settings(self, body: dict) -> dict:
         """12-09 Storage page: how often to clean up, how long things are kept, low-disk warning."""
         from . import retention
-        from .privacy import save_settings
+        from .privacy import KEPT_PICTURES, save_settings
         s = self._settings()
         changed = False
         if "every" in body and (type(body["every"]) is not int or body["every"] not in retention.EVERY_CHOICES):
             raise ValueError("every")
+        if "every_auto" in body and (body["every_auto"] is not True or "every" in body):
+            raise ValueError("every_auto")
         # Older clients must not silently rewrite policy or the cleanup schedule.
         for key in STORAGE_PREFS:
             if key in body:
@@ -2521,20 +2595,32 @@ class Api:
                     raise ValueError(key)
                 setattr(s, attr, v)
                 changed = True
+        if "kept_pictures" in body:
+            if body["kept_pictures"] not in KEPT_PICTURES:
+                raise ValueError("kept_pictures")
+            s.kept_pictures = body["kept_pictures"]
+            changed = True
         if changed:
             save_settings(self.data_dir, s)
         with self.store.lock:
             if "every" in body:
                 self.store.set_meta(retention.EVERY, str(int(body["every"])))
-                self.store.set_meta(retention.EVERY_BY, "user")     # 12-11: a nearly full disk only suggests now
+                self.store.set_meta(retention.EVERY_BY, "user")
+            elif body.get("every_auto"):
+                from . import jobs
+                previous, automatic = retention.stored_interval(self.store)
+                if not automatic:
+                    # A fixed daily choice is not a low-space override.
+                    days = retention.recommended_every(jobs.free_bytes(self.data_dir))
+                    self.store.set_meta(retention.AUTO_DAYS, str(days or previous))
+                    self.store.set_meta(retention.EVERY_BY, "auto")
             if "warn_low" in body:
                 self.store.set_meta("warn_low_disk", "1" if body["warn_low"] else "0")
         self._storage = None
         return self.storage()
 
     def storage_auto(self, body: dict) -> dict:
-        """Automatic clean-up on / off. On: every two weeks (first time two weeks from now), everything
-        past the keep days, including what was never cleaned before."""
+        """Restart the interval on enable, keeping the user's fixed or adaptive schedule."""
         from . import retention
         with self.store.lock:
             if body.get("on"):
@@ -4611,10 +4697,17 @@ def make_handler(api: Api, token: str, port: int):
                 if url.path == "/api/lesson":
                     return self._json(api.lesson(body.get("tool")))
                 if url.path == "/api/clipboard":
-                    if not api.clips:
+                    clips = api.clips
+                    if not clips:
                         return self._json({"available": False})
                     snip = api.snip_service or getattr(api.recorder, "snipper", lambda: None)()
                     action = body.get("action")
+                    if action == "list" and body.get("watch") is True and body.get("version"):
+                        clips.history.wait_for_change(body["version"], clips.stop)
+                        if not self._allowed(parse_qs(url.query)):
+                            return
+                        if clips is not api.clips or clips.stop.is_set():
+                            return self._json({"available": False})
                     if action == "snip":
                         if not snip or not snip.ready.is_set():
                             return self._json({"snipNotice": "failed"})
@@ -4624,7 +4717,9 @@ def make_handler(api: Api, token: str, port: int):
                                 return self._json({"snipNotice": "permission"})
                         if snip.trigger() is False:
                             return self._json({"snipNotice": "busy"})
-                    result = api.clips.command(body, self.headers.get("X-Unlock", ""))
+                    result = clips.command(body, self.headers.get("X-Unlock", ""))
+                    if action == "list":
+                        result["watch"] = True
                     result["available"] = True
                     if action == "guide":
                         from .tray import busy_now
@@ -4991,6 +5086,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.me(fresh=True) if qs.get("fresh") else api.me())
                 if url.path == "/api/settings":
                     return self._json(api.settings())
+                if url.path == "/api/feedback/usage":
+                    return self._json(api.feedback_usage())
                 if url.path == "/api/stats":
                     return self._json(api.stats())
                 return self._send(404, b"not found", "text/plain")

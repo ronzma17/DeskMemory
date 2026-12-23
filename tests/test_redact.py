@@ -71,7 +71,7 @@ def test_rebuild_redacts_old_rows(tmp_path):
     # A line saved by an older version, before redaction existed:
     s.conn.execute("INSERT INTO lines (id, h, text) VALUES (99, 0, 'password: Hunter2025!')")
     s.conn.execute("INSERT INTO lines_fts (rowid, text) VALUES (99, 'password: Hunter2025!')")
-    s.conn.execute("INSERT INTO capture_lines VALUES (99, 1)")
+    s.conn.execute("INSERT INTO links (line_id, capture_id) VALUES (99, 1)")
     s.conn.commit()
     s.rebuild_text()
     assert s.search("Hunter2025") == [] and s.search("password")
