@@ -980,13 +980,14 @@
   #modalBody:has(.imbox) { max-height:calc(100vh / var(--z, 1) - 36px); overflow-y:auto; }
   .imbox h1 { font-size:20px; margin:0 0 4px; }
   .imbox .imnote { margin:0; font-size:12.5px; }
-  .imsrc { display:flex; align-items:center; gap:14px; border:1.5px solid var(--edge); border-radius:10px; padding:13px 14px; margin-top:10px; }
+  .imsrc { display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; border:1.5px solid var(--edge); border-radius:10px; padding:13px 14px; margin-top:10px; }
   .imsrc > i { width:38px; height:38px; flex:none; border:1.5px solid var(--edge); border-radius:9px; display:grid; place-items:center; }
-  .imsrc > div, .imstep > div { flex:1; min-width:0; }
+  .imsrc > div { flex:1 1 125px; min-width:0; }     /* two buttons go below the words when it's narrow */
+  .imstep > div { flex:1; min-width:0; }
   .imsrc b, .imstep b { display:block; font-size:15px; }
   .imsrc span, .imstep div > span { font-size:13px; color:var(--muted); }
   .imsrc .btn { white-space:nowrap; }
-  .imsrc > .imdo { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; max-width:190px; color:var(--ink); }
+  .imsrc > .imdo { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; max-width:190px; margin-left:auto; color:var(--ink); }
   .imstep { display:flex; gap:12px; margin-top:14px; }
   .imstep > em { width:26px; height:26px; flex:none; border:1.5px solid var(--edge); border-radius:50%; display:grid; place-items:center; font-style:normal; font-weight:700; font-size:13px; }
   .imstep b { line-height:26px; }
