@@ -11412,7 +11412,24 @@ function accountAvatar(large = false) {
 }
 const clipName=()=>localPrice('Clipboard','剪贴板','剪貼簿');
 const clipIcon='<svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="18" rx="3" fill="#a88aed" fill-opacity=".34"/><path fill="#fffaf4" stroke="none" d="M6.5 7h11v12h-11z"/><rect x="8" y="2" width="8" height="5" rx="1.5" fill="#f28aaa"/><path stroke="#49365f" d="M9 11h6m-6 4h3.5"/></svg>';
-let clipOpen=false,clipChecking=false,clipRequest=0;
+let clipOpen=false,clipChecking=false,clipRequest=0,clipFailed=[],clipShortcutsOn;
+function syncClipKeys(r){
+  if(!r.clipKeys)return;
+  let changed=!same(clipFailed,r.clipFailed||[])||clipShortcutsOn!==r.shortcuts;
+  clipFailed=r.clipFailed||[];
+  clipShortcutsOn=r.shortcuts;
+  const map={...settings.shortcuts};
+  for(const [action,def] of CLIP_KEYDEF){
+    const k=r.clipKeys[action];
+    if(typeof k!=="string"||k===keyOf(action))continue;
+    if(k===def)delete map[action];else map[action]=k;
+    changed=true;
+  }
+  if(changed){
+    settings.shortcuts=map;
+    if(page==="set:keys"&&!capturingKey)showKeysPage();
+  }
+}
 function platformKey(key){
   return IS_MAC && key ? key.split("+").map(k=>({Ctrl:"⌃",Alt:"⌥",Shift:"⇧",Cmd:"⌘"}[k]||k)).join("") : key;
 }
@@ -11422,10 +11439,10 @@ function snipButton(){
     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 8V4h5m8 0h5v4M3 16v4h5m8 0h5v-4"/><circle cx="12" cy="12" r="4.25"/></svg><span>${label}</span></button>` : '';
 }
 function clipButton(){
-  return settings.clipboard ? `<button type="button" id="clipBtn" class="btn" title="${clipName()} · ${platformKey("Alt+Shift+V")}" aria-label="${clipName()}" aria-pressed="${clipOpen}">${clipIcon}<span>${clipName()}</span></button>` : '';
+  return settings.clipboard ? `<button type="button" id="clipBtn" class="btn" title="${clipName()} · ${esc(platformKey(keyOf("clipboard"))||t("kyNone"))}" aria-label="${clipName()}" aria-pressed="${clipOpen}">${clipIcon}<span>${clipName()}</span></button>` : '';
 }
 async function clipSync(action='status'){
-  if(!settings.clipboard || (action==='status' && (clipChecking||document.hidden||!$('clipBtn')||document.body.matches('.locked,.auth'))))return;
+  if(!settings.clipboard || (action==='status' && (clipChecking||document.hidden||(!$('clipBtn')&&page!=='set:keys')||document.body.matches('.locked,.auth'))))return;
   const request=++clipRequest;clipChecking=true;
   try{
     const r=await api('/api/clipboard',{action});
@@ -11446,7 +11463,8 @@ async function clipSync(action='status'){
     }
     if(request!==clipRequest)return;
     clipOpen=r.open;
-    if($("clipBtn"))$("clipBtn").title=clipName()+" · "+platformKey("Alt+Shift+V")+(r.failed?.includes("V")?" · "+t("kyTaken"):r.shortcuts===false?" · "+localPrice("Off","未启用","未啟用"):"");
+    syncClipKeys(r);
+    if($("clipBtn"))$("clipBtn").title=clipName()+" · "+(platformKey(keyOf("clipboard"))||t("kyNone"))+(r.failed?.includes("V")?" · "+t("kyTaken"):r.shortcuts===false?" · "+localPrice("Off","未启用","未啟用"):"");
     if($("snipBtn"))$("snipBtn").title=$("snipBtn").getAttribute("aria-label")+" · "+(platformKey(keyOf("snip"))||localPrice("Off","未启用","未啟用"))+(r.snipKey?.ok===false?" · "+t("kyTaken"):"");
     if(action==='status')lessonStatus(r).catch(()=>{});
     $('clipBtn')?.setAttribute('aria-pressed',String(clipOpen));
@@ -11852,6 +11870,7 @@ function openSettings(sec) {
   }
   setSec = sec;
   setPage("set:" + sec);
+  if(sec==='keys')clipSync().catch(()=>{});
   for (const [id, k] of [["sGeneral", "general"], ["sStore", "storage"], ["sBackup", "backup"], ["sAccount", "account"], ["sSub", "sub"], ["sPriv", "priv"], ["sKeys", "keys"], ["sHelp", "help"], ["sUpd", "upd"], ["sAbout", "about"]]) $(id).classList.toggle("on", k === sec);
   const current = $("setNav").querySelector(".on");
   if (current && $("setNav").scrollHeight > $("setNav").clientHeight)
@@ -17640,7 +17659,7 @@ async function showAbout() {
 // ---- keyboard shortcuts: the list (?) ----
 function showKeys() {
   $("modalBody").innerHTML = `<h1 style="font-size:19px;margin:0 0 12px">${t("skT")}</h1>
-    <table class="keys">${KEYDEF.filter(([a]) => keyOf(a)).map(([a, , label]) => `<tr><td>${actionKeyLabel(a)}</td><td>${t(label)}</td></tr>`).join("")}
+    <table class="keys">${KEYDEF.filter(([a]) => keyOf(a) && (settings.clipboard || !isClipKey(a))).map(([a, , label]) => `<tr><td>${actionKeyLabel(a)}</td><td>${keyActionName(a,label)}</td></tr>`).join("")}
       <tr><td>${keyLabel("Esc")}</td><td>${t("skEsc")}</td></tr></table>
     <div class="row" style="justify-content:space-between;margin-top:14px"><button class="btn" id="skEdit">${t("kyCustom")}</button>
       <button class="btn dark" id="skOk">${t("welGo")}</button></div>`;
@@ -17649,6 +17668,19 @@ function showKeys() {
 }
 
 // ---- keyboard shortcuts (12-09): your own keys, saved in settings; clashes shown in red ----
+const CLIP_KEYDEF = [
+  ["clipboard","Alt+Shift+V","", "os"],
+  ...Array.from({length:9},(_,i)=>["paste"+(i+1),"Alt+Shift+"+(i+1),"","os"])
+];
+const isClipKey=a=>CLIP_KEYDEF.some(x=>x[0]===a);
+function keyActionName(a,label){
+  if(a==="clipboard")return localPrice("Open clipboard","打开剪贴板","開啟剪貼簿");
+  if(isClipKey(a)){
+    const n=a.slice(-1);
+    return localPrice("Paste item "+n,"粘贴第 "+n+" 条","貼上第 "+n+" 筆");
+  }
+  return t(label);
+}
 const KEYDEF = [                                   // [action, default, label, scope]
   ["palette", "Ctrl+K", "skK", "all"], ["search", "/", "skSlash", "all"],
   ["today", "Ctrl+1", "today", "all"], ["week", "Ctrl+2", "week", "all"], ["timeline", "Ctrl+3", "timeline", "all"],
@@ -17659,6 +17691,7 @@ const KEYDEF = [                                   // [action, default, label, s
   ["quick", "Alt+Shift+M", "qsTitle", "os"],
   ["snip", "Alt+Shift+S", "snipKey", "os"],       // snip.py
   ["pause", "Alt+Shift+P", "pauseRec", "os"],     // Registered by the tray on Windows and macOS.
+  ...CLIP_KEYDEF
 ];
 // taken by Windows, the window or text boxes: may not work, or would break something
 const KEY_RESERVED = ["Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+Z", "Ctrl+Y", "Ctrl+A", "Ctrl+R", "Ctrl+P", "Ctrl+F", "Ctrl+W",
@@ -17667,15 +17700,16 @@ let capturingKey = false;
 const keyOf = (a) => { const u = (settings && settings.shortcuts) || {}; const d = KEYDEF.find(x => x[0] === a); return a in u ? u[a] : d ? d[1] : ""; };
 function comboOf(e, globalKey=false) {
   let k = e.key;
-  if(IS_MAC && e.altKey && /^(Key[A-Z]|Digit[0-9])$/.test(e.code)) k=e.code.slice(-1);
+  if((globalKey || (IS_MAC && e.altKey)) && /^(Key[A-Z]|Digit[0-9])$/.test(e.code)) k=e.code.slice(-1);
   if (!k || ["Control", "Shift", "Alt", "Meta", "AltGraph", "CapsLock"].includes(k)) return "";
   if (k === " ") k = "Space";
   const sym = k.length === 1 && !/[a-z0-9]/i.test(k);    // "?" "/" ",": Shift is part of the key itself
   const m = [];
-  if (e.ctrlKey || (e.metaKey && !(IS_MAC && globalKey))) m.push("Ctrl");
+  if (e.ctrlKey || (e.metaKey && !globalKey)) m.push("Ctrl");
+  if (!IS_MAC && globalKey && e.metaKey) m.push("Win");
   if (IS_MAC && globalKey && e.metaKey) m.push("Cmd");
   if (e.altKey) m.push("Alt");
-  if (e.shiftKey && !sym) m.push("Shift");
+  if (e.shiftKey && (globalKey || !sym)) m.push("Shift");
   return [...m, k.length === 1 ? k.toUpperCase() : k].join("+");
 }
 const isKey = (e, a) => { const k = keyOf(a); return !!k && comboOf(e) === k; };
@@ -17688,11 +17722,11 @@ function keyClashes() {                           // action -> what else uses it
   const out = {};
   for (const [a, , , sc] of KEYDEF) {
     const k = keyOf(a); if (!k) continue;
-    const others = KEYDEF.filter(([b, , , sc2]) => b !== a && keyOf(b) === k && (sc === sc2 || [sc, sc2].some(x => x === "all" || x === "os"))).map(x => t(x[2]));
+    const others = KEYDEF.filter(([b, , , sc2]) => b !== a && keyOf(b) === k && (sc === sc2 || [sc, sc2].some(x => x === "all" || x === "os"))).map(x => keyActionName(x[0],x[2]));
     const pk = sysCache && sysCache[a + "_key"];
-    if (sc==="os" && /^(alt\+shift|shift\+alt)\+[v1-9]$/i.test(k)) others.push(clipName());
     if (others.length) out[a] = t("kyClash", others.join("、"));
     else if (sc === "os" && !osKeyOk(k)) out[a] = t("kyNeedMod");
+    else if (clipFailed.includes(a)) out[a] = t("kyTaken");
     else if (sc === "os" && pk && pk.key === k && pk.ok === false) out[a] = t("kyTaken");
     else if (KEY_RESERVED.includes(k) || (IS_MAC && KEY_RESERVED.includes(k.replace("Cmd+", "Ctrl+")))) out[a] = t("kySys");
   }
@@ -17703,13 +17737,18 @@ const osKeyOk = (k) => (IS_MAC && k.split("+").includes("Cmd")) || /(^|\+)(Ctrl|
 let keyCheck;
 function showKeysPage(note) {
   const clash = keyClashes();
-  const row = ([a, , label]) => `<div class="kyrow${clash[a] ? " clash" : ""}" data-a="${a}"><span class="kylab">${t(label)}</span>
+  const row = ([a, , label]) => `<div class="kyrow${clash[a] ? " clash" : ""}" data-a="${a}"><span class="kylab">${keyActionName(a,label)}</span>
       <span class="kykey">${actionKeyLabel(a)}</span>
       <button class="btn kych">${t("kyChange")}</button><button class="btn kycl" ${keyOf(a) ? "" : "disabled"}>${t("kyClear")}</button>
       ${clash[a] ? `<div class="kyclash">⚠ ${esc(clash[a])}</div>` : ""}</div>`;
   mainFor("set:keys").innerHTML = `<div class="head"><h1>${t("setKeys")}</h1><div class="row"><button class="btn" id="kyReset">${t("kyReset")}</button></div></div>
     <div class="cols"><section class="col-main"><div class="meta" style="margin:-6px 0 14px">${t("kyNote")}</div>
-    <div class="card"><h2>${t("kyAny")}</h2><div class="small" style="color:var(--muted);margin:-4px 0 6px">${t("kyAnyNote")}</div>${KEYDEF.filter(x => x[3] === "os").map(row).join("")}</div>
+    <div class="card"><h2>${t("kyAny")}</h2><div class="small" style="color:var(--muted);margin:-4px 0 6px">${t("kyAnyNote")}</div>${KEYDEF.filter(x => x[3] === "os" && !isClipKey(x[0])).map(row).join("")}</div>
+    ${settings.clipboard?`<div class="card"><h2>${clipName()}</h2>
+      <div class="small" style="color:var(--muted);margin:-4px 0 6px">${clipShortcutsOn===false?
+        localPrice("Enable history and background shortcuts in Clipboard to use these keys.","请在剪贴板中开启记录和后台快捷键后使用。","請在剪貼簿中開啟記錄和背景快速鍵後使用。"):
+        localPrice("Numbers follow clipboard order, including pinned items.","按剪贴板中的编号粘贴，包含置顶项。","依剪貼簿中的編號貼上，包含置頂項目。")}</div>
+      ${CLIP_KEYDEF.map(row).join("")}</div>`:""}
     <div class="card"><button class="btn" id="qsConfig">${t("qsConfigure")}</button></div>
     <div class="card"><h2>${t("kyInApp")}</h2>${KEYDEF.filter(x => x[3] === "all").map(row).join("")}</div>
     <div class="card"><h2>${t("kyViewer")}</h2>${KEYDEF.filter(x => x[3] === "viewer").map(row).join("")}
@@ -17738,10 +17777,16 @@ function showKeysPage(note) {
       settings = await api("/api/settings", patch);
     } catch (e) {
       if (page === "set:keys") showKeysPage();
+      if (String(e.message).includes("shortcut_conflict"))return toast(localPrice("Shortcut in use or unsupported. Try another.","快捷键已占用或不支持，请换一个。","快速鍵已被使用或不支援，請換一組。"));
       if (!String(e.message).includes("settings_busy")) return showErr(e);
       return errorBox({message:localPrice("Settings are in use. Your change wasn’t saved. Try again.",
         "设置文件正在使用中，本次更改未保存。请重试。","設定檔正在使用中，本次變更未儲存。請重試。"),
         retry:()=>update(patch)});
+    }
+    if (patch.shortcut||patch.shortcuts){
+      ++clipRequest;
+      clipFailed=clipFailed.filter(a=>patch.shortcut && a!==patch.shortcut.action);
+      clipSync().catch(()=>{});
     }
     if (page === "set:keys") showKeysPage(t("saved"));
   };
@@ -17761,25 +17806,31 @@ function showKeysPage(note) {
     $("qsLimit").onchange = e => update({quick_limit:Number(e.target.value)});
     $("qsDone").onclick = () => $("modal").classList.remove("on", "top");
   };
-  const save = map => update({shortcuts:map});
-  const mine = () => ({ ...((settings && settings.shortcuts) || {}) });
-  $("kyReset").onclick = () => save({});
+  $("kyReset").onclick = () => update({shortcuts:{}});
   document.querySelectorAll(".kyrow[data-a]").forEach(r => {
     const a = r.dataset.a;
-    r.querySelector(".kycl").onclick = () => save({ ...mine(), [a]: "" });
+    const save=value=>update({shortcut:{action:a,value}});
+    r.querySelector(".kycl").onclick = () => save("");
     r.querySelector(".kych").onclick = () => {
       capturingKey = true;
       r.querySelector(".kykey").innerHTML = `<span class="kywait">${t("kyPress")}</span>`;
       const grab = (e) => {
         e.preventDefault(); e.stopPropagation();
+        if (e.repeat) return;
         if (e.key === "Escape") { done(); return showKeysPage(); }
         const c = comboOf(e, KEYDEF.some(x=>x[0]===a && x[3]==="os")); if (!c) return; // only a modifier so far: keep waiting
         done();
-        const d = KEYDEF.find(x => x[0] === a)[1], m = mine();
-        if (c === d) delete m[a]; else m[a] = c;
-        save(m);
+        save(c === KEYDEF.find(x => x[0] === a)[1] ? null : c);
       };
-      const done = () => { capturingKey = false; document.removeEventListener("keydown", grab, true); };
+      const cancel=()=>{done();r.querySelector(".kykey").innerHTML=actionKeyLabel(a)};
+      const done = () => {
+        capturingKey = false;
+        document.removeEventListener("keydown", grab, true);
+        window.removeEventListener("blur",cancel);
+        document.removeEventListener("pointerdown",cancel,true);
+      };
+      window.addEventListener("blur",cancel);
+      document.addEventListener("pointerdown",cancel,true);
       document.addEventListener("keydown", grab, true);
     };
   });

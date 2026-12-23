@@ -567,10 +567,32 @@ class Api:
                 setattr(s, name, body[name])
         if body.get("quick_limit") in (3, 5, 7):
             s.quick_limit = int(body["quick_limit"])
-        if isinstance(body.get("shortcuts"), dict):        # {action: "Ctrl+K"}; "" = no shortcut
+        before = s.shortcuts
+        if isinstance(body.get("shortcut"), dict):
+            # Both settings windows can be open. Merge just the edited action
+            # under _settings_lock so neither overwrites the other's changes.
+            from .hotkey import valid_shortcut_edit
+            edit = body["shortcut"]
+            action, value = edit.get("action"), edit.get("value")
+            if (not isinstance(action, str) or not action.isalnum() or len(action) > 24
+                    or "value" not in edit or (value is not None and
+                    (not isinstance(value, str) or len(value) > 32))):
+                raise ValueError("shortcut_conflict")
+            keys = _keys_of(before)
+            if value is None:
+                keys.pop(action, None)
+            else:
+                keys[action] = value
+            s.shortcuts = json.dumps(keys)
+            if len(keys) > 40 or not valid_shortcut_edit(s.shortcuts, action, mac=sys.platform == "darwin"):
+                raise ValueError("shortcut_conflict")
+        elif isinstance(body.get("shortcuts"), dict):      # {action: "Ctrl+K"}; "" = no shortcut
             keys = {str(k)[:24]: str(v)[:32] for k, v in list(body["shortcuts"].items())[:40]}
             s.shortcuts = json.dumps(keys)
         save_settings(self.data_dir, s)
+        clips = self.clips
+        if before != s.shortcuts and clips:
+            clips.update_shortcuts(s.shortcuts)
         self._me = None
         return self.settings()
 
@@ -4675,10 +4697,17 @@ def make_handler(api: Api, token: str, port: int):
                 if url.path == "/api/lesson":
                     return self._json(api.lesson(body.get("tool")))
                 if url.path == "/api/clipboard":
-                    if not api.clips:
+                    clips = api.clips
+                    if not clips:
                         return self._json({"available": False})
                     snip = api.snip_service or getattr(api.recorder, "snipper", lambda: None)()
                     action = body.get("action")
+                    if action == "list" and body.get("watch") is True and body.get("version"):
+                        clips.history.wait_for_change(body["version"], clips.stop)
+                        if not self._allowed(parse_qs(url.query)):
+                            return
+                        if clips is not api.clips or clips.stop.is_set():
+                            return self._json({"available": False})
                     if action == "snip":
                         if not snip or not snip.ready.is_set():
                             return self._json({"snipNotice": "failed"})
@@ -4688,7 +4717,9 @@ def make_handler(api: Api, token: str, port: int):
                                 return self._json({"snipNotice": "permission"})
                         if snip.trigger() is False:
                             return self._json({"snipNotice": "busy"})
-                    result = api.clips.command(body, self.headers.get("X-Unlock", ""))
+                    result = clips.command(body, self.headers.get("X-Unlock", ""))
+                    if action == "list":
+                        result["watch"] = True
                     result["available"] = True
                     if action == "guide":
                         from .tray import busy_now

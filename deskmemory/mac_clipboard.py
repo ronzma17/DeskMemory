@@ -7,9 +7,9 @@ import os
 import time
 from pathlib import Path
 
-from . import mac_native, privacy
+from . import hotkey, mac_native, privacy
 from .clipboard import allowed_item, allowed_source, classify, recording_session, sample_change
-from .mac_keys import CLIP, Bindings
+from .mac_keys import Bindings
 
 PRIVATE_TYPES = {
     "org.nspasteboard.ConcealedType",
@@ -152,6 +152,10 @@ def paste(panel, i, direct=False):
     with panel.mu, objc.autorelease_pool():
         target = front() if direct else panel.target
         source = front()
+        # A nonactivating click may arrive before the next foreground sample.
+        # Prefer the live insertion target unless the panel itself has focus.
+        if not direct and source and panel.opened() and source[0] != panel.window.proc.pid:
+            target = source
         if not i or not panel.api.lock.valid(panel.key) or not copy(panel, i):
             return {"ok": False}
         result = {"ok": True, "pasted": False}
@@ -233,7 +237,8 @@ def run(panel):
 
     def pressed(number):
         if (
-            not panel.api.lock.valid(panel.key)
+            installed != panel.clip_shortcuts
+            or not panel.api.lock.valid(panel.key)
             or prefs.get("enabled") != "1"
             or prefs.get("keys", "1") != "1"
         ):
@@ -245,32 +250,36 @@ def run(panel):
             if clip_id is not None:
                 paste(panel, clip_id, direct=True)
 
-    def report(ok):
-        panel.failed = (
-            [k for i, k in enumerate(CLIP, 1) if i not in ok] if enabled else []
-        )
-        panel.history.version += 1
-
     keys = Bindings("DsCp", pressed)
-    enabled = None
+    requested = installed = retry_at = None
     panel._observed = None
+    interval = 0.18
     try:
-        while not panel.stop.wait(0.18):
+        while not panel.stop.wait(interval):
             try:
                 with objc.autorelease_pool():
+                    interval = 0.06 if panel.opened() else 0.18
                     valid = panel.api.lock.valid(panel.key)
                     if not valid and panel.opened():
                         panel.window.close()
                     active = valid and prefs.get("enabled") == "1"
-                    want = active and prefs.get("keys", "1") == "1"
-                    if want != enabled:
-                        enabled = want
-                        keys.update(
-                            {i: "Alt+Shift+" + k for i, k in enumerate(CLIP, 1)}
-                            if want
-                            else {},
-                            report,
-                        )
+                    enabled = active and prefs.get("keys", "1") == "1"
+                    want = panel.clip_shortcuts if enabled else None
+                    if want != requested or (retry_at and time.monotonic() >= retry_at):
+                        first = want != requested
+                        requested, retry_at = want, None
+                        mapping = hotkey.clip_bindings(want, mac=True) if enabled else {}
+
+                        def report(ok, value=want, retry=first, count=len(mapping)):
+                            nonlocal installed, retry_at
+                            if value != requested:
+                                return
+                            installed = value
+                            if retry and len(ok) < count:
+                                retry_at = time.monotonic() + 1.2
+                            panel._report_shortcuts(value, ok)
+
+                        keys.update(mapping, report)
                     if not active:
                         panel.target = None
                         panel._observed = None
