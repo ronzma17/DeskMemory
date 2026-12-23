@@ -1,48 +1,76 @@
-# Build and publish a release when you push a version tag (12-08):
-#   git tag v0.3.0
-#   git push origin v0.3.0
-# A Windows machine on GitHub runs the tests, builds dist\DeskMemory\ with PyInstaller,
-# zips it, makes the Store package (.msix), and attaches both to a GitHub Release.
-# Then: download the .msix from the Release and upload it in Partner Center.
+# One-time Windows release on the isolated release branch only.
+# The pinned main commit supplies ALL app code, checks and packaging.
 name: release
 on:
   push:
-    tags: ["v*"]
+    branches: ["release/windows-1.0.2-a21ff4e"]
+    paths: [".github/workflows/release.yml"]
 permissions:
-  contents: write            # to create the Release
+  contents: write
+concurrency: release-windows-1-0-2
 jobs:
   build:
+    if: github.repository == 'ronzma17/DeskMemory' && github.ref == 'refs/heads/release/windows-1.0.2-a21ff4e' && github.event.before == 'a21ff4ec3a5c5e40e4d5458067bcbf18a817b639' && github.event.head_commit.message == 'Publish DeskMemory 1.0.2 for Windows from a21ff4e'
     runs-on: windows-latest
     timeout-minutes: 30
     env:
       PYTHONUTF8: "1"
+      RELEASE_SHA: "a21ff4ec3a5c5e40e4d5458067bcbf18a817b639"
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: "a21ff4ec3a5c5e40e4d5458067bcbf18a817b639"
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           architecture: x64
-      - name: Version in the tag must match the code
+      - name: Check the reviewed source and all version numbers
         shell: pwsh
         run: |
-          $code = python -c 'from deskmemory import __version__; print(__version__)'
-          if ($LASTEXITCODE -ne 0 -or $env:GITHUB_REF_NAME -cne "v$code") { throw "Tag does not match the app version" }
-          "DM_VERSION=$code" >> $env:GITHUB_ENV
+          if ((git rev-parse HEAD) -cne $env:RELEASE_SHA) { throw "Unexpected checkout" }
+          python -c 'import tomllib; from deskmemory import __version__; from deskmemory.changelog import CHANGES; assert __version__ == CHANGES[0]["version"] == tomllib.load(open("pyproject.toml","rb"))["project"]["version"] == "1.0.2"'
+          if ($LASTEXITCODE -ne 0) { throw "Inconsistent version" }
+          "DM_VERSION=1.0.2" >> $env:GITHUB_ENV
       - name: Run desktop and relay tests in a disposable environment
         run: python -X utf8 tools/check_windows.py --full
       - uses: ./.github/actions/windows-build
-      - name: GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          fail_on_unmatched_files: true
-          files: |
-            dist/DeskMemory-${{ env.DM_VERSION }}-windows-x64.zip
-            dist/DeskMemory-${{ env.DM_VERSION }}.msix
-            dist/DeskMemory-${{ env.DM_VERSION }}-windows-x64-Setup.exe
-            dist/DeskMemory-Setup.exe
-            dist/SHA256SUMS.txt
-          generate_release_notes: true
-          # 12-14: a tag like v0.3.0-beta.1 is a test version: only apps on the beta channel get it
-          prerelease: ${{ contains(github.ref_name, '-') }}
+      - name: Publish the five verified Windows assets on the reviewed commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          git diff --quiet HEAD -- .
+          cd dist
+          sha256sum --check SHA256SUMS.txt
+          files=(DeskMemory-1.0.2-windows-x64.zip DeskMemory-1.0.2.msix DeskMemory-1.0.2-windows-x64-Setup.exe DeskMemory-Setup.exe SHA256SUMS.txt)
+          for file in "${files[@]}"; do test -s "$file"; done
+          test "$(gh api repos/ronzma17/DeskMemory/git/ref/heads/main --jq .object.sha | tr -d '\r')" = "$RELEASE_SHA"
+          tags=$(git ls-remote --tags origin 'refs/tags/v*' | tr -d '\r')
+          test "$(printf '%s\n' "$tags" | awk '$2 ~ /^refs\/tags\/v[0-9]+[.][0-9]+[.][0-9]+$/ {print $2}' | sort -V | tail -1)" = refs/tags/v1.0.1
+          gh release create v1.0.2 -R ronzma17/DeskMemory --target "$RELEASE_SHA" --title "DeskMemory 1.0.2" --generate-notes "${files[@]}"
+          test "$(gh api repos/ronzma17/DeskMemory/git/ref/tags/v1.0.2 --jq .object.sha | tr -d '\r')" = "$RELEASE_SHA"
+          test "$(gh release view v1.0.2 -R ronzma17/DeskMemory --json isDraft,isPrerelease,assets --jq 'select(.isDraft==false and .isPrerelease==false) | .assets | length' | tr -d '\r')" = 5
+      - name: Download public Windows assets and compare them to the build
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/verify_download.py windows 1.0.2
+          python - <<'PY'
+          from pathlib import Path
+          import urllib.request
+          from tools.verify_download import validate, RELEASES
+          url = RELEASES + "/v1.0.2/"
+          with urllib.request.urlopen(url+"SHA256SUMS.txt", timeout=45) as response:
+              assert response.read() == Path("dist/SHA256SUMS.txt").read_bytes()
+          for line in Path("dist/SHA256SUMS.txt").read_text().splitlines():
+              digest, name = line.split()
+              if name == "DeskMemory-1.0.2-windows-x64-Setup.exe":
+                  validate(url + name, digest)
+                  print("Verified", name)
+                  break
+          else:
+              raise ValueError("Missing versioned installer")
+          PY
