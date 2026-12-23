@@ -434,3 +434,15 @@ def pick(question: str, rows: list[dict], *, keep=()) -> list[dict]:
         out.append(row)
         left -= size
     return out
+
+
+def echoed(answer: str, question: str, rows: list[dict]) -> list[dict]:
+    """The memories an answer gives away: it has telling words of theirs that the question didn't have."""
+    said, asked = _words(_plain(answer)), _words(_plain(question))
+    out = []
+    for row in rows:
+        own = [w for w, weight in _words(_plain(row["text"])).items() if weight >= 1.5 and w not in asked]
+        hits = sum(w in said for w in own)
+        if hits > 1 or hits and len(own) == 1:
+            out.append(row)
+    return out

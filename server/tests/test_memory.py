@@ -8,7 +8,7 @@ from server.tests.test_assistant import USER, msg, paid  # noqa: F401
 from server.tests.test_relay import auth, relay  # noqa: F401
 
 ALL = scope.TOOLS + scope.WEB_TOOLS + scope.MEMORY_TOOLS + scope.CHAT_TOOLS
-FACT = "Memories: M1 (2026-11-20) 妈妈不吃辣"
+FACT = "Memories: mem1 (2026-11-20) 妈妈不吃辣"
 
 
 @pytest.fixture
@@ -75,7 +75,7 @@ def test_automatic_model_reads_the_question_only(maxed):
 
     def model(*parts):
         return r.auto_model(plan, {"contents": [msg("user", *parts)]}, choices)
-    assert model("早上好", "Memories: M1 (2026-01-01) 喜欢写报告，找资料") == model("早上好") == r.CARBON
+    assert model("早上好", "Memories: mem1 (2026-01-01) 喜欢写报告，找资料") == model("早上好") == r.CARBON
     assert model("记住我妈不吃辣") == model("please remember I'm vegetarian") == model("忘掉我以前的地址") == r.HAIKU
     assert model("记住我妈不吃辣，然后分析一下这家店的菜单") == r.CARBON
 
@@ -154,9 +154,9 @@ def test_only_what_the_user_said_is_kept():
     assert not kept(change(quote="我妈不吃鱼"))                      # not their words
     assert not kept(change(quote="")) and not kept(change(quote="辣")) and not kept(change(quote=None))
     assert not kept(change(text="")) and not kept(change(text="很" * 301)) and not kept(change(op="delete"))
-    assert not kept(change(op="change", id="M9"), known=["M1"])    # a memory it was never shown
-    assert kept(change(op="change", id="M1"), known=["M1"])[0]["id"] == "M1"
-    gone = kept({"op": "forget", "id": "M1", "quote": "我妈不吃辣", "text": "x"}, known=["M1"])
+    assert not kept(change(op="change", id="mem9"), known=["mem1"])    # a memory it was never shown
+    assert kept(change(op="change", id="mem1"), known=["mem1"])[0]["id"] == "mem1"
+    gone = kept({"op": "forget", "id": "mem1", "quote": "我妈不吃辣", "text": "x"}, known=["mem1"])
     assert gone[0]["op"] == "forget" and gone[0]["text"] == ""
     assert len(kept(*[change()] * 9)) == 4
     assert kept(change(kind="boss", when="火锅", private="yes"))[0] == {

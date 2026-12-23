@@ -342,6 +342,7 @@ class Answer:
     widget: str = ""
     web: list[dict] = field(default_factory=list)          # automatic web searches: query and its sources
     memory: dict = field(default_factory=dict)  # bounded activity summary, never raw tool results
+    used: list[str] = field(default_factory=list)          # which of the user's memories shaped the answer (ids)
 
 
 DATE_RULE = re.compile(r"- Questions about a time.*?Say the date range you used in the answer.\n",
@@ -477,7 +478,8 @@ def _what_was_checked(q, last, lang):
                    "沒有，剛才是直接回答的，沒去搜。")
     names = {"search_screen": ("Screens", "屏幕记录", "螢幕記錄"), "search_files": ("Files", "文件", "檔案"),
              "search_web": ("Browsing history", "浏览记录", "瀏覽記錄"), "search_notes": ("Notes", "笔记", "筆記"),
-             "read_screen": ("Screenshot", "截图", "截圖"), scope.WEB_TOOL: ("Web", "网上", "網上")}
+             "read_screen": ("Screenshot", "截图", "截圖"), scope.WEB_TOOL: ("Web", "网上", "網上"),
+             scope.CHATS_TOOL: ("Earlier chats", "以前的聊天", "以前的聊天")}
     lines = [say("Yes. I looked here:", "查过，查了这些：", "查過，查了這些：")]
     for entry in info["searches"]:
         count, web = entry.get("returned"), entry["tool"] == scope.WEB_TOOL
@@ -571,6 +573,8 @@ class Asker:
         self.assistant = False
         self.web = "off"                    # may the AI search the web: "auto", "ask" (each time) or "off"
         self.approve_web = lambda query: False   # "ask": shows the query, True once the user agrees
+        self.notebook = None                # notebook.Notebook: what the user wants remembered. None: not used
+        self.past_chats = False             # may the AI look into the user's earlier chats?
         self.waited = 0.0                   # time spent waiting for that, not counted in MAX_SECONDS
         self.tools = TOOLS
         if not dates:
@@ -766,6 +770,9 @@ class Asker:
     def _tool_output(self, tool, args, ans, alternatives):
         if tool == scope.WEB_TOOL:
             return _tool_json(self._public_search(args, ans))
+        if tool in scope.MEMORY_NAMES:
+            self.on_stage(tool)
+            return _tool_json(self.notebook.run(tool, args) if self.notebook else {"error": "memory is off"})
 
         def run(params):
             if tool in scope.TOOL_NAMES:
@@ -889,7 +896,10 @@ class Asker:
         started = time.monotonic()
         today = today or datetime.now().strftime("%Y-%m-%d %A")
         web = self.assistant and self.web in ("auto", "ask")
-        system = (scope.assistant_system(today, web=web) if self.assistant else SYSTEM.format(today=today))
+        if not self.assistant:
+            self.notebook, self.past_chats = None, False
+        system = (scope.assistant_system(today, web=web, memory=bool(self.notebook), chats=self.past_chats)
+                  if self.assistant else SYSTEM.format(today=today))
         if not self.dates:
             system = DATE_RULE.sub("", system)
         q = redact_for_ai(prompt)
@@ -932,11 +942,17 @@ class Asker:
                 context = json.dumps(redact_data(records), ensure_ascii=False)
             contents[-1]["parts"].append({"text": "Clipboard records: " + context})
             ans.sent.append({"what": "Clipboard", "text": context})
+        if self.notebook:
+            known = redact_for_ai(self.notebook.start(q, history[-1][1] if history else ""))
+            if known:
+                contents[-1]["parts"].append({"text": known})
+                ans.sent.append({"what": "memories", "text": known[len(scope.MEMORIES):].strip()})
         previous = f"(follow-up to: {pairs[-1][0][:600]})\n" if pairs else ""
         return self.continue_ask(dict(
             contents=contents, answer=vars(ans), system=system, prompt=q, alternatives=alternatives,
             multiple=self._multiple, invoices=self._invoices, files={}, sites={}, step=1,
             assistant=self.assistant, web=self.web if web else "off",
+            notebook=self.notebook.state if self.notebook else None, past_chats=self.past_chats,
             classifier=self.auto, classify_text=previous + q if self.auto else ""), started=started)
 
     def continue_ask(self, state: dict, *, started: float | None = None) -> Answer:
@@ -950,7 +966,14 @@ class Asker:
         self.assistant, self.web = state.get("assistant") is True, state.get("web", "off")
         if isinstance(self.provider, RelayProvider):
             self.provider.assistant = self.assistant
-        tools = self.tools + (scope.WEB_TOOLS if self.web != "off" else [])
+        # Continued later: go on with the memories it was asked with, if memory is still on.
+        self.past_chats = self.past_chats and state.get("past_chats") is True
+        if self.notebook and state.get("notebook"):
+            self.notebook.resume(state["notebook"])
+        else:
+            self.notebook = None
+        tools = (self.tools + (scope.WEB_TOOLS if self.web != "off" else [])
+                 + (scope.MEMORY_TOOLS if self.notebook else []) + (scope.CHAT_TOOLS if self.past_chats else []))
         self.waited = 0.0
         alternatives = state["alternatives"]
         ans = Answer(**state["answer"])
@@ -1011,6 +1034,8 @@ class Asker:
                                if not p.get("thought")).strip()
                 if self.assistant:
                     text = text.partition(ACTIVITY_NOTE)[0].rstrip()
+                if self.notebook:
+                    text, ans.used = self.notebook.finish(text, prompt)
                 ans.text = turn.guard(text, lang=self.lang) or text
                 if self.assistant:
                     ans.text = _known_citations(ans.text, contents)

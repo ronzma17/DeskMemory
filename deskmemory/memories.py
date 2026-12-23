@@ -75,11 +75,28 @@ def day(value) -> str:
     return ""
 
 
+# Numbers of documents: next to their name, or a kind that gives itself away. A date is not one
+# ("护照 2027-05-01 到期").
+_DOCUMENT = re.compile(
+    r"(?:身份证|身份證|证件|證件|护照|護照|驾照|駕照|驾驶证|駕駛證|社保|社会保险|社會保險|税号|稅號|通行证|通行證|签证号|簽證號|"
+    r"\b(?:ssn|itin|ein|social security|passport|driver'?s? licen[cs]e|national id|tax id))"
+    r"(?:[ ]?(?:号码?|號碼?|编号|編號|number|no\.?|card|#))*[ ]?(?:是|为|為|is|[:：#])?[ ]?"
+    r"(?P<value>(?!(?:19|20)\d\d-\d|(?:19|20)\d{6}(?!\w))(?=[a-z-]{0,3}\d[\d-]{4})[a-z0-9][a-z0-9-]{5,19})(?![\w-])", re.I)
+_BARE_NUMBER = re.compile(
+    r"(?<![\w-])(?P<value>\d{6}(?:19|20)\d\d(?:0[1-9]|1[0-2])(?:[0-2]\d|3[01])\d{3}[\dx]|\d{3}-\d\d-\d{4})(?![\w-])", re.I)
+
+
+_PASSWORD = re.compile(r"(?:密码|密碼|口令|password|passcode|passphrase|\bpin(?: code)?|\bpwd)[ ]?(?:是|为|為|改成|改为|改為|设成|設成|is|[:：=])[ ]?"
+                       r"(?P<value>(?!\[)(?=[^\s,，。;；]*[a-z0-9]{4})[^\s,，。;；]{4,})", re.I)      # redact.py knows "password: x" only
+_TAKEN_OUT = re.compile("|".join(re.escape(tag) for tag in (*redact.TAGS.values(), "[ID]")))
+
+
 def clean(text) -> tuple[str, int]:
-    """One line without card numbers, keys and codes. (text, how many were taken out)"""
-    line = " ".join(str(text or "").replace("\0", " ").split())
-    line, found = redact.redact(line)
-    return line[:MAX_TEXT].strip(), sum(found.values())
+    """One line without passwords, codes, and the numbers of cards and documents. (text, how many were taken out)"""
+    line = redact.redact(" ".join(str(text or "").replace("\0", " ").split()))[0]
+    for pattern, tag in ((_DOCUMENT, "[ID]"), (_BARE_NUMBER, "[ID]"), (_PASSWORD, "[SECRET]")):
+        line = pattern.sub(lambda m: m[0][:m.start("value") - m.start()] + tag, line)
+    return line[:MAX_TEXT].strip(), len(_TAKEN_OUT.findall(line))
 
 
 def clean_cues(value) -> str:
@@ -156,8 +173,8 @@ def add(store, text, kind: str = "other", source: str = "manual", *, chosen: boo
     return dict(zip(COLUMNS, row)), True
 
 
-def change(store, id: str, *, text=None, kind=None, cues=None, pinned=None, status=None, source_date=None,
-           source_ref=None) -> dict | None:
+def change(store, id: str, *, text=None, kind=None, cues=None, pinned=None, status=None, source=None,
+           source_date=None, source_ref=None) -> dict | None:
     """Change one in place. Returns it as it is now; None if it is gone or nothing is left of the text.
     When the new words are those of another memory, that one stays and this one goes."""
     with store.lock, store.conn:
@@ -180,6 +197,8 @@ def change(store, id: str, *, text=None, kind=None, cues=None, pinned=None, stat
             new["pinned"] = int(bool(pinned))
         if status in ("active", "pending"):
             new["status"] = status
+        if source in SOURCES:
+            new["source"] = source
         if source_date is not None:
             new["source_date"] = day(source_date)
         if source_ref is not None:
