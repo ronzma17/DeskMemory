@@ -28,6 +28,19 @@ CHECK_EVERY = 24 * 3600          # the automatic check asks GitHub at most once 
 
 # newest first. "items" per language; the page falls back to English.
 CHANGES: list[dict] = [
+    {"version": "1.0.3", "date": "2026-12-22", "items": {
+        "en": [
+            "Clipboard history now updates as soon as you copy something, even while the panel is open.",
+            "Click an item to paste it into the window you were using. If DeskMemory can't confirm the target window, it only copies the item so you can paste it yourself.",
+            "On Windows and Mac, you can now change or turn off each clipboard shortcut in Settings."],
+        "zh-Hans": [
+            "打开剪贴板面板时，新复制的内容也会立即显示。",
+            "点击一条记录，会粘贴到你刚才使用的窗口。如果无法确认是哪个窗口，就只复制内容，方便你自己粘贴。",
+            "Windows 和 Mac 都可以在设置里单独修改或关闭每个剪贴板快捷键。"],
+        "zh-Hant": [
+            "開啟剪貼簿面板時，新複製的內容也會立即顯示。",
+            "點選一筆記錄，就會貼到你剛才使用的視窗。如果無法確認是哪個視窗，就只複製內容，方便你自己貼上。",
+            "Windows 和 Mac 都可以在設定中個別修改或關閉每個剪貼簿快速鍵。"]}},
     {"version": "1.0.2", "date": "2026-12-21", "items": {
         "en": [
             "Online sends the text you confirm to Gemini, which may run several Google searches. A sourced answer costs 20 Credits per distinct query in the final result, including AI use. Without usable sources, only AI use is charged.",
